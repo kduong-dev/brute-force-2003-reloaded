@@ -9,7 +9,19 @@ given, e.g. a roof; with no floor below it, on the steep face there if there's o
 without y on the terrain, or where there's none on the highest floor, #292; kept on the levels
 whose spawn-triggers place the squad, #292) and runs them toward another from 1 s on (`BF_TEST_GO_AT=<s>` sets off at
 that time instead: #35 take08's dash after standing 4 s, skills.md), or stands still when both
-points are the same;
+points are the same. It turns the camera of **whoever is controlled** toward the goal every frame
+(`autopilot`, play.rs: `cam_yaw` from the character's own position, or 0 when it stands), so after a
+hand-over the new character's camera is turned to the goal one frame after the cut, which lands
+behind it along its own facing (`clear_follow_yaw`): the picture then turns by the angle between the
+new character's facing and the way to the goal, 180 degrees where the goal is behind it (#265's review
+saw it at every marine cut on the tutorial, whose marines face 150 degrees as the V-squad script left
+them: `BF_TEST_GOTO=-16.2,-90,-16.2,-85.3` puts Tex's spot, south-east of them, behind each; with the
+goal `-16.2,-90,-28,-64.4` the turn is 5 degrees at Cogburn's cut and more at the others). That odd frame is the hook's, not the cut's:
+`BF_TEST_GOTO_LOOK_UNTIL=<s>` (#265) turns the camera toward the goal only until that time and leaves
+it after, so the cut's view stays (the new character then runs along its facing, the stick being the
+camera's, not toward the goal): with `BF_TEST_GOTO_LOOK_UNTIL=2` the tutorial's three marine cuts
+(`BF_TEST_VB` and `BF_TEST_COMMAND`, hints.md and squad/squad-command-menu.md) have no turn after them. Without it, give a hand-over recipe a
+goal in the new character's facing;
 `BF_FIND_STEEP=1` lists slide surfaces steeper than 50° and ledges with a drop of more than 6 m,
 then exits; `BF_FIND_BODIES=1` lists the collision bodies (size, closed or open, twinned, how
 many faces face into the body; blockers and hinters, a placed object's object-type, its faces by

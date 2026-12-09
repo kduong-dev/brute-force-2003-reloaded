@@ -3605,7 +3605,9 @@ struct Player {
     /// its step runs the game's clock), until play_triggers.rs `spawn_copy` brings it (#222)
     absent: bool,
     /// the brain of a character a spawn-trigger made (#227, play_brain.rs: its home, patrol,
-    /// target, aim); None for the squad and the test map's NPCs
+    /// target, aim); a level character that joined the squad (`joined`, #265) keeps it, in `parked`
+    /// while a player controls it. None for the squad's four, the test map's NPCs and a character
+    /// a player controls
     brain: Option<Box<brain::Brain>>,
     /// the brain of a joined member (`joined`) while a player controls it: `orders::taken` puts it here and `orders::released`
     /// takes it back (#265). FUN_0008a720 passes control with 0x129430, which sets char+0x834 bit 3, and FUN_00129530 then
@@ -5914,14 +5916,21 @@ fn autopilot(player: &mut Player) -> bool {
         // (BF_CAMERA_PITCH: another pitch, e.g. to fire down at something; with the turn a scope's
         // re-aim has given the aim, which the mouse would keep: play_camera.rs `Rig::hook_turn`)
         let turn = player.rig.hook_turn;
-        player.cam_yaw = (-to.x).atan2(-to.y) + turn.x;
+        // (BF_TEST_GOTO_LOOK_UNTIL=<s> (#265): turn the camera toward the goal only until that time
+        // and leave it after, so a hand-over's cut, which lands behind the new character along its
+        // facing, isn't turned away a frame later: the new character then runs along its facing
+        // (the stick is the camera's), not toward the goal)
+        let looking = std::env::var("BF_TEST_GOTO_LOOK_UNTIL").ok().and_then(|v| v.parse::<f32>().ok()).map_or(true, |t| player.sim_time <= t);
+        if looking {
+            player.cam_yaw = (-to.x).atan2(-to.y) + turn.x;
+        }
         let pitch: f32 = std::env::var("BF_CAMERA_PITCH").ok().and_then(|v| v.parse().ok()).unwrap_or(-0.2);
         let (down, up) = camera::pitch_limits(player);
         player.cam_pitch = (pitch + turn.y).clamp(down, up);
         player.aim = std::env::var("BF_TEST_AIM").is_ok();
         // a goal on the start itself: stand there (and look down -z)
         let stay = g[0] == g[2] && g[1] == g[3];
-        if stay {
+        if stay && looking {
             player.cam_yaw = turn.x;
         }
         // (BF_TEST_GO_AT=<s>: set off at that time instead of after 1 s, as #35 take08's dash at

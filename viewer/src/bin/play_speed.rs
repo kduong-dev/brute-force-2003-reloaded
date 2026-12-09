@@ -214,9 +214,10 @@ fn root_speed() -> bool {
     *ROOT.get_or_init(|| std::env::var("BF_ROOT_SPEED").is_ok())
 }
 
-/// The run and dash speeds of `p` now, None for a character they don't move (a type of its own,
-/// whose gait the test hooks' drive and the level's brains set, play_enemies.rs; a cutscene, which
-/// moves everyone by the clip's root times char+0x720, `cutscene_factor`; BF_ROOT_SPEED).
+/// The run and dash speeds of `p` now, None for a character they don't move (a type of its own that
+/// no player controls, whose gait the test hooks' drive and the level's brains set, play_enemies.rs: a
+/// player's of any type is moved by its type, `moves_by_type`, #265; a cutscene, which moves
+/// everyone by the clip's root times char+0x720, `cutscene_factor`; BF_ROOT_SPEED).
 pub fn targets(p: &Player, game: &Game) -> Option<Targets> {
     if root_speed() {
         return None;

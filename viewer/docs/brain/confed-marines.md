@@ -47,6 +47,17 @@ brain); the game's replacement of a dead same-type member at the join (0x8d430: 
 FUN_0005bee0; no data needs it); a released marine's brain holding fire in FOLLOW the way the
 squad brain does (`orders::gate` skips brain members).
 
+**What counting as squad members changes** (#265's review; the details and what was checked are in
+[the hand-over page](../squad/hand-over-and-name-label.md)): the marines take the squad's pace
+record in FOLLOW (`fast_pace`: a 0.17 s step up the dash's ramp where they had 1.0 s, FUN_00058670
+fitting; not compared with main's build, whose log prints no marine's pace); the death camera cuts to
+a marine when Tex dies (`next_member`; unfilmed); a hand-over of more than 50 m sets the marine left
+to GUARD while its brain follows anyway; `BF_TEST_ORDER` with `all` writes the marines' command mode
+and their brains go on following. **They stay through the map editor's F5 round trip and a test
+session's respawn** (play_editor.rs `leave_world`: they stay in `Squad` as NPCs do, one the player
+controls is let go first, and the new squad's leader is a slot of the squad's own, Tex's, never
+a marine's), the squad menu's roster replacing a marine whose slot it gives a type of its own.
+
 Their walk to their h_131de144 points: the spawn makes those points their homes (wpoint1380 and
 wpoint1006, 0.5 and 0.9 m from their pads), but without a home-point nothing sends them there,
 and a wingman follows its leader. take11's watch log agrees: the two stood on their spawn points

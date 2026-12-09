@@ -32,6 +32,21 @@ the dash on a straight is **8.5**, and the demo's was too slow.
   a squad slot (#302) does as well; both moved by their clips' root before (`speeds_of`,
   `moves_by_type`). The same characters under AI keep their clips' root (the level's brains, the
   hooks' drive: play_enemies.rs), as before.
+  **The rule reaches more than the marines**, and says so plainly: `moves_by_type` is "a human
+  drives it", whatever the type, so it covers **every front-end deathmatch player and every squad
+  deathmatch's controlled member** (their `mp_*` types are "of their own", not the campaign four:
+  mp_tex h_fa6ca831 runs 7.8 now where its clips' root gave about 5 (4.4-5.1 on the four's), which is
+  what #129 take34's player-controlled deathmatch Soldier shows the game doing: 6.49 and 8.44 for the
+  type's 6.5 and 8.5), and **a controlled character a script holds** (`Player::held`, #499: a 119's
+  hold, the controller record's bit cleared) goes at 0.8 x the type's speeds for a type with
+  h_e78efbb2 (`ground_speed`'s `human` is false then), 1.0 x for any other. Spot-check
+  (`BF_MAP=sdm_e34 BF_MATCH="10,-,0,0,1" BF_TEST_GOTO=0,0,0,-20 BF_TEST_GO_AT=3 BF_TEST_SELECT=3,1
+  BF_SPEED_LOG=1`, 150 frames: the Brute Force squad of the front-end's squad deathmatch, mp_tex taken at
+  1 s and sent 20 m): the log reads "Tex (player): run 7.80 m/s x 1.00 -> 7.80", covering 6.4-8.9 a
+  row (7.0 over the first 0.5 s of the gait, the crossfade), and the same run with `BF_ROOT_SPEED=1`
+  (the clips' root, which is what main's build did for these types) covers 4.0-5.5 (mean 5.0);
+  without the select the leader, mp_flint (type run 7.9), covers 7.94 against 4.37 by root. Main's
+  own build prints no line for either: `speeds_of` was None for them.
   Checked (#265, `BF_SPEED_LOG=1`, the test map `--test BF_TEST_GOTO=0,30,0,-20 BF_TEST_GO_AT=3
   "BF_TEST_SQUAD=<type>" BF_TEST_SELECT=0,2 [BF_TEST_SPRINT=3]`, the type taken at 2 s and sent 25 m,
   against main's build at 30592cb): what changes for each type a player controls is its clip's root
@@ -42,7 +57,7 @@ the dash on a straight is **8.5**, and the demo's was too slow.
   |---|---|---|
   | Confed Marine (the tutorial's and the test map's) | 4.72 -> 7.80 | 6.55 (measured 6.65: 24.4 m in 3.67 s) -> 8.50 (2.87 s) |
   | Red Hand | 4.72 -> 5.50 | 6.55 -> 6.80 |
-  | Ugly Mutant | 3.89 -> 5.00 | 6.24 -> 7.00 |
+  | Ugly Mutant | 3.89 -> 5.00 | 4.27 (main's covered speed, the tester's; the clip table's root was 6.24) -> 7.00 |
   | Edward Kingman | 4.72 -> 4.53 | 6.55 -> 6.20 |
 
   (the marine's log rows: a run covers 7.79-7.82 m/s, a dash 8.2-9.0 a row with a mean of 8.50-8.55;

@@ -541,13 +541,62 @@ fn play_spot(player: &Player, tools: &Tools) -> Option<(Vec3, f32)> {
     Some((at, c.yaw))
 }
 
-/// The squad leaves the world for edit mode: the controlled character's body and the squad's go
-/// (and their slide puffs), the squad's members leave `Squad` (its NPCs stay, in their order),
-/// and the stand-in takes the controlled character's place, at `at` (play.rs `Player::stand_in`;
-/// it leads when play starts again). The hits on their way go: they're counted by place in the
-/// squad.
-fn bench(commands: &mut Commands, player: &mut Player, squad: &mut Squad, hits: &mut AiHits, at: Vec3) {
-    for u in std::iter::once(&mut *player).chain(squad.0.iter_mut().filter(|m| m.in_squad())) {
+/// The squad slot whose character leads the squad the map editor's F5 (`to_play`) and the campaign
+/// respawn (play_testsquad.rs `respawn`, #615) make anew (`fresh_squad`): the controlled
+/// character's own, unless that is a joined member (`Player::joined`, play_triggers.rs `join_slot`,
+/// #265: the tutorial's V-squad marines). A joined member holds a slot the map's roster has none for
+/// and stays in the world as the level character it is (`leave_world`), so the leader is one of the
+/// squad's own: the first member of it `squad` still holds (the character control was handed from:
+/// Tex, whom the tutorial begins with), else the first of the campaign's places
+/// (play_squad_menu.rs `SLOT_ORDER`) that no joined member holds. The demo's own rule (the game has
+/// no editor): a leader taken from a joined member's slot led as the campaign's Hawk (the slot's
+/// type) with the marine of that slot beside it, two members of one `Player::who`.
+pub(super) fn leader_slot(player: &Player, squad: &Squad) -> usize {
+    if !player.joined {
+        return player.character;
+    }
+    squad.0.iter().find(|m| m.in_squad() && !m.joined).map(|m| m.character).or_else(|| {
+        super::squad_menu::SLOT_ORDER.iter().copied().find(|&c| c != player.character && !squad.0.iter().any(|m| m.joined && m.character == c))
+    }).unwrap_or(player.character)
+}
+
+/// A joined member the player controlled, let go of as the squad leaves the world: what a hand-over
+/// does to the character it leaves (play.rs `squad_control`: its throw and its scope ended, its
+/// sticks and trigger let go of, the cut's hidden body drawn again, its brain back on by
+/// `orders::released`, FUN_0008a720 -> FUN_00018230), so it stands in `Squad` as the AI member it is
+/// when no player has it.
+fn let_go(commands: &mut Commands, m: &mut Player) {
+    m.cancel_throw();
+    m.leave_scope();
+    (m.scope, m.zoom, m.scope_heard, m.scope_lock) = (0.0, 1.0, 0, 0.0);
+    (m.controlled, m.select, m.fp_ready, m.fp_body) = (false, None, false, None);
+    (m.move_input, m.aim, m.fire) = (Vec2::ZERO, false, false);
+    m.fire_state.drop_pull();
+    if let Some(l) = m.loaded.as_ref().filter(|_| !m.absent && !m.vaporised) {
+        commands.entity(l.root).insert(Visibility::Inherited);
+    }
+    orders::released(m);
+}
+
+/// The squad's own leave the world, for the map editor's F5 round trip (`bench`) and the campaign
+/// respawn (play_testsquad.rs `respawn`): the controlled character's body and the squad's go (and
+/// their slide puffs), and its members leave `Squad`. Its NPCs stay, in their order, and so do
+/// its joined members (#265): a level character that came into the squad stays where it is, as an
+/// NPC does (the squad the editor or the respawn makes is the map's roster's, `fresh_squad`), and a
+/// joined member the player controls is let go of first (`let_go`) and put in `Squad` with the rest.
+/// What it returns: the slot that leads the fresh squad (`leader_slot`). `player` is left as a
+/// placeholder of that slot's character when a joined member was controlled (its clock kept): the
+/// caller puts the stand-in or the fresh leader over it.
+pub(super) fn leave_world(commands: &mut Commands, player: &mut Player, squad: &mut Squad) -> usize {
+    let leader = leader_slot(player, squad);
+    if player.joined {
+        let mut holder = Player::new(leader);
+        holder.sim_time = player.sim_time;
+        let mut m = std::mem::replace(player, holder);
+        let_go(commands, &mut m);
+        squad.0.push(m);
+    }
+    for u in std::iter::once(&mut *player).chain(squad.0.iter_mut().filter(|m| m.in_squad() && !m.joined)) {
         if let Some(l) = u.loaded.take() {
             commands.entity(l.root).despawn();
         }
@@ -555,9 +604,40 @@ fn bench(commands: &mut Commands, player: &mut Player, squad: &mut Squad, hits: 
             commands.entity(e).despawn();
         }
     }
-    squad.0.retain(|m| !m.in_squad());
+    squad.0.retain(|m| !m.in_squad() || m.joined);
+    leader
+}
+
+/// What stays after a fresh squad: the NPCs and the joined members `leave_world` left (`stay`, in
+/// their order), put after the fresh members. A joined member whose slot the fresh squad holds (the
+/// roster gives the slot a type, the squad menu's change in edit mode: `change` in play replaces
+/// the member there) goes instead: its body and slide puff are taken away, as `change` takes a
+/// replaced member's, and two members never share a slot (a `Player::who`). Returns the entities to
+/// take out of the world, and how many members that was.
+pub(super) fn keep_after(leader: &Player, members: &mut Squad, stay: Vec<Player>) -> (Vec<Entity>, usize) {
+    let mut gone = vec![];
+    let mut replaced = 0;
+    for mut m in stay {
+        if m.joined && std::iter::once(leader).chain(members.0.iter()).any(|u| u.in_squad() && u.character == m.character) {
+            gone.extend(m.loaded.take().map(|l| l.root));
+            gone.extend(m.slide_fx.take());
+            replaced += 1;
+        } else {
+            members.0.push(m);
+        }
+    }
+    (gone, replaced)
+}
+
+/// The squad leaves the world for edit mode (`leave_world`): the controlled character's body and
+/// the squad's go (and their slide puffs), the squad's members leave `Squad` (its NPCs and its
+/// joined members stay, in their order), and the stand-in takes the place of the character who
+/// leads when play starts again (`leader_slot`), at `at` (play.rs `Player::stand_in`). The hits on
+/// their way go: they're counted by place in the squad.
+fn bench(commands: &mut Commands, player: &mut Player, squad: &mut Squad, hits: &mut AiHits, at: Vec3) {
+    let leader = leave_world(commands, player, squad);
     hits.0.clear();
-    *player = Player::stand_in(player.character, player.sim_time, at);
+    *player = Player::stand_in(leader, player.sim_time, at);
 }
 
 /// Frees the mouse (edit mode: the cursor shows) or captures it (play: the mouse looks), unless
@@ -616,7 +696,7 @@ fn to_edit(mut commands: Commands, mut editor: ResMut<Editor>, mut tools: ResMut
     let Some(Switch::ToEdit(pose)) = editor.switch.take() else { return };
     let from = cam.single().copied().unwrap_or_default();
     let camera = pose.or(editor.camera).unwrap_or_else(|| FreeCam::from_transform(&from));
-    let (leader, members) = (unit_name(&player), squad.0.iter().filter(|m| m.in_squad()).count());
+    let (controlled, members) = (unit_name(&player), squad.0.iter().filter(|m| m.in_squad() && !m.joined).count());
     bench(&mut commands, &mut player, &mut squad, &mut hits, camera.pos);
     tools.freecam = Some(camera);
     tools.panel = Panel::None;
@@ -627,8 +707,17 @@ fn to_edit(mut commands: Commands, mut editor: ResMut<Editor>, mut tools: ResMut
     set_capture(&mut windows, false);
     status.message = Some(("Editing: F5 plays from the pointer".into(), MESSAGE_TIME));
     if std::env::var("BF_TOOLS_LOG").is_ok() {
-        println!("t {:.2}: edit mode: {} and the squad ({members}) out of the world, {} NPCs stay; the edit camera at {:.2} yaw {:.0} pitch {:.0} deg",
-                 player.sim_time, leader, squad.0.len(), camera.pos, camera.yaw.to_degrees(), camera.pitch.to_degrees());
+        // (#265: the joined members, the controlled one's among them, stay in the world; the stand-in is of the slot who leads on)
+        let joined: Vec<String> = squad.0.iter().filter(|m| m.joined).map(unit_name).collect();
+        let npcs = squad.0.iter().filter(|m| !m.in_squad()).count();
+        println!("t {:.2}: edit mode: {controlled} and the squad ({members}) out of the world, {npcs} NPCs and {} joined members stay{}; {} leads when play starts again; \
+                  the edit camera at {:.2} yaw {:.0} pitch {:.0} deg",
+                 player.sim_time, joined.len(), if joined.is_empty() { String::new() } else { format!(" ({})", joined.join(", ")) }, unit_name(&player),
+                 camera.pos, camera.yaw.to_degrees(), camera.pitch.to_degrees());
+        for m in &squad.0 {
+            println!("    {} (slot {}{}{}) at {:.2}", unit_name(m), m.character, if m.joined { ", joined" } else { "" }, if m.npc.is_some() { ", NPC" } else { "" },
+                     m.position + Vec3::Y * GROUND);
+        }
         log_placements(&placements);
     }
 }
@@ -670,10 +759,11 @@ pub(super) fn fresh_squad(leader: usize, spot: Option<(Vec3, f32)>, deathmatch: 
 }
 
 /// Into play (F5 in edit mode, BF_TEST_PLAY): a fresh squad, its leader the character who last
-/// led, at the place asked for (`player_at`, the others round them, `squad_around`) or at the
+/// led (the stand-in's slot, `leader_slot`: never a joined member's), at the place asked for
+/// (`player_at`, the others round them, `squad_around`) or at the
 /// map's start (`player_at_start`, `squad_at_start`), its slots as the map's squad roster has
 /// them (play_testsquad.rs `Roster`: the map's start squad, as the squad menu changed it, #302);
-/// the NPCs stay after them in `Squad`. The edit camera is kept for coming back, the menus close,
+/// the NPCs and the joined members (#265) stay after them in `Squad` (`keep_after`). The edit camera is kept for coming back, the menus close,
 /// the squad's reserve is stocked again (play_ammo.rs `stock`), the mouse is captured, and the
 /// camera flies down to the follow camera.
 #[allow(clippy::too_many_arguments)]
@@ -688,8 +778,12 @@ fn to_play(mut commands: Commands, mut editor: ResMut<Editor>, mut tools: ResMut
     tools.edit = false;
     tools.pointer = None;
     let (p, mut members) = fresh_squad(player.character, spot, mode.deathmatch, spawns.as_deref(), (roster.as_deref(), Some(&*guns)), &player);
-    let (fresh, npcs) = (members.0.len(), squad.0.len());
-    members.0.append(&mut squad.0);
+    // (the NPCs and the joined members, #265, who stayed in the world while the squad was out of it, after the fresh squad)
+    let (fresh, npcs, joined) = (members.0.len(), squad.0.iter().filter(|m| !m.in_squad()).count(), squad.0.iter().filter(|m| m.joined).count());
+    let (gone, replaced) = keep_after(&p, &mut members, std::mem::take(&mut squad.0));
+    for e in gone {
+        commands.entity(e).despawn();
+    }
     *squad = members;
     *player = p;
     hits.0.clear();
@@ -700,8 +794,13 @@ fn to_play(mut commands: Commands, mut editor: ResMut<Editor>, mut tools: ResMut
     status.message = Some(("Playing: F5 goes back to editing".into(), MESSAGE_TIME));
     if std::env::var("BF_TOOLS_LOG").is_ok() {
         let place = spot.map_or("the map's start".to_string(), |(at, yaw)| format!("{at:.2} facing {:.0} deg", yaw.to_degrees()));
-        println!("t {:.2}: play from {place}: {} leads at {:.2}, {fresh} more in the squad, {npcs} NPCs", player.sim_time, unit_name(&player),
-                 player.position + Vec3::Y * GROUND);
+        println!("t {:.2}: play from {place}: {} leads at {:.2}, {fresh} more in the squad, {npcs} NPCs, {joined} joined members ({replaced} replaced by the roster's slot)",
+                 player.sim_time, unit_name(&player), player.position + Vec3::Y * GROUND);
+        // (who is in `Squad` now, in its order: the fresh squad's members, then what stayed in the world)
+        for m in &squad.0 {
+            println!("    {} (slot {}{}{}) at {:.2}", unit_name(m), m.character, if m.joined { ", joined" } else { "" }, if m.npc.is_some() { ", NPC" } else { "" },
+                     m.position + Vec3::Y * GROUND);
+        }
         log_placements(&placements);
     }
 }
@@ -921,5 +1020,59 @@ pub(super) fn edit_view(time: Res<Time>, mut editor: ResMut<Editor>, tools: Res<
             gizmos.circle(Isometry3d::new(at, flat), SPOT_RING, SPOT_MARK);
             gizmos.arrow(at, at + Vec3::new(-yaw.sin(), 0.0, -yaw.cos()) * SPOT_ARROW, SPOT_MARK);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The tutorial's squad with Cogburn (slot 2) and Stout (slot 0) joined, control as given: Tex (slot 3) the squad's own member, the
+    /// marines `joined` (#265).
+    fn tutorial(controlled: usize) -> (Player, Squad) {
+        let mut all: Vec<Player> = [3, 2, 0].into_iter().map(|c| {
+            let mut u = Player::new(c);
+            u.joined = c != 3;
+            u
+        }).collect();
+        let at = all.iter().position(|u| u.character == controlled).unwrap();
+        let player = all.remove(at);
+        (player, Squad(all))
+    }
+
+    /// A marine who is controlled doesn't give the squad the editor or the respawn makes its leader (#265): Tex does, the squad's own, as
+    /// when Tex is controlled; with no member of the squad's own left, the first campaign place no marine holds does.
+    #[test]
+    fn a_joined_member_never_leads_the_fresh_squad() {
+        let (player, squad) = tutorial(3);
+        assert_eq!(leader_slot(&player, &squad), 3, "Tex controlled leads");
+        let (player, squad) = tutorial(2);
+        assert_eq!(leader_slot(&player, &squad), 3, "Cogburn controlled: Tex leads, not slot 2");
+        let (player, mut squad) = tutorial(0);
+        assert_eq!(leader_slot(&player, &squad), 3, "Stout controlled: Tex leads, not slot 0");
+        squad.0.retain(|m| m.joined);
+        assert_eq!(leader_slot(&player, &squad), 3, "no member of the squad's own left: the first campaign place a marine doesn't hold");
+        // (a member of the squad's own who is controlled leads, a squad deathmatch's or the test map's)
+        let flint = Player::new(1);
+        assert_eq!(leader_slot(&flint, &Squad(vec![Player::new(3)])), 1);
+    }
+
+    /// A joined member whose slot the fresh squad holds goes (the roster gave the slot a type), the others stay in their order after the fresh
+    /// members, the NPCs among them.
+    #[test]
+    fn the_levels_characters_stay_after_the_fresh_squad() {
+        let (tex, _) = tutorial(3);
+        let mut npc = Player::new(OTHER);
+        npc.npc = Some(testtools::Npc { id: 1, fight: true, face: 0.0, follow: false });
+        let mut cogburn = Player::new(2);
+        cogburn.joined = true;
+        let mut stout = Player::new(0);
+        stout.joined = true;
+        // (the roster's fresh squad holds slot 2: Hawk)
+        let mut members = Squad(vec![Player::new(2)]);
+        let (gone, replaced) = keep_after(&tex, &mut members, vec![npc, cogburn, stout]);
+        assert_eq!((gone.len(), replaced), (0, 1), "Cogburn's slot is Hawk's now");
+        let slots: Vec<(usize, bool)> = members.0.iter().map(|m| (m.character, m.joined)).collect();
+        assert_eq!(slots, [(2, false), (OTHER, false), (0, true)], "the fresh Hawk, the NPC, Stout");
     }
 }

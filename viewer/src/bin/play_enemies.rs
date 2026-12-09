@@ -447,10 +447,12 @@ pub fn plugin(app: &mut App) {
 }
 
 /// Whether `u` is an enemy of a type of its own (none of the squad's four: `Player::own_type`),
-/// which this module runs: a test map NPC, a level's character, or on the test map a squad member
-/// of such a type (#302), which shields and dies as its type does whoever controls it, and reacts
-/// to hits as its type does while the AI drives it (its brain is off while a player controls it:
-/// `damaged`, #200).
+/// which this module runs: a test map NPC, a level's character, or a squad member of such a type (on
+/// the test map, #302, or a level character that joined the squad, #265: the tutorial's marines),
+/// which shields and dies as its type does whoever controls it, and reacts to hits as its type does
+/// while the AI drives it (its brain is off while a player controls it: `damaged`, #200). It isn't
+/// "no player drives it": one a player controls moves by its type's speeds (play_speed.rs
+/// `moves_by_type`, #265).
 pub fn enemy(u: &Player) -> bool {
     u.own_type()
 }
