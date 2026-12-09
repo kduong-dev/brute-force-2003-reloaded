@@ -132,7 +132,8 @@
       alpha, so any pass that rewrites the picture before it (alpha 1 everywhere) puts the glow
       out. The low-health depth-of-field pass (`play_dof.rs`) did: it ran before the glare, so
       the lava lost its glow from the first hit that took the hit points under half, until death
-      (sdm_e13: Tex walking in, frames 88-107; the tutorial's pit). The game's order is the
+      (sdm_e13: Tex walking in, frames 88-107; the tutorial's pit), and, the scope's blur being
+      the same pass, whenever a scope was up, at any health (lava, sludge, toxic waste). The game's order is the
       glare (FUN_000e81e0 0xe8755), then the depth-of-field composite (FUN_000e5730, 0xe87ca):
       the pass now runs after the glare, and blurs the glow with the rest of the picture. Checked
       with `BF_GLARE_DEBUG=1` (the keys stay in view through the hits) and the plain picture.

@@ -258,17 +258,23 @@ gave 1).
 - **Regressions**: five scenes of 60 frames at full health with no scope (sdm_e34's run, the flat
   test map, e34's Brutus, Brutus's Vengar view, the tutorial's start): **0 frames differ** from
   main (0584b22); re-run after the stage clamp and the move behind the shake (sdm_e34, the flat map
-  and the Vengar view: 0 of 60 each). The HUD, the scope's frame and the Vengar view draw after the
-  pass and are unchanged (the alpha view shows the HUD and the frame over the grey).
+  and the Vengar view: 0 of 60 each). The HUD and the scope's frame draw after the pass and are
+  unchanged (the alpha view shows the HUD and the frame over the grey).
 - **#640 (the pass after the glare)**: sdm_e13, Tex walking into the lava (`BF_MAP=sdm_e13
   BF_CHARACTER=3 BF_TEST_GOTO=-19.97,-122.80,-20.92,-100,25.09 BF_TEST_WALK=1`, 112 frames): main
   (3e520f8) loses the glare keys from the first hit (frame 88) to the death (108, `BF_GLARE_DEBUG=1`
   shows white); now the keys and the glow stay through them. Against main only frames 88-107 differ.
   The tutorial's pit fall (`BF_TEST_GOTO=46.26,-25.92,45.96,-30.40`): 3 of 60 differ, the frames
   with the pit's lava in view while hurt; sdm_e34, e34, the same sdm_e34 run at 40 hit points
-  (the blur on, no glare keys in view) and a Frag at the test map: 0 differ. Brutus's Vengar view
-  with the blur held (`BF_TEST_SKILL=1.0 BF_DOF=1-3:25`): 30 of 90 differ (mean difference 0.03),
-  as the blur now takes the Vengar picture's depth and colours.
+  (the blur on, no glare keys in view) and a Frag at the test map: 0 differ.
+- **No blur in a vision mode (#640's review)**: FUN_000e81e0 skips the composite (0xe877f
+  `test ebx, ebx / jne 0xe8830`) for any mode but 0, and the Vengar branch (0xe8830-0xe8984) and
+  the OrgSen's (0xe8987-0xe8ad6) never call FUN_000e5730, so `update` writes no bytes while
+  `vision::mode` isn't 0, `BF_DOF` or not: Brutus's Vengar view and the OrgSen's scan lines stay
+  sharp under the held blur. Against main 3e520f8 (`BF_DOF=1-3:25`): Brutus on sdm_e34 (`BF_TEST_SKILL=1.0`) 30 of 60 frames differ, main blurred and the demo sharp; the OrgSen in the test session (`--test BF_TEST_INV=OrgSen:1 BF_TEST_ITEM=OrgSen BF_TEST_ITEM_USE=0.5`) 17 of 60 differ, the scan lines sharp; sdm_e34 at 40 hit points 0 differ.
+- **The scope's lava (#640)**: the scope's blur is the same pass, so lava, sludge and toxic waste
+  also lost their glare whenever a scope was up, at any health; the pass after the glare keeps it
+  (a scoped capture over lava: 45 of 60 frames keep the glow).
 - **Tests**: 8 in `play_dof.rs` (the depth byte against answers.md §4's bands and the other far
   planes, the focus byte's truncation and the two quantisers, the alpha in byte steps with the stage
   clamp, the scope's bands, the bias bytes by hit points 0 / 6 / 25 / 63 / 102 and the rest of the

@@ -1340,6 +1340,7 @@ fn main() {
         // (the Video tab's window, frame cap and brightness pass: after the glare's, the Vengar view's and the scope's passes,
         // whose labels the brightness pass is ordered between, play_brightness.rs)
         .add_plugins(video::plugin)
+        // (after scope_view and video: its render-graph edges name their labels)
         .add_plugins(dof::plugin)
         .add_plugins(radar_disc::plugin)
         .add_plugins(warmup::plugin)

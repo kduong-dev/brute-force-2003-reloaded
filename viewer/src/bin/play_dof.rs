@@ -42,7 +42,8 @@
 //! sampled where four pixels (and four 2 x 2 blocks) meet, which is the box step without separate
 //! targets.
 //!
-//! The pass runs after the glare (and so after the Vengar view's pass, which the glare follows) and
+//! The pass runs after the glare (and the Vengar view's pass, which the glare follows; the game draws
+//! no depth of field in a vision mode, so it writes no bytes while one is on) and
 //! before the brightness pass, the scope view's and the HUD's: FUN_000e81e0 draws the glare (0xe8755)
 //! and then stage 8's composite (0xe87ca), so the glow is in the picture the blur takes and the
 //! scope's frame and the bars draw over it. (#640: it used to run before the glare, and its
@@ -356,7 +357,12 @@ pub fn update(time: Res<Time>, player: Res<Player>, reticle: Res<reticle::Reticl
     // scope's nor the body's low health blurs it. The demo's hummer view (#554, play_vehicles.rs) is
     // a camera on a game object likewise, and is left unblurred the same way
     let turret = super::turret_control::connected() || super::vehicles::parks(&player);
-    let bytes = if turret {
+    // a vision mode (Brutus's Vengar view, the OrgSen's: modes 2 and 1) draws no depth of field: in
+    // FUN_000e81e0 0xe877f `test ebx, ebx / jne 0xe8830` skips the composite at 0xe87ca for any
+    // mode but 0, and the two modes' own branches (0xe8830-0xe8984, glare at 0xe8917; 0xe8987-0xe8ad6)
+    // never call FUN_000e5730 (#640's review)
+    let vision = super::vision::mode(&player) != 0;
+    let bytes = if turret || vision {
         None
     } else if scoped {
         // the focus: the centre ray's point's depth (`Reticle::depth` for the unshaken view) within
@@ -418,7 +424,8 @@ pub fn update(time: Res<Time>, player: Res<Player>, reticle: Res<reticle::Reticl
     }
 }
 
-/// The pass's plugin: the node after the glare (FUN_000e81e0's order: the glare 0xe8755, then the
+/// The pass's plugin (it must be added after `scope_view::plugin` and `video::plugin`: its edges name
+/// the scope view's and the brightness pass's labels, play.rs): the node after the glare (FUN_000e81e0's order: the glare 0xe8755, then the
 /// depth-of-field composite 0xe87ca; #640), before the brightness pass and the scope view's.
 #[derive(Default)]
 struct PassPlugin;
