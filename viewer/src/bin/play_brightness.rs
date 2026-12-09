@@ -136,7 +136,7 @@ impl Plugin for PassPlugin {
 
 /// The node's label.
 #[derive(Debug, Hash, PartialEq, Eq, Clone, RenderLabel)]
-struct BrightnessLabel;
+pub(super) struct BrightnessLabel;
 
 /// The pass (src/brightness.wgsl): the view's picture into its next one, each channel's stored value to the
 /// exponent.
