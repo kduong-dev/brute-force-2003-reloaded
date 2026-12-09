@@ -32,6 +32,12 @@
   BF_TEST_GOTO=42.21,-66.90,42.21,-66.90,47.78 BF_TEST_WARP="0.1,hawk,-56.51,-57.74,20,35.31;0.1,brutus,-53.15,-61.32,-83,35.24"
   BF_LIFT_LOG=1`, 100 frames: Tex, Hawk, Brutus, the Red Hands and the Filthy Mutants spawn in it) and e23's
   Ugly Mutants.
+  **The muzzle read live** (#548; `todo/548-muzzle-lift/notes.md`: the retail e23 ledge Ugly, `[weapon+0x22c].y - [char+0x458].y`, 10 Hz, thousands of samples): the
+  calm standing lowered gun, the pistol hanging, is **0.65 m** over its feet (median 0.64-0.66, sway 0.52-0.84), the 0.66 m this lift gives the demo's Ugly, where 0.78 m
+  (before the lift) was too high. Other poses read on the same Ugly: crouched with the gun down 0.50-0.95 m (median 0.75), the stand-up 0.56-0.72, walking 0.35-0.82, the idle's look-around
+  1.26-1.52 m and then up to 1.94, gun up standing 1.11-1.28 m (1.40-1.46 for 0.3 s after the raise), gun up crouched 0.58-0.95. The demo's raised Ugly (e23's fight stage, `BF_SHOT_LOG`) fires from
+  1.34-1.49 m over its feet standing, up to 0.2 m above the game's held 1.11-1.28 m (not tuned). The idle variants (GOAL_IDLE_VARY: the look-around, the crouch, the
+  stand-up) are what the demo lacks: the game's Ugly cycles them and takes Tex only while one has the gun over 1.0 m or a metre ahead of its feet ([../brain/sight-and-contacts.md](../brain/sight-and-contacts.md)).
 * **Scopes.** With a weapon that zooms, right mouse is the scope button (in, out; other weapons
   still aim while it's held). How many levels is the holder's skill's: one for Tex, Hawk and
   Brutus, two for Flint, who steps in, closer, out, with any gun that zooms; her second level is

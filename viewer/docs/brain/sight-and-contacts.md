@@ -139,11 +139,23 @@ ray's, that the demo didn't have:
   [squad/standing-on-the-floor-and-scopes.md](../squad/standing-on-the-floor-and-scopes.md) (`BF_LIFT_LOG`).
   **So the lift is not always up**: an Ugly's lowered gun is 0.117 m lower than before (0.78 m over its feet
   became 0.66 m), a Filthy Mutant's 0.109, a Red Hand's 0.072 higher (1.20 m became 1.27 m).
-  **Open, not fixed (#548):** at take01's places the ledge Ugly's corridor to Tex's head, clear from a muzzle at
-  0.78 m, is cut at 0.66 m by a low placed object's collision 2.5 m ahead (it clears from about 0.77 m up), where
-  the real Ugly took Tex from its lowered gun: the demo's lowered pose, or that collision, differs from the
-  game's, and only a live read of the weapon's muzzle cache (leads §A.5) says which
-  ([verified.md](verified.md) "#548").
+  **The game's own height, read live (#548)** (`todo/548-muzzle-lift/notes.md`, retail e23, xemu-previous 0.8.122,
+  `[gun+0x22c].y - [char+0x458].y` at 10 Hz, thousands of samples): the ledge Ugly's calm standing lowered gun
+  (motion 19, the pistol hanging, ready timer 0.00) is **0.65 m over its feet** (median 0.64-0.66, sway 0.52-0.84), the
+  demo's 0.66 m with the lift, so the lift is right and 0.78 m was too high. Crouched with the gun down it holds
+  0.50-0.95 m (median 0.75, about 1.0 m ahead of the feet); gun up standing (timer 3.96-4.0) 1.11-1.28 m (1.40-1.46
+  for 0.3 s after the raise); the idle's look-around gesture 1.26-1.52 m, then up to 1.94 m. **The game's Ugly does not
+  take Tex from the hanging pose either**: at take01's places the recorded take never picked in 26 s (the contact's
+  "own muzzle line clear" bit, +0x80 bit 4, stayed 0) and 2 of 7 headless runs never picked in 15 s; the bit flipped 0 -> 1
+  only when an idle variant (GOAL_IDLE_VARY: the look-around, the crouch, the stand-up) put the muzzle over 1.0 m or a
+  metre ahead of the feet, and the pick came in the same 0.1 s sample or 0.1-0.2 s later (11 of 11 flips). At e23_vary's
+  place the game's Ugly takes Tex 7 of 7 (take02 and six headless runs, first picks 1.35 to 24.84 s, every one after such a flip). So the demo's
+  take01 never-pick is the game's too; **what the demo lacks is the idle variants** (its Ugly hangs the gun for good),
+  not a taller carry height: a follow-up. Other poses read: a Shrike Heavy's idle 0.85-1.09 m (mean 0.93), a soldier's
+  rifle across the body 1.0-1.13 m or hanging 0.34-0.50 m (e34, spawned and blinded, one run each: low confidence).
+  What cuts the demo's line at 0.66 m is a placed object's collision 2.5 m ahead (the corridor clears from about 0.77 m;
+  [verified.md](verified.md) "#548"), which fits the game's Ugly not picking from 0.65 m either (the game's collision
+  at that place was not read: that is a reading, not a measurement).
   The `sees ... a contact` log line's "its muzzle X m" is this point over the feet.
 * **In the demo** each AI, every frame, tests the corridor to each contact in reach whose ray is
   clear, whichever way it faces (since #547; the pair table's test needs no field of view: the ray
