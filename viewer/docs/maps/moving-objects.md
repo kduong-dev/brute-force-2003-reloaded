@@ -68,7 +68,9 @@ play_editor_follow.rs).
   object is, and `Arena::take_out` takes an object's collision out for good: its bodies are left
   out of the static index with no copy, and its copy dropped if it moved (the editor's deletion of
   one, whose undo puts a new one in under a new number; `movable` refuses it after that). Test
-  `a_placed_piece_moves_and_goes`.
+  `a_placed_piece_moves_and_goes`. A driven hummer carries none of them (`Arena::objects_within` finds
+  them in its bed, but bf_play's play_driving.rs `Car::board` carries the level's objects alone: the
+  model, listing and record of one are the editor's, so its collision would ride away alone).
 * **The model and the scenery record** (bf_play's play_moving.rs `move_placed`): the object's placed
   root moves (its parts hang under it), and so does its scenery record if it has hit points
   (play_scenery.rs `Scenery::moved`: its placement, its centre and where its last hit landed, until

@@ -260,9 +260,11 @@ enum Step {
     /// put on the map (a tool's click, a paste, a duplicate): its listing while an undo has it off
     /// the map (what the redo makes it again from)
     Add { key: Key, record: Option<Placement> },
-    /// taken off the map: a placed thing's listing (what the undo makes it again from), and its pose
-    /// (where a level object is put back)
-    Remove { key: Key, record: Option<Placement>, pose: Transform },
+    /// taken off the map: a placed thing's listing (what the undo makes it again from), its pose
+    /// (where a level object is put back), and whether a level turret's stand was shown when it went
+    /// with it (the undo shows it again only then: one hidden at the deletion stays hidden, #623's
+    /// review)
+    Remove { key: Key, record: Option<Placement>, pose: Transform, stand: bool },
     /// an NPC given a gun (#629): the gun it had and the one it was given (a `Game::weapons` key; None
     /// is its type's own)
     Weapon { key: Key, from: Option<u32>, to: Option<u32> },
@@ -1051,12 +1053,17 @@ impl Things<'_, '_> {
     /// it elsewhere with it (#624, `follow::Follow`: a door's triggers, a console's use point, the
     /// lamps and effects hung on it; BF_TOOLS_LOG says what with `say`, not a drag's frame). A turret's
     /// stand (`level_stand`) with it, where the level has it from the turret (#623): its placement
-    /// moved as the turret's is (`to` x the turret's placement's inverse x the stand's).
+    /// moved as the turret's is (`to` x the turret's placement's inverse x the stand's). The stand is
+    /// looked at first, so a move that fails moves nothing (#623's review): one with no root (gone, as
+    /// one that broke may be) is no stand, and the turret moves alone.
     fn move_level(&mut self, i: u32, to: Transform, say: bool) -> Result<(), String> {
         let rest = self.level_rest(i)?;
+        let stand = match self.level_stand(i).filter(|&s| self.root(Key::Level(s)).is_some()) {
+            Some(s) => Some((s, self.level_rest(s)?)),
+            None => None,
+        };
         self.move_one(i, rest, to, say)?;
-        if let Some(s) = self.level_stand(i) {
-            let stand = self.level_rest(s)?;
+        if let Some((s, stand)) = stand {
             let mut at = Transform::from_matrix(to.compute_matrix() * rest.inverse() * stand);
             at.scale = self.pose(Key::Level(s)).map_or(at.scale, |p| p.scale);
             self.move_one(s, stand, at, say)?;
@@ -1070,8 +1077,9 @@ impl Things<'_, '_> {
     }
 
     /// `move_level` of one level object, `rest` its placement in the level: what follows it moved as it
-    /// is from there (`by`, its scale left out: `follow::rigid`).
+    /// is from there (`by`, its scale left out: `follow::rigid`). Nothing moves if its root is gone.
     fn move_one(&mut self, i: u32, rest: Mat4, to: Transform, say: bool) -> Result<(), String> {
+        let e = self.root(Key::Level(i)).ok_or("it's gone")?;
         if let Some(a) = world::arena() {
             match a.movable(i, rest) {
                 Ok(()) => {
@@ -1083,7 +1091,6 @@ impl Things<'_, '_> {
                 self.scenery.moved(b, to);
             }
         }
-        let e = self.root(Key::Level(i)).ok_or("it's gone")?;
         if let Ok(mut t) = self.transforms.get_mut(e) {
             (t.translation, t.rotation) = (to.translation, to.rotation);
         }
@@ -1198,9 +1205,10 @@ impl Things<'_, '_> {
     /// `Placements`; a level object put PARK_DEPTH m under where it is with its collision (`move_level`,
     /// a turret's stand with it) and hidden (a loose one's body is still then, play_pickups.rs `physics`
     /// skipping a hidden one, and its pickup spot follows it down there, out of every reach), a turret
-    /// alive no more while it's away (`turret_away`). Its listing (a placed thing's, `record`) and where
-    /// it was.
-    fn delete(&mut self, key: Key) -> Result<(Option<Placement>, Transform), String> {
+    /// alive no more while it's away (`turret_away`). Its listing (a placed thing's, `record`), where
+    /// it was, and whether a level turret's stand went with it shown (`Step::Remove::stand`: what
+    /// `restore` shows again).
+    fn delete(&mut self, key: Key) -> Result<(Option<Placement>, Transform, bool), String> {
         if let Some(why) = self.locked(key) {
             return Err(why);
         }
@@ -1208,13 +1216,15 @@ impl Things<'_, '_> {
         let id = match key {
             Key::Level(i) => {
                 let away = Transform { translation: pose.translation - Vec3::Y * PARK_DEPTH, ..pose };
+                // (its stand shown now: one hidden, as one that broke, is left hidden by the undo)
+                let stand = self.level_stand(i).and_then(|s| self.level(s)).is_some_and(|l| l.2);
                 self.move_level(i, away, true)?;
                 self.show_level(i, false);
                 if let Some(s) = self.level_stand(i) {
                     self.show_level(s, false);
                 }
                 self.turret_away(i, true);
-                return Ok((None, pose));
+                return Ok((None, pose, stand));
             }
             Key::Placed(id) => id,
         };
@@ -1248,16 +1258,17 @@ impl Things<'_, '_> {
             }
         }
         self.placements.take(id);
-        Ok((Some(record), pose))
+        Ok((Some(record), pose, false))
     }
 
     /// A deleted level object put back where it was (`pose`): shown, its collision with it (a turret's
-    /// stand with it, and the turret alive again: `turret_away`), a loose one put down there (`PutDown`).
-    fn restore(&mut self, i: u32, pose: Transform) -> Result<(), String> {
+    /// stand with it, shown again if it was at the deletion, `stand`; and the turret alive again:
+    /// `turret_away`), a loose one put down there (`PutDown`).
+    fn restore(&mut self, i: u32, pose: Transform, stand: bool) -> Result<(), String> {
         let e = self.root(Key::Level(i)).ok_or("it's gone")?;
         self.move_level(i, pose, true)?;
         self.show_level(i, true);
-        if let Some(s) = self.level_stand(i) {
+        if let Some(s) = self.level_stand(i).filter(|_| stand) {
             self.show_level(s, true);
         }
         self.turret_away(i, false);
@@ -1665,7 +1676,7 @@ fn tools_steps(sel: &mut Selection, things: &Things, player: &Player, log: bool)
     }
     for p in std::mem::take(&mut sel.known).into_iter().filter(|p| !now.contains(&p.id) && matches!(p.thing, Thing::Npc { .. })) {
         let pose = Transform::from_translation(p.at).with_rotation(Quat::from_rotation_y(p.yaw));
-        sel.history.push(Step::Remove { key: Key::Placed(p.id), record: Some(p), pose });
+        sel.history.push(Step::Remove { key: Key::Placed(p.id), record: Some(p), pose, stand: false });
         if log {
             println!("t {:.2}: selection: step {}: an NPC taken off by the NPC tool", player.sim_time, sel.history.at);
         }
@@ -1951,8 +1962,8 @@ fn edit(op: Op, k: Key, sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
             cx.say(format!("Duplicated {name}"));
         }
         Op::Delete => match things.delete(k) {
-            Ok((record, pose)) => {
-                sel.history.push(Step::Remove { key: k, record, pose });
+            Ok((record, pose, stand)) => {
+                sel.history.push(Step::Remove { key: k, record, pose, stand });
                 sel.picked = None;
                 cx.say(format!("Deleted {name} (Ctrl+Z brings it back; {})", sel.history.depth()));
             }
@@ -2027,14 +2038,14 @@ fn undo(sel: &mut Selection, things: &mut Things, game: &Game) -> Option<Undone>
     let (done, left) = match step {
         Step::Pose { key, from, .. } => (things.pose(*key).ok_or_else(|| "it's gone".to_string()).and_then(|now| things.put(*key, now, from.0, from.1, false)),
                                          Some(*key)),
-        Step::Remove { key: Key::Level(i), pose, .. } => (things.restore(*i, *pose), Some(Key::Level(*i))),
+        Step::Remove { key: Key::Level(i), pose, stand, .. } => (things.restore(*i, *pose, *stand), Some(Key::Level(*i))),
         Step::Remove { key, record: Some(r), .. } => {
             things.remake(r.id, &r.thing, r.at, r.yaw, r.air, true);
             sel.expected.insert(r.id);
             (Ok(()), Some(*key))
         }
         Step::Remove { .. } => (Err("nothing to make it again from".to_string()), None),
-        Step::Add { key, record } => (things.delete(*key).map(|(r, _)| *record = r), None),
+        Step::Add { key, record } => (things.delete(*key).map(|(r, _, _)| *record = r), None),
         Step::Weapon { key, from, .. } => (things.give(*key, *from, game), Some(*key)),
     };
     if let (Step::Add { key, .. }, Ok(())) = (step, &done) {
@@ -2054,7 +2065,7 @@ fn redo(sel: &mut Selection, things: &mut Things, game: &Game) -> Option<Undone>
     let (done, left) = match step {
         Step::Pose { key, to, .. } => (things.pose(*key).ok_or_else(|| "it's gone".to_string()).and_then(|now| things.put(*key, now, to.0, to.1, false)),
                                        Some(*key)),
-        Step::Remove { key, record, pose } => (things.delete(*key).map(|(r, p)| (*record, *pose) = (r, p)), None),
+        Step::Remove { key, record, pose, stand } => (things.delete(*key).map(|(r, p, s)| (*record, *pose, *stand) = (r, p, s)), None),
         Step::Add { key, record } => match record.take() {
             Some(r) => {
                 things.remake(r.id, &r.thing, r.at, r.yaw, r.air, true);
@@ -2443,7 +2454,7 @@ mod tests {
         assert_eq!(Step::Pose { key: Key::Placed(1), from: (a, false), to: (turned, false) }.word(), "turn");
         assert_eq!(Step::Pose { key: Key::Placed(1), from: (a, false), to: (Transform::from_xyz(2.0, 0.0, 0.0), false) }.word(), "move");
         assert_eq!(Step::Add { key: Key::Level(3), record: None }.word(), "placing");
-        assert_eq!(Step::Remove { key: Key::Level(3), record: None, pose: a }.word(), "deletion");
+        assert_eq!(Step::Remove { key: Key::Level(3), record: None, pose: a, stand: false }.word(), "deletion");
         assert_eq!(Step::Weapon { key: Key::Placed(3), from: None, to: Some(7) }.word(), "weapon");
     }
 

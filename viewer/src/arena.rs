@@ -234,8 +234,8 @@ const MOVING_SLACK: f32 = 0.05;
 /// the demo's, for the vehicles (#552) and whatever else sets an object's transform as it runs.
 #[derive(Clone)]
 struct Moving {
-    /// the placed object: its index in `Level::objects` (past them, a turret the map editor put
-    /// down, `Arena::place_turret`)
+    /// the placed object: its index in `Level::objects`, or past them what the map editor put down
+    /// (a scenery piece, `Arena::place`, #622; a turret or a stand, `Arena::place_turret`, #623)
     object: u32,
     /// its breakable number (`Arena::breakable`), if it has hit points: once that is broken
     /// (`Arena::set_broken`) it moves no more (`Arena::move_object`), so what it leaves behind
@@ -247,7 +247,8 @@ struct Moving {
     /// (`Arena::liquid_tris`), the others pass its faces by as they pass a liquid's in the static
     /// index (`Arena::live`)
     liquid: bool,
-    /// its placement when the arena put its triangles in: the level's
+    /// its placement when the arena put its triangles in: the level's, or where the map editor put
+    /// it down
     rest: Mat4,
     /// its triangles as the arena put them in (at `rest`), with their flags
     base: Vec<Tri>,
@@ -530,7 +531,8 @@ pub struct BodyShape {
     /// a liquid's surface (not solid) or a door's leaves (not solid while open)
     pub liquid: bool,
     pub door: bool,
-    /// the placed object it's part of (its index in `Level::objects`), if any
+    /// the placed object it's part of (its number, `Tri::object`: its index in `Level::objects`, or
+    /// past them what the map editor put down), if any
     pub object: Option<u32>,
     pub triangles: usize,
     pub lo: Vec3,
@@ -1496,8 +1498,9 @@ impl Arena {
     }
 
     /// Makes placed object `object` movable (#553): its index in `Level::objects` (or, past them,
-    /// a turret the map editor put down), its triangles put in at `rest` (its placement: the
-    /// level's transform for it). Its bodies, those of its own triangles and of its level blocker
+    /// what the map editor put down: a scenery piece, a turret, a stand, #622, #623), its triangles
+    /// put in at `rest` (its placement: the level's transform for it, or where the editor put it).
+    /// Its bodies, those of its own triangles and of its level blocker
     /// (`Tri::object`) and, for a breakable one, what it leaves behind (`Tri::piece`), are copied
     /// out (`Moving`) and left out of the static index from now on (`detached`); the copies stand
     /// where the arena had them until `move_object` moves them, so the object is met exactly as
@@ -2073,8 +2076,8 @@ impl Arena {
         crossings.into_iter().filter(|(_, (below, above))| below % 2 == 1 && above % 2 == 1).map(|(b, _)| b).min()
     }
 
-    /// The placed object body `body` is part of (its index in `Level::objects`), if any: for the
-    /// log (BF_INSIDE_LOG).
+    /// The placed object body `body` is part of (its number, `Tri::object`: its index in
+    /// `Level::objects`, or past them the map editor's), if any: for the log (BF_INSIDE_LOG).
     pub fn body_object(&self, body: u32) -> Option<u32> {
         let (first, end) = *self.spans.get(body as usize)?;
         self.tris[first as usize..end as usize].iter().find_map(|t| t.object)
@@ -2373,8 +2376,9 @@ impl Arena {
     }
 
     /// What body `body` is (`Tri::body`), for the logs (BF_HELD_LOG, #292): the terrain, a
-    /// blocker, a hinter (`Tri::hinter`), a placed object's (its index in `Level::objects`) or
-    /// something else (a broken object's remains, a test tool's piece).
+    /// blocker, a hinter (`Tri::hinter`), a placed object's (its number, `Tri::object`: the level's,
+    /// or since #622 what the map editor put down, a scenery piece among them) or something else (a
+    /// broken object's remains).
     pub fn body_kind(&self, body: u32) -> BodyKind {
         let Some(&(first, end)) = self.spans.get(body as usize) else { return BodyKind::Other };
         let Some(t) = self.tris[first as usize..end as usize].first() else { return BodyKind::Other };
@@ -2586,9 +2590,9 @@ impl Arena {
         })
     }
 
-    /// `ray`, with the placed object it meets first (its index in `Level::objects`), if the
-    /// nearest thing on the ray is part of one: what the crosshair's centre ray is on
-    /// (play_reticle.rs).
+    /// `ray`, with the placed object it meets first (its number, `Tri::object`: an index in
+    /// `Level::objects`, or past them the map editor's), if the nearest thing on the ray is part of
+    /// one: what the crosshair's centre ray is on (play_reticle.rs).
     pub fn ray_object(&self, origin: Vec3, dir: Vec3, max: f32) -> Option<(f32, Option<usize>)> {
         self.ray_tri(origin, dir, max).map(|(t, i)| (t, i.and_then(|i| i.object.map(|o| o as usize))))
     }
@@ -2799,11 +2803,12 @@ impl Arena {
         self.faces_near_except(lo, hi, body, &[])
     }
 
-    /// `faces_near` without the faces of the placed objects `own` (their indices in
-    /// `Level::objects`: their own parts' and their level blockers', made movable or not, and what
-    /// each leaves behind if it's breakable, as `hull_triangles_except` leaves its target out): what
-    /// a driven hummer's body and wheels meet (bf_play's play_driving.rs, #555), whose own collision
-    /// and its cargo's (`objects_within`) move with it and would otherwise hold it where it stands.
+    /// `faces_near` without the faces of the placed objects `own` (their numbers, `Tri::object`: an
+    /// index in `Level::objects` or the map editor's past them; their own parts' and their level
+    /// blockers', made movable or not, and what each leaves behind if it's breakable, as
+    /// `hull_triangles_except` leaves its target out): what a driven hummer's body and wheels meet
+    /// (bf_play's play_driving.rs, #555), whose own collision and its cargo's (`objects_within`) move
+    /// with it and would otherwise hold it where it stands.
     pub fn faces_near_except(&self, lo: Vec3, hi: Vec3, body: Body, own: &[u32]) -> Vec<Face> {
         let remains: Vec<(u32, bool)> = own.iter().filter_map(|o| self.breakable_of.get(&(*o as usize)).map(|&b| (b, true))).collect();
         let mut out = vec![];
@@ -2849,13 +2854,14 @@ impl Arena {
         out
     }
 
-    /// The placed objects other than `own` (their indices in `Level::objects`) whose collision
-    /// lies wholly inside the box `lo`..`hi` of the frame `place` (`slack` m wider each way), where
-    /// each is now (a moving one's copies, #553): every triangle of its own parts and its level
-    /// blocker (`Tri::object`), whole or broken, and none a liquid's. What stands inside a hummer
-    /// at its first drive, its cargo (bf_play's play_driving.rs, #555: a barrel or fuel cans in
-    /// its bed, which its body's contacts would otherwise meet from inside). In the order of their
-    /// indices.
+    /// The placed objects other than `own` whose collision lies wholly inside the box `lo`..`hi` of
+    /// the frame `place` (`slack` m wider each way), where each is now (a moving one's copies, #553):
+    /// every triangle of its own parts and its level blocker (`Tri::object`), whole or broken, and
+    /// none a liquid's. Their numbers (`Tri::object`): an index in `Level::objects`, or past them
+    /// what the map editor put down (a scenery piece, a turret, a stand: #622, #623). What stands
+    /// inside a hummer at its first drive (bf_play's play_driving.rs, #555: a barrel or fuel cans in
+    /// its bed, which its body's contacts would otherwise meet from inside; it carries the level's
+    /// alone, `Car::board`). In the order of their numbers.
     pub fn objects_within(&self, place: Mat4, lo: Vec3, hi: Vec3, slack: f32, own: u32) -> Vec<u32> {
         let to_box = place.inverse();
         let (lo, hi) = (lo - Vec3::splat(slack), hi + Vec3::splat(slack));
