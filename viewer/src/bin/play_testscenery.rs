@@ -26,7 +26,8 @@
 //!    the pieces built (their meshes, materials and collision): every placed one, and at most
 //!    KEEP_UNPLACED others, the least recently picked dropped first.
 //!
-//! Not done: moving and deleting placed pieces (#187), saving a layout (#188).
+//! Not done: moving and deleting placed pieces (the map editor's selection, #187, refuses them: a piece's
+//! collision has no object number for #553's moves; #622), saving a layout (#188).
 
 use std::collections::HashSet;
 use std::sync::{mpsc::Receiver, Mutex};
@@ -367,6 +368,11 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
                 println!("test tools: no scenery {zone}:h_{kind:08x} to make again");
                 continue;
             };
+            // (not from an archive that couldn't be loaded, `Menu::failed`: it would wait for good)
+            if menu.failed.contains(source(&lists, entry).0) {
+                println!("test tools: scenery {zone}:h_{kind:08x} not made again: its archive couldn't be loaded");
+                continue;
+            }
             let below = Vec3::new(r.at.x, floor_y(r.at.x, r.at.z, r.at.y + super::testtools::AIR_MIN_HEIGHT, world::Body::Character), r.at.z);
             let at = if r.air && r.at.y - below.y >= super::testtools::AIR_MIN_HEIGHT { Spot::Air { at: r.at, below } } else { Spot::Ground(r.at) };
             menu.pending.push(Pending { entry, at: Where::Spot(at), yaw: r.yaw, id: Some(r.id) });

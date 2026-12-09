@@ -44,7 +44,9 @@
 //!    category and its detail (#521).
 //!  - **The seam** (`ToolLists`): each tool publishes its rows, its pick, its buttons and a note while
 //!    it's open in edit mode, and takes the screen's requests (a row asked for, `Ask`; a button pressed)
-//!    at the top of its system, so the screen drives the tools themselves, not copies of them. Every
+//!    at the top of its system, so the screen drives the tools themselves, not copies of them; what no
+//!    tool took is dropped at the end of the screen's frame, but the selection's, which takes its own
+//!    after `Update` (`ToolLists::drop_untaken`, #187). Every
 //!    key stays a shortcut: the tools read theirs as before, but for the list's Up / Down and Page Up /
 //!    Down, which in edit mode move the pick in the browser's order (folded categories open as the
 //!    pick comes into them) and are taken from the tools.
@@ -204,6 +206,13 @@ impl ToolList {
         (self.want.take(), self.press.take())
     }
 
+    /// The screen's requests set as a click on row `want` or a press of button `press` sets them, for
+    /// the tests (play_editor_select.rs `a_press_reaches_the_selection`).
+    #[cfg(test)]
+    pub(super) fn ask(&mut self, want: Option<Ask>, press: Option<usize>) {
+        (self.want, self.press) = (want, press);
+    }
+
     /// The tool's options and note this frame.
     pub(super) fn show(&mut self, buttons: Vec<ToolButton>, note: String) {
         if self.buttons != buttons {
@@ -223,6 +232,18 @@ impl ToolLists {
     /// A tool's list.
     pub(super) fn of(&mut self, panel: Panel) -> &mut ToolList {
         self.0.entry(panel).or_default()
+    }
+
+    /// The requests no tool took this frame dropped, at the end of the screen's frame (`screen_view`; a
+    /// tool that couldn't take them): all but the selection's (#187), which takes its own later in the
+    /// frame, after `Update` (play_editor_select.rs `SelectUpdate`, `panel_ops`). Dropped here too, its
+    /// row clicks and button presses never reached it (#187's tester).
+    pub(super) fn drop_untaken(&mut self) {
+        for (panel, list) in self.0.iter_mut() {
+            if *panel != Panel::Select {
+                (list.want, list.press) = (None, None);
+            }
+        }
     }
 }
 
@@ -2303,10 +2324,8 @@ fn screen_view(mut commands: Commands, time: Res<Time>, tools: Res<Tools>, edito
     }).filter(|r| r.width() > 0.0 && r.height() > 0.0);
     screen.layout = l;
     screen.shown = lines_shown;
-    // the requests not taken this frame are dropped (a tool that couldn't take them)
-    for list in lists.0.values_mut() {
-        (list.want, list.press) = (None, None);
-    }
+    // the requests not taken this frame are dropped (a tool that couldn't take them), but the selection's
+    lists.drop_untaken();
     // each sound once a frame
     let t = player.sim_time;
     let mut played: Vec<u32> = vec![];

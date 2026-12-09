@@ -2410,11 +2410,11 @@ const CTRL_ALONE: f32 = 0.25;
 /// The free camera: the mouse turns it (once captured; in edit mode while the right button is
 /// held, play_editor.rs), WASD fly it, Space / E up and Ctrl / Q down (E / Q as the level
 /// viewer's, bf_level), Shift faster (BF_TEST_FLY), at `Tools::speed`; and it's the view (after
-/// the follow and death cameras have put theirs). In edit mode Ctrl is the selection's shortcuts'
-/// key too (#187, play_editor_select.rs): it flies down once held CTRL_ALONE s with no shortcut's key
-/// pressed with it in that hold (`editor_select::CHORD_KEYS`), and D (Ctrl+D duplicates) doesn't fly
-/// while it's held. `ctrl`: how long Ctrl has been held, and whether a shortcut went with it in this
-/// hold.
+/// the follow and death cameras have put theirs). In edit mode either Ctrl is the selection's
+/// shortcuts' key too (#187, play_editor_select.rs `keys_ops`), and flies down too: once held
+/// CTRL_ALONE s with no shortcut's key pressed with it in that hold (`editor_select::CHORD_KEYS`); D
+/// (Ctrl+D duplicates) doesn't fly while it's held. Out of edit mode the left Ctrl alone flies down,
+/// as before. `ctrl`: how long Ctrl has been held, and whether a shortcut went with it in this hold.
 #[allow(clippy::too_many_arguments)]
 fn fly(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, motion: Res<AccumulatedMouseMotion>, mut tools: ResMut<Tools>, player: Res<Player>,
        windows: Query<&Window, With<PrimaryWindow>>, mut cam: Query<(&mut Transform, &mut Projection), With<MainCamera>>,
@@ -2427,7 +2427,7 @@ fn fly(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, motion: Res<Accumulated
     }
     let key = |k: KeyCode| keys.pressed(k) as i32 as f32;
     // (Ctrl: down, but in edit mode only alone and held a moment; a chord's letter is the selection's)
-    let held = keys.pressed(KeyCode::ControlLeft);
+    let held = keys.pressed(KeyCode::ControlLeft) || (tools.edit && keys.pressed(KeyCode::ControlRight));
     *ctrl = match (held, tools.edit) {
         (false, _) => (0.0, false),
         (true, false) => (ctrl.0 + dt, false),

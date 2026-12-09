@@ -1779,6 +1779,16 @@ impl Arena {
         self.floor_tri(x, z, top, body).map(|(y, t)| t.map_or((y, Vec3::Y), |t| (y, t.n)))
     }
 
+    /// `floor_below` without the faces of placed object `own` (its index in `Level::objects`, as
+    /// `hull_triangles_except` leaves one out: its own parts' and its level blocker's, made movable
+    /// or not, #553): the floor under an object its own floors aren't. The map editor's selection
+    /// (bf_play's play_editor_select.rs, #187) stands a level object it moves on the floor under it
+    /// so: looked for from over the object's foot, its own top, a step up for a thin one, would hold
+    /// it up.
+    pub fn floor_below_except(&self, x: f32, z: f32, top: f32, body: Body, own: Option<u32>) -> Option<(f32, Vec3)> {
+        self.floor_tri_except(x, z, top, body, own).map(|(y, t)| t.map_or((y, Vec3::Y), |t| (y, t.n)))
+    }
+
     /// The breakable object (its index, see `breakable`) whose surface is the floor a thing finds
     /// at (x, z) no higher than `top` (`floor_below` for `Body::Thing`), while it's whole (its own
     /// triangles, not what it leaves behind): what a decal laid on the ground there lies on
@@ -1887,10 +1897,15 @@ impl Arena {
     /// (`Body`). A moving object's face is met where the object is now (#553), and is given as a
     /// copy.
     fn floor_tri(&self, x: f32, z: f32, top: f32, body: Body) -> Option<(f32, Option<Tri>)> {
+        self.floor_tri_except(x, z, top, body, None)
+    }
+
+    /// `floor_tri` without the faces of placed object `own` (`floor_below_except`).
+    fn floor_tri_except(&self, x: f32, z: f32, top: f32, body: Body, own: Option<u32>) -> Option<(f32, Option<Tri>)> {
         let mut best: Option<(f32, Option<Tri>)> = self.flat.filter(|&g| g <= top).map(|g| (g, None));
         let mut floor = |t: &Tri| {
             let up = if t.two_sided { t.n.y } else { t.front.y };
-            if up < FLOOR_NORMAL || t.inner || !body.meets(t) {
+            if up < FLOOR_NORMAL || t.inner || !body.meets(t) || (own.is_some() && t.object == own) {
                 return;
             }
             if let Some(y) = Self::height_on(t, x, z).filter(|y| *y <= top) {
@@ -3592,6 +3607,25 @@ mod tests {
         assert!(a.move_object(0, Mat4::IDENTITY));
         let moving = a.moving.read().unwrap();
         assert!(moving[0].tris.iter().zip(&moving[0].base).all(|(t, b)| t.v == b.v && t.front == b.front && t.floor_back == b.floor_back));
+    }
+
+    /// #187: a placed object's top is no floor to itself (`floor_below_except`), made movable or
+    /// not and wherever it's moved: under it is the flat floor. To anything else (no object left
+    /// out, or another one) its top is the floor there, as `floor_below` finds it.
+    #[test]
+    fn an_object_is_no_floor_to_itself() {
+        let a = arena_with_object();
+        let floor = |a: &Arena, x: f32, own: Option<u32>| a.floor_below_except(x, 0.1, 3.0, Body::Thing, own).map(|f| f.0);
+        assert_eq!(floor(&a, 0.2, None), Some(2.0));
+        assert_eq!(floor(&a, 0.2, Some(1)), Some(2.0));
+        assert_eq!(floor(&a, 0.2, Some(0)), Some(0.0));
+        assert_eq!(a.movable(0, Mat4::IDENTITY), Ok(()));
+        assert_eq!(floor(&a, 0.2, None), Some(2.0));
+        assert_eq!(floor(&a, 0.2, Some(0)), Some(0.0));
+        assert!(a.move_object(0, Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0))));
+        assert_eq!(floor(&a, 10.2, None), Some(2.0));
+        assert_eq!(floor(&a, 10.2, Some(0)), Some(0.0));
+        assert_eq!(floor(&a, 0.2, None), Some(0.0));
     }
 
     /// #553: an object turned as it moves is met in its new pose: a 4 x 1 m bar along x turned a
