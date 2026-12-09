@@ -68,10 +68,16 @@
     powerup_spawn (its white rings lie flat as they rise, where they faced the camera) and the
     water's wading ring env_xl_wadering (facing 0: concentric rings flat as on water, where they
     faced the camera). Not seen: the teleport rings and the leaves (`BF_FX_TEST` runs at user
-    parameter 0, where teleport_base emits nothing; xleaves showed nothing either).
+    parameter 0, where teleport_base emits nothing; xleaves showed nothing either). The pad's
+    teleport_base is seen since #631, as a spawn-trigger's copy at the game's user parameter 1
+    (the blue-white dome with lightning: [triggers.md](../triggers/spawn-triggers.md), "Effect
+    copies that stay"); `BF_FX_TEST` still runs at 0.
 * **Effects the triggers make** (the tutorial's lava bursts, its farcast flashes) are compiled
   with the game's particle rules, the grenades' and the Therm Sweeper's (`load_recorded_facing`:
   the shapes, the count once a game frame, the facing; [triggers.md](../triggers/spawn-triggers.md),
   "Spawn-triggers"). take08's lava burst (slava-erupt-jet: small-flare at 3,2, 100 a second for
   0.6 s, 0.47 -> 1.7 m) is a bright fire column that rises and fades within a second; with the
-  demo's own rules (half-size quads, its count) it was a string of small blobs.
+  demo's own rules (half-size quads, its count) it was a string of small blobs. A trigger's
+  effect with an emitter that never ends (the farcast pad, a fire, a cloud: #631) is compiled
+  with the placed effects' rules instead (`load_placed`,
+  [placed-effect-objects.md](placed-effect-objects.md)).
