@@ -11,8 +11,9 @@
 * Of the idle variations (#620, [idle-vary.md](idle-vary.md) "Not done, or a guess"): the look-around's rise (the game's about 1 s from
   0.5 s after the pick, the demo's 0.2 s crossfade: the MOTION's 0.3 s `transition` isn't blended), GOAL_IDLE's facing turn at each start
   and its make-room step, the Shrike Hounds' head-look sweep (104 and 105 stand and walk as 97 and 100), `tired-idle` (the tiredness
-  char+0x574), char+0x578 from damage to a player's character and FOLLOW's state 13, the spawn's `locomotion` still on the goal record
-  for the first RETURN_HOME draws (a placed `locomotion 1` guard leaves its post in the demo), the squad's holds (`draw_pause`, which differ
+  char+0x574), char+0x578 from damage to a player's character and FOLLOW's state 13, the spawn's `locomotion` on the goal record
+  (the demo holds a `locomotion 1` spawn off its home as a stand under which the idle never runs, as #336 reads the record; a guess,
+  and the hold never ends in the demo), the squad's holds (`draw_pause`, which differ
   from FOLLOW's inline IDLE_VARY: no redraw-once, a forced first kneel, no 60 s lock).
 * Of the hearing (#387, [hearing.md](hearing.md)): (the cautious idle QG_RESET_CAUTIOUS_IDLE_TIMER starts, char+0x578 = 20 s of the motion
   set's `cautious-idle`, is modelled since #620), a missile's

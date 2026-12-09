@@ -98,21 +98,22 @@ next h_0626f9f1, loop true"). The idle clips have no root travel.
   13: an enemy that is aware but has no target looks around.
 * **The muzzle** is the posed model's: no aim point is set in a calm set-up (FUN_0011e9d0 is called by 102 / 103 only), the gun
   follows the clip's hands. #548's live reads of the retail ledge Ugly (height over its feet, ahead of them) beside the demo's
-  (`BF_IDLE_LOG=2` rows of 5 runs on e23, the half-second samples; the first 0.2 s of a clip is the crossfade):
+  (`BF_IDLE_LOG=2` rows of one 240 s e23 run on the final build, 1265 half-second samples; the first 0.2 s of a clip is the crossfade):
 
   | Pose | The game | The demo |
   |---|---|---|
-  | hanging (general idle) | 0.65 m (0.52-0.84), 0.14-0.29 ahead | 0.58-0.80, median 0.66, 0.05 ahead (-0.15 to 0.30), 138 rows |
-  | look-around | 0.66 to 1.48 in about 1 s, 1.26-1.52 for about 6 s, then about 2 s up to 1.94; 0.3-1.1 ahead | 1.27-1.58 from 0.5 s to 6.5 s into the clip, 1.83-1.96 at 7-9 s, 0.22-1.06 ahead, median 1.53, 195 rows |
-  | crouched (calm) | 0.50-0.95, median 0.75; 0.95-1.16 ahead | 0.50-1.08, median 0.74; 1.17 ahead (median), 386 rows |
-  | stand-up | 0.56-0.72 | 0.50-0.70 |
-  | walk | 0.35-0.82 | 0.30-1.15, median 0.61 |
+  | hanging (general idle) | 0.65 m (0.52-0.84), 0.14-0.29 ahead | 0.58-0.79, median 0.65, 0.08 ahead (-0.16 to 0.30), 150 rows |
+  | look-around | 0.66 to 1.48 in about 1 s, 1.26-1.52 for about 6 s, then about 2 s up to 1.94; 0.3-1.1 ahead | 1.26-1.60 from 0.5 s to 6.5 s into the clip (1.5 at 1-2 s, 1.26-1.3 at 3-5 s), 1.85-1.96 at 7-9 s, 1.5-1.8 to the clip's end at 13.9 s; 0.22-1.06 ahead, median 1.52, 215 rows |
+  | crouched (calm) | 0.50-0.95, median 0.75; 0.95-1.16 ahead | 0.50-1.08, median 0.74; 1.17 ahead (median), 802 rows (two first samples of a descent from a look-around, 1.18 and 1.51 m, left out) |
+  | stand-up | 0.56-0.72 | 0.56-0.59 (3 rows) |
+  | walk | 0.35-0.82 | 0.30-1.15, median 0.60, 76 rows |
 
 ### What the demo does
 
 * **`play_idle_vary.rs`**: `IdleVary` in `Goals::idle` (play_goals.rs): the behaviour, the dwell timer, the run time, the posture,
   the draws' own random stream. `play_brain.rs` `calm` runs `idle_vary::update` for a base goal of GOAL_IDLE_VARY, where it called
-  `goals::stand` (the goal's label in the logs is "GOAL_IDLE_VARY (pauses, crouches, walks: play_idle_vary.rs)"). The start is
+  `goals::stand` (the goal's label in the logs is "GOAL_IDLE_VARY (pauses, crouches, walks: play_idle_vary.rs)"), **except under a spawn's
+  walk home at `locomotion 1` that was given up** (`Brain::home_stands`, below), which stands. The start is
   due whenever the update didn't run in the last frame (`IdleVary::next_frame`, called by `sense` each frame): the fight, a walk
   home, the alarm and hit goals, the turret goal and a script's hold all keep `calm` from reaching it, so the 60 s count and the
   draw restart after each, as the goal machine's restart does. The draw (`draw`, `pick`, `set_up`) is FUN_00027ed0's: the dwell
@@ -124,8 +125,10 @@ next h_0626f9f1, loop true"). The idle clips have no root travel.
   each clip's end (general or cautious by `Sensor::idle_cautious`, char+0x578), the timer counted down by `tick` at the top of
   `step_player` (after the AI update that wrote it, the game's order). `applies` is a level character with a brain of its own type
   that isn't a frozen dummy (the squad's idle stays its `idle_general` by name; test-map NPCs have no brain); anything else the
-  enemy does (a walk, a crouch, a reaction, a dodge) resets the sequence to the default motion, and a changed clip starts at its time
-  0 (`fresh`). A gun up (the ready timer) plays the ready clip as before, the pick going on over its 3.333 s ends.
+  enemy does (a walk, a crouch, a reaction, a dodge) resets the sequence to the default motion, and the clip of a MOTION the pick took
+  starts at its time 0 (`fresh`: the look-around begins at its start). A gun up (the ready timer) plays the ready clip as before, the
+  pick going on over its 3.333 s ends, and a gun raised or lowered swaps its clip in or out in the phase of the clip it follows, as
+  every other change of clip does (the layer stack's rule), not from frame 0 (a fight's standing enemies keep main's).
 * **`play.rs`**: `Clips::idle` (the two idle MOTIONs' clips, `enemies::table_clips`), `SlotClips::crouch_calm` (`crouch_idle`:
   `pick_clips` takes `rp_crouch_idle` first for the crouch, which a calm crouch must not use), and the integration in `step_player`
   (the idle clip for a standing enemy, the layer pushed at time 0 when `fresh`). **A change that is not only the idle**: a clip
@@ -139,7 +142,7 @@ next h_0626f9f1, loop true"). The idle clips have no root travel.
 
 ### Test hooks
 
-* `BF_IDLE_LOG=1`: GOAL_IDLE_VARY's starts, each draw (the behaviour, prev, the seconds, "equal to the last: drawn once more"), a
+* `BF_IDLE_LOG=1`: GOAL_IDLE_VARY's starts, each draw (the behaviour, prev, the seconds, "the first draw equal to the last: drawn once more", whatever the second came to), a
   RETURN_HOME drawn within 2 m of home or refused ("drawn again"), a walk's start and arrival, a refused walk, RETURN_HOME's
   arrival ("PAUSE for 5 s"), the 60 s lock, and each idle MOTION pick ("the idle pick takes cautious-idle (the look-around) (clip 25
   (13.9 s); the cautious timer 19.8 s)"). `=2` also a row every half second of each brain with the behaviour: `IDLE_VARY row: 98
@@ -161,57 +164,87 @@ BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_WARP="24,m
 # take01's staging (the command of test-hooks.md's #548 recipe): the crouch the ledge Ugly is in at 23 s opens the line (picks at its first sight, 23.93 s);
 # add BF_TEST_IDLE=98 for the look-around (muzzle 1.60 m at the sight, picks the same frame) or BF_TEST_IDLE=97,97,97,98 for a hanging gun (the pick comes 3.5 s on)
 BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_WARP="24,me,-60.31,52.36,0" BF_TEST_PUT="23.0,h_e8008de4,-62.10,32.28,185,5000;24.5,h_e2d31cac,-28,92;24.5,h_f5f8f2ca,-26,94;24.5,h_e880d3c3,-34,94;24.5,h_eef1a370,-36,96;28.5,h_14b9e823,-30,90;28.5,h_e187e355,-32,92" BF_TEST_HEALTH=5000 BF_BRAIN_LOG=1 BF_NO_FADE=1 BF_IDLE_LOG=2 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=1000 BF_CAPTURE_EVERY=1000 BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none cargo run --bin bf_play
+# e05's guard h_1a3ca3dd, a `locomotion 1` spawn 6.2 m over its home (review round 1): "stays there, its goal never ends: GOAL_IDLE_VARY doesn't run" at 1.00 s, and it
+# stands on its pedestal for the 50 s (BF_GOAL_WATCH rows at x 34.3, y 42.54), as on main; the same hooks with the idle running had it walk off the edge at 20-30 s
+BF_MAP=e05 BF_CHARACTER=tex BF_NO_SQUAD=1 BF_TEST_HEALTH=99999 BF_TEST_GOTO=42.21,-66.90,42.21,-66.90,47.78 BF_TRIGGER_FIRE="h_eca0e5d7,0,1;h_f7a9b46d,0,1;h_1cb0fb4a,0,1;h_07b9aaf0,0,1;h_1c9db7ab,0,1;h_159a873d,0,1;h_0b193cfd,0,1;h_17f1879f,0,1;h_e43cd58b,0,1;h_f632b4a7,0,1" BF_IDLE_LOG=1 BF_BRAIN_LOG=1 BF_GOAL_WATCH=2 BF_VIEW_AT=40,47,-6,30,-20 BF_NO_FADE=1 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=750 BF_CAPTURE_EVERY=15 BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none cargo run --bin bf_play
+# the tutorial's terrorists 31 and 32 (`locomotion 1`, on their homes: they idle until the marines come into sight at 17.9 s; take11's staging)
+BF_MAP=tutorial BF_TEST_GOTO=-15.6,-87.4,-60,-75 BF_TEST_GO_AT=14 BF_TEST_HEALTH=99999 BF_BRAIN_LOG=1 BF_IDLE_LOG=1 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=900 BF_CAPTURE_EVERY=15 BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none cargo run --bin bf_play
 ```
 
 ### Verified
 
-15 fps captures and the logs of `BF_IDLE_LOG` / `BF_BRAIN_LOG`, this branch against main's exe e19fecd with `tools/capture_diff.py frames`,
-`BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`.
+15 fps captures and the logs of `BF_IDLE_LOG` / `BF_BRAIN_LOG`, this branch (merged with main 1c3c3ca, review round 1) against main's exe
+1c3c3ca with `tools/capture_diff.py frames`, `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`. Everything below was run again on the final
+build; the numbers are what it does. (The first version of this page quoted an earlier build's: the plate's `_18` and
+h_e187e355's first pick moved, as the review found.)
 
-* **The cycle and its dwells** (the e23 run above, 240 s, three IDLE_VARY mutants; 39 draws kept: 12 PAUSE_CAUTIOUS, 12 WALK_RANDOM, 7
+* **The cycle and its dwells** (the e23 run above, 240 s, three IDLE_VARY mutants; 38 draws kept: 12 PAUSE_CAUTIOUS, 12 WALK_RANDOM, 6
   RETURN_HOME, 5 PAUSE_CROUCH, 3 PAUSE, a sample, not a test of the odds, which the unit test makes): the ledge Ugly h_e8008de4
   starts at 13.47 s (its walk home ends), draws a RETURN_HOME 0.6 m from home ("drawn again", twice) and then PAUSE_CROUCH, and its
   next draw is at **34.47 s: 21.0 s**; h_f5f8f2ca's PAUSE_CAUTIOUS 16.53 to 29.60 s (**13.07 s**, 15 fps), its WALK_RANDOM 29.60 s (9 s
   dwell, the walk 12.7 m); h_eef1a370's WALK_RANDOM 18.53 s, arrival 23.20 s (10.9 m in 4.7 s: "arrives within 1.5 m ... drawn at once"),
   then a RETURN_HOME that GOAL_PATH_TOWARD_HOME (106, the leash: the walk had left the 7 m area) took over at 23.27 s, and the start
   running again when it ended ("starts (0x27df0)", the run time 0, 26.80 s); h_f5f8f2ca's WALK_RANDOM 37.07 s, arrival 38.13 s,
-  RETURN_HOME 38.13 s arriving 39.87 s ("its leash holds: PAUSE for 5 s") and its next draw at 44.93 s (**5.06 s**); 17 RETURN_HOMEs
-  drawn 0.2 to 2.0 m from home drawn again (three in a row at 37.07 s); WALK_RANDOM refused on the ledge twice ("MOVE_LATERAL: no
-  link walk of 7 m within 0.6 of (0.20, -0.98): PAUSE instead, with the walk's seconds": the next draw 9.07 s on);
-  **"GOAL_IDLE_VARY's 60 s are up: PAUSE_CROUCH for good" at 121.33 s, 60.0 s after the start at 61.33**, no draw after it.
-* **The poses and the muzzle** (the table above; the frames looked at): the Molotov Mutant h_f5f8f2ca at 16.5-18.0 s
-  (`BF_VIEW_AT=-47.0,21.0,56.5,90,-6`, every frame): the pistol hangs at the hip in general idle, comes up across the chest as the
-  look-around begins (frames 251-252, 16.73 and 16.80 s: the arm up in 0.2 s, the demo's crossfade) and stays there; the ledge Ugly at
-  13.4-26.8 s (`BF_VIEW_AT=-62.0,26.6,37.5,0,-8`, `BF_CAPTURE_EVERY=3`): it stands, drops into the crouch from 13.8 s (PAUSE_CROUCH drawn at
-  13.47 s) and holds the pistol out in front, low, to the end of the dwell, as take04's frames of the game's Ugly do.
+  RETURN_HOME 38.13 s arriving 39.87 s ("its leash holds: PAUSE for 5 s") and its next draw at 44.93 s (**5.06 s**); 18 RETURN_HOMEs
+  drawn 0.2 to 2.0 m from home drawn again (three in a row at 37.07 s); WALK_RANDOM refused on the ledge twice (61.33 and 120.53 s,
+  "MOVE_LATERAL: no link walk of 7 m within 0.6 of (0.20, -0.98): PAUSE instead, with the walk's seconds": the next draw 9.07 s
+  on); **"GOAL_IDLE_VARY's 60 s are up: PAUSE_CROUCH for good" at 121.33 s, 60.0 s after the start at 61.33**, no draw after it
+  (h_eef1a370's at 165.13 s). A draw whose first result equals the last behaviour is tagged "the first draw equal to the last: drawn
+  once more" whatever the second came to.
+* **The poses and the muzzle** (the table above; the frames looked at again on the final build): the Molotov Mutant h_f5f8f2ca at 16.5-18.0 s
+  (`BF_VIEW_AT=-47.0,21.0,56.5,90,-6`, every frame): the pistol hangs at the hip in general idle (frame 250), comes up across the chest as
+  the look-around begins (frames 251-252, 16.73 and 16.80 s: the arm up in 0.2 s, the demo's crossfade) and stays there to the last frame
+  (270); the ledge Ugly at 13.4-26.8 s (`BF_VIEW_AT=-62.0,26.6,37.5,0,-8`, `BF_CAPTURE_EVERY=3`): it stands (frame 198), leans into the
+  crouch from 13.6 s (PAUSE_CROUCH drawn at 13.47 s; frames 204-216 the descent) and holds the pistol out in front, low, to the end of
+  the dwell (frames 222, 240, 300, 390), as take04's frames of the game's Ugly do.
 * **Take01's spot** (`BF_TEST_PUT` the ledge Ugly at the live read's place facing Tex, 20.9 m off): sees Tex at 23.93 s with its
   muzzle at **0.77 m from the crouch it was drawn into at 13.47 s** and takes him the same frame (main: never); with
   `BF_TEST_IDLE=98` the look-around has the muzzle at **1.60 m** and it takes him the same frame; with `BF_TEST_IDLE=97,97,97,98` the
-  hanging gun, 0.67 m at the sight, doesn't take him until the general idle's sway peaks over the corridor's 0.77 m, **27.47 s** (see
+  hanging gun, 0.67 m at the sight, doesn't take him until the general idle's sway peaks over the corridor's 0.77 m, **27.40 s** (see
   "Not done").
-* **e23_vary** (Tex 15.3 m north of the ledge Ugly): sees him at 23.93 s from its crouch (muzzle 0.77 m) and takes him at
+* **e23_vary** (Tex 15.3 m north of the ledge Ugly): sees him at 23.93 s from its crouch (16.2 m, muzzle 0.77 m) and takes him at
   **24.33 s** (the game's Ugly took Tex 7 of 7 there; main's never does with its hanging gun). The other mutants, which main's never saw
   Tex in 46 s, walk about (WALK_RANDOM, RETURN_HOME) and meet him: h_eef1a370 sees him from its walk at 24.07 s, and the alarms bring the
-  rest (27.8-29.6 s).
+  rest (h_e2d31cac 27.8 s, h_14b9e823 29.2, h_e187e355 29.6).
 * **First picks, main against this build** (target lines of `BF_BRAIN_LOG`): take01's staging h_e8008de4 never -> 23.93 s, h_eef1a370
-  34.87 -> 35.20, h_f5f8f2ca 29.53 -> 29.27, h_e187e355 34.60 -> 34.73, h_e880d3c3 41.2 -> 41.8, h_14b9e823 48.4 -> 38.4; the plate with
-  Tex shooting back (`BF_TEST_AIM_HOSTILE=14`, `BF_TEST_HEALTH=5000`) `_2` 17.20 and `_18` 19.73 s on both, the 200 pictures
-  identical; the plate without the helper `_2` 17.53 and `_18` 20.33 s on both, pictures identical to 29.7 s, then 111 of 200 differ
-  by at most mean 0.022 (hit and reaction timing late in the fight, not traced further); e05's turret stage (the e05 spawn triggers
-  fired, `BF_TEST_TURRET_SIDE=1.5,h_e6c32f56,0`, 450 frames, every 3rd picture): the two guards take the turret as a contact at the
-  same moments (4.07 and 4.53 s, its distance from their root nodes 0.02-0.2 m different with the pose) and forget it, taken out, at
-  **10.27 s where main's do at 9.47 s**, so 138 of 150 pictures are identical and the 12 that differ (9.6 to 11.8 s) show the kill's
-  "+ 600" popup 0.8 s later; the guards' shots start from another standing pose (not traced further).
-* **Regressions on the maps**: `BF_SCHEDULE_DUMP=1` identical to main's; sdm_e34 and e05 (20 s from the start) 0 of 300 pictures differ
-  (no brain enemy has spawned yet: `BF_IDLE_LOG=1` has no pick); the tutorial from its start (420 frames, `BF_TEST_PANEL=a,1`) 89 differ,
-  max mean 0.18, and e34 (300 frames) 81 differ, max mean 0.91: the tutorial's walking Red Hand and e34's Shrike Hounds, which now
-  walk on from an `idle_general` and not the default motion's loop (a loop starts in the phase of the clip it follows), so the same
-  walk is at another stride phase in the pictures of the same instants, and the standing ones play an idle clip of their own (the
-  frames A and B at 1.3, 4.0 and 5.9 s of the tutorial and at 4.0-5.3 s of e34 were put side by side: the same figures at the same
-  places, nothing else moved); the first patrol walked to and fro (`tutpat`, 120 pictures) 0 differ (they never stand); the test map's
-  NPC fight (`-- --test`, [test-hooks.md](test-hooks.md)'s #385 / #405 recipe with `BF_TEST_AIM_HOSTILE=2`, 450 frames, every 5th picture) 0 of 90
-  differ (a test-map NPC has no brain, so `idle_pick::applies` is false for it). `cargo build --bins` clean, `cargo test` 152 in the lib
-  (1 ignored), 954 in the bin (1 ignored).
+  34.87 -> 35.20, h_f5f8f2ca 29.53 -> 29.27, h_e187e355 34.60 -> **35.87**, h_e880d3c3 41.2 -> 41.8, h_14b9e823 48.4 -> 38.4. The plate
+  (`BF_MAP=tutorial BF_TEST_GOTO=44,91,34.4,94.3 BF_TEST_PANEL=a,1 BF_TEST_HEALTH=5000`, 1000 frames, every 5th picture):
+  with Tex shooting back (`BF_TEST_AIM_HOSTILE=14`) `_2` 17.20 s on both and `_18` **19.73 s on main, 19.67 s here**; **157 of 200
+  pictures differ** (max mean 44.7, mean of means 9.9): from frame 95 to 150 (6.3 to 10 s) the first patrol's Red Hand terrorists, who
+  stand in the new idle sequence ("Red Hand: the idle pick takes general-idle" at 0.20 and 2.47 s) until their patrol walk begins,
+  start it in another stride phase (the same effect as the tutorial's walkers below); the pictures are identical from 155 to 270;
+  from 275 (18.3 s) the whole picture differs by a faint noise (mean 0.2), most likely because the aim helper's camera follows a hostile
+  that stands in a slightly different pose (the run without the helper has only specks in the same period, below), and the fight
+  then diverges (the 19.67 s pick, the shots and hits): a chaotic divergence from the poses, not a regression of the mechanics. Without the helper (`BF_VARY_LOG=2 BF_COVER_LOG=1`) `_2` 17.53 and `_18` 20.33 s on both (and
+  `_18`'s second pick, 49.20 s, on both); 154 of 200 pictures differ, the 12 of frames 95-150 by at most mean 0.68 (the walkers'
+  stride phase) and the 142 from frame 290 (19.3 s) on by at most mean 0.008 (median 0.001: faint specks, nothing visible).
+* **The e05 spawn at `locomotion 1`** (the review's repro: `BF_MAP=e05 BF_CHARACTER=tex BF_NO_SQUAD=1 BF_TEST_HEALTH=99999
+  BF_TEST_GOTO=42.21,-66.90,42.21,-66.90,47.78`, the e05 spawn triggers fired by `BF_TRIGGER_FIRE` as in
+  [event-filters.md](event-filters.md)'s e05 recipe, `BF_VIEW_AT=40,47,-6,30,-20`, 750 frames, every 15th): the guard h_1a3ca3dd (home 6.2 m below its
+  pedestal) logs "creeps (locomotion 1) 6.6 m short of home ...: stays there, its goal never ends: GOAL_IDLE_VARY doesn't run" at 1.00
+  s, draws nothing for the 50 s, and stands at (34.3, 42.54, -17.4) (+-0.04 m in x with the idle clips' sway; main's stays at x 34.31): the frames at 10, 20, 30, 40 and 49 s show it on the pedestal as main's do (the round-0 build had it leaning over the edge
+  at 20 s and gone from 30 s); against main 48 of 50 pictures differ by at most mean 0.08 (the standing pose), where the round-0 build's
+  differed by 0.69. The tutorial's on-home `locomotion 1` spawns, terrorists 31 and 32 (take11's staging, `BF_TEST_GOTO=-15.6,-87.4,-60,-75
+  BF_TEST_GO_AT=14`): "home at ... 0.8 m off its home's place" at 17.40 s, then GOAL_IDLE_VARY starts and draws (31 WALK_RANDOM, 32
+  PAUSE_CAUTIOUS) until the marines come into sight at 17.87 and 18.53 s: they idle.
+* **e05's turret stage** (the e05 spawn triggers fired, `BF_TEST_TURRET_SIDE=1.5,h_e6c32f56,0`, 450 frames, every 3rd picture): the two
+  guards take the turret as a contact at the same moments (4.07 and 4.53 s, its distance from their root nodes 0.02-0.2 m different with
+  the pose) and forget it, taken out, at **10.27 s where main's do at 9.47 s** ("destroyed by Red Hand" 10.33 s): 138 of 150 pictures are
+  identical and the 12 that differ (9.6 to 11.8 s, max mean 0.2) show the kill's "+ 600" popup 0.8 s later; the guards' shots
+  probably start from a body a few centimetres off (the idle clips' root sway, +-0.04 m, before the gun came up), so a hit or two lands in
+  another burst (a guess, not traced further). The crouched guard h_1259998a then starts the idle standing ("GOAL_IDLE_VARY starts" without "crouched as it was":
+  the turret goal stood it up).
+* **Regressions on the maps** (main 1c3c3ca against this build; `BF_SCHEDULE_DUMP=1` sorted, 686 lines each, **identical**): sdm_e34 (300
+  frames) 0 differ, e05 (300 frames from its start) 0 differ (no brain enemy has spawned yet: `BF_IDLE_LOG=1` has no pick), the first patrol
+  walked to and fro (`tutpat`, 120 pictures) 0 differ (they never stand), the test map's NPC fight (`-- --test`, [test-hooks.md](test-hooks.md)'s
+  #385 / #405 recipe with `BF_TEST_AIM_HOSTILE=2`, 450 frames, every 5th picture) 0 of 90 differ (a test-map NPC has no brain, so
+  `idle_pick::applies` is false for it); the tutorial from its start (420 frames, `BF_TEST_PANEL=a,1`) **89 differ**, max mean 0.18, and
+  e34 (300 frames) **96 differ** (frames 4 to 99, the first 6.6 s; identical after), max mean 0.91: the tutorial's walking Red Hand and e34's
+  Shrike Hounds, which now walk on from an `idle_general` and not the default motion's loop (a loop starts in the phase of the clip it
+  follows), so the same walk is at another stride phase in the pictures of the same instants, and the standing ones play an idle clip of
+  their own (the figures at the same places, nothing else moved: e34's frames 30, 60 and 90 and the tutorial's 1.3, 4.0 and 5.9 s put
+  side by side with their differences). `cargo build --bins` clean, `cargo test` 152 in the lib (1 ignored), 962 in the bin (1
+  ignored).
 
 ### Not done, or a guess
 
@@ -234,19 +267,28 @@ BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TEST_WARP="24,m
 * **The sample cadence.** Enemy poses use the demo's 15 fps captures; the first row of a clip is a frame later than the game's 10 Hz reads.
 * **A crouch only for brain enemies with the gun down** (`calm_crouch`: `applies` and not `upper_aim`): an enemy raised to fire still plays the
   ready crouch.
+* **Followers take the idle pick too** (`idle_pick::applies` is a brain, an own type, not a dummy): the tutorial's Confed marines (Corporal
+  Stout, Private Cogburn) stand in `idle_general` after the default motion ("the idle pick takes general-idle" at 8.27 s), as the game's
+  MOTION pick has any character, where main had the default motion's loop. Their holds and kneels are the squad's (below).
 * **The squad's holds** (FOLLOW's states run IDLE_VARY inline, drawing from the follow and wingman personalities): `play.rs` `draw_pause` keeps its
   own rules, which differ from the code's: no redraw-once, the first pause forced to the crouch (the code draws with prev 97; FOLLOW's state 13
   crouches and sets char+0x578 = 20 first), no 60 s lock (a member holding position for a minute would kneel for good), the cautious pause
   modelled as a ready-weapon look (the code gives the cautious clip with the ready timer zeroed).
 * **The 60 s count after a restart.** The demo starts it when the update didn't run in the last frame; the game's start runs at the goal
   machine's restart only (FUN_000377b0), so a frame in which `calm` was skipped for another reason (a script's hold) restarts it here too.
-* **The spawn's `locomotion` in the first draws.** FUN_00018510 stores the placement's `locomotion` (1 stays, 2 walks, 3 runs) in the top
+* **The spawn's `locomotion` on the goal record.** FUN_00018510 stores the placement's `locomotion` (1 stays, 2 walks, 3 runs) in the top
   goal record's +0x94, which FUN_0004d970 takes over the mode asked while it isn't 0, and only a pause's set-up (97, 98, 99, 104) zeroes it
-  (RETURN_HOME's and the walks' don't: the walks even put it back after their update). If that record is IDLE_VARY's, a RETURN_HOME drawn
-  before the first pause would stand (1) or run (3) instead of walking (leads §1.9, a guess: the code doesn't say which record the spawn
-  writes). The demo walks every idle RETURN_HOME and WALK_RANDOM at a walk, so an enemy placed with `locomotion 1` leaves its post when it
-  draws one, which the game's guard may not. On e05 the guard h_1a3ca3dd stands on a platform 6.2 m over its home object
-  (`BF_TEST_TURRET_SIDE` stage above, `locomotion 1`): its idle RETURN_HOME is blocked by the platform's collision at (34.7, -13.6), ends
-  as done about 2 s on (the route code's give-up), the leash goes on (0x3472a) and the leash's height test (FUN_00023630: the home's height
-  plus or minus half of its 7 m span) puts it outside its area, so GOAL_PATH_TOWARD_HOME runs at the same wall and the idle starts
-  again: a loop of 4-5 s. The leash and the route code are #336's; not changed here.
+  (RETURN_HOME's and the walks' don't: the walks even put it back after their update). #336 read the record as the spawn's RETURN_HOME,
+  and the demo keeps that reading (the code doesn't say which record the spawn writes: leads §1.9, a guess). So a spawn placed **off its
+  home at `locomotion 1`** is a stand at the stick 0.01 that never gets home: its walk home never ends, and GOAL_IDLE_VARY, the base goal
+  under it, never runs. `Brain::home_stands` is that (play_brain.rs `calm`: set when `goals::home` gives a mode-1 walk up without a
+  refusal, logged "stays there, its goal never ends: GOAL_IDLE_VARY doesn't run"): the character stands where the idle would run, for
+  the brain's life, as on main; a patrol base goal goes on as before #620 (#336's give-up). A refusal (`home_refused`: refused before,
+  the own point's bit 15, no route) falls through to the idle, as the game's refused goal does, and a spawn on its home is `Done` (the
+  leash holds) and idles, the tutorial's terrorists 31 and 32 (the take11 staging: they start at 17.40 s, "home at ... 0.8 m off", then
+  draw WALK_RANDOM and PAUSE_CAUTIOUS until they see the marines). The e05 guard h_1a3ca3dd (`locomotion 1`, 6.2 m over its home object
+  on a pedestal) is the one case seen: it stands at (34.3, 42.5, -17.4) for the whole 50 s of the reviewer's run, as on main; before
+  the hold the idle's RETURN_HOME was blocked by the pedestal's collision, the leash's height test put it outside its area, and its
+  walks took it over the edge. Still guesses: that the spawn's record is RETURN_HOME's, that a later EVT_RETURN_HOME (a shot, a call)
+  carries the same mode (#336's `home_mode`), and that the hold never ends: in the game a fight's end, which resets the route RETURN_HOME
+  walks, may let the goal end as an empty route, and the idle then run.

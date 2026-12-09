@@ -64,13 +64,15 @@ pub struct Clips {
 }
 
 /// An enemy's idle sequence (`enemies::State::idle`): the MOTION that plays and how long (s), the clip the last frame gave (to see
-/// a change, which begins the new clip at its start: `fresh`, play.rs's layer push).
+/// a change; the MOTION the pick takes begins its clip at its start: `fresh`, play.rs's layer push).
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Pick {
     motion: Idle,
     time: f32,
     last: Option<usize>,
-    /// the clip changed this frame: its layer begins at the clip's time 0, not in phase with the last clip (`take_fresh`)
+    /// the pick took another MOTION and its clip is a new one this frame: its layer begins at the clip's time 0, not in phase with
+    /// the last clip (`take_fresh`). A clip the gun's raise or lower swaps in (the ready clip for the idle, or back) is not: it
+    /// follows the old clip's phase, as the layers of every other change of clip do
     fresh: bool,
 }
 
@@ -90,7 +92,7 @@ impl Pick {
         self.time
     }
 
-    /// Whether the clip changed this frame, and clears it: the layer for the new clip begins at its time 0.
+    /// Whether the pick took a new MOTION's clip this frame, and clears it: the layer for the new clip begins at its time 0.
     pub fn take_fresh(&mut self) -> bool {
         std::mem::take(&mut self.fresh)
     }
@@ -107,6 +109,7 @@ impl Pick {
         };
         let clip_now = |m: Idle| if ready { stop } else { of(m) };
         let mut now = clip_now(self.motion);
+        let mut took = false;
         self.time += dt;
         let end = now.map_or(0.0, &dur);
         if now.is_none() || self.time >= end {
@@ -116,13 +119,15 @@ impl Pick {
             if next != self.motion {
                 self.motion = next;
                 now = clip_now(next);
+                took = true;
             }
         }
         if now != self.last {
-            // (a new clip begins at its time 0 and the frame advances it by `dt`, as the layer's does)
+            // (a new clip begins at its time 0 and the frame advances it by `dt`, as the layer's does; the layer starts it at 0 only
+            // for a MOTION the pick took: the gun's raise or lower, which swaps the ready clip in or out, keeps the phase as before)
             self.last = now;
             self.time = dt;
-            self.fresh = true;
+            self.fresh |= took;
         }
         now
     }
@@ -176,10 +181,11 @@ mod tests {
         let mut s = Pick::default();
         assert_eq!(s.step(&clips, Some(0), false, false, dur, 0.1), Some(0));
         assert_eq!(s.motion(), Idle::Stop);
+        assert!(!s.take_fresh(), "the default motion's first clip follows the phase of what the enemy did before");
         // its end: the pick, the general idle (no timer)
         assert_eq!(s.step(&clips, Some(0), false, false, dur, 0.15), Some(1));
         assert_eq!(s.motion(), Idle::General);
-        assert!(s.take_fresh());
+        assert!(s.take_fresh(), "a MOTION the pick took begins its clip at 0");
         // ten seconds on its clip ends with the timer running: the look-around
         let mut steps = 0;
         while s.motion() == Idle::General {
@@ -218,8 +224,13 @@ mod tests {
             assert_eq!(s.step(&clips, Some(3), true, true, dur, 0.5), Some(3));
         }
         assert_eq!(s.motion(), Idle::Cautious, "the 7th half second passed the ready clip's end");
+        assert!(!s.take_fresh(), "the pick over the ready clip changed no clip, and the gun's raise started its own");
         // (the gun comes down: the look-around's clip, which this set doesn't have: the general idle's)
         assert_eq!(s.step(&clips, Some(0), false, true, dur, 0.1), Some(1));
+        assert!(!s.take_fresh(), "a clip the gun's lowering swaps in follows the old clip's phase, as before #620");
+        // (and up again: the ready clip, as before)
+        assert_eq!(s.step(&clips, Some(3), true, true, dur, 0.1), Some(3));
+        assert!(!s.take_fresh(), "the gun's raise too");
         s.reset();
         assert_eq!(s.motion(), Idle::Stop);
         let bare = Clips::default();

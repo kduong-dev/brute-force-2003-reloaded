@@ -195,8 +195,9 @@ pub fn motions(model: &Character, game: &Game, t: &CharacterType) -> Motions {
 /// the ready set from the ready-scripts. The idle is the sequence's default motion (idle_stop,
 /// FUN_00130c50's type+0x2b8: what a spawned enemy stands in; the takes' frozen Heavy stands in its
 /// pose, gun low across the body, take 01 at 35 s), the ready one its ready-script (rp_idle). (The
-/// squad's idle is its general idle, idle_general; an unalerted enemy's idle variations are the
-/// AI's, out of scope.)
+/// squad's idle is its general idle, idle_general.) An unalerted enemy's other idle MOTIONs, general-idle
+/// and cautious-idle (the look-around), are `clips.idle`, which the idle pick takes at the default motion's
+/// end (play_idle_pick.rs, #620).
 /// walk and run MT_WALK and MT_RUN (the Shrike Heavy's MT_RUN plays rp_run both ways), the sprint
 /// MT_DASH, the back steps MT_BACKSTEP (walk) and MT_BACKPEDAL (run), the side steps the walking
 /// MOVE_*_SLOW (the Shrike Soldier has none: its sides are run strafes, which only the hook

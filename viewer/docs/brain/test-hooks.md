@@ -132,7 +132,7 @@
   line never clears: the target pick gives the target up 3.75 s on and takes no contact back, so the character holds with no
   target ([vary.md](vary.md) "REPOSITION can loop"). Logged once each.
 * `BF_IDLE_LOG=1|2|3` (#620, [idle-vary.md](idle-vary.md)): a calm enemy's GOAL_IDLE_VARY: each start (0x27df0), draw (the behaviour,
-  prev, the seconds, "equal to the last: drawn once more"), a RETURN_HOME drawn within 2 m of home or refused ("drawn again"), the
+  prev, the seconds, "the first draw equal to the last: drawn once more"), a RETURN_HOME drawn within 2 m of home or refused ("drawn again"), the
   walks' starts, arrivals and refusals, the 60 s lock, and each idle MOTION pick of `play_idle_pick.rs` ("the idle pick takes
   cautious-idle (the look-around) ..."); `=2` also a row every half second per brain (the behaviour, the dwell and run times, the cautious
   timer, the idle MOTION and the seconds into its clip, the posture, the muzzle over its feet and ahead of them), `=3` every frame's.

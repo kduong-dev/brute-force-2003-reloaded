@@ -151,13 +151,15 @@ fn seconds_of(e: &EventEntry, goal: i64) -> Option<f32> {
 }
 
 /// FUN_00027ed0's draw at its steps 4 and 5: the entry's goal by `unit` (FUN_00054c40, `EventEntry::draw`), **drawn once more when
-/// it equals `prev`, the second result kept whatever it is**, and the seconds of the one kept. 0 when the entry has no goal.
-fn pick(e: &EventEntry, prev: i64, mut unit: impl FnMut() -> f32) -> (i64, Option<f32>) {
+/// it equals `prev`, the second result kept whatever it is**, the seconds of the one kept, and whether the draw was made again (the
+/// first result equalled `prev`, which the log tags whatever the second came to). 0 when the entry has no goal.
+fn pick(e: &EventEntry, prev: i64, mut unit: impl FnMut() -> f32) -> (i64, Option<f32>, bool) {
     let mut goal = e.draw(unit(), &[]).unwrap_or(0);
-    if goal == prev {
+    let again = goal == prev;
+    if again {
         goal = e.draw(unit(), &[]).unwrap_or(0);
     }
-    (goal, seconds_of(e, goal))
+    (goal, seconds_of(e, goal), again)
 }
 
 impl IdleVary {
@@ -179,11 +181,14 @@ impl IdleVary {
         (self.rng >> 8) as f32 / (1u32 << 24) as f32
     }
 
-    /// The start, 0x27df0: the behaviour 97, the dwell timer stopped (the first update draws), the run time 0, the posture kept.
+    /// The start, 0x27df0: the behaviour 97, the dwell timer stopped (the first update draws), the run time 0, the posture kept: the
+    /// character's own request (`crouch_wanted`, brain+0x3cc), which a goal in between may have changed since this one's last update
+    /// (the turret goal stands a crouched guard up), not what this one asked last.
     fn start(&mut self, m: &Player, label: &str) {
         self.behaviour = GOAL_PAUSE;
         self.dwell.stop();
         self.run_time = 0.0;
+        self.crouch = m.crouch_wanted;
         if log_level() > 0 {
             println!("t={:.2} brain {label}: GOAL_IDLE_VARY starts (0x27df0): PAUSE, the dwell timer stopped, its 60 s from 0{}", m.sim_time,
                      if self.crouch { "; crouched as it was" } else { "" });
@@ -312,11 +317,11 @@ impl IdleVary {
                 // (no entry: the current behaviour's set-up again, every 5 s)
                 (None, None) => (self.behaviour, "no EVT_IDLE_VARY_DATA entry: the behaviour's set-up again".to_string()),
                 (None, Some(e)) => {
-                    let (goal, seconds) = pick(e, prev, || self.unit(seed));
+                    let (goal, seconds, again) = pick(e, prev, || self.unit(seed));
                     if let Some(s) = seconds.filter(|&s| s > TIMER_LEAST) {
                         self.dwell.set(s);
                     }
-                    (goal, format!("{} s{}", self.dwell.left(), if goal == prev { ", equal to the last: drawn once more" } else { "" }))
+                    (goal, format!("{} s{}", self.dwell.left(), if again { ", the first draw equal to the last: drawn once more" } else { "" }))
                 }
             };
             self.behaviour = goal;
@@ -339,14 +344,15 @@ impl IdleVary {
     /// MOVE_LATERAL's walk update (0x29920 at the walk mode, as 0x28d00 runs it): the route walked within the brain's walk radius
     /// (1.5 m on a fresh brain, 0.6 once ATTACK_VARY has drawn a lateral move, `Vary::walk_radius`), steered and moved at a walk
     /// (`goals::go`: FUN_000255d0, FUN_0004d970 with both its last arguments); at its end (the update's 2) the dwell timer is
-    /// stopped and the draw made at once.
-    fn walk(&mut self, m: &mut Player, g: &mut Graph, cx: &mut Cx, dt: f32) {
+    /// stopped and the draw made at once, whose RETURN_HOME status comes back when the draw took RETURN_HOME and its start made
+    /// its first step this frame (`draw`), for `run` to hand on to `go_home`.
+    fn walk(&mut self, m: &mut Player, g: &mut Graph, cx: &mut Cx, dt: f32) -> Option<Status> {
         let radius = m.goals.vary.walk_radius;
         if m.router.walking() {
             let s = routes::step(m, g, radius, radius);
             if s.walking {
                 goals::go(m, Some(&*g), s.target, Move::held(WALK), false, dt);
-                return;
+                return None;
             }
         }
         goals::stand(m);
@@ -355,7 +361,7 @@ impl IdleVary {
             println!("t={:.2} brain {}: {} arrives within {:.1} m at ({:.1}, {:.1}): the dwell timer stopped, drawn at once", m.sim_time, cx.label, name(self.behaviour), radius,
                      m.position.x, m.position.z);
         }
-        self.draw(m, g, cx, dt);
+        self.draw(m, g, cx, dt)
     }
 
     /// RETURN_HOME's update (FUN_00034690, `goals::home`; `stepped`, the status of the start's first step, when the draw made it
@@ -426,7 +432,12 @@ impl IdleVary {
                     m.sensor.idle_cautious = 0.0;
                     goals::stand(m);
                 }
-                GOAL_WALK_RANDOM | GOAL_WALK_LOOK => self.walk(m, g, cx, dt),
+                GOAL_WALK_RANDOM | GOAL_WALK_LOOK => {
+                    // (a walk that ends draws at once: a RETURN_HOME that draw takes has stepped already, its status is handled now)
+                    if let Some(status) = self.walk(m, g, cx, dt) {
+                        self.go_home(m, g, cx, Some(status), dt);
+                    }
+                }
                 GOAL_IDLE_RETURN_HOME => self.go_home(m, g, cx, stepped, dt),
                 _ => goals::stand(m),
             }
@@ -490,18 +501,18 @@ mod tests {
         // (the sum is 10: ids walk 97 [0, 1], 98 [1, 3], 99 [3, 4], 100 [4, 6], 101 [6, 10])
         let mut us = vec![0.05, 0.2].into_iter();
         // the first draw, 97, equals prev 97: drawn again, 0.2 is 98
-        assert_eq!(pick(&e, 97, || us.next().unwrap()), (98, Some(13.0)));
+        assert_eq!(pick(&e, 97, || us.next().unwrap()), (98, Some(13.0), true));
         // a draw that differs from prev is the draw
         let mut us = vec![0.95].into_iter();
-        assert_eq!(pick(&e, 97, || us.next().unwrap()), (101, Some(11.0)));
-        // the second draw may equal prev again and is kept
+        assert_eq!(pick(&e, 97, || us.next().unwrap()), (101, Some(11.0), false));
+        // the second draw may equal prev again and is kept (the draw was made again: the tag says so)
         let mut us = vec![0.05, 0.05].into_iter();
-        assert_eq!(pick(&e, 97, || us.next().unwrap()), (97, Some(16.0)));
+        assert_eq!(pick(&e, 97, || us.next().unwrap()), (97, Some(16.0), true));
         // the odds after the start (prev 97), RETURN_HOME aside as it is at home: 98 and 100 take 0.39 each of the rest
         let (mut counts, n) = ([0u32; 5], 100_000u32);
         let mut x = 0x2545_f491_u32;
         for _ in 0..n {
-            let (g, _) = pick(&e, 97, || {
+            let (g, _, _) = pick(&e, 97, || {
                 x ^= x << 13;
                 x ^= x >> 17;
                 x ^= x << 5;

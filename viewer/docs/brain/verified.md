@@ -6,11 +6,12 @@ GOAL_ALERT and the fast pace ramp (#389, #434) are verified on [alert.md](alert.
 and take06's against their app clocks, the take09 and take08 dashes, and the regressions against main.
 
 GOAL_IDLE_VARY's behaviours and the idle clips that open the muzzle line (#620) are verified on [idle-vary.md](idle-vary.md) ("Verified"):
-e23's 240 s with nobody disturbed (the dwells 21.0, 13.07 and 5.06 s, the walks' arrivals, a RETURN_HOME within 2 m of home drawn again 17
-times, the 60 s lock at 121.33 s), the muzzle heights per pose against #548's reads (hanging 0.66 m, look-around 1.27-1.96, crouched
+e23's 240 s with nobody disturbed (the dwells 21.0, 13.07 and 5.06 s, the walks' arrivals, a RETURN_HOME within 2 m of home drawn again 18
+times, the 60 s lock at 121.33 s), the muzzle heights per pose against #548's reads (hanging 0.65 m, look-around 1.26-1.96, crouched
 0.74 with 1.17 m ahead), take01's spot (the Ugly takes Tex from the crouch, 0.77 m, and from the look-around, 1.60 m; main's never did) and
-e23_vary's (24.33 s), and the regressions against main (the schedule identical; the plate's pictures identical with the aim helper; the
-tutorial's and e34's walking enemies at another stride phase; e05's turret stage 0.8 s later).
+e23_vary's (24.33 s), and the regressions against main (the schedule identical; the plate's `_18` at 19.67 s against 19.73 and its pictures
+diverging after the Red Hand patrol's start; the tutorial's and e34's walking enemies at another stride phase; e05's turret stage 0.8 s
+later; the e05 guard h_1a3ca3dd, a `locomotion 1` spawn off its home, standing on its pedestal as on main).
 
 GOAL_HIDE, GOAL_HIDE_SLOPPY and the event 93 (#453) are verified on [hide.md](hide.md) ("Verified"): the ticket's e13 repro,
 the staged posts on e34, and the regressions against main. No footage of the game's hide exists yet.
