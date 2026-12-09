@@ -31,14 +31,17 @@
 //!    the faces shots meet (#553: `Arena::movable` at the level's placement, `Arena::move_object`),
 //!    a breakable one's record too (play_scenery.rs `Scenery::moved`; its decals follow its model,
 //!    play_fx.rs), as play_moving.rs `move_placed` moves one. Not a liquid (its volume stays where the
-//!    level puts it: `Unmovable::Liquid`), nor one that has broken (it stays where it broke), nor what
-//!    has more than its model and collision where the level puts it: a door (its leaves' opening, its
-//!    sounds), a console or a wall panel (its use point, play_usables.rs; #624). A deleted one is put
-//!    PARK_DEPTH m under where it was, its collision with it, and hidden (nothing takes a level's object
-//!    out of the arena): its undo brings it back as it was. What hangs from it stays where it was (#624): its lamps lit and its effects
-//!    playing; and a shot's holes in a non-breakable one (they float there once it's moved or deleted;
-//!    a breakable's go with it, play_fx.rs `OnObject`, but a deleted one's don't come back with the
-//!    undo).
+//!    level puts it: `Unmovable::Liquid`), nor one that has broken (it stays where it broke). What the
+//!    level keeps for it elsewhere goes with it (#624, play_editor_follow.rs `Follow`): a door's leaves
+//!    (under its root; their faces are its collision's, opened where it is) and its own triggers (the
+//!    plates in its doorway, its opening and closing sounds), the sounds that play at it, a console's
+//!    or a wall panel's use point (play_usables.rs `Usables::level_moved`), and the lamps and effects
+//!    hung on it. A deleted one is put PARK_DEPTH m under where it was, its collision and all of that
+//!    with it, and hidden (nothing takes a level's object out of the arena): its undo brings it back as
+//!    it was. What stays: the triggers that open a door from elsewhere (a level's trip plates, a
+//!    console, a sound another trigger plays beside it), and a shot's holes in a non-breakable one (they
+//!    float there once it's moved or deleted; a breakable's go with it, play_fx.rs `OnObject`, but a
+//!    deleted one's don't come back with the undo).
 //!  - **Placed pieces of scenery** (#622) move, turn and delete with their collision as a level
 //!    object does: the scenery tool puts a piece's triangles in the arena under an object number of
 //!    their own (`Arena::place`, past the level's objects), kept on its root with where it was put
@@ -101,10 +104,10 @@
 //!    type's own the NPC hasn't: play_gun_choice.rs `can_give`) is said on the status bar and leaves no
 //!    listing and no step; one that waits for the NPC's weapon switch to end is made when it has. A squad
 //!    member isn't on the map in edit mode (play_editor.rs `bench`), so the squad tool gives a slot its gun.
-//!  - **What can't be edited yet** (`Things::locked`): the level objects above (a door, a console or a
-//!    panel: #624; a liquid: #625); each is selected and looked at, and an edit says why it does
-//!    nothing. A dead NPC is deleted and copied (as a live one) but not moved. The tools' liquid pools
-//!    and lights (#186, #189) don't exist yet.
+//!  - **What can't be edited yet** (`Things::locked`): the level objects above (a liquid: #625; one
+//!    that has broken); each is selected and looked at, and an edit says why it does nothing. A dead
+//!    NPC is deleted and copied (as a live one) but not moved. The tools' liquid pools and lights
+//!    (#186, #189) don't exist yet.
 //!
 //! Test hooks (play_testtools.rs `read_hooks`, timed on the controlled character's clock; edit mode
 //! only, each as its key or button does): BF_EDITOR_EDIT=<s>,<edit>[,<values>][;...] (`Op::read`):
@@ -138,6 +141,11 @@ use super::editor_screen::{ListRow, ToolButton, ToolLists};
 use super::placed_turrets::StandUnder;
 use super::testtools::{crosshair, ground_point, Catalogue, FreeCam, Hook, Kind, Panel, Script, Tools, AIR_MIN_HEIGHT, HANG_MARK, MARK_RING,
                        MESSAGE_TIME, PICK_RANGE, TURN_STEP};
+
+/// What follows a level object the selection moves, turns or deletes (#624): its triggers, its use
+/// point, its lamps and its effects (`follow::Follow`).
+#[path = "play_editor_follow.rs"]
+mod follow;
 
 /// The selection's key (the tool registry's, play_editor.rs `TOOLS`): V, the selection tool's in the
 /// common paint and layout programs (the demo's choice). Edit mode's only: in play it is the skill's.
@@ -196,11 +204,6 @@ const LIQUID: &str = "a liquid (its volume is the level's)";
 /// on (m): the levels put each of their eight stands at its turret's exact position (e05, e16, m03_b's
 /// two, m08_b's four: docs/play/turrets.md "The stand", #614), so the demo's 1 cm only allows for rounding.
 const STAND_SLACK: f32 = 0.01;
-/// Why a level's door isn't moved: its leaves' opening and its sounds would stay (play.rs `Doors`;
-/// #624).
-const DOOR: &str = "a door (its opening and sounds)";
-/// Why a level's console or wall panel isn't moved: its use point would stay (play_usables.rs; #624).
-const USE_POINT: &str = "a console or a panel (its use point)";
 /// Why a broken object isn't moved: it stays where it broke, as #553's `Arena::move_object` keeps it.
 const BROKEN: &str = "it broke (it stays where it broke)";
 
@@ -522,11 +525,14 @@ pub(super) struct Selection {
 
 /// The things on the map and what moves them: the listings, the NPCs, the breakables, Home's
 /// shelf, the asks of the tools, the roots' Transforms, the level and its objects (each root's
-/// Visibility: one hidden isn't on the map, a spawn-trigger's template or one deleted), its doors and
-/// usables (what isn't moved, and a placed turret's use point, which is: #623), the turrets (a level's
-/// is alive no more while it's deleted); what measures a thing's drawn box (`Things::bounds`: its
-/// outline, a level object's foot); a placed thing's collision in the arena (`InArena`, #622); and the
-/// map's name (a level's static scenery is copied as its piece of the scenery tool's).
+/// Visibility: one hidden isn't on the map, a spawn-trigger's template or one deleted), its doors (a
+/// door isn't copied as a piece of scenery) and usables (a placed turret's use point, #623, and a
+/// level's console's or panel's, #624, moved with their object), what follows a level object it moves
+/// (`follow::Follow`, #624: its triggers, lamps and effects), the turrets (a level's is alive no more
+/// while it's deleted); what measures a thing's drawn box (`Things::bounds`: its outline, a level
+/// object's foot); a placed thing's collision in the arena (`InArena`, #622); the map's name (a level's
+/// static scenery is copied as its piece of the scenery tool's); and the guns the weapon option gives
+/// (#629, play_gun_choice.rs).
 #[derive(SystemParam)]
 struct Things<'w, 's> {
     commands: Commands<'w, 's>,
@@ -548,6 +554,7 @@ struct Things<'w, 's> {
     in_arena: Query<'w, 's, &'static InArena>,
     current: Option<Res<'w, CurrentMap>>,
     guns: ResMut<'w, super::gun_choice::Guns>,
+    follow: follow::Follow<'w>,
 }
 
 /// What finds the thing under the pointer.
@@ -1021,11 +1028,10 @@ impl Things<'_, '_> {
     }
 
     /// Why it can't be moved, turned or deleted, if it can't: what's gone; of the level's own objects, a
-    /// liquid (`LIQUID`), a door (its leaves' opening and its sounds stay, play.rs `Doors`), a console or a wall panel (its
-    /// use point stays, play_usables.rs) and one that has broken (it stays where it broke, as #553's
-    /// `Arena::move_object` keeps it). In a few words, what it is and what would stay behind (in
-    /// brackets): they follow "can't move: " on one line of the panel's notes (`notes`); all but the
-    /// liquid's and the broken one's are follow-ups (the module's notes).
+    /// liquid (`LIQUID`: its volume stays, #625) and one that has broken (it stays where it broke, as
+    /// #553's `Arena::move_object` keeps it). A door, a console and a wall panel are moved with what the
+    /// level keeps for them (#624, `follow::Follow`). In a few words, what it is and what would stay
+    /// behind (in brackets): they follow "can't move: " on one line of the panel's notes (`notes`).
     fn locked(&self, key: Key) -> Option<String> {
         match key {
             Key::Placed(id) => match self.listing(id) {
@@ -1035,13 +1041,8 @@ impl Things<'_, '_> {
             },
             Key::Level(i) => {
                 let Some((_, p, _)) = self.level(i) else { return Some("it's gone".into()) };
-                let named = |n: u32| p.name != 0 && p.name == n;
                 if p.tag == H_LIQUID_OBJECT {
                     Some(LIQUID.into())
-                } else if self.doors.as_ref().is_some_and(|d| d.list.iter().any(|s| named(s.door.name))) {
-                    Some(DOOR.into())
-                } else if self.usables.as_ref().is_some_and(|u| u.has(p.name)) {
-                    Some(USE_POINT.into())
                 } else if world::arena().is_some_and(|a| a.breakable(i as usize).is_some_and(|b| a.is_broken(b))) {
                     Some(BROKEN.into())
                 } else {
@@ -1054,17 +1055,19 @@ impl Things<'_, '_> {
     /// Level object `i` put at `to` with its collision, as play_moving.rs `move_placed` puts one
     /// (#553): made movable at its placement in the level (`Arena::movable`; one with no collision
     /// has its model moved alone, a liquid is refused) and moved (`Arena::move_object`), its record
-    /// moved if it has hit points (`Scenery::moved`), and its root put there. A turret's stand
-    /// (`level_stand`) with it, where the level has it from the turret (#623): its placement moved
-    /// as the turret's is (`to` x the turret's placement's inverse x the stand's).
-    fn move_level(&mut self, i: u32, to: Transform) -> Result<(), String> {
+    /// moved if it has hit points (`Scenery::moved`), its root put there, and what the level keeps for
+    /// it elsewhere with it (#624, `follow::Follow`: a door's triggers, a console's use point, the
+    /// lamps and effects hung on it; BF_TOOLS_LOG says what with `say`, not a drag's frame). A turret's
+    /// stand (`level_stand`) with it, where the level has it from the turret (#623): its placement
+    /// moved as the turret's is (`to` x the turret's placement's inverse x the stand's).
+    fn move_level(&mut self, i: u32, to: Transform, say: bool) -> Result<(), String> {
         let rest = self.level_rest(i)?;
-        self.move_one(i, rest, to)?;
+        self.move_one(i, rest, to, say)?;
         if let Some(s) = self.level_stand(i) {
             let stand = self.level_rest(s)?;
             let mut at = Transform::from_matrix(to.compute_matrix() * rest.inverse() * stand);
             at.scale = self.pose(Key::Level(s)).map_or(at.scale, |p| p.scale);
-            self.move_one(s, stand, at)?;
+            self.move_one(s, stand, at, say)?;
         }
         Ok(())
     }
@@ -1074,8 +1077,9 @@ impl Things<'_, '_> {
         self.map.0.as_ref().and_then(|l| l.objects.get(i as usize)).map(|o| o.transform).ok_or_else(|| "it isn't the level's".to_string())
     }
 
-    /// `move_level` of one level object, `rest` its placement in the level.
-    fn move_one(&mut self, i: u32, rest: Mat4, to: Transform) -> Result<(), String> {
+    /// `move_level` of one level object, `rest` its placement in the level: what follows it moved as it
+    /// is from there (`by`, its scale left out: `follow::rigid`).
+    fn move_one(&mut self, i: u32, rest: Mat4, to: Transform, say: bool) -> Result<(), String> {
         if let Some(a) = world::arena() {
             match a.movable(i, rest) {
                 Ok(()) => {
@@ -1092,6 +1096,8 @@ impl Things<'_, '_> {
         if let Ok(mut t) = self.transforms.get_mut(e) {
             (t.translation, t.rotation) = (to.translation, to.rotation);
         }
+        let by = Mat4::from_rotation_translation(to.rotation, to.translation) * follow::rigid(rest).inverse();
+        self.follow.moved(i, by, &mut self.transforms, self.usables.as_deref_mut(), say);
         Ok(())
     }
 
@@ -1110,7 +1116,7 @@ impl Things<'_, '_> {
         let loose = self.class(key) == Class::Loose;
         let id = match key {
             Key::Level(i) => {
-                self.move_level(i, to)?;
+                self.move_level(i, to, !live)?;
                 if let (false, true, Some(e)) = (live, loose, self.root(key)) {
                     self.commands.entity(e).insert(super::pickups::PutDown { air });
                 }
@@ -1211,7 +1217,7 @@ impl Things<'_, '_> {
         let id = match key {
             Key::Level(i) => {
                 let away = Transform { translation: pose.translation - Vec3::Y * PARK_DEPTH, ..pose };
-                self.move_level(i, away)?;
+                self.move_level(i, away, true)?;
                 self.show_level(i, false);
                 if let Some(s) = self.level_stand(i) {
                     self.show_level(s, false);
@@ -1258,7 +1264,7 @@ impl Things<'_, '_> {
     /// stand with it, and the turret alive again: `turret_away`), a loose one put down there (`PutDown`).
     fn restore(&mut self, i: u32, pose: Transform) -> Result<(), String> {
         let e = self.root(Key::Level(i)).ok_or("it's gone")?;
-        self.move_level(i, pose)?;
+        self.move_level(i, pose, true)?;
         self.show_level(i, true);
         if let Some(s) = self.level_stand(i) {
             self.show_level(s, true);
@@ -2355,7 +2361,7 @@ mod tests {
         }
         let mut lines: Vec<String> = NOTHING.iter().map(|l| l.to_string()).collect();
         lines.push(edits(&Snap { grid: 1, angle: ANGLES.len() - 1 }, &history));
-        lines.extend([LIQUID, DOOR, USE_POINT, BROKEN].map(|why| format!("can't move: {why}")));
+        lines.extend([LIQUID, BROKEN].map(|why| format!("can't move: {why}")));
         for air in ["on the ground".to_string(), format!("{:.2} m up", -99.99)] {
             lines.push(format!("{:.2}, {:.2}, {:.2}  {:.0} deg  {air}", -999.99, -99.99, -999.99, -180.0));
         }

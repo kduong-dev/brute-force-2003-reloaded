@@ -2419,9 +2419,11 @@ selection", "Turrets") moves, turns and deletes a turret with its stand as one, 
   1000 m under and hidden as any level object, and the turret isn't alive while it's away (`Turret::alive`: the AI, the
   slew, the crosshair, the contacts' list and the console's take-over pass a turret that isn't alive, as they pass a
   dead one, and `pay_rewards` pays nothing for it); the undo brings it back alive, unless its hit points had run out.
-* **Its take-over**: a placed turret's at its moved use point; a level's at its console, which stays where the level put
-  it (moving a console is #624's). The level runs took the moved turrets over with `BF_TEST_TURRET_TAKE` (the
-  turret-trigger's own call, by the turret's name), not through a console.
+* **Its take-over**: a placed turret's at its moved use point; a level's at its console, wherever the console is: the
+  selection moves a console with its use point on its own (#624, [editor.md](../editor.md) "What goes with a level
+  object": m09_b's h_1b2a7b46 moved 3 m, or turned about, takes Tex into h_0bd989d6 from its new use point). The level
+  runs took the moved turrets over with `BF_TEST_TURRET_TAKE` (the turret-trigger's own call, by the turret's name),
+  not through a console.
 * **Verified** ([editor.md](../editor.md), "Turrets in the selection"): a placed turret moved 30 m fires at Tex from its
   new place; a friendly one moved and turned is taken over at its new use point, looking the new way; one moved and hit
   there dies there; a pair moved holds Tex off where a pair put there by the tool does, to the hundredth, and lets him

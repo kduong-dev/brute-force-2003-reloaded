@@ -1501,9 +1501,26 @@ impl Triggers {
         }
     }
 
-    /// A level object moved by a script (#392, see `moved`): where it is now.
+    /// A level object moved by a script (#392, see `moved`), or by the map editor's selection (#624,
+    /// play_editor_follow.rs): where it is now.
     pub fn object_moved(&mut self, name: u32, at: Vec3) {
         self.moved.insert(name, at);
+    }
+
+    /// Trigger `name` put at `m` with the door it goes with (#624: the map editor's selection moved,
+    /// turned or deleted the door, play_editor_follow.rs): its transform, where a detector's volume is
+    /// (`detector_update`), and a sound-trigger's place, where it plays without an object
+    /// (`Sound::moved_to`: it keeps its transform's position from the level's start). Nothing for a
+    /// trigger the level doesn't have or one without a transform.
+    pub(super) fn moved_with(&mut self, name: u32, m: Mat4) {
+        let Some(&i) = self.by_name.get(&name) else { return };
+        if self.live[i].t.transform.is_none() {
+            return;
+        }
+        self.live[i].t.transform = Some(m);
+        if let ClassState::Sound(s) = &mut self.live[i].state {
+            s.moved_to(m.w_axis.truncate());
+        }
     }
 
     /// A name for the log (see `names`).

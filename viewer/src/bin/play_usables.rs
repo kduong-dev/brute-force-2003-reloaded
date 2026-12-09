@@ -143,6 +143,9 @@ pub(super) struct Usable {
     /// the way it faces (FUN_0015a580: the horizontal way from the button to the use point), unit;
     /// none without both hardpoints
     facing: Option<Vec3>,
+    /// its button and use point as the level places them (`button` and `reach` as it starts): where
+    /// the map editor's selection moves them from with their object (`Usables::level_moved`, #624)
+    home: [Vec3; 2],
     /// its reticule-action now (RACT_): 1 as the level places it; a property trigger sets it
     /// (`Triggers::property`), a 0 takes it out of the use candidates
     action: i64,
@@ -196,7 +199,7 @@ impl Usable {
         // (a special use's: its object for the use, the use point the walk's end, #145)
         let special = b.special.as_ref().map(|s| special_use::Object::new(b.name, s, origin, reach, button.unwrap_or(origin), &label));
         let u = Usable { name: b.name, panel: !b.console, label, signal: b.signal, data: b.data, button: button.unwrap_or(origin),
-                         reach: reach.unwrap_or(origin), facing, action: if special.is_some() { RACT_SPECIAL_USE } else { 1 }, opens, used: false,
+                         reach: reach.unwrap_or(origin), facing, home: [button.unwrap_or(origin), reach.unwrap_or(origin)], action: if special.is_some() { RACT_SPECIAL_USE } else { 1 }, opens, used: false,
                          hold: if b.console { HOLD } else { PANEL_HOLD }, special, turret: None, vehicle: None };
         if log {
             let what = match u.special.as_ref() {
@@ -286,7 +289,7 @@ impl Usable {
     /// `Turret::name`), `object` being its `Turret::object` and `breakable` its `Turret::breakable`.
     pub(super) fn of_turret(turret: TurretUse, label: String, origin: Vec3, pivot_up: f32) -> Usable {
         let point = origin + Vec3::Y * pivot_up;
-        Usable { name: turret.name, panel: false, label, signal: 0, data: 0, button: point, reach: point, facing: None, action: 1, opens: vec![], used: false,
+        Usable { name: turret.name, panel: false, label, signal: 0, data: 0, button: point, reach: point, facing: None, home: [point; 2], action: 1, opens: vec![], used: false,
                  hold: HOLD, special: None, turret: Some(turret), vehicle: None }
     }
 
@@ -295,7 +298,7 @@ impl Usable {
     /// (no facing); the completed hold asks for the ride (`Usables::take_rides`, play_vehicles.rs `control`).
     pub(super) fn of_vehicle(v: vehicles::Vehicle) -> Usable {
         let at = v.rest.w_axis.truncate() + Vec3::Y * vehicles::DOOR_UP;
-        Usable { name: v.name, panel: false, label: vehicles::LABEL.to_string(), signal: 0, data: 0, button: at, reach: at, facing: None, action: 1, opens: vec![],
+        Usable { name: v.name, panel: false, label: vehicles::LABEL.to_string(), signal: 0, data: 0, button: at, reach: at, facing: None, home: [at; 2], action: 1, opens: vec![],
                  used: false, hold: HOLD, special: None, turret: None, vehicle: Some(v) }
     }
 
@@ -405,12 +408,26 @@ impl Usables {
         self.vehicles().find(|v| v.name == name)
     }
 
-    /// Whether a console or a wall panel goes by `name` (its level object's name, 0 for none): the map editor's selection
-    /// leaves such an object where it is, as its button and use point would stay behind (#187, play_editor_select.rs). A
-    /// hummer's usable (#554) is not one: its reach and its ring are measured from where the hummer is now (`Vehicle::place`,
-    /// the arena's place for it once it has been moved), so the editor may move it and the prompt goes with it.
-    pub(super) fn has(&self, name: u32) -> bool {
-        name != 0 && self.list.iter().any(|u| u.name == name && u.vehicle.is_none())
+    /// The level's console or wall panel `name` (its level object's name, 0 for none) where the map editor's
+    /// selection has put its object (#624, play_editor_follow.rs): `by` is the object's move (its placement now
+    /// times the inverse of its placement in the level, without scale), and its button and use point are where
+    /// the level put them moved by it (`Usable::home`), its facing and a special use's points (#145) with them, so
+    /// the prompt, the ring, the reach, the line of sight and a special use's walk go with the object; a deleted
+    /// one's are 1000 m under, out of every reach. False when no usable of the level's goes by that name: a placed
+    /// turret's moves with `turret_moved`, and a hummer's (#554) is measured from where the hummer is now
+    /// (`Vehicle::place`), so the editor's move of a hummer takes its prompt along by itself.
+    pub(super) fn level_moved(&mut self, name: u32, by: Mat4) -> bool {
+        let mut any = false;
+        for u in self.list.iter_mut().filter(|u| name != 0 && u.name == name && u.turret.is_none() && u.vehicle.is_none()) {
+            let [button, reach] = u.home.map(|p| by.transform_point3(p));
+            (u.button, u.reach) = (button, reach);
+            u.facing = u.facing.and_then(|_| Vec3::new(reach.x - button.x, 0.0, reach.z - button.z).try_normalize());
+            if let Some(s) = u.special.as_mut() {
+                (s.point, s.button) = (reach, button);
+            }
+            any = true;
+        }
+        any
     }
 
     /// The level's usable objects, in the file's order (`Level::buttons`), listed by BF_DOOR_LOG, then its
@@ -619,8 +636,8 @@ mod tests {
         let m = bf_viewer::bf::level::transform(&[-0.409923, 0.0, -0.912121, 0.0, 1.0, 0.0, 0.912121, 0.0, -0.409923, -34.49934, 33.61102, 28.17535]).unwrap();
         let (button, reach) = (m.transform_point3(Vec3::new(-0.497337, 1.223195, 0.0)), m.transform_point3(Vec3::new(-1.027083, 1.252068, 0.000182)));
         Usable { name: 1, panel: false, label: "console".into(), signal: 14, data: -1, button, reach,
-                 facing: Vec3::new(reach.x - button.x, 0.0, reach.z - button.z).try_normalize(), action: 1, opens: vec![], used: false, hold: HOLD,
-                 special: None, turret: None, vehicle: None }
+                 facing: Vec3::new(reach.x - button.x, 0.0, reach.z - button.z).try_normalize(), home: [button, reach], action: 1, opens: vec![], used: false,
+                 hold: HOLD, special: None, turret: None, vehicle: None }
     }
 
     /// The aim heading of a camera yaw (play.rs `doors`' own: -sin, -cos across).
@@ -759,5 +776,36 @@ mod tests {
         usables.remove_turret(7);
         assert_eq!(usables.list.iter().map(|u| u.name).collect::<Vec<_>>(), [1, 8]);
         assert_eq!((usables.target, usables.held), (None, 0.0));
+    }
+
+    /// #624: a level's console moved by the map editor's selection (6 m east and a quarter turn to the left)
+    /// has its button and use point where the level put them moved so, its facing turned with them, a special
+    /// use's points with them; a second move goes from the level's places, not the last move's; a placed
+    /// turret's usable and a name no console has don't move.
+    #[test]
+    fn a_level_consoles_use_point_moves_with_it() {
+        let root = Vec3::new(0.0, GROUND, -6.0);
+        let turret = Usable::of_turret(TurretUse { name: 1, object: 1, breakable: 0, stand: None }, "Turret".into(), root, 1.0);
+        let mut usables = Usables { list: vec![e34_console(), turret], ..default() };
+        let special = bf_viewer::bf::level::SpecialAction { action: 1, time: 5.0, low: false };
+        let (button, reach) = (usables.list[0].button, usables.list[0].reach);
+        usables.list[0].special = Some(special_use::Object::new(1, &special, Vec3::ZERO, Some(reach), button, "console"));
+        let facing = usables.list[0].facing.unwrap();
+        // (about the console's origin: its placement's position)
+        let origin = Vec3::new(-34.49934, 33.61102, 28.17535);
+        let turn = Quat::from_rotation_y(std::f32::consts::FRAC_PI_2);
+        let to = |x: f32| Mat4::from_rotation_translation(turn, origin + Vec3::X * x) * Mat4::from_translation(-origin);
+        assert!(usables.level_moved(1, to(3.0)));
+        assert!(usables.level_moved(1, to(6.0)));
+        let c = &usables.list[0];
+        let (b, r) = (origin + Vec3::X * 6.0 + turn * (button - origin), origin + Vec3::X * 6.0 + turn * (reach - origin));
+        assert!(c.button.distance(b) < 1e-4 && c.reach.distance(r) < 1e-4, "{} {}", c.button, c.reach);
+        assert!(c.facing.unwrap().distance(turn * facing) < 1e-5);
+        let s = c.special.as_ref().unwrap();
+        assert_eq!((s.point, s.button), (c.reach, c.button));
+        let now = (c.button, c.reach);
+        assert_eq!((usables.list[1].button, usables.list[1].reach), (root + Vec3::Y, root + Vec3::Y));
+        assert!(!usables.level_moved(9, to(1.0)) && !usables.level_moved(0, to(1.0)));
+        assert_eq!((usables.list[0].button, usables.list[0].reach), now);
     }
 }

@@ -9,7 +9,9 @@ vehicles (#552): nothing in the data moves one, the test hook does (`BF_TEST_MOV
 and so does the map editor's selection (#187, [editor.md](../editor.md) "The selection": play_editor_select.rs
 `Things::move_level`, a move or a turn of a level's object at a time, and a deleted one put 1000 m under
 where it was, so its undo can put it back; the scenery tool's pieces since #622, `move_collision`; a
-turret with its stand, placed or the level's, since #623).
+turret with its stand, placed or the level's, since #623; what the level keeps for an object elsewhere,
+a door's own triggers, a console's use point, the lamps and effects hung on it, since #624,
+play_editor_follow.rs).
 
 * **What the game does.** It moves no type-2 game object (the hummer's class) by itself:
   FUN_001590a0 keeps object types 2 (OT_STATIC_GEOMETRY), 0x1a (OT_PLATFORM) and 0x1f
@@ -224,7 +226,9 @@ captures, the baseline main 1405d1b.
 * Routes: the navigation graph isn't changed by a move, so the AI's routes still go round the object
   where the level put it (its sweep and feelers meet it where it is). Vehicles 6. The same for an object
   the map editor's selection moves or deletes (#187).
-* What hangs on the object (its lamps and effects, #308) and loose pickups on it don't go with it.
+* What hangs on the object (its lamps and effects, #308) and loose pickups on it don't go with the
+  hook's move. The map editor's selection takes the lamps and effects along (#624, [editor.md](../editor.md)
+  "What goes with a level object"), not the pickups.
 * Nothing stops a moving object: the hook goes through walls, and a character in its way doesn't
   stop it either (the push-out moves him out of its way instead, "Test hooks" above).
 * A character carried along isn't turned with the object (the game's rule: x and z alone), and one

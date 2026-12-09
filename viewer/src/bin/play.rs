@@ -2032,7 +2032,8 @@ fn doors(time: Res<Time>, player: Res<Player>, doors: Option<ResMut<Doors>>, mut
 /// from every direction, as its texture added to the picture (emissive), at CHARACTER_LAMP of it
 /// (about the average N.L over a body). A body's stealth copies (play_stealth.rs `BodyCopy`)
 /// have materials of their own and are passed over. The lamps put out with their object
-/// (play_lamps.rs, #308) give none.
+/// (play_lamps.rs, #308) give none; those the map editor moved with their object light from where
+/// they are now (`LampsOut::moved`, #624).
 #[allow(clippy::too_many_arguments)]
 fn lamp_characters(map: Res<MapLevel>, out: Res<lamps::LampsOut>, player: Res<Player>, squad: Res<Squad>, children: Query<&Children>,
                    parts: Query<&MeshMaterial3d<StandardMaterial>>, drawn: Query<(), (With<Mesh3d>, Without<stealth::BodyCopy>)>,
@@ -2043,7 +2044,7 @@ fn lamp_characters(map: Res<MapLevel>, out: Res<lamps::LampsOut>, player: Res<Pl
     }
     for u in std::iter::once(&*player).chain(squad.0.iter()) {
         let Some(l) = &u.loaded else { continue };
-        let light = bf_viewer::level_scene::lamp_light_at(level, &out.off, u.position + Vec3::Y * CHEST) * CHARACTER_LAMP;
+        let light = bf_viewer::level_scene::lamp_light_at(level, &out.off, &out.moved, u.position + Vec3::Y * CHEST) * CHARACTER_LAMP;
         // (only when it changes: a changed material is sent to the GPU again)
         if last.get(&l.root).is_some_and(|v| v.distance(light) < 0.005) {
             continue;
