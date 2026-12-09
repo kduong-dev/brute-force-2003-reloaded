@@ -610,6 +610,14 @@ impl Cutscenes {
         self.letterbox(true, 0.0);
     }
 
+    /// Whether a cutscene is up: the cutscene bit on (a script's 122), the letterbox in or going in,
+    /// or a script's camera shown. The map editor's level end (`end_all`) only ends scripts then:
+    /// a zone end fed by a detector with no use limit asks on every entry, and must not stop the
+    /// ambient scripts that loop or cut an unrelated cutscene (#616's review).
+    pub fn is_up(&self) -> bool {
+        in_cutscene() || self.bars_to > 0.0 || self.shown.is_some()
+    }
+
     /// A level-over or zone end in the map editor's play mode (#616; the demo's own rule, the game
     /// has none: there the level ends and the cutscene with it): every script stops as its own
     /// stop does (`stop`: its events' ends, the characters it held let go, so the squad is free to

@@ -552,7 +552,7 @@ fn frame(mut commands: Commands, time: Res<Time>, mut mode: ResMut<MissionMode>,
         if editing.is_some_and(|m| *m.get() == super::editor::EditorMode::Edit) {
             return;
         }
-        editor_flow(&mut mode, &mut tr, &mut console, &game.0, &campaign, &mut cutscenes, &mut player, &mut squad);
+        editor_flow(&mut mode, &mut tr, &mut console, &game.0, &campaign, &mut cutscenes, &mut player, &mut squad, &mut fade);
         return;
     }
     // an end screen choice that waits for its fade (Clone Squad: the mode's restart, FUN_00089da0,
@@ -660,15 +660,23 @@ fn frame(mut commands: Commands, time: Res<Time>, mut mode: ResMut<MissionMode>,
 /// zone it would load (the one the zone-trigger names, 0x207de0), both for `EDITOR_BANNER` s, the same
 /// words once at a time (`Console::say_once`). The words are the demo's own (the game has no such
 /// banner). The level's exit scripts hold the squad and bring the letterbox in for an end that never
-/// comes here, so the scripts are ended too (`Cutscenes::end_all`): play goes on with no bars, the HUD
-/// up and the squad free.
+/// comes here, so the scripts are ended too (`Cutscenes::end_all`, only while a cutscene is up,
+/// `Cutscenes::is_up`): play goes on with no bars, the HUD up, the squad free and no script's fade
+/// to a colour left on the picture.
 #[allow(clippy::too_many_arguments)]
 fn editor_flow(mode: &mut MissionMode, tr: &mut triggers::Triggers, console: &mut Console, game: &bf_viewer::bf::character::Game, campaign: &flags::Campaign,
-               cutscenes: &mut script::Cutscenes, player: &mut Player, squad: &mut Squad) {
+               cutscenes: &mut script::Cutscenes, player: &mut Player, squad: &mut Squad, fade: &mut Fade) {
     let flow = tr.take_flow();
     let t = mode.clock;
-    if flow.over || flow.zone_end {
+    if (flow.over || flow.zone_end) && cutscenes.is_up() {
         cutscenes.end_all(player, squad);
+        // a script's fade to a colour that the level's end would have replaced with the end step's
+        // black (m14_d_kill_HL's white after its level-over, m05_c_ship_destruction's) is taken off,
+        // or the picture stays that colour in play and edit mode (and any script cut between its
+        // fade out and its fade back, m14_c_shield_away, M09_B_Whiteout, m09_b_startup's red)
+        if fade.on && fade.out {
+            fade.on = false;
+        }
     }
     if flow.over {
         let title = endmenu::level_over_title(game, succeeded(mode, campaign));

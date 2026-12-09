@@ -452,8 +452,15 @@ the key asks for the switch (`edit_input`) and the state's change makes it (`to_
       (e05_farcast_out's trigger_letterbox250 is never stopped, its trigger_level_over251 fires at 8.68 s;
       m01_b_farcast_out is the same), so a level-over or zone end also stops every script (as its own
       stop does: the squad let go), takes the letterbox out at once, the view back to the game's
-      camera and the cutscene bit off. Without it each return to play showed full bars and a HUD at
-      alpha 0.
+      camera and the cutscene bit off, and a script's fade to a colour that is under way or done is taken
+      off (`fade.on = false`: m14_d_kill_HL sends its level-over and then fades to white, m05_c_ship_destruction
+      fades to white 0.23 s before its level-over, the main flow's end step replaces them with its fade to black,
+      which a test session never starts; it also covers a script cut between its fade out and fade back,
+      m14_c_shield_away, M09_B_Whiteout, m09_b_startup's red, m03_kingman_intro). This only happens while a
+      cutscene is up (`Cutscenes::is_up`: the cutscene bit, the letterbox in or going in, or a script
+      camera shown): a zone end fed by a detector with no use limit (m04_a, m07_a, m02_a, m14_a) asks on
+      every entry and must not stop the level's looping scripts or cut an unrelated cutscene. Without
+      the stop each return to play showed full bars and a HUD at alpha 0.
     * **Edit mode**: the flow doesn't run and nothing is taken. The held (#230) triggers make no
       request while editing; one made in the frame F5 to edit was pressed in is taken at once, in
       that frame's play, and the events that come due while editing are delivered, and their
