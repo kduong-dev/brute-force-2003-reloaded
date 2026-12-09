@@ -3,9 +3,11 @@
 //!
 //!  - With the NPC tool open in edit mode, the type picked stands on the ground under the pointer as a
 //!    see-through copy in the object and scenery tools' ghost look (play_testtools.rs `ghost_material`:
-//!    GHOST_ALPHA, a faint blue glow, no shadow), in its idle pose and holding its first gun, facing the
-//!    way the click will spawn it (play_testtools.rs `npc_facing`: toward the controlled character,
-//!    turned as the wheel or the tool's Turn buttons turned it, `Tools::npc_turn`).
+//!    GHOST_ALPHA, a faint blue glow, no shadow), in its idle pose and holding its first gun (the gun the
+//!    tool's "Gun" button has chosen for the next NPCs, if one: #629, `Guns::npc`, in slot 0 as
+//!    `inventory_of` puts it, held in that gun's class's stance), facing the way the click will spawn it
+//!    (play_testtools.rs `npc_facing`: toward the controlled character, turned as the wheel or the tool's
+//!    Turn buttons turned it, `Tools::npc_turn`).
 //!  - It stands where the spawn puts the NPC: the ground point under the pointer (`ground_point` of the
 //!    pointer's ray, the spot `npc_tool` spawns at), its model's origin raised as `spawn_unit` raises a
 //!    new character's (the character's root is GROUND above the ground, the model's soles are lifted
@@ -39,14 +41,15 @@ pub(super) struct Standing {
 
 /// Character type `kind` standing as `spawn_unit` makes a new NPC of it: its model (its type's,
 /// else the squad's by name: `Character::load_type` or `Character::load`), its first gun (the
-/// inventory `spawn_unit` reads: the squad name's starting weapons, else its type's; the first
-/// whose definition and model load is the one in hand, `Player::weapon` 0) held in that gun's
+/// inventory `spawn_unit` reads: the squad name's starting weapons, else its type's, with the gun
+/// the NPC tool has chosen, `chosen` (#629, `Guns::npc`), in its slot 0 as `inventory_of` puts it; the
+/// first whose definition and model load is the one in hand, `Player::weapon` 0) held in that gun's
 /// stance (`stance_for` by its type's pickup mode) and the stance's carried idle at its start (the
 /// standing gait's clip, `update_player`: `lo.idle` of the carried set; the idle if the stance has
 /// none; `idles` finds them as `pick_clips` and `table_clips` do), the root's x and z taken out as the
 /// animation takes them out (root motion moves the character instead) and the face at rest (its
-/// `Sc_base`, the face table's base pose).
-pub(super) fn standing(game: &Game, kind: u32) -> Result<Standing, String> {
+/// `Sc_base`, the face table's base pose). The browser's thumbnails (play_thumbs.rs) choose none.
+pub(super) fn standing(game: &Game, kind: u32, chosen: Option<u32>) -> Result<Standing, String> {
     let ty = game.character_types.get(&kind);
     let slot = squad_of(kind);
     let name = CHARACTERS[slot];
@@ -55,7 +58,14 @@ pub(super) fn standing(game: &Game, kind: u32) -> Result<Standing, String> {
         None => Character::load(game, name, 0)?,
     };
     // its first gun: (its inventory slot, its definition, its model)
-    let inventory = game.character_weapons.get(name).cloned().or_else(|| ty.map(|t| t.weapons.clone())).unwrap_or_default();
+    let mut inventory = game.character_weapons.get(name).cloned().or_else(|| ty.map(|t| t.weapons.clone())).unwrap_or_default();
+    // (the chosen gun in slot 0, in place of the one there or the first of none: `inventory_of`)
+    if let Some(g) = chosen {
+        match inventory.first_mut() {
+            Some(first) => *first = g,
+            None => inventory.push(g),
+        }
+    }
     let gun = inventory.iter().enumerate().filter_map(|(k, w)| game.weapons.get(w).map(|d| (k, d)))
         .find_map(|(k, d)| WeaponModel::load(game, d.archetype).ok().map(|m| (k, d.weapon_type, m)));
     let mode = ty.map_or(0, |t| t.pickup_mode);
@@ -125,13 +135,15 @@ pub(super) fn posed(model: &Character, world: &[Mat4]) -> Vec<Geoset> {
     }).collect()
 }
 
-/// The copy (a map's: `start_map`): its root, the type it shows (None: none wanted), how far its
+/// The copy (a map's: `start_map`): its root, the type it shows (None: none wanted) and the gun the
+/// NPC tool had chosen when it was made (#629; it's made again when that changes), how far its
 /// model's origin stands above the ground (`Standing::above_ground`), and its place and facing as last
 /// logged (BF_TOOLS_LOG).
 #[derive(Resource, Default)]
 struct NpcGhost {
     root: Option<Entity>,
     kind: Option<u32>,
+    gun: Option<u32>,
     above_ground: f32,
     logged: Option<(Vec3, f32)>,
 }
@@ -164,21 +176,25 @@ fn start_map(mut ghost: ResMut<NpcGhost>) {
 }
 
 /// The copy each frame (see the module notes): made for the type picked while the NPC tool is open in
-/// edit mode (again when the pick changes; gone when the tool closes), and put where a click would
-/// spawn that NPC, turned its way, or hidden while the pointer is over a panel or meets no ground.
+/// edit mode (again when the pick or the tool's gun changes; gone when the tool closes), and put where a
+/// click would spawn that NPC, turned its way, or hidden while the pointer is over a panel or meets no
+/// ground.
 #[allow(clippy::too_many_arguments)]
 fn show(mut commands: Commands, tools: Res<Tools>, player: Res<Player>, npcs: Res<super::testtools::NpcList>,
-        screen: Res<super::editor_screen::EditorScreen>, mut ghost: ResMut<NpcGhost>, mut make: GhostAssets,
-        mut roots: Query<(&mut Transform, &mut Visibility), With<NpcGhostRoot>>) {
+        screen: Res<super::editor_screen::EditorScreen>, guns: Res<super::gun_choice::Guns>, mut ghost: ResMut<NpcGhost>,
+        mut make: GhostAssets, mut roots: Query<(&mut Transform, &mut Visibility), With<NpcGhostRoot>>) {
     let want = if tools.edit && tools.panel == Panel::Npcs { npcs.0.get(tools.npc_pick()).map(|n| n.1) } else { None };
-    if ghost.kind != want {
+    // (the gun the tool's "Gun" button chose: a copy shown is made again when it changes, #629)
+    let gun = guns.npc;
+    if ghost.kind != want || (want.is_some() && ghost.gun != gun) {
         if let Some(e) = ghost.root.take() {
             commands.entity(e).try_despawn();
         }
         ghost.kind = want;
+        ghost.gun = gun;
         ghost.logged = None;
         if let Some(kind) = want {
-            match standing(&make.game.0, kind) {
+            match standing(&make.game.0, kind, gun) {
                 Ok(s) => {
                     ghost.root = Some(spawn(&mut commands, &mut make, &s));
                     ghost.above_ground = s.above_ground;

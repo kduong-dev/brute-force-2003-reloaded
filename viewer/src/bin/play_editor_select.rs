@@ -70,6 +70,16 @@
 //!    buttons (their presses and the rows' clicks kept for it past `Update`: `panel_ops`). F puts the
 //!    edit camera to look at it. The arrows and Page Up / Down are the tool's here (they move the
 //!    thing), not the list's.
+//!  - **The weapon option** (#629, play_gun_choice.rs): with an NPC selected, the panel's "Give a
+//!    weapon..." button swaps its list for the gun list (the object tool's guns by class, "the type's own"
+//!    first), a click on a row gives the NPC that gun in place of the one in its hand (its clip full, in
+//!    its hand at once; `Things::give`) and goes back to the things, Back goes back with no change. The
+//!    NPC's listing keeps the gun (`Thing::Npc::weapon`), so a copy or an undone deletion holds it, and
+//!    the change is a step (`Step::Weapon`): Ctrl+Z puts the old gun back, Ctrl+Y the new again. A give
+//!    that can't go in (a dead NPC; a gun the data lacks, with no clip or whose model doesn't load; a
+//!    type's own the NPC hasn't: play_gun_choice.rs `can_give`) is said on the status bar and leaves no
+//!    listing and no step; one that waits for the NPC's weapon switch to end is made when it has. A squad
+//!    member isn't on the map in edit mode (play_editor.rs `bench`), so the squad tool gives a slot its gun.
 //!  - **What can't be edited yet** (`Things::locked`): a placed piece of scenery (its collision has no
 //!    object number for #553's moves, `Arena::place`; #622), a placed turret or stand (as a level's;
 //!    #623), and the level objects above (a door, a console or a panel: #624; a liquid: #625); each is
@@ -83,7 +93,9 @@
 //! `select,<placed:n|npc:n|level:i|h_name|name|pointer|none>`, `move,<dx>,<dz>[,<dy>]`,
 //! `moveto,<x>,<z>[,<height above the ground>]`, `nudge,<left|right|away|back|up|down>[,fast]`, `drop`,
 //! `turn,<deg>` (counter-clockwise from above), `turnto,<deg>`, `copy`, `paste[,<x>,<z>]`, `duplicate`,
-//! `delete`, `undo[,<n>]`, `redo[,<n>]`, `snap,<grid m|off|next>[,<angle deg|off|next>]`, `look`.
+//! `delete`, `undo[,<n>]`, `redo[,<n>]`, `snap,<grid m|off|next>[,<angle deg|off|next>]`, `look`,
+//! `weapon,<weapon|own>` (the selected NPC given that gun, a label or hash as BF_TEST_WEAPON names one,
+//! or its type's own again; #629) and `weapons[,off]` (the gun list opens, or closes).
 //! BF_EDITOR_DRAG=<s>,<x0>,<y0>,<x1>,<y1>[,<secs>[,shift]]: the left button pressed at (x0, y0) (0..1
 //! across and down the window, BF_TEST_POINTER's), the pointer taken to (x1, y1) over `secs` s (0.5 by
 //! default, eased) and let go, Shift held if `shift`. BF_TOOLS_LOG prints each edit, what it did and
@@ -236,17 +248,21 @@ enum Step {
     /// taken off the map: a placed thing's listing (what the undo makes it again from), and its pose
     /// (where a level object is put back)
     Remove { key: Key, record: Option<Placement>, pose: Transform },
+    /// an NPC given a gun (#629): the gun it had and the one it was given (a `Game::weapons` key; None
+    /// is its type's own)
+    Weapon { key: Key, from: Option<u32>, to: Option<u32> },
 }
 
 impl Step {
     /// The step in words, for the messages: a turn (turned where it stood), a move, a placing, a
-    /// deletion.
+    /// deletion, a weapon.
     fn word(&self) -> &'static str {
         match self {
             Step::Pose { from, to, .. } if from.0.translation.distance(to.0.translation) < 1e-4 && from.0.rotation.angle_between(to.0.rotation) > 1e-4 => "turn",
             Step::Pose { .. } => "move",
             Step::Add { .. } => "placing",
             Step::Remove { .. } => "deletion",
+            Step::Weapon { .. } => "weapon",
         }
     }
 }
@@ -484,6 +500,7 @@ struct Things<'w, 's> {
     boxes: Query<'w, 's, (&'static GlobalTransform, &'static Aabb)>,
     globals: Query<'w, 's, &'static GlobalTransform>,
     stands: Query<'w, 's, (Entity, &'static StandUnder)>,
+    guns: ResMut<'w, super::gun_choice::Guns>,
 }
 
 /// What finds the thing under the pointer.
@@ -515,6 +532,12 @@ struct Inputs<'w, 's> {
 #[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct SelectUpdate;
 
+/// The selection system's set, in `SelectUpdate`: a module whose systems work with what the selection did
+/// (play_gun_choice.rs puts a gun in an NPC's hand the frame it was given, #629) is ordered against the
+/// set, not the function (`select`'s parameters are private to this file).
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct SelectSet;
+
 /// The selection's systems, in `SelectUpdate`: each frame of a test session the selection, then the
 /// loose things it moved put down (play_pickups.rs `put_down`, with the selection's commands in). Its
 /// state anew with each map is play_editor.rs `start_map`'s (`start_map` here; a system of its own on
@@ -523,7 +546,7 @@ pub fn plugin(app: &mut App) {
     app.init_schedule(SelectUpdate);
     app.world_mut().resource_mut::<MainScheduleOrder>().insert_before(PostUpdate, SelectUpdate);
     app.init_resource::<Selection>().init_resource::<Asks>()
-        .add_systems(SelectUpdate, (select.run_if(super::testtools::active), super::pickups::put_down_system().run_if(in_state(AppState::Playing))).chain());
+        .add_systems(SelectUpdate, (select.in_set(SelectSet).run_if(super::testtools::active), super::pickups::put_down_system().run_if(in_state(AppState::Playing))).chain());
 }
 
 /// A map starts: nothing selected, copied, waited for or to do, no history; the snap stays (the
@@ -569,6 +592,20 @@ enum Op {
     Snap(Option<Option<f32>>, Option<Option<f32>>),
     /// the edit camera to look at it
     Look,
+    /// the selected NPC given a gun (#629)
+    Weapon(Wish),
+    /// the gun list opened (true) or closed (false) for the selected NPC
+    Guns(bool),
+}
+
+/// The gun `Op::Weapon` gives: the type's own, a weapon by its key (a row of the gun list), or by a name
+/// as BF_TEST_WEAPON gives one (BF_EDITOR_EDIT's `weapon,<name>`: a label or a hash), looked up as the
+/// edit is done.
+#[derive(Clone, Debug, PartialEq)]
+enum Wish {
+    Own,
+    Key(u32),
+    Name(String),
 }
 
 impl Op {
@@ -625,10 +662,14 @@ impl Op {
             "redo" => vec![Op::Redo(count())],
             "snap" if !args.is_empty() => vec![Op::Snap(snap(0), snap(1))],
             "look" => vec![Op::Look],
+            "weapon" => args.first().map(|a| a.trim()).filter(|a| !a.is_empty()).map(|a| {
+                Op::Weapon(if ["own", "none", "default"].iter().any(|w| a.eq_ignore_ascii_case(w)) { Wish::Own } else { Wish::Name(a.to_string()) })
+            }).into_iter().collect(),
+            "weapons" => vec![Op::Guns(!args.first().is_some_and(|a| a.trim().eq_ignore_ascii_case("off")))],
             _ => vec![],
         };
         if ops.is_empty() {
-            println!("test tools: BF_EDITOR_EDIT: {word} {args:?}? (select, move, moveto, nudge, drop, turn, turnto, copy, paste, duplicate, delete, undo, redo, snap, look)");
+            println!("test tools: BF_EDITOR_EDIT: {word} {args:?}? (select, move, moveto, nudge, drop, turn, turnto, copy, paste, duplicate, delete, undo, redo, snap, look, weapon, weapons)");
         }
         ops
     }
@@ -714,6 +755,50 @@ impl Things<'_, '_> {
     fn npc(&self, id: u32) -> Option<usize> {
         let Some(Thing::Npc { id: n, .. }) = self.listing(id).map(|p| &p.thing) else { return None };
         self.squad.0.iter().position(|m| m.npc.is_some_and(|x| x.id == *n))
+    }
+
+    /// The gun placed thing `key` was given (#629): Some(Some(key)) a gun of a `Game::weapons` key,
+    /// Some(None) its type's own, None for what isn't an NPC.
+    fn gun_of(&self, key: Key) -> Option<Option<u32>> {
+        let Key::Placed(id) = key else { return None };
+        match self.listing(id).map(|p| &p.thing) {
+            Some(Thing::Npc { weapon, .. }) => Some(*weapon),
+            _ => None,
+        }
+    }
+
+    /// Why NPC `key` can't be given a gun (#629), if it can't: a dead one's body isn't given one (its gun
+    /// is a pickup it dropped).
+    fn gun_refusal(&self, key: Key) -> Option<&'static str> {
+        let Key::Placed(id) = key else { return None };
+        self.npc(id).filter(|i| self.squad.0[*i].dead).map(|_| "a dead NPC's body isn't given one")
+    }
+
+    /// The label of the gun the NPC `key` is holding now (its body's, `Player::weapon`'s slot), if it
+    /// has a body.
+    fn held_gun(&self, key: Key) -> Option<String> {
+        let Key::Placed(id) = key else { return None };
+        let m = &self.squad.0[self.npc(id)?];
+        m.loaded.as_ref().and_then(|l| l.weapons.get(m.weapon)).map(|w| w.def.label.clone())
+    }
+
+    /// NPC `key` given gun `gun` (#629; None: its type's own): its listing keeps it (an undo of its deletion
+    /// or a copy holds it) and play_gun_choice.rs `give_guns` puts it in its hand this frame, after the
+    /// selection's (or, if it's in the middle of a weapon switch, when that's done). Not a dead NPC's (its
+    /// gun is dropped). The give is asked of `can_give` first, and nothing is kept (the listing, so no
+    /// history step either: the caller's) unless it passes: the gun a hook names can lack a model that
+    /// loads or a clip, and the selection can't wait for the give itself, which is made later in the frame.
+    fn give(&mut self, key: Key, gun: Option<u32>, game: &Game) -> Result<(), String> {
+        let Key::Placed(id) = key else { return Err("only an NPC holds one".into()) };
+        let i = self.npc(id).ok_or("it's gone")?;
+        let n = self.squad.0[i].npc.map(|n| n.id).ok_or("it's no NPC")?;
+        if let Some(why) = self.gun_refusal(key) {
+            return Err(why.into());
+        }
+        super::gun_choice::can_give(game, &self.squad.0[i], gun)?;
+        self.placements.set_gun(n, gun);
+        self.guns.give(super::gun_choice::Holder::Npc(n), gun);
+        Ok(())
     }
 
     /// Whether it's on the map to be edited: a placed thing still here (an NPC alive or dead), a level
@@ -1211,8 +1296,15 @@ fn select(mut sel: ResMut<Selection>, mut tools: ResMut<Tools>, player: Res<Play
             _ => {}
         }
     }
-    panel_ops(sel, &mut seam);
-    keys_ops(sel, &input, &tools);
+    // the panel's requests: with the gun list open (#629) its rows and Back, else the things'
+    if things.guns.open == Some(Panel::Select) {
+        if let Some(g) = super::gun_choice::choose(&mut seam, Panel::Select, &mut things.guns, input.keys.just_pressed(KeyCode::Enter)) {
+            sel.queue.push_back(Op::Weapon(g.map_or(Wish::Own, Wish::Key)));
+        }
+    } else {
+        panel_ops(sel, &mut seam);
+    }
+    keys_ops(sel, &input, &tools, things.guns.open == Some(Panel::Select));
     // the pointer: a hook's drag's, else the editor's (`Tools::pointer`)
     match (hook_drag, sel.hook_drag.as_mut()) {
         (Some(d), _) => sel.hook_drag = Some(d),
@@ -1308,6 +1400,10 @@ fn select(mut sel: ResMut<Selection>, mut tools: ResMut<Tools>, player: Res<Play
         look_at(sel, &things, &mut cx);
     }
     sel.known = known(&things);
+    // (the gun list is for the NPC selected: another thing selected, or none, shuts it)
+    if things.guns.open == Some(Panel::Select) && !sel.picked.is_some_and(|k| things.gun_of(k).is_some()) {
+        things.guns.open = None;
+    }
     publish(sel, &things, &game.0, (&catalogue, &pieces), &tools, &mut seam);
     outline(sel, &things, &mut gizmos);
 }
@@ -1341,8 +1437,9 @@ fn panel_ops(sel: &mut Selection, seam: &mut ToolLists) {
 /// The keys' edits (none while the editor's screen's search box types: it holds them back then):
 /// with the tool open or none, Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z and Ctrl+V; with it open, Ctrl+C,
 /// Ctrl+D, the arrows, Page Up / Down, End, R, Delete, G, F and the wheel over the world (the screen
-/// takes it over a panel).
-fn keys_ops(sel: &mut Selection, input: &Inputs, tools: &Tools) {
+/// takes it over a panel); none of those with the gun list open (`gun_list`, #629: the list's keys are
+/// the browser's, and Enter there is `gun_choice::choose`'s).
+fn keys_ops(sel: &mut Selection, input: &Inputs, tools: &Tools, gun_list: bool) {
     let keys = &input.keys;
     let ctrl = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
     let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
@@ -1361,7 +1458,7 @@ fn keys_ops(sel: &mut Selection, input: &Inputs, tools: &Tools) {
             add(KeyCode::KeyD, Op::Duplicate);
         }
     }
-    if !open || ctrl {
+    if !open || ctrl || gun_list {
         return;
     }
     for (k, d) in [(KeyCode::ArrowLeft, Vec3::NEG_X), (KeyCode::ArrowRight, Vec3::X), (KeyCode::ArrowUp, Vec3::Z), (KeyCode::ArrowDown, Vec3::NEG_Z),
@@ -1432,12 +1529,13 @@ fn let_go(sel: &mut Selection, things: &mut Things) {
 /// The edit of option button `b` (`buttons`' order).
 fn button_op(b: usize) -> Option<Op> {
     [Op::Undo(1), Op::Redo(1), Op::Copy, Op::Paste(None), Op::Duplicate, Op::Delete, Op::TurnStep(-1.0), Op::TurnStep(1.0), Op::Drop, Op::Look,
-     Op::Snap(Some(None), None), Op::Snap(None, Some(None))].get(b).cloned()
+     Op::Snap(Some(None), None), Op::Snap(None, Some(None)), Op::Guns(true)].get(b).cloned()
 }
 
 /// The option buttons (play_editor_screen.rs `ToolButton`), each naming its key: undo and redo (lit
 /// while there's a step to take), copy, paste (lit with something copied), duplicate, delete, a turn
-/// a step either way, onto the ground, look at it, the grid and the angle (lit while on).
+/// a step either way, onto the ground, look at it, the grid and the angle (lit while on), and the gun
+/// list of an NPC selected (#629: its button is always there, so the list below it stays the same size).
 fn buttons(sel: &Selection) -> Vec<ToolButton> {
     let b = |text: String, on: bool| ToolButton { text, on };
     let step = sel.snap.turn().to_degrees();
@@ -1448,7 +1546,7 @@ fn buttons(sel: &Selection) -> Vec<ToolButton> {
          b("Duplicate (Ctrl+D)".into(), false), b("Delete (Del)".into(), false),
          b(format!("Turn -{step:.0} (Shift+R)"), false), b(format!("Turn +{step:.0} (R)"), false),
          b("To the ground (End)".into(), false), b("Look at it (F)".into(), false),
-         b(grid, sel.snap.grid > 0), b(angle, sel.snap.angle > 0)]
+         b(grid, sel.snap.grid > 0), b(angle, sel.snap.angle > 0), b("Give a weapon...".into(), false)]
 }
 
 /// The thing under the pointer's ray (from `origin` along unit `dir`), nearest first: a selectable
@@ -1520,7 +1618,7 @@ fn apply(op: Op, sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
             }
         }
         Op::Undo(_) | Op::Redo(_) => {
-            let (done, verb, none) = if matches!(op, Op::Undo(_)) { (undo(sel, things), "Undid", "Nothing to undo") } else { (redo(sel, things), "Redid", "Nothing to redo") };
+            let (done, verb, none) = if matches!(op, Op::Undo(_)) { (undo(sel, things, cx.game), "Undid", "Nothing to undo") } else { (redo(sel, things, cx.game), "Redid", "Nothing to redo") };
             match done {
                 Some((Ok(word), left)) => {
                     after_step(sel, things, cx, left);
@@ -1560,6 +1658,7 @@ fn apply(op: Op, sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
             cx.say(format!("Pasted {}", super::editor::describe(&clip.thing)));
         }
         Op::Look => {}
+        Op::Guns(false) => things.guns.open = None,
         _ => match sel.picked.filter(|k| things.here(*k)) {
             Some(k) => edit(op, k, sel, things, cx),
             None => cx.say("Nothing selected".into()),
@@ -1694,6 +1793,46 @@ fn edit(op: Op, k: Key, sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
             }
             Err(why) => cx.say(format!("Can't delete {name}: {why}")),
         },
+        // the gun list for an NPC: it opens on the gun it was given, if one
+        Op::Guns(_) => match (things.gun_of(k), things.gun_refusal(k)) {
+            (Some(_), Some(why)) => cx.say(format!("Can't give {name} a weapon: {why}")),
+            (Some(gun), None) => {
+                things.guns.open(Panel::Select, gun);
+                cx.say(format!("Pick {name}'s weapon"));
+            }
+            (None, _) => cx.say(format!("{name} is no NPC: select one to give it a weapon")),
+        },
+        // a gun for the NPC: a step, as a move is
+        Op::Weapon(wish) => {
+            let Some(was) = things.gun_of(k) else {
+                cx.say(format!("{name} is no NPC: select one to give it a weapon"));
+                return;
+            };
+            let to = match wish {
+                Wish::Own => None,
+                Wish::Key(g) => Some(g),
+                Wish::Name(n) => match super::gun_choice::weapon_named(&cx.game.weapons, &n) {
+                    Ok(g) => g,
+                    Err(why) => {
+                        cx.say(why);
+                        return;
+                    }
+                },
+            };
+            let label = super::gun_choice::gun_label(&cx.game.weapons, to);
+            if to == was {
+                cx.say(format!("{name} holds {label} already"));
+                return;
+            }
+            // (a step only for a give that was accepted: a gun that can't go in leaves no step and no listing)
+            match things.give(k, to, cx.game) {
+                Ok(()) => {
+                    sel.history.push(Step::Weapon { key: k, from: was, to });
+                    cx.say(format!("Gave {name} {label} ({})", sel.history.depth()));
+                }
+                Err(why) => cx.say(format!("Can't give {name} a weapon: {why}")),
+            }
+        }
         _ => {}
     }
 }
@@ -1719,7 +1858,7 @@ type Undone = (Result<&'static str, String>, Option<Key>);
 /// The last step undone: a move put back, a deletion undone (a placed thing made again by its tool
 /// under its number, a level object put back), a placing taken off (its listing kept for the redo).
 /// None with nothing to undo.
-fn undo(sel: &mut Selection, things: &mut Things) -> Option<Undone> {
+fn undo(sel: &mut Selection, things: &mut Things, game: &Game) -> Option<Undone> {
     let at = sel.history.at.checked_sub(1)?;
     sel.history.at = at;
     let step = &mut sel.history.steps[at];
@@ -1735,6 +1874,7 @@ fn undo(sel: &mut Selection, things: &mut Things) -> Option<Undone> {
         }
         Step::Remove { .. } => (Err("nothing to make it again from".to_string()), None),
         Step::Add { key, record } => (things.delete(*key).map(|(r, _)| *record = r), None),
+        Step::Weapon { key, from, .. } => (things.give(*key, *from, game), Some(*key)),
     };
     if let (Step::Add { key, .. }, Ok(())) = (step, &done) {
         if sel.picked == Some(*key) {
@@ -1746,7 +1886,7 @@ fn undo(sel: &mut Selection, things: &mut Things) -> Option<Undone> {
 
 /// The next step done again: a move made again, a deletion again, a placing made again (by its tool,
 /// under its number, from the listing its undo kept). None with nothing to redo.
-fn redo(sel: &mut Selection, things: &mut Things) -> Option<Undone> {
+fn redo(sel: &mut Selection, things: &mut Things, game: &Game) -> Option<Undone> {
     let step = sel.history.steps.get_mut(sel.history.at)?;
     sel.history.at += 1;
     let word = step.word();
@@ -1762,6 +1902,7 @@ fn redo(sel: &mut Selection, things: &mut Things) -> Option<Undone> {
             }
             None => (Err("it was never taken off".to_string()), None),
         },
+        Step::Weapon { key, to, .. } => (things.give(*key, *to, game), Some(*key)),
     };
     if let (Step::Remove { key, .. }, Ok(())) = (step, &done) {
         if sel.picked == Some(*key) {
@@ -1952,6 +2093,15 @@ fn publish(sel: &mut Selection, things: &Things, game: &Game, (catalogue, pieces
     }
     let placed: Vec<(u32, Now)> = things.placements.list.iter().filter(|p| p.now != Now::Gone).map(|p| (p.id, p.now)).collect();
     let shown: Vec<(u32, Placed)> = things.levels.iter().filter(|(_, _, _, v)| **v != Visibility::Hidden).map(|(_, l, p, _)| (l.0, *p)).collect();
+    // the gun list open for the NPC selected (#629): its rows and a Back button in place of the things
+    if things.guns.open == Some(Panel::Select) {
+        let Some(k) = sel.picked else { return };
+        let given = things.gun_of(k).map_or_else(|| "its own".to_string(), |g| super::gun_choice::gun_label(&game.weapons, g));
+        let held = things.held_gun(k).map_or(String::new(), |h| format!(", holding {h}"));
+        let lines = [name_of(k, things, game, catalogue), format!("gun: {given}{held}"), "a row gives it that gun".to_string()];
+        super::gun_choice::show(seam, Panel::Select, &things.guns, lines.map(|l| super::editor_screen::note_line(&l)).join("\n"));
+        return;
+    }
     let tool = seam.of(Panel::Select);
     tool.own_keys = true;
     let rows = |sel: &mut Selection| {
@@ -2004,7 +2154,12 @@ fn publish(sel: &mut Selection, things: &Things, game: &Game, (catalogue, pieces
             };
             let place = format!("{:.2}, {:.2}, {:.2}  {:.0} deg  {air}", t.x, t.y, t.z, degrees(things.yaw(k, &pose)));
             let last = things.locked(k).map_or_else(|| edits(&sel.snap, &sel.history), |why| format!("can't move: {why}"));
-            [name_of(k, things, game, catalogue), place, last]
+            // (an NPC's name line says the gun it holds, #629)
+            let name = match things.held_gun(k) {
+                Some(g) => format!("{}, {g}", name_of(k, things, game, catalogue)),
+                None => name_of(k, things, game, catalogue),
+            };
+            [name, place, last]
         }
         None => [NOTHING[0].to_string(), NOTHING[1].to_string(), edits(&sel.snap, &sel.history)],
     };
@@ -2092,7 +2247,11 @@ mod tests {
         assert_eq!(Op::read("snap", &args(&["next", "next"])), vec![Op::Snap(Some(None), Some(None))]);
         assert_eq!(Op::read("paste", &args(&["3", "4"])), vec![Op::Paste(Some(Vec2::new(3.0, 4.0)))]);
         assert_eq!(Op::read("paste", &args(&[])), vec![Op::Paste(None)]);
-        for (w, a) in [("move", vec!["1"]), ("fly", vec![]), ("nudge", vec!["sideways"]), ("turn", vec!["x"]), ("snap", vec![])] {
+        assert_eq!(Op::read("weapon", &args(&["Jax-iC"])), vec![Op::Weapon(Wish::Name("Jax-iC".into()))]);
+        assert_eq!(Op::read("weapon", &args(&["own"])), vec![Op::Weapon(Wish::Own)]);
+        assert_eq!(Op::read("weapons", &args(&[])), vec![Op::Guns(true)]);
+        assert_eq!(Op::read("weapons", &args(&["off"])), vec![Op::Guns(false)]);
+        for (w, a) in [("move", vec!["1"]), ("fly", vec![]), ("nudge", vec!["sideways"]), ("turn", vec!["x"]), ("snap", vec![]), ("weapon", vec![])] {
             assert!(Op::read(w, &args(&a)).is_empty(), "{w} {a:?}");
         }
     }
@@ -2124,6 +2283,7 @@ mod tests {
         assert_eq!(Step::Pose { key: Key::Placed(1), from: (a, false), to: (Transform::from_xyz(2.0, 0.0, 0.0), false) }.word(), "move");
         assert_eq!(Step::Add { key: Key::Level(3), record: None }.word(), "placing");
         assert_eq!(Step::Remove { key: Key::Level(3), record: None, pose: a }.word(), "deletion");
+        assert_eq!(Step::Weapon { key: Key::Placed(3), from: None, to: Some(7) }.word(), "weapon");
     }
 
     /// The grid rounds to its step (off leaves it as it is); a pose's yaw is its turn about the
@@ -2161,7 +2321,7 @@ mod tests {
     /// The tools take only the asks of their kind, and the rest wait.
     #[test]
     fn each_tool_takes_its_own_asks() {
-        let npc = Thing::Npc { id: 1, kind: 2, team: 0, fight: false, follow: false, frozen: false, placement: None };
+        let npc = Thing::Npc { id: 1, kind: 2, team: 0, fight: false, follow: false, frozen: false, placement: None, weapon: None };
         let piece = Thing::Scenery { zone: "e34".into(), kind: 3, archetype: 4 };
         let mut asks = Asks::default();
         assert!(asks.empty());
@@ -2179,12 +2339,14 @@ mod tests {
     #[test]
     fn every_button_has_its_edit() {
         let b = buttons(&Selection::default());
-        assert_eq!(b.len(), 12);
+        assert_eq!(b.len(), 13);
         for (k, button) in b.iter().enumerate() {
             assert!(button_op(k).is_some(), "{}", button.text);
         }
         assert!(button_op(b.len()).is_none());
         assert_eq!(button_op(6), Some(Op::TurnStep(-1.0)));
+        assert_eq!(button_op(12), Some(Op::Guns(true)));
+        assert!(b[12].text.starts_with("Give a weapon"));
         assert!(b[6].text.starts_with("Turn -") && b[7].text.starts_with("Turn +"));
         let object = |kind: Kind| Thing::Object { label: String::new(), kind, team: None };
         assert!(can_take_off(&object(Kind::Pickup(1))) && can_take_off(&object(Kind::Breakable(1))));
