@@ -39,7 +39,8 @@
 //!    (type 2, as the hummer): it stops at them as at a wall (Vehicles 5 adds breaking them). A ball found in a face is
 //!    pushed out of it at `PUSH_SPEED` at most, so no overlap launches the hummer.
 //!  - **Cargo** (`Car::board`): what stands inside its hull at its first drive (a barrel or fuel cans in the bed, on sdm_m03
-//!    and mp8) is left out of its contacts and carried, moved with it where it stood in it.
+//!    and mp8) is left out of its contacts and carried, moved with it where it stood in it: the level's objects alone (what
+//!    the map editor put down there is left out of its contacts and left where it is).
 //!  - **Rest** (`Car::settle`): with nothing asked of it and still for `SLEEP_TIME`, the hummer sleeps and isn't stepped:
 //!    no creep, no jitter. A push of a control wakes it.
 //!  - **Moved by another** (`drive`): a hummer that the map editor or a hook has moved since it last moved itself is taken
@@ -624,19 +625,24 @@ impl Car {
 
     /// Its cargo, at its first drive (`drive`): what stands wholly inside the box of its hull (`hull`, in its model's frame)
     /// where it is (`Arena::objects_within`, `CARGO_SLACK` wider) is met by neither its body nor its wheels (`skip`), and
-    /// each such object that isn't broken and can be made movable (`Arena::movable`, at its level placement: `level`'s
+    /// each such level object (its number an index in `level`'s objects) that isn't broken and can be made movable
+    /// (`Arena::movable`, where it is: where the map editor has moved it, else its level placement,
     /// `Placement::transform`) is carried (`cargo`): put each frame where it stood in the hummer (`drive`). **The demo's
     /// own**: the game moves no object (module notes). sdm_m03's `fv_hummer_0` has a barrel (h_f865b599) in its bed and
     /// mp8's `fv_hummer_0` and `fv_hummer_2` fuel cans (type h_e995bc09); the body's balls met them from inside, and the
     /// first push of the throttle flung the hummer (#555's check: 53 contacts, 0.6 to 13.6 m/s in a frame, 9.6 m up). What
-    /// it leaves out but can't carry (broken, whose remains the arena keeps where it broke) is left where it is.
+    /// it leaves out but can't carry is left where it is: one broken (its remains, which the arena keeps where it broke),
+    /// and what the map editor put down (its scenery pieces, turrets and stands, numbered past the level's objects, #622,
+    /// #623), whose model, listing and record are the editor's, so `drive` would move its collision alone (the review of
+    /// #622 and #623: a piece nudged in the bed rode away unseen, its drawn copy left behind and walked through).
     fn board(&mut self, arena: &world::Arena, level: &Level, hull: Hull) -> Vec<u32> {
         let place = self.written;
         let inside = arena.objects_within(place, hull.lo, hull.hi, CARGO_SLACK, self.object);
         for &o in &inside {
             self.skip.push(o);
             let broken = arena.breakable(o as usize).is_some_and(|b| arena.is_broken(b) || arena.is_gone(b));
-            let rest = arena.moving_place(o).or_else(|| level.objects.get(o as usize).map(|p| p.transform));
+            // (a level object, where it is now; nothing the map editor put down, numbered past them)
+            let rest = level.objects.get(o as usize).map(|p| arena.moving_place(o).unwrap_or(p.transform));
             if broken || rest.is_none_or(|r| arena.movable(o, r).is_err()) {
                 continue;
             }

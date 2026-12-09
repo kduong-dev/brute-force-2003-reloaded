@@ -182,6 +182,13 @@
   * The gate's two leaves have a clip each in its set (h_10d3fde3 and h_0a48ec76, 4.96 s, one
     target each); each leaf takes its channel from whichever clip names its part (a transform or
     hinge part: the first whose channel is of its joint's kind).
+  * Moved by the map editor (#624, [editor.md](../editor.md) "What goes with a level object"): a door
+    the selection moves, turns or deletes takes its leaves (under its root, their faces its
+    collision's) and its own triggers along (play_editor_follow.rs `door_own`): the plates in its
+    doorway that reach its anim-triggers (5 m across, `DOORWAY`) and the sound-triggers with no
+    object its anim-triggers send to, so it opens and sounds at its new place (sdm_e34's h_196659f4
+    moved onto the hill: its plate, its opening sound and metal_gate_05_close there). A trip plate
+    farther off, a console and a sound a router plays beside the door stay where the level put them.
   * Verified (#261; `--test` for the free camera, `BF_NO_SQUAD=1 BF_NO_HUD=1 BF_DOOR_LOG=1`,
     each door's anim-trigger fired at 2 s with `BF_TRIGGER_FIRE=<trigger>,<signal>,2`, 15 fps):
     * `BF_DOOR_LOG` on m09_b, m09_c, m08_a, m01_a, m05_a, m05_y, e06 and e10 lists every door of

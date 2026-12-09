@@ -236,6 +236,13 @@ impl Sound {
     fn max_distance(&self) -> f32 {
         if self.data.max_distance > 0.0 { self.data.max_distance } else { self.library.map_or(0.0, |l| l.max_distance) }
     }
+
+    /// Where it plays without an object (`at`) put at `at` (#624): the map editor's selection moved
+    /// the door whose anim-trigger sends to it (play_editor_follow.rs, `Triggers::moved_with`), so its
+    /// next sound is heard where the door is now. A voice already playing stays where it started.
+    pub(super) fn moved_to(&mut self, at: Vec3) {
+        self.at = at;
+    }
 }
 
 /// A dialog-trigger as the game keeps it (vtable 0x3952a0; its constructor 0x1fd430: +0x44 and
