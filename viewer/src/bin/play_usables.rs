@@ -77,7 +77,8 @@
 //!    the hummer." (`vehicles::PROMPT`, English only: the game has no string for a vehicle), the console's 0.3 s hold, the ring
 //!    and the reach measured from the nearest point of its hull where it is now (`Usable::of_vehicle`, `in_front`,
 //!    `ring_at`): within 2.5 m across the ground and level with it, from any side, whatever the aim (the aim only ranks it against
-//!    what else is in reach), with a clear line from the door's point (`Vehicle::sees`). The completed hold doesn't send an
+//!    what else is in reach), with a clear line from the door's point (`Vehicle::sees`), and not with no ground at either door to
+//!    come out on (`Vehicle::exit`). The completed hold doesn't send an
 //!    event: it asks play_vehicles.rs for the ride (`Usables::take_rides`), and the usable goes with a hummer that is destroyed or gone.
 //!  - **Special uses** (#145, play_special_use.rs): the four placements with reticule-action 6
 //!    (RACT_SPECIAL_USE: e05's console and radar target, e13's and m08_b's panels) are candidates as
@@ -216,9 +217,11 @@ impl Usable {
     /// the sight line (`sees`).
     fn in_front(&self, at: Vec3, look: Vec2, held: bool) -> Option<f32> {
         // (a hummer, #554, the demo's own: in reach of its hull from any side, whatever the aim, which only ranks it
-        // against what else is in reach: the dot with the way to the point of its hull the ring sits on)
+        // against what else is in reach: the dot with the way to the point of its hull the ring sits on. Not offered with no ground at
+        // either door to come out on (`Vehicle::exit`): nobody gets in who can't get out)
         if let Some(v) = &self.vehicle {
             let button = v.reach(v.place(), at, held)?;
+            v.exit()?;
             let to = Vec2::new(button.x - at.x, button.z - at.z);
             return Some(if to.length() > 1e-4 { to.normalize().dot(look) } else { 1.0 });
         }

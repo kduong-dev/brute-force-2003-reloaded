@@ -352,7 +352,7 @@ pub fn update(time: Res<Time>, player: Res<Player>, reticle: Res<reticle::Reticl
     // holds the target only when it's a character, 0x702d9-0x702f4; je 0x71839), so neither the
     // scope's nor the body's low health blurs it. The demo's hummer view (#554, play_vehicles.rs) is
     // a camera on a game object likewise, and is left unblurred the same way
-    let turret = super::turret_control::connected() || super::vehicles::aboard();
+    let turret = super::turret_control::connected() || super::vehicles::parks(&player);
     let bytes = if turret {
         None
     } else if scoped {

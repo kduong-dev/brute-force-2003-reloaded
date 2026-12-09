@@ -12,7 +12,7 @@
 //! `follow_camera` (0x15b260: its pivot the object's origin, its boom (0, 0, 1), zoom 1.0) and no
 //! controls. A camera whose target isn't a character is heard from by its own transform
 //! (FUN_00178c10) and runs none of the screen-effect block (0x71335). play_turret_control.rs
-//! has the turret's side of all of it, which this mirrors (`CONNECTED` / `ABOARD`, `listener`,
+//! has the turret's side of all of it, which this mirrors (`CONNECTED` / `PARKED`, `listener`,
 //! `leave_map`, `Session`, `control`, `place_view`, `decide`); docs/play/vehicles.md has the checks.
 //!
 //! **What is the demo's own, and so invented** (the same words are on docs/play/vehicles.md): every
@@ -23,33 +23,49 @@
 //!    "Enter" is a menu word). It is offered within `REACH` (2.5 m, the consoles' number) of the
 //!    nearest point of its hull, level with it (`HEIGHT`), from any side and whatever the aim (no
 //!    facing: a console's front and 60 degree tests are left out), with a clear line from the door's
-//!    point to the character (its own collision passed). A hummer that has died or gone isn't offered.
+//!    point to the character (its own collision passed). A hummer that has died or gone isn't offered,
+//!    nor one with no ground at either door to come out on (`Vehicle::exit`: nobody gets in who can't
+//!    get out; `enter` refuses it too, the hook's way in).
 //!  - **No seat, the body parked** (`enter`): the body stays where it stood, still (its controls off:
-//!    play_script.rs `blocks_input`, the turret's take-over's rule), hidden (play.rs `follow_camera`),
-//!    and is no target for anyone's sight (play.rs `sight_list`): nothing of it is seen while it is
-//!    hidden, which is the ticket's choice. The squad's leader stays the player: the squad follows the
-//!    body where it is, and the Squad Command menu still takes orders (`script::blocks_orders`); a
-//!    hand-over to a squad member ends the ride (`End::Body`), the character left behind drawn again
-//!    (play.rs `squad_control`).
+//!    play_script.rs `blocks_input`, the turret's take-over's rule), hidden (play.rs `follow_camera`; drawn
+//!    while a cutscene's camera is the picture, `hidden`) and its weapon's crosshair off (play_hud.rs).
+//!    It is the parked body by who it is (`parks`), not by being the controlled one: a hand-over's new
+//!    character is not it. It is no target for anyone's sight (play.rs `sight_list`) and no pick for a
+//!    hostile turret's AI (play_turret_ai.rs `drive`, `aim_fire`), the ticket's choice: nothing of it is
+//!    seen while it is hidden. That doesn't wipe what an enemy already knew: it keeps the body as a contact
+//!    until its forget time (`brain::FORGET`, 15 s) runs out, so for that long it may still have it as its
+//!    target, unseen. The squad's leader stays the player: the squad follows the body where it is, and the
+//!    Squad Command menu still takes orders (`script::blocks_orders`: the d-pad's keys 1-4 give the
+//!    menu or, on a tap, a hand-over); a hand-over to a squad member ends the ride (`End::Body`), the
+//!    character left behind drawn again (play.rs `squad_control`).
 //!  - **The view** (`place_view`): a placeholder chase camera on the hummer (`camera::follow_object`,
 //!    the turret's camera): its pivot `PIVOT_UP` over the hummer's origin, `DISTANCE` behind it along
 //!    the view's turn, at first looking along the hummer's front and `PITCH` down. The right stick and
 //!    the mouse swing it round the hummer (`swung`); the left stick and WASD do nothing yet. Its
 //!    field of view is the follow camera's, the sounds are heard from it (`listener`), and none of the
-//!    body's screen effects show (play_dof.rs), as for a turret. The HUD stays (the demo's choice: the
+//!    body's screen effects show (play_dof.rs), as for a turret. The camera is the view's alone while the
+//!    body is parked (play.rs `follow_camera` leaves it as `place_view` left it, one frame behind), so what
+//!    reads the view in the Update chain reads the ride's: the reticle's centre ray and the Squad Command
+//!    menu's Move To cursor (play_squad_menu.rs `find_point`). The HUD stays (the demo's choice: the
 //!    turret's goes with its footage, and a hummer has none; the body can be hurt aboard, and the squad
 //!    menu is how orders are given): the bars, the radar, the squad's portraits, whatever they read of the
-//!    body (the radar turns with the body's own view, not this one: a placeholder), with one line more, the
-//!    "[A] to get out." (`hud_line`).
-//!  - **Leaving** (`control`, `Vehicle::exit`): A, VB_JUMP 36 (the turret's button), on its press; the
-//!    "[A] to get out." line (`hud_line`) says so. The body is set down beside the driver's door on
+//!    body (the radar turns with the body's own view, not this one: a placeholder), but not the crosshair
+//!    (the body's gun is off while it is parked, so it has nothing to aim: play_hud.rs), with one line
+//!    more, the "[A] to get out." (`hud_line`), a HUD root like the hint lines' so the letterbox fades it.
+//!  - **Leaving** (`control`, `Vehicle::exit`): A, VB_JUMP 36 (the turret's button), on its press, and not
+//!    while a cutscene has the world (`script::in_cutscene`); the "[A] to get out." line (`hud_line`) says
+//!    so. The body is set down beside the driver's door on
 //!    clear ground facing out: the driver's side is the hummer's local -x, the left (a guess: left-hand
 //!    drive, the model has no seat), the doors being the `fv_door` geosets' centre along its length
 //!    (`door_z`); the spots are `SPOTS`, nearest the door first (0.7 m beyond the hull's side, then
 //!    1.2 m; along it 0, then 0.6 m either way, then 1.2), each tried with `Arena::clear` for a body
 //!    on a floor level with the hummer's, no liquid, and nothing but the hummer's own collision
-//!    between the door and the spot (`ground_at`). A side with no such spot hands the body to the
-//!    other side; with none on either the press is refused (logged) and the ride goes on. The body's
+//!    between the door and the spot (`ground_at`). A spot another character stands on (within `CROWD`)
+//!    is passed over while any other has ground (`Vehicle::exit_among`), so play.rs `collide` doesn't
+//!    shove the leaver off it. A side with no such spot hands the body to the
+//!    other side; with none on either the press is refused (logged) and the ride goes on (a ride the
+//!    prompt or the hook started had an exit at its start, as neither enters a hummer without one; one
+//!    since moved or walled in may have lost it). The body's
 //!    health, weapons and items are not touched anywhere in all this. The body's camera cuts back
 //!    with its wall test and looks at the door from the open side (`Exit::look`: the body faces out,
 //!    the camera faces the hummer), so the picture has the hummer and its prompt in it.
@@ -62,14 +78,15 @@
 //! Test hooks: BF_TEST_VEHICLE_ENTER=<s>[,<placement>][;<s>[,<placement>]...] has the player get
 //! into the hummer of that placement name (`fv_hummer_0`, hashed, or `h_` and eight hex digits; the
 //! hummer nearest the body without one) at that sim time, from wherever the body stands (the prompt's
-//! reach is the press's, not the hook's); BF_TEST_VEHICLE_LEAVE=<s>[;<s>...] presses A at those
-//! times; BF_VEHICLE_LOG=1 logs the map's hummers and what each side's exit would be once the arena
+//! reach is the press's, not the hook's, but a hummer with no exit is refused as at the prompt);
+//! BF_TEST_VEHICLE_LEAVE=<s>[;<s>...] presses A at those times (nothing in a cutscene, as the button);
+//! BF_VEHICLE_LOG=1 logs the map's hummers and what each side's exit would be once the arena
 //! is up, each ride's start (the vehicle, the body and where it parks, the view) and end (how, where
 //! the body comes out, what was tried), and each refusal. BF_TEST_GOTO, BF_TEST_USE (the prompt's hold),
-//! BF_TEST_VB=36,<s> (A), BF_TEST_RSTICK, BF_TEST_LSTICK and BF_TEST_MOUSE (the camera's swing; play_turret_gun.rs)
-//! and BF_TEST_MOVE_OBJECT (to put a hummer beside a wall or another hummer, play_moving.rs) drive the rest.
+//! BF_TEST_VB=36,<s> (A), BF_TEST_RSTICK and BF_TEST_MOUSE (the camera's swing: `Pad::look`, play_turret_gun.rs,
+//! reads the right stick and the mouse, not BF_TEST_LSTICK) and BF_TEST_MOVE_OBJECT (to put a hummer beside
+//! a wall or another hummer, play_moving.rs) drive the rest.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 
 use super::briefing::FontAtlas;
@@ -103,7 +120,8 @@ const REACH: f32 = 2.5;
 /// must be within `HEIGHT` of.
 pub(super) const DOOR_UP: f32 = 1.2;
 /// The view's pivot over the hummer's origin (m): **the demo's own**, about the middle of the cab
-/// (the hull is 2.9 m tall at its highest). A placeholder, the camera being Vehicles 4's.
+/// (the collision's hull is 2.27 m tall at its highest and 0.01 above the origin: sdm_e10's `fv_hummer_0`, BF_VEHICLE_LOG's
+/// "hull ... y 0.01..2.27"). A placeholder, the camera being Vehicles 4's.
 const PIVOT_UP: f32 = 1.5;
 /// The view's boom (m): **the demo's own**, far enough back to take the hummer's 5.9 m in with the
 /// follow camera's field of view. A placeholder.
@@ -114,9 +132,11 @@ const PITCH: f32 = -0.3;
 /// How far down the swing can take the view (radians): **the demo's own**, a little short of looking
 /// straight down at the hummer.
 const PITCH_DOWN: f32 = -1.2;
-/// How far up the swing can take the view (radians): **the demo's own**; the wall test keeps the view
-/// off the ground it would otherwise dip under.
-const PITCH_UP: f32 = 0.35;
+/// How far up the swing can take the view (radians, up positive): **the demo's own**, 3 degrees. The boom is 9 m and the pivot only
+/// `PIVOT_UP` over the hummer's origin, so the eye is 1.5 - 9 sin(pitch) over the ground: 1.05 m at this limit, and under it from
+/// about 9.6 degrees up, where the wall test pulls the boom in to a few metres and the hull fills the picture. The first build's
+/// limit, 0.35 (20 degrees), did that at a full look-up (found when #554's first build was checked).
+const PITCH_UP: f32 = 0.05;
 /// How fast the right stick, cubed as the turret's is, swings the view (radians a second at a full push):
 /// **the demo's own**.
 const STICK_TURN: f32 = 2.0;
@@ -157,6 +177,10 @@ const FLAT_ENOUGH: f32 = 0.7;
 /// How high over the floor the line from the door to the spot ends (m): **the demo's own**, the body's
 /// chest.
 const CHEST: f32 = 1.0;
+/// How close another character can be to a spot for the body to be set down on it (m, across the ground): two bodies'
+/// radii, the distance under which play.rs `collide` pushes two characters apart (the player taking 0.2 of the overlap),
+/// so the leaver would be shoved off the spot (0.45 m when #554's first build was checked with a body parked on it). **The demo's own** rule.
+const CROWD: f32 = 2.0 * BODY_RADIUS;
 /// How close two sim times have to be to be the same (a hook's time is met by the frame whose clock is
 /// within this): play_turret_gun.rs `HOOK_SLACK`.
 const HOOK_SLACK: f32 = 1e-3;
@@ -165,14 +189,31 @@ const GET_OUT: &str = "to get out.";
 /// The HUD's 640 x 480 unit screen and the line's place: play_turret_hud.rs's.
 const SCREEN: Vec2 = Vec2::new(640.0, 480.0);
 
-/// Whether the player is in a vehicle (a session runs and has not left yet). Read where the body's controls are
-/// cut (play_script.rs `blocks_input`, as for a turret), by the camera (play.rs `follow_camera`), the sight
-/// list and the listener. Set by `control`, cleared by it at the end and by `leave_map`.
-static ABOARD: AtomicBool = AtomicBool::new(false);
+/// Who the parked body is while a ride runs (a session that has not left yet): the `Player::who` of the character the player was
+/// when it got in; None while none runs. By who it is and not by "the controlled one": a hand-over's new character, which the Update
+/// chain meets a frame before `control` ends the ride, is not the parked body, so it is neither hidden nor cut off from its
+/// pad for that frame. Read where the body's controls are cut (play_script.rs `blocks_input`, as for a turret), by the camera
+/// (play.rs `follow_camera`), the sight list, the turrets' AI pick (play_turret_ai.rs), the crosshair (play_hud.rs) and the
+/// depth of field (play_dof.rs). Set by `enter`, cleared by `leave` and by `leave_map`.
+static PARKED: Mutex<Option<Who>> = Mutex::new(None);
 
-/// Whether the player is in a vehicle (see ABOARD).
-pub fn aboard() -> bool {
-    ABOARD.load(Ordering::Relaxed)
+/// Whether `p` is the body parked in a vehicle (see PARKED).
+pub fn parks(p: &Player) -> bool {
+    PARKED.lock().is_ok_and(|w| *w == Some(p.who()))
+}
+
+/// Whether the parked body `p` is kept out of the picture: it is hidden (the ride's camera has nothing to show it for) except
+/// while a cutscene's camera is the picture (`cutscene_camera`: `Cutscenes::camera_shown`), where the body stands where it was
+/// left, as everyone else does. The demo's own choice.
+pub fn hidden(p: &Player, cutscene_camera: bool) -> bool {
+    parks(p) && !cutscene_camera
+}
+
+/// The parked body set (`enter`) or cleared (a ride's end, `leave_map`).
+fn set_parked(who: Option<Who>) {
+    if let Ok(mut w) = PARKED.lock() {
+        *w = who;
+    }
 }
 
 /// The sound system's listener while the player is in a vehicle: the view's eye as `place_view` last placed
@@ -204,12 +245,17 @@ pub fn leave_map(ctl: &mut VehicleControl) {
         }
     }
     *ctl = VehicleControl::default();
-    ABOARD.store(false, Ordering::Relaxed);
+    set_parked(None);
     set_listener(None);
 }
 
 /// The ground footprint of a hummer in its own frame and how tall it is: the box round its collision
 /// (`Vehicle::of`), x across (local +x the right), y up from where it stands, z along it (-z the front).
+///
+/// **Which end is the front is the demo's own frames' reading, not the game's footage**: the leads guessed +z (the cab's geosets sit
+/// toward -z, leaving the long end at +z: todo/vehicles-research/leads.md §1.2, "shot A1 settles it", not recorded yet), but the ride's
+/// start view, which looks along -z from behind, shows the tail lamps and the bed toward the camera, and a swing of the view
+/// round the hummer (the right stick, 2 rad) shows the grille and the headlights at the other end: docs/play/vehicles.md, "Verified".
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Hull {
     pub lo: Vec3,
@@ -314,6 +360,7 @@ impl Vehicle {
         let arch = o.archetype?;
         let mut body: Vec<Vec3> = vec![];
         let mut doors: Vec<Vec3> = vec![];
+        let mut solid: Vec<Vec3> = vec![];
         if let Ok(m) = WeaponModel::load(game, arch) {
             for p in &m.parts {
                 let place = Mat4::from_rotation_translation(p.rotation, p.offset);
@@ -321,10 +368,13 @@ impl Vehicle {
                     let at = g.positions.iter().map(|v| place.transform_point3(Vec3::from(*v)));
                     if g.material == FV_DOOR { doors.extend(at) } else { body.extend(at) }
                 }
+                // (the part's collision surface placed as the arena places it, `world::physics_tris`, which would load the model again)
+                if let Some(s) = p.physics {
+                    solid.extend(game.collision(s).into_iter().flat_map(|(t, _)| t.map(|v| place.transform_point3(v))));
+                }
             }
         }
-        let tris = world::physics_tris(game, arch);
-        let hull = Hull::of(tris.iter().flat_map(|(t, ..)| t.iter().copied())).or_else(|| Hull::of(body.iter().chain(&doors).copied()))?;
+        let hull = Hull::of(solid).or_else(|| Hull::of(body.iter().chain(&doors).copied()))?;
         let door_z = Hull::of(doors).map_or((hull.lo.z + hull.hi.z) * 0.5, |d| (d.lo.z + d.hi.z) * 0.5);
         Some(Vehicle { name: o.name, object, rest: o.transform, hull, door_z })
     }
@@ -409,11 +459,27 @@ impl Vehicle {
         None
     }
 
-    /// `exit_with` on the arena (`ground_at`), the hummer where it is now.
+    /// `exit_with` on the arena (`ground_at`), the hummer where it is now: whether anyone can get out of it, for the prompt (it is
+    /// offered only where this is Some) and the ride's start.
     pub fn exit(&self) -> Option<Exit> {
         let a = world::arena()?;
         let place = self.place();
         self.exit_with(place, |at, door| ground_at(&a, self.object as u32, place.w_axis.y, at, door))
+    }
+
+    /// `exit`, passing over the spots another character stands on (`crowded`): `others` are the hips (`Player::position`) of the
+    /// characters in the world but the one coming out. Where every spot the ground accepts is crowded the first of them is taken,
+    /// as `exit` gives it (a crowd never refuses the press: `collide` pushes the leaver clear). The spot the body comes out on.
+    pub fn exit_among(&self, others: &[Vec3]) -> Option<Exit> {
+        let a = world::arena()?;
+        let place = self.place();
+        self.exit_avoiding(place, others, |at, door| ground_at(&a, self.object as u32, place.w_axis.y, at, door))
+    }
+
+    /// `exit_among` with the ground given as `exit_with` takes it: the first spot `ground` accepts that no one of `others` is on, else
+    /// the first it accepts.
+    fn exit_avoiding(&self, place: Mat4, others: &[Vec3], ground: impl Fn(Vec2, Vec3) -> Option<f32>) -> Option<Exit> {
+        self.exit_with(place, |at, door| ground(at, door).filter(|&y| !crowded(others, at, y))).or_else(|| self.exit_with(place, &ground))
     }
 
     /// What each side's exit is on the arena as it is (the driver's first), for the log: the first spot `ground_at` accepts on
@@ -440,6 +506,13 @@ fn ground_at(a: &world::Arena, object: u32, ref_y: f32, at: Vec2, door: Vec3) ->
     }
     let to = Vec3::new(at.x, g + CHEST, at.y) - door;
     (to.length() < 1e-4 || ray_hit_past(door, to.normalize(), to.length(), &[object]).is_none()).then_some(g)
+}
+
+/// Whether the spot at `at` (across the ground) on a floor at height `y` has another character on it: any of `others` (their hips,
+/// `Player::position`) within `CROWD` of it across the ground and with its feet within a body's height of the floor there
+/// (not the floor a storey above or below).
+fn crowded(others: &[Vec3], at: Vec2, y: f32) -> bool {
+    others.iter().any(|o| Vec2::new(o.x, o.z).distance(at) < CROWD && (o.y + GROUND - y).abs() < BODY_HEIGHT)
 }
 
 /// The map's hummers (every placement of type `HUMMER` with a model), in the level's order; BF_VEHICLE_LOG lists them
@@ -472,8 +545,9 @@ pub(super) struct Session {
     since: f32,
     /// the view has been placed (the log's first line)
     placed: bool,
-    /// it has been left this frame: `place_view` draws the view once more, as the camera cuts to the body the next frame
-    /// (`control` then drops it)
+    /// it has been left this frame: `control` drops it next frame, when the camera is the body's again (this frame's picture is
+    /// what the camera was left as: `place_view` writes nothing now, so a turret's first view or a hand-over's new character's, written
+    /// earlier in the frame, is not overwritten by the ride's)
     ending: bool,
     /// the HUD line's root, once made (`hud_line`)
     line: Option<Entity>,
@@ -602,22 +676,35 @@ fn nearest<'a>(list: impl Iterator<Item = &'a Vehicle>, at: Vec3) -> Option<&'a 
     list.filter(|v| v.usable()).map(|v| (v, v.approach(v.place(), at).1)).min_by(|a, b| a.1.total_cmp(&b.1)).map(|(v, _)| v)
 }
 
+/// The hips of every other character in the world (`Vehicle::exit_among`'s `others`): the squad's and the map's, those out of the
+/// world or dead left out, as play.rs `collide` leaves them out.
+fn crowd(squad: &Squad) -> Vec<Vec3> {
+    squad.0.iter().filter(|m| !m.absent && !m.dead).map(|m| m.position).collect()
+}
+
 /// The ride's frame: its end first (a ride left last frame finishes now), then the take-overs asked (the prompt's hold, the hook), the
-/// body's controls off while a ride runs (`ABOARD`). No press is read under a pause (the buttons' frame is none then), so nothing ends a
-/// ride while the game's clock is stopped.
+/// body's controls off while a ride runs (`parks`). No press is read under a pause (the buttons' frame is none then), so nothing ends a
+/// ride while the game's clock is stopped, and none under a cutscene (the cutscene bit is the body's other controls' gate: A is one).
 #[allow(clippy::too_many_arguments)]
-fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::Triggers>>, mut player: ResMut<Player>,
-           mut usables: Option<ResMut<super::usables::Usables>>, mut vis: Query<&mut Visibility>) {
+fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::Triggers>>, mut player: ResMut<Player>, squad: Res<Squad>,
+           cutscenes: Res<script::Cutscenes>, mut usables: Option<ResMut<super::usables::Usables>>, mut vis: Query<&mut Visibility>,
+           mut noted: Local<Option<u32>>) {
     let now = player.sim_time;
     let body = player.loaded.as_ref().map(|l| l.root);
-    let pressed = tr.as_ref().is_some_and(|t| t.button(VB_A));
+    let cutscene = script::in_cutscene();
+    let a_down = tr.as_ref().is_some_and(|t| t.button(VB_A));
     let hooks = ctl.hooks.get_or_insert_with(Hooks::from_env);
     let log = hooks.log;
     // the hooks that are due, each once
     let enter_due = hooks.enters.get(hooks.entered).filter(|e| now >= e.0 - HOOK_SLACK).map(|e| e.1);
     hooks.entered += enter_due.is_some() as usize;
-    let leave_due = hooks.leaves.get(hooks.left).is_some_and(|&at| now >= at - HOOK_SLACK);
-    hooks.left += leave_due as usize;
+    let leave_hook = hooks.leaves.get(hooks.left).is_some_and(|&at| now >= at - HOOK_SLACK);
+    hooks.left += leave_hook as usize;
+    // (A is the body's control and is off under a cutscene, the hook's press with it: it fires once and is spent)
+    let (pressed, leave_due) = (a_down && !cutscene, leave_hook && !cutscene);
+    if cutscene && (a_down || leave_hook) && ctl.session.is_some() && log {
+        println!("t {now:.2}: A pressed during a cutscene: nothing (the player stays in)");
+    }
     // BF_VEHICLE_LOG: the map's hummers and what their sides' exits are, once the arena is up and the clock has run (a hummer
     // BF_TEST_MOVE_OBJECT moves at its time 0 is where it was moved to by then)
     if log && !ctl.surveyed && now > 0.0 && world::arena().is_some() {
@@ -629,6 +716,18 @@ fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::Triggers>>,
             println!("hummer {} (h_{:08x}, object {}) at {:.2}, facing yaw {:.1}: hull x {:.2}..{:.2} y {:.2}..{:.2} z {:.2}..{:.2}, doors at z {:.2}; the driver's side's exit {}, the passenger's {}",
                      name_of(v.name), v.name, v.object, place.w_axis.truncate(), heading_yaw(place.transform_vector3(Vec3::NEG_Z)).to_degrees(),
                      v.hull.lo.x, v.hull.hi.x, v.hull.lo.y, v.hull.hi.y, v.hull.lo.z, v.hull.hi.z, v.door_z, side(d), side(p));
+        }
+    }
+    // BF_VEHICLE_LOG: a hummer in the body's reach that the prompt leaves out for want of an exit (`Usable::in_front` asks `Vehicle::exit`), once as
+    // it comes into reach and again if another does
+    if log && ctl.session.is_none() {
+        let stuck = usables.iter().flat_map(|u| u.vehicles())
+            .find(|v| v.usable() && v.reach(v.place(), player.position, false).is_some() && v.exit().is_none()).map(|v| v.name);
+        if stuck != *noted {
+            if let Some(n) = stuck {
+                println!("t {now:.2}: {} is in reach but the prompt leaves it out: no clear ground at either door to come out on", name_of(n));
+            }
+            *noted = stuck;
         }
     }
     // a ride left last frame is over now: the camera has cut to the body
@@ -647,7 +746,7 @@ fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::Triggers>>,
             leave: pressed || leave_due,
         };
         if let Some(why) = decide(frame) {
-            let exit = matches!(why, End::Button | End::Wrecked).then(|| s.vehicle.exit()).flatten();
+            let exit = matches!(why, End::Button | End::Wrecked).then(|| s.vehicle.exit_among(&crowd(&squad))).flatten();
             if why == End::Button && exit.is_none() {
                 // (no door has ground to come out on: the press is refused and the ride goes on)
                 if log {
@@ -684,21 +783,23 @@ fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::Triggers>>,
     if s.ending {
         return;
     }
-    ABOARD.store(true, Ordering::Relaxed);
     // the body's camera is an uncontrolled character's: cut every frame, so it is on its full boom when the player comes back to it
     player.rig.cut = true;
-    // the body isn't drawn from the ride's first frame (`follow_camera` keeps it hidden after: play.rs), not a frame late
-    if let Some(Ok(mut v)) = s.body.map(|b| vis.get_mut(b)) {
-        if *v != Visibility::Hidden {
-            *v = Visibility::Hidden;
+    // the body isn't drawn from the ride's first frame (`follow_camera` keeps it hidden after: play.rs), not a frame late, unless a
+    // cutscene's camera is the picture (`hidden`: `follow_camera` has drawn it already)
+    if hidden(&player, cutscenes.camera_shown(now)) {
+        if let Some(Ok(mut v)) = s.body.map(|b| vis.get_mut(b)) {
+            if *v != Visibility::Hidden {
+                *v = Visibility::Hidden;
+            }
         }
     }
 }
 
 /// The player gets into hummer `v`: refused (logged) when a ride runs already, the body is dead, not in the world, or its controls are
-/// off (a cutscene, a script's hold, a turret). Otherwise the body is parked where it stands (hidden and still: `blocks_input`,
-/// `follow_camera`, `sight_list` read `ABOARD`), the scope left, the use button's hold cleared, and the view started behind the hummer
-/// looking along its front.
+/// off (a cutscene, a script's hold, a turret), or the hummer is destroyed, gone or has no ground at either door to come out on.
+/// Otherwise the body is parked where it stands (hidden and still: `blocks_input`, `follow_camera`, `sight_list` and the rest read
+/// `parks`), the scope left, the use button's hold cleared, and the view started behind the hummer looking along its front.
 fn enter(ctl: &mut VehicleControl, v: Vehicle, player: &mut Player, body: Option<Entity>, how: &str, log: bool) {
     let now = player.sim_time;
     let why = if ctl.session.is_some() { Some("a ride runs already") }
@@ -707,6 +808,7 @@ fn enter(ctl: &mut VehicleControl, v: Vehicle, player: &mut Player, body: Option
         else if script::blocks_input(player) { Some("the body's controls are off") }
         else if player.special.is_some() { Some("the body is using something") }
         else if !v.usable() { Some("the hummer is destroyed or gone") }
+        else if v.exit().is_none() { Some("no clear ground at either door to come out on") }
         else { None };
     if let Some(why) = why {
         if log {
@@ -716,6 +818,7 @@ fn enter(ctl: &mut VehicleControl, v: Vehicle, player: &mut Player, body: Option
     }
     let place = v.place();
     let parked = Vec3::new(player.position.x, player.position.y + GROUND, player.position.z);
+    set_parked(Some(player.who()));
     player.leave_scope();
     player.use_held = false;
     player.rig.cut = true;
@@ -731,7 +834,8 @@ fn enter(ctl: &mut VehicleControl, v: Vehicle, player: &mut Player, body: Option
 
 /// A ride ends (`End`): for A and a wrecked hummer the body is set down at `exit` (None: it stays where it is parked), for
 /// the others where it is. The session is kept one more frame (`Session::ending`) so the view is the hummer's until the camera cuts to the
-/// body; `ABOARD` is cleared at once, so that frame's input, drawing and sight are the body's.
+/// body (the frame's camera is the one the last frame left: `place_view` doesn't write it again, and `follow_camera` has left it, the body
+/// being parked when it ran); the parked body is cleared at once (`set_parked`), so that frame's input, drawing and sight are the body's.
 fn leave(s: &mut Session, exit: Option<Exit>, player: &mut Player, why: End, log: bool) {
     let now = player.sim_time;
     if let Some(e) = exit {
@@ -744,7 +848,7 @@ fn leave(s: &mut Session, exit: Option<Exit>, player: &mut Player, why: End, log
     // the hummer's hull is where the boom would otherwise start from)
     camera::cut_walled(player);
     s.ending = true;
-    ABOARD.store(false, Ordering::Relaxed);
+    set_parked(None);
     if log {
         let how = match why {
             End::Body => "the controlled character is another".to_string(),
@@ -774,20 +878,23 @@ fn swung(yaw: f32, pitch: f32, stick: Vec2, mouse: Vec2, dt: f32, mouse_turn: f3
     (yaw, pitch)
 }
 
-/// The ride's view, after the take-over and the characters' step: the swing from the sticks and the mouse (`swung`, not under a pause), then the follow
-/// camera on the hummer (`camera::follow_object`, with its own object left out of the wall test): the pivot `PIVOT_UP` over its origin, the turn
-/// the swing's, the boom `DISTANCE` straight back in it. It is the picture while a ride runs, in place of the body's camera
-/// (play.rs `follow_camera`), as the turret's is; not over a cutscene's camera, the test tools' free camera or the editor's flight. The
-/// field of view is the follow camera's (`FOV_Y`). The sound system hears from it (`listener`).
+/// The ride's view, after the take-over and the characters' step: the swing from the sticks and the mouse (`swung`, not under a pause or a
+/// cutscene), then the follow camera on the hummer (`camera::follow_object`, with its own object left out of the wall test): the pivot
+/// `PIVOT_UP` over its origin, the turn the swing's, the boom `DISTANCE` straight back in it. It is the picture while a ride runs, in
+/// place of the body's camera (play.rs `follow_camera`, which leaves the camera alone while the body is parked, so this is the only
+/// writer, and what reads the camera in the next frame's Update chain reads this view); as the turret's is, not over a cutscene's camera, the
+/// test tools' free camera or the editor's flight. Nothing on the frame the ride is left (`Session::ending`): the camera is what
+/// the frame has made of it already (a turret's first view, a hand-over's new character's) or the last frame's. The field of view is the
+/// follow camera's (`FOV_Y`). The sound system hears from it (`listener`).
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn place_view(mut ctl: ResMut<VehicleControl>, time: Res<Time>, player: Res<Player>, mut pad: ResMut<Pad>, settings: Res<Settings>,
               (keys, buttons, motion, windows, pads): (Res<ButtonInput<KeyCode>>, Res<ButtonInput<MouseButton>>, Res<AccumulatedMouseMotion>,
                                                        Query<&Window, With<PrimaryWindow>>, Query<&Gamepad>),
               mut cam: Query<(&mut Transform, &mut Projection), With<MainCamera>>,
               cutscenes: Res<script::Cutscenes>, tools: Res<testtools::Tools>, editor: Res<editor::Editor>) {
-    let Some(s) = ctl.session.as_mut() else { return };
+    let Some(s) = ctl.session.as_mut().filter(|s| !s.ending) else { return };
     let dt = frame_dt(&time);
-    if !s.ending && dt > 0.0 {
+    if dt > 0.0 && !script::in_cutscene() {
         let captured = windows.single().is_ok_and(|w| w.cursor_options.grab_mode != CursorGrabMode::None);
         let (stick, mouse) = pad.look(player.sim_time, &keys, &buttons, &motion, captured, &pads);
         (s.yaw, s.pitch) = swung(s.yaw, s.pitch, stick, mouse, dt, settings.mouse_turn(), pause_menu::AimInvert(settings.aim_invert).sign());
@@ -830,10 +937,14 @@ struct VehicleHudRoot;
 
 /// The "[A] to get out." line a ride shows (the demo's own, a placeholder HUD: the turret's controls line is the pattern, play_turret_hud.rs):
 /// the A glyph and `GET_OUT` in the hint lines' own look (`hints::glyph_line`), centred over the safe area's bottom. Made at the ride's first frame,
-/// removed when it ends; not drawn under the map editor's HUD hide.
+/// removed when it ends. Its root is a `hud::HudRoot` as the hint lines' is, so it is part of the HUD: the letterbox fades it with the rest
+/// (play_hud_fade.rs; A does nothing under a cutscene, and the line goes with the bars) and the map editor's edit mode hides it. It is
+/// hidden while the Squad Command menu or its Move To cursor is up (`SquadMenu::up`): the cursor's own hint rows ("Look to select position,
+/// accept, cancel") are at the same place at the bottom and the two overprinted each other, and the menu's buttons are its own then (the
+/// cursor's A is let go before it reaches the game's buttons, so accepting a Move To doesn't also get out: play_squad_menu.rs `menu_input`).
 #[allow(clippy::too_many_arguments)]
 fn hud_line(mut commands: Commands, mut ctl: ResMut<VehicleControl>, mut game: ResMut<GameData>, mut images: ResMut<Assets<Image>>,
-            mut cache: ResMut<hud::HudImages>, font: Option<Res<FontAtlas>>, hidden: Res<hud::HudHidden>,
+            mut cache: ResMut<hud::HudImages>, font: Option<Res<FontAtlas>>, menu: Res<super::squad_menu::SquadMenu>, hidden: Res<hud::HudHidden>,
             roots: Query<Entity, With<VehicleHudRoot>>, mut shown: Query<&mut Visibility, With<VehicleHudRoot>>) {
     let Some(s) = ctl.session.as_mut().filter(|s| !s.ending) else {
         for e in &roots {
@@ -847,7 +958,7 @@ fn hud_line(mut commands: Commands, mut ctl: ResMut<VehicleControl>, mut game: R
         let (cells, width) = hints::glyph_line(VB_A, GET_OUT, &game.0.strings);
         let top = (super::turret_hud::safe_bottom(game.0.hud_safe[1]) - super::turret_hud::LINE_HEIGHT).trunc();
         let x = ((SCREEN.x - width) * 0.5).trunc();
-        let root = commands.spawn((VehicleHudRoot, Name::new("vehicle HUD"), GlobalZIndex(super::turret_hud::HUD_Z), Visibility::Inherited,
+        let root = commands.spawn((hud::HudRoot, VehicleHudRoot, Name::new("vehicle HUD"), GlobalZIndex(super::turret_hud::HUD_Z),
                                    Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0),
                                           justify_content: JustifyContent::Center, ..default() })).id();
         let screen = commands.spawn((Node { height: Val::Percent(100.0), aspect_ratio: Some(4.0 / 3.0), ..default() }, ChildOf(root))).id();
@@ -855,7 +966,8 @@ fn hud_line(mut commands: Commands, mut ctl: ResMut<VehicleControl>, mut game: R
         s.line = Some(root);
     }
     for mut v in &mut shown {
-        let want = if hidden.editor { Visibility::Hidden } else { Visibility::Inherited };
+        // (the editor's and a turret's hides of every `HudRoot` are written each frame in `Update`, and this system runs after them: it keeps them)
+        let want = if menu.up() || hidden.editor || hidden.turret { Visibility::Hidden } else { Visibility::Inherited };
         if *v != want {
             *v = want;
         }
@@ -878,11 +990,17 @@ fn spawn_cells(commands: &mut Commands, parent: Entity, cells: Vec<Cell>, corner
 mod tests {
     use super::*;
 
-    /// A hummer as the real one measures (the hull's box from its collision, BF_PART_DUMP: 1.76 m either side, 2.96 m
-    /// either way along it, 2.89 m tall; the doors' centre 0.42 m ahead of the middle), placed at sdm_e10's `fv_hummer_0`.
+    /// The hull of the real hummer's collision, as BF_VEHICLE_LOG measures it on sdm_e10's `fv_hummer_0` (the first hummer of the
+    /// map): x -1.72..1.73, y 0.01..2.27, z -2.88..2.97. The tests' numbers come from it, so they agree with the log's.
+    const LO: Vec3 = Vec3::new(-1.72, 0.01, -2.88);
+    /// The far corner of the same hull (see `LO`).
+    const HI: Vec3 = Vec3::new(1.73, 2.27, 2.97);
+
+    /// A hummer as the real one measures (`LO`..`HI`, its doors' centre 0.42 m ahead of the middle: BF_VEHICLE_LOG's "doors at z -0.42"),
+    /// placed at sdm_e10's `fv_hummer_0`.
     fn hummer() -> Vehicle {
         Vehicle { name: bf_viewer::bf::hash::h("fv_hummer_0"), object: 7, rest: Mat4::from_translation(Vec3::new(47.6, 16.9, -31.5)),
-                  hull: Hull { lo: Vec3::new(-1.76, 0.0, -2.96), hi: Vec3::new(1.76, 2.89, 2.96) }, door_z: -0.42 }
+                  hull: Hull { lo: LO, hi: HI }, door_z: -0.42 }
     }
 
     /// The same hummer turned 90 degrees (its front, -z, to -x): the turn the level's transform gives it.
@@ -903,18 +1021,18 @@ mod tests {
     fn the_prompt_shows_at_two_metres_and_not_at_five() {
         let v = hummer();
         let p = v.place();
-        let side = 47.6 + 1.76;
+        let side = 47.6 + HI.x;
         assert!(v.reach(p, hips(side + 2.0, -31.5), false).is_some());
         assert!(v.reach(p, hips(side + 5.0, -31.5), false).is_none());
-        assert!(v.reach(p, hips(side + 2.5, -31.5), false).is_some());
+        assert!(v.reach(p, hips(side + 2.4, -31.5), false).is_some());
         assert!(v.reach(p, hips(side + 3.0, -31.5), false).is_none());
         // (kept: 3.0 x 0.7 is 2.1)
         assert!(v.reach(p, hips(side + 3.0, -31.5), true).is_some());
         assert!(v.reach(p, hips(side + 3.6, -31.5), true).is_none());
         // (the other side too, and 2 m from the nose)
-        assert!(v.reach(p, hips(47.6 - 1.76 - 2.0, -31.5), false).is_some());
-        assert!(v.reach(p, hips(47.6, -31.5 - 2.96 - 2.0), false).is_some());
-        // (2 m from its middle is 0.24 m from its side: well in reach, if the body could stand there)
+        assert!(v.reach(p, hips(47.6 + LO.x - 2.0, -31.5), false).is_some());
+        assert!(v.reach(p, hips(47.6, -31.5 + LO.z - 2.0), false).is_some());
+        // (2 m from its middle is 0.27 m past its side: well in reach, if the body could stand there)
         assert!(v.reach(p, hips(47.6 + 2.0, -31.5), false).is_some());
         // (a floor 3 m up isn't level with it)
         assert!(v.reach(p, Vec3::new(side + 1.0, 16.9 + 3.0 - GROUND, -31.5), false).is_none());
@@ -927,10 +1045,10 @@ mod tests {
         let p = v.place();
         // turned 90 degrees, its sides face +z and -z: 2 m off its +z side shows, 2 m off the old +x side (now its tail's end) too
         // only within its length
-        assert!(v.reach(p, hips(47.6, -31.5 + 1.76 + 2.0), false).is_some());
-        assert!(v.reach(p, hips(47.6, -31.5 + 1.76 + 5.0), false).is_none());
-        assert!(v.reach(p, hips(47.6 + 2.96 + 2.0, -31.5), false).is_some());
-        assert!(v.reach(p, hips(47.6 + 2.96 + 5.0, -31.5), false).is_none());
+        assert!(v.reach(p, hips(47.6, -31.5 - LO.x + 2.0), false).is_some());
+        assert!(v.reach(p, hips(47.6, -31.5 - LO.x + 5.0), false).is_none());
+        assert!(v.reach(p, hips(47.6 + HI.z + 2.0, -31.5), false).is_some());
+        assert!(v.reach(p, hips(47.6 + HI.z + 5.0, -31.5), false).is_none());
     }
 
     /// The ring and the line start on the hull's nearest point at the door's height: the side's face for a character abreast
@@ -938,11 +1056,11 @@ mod tests {
     #[test]
     fn the_ring_sits_on_the_hulls_nearest_point_at_door_height() {
         let v = hummer();
-        let (point, across) = v.approach(v.place(), hips(47.6 + 1.76 + 2.0, -31.5 - 1.0));
-        assert!((point - Vec3::new(47.6 + 1.76, 16.9 + DOOR_UP, -31.5 - 1.0)).length() < 1e-4, "{point}");
+        let (point, across) = v.approach(v.place(), hips(47.6 + HI.x + 2.0, -31.5 - 1.0));
+        assert!((point - Vec3::new(47.6 + HI.x, 16.9 + LO.y + DOOR_UP, -31.5 - 1.0)).length() < 1e-4, "{point}");
         assert!((across - 2.0).abs() < 1e-4);
-        let (point, across) = v.approach(v.place(), hips(47.6 + 1.76 + 3.0, -31.5 + 2.96 + 4.0));
-        assert!((point - Vec3::new(47.6 + 1.76, 16.9 + DOOR_UP, -31.5 + 2.96)).length() < 1e-4, "{point}");
+        let (point, across) = v.approach(v.place(), hips(47.6 + HI.x + 3.0, -31.5 + HI.z + 4.0));
+        assert!((point - Vec3::new(47.6 + HI.x, 16.9 + LO.y + DOOR_UP, -31.5 + HI.z)).length() < 1e-4, "{point}");
         assert!((across - 5.0).abs() < 1e-4);
         // (over the hull: 0 across)
         assert_eq!(v.approach(v.place(), hips(47.6, -31.5)).1, 0.0);
@@ -963,7 +1081,7 @@ mod tests {
         let v = hummer();
         let e = v.exit_with(v.place(), |at, _| Some(16.9 + at.x * 0.0)).expect("an exit");
         assert_eq!((e.side, e.tried), (Side::Driver, [1, 0]));
-        assert!((e.feet - Vec3::new(47.6 - 1.76 - OUT, 16.9, -31.5 - 0.42)).length() < 1e-4, "{}", e.feet);
+        assert!((e.feet - Vec3::new(47.6 + LO.x - OUT, 16.9, -31.5 - 0.42)).length() < 1e-4, "{}", e.feet);
         // (its heading is -x: the player's yaw's heading is (-sin, -cos))
         assert!((Vec2::new(-e.yaw.sin(), -e.yaw.cos()) - Vec2::new(-1.0, 0.0)).length() < 1e-5, "{}", e.yaw);
         // (the camera looks the other way, at the door: +x)
@@ -979,7 +1097,7 @@ mod tests {
         // (local -x of a hummer turned about y by +90 degrees is +z: x' = z sin, z' = x cos... checked by the matrix itself)
         let out = v.place().transform_vector3(Vec3::NEG_X);
         assert!(out.z > 0.99, "{out}");
-        assert!((e.feet.z - (-31.5 + 1.76 + OUT)).abs() < 1e-4 && e.feet.x < 47.6, "{}", e.feet);
+        assert!((e.feet.z - (-31.5 - LO.x + OUT)).abs() < 1e-4 && e.feet.x < 47.6, "{}", e.feet);
         assert!((Vec2::new(-e.yaw.sin(), -e.yaw.cos()) - Vec2::new(0.0, 1.0)).length() < 1e-5, "{}", e.yaw);
         // (and the camera looks back at the door: -z)
         assert!((Vec2::new(-e.look.sin(), -e.look.cos()) - Vec2::new(0.0, -1.0)).length() < 1e-5, "{}", e.look);
@@ -994,7 +1112,7 @@ mod tests {
         // the driver's side (x under the hummer's) blocked all along
         let e = v.exit_with(p, |at, _| (at.x > 47.6).then_some(16.9)).expect("the other side");
         assert_eq!((e.side, e.tried), (Side::Passenger, [SPOTS.len(), 1]));
-        assert!((e.feet.x - (47.6 + 1.76 + OUT)).abs() < 1e-4);
+        assert!((e.feet.x - (47.6 + HI.x + OUT)).abs() < 1e-4);
         assert!((Vec2::new(-e.yaw.sin(), -e.yaw.cos()) - Vec2::new(1.0, 0.0)).length() < 1e-5);
         // both blocked: none
         assert!(v.exit_with(p, |_, _| None).is_none());
@@ -1013,10 +1131,51 @@ mod tests {
         v.exit_with(v.place(), |at, door| { seen.push((at, door)); None });
         assert_eq!(seen.len(), 2 * SPOTS.len());
         let (at, door) = seen[1];
-        assert!((door - Vec3::new(47.6 - 1.76, 16.9 + DOOR_UP, at.y)).length() < 1e-4, "{door}");
+        assert!((door - Vec3::new(47.6 + LO.x, 16.9 + LO.y + DOOR_UP, at.y)).length() < 1e-4, "{door}");
         // (the passenger's side's first is on the +x face)
         let (_, door) = seen[SPOTS.len()];
-        assert!((door.x - (47.6 + 1.76)).abs() < 1e-4);
+        assert!((door.x - (47.6 + HI.x)).abs() < 1e-4);
+    }
+
+    /// A spot another character stands within `CROWD` of is passed over for the next free one, a crowd is no refusal (the spots
+    /// the ground accepts are taken as `exit` takes them when all of them are crowded), and a character on another floor or
+    /// out past `CROWD` is no crowd.
+    #[test]
+    fn a_crowded_spot_is_passed_over() {
+        let v = hummer();
+        let p = v.place();
+        let first = p.transform_point3(Vec3::new(LO.x - OUT, 0.0, -0.42));
+        let hips_at = |x: f32, y: f32, z: f32| Vec3::new(x, y - GROUND, z);
+        // someone on the first spot: its neighbours 0.6 m along and the spots 0.5 m further out are within 0.8 m too, the next free is
+        // the 1.2 m along, the seventh tried
+        let on_it = [hips_at(first.x, 16.9, first.z)];
+        let e = v.exit_avoiding(p, &on_it, |_, _| Some(16.9)).expect("an exit");
+        assert_eq!((e.side, e.tried), (Side::Driver, [7, 0]));
+        assert!((e.feet.z - (-31.5 - 0.42 + 2.0 * ALONG)).abs() < 1e-4, "{}", e.feet);
+        // (no one there: the first spot)
+        assert_eq!(v.exit_avoiding(p, &[], |_, _| Some(16.9)).expect("an exit").tried, [1, 0]);
+        // (a character 1 m off the spot, or on the floor above it, is no crowd)
+        assert_eq!(v.exit_avoiding(p, &[hips_at(first.x, 16.9, first.z + 1.0)], |_, _| Some(16.9)).expect("an exit").tried, [1, 0]);
+        assert_eq!(v.exit_avoiding(p, &[hips_at(first.x, 16.9 + 4.0, first.z)], |_, _| Some(16.9)).expect("an exit").tried, [1, 0]);
+        // (every spot the ground gives crowded: the first of them, as `exit` has it; and none at all is still none)
+        let all = [hips_at(first.x, 16.9, first.z), hips_at(first.x, 16.9, first.z + 1.2), hips_at(first.x, 16.9, first.z - 1.2),
+                   hips_at(first.x - 0.5, 16.9, first.z), hips_at(first.x - 0.5, 16.9, first.z + 1.2), hips_at(first.x - 0.5, 16.9, first.z - 1.2)];
+        let only_driver = |at: Vec2, _: Vec3| (at.x < 47.6).then_some(16.9);
+        let e = v.exit_avoiding(p, &all, only_driver).expect("the crowded first spot");
+        assert_eq!((e.side, e.tried), (Side::Driver, [1, 0]));
+        assert!(v.exit_avoiding(p, &all, |_, _| None).is_none());
+    }
+
+    /// A spot is crowded by a character within `CROWD` across the ground and a body's height in feet, not by one beyond either.
+    #[test]
+    fn a_spot_is_crowded_by_a_near_body_on_its_floor() {
+        let at = Vec2::new(10.0, 20.0);
+        let hips = |x: f32, y: f32, z: f32| Vec3::new(x, y - GROUND, z);
+        assert!(crowded(&[hips(10.5, 5.0, 20.0)], at, 5.0));
+        assert!(!crowded(&[hips(10.0 + CROWD + 0.01, 5.0, 20.0)], at, 5.0));
+        assert!(crowded(&[hips(10.0, 5.0 + BODY_HEIGHT - 0.1, 20.0)], at, 5.0));
+        assert!(!crowded(&[hips(10.0, 5.0 + BODY_HEIGHT + 0.1, 20.0)], at, 5.0));
+        assert!(!crowded(&[], at, 5.0));
     }
 
     /// The hull is the box round the points given; none gives none.

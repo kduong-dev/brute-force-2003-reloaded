@@ -4237,7 +4237,7 @@ fn sight_list<'a>(units: impl Iterator<Item = &'a Player>) -> Vec<Seen> {
         quick: brain::quick(u),
         raising: u.fire_state.raising(),
         // (the player's body parked in a hummer, #554, is hidden and no target: play_vehicles.rs)
-        target: !u.dead && !u.test_hold && !u.absent && u.npc.is_none_or(|n| n.fight) && !(u.controlled && vehicles::aboard()),
+        target: !u.dead && !u.test_hold && !u.absent && u.npc.is_none_or(|n| n.fight) && !vehicles::parks(u),
         alive: !u.dead && !u.absent,
         visibility: skills::visibility(u),
         stealth: brain::stealth(u),
@@ -9188,7 +9188,7 @@ fn follow_camera(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     // (the first-person view, #268: the eyes the camera sits at while the character is seen from
     // them, unless a cutscene's camera or the test tools' free camera is the view, play_first_person.rs)
     // (or the map editor's camera flies back to play, or a turret's is the view: play_turret_control.rs)
-    let blocked = cutscenes.camera_shown(player.sim_time) || tools.freecam.is_some() || editor.flying() || turret_control::connected() || vehicles::aboard();
+    let blocked = cutscenes.camera_shown(player.sim_time) || tools.freecam.is_some() || editor.flying() || turret_control::connected() || vehicles::parks(&player);
     // (a pitch the view left under the game's limit eases back up to it, #465)
     camera::ease_pitch(&mut player, dt);
     let was_seen = view.is_seen();
@@ -9208,12 +9208,17 @@ fn follow_camera(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     // view keeps it drawn once the camera is at the eyes (its head cut out of the meshes), out of the scope
     if let Some(root) = player.loaded.as_ref().map(|l| l.root) {
         if let Ok(mut v) = vis.get_mut(root) {
-            // (a body parked in a hummer, #554, isn't drawn: play_vehicles.rs)
-            let want = if view.hides_body(&player) || vehicles::aboard() { Visibility::Hidden } else { Visibility::Inherited };
+            // (a body parked in a hummer, #554, isn't drawn, unless a cutscene's camera is the picture: play_vehicles.rs `hidden`)
+            let want = if view.hides_body(&player) || vehicles::hidden(&player, cutscenes.camera_shown(player.sim_time)) { Visibility::Hidden } else { Visibility::Inherited };
             if *v != want {
                 *v = want;
             }
         }
+    }
+    // (a body parked in a hummer, #554, leaves the camera to the ride's view: play_vehicles.rs `place_view` writes it after this system, and
+    // what reads it in the next Update chain, the reticle and the Squad Command menu's Move To cursor, reads that view, a frame behind)
+    if vehicles::parks(&player) {
+        return;
     }
     if let Ok((mut tr, mut projection)) = cam.single_mut() {
         *tr = Transform::from_translation(at).with_rotation(turn);
