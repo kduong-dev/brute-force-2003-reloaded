@@ -2208,9 +2208,9 @@ scenery list (`Scenery::is_ready`):
   no list of usables: the first turret makes an empty one (`Usables::empty`).
 * **`Placements`** (the editor's list, play_editor.rs): an entry `Thing::Object { label, kind: Turret(type), team }`
   at where it was put, its root marked `PlacedId`; `track` marks it `Dead`/`Gone` when it breaks ("placement 1 object
-  Human turret (e05) (Turret(333484210), team 1) at [0.00, -1.05, -9.00] turned 180 deg: Gone"). Selecting, moving,
-  turning and deleting a placed turret and saving it aren't built yet (the tickets #187 and #188 are open): nothing here
-  removes or keeps one.
+  Human turret (e05) (Turret(333484210), team 1) at [0.00, -1.05, -9.00] turned 180 deg: Gone"). The map editor's
+  selection (#187) selects a placed turret and looks at it but refuses to move, turn, copy or delete it (#623), and
+  saving it isn't built (#188): nothing here removes or keeps one.
 
 **The team.** A level's 49 turrets are all team 1, the enemies'. The tool's choice is the next turret's team: **hostile**
 (`ENEMY_TEAM`, 1: at first, as the level placements) or **the squad's own side** (0), set by J while a turret is picked
@@ -2368,8 +2368,8 @@ already treats (FUN_00157260, FUN_002232d0: [../scenery.md](../scenery.md)).
   unit tests, not in the game.
 * A level turret's kill reward is paid in a campaign mission only (`object_award`): the editor's flat floor and the
   test session pay nothing, so a placed turret's reward wasn't seen; on e05 in a campaign run it goes through the same call.
-* Not done: select, move, turn, copy and delete a placed turret (#187) and its save and load (#188). A delete should
-  set its breakable gone (`Arena::set_gone`) beside despawning its root, as a destroyer-trigger does; a save needs its
+* Not done: move, turn, copy and delete a placed turret (the map editor's selection, #187, selects one and refuses
+  those: #623) and its save and load (#188). A delete should set its breakable gone (`Arena::set_gone`) beside despawning its root, as a destroyer-trigger does; a save needs its
   type, team, place and turn. The sounds weren't heard (the runs were muted).
 
 ### Turrets 11: the weapon's fire sound (#566)

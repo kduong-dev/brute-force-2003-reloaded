@@ -42,6 +42,7 @@ the background (#163)".
 | `BF_TEST_FREECAM=<s>[,<x>,<y>,<z>,<yaw>,<pitch>]` | F: the free camera from where the camera is, or put there. `BF_TEST_FREECAM_OFF=<s>`: F again. In the editor's edit mode the pose moves the edit camera |
 | `BF_TEST_EDIT`, `BF_TEST_PLAY`, `BF_TEST_POINTER` | the map editor's F5 both ways and its mouse pointer ([editor.md](../editor.md), "Test hooks") |
 | `BF_EDITOR_TOOL`, `BF_EDITOR_SEARCH`, `BF_EDITOR_ROW`, `BF_EDITOR_OPTION`, `BF_EDITOR_SCROLL`, `BF_EDITOR_HOVER`, `BF_EDITOR_CLICK`, `BF_EDITOR_GRID`, `BF_EDITOR_THUMBS` | the map editor's screen in edit mode (#520): a toolbar click, the search box's text, a click on a row of the list, on a button, the list scrolled, the screen's pointer at a place, a click at a place; a click on the count line's List or Grid (#521), the open tool's thumbnails rendered into a folder (#521) ([editor.md](../editor.md), "Test hooks") |
+| `BF_EDITOR_EDIT`, `BF_EDITOR_DRAG` | the map editor's selection in edit mode (#187): an edit as its key or button does it (select, move, turn, copy, paste, duplicate, delete, undo, redo, snap, look), a drag with the left button ([editor.md](../editor.md), "Test hooks") |
 | `BF_THUMB_DIR=<folder>\|none`, `BF_THUMB_LOG=1`, `BF_THUMB_FAIL=<archive>[,...]` | the editor's thumbnails (#521): their disk cache in that folder, or none (a test run, `BF_SETTINGS` set too, has none unless this names one: [captures.md](captures.md)); a log of each picture made, read back (blank or not), loaded or drawn, each scenery archive read, and any frame whose thumbnail work on the main thread took over 4 ms (how long, how many jobs it started, how long the whole frame took, and the run's worst frame with the counts of frames over 4 and over 8 ms, which the dump's last line gives too: #522); those scenery archives' reads made to fail ([editor.md](../editor.md), "Thumbnails and the grid") |
 | `BF_TEST_FACE_CAM=<s>,<who>[,<m>[,<rise>]]` | the free camera put `m` metres in front of a character's face and kept there as its head moves (`who`: `me`, a squad name, 0-3): [faces.md](../faces.md) (#255) |
 | `BF_TEST_FLY=<from>,<to>,<right>,<up>,<forward>[,fast]` | fly that way (each -1..1) |
@@ -113,8 +114,9 @@ its own behaviour across a switch:
   `BF_CAMERA_*`, `BF_TEST_HEALTH`, `BF_TEST_KILL` (it fires at the squad member
   on whichever map); `BF_TEST_DIE` once per map (`TestDied` is reset with each one);
 * once per process, latched in a system's `Local` the first time: `BF_TEST_DROP` (gas),
-  `BF_TEST_DETONATE` (grenades), `BF_TEST_TOGGLE_KILL`, `BF_TEST_SUICIDE`, and (by #114's review;
-  not on this branch) its test clip hook; on a later map they don't fire again.
+  `BF_TEST_DETONATE` (grenades), `BF_TEST_EXPLOSION_AT` (grenades: each time it lists, once;
+  #109), `BF_TEST_TOGGLE_KILL`, `BF_TEST_SUICIDE`, and (by #114's review; not on this branch)
+  its test clip hook; on a later map they don't fire again.
 
 `--test` with `BF_MAP=<level>` starts the session on that level (a deathmatch arena alone, as
 the switch plays one: by the game's level list).

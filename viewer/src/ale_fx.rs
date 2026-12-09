@@ -78,29 +78,31 @@ const INITIAL: u32 = 0x0F9A_9D52;
 /// one particle. (It is Freelancer's Emitter_EmitCount: its hash is the game's hash of that
 /// name. Keyed over the emitter's time on smoke-grenade-flsh - 9 keys of 10.6-13.7 over
 /// 0.09-0.98 s - where the Gas recording's flash flickers for ~1 s; the demo's is the one
-/// burst. How the keys emit isn't settled: exp-lrg-flash is keyed too; sonic_grenade's are
-/// read as a rate after its burst, EMIT_COUNT_RATE.)
+/// burst. The game emits each key once, when its emitter's time passes it (FUN_00065800,
+/// `game_count`): so the effects compiled with `Compiled::counted` read it, the Sonic's
+/// sonic_grenade.emt among them (GAME_BLASTS); exp-lrg-flash and smoke-grenade-flsh keep the
+/// burst they were checked with.)
 const BURST: u32 = 0xE722_1F95;
-/// Emitters whose emit count (BURST) runs over their life as well, as particles per second, on
-/// top of the opening burst: the Sonic's sonic_grenade.emt (no rate, no initial count, emit
-/// count keyed 27.6 -> 38.3 over 0.007-0.297 s, lifespan 0.35 s: 28 particles at once, then
-/// ~11 more). Checked against the Sonic recording (sonic/hi 449-481): its dome is whole and
-/// smooth from the first frames, so it starts with many particles (with one particle it was a
-/// few flat sheets); its spread opens from 28-74 to 90 degrees by 0.25 s and the recording's
-/// flat ring shows from ~0.27 s, so particles keep coming after the start (with the burst
-/// alone there is no ring). Read per 30 fps game frame instead (~300 particles), the dome was a
-/// solid white blob. An inference, for this emitter only: the Frag's exp-lrg-flash and the
-/// Gas's smoke-grenade-flsh keep the one burst they were checked with.
-///
-/// Its air field sonic_grenade_air.fld (a wind of 0.004 m/s, so a drag: Approach 0.80 falling
-/// to 0.15 by 0.43 s) stays off. Applied 6 times a second (a fit to the reference agent's early
-/// half-widths) it held the particles in a ball: 18-26% of the dome's pixels fully white
-/// (recorded 0-2%) and the ring 5.3 m out at +0.6 s where the recording's is past 6.3-9.5 m.
-/// Off, the dome is a see-through shell with a bright rim (0-8% white, sdm_e34 captures
-/// scratchpad s81/N0), seen from above a ring with a dark middle, and it spreads faster - wider
-/// than recorded over its first ~0.2 s, where the quads' own size (0 -> 5.5 m over a quarter of
-/// their life) sets the width.
-const EMIT_COUNT_RATE: [&str; 1] = ["sonic_grenade.emt"];
+/// The grenades' blast effects drawn under the game's particle rules (`Compiled::blast`): their
+/// count (FUN_00065800, `game_count`), shapes (SHAPE), spawn (the cone 0x2aa190, FxCubeEmitter
+/// 0x2b17c0, `Compiled::game_spawn`) and air fields (0x2aa800 / 0x2aa8f0, AIR_RATE), all read
+/// from the code (#109). Not their distance LOD: play_grenade.rs spawns a blast with no LOD
+/// sphere (`AleEffect::lod_sphere`), so its LOD stays 1, near, at any distance and the LOD
+/// curves take nothing off; passing the effect type's bounds is a follow-up.
+/// The Sonic's grenade_sonic, checked against its recording (todo/reference/Sonic Grenade.mp4,
+/// T2 from frame 449; grenades/sonic-grenade.md): sonic_grenade.emt's two emit-count keys make
+/// 27 particles in the first
+/// game frame (the dome, thrown 0.7-76 degrees off the vertical) and 38 at 0.30 s, when the
+/// spread has opened to 90: the ring, a band of quads standing round the blast, square to their
+/// way out (facing 2), as the recording's thin band sweeping over the ground with a dark middle;
+/// sonic_grenade_flash.emt one godray a game frame for its 0.5 s (15), thrown 26-83 degrees off
+/// the vertical, each standing on its particle along its way out (facing 3, shape 3): the
+/// recording's shafts leaning out of the blast, several at once (T1, T3; T2 shows two or three
+/// clearly). Before, the demo read the emit-count keys as a burst and then a rate (28 and ~11
+/// more: the ring a haze of the dome's last quads) and stood the godrays up about the world's up
+/// (~22 of them, a row of broad pale columns), two fits to this recording; and left the air
+/// field off. The other grenades keep the rules they were checked with (`Compiled::recorded`).
+const GAME_BLASTS: [&str; 1] = ["grenade_sonic"];
 /// Emitter_Frequency (the emitter node's +0x30): particles per second.
 const RATE: u32 = 0x023C_350C;
 /// Emitter_LODCurve (the emitter node's +0x48): a float animation over the effect's distance
@@ -348,8 +350,8 @@ const STAND_IN_EMITTERS: [u32; 2] = [0xED10_C55F, 0xF48D_C74D];
 /// it moves (0x2a1934-0x2a1990; 0 and 1 keep the first); +z of its particle space for one born
 /// still (0x2a1768). Before #286 the demo drew AngleFadeOut quads flat across their emitter's y
 /// ("perp"), with exceptions fitted to single recordings (outward-facing ones from fast sphere
-/// emitters and the Sonic's cone, streaked sparks, upright godrays), and facing 3 only in some
-/// effects.
+/// emitters and the Sonic's cone, streaked sparks, upright godrays - the last kept until #109),
+/// and facing 3 only in some effects.
 const FACING: u32 = 0xE354_2300;
 /// The squared speed (m2/s2) above which a particle's axis follows its velocity: 1.42e-14
 /// (0x3a5150, read at 0x2a1586 and 0x2a1953); at or below it the axis stays as it was (+z of the
@@ -412,11 +414,11 @@ const SHAPE: u32 = 0x17D4_5550;
 /// Magnitude m/s along the field's +y (turned by its transform's rotation over the effect's
 /// time), Approach of the way once each 1/APPROACH_FPS s.
 ///
-/// Run only for the fields in AIR_FIELDS, the ones checked against a recording; every other
-/// field (the Frag's exp-lrg-air, the gravity fields FxGravityField h_e644c021 of the
-/// shrapnels and exp-lrg-dirt, turbulence fields FxTurbulenceField h_0b72ea10) is left off
-/// until checked against its own capture (#101); the Sonic's sonic_grenade_air.fld was checked
-/// and left off (see EMIT_COUNT_RATE).
+/// Run only for the fields in AIR_FIELDS, the ones checked against a recording, and those of the
+/// effects compiled with `Compiled::blast`, which run as the game's code does (AIR_RATE: the
+/// Sonic's sonic_grenade_air.fld); every other field (the Frag's exp-lrg-air, the gravity fields
+/// FxGravityField h_e644c021 of the shrapnels and exp-lrg-dirt, turbulence fields
+/// FxTurbulenceField h_0b72ea10) is left off until checked against its own capture (#101).
 /// Not done: a field node's own life (h_f27fde7d: gas-grenade.fld's 12 s) is ignored, the field
 /// runs as long as its particles do; the wind is in the world's frame (the blasts are placed
 /// upright, and a trail's spinning grenade would spin it), while an attached particle's
@@ -449,7 +451,20 @@ const AIR_FIELDS: [&str; 5] = ["gas-grenade.fld#1.fld", "gas-grenade2.fld#1.fld"
 /// Captured from 12 m (scratchpad gas76/fps*): at 60 every puff stopped within ~0.3 m, a
 /// 6.5 x 4 m cloud of billboards all centred in Tex, who stood out in front of it; at 30 it's
 /// ~6.5 x 5 m and veils him as the recording does; at 15, ~9 x 6 m; at 8, ~13 m. An inference.
+/// (The game's own rule, AIR_RATE, is run for `Compiled::blast` only: these fields keep the fit
+/// they were checked with.)
 const APPROACH_FPS: f32 = 30.0;
+/// An air field's pull, as the game's code runs it (FxAirField, class h_e625323f): its update
+/// (0x2aa800) reads Approach (the node's +0x30 curve) and Magnitude (+0x34) at the field's time
+/// and user parameter and keeps k = dt x Approach x AIR_RATE, at most 1 (4.0 at 0x3a4fd0, read at
+/// 0x2aa864, the turbulence's TURB_RATE); the wind is Magnitude along the field's frame
+/// (0x2aa890); each of its particles' velocity then goes k of the way to the wind (0x2aa8f0,
+/// which the appearance's update runs on each live particle after the wind, 0x2a3c00-0x2a3c77;
+/// 0x2aa940 the same on a list). Once a game frame, dt 1/30 s: sonic_grenade_air.fld's Approach
+/// 0.80 -> 0.15 over 0.43 s takes 10.7% of the velocity a frame at the start, 2% from 0.43 s (a
+/// drag: its wind is 0.004 m/s).
+/// For the effects compiled with `Compiled::blast`.
+const AIR_RATE: f32 = 4.0;
 /// An upright streak: an appearance without AngleFadeOut or motion blur whose width factor
 /// (WIDTH) stays under this part of its smallest height factor (ASPECT, counted as 1.0 at most)
 /// all its life, with a constant Rotate: it rides its appearance transform's offset over its
@@ -460,18 +475,6 @@ const APPROACH_FPS: f32 = 30.0;
 /// the game has no such roll, FACING, and since #286 no quad has it.) The threshold is the
 /// demo's (the data has no flag for it); only for the grenades' effects (`Compiled::recorded`).
 const UPRIGHT_WIDTH: f32 = 0.5;
-/// Facing-3 appearances built about the world's up instead of their motion (`Pair::upright`): so
-/// they stand vertical, turned about the vertical to face the camera. A guess kept from before
-/// #286, for the Sonic's sonic_grenade_flash.app only (godray.tga, ScaleY 0.5 -> 15.8: shafts up
-/// to ~17 m long): the recording's shafts stand up from the blast, leaning out by up to ~30
-/// degrees, 2-4 at a time (sonic/hi 469-497), where along their motion, as the game's facing 3
-/// builds them, the demo's lie nearly flat as a white glare over the ground (sdm_e34, #286's
-/// check). Why the game's stand isn't settled: the demo throws them 54-83 degrees off the
-/// vertical, where the game's FxCubeEmitter spread reaches down to 26 (MinSpread + r (MaxSpread -
-/// MinSpread) with r in [-1, 1), code-map 0x2b17c0; the demo's own spawn takes r in [0, 1), #164),
-/// and it starts them across the emitter's box. Only for the grenades' effects
-/// (`Compiled::recorded`; the Energy's stun_grenade_flash and stun_hit_s godrays aren't).
-const VERTICAL_STREAKS: [&str; 1] = ["sonic_grenade_flash.app"];
 /// Materials per appearance: its colour and alpha at this many points of a particle's life.
 const STEPS: usize = 12;
 /// Particles alive at once, over all effects but the level's placed ones.
@@ -501,8 +504,6 @@ pub struct Pair {
     /// a facing-0 quad turned by its GeneralApp_ParticleTransform over its life
     /// (APPLY_PARTICLE_TRANSFORM, PARTICLE_TRANSFORM)
     turned: bool,
-    /// a facing-3 quad built about the world's up, not its motion (VERTICAL_STREAKS, a guess)
-    upright: bool,
     /// alpha-blended (its blend's dest isn't ONE: 5,6, the smoke cards), not added (see `adds`)
     blended: bool,
     /// the game's shape of its quad (see SHAPE): 2 or 3 where the effect is compiled with
@@ -532,8 +533,8 @@ impl Pair {
     /// A pair of `emitter` and `app` that draws nothing of its own yet: a camera-facing quad of
     /// the demo's shape, no materials, fields or child (each kind of pair fills in its own).
     fn bare(emitter: Node, app: Node, attached: bool) -> Pair {
-        Pair { emitter, app, steps: vec![], fps: 0.0, frame: FrameMode::Play, facing: 1, fade: false, blur: false, turned: false, upright: false,
-               blended: false, shape: 5, attached, rise: None, beam: None, light: false, fields: vec![], child: None }
+        Pair { emitter, app, steps: vec![], fps: 0.0, frame: FrameMode::Play, facing: 1, fade: false, blur: false, turned: false, blended: false,
+               shape: 5, attached, rise: None, beam: None, light: false, fields: vec![], child: None }
     }
 }
 
@@ -585,17 +586,18 @@ pub struct Compiled {
     /// Drawn with the game's particle shapes (see SHAPE): the effects compiled with both the
     /// recorded rules and `facing`, the Therm Sweeper's trail, explosion and launch
     /// dust and the effects triggers make (`load_recorded_facing`), checked against their takes
-    /// (the triggers' with the tutorial's lava bursts, #228), and the beams (`beam`: the Rails'
-    /// side arcs stand on their particles, shape 3). Every other effect keeps the demo's quad,
+    /// (the triggers' with the tutorial's lava bursts, #228), the beams (`beam`: the Rails'
+    /// side arcs stand on their particles, shape 3) and the blasts drawn by the game's rules
+    /// (`blast`: the Sonic's godrays stand on theirs). Every other effect keeps the demo's quad,
     /// half the size of the game's for its shape-2 appearances.
     pub shapes: bool,
     /// Emitted by the game's count, once a game frame (FUN_00065800, `game_count`,
     /// GAME_FRAME), and drawn at the effect's distance LOD (see LOD_TAN, EMIT_LOD, APP_LOD):
     /// the same effects, the Therm Sweeper's trail, explosion and launch dust and the triggers'
-    /// effects, and the Rails' beam (GAME_COUNT_BEAMS, #287). Every other
-    /// effect keeps the demo's count (a rate's fraction carried over each render frame, an emit
-    /// count's burst at the start) and no LOD, until checked against its own captures; the other
-    /// beams carry it over each game frame instead, read at the frame's start (#287).
+    /// effects, the Rails' beam (GAME_COUNT_BEAMS, #287) and the Sonic's blast (`blast`, at LOD 1).
+    /// Every other effect keeps the demo's count (a rate's fraction carried over each render frame,
+    /// an emit count's burst at the start) and no LOD, until checked against its own captures; the
+    /// other beams carry it over each game frame instead, read at the frame's start (#287).
     pub counted: bool,
     /// Its emitters keep their particles in the effect's frame, so they travel with it, except
     /// an emitter under the builtin node (WORLD_NODE_FLAG) whose appearance hangs at the root,
@@ -647,6 +649,14 @@ pub struct Compiled {
     /// where the side emitter is then, as #287 take05 shows them. The other beams keep the demo's
     /// count.
     pub beam: bool,
+    /// A grenade's blast effect drawn under the game's particle rules (GAME_BLASTS, #109: the
+    /// Sonic's grenade_sonic, loaded with `load_recorded`): its count and shapes (`counted`,
+    /// `shapes`; its LOD stays 1, spawned with no LOD sphere: GAME_BLASTS), its particles started
+    /// where the game's spawn for their emitter's shape puts them, none attached (`game_spawn`: the
+    /// cone 0x2aa190, FxCubeEmitter 0x2b17c0), and its air
+    /// fields run as the game runs them (AIR_RATE). The other grenades' blasts keep the demo's
+    /// rules they were checked with (`recorded`).
+    pub blast: bool,
 }
 
 impl Compiled {
@@ -655,9 +665,11 @@ impl Compiled {
     /// 0x2aa190) and none rides its effect: the placed effects (`placed`) and the beams (`beam`:
     /// the Rails' rings, rgun_perp_s.emt, a game cube whose height grows 116 m a second with
     /// OffsetHeight set, so they're strewn along the ray ahead of the muzzle, as #67's takes show
-    /// them; the L-Shots' rings likewise, their smoke within 2.25 m of the cone's emitter).
+    /// them; the L-Shots' rings likewise, their smoke within 2.25 m of the cone's emitter) and
+    /// the blasts drawn by the game's rules (`blast`: the Sonic's dome and ring thrown 2 MinSpread
+    /// - MaxSpread to MaxSpread off the vertical, its godrays 26-83 degrees).
     pub fn game_spawn(&self) -> bool {
-        self.placed || self.beam
+        self.placed || self.beam || self.blast
     }
 
     /// Whether any of its nodes has a parameter with variants by the user parameter (items at
@@ -1240,9 +1252,11 @@ impl AleAssets {
     fn compile(&mut self, game: &mut Game, images: &mut Assets<Image>, materials: &mut Assets<StandardMaterial>,
                effect: u32, recorded: bool, facing: bool, ride: bool, placed: bool, beam: bool) -> Option<Compiled> {
         let e = game.effects.effects.get(&effect)?.clone();
+        // a grenade's blast drawn under the game's particle rules (GAME_BLASTS, `Compiled::blast`)
+        let blast = recorded && GAME_BLASTS.contains(&e.name.as_str());
         // the game's particle shapes (see SHAPE, `Compiled::shapes`), and its count
-        // (`Compiled::counted`: the Rails' beam's too, GAME_COUNT_BEAMS, #287)
-        let counted = (recorded && facing) || (beam && GAME_COUNT_BEAMS.contains(&e.name.as_str()));
+        // (`Compiled::counted`: the Rails' beam's too, GAME_COUNT_BEAMS, #287; the blasts')
+        let counted = (recorded && facing) || blast || (beam && GAME_COUNT_BEAMS.contains(&e.name.as_str()));
         let shapes = counted || beam;
         let node = |game: &Game, i: u32| e.refs.iter().find(|r| r.3 == i).and_then(|r| game.effects.nodes.get(&r.1)).cloned();
         let node_name = |i: u32| e.refs.iter().find(|r| r.3 == i).map_or(0, |r| r.1);
@@ -1256,9 +1270,10 @@ impl AleAssets {
             };
             // its particles kept in the effect's frame: its h_e2999ffd where it has one, else
             // (with `ride`) any but a trail, an emitter under the world node with its appearance
-            // at the root (see `Compiled::ride`); under the placed rules and a beam's none
-            // (ATTACHED is a game cube's OffsetHeight there, see CUBE_REACH, `game_spawn`)
-            let attached = !(placed || beam) && match emitter.params.get(&ATTACHED) {
+            // at the root (see `Compiled::ride`); under the placed rules, a beam's and a blast's
+            // by the game's rules none (ATTACHED is a game cube's OffsetHeight there, see
+            // CUBE_REACH, `game_spawn`)
+            let attached = !(placed || beam || blast) && match emitter.params.get(&ATTACHED) {
                 Some(crate::bf::ale::Value::Bool(b)) => *b,
                 _ => ride && !(under_world_node(&e, em) && !under_world_node(&e, ap)),
             };
@@ -1275,12 +1290,13 @@ impl AleAssets {
             }
             // the fields linked to this appearance (pairs appearance -> field) that run: the air
             // fields (see AIR_FIELDS; the effects compiled with the recorded rules: the grenades'
-            // and the Therm Sweeper's trail), under the placed rules its turbulence fields (see
+            // and the Therm Sweeper's trail; every one of a blast drawn by the game's rules, as
+            // the game runs them: AIR_RATE), under the placed rules its turbulence fields (see
             // CLASS_TURBULENCE: xfly-basic.app -> xfly_turb.fld), and an instant ray's flight
             // effect's kill fields (see CLASS_KILL_FIELD, `Compiled::beam`)
             let fields: Vec<Node> = e.pairs.iter().filter(|p| p.0 == ap).filter_map(|p| node(game, p.1))
-                .filter(|n| (recorded && n.class == CLASS_AIR_FIELD && AIR_FIELDS.contains(&n.name.as_str())) || (placed && n.class == CLASS_TURBULENCE)
-                    || (beam && n.class == CLASS_KILL_FIELD)).collect();
+                .filter(|n| (recorded && n.class == CLASS_AIR_FIELD && (blast || AIR_FIELDS.contains(&n.name.as_str())))
+                    || (placed && n.class == CLASS_TURBULENCE) || (beam && n.class == CLASS_KILL_FIELD)).collect();
             if app.class == CLASS_BEAM {
                 let additive = adds(app.pair(BEAM_BLEND).unwrap_or(BLEND_ADD));
                 let name = app.string(BEAM_TEXTURE).map(h).unwrap_or(0);
@@ -1359,12 +1375,11 @@ impl AleAssets {
                 fade: app.flag(ANGLE_FADE_OUT) && source == Source::Alpha,
                 blur,
                 turned: app.flag(APPLY_PARTICLE_TRANSFORM),
-                upright: recorded && VERTICAL_STREAKS.contains(&app.name.as_str()),
                 blended: !additive,
                 ..Pair::bare(emitter, app, attached)
             });
         }
-        (!pairs.is_empty()).then_some(Compiled { name: e.name, pairs, recorded, facing, shapes, counted, ride, placed, beam })
+        (!pairs.is_empty()).then_some(Compiled { name: e.name, pairs, recorded, facing, shapes, counted, ride, placed, beam, blast })
     }
 
     /// A particle texture: as sRGB for a blended appearance, as linear amounts for an added one
@@ -1875,17 +1890,12 @@ fn emit(mut commands: Commands, time: Res<Time>, fixed: Option<Res<AleClock>>, a
                 }
                 // a finite emitter starts over while the effect stays on
                 let t = fx.t % lifespan;
-                let mut rate = em.curve(RATE, sp, t).unwrap_or(0.0).max(0.0);
+                let rate = em.curve(RATE, sp, t).unwrap_or(0.0).max(0.0);
                 let initial = em.int(INITIAL).unwrap_or(0).max(0) as usize;
                 // no rate and no initial count: its burst when it starts (exp-lrg-flash's 4),
-                // else one particle (a gun's tracer); an EMIT_COUNT_RATE emitter goes on emitting
-                // its emit count per second after the burst
+                // else one particle (a gun's tracer)
                 let burst = if compiled.recorded { em.curve(BURST, sp, 0.0).unwrap_or(0.0).round().max(1.0) as usize } else { 1 };
-                let over_time = compiled.recorded && initial == 0 && rate == 0.0 && EMIT_COUNT_RATE.contains(&em.name.as_str());
-                if over_time {
-                    rate = em.curve(BURST, sp, t).unwrap_or(0.0).max(0.0);
-                }
-                let mut n = if fresh { if over_time || (initial == 0 && rate == 0.0) { burst } else { initial } } else { 0 };
+                let mut n = if fresh { if initial == 0 && rate == 0.0 { burst } else { initial } } else { 0 };
                 let carried = fx.acc[i];
                 fx.acc[i] += rate * dt;
                 n += fx.acc[i] as usize;
@@ -2091,9 +2101,10 @@ fn animate(mut commands: Commands, time: Res<Time>, fixed: Option<Res<AleClock>>
         let fx = p.fx.clone();
         let pair = &fx.pairs[p.pair];
         let app = &pair.app;
-        // its turbulence fields pull it once a game frame (CLASS_TURBULENCE): how many game
-        // frames have ended since they last did
-        let pulls = if pair.fields.iter().any(|f| f.class == CLASS_TURBULENCE) {
+        // its turbulence fields pull it once a game frame (CLASS_TURBULENCE), and a blast's air
+        // fields drawn by the game's rules (AIR_RATE): how many game frames have ended since they
+        // last did
+        let pulls = if pair.fields.iter().any(|f| f.class == CLASS_TURBULENCE || (fx.blast && f.class == CLASS_AIR_FIELD)) {
             p.since += dt;
             let n = (p.since / GAME_FRAME).floor();
             p.since -= n * GAME_FRAME;
@@ -2121,6 +2132,16 @@ fn animate(mut commands: Commands, time: Res<Time>, fixed: Option<Res<AleClock>>
                 continue;
             }
             let wind = euler(field.transform(TRANSFORM, t)[1]) * Vec3::Y * field.curve(AIR_MAGNITUDE, p.sp, t).unwrap_or(0.0);
+            if fx.blast {
+                // the game's: dt x Approach x AIR_RATE of the way a game frame (0x2aa800,
+                // 0x2aa8f0), Approach read at the field's time (the effect's) after the frame
+                let k = (GAME_FRAME * field.curve(AIR_APPROACH, p.sp, t).unwrap_or(0.0) * AIR_RATE).clamp(0.0, 1.0);
+                for _ in 0..pulls {
+                    let v = p.vel;
+                    p.vel = v + (wind - v) * k;
+                }
+                continue;
+            }
             let approach = field.curve(AIR_APPROACH, p.sp, t).unwrap_or(0.0).clamp(0.0, 1.0);
             let k = 1.0 - (1.0 - approach).powf(dt * APPROACH_FPS);
             let v = p.vel;
@@ -2208,9 +2229,7 @@ fn animate(mut commands: Commands, time: Res<Time>, fixed: Option<Res<AleClock>>
         // particle transform at its age (facing 0), the camera (1), its axis and side (2, 3)
         let at = tr.translation;
         let space = if pair.facing == 0 { Mat3::from_quat(turn * p.space) * particle_turn(pair, p.sp, k) } else { Mat3::IDENTITY };
-        // (VERTICAL_STREAKS: about the world's up, the demo's guess)
-        let axis = if pair.upright { Vec3::Y } else { turn * p.axis };
-        let axes = Facing::of(pair.facing, space, view_turn, axis, turn * p.side, eye - at);
+        let axes = Facing::of(pair.facing, space, view_turn, turn * p.axis, turn * p.side, eye - at);
         // turned by its Rotate and sized (the game's shape 2 spans -1..1 of its Scale, see SHAPE)
         let across = if pair.shape == 2 { 2.0 } else { 1.0 };
         let mut pose = axes.pose(app.floats(ROTATE, p.sp, k).unwrap_or(0.0), Vec2::new(width, height) * across, at);

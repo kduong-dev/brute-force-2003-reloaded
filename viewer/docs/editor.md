@@ -58,11 +58,12 @@ command line needed:
 | wheel over the world (no menu open) | the camera's speed: x1.25 a notch, 1.5-96 m/s (6 at first), shown in the help. With a menu open, the menu's own wheel (the object and scenery copies' turn, Shift: their distance; the NPC tool's next NPC's turn, 15 degrees a notch, which its see-through copy shows (#521; in play the NPC menu's wheel still picks); the other lists' pick) |
 | wheel over the browser's list or its scroll bar | scrolls the list, 3 lines a notch (a touchpad: a line for each 20 px it scrolls); the grid (#521) a line of pictures a notch (a touchpad: a line for each 108 px); over the rest of the screen, nothing; over the gallery's picture panel, its pages |
 | the mouse pointer | where the tools act: the ray through it places, spawns and picks, and the menus' see-through copies follow it. With no pointer (the cursor off the window, or `BF_BACKGROUND`) the crosshair's place, marked with a small white cross; while looking, the cross stands where the pointer was; while it's over the screen the world's pointer holds where it last was |
-| left click in the world | the open menu's click at the pointer (place, spawn, pick). With the squad, sky, music or level menu open, nothing (#520: their rows are clicked in the browser) |
+| left click in the world | the open menu's click at the pointer (place, spawn, pick). With the squad, sky, music or level menu open, nothing (#520: their rows are clicked in the browser). With the selection open or no menu open: selects what's under the pointer, outlined white as the pointer passes over it (with none open the click opens the selection, #187: "The selection", below) |
 | left click on the screen | a toolbar entry opens its tool (the open one again closes it), Play is F5, Help is H; a row picks it (in the grid, a picture: #521); a category's heading folds or opens it; the count line's List or Grid shows the tool's rows as a list or as a grid of pictures; the scroll bar scrolls (click or drag); a button is its option; the search box takes the keyboard. On the gallery's picture panel, nothing. Never a click in the world |
 | `/` | the open tool's search box takes the keyboard (as a click on it): every other key reader sees nothing until Enter (picks the first match; with nothing typed it only leaves the box), Esc (leaves the box) or a click elsewhere |
-| Up / Down, Page Up / Down | the open tool's pick, in the browser's order (Page: the next or previous category's first row; a folded category opens as the pick comes into it) |
-| P O N T Y U L [ | the tools (the registry, below): scenery, objects, NPCs, squad (#302: its slots, or a whole predefined squad (#339), which the next play makes), sky, music, level, gallery. The key again or Esc closes the menu. In play (the test map's play mode) P is the first-person view's instead ([first-person.md](play/first-person.md), #268) and the scenery menu opens on `\` there |
+| Up / Down, Page Up / Down | the open tool's pick, in the browser's order (Page: the next or previous category's first row; a folded category opens as the pick comes into it). With the selection open, they move the thing selected instead (#187) |
+| P O N T Y U L [ V | the tools (the registry, below): scenery, objects, NPCs, squad (#302: its slots, or a whole predefined squad (#339), which the next play makes), sky, music, level, gallery, select (#187: edit mode's only, V is the skill's in play). The key again or Esc closes the menu. In play (the test map's play mode) P is the first-person view's instead ([first-person.md](play/first-person.md), #268) and the scenery menu opens on `\` there |
+| with the selection open | drag: move (Shift as it starts: up and down); arrows, Page Up / Down: a step across, up, down; End: onto the floor under it; R / Shift+R and the wheel: turn (Shift + wheel: up and down); Delete; G / Shift+G: the grid / angle snap; F: look at it; Ctrl+C, Ctrl+D (with it open), Ctrl+V, Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z (open or no menu open): copy, duplicate, paste, undo, redo ("The selection", below). With Ctrl held no tool's key opens its tool, and Ctrl flies down only once held 0.25 s with none of those letters |
 | J / ; / ' / Delete | on the NPC under the pointer: team, fight or dummy, follow the leader or stay (#364: the apostrophe; a follower stands in edit mode, whose stand-in leads nobody, and follows again once play starts), remove (Shift+Delete: all). With a turret picked in the object menu J is the next turret's team instead (#538, "Turrets", below) and leaves the NPC alone |
 | Home | put back the pickups taken in play (the test map's grid and the ones the object tool put down, each where it was; `BF_TEST_RESET_PICKUPS`, [testtools.md](testtools.md) "Putting pickups back") |
 | F5 | play from the pointer (Shift+F5: from the map's start) |
@@ -71,7 +72,8 @@ command line needed:
 | Backspace | twice within 2 s: leave for the front end (the map isn't kept; opened from the menu's EDITOR: the main menu on EDITOR). In play too, in a test session; the first press says so |
 
 Nothing else leaves edit mode: F, the game's keys (1-4, X, V, G, Tab, Z, C, M) and the
-clicks that teleport in play's free camera do nothing there. A cyan ring with an arrow marks
+clicks that teleport in play's free camera do nothing there but the selection's edits (V opens it;
+with it open F looks at the thing selected and G snaps, and Ctrl+Z, Ctrl+C ... edit: #187). A cyan ring with an arrow marks
 where F5 puts the squad's leader and the way they'll face (no menu open). The tools' messages
 show in the screen's status bar (the HUD's message line is hidden with the HUD).
 
@@ -395,7 +397,9 @@ the key asks for the switch (`edit_input`) and the state's change makes it (`to_
   the controlled character's clock, which the test hooks run on (the editor counts it on). The
   HUD (`HudRoot`) and the controls panel are hidden; `read_input`, the follow camera and the
   camera shake don't run; `capture`, the map's pickups and the tools' map audit don't wait for a
-  body.
+  body. **An overlay made outside `HudRoot` isn't hidden with it**: it shows in edit mode unless
+  its own logic hides it (Flint's marker window, play_targeting.rs, does: #191's review). A new HUD
+  overlay goes under `HudRoot`.
 * **The world goes on** in edit mode: NPCs set to fight fight each other (a dummy is nobody's
   target), loose things fall, effects play, a medkit put in the air drops. Freezing it is #192's.
   A level's triggers don't (#230): they're held while edit mode is up. Their timers keep where
@@ -523,8 +527,9 @@ stays.
 
 * **`TOOLS`**: each editing tool's key, its menu (`testtools::Panel`), its name and what it's for.
   `open_tools` opens and closes the menus from it, in both modes (the tools no longer read their
-  own keys), and the edit mode's help lists it. A new tool (#186 liquids, #189 lights, #187's
-  selection, #194, #195) adds an entry and a `Panel`.
+  own keys), and the edit mode's help lists it. A new tool adds an entry and a `Panel`: #187's
+  selection did (V, `Panel::Select`, the last entry; edit mode's only), #186 liquids, #189 lights,
+  #194 and #195 will.
 * **`Placements`**: the one list that owns what the tools have put on the map. Each entry: its
   number (1, 2, ... in the order placed), what it is (`Thing`: an object menu entry by its label and
   kind, a turret's also its team (#538); a level's scenery by its level, type and archetype; an NPC by its number, type, team,
@@ -545,7 +550,9 @@ stays.
   speed; `crosshair()` is the ray every tool acts along (the pointer's in edit mode).
 
 What the later tickets plug into: #187 selects with `crosshair()` and `Tools::click`, moves and
-deletes through `Placements` (by `PlacedId`), and adds its tool to `TOOLS`; #192 runs its freeze
+deletes through `Placements` (by `PlacedId`; `Placements::moved`, the tools' remakes for its undo)
+and the level's own objects through #553's moves, its tool in `TOOLS` ("The selection", below);
+#192 runs its freeze
 on `EditorMode`; #188 saves `Placements` with the world menus' sky and music. #193 enters the
 editor from the front end by setting `EditorMode::Edit` with `AppState::Playing`
 (`open_from_menu`; `start_map` benches the squad then), leaves it as Backspace does, and resets
@@ -616,17 +623,132 @@ types the levels define, each with the model's thumbnail in the list and the gri
     turret 3 m above it, a turret as any other (team J and the fifth button, the usable, the AI, the take-over, Y,
     the kill reward). One placement in `Placements` ("object Human turret on its stand (OnStand(333484210), team 1) at
     [0.00, -1.05, 6.00]"), its root the turret's (`PlacedId`); the stand is a root of its own with `StandUnder` naming it,
-    for #187's delete to take along. It reads `Gone` when the turret breaks although the stand stays, as the level's
+    for a delete to take along (the selection, #187, picks the turret through it; its delete is #623's). It reads `Gone` when the turret breaks although the stand stays, as the level's
     base does. A turret taken from the ground needs a use point a character can reach (the pivot is 4 m up, the reach
     1.7 m), so the pair's usable sits at the stand's foot (1 m over it: "Hold [X] to activate Turret." from beside the
     tower) and its line passes the stand's collision as well as the turret's own.
-* **Not built**: selecting, moving, turning and deleting a placed turret (#187) and saving and loading it
-  with the map (#188) aren't built yet (both tickets are open), so a placed turret can only be put down, taken
-  over, shot or destroyed; it can't be taken back, and it goes with the map (a level switch starts the next map
-  without it; its number, `placed:<n>`, starts again at 0 with each play of a map). What those
-  tickets need of it: #187 finds it by `PlacedId` in `Placements` and, to delete it, despawns the root and sets
-  its breakable gone in the arena (`Arena::set_gone`, as a destroyer-trigger does) and its usable gone;
-  #188 needs its type, team, place and turn, all in the `Placements` entry.
+* **Not built**: moving, turning and deleting a placed turret, and saving and loading it with the map (#188).
+  The selection (#187) picks one (a click on its stand picks the turret), lists it, shows it in its panel and
+  looks at it, but refuses an edit: "can't move: a turret (its aim, use point and stand)", a follow-up. So a
+  placed turret can only be put down, taken over, shot or destroyed; it can't be taken back, and it goes with
+  the map (a level switch starts the next map without it; its number, `placed:<n>`, starts again at 0 with
+  each play of a map). Its placing isn't one of the selection's undo steps either (the undo would take it
+  off). What the follow-up needs of it: it finds it by `PlacedId` in `Placements` and, to delete it,
+  despawns the root and sets its breakable gone in the arena (`Arena::set_gone`, as a destroyer-trigger
+  does) and its usable gone; to move it, its collision moves as #553's and its aim, use point and stand with
+  it. #188 needs its type, team, place and turn, all in the `Placements` entry.
+
+## The selection (#187)
+
+V in edit mode (`src/bin/play_editor_select.rs`, part 3 of the editor UX epic #519, after #520's screen):
+select what's on the map with the mouse, move it on the ground or in the air, turn it, copy it, delete it,
+and undo and redo up to 100 steps, on the flat floor and on any level. Demo tooling: the game has no
+editor, so the keys, the look and the steps are the demo's.
+
+* **Selecting**: with the selection open (V, the toolbar's last entry "Select", `BF_EDITOR_TOOL=<s>,select`)
+  or no tool open, what's under the pointer is outlined in white (`HOVER_LINE`) and a click selects it: its
+  outline turns the yellow of the tools' marks (`PICKED_LINE`), with a ring on the ground under it and a
+  line down to the ring if it hangs in the air. With no tool open the click opens the selection. A click on
+  nothing lets it go, and so does closing the tool (Esc, V, its entry, another tool). The pick is the drawn
+  faces the pointer's ray meets first (bevy's `MeshRayCast`, not the collision), short of the terrain. What
+  can be picked:
+  * what the tools placed (`Placements`): objects (pickups, guns, grenades, breakable scenery), the scenery
+    tool's pieces, NPCs (by their bodies), the turrets of #538 (a click on a #614 stand picks its turret);
+  * the level's own objects, by the `LevelObject(index)` each root now carries (`level_scene.rs`: its place in
+    `Level::objects`, the number the arena gives its collision): breakables, pickups, guns, turrets, liquids
+    and the rest. A spawn template (hidden) and an object that broke (its root gone or hidden) can't be.
+
+  Without a pointer (the cursor off the window, `BF_BACKGROUND`) nothing is outlined: the hooks select by
+  name, number, row or `BF_TEST_POINTER` instead.
+* **The panel** (#520's browser): what's on the map that can be selected, one row each: "placed" (the
+  tools' things, numbered as in `Placements`: "1: NPC 1 (Hawk)", "2: Supply crate"), then the level's by
+  kind ("level: breakables", "level: pickups", "level: weapons", "level: turrets", "level: liquids", "level:
+  scenery and objects", each row a level object's type in words, its number on the right); a click on a row
+  (`BF_EDITOR_ROW`) selects it, the search finds a row by its name, hash or level (sdm_e34: 226 rows, e34:
+  514, m01_a: 507, sdm_e10: 611). A row's picture is its object tool entry's, its piece's or its NPC type's,
+  where it has one. Three lines of notes, each cut to its line: what it is (a placed object's label, "NPC 1
+  (Hawk)", a level object's type, number and name, "h_09a6856d (level object 261, h_e45338bd)"); where it is,
+  turned how and how high ("9.00, -1.05, 20.00  0 deg  on the ground", "1.50 m up"; a level object's height
+  is its foot's over the floor under it); and the snap and the undo's depth ("grid 0.5 m  angle 15 deg   undo
+  63 / redo 0"), or why it can't move. Twelve buttons: Undo, Redo, Copy, Paste, Duplicate, Delete, Turn -15
+  and +15 (the angle snap's step when it's on), To the ground, Look at it, and Grid and Angle, each in turn
+  through `GRIDS` (off, 0.25, 0.5, 1, 2, 4 m) and `ANGLES` (off, 5, 15, 45, 90 degrees). The screen keeps a
+  row's click and a button's press for the selection until it takes them, after `Update`
+  (`ToolLists::drop_untaken`, `panel_ops`): it drops every other tool's untaken requests at the end of its
+  frame, and the first round's last build dropped the selection's too, so its buttons and rows did nothing
+  (the tester's find).
+* **Moving**: a drag (the left button held on it, past 4 px) moves it with the pointer across the level
+  plane through where it was grabbed, or up and down with Shift held as it starts. The arrows move it a step
+  across (left, right, away and back, along the world axis nearest the view's), Page Up / Page Down a step up
+  and down, End onto the floor under it; a step is the grid's size, or 0.1 m (Shift: 1 m). With the grid on a
+  move puts its origin on the grid. A thing on the ground keeps its height over the ground as it moves, the
+  ground being the highest floor under it at most a step (0.5 m, play.rs `STEP_UP`) over its lowest point
+  (`ground_of`; a character's floor for an NPC), or the terrain where there's none so near (a move onto a
+  hill): a drag looks from where the thing was the frame before, so it follows a slope or a ramp up and goes
+  down off a ledge or a platform, as a character walks. A level object's lowest point is its drawn box's
+  foot (`Things::foot`), and its own faces are never its ground (`Arena::floor_below_except`, #187: looked for
+  from a step over its foot, a thin object's own top would hold it up), so End stands a crate on the floor of
+  the building it's in, not on the terrain under the floor, and Ctrl+D seats a level object's copy on the floor
+  beside it as a thing of the copy's kind (a placed breakable, a pickup). One in the air keeps its height. A
+  loose pickup, gun or grenade lies down where it's let go on the ground and falls from where it's let go in
+  the air, as the object tool puts one (play_pickups.rs `PutDown`; `Held` keeps its body still while it's
+  dragged).
+* **Turning**: R a step to the left (counter-clockwise from above), Shift+R to the right, the wheel over the
+  world a step a notch (Shift + the wheel: a step up or down); a step is the angle snap's, else 15 degrees,
+  about the vertical through its origin, and with the angle snap on it ends a whole number of steps round.
+* **Copy, paste, duplicate, delete**: Ctrl+C copies it (what it is, its turn, its height if it hangs);
+  Ctrl+V puts a copy where the pointer meets the ground, Ctrl+D one 1 m to the right of it; the copy is made
+  by the tool of its kind as its click makes one, and selected once it's there. A level's pickup, gun or
+  breakable is copied as the object tool's entry of its type (sdm_e34's crate h_09a6856d pastes as "Supply
+  crate"); one the object tool has no entry for can't be, nor a placed piece or turret (below). An edit
+  after a paste or a duplicate waits for the copy and is the copy's (`select_made`, before the next edit: the
+  tester's paste, paste, delete took the original barrel out when the copy was selected after the edits).
+  Delete takes it off the map: a placed object's root goes (a pickup off Home's shelf, a breakable off the
+  breakables), an NPC through the NPC tool's remove; a level object is put 1000 m under where it is with its
+  collision, and hidden (nothing takes a level's object out of the arena), so its undo puts it back as it
+  was. What hangs from a level object stays behind when it's deleted (#624): its lamps lit and its effects
+  playing where it stood, and a shot's holes in a non-breakable one floating there (they stay where they
+  were when one is moved too); a breakable's holes go with it (play_fx.rs `OnObject`), but a deleted one's
+  don't come back with the undo.
+* **Undo and redo** (Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z, the panel's buttons): the last 100 steps (`History`).
+  A step is a move or a turn, a deletion, a placing (a tool's click, a paste, a duplicate) and an NPC taken
+  off by the NPC tool's Delete or `BF_TEST_NPC_REMOVE`. A placed thing deleted is made again by its tool from
+  its listing under the number it had, so the steps before and after still find it. It's made anew, as its
+  tool's click makes one: an NPC deleted dead comes back alive, a breakable deleted damaged comes back whole
+  at its full hit points. The edits wait in turn
+  while a thing asked of a tool is being made (the tools take the selection's asks in the next frame's
+  `Update`; 30 s at most), so an undo of many steps runs through them all. The history is the map's (a level
+  switch starts it empty; the snap stays) and edit mode's: what play does (a pickup taken, a crate broken)
+  isn't a step, and a step whose thing play took away is passed over, saying so.
+* **The level's own objects** move with their collision, their blocker and the faces shots meet, through
+  #553's API behind one function (`Things::move_level`: `Arena::movable` at the object's placement in the
+  level, then `Arena::move_object`; one with no collision has its model moved alone), a breakable's scenery
+  record with them (`Scenery::moved`; its decals follow its model), as
+  [maps/moving-objects.md](maps/moving-objects.md) describes. The change lives in the session: saving it is
+  #188's.
+* **What can't be edited yet** (`Things::locked`): it's selected, listed and looked at, its notes' last line
+  says why, and an edit does nothing but say so. A placed piece of scenery (its collision has no object number
+  for #553's moves, `Arena::place` gives none, and deleting it would leave its triangles in the arena: #622),
+  a turret, placed or the level's (its aim, use point and stand: #623), a level's door (its leaves' opening and
+  its sounds, `Doors`) and console or wall panel (its use point, play_usables.rs: #624). A liquid isn't moved
+  (#553 moves no liquid's volume: #625), nor an object that broke (it stays where it broke). The placing of a
+  piece or a turret isn't a step for that reason (its undo would take it off), and neither is copied or
+  duplicated ("Can't copy ...: a placed piece (its collision)", the copy's placing wouldn't be a step either).
+  What a level object's deletion leaves behind (its lamps, effects and holes, above) is #624's too. A dead NPC
+  is deleted and copied (as a live one) but not moved; an undone deletion is a new thing, not the one
+  deleted (above). The liquid pools and lights tools (#186, #189) don't exist yet.
+* **Its keys** are edit mode's (in play V is the skill's, and the selection lets go of everything): Ctrl+Z,
+  Ctrl+Y and Ctrl+V with the selection open or no tool open, the rest with it open (the controls above). While
+  it's open the arrows and Page Up / Down are the thing's, not the list's (`ToolList::own_keys`); with Ctrl
+  held no tool's key opens its tool (Ctrl+V, Ctrl+Y), and the edit camera flies down on Ctrl only once it has
+  been held 0.25 s alone (`CTRL_ALONE`), D not flying while it's held (Ctrl+D). Either Ctrl does all of this
+  (play_testtools.rs `fly`; out of edit mode the free camera flies down on the left Ctrl alone, as before).
+* **Its schedule**: the selection runs in a schedule of its own, `SelectUpdate`, after every update schedule
+  and before `PostUpdate`, with `put_down` after it; its map-start reset is a call from play_editor.rs
+  `start_map`, not a system of its own. Its first build had a system in `Update` and one in
+  `OnEnter(Playing)`, and bevy's order of both schedules moved (the meshes' draw order, `vis`, differed from
+  main's in a fight with the editor off: [testtools/captures.md](testtools/captures.md)); now every other
+  schedule runs main's order to the system.
 
 ## Test hooks
 
@@ -642,7 +764,7 @@ hooks (`BF_TEST_ON_MAP`, [testtools.md](testtools.md)).
 | `BF_TEST_POINTER=<s>,<x>,<y>` | the edit mode's pointer at that place of the window (0..1 across and down from the top left), as if the mouse were there |
 | `BF_TEST_FREECAM=<s>,<x>,<y>,<z>,<yaw>,<pitch>` | in edit mode: the edit camera put there (without a pose: nothing) |
 | `BF_TEST_FLY=...`, `BF_TEST_HELP`, `BF_TEST_TOOL_CLOSE` | fly the edit camera; H (the editor's help); Esc (a menu closes) |
-| `BF_EDITOR_TOOL=<s>,<tool>[;...]` | the screen's toolbar (#520): a click on that tool's entry if it isn't open (`scenery`, `objects`, `npcs`, `squad`, `sky`, `music`, `level`, `gallery`, any case, a plural's s optional; open already: a line says so), sound and all; `none`: on the open tool's entry, which closes it |
+| `BF_EDITOR_TOOL=<s>,<tool>[;...]` | the screen's toolbar (#520): a click on that tool's entry if it isn't open (`scenery`, `objects`, `npcs`, `squad`, `sky`, `music`, `level`, `gallery`, `select`, any case, a plural's s optional; open already: a line says so), sound and all; `none`: on the open tool's entry, which closes it |
 | `BF_EDITOR_SEARCH=<s>,<text>` | the open tool's search box holds that text (no keys needed; nothing after the comma clears it) |
 | `BF_EDITOR_ROW=<s>,<n>` | a click on the n-th row (from 0) of the open tool's list as the search leaves it, in the browser's order, once the list is in: all of it (`ToolList::partial`: the sky's and the music's lists wait for the levels' scan) |
 | `BF_EDITOR_OPTION=<s>,<n>` | a click on the open tool's n-th button (from 0; one it hasn't is the error sound and a line) |
@@ -651,10 +773,12 @@ hooks (`BF_TEST_ON_MAP`, [testtools.md](testtools.md)).
 | `BF_EDITOR_CLICK=<s>,<x>,<y>` | a left click at that pixel, on whatever of the screen is there (an entry, a heading, a row, the scroll bar, a button, the search box), the pointer left there. On the world it does nothing but say so (`BF_TEST_PLACE` and the tools' hooks are the world's clicks) |
 | `BF_EDITOR_GRID=<s>[,on\|off]` | a click on the count line's Grid (`on`, or `grid`) or List (`off`, or `list`) of the open tool (#521); with nothing after the time, on the one not shown. The change sound when it changes the view |
 | `BF_EDITOR_THUMBS=<s>,<folder>[,<category>]` | the open tool's rows as the search leaves them (only the categories whose name has `<category>` in it, any case), once its list is in, rendered into the folder (#521): `<nnnn>_<label>.png` each, 128 px, and `index.txt` naming what each shows ("0000_h_0513f18c.png  scenery sdm_e40 h_0513f18c", "0082_Vengar_aura__unused_effect_vengar_.png  icon Aura"). A line when the last is written: how long it took, how many were rendered, came from the disk cache, were icons or couldn't be made or had nothing to draw (`missing`: the cross's picture in their place), the cache's size (its PNGs) and the frames' thumbnail work on the main thread (the worst, and how many went over 4 ms and over 8; #522). Edit mode's: in play it waits |
+| `BF_EDITOR_EDIT=<s>,<edit>[,<values>][;...]` | the selection's edits (#187), each as its key or button does: `select,<what>` (`placed:<n>`, `npc:<n>`, `level:<i>` (its place in the level's objects), a level object's name (`fv_hummer_0`, or as its hash `h_xxxxxxxx`; with none of that name, the first object of that type), `pointer` (what's under the pointer, as a click) or `none`), `move,<dx>,<dz>[,<dy>]` (m, the world's axes), `moveto,<x>,<z>[,<height above the ground>]`, `nudge,<left\|right\|away\|back\|up\|down>[,fast]`, `drop` (End), `turn,<deg>` (counter-clockwise from above), `turnto,<deg>`, `copy`, `paste[,<x>,<z>]` (else at the pointer), `duplicate`, `delete`, `undo[,<n>]`, `redo[,<n>]`, `snap,<grid m\|off\|next>[,<angle deg\|off\|next>]`, `look` |
+| `BF_EDITOR_DRAG=<s>,<x0>,<y0>,<x1>,<y1>[,<secs>[,shift]][;...]` | the left button pressed at (x0, y0) (0..1 across and down the window, as `BF_TEST_POINTER`), the pointer taken to (x1, y1) over `secs` s (0.5 by default, eased) and let go; `shift`: Shift held, up and down. With nothing under the press it lets go of the selection, as a click on nothing does, and says so ("BF_EDITOR_DRAG: nothing under the pointer at its start") |
 | `BF_THUMB_DIR=<folder>` (`none`) | the thumbnails' disk cache in that folder (its `v1-<stamp>` folder made in it), in any run; `none`: no disk cache. Unset, a test run (`BF_SETTINGS` set counts) has none and any other run the user's (`%LOCALAPPDATA%\BruteForceReloaded\thumbs`) |
 | `BF_THUMB_LOG=1` | the thumbnails' work: the cache's folder, each model built (how long from the request, how much of it the main thread's, prepared and imported, and a worker's, how many meshes and points), each picture rendered (in how many frames), read back (how many frames after, and whether blank) or loaded from the cache (or its mark of nothing to draw), each scenery archive read, held and let go, the icons drawn, and any frame whose thumbnail work took over 4 ms (how long, how many jobs it started, how long the whole frame took, and the run's worst frame with how many were over 4 ms and over 8) |
 | `BF_THUMB_FAIL=<archive>[,<archive>...]` | those scenery archives' reads fail (any case), to try a piece whose archive can't be read: its rows show the cross, and a `BF_EDITOR_THUMBS` dump still ends |
-| `BF_TOOLS_LOG=1` | each switch (who leaves and comes, where, the edit camera) with every placement and where it is now, each placement as it's added and as it changes; each turret made from a placement (#538: its type, team, hit points, object and breakable numbers, collision and wreck, "Turrets" above; `BF_TURRET_LOG` too); each `BF_EDITOR_*` step and what it did ("t 2.53: editor screen: row 5 of 140 shown: Confed Marine (m01_a)", "button 0 (Team: enemy (J)) pressed", "pickups folded", "a click on the gallery's pictures: nothing there") |
+| `BF_TOOLS_LOG=1` | each switch (who leaves and comes, where, the edit camera) with every placement and where it is now, each placement as it's added and as it changes; each turret made from a placement (#538: its type, team, hit points, object and breakable numbers, collision and wreck, "Turrets" above; `BF_TURRET_LOG` too); each `BF_EDITOR_*` step and what it did ("t 2.53: editor screen: row 5 of 140 shown: Confed Marine (m01_a)", "button 0 (Team: enemy (J)) pressed", "pickups folded", "a click on the gallery's pictures: nothing there"); the selection's edits and what each did with the history's depth ("t 2.07: selection: Moved Radiation barrel: 11.00, -1.05, 18.00 turned 0 deg (undo 5 / redo 0)"), the steps it takes from the tools ("selection: step 2: placing 2 (object Supply crate ...)") and its rows' count by category each time what's on the map changes ("selection: 226 rows: level: breakables 38, level: scenery and objects 188") |
 
 The `BF_EDITOR_*` hooks are edit mode's: in play each is ignored with a line. `BF_TEST_KEYS`
 ([testtools/test-hooks.md](testtools/test-hooks.md)) presses the keys the screen reads after the
@@ -1081,6 +1205,84 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
   180). e05_farcast_out again: bars (top row 0) in frames 100 and 135, none from 160 to 320. m01_a's zone end at
   3 s cuts its opening (the cutscene bit is up: expected), and the same zone end at 60 s, no cutscene up, shows
   its banner and logs no "a level's end": nothing is stopped.
+* **The selection** (#187; `--edit`, `BF_TOOLS_LOG=1`, the flat floor's things from
+  `BF_TEST_NPC="0.5,hawk,friend,dummy,6,24" BF_TEST_PLACE="0.5,supply crate,9,20,0;0.5,radiation
+  barrel,11,20,0;0.5,medkit,2,22,0"`, the edit camera at `BF_TEST_FREECAM=0.3,6,4,32,0,-20`; frames
+  looked at):
+  * the edits (`BF_TEST_POINTER=1.0,0.709,0.509 BF_EDITOR_EDIT="1.5,select,pointer;2.0,move,0,-2;2.5,turn,45;
+    3.0,select,npc:1;3.2,delete;3.8,undo;4.5,select,placed:4;4.7,moveto,4,22,1.5;5.5,copy;5.7,paste,12,24;
+    6.3,duplicate;7.0,undo,3;8.0,redo,3"`, 150 frames): the barrel under the pointer outlined white at frame
+    20 and yellow once selected; moved to 11.00, 18.00 and turned 45 deg; Hawk gone at frames 50-52 ("removed
+    1 NPCs, 0 left") and back, selected, at frame 60 under the same number ("NPC 1: friend Hawk ... at [5.99,
+    -1.05, 24.00]"); the medkit put 1.5 m up falls over frames 72-84 and lies on the floor, its outline and
+    ring with it; the paste and the duplicate made by the object tool at (12, 24) and (13, 24), "6 placed";
+    `undo,3` takes both off and the move back, `redo,3` makes them again one at a time ("Redid the placing
+    (undo 9 / redo 0)"), back to 6 rows;
+  * 60 snapped steps and back (the crate selected, `snap,0.5,15`, then `nudge,right`, `nudge,away`, `turn,15`,
+    `nudge,left`, `nudge,away`, `turn,-30` ten times at 0.07 s, then `undo,60`, `redo,60`, `undo,30`; 135 frames):
+    the notes read "9.00, -1.05, 20.00  0 deg ... undo 3 / redo 0" before, "9.00, -1.05, 10.00  -150 deg ...
+    undo 63 / redo 0" after the steps and after the redo, "9.00, -1.05, 20.00  0 deg ... undo 3 / redo 60"
+    after the undo and "9.00, -1.05, 15.00  -75 deg ... undo 33 / redo 30" after the last (the first build
+    printed "-0 deg" after the undo: `degrees` now);
+  * drags (`BF_EDITOR_DRAG`, the first build): across the floor, up with Shift, an NPC dragged; the panel's
+    buttons (turn, the angle snap, to the ground, undo and redo); a moved medkit taken in play at its new place
+    (F5); a moved crate broken in play by a test hit;
+  * sdm_e10's hummer `fv_hummer_0` (level object 131), the first build: moved to x 57.6 (`moveto,57.6,-31.5`),
+    Tex runs into it in play and is held at z -29.36 to -29.38 by body 274 (object 131's blocker); left at its
+    place he runs on to -35.20 (object 52); not moved at all he's held at -29.48; deleted he runs through, and
+    after the deletion's undo he's held at -29.48 again;
+  * e34 (`BF_EDITOR_EDIT="0.5,select,h_09da26aa;0.6,look;0.9,move,1,0;1.5,select,h_e7fb17bb;1.6,look;
+    1.9,move,1,0;2.5,select,h_f5123ace;2.6,look;3.0,move,0,1.5;3.5,turn,90;4.0,delete;4.5,undo"`): the console
+    h_09da26aa (level object 448, selected by its name) and the door (65: `select` by a hash takes a name, else
+    the first object of that type, and h_e7fb17bb is the type of e34's doors) selected and looked at, their
+    moves refused ("can't move: a console or a panel (its use point)" and "a door (its opening and sounds)" in
+    the notes); the level's medkit (20)
+    moved, turned, deleted (513 rows) and back (514); the iKhan-GPL (528) found with the search `weapons` and
+    row 0 and moved (the first build);
+  * sdm_e34 (`BF_EDITOR_EDIT="0.5,select,h_e45338bd;0.8,move,1,0;1.1,turn,45;1.4,copy;1.7,paste,-39,26;
+    2.2,duplicate;3.3,select,h_128f3de2;3.6,move,1,0;4.0,look;4.5,undo,10"`): the crate (level object 261)
+    moved and turned, pasted as "Supply crate" and duplicated, the missile rack (233) moved and looked at, and
+    `undo,10` runs the five steps back ("0 placed", the crate where the level put it); a breakable broken by
+    `BF_TEST_HIT` can't be selected (the first build);
+  * the notes keep to three lines (the first build's ran over: a level object's "-0.12 m over the terrain"
+    wrapped, and the snap and undo line went), and the status bar's hints fit (the first build's "click:
+    select ..." with no tool open lost its "H: help" to "..."): tests `the_notes_fit` and `the_hints_fit`;
+  * no change with the editor off, against main's build (fff532b), two runs of each: sdm_e34
+    (`BF_TEST_GOTO=14.7,84,14.7,112 BF_TEST_FIRE=hip`, 120 frames) and e34 (`BF_SCRIPT=off
+    BF_TEST_GOTO=-83.39,-82.79,-43,-80,27 BF_TEST_FIRE=hip`, 120 frames): 0 of 120 pictures differ, and
+    `capture_diff.py state` differs only in entity ids and in the groups of the level's roots, whose
+    components now include `LevelObject` (the same count, places and order on every line). The first
+    build differed in `vis` too (19 and 30 of the 143 lines), from its systems in `Update` and
+    `OnEnter(Playing)`: `BF_SCHEDULE_DUMP=1` now lists every schedule in main's order, with `SelectUpdate`'s
+    three systems added. A test session in play (`--test`, the flat floor's things placed, an NPC removed,
+    `BF_TEST_FIRE=hip`): 0 of 120 differ. Edit mode on e34 with no edit: every frame differs from main's in
+    the toolbar's "Select", the help's "V select" and the status bar's hint, and nowhere else.
+  * after the review and the tester's run of 850f63f, the panel (the flat floor's things, `BF_EDITOR_ROW=1.3,1`,
+    `BF_EDITOR_OPTION` 7, 11, 11, 10, 6, 0, 1, 5, 0, 8, 9, 2, 4 and 3, then `BF_EDITOR_CLICK` on the row "3:
+    Radiation barrel" at (120, 193) and on "Turn +15 (R)" at (230, 606); 130 frames): each reaches the
+    selection. The crate is selected by its row, turned +15, the angle snap goes 5 then 15 and the grid 0.25 m,
+    it's turned back to 0, the turn is undone and redone, the crate is deleted and the deletion undone (made
+    again and selected), To the ground says "is there already", F looks at it, Copy, Duplicate (5) and Paste
+    (6) make their copies, and the clicks select the barrel and turn it 15 deg (frames 22-106). 850f63f's
+    screen dropped them all (the tester's find);
+  * paste, paste, delete (`BF_EDITOR_EDIT="3.5,select,placed:3;3.6,copy;3.7,paste,14,26;3.7,paste,15,27;
+    3.7,delete"`): placements 6 and 7 are made and the delete takes 7, the second paste, off the map, not the
+    barrel (3). After a duplicate the edits are the copy's too;
+  * a placed turret (`BF_TEST_PLACE` "Human turret (e05)") and a placed piece (`BF_TEST_SCENERY_PLACE=0.6,
+    sdm_e34:13,4,18,0`): Duplicate and Copy say "Can't copy Human turret (e05): a turret (its aim, use point
+    and stand)" and "Can't copy sdm_e34 h_f455bbb6: a placed piece (its collision)", and nothing is made;
+  * a level object on another's top (sdm_e34, `BF_TEST_FREECAM=0.3,-36.3,33.5,13,0,-30`): the crate 261
+    (h_e45338bd) put 3 m up over the crate 263 (h_1239cc32) by `moveto,-36.8,6.2,3` has its ring on 263's top
+    and "1.67 m up" in the notes. End stands it on 263's top (y 30.28; the terrain under it is at 28.96, where
+    850f63f's End put it, inside 263). Ctrl+D makes its copy, a placed Supply crate, at [-35.80, 30.28, 6.20],
+    on 263's top beside it. `move,2.5,0` takes it off 263's edge, down to the terrain at 28.99. A drag
+    (`BF_EDITOR_DRAG=3.0,0.44,0.31,0.75,0.31,1.0`) from 263's top goes down off its edge in frames 51-53 and
+    ends at [-31.11, 29.02, 6.20];
+  * `cargo test`, the whole suite: 1078 tests pass, 2 ignored (the library's 152, with
+    `an_object_is_no_floor_to_itself` new; bf_play's 926, with `a_press_reaches_the_selection` new). With the
+    editor off there's no change against main's build: sdm_e34, e34 and the test session (`BF_TEST_GOTO=4.5,14,
+    4.5,30`) each have 0 of 120 pictures differing, and their state logs differ from the first round's build in
+    entity ids alone. `BF_SCHEDULE_DUMP=1` gives the first round's order.
 * **The squad's death in the editor** (#615; `BF_MAP=e05 --test`, `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none
   BF_MISSION_LOG=1 BF_TOOLS_LOG=1`; e05 opens with a cutscene in which the squad can't die, so the hurts are at
   40 s: `BF_TEST_HURT="0,9999,40;2,9999,40"` kills Brutus and Hawk, Tex lives on):

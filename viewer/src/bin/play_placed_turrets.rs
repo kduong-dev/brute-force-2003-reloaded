@@ -40,8 +40,8 @@
 //! number (`Arena::place_turret` with no wreck). So the turret's death blast (80 EXPLOSION within 3 m) kills
 //! it as it does on e05. The pairing is the demo's own convenience: the game's levels place the two as separate objects.
 //!
-//! Not done: select, move, turn and delete a placed turret, and saving it with the map. Those
-//! features aren't built yet (tickets #187 and #188 are open); the tool lists the turret in the
+//! Not done: move, turn, copy and delete a placed turret (the map editor's selection, #187, selects one
+//! and refuses those: #623), and saving it with the map (#188); the tool lists the turret in the
 //! editor's `Placements`.
 //!
 //! The two systems (`late_stands`, then `late_turrets`, chained) run in the turrets' schedule
@@ -89,7 +89,8 @@ pub(super) struct LateStand {
 }
 
 /// On the root of the stand of a "Human turret on its stand" (#614): the turret's root it stands under,
-/// which carries the placement's `PlacedId`. For #187: the link doesn't reach the stand once the turret
+/// which carries the placement's `PlacedId`: the map editor's selection (#187) picks the turret by a click
+/// on its stand and outlines the two. For a delete (#623): the link doesn't reach the stand once the turret
 /// has broken (`track` marks the placement Gone and this root is despawned, so the stand, which stays,
 /// points at nothing): a delete can't find the stand through it then, only while the turret stands.
 #[derive(Component, Clone, Copy, Debug)]

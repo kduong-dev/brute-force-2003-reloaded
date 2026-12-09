@@ -14,7 +14,9 @@
   along the ground's slope under its middle. It darkens as the console's blend does: the Xbox
   blends in stored (sRGB) values, Bevy in linear light, so its alpha a is drawn as
   1 - (1 - a)^2.2 (the scorch's middle at ~0.25 of the ground, the recording's 0.2-0.3; at the
-  plain alpha it was 0.47). Blasts that hurt throw loose pickups (not the Light's).
+  plain alpha it was 0.47). The Sonic's decal is drawn by the game's decal pass instead, its
+  alpha baked into its factor texture (#109, `GAME_PASS_DECALS`, see **Sonic grenade**). Blasts
+  that hurt throw loose pickups (not the Light's).
   * ALE details the blast showed up (`src/ale_fx.rs`). These three rules are checked against
     the Frag recording only, so they apply only to the
     grenades' blast and trail effects (`AleAssets::load_recorded`, `Compiled::recorded`);

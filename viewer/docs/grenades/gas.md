@@ -32,7 +32,7 @@
     fields, but only those checked against a recording (`AIR_FIELDS`): these two, and
     grenade_trail_rise (0.8 m/s up: the grenades' trail now rises the right way, thinner and
     more vertical than the recordings' - a partial match). The Sonic's sonic_grenade_air.fld
-    was checked against its recording and stays off (see **Sonic grenade**). Every other field -
+    runs as the game's code runs it since #109 (`AIR_RATE`, see **Sonic grenade**). Every other field -
     the Frag's exp-lrg-air, every gravity field (exp-lrg-shrap,
     exp-lrg-dirt, phosphor_grenade-shrap, smoke_grenade-shrap) and turbulence field - stays off
     until checked against its own capture (#101). An appearance's fields are the effect's pairs
