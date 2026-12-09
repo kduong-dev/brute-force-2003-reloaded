@@ -718,7 +718,11 @@ rule 0x16a7f0, its pair lookup 0x16abb4, the world-material record's table 0x1a9
   against 0x16ac5d), so no effect, no sound and no draw; **one of the pair's four sounds** (FUN_0012af30: one step of the shared
   LCG at 0x46cfd8, its low two bits) **plays at the contact point at the volume intensity + 0.2** (0x3a4f90; the mixer clamps at
   1, so full from 32.6 m/s) **and a pitch of U[0,1) x 0.7 - 0.35 octave** (FUN_00233b90; 0x3a5154, 0x3a5478), at once through
-  FUN_0017c020. The pair's effect is `collide_puff` (h_ec4b1adf, every one of the 729 pairs): the demo plays no puff here.
+  FUN_0017c020. Every one of the 729 pairs has the effect type h_e5b0285f (its one ALE effect is `collide_puff`, h_ec4b1adf): the demo plays no
+  puff here. **A pair with no sound** (481 of the 729 hold none) **still spends the pick**: the slot search is passed for it like
+  any pair's (its effect type is not the empty id, 0x16abdc), an effect starts in the free slot (0x16ac48), and the pick at 0x16ac5d
+  comes before the test of the id it gives; only then 0x16ac62-0x16ac66 finds the id empty (0: the pair's constructor 0x1a9df0 clears the four,
+  through 0x12de40) and returns, skipping the pitch draw and the play.
 * **A likely slip in the game's lookup** (static): the loader writes the pairs in the file's order, which is alphabetical by the
   material's name (15 BLUE_CRYSTAL, 1 CONCRETE, 0 DEFAULT, 5 DIRT, ...: 0x1a3a03 starts a cursor at +0x1fc, 0x1a37d0 adds
   0x18 for each pair, 0x1a3740 writes the pair's own id into its +0), but 0x16abb4 indexes the table by the other's id with no
@@ -786,7 +790,10 @@ rule 0x16a7f0, its pair lookup 0x16abb4, the world-material record's table 0x1a9
   `KNOCK_GAP` 0.25 s holds a hummer's body, and its tyres, to one knock in that time, in place of the game's cap of 16 effect
   slots (a scrape or a bounce along a wall knocks at most four times a second); the game's return for busy slots comes before
   its pick (0x16abe4-0x16abfe against 0x16ac5d), so the gap is looked at **before** the pick is drawn and a held knock draws
-  nothing (`take_knock`: the speed, whether the pair has a sound, the gap, then the pick and the pitch); the pick is one draw of the
+  nothing (`take_knock`: the speed, the gap, then the pick and the pitch, the game's order); **a pair with no sound is the one place
+  the order differs**: the demo skips it before drawing anything, where the game spends the pick on it (every pair has an effect, so the
+  slot search is passed, and the pick at 0x16ac5d comes before the test of the id it gives, 0x16ac62-0x16ac66, which skips only the pitch
+  draw and the play); the pick is one draw of the
   hummer sound's own random state (`Hum::random`: the game's LCG step from 0 at each map's start, as play_chatter.rs's `Lcg`, the
   pick stirred as `GameRandom::stirred` does) and the pitch another, and so is a skid's pitch: **none of them is a draw of the
   shots' `GameRandom`**, so a hummer's knocks and squeals move no shot's damage roll, effect seed or hit sound, and
@@ -846,8 +853,8 @@ each sound it plays with its distance from the listener). `BF_MUTE` skips the vo
   10.80 (13.5 m/s, turn 0.65, volume 5.95) with nothing steering; this build logs six "held: a body knock 0.07 s ago kicked it round
   (CRASH_QUIET 0.5 s)" lines, 10.80 to 11.13 (0.07 to 0.40 s after), plays none, and none follows (the measure is under 0.45 from
   11.20). The 12.12 m/s knock into SOLID_METAL at 7.20 on the same run has no skid either side. The tester's wall crash (12.97 m/s
-  into CONCRETE at 9.33 s, then a skid at 3.2 m/s with the measure 1.40) was another run, whose recipe I didn't have: it is the same
-  mechanism and wasn't reproduced as such.
+  into CONCRETE at 9.33 s, then a skid at 3.2 m/s with the measure 1.40) was another run, whose recipe wasn't available: it is the same
+  mechanism, and that run itself wasn't reproduced.
 * **The listening recipe's drive, the S-curve (round 2)** (`BF_MAP=sdm_e10 BF_SOUND_LOG=1 BF_VEHICLE_LOG=1
   BF_TEST_MOVE_OBJECT=fv_hummer_0,0,20.2,-23,99.6 BF_TEST_GOTO=14,-26,14,-26 BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0
   BF_TEST_DRIVE="1.5,1,0;4.0,1,-1;5.0,1,1;6.0,1,0;8.0,-1,0;11.0,0,0" BF_TEST_VB=36,14.0`, 255 frames): the door at the take-over

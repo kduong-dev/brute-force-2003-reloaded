@@ -18,7 +18,9 @@
 //!    collision surface is 196 triangles of it) and a tyre RUBBER; the two materials taken as (the hummer, what it struck); v is the
 //!    speed along the surface's normal (the game takes the whole relative speed's length); a hummer knocks at most once
 //!    every `KNOCK_GAP` for the body and for the tyres (the game's cap is 16 effect slots, all busy: no sound; its return comes
-//!    before the pick, 0x16abe4-0x16abfe against 0x16ac5d, so the demo's gap does too: a held knock draws nothing, `take_knock`).
+//!    before the pick, 0x16abe4-0x16abfe against 0x16ac5d, so the demo's gap does too: a held knock draws nothing, `take_knock`;
+//!    a pair with no sound is the demo's own skip, before anything is drawn: the game spends the pick on it, 0x16ac5d, and only
+//!    then finds the empty id and skips the pitch draw and the play, 0x16ac62-0x16ac66).
 //!    **The pick and the pitch are draws of the hummer sound's own random state**, `Hum::random` (the game's LCG step from 0 at
 //!    each map's start, as play_chatter.rs's `Lcg`; the pick stirred as `GameRandom::stirred` does), not of the shots'
 //!    `GameRandom`: a knock or a squeal moves no shot's damage roll, effect seed or hit sound, and `BF_STATE_LOG`'s `rnd` stays
@@ -263,7 +265,7 @@ enum Knocked {
     /// at `KNOCK_FROM` or under: the rule makes no knock
     Quiet,
     /// the pair of materials has no sound (the data's own: DEFAULT, GRASS, MUD, the buildings ... with SOLID_METAL), the intensity
-    /// the rule found
+    /// the rule found; nothing is drawn for it here, where the game spends the pick on a silent pair (`take_knock`)
     NoSound { intensity: f32 },
     /// the hummer's last knock of this part (body or tyres) was this long ago (s), under `KNOCK_GAP`
     Held(f32),
@@ -273,9 +275,12 @@ enum Knocked {
 
 /// What an impact of relative speed `v` (m/s) comes to, on a pair whose sounds are `sounds` (None: the pair isn't there), `since` s
 /// after the hummer's last knock of the same part that played (None: none yet), drawing from `random` (the hummer sound's own, `Hum`).
-/// The checks come in the order of the game's: the speed (0x16a7f0), then the busy slots (`KNOCK_GAP` stands in for the cap of 16
-/// effect slots, whose return at 0x16abfe comes before the pick at 0x16ac5d), then the pick (FUN_0012af30: the low two bits of a
-/// draw, stirred) and the pitch (FUN_00233b90): a knock that makes no sound, or is held, draws nothing.
+/// The game's order for the rest: the speed (0x16a7f0), then the busy slots (`KNOCK_GAP` stands in for the cap of 16 effect slots,
+/// whose return at 0x16abfe comes before the pick at 0x16ac5d), then the pick (FUN_0012af30: the low two bits of a draw, stirred)
+/// and the pitch (FUN_00233b90); a knock that is quiet or held draws nothing, as in the game. **A pair with no sound is where the
+/// order differs**: the demo skips it before drawing anything, while the game, whose every pair has the effect h_e5b0285f, passes
+/// the slot search, spends the pick on it (0x16ac5d) and only then finds the empty id and skips the pitch draw and the play
+/// (0x16ac62-0x16ac66).
 fn take_knock(random: &mut GameRandom, v: f32, since: Option<f32>, sounds: Option<&[u32]>) -> Knocked {
     let Some((intensity, volume)) = knock_rule(v) else { return Knocked::Quiet };
     let Some(sounds) = sounds.filter(|s| !s.is_empty()) else { return Knocked::NoSound { intensity } };
@@ -676,9 +681,10 @@ mod tests {
         assert_eq!(squeal_place(&q(SIDE_FULL, BRAKE_FULL)), turn_at, "both at their full: the turn's");
     }
 
-    /// A knock draws only if it plays, in the game's order (the speed, the busy slots, then the pick and the pitch): at 3 m/s or under, on
-    /// a pair with no sound and held by the gap it draws nothing, so what the shots draw is not moved by a hummer's knocks (they have
-    /// a state of their own anyway); one that plays draws twice, the pick and the pitch.
+    /// A knock draws only if it plays: at 3 m/s or under and held by the gap it draws nothing, as in the game (the speed, then the busy
+    /// slots, then the pick and the pitch); on a pair with no sound it draws nothing either, which is the demo's own (the game spends
+    /// the pick on a silent pair: `take_knock`). What the shots draw is not moved by a hummer's knocks anyway (it has a state of its
+    /// own); one that plays draws twice, the pick and the pitch.
     #[test]
     fn a_knock_draws_only_when_it_plays() {
         let four = [10, 11, 12, 13];
