@@ -206,9 +206,18 @@ pub fn set_cutscene(on: bool) {
 /// it too, bits 0 and 1), before it's in the world (`Player::absent`), while the player runs a
 /// turret (FUN_0008a560 cuts the pad's controller from the body and sets char+0x834 bit 4,
 /// which FUN_00129530 applies as its player's control and its brain off: play_turret_control.rs,
-/// #476). A walk left over once the script has let it go doesn't: its release clears both bits
+/// #476), and while it is parked in a hummer (play_vehicles.rs, #554: the demo's own, as the turret's
+/// take-over is the pattern). A walk left over once the script has let it go doesn't: its release clears both bits
 /// (FUN_00174e70, FUN_001294c0).
 pub fn blocks_input(p: &Player) -> bool {
+    blocks_orders(p) || super::vehicles::aboard()
+}
+
+/// `blocks_input` but for a body parked in a hummer: what keeps the Squad Command menu and the hand-over off the d-pad
+/// (play_squad_menu.rs). A body in a hummer (#554) still gives its squad orders, and a tap's hand-over to a squad member
+/// ends the ride (play_vehicles.rs `End::Body`); a cutscene, a script's hold, a body out of the world and a turret
+/// the player runs stop them as they stop its controls.
+pub fn blocks_orders(p: &Player) -> bool {
     in_cutscene() || p.held || p.absent || super::turret_control::connected()
 }
 
@@ -693,7 +702,7 @@ pub(super) fn step(cs: &mut Cutscenes, tr: &mut Triggers, player: &mut Player, s
             let off = blocks_input(player);
             if cs.log && cs.controls_off != Some(off) {
                 let why = [(in_cutscene(), "the cutscene bit"), (player.held, "held"), (player.absent, "not in the world"),
-                           (super::turret_control::connected(), "on a turret")]
+                           (super::turret_control::connected(), "on a turret"), (super::vehicles::aboard(), "in a vehicle")]
                     .iter().filter(|w| w.0).map(|w| w.1).collect::<Vec<_>>().join(", ");
                 println!("t {:.2}: the player's controls {}", cs.clock, if off { format!("off ({why})") } else { "back".to_string() });
             }

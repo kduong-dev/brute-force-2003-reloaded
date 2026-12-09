@@ -73,6 +73,12 @@
 //!    turret over from a console), where a character reaches it (the turret's pivot is 3 m higher), and
 //!    its line passes the stand's collision too (`TurretUse::stand`, `Arena::ray_past_objects`).
 //!
+//!  - **A hummer** (#554, play_vehicles.rs) is a usable of the demo's own, as a placed turret is: "Hold [X] to drive
+//!    the hummer." (`vehicles::PROMPT`, English only: the game has no string for a vehicle), the console's 0.3 s hold, the ring
+//!    and the reach measured from the nearest point of its hull where it is now (`Usable::of_vehicle`, `in_front`,
+//!    `ring_at`): within 2.5 m across the ground and level with it, from any side, whatever the aim (the aim only ranks it against
+//!    what else is in reach), with a clear line from the door's point (`Vehicle::sees`). The completed hold doesn't send an
+//!    event: it asks play_vehicles.rs for the ride (`Usables::take_rides`), and the usable goes with a hummer that is destroyed or gone.
 //!  - **Special uses** (#145, play_special_use.rs): the four placements with reticule-action 6
 //!    (RACT_SPECIAL_USE: e05's console and radar target, e13's and m08_b's panels) are candidates as
 //!    a console is, with their own prompt and ring colour by who can do the action (FUN_000aa600's
@@ -153,6 +159,10 @@ pub(super) struct Usable {
     /// an event; the line to it passes its own collision (`sees`); it goes dead with it
     /// (`offered`). None for a level's
     turret: Option<TurretUse>,
+    /// a hummer (#554, play_vehicles.rs): its use is getting in (`Usables::take_rides`), not an event; the
+    /// reach, the ring and the line are measured from its hull where it is now (`in_front`, `ring_at`,
+    /// `sees`); it goes dead with it (`offered`). None for everything else
+    vehicle: Option<vehicles::Vehicle>,
 }
 
 /// What the usable of a turret the map editor placed (#538) knows of the turret: its name
@@ -186,7 +196,7 @@ impl Usable {
         let special = b.special.as_ref().map(|s| special_use::Object::new(b.name, s, origin, reach, button.unwrap_or(origin), &label));
         let u = Usable { name: b.name, panel: !b.console, label, signal: b.signal, data: b.data, button: button.unwrap_or(origin),
                          reach: reach.unwrap_or(origin), facing, action: if special.is_some() { RACT_SPECIAL_USE } else { 1 }, opens, used: false,
-                         hold: if b.console { HOLD } else { PANEL_HOLD }, special, turret: None };
+                         hold: if b.console { HOLD } else { PANEL_HOLD }, special, turret: None, vehicle: None };
         if log {
             let what = match u.special.as_ref() {
                 Some(o) => format!("special use ({:?}, type h_{:08x}, action {}, {} s{})", u.label, b.kind, o.action, o.time, if o.low { ", low" } else { "" }),
@@ -205,6 +215,13 @@ impl Usable {
     /// FUN_000bf2f0's height, reach (x KEEP for the target it has, `held`) and aim tests, without
     /// the sight line (`sees`).
     fn in_front(&self, at: Vec3, look: Vec2, held: bool) -> Option<f32> {
+        // (a hummer, #554, the demo's own: in reach of its hull from any side, whatever the aim, which only ranks it
+        // against what else is in reach: the dot with the way to the point of its hull the ring sits on)
+        if let Some(v) = &self.vehicle {
+            let button = v.reach(v.place(), at, held)?;
+            let to = Vec2::new(button.x - at.x, button.z - at.z);
+            return Some(if to.length() > 1e-4 { to.normalize().dot(look) } else { 1.0 });
+        }
         // (the character must be on the side the object faces: FUN_000bf1e0, the dot with the
         // way from the button to the character not above 0 out)
         if self.facing.is_some_and(|f| (at - self.button).dot(f) <= 0.0) {
@@ -229,8 +246,21 @@ impl Usable {
     /// stop it, as they do a console's. It ends `TURRET_LINE_SLACK` short of the character, a margin the
     /// demo chose that a standing character doesn't need (`at` is its pelvis, a metre over the floor).
     fn sees(&self, at: Vec3) -> bool {
+        // (a hummer's line starts at its hull's door point and passes its own collision: `Vehicle::sees`)
+        if let Some(v) = &self.vehicle {
+            return v.sees(at);
+        }
         let (dir, length, own) = self.use_line(at);
         ray_hit_past(self.reach, dir, length, &own).is_none()
+    }
+
+    /// Where the target ring goes for the character at `at`: the button, or for a hummer (#554) the point of its hull nearest the
+    /// character at the door's height, where it is now (`Vehicle::approach`).
+    fn ring_at(&self, at: Vec3) -> Vec3 {
+        match &self.vehicle {
+            Some(v) => v.approach(v.place(), at).0,
+            None => self.button,
+        }
     }
 
     /// The line `sees` casts from the use point to the character at `at`: its direction and length,
@@ -254,7 +284,16 @@ impl Usable {
     pub(super) fn of_turret(turret: TurretUse, label: String, origin: Vec3, pivot_up: f32) -> Usable {
         let point = origin + Vec3::Y * pivot_up;
         Usable { name: turret.name, panel: false, label, signal: 0, data: 0, button: point, reach: point, facing: None, action: 1, opens: vec![], used: false,
-                 hold: HOLD, special: None, turret: Some(turret) }
+                 hold: HOLD, special: None, turret: Some(turret), vehicle: None }
+    }
+
+    /// The usable of a hummer (#554, play_vehicles.rs), the demo's own as a placed turret's is: the prompt `vehicles::PROMPT` after "Hold [X]", the
+    /// 0.3 s hold of a console, the ring and the reach measured from the hull where it is now (`in_front`, `ring_at`), reachable from any side
+    /// (no facing); the completed hold asks for the ride (`Usables::take_rides`, play_vehicles.rs `control`).
+    pub(super) fn of_vehicle(v: vehicles::Vehicle) -> Usable {
+        let at = v.rest.w_axis.truncate() + Vec3::Y * vehicles::DOOR_UP;
+        Usable { name: v.name, panel: false, label: vehicles::LABEL.to_string(), signal: 0, data: 0, button: at, reach: at, facing: None, action: 1, opens: vec![],
+                 used: false, hold: HOLD, special: None, turret: None, vehicle: Some(v) }
     }
 
     /// Whether it's offered at all: its reticule-action is 1, or 6 with a special use's fields (#145),
@@ -266,6 +305,7 @@ impl Usable {
         (self.action == 1 || (self.action == RACT_SPECIAL_USE && self.special.is_some()))
             && !(self.panel && (self.used || (!self.opens.is_empty() && doors.is_some_and(|d| self.opens.iter().all(|&i| d.list[i].opening())))))
             && self.turret.is_none_or(|t| world::arena().is_some_and(|a| !a.is_dead(t.breakable) && !a.is_gone(t.breakable)))
+            && self.vehicle.as_ref().is_none_or(|v| v.usable())
     }
 
     /// Its special use's object while its reticule-action is still 6 (#145).
@@ -295,6 +335,8 @@ pub(super) struct Usables {
     /// the placed turrets' take-overs the holds completed since last taken (`take_turrets`), by the
     /// turret's name (#538)
     takes: Vec<u32>,
+    /// the hummers the holds completed on since last taken (`take_rides`), by the placement's name (#554)
+    rides: Vec<u32>,
 }
 
 impl Usables {
@@ -321,11 +363,29 @@ impl Usables {
         std::mem::take(&mut self.takes)
     }
 
-    /// The level's usable objects, in the file's order (`Level::buttons`), listed by BF_DOOR_LOG;
-    /// `doors` are the level's, for the doors each one's signal reaches.
+    /// The hummers' rides since last taken: the placement names of the hummers whose usable was held `HOLD` s
+    /// (`activate`). play_vehicles.rs `control` takes them over (#554).
+    pub(super) fn take_rides(&mut self) -> Vec<u32> {
+        std::mem::take(&mut self.rides)
+    }
+
+    /// The map's hummers, in the level's order (#554).
+    pub(super) fn vehicles(&self) -> impl Iterator<Item = &vehicles::Vehicle> {
+        self.list.iter().filter_map(|u| u.vehicle.as_ref())
+    }
+
+    /// The hummer placed under `name` (#554).
+    pub(super) fn vehicle(&self, name: u32) -> Option<&vehicles::Vehicle> {
+        self.vehicles().find(|v| v.name == name)
+    }
+
+    /// The level's usable objects, in the file's order (`Level::buttons`), listed by BF_DOOR_LOG, then its
+    /// hummers (`vehicles::of_level`, #554); `doors` are the level's, for the doors each one's signal reaches.
     pub(super) fn new(level: &Level, game: &Game, doors: &[DoorState]) -> Usables {
         let log = std::env::var("BF_DOOR_LOG").is_ok();
-        Usables { list: level.buttons.iter().map(|b| Usable::new(b, level, game, doors, log)).collect(), log, ..default() }
+        let mut list: Vec<Usable> = level.buttons.iter().map(|b| Usable::new(b, level, game, doors, log)).collect();
+        list.extend(vehicles::of_level(level, game).into_iter().map(Usable::of_vehicle));
+        Usables { list, log, ..default() }
     }
 
     /// The candidate the tracker keeps for a character at `at` (its position, the hips) with the aim
@@ -408,12 +468,17 @@ fn target(usables: Option<ResMut<Usables>>, mut tr: ResMut<triggers::Triggers>, 
                 use_panel.prompt = special_use::prompt(case, o, &squad.0, &game.0);
                 use_panel.ring.colour = special_use::ring_colour(case);
             }
+            // (a hummer's: "Hold [X] to drive the hummer.", the demo's own words, #554)
+            None if x.vehicle.is_some() => {
+                use_panel.prompt = Some(Prompt::Special { glyph: true, text: vehicles::PROMPT.to_string() });
+                use_panel.ring.colour = RingColour::Usable;
+            }
             None => {
                 use_panel.prompt = Some(Prompt::Activate(x.label.clone()));
                 use_panel.ring.colour = RingColour::Usable;
             }
         }
-        use_panel.target = Some(x.button);
+        use_panel.target = Some(x.ring_at(at));
         use_panel.target_id = i as u64 + 1;
     }
 }
@@ -489,6 +554,14 @@ fn activate(usables: Option<ResMut<Usables>>, mut player: ResMut<Player>, mut sq
         }
         return;
     }
+    // a hummer (#554): the ride, asked of play_vehicles.rs as the placed turret's take-over is (the demo's own: the game has no vehicle)
+    if x.vehicle.is_some() {
+        u.rides.push(x.name);
+        if u.log {
+            println!("t {:.2}: hummer h_{:08x} held: the player gets in", player.sim_time, x.name);
+        }
+        return;
+    }
     // its event to its listeners (0x163060 for a panel: its signal and data; FUN_00158140 for a
     // console: USE_OBJECT, -1), the user as the subject
     events.0.push(triggers::ObjectEvent { from: x.name, signal: x.signal, subject: player.trigger_name, data: x.data });
@@ -513,7 +586,7 @@ mod tests {
         let (button, reach) = (m.transform_point3(Vec3::new(-0.497337, 1.223195, 0.0)), m.transform_point3(Vec3::new(-1.027083, 1.252068, 0.000182)));
         Usable { name: 1, panel: false, label: "console".into(), signal: 14, data: -1, button, reach,
                  facing: Vec3::new(reach.x - button.x, 0.0, reach.z - button.z).try_normalize(), action: 1, opens: vec![], used: false, hold: HOLD,
-                 special: None, turret: None }
+                 special: None, turret: None, vehicle: None }
     }
 
     /// The aim heading of a camera yaw (play.rs `doors`' own: -sin, -cos across).

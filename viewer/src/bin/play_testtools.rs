@@ -1178,8 +1178,8 @@ pub(super) fn ground_point(origin: Vec3, dir: Vec3) -> Option<Vec3> {
 }
 
 /// Puts the controlled character on the ground at `to`, facing `yaw` with the camera behind
-/// (a standing start: no fall, no slide).
-fn teleport(player: &mut Player, to: Vec3, yaw: f32) {
+/// (a standing start: no fall, no slide). A ride's end sets the body down so (play_vehicles.rs `leave`).
+pub(super) fn teleport(player: &mut Player, to: Vec3, yaw: f32) {
     player.position = Vec3::new(to.x, to.y - GROUND, to.z);
     player.prev_xz = Vec2::new(to.x, to.z);
     player.height = 0.0;

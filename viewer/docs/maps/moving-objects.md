@@ -220,3 +220,10 @@ captures, the baseline main 1405d1b.
   hit takes material 0's row (its debris h_030b8265) and plays no hit sound. The developer's run of the
   minigun at the receding hummer logs all 24 hits as "world material 0 ... sound none". The fix belongs
   with the sparks: keep the material from the shot, as a bolt's sweep does, and play in the struck pose.
+* The hummer isn't registered as movable at a map's load (Vehicles 2, #554, [play/vehicles.md](../play/vehicles.md)):
+  getting in and out of it leaves it where the level puts it, and registering it would make every
+  query on its map look through its moving copies for nothing. The ride reads where it is through
+  `Arena::moving_place` (`Vehicle::place`), so a hummer `BF_TEST_MOVE_OBJECT` has moved (that hook
+  makes it movable) is offered, entered and left where it now stands: the exit spots and the camera's
+  walls are measured there (the blocked-side runs of #554 put it by a wall that way). Vehicles 3
+  registers it where it drives it.

@@ -805,7 +805,8 @@ fn squad_menu(time: Res<Time>, input: Res<MenuInput>, mut menu: ResMut<SquadMenu
         // the world (none in a deathmatch, nor on the test map's squad of one). (Another menu over
         // the game, the item list's among them, stops the whole step above.)
         let ai_member = squad.0.iter().any(|u| u.in_squad() && !u.absent);
-        let live = player.select.is_none() && !script::blocks_input(&player) && ai_member;
+        // (a body parked in a hummer, #554, still gives its squad orders: `blocks_orders`, not its controls' `blocks_input`)
+        let live = player.select.is_none() && !script::blocks_orders(&player) && ai_member;
         let dir = read_dir(m.open, &input);
         let cursor = m.cursor;
         let may = |c: usize| may_select(&player, &squad, cursor, c);

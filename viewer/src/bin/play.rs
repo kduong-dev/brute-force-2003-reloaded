@@ -1092,12 +1092,14 @@ fn end_play(mut commands: Commands, before: Option<Res<Before>>,
             all: Query<(Entity, Option<&ChildOf>), (Without<Window>, Without<bevy::render::view::screenshot::Screenshot>,
                                                     Without<bevy::ecs::observer::Observer>)>,
             mut cursor: Query<&mut Window, With<PrimaryWindow>>, mut saved: ResMut<focus::Saved>,
-            mut turret: ResMut<turret_control::TurretControl>, mut hidden: ResMut<hud::HudHidden>) {
+            mut turret: ResMut<turret_control::TurretControl>, mut hidden: ResMut<hud::HudHidden>, mut ride: ResMut<vehicles::VehicleControl>) {
     let before = before.map(|b| b.0.clone()).unwrap_or_default();
     // (a grab saved across a lost focus belongs to this map: play_focus.rs)
     saved.0 = None;
     // (a turret the player runs is left with the map: play_turret_control.rs)
     turret_control::leave_map(&mut turret, &mut hidden);
+    // (so is a hummer the player is in: play_vehicles.rs)
+    vehicles::leave_map(&mut ride);
     for (e, parent) in &all {
         let new = |e: Entity| !before.contains(&e);
         if new(e) && parent.is_none_or(|p| !new(p.parent())) {
@@ -1389,6 +1391,8 @@ fn main() {
         .add_plugins(placed_turrets::plugin)
         // (after the turrets': its schedule goes after theirs)
         .add_plugins(cash_display::plugin)
+        // (after the cash display's: the ride's schedule goes after that one's, so the schedules before it keep their order)
+        .add_plugins(vehicles::plugin)
         // (its systems only with its hooks: last, so the others' schedules are as they were)
         .add_plugins(moving::plugin)
         .init_resource::<UsePanel>()
@@ -1674,6 +1678,8 @@ mod turret_contacts;
 mod placed_turrets;
 #[path = "play_cash_display.rs"]
 mod cash_display;
+#[path = "play_vehicles.rs"]
+mod vehicles;
 #[path = "play_moving.rs"]
 mod moving;
 use bf_viewer::arena as world;
@@ -4230,7 +4236,8 @@ fn sight_list<'a>(units: impl Iterator<Item = &'a Player>) -> Vec<Seen> {
         solid: !u.dead && !u.absent,
         quick: brain::quick(u),
         raising: u.fire_state.raising(),
-        target: !u.dead && !u.test_hold && !u.absent && u.npc.is_none_or(|n| n.fight),
+        // (the player's body parked in a hummer, #554, is hidden and no target: play_vehicles.rs)
+        target: !u.dead && !u.test_hold && !u.absent && u.npc.is_none_or(|n| n.fight) && !(u.controlled && vehicles::aboard()),
         alive: !u.dead && !u.absent,
         visibility: skills::visibility(u),
         stealth: brain::stealth(u),
@@ -8886,7 +8893,7 @@ fn play_sounds(mut commands: Commands, mut player: ResMut<Player>, mut squad: Re
     // theirs, play_sound_triggers.rs `listener`) by its library entry's distances
     // (`distance_gain`), and dropped where that's at or beyond the entry's max distance or the
     // library hasn't the id; a 2D one plays at its volume
-    let listener = cutscenes.camera_at().or_else(turret_control::listener).unwrap_or(player.position + Vec3::Y * (GROUND + player.height.max(0.0)));
+    let listener = cutscenes.camera_at().or_else(turret_control::listener).or_else(vehicles::listener).unwrap_or(player.position + Vec3::Y * (GROUND + player.height.max(0.0)));
     let mut queue: Vec<(u32, f32, f32, Option<usize>)> = player.sound_queue.drain(..).map(|(id, v)| (id, v, 1.0, None)).collect();
     // (a weapon's fire voices come after the rest, each with its slot: the weapon's kept voice is cut
     // first, play_weapon_voice.rs)
@@ -9181,7 +9188,7 @@ fn follow_camera(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     // (the first-person view, #268: the eyes the camera sits at while the character is seen from
     // them, unless a cutscene's camera or the test tools' free camera is the view, play_first_person.rs)
     // (or the map editor's camera flies back to play, or a turret's is the view: play_turret_control.rs)
-    let blocked = cutscenes.camera_shown(player.sim_time) || tools.freecam.is_some() || editor.flying() || turret_control::connected();
+    let blocked = cutscenes.camera_shown(player.sim_time) || tools.freecam.is_some() || editor.flying() || turret_control::connected() || vehicles::aboard();
     // (a pitch the view left under the game's limit eases back up to it, #465)
     camera::ease_pitch(&mut player, dt);
     let was_seen = view.is_seen();
@@ -9201,7 +9208,8 @@ fn follow_camera(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     // view keeps it drawn once the camera is at the eyes (its head cut out of the meshes), out of the scope
     if let Some(root) = player.loaded.as_ref().map(|l| l.root) {
         if let Ok(mut v) = vis.get_mut(root) {
-            let want = if view.hides_body(&player) { Visibility::Hidden } else { Visibility::Inherited };
+            // (a body parked in a hummer, #554, isn't drawn: play_vehicles.rs)
+            let want = if view.hides_body(&player) || vehicles::aboard() { Visibility::Hidden } else { Visibility::Inherited };
             if *v != want {
                 *v = want;
             }
