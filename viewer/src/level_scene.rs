@@ -1757,8 +1757,10 @@ pub fn indoor_lit(light_usage: u8, indoor: bool) -> bool {
 }
 
 /// The indoor-lit variant of a level material (`Lamps::indoor`), made once per material
-/// (`cache`, by the material's asset id).
-fn indoor_material(materials: &mut Assets<LevelMaterial>, cache: &mut HashMap<AssetId<LevelMaterial>, Handle<LevelMaterial>>,
+/// (`cache`, by the material's asset id). `spawn_level` makes a placed object's; bf_play's
+/// vehicle wreck (play_vehicle_wreck.rs, #559) makes the burnt hummer's the same way, so it's lit
+/// as the hummer it replaces was.
+pub fn indoor_material(materials: &mut Assets<LevelMaterial>, cache: &mut HashMap<AssetId<LevelMaterial>, Handle<LevelMaterial>>,
                    material: &Handle<LevelMaterial>) -> Handle<LevelMaterial> {
     if let Some(m) = cache.get(&material.id()) {
         return m.clone();

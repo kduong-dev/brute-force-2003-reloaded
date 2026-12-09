@@ -1416,6 +1416,8 @@ fn main() {
         .add_plugins(vehicle_sound::plugin)
         // (its systems only with its hooks: last, so the others' schedules are as they were)
         .add_plugins(moving::plugin)
+        // (a hummer's death and its wreck, #559: in the ride's schedule too)
+        .add_plugins(vehicle_wreck::plugin)
         .init_resource::<UsePanel>()
         .init_resource::<AiHits>()
         .init_resource::<GameRandom>()
@@ -1727,6 +1729,8 @@ mod vehicle_hud;
 mod vehicle_sound;
 #[path = "play_moving.rs"]
 mod moving;
+#[path = "play_vehicle_wreck.rs"]
+mod vehicle_wreck;
 use bf_viewer::arena as world;
 
 /// The map's level (drawn at startup), if playing on one.

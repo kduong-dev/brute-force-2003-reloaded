@@ -1230,7 +1230,7 @@ fn controls(pad: &mut Pad, now: f32, keys: &ButtonInput<KeyCode>, pads: &Query<&
 /// turn or deletion; a hook) is taken up from there first (`Car::put`), so their move isn't undone; cargo someone else has
 /// moved is let go (and met again where it is), and so is cargo that has broken or gone (a broken one's remains, which the
 /// arena keeps where it broke, still left out). Nothing under a pause (the frame's time is none), nor with no ride and every
-/// hummer at rest. A hummer destroyed, broken or taken out is dropped (its wreck stays where it is: Vehicles 7's), and so is
+/// hummer at rest. A hummer destroyed, broken or taken out is dropped (a destroyed one's wreck is play_vehicle_wreck.rs's, #559), and so is
 /// one under the world's floor (`OUT_OF_WORLD`: fallen out of the level, or deleted by the editor). The hummers still rolling
 /// are noted for the use prompt (`ROLLING`). BF_VEHICLE_LOG logs each step.
 #[allow(clippy::too_many_arguments)]
@@ -1494,7 +1494,7 @@ mod tests {
     fn car(place: Mat4) -> Car {
         let v = Vehicle { name: bf_viewer::bf::hash::h("fv_hummer_0"), object: 7, rest: place,
                           hull: Hull { lo: Vec3::new(-1.72, 0.01, -2.88), hi: Vec3::new(1.73, 2.27, 2.97) },
-                          drawn: Hull { lo: Vec3::new(-1.72, 0.01, -2.88), hi: Vec3::new(1.73, 2.27, 2.97) }, door_z: -0.42, rig: Some(rig()) };
+                          drawn: Hull { lo: Vec3::new(-1.72, 0.01, -2.88), hi: Vec3::new(1.73, 2.27, 2.97) }, door_z: -0.42, rig: Some(rig()), wreck: None };
         Car::new(&v, rig(), place)
     }
 

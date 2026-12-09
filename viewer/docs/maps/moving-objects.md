@@ -52,7 +52,8 @@ play_editor_follow.rs).
   (`Arena::liquid_tris`, `Moving::liquid`), so a moved pool is waded, sunk in, splashed and shot
   through where it is and nowhere where it was; with nothing moving they read what they read before.
   **A broken object moves no more** (`Arena::set_broken`; one that dies and stays, with
-  no debris list, #263, still does): what it leaves behind stays where it broke, where its drawn
+  no debris list, #263, still does; a hummer that dies is swapped for its wreck at the place it was moved to, #559,
+  [../play/vehicles.md](../play/vehicles.md#vehicles-7-a-hummers-damage-and-death-559)): what it leaves behind stays where it broke, where its drawn
   remains are made (play_scenery.rs `break_scenery`, from its scenery record, which stops there
   too), and it carries nothing. In the game the remains are a new object made from the debris list
   as it breaks (FUN_00157260), and the broken one is taken out of the world when its countdown ends
