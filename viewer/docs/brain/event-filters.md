@@ -47,6 +47,7 @@ themselves messages, so each place that hands one an event also relays it (`alar
 | EVT_USER1 69, EVT_USER9 77, EVT_RETURN_HOME 31, event 93 and the like | an entry's spawn-events (`alarm::spawn`), the hide's post ([hide.md](hide.md)) |
 | EVT_DAMAGED 13, then EVT_DAMAGE_LIGHT 14 / HEAVY 15 or EVT_DAMAGED_NO_ENEMIES 30, EVT_USER2 70 | a hit that didn't kill (`enemies::damaged`); a lethal hit, a frozen brain and a controlled character post none |
 | EVT_SHOT_AT 24 | a near miss (`brain::attacked`) |
+| EVT_TURRET 95 | a hostile turret within 50 m with its ray clear, posted at the first step with none queued (`turret_contacts::sense`; the game posts it again at every step the record isn't the heap's front, see "Not done"; FUN_000435f0 -> FUN_0004dff0, #568; [play/turrets.md](../play/turrets.md) Turrets 8) |
 | EVT_FIRST_ENEMY_KNOWN 88 | the contact identified (`brain::first_known`, [alert.md](alert.md)) |
 | EVT_ENEMY_SEEN 4 | a brain's target pick posting it (`brain::pick`, FUN_0004a860 at 0x4aadd: a target with no EVT_ENEMY_SEEN about it queued, at its first pick and at each one after a give-up or a switch; #547); for a character without a brain of the demo's (the squad's AI), the frame it gets a target (`ai_events`, the stand-in) |
 | EVT_HEALTH_PCT_75 / 50 / 25 (57 / 56 / 55) | a character's health falling under 75, 50 or 25 percent (`HEALTH_EVENTS`, [hints.md](../hints.md)) |
@@ -64,7 +65,8 @@ by their modules and not relayed.
   listens to three mutants and always reads the Molotov Mutant h_14b9e823's brain.
 * **The brain's queue** is the game's one heap (brain+0x404). The demo keeps it in pieces, which `event_filter::heap`
   gathers: the calls queued and the events delivered and waiting to join them (`alarm::held`), the damage events waiting for
-  their reaction (`enemies::held`) and the summary of the rest (`alarm::rest`, kept by `think`: the base goal's EVT_BASE 3 at
+  their reaction (`enemies::held`), EVT_TURRET 95 at its entry's priority (18.5) while it is queued or its ATTACK_GUARD runs
+  (`turret_contacts::held`, #568) and the summary of the rest (`alarm::rest`, kept by `think`: the base goal's EVT_BASE 3 at
   1, the fight's EVT_ENEMY_SEEN 4 at 18, a walk home's EVT_RETURN_HOME 31 at 1.5, PATH_TOWARD_HOME's EVT_PAST_HOME_AREA 84 at
   20.19, GOAL_ALERT's EVT_FIRST_ENEMY_KNOWN 88). Its front is the highest priority among them. The snapshot is taken with the
   event itself in it (the game relays before it queues: the event's priority is P2, so M is the same either way).
@@ -238,8 +240,69 @@ BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8 BF_TRIGGER_FIRE=h_
   `a_scripted_goal_on_enemy_seen_ends_when_a_contact_comes` fails when `script_step` doesn't note the heap (checked), and
   `the_heap_is_noted_at_the_head_of_every_step` covers `note_heap` itself, a follower's contacts.
 
+### Verified (#568): EVT_TURRET reaches the scripts
+
+(`BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, 15 fps captures and the logs, against main's exe b6784f7 (the one before #566's
+fire sound, which the muted runs don't show) with the same hooks; no footage: the rule is the code's, 0x3dce0's head relays every message and the queue holds the 18.5.)
+
+* **What changed**: `turret_contacts::sense` relays the post (`alarm::relay`) and `event_filter::heap` holds EVT_TURRET
+  (`turret_contacts::held`) while it is queued or ATTACK_GUARD on the turret runs. The unit test
+  `play_turret_contacts.rs` `the_post_is_relayed_and_held_in_the_heap` (a priority table of its own: 95 at 18.5, 4 at 18, 3 at 1):
+  one relay at the post and none while the event is queued, the heap's front 18.5 while it is queued and while the goal runs, no
+  entry for 95 in the table: none held, back to EVT_BASE's 1 when the turret is gone.
+* **The campaign's levels barely meet it**: an enemy gets EVT_TURRET only from a turret hostile to it, and e05's and e16's are
+  on its side until the player reprograms or takes them (Turrets 4, 8). e05's characters with a filtered trigger are the
+  spawn-triggers' copies the triggers list, so the staging fires the spawn-triggers by hand.
+* **The recipe** (e05, the turret put on the squad's side at 1.5 s, the copies of the ten spawn-triggers h_eca0e5d7, h_f7a9b46d,
+  h_1cb0fb4a, h_07b9aaf0, h_1c9db7ab, h_159a873d, h_0b193cfd, h_17f1879f, h_e43cd58b and h_f632b4a7 made at 1 s, 240 frames; the
+  log names h_1cb0fb4a, h_07b9aaf0 and h_0b193cfd trigger_spawn147, 161 and 162, so the hand-fired run that produced the
+  numbers below named those three twice, which changes nothing):
+
+```sh
+BF_MAP=e05 BF_CHARACTER=tex BF_NO_SQUAD=1 BF_TEST_HEALTH=99999 BF_TEST_GOTO=42.21,-66.90,42.21,-66.90,47.78   BF_TEST_TURRET_SIDE=1.5,h_e6c32f56,0 BF_TRIGGER_FIRE="h_eca0e5d7,0,1;h_f7a9b46d,0,1;h_1cb0fb4a,0,1;h_07b9aaf0,0,1;h_1c9db7ab,0,1;h_159a873d,0,1;h_0b193cfd,0,1;h_17f1879f,0,1;h_e43cd58b,0,1;h_f632b4a7,0,1"   BF_BRAIN_LOG=1 BF_TRIGGER_LOG=1 BF_HINT_LOG=1 BF_TURRET_LOG=1 BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none cargo run --bin bf_play
+```
+
+  The copies h_1a3ca3dd (trigger_spawn147's, 43.0 m from the turret) and h_1259998a (h_f632b4a7's, 40.5 m) take the turret and
+  post EVT_TURRET at 4.07 and 4.53 s; the logs say "AI event EVT_TURRET (95) about h_1a3ca3dd" at 4.13 s and about h_1259998a at
+  4.60 s (the frame after the post, as the other relays). **trigger_event398** (event 4, h_08267484, first object the copy of
+  trigger_spawn147) hears the first at 4.20 s: "P1 18 of EVT_ENEMY_SEEN (4), P2 18.5 of EVT_TURRET (95), F 18.5, M 18.5": it
+  passes, its EVENT_MATCH starts the music ferix_action2 and its router's USER_SIGNAL3 disables six more triggers. Main's exe hears
+  nothing (no relay, no 95 in the heap). The two runs' logs differ in nothing else, and against main at c8f994c 0 of 240 pictures
+  differ, the state by entity ids only. (Against b6784f7, before #566, 30 pictures differ from picture 142 and the turret dies at
+  9.53 s against 9.93 s: that is #566's fire sounds drawing on the shared random stream, as b6784f7 against c8f994c alone shows the
+  same, not this change.) The first staging of Turrets 8
+  (the two Red Hand brains h_0319f0f0 and h_f314cb63 taking the turret at 13.53 and 13.60 s, `BF_TEST_TURRET_SIDE=1,h_e6c32f56,0`,
+  450 frames) differs by two log lines, their relays, and in no picture or state: the trigger listening to them (event449,
+  event-id 4, no filter) matches on the id alone, so 95 doesn't reach it.
+* **Unchanged against main's exe** (`tools/capture_diff.py frames` and `state`, `BF_STATE_LOG=1`): Turrets 8's enemies staging above
+  (450 frames: 0 differ, the state by entity ids only), e05 at its start (`BF_TEST_FIRE=1`, 150), the tutorial
+  (`BF_TEST_GOTO=-15.6,-87.4,-60,-75`, 300), e34 (`BF_TEST_GOTO=-53.56,30.81,-50.69,36.29 BF_TEST_FIRE=1`, 200) and sdm_e34
+  (`BF_AUTOPILOT=1`, 300): 0 pictures differ in each, the state lines by entity ids only.
+* **Not found**: a filtered e05 trigger that hears 95 *and* is refused by the heap's 18.5 (a P1 over 18.5 on e05's characters), so the
+  heap's part beside the relay is covered by the test. On e16 P1 is 9.5, so a 95 relay (P2 18.5) from any of its four listened
+  enemies passes it.
+* **e16, staged by the tester** (a guard, a copy of h_190c01e3, beside the reprogrammed turret with the player far away, so the
+  turret is its first event):
+
+```sh
+BF_MAP=e16 BF_CHARACTER=hawk BF_NO_SQUAD=1 BF_TEST_HEALTH=99999 BF_TEST_GOTO=-110,-200,-110,-200 BF_TEST_TURRET_SIDE=1.5,h_efc41fc0,0   BF_TRIGGER_FIRE="h_190c01e3,0,1;h_fe90f0e5,0,1;h_e599a15f,0,1;h_f1c49310,0,1" BF_TEST_PUT=9,h_073fb21a,112,-150,90   BF_BRAIN_LOG=1 BF_TRIGGER_LOG=1 BF_HINT_LOG=1 BF_TURRET_LOG=1 BF_CAPTURE_FRAMES=450
+```
+
+  The guard takes the turret at 20.67 s (18.75 m), the relay is at 20.73 s, and h_f6e33490 (event 20) hears 95 at 20.80 s ("P1
+  9.5 of EVT 20, P2 18.5 of EVT_TURRET (95)") and passes. That starts the dialog dxen_bratton_e16005 and two 5 s timers, whose router
+  h_19d548ab at 25.80 s plays dxen_bratton_e16003, scores trigger_score490 (+2400) and spawns Gunthar Ghent. On main the trigger
+  refuses the guard's damage and health events and none of this happens. In ordinary play the same trigger already passes on a guard's
+  first EVT_ENEMY_SEEN, so the turret only brings the alert forward when it is a guard's first event. This is the code's reading,
+  with no take.
+
 ### Not done
 
+* **EVT_TURRET is relayed once per queued record, where the game posts it again at some steps.** While the 95 record isn't the
+  heap's front, FUN_000161b0 finds none queued at the next sense step and the game posts (and relays) it again every step: the
+  decay's second pass (FUN_0001b4b0) sets FLT_MAX on every 86.86 one-shot record but the front one, so a record behind a higher
+  one is removed at once. That is the case under GOAL_ALERT, PATH_TOWARD_HOME, HIDE, a throw, a dodge, a hit reaction, an
+  ai-trigger's push or a second turret. The demo's `TurretSense::queued` keeps the record and relays once. A trigger that hears
+  every relay (e05's trigger_event398 before trigger_spawn147 has spawned, say) would hear 95 at each of those steps in the game.
 * **The queue's pieces.** The throw's posts, the fallback's EVT_TGT_TOO_CLOSE and the cover goal's events aren't in `Heap`
   (nor relayed); a record whose event has no entry (the game queues it at 1e-7, FUN_0003dbb0) isn't in it either. Only the
   mode-0 personality table is read (FUN_0003a990 reads the brain's current mode's).

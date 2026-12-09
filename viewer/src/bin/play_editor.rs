@@ -537,6 +537,37 @@ fn to_edit(mut commands: Commands, mut editor: ResMut<Editor>, mut tools: ResMut
     }
 }
 
+/// A fresh squad for the map, the way F5 makes one (`to_play`) and the campaign respawn does (#615,
+/// play_testsquad.rs `respawn`): its leader the character `leader`, at the place asked for
+/// (`player_at`, the others round them, `squad_around`) or at the map's start (`player_at_start`,
+/// `squad_at_start`), each dressed from the level's squad spawns (`SquadSpawns`: who comes, their
+/// loadout and `<ai>`, the names its triggers know), its slots as the map's squad roster has them
+/// (play_testsquad.rs `Roster`). The clock and the help panel are `old`'s, the controlled
+/// character's before. The squad only: the NPCs stay with the caller.
+pub(super) fn fresh_squad(leader: usize, spot: Option<(Vec3, f32)>, deathmatch: bool, spawns: Option<&super::triggers::SquadSpawns>,
+                          roster: Option<&super::testsquad::Roster>, old: &Player) -> (Player, Squad) {
+    // (the level's squad spawns, play_triggers.rs: who comes and the names its triggers know)
+    let none = super::triggers::SquadSpawns::default();
+    let spawns = spawns.unwrap_or(&none);
+    let (mut p, mut members) = match spot {
+        Some((at, yaw)) => {
+            let mut p = super::player_at(leader, at, yaw);
+            if let Some(s) = spawns.of(leader) {
+                s.dress(&mut p);
+            }
+            (p, super::squad_around(leader, Some((at, yaw)), deathmatch, spawns))
+        }
+        None => (super::player_at_start(leader, spawns), super::squad_at_start(leader, deathmatch, spawns)),
+    };
+    p.sim_time = old.sim_time;
+    // (its slots as the roster has them: who's in them and their types, the leader's too)
+    if let Some(r) = roster {
+        super::testsquad::apply(r, &mut p, &mut members, deathmatch);
+    }
+    p.show_help = old.show_help;
+    (p, members)
+}
+
 /// Into play (F5 in edit mode, BF_TEST_PLAY): a fresh squad, its leader the character who last
 /// led, at the place asked for (`player_at`, the others round them, `squad_around`) or at the
 /// map's start (`player_at_start`, `squad_at_start`), its slots as the map's squad roster has
@@ -555,26 +586,7 @@ fn to_play(mut commands: Commands, mut editor: ResMut<Editor>, mut tools: ResMut
     tools.panel = Panel::None;
     tools.edit = false;
     tools.pointer = None;
-    let leader = player.character;
-    // (the level's squad spawns, play_triggers.rs: who comes and the names its triggers know)
-    let none = super::triggers::SquadSpawns::default();
-    let spawns = spawns.as_deref().unwrap_or(&none);
-    let (mut p, mut members) = match spot {
-        Some((at, yaw)) => {
-            let mut p = super::player_at(leader, at, yaw);
-            if let Some(s) = spawns.of(leader) {
-                s.dress(&mut p);
-            }
-            (p, super::squad_around(leader, Some((at, yaw)), mode.deathmatch, spawns))
-        }
-        None => (super::player_at_start(leader, spawns), super::squad_at_start(leader, mode.deathmatch, spawns)),
-    };
-    p.sim_time = player.sim_time;
-    // (its slots as the roster has them: who's in them and their types, the leader's too)
-    if let Some(r) = roster.as_deref() {
-        super::testsquad::apply(r, &mut p, &mut members, mode.deathmatch);
-    }
-    p.show_help = player.show_help;
+    let (p, mut members) = fresh_squad(player.character, spot, mode.deathmatch, spawns.as_deref(), roster.as_deref(), &player);
     let (fresh, npcs) = (members.0.len(), squad.0.len());
     members.0.append(&mut squad.0);
     *squad = members;

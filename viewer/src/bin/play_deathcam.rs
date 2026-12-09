@@ -15,7 +15,8 @@
 //! With nobody left to hand over to (the whole squad down, #41, or a lone character in deathmatch
 //! or on the test map) the camera is the same orbit and goes on: through the squad-dead
 //! countdown and the end fade to the end camera in a mission (play_mission.rs), or to the test map's
-//! respawn (play_testsquad.rs). The game starts it for every death of a character with a follow
+//! respawn (play_testsquad.rs; also a campaign mission in a test session, the map editor's, #615,
+//! where the squad's death doesn't end the level). The game starts it for every death of a character with a follow
 //! camera, whoever is left (FUN_00112830 at 0x112994-0x1129a9 asks for it with no test of the squad).
 //!
 //! `BF_DEATHCAM_LOG=1` prints a line a frame while the controlled character is dead (see `log`);

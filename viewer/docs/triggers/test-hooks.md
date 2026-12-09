@@ -19,9 +19,10 @@
 * `BF_TEST_NO_HOSTILES=1` (#318): a spawn-trigger makes no character of another side than the
   player's (logged with `BF_TRIGGER_LOG` as "would spawn"): a campaign level with the squad
   alone, as the #33 takes' snapshot had e34 (every spawn-trigger disarmed, every enemy killed;
-  todo/33-squad-commands notes.md). The squad's own spawns and the pickups' still come. With
-  `BF_TRIGGER_FIRE=trigger_letterbox204,12,0.05` e34's opening letterbox goes too
-  ([squad.md](../squad/command-modes.md), **Squad commands**).
+  todo/33-squad-commands notes.md). The squad's own spawns and the pickups' still come. e34's opening
+  letterbox is shown only when the opening plays: `BF_TEST_GOTO` or `BF_SCRIPT` keep it out since #571
+  (`BF_TRIGGER_FIRE=trigger_letterbox204,12,0.05` lifted it before, and does nothing now;
+  [squad.md](../squad/command-modes.md), **Squad commands**).
 * The game flags, the cash and the objectives menu have their own (`BF_FLAG_LOG`,
   `BF_FLAG_SET`, `BF_CASH_LOG`, `BF_TEST_OBJECTIVES`): [campaign.md](../campaign.md). The
   cutscenes' (`BF_SCRIPT`, `BF_SCRIPT_LOG`): [cutscenes.md](../cutscenes.md).

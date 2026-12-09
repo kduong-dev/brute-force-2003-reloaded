@@ -504,8 +504,8 @@ fn find<'a>(units: &[&'a Player], who: Option<Who>) -> Option<&'a Player> {
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn drive(mut commands: Commands, time: Res<Time>, turrets: Res<Turrets>, settings: Res<AiSettings>, mut game: ResMut<GameData>,
          mut ale: Option<ResMut<bf_viewer::ale_fx::AleAssets>>, (mut images, mut materials): (ResMut<Assets<Image>>, ResMut<Assets<StandardMaterial>>),
-         (mut chance, mut bolt_state): (ResMut<GameRandom>, ResMut<BoltState>), mut player: ResMut<Player>, squad: Res<Squad>,
-         mut list: Query<(Entity, &Turret, &TurretHinges, &Transform, &mut TurretAim, &mut TurretAi, &mut TurretWeapon, &Children)>,
+         (mut chance, mut bolt_state, mut voices): (ResMut<GameRandom>, ResMut<BoltState>, ResMut<weapon_voice::WeaponVoices>), mut player: ResMut<Player>,
+         squad: Res<Squad>, mut list: Query<(Entity, &Turret, &TurretHinges, &Transform, &mut TurretAim, &mut TurretAi, &mut TurretWeapon, &Children)>,
          parts: Query<&ModelPart>, mut places: Local<HashMap<Who, Vec3>>) {
     let dt = frame_dt(&time);
     if paused() || dt <= 0.0 || list.is_empty() {
@@ -546,7 +546,7 @@ fn drive(mut commands: Commands, time: Res<Time>, turrets: Res<Turrets>, setting
             let mode = Mode { scoped: false, owner: None, human: false };
             turret_gun::fire_frames(&mut ai.gun, def, mode, at, dt, now, (t, *hinges, tr), &turrets, &part,
                                     (&mut commands, &mut game.0, ale.as_deref_mut(), &mut images, &mut materials, &mut chance, &mut bolt_state),
-                                    &mut player, log);
+                                    &mut player, &mut voices, log);
             // (the accuracy's cap while nobody holds the weapon, and the record a take-over reads)
             ai.gun.hold_accuracy(w.cap);
             ai.gun.keep(&mut w, now);

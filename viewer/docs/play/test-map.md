@@ -78,7 +78,9 @@ straight into play: no loading screen, intro or menu (`src/bin/play_testmap.rs`)
 * **Dying alone respawns** (#302, the demo's rule for the test map, not the game's): with nobody
   to hand over to, 4 s after the death (the death camera's time to its hand-over) the player
   comes back where it stood, a fresh one of its type, its view and the squad's inventory kept.
-  Only on the test map's floor, not on a level a test session loads ([testtools.md](../testtools/the-squad.md),
+  On the test map's floor the player alone; on a campaign mission a test session loads (the map
+  editor's, #615) the whole squad dead brings a fresh squad back at the level's start, as F5 makes
+  one ([editor.md](../editor.md)); a deathmatch level keeps its own rules ([testtools.md](../testtools/the-squad.md),
   "The squad").
 * **The controls panel**, which the main game no longer shows: the keys (the tools' too) and
   the debug line (character, state, clip, surface, weapon), top left under the health bars. It

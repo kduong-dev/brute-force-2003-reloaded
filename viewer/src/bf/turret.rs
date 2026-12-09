@@ -19,6 +19,16 @@ use super::hash::h;
 /// tests, 0xbf6e2; the turret object's vtable 0x394548).
 pub const OBJECT_TURRET: i64 = 29;
 
+/// The object type of the static base the levels stand the human turret on (#614): a `game-object`
+/// of object-type 2 (static geometry), mesh h_1b0b40ec (3.8 m), 40 hit points, EXPLOSION x10, no
+/// debris. e05, e16, m03_b and m08_b place one at the exact transform (position and height) of each
+/// of their human turrets (h_13e090b2, m03_b's h_fb6e2a46): 1 + 1 + 2 + 4 pairs in the four levels'
+/// files (decompiled/xml/<level>/levels-<level>.xml: e05's is the game-object named h_06bc85b3 at
+/// 42.20804 50.76033 -58.8993 and the turret-object h_e6c32f56 at the same transform). The Shrike
+/// turrets (m09, m14) have none. The turret's own blast (its debris list's h_fbb764a6, 80 EXPLOSION
+/// within 3 m) kills it, and it stays (no debris list).
+pub const HUMAN_TURRET_STAND: u32 = 0x1B0B_40EC;
+
 /// A level's turret placement element (`<turret-object h_ff8051ee=T name ..>`; its item
 /// attributes, `item-alignment` among them, through the item object's handler 0x14a0a0).
 pub const H_TURRET_OBJECT: u32 = h("turret-object");

@@ -90,7 +90,8 @@ prop that goes off on its own. The leads and the takes are `todo/82-thermo-grena
 Checked (`BF_GRENADE_LOG=1 BF_COMBAT_LOG=1`): on m09_b (`-- --test BF_MAP=m09_b BF_CHARACTER=3
 BF_TEST_INV=Thermo:3 BF_TEST_GRENADE_TYPE=Thermo BF_TEST_THROW=2.0,0.1`; m09_b starts in a
 letterbox that hides the HUD: `BF_TRIGGER_FIRE=trigger_letterbox468,USER_SIGNAL1,0.05` lifts it,
-the tester's) the press at 2.0 s drops the count 3 -> 2, the clip lets it go at 2.53 s, it's down
+the tester's; with `BF_TEST_GOTO` or `BF_SCRIPT` the level's start letterbox stays out since #571, and
+the signal does nothing) the press at 2.0 s drops the count 3 -> 2, the clip lets it go at 2.53 s, it's down
 0.6 m from Tex at 2.93 s and goes off at 18.00 s (15.07 s, a 15 fps step), Tex 1.1 m from it taking
 his share (14.7). On the test map with m09_b's data
 (`BF_TESTMAP_LEVELS=mp_common,mp1,mp2,mp3,mp4,mp6,mp7,mp8,m02_a,m09_a,sdm_e34,m09_b`, the same
