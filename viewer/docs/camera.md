@@ -186,6 +186,17 @@ dropship (its drawn hull up to 2 m outside it) and m08_b's tree, object 326 (its
   (FUN_00116340: |its depth / the followed one's|; `body_alpha`) [code only: take06 is too faint
   to measure]. The demo does it for the squad's four, whose bodies are made ready for fades; an
   NPC or enemy there is drawn whole.
+* **Only through a follow camera** (#424). FUN_00116480 draws a character at its own camera's alpha (cover
+  fade) only through the camera it owns (`ctx+0x8c == char+0x179`); through any other camera it calls
+  FUN_00116340, whose first test is that camera's kind (`+0x54`) being 1, the follow camera's (a script,
+  path or level camera is another kind), and which gives 1 when it isn't. So while a cutscene's camera is
+  the picture (`Cutscenes::camera_shown`) no body fades by the camera at all, neither the depth fade of a
+  squadmate the path camera passes nor the followed character's cover fade: `body_alpha`'s `follow_view` is
+  false and it gives 1 (play_stealth.rs `fade_bodies` passes it). Before, e34's opening path camera made
+  Brutus and Hawk see-through (script time 15.4-16.8 s) where take01 (v 23.7-24.6) keeps them solid, and
+  m09_a's startup made the far squad faint. Skills' own opacity (Hawk's stealth) is untouched.
+  Not modelled: the free camera, the map editor's flight and a turret's camera still fade as the follow
+  camera does (the demo's own views; a turret's camera is a follow camera on another target).
 
 ## First person (#268, #465, demo-own)
 
