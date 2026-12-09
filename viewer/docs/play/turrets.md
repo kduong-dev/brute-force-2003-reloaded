@@ -1851,10 +1851,18 @@ What differs from the game, the demo's own:
   FUN_00022bc0 through vtable +0xac (0x158ca0); how far the two differ isn't measured.
 * No take films a turret's contact made or lost but take24's two members: the numbers above are the code's.
 
-Not here: the wake beyond 50 m (FUN_00055390); EVT_DEBUG1 (93) about a turret; EVT_TURRET and the goal in the summary
-of the heap that the scripts' event filters read (`play_event_filter.rs` `Heap`, `play_brain.rs` `note_heap`: a scripted
-goal's exit test or an event-trigger's filter doesn't see the 18.5); a turret's own reply to being shot (its AI picks by
-distance alone).
+**EVT_TURRET reaches the level's scripts (#568).** The post goes through the brain's message handler like any event
+(FUN_000435f0 -> FUN_0004dff0 -> 0x3dce0), whose head relays it to the event-triggers listening to the character
+(0x3dd57-0x3dd80) before it is queued: `sense` calls `alarm::relay(m, EVT_TURRET)` at each post, so `BF_HINT_LOG=1` /
+`BF_TRIGGER_LOG=1` print "AI event EVT_TURRET (95) about <character>" and each filtered trigger's answer. And the event
+sits in the heap the filters read (`play_event_filter.rs` `Heap`, through `play_turret_contacts.rs` `held`) at its entry's
+priority, 18.5, while it is queued (which is while its ATTACK_GUARD runs: the goal's own event stays at the front), so an
+event-trigger on EVT_ENEMY_SEEN (4, P1 18) with h_08267484 hears 95 itself (P2 18.5, M >= P1) and a goal's exit test sees the
+18.5 at the front. A post the personality has no entry for is relayed too (the handler relays whatever it is given) and
+left out of the heap (the game queues it at 1e-7, the demo drops it). See brain/event-filters.md for the e05 run.
+
+Not here: the wake beyond 50 m (FUN_00055390); EVT_DEBUG1 (93) about a turret; a turret's own reply to being shot (its AI
+picks by distance alone).
 
 ### Turrets 9: m09's console turrets and e05's second panel (#481)
 
