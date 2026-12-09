@@ -12,33 +12,49 @@
 //! (play_turret_control.rs). **Every number here is invented** and says so; docs/play/vehicles.md lists them.
 //!
 //!  - **Where it hangs** (`pivot_of`): over the middle of the hummer's box, `OVER_ROOF` over the highest corner of the box round its
-//!    collision and its drawn model (`guard_box`) as the hummer stands now, tilted or not, and lowered under a ceiling nearer than
-//!    that (`under_ceiling`). There it is outside the hull, so the eye, on a boom that goes back and up from it, is outside it too
-//!    however far the wall test pulls the boom in. #554's placeholder hung it 1.5 m over the origin, inside the cab: the wall test,
-//!    which leaves the hummer's own collision out, pulled the boom in to its 0.4 m floor whenever its wedge met anything else, and
-//!    the eye was then inside the hull. What it met on mp8 was the fuel cans standing in `fv_hummer_0`'s bed (objects 304 and 305:
-//!    BF_CAMERA_LOG=2's "the wedge meets" lines, 1.7-1.9 m over the ground 2 m behind the origin, through the hard turn of the
-//!    PO's report; main's frames 25 to 28 show the hull's insides), so the wall test now leaves out what stands inside the hull as
-//!    well (`own_objects`, the objects play_driving.rs's body leaves out of its contacts).
+//!    collision and its drawn model (`guard_box`) as the hummer stands now, tilted or not. There it is outside the hull, so the eye,
+//!    on a boom that goes back and up from it, is outside it too however far the wall test pulls the boom in. #554's placeholder
+//!    hung it 1.5 m over the origin, inside the cab: the wall test, which leaves the hummer's own collision out, pulled the boom in
+//!    to its 0.4 m floor whenever its wedge met anything else, and the eye was then inside the hull. What it met on mp8 was the fuel
+//!    cans standing in `fv_hummer_0`'s bed (objects 304 and 305: BF_CAMERA_LOG=2's "the wedge meets" lines, 1.7-1.9 m over the
+//!    ground 2 m behind the origin, through the hard turn of the PO's report; main's frames 25 to 28 show the hull's insides), so
+//!    the wall test now leaves out what stands inside the hull as well (`own_objects`, the objects play_driving.rs's body leaves
+//!    out of its contacts).
+//!  - **Under a ceiling** (`hang_under`): the ceiling over the pivot is found straight up from the collision's top as the hummer
+//!    stands, tilted or not (`top_over`: its drawn top, the antenna's, can be through a roof the collision is under), and the pivot
+//!    hangs `CEILING_ROOM` under it, or halfway down to the collision's top when the room is less: the wanted pivot and the one the
+//!    rig's leash and dead zone leave, which is held there at once (`camera::ChaseRules::ceiling`; their lag left it in the roof of
+//!    mp8's sheds for up to half a second). Something nearer the collision's top than `SIGHT_ROOM` is one the hummer is jammed into,
+//!    and the view stays over it. Where the ceiling leaves the view no room over the middle (`ROOM_MIN`: a hummer jammed under a roof
+//!    or half through a wall) and its tail has the room, the view cuts to hang over the tail (`pivot_of`) until the middle has the
+//!    room again (`hangs_over_tail`).
 //!  - **The boom** `DISTANCE` straight back in the view's turn, the turn the chase's heading and `PITCH` down (looking at the pivot:
 //!    the hummer sits under the middle of the picture, the way ahead over it). The wall test is the follow camera's wedge with finer
-//!    steps (`STEPS`, eighths of the boom, where the game's goes 0.75, 0.5 then the floor) and the game's 0.4 m floor; a pull-in
-//!    is at once and the way out eased (`camera::follow_chase`).
+//!    steps (`STEPS`, eighths of the boom, where the game's goes 0.75, 0.5 then the floor) and the game's 0.4 m floor; a pull-in is
+//!    the game's ease, held so the eye is never past what the sight line from the pivot leaves (`sight_room`), and the way out eased
+//!    (`camera::follow_chase`).
 //!  - **The heading lags** (`lag_share`): the view's heading follows the hummer's by a first-order lag of `LAG` s, so a turn is
 //!    seen from outside it (12 to 14 degrees behind at full lock's 40 degrees a second); the pitch follows `SLOPE_FOLLOW` of the
 //!    hummer's slope along its front with the same lag, so a slope down lifts the eye off the ground behind it. Reversing, the
 //!    view stays behind the hummer's front.
 //!  - **The look-around**: the right stick (cubed, `STICK_TURN` at a full push) and the mouse swing the view off the chase's turn,
-//!    all the way round and from `PITCH_DOWN` to `PITCH_UP`; `LOOK_HOLD` s after they are let go the swing springs back (`LOOK_RETURN`).
-//!  - **Never in the hull** (`out_of_hull`): last, an eye inside the hull's box grown by `GUARD` is put out through its nearest
-//!    face (not its floor), whatever put it there: the blends below, a pivot lowered under a ceiling, a hummer on its side.
+//!    all the way round and from `PITCH_DOWN` to `PITCH_UP`; `LOOK_HOLD` s after they are let go the swing springs back
+//!    (`LOOK_RETURN`, at most `LOOK_RETURN_RATE`). Not while the Squad Command menu or its Move To cursor is up: the cursor is on the
+//!    view's centre ray (play_squad_menu.rs `find_point`), so the view stays where the player swung it until the menu goes.
+//!  - **Never in the hull** (`out_of_hull`): an eye the wall test left at its floor is kept in the pivot's sight (`in_sight`: the
+//!    floor is where the game's camera goes whatever stands there); then an eye inside the hull's box grown by `GUARD` is put out
+//!    through its nearest face (not its floor) that leaves it in the pivot's sight and under the ceiling, whatever put it there: the
+//!    blends below, a pivot held under a ceiling, a hummer on its side. Where no face will do and the eye isn't clear of the
+//!    collision (`clear_of`), the chase holds its last clear eye while the hull hasn't reached it (a hummer jammed under a roof at
+//!    both ends).
 //!  - **The hand-over**: the ride's first frame starts from the view the body's camera left and blends into the chase's over
 //!    `BLEND_IN` s; leaving it with the body set down beside the hummer (A, or a wreck with a door to come out of: `Session::to_body`)
 //!    blends from the ride's last view back into the body's follow camera over `BLEND_OUT` s (`blend_back`, which play.rs
 //!    `follow_camera` applies to what it writes). Each blend is a smooth step from the one place to the other with the turn
 //!    slerped, kept in sight of the pivot of the view it blends into (`in_sight`: the straight way between two views can pass
 //!    through a fence or a post neither stands behind) and guarded. A start more than `BLEND_REACH` from the view it blends into,
-//!    or out of that view's pivot's sight, cuts instead (BF_TEST_VEHICLE_ENTER into a hummer across the map's fences).
+//!    or out of that view's pivot's sight, cuts instead (BF_TEST_VEHICLE_ENTER into a hummer across the map's fences); the
+//!    hand-back stops if another character is controlled or the body's view jumps (`camera::CUT_DISTANCE`) before it is done.
 //!
 //! The view is the picture while a ride runs (play.rs `follow_camera` leaves the camera alone while the body is parked), not over
 //! a cutscene's camera, the test tools' free camera or the editor's flight; the sound system hears from its eye
@@ -59,9 +75,10 @@ use super::*;
 /// How far over the highest corner of the hummer's box the view's pivot is (m): **invented**. Enough that the eye, on a boom
 /// going back and up from it, clears the roof by more than `GUARD` until the look-around tilts the boom under level (`PITCH_UP`).
 const OVER_ROOF: f32 = 0.6;
-/// The boom (m): **invented**. From `OVER_ROOF` over a 2.27 m roof at `PITCH`, the eye is 9.8 m behind and 4.9 m over the
-/// hummer's middle: the whole hummer (5.85 m long) in the lower half of the follow camera's field of view, its rear bumper 24
-/// degrees under the middle of the picture (the field's half is 27.7).
+/// The boom (m): **invented**. From `OVER_ROOF` over the 2.89 m top of the box (`guard_box`: the drawn antenna's; the collision's is
+/// 2.27) at `PITCH`, the eye is 9.8 m behind the hummer's middle and 5.5 m over its wheels' ground: the whole hummer (5.93 m long)
+/// in the lower half of the follow camera's field of view, its rear bumper 27.2 degrees under the middle of the picture, half a
+/// degree inside the field's half (27.7).
 const DISTANCE: f32 = 10.0;
 /// The view's pitch behind a level hummer (radians, up positive): **invented**, 11.5 degrees down at the pivot.
 const PITCH: f32 = -0.2;
@@ -88,6 +105,10 @@ const SLOPE_FOLLOW: f32 = 0.5;
 const LOOK_HOLD: f32 = 0.6;
 /// The look-around's spring back (s): the time constant it returns to the chase's turn with once `LOOK_HOLD` has run: **invented**.
 const LOOK_RETURN: f32 = 0.3;
+/// How fast the look-around springs back at most (radians a second): **invented**. `LOOK_RETURN`'s return alone brings a wide swing
+/// back at hundreds of degrees a second (a half turn starts at 600: the review's "snappy", about 500 measured); held to this, a half
+/// turn comes back steadily, most of the way (all but 5%) in about 1.3 s, and one of under a radian as before.
+const LOOK_RETURN_RATE: f32 = 3.0;
 /// A look-around this close to none (radians) is none.
 const LOOK_REST: f32 = 1e-3;
 /// The wall test's steps (shares of the boom tried in turn where the world meets the wedge): **invented**, eighths, so a wall
@@ -105,9 +126,26 @@ const BLEND_OUT: f32 = 0.5;
 /// Two views further apart than this (m) cut instead of blending: **invented**. The prompt's reach (2.5 m from the hull) leaves the
 /// body's camera at most about 20 m from the chase's; BF_TEST_VEHICLE_ENTER from across a map cuts.
 const BLEND_REACH: f32 = 25.0;
-/// How much room a blend's eye keeps from what stands between it and the pivot it is seen from (m, `sight_cone`): **invented**, the
-/// near plane's 0.1 and as much again.
+/// How much room the eye keeps from what stands between it and the pivot it is seen from (m, `sight_cone`): **invented**, the near
+/// plane's 0.1 and as much again. Also the half width of the probe that finds a ceiling (`probe`) and how far over the collision's top
+/// it starts (`hang_under`).
 const SIGHT_ROOM: f32 = 0.2;
+/// How far under a ceiling the pivot hangs at most (m, `hang_under`): **invented**. The wall test's floor (`FLOOR`) leaves the eye
+/// at most 0.4 m from the pivot, up to 0.37 m over it at the look-around's steepest (`PITCH_DOWN`), so under a flat ceiling the eye
+/// stays `SIGHT_ROOM` under it whatever the boom's pitch.
+const CEILING_ROOM: f32 = 0.6;
+/// The searches' precision (m): `clear_up_to` halves its range down to this: **invented**.
+const SEARCH_TO: f32 = 0.02;
+/// The room the view needs between the collision's top and a ceiling over the hummer's middle to hang there (m, `Hang::room`): the
+/// guard's and the sight line's (`GUARD` + `SIGHT_ROOM`), an eye clear of the hull and that far under the ceiling. With less (the
+/// hummer jammed under a roof or a beam, or against a wall the probe meets beside it), the view hangs over its tail instead
+/// (`pivot_of`) where that has the room: mp8's `fv_hummer_0` put half through shed B's back wall (BF_TEST_MOVE_OBJECT), which the
+/// driving pushed back into the wall's top and reared into the roof, the middle's room 0.2 m (the probe meeting the wall where it
+/// starts) for 0.73 s, its tail out under the sky.
+const ROOM_MIN: f32 = GUARD + SIGHT_ROOM;
+/// How much more room than `ROOM_MIN` the middle needs for the view to come back there from the tail (m): **invented**, so a room
+/// wavering about `ROOM_MIN` doesn't cut the view to and fro.
+const ROOM_SLACK: f32 = 0.25;
 /// BF_CAMERA_LOG's line every this often (s): the follow camera's 20 Hz (play_camera.rs `LOG_EVERY`).
 const LOG_EVERY: f32 = 0.05;
 
@@ -129,8 +167,15 @@ pub(super) struct Chase {
     /// the blend in: the view the body's camera left, and how long it has run (s); None once it is done, or for a cut
     from: Option<(Vec3, Quat)>,
     blend: f32,
-    /// the view last written (the hand-back's start, `blend_back`)
+    /// the view last written (the hand-back's start, `blend_back`), and the highest the guard could put the eye that frame (world y:
+    /// `VIEW_NEAR` under the ceiling over the pivot, `hang_under`; infinite under none)
     last: Option<(Vec3, Quat)>,
+    top: f32,
+    /// the chase's last eye clear of the hull (`clear_of`), which it holds while the guard can't put its eye clear and the hull hasn't
+    /// reached it
+    clear: Option<Vec3>,
+    /// the view hangs over the hummer's tail (`ROOM_MIN`, `hangs_over_tail`), not its middle
+    tail: bool,
     /// the first frame has been placed
     placed: bool,
     /// BF_CAMERA_LOG's next line (sim time)
@@ -140,18 +185,23 @@ pub(super) struct Chase {
 impl Default for Chase {
     fn default() -> Self {
         Chase { rig: camera::Rig::default(), heading: 0.0, slope: 0.0, look: Vec2::ZERO, still: 0.0, own: vec![], from: None, blend: 0.0, last: None,
-                placed: false, log_at: 0.0 }
+                top: f32::INFINITY, clear: None, tail: false, placed: false, log_at: 0.0 }
     }
 }
 
 /// The hand-back's blend (`blend_back`): the ride's last view, how long the blend has run (s), the hummer left (its box is
-/// guarded through the blend, as the ride's view was) and the objects the ride's wall test left out (`Chase::own`), which the
-/// blend's sight line leaves out too.
+/// guarded through the blend, as the ride's view was, under the ceiling the ride's last frame found over it: `top`, the highest
+/// the guard puts the eye, world y) and the objects the ride's wall test left out (`Chase::own`), which the blend's sight line
+/// leaves out too; the character the ride set down (`Player::who`) and where the body's view was last frame, the blend's own end:
+/// another character controlled, or a jump of that view, ends it.
 struct Back {
     from: (Vec3, Quat),
     t: f32,
     vehicle: Vehicle,
+    top: f32,
     own: Vec<u32>,
+    who: Who,
+    seen: Option<Vec3>,
 }
 
 /// The hand-back running (see `Back`): set by `place_view` on the frame a ride is left with the body set down beside the hummer,
@@ -193,39 +243,154 @@ fn corners(place: Mat4, b: Hull) -> [Vec3; 8] {
                                                              if k & 4 == 0 { b.lo.z } else { b.hi.z })))
 }
 
-/// The point the view hangs from over a hummer at `place` with box `b` (`guard_box`): over the middle of the box, `OVER_ROOF` over
-/// its highest corner as it stands now (a tilted hummer's corner rises, and the pivot with it).
-fn pivot_of(place: Mat4, b: Hull) -> Vec3 {
+/// The point the view hangs from over a hummer at `place` with box `b` (`guard_box`): over the middle of the box, or of its back face
+/// for `tail` (`ROOM_MIN`), `OVER_ROOF` over its highest corner as it stands now (a tilted hummer's corner rises, and the pivot with
+/// it).
+fn pivot_of(place: Mat4, b: Hull, tail: bool) -> Vec3 {
     let top = corners(place, b).iter().map(|c| c.y).fold(f32::MIN, f32::max);
-    let mid = place.transform_point3((b.lo + b.hi) * 0.5);
-    Vec3::new(mid.x, top + OVER_ROOF, mid.z)
+    let mid = (b.lo + b.hi) * 0.5;
+    let over = place.transform_point3(if tail { Vec3::new(mid.x, mid.y, b.hi.z) } else { mid });
+    Vec3::new(over.x, top + OVER_ROOF, over.z)
 }
 
-/// `pivot` lowered under a ceiling nearer the roof: the follow camera's wedge (`camera::wall_test_in`, with the objects `own` left
-/// out) straight up from the top of box `b` at the pivot's x and z to the pivot, which comes down to the room it leaves.
-fn under_ceiling(pivot: Vec3, place: Mat4, b: Hull, own: &[u32]) -> Vec3 {
-    let roof = place.transform_point3(Vec3::new((b.lo.x + b.hi.x) * 0.5, b.hi.y, (b.lo.z + b.hi.z) * 0.5)).y;
-    let rise = pivot.y - roof;
-    if rise <= 0.0 {
-        return pivot;
+/// The largest `s` in 0..=`d` at which `shape(s)` meets none of `tris` (`world::convex_meet`, the follow camera's test): `d` when that
+/// is clear, 0 when even `shape(0)` meets one, else found by halving to within `SEARCH_TO`. The `s` it gives is always clear; for
+/// shapes that grow with `s` (`probe`) it is the largest, for ones that nearly do (`sight_cone`) one close to it.
+fn clear_up_to<const N: usize>(tris: &[[Vec3; 3]], d: f32, shape: impl Fn(f32) -> [Vec3; N]) -> f32 {
+    let meets = |s: f32| {
+        let h = shape(s);
+        tris.iter().any(|t| world::convex_meet(&h, t))
+    };
+    if !meets(d) {
+        return d;
     }
-    let (room, _) = camera::wall_test_in(Vec3::new(pivot.x, roof, pivot.z), Vec3::Y, rise, own, &STEPS, 0.0);
-    Vec3::new(pivot.x, roof + room.clamp(0.0, rise), pivot.z)
+    if meets(0.0) {
+        return 0.0;
+    }
+    let (mut clear, mut met) = (0.0, d);
+    while met - clear > SEARCH_TO {
+        let mid = (clear + met) * 0.5;
+        if meets(mid) {
+            met = mid;
+        } else {
+            clear = mid;
+        }
+    }
+    clear
 }
 
-/// The eye `at` kept out of a hummer at `place` with box `b` grown by `GUARD`: one inside is put out through the nearest face of the
-/// grown box (its top, its sides or its ends; not its floor, under which the ground is). The eye and how far it was moved (0: it was
-/// out).
-fn out_of_hull(at: Vec3, place: Mat4, b: Hull) -> (Vec3, f32) {
+/// The probe that finds a ceiling (`hang_under`): the upright square prism `SIGHT_ROOM` either way round the line from `from` up
+/// `h`.
+fn probe(from: Vec3, h: f32) -> [Vec3; 8] {
+    std::array::from_fn(|k| {
+        let r = |bit: usize| if k & bit == 0 { -SIGHT_ROOM } else { SIGHT_ROOM };
+        from + Vec3::new(r(1), if k & 4 == 0 { 0.0 } else { h }, r(2))
+    })
+}
+
+/// The height (world y) of the first of `tris` the probe (`probe`) meets going up from `from`, within `rise` over it.
+fn ceiling_among(tris: &[[Vec3; 3]], from: Vec3, rise: f32) -> Option<f32> {
+    if tris.is_empty() || rise <= 0.0 {
+        return None;
+    }
+    let room = clear_up_to(tris, rise, |h| probe(from, h));
+    (room < rise).then_some(from.y + room)
+}
+
+/// Where the upright line through `at` (world, inside box `b` of a hummer at `place`) leaves the box going up (world y): the box's top
+/// over that point as the hummer stands now, a tilted box's sloping top (or a flank, on a hummer lying on its side).
+fn top_over(place: Mat4, b: Hull, at: Vec3) -> f32 {
     let (scale, rot, origin) = place.to_scale_rotation_translation();
+    let (o, up) = (rot.inverse() * (at - origin), rot.inverse() * Vec3::Y);
+    let (lo, hi) = (b.lo * scale, b.hi * scale);
+    let t = (0..3).filter(|&i| up[i].abs() > 1e-6).map(|i| ((if up[i] > 0.0 { hi[i] } else { lo[i] }) - o[i]) / up[i]).fold(f32::INFINITY, f32::min);
+    at.y + if t.is_finite() { t.max(0.0) } else { 0.0 }
+}
+
+/// Where the view hangs over a hummer (`hang_under`).
+struct Hang {
+    /// the pivot (`pivot_of`), held under the ceiling
+    pivot: Vec3,
+    /// the highest the rig may hang it this frame (world y, `camera::ChaseRules::ceiling`; infinite under none)
+    cap: f32,
+    /// the ceiling over it (world y), if there is one
+    ceiling: Option<f32>,
+    /// how far that ceiling is over the collision's top there (m; infinite under none): the room `ROOM_MIN` asks for
+    room: f32,
+}
+
+/// Where the view hangs over a hummer at `place` with collision `hull` and box `b` (`guard_box`), over its middle or its tail
+/// (`pivot_of`), the objects `own` left out of the world. The ceiling is the first thing the probe meets (`probe`, `ceiling_among`,
+/// against the follow camera's world: `Arena::hull_triangles_except_all`) going straight up over the pivot from `SIGHT_ROOM` over the
+/// collision's top there, as the hummer stands, tilted or not (over the middle, `top_over`: its drawn top, the antenna's 2.89 m, can
+/// be through a roof the collision's 2.27 m is under; over the tail, its back face's highest corner), to `CEILING_ROOM` over the
+/// pivot. The pivot hangs `CEILING_ROOM` under it, or halfway between it and the collision's top when that leaves less, so it is never
+/// in the hull nor in the ceiling. What is nearer the collision's top than `SIGHT_ROOM` isn't a ceiling the view could be under: the
+/// hummer is jammed into it (BF_TEST_MOVE_OBJECT put mp8's `fv_hummer_0` through a shelf of shed B, 0.08 m over its top), and the view
+/// hangs over it; a wall the probe meets where it starts leaves no room (`ROOM_MIN`).
+fn hang_under(place: Mat4, hull: Hull, b: Hull, tail: bool, own: &[u32]) -> Hang {
+    let pivot = pivot_of(place, b, tail);
+    let top = if tail {
+        corners(place, Hull { lo: Vec3::new(hull.lo.x, hull.lo.y, hull.hi.z), hi: hull.hi }).iter().map(|c| c.y).fold(f32::MIN, f32::max)
+    } else {
+        top_over(place, hull, Vec3::new(pivot.x, place.transform_point3((hull.lo + hull.hi) * 0.5).y, pivot.z))
+    };
+    let from = Vec3::new(pivot.x, top + SIGHT_ROOM, pivot.z);
+    let rise = pivot.y + CEILING_ROOM - from.y;
+    let ceiling = world::arena().filter(|_| rise > 0.0).and_then(|a| ceiling_among(&a.hull_triangles_except_all(&probe(from, rise), own), from, rise));
+    let Some(ceiling) = ceiling else { return Hang { pivot, cap: f32::INFINITY, ceiling: None, room: f32::INFINITY } };
+    let cap = (ceiling - CEILING_ROOM).max((top + ceiling) * 0.5);
+    Hang { pivot: Vec3::new(pivot.x, pivot.y.min(cap), pivot.z), cap, ceiling: Some(ceiling), room: ceiling - top }
+}
+
+/// Whether the view hangs over the hummer's tail this frame (`ROOM_MIN`): it did last frame (`was`), and the room under a ceiling over
+/// the collision's top at its middle and at its tail (`Hang::room`). Over the tail while the middle has less than `ROOM_MIN` (less
+/// than `ROOM_MIN` + `ROOM_SLACK` once the view is there) and the tail has that much.
+fn hangs_over_tail(was: bool, middle: f32, tail: f32) -> bool {
+    middle < if was { ROOM_MIN + ROOM_SLACK } else { ROOM_MIN } && tail >= ROOM_MIN
+}
+
+/// The grown boxes the guard keeps the eye out of, in the frame of a hummer at `place` (its scale taken in): the box round the
+/// collision and the drawn model (`guard_box`) and the collision's own (`Vehicle::hull`), each grown by `GUARD`.
+fn guarded(place: Mat4, (guard, hull): (Hull, Hull)) -> [(Vec3, Vec3); 2] {
+    let scale = place.to_scale_rotation_translation().0;
+    [guard, hull].map(|b| (b.lo * scale - Vec3::splat(GUARD), b.hi * scale + Vec3::splat(GUARD)))
+}
+
+/// Whether `at` is clear of a hummer at `place`: outside its collision's box grown by `GUARD` (`guarded`), where neither its body nor
+/// the near plane round the eye reaches into it. The ride's view holds its last clear eye when the guard leaves one that isn't.
+fn clear_of(at: Vec3, place: Mat4, boxes: (Hull, Hull)) -> bool {
+    let (_, rot, origin) = place.to_scale_rotation_translation();
     let p = rot.inverse() * (at - origin);
-    let (lo, hi) = (b.lo * scale - Vec3::splat(GUARD), b.hi * scale + Vec3::splat(GUARD));
-    if p.cmplt(lo).any() || p.cmpgt(hi).any() {
+    let (lo, hi) = guarded(place, boxes)[1];
+    p.cmplt(lo).any() || p.cmpgt(hi).any()
+}
+
+/// The eye `at` kept out of a hummer at `place` with boxes `boxes` (`guarded`: the box round its collision and drawn model, and its
+/// collision's): one inside the first is put out through the nearest face of it, or of the second, that leaves it in sight of `pivot`
+/// (`in_sight`, the objects `own` left out) and no higher than `top` (world y: a near plane's room under the ceiling over the pivot,
+/// `hang_under`), so it isn't put into a roof or through a wall beside the hummer; not through a floor, under which the ground is.
+/// One only in the drawn model's margin (outside the collision's grown box: by the antenna) tries the nearest face alone and stays
+/// if that one won't do; with no face that will, it stays. The eye and how far it was moved (0: it was out, or stayed).
+fn out_of_hull(at: Vec3, place: Mat4, boxes: (Hull, Hull), pivot: Vec3, top: f32, own: &[u32]) -> (Vec3, f32) {
+    let (_, rot, origin) = place.to_scale_rotation_translation();
+    let p = rot.inverse() * (at - origin);
+    let inside = |(lo, hi): (Vec3, Vec3)| !(p.cmplt(lo).any() || p.cmpgt(hi).any());
+    let ways = |(lo, hi): (Vec3, Vec3)| {
+        let mut w = [(hi.y - p.y, Vec3::Y), (p.x - lo.x, Vec3::NEG_X), (hi.x - p.x, Vec3::X), (p.z - lo.z, Vec3::NEG_Z), (hi.z - p.z, Vec3::Z)];
+        w.sort_by(|a, b| a.0.total_cmp(&b.0));
+        w
+    };
+    let [g, h] = guarded(place, boxes);
+    if !inside(g) {
         return (at, 0.0);
     }
-    let ways = [(hi.y - p.y, Vec3::Y), (p.x - lo.x, Vec3::NEG_X), (hi.x - p.x, Vec3::X), (p.z - lo.z, Vec3::NEG_Z), (hi.z - p.z, Vec3::Z)];
-    let (d, n) = ways.into_iter().min_by(|a, b| a.0.total_cmp(&b.0)).unwrap_or((0.0, Vec3::Y));
-    (origin + rot * (p + n * d), d)
+    let fits = |(d, n): (f32, Vec3)| {
+        let out = origin + rot * (p + n * d);
+        (out.y <= top && in_sight(pivot, out, own).1).then_some((out, d))
+    };
+    let tried = if inside(h) { 10 } else { 1 };
+    ways(g).into_iter().chain(ways(h)).take(tried).find_map(fits).unwrap_or((at, 0.0))
 }
 
 /// The thin pyramid from `pivot` to a square `SIGHT_ROOM` either way round the point `d` along `dir` from it, `SIGHT_ROOM` past it:
@@ -237,25 +402,37 @@ fn sight_cone(pivot: Vec3, dir: Vec3, d: f32) -> [Vec3; 5] {
     [pivot, end + side * SIGHT_ROOM, end - side * SIGHT_ROOM, end + up * SIGHT_ROOM, end - up * SIGHT_ROOM]
 }
 
-/// The eye `at` kept in sight of `pivot`: as it is if nothing of the world but the objects `own` stands between them (`sight_cone`
-/// against the follow camera's world, `Arena::hull_triangles_except_all`), else pulled in toward the pivot to the first of `STEPS` of
-/// the way that is clear, to the pivot itself if none is. The eye, and whether it was in sight.
+/// What every `sight_cone` along `dir` from `pivot` out to `d` lies in: the pivot and the end squares of the shortest cone and of the
+/// longest (each one between is a mix of those two), so the triangles gathered round it are all that any of them can meet.
+fn sight_reach(pivot: Vec3, dir: Vec3, d: f32) -> [Vec3; 9] {
+    let (near, far) = (sight_cone(pivot, dir, 0.0), sight_cone(pivot, dir, d));
+    [pivot, near[1], near[2], near[3], near[4], far[1], far[2], far[3], far[4]]
+}
+
+/// How far along `dir` (unit) from `pivot`, of `d`, an eye can be with its sight line (`sight_cone`) clear of the follow camera's
+/// world but the objects `own` (`Arena::hull_triangles_except_all` round `sight_reach`, then `clear_up_to`): `d` with nothing in the
+/// way. A driven hummer's pull-in is held by it (`camera::ChaseRules::sight`).
+fn sight_room(pivot: Vec3, dir: Vec3, d: f32, own: &[u32]) -> f32 {
+    let Some(a) = world::arena().filter(|_| d > 1e-4) else { return d };
+    let tris = a.hull_triangles_except_all(&sight_reach(pivot, dir, d), own);
+    if tris.is_empty() {
+        return d;
+    }
+    clear_up_to(&tris, d, |s| sight_cone(pivot, dir, s))
+}
+
+/// The eye `at` kept in sight of `pivot`: as it is if nothing of the world but the objects `own` stands between them, else pulled in
+/// toward the pivot as far as the sight line needs (`sight_room`), to the pivot itself if none of the way is clear. The eye, and
+/// whether it was in sight.
 fn in_sight(pivot: Vec3, at: Vec3, own: &[u32]) -> (Vec3, bool) {
     let gap = at - pivot;
     let d = gap.length();
-    let Some(a) = world::arena().filter(|_| d > 1e-4) else { return (at, true) };
-    let dir = gap / d;
-    let tris = a.hull_triangles_except_all(&sight_cone(pivot, dir, d), own);
-    if tris.is_empty() {
+    if d <= 1e-4 {
         return (at, true);
     }
-    for &k in &STEPS {
-        let cone = sight_cone(pivot, dir, d * k);
-        if !tris.iter().any(|t| world::convex_meet(&cone, t)) {
-            return (pivot + dir * (d * k), false);
-        }
-    }
-    (pivot, false)
+    let dir = gap / d;
+    let room = sight_room(pivot, dir, d, own);
+    if room >= d { (at, true) } else { (pivot + dir * room, false) }
 }
 
 /// The heading (radians, the player's yaw convention) of a hummer at `place`: its front's (local -z) across the ground. None for one
@@ -293,12 +470,12 @@ fn swung(look: Vec2, base: f32, stick: Vec2, mouse: Vec2, dt: f32, mouse_turn: f
 }
 
 /// The look-around springing back after a frame of `dt` s with the right stick and the mouse still for `still` s: none while
-/// `LOOK_HOLD` runs, then a first-order return of `LOOK_RETURN` s to none.
+/// `LOOK_HOLD` runs, then a first-order return of `LOOK_RETURN` s to none, at most `LOOK_RETURN_RATE` radians a second.
 fn spring_back(look: Vec2, still: f32, dt: f32) -> Vec2 {
     if still <= LOOK_HOLD {
         return look;
     }
-    let left = look * (1.0 - lag_share(dt, LOOK_RETURN));
+    let left = look - (look * lag_share(dt, LOOK_RETURN)).clamp_length_max(LOOK_RETURN_RATE * dt);
     if left.length() < LOOK_REST { Vec2::ZERO } else { left }
 }
 
@@ -317,7 +494,8 @@ pub(super) fn place_view(mut ctl: ResMut<VehicleControl>, time: Res<Time>, playe
                          (keys, buttons, motion, windows, pads): (Res<ButtonInput<KeyCode>>, Res<ButtonInput<MouseButton>>, Res<AccumulatedMouseMotion>,
                                                                   Query<&Window, With<PrimaryWindow>>, Query<&Gamepad>),
                          mut cam: Query<(&mut Transform, &mut Projection), With<MainCamera>>,
-                         cutscenes: Res<script::Cutscenes>, tools: Res<testtools::Tools>, editor: Res<editor::Editor>) {
+                         cutscenes: Res<script::Cutscenes>, tools: Res<testtools::Tools>, editor: Res<editor::Editor>,
+                         menu: Res<super::squad_menu::SquadMenu>) {
     let Some(s) = ctl.session.as_mut() else { return };
     let now = player.sim_time;
     let shown = !(cutscenes.camera_shown(now) || tools.freecam.is_some() || editor.flying());
@@ -330,7 +508,7 @@ pub(super) fn place_view(mut ctl: ResMut<VehicleControl>, time: Res<Time>, playe
                 println!("t={now:.3} vehicle camera: {} left, the view blends back to the body's over {BLEND_OUT} s from {:.3}", vehicles::name_of(s.vehicle.name), from.0);
             }
             if let Ok(mut b) = BACK.lock() {
-                *b = Some(Back { from, t: 0.0, vehicle: s.vehicle.clone(), own: s.chase.own.clone() });
+                *b = Some(Back { from, t: 0.0, vehicle: s.vehicle.clone(), top: s.chase.top, own: s.chase.own.clone(), who: player.who(), seen: None });
             }
         }
         return;
@@ -359,23 +537,51 @@ pub(super) fn place_view(mut ctl: ResMut<VehicleControl>, time: Res<Time>, playe
     c.slope += (slope_of(place) - c.slope) * k;
     let base = PITCH + SLOPE_FOLLOW * c.slope;
     // the look-around: swung by the right stick and the mouse, back to none once they have been still a while (not read under a
-    // pause or a cutscene)
+    // pause or a cutscene); held while the Squad Command menu or its Move To cursor is up, whose cursor is on the view's centre ray
     if dt > 0.0 && !script::in_cutscene() {
         let captured = windows.single().is_ok_and(|w| w.cursor_options.grab_mode != CursorGrabMode::None);
         let (stick, mouse) = pad.look(now, &keys, &buttons, &motion, captured, &pads);
         let moved = stick != Vec2::ZERO || mouse != Vec2::ZERO;
         c.look = swung(c.look, base, stick, mouse, dt, settings.mouse_turn(), pause_menu::AimInvert(settings.aim_invert).sign());
-        c.still = if moved { 0.0 } else { c.still + dt };
+        c.still = if moved || menu.up() { 0.0 } else { c.still + dt };
         c.look = spring_back(c.look, c.still, dt);
     }
     let yaw = super::turrets::wrap(c.heading + c.look.x);
     let pitch = (base + c.look.y).clamp(PITCH_DOWN, PITCH_UP);
     let turn = Quat::from_rotation_y(yaw) * Quat::from_rotation_x(pitch);
-    let pivot = under_ceiling(pivot_of(place, b), place, b, &c.own);
-    camera::follow_chase(&mut c.rig, pivot, turn, Vec3::Z * DISTANCE, dt, &c.own, &STEPS, FLOOR);
+    // the pivot over the hummer's middle, held under a ceiling over it (`hang_under`), or over its tail while the middle has no room
+    // for the view and the tail has (`ROOM_MIN`): the view cuts from the one to the other; the eye the guard puts out of the hull kept
+    // a near plane's room under that ceiling
+    let boxes = (b, v.hull);
+    let middle = hang_under(place, v.hull, b, false, &c.own);
+    let tail = (middle.room < ROOM_MIN + ROOM_SLACK).then(|| hang_under(place, v.hull, b, true, &c.own));
+    let over_tail = tail.as_ref().is_some_and(|t| hangs_over_tail(c.tail, middle.room, t.room));
+    if over_tail != c.tail {
+        if log {
+            println!("t={now:.3} vehicle camera: the view cuts to hang over the hummer's {}: the room under a ceiling over its middle {:.2} m, over its tail {:.2} m",
+                     if over_tail { "tail" } else { "middle" }, middle.room, tail.as_ref().map_or(f32::INFINITY, |t| t.room));
+        }
+        (c.tail, c.rig, c.clear) = (over_tail, camera::Rig::default(), None);
+    }
+    let hang = match tail {
+        Some(t) if over_tail => t,
+        _ => middle,
+    };
+    c.top = hang.ceiling.map_or(f32::INFINITY, |y| y - VIEW_NEAR);
+    let rules = camera::ChaseRules { own: &c.own, steps: &STEPS, floor: FLOOR, ceiling: hang.cap, sight: &|p, d, l| sight_room(p, d, l, &c.own) };
+    camera::follow_chase(&mut c.rig, hang.pivot, turn, Vec3::Z * DISTANCE, dt, &rules);
     c.placed = true;
-    let hung = c.rig.hang().0;
-    let (eye, out) = out_of_hull(c.rig.at, place, b);
+    let (hung, _, _, _, wall) = c.rig.hang();
+    // (the wall test's floor is where the game's camera goes when no step is clear, whatever stands there: kept in the pivot's sight)
+    let boomed = if wall == camera::Wall::Floor { in_sight(hung, c.rig.at, &c.own).0 } else { c.rig.at };
+    let (eye, out) = out_of_hull(boomed, place, boxes, hung, c.top, &c.own);
+    // (an eye the guard couldn't put clear of the hull: the last clear one while the hull hasn't reached it, which a hummer jammed
+    // under a roof at both ends leaves for a while)
+    let held = !clear_of(eye, place, boxes) && c.clear.is_some_and(|k| clear_of(k, place, boxes));
+    let eye = if held { c.clear.unwrap_or(eye) } else { eye };
+    if !held {
+        c.clear = Some(eye);
+    }
     let chase = (eye, c.rig.turn);
     // the blend in from the body's view, kept in sight of the pivot and guarded as the chase is; a start too far off, or out of
     // the pivot's sight, cuts
@@ -396,7 +602,7 @@ pub(super) fn place_view(mut ctl: ResMut<VehicleControl>, time: Res<Time>, playe
     let (at, turn) = match blend {
         Some((f, t)) if t < 1.0 => {
             let (at, turn) = blended(f, chase, t);
-            (out_of_hull(in_sight(hung, at, &c.own).0, place, b).0, turn)
+            (out_of_hull(in_sight(hung, at, &c.own).0, place, boxes, hung, c.top, &c.own).0, turn)
         }
         _ => {
             c.from = None;
@@ -407,13 +613,13 @@ pub(super) fn place_view(mut ctl: ResMut<VehicleControl>, time: Res<Time>, playe
     vehicles::set_listener(Some(at));
     if first && std::env::var("BF_VEHICLE_LOG").is_ok() {
         let (_, _, _, distance, wall) = c.rig.hang();
-        println!("t {now:.2}: {} view: eye {at:.3}, look {:.3}, pivot {pivot:.3}, boom {distance:.3} ({wall:?}) of {DISTANCE}, {} from the body's view, field of view {:.2} degrees \
-                  (vertical); the wall test leaves out objects {:?}", vehicles::name_of(v.name), turn * Vec3::NEG_Z,
+        println!("t {now:.2}: {} view: eye {at:.3}, look {:.3}, pivot {:.3}, boom {distance:.3} ({wall:?}) of {DISTANCE}, {} from the body's view, field of view {:.2} degrees \
+                  (vertical); the wall test leaves out objects {:?}", vehicles::name_of(v.name), turn * Vec3::NEG_Z, hang.pivot,
                  if blend.is_some() { format!("blending over {BLEND_IN} s") } else { format!("cut ({cut})") }, FOV_Y.to_degrees(), c.own);
     }
     if log && now >= c.log_at {
         c.log_at = now + LOG_EVERY;
-        log_line(now, v, place, c, pivot, (at, out), blend.map_or(1.0, |(_, t)| smooth(t)));
+        log_line(now, v, place, c, (hang.pivot, hang.ceiling), (at, out, held), blend.map_or(1.0, |(_, t)| smooth(t)));
     }
     if !shown {
         return;
@@ -431,30 +637,44 @@ pub(super) fn place_view(mut ctl: ResMut<VehicleControl>, time: Res<Time>, playe
 }
 
 /// BF_CAMERA_LOG's line for the ride's view at sim time `now` (`place_view`): the hummer's origin and heading, the chase's heading and
-/// how far it lags (degrees), the look-around (degrees), the slope (degrees), the pivot the rig hangs from, the eye written, the boom
-/// before the wall test (d'), the test's target and the eased distance (d) and its step, the eye in the hummer's frame and how far
-/// it is over the roof (the box's top) and behind the tail, the guard's push (`out`, m) and the blend's weight (1 once it is done).
-fn log_line(now: f32, v: &Vehicle, place: Mat4, c: &Chase, pivot: Vec3, (at, out): (Vec3, f32), weight: f32) {
+/// how far it lags (degrees), the look-around (degrees), the slope (degrees), the wanted pivot and the ceiling over it (`ceil`, world
+/// y: `-` for none), the pivot the rig hangs from, the eye written, the boom before the wall test (d'), the test's target and the
+/// eased distance (d) and its step, the eye in the hummer's frame and how far it is over the roof (the box's top) and behind the
+/// tail, the guard's push (`out`, m; `held` when the eye is the last clear one, `clear_of`) and the blend's weight (1 once it is done);
+/// `over tail` while the view hangs over the hummer's tail (`ROOM_MIN`).
+fn log_line(now: f32, v: &Vehicle, place: Mat4, c: &Chase, (pivot, ceiling): (Vec3, Option<f32>), (at, out, held): (Vec3, f32, bool), weight: f32) {
     let (hung, wanted, target, distance, wall) = c.rig.hang();
     let wall = match wall { camera::Wall::Clear => "1".to_string(), camera::Wall::Step(k) => format!("{k}"), camera::Wall::Floor => "floor".to_string() };
     let heading = heading_of(place).unwrap_or(c.heading);
     let local = place.inverse().transform_point3(at);
     let b = guard_box(v);
-    println!("t={now:.3} vehicle camera: {} at {:.3} heading {:.1} chase {:.1} lag {:+.1} look {:+.1} {:+.1} slope {:+.1} want {:.3} piv {:.3} cam {:.3} d' {:.2} target {:.2} d {:.2} wall {wall} \
-              local {:.2} over roof {:+.2} behind tail {:+.2} out {:.3} blend {:.2}",
+    let ceiling = ceiling.map_or("-".to_string(), |y| format!("{y:.3}"));
+    println!("t={now:.3} vehicle camera: {} at {:.3} heading {:.1} chase {:.1} lag {:+.1} look {:+.1} {:+.1} slope {:+.1} want {:.3} ceil {ceiling} piv {:.3} cam {:.3} d' {:.2} target {:.2} d {:.2} \
+              wall {wall} local {:.2} over roof {:+.2} behind tail {:+.2} out {:.3}{} blend {:.2}{}",
              vehicles::name_of(v.name), place.w_axis.truncate(), heading.to_degrees(), c.heading.to_degrees(), super::turrets::wrap(heading - c.heading).to_degrees(),
-             c.look.x.to_degrees(), c.look.y.to_degrees(), c.slope.to_degrees(), pivot, hung, at, wanted, target, distance, local, local.y - b.hi.y, local.z - b.hi.z, out, weight);
+             c.look.x.to_degrees(), c.look.y.to_degrees(), c.slope.to_degrees(), pivot, hung, at, wanted, target, distance, local, local.y - b.hi.y, local.z - b.hi.z, out,
+             if held { " held" } else { "" }, weight, if c.tail { " over tail" } else { "" });
 }
 
-/// The body's follow camera's view `at`, `turn` (play.rs `follow_camera`, its rig hanging from `pivot`) during a hand-back (`BACK`):
-/// the ride's last view blended into it over `BLEND_OUT` s (`blended`), kept in the pivot's sight (`in_sight`, the hummer and its
-/// cargo left out as the ride's wall test left them) and the hummer left kept out of the picture (`out_of_hull`); and as it was once
-/// the blend is done, when there is none, and for a cut (a last view more than `BLEND_REACH` from it, or out of the pivot's sight,
-/// on the blend's first frame). `dt` is the frame's.
-pub fn blend_back(at: Vec3, turn: Quat, pivot: Vec3, dt: f32) -> (Vec3, Quat) {
+/// The body's follow camera's view `at`, `turn` (play.rs `follow_camera`, its rig hanging from `pivot`; the controlled character
+/// `who`) during a hand-back (`BACK`): the ride's last view blended into it over `BLEND_OUT` s (`blended`), kept in the pivot's sight
+/// (`in_sight`, the hummer and its cargo left out as the ride's wall test left them) and the hummer left kept out of the picture
+/// (`out_of_hull`); and as it was once the blend is done, when there is none, and for a cut (a last view more than `BLEND_REACH` from
+/// it, or out of the pivot's sight, on the blend's first frame). A hand-over to another character, or a jump of the body's view (a
+/// teleport: more than `camera::CUT_DISTANCE` in a frame, the follow camera's own cut), ends it there. `dt` is the frame's.
+pub fn blend_back(at: Vec3, turn: Quat, pivot: Vec3, who: Who, dt: f32) -> (Vec3, Quat) {
     let Ok(mut back) = BACK.lock() else { return (at, turn) };
     let Some(k) = back.as_mut() else { return (at, turn) };
     let log = std::env::var("BF_CAMERA_LOG").is_ok();
+    let jumped = k.seen.is_some_and(|s| s.distance(at) > camera::CUT_DISTANCE);
+    if k.who != who || jumped {
+        if log {
+            println!("vehicle camera: the hand-back ends at {:.2} s: {}", k.t, if k.who != who { "another character is controlled" } else { "the body's view jumped" });
+        }
+        *back = None;
+        return (at, turn);
+    }
+    k.seen = Some(at);
     if k.t == 0.0 && (k.from.0.distance(at) > BLEND_REACH || !in_sight(pivot, k.from.0, &k.own).1) {
         if log {
             println!("vehicle camera: the hand-back cuts: the ride's last view {:.3} is {:.2} m from the body's {at:.3}, or out of its pivot's sight", k.from.0, k.from.0.distance(at));
@@ -470,7 +690,7 @@ pub fn blend_back(at: Vec3, turn: Quat, pivot: Vec3, dt: f32) -> (Vec3, Quat) {
     }
     let (eye, turn) = blended(k.from, (at, turn), t);
     let (seen, _) = in_sight(pivot, eye, &k.own);
-    let (eye, out) = out_of_hull(seen, k.vehicle.place(), guard_box(&k.vehicle));
+    let (eye, out) = out_of_hull(seen, k.vehicle.place(), (guard_box(&k.vehicle), k.vehicle.hull), pivot, k.top, &k.own);
     if log {
         println!("vehicle camera: the hand-back at {:.2} of {BLEND_OUT} s: weight {:.2}, cam {eye:.3} (the body's {at:.3}), pulled in {:.3}, out {out:.3}", k.t, smooth(t),
                  seen.distance(blended(k.from, (at, turn), t).0));
@@ -487,45 +707,114 @@ mod tests {
         Hull { lo: Vec3::new(-1.72, 0.01, -2.88), hi: Vec3::new(1.73, 2.27, 2.97) }
     }
 
-    /// The pivot is over the middle of the box, OVER_ROOF over the roof of a level hummer and over the raised corner of a tilted one.
+    /// The pivot is over the middle of the box, OVER_ROOF over the roof of a level hummer and over the raised corner of a tilted one;
+    /// over the tail, over the middle of the back face at the same height.
     #[test]
     fn the_pivot_is_over_the_highest_corner() {
         let at = Vec3::new(10.0, 5.0, -3.0);
-        let level = pivot_of(Mat4::from_translation(at), hull());
+        let level = pivot_of(Mat4::from_translation(at), hull(), false);
         assert!((level - (at + Vec3::new(0.005, 2.27 + OVER_ROOF, 0.045))).length() < 1e-4, "{level}");
+        let back = pivot_of(Mat4::from_translation(at), hull(), true);
+        assert!((back - (at + Vec3::new(0.005, 2.27 + OVER_ROOF, 2.97))).length() < 1e-4, "{back}");
         // nose down 20 degrees (down a slope): the tail's top corner is the highest, 2.27 cos 20 + 2.97 sin 20 = 3.15 over the origin
         let tilted = Mat4::from_rotation_translation(Quat::from_rotation_x(-20f32.to_radians()), at);
-        let p = pivot_of(tilted, hull());
+        let p = pivot_of(tilted, hull(), false);
         let tail = 2.27 * 20f32.to_radians().cos() + 2.97 * 20f32.to_radians().sin();
         assert!((p.y - (at.y + tail + OVER_ROOF)).abs() < 1e-3, "{p} {tail}");
     }
 
+    /// The view goes over the tail when the middle has less room than ROOM_MIN and the tail has it, comes back once the middle has
+    /// ROOM_SLACK more, and stays over the middle, squeezed, when neither has it.
+    #[test]
+    fn a_squeezed_middle_hangs_the_view_over_the_tail() {
+        let inf = f32::INFINITY;
+        assert!(!hangs_over_tail(false, 1.2, inf));
+        assert!(hangs_over_tail(false, 0.2, inf));
+        assert!(!hangs_over_tail(false, 0.2, 0.3));
+        // (once over the tail: still there with the middle's room back to ROOM_MIN, not with ROOM_SLACK more)
+        assert!(hangs_over_tail(true, ROOM_MIN + 0.1, inf));
+        assert!(!hangs_over_tail(true, ROOM_MIN + ROOM_SLACK, inf));
+        assert!(!hangs_over_tail(true, inf, inf));
+        assert!(!hangs_over_tail(true, 0.2, 0.3));
+    }
+
     /// An eye inside the grown box is put out through its nearest face: over the roof from just over it, out of the tail from just
-    /// behind it; never down through the floor; one outside is left alone.
+    /// behind it; never down through the floor; one outside is left alone. Under a ceiling (`top`) the roof's way, which would put it
+    /// in the ceiling, gives way to the next face; with every face over it, it stays. (No world here: every face is in sight.)
     #[test]
     fn the_eye_is_put_out_of_the_hull() {
         let place = Mat4::from_rotation_translation(Quat::from_rotation_y(0.7), Vec3::new(3.0, 1.0, 2.0));
         let world = |p: Vec3| place.transform_point3(p);
         let local = |p: Vec3| place.inverse().transform_point3(p);
+        let out_of = |p: Vec3, top: f32| out_of_hull(world(p), place, (hull(), hull()), world(Vec3::new(0.0, 2.9, 0.0)), top, &[]);
         // just over the roof, inside the guard
-        let (out, d) = out_of_hull(world(Vec3::new(0.2, 2.4, 0.5)), place, hull());
+        let (out, d) = out_of(Vec3::new(0.2, 2.4, 0.5), f32::INFINITY);
         assert!((local(out) - Vec3::new(0.2, 2.27 + GUARD, 0.5)).length() < 1e-4 && (d - (2.27 + GUARD - 2.4)).abs() < 1e-4, "{} {d}", local(out));
         // just behind the tail, low: out through the tail
-        let (out, _) = out_of_hull(world(Vec3::new(0.0, 0.5, 3.1)), place, hull());
+        let (out, _) = out_of(Vec3::new(0.0, 0.5, 3.1), f32::INFINITY);
         assert!((local(out).z - (2.97 + GUARD)).abs() < 1e-4, "{}", local(out));
         // deep inside, low down: not through the floor (the nearest face would be the floor's)
-        let (out, _) = out_of_hull(world(Vec3::new(0.0, 0.05, 0.0)), place, hull());
+        let (out, _) = out_of(Vec3::new(0.0, 0.05, 0.0), f32::INFINITY);
         assert!(local(out).y >= 0.05 - 1e-4, "{}", local(out));
         // outside: left alone
         let far = world(Vec3::new(0.0, 4.0, 8.0));
-        assert_eq!(out_of_hull(far, place, hull()), (far, 0.0));
+        assert_eq!(out_of_hull(far, place, (hull(), hull()), far, f32::INFINITY, &[]), (far, 0.0));
+        // a ceiling 2.5 m over the hummer's ground (the box's top and its guard are 2.62): not up into it, out of the nearer side
+        let (out, _) = out_of(Vec3::new(0.9, 2.4, 0.5), 1.0 + 2.5);
+        assert!((local(out) - Vec3::new(1.73 + GUARD, 2.4, 0.5)).length() < 1e-4, "{}", local(out));
+        // a ceiling under the eye already: no face is under it, and it stays
+        let at = Vec3::new(0.9, 2.4, 0.5);
+        assert_eq!(out_of(at, 1.0 + 2.0).0, world(at));
+        // with the drawn model's box over the collision's (the antenna's 2.89 m): an eye over the collision's guard but under the
+        // drawn box's is put over that under the sky, and stays under a ceiling that won't have it there (not out of a side)
+        let drawn = Hull { lo: Vec3::new(-1.73, 0.0, -2.96), hi: Vec3::new(1.76, 2.89, 2.97) };
+        let over = Vec3::new(0.2, 2.7, 0.5);
+        let (out, _) = out_of_hull(world(over), place, (drawn, hull()), world(Vec3::new(0.0, 3.5, 0.0)), f32::INFINITY, &[]);
+        assert!((local(out).y - (2.89 + GUARD)).abs() < 1e-4, "{}", local(out));
+        let (out, d) = out_of_hull(world(over), place, (drawn, hull()), world(Vec3::new(0.0, 3.5, 0.0)), 1.0 + 3.0, &[]);
+        assert!(out.distance(world(over)) < 1e-5 && d == 0.0, "{}", local(out));
+        // (and it is clear of the hull, where one just over the collision isn't)
+        assert!(clear_of(world(over), place, (drawn, hull())) && !clear_of(world(Vec3::new(0.2, 2.4, 0.5)), place, (drawn, hull())));
+    }
+
+    /// The collision's top over a point: a level box's top; a box tilted nose up 20 degrees, its sloping top over its middle (the
+    /// half height over the cosine).
+    #[test]
+    fn the_top_follows_the_tilted_box() {
+        let at = Vec3::new(4.0, 1.0, -2.0);
+        let mid = (hull().lo + hull().hi) * 0.5;
+        let level = Mat4::from_translation(at);
+        assert!((top_over(level, hull(), level.transform_point3(mid)) - (at.y + 2.27)).abs() < 1e-4);
+        let tilted = Mat4::from_rotation_translation(Quat::from_rotation_x(20f32.to_radians()), at);
+        let centre = tilted.transform_point3(mid);
+        let half = (hull().hi.y - hull().lo.y) * 0.5;
+        assert!((top_over(tilted, hull(), centre) - (centre.y + half / 20f32.to_radians().cos())).abs() < 1e-4);
+    }
+
+    /// The probe finds the first ceiling over it, and not one beside it or higher than its reach; the search stops within SEARCH_TO.
+    #[test]
+    fn a_ceiling_is_found_over_the_pivot() {
+        // a roof's two triangles at y 3.0 over x, z -5..5, and a wall's beside the probe, 1 m off
+        let roof = [[Vec3::new(-5.0, 3.0, -5.0), Vec3::new(5.0, 3.0, -5.0), Vec3::new(5.0, 3.0, 5.0)],
+                    [Vec3::new(-5.0, 3.0, -5.0), Vec3::new(5.0, 3.0, 5.0), Vec3::new(-5.0, 3.0, 5.0)]];
+        let wall = [Vec3::new(1.0, 0.0, -5.0), Vec3::new(1.0, 6.0, -5.0), Vec3::new(1.0, 0.0, 5.0)];
+        let from = Vec3::new(0.0, 1.1, 0.0);
+        let found = ceiling_among(&[roof[0], roof[1], wall], from, 3.0).expect("the roof");
+        // (`convex_meet` counts shapes within about 0.033 m as meeting: the follow camera's closeness)
+        assert!(found <= 3.0 && found > 3.0 - 0.04 - SEARCH_TO, "{found}");
+        assert_eq!(ceiling_among(&[wall], from, 3.0), None);
+        // (a roof past the probe's reach isn't one)
+        assert_eq!(ceiling_among(&roof, from, 1.5), None);
+        // (the search's answer is clear of what it found, and that close to it)
+        let s = clear_up_to(&roof, 3.0, |h| probe(from, h));
+        assert!(!roof.iter().any(|t| world::convex_meet(&probe(from, s), t)) && 1.9 - s < 0.04 + SEARCH_TO, "{s}");
     }
 
     /// The view's boom from the pivot at the chase's pitch keeps the eye over the roof everywhere over the hull, the look-around's
     /// limits included (the reason for OVER_ROOF and PITCH_UP).
     #[test]
     fn the_boom_never_goes_under_the_roof_over_the_hull() {
-        let pivot = pivot_of(Mat4::IDENTITY, hull());
+        let pivot = pivot_of(Mat4::IDENTITY, hull(), false);
         for pitch in [PITCH, PITCH_UP, PITCH_DOWN] {
             let back = Quat::from_rotation_x(pitch) * Vec3::Z;
             for k in 0..=100 {
@@ -551,7 +840,8 @@ mod tests {
         assert!((lag - 40.0 * LAG).abs() < 40.0 * dt, "{lag}");
     }
 
-    /// The look-around holds while LOOK_HOLD runs, then springs back to none; the stick swings it right and up as the turret's.
+    /// The look-around holds while LOOK_HOLD runs, then springs back to none, no faster than LOOK_RETURN_RATE; the stick swings it
+    /// right and up as the turret's.
     #[test]
     fn the_look_around_springs_back() {
         let dt = 1.0 / 15.0;
@@ -579,6 +869,18 @@ mod tests {
             }
         }
         assert_eq!(look, Vec2::ZERO);
+        // a half turn comes back at LOOK_RETURN_RATE at most, so it takes over a second
+        let (mut look, mut still, mut back_at) = (Vec2::new(std::f32::consts::PI, 0.0), LOOK_HOLD, None);
+        while still < 4.0 {
+            still += dt;
+            let was = look;
+            look = spring_back(look, still, dt);
+            assert!((was - look).length() <= LOOK_RETURN_RATE * dt + 1e-5, "{was} -> {look}");
+            if look.length() < 0.05 * std::f32::consts::PI && back_at.is_none() {
+                back_at = Some(still - LOOK_HOLD);
+            }
+        }
+        assert!(back_at.is_some_and(|t| t > 1.0 && t < 2.0), "{back_at:?}");
     }
 
     /// The swing (#554's test on the look-around's offsets): the stick right turns the view right (the yaw down), up looks up; a mouse

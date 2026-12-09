@@ -9347,7 +9347,7 @@ fn follow_camera(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         return;
     }
     // (a ride just left blends its last view into this one, #556)
-    let (at, turn) = vehicle_camera::blend_back(at, turn, player.rig.hang().0, dt);
+    let (at, turn) = vehicle_camera::blend_back(at, turn, player.rig.hang().0, player.who(), dt);
     if let Ok((mut tr, mut projection)) = cam.single_mut() {
         *tr = Transform::from_translation(at).with_rotation(turn);
         if let Projection::Perspective(pp) = projection.as_mut() {

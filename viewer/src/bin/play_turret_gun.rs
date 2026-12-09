@@ -268,8 +268,8 @@ impl Default for Pad {
 }
 
 impl Pad {
-    /// What the right stick and the mouse turn a view that only looks round by (play_vehicles.rs, #554: the hummer's placeholder
-    /// camera), from the controls `gunner` reads: the right stick as the pad reads it (its tracker's dead zone, FUN_001f29c0 and
+    /// What the right stick and the mouse turn a view that only looks round by (a driven hummer's look-around: play_vehicle_camera.rs
+    /// `place_view`, #556), from the controls `gunner` reads: the right stick as the pad reads it (its tracker's dead zone, FUN_001f29c0 and
     /// FUN_001f3400; the device's floats, so down is positive) and the mouse's move in pixels (a captured mouse's, or
     /// BF_TEST_MOUSE's). BF_TEST_RSTICK, BF_TEST_MOUSE and a pad's right stick give them; the left stick and WASD are not read here.
     pub(super) fn look(&mut self, now: f32, keys: &ButtonInput<KeyCode>, mouse: &ButtonInput<MouseButton>, motion: &AccumulatedMouseMotion,

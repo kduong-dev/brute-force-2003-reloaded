@@ -24,6 +24,9 @@
 //!  - **Hidden** while the Squad Command menu or its Move To cursor is up (its own hint rows stand at the same place, and its buttons
 //!    are its own then), in the map editor's edit mode and under a turret's HUD (`HudHidden`); the root is a `hud::HudRoot`, so the
 //!    letterbox fades it with the rest (play_hud_fade.rs). Back on foot nothing of it is left and the body's HUD is as it was.
+//!  - **With the HUD off** for the level (`hud::HudOff`: `BF_NO_HUD` or the HUD setting) the bar and its label aren't made and the
+//!    leave line is, as the turret's HUD makes its controls line and not its rings (#478's rule, the PO's: the hint lines and the
+//!    prompts stay with the HUD off).
 //!
 //! Test hooks: BF_VEHICLE_LOG logs the HUD made (the bar's full and its place) and each change of the hummer's hit points it shows;
 //! BF_TEST_HIT with BF_TEST_HIT_NEAR and BF_TEST_HIT_ANY (play_scenery.rs: 50 ballistic a hit on the breakable nearest a point) and
@@ -53,7 +56,8 @@ const LABEL_GAP: f32 = 6.0;
 /// How far the label's line top is under the frame's top (units): **invented**, its letters level with the channel.
 const LABEL_DROP: f32 = 1.0;
 /// The bar's longest (units): the game's bar widget's full length, 249 at its reference value of 150 (FUN_000b7050: +0x84 over
-/// +0x6c), so a hummer given more than 150 hit points (BF_SCENERY_HP) has a bar of that length, filled by its share.
+/// +0x6c); holding the hummer's bar to it is **the demo's own** choice (the game has no hummer bar), so a hummer given more than 150
+/// hit points (BF_SCENERY_HP) has a bar of that length, filled by its share.
 const BAR_FULL: f32 = 249.0;
 
 /// The HUD of a ride (`Session::hud`, play_vehicles.rs): its root once made, the fade's alpha (the turret widget's: -1 made, 0 at
@@ -156,13 +160,14 @@ fn bar_piece(w: u32, h: u32, px: &[u8], (x0, x1): (u32, u32)) -> Image {
                bevy::asset::RenderAssetUsages::default())
 }
 
-/// The ride's HUD each frame (see the module notes): made at the ride's first frame (`make`), removed when it ends (also on the
-/// frame it is left: the body's HUD is the HUD again); the fade stepped, each node tinted by it, the bar's fill set to the hummer's
-/// hit points, and the whole hidden while the Squad Command menu, the map editor's edit mode or a turret's HUD is up.
+/// The ride's HUD each frame (see the module notes): made at the ride's first frame (`make`; the bar not with the HUD off for the
+/// level, `off`), removed when it ends (also on the frame it is left: the body's HUD is the HUD again); the fade stepped, each node
+/// tinted by it, the bar's fill set to the hummer's hit points, and the whole hidden while the Squad Command menu, the map editor's
+/// edit mode or a turret's HUD is up.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn update(mut commands: Commands, mut ctl: ResMut<VehicleControl>, mut game: ResMut<GameData>, mut images: ResMut<Assets<Image>>,
           mut cache: ResMut<HudImages>, font: Option<Res<FontAtlas>>, menu: Res<super::squad_menu::SquadMenu>, hidden: Res<HudHidden>,
-          time: Res<Time>, player: Res<Player>, scenery: Res<super::scenery::Scenery>, roots: Query<Entity, With<VehicleHudRoot>>,
+          time: Res<Time>, player: Res<Player>, scenery: Res<super::scenery::Scenery>, off: Res<hud::HudOff>, roots: Query<Entity, With<VehicleHudRoot>>,
           mut shown: Query<&mut Visibility, With<VehicleHudRoot>>, mut parts: Query<(&Part, &mut ImageNode, &mut Node)>) {
     let Some(s) = ctl.session.as_mut().filter(|s| !s.ending) else {
         for e in &roots {
@@ -177,11 +182,12 @@ fn update(mut commands: Commands, mut ctl: ResMut<VehicleControl>, mut game: Res
         let Some(font) = font else { return };
         let ty = game.0.shootable(HUMMER).map_or(0.0, |t| t.hitpoints);
         hud.full = ty.max(hp.unwrap_or(0.0));
-        hud.root = Some(make(&mut commands, &mut game.0, &mut images, &mut cache, &font.0, hud.full, hp.is_some()));
+        hud.root = Some(make(&mut commands, &mut game.0, &mut images, &mut cache, &font.0, hud.full, hp.is_some() && !off.0));
         if log {
             let l = layout(hud.full, hints::text_line(LABEL).1, line_top(&game.0));
-            println!("t {:.2}: {} HUD: health {} of {:.1} (its type's {ty:.1}), the bar {:.1} units at {:.1}, the frame at {:.1}, the leave line under it", player.sim_time,
-                     vehicles::name_of(s.vehicle.name), hp.map_or("none".to_string(), |h| format!("{h:.1}")), hud.full, l.length, l.bar, l.frame);
+            let bar = if off.0 { "no bar (the HUD is off)".to_string() } else { format!("the bar {:.1} units at {:.1}, the frame at {:.1}", l.length, l.bar, l.frame) };
+            println!("t {:.2}: {} HUD: health {} of {:.1} (its type's {ty:.1}), {bar}, the leave line under it", player.sim_time, vehicles::name_of(s.vehicle.name),
+                     hp.map_or("none".to_string(), |h| format!("{h:.1}")), hud.full);
         }
     }
     hud.alpha = faded(hud.alpha, frame_dt(&time));
@@ -229,7 +235,7 @@ fn line_top(game: &Game) -> f32 {
 }
 
 /// The ride's HUD made (see the module notes), at alpha 0 until `update` tints it: the root (a `hud::HudRoot`, the screen's 4:3 box
-/// in it), the leave line, and for a hummer with hit points (`bar`) its label, frame and fill.
+/// in it), the leave line, and for a hummer with hit points with the HUD on (`bar`) its label, frame and fill.
 fn make(commands: &mut Commands, game: &mut Game, images: &mut Assets<Image>, cache: &mut HudImages, font: &Handle<Image>, full: f32, bar: bool) -> Entity {
     let icons = hints::icon_atlas(game, images, cache);
     let root = commands.spawn((hud::HudRoot, VehicleHudRoot, Name::new("vehicle HUD"), GlobalZIndex(super::turret_hud::HUD_Z),

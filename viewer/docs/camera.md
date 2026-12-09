@@ -127,9 +127,13 @@ every object of that node. A character's camera never needed it, since no charac
 (play_vehicle_camera.rs, [play/vehicles.md](play/vehicles.md#vehicles-4-the-driving-camera-and-the-hud-in-a-vehicle-556)),
 which hangs it over the hummer's roof and turns it behind the hummer's lagged heading. The leash and the
 dead zone on the pivot, the boom's turn toward the wanted one and the distance's ease are the follow
-camera's; three things are the demo's own: a cut (the cut flag, or a pivot 10 m from the last one: a
+camera's; these are the demo's own (`ChaseRules`): a cut (the cut flag, or a pivot 10 m from the last one: a
 teleport, the map editor moving the hummer) runs the wall test, where the game's cut has none
-(0x70339-0x70345); a pull-in is taken at once, the ease kept for the way out; and the wall test is
+(0x70339-0x70345); the pivot never hangs over a ceiling the caller gives (the wanted one held under it, and the
+one the leash and the dead zone leave held there at once, the dead zone started again where it holds: their lag
+left it in a low roof for up to half a second); a pull-in is the game's ease in (FUN_00070090 over 0.14 s), held
+so the eye is never past what the sight line from the pivot leaves this frame (a function the caller gives:
+the hummer's view's `sight_room`), where the first build took every pull-in at once; and the wall test is
 `wall_test_in`, the same wedge with the steps, the floor and the placed objects to leave out given
 (`Arena::hull_triangles_except_all`): the hummer's view tries eighths of its boom down to 0.4 m and leaves
 out the hummer and the cargo standing in its bed. The follow camera's own `wall_test` is `wall_test_in`
