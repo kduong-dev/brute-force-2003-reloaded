@@ -34,39 +34,62 @@ h_fb24bcb7; its trail grenade_trail with f6dbdb17. Measured from the recording
   a hit of 15 HP or more floored a body two times in three and the ring's hit held the body's
   knock-down cooldown to keep it up; the game moves no living body with a blast, so none is knocked
   down by any now and the cooldown trick is gone.
-* **The dome** (`src/ale_fx.rs`, Sonic only, by node name):
-  * sonic_grenade.emt has no rate and no initial count; its emit count (e7221f95, keyed
-    27.6 -> 38.3 over 0.007-0.297 s) is read as the opening burst (28 particles, the rule
-    the Frag's flash uses) and then as particles per second for its 0.35 s life (~11 more,
-    `EMIT_COUNT_RATE`). With the burst alone the spread never got to open into the ring; with
-    one particle at the start (and the rate) the first frames were a few flat sheets where the
-    recording's dome is whole; per 30 fps frame (~300) it was a solid white blob.
-  * Its quads (sonic_grenade.app) are GeneralApp_FacingType 2 with AngleFadeOut: square to
-    their own motion, so they face out along it (#286: the game's shader, [maps.md](../maps/ale-blends-and-particle-facing.md)
-    **Particle facing**; before, the demo's `PERP_OUT_CONES` rule by name did the same), and
-    fade seen edge-on: a see-through dome while its spread is 28-74 degrees, then, as it opens to
-    90 by 0.25 s, a ring of quads standing round the blast (from above, a ring with a dark
-    middle). Lying flat in the emitter's frame (before #81), it was a flat streak. Tried and not
-    kept: the quads lying along the cone's surface (a funnel flattening into a disc) - from above
-    a filled disc, not a ring. With the fade (#286, `t286dev/side_sonic.png` beside main's build
-    and the recording) the dome is as before but its rim softer: the quads at its outline, seen
-    edge-on, are gone.
-  * Its air field sonic_grenade_air.fld (a drag: a wind of 0.004 m/s, Approach 0.80 -> 0.15
-    by 0.43 s) stays off. Applied 6 times a second (the first version's fit to the early
-    half-widths) it held the particles in a ball: 18-26% of the dome's brightened pixels fully
-    white (the recording 0-2%), and the ring only 5.3 m out at +0.6 s where the recording's is
-    past 6.3-9.5 m. Off: 8% white on the first frame, 0-2% after (sdm_e34, `s81/sat.py`), and
-    it spreads faster. The early dome is still wider than recorded (1.4-2x at +0.07-0.2 s, the
-    tester's measure with the field; wider without it): the quads' own size, 0 -> 5.5 m over a
-    quarter of their life, sets that width.
-  * sonic_grenade_flash.app's godrays (godray.tga, aspect 0.5 -> 15.8; facing 3) stand
-    vertical from their first frame, turned about the vertical to the camera: the game's facing
-    3 built about the world's up instead of their motion (`VERTICAL_STREAKS`, a guess kept by
-    #286). Along their motion (54-83 degrees out), as the game's facing 3 builds them, they lay
-    nearly flat as a white glare over the ground (#286's capture on sdm_e34; also #81's), where
-    the recording's stand up. Why isn't settled: the game's FxCubeEmitter spread reaches down to
-    26 degrees (r in [-1, 1), code-map 0x2b17c0) where the demo's spawn takes 54-83 (#164). The
-    Energy's stun_hit_s godrays are unchanged.
+* **The dome, the ring and the godrays** (`src/ale_fx.rs`, `GAME_BLASTS`, #109): grenade_sonic
+  is drawn under the game's particle rules, each read from the code (code-map
+  [effects-ale.md](../code-map/effects-ale.md)). Before #109 three of them were fits to this
+  recording (below, "Before").
+  * **How many** (FUN_00065800, `game_count`, `Compiled::counted`): sonic_grenade.emt has no
+    frequency and no initial count, and two emit-count keys, 27.6 at 0.007 s and 38.3 at
+    0.297 s. The game makes a key's particles once, truncated, in the game frame (1/30 s) whose
+    time passes it: 27 in the first frame (the dome), 38 in the frame that ends at 0.30 s (the
+    ring). sonic_grenade_flash.emt's 45.5-47 a second make 1.52 a frame, truncated to one: 15
+    godrays over its 0.5 s. Their LOD curves take nothing off at the demo's distances (the
+    dome's emitter is x1 from LOD 0.585 up, the godrays' at every LOD; Appearance_LODCurve,
+    0x0c53b008, is 0.99 near). No cap on live particles was found (the issue's comment).
+  * **Where they go** (`Compiled::game_spawn`): the cone's spawn (0x2aa190) throws a particle
+    between 2 MinSpread - MaxSpread and MaxSpread off the vertical, 0.3 m out along its own way
+    (MinRadius = MaxRadius = 0.30 m): the dome's 27 at 0.7-76 degrees (MinSpread 28 -> 90 and
+    MaxSpread 74 -> 90 over 0.25 s) and 12.3 m/s, the ring's 38 flat, at 90 degrees and
+    16.9 m/s. The godrays' FxCubeEmitter (0x2b17c0) throws them 26-83 degrees off the vertical
+    at 5.8 m/s.
+  * **The air field** sonic_grenade_air.fld (FxAirField) runs as the game runs it (`AIR_RATE`;
+    0x2aa800, 0x2aa890, 0x2aa8f0): once a game frame each of its particles' velocity goes
+    dt x Approach x 4 (at most all) of the way to the wind, Magnitude 0.004 m/s along the
+    field's up, so a drag. Approach falls 0.80 -> 0.15 over 0.43 s: 10.7% of the way a frame at
+    the start, 2% from 0.43 s. So the dome's quads are 4.5 m out at 0.57 s, the ring's 5.3 m at
+    0.63 s, 6.6 m at 0.73 s and 9 m at 0.93 s, near the end of their ~0.9 s life.
+  * **How they're drawn** (the particle shader 0x3b8bf8, `FACING`, since #286): the dome's and
+    the ring's quads (sonic_grenade.app: 0 -> 5.5 m over a quarter of their life, facing 2 with
+    AngleFadeOut) lie square to their way out and fade seen edge-on, so the dome is a
+    see-through shell with a brighter rim, and the ring a band of quads standing round the
+    blast, from above a ring with a dark middle. The godrays (sonic_grenade_flash.app:
+    godray.tga, ScaleY 0.5 -> 15.8, facing 3, shape 3) stand on their particles along their way
+    out, turned about it to the eye: shafts leaning out of the blast all round.
+  * **Before** (#81, #286): the dome's 28 at once, then the emit count read as a rate (~11
+    more over its 0.35 s, `EMIT_COUNT_RATE`): no second burst, so the ring was the dome's last
+    quads, a haze. The air field off: the first version's fit, Approach once each 1/6 s, held
+    the dome in a white ball. The godrays built about the world's up (`VERTICAL_STREAKS`, a
+    guess): ~22 upright broad columns. Thrown 54-83 degrees out by the demo's own spawn (#164),
+    along their motion they had lain nearly flat as a glare; the game's 26-83 stands most of
+    them up. Tried in #81 and not kept: the quads lying along the cone's surface, a funnel
+    flattening into a disc (from above a filled disc, not a ring). The Energy's stun_hit_s
+    godrays aren't changed.
+* **The decal** (`play_fx.rs`, `GAME_PASS_DECALS`, #109): h_fb24bcb7 (the gear of rings
+  h_e5fd7278, 3 x 3, RGBA 10 10 20 200, decal-type DT_SPHERICAL, 60 s with a 2 s fade) is drawn
+  as the game's decal pass draws it (FUN_002175e0, as the character types' blood is): the ground
+  x lerp(1, min(1, tint + 1 - the texel's alpha), 0.78) in stored values, the type's alpha
+  baked into its factor texture (left to Bevy, which lerps in linear light, the alpha left 0.50
+  of the ground in its middle where the console leaves 0.25). FUN_0022ca20 lays a weapon's decal
+  through the decal manager (FUN_00213e60) at scale 1 and alpha 1, and FUN_00217920 reads the
+  width and height as half sizes: a 6 m quad, x 0.25 where the texture's alpha is 1 and ~0.64
+  where it's 0.5. Over the take's dark ground that's a soft black oval whose rings are lost in
+  the dark; on the demo's lighter floors they still show, faintly. DT_SPHERICAL (FUN_00217920:
+  the decal is pressed along the mean normal of the triangles it covers, the mapping still
+  planar) is the flat quad on the ground's normal on flat ground; like every decal it isn't laid
+  over uneven ground. Before, it was alpha-blended at the scorches' rule: hard dark concentric
+  rings. The other blasts' scorches keep that rule (`spawn_decal_alpha`, checked against the
+  Frag's recording). It is still laid 0.7 s after the blast (`DECAL_DELAY`, every grenade's);
+  the take first shows it at ~+1 s, as the glow fades.
 * `BF_GRENADE_LOG` prints, per body in reach, when the ring will reach it and when it hits;
   `BF_COMBAT_LOG` the damage.
 
@@ -79,20 +102,41 @@ Verified (15 fps; scratchpad `s81/`):
   (the thrower) 0.1 at 5.0 m, Hawk 18.5, Flint 3.4; nobody floored, no "knocked down" lines.
   With `BF_TEST_THROW=1.5,0.15` (`W2`): Tex 7.8 HP at 4.2 m. After `TINT_MIN` (`W4`): the
   same hits, and Tex's 0.1 HP comes with no tint.
-* sdm_e34 (`BF_MAP=sdm_e34 BF_TEST_GOTO=-44.4,15.5,-44.4,16.3`, the same throw and camera),
-  side by side with the recording's frames 449-509 at matching times (`side_fina/b.png`): a
-  see-through dome with a brighter rim from the first frame (the recording's shape; bigger),
-  then the ring and the vertical shafts to ~+0.8 s, the decal from +0.8 s. Tex (the thrower,
-  4.9 m) takes 1.1 HP and the tint (the recording: nothing at ~5 m; a thrower 0.1 m farther
-  gets no tint, `TINT_MIN`). The 0.4-0.67 s pale
-  white-blue on Tex the tester saw (the field version) is gone; the light effect is main's.
-  **Doesn't match**: the demo is whiter and brighter overall than the recording's dark blue
-  (the shared additive rule, #104); the shafts are several broad pale columns where the
-  recording has two narrow ones, one upright and one leaning ~15 degrees out (the data's
-  ~45 a second, 1.1-3.5 m wide quads); the ring is a soft wall of quads, not a thin flat
-  band; the decal is hard concentric rings, ~3.8 m, seen from +0.8 s, where the recording's is
-  a soft oval of ~2.2-3.3 m (an earlier measure said ~2.5x Tex's height) first seen at ~+1 s -
-  left at the Frag's half-size reading and delay.
+* sdm_e34 (`BF_MAP=sdm_e34 BF_TEST_GOTO=-44.4,15.5,-44.4,16.3`, the same throw and camera):
+  Tex (the thrower, 4.9 m) takes 1.1 HP and the tint (the recording: nothing at ~5 m; a thrower
+  0.1 m farther gets no tint, `TINT_MIN`).
+* **The look against T2 (#109; 30 fps, scratchpad `t109dev/`).** sdm_e34, one blast with the
+  camera still: `BF_MAP=sdm_e34 BF_NO_FADE=1 BF_TEST_GOTO=-78.4,5.1,-78.4,4.6
+  BF_TEST_GRENADE_TYPE=Sonic BF_TEST_EXPLOSION=1 BF_TEST_EXPLOSION_AT=1.5
+  BF_CAMERA_AIM_AT=-78.4,29.14,-0.9 BF_CAPTURE_FPS=30 BF_CAPTURE_FRAMES=130` (the blast at
+  t 1.53 s, frame 46, 6 m ahead of Tex on the metal floor; two runs gave identical frames),
+  beside T2 from its frame 449 at matching times (`side_one3_a.png`, `side_one3_b.png`):
+  * +0.1-0.2 s: a dome in both, the demo's whiter and ~1.5x as wide (rough, by eye against
+    Tex);
+  * +0.3 s: the ring's 38 leave the dome's foot as a bright band low round the blast, as the
+    take's band at its base;
+  * +0.4-0.5 s: in both a ring on the ground with a dark middle and godrays leaning out of it:
+    the take's two or three narrow blue shafts, the demo's several, paler and broader, all round
+    (T1 and T3 show more than two at a time too);
+  * +0.6 s: the ring ~5 m out in both (the code's 5.3 m at 0.63 s): the ticket's "past ~9 m by
+    +0.6 s" doesn't hold up against Tex, ~5 m from the T2 blast. The demo's band is a broad pale
+    disc and wall where the take's is a faint thin band: the 5.5 m quads' faint margins summed in
+    linear light (#104, below);
+  * +0.7-0.9 s: the glow and the godrays gone by ~0.9 s in both;
+  * the decal, +1.6 s (`decal_cmp_545.png`): a soft dark oval in both, the demo's ~1.3x the
+    take's across (by eye against Tex: the code's 6 m quad is under ~0.55 of the ground over
+    ~3.6-3.9 m; the take's oval measured ~2.2-3.3 m, an older measure ~2.5x Tex's height).
+    Nothing in the code read makes it smaller (FUN_0022ca20's scale 1, the half sizes, the type's
+    size jitter h_03d424da 0): left at the code's size. On the test map's lighter floor
+    (`--test BF_TEST_GOTO=0,4,0,3.5 BF_TEST_GRENADE_TYPE=Sonic BF_TEST_EXPLOSION=1
+    BF_TEST_EXPLOSION_AT=1.5 BF_CAMERA_AIM_AT=0,-1.05,-2`, `flat_decal3.png` beside main's
+    build): the same size, darker than main's, its gear's rings fainter but there.
+
+  **Doesn't match** (#104's, or not settled): the colours (whiter and paler than the take's
+  dark blue), the ring a broad pale disc rather than a thin band, the godrays broad and pale,
+  the early dome ~1.5x wide (all the additive rule's faint margins, #104); more godrays at once
+  than T2 shows clearly (the code's 15 over 0.5 s, 26-83 degrees all round; nothing found that
+  hides some); the decal ~1.3x wide and laid at +0.7 s where the take shows it at ~+1 s.
 * **The look and the additive blend (#104).** The dome too wide early, its saturation, the
   characters inside it turning pale grey-blue and the broad godray columns all come mostly
   from how added sprites are summed. The demo adds each sprite's colour as linear light: over
@@ -108,7 +152,8 @@ Verified (15 fps; scratchpad `s81/`):
   -78.4,0.6). Matching the console needs the added sprites summed in stored values (e.g. drawn
   to their own buffer and added as stored values), a renderer change for every added sprite:
   left to #104. Until then the Sonic stays on the shared linear rule.
-* Frag, Energy and Gas, pixel-diffed against main's build (the Frag command in **Verified**
-  above, with each type): Frag 9.3k pixels over 75 frames (main against itself 7.7k), Gas 5.5k
-  (5.6k), Energy 18.6k (8.7k) - small scattered differences in the Energy's random bolts; the
-  frames look the same.
+* The other effects (#109), against main's build (fff532b) with `tools/capture_diff.py frames`,
+  30 fps: the other six grenades on sdm_e34 (the command above without `BF_TEST_EXPLOSION_AT`,
+  75 frames, each `BF_TEST_GRENADE_TYPE`), the Therm Sweeper (`--test BF_TEST_GOTO=0,4,0,-10
+  BF_TEST_WEAPON="Therm Sweeper" BF_TEST_FIRE=hip`, 60 frames) and the gun's muzzle effects
+  (`--test BF_TEST_GOTO=0,4,0,-10 BF_TEST_FIRE=hip`, 45 frames): identical on every frame.

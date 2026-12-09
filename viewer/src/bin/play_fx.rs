@@ -605,9 +605,10 @@ struct FxAssets {
     /// per effect: its look's material at each step of a particle's life
     steps: Vec<Vec<Handle<StandardMaterial>>>,
     decal_textures: HashMap<u32, Handle<Image>>,
-    /// the game's decal colour per (decal texture, tint) of the character types' decals
-    /// (`decal_factor`, `spawn_game_decal`)
-    decal_factors: HashMap<(u32, [u8; 3]), Handle<Image>>,
+    /// the game's decal colour per (decal texture, tint, alpha baked in) of the character types'
+    /// decals (alpha 255: theirs is the material's) and of the blasts' GAME_PASS_DECALS (their
+    /// alpha baked, laid in `requested_decals`) (`decal_factor`, `spawn_game_decal`)
+    decal_factors: HashMap<(u32, [u8; 3], u8), Handle<Image>>,
     flesh: Option<Surface>,
     /// SYNTHETIC's entry: Flint's hit sounds and effects
     synthetic: Option<Surface>,
@@ -707,7 +708,7 @@ struct GlowLight {
 
 /// Ground decals other modules ask for this frame: (decal definition name, where, scale on the
 /// data's width / height). A grenade's blast leaves its bullet's decal (the Frag's scorch
-/// h_ff1b711e) this way.
+/// h_ff1b711e) this way; the Sonic's is drawn by the game's decal pass (GAME_PASS_DECALS).
 #[derive(Resource, Default)]
 pub struct DecalRequests(pub Vec<(u32, Vec3, f32)>);
 
@@ -850,8 +851,19 @@ fn goes_with_object(commands: &mut Commands, state: &mut FxState, e: Entity) {
     }
 }
 
+/// The blasts' decals drawn as the game's decal pass draws them (#109; `spawn_game_decal`, their
+/// alpha baked): the Sonic's h_fb24bcb7 (RGBA 10 10 20 200, 3 x 3, the gear of rings
+/// h_e5fd7278, 60 s). FUN_0022ca20 lays a weapon's decal through FUN_00213e60 at scale 1 and
+/// alpha 1, so it's a 6 m quad (FUN_00217920's half sizes) at the type's alpha 0.78: the picture
+/// x 0.25 where the texture's alpha is 1, x 0.64 where it's 0.5 (the T2 take's oval, ~0.27 of the
+/// ground in its middle). The other blasts' scorches keep the alpha blend they were checked with
+/// (`spawn_decal_alpha`: the Frag's recording; the game's pass would give its middle the same
+/// ~0.25).
+const GAME_PASS_DECALS: [u32; 1] = [0xFB24_BCB7];
+
 /// The decals asked for (`DecalRequests`), their textures loaded the first time, at the scale
-/// asked for, darkening as the console's blend does (see `spawn_decal_alpha`).
+/// asked for, darkening as the console's blend does (see `spawn_decal_alpha`); the
+/// GAME_PASS_DECALS through the game's decal pass, their factor textures made the first time.
 fn requested_decals(mut commands: Commands, mut game: ResMut<GameData>, fx: Option<ResMut<FxAssets>>, mut state: ResMut<FxState>,
                     mut requests: ResMut<DecalRequests>, mut images: ResMut<Assets<Image>>,
                     mut materials: ResMut<Assets<StandardMaterial>>) {
@@ -861,6 +873,22 @@ fn requested_decals(mut commands: Commands, mut game: ResMut<GameData>, fx: Opti
         if std::env::var("BF_GRENADE_LOG").is_ok() {
             println!("decal h_{name:08x} at {at:.2}: {def:?}, textures loaded {:?}",
                      def.textures.iter().map(|t| fx.decal_textures.contains_key(t) || game.0.texture_rgba(*t).is_some()).collect::<Vec<_>>());
+        }
+        if GAME_PASS_DECALS.contains(&name) {
+            // (FUN_0022ca20's alpha 1: the type's own; the request's scale is on the data's
+            // width, GRENADE_DECAL_SCALE's half-size reading, which DECAL_SCALE is in
+            // `spawn_game_decal`)
+            let key = (tint_key(&def), unit_byte(def.color[3]));
+            for &id in &def.textures {
+                if !fx.decal_factors.contains_key(&(id, key.0, key.1)) {
+                    if let Some(mut mips) = game.0.texture_mips(id) {
+                        mips.map_levels(|_, _, px| decal_factor(px, key.0, key.1));
+                        fx.decal_factors.insert((id, key.0, key.1), images.add(rgba(&mips, false)));
+                    }
+                }
+            }
+            spawn_game_decal(&mut commands, &mut state, &fx, &mut materials, &def, at, None, scale / DECAL_SCALE, 1.0, true);
+            continue;
         }
         for &id in &def.textures {
             if !fx.decal_textures.contains_key(&id) {
@@ -975,12 +1003,12 @@ fn setup_fx(mut commands: Commands, mut game: ResMut<GameData>, mut meshes: ResM
     for def in defs {
         let tint = tint_key(&def);
         for &id in &def.textures {
-            if decal_factors.contains_key(&(id, tint)) {
+            if decal_factors.contains_key(&(id, tint, u8::MAX)) {
                 continue;
             }
             if let Some(mut mips) = game.0.texture_mips(id) {
-                mips.map_levels(|_, _, px| decal_factor(px, tint));
-                decal_factors.insert((id, tint), images.add(rgba(&mips, false)));
+                mips.map_levels(|_, _, px| decal_factor(px, tint, u8::MAX));
+                decal_factors.insert((id, tint, u8::MAX), images.add(rgba(&mips, false)));
             }
         }
     }
@@ -1088,7 +1116,7 @@ fn game_decals(commands: &mut Commands, state: &mut FxState, fx: &FxAssets, mate
             if log {
                 println!("  decal 1 h_{name:08x} at {spot:.2}: a {a:.1}, scale {scale:.2}, alpha {alpha:.2}");
             }
-            spawn_game_decal(commands, state, fx, materials, def, spot, None, scale, alpha);
+            spawn_game_decal(commands, state, fx, materials, def, spot, None, scale, alpha, false);
         }
     }
     let way = if b.burn { Vec3::Y } else { Vec3::new(b.dir.x, 0.0, b.dir.z).normalize_or_zero() };
@@ -1102,7 +1130,7 @@ fn game_decals(commands: &mut Commands, state: &mut FxState, fx: &FxAssets, mate
             if log {
                 println!("  decal 2 h_{name:08x} at {at:.2} ({t:.2} m behind) normal {normal:.2}: scale {scale:.2}, alpha {alpha:.2}");
             }
-            spawn_game_decal(commands, state, fx, materials, def, at, Some(normal), scale, alpha);
+            spawn_game_decal(commands, state, fx, materials, def, at, Some(normal), scale, alpha, false);
         } else if log {
             println!("  decal 2: nothing within {DECAL_BEHIND_REACH} m behind");
         }
@@ -1125,18 +1153,27 @@ fn game_decals(commands: &mut Commands, state: &mut FxState, fx: &FxAssets, mate
 /// shader lerps the factor to 1 by the fog, so a decal fades to no effect in the fog: Bevy's fog
 /// is off on it (fogged, the factor's white would take the fog's colour and the whole quad show)
 /// and `animate_fx` scales its alpha by 1 - the fog at it instead.
+/// `baked` (a blast's GAME_PASS_DECALS, #109): the alpha a goes into the factor texture as the
+/// console lerps, in stored values (`decal_factor`), and the material's alpha is 1, so Bevy's
+/// multiply is the console's for any a (lerped in linear light, a decal at a = 0.78 left 0.50 of
+/// the ground's stored value in its middle, where the console leaves 0.25); its fade and the fog
+/// still lerp in linear light. That texture must be made first (`requested_decals`).
 #[allow(clippy::too_many_arguments)]
 fn spawn_game_decal(commands: &mut Commands, state: &mut FxState, fx: &FxAssets, materials: &mut Assets<StandardMaterial>,
-                    def: &DecalDef, at: Vec3, normal: Option<Vec3>, scale: f32, alpha: f32) {
+                    def: &DecalDef, at: Vec3, normal: Option<Vec3>, scale: f32, alpha: f32, baked: bool) {
     if def.textures.is_empty() {
         return;
     }
     let texture = def.textures[(state.random() * def.textures.len() as f32) as usize % def.textures.len()];
     let mut def = def.clone();
     def.color[3] = (def.color[3] * alpha).clamp(0.0, 1.0);
+    let in_texture = if baked { unit_byte(def.color[3]) } else { u8::MAX };
+    if baked {
+        def.color[3] = 1.0;
+    }
     let a = def.color[3];
     let material = materials.add(StandardMaterial {
-        base_color: Color::srgba(1.0, 1.0, 1.0, a), base_color_texture: fx.decal_factors.get(&(texture, tint_key(&def))).cloned(),
+        base_color: Color::srgba(1.0, 1.0, 1.0, a), base_color_texture: fx.decal_factors.get(&(texture, tint_key(&def), in_texture)).cloned(),
         alpha_mode: AlphaMode::Multiply, unlit: true, fog_enabled: false, depth_bias: 40.0, ..default()
     });
     let turn = (state.random() * 2.0 - 1.0) * def.rotation.to_radians();
@@ -1165,17 +1202,28 @@ fn spawn_game_decal(commands: &mut Commands, state: &mut FxState, fx: &FxAssets,
 
 /// A decal def's tint as bytes (its `h_1c2f0cfb` RGB), the key of its factor textures.
 fn tint_key(def: &DecalDef) -> [u8; 3] {
-    [0, 1, 2].map(|k| (def.color[k].clamp(0.0, 1.0) * 255.0).round() as u8)
+    [0, 1, 2].map(|k| unit_byte(def.color[k]))
 }
 
-/// The colour the game's decal pass multiplies the picture by where a decal's alpha is 1, per
-/// texel of decal texture `rgba` under `tint` (pixel shader 25's first combiner stage,
-/// answers.md Q4): min(1, tint + 1 - the texel's alpha), its colour unused; alpha 1 (the decal's
-/// own alpha is the material's).
-fn decal_factor(rgba: &[u8], tint: [u8; 3]) -> Vec<u8> {
+/// A share in 0..1 as a byte, rounded (the decal data's colours are bytes).
+fn unit_byte(v: f32) -> u8 {
+    (v.clamp(0.0, 1.0) * 255.0).round() as u8
+}
+
+/// The colour the game's decal pass multiplies the picture by, per texel of decal texture `rgba`
+/// under `tint`, at the decal alpha `alpha` (pixel shader 25, answers.md Q4): its first stage
+/// min(1, tint + 1 - the texel's alpha), its colour unused, then lerped to 1 by the alpha (in
+/// the console's stored values). Alpha 255 (the character types' decals) leaves the first stage
+/// alone: their alpha is the material's. The texture's alpha is 1.
+fn decal_factor(rgba: &[u8], tint: [u8; 3], alpha: u8) -> Vec<u8> {
+    let a = alpha as f32 / 255.0;
     rgba.chunks_exact(4).flat_map(|p| {
         let open = 255 - p[3] as u16;
-        [(tint[0] as u16 + open).min(255) as u8, (tint[1] as u16 + open).min(255) as u8, (tint[2] as u16 + open).min(255) as u8, 255]
+        let at = |t: u8| {
+            let first = (t as u16 + open).min(255) as f32;
+            (255.0 - a * (255.0 - first)).round() as u8
+        };
+        [at(tint[0]), at(tint[1]), at(tint[2]), 255]
     }).collect()
 }
 

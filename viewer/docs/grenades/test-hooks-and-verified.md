@@ -14,6 +14,9 @@ Test hooks (with `BF_TEST_GOTO`, on the test map or a map):
 * `BF_TEST_EXPLOSION=1` sets off the selected type 6 m ahead every 1.5 s. `=enemy` (#471) sets it off as an
   enemy's grenade would be: thrown by no one (an AI thrower's grenade keeps no character, `OTHER`), so the
   squad's members it hurts have no attacker (`squad_hit::character_behind`) and no hit reaction.
+  With `BF_TEST_EXPLOSION_AT=<s>[,<s>...]` (#109) it goes off only at those times (the demo's
+  sim time), not every 1.5 s from 0: one blast once the camera has settled, its decal clear of
+  the next one's, to set beside a take (see **Sonic grenade**).
 * `BF_TEST_DROP=<s>[,<s>...]` sets off the selected type at the controlled character's feet at
   each time (to stand in a Gas cloud). `BF_GRENADE_LOG` prints each cloud, when it's over and,
   per character it reached, when it poisoned them, how much and at what rate.

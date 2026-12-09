@@ -519,11 +519,28 @@ pub struct Thrown {
     pub by: Option<(Who, Vec3)>,
 }
 
+/// Test hook: `BF_TEST_EXPLOSION_AT=<s>[,<s>...]` (#109), with BF_TEST_EXPLOSION, drops its
+/// grenade only at these times (the demo's sim time, s), not every 1.5 s: one blast to set beside
+/// a take, its decal free of the next one's and of the one BF_TEST_EXPLOSION drops at 0 s,
+/// before the camera has settled.
+const TEST_EXPLOSION_AT: &str = "BF_TEST_EXPLOSION_AT";
+
+/// The times `TEST_EXPLOSION_AT` lists, in order, read once; None without it.
+fn test_explosion_times() -> Option<&'static [f32]> {
+    static TIMES: std::sync::OnceLock<Option<Vec<f32>>> = std::sync::OnceLock::new();
+    TIMES.get_or_init(|| std::env::var(TEST_EXPLOSION_AT).ok().map(|v| {
+        let mut times: Vec<f32> = v.split(',').filter_map(|s| s.trim().parse().ok()).collect();
+        times.sort_by(f32::total_cmp);
+        times
+    })).as_deref()
+}
+
 /// Spawn the grenades let go this frame: the one in the hand flies on (its trail with it), or
 /// drops at the feet (a placed type). A Roller let go gets its seek helper (the item set's let-go
 /// 0x148640 -> FUN_00148720, play_roller.rs): its point 50 m along the thrower's aim.
+#[allow(clippy::too_many_arguments)]
 fn launch_grenades(mut commands: Commands, mut player: ResMut<Player>, mut squad: ResMut<Squad>, kits: Option<Res<GrenadeKits>>, mut held: ResMut<Held>,
-                   mut ale: Option<ResMut<bf_viewer::ale_fx::AleAssets>>, mut next_test: Local<f32>) {
+                   mut ale: Option<ResMut<bf_viewer::ale_fx::AleAssets>>, mut next_test: Local<f32>, mut tests_done: Local<usize>) {
     let Some(kits) = kits else { return };
     let mut throws = std::mem::take(&mut player.thrown);
     // the AI throwers' (play_throw.rs: a level character's brain's GOAL_THROW_GRENADE; `update_player`
@@ -531,12 +548,18 @@ fn launch_grenades(mut commands: Commands, mut player: ResMut<Player>, mut squad
     throws.extend(squad.0.iter_mut().flat_map(|m| std::mem::take(&mut m.thrown)));
     // test hook: BF_TEST_EXPLOSION=1 drops the selected type 6 m ahead every 1.5 s, going off at
     // once; =enemy (#471) makes it an enemy's (an AI thrower's, side 1): thrown by no one, `OTHER`, so a
-    // squad member it hurts names no attacker (play_squad_hit.rs `character_behind`)
+    // squad member it hurts names no attacker (play_squad_hit.rs `character_behind`); with
+    // BF_TEST_EXPLOSION_AT only at the times it lists (`TEST_EXPLOSION_AT`)
     let test = std::env::var("BF_TEST_EXPLOSION").is_ok();
     let by_enemy = std::env::var("BF_TEST_EXPLOSION").is_ok_and(|v| v.eq_ignore_ascii_case("enemy"));
     let selected = match player.item { Some(Item::Grenade(k)) => k, _ => 0 };
-    if test && player.sim_time >= *next_test && !kits.0.is_empty() {
+    let due = match test_explosion_times() {
+        Some(times) => times.get(*tests_done).is_some_and(|&at| player.sim_time >= at),
+        None => player.sim_time >= *next_test,
+    };
+    if test && due && !kits.0.is_empty() {
         *next_test = player.sim_time + 1.5;
+        *tests_done += 1;
         let (x, z) = (player.position.x, player.position.z - 6.0);
         throws.push(Thrown { pos: Vec3::new(x, floor_y(x, z, player.position.y + GROUND + 1.0, world::Body::Thing) + GRENADE_RADIUS, z), velocity: Vec3::ZERO,
                              kind: selected.min(kits.0.len() - 1), landed: true, team: by_enemy.then_some(1), by: None });
