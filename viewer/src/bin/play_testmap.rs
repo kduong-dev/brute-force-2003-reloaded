@@ -221,6 +221,7 @@ pub fn plugin(app: &mut App) {
     super::testgallery::plugin(app);
     super::editor::plugin(app);
     super::editor_screen::plugin(app);
+    super::invincible::plugin(app);
     super::thumbs::plugin(app);
     super::npc_ghost::plugin(app);
     app.init_resource::<Rack>()

@@ -1466,6 +1466,8 @@ mod testfx;
 mod editor;
 #[path = "play_editor_screen.rs"]
 mod editor_screen;
+#[path = "play_invincible.rs"]
+mod invincible;
 #[path = "play_thumbs.rs"]
 mod thumbs;
 #[path = "play_npc_ghost.rs"]
@@ -3804,6 +3806,16 @@ impl Player {
     /// portraits.
     fn in_squad(&self) -> bool {
         self.npc.is_none()
+    }
+
+    /// Takes `amount` off the hit points, to 0 at the lowest, unless the map editor's invincibility
+    /// switch holds them (play_invincible.rs, #618: the demo's own; a squad member only). The one
+    /// place a hit point is lost: `take_hit` and the three partial ticks (a damage plate's, an
+    /// area's, a gas cloud's) call it.
+    fn lose_health(&mut self, amount: f32) {
+        if !invincible::protects(self) {
+            self.health = (self.health - amount).max(0.0);
+        }
     }
 
     /// A test map NPC set to follow the controlled character (`testtools::Npc::follow`, #364): it
@@ -7242,11 +7254,11 @@ fn take_hit(u: &mut Player, game: &Game, amount: f32, cause: chatter::Cause, pus
     }
     // (a hit that vaporises makes no voice line at all: not the hurt line for the killing hit,
     // and not the death's lines below; the only sound is the carrier blast's, #147)
-    let vaporising = amount >= u.health && cause.damage_type == ragdoll::BIOREACTIVE;
+    let vaporising = amount >= u.health && cause.damage_type == ragdoll::BIOREACTIVE && !invincible::protects(u);
     if !vaporising {
         chatter::hurt_line(u, cause, amount);
     }
-    u.health = (u.health - amount).max(0.0);
+    u.lose_health(amount);
     // (the bio build-up: a type-3 record's amount after every factor, char+0x554, 0x1257dc; the
     // game adds it to a body already dead too, which the early return above keeps out until the
     // corpse rule's slice, #419)

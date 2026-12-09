@@ -596,6 +596,9 @@ pub(super) enum Hook {
     /// text, if it's given), rendered as thumbnails into the folder `dir` once the list is in (#521,
     /// play_thumbs.rs `Thumbs::dump`)
     EditorThumbs { dir: String, category: Option<String> },
+    /// the squad's invincibility switch (play_invincible.rs, #618; the toolbar's button too): set
+    /// to Some(on), or flipped (None)
+    Invincible(Option<bool>),
 }
 
 impl std::fmt::Debug for FreeCam {
@@ -720,6 +723,9 @@ impl std::fmt::Debug for FreeCam {
 ///    that place of the window, in pixels from its top left, as if the mouse were there; `off`: none)
 ///    and BF_EDITOR_CLICK=<s>,<x>,<y> (a left click there, on the toolbar, a heading, a row, the search
 ///    box or a button).
+///  - BF_EDITOR_INVINCIBLE=<s>[,on|off][;...]: the squad's invincibility switch (play_invincible.rs,
+///    #618; the demo's own, F6 and the toolbar's button): set, or flipped with no second word, at
+///    `s`; in edit mode and in play. `0,on` is invincible from the start.
 ///
 /// Every hook but BF_TEST_LEVEL acts on one map of the session only (a switch would otherwise
 /// replay them on each map): the first, or the n-th with BF_TEST_ON_MAP=<n> (the tools on a map
@@ -1024,6 +1030,19 @@ fn read_hooks(map: usize) -> Vec<(f32, Hook)> {
         };
         add(num(&e, 0), set.map(Hook::EditorGrid));
     }
+    // (#618: `on` / `off`, or nothing to flip it)
+    for e in entries("BF_EDITOR_INVINCIBLE") {
+        let set = match e.get(1).map(|x| x.to_ascii_lowercase()).as_deref() {
+            None | Some("") | Some("toggle") => Some(None),
+            Some("on" | "1") => Some(Some(true)),
+            Some("off" | "0") => Some(Some(false)),
+            Some(x) => {
+                println!("test tools: BF_EDITOR_INVINCIBLE: {x}? (on, off, or nothing to flip it)");
+                None
+            }
+        };
+        add(num(&e, 0), set.map(Hook::Invincible));
+    }
     for e in entries("BF_EDITOR_THUMBS") {
         let category = e.get(2).filter(|c| !c.is_empty()).cloned();
         add(num(&e, 0), e.get(1).filter(|d| !d.is_empty()).map(|d| Hook::EditorThumbs { dir: d.clone(), category }));
@@ -1076,6 +1095,7 @@ fn key_named(s: &str) -> Option<KeyCode> {
             "backspace" => Some(Backspace),
             "shift" => Some(ShiftLeft),
             "backslash" => Some(Backslash),
+            "f6" => Some(F6),
             _ => None,
         },
     }

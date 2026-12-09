@@ -744,6 +744,7 @@ fn help_text(tools: Res<Tools>, editor: Res<Editor>, mut text: ResMut<EditText>)
         s += "Home: put back the pickups taken\n";
         s += &format!("F5: play from {at}\n");
         s += "Shift+F5: play from the map's start\n";
+        s += &format!("F6: the squad takes no damage ({})\n", if super::invincible::on() { "on" } else { "off" });
         s += "/: search the open tool's list\n";
         s += "Esc: close a tool   H: hide this help\n";
         s += "Backspace twice: leave";

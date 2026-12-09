@@ -381,19 +381,22 @@ fn over(alpha: u8) -> Color {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Entry {
     Tool(usize),
+    /// the squad's invincibility switch (play_invincible.rs, #618), lit while it's on
+    Invincible,
     Play,
     Help,
 }
 
-/// The toolbar's entries in order: the tools, then Play and Help (at the right).
+/// The toolbar's entries in order: the tools, then Invincible, Play and Help (at the right).
 fn entries() -> Vec<Entry> {
-    (0..super::editor::TOOLS.len()).map(Entry::Tool).chain([Entry::Play, Entry::Help]).collect()
+    (0..super::editor::TOOLS.len()).map(Entry::Tool).chain([Entry::Invincible, Entry::Play, Entry::Help]).collect()
 }
 
 /// An entry's word on the toolbar.
 fn entry_word(e: Entry) -> String {
     match e {
         Entry::Tool(i) => super::testtools::title(super::editor::TOOLS[i].name),
+        Entry::Invincible => "Invincible (F6)".into(),
         Entry::Play => "Play (F5)".into(),
         Entry::Help => "Help".into(),
     }
@@ -408,6 +411,7 @@ fn entry_of(panel: Panel) -> Option<usize> {
 fn entry_tip(e: Entry) -> String {
     match e {
         Entry::Tool(i) => format!("{}   {}", super::editor::TOOLS[i].key_name, super::editor::TOOLS[i].about),
+        Entry::Invincible => format!("F6   the squad takes no damage (now {}); effects still play", if super::invincible::on() { "on" } else { "off" }),
         Entry::Play => "F5   play from the pointer (Shift+F5: from the map's start)".into(),
         Entry::Help => "H   the editor's keys".into(),
     }
@@ -1089,6 +1093,11 @@ pub(super) struct EditorScreen {
 #[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) struct ScreenView;
 
+/// The screen's input system (`screen_input`), for what reads the hooks its clicks push, after it
+/// (play_invincible.rs's toolbar button, #618).
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub(super) struct ScreenInput;
+
 /// The screen's systems: its state anew with each map; the key gate round the frame (in PreUpdate
 /// once bevy_input has read the keys, while a test session plays; back in Last, always); the input
 /// after the hooks and before the editor reads its own (`edit_input`, and so `before_input`, which
@@ -1100,7 +1109,7 @@ pub fn plugin(app: &mut App) {
         .add_systems(OnEnter(AppState::Playing), start_map.after(setup).run_if(resource_exists::<TestMap>))
         .add_systems(PreUpdate, hide_keys.in_set(InputSystem).after(keyboard_input_system).run_if(super::testtools::active))
         .add_systems(Last, give_back_keys)
-        .add_systems(Update, screen_input.after(super::testtools::press_keys).before(super::editor::edit_input).before(super::testtools::before_input)
+        .add_systems(Update, screen_input.in_set(ScreenInput).after(super::testtools::press_keys).before(super::editor::edit_input).before(super::testtools::before_input)
             .run_if(super::testtools::active))
         .add_systems(Update, screen_view.in_set(ScreenView).after(squad_control).after(super::testtools::show_panel).after(super::editor::edit_view)
             .before(update_hud).run_if(super::testtools::active));
@@ -1499,6 +1508,11 @@ fn act(screen: &mut EditorScreen, lists: &mut ToolLists, tools: &mut Tools, scri
                         screen.sounds.push(SND_SELECT);
                     }
                     typing.0 = false;
+                }
+                // (as F6 does: the switch, through its hook; its own message says which way it went)
+                Entry::Invincible => {
+                    script.now.push(Hook::Invincible(None));
+                    screen.sounds.push(SND_CHANGE);
                 }
                 // (as F5 does: the editor's switch, through its hook; Shift: from the map's start)
                 Entry::Play => {
@@ -1980,6 +1994,7 @@ fn screen_view(mut commands: Commands, time: Res<Time>, tools: Res<Tools>, edito
         let open = match e {
             Entry::Tool(i) => super::editor::TOOLS[*i].panel == panel && panel != Panel::None,
             Entry::Help => shown == Shown::Help,
+            Entry::Invincible => super::invincible::on(),
             Entry::Play => false,
         };
         let hovered = screen.hover == Some(Hit::Entry(k));
@@ -2303,17 +2318,17 @@ mod tests {
     }
 
     /// The toolbar's entries sit side by side from the margin (the tools) and against the right margin
-    /// (Play, Help); a point on one hits it, between the panels hits nothing (the world).
+    /// (Invincible, Play, Help); a point on one hits it, between the panels hits nothing (the world).
     #[test]
     fn the_hit_boxes() {
         let l = layout(Vec2::new(1280.0, 720.0), Shown::Tool, &[false; 3]);
-        assert_eq!(l.entries.len(), super::super::editor::TOOLS.len() + 2);
+        assert_eq!(l.entries.len(), super::super::editor::TOOLS.len() + 3);
         // (each tool's box starts where the last ended, at the toolbar's top)
         for w in l.entries[..8].windows(2) {
             assert_eq!(w[0].max.x, w[1].min.x);
         }
         assert_eq!(l.entries[0].min, Vec2::new(MARGIN, 0.0));
-        assert!((l.entries[9].max.x - (1280.0 - MARGIN)).abs() < 1e-3, "Help ends at the right margin");
+        assert!((l.entries[10].max.x - (1280.0 - MARGIN)).abs() < 1e-3, "Help ends at the right margin");
         let mid = |r: Rect| (r.min + r.max) * 0.5;
         for (k, r) in l.entries.iter().enumerate() {
             assert_eq!(hit(mid(*r), &l), Some(Hit::Entry(k)));

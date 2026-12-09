@@ -59,13 +59,14 @@ command line needed:
 | wheel over the browser's list or its scroll bar | scrolls the list, 3 lines a notch (a touchpad: a line for each 20 px it scrolls); the grid (#521) a line of pictures a notch (a touchpad: a line for each 108 px); over the rest of the screen, nothing; over the gallery's picture panel, its pages |
 | the mouse pointer | where the tools act: the ray through it places, spawns and picks, and the menus' see-through copies follow it. With no pointer (the cursor off the window, or `BF_BACKGROUND`) the crosshair's place, marked with a small white cross; while looking, the cross stands where the pointer was; while it's over the screen the world's pointer holds where it last was |
 | left click in the world | the open menu's click at the pointer (place, spawn, pick). With the squad, sky, music or level menu open, nothing (#520: their rows are clicked in the browser) |
-| left click on the screen | a toolbar entry opens its tool (the open one again closes it), Play is F5, Help is H; a row picks it (in the grid, a picture: #521); a category's heading folds or opens it; the count line's List or Grid shows the tool's rows as a list or as a grid of pictures; the scroll bar scrolls (click or drag); a button is its option; the search box takes the keyboard. On the gallery's picture panel, nothing. Never a click in the world |
+| left click on the screen | a toolbar entry opens its tool (the open one again closes it), Invincible is F6 (lit while on), Play is F5, Help is H; a row picks it (in the grid, a picture: #521); a category's heading folds or opens it; the count line's List or Grid shows the tool's rows as a list or as a grid of pictures; the scroll bar scrolls (click or drag); a button is its option; the search box takes the keyboard. On the gallery's picture panel, nothing. Never a click in the world |
 | `/` | the open tool's search box takes the keyboard (as a click on it): every other key reader sees nothing until Enter (picks the first match; with nothing typed it only leaves the box), Esc (leaves the box) or a click elsewhere |
 | Up / Down, Page Up / Down | the open tool's pick, in the browser's order (Page: the next or previous category's first row; a folded category opens as the pick comes into it) |
 | P O N T Y U L [ | the tools (the registry, below): scenery, objects, NPCs, squad (#302: its slots, or a whole predefined squad (#339), which the next play makes), sky, music, level, gallery. The key again or Esc closes the menu. In play (the test map's play mode) P is the first-person view's instead ([first-person.md](play/first-person.md), #268) and the scenery menu opens on `\` there |
 | J / ; / ' / Delete | on the NPC under the pointer: team, fight or dummy, follow the leader or stay (#364: the apostrophe; a follower stands in edit mode, whose stand-in leads nobody, and follows again once play starts), remove (Shift+Delete: all). With a turret picked in the object menu J is the next turret's team instead (#538, "Turrets", below) and leaves the NPC alone |
 | Home | put back the pickups taken in play (the test map's grid and the ones the object tool put down, each where it was; `BF_TEST_RESET_PICKUPS`, [testtools.md](testtools.md) "Putting pickups back") |
 | F5 | play from the pointer (Shift+F5: from the map's start) |
+| F6 | the squad takes no damage, on or off (#618, "Invincibility", below; in play too) |
 | H | hide or show the help |
 | Esc | closes the open menu, and nothing else |
 | Backspace | twice within 2 s: leave for the front end (the map isn't kept; opened from the menu's EDITOR: the main menu on EDITOR). In play too, in a test session; the first press says so |
@@ -168,6 +169,42 @@ tools' panels at the right are as before: the screen is edit mode's.
 In play (after F5) everything is as on the test map ([play.md](play.md)): the squad, the follow
 camera, the HUD and the controls panel (H), and the tools' menus at the crosshair as before. F5
 goes back to editing.
+
+## Invincibility (#618)
+
+An invincibility switch for the squad, so a map can be play-tested without the squad dying
+(`src/bin/play_invincible.rs`). **The demo's own**: the game has no map editor and no god mode, so nothing
+about it is from the game's data; the key, the button and the hook are the product owner's request.
+
+* **The switch**: F6, the toolbar's "Invincible (F6)" button (between the tools and Play; lit while it's
+  on, its hover tip says which way it is) or the hook `BF_EDITOR_INVINCIBLE` (below). **Off by default**,
+  in every test session (`--edit`, `--test`, the front end's EDITOR), in edit mode and in play. F6 is the key
+  beside F5: every letter is read by the game's controls or the editor's tools, and the editor's other keys
+  are `[`, `\`, `/`, `;`, `'` and the arrows. The editor's help shows it ("F6: the squad takes no damage
+  (off)"), and a switch says so on the status line: "Squad invincible: on" (the editor's status bar in edit
+  mode, the HUD's message line in play) and in `BF_COMBAT_LOG` / `BF_TOOLS_LOG` ("t 0.33: squad invincible: on").
+* **What it does**: a member of the squad (`Player::in_squad`: the controlled character and the others,
+  whatever their type) loses no hit points to a hit, a blast, a fall, a liquid, a burning area, a gas cloud,
+  a damage plate or the test map's instant kill. Everything else about the hit goes on: the blood and its
+  decals, the hurt line, the hit reaction and the dodge, the blast's push, the red tint, the effects. The
+  squad's HP bar stays where it was. **Placed NPCs and turrets are not the squad** (`npc` set, or no
+  `Player`) and take damage as before, so a hostile turret still fires at the squad and the squad still
+  kills it.
+* **Where it's held**: not at each cause. Every hit, blast, fall, liquid and trigger goes through
+  `take_hit` (play.rs, by `hurt` and `burn`), and the three places that take a part of a tick off without
+  killing (a damage plate, an area's tick, a gas cloud's tick) did `health -= amount` by hand; all four now
+  call `Player::lose_health`, which asks `invincible::protects`: the one place a hit point is lost. A hit's
+  bio build-up (type-3 damage) still counts; with the hit points kept nobody dies of it.
+* **How long**: the flag is a process-wide static (as `script::in_cutscene` is), so F5's fresh squad
+  (`fresh_squad`, made new each time) and the campaign respawn of a test session (#615, play_testsquad.rs
+  `respawn`, the same `fresh_squad`) are covered as the squad before them was; nothing is copied over. It
+  stays through a level switch (L) and every F5, and **ends with the editor session**: the front end
+  opening (`OnEnter(AppState::Menu)`) switches it off ("squad invincible: off (the editor session ended)" in
+  `BF_TOOLS_LOG`), and nothing outside a test session can switch it on (the key and the hook are gated on
+  `testtools::active`). Out of the editor the flag is never set, and `lose_health` is the old subtraction.
+* **Hook**: `BF_EDITOR_INVINCIBLE=<s>[,on|off][;...]` sets the switch at sim time `s` (the controlled
+  character's clock, which edit mode carries on), or flips it with no second word; `0,on` is invincible from
+  the start. Unlike the other `BF_EDITOR_*` hooks it works in play too. `BF_TEST_KEYS=<s>,f6` presses the key.
 
 ## Thumbnails and the grid (#521)
 
@@ -639,6 +676,7 @@ hooks (`BF_TEST_ON_MAP`, [testtools.md](testtools.md)).
 | `BF_TEST_POINTER=<s>,<x>,<y>` | the edit mode's pointer at that place of the window (0..1 across and down from the top left), as if the mouse were there |
 | `BF_TEST_FREECAM=<s>,<x>,<y>,<z>,<yaw>,<pitch>` | in edit mode: the edit camera put there (without a pose: nothing) |
 | `BF_TEST_FLY=...`, `BF_TEST_HELP`, `BF_TEST_TOOL_CLOSE` | fly the edit camera; H (the editor's help); Esc (a menu closes) |
+| `BF_EDITOR_INVINCIBLE=<s>[,on\|off][;...]` | the squad's invincibility switch (#618, demo-own; "Invincibility" above): set, or flipped with no second word, at `s`; in edit mode and in play. `0,on` is invincible from the start. The status line says "Squad invincible: on", `BF_COMBAT_LOG` / `BF_TOOLS_LOG` print it |
 | `BF_EDITOR_TOOL=<s>,<tool>[;...]` | the screen's toolbar (#520): a click on that tool's entry if it isn't open (`scenery`, `objects`, `npcs`, `squad`, `sky`, `music`, `level`, `gallery`, any case, a plural's s optional; open already: a line says so), sound and all; `none`: on the open tool's entry, which closes it |
 | `BF_EDITOR_SEARCH=<s>,<text>` | the open tool's search box holds that text (no keys needed; nothing after the comma clears it) |
 | `BF_EDITOR_ROW=<s>,<n>` | a click on the n-th row (from 0) of the open tool's list as the search leaves it, in the browser's order, once the list is in: all of it (`ToolList::partial`: the sky's and the music's lists wait for the levels' scan) |
@@ -1098,3 +1136,33 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     900 frames): main's build and this one log the same lines (the countdown at 40.07 s, the end at
     43.07 s, "end screen: SQUAD KILLED (selector 3) ... operatives lost 3") and `tools/capture_diff.py
     frames` over the two captures: 900 pictures, 0 differ.
+* **Invincibility** (#618; `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none BF_COMBAT_LOG=1`, the slot-3 build; hit points are
+  read from `BF_COMBAT_LOG`'s lines, the frames looked at):
+  * a hostile turret (`--edit BF_TEST_FULL_SQUAD=1 BF_TEST_FREECAM=0.3,4.5,10,40,0,-30 BF_TEST_POINTER=0.3,0.5,0.65
+    BF_TEST_PLACE="0.5,Human turret (e05),4.5,12,0,0,enemy" BF_TEST_PLAY=3`, 170 frames): off, Hawk's hits take him
+    "57.0, 47.8, 45.0, ... 13.0 hp" (19 hits); with `BF_EDITOR_INVINCIBLE=0,on` its 18 hits (the run differs a little: the squad lives and fights differently) all read "-> 65.0 hp"
+    (his full health), the hit reactions and blood drawn as before (the squad then kills the turret, its blast in the
+    frames), the toolbar's button lit; with two hostile Shrike soldiers (fight) as well, the Shrikes' hits still count
+    (placed NPCs are hurt as before) and Hawk's 15 read 65.0;
+  * a fall, a blast, fire and gas (`--test BF_MAP=sdm_e34 BF_TEST_FULL_SQUAD=1 BF_TEST_GOTO=0,8,0,7.9`): `BF_TEST_FALL=30`:
+    Tex's "hit tex for 100.0 -> 15.0 hp" off, "-> 115.0 hp" on; `BF_TEST_GRENADE_TYPE=Frag BF_TEST_DROP=1.0` at his feet:
+    "Frag blast at 1.0 m: tex takes 21.0 -> 94.0 / 115" off, "-> 115.0 / 115" on; Molotov (the burning area's ticks
+    of 4.36, "-> 25.6 / 115" at 2.0 s off, "-> 115.0 / 115" on); Gas (`BF_GRENADE_LOG=1`: "tex poisoned from +0.13 to
+    +4.00 s: 115.7 HP (29.9 HP/s), health 0.0 / 115" off, a cloud that lasts to +5.60 s and "health 115.0 / 115" on);
+  * F5 both ways (`--edit ... BF_TEST_PLACE="0.5,Human turret (e05),4.5,13,0,0,enemy;8.6,Human turret (e05),4.5,13,0,0,enemy"
+    BF_TEST_PLAY="3;10" BF_TEST_EDIT=8 BF_EDITOR_INVINCIBLE=0,on`, 330 frames): the squad of the first play (3.13 s) and the
+    fresh one of the second (10.13 s) both take the turret's hits at "-> 65.0 hp"; the respawn of #615 makes its squad
+    through the same `fresh_squad` and the flag isn't the squad's, so it isn't separately run (killing the squad takes
+    the switch off);
+  * the key and the button (`--edit BF_TEST_KEYS="0.3,f6" BF_EDITOR_CLICK="0.8,1080,10;1.3,1080,10"`, 60 frames): "t 0.33:
+    squad invincible: on", the button's click at 0.80 "off" and at 1.33 "on", the button lit while on and the status
+    bar saying "Squad invincible: on" / "off" for 2 s, the hover tip "F6 the squad takes no damage (now on); effects
+    still play";
+  * the end: the front end's EDITOR with F6 at 3.0 s and Backspace twice at 6.0 s ("squad invincible: on", then "map editor:
+    left for the front end" and "squad invincible: off (the editor session ended)");
+  * outside the editor: `BF_MAP=sdm_e34 BF_TEST_GOTO=0,8,0,7.9 BF_TEST_FALL=20 BF_TEST_GRENADE_TYPE=Frag BF_TEST_DROP=3.0`,
+    with and without `--test`, 120 frames each, main's cc8d081 build and this one: `tools/capture_diff.py frames` 0 of 120
+    differ both times, the same two "hit" lines. Edit mode's frames differ from main's by the toolbar's new button and the
+    help's F6 line only;
+  * `cargo test`: 917 tests in the bin (the new one: the rule, and `lose_health` with the switch off; the toolbar's layout
+    test counts the new entry).
