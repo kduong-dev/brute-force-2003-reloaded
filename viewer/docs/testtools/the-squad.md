@@ -23,6 +23,15 @@
     dies, and the controls panel names it. A new member appears at half its formation place's
     spacing round the leader, facing the leader's way; one replaced keeps the old one's place
     (a dead one's where it stood), facing its way.
+  * **A slot's gun** (#629, play_gun_choice.rs; the demo's, not the game's: a squad mate changes gun
+    only by picking one up): the squad tool's last button "Gun: ..." (edit mode's browser) opens the gun list
+    for the slot picked, and `BF_TEST_NPC_WEAPON=<s>,<brutus|flint|hawk|tex|me>,<weapon>` does it for a
+    script ([npcs.md](npcs.md) "Any gun"). The member of the slot in the world, if there is one, is
+    changed in place (the gun in its hand replaced, its clip full); the choice is kept per slot (`Guns::squad`)
+    and **dresses every fresh member of the slot**: the squad F5 makes (play_editor.rs `fresh_squad`), a
+    campaign map's respawn, the flat floor's, and a type the squad menu puts in the slot in play, in the first
+    slot of its inventory. The ammo is the squad's reserve of that ammo type (full stacks on the flat floor,
+    only what the squad carries on a campaign map).
   * Its data is its type's (play.rs `Player::data_slot`; the main game's squad members are their
     slots' types, so nothing changes there): a squad type in another's place is still itself
     (its skill, voice lines, camera, scope, Brutus not kneeling, its own face on the HUD at that

@@ -136,8 +136,9 @@ tools' panels at the right are as before: the screen is edit mode's.
   which kept their own order before).
 * **The options** are buttons naming their key: the NPC's team, fight and follow; the copies'
   turn and distance, and a turret's team (#538); the squad's slot and emptying it; the music's tracks, previous and next bank
-  (and back from the tracks); the level's load. A button whose words don't fit half the row takes
-  a whole one.
+  (and back from the tracks); the level's load; the gun the next NPCs hold, the gun of the squad's slot,
+  and the selected NPC's ("Gun: ...", "Give a weapon...", #629: [the selection](#the-selection-187)). A button
+  whose words don't fit half the row takes a whole one.
 * **The status bar** along the bottom: the open tool and its pick, where the pointer's ray meets
   the ground, and the tool's mouse and keys, or a tool's message while it shows.
 * **The mouse on the screen is the screen's**: a click, the right button and the wheel over a
@@ -667,9 +668,12 @@ editor, so the keys, the look and the steps are the demo's.
   (Hawk)", a level object's type, number and name, "h_09a6856d (level object 261, h_e45338bd)"); where it is,
   turned how and how high ("9.00, -1.05, 20.00  0 deg  on the ground", "1.50 m up"; a level object's height
   is its foot's over the floor under it); and the snap and the undo's depth ("grid 0.5 m  angle 15 deg   undo
-  63 / redo 0"), or why it can't move. Twelve buttons: Undo, Redo, Copy, Paste, Duplicate, Delete, Turn -15
-  and +15 (the angle snap's step when it's on), To the ground, Look at it, and Grid and Angle, each in turn
-  through `GRIDS` (off, 0.25, 0.5, 1, 2, 4 m) and `ANGLES` (off, 5, 15, 45, 90 degrees). The screen keeps a
+  63 / redo 0"), or why it can't move; an NPC's first line also names the gun in its hand ("NPC 1 (Shrike
+  Soldier), MK-ASLT", #629). Thirteen buttons: Undo, Redo, Copy, Paste, Duplicate, Delete, Turn -15
+  and +15 (the angle snap's step when it's on), To the ground, Look at it, Grid and Angle, each in turn
+  through `GRIDS` (off, 0.25, 0.5, 1, 2, 4 m) and `ANGLES` (off, 5, 15, 45, 90 degrees), and "Give a
+  weapon..." (below; always there, so the list under the buttons keeps one size, and it says so when what's
+  selected is no NPC). The screen keeps a
   row's click and a button's press for the selection until it takes them, after `Update`
   (`ToolLists::drop_untaken`, `panel_ops`): it drops every other tool's untaken requests at the end of its
   frame, and the first round's last build dropped the selection's too, so its buttons and rows did nothing
@@ -707,8 +711,47 @@ editor, so the keys, the look and the steps are the demo's.
   playing where it stood, and a shot's holes in a non-breakable one floating there (they stay where they
   were when one is moved too); a breakable's holes go with it (play_fx.rs `OnObject`), but a deleted one's
   don't come back with the undo.
+* **Giving an NPC a weapon** (#629, `src/bin/play_gun_choice.rs`; demo tooling, the game has no editor):
+  with an NPC selected, "Give a weapon..." (the panel's last button, `BF_EDITOR_OPTION=<s>,12`; the hook
+  `BF_EDITOR_EDIT=<s>,weapons`) swaps the panel's list for the **gun list**: "The type's own", then the
+  guns the object tool's "weapons" group offers (`testmap::hand_weapons`: 27, one a model) under their
+  class (pistols, rifles, cannons: the weapon types 0, 1 and 2), each with its picture, its clip ("30 rds")
+  and its hash and class to search by (`BF_EDITOR_SEARCH=<s>,minigun`); the pick opens on the gun it has
+  now. A click on a row (`BF_EDITOR_ROW`) or Enter on the pick (Up and Down move it; the grid view works,
+  `BF_EDITOR_GRID`) gives the NPC that gun and goes back to the things, "Back" goes back with no change
+  (Esc closes the tool, the list with it), and the note says whose gun it is and what it holds. The gun
+  **replaces the one in the NPC's hand** (a character with none gets its first slot), its clip full, and is
+  in its hand at once: the gun is built as a pickup's grab builds one (`put_gun`: FUN_0014ce00 makes the gun
+  in the slot, FUN_0014d020 puts it in the hand, FUN_0022daf0 starts its clip full; its muzzle flash, hold
+  and stow places and stance by the type's pickup mode), so what follows is that gun's data: its shots,
+  sound, muzzle effect, casings, rate and bursts, its reach and spread for the AI's aim and its clip for
+  the reload (an NPC reloads from an endless reserve as it always has). "The type's own" gives back the
+  gun its placement or its type gave it. A dead NPC isn't given one, and a thing that is no NPC says so
+  ("Supply crate is no NPC: select one to give it a weapon").
+  * The NPC's listing keeps it (`Thing::Npc::weapon`; the placements' log says "gun h_0629d0df"), so a
+    copy, a paste, a duplicate and an undone deletion hold it. It's a history step (`Step::Weapon`: a
+    Ctrl+Z puts the old gun back, a Ctrl+Y the new one) and a hook: `BF_EDITOR_EDIT=<s>,weapon,<weapon>`
+    (a label in any case or a hash, as `BF_TEST_WEAPON` names one; `own` is the type's own again).
+  * **The NPC tool** has the choice too, its sixth button "Gun: its own" (`BF_EDITOR_OPTION=<s>,5`): a
+    row of the same list chooses the gun the next NPCs it spawns hold (`enemy::State::gun`, which
+    `spawn_unit` puts in the first slot of the inventory its placement or its type gave them:
+    `inventory_of`); `BF_TEST_NPC`'s ninth value does it for a hook.
+  * **A squad mate** isn't in the world in edit mode (the squad is benched: [the modes](#the-modes-editormode)),
+    so the selection can't pick one; **the Squad tool** has the choice, its last button "Gun: its own" (for
+    the slot picked): the member of that slot is given the gun in play (in place, as an NPC is) and the
+    **fresh squad F5 makes holds it** in the first slot of its inventory, the next F5s too, as does a campaign
+    map's respawn and a new member the squad menu puts in the slot in play (`Guns::squad`, the map's, as the
+    roster is). Its ammo is the squad's reserve of that ammo type (play_ammo.rs `Reserve`): a full stack of
+    every type on the flat floor and on maps with no squad placement, only what the squad carries on a
+    campaign map (a type it carries none of can't be reloaded: the dry click, as a pickup's).
+  * **Guesses**: the hold pose. A gun goes in the hand the way the character's type holds a gun of its
+    class (`stance_for`), as a pickup's does, so a type the game never armed with that class (a monster with
+    a cannon) holds it as the demo's pickups do: a Filthy Mutant's arm hangs by its side with the gun in
+    its hand, where a Feral Outcast with the Minigun holds it up. No take shows either. The NPC tool's
+    see-through copy still holds the type's own first gun.
 * **Undo and redo** (Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z, the panel's buttons): the last 100 steps (`History`).
-  A step is a move or a turn, a deletion, a placing (a tool's click, a paste, a duplicate) and an NPC taken
+  A step is a move or a turn, a deletion, a placing (a tool's click, a paste, a duplicate), a gun given to an
+  NPC (#629) and an NPC taken
   off by the NPC tool's Delete or `BF_TEST_NPC_REMOVE`. A placed thing deleted is made again by its tool from
   its listing under the number it had, so the steps before and after still find it. It's made anew, as its
   tool's click makes one: an NPC deleted dead comes back alive, a breakable deleted damaged comes back whole
@@ -742,7 +785,9 @@ editor, so the keys, the look and the steps are the demo's.
   (play_testtools.rs `fly`; out of edit mode the free camera flies down on the left Ctrl alone, as before).
 * **Its schedule**: the selection runs in a schedule of its own, `SelectUpdate`, after every update schedule
   and before `PostUpdate`, with `put_down` after it; its map-start reset is a call from play_editor.rs
-  `start_map`, not a system of its own. Its first build had a system in `Update` and one in
+  `start_map`, not a system of its own. The gun list's systems (#629: `fill_list` before the selection,
+  `give_guns` and `tidy` after it, against the `SelectSet` its system is in) are in `SelectUpdate` too, and its
+  state (`Guns`) is reset in `start_map` as the placements are, for the same reason. Its first build had a system in `Update` and one in
   `OnEnter(Playing)`, and bevy's order of both schedules moved (the meshes' draw order, `vis`, differed from
   main's in a fight with the editor off: [testtools/captures.md](testtools/captures.md)); now every other
   schedule runs main's order to the system.
@@ -770,7 +815,7 @@ hooks (`BF_TEST_ON_MAP`, [testtools.md](testtools.md)).
 | `BF_EDITOR_CLICK=<s>,<x>,<y>` | a left click at that pixel, on whatever of the screen is there (an entry, a heading, a row, the scroll bar, a button, the search box), the pointer left there. On the world it does nothing but say so (`BF_TEST_PLACE` and the tools' hooks are the world's clicks) |
 | `BF_EDITOR_GRID=<s>[,on\|off]` | a click on the count line's Grid (`on`, or `grid`) or List (`off`, or `list`) of the open tool (#521); with nothing after the time, on the one not shown. The change sound when it changes the view |
 | `BF_EDITOR_THUMBS=<s>,<folder>[,<category>]` | the open tool's rows as the search leaves them (only the categories whose name has `<category>` in it, any case), once its list is in, rendered into the folder (#521): `<nnnn>_<label>.png` each, 128 px, and `index.txt` naming what each shows ("0000_h_0513f18c.png  scenery sdm_e40 h_0513f18c", "0082_Vengar_aura__unused_effect_vengar_.png  icon Aura"). A line when the last is written: how long it took, how many were rendered, came from the disk cache, were icons or couldn't be made or had nothing to draw (`missing`: the cross's picture in their place), the cache's size (its PNGs) and the frames' thumbnail work on the main thread (the worst, and how many went over 4 ms and over 8; #522). Edit mode's: in play it waits |
-| `BF_EDITOR_EDIT=<s>,<edit>[,<values>][;...]` | the selection's edits (#187), each as its key or button does: `select,<what>` (`placed:<n>`, `npc:<n>`, `level:<i>` (its place in the level's objects), a level object's name (`fv_hummer_0`, or as its hash `h_xxxxxxxx`; with none of that name, the first object of that type), `pointer` (what's under the pointer, as a click) or `none`), `move,<dx>,<dz>[,<dy>]` (m, the world's axes), `moveto,<x>,<z>[,<height above the ground>]`, `nudge,<left\|right\|away\|back\|up\|down>[,fast]`, `drop` (End), `turn,<deg>` (counter-clockwise from above), `turnto,<deg>`, `copy`, `paste[,<x>,<z>]` (else at the pointer), `duplicate`, `delete`, `undo[,<n>]`, `redo[,<n>]`, `snap,<grid m\|off\|next>[,<angle deg\|off\|next>]`, `look` |
+| `BF_EDITOR_EDIT=<s>,<edit>[,<values>][;...]` | the selection's edits (#187), each as its key or button does: `select,<what>` (`placed:<n>`, `npc:<n>`, `level:<i>` (its place in the level's objects), a level object's name (`fv_hummer_0`, or as its hash `h_xxxxxxxx`; with none of that name, the first object of that type), `pointer` (what's under the pointer, as a click) or `none`), `move,<dx>,<dz>[,<dy>]` (m, the world's axes), `moveto,<x>,<z>[,<height above the ground>]`, `nudge,<left\|right\|away\|back\|up\|down>[,fast]`, `drop` (End), `turn,<deg>` (counter-clockwise from above), `turnto,<deg>`, `copy`, `paste[,<x>,<z>]` (else at the pointer), `duplicate`, `delete`, `undo[,<n>]`, `redo[,<n>]`, `snap,<grid m\|off\|next>[,<angle deg\|off\|next>]`, `look`, `weapon,<weapon\|own>` (the NPC selected given that gun, a label in any case or a hash as `BF_TEST_WEAPON` names one, or its type's own again; a step of the history, #629) and `weapons[,off]` (its gun list opens, or closes) |
 | `BF_EDITOR_DRAG=<s>,<x0>,<y0>,<x1>,<y1>[,<secs>[,shift]][;...]` | the left button pressed at (x0, y0) (0..1 across and down the window, as `BF_TEST_POINTER`), the pointer taken to (x1, y1) over `secs` s (0.5 by default, eased) and let go; `shift`: Shift held, up and down. With nothing under the press it lets go of the selection, as a click on nothing does, and says so ("BF_EDITOR_DRAG: nothing under the pointer at its start") |
 | `BF_THUMB_DIR=<folder>` (`none`) | the thumbnails' disk cache in that folder (its `v1-<stamp>` folder made in it), in any run; `none`: no disk cache. Unset, a test run (`BF_SETTINGS` set counts) has none and any other run the user's (`%LOCALAPPDATA%\BruteForceReloaded\thumbs`) |
 | `BF_THUMB_LOG=1` | the thumbnails' work: the cache's folder, each model built (how long from the request, how much of it the main thread's, prepared and imported, and a worker's, how many meshes and points), each picture rendered (in how many frames), read back (how many frames after, and whether blank) or loaded from the cache (or its mark of nothing to draw), each scenery archive read, held and let go, the icons drawn, and any frame whose thumbnail work took over 4 ms (how long, how many jobs it started, how long the whole frame took, and the run's worst frame with how many were over 4 ms and over 8) |
@@ -1300,3 +1345,70 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     900 frames): main's build and this one log the same lines (the countdown at 40.07 s, the end at
     43.07 s, "end screen: SQUAD KILLED (selector 3) ... operatives lost 3") and `tools/capture_diff.py
     frames` over the two captures: 900 pictures, 0 differ.
+* **Giving an NPC or a squad mate a weapon** (#629; `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none BF_TOOLS_LOG=1
+  BF_COMBAT_LOG=1`, the flat floor, 15 fps frames looked at, the build against main's e68eb75):
+  * **A placed NPC** (`--edit BF_TEST_FULL_SQUAD=1 BF_TEST_HEALTH=5000 BF_TEST_FREECAM="0.2,4.5,8,28,0,-22"
+    BF_TEST_NPC="0.4,shrike soldier,enemy,fight,4.5,-12" BF_EDITOR_TOOL="0.8,select"
+    BF_EDITOR_EDIT="1.0,select,npc:1;3.4,undo;4.0,redo;4.6,delete;5.2,undo" BF_EDITOR_OPTION="1.6,12"
+    BF_EDITOR_SEARCH="2.2,minigun" BF_EDITOR_ROW="2.8,0" BF_TEST_POINTER="5.6,0.5,0.5" BF_TEST_PLAY=6.0`, 210
+    frames): the panel shows its thirteen buttons and "NPC 1 (Shrike Soldier), MK-ASLT"; "Give a weapon..."
+    swaps the list for the 28 rows (the type's own and 27 guns: pistols 6, rifles 12, cannons 9), the search
+    "minigun" leaves "RVG50 Minigun 80 rds", the row gives "NPC 1 (Shrike Soldier): RVG50 Minigun in slot 1
+    (was MK-ASLT), 80 rounds" and the panel is back with the Minigun in the note and in the NPC's hands (a crop
+    of the frames before and after: the MK-ASLT, then the long Minigun held across the chest). The undo (3.53 s)
+    puts "MK-ASLT in slot 1 (was RVG50 Minigun), 48 rounds" back, the redo the Minigun, the deletion and its undo
+    make the NPC again with "gun h_0629d0df" in its listing and the Minigun in its hands. After F5 (6.13 s) with
+    the NPC 17.6 m in front of the squad, it fires the Minigun's rounds at Hawk from 7.60 s (every 0.067 s, 0.5
+    to 1.3 a hit, "by ammo type 2"; on a run of its own `BF_SOUND_LOG=1` has the Minigun's spin sound loop and
+    stop as the Minigun's does for Tex);
+    `BF_TEST_NPC`'s ninth value (`...,4.5,-12,,,Jax-iC`) has it hit Brutus 9.0 a round "by ammo type 3" with the
+    Jax-iC's; an L-Shot-50 (clip 6) on a survivor (`BF_TEST_NPC_HP`) reloads: "Shrike Soldier reloads
+    L-Shot-50: 6 rounds" at 13.40 s, from the endless reserve as before.
+  * **Copies and refusals** (`BF_EDITOR_EDIT="1.0,select,npc:1;1.4,copy;1.6,paste,8,-12;2.0,duplicate;
+    2.6,weapon,own;3.0,weapon,own;3.4,weapon,bower 20;3.8,weapon,zzz;4.2,undo,2"` on an NPC spawned with the
+    Jax-iC): the paste and the duplicate are listed "gun h_13961ba4" and hold the Jax-iC; `own` gives
+    "MK-ASLT in slot 1 (was Jax-iC)", a second `own` says "holds its own already", "zzz" says "no weapon zzz in the
+    loaded data", `undo,2` brings the Jax-iC back; with nothing selected "Nothing selected"; a crate is "Supply
+    crate is no NPC: select one to give it a weapon"; an NPC the squad killed (F5 and back, its listing
+    "Dead") says "Can't give NPC 1 (Shrike Soldier) a weapon: a dead NPC's body isn't given one".
+    The list's keys: in the grid view (`BF_EDITOR_GRID=2.4,on`) three Downs and an Enter
+    (`BF_TEST_KEYS="3.0,down;3.2,down;3.4,down;3.6,enter"`) give the Jax-iP, and nothing is nudged.
+  * **The NPC tool** (`BF_EDITOR_TOOL="0.5,npcs" BF_EDITOR_OPTION="1.0,5" BF_EDITOR_SEARCH="1.6,bower"
+    BF_EDITOR_ROW="2.2,0" BF_TEST_POINTER="2.6,0.5,0.55" BF_TEST_KEYS="3.0,enter"`): the sixth button "Gun: its
+    own" opens the list (the note: "the next NPCs hold: its own", "a row picks their gun"), the row makes it
+    "Gun: Bower 20", and Enter spawns "NPC 1: enemy Brutus (dummy) ... gun Bower 20", "placement 1 ... gun
+    h_fa9e169d", with its placing a step of the selection. **The Squad tool** (`BF_EDITOR_TOOL="0.5,squad"
+    BF_EDITOR_OPTION="1.2,5" BF_EDITOR_SEARCH="1.6,jax-ic" BF_EDITOR_ROW="2.2,0"`): "Gun: its own" opens the list,
+    the row gives "Slot 1 (Brutus's place): Jax-iC when play starts".
+  * **A squad mate** (`--edit BF_TEST_NPC_WEAPON="1.0,tex,Jax-iC;1.0,hawk,RVG50 Minigun;1.0,brutus,Bower 20;
+    1.2,flint,nonexistent gun" BF_TEST_PLAY=11.0`): the four lines "Slot 4 (Tex's place): Jax-iC when play
+    starts" ..., the last "no weapon nonexistent gun in the loaded data"; the squad F5 makes (11.13 s) is Tex
+    [Jax-iC, RVG50 Minigun], Brutus [Bower 20, Bower 20], Hawk [RVG50 Minigun, Confed LZR-23], Flint as always
+    [L-Shot-50, Confed LZR-10], and the squad fights the enemy NPC with them (Hawk's Minigun rounds, ammo type 2,
+    Brutus's Bower 20 pellets, type 6). In play (`--edit BF_TEST_PLAY="1.0;6.0"
+    BF_TEST_EDIT=4.0 BF_TEST_NPC_WEAPON="2.5,me,Jax-iC;2.6,1,RVG50 Minigun;2.7,hawk,Bower 20"`): "Tex: Jax-iC in
+    slot 1 (was Confed LZR-23), 36 rounds", "NPC 1 ...: RVG50 Minigun in slot 1", "Hawk: Bower 20 ... 12 rounds"
+    (the HUD reads "Jax-iC 33 / 200" after Tex's shots, `--test BF_TEST_GOTO=4.5,30,4.5,30
+    BF_TEST_NPC="0.3,shrike soldier,enemy,dummy,4.5,12" BF_TEST_NPC_WEAPON="1.0,me,Jax-iC" BF_TEST_FIRE=2.0
+    BF_TEST_AIM=1`), the edit at 4.13 s lists the NPC with "gun h_0629d0df", and the second F5 (6.13 s) makes Tex
+    [Jax-iC, RVG50 Minigun] and Hawk [Bower 20, Confed LZR-23]; `BF_TEST_PLAY="2.0,start"` does the same from the
+    map's start. On the tutorial (a campaign map, `BF_TEST_NPC_WEAPON="1.0,me,Jax-iC"`) the reserve holds none
+    of the Jax-iC's Sonic ammo (`reserve: type 1 0, type 2 500, type 3 0 ...`), so after its 36 rounds it can't
+    be reloaded.
+  * **Types** (`--test BF_TEST_NPC=...,friend,dummy,...,,,<gun>` ninth value): a Shrike Soldier (Minigun, Jax-iC,
+    Bower 20), a Confed Marine (Minigun, Jax-iC), a Feral Outcast (Minigun) and a Filthy Mutant (Jax-iC) each hold
+    the gun given them; the Mutant's arm hangs by its side with the gun in its hand (the guess above), the
+    others hold it up as their own gun's stance does. An enemy Mutant with the Minigun fires it at the squad
+    from 2.5 m.
+  * `cargo test`: 931 bf_play tests pass (the selection's `every_button_has_its_edit` is 13 buttons now and
+    `Op::read` has the weapon words; play_gun_choice.rs's tests are the list's order and rows, the hook names,
+    the dressed squad, the list's open pick and its click, move, Enter and Back).
+  * **No change with the editor off or no new hook**, main's e68eb75 against this build, each
+    `tools/capture_diff.py frames`: the tutorial (`BF_MAP=tutorial BF_TEST_GOTO=46,-20,40,-10`, 150 frames),
+    sdm_e34 as a test session (`--test BF_TEST_GOTO=0,10,0,10`, 240) and as the plain demo
+    (`BF_TEST_GOTO=5.5,37,5.5,20`, 300), e34 (240) and the flat floor in a fight (`--test BF_TEST_FULL_SQUAD=1
+    BF_TEST_NPC="0.3,shrike soldier,enemy,fight,4.5,-12;0.6,h_0b5f6e21,enemy,fight,2,-15"`, 240): 0 of every run's
+    pictures differ. The #187 edit, play, edit run (the first verified bullet's hooks, 210 frames): 7 pictures
+    differ, frames 16-22, the corner's message of the scenery piece loading (`Loading the scenery of sdm_e34`
+    or `Placed ...`) and the piece's arrival; main's build against itself differs in the same frames (the
+    scenery's archive is read off the main thread), and the other 203 are the same.

@@ -110,6 +110,28 @@
     the spawn faces the same way: `testtools::npc_facing`). It hides over the editor's panels and
     goes when the menu closes or play starts. In play the menu is as before: the wheel picks, and a
     new NPC faces the controlled character ([editor.md](../editor.md) "The NPC's see-through copy").
+  * **Any gun** (#629, play_gun_choice.rs; demo tooling: the game has no such thing, a character's guns
+    are its type's and its placement's `weapons`, and a squad mate changes gun only by picking one up). An NPC
+    holds the gun its placement or its type gave it unless it's told otherwise: `BF_TEST_NPC`'s ninth value
+    (`BF_TEST_NPC=1,shrike soldier,enemy,fight,,,,,Jax-iC`: empty values keep their defaults) spawns it with
+    any definition `BF_TEST_WEAPON` names (a label in any case or a hash) in place of the first gun of its
+    inventory, and `BF_TEST_NPC_WEAPON=<s>,<who>,<weapon>[;...]` gives one already in the world that gun:
+    `who` is the n-th NPC spawned, `aim` (the one under the crosshair), `all`, or a squad name (`brutus`,
+    `flint`, `hawk`, `tex`, or `me`, the controlled character's slot); `weapon` a label or a hash, or `own`
+    (what its placement or type gave it). The gun **replaces the one in its hand** (the first slot of a
+    character with none), its clip full, and is in its hand at once, built as a weapon pickup's grab builds one
+    (play_weapon_pickups.rs `grab`: FUN_0014ce00, FUN_0014d020, FUN_0022daf0); from then on the fire loop,
+    the muzzle effect, casings and sound, the rate and bursts, the AI's reach and aim (`ai_fire`) and the
+    reload and its clip read that gun's data, an NPC reloading from an endless reserve as always (checked:
+    a Shrike Soldier with the RVG50 Minigun fires 15 rounds a second, ammo type 2, 0.5 to 1.3 a hit at
+    the squad; with the Jax-iC 9 a round at Brutus, ammo type 3; with the 6-round L-Shot-50 it reloads six
+    at a time). A dead NPC isn't given one. In the editor the NPC tool's "Gun:" button chooses the gun
+    the next NPCs spawn with, the selection's "Give a weapon..." gives a selected one a gun (a step of the
+    undo and redo; a placement keeps it for a copy, an undone deletion and the F5 replays), and the Squad
+    tool's "Gun:" button the gun of the slot picked, which the squad F5 makes holds ([editor.md](../editor.md)
+    "The selection"). **Guess**: the hold pose, as a pickup's: a type the game never armed with that class (a
+    Filthy Mutant with a cannon) holds it by its side. The first row of every list, "The type's own", takes the
+    choice back.
   * Any loaded character type can be spawned (#128). The test map's own levels define 55
     (common's squad, e01's, mp_common's deathmatch and squad deathmatch types, m02_a's and
     m09_a's); it adds the other 73 of the data's 128 from the level archives that define them

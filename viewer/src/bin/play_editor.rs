@@ -264,9 +264,11 @@ pub(super) enum Thing {
     Scenery { zone: String, kind: u32, archetype: u32 },
     /// an NPC (play_testtools.rs): its number (`Npc::id`), character type, team and behaviour
     /// (fight, else a dummy; `frozen`: a dummy with its brain off; `follow`: it follows the
-    /// controlled character, #364), and the level placement it was spawned from (its weapons and
-    /// personality), if one
-    Npc { id: u32, kind: u32, team: u8, fight: bool, follow: bool, frozen: bool, placement: Option<u32> },
+    /// controlled character, #364), the level placement it was spawned from (its weapons and
+    /// personality), if one, and the gun it was given (#629: a `Game::weapons` key, from the NPC
+    /// tool's gun, the selection's weapon option or BF_TEST_NPC_WEAPON; None: its own), so an NPC
+    /// made again by an undo or a paste holds it
+    Npc { id: u32, kind: u32, team: u8, fight: bool, follow: bool, frozen: bool, placement: Option<u32>, weapon: Option<u32> },
 }
 
 /// Where a placed thing is now (`track`): on the map; dead (an NPC's body); or gone (taken,
@@ -377,6 +379,18 @@ impl Placements {
         }
     }
 
+    /// An NPC given a gun, or its own again (#629: the NPC tool's, the selection's weapon option,
+    /// BF_TEST_NPC_WEAPON): its listing keeps it.
+    pub(super) fn set_gun(&mut self, npc: u32, gun: Option<u32>) {
+        for p in self.list.iter_mut() {
+            if let Thing::Npc { id, weapon, .. } = &mut p.thing {
+                if *id == npc {
+                    *weapon = gun;
+                }
+            }
+        }
+    }
+
     /// An NPC taken off the map (Delete, the hooks): struck off the list.
     pub(super) fn remove_npc(&mut self, npc: u32) {
         self.list.retain(|p| !matches!(p.thing, Thing::Npc { id, .. } if id == npc));
@@ -404,11 +418,12 @@ pub(super) fn describe(thing: &Thing) -> String {
     match thing {
         Thing::Object { label, kind, team } => format!("object {label} ({kind:?}{})", team.map_or(String::new(), |t| format!(", team {t}"))),
         Thing::Scenery { zone, kind, archetype } => format!("scenery {zone} h_{kind:08x} (archetype h_{archetype:08x})"),
-        Thing::Npc { id, kind, team, fight, follow, frozen, placement } => {
+        Thing::Npc { id, kind, team, fight, follow, frozen, placement, weapon } => {
             let how = if *fight { "fight" } else if *frozen { "frozen" } else { "dummy" };
             let follows = if *follow { ", follow" } else { "" };
             let from = placement.map_or(String::new(), |p| format!(", placement h_{p:08x}"));
-            format!("NPC {id} (type h_{kind:08x}, team {team}, {how}{follows}{from})")
+            let gun = weapon.map_or(String::new(), |w| format!(", gun h_{w:08x}"));
+            format!("NPC {id} (type h_{kind:08x}, team {team}, {how}{follows}{from}{gun})")
         }
     }
 }
@@ -548,8 +563,11 @@ fn set_capture(windows: &mut Query<&mut Window, With<PrimaryWindow>>, capture: b
 fn start_map(mut commands: Commands, mode: Res<State<EditorMode>>, mut editor: ResMut<Editor>, mut placements: ResMut<Placements>,
              mut tools: ResMut<Tools>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, mut hits: ResMut<AiHits>,
              mut windows: Query<&mut Window, With<PrimaryWindow>>,
-             (mut selection, mut asks): (ResMut<super::editor_select::Selection>, ResMut<super::editor_select::Asks>)) {
+             (mut selection, mut asks, mut guns): (ResMut<super::editor_select::Selection>, ResMut<super::editor_select::Asks>,
+                                                    ResMut<super::gun_choice::Guns>)) {
     *placements = Placements::default();
+    // (the guns the editor gave the squad's slots and the NPC tool's choice are a map's, as its roster is)
+    *guns = default();
     *editor = Editor { help: editor.help, ..default() };
     super::editor_select::start_map(&mut selection, &mut asks);
     let mark = commands.spawn((PointerMark, Visibility::Hidden,
@@ -605,10 +623,11 @@ fn to_edit(mut commands: Commands, mut editor: ResMut<Editor>, mut tools: ResMut
 /// (`player_at`, the others round them, `squad_around`) or at the map's start (`player_at_start`,
 /// `squad_at_start`), each dressed from the level's squad spawns (`SquadSpawns`: who comes, their
 /// loadout and `<ai>`, the names its triggers know), its slots as the map's squad roster has them
-/// (play_testsquad.rs `Roster`). The clock and the help panel are `old`'s, the controlled
-/// character's before. The squad only: the NPCs stay with the caller.
+/// (play_testsquad.rs `Roster`), each slot's gun as the editor gave it (#629, `Guns::dress`). The
+/// clock and the help panel are `old`'s, the controlled character's before. The squad only: the
+/// NPCs stay with the caller.
 pub(super) fn fresh_squad(leader: usize, spot: Option<(Vec3, f32)>, deathmatch: bool, spawns: Option<&super::triggers::SquadSpawns>,
-                          roster: Option<&super::testsquad::Roster>, old: &Player) -> (Player, Squad) {
+                          (roster, guns): (Option<&super::testsquad::Roster>, Option<&super::gun_choice::Guns>), old: &Player) -> (Player, Squad) {
     // (the level's squad spawns, play_triggers.rs: who comes and the names its triggers know)
     let none = super::triggers::SquadSpawns::default();
     let spawns = spawns.unwrap_or(&none);
@@ -627,6 +646,10 @@ pub(super) fn fresh_squad(leader: usize, spot: Option<(Vec3, f32)>, deathmatch: 
     if let Some(r) = roster {
         super::testsquad::apply(r, &mut p, &mut members, deathmatch);
     }
+    // (the guns the editor gave the slots, #629)
+    if let Some(g) = guns {
+        g.dress(&mut p, &mut members);
+    }
     p.show_help = old.show_help;
     (p, members)
 }
@@ -642,14 +665,14 @@ pub(super) fn fresh_squad(leader: usize, spot: Option<(Vec3, f32)>, deathmatch: 
 fn to_play(mut commands: Commands, mut editor: ResMut<Editor>, mut tools: ResMut<Tools>, mut player: ResMut<Player>, mut squad: ResMut<Squad>,
            mut hits: ResMut<AiHits>, mut status: ResMut<UsePanel>, mode: Res<Mode>, placements: Res<Placements>,
            cam: Query<&Transform, With<MainCamera>>, mut windows: Query<&mut Window, With<PrimaryWindow>>,
-           (spawns, roster): (Option<Res<super::triggers::SquadSpawns>>, Option<Res<super::testsquad::Roster>>)) {
+           (spawns, roster, guns): (Option<Res<super::triggers::SquadSpawns>>, Option<Res<super::testsquad::Roster>>, Res<super::gun_choice::Guns>)) {
     let Some(Switch::ToPlay(spot)) = editor.switch.take() else { return };
     let from = cam.single().copied().unwrap_or_default();
     editor.camera = tools.freecam.take();
     tools.panel = Panel::None;
     tools.edit = false;
     tools.pointer = None;
-    let (p, mut members) = fresh_squad(player.character, spot, mode.deathmatch, spawns.as_deref(), roster.as_deref(), &player);
+    let (p, mut members) = fresh_squad(player.character, spot, mode.deathmatch, spawns.as_deref(), (roster.as_deref(), Some(&*guns)), &player);
     let (fresh, npcs) = (members.0.len(), squad.0.len());
     members.0.append(&mut squad.0);
     *squad = members;

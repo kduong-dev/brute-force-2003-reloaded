@@ -509,8 +509,9 @@ pub(super) enum Hook {
     /// ground is looked for under (None: 50 m over the controlled character) and the yaw it faces
     /// (the demo's, radians, from the hook's bearing: `bearing_yaw`; None: facing the controlled
     /// character); `frozen`: a dummy whose brain is off (play_enemies.rs: no hit reactions);
-    /// `follow`: it follows the controlled character (`Npc::follow`)
-    Npc { character: String, team: u8, fight: bool, frozen: bool, follow: bool, at: Option<(Vec2, Option<f32>, Option<f32>)> },
+    /// `follow`: it follows the controlled character (`Npc::follow`); `weapon`: the gun it holds
+    /// (#629, as `Hook::Gun` names one)
+    Npc { character: String, team: u8, fight: bool, frozen: bool, follow: bool, at: Option<(Vec2, Option<f32>, Option<f32>)>, weapon: Option<String> },
     /// the team to put them on (None: switch friend <-> enemy, as J does)
     Team(Pick, Option<u8>),
     /// whether they follow the controlled character (None: switch it, as ' does)
@@ -525,6 +526,12 @@ pub(super) enum Hook {
     Health(Pick, f32),
     Fight(Pick),
     Remove(Pick),
+    /// BF_TEST_NPC_WEAPON (#629, play_gun_choice.rs): the gun to give them, as `weapon_named` reads
+    /// the name (`own`: their type's again)
+    Gun(Pick, String),
+    /// BF_TEST_NPC_WEAPON naming a squad slot (as `slot_named` does: `brutus`, `flint`, `hawk`,
+    /// `tex`, `me`): given in play_gun_choice.rs `give_guns`
+    SquadGun { slot: String, weapon: String },
     Placer { object: String, yaw: f32 },
     /// `at`: x, z, yaw and a height above the ground (in the air, to drop); `team`: the team the
     /// turrets put down from now take (`Tools::turret_team`, #538), as the NPC hooks name one
@@ -626,7 +633,7 @@ impl std::fmt::Debug for FreeCam {
 ///    `key_named`, `press_keys`): the NPC menu's N, J, ;, ', Enter and Up / Down, the NPC keys
 ///    outside it, any other the tools read. Several entries, `;`-separated, make a sequence:
 ///    `BF_TEST_KEYS="1,n;1.2,j;1.4,semicolon;1.6,quote;1.8,enter"`.
-///  - BF_TEST_NPC=<s>,<character>,<friend|enemy|neutral|team>,<dummy|fight|frozen>[+follow][,<x>,<z>[,<y>[,<bearing>]]]: spawn
+///  - BF_TEST_NPC=<s>,<character>,<friend|enemy|neutral|team>,<dummy|fight|frozen>[+follow][,<x>,<z>[,<y>[,<bearing>[,<weapon>]]]]: spawn
 ///    one on the ground at x, z, or under the crosshair, facing the controlled character, or
 ///    `bearing` (degrees, the xemu watch logs' atan2(dz, dx): 0 faces +x, 90 faces +z; an empty y
 ///    keeps its default: `x,z,,90`; #167) when given. Its team:
@@ -640,6 +647,14 @@ impl std::fmt::Debug for FreeCam {
 ///    and 23 at sdm_e34's gate). The behaviour word may carry the follow flag (#364): `fight+follow`
 ///    and `dummy+follow` (`follow` alone is a dummy that follows) trail the controlled character
 ///    as the squad does (`Npc::follow`; `frozen+follow` follows without hit reactions).
+///    The ninth value is the gun it holds in place of its own (#629): a weapon as BF_TEST_NPC_WEAPON
+///    names one (`BF_TEST_NPC=1,shrike soldier,enemy,fight,,,,,Jax-iC`: the empty values keep
+///    their defaults).
+///  - BF_TEST_NPC_WEAPON=<s>,<who>,<weapon>[;...] (#629, play_gun_choice.rs): gives `who` that gun in place
+///    of the one in its hand (the first slot if it has none), its clip full: `who` is an NPC's number,
+///    `aim` (the one under the crosshair) or `all`, or a squad name (`brutus`, `flint`, `hawk`, `tex`, or `me`,
+///    the controlled character's slot), which in edit mode is kept for F5's squad; `weapon` is a label in
+///    any case or a hash, as BF_TEST_WEAPON names one, or `own` (the type's own gun again).
 ///  - BF_TEST_NPC_TEAM / BF_TEST_NPC_FIGHT / BF_TEST_NPC_REMOVE=<s>,<n|aim|all>: switch the
 ///    team / the behaviour of, or remove, the n-th NPC spawned, the one under the crosshair, or
 ///    every one. BF_TEST_NPC_TEAM=<s>,<n|aim|all>,<team> puts them on that team instead (as
@@ -891,6 +906,7 @@ fn read_hooks(map: usize) -> Vec<(f32, Hook)> {
                 frozen: how.frozen,
                 follow: how.follow,
                 at: num(&e, 4).zip(num(&e, 5)).map(|(x, z)| (Vec2::new(x, z), num(&e, 6), num(&e, 7).map(bearing_yaw))),
+                weapon: e.get(8).filter(|w| !w.is_empty()).cloned(),
             })
         })();
         add(num(&e, 0), hook);
@@ -934,6 +950,18 @@ fn read_hooks(map: usize) -> Vec<(f32, Hook)> {
         let goal = num(&e, 3).zip(num(&e, 4)).map(|(x, z)| Vec2::new(x, z));
         let ready = !e.iter().any(|x| x.eq_ignore_ascii_case("relaxed"));
         add(num(&e, 0), e.get(1).and_then(|p| pick(p)).zip(mt).map(|(p, mt)| Hook::Motion(p, mt, goal, ready)));
+    }
+    for e in entries("BF_TEST_NPC_WEAPON") {
+        // (an NPC by its number, the one under the crosshair or every one, else a squad name)
+        let who = e.get(1).map(|w| match pick(w) {
+            Some(p) => Hook::Gun(p, e.get(2).cloned().unwrap_or_default()),
+            None => Hook::SquadGun { slot: w.clone(), weapon: e.get(2).cloned().unwrap_or_default() },
+        });
+        if e.get(2).is_none() {
+            warn!("BF_TEST_NPC_WEAPON: no weapon in {e:?}; skipped");
+            continue;
+        }
+        add(num(&e, 0), who);
     }
     for e in entries("BF_TEST_NPC_HP") {
         add(num(&e, 0), e.get(1).and_then(|p| pick(p)).zip(num(&e, 2)).map(|(p, hp)| Hook::Health(p, hp)));
@@ -1497,6 +1525,9 @@ struct Spawn {
     /// undo or a redo makes it again as it was; None: a paste, a new one) and the number it's listed
     /// under in `Placements`
     again: Option<(Option<u32>, u32)>,
+    /// the gun it holds in place of its own (#629, play_gun_choice.rs: the NPC tool's, the hook's, or
+    /// the one an NPC made again had); a `Game::weapons` key
+    gun: Option<u32>,
 }
 
 /// The NPC menu's list as the editor's screen's rows (play_editor_screen.rs `ListRow`): a squad type
@@ -1523,16 +1554,21 @@ pub(super) fn type_rows(game: &Game, types: &[(String, u32)]) -> Vec<super::edit
 
 /// The NPC menu's settings as the editor's screen's buttons (play_editor_screen.rs `ToolButton`),
 /// each naming its key: the team (J), fight or dummy (;) and follow or stay ('); then the next NPC's
-/// turn a wheel's notch either way (TURN_STEP, #521), as the object copy's turn buttons.
-fn npc_buttons(tools: &Tools) -> Vec<super::editor_screen::ToolButton> {
+/// turn a wheel's notch either way (TURN_STEP, #521), as the object copy's turn buttons; then the
+/// gun it holds (#629: `gun`, the label of the choice, `Guns::npc`; the button opens the gun list).
+fn npc_buttons(tools: &Tools, gun: &str) -> Vec<super::editor_screen::ToolButton> {
     let button = |text: String, on: bool| super::editor_screen::ToolButton { text, on };
     let deg = TURN_STEP.to_degrees();
     vec![button(format!("Team: {} (J)", side(tools.npc_team)), false),
          button(if tools.npc_fight { "Fight (;)" } else { "Dummy (;)" }.into(), tools.npc_fight),
          button(if tools.npc_follow { "Follow (')" } else { "Stay (')" }.into(), tools.npc_follow),
          button(format!("Turn -{deg:.0} (wheel)"), false),
-         button(format!("Turn +{deg:.0} (wheel)"), false)]
+         button(format!("Turn +{deg:.0} (wheel)"), false),
+         button(format!("Gun: {gun}"), gun != NPC_OWN_GUN)]
 }
+
+/// The NPC menu's gun button when no gun is chosen (`Guns::npc` None): its type's own.
+const NPC_OWN_GUN: &str = "its own";
 
 /// The NPC menu (N: its key is the tool registry's, `editor::open_tools`) and the NPC keys (J,
 /// ; (B before: B is the Black button's Medkit shortcut everywhere now), ' (#364), Delete) and
@@ -1548,7 +1584,7 @@ pub(super) fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
             scroll: Res<AccumulatedMouseScroll>, mut tools: ResMut<Tools>, mut player: ResMut<Player>, mut squad: ResMut<Squad>,
             mut hits: ResMut<AiHits>, script: Res<Script>, mut status: ResMut<UsePanel>, game: Res<GameData>, mut npcs: ResMut<NpcList>,
             mut placements: ResMut<super::editor::Placements>, mut nav: ResMut<super::nav::Nav>,
-            mut seam: ResMut<super::editor_screen::ToolLists>, mut asks: ResMut<super::editor_select::Asks>) {
+            mut seam: ResMut<super::editor_screen::ToolLists>, mut asks: ResMut<super::editor_select::Asks>, mut guns: ResMut<super::gun_choice::Guns>) {
     fill_npc_list(&mut npcs, &game.0);
     let types = &npcs.0;
     let open = tools.panel == Panel::Npcs;
@@ -1557,8 +1593,18 @@ pub(super) fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
     if script.now.iter().any(|h| matches!(h, Hook::NpcMenu)) {
         tools.panel = if open { Panel::None } else { Panel::Npcs };
     }
-    // the editor's screen's requests: a row is the pick, a button its setting's key
-    let (want, press) = seam.of(Panel::Npcs).take();
+    // the editor's screen's requests: a row is the pick, a button its setting's key; with the gun list
+    // open (#629) its rows and its Back are the requests, a row chosen the gun the next NPCs hold
+    let gun_list = guns.open == Some(Panel::Npcs);
+    let (want, press) = if gun_list {
+        if let Some(g) = super::gun_choice::choose(&mut seam, Panel::Npcs, &mut guns, keys.just_pressed(KeyCode::Enter)) {
+            guns.npc = g;
+            status.message = Some((format!("The next NPCs hold {}", super::gun_choice::gun_label(&game.0.weapons, g)), MESSAGE_TIME));
+        }
+        (None, None)
+    } else {
+        seam.of(Panel::Npcs).take()
+    };
     if let Some(i) = want.map(|a| a.row()).filter(|&i| i < types.len()) {
         tools.npc_type = i;
     }
@@ -1568,11 +1614,16 @@ pub(super) fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
         Some(2) => tools.npc_follow = !tools.npc_follow,
         Some(3) => tools.npc_turn = wrap_angle(tools.npc_turn - TURN_STEP),
         Some(4) => tools.npc_turn = wrap_angle(tools.npc_turn + TURN_STEP),
+        Some(5) => {
+            let now = guns.npc;
+            guns.open(Panel::Npcs, now);
+        }
         _ => {}
     }
     let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
     if open {
-        let step = |k: KeyCode| keys.just_pressed(k) as i32;
+        // (with the gun list open Up, Down and Enter are the list's, not the NPC types' and the spawn's)
+        let step = |k: KeyCode| (!gun_list && keys.just_pressed(k)) as i32;
         // (in edit mode the wheel turns the next NPC, as the object copy's; in play it picks)
         let wheel = if scroll.delta.y < 0.0 { 1 } else if scroll.delta.y > 0.0 { -1 } else { 0 };
         let wheel = if tools.edit {
@@ -1586,9 +1637,9 @@ pub(super) fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
         let d = step(KeyCode::ArrowDown) - step(KeyCode::ArrowUp) + wheel;
         tools.npc_type = (tools.npc_type as i32 + d).rem_euclid(types.len().max(1) as i32) as usize;
         menu_keys(&keys, &mut tools);
-        if keys.just_pressed(KeyCode::Enter) || tools.click {
+        if (keys.just_pressed(KeyCode::Enter) && !gun_list) || tools.click {
             spawns.push(Spawn { kind: types[tools.npc_type].1, team: tools.npc_team, fight: tools.npc_fight, follow: tools.npc_follow, frozen: false,
-                                at: None, placed: None, again: None });
+                                at: None, placed: None, again: None, gun: guns.npc });
         }
     } else {
         // (J is the next turret's team while the object menu has a turret picked, #538: not the NPC under
@@ -1600,9 +1651,17 @@ pub(super) fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
     }
     for hook in &script.now {
         match hook {
-            Hook::Npc { character, team, fight, frozen, follow, at } => {
+            Hook::Npc { character, team, fight, frozen, follow, at, weapon } => {
+                // (a gun the data lacks: the NPC is spawned with its own, saying so)
+                let gun = weapon.as_ref().and_then(|w| match super::gun_choice::weapon_named(&game.0.weapons, w) {
+                    Ok(g) => g,
+                    Err(why) => {
+                        println!("test tools: BF_TEST_NPC: {why}: spawned with its own");
+                        None
+                    }
+                });
                 let spawn = |kind: u32, placed: Option<bf_viewer::bf::character_type::Placement>| Spawn { kind, team: *team, fight: *fight, follow: *follow, frozen: *frozen,
-                                                                                              at: *at, placed, again: None };
+                                                                                              at: *at, placed, again: None, gun };
                 match (npc_kind(&game.0, character), npc_placement(&game.0, character)) {
                     (Some(kind), _) => spawns.push(spawn(kind, None)),
                     (None, Some(placed)) => spawns.push(spawn(placed.kind, Some(placed))),
@@ -1612,7 +1671,7 @@ pub(super) fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
                     }
                 }
             }
-            Hook::Team(..) | Hook::Follow(..) | Hook::Radar(..) | Hook::Health(..) | Hook::Fight(_) | Hook::Remove(_) | Hook::Motion(..) => acts.push(hook.clone()),
+            Hook::Team(..) | Hook::Follow(..) | Hook::Radar(..) | Hook::Health(..) | Hook::Fight(_) | Hook::Remove(_) | Hook::Motion(..) | Hook::Gun(..) => acts.push(hook.clone()),
             _ => {}
         }
     }
@@ -1623,14 +1682,14 @@ pub(super) fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
     let quiet_from = acts.len();
     acts.extend(asks.remove_npcs.drain(..).map(|n| Hook::Remove(Pick::Nth(n))));
     for r in asks.take(|t| matches!(t, super::editor::Thing::Npc { .. })) {
-        let super::editor::Thing::Npc { id, kind, team, fight, follow, frozen, placement } = r.thing else { continue };
+        let super::editor::Thing::Npc { id, kind, team, fight, follow, frozen, placement, weapon } = r.thing else { continue };
         let placed = placement.and_then(|p| game.0.placements.iter().find(|q| q.name == p).cloned());
         spawns.push(Spawn { kind, team, fight, follow, frozen, at: Some((r.at.xz(), Some(r.at.y + STEP_UP), Some(r.yaw))), placed,
-                            again: Some((r.same.then_some(id), r.id)) });
+                            again: Some((r.same.then_some(id), r.id)), gun: weapon });
     }
     let log = std::env::var("BF_TOOLS_LOG").is_ok();
     let (origin, dir) = crosshair(&player, &tools);
-    for Spawn { kind, team, fight, follow, frozen, at, placed, again } in spawns {
+    for Spawn { kind, team, fight, follow, frozen, at, placed, again, gun } in spawns {
         let ground = match at {
             Some((p, from, _)) => Some(Vec3::new(p.x, floor_y(p.x, p.y, from.unwrap_or(player.position.y + GROUND + 50.0), world::Body::Character), p.y)),
             None => ground_point(origin, dir),
@@ -1677,17 +1736,20 @@ pub(super) fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
         }
         // (its sensor from the spawn on: the model's load sets it again, play.rs `spawn_unit`)
         m.sensor.set(game.0.character_type(kind), m.enemy.ai.as_ref());
+        // the gun chosen for it (#629): the first slot's, which `spawn_unit` puts in its inventory
+        m.enemy.gun = gun.map(|g| (0, g));
         let label = format!("{} {} ({})", side(team), npc_name(&game.0, &m), how_word(&npc, frozen, team, player.team));
         if log {
             let from = placed.as_ref().map_or(String::new(), |pl| format!(", placement h_{:08x} [{}] weapons {:?} personality h_{:08x}", pl.name, pl.archive,
                 pl.weapons.iter().map(|(w, _)| game.0.weapons.get(w).map_or(format!("h_{w:08x}"), |d| d.label.clone())).collect::<Vec<_>>(), pl.ai.personalities[0]));
-            println!("t {:.2}: NPC {id}: {label} at {ground:.2} facing {:.0} deg, type h_{kind:08x}{from}", player.sim_time, m.yaw.to_degrees());
+            let gun = gun.map_or(String::new(), |g| format!(", gun {}", super::gun_choice::gun_label(&game.0.weapons, Some(g))));
+            println!("t {:.2}: NPC {id}: {label} at {ground:.2} facing {:.0} deg, type h_{kind:08x}{from}{gun}", player.sim_time, m.yaw.to_degrees());
         }
         // (the selection says what its undo or paste did: play_editor_select.rs)
         if again.is_none() {
             status.message = Some((format!("Spawned {label}"), MESSAGE_TIME));
         }
-        let thing = super::editor::Thing::Npc { id, kind, team, fight, follow, frozen, placement: placed.as_ref().map(|pl| pl.name) };
+        let thing = super::editor::Thing::Npc { id, kind, team, fight, follow, frozen, placement: placed.as_ref().map(|pl| pl.name), weapon: gun };
         placements.add_as(again.map(|a| a.1), thing, ground, m.yaw, false, None);
         squad.0.push(m);
     }
@@ -1736,6 +1798,24 @@ pub(super) fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
                     status.message = Some((label, MESSAGE_TIME));
                 }
             }
+            // BF_TEST_NPC_WEAPON (#629): the gun to each NPC picked, given in play_gun_choice.rs `give_guns`
+            Hook::Gun(p, name) => {
+                let list = picked(&squad, p, aimed);
+                if list.is_empty() {
+                    status.message = Some(("No NPC under the crosshair".into(), MESSAGE_TIME));
+                }
+                match super::gun_choice::weapon_named(&game.0.weapons, &name) {
+                    Ok(gun) => {
+                        for n in list.into_iter().filter_map(|i| squad.0[i].npc.map(|n| n.id)) {
+                            guns.give(super::gun_choice::Holder::Npc(n), gun);
+                        }
+                    }
+                    Err(why) => {
+                        println!("test tools: BF_TEST_NPC_WEAPON: {why}");
+                        status.message = Some((why, MESSAGE_TIME));
+                    }
+                }
+            }
             Hook::Remove(p) => {
                 let list = picked(&squad, p, aimed);
                 if list.is_empty() {
@@ -1775,16 +1855,23 @@ pub(super) fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
             _ => {}
         }
     }
-    // the editor's screen: the list, the pick, the settings and how many are out
+    // the editor's screen: the list, the pick, the settings and how many are out; with the gun list
+    // open (#629) the guns instead
     if tools.edit && tools.panel == Panel::Npcs {
+        let out = squad.0.iter().filter(|m| m.npc.is_some()).count();
+        if guns.open == Some(Panel::Npcs) {
+            let now = super::gun_choice::gun_label(&game.0.weapons, guns.npc);
+            super::gun_choice::show(&mut seam, Panel::Npcs, &guns, format!("the next NPCs hold: {now}\n{out} spawned: a row picks their gun\na click in the world spawns one"));
+            return;
+        }
         let tool = seam.of(Panel::Npcs);
         tool.rows_of("npcs", types.len(), || type_rows(&game.0, types));
         tool.pick = Some(tools.npc_type).filter(|&i| i < types.len());
-        let out = squad.0.iter().filter(|m| m.npc.is_some()).count();
         let at = aim_word(&tools);
+        let gun = guns.npc.map_or(NPC_OWN_GUN.to_string(), |g| super::gun_choice::gun_label(&game.0.weapons, Some(g)));
         // (the turn on a line of its own, as the object copy's note has it)
-        tool.show(npc_buttons(&tools), format!("turned {:.0} deg\n{out} spawned: a click in the world spawns one\nJ ; ' Delete: the NPC under {at}",
-                                               tools.npc_turn.to_degrees()));
+        tool.show(npc_buttons(&tools, &gun), format!("turned {:.0} deg\n{out} spawned: a click in the world spawns one\nJ ; ' Delete: the NPC under {at}",
+                                                     tools.npc_turn.to_degrees()));
     }
 }
 
@@ -1943,6 +2030,16 @@ pub(super) fn placed_object_thumb(list: &Catalogue, kind: Kind) -> super::thumbs
 /// copies a level's pickup, gun or breakable as that entry (#187, play_editor_select.rs).
 pub(super) fn object_label(list: &Catalogue, kind: Kind) -> Option<String> {
     list.0.iter().find(|e| e.kind == kind).map(|e| e.label.clone())
+}
+
+/// The object tool's guns (its "weapons" group: every definition with a clip whose model loads, one a
+/// model, `testmap::hand_weapons`): each one's key, label and row picture, in the tool's order. The
+/// map editor's gun list (#629, play_gun_choice.rs) is made of them.
+pub(super) fn weapon_entries(list: &Catalogue) -> Vec<(u32, String, super::thumbs::Thumb)> {
+    list.0.iter().filter_map(|e| match e.kind {
+        Kind::Weapon(k) => Some((k, e.label.trim().to_string(), object_thumb(e))),
+        _ => None,
+    }).collect()
 }
 
 /// Spawns a model's `parts` under `root` (as modelled); `ghost`: in see-through copies of its

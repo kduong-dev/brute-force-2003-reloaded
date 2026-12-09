@@ -60,6 +60,10 @@
 //!    for the Posse; the Horde's are the rule's bar the Molotov Mutant at the top and the Supermutant at the right (the owner's, #401), the Cell's too bar the two troopers' (the owner's).
 //!  - **The roster** (`Roster`): each map's slots, as its start made them and the menu changed
 //!    them; the map editor's play (F5) makes its fresh squad from it (play_editor.rs `to_play`).
+//!  - **The slot's gun** (#629, play_gun_choice.rs): in edit mode the editor's screen's Gun button
+//!    opens the gun list for the slot picked (a row gives the slot that gun, "the type's own" takes
+//!    it back); the slot keeps it in `Guns::squad`, as the roster keeps its type, and F5 and a
+//!    campaign respawn dress the fresh squad with it. In play a slot's change dresses its new member.
 //!
 //! Test hooks: BF_TEST_SQUAD, BF_TEST_FULL_SQUAD (the test map's start: `start_roster`);
 //! BF_TEST_SQUAD_MENU=<s> (T), BF_TEST_SQUAD_SLOT=<s>,<slot>,<type|empty>[;...] (the menu's
@@ -69,6 +73,7 @@
 //! squad, the squads the menu lists and each change.
 
 use super::*;
+use super::gun_choice::{self, Guns, Holder};
 use super::testtools::{fill_npc_list, npc_kind, title, Hook, NpcList, Panel, Script, Tools, MESSAGE_TIME};
 use bf_viewer::bf::character_class;
 
@@ -108,6 +113,10 @@ struct Menu {
 /// choice: the tools' panel has to end above the HUD's item box in every state, which `PANEL_LINES`
 /// in the tests counts; the NPC and object menus show LIST_LINES, 9).
 const ROWS: usize = 7;
+
+/// The squad tool's gun button (#629): after the four slots' and "Empty it" (`SQUAD`), the button that opens
+/// the gun list (play_gun_choice.rs).
+const GUN_BUTTON: usize = SQUAD + 1;
 
 /// A predefined squad (#339): the type each of the four slots holds. The campaign squad, the
 /// five squad deathmatch squads of game-options and the three of deathmatch classes (#365, #394,
@@ -183,7 +192,7 @@ const RESPAWN_TIME: f32 = 4.0;
 #[allow(clippy::too_many_arguments)]
 fn respawn(mut commands: Commands, time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, mut hits: ResMut<AiHits>,
            (test, current, mode): (Option<Res<super::testmap::TestMap>>, Res<CurrentMap>, Res<Mode>), mut status: ResMut<UsePanel>,
-           campaign: Res<super::flags::Campaign>, (spawns, roster): (Option<Res<super::triggers::SquadSpawns>>, Res<Roster>),
+           campaign: Res<super::flags::Campaign>, (spawns, roster, guns): (Option<Res<super::triggers::SquadSpawns>>, Res<Roster>, Res<Guns>),
            mut wait: Local<f32>) {
     let alone = player.dead && !player.stand_in && player.select.is_none()
         && !squad.0.iter().any(|m| !m.dead && !m.absent && m.in_squad() && m.loaded.is_some());
@@ -211,7 +220,7 @@ fn respawn(mut commands: Commands, time: Res<Time>, mut player: ResMut<Player>, 
                 commands.entity(e).despawn();
             }
         }
-        let (p, mut members) = super::editor::fresh_squad(c, None, mode.deathmatch, spawns.as_deref(), Some(&*roster), &player);
+        let (p, mut members) = super::editor::fresh_squad(c, None, mode.deathmatch, spawns.as_deref(), (Some(&*roster), Some(&*guns)), &player);
         let npcs: Vec<Player> = squad.0.drain(..).filter(|m| !m.in_squad()).collect();
         let (n, kept) = (members.0.len(), npcs.len());
         members.0.extend(npcs);
@@ -228,6 +237,8 @@ fn respawn(mut commands: Commands, time: Res<Time>, mut player: ResMut<Player>, 
         return;
     }
     let Ok(ch) = change(c, Some(kind), &mut player, &mut squad, mode.deathmatch) else { return };
+    // (its slot's gun, if the editor gave one: #629)
+    guns.dress(&mut player, &mut squad);
     for e in ch.gone {
         commands.entity(e).despawn();
     }
@@ -672,7 +683,7 @@ fn fill_presets(list: &mut Presets, game: &Game) {
 fn squad_menu(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, scroll: Res<AccumulatedMouseScroll>, mut tools: ResMut<Tools>,
               script: Res<Script>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, mut roster: ResMut<Roster>, mut menu: ResMut<Menu>,
               (mut hits, mut status, mode, mut seam): (ResMut<AiHits>, ResMut<UsePanel>, Res<Mode>, ResMut<super::editor_screen::ToolLists>),
-              game: Res<GameData>, mut npcs: ResMut<NpcList>, mut presets: ResMut<Presets>, mut text: ResMut<SquadText>) {
+              game: Res<GameData>, mut npcs: ResMut<NpcList>, mut presets: ResMut<Presets>, mut text: ResMut<SquadText>, mut guns: ResMut<Guns>) {
     fill_npc_list(&mut npcs, &game.0);
     fill_presets(&mut presets, &game.0);
     let (types, squads) = (&npcs.0, &presets.0);
@@ -724,8 +735,17 @@ fn squad_menu(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, scroll: R
     let open = tools.panel == Panel::Squad;
     let rows = squads.len() + types.len();
     // the editor's screen's requests: a row is the pick, and a click on it takes it as Enter does; a
-    // slot's button picks the slot, the last empties it as Delete does
-    let (want, press) = seam.of(Panel::Squad).take();
+    // slot's button picks the slot, the next empties it as Delete does, the last opens the gun list
+    // (#629); with the list open its rows and its Back are the requests, a row chosen the slot's gun
+    let gun_list = guns.open == Some(Panel::Squad);
+    let (want, press) = if gun_list {
+        if let Some(g) = gun_choice::choose(&mut seam, Panel::Squad, &mut guns, keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter)) {
+            guns.give(Holder::Slot(menu.slot), g);
+        }
+        (None, None)
+    } else {
+        seam.of(Panel::Squad).take()
+    };
     if let Some(ask) = want.filter(|a| a.row() < rows) {
         menu.pick = row(ask.row(), squads.len());
         if matches!(ask, super::editor_screen::Ask::Click(_)) {
@@ -738,17 +758,22 @@ fn squad_menu(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, scroll: R
     match press {
         Some(k) if k < SQUAD => menu.slot = k,
         Some(SQUAD) => asks.push(Ask::Slot(menu.slot, None)),
+        Some(GUN_BUTTON) => {
+            let now = guns.squad[menu.slot];
+            guns.open(Panel::Squad, now);
+        }
         _ => {}
     }
     if open && rows > 0 {
-        let step = |k: KeyCode| keys.just_pressed(k) as i32;
+        // (with the gun list open Up, Down, Enter and the arrows are the list's)
+        let step = |k: KeyCode| (!gun_list && keys.just_pressed(k)) as i32;
         let wheel = if scroll.delta.y < 0.0 { 1 } else if scroll.delta.y > 0.0 { -1 } else { 0 };
         let d = step(KeyCode::ArrowDown) - step(KeyCode::ArrowUp) + wheel + ROWS as i32 * (step(KeyCode::PageDown) - step(KeyCode::PageUp));
         let at = (position(menu.pick, squads.len()).min(rows - 1) as i32 + d).rem_euclid(rows as i32) as usize;
         menu.pick = row(at, squads.len());
         menu.slot = (menu.slot as i32 + step(KeyCode::ArrowRight) - step(KeyCode::ArrowLeft)).rem_euclid(SQUAD as i32) as usize;
         // (in edit mode a click in the world takes nothing: the rows are clicked on the editor's screen)
-        if keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter) || (tools.click && !tools.edit) {
+        if (!gun_list && (keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter))) || (tools.click && !tools.edit) {
             asks.push(match menu.pick {
                 Row::Squad(i) => Ask::Squad(i),
                 Row::Type(i) => Ask::Slot(menu.slot, Some(types[i].1)),
@@ -809,6 +834,10 @@ fn squad_menu(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, scroll: R
         match done {
             Ok(()) => {
                 roster.0[c] = kind;
+                // (a new body in play holds its slot's gun, if the editor gave one: #629)
+                if !tools.edit && kind.is_some() {
+                    guns.dress(&mut player, &mut squad);
+                }
                 let you = kind.filter(|_| c == player.character && !tools.edit);
                 let what = match kind {
                     Some(_) if you.is_some() => format!("You're {now} now"),
@@ -871,7 +900,12 @@ fn squad_menu(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, scroll: R
     }
     // the editor's screen: the squad's types, the predefined squads (their members to search by),
     // the other types under where they're defined; the pick; a button a slot, the slot picked lit
-    if tools.edit && open {
+    if tools.edit && open && guns.open == Some(Panel::Squad) {
+        let who = roster.0[menu.slot].map_or("(empty)".to_string(), |k| short_name(k, &game.0));
+        let now = gun_choice::gun_label(&game.0.weapons, guns.squad[menu.slot]);
+        gun_choice::show(&mut seam, Panel::Squad, &guns, format!("slot {} ({}'s place): {who}\ngun: {now}\na row gives the slot that gun", menu.slot + 1,
+                                                                 title(CHARACTERS[menu.slot])));
+    } else if tools.edit && open {
         let tool = seam.of(Panel::Squad);
         tool.rows_of("squad", rows, || squads.iter().map(|p| {
             let members: Vec<String> = p.slots.iter().flatten().map(|&k| short_name(k, &game.0)).collect();
@@ -881,11 +915,13 @@ fn squad_menu(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, scroll: R
         }).chain(super::testtools::type_rows(&game.0, types)).collect());
         tool.pick = (rows > 0).then(|| position(menu.pick, squads.len()).min(rows - 1));
         let button = |text: String, on: bool| super::editor_screen::ToolButton { text, on };
+        let gun = guns.squad[menu.slot];
+        let gun_now = gun_choice::gun_label(&game.0.weapons, gun);
         let buttons = (0..SQUAD).map(|c| button(format!("{} {}", c + 1, title(CHARACTERS[c])), c == menu.slot))
-            .chain([button("Empty it (Delete)".into(), false)]).collect();
+            .chain([button("Empty it (Delete)".into(), false), button(format!("Gun: {gun_now}"), gun.is_some())]).collect();
         let who = roster.0[menu.slot].map_or("(empty)".to_string(), |k| short_name(k, &game.0));
         let lead = if menu.slot == player.character { ", leads at F5" } else { "" };
-        tool.show(buttons, format!("slot {} ({}'s place): {who}{lead}\na row: into the slot (a squad: all four)", menu.slot + 1,
+        tool.show(buttons, format!("slot {} ({}'s place): {who}{lead}\ngun: {gun_now}\na row: into the slot (a squad: all four)", menu.slot + 1,
                                    title(CHARACTERS[menu.slot])));
     }
     let label_of = |k: u32| label(k, types, &game.0);
