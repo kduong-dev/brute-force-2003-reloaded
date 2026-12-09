@@ -139,6 +139,15 @@ pub fn applies(p: &Player) -> bool {
     p.brain.is_some() && enemies::enemy(p) && !p.enemy.frozen
 }
 
+/// Whether `p`'s crouch with the gun down plays the crouch MOTION's own `crouch_idle` clip (`SlotClips::crouch_calm`, GOAL_IDLE_VARY's
+/// PAUSE_CROUCH) and not the ready script's `rp_crouch_idle`: a character the idle pick `applies` to that is **not a follower** (the
+/// brain's `follows`). The Confed marines' kneel in the squad's hold (Corporal Stout, Private Cogburn) stays main's `rp_crouch_idle`: no
+/// take shows which clip the game plays for a follower's kneel, so the demo keeps what it had (the PO's decision on #620's review,
+/// **held until footage** of the game's followers kneeling). Their standing idle pick is `applies`' and stays.
+pub fn calm_crouch(p: &Player) -> bool {
+    applies(p) && !p.brain.as_ref().is_some_and(|b| b.follows())
+}
+
 /// The count-down of the cautious timer char+0x578 (FUN_001195c0 at 0x1197ec-0x119822, the character's movement step: the timer less the
 /// frame's time, not under 0), by `dt` s.
 pub fn tick(p: &mut Player, dt: f32) {
@@ -237,5 +246,24 @@ mod tests {
         assert_eq!(s.step(&bare, Some(0), false, true, dur, 0.5), Some(0));
         assert_eq!(s.step(&bare, Some(0), false, true, dur, 0.5), Some(0));
         assert_eq!(s.motion(), Idle::Cautious, "the pick is taken, whatever clip it comes to");
+    }
+
+    /// A follower's kneel stays main's: `calm_crouch` is `applies` for a level character's brain that doesn't follow, and false for a
+    /// follower's (the Confed marines'), which still takes the standing idle pick; a character with no brain (a squad member, a test-map
+    /// NPC) is neither.
+    #[test]
+    fn a_followers_kneel_stays_mains() {
+        let unit = |brain: Option<Box<brain::Brain>>| {
+            let mut u = Player::new(OTHER);
+            u.brain = brain;
+            u
+        };
+        let calm = unit(Some(brain::Brain::bare(false)));
+        assert!(applies(&calm) && calm_crouch(&calm));
+        let follower = unit(Some(brain::Brain::bare(true)));
+        assert!(applies(&follower), "a follower takes the standing idle pick");
+        assert!(!calm_crouch(&follower), "but its kneel is main's rp_crouch_idle");
+        let none = unit(None);
+        assert!(!applies(&none) && !calm_crouch(&none));
     }
 }

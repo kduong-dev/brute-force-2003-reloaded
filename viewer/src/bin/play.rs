@@ -8270,8 +8270,9 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
         Gait::SideRun { left, back } => side_runs[side_index(left, back)].or(set.rp_side_run[side_index(left, back)]).or(if back { lo.run_back } else { lo.run }),
     }.or(lo.idle);
     // (a level enemy crouched with its gun down, GOAL_IDLE_VARY's PAUSE_CROUCH, plays the crouch MOTION's own script: the ready-script
-    // `rp_crouch_idle` plays only while the ready timer char+0x7dc runs, whose raising `upper_aim` is here, FUN_0011a440; #620)
-    let calm_crouch = !upper_aim && idle_pick::applies(p);
+    // `rp_crouch_idle` plays only while the ready timer char+0x7dc runs, whose raising `upper_aim` is here, FUN_0011a440; #620. Not a
+    // follower: the Confed marines' squad kneel stays main's `rp_crouch_idle` until there is footage of the game's, `idle_pick::calm_crouch`)
+    let calm_crouch = !upper_aim && idle_pick::calm_crouch(p);
     let (action_clip, once) = match p.action {
         Action::None => (if sliding { slide_clip } else { None }, false),
         Action::Dodge { left } => (if left { c.loco.dodge_left } else { c.loco.dodge_right }, true),

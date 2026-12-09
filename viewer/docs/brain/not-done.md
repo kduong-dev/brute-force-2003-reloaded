@@ -13,7 +13,8 @@
   and its make-room step, the Shrike Hounds' head-look sweep (104 and 105 stand and walk as 97 and 100), `tired-idle` (the tiredness
   char+0x574), char+0x578 from damage to a player's character and FOLLOW's state 13, the spawn's `locomotion` on the goal record
   (the demo holds a `locomotion 1` spawn off its home as a stand under which the idle never runs, as #336 reads the record; a guess,
-  and the hold never ends in the demo), the squad's holds (`draw_pause`, which differ
+  and the hold ends only when a later RETURN_HOME ends otherwise), the followers' kneel (the Confed marines keep main's `rp_crouch_idle`
+  until there is footage of the game's), the squad's holds (`draw_pause`, which differ
   from FOLLOW's inline IDLE_VARY: no redraw-once, a forced first kneel, no 60 s lock).
 * Of the hearing (#387, [hearing.md](hearing.md)): (the cautious idle QG_RESET_CAUTIOUS_IDLE_TIMER starts, char+0x578 = 20 s of the motion
   set's `cautious-idle`, is modelled since #620), a missile's

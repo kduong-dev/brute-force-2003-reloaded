@@ -17,8 +17,9 @@ FUN_002096e0 -> FUN_00018510):
   0x18750), the speed mode FUN_0004d970 takes while the goal is on: 0 and 2 a walk (the stick at
   half), 3 a run, 4 the dash, and 1 the stick at 0.01, read as staying put (the tutorial's 31 and
   32, who spawn on their homes). A `locomotion 1` spawn placed off its home never gets there, so its goal
-  never ends and the base goal under it, GOAL_IDLE_VARY (#620), never runs: the character stands
-  (`Brain::home_stands`, [idle-vary.md](idle-vary.md) "Not done"; the e05 guard h_1a3ca3dd on its pedestal).
+  never ends and the base goal under it, GOAL_IDLE_VARY (#620), never runs: the character stands, until a
+  later RETURN_HOME ends otherwise (`Brain::home_stands` is the last RETURN_HOME's outcome:
+  [idle-vary.md](idle-vary.md) "Not done"; the e05 guard h_1a3ca3dd on its pedestal).
 * **Its home area**: the trigger's h_f63b86a2 across and h_062fbaf0 high round the home
   (brain+0x214 / +0x218: each at least 7 when both are given, else 100 and 20), on from the spawn
   for a copy without a home-point and once home for one with (since #336: "Its goals on

@@ -506,10 +506,12 @@ pub struct Brain {
     home_node: Option<u32>,
     /// brain+0x3c4 bit 11: GOAL_RETURN_HOME's start refused once (0x3466d), and refuses since
     home_refused: bool,
-    /// The spawn's GOAL_RETURN_HOME at `locomotion` 1 has given up the walk (`goals::home`: mode 1 is the stick at 0.01, a stand, which
-    /// never reaches home, FUN_0004d970 reading the goal's +0x94) and the brain is off its home: in the game that goal never ends
-    /// and GOAL_IDLE_VARY under it never runs, so `calm` stands instead of running it (#620). Not a refusal (`home_refused`
-    /// falls through to the idle, as the game's refused goal does), and not at home (the goal ends there, the leash holds).
+    /// The brain's last GOAL_RETURN_HOME ended in a walk given up at `locomotion` 1 (`goals::home`: mode 1 is the stick at 0.01, a stand,
+    /// which never reaches home, FUN_0004d970 reading the goal's +0x94), the brain off its home: in the game that goal never ends and
+    /// GOAL_IDLE_VARY under it never runs, so `calm` stands instead of running it (#620). The spawn's RETURN_HOME sets it, and so does any
+    /// later one given up at mode 1 (a shot's EVT_RETURN_HOME, given the spawn's `home_mode` as #336 reads it); a RETURN_HOME that ends another way
+    /// clears it: one that starts at home (done, the leash holds) or is refused (`home_refused`, which falls through to the idle, as the
+    /// game's refused goal does). Nothing else ends it: a guess, as a fight's end may end the goal in the game (an empty route).
     home_stands: bool,
     /// the home area's leash (brain+0x1ec's record: FUN_00023630), which GOAL_PURSUE's start tests
     /// the target with and the sense step the character (EVT_PAST_HOME_AREA: play_goals.rs
