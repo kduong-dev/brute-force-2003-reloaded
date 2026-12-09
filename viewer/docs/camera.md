@@ -215,8 +215,10 @@ rig with its boom run in to nothing and its pivot at the eyes (`camera::Eye`, ha
   camera (3.6 m back, looking at the hips from above): with the game's camera the same pitch puts
   the crosshair elsewhere (the camera at the head's height, the crosshair's ray 6 degrees above
   the view's axis). Re-aim one with `BF_CAMERA_AIM_AT` on the point it meant.
-* e34's start runs a letterbox-trigger: `BF_TRIGGER_FIRE=trigger_letterbox204,12,0.05` hides it
-  (signal 12 is its STOP) for captures with the HUD.
+* e34's start runs a letterbox-trigger: with the opening played (no hook) it shows until 23.0 s. Under
+  `BF_TEST_GOTO` or `BF_SCRIPT` it stays out since #571 (testtools/test-hooks.md), so captures with
+  the HUD need no more than the hook; the older recipes' `BF_TRIGGER_FIRE=trigger_letterbox204,12,0.05`
+  (signal 12 is its STOP) does nothing now.
 
 ## Checked (against the takes' rows; e34 unless said, `BF_NO_SQUAD=1`, `BF_CAPTURE_FPS=30`)
 

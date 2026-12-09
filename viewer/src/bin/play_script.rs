@@ -90,6 +90,10 @@
 //!    would. Then (and with BF_TEST_GOTO) the level's start doesn't play its scripts (the opening,
 //!    which would hold the player for its 26 s) and the squad is in the world from the start, as
 //!    before #222. BF_SCRIPT=off: no script plays at all.
+//!    The five levels whose opening script takes down a letterbox their own FIRST_UPDATE shows
+//!    (e34, m05_b, m09_a, m09_b, m09_x, #571) start without the bars too: a letterbox-trigger's
+//!    show on FIRST_UPDATE is dropped under these hooks (logged under BF_SCRIPT_LOG), so the HUD
+//!    is up from the first frame; a show on any other signal, and every hide, work as before.
 //!  * BF_SCRIPT_LOG=1: each script's start and end, every event as it runs (the camera cuts, the
 //!    paths, the holds, the signals sent, the fades asked), the letterbox and the cutscene bit.
 //!  * BF_NO_FADE=1 (play_mission.rs): no level start fade, and no script's 120 either.
@@ -451,8 +455,10 @@ pub enum Request {
     /// `<script command>` (0 plays from the start, 1 plays it looped, 2 pause, 3 resume, 4 stop), and
     /// the signal it came on (the level's start, FIRST_UPDATE, is skipped under BF_TEST_GOTO / BF_SCRIPT)
     Script { trigger: u32, script: u32, command: i64, signal: i64 },
-    /// a letterbox-trigger's OPERATE (show) or STOP (hide), over that many seconds
-    Letterbox { trigger: u32, show: bool, secs: f32 },
+    /// a letterbox-trigger's OPERATE (show) or STOP (hide), over that many seconds, and the signal
+    /// it came on (a show on the level's start, FIRST_UPDATE, is skipped with the opening it
+    /// belongs to under BF_TEST_GOTO / BF_SCRIPT, #571)
+    Letterbox { trigger: u32, show: bool, secs: f32, signal: i64 },
 }
 
 /// The screen fade a script's code 120 asks for (the script controller's case at 0x1761e5, which
@@ -708,7 +714,16 @@ fn take_requests(cs: &mut Cutscenes, tr: &mut Triggers, player: &mut Player, squ
     list.extend(tr.take_cutscene());
     for r in list {
         match r {
-            Request::Letterbox { trigger, show, secs } => {
+            Request::Letterbox { trigger, show, secs, signal } => {
+                // #571: e34, m05_b, m09_a, m09_b and m09_x show their letterbox on their own
+                // FIRST_UPDATE and only the opening's 103 takes it down (the opening, skipped
+                // here, is what would): the bars stay out, as the skipped opening leaves the view
+                if show && cs.skip_start && signal == sig::FIRST_UPDATE {
+                    if cs.log {
+                        println!("t {:.2}: {}: the letterbox stays out (its show on the level's start, under BF_TEST_GOTO / BF_SCRIPT)", cs.clock, cs.label(trigger));
+                    }
+                    continue;
+                }
                 cs.letterbox(show, secs);
                 if cs.log {
                     println!("t {:.2}: {}: the letterbox {} over {secs} s", cs.clock, cs.label(trigger), if show { "in" } else { "out" });

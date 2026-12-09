@@ -831,7 +831,12 @@ Under `BF_TEST_GOTO` or `BF_SCRIPT` the level's start scripts don't play (they'd
 for the opening's 26 s), and the squad is in the world from the start, as before #222. A squad
 made once the level's start has run (the map editor's Shift+F5) is in the world at once too:
 the spawn-trigger it would wait for may have fired already, and a once-only one never fires
-again (`script::spawns_wait`).
+again (`script::spawns_wait`). The letterbox the opening would take down stays out too (#571): e34, m05_b,
+m09_a, m09_b and m09_x show theirs on the letterbox-trigger's own FIRST_UPDATE, which the skipped
+opening's 103 hides, so under these hooks the show on FIRST_UPDATE is dropped (`BF_SCRIPT_LOG=1`: "the
+letterbox stays out"); the bars are never in and the HUD is up from the first frame. A show on another
+signal, and every hide, work as before; without the hooks nothing changes (frames equal main's on e34
+and m09_b). The skipped openings' other signals (their sounds, radar markers) aren't sent.
 
 ## In the map editor
 
@@ -1015,7 +1020,8 @@ frames were compared side by side.
   the 31st frame, the level's 1.0 s never begun); m09_b (`BF_MAP=m09_b`: the 0.008 s black-from restarting the level's, the red at 11.0 s
   with the bars' R per frame, the cut to pure black at 12.0 s and its 1 s fade-in as the bars go
   and the HUD comes back); M09_B_Whiteout (`BF_MAP=m09_b BF_SCRIPT=M09_B_Whiteout,7
-  BF_TRIGGER_FIRE=trigger_letterbox468,11,2`: the letterbox out, so the HUD and the title card
+  BF_TRIGGER_FIRE=trigger_letterbox468,11,2`: the letterbox out (since #571 `BF_SCRIPT` keeps it out
+  from the start and the signal does nothing, not re-run), so the HUD and the title card
   show: both washed, a peak of 255 everywhere for one frame); m03_kingman_intro (`BF_SCRIPT=
   m03_kingman_intro,0`: to black and from it, a cut); m14_d_kill_HL and m05_c_ship_destruction
   (the level's end taking the white over); the starts of E01, e13, e16 (1.505 s), e23, m07_a

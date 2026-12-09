@@ -1947,7 +1947,9 @@ he does in take39. The console is his use target from the first frame at all eig
 1.00" at t 0.00), and the eight runs with the run held off and those without it give the same take-over: "used" at 1.27 s,
 the turret at 1.40 s, the HUD's lines 133 and 146 wide at x 168 and 326.
 
-The letterbox hooks: m09_b and m09_x open on a cutscene (m09_b's `m09_b_startup`, which holds the player's controls off for
+The letterbox hooks (before #571; since then `BF_TEST_GOTO` and `BF_SCRIPT` keep the letterbox out themselves, and the
+`BF_TRIGGER_FIRE` of the recipes above is no longer needed: sent anyway it does nothing, and the frames from the frame after
+it equal the new ones'): m09_b and m09_x open on a cutscene (m09_b's `m09_b_startup`, which holds the player's controls off for
 9 s, and m09_x's `m09_x_intro`, both 12 s long): `BF_TEST_GOTO` skips it but not the letterbox the level's first update puts
 in, which hides the HUD (the prompt and the turret's HUD) until the script's own last event, at 12.0 s (opcode 103), sends
 the letterbox its signal, so the recipes send the same one at 0.05 s (the frames of an m09_x run without it are letterboxed,
