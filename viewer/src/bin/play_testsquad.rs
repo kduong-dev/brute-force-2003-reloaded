@@ -22,7 +22,8 @@
 //!    as before.
 //!  - **A lone death** (`respawn`): on the test map, dying with nobody to hand over to brings the
 //!    player back where it stood RESPAWN_TIME later (the demo's rule). On a campaign mission a test
-//!    session loaded (the map editor's, #615) the whole squad dead brings the whole squad back.
+//!    session loaded (the map editor's, #615) the whole squad dead brings a fresh squad back at the
+//!    level's start, as F5 makes one.
 //!    Any other map keeps its own squad.
 //!  - **The menu** (T: its key is the tool registry's, play_editor.rs `TOOLS`; on any map of a
 //!    test session): Left / Right pick a slot, Up / Down (the wheel; Page Up / Down a page of
@@ -153,7 +154,8 @@ pub fn plugin(app: &mut App) {
         .add_systems(Update, mirror_roster.run_if(in_state(AppState::Playing)));
 }
 
-/// How long (s) a lone death on the test map lasts before the player respawns (`respawn`): the
+/// How long (s) a lone death on the test map, or the whole squad's on a campaign mission of a test
+/// session, lasts before the respawn (`respawn`): the
 /// death camera's time to its hand-over (play_deathcam.rs DEATH_CAM_TIME, 4 s), so a death lasts
 /// as long with or without a squad to hand over to. The demo's choice.
 const RESPAWN_TIME: f32 = 4.0;
@@ -161,25 +163,28 @@ const RESPAWN_TIME: f32 = 4.0;
 /// Dying alone in a test session respawns the player (#302; the product owner's rule for the test
 /// map, not the game's, where a lone death ends the mission): once the controlled character is
 /// dead with nobody to hand over to (no living squad member in the world, no hand-over under
-/// way: the death camera's next member, play_deathcam.rs), RESPAWN_TIME later it comes back where
-/// it stood, a fresh one of its type (`change` on its own slot: its body taken away, its view,
-/// the hooks' clock and the squad's inventory kept; the guns, blood and memory chip it left stay).
-/// The dead character's own clock stops (`step_player` counts it), so meanwhile this counts the
+/// way: the death camera's next member, play_deathcam.rs), RESPAWN_TIME later it comes back. The
+/// dead character's own clock stops (`step_player` counts it), so meanwhile this counts the
 /// hooks' clock on (`Player::sim_time`): the respawn and the hooks due during the wait and after it
 /// keep time. Not for the map editor's stand-in (counted dead).
-///  - On the test map (`testmap::on_test_floor`) it's the player alone, as above.
+///  - On the test map (`testmap::on_test_floor`) it's the player alone, where it stood, a fresh
+///    one of its type (`change` on its own slot: its body taken away, its view, the hooks' clock
+///    and the squad's inventory kept; the guns, blood and memory chip it left stay).
 ///  - On a campaign mission a test session has loaded (the map editor on e05, `--test BF_MAP=e05`;
 ///    #615; the product owner's rule, the demo's own, not the game's: there the squad's death ends
 ///    the level, SQUAD KILLED, which play_mission.rs `frame` doesn't run in a test session) the
-///    whole squad comes back: each of its members in `Squad`, dead or not, is made fresh of its
-///    type where it stood, as the player is. The map editor's placements (scenery, objects, NPCs)
-///    aren't touched, and F5 still reaches edit mode (the dead player isn't the stand-in until
-///    then). A level a test session has loaded that isn't a mission (a deathmatch map) keeps its
-///    own rules.
+///    whole squad comes back as F5 makes a fresh squad (play_editor.rs `fresh_squad`: from the
+///    level's squad spawns, dressed with their loadout and `<ai>`, at the level's start, the
+///    roster's slots), not where it died (a squad that died in lava or after a fall would respawn
+///    into it again). The dead bodies go, the reserve is stocked again and the death camera
+///    starts anew, as F5's; the map editor's placements and NPCs aren't touched, and F5 still
+///    reaches edit mode (the dead player isn't the stand-in until then). A level a test session
+///    has loaded that isn't a mission (a deathmatch map) keeps its own rules.
 #[allow(clippy::too_many_arguments)]
 fn respawn(mut commands: Commands, time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, mut hits: ResMut<AiHits>,
            (test, current, mode): (Option<Res<super::testmap::TestMap>>, Res<CurrentMap>, Res<Mode>), mut status: ResMut<UsePanel>,
-           campaign: Res<super::flags::Campaign>, mut wait: Local<f32>) {
+           campaign: Res<super::flags::Campaign>, (spawns, roster): (Option<Res<super::triggers::SquadSpawns>>, Res<Roster>),
+           mut wait: Local<f32>) {
     let alone = player.dead && !player.stand_in && player.select.is_none()
         && !squad.0.iter().any(|m| !m.dead && !m.absent && m.in_squad() && m.loaded.is_some());
     let floor = super::testmap::on_test_floor(test.as_deref(), &current);
@@ -196,35 +201,43 @@ fn respawn(mut commands: Commands, time: Res<Time>, mut player: ResMut<Player>, 
     }
     *wait = 0.0;
     let (c, kind, who) = (player.character, player.kind, unit_name(&player));
-    let Ok(ch) = change(c, Some(kind), &mut player, &mut squad, mode.deathmatch) else { return };
-    let mut gone = ch.gone;
-    let moved = ch.moved;
-    let mut members = 0;
     if mission {
-        // (the squad's members, each where it stands, by its place in `Squad`: two can share a slot)
-        for i in 0..squad.0.len() {
-            if !squad.0[i].in_squad() {
-                continue;
+        // (the bodies of the dead squad and their slide puffs go, the NPCs stay after the new squad)
+        for u in std::iter::once(&mut *player).chain(squad.0.iter_mut().filter(|m| m.in_squad())) {
+            if let Some(l) = u.loaded.take() {
+                commands.entity(l.root).despawn();
             }
-            let mut m = fresh(squad.0[i].character, squad.0[i].kind, &squad.0[i], false);
-            m.sim_time = player.sim_time;
-            gone.extend(squad.0[i].loaded.take().map(|l| l.root));
-            gone.extend(squad.0[i].slide_fx.take());
-            squad.0[i] = m;
-            members += 1;
+            if let Some(e) = u.slide_fx.take() {
+                commands.entity(e).despawn();
+            }
         }
+        let (p, mut members) = super::editor::fresh_squad(c, None, mode.deathmatch, spawns.as_deref(), Some(&*roster), &player);
+        let npcs: Vec<Player> = squad.0.drain(..).filter(|m| !m.in_squad()).collect();
+        let (n, kept) = (members.0.len(), npcs.len());
+        members.0.extend(npcs);
+        *squad = members;
+        *player = p;
+        hits.0.clear();
+        commands.insert_resource(super::ammo::Reserve::default());
+        commands.insert_resource(super::deathcam::DeathCam::default());
+        status.message = Some(("Respawned".into(), MESSAGE_TIME));
+        if std::env::var("BF_TOOLS_LOG").is_ok() {
+            println!("t {:.2}: {who} died with its squad: respawned after {RESPAWN_TIME} s at the level's start, {:.2}, its heading {:.0} deg (the whole squad: {n} members made fresh from the level's spawns, {kept} NPCs kept)",
+                     player.sim_time, player.position + Vec3::Y * GROUND, player.yaw.to_degrees());
+        }
+        return;
     }
-    for e in gone {
+    let Ok(ch) = change(c, Some(kind), &mut player, &mut squad, mode.deathmatch) else { return };
+    for e in ch.gone {
         commands.entity(e).despawn();
     }
-    if moved {
+    if ch.moved {
         hits.0.clear();
     }
     status.message = Some(("Respawned".into(), MESSAGE_TIME));
     if std::env::var("BF_TOOLS_LOG").is_ok() {
-        println!("t {:.2}: {who} died alone: respawned after {RESPAWN_TIME} s at {:.2}, its heading {:.0} deg{}", player.sim_time,
-                 player.position + Vec3::Y * GROUND, player.yaw.to_degrees(),
-                 if mission { format!(" (the whole squad: {members} members made fresh)") } else { String::new() });
+        println!("t {:.2}: {who} died alone: respawned after {RESPAWN_TIME} s at {:.2}, its heading {:.0} deg", player.sim_time,
+                 player.position + Vec3::Y * GROUND, player.yaw.to_degrees());
     }
 }
 
