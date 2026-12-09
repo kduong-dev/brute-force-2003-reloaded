@@ -3485,9 +3485,6 @@ struct Player {
     /// splashes and wading steps, an instant ray through a surface; #5), which `play_sounds` hears
     /// from the listener
     world_sounds: Vec<WorldSound>,
-    /// the weapons' fire voices asked for this frame (play_weapon_voice.rs: a turret's shot, #566),
-    /// which `play_sounds` hears like `world_sounds`' after cutting each weapon's voice before
-    fire_voices: Vec<weapon_voice::FireVoice>,
     /// its hit parts in the liquids (play_liquids.rs: the game's wade entries and char+0x104)
     wading: liquids::Wading,
     /// the side the character is on: 0 the squad (everyone in the main game); BF_TEST_HOSTILE puts
@@ -3707,7 +3704,7 @@ impl Player {
             surface: usize::MAX, foot_prev: [1.0; 2], sound_queue: vec![], rng: 0x1234_5678, step_mute: 0.0,
             cam_yaw: 0.0, cam_pitch: 0.0, rig: Default::default(), head_height: 2.0,
             scope: 0.0, zoom: 1.0, snipe_sound: None, breath_in: 0.0, scope_sounds: (0, 0), scope_heard: 0, scope_level: 0, scope_lock: 0.0, test_scope_presses: 0, test_selected: false, sway: Vec2::ZERO,
-            splashes: vec![], world_sounds: vec![], fire_voices: vec![], wading: Default::default(), team: 0, test_hold: false, held_in_place: false, npc: None, ai_target: None, ai_hips: None,
+            splashes: vec![], world_sounds: vec![], wading: Default::default(), team: 0, test_hold: false, held_in_place: false, npc: None, ai_target: None, ai_hips: None,
             lock_aim: None,
             view_near: None,
             fp_ready: false,
@@ -8786,6 +8783,8 @@ struct WorldSound {
     /// played at 2^pitch the speed
     pitch: f32,
     /// the request's kind, FUN_00179250's third argument (KIND_STEP, KIND_SPLASH, KIND_RAY, and
+    /// play_weapon_voice.rs's KIND_FIRE, 0: a weapon's fire voice is played by FUN_0017c110 directly, with no
+    /// request and so no kind, #566; and
     /// play_turret_gun.rs's KIND_EFFECT, the same 5 as a splash's: the game pushes 5 for both; for
     /// BF_SOUND_LOG, where the id tells those two apart)
     kind: u8,
@@ -8865,7 +8864,7 @@ fn play_sounds(mut commands: Commands, mut player: ResMut<Player>, mut squad: Re
     let mut queue: Vec<(u32, f32, f32, Option<usize>)> = player.sound_queue.drain(..).map(|(id, v)| (id, v, 1.0, None)).collect();
     // (a weapon's fire voices come after the rest, each with its slot: the weapon's kept voice is cut
     // first, play_weapon_voice.rs)
-    let fire: Vec<_> = std::mem::take(&mut player.fire_voices).into_iter().map(|f| (f.sound, Some(f.slot))).collect();
+    let fire: Vec<_> = voices.take().into_iter().map(|f| (f.sound, Some(f.slot))).collect();
     let now = player.sim_time;
     for (s, slot) in world.into_iter().map(|s| (s, None)).chain(fire) {
         if let Some(slot) = slot {
@@ -8875,6 +8874,8 @@ fn play_sounds(mut commands: Commands, mut player: ResMut<Player>, mut squad: Re
             if let Some((_, Some(e))) = &cut {
                 commands.entity(*e).try_despawn();
             }
+            // (a voice asked for earlier in this frame hasn't been spawned yet: dropped, not orphaned)
+            queue.retain(|q| q.3 != Some(slot));
             if log {
                 println!("{}", weapon_voice::cut_line(slot, cut.as_ref().map(|c| &c.0)));
             }
@@ -8889,7 +8890,7 @@ fn play_sounds(mut commands: Commands, mut player: ResMut<Player>, mut squad: Re
             let place = match (s.at, heard) {
                 (_, None) if slot.is_some() && game.0.sounds.params(s.id).is_none() => "no library has this sound (FUN_0017c170 makes no voice)".to_string(),
                 (Some(at), Some((_, Some(d)))) => format!("at {at:.2}, {d:.1} m from the listener"),
-                (Some(at), _) => format!("at {at:.2}, {:.1} m from the listener: not heard (beyond the entry's max distance)", listener.distance(at)),
+                (Some(at), _) => format!("at {at:.2}, {:.1} m from the listener: not heard (beyond the entry's max distance, or no entry)", listener.distance(at)),
                 (None, _) => "2D".to_string(),
             };
             // (a footstep's gait factor, the share of its asked volume the gait gave it)
@@ -9611,7 +9612,8 @@ impl Shot {
 /// choice draws from it, so its draws vary from hit to hit; the demo's copy is drawn by its shots
 /// only: each shot's flight effect's seed, a bolt's roll at its launch (play_bolts.rs,
 /// FUN_0022bac0), and at a hit on the world the roll (an instant ray's), the hit effects' seed and
-/// the sound (`projectiles`, `world_hit`; the seeds are the demo's draws). It replaces a
+/// the sound (`projectiles`, `world_hit`; the seeds are the demo's draws), and a turret weapon's fire
+/// voice's pick, one draw a round (FUN_00076310: play_weapon_voice.rs, #566). It replaces a
 /// seed from the muzzle's place, which saturated to 0 wherever x 977 + z 131 was negative (every
 /// shot at e34's gate: one sound, one roll, one burst).
 #[derive(Resource, Default)]

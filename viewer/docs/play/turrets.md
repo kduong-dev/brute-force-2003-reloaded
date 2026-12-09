@@ -1175,7 +1175,10 @@ Differences from the takes, and what stays open:
 * a reprogrammed turret killing, and the squad's and the enemies' answer to it (Turrets 6 and 8 read the team the release leaves, and a turret
   that changes sides stops being a contact at the next step; the game's result isn't matched: take48's 17 shots hit nothing, spec479 §8 Q4);
 * the wreck of a self-destructed turret seen from outside (it is a shot kill's break, take24's);
-* the sounds of Y, the banner and the self-destruct (none identified in the takes);
+* (the sounds of Y, the banner, the plain disconnect and the self-destruct: **none of their own, by the code** (#566: Y's branch
+  0x22ab7d-0x22ac74 calls no sound routine; the banner FUN_000cb020 / 0xcb100 / 0xca980 and the controls widget FUN_000ca4e0 / FUN_000ca410
+  never call the HUD's sound FUN_000bb220; FUN_00223160, the self-destruct's damage, plays none). The self-destruct's only sound is the
+  death effect's (e05's h_065168c9, the Shrike turret's h_fbf16cb0). Turrets 11 has the runs;)
 * (a session through m09_b's console, and the console going dead after a self-destruct, were here until #481: they are Turrets 9's,
   run with `BF_TEST_GOTO` to the console and `BF_TEST_USE`; e05's turret, 500 dealt of 50 hit points and +600, shows the same picture
   and HUD for Hawk's body.)
@@ -2241,10 +2244,14 @@ weapons-and-projectiles.md and sound.md rows).
   effect's h_f06a5d1b (Turrets 3). The Shrike turret's own muzzle effect (h_08756150) has no sound, so m09's and m14's
   turrets had none at all before.
 * **The demo.** `fire_frames` asks for the voice once a fire-loop round (`Gun::rounds`: a zero-delay burst's earlier shots
-  skip the block, as for the gunfire noise) in the turret's slot (its object number); `play_sounds` cuts the slot's kept voice,
-  hears the new one from the listener by its library entry's distances (the turret's view while a player runs one) and keeps
-  it, despawning a cut voice that still plays. The AI's gun and a player's session on the same turret share the slot, as the
-  game's one weapon does. The pick takes the demo's `GameRandom` (the game's LCG state) so it moves the other draws, as the
+  skip the block, as for the gunfire noise) in the turret's slot (its object number), into `WeaponVoices`' queue (not a
+  `Player`'s: a squad switch swaps the `Player` between the frame that asks and the one that plays, and the voice is the turret's).
+  `play_sounds` cuts the slot's kept voice (one asked for earlier in the same frame is dropped before it plays), hears the new one
+  from the listener by its library entry's distances (the turret's view while a player runs one) and keeps it, despawning a cut
+  voice that still plays. The table is forgotten at the map's end. The AI's gun and a player's session on the same turret share
+  the slot, as the game's one weapon does. **Draw order:** a ray turret's pick (when the round is counted) comes before its ray's
+  roll (dealt later in the frame, play_turret_ray.rs `resolve`), where the game's ray is dealt in FUN_0022f1d0 before 0x22f437:
+  the same draws in another order (a bolt's roll at its launch is before the pick, as the game's). The pick takes the demo's `GameRandom` (the game's LCG state) so it moves the other draws, as the
   game's shared state does. Hand guns are unchanged (one overlapping sound a round, at the demo's own volume: a follow-up).
 * **BF_SOUND_LOG** prints, for each fire voice, a line `weapon <slot>: no voice kept` / `stops its voice <id> (<age> s into its
   <len> s)` / `its voice <id> had ended (...)`, then the sound's own line with kind 0 (a muzzle effect's own sound is kind 5):
@@ -2268,4 +2275,19 @@ weapons-and-projectiles.md and sound.md rows).
     BF_TEST_USE=1.0,0.6 BF_TEST_RT=3.0,1.0,2.0 --test`) and hostile (`...,0,-14,180,0,enemy` against the squad): each shot logs
     h_01f4cb8d as "no library has this sound", no voice kept, and the muzzle effect's h_f06a5d1b plays as before.
   * Hand guns: e34 (`BF_TEST_GOTO=-53.56,30.81,-50.69,36.29 BF_TEST_FIRE=1`, 120 frames) against main's 1405d1b: the sound log is the same
-    lines (128 of 128, the "not heard" wording aside) and `capture_diff.py frames` says 120 pictures, 0 differ.
+    lines (0 lines differ) and `capture_diff.py frames` says 120 pictures, 0 differ.
+  * **A squad switch** (`BF_MAP=m14_a BF_TEST_GOTO=-128.84,119.01,-129.13,119.07,26.7 BF_TEST_HEALTH=99999 BF_TEST_SELECT=1,5.0`, 420 frames):
+    104 turret shots and 104 fire voices (the first build, whose queue was the `Player`'s, lost the one at 5.53 s, turret slot 469, to the swap).
+  * **A level change** (`--test`, `BF_TEST_LEVEL=9.0,m14_a`, 600 frames): the first shot of each turret after the reload logs "no voice kept"
+    (the table is forgotten at the map's end; before, the first shot cut a voice of the old map's slot).
+  * **Silence at Y, the banner and the disconnect** (`BF_SOUND_LOG=1`, the cb4f908 build, the sounds of the console runs): m09_x's first
+    console with Tex and A at 3.0 s (`BF_TEST_VB=36,3.0`): no sound line from the take-over at 1.40 s but the footsteps (kind 4, out of reach);
+    a Hawk-taken hostile placed human turret with Y at 4.0 s (`BF_CHARACTER=hawk BF_TEST_PLACE="0.3,Human turret (e05),0,-6,0,0,enemy"
+    BF_TEST_TURRET_TAKE=2.0,placed:0 BF_TEST_VB=10,4.0 --test`: the reprogram and its banner at 4.13 s, the session's end at 6.93 s): no sound line
+    from 2.0 to 7 s. **The self-destruct** (Tex, Y at 4.0 s) logs one sound in the frame after the press, the death effect's:
+    m09_x's first, 31.9 m: `sound fbf16cb0 vol 0.45` at 4.27 s; m09_b's first (`-349.9,207.8,-350.5,209.4,-6.0`, letterbox468): the same id,
+    `vol 0.30` at 4.27 s; e05's (Hawk with `BF_TEST_TURRET_HUD=3,1,0`, Y at 14.0 s): h_065168c9, `vol 0.30` at 14.27 s.
+    **Not as the game's rule would have it:** play_effects.rs plays an effect's sounds by `blast_volume` (the grenades' choice, a floor of
+    BLAST_QUIET from BLAST_HEARD m), not by the library's distances, and the line has no place: the two far consoles (88 m and 86 m,
+    past the sounds' max of 80 and 60) play at the floor where the library's distances would give nothing. Left as it is (shared with the
+    grenades and the barrels); a follow-up if the PO wants the effects' sounds heard by their library entries.

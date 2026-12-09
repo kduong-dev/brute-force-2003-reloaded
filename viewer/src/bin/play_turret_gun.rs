@@ -518,7 +518,7 @@ pub(super) fn gunner(mut commands: Commands, mut ctl: ResMut<TurretControl>, mut
                                                  Query<&Window, With<PrimaryWindow>>, Query<&Gamepad>),
           settings: Res<Settings>, turrets: Res<Turrets>, mut game: ResMut<GameData>,
           mut ale: Option<ResMut<bf_viewer::ale_fx::AleAssets>>, (mut images, mut materials): (ResMut<Assets<Image>>, ResMut<Assets<StandardMaterial>>),
-          (mut chance, mut bolt_state): (ResMut<GameRandom>, ResMut<BoltState>), mut player: ResMut<Player>,
+          (mut chance, mut bolt_state, mut voices): (ResMut<GameRandom>, ResMut<BoltState>, ResMut<weapon_voice::WeaponVoices>), mut player: ResMut<Player>,
           mut list: Query<(&mut Turret, &TurretHinges, &Transform, &mut TurretAim, &Children)>, parts: Query<&ModelPart>,
           mut was_captured: Local<bool>) {
     let captured = windows.single().is_ok_and(|w| w.cursor_options.grab_mode != CursorGrabMode::None);
@@ -599,7 +599,7 @@ pub(super) fn gunner(mut commands: Commands, mut ctl: ResMut<TurretControl>, mut
     // (the bolts' shooter is the operator's body, standing in for the turret, #492)
     let mode = Mode { scoped: true, owner: Some(player.who()), human: true };
     fire_frames(&mut s.gun, &def, mode, None, dt, now, (&*t, *hinges, tr), &turrets, &part,
-                (&mut commands, &mut game.0, ale.as_deref_mut(), &mut images, &mut materials, &mut chance, &mut bolt_state), &mut player, log.is_some());
+                (&mut commands, &mut game.0, ale.as_deref_mut(), &mut images, &mut materials, &mut chance, &mut bolt_state), &mut player, &mut voices, log.is_some());
 }
 
 /// Whether a turret weapon `def` makes its shots as bolts: bullet-type 0 or 3 (FUN_0022f1d0's cases 0 and
@@ -687,7 +687,7 @@ pub(super) type Spawn<'a, 'w, 's> = (&'a mut Commands<'w, 's>, &'a mut Game, Opt
 #[allow(clippy::too_many_arguments)]
 pub(super) fn fire_frames(g: &mut GunState, def: &WeaponDef, mode: Mode, aim: Option<AimAt>, dt: f32, now: f32,
                           turret: (&Turret, TurretHinges, &Transform), turrets: &Turrets, part: &dyn Fn(Option<u32>) -> Entity, spawn: Spawn,
-                          player: &mut Player, log: bool) {
+                          player: &mut Player, voices: &mut weapon_voice::WeaponVoices, log: bool) {
     let (t, hinges, tr) = turret;
     let (commands, game, mut ale, images, materials, chance, bolt_state) = spawn;
     g.clock += dt;
@@ -763,7 +763,7 @@ pub(super) fn fire_frames(g: &mut GunState, def: &WeaponDef, mode: Mode, aim: Op
         // the fire sound, once a round (0x22de10's second half from the fire loop, 0x22f437: a zero-delay burst's
         // earlier shots don't count a round)
         if rounds > 0 {
-            fire_voice(def, t.object, mode.human, tr.translation, chance, player);
+            fire_voice(def, t.object, mode.human, tr.translation, chance, voices);
         }
         // 0x22a30e: the request becomes the weapon's fire flag for the next frame
         g.flag = g.request;
@@ -777,10 +777,10 @@ pub(super) fn fire_frames(g: &mut GunState, def: &WeaponDef, mode: Mode, aim: Op
 /// weapon), or 2D when the weapon is a local player's (FUN_0022dcc0: `local`, the player's session
 /// running it). The library's volume, no pitch (a turret has no holder). `play_sounds` cuts the slot's
 /// voice before it, and drops it when no library has the id (e05's, e16's and m08_b's h_01f4cb8d).
-fn fire_voice(def: &WeaponDef, object: usize, local: bool, at: Vec3, chance: &mut GameRandom, player: &mut Player) {
+fn fire_voice(def: &WeaponDef, object: usize, local: bool, at: Vec3, chance: &mut GameRandom, voices: &mut weapon_voice::WeaponVoices) {
     let Some(id) = weapon_voice::pick(&def.fire_sounds, || chance.next()) else { return };
     let sound = WorldSound { id, at: (!local).then_some(at), volume: None, pitch: 0.0, kind: weapon_voice::KIND_FIRE, gait: 0.0 };
-    player.fire_voices.push(weapon_voice::FireVoice { slot: object, sound });
+    voices.ask(weapon_voice::FireVoice { slot: object, sound });
 }
 
 /// The shot of an instant-ray turret weapon `def` (bullet-type 4) from `origin` along unit `dir`

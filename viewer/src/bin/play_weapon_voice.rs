@@ -22,17 +22,27 @@
 //!    character's own footsteps, whose point is also the block's +0x10: play.rs `WorldSound::at`). The
 //!    point is the weapon's place (its vtable +0x40's +0x24..): for a turret, the weapon is the turret
 //!    object, so its own place (the demo takes the turret's origin, `Transform::translation`).
-//!  * The play block's pitch (+0x50 with its set byte +0x54, the constant 0xbdaaaa7e, -0.0833 octave)
-//!    is set only when a holder's current weapon is this one (0x22deb4-0x22dedb: a turret has no
-//!    holder), so a turret's fire voice has no pitch change.
+//!  * The play block's pitch (the block is at esp+0x10: +0x40 = the constant 0xbdaaaa7e, -0.0833 octave,
+//!    with its set byte +0x44, written at 0x22dfe6 / 0x22dfe1) is set only when the holder's weapon set
+//!    (the holder's [char+0x2e8]+0x178, whose vtable +0x20 must be true, 0x22dec6) has this weapon as its
+//!    current one (+0x198, 0x22decd-0x22dedb): a turret has no holder, so its fire voice has no pitch change.
 //!
-//! **What the demo does**: `fire_frames` (play_turret_gun.rs) queues a `FireVoice` for each round
-//! (the rounds the fire loop counted, so a zero-delay burst makes one: its earlier shots skip the block,
-//! 0x22f3e2-0x22f3fb, as for the gunfire noise). `play_sounds` (play.rs) cuts the slot's voice, hears the
-//! new one from the listener by its library entry's distances (the library's volume, no volume of its
-//! own) and tracks it (`WeaponVoices`): the slot is the turret's place in the level's objects, one per
-//! weapon, the AI's and a player's session on the same turret sharing it as the game's one weapon object
-//! does. BF_SOUND_LOG prints the cut (`cut_line`) and the voice.
+//! **What the demo does**: `fire_frames` (play_turret_gun.rs) asks `WeaponVoices` for a `FireVoice` for each
+//! round (the rounds the fire loop counted, so a zero-delay burst makes one: its earlier shots skip the block,
+//! 0x22f3e2-0x22f3fb, as for the gunfire noise). The queue is the resource's, not a `Player`'s: the voice
+//! belongs to the turret, and a squad switch swaps the `Player` between the frame that asks and the one
+//! that plays. `play_sounds` (play.rs) cuts the slot's voice (a voice asked for earlier in the same frame
+//! too: it is dropped before it plays), hears the new one from the listener by its library entry's
+//! distances (the library's volume, no volume of its own) and tracks it: the slot is the turret's place in
+//! the level's objects, one per weapon, the AI's and a player's session on the same turret sharing it as the
+//! game's one weapon object does. The table is forgotten at the map's end. BF_SOUND_LOG prints the cut
+//! (`cut_line`) and the voice.
+//!
+//! **Draw order of a ray turret's shots**: the pick draws from the shared LCG when the round is counted, and
+//! a bolt is rolled at its launch just before it (as in the game, where FUN_0022f1d0's shot comes before
+//! 0x22f437). The demo deals an instant ray's hits (its roll) later in the frame (play_turret_ray.rs
+//! `resolve`), so on m03_b the fire voice's draw comes before the ray's roll where the game's comes after:
+//! the sequence of draws differs from the game's, the draws themselves don't.
 //!
 //! **Not done**: the fades (0 and 0.35: a cut voice ends at once; which of the two is the fade-in and
 //! which the fade-out isn't read), the hand guns' use of this routine (the demo's guns play one
@@ -45,7 +55,7 @@ use super::*;
 /// no kind of that function's third argument); 0 for BF_SOUND_LOG's column.
 pub(super) const KIND_FIRE: u8 = 0;
 
-/// A weapon's fire voice asked for this frame (`Player::fire_voices`): the sound, heard by
+/// A weapon's fire voice asked for this frame (`WeaponVoices::ask`): the sound, heard by
 /// `WorldSound::heard` (its place, None for a local player's weapon, at the library entry's volume),
 /// and the slot of the weapon whose voice it replaces.
 #[derive(Clone, Copy, Debug)]
@@ -62,7 +72,7 @@ struct Kept {
     id: u32,
     /// the sim time it started at (s)
     start: f32,
-    /// its sound's length (s): the voice plays until then (FUN_0017f620 gives the system's)
+    /// its sound's length (s): the voice plays until then (the sound system's +0x64, 0x17f620)
     len: f32,
     /// its playing entity, once spawned (not under BF_MUTE)
     entity: Option<Entity>,
@@ -87,9 +97,12 @@ impl Cut {
     }
 }
 
-/// The weapons' kept fire voices by slot, and the sound lengths they were made from.
+/// The weapons' kept fire voices by slot, the voices asked for and not yet played, and the sound lengths
+/// they were made from.
 #[derive(Resource, Default)]
 pub(super) struct WeaponVoices {
+    /// the voices asked for since `play_sounds` last ran, in order
+    pending: Vec<FireVoice>,
     /// each weapon's kept voice
     slots: HashMap<usize, Kept>,
     /// a sound's length (s), measured once
@@ -97,6 +110,16 @@ pub(super) struct WeaponVoices {
 }
 
 impl WeaponVoices {
+    /// Asks for a weapon's fire voice (`fire_frames`): played by `play_sounds` in the frame's order.
+    pub fn ask(&mut self, voice: FireVoice) {
+        self.pending.push(voice);
+    }
+
+    /// The voices asked for, in order, for `play_sounds` to cut and play.
+    pub fn take(&mut self) -> Vec<FireVoice> {
+        std::mem::take(&mut self.pending)
+    }
+
     /// Stops the slot's kept voice (0x22df20-0x22df5c: the voice's handle is cleared, the system's +0x20
     /// stops it): its record, or None when the weapon had none. The entity of one still playing is
     /// returned for the caller to despawn.
@@ -141,9 +164,15 @@ pub(super) fn pick(list: &[u32], draw: impl FnOnce() -> u32) -> Option<u32> {
     (!list.is_empty()).then(|| list[draw() as usize % list.len()])
 }
 
+/// Forgets every weapon's voice and what was asked for at a map's end (the turrets' slots are the level's
+/// objects: the next map's differ).
+fn forget(mut voices: ResMut<WeaponVoices>) {
+    *voices = WeaponVoices::default();
+}
+
 /// Registers the voices' table.
 pub fn plugin(app: &mut App) {
-    app.init_resource::<WeaponVoices>();
+    app.init_resource::<WeaponVoices>().add_systems(OnExit(AppState::Playing), forget);
 }
 
 #[cfg(test)]
