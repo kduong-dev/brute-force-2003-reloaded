@@ -98,8 +98,9 @@ const RUN_FORWARD: i64 = 124;
 /// The quick goal that gives a drawn behaviour its seconds (h_ed46a645, by its `goal`; FUN_0003a920):
 /// the personality reader's name for it is the idle pauses' (`personality::QG_IDLE_TIME`).
 const QG_SECONDS: u32 = personality::QG_IDLE_TIME;
-/// FUN_000124f0's least time ([0x3a4ffc], 1.1920929e-07): a time at or under it sets nothing.
-const TIMER_LEAST: f32 = 1.192_092_9e-7;
+/// FUN_000124f0's least time ([0x3a4ffc], 1.1920929e-07): a time at or under it sets nothing (GOAL_IDLE_VARY's draw tests its
+/// seconds against it too, FUN_00027ed0 at 0x28090, #620).
+pub const TIMER_LEAST: f32 = 1.192_092_9e-7;
 /// The lateral and back draws (0x2d155, 0x2d468): the lateral walk's length brain+0x4f4 = 3.0
 /// (0x40400000) and the walk updates' arrival radius brain+0x4f8 = 0.6 (0x3f19999a). The link walk
 /// passes whole legs until they are over the length (`Graph::away`), so a run is as long as the level's
@@ -171,7 +172,7 @@ impl Timer {
 
     /// The tick 0x124a0 by `dt`: a running timer with time left counts down, and at 0 or under is
     /// run out.
-    fn tick(&mut self, dt: f32) {
+    pub fn tick(&mut self, dt: f32) {
         if self.on && !self.out && self.left > 0.0 {
             self.left -= dt;
             if self.left <= 0.0 {
@@ -182,9 +183,14 @@ impl Timer {
     }
 
     /// Running with time left (FUN_0002ce60's test, bit 0 and the time not 0; the dodge's end's,
-    /// 0x2d9ce-0x2da39, the same).
-    fn live(&self) -> bool {
+    /// 0x2d9ce-0x2da39, the same; GOAL_IDLE_VARY's draw FUN_00027ed0 tests its dwell timer the same way, #620).
+    pub fn live(&self) -> bool {
         self.on && self.left != 0.0
+    }
+
+    /// The time left (s), for the logs.
+    pub fn left(&self) -> f32 {
+        self.left
     }
 }
 
@@ -519,6 +525,29 @@ pub fn dodge_sent(m: &mut Player) {
 /// 0, -sin yaw) for the demo's yaw (0 facing -z).
 fn right_of(yaw: f32) -> Vec3 {
     Vec3::new(yaw.cos(), 0.0, -yaw.sin())
+}
+
+/// MOVE_LATERAL's start (0x297e0) for a goal that has no target to look at (GOAL_IDLE_VARY's WALK_RANDOM and
+/// WALK_LOOK, #620: no clear-line test, which is ATTACK_VARY's own, `start`): the route reset, a coin
+/// (`coin`, a draw in 0..1: under 0.5 the body's right, else its left), and the link walk of `Graph::away`
+/// (cos 0.6, legs passed until they are over the brain's lateral length, `Vary::lateral`: 7 m on a fresh brain,
+/// 3 m once an ATTACK_VARY lateral draw has set it) started as the route (FUN_00025730(route, 1, 1)), the
+/// move's heading memory dropped (brain+0x3c4 bit 14, FUN_00019af0). The walk's end on success, or why it
+/// refused (no link passes the cone). The walk's arrival radius is `Vary::walk_radius`, which the caller reads.
+pub fn lateral_start(m: &mut Player, g: &mut Graph, coin: f32) -> Result<Vec3, String> {
+    routes::stop(m, g);
+    let right = right_of(m.yaw);
+    let dir = if coin < COIN { right } else { -right };
+    let length = m.goals.vary.lateral;
+    let place = Place::character(m.position, m.router.own.point);
+    let Some(entries) = g.away(place, dir, LINK_COS, length, None) else {
+        return Err(format!("MOVE_LATERAL: no link walk of {length} m within {LINK_COS} of ({:.2}, {:.2})", dir.x, dir.z));
+    };
+    let Some(end) = entries.last().map(|e| e.at) else { return Err("MOVE_LATERAL: an empty route".into()) };
+    routes::start(m, g, entries, "MOVE_LATERAL (idle)");
+    m.router.avoid.dir_was = Vec2::ZERO;
+    m.router.avoid.dir_now = Vec2::ZERO;
+    Ok(end)
 }
 
 /// The direction across from `from` to `to`, unit (zero for a point on top of it).

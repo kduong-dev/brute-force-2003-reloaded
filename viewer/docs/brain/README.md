@@ -19,7 +19,9 @@ below), and what a brain hears: a gun's rounds, the characters' moves and a gren
 that delivers them, and the GOAL_INVESTIGATE or INVESTIGATE_GUARD they draw (#387: "Hearing" below), and GOAL_HIDE and
 GOAL_HIDE_SLOPPY with the event 93 an attack goal posts about a target it can neither reach with its gun nor approach
 (#453, part H of #26: "GOAL_HIDE" below), and what the level's scripts ask of a brain's event queue, the filters of
-event-triggers and the exit events of scripted goals (#450: "Event-trigger filters" below). The squad's
+event-triggers and the exit events of scripted goals (#450: "Event-trigger filters" below), and what a calm enemy does between
+fights, GOAL_IDLE_VARY's pauses, look-arounds, crouches and walks home and about, and the idle clips that open the muzzle line
+(#620: "GOAL_IDLE_VARY" below). The squad's
 own AI (`squad_ai`, [squad.md](../squad/README.md)) and the
 test map's NPCs ([testtools.md](../testtools/npcs.md)) are unchanged; the hit reactions, death and blood
 are [enemies.md](../enemies.md)'s.
@@ -60,6 +62,7 @@ spawn with; the marines' mode isn't read yet.
 * [GOAL_HIDE, GOAL_HIDE_SLOPPY and event 93: an unreachable target (#453)](hide.md)
 * [Scripted goals: an ai-trigger's list on the brain (#428)](scripted-goals.md)
 * [Event-trigger filters and scripted-goal exits (#450)](event-filters.md)
+* [GOAL_IDLE_VARY: a calm enemy's pauses, look-arounds, crouches and walks (#620)](idle-vary.md)
 * [Held by a script](held-by-a-script.md)
 * [Test hooks](test-hooks.md)
 * [Verified](verified.md)
