@@ -84,11 +84,14 @@ const INITIAL: u32 = 0x0F9A_9D52;
 /// burst they were checked with.)
 const BURST: u32 = 0xE722_1F95;
 /// The grenades' blast effects drawn under the game's particle rules (`Compiled::blast`): their
-/// count (FUN_00065800, `game_count`, with the LOD curves), shapes (SHAPE), spawn (the cone
-/// 0x2aa190, FxCubeEmitter 0x2b17c0, `Compiled::game_spawn`) and air fields (0x2aa800 /
-/// 0x2aa8f0, AIR_RATE), all read from the code (#109). The Sonic's grenade_sonic, checked
-/// against its recording (todo/reference/Sonic Grenade.mp4, T2 from frame 449; grenades/
-/// sonic-grenade.md): sonic_grenade.emt's two emit-count keys make 27 particles in the first
+/// count (FUN_00065800, `game_count`), shapes (SHAPE), spawn (the cone 0x2aa190, FxCubeEmitter
+/// 0x2b17c0, `Compiled::game_spawn`) and air fields (0x2aa800 / 0x2aa8f0, AIR_RATE), all read
+/// from the code (#109). Not their distance LOD: play_grenade.rs spawns a blast with no LOD
+/// sphere (`AleEffect::lod_sphere`), so its LOD stays 1, near, at any distance and the LOD
+/// curves take nothing off; passing the effect type's bounds is a follow-up.
+/// The Sonic's grenade_sonic, checked against its recording (todo/reference/Sonic Grenade.mp4,
+/// T2 from frame 449; grenades/sonic-grenade.md): sonic_grenade.emt's two emit-count keys make
+/// 27 particles in the first
 /// game frame (the dome, thrown 0.7-76 degrees off the vertical) and 38 at 0.30 s, when the
 /// spread has opened to 90: the ring, a band of quads standing round the blast, square to their
 /// way out (facing 2), as the recording's thin band sweeping over the ground with a dark middle;
@@ -591,10 +594,10 @@ pub struct Compiled {
     /// Emitted by the game's count, once a game frame (FUN_00065800, `game_count`,
     /// GAME_FRAME), and drawn at the effect's distance LOD (see LOD_TAN, EMIT_LOD, APP_LOD):
     /// the same effects, the Therm Sweeper's trail, explosion and launch dust and the triggers'
-    /// effects, the Rails' beam (GAME_COUNT_BEAMS, #287) and the Sonic's blast (`blast`). Every
-    /// other effect keeps the demo's count (a rate's fraction carried over each render frame, an emit
-    /// count's burst at the start) and no LOD, until checked against its own captures; the other
-    /// beams carry it over each game frame instead, read at the frame's start (#287).
+    /// effects, the Rails' beam (GAME_COUNT_BEAMS, #287) and the Sonic's blast (`blast`, at LOD 1).
+    /// Every other effect keeps the demo's count (a rate's fraction carried over each render frame,
+    /// an emit count's burst at the start) and no LOD, until checked against its own captures; the
+    /// other beams carry it over each game frame instead, read at the frame's start (#287).
     pub counted: bool,
     /// Its emitters keep their particles in the effect's frame, so they travel with it, except
     /// an emitter under the builtin node (WORLD_NODE_FLAG) whose appearance hangs at the root,
@@ -647,9 +650,10 @@ pub struct Compiled {
     /// count.
     pub beam: bool,
     /// A grenade's blast effect drawn under the game's particle rules (GAME_BLASTS, #109: the
-    /// Sonic's grenade_sonic, loaded with `load_recorded`): its count, LOD and shapes (`counted`,
-    /// `shapes`), its particles started where the game's spawn for their emitter's shape puts
-    /// them, none attached (`game_spawn`: the cone 0x2aa190, FxCubeEmitter 0x2b17c0), and its air
+    /// Sonic's grenade_sonic, loaded with `load_recorded`): its count and shapes (`counted`,
+    /// `shapes`; its LOD stays 1, spawned with no LOD sphere: GAME_BLASTS), its particles started
+    /// where the game's spawn for their emitter's shape puts them, none attached (`game_spawn`: the
+    /// cone 0x2aa190, FxCubeEmitter 0x2b17c0), and its air
     /// fields run as the game runs them (AIR_RATE). The other grenades' blasts keep the demo's
     /// rules they were checked with (`recorded`).
     pub blast: bool,

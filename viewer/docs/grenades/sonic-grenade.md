@@ -17,7 +17,10 @@ h_fb24bcb7; its trail grenade_trail with f6dbdb17. Measured from the recording
   its first key), no sooner than the other blasts' 0.1 s: +0.17 s at 2 m, +0.43 s at 5 m,
   +0.86 s at 10 m (on the first frame at or after that time). A body out of the radius by then
   is missed. Damage max falling to nothing at the radius (the other blasts' rule), times the
-  damage-type factor.
+  damage-type factor. The damage keeps that launch speed, but since #109 the drawn dome and
+  ring slow under their air field (below), so past ~2 m it runs ahead of them: at 5 m by
+  0.43 s, where the ring passes 5 m at ~0.64 s. The speed stays, held by the recorded hit at
+  ~2 m.
 * **The thrower** takes 0.653 x Damage max x (1 - d / 5 m): 28 HP at 2 m, nothing from 5 m
   (on STANDARD: measured there, it's taken through the difficulty step like the Frag's, see
   **Damage**). Fitted to the recording's two throws, not the game's formula: Tex lost ~28 HP at ~2 m (T1,
@@ -43,9 +46,12 @@ h_fb24bcb7; its trail grenade_trail with f6dbdb17. Measured from the recording
     0.297 s. The game makes a key's particles once, truncated, in the game frame (1/30 s) whose
     time passes it: 27 in the first frame (the dome), 38 in the frame that ends at 0.30 s (the
     ring). sonic_grenade_flash.emt's 45.5-47 a second make 1.52 a frame, truncated to one: 15
-    godrays over its 0.5 s. Their LOD curves take nothing off at the demo's distances (the
-    dome's emitter is x1 from LOD 0.585 up, the godrays' at every LOD; Appearance_LODCurve,
-    0x0c53b008, is 0.99 near). No cap on live particles was found (the issue's comment).
+    godrays over its 0.5 s. The demo spawns a grenade's blast with no LOD sphere
+    (play_grenade.rs, `AleEffect::once` without `with_lod_sphere`), so its LOD stays 1, near,
+    at every distance, and the LOD curves take nothing off (the dome's emitter is x1 from LOD
+    0.585 up and x0.11 at 0.41 and below, the godrays' x1 at every LOD; Appearance_LODCurve,
+    0x0c53b008, is 0.99 near). Passing the effect type's bounds (h_0c18f6cc's radius 22 m) is a
+    follow-up. No cap on live particles was found (the issue's comment).
   * **Where they go** (`Compiled::game_spawn`): the cone's spawn (0x2aa190) throws a particle
     between 2 MinSpread - MaxSpread and MaxSpread off the vertical, 0.3 m out along its own way
     (MinRadius = MaxRadius = 0.30 m): the dome's 27 at 0.7-76 degrees (MinSpread 28 -> 90 and
@@ -56,8 +62,10 @@ h_fb24bcb7; its trail grenade_trail with f6dbdb17. Measured from the recording
     0x2aa800, 0x2aa890, 0x2aa8f0): once a game frame each of its particles' velocity goes
     dt x Approach x 4 (at most all) of the way to the wind, Magnitude 0.004 m/s along the
     field's up, so a drag. Approach falls 0.80 -> 0.15 over 0.43 s: 10.7% of the way a frame at
-    the start, 2% from 0.43 s. So the dome's quads are 4.5 m out at 0.57 s, the ring's 5.3 m at
-    0.63 s, 6.6 m at 0.73 s and 9 m at 0.93 s, near the end of their ~0.9 s life.
+    the start, 2% from 0.43 s. Run on the particles a game frame at a time (#109's review; not
+    measured on the drawn quads' edges), the rule puts the dome's 3.8-4.3 m out at 0.57 s and
+    the ring's 4.9-5.2 m at 0.63 s, 6.1-6.5 m at 0.73 s and 8.4-8.8 m at 0.93 s, near the end
+    of their ~0.9 s life.
   * **How they're drawn** (the particle shader 0x3b8bf8, `FACING`, since #286): the dome's and
     the ring's quads (sonic_grenade.app: 0 -> 5.5 m over a quarter of their life, facing 2 with
     AngleFadeOut) lie square to their way out and fade seen edge-on, so the dome is a
@@ -118,16 +126,18 @@ Verified (15 fps; scratchpad `s81/`):
   * +0.4-0.5 s: in both a ring on the ground with a dark middle and godrays leaning out of it:
     the take's two or three narrow blue shafts, the demo's several, paler and broader, all round
     (T1 and T3 show more than two at a time too);
-  * +0.6 s: the ring ~5 m out in both (the code's 5.3 m at 0.63 s): the ticket's "past ~9 m by
-    +0.6 s" doesn't hold up against Tex, ~5 m from the T2 blast. The demo's band is a broad pale
-    disc and wall where the take's is a faint thin band: the 5.5 m quads' faint margins summed in
-    linear light (#104, below);
+  * +0.6 s: the ring ~5 m out in both (the rule's 4.9-5.2 m at 0.63 s): the ticket's "past
+    ~9 m by +0.6 s" doesn't hold up against Tex, ~5 m from the T2 blast. The demo's band is a
+    broad pale disc and wall where the take's is a faint thin band: the 5.5 m quads' faint
+    margins summed in linear light (#104, below);
   * +0.7-0.9 s: the glow and the godrays gone by ~0.9 s in both;
   * the decal, +1.6 s (`decal_cmp_545.png`): a soft dark oval in both, the demo's ~1.3x the
     take's across (by eye against Tex: the code's 6 m quad is under ~0.55 of the ground over
     ~3.6-3.9 m; the take's oval measured ~2.2-3.3 m, an older measure ~2.5x Tex's height).
-    Nothing in the code read makes it smaller (FUN_0022ca20's scale 1, the half sizes, the type's
-    size jitter h_03d424da 0): left at the code's size. On the test map's lighter floor
+    Nothing in the code read makes it smaller (FUN_0022ca20's scale 1, the half sizes): left at
+    the code's size. The decal manager's size jitter (its type's +0x30) is taken to be nothing
+    here, a guess: which attribute feeds it is open (code-map FUN_00190c40), and if it's
+    h_03d424da that is 0 in this decal. On the test map's lighter floor
     (`--test BF_TEST_GOTO=0,4,0,3.5 BF_TEST_GRENADE_TYPE=Sonic BF_TEST_EXPLOSION=1
     BF_TEST_EXPLOSION_AT=1.5 BF_CAMERA_AIM_AT=0,-1.05,-2`, `flat_decal3.png` beside main's
     build): the same size, darker than main's, its gear's rings fainter but there.
