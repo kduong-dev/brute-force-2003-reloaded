@@ -117,9 +117,13 @@ to see.
 
 ## What the demo does
 
-`dof.wgsl` draws that shader in `play_dof.rs`'s own render node (`DofLabel`), between the
-tonemapping and the Vengar view's pass: so before the scope view's pass and the HUD, as the game's
-stage 8 runs before its HUD (the scope's frame and the bars stay sharp over the blur).
+`dof.wgsl` draws that shader in `play_dof.rs`'s own render node (`DofLabel`), after the glare
+(and so after the Vengar view's pass) and before the brightness pass, the scope view's pass and the
+HUD: FUN_000e81e0 runs the glare (0xe8755) and then stage 8's composite (0xe87ca), and the game's
+HUD comes after both (the scope's frame and the bars stay sharp over the blur). The pass used to
+sit before the Vengar view and the glare; its picture, written with alpha 1, wiped the glare's keys
+(they travel in the alpha, levels/liquid-surfaces.md "The glare") and lava lost its glow while the
+hit points were under half (#640). Now the glow is blurred with the picture, as the game's.
 
 - **The bytes** (`scope_bytes`, `low_health_bytes`, `update`): the table above. The scope's focus is
   the centre ray's hit point (`reticle::Reticle::point`) measured along the live camera's forward
@@ -256,6 +260,15 @@ gave 1).
   main (0584b22); re-run after the stage clamp and the move behind the shake (sdm_e34, the flat map
   and the Vengar view: 0 of 60 each). The HUD, the scope's frame and the Vengar view draw after the
   pass and are unchanged (the alpha view shows the HUD and the frame over the grey).
+- **#640 (the pass after the glare)**: sdm_e13, Tex walking into the lava (`BF_MAP=sdm_e13
+  BF_CHARACTER=3 BF_TEST_GOTO=-19.97,-122.80,-20.92,-100,25.09 BF_TEST_WALK=1`, 112 frames): main
+  (3e520f8) loses the glare keys from the first hit (frame 88) to the death (108, `BF_GLARE_DEBUG=1`
+  shows white); now the keys and the glow stay through them. Against main only frames 88-107 differ.
+  The tutorial's pit fall (`BF_TEST_GOTO=46.26,-25.92,45.96,-30.40`): 3 of 60 differ, the frames
+  with the pit's lava in view while hurt; sdm_e34, e34, the same sdm_e34 run at 40 hit points
+  (the blur on, no glare keys in view) and a Frag at the test map: 0 differ. Brutus's Vengar view
+  with the blur held (`BF_TEST_SKILL=1.0 BF_DOF=1-3:25`): 30 of 90 differ (mean difference 0.03),
+  as the blur now takes the Vengar picture's depth and colours.
 - **Tests**: 8 in `play_dof.rs` (the depth byte against answers.md §4's bands and the other far
   planes, the focus byte's truncation and the two quantisers, the alpha in byte steps with the stage
   clamp, the scope's bands, the bias bytes by hit points 0 / 6 / 25 / 63 / 102 and the rest of the

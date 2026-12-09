@@ -42,9 +42,12 @@
 //! sampled where four pixels (and four 2 x 2 blocks) meet, which is the box step without separate
 //! targets.
 //!
-//! The pass runs after the tonemapping and before the Vengar view's pass, which is before the
-//! scope view's and the HUD's — the game's stage 8 runs before its HUD too, so the scope's frame
-//! and the bars draw over the blur. It draws nothing while S is 0 (neither scoped nor hurt), so
+//! The pass runs after the glare (and so after the Vengar view's pass, which the glare follows) and
+//! before the brightness pass, the scope view's and the HUD's: FUN_000e81e0 draws the glare (0xe8755)
+//! and then stage 8's composite (0xe87ca), so the glow is in the picture the blur takes and the
+//! scope's frame and the bars draw over it. (#640: it used to run before the glare, and its
+//! picture, with alpha 1 everywhere, wiped the keys the glare reads from the alpha: no lava glow
+//! while the hit points were under half.) It draws nothing while S is 0 (neither scoped nor hurt), so
 //! there is no component to add or remove. The bytes are made in PostUpdate after the camera shake
 //! (`shake::apply_shake`): the game shakes the camera before its effect block, so the focus depths
 //! are measured through the same shaken view the depth buffer is drawn from.
@@ -415,7 +418,8 @@ pub fn update(time: Res<Time>, player: Res<Player>, reticle: Res<reticle::Reticl
     }
 }
 
-/// The pass's plugin: the node between the tonemapping and the Vengar view's pass.
+/// The pass's plugin: the node after the glare (FUN_000e81e0's order: the glare 0xe8755, then the
+/// depth-of-field composite 0xe87ca; #640), before the brightness pass and the scope view's.
 #[derive(Default)]
 struct PassPlugin;
 
@@ -423,7 +427,8 @@ impl Plugin for PassPlugin {
     fn build(&self, app: &mut App) {
         let Some(render) = app.get_sub_app_mut(RenderApp) else { return };
         render.add_render_graph_node::<ViewNodeRunner<DofNode>>(Core3d, DofLabel)
-            .add_render_graph_edges(Core3d, (Node3d::Tonemapping, DofLabel, super::vengar::VengarLabel));
+            .add_render_graph_edges(Core3d, (Node3d::Tonemapping, bf_viewer::glare::GlareLabel, DofLabel, super::scope_view::ScopeLabel))
+            .add_render_graph_edge(Core3d, DofLabel, super::brightness::BrightnessLabel);
     }
 
     fn finish(&self, app: &mut App) {
@@ -432,7 +437,7 @@ impl Plugin for PassPlugin {
     }
 }
 
-/// The pass's node label (before the Vengar view's and the scope view's, after the tonemapping).
+/// The pass's node label (after the glare, before the brightness pass and the scope view's).
 #[derive(Debug, Hash, PartialEq, Eq, Clone, RenderLabel)]
 struct DofLabel;
 

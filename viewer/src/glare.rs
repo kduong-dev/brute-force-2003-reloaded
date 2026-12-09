@@ -28,6 +28,9 @@
 //!  - It runs after the decals, before the refraction's copy (FUN_000e81e0 0xe8755), in vision
 //!    mode 0 and in the Vengar view (mode 2, after its world pass and the heat figures; 0xe8917),
 //!    on every level, whenever a keyed surface was drawn (+0xb44).
+//!    The depth-of-field composite (FUN_000e5730, 0xe87ca) comes after it in the same function, so
+//!    here play_dof.rs's node runs after the glare: the keys live in the picture's alpha, which any
+//!    pass drawn before the glare that writes the picture afresh would wipe (#640).
 //!
 //! Here the key travels in the picture's alpha: a keyed material writes its stencil value / 255
 //! there (`level_scene::LiquidMaterial`, src/liquid.wgsl `GLARE_KEY`), everything else 1 (bevy's

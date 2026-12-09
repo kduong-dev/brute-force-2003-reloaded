@@ -128,6 +128,14 @@
     * Test hooks: `BF_GLARE=0` adds nothing (the passes run with no weight), to compare;
       `BF_GLARE_DEBUG=1` shows the keys in place of the picture (grey: a key; white: none), `=2` the
       blur alone. bf_level draws the glare too.
+    * **Order against the depth-of-field (#640).** The glare reads its keys from the picture's
+      alpha, so any pass that rewrites the picture before it (alpha 1 everywhere) puts the glow
+      out. The low-health depth-of-field pass (`play_dof.rs`) did: it ran before the glare, so
+      the lava lost its glow from the first hit that took the hit points under half, until death
+      (sdm_e13: Tex walking in, frames 88-107; the tutorial's pit). The game's order is the
+      glare (FUN_000e81e0 0xe8755), then the depth-of-field composite (FUN_000e5730, 0xe87ca):
+      the pass now runs after the glare, and blurs the glow with the rest of the picture. Checked
+      with `BF_GLARE_DEBUG=1` (the keys stay in view through the hits) and the plain picture.
     * Checked against #146's takes at Brutus's start on sdm_e13 (`BF_MAP=sdm_e13 BF_CHARACTER=0
       BF_TEST_GOTO=-19.97,-122.80,-19.97,-110,25.09 BF_TEST_GO_AT=100`, frames 5-20), the lava near
       the camera (a box on the stream's near side): the demo 255 182 29, brightest tenth 255 238 31
