@@ -14,7 +14,8 @@
     "The crosshair's colours").
   * A **dummy** stands where it was put, facing the way it was put, a target for the player:
     the AI never fires at it (as BF_TEST_HOSTILE's held squadmate; the product owner's
-    choice: the squad shoots only enemies set to fight). It doesn't dive from grenades.
+    choice: the squad shoots only enemies set to fight). It doesn't dive from grenades. It
+    never fires itself either, at a hostile turret as at anyone (#619, "A hostile turret" below).
   * **Who sees whom** is the game's team table (0x3ffd80, `damage::hostile`; #175): a character's
     sensor takes as targets only the teams its team is hostile to, so a `neutral` set to fight
     neither fires at the squad nor draws its fire (the squad's 0 is hostile to 1, 7 and 8 only).
@@ -79,6 +80,20 @@
     (`Player::ai_target`) is the AI's only: it's dropped when control passes to a character
     (the number keys, the hand-over after a death) and never kept by the controlled one, whose
     gun and body follow the crosshair from the first frame.
+  * **A hostile turret** (#619; a placed one, [editor.md](../editor.md) "Turrets", or a level's, e05's) is answered as the
+    level brains answer it ([play/turrets.md](../play/turrets.md), "Turrets 8", "The test map's NPCs"). Every NPC is an AI
+    character to the sense step: a hostile turret within 50 m with the pair table's ray clear becomes its contact (kind 5),
+    allow_combat is set and EVT_TURRET (95) is posted about it (a dummy's too: `BF_BRAIN_LOG=1` says so). One **set to
+    fight** answers the event with GOAL_ATTACK_GUARD (14, at 18.5), drawn from its personality (the placement's, else its
+    type's FREEWILL: 120 of the 128 types have an entry for it): it stands, turns to the turret at its view rate with the
+    gun up and fires at its middle, with no miss, until the turret breaks or its contact goes, then stands as it did
+    (play_goals.rs `npc_fight`, `npc_turret`). In the brains' order: ATTACK_FALLBACK (20.17), a near miss's dodge (20.15)
+    and the hit reactions (20.2) go over it; it goes over the attack goal (18), which waits under it and starts again once
+    the turret is gone; with no character to fight the same goals run over it (`npc_calm`, the brains' calm path). So a
+    **friend** set to fight shoots a hostile turret down and an **enemy** set to fight one on the squad's side (placed
+    `friend`, or e05's with `BF_TEST_TURRET_SIDE`). A **dummy** has no goal: it never fires, at a turret either (#364's
+    rule), and the goal of one made a dummy while it runs ends. `BF_GOAL_WATCH=<s>` shows the goal as `ATTACK_GUARD (a
+    turret, EVT_TURRET)` with `target turret h_... <m> m`.
   * A **follower** (#364, the product owner's request, not the game's: `Npc::follow`; the
     apostrophe on the NPC under the crosshair, or in the menu for the next one; `BF_TEST_NPC`'s
     `+follow`, `BF_TEST_NPC_FOLLOW`) trails the controlled character by the squad's own follow, in
@@ -95,7 +110,13 @@
     whoever that is after a hand-over, and no order, hand-over re-order or target broadcast
     reaches it. It combines with the two behaviours above: set to fight it fires at the hostile
     it sees as it trails him (the upper body on the target), a dummy never fires (and stays the
-    player's target, nobody else's). Set to stay again it stops where it is, facing the way it
+    player's target, nobody else's), at a hostile turret either (#619: the goal `orders::think` runs
+    for a squad member is not run for a dummy). One set to fight answers a turret by its type's
+    FOLLOW personality, the squad's mode for it (47 types have one: the squad's four, the marines, McTavish, the
+    friendly colonists, the deathmatch types) and, for a type that names none (most enemy types, placed as a
+    friend), by its FREEWILL personality, the placement's else the type's: the demo's choice for its own
+    follow, after the game's rule that a fresh brain runs FOLLOW for a squad type and FREEWILL for any other
+    (FUN_00016ff0). Set to stay again it stops where it is, facing the way it
     was going, its cover point given up. Only a friend of the controlled character (the same
     team) follows: an enemy keeps the setting (its message says "idle: only a friend follows")
     and stands; so does every follower while the map editor's stand-in leads (edit mode), until

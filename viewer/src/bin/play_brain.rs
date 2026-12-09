@@ -999,8 +999,8 @@ impl Sensor {
     }
 
     /// `who` becomes a contact, seen last at `at` (FUN_00039880: a new sighting, or a shooter
-    /// registered); false when it knew them already.
-    fn remember(&mut self, who: Who, at: Vec3) -> bool {
+    /// registered); false when it knew them already. (`pub(super)` for the tests of the modules that run the fight, #619.)
+    pub(super) fn remember(&mut self, who: Who, at: Vec3) -> bool {
         if self.knows(who) {
             return false;
         }
@@ -2849,7 +2849,7 @@ fn calm(m: &mut Player, b: &mut Brain, npc: &mut testtools::Npc, graph: Option<&
 
 /// The goal a goal pushed over `m`'s brain goes over, for play_restart.rs's log: its GOAL_ATTACK_GUARD on a turret while that
 /// goal runs (#540), else `other` (its attack goal in a fight, its calm goals out of one).
-fn pushed_over(m: &Player, other: &'static str) -> &'static str {
+pub(super) fn pushed_over(m: &Player, other: &'static str) -> &'static str {
     if turret_contacts::goal_priority(m).is_some() { "its ATTACK_GUARD on a turret" } else { other }
 }
 
