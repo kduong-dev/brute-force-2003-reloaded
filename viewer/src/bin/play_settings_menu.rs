@@ -102,10 +102,10 @@ const M_OPTIONS: u32 = 0xFDBB_D519;
 const M_PROFILE_OPTIONS: u32 = 0xEDFE_1721;
 /// The message box (h_0ec41ef2, play_endmenu.rs `confirm_box`), which the Video tab's "Keep these
 /// settings?" is drawn from (#509): its frame, "Attention" and the A and B legends.
-const M_MESSAGE_BOX: u32 = 0x0EC4_1EF2;
+pub(super) const M_MESSAGE_BOX: u32 = 0x0EC4_1EF2;
 pub(super) const MENUS: [u32; 3] = [M_OPTIONS, M_PROFILE_OPTIONS, M_MESSAGE_BOX];
 /// The box's title, "Attention" (h_0cc05846: play_endmenu.rs `S_ATTENTION`).
-const S_ATTENTION: u32 = 0x0CC0_5846;
+pub(super) const S_ATTENTION: u32 = 0x0CC0_5846;
 /// OPTIONS' items: its title (h_08e79db2: "OPTIONS" h_12cbd99c at (90, 50) 484 x 38, style
 /// h_189b1ae9, typed) and its legends A "Select" (h_0499ce0b: button "A" h_1d3f3cb3, label
 /// h_15a0733a, at (86, 410) 140 x 20) and B "Back" (h_0e8204a4: h_06366d09, h_f1e06461, at (242,

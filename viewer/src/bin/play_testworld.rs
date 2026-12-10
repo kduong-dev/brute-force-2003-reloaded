@@ -253,7 +253,7 @@ fn list_thread(zone: &str, schemas: SchemaSet) -> Mutex<Receiver<Result<Vec<Bank
 pub(super) struct Entry {
     pub(super) zone: String,
     pub(super) title: String,
-    group: &'static str,
+    pub(super) group: &'static str,
     deathmatch: bool,
 }
 

@@ -16,21 +16,28 @@
 //! the map loads on a thread, then plays it in the same window (deathmatch alone, without the
 //! radar). In the game, Backspace comes back here, to the map it left: SELECT MISSION, and Back
 //! from it the submenu on that mode, and Back from the submenu the main menu on MULTIPLAYER.
-//! EDITOR (#193, the demo's own entry) shows LOADING too, then opens the map editor
-//! (play_editor.rs) on the test map in its edit mode, as `--edit` does; leaving it (Backspace
-//! twice) comes back to the main menu on EDITOR.
+//! EDITOR (#193, the demo's own entry) opens the map editor's menu (#309, play_editor_menu.rs, drawn
+//! like CAMPAIGN TYPE): CREATE LEVEL (a new map on the test floor, its ground's size and texture chosen
+//! first), LOAD LEVEL (a saved map, which can be renamed or deleted there too), IMPORT LEVEL (a game
+//! level to build on) and TEST LEVEL (the test map). Each shows LOADING too, then opens the map editor
+//! (play_editor.rs) in its edit mode, as `--edit` does; leaving it (Backspace twice) comes back to
+//! that menu, and Back from it to the main menu on EDITOR.
 //!
 //! OPTIONS (#507) opens the settings screen (play_settings_menu.rs): tabs of rows that read and
 //! write `Settings` (play_settings.rs), each change saved at once; Back comes back here on OPTIONS.
 //!
 //! Keys: arrows / WASD / d-pad move, Enter / Space / A select, Esc / Backspace / B back (Esc at
 //! the title quits), the pad's START is START (JOIN CAMPAIGN); on OPTIONS also R / the pad's X
-//! (reset the tab) and Q / E, LB / RB (the tabs), a held direction repeating there; the mouse picks
-//! and clicks (the main menu, the MULTIPLAYER submenu and OPTIONS, not the campaign path).
+//! (reset the tab) and Q / E, LB / RB (the tabs), a held direction repeating there; on the editor's
+//! LOAD LEVEL R / Delete / the pad's X (delete) and Y / the pad's Y (rename), its question's Y and N,
+//! and the rename's typing (play_editor_menu.rs); the mouse picks and clicks (the main menu, the
+//! MULTIPLAYER submenu, OPTIONS and the editor's menu, not the campaign path), and its wheel scrolls
+//! the editor's lists.
 //!
 //! Test hook BF_MENU_PRESS=<key>@<s>[:<held s>][;...] presses keys (a, b, x, up, down, left, right,
-//! start, tab_prev, tab_next) that many seconds after the menu first opens, a direction with a
-//! held time staying down that long (OPTIONS repeats it: `right@2.0:1.5`); with BF_CAPTURE=<dir>
+//! start, tab_prev, tab_next; the editor's menu's y, n, delete, erase, done, and type=<text>, its
+//! letters typed as they are: no `;`, `,` or `@` in it) that many seconds after the menu first opens,
+//! a direction with a held time staying down that long (OPTIONS repeats it: `right@2.0:1.5`); with BF_CAPTURE=<dir>
 //! each menu frame is saved as menu_NNN.png (a fixed 1/15 s step a frame), and the run goes on
 //! through a briefing (its brief_NNN.png) into the map (its frame_NNN.png, BF_CAPTURE_FRAMES of
 //! them, then it quits); BF_MENU_FRAMES=<n> quits after n menu frames.
@@ -101,11 +108,11 @@ const MULTIPLAYER: Say = Say::Demo("MULTIPLAYER");
 /// MULTIPLAYER's description line: the demo's own text, shown where the game's entries show theirs.
 const MULTIPLAYER_ABOUT: Say = Say::Demo("Play a deathmatch in an arena, or lead your squad in a squad deathmatch.");
 /// The main menu's EDITOR (#193): the demo's own entry, after MULTIPLAYER. It opens the map
-/// editor (play_editor.rs) on the test map. Its word is the demo's (the game has no editor),
-/// drawn as the game's entries are.
+/// editor's menu (#309, play_editor_menu.rs), whose entries open the map editor (play_editor.rs).
+/// Its word is the demo's (the game has no editor), drawn as the game's entries are.
 const EDITOR: Say = Say::Demo("EDITOR");
 /// EDITOR's description line: the demo's own text, shown where the game's entries show theirs.
-const EDITOR_ABOUT: Say = Say::Demo("Build your own map on the test level: place buildings, objects and characters, then play it with your squad.");
+const EDITOR_ABOUT: Say = Say::Demo("Build your own maps: start a new one, open one you saved, or build on one of the game's levels, then play it with your squad.");
 /// The main menu's OPTIONS (#507): the game's word (h_1eb07ca1). It opens the settings screen
 /// (play_settings_menu.rs).
 const OPTIONS: Say = Say::Game(0x1EB0_7CA1);
@@ -298,6 +305,9 @@ enum Screen {
     Members,
     /// the settings (#507, play_settings_menu.rs): OPTIONS' tabs and their rows
     Options,
+    /// the map editor's menu (#309, play_editor_menu.rs): the menu, CREATE LEVEL, LOAD LEVEL (and a
+    /// saved map's rename), IMPORT LEVEL
+    Editor(editor_menu::Page),
 }
 
 /// The front end's state: the screen, the main menu's selection, the MULTIPLAYER submenu's,
@@ -318,6 +328,9 @@ struct Menu {
     /// the OPTIONS screen's open tab, selected row and first row shown (#507); a change lays the
     /// screen out again
     options: options::Page,
+    /// the map editor's menu's entry and its screens' choices (#309), kept while a session opened
+    /// from it runs, for the way back
+    editor: editor_menu::State,
 }
 
 impl Menu {
@@ -410,12 +423,14 @@ struct Ui {
 }
 
 /// Something to point at: a main menu entry, an entry of the MULTIPLAYER submenu (its index in
-/// `multiplayer::MODES`), or a map of the carousel (offset from the middle).
+/// `multiplayer::MODES`), a map of the carousel (offset from the middle), or something of the map
+/// editor's menu (#309: an entry, a row, an arrow, a legend, a key).
 #[derive(Component, Clone, Copy)]
 enum Item {
     Main(usize),
     Mode(usize),
     Carousel(i32),
+    Editor(editor_menu::Target),
 }
 
 /// The front end's data, gathered from the game data (on the boot thread, or before a map
@@ -439,6 +454,9 @@ pub struct MenuData {
     squads: Vec<multiplayer::SquadData>,
     /// the campaign path's menus and pictures (play_campaign_menus.rs)
     campaign: campaign::CampaignData,
+    /// the map editor's menu's levels and the Game its ground textures are read from (#309,
+    /// play_editor_menu.rs)
+    editor: editor_menu::EditorData,
 }
 type Rgba = (u32, u32, Vec<u8>);
 /// a map of the menu: file, title, players, planet, text, preview
@@ -511,7 +529,8 @@ pub fn gather(game: &mut Game, data_dir: &Path) -> MenuData {
         squads.push(multiplayer::SquadData { name, members, picture });
     }
     let campaign = campaign::gather(game);
-    MenuData { maps, strings, logo, atlas, arrow, ring, panel, body, buttons, waves, music, frames, squads, campaign }
+    let editor = editor_menu::gather(game);
+    MenuData { maps, strings, logo, atlas, arrow, ring, panel, body, buttons, waves, music, frames, squads, campaign, editor }
 }
 
 /// A demo class's name on the squad page: its key's words as the demo's notes name the cut
@@ -534,8 +553,9 @@ fn demo_class_name(key: &str) -> String {
 
 /// Put the front end's data in the world (its pictures and sounds as assets).
 pub fn install(world: &mut World, data: MenuData) {
-    let MenuData { maps, strings, logo, atlas, arrow, ring, panel, body, buttons, mut waves, mut music, frames, squads, campaign } = data;
+    let MenuData { maps, strings, logo, atlas, arrow, ring, panel, body, buttons, mut waves, mut music, frames, squads, campaign, editor } = data;
     campaign::install(world, campaign);
+    editor_menu::install(world, editor);
     let mut images = world.resource_mut::<Assets<Image>>();
     let image = |images: &mut Assets<Image>, (w, h, px): (u32, u32, Vec<u8>)| images.add(Image::new(
         Extent3d { width: w, height: h, depth_or_array_layers: 1 }, TextureDimension::D2, px,
@@ -622,7 +642,13 @@ pub fn plugin(app: &mut App) {
         .add_systems(Update, shot.after(finish_loading))
         .add_systems(Update, capture.after(options::animate).run_if(in_menu))
         .add_systems(Update, end_capture.run_if(resource_exists::<CaptureEnd>));
+    // (the map editor's menu's ground textures, and its choices' making in the session they open: #309)
+    editor_menu::plugin(app);
 }
+
+/// BF_MENU_PRESS's typing key (#309): `type=<text>` types the text, as the keyboard's letters do on
+/// the map editor menu's rename (play_editor_menu.rs).
+const TYPE: &str = "type=";
 
 /// BF_MENU_PRESS's presses (see the module notes): each key, when (s from the menu's first
 /// opening) and how long it is held (0 for a press alone); the directions held now, each until
@@ -641,7 +667,8 @@ impl Presses {
     }
 
     /// The hook's text as its presses: `key@at` or, held, `key@at:secs`, apart by `;` or `,`
-    /// (an entry that doesn't read is left out).
+    /// (an entry that doesn't read is left out). A key is read in any case, but `type=<text>`'s
+    /// text, which is typed as it is (the editor menu's rename, #309).
     fn parse(v: &str) -> std::collections::VecDeque<(String, f32, f32)> {
         v.split([';', ',']).filter_map(|e| {
             let (k, at) = e.trim().split_once('@')?;
@@ -649,7 +676,12 @@ impl Presses {
                 Some((at, held)) => (at, held.trim().parse::<f32>().ok()?),
                 None => (at, 0.0),
             };
-            Some((k.trim().to_ascii_lowercase(), at.trim().parse::<f32>().ok()?, held.max(0.0)))
+            let k = k.trim();
+            let k = match k.get(..TYPE.len()) {
+                Some(word) if word.eq_ignore_ascii_case(TYPE) => format!("{TYPE}{}", &k[TYPE.len()..]),
+                _ => k.to_ascii_lowercase(),
+            };
+            Some((k, at.trim().parse::<f32>().ok()?, held.max(0.0)))
         }).collect()
     }
 
@@ -675,6 +707,14 @@ impl Presses {
                 "start" => asked.start = true,
                 "tab_prev" => asked.tab_prev = true,
                 "tab_next" => asked.tab_next = true,
+                // (the map editor's menu's, #309: LOAD LEVEL's Y (rename) and its question's Y and
+                // N, the Delete key, and the rename's Backspace, Enter and typing)
+                "y" => asked.y = true,
+                "n" => asked.n = true,
+                "delete" => asked.delete = true,
+                "erase" => asked.erase = true,
+                "done" => asked.done = true,
+                text if text.starts_with(TYPE) => asked.typed.push_str(&text[TYPE.len()..]),
                 other => eprintln!("menu: BF_MENU_PRESS: no key \"{other}\""),
             }
             if hold > 0.0 {
@@ -833,6 +873,16 @@ struct Asked {
     /// the pad's LB / RB, Q / E on the keys: the OPTIONS screen's tab before / after
     tab_prev: bool,
     tab_next: bool,
+    /// the map editor's menu's (#309, play_editor_menu.rs): the pad's Y and the Y key (LOAD LEVEL's
+    /// rename, its question's yes), the N key (its no), the Delete key (its delete, as X)
+    y: bool,
+    n: bool,
+    delete: bool,
+    /// the rename's Backspace (a letter off), Enter (the name taken: the pad's START too) and the
+    /// letters typed
+    erase: bool,
+    done: bool,
+    typed: String,
 }
 
 /// The directions held down this frame (the keys, the d-pad, BF_MENU_PRESS's holds): the OPTIONS
@@ -851,7 +901,8 @@ struct Held {
 fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, menu: Option<ResMut<Menu>>,
          assets: Option<Res<Assets2>>, sfx: Option<Res<Sfx>>, items: Query<(&Interaction, &Item), Changed<Interaction>>,
          mut cursor: EventReader<CursorMoved>, mut exit: EventWriter<AppExit>, mut next: ResMut<NextState<super::AppState>>,
-         time: Res<Time>, mut presses: ResMut<Presses>, mut path: campaign::PathParams, mut opts: options::OptionsParams) {
+         time: Res<Time>, mut presses: ResMut<Presses>, mut path: campaign::PathParams, mut opts: options::OptionsParams,
+         mut editor: editor_menu::EditorParams) {
     let (Some(mut menu), Some(assets), Some(sfx)) = (menu, assets, sfx) else { return };
     let any = |k: &[KeyCode], b: &[GamepadButton]| keys.any_just_pressed(k.iter().copied()) || pads.iter().any(|p| p.any_just_pressed(b.iter().copied()));
     let down = |k: &[KeyCode], b: &[GamepadButton]| keys.any_pressed(k.iter().copied()) || pads.iter().any(|p| p.any_pressed(b.iter().copied()));
@@ -859,20 +910,40 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
     const DOWN: [KeyCode; 2] = [KeyCode::ArrowDown, KeyCode::KeyS];
     const LEFT: [KeyCode; 2] = [KeyCode::ArrowLeft, KeyCode::KeyA];
     const RIGHT: [KeyCode; 2] = [KeyCode::ArrowRight, KeyCode::KeyD];
-    // (START selects, as A does, but on JOIN CAMPAIGN, where it begins)
+    // the map editor's menu (#309): the rename types, so its keys are the arrows, Enter (the name taken),
+    // Backspace (a letter off) and Esc, and the pad's; the letters typed are its own (none kept from a
+    // screen before it). Its ground textures come in for CREATE LEVEL; the wheel scrolls its lists
+    let page = match menu.screen {
+        Screen::Editor(p) => Some(p),
+        _ => None,
+    };
+    let typing = page.is_some_and(editor_menu::typing);
+    let typed = if typing { editor.typed() } else { editor.skip_typing(); String::new() };
+    if editor.scan(page == Some(editor_menu::Page::Create)) && page == Some(editor_menu::Page::Create) {
+        menu.set_changed();
+    }
+    let notches = editor.wheel(page);
+    let keys_if = |k: &'static [KeyCode]| -> &'static [KeyCode] { if typing { &[] } else { k } };
+    // (START selects, as A does, but on JOIN CAMPAIGN, where it begins, and the rename, where it's DONE)
     let start = any(&[], &[GamepadButton::Start]);
     let join = menu.screen == Screen::Campaign(campaign::Step::Join);
     let mut asked = Asked {
-        up: any(&UP, &[GamepadButton::DPadUp]),
-        down: any(&DOWN, &[GamepadButton::DPadDown]),
-        left: any(&LEFT, &[GamepadButton::DPadLeft]),
-        right: any(&RIGHT, &[GamepadButton::DPadRight]),
-        select: any(&[KeyCode::Enter, KeyCode::NumpadEnter, KeyCode::Space], &[GamepadButton::South]),
-        back: any(&[KeyCode::Escape, KeyCode::Backspace], &[GamepadButton::East]),
+        up: any(if typing { &UP[..1] } else { &UP[..] }, &[GamepadButton::DPadUp]),
+        down: any(if typing { &DOWN[..1] } else { &DOWN[..] }, &[GamepadButton::DPadDown]),
+        left: any(if typing { &LEFT[..1] } else { &LEFT[..] }, &[GamepadButton::DPadLeft]),
+        right: any(if typing { &RIGHT[..1] } else { &RIGHT[..] }, &[GamepadButton::DPadRight]),
+        select: any(keys_if(&[KeyCode::Enter, KeyCode::NumpadEnter, KeyCode::Space]), &[GamepadButton::South]),
+        back: any(if typing { &[KeyCode::Escape][..] } else { &[KeyCode::Escape, KeyCode::Backspace][..] }, &[GamepadButton::East]),
         start,
-        x: any(&[KeyCode::KeyR], &[GamepadButton::West]),
-        tab_prev: any(&[KeyCode::KeyQ], &[GamepadButton::LeftTrigger]),
-        tab_next: any(&[KeyCode::KeyE], &[GamepadButton::RightTrigger]),
+        x: any(keys_if(&[KeyCode::KeyR]), &[GamepadButton::West]),
+        tab_prev: any(keys_if(&[KeyCode::KeyQ]), &[GamepadButton::LeftTrigger]),
+        tab_next: any(keys_if(&[KeyCode::KeyE]), &[GamepadButton::RightTrigger]),
+        y: any(keys_if(&[KeyCode::KeyY]), &[GamepadButton::North]),
+        n: any(keys_if(&[KeyCode::KeyN]), &[]),
+        delete: any(keys_if(&[KeyCode::Delete]), &[]),
+        erase: typing && any(&[KeyCode::Backspace], &[]),
+        done: typing && any(&[KeyCode::Enter, KeyCode::NumpadEnter], &[]),
+        typed,
     };
     let mut held = Held {
         up: down(&UP, &[GamepadButton::DPadUp]),
@@ -881,15 +952,26 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
         right: down(&RIGHT, &[GamepadButton::DPadRight]),
     };
     presses.due(time.delta_secs(), &mut asked, &mut held);
+    if asked.start && typing {
+        asked.start = false;
+        asked.done = true;
+    }
     if asked.start && !join {
         asked.start = false;
         asked.select = true;
     }
+    asked.up |= notches > 0;
+    asked.down |= notches < 0;
     // the mouse: pointing picks (when it moves), clicking selects
     let moved = cursor.read().count() > 0;
     for (interaction, item) in &items {
         let click = *interaction == Interaction::Pressed;
         if !click && !(moved && *interaction == Interaction::Hovered) {
+            continue;
+        }
+        if let (Item::Editor(t), Screen::Editor(_)) = (*item, menu.screen) {
+            // (the map editor's menu's own: what a point or a click does there, #309)
+            editor_menu::point(&mut commands, &mut menu, &sfx, t, click, &mut asked);
             continue;
         }
         match (*item, menu.screen) {
@@ -916,8 +998,12 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
         return;
     }
     opts.skip_wheel();
-    // (the OPTIONS screen's own buttons do nothing elsewhere)
-    (asked.x, asked.tab_prev, asked.tab_next) = (false, false, false);
+    if page.is_none() {
+        // (the OPTIONS screen's and the editor's menu's own buttons do nothing elsewhere)
+        (asked.x, asked.tab_prev, asked.tab_next) = (false, false, false);
+        (asked.y, asked.n, asked.delete, asked.erase, asked.done) = (false, false, false, false, false);
+        asked.typed.clear();
+    }
     if asked == Asked::default() {
         return;
     }
@@ -945,9 +1031,10 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
                 play(&mut commands, &sfx, SND_SELECT);
                 start_credits(&mut commands);
             } else if asked.select && MAIN[menu.main].0 == EDITOR {
-                // the map editor on the test map, behind the LOADING screen (#193)
+                // the map editor's menu, on its first entry (#309, play_editor_menu.rs); its title types
+                // in with campaign::animate's clicks
+                editor_menu::open(&mut menu);
                 play(&mut commands, &sfx, SND_SELECT);
-                start_editor(&mut commands, &mut menu, &mut next);
             } else if asked.select && MAIN[menu.main].0 == Say::Game(S_CAMPAIGN) {
                 // the campaign path (play_campaign_menus.rs)
                 // (no open sound: the title's letters click as they type, campaign::animate)
@@ -1002,6 +1089,7 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
         }
         Screen::Loading => {}
         Screen::Campaign(_) => campaign::input(&mut commands, &mut menu, &asked, &sfx, &mut path, &assets.strings, &mut next),
+        Screen::Editor(_) => editor_menu::input(&mut commands, &mut menu, &asked, &sfx, &mut next, &editor, &assets.strings),
         // (taken above)
         Screen::Options => {}
     }
@@ -1071,15 +1159,22 @@ struct Pending {
 }
 
 /// Show the loading screen and load `map` on a thread (the game data, the level, its collision);
-/// `finish_loading` plays it once it's there. `editor`: the map editor's session (EDITOR), with
-/// the test map's data on top as `--test` loads it (play_testmap.rs `load_weapon_data`: every
-/// weapon, grenade and character type its tools offer).
+/// `finish_loading` plays it once it's there. `editor`: the map editor's session (EDITOR's menu),
+/// with the test map's data on top as `--test` loads it (play_testmap.rs `load_weapon_data`: every
+/// weapon, grenade and character type its tools offer), by no match's rules, and a deathmatch arena
+/// played alone, as `--edit` with BF_MAP plays one (play.rs `main`, play_testworld.rs `arena`).
 fn start_loading(commands: &mut Commands, menu: &mut Menu, next: &mut NextState<super::AppState>, map: &str, deathmatch: bool, editor: bool) {
     menu.screen = Screen::Loading;
     next.set(super::AppState::Loading);
     // (the match screens' rules, which this match plays by: play_match.rs; a start that didn't
-    // come from the front end takes the default, no limit)
-    commands.insert_resource(menu.rules());
+    // come from the front end takes the default, no limit; so does the editor's session, #309: the
+    // match screens' default, a 5-minute limit and the squads, would end a squad deathmatch map
+    // being built on)
+    if editor {
+        commands.insert_resource(crate::match_rules::Rules::default());
+    } else {
+        commands.insert_resource(menu.rules());
+    }
     let (tx, rx) = std::sync::mpsc::channel();
     let name = map.to_string();
     std::thread::spawn(move || {
@@ -1088,6 +1183,7 @@ fn start_loading(commands: &mut Commands, menu: &mut Menu, next: &mut NextState<
             if editor {
                 super::testmap::load_weapon_data(&mut game);
             }
+            let deathmatch = deathmatch || (editor && super::testworld::arena(&game, &name));
             super::LoadedMap { game, level, deathmatch, map: name, test: editor }
         });
         let _ = tx.send(loaded);
@@ -1095,11 +1191,12 @@ fn start_loading(commands: &mut Commands, menu: &mut Menu, next: &mut NextState<
     commands.insert_resource(Pending { result: std::sync::Mutex::new(rx), map: map.to_string(), deathmatch, editor });
 }
 
-/// EDITOR (#193): the LOADING screen, and the map editor's test map (the flat floor, as `--edit`
-/// opens it) loading behind it; `finish_loading` opens the editor on it (play_editor.rs
-/// `open_from_menu`).
+/// BF_MENU_GO on the main menu's EDITOR (#193): the editor menu's TEST LEVEL (#309,
+/// play_editor_menu.rs `test_level`), the LOADING screen and the map editor's test map (the flat
+/// floor, as `--edit` opens it) loading behind it; `finish_loading` opens the editor on it
+/// (play_editor.rs `open_from_menu`).
 fn start_editor(commands: &mut Commands, menu: &mut Menu, next: &mut NextState<super::AppState>) {
-    start_loading(commands, menu, next, super::editor::TEST_LEVEL, false, true);
+    editor_menu::test_level(commands, menu, next);
 }
 
 /// Starting up: the game data (and the menu's, and the opening movies) being read on a thread.
@@ -1407,8 +1504,11 @@ fn finish_loading(mut commands: Commands, pending: Option<Res<Pending>>, mut nex
 /// (`LoadNext`), the LOADING screen at once, with no music.
 #[allow(clippy::too_many_arguments)]
 fn open_menu(mut commands: Commands, mut images: ResMut<Assets<Image>>, media: Res<MenuMedia>, assets: Res<Assets2>,
-             ret: Option<Res<Return>>, credits: Option<Res<FromCredits>>, load: Option<Res<LoadNext>>, mut next: ResMut<NextState<super::AppState>>) {
+             ret: Option<Res<Return>>, credits: Option<Res<FromCredits>>, load: Option<Res<LoadNext>>, mut next: ResMut<NextState<super::AppState>>,
+             old: Option<Res<Menu>>) {
     commands.insert_resource(ClearColor(Color::BLACK));
+    // (an editor menu's choice not made, its session not having started: play_editor_menu.rs `Then`)
+    commands.remove_resource::<editor_menu::Then>();
     // (a front end that is the way to a zone, `LoadNext`, goes straight on into LOADING and the map)
     if load.is_none() && std::env::var("BF_CAPTURE").is_ok() && std::env::var("BF_MENU_PRESS").is_err() {
         commands.insert_resource(CaptureEnd(0));
@@ -1454,10 +1554,10 @@ fn open_menu(mut commands: Commands, mut images: ResMut<Assets<Image>>, media: R
         menu.main = 0;
     }
     if ret.as_deref().is_some_and(|r| r.editor) {
-        // back from the map editor opened from EDITOR (#193): the main menu, on EDITOR
+        // back from the map editor opened from EDITOR (#193): the editor's menu (#309), on the entry
+        // it was opened from, the main menu's selection on EDITOR for its Back
         commands.remove_resource::<Return>();
-        menu.screen = Screen::Main;
-        menu.main = MAIN.iter().position(|m| m.0 == EDITOR).unwrap_or(0);
+        editor_menu::back_to(&mut menu, old.as_deref().map(|m| &m.editor));
     }
     if credits.is_some() {
         // back from the credits: the main menu, on CREDITS
@@ -1512,7 +1612,8 @@ fn play(commands: &mut Commands, sfx: &Sfx, sound: u32) {
 fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Assets2>>, ui: Option<Res<Ui>>, sfx: Option<Res<Sfx>>,
          time: Res<Time>, mut clock: ResMut<Clock>, mut last: Local<Option<(Screen, usize)>>,
          music: Query<Entity, With<Music>>, cm: Option<Res<campaign::CampaignMenus>>, settings: Option<Res<super::Settings>>,
-         video: Option<Res<super::video::Video>>, clocks: Res<options::Clocks>) {
+         video: Option<Res<super::video::Video>>, clocks: Res<options::Clocks>,
+         (ed, grounds): (Option<Res<editor_menu::EditorMenus>>, Res<editor_menu::Grounds>)) {
     let (Some(menu), Some(assets), Some(ui), Some(sfx)) = (menu, assets, ui, sfx) else { return };
     // (the Video tab's rows and its box also show what `Video` holds: the staged choices, the countdown's seconds)
     let settings_changed = settings.as_ref().is_some_and(|s| s.is_changed()) || video.as_ref().is_some_and(|v| v.is_changed());
@@ -1541,6 +1642,11 @@ fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Ass
         Screen::Multiplayer => {
             if let Some(cm) = cm.as_deref() {
                 multiplayer::build(&mut commands, screen, cm, &assets.strings, &sfx, menu.multi, clock.now, opened);
+            }
+        }
+        Screen::Editor(page) => {
+            if let Some(cm) = cm.as_deref() {
+                editor_menu::build(&mut commands, screen, cm, &assets, &sfx, &menu.editor, page, ed.as_deref(), Some(&*grounds), clock.now, opened);
             }
         }
         Screen::Setup => multiplayer::build_setup(&mut commands, screen, &assets, &assets.strings, &sfx, &menu.setup, menu.multi, opened),
@@ -1924,6 +2030,7 @@ fn b_target(screen: Screen) -> Option<Screen> {
         Screen::Setup => Screen::Missions,
         Screen::Teams => Screen::Setup,
         Screen::Members => Screen::Teams,
+        Screen::Editor(page) => editor_menu::b_target(page),
     })
 }
 
@@ -2098,12 +2205,16 @@ fn animate(mut commands: Commands, time: Res<Time>, clock: Res<Clock>, assets: O
 /// `main`: 0 CAMPAIGN, 1 MULTIPLAYER, 2 EDITOR, 3 OPTIONS, 4 CREDITS; `multiplayer`, the submenu: 0
 /// DEATHMATCH, 1 SQUAD DEATHMATCH; `dm` and `sdm`, SELECT MISSION: the map; `editor`: the main
 /// menu on EDITOR; `options`, the settings: the tab, 0 AUDIO .. 4 LANGUAGE, a tab without rows
-/// giving the first with). BF_MENU_GO plays the selected map (on `multiplayer`: the picked mode's
-/// first), or, on EDITOR, opens the map editor.
+/// giving the first with; the map editor's menu's (#309, play_editor_menu.rs `for_shot`):
+/// `editor_menu` its entry, `editor_create` its ground choice (0 the checker), `editor_load`,
+/// `editor_delete` (the question up) and `editor_rename` the saved map, `editor_import` the level).
+/// BF_MENU_GO plays the selected map (on `multiplayer`: the picked mode's first), or, on EDITOR,
+/// opens the map editor on the test map (the editor menu's TEST LEVEL).
 #[allow(clippy::too_many_arguments)]
 fn shot(mut commands: Commands, mut frames: Local<u32>, menu: Option<ResMut<Menu>>, assets: Option<Res<Assets2>>,
         mut exit: EventWriter<AppExit>, mut next: ResMut<NextState<super::AppState>>, state: Res<State<super::AppState>>,
-        cm: Option<Res<campaign::CampaignMenus>>, mut clocks: ResMut<options::Clocks>, time: Res<Time>) {
+        cm: Option<Res<campaign::CampaignMenus>>, mut clocks: ResMut<options::Clocks>, time: Res<Time>,
+        ed: Option<Res<editor_menu::EditorMenus>>) {
     let go = std::env::var("BF_MENU_GO").is_ok();
     let file = std::env::var("BF_MENU_SHOT").ok();
     if file.is_none() && !go {
@@ -2178,6 +2289,8 @@ fn shot(mut commands: Commands, mut frames: Local<u32>, menu: Option<ResMut<Menu
                     menu.main = MAIN.iter().position(|m| m.0 == OPTIONS).unwrap_or(0);
                     options::open(&mut menu, &mut clocks, menu_clock(&time), pick);
                 }
+                // the map editor's menu's screens (#309)
+                Ok(which) if which.starts_with("editor_") => editor_menu::for_shot(&mut menu, which, pick, cm.as_deref(), ed.as_deref()),
                 _ => {}
             }
         }
@@ -2243,6 +2356,11 @@ mod multiplayer;
 #[path = "play_settings_menu.rs"]
 mod options;
 
+/// The map editor's menu (#309): CREATE LEVEL, LOAD LEVEL, IMPORT LEVEL, TEST LEVEL, drawn like CAMPAIGN
+/// TYPE.
+#[path = "play_editor_menu.rs"]
+mod editor_menu;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2289,6 +2407,43 @@ mod tests {
         walk(Some(Screen::Title), &[(Screen::Campaign(Step::Slot), false), (Screen::Campaign(Step::Profile), true),
                                     (Screen::Campaign(Step::Slot), false), (Screen::Campaign(Step::Profile), true)]);
         walk(Some(Screen::Title), &[(Screen::Options, false), (Screen::Main, true), (Screen::Options, false)]);
+    }
+
+    /// The map editor's menu (#309): its screens a step forward from it and back to it, the rename a step
+    /// back to LOAD LEVEL, the menu a step back to the main menu; and back from a session (the front end
+    /// opened afresh on the menu) B is a step back.
+    #[test]
+    fn the_editor_menu_steps_back_up_its_tree() {
+        use editor_menu::Page;
+        walk(None, &[(Screen::Title, false), (Screen::Main, false), (Screen::Editor(Page::Menu), false), (Screen::Editor(Page::Create), false),
+                     (Screen::Editor(Page::Menu), true), (Screen::Editor(Page::Load), false), (Screen::Editor(Page::Rename), false),
+                     (Screen::Editor(Page::Load), true), (Screen::Editor(Page::Menu), true), (Screen::Editor(Page::Import), false),
+                     (Screen::Editor(Page::Menu), true), (Screen::Main, true)]);
+        walk(None, &[(Screen::Editor(Page::Menu), false), (Screen::Main, true), (Screen::Editor(Page::Menu), false)]);
+    }
+
+    /// The editor menu's presses (#309): its keys read, `type=`'s text kept as it was written (its key in
+    /// any case), and made into the frame's asks, the text typed.
+    #[test]
+    fn editor_presses_read_and_type() {
+        let left = Presses::parse("Y@1;n@1.5,DELETE@2;erase@2.5;done@3;type=Fort Knox 2@3.5;TYPE=abC@4");
+        let keys: Vec<&str> = left.iter().map(|(k, _, _)| k.as_str()).collect();
+        assert_eq!(keys, ["y", "n", "delete", "erase", "done", "type=Fort Knox 2", "type=abC"]);
+        let mut p = Presses { left, ..Presses::default() };
+        let mut typed = String::new();
+        let (mut y, mut n, mut delete, mut erase, mut done) = (0, 0, 0, 0, 0);
+        for _ in 0..40 {
+            let (mut asked, mut held) = (Asked::default(), Held::default());
+            p.due(0.125, &mut asked, &mut held);
+            typed.push_str(&asked.typed);
+            y += asked.y as i32;
+            n += asked.n as i32;
+            delete += asked.delete as i32;
+            erase += asked.erase as i32;
+            done += asked.done as i32;
+        }
+        assert_eq!((y, n, delete, erase, done), (1, 1, 1, 1, 1));
+        assert_eq!(typed, "Fort Knox 2abC");
     }
 
     /// The main menu's entries (#193, #310): CAMPAIGN first (the menu opens on it), then the demo's

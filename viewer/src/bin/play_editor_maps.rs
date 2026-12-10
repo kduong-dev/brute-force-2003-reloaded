@@ -108,7 +108,7 @@ const MAX_STEM: usize = 60;
 /// cells a side with 8 layers of paint (play_editor_ground.rs MAX_CELLS, MAX_LAYERS), is about 6 MB of
 /// text, and MAX_PLACED things and MAX_LEVEL_EDITS changes about 3 MB more. The demo's (64 MB before
 /// #188's review).
-const MAX_FILE_BYTES: u64 = 16 << 20;
+pub(super) const MAX_FILE_BYTES: u64 = 16 << 20;
 /// The most entries of a file's list of placed things that are read (the rest skipped and kept): the
 /// tester's file of 1000 crates loads (#188's review). The demo's.
 const MAX_PLACED: usize = 4096;
@@ -857,7 +857,7 @@ fn stem_of(path: &Path) -> String {
 ///
 /// Test hook: BF_MAPS_DIR=<folder> (made when the first map is saved). BF_TOOLS_LOG says which folder,
 /// or why none.
-fn folder() -> Option<PathBuf> {
+pub(super) fn folder() -> Option<PathBuf> {
     let env = Env::current();
     let dir = folder_of(std::env::var_os("BF_MAPS_DIR"), &env);
     if std::env::var("BF_TOOLS_LOG").is_ok() {
@@ -907,7 +907,7 @@ fn reserved(stem: &str) -> bool {
 
 /// What a save's file holds now (`target`).
 #[derive(Clone, Debug, PartialEq)]
-enum There {
+pub(super) enum There {
     /// nothing, or the map's own file (the one it was loaded from or last saved to, `MapFiles::own`),
     /// which Ctrl+S on a loaded or saved map writes over
     Free,
@@ -925,7 +925,7 @@ enum There {
 /// names that make one file name had, `café` and `caf?`, `Mine` and `mine` on Windows). A file of no name
 /// is named by its stem as the folder has it (`canonicalize`'s: on Windows `Plain.json` opens
 /// `plain.json`).
-fn target(dir: &Path, name: &str, own: Option<&Path>) -> (PathBuf, There) {
+pub(super) fn target(dir: &Path, name: &str, own: Option<&Path>) -> (PathBuf, There) {
     let path = dir.join(file_name(name));
     // (a path that can't be looked at isn't there to `exists`: the write says why)
     if !path.exists() {
@@ -983,7 +983,7 @@ fn cut(text: &str, n: usize) -> String {
 pub(super) struct Saved {
     pub(super) name: String,
     pub(super) level: String,
-    path: PathBuf,
+    pub(super) path: PathBuf,
 }
 
 /// The first string member `key` in `text` (the start of a file, `peek`): its value, if it's a string.
@@ -1033,7 +1033,7 @@ fn head_of(path: &Path) -> Option<(String, String)> {
 
 /// The folder's maps (`.json` files that are map files, `head_of`), by name (any case); none without a
 /// folder or with none there yet.
-fn list(dir: Option<&Path>) -> Vec<Saved> {
+pub(super) fn list(dir: Option<&Path>) -> Vec<Saved> {
     let Some(entries) = dir.and_then(|d| std::fs::read_dir(d).ok()) else { return vec![] };
     let mut out: Vec<Saved> = entries.filter_map(|e| e.ok()).map(|e| e.path())
         .filter(|p| p.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("json")))
@@ -1105,6 +1105,12 @@ impl MapFiles {
     /// in its search box (`save_name`).
     pub(super) fn ask_save(&mut self) {
         self.want_save = true;
+    }
+
+    /// The front end's LOAD LEVEL (#309, play_editor_menu.rs): `file`, read from `path` with `problems`,
+    /// loaded on the session's first map, its level, as BF_TEST_MAP_FILE's is (`start_file`).
+    pub(super) fn load_on_first_map(&mut self, file: MapFile, path: PathBuf, problems: Vec<String>) {
+        self.pending = Some(Pending::new(file, path, problems, 0));
     }
 
     /// The question a save waiting for an answer asks (`Replace::question`), if one is: the level menu

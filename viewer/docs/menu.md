@@ -7,8 +7,8 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
 * **Main menu.** CAMPAIGN, MULTIPLAYER, EDITOR, OPTIONS, CREDITS, opening on CAMPAIGN (take01 at
   2 s), with the selected word white over a faint, larger echo, and its description beside the
   logo. CAMPAIGN leads to the campaign path, MULTIPLAYER to a submenu of DEATHMATCH and SQUAD
-  DEATHMATCH (below), EDITOR to the map editor, OPTIONS to the settings (#507, below), CREDITS to
-  the credits. **This is not the game's list.** The game's main menu is CAMPAIGN,
+  DEATHMATCH (below), EDITOR to the map editor's own menu (#309, below), OPTIONS to the settings
+  (#507, below), CREDITS to the credits. **This is not the game's list.** The game's main menu is CAMPAIGN,
   DEATHMATCH, SQUAD DEATHMATCH, OPTIONS, CREDITS (game-options `h_f228042f`, take01), with
   DEATHMATCH and SQUAD DEATHMATCH leading to its mode panels. The demo departs from it twice, both
   the product owner's choices: it groups the two deathmatch modes under MULTIPLAYER (#310), and it
@@ -148,14 +148,87 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     and squads, `-` for none, so a match can be run without the front end; `BF_MATCH_KILLS=<kills>`
     credits the match that many at its start.
 * **EDITOR** (#193, `play_menu.rs` `EDITOR`): the demo's own entry, not the game's. Its word
-  and its description line ("Build your own map on the test level: place buildings, objects and
-  characters, then play it with your squad.") are the demo's text, drawn in the game's font,
-  colours, outline, layout and animations as the others are, with their sounds (moving onto it,
-  selecting it). It's the third entry, at 220 (see Layout).
-  Choosing it shows the LOADING screen while the flat test map loads on a thread with the test
-  map's data (`testmap::load_weapon_data`, as `--test` loads it), then opens the map editor on it
-  in edit mode, as `--edit` does ([editor.md](editor.md), "From the front end"). Leaving the
-  editor (Backspace twice, in edit mode or in play) comes back to the main menu on EDITOR.
+  and its description line ("Build your own maps: start a new one, open one you saved, or build
+  on one of the game's levels, then play it with your squad.", since #309; #193's spoke of the test
+  level alone) are the demo's text, drawn in the game's font, colours, outline, layout and
+  animations as the others are, with their sounds (moving onto it, selecting it). It's the third
+  entry, at 220 (see Layout). Choosing it opens **the map editor's menu** (#309,
+  `play_editor_menu.rs`; #193's EDITOR went straight to the test map, which is now TEST LEVEL), the
+  demo's own too, drawn as the MULTIPLAYER submenu is, from CAMPAIGN TYPE's items (the panel, the
+  typed title, here EDITOR, the buttons with their descriptions beside them, the A and B legends;
+  no heading bands), with four buttons: **CREATE LEVEL**, **LOAD LEVEL**, **IMPORT LEVEL** and
+  **TEST LEVEL**. The first three are at CAMPAIGN TYPE's (80, 152), (80, 180) and (80, 208); its
+  fourth, at (80, 280) under the SYSTEM LINK band, is moved up to (80, 236), the same 28 under the
+  third. Their words and descriptions are the demo's ("Start a new map on the test floor: choose the
+  size of its ground and the texture it's laid with, then build on it.", "Open a map you saved in
+  the editor, to build on or to play. Saved maps can be renamed and deleted here too.", "Start from
+  one of the game's levels, with its buildings, enemies, triggers and scripts, and build on top of
+  it.", "The flat test floor with every weapon and pickup, to try things out and build on."). It
+  opens on CREATE LEVEL; up and down move (the error sound at the ends), A chooses, B goes back to
+  the main menu on EDITOR. Each choice shows the LOADING screen while its map loads on a thread with
+  the test map's data (`testmap::load_weapon_data`, as `--test` loads it), then opens the map editor
+  on it in edit mode, as `--edit` does ([editor.md](editor.md), "From the front end"). Leaving the
+  editor (Backspace twice, in edit mode or in play) comes back to this menu on the entry it was
+  opened by, each screen's choices as they were (the size and ground, the saved map, the level).
+  * **CREATE LEVEL**: SELECT CAMPAIGN's panel (game-options `h_e61ae053`) and its A and B legends,
+    the typed title, the line "A new map on the test floor, with a ground of this size and
+    texture." and two rows drawn as OPTIONS' rows are (PROFILE OPTIONS' grid and styles: the label
+    right-aligned in its box, the value between the spinner's arrows on the selected row): **Map
+    size**, the ground tool's sizes (16, 32, 64, 128 and 192 m a side, 64 first: [editor.md](editor.md),
+    "The ground"), and **Ground**, the test floor's checker or one of the ground tool's 139 ground
+    textures of 50 levels ("Painting the ground"; listed in the front end the first time the screen
+    opens, in about a second: meanwhile the row says "Listing..." and A is refused), each named
+    `<level>:<n>` as `BF_EDITOR_GROUND`'s `paint` names it, its picture beside four lines (the size
+    and spacing, the level's title, its layer and repeat, the texture's hash). Left and right step
+    the selected row's value round its choices (the change sound), LB / RB (Q / E) a level's textures
+    at a time. A makes the test map (its rack, pickups and music as TEST LEVEL's) with a flat ground
+    of that size in its middle, its points 0.5 m apart (1 m at 192 m: the ground's 256 cells a side),
+    laid whole with the texture (nothing with the checker), as the ground tool's New ground and a
+    paint over all of it would make it; the status bar says "A new map: a 128 m ground of sdm_e10
+    ground". It's a map like the test map's otherwise: Ctrl+S saves it as `test map <n>`.
+  * **LOAD LEVEL**: the maps folder's saved maps (#188, [editor.md](editor.md) "Saving and loading a
+    map": the level tool's list, by name in any case) in SELECT CAMPAIGN's listbox (six rows, the
+    picked one selected with its echo; scrolling, its arrows dim with nothing more that way; the
+    wheel scrolls it too), the folder on the line over the list, the map picked's level and file
+    under it ("On SDM Level 5 Battle of Bulgar (sdm_e34); file Dunes.json"). A loads it: its level
+    behind LOADING, then the file on it, as `BF_TEST_MAP_FILE` loads one. A file that can't be read,
+    or whose level the level list hasn't, is refused on the line over the list in red (game-options'
+    error text, style `h_f5821895`) with the error sound ("Lost level" not loaded: no level
+    zz_nowhere). **X** (R or Delete on the keys; the legend is SELECT CAMPAIGN's Delete Campaign's,
+    saying Delete) asks **"Delete the saved map "<name>"? Y/N"** in the game's message box
+    (`h_0ec41ef2`: its frame, "Attention", the string table's Yes and No on its A and B legends),
+    alone on the screen as the Video tab's "Keep these settings?" is; A or Y deletes the file
+    ("Deleted the saved map "Castle"" over the list), B or N leaves it. **Y** (the demo's Rename
+    legend beside Delete) renames it: ENTER NAME's screen (`h_e37b5c35`: its typed title, keyboard
+    and legends, the keys as on the campaign's name: the d-pad and A, EXTRA ALPHA, SPACE, BACK, DONE)
+    with "A new name for the saved map "Dunes"" over the map's name to edit, DONE selected; the
+    keyboard's letters type, Backspace takes one off, Enter or DONE (or the pad's START) takes the
+    name, B or Esc goes back with the map as it was. A name is refused in red on the line over it,
+    with the error sound: none ("A saved map needs a name"), one another saved map has in any case
+    ("Another saved map is called "Fort""), or one whose file holds another map or isn't a map
+    file (#188's Save as rule: "notes.json is there, and isn't a map file"). Else the file is
+    written again under the new name's file name, its top-level `name` value changed and every
+    other byte as it was (its layout, its members' order, what the demo doesn't read), then the old
+    file taken away; a file with no name of its own (named by its file) is moved as it is. 40
+    characters at most. Both act only on a file of the maps folder that is still one of its saved
+    maps: `BF_MAPS_DIR`'s in a test run, and a run without it lists none ("No maps folder in this
+    run: BF_MAPS_DIR names one.").
+  * **IMPORT LEVEL**: the game's levels (the level tool's list but the test map: the squad
+    deathmatch maps, the deathmatch arenas, the missions' zones, each "<title> (<zone>)"), in the
+    same listbox, the level's kind and zone under it ("A mission's zone: m05_x"). A opens the
+    editor on that level with everything of it (its ground, buildings, enemies, triggers and
+    scripts), as the level tool's switch opens one: an arena alone, as the switch plays it. Built
+    on, it saves as a map on that level (#188).
+  * **TEST LEVEL**: the flat test map, as #193's EDITOR opened it.
+  * Keys and the pad as on the other screens (arrows / WASD / d-pad, Enter / Space / A, Esc /
+    Backspace / B, START selecting), LOAD LEVEL's X and Y as above. The mouse points at and clicks
+    the entries, the list's rows and arrows, CREATE LEVEL's rows and spinner arrows, the rename's
+    keys and every legend (the question's Yes and No too): pointing selects (the move sound), a
+    click selects and chooses. The sounds are the other screens': move, select, change, error, the
+    title's typing clicks, the slide as the menu opens.
+  * A session opened from it has no match's rules (`Rules::default()`: no limits, no bot squads, no
+    squads of SELECT SQUAD's). #193's session was handed the MULTIPLAYER screens' rules, which the
+    test map never reads but a multiplayer level imported would have played by.
 * **The campaign path** (#226, `play_campaign_menus.rs`): CAMPAIGN TYPE, SELECT PROFILE, SELECT
   CAMPAIGN, ENTER NAME, SELECT DIFFICULTY and JOIN CAMPAIGN, drawn from their game-options menus
   in the game's font records with their own animations; START on JOIN CAMPAIGN starts a new
@@ -410,12 +483,16 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
 * **Controls.** Arrows / WASD / d-pad move, Enter / Space / A select, Esc / Backspace / B back
   (Esc at the title quits); the pad's START selects too, but on JOIN CAMPAIGN, where it begins
   (Enter or Space a second time does on the keyboard). On OPTIONS also R / the pad's X (reset the
-  tab) and Q / E / LB / RB (the tabs), a held direction repeating there. The mouse points and
-  clicks (on the main menu, the MULTIPLAYER submenu, SELECT MISSION's carousel and OPTIONS; not on
-  the campaign path's screens). No menu reads the left stick (the game's do: found in #507).
+  tab) and Q / E / LB / RB (the tabs), a held direction repeating there. On the map editor's menu
+  (#309) also R / Delete / the pad's X (delete the saved map picked) and Y (rename it) on LOAD
+  LEVEL, Y / A and N / B answering its question, Q / E / LB / RB on CREATE LEVEL (a level's ground
+  textures at a time), and on its rename the keyboard's letters (Backspace a letter off, Enter the
+  name, Esc back). The mouse points and clicks (on the main menu, the MULTIPLAYER submenu, SELECT
+  MISSION's carousel, OPTIONS and the map editor's menu, whose lists its wheel scrolls; not on the
+  campaign path's screens). No menu reads the left stick (the game's do: found in #507).
 
-All of it is the game's but the demo's own entries (MULTIPLAYER, EDITOR), their words and OPTIONS'
-own parts (above). The
+All of it is the game's but the demo's own entries (MULTIPLAYER, EDITOR), their words, OPTIONS'
+own parts and the map editor's menu (above). The
 front end itself is defined by `common/game-options-en.xmb`: its
 menus, item positions, menu-style colours and fonts, music player and `global-sounds` (menu
 event -> sound). The menu code in default.xbe sends the events: 0x1038e0, a control
@@ -439,6 +516,7 @@ stepping its own value by one (the map carousel scrolling), sends `h_ebf26601` (
 | Layout | game-options' item positions: words right-aligned in boxes ending at x 279 (main menu tops 100, 160, 220 (80 tall), then 320, 380 in the game; the demo's five one-line entries at 100, 160, 220, 280, 340: see Layout above); logo at its own 512 × 256 (title (194, 106), main (194, 18)); description box (312, 240) |
 | OPTIONS | OPTIONS (`h_fdbbd519`: panel, typed title, A / B legends, its buttons' style `h_ea5acf71` for the tabs) and PROFILE OPTIONS (`h_edfe1721`: the rows' grid and styles `h_f0430e46` / `h_f6c52bd1`, the description line `h_ff94ee41`, the X legend `h_e60f5016`); the slider's and the spinner's look from the code (FUN_00109bd0, 0x10c410: above); the rows' words from the string table (`h_f8ae19b4` Sound FX Volume:, `h_18af5380`, `h_1c102f8f` Music Volume:, `h_1dab957f`, `h_046fc94b` AIMING:, `h_19b09350`, `h_fb3623f4`; Master's and Speech's are the demo's) |
 | MULTIPLAYER submenu | CAMPAIGN TYPE's items (game-options `h_f9728897`: panel `h_ff6b96da`, typed title, the first two buttons and their descriptions, A / B legends; not its two heading bands), their places, styles, animations and sounds; the demo's own words for the title and the main menu's entry (`Say::Demo`), the game's for DEATHMATCH (`h_f4475e09`), SQUAD DEATHMATCH (`h_0e51acdd`) and their descriptions (`h_163f7c9d`, `h_1e9ff6eb`) |
+| Map editor's menu (#309) | the demo's own screens out of the game's menus: CAMPAIGN TYPE's items for the menu (as the MULTIPLAYER submenu's, its first four buttons, the fourth moved up to (80, 236)); SELECT CAMPAIGN (`h_e61ae053`: panel, typed title, listbox of six rows with its arrows `h_158f87c1`, A / B legends, the Delete Campaign legend `h_1b0d073a` saying Delete) for CREATE LEVEL, LOAD LEVEL and IMPORT LEVEL, with PROFILE OPTIONS' row styles (`h_f0430e46` / `h_f6c52bd1`) for CREATE LEVEL's rows; ENTER NAME (`h_e37b5c35`: its keyboard, description line `h_e26302bd`'s place and style `h_15405823`) for the rename; the message box `h_0ec41ef2` with the string table's "Attention" (`h_0cc05846`), "Yes" (`h_eea3719b`) and "No" (`h_09629998`) for the delete question; the Y button's icon the string table's "D" (`h_1e53a4e5`); a refusal in style `h_f5821895`'s red (232 47 47). The words, the lines and the Rename legend's place (480, 410) are the demo's |
 | Animations | translation-anim: items slide in from y 240 (0.25 s); color-anim `h_17494bb2`: fade in (0.5 s), its colour run from 0 0 0 0 up to the item's, red, green, blue and alpha together (so a text darkens as well as clears: #507's D7, `fade_level`); select-anim: the selected word's echo grows (from the word's middle) to 1.7× and fades from alpha 150 in 50 185 250 (0.5 s), then pulsing every 0.3 s while the word stays selected or hovered; the logo slides up from the title's place into the main menu; panel titles type out (0.125 s a letter, the first at +0.125 s, each letter clicking: #507); their sounds `h_e8ace091` / `h_e1abd007` (splash_screen) |
 | Logo, title bar | splash_screen textures h_f1e0ac39, h_190a4ea7 |
 | Previews | the level list's `texture-name` (splash_screen) |
@@ -500,8 +578,9 @@ When the menu is skipped: whenever `BF_MAP` or a test hook (`BF_CAPTURE`, `BF_TE
 set, or with `BF_NO_MENU=1` (`BF_MENU_PRESS` without `BF_MAP` shows it, with `BF_CAPTURE` too).
 Test hooks: `BF_MENU_SHOT=<file.png>` saves the menu and quits;
 `BF_MENU_SCREEN=title|main|multiplayer|setup|teams|members|dm|sdm|loading|editor|options` (or the
-campaign path's `campaign|profile|slot|name|difficulty|join`) with `BF_MENU_PICK=<n>` picks the
-screen and entry:
+campaign path's `campaign|profile|slot|name|difficulty|join`, or the map editor's menu's
+`editor_menu|editor_create|editor_load|editor_delete|editor_rename|editor_import`) with
+`BF_MENU_PICK=<n>` picks the screen and entry:
 `main`, the main menu: 0 CAMPAIGN, 1 MULTIPLAYER, 2 EDITOR, 3 OPTIONS, 4 CREDITS (**#310 moved
 these**: it was 1 DEATHMATCH, 2 SQUAD DEATHMATCH, 3 EDITOR, 4 OPTIONS, 5 CREDITS); `multiplayer`,
 the MULTIPLAYER submenu: 0 DEATHMATCH, 1 SQUAD DEATHMATCH; `setup`, `teams` and `members`, the
@@ -509,10 +588,17 @@ match's screens (#420: its two limits, its two teams' squads, its member; `BF_ME
 picks TEAM 1's squad); `dm` and `sdm`, SELECT MISSION of the
 deathmatch arenas / the squad deathmatch maps (as before #310), the pick being the map;
 `editor` is the main menu on EDITOR; `options`, the OPTIONS screen (#507) on the tab n (0 AUDIO
-.. 4 LANGUAGE; a tab without rows gives the first with);
+.. 4 LANGUAGE; a tab without rows gives the first with); the map editor's menu (#309):
+`editor_menu` on its entry n (0 CREATE LEVEL, 1 LOAD LEVEL, 2 IMPORT LEVEL, 3 TEST LEVEL),
+`editor_create` CREATE LEVEL on ground n (0 the checker, n the list's n-th texture, 1 without a
+pick; the list is in about a second after the screen opens: a shot at `BF_MENU_SHOT_FRAME=600`
+shows it), `editor_load` LOAD LEVEL on the maps folder's map n (`BF_MAPS_DIR`'s), `editor_delete`
+the same with its delete question up and `editor_rename` with the map's rename open, `editor_import`
+IMPORT LEVEL on level n; each with the main menu's selection on EDITOR for the way back;
 `BF_MENU_SHOT_FRAME=<n>` takes the shot at frame n (screenshots step a fixed 1/60 s a frame, to
 catch the animations); `BF_MENU_GO=1` plays the picked map (on `multiplayer`: the picked mode's
-first map), or on EDITOR opens the map editor (the screenshot hook runs on into it);
+first map), or on EDITOR opens the map editor on the test map, the editor's menu's TEST LEVEL (the
+screenshot hook runs on into it);
 `BF_MUTE=1` keeps the front end silent (#447: the menu music, the menu sounds and the opening
 and credits movies' sound start nothing; it was read only by the map's sound, so a muted run that
 reached the menus played the music on the PC), and `BF_SOUND_LOG=1` prints each front-end sound as
@@ -526,7 +612,10 @@ path, the opening's and the credits', is checked by reading the code only, not r
 `BF_TEST_BACK=<n>` goes back to the menu after n frames of a map
 (of the map editor too; under `BF_CAPTURE` the first 60 frames of a run are its warm-up, uncaptured).
 `BF_MENU_PRESS=<key>@<s>[:<held s>][;...]` presses keys (`a`, `b`, `x`, `up`, `down`, `left`,
-`right`, `start`, and since #507 `tab_prev`, `tab_next`; `y` was listed before but never read)
+`right`, `start`, since #507 `tab_prev`, `tab_next`, and since #309 the map editor's menu's `y`
+(listed before but never read: now LOAD LEVEL's rename and the question's yes), `n`, `delete`,
+`erase` (Backspace on the rename), `done` (Enter there) and `type=<text>`, the text typed there
+as the keyboard types it, its case kept: no `;`, `,` or `@` in it, which the hook reads itself)
 that many seconds after the menu first opens, one a frame (the opening movies are skipped); a
 direction given a held time stays down that long, which OPTIONS repeats on its timer
 (`right@9.0:3.0`); with `BF_CAPTURE=<dir>` each menu frame is saved as `menu_NNN.png`, a fixed 1/15 s a
@@ -537,13 +626,25 @@ frame, and the run goes on through a briefing (`brief_NNN.png`) into the map (`f
 # the campaign path to JOIN CAMPAIGN on take01's timeline, 470 menu frames
 BF_MENU_PRESS="a@0.5;a@2.0;a@4.7;a@7.3;a@12.5;a@15.7;a@18.3;a@27.8" BF_MENU_FRAMES=470 BF_CAPTURE=cap \
   BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
-# EDITOR (two downs), the map editor, back to the menu after 130 frames, then MULTIPLAYER >
-# DEATHMATCH's first arena (the presses' clock runs in the menu and LOADING only, and the
+# EDITOR (two downs) > TEST LEVEL (three downs, #309), the map editor, back to the editor's menu
+# on TEST LEVEL after 130 frames, B to the main menu, then MULTIPLAYER > DEATHMATCH's first arena
+# through MATCH SETUP and JOIN (the presses' clock runs in the menu and LOADING only, and the
 # editor's LOADING takes about 11 s of it: the second set waits it out)
-BF_MENU_PRESS="a@0.5;down@1.0;down@1.5;a@2.5;up@22;a@23;a@24;a@25.5" BF_TEST_BACK=130 \
-  BF_CAPTURE=cap BF_CAPTURE_FRAMES=140 BF_MENU_FRAMES=700 BF_TOOLS_LOG=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
-# a screenshot in the editor, opened from the menu's EDITOR
+BF_MENU_PRESS="a@0.5;down@1.0;down@1.5;a@2.5;down@3.5;down@4.0;down@4.5;a@5.5;b@25;up@26;a@27;a@28;a@29;a@30;a@31" \
+  BF_TEST_BACK=130 BF_CAPTURE=cap BF_CAPTURE_FRAMES=140 BF_MENU_FRAMES=800 BF_TOOLS_LOG=1 BF_MUTE=1 BF_BACKGROUND=1 \
+  BF_MAPS_DIR=<a scratch folder> cargo run --bin bf_play
+# a screenshot in the editor, opened from the menu's EDITOR (TEST LEVEL's map)
 BF_MENU_SCREEN=editor BF_MENU_GO=1 BF_MENU_SHOT=editor.png BF_MENU_SHOT_FRAME=900 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# the map editor's menu (#309): CREATE LEVEL at 128 m on the list's second texture, the map made
+# (a capture's ground list comes in at once), back to the editor's menu after 130 frames
+BF_MENU_PRESS="a@0.5;down@1.0;down@1.5;a@2.5;a@3.5;right@4.5;down@5.0;right@5.5;a@6.5" BF_TEST_BACK=130 \
+  BF_CAPTURE=cap BF_CAPTURE_FRAMES=100 BF_MENU_FRAMES=600 BF_MUTE=1 BF_BACKGROUND=1 BF_MAPS_DIR=<a scratch folder> cargo run --bin bf_play
+# LOAD LEVEL: delete the first saved map (X, then N: kept; Delete, then B: kept; X, then Y:
+# deleted), then rename the next: Y, its name rubbed out, "Desert" typed, DONE
+BF_MENU_PRESS="a@0.5;down@1.0;down@1.5;a@2.5;down@3.5;a@4.5;x@5.5;n@7.0;delete@8.0;b@9.0;x@10.0;y@11.5;y@13.0;erase@14.0;erase@14.3;erase@14.6;erase@14.9;erase@15.2;erase@15.5;type=Desert@16.0;done@17.0;b@19;b@20" \
+  BF_MENU_FRAMES=330 BF_CAPTURE=cap BF_MUTE=1 BF_BACKGROUND=1 BF_MAPS_DIR=<a scratch folder> cargo run --bin bf_play
+# screenshots of the editor's menu's screens (BF_MENU_PICK: the entry, the ground, the saved map, the level)
+BF_MENU_SCREEN=editor_delete BF_MENU_PICK=3 BF_MENU_SHOT=delete.png BF_MAPS_DIR=<a scratch folder> BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # MULTIPLAYER > DEATHMATCH > the first arena (mp1) through MATCH SETUP and JOIN (#420), back to
 # its SELECT MISSION after 70 map frames (10 captured, after the warm-up), then B back through the
 # submenu and the main menu to the title (up by menu frame 240)
@@ -566,6 +667,49 @@ camera at [0.00, 3.95, 9.00]", as on `--edit`), back on the main menu with EDITO
 arena (mp1) loading with no test map line in the log and no controls panel (#193 ran it through
 DEATHMATCH on the main menu; #310 put it under MULTIPLAYER). #193 also ran the campaign path after
 it: a new campaign on the tutorial, the mission flow in the campaign mode.
+
+The map editor's menu was checked that way (#309), every run with `BF_MAPS_DIR` on a scratch folder
+of nine files (eight saved maps, one of them on a level the list hasn't, `zz_nowhere`, and a
+`notes.json` that isn't a map file), the frames looked at:
+* **The menu**: the panel, EDITOR typed a letter at a time, the four buttons at 152, 180, 208 and
+  236 with each description beside its button, the selection down and up, B to the main menu on
+  EDITOR (its new description).
+* **CREATE LEVEL** (the recipe above): the list in at once under the capture ("editor menu: ground
+  textures of 50 levels, 139 textures, listed in 0.8 s", the ground tool's own count), the rows, the
+  arrows on the selected one, `sdm_e40:0` then `sdm_e40:1` with their pictures and lines; the map
+  in edit mode with the 128 m ground laid with sdm_e40's layer 1 to its edges and "A new map: a 128 m
+  ground of sdm_e40 layer 1" on the status bar; after `BF_TEST_BACK`, the editor's menu on CREATE
+  LEVEL.
+* **LOAD LEVEL**: the folder line, the list, the map's line; A on "Lost level" refused in red
+  ("not loaded: no level zz_nowhere") with the menu kept; A on "flat test" loaded it ("8 of 8 placed
+  things made"), and back on LOAD LEVEL.
+* **Delete and rename** (the recipe above and a longer run): X then N, Delete then B kept the file;
+  X then Y, and X then A, deleted it ("Deleted the saved map ..." over the list, the file gone);
+  the question alone on the screen (a first build drew it over the list, whose picked row showed
+  through its title). The rename's refusals, each in red with the name left to edit: no
+  name, "fort" (the saved map Fort), "notes" (notes.json, not a map file); its keyboard by the
+  d-pad (up from DONE onto BACK, A there taking a letter off); "Dunes" renamed "Desert Sto" and
+  "Bridge" "Desert": `diff` of the old and new files shows the name line alone changed, and the
+  other files are byte for byte as they were.
+* **IMPORT LEVEL** on mp1: the arena alone ("squad 0"), in edit mode, back on IMPORT LEVEL.
+  **TEST LEVEL**: the test map as #193's, back on TEST LEVEL, then B to the main menu on EDITOR.
+* **Screenshots** of the six `editor_*` screens (`BF_MENU_SCREEN`, `BF_MENU_PICK` 2, 5, 7, 3, 3,
+  30).
+* **The mouse** can't be captured (`BF_BACKGROUND` drops its events), so its path was run with a
+  temporary probe (removed again) that set the targets' `Interaction` from the menu on, a hover with
+  a cursor move or a click: a hover on IMPORT LEVEL moved the selection (the move sound), a click on
+  LOAD LEVEL opened it, a hover on a row picked it, a click on the list's down arrow stepped it, the
+  Delete legend asked, No answered, the Rename legend opened the rename, a hover and a click on a
+  key typed it ("flat test6"), the Back legends went back to LOAD LEVEL and the menu; a click on
+  CREATE LEVEL opened it, its size's right arrow stepped 64 to 128 m (the change sound), a hover on
+  the Ground row selected it, its right arrow stepped the texture; Back twice to the main menu.
+* **Unchanged**, against main's build (dddb517) with the same hooks, `capture_diff.py frames`: the
+  front end through MULTIPLAYER, OPTIONS and CAMPAIGN TYPE (260 frames; the 30 that differ, all
+  within (626-1028, 362-438), are the main menu's EDITOR description, the change); `--edit` and
+  `--test BF_TEST_GOTO=0,0,0,-10`, 120 frames each, identical; MULTIPLAYER > DEATHMATCH > mp1 from the
+  menu (175 menu and 200 map frames), identical.
+* **Not checked**: real keys, pad and mouse (`BF_MENU_PRESS` fills the same `Asked` they do; the
+  product owner tries them by hand); the sounds heard (`BF_MUTE`; `BF_SOUND_LOG` lists them).
 
 The LOADING cover (#311), checked on the first level of a session with `BF_CAPTURE_EARLY=1`
 (captures from the map's first frame): `BF_MAP=mp1 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=90` before
