@@ -152,10 +152,11 @@ mod follow;
 /// The selection's key (the tool registry's, play_editor.rs `TOOLS`): V, the selection tool's in the
 /// common paint and layout programs (the demo's choice). Edit mode's only: in play it is the skill's.
 pub(super) const KEY: KeyCode = KeyCode::KeyV;
-/// The letters of the selection's Ctrl shortcuts (copy, paste, duplicate, undo, redo): while one goes
-/// with Ctrl the edit camera doesn't fly down on Ctrl (play_testtools.rs `fly`); and with Ctrl held
-/// the tool registry's keys (V, Y among them) open nothing in edit mode (play_editor.rs `open_tools`).
-pub(super) const CHORD_KEYS: [KeyCode; 5] = [KeyCode::KeyC, KeyCode::KeyV, KeyCode::KeyD, KeyCode::KeyZ, KeyCode::KeyY];
+/// The letters of the selection's Ctrl shortcuts (copy, paste, duplicate, undo, redo) and the map
+/// file's save (#188, play_editor_maps.rs: Ctrl+S): while one goes with Ctrl the edit camera doesn't fly
+/// down on Ctrl (play_testtools.rs `fly`); and with Ctrl held the tool registry's keys (V, Y among them)
+/// open nothing in edit mode (play_editor.rs `open_tools`).
+pub(super) const CHORD_KEYS: [KeyCode; 6] = [KeyCode::KeyC, KeyCode::KeyV, KeyCode::KeyD, KeyCode::KeyZ, KeyCode::KeyY, KeyCode::KeyS];
 /// How many steps the undo keeps (the ticket asks for 50 at least; the demo's).
 const UNDO_STEPS: usize = 100;
 /// The grid's sizes (m) G steps through, 0 off (the demo's).
@@ -229,14 +230,73 @@ pub(super) struct Remake {
     pub(super) same: bool,
 }
 
+/// The map's changes to the level's own objects (#188: play_editor_maps.rs saves them with the map):
+/// the objects the selection has moved (`Things::move_one`: a drag's frames, a nudge, a turn, an undo;
+/// a deletion parks one, `Things::delete`) and those it has deleted (parked under the map and hidden;
+/// an undo's `restore` takes one off). What a moved one is saved with is its root's pose then. A map's:
+/// play_editor.rs `start_map` empties it. And the changes a map file asks for as it loads, made by
+/// `load_edits`, and what came of them.
+#[derive(Resource, Default)]
+pub(super) struct LevelEdits {
+    moved: std::collections::BTreeSet<u32>,
+    deleted: std::collections::BTreeSet<u32>,
+    wanted: Vec<LevelEdit>,
+    /// how many of a map file's changes were made, and each other one (by its place in the level) and
+    /// why it wasn't
+    made: usize,
+    failed: Vec<(u32, String)>,
+}
+
+/// A level object's change as a map file has it (#188): which object (its place in `Level::objects`,
+/// with its type and its name to know it by: another level's object at that place isn't it) and its
+/// pose, where it was moved (its root's place and turn), or None: deleted.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct LevelEdit {
+    pub(super) index: u32,
+    pub(super) kind: u32,
+    pub(super) name: u32,
+    pub(super) pose: Option<(Vec3, Quat)>,
+}
+
+impl LevelEdits {
+    /// The level objects moved (a deleted one among them: a deletion parks it, `Things::delete`), in
+    /// their order in the level.
+    pub(super) fn moved(&self) -> impl Iterator<Item = u32> + '_ {
+        self.moved.iter().copied()
+    }
+
+    /// The level objects deleted (parked under the map and hidden, not yet put back by an undo), in
+    /// their order in the level: what a map file saves as `deleted` (#188, play_editor_maps.rs
+    /// `gather`).
+    pub(super) fn deleted(&self) -> impl Iterator<Item = u32> + '_ {
+        self.deleted.iter().copied()
+    }
+
+    /// A map file's changes, to be made by `load_edits` (this frame's, in the maps' schedule).
+    pub(super) fn ask(&mut self, edits: Vec<LevelEdit>) {
+        self.wanted = edits;
+        (self.made, self.failed) = (0, vec![]);
+    }
+
+    /// What came of them once made: how many were made, and each other one (its place in the level)
+    /// and why it wasn't (taken): the load keeps those in the file (#188's review).
+    pub(super) fn outcome(&mut self) -> Option<(usize, Vec<(u32, String)>)> {
+        self.wanted.is_empty().then(|| (self.made, std::mem::take(&mut self.failed)))
+    }
+}
+
 /// The selection's asks of the tools, each taken by the tool of its kind in the next frame's `Update`
 /// (the NPC tool, the object tool; the scenery tool keeps its own until its list and piece are in):
 /// the things to make (`Remake`), and the NPCs to take off the map (their `Npc::id`, as
-/// BF_TEST_NPC_REMOVE takes one).
+/// BF_TEST_NPC_REMOVE takes one). And back from the tools: the things asked for that a tool gave up on,
+/// by number and why (the scenery tool's piece the list hasn't, or whose archive couldn't be loaded),
+/// which a map file's load counts as done instead of waiting LOAD_WAIT for them (#188's review,
+/// play_editor_maps.rs; taken each frame there).
 #[derive(Resource, Default)]
 pub(super) struct Asks {
     pub(super) remake: Vec<Remake>,
     pub(super) remove_npcs: Vec<u32>,
+    pub(super) unmade: Vec<(u32, String)>,
 }
 
 impl Asks {
@@ -534,6 +594,9 @@ pub(super) struct Selection {
     /// that changes): the placed things still on the map, alive or dead, and the level objects shown
     rows: Vec<Key>,
     rows_of: (Vec<(u32, Now)>, Vec<u32>),
+    /// the numbers of the things a map file asked the tools for as it loaded (#188): not steps when
+    /// they come (`Selection::loading`)
+    quiet: HashSet<u32>,
 }
 
 /// The things on the map and what moves them: the listings, the NPCs, the breakables, Home's
@@ -569,6 +632,7 @@ struct Things<'w, 's> {
     guns: ResMut<'w, super::gun_choice::Guns>,
     follow: follow::Follow<'w>,
     ground: ResMut<'w, super::editor_ground::Ground>,
+    edits: ResMut<'w, LevelEdits>,
 }
 
 /// What finds the thing under the pointer.
@@ -613,7 +677,7 @@ pub struct SelectSet;
 pub fn plugin(app: &mut App) {
     app.init_schedule(SelectUpdate);
     app.world_mut().resource_mut::<MainScheduleOrder>().insert_before(PostUpdate, SelectUpdate);
-    app.init_resource::<Selection>().init_resource::<Asks>()
+    app.init_resource::<Selection>().init_resource::<Asks>().init_resource::<LevelEdits>()
         .add_systems(SelectUpdate, (select.in_set(SelectSet).run_if(super::testtools::active), super::pickups::put_down_system().run_if(in_state(AppState::Playing))).chain());
 }
 
@@ -643,20 +707,86 @@ impl Selection {
     pub(super) fn depth(&self) -> String {
         self.history.depth()
     }
+
+    /// The things a map file asks the tools for as it loads (#188, play_editor_maps.rs): not steps of
+    /// the history when they're made (the map as loaded is where its undo starts), and the asks waited
+    /// for MAKE_WAIT s from `now` (the sim time) before they'd be dropped.
+    pub(super) fn loading(&mut self, ids: impl IntoIterator<Item = u32>, now: f32) {
+        self.quiet.extend(ids);
+        self.expect_until = self.expect_until.max(now + MAKE_WAIT);
+    }
+
+    /// A map file's load done (#188): a thing it asked for that never came isn't waited for any more,
+    /// so a thing placed later under its number is a step as any other.
+    pub(super) fn loaded(&mut self) {
+        self.quiet.clear();
+    }
 }
 
-/// A map starts: nothing selected, copied, waited for or to do, no history; the snap stays (the
-/// session's). Called by play_editor.rs `start_map`.
-pub(super) fn start_map(sel: &mut Selection, asks: &mut Asks) {
+/// A map starts: nothing selected, copied, waited for or to do, no history, none of the level's objects
+/// changed (#188); the snap stays (the session's). Called by play_editor.rs `start_map`.
+pub(super) fn start_map(sel: &mut Selection, asks: &mut Asks, edits: &mut LevelEdits) {
     let snap = sel.snap;
     *sel = Selection { snap, ..default() };
     *asks = Asks::default();
+    *edits = LevelEdits::default();
 }
 
 /// `reseat` as a system for the map editor's ground to add to its schedule (#194, play_editor_ground.rs
 /// `GroundUpdate`: after its tool, before its arena and drawing; `Things` is this module's).
 pub(super) fn reseat_system() -> bevy::ecs::schedule::ScheduleConfigs<bevy::ecs::system::ScheduleSystem> {
     reseat.into_configs()
+}
+
+/// `load_edits` as a system for the map files' schedule (#188, play_editor_maps.rs `MapsUpdate`, after
+/// its own system, which asks for the changes; `Things` is this module's).
+pub(super) fn load_edits_system() -> bevy::ecs::schedule::ScheduleConfigs<bevy::ecs::system::ScheduleSystem> {
+    load_edits.into_configs()
+}
+
+/// A map file's changes to the level's objects made (#188, `LevelEdits::ask`), as the selection makes
+/// them: each object moved first (`Things::put`, its collision, its stand and what follows it with it;
+/// a loose one put down there), then each deleted (`Things::delete`: parked and hidden, a turret's stand
+/// with it). One isn't changed, and says why, if the level has no object at its place, or one of
+/// another type or name there (the file is another level's, or the level changed), or it can't be
+/// (`Things::locked`). Not steps of the history: the loaded map is where it starts.
+fn load_edits(mut things: Things, player: Res<Player>) {
+    if things.edits.wanted.is_empty() {
+        return;
+    }
+    let log = std::env::var("BF_TOOLS_LOG").is_ok();
+    let mut wanted = std::mem::take(&mut things.edits.wanted);
+    wanted.sort_by_key(|e| e.pose.is_none());
+    let (mut made, mut failed) = (0, vec![]);
+    for e in wanted {
+        let key = Key::Level(e.index);
+        let what = format!("level object {} (h_{:08x})", e.index, e.kind);
+        let result = match things.level(e.index) {
+            None => Err("the level has no object there".to_string()),
+            Some((_, p, _)) if p.kind != e.kind || p.name != e.name => {
+                Err(format!("the level's object there is another (h_{:08x} named h_{:08x})", p.kind, p.name))
+            }
+            Some(_) => match e.pose {
+                Some((at, turn)) => match things.pose(key) {
+                    Some(was) => things.put(key, was, Transform { translation: at, rotation: turn, scale: was.scale }, false, false),
+                    None => Err("it's gone".into()),
+                },
+                None => things.delete(key).map(|_| ()),
+            },
+        };
+        match result {
+            Ok(()) => {
+                made += 1;
+                if log {
+                    let how = e.pose.map_or("deleted".to_string(), |(at, turn)| format!("moved to {at:.2} turned {:.0} deg", yaw_of(&Transform::from_rotation(turn)).to_degrees()));
+                    println!("t {:.2}: map file: {what} {how}", player.sim_time);
+                }
+            }
+            Err(why) => failed.push((e.index, format!("{what}: {why}"))),
+        }
+    }
+    things.edits.made = made;
+    things.edits.failed = failed;
 }
 
 /// What stands on the map editor's ground kept on it as the ground moves (#194, play_editor_ground.rs:
@@ -1201,6 +1331,8 @@ impl Things<'_, '_> {
     /// is from there (`by`, its scale left out: `follow::rigid`). Nothing moves if its root is gone.
     fn move_one(&mut self, i: u32, rest: Mat4, to: Transform, say: bool) -> Result<(), String> {
         let e = self.root(Key::Level(i)).ok_or("it's gone")?;
+        // (a change of the map's, saved with it: #188)
+        self.edits.moved.insert(i);
         if let Some(a) = world::arena() {
             match a.movable(i, rest) {
                 Ok(()) => {
@@ -1345,6 +1477,7 @@ impl Things<'_, '_> {
                     self.show_level(s, false);
                 }
                 self.turret_away(i, true);
+                self.edits.deleted.insert(i);
                 return Ok((None, pose, stand));
             }
             Key::Placed(id) => id,
@@ -1389,6 +1522,7 @@ impl Things<'_, '_> {
         let e = self.root(Key::Level(i)).ok_or("it's gone")?;
         self.move_level(i, pose, true)?;
         self.show_level(i, true);
+        self.edits.deleted.remove(&i);
         if let Some(s) = self.level_stand(i).filter(|_| stand) {
             self.show_level(s, true);
         }
@@ -1788,7 +1922,7 @@ fn tools_steps(sel: &mut Selection, things: &Things, player: &Player, log: bool)
     let now: HashSet<u32> = things.placements.list.iter().map(|p| p.id).collect();
     let was: HashSet<u32> = sel.known.iter().map(|p| p.id).collect();
     for p in things.placements.list.iter().filter(|p| !was.contains(&p.id)) {
-        if sel.expected.remove(&p.id) {
+        if sel.expected.remove(&p.id) || sel.quiet.remove(&p.id) {
             continue;
         }
         sel.history.push(Step::Add { key: Key::Placed(p.id), record: None });
@@ -1952,8 +2086,12 @@ fn apply(op: Op, sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
                 cx.say("Nothing under the pointer to paste on".into());
                 return;
             };
-            paste(sel, things, &clip, ground + Vec3::Y * clip.height);
-            cx.say(format!("Pasted {}", super::editor::describe(&clip.thing)));
+            let what = super::editor::describe(&clip.thing);
+            if paste(sel, things, cx.tools, &clip, ground + Vec3::Y * clip.height) {
+                cx.say(format!("Pasted {what}"));
+            } else {
+                cx.say(super::editor::no_number("paste", &what));
+            }
         }
         Op::Look => {}
         Op::Guns(false) => things.guns.open = None,
@@ -2080,8 +2218,11 @@ fn edit(op: Op, k: Key, sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
             if !clip.air {
                 at.y = ground_of(class_of(&clip.thing), &[], at.x, at.z, at.y);
             }
-            paste(sel, things, &clip, at);
-            cx.say(format!("Duplicated {name}"));
+            if paste(sel, things, cx.tools, &clip, at) {
+                cx.say(format!("Duplicated {name}"));
+            } else {
+                cx.say(super::editor::no_number("duplicate", &name));
+            }
         }
         Op::Delete => match things.delete(k) {
             Ok((record, pose, stand)) => {
@@ -2137,12 +2278,19 @@ fn edit(op: Op, k: Key, sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
 
 /// A copy of `clip` made at `at` (its listing's place: an object's lowest point, a piece's origin, an
 /// NPC's feet) by its tool (`Asks`), under a number of its own, and selected once it's there; a step.
-fn paste(sel: &mut Selection, things: &mut Things, clip: &Clip, at: Vec3) {
-    let id = things.placements.reserve();
+/// Not with no number left for it (`Placements::reserve` gives none; for an NPC, no NPC number, which
+/// its tool takes: `Tools::npcs_full`): false then, and no step, and the caller says so (play_editor.rs
+/// `no_number`, #188's review).
+fn paste(sel: &mut Selection, things: &mut Things, tools: &Tools, clip: &Clip, at: Vec3) -> bool {
+    if matches!(clip.thing, Thing::Npc { .. }) && tools.npcs_full() {
+        return false;
+    }
+    let Some(id) = things.placements.reserve() else { return false };
     things.remake(id, &clip.thing, at, clip.yaw, clip.air, false);
     sel.expected.insert(id);
     sel.history.push(Step::Add { key: Key::Placed(id), record: None });
     sel.select_made = Some(id);
+    true
 }
 
 /// What an undo or a redo did: the step's word, or why it couldn't be done (it's passed over); and
