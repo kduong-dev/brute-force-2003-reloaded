@@ -84,18 +84,24 @@ const WAVE_FROM: f32 = 3.0;
 /// The speed (m/s) at which the bow wave is whole (`wave_strength`): **invented**. The pond ride reaches the water at 15.3 m/s, and the drag
 /// takes it under 12 in about a tenth of a second, so a plunge at its top speed has its whole wave for the first two or three bursts.
 const WAVE_FULL: f32 = 12.0;
-/// How often the bow wave bursts while the hummer is fast enough (s): **invented**, one capture frame at 15 Hz is 0.067 s and the wave comes
-/// every second one (a burst's puffs last about a second, so waves a tenth of a second apart run together into a sheet).
+/// How often the bow wave bursts, at the most, while the hummer is fast enough (s): **invented**, one capture frame at 15 Hz is 0.067 s and
+/// the wave comes every second one (a burst's puffs last about a second, so waves a tenth of a second apart run together into a sheet). The
+/// wave's timer is set to the frame's time when it bursts (`flood`), not advanced by this, so a wave comes at the first frame at or after
+/// it: every 0.133 s at the captures' fixed 15 fps but every 0.1 to 0.117 s at 60 fps, up to a third more waves in live play than the
+/// captures measured (docs/play/vehicles.md, "Guessed, not done, found").
 const WAVE_EVERY: f32 = 0.1;
 /// The effect's user parameter (`liquids::spray`'s `sp`) of the weakest bow wave and of the whole one: **invented**. The water's big splash
 /// has two variants of its curves, at 0 and at 0.973 (ale_fx.rs `by_sparam` takes the last past it): at 0.973 the puffs' rate is 178 a second
 /// where it is 118 at 0, they leave at 2.3 m/s where it is 1.6, and the ring's size is 1.5 times. 0.4 is a slow wave at about two thirds of
 /// the whole one's rate and speed.
 const WAVE_SP: (f32, f32) = (0.4, 1.0);
-/// How far from upright a burst's spray leans (degrees): at the nose forward and on the flanks outward, as water is thrown off a hull going
-/// through it. **Invented**: the effect's own cone is 22.6 degrees wide (the big splash's env_il_mdsplash.emt), so 30 to 35 lays it over to the
-/// side it is thrown to.
+/// How far from upright the spray at a point of the nose leans (degrees), forward and, at a corner, out to its side, as water is thrown off a
+/// hull going through it. **Invented**, a fit by eye on the chase camera's frames: the effect's own cone is 22.6 degrees wide (the big
+/// splash's env_il_mdsplash.emt), so 30 lays it over to the side it is thrown to.
 const LEAN_NOSE: f32 = 30.0;
+/// How far from upright the spray at a point of a flank leans (degrees), outward and a little forward (`wet_line`'s `out`): 5 degrees more than
+/// the nose's. **Invented**, a fit by eye on the chase camera's frames of the pond ride: a flank's spray is what the camera sees beside
+/// the hull (`wet_line`), so it is laid over further, out from it.
 const LEAN_FLANK: f32 = 35.0;
 /// The jets of a fan at one point (`fan`): each how far it leans as a multiple of the point's lean (`LEAN_NOSE`, `LEAN_FLANK`) and how much
 /// higher than `BOW_LIFT` it is started (m). The first is the spray's own lean at the base; the next lays it nearly upright and a metre up,
@@ -211,7 +217,8 @@ struct Wet {
 struct Flood {
     /// each hummer's place the last time it was looked at (its level object): one that hasn't moved is not looked at again before it floods
     seen: Vec<(u32, Mat4)>,
-    /// each flooded hummer's
+    /// each flooded hummer's own memory (`Wet`: its hubs' last rings and its last bow wave), made the first time it is looked at after it
+    /// floods and kept to the map's end (`forget`)
     wet: Vec<Wet>,
 }
 

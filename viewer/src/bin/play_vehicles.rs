@@ -152,9 +152,10 @@ const LEVEL_WITH: f32 = 1.0;
 const FLAT_ENOUGH: f32 = 0.7;
 /// How far over or under the hummer's origin a floor can be for the body to be set down on it in a flooded hummer's last pass
 /// (`Floor::Last`, m): **the demo's own** (#650). A hummer rests across a slope at the angle its tyres hold, which the demo's drive
-/// puts at 45 degrees, and the far row of spots is 3.3 m from its middle (the hull's half width 1.72 and `OUT_FAR`'s 1.6 m): a floor
-/// 3.3 m up or down there, which `LEVEL_WITH`'s 1 m turned away (the review of #650: a hummer across a bank past 24 degrees of roll
-/// kept its driver in for good).
+/// puts at 45 degrees, and the far row of spots is 2.92 m from its middle along that slope (the hull's half width 1.72 and `OUT_FAR`'s
+/// 1.2 m): a floor 2.92 x sin 45 = 2.06 m up or down there (the near row's, 2.42 m out, is 1.71 m), which `LEVEL_WITH`'s 1 m turned away
+/// (the review of #650: a hummer across a bank past 24 degrees of roll, where the near row is 1 m up, kept its driver in for good). 3.5 m
+/// is room over that, and over what any slope can make of the far row (2.92 m, a wall); a ledge past it is nobody's ground.
 const LAST_LEVEL: f32 = 3.5;
 /// How high over the floor the line from the door to the spot ends (m): **the demo's own**, the body's
 /// chest.
@@ -1325,8 +1326,9 @@ mod tests {
 
     /// What each strictness of floor takes (`Floor::fits`, `level`, `flat`, `wet`): the dry and the wet want a floor within 1 m of the hummer's
     /// height and flatter than 45 degrees, the last (a flooded hummer's, #650) up to `LAST_LEVEL` over or under it and any slope the arena gives;
-    /// only the dry refuses a liquid. A hummer resting across a bank (a floor 1.4 m up on a 40 degree slope at the near row, 3.3 m up at the
-    /// far row of a 45 degree one) has no floor in the first two and one in the last.
+    /// only the dry refuses a liquid. A hummer resting across a bank (the near row, 2.42 m from its middle, is about 1.6 m up a 40 degree one,
+    /// the far row, 2.92 m out, 2.06 m up a 45 degree one) has no floor in the first two and one in the last; the checks use 1.4 m and 3.3 m,
+    /// both over the first two's 1 m and under the last's 3.5 m.
     #[test]
     fn the_last_floor_takes_what_the_first_two_refuse() {
         let slope = |deg: f32| Vec3::new(deg.to_radians().sin(), deg.to_radians().cos(), 0.0);
@@ -1334,9 +1336,9 @@ mod tests {
         for floor in [Floor::Dry, Floor::Wet, Floor::Last] {
             assert!(floor.fits(ref_y, Vec3::Y, ref_y) && floor.fits(ref_y + 0.9, slope(44.0), ref_y), "{floor:?} takes level and flat ground");
         }
-        // (the near row up a 40 degree bank: 1.4 m up, in the first two's range of slope but not of height)
+        // (the near row up a 40 degree bank is about 1.6 m up; 1.4 m here, in the first two's range of slope but not of height)
         assert!(!Floor::Dry.fits(ref_y + 1.4, slope(40.0), ref_y) && !Floor::Wet.fits(ref_y + 1.4, slope(40.0), ref_y) && Floor::Last.fits(ref_y + 1.4, slope(40.0), ref_y));
-        // (the far row of a 45 degree bank: 3.3 m up, and 3.3 m down on the low side)
+        // (the far row of a 45 degree bank is 2.06 m up, and as far down on the low side; 3.3 m here, over the first two's 1 m and under the last's 3.5)
         assert!(!Floor::Wet.fits(ref_y + 3.3, slope(45.0), ref_y) && Floor::Last.fits(ref_y + 3.3, slope(45.0), ref_y) && Floor::Last.fits(ref_y - 3.3, slope(45.0), ref_y));
         // (a steep floor, 55 degrees, level with the hummer: normal y 0.57 is under the first two's 0.7)
         assert!(!Floor::Wet.fits(ref_y, slope(55.0), ref_y) && Floor::Last.fits(ref_y, slope(55.0), ref_y));
