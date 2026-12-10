@@ -10,8 +10,8 @@
 //!    (play.rs `Player::stand_in`: counted dead, so everything that acts on characters passes it
 //!    over). No HUD, crosshair or controls panel; the camera is a free one (play_testtools.rs's
 //!    `FreeCam`, the edit camera); `read_input` and the follow camera don't run. The world goes
-//!    on meanwhile: NPCs set to fight fight each other, things fall, effects play (freezing it is
-//!    #192's).
+//!    on meanwhile: NPCs set to fight fight each other, things fall, effects play, unless F7 froze
+//!    it (play_editor_freeze.rs, #192: the world stands, the editor works on; in play too).
 //!  - **The controls**: the right mouse button held looks (the cursor hidden, and put back where
 //!    it was when it's let go); WASD flies along the view, E / Space up, Q / Ctrl down, Shift
 //!    four times faster, the wheel (no menu open) the speed. The tools act at the mouse pointer
@@ -153,8 +153,9 @@ pub fn open_from_menu(commands: &mut Commands, mode: &mut NextState<EditorMode>)
 /// play as they do without it.
 fn leave_for_menu(mut commands: Commands, mode: Res<State<EditorMode>>, mut next: ResMut<NextState<EditorMode>>, from_menu: Option<Res<FromMenu>>,
                   test: Option<Res<TestMap>>, mut console: ResMut<super::mission::Console>) {
-    // (the editor session ends: the squad's invincibility switch with it, #618)
+    // (the editor session ends: the squad's invincibility switch with it, #618, and the world's freeze, #192)
     super::invincible::end_session();
+    super::editor_freeze::end_session();
     if test.is_some() {
         // a level-over's banner (play_mission.rs `editor_flow`, #616) doesn't show over the front end
         console.clear();
@@ -695,7 +696,7 @@ fn set_capture(windows: &mut Query<&mut Window, With<PrimaryWindow>>, capture: b
 /// changed (play_editor_select.rs `start_map`: here, not a system of its own, which moved
 /// `OnEnter(Playing)`'s order); no ground
 /// (play_editor_ground.rs `start_map`, #194, the same way) nor paint drawn (play_editor_paint.rs
-/// `start_map`, #195); the pointer cross made (the tools' messages show on the editor's screen's status bar,
+/// `start_map`, #195); the world not frozen (play_editor_freeze.rs `start_map`, #192); the pointer cross made (the tools' messages show on the editor's screen's status bar,
 /// play_editor_screen.rs). Starting in edit mode (`--edit`, or a level switch while editing): the
 /// squad leaves at once, the edit camera behind and above the start.
 #[allow(clippy::too_many_arguments)]
@@ -706,7 +707,8 @@ fn start_map(mut commands: Commands, mode: Res<State<EditorMode>>, mut editor: R
                                                                                         ResMut<super::editor_select::Asks>, ResMut<super::gun_choice::Guns>,
                                                                                         ResMut<super::editor_ground::Ground>, ResMut<super::editor_paint::Painter>,
                                                                                         ResMut<super::editor_pools::Pourer>,
-                                                                                        ResMut<super::editor_select::LevelEdits>)) {
+                                                                                        ResMut<super::editor_select::LevelEdits>),
+             mut freeze: ResMut<super::editor_freeze::Freeze>) {
     *placements = Placements::default();
     // (the guns the editor gave the squad's slots and the NPC tool's choice are a map's, as its roster is)
     *guns = default();
@@ -715,6 +717,8 @@ fn start_map(mut commands: Commands, mode: Res<State<EditorMode>>, mut editor: R
     super::editor_ground::start_map(&mut ground);
     super::editor_paint::start_map(&mut painter);
     super::editor_pools::start_map(&mut pourer);
+    // (#192: every map starts with the world running, play_editor_freeze.rs)
+    super::editor_freeze::start_map(&mut freeze);
     let mark = commands.spawn((PointerMark, Visibility::Hidden,
                                Node { position_type: PositionType::Absolute, width: Val::Px(0.0), height: Val::Px(0.0), ..default() })).id();
     for (left, top, width, height) in [(-MARK_HALF, -MARK_THICK * 0.5, MARK_HALF * 2.0, MARK_THICK), (-MARK_THICK * 0.5, -MARK_HALF, MARK_THICK, MARK_HALF * 2.0)] {
@@ -990,6 +994,7 @@ fn help_text(tools: Res<Tools>, editor: Res<Editor>, mut text: ResMut<EditText>)
         s += &format!("F5: play from {at}\n");
         s += "Shift+F5: play from the map's start\n";
         s += &format!("F6: the squad takes no damage ({})\n", if super::invincible::on() { "on" } else { "off" });
+        s += &format!("F7: freeze the world ({})\n", if super::editor_freeze::on() { "frozen" } else { "running" });
         // (#188, play_editor_maps.rs: the level tool lists the saved maps and loads them)
         s += "Ctrl+S: save the map (L: load one)\n";
         s += "/: search the open tool's list\n";
@@ -1014,9 +1019,10 @@ pub(super) fn edit_view(time: Res<Time>, mut editor: ResMut<Editor>, tools: Res<
                         mut hud: Query<&mut Visibility, (Or<(With<super::hud::HudRoot>, With<Hud>)>, Without<PointerMark>)>,
                         mut mark: Query<(&mut Node, &mut Visibility), With<PointerMark>>, mut gizmos: Gizmos) {
     let dt = frame_dt(&time);
-    // the flight: from where the view set off to the mode's own camera, eased in and out
+    // the flight: from where the view set off to the mode's own camera, eased in and out (on the editor's
+    // clock: it flies while the freeze holds the world, #192)
     if let Some(f) = editor.flight.as_mut() {
-        f.t += dt;
+        f.t += editor_dt(&time);
         let k = (f.t / FLIGHT_TIME).clamp(0.0, 1.0);
         let k = k * k * (3.0 - 2.0 * k);
         if let Ok(mut t) = cam.single_mut() {

@@ -1514,6 +1514,8 @@ mod editor;
 mod editor_screen;
 #[path = "play_invincible.rs"]
 mod invincible;
+#[path = "play_editor_freeze.rs"]
+mod editor_freeze;
 #[path = "play_editor_select.rs"]
 mod editor_select;
 #[path = "play_editor_ground.rs"]
@@ -2020,9 +2022,10 @@ fn shut_door(name: u32) -> bool {
 /// (`DoorState::open`).
 fn doors(time: Res<Time>, player: Res<Player>, doors: Option<ResMut<Doors>>, mut use_panel: ResMut<UsePanel>, mut transforms: Query<&mut Transform>) {
     let dt = frame_dt(&time);
-    // (the status message runs out on any map: the flat test floor has no doors)
+    // (the status message runs out on any map: the flat test floor has no doors. On the editor's clock,
+    // so a tool's message runs out under the map editor's freeze too, #192)
     if let Some((_, left)) = &mut use_panel.message {
-        *left -= dt;
+        *left -= editor_dt(&time);
         if *left <= 0.0 {
             use_panel.message = None;
         }
@@ -5856,6 +5859,11 @@ fn read_input(
     if paused_by_other(PAUSE_LOADING) {
         (player.jump_pressed, player.dodge_pressed, player.switch_pressed, player.reload_pressed) = (false, false, false, false);
         (player.item_use, player.next_surface, player.fire, player.aim) = (false, false, false, false);
+        // (the map editor's freeze alone, #192, is no menu to take the presses: the mouse's capture
+        // isn't a control, so Escape frees it and a click takes it again, as in a cutscene below)
+        if editor_freeze::on() && !paused_by_other(PAUSE_EDITOR) {
+            mouse_capture(&mut windows, &keys, &mouse, player.sim_time);
+        }
         return;
     }
     // a cutscene has the world (its cutscene bit), a script holds the character, or it isn't in
@@ -6358,7 +6366,21 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     // each one's target this frame, for the squad's broadcast (play_brain.rs `broadcast`): the
     // controlled character's the nearest hostile it sees
     let mut held = vec![(0, (!player.dead).then(|| nearest_hostile(&player, 0, &sight)).flatten().map(|(i, _)| sight[i].who))];
+    let frozen = editor_freeze::on();
     for (slot, m) in squad.0.iter_mut().enumerate() {
+        // (#192) the map editor's freeze: no character's AI runs while the world stands (no sight, goal or aim, and none of
+        // their random draws, which ran on at dt 0 and left an NPC with no target a different run of numbers after it), so
+        // the world goes on from where it stood; a body in the world is only posed where it is, at dt 0, so one placed or
+        // moved meanwhile shows in its pose (play_editor_freeze.rs)
+        if frozen {
+            if !m.dead && !m.absent {
+                if let Some(l) = m.loaded.take() {
+                    step_player(m, &l, &game.0, kits, dt, &mut transforms);
+                    m.loaded = Some(l);
+                }
+            }
+            continue;
+        }
         // (the crosshair's lock is the controlled character's alone: one handed over drops it)
         m.lock_aim = None;
         // (#471) set below where no goal of the demo's AI runs on it: a hit's dodge isn't asked of it then
@@ -9317,6 +9339,10 @@ const PAUSE_FREEZE: u32 = 32;
 /// (the session takes the app's queued pause at its next pre-update, 0x7a230), and, unlike the
 /// other menus', with every sound paused too (`FUN_0007a360` with its argument set).
 const PAUSE_MENU: u32 = 64;
+/// The map editor's freeze (play_editor_freeze.rs, #192; the demo's own, the game has no editor):
+/// the world stands still while the editor works on (its camera, its tools, the hooks' clock run on
+/// `editor_dt`, which this bit alone doesn't stop).
+const PAUSE_EDITOR: u32 = 128;
 
 /// Stops (`on`) or lets go of the game's clock for one of its holders (a PAUSE_ bit; see PAUSED).
 fn set_paused(by: u32, on: bool) {
@@ -9361,6 +9387,23 @@ fn modal_pause() -> bool {
 
 fn frame_dt(time: &Time) -> f32 {
     if paused() {
+        return 0.0;
+    }
+    if std::env::var("BF_CAPTURE").is_ok() {
+        if WARMUP.load(std::sync::atomic::Ordering::Relaxed) > 0 { 0.0 } else { capture_step() }
+    } else {
+        time.delta_secs().min(0.1)
+    }
+}
+
+/// The frame's time for the map editor's own work (#192): its camera and the flights between the
+/// modes, the selection's and the ground tool's drags and strokes, the status line's messages and the
+/// test hooks' clock (play_editor_freeze.rs `held`). `frame_dt` but for the editor's freeze
+/// (PAUSE_EDITOR), which stops the world and not the editor; 0 while any other holder has the clock (a
+/// menu, the LOADING cover, BF_CAPTURE_FREEZE) and in a capture's warm-up, as `frame_dt` is. Without the
+/// freeze the two are the same number.
+fn editor_dt(time: &Time) -> f32 {
+    if paused_by_other(PAUSE_EDITOR) {
         return 0.0;
     }
     if std::env::var("BF_CAPTURE").is_ok() {
@@ -10125,9 +10168,13 @@ fn projectiles(mut commands: Commands, time: Res<Time>, mut game: ResMut<GameDat
                 }
             }
         }
-        // the first frames only start the beam (placed, then emitting)
+        // the first frames only start the beam (placed, then emitting). Only frames the game's clock
+        // runs count them (not a menu's held frames, nor the map editor's freeze, #192), so a ray
+        // caught by a freeze lands as many running frames after its shot as one never held
         if p.wait > 0 {
-            p.wait -= 1;
+            if dt > 0.0 {
+                p.wait -= 1;
+            }
             continue;
         }
         p.travelled += s.speed * dt;

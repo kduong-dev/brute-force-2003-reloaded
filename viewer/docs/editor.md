@@ -59,7 +59,7 @@ command line needed:
 | wheel over the browser's list or its scroll bar | scrolls the list, 3 lines a notch (a touchpad: a line for each 20 px it scrolls); the grid (#521) a line of pictures a notch (a touchpad: a line for each 108 px); over the rest of the screen, nothing; over the gallery's picture panel, its pages |
 | the mouse pointer | where the tools act: the ray through it places, spawns and picks, and the menus' see-through copies follow it. With no pointer (the cursor off the window, or `BF_BACKGROUND`) the crosshair's place, marked with a small white cross; while looking, the cross stands where the pointer was; while it's over the screen the world's pointer holds where it last was |
 | left click in the world | the open menu's click at the pointer (place, spawn, pick). With the squad, sky, music or level menu open, nothing (#520: their rows are clicked in the browser). With the selection open or no menu open: selects what's under the pointer, outlined white as the pointer passes over it (with none open the click opens the selection, #187: "The selection", below) |
-| left click on the screen | a toolbar entry opens its tool (the open one again closes it), Invincible is F6 (lit while on), Play is F5, Help is H; a row picks it (in the grid, a picture: #521); a category's heading folds or opens it; the count line's List or Grid shows the tool's rows as a list or as a grid of pictures; the scroll bar scrolls (click or drag); a button is its option; the search box takes the keyboard. On the gallery's picture panel, nothing. Never a click in the world |
+| left click on the screen | a toolbar entry opens its tool (the open one again closes it), Invincible is F6 (lit while on), Freeze is F7 (lit while frozen), Play is F5, Help is H; a row picks it (in the grid, a picture: #521); a category's heading folds or opens it; the count line's List or Grid shows the tool's rows as a list or as a grid of pictures; the scroll bar scrolls (click or drag); a button is its option; the search box takes the keyboard. On the gallery's picture panel, nothing. Never a click in the world |
 | `/` | the open tool's search box takes the keyboard (as a click on it): every other key reader sees nothing until Enter (picks the first match; with nothing typed it only leaves the box), Esc (leaves the box) or a click elsewhere |
 | Up / Down, Page Up / Down | the open tool's pick, in the browser's order (Page: the next or previous category's first row; a folded category opens as the pick comes into it). With the selection open, they move the thing selected instead (#187) |
 | P O N T Y U L [ V B | the tools (the registry, below): scenery, objects, NPCs, squad (#302: its slots, or a whole predefined squad (#339), which the next play makes), sky, music, level, gallery, select (#187: edit mode's only, V is the skill's in play), ground (#194: edit mode's and the flat test map's only, B is the medkit's in play). The key again or Esc closes the menu. In play (the test map's play mode) P is the first-person view's instead ([first-person.md](play/first-person.md), #268) and the scenery menu opens on `\` there |
@@ -71,6 +71,7 @@ command line needed:
 | Y / N | while a save asks `Replace the saved map "castle"? Y/N` (its file isn't the map's own and holds another map, of any name, or another file: #188's review): Y writes over it, N saves nothing; the level tool's two buttons answer it too. Meanwhile they open no tool (otherwise the sky's and the NPCs') |
 | F5 | play from the pointer (Shift+F5: from the map's start) |
 | F6 | the squad takes no damage, on or off (#618, "Invincibility", below; in play too) |
+| F7 | the world stands still, or runs again: the editor works on (#192, "The freeze", below; in play too) |
 | H | hide or show the help |
 | Esc | closes the open menu, and nothing else |
 | Backspace | twice within 2 s: leave for the front end (the map isn't kept; opened from the menu's EDITOR: the main menu on EDITOR). In play too, in a test session; the first press says so |
@@ -94,17 +95,22 @@ screen pixels (the product owner's choice), so the small fonts draw texel for te
 tools' panels at the right are as before: the screen is edit mode's.
 
 * **The toolbar** across the top: the registry's tools (Scenery, Objects, NPCs, Squad, Sky, Music,
-  Level, Gallery, Select, Ground), then Invincible (F6, #618: "Invincibility" below), Play (F5) and Help at the right. A
+  Level, Gallery, Select, Ground), then Invincible (F6, #618: "Invincibility" below), Freeze (F7, #192: "The freeze"
+  below), Play (F5) and Help at the right. A
   click opens a tool as its key does, the open one is lit. Between the tools and Invincible: what's
   placed on the map ("1 placed: 0 scenery, 1 object, 0 NPCs", `Placements::summary`), in sight with or
   without the help; with the pointer over an entry, its key and what it's for in that place instead (a
   tool's after the tools, the right group's against it), so the tip never covers the browser.
-  Invincible is left off the bar where the middle would have under 260 px with it (`MIDDLE_MIN`: a
-  window under about 1,150 px wide since #194's ground tool, 1,090 before, the 640 px minimum included, where its box would otherwise cover
-  Level and Gallery; #618's review): F6 and the help line still work. Where even the bar without it doesn't fit (the 640 px minimum, with #194's ground tool the tenth),
+  The two switches are left off the bar where the middle would have under 260 px with them (`MIDDLE_MIN`), Freeze
+  first (a window under about 1,245 px wide), then Invincible (under about 1,150 px since #194's ground tool, 1,090
+  before, the 640 px minimum included, where its box would otherwise cover
+  Level and Gallery; #618's review): F6, F7 and the help's lines still work. Where even the bar without them doesn't fit (the 640 px minimum, with #194's ground tool the tenth),
   the room each side of a word shrinks from 10 px to 5 at 640 (7 with nine tools; `MIN_ENTRY_PAD`, 4, at the least), so no entry overlaps another.
-  At 1280 x 720 the middle has 392 px with Invincible on the bar (`the_hit_boxes` asks for `MIDDLE_MIN`; it asked for 400
-  before the tenth tool): a tip longer than that is cut short with "...", the squad tool's (484 px) and the selection's (408) among them. Under it a thin line: the footer bar
+  At 1280 x 720 the middle has 295 px with both switches on the bar (392 with Invincible alone, before #192;
+  `the_hit_boxes` asks for `MIDDLE_MIN`; it asked for 400
+  before the tenth tool): a tip longer than that is cut short with "...", the squad tool's (484 px) and the selection's (408) among them.
+  The right group's tips fit it (`the_right_tips_fit_at_1280`): #192 shortened Invincible's and Play's (386 and 379 px)
+  to "F6   the squad takes no damage (now off)" and "F5   play at the pointer (Shift+F5: map start)". Under it a thin line: the footer bar
   h_f6eb1bbb's inked texels (its columns 0-448, rows 4-12) stretched across the window.
 * **The browser** on the left, for the open tool: its name, a search box, how many rows match,
   the list, a note of the tool's state, and its options as buttons. The rows are under their
@@ -231,6 +237,113 @@ about it is from the game's data; the key, the button and the hook are the produ
   the start. Forms: the second word may be `on`, `1`, `off`, `0` or `toggle` (any case; nothing flips it); a
   `=1` alone means "flip at 1 s", not "on", and a value with no time (`=on`) is dropped without a line, as every hook's is; an unknown second word is dropped with one. Unlike the
   other `BF_EDITOR_*` hooks it works in play too. `BF_TEST_KEYS=<s>,f6` presses the key.
+
+## The freeze (#192)
+
+The world stands still while the editor works on, so a scene can be set up and then started when it's
+ready: two sides placed facing each other, a grenade or a missile caught in the air
+(`src/bin/play_editor_freeze.rs`, part of the map creation epic #190). **The demo's own**: the game has no
+map editor, so nothing about it is from the game's data; the key, the button, the badge and what stands
+are the product owner's request (the ticket) and the demo's choices.
+
+* **The switch**: F7, the toolbar's "Freeze (F7)" button (between Invincible and Play; lit while the world
+  is frozen, its hover tip says which way it is) or the hook `BF_EDITOR_FREEZE` (below). **Off by default**,
+  in every test session (`--edit`, `--test`, the front end's EDITOR), in edit mode and in play. F7 is the key
+  after the editor's F5 and F6. The editor's help shows it ("F7: freeze the world (running)"), and a switch
+  says so on the status line, "World frozen   (F7: unfreeze)" or "World unfrozen" (the editor's status bar
+  in edit mode, the HUD's message line in play), and in `BF_TOOLS_LOG` ("t 3.27: map editor: the world
+  frozen (0 voices paused; 0.00 s held so far)"). The switch takes effect at the next frame's start
+  (`FreezeStart`, after `First`), so a frame is frozen or not from its start to its end, as the pause menu
+  takes the game's pause.
+* **What stands**: the game's clock, held as a menu holds it (play.rs `PAUSED`, with the editor's own bit
+  `PAUSE_EDITOR`), so `frame_dt` is 0 and the world's update runs at dt 0: the characters (their steps and
+  clips), the shots, the missiles and the grenades in the air and their fuses, the effects (their clock,
+  `AleClock`, is `frame_dt`'s), the liquids' clock and their damage, the doors, the pickups' and the squad's
+  respawn and the test map's rack. No character's AI runs (play.rs `update_player`: no sight, goal or aim,
+  and none of their random draws: run at dt 0, an NPC with no target still drew its aim's numbers each
+  frame, and the fight after the freeze went another way than one never frozen); a body is only posed where
+  it stands. `read_input` takes no input (in play the controlled character stands too), and the HUD stands
+  as under a menu. The player controller's item section stands as under a modal menu (play_itembox.rs
+  `item_controls`): a grenade charging at F7 keeps its charge and is thrown at the release after the freeze,
+  as far as one never frozen (#192's review: it was let go at F7, thrown at the charge it had). An instant
+  ray's frames before it lands count only frames the clock runs (play.rs `projectiles`). The level's triggers
+  stand as under a modal menu (play_triggers.rs `stands`: nothing queued is lost and no timer moves; they
+  don't run in edit mode at all, #230). The world's sounds pause where they are: every voice but the music's
+  (a level's `LevelMusic` bed, a voice of the music, menu or movie class), and one that starts meanwhile is
+  held too (`hold_new`, at the frame's end, before its sink is made: an observer of the voice's arrival would
+  come before the command that marks a level's bed `LevelMusic`, play_sound_triggers.rs); they go on with the
+  world. A hummer's horn (#645) stands as under the pause menu (play_vehicle_horn.rs `HOLDS_SINKS`): its toot
+  goes on after the freeze from where it was, its rounds and fade on the game's clock (#192's review: it was
+  stopped as under another menu, its voice gone, so one voice fewer resumed than were paused).
+* **What runs**: the editor, on its own clock (play.rs `editor_dt`: the frame's time, unless another pause
+  holds the game's clock too): its camera and the flights between the modes, the free camera, the screen
+  and the tools (placing, the selection's moves and drags, the ground tool's strokes), the status line's
+  messages and the test hooks. In play, Escape frees a captured mouse and a click takes it again, as in a
+  cutscene (play.rs `read_input`: the freeze is no menu to take the presses).
+* **What's put down meanwhile stands too**: an NPC stands in its pose with its team and behaviour (fight or
+  dummy) set, and starts with the rest; an object put in the air hangs there until the world goes on. Bodies
+  put down overlapping are still pushed apart, as in the running editor.
+* **Play while frozen** (F5): **the freeze stays until F7.** The squad is put down and the camera flies
+  down behind it as always, and the world, the squad with it, waits there for F7: a battle set up in edit
+  mode starts when the user says so, watched from the follow camera. F5 back to edit mode keeps it too.
+  (The team lead's recommendation for the ticket, over unfreezing at F5: the set-up starts when the user
+  chooses, and F5 still lets them look at it from the squad's place first.)
+* **How it shows**: a badge at the top middle of the window, "FROZEN   F7: unfreeze" in the screen's
+  bright words on its lit band (`badge`; 8 px under the toolbar's line in edit mode, 8 px from the top in
+  play, clear of the HUD's bars), the toolbar's Freeze button lit, and the status line's message at each
+  switch.
+* **The hooks' clock**: the test tools' hooks ran on the controlled character's sim time (the stand-in's in
+  edit mode), which stands with the world, so they now run on it plus the time the freeze held it
+  (`editor_freeze::hooks_clock`): a hook's time is still the seconds since the map began, frozen or not, and
+  a map never frozen has the sim time itself.
+  * **On the hooks' clock**: the test tools' script (play_testtools.rs `read_hooks` and `run_script`: every
+    `BF_EDITOR_*` hook, `BF_TEST_NPC` and the other NPC hooks, `BF_TEST_KEYS`, `BF_TEST_PLAY`, `BF_TEST_EDIT`,
+    `BF_TEST_POINTER`, `BF_TEST_PLACE`, `BF_TEST_SCENERY_PLACE`, the menus' hooks, `BF_TEST_LEVEL` and the rest
+    of the test tools' table, [testtools/test-hooks.md](testtools/test-hooks.md)), `BF_TEST_FLY`'s flight
+    (`fly`), the selection's wait for the things asked of the tools (`MAKE_WAIT`) and a map file's load (#188:
+    `LOAD_WAIT` and the hooks it puts in the script, play_editor_maps.rs). A freeze neither cuts their waits
+    short nor stalls them.
+  * **On the sim time, so they wait out the freeze**: the hooks the game's own modules read, each due the
+    time held later by the hooks' clock. Among them `read_input`'s and the autopilot's (`BF_TEST_GOTO`,
+    `BF_TEST_GO_AT`, `BF_TEST_FIRE`, `BF_TEST_JUMP`, `BF_TEST_DODGE`, `BF_TEST_SPRINT`, `BF_TEST_CROUCH`,
+    `BF_TEST_STOP_AT`, `BF_TEST_AIM_FOR`, `BF_TEST_USE`), `BF_TEST_THROW` (play_itembox.rs), `BF_TEST_DRIVE`
+    (play_driving.rs), `BF_TEST_HORN`, `BF_TEST_VEHICLE_ENTER` and `BF_TEST_VEHICLE_LEAVE` (play_vehicles.rs)
+    and `BF_TEST_FIRST_PERSON`. A recipe that mixes the two and freezes moves the second kind later by the
+    time held: `BF_TEST_THROW=1.5,1.0` with a 2 s freeze at 1.8 lets G go at the hooks' 4.5, the sim's 2.5.
+  * **The logs**: the world's own (`BF_COMBAT_LOG`, `BF_SOUND_LOG`, `BF_SCRIPT_LOG`, the tools' NPC lines)
+    and `BF_TOOLS_LOG`'s own lines (the selection's, the placements', the ground tool's and the editor
+    screen's: "selection: ...", "placement ...", "ground: ...", "editor screen: ...") print the sim time,
+    which stands while frozen; the hook lines ("hook ...") and the freeze's own ("map editor: the world ...")
+    print the hooks' clock. After a 3 s freeze the first are 3 s behind the second.
+* **How long**: a map's. Every map starts unfrozen (`editor_freeze::start_map`, from play_editor.rs's
+  `start_map`, a level switch's too), and the front end opening ends it (`end_session`, called from
+  `leave_for_menu`: "map editor: the world runs again (the editor session ended)" in `BF_TOOLS_LOG`). The
+  pause menu never opens in a test session, so the two never hold the voices together.
+* **Its schedules**: `apply` in `FreezeStart` (after `First`), `hold_new`, `switch` and `badge` in
+  `FreezeUpdate` (after `Update`, before `PostUpdate`), both its own (as `InvincibleUpdate` is), so no other schedule's
+  order moves: `BF_SCHEDULE_DUMP=1` of this build against main's differs by the two new schedules alone.
+* **Saving and loading** (#188, "Saving and loading a map", below): a map file keeps the map as made, each
+  placed thing where it was put; not the world as the freeze holds it (where the characters stand, the shots
+  and the effects in the air), and not the freeze. A save while frozen saves the same file as one while the
+  world runs. A loaded map starts unfrozen, as every map does (its level is switched to: `start_map`), and F7
+  holds it again; a freeze during a load holds the world while the load goes on making its things (its waits,
+  `MAKE_WAIT` and `LOAD_WAIT`, are on the hooks' clock, below).
+* **What doesn't resume exactly**: a moving effect's particles in the first frames after the freeze. An
+  effect spreads a frame's new particles from where it was the frame before, which it reads a frame late
+  (the transforms propagate after ale_fx.rs `emit`); the first frozen frame takes the last move with no new
+  particles (dt 0), so the first frame after the freeze makes its particles at one point rather than along
+  that move. A grenade's smoke trail differs by a few levels in a 20 x 30 px patch for 2 s; everything else
+  (the characters, the shots and their hits, the random state, the deaths) goes on as if the world had
+  never stood. In edit mode the effects' lights, which follow a frame late, catch up in the first frozen
+  frame.
+* **Hook**: `BF_EDITOR_FREEZE=<s>[,on|off][;...]` sets the switch at `s` on the hooks' clock, or flips it
+  with no second word; `0,on` freezes from the start (a recipe's NPCs and things then stand until the
+  switch). In play (`--test BF_EDITOR_FREEZE=0,on`) that holds the level's start fade too (play_mission.rs
+  `LEVEL_FADE`, 1 s from black on the game's clock): the screen is black under the badge until the switch,
+  then fades in. Edit mode has no start fade (`begin`), so `--edit` shows the map at once. The second word
+  as `BF_EDITOR_INVINCIBLE`'s: `on`, `1`, `off`, `0` or `toggle` (any case; nothing flips it), an unknown one
+  dropped with a line. It works in play too. `BF_TEST_KEYS=<s>,f7` presses the key and `BF_EDITOR_CLICK` the
+  button.
 
 ## Thumbnails and the grid (#521)
 
@@ -466,7 +579,7 @@ the key asks for the switch (`edit_input`) and the state's change makes it (`to_
   its own logic hides it (Flint's marker window, play_targeting.rs, does: #191's review). A new HUD
   overlay goes under `HudRoot`.
 * **The world goes on** in edit mode: NPCs set to fight fight each other (a dummy is nobody's
-  target), loose things fall, effects play, a medkit put in the air drops. Freezing it is #192's.
+  target), loose things fall, effects play, a medkit put in the air drops. F7 freezes it (#192, "The freeze", above).
   A level's triggers don't (#230): they're held while edit mode is up. Their timers keep where
   they were, no detector, spawn-trigger or damage plate acts, no script or cutscene they started
   goes on, and the world's events for them (a death, a pickup) wait; back in play they go on
@@ -620,8 +733,8 @@ changed stays.
 What the later tickets plug into: #187 selects with `crosshair()` and `Tools::click`, moves and
 deletes through `Placements` (by `PlacedId`; `Placements::moved`, the tools' remakes for its undo)
 and the level's own objects through #553's moves, its tool in `TOOLS` ("The selection", below);
-#192 runs its freeze
-on `EditorMode`; #188 saves `Placements` with the world menus' sky and music, and its load makes them
+#192's freeze holds the game's clock in both modes (play.rs `PAUSE_EDITOR`, with the editor on its own clock,
+`editor_dt`: "The freeze", above); #188 saves `Placements` with the world menus' sky and music, and its load makes them
 again through the tools' remakes ("Saving and loading a map", below). #193 enters the
 editor from the front end by setting `EditorMode::Edit` with `AppState::Playing`
 (`open_from_menu`; `start_map` benches the squad then), leaves it as Backspace does, and resets
@@ -1483,7 +1596,9 @@ written and read back is the same f32 to the bit, a number keeps its text, an ob
 ## Test hooks
 
 On the controlled character's clock (the stand-in carries it on), one map's like the other tools'
-hooks (`BF_TEST_ON_MAP`, [testtools.md](testtools.md)).
+hooks (`BF_TEST_ON_MAP`, [testtools.md](testtools.md)); on a map the freeze held, that clock plus the time it
+held (#192, `editor_freeze::hooks_clock`: "The freeze", above), so a hook's time is still the seconds since the
+map began.
 
 | Hook | Does |
 |---|---|
@@ -1495,6 +1610,7 @@ hooks (`BF_TEST_ON_MAP`, [testtools.md](testtools.md)).
 | `BF_TEST_FREECAM=<s>,<x>,<y>,<z>,<yaw>,<pitch>` | in edit mode: the edit camera put there (without a pose: nothing) |
 | `BF_TEST_FLY=...`, `BF_TEST_HELP`, `BF_TEST_TOOL_CLOSE` | fly the edit camera; H (the editor's help); Esc (a menu closes) |
 | `BF_EDITOR_INVINCIBLE=<s>[,on\|off\|1\|0\|toggle][;...]` | the squad's invincibility switch (#618, demo-own; `=1` alone is "flip at 1 s", not "on"; "Invincibility" above): set, or flipped with no second word, at `s`; in edit mode and in play. `0,on` is invincible from the start. The status line says "Squad invincible: on", `BF_COMBAT_LOG` / `BF_TOOLS_LOG` print it |
+| `BF_EDITOR_FREEZE=<s>[,on\|off\|1\|0\|toggle][;...]` | the world's freeze (#192, demo-own; `=1` alone is "flip at 1 s", not "on"; "The freeze" above): set, or flipped with no second word, at `s` on the hooks' clock; in edit mode and in play. `0,on` freezes from the start (in play behind the level's start fade: black under the badge until the switch). The hooks the game's own modules read (`BF_TEST_GOTO`, `BF_TEST_THROW`, `BF_TEST_DRIVE` ...) stay on the sim time and wait out the freeze ("The hooks' clock" above). The status line says "World frozen   (F7: unfreeze)" / "World unfrozen", `BF_TOOLS_LOG` prints each switch with the voices it paused or resumed and the time held ("t 6.33: map editor: the world runs again (0 voices resumed; 3.07 s held so far)") |
 | `BF_EDITOR_TOOL=<s>,<tool>[;...]` | the screen's toolbar (#520): a click on that tool's entry if it isn't open (`scenery`, `objects`, `npcs`, `squad`, `sky`, `music`, `level`, `gallery`, `select`, `ground`, any case, a plural's s optional; open already: a line says so), sound and all; `none`: on the open tool's entry, which closes it |
 | `BF_EDITOR_SEARCH=<s>,<text>` | the open tool's search box holds that text (no keys needed; nothing after the comma clears it) |
 | `BF_EDITOR_ROW=<s>,<n>` | a click on the n-th row (from 0) of the open tool's list as the search leaves it, in the browser's order, once the list is in: all of it (`ToolList::partial`: the sky's and the music's lists wait for the levels' scan) |
@@ -1518,7 +1634,7 @@ hooks (`BF_TEST_ON_MAP`, [testtools.md](testtools.md)).
 | `BF_TOOLS_LOG=1` | each switch (who leaves and comes, where, the edit camera) with every placement and where it is now, each placement as it's added and as it changes; each turret made from a placement (#538: its type, team, hit points, object and breakable numbers, collision and wreck, "Turrets" above; `BF_TURRET_LOG` too); each `BF_EDITOR_*` step and what it did ("t 2.53: editor screen: row 5 of 140 shown: Confed Marine (m01_a)", "button 0 (Team: enemy (J)) pressed", "pickups folded", "a click on the gallery's pictures: nothing there"); the selection's edits and what each did with the history's depth ("t 2.07: selection: Moved Radiation barrel: 11.00, -1.05, 18.00 turned 0 deg (undo 5 / redo 0)"), the steps it takes from the tools ("selection: step 2: placing 2 (object Supply crate ...)") and its rows' count by category each time what's on the map changes ("selection: 226 rows: level: breakables 38, level: scenery and objects 188"); the ground tool's edits and messages (#194: "t 2.13: ground: Sculpted: 23 frames, the ground there now +0.00 to +12.27 m (undo 2 / redo 0)"; #195: "ground: Paint: e34 h_1b752b97 (layer 3, a repeat every 15.4 m)", "ground: Painted: 75 frames, 1 texture on the ground (undo 2 / redo 0)"), the ground textures' list as it comes in (#195: each texture, "ground texture 126: e34:3 material h_100ab313 texture h_1b752b97 (layer 3), a repeat every 15.38 m, u [0.0650, 0.0021, 0.1595] v [0.0032, 0.0667, -0.0714], its plane misses by 0.984"), each archive read for them ("ground textures: e34 read in 0.07 s (8.4 MB of textures)") and each texture's look made; the pools' (#186): the liquids' list as it comes in, each with its type and what of its effects and sounds the test map has ("liquid 4: sdm_e13 h_17f999f3 lava (2 placed; also ["e13"]): material h_e46b0c7e texture h_18d2f627, model height 5.47, damage [50.0, 50.0, 30.0], effects [...] (4 of 4 in the test map's), sounds [...] (4 of 4 playable)"), each liquid's look made ("liquids: sdm_e13 h_17f999f3's look made in 2.4 ms: 1 pass, lava's class"), each pool's edit ("ground: Pool 1 poured: lava of sdm_e13, 6.0 x 6.0 m, surface +0.00, 1.50 m deep, its basin dug (undo 2 / redo 0)"). Without it the lists' arrivals are still a line each: "test tools: ground textures of 50 levels, 139 textures, listed in 0.9 s", "test tools: liquids of 36 levels, 83 liquid types, 15 to pour, listed in 0.7 s"; a map file's load as it goes (#188: "t 0.00: map file: "flat test": its ground, camera, sky, music and squad", "t 0.00: map file: "flat test": 8 placed things asked for, 0 level objects"; what it made and its problems are printed without it) |
 
 The `BF_EDITOR_*` hooks are edit mode's: in play each is ignored with a line, but `BF_EDITOR_INVINCIBLE`,
-`BF_EDITOR_SAVE` and `BF_EDITOR_LOAD` (#188), which work in play too. So a recipe that plays (`BF_TEST_PLAY`) times its edits before the play: an edit due
+`BF_EDITOR_FREEZE` (#192), `BF_EDITOR_SAVE` and `BF_EDITOR_LOAD` (#188), which work in play too. So a recipe that plays (`BF_TEST_PLAY`) times its edits before the play: an edit due
 after it is ignored ("test tools: EditorEdit("delete", []) ignored: the selection is edit mode's"; a recheck of
 #624's sconce run that played at 1.5 s never deleted it). `BF_TEST_KEYS`
 ([testtools/test-hooks.md](testtools/test-hooks.md)) presses the keys the screen reads after the
@@ -2178,10 +2294,11 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     fresh one of the second (10.13 s) both take the turret's hits at "-> 65.0 hp"; the respawn of #615 makes its squad
     through the same `fresh_squad` and the flag isn't the squad's, so it isn't separately run (killing the squad takes
     the switch off);
-  * the key and the button (`--edit BF_TEST_KEYS="0.3,f6" BF_EDITOR_CLICK="0.8,1080,10;1.3,1080,10"`, 60 frames): "t 0.33:
+  * the key and the button (`--edit BF_TEST_KEYS="0.3,f6" BF_EDITOR_CLICK="0.8,985,10;1.3,985,10"`, 60 frames; x 1080
+    before #192, whose Freeze button is there now: #192's review ran it at x 985, "Invincible (F6) clicked"): "t 0.33:
     squad invincible: on", the button's click at 0.80 "off" and at 1.33 "on", the button lit while on and the status
     bar saying "Squad invincible: on" / "off" for 2 s, the hover tip "F6 the squad takes no damage (now on); effects
-    still play";
+    still play" (#192 cut it to "... (now on)" to fit beside the Freeze button);
   * the end: the front end's EDITOR with F6 at 3.0 s and Backspace twice at 6.0 s ("squad invincible: on", then "map editor:
     left for the front end" and "squad invincible: off (the editor session ended)");
   * outside the editor: `BF_MAP=sdm_e34 BF_TEST_GOTO=0,8,0,7.9 BF_TEST_FALL=20 BF_TEST_GRENADE_TYPE=Frag BF_TEST_DROP=3.0`,
@@ -2786,3 +2903,88 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
   read, nor a paint layer left out for its zone (the pool of one is). `MAX_REACH` (10 km) is a bound picked well
   past the largest level, not a number from the game. A save's question has no sound of its own, and Esc doesn't
   answer it (in play Esc opens the pause menu before the question could take it).
+* **The freeze** (#192; `BF_MUTE=1 BF_BACKGROUND=1 BF_TOOLS_LOG=1`, the slot-2 build, frames looked at; "the battle" is
+  `--edit BF_TEST_FREECAM=0.1,15,5,11,90,-14 BF_TEST_POINTER=0.1,0.5,0.5 BF_TEST_HELP=0.1 BF_TEST_NPC="0.2,brutus,friend,fight,0,0,,180;0.2,hawk,friend,fight,-4,2,,180,Sweeper V;0.2,shrike soldier,enemy,fight,0,22,,0;0.2,shrike soldier,enemy,fight,-4,21,,0"
+  BF_COMBAT_LOG=1 BF_STATE_LOG=1`, two friends and two Shrikes 20 m apart facing each other, who fight):
+  * set up while frozen (the battle's NPCs at 0.5 and 1.0 s, `BF_EDITOR_FREEZE="0,on;4,off"`, 150 frames): the badge and the
+    lit button from the first frame; frames 8 and 15 put the friends and the Shrikes down, each in its pose with its gun
+    (not the bind pose), and nobody moves to frame 60; "t 4.13: map editor: the world runs again (0 voices resumed; 4.13 s
+    held so far)", and the fight from frame 61 (shots and a blast by frame 100);
+  * frozen mid-fight (the battle, `BF_EDITOR_FREEZE="3.15,on;6.2,off"`, 160 frames): "t 3.27: map editor: the world frozen
+    (0 voices paused; 0.00 s held so far)", "t 6.33: ... runs again (0 voices resumed; 3.07 s held so far)". Frames 49-94 are
+    one picture but the status message's end (frame 78); the first frozen one differs from the last that ran by the badge,
+    the message and the effects' lights catching up (241 px). Against the battle never frozen (160 frames), 46 frames
+    later: frames 124-159 the same pictures, 95-123 the status line's "World unfrozen" and 1 or 2 px of particles in four;
+    `BF_COMBAT_LOG`'s 14 hits and the deaths the same; `capture_diff.py state`: the world's lines the same but the particles'
+    (`ale.hash`, their quads and the draw order `vis` with them) for 11 lines (0.73 s) after the unfreeze, and the screen's
+    (the badge's group, the messages' glyphs). The first build ran the AI at dt 0 while frozen: NPC 3's death and his
+    dropped gun came at another time (5.67 s), from his aim's random draws while frozen; the AI's gate in `update_player`
+    made the two runs one;
+  * a grenade frozen in the air (`--test BF_TEST_GOTO=0,4,0,4 BF_CAMERA_PITCH=-0.35 BF_TEST_THROW=1.5,0.5
+    BF_EDITOR_FREEZE="2.9,on;5.9,off" BF_STATE_LOG=1`, 180 frames; the Frag leaves Tex's hand at 2.6 s): frames 45-89 the
+    grenade and its smoke hang over the rack and Tex stands in his throw's end, the badge at the window's top over the HUD
+    and "World frozen   (F7: unfreeze)" on the HUD's line (its fade, frames 67-74, the only change); the first frozen
+    frame differs from the last that ran by the badge and the message alone. Against the same throw never frozen (135
+    frames), 45 frames later: frames 123-179 the same pictures (the blast included), 90-118 the message and the trail's
+    particles (a 20 x 30 px patch, 35 levels at most in the first frame after the freeze and 3 or less by frame 110), 119-122
+    a few px of them;
+  * play while frozen (the battle's NPCs at 0.5 and 1.0 s, `BF_EDITOR_CLICK="0.3,1092,10"` on the button,
+    `BF_TEST_PLAY=2.5 BF_TEST_KEYS="6.5,f7"`, 170 frames): "t 0.33: editor screen: Freeze (F7) clicked", frozen at 0.40;
+    F5 at 2.53 puts the squad down and the camera flies down behind Tex (frames 39-50) with the world still, the badge in
+    play's place, "Playing: F5 goes back to editing"; frames 51-98 one picture but the message's fade; the key at 6.53:
+    "t 6.60: map editor: the world runs again (0 voices resumed; 6.20 s held so far)", and the fight from frame 99 (Tex hit
+    by frame 145);
+  * the sounds (the sound on at master volume 0 through a settings file of the test's own, `BF_SETTINGS=<file>
+    BF_SOUND_LOG=1`): the battle frozen at 4.5 s for 2 s, "7 voices paused" and "7 voices resumed"; the tutorial in play
+    frozen from the start (`BF_MAP=tutorial --test BF_EDITOR_FREEZE="0,on;3,off"`), "1 voices paused" (the lava lake's
+    loop, the ambient class) while its ambience bed and its music (`LevelMusic`) play on; the music tool's tracks started
+    while frozen (`BF_TEST_MUSIC="1.0,track:m03_b:amb_casp_01;2.0,track:m03_b:1"`, an ambience and a music track) play,
+    and the unfreeze resumes 0 voices; the button's click (the menu class) plays. No world sound started while frozen in
+    these runs, so `hold_new` holding one is untested;
+  * the toolbar at 1280 x 720 (`BF_EDITOR_HOVER` over Invincible, Freeze and Play): each tip whole;
+  * the same run twice, and the frozen battle on the final build against the build before the tips' change: 0 of 160 pictures
+    differ, the state lines the same but the entity ids;
+  * with the freeze off, against main's 6c1cf45 build (`bf_play_6c1cf45.exe`): `capture_diff.py frames` 0 differ in a test
+    session's fight (`--test BF_TEST_GOTO=0,0,10,20 BF_TEST_NPC="0.5,shrike soldier,enemy,fight,5,25,,0;0.5,brutus,friend,fight,-3,2,,180"`,
+    120) and e34 (`BF_MAP=e34 BF_TEST_GOTO=-103,-96,-70,-96`, 240); the battle in edit mode (160) differs in the toolbar alone
+    (the new entry, the summary moved left: x 627-1126, y 7-24) but frames 0 and 1 (the help's F7 line), and its state lines
+    by the screen's groups and the entity ids; `BF_SCHEDULE_DUMP=1` (`--test`): every schedule as main's but the new
+    `FreezeStart` (`apply`) and `FreezeUpdate` (`hold_new`, `switch`, `badge`);
+  * `cargo test --bin bf_play`: 1113 pass (1 ignored), the new `the_freeze_button_gives_way_first`,
+    `the_right_tips_fit_at_1280`, `the_world_voices_are_all_but_the_music_and_the_menus` and
+    `the_badge_sits_in_the_middle_under_the_toolbar` among them.
+  * **the review's round** (the slot-5 build, after main's 569587d was merged in, #188 with it; the same hooks):
+    * a grenade charging at F7 (`--test BF_TEST_GOTO=0,4,0,4 BF_TEST_THROW=1.5,1.0 BF_EDITOR_FREEZE="1.8,on;3.8,off"
+      BF_GRENADE_LOG=1`, 180 frames): frozen at 1.87 for 2.00 s with the meter up (frames 28-57), and the Frag leaves the
+      hand at the sim's 3.13 at 25.6 m/s and lands 0.73 s later 21.5 m away, as the same throw never frozen (150 frames);
+      against it, 30 frames later, the pictures the same but the "World unfrozen" message (frames 58-86), then 87-179 the
+      same. Round 1's build let the charge go at F7: the Frag left at 2.47 at 18.6 m/s and landed 16.0 m away;
+    * the horn (`--edit BF_MAP=sdm_e10 BF_TEST_PLAY=0.5,start BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_0 BF_TEST_HORN="2.0,3.0"
+      BF_EDITOR_FREEZE="2.5,on;4.5,off" BF_SOUND_LOG=1`, the sound on at master volume 0 through a settings file of the
+      test's own, 150 frames): "3 voices paused" and "3 voices resumed", the toot's rounds at the sim's 3.07 and 4.13 and
+      its release at 5.00 after 3.00 s, as under the pause menu. Round 1's build: "stops (the hummer's horn, a menu holds
+      the game's clock, 0.60 s after its press ...)" at the freeze, and "2 voices resumed";
+    * a map file loaded during a freeze (#188, `BF_MAPS_DIR=<a scratch folder>`): the battle's four NPCs and a crate saved
+      (`BF_TEST_PLACE="0.2,supply crate,4,10,0" BF_EDITOR_SAVE="2.0,t192 battle"`: "saved "t192 battle" (5 placed)"), then
+      loaded frozen from the start (`--edit BF_TEST_MAP_FILE=<it> BF_EDITOR_FREEZE="0,on;5,off" BF_COMBAT_LOG=1
+      BF_STATE_LOG=1`, 200 frames): "5 placed things asked for" and "5 of 5 placed things made" while frozen, frames 0-75
+      one picture (the badge, "Loaded map "t192 battle"", the NPCs in their poses) but the status bar's message, and "t 5.13:
+      ... runs again (0 voices resumed; 5.13 s held so far)". Against the same load with the freeze held over the capture's
+      warm-up alone (`"0,on;0.01,off"`, 130 frames), 75 frames later: frames 140-199 the same pictures and the 42 hit lines
+      the same. A load never frozen fights another way (its first hit at the sim's 1.40, not 2.60): its NPCs' AI ran at dt 0
+      through the capture's warm-up, which a freeze from 0 holds, as `update_player`'s gate does;
+    * Escape in play while frozen (`--test BF_EDITOR_FREEZE=1,on BF_TEST_KEYS=2,esc BF_SCRIPT_LOG=1`): "t 1.07: Escape:
+      the mouse freed (it was free)" at the hooks' 2.00, the sim time standing at 1.07; round 1's build: no line;
+    * the frozen battle again (`BF_EDITOR_FREEZE="3.15,on;6.2,off"`, 160 frames, against it never frozen, 46 frames later):
+      frames 124-159 the same, 95-123 the "World unfrozen" message and 1 px of particles in four; the 16 hit lines the same,
+      times and all;
+    * #618's click recipe at x 985: "Invincible (F6) clicked" at 0.80 and 1.33, "squad invincible: off", then "on";
+    * with the freeze off, against main's 169881c (`bf_play_169881c.exe`; main's 569587d after it changed docs alone):
+      `capture_diff.py frames` 0 differ in `--test BF_TEST_GOTO=0,0,0,20 BF_TEST_FIRE=hip` (120), `BF_MAP=sdm_e34
+      BF_TEST_GOTO=14.7,84,14.7,112 BF_TEST_FIRE=hip` (240), round 1's test session's fight (120, its 20 hit lines the same)
+      and e34 (240), the grenade's throw without the freeze (120) and the horn's garage recipe (100, its 103 sound lines the
+      same); the battle in edit mode (115) in the toolbar alone (x 627-1126, y under 26) but frames 0 and 1 (the help's F7
+      line), its 34 timed lines the same; the state lines of the fight and e34 the same but the entity ids;
+      `BF_SCHEDULE_DUMP=1`: every schedule as main's but `FreezeStart` and `FreezeUpdate`;
+    * `cargo test`: 179 in the library (2 ignored) and 1133 in the bin (1 ignored), the horn's clocks with the freeze's bit
+      (`the_clocks_decide_what_a_frame_does`) among them.

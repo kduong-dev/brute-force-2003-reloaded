@@ -229,6 +229,8 @@ pub fn plugin(app: &mut App) {
     super::gun_choice::plugin(app);
     super::thumbs::plugin(app);
     super::npc_ghost::plugin(app);
+    // (#192: last, so its two schedules go in after the others' and leave their order as it was)
+    super::editor_freeze::plugin(app);
     app.init_resource::<Rack>()
         .add_systems(OnEnter(AppState::Playing), spawn_test_map.after(setup).run_if(resource_exists::<TestMap>))
         .add_systems(Update, (toggle_instant_kill, suicide, restock, spin_rack).chain().after(update_player)

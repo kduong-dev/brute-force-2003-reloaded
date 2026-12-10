@@ -1388,7 +1388,9 @@ classes (#508). It relies on no default.xbe function, so it adds no code-map row
   sounding as one of these begins, or as the ride ends (A, a hand-over to another member, the hummer's wreck, the body's death, the map
   editor's take-over, the level's end), **stops with the 0.05 s fade**.
   * **Under the pause menu** the game's clock and every sink stand (play_pause_menu.rs `hold` pauses every voice that isn't the menu's): the
-    toot goes on from where it stopped when the game does, its rounds counted by the game's clock.
+    toot goes on from where it stopped when the game does, its rounds counted by the game's clock. **The map editor's freeze** (#192, F7 in a
+    test session: [editor.md](../editor.md), "The freeze") is the same (`HOLDS_SINKS`: play_editor_freeze.rs `apply` pauses the world's voices,
+    this one's too); before #192's review the horn took it for another menu, below, and stopped the toot, its voice gone at the unfreeze.
   * **Under another menu that holds the clock** (the Squad Command menu once it is open, the objectives menu, a tutorial panel, the item
     list: `frame_dt` is 0, no button is read and the sinks play on) a toot **stops**, its fade run on the real step (`Clock::Held`;
     play_pause_menu.rs `real_dt`): a hold would otherwise sound for as long as the menu is up. The first version of this module returned at
