@@ -3,7 +3,7 @@
 //! controller writes the face bones' joints every frame from the 22 viseme weights over the base
 //! pose (`Sc_base`), and only the blink is a clip. The first slice made the controller and the
 //! blink; the second (#325) the lip-sync: a line's viseme tracks drive the mouth's weights while
-//! it is said. The expressions' weights fade as the game's do, but nothing sets one yet (#326).
+//! it is said; the third (#326) the expressions: what sets one, below.
 //!
 //!  - **The table** (`bf/face.rs`, FUN_00142cb0 and FUN_00142df0): per model, the face bones from
 //!    `Sc_base`, its pose, and the 22 `Sc_<viseme>` poses with the type's scales.
@@ -66,11 +66,48 @@
 //!  time left up by the frame (`ago`); the dialog lines are put on the faces after the step too
 //!  (`speakers`), as the game's are.
 //!
+//! **The expressions** (#326): the controller's `target` (+0x58) and `shown` (+0x5c) hold an EFE_
+//! number (the table 0x3be030: 0 ANGRY, 1 BASE, 2 CONFUSED, 3 GREAT_PAIN, 4 HAPPY, 5 SAD, 6
+//! SURPRISED; expression `e`'s weight is 15 + e). Every writer in default.xbe sets them the same
+//! way, `shown = target; target = new` (0x13d566, 0x13d6b4, 0x13f9f0, 0x13fa20, 0x13fa50,
+//! 0x207115: `Face::set_expression`, `expression`), and the fade (FUN_001438d0, `Face::fade`)
+//! does the rest: the shown expression's weight falls 2.0 a second to 0 and the target becomes
+//! the shown one, whose weight then rises 2.0 a second to 1. The three writers:
+//!  - **Tex's Berserker** (`play_skills.rs` `Berserker::toggle`, FUN_0013d490): ANGRY when the
+//!    toggle on is accepted, BASE when the toggle off is, 0.54-0.60 s before the skill's own on /
+//!    off event (todo/255 take04, take05: the log's `e` column). Only the toggle writes it: the
+//!    death's `deactivate` (0x10e3e0) writes no face.
+//!  - **a chatter block's `<expression>`** (`play_chatter.rs` `EventKind::Expression`, the events
+//!    of vtable 0x39c2f0): the speaker's face takes the entry's type when its line's part starts
+//!    and BASE when the event ends. No entry in the game's data gives a start or a duration, so an
+//!    expression event starts at one update of the manager and ends at the next: **the fields
+//!    flick for two ticks and the weight never rises** (take06: a hit's GREAT_PAIN line, three
+//!    times, `great_pain` 0.000 in all 525 rows). It is not a timed pain face. A dead speaker's
+//!    events do nothing (its dead flag, not `dead_speaks`).
+//!  - **the expression-trigger** (`play_triggers.rs`, vtable 0x396038; e06's Brutus ANGRY and
+//!    Hawk's HAPPY): on its signal the character its object spawned takes its `expression`, and
+//!    keeps it: nothing sets it back.
+//!
+//!  The setter is the game's, with no case of its own, so what falls out of it falls out here
+//!  (todo/255 spec-326 §5; none was seen in a take): an ANGRY-typed line during the berserk ends
+//!  by fading the berserk face out, a line of another type leaves ANGRY's weight at its first step
+//!  down, and a flick on a silent face puts the base pose over a held last one.
+//!
 //! Test hooks:
 //!  - `BF_FACE_LOG=1` prints each face made (its bones, its blink, its stretch list), each blink
 //!    as it starts, each line said or stopped, and the weights each tick while a line speaks
 //!    (`t=12.07 tex: h_ec50fb88 at 0.0667 s, 2.980 s left: if=0.179`: the time since its start
-//!    and its time left, the controller's +0x40 - +0x44 and +0x50).
+//!    and its time left, the controller's +0x40 - +0x44 and +0x50). The expressions add a line
+//!    per setter call (`t=3.21 tex: expression GREAT_PAIN set (chatter line #4 expression
+//!    starts); target GREAT_PAIN, shown BASE`), one when the shown slot changes (`t=3.28 tex:
+//!    expression shown GREAT_PAIN (was BASE; target GREAT_PAIN); every weight 0`, the weights over 0
+//!    in its place when there are any) and, per tick while the target and the shown differ or a
+//!    weight is between 0 and 1, a row in the watch logs' terms (`t=1.20 tex: e ANGRY/ANGRY fc40
+//!    1.2000: angry=0.133`: target / shown, the controller's clock and the weights); a speaking row
+//!    of a face with an expression other than BASE ends with ` [e <target>/<shown>]`.
+//!  - `BF_TEST_EXPRESSION=<s>,<who>,<expression>[;...]`: at `s` seconds set an expression on `who`
+//!    (as `BF_TEST_FACE`'s), by the setter the game's writers use. The expression is its number
+//!    0-6 or its name (`angry`, `base`, `confused`, `great_pain`, `happy`, `sad`, `surprised`).
 //!  - `BF_FACE_CHECK=1` prints, for each face made, how closely its table reproduces the clips
 //!    it was read from (`check`).
 //!  - `BF_FACE_COST=1` prints, each second, the faces' share of the frame (their steps' time).
@@ -103,11 +140,20 @@ const FIRST_BLINK_CLOCK: f32 = 10.0;
 /// nothing to full, and back. todo/255 take04's log has Tex's angry weight rising 0.12-0.13 a 15 Hz
 /// row and full in 0.5-0.6 s.
 const FADE_RATE: f32 = 2.0;
+/// EFE_ANGRY (the EFE_ table 0x3be030: 0): Tex's Berserker (FUN_0013d490 at 0x13d6b4), Brutus's
+/// expression-trigger, and 235 of the chatter blocks' `expression_type`s.
+pub const ANGRY: usize = 0;
 /// EFE_BASE (the EFE_ table 0x3be030: 1), the expression a controller starts with (FUN_00143380:
 /// +0x58 = +0x5c = 1): no weight of its own (`Sc_base` is the base pose), so a face showing it
 /// shows no expression (FUN_001438d0 returns "shown isn't BASE"). An expression e's weight is
-/// 15 + e (the map 0x3c0340: EFE_ANGRY 0 is `angry`, 15).
-const BASE: usize = 1;
+/// 15 + e (the map 0x3c0340: EFE_ANGRY 0 is `angry`, 15). The expression every chatter event
+/// and the Berserker's toggle off ends with.
+pub const BASE: usize = 1;
+/// The EFE_ names by number (the table 0x3be030's strings: 2 CONFUSED, 3 GREAT_PAIN the hurt lines'
+/// and the death cries' type, 4 HAPPY Hawk's expression-trigger in e06, 5 SAD, 6 SURPRISED), for
+/// BF_FACE_LOG and BF_TEST_EXPRESSION. An expression's number is the value the data gives
+/// (a chatter entry's `expression_type`, a trigger's `expression`).
+pub const EFE_NAMES: [&str; 7] = ["ANGRY", "BASE", "CONFUSED", "GREAT_PAIN", "HAPPY", "SAD", "SURPRISED"];
 
 /// A character's face controller (the game's object at char+0x5b8, 0x64 bytes): the 22 weights,
 /// the pose the face bones show, the line it says and the blink's clock. The model's table
@@ -143,8 +189,9 @@ pub struct Face {
     /// by a stop
     speaking: bool,
     /// the expression it heads to (+0x58) and the one it shows (+0x5c), EFE_ values: BASE at
-    /// the start. Nothing sets them yet (#326: Tex's berserk, the expression-trigger, the
-    /// chatter's events), so the fade (`fade`) is idle
+    /// the start. Only `set_expression` writes them (the game's writers: Tex's Berserker toggle,
+    /// the chatter's `<expression>` events, the expression-trigger; #326) and the fade (`fade`)
+    /// moves `shown` on to `target`
     target: usize,
     shown: usize,
     /// BF_TEST_FACE's pose: while one of its weights is over 0, the blend shows it in place of
@@ -172,6 +219,12 @@ impl Face {
     /// controller in the game (FUN_00112ae0 makes none: its lines play on its voice alone).
     fn has_table(&self) -> bool {
         !self.output.is_empty()
+    }
+
+    /// The expression fields, (target, shown), for the other modules' tests.
+    #[cfg(test)]
+    pub(super) fn expression_fields(&self) -> (usize, usize) {
+        (self.target, self.shown)
     }
 
     /// FUN_001435d0, the controller's part: it stops what it was saying (FUN_00143570), then, if
@@ -218,6 +271,19 @@ impl Face {
     /// it began (+0x40 - +0x44) and its time left.
     fn talking(&self) -> Option<(u32, f32, f32)> {
         self.sound.filter(|_| self.speaking && self.left > 0.0).map(|s| (s, self.clock - self.start, self.left))
+    }
+
+    /// The setter every writer of the expression fields has (default.xbe 0x13d566, 0x13d6b4,
+    /// 0x13f9f0, 0x13fa20, 0x13fa50, 0x207115 all store the same pair): the target becomes the
+    /// shown expression and `new` the target (`+0x5c = +0x58; +0x58 = new`). It writes the shown
+    /// slot too, so setting twice in a row without a tick between leaves the first one shown, and
+    /// the fade (`fade`) then takes the weight of what was the target down before it shows `new`:
+    /// the quirks of todo/255 spec-326 §5 (a line of another type or a hit in the berserk leaves
+    /// ANGRY's weight where its first step down put it) come from this and not from a case of its
+    /// own. `new` is an EFE_ number, 0 to 6.
+    pub fn set_expression(&mut self, new: usize) {
+        self.shown = self.target;
+        self.target = new;
     }
 
     /// FUN_001438d0, the expression fade: with the shown expression the target, its weight rises
@@ -310,6 +376,13 @@ impl Face {
     }
 }
 
+/// A face with a one-bone table by hand, for the other modules' tests: a `Player::facial` with a
+/// controller to set an expression on.
+#[cfg(test)]
+pub(super) fn test_face() -> Face {
+    Face::new(&tests::table(4.0))
+}
+
 /// The weights over 0, for BF_FACE_LOG (`if=0.179 wet=0.160`): by name, three decimals as the
 /// takes' face logs have them.
 fn weights_text(weights: &[f32; VISEMES]) -> String {
@@ -351,6 +424,27 @@ pub fn stop(u: &mut Player, by: &str) {
     u.facial.stop();
 }
 
+/// The face hook of every writer of the expression (#326): `u`'s face controller takes the
+/// expression `e`, an EFE_ number from 0 to 6 (`Face::set_expression`); `by` names the writer for
+/// BF_FACE_LOG ("Tex's Berserker toggle", "chatter line #4 expression starts" (or "ends", "is
+/// cancelled"), the trigger's name such as "trigger_expression_brutus"). The
+/// Berserker's toggle calls it as it is accepted (play_skills.rs `Berserker::toggle`), a chatter
+/// expression event as it starts, ends or is cut (play_chatter.rs), the expression-trigger on its
+/// signal (play_triggers.rs). Nothing for a character without a face table (it has no controller:
+/// the game's writers all test for one, [char+0x5b8], as 0x13f9f0 does) and none for one not in the
+/// world yet (`Player::absent`: the game has made no character to give a face to).
+pub fn expression(u: &mut Player, e: usize, by: &str) {
+    debug_assert!(e < EFE_NAMES.len(), "an EFE_ number is 0 to 6");
+    if !u.facial.has_table() || u.absent {
+        return;
+    }
+    u.facial.set_expression(e);
+    if std::env::var("BF_FACE_LOG").is_ok() {
+        let name = |x: usize| EFE_NAMES.get(x).copied().unwrap_or("?");
+        println!("t={:.2} {}: expression {} set ({by}); target {}, shown {}", u.sim_time, unit_name(u), name(e), name(u.facial.target), name(u.facial.shown));
+    }
+}
+
 /// BF_FACE_COST: whether it is on (read once: the steps run each frame for every character).
 fn costing() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
@@ -389,10 +483,11 @@ pub fn step(p: &mut Player, l: &Loaded, game: &Game, dt: f32, pose: &mut [(Quat,
     count(started, p);
 }
 
-/// The controller's tick with BF_FACE_LOG's lines (each blink; while a line speaks its weights;
-/// the line's end).
+/// The controller's tick with BF_FACE_LOG's lines (each blink; the shown expression changing;
+/// while a line speaks its weights; the line's end; while an expression fades its row).
 fn run(p: &mut Player, table: &FaceTable, dt: f32) {
     let was = p.facial.talking();
+    let was_shown = p.facial.shown;
     let blinked = p.facial.tick(table, dt);
     if dt <= 0.0 || std::env::var("BF_FACE_LOG").is_err() {
         return;
@@ -401,9 +496,22 @@ fn run(p: &mut Player, table: &FaceTable, dt: f32) {
     if blinked {
         println!("t={:.2} {name}: blink {}", p.sim_time, p.facial.blinks);
     }
-    match (p.facial.talking(), was) {
-        (Some((s, t, left)), _) => println!("t={:.2} {name}: h_{s:08x} at {t:.4} s, {left:.3} s left: {}", p.sim_time, weights_text(&p.facial.weights)),
+    let f = &p.facial;
+    let efe = |x: usize| EFE_NAMES.get(x).copied().unwrap_or("?");
+    if f.shown != was_shown {
+        let weights = weights_text(&f.weights);
+        println!("t={:.2} {name}: expression shown {} (was {}; target {}); {}", p.sim_time, efe(f.shown), efe(was_shown), efe(f.target),
+                 if weights.is_empty() { "every weight 0".to_string() } else { weights });
+    }
+    // (the watch logs' `e target/shown`, with the expression weights over 0 beside the mouth's)
+    let e = format!("e {}/{}", efe(f.target), efe(f.shown));
+    // a fade is going on: the shown isn't the target, or an expression's weight is between 0 and 1
+    let fading = f.target != f.shown || f.weights[MOUTH_VISEMES..].iter().any(|&w| w > 0.0 && w < 1.0);
+    match (f.talking(), was) {
+        (Some((s, t, left)), _) => println!("t={:.2} {name}: h_{s:08x} at {t:.4} s, {left:.3} s left: {}{}", p.sim_time, weights_text(&f.weights),
+                                           if f.target != BASE || f.shown != BASE { format!(" [{e}]") } else { String::new() }),
         (None, Some((s, t, _))) => println!("t={:.2} {name}: h_{s:08x} said ({t:.3} s; the face keeps its last pose)", p.sim_time),
+        _ if fading => println!("t={:.2} {name}: {e} fc40 {:.4}: {}", p.sim_time, f.clock, weights_text(&f.weights)),
         _ => {}
     }
 }
@@ -572,12 +680,42 @@ pub(super) fn is_whom(u: &Player, controlled: bool, who: &str) -> bool {
     }
 }
 
+/// One `BF_TEST_EXPRESSION` entry: at `at` seconds, on `who`, the expression `expression`.
+struct ExpressionHook {
+    at: f32,
+    who: String,
+    expression: usize,
+}
+
+/// An expression by its number (0-6) or its EFE_ name without the prefix (`angry`, `great_pain`; any
+/// case): BF_TEST_EXPRESSION's third field.
+fn expression_by_name(s: &str) -> Option<usize> {
+    s.parse().ok().filter(|&n| n < EFE_NAMES.len()).or_else(|| EFE_NAMES.iter().position(|n| n.eq_ignore_ascii_case(s)))
+}
+
+/// `BF_TEST_EXPRESSION`'s entries (`<s>,<who>,<expression>`, separated by `;`); an entry that
+/// doesn't parse (an expression that isn't one of the seven) is skipped with a warning.
+fn expression_hooks() -> Vec<ExpressionHook> {
+    let Ok(v) = std::env::var("BF_TEST_EXPRESSION") else { return vec![] };
+    v.split(';').filter(|e| !e.trim().is_empty()).filter_map(|e| {
+        let f: Vec<&str> = e.split(',').map(str::trim).collect();
+        let hook = (|| Some(ExpressionHook { at: f.first()?.parse().ok()?, who: f.get(1)?.to_lowercase(), expression: expression_by_name(f.get(2)?)? }))();
+        if hook.is_none() {
+            warn!("BF_TEST_EXPRESSION: {e:?} isn't <s>,<who>,<expression>; skipped");
+        }
+        hook
+    }).collect()
+}
+
 /// BF_TEST_FACE: each entry sets its weight in the character's test pose (`Face::test`) once its
-/// time comes (the controlled character's clock, `Player::sim_time`).
-fn test_hooks(mut player: ResMut<Player>, mut squad: ResMut<Squad>, mut pending: Local<Option<Vec<Hook>>>) {
+/// time comes (the controlled character's clock, `Player::sim_time`). BF_TEST_EXPRESSION: each
+/// entry sets its expression on the character (`expression`, the game's setter) at its time.
+fn test_hooks(mut player: ResMut<Player>, mut squad: ResMut<Squad>, mut pending: Local<Option<Vec<Hook>>>,
+              mut expressions: Local<Option<Vec<ExpressionHook>>>) {
     let now = player.sim_time;
     let list = pending.get_or_insert_with(hooks);
-    if list.is_empty() {
+    let entries = expressions.get_or_insert_with(expression_hooks);
+    if list.is_empty() && entries.is_empty() {
         return;
     }
     let (due, rest): (Vec<Hook>, Vec<Hook>) = std::mem::take(list).into_iter().partition(|h| h.at <= now);
@@ -589,6 +727,15 @@ fn test_hooks(mut player: ResMut<Player>, mut squad: ResMut<Squad>, mut pending:
                 if std::env::var("BF_FACE_LOG").is_ok() {
                     println!("t={now:.2} {}: {} weight {}", unit_name(u), face::VISEME_NAMES[h.viseme], h.weight);
                 }
+            }
+        }
+    }
+    let (due, rest): (Vec<ExpressionHook>, Vec<ExpressionHook>) = std::mem::take(entries).into_iter().partition(|h| h.at <= now);
+    *entries = rest;
+    for h in due {
+        for (i, u) in std::iter::once(&mut *player).chain(squad.0.iter_mut()).enumerate() {
+            if is_whom(u, i == 0, &h.who) {
+                expression(u, h.expression, "BF_TEST_EXPRESSION");
             }
         }
     }
@@ -688,7 +835,7 @@ mod tests {
 
     /// A one-bone table by hand (a rotation bone, base 0.2 rad about x, `bump` 0.6) with a blink
     /// clip of 0.333 s that moves nothing, every `interval` s.
-    fn table(interval: f32) -> FaceTable {
+    pub(super) fn table(interval: f32) -> FaceTable {
         let rot = |a: f32| { let q = Quat::from_rotation_x(a); [q.x, q.y, q.z, q.w] };
         let mut visemes: Vec<Viseme> = (0..VISEMES).map(|_| Viseme { pose: vec![rot(0.2)], scale: 1.0 }).collect();
         visemes[0].pose = vec![rot(0.6)];
@@ -900,6 +1047,172 @@ mod tests {
         assert!((f.weights[15] - 0.5).abs() < 1e-6 && f.shown == 0);
         f.tick(&t, 0.25);
         assert_eq!((f.weights[15], f.shown), (0.0, BASE));
+    }
+
+    /// A face ticked `n` times of `dt` from its set expression, with the (target, shown) and the
+    /// expression weights after each.
+    fn ticks(t: &FaceTable, f: &mut Face, n: usize, dt: f32) -> Vec<(usize, usize, [f32; 7])> {
+        (0..n).map(|_| {
+            f.tick(t, dt);
+            (f.target, f.shown, f.weights[MOUTH_VISEMES..].try_into().unwrap())
+        }).collect()
+    }
+
+    /// The setter all six writers share (0x13d566, 0x13d6b4, 0x13f9f0, 0x13fa20, 0x13fa50,
+    /// 0x207115): `shown = target; target = new`, so the shown slot takes what the target was.
+    /// Setting twice before a tick leaves the first of the two shown.
+    #[test]
+    fn the_setter_writes_the_shown_slot_with_the_old_target() {
+        let t = table(4.0);
+        let mut f = Face::new(&t);
+        assert_eq!((f.target, f.shown), (BASE, BASE));
+        f.set_expression(ANGRY);
+        assert_eq!((f.target, f.shown), (ANGRY, BASE));
+        f.set_expression(BASE);
+        assert_eq!((f.target, f.shown), (BASE, ANGRY));
+        f.set_expression(3);
+        f.set_expression(5);
+        assert_eq!((f.target, f.shown), (5, 3));
+    }
+
+    /// Tex's berserk (todo/255 take04, take05): ANGRY set on a face at rest, the swap tick makes it
+    /// shown with the weight still 0 (take05's first row, 0.000), then it rises 2.0 x dt a tick to 1
+    /// and stays; BASE set at the toggle off makes the target BASE with ANGRY shown (take04's
+    /// BASE/ANGRY at 19.439), the weight falls 2.0 x dt a tick, and the tick it is 0 shows BASE
+    /// (BASE/BASE, 20.042) with every weight 0.
+    #[test]
+    fn the_berserk_face_rises_and_falls_at_two_a_second() {
+        let t = table(4.0);
+        let mut f = Face::new(&t);
+        let dt = 1.0 / 30.0;
+        f.set_expression(ANGRY);
+        let rise = ticks(&t, &mut f, 20, dt);
+        assert_eq!((rise[0].0, rise[0].1, rise[0].2[0]), (ANGRY, ANGRY, 0.0), "the swap tick: shown, no weight yet");
+        for k in 1..16 {
+            assert!((rise[k].2[0] - (k as f32 * 2.0 * dt).min(1.0)).abs() < 1e-5, "tick {k}: {}", rise[k].2[0]);
+        }
+        assert_eq!(rise[19].2[0], 1.0, "and it stays");
+        f.set_expression(BASE);
+        assert_eq!((f.target, f.shown), (BASE, ANGRY));
+        let fall = ticks(&t, &mut f, 18, dt);
+        for k in 0..14 {
+            assert!((fall[k].2[0] - (1.0 - (k + 1) as f32 * 2.0 * dt)).abs() < 1e-5 && fall[k].1 == ANGRY, "tick {k}: {:?}", fall[k]);
+        }
+        let end = fall.iter().position(|r| r.1 == BASE).expect("BASE is shown once the weight is 0");
+        assert!((14..=16).contains(&end), "after 0.5 s: tick {end}");
+        assert!(fall[end..].iter().all(|r| r.0 == BASE && r.2.iter().all(|&w| w == 0.0)));
+    }
+
+    /// A chatter expression event on a face at rest (todo/255 take06, three hurt lines): the
+    /// start sets GREAT_PAIN, one tick shows it, the stop sets BASE, the next tick shows BASE.
+    /// The weight would need a tick with the target shown after the swap: none comes, so every
+    /// expression weight reads 0.000 in each tick, as the 525 rows of the take do.
+    #[test]
+    fn a_chatter_flick_never_raises_a_weight() {
+        let t = table(4.0);
+        let mut f = Face::new(&t);
+        f.tick(&t, 0.1);
+        f.set_expression(3);
+        assert_eq!((f.target, f.shown), (3, BASE), "set, before the tick (the log's first row)");
+        let rows = ticks(&t, &mut f, 1, 0.1);
+        assert_eq!((rows[0].0, rows[0].1), (3, 3), "the tick swaps the shown slot");
+        f.set_expression(BASE);
+        assert_eq!((f.target, f.shown), (BASE, 3));
+        let rows = ticks(&t, &mut f, 3, 0.1);
+        assert_eq!((rows[0].0, rows[0].1), (BASE, BASE), "and the next tick swaps it back");
+        assert!(rows.iter().all(|r| r.2.iter().all(|&w| w == 0.0)));
+    }
+
+    /// The flick is invisible while a line with tracks speaks (the spec's A8): the blend of the
+    /// tick that has the expression showing is the one it makes for a speaking line anyway, so the
+    /// face's pose and mouth weights are those of the same line said with no flick, tick by tick.
+    #[test]
+    fn a_flick_during_a_spoken_line_changes_no_pose() {
+        let t = table(4.0);
+        let (mut plain, mut flicked) = (Face::new(&t), Face::new(&t));
+        for f in [&mut plain, &mut flicked] {
+            f.tick(&t, 0.1);
+            f.say(1, Some(bump_line()), 0.45, 0.0);
+        }
+        for n in 0..6 {
+            if n == 1 {
+                flicked.set_expression(3);
+            } else if n == 2 {
+                flicked.set_expression(BASE);
+            }
+            plain.tick(&t, 0.1);
+            flicked.tick(&t, 0.1);
+            assert_eq!(plain.output, flicked.output, "tick {n}");
+            assert_eq!(plain.weights[..MOUTH_VISEMES], flicked.weights[..MOUTH_VISEMES], "tick {n}");
+        }
+    }
+
+    /// Quirk 3 of the spec (read from the code, not seen in a take): a flick on a silent face makes
+    /// the tick that shows it write the pose from the weights, and the mouth's are 0, so the base
+    /// pose replaces the last pose a line left (a half-open mouth); without the flick it stays.
+    #[test]
+    fn a_silent_flick_replaces_the_held_pose_with_the_base() {
+        let t = table(4.0);
+        let mut f = Face::new(&t);
+        f.tick(&t, 0.1);
+        f.say(1, Some(bump_line()), 0.45, 0.0);
+        for _ in 0..6 {
+            f.tick(&t, 0.1);
+        }
+        assert!((turn(&t, &f) - 0.4).abs() < 1e-3, "the line's last pose is held");
+        let mut held = f.clone();
+        held.tick(&t, 0.1);
+        assert!((turn(&t, &held) - 0.4).abs() < 1e-3, "and stays");
+        f.set_expression(3);
+        f.tick(&t, 0.1);
+        assert!((turn(&t, &f) - 0.2).abs() < 1e-3, "the flick's tick wrote the base pose: {}", turn(&t, &f));
+    }
+
+    /// Quirk 1 of the spec: in the berserk (ANGRY/ANGRY, weight 1) a line whose type is ANGRY too
+    /// sets ANGRY (no change: the weight stays 1) and then BASE with ANGRY shown, so the berserk face
+    /// fades out over 0.5 s while the skill is still on.
+    #[test]
+    fn an_angry_line_in_the_berserk_fades_the_face_out() {
+        let t = table(4.0);
+        let mut f = Face::new(&t);
+        f.set_expression(ANGRY);
+        ticks(&t, &mut f, 20, 1.0 / 30.0);
+        assert_eq!((f.target, f.shown, f.weights[15]), (ANGRY, ANGRY, 1.0));
+        f.set_expression(ANGRY);
+        let rows = ticks(&t, &mut f, 1, 1.0 / 30.0);
+        assert_eq!((rows[0].0, rows[0].1, rows[0].2[0]), (ANGRY, ANGRY, 1.0));
+        f.set_expression(BASE);
+        let rows = ticks(&t, &mut f, 20, 1.0 / 30.0);
+        assert!(rows[0].2[0] < 1.0 && rows[0].1 == ANGRY, "falling");
+        assert_eq!((rows[19].0, rows[19].1, rows[19].2[0]), (BASE, BASE, 0.0), "gone");
+    }
+
+    /// Quirk 2 of the spec: in the berserk a line of another type (or a hit's GREAT_PAIN) sets the
+    /// type with ANGRY shown, so the tick lowers ANGRY's weight one step (1 - 2 / 30 = 0.933), then BASE
+    /// with the type shown, whose weight is 0: BASE/BASE, and ANGRY's weight stays at 0.933 for good, as
+    /// nothing lowers a weight that isn't the shown one.
+    #[test]
+    fn a_line_of_another_type_in_the_berserk_leaves_angry_part_way_down() {
+        let t = table(4.0);
+        let mut f = Face::new(&t);
+        f.set_expression(ANGRY);
+        ticks(&t, &mut f, 20, 1.0 / 30.0);
+        f.set_expression(3);
+        ticks(&t, &mut f, 1, 1.0 / 30.0);
+        f.set_expression(BASE);
+        let rows = ticks(&t, &mut f, 40, 1.0 / 30.0);
+        assert!(rows.iter().all(|r| (r.0, r.1) == (BASE, BASE)));
+        assert!((f.weights[15] - (1.0 - 2.0 / 30.0)).abs() < 1e-5, "{}", f.weights[15]);
+    }
+
+    /// BF_TEST_EXPRESSION's expression field: a number 0-6 or an EFE_ name, any case.
+    #[test]
+    fn the_test_hook_names_its_expressions() {
+        assert_eq!(expression_by_name("angry"), Some(0));
+        assert_eq!(expression_by_name("BASE"), Some(1));
+        assert_eq!(expression_by_name("Great_Pain"), Some(3));
+        assert_eq!(expression_by_name("6"), Some(6));
+        assert_eq!((expression_by_name("7"), expression_by_name("grumpy")), (None, None));
     }
 
     /// BF_TEST_FACE names a viseme as the game does and a character by its squad name or slot.

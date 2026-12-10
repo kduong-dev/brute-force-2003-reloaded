@@ -96,6 +96,11 @@
 //!  * property trigger h_14cccfaa (#262, 0x20b730): OPERATE sets its first object's reticule-action
 //!    (h_e92285dc, 0 on every one in the data: the object stops being usable, which is why a
 //!    console or a panel is used once); play_usables.rs applies it (`take_reticules`).
+//!  * expression-trigger (#326, 0x207030, vtable 0x396038; only e06 has any, Brutus's ANGRY and the
+//!    first Hawk's HAPPY): OPERATE (action 1) puts its `expression` on the face of the character its
+//!    first object's spawn-trigger made (play_faces.rs `expression`, the setter 0x207115), for good:
+//!    nothing sets it back. STOP (action 4) only counts the use. An object not spawned yet gets
+//!    nothing, and the entry is counted all the same.
 //!  * every other class (the AI commands ...): its base actions; its own actions are counted as
 //!    used. Evaluate triggers: base only.
 //!
@@ -439,6 +444,9 @@ enum ClassState {
     /// ai-trigger (#428, its parser FUN_00203550): its settings and goal list (`data::AiTrigger`), which its
     /// OPERATE hands to its objects' brains (play_ai_triggers.rs `push`)
     Ai(Box<data::AiTrigger>),
+    /// expression-trigger (#326, its parser FUN_00206fe0): the expression it puts on its object's face
+    /// (+0x40, an EFE_ number: `faces::EFE_NAMES`)
+    Expression { expression: usize },
 }
 
 /// Which class a trigger runs as (for `update` and `deliver`).
@@ -470,6 +478,7 @@ enum Kind {
     Waypoint,
     Property,
     Ai,
+    Expression,
 }
 
 /// A trigger as the game keeps it: its data (the entries' use counts are live) and +0x3d's bits:
@@ -505,6 +514,9 @@ enum Act {
     /// an ai-trigger's OPERATE (FUN_00203830, #428): its goal list to its objects' brains, the objects as
     /// they were at the OPERATE (as the warp's)
     AiGoals { trigger: usize, objects: Vec<u32> },
+    /// an expression-trigger's OPERATE (0x207030, #326): its `expression` on the face of its first
+    /// object's character (`expression_set`)
+    Expression { trigger: usize, object: u32, expression: usize },
 }
 
 /// A BF_TRIGGER_FIRE entry: when (sim time), an object's event (`@`) or a trigger's, whose, the
@@ -751,6 +763,7 @@ fn start(mut commands: Commands, map: Res<MapLevel>, game: Res<GameData>, spawns
             Class::Relay { keep } => ClassState::Relay { keep: *keep },
             Class::Property { reticule, .. } => ClassState::Property { reticule: *reticule },
             Class::Ai(ai) => ClassState::Ai(Box::new(ai.clone())),
+            Class::Expression { expression } => ClassState::Expression { expression: *expression },
             Class::Other if t.tag == H_WAYPOINT => waypoint_class(t),
             Class::Other => cutscene_class(t),
         };
@@ -1294,6 +1307,7 @@ pub(super) fn run(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Trigge
                 }
                 Act::Warp { trigger, objects } => warp(&mut tr, trigger, &objects, level, spawns, &mut player, &mut squad),
                 Act::AiGoals { trigger, objects } => ai_goals(&tr, trigger, &objects, level, spawns, &mut player, &mut squad, &game.0),
+                Act::Expression { trigger, object, expression } => expression_set(&tr, trigger, object, expression, spawns, &mut player, &mut squad),
             }
         }
         if pass == script::Pass::Done {
@@ -1727,6 +1741,7 @@ impl Triggers {
             ClassState::Waypoint { .. } => Kind::Waypoint,
             ClassState::Property { .. } => Kind::Property,
             ClassState::Ai(_) => Kind::Ai,
+            ClassState::Expression { .. } => Kind::Expression,
         }
     }
 
@@ -1913,6 +1928,7 @@ impl Triggers {
             Kind::Waypoint => self.waypoint(i, ev),
             Kind::Property => self.property(i, ev),
             Kind::Ai => self.ai(i, ev),
+            Kind::Expression => self.expression_trigger(i, ev),
             Kind::Other => self.other(i, ev),
         }
         self.depth -= 1;
@@ -2880,6 +2896,39 @@ impl Triggers {
         std::mem::take(&mut self.reticules)
     }
 
+    /// 0x207030: an expression-trigger (#326). Disabled, its base actions (FUN_001ff0f0, then
+    /// FUN_001ff000); enabled, each entry that answers: action 1 (OPERATE) puts the trigger's
+    /// expression on the face of its first object's character (the head of the list at +0x24,
+    /// 0x20708f-0x2070dd; `Act::Expression`, which `run` carries out), action 4 (STOP) does nothing
+    /// but is counted, any other action is the base's (FUN_001ff0f0, then FUN_001ff000). Every entry
+    /// that answers is counted (FUN_001feac0, 0x20711b) whether a character was found or not.
+    /// Nothing ever sets the face back: the trigger has no timer and no second state.
+    fn expression_trigger(&mut self, i: usize, ev: Ev) {
+        if !self.live[i].enabled {
+            return self.base_and_after(i, &ev);
+        }
+        let mut k = 0;
+        while let Some(j) = self.next_entry(i, &ev, k) {
+            k = j + 1;
+            let ClassState::Expression { expression } = self.live[i].state else { return };
+            match self.live[i].t.entries[j].action {
+                act::OPERATE => {
+                    let object = self.live[i].t.objects.first().copied();
+                    if self.log {
+                        println!("t {:.2}: {} OPERATE on {}: {} on {}", self.log_clock, self.who(i), sig::name(ev.signal),
+                                 faces::EFE_NAMES.get(expression).copied().unwrap_or("?"), object.map_or("no object".to_string(), |o| self.label(o)));
+                    }
+                    if let Some(object) = object {
+                        self.acts.push(Act::Expression { trigger: i, object, expression });
+                    }
+                    self.entry_used(i, j, &ev);
+                }
+                act::STOP => self.entry_used(i, j, &ev),
+                _ => self.base_and_after(i, &ev),
+            }
+        }
+    }
+
     /// Whether something has been asked of the world (a spawn, a warp, a door, a removal) that
     /// `run` hasn't done yet: a script's event that asked it waits for it (play_script.rs `update`).
     pub(super) fn has_acts(&self) -> bool {
@@ -3033,6 +3082,36 @@ fn ai_goals(tr: &Triggers, i: usize, objects: &[u32], level: &Level, spawns: &Sq
     }
 }
 
+/// An expression-trigger's OPERATE in the world (0x207030, #326): its first object, a spawn-trigger's
+/// copy (`Triggers::warp_object`, as the warp's and the ai-trigger's: the handler reads the
+/// spawn-trigger's copy at +0xc4, 0x2070d1), is a character in the world whose face takes the trigger's
+/// expression (`faces::expression`: the setter 0x207115) and keeps it. One that isn't there (a spawn not
+/// made yet, a squad member whose copy hasn't come) gets nothing. The handler has no check of the dead
+/// flag, and neither has this.
+fn expression_set(tr: &Triggers, i: usize, object: u32, expression: usize, spawns: &SquadSpawns, player: &mut Player, squad: &mut Squad) {
+    let shown = tr.log_clock;
+    let by = tr.label(tr.live[i].t.name);
+    let name = tr.warp_object(object, spawns);
+    let unit = if player.trigger_name == name && name != 0 && !player.stand_in {
+        (!player.absent).then_some(&mut *player)
+    } else {
+        squad.0.iter_mut().find(|m| m.trigger_name == name && name != 0 && !m.absent)
+    };
+    match unit {
+        Some(u) => {
+            if tr.log {
+                println!("t {shown:.2}: {by}: {} takes {}", unit_name(u), faces::EFE_NAMES.get(expression).copied().unwrap_or("?"));
+            }
+            faces::expression(u, expression, &by);
+        }
+        None => {
+            if tr.log {
+                println!("t {shown:.2}: {by}: {} isn't in the world: no expression", tr.label(if name != 0 { name } else { object }));
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3180,6 +3259,75 @@ mod tests {
         tr.live[1].enabled = false;
         tr.object_event(console_b, Ev { signal: sig::USE_OBJECT, id: 0, subject: 7, data: -1 });
         assert!(tr.take_reticules().iter().all(|r| r.object != console_b));
+    }
+
+    /// #326 (0x207030): an expression-trigger's OPERATE, which e06's script sends as USER_SIGNAL1, asks for its
+    /// expression on its first object's character and counts the entry; its action 4 (STOP) counts
+    /// the use and asks nothing; one disabled answers with its base actions only.
+    #[test]
+    fn an_expression_trigger_asks_for_its_expression_on_its_first_object() {
+        let (trigger, brutus_spawn, other) = (h("trigger_expression_brutus"), 0x1464_0A2E, 0x18DA_3153);
+        let mut l = live(h("expression-trigger"), trigger, Class::Expression { expression: 0 }, ClassState::Expression { expression: 0 },
+                         &[(sig::USER_SIGNAL1, act::OPERATE), (sig::USER_SIGNAL2, act::STOP)], &[]);
+        l.t.objects = vec![brutus_spawn, other];
+        let mut tr = Triggers::default();
+        tr.live.push(l);
+        tr.by_name.insert(trigger, 0);
+        tr.deliver(0, Ev::new(sig::USER_SIGNAL1, 0));
+        assert!(matches!(tr.acts.as_slice(), [Act::Expression { trigger: 0, object, expression: 0 }] if *object == brutus_spawn), "the first object only");
+        assert_eq!(tr.live[0].t.entries[0].used, 1);
+        // (STOP: counted, nothing asked)
+        tr.acts.clear();
+        tr.deliver(0, Ev::new(sig::USER_SIGNAL2, 0));
+        assert!(tr.acts.is_empty());
+        assert_eq!(tr.live[0].t.entries[1].used, 1);
+        // (disabled: the base's actions alone, which an OPERATE isn't)
+        tr.live[0].enabled = false;
+        tr.deliver(0, Ev::new(sig::USER_SIGNAL1, 0));
+        assert!(tr.acts.is_empty());
+        // (a trigger that lists no object has nobody to ask for, and still counts the entry)
+        tr.live[0].enabled = true;
+        tr.live[0].t.objects.clear();
+        tr.deliver(0, Ev::new(sig::USER_SIGNAL1, 0));
+        assert!(tr.acts.is_empty());
+        assert_eq!(tr.live[0].t.entries[0].used, 2);
+    }
+
+    /// #326: the expression reaches the character the object's spawn-trigger made: the squad's copy by its trigger
+    /// name, and sets it as the game's setter does (the target the expression, the old target shown); a
+    /// character whose copy isn't in the world and one whose spawn-trigger has made no copy yet get
+    /// nothing, and a dead one gets it all the same (the handler has no check of the dead flag).
+    #[test]
+    fn an_expression_reaches_the_character_its_spawn_trigger_made() {
+        let (spawn, copy) = (0x1464_0A2E, 0x7E00_0001);
+        let spawner = |copy: u32| live(h("spawn-trigger"), spawn, Class::Other,
+            ClassState::Spawn { armed: false, rearm: false, pending: 0.0, delay: 0.0, template: 1, copy_name: 0, fade: 0.0, copy, member: None, check: false }, &[], &[]);
+        let mut tr = Triggers::default();
+        tr.live.push(spawner(copy));
+        tr.by_name.insert(spawn, 0);
+        let (mut player, mut squad) = (Player::new(1), Squad(vec![Player::new(0)]));
+        player.facial = faces::test_face();
+        squad.0[0].facial = faces::test_face();
+        squad.0[0].trigger_name = copy;
+        let spawns = SquadSpawns::default();
+        let fields = |squad: &Squad| squad.0[0].facial.expression_fields();
+        expression_set(&tr, 0, spawn, 0, &spawns, &mut player, &mut squad);
+        assert_eq!(fields(&squad), (0, faces::BASE));
+        assert_eq!(player.facial.expression_fields(), (faces::BASE, faces::BASE), "the others' faces are theirs");
+        // (not in the world: nothing; its spawn-trigger's copy not made: nothing)
+        squad.0[0].facial = faces::test_face();
+        squad.0[0].absent = true;
+        expression_set(&tr, 0, spawn, 0, &spawns, &mut player, &mut squad);
+        assert_eq!(fields(&squad), (faces::BASE, faces::BASE));
+        squad.0[0].absent = false;
+        tr.live[0] = spawner(0);
+        expression_set(&tr, 0, spawn, 0, &spawns, &mut player, &mut squad);
+        assert_eq!(fields(&squad), (faces::BASE, faces::BASE));
+        // (no check of the dead flag: the handler has none)
+        tr.live[0] = spawner(copy);
+        squad.0[0].dead = true;
+        expression_set(&tr, 0, spawn, 4, &spawns, &mut player, &mut squad);
+        assert_eq!(fields(&squad), (4, faces::BASE));
     }
 
     /// #481: m09_b's console h_1b2a7b46 and its turret h_0bd989d6 cut down to the chain the level's

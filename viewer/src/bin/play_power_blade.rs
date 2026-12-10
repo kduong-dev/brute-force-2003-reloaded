@@ -587,7 +587,7 @@ fn land(player: &mut Player, squad: &mut Squad, k: usize, j: usize, cast: (Vec3,
     if let Some(b) = v.blood.get_mut(bled) {
         b.record = Some(hit.record());
     }
-    if let Some(by) = hit.by.filter(|_| hit.friendly >= 1.0) {
+    if let Some(by) = hit.by.filter(|_| hit.friendly >= 1.0 && !super::vehicles::safe_inside(v)) {
         brain::attacked(v, by, true);
     }
     if log {

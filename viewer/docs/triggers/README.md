@@ -35,6 +35,7 @@ kept whole for the classes later steps run. `Level::triggers` holds them in the 
 * [Usable objects](usable-objects.md)
 * [Hints, button gates and panels](hints-button-gates-and-panels.md)
 * [Radar-triggers](radar-triggers.md)
+* [Expression-triggers (#326): a character's face on a signal](expression-triggers.md)
 * [The damage plate](the-damage-plate.md)
 * [The damage sphere (#488)](the-damage-sphere.md)
 * [AI triggers: a level's goal lists for its characters (#428)](ai-triggers.md)
