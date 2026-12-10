@@ -317,7 +317,7 @@ over the turret with the clock stopped (take33), as anywhere.
 * what the squad does meanwhile;
 * a body the follow camera had faded (the cover rule, `step_alpha`) when the player takes the
   turret keeps that alpha while it is left: the forced cut skips `step_alpha` (play_camera.rs
-  `update`). It shows again only from the frame the session ends, since no body is faded while the turret's view is the
+  `update`). It shows again only from the frame after the session ends (the flag lags a frame, Turrets 2), since no body is faded while the turret's view is the
   picture (#648, Turrets 2). e05's Hawk isn't faded at the console (the demo's camera doesn't meet that wall), nor is
   Tex at m09_b's first console (opaque before the take-over and after the A, Turrets 9), so a faded body being left
   has no case yet.
@@ -467,7 +467,7 @@ BF_TEST_GO_AT=99 BF_TEST_USE=2.0,0.6 BF_TURRET_LOG=1`.
   "Only through a follow camera"). `play_stealth.rs` `fade_bodies` passes `body_alpha` a false `follow_view` while
   `turret_control::connected()`. **The flag lags the picture by a frame**: `fade_bodies` runs in `Update`, before
   `TurretUpdate` (`control` sets `connected()`, `place_view` writes the view), so the first turret frame is still faded (the
-  take-over's cut frame) and the first on-foot frame after the session is already solid (the tester's m03_b run: the take-over
+  take-over's cut frame) and the first on-foot frame after the session is still solid (the tester's m03_b run: the take-over
   at frame 45, the exit at frame 76). Moving `fade_bodies` after the turret schedules would close it; not done (#648's scope).
   Verified (`BF_MUTE=1 BF_BACKGROUND=1`, 90 frames, main's 5682563 against this build): e05
   `BF_MAP=e05 BF_CHARACTER=hawk BF_TEST_NO_HOSTILES=1 BF_TEST_GOTO=43.96,-59.89,44.96,-60.24,48.5 BF_TEST_GO_AT=99

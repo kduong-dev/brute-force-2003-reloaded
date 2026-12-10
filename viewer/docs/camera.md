@@ -205,9 +205,9 @@ dropship (its drawn hull up to 2 m outside it) and m08_b's tree, object 326 (its
   is solid at once, and a free camera or the editor's flight over a ride or a turret fades nothing either);
   `fade_bodies` passes it. During the ride's first 0.6 s the picture is the body's follow camera blending in and the
   fade is as on foot. **The flag lags the picture by a frame**, at the turret's take-over and its end and at the
-  ride's cut-in and the blend's end: `fade_bodies` runs in `Update`, before `TurretUpdate` and `VehicleUpdate` place
+  ride's blend end (a cut-in has the same one frame): `fade_bodies` runs in `Update`, before `TurretUpdate` and `VehicleUpdate` place
   their views, so the first turret frame is still faded and the first on-foot frame after it is solid
-  (m03_b: take-over frame 45, exit frame 76, ride cut-in frame 14, blend end frame 22). Not closed: it would move
+  (the tester's runs: the turret's take-over at frame 45 and its exit at frame 76 on m03_b; on sdm_e10, whose ride starts with a blend, frame 14 is the blend's first frame, where the fade is on by design, and frame 22 its end, from which it is off). Not closed: it would move
   a schedule.
   Not modelled: on foot, the free camera and the map editor's flight fade as the follow camera does (the demo's
   own views, no game camera to copy).
