@@ -59,12 +59,11 @@
 //!  - **The occupant** (`wreck`, with play_vehicles.rs `control`): the ride ends when the hummer is
 //!    destroyed (`End::Wrecked`, #554), the body set down at a door (the driver's side first) on clear ground beyond what the
 //!    wreck reaches, its doors hanging out past the hummer's hull (`Vehicle::exit_wrecked`: x -2.41 to 2.27 against the hull's
-//!    -1.72 to 1.73), the camera back on it on foot (`leave`); this module then hurts it `THROWN_OUT` (15 EXPLOSION through
-//!    the damage handler, so the squad's difficulty step and the type's factor apply) and the blast's
-//!    area, which starts the next frame and reaches it at its door, does the rest: 25 over its second.
-//!    That is 40 of Tex's 115 hit points on STANDARD (the barrels' blast). **There is no knock-back**: the "throw" is the
-//!    set-down at the door and the damage, and a survivor is hurt where it stands. A body the hurt kills is shoved as every
-//!    blast kill is (`ragdoll::death_shoves`, the area's push 1: the CBT_DEAD handler's request, as `area_damage` makes it).
+//!    -1.72 to 1.73), the camera back on it on foot (`leave`); it is put out
+//!    **alive and unhurt** (#649, the product owner's decision: the driver takes no damage while inside the hummer, `vehicles::safe_inside`;
+//!    #559's first build hurt it 15 and let the blast do the rest, 40 of Tex's 115). The blast's area, which starts the next frame
+//!    and would reach it at its door, leaves it alone (`EffectSpawn::spares`); every other hit on it counts once it is out.
+//!    **There is no knock-back**: the "throw" is the set-down at the door.
 //!    Anyone else the wreck's collision overlaps when it is put in is set down beyond its doors too: the body itself when it
 //!    isn't in the ride and every character in `Squad`, which holds the squad's members **and the map's own characters, the enemies
 //!    and the NPCs among them**, each moved the same way (`clear_the_doors`). A character is overlapped where its body's axis, feet to
@@ -83,7 +82,7 @@
 //! (so a ride ends the frame the hummer dies, with its exit worked out while the hummer's collision
 //! is still there) and the swap after it. The ride's checks come in `decide`'s order: the body gone, **the hummer gone**,
 //! a turret taken, the body dead, then the hummer destroyed (`End::Wrecked`), then A. So a hummer that is gone, or a body that is
-//! dead, the frame the hummer is destroyed ends the ride as those, not as a wreck (and nobody is thrown out of it: `wreck` asks
+//! dead, the frame the hummer is destroyed ends the ride as those, not as a wreck (and nobody is spared its blast: `wreck` asks
 //! what ended the ride). No system is added to `Update`.
 //!
 //! Test hooks: `BF_TEST_VEHICLE_DAMAGE=<s>,<amount>[,<damage type>[,<hummer>]][;...]` deals `amount` of
@@ -147,13 +146,6 @@ const BLAST_RANGE: f32 = 8.0;
 /// The grav rider's camera shake (its `<shake duration="1" range="8" falloff="0"
 /// amplitude 0.2 to 0.2/>`): the blast's own area and time.
 const BLAST_SHAKE: f32 = 0.2;
-
-/// What the body takes when the hummer dies under it, before the blast reaches it: 15 EXPLOSION
-/// through the damage handler. **Invented**: the game has no vehicle to ride in, so nothing says what its
-/// death does to a rider. "Moderate" was taken as the barrels' blast (80 for half a second: 40 in all, a third of
-/// Tex's 115 on STANDARD): this and the 25 the blast's own area deals over its second to a body at the door
-/// (`BLAST_AMOUNT`) make 40.
-const THROWN_OUT: f32 = 15.0;
 
 /// How far above the lowest point of the wreck's collision a vertex still counts as one of the points it rests on
 /// (m). **The demo's choice**, from the model: the chassis and the axle housings of the wreck are within a few decimetres of
@@ -221,7 +213,7 @@ fn burn() -> EffectType {
 enum Stage {
     /// standing (or damaged: its hit points are the scenery's)
     Whole,
-    /// dead: its blast started and its rider thrown out, its model not swapped yet (that is the next frame's, or when the wreck's
+    /// dead: its blast started (sparing its rider), its model not swapped yet (that is the next frame's, or when the wreck's
     /// model has been read)
     Blasted,
     /// the wreck is in its place
@@ -725,16 +717,16 @@ fn clear_the_doors(v: &Vehicle, settled: Mat4, wreck: &[[Vec3; 3]], game: &Game,
     found
 }
 
-/// A hummer that has died (`Arena::is_dead`, not broken or taken out): its blast and its rider's hurt once, and its swap for the wreck
+/// A hummer that has died (`Arena::is_dead`, not broken or taken out): its blast (sparing its rider) once, and its swap for the wreck
 /// as soon as the wreck's model is ready (see the module notes). Runs after the ride's `control`, which has ended any
 /// ride in it this frame and set the body down at a door beyond the wreck's reach.
 ///  1. The blast: `explosion`'s type started at the hummer's centre (its archetype's `<h_e99750a9>`, in its own frame, as the
 ///     scenery has it, play_scenery.rs `Breakable::centre`) by the game's rules for a spawned effect, its owner whoever killed the
 ///     hummer (`Scenery::killer`, as `break_scenery` hands its effects), the hummer's own record excepted.
 ///  2. The rider, if the ride that `control` just ended was ended by this hummer's destruction (`VehicleControl::ended`: `End::Wrecked` in
-///     this hummer; not a hand-over, a turret or the body's death the same frame): hurt `THROWN_OUT` through the damage handler. The
-///     body stays where `control` set it down: nothing knocks it back. If the hurt kills it, its death is shoved as a blast's kill is
-///     (`ragdoll::death_shoves`, as `area_damage` asks for it).
+///     this hummer; not a hand-over, a turret or the body's death the same frame), or the ride is still running in this hummer
+///     (`VehicleControl::riding`: a kill that runs after `control`, #557's crash; `control` puts the body out the next frame): spared the blast of step 1 (`EffectSpawn::spares`, #649)
+///     and not hurt otherwise. The body stays where `control` set it down: nothing knocks it back.
 ///  3. The swap, the frame after the blast (the fireball is drawn with the wreck): the hummer's model despawned, its collision taken out of the arena, its record taken off the scenery's list
 ///     (`Scenery::take_off`) and marked gone (`Arena::set_gone`: what hangs on it goes), the wreck's model spawned where the hummer
 ///     is (`Arena::moving_place`, else where the level puts it) dropped to rest on the floor (`settle`, from the wreck's lowest points as it
@@ -742,7 +734,7 @@ fn clear_the_doors(v: &Vehicle, settled: Mat4, wreck: &[[Vec3; 3]], game: &Game,
 ///     (`Arena::place`) at that pose, the fire started on it (`burn`) and a log line. A hummer whose wreck can't be had stays as it is, and burns.
 #[allow(clippy::too_many_arguments)]
 fn wreck(mut commands: Commands, mut states: Query<&mut Wrecks>, mut scenery: ResMut<Scenery>, game: Res<GameData>, map: Res<MapLevel>, mut player: ResMut<Player>,
-         mut squad: ResMut<Squad>, difficulty: Res<super::damage::Difficulty>, ctl: Res<VehicleControl>, usables: Option<Res<super::usables::Usables>>,
+         mut squad: ResMut<Squad>, ctl: Res<VehicleControl>, usables: Option<Res<super::usables::Usables>>,
          mut spawns: ResMut<EffectSpawns>, mut level_materials: ResMut<Assets<LevelMaterial>>, roots: Query<(Entity, &LevelObject)>) {
     let Some(level) = map.0.as_ref() else { return };
     let Ok(mut wrecks) = states.single_mut() else { return };
@@ -767,37 +759,23 @@ fn wreck(mut commands: Commands, mut states: Query<&mut Wrecks>, mut scenery: Re
             let centre = pose.transform_point3(local_centre);
             let (_, rotation, origin) = pose.to_scale_rotation_translation();
             let killer = scenery.killer(b);
-            spawns.0.push(EffectSpawn { origin, rotation, source: Some(b), owner: killer, ..EffectSpawn::new(explosion_type(), centre) });
             // the rider: the ride `control` ended this frame was ended by this hummer's destruction (a hand-over to a squad member, a turret
-            // taken or the body's death the same frame ended it as those, and hurts no one here)
-            let rider = ctl.ended().is_some_and(|(v, why)| why == End::Wrecked && v.object as u32 == hum.object);
+            // taken or the body's death the same frame ended it as those, and puts no one out), or the ride still runs in this hummer: a
+            // kill that comes after `control` in the frame (#557's crash, a hit from a hook that runs later) blasts with the ride not yet
+            // ended, and `control` puts the body out next frame; the body is the parked one either way (`player`)
+            let rider = ctl.ended().is_some_and(|(v, why)| why == End::Wrecked && v.object as u32 == hum.object)
+                || ctl.riding().is_some_and(|v| v.object as u32 == hum.object);
+            spawns.0.push(EffectSpawn { origin, rotation, source: Some(b), owner: killer, spares: rider.then(|| player.who()), ..EffectSpawn::new(explosion_type(), centre) });
             if log {
                 println!("t {now:.2}: {name} (object {}) is destroyed{}: its blast (h_{:08x}: {BLAST_AMOUNT} EXPLOSION a second for {BLAST_DURATION} s to {BLAST_RANGE} m) starts at {centre:.2}{}",
                          hum.object, killer.map_or(String::new(), |k| format!(" by {}", who_name(k, &game.0))), explosion_type(),
                          if rider { ", with the player in it" } else { "" });
             }
-            if rider && !player.dead {
-                let away = Vec3::new(player.position.x - centre.x, 0.0, player.position.z - centre.z).normalize_or(Vec3::X);
-                let mut hit = super::damage::Hit::new(THROWN_OUT, "thrown out of a hummer", BLAST_DAMAGE_TYPE);
-                if let Some(k) = killer {
-                    hit = hit.source(k);
-                }
-                let amount = hit.land(&player, &game.0, &difficulty, now);
-                let cause = chatter::Cause { by: killer, ..chatter::Cause::bare(BLAST_DAMAGE_TYPE) };
-                let at = player.position;
-                let before = player.health;
-                hurt(&mut player, &game.0, amount, cause, away * 3.0 + Vec3::Y * 2.0, at, -1);
-                // (a kill's own shoves, as `area_damage` asks for them: from the effect's place, the hummer's origin, to the body's root, at the
-                // area's push)
-                if player.dead {
-                    let root = super::missile::root_point(&player);
-                    ragdoll::death_shoves(&mut player, ragdoll::Target::None, root, (root - origin).normalize_or_zero(), amount, BLAST_DAMAGE_TYPE,
-                                          ragdoll::area_push(BLAST_PUSH));
-                }
-                if log {
-                    println!("t {now:.2}: the player is thrown out of {name}: {THROWN_OUT} EXPLOSION x the step and factors = {amount:.1}, health {before:.1} -> {:.1} of {:.1}{}",
-                             player.health, player.max_health, if player.dead { ", dead: its death shoved as a blast's kill is" } else { "" });
-                }
+            // (the rider is put out alive, #649: the driver takes no damage inside the hummer, and the blast above leaves the body `control`
+            // has just set down alone, so it takes no hurt of its own either: #559 hurt it 15 here). For a ride still running (a kill after
+            // `control`) the line prints a frame before `control` puts the body out; the body is parked, and safe, until then)
+            if rider && log {
+                println!("t {now:.2}: the player is put out of {name}: health {:.1} of {:.1}, spared its blast", player.health, player.max_health);
             }
             // (the swap waits for the next frame: `start_effects` makes the blast's effects at the start of that frame's `Update`, so the
             // fireball is drawn with the wreck and not a frame after it)

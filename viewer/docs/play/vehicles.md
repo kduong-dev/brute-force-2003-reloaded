@@ -49,7 +49,7 @@ cut frame has no wall test (0x70339-0x70345). No data hands a slot to any object
 | What enemies see | nothing of the body while it is hidden: it is left out of `sight_list` and out of a hostile turret's AI pick (`drive`, `aim_fire`). It does not wipe what an enemy already knew: the brain keeps a contact until its forget time (`brain::FORGET`, 15 s), so for that long an enemy that knew the body may still have it as its target, unseen | follows from "hidden"; the contact memory is the brain's and is left alone |
 | The squad | its leader stays the player: the squad follows the body where it stands (beside the hummer, once it is driven); the Squad Command menu still takes orders (`blocks_orders`); a hand-over to a squad member ends the ride (below) | orders keep working. The d-pad's keys 1-4 are the menu's (a tap hands over, held 0.25 s selects for the menu) and work aboard; only the `BF_TEST_SELECT` hook is read by the body's own input and is cut |
 | The crosshair | off while the body is parked (`play_hud.rs`): its gun is cut and the picture isn't its aim's. The reticle itself runs: its centre ray and the Squad Command menu's Move To cursor read the ride's view (below) and pass the ridden hummer (#630, [below](#the-move-to-ray-aboard-630)) | nothing to aim at; a centre dot would suggest the hummer fires |
-| The HUD | stays (the bars, the radar, the squad's portraits, the weapon panel), with one line more: "[A] to get out." in the turret's controls line's place, a HUD root as the hint lines' so the letterbox fades it, and hidden while the squad menu or its Move To cursor is up (their hint rows are in that place). Since Vehicles 4 the hummer's health bar stands over that line and the item box is off aboard ([below](#the-hud-in-a-vehicle)) | the turret's HUD goes with its footage; a hummer has none, the body can be hurt, and the menu is how orders are given |
+| The HUD | stays (the bars, the radar, the squad's portraits, the weapon panel), with one line more: "[A] to get out." in the turret's controls line's place, a HUD root as the hint lines' so the letterbox fades it, and hidden while the squad menu or its Move To cursor is up (their hint rows are in that place). Since Vehicles 4 the hummer's health bar stands over that line and the item box is off aboard ([below](#the-hud-in-a-vehicle)) | the turret's HUD goes with its footage; a hummer has none, the body takes no damage aboard (#649), and the menu is how orders are given |
 | The camera | #554's was a placeholder; since Vehicles 4 a chase view over the hummer's roof ([below](#vehicles-4-the-driving-camera-and-the-hud-in-a-vehicle-556)) | the camera is Vehicles 4's |
 | Leaving | A (VB 36, Space on the keyboard), on its press, nothing while a cutscene has the world (`script::in_cutscene`: the body's other controls are off then) | the turret's button |
 | The exit spot | beside the driver's door on clear ground, else the other side's, else a refusal (below); a spot another character stands on (`CROWD`, 0.8 m) is passed over while another has ground | the ticket's |
@@ -96,6 +96,7 @@ cleared, `PARKED` (who the parked body is, `vehicles::parks`) set. From that fra
   `ride_along` last put it beside the hummer, once it has been driven: Vehicles 3) and drawn again. Only `BF_TEST_SELECT`, read by the body's own input, is cut aboard. The new character is not the
   parked body (`parks` is by who it is), so it is drawn, takes its pad and is a target from the frame of the
   hand-over, where the first build's global flag hid it for that frame;
+* it takes no damage of any kind while parked (#649, the product owner's decision: [below](#the-driver-is-safe-inside-649));
 * the camera is the ride's alone: `follow_camera` still steps the body's camera rig but does not write the main
   camera while the body is parked, and the ride's view (play_vehicle_camera.rs `place_view`, after the Update chain, schedule
   `VehicleUpdate`) does. What
@@ -149,7 +150,7 @@ In the order of the checks (`decide`, as the turret controller's): the controlle
 body any more (a hand-over); the hummer has left the world (taken out, or fallen under the world's floor,
 Vehicles 3: the body stays where it is parked); a turret was taken over meanwhile (one session at
 a time: a guard); the body died; the hummer was destroyed (the body comes out as for A, or stays parked
-where no door has ground; since Vehicles 7, #559, the spot is beyond what the wreck's hanging doors reach, the body is hurt, and the hummer is swapped for its wreck a frame later, [below](#vehicles-7-a-hummers-damage-and-death-559)); A. Leaving the map ends the ride with it (`leave_map`). A ride that ends keeps its
+where no door has ground; since Vehicles 7, #559, the spot is beyond what the wreck's hanging doors reach, the body is put out unhurt (#649), and the hummer is swapped for its wreck a frame later, [below](#vehicles-7-a-hummers-damage-and-death-559)); A. Leaving the map ends the ride with it (`leave_map`). A ride that ends keeps its
 session one more frame (`Session::ending`, the demo's: the body's camera is cut at once, `PARKED` is cleared in the
 frame of the end so that frame's input, drawing and sight are the body's, and the session is dropped at the next frame's start).
 That frame's picture is the camera as it was left: the ride's `place_view` writes nothing once the ride is left, so a turret's first view (a turret
@@ -829,7 +830,7 @@ round the hull last.
 
 #### The HUD in a vehicle
 
-* **The body's HUD stays** (the bars, the radar and the portraits, the weapon panel: the body can still be hurt,
+* **The body's HUD stays** (the bars, the radar and the portraits, the weapon panel: the body takes no damage aboard (#649),
   and its loadout is what it gets out with), without the crosshair (#554) and, since this ticket, without the item
   box while the body is parked (play_itembox.rs: its items can't be used or changed aboard; the demo's choice).
 * **The hummer's health**: a bar in the health bar's own look, one channel cut from the tutorial's picture of the
@@ -1566,17 +1567,14 @@ was recorded for the shot list's A3 and A6.
   with the line to each starting on the hull's face as before. A body set down 0.7 m from the hull's side, as A sets it
   down, would stand 0.25 m inside the driver's door when the wreck's collision is put in the next frame (the first build's:
   the review's BLOCKING 1: Tex "against the door"); the hull's spots are the answer only where neither side has ground
-  beyond the reach. This module then hurts the body `THROWN_OUT` (15 of EXPLOSION through the damage handler, so the map's
-  step and the body's factors apply: 15.0 on STANDARD, 9.0 on m08_b's campaign step) **if the ride that ended this frame was
-  ended by this hummer's destruction** (`VehicleControl::ended`: a hand-over to a squad member, a turret taken or the body's
-  death on the same frame ends the ride as those and hurts no one here: the first build asked only whether a ride had been in
-  this hummer); the blast's area, which starts the next frame and reaches it at its door, does the rest, 25 over its second.
-  **There is no knock-back**: the "throw" is the set-down at the door and the damage, and a survivor is hurt where it
-  stands (an earlier wording said the area's push throws it clear; `hurt`'s push serves the blood and the dropped gun only).
-  A body the hurt kills is shoved as every blast kill is: `ragdoll::death_shoves` from the hummer's origin to the body's
-  root at the area's push (the CBT_DEAD handler's hit request, as `area_damage` asks for it; the code map's `FUN_0021ade0`
-  and `FUN_000e00b0` rows). Run with 10 hit points the rider's corpse leaves the door at about 10 to 14 m/s (BF_RAGDOLL_LOG,
-  Verified). **Anyone else** the wreck's collision overlaps when it is put in is set down beyond the doors too
+  beyond the reach. The rider is put out **alive and unhurt** (#649, below): the first build
+  of #559 hurt it `THROWN_OUT` (15 EXPLOSION through the damage handler) and let the blast's area do the rest (40 of Tex's 115 on
+  STANDARD); the product owner's decision replaced that, so the blast's own area leaves **the rider that ride put out** alone
+  (`EffectSpawn::spares`) and the body takes nothing on the way out. It is the ride that ended this frame **and was ended by this
+  hummer's destruction** (`VehicleControl::ended`: a hand-over to a squad member, a turret taken or the body's death on the same
+  frame ends the ride as those, and the blast spares no one). **There is no knock-back**: the "throw" is the set-down at the door.
+  (Before #649 a rider the hurt killed was shoved as every blast kill is, `ragdoll::death_shoves`, at about 10 to 14 m/s with 10 hit
+  points left: that shove, `wreck`'s own call, went with the hurt.) **Anyone else** the wreck's collision overlaps when it is put in is set down beyond the doors too
   (`clear_the_doors`): the body itself when it isn't in the ride and every character in `Squad`, which holds the squad's
   members **and the map's own characters, the enemies and the NPCs among them** (`Player::in_squad()` tells them apart), each
   moved the same way. A character is overlapped where its body's axis, feet to head, comes within a body's radius
@@ -1641,8 +1639,8 @@ hooks' variables are set.
 * `BF_VEHICLE_LOG=1` adds: the count of the map's hummers with hit points and the wreck's model ("wrecks: ... built from
   the game's loaded types ...: 25 meshes, 284 collision triangles, in 3 ms"); the survey's line for each hummer ("... doors at
   z -0.42; its wreck reaches x -2.41..2.27 y -0.02..2.30 z -2.88..2.97; the driver's side's exit [..], the passenger's [..]");
-  a death ("is destroyed [by <who>]: its blast (...) starts at [..][, with the player in it]"); the rider ("the player is thrown
-  out of ...: 15 EXPLOSION x the step and factors = A, health H -> H2 of M[, dead: its death shoved as a blast's kill is]"); and
+  a death ("is destroyed [by <who>]: its blast (...) starts at [..][, with the player in it]"); the rider ("the player is put out of
+  ...: health H of M, spared its blast", #649; #559's first build's "thrown out" line is gone); and
   the swap ("is swapped for its wreck (from ...) at [..], dropped D m to rest on the floor (on N points), K collision triangles
   as arena object J; the fire starts at [..][; N characters set down beyond its doors]"), the line before it for each character
   the wreck's box takes in ("<hummer>'s wreck: <who> stands D m from its collision (feet [..]): clear of it: left where it
@@ -1671,7 +1669,7 @@ the final build's logs.
   BF_TEST_VEHICLE_DAMAGE=3.0,500,10 BF_DAMAGE_LOG=1 BF_CAMERA_LOG=1 BF_SOUND_LOG=1`, 120 frames; the body parked 2.02 m from the
   hull): the ride ends at 3.00 ("the hummer was destroyed") and the body comes out on the driver's side at [46.94, 16.94, -28.45]
   facing 175.4 degrees: **3.13 m from the hummer's origin, beyond the wreck's driver's door** (which reaches 2.41 m; the first
-  build's spot, [46.99, 16.94, -29.14], was 2.45 m out, with the body's radius inside the door). Thrown out: 15 EXPLOSION (115.0 ->
+  build's spot, [46.99, 16.94, -29.14], was 2.45 m out, with the body's radius inside the door). **Since #649 the rider is unhurt (115.0 throughout; see "The driver is safe inside") and what follows about its hurt is the first build's.** Thrown out: 15 EXPLOSION (115.0 ->
   100.0), then the blast's area, 1.67 a tick of 0.067 s at 3.15 m for a second (to 75.0): 40 in all. **The hand-back** (the
   review's checks): "the view blends back to the body's over 0.5 s" from the eye at [54.93, 21.91, -30.94], its per-tick lines at
   0.07 to 0.33 s of the blend giving the weight 0.05, 0.18, 0.35, 0.55 and 0.74 and "pulled in 0.000, out 0.000" every time, the eye
@@ -1710,7 +1708,7 @@ the final build's logs.
   from its collision (feet [46.68, 16.94, -29.48]): overlapped: set down at [46.60, 16.94, -28.47]"; Hawk, warped to the passenger's side, had
   walked out of the wreck's box by 2.07 (the squad's follow) and has no line. The doors' fins were measured with a temporary print in `prepare`
   (removed): the 28 of the 284 collision triangles that reach beyond the hull's x range, all of material 3, 14 a side, as the figures above.
-* **A rider the throw kills** (the ride above with `BF_TEST_HEALTH=10 BF_RAGDOLL_LOG=1`, 100 frames): "the player is thrown out
+* **A rider the throw kills** (**gone with #649: the rider takes no hurt**; the first build's check: the ride above with `BF_TEST_HEALTH=10 BF_RAGDOLL_LOG=1`, 100 frames): "the player is thrown out
   of fv_hummer_0: 15 EXPLOSION ... health 10.0 -> 0.0 of 115.0, dead: its death shoved as a blast's kill is"; "ragdoll tex: death shoves
   asked: magnitude 30.0 type 10 factor 0.9 at [46.94, 18.13, -28.45] along [-0.20, 0.36, 0.91]", "ragdoll shove: magnitude 31.0
   ... 67.5 N s on every body"; the corpse's root goes 9.9 m/s at 0.07 s, 11.6, 10.6, 9.9, 9.1, 8.7 and 8.3 m/s over the next 0.4 s
@@ -1756,7 +1754,7 @@ the final build's logs.
   "the nearest hummer").
 * **Other maps** (all `BF_TEST_VEHICLE_ENTER` rides ended by `BF_TEST_VEHICLE_DAMAGE=3.0,500,10`): m08_b in daylight
   (`BF_MAP=m08_b BF_TEST_GOTO=58.8,152.5,63.8,152.5 BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_0`, 110 frames; its archive has no
-  wreck, the default level's is used): the body out at [61.30, 21.20, 154.42], thrown out for 9.0 on the campaign step (115.0 ->
+  wreck, the default level's is used): the body out at [61.30, 21.20, 154.42], thrown out for 9.0 on the campaign step (the first build's: unhurt since #649) (115.0 ->
   106.0), a wreck dropped 0.004 m (on 8 points); frame 43 the hummer with its bar and line, 44 the bar gone, 45 and 46 the blast,
   frames 60 to 109 the wreck in the open with Tex at its door, the door hanging beside him, the fire out in the smoke. mp8
   (`BF_LEVEL=m08_b BF_MAP=mp8 BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_2 BF_SCENERY_LOG=1`, 100 frames: **no wreck model loaded at all**,
@@ -1820,10 +1818,54 @@ the final build's logs.
   over its head, none at all) and two the vehicles' (`a_destroyed_hummers_exit_clears_its_wrecks_doors` and
   `near_wreck_is_the_wrecks_box_grown_by_a_body`).
 
+#### The driver is safe inside (#649)
+
+**The product owner's decision (2026-12-10); the game has no drivable hummer, so nothing here is from the game's data.** While the
+player rides, the parked body (`vehicles::parks`, #554) takes no damage of any kind: blasts, gas clouds, bullets, grenades, a
+liquid, a fall or a damage trigger. The hummer takes its damage as before (a hit on it, a blast beside it, a ram), and a wrecked
+hummer puts the rider out alive. Once the ride is over, the body is a normal one and every hit counts.
+
+* **Where it is held**: at the places damage is taken, not at each source. `vehicles::safe_inside` (play_vehicles.rs) is the one
+  test (the parked body, except while a deliberate test kill is dealt: `BF_TEST_DIE` and `BF_TEST_SUICIDE`, `invincible::killing`,
+  so the death can still be tried in a ride). It is asked by `Hit::on` (play_damage.rs: the type's factor is 0 for it, so every
+  source's amount is 0 and the sources that skip a hit of nothing, the areas, the grenades' blasts, a plate,
+  skip it whole: no hurt line, no tint, no victim entry), by `take_hit` (play.rs: the handler every hit, blast, fall, liquid and
+  trigger kill goes through: the missiles' blasts and the shots land at 0 here and are refused, with the blood and the line they would have drawn) and by `Player::lose_health` (the three partial ticks: a plate's,
+  an area's, a gas cloud's), and the gas cloud's victim test (play_gas.rs: it has no skip of a hit of nothing). The AI's and the blade's
+  shots don't tell the victim's brain it was attacked (`brain::attacked`, play.rs `land_ai_shot`, play_power_blade.rs), and the Energy
+  bolt's red tint is left alone (play_energy.rs): a hit that took nothing draws none. It stacks with the
+  map editor's invincibility switch (#618), which it doesn't replace: that one lets the blood, the hurt line and the tint through;
+  this one lets none.
+* **The wreck**: the rider is put out by `End::Wrecked` as before (`exit_wrecked`, beyond the wreck's reach), and the first
+  build's `THROWN_OUT` hurt is gone. The wreck's blast (`explosion`: 25 EXPLOSION a second for a second to 8 m) is spawned with
+  `EffectSpawn::spares` set to the rider's body when `ctl.ended()` says this hummer's destruction ended the ride, and
+  play_effects.rs's `area_damage` leaves that character out of that area. The spare is by the area, not a time: a body put out
+  and walking back into the cloud of a gas grenade, or hit by another blast, is hurt as normal. **The product owner's decision (#649's
+  review): only the hummer's own blast spares them.** When something else wrecks the hummer, a missile rack's say, that blast
+  still catches the player put out (it is not spared; the parked body is safe from it only while the ride runs). The spared
+  rider is the parked body of a ride that `control` ended by the wreck, or one still running in that hummer when its blast starts (a
+  kill that runs after `control` in the frame, #557's crash: `ctl.riding()`). Everyone else in the 8 m is hurt as
+  before (the squad, the enemies).
+* **Verified** (sdm_e10, 100 frames; the on-foot runs against `bf_play_5b20d0c.exe`, main): `BF_TEST_GOTO=47.2,-27.8,47.2,-27.8
+  BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_0 BF_TEST_VEHICLE_DAMAGE=3.0,500,10 BF_VEHICLE_LOG=1 BF_COMBAT_LOG=1`: the ride ends at 3.00,
+  "the player is put out of fv_hummer_0: health 115.0 of 115.0, spared its blast" and no "hit tex" line follows (main: "thrown out
+  of a hummer 15.00", 115.0 -> 100.0 and the area's 1.67 ticks); the wreck is swapped at 3.07 as before, and the last frame
+  against main's shows the HUD bar full against hurt. **A gas cloud on the ridden body** (`BF_TEST_GRENADE_TYPE=Gas BF_TEST_DROP=2.0
+  BF_TEST_VEHICLE_DAMAGE=6.0,500,10 BF_GRENADE_LOG=1`, 240 frames): the cloud at the parked body for 5.5 s from 2.15; health 115.0
+  at the exit (6.00), then "tex poisoned from +4.00 to +5.60 s: 48.8 HP, health 66.2 / 115": nothing while riding, the cloud's
+  share at once after. **A Frag at the parked body** (`BF_TEST_GRENADE_TYPE=Frag BF_TEST_DROP=2.0`, 90 frames): main hurts it 21.0
+  at 1.0 m, the new build has no hit line. **On foot, 0 differing frames** (`tools/capture_diff.py frames`): an sdm_e34 walk (60
+  frames), a Frag at the feet at 20 hit points (90), a Gas grenade at the feet (150), and a hummer's wreck with the body beside it
+  on sdm_e10 (`BF_TEST_VEHICLE_DAMAGE=2.0,500,10`, 100). A unit test (`the_parked_driver_takes_no_damage`, play_vehicles.rs) holds
+  `lose_health`.
+* **Not tried**: bullets (the AI's shots and the turrets') on a ridden body, a liquid, a fall or a trigger's kill on one (all end in
+  `take_hit`/`Hit::on`, whose rule the runs above show); a missile-rack ram (#557's recipe, on its branch); the squad's and a
+  passenger's riders (out of scope: Vehicles 9).
+
 #### Guessed, not done, found
 
 * **Guessed** (every one is invented, above): the pairing of the grav rider's record with the hummer's effects as the blast,
-  and its 25 a second to 8 m; the burn's two effects; the 15 the rider takes on being thrown out; swapping a frame after the
+  and its 25 a second to 8 m; the burn's two effects; swapping a frame after the
   blast; the settling's four constants (`LOW_BAND`, `LOW_CELL`, `FLOOR_RISE`, `MAX_DROP`); the 0.7 m the body is set down beyond
   the wreck's reach (the hull's spots' own `OUT`; the reach itself is measured from the wreck's model); the effect types' names;
   and mp6 as the archive to read the wreck from when no model is loaded.

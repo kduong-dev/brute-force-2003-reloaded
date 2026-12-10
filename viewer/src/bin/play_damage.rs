@@ -698,13 +698,15 @@ impl Hit {
 
     /// The hit reaching `u`: their step (0x125600, by their team), their skill's factor
     /// (0x125747), their modifiers' (0x12573f) and their factor for the damage type
-    /// (FUN_002232d0). The amount.
+    /// (FUN_002232d0). The amount: 0 for the driver parked in a hummer (#649, the demo's own: `vehicles::safe_inside`; the type's
+    /// factor is taken as 0 for it), which the sources that skip a hit of nothing then skip whole.
     pub fn on(&mut self, u: &Player, game: &Game, difficulty: &Difficulty) -> f32 {
         self.step = difficulty.step(u.team);
         self.difficulty = Some(*difficulty);
         self.victim_skill = skills::damage_factor(u);
         self.victim_power = powerups::damage_factor(u, self.damage_type);
-        self.vulnerability = vulnerability(game, u, self.damage_type);
+        // (the driver parked in a hummer takes none, #649: the factor is 0 whatever the type's)
+        self.vulnerability = if super::vehicles::safe_inside(u) { 0.0 } else { vulnerability(game, u, self.damage_type) };
         self.amount()
     }
 

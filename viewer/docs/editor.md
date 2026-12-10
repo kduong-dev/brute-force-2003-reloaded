@@ -223,7 +223,7 @@ about it is from the game's data; the key, the button and the hook are the produ
   stays through a level switch (L) and every F5, and **ends with the editor session**: the front end
   opening switches it off (`end_session`, called from `leave_for_menu`, so `--edit` and `--test` sessions end it too) ("squad invincible: off (the editor session ended)" in
   `BF_TOOLS_LOG`), and nothing outside a test session can switch it on (the key and the hook are gated on
-  `testtools::active`). Out of the editor the flag is never set, and `lose_health` is the old subtraction.
+  `testtools::active`). Out of the editor the flag is never set, and `lose_health` is the plain subtraction, except for the driver parked in a hummer, who loses nothing (#649).
 * **Hook**: `BF_EDITOR_INVINCIBLE=<s>[,on|off][;...]` sets the switch at sim time `s` (the controlled
   character's clock, which edit mode carries on), or flips it with no second word; `0,on` is invincible from
   the start. Forms: the second word may be `on`, `1`, `off`, `0` or `toggle` (any case; nothing flips it); a
