@@ -64,7 +64,9 @@
 //!    **alive and unhurt** (#649, the product owner's decision: the driver takes no damage while inside the hummer, `vehicles::safe_inside`;
 //!    #559's first build hurt it 15 and let the blast do the rest, 40 of Tex's 115). The blast's area, which starts the next frame
 //!    and would reach it at its door, leaves it alone (`EffectSpawn::spares`); every other hit on it counts once it is out.
-//!    **There is no knock-back**: the "throw" is the set-down at the door.
+//!    **There is no knock-back**: the "throw" is the set-down at the door. **Riders** (#561, play_vehicle_riders.rs `all_out`) are put
+//!    out beyond the wreck's reach the same way, after the player, and are not spared the blast (the product owner's call: only the
+//!    driver is safe); with the player riding in another seat the one spared is the AI at the wheel, whose body stays parked beside it.
 //!    Anyone else the wreck's collision overlaps when it is put in is set down beyond its doors too: the body itself when it
 //!    isn't in the ride and every character in `Squad`, which holds the squad's members **and the map's own characters, the enemies
 //!    and the NPCs among them**, each moved the same way (`clear_the_doors`). A character is overlapped where its body's axis, feet to
@@ -693,7 +695,7 @@ fn set_down(m: &mut Player, to: Vec3) {
 }
 
 /// Sets down beyond the wreck's doors every character its collision overlaps, the wreck being put in at `settled` (`wreck`: its
-/// triangles in the world; `Vehicle::out_of_wreck` of hummer `v`): the controlled body (while it isn't parked in a ride) and every
+/// triangles in the world; `Vehicle::out_of_wreck` of hummer `v`): the controlled body (while it isn't in a ride's seat) and every
 /// other character of the world, alive and present: `Squad` holds the squad's members and the map's own characters, the enemies and
 /// the NPCs among them, and each is moved the same way. A character is overlapped where its body (`body_gap`) comes within
 /// `BODY_RADIUS` of one of the triangles: the box round them (`Vehicle::near_wreck`) is only the first test, since all but two door
@@ -701,7 +703,9 @@ fn set_down(m: &mut Player, to: Vec3) {
 /// once it has moved). Run before the wreck's collision is in the arena, so the line from the door to the spot isn't stopped by it.
 /// The characters that stood within the box, each with how near it came and where it went.
 fn clear_the_doors(v: &Vehicle, settled: Mat4, wreck: &[[Vec3; 3]], game: &Game, player: &mut Player, squad: &mut Squad) -> Vec<Near> {
-    let present: Vec<&mut Player> = std::iter::once(player).chain(squad.0.iter_mut()).filter(|m| !m.absent && !m.dead && !vehicles::parks(m)).collect();
+    // (not one in a ride's seat: the driver parked, or a rider, #561, whose seat `vehicle_riders::seat` keeps)
+    let present: Vec<&mut Player> = std::iter::once(player).chain(squad.0.iter_mut())
+        .filter(|m| !m.absent && !m.dead && !super::vehicle_riders::aboard(m)).collect();
     let mut hips: Vec<Vec3> = present.iter().map(|m| m.position).collect();
     let mut found = vec![];
     for (i, m) in present.into_iter().enumerate() {
@@ -731,7 +735,8 @@ fn clear_the_doors(v: &Vehicle, settled: Mat4, wreck: &[[Vec3; 3]], game: &Game,
 ///     this hummer; not a hand-over, a turret or the body's death the same frame), or the ride is still running in this hummer
 ///     (`VehicleControl::riding`: only a guard, for a kill that comes after `control` in the frame, which none does now: #557's crash runs
 ///     before `control`; `control` would put the body out the next frame): spared the blast of step 1 (`EffectSpawn::spares`, #649)
-///     and not hurt otherwise. The body stays where `control` set it down: nothing knocks it back.
+///     and not hurt otherwise. The body stays where `control` set it down: nothing knocks it back. The one spared is the driver, the AI
+///     at the wheel when the player rode in another seat (#561); the riders `control` put out with the player take the blast.
 ///  3. The swap, the frame after the blast (the fireball is drawn with the wreck): the hummer's model despawned, its collision taken out of the arena, its record taken off the scenery's list
 ///     (`Scenery::take_off`) and marked gone (`Arena::set_gone`: what hangs on it goes), the wreck's model spawned where the hummer
 ///     is (`Arena::moving_place`, else where the level puts it) dropped to rest on the floor (`settle`, from the wreck's lowest points as it
@@ -768,10 +773,13 @@ fn wreck(mut commands: Commands, mut states: Query<&mut Wrecks>, mut scenery: Re
             // taken or the body's death the same frame ended it as those, and puts no one out), or the ride still runs in this hummer: only a
             // guard now, for a kill that comes after `control` in the frame (a hit from a hook that runs later; #557's crash runs before
             // `control`, so it is not one), which blasts with the ride not yet ended, and `control` would put the body out next frame; the
-            // body is the parked one either way (`player`)
+            // body is the parked one either way. The one spared is the driver (`VehicleControl::driver`), whoever the player controls: with the
+            // player riding in another seat after a hand-over (#561) the AI at the wheel; the riders, put out by `control` with the player
+            // (play_vehicle_riders.rs `all_out`), are not spared (the product owner's call: only the driver is safe, #649)
             let rider = ctl.ended().is_some_and(|(v, why)| why == End::Wrecked && v.object as u32 == hum.object)
                 || ctl.riding().is_some_and(|v| v.object as u32 == hum.object);
-            spawns.0.push(EffectSpawn { origin, rotation, source: Some(b), owner: killer, spares: rider.then(|| player.who()), ..EffectSpawn::new(explosion_type(), centre) });
+            let spared = if rider { ctl.driver() } else { None };
+            spawns.0.push(EffectSpawn { origin, rotation, source: Some(b), owner: killer, spares: spared, ..EffectSpawn::new(explosion_type(), centre) });
             if log {
                 println!("t {now:.2}: {name} (object {}) is destroyed{}: its blast (h_{:08x}: {BLAST_AMOUNT} EXPLOSION a second for {BLAST_DURATION} s to {BLAST_RANGE} m) starts at {centre:.2}{}",
                          hum.object, killer.map_or(String::new(), |k| format!(" by {}", who_name(k, &game.0))), explosion_type(),
@@ -781,8 +789,13 @@ fn wreck(mut commands: Commands, mut states: Query<&mut Wrecks>, mut scenery: Re
             // has just set down alone, so it takes no hurt of its own either: #559 hurt it 15 here). For a ride still running (the guard
             // above: a kill after `control`, which none is now) the line prints a frame before `control` puts the body out; the body is
             // parked, and safe, until then)
-            if rider && log {
-                println!("t {now:.2}: the player is put out of {name}: health {:.1} of {:.1}, spared its blast", player.health, player.max_health);
+            if let (Some(d), true) = (spared, log) {
+                if d == player.who() {
+                    println!("t {now:.2}: the player is put out of {name}: health {:.1} of {:.1}, spared its blast", player.health, player.max_health);
+                } else if let Some(m) = squad.0.iter().find(|m| m.who() == d) {
+                    println!("t {now:.2}: {} (the AI at the wheel, #561) is spared the blast of {name}: health {:.1} of {:.1}, where his body is parked at {:.2}",
+                             unit_name(m), m.health, m.max_health, m.position + Vec3::Y * GROUND);
+                }
             }
             // (the swap waits for the next frame: `start_effects` makes the blast's effects at the start of that frame's `Update`, so the
             // fireball is drawn with the wreck and not a frame after it)

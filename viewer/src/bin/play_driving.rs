@@ -1299,7 +1299,8 @@ fn controls(pad: &mut Pad, now: f32, keys: &ButtonInput<KeyCode>, pads: &Query<&
     }
 }
 
-/// The frame's driving: the ride's controls to its hummer, which is made drivable at its first push (`Car::new`: its
+/// The frame's driving: the ride's controls to its hummer (the player's at the wheel; with the player riding in a passenger's seat,
+/// #561, the AI driver's, play_vehicle_riders.rs `ai_driver_controls`), which is made drivable at its first push (`Car::new`: its
 /// collision made movable, `Arena::movable`, and what stands inside it taken aboard, `Car::board`; refused, with a warning,
 /// for a hummer whose collision can't move) and woken by any push; each hummer that isn't resting stepped (`Car::advance`)
 /// against the faces round it, and its collision, model and scenery record put where it is (play_moving.rs `move_placed`),
@@ -1337,8 +1338,15 @@ pub(super) fn drive(mut driving: ResMut<Driving>, ctl: Res<VehicleControl>, time
         whole
     });
     let hook = drive_hook(driving.hook.get_or_insert_with(|| parse_drive(&std::env::var("BF_TEST_DRIVE").unwrap_or_default())), now);
-    // what the driver pushes (nothing of it reaches a flooded hummer's dead engine: play_vehicle_liquid.rs `engine`, #650)
-    let pushed = ride.as_ref().map(|v| super::vehicle_liquid::engine(v.object as u32, controls(&mut pad, now, &keys, &pads, hook, script::in_cutscene() || menu.up())));
+    // what the driver pushes (nothing of it reaches a flooded hummer's dead engine: play_vehicle_liquid.rs `engine`, #650): the player's
+    // pad and the hook with the player at the wheel; with the player riding in another seat after a hand-over (#561), what the AI at the
+    // wheel asks (play_vehicle_riders.rs `ai_driver_controls`, #665's hook: for now the handbrake, the hummer held stopped)
+    let at_wheel = vehicles::parks(&player);
+    let pushed = ride.as_ref().map(|v| super::vehicle_liquid::engine(v.object as u32, if at_wheel {
+        controls(&mut pad, now, &keys, &pads, hook, script::in_cutscene() || menu.up())
+    } else {
+        super::vehicle_riders::ai_driver_controls(v)
+    }));
     if let (Some(v), Some(rig), Some(c)) = (&ride, ride.as_ref().and_then(|v| v.rig.clone()), pushed) {
         let object = v.object as u32;
         let known = driving.cars.iter().position(|k| k.object == object);

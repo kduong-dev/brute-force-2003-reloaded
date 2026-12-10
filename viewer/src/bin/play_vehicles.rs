@@ -37,8 +37,11 @@
 //!    until its forget time (`brain::FORGET`, 15 s) runs out, so for that long it may still have it as its
 //!    target, unseen. The squad's leader stays the player: the squad follows the body where it is, and the
 //!    Squad Command menu still takes orders (`script::blocks_orders`: the d-pad's keys 1-4 give the
-//!    menu or, on a tap, a hand-over); a hand-over to a squad member ends the ride (`End::Body`), the
-//!    character left behind drawn again (play.rs `squad_control`).
+//!    menu or, on a tap, a hand-over); a hand-over to a squad member on foot ends the ride (`End::Body`), the
+//!    character left behind drawn again (play.rs `squad_control`). **Riders** (#561, play_vehicle_riders.rs): the mates near
+//!    the hummer get in with the player and ride in its other three seats; a hand-over to one of them keeps the ride going
+//!    with the player in that seat and the driver at the wheel (parked and safe still, the hummer held stopped: #665's hook),
+//!    and every end of the ride gets them out with the player (`vehicle_riders::all_out`).
 //!  - **The view** (play_vehicle_camera.rs, Vehicles 4, #556): a chase camera behind and over the hummer, its
 //!    heading lagging the hummer's, swung by the right stick and the mouse and springing back, kept out of
 //!    walls and out of the hull, blended in from the body's view at the start and back to the body's
@@ -186,6 +189,13 @@ pub fn parks(p: &Player) -> bool {
     PARKED.lock().is_ok_and(|w| *w == Some(p.who()))
 }
 
+/// Who the parked body is (PARKED): the driver of the player's hummer, whoever the player controls now (#561: a hand-over to a rider
+/// leaves him at the wheel, play_vehicle_riders.rs). None while no ride runs. What the AI sees in the driver's seat (play_vehicle_ai.rs
+/// `watch`) and whom a run-over is put down to (play_vehicle_impacts.rs).
+pub fn driver() -> Option<Who> {
+    PARKED.lock().ok().and_then(|w| *w)
+}
+
 /// Whether `p` takes no damage of any kind: it is the driver's parked body (`parks`), inside the hummer. **The product owner's
 /// decision (#649, 2026-12-10); the game has no drivable hummer**, so nothing here is from the game's data. Held where damage
 /// is taken, not at each source: `Hit::on` (every hit's amount is 0, so each source that skips a hit of nothing skips this one),
@@ -200,9 +210,10 @@ pub fn safe_inside(p: &Player) -> bool {
 
 /// Whether the parked body `p` is kept out of the picture: it is hidden (the ride's camera has nothing to show it for) except
 /// while a cutscene's camera is the picture (`cutscene_camera`: `Cutscenes::camera_shown`), where the body stands where it was
-/// left, as everyone else does. The demo's own choice.
+/// left, as everyone else does. A rider (#561, play_vehicle_riders.rs `rides`) is hidden whatever the camera: it sits inside the hull,
+/// not beside it. The demo's own choice.
 pub fn hidden(p: &Player, cutscene_camera: bool) -> bool {
-    parks(p) && !cutscene_camera
+    (parks(p) && !cutscene_camera) || super::vehicle_riders::rides(p)
 }
 
 /// The parked body set (`enter`) or cleared (a ride's end, `leave_map`).
@@ -242,6 +253,8 @@ pub fn leave_map(ctl: &mut VehicleControl) {
     }
     *ctl = VehicleControl::default();
     set_parked(None);
+    // (and its riders, #561)
+    super::vehicle_riders::forget();
     set_listener(None);
     // (and a hand-back's blend still running: play_vehicle_camera.rs)
     super::vehicle_camera::forget();
@@ -718,8 +731,12 @@ pub(super) fn name_of(name: u32) -> String {
 pub(super) struct Session {
     /// the hummer it is in (a copy: where it is now is `Vehicle::place`)
     pub vehicle: Vehicle,
-    /// the body left parked, by its root: a hand-over's new controlled character isn't it (`End::Body`)
+    /// the body left parked, by its root: a hand-over's new controlled character isn't it (`End::Body`, unless it rides in another seat:
+    /// #561, play_vehicle_riders.rs)
     body: Option<Entity>,
+    /// who that body is (`Player::who` as it got in): the driver, at the wheel whoever the player controls since (#561); PARKED until the
+    /// ride is left, and kept here for its last frame (`VehicleControl::driver`)
+    driver: Who,
     /// where the body's feet are parked: where they were when it got in, then where `ride_along` last put them (the log's)
     parked: Vec3,
     /// where the body rides along beside the hummer while it moves (`ride_along`, #555), in the hummer's frame: where its feet were
@@ -766,6 +783,12 @@ impl VehicleControl {
     /// what the sound's leave is told by (play_vehicle_sound.rs, #639).
     pub fn ended(&self) -> Option<(&Vehicle, End)> {
         self.session.as_ref().filter(|s| s.ending).and_then(|s| s.end.map(|e| (&s.vehicle, e)))
+    }
+
+    /// The ride's driver (`Session::driver`), while it runs and in the frame it is left: whom the wreck's blast spares (#649,
+    /// play_vehicle_wreck.rs), whoever the player controls (#561: the player may ride in another seat).
+    pub fn driver(&self) -> Option<Who> {
+        self.session.as_ref().map(|s| s.driver)
     }
 }
 
@@ -850,7 +873,8 @@ pub fn plugin(app: &mut App) {
 /// shuts a door, play_vehicle_sound.rs).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum End {
-    /// the controlled character isn't the body any more (a hand-over to a squad member)
+    /// the controlled character isn't the body any more (a hand-over to a squad member), nor a rider (#561: a hand-over to one keeps
+    /// the ride going)
     Body,
     /// the hummer has left the world (taken out, or fallen under its floor: `Vehicle::gone`)
     Gone,
@@ -897,8 +921,10 @@ fn crowd(squad: &Squad) -> Vec<Vec3> {
 /// The ride's frame: its end first (a ride left last frame finishes now), then the take-overs asked (the prompt's hold, the hook), the
 /// body's controls off while a ride runs (`parks`). No press is read under a pause (the buttons' frame is none then), so nothing ends a
 /// ride while the game's clock is stopped, and none under a cutscene (the cutscene bit is the body's other controls' gate: A is one).
+/// The squad's mates board with the player at a take-over and get out with him at the end (#561, play_vehicle_riders.rs `board`,
+/// `all_out`); the player may ride in a passenger's seat after a hand-over, and A gets everyone out from there too.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::Triggers>>, mut player: ResMut<Player>, squad: Res<Squad>,
+pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::Triggers>>, mut player: ResMut<Player>, mut squad: ResMut<Squad>,
            cutscenes: Res<script::Cutscenes>, mut usables: Option<ResMut<super::usables::Usables>>, mut vis: Query<&mut Visibility>,
            mut noted: Local<Option<(u32, bool)>>) {
     let now = player.sim_time;
@@ -955,8 +981,10 @@ pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::
     }
     // the ride's checks
     if let Some(s) = ctl.session.as_mut() {
+        // (#561: the controlled character in a passenger's seat, after a hand-over to a rider: aboard all the same, so the ride goes on)
+        let rider = super::vehicle_riders::rides(&player);
         let frame = Frame {
-            body_gone: body != s.body,
+            body_gone: body != s.body && !rider,
             gone: s.vehicle.gone(),
             taken: super::turret_control::connected(),
             body_dead: player.dead,
@@ -970,6 +998,9 @@ pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::
                 End::Button if walled => None,
                 End::Button => s.vehicle.exit_among(&crowd(&squad)),
                 End::Wrecked => s.vehicle.exit_wrecked(&crowd(&squad)),
+                // (#561: a rider the player controls sits inside the hull, so it comes out at a door whatever ends the ride; the driver's body
+                // is beside the hummer already)
+                _ if rider => s.vehicle.exit_among(&crowd(&squad)),
                 _ => None,
             };
             // (a flooded hummer's driver is not kept in it, #650: its engine is dead for good, so the press ends the ride where no spot has ground
@@ -986,7 +1017,22 @@ pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::
                     println!("t {now:.2}: {}: A, the hummer is flooded and no spot at either door has ground to come out on, even a steep or far one on the water: \
                               the ride ends and the body stays where it is parked", name_of(s.vehicle.name));
                 }
+                // (#561: a rider with no spot at either door comes out where the driver's body stands, beside the hummer)
+                let exit = exit.or_else(|| rider.then(|| Exit { feet: s.parked, yaw: player.yaw, look: player.cam_yaw, side: Side::Driver, tried: [SPOTS.len(); 2] }));
                 leave(s, exit, &mut player, why, log);
+                // (#561: the riders get out with the player, before the wreck's blast and swap after this system find them in their seats)
+                super::vehicle_riders::all_out(&s.vehicle, why, s.parked, &mut player, &mut squad, log);
+                // (#561: a driver the player handed over from, hidden at the wheel every frame below, is drawn again where his body is parked)
+                if s.driver != player.who() {
+                    if let Some((d, _)) = unit_mut(&mut player, &mut squad, s.driver) {
+                        if let Some(Ok(mut v)) = d.loaded.as_ref().filter(|_| !d.vaporised).map(|l| vis.get_mut(l.root)) {
+                            *v = Visibility::Inherited;
+                        }
+                        if log {
+                            println!("t {now:.2}: {} (the AI at the wheel) gets out where his body is parked, at {:.2}", unit_name(d), s.parked);
+                        }
+                    }
+                }
             }
         }
     }
@@ -994,7 +1040,7 @@ pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::
     let rides: Vec<u32> = usables.as_mut().map(|u| u.take_rides()).unwrap_or_default();
     for name in rides {
         if let Some(v) = usables.as_ref().and_then(|u| u.vehicle(name)).cloned() {
-            enter(&mut ctl, v, &mut player, body, "the use button", log);
+            enter(&mut ctl, v, &mut player, &mut squad, &mut vis, body, "the use button", log);
         }
     }
     if let Some(wanted) = enter_due {
@@ -1004,7 +1050,7 @@ pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::
             None => nearest(list.iter().copied(), player.position),
         };
         match found.cloned() {
-            Some(v) => enter(&mut ctl, v, &mut player, body, "BF_TEST_VEHICLE_ENTER", log),
+            Some(v) => enter(&mut ctl, v, &mut player, &mut squad, &mut vis, body, "BF_TEST_VEHICLE_ENTER", log),
             None => println!("t {now:.2}: BF_TEST_VEHICLE_ENTER: no usable hummer {} on this map: nothing", wanted.map_or("anywhere".to_string(), |n| format!("h_{n:08x}"))),
         }
     }
@@ -1015,17 +1061,23 @@ pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::
     if s.ending {
         return;
     }
-    // the body rides along with the hummer (#555)
-    ride_along(s, &mut player);
-    // the body's camera is an uncontrolled character's: cut every frame, so it is on its full boom when the player comes back to it
+    // the body rides along with the hummer (#555), the driver's wherever the player is (#561: a hand-over to a rider leaves him at the
+    // wheel, an AI character of the squad's list)
+    if let Some((d, _)) = unit_mut(&mut player, &mut squad, s.driver) {
+        ride_along(s, d);
+    }
+    // the body's camera is an uncontrolled character's: cut every frame, so it is on its full boom when the player comes back to it (a
+    // rider's too, #561: its view is the ride's)
     player.rig.cut = true;
     // the body isn't drawn from the ride's first frame (`follow_camera` keeps it hidden after: play.rs), not a frame late, unless a
-    // cutscene's camera is the picture (`hidden`: `follow_camera` has drawn it already)
-    if hidden(&player, cutscenes.camera_shown(now)) {
-        if let Some(Ok(mut v)) = s.body.map(|b| vis.get_mut(b)) {
-            if *v != Visibility::Hidden {
-                *v = Visibility::Hidden;
-            }
+    // cutscene's camera is the picture (`hidden`: `follow_camera` has drawn it already). Whoever the player controls (#561: play.rs
+    // `squad_control` draws the body handed over from, the driver's among them, again; and `follow_camera` draws only the player's, so the
+    // driver's, the player riding in another seat, is drawn here under a cutscene's camera)
+    let cutscene_camera = cutscenes.camera_shown(now);
+    let want = if !cutscene_camera { Some(Visibility::Hidden) } else if s.driver != player.who() { Some(Visibility::Inherited) } else { None };
+    if let (Some(want), Some(Ok(mut v))) = (want, s.body.map(|b| vis.get_mut(b))) {
+        if *v != want {
+            *v = want;
         }
     }
 }
@@ -1034,8 +1086,11 @@ pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::
 /// off (a cutscene, a script's hold, a turret), or the hummer is flooded (#650), destroyed, gone, still rolling (#555) or has no ground
 /// at either door to come out on, on the water if not dry.
 /// Otherwise the body is parked where it stands (hidden and still: `blocks_input`, `follow_camera`, `sight_list` and the rest read
-/// `parks`), the scope left, the use button's hold cleared, and the view started behind the hummer looking along its front.
-fn enter(ctl: &mut VehicleControl, v: Vehicle, player: &mut Player, body: Option<Entity>, how: &str, log: bool) {
+/// `parks`), the scope left, the use button's hold cleared, and the view started behind the hummer looking along its front; and the
+/// squad's mates near the hummer board with it, a friendly NPC for a dead mate's seat (#561, play_vehicle_riders.rs `board`).
+#[allow(clippy::too_many_arguments)]
+fn enter(ctl: &mut VehicleControl, v: Vehicle, player: &mut Player, squad: &mut Squad, vis: &mut Query<&mut Visibility>, body: Option<Entity>, how: &str,
+         log: bool) {
     let now = player.sim_time;
     let why = if ctl.session.is_some() { Some("a ride runs already") }
         else if player.dead { Some("the body is dead") }
@@ -1068,8 +1123,10 @@ fn enter(ctl: &mut VehicleControl, v: Vehicle, player: &mut Player, body: Option
     // (where it rides along, #555: where it stood, if that is within the prompt's reach of the hull, else the door's spot)
     let near = v.approach(place, player.position).1 <= REACH;
     let beside = place.inverse().transform_point3(if near { parked } else { v.exit_anywhere().map_or(parked, |e| e.feet) });
-    ctl.session = Some(Session { vehicle: v, body, parked, beside, turn: player.yaw - heading, carried: place, chase: default(), hud: default(), since: now,
-                                 ending: false, to_body: false, end: None });
+    // (the mates near it get in with the player, #561)
+    super::vehicle_riders::board(&v, player, squad, vis, log);
+    ctl.session = Some(Session { vehicle: v, body, driver: player.who(), parked, beside, turn: player.yaw - heading, carried: place, chase: default(), hud: default(),
+                                 since: now, ending: false, to_body: false, end: None });
 }
 
 /// The parked body rides along with the hummer (#555): each frame the hummer has moved (driven, or by the map editor), the body is put
@@ -1129,13 +1186,16 @@ fn leave(s: &mut Session, exit: Option<Exit>, player: &mut Player, why: End, log
             End::Wrecked => "the hummer was destroyed".to_string(),
             End::Button => "A".to_string(),
         };
+        // (#561: from a passenger's seat, after a hand-over to a rider, not from where the driver's body is parked)
+        let from = super::vehicle_riders::riders().into_iter().find(|&(w, _)| w == player.who())
+            .map_or(format!("{:.2}", s.parked), |(_, seat)| format!("the {} seat", seat.name()));
         let spot = exit.map_or(format!("the body stays where it is parked, at {:.2}", s.parked), |e| {
             // (a spot on the water, #650: how far the surface is over its feet and the liquid's type, where it is in one)
             let wet = world::arena().and_then(|a| a.liquid_at(e.feet.x, e.feet.z, e.feet.y)).map_or(String::new(), |(y, t)| {
                 format!(", on the water: the surface {:.2} m over its feet, liquid type {}", y - e.feet.y, t.kind)
             });
-            format!("the body comes out on the {} side at {:.2} facing {:.1} degrees ({} spots tried on the driver's side, {} on the passenger's), from {:.2}{wet}",
-                    e.side.name(), e.feet, e.yaw.to_degrees(), e.tried[0], e.tried[1], s.parked)
+            format!("the body comes out on the {} side at {:.2} facing {:.1} degrees ({} spots tried on the driver's side, {} on the passenger's), from {from}{wet}",
+                    e.side.name(), e.feet, e.yaw.to_degrees(), e.tried[0], e.tried[1])
         });
         println!("t {now:.2}: the player leaves {} (h_{:08x}) after {:.2} s: {how}; {spot}; health {:.1} of {:.1}, weapon {}", name_of(s.vehicle.name), s.vehicle.name,
                  now - s.since, player.health, player.max_health, player.weapon);

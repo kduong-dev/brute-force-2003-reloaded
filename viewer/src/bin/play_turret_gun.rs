@@ -754,7 +754,7 @@ pub(super) fn fire_frames(g: &mut GunState, def: &WeaponDef, mode: Mode, aim: Op
                 let shot = Shot { weapon: def.name, origin, dir, dist: def.range, hit: false, speed: def.bullet_speed, flight: def.flight_effect,
                                   hit_fx: def.hit_effect, damage: [def.damage_min, def.damage], damage_type: def.damage_type, ammo: def.ammo_type,
                                   decal: def.decal, normal: -dir, breakable: None, struck_pose: None, falloff: def.shots.falloff, range: def.range, bolt: true,
-                                  body: false, pass: false, scoped: false };
+                                  body: false, pass: false, scoped: false, past_ride: false };
                 // (the turret's bolt: its shooter the turret, the body standing in for it when a player
                 // runs it, #492)
                 let by = Launcher { owner: mode.owner, team: t.team as u8, human: mode.human, turret: true, skill: 1.0, power: 1.0 };
@@ -826,7 +826,7 @@ fn ray_shot(def: &WeaponDef, origin: Vec3, dir: Vec3, tracer: bool) -> Shot {
     Shot { weapon: def.name, origin, dir, dist: def.range, hit: false, speed: INSTANT_SHOT, flight: if tracer { def.flight_effect } else { 0 },
            hit_fx: def.hit_effect, damage: [def.damage_min, def.damage], damage_type: def.damage_type, ammo: def.ammo_type, decal: def.decal,
            normal: -dir, breakable: None, struck_pose: None, falloff: def.shots.falloff, range: def.range, bolt: false, body: false, pass: false,
-           scoped: false }
+           scoped: false, past_ride: false }
 }
 
 /// The muzzle effect type `kind`'s ALE effects and light started once on `on` (the gun part the

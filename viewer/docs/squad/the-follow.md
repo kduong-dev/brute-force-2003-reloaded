@@ -77,6 +77,9 @@
   order and only dives); any member a hull at 3 m/s or more will reach within a second dives out of its path, the grenade's dive,
   the way tested by the feelers as GOAL_DIVE tests its tries (across the path when its own side is walled and it is in the hull's
   sweep, else none), and runs on to its spot until the dive can start (not while it gets up from a kneel, dodges or is in the air).
+  **In a hummer's seat** (#561, invented: [riding.md](riding.md)) the follow lets a member go (its route dropped, its cover point
+  given up: "no longer follows" in `BF_FOLLOW_LOG`) and takes it back once it is out; a mate who stays out follows the player's
+  body beside the hummer as before.
   Standing a while, Flint, Hawk and Tex kneel (stand2crouch -> rp_crouch_idle, crouch2stand to move on), Brutus stays on his feet.
   Stand Ground and Move To hold or go elsewhere (**Squad commands**, below, #318). **The routes**
   (#335, play_routes.rs, [nav.md](../nav/squad-on-routes.md) "The squad on routes") never chase straight, so the squad

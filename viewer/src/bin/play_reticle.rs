@@ -714,8 +714,8 @@ pub(super) fn update_reticle(player: Res<Player>, squad: Res<Squad>, game: Res<G
     let ray = view.through(centre).normalize();
     // (aboard a hummer, with its view the picture, the ray passes the hummer: the demo's own rule, no footage of an order from one. Only
     // while the controlled character is the body parked in it: a hand-over's first frames and a ride's blend in have the body's, or
-    // another's, camera)
-    let own = if vehicles::parks(&player) { super::vehicle_camera::ridden_objects(&ride) } else { &[] };
+    // another's, camera; in a passenger's seat too, #561)
+    let own = if super::vehicle_riders::aboard(&player) { super::vehicle_camera::ridden_objects(&ride) } else { &[] };
     let under = under_ray(view.at, ray, range, &squad, own);
     // its point's depth (+0xb8: what it meets, else the full range's end)
     reticle.point = view.at + ray * under.map_or(range, |(t, _)| t);

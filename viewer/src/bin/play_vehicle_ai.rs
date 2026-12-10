@@ -28,8 +28,11 @@
 //!   at a barrel's (play_scenery.rs `hit_scenery`: the roll x the shooter's factors x the falloff, then the hummer's own factor for the
 //!   damage type, FUN_002232d0), and the driver takes nothing (#649, `vehicles::safe_inside`). The body parked beside the hummer is met
 //!   by no shot, bolt or missile on the way (play.rs's AI shots, play_bolts.rs `units_met`, play_missile.rs `tick` and its launch's
-//!   target): it is in the hummer. A rider who isn't safe (the product owner's call for #561's squad riders) would be a seat of its own,
-//!   seen as this one is; nothing below takes the driver for the only one who can be.
+//!   target): it is in the hummer. **The riders** (#561, play_vehicle_riders.rs: the mates who board with the player, in the front
+//!   passenger's seat and the two in the back) are seats of their own, seen as his is (`seat_points`, `seat_of`, `passes`), and are not
+//!   safe (the product owner's call: only the driver is, #649): unlike his, the AI's shots aimed at a rider pass the hummer and its cargo
+//!   (`shot_passes`: an instant ray, play.rs `step_player`; a bolt's sweeps, play_bolts.rs `Shot::past_ride`), so they meet the rider's
+//!   body in its seat (play.rs's AI shots, `ray_body`).
 //! * **The engine is heard** (`watch`): while the ride's hummer moves, the driver posts EVT_SOUND_QUIET_UNIDENTIFIED (52), the
 //!   movement noise (FUN_0001aeb0's event, every 0.5 s as its timer), from his seat, at a radius that grows with the speed
 //!   (`ENGINE_BASE`, `ENGINE_PER_SPEED`: play_hearing.rs `engine`); the hearing rule (FUN_0004d230) takes it to the hostile brains,
@@ -55,8 +58,8 @@
 //!
 //! **Where it runs.** One system, `watch`, in the ride's schedule (`VehicleUpdate`, play_vehicles.rs), after the impacts' `run_over`
 //! and before the view (`place_view`): the hummers are where this frame's drive has put them. What it decides is read in the next
-//! frame's `Update` (the seat by the sight list, the dive by the step, the step aside by the follow, the noise by the hearing's
-//! delivery), when the hummers are still where it saw them. It keeps the seat and the steps aside in statics (`SEAT`, `ASIDE`), as
+//! frame's `Update` (the seats by the sight list, the dive by the step, the step aside by the follow, the noise by the hearing's
+//! delivery), when the hummers are still where it saw them. It keeps the seats and the steps aside in statics (`SEATS`, `ASIDE`), as
 //! play_vehicles.rs keeps `PARKED`, so that the `Update` chain reads them without this module's resource and no schedule's order moves;
 //! a map's end clears them and starts the resource over (`leave_map`, on `OnExit(Playing)`).
 //!
@@ -69,6 +72,7 @@
 use std::sync::Mutex;
 
 use super::driving::Driving;
+use super::vehicle_riders::{self, Seat};
 use super::vehicles::{self, VehicleControl, VehicleUpdate};
 use super::*;
 
@@ -77,10 +81,23 @@ use super::*;
 /// hips `SEAT_HIPS` m and his head `SEAT_HEAD` m over the model's origin (the ground between the wheels) and his feet on the cab's floor
 /// `SEAT_FLOOR` m up. **Invented**: the model has no seat; a man seated in a cab whose roof is 2.27 m up (sdm_e10's hull), his head
 /// node (`brain::ray_point`'s point on foot) under the roof.
+/// The front passenger's seat (#561, play_vehicle_riders.rs `Seat::Front`) is the driver's mirrored across the hull's middle line: as far
+/// to the right (local +x) at the same heights and along the hummer. **Invented** as his.
 const SEAT_SIDE: f32 = 0.5;
 const SEAT_HIPS: f32 = 1.15;
 const SEAT_HEAD: f32 = 1.8;
 const SEAT_FLOOR: f32 = 0.7;
+/// Where the two riders in the back sit (#561, play_vehicle_riders.rs `Seat::BackLeft` and `Seat::BackRight`), in the model's frame: on
+/// the bed's floor, the flat panel `BED_FLOOR` m over the model's origin (geoset h_0e40a851's quad facing up, x -0.67..0.66 and z
+/// 0.82..2.67: `bf_level` with BF_PART_DUMP=f624d98a BF_PART_VERTS=1; sdm_m03's barrel stands on it, 1.33 up in its hummer's frame,
+/// docs/play/vehicles.md "Cargo"), `BED_SIDE` either side of the hull's middle line, at the panel's middle along the hummer (`BED_Z`, the
+/// back, +z). **Invented**: the model has no seat; seated on the floor, a man's hips `BED_HIPS` and his head `BED_HEAD` over it, his head
+/// over the bed's sides and the cab's roof line (2.27 m).
+const BED_FLOOR: f32 = 1.33;
+const BED_Z: f32 = 1.75;
+const BED_SIDE: f32 = 0.4;
+const BED_HIPS: f32 = 0.45;
+const BED_HEAD: f32 = 1.1;
 /// How near (m) the seat's head or hips a ray's end must be for the ray to be taken for one to the driver (`SeatPoints::ends`): the
 /// rays to him end on those two points (the sight ray at `Seen::head`, play_brain.rs `line_of_sight`; the muzzle's corridors at
 /// `Seen::head` and `Seen::hips`, `corridor`; the cover's flank test at the head, `Sensor::sees_at`), or play_vary.rs `LINE_MORE` past
@@ -145,20 +162,20 @@ const ON_LINE: f32 = 0.1;
 /// rays from 0.5 m behind the hips reach 6 m ahead of them, past where Tex's dive puts him down: the dive's whole way is felt.
 const DIVE_FEEL: f32 = 3.5 + 3.0;
 
-/// The driver's seat as the AI sees it while a ride runs (`watch`), else None: see `Seat`.
-static SEAT: Mutex<Option<Seat>> = Mutex::new(None);
+/// The seats as the AI sees them while a ride runs (`watch`), else None: see `Seats`.
+static SEATS: Mutex<Option<Seats>> = Mutex::new(None);
 /// The spots the friends in a hummer's way step aside to, this frame (`watch`), by who they are: read by play.rs `squad_ai` (`aside`).
 static ASIDE: Mutex<Vec<(Who, Vec3)>> = Mutex::new(Vec::new());
 
-/// The driver in the player's hummer as the AI sees him (`SEAT`).
+/// Who sits in the player's hummer as the AI sees them (`SEATS`).
 #[derive(Clone, Debug)]
-struct Seat {
-    /// who he is: the body parked in the ride (play_vehicles.rs `parks`)
-    who: Who,
-    /// where he is seen (`SeatPoints`): a ray that ends at his head or hips is one to him (`SeatPoints::ends`)
-    points: SeatPoints,
-    /// the placed objects a ray to him leaves out: the hummer's and what stood inside its hull at the ride's start (play_vehicle_camera.rs
-    /// `own_objects`, the cargo play_driving.rs carries)
+struct Seats {
+    /// who sits where, and where each is seen (`SeatPoints`: a ray that ends at one's head or hips is one to it, `SeatPoints::ends`): the
+    /// driver first (the body parked in the ride, play_vehicles.rs `driver`), then the riders in the order they boarded (#561,
+    /// play_vehicle_riders.rs `riders`)
+    list: Vec<(Who, Seat, SeatPoints)>,
+    /// the placed objects a ray to any of them leaves out: the hummer's and what stood inside its hull at the ride's start
+    /// (play_vehicle_camera.rs `own_objects`, the cargo play_driving.rs carries)
     own: Vec<u32>,
 }
 
@@ -180,31 +197,63 @@ impl SeatPoints {
     }
 }
 
-/// The seat's points of a hummer placed at `place` (its model's frame to the world, `Vehicle::place`) with hull `lo..hi` and its doors'
-/// centre at `door_z` along it (`SEAT_SIDE`, `SEAT_HIPS`, `SEAT_HEAD`, `SEAT_FLOOR`).
-fn seat_points(place: Mat4, lo: Vec3, hi: Vec3, door_z: f32) -> SeatPoints {
+/// The points of `seat` in a hummer placed at `place` (its model's frame to the world, `Vehicle::place`) with hull `lo..hi` and its doors'
+/// centre at `door_z` along it: the driver's and the front passenger's at the doors, `SEAT_SIDE` of the way from the middle line to their
+/// side (`SEAT_HIPS`, `SEAT_HEAD`, `SEAT_FLOOR`), the back's on the bed's floor (`BED_SIDE`, `BED_Z`, `BED_FLOOR`, `BED_HIPS`, `BED_HEAD`).
+/// Where the AI sees each one sitting, and where play_vehicle_riders.rs puts a rider's feet (#561).
+pub(super) fn seat_points(seat: Seat, place: Mat4, lo: Vec3, hi: Vec3, door_z: f32) -> SeatPoints {
     let middle = (lo.x + hi.x) * 0.5;
-    let x = middle + (lo.x - middle) * SEAT_SIDE;
-    let at = |y: f32| place.transform_point3(Vec3::new(x, y, door_z));
-    SeatPoints { hips: at(SEAT_HIPS), head: at(SEAT_HEAD), feet: at(SEAT_FLOOR) }
+    let cab = (SEAT_FLOOR, SEAT_HIPS, SEAT_HEAD);
+    let bed = (BED_FLOOR, BED_FLOOR + BED_HIPS, BED_FLOOR + BED_HEAD);
+    let (x, z, (floor, hips, head)) = match seat {
+        Seat::Driver => (middle + (lo.x - middle) * SEAT_SIDE, door_z, cab),
+        Seat::Front => (middle + (hi.x - middle) * SEAT_SIDE, door_z, cab),
+        Seat::BackLeft => (middle - BED_SIDE, BED_Z, bed),
+        Seat::BackRight => (middle + BED_SIDE, BED_Z, bed),
+    };
+    let at = |y: f32| place.transform_point3(Vec3::new(x, y, z));
+    SeatPoints { hips: at(hips), head: at(head), feet: at(floor) }
 }
 
-/// Where the AI sees `u`, if `u` is the driver of the player's hummer (the body parked in the ride, play_vehicles.rs `parks`, whose
-/// seat `watch` has placed): his seat's points. None for anyone else, and for the parked body before the ride's first `watch`.
+/// Where the AI sees `u`, if `u` sits in the player's hummer (play_vehicle_riders.rs `aboard`: the driver, the body parked in the ride,
+/// or a rider, #561), whose seats `watch` has placed: its seat's points. None for anyone else, and for one aboard before the ride's first
+/// `watch`.
 pub(super) fn seat_of(u: &Player) -> Option<SeatPoints> {
-    if !vehicles::parks(u) {
+    if !vehicle_riders::aboard(u) {
         return None;
     }
-    SEAT.lock().ok()?.as_ref().filter(|s| s.who == u.who()).map(|s| s.points)
+    let who = u.who();
+    SEATS.lock().ok()?.as_ref()?.list.iter().find(|s| s.0 == who).map(|s| s.2)
 }
 
-/// The placed objects a sight ray or a muzzle corridor between `a` and `b` passes (`clear_past`): the driver's hummer and its cargo when
-/// the ray is one to him (`SeatPoints::ends`: an end at his head or his hips; the game's pair ray leaves the objects of its ends out,
-/// FUN_0004cfd0), else None. play_brain.rs `world_clear` asks it of every ray.
+/// The placed objects a sight ray or a muzzle corridor between `a` and `b` passes (`clear_past`): the ride's hummer and its cargo when
+/// the ray is one to someone in it (`SeatPoints::ends`: an end at the head or the hips of the driver or a rider; the game's pair ray
+/// leaves the objects of its ends out, FUN_0004cfd0), else None. play_brain.rs `world_clear` asks it of every ray.
 pub(super) fn passes(a: Vec3, b: Vec3) -> Option<Vec<u32>> {
-    let seat = SEAT.lock().ok()?;
-    let s = seat.as_ref()?;
-    s.points.ends(a, b).then(|| s.own.clone())
+    let seats = SEATS.lock().ok()?;
+    let s = seats.as_ref()?;
+    s.list.iter().any(|(_, _, p)| p.ends(a, b)).then(|| s.own.clone())
+}
+
+/// The placed objects an AI's shot aimed at `aim` (the target's hips before the accuracy's miss, `Player::ai_hips`) passes (#561): the
+/// ride's hummer and its cargo when `aim` is a rider's hips or head (`SeatPoints::ends`), so the shot meets the rider's body in its seat
+/// (the product owner's call: the riders are not safe from fire); None for any other aim, the driver's among them, whose shots meet the
+/// hull (#558: only the driver is safe, #649). **The demo's own**: the hummer is open.
+pub(super) fn shot_passes(aim: Vec3) -> Option<Vec<u32>> {
+    let seats = SEATS.lock().ok()?;
+    let s = seats.as_ref()?;
+    at_a_rider(&s.list, aim).then(|| s.own.clone())
+}
+
+/// Whether `aim` is a rider's hips or head among the seats `list` (`shot_passes`; `SeatPoints::ends`): not the driver's.
+fn at_a_rider(list: &[(Who, Seat, SeatPoints)], aim: Vec3) -> bool {
+    list.iter().any(|(_, seat, p)| *seat != Seat::Driver && p.ends(aim, aim))
+}
+
+/// The placed objects a shot aimed at a rider passes (`shot_passes`) while a ride runs, none on foot: what the sweeps of a bolt fired at a
+/// rider leave out (play_bolts.rs, `Shot::past_ride`), the ride's hummer and its cargo as they are when it sweeps.
+pub(super) fn ride_objects() -> Vec<u32> {
+    SEATS.lock().ok().and_then(|s| s.as_ref().map(|s| s.own.clone())).unwrap_or_default()
 }
 
 /// Whether the sight line from `from` to `to` is clear with the placed objects `own` left out (`Arena::ray_shot_past`): play_roller.rs
@@ -239,10 +288,10 @@ fn engine_runs(speed: f32, flooded: bool) -> bool {
     !flooded && speed >= ENGINE_MOVING
 }
 
-/// The seat set (a ride's frame) or cleared.
-fn set_seat(seat: Option<Seat>) {
-    if let Ok(mut s) = SEAT.lock() {
-        *s = seat;
+/// The seats set (a ride's frame) or cleared.
+fn set_seats(seats: Option<Seats>) {
+    if let Ok(mut s) = SEATS.lock() {
+        *s = seats;
     }
 }
 
@@ -256,12 +305,12 @@ fn set_aside(spots: Vec<(Who, Vec3)>) {
 }
 
 /// Leaving the map (`OnExit(Playing)`, where play.rs `end_play` runs: a level's end, a restart, a quit, the test tools' level switch):
-/// nothing of this map's goes on into the next one, neither the seat nor a step aside (`SEAT`, `ASIDE`) nor what `watch` keeps
+/// nothing of this map's goes on into the next one, neither the seats nor a step aside (`SEATS`, `ASIDE`) nor what `watch` keeps
 /// (`VehicleAi`: a ride's hummer and objects, the engine's timer, the asks and the steps, whose spots the next map's first frame would
 /// hold, logging the end of a ride it never had). A system of its own, as play_vehicle_horn.rs's `leave_map`.
 fn leave_map(mut ai: ResMut<VehicleAi>) {
     *ai = VehicleAi::default();
-    set_seat(None);
+    set_seats(None);
     set_aside(vec![]);
 }
 
@@ -362,12 +411,12 @@ fn threat(hull: &HullBox, hull_at: impl Fn(Vec3) -> Vec3, feet: Vec3) -> Option<
     Some(Threat { time: enter.max(0.0), speed, out, span, off: (s * side).max(0.0) })
 }
 
-/// Whether `m` gets out of a hummer's way (see the module notes): an AI character alive and in the world, not the body parked in the ride,
-/// not a test map dummy (an NPC not set to fight, as the grenade's dive leaves them, play_grenade.rs) nor a frozen one, and not held by a
-/// script, a scripted walk or a test hook.
+/// Whether `m` gets out of a hummer's way (see the module notes): an AI character alive and in the world, not the body parked in the ride
+/// nor a rider in its seat (#561: play_vehicle_riders.rs `aboard`), not a test map dummy (an NPC not set to fight, as the grenade's dive
+/// leaves them, play_grenade.rs) nor a frozen one, and not held by a script, a scripted walk or a test hook.
 fn reacts(m: &Player) -> bool {
     !m.dead && !m.absent && !m.controlled && !m.stand_in && !m.held && m.script_walk.is_empty() && !m.test_hold && !m.held_in_place
-        && !m.enemy.frozen && m.npc.is_none_or(|n| n.fight) && !vehicles::parks(m)
+        && !m.enemy.frozen && m.npc.is_none_or(|n| n.fight) && !vehicle_riders::aboard(m)
 }
 
 /// Whether a body can stand with its feet at `feet` (`Arena::clear`, an AI's body: the hinters hold it).
@@ -453,8 +502,8 @@ pub fn plugin(app: &mut App) {
 }
 
 /// The frame's look at the hummers, after this frame's drive and impacts (see the module notes):
-/// * the seat: while the player rides (the ride's hummer, its body parked), the driver's seat where the hummer is now (`seat_points`)
-///   and what a ray to him passes, for the next frame's sight list; cleared on foot;
+/// * the seats: while a ride runs (the ride's hummer, its driver's body parked), the driver's seat and each rider's (#561) where the
+///   hummer is now (`seat_points`) and what a ray to them passes, for the next frame's sight list; cleared on foot;
 /// * the engine: while the ride's hummer moves at `ENGINE_MOVING` or more and hasn't flooded (`engine_runs`), its timer counted down,
 ///   and each time it runs out the driver posts the noise at `engine_radius` of the speed, from the seat (play_hearing.rs `engine`,
 ///   delivered in the next frame's `update_player`);
@@ -467,16 +516,17 @@ pub fn plugin(app: &mut App) {
 ///   already (the far side kept once taken), else none; its spot held once the hull no longer comes at it, or comes on so fast that a
 ///   dive is asked, until the friend is within `LANE_STOP` of it, is in its dive or stops reacting, for at most `STEP_AHEAD` s.
 ///   Nothing of the way under a pause (the frame's time is none) or a cutscene.
-///   BF_VEHICLE_LOG logs the seat as it is set and cleared, each noise, and each dive and step aside as it starts.
+///   BF_VEHICLE_LOG logs each seat as it is taken and given up, each noise, and each dive and step aside as it starts.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn watch(mut ai: ResMut<VehicleAi>, driving: Res<Driving>, ctl: Res<VehicleControl>, time: Res<Time>, mut player: ResMut<Player>,
                     mut squad: ResMut<Squad>, game: Res<GameData>) {
     let (now, dt, log) = (player.sim_time, frame_dt(&time), std::env::var("BF_VEHICLE_LOG").is_ok());
-    // the seat
-    let ride = ctl.riding().filter(|_| vehicles::parks(&player)).cloned();
+    // the seats: the driver's (the body parked, whoever the player controls: #561) and the riders'
+    let ride = ctl.riding().cloned().zip(vehicles::driver());
+    let was: Vec<(Who, Seat)> = SEATS.lock().ok().and_then(|s| s.as_ref().map(|s| s.list.iter().map(|x| (x.0, x.1)).collect())).unwrap_or_default();
     let mut seat = None;
     match &ride {
-        Some(v) => {
+        Some((v, driver)) => {
             let object = v.object as u32;
             if ai.ride.as_ref().is_none_or(|r| r.0 != object) {
                 ai.ride = Some((object, super::vehicle_camera::own_objects(v)));
@@ -484,20 +534,32 @@ pub(super) fn watch(mut ai: ResMut<VehicleAi>, driving: Res<Driving>, ctl: Res<V
             }
             let own = ai.ride.as_ref().map_or_else(Vec::new, |r| r.1.clone());
             let place = v.place();
-            let points = seat_points(place, v.hull.lo, v.hull.hi, v.door_z);
-            let first = SEAT.lock().is_ok_and(|s| s.is_none());
-            if log && first {
-                println!("t {now:.2}: the AI sees {} in {}'s seat: hips at {:.2}, head at {:.2}; its rays to him pass objects {own:?} (#558)",
-                         who_name(player.who(), &game.0), vehicles::name_of(v.name), points.hips, points.head);
+            let at = |s: Seat| seat_points(s, place, v.hull.lo, v.hull.hi, v.door_z);
+            let points = at(Seat::Driver);
+            let list: Vec<(Who, Seat, SeatPoints)> = std::iter::once((*driver, Seat::Driver, points))
+                .chain(vehicle_riders::riders().into_iter().map(|(w, s)| (w, s, at(s)))).collect();
+            if log {
+                for (w, s, p) in list.iter().filter(|x| !was.contains(&(x.0, x.1))) {
+                    println!("t {now:.2}: the AI sees {} in {}'s {} seat: hips at {:.2}, head at {:.2}; its rays to them pass objects {own:?} (#558{})",
+                             who_name(*w, &game.0), vehicles::name_of(v.name), s.name(), p.hips, p.head,
+                             if *s == Seat::Driver { "" } else { "; a rider, and the shots aimed at it pass them too: #561" });
+                }
+            }
+            for (w, _) in was.iter().filter(|x| !list.iter().any(|y| (y.0, y.1) == **x)) {
+                if log {
+                    println!("t {now:.2}: {} is out of the hummer's seat: the AI sees them where they stand (#558, #561)", who_name(*w, &game.0));
+                }
             }
             seat = Some(points);
-            set_seat(Some(Seat { who: player.who(), points, own }));
+            set_seats(Some(Seats { list, own }));
         }
         None => {
             if ai.ride.take().is_some() && log {
-                println!("t {now:.2}: {} is out of the hummer: the AI sees him where he stands (#558)", who_name(player.who(), &game.0));
+                for (w, _) in &was {
+                    println!("t {now:.2}: {} is out of the hummer: the AI sees them where they stand (#558, #561)", who_name(*w, &game.0));
+                }
             }
-            set_seat(None);
+            set_seats(None);
         }
     }
     if dt <= 0.0 || script::in_cutscene() {
@@ -507,7 +569,7 @@ pub(super) fn watch(mut ai: ResMut<VehicleAi>, driving: Res<Driving>, ctl: Res<V
         return;
     }
     // the engine
-    if let (Some(v), Some(points)) = (&ride, seat) {
+    if let (Some((v, _)), Some(points)) = (&ride, seat) {
         let speed = driving.cars().iter().find(|c| c.object == v.object as u32).map_or(0.0, |c| c.velocity().length());
         if engine_runs(speed, super::vehicle_liquid::flooded(v.object as u32)) {
             ai.engine = (ai.engine - dt).max(0.0);
@@ -724,7 +786,7 @@ mod tests {
     #[test]
     fn the_seat_is_inside_the_hull_on_the_drivers_side() {
         let (place, door_z) = e10_place();
-        let points = seat_points(place, LO, HI, door_z);
+        let points = seat_points(Seat::Driver, place, LO, HI, door_z);
         for p in [points.hips, points.head, points.feet] {
             assert!(in_hull(place, p), "{p}");
             let l = place.inverse().transform_point3(p);
@@ -735,13 +797,59 @@ mod tests {
         assert!(points.hips.abs_diff_eq(Vec3::new(20.2 + 0.8575, 16.93 + SEAT_HIPS, -23.0 - door_z), 1e-4), "{}", points.hips);
     }
 
+    /// #561: the front passenger sits as the driver does, mirrored to the hull's right (the model's +x); the two in the back sit on the
+    /// bed's floor behind the cab, either side of the middle line, their heads over the cab's roof line (the hull's top); the feet and the
+    /// hips of every seat are inside the hull's box, the head over the hips over the feet.
+    #[test]
+    fn the_riders_sit_inside_the_hull() {
+        let (place, door_z) = e10_place();
+        let local = |p: Vec3| place.inverse().transform_point3(p);
+        let driver = seat_points(Seat::Driver, place, LO, HI, door_z);
+        let front = seat_points(Seat::Front, place, LO, HI, door_z);
+        let middle = (LO.x + HI.x) * 0.5;
+        let (d, f) = (local(driver.hips), local(front.hips));
+        assert!((d.x - middle + (f.x - middle)).abs() < 1e-4 && (d.y - f.y).abs() < 1e-4 && (d.z - f.z).abs() < 1e-4, "{d} {f}");
+        assert!(f.x > middle && in_hull(place, front.head));
+        for seat in [Seat::Front, Seat::BackLeft, Seat::BackRight] {
+            let p = seat_points(seat, place, LO, HI, door_z);
+            for q in [p.hips, p.feet] {
+                assert!(in_hull(place, q), "{seat:?} {q}");
+            }
+            assert!(p.head.y > p.hips.y && p.hips.y > p.feet.y);
+        }
+        for seat in [Seat::BackLeft, Seat::BackRight] {
+            let head = local(seat_points(seat, place, LO, HI, door_z).head);
+            assert!(head.y > HI.y && head.z < HI.z, "{seat:?} {head}");
+        }
+        for (seat, side) in [(Seat::BackLeft, -1.0), (Seat::BackRight, 1.0)] {
+            let feet = local(seat_points(seat, place, LO, HI, door_z).feet);
+            // (on the bed's floor panel: x -0.67..0.66, z 0.82..2.67, 1.33 up)
+            assert!((feet.y - BED_FLOOR).abs() < 1e-4 && feet.z > 0.82 && feet.z < 2.67 && feet.x.abs() < 0.66, "{seat:?} {feet}");
+            assert!((feet.x - middle) * side > 0.0, "{seat:?} {feet}");
+        }
+    }
+
+    /// #561: a shot aimed at a rider's hips or head is one that passes the hummer (the riders are not safe); one aimed at the driver's,
+    /// or a little off a rider's, isn't.
+    #[test]
+    fn a_shot_at_a_rider_passes_the_hummer() {
+        let (place, door_z) = e10_place();
+        let at = |s: Seat| seat_points(s, place, LO, HI, door_z);
+        let list = vec![(Who::Squad(3), Seat::Driver, at(Seat::Driver)), (Who::Squad(0), Seat::Front, at(Seat::Front)),
+                        (Who::Squad(1), Seat::BackRight, at(Seat::BackRight))];
+        assert!(at_a_rider(&list, at(Seat::Front).hips) && at_a_rider(&list, at(Seat::BackRight).head));
+        assert!(!at_a_rider(&list, at(Seat::Driver).hips), "the driver's: the hull shields him");
+        assert!(!at_a_rider(&list, at(Seat::Front).hips + Vec3::Y * (SEAT_END + 0.05)));
+        assert!(!at_a_rider(&list, at(Seat::BackLeft).hips), "an empty seat");
+    }
+
     /// #558: a ray is one to the driver when an end is at his head or his hips, either way round: the sight ray, the muzzle's corridors
     /// and the cover's flank test end there, ATTACK_VARY's line `LINE_MORE` past the hips; a ray that ends a little further off, or at
     /// his feet, which no ray to him ends at, isn't.
     #[test]
     fn a_ray_to_the_seat_is_one_to_the_driver() {
         let (place, door_z) = e10_place();
-        let points = seat_points(place, LO, HI, door_z);
+        let points = seat_points(Seat::Driver, place, LO, HI, door_z);
         let shooter = Vec3::new(35.0, 18.4, -9.0);
         assert!(points.ends(shooter, points.head) && points.ends(points.head, shooter));
         assert!(points.ends(shooter, points.hips));
@@ -758,7 +866,7 @@ mod tests {
     #[test]
     fn a_muzzle_over_the_bonnet_is_no_ray_to_the_driver() {
         let (place, door_z) = e10_place();
-        let points = seat_points(place, LO, HI, door_z);
+        let points = seat_points(Seat::Driver, place, LO, HI, door_z);
         let at = |x: f32, y: f32, z: f32| place.transform_point3(Vec3::new(x, y, z));
         // (the model's -z is its front: the bonnet runs back from the nose at LO.z; +x is the passenger's side)
         let muzzle = at(1.2, 1.4, -2.3);
@@ -834,7 +942,7 @@ mod tests {
         let spot = Vec3::new(0.0, -500.0, 3.0);
         let points = SeatPoints { hips: Vec3::new(0.0, -500.0, 0.0), head: Vec3::new(0.0, -499.35, 0.0), feet: Vec3::new(0.0, -500.45, 0.0) };
         app.insert_resource(VehicleAi { ride: Some((82, vec![82])), engine: 0.25, asked: vec![(82, who, false)], steps: vec![(who, spot, 1.0)] });
-        set_seat(Some(Seat { who, points, own: vec![82] }));
+        set_seats(Some(Seats { list: vec![(who, Seat::Driver, points)], own: vec![82] }));
         set_aside(vec![(who, spot)]);
         app.update();
         assert!(app.world().resource::<VehicleAi>().ride.is_some(), "kept while the map is played");

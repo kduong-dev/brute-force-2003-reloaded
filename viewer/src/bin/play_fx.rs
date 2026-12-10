@@ -1278,11 +1278,18 @@ fn spawn_fx(
         let game_rule = flesh == SHRIKE;
         // (killed by a liquid's hit this frame: `burn` bleeds)
         let mut burned = false;
+        // (#561, the demo's own, the game having no riders: a rider in a vehicle's seat leaves no blood decal and no death splash, its
+        // blood and splats would land on the hull round it or on the ground under the hummer and hang there once it drove on, a decal not
+        // moving with the hummer (the first build's back left a red smear on the hummer's tail, sdm_e10); its hit effects and sounds
+        // play. One dead in its seat is set down at a door after this system (play_vehicle_riders.rs `seat`), its pool laid there later)
+        let riding = super::vehicle_riders::aboard(u);
         for b in std::mem::take(&mut u.blood) {
             // a liquid's hit (play.rs `burn`): FUN_00124a70's decals alone, on any flesh
             if b.burn {
                 burned |= b.hp_left <= 0.0;
-                game_decals(&mut commands, &mut state, &fx, &mut materials, &game.0, u, &b, b.at, [hit_decals, pool_decals]);
+                if !riding {
+                    game_decals(&mut commands, &mut state, &fx, &mut materials, &game.0, u, &b, b.at, [hit_decals, pool_decals]);
+                }
                 continue;
             }
             let (at, dir, ammo) = (b.at, b.dir, b.ammo);
@@ -1326,7 +1333,9 @@ fn spawn_fx(
                     u.sound_queue.push((sounds[k], 1.0));
                 }
             }
-            if game_rule {
+            if riding {
+                // (no decal in a seat: `riding`)
+            } else if game_rule {
                 game_decals(&mut commands, &mut state, &fx, &mut materials, &game.0, u, &b, at, [hit_decals, pool_decals]);
             } else if let Some(def) = game.0.decals.get(&pick(hit_decals, &mut state)) {
                 // a splat on the ground past the hit
@@ -1347,7 +1356,7 @@ fn spawn_fx(
         // the moment they die: blood splashed round where they fall, a spray and splats on the
         // ground (DEATH_SPLATS, within DEATH_SPLAT_REACH m); not for a death by a liquid (#146's
         // take01: none as Brutus dies in the lava)
-        if u.dead_for == 0.0 && !burned {
+        if u.dead_for == 0.0 && !burned && !riding {
             let at = u.position + Vec3::Y * (GROUND + DEATH_SPRAY_UP);
             let sp = state.random();
             for e in blood {

@@ -134,7 +134,7 @@ fn resolve(mut commands: Commands, rays: Query<(Entity, &TurretRay)>, mut player
         // left out: the operator's, standing in for the turret, by `owner`)
         let met = {
             let units: Vec<&Player> = std::iter::once(&*player).chain(squad.0.iter()).collect();
-            bolts::sweep(s.origin, s.dir, s.range, r.owner, None, &units, &mines)
+            bolts::sweep(s.origin, s.dir, s.range, r.owner, None, &units, &mines, &[])
         };
         let reach = met.map_or(s.range, |m| m.t);
         match met {
@@ -173,7 +173,7 @@ mod tests {
     fn m03b_shot() -> Shot {
         Shot { weapon: 0, origin: Vec3::ZERO, dir: Vec3::Z, dist: 100.0, hit: false, speed: INSTANT_SHOT, flight: 0x142f_d447, hit_fx: 0xf23a_93ad,
                damage: [25.0, 20.0], damage_type: 1, ammo: 1, decal: 0, normal: -Vec3::Z, breakable: None, struck_pose: None, falloff: 0, range: 100.0, bolt: false,
-               body: false, pass: false, scoped: false }
+               body: false, pass: false, scoped: false, past_ride: false }
     }
 
     /// The roll of m03_b's ray: the Damage's 25 and 20 (written min 25, max 20 in the data) make a draw of

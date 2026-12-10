@@ -47,7 +47,7 @@ cut frame has no wall test (0x70339-0x70345). No data hands a slot to any object
 | The ring | on the hull's nearest point to the body, at the door's height | where a console's is on its button |
 | The seat | none: the body stays where it stood, still (`blocks_input`, as a turret's), hidden (`follow_camera`; drawn while a cutscene's camera is the picture). It is the parked body by who it is (`vehicles::parks`), not by being the controlled one, so a hand-over's new character is not hidden or cut off. Once the hummer is driven (Vehicles 3) the body rides along: each frame the hummer has moved it is put beside it where it stood when it got in (`ride_along`, [below](#the-body-rides-along)) | the ticket's choice; the model has no seat |
 | What enemies see | nothing of the body while it is hidden: it is left out of `sight_list` and out of a hostile turret's AI pick (`drive`, `aim_fire`). It does not wipe what an enemy already knew: the brain keeps a contact until its forget time (`brain::FORGET`, 15 s), so for that long an enemy that knew the body may still have it as its target, unseen | follows from "hidden"; the contact memory is the brain's and is left alone |
-| The squad | its leader stays the player: the squad follows the body where it stands (beside the hummer, once it is driven); the Squad Command menu still takes orders (`blocks_orders`); a hand-over to a squad member ends the ride (below) | orders keep working. The d-pad's keys 1-4 are the menu's (a tap hands over, held 0.25 s selects for the menu) and work aboard; only the `BF_TEST_SELECT` hook is read by the body's own input and is cut |
+| The squad | its leader stays the player: the squad follows the body where it stands (beside the hummer, once it is driven); the Squad Command menu still takes orders (`blocks_orders`); a hand-over to a squad member on foot ends the ride (below). Since Vehicles 9 (#561) the mates near the hummer get in with the player and ride in its other seats, and a hand-over to one of them keeps the ride going ([below](#vehicles-9-squad-mates-ride-along-561)) | orders keep working. The d-pad's keys 1-4 are the menu's (a tap hands over, held 0.25 s selects for the menu) and work aboard; only the `BF_TEST_SELECT` hook is read by the body's own input and is cut |
 | The crosshair | off while the body is parked (`play_hud.rs`): its gun is cut and the picture isn't its aim's. The reticle itself runs: its centre ray and the Squad Command menu's Move To cursor read the ride's view (below) and pass the ridden hummer (#630, [below](#the-move-to-ray-aboard-630)) | nothing to aim at; a centre dot would suggest the hummer fires |
 | The HUD | stays (the bars, the radar, the squad's portraits, the weapon panel), with one line more: "[A] to get out." in the turret's controls line's place, a HUD root as the hint lines' so the letterbox fades it, and hidden while the squad menu or its Move To cursor is up (their hint rows are in that place). Since Vehicles 4 the hummer's health bar stands over that line and the item box is off aboard ([below](#the-hud-in-a-vehicle)) | the turret's HUD goes with its footage; a hummer has none, the body takes no damage aboard (#649), and the menu is how orders are given |
 | The camera | #554's was a placeholder; since Vehicles 4 a chase view over the hummer's roof ([below](#vehicles-4-the-driving-camera-and-the-hud-in-a-vehicle-556)) | the camera is Vehicles 4's |
@@ -92,9 +92,10 @@ cleared, `PARKED` (who the parked body is, `vehicles::parks`) set. From that fra
   knew it keeps it as a contact for up to 15 s, see the table) and has no crosshair;
 * the squad menu is live (`blocks_orders`: a cutscene or a script's hold still blocks it, a ride doesn't).
   The d-pad's keys 1-4 are the menu's: a tap hands over, a hold selects for the menu (the menu's entries then give the
-  orders), and `BF_TEST_COMMAND=<s>:<member>` drives it. A hand-over (a tap, or the command) ends the ride: the
+  orders), and `BF_TEST_COMMAND=<s>:<member>` drives it. A hand-over (a tap, or the command) to a character on foot ends the ride: the
   controlled character isn't the body any more (`End::Body`, as the turret's), the body is left parked (where
-  `ride_along` last put it beside the hummer, once it has been driven: Vehicles 3) and drawn again. Only `BF_TEST_SELECT`, read by the body's own input, is cut aboard. The new character is not the
+  `ride_along` last put it beside the hummer, once it has been driven: Vehicles 3) and drawn again. Only `BF_TEST_SELECT`, read by the body's own input, is cut aboard. A hand-over to a squad mate riding in another seat
+  (Vehicles 9, #561) doesn't end it: the player takes that seat and the body stays at the wheel ([below](#vehicles-9-squad-mates-ride-along-561)). The new character is not the
   parked body (`parks` is by who it is), so it is drawn, takes its pad and is a target from the frame of the
   hand-over, where the first build's global flag hid it for that frame;
 * it takes no damage of any kind while parked (#649, the product owner's decision: [below](#the-driver-is-safe-inside-649));
@@ -1891,7 +1892,8 @@ hummer puts the rider out alive. Once the ride is over, the body is a normal one
   `lose_health`.
 * **Not tried**: bullets (the AI's shots and the turrets') on a ridden body, a liquid, a fall or a trigger's kill on one (all end in
   `take_hit`/`Hit::on`, whose rule the runs above show); a missile-rack ram (#557's recipe, since tried: [Vehicles 5](#vehicles-5-impacts-557), "A barrel and a rack": the rider is put out at 115.0 of 115 and the
-  rack's own blast then takes 80 of it); the squad's and a passenger's riders (out of scope: Vehicles 9).
+  rack's own blast then takes 80 of it); the squad's and a passenger's riders (out of scope here; Vehicles 9, #561, made the riders
+  not safe, [below](#vehicles-9-squad-mates-ride-along-561)).
 
 #### Guessed, not done, found
 
@@ -2198,7 +2200,7 @@ hummer is drawn black in these frames (the indoor light, as in #559's). Every nu
   shove's 3 m/s.
 * **Not done**: knock-down or a stagger for a survivor (the game has none for the squad either, #471: it is set down beside the
   hull and goes on), the AI getting out of the way or shooting at the hummer (Vehicles 6, done: #558, [below](#vehicles-6-the-ai-and-a-driven-hummer-558)), two hummers hitting each other (a hummer
-  isn't rammed by another and the hull doesn't test the other's), the squad riding along (Vehicles 9), turrets (a turret isn't
+  isn't rammed by another and the hull doesn't test the other's), the squad riding along (Vehicles 9, done: #561, [below](#vehicles-9-squad-mates-ride-along-561); a rider is run over by no hummer), turrets (a turret isn't
   rammed: its take-over, AI and wreck are its own tickets), objects that move (a hummer's cargo, one the map editor or a hook has
   moved: the box taken at the start of the map would be where they were, so `ram` leaves out any `Arena::breakable_place` knows, and it
   isn't rammed), **a wall between the hull and an object** (the ram's sweep is the hull's box along the frame's intended move, taken before
@@ -2283,8 +2285,8 @@ kind 5"). What the demo borrows is the game's, unchanged:
   and the goals walk to and measure from the body's place (`Lead::at`). A kind
   of its own for the hummer, as #540's turrets are kind 5 (play_turret_contacts.rs), would have needed a second copy of the scan, the
   pick and the attack goals. When he gets out, PARKED is cleared at once (play_vehicles.rs `leave`) and so is the seat, and the same
-  contact goes on with the body where it stands. A rider of #561, whom the product owner has ruled isn't safe from fire, would be a
-  seat of its own, seen in the same way: nothing here takes the driver for the only one who can be.
+  contact goes on with the body where it stands. A rider of #561, whom the product owner has ruled isn't safe from fire, is a
+  seat of its own, seen in the same way (`Seats`, since Vehicles 9: [below](#vehicles-9-squad-mates-ride-along-561)).
 * **The rays to him pass the hummer** (`passes`, `clear_past`; play_brain.rs `world_clear` under `line_of_sight` and `corridor`): a
   ray is one to him when an end is within 0.1 m (`SEAT_END`, invented) of the seat's head or hips, where the sight ray, the muzzle's
   corridors and the cover's flank test end and ATTACK_VARY's line ends 0.05 m past the hips (play_vary.rs `LINE_MORE`); such a ray
@@ -2360,7 +2362,7 @@ kind 5"). What the demo borrows is the game's, unchanged:
 One system, `watch`, in the ride's schedule (`VehicleUpdate`) after the impacts' `run_over` and before the view's `place_view`: the
 hummers are where this frame's drive has put them. What it decides is read in the next frame's `Update` (the seat by the sight list,
 the dive by the step, the step aside by the follow, the noise by the hearing's delivery at the end of `update_player`), when the
-hummers are still where it saw them. It keeps the seat and the steps aside in statics (`SEAT`, `ASIDE`), as play_vehicles.rs keeps
+hummers are still where it saw them. It keeps the seats and the steps aside in statics (`SEATS`, the driver's and since #561 the riders'; `ASIDE`), as play_vehicles.rs keeps
 PARKED, so that the `Update` chain reads them with no resource of this module's and no system added to `Update`. A map's end
 (`OnExit(Playing)`, where play.rs `end_play` runs) clears them and starts the module's resource over (`leave_map`, a system of its
 own as the horn's is): the first build cleared the statics alone, so the next map's first frame held the last map's steps aside
@@ -2562,8 +2564,8 @@ one, both steps aside, the squad, out at once); e16's and five of the dives' dif
   personalities' EVT_BASE entry: Tex 8.75 m, Flint 8, Hawk 7.25, Brutus 9.25, where the demo feels 6.5 m for all; how a brain comes
   to run that entry isn't traced, code-map/ai.md `FUN_0003a4a0`); an enemy stepping aside (it only dives); a friend in GUARD or MOVE_OUT, or an NPC
   that fights without following, stepping aside (they only dive); a turret taking the driver as its target (play_turret_ai.rs leaves the
-  parked body alone, as since #554: a turret neither sees nor fires at a driven hummer); the horn heard (#645); the AI driving, and
-  the squad riding (#561); a hummer rolling with nobody in it posts no noise (the engine is the driver's), though it makes bodies dive.
+  parked body alone, as since #554: a turret neither sees nor fires at a driven hummer); the horn heard (#645); the AI driving (#665), and
+  the squad riding (done since: #561); a hummer rolling with nobody in it posts no noise (the engine is the driver's), though it makes bodies dive.
   **A melee enemy can't reach the driver**: nothing carries a blow into the hummer (the tester's supermutant of e23, `mut1`, stood
   3.4 m off its nose for 11 s).
   **Objects left behind stay see-through for the ride**: what a ray to the driver leaves out is taken at the ride's first frame (the
@@ -2812,7 +2814,7 @@ drawn before the rings' fix**: their spray is the final build's, the hoops stand
   flat in the effect's frame (the ring pair's appearance particle transform), so a spray spawned raised hangs its ring in the air: the jet's and the cloud's did, a column of them along the flank (round 3). That is why the bow wave spawns
   those two without their ring pairs and rings the surface with the wade effect, at the surface, instead.
 * **Not done** (the ticket's out of scope): floating, boats, damage from water and the lava and acid factors (the game queues a liquid's damage for objects too, `ltype+0x1c8` h_06f6a40d at FUN_00221af0 0x221c11: a
-  follow-up if the owner wants it), passengers (#561). A liquid of another type than sdm_e10's (lava, acid) floods a hummer the same way, with its own splash effects: not run. A **passenger-side exit** was not run in the
+  follow-up if the owner wants it), passengers (since done: #561, whose riders get out by the same passes, [below](#vehicles-9-squad-mates-ride-along-561)). A liquid of another type than sdm_e10's (lava, acid) floods a hummer the same way, with its own splash effects: not run. A **passenger-side exit** was not run in the
   game either (no recipe has the driver's side blocked and the other open); the unit tests cover it (`the_water_is_the_last_resort`, `a_flooded_hummers_driver_is_not_kept_in`). **A real trap** (a flooded hummer with no
   ground at either door) was not staged: the pond's bed has ground at both, so `BF_TEST_VEHICLE_WALLED` stands in for it, and the rule is unit-tested. **A liquid moved by the editor (#625) onto a parked hummer does not
   flood it until the hummer moves**: `flood` looks at a hummer when it has moved since its last look (and once at the start), and a hummer put under a liquid without being driven (the editor's move) is
@@ -2829,3 +2831,150 @@ drawn before the rings' fix**: their spray is the final build's, the hoops stand
   number, which is 0 for any spot where that is negative (the cut saturates), so on a map with such a pond every splash there draws the same particles (the muzzle flashes had the same fault and were fixed, play.rs
   near `seed` at the muzzle; this one wasn't): the bow wave's 13 mm nudge between a fan's jets cannot help there. sdm_e10's pond is at positive x and z. (3) The refusal's log line (play_vehicles.rs, `A refused, no clear ground at either door (the driver's side 10 spots tried, the passenger's 10)`) prints `SPOTS.len()` per side, but since
   this ticket a refused press has tried both passes (dry, then wet), 20 per side: the text is a log string, left as it is here (the reviewer's round 2 nit) for a follow-up.
+
+### Vehicles 9: squad mates ride along (#561)
+
+When the player gets into a hummer, the squad mates near it get in too, up to its three other seats. They ride hidden in their seats
+while he drives, are seen and shot at there, and get out with him. A hand-over to a rider puts the player in that seat and the ride
+goes on; a Move To gets a rider out. **The demo's own, invented**: the game's AI never rides anything (its lift goals GOAL_VATOR_CALL,
+GOAL_TK_RIDE and GOAL_PATH_TO_LIFT are stubs), and no footage can show it. The rules, what the game has and why each choice was made
+are on [squad/riding.md](../squad/riding.md); this section is where it runs, the hooks and what was checked.
+
+#### Where it runs
+
+`play_vehicle_riders.rs` (its own plugin) keeps who rides where in a static (`RIDERS`, as play_vehicles.rs keeps `PARKED`), so the
+`Update` chain reads it with no resource of the module's:
+* **Boarding**: `board`, from play_vehicles.rs `enter` at the take-over (the prompt's hold or the hook), once the driver is parked.
+* **The seats**: `seat`, in the ride's schedule (`VehicleUpdate`) after the drive (`driving::pose_wheels`) and before the impacts'
+  `run_over` and the AI's `watch`: each rider set in its seat where the hummer is now (play_vehicle_ai.rs `seat_points`, the pelvis at
+  the seat's hips: `body_feet`), hidden, its root placed; one dead, out of the world, taken by a script or ordered to Move To gets out
+  (`get_out`); a hand-over from seat to seat is logged. First it draws again the bodies that got out in an earlier frame (`OUT`): play.rs
+  `update_player` places a body's root before the ride's schedule runs, so a body drawn in the frame it got out was drawn in its seat for
+  that frame (the first build: a rider standing in the bed as the ride ended). The player's own body comes back a frame later the same way.
+* **Getting out**: `all_out`, from `control` at every end of the ride once the player has been set down, so the wreck's systems after it
+  find the riders out.
+* **The wheel**: play_driving.rs `drive` takes the pad's and the hooks' pedals only while the player is the driver (`vehicles::parks`);
+  otherwise `ai_driver_controls`, which holds the hummer stopped on the handbrake: **#665's hook** for an AI that drives.
+* **Elsewhere**, each asking `vehicle_riders::aboard` (the driver or a rider) or `rides` (a rider):
+  * play.rs: the squad's loop holds a rider (no move, fire or dodge, the follow let go: `follow::let_go`, `still`) and leaves it out of
+    `collide`, the floor and the root's placing; no ragdoll is built in a seat; `sight_list` lists a rider by its seat (#558's `seat_of`,
+    now every seat's); `step_player` gives an AI's instant shot aimed at a rider's seat (`vehicle_ai::shot_passes`, on the aim's hips)
+    its world distance past the hummer and its cargo (`shots::hit_normal_past`, `Arena::ray_normal_past`) and marks a bolt to pass them
+    (`Shot::past_ride`; play_bolts.rs `sweep` through `Arena::ray_shot_hit_past`), so the shot meets the rider's body (`ray_body`);
+    `follow_camera` leaves the main camera to the ride's view in any seat.
+  * play_vehicles.rs: `Session::driver` (who is at the wheel, whoever the player is) and `driver()`; `hidden` hides a rider under a
+    cutscene's camera too; a hand-over ends the ride only for a character on foot (`End::Body`); `control` draws the AI driver's body
+    again where it is parked when the ride ends; the leave line names the seat the player leaves from.
+  * play_vehicle_ai.rs: `SEATS` holds every seat (the driver's and the riders'), each seen by the AI as #558's driver is.
+  * play_vehicle_impacts.rs: the ram and the run-over are the session's driver's, whoever the player is; no rider is run over.
+  * play_vehicle_wreck.rs: the doors' clearing leaves the riders out; only the driver is spared the blast.
+  * play_vehicle_horn.rs: silent while the player isn't at the wheel.
+  * play_script.rs `blocks_input`: the controls are off in any seat (A and the d-pad are the ride's and the menu's).
+  * play_hud.rs (the crosshair), play_itembox.rs, play_dof.rs, play_reticle.rs, play_stealth.rs: as for the driver, in any seat.
+  * play_fx.rs `spawn_fx`: no blood decal and no death splash for a rider in a seat (the first build left a red smear on the hummer's
+    tail from the hits on a front passenger, where a decal would hang once the hummer drove on).
+
+#### Test hooks
+
+None of its own: `BF_TEST_VEHICLE_ENTER` and the prompt (boarding), `BF_TEST_DRIVE`, `BF_TEST_VEHICLE_LEAVE` (from any seat),
+`BF_TEST_COMMAND` (a tap hands over to a rider; the menu's Move To), `BF_TEST_ORDER` (an order; `all,guard@0.5` keeps every mate out),
+`BF_TEST_VEHICLE_DAMAGE` (the hummer's death), `BF_TEST_NPC` (an enemy to shoot at the riders, a friend to board) and
+`BF_TEST_KILL=<character>` (a dead mate). `BF_VEHICLE_LOG` lines ([testtools/test-hooks.md](../testtools/test-hooks.md)):
+* "t S: <who> (a mate) boards <hummer> into the <seat> seat, D m from the hull: at [..], hidden; health H of M, mode FOLLOW", or "(a
+  friendly NPC, for a dead mate's seat)";
+* "t S: <who> stays out of <hummer>: <why>": "dead", "in GUARD (only FOLLOW and WINGMAN board)", "18.6 m from the hull (they board within
+  12 m)", "... m over or under the door (within 1.7 m)", "no clear line from the door", "held, frozen or in the air", "no seat left";
+* "t S: <who> gets out of <hummer>'s <seat> seat with the player (<end>) at [..] on the <side> side; health H of M", and from the seats'
+  system "t S: <who> gets out of <hummer>'s <seat> seat: <why>; at [..] on the <side> side; health H of M, on to [..]" (ordered to Move To,
+  dead, taken out of the world, a script takes hold of it);
+* "t S: the player takes <who> in the <seat> seat, from the <seat> seat: the ride goes on, <driver> at the wheel holding the hummer stopped
+  (play_vehicle_riders.rs `ai_driver_controls`, #665's hook)", or ", the player at the wheel";
+* "t S: <driver> (the AI at the wheel) gets out where his body is parked, at [..]"; "t S: the AI driver is ordered to Move To [..]: he holds
+  the hummer stopped (#665: an AI driver would drive there)";
+* #558's "the AI sees <who> in <hummer>'s <seat> seat: hips at [..], head at [..]; its rays to them pass objects [..] (#558; a rider, and
+  the shots aimed at it pass them too: #561)".
+
+`BF_FOLLOW_LOG` says "<who>: no longer follows: its route dropped, its cover point given up" as a mate boards.
+
+#### Verified
+
+Recipes with `BF_MUTE=1 BF_BACKGROUND=1`, `BF_CAPTURE` at 15 fps (frame N is at about (N + 1) / 15 s), on sdm_e10 with `--test`,
+`BF_START=10` (the squad's start beside the hummer's tail), the hummer put at (20.2, -23) (`BF_TEST_MOVE_OBJECT=fv_hummer_0,0,20.2,-23,99.6`)
+and `BF_VEHICLE_LOG=1`, on the final build; the frames looked at.
+* **Boarding, one out of range, the ride and out** (`BF_FOLLOW_LOG=1 BF_TEST_ORDER="flint,move,18,-46@0.1;flint,follow@5.0"
+  BF_TEST_VEHICLE_ENTER=5.5 BF_TEST_DRIVE="7.0,0.5,0;8.5,0,0" BF_TEST_VEHICLE_LEAVE=13.0`, 225 frames): at 5.53 "flint stays out of
+  fv_hummer_0: 18.6 m from the hull (they board within 12 m)", Hawk boards the front passenger's seat (0.5 m from the hull) and Brutus
+  the back left (1.4 m), each with "no longer follows"; Flint's follow runs after the body beside the hummer as it drives 12 m and stops
+  (his follow states logged from 5.07 to 11.07, his leader 9.6 to 18 m off). Frames 83 to 193: no rider drawn in or on the hummer. At 13.00 the
+  player comes out on the driver's side (8 spots tried there), Hawk and Brutus on the passenger's; frame 194 (that frame) shows nobody,
+  frame 195 the three beside the hummer.
+* **Hand-overs in the ride** (`BF_TEST_VEHICLE_ENTER=1.5 BF_TEST_COMMAND="4.0:hawk;6.5:brutus;9.0:tex"
+  BF_TEST_DRIVE="5.5,1,0;8.0,0,0;10.5,1,0;12.0,0,0" BF_TEST_VEHICLE_LEAVE=15.0`, 240 frames): the three mates board at 1.53; at 4.67 "the
+  player takes hawk in the front passenger's seat, from the driver's seat: the ride goes on, tex at the wheel holding the hummer stopped",
+  at 7.20 Brutus from her seat (the back left), at 9.67 Tex again ("the player at the wheel"). The full throttle from 5.5 to 8.0, Hawk
+  then Brutus controlled, moves nothing (no drive line); from 10.5, Tex at the wheel, the hummer goes to 8.55 m/s and coasts. Frames 62 to
+  145: the chase view stays, "HAWK", "BRUTUS" and "TEX" in turn and the weapon panel each one's (24 / 50, 30 / 120, 50 Regen). At 15.00 all
+  four get out (frame 224 shows nobody, 225 the four).
+* **Out from a passenger's seat** (`BF_TEST_VEHICLE_ENTER=1.5 BF_TEST_COMMAND="3.0:hawk" BF_TEST_VEHICLE_LEAVE=6.0`, 120 frames): A from
+  Hawk's seat at 6.00 ends the ride for everyone: Hawk on the driver's side's first spot ("the player leaves fv_hummer_0 ... from the
+  front passenger's seat", rerun on the final build: its log differs from the build before only in that line), Brutus and Flint beside
+  her, and "tex (the AI at the wheel) gets out where his body is parked, at [18.61, 16.92, -30.64]". Frame 89 (the end's) shows nobody in
+  the hummer, frame 90 the bodies at its side.
+* **Orders** (`BF_ORDER_LOG=1 BF_TEST_VEHICLE_ENTER=1.5 BF_TEST_COMMAND="3.0:hawk:0.4;3.8:move;4.4:accept"
+  BF_TEST_ORDER="brutus,move,14,-4@6.0"`, 150 frames): the menu's Move To to Hawk, its point where the ride's view looks (#630), accepted
+  with the game's clock held at 3.60: "hawk gets out of fv_hummer_0's front passenger's seat: ordered to Move To; at [22.64, 16.88,
+  -22.79] on the driver's side; health 65.0 of 65.0, on to [23.91, 17.76, 26.53]"; BF_TEST_ORDER's to Brutus at 6.07, out at 6.13, on to
+  (14, -4). Frames 67 to 149: Hawk runs off ahead along the hummer's left, then Brutus.
+* **The hummer's death** (`BF_COMBAT_LOG=1 BF_TEST_VEHICLE_ENTER=1.5 BF_TEST_VEHICLE_DAMAGE="4.0,150"`, 120 frames): at 4.00 the player
+  is put out on the driver's side, spared the blast; Hawk and Brutus on the driver's side and Flint on the passenger's, beyond the wreck's
+  reach (`exit_wrecked`), and the blast (25 EXPLOSION a second for 1 s, 3.0 to 3.5 m off) takes 15 steps of 1.67 from each: Hawk 65 to 40,
+  Brutus 105 to 80, Flint 90 to 65. Frames 60 and 61: the blast, the riders at the doors.
+* **A flooded hummer** (#650's pond: `BF_LIQUID_LOG=1 BF_TEST_VEHICLE_ENTER=1.5 BF_TEST_DRIVE="2.0,1,0;4.5,1,-1;6.5,1,0;8.5,-1,0;11.5,0,0;12.5,1,0"
+  BF_TEST_VEHICLE_LEAVE=14.5`, 255 frames): it floods at 7.40 at 15.27 m/s; at 14.53 the player comes out on the water (0.62 m deep), Hawk
+  and Brutus on the driver's side and Flint on the passenger's, each in the liquid at once ("brutus 4 of its parts in a liquid (was 0)");
+  frames 218 to 254: the four wading beside it.
+* **Shot at in a seat** (`BF_COMBAT_LOG=1 BF_RAGDOLL_LOG=1 BF_TEST_VEHICLE_ENTER=1.5 BF_TEST_NPC="0.5,brutus,enemy,fight,18,-9"`, 345
+  frames): the enemy Brutus, 14 m ahead, fights Hawk in the front passenger's seat: his blades pass the hull and strike her, the first at
+  2.47 on "Bip01 1" (x1, 6.49), the other 18 on her forearms (x0.5, about 3.5 each), none on the hummer; she dies in her seat at 19.93,
+  "hawk gets out of fv_hummer_0's front passenger's seat: dead; at [22.64, 16.88, -22.79] on the driver's side", her ragdoll built there
+  the next frame and thrown back 3.9 m by the blade's death shove, its pool under it 2 s later. No decal while she rode (no decal line);
+  frames 60 to 344: the hummer's tail stays clean (the build before had a red smear there from frame 60).
+* **A friendly NPC for a dead mate** (`BF_TOOLS_LOG=1 BF_TEST_KILL=2 BF_TEST_NPC="0.5,shrike soldier,friend,dummy,23.5,-27,18.5"
+  BF_TEST_VEHICLE_ENTER=8.0 BF_TEST_VEHICLE_LEAVE=11.0`, 200 frames): Tex's fire at Hawk kills Flint at 2.53 and Hawk at 3.00; at 8.00
+  "flint stays out of fv_hummer_0: dead", the same for Hawk, Brutus boards the front passenger's seat and "Shrike Soldier (a friendly NPC,
+  for a dead mate's seat) boards fv_hummer_0 into the back left seat, 2.0 m from the hull"; at 11.00 both get out with the player. Frames
+  164 and 165: nobody in the bed at the end's frame, the three by the driver's door the next (the build before drew the Shrike standing in
+  the bed for that one frame). Spawned on the strip's wall first, 2.9 m over the door, the NPC stayed out: "3.8 m from the hull but 2.9 m
+  over or under the door (within 1.7 m)".
+* **A ride alone** (`BF_TEST_ORDER="all,guard@0.5" BF_TEST_VEHICLE_ENTER=1.5 BF_TEST_DRIVE="2.5,1,0;5.0,0.5,1" BF_TEST_VEHICLE_LEAVE=7.5`,
+  135 frames): "brutus stays out of fv_hummer_0: in GUARD (only FOLLOW and WINGMAN board)", the same for Flint and Hawk.
+* **Repeats** (#240): the hand-overs' recipe run twice on the final build, 0 of 240 frames differ; the boarding recipe twice on the build
+  before it (which differs only in the decals of a rider's hits and the leave line), 0 of 225.
+* **No change without riders** (main's f99a9b6 against this build, `python tools/capture_diff.py frames`, 0 pictures differ in each): the
+  squad on foot (`BF_START=10`, the hummer moved, 120 frames), a hand-over and orders on foot (`BF_TEST_COMMAND="2.0:hawk"
+  BF_TEST_ORDER="brutus,move,14,-4@3.0;flint,guard@4.0"`, 120), a ride alone (the recipe above, 135), an enemy shooting the driver (#558's
+  first recipe, the mates in GUARD, 120), a match's bots wrecking the hummer (#558's, `BF_NO_SQUAD=1`, 120) and a frozen enemy run over
+  (#558's dive recipe at (21, -3), the mates in GUARD, 90). Run on the build before the last two changes (the decals of a rider's hits,
+  the leave line), which none of them reaches.
+* Unit tests: `a_rider_is_aboard_but_not_the_driver`, `the_cab_fills_before_the_back`, `a_riders_body_is_where_the_ai_aims`,
+  `the_ai_driver_holds_the_hummer` (play_vehicle_riders.rs); `the_riders_sit_inside_the_hull`, `a_shot_at_a_rider_passes_the_hummer`
+  (play_vehicle_ai.rs).
+
+#### Guessed, not done, found
+
+* **Invented, every rule** ([squad/riding.md](../squad/riding.md)): the seats' places (from the hull's box, play_vehicle_ai.rs `BED_*`),
+  12 m, who boards, at once and hidden, the hand-over's view, the AI driver holding the hummer, the exits.
+* **Not done**: an AI driver (#665); the riders shooting out; a walk to the door, a fade or a sitting pose; a passenger's own view;
+  enemies riding.
+* **Not run**: a rider in a liquid that burns or in gas; a cutscene with riders (hidden by the rule); a map change mid-ride (`forget`
+  clears the list); m08_b's and mp8's hummers with riders; a hummer that leaves the world with riders; a script taking a rider.
+* **Found**: (1) the riders come out by the driver's side first, as the player does (`exit_among`'s order), not by their own doors: kept
+  so the merge with #635's exit changes stays easy. (2) A rider's hidden feet, under its seat's floor (the body stands), reach a liquid
+  before the hull's hubs do: in the flood recipe Hawk's were in the pond from 7.03, before the flood at 7.40, and rang it twice inside the
+  hull's own splashes. (3) The AI's blades at a rider strike mostly its forearms (x0.5): its arms and gun are before its hips, as on foot.
+  (4) A hostile turret's AI may take a rider as its target, but its rounds and a missile meet the hull (play_turret_ai.rs, play_missile.rs),
+  and a Rail's pass-through rays (play_rays.rs `world_all`) don't pass the hummer: only the AI's instant shots and bolts aimed at a rider
+  pass it. (5) The parked driver's body can stand in the pond while the hummer floods (#555's `ride_along`; the flood recipe at 13.57).
+  (6) Out on sdm_e10's driver's side, by the concrete strip's wall, the camera looks back at the door from close before the body's face
+  (#554's exit view, the driver's the same: main's f99a9b6 with `BF_TEST_VEHICLE_ENTER=1.5 BF_TEST_VEHICLE_LEAVE=6.0` and the hummer put
+  as above shows Tex's face filling the screen from frame 105, as this build shows Hawk's after the passenger's-seat recipe).
