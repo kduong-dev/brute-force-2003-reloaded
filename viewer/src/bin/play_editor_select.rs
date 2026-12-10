@@ -576,7 +576,8 @@ pub(super) struct Selection {
     /// the edits to do, in turn (they wait while a thing asked for is being made: `expected`)
     queue: VecDeque<Op>,
     /// the numbers of the things asked of the tools and not made yet (not new steps when they come),
-    /// and until when (sim time) they and the asks are waited for
+    /// and until when (the hooks' clock: play_editor_freeze.rs `hooks_clock`, #192) they and the asks
+    /// are waited for
     expected: HashSet<u32>,
     expect_until: f32,
     /// a paste to select once it's made
@@ -710,7 +711,8 @@ impl Selection {
 
     /// The things a map file asks the tools for as it loads (#188, play_editor_maps.rs): not steps of
     /// the history when they're made (the map as loaded is where its undo starts), and the asks waited
-    /// for MAKE_WAIT s from `now` (the sim time) before they'd be dropped.
+    /// for MAKE_WAIT s from `now` (the hooks' clock, as `expect_until` is: play_editor_freeze.rs
+    /// `hooks_clock`, #192) before they'd be dropped.
     pub(super) fn loading(&mut self, ids: impl IntoIterator<Item = u32>, now: f32) {
         self.quiet.extend(ids);
         self.expect_until = self.expect_until.max(now + MAKE_WAIT);

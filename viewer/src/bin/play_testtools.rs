@@ -834,9 +834,9 @@ pub(super) struct Script {
 }
 
 impl Script {
-    /// `hooks` due at `at` (the controlled character's clock), after the steps due by then: a map file
-    /// being loaded (#188, play_editor_maps.rs) has its sky, its music, its squad and its level switch
-    /// made by the hooks that make them, due in the next frame (`run_script`).
+    /// `hooks` due at `at` (the hooks' clock: play_editor_freeze.rs `hooks_clock`, #192), after the steps
+    /// due by then: a map file being loaded (#188, play_editor_maps.rs) has its sky, its music, its squad
+    /// and its level switch made by the hooks that make them, due in the next frame (`run_script`).
     pub(super) fn insert(&mut self, at: f32, hooks: Vec<Hook>) {
         let i = self.next + self.steps[self.next..].iter().take_while(|s| s.0 <= at).count();
         self.steps.splice(i..i, hooks.into_iter().map(|h| (at, h)));

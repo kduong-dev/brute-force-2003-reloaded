@@ -5844,6 +5844,11 @@ fn read_input(
     if paused_by_other(PAUSE_LOADING) {
         (player.jump_pressed, player.dodge_pressed, player.switch_pressed, player.reload_pressed) = (false, false, false, false);
         (player.item_use, player.next_surface, player.fire, player.aim) = (false, false, false, false);
+        // (the map editor's freeze alone, #192, is no menu to take the presses: the mouse's capture
+        // isn't a control, so Escape frees it and a click takes it again, as in a cutscene below)
+        if editor_freeze::on() && !paused_by_other(PAUSE_EDITOR) {
+            mouse_capture(&mut windows, &keys, &mouse, player.sim_time);
+        }
         return;
     }
     // a cutscene has the world (its cutscene bit), a script holds the character, or it isn't in
@@ -10146,9 +10151,13 @@ fn projectiles(mut commands: Commands, time: Res<Time>, mut game: ResMut<GameDat
                 }
             }
         }
-        // the first frames only start the beam (placed, then emitting)
+        // the first frames only start the beam (placed, then emitting). Only frames the game's clock
+        // runs count them (not a menu's held frames, nor the map editor's freeze, #192), so a ray
+        // caught by a freeze lands as many running frames after its shot as one never held
         if p.wait > 0 {
-            p.wait -= 1;
+            if dt > 0.0 {
+                p.wait -= 1;
+            }
             continue;
         }
         p.travelled += s.speed * dt;

@@ -15,13 +15,18 @@
 //!    damage, the doors, the pickups' respawn, the squad's respawn and the test map's rack. No
 //!    character's AI runs (play.rs `update_player`: no sight, no goal, no aim; a body is only posed
 //!    where it stands, so one placed or moved meanwhile shows in its pose), `read_input` takes no
-//!    input (in play the controlled character stands too), and the HUD stands as under a menu. The
-//!    level's triggers stand as under a modal menu (play_triggers.rs `stands`: the first frozen frame,
-//!    and one that brings input only they read, run at dt 0, so nothing queued is lost and no timer
-//!    moves; they don't run in edit mode at all, #230). The world's sounds pause where they are (every
-//!    voice but the music: not the level's music and ambience beds, `LevelMusic`, nor a voice of the
-//!    music, menu or movie class), a world sound that starts meanwhile is held too, and they go on
-//!    from there with the world (`apply`, `hold_new`, as the pause menu's `hold` and `quiet`).
+//!    input (in play the controlled character stands too; Escape still frees a captured mouse), and
+//!    the HUD stands as under a menu. The item section stands as under a modal menu
+//!    (play_itembox.rs `item_controls`: a grenade charging keeps its charge, thrown at the release
+//!    after the freeze), and an instant ray's frames before it lands count only running frames
+//!    (play.rs `projectiles`). The level's triggers stand as under a modal menu (play_triggers.rs
+//!    `stands`: the first frozen frame, and one that brings input only they read, run at dt 0, so
+//!    nothing queued is lost and no timer moves; they don't run in edit mode at all, #230). The
+//!    world's sounds pause where they are (every voice but the music: not the level's music and
+//!    ambience beds, `LevelMusic`, nor a voice of the music, menu or movie class), a world sound
+//!    that starts meanwhile is held too, and they go on from there with the world (`apply`,
+//!    `hold_new`, as the pause menu's `hold` and `quiet`); a hummer's horn takes the freeze as it
+//!    takes the pause menu (play_vehicle_horn.rs `HOLDS_SINKS`).
 //!  - **What doesn't resume exactly**: a moving effect's particles in the first frame after the
 //!    freeze. ale_fx.rs `emit` spreads a frame's particles from the effect's last place, read a frame
 //!    late; the first frozen frame takes the last move with none made (dt 0), so the first frame after
@@ -31,8 +36,14 @@
 //!    modes, the free camera, its screen and tools (placing, the selection's moves and drags, the
 //!    ground tool's strokes), the status line's messages and the test hooks' clock. The controlled
 //!    character's sim time (the stand-in's in edit mode), which the hooks ran on, stands with the
-//!    world, so the hooks run on it plus the time the freeze held it (`hooks_clock`): a hook's time
-//!    is still the seconds since the map began, frozen or not.
+//!    world, so the test tools' hooks run on it plus the time the freeze held it (`hooks_clock`): a
+//!    hook's time is still the seconds since the map began, frozen or not. That clock is the test
+//!    tools' script's (play_testtools.rs `run_script`: every BF_EDITOR_* hook, BF_TEST_NPC, KEYS,
+//!    PLAY, EDIT and the rest of its table), BF_TEST_FLY's, the selection's `MAKE_WAIT` and a map
+//!    file's load (#188). The hooks the game's own modules read (BF_TEST_GOTO, FIRE, JUMP, THROW,
+//!    DRIVE, HORN, VEHICLE_ENTER, FIRST_PERSON ...) stay on the sim time and wait out the freeze, as
+//!    the world's logs and BF_TOOLS_LOG's own lines (the selection's, the placements', the ground's)
+//!    print it.
 //!  - **What's placed meanwhile** stands too: an NPC put down stands in its pose with its team and
 //!    its behaviour (fight or dummy) set, and starts with the rest; an object put in the air hangs
 //!    there until the world goes on.
@@ -47,12 +58,14 @@
 //!  - **How long it lasts**: a map's. Every map starts unfrozen (`start_map`, from play_editor.rs's,
 //!    for a level switch too), and the front end opening ends it (`end_session`). The pause menu
 //!    never opens in a test session, so the two never hold the voices together.
-//!  - **Saving** (#188): not done here. The state a frozen map stands in is the world's own (where the
-//!    characters and the things are, the shots and effects in flight), so a saved layout would take
-//!    it as it stands, with whether it was frozen as one more value.
+//!  - **Saving and loading** (#188, play_editor_maps.rs): a map file keeps the map as made, each
+//!    placed thing where it was put; not the world as the freeze holds it, and not the freeze. A loaded
+//!    map starts unfrozen, as every map does (its level is switched to), and a load's waits are on the
+//!    hooks' clock, so a freeze during a load neither cuts them short nor stalls them.
 //!
 //! Test hook: BF_EDITOR_FREEZE=<s>[,on|off][;...] (on the hooks' clock): at `s` the switch is set, or
-//! flipped with no second word; `0,on` freezes from the start. BF_TEST_KEYS=<s>,f7 presses the key.
+//! flipped with no second word; `0,on` freezes from the start (in play, the level's start fade with it:
+//! black under the badge until the switch). BF_TEST_KEYS=<s>,f7 presses the key.
 //! BF_TOOLS_LOG=1 prints each switch, with the voices it paused or resumed. The switch takes effect at
 //! the next frame's start (`FreezeStart`), so each frame is frozen or not from its start to its end.
 
