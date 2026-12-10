@@ -167,6 +167,18 @@ pub fn parks(p: &Player) -> bool {
     PARKED.lock().is_ok_and(|w| *w == Some(p.who()))
 }
 
+/// Whether `p` takes no damage of any kind: it is the driver's parked body (`parks`), inside the hummer. **The product owner's
+/// decision (#649, 2026-12-10); the game has no drivable hummer**, so nothing here is from the game's data. Held where damage
+/// is taken, not at each source: `Hit::on` (every hit's amount is 0, so each source that skips a hit of nothing skips this one),
+/// `take_hit` (play.rs: the one handler every hit, blast, fall, liquid and trigger kill goes through) and `Player::lose_health`
+/// (the three places that take a part of a tick off), and the gas cloud's own victim test (play_gas.rs). The hummer takes its
+/// damage as before. The ride ends, the body is a normal one again and the next hit on it counts: a wrecked hummer's rider is put
+/// out by `exit_wrecked` and spared the wreck's own blast (`EffectSpawn::spares`, play_vehicle_wreck.rs). Not while a deliberate
+/// kill is dealt (the test hooks' BF_TEST_DIE and BF_TEST_SUICIDE, `invincible::killing`).
+pub fn safe_inside(p: &Player) -> bool {
+    parks(p) && !super::invincible::killing()
+}
+
 /// Whether the parked body `p` is kept out of the picture: it is hidden (the ride's camera has nothing to show it for) except
 /// while a cutscene's camera is the picture (`cutscene_camera`: `Cutscenes::camera_shown`), where the body stands where it was
 /// left, as everyone else does. The demo's own choice.
@@ -988,6 +1000,25 @@ fn leave(s: &mut Session, exit: Option<Exit>, player: &mut Player, why: End, log
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The driver's parked body loses no hit points (#649: `safe_inside`, held in `lose_health`); a body that isn't parked, and the same body once the ride is over, take theirs. Uses a character number
+    /// (11) no other test does, as the parked body is a process-wide static.
+    #[test]
+    fn the_parked_driver_takes_no_damage() {
+        let mut driver = Player::new(11);
+        let mut other = Player::new(12);
+        driver.health = 50.0;
+        other.health = 50.0;
+        set_parked(Some(driver.who()));
+        assert!(safe_inside(&driver) && !safe_inside(&other));
+        driver.lose_health(20.0);
+        other.lose_health(20.0);
+        assert_eq!((driver.health, other.health), (50.0, 30.0));
+        set_parked(None);
+        assert!(!safe_inside(&driver));
+        driver.lose_health(20.0);
+        assert_eq!(driver.health, 30.0, "out of the vehicle the hit counts");
+    }
 
     /// The hull of the real hummer's collision, as BF_VEHICLE_LOG measures it on sdm_e10's `fv_hummer_0` (the first hummer of the
     /// map): x -1.72..1.73, y 0.01..2.27, z -2.88..2.97. The tests' numbers come from it, so they agree with the log's.

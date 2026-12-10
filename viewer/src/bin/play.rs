@@ -3903,11 +3903,12 @@ impl Player {
     }
 
     /// Takes `amount` off the hit points, to 0 at the lowest, unless the map editor's invincibility
-    /// switch holds them (play_invincible.rs, #618: the demo's own; a squad member only). The one
+    /// switch holds them (play_invincible.rs, #618: the demo's own; a squad member only) or they are
+/// the driver parked in a hummer (`vehicles::safe_inside`, #649, the demo's own). The one
     /// place a hit point is lost: `take_hit` and the three partial ticks (a damage plate's, an
     /// area's, a gas cloud's) call it.
     fn lose_health(&mut self, amount: f32) {
-        if !invincible::protects(self) {
+        if !invincible::protects(self) && !vehicles::safe_inside(self) {
             self.health = (self.health - amount).max(0.0);
         }
     }
@@ -7408,7 +7409,8 @@ fn burn(u: &mut Player, game: &Game, amount: f32, at: Vec3) {
 fn take_hit(u: &mut Player, game: &Game, amount: f32, cause: chatter::Cause, push: Vec3, at: Vec3, ammo: i64, liquid: bool) {
     // (nor while a cutscene has the world: the damage handler 0x125600 leaves at once while the
     // world's +0xc50 bit 4 is set, play_script.rs; nor one not in the world yet)
-    if u.dead || amount <= 0.0 || script::in_cutscene() || u.absent {
+    // (nor the driver parked in a hummer, whatever it is: #649, vehicles::safe_inside)
+    if u.dead || amount <= 0.0 || script::in_cutscene() || u.absent || vehicles::safe_inside(u) {
         return;
     }
     let dir = push.normalize_or(Vec3::Y);

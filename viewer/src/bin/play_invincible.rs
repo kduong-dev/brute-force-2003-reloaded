@@ -53,6 +53,12 @@ thread_local! {
     static KILLING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
+/// Whether a deliberate kill is being dealt (`deliberately`): the test hooks' kills hold no protection, the squad's switch's nor a
+/// parked driver's (`vehicles::safe_inside`, #649).
+pub fn killing() -> bool {
+    KILLING.with(|k| k.get())
+}
+
 /// Runs `f`, a deliberate kill of the squad's own (X on the test map, BF_TEST_SUICIDE, BF_TEST_DIE:
 /// the product owner's way to test the squad's death, the death camera, the hand-over and #615's
 /// respawn), with the switch not holding: the kill takes the hit points as it does with it off.
@@ -66,7 +72,7 @@ pub fn deliberately<R>(f: impl FnOnce() -> R) -> R {
 /// Whether `u` keeps its hit points: it's one of the squad (a test map NPC isn't) and the switch
 /// is on, and no deliberate kill is being dealt (`deliberately`).
 pub fn protects(u: &Player) -> bool {
-    holds(on() && !KILLING.with(|k| k.get()), u)
+    holds(on() && !killing(), u)
 }
 
 /// `protects` with the switch's state given (so the rule is tested without the process's flag,

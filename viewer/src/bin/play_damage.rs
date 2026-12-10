@@ -704,7 +704,8 @@ impl Hit {
         self.difficulty = Some(*difficulty);
         self.victim_skill = skills::damage_factor(u);
         self.victim_power = powerups::damage_factor(u, self.damage_type);
-        self.vulnerability = vulnerability(game, u, self.damage_type);
+        // (the driver parked in a hummer takes none, #649: the factor is 0 whatever the type's)
+        self.vulnerability = if super::vehicles::safe_inside(u) { 0.0 } else { vulnerability(game, u, self.damage_type) };
         self.amount()
     }
 

@@ -121,7 +121,8 @@ fn poison(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Squad>,
         if inside > 0.0 {
             let leader = std::iter::once((&mut *player, false));
             for (u, kill) in leader.chain(squad.0.iter_mut().map(|u| (u, instant))) {
-                if u.dead || u.position.distance(c.at) >= radius {
+                // (the driver parked in a hummer is safe from it, #649: vehicles::parks)
+                if u.dead || super::vehicles::parks(u) || u.position.distance(c.at) >= radius {
                     continue;
                 }
                 // the rate was measured on the campaign's Tex: it holds STANDARD's step for the
