@@ -65,9 +65,6 @@ pub const GOAL_HEAL: i64 = 20;
 /// GOAL_HEAL_SAFE (39): GOAL_HEAL's slots under another id, of class 0 (above); FOLLOW's and GUARD's EVT_HEALTH_LOW
 /// goal, so the start's toggle push goes through over it (todo/329 take13).
 pub const GOAL_HEAL_SAFE: i64 = 39;
-/// GOAL_ATTACK_SM_GUTTERBALL (115): the Roller set down (the 0x372e0 row), which the SDM / DM squads'
-/// EVT_HEALTH_LOW entry draws 1 time in 5; its start needs the store's (3, 4) stack with a count.
-pub const GOAL_ATTACK_SM_GUTTERBALL: i64 = 115;
 /// EVT_DAMAGED_BY_PC (35, the EVT_ name table 0x3bdb9c): what a hit by a character of a player-flag type
 /// (type+0x1a8 bit 0: the four, a deathmatch class, a marine) posts to the one it hits (the brain's damage
 /// handler, 0x3e891-0x3e8df). FOLLOW's entry (priority 15) is a lone GOAL_DODGE, WINGMAN's DODGE 1 : NOOP 2,

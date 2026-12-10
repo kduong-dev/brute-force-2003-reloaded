@@ -34,8 +34,11 @@ squad's medkits by itself, and the Squad Command menu's **Medkit** orders one to
   A drawn heal goal is pushed over the running one, which is ended first (a snapshot of the heal record is made
   before, FUN_00048360). Its start refused, the snapshot is put back (FUN_00048da0) and the event dropped: nothing
   shows (take02: 11 refused draws, no clip, no posture change). Taken, the goal pops at once with the use armed and
-  the goal under it starts again. The event's rank matters only in a fight: the heap's front is taken, so GUARD's 21
-  waits behind ENEMY_SEEN's 21.5 where the others' 23 go first (code, not filmed).
+  the goal under it starts again. The event waits only behind a running goal whose own event ranks as high, as the
+  heap's front is taken (code, not filmed): GUARD's 21 behind the grenade throw's EVT_TGT_IN_GROUP 21.75 and
+  EVT_TGT_ENTRENCHED 21.5, and every mode's behind EVT_GRENADE_NEAR's 28 (the dive) and event 93's 27 (GOAL_HIDE;
+  none in MOVE_OUT). The fight's EVT_ENEMY_SEEN (18) and the damage events (20-20.3) rank under every heal entry, so
+  a hurt member heals in a fight, a guard too.
 * **The start** (0x348d0): the member's motion set needs a use_item overlay. It walks the squad store's healing
   category (5) from index 0 for the first stack with **2 or more**: the 80-point Medkit (5, 0), else the 60-point one
   (5, 2). **The AI never spends a stack's last medkit**, and each stack is tested alone, so one of each heals nothing.
@@ -48,17 +51,22 @@ squad's medkits by itself, and the Squad Command menu's **Medkit** orders one to
   record's pending bit (bit 15).
 * **The use** (the hook FUN_000481a0 at 0x1b32e, every AI frame while armed, every mode; the use step FUN_000480f0).
   It waits for the selection to show the stack, then tries the player's own item use (FUN_00121170), again each frame
-  for as long as it's refused: a use under way, a gun in the second hand, the stack empty (its test is `> 0`), an
-  overlay playing, a posture change current or queued (FUN_00117210), the lock char+0x225 (two frames after an
-  overlay ends, FUN_00117480), dead, the skill not free, or not hurt (0x147070). Taken (FUN_00121170 -> FUN_0014abc0),
-  the stack's count drops at once in the squad's one store (take01: Medkit 3 -> 2 in the use's frame) and the
-  use_item clip plays: the medkit in the hand at its 1a6b4920, the heal (health + the type's h_0a811e94, held to the
-  maximum; 0x146f40), the medkit sound h_1538baad and the "healed" line at its 0a6e8f79 (0.17 s), the medkit let go
-  at its 19f8311b (0.77 s; it falls and stays on the ground), the overlay over at 1.03 s, when the pending bit
-  clears. A start during a use (a second post) re-arms it: the second use waits for the first overlay's end and the
-  lock (take14: 10 -> 90 -> 170 of 200, Medkit 4 -> 2). If the first heal filled the member, the re-armed use waits,
-  refused as not hurt, for its next damage, as the menu's armed one does (the use step has no limit: code; seen in
-  the demo when a dodge held the draw back, "How it was checked").
+  for as long as it's refused: a use under way, a gun in the second hand, the stack empty (its test is `> 0`), then
+  FUN_00117210's tests: an overlay playing, the lock char+0x225 (two frames after an overlay ends, FUN_00117480),
+  dead, a current or queued MOTION with block-overlay (MOTION+0x252 bit 1, the `<MOTION>`'s h_0972789f: the four's
+  dodges, dive and grenade throw, Hawk's bypass, Tex's disarm and berserk motions, Flint's sniper motions) or of type
+  MT_TRANSITION (a posture change), the skill not free; then not hurt (0x147070). So a use armed during a dodge waits
+  for the dodge's end. A record with no stack (a start that emptied it and refused over an armed use, the menu's
+  Medkit with no stack of 2 or more) waits for a selection that never shows, its pending bit set, until a start writes
+  it again (FUN_000480f0). Taken (FUN_00121170 -> FUN_0014abc0), the stack's count drops at once in the squad's one
+  store (take01: Medkit 3 -> 2 in the use's frame) and the use_item clip plays: the medkit in the hand at its
+  1a6b4920, the heal (health + the type's h_0a811e94, held to the maximum; 0x146f40), the medkit sound h_1538baad and
+  the "healed" line at its 0a6e8f79 (0.17 s), the medkit let go at its 19f8311b (0.77 s; it falls and stays on the
+  ground), the overlay over at 1.03 s, when the pending bit clears. A start during a use (a second post) re-arms it:
+  the second use waits for the first overlay's end and the lock (take14: 10 -> 90 -> 170 of 200, Medkit 4 -> 2). If
+  the first heal filled the member, the re-armed use waits, refused as not hurt, for its next damage, as the menu's
+  armed one does (the use step has no limit: code; seen in the demo when a dodge held the draw back, "How it was
+  checked").
 * **The menu's Medkit** (FUN_000c1280 at 0xc156f: `FUN_00024540(brain, 20, 2, ...)`). Refused before it ends
   anything while a goal of class 0x20 runs (a dodge, a dive). Else the running goal is ended and GOAL_HEAL started at
   once, with no health threshold and no order line. Taken, the use is armed, and at full health it **stays armed**,
@@ -86,25 +94,32 @@ squad's medkits by itself, and the Squad Command menu's **Medkit** orders one to
   healing `others` (5, 2). The use is the player's own: `Player::using` plays the stance's use_item clip
   (`step_player`), and play_pickups.rs heals at its use event, plays the sound from the member's own queue (heard at
   its place) and asks for the healed line, holds the medkit in the hand and lets it go.
-* The draw's rank against a fight uses play_squad_hit.rs's `floor` (a queued event that doesn't rank above it waits,
-  logged once).
+* The draw's rank uses play_squad_hit.rs's `floor` (a queued event that doesn't rank above it waits, logged once).
+  Its floors are the fight's 18 and a turret's 18.5, under every heal entry: the throw and GOAL_HIDE, whose events
+  outrank the heal, aren't the demo squad's goals, and the dive holds the event as a class-0x20 goal does.
+* The block-overlay MOTIONs the demo plays are the dodge and the dive (`Action::Dodge`, `Action::Dive`, and asked:
+  `Player::dodge_request`, `Player::dive_from`): `refusal` gives `BlocksOverlays` for them, in FUN_00117210's
+  order (the current motion's bit and type, then the queued one's). The demo's throws, Hawk's bypass and Tex's
+  disarm are overlays or special uses, refused as `Overlay`; Tex's berserk set is its overlay filter (`Overlay`),
+  Flint's sniper set his skill's +0x14 (`Skill`).
 * GOAL_TOGGLE_COMBAT_SKILL is play_orders.rs's (`toggle_ability`, #333); `skills::heal_toggles` is the skill's
   +0x114 (Tex and Flint true).
-* **The demo's own, each a guess where it's made:** the poll's timer starts at the member's first AI frame (the
-  brain's constructor isn't seen starting it), so the four check in the same frame; the two-frame lock is kept as
-  `LOCK_TIME` (2/30 s) and set only as the use_item overlay ends; a restarted follow starts the demo's idle over
-  (`still_time`), where the game draws the idle pause again at once; MOVE_OUT's restart (the menu's Medkit to a
-  moving member) plans its route again; the list of overlays that refuse a use (`refusal`'s `busy`); a class-0x20
-  goal is a dodge or a dive (THROW_GRENADE, STUN and KNOCKDOWN aren't a squad member's in the demo); the SDM squads'
-  GOAL_ATTACK_SM_GUTTERBALL (h_f1f9fd24's 1 in 5) is struck out, as its start would refuse without a Roller stack;
-  the MOTION's +0x252 bit test in FUN_00117210 isn't read.
+* The poll's first check is at the member's first AI frame, the four's in the same frame: the brain's constructor
+  leaves the timer stopped (FUN_000163f0, 0x1674c-0x1676a) and the poll starts a stopped one (code).
+* **The demo's own, each a guess where it's made:** the two-frame lock is kept as `LOCK_TIME` (2/30 s) and set only as
+  the use_item overlay ends; a restarted follow starts the demo's idle over (`still_time`), where the game draws the
+  idle pause again at once; MOVE_OUT's restart (the menu's Medkit to a moving member) plans its route again; the list
+  of overlays that refuse a use (`refusal`'s `busy`); a class-0x20 goal is a dodge or a dive (THROW_GRENADE, STUN and
+  KNOCKDOWN aren't a squad member's in the demo); the SDM squads' GOAL_ATTACK_SM_GUTTERBALL (h_f1f9fd24's 1 in 5) is
+  struck out, as its start would refuse without a Roller stack.
 
 ## Test hooks
 
 * `BF_TEST_SQUAD_HP=<who>,<hp>[/<max>],<s>[;...]`: at `<s>` s of the controlled character's clock, squad character
   `<who>` (brutus / flint / hawk / tex, or 0-3; the controlled one too) gets `<hp>` hit points (and `<max>` as its
-  maximum) with no hit: no damage event, no hurt line, no reaction (the takes' `!hp`). On the test map it starts the
-  four (testtools/test-hooks.md).
+  maximum) with no hit: no damage event, no hurt line, no reaction (the takes' `!hp`). Each entry once a map, on that
+  map's clock (`heal::new_map` from play.rs `begin_play`). On the test map it starts the four
+  (testtools/test-hooks.md).
 * `BF_HEAL_LOG=1`: each member's post, draw (the goal, the personality, the allow flags before and after), start (the
   stack and its heal, or refused and why), toggle push, use (taken with the count, or refused and why, each reason
   as it changes), heal, let-go, overlay end, death cut, the menu's Medkit, with the sim time. `=2` adds each of the
@@ -118,7 +133,9 @@ squad's medkits by itself, and the Squad Command menu's **Medkit** orders one to
 
 The base: `BF_MAP=e34 BF_CHARACTER=tex BF_SCRIPT=off BF_TEST_NO_HOSTILES=1
 BF_TEST_GOTO=-83.39,-82.79,-83.39,-82.79,27 BF_TEST_GO_AT=999 BF_MUTE=1 BF_BACKGROUND=1 BF_CAPTURE=<dir>`, a fixed
-view on the squad's spot with `BF_VIEW_AT=-92.0,28.3,-83.9,-16,-14`, `BF_HEAL_LOG`. Times are the sim clock in 1/15 s
+view on the squad's spot with `BF_VIEW_AT=-92.0,28.3,-83.9,-16,-14`, `BF_HEAL_LOG`, and the takes' store,
+`BF_TEST_INV=Medkit:3,Medkit60:0`, where a row gives no `BF_TEST_INV` of its own (e34's own start carries 6
+Medkits and no 60-point stack, play_inventory.rs). Times are the sim clock in 1/15 s
 steps: the AI's lines carry the step's start, the heal's and the let-go's (play_pickups.rs, after the clip has
 stepped) its end, so a heal logged 0.2 s after its use lands in the use's third step, the clip's 0.17 within it.
 
@@ -142,6 +159,8 @@ stepped) its end, so a heal logged 0.2 s after its use lands in the use's third 
 | G the medkit | the A3 and B2 captures | in the hand from the reach event, let go at 0.8 s, falls and stays on the ground |
 | I none where none should come | `BF_TEST_SQUAD_HP="tex,23,2;hawk,39,2" BF_TEST_HURT="flint,200,2"` | the controlled Tex at 20% and Hawk at 60%: no post; Flint dead: nothing |
 | A hit under half: the reaction first | `BF_TEST_INV=Medkit:3,Medkit60:0 BF_TEST_HURT="hawk,40:by=tex,2" BF_HEAL_LOG=3` | 65 -> 25 at 2.00: EVT_DAMAGED_BY_PC's dodge (2.07-3.53) first; EVT_HEALTH_LOW, posted at 2.13, waits through it (class 0x20), drawn at 3.60, use 3.67, heal 3.87. The poll's next post (3.73, before the heal) re-armed the record: refused as not hurt from 4.80, it waits for her next damage |
+| A use armed through a dodge (the review's case) | `BF_HEAL_LOG=3 BF_TEST_INV=Medkit:4,Medkit60:0 BF_TEST_SQUAD_HP="hawk,10/200,2" BF_TEST_HURT="hawk,5:by=tex,2.9"`, 80 frames | as A5 to 2.73 (10 -> 90 at 2.40, the post at 2.67 re-arms, refused: a use under way); Tex's hit at 2.93 (85/200) asks the dodge, which plays 3.00-4.67; the use is refused by the lock at 3.27, then as a dodge (block-overlay) from 3.33 to its end, and taken at 4.73, the first frame after it (Medkit 3 -> 2), heal 4.93 (85 -> 165). The post of 3.20 waits through the dodge (class 0x20) and is drawn at 4.73 after the use, which re-arms the record: a third use at 5.87 (165 -> 200, Medkit 2 -> 1). Before the fix the second use was taken at 3.33, inside the dodge. The frames: the dodge with nothing in her hand, the use clip from 4.80 standing |
+| A pending use whose record lost its stack | `BF_TEST_INV=Medkit:2,Medkit60:0 BF_TEST_HEALTH=60 BF_TEST_MEDKIT=4.5 BF_TEST_ITEM=Medkit BF_TEST_COMMAND="2:hawk:0.4;3:medkit;6:hawk:0.4;7:medkit" BF_TEST_SQUAD_HP="hawk,57,9"`, 165 frames | the first order arms Hawk's use (refused: not hurt); Tex's own medkit at 4.53 leaves 1; the second order's start is refused at 5.13 (no stack of 2 or more), the record emptied: the use refused as "no stack in the record", its pending bit kept; 57/65 at 9.07 heals nothing |
 | Death during a use | `BF_TEST_SQUAD_HP="hawk,20,2" BF_TEST_HURT="hawk,30,2.25"` | use 2.20 (Medkit 3 -> 2), killed at 2.27: the use cut, no heal |
 | Hand-overs | `"hawk,20,2"` with `BF_TEST_COMMAND="2.2:hawk:0.1"` (after the heal), `"1.65:hawk:0.1"` (between the use and the heal); the player's own medkit (`BF_TEST_HEALTH=60 BF_TEST_MEDKIT=1.5 BF_TEST_ITEM=Medkit`) with `"0.95:hawk:0.1"` | the use plays on under its new owner: Hawk's heal at 2.40 under the player, let go under the player; Tex's own heal at 1.73 under the AI; a member let go clears its pending bit at its first AI frame |
 
@@ -159,14 +178,18 @@ the same `BF_STATE_LOG` lines (but entity ids, testtools/captures.md) in the squ
 #319 menu's orders (Stand Ground, Fire At Will, Cover Me, Move To; 330), Toggle Ability to AI Tex (150), the
 player's own medkit (#361's recipe, 75) and the e34 walk with the squad following (300). The schedule
 (`BF_SCHEDULE_DUMP`) is the same: the heal runs inside systems that were there. Two runs of A5 and of E1 gave the
-same frames, the same state lines (but entity ids) and the same heal logs.
+same frames, the same state lines (but entity ids) and the same heal logs. After the review's changes (the dodge and
+the dive refusing the use, the record with no stack, the hook's per-map reset): the squad at rest (240) and the
+menu's orders (330) again 0 differing frames against 6c1cf45 and the same state lines (but entity ids), and A3, A5,
+E1 and the hit under half give the same heal logs as before them.
 
 ## Not done
 
 * The idle pause drawn again at a restart (spec H: the game's FOLLOW member kneels 0.1-0.3 s after a heal, 4 times
   in 9; the demo's idle kneels 1.2-2.7 s after it stops, as before): a follow-up with the squad idle's pauses.
-* The heal against a fight (C3, C4: not filmed); GUARD's 21 waiting behind ENEMY_SEEN is the code's, and the demo's
-  fight floor is play_squad_hit.rs's.
+* The heal against a fight (C3, C4: not filmed). From the code, a hurt member heals in a fight in every mode (the
+  heal entries outrank EVT_ENEMY_SEEN and the damage events); GUARD's waits only behind the grenade throw's events,
+  and the throw isn't a squad member's goal in the demo.
 * The level's characters healing (their EVT_HEALTH_LOW comes from the damage handler).
 * Not filmed, from the code only: Flint's toggle path, the skill-on cases in WINGMAN and MOVE_OUT, Hawk's 5 stamina
   for a use while stealthed (`skills::used_item`).

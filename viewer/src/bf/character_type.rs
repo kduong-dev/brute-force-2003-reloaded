@@ -378,8 +378,10 @@ pub struct TypeAi {
     /// h_1a6e5c6e (an int: the type parser FUN_00188470 puts it at the record's +0x1c, FUN_0001ff70 at the AI
     /// settings' byte +0x18, which the sensor's vtable +0x68, 0x10fb30, returns): the share of its hit points, in
     /// per cent, under which a squad brain's low-health poll posts EVT_HEALTH_LOW (FUN_0001ab90, #329: `trunc(hp x
-    /// 100 / max) < it`). 50 on the four squad types (`objecttypes-common.xml` lines 124, 187, 249, 319) and the
-    /// SDM squads; 25 on most other types, 10 on the Supermutant; 0 when the type has none (never posts)
+    /// 100 / max) < it`). 50 on the four squad types (`objecttypes-common.xml` lines 124, 187, 249, 319). Across the
+    /// archives' objecttypes-*.xml it runs from 0 to 60, by type name: 25 on 55 of them, 50 on 30 (the four, mp_hawk,
+    /// mp_flint), 10 on 18 (mp_tex), 30 on 8 (mp_brutus), 1 on 5, 60 on 4, 40 on 3, 20 on 2, 16, 5 and 0 on one each.
+    /// 0 when the type has none (never posts)
     pub low_health: i64,
     /// vision-range (m) and half-fov (degrees)
     pub vision_range: f32,

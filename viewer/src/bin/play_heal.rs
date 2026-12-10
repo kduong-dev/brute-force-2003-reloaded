@@ -7,7 +7,8 @@
 //!    character, whose brain's AI update doesn't run): a timer (brain+0x378) that, run out, restarts at 0.5 s and
 //!    checks `trunc(hp x 100 / max) < <ai h_1a6e5c6e>` (50 on the four: hp under half its maximum), posting
 //!    EVT_HEALTH_LOW (5) unless one is queued already. Nothing else holds it back: still under half after a heal,
-//!    it posts again at the next check (`poll`).
+//!    it posts again at the next check (`poll`). A new brain's timer stands stopped (its constructor FUN_000163f0,
+//!    0x1674c-0x1676a) and the poll starts a stopped timer as it does a run-out one, so the first AI frame checks.
 //!  - **The draw** (the goal machine, FUN_000377b0 through FUN_0003b750): the mode's personality's entry for event 5
 //!    (FOLLOW h_169b2725 GOAL_HEAL_SAFE 39 at 23, WINGMAN h_ea20a17d GOAL_HEAL 20 at 23, GUARD h_155e52d6 39 at 21 with
 //!    QG_ALLOW_COMBAT and QG_ALLOW_COVER, MOVE_OUT h_0f69b8b2 GOAL_NOOP with QG_HEAL at 23). The drawn goal ends the
@@ -23,8 +24,10 @@
 //!    pops at once (its update answers 2 with the pending bit set), the follow starting again.
 //!  - **The use** (the hook FUN_000481a0 at 0x1b32e, every mode, while armed; FUN_000480f0, `use_step`): the
 //!    player's own item use (FUN_00121170) tried every AI frame until it takes, refused while another use is under
-//!    way, a gun is in the second hand, the stack is empty, an overlay plays, a posture change plays, the 2-frame
-//!    lock after an overlay holds, the member is dead, its skill says it isn't free, or it isn't hurt (`refusal`).
+//!    way, a gun is in the second hand, the stack is empty, an overlay plays, the 2-frame lock after an overlay
+//!    holds, the member is dead, a dodge or a dive (motions that block overlays) plays or is asked, a posture change
+//!    plays, its skill says it isn't free, or it isn't hurt (`refusal`). Armed with no stack recorded (a start
+//!    refused after the arming), it waits for a selection that never comes.
 //!    Taken, the stack's count drops at once, in the squad's one store, and the use_item clip plays (play.rs
 //!    `step_player`): the heal, the medkit sound and the "healed" line at its 0a6e8f79, the medkit let go at its
 //!    19f8311b (play_pickups.rs `medkit_used`). Armed, the use waits for as long as it's refused: a Squad Command
@@ -33,11 +36,11 @@
 //!    running goal's end and GOAL_HEAL's start at once, with no health threshold and no order line; accepted or
 //!    refused the follow starts again (a kneeling member stands up).
 //!
-//! **The demo's** (called so where they're made): the poll's timer starts with the member's first AI frame; the
-//! 2-frame lock is kept as a time (LOCK_TIME) after the use_item overlay alone; the follow's restart starts the
-//! demo's idle over (KNEEL_AFTER and its jitter, play.rs `squad_ai`), where the game draws the idle pause again at
-//! once (todo/329 leads Q2, a follow-up: the kneel 0.1-0.3 s after a heal, 4 times in 9 in FOLLOW); the SDM squads'
-//! GOAL_ATTACK_SM_GUTTERBALL draw isn't in the demo (struck out, as its refused start would be).
+//! **The demo's** (called so where they're made): the 2-frame lock is kept as a time (LOCK_TIME) after the use_item
+//! overlay alone; the follow's restart starts the demo's idle over (KNEEL_AFTER and its jitter, play.rs `squad_ai`),
+//! where the game draws the idle pause again at once (todo/329 leads Q2, a follow-up: the kneel 0.1-0.3 s after a
+//! heal, 4 times in 9 in FOLLOW); the SDM squads' GOAL_ATTACK_SM_GUTTERBALL draw isn't in the demo (struck out, as
+//! its refused start would be).
 //!
 //! **The hand-over** (todo/329 leads, Follow-up 2): nothing runs for the controlled character but its poll's timer
 //! (`off_update`); the heal record is left alone, a use under way heals the character it plays on, under the player
@@ -49,9 +52,9 @@
 //! `BF_HEAL_LOG=2` each of the poll's checks too; `BF_HEAL_LOG=3` a row a frame for each AI member as well (`watch`).
 
 use bf_viewer::bf::character::Game;
-use bf_viewer::bf::personality::{EVT_HEALTH_LOW, GOAL_ATTACK_SM_GUTTERBALL, GOAL_HEAL, GOAL_HEAL_SAFE, GOAL_NOOP, QG_ALLOW_COMBAT,
-                                 QG_ALLOW_COVER, QG_HEAL};
+use bf_viewer::bf::personality::{EVT_HEALTH_LOW, GOAL_HEAL, GOAL_HEAL_SAFE, GOAL_NOOP, QG_ALLOW_COMBAT, QG_ALLOW_COVER, QG_HEAL};
 
+use super::ai_triggers::GOAL_ATTACK_SM_GUTTERBALL;
 use super::inventory::{item_info, IFSET_GENERIC_HEALING, IG_HEAL};
 use super::*;
 use brain::Mode;
@@ -72,8 +75,9 @@ const LOCK_TIME: f32 = 2.0 / 30.0;
 /// (brain+0x890 / +0x892) and the heal goal while its toggle path keeps it on top.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Heal {
-    /// the poll's timer (brain+0x378): its time left (s), None while it isn't running (a fresh brain's: the
-    /// first AI frame checks and starts it; the demo's reading, as the constructor isn't seen to start it)
+    /// the poll's timer (brain+0x378): its time left (s), None while it isn't running. A new brain's stands stopped
+    /// (the constructor FUN_000163f0 zeroes its times and clears its running bit, 0x1674c-0x1676a) and FUN_0001ab90
+    /// starts a stopped timer as it does a run-out one, so the first AI frame checks
     poll: Option<f32>,
     /// EVT_HEALTH_LOW (5) is in the brain's event heap (FUN_000161b0's search): from the post until the event is
     /// consumed (the heal goal's pop, a refused start's drop, MOVE_OUT's NOOP) or the queues are emptied (a mode
@@ -89,9 +93,10 @@ pub struct Heal {
     pub started: bool,
     /// brain+0x892 bit 15: the use is pending; the hook tries it every AI frame while it's set
     pub pending: bool,
-    /// the heal goal on top of the goal stack (GOAL_HEAL_SAFE, or GOAL_HEAL under QG_HEAL's toggle never: see
-    /// `start`) while its toggle path runs: GOAL_TOGGLE_COMBAT_SKILL over it, then its own update doing the use. None
-    /// otherwise (the event path's goal pops the step it's drawn)
+    /// the heal goal on top of the goal stack while its toggle path keeps it there (`start`): GOAL_TOGGLE_COMBAT_SKILL
+    /// pushed over it, then its own update doing the use. Only GOAL_HEAL_SAFE (39) gets here: GOAL_HEAL (20) refuses
+    /// the push over itself, and QG_HEAL pushes the toggle over the running goal with no heal goal under it. None
+    /// otherwise (the event path's goal pops the frame it's drawn)
     pub goal: Option<i64>,
     /// the use_item overlay was playing at the last AI frame (its end starts the lock)
     overlay: bool,
@@ -117,6 +122,10 @@ impl Heal {
 /// their order; and FUN_000480f0's wait for the selection), for the log.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Refusal {
+    /// the record holds no stack (its index -1: a start that emptied it and refused after the use was armed, as the
+    /// menu's Medkit with no stack of 2 or more over an armed use): FUN_000480f0 waits for the selection to show
+    /// (5, -1), which it never does, answering 1, so the pending bit stays until a start writes the record again
+    NoStack,
     /// the shown selection isn't the stack yet (FUN_000480f0 waits on inv+0x1b8 / +0x1bc)
     Selection,
     /// char+0x7e8: a use under way
@@ -128,13 +137,23 @@ enum Refusal {
     /// an overlay in the slot char+0x214 (a reload, a switch, a throw, a skill's toggle, a weapon pickup, a blade
     /// swing, an alert, a special use: the demo's list), or the skill's overlay filter refusing it (Tex's berserk)
     Overlay,
-    /// FUN_00117210: the current or queued MOTION is MT_TRANSITION (a posture change: `Action::Crouching`,
-    /// `Rising`)
-    Transition,
     /// FUN_00117210: char+0x225, the lock after an overlay (LOCK_TIME)
     Lock,
     /// FUN_00117210: dead
     Dead,
+    /// FUN_00117210: the current or queued MOTION has block-overlay (MOTION+0x252 bit 1: FUN_00130c50 packs the
+    /// motion record's +0x8d, which FUN_001953a0 reads from the `<MOTION>`'s h_0972789f). In the four's sets
+    /// (common/characters/ms_*.xml): the dodges (MT 15, 16), the dive (13) and the grenade throw (42) in all four,
+    /// Hawk's bypass (37-41), Tex's disarm (38-41) and berserk motions (`Sc_w1_bz_*`), Flint's sniper motions
+    /// (`Sc_w1_sniper_idle`, `Sc_w1_sn_*`, `Sc_w1_rp_crouch_idle`, `Sc_w1_cr_*`), and Hawk's, Brutus's and Flint's
+    /// posture changes (MT_TRANSITION as well). The demo's are the dodge and the dive (`Action::Dodge`,
+    /// `Action::Dive`, or one asked: `Player::dodge_request`, `Player::dive_from`); its throws, bypass and disarm
+    /// are overlays and specials (`Overlay`), the berserk set is the skill's overlay filter (`Overlay`), the sniper
+    /// set the skill's +0x14 (`Skill`)
+    BlocksOverlays,
+    /// FUN_00117210: the current or queued MOTION is MT_TRANSITION (0x2e, a posture change: `Action::Crouching`,
+    /// `Rising`)
+    Transition,
     /// FUN_00117210: the skill's +0x14 says it isn't free (Flint's targeting)
     Skill,
     /// 0x147070: not hurt (its "No need to heal" goes to a view, which an AI member hasn't)
@@ -145,14 +164,16 @@ impl Refusal {
     /// The log's words for it.
     fn why(self) -> &'static str {
         match self {
+            Refusal::NoStack => "no stack in the record (-1): the selection never shows it, the pending bit stays",
             Refusal::Selection => "the selection isn't the stack yet",
             Refusal::Using => "a use under way (char+0x7e8)",
             Refusal::SecondGun => "a gun in the second hand",
             Refusal::Empty => "the stack is empty",
             Refusal::Overlay => "an overlay plays (char+0x214)",
-            Refusal::Transition => "a posture change (MT_TRANSITION)",
             Refusal::Lock => "the lock after an overlay (char+0x225)",
             Refusal::Dead => "dead",
+            Refusal::BlocksOverlays => "a dodge or a dive plays or is asked (block-overlay)",
+            Refusal::Transition => "a posture change (MT_TRANSITION)",
             Refusal::Skill => "the skill says it isn't free",
             Refusal::NotHurt => "not hurt (0x147070)",
         }
@@ -202,10 +223,10 @@ fn under(threshold: i64, share: i32) -> bool {
 }
 
 /// The low-health poll (FUN_0001ab90) for AI squad member `m`, `dt` after its last AI frame: its timer counted down
-/// (a running timer with time left: nothing); run out, it restarts at POLL_PERIOD and the test runs against the
-/// type's `<ai h_1a6e5c6e>` (`TypeAi::low_health`). Under it, EVT_HEALTH_LOW is posted unless one is queued
-/// (`Heal::queued`). True when it posts.
-fn poll(m: &mut Player, game: &Game, dt: f32) -> bool {
+/// (a running timer with time left: nothing); stopped or run out, it restarts at POLL_PERIOD and the test runs
+/// against `threshold`, the type's `<ai h_1a6e5c6e>` (`TypeAi::low_health`). Under it, EVT_HEALTH_LOW is posted
+/// unless one is queued (`Heal::queued`). True when it posts.
+fn poll(m: &mut Player, threshold: i64, dt: f32) -> bool {
     if let Some(t) = m.command.heal.poll.as_mut() {
         *t -= dt;
         if *t > 0.0 {
@@ -213,7 +234,6 @@ fn poll(m: &mut Player, game: &Game, dt: f32) -> bool {
         }
     }
     m.command.heal.poll = Some(POLL_PERIOD);
-    let threshold = game.character_type(m.kind).map_or(0, |t| t.ai.low_health);
     let Some(share) = share(m.health, m.max_health) else { return false };
     if !under(threshold, share) {
         if log_level() > 1 {
@@ -323,11 +343,12 @@ fn restart_goal(m: &mut Player) {
 }
 
 /// Whether a goal of class 0x20 ("uninterruptible") runs on `m`: a dodge (GOAL_DODGE, class 0x30) or a dive
-/// (GOAL_DIVE), asked or playing. The goal machine takes no event over one (the event stays queued), and
+/// (GOAL_DIVE), asked or playing (`blocking_motion`, `blocking_motion_asked`: the demo has no goal record for
+/// either, so their motions stand for them). The goal machine takes no event over one (the event stays queued), and
 /// FUN_00024540 refuses a push over one (0x2456e-0x245ad: the menu's Medkit is refused before it ends anything).
 /// THROW_GRENADE, STUN and KNOCKDOWN are the others, none of them a squad member's in the demo.
 fn uninterruptible(m: &Player) -> bool {
-    m.dodge_request.is_some() || matches!(m.action, Action::Dodge { .. } | Action::Dive)
+    blocking_motion(m) || blocking_motion_asked(m)
 }
 
 /// One AI frame of the heal for AI squad member `m` (play.rs `update_player`, before its command's other events and
@@ -349,7 +370,8 @@ pub fn frame(m: &mut Player, store: &mut Player, game: &Game, dt: f32, goals: bo
         h.lock = (h.lock - dt).max(0.0);
     }
     h.overlay = playing;
-    poll(m, game, dt);
+    let threshold = game.character_type(m.kind).map_or(0, |t| t.ai.low_health);
+    poll(m, threshold, dt);
     hook(m, store);
     if goals {
         machine(m, store, game);
@@ -386,24 +408,28 @@ fn hook(m: &mut Player, store: &mut Player) {
 /// the use has started, it waits for the stack's selection shown and tries the item use (`refusal`), taking it
 /// (`accept`: bit 14 set) or not (bit 14 cleared), running either way, so a refused use is tried again next frame
 /// with no limit (0x4814c-0x48173); started, it runs while the overlay slot holds the USE_ITEM overlay
-/// (`Player::using`), then is done (0x48176-0x4818e). True when done.
+/// (`Player::using`), then is done (0x48176-0x4818e). True when done. A record with no stack (index -1: a start
+/// that emptied it and refused, the menu's Medkit over an armed use) waits like a selection that isn't shown, so
+/// the pending bit stays (`Refusal::NoStack`).
 fn use_step(m: &mut Player, store: &mut Player) -> bool {
     let h = m.command.heal;
     if h.started {
         return !(m.using.is_some() && !m.use_face);
     }
-    // (an armed use always has its stack: the start records it before it arms)
-    let Some(stack) = h.stack else { return true };
-    let refused = if m.item != Some(stack) { Some(Refusal::Selection) } else { refusal(m, store, stack) };
-    match refused {
-        Some(r) => {
+    let taken = match h.stack {
+        None => Err(Refusal::NoStack),
+        Some(stack) if m.item != Some(stack) => Err(Refusal::Selection),
+        Some(stack) => refusal(m, store, stack).map_or(Ok(stack), Err),
+    };
+    match taken {
+        Err(r) => {
             m.command.heal.started = false;
             if m.command.heal.told != Some(r) {
                 m.command.heal.told = Some(r);
                 log(m, format_args!("the use refused: {}", r.why()));
             }
         }
-        None => {
+        Ok(stack) => {
             accept(m, store, stack);
             m.command.heal.started = true;
             m.command.heal.told = None;
@@ -412,11 +438,23 @@ fn use_step(m: &mut Player, store: &mut Player) -> bool {
     false
 }
 
+/// Whether `m` plays a MOTION with block-overlay (`Refusal::BlocksOverlays`): a dodge or a dive.
+fn blocking_motion(m: &Player) -> bool {
+    matches!(m.action, Action::Dodge { .. } | Action::Dive)
+}
+
+/// Whether `m` has a MOTION with block-overlay asked, not yet playing: a dodge its brain chose (play_squad_hit.rs,
+/// `Player::dodge_request`) or a dive from a grenade that landed close (play_grenade.rs, `Player::dive_from`).
+fn blocking_motion_asked(m: &Player) -> bool {
+    m.dodge_request.is_some() || m.dive_from.is_some()
+}
+
 /// Why the item use of `stack` (FUN_00121170 for an IOU_USE_IN_HAND item) is refused for `m` now, the squad's store
 /// held by `store`: FUN_001210c0's tests in order (a use under way, a gun in the second hand, the stack's count above
-/// 0, the overlay slot empty, then FUN_00117210: no posture change current or queued, the lock clear, alive, the
-/// skill's +0x14), then the healing set's "can use" 0x147070 (hurt). None when it's taken. (The MOTION's +0x252
-/// bit 1 test isn't read.)
+/// 0), then FUN_00117210's (0x117210-0x11726b): the overlay slot char+0x214 empty, the lock char+0x225 clear, alive
+/// (+0x70 bit 0), the current MOTION (char+0x1fc) and then the queued one (+0x200) each neither with block-overlay
+/// (+0x252 bit 1) nor MT_TRANSITION (0x2e), the skill's +0x14; then the healing set's "can use" 0x147070 (hurt).
+/// None when it's taken.
 fn refusal(m: &Player, store: &Player, stack: Item) -> Option<Refusal> {
     let busy = m.reloading.is_some() || m.switching.is_some() || m.throwing.is_some() || m.skill.toggling.is_some() || m.gun_use.is_some()
         || m.blade.is_some() || m.special.is_some() || m.goals.alert.overlay().is_some() || skills::overlays_blocked(m);
@@ -428,12 +466,16 @@ fn refusal(m: &Player, store: &Player, stack: Item) -> Option<Refusal> {
         Some(Refusal::Empty)
     } else if busy {
         Some(Refusal::Overlay)
-    } else if matches!(m.action, Action::Crouching | Action::Rising) {
-        Some(Refusal::Transition)
     } else if m.command.heal.lock > 0.0 {
         Some(Refusal::Lock)
     } else if m.dead {
         Some(Refusal::Dead)
+    } else if blocking_motion(m) {
+        Some(Refusal::BlocksOverlays)
+    } else if matches!(m.action, Action::Crouching | Action::Rising) {
+        Some(Refusal::Transition)
+    } else if blocking_motion_asked(m) {
+        Some(Refusal::BlocksOverlays)
     } else if !skills::lets_act(m) {
         Some(Refusal::Skill)
     } else if m.health >= m.max_health {
@@ -519,7 +561,11 @@ fn draw(m: &mut Player, store: &mut Player, game: &Game) {
     };
     if !squad_hit::taken(entry, squad_hit::floor(m)) {
         // (it waits behind the running goal's own event, which stays at the heap's front: todo/329 leads, "what can
-        // come first"; a GUARD member's 21 in a fight. The demo's fight floor is play_squad_hit.rs's)
+        // come first". In the personalities that is GUARD's 21 behind the grenade throw's EVT_TGT_IN_GROUP 21.75 and
+        // EVT_TGT_ENTRENCHED 21.5, and every mode's behind EVT_GRENADE_NEAR's 28 and event 93's 27 (none in MOVE_OUT);
+        // the fight's EVT_ENEMY_SEEN 18 and the damage events' 20-20.3 rank under every heal entry. Of those goals
+        // the demo squad has the dive alone, which `uninterruptible` holds the event behind, so with play_squad_hit.rs's
+        // floors (the fight's 18, a turret's 18.5) the event is always taken here)
         if !m.command.heal.waits {
             m.command.heal.waits = true;
             log(m, format_args!("EVT_HEALTH_LOW waits: its {} doesn't rank above the running goal's {}", entry.priority, squad_hit::floor(m)));
@@ -671,12 +717,19 @@ pub fn dead(u: &mut Player) {
     }
 }
 
+/// BF_TEST_SQUAD_HP's entries done on this map, a bit each (`test_hooks`); emptied as a map starts (`new_map`).
+static DONE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// A map starts (play.rs `begin_play`): BF_TEST_SQUAD_HP's entries run again, on the new map's clock.
+pub fn new_map() {
+    DONE.store(0, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// BF_TEST_SQUAD_HP=<who>,<hp>[/<max>],<s>[;...]: at <s> s of the controlled character's clock, squad character
 /// <who> (its name, brutus / flint / hawk / tex, or its number 0-3; the controlled one too) has its hit points set to
 /// <hp> (and its maximum to <max>), with no hit: no damage event, no hurt line, no reaction (the takes' `!hp`, todo/329
-/// notes.md). Each entry once. From play.rs `update_player`, before the characters step.
+/// notes.md). Each entry once a map (`new_map`). From play.rs `update_player`, before the characters step.
 pub fn test_hooks(player: &mut Player, squad: &mut [Player]) {
-    static DONE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let Ok(v) = std::env::var("BF_TEST_SQUAD_HP") else { return };
     let t = player.sim_time;
     for (n, entry) in v.split(';').map(str::trim).filter(|e| !e.is_empty()).enumerate().take(64) {
@@ -734,27 +787,30 @@ mod tests {
         assert_eq!(share(10.0, 0.0), None);
     }
 
-    /// The poll's rhythm: a fresh timer checks at once, then every POLL_PERIOD of AI frames (8 of the capture's 1/15 s
-    /// steps: the countdown reaches 0 on the eighth), whatever the post; no second post while one is queued.
+    /// The poll's rhythm (`poll`): a new brain's stopped timer checks at the first AI frame, then every POLL_PERIOD of
+    /// AI frames (8 of the capture's 1/15 s steps: the countdown reaches 0 on the eighth); no second post while one is
+    /// queued, and none at half health or more.
     #[test]
     fn the_poll_checks_every_half_second() {
-        let mut h = Heal::default();
         let dt = 1.0 / 15.0;
-        let mut checks = vec![];
-        for frame in 0..40 {
-            let ran = match h.poll.as_mut() {
-                Some(t) => {
-                    *t -= dt;
-                    *t <= 0.0
-                }
-                None => true,
-            };
-            if ran {
-                h.poll = Some(POLL_PERIOD);
-                checks.push(frame);
-            }
-        }
-        assert_eq!(checks, vec![0, 8, 16, 24, 32]);
+        let mut m = Player::new(2);
+        (m.health, m.max_health) = (20.0, 65.0);
+        // each post taken at once (the event consumed): a post at every check
+        let posts: Vec<usize> = (0..40).filter(|_| {
+            let posted = poll(&mut m, 50, dt);
+            m.command.heal.queued = false;
+            posted
+        }).collect();
+        assert_eq!(posts, vec![0, 8, 16, 24, 32]);
+        // the event left queued: the first check posts, the others find it queued
+        let mut m = Player::new(2);
+        (m.health, m.max_health) = (20.0, 65.0);
+        assert_eq!((0..40).filter(|_| poll(&mut m, 50, dt)).count(), 1);
+        // 33 of 65 (50%) isn't under 50: checks, no post
+        let mut m = Player::new(2);
+        (m.health, m.max_health) = (33.0, 65.0);
+        assert_eq!((0..40).filter(|_| poll(&mut m, 50, dt)).count(), 0);
+        assert!(m.command.heal.poll.is_some());
     }
 
     /// The lock and the capture's step: two of the game's frames are one 1/15 s step exactly, so the lock refuses the

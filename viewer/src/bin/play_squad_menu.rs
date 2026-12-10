@@ -957,7 +957,6 @@ pub(super) const SLOT_ORDER: [usize; SQUAD] = [3, 1, 0, 2];
 /// a flag set for each member with a brain, not the mode change), the controlled character says
 /// the order line (FUN_000c1630, play_chatter.rs `order`). The selection is cleared after. True
 /// when any member took it.
-#[allow(clippy::too_many_arguments)]
 fn give(m: &mut SquadMenu, order: usize, point: Option<Vec3>, player: &mut Player, squad: &mut Squad, game: &Game, now: f32) -> bool {
     let mut any = false;
     let flags = m.flags;

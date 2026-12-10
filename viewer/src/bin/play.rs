@@ -894,6 +894,8 @@ pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::R
     commands.insert_resource(Mode { deathmatch });
     commands.insert_resource(SoundCache::default());
     commands.insert_resource(TestDied::default());
+    // (BF_TEST_SQUAD_HP's entries run again on each map, as BF_TEST_DIE's does)
+    heal::new_map();
 }
 
 /// Whether BF_TEST_DIE has killed the player yet on this level (once per level: the member who
