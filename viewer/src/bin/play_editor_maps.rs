@@ -1393,11 +1393,13 @@ fn maps(mut files: ResMut<MapFiles>, input: Input, mut making: Making, reading: 
         println!("map file: \"{name}\" not saved{into}: {why}");
         format!("Map not saved: {}", short(why))
     };
-    let mut write: Option<(String, PathBuf, Option<Replace>)> = None;
+    // (the saves to write this frame, in order: one answered yes, then one asked for now, a hook's beside
+    // a key's answer)
+    let mut writes: Vec<(String, PathBuf, Option<Replace>)> = vec![];
     if let Some(yes) = files.answer.take() {
         if let Some(r) = files.asking.take() {
             if yes {
-                write = Some((r.name.clone(), r.path.clone(), Some(r)));
+                writes.push((r.name.clone(), r.path.clone(), Some(r)));
             } else {
                 println!("map file: \"{}\" not saved: the answer was no, {} is as it was", r.name, r.what(usize::MAX));
                 making.status.message = Some((format!("Map not saved: {} kept", r.what(MAX_ASKED)), MESSAGE_TIME));
@@ -1410,7 +1412,7 @@ fn maps(mut files: ResMut<MapFiles>, input: Input, mut making: Making, reading: 
         files.asking = None;
         match save_target(files, &name) {
             Err(why) => making.status.message = Some((not_saved(files, &name, &why), MESSAGE_TIME)),
-            Ok((path, There::Free)) => write = Some((name, path, None)),
+            Ok((path, There::Free)) => writes.push((name, path, None)),
             Ok((path, there)) => {
                 let r = Replace { name, path, there };
                 println!("map file: \"{}\" would replace {} ({}): asked, Y or N", r.name, r.what(usize::MAX), r.path.display());
@@ -1420,7 +1422,7 @@ fn maps(mut files: ResMut<MapFiles>, input: Input, mut making: Making, reading: 
             }
         }
     }
-    if let Some((name, path, replaced)) = write {
+    for (name, path, replaced) in writes {
         let message = match save_map(files, &name, &path, &input, &making, &reading) {
             Ok(n) => {
                 let over = replaced.as_ref().map_or(String::new(), |r| format!(", in place of {}", r.what(usize::MAX)));
@@ -2357,12 +2359,46 @@ mod tests {
         assert_eq!(string_member("{ \"name\" : \"a\\\\\" }", "name"), Some("a\\".into()));
     }
 
+    /// The maps' state with no folder, no maps and nothing asked: what a test starts from.
+    fn bare() -> MapFiles {
+        MapFiles { dir: None, saved: vec![], stamp: 0, name: None, kept: Kept::default(), seen: 0, pending: None, want_load: None, want_save: false,
+                   asking: None, answer: None, notice: None }
+    }
+
+    /// While a save asks, a plain Y answers yes and N no, each taken off the input (the tools never see
+    /// it: Y and N open the sky and NPC tools); with no question, or with Ctrl held (Ctrl+Y redoes), the
+    /// keys are left alone (#188's review).
+    #[test]
+    fn the_answer_keys() {
+        let mut app = App::new();
+        app.insert_resource(ButtonInput::<KeyCode>::default()).insert_resource(bare()).add_systems(Update, answer_keys);
+        let press = |app: &mut App, keys: &[KeyCode]| {
+            let mut input = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+            input.reset_all();
+            for &k in keys {
+                input.press(k);
+            }
+            app.update();
+        };
+        let seen = |app: &App, k: KeyCode| app.world().resource::<ButtonInput<KeyCode>>().just_pressed(k);
+        let answer = |app: &App| app.world().resource::<MapFiles>().answer;
+        press(&mut app, &[KeyCode::KeyY]);
+        assert!(seen(&app, KeyCode::KeyY) && answer(&app).is_none());
+        app.world_mut().resource_mut::<MapFiles>().asking = Some(Replace { name: "a".into(), path: PathBuf::from("a.json"), there: There::Other });
+        press(&mut app, &[KeyCode::KeyN]);
+        assert!(!seen(&app, KeyCode::KeyN) && answer(&app) == Some(false));
+        app.world_mut().resource_mut::<MapFiles>().answer = None;
+        press(&mut app, &[KeyCode::ControlLeft, KeyCode::KeyY]);
+        assert!(seen(&app, KeyCode::KeyY) && answer(&app).is_none());
+        press(&mut app, &[KeyCode::KeyY]);
+        assert!(!seen(&app, KeyCode::KeyY) && answer(&app) == Some(true));
+    }
+
     /// The name a save takes: the typed one (cleaned), else the map's, else the level's first free
     /// number.
     #[test]
     fn save_names() {
-        let mut files = MapFiles { dir: None, saved: vec![], stamp: 0, name: None, kept: Kept::default(), seen: 0, pending: None, want_load: None,
-                                   want_save: false, asking: None, answer: None, notice: None };
+        let mut files = bare();
         assert_eq!(files.save_name("", "flat"), "test map 1");
         files.saved.push(Saved { name: "Test Map 1".into(), level: "flat".into(), path: PathBuf::new() });
         assert_eq!(files.save_name("  ", "flat"), "test map 2");

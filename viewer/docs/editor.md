@@ -2700,8 +2700,9 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     build: 77 frames differ, all in the help (x 18-244, y 385-462: its new line "Ctrl+S: save the map (L: load one)"
     and the three under it, one lower; the other 43 show the Select panel). `--test BF_TEST_GOTO=0,0,0,20
     BF_TEST_FIRE=hip` (90 frames) and `BF_MAP=sdm_e34 BF_TEST_GOTO=14.7,84,14.7,112 BF_TEST_FIRE=hip` (120): 0 differ.
-    The review's build against main's 405e5c7 (`bf_play_405e5c7.exe`): the same 77 frames in the help, frames 14-24
-    in the sculpt count too ("84 frames" against "83"), and 0 differ in the other two;
+    The review's build against main's 405e5c7 (`bf_play_405e5c7.exe`): the same 77 frames, in the help alone (a run
+    before the save's question also differed in the sculpt count, "83 frames" against main's "84", frames 14-24:
+    the count's noise; the final build read 84), and 0 differ in the other two;
   * **the review's round** (the slot-3 build, after main's 405e5c7 was merged): the flat floor's recipe saved the same
     file to the byte as the first build, and its load gave the same frames 69-181 (0 differ against the hooks' run);
     the level's recipe the same frames 76-134. The tester's e34 file (4 placed, 2 level objects moved and 2 deleted)
@@ -2730,7 +2731,7 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     no name (`plain.json`) loaded: saved over each with no question. In play (`--test BF_EDITOR_SAVE="0.5,Castle"
     BF_TEST_KEYS="1.5,y"`, 60 frames): the question on the HUD's message line (frame 15), the save after Y (26), no
     sky menu. The flat floor's recipe saved over its own file without a question, the same file to the byte;
-  * `cargo test`: 179 in the library and 1113 in the bin; new: json.rs's (`floats_read_back_to_the_bit`,
+  * `cargo test`: 179 in the library and 1114 in the bin; new: json.rs's (`floats_read_back_to_the_bit`,
     `values_round_trip`, `the_layout`, `broken_texts_are_errors`: `"\é"` among them, a panic in the first build;
     `number_readers`, `a_member_changes_in_place`) and play_editor_maps.rs's (`a_map_round_trips`: every section, to
     the bit; `what_it_doesnt_know_is_passed_over`, `unknown_kinds_are_reported_and_skipped`, `broken_files_are_refused`,
@@ -2739,8 +2740,9 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     `what_isnt_loaded_is_kept`, `names_are_cleaned`, `the_folder_rule`, `the_listing_takes_any_file`,
     `names_make_file_names`, `saves_ask_before_replacing`: case, `a/b`, `a\b`, `a_b`, `.` and `_`, names alike in
     their first 60 characters, a file of no name by its stem in the folder's case, a file that isn't a map file,
-    the question's words; `the_listing_peeks`, `save_names`) and play_settings.rs's `the_private_runs`. `cargo
-    build --bins`: no errors or warnings.
+    the question's words; `the_answer_keys`: Y and N taken only while a save asks, not with Ctrl;
+    `the_listing_peeks`, `save_names`) and play_settings.rs's `the_private_runs`. `cargo build --bins`: no errors
+    or warnings.
 * **Not done** (#188): the scenery pieces of a load are read on threads, which have no `BF_DETERMINISTIC` path that
   makes them in line, so a piece can come a few frames into a capture (once in two runs of the flat file); an NPC's
   level placement or gun that a load leaves off it isn't kept, nor are a loaded entry's members this demo doesn't
