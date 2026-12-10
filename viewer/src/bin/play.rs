@@ -1417,6 +1417,8 @@ fn main() {
         .add_plugins(vehicle_sound::plugin)
         // (the hummer's horn, #645: in the ride's schedule too, after the view)
         .add_plugins(vehicle_horn::plugin)
+        // (a hummer driven into deep liquid floods and stalls, #650: in the ride's schedule too, after the view)
+        .add_plugins(vehicle_liquid::plugin)
         // (its systems only with its hooks: last, so the others' schedules are as they were)
         .add_plugins(moving::plugin)
         // (a hummer's death and its wreck, #559: in the ride's schedule too)
@@ -1734,6 +1736,8 @@ mod vehicle_hud;
 mod vehicle_sound;
 #[path = "play_vehicle_horn.rs"]
 mod vehicle_horn;
+#[path = "play_vehicle_liquid.rs"]
+mod vehicle_liquid;
 #[path = "play_moving.rs"]
 mod moving;
 #[path = "play_vehicle_wreck.rs"]
@@ -3579,6 +3583,10 @@ struct Player {
     /// its user parameter): its liquids' splashes and rings (play_liquids.rs), a shield's look
     /// (play_enemies.rs); `spawn_splashes` spawns them
     splashes: Vec<(Transform, u32, f32)>,
+    /// the effects it starts this frame to be drawn **without their rings** (`AleEffect::without_rings`), each played once as `splashes`' are
+    /// (where and how turned, the ALE effect, its user parameter): a spray started above a liquid's surface, whose own ring would hang in the
+    /// air (the hummer's bow wave, play_vehicle_liquid.rs, #650: play_liquids.rs `spray_above`); `spawn_splashes` spawns them
+    sprays: Vec<(Transform, u32, f32)>,
     /// the sounds it made this frame with play parameters of their own (`WorldSound`: the liquids'
     /// splashes and wading steps, an instant ray through a surface; #5), which `play_sounds` hears
     /// from the listener
@@ -3815,7 +3823,7 @@ impl Player {
             surface: usize::MAX, foot_prev: [1.0; 2], sound_queue: vec![], rng: 0x1234_5678, step_mute: 0.0,
             cam_yaw: 0.0, cam_pitch: 0.0, rig: Default::default(), head_height: 2.0,
             scope: 0.0, zoom: 1.0, snipe_sound: None, breath_in: 0.0, scope_sounds: (0, 0), scope_heard: 0, scope_level: 0, scope_lock: 0.0, test_scope_presses: 0, test_selected: false, sway: Vec2::ZERO,
-            splashes: vec![], world_sounds: vec![], wading: Default::default(), team: 0, test_hold: false, held_in_place: false, npc: None, ai_target: None, ai_hips: None,
+            splashes: vec![], sprays: vec![], world_sounds: vec![], wading: Default::default(), team: 0, test_hold: false, held_in_place: false, npc: None, ai_target: None, ai_hips: None,
             lock_aim: None,
             view_near: None,
             fp_ready: false,
@@ -6970,7 +6978,8 @@ fn body_name(a: &world::Arena, body: u32) -> String {
 }
 
 /// The effects the characters started this frame (`Player::splashes`: their liquids' splashes
-/// and rings, play_liquids.rs; a shield's look, play_enemies.rs), each once where it was started.
+/// and rings, play_liquids.rs; a shield's look, play_enemies.rs), each once where it was started,
+/// and the sprays without their rings (`Player::sprays`: a hummer's bow wave, play_vehicle_liquid.rs).
 #[allow(clippy::too_many_arguments)]
 fn spawn_splashes(mut commands: Commands, mut game: ResMut<GameData>, ale: Option<ResMut<bf_viewer::ale_fx::AleAssets>>,
                   mut images: ResMut<Assets<Image>>, mut materials: ResMut<Assets<StandardMaterial>>,
@@ -6980,6 +6989,9 @@ fn spawn_splashes(mut commands: Commands, mut game: ResMut<GameData>, ale: Optio
         for (at, effect, sp) in u.splashes.drain(..) {
             spawn_once(&mut commands, &mut game.0, &mut ale, &mut images, &mut materials, effect, at, sp);
         }
+        for (at, effect, sp) in u.sprays.drain(..) {
+            spawn_effect(&mut commands, &mut game.0, &mut ale, &mut images, &mut materials, effect, at, sp, false);
+        }
     }
 }
 
@@ -6988,10 +7000,19 @@ fn spawn_splashes(mut commands: Commands, mut game: ResMut<GameData>, ale: Optio
 #[allow(clippy::too_many_arguments)]
 fn spawn_once(commands: &mut Commands, game: &mut Game, ale: &mut bf_viewer::ale_fx::AleAssets, images: &mut Assets<Image>,
               materials: &mut Assets<StandardMaterial>, effect: u32, at: Transform, sp: f32) {
+    spawn_effect(commands, game, ale, images, materials, effect, at, sp, true);
+}
+
+/// `spawn_once`, with the effect's rings (`rings`) or without them (`AleEffect::without_rings`: a spray started above a liquid's surface,
+/// `Player::sprays`).
+#[allow(clippy::too_many_arguments)]
+fn spawn_effect(commands: &mut Commands, game: &mut Game, ale: &mut bf_viewer::ale_fx::AleAssets, images: &mut Assets<Image>,
+                materials: &mut Assets<StandardMaterial>, effect: u32, at: Transform, sp: f32, rings: bool) {
     if let Some(fx) = ale.load(game, images, materials, effect) {
         let life = fx.duration();
         let seed = (at.translation.x * 977.0 + at.translation.z * 131.0) as u32;
-        commands.spawn((at, Visibility::default(), bf_viewer::ale_fx::AleEffect::once(fx, sp, seed), AleExpire(life)));
+        let run = bf_viewer::ale_fx::AleEffect::once(fx, sp, seed);
+        commands.spawn((at, Visibility::default(), if rings { run } else { run.without_rings() }, AleExpire(life)));
     }
 }
 

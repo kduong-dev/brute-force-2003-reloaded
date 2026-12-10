@@ -258,6 +258,13 @@ const APPLY_PARTICLE_TRANSFORM: u32 = 0x0D36_E978;
 /// surface.
 const PARTICLE_TRANSFORM: u32 = 0x1F2C_B4D7;
 const TEXTURE: u32 = 0xF736_F94E;
+/// The texture the liquids' rings draw (env_xl_projectile_ripple.app, env_xl_mdsplash_rip.app, env_xl_smsplash_rip.app, env_xl_wadering.app and
+/// their env_il_*, splash_* and splash_acid_* siblings: common.tgz's ALE library). **It is not the liquids' alone**: 26 of that library's effects
+/// have an appearance that draws it (`tools/ale_tool.py effects`), among them the bubbles of env_il_bubbles and env_il_raybubbles and the
+/// appearances of powerup_spawn, teleport and tracer_snipe. A pair whose appearance draws it is flagged `Pair::ring`, which an effect run
+/// `AleEffect::without_rings` leaves out (#650), so the flag means "draws white-ring.tga" and no more: use `without_rings` only on an effect
+/// whose pairs with it are the rings to lose (the liquids' jet and clouds).
+const RING_TEXTURE: &str = "white-ring.tga";
 const BLEND: u32 = 0x1DAE_A8C0;
 /// An animated texture's frame over a particle's life (0-1 of its frames). Read from the data's
 /// values: a ramp (Exp5 on exp-lrg-add 0.61 -> 1.0, the fire puffs 0.21 -> 0.98, campfires 0 ->
@@ -535,6 +542,9 @@ pub struct Pair {
     fields: Vec<Node>,
     /// an effect appearance's pair (CLASS_SPAWNER): the effect each particle carries
     child: Option<Arc<Compiled>>,
+    /// the appearance draws RING_TEXTURE (white-ring.tga): the liquids' rings, but also other effects' pairs that draw it (env_il_bubbles's
+    /// bubbles, say), so it is not "a liquid's ring". An effect run `AleEffect::without_rings` makes no particles of it
+    ring: bool,
 }
 
 impl Pair {
@@ -542,7 +552,7 @@ impl Pair {
     /// the demo's shape, no materials, fields or child (each kind of pair fills in its own).
     fn bare(emitter: Node, app: Node, attached: bool) -> Pair {
         Pair { emitter, app, steps: vec![], fps: 0.0, frame: FrameMode::Play, facing: 1, fade: false, blur: false, turned: false, blended: false,
-               shape: 5, attached, rise: None, beam: None, light: false, fields: vec![], child: None }
+               shape: 5, attached, rise: None, beam: None, light: false, fields: vec![], child: None, ring: false }
     }
 }
 
@@ -782,6 +792,8 @@ pub struct AleEffect {
     /// a factor on its beams' width (`beams`; 1 the data's): set by the effects the demo narrows by a
     /// fit of its own (`with_beam_width`: the Power Blade's ribbons, play_power_blade.rs RIBBON_WIDTH)
     pub beam_width: f32,
+    /// leave out its pairs that draw white-ring.tga (`Pair::ring`): `without_rings`
+    pub no_rings: bool,
 }
 
 /// One batch of an emitter's new particles in a frame (`emit`): the demo's one a render frame,
@@ -1394,6 +1406,7 @@ impl AleAssets {
                 blur,
                 turned: app.flag(APPLY_PARTICLE_TRANSFORM),
                 blended: !additive,
+                ring: app.string(TEXTURE).is_some_and(|n| n.eq_ignore_ascii_case(RING_TEXTURE)),
                 ..Pair::bare(emitter, app, attached)
             });
         }
@@ -1428,7 +1441,17 @@ impl AleEffect {
     pub fn new(fx: Arc<Compiled>, sp: f32, seed: u32) -> Self {
         let n = fx.pairs.len();
         AleEffect { fx, active: true, sp, once: false, placed: false, prev: None, strips: vec![None; n], t: 0.0, acc: vec![0.0; n], started: false, rng: seed | 1,
-                    hide_flat: false, lod_sphere: None, lod: 1.0, last: vec![0.0; n], ticks: 0, beam_width: 1.0 }
+                    hide_flat: false, lod_sphere: None, lod: 1.0, last: vec![0.0; n], ticks: 0, beam_width: 1.0, no_rings: false }
+    }
+
+    /// Without its rings (`no_rings`): the pairs whose appearance draws white-ring.tga (`Pair::ring`) make nothing, so the effect's other
+    /// emitters, a spray, run as they are. An effect's ring is born where the effect starts, flat in its frame, so a spray started
+    /// above a liquid's surface (the bow wave of a hummer plowing in: play_vehicle_liquid.rs, #650) would hang its ring in the air.
+    /// The flag is the texture's, not the liquids': another effect's pair that draws it (env_il_bubbles's bubbles) is lost too, so call
+    /// this only on an effect whose pairs with it are its rings (see `RING_TEXTURE`).
+    pub fn without_rings(mut self) -> Self {
+        self.no_rings = true;
+        self
     }
 
     /// With its beams drawn `k` times as wide as the data's (`beam_width`).
@@ -1858,6 +1881,10 @@ fn emit(mut commands: Commands, time: Res<Time>, fixed: Option<Res<AleClock>>, a
         // effect's time `s`
         let share = |s: f32| ((s - start) / dt.max(1e-6)).clamp(0.0, 1.0);
         for (i, pair) in compiled.pairs.iter().enumerate() {
+            // (an effect run without its rings, `AleEffect::without_rings`: those pairs make nothing)
+            if fx.no_rings && pair.ring {
+                continue;
+            }
             let em = &pair.emitter;
             let lifespan = em.float(LIFESPAN).unwrap_or(1.0).max(0.01);
             let sp = fx.sp;

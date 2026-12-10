@@ -59,7 +59,8 @@
 //!  - **The occupant** (`wreck`, with play_vehicles.rs `control`): the ride ends when the hummer is
 //!    destroyed (`End::Wrecked`, #554), the body set down at a door (the driver's side first) on clear ground beyond what the
 //!    wreck reaches, its doors hanging out past the hummer's hull (`Vehicle::exit_wrecked`: x -2.41 to 2.27 against the hull's
-//!    -1.72 to 1.73), the camera back on it on foot (`leave`); it is put out
+//!    -1.72 to 1.73; on the water where a hummer wrecked in a liquid has no dry ground to put the body on, #650), the camera back on it on foot
+//!    (`leave`); it is put out
 //!    **alive and unhurt** (#649, the product owner's decision: the driver takes no damage while inside the hummer, `vehicles::safe_inside`;
 //!    #559's first build hurt it 15 and let the blast do the rest, 40 of Tex's 115). The blast's area, which starts the next frame
 //!    and would reach it at its door, leaves it alone (`EffectSpawn::spares`); every other hit on it counts once it is out.
@@ -680,10 +681,13 @@ struct Near {
 
 /// Sets `m` down on the ground at `to` as a ride's end sets a body down (`testtools::teleport`: no fall, no slide) with its facing,
 /// its camera's yaw and whether its camera is cut kept: the character is moved, its view is not turned (the first build let the
-/// teleport turn the camera to the body's facing: #559's review, round 3).
+/// teleport turn the camera to the body's facing: #559's review, round 3). Its parts' bodies in a liquid are forgotten (play_liquids.rs
+/// `put_down`, #650): a character set down on the water beside a wrecked hummer's wreck is not drawn there from where it stood through the
+/// surface, which splashed at the midpoint (the review of #650).
 fn set_down(m: &mut Player, to: Vec3) {
     let (yaw, cam_yaw, cut) = (m.yaw, m.cam_yaw, m.rig.cut);
     super::testtools::teleport(m, to, yaw);
+    super::liquids::put_down(m);
     m.cam_yaw = cam_yaw;
     m.rig.cut = cut;
 }
