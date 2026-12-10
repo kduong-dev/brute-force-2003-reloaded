@@ -43,7 +43,8 @@
     the wreck ([../play/turrets.md](../play/turrets.md), "Turrets 10"). It is listed in the editor's
     `Placements` ([../editor.md](../editor.md), "Turrets"); the map editor's selection (#187) selects it and
     looks at it but refuses to move, turn, copy or delete it (its aim, use point and stand would stay:
-    #623), and saving it with the map (#188) isn't built. **The stand** (#614): the "scenery" group's
+    #623), and a map file saves it with the map (#188, [../editor.md](../editor.md), "Saving and loading a
+    map"). **The stand** (#614): the "scenery" group's
     "Turret stand (the levels' base)" (h_1b0b40ec: 40 hit points, no debris, so it dies and stays) and the
     turrets group's "Human turret on its stand" (the base and e05's turret at one transform, as the levels place
     them: the demo's own pairing, one placement; the take-over's use point at the stand's foot)

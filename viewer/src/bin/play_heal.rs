@@ -141,15 +141,15 @@ enum Refusal {
     Lock,
     /// FUN_00117210: dead
     Dead,
-    /// FUN_00117210: the current or queued MOTION has block-overlay (MOTION+0x252 bit 1: FUN_00130c50 packs the
-    /// motion record's +0x8d, which FUN_001953a0 reads from the `<MOTION>`'s h_0972789f). In the four's sets
-    /// (common/characters/ms_*.xml): the dodges (MT 15, 16), the dive (13) and the grenade throw (42) in all four,
-    /// Hawk's bypass (37-41), Tex's disarm (38-41) and berserk motions (`Sc_w1_bz_*`), Flint's sniper motions
-    /// (`Sc_w1_sniper_idle`, `Sc_w1_sn_*`, `Sc_w1_rp_crouch_idle`, `Sc_w1_cr_*`), and Hawk's, Brutus's and Flint's
-    /// posture changes (MT_TRANSITION as well). The demo's are the dodge and the dive (`Action::Dodge`,
-    /// `Action::Dive`, or one asked: `Player::dodge_request`, `Player::dive_from`); its throws, bypass and disarm
-    /// are overlays and specials (`Overlay`), the berserk set is the skill's overlay filter (`Overlay`), the sniper
-    /// set the skill's +0x14 (`Skill`)
+    /// FUN_00117210: the current or queued MOTION has block-overlay (MOTION+0x252 bit 1: FUN_00130c50 packs the motion
+    /// record's +0x8d into it at 0x1312b6-0x1312cd, which FUN_001953a0 stores from the `<MOTION>`'s h_0972789f at
+    /// 0x1954ab). In the four's sets (common/characters/ms_*.xml): the dodges (MT 15, 16), the dive (13) and the
+    /// grenade throw (42) in all four, Hawk's bypass (37-41), Tex's disarm (38-41) and berserk motions (`Sc_w1_bz_*`),
+    /// Flint's sniper motions (`Sc_w1_sniper_idle`, `Sc_w1_sn_*`, `Sc_w1_rp_crouch_idle`, `Sc_w1_cr_*`), and Hawk's,
+    /// Brutus's and Flint's posture changes (MT_TRANSITION as well). The demo's are the dodge and the dive
+    /// (`Action::Dodge`, `Action::Dive`, or one asked: `Player::dodge_request`, `Player::dive_from`); its throws,
+    /// bypass and disarm are overlays and specials (`Overlay`), the berserk set is the skill's overlay filter
+    /// (`Overlay`), the sniper set the skill's +0x14 (`Skill`)
     BlocksOverlays,
     /// FUN_00117210: the current or queued MOTION is MT_TRANSITION (0x2e, a posture change: `Action::Crouching`,
     /// `Rising`)

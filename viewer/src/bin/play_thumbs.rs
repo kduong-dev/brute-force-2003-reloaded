@@ -1549,21 +1549,13 @@ fn disk_folder() -> Option<PathBuf> {
     Some(root.join(format!("v{VERSION}-{:08x}", data_stamp(&data_dir()))))
 }
 
-/// Whether this is a test run, whose disk cache is off unless BF_THUMB_DIR names one: the settings'
-/// markers (play_settings.rs `test_run`: BF_CAPTURE, BF_BACKGROUND, the BF_TEST_ hooks ...), or this
-/// module's own (`own_markers`).
+/// Whether this is a test run, whose disk cache is off unless BF_THUMB_DIR names one: one that must
+/// leave the player's folders alone (play_settings.rs `private_run`: the settings' test markers,
+/// BF_CAPTURE, BF_BACKGROUND, the BF_TEST_ hooks ...; a BF_EDITOR_ hook; BF_SETTINGS set, which an
+/// agent's sound or input check sets to none). The map editor's maps folder keeps to the same rule
+/// (#188's review moved this module's own markers there to share them).
 fn test_run() -> bool {
-    let vars: Vec<(String, String)> = std::env::vars_os().map(|(k, v)| (k.to_string_lossy().to_ascii_uppercase(), v.to_string_lossy().into_owned()))
-        .collect();
-    super::settings::test_run(&super::settings::Env::current()).is_some() || own_markers(&vars)
-}
-
-/// The thumbnails' own test-run markers among a run's variables (names in capitals): any BF_EDITOR_
-/// hook, or BF_SETTINGS set (play_settings.rs FILE_HOOK; empty is unset there too). An agent's run
-/// with none of the settings' markers (a sound or an input check) sets BF_SETTINGS=none to leave the
-/// player's settings alone, and so leaves their cache alone too.
-fn own_markers(vars: &[(String, String)]) -> bool {
-    vars.iter().any(|(k, v)| (k == super::settings::FILE_HOOK && !v.trim().is_empty()) || k.starts_with("BF_EDITOR_"))
+    super::settings::private_run(&super::settings::Env::current()).is_some()
 }
 
 /// The user's folder for a program's cache, the demo's in it: %LOCALAPPDATA% on Windows,
@@ -2085,19 +2077,6 @@ mod tests {
         }
         evict(&mut t);
         assert_eq!(t.pics.len(), RESIDENT + 5);
-    }
-
-    /// A run with BF_SETTINGS set (none or a file) or a BF_EDITOR_ hook is a test run (no disk cache
-    /// unless BF_THUMB_DIR names one); BF_SETTINGS empty, and a run with only the plain switches
-    /// (BF_MAP, BF_MUTE, BF_THUMB_LOG), are not.
-    #[test]
-    fn the_cache_markers() {
-        let vars = |pairs: &[(&str, &str)]| pairs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect::<Vec<_>>();
-        assert!(own_markers(&vars(&[("BF_MAP", "flat"), ("BF_SETTINGS", "none")])));
-        assert!(own_markers(&vars(&[("BF_SETTINGS", "C:/tests/settings.toml")])));
-        assert!(own_markers(&vars(&[("BF_EDITOR_TOOL", "0.3,scenery")])));
-        assert!(!own_markers(&vars(&[("BF_SETTINGS", "  ")])));
-        assert!(!own_markers(&vars(&[("BF_MAP", "flat"), ("BF_MUTE", "1"), ("BF_THUMB_LOG", "1")])));
     }
 
     /// The data stamp is a hash of the archives' names, sizes and times: the same folder the same

@@ -34,6 +34,14 @@ edge, 16 a held trigger, 17-18 the gaits, 19-20 a grenade, 21 a Bower 20.
   in the game). take01 / 04 / 05: an Ugly's walk 4.50, its run 12.00, Tex's dash 15.00, every 0.50 s (495-552 ms);
   take17 / 18: Tex and Brutus 4.5 / 12 / 15 / 2.25 (walk, run, dash, crouch-walk), Hawk 1.8 / 6 / 0.9 and stealthed a quarter
   of it (0.45 walking, 1.5 dashing), Flint 3.6 / 12 (dash) / 1.8; nothing standing.
+* **A hummer's engine** (#558, `play_vehicle_ai.rs` `watch`, `hearing::engine`; [play/vehicles.md](../play/vehicles.md#vehicles-6-the-ai-and-a-driven-hummer-558)):
+  **the demo's own**, the game having no drivable vehicle. While the player's hummer moves at 0.3 m/s or more, its driver posts the
+  movement noise's event, EVT_SOUND_QUIET_UNIDENTIFIED (52), with himself as the contact, on the movement noise's 0.5 s timer
+  (counted down while it moves), at 15 + 3 x the speed metres (15 at a crawl, a dash's footstep; 60 at the top speed of 15 m/s, a
+  rifle's round): invented numbers. It is heard from the driver's seat (`Noise::at`), not from his body, which is parked beside the
+  hummer; the rest is the game's rule as for any noise (FUN_0004d230: the hostile listeners within the radius x 50 / their hearing),
+  and the INVESTIGATE_GUARD it draws. Staged on e16 (a level character put 20 m off and blinded): heard at 19.4 m within 22.5 at 2.49
+  m/s, its turn to the noise 0.8 s. The horn (#645) posts nothing.
 * **A grenade.** As a grenade goes off (0x149704) FUN_0004d490 sends **EVT_GRENADE_EXPLODED (9)** to every living
   character within the explosion's own `noise-factor` (50 on every grenade explosion of the data: the loader copies the
   parse record's +0x290 to the type's +0x2c0, 0x22b19d) of the blast, 3D and inclusive (the filter's test 0x5df70), the

@@ -59,7 +59,7 @@ command line needed:
 | wheel over the browser's list or its scroll bar | scrolls the list, 3 lines a notch (a touchpad: a line for each 20 px it scrolls); the grid (#521) a line of pictures a notch (a touchpad: a line for each 108 px); over the rest of the screen, nothing; over the gallery's picture panel, its pages |
 | the mouse pointer | where the tools act: the ray through it places, spawns and picks, and the menus' see-through copies follow it. With no pointer (the cursor off the window, or `BF_BACKGROUND`) the crosshair's place, marked with a small white cross; while looking, the cross stands where the pointer was; while it's over the screen the world's pointer holds where it last was |
 | left click in the world | the open menu's click at the pointer (place, spawn, pick). With the squad, sky, music or level menu open, nothing (#520: their rows are clicked in the browser). With the selection open or no menu open: selects what's under the pointer, outlined white as the pointer passes over it (with none open the click opens the selection, #187: "The selection", below) |
-| left click on the screen | a toolbar entry opens its tool (the open one again closes it), Invincible is F6 (lit while on), Play is F5, Help is H; a row picks it (in the grid, a picture: #521); a category's heading folds or opens it; the count line's List or Grid shows the tool's rows as a list or as a grid of pictures; the scroll bar scrolls (click or drag); a button is its option; the search box takes the keyboard. On the gallery's picture panel, nothing. Never a click in the world |
+| left click on the screen | a toolbar entry opens its tool (the open one again closes it), Invincible is F6 (lit while on), Freeze is F7 (lit while frozen), Play is F5, Help is H; a row picks it (in the grid, a picture: #521); a category's heading folds or opens it; the count line's List or Grid shows the tool's rows as a list or as a grid of pictures; the scroll bar scrolls (click or drag); a button is its option; the search box takes the keyboard. On the gallery's picture panel, nothing. Never a click in the world |
 | `/` | the open tool's search box takes the keyboard (as a click on it): every other key reader sees nothing until Enter (picks the first match; with nothing typed it only leaves the box), Esc (leaves the box) or a click elsewhere |
 | Up / Down, Page Up / Down | the open tool's pick, in the browser's order (Page: the next or previous category's first row; a folded category opens as the pick comes into it). With the selection open, they move the thing selected instead (#187) |
 | P O N T Y U L [ V B | the tools (the registry, below): scenery, objects, NPCs, squad (#302: its slots, or a whole predefined squad (#339), which the next play makes), sky, music, level, gallery, select (#187: edit mode's only, V is the skill's in play), ground (#194: edit mode's and the flat test map's only, B is the medkit's in play). The key again or Esc closes the menu. In play (the test map's play mode) P is the first-person view's instead ([first-person.md](play/first-person.md), #268) and the scenery menu opens on `\` there |
@@ -67,8 +67,11 @@ command line needed:
 | with the ground tool open | the left button held in the world: the brush sculpts where the pointer meets the ground, a cyan ring showing it (with a texture or Erase picked, #195: paints or erases there; with a liquid picked, #186: a drag marks a pool out and pours it, a click picks the pool under the pointer); the wheel over the world: the brush's radius, Shift + the wheel: its strength (sculpting's or painting's; nothing with a liquid picked); Up / Down: the pick (a brush, a liquid, Erase, a texture); Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z: undo, redo ("The ground", "Painting the ground", "Pools", below) |
 | J / ; / ' / Delete | on the NPC under the pointer: team, fight or dummy, follow the leader or stay (#364: the apostrophe; a follower stands in edit mode, whose stand-in leads nobody, and follows again once play starts), remove (Shift+Delete: all). With a turret picked in the object menu J is the next turret's team instead (#538, "Turrets", below) and leaves the NPC alone |
 | Home | put back the pickups taken in play (the test map's grid and the ones the object tool put down, each where it was; `BF_TEST_RESET_PICKUPS`, [testtools.md](testtools.md) "Putting pickups back") |
+| Ctrl+S | save the map to a map file (#188, "Saving and loading a map", below): under the map's own name (the one it was loaded under or last saved as), else `<level> <n>`; the level tool's Save as button saves under the name typed in its search box, and its Load button loads. With Ctrl held S doesn't fly back |
+| Y / N | while a save asks `Replace the saved map "castle"? Y/N` (its file isn't the map's own and holds another map, of any name, or another file: #188's review): Y writes over it, N saves nothing; the level tool's two buttons answer it too. Meanwhile they open no tool (otherwise the sky's and the NPCs') |
 | F5 | play from the pointer (Shift+F5: from the map's start) |
 | F6 | the squad takes no damage, on or off (#618, "Invincibility", below; in play too) |
+| F7 | the world stands still, or runs again: the editor works on (#192, "The freeze", below; in play too) |
 | H | hide or show the help |
 | Esc | closes the open menu, and nothing else |
 | Backspace | twice within 2 s: leave for the front end (the map isn't kept; opened from the menu's EDITOR: the main menu on EDITOR). In play too, in a test session; the first press says so |
@@ -92,17 +95,22 @@ screen pixels (the product owner's choice), so the small fonts draw texel for te
 tools' panels at the right are as before: the screen is edit mode's.
 
 * **The toolbar** across the top: the registry's tools (Scenery, Objects, NPCs, Squad, Sky, Music,
-  Level, Gallery, Select, Ground), then Invincible (F6, #618: "Invincibility" below), Play (F5) and Help at the right. A
+  Level, Gallery, Select, Ground), then Invincible (F6, #618: "Invincibility" below), Freeze (F7, #192: "The freeze"
+  below), Play (F5) and Help at the right. A
   click opens a tool as its key does, the open one is lit. Between the tools and Invincible: what's
   placed on the map ("1 placed: 0 scenery, 1 object, 0 NPCs", `Placements::summary`), in sight with or
   without the help; with the pointer over an entry, its key and what it's for in that place instead (a
   tool's after the tools, the right group's against it), so the tip never covers the browser.
-  Invincible is left off the bar where the middle would have under 260 px with it (`MIDDLE_MIN`: a
-  window under about 1,150 px wide since #194's ground tool, 1,090 before, the 640 px minimum included, where its box would otherwise cover
-  Level and Gallery; #618's review): F6 and the help line still work. Where even the bar without it doesn't fit (the 640 px minimum, with #194's ground tool the tenth),
+  The two switches are left off the bar where the middle would have under 260 px with them (`MIDDLE_MIN`), Freeze
+  first (a window under about 1,245 px wide), then Invincible (under about 1,150 px since #194's ground tool, 1,090
+  before, the 640 px minimum included, where its box would otherwise cover
+  Level and Gallery; #618's review): F6, F7 and the help's lines still work. Where even the bar without them doesn't fit (the 640 px minimum, with #194's ground tool the tenth),
   the room each side of a word shrinks from 10 px to 5 at 640 (7 with nine tools; `MIN_ENTRY_PAD`, 4, at the least), so no entry overlaps another.
-  At 1280 x 720 the middle has 392 px with Invincible on the bar (`the_hit_boxes` asks for `MIDDLE_MIN`; it asked for 400
-  before the tenth tool): a tip longer than that is cut short with "...", the squad tool's (484 px) and the selection's (408) among them. Under it a thin line: the footer bar
+  At 1280 x 720 the middle has 295 px with both switches on the bar (392 with Invincible alone, before #192;
+  `the_hit_boxes` asks for `MIDDLE_MIN`; it asked for 400
+  before the tenth tool): a tip longer than that is cut short with "...", the squad tool's (484 px) and the selection's (408) among them.
+  The right group's tips fit it (`the_right_tips_fit_at_1280`): #192 shortened Invincible's and Play's (386 and 379 px)
+  to "F6   the squad takes no damage (now off)" and "F5   play at the pointer (Shift+F5: map start)". Under it a thin line: the footer bar
   h_f6eb1bbb's inked texels (its columns 0-448, rows 4-12) stretched across the window.
 * **The browser** on the left, for the open tool: its name, a search box, how many rows match,
   the list, a note of the tool's state, and its options as buttons. The rows are under their
@@ -229,6 +237,113 @@ about it is from the game's data; the key, the button and the hook are the produ
   the start. Forms: the second word may be `on`, `1`, `off`, `0` or `toggle` (any case; nothing flips it); a
   `=1` alone means "flip at 1 s", not "on", and a value with no time (`=on`) is dropped without a line, as every hook's is; an unknown second word is dropped with one. Unlike the
   other `BF_EDITOR_*` hooks it works in play too. `BF_TEST_KEYS=<s>,f6` presses the key.
+
+## The freeze (#192)
+
+The world stands still while the editor works on, so a scene can be set up and then started when it's
+ready: two sides placed facing each other, a grenade or a missile caught in the air
+(`src/bin/play_editor_freeze.rs`, part of the map creation epic #190). **The demo's own**: the game has no
+map editor, so nothing about it is from the game's data; the key, the button, the badge and what stands
+are the product owner's request (the ticket) and the demo's choices.
+
+* **The switch**: F7, the toolbar's "Freeze (F7)" button (between Invincible and Play; lit while the world
+  is frozen, its hover tip says which way it is) or the hook `BF_EDITOR_FREEZE` (below). **Off by default**,
+  in every test session (`--edit`, `--test`, the front end's EDITOR), in edit mode and in play. F7 is the key
+  after the editor's F5 and F6. The editor's help shows it ("F7: freeze the world (running)"), and a switch
+  says so on the status line, "World frozen   (F7: unfreeze)" or "World unfrozen" (the editor's status bar
+  in edit mode, the HUD's message line in play), and in `BF_TOOLS_LOG` ("t 3.27: map editor: the world
+  frozen (0 voices paused; 0.00 s held so far)"). The switch takes effect at the next frame's start
+  (`FreezeStart`, after `First`), so a frame is frozen or not from its start to its end, as the pause menu
+  takes the game's pause.
+* **What stands**: the game's clock, held as a menu holds it (play.rs `PAUSED`, with the editor's own bit
+  `PAUSE_EDITOR`), so `frame_dt` is 0 and the world's update runs at dt 0: the characters (their steps and
+  clips), the shots, the missiles and the grenades in the air and their fuses, the effects (their clock,
+  `AleClock`, is `frame_dt`'s), the liquids' clock and their damage, the doors, the pickups' and the squad's
+  respawn and the test map's rack. No character's AI runs (play.rs `update_player`: no sight, goal or aim,
+  and none of their random draws: run at dt 0, an NPC with no target still drew its aim's numbers each
+  frame, and the fight after the freeze went another way than one never frozen); a body is only posed where
+  it stands. `read_input` takes no input (in play the controlled character stands too), and the HUD stands
+  as under a menu. The player controller's item section stands as under a modal menu (play_itembox.rs
+  `item_controls`): a grenade charging at F7 keeps its charge and is thrown at the release after the freeze,
+  as far as one never frozen (#192's review: it was let go at F7, thrown at the charge it had). An instant
+  ray's frames before it lands count only frames the clock runs (play.rs `projectiles`). The level's triggers
+  stand as under a modal menu (play_triggers.rs `stands`: nothing queued is lost and no timer moves; they
+  don't run in edit mode at all, #230). The world's sounds pause where they are: every voice but the music's
+  (a level's `LevelMusic` bed, a voice of the music, menu or movie class), and one that starts meanwhile is
+  held too (`hold_new`, at the frame's end, before its sink is made: an observer of the voice's arrival would
+  come before the command that marks a level's bed `LevelMusic`, play_sound_triggers.rs); they go on with the
+  world. A hummer's horn (#645) stands as under the pause menu (play_vehicle_horn.rs `HOLDS_SINKS`): its toot
+  goes on after the freeze from where it was, its rounds and fade on the game's clock (#192's review: it was
+  stopped as under another menu, its voice gone, so one voice fewer resumed than were paused).
+* **What runs**: the editor, on its own clock (play.rs `editor_dt`: the frame's time, unless another pause
+  holds the game's clock too): its camera and the flights between the modes, the free camera, the screen
+  and the tools (placing, the selection's moves and drags, the ground tool's strokes), the status line's
+  messages and the test hooks. In play, Escape frees a captured mouse and a click takes it again, as in a
+  cutscene (play.rs `read_input`: the freeze is no menu to take the presses).
+* **What's put down meanwhile stands too**: an NPC stands in its pose with its team and behaviour (fight or
+  dummy) set, and starts with the rest; an object put in the air hangs there until the world goes on. Bodies
+  put down overlapping are still pushed apart, as in the running editor.
+* **Play while frozen** (F5): **the freeze stays until F7.** The squad is put down and the camera flies
+  down behind it as always, and the world, the squad with it, waits there for F7: a battle set up in edit
+  mode starts when the user says so, watched from the follow camera. F5 back to edit mode keeps it too.
+  (The team lead's recommendation for the ticket, over unfreezing at F5: the set-up starts when the user
+  chooses, and F5 still lets them look at it from the squad's place first.)
+* **How it shows**: a badge at the top middle of the window, "FROZEN   F7: unfreeze" in the screen's
+  bright words on its lit band (`badge`; 8 px under the toolbar's line in edit mode, 8 px from the top in
+  play, clear of the HUD's bars), the toolbar's Freeze button lit, and the status line's message at each
+  switch.
+* **The hooks' clock**: the test tools' hooks ran on the controlled character's sim time (the stand-in's in
+  edit mode), which stands with the world, so they now run on it plus the time the freeze held it
+  (`editor_freeze::hooks_clock`): a hook's time is still the seconds since the map began, frozen or not, and
+  a map never frozen has the sim time itself.
+  * **On the hooks' clock**: the test tools' script (play_testtools.rs `read_hooks` and `run_script`: every
+    `BF_EDITOR_*` hook, `BF_TEST_NPC` and the other NPC hooks, `BF_TEST_KEYS`, `BF_TEST_PLAY`, `BF_TEST_EDIT`,
+    `BF_TEST_POINTER`, `BF_TEST_PLACE`, `BF_TEST_SCENERY_PLACE`, the menus' hooks, `BF_TEST_LEVEL` and the rest
+    of the test tools' table, [testtools/test-hooks.md](testtools/test-hooks.md)), `BF_TEST_FLY`'s flight
+    (`fly`), the selection's wait for the things asked of the tools (`MAKE_WAIT`) and a map file's load (#188:
+    `LOAD_WAIT` and the hooks it puts in the script, play_editor_maps.rs). A freeze neither cuts their waits
+    short nor stalls them.
+  * **On the sim time, so they wait out the freeze**: the hooks the game's own modules read, each due the
+    time held later by the hooks' clock. Among them `read_input`'s and the autopilot's (`BF_TEST_GOTO`,
+    `BF_TEST_GO_AT`, `BF_TEST_FIRE`, `BF_TEST_JUMP`, `BF_TEST_DODGE`, `BF_TEST_SPRINT`, `BF_TEST_CROUCH`,
+    `BF_TEST_STOP_AT`, `BF_TEST_AIM_FOR`, `BF_TEST_USE`), `BF_TEST_THROW` (play_itembox.rs), `BF_TEST_DRIVE`
+    (play_driving.rs), `BF_TEST_HORN`, `BF_TEST_VEHICLE_ENTER` and `BF_TEST_VEHICLE_LEAVE` (play_vehicles.rs)
+    and `BF_TEST_FIRST_PERSON`. A recipe that mixes the two and freezes moves the second kind later by the
+    time held: `BF_TEST_THROW=1.5,1.0` with a 2 s freeze at 1.8 lets G go at the hooks' 4.5, the sim's 2.5.
+  * **The logs**: the world's own (`BF_COMBAT_LOG`, `BF_SOUND_LOG`, `BF_SCRIPT_LOG`, the tools' NPC lines)
+    and `BF_TOOLS_LOG`'s own lines (the selection's, the placements', the ground tool's and the editor
+    screen's: "selection: ...", "placement ...", "ground: ...", "editor screen: ...") print the sim time,
+    which stands while frozen; the hook lines ("hook ...") and the freeze's own ("map editor: the world ...")
+    print the hooks' clock. After a 3 s freeze the first are 3 s behind the second.
+* **How long**: a map's. Every map starts unfrozen (`editor_freeze::start_map`, from play_editor.rs's
+  `start_map`, a level switch's too), and the front end opening ends it (`end_session`, called from
+  `leave_for_menu`: "map editor: the world runs again (the editor session ended)" in `BF_TOOLS_LOG`). The
+  pause menu never opens in a test session, so the two never hold the voices together.
+* **Its schedules**: `apply` in `FreezeStart` (after `First`), `hold_new`, `switch` and `badge` in
+  `FreezeUpdate` (after `Update`, before `PostUpdate`), both its own (as `InvincibleUpdate` is), so no other schedule's
+  order moves: `BF_SCHEDULE_DUMP=1` of this build against main's differs by the two new schedules alone.
+* **Saving and loading** (#188, "Saving and loading a map", below): a map file keeps the map as made, each
+  placed thing where it was put; not the world as the freeze holds it (where the characters stand, the shots
+  and the effects in the air), and not the freeze. A save while frozen saves the same file as one while the
+  world runs. A loaded map starts unfrozen, as every map does (its level is switched to: `start_map`), and F7
+  holds it again; a freeze during a load holds the world while the load goes on making its things (its waits,
+  `MAKE_WAIT` and `LOAD_WAIT`, are on the hooks' clock, below).
+* **What doesn't resume exactly**: a moving effect's particles in the first frames after the freeze. An
+  effect spreads a frame's new particles from where it was the frame before, which it reads a frame late
+  (the transforms propagate after ale_fx.rs `emit`); the first frozen frame takes the last move with no new
+  particles (dt 0), so the first frame after the freeze makes its particles at one point rather than along
+  that move. A grenade's smoke trail differs by a few levels in a 20 x 30 px patch for 2 s; everything else
+  (the characters, the shots and their hits, the random state, the deaths) goes on as if the world had
+  never stood. In edit mode the effects' lights, which follow a frame late, catch up in the first frozen
+  frame.
+* **Hook**: `BF_EDITOR_FREEZE=<s>[,on|off][;...]` sets the switch at `s` on the hooks' clock, or flips it
+  with no second word; `0,on` freezes from the start (a recipe's NPCs and things then stand until the
+  switch). In play (`--test BF_EDITOR_FREEZE=0,on`) that holds the level's start fade too (play_mission.rs
+  `LEVEL_FADE`, 1 s from black on the game's clock): the screen is black under the badge until the switch,
+  then fades in. Edit mode has no start fade (`begin`), so `--edit` shows the map at once. The second word
+  as `BF_EDITOR_INVINCIBLE`'s: `on`, `1`, `off`, `0` or `toggle` (any case; nothing flips it), an unknown one
+  dropped with a line. It works in play too. `BF_TEST_KEYS=<s>,f7` presses the key and `BF_EDITOR_CLICK` the
+  button.
 
 ## Thumbnails and the grid (#521)
 
@@ -361,7 +476,8 @@ demo's.
   its 140 files differed from the unslowed run's; with the sent files counted, 104 and none differ.
   **A test run uses none** (the settings file's test markers: `BF_CAPTURE`, `BF_BACKGROUND`, a
   `BF_TEST_*` hook ...; `BF_SETTINGS` set, as an agent's sound or input check sets it to `none`; or
-  any `BF_EDITOR_*` hook: `test_run`, `own_markers`), so captures repeat and the player's cache is
+  any `BF_EDITOR_*` hook: play_settings.rs `private_run`, which the maps folder shares since #188's
+  review; it was play_thumbs.rs's `own_markers`), so captures repeat and the player's cache is
   left alone: `BF_THUMB_DIR=<folder>` gives one a cache there, and `BF_THUMB_DIR=none` turns it off
   in any run.
 * **The grid.** The count line's List and Grid (at its right) show the open tool's rows as the list
@@ -463,7 +579,7 @@ the key asks for the switch (`edit_input`) and the state's change makes it (`to_
   its own logic hides it (Flint's marker window, play_targeting.rs, does: #191's review). A new HUD
   overlay goes under `HudRoot`.
 * **The world goes on** in edit mode: NPCs set to fight fight each other (a dummy is nobody's
-  target), loose things fall, effects play, a medkit put in the air drops. Freezing it is #192's.
+  target), loose things fall, effects play, a medkit put in the air drops. F7 freezes it (#192, "The freeze", above).
   A level's triggers don't (#230): they're held while edit mode is up. Their timers keep where
   they were, no detector, spawn-trigger or damage plate acts, no script or cutscene they started
   goes on, and the world's events for them (a death, a pickup) wait; back in play they go on
@@ -583,8 +699,9 @@ a spawn-trigger's copy comes again by its trigger's timer, pickups.md); Home put
 map's grid and the object tool's pickups where they were, in either mode
 ([testtools.md](testtools.md)). The squad isn't the map's: it leaves with its
 bodies (the guns they dropped, their blood and their memory chips stay) and comes back fresh. To
-start again from the edited state, #188's save and load will do it; until then, what play changed
-stays.
+start again from the edited state, save the map before playing and load it after (#188, "Saving and
+loading a map", below: the file holds the map as made, each thing where it was put); else what play
+changed stays.
 
 ## The tool registry and the placed things
 
@@ -616,8 +733,9 @@ stays.
 What the later tickets plug into: #187 selects with `crosshair()` and `Tools::click`, moves and
 deletes through `Placements` (by `PlacedId`; `Placements::moved`, the tools' remakes for its undo)
 and the level's own objects through #553's moves, its tool in `TOOLS` ("The selection", below);
-#192 runs its freeze
-on `EditorMode`; #188 saves `Placements` with the world menus' sky and music. #193 enters the
+#192's freeze holds the game's clock in both modes (play.rs `PAUSE_EDITOR`, with the editor on its own clock,
+`editor_dt`: "The freeze", above); #188 saves `Placements` with the world menus' sky and music, and its load makes them
+again through the tools' remakes ("Saving and loading a map", below). #193 enters the
 editor from the front end by setting `EditorMode::Edit` with `AppState::Playing`
 (`open_from_menu`; `start_map` benches the squad then), leaves it as Backspace does, and resets
 `EditorMode` to Play whenever the front end opens ("From the front end", above). The editor's own
@@ -692,8 +810,8 @@ types the levels define, each with the model's thumbnail in the list and the gri
     1.7 m), so the pair's usable sits at the stand's foot (1 m over it: "Hold [X] to activate Turret." from beside the
     tower) and its line passes the stand's collision as well as the turret's own.
 * **The selection** (#623) moves, turns, copies and deletes a placed turret with its stand, and its placing is
-  one of its undo steps ([The selection](#the-selection-187), "Turrets"). **Not built**: saving and loading it with
-  the map (#188), which needs its type, team, place and turn, all in the `Placements` entry. It goes with the map
+  one of its undo steps ([The selection](#the-selection-187), "Turrets"). A map file saves and loads it (#188): its
+  type, team, place and turn from the `Placements` entry (the pair as one, `turret_on_stand`). It goes with the map
   (a level switch starts the next map without it; its number, `placed:<n>`, starts again at 0 with each play of a
   map).
 
@@ -851,8 +969,9 @@ editor, so the keys, the look and the steps are the demo's.
   #553's API behind one function (`Things::move_level`: `Arena::movable` at the object's placement in the
   level, then `Arena::move_object`; one with no collision has its model moved alone), a breakable's scenery
   record with them (`Scenery::moved`; its decals follow its model), as
-  [maps/moving-objects.md](maps/moving-objects.md) describes. The change lives in the session: saving it is
-  #188's.
+  [maps/moving-objects.md](maps/moving-objects.md) describes. The change is the map's (`LevelEdits`: each object
+  moved or deleted), and a map file saves it and makes it again as it loads (#188, `load_edits`: "Saving and
+  loading a map", below).
 * **A liquid pool** (#625), a level's (not the ground tool's pools, #186: the selection can't pick those yet, #641), moves, turns and deletes
   with its volume as the other level objects do: the liquid queries read a moved pool's copy where it is now
   (`Arena::liquid_tris`, behind `liquid_at`, `liquid_inside`, `liquid_below` and `liquid_crossing`), so a
@@ -1052,10 +1171,10 @@ the game's.
   mesh back when there's no ground), and the pillars it covers are hidden. In pieces 32 cells a side (`CHUNK`),
   so a stroke makes again only the pieces it changed. Its paint is drawn over it ("Painting the ground", below), the
   layers following the heights a stroke changes.
-* **Its data** (for #188's save): `Shape` (its grid, heights and layers of paint) is plain data, the map's (it
-  goes with a level switch); the brush, what the list's pick does and the next ground's size and spacing are the
-  session's. The ticket's "saved and loaded in #188's map file" is **blocked on #188**, which has no map file
-  yet. For its loader: the editor makes 1 to 256 cells a side and `(cells + 1)^2` heights; a grid of no cells
+* **Its data**: `Shape` (its grid, heights and layers of paint) is plain data, the map's (it goes with a level
+  switch); the brush, what the list's pick does and the next ground's size and spacing are the session's. A map
+  file saves and loads it (#188, "Saving and loading a map", below), held as it loads to what the editor makes
+  (`check`): 1 to 256 cells a side, on the floor, `(cells + 1)^2` heights in the editor's range; a grid of no cells
   has no surface (`GroundGrid::height_at` and `Arena::reshape_ground` pass one by: they panicked on one, #194's
   review), and the brush and the drawing don't take one.
 * **Its schedule**: `GroundUpdate`, after the selection's `SelectUpdate` and before `PostUpdate` (outside
@@ -1148,11 +1267,10 @@ the list, the brush and the limits are the demo's.
   history with the sculpting and the selection's edits: "Painted: 47 frames, 2 textures on the ground (undo 3
   / redo 0)", "Undid the painting (undo 2 / redo 1)". A ground made anew or removed takes its paint with it,
   and its undo brings it back.
-* **Its data** (for #188's save): `Shape` holds the layers, each its texture (`PaintKey`: the level's zone and
-  the layer's material hash) and its weights: plain data with the heights. The ticket's "saved and loaded in
-  #188's map file" is **blocked on #188**, which has no map file yet. A layer whose texture can't be drawn
-  (its level's archive unreadable, or a texture the list hasn't: a stale key, as a loaded map's may be) keeps
-  its paint and isn't drawn; a stale key is passed over alone, the level's other textures still drawn
+* **Its data**: `Shape` holds the layers, each its texture (`PaintKey`: the level's zone and the layer's
+  material hash) and its weights: plain data with the heights, saved and loaded with them in #188's map file. A
+  layer whose texture can't be drawn (its level's archive unreadable, or a texture the list hasn't: a stale key,
+  as a loaded map's may be) keeps its paint and isn't drawn; a stale key is passed over alone, the level's other textures still drawn
   (`Painter::unknown`: it marked the whole level failed before, #194's review).
 * **What's made again** (`Ground::redraw`): a paint stroke's frame makes again only the colours and triangles
   of the layers it changed, over the pieces round the vertices it changed (`Painted`: the box and the layers,
@@ -1250,18 +1368,237 @@ are the demo's.
   ground it was dug in gone (another made in its place), the step changes nothing and is passed over, as any
   step that can't be done (`Ground::apply`; the first build filled the basin before putting the pools back on
   an undo, the reverse of what its comment said, #194's review).
-* **Its data** (for #188's save): `Pool` is plain data, the map's (it goes with a level switch): its liquid
-  (`LiquidKey`: the level's zone and the type's name), its box, round or not, its surface and its depth.
+* **Its data**: `Pool` is plain data, the map's (it goes with a level switch): its liquid (`LiquidKey`: the
+  level's zone and the type's name), its box, round or not, its surface and its depth. #188's map file saves and
+  loads the pools (held as they load to what the editor pours, `editor_pools::check`; one whose liquid the list
+  hasn't is left out).
 * **Not done**: a surface raised over the ground round it floats, nothing drawn at its sides (the levels'
   liquids always meet their terrain); a basin stays as dug when its pool is resized, made round or removed (the
   pour's undo fills it back); the levels' lava and shore loops are their own placed sound-triggers, not the
   liquid's, so a pool has none; the Select tool can't pick or move a pool (#641: a level's liquid it can, #625),
   the Ground tool's buttons change one.
 
+## Saving and loading a map (#188)
+
+`src/bin/play_editor_maps.rs`. The demo's own map file: what the editor made on a level or on the flat test
+map, saved as JSON in a folder of the player's and loaded back as it was. Not a game format: the game has no
+editor and no map files (its levels are its archives), so no default.xbe function is behind it. The shared
+machinery for the later tickets: what they add to a map (#189's lights, #532's scripts, #652's tunnels) is
+a section of its own in the file ("The file", below), and #309's editor menu loads from the same folder.
+
+* **Saving**: Ctrl+S in edit mode saves under the map's own name (the one it was loaded under or last saved
+  as: the level tool's "now:" line reads `now: flat (the map "flat test")`; a map a level switch starts, or
+  the first of a new session from the front end's EDITOR, has none), else `<level> <n>` (`test map <n>` on the
+  flat floor) with the first n no saved map has. The level tool's (L) second button, `Save as "<name>"`, saves
+  under what's typed in its search box (the box filters the list as well; the button keeps the name), else as
+  Ctrl+S does, and says `(Ctrl+S)` after the name when it's Ctrl+S's (#188's review: Ctrl+S had taken the
+  typed text too). `BF_EDITOR_SAVE` saves under its name, else as Ctrl+S (in play too). A name is kept
+  without control characters (a line break, a tab: each a space) and 200 characters at most (`clean_name`;
+  a line break had left the status bar's message without its closing quote). The file is `<name>.json`, the
+  name's characters other than letters, digits, spaces, `_` and `-` made `_`, 60 at most (`map` for none; a
+  name Windows keeps for a device, `CON`, `PRN`, `AUX`, `NUL`, `COM1`-`9`, `LPT1`-`9`, gets a `_`). Names can
+  meet in one file name (`café` and `caf?`, `a/b` and `a_b`, `.` and `_`, names alike in their first 60
+  characters, `Mine` and `mine` on Windows). The map's own file, the one it was loaded from or last saved to
+  (kept by its canonical path, `MapFiles::own`; a new map has none), is written over without a word: Ctrl+S on
+  a loaded or saved map never asks, and the same map saved under a name that makes its own file name doesn't
+  either. Any other file there asks first (#188's review, the product owner's call; `target`, `Replace`): a map
+  file of another name, and one of the same name too (a fresh map saved as "castle" over yesterday's
+  castle.json, a copy loaded from `castle - Copy.json` and saved over its original, a map loaded by its path
+  from outside the folder and saved over a map file there of its name; a file of no name is its stem's), or a
+  file that isn't a map file: `Replace the saved map "castle"? Y/N` on the status bar (the HUD's message line
+  in play), and in the level tool's note with its two buttons turned to `Replace it (Y)` and `Don't save (N)`
+  (Enter loads nothing meanwhile). A plain Y or the first button writes over it (`Saved map "Castle" in place
+  of the saved map "castle"`); N or the second saves nothing (`Map not saved: the saved map "castle" kept`).
+  The keys are taken before anything else reads them (`answer_keys`: Y and N open the sky and NPC tools
+  otherwise; Ctrl+Y stays the redo). The question stays up until it's answered, through F5 to play and back,
+  in the place of the other messages meanwhile (the product owner's to change if it gets in the way); another
+  save asked meanwhile asks its own question and a new map drops it, each unsaved ("map file: "Castle" not
+  saved: another save was asked for before the question was answered"). A save writes the whole file beside
+  the old one and moves it over it (play_settings.rs `write_atomically`: a crash mid-write leaves the old one). The status bar says `Saved map
+  "flat test"`, the console where and what ("map file: saved "flat test" (8 placed, a ground of 64 cells a
+  side with 1 texture, 1 pool) to ..."). Not while a load is still making its things ("Map not saved: still
+  loading map ...").
+* **What a map file holds**: the map as made, not as played:
+  - its level;
+  - each placed thing (`Placements`): an object by its kind and type (a grenade by its type's name; a turret's
+    team), a scenery piece by its level, type and archetype, an NPC by its number, type, team, fight or dummy,
+    follow, frozen, the level placement it came from and the gun given to it (#629); where it was put, its turn
+    and whether it was put in the air. What play did to it (taken, broken, killed) isn't the map's: each is
+    saved where it was put;
+  - the level's own objects the selection moved, turned or deleted (#187, play_editor_select.rs `LevelEdits`):
+    each by its place in the level's objects, with its type and name to check it by, and its pose now or
+    deleted;
+  - the ground, its paint and its pools (#194, #195, #186; the flat test map's);
+  - the sky and the music picked on the map (the sky and music tools, play_testworld.rs `World::picked`), in
+    the words of the hooks that pick them (`BF_TEST_SKY`: `none`, `map`, a level; `BF_TEST_MUSIC`: `off`,
+    `map`, a level, `bank:<name>`, `track:<level>:<n>`); with none picked, nothing: the map's own;
+  - the squad's four slots and the guns the editor gave them (#302, #629);
+  - the edit camera (a save in edit mode).
+
+  Not in it: the selection's history (a loaded map's undo starts from it) and the session's settings (the
+  brush, the camera's speed, invincibility). What later tickets add (lights, scripts, tunnels) is a section
+  of its own; an older demo keeps it ("Kept", below).
+* **Loading**: the level tool lists the saved maps after the levels, under "saved maps", each with its level
+  (play's level menu too); a row picked, Enter or the first button (`Load "flat test" (Enter)`) loads it.
+  `BF_EDITOR_LOAD` loads by name or path, and `BF_TEST_MAP_FILE=<path>` at the start (the session's first map
+  is the file's level then, and `BF_MAP` is passed over with a line). The file is read whole and checked
+  before anything changes; its level is switched to as the level tool's own switch does (what's on the map
+  goes; the file's level may be the one already up), then on the new map, a frame at a time:
+  1. the file's numbers kept for its things (and for the entries it keeps): a thing placed while they're
+     made takes a number after the highest (#188's review: a medkit placed while a piece was built took its
+     number 2, and the piece replaced it); a file's thing whose number a thing on the map has already (a
+     hook's due on the map's first frame: the hooks run first), or an NPC whose NPC number one has, is made
+     under a new one after the highest, with a line ("map file: placed thing 1 is made as 9: a thing on the
+     map has its number", "placed thing 9's NPC 1 is spawned as NPC 3: ..."; `keep_numbers`); the ground and
+     its pools put in (`Ground::load`), each paint layer
+     and pool of a level of the level list (a zone names the archive its texture or liquid is read from: one
+     that isn't a level could name a file anywhere, a UNC path among them; #188's review); the edit camera put
+     where it was; the sky, the music and each squad slot that differs asked of their hooks, each checked
+     first as its hook would (play_testworld.rs `pick_problem`; a slot's type with its model), so one that
+     can't be is one of the load's problems, not a hook's line; the slots' guns given;
+  2. the frame after, the ground in the arena, the placed things made by their own tools as the selection's
+     undo makes them again (`Asks::remake`): each under its own number (an NPC under its NPC number too; the
+     next new one's number comes after the highest), none of it a step of the history; the level's objects
+     moved and deleted (`load_edits`; with `BF_TOOLS_LOG`, "map file: level object 261 (h_09a6856d) moved to
+     [-41.37, 28.92, 28.89] turned 45 deg", "level object 262 (h_09a6856d) deleted");
+  3. once they're made (or their tool gave up on them: a scenery piece whose archive couldn't be loaded,
+     `Asks::unmade`, which had kept the load waiting its 60 s), the lists that check them are in (the scenery
+     pieces', the ground textures' and the liquids', read on threads) and the sky and the music it asked for
+     are taken by their hooks and up (their own messages had come after "Loaded" and replaced it three frames
+     on: #188's review), what came of it: `Loaded map "flat test"` on the status bar, or `Loaded map "unknown
+     things": 11 problems (on the console)` and a console line each (the first 50, then how many more). A
+     load gives up waiting after 60 s of the map's clock and reports what wasn't made.
+
+  The loaded map's name is the level tool's "now:" line's, and Ctrl+S saves it back under it. A capture's
+  warm-up holds the map's clock at 0 for its first 69 frames, so a map loaded by `BF_TEST_MAP_FILE` is made
+  before the first captured frame, but for a scenery piece, which waits for the pieces' list read on a thread
+  (in one of two runs of the flat map's file it came a few frames into the capture: "Loading the scenery of
+  sdm_e34" on its first frames).
+* **Reported and skipped, never a crash**: a file that isn't JSON (`Map file corrupt.json not loaded: it isn't
+  JSON at line 71, column 4: an object's member needs a name in quotes`: the status bar has the file's name,
+  the console its path), isn't a map file (no `"format": "bf_play map"`), is of a later version (`it's version
+  2, newer than this demo's 1`: a later version means a member means something else now; #188's review), names
+  no level or one the level list hasn't, or is over 16 MB, isn't loaded, and the map stays as it was. A file
+  with no name is named by its file. In a file that is loaded, an entry that can't be read or made is left out
+  with a line saying which and why: "placed thing 20: an object of a kind this demo doesn't know ("rocket")
+  (skipped)", "placed thing 21: no pickup h_00000001 in the object tool's list (skipped)", "placed thing 22: no
+  character type h_00000003 with its model in the loaded data (skipped)", "placed thing 23: no piece
+  sdm_e34:h_00000002 in the scenery list (skipped)", "placed thing 4294967295: its number 4294967295 is over
+  1000000 (skipped)", "level object 3 (h_e04e5a0e): the level has no object there"; an NPC's level placement
+  or gun the data hasn't is left off it (it's spawned without the placement, with its type's own gun); a sky,
+  music or squad type it can't pick is left out (`its sky "nosuchsky" isn't one this demo has (left out)`); a
+  ground the editor couldn't have made (play_editor_ground.rs `check`: 1 to 256 cells a side, a spacing of the
+  Spacing button's 0.25, 0.5, 1 or 2 m, on the floor, `(cells + 1)^2` heights in the editor's range, at most 8
+  layers, no texture twice, weights 0 to 1) or a pool it couldn't (play_editor_pools.rs `check`, each pool
+  named by its own place in the list) is left out; a paint layer or pool whose zone isn't a level of the list
+  is left out; a paint layer whose texture the list hasn't (a stale key) is kept and not drawn
+  (`Painter::unknown`); a pool whose liquid the list hasn't is taken off (`Ground::drop_pools`: the arena's
+  pools would wait for it); a file made on a level has no ground or pools to load (they're the flat test
+  map's), and one that has them there is told so. A number used twice keeps the first.
+* **Held to what the editor makes** (#188's review): a thing's number and an NPC's number 1 to 1,000,000
+  (`MAX_ID`, play_editor.rs: one of u32's last had loaded, and the next thing placed overflowed the count).
+  The tools number nothing past it: once a file's thing (or NPC) numbered 1,000,000 is loaded, a thing placed,
+  spawned, pasted or duplicated after it isn't, and the status bar says so ("Can't place Medkit h_f5123ace: its
+  number would be over 1000000"; such things had been numbered past it, saved, and skipped as over it on the
+  next load), and a file's thing whose number a thing on the map has (a test hook's, placed on the map's first
+  frame), with no other left, is skipped and kept (a save leaves it out while that thing is on the map). The
+  editor numbers from 1, one more a thing, so only a file written by hand gets there. The first 4096
+  placed things and 10,000 level objects' changes read (`MAX_PLACED`, `MAX_LEVEL_EDITS`; the rest is one line,
+  "3 placed things past the first 4096 (skipped)"); a place (a thing's, a level object's, the camera's) past
+  10 km of the map's middle along an axis brought to that edge with a line (`MAX_REACH`: places of 3e38 m had
+  loaded), a pool past it left out.
+* **Kept** (#188's review): what this demo doesn't load of a file goes back into it when the map is saved, as
+  it was: a top-level member it doesn't know (a later ticket's `lights`), each entry of `placed`,
+  `level_objects` and `pools` it skipped (one it couldn't read, one past a cap, a thing its tool couldn't make
+  on this data, a level object that isn't in this level, a pool of a liquid or a zone the list hasn't), and a
+  ground it left out (written back while the map has no ground of its own). The console says how many ("map
+  file: 9 of its entries and sections this demo didn't load are kept with the map: a save writes them back").
+  The file's numbers are kept for them too, and a skipped entry whose number a thing on the map has now, or
+  whose level object the map has changed, is the map's now and goes. A member of an entry this demo reads
+  isn't kept (a thing's unknown member, an NPC's placement or gun the data hasn't).
+* **The folder**: `%APPDATA%\BruteForceReloaded\maps` (beside the settings file, play_settings.rs
+  `user_folder`), made by the first save; `BF_MAPS_DIR=<folder>` in its place. A run that leaves the player's
+  folders alone (play_settings.rs `private_run`, the thumbnails' cache's rule too: a test run, a capture,
+  `BF_BACKGROUND`, a `BF_TEST_*` or `BF_EDITOR_*` hook ..., or `BF_SETTINGS` set, as an agent's sound or input
+  check sets `BF_SETTINGS=none`; #188's review) has none unless `BF_MAPS_DIR` names one: it lists nothing and
+  refuses its saves ("Map not saved: no maps folder: this run saves only into BF_MAPS_DIR"), so an agent's run
+  never reads or writes the player's maps. The listing is made again as each map starts and after each save:
+  each `.json` file whose first 4 KB say it's a map file and name its level (and the map's name, else the
+  file's is shown; the writer puts them first), by name; other files aren't listed, whatever they hold (a name
+  with an escape of a character that isn't ASCII, `"\é"`, crashed json.rs's error and with it every editor
+  session's start: #188's review).
+
+### The file (version 1)
+
+JSON, UTF-8, two-space indents. A name is a hash written `h_` and eight hex digits (a reader takes one to
+eight, any case). Places are the world's metres (x, y, z, y up), turns radians counter-clockwise from
+above. A number is written as the shortest text that reads back to the same 32-bit float, so a map saved,
+loaded and saved again is the same file to the byte, but for its name.
+
+```json
+{
+  "format": "bf_play map",
+  "version": 1,
+  "name": "sdm test",
+  "level": "sdm_e34",
+  "camera": { "at": [-41, 35, 19], "yaw": 3.1415927, "pitch": -0.43633232 },
+  "sky": "sdm_e13",
+  "music": "sdm_e13",
+  "squad": {
+    "types": ["h_f1da9590", "h_023e2095", "h_1639d89c", "h_fc310d72"],
+    "guns": [null, null, null, null]
+  },
+  "placed": [
+    { "id": 2, "kind": "npc", "number": 2, "type": "h_1639d89c", "team": 1, "fight": false, "follow": false,
+      "frozen": true, "at": [-46, 29.26, 36], "yaw": 1.9198623, "air": false },
+    { "id": 3, "kind": "object", "object": "breakable", "type": "h_09a6856d", "label": "Supply crate",
+      "at": [-45, 29.17, 31], "yaw": 0, "air": false }
+  ],
+  "level_objects": [
+    { "index": 261, "type": "h_09a6856d", "name": "h_e45338bd", "at": [-41.3748, 28.92481, 28.894043],
+      "rotation": [0, 0.38268346, 0, 0.9238795] },
+    { "index": 262, "type": "h_09a6856d", "name": "h_f65d5991", "deleted": true }
+  ],
+  "pools": []
+}
+```
+
+(The writer puts each placed thing's members on lines of their own; the example is folded.)
+
+| Member | What |
+|---|---|
+| `format` | `"bf_play map"`: what the file is. Without it the file isn't loaded |
+| `version` | 1. A later ticket that adds a section or a member an older demo can pass over (and keeps) keeps the version; one that changes what a member means raises it, and an older demo refuses that file, saying so (#188's review). None: an older file's, read as this one |
+| `name` | the map's name: the level tool's row |
+| `level` | the level it's made on, a zone of the level list (`flat` for the test map) |
+| `camera` | the edit camera: `at`, `yaw`, `pitch` (rad). None: the editor's own place for it |
+| `sky`, `music` | the picks, as `BF_TEST_SKY` and `BF_TEST_MUSIC` name them. None: the map's own |
+| `squad` | `types`: the four slots' character types (null: empty), `guns`: the guns given them (null: the type's own), in the roster's order (Brutus, Flint, Hawk, Tex's places) |
+| `placed` | the placed things: `id` (the thing's number, from 1), `kind`, what it is (below), then `at` (an object's lowest point, a piece's origin, an NPC's feet), `yaw` and `air` (put in the air: it falls, or hangs where it was put) |
+| `level_objects` | the level's objects changed: `index` (its place in the level's objects, `BF_EDITOR_EDIT`'s `level:<i>`), `type` and `name` (it's loaded only if the level's object there is of that type and name), then `at` and `rotation` (x, y, z, w: its root's pose), or `deleted: true` |
+| `ground` | the editor's ground (none: none): `origin` (x, z: its least corner), `spacing` (m), `cells` (a side), `heights` (`cells + 1` rows of `cells + 1`, the world's heights, each row along x, the rows along z), `paint` (its layers in the order they're drawn: `level` and `material`, the texture's, and `weights`, rows as the heights', 0 to 1) |
+| `pools` | the ground's pools: `level` and `liquid` (the liquid type's level and name), `lo` and `hi` (x, z: its box's corners), `round` (the ellipse in the box), `surface` (its height, the world's) and `depth` (m, to its bed) |
+
+A placed thing is one of:
+
+| `kind` | Members |
+|---|---|
+| `object` | `object` (`pickup`, `weapon`, `grenade`, `breakable`, `turret`, `stand` or `turret_on_stand`), `type` (its type; a grenade's, its type's name, not its place in the map's list), `team` (a turret's), `label` (the object tool's row, for a reader: not read back) |
+| `scenery` | `level` (the level whose piece it is), `type` (the piece's type) and `archetype` |
+| `npc` | `number` (its NPC number), `type` (its character type), `team`, `fight` (false: a dummy), `follow`, `frozen`, and if it has them `placement` (the level placement it came from) and `gun` (the gun the editor gave it) |
+
+A reader passes over members and sections it doesn't know, so a later ticket's section (`lights`, `scripts`,
+`tunnels` ...) is a new member at the top that an older demo leaves alone and writes back after its own
+("Kept", above). A missing optional member is its default (`fight` true, `follow` and `frozen` false, no
+team, no placement, no gun). The reader and writer are the crate's own, src/json.rs (no JSON library: a float
+written and read back is the same f32 to the bit, a number keeps its text, an object its members' order).
+
 ## Test hooks
 
 On the controlled character's clock (the stand-in carries it on), one map's like the other tools'
-hooks (`BF_TEST_ON_MAP`, [testtools.md](testtools.md)).
+hooks (`BF_TEST_ON_MAP`, [testtools.md](testtools.md)); on a map the freeze held, that clock plus the time it
+held (#192, `editor_freeze::hooks_clock`: "The freeze", above), so a hook's time is still the seconds since the
+map began.
 
 | Hook | Does |
 |---|---|
@@ -1273,6 +1610,7 @@ hooks (`BF_TEST_ON_MAP`, [testtools.md](testtools.md)).
 | `BF_TEST_FREECAM=<s>,<x>,<y>,<z>,<yaw>,<pitch>` | in edit mode: the edit camera put there (without a pose: nothing) |
 | `BF_TEST_FLY=...`, `BF_TEST_HELP`, `BF_TEST_TOOL_CLOSE` | fly the edit camera; H (the editor's help); Esc (a menu closes) |
 | `BF_EDITOR_INVINCIBLE=<s>[,on\|off\|1\|0\|toggle][;...]` | the squad's invincibility switch (#618, demo-own; `=1` alone is "flip at 1 s", not "on"; "Invincibility" above): set, or flipped with no second word, at `s`; in edit mode and in play. `0,on` is invincible from the start. The status line says "Squad invincible: on", `BF_COMBAT_LOG` / `BF_TOOLS_LOG` print it |
+| `BF_EDITOR_FREEZE=<s>[,on\|off\|1\|0\|toggle][;...]` | the world's freeze (#192, demo-own; `=1` alone is "flip at 1 s", not "on"; "The freeze" above): set, or flipped with no second word, at `s` on the hooks' clock; in edit mode and in play. `0,on` freezes from the start (in play behind the level's start fade: black under the badge until the switch). The hooks the game's own modules read (`BF_TEST_GOTO`, `BF_TEST_THROW`, `BF_TEST_DRIVE` ...) stay on the sim time and wait out the freeze ("The hooks' clock" above). The status line says "World frozen   (F7: unfreeze)" / "World unfrozen", `BF_TOOLS_LOG` prints each switch with the voices it paused or resumed and the time held ("t 6.33: map editor: the world runs again (0 voices resumed; 3.07 s held so far)") |
 | `BF_EDITOR_TOOL=<s>,<tool>[;...]` | the screen's toolbar (#520): a click on that tool's entry if it isn't open (`scenery`, `objects`, `npcs`, `squad`, `sky`, `music`, `level`, `gallery`, `select`, `ground`, any case, a plural's s optional; open already: a line says so), sound and all; `none`: on the open tool's entry, which closes it |
 | `BF_EDITOR_SEARCH=<s>,<text>` | the open tool's search box holds that text (no keys needed; nothing after the comma clears it) |
 | `BF_EDITOR_ROW=<s>,<n>` | a click on the n-th row (from 0) of the open tool's list as the search leaves it, in the browser's order, once the list is in: all of it (`ToolList::partial`: the sky's and the music's lists wait for the levels' scan) |
@@ -1286,13 +1624,17 @@ hooks (`BF_TEST_ON_MAP`, [testtools.md](testtools.md)).
 | `BF_EDITOR_DRAG=<s>,<x0>,<y0>,<x1>,<y1>[,<secs>[,shift]][;...]` | the left button pressed at (x0, y0) (0..1 across and down the window, as `BF_TEST_POINTER`), the pointer taken to (x1, y1) over `secs` s (0.5 by default, eased) and let go; `shift`: Shift held, up and down. With nothing under the press it lets go of the selection, as a click on nothing does, and says so ("BF_EDITOR_DRAG: nothing under the pointer at its start"). With the Ground tool open (#186) it's the ground tool's button and pointer instead (play_editor_ground.rs `ground_tool`): a stroke along it, a pool of the picked liquid dragged out from its start to its end (its outline drawn as it goes), or with no move and `0` s a click (a pool picked, or "No pool there") |
 | `BF_EDITOR_GROUND=<s>,<word>[,<values>][;...]` | the ground tool's edits (#194, edit mode on the flat test map; "The ground", above), each as its button or the mouse does it: `new[,<size m>[,<spacing m>]]`, `remove`, `brush,<raise\|lower\|smooth\|flatten\|set>`, `radius,<m\|+\|->`, `strength,<m/s\|+\|->`, `falloff,<0..1\|next>`, `height,<m over the floor\|+\|->`, `size,<m\|next>`, `spacing,<m\|next>`, `stroke,<x0>,<z0>,<x1>,<z1>[,<secs>]` (the brush held and taken from (x0, z0) to (x1, z1) over `secs` s, 1 by default), `hold[,<x>,<z>][,<secs>]` (held there, or at the pointer), `undo[,<n>]`, `redo[,<n>]`; and the paint's (#195, "Painting the ground" above): `paint,<texture>` (a texture row picked, once the list is in: `<level>:<n>`, the level's n-th from 0, its ground 0; `<level>:h_<texture or material>`; `h_<...>` alone, the first level's with it) and `erase` (Erase picked); and the pools' (#186, "Pools" above): `liquid,<liquid>` (a liquid row picked, once the list is in: `<n>`, the list's n-th from 0; `h_<type>`; a kind's words, `lava`, `ocean water`, the first of that kind; `<level>:<kind>`, the first of that kind the level places, `sdm_e13:lava`), `pour,<x0>,<z0>,<x1>,<z1>` (a pool of the picked liquid marked out from (x0, z0) to (x1, z1), as a drag does), `pick,<x>,<z>` (the pool there picked, as a click; none there: none), `surface,<m over the floor\|+\|->`, `depth,<m\|+\|->`, `width,<m\|+\|->`, `length,<m\|+\|->` (the picked pool's; `depth` with none picked the next one's), `round[,<0\|1>]` (the picked pool's shape, or the next one's; flipped with no value), `dig` (Dig its basin) and `drain` (Remove pool). `strength` sets the strength of what's picked (sculpting's m/s, painting's share a second), and `stroke` and `hold` sculpt or paint as it says. A stroke, a pour, a dig, an undo or a redo waits for the stroke under way to end. Without the tool open they still act |
 | `BF_GROUND_LOG=1` | the ground's work: each frame of a stroke, the brush and the vertices it moved ("Raise at [0.00, -1.05, 0.00]: 9025 vertices from (81, 81) to (175, 175)") and what the arena and the drawing took ("arena 0.15 ms, 16 pieces drawn again, 0.38 ms in all"), a ground made anew ("64 pieces, 89.6 ms"), and each thing `reseat` kept on it ("placed thing 1 kept on the ground: +0.266 m") or couldn't; the paint's frames (#195: "paint layer 2 at [0.00, -1.05, 0.00]: 36481 vertices from (33, 33) to (223, 223)") and what its drawing made and took ("paint changed: 216 pieces drawn again (288 drawn), 3.20 ms", "paint made anew: ..."); the pools' arena and drawing (#186: "pools: 8 (in the arena): arena 2.51 ms, 7 surfaces, 2.54 ms in all", "pools: 8 (drawn): ...") |
+| `BF_EDITOR_SAVE=<s>[,<name>][;...]` | the map saved to a map file (#188, "Saving and loading a map" above): under that name (as the level tool's Save as button does with the name typed), else as Ctrl+S does, under the map's own (the one it was loaded under or last saved as), else `<level> <n>`; over a file that isn't the map's own (another map's, one of the same name too, or a file that isn't a map file) only once its question is answered yes: `BF_TEST_KEYS=<s>,y` (or `n`) answers it as the keyboard does, and with the level tool open `BF_EDITOR_OPTION=<s>,0` (or `1`) as its buttons do. In edit mode and in play (the camera is saved in edit mode only). A run that leaves the player's folders alone (every hooked run) saves only into `BF_MAPS_DIR`; without it: "Map not saved: no maps folder ..." |
+| `BF_EDITOR_LOAD=<s>,<name or path>[;...]` | a map file loaded (#188), as a saved map's row and the Load button do: a saved map by its name (as it is, else any case), else a file at that path, else `<name>.json` in the folder; its level switched to, then what it holds made. In edit mode and in play |
+| `BF_TEST_MAP_FILE=<path>` | the session starts on the map file's level and loads it (#188; `BF_MAP` is passed over, with a line). One that can't be loaded is reported (the console at once, the status bar as the map starts) and the map is `BF_MAP`'s, or the test map |
+| `BF_MAPS_DIR=<folder>` | the maps folder (#188) in place of the player's (`%APPDATA%\BruteForceReloaded\maps`), in any run; made by the first save. A run that leaves the player's folders alone (play_settings.rs `private_run`: a test run, a `BF_EDITOR_*` hook, or `BF_SETTINGS` set, `none` too) has none without it: nothing listed, nothing saved |
 | `BF_THUMB_DIR=<folder>` (`none`) | the thumbnails' disk cache in that folder (its `v1-<stamp>` folder made in it), in any run; `none`: no disk cache. Unset, a test run (`BF_SETTINGS` set counts) has none and any other run the user's (`%LOCALAPPDATA%\BruteForceReloaded\thumbs`) |
 | `BF_THUMB_LOG=1` | the thumbnails' work: the cache's folder, each model built (how long from the request, how much of it the main thread's, prepared and imported, and a worker's, how many meshes and points), each picture rendered (in how many frames), read back (how many frames after, and whether blank) or loaded from the cache (or its mark of nothing to draw), each scenery archive read, held and let go, the icons drawn, and any frame whose thumbnail work took over 4 ms (how long, how many jobs it started, how long the whole frame took, and the run's worst frame with how many were over 4 ms and over 8) |
 | `BF_THUMB_FAIL=<archive>[,<archive>...]` | those scenery archives' reads fail (any case), to try a piece whose archive can't be read: its rows show the cross, and a `BF_EDITOR_THUMBS` dump still ends |
-| `BF_TOOLS_LOG=1` | each switch (who leaves and comes, where, the edit camera) with every placement and where it is now, each placement as it's added and as it changes; each turret made from a placement (#538: its type, team, hit points, object and breakable numbers, collision and wreck, "Turrets" above; `BF_TURRET_LOG` too); each `BF_EDITOR_*` step and what it did ("t 2.53: editor screen: row 5 of 140 shown: Confed Marine (m01_a)", "button 0 (Team: enemy (J)) pressed", "pickups folded", "a click on the gallery's pictures: nothing there"); the selection's edits and what each did with the history's depth ("t 2.07: selection: Moved Radiation barrel: 11.00, -1.05, 18.00 turned 0 deg (undo 5 / redo 0)"), the steps it takes from the tools ("selection: step 2: placing 2 (object Supply crate ...)") and its rows' count by category each time what's on the map changes ("selection: 226 rows: level: breakables 38, level: scenery and objects 188"); the ground tool's edits and messages (#194: "t 2.13: ground: Sculpted: 23 frames, the ground there now +0.00 to +12.27 m (undo 2 / redo 0)"; #195: "ground: Paint: e34 h_1b752b97 (layer 3, a repeat every 15.4 m)", "ground: Painted: 75 frames, 1 texture on the ground (undo 2 / redo 0)"), the ground textures' list as it comes in (#195: each texture, "ground texture 126: e34:3 material h_100ab313 texture h_1b752b97 (layer 3), a repeat every 15.38 m, u [0.0650, 0.0021, 0.1595] v [0.0032, 0.0667, -0.0714], its plane misses by 0.984"), each archive read for them ("ground textures: e34 read in 0.07 s (8.4 MB of textures)") and each texture's look made; the pools' (#186): the liquids' list as it comes in, each with its type and what of its effects and sounds the test map has ("liquid 4: sdm_e13 h_17f999f3 lava (2 placed; also ["e13"]): material h_e46b0c7e texture h_18d2f627, model height 5.47, damage [50.0, 50.0, 30.0], effects [...] (4 of 4 in the test map's), sounds [...] (4 of 4 playable)"), each liquid's look made ("liquids: sdm_e13 h_17f999f3's look made in 2.4 ms: 1 pass, lava's class"), each pool's edit ("ground: Pool 1 poured: lava of sdm_e13, 6.0 x 6.0 m, surface +0.00, 1.50 m deep, its basin dug (undo 2 / redo 0)"). Without it the lists' arrivals are still a line each: "test tools: ground textures of 50 levels, 139 textures, listed in 0.9 s", "test tools: liquids of 36 levels, 83 liquid types, 15 to pour, listed in 0.7 s" |
+| `BF_TOOLS_LOG=1` | each switch (who leaves and comes, where, the edit camera) with every placement and where it is now, each placement as it's added and as it changes; each turret made from a placement (#538: its type, team, hit points, object and breakable numbers, collision and wreck, "Turrets" above; `BF_TURRET_LOG` too); each `BF_EDITOR_*` step and what it did ("t 2.53: editor screen: row 5 of 140 shown: Confed Marine (m01_a)", "button 0 (Team: enemy (J)) pressed", "pickups folded", "a click on the gallery's pictures: nothing there"); the selection's edits and what each did with the history's depth ("t 2.07: selection: Moved Radiation barrel: 11.00, -1.05, 18.00 turned 0 deg (undo 5 / redo 0)"), the steps it takes from the tools ("selection: step 2: placing 2 (object Supply crate ...)") and its rows' count by category each time what's on the map changes ("selection: 226 rows: level: breakables 38, level: scenery and objects 188"); the ground tool's edits and messages (#194: "t 2.13: ground: Sculpted: 23 frames, the ground there now +0.00 to +12.27 m (undo 2 / redo 0)"; #195: "ground: Paint: e34 h_1b752b97 (layer 3, a repeat every 15.4 m)", "ground: Painted: 75 frames, 1 texture on the ground (undo 2 / redo 0)"), the ground textures' list as it comes in (#195: each texture, "ground texture 126: e34:3 material h_100ab313 texture h_1b752b97 (layer 3), a repeat every 15.38 m, u [0.0650, 0.0021, 0.1595] v [0.0032, 0.0667, -0.0714], its plane misses by 0.984"), each archive read for them ("ground textures: e34 read in 0.07 s (8.4 MB of textures)") and each texture's look made; the pools' (#186): the liquids' list as it comes in, each with its type and what of its effects and sounds the test map has ("liquid 4: sdm_e13 h_17f999f3 lava (2 placed; also ["e13"]): material h_e46b0c7e texture h_18d2f627, model height 5.47, damage [50.0, 50.0, 30.0], effects [...] (4 of 4 in the test map's), sounds [...] (4 of 4 playable)"), each liquid's look made ("liquids: sdm_e13 h_17f999f3's look made in 2.4 ms: 1 pass, lava's class"), each pool's edit ("ground: Pool 1 poured: lava of sdm_e13, 6.0 x 6.0 m, surface +0.00, 1.50 m deep, its basin dug (undo 2 / redo 0)"). Without it the lists' arrivals are still a line each: "test tools: ground textures of 50 levels, 139 textures, listed in 0.9 s", "test tools: liquids of 36 levels, 83 liquid types, 15 to pour, listed in 0.7 s"; a map file's load as it goes (#188: "t 0.00: map file: "flat test": its ground, camera, sky, music and squad", "t 0.00: map file: "flat test": 8 placed things asked for, 0 level objects"; what it made and its problems are printed without it) |
 
 The `BF_EDITOR_*` hooks are edit mode's: in play each is ignored with a line, but `BF_EDITOR_INVINCIBLE`,
-which works in play too. So a recipe that plays (`BF_TEST_PLAY`) times its edits before the play: an edit due
+`BF_EDITOR_FREEZE` (#192), `BF_EDITOR_SAVE` and `BF_EDITOR_LOAD` (#188), which work in play too. So a recipe that plays (`BF_TEST_PLAY`) times its edits before the play: an edit due
 after it is ignored ("test tools: EditorEdit("delete", []) ignored: the selection is edit mode's"; a recheck of
 #624's sconce run that played at 1.5 s never deleted it). `BF_TEST_KEYS`
 ([testtools/test-hooks.md](testtools/test-hooks.md)) presses the keys the screen reads after the
@@ -1952,10 +2294,11 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     fresh one of the second (10.13 s) both take the turret's hits at "-> 65.0 hp"; the respawn of #615 makes its squad
     through the same `fresh_squad` and the flag isn't the squad's, so it isn't separately run (killing the squad takes
     the switch off);
-  * the key and the button (`--edit BF_TEST_KEYS="0.3,f6" BF_EDITOR_CLICK="0.8,1080,10;1.3,1080,10"`, 60 frames): "t 0.33:
+  * the key and the button (`--edit BF_TEST_KEYS="0.3,f6" BF_EDITOR_CLICK="0.8,985,10;1.3,985,10"`, 60 frames; x 1080
+    before #192, whose Freeze button is there now: #192's review ran it at x 985, "Invincible (F6) clicked"): "t 0.33:
     squad invincible: on", the button's click at 0.80 "off" and at 1.33 "on", the button lit while on and the status
     bar saying "Squad invincible: on" / "off" for 2 s, the hover tip "F6 the squad takes no damage (now on); effects
-    still play";
+    still play" (#192 cut it to "... (now on)" to fit beside the Freeze button);
   * the end: the front end's EDITOR with F6 at 3.0 s and Backspace twice at 6.0 s ("squad invincible: on", then "map editor:
     left for the front end" and "squad invincible: off (the editor session ended)");
   * outside the editor: `BF_MAP=sdm_e34 BF_TEST_GOTO=0,8,0,7.9 BF_TEST_FALL=20 BF_TEST_GRENADE_TYPE=Frag BF_TEST_DROP=3.0`,
@@ -2412,3 +2755,236 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     edit mode (45) differs only in the toolbar's Ground entry and the help's "B ground" line (frame 0 side by side: the
     lines under it one lower);
   * `cargo test`: 164 in the library and 1006 in the bin, main's merged tests among them.
+* **Saving and loading a map** (#188; `BF_MUTE=1 BF_BACKGROUND=1 BF_TOOLS_LOG=1 BF_MAPS_DIR=<a scratch folder>`, the
+  slot-3 build, frames looked at). A map built by hooks and the same map loaded from its file are compared with
+  `capture_diff.py frames`; the hooks act at 0 s, as the load does: the capture's warm-up holds the map's clock at
+  0 for its first 69 frames (`BF_STATE_LOG`), and a load makes its things in those frames, so hooks due later
+  would start their NPCs' animations later than the load and the runs would never meet:
+  * **the flat floor** (`--edit BF_TEST_FREECAM="0,0,18,24,0,-40" BF_TEST_SKY="0,none" BF_TEST_MUSIC="0,sdm_e34"
+    BF_TEST_SQUAD_SLOT="0,3,brutus" BF_TEST_NPC_WEAPON="0,tex,Saryl-45" BF_TEST_PLACE="0,supply crate,2,2,0;0,Human
+    turret (e05),-3,3,30,0,enemy;0,medkit h_f5123ace,0,6,0;0,Saryl-45,3,6,30;0,sentry,-1,9,0"
+    BF_TEST_NPC="0,brutus,enemy,dummy,-12,12,,90,Saryl-45;0,hawk,enemy,frozen,13,-6,,180"
+    BF_TEST_SCENERY_PLACE="0,sdm_e34:27,-2,-24,0" BF_EDITOR_GROUND="0,new,32,0.5;0,brush,raise;0,strength,4;0,radius,4;
+    0,hold,8,8,1.0;1.5,paint,e34:1;1.5,strength,8;1.5,radius,5;1.6,hold,-6,6,0.5;2.5,liquid,sdm_e13:lava;
+    2.6,pour,-12,2,-7,7" BF_EDITOR_SAVE="12.0,flat test"`, 200 frames): "saved "flat test" (8 placed, a ground of 64
+    cells a side with 1 texture, 1 pool)"; the file loaded alone (`--edit BF_TEST_MAP_FILE=<it>`, 200 frames): "8 of
+    8 placed things made", and frames 69-181 the same in both (0 differ): the raised hill and its painted texture,
+    the lava pool, the crate, the turret, the medkit, the gun, the Sentry, the sdm_e34 piece, the two NPCs (Brutus
+    with his Saryl-45), the sky off, the camera. The first 69 differ (the first run's strokes, paint and pour still
+    under way, the second's "Loaded map" message), and from frame 182 the first's "Saved map". The same recipe on
+    the final build wrote the same file to the byte;
+  * **a level** (`BF_MAP=sdm_e34 --edit BF_TEST_FREECAM="0,-41,35,19,180,-25" BF_TEST_SKY="0,sdm_e13"
+    BF_TEST_MUSIC="0,sdm_e13" BF_EDITOR_EDIT="0,select,h_128f3de2;0,move,2,0;0,select,h_e45338bd;0,move,1,0;0,turn,45;
+    0,select,none;0.6,select,pointer;0.7,delete" BF_TEST_POINTER="0.5,0.711,0.264" BF_EDITOR_TOOL="1.0,none"
+    BF_TEST_PLACE="0,supply crate,-45,31,0;0,medkit h_f5123ace,-38,30,0" BF_TEST_NPC="0,brutus,enemy,dummy,-36,34,,200;
+    0,hawk,enemy,frozen,-46,36,,160" BF_EDITOR_SAVE="3.0,sdm test"`, 135 frames): the missile rack (level object 233)
+    moved, the crate (261) moved and turned, the crate behind it (262) deleted, two objects and two NPCs placed,
+    sdm_e13's sky and music; loaded (the same `BF_TEST_POINTER`, `BF_TEST_MAP_FILE=<it>`): "level object 261
+    (h_09a6856d) moved to [-41.37, 28.92, 28.89] turned 45 deg", "level object 262 (h_09a6856d) deleted", "4 of 4
+    placed things made", and frames 76-134 the same (0 differ; before, the first's Select panel and both runs'
+    messages). (A `look` at 0 s puts the camera too low: the crate's bounds aren't in yet, main's build the same;
+    0.5 s is fine);
+  * **a turret on its stand and a stand** (`--edit BF_TEST_FREECAM="0,0,8,16,0,-30" BF_TEST_PLACE="0,Human turret on
+    its stand,-3,4,0,0,friend;0,Turret stand (the levels' base),3,4,45" BF_EDITOR_SAVE="3.0,stand test"`, 120 frames):
+    saved as `turret_on_stand` (team 0) and `stand`; loaded, "2 of 2 placed things made" and only the status bar's
+    messages differ (frames 0-75), 76-119 the same. Loaded in play (`--test BF_EDITOR_LOAD="1.0,stand test"
+    BF_TEST_GOTO=0,-12,0,-11.9`): "switching from flat to flat", the two in front of Tex and "Loaded map "stand
+    test"" on the HUD's message line (frame 74);
+  * **saved again**: the loaded flat map saved by `BF_EDITOR_SAVE="3.0,flat test resaved"`, and by Ctrl+S with the
+    level tool's search box naming it (`BF_EDITOR_TOOL=4.0,level BF_EDITOR_SEARCH=4.3,keyed save
+    BF_TEST_KEYS="5.0,ctrl;5.0,s"`): the three files the same to the byte but their names; the level tool lists
+    "keyed save (flat)" under "saved maps" (frames 74, 90). Loaded from the level tool (`BF_EDITOR_TOOL=0.5,level
+    BF_EDITOR_SEARCH=0.8,resaved BF_EDITOR_ROW=1.0,0 BF_EDITOR_OPTION=1.3,0`): "switching from flat to flat", "8 of 8
+    placed things made";
+  * **files it can't load**: one with a member's name out of quotes at line 71 (`BF_TEST_MAP_FILE`): "Map file
+    corrupt.json not loaded: it isn't JSON at line 71, column 4: an object's member needs..." on the status bar, the
+    path on the console, the test map as without it; one of version 2: "not loaded: it's version 2, newer than this
+    demo's 1" (the review's build; the first loaded it with a note). One of things it doesn't know or can't read, of
+    version 1 (an object `rocket`, a kind `lamp`, pickup h_00000001, NPC type h_00000003, scenery pieces
+    sdm_e34:h_00000002 and nosuchlevel:h_f455bbb6, an NPC's placement h_00000004 and gun h_00000005, grenade type
+    h_00000006, a team of 300, a number and an NPC number used twice, a number 0 and two with none, places of two
+    numbers, a `fight` that isn't true or false, a type that isn't a hash, a deleted level object 3 (the flat map has
+    none) and one turned by a quaternion that isn't a turn, paint e34 h_00000006, a pool of sdm_e13 h_00000007 and one
+    -1 m a side, the sky "nosuchsky", the music "bank:nosuchbank", squad type h_00000009 and gun h_0000000a; the
+    review's build): `Loaded map "unknown things": 28 problems (on the console)` (frame 10), a line each, the sky's,
+    the music's and the squad slot's among them, the pool by its own place in the list ("pool 3: it's -1.00 x -1.00 m
+    (0.5 to 192 m a side) (left out)"), "22 of its entries and sections this demo didn't load are kept with the map",
+    the 2 things it could make made, no crash. The stale paint key is the `Painter::unknown` case #194's review could
+    only check by reading;
+  * **two sessions from the front end** (`BF_MENU_PRESS="a@0.5;down@1.0;down@1.5;a@2.5;a@19" BF_TEST_BACK=110
+    BF_EDITOR_SAVE=1.0 BF_MENU_FRAMES=900`): EDITOR, a save with no name ("test map 1"), back to the main menu,
+    EDITOR again, the same hook: "test map 2". The new session counts its maps from 1 again, so the build before
+    `forget` (the maps' state cleared as the front end opens) would have kept the first session's name and
+    saved over "test map 1" (read in the code, not run);
+  * **a test run without `BF_MAPS_DIR`** (`--edit BF_EDITOR_SAVE="0.5,should not save"`, the review's build): "map
+    files: no maps folder: BF_CAPTURE is set, so the player's is left alone (BF_MAPS_DIR names one)", "Map not saved:
+    no maps folder: this run saves only into BF_MAPS_DIR", and the player's folder untouched (`settings.toml` alone in
+    it, its time as before). `BF_SETTINGS=none` alone (no capture or hook) is the same rule, checked by
+    `the_folder_rule` and `the_private_runs`, not run (it opens a window with focus);
+  * **no change without a map file**, against main's 5682563 build (`bf_play_5682563.exe`): the flat floor's recipe
+    above without the save, with `BF_EDITOR_EDIT="5.0,select,placed:1;5.2,move,1,0;5.4,turn,30"` (120 frames): the
+    build before the help's new line differed in 11 frames, in the status bar's "Sculpted: 84 frames" against "83
+    frames" alone; a second run of it read 83 (0 differ against main) and main's two runs 83, so that's the count's
+    noise (it counts the app's frames from the stroke's start, the warm-up's among them), not the change. The final
+    build: 77 frames differ, all in the help (x 18-244, y 385-462: its new line "Ctrl+S: save the map (L: load one)"
+    and the three under it, one lower; the other 43 show the Select panel). `--test BF_TEST_GOTO=0,0,0,20
+    BF_TEST_FIRE=hip` (90 frames) and `BF_MAP=sdm_e34 BF_TEST_GOTO=14.7,84,14.7,112 BF_TEST_FIRE=hip` (120): 0 differ.
+    The review's build against main's 405e5c7 (`bf_play_405e5c7.exe`): the same 77 frames, in the help alone (a run
+    before the save's question also differed in the sculpt count, "83 frames" against main's "84", frames 14-24:
+    the count's noise; the final build read 84), and 0 differ in the other two;
+  * **the review's round** (the slot-3 build, after main's 405e5c7 was merged): the flat floor's recipe saved the same
+    file to the byte as the first build, and its load gave the same frames 69-181 (0 differ against the hooks' run);
+    the level's recipe the same frames 76-134. The tester's e34 file (4 placed, 2 level objects moved and 2 deleted)
+    loaded by `BF_TEST_MAP_FILE` and by `BF_EDITOR_LOAD`: "4 of 4 placed things made", and on the status bar "Loading
+    map" (frame 16), "Music off" (17), "Sky: sdm_e40" (21), then `Loaded map "e34 t188"` from frame 22 to 81 (the
+    first build's was replaced by the sky's after 3 frames). The tester's file of numbers 4294967295 and 4294967294
+    (`BF_TEST_MAP_FILE`, then `BF_TEST_PLACE` and `BF_TEST_NPC` and `BF_EDITOR_SAVE`): both skipped, "its number
+    4294967295 is over 1000000", "2 of its entries ... are kept"; the next things placed numbered 1 and 2 (NPC 1),
+    no crash (the first build's count overflowed); saved again, its two entries written back as they were after the
+    map's two. The flat file loaded with a medkit and an NPC placed by hooks at 0 s (`BF_TEST_PLACE="0,medkit
+    h_f5123ace,5,5,0" BF_TEST_NPC="0,hawk,enemy,dummy,6,8"`, 100 frames): before, the hooks' were things 1 and 2 (NPC
+    1) and the file's things 1 and 2 were listed in their places (the hooks' left on the map unlisted, two NPCs
+    numbered 1); now "map file: placed thing 1 is made as 9: a thing on the map has its number", "placed thing 9's NPC
+    1 is spawned as NPC 3", "placed thing 2 is made as 10", "8 of 8 placed things made", the bar "10 placed: 1
+    scenery, 6 objects, 3 NPCs" (frame 80), and a save after it 10 things of different numbers and NPC numbers;
+  * **the question before replacing another map** (the product owner's call; the build of round 1's review, whose
+    rule took a file of the save's own name as free: round 2 frees the map's own file alone, so in the first run
+    below "Castle" after "castle" now goes over its own file without a question; a fresh folder):
+    `--edit BF_TEST_PLACE="0,supply crate,0,4,0" BF_EDITOR_SAVE="0.5,castle;1.5,Castle;3.0,Castle"
+    BF_TEST_KEYS="2.5,n;4.0,y"` (160 frames): the status bar `Saved map "castle"` (frame 15), `Replace the saved map
+    "castle"? Y/N` (30), `Map not saved: the saved map "castle" kept` (40), the question again (55), `Saved map
+    "Castle" in place of the saved map "castle"` (64); the file then holds "Castle"; no tool opened on N or Y (frames
+    36 and 44, 59 and 67 differ only in the objects animating far off). The level tool (`BF_EDITOR_TOOL="0.3,level"
+    BF_EDITOR_SEARCH="0.6,castle" BF_EDITOR_OPTION="1.0,1;1.6,1;2.2,1;3.0,0"`, 75 frames): Save as "castle" asked,
+    the note `Replace the saved map "Castle"? Y/N` over the buttons `Replace it (Y)` and `Don't save (N)` (frame
+    20), the second button "not saved: the answer was no", asked again, the first "saved "castle" ... in place of
+    the saved map "Castle"". Ctrl+S (`BF_TEST_KEYS="1.0,ctrl;1.0,s"`) on `castle.json` loaded, and on a map file of
+    no name (`plain.json`) loaded: saved over each with no question. In play (`--test BF_EDITOR_SAVE="0.5,Castle"
+    BF_TEST_KEYS="1.5,y"`, 60 frames): the question on the HUD's message line (frame 15), the save after Y (26), no
+    sky menu. The flat floor's recipe saved over its own file without a question, the same file to the byte;
+  * **the review's round 2** (the slot-3 build; a fresh folder; frames of the status bar): the map's own file is
+    the only one a save writes over without asking. A fresh map saved as "castle" with yesterday's `castle.json`
+    there (`--edit BF_TEST_PLACE="0,medkit h_f5123ace,2,4,0" BF_EDITOR_SAVE="0.5,castle;1.0,castle;2.0,castle"
+    BF_TEST_KEYS="1.5,n;3.0,y;4.0,ctrl;4.0,s"`, 80 frames): asked (frame 10); the second save before the answer
+    drops the first ("map file: "castle" not saved: another save was asked for before the question was
+    answered") and asks again (17); N keeps yesterday's (25); asked again (33), Y replaces it (47, `Saved map
+    "castle" in place of the saved map "castle"`), and Ctrl+S after it is the map's own file (62, `Saved map
+    "castle"`, no question). A copy of it (`castle - Copy.json`, named "castle") loaded by `BF_TEST_MAP_FILE` and
+    saved with Ctrl+S asks (17) and N keeps the original (32); `castle.json` loaded and saved with Ctrl+S doesn't
+    ask (17); `castle.json` copied out of the folder and loaded by its path asks (17). The level tool's Save as
+    "castle" on a fresh map: the note and its buttons `Replace it (Y)` and `Don't save (N)` (20), the first
+    replaces (33). A file whose level has a line break: `Map file badlevel.json not loaded: no level e3 4`, one
+    line. **Nothing numbered past 1,000,000**: the tester's case, a file of a crate numbered 1000000 and an NPC
+    numbered 1000000 (`BF_TEST_MAP_FILE`, 190 frames), then a medkit placed (`BF_TEST_PLACE` at 1.0 s), an NPC
+    spawned (`BF_TEST_NPC`, 1.5 s), a scenery piece placed (`BF_TEST_SCENERY_PLACE`, 2.0 s), the crate copied,
+    pasted and duplicated (`BF_EDITOR_EDIT`, 3.0-3.8 s): each refused, `Can't place Medkit h_f5123ace: its number
+    would be over 1000000` (frame 17), `Can't spawn Brutus: ...` (25), `Can't place sdm_e34 h_f5270370: ...` (57),
+    `Can't duplicate Supply crate: ...` (61), the paste's on the console (the bar had the piece's loading then);
+    saved (93), the file holds the two things it had (2 and 1000000) and loads again with no problem ("2 of 2
+    placed things made"). With the NPC numbers alone at the cap (a crate 1, an NPC 2 numbered 1000000): a medkit
+    placed as thing 3, an NPC refused, the save the three. The first build of the refusal said `...: no number is
+    left for it (numbers go up to 1000000)`, which the status bar cut; now it's whole;
+  * `cargo test`: 179 in the library and 1115 in the bin; new: json.rs's (`floats_read_back_to_the_bit`,
+    `values_round_trip`, `the_layout`, `broken_texts_are_errors`: `"\é"` among them, a panic in the first build;
+    `number_readers`, `a_member_changes_in_place`) and play_editor_maps.rs's (`a_map_round_trips`: every section, to
+    the bit; `what_it_doesnt_know_is_passed_over`, `unknown_kinds_are_reported_and_skipped`, `broken_files_are_refused`,
+    `a_bad_ground_is_left_out`, `pools_are_named_by_their_place`, `numbers_past_the_cap_are_refused` (the tester's
+    file), `taken_numbers_are_given_new_ones`, `nothing_is_numbered_past_the_cap` (the counts give 1000000, then
+    none; a load's thing whose number a thing on the map has, with none left, kept), `far_places_are_brought_in`,
+    `long_lists_are_cut`, `what_isnt_loaded_is_kept`, `names_are_cleaned`, `the_folder_rule`, `the_listing_takes_any_file`,
+    `names_make_file_names`, `saves_ask_before_replacing`: case, `a/b`, `a\b`, `a_b`, `.` and `_`, names alike in
+    their first 60 characters, a file of no name by its stem in the folder's case, a file that isn't a map file,
+    the question's words; `the_answer_keys`: Y and N taken only while a save asks, not with Ctrl;
+    `the_listing_peeks`, `save_names`) and play_settings.rs's `the_private_runs`. `cargo build --bins`: no errors
+    or warnings.
+* **Not done** (#188): the scenery pieces of a load are read on threads, which have no `BF_DETERMINISTIC` path that
+  makes them in line, so a piece can come a few frames into a capture (once in two runs of the flat file); an NPC's
+  level placement or gun that a load leaves off it isn't kept, nor are a loaded entry's members this demo doesn't
+  read, nor a paint layer left out for its zone (the pool of one is). `MAX_REACH` (10 km) is a bound picked well
+  past the largest level, not a number from the game. A save's question has no sound of its own, and Esc doesn't
+  answer it (in play Esc opens the pause menu before the question could take it).
+* **The freeze** (#192; `BF_MUTE=1 BF_BACKGROUND=1 BF_TOOLS_LOG=1`, the slot-2 build, frames looked at; "the battle" is
+  `--edit BF_TEST_FREECAM=0.1,15,5,11,90,-14 BF_TEST_POINTER=0.1,0.5,0.5 BF_TEST_HELP=0.1 BF_TEST_NPC="0.2,brutus,friend,fight,0,0,,180;0.2,hawk,friend,fight,-4,2,,180,Sweeper V;0.2,shrike soldier,enemy,fight,0,22,,0;0.2,shrike soldier,enemy,fight,-4,21,,0"
+  BF_COMBAT_LOG=1 BF_STATE_LOG=1`, two friends and two Shrikes 20 m apart facing each other, who fight):
+  * set up while frozen (the battle's NPCs at 0.5 and 1.0 s, `BF_EDITOR_FREEZE="0,on;4,off"`, 150 frames): the badge and the
+    lit button from the first frame; frames 8 and 15 put the friends and the Shrikes down, each in its pose with its gun
+    (not the bind pose), and nobody moves to frame 60; "t 4.13: map editor: the world runs again (0 voices resumed; 4.13 s
+    held so far)", and the fight from frame 61 (shots and a blast by frame 100);
+  * frozen mid-fight (the battle, `BF_EDITOR_FREEZE="3.15,on;6.2,off"`, 160 frames): "t 3.27: map editor: the world frozen
+    (0 voices paused; 0.00 s held so far)", "t 6.33: ... runs again (0 voices resumed; 3.07 s held so far)". Frames 49-94 are
+    one picture but the status message's end (frame 78); the first frozen one differs from the last that ran by the badge,
+    the message and the effects' lights catching up (241 px). Against the battle never frozen (160 frames), 46 frames
+    later: frames 124-159 the same pictures, 95-123 the status line's "World unfrozen" and 1 or 2 px of particles in four;
+    `BF_COMBAT_LOG`'s 14 hits and the deaths the same; `capture_diff.py state`: the world's lines the same but the particles'
+    (`ale.hash`, their quads and the draw order `vis` with them) for 11 lines (0.73 s) after the unfreeze, and the screen's
+    (the badge's group, the messages' glyphs). The first build ran the AI at dt 0 while frozen: NPC 3's death and his
+    dropped gun came at another time (5.67 s), from his aim's random draws while frozen; the AI's gate in `update_player`
+    made the two runs one;
+  * a grenade frozen in the air (`--test BF_TEST_GOTO=0,4,0,4 BF_CAMERA_PITCH=-0.35 BF_TEST_THROW=1.5,0.5
+    BF_EDITOR_FREEZE="2.9,on;5.9,off" BF_STATE_LOG=1`, 180 frames; the Frag leaves Tex's hand at 2.6 s): frames 45-89 the
+    grenade and its smoke hang over the rack and Tex stands in his throw's end, the badge at the window's top over the HUD
+    and "World frozen   (F7: unfreeze)" on the HUD's line (its fade, frames 67-74, the only change); the first frozen
+    frame differs from the last that ran by the badge and the message alone. Against the same throw never frozen (135
+    frames), 45 frames later: frames 123-179 the same pictures (the blast included), 90-118 the message and the trail's
+    particles (a 20 x 30 px patch, 35 levels at most in the first frame after the freeze and 3 or less by frame 110), 119-122
+    a few px of them;
+  * play while frozen (the battle's NPCs at 0.5 and 1.0 s, `BF_EDITOR_CLICK="0.3,1092,10"` on the button,
+    `BF_TEST_PLAY=2.5 BF_TEST_KEYS="6.5,f7"`, 170 frames): "t 0.33: editor screen: Freeze (F7) clicked", frozen at 0.40;
+    F5 at 2.53 puts the squad down and the camera flies down behind Tex (frames 39-50) with the world still, the badge in
+    play's place, "Playing: F5 goes back to editing"; frames 51-98 one picture but the message's fade; the key at 6.53:
+    "t 6.60: map editor: the world runs again (0 voices resumed; 6.20 s held so far)", and the fight from frame 99 (Tex hit
+    by frame 145);
+  * the sounds (the sound on at master volume 0 through a settings file of the test's own, `BF_SETTINGS=<file>
+    BF_SOUND_LOG=1`): the battle frozen at 4.5 s for 2 s, "7 voices paused" and "7 voices resumed"; the tutorial in play
+    frozen from the start (`BF_MAP=tutorial --test BF_EDITOR_FREEZE="0,on;3,off"`), "1 voices paused" (the lava lake's
+    loop, the ambient class) while its ambience bed and its music (`LevelMusic`) play on; the music tool's tracks started
+    while frozen (`BF_TEST_MUSIC="1.0,track:m03_b:amb_casp_01;2.0,track:m03_b:1"`, an ambience and a music track) play,
+    and the unfreeze resumes 0 voices; the button's click (the menu class) plays. No world sound started while frozen in
+    these runs, so `hold_new` holding one is untested;
+  * the toolbar at 1280 x 720 (`BF_EDITOR_HOVER` over Invincible, Freeze and Play): each tip whole;
+  * the same run twice, and the frozen battle on the final build against the build before the tips' change: 0 of 160 pictures
+    differ, the state lines the same but the entity ids;
+  * with the freeze off, against main's 6c1cf45 build (`bf_play_6c1cf45.exe`): `capture_diff.py frames` 0 differ in a test
+    session's fight (`--test BF_TEST_GOTO=0,0,10,20 BF_TEST_NPC="0.5,shrike soldier,enemy,fight,5,25,,0;0.5,brutus,friend,fight,-3,2,,180"`,
+    120) and e34 (`BF_MAP=e34 BF_TEST_GOTO=-103,-96,-70,-96`, 240); the battle in edit mode (160) differs in the toolbar alone
+    (the new entry, the summary moved left: x 627-1126, y 7-24) but frames 0 and 1 (the help's F7 line), and its state lines
+    by the screen's groups and the entity ids; `BF_SCHEDULE_DUMP=1` (`--test`): every schedule as main's but the new
+    `FreezeStart` (`apply`) and `FreezeUpdate` (`hold_new`, `switch`, `badge`);
+  * `cargo test --bin bf_play`: 1113 pass (1 ignored), the new `the_freeze_button_gives_way_first`,
+    `the_right_tips_fit_at_1280`, `the_world_voices_are_all_but_the_music_and_the_menus` and
+    `the_badge_sits_in_the_middle_under_the_toolbar` among them.
+  * **the review's round** (the slot-5 build, after main's 569587d was merged in, #188 with it; the same hooks):
+    * a grenade charging at F7 (`--test BF_TEST_GOTO=0,4,0,4 BF_TEST_THROW=1.5,1.0 BF_EDITOR_FREEZE="1.8,on;3.8,off"
+      BF_GRENADE_LOG=1`, 180 frames): frozen at 1.87 for 2.00 s with the meter up (frames 28-57), and the Frag leaves the
+      hand at the sim's 3.13 at 25.6 m/s and lands 0.73 s later 21.5 m away, as the same throw never frozen (150 frames);
+      against it, 30 frames later, the pictures the same but the "World unfrozen" message (frames 58-86), then 87-179 the
+      same. Round 1's build let the charge go at F7: the Frag left at 2.47 at 18.6 m/s and landed 16.0 m away;
+    * the horn (`--edit BF_MAP=sdm_e10 BF_TEST_PLAY=0.5,start BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_0 BF_TEST_HORN="2.0,3.0"
+      BF_EDITOR_FREEZE="2.5,on;4.5,off" BF_SOUND_LOG=1`, the sound on at master volume 0 through a settings file of the
+      test's own, 150 frames): "3 voices paused" and "3 voices resumed", the toot's rounds at the sim's 3.07 and 4.13 and
+      its release at 5.00 after 3.00 s, as under the pause menu. Round 1's build: "stops (the hummer's horn, a menu holds
+      the game's clock, 0.60 s after its press ...)" at the freeze, and "2 voices resumed";
+    * a map file loaded during a freeze (#188, `BF_MAPS_DIR=<a scratch folder>`): the battle's four NPCs and a crate saved
+      (`BF_TEST_PLACE="0.2,supply crate,4,10,0" BF_EDITOR_SAVE="2.0,t192 battle"`: "saved "t192 battle" (5 placed)"), then
+      loaded frozen from the start (`--edit BF_TEST_MAP_FILE=<it> BF_EDITOR_FREEZE="0,on;5,off" BF_COMBAT_LOG=1
+      BF_STATE_LOG=1`, 200 frames): "5 placed things asked for" and "5 of 5 placed things made" while frozen, frames 0-75
+      one picture (the badge, "Loaded map "t192 battle"", the NPCs in their poses) but the status bar's message, and "t 5.13:
+      ... runs again (0 voices resumed; 5.13 s held so far)". Against the same load with the freeze held over the capture's
+      warm-up alone (`"0,on;0.01,off"`, 130 frames), 75 frames later: frames 140-199 the same pictures and the 42 hit lines
+      the same. A load never frozen fights another way (its first hit at the sim's 1.40, not 2.60): its NPCs' AI ran at dt 0
+      through the capture's warm-up, which a freeze from 0 holds, as `update_player`'s gate does;
+    * Escape in play while frozen (`--test BF_EDITOR_FREEZE=1,on BF_TEST_KEYS=2,esc BF_SCRIPT_LOG=1`): "t 1.07: Escape:
+      the mouse freed (it was free)" at the hooks' 2.00, the sim time standing at 1.07; round 1's build: no line;
+    * the frozen battle again (`BF_EDITOR_FREEZE="3.15,on;6.2,off"`, 160 frames, against it never frozen, 46 frames later):
+      frames 124-159 the same, 95-123 the "World unfrozen" message and 1 px of particles in four; the 16 hit lines the same,
+      times and all;
+    * #618's click recipe at x 985: "Invincible (F6) clicked" at 0.80 and 1.33, "squad invincible: off", then "on";
+    * with the freeze off, against main's 169881c (`bf_play_169881c.exe`; main's 569587d after it changed docs alone):
+      `capture_diff.py frames` 0 differ in `--test BF_TEST_GOTO=0,0,0,20 BF_TEST_FIRE=hip` (120), `BF_MAP=sdm_e34
+      BF_TEST_GOTO=14.7,84,14.7,112 BF_TEST_FIRE=hip` (240), round 1's test session's fight (120, its 20 hit lines the same)
+      and e34 (240), the grenade's throw without the freeze (120) and the horn's garage recipe (100, its 103 sound lines the
+      same); the battle in edit mode (115) in the toolbar alone (x 627-1126, y under 26) but frames 0 and 1 (the help's F7
+      line), its 34 timed lines the same; the state lines of the fight and e34 the same but the entity ids;
+      `BF_SCHEDULE_DUMP=1`: every schedule as main's but `FreezeStart` and `FreezeUpdate`;
+    * `cargo test`: 179 in the library (2 ignored) and 1133 in the bin (1 ignored), the horn's clocks with the freeze's bit
+      (`the_clocks_decide_what_a_frame_does`) among them.

@@ -460,6 +460,7 @@ inventory-grenade
 inventory-object
 inventory-slot
 investigate-spire
+is-static
 item
 item-1
 item-10

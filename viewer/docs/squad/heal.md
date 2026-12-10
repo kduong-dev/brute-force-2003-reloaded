@@ -101,7 +101,7 @@ squad's medkits by itself, and the Squad Command menu's **Medkit** orders one to
   `Player::dodge_request`, `Player::dive_from`): `refusal` gives `BlocksOverlays` for them, in FUN_00117210's
   order (the current motion's bit and type, then the queued one's). The demo's throws, Hawk's bypass and Tex's
   disarm are overlays or special uses, refused as `Overlay`; Tex's berserk set is its overlay filter (`Overlay`),
-  Flint's sniper set his skill's +0x14 (`Skill`).
+  Flint's sniper set her skill's +0x14 (`Skill`).
 * GOAL_TOGGLE_COMBAT_SKILL is play_orders.rs's (`toggle_ability`, #333); `skills::heal_toggles` is the skill's
   +0x114 (Tex and Flint true).
 * The poll's first check is at the member's first AI frame, the four's in the same frame: the brain's constructor
