@@ -311,8 +311,8 @@ impl GroundGrid {
 
     /// The ground's height at (x, z) by `heights`, on the plane of the triangle under it
     /// (`cell_tris`'s), if (x, z) is on the grid: what its collision gives there. None on a grid of
-    /// no cells, which has no surface (the editor never makes one; #188's loader may read one, and
-    /// the cell's place below took one away from none).
+    /// no cells, which has no surface (the editor never makes one and #188's map file loader refuses
+    /// one, bf_play's play_editor_ground.rs `check`; the cell's place below took one away from none).
     pub fn height_at(&self, heights: &[f32], x: f32, z: f32) -> Option<f32> {
         let (lo, hi) = self.bounds();
         if self.cells == 0 || x < lo.x || x > hi.x || z < lo.y || z > hi.y {
@@ -4476,7 +4476,7 @@ mod tests {
         assert_eq!((floor(&b, 0.2), floor(&b, 10.2)), (Some(2.0), Some(0.0)));
     }
 
-    /// #194's review: a grid of no cells (the editor makes none; #188's loader may read one) has no
+    /// #194's review: a grid of no cells (the editor makes none; #188's loader refuses one) has no
     /// surface: `height_at` gives none (its cell's place was taken one away from none, a panic), the
     /// arena keeps the flat floor's plane there and its reshaping passes it by.
     #[test]

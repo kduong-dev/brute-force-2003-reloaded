@@ -87,9 +87,9 @@ impl TestMap {
 }
 
 /// Whether the test map was asked for on the command line (`--test`, or the map editor's
-/// `--edit`).
+/// `--edit`), or a map file to load at the start (BF_TEST_MAP_FILE, #188: play_editor_maps.rs).
 pub fn requested() -> bool {
-    std::env::args().any(|a| a == FLAG) || super::editor::requested()
+    std::env::args().any(|a| a == FLAG) || super::editor::requested() || super::editor_maps::requested()
 }
 
 /// Whether the map being played is the test map itself: its flat floor in a test session
@@ -224,6 +224,8 @@ pub fn plugin(app: &mut App) {
     super::invincible::plugin(app);
     super::editor_select::plugin(app);
     super::editor_ground::plugin(app);
+    // (its schedule goes after the ground's)
+    super::editor_maps::plugin(app);
     super::gun_choice::plugin(app);
     super::thumbs::plugin(app);
     super::npc_ghost::plugin(app);

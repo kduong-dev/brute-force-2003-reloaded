@@ -59,9 +59,11 @@
 //!    texture laid on as the floor's (from above, 2 m squares), lit by the floor's lights through its
 //!    normals (from the heights either side of each vertex), in pieces CHUNK cells a side: a stroke
 //!    makes again only the pieces it changed. Its paint is drawn over it (play_editor_paint.rs).
-//!  - **Its data** (#188 will save it): `Shape` (the grid, its heights and its layers of paint, each
-//!    naming its texture by its level and material, `PaintKey`) is plain data; the brush, what the
-//!    list's pick does and the next ground's size are the session's, the ground the map's.
+//!  - **Its data** (#188's map file saves it, play_editor_maps.rs): `Shape` (the grid, its heights and
+//!    its layers of paint, each naming its texture by its level and material, `PaintKey`) is plain data;
+//!    the brush, what the list's pick does and the next ground's size are the session's, the ground the
+//!    map's. A map file's ground is held to what the editor makes (`check`) and put in place of the one
+//!    there (`Ground::load`), its pools with it.
 //!  - **The limit**: MAX_CELLS (256) cells a side, so 64 m at 0.25 m, 128 m at 0.5 m or 192 m at 1 m
 //!    (viewer/docs/editor.md has the frame times measured at it).
 //!
@@ -219,10 +221,11 @@ pub(super) struct Layer {
 /// A ground: its grid (`GroundGrid`: where it is, how many cells a side and how far apart), its
 /// heights (m, the world's, row by row along x, `(cells + 1)^2`) and its paint (#195: its layers, in
 /// the order they're drawn). Plain data, for #188's file. What #188's loader has to hold to, as the
-/// editor makes them: 1 to MAX_CELLS cells a side (the arena's `height_at` and `reshape_ground` pass
-/// a grid of none by, the brush and the drawing don't), `(cells + 1)^2` heights and as many weights
-/// in each layer, at most MAX_LAYERS layers. A layer whose texture the list hasn't (a stale key) is
-/// kept and not drawn, the level's others still are (play_editor_paint.rs `Painter::unknown`).
+/// editor makes them (`check`): 1 to MAX_CELLS cells a side (the arena's `height_at` and
+/// `reshape_ground` pass a grid of none by, the brush and the drawing don't), `(cells + 1)^2` heights
+/// and as many weights in each layer, at most MAX_LAYERS layers. A layer whose texture the list hasn't
+/// (a stale key) is kept and not drawn, the level's others still are (play_editor_paint.rs
+/// `Painter::unknown`).
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Shape {
     pub(super) grid: GroundGrid,
@@ -238,6 +241,51 @@ impl Shape {
         let grid = GroundGrid { origin: Vec2::splat(-size * 0.5), spacing, cells };
         Shape { grid, heights: vec![GROUND; grid.side() * grid.side()], paint: vec![] }
     }
+}
+
+/// Why `shape` isn't a ground the editor could have made, if it isn't (#188: a map file's, before it's
+/// put in place, `Ground::load`): its grid 1 to MAX_CELLS cells a side, a spacing over 0, and on the
+/// flat floor's plane (play.rs FLOOR_SIZE, centred on the map's middle: the plane is drawn with a hole
+/// where the ground is); `(cells + 1)^2` heights, each within DEPTH_RANGE of the floor; at most
+/// MAX_LAYERS layers of paint, no texture twice, each with a weight a vertex from 0 to 1. A stale
+/// texture is no reason: it's kept and not drawn (`Painter::unknown`).
+pub(super) fn check(shape: &Shape) -> Result<(), String> {
+    let g = shape.grid;
+    if g.cells == 0 || g.cells > MAX_CELLS {
+        return Err(format!("its grid has {} cells a side (1 to {MAX_CELLS})", g.cells));
+    }
+    if !(g.spacing.is_finite() && g.spacing > 0.0) || !g.origin.is_finite() {
+        return Err("its grid's place or spacing isn't a number over 0".into());
+    }
+    let (lo, hi) = g.bounds();
+    let half = FLOOR_SIZE * 0.5;
+    if lo.min_element() < -half || hi.max_element() > half {
+        return Err(format!("it reaches past the floor ({:.1} to {:.1} m; the floor is {half:.0} m each way)", lo, hi));
+    }
+    let n = g.side() * g.side();
+    if shape.heights.len() != n {
+        return Err(format!("{} heights for a grid of {} cells a side ({n})", shape.heights.len(), g.cells));
+    }
+    let (low, high) = (GROUND + DEPTH_RANGE.0, GROUND + DEPTH_RANGE.1);
+    if let Some(h) = shape.heights.iter().find(|h| !(low..=high).contains(*h)) {
+        return Err(format!("a height of {h} m (the ground is {low} to {high} m)"));
+    }
+    if shape.paint.len() > MAX_LAYERS {
+        return Err(format!("{} textures painted ({MAX_LAYERS} at most)", shape.paint.len()));
+    }
+    for (k, layer) in shape.paint.iter().enumerate() {
+        let key = format!("{} h_{:08x}", layer.key.zone, layer.key.material);
+        if shape.paint[..k].iter().any(|l| l.key == layer.key) {
+            return Err(format!("{key} painted as two layers"));
+        }
+        if layer.weights.len() != n {
+            return Err(format!("{key}'s paint has {} weights for {n} vertices", layer.weights.len()));
+        }
+        if layer.weights.iter().any(|w| !(0.0..=1.0).contains(w)) {
+            return Err(format!("{key}'s paint has a weight outside 0 to 1"));
+        }
+    }
+    Ok(())
 }
 
 /// The ground's height at (x, z): `shape`'s there (its triangles', `GroundGrid::height_at`), else the
@@ -517,6 +565,26 @@ impl Ground {
     /// The ground as edited (None: none made), for the paint's drawing (play_editor_paint.rs, #195).
     pub(super) fn shape(&self) -> Option<&Shape> {
         self.shape.as_ref()
+    }
+
+    /// A map file's ground and pools (#188, play_editor_maps.rs; `check`ed) in place of the map's, as an
+    /// undo puts a ground back (`Change::Remade`): made anew in the arena and the drawing by
+    /// `draw_ground` and `draw_pools` in the frame after. Not a step: the map as loaded is where its undo
+    /// starts. No pool picked, nothing under way.
+    pub(super) fn load(&mut self, shape: Option<Shape>, pools: Vec<Pool>) {
+        self.shape = shape;
+        self.remade = true;
+        self.pools = pools;
+        (self.pool, self.stroke, self.drag) = (None, None, None);
+    }
+
+    /// The pools `keep` says no to taken off (#188: a map file's whose liquid the list hasn't, which
+    /// would keep every pool out of the arena, `draw_pools`), and given back.
+    pub(super) fn drop_pools(&mut self, keep: impl Fn(&Pool) -> bool) -> Vec<Pool> {
+        let (kept, gone): (Vec<Pool>, Vec<Pool>) = std::mem::take(&mut self.pools).into_iter().partition(|p| keep(p));
+        self.pools = kept;
+        self.pool = None;
+        gone
     }
 
     /// The map's pools (#186), for their arena and drawing (play_editor_pools.rs `draw_pools`).

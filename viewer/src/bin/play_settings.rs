@@ -763,8 +763,9 @@ impl Env {
 /// The folder a program's settings go in, the player's own: `%APPDATA%` on Windows (`Roaming`),
 /// elsewhere `$XDG_CONFIG_HOME` or `~/.config`, with the demo's folder under it. None if the
 /// system doesn't say, or says something that isn't an absolute path (the file must never end up
-/// in whatever folder the demo happened to start in).
-fn user_folder() -> Option<PathBuf> {
+/// in whatever folder the demo happened to start in). The map editor's saved maps go in a folder
+/// under it (#188, play_editor_maps.rs `folder`).
+pub(super) fn user_folder() -> Option<PathBuf> {
     let base = if cfg!(windows) {
         std::env::var_os("APPDATA").map(PathBuf::from)
     } else {
@@ -1152,8 +1153,9 @@ pub fn render(settings: &Settings, defaults: &Settings, extra: &[Extra]) -> Stri
 /// Writes the text so that a crash in the middle leaves the old file whole: to a temporary file in
 /// the same folder (the folder is made if it isn't there; the process's number in the name keeps two
 /// demos' from meeting), flushed to the disk, then renamed over the file (which replaces it in one
-/// step). The temporary file doesn't stay if anything fails.
-fn write_atomically(path: &Path, text: &str) -> std::io::Result<()> {
+/// step). The temporary file doesn't stay if anything fails. The map editor's saved maps are written
+/// so too (#188, play_editor_maps.rs `save_map`).
+pub(super) fn write_atomically(path: &Path, text: &str) -> std::io::Result<()> {
     if let Some(dir) = path.parent().filter(|d| !d.as_os_str().is_empty()) {
         std::fs::create_dir_all(dir)?;
     }

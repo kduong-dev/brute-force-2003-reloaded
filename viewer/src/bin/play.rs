@@ -1152,13 +1152,19 @@ fn main() {
     // (BF_MOVIES plays a briefing after the boot, whatever other hooks are set)
     let menu_first = !test_map && (menu::wanted() || briefing::requested().is_some());
     // (--test with BF_MAP: the test tools on that map, play_testworld.rs)
-    let map = std::env::var("BF_MAP").unwrap_or_else(|_| if test_map { "flat".into() } else { "sdm_e34".into() });
+    let mut map = std::env::var("BF_MAP").unwrap_or_else(|_| if test_map { "flat".into() } else { "sdm_e34".into() });
     let mut loaded = None;
+    // (the map file BF_TEST_MAP_FILE names, #188: its level is the map, and it's loaded on it,
+    // play_editor_maps.rs)
+    let mut map_files = None;
     if !menu_first {
         let mut game = load_game().unwrap_or_else(|e| {
             eprintln!("failed to load game data from {}: {e}", data_dir().display());
             std::process::exit(1)
         });
+        if editor_maps::requested() {
+            map_files = editor_maps::start_file(&game, &mut map);
+        }
         let level = load_map(&mut game, &map);
         if test_map {
             testmap::load_weapon_data(&mut game);
@@ -1318,6 +1324,10 @@ fn main() {
         // (BF_MATCH's limits on a map started with BF_MAP: play_match.rs)
         begin_play(&mut commands, l, match_rules::Rules::from_env());
         app.world_mut().flush();
+        // (before the plugins make the maps' state: this one has the file waiting for the first map)
+        if let Some(files) = map_files {
+            app.insert_resource(files);
+        }
     }
     let playing = in_state(AppState::Playing);
     // (the map editor's edit mode has no character to drive or follow: play_editor.rs)
@@ -1506,6 +1516,8 @@ mod editor_ground;
 mod editor_paint;
 #[path = "play_editor_pools.rs"]
 mod editor_pools;
+#[path = "play_editor_maps.rs"]
+mod editor_maps;
 #[path = "play_gun_choice.rs"]
 mod gun_choice;
 #[path = "play_thumbs.rs"]

@@ -31,7 +31,8 @@
 //! The map editor's selection (#187, #622) moves, turns, copies and deletes a placed piece, and its
 //! undo takes a placing off or makes a deleted piece again (`Asks`: this tool makes it from its
 //! listing, by its level and type, under the number it had). A level's own static scenery copied
-//! there is made by this tool too. Not done: saving a layout (#188).
+//! there is made by this tool too. A map file (#188, play_editor_maps.rs) saves the pieces placed
+//! and has this tool make them again as it loads, the same way (`Lists::has` says which it can).
 
 use std::collections::HashSet;
 use std::sync::{mpsc::Receiver, Mutex};
@@ -69,6 +70,20 @@ pub(super) struct Lists {
     entries: Vec<(usize, usize)>,
     scan: Option<Mutex<Receiver<Scan>>>,
     scanned: bool,
+}
+
+impl Lists {
+    /// Whether the list is in (the scan has come back).
+    pub(super) fn scanned(&self) -> bool {
+        self.scanned
+    }
+
+    /// Whether the list has level `zone`'s piece of type (or archetype) `kind`: one a map file names
+    /// that this tool can make again (#188, play_editor_maps.rs; as `find_piece` finds it for the
+    /// selection's remakes).
+    pub(super) fn has(&self, zone: &str, kind: u32) -> bool {
+        find_piece(self, &format!("{zone}:h_{kind:08x}")).is_some()
+    }
 }
 
 /// An archive read on a thread to build pieces from: a Game holding its data, how many bytes of

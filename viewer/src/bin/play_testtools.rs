@@ -475,6 +475,14 @@ struct Entry {
 #[derive(Resource, Default)]
 pub(super) struct Catalogue(Vec<Entry>);
 
+impl Catalogue {
+    /// Whether the entries are built (the object tool builds them in its first frame with the grenade
+    /// types in): what a map file's objects are checked against (#188, play_editor_maps.rs).
+    pub(super) fn ready(&self) -> bool {
+        !self.0.is_empty()
+    }
+}
+
 /// A grenade put on the ground by the object tool: its type (a `GrenadeKits` index).
 #[derive(Component)]
 struct GroundGrenade(usize);
@@ -620,6 +628,11 @@ pub(super) enum Hook {
     /// the map editor's ground tool (#194, play_editor_ground.rs; edit mode): an edit by its word and
     /// its values as BF_EDITOR_GROUND gives them (`editor_ground::Op::read` reads them)
     EditorGround(String, Vec<String>),
+    /// the map saved to a map file (#188, play_editor_maps.rs), under this name (None: the map's own
+    /// name, the one it was loaded or last saved under, else the next free one)
+    MapSave(Option<String>),
+    /// a map file loaded (#188): a saved map's name, or a file's path
+    MapLoad(String),
 }
 
 impl std::fmt::Debug for FreeCam {
@@ -765,6 +778,11 @@ impl std::fmt::Debug for FreeCam {
 ///    BF_EDITOR_GROUND=<s>,<word>[,<values>][;...] (new, remove, brush, radius, strength, falloff,
 ///    height, size, spacing, stroke, hold, undo, redo; #195's paint and erase; #186's liquid, pour,
 ///    pick, surface, depth, width, length, round, dig and drain; their values in that module's notes).
+///  - The map editor's map files (play_editor_maps.rs, #188; in edit mode and in play):
+///    BF_EDITOR_SAVE=<s>[,<name>][;...] (the map saved, as the level tool's Save does: under that name,
+///    else the map's own) and BF_EDITOR_LOAD=<s>,<name or path> (a saved map, or a file, loaded as the
+///    level tool's Load does: its level switched to, then what it holds made). BF_TEST_MAP_FILE=<path>
+///    and BF_MAPS_DIR=<folder> are read once, at the start (that module's notes).
 ///
 /// Every hook but BF_TEST_LEVEL acts on one map of the session only (a switch would otherwise
 /// replay them on each map): the first, or the n-th with BF_TEST_ON_MAP=<n> (the tools on a map
@@ -776,6 +794,16 @@ pub(super) struct Script {
     steps: Vec<(f32, Hook)>,
     next: usize,
     pub(super) now: Vec<Hook>,
+}
+
+impl Script {
+    /// `hooks` due at `at` (the controlled character's clock), after the steps due by then: a map file
+    /// being loaded (#188, play_editor_maps.rs) has its sky, its music, its squad and its level switch
+    /// made by the hooks that make them, due in the next frame (`run_script`).
+    pub(super) fn insert(&mut self, at: f32, hooks: Vec<Hook>) {
+        let i = self.next + self.steps[self.next..].iter().take_while(|s| s.0 <= at).count();
+        self.steps.splice(i..i, hooks.into_iter().map(|h| (at, h)));
+    }
 }
 
 /// The test session (from `--test` to the window closing, across level switches): how many
@@ -1116,6 +1144,13 @@ fn read_hooks(map: usize) -> Vec<(f32, Hook)> {
     for e in entries("BF_EDITOR_GROUND") {
         add(num(&e, 0), e.get(1).filter(|w| !w.is_empty()).map(|w| Hook::EditorGround(w.to_ascii_lowercase(), e[2..].to_vec())));
     }
+    // the map editor's map files (#188, play_editor_maps.rs): a name (a path may hold commas: put back)
+    for e in entries("BF_EDITOR_SAVE") {
+        add(num(&e, 0), Some(Hook::MapSave(e.get(1..).map(|w| w.join(",")).filter(|n| !n.trim().is_empty()))));
+    }
+    for e in entries("BF_EDITOR_LOAD") {
+        add(num(&e, 0), e.get(1..).map(|w| w.join(",")).filter(|n| !n.trim().is_empty()).map(Hook::MapLoad));
+    }
     out.sort_by(|a, b| a.0.total_cmp(&b.0));
     out
 }
@@ -1139,7 +1174,9 @@ pub(super) fn run_script(player: Res<Player>, mut script: ResMut<Script>) {
 /// `bracketleft` (or `[`, the gallery's key, #397), `enter`, `delete`, `up`, `down`, `pageup`,
 /// `pagedown`, `left`, `right`, `esc`, `space`, `backspace` or `shift` (the music menu's
 /// Shift+Enter, #398: two entries at the same time press both together) or `backslash` (the scenery
-/// tool's key in play, #268) or `f6` (the squad's invincibility switch, #618): the ones the tools' menus read. (`semicolon` and not `;`: the hooks' entries are separated by that.)
+/// tool's key in play, #268) or `f6` (the squad's invincibility switch, #618) or `ctrl` (the left one: the
+/// map editor's Ctrl+S, #188, two entries at the same time again): the ones the tools' menus read.
+/// (`semicolon` and not `;`: the hooks' entries are separated by that.)
 fn key_named(s: &str) -> Option<KeyCode> {
     use KeyCode::*;
     let letters = [KeyA, KeyB, KeyC, KeyD, KeyE, KeyF, KeyG, KeyH, KeyI, KeyJ, KeyK, KeyL, KeyM, KeyN, KeyO, KeyP, KeyQ, KeyR, KeyS, KeyT, KeyU, KeyV, KeyW,
@@ -1165,6 +1202,7 @@ fn key_named(s: &str) -> Option<KeyCode> {
             "shift" => Some(ShiftLeft),
             "backslash" => Some(Backslash),
             "f6" => Some(F6),
+            "ctrl" | "control" => Some(ControlLeft),
             _ => None,
         },
     }
@@ -1737,9 +1775,13 @@ pub(super) fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
             status.message = Some(("Nothing under the crosshair".into(), MESSAGE_TIME));
             continue;
         };
-        // (one the selection makes again keeps its number, #187)
+        // (one the selection makes again keeps its number, #187; the next new one's comes after it: a
+        // map file's NPCs are made again under their own numbers, #188)
         let id = match again.and_then(|a| a.0) {
-            Some(n) => n,
+            Some(n) => {
+                tools.spawned = tools.spawned.max(n);
+                n
+            }
             None => {
                 tools.spawned += 1;
                 tools.spawned
@@ -2556,7 +2598,7 @@ const CTRL_ALONE: f32 = 0.25;
 /// the follow and death cameras have put theirs). In edit mode either Ctrl is the selection's
 /// shortcuts' key too (#187, play_editor_select.rs `keys_ops`), and flies down too: once held
 /// CTRL_ALONE s with no shortcut's key pressed with it in that hold (`editor_select::CHORD_KEYS`); D
-/// (Ctrl+D duplicates) doesn't fly while it's held. Out of edit mode the left Ctrl alone flies down,
+/// (Ctrl+D duplicates) and S (Ctrl+S saves the map, #188) don't fly while it's held. Out of edit mode the left Ctrl alone flies down,
 /// as before. `ctrl`: how long Ctrl has been held, and whether a shortcut went with it in this hold.
 #[allow(clippy::too_many_arguments)]
 fn fly(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, motion: Res<AccumulatedMouseMotion>, mut tools: ResMut<Tools>, player: Res<Player>,
@@ -2578,8 +2620,10 @@ fn fly(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, motion: Res<Accumulated
     };
     let ctrl_down = held && (!tools.edit || (ctrl.0 >= CTRL_ALONE && !ctrl.1));
     let right = if tools.edit && held { 0.0 } else { key(KeyCode::KeyD) };
+    // (nor S, back, while it's held: Ctrl+S saves the map, #188, play_editor_maps.rs)
+    let back = if tools.edit && held { 0.0 } else { key(KeyCode::KeyS) };
     let up = key(KeyCode::Space).max(key(KeyCode::KeyE)) - (ctrl_down as i32 as f32).max(key(KeyCode::KeyQ));
-    let mut v = Vec3::new(right - key(KeyCode::KeyA), up, key(KeyCode::KeyW) - key(KeyCode::KeyS));
+    let mut v = Vec3::new(right - key(KeyCode::KeyA), up, key(KeyCode::KeyW) - back);
     let mut fast = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
     if let Some((until, hv, hf)) = tools.fly {
         if player.sim_time < until {

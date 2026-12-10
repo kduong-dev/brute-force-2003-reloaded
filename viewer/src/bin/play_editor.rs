@@ -50,6 +50,12 @@
 //!    broken or killed in play stays so (the NPCs' bodies lie where they fell, `Placements` marks
 //!    them). The squad isn't the map's: it leaves with its bodies (the guns dropped and the blood
 //!    stay), and comes back fresh.
+//!  - **Saving and loading** (play_editor_maps.rs, #188): Ctrl+S (or the level tool's Save) saves
+//!    the map to its file in the maps folder, under the name typed in the level tool's search box,
+//!    else its own; the level tool (L) lists the saved maps after the levels, and loading one
+//!    switches to its level and makes what it holds again (the placed things under their numbers,
+//!    the level's objects moved and deleted, the ground, its paint and pools, the sky, the music,
+//!    the squad, the edit camera).
 //!  - **The start**: a test session starts in play (`--test`, so every test hook runs as it
 //!    did); `--edit` in its place starts it in edit mode, the edit camera behind and above the
 //!    map's start. F5 or the hooks switch.
@@ -657,8 +663,9 @@ fn set_capture(windows: &mut Query<&mut Window, With<PrimaryWindow>>, capture: b
 }
 
 /// A map starts: nothing placed, no switch or flight under way, the edit camera from before
-/// dropped (it was another map's); nothing selected and no history (play_editor_select.rs
-/// `start_map`: here, not a system of its own, which moved `OnEnter(Playing)`'s order); no ground
+/// dropped (it was another map's); nothing selected and no history, none of the level's objects
+/// changed (play_editor_select.rs `start_map`: here, not a system of its own, which moved
+/// `OnEnter(Playing)`'s order); no ground
 /// (play_editor_ground.rs `start_map`, #194, the same way) nor paint drawn (play_editor_paint.rs
 /// `start_map`, #195); the pointer cross made (the tools' messages show on the editor's screen's status bar,
 /// play_editor_screen.rs). Starting in edit mode (`--edit`, or a level switch while editing): the
@@ -667,15 +674,16 @@ fn set_capture(windows: &mut Query<&mut Window, With<PrimaryWindow>>, capture: b
 fn start_map(mut commands: Commands, mode: Res<State<EditorMode>>, mut editor: ResMut<Editor>, mut placements: ResMut<Placements>,
              mut tools: ResMut<Tools>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, mut hits: ResMut<AiHits>,
              mut windows: Query<&mut Window, With<PrimaryWindow>>,
-             (mut selection, mut asks, mut guns, mut ground, mut painter, mut pourer): (ResMut<super::editor_select::Selection>,
+             (mut selection, mut asks, mut guns, mut ground, mut painter, mut pourer, mut edits): (ResMut<super::editor_select::Selection>,
                                                                                         ResMut<super::editor_select::Asks>, ResMut<super::gun_choice::Guns>,
                                                                                         ResMut<super::editor_ground::Ground>, ResMut<super::editor_paint::Painter>,
-                                                                                        ResMut<super::editor_pools::Pourer>)) {
+                                                                                        ResMut<super::editor_pools::Pourer>,
+                                                                                        ResMut<super::editor_select::LevelEdits>)) {
     *placements = Placements::default();
     // (the guns the editor gave the squad's slots and the NPC tool's choice are a map's, as its roster is)
     *guns = default();
     *editor = Editor { help: editor.help, ..default() };
-    super::editor_select::start_map(&mut selection, &mut asks);
+    super::editor_select::start_map(&mut selection, &mut asks, &mut edits);
     super::editor_ground::start_map(&mut ground);
     super::editor_paint::start_map(&mut painter);
     super::editor_pools::start_map(&mut pourer);
@@ -932,9 +940,9 @@ fn track(mut placements: ResMut<Placements>, squad: Res<Squad>, roots: Query<&Pl
 const HELP_TOOLS_A_LINE: usize = 3;
 
 /// The edit mode's help (see `EditText`), short lines for the editor's screen's browser (its rows
-/// are cut to its width): the camera's keys, the registry's tools by key, the NPC keys, F5 and the
-/// search. What's placed is on the screen's toolbar, with or without the help. Empty with the help
-/// hidden (H) or out of edit mode.
+/// are cut to its width): the camera's keys, the registry's tools by key, the NPC keys, F5, the
+/// map's save (#188) and the search. What's placed is on the screen's toolbar, with or without the
+/// help. Empty with the help hidden (H) or out of edit mode.
 fn help_text(tools: Res<Tools>, editor: Res<Editor>, mut text: ResMut<EditText>) {
     let mut s = String::new();
     if tools.edit && editor.help {
@@ -954,6 +962,8 @@ fn help_text(tools: Res<Tools>, editor: Res<Editor>, mut text: ResMut<EditText>)
         s += &format!("F5: play from {at}\n");
         s += "Shift+F5: play from the map's start\n";
         s += &format!("F6: the squad takes no damage ({})\n", if super::invincible::on() { "on" } else { "off" });
+        // (#188, play_editor_maps.rs: the level tool lists the saved maps and loads them)
+        s += "Ctrl+S: save the map (L: load one)\n";
         s += "/: search the open tool's list\n";
         s += "Esc: close a tool   H: hide this help\n";
         s += "Backspace twice: leave";

@@ -40,15 +40,18 @@
 //!    (`LiquidKind::model_height`: opaque where its level's surface is, `water_opaque_at`), the lava's
 //!    key colour the flat floor's key light's (play.rs FLOOR_KEY: BF_LavaMaterial's v0 is the world's
 //!    key light, 0x41b478, level.rs `objects_key`). Casting no shadow, as the level liquids'.
-//!  - **Its data** (#188 will save it): `Pool` is plain data, the map's (it goes with the map, as the
-//!    ground does); the liquid's key names its level and its type.
+//!  - **Its data** (#188's map file saves it, play_editor_maps.rs): `Pool` is plain data, the map's (it
+//!    goes with the map, as the ground does); the liquid's key names its level and its type. A map
+//!    file's pool is held to what the editor makes (`check`), and one whose liquid the list hasn't is
+//!    taken off once the list is in (play_editor_ground.rs `Ground::drop_pools`: it would keep every
+//!    pool out of the arena, `draw_pools`).
 //!
 //! Its splashes, rings and sounds are played from the test map's libraries (play_testmap.rs's
 //! archives), as a level's are from its own: every liquid of the list has all of its own there
 //! (BF_TOOLS_LOG's list says so of each, "4 of 4 in the test map's"). Not done: a surface raised over
 //! the ground round it floats, nothing drawn at its sides; a basin stays as dug when its pool is
 //! reshaped, made round or taken away (the pour's undo fills it back; Dig its basin digs the new shape,
-//! it fills nothing); saving them is #188's.
+//! it fills nothing).
 //!
 //! Test hooks: BF_EDITOR_GROUND's `liquid`, `pour`, `pick`, `surface`, `depth`, `width`, `length`,
 //! `round`, `dig` and `drain` (play_editor_ground.rs `Op::read`); BF_EDITOR_DRAG with the Ground tool
@@ -134,6 +137,33 @@ pub(super) struct Pool {
     pub(super) round: bool,
     pub(super) surface: f32,
     pub(super) depth: f32,
+}
+
+/// Why `pools` aren't pools the editor could have poured, if they aren't (#188: a map file's, before
+/// they're put in place, play_editor_ground.rs `Ground::load`): at most MAX_POOLS, each a box (or the
+/// ellipse in it) MIN_SIDE to MAX_SIDE m a side, its surface within DEPTH_RANGE of the floor and its
+/// depth over 0 and no more than DEPTH_RANGE spans (a pool poured over a pit is as deep as the pit,
+/// `pour`; the Depth buttons keep to POOL_DEPTHS). Its liquid is checked once the list is in
+/// (`Ground::drop_pools`).
+pub(super) fn check(pools: &[Pool]) -> Result<(), String> {
+    if pools.len() > MAX_POOLS {
+        return Err(format!("{} pools ({MAX_POOLS} at most)", pools.len()));
+    }
+    for (i, p) in pools.iter().enumerate() {
+        let n = i + 1;
+        let side = p.hi - p.lo;
+        if !(p.lo.is_finite() && p.hi.is_finite()) || side.min_element() < MIN_SIDE || side.max_element() > MAX_SIDE {
+            return Err(format!("pool {n} is {:.2} x {:.2} m ({MIN_SIDE} to {MAX_SIDE} m a side)", side.x, side.y));
+        }
+        if !(GROUND + DEPTH_RANGE.0..=GROUND + DEPTH_RANGE.1).contains(&p.surface) {
+            return Err(format!("pool {n}'s surface is at {} m (the ground is {} to {} m)", p.surface, GROUND + DEPTH_RANGE.0, GROUND + DEPTH_RANGE.1));
+        }
+        let deepest = DEPTH_RANGE.1 - DEPTH_RANGE.0;
+        if !(p.depth > 0.0 && p.depth <= deepest) {
+            return Err(format!("pool {n} is {} m deep (over 0, {deepest} at most)", p.depth));
+        }
+    }
+    Ok(())
 }
 
 impl Pool {
