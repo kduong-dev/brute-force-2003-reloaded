@@ -33,14 +33,17 @@
 //!    into the player's folder, as it never touches the player's settings (#506). A map is `<name>.json`
 //!    (`file_name`).
 //!  - **Saving** (Ctrl+S in edit mode, the level tool's Save as button, BF_EDITOR_SAVE): the map as it's
-//!    made. Ctrl+S saves under the map's own name (the file it was loaded from or last saved to), else
+//!    made. Ctrl+S saves under the map's own name (the one it was loaded or last saved under), else
 //!    `<level> <n>` (`MapFiles::save_name`); the Save as button under the name typed in the level tool's
-//!    search box, else as Ctrl+S (#188's review). A file of its name that holds another map (two names
-//!    can make one file name: case, `a/b` and `a_b`, the first MAX_STEM characters) or another file is
-//!    asked about first: "Replace the saved map "castle"? Y/N" on the status bar and in the level tool,
-//!    a plain Y (or its first button) writes over it, N (or its second) saves nothing (`Replace`,
-//!    `answer_keys`: #188's review, the product owner's call). The map's own file never asks. What play
-//!    did to the placed things (taken, dead) isn't the map's: each is saved where it was put.
+//!    search box, else as Ctrl+S (#188's review). The map's own file (the one it was loaded from or last
+//!    saved to, `MapFiles::own`) is written over without a word; any other file there is asked about
+//!    first, a map of the same name too (a fresh map saved as "castle" over yesterday's, a copy over its
+//!    original; two names can make one file name: case, `a/b` and `a_b`, the first MAX_STEM characters):
+//!    "Replace the saved map "castle"? Y/N" on the status bar and in the level tool, a plain Y (or its
+//!    first button) writes over it, N (or its second) saves nothing (`target`, `Replace`, `answer_keys`:
+//!    #188's review, the product owner's call). The question stays up until it's answered (through F5,
+//!    over the other messages); a new map or another save drops it, unsaved. What play did to the placed
+//!    things (taken, dead) isn't the map's: each is saved where it was put.
 //!  - **Loading** (a saved map picked in the level tool, BF_EDITOR_LOAD, BF_TEST_MAP_FILE at the start):
 //!    the file is read whole and checked (`MapFile::from_json`), its level switched to (play_testworld.rs
 //!    `Hook::Level`, the level tool's own switch; at the start the session's map is the file's level),
@@ -834,9 +837,10 @@ pub(super) fn read_file(path: &Path) -> Result<(MapFile, Vec<String>), String> {
     Ok((file, problems))
 }
 
-/// A map file as the status bar names it: its file name (the console has its full path).
+/// A map file as the status bar names it: its file name (the console has its full path), cleaned as names
+/// are (`clean_name`: a control character is a space, so the bar's line holds).
 fn shown(path: &Path) -> String {
-    path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned())
+    clean_name(&path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned()))
 }
 
 /// A file's stem as a map's name (`clean_name`): what a map file with no name is called.
@@ -906,28 +910,34 @@ fn reserved(stem: &str) -> bool {
 /// What a save's file holds now (`target`).
 #[derive(Clone, Debug, PartialEq)]
 enum There {
-    /// nothing, or this map (a file of its name: its own, which Ctrl+S on a loaded map saves over)
+    /// nothing, or the map's own file (the one it was loaded from or last saved to, `MapFiles::own`),
+    /// which Ctrl+S on a loaded or saved map writes over
     Free,
-    /// another map, by its name (its file's stem if it has none)
+    /// another map, by its name (its file's stem if it has none): any map file but the map's own, one of
+    /// the same name too
     Map(String),
     /// a file that isn't a map file, or can't be read
     Other,
 }
 
-/// The file a map named `name` is saved to in `dir` (`file_name`'s), and what's there (`There`). A name is
-/// its whole text, any case: `Mine` and `mine` are two maps (one file on Windows), as are names alike in
-/// their first MAX_STEM characters, `café` and `caf?`, `a/b` and `a_b`. The save asks before it replaces
-/// another map or another file (#188's review, the product owner's call: two names that made one file
-/// name replaced each other's file without a word).
-fn target(dir: &Path, name: &str) -> (PathBuf, There) {
+/// The file a map named `name` is saved to in `dir` (`file_name`'s), and what's there (`There`): free if
+/// nothing is, or it's the map's own file (`own`, a canonical path); any other map there is another map,
+/// whatever its name, and the save asks before it replaces it or another file (#188's review, the product
+/// owner's call: a fresh map saved as "castle" replaced yesterday's castle.json without a word, as two
+/// names that make one file name had, `café` and `caf?`, `Mine` and `mine` on Windows). A file of no name
+/// is named by its stem as the folder has it (`canonicalize`'s: on Windows `Plain.json` opens
+/// `plain.json`).
+fn target(dir: &Path, name: &str, own: Option<&Path>) -> (PathBuf, There) {
     let path = dir.join(file_name(name));
-    // (a path that can't be looked at isn't there to `exists`: the write says why. A file of no name is
-    // named by its stem as the folder has it, `canonicalize`'s: on Windows `Plain.json` opens `plain.json`)
+    // (a path that can't be looked at isn't there to `exists`: the write says why)
     if !path.exists() {
         return (path, There::Free);
     }
-    let there = match head_of(&std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone())) {
-        Some((n, _)) if n == clean_name(name) => There::Free,
+    let real = std::fs::canonicalize(&path).ok();
+    if real.is_some() && real.as_deref() == own {
+        return (path, There::Free);
+    }
+    let there = match head_of(real.as_deref().unwrap_or(&path)) {
         Some((n, _)) => There::Map(n),
         None => There::Other,
     };
@@ -1006,12 +1016,12 @@ fn string_member(text: &str, key: &str) -> Option<String> {
     None
 }
 
-/// A map file's name (`clean_name`'s; none if it has none) and level from the start of its text
-/// (`PEEK_BYTES`, which the writer puts them in), if it's a map file: what the folder's listing shows
-/// without reading the whole file.
+/// A map file's name (`clean_name`'s; none if it has none) and level (cleaned too: the level tool's row
+/// shows it; a load reads the file's own) from the start of its text (`PEEK_BYTES`, which the writer puts
+/// them in), if it's a map file: what the folder's listing shows without reading the whole file.
 fn peek(text: &str) -> Option<(Option<String>, String)> {
     (string_member(text, "format")? == FORMAT).then_some(())?;
-    Some((string_member(text, "name").map(|n| clean_name(&n)).filter(|n| !n.is_empty()), string_member(text, "level")?))
+    Some((string_member(text, "name").map(|n| clean_name(&n)).filter(|n| !n.is_empty()), clean_name(&string_member(text, "level")?)))
 }
 
 /// The map file at `path`'s name (its file's stem if it has none, `stem_of`) and level, from its start
@@ -1041,18 +1051,20 @@ fn list(dir: Option<&Path>) -> Vec<Saved> {
 // The state and its system
 
 /// The maps' state (the session's): the folder (`folder`) and its maps, a number new with each change
-/// of the listing (the level menu makes its rows anew by it, play_testworld.rs), the map's name (the
-/// file it was loaded from or saved to; None: neither) and what its file had that wasn't loaded
-/// (`Kept`, written back by a save), the map count the listing was made on, a map file being loaded,
-/// the level menu's asks (a saved map to load, a save), a save waiting for the player's answer and the
-/// answer given this frame (`Replace`: yes replaces, no saves nothing), and a message for when the first
-/// map is up (BF_TEST_MAP_FILE's problem, `start_file`).
+/// of the listing (the level menu makes its rows anew by it, play_testworld.rs), the map's name and its
+/// own file (the one it was loaded from or last saved to, canonical: a save writes over it without
+/// asking, `target`; None: neither) and what its file had that wasn't loaded (`Kept`, written back by a
+/// save), the map count the listing was made on, a map file being loaded, the level menu's asks (a saved
+/// map to load, a save), a save waiting for the player's answer and the answer given this frame
+/// (`Replace`: yes replaces, no saves nothing), and a message for when the first map is up
+/// (BF_TEST_MAP_FILE's problem, `start_file`).
 #[derive(Resource)]
 pub(super) struct MapFiles {
     dir: Option<PathBuf>,
     saved: Vec<Saved>,
     stamp: u64,
     name: Option<String>,
+    own: Option<PathBuf>,
     kept: Kept,
     seen: usize,
     pending: Option<Pending>,
@@ -1065,8 +1077,8 @@ pub(super) struct MapFiles {
 
 impl Default for MapFiles {
     fn default() -> Self {
-        MapFiles { dir: folder(), saved: vec![], stamp: 0, name: None, kept: Kept::default(), seen: 0, pending: None, want_load: None, want_save: false,
-                   asking: None, answer: None, notice: None }
+        MapFiles { dir: folder(), saved: vec![], stamp: 0, name: None, own: None, kept: Kept::default(), seen: 0, pending: None, want_load: None,
+                   want_save: false, asking: None, answer: None, notice: None }
     }
 }
 
@@ -1221,8 +1233,10 @@ pub(super) fn start_file(game: &Game, map: &mut String) -> Option<MapFiles> {
             files.pending = Some(Pending::new(file, path, problems, 0));
         }
         Ok((file, _)) => {
-            eprintln!("map file {} not loaded: its level {} isn't one the level list has", path.display(), file.level);
-            files.notice = Some(format!("Map file {} not loaded: no level {}", shown(&path), file.level));
+            // (the level as names are kept, `clean_name`: a line break in it had broken the bar's line, #188's review)
+            let level = clean_name(&file.level);
+            eprintln!("map file {} not loaded: its level {level} isn't one the level list has", path.display());
+            files.notice = Some(format!("Map file {} not loaded: no level {level}", shown(&path)));
         }
         Err(why) => {
             eprintln!("map file {} not loaded: {why}", path.display());
@@ -1267,6 +1281,7 @@ pub fn plugin(app: &mut App) {
 fn forget(mut files: ResMut<MapFiles>) {
     files.seen = 0;
     files.name = None;
+    files.own = None;
     files.kept = Kept::default();
     files.pending = None;
     files.want_load = None;
@@ -1345,11 +1360,13 @@ fn maps(mut files: ResMut<MapFiles>, input: Input, mut making: Making, reading: 
     let files = &mut *files;
     let log = std::env::var("BF_TOOLS_LOG").is_ok();
     let now = input.player.sim_time;
-    // a new map: the folder listed again, the map nameless (and with nothing kept) until a load names it
+    // a new map: the folder listed again, the map nameless (with no file of its own and nothing kept) until
+    // a load names it
     if input.session.maps != files.seen {
         files.seen = input.session.maps;
         files.refresh();
         files.name = None;
+        files.own = None;
         files.kept = Kept::default();
         // (a save's question goes with the map it would have saved)
         if let Some(r) = files.asking.take() {
@@ -1407,9 +1424,11 @@ fn maps(mut files: ResMut<MapFiles>, input: Input, mut making: Making, reading: 
         }
     }
     // a save asked for: written, unless its file holds another map or another file, which is asked about
-    // first (#188's review, the product owner's call); a question before goes, this one's asked now
+    // first (#188's review, the product owner's call); a question before goes, unsaved, as with a new map
     if let Some(name) = save {
-        files.asking = None;
+        if let Some(r) = files.asking.take() {
+            println!("map file: \"{}\" not saved: another save was asked for before the question was answered", r.name);
+        }
         match save_target(files, &name) {
             Err(why) => making.status.message = Some((not_saved(files, &name, &why), MESSAGE_TIME)),
             Ok((path, There::Free)) => writes.push((name, path, None)),
@@ -1428,6 +1447,7 @@ fn maps(mut files: ResMut<MapFiles>, input: Input, mut making: Making, reading: 
                 let over = replaced.as_ref().map_or(String::new(), |r| format!(", in place of {}", r.what(usize::MAX)));
                 println!("map file: saved \"{name}\" ({n}) to {}{over}", path.display());
                 files.name = Some(name.clone());
+                files.own = std::fs::canonicalize(&path).ok();
                 files.refresh();
                 match &replaced {
                     Some(r) => format!("Saved map \"{name}\" in place of {}", r.what(MAX_ASKED)),
@@ -1484,6 +1504,7 @@ fn maps(mut files: ResMut<MapFiles>, input: Input, mut making: Making, reading: 
     match p.stage {
         Stage::Start => {
             files.name = Some(p.file.name.clone());
+            files.own = std::fs::canonicalize(&p.path).ok();
             files.kept = Kept::default();
             load_start(p, edit, &input, &mut making, &reading);
             p.stage = Stage::Things;
@@ -1511,14 +1532,14 @@ fn maps(mut files: ResMut<MapFiles>, input: Input, mut making: Making, reading: 
     }
 }
 
-/// Where a save of the map named `name` goes in the folder, and what's there (`target`): not while a map
-/// file is loading (its things are still coming), nor with no folder.
+/// Where a save of the map named `name` goes in the folder, and what's there (`target`, the map's own file
+/// free): not while a map file is loading (its things are still coming), nor with no folder.
 fn save_target(files: &MapFiles, name: &str) -> Result<(PathBuf, There), String> {
     if let Some(p) = &files.pending {
         return Err(format!("still loading map \"{}\"", p.file.name));
     }
     let dir = files.dir.as_ref().ok_or("no maps folder: this run saves only into BF_MAPS_DIR")?;
-    Ok(target(dir, name))
+    Ok(target(dir, name, files.own.as_deref()))
 }
 
 /// A save: the map gathered (`gather`) and written to `path` (play_settings.rs `write_atomically`: a crash
@@ -1618,7 +1639,7 @@ fn start_load(files: &mut MapFiles, path: &Path, input: &Input) -> Result<(Strin
     }
     let (file, problems) = read_file(path)?;
     if !super::testworld::level_list(&input.game.0).iter().any(|e| e.zone == file.level) {
-        return Err(format!("its level {} isn't one the level list has", file.level));
+        return Err(format!("its level {} isn't one the level list has", clean_name(&file.level)));
     }
     println!("map file: loading {} (\"{}\", {}): {}", path.display(), file.name, file.level, summary(&file));
     let out = (file.name.clone(), file.level.clone());
@@ -2303,57 +2324,72 @@ mod tests {
     }
 
     /// What a save finds in its file (#188's review, the product owner's call: it asks before replacing
-    /// another map or another file): names that make one file name (`café` and `caf?`; `/`, `\` and
-    /// `_`; `.` and `_`; names alike in their first MAX_STEM characters; `Mine` and `mine`, one file on
-    /// Windows) find each other's map there; a map's own file is free (its name, or for a file of no
-    /// name its stem as the folder has it); a file that isn't a map file is another file. The question
-    /// names what it would replace, a long name cut.
+    /// another map or another file): nothing there, or the map's own file (the one it was loaded from or
+    /// last saved to, by its canonical path), is free, whatever name the save takes; any other map file is
+    /// another map, one of the same name too (a fresh map saved as "castle" over yesterday's; a copy
+    /// loaded and saved over its original), as are those of the names that make one file name (`café` and
+    /// `caf?`; `/`, `\` and `_`; `.` and `_`; names alike in their first MAX_STEM characters; `Mine` and
+    /// `mine`, one file on Windows); a map file of no name is its stem's as the folder has it; a file that
+    /// isn't a map file is another file. The question names what it would replace, a long name cut.
     #[test]
     fn saves_ask_before_replacing() {
         let dir = Scratch::new("save_targets");
-        let save = |name: &str| {
+        // (a map saved: its file written, and its canonical path, the map's own file from then on)
+        let save = |name: &str| -> PathBuf {
             let mut map = sample();
             map.name = clean_name(name);
-            std::fs::write(target(&dir, name).0, map.to_json()).expect("written");
+            let path = target(&dir, name, None).0;
+            std::fs::write(&path, map.to_json()).expect("written");
+            std::fs::canonicalize(&path).expect("there")
         };
-        let there = |name: &str| target(&dir, name).1;
+        let there = |name: &str, own: Option<&PathBuf>| target(&dir, name, own.map(PathBuf::as_path)).1;
         let map = |name: &str| There::Map(name.into());
-        assert_eq!(there("café"), There::Free);
-        save("café");
-        assert_eq!(target(&dir, "café").0, dir.join("caf_.json"));
-        assert_eq!([there("café"), there("caf?")], [There::Free, map("café")]);
+        assert_eq!(there("castle", None), There::Free);
+        let castle = save("castle");
+        assert_eq!([there("castle", Some(&castle)), there("castle", None)], [There::Free, map("castle")]);
+        std::fs::copy(&castle, dir.join("castle - Copy.json")).expect("copied");
+        let copy = std::fs::canonicalize(dir.join("castle - Copy.json")).expect("there");
+        assert_eq!(there("castle", Some(&copy)), map("castle"));
+        let cafe = save("café");
+        assert_eq!(target(&dir, "café", None).0, dir.join("caf_.json"));
+        assert_eq!([there("caf?", None), there("caf?", Some(&cafe)), there("caf?", Some(&castle))], [map("café"), There::Free, map("café")]);
         save("a/b");
-        assert_eq!([there("a/b"), there("a\\b"), there("a_b")], [There::Free, map("a/b"), map("a/b")]);
+        assert_eq!([there("a\\b", None), there("a_b", None)], [map("a/b"), map("a/b")]);
         save(".");
-        assert_eq!([there("."), there("_")], [There::Free, map(".")]);
+        assert_eq!(there("_", None), map("."));
         let long = "x".repeat(MAX_STEM);
         let (one, two) = (format!("{long} one"), format!("{long} two"));
-        save(&one);
-        assert_eq!([there(&one), there(&two)], [There::Free, map(&one)]);
+        let first = save(&one);
+        assert_eq!([there(&two, None), there(&two, Some(&first))], [map(&one), There::Free]);
         // (one file on a system whose names are any case, Windows's; two elsewhere)
-        save("Mine");
+        let mine = save("Mine");
         let any_case = dir.join("mine.json").exists();
-        assert_eq!(there("mine"), if any_case { map("Mine") } else { There::Free });
+        assert_eq!([there("mine", None), there("mine", Some(&mine))], [if any_case { map("Mine") } else { There::Free }, There::Free]);
         std::fs::write(dir.join("plain.json"), r#"{"format": "bf_play map", "level": "flat"}"#).expect("written");
-        assert_eq!(there("plain"), There::Free);
-        assert_eq!(there("Plain"), if any_case { map("plain") } else { There::Free });
+        let plain = std::fs::canonicalize(dir.join("plain.json")).expect("there");
+        assert_eq!([there("plain", None), there("plain", Some(&plain)), there("Plain", Some(&plain))], [map("plain"), There::Free, There::Free]);
+        assert_eq!(there("Plain", None), if any_case { map("plain") } else { There::Free });
         std::fs::write(dir.join("notes.json"), "my notes").expect("written");
-        assert_eq!(there("notes"), There::Other);
+        assert_eq!(there("notes", None), There::Other);
         let ask = |name: &str| {
-            let (path, there) = target(&dir, name);
+            let (path, there) = target(&dir, name, None);
             Replace { name: name.into(), path, there }.question()
         };
+        assert_eq!(ask("castle"), "Replace the saved map \"castle\"? Y/N");
         assert_eq!(ask("caf?"), "Replace the saved map \"café\"? Y/N");
         assert_eq!(ask("notes"), "Replace notes.json (not a map file)? Y/N");
         assert_eq!(ask(&two), format!("Replace the saved map \"{}...\"? Y/N", "x".repeat(MAX_ASKED)));
     }
 
-    /// The listing's look at the start of a file: its name and level if it's a map file.
+    /// The listing's look at the start of a file: its name and level if it's a map file, each cleaned for
+    /// the level tool's row (a line break a space); a file's name on the status bar is cleaned too.
     #[test]
     fn the_listing_peeks() {
         let text = sample().to_json();
         assert_eq!(peek(&text), Some((Some("My \"first\" map".into()), "flat".into())));
         assert_eq!(peek("{ \"format\": \"bf_play map\", \"level\": \"e05\" }"), Some((None, "e05".into())));
+        assert_eq!(peek("{ \"format\": \"bf_play map\", \"name\": \"a\\nb\", \"level\": \"e0\\n5\" }"), Some((Some("a b".into()), "e0 5".into())));
+        assert_eq!(shown(Path::new("maps/a\nb.json")), "a b.json");
         assert_eq!(peek("{ \"format\": \"other\", \"level\": \"e05\" }"), None);
         assert_eq!(peek("{ \"level\": \"e05\" }"), None);
         assert_eq!(string_member("{ \"name\" : \"a\\\\\" }", "name"), Some("a\\".into()));
@@ -2361,8 +2397,8 @@ mod tests {
 
     /// The maps' state with no folder, no maps and nothing asked: what a test starts from.
     fn bare() -> MapFiles {
-        MapFiles { dir: None, saved: vec![], stamp: 0, name: None, kept: Kept::default(), seen: 0, pending: None, want_load: None, want_save: false,
-                   asking: None, answer: None, notice: None }
+        MapFiles { dir: None, saved: vec![], stamp: 0, name: None, own: None, kept: Kept::default(), seen: 0, pending: None, want_load: None,
+                   want_save: false, asking: None, answer: None, notice: None }
     }
 
     /// While a save asks, a plain Y answers yes and N no, each taken off the input (the tools never see

@@ -68,7 +68,7 @@ command line needed:
 | J / ; / ' / Delete | on the NPC under the pointer: team, fight or dummy, follow the leader or stay (#364: the apostrophe; a follower stands in edit mode, whose stand-in leads nobody, and follows again once play starts), remove (Shift+Delete: all). With a turret picked in the object menu J is the next turret's team instead (#538, "Turrets", below) and leaves the NPC alone |
 | Home | put back the pickups taken in play (the test map's grid and the ones the object tool put down, each where it was; `BF_TEST_RESET_PICKUPS`, [testtools.md](testtools.md) "Putting pickups back") |
 | Ctrl+S | save the map to a map file (#188, "Saving and loading a map", below): under the map's own name (the one it was loaded under or last saved as), else `<level> <n>`; the level tool's Save as button saves under the name typed in its search box, and its Load button loads. With Ctrl held S doesn't fly back |
-| Y / N | while a save asks `Replace the saved map "castle"? Y/N` (its file holds another map: #188's review): Y writes over it, N saves nothing; the level tool's two buttons answer it too. Meanwhile they open no tool (otherwise the sky's and the NPCs') |
+| Y / N | while a save asks `Replace the saved map "castle"? Y/N` (its file isn't the map's own and holds another map, of any name, or another file: #188's review): Y writes over it, N saves nothing; the level tool's two buttons answer it too. Meanwhile they open no tool (otherwise the sky's and the NPCs') |
 | F5 | play from the pointer (Shift+F5: from the map's start) |
 | F6 | the squad takes no damage, on or off (#618, "Invincibility", below; in play too) |
 | H | hide or show the help |
@@ -1285,17 +1285,23 @@ a section of its own in the file ("The file", below), and #309's editor menu loa
   name's characters other than letters, digits, spaces, `_` and `-` made `_`, 60 at most (`map` for none; a
   name Windows keeps for a device, `CON`, `PRN`, `AUX`, `NUL`, `COM1`-`9`, `LPT1`-`9`, gets a `_`). Names can
   meet in one file name (`café` and `caf?`, `a/b` and `a_b`, `.` and `_`, names alike in their first 60
-  characters, `Mine` and `mine` on Windows). A save whose file holds another map (by its name as it is, any
-  case; a file of no name by its stem) or something that isn't a map file asks first (#188's review, the
-  product owner's call; `target`, `Replace`): `Replace the saved map "castle"? Y/N` on the status bar (the
-  HUD's message line in play) until it's answered, and in the level tool's note with its two buttons turned
-  to `Replace it (Y)` and `Don't save (N)` (Enter loads nothing meanwhile). A plain Y or the first button
-  writes over it (`Saved map "Castle" in place of the saved map "castle"`); N or the second saves nothing
-  (`Map not saved: the saved map "castle" kept`). The keys are taken before anything else reads them
-  (`answer_keys`: Y and N open the sky and NPC tools otherwise; Ctrl+Y stays the redo); a new save asked
-  meanwhile asks its own question, and a new map drops it. A save of the same map, the map's own file
-  (Ctrl+S on a loaded map), never asks and replaces it: written whole beside it and moved over it
-  (play_settings.rs `write_atomically`: a crash mid-write leaves the old one). The status bar says `Saved map
+  characters, `Mine` and `mine` on Windows). The map's own file, the one it was loaded from or last saved to
+  (kept by its canonical path, `MapFiles::own`; a new map has none), is written over without a word: Ctrl+S on
+  a loaded or saved map never asks, and the same map saved under a name that makes its own file name doesn't
+  either. Any other file there asks first (#188's review, the product owner's call; `target`, `Replace`): a map
+  file of another name, and one of the same name too (a fresh map saved as "castle" over yesterday's
+  castle.json, a copy loaded from `castle - Copy.json` and saved over its original, a map loaded by its path
+  from outside the folder and saved over a map file there of its name; a file of no name is its stem's), or a
+  file that isn't a map file: `Replace the saved map "castle"? Y/N` on the status bar (the HUD's message line
+  in play), and in the level tool's note with its two buttons turned to `Replace it (Y)` and `Don't save (N)`
+  (Enter loads nothing meanwhile). A plain Y or the first button writes over it (`Saved map "Castle" in place
+  of the saved map "castle"`); N or the second saves nothing (`Map not saved: the saved map "castle" kept`).
+  The keys are taken before anything else reads them (`answer_keys`: Y and N open the sky and NPC tools
+  otherwise; Ctrl+Y stays the redo). The question stays up until it's answered, through F5 to play and back,
+  in the place of the other messages meanwhile (the product owner's to change if it gets in the way); another
+  save asked meanwhile asks its own question and a new map drops it, each unsaved ("map file: "Castle" not
+  saved: another save was asked for before the question was answered"). A save writes the whole file beside
+  the old one and moves it over it (play_settings.rs `write_atomically`: a crash mid-write leaves the old one). The status bar says `Saved map
   "flat test"`, the console where and what ("map file: saved "flat test" (8 placed, a ground of 64 cells a
   side with 1 texture, 1 pool) to ..."). Not while a load is still making its things ("Map not saved: still
   loading map ...").
@@ -1496,7 +1502,7 @@ hooks (`BF_TEST_ON_MAP`, [testtools.md](testtools.md)).
 | `BF_EDITOR_DRAG=<s>,<x0>,<y0>,<x1>,<y1>[,<secs>[,shift]][;...]` | the left button pressed at (x0, y0) (0..1 across and down the window, as `BF_TEST_POINTER`), the pointer taken to (x1, y1) over `secs` s (0.5 by default, eased) and let go; `shift`: Shift held, up and down. With nothing under the press it lets go of the selection, as a click on nothing does, and says so ("BF_EDITOR_DRAG: nothing under the pointer at its start"). With the Ground tool open (#186) it's the ground tool's button and pointer instead (play_editor_ground.rs `ground_tool`): a stroke along it, a pool of the picked liquid dragged out from its start to its end (its outline drawn as it goes), or with no move and `0` s a click (a pool picked, or "No pool there") |
 | `BF_EDITOR_GROUND=<s>,<word>[,<values>][;...]` | the ground tool's edits (#194, edit mode on the flat test map; "The ground", above), each as its button or the mouse does it: `new[,<size m>[,<spacing m>]]`, `remove`, `brush,<raise\|lower\|smooth\|flatten\|set>`, `radius,<m\|+\|->`, `strength,<m/s\|+\|->`, `falloff,<0..1\|next>`, `height,<m over the floor\|+\|->`, `size,<m\|next>`, `spacing,<m\|next>`, `stroke,<x0>,<z0>,<x1>,<z1>[,<secs>]` (the brush held and taken from (x0, z0) to (x1, z1) over `secs` s, 1 by default), `hold[,<x>,<z>][,<secs>]` (held there, or at the pointer), `undo[,<n>]`, `redo[,<n>]`; and the paint's (#195, "Painting the ground" above): `paint,<texture>` (a texture row picked, once the list is in: `<level>:<n>`, the level's n-th from 0, its ground 0; `<level>:h_<texture or material>`; `h_<...>` alone, the first level's with it) and `erase` (Erase picked); and the pools' (#186, "Pools" above): `liquid,<liquid>` (a liquid row picked, once the list is in: `<n>`, the list's n-th from 0; `h_<type>`; a kind's words, `lava`, `ocean water`, the first of that kind; `<level>:<kind>`, the first of that kind the level places, `sdm_e13:lava`), `pour,<x0>,<z0>,<x1>,<z1>` (a pool of the picked liquid marked out from (x0, z0) to (x1, z1), as a drag does), `pick,<x>,<z>` (the pool there picked, as a click; none there: none), `surface,<m over the floor\|+\|->`, `depth,<m\|+\|->`, `width,<m\|+\|->`, `length,<m\|+\|->` (the picked pool's; `depth` with none picked the next one's), `round[,<0\|1>]` (the picked pool's shape, or the next one's; flipped with no value), `dig` (Dig its basin) and `drain` (Remove pool). `strength` sets the strength of what's picked (sculpting's m/s, painting's share a second), and `stroke` and `hold` sculpt or paint as it says. A stroke, a pour, a dig, an undo or a redo waits for the stroke under way to end. Without the tool open they still act |
 | `BF_GROUND_LOG=1` | the ground's work: each frame of a stroke, the brush and the vertices it moved ("Raise at [0.00, -1.05, 0.00]: 9025 vertices from (81, 81) to (175, 175)") and what the arena and the drawing took ("arena 0.15 ms, 16 pieces drawn again, 0.38 ms in all"), a ground made anew ("64 pieces, 89.6 ms"), and each thing `reseat` kept on it ("placed thing 1 kept on the ground: +0.266 m") or couldn't; the paint's frames (#195: "paint layer 2 at [0.00, -1.05, 0.00]: 36481 vertices from (33, 33) to (223, 223)") and what its drawing made and took ("paint changed: 216 pieces drawn again (288 drawn), 3.20 ms", "paint made anew: ..."); the pools' arena and drawing (#186: "pools: 8 (in the arena): arena 2.51 ms, 7 surfaces, 2.54 ms in all", "pools: 8 (drawn): ...") |
-| `BF_EDITOR_SAVE=<s>[,<name>][;...]` | the map saved to a map file (#188, "Saving and loading a map" above): under that name (as the level tool's Save as button does with the name typed), else as Ctrl+S does, under the map's own (the one it was loaded under or last saved as), else `<level> <n>`; over another map's file (or a file that isn't a map file) only once its question is answered yes: `BF_TEST_KEYS=<s>,y` (or `n`) answers it as the keyboard does, and with the level tool open `BF_EDITOR_OPTION=<s>,0` (or `1`) as its buttons do. In edit mode and in play (the camera is saved in edit mode only). A run that leaves the player's folders alone (every hooked run) saves only into `BF_MAPS_DIR`; without it: "Map not saved: no maps folder ..." |
+| `BF_EDITOR_SAVE=<s>[,<name>][;...]` | the map saved to a map file (#188, "Saving and loading a map" above): under that name (as the level tool's Save as button does with the name typed), else as Ctrl+S does, under the map's own (the one it was loaded under or last saved as), else `<level> <n>`; over a file that isn't the map's own (another map's, one of the same name too, or a file that isn't a map file) only once its question is answered yes: `BF_TEST_KEYS=<s>,y` (or `n`) answers it as the keyboard does, and with the level tool open `BF_EDITOR_OPTION=<s>,0` (or `1`) as its buttons do. In edit mode and in play (the camera is saved in edit mode only). A run that leaves the player's folders alone (every hooked run) saves only into `BF_MAPS_DIR`; without it: "Map not saved: no maps folder ..." |
 | `BF_EDITOR_LOAD=<s>,<name or path>[;...]` | a map file loaded (#188), as a saved map's row and the Load button do: a saved map by its name (as it is, else any case), else a file at that path, else `<name>.json` in the folder; its level switched to, then what it holds made. In edit mode and in play |
 | `BF_TEST_MAP_FILE=<path>` | the session starts on the map file's level and loads it (#188; `BF_MAP` is passed over, with a line). One that can't be loaded is reported (the console at once, the status bar as the map starts) and the map is `BF_MAP`'s, or the test map |
 | `BF_MAPS_DIR=<folder>` | the maps folder (#188) in place of the player's (`%APPDATA%\BruteForceReloaded\maps`), in any run; made by the first save. A run that leaves the player's folders alone (play_settings.rs `private_run`: a test run, a `BF_EDITOR_*` hook, or `BF_SETTINGS` set, `none` too) has none without it: nothing listed, nothing saved |
@@ -2718,7 +2724,9 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     numbered 1); now "map file: placed thing 1 is made as 9: a thing on the map has its number", "placed thing 9's NPC
     1 is spawned as NPC 3", "placed thing 2 is made as 10", "8 of 8 placed things made", the bar "10 placed: 1
     scenery, 6 objects, 3 NPCs" (frame 80), and a save after it 10 things of different numbers and NPC numbers;
-  * **the question before replacing another map** (the product owner's call, the same build; a fresh folder):
+  * **the question before replacing another map** (the product owner's call; the build of round 1's review, whose
+    rule took a file of the save's own name as free: round 2 frees the map's own file alone, so in the first run
+    below "Castle" after "castle" now goes over its own file without a question; a fresh folder):
     `--edit BF_TEST_PLACE="0,supply crate,0,4,0" BF_EDITOR_SAVE="0.5,castle;1.5,Castle;3.0,Castle"
     BF_TEST_KEYS="2.5,n;4.0,y"` (160 frames): the status bar `Saved map "castle"` (frame 15), `Replace the saved map
     "castle"? Y/N` (30), `Map not saved: the saved map "castle" kept` (40), the question again (55), `Saved map
