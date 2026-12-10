@@ -226,6 +226,8 @@ pub fn plugin(app: &mut App) {
     super::editor_ground::plugin(app);
     // (its schedule goes after the ground's)
     super::editor_maps::plugin(app);
+    // (its schedule goes after the map files')
+    super::editor_lights::plugin(app);
     super::gun_choice::plugin(app);
     super::thumbs::plugin(app);
     super::npc_ghost::plugin(app);
