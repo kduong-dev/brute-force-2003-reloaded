@@ -88,8 +88,9 @@ In the code's order; the first that fails refuses the line, and nothing is remem
 
 Passed, the waiting line is dropped (FUN_00141000: a new line of higher priority replaces it,
 even one that plays now), and the line is built (FUN_001400d0): the block's expression events
-first (FUN_001401e0: below; the game makes its overlay events, FUN_001403c0, before them and the demo
-has none), then a variant drawn (the LCG mod
+first (FUN_001401e0: below; the game makes its overlay events, FUN_001403c0, before them, but no chatter
+file has an `<overlay>`, so the demo's order is the game's for every real line), then a variant drawn (the
+LCG mod
 their count, FUN_00136fc0) among those whose range holds the value and that its chatter set
 hasn't said yet (the manager's history, per set and tag: all are said before one repeats,
 FUN_001371f0), lasting its sound's length + 0.2 s. It waits in the slot, or plays now (FUN_00140cd0): its speaker's replay delay
@@ -673,7 +674,7 @@ follow line) is under 0.04 s of game time, the frame the manager starts the soun
   plan). (The lines' facial expressions and the lip-sync are done: #326 and #325,
   [faces.md](faces.md).)
 * The order line's and the hand-over's parts have no overlay events of their own (FUN_001400d0's
-  FUN_001403c0); their expression events (FUN_001401e0) are made as any part's (#326; the order
+  FUN_001403c0; no chatter file has an `<overlay>`, so there are none to make); their expression events (FUN_001401e0) are made as any part's (#326; the order
   answers' blocks carry none). The orders given by the level's scripts
   or the d-pad's tutorial hand-over to the marines (#265) don't exist here, so the marines' name
   tag (181b6433) is read but never said. The far hand-over's answers (e97ce7fd, ed05c0d7) and
