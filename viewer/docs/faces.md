@@ -3,9 +3,12 @@
 How a character's face is drawn in play: the game's face controller, not a clip. #255's first
 slice made **the face table, faces at rest and the blink**; the second (#325) **the lip-sync**:
 a speaking character's mouth follows its line's viseme tracks from the sound library, on every
-speech path with a speaker. The expressions come in their own slice (#326): their fade runs, but
-nothing sets one yet. Findings behind it: the code map's "Faces" section (`code-map.md`); the
-analyst's leads are `todo/255-facial-animation/leads.md`.
+speech path with a speaker; the third (#326) **the expressions**: Tex's Berserker, the chatter
+lines' `<expression>` events and e06's `expression-trigger` set the controller's expression
+fields, and the fade (slice 1) raises or lowers the weight ([Expressions](#expressions-326),
+below). Findings behind it: the code map's "Faces" section ([code-map/faces.md](code-map/faces.md));
+the analyst's leads are `todo/255-facial-animation/leads.md`, the tester's spec for #326
+`spec-326.md` beside it.
 
 ## What the game does
 
@@ -24,6 +27,9 @@ analyst's leads are `todo/255-facial-animation/leads.md`.
 * **The lip-sync** is in the sound library, not the audio: every speech sound carries a curve per
   mouth shape, and while a character says it the controller writes the curves at the time since
   the line began into the weights (below, "Lip-sync").
+* **The expressions** are the other seven weights (15-21: `angry` ... `surprised`): the controller
+  keeps a target and a shown expression, three writers set them, and the weight of the shown one
+  rises or falls by 2.0 a second (below, "Expressions").
 
 ## The data
 
@@ -297,6 +303,118 @@ done"): it plays as the triggers' voice, and the chatter doesn't see it.
 `BF_TEST_SPEAK`, 15 fps): about 11-12 microseconds a frame for the four faces' steps while they speak
 (2.8-3.0 a face), against 3-6 at rest: nothing next to the frame.
 
+## Expressions (#326)
+
+The controller keeps two expression fields, **target** (+0x58) and **shown** (+0x5c), both BASE
+(1) when it is made (FUN_00143380). An expression's number is the game's EFE_ value (the table
+0x3be030): 0 ANGRY, 1 BASE, 2 CONFUSED, 3 GREAT_PAIN, 4 HAPPY, 5 SAD, 6 SURPRISED, which is
+also the number the data gives (a chatter entry's `expression_type`, a trigger's `expression`);
+expression `e` has the weight `15 + e` (the map 0x3c0340: `angry` is 15; BASE has none). The fade
+(`Face::fade`, FUN_001438d0, slice 1) is the only thing that moves a weight, 2.0 a second of the
+controller's clock: with shown = target the weight rises to 1; with shown != target the **shown**
+one's falls to 0 and in the tick it reaches 0 the target is shown.
+
+### The setter
+
+All six writers (0x13d566, 0x13d6b4, 0x13f9f0, 0x13fa20, 0x13fa50, 0x207115) do the same two
+stores, and nothing else in the controller writes the fields (`Face::set_expression`):
+
+```
+shown  = target     // +0x5c = +0x58
+target = new        // +0x58 = new
+```
+
+It moves the old target into the **shown** slot, not only the new one into the target. Everything
+that follows, including the quirks below, is that and the fade; the demo has no case of its own for
+any of it. `faces::expression(u, e, by)` is the one entry (a character with no face table, or one
+not in the world, is left alone; `BF_FACE_LOG` prints each call).
+
+### The three writers
+
+| Writer | The game | The demo |
+|---|---|---|
+| **Tex's Berserker toggle** | 0x13d490 writes ANGRY at 0x13d6b4 (on) and BASE at 0x13d566 (off) once the press is accepted (after every refusal, before the motion request and the 1.0 s timer): 0.54-0.60 s **before** the skill's own event at the clip's 0.50 s (take04: 5.373 s against the gate call at 5.910, 19.439 against 20.043). Every end of the berserk but death goes through it (the squad order, the key, the AI's: the command handler's one skill-toggle call, 0x1224e1); a death's deactivate (FUN_0010e3e0, 0x115df5) writes no face | `Berserker::toggle` (play_skills.rs), after its refusals and before `special_motions` and the timer; `on`, `off` and `deactivate` write none |
+| **a chatter line's `<expression>` event** | vtable 0x39c2f0: update 0x13f960 (shared), start 0x13f9f0 sets the entry's type and returns "not done", stop 0x13fa20 at the natural end and cancel 0x13fa50 on every cut write BASE. The events are made by FUN_001401e0 inside FUN_001400d0 before the part's sound (FUN_00140590) and response (FUN_001406f0) events, whether or not the sound finds a variant. Guards at all three: a speaker (+0x10), its dead flag (`[speaker+0x70] & 1`, **not** the block's `dead_speaks`: a death cry plays though dead and sets no face) and a face controller | `EventKind::Expression` in play_chatter.rs: `Line::add_part` makes them first, `start_event` / `step_line` / `stop_line` call `Chatter::express`, which logs under `BF_CHATTER_LOG` (`line #1's expression event starts (tex 0ae8104e): the face takes GREAT_PAIN`, or `the face stays, its speaker is dead`) |
+| **the `expression-trigger`** | class vtable 0x396038, handler 0x207030, parser 0x206fe0 (`expression`, +0x40); on its signal's action 1 (OPERATE) the setter with the entry's expression on the **first** object of its list (a spawn-trigger's character, nothing when it isn't spawned yet), never reset; action 4 (STOP) is only counted | `Class::Expression` (bf/triggers.rs) and `Triggers::expression_trigger` (play_triggers.rs): [triggers/expression-triggers.md](triggers/expression-triggers.md). Only e06 has any |
+
+**What the chatter data gives.** The block reader (FUN_00136ab0, 0x136bf1-0x136c1a; the entry's
+own parser FUN_0019cbc0) keeps each `<expression>` entry's `expression_type` (h_e1baaa4b), its
+range (min and max as a variant's, 0-100 by default) and an optional start (h_03fec574) and
+duration (h_f1162864), both 0 by default (`ChatterExpression`, bf/character.rs);
+**all 1236 entries in the game's data have the type alone**: 0 ANGRY 235, 2 CONFUSED 107,
+3 GREAT_PAIN 396, 4 HAPPY 161, 5 SAD 121, 6 SURPRISED 216 (blocks with one: Tex 32 of 82, Flint 37
+of 80, Hawk 36 of 84, Brutus 34 of 80; the Feral, Mutant and Seer types 21-25 each). So every
+expression event starts at its part's start (the first update, start 0 less dt) and ends at the
+next (duration 0 less dt): **a flick, two face ticks**, the type in the target slot for one chatter
+update and in the shown slot for one tick, then BASE. The weight needs a tick with shown = target
+*after* the swap tick and the stop comes first, so it **never rises**: no chatter line ever shows
+an expression on a face at rest. Which lines carry which type is the data's; in Tex's file
+(`tex_chatter.xml`): his hurt lines (0ae8104e, e856009f, fab0be98, 01e1dcd0, the fall's ef32191d,
+the gas cough 0feee721) and his death cries (e1213623, ed35ffae) are type 3; the refused-gun
+grumble f2ce8278, the seen-enemy call 1ad35f52 and the dry-reload lines 07f7a4b6 / fbcee6c8 type
+0; friendly fire e2d9fb13 and the alarm's e4e3a0db type 2; the medkit's relief 12c35d69 type 4;
+the death replies (0ace9296, efc7d9fe, ea52e942) type 5; the own-blast hit ff44e83f type 6. The
+skill lines (1c0514bd, 09087c9c) and the order answers have none.
+
+**take06's "0.27 s" is a stopped game.** The footage of a hurt line (Tex hit for 30 at 3.0, 14.0
+and 25.0 s) shows the two fields flick to GREAT_PAIN and back, and the weight `great_pain` is
+0.000 in all 525 rows. The video time from the first row (target GREAT_PAIN) to the last (BASE/BASE)
+is 0.27 s because the logging breakpoint stopped the game: the rows' controller clock does not move
+for the first three (fc40 182.8735 unchanged) and then two frames of 0.1000 s run (the clock's
+step after a stall, the frame delta's cap in FUN_00069270). In game time it is the two updates
+above. The brow lift and the opening mouth of the take06 frames are Tex's own `if` viseme
+(stretched x3), which the lip-sync already shows: **no pain face is built**.
+
+### What it looks like
+
+* **A chatter flick is invisible on a speaking face.** The line's sound starts in the same update
+  as its expression event, so the swap tick has a line to blend and writes the same pose as without
+  the flick (the expression's weight is 0): the frames of every hurt, friendly-fire, own-blast,
+  refused-gun and medkit line, and of the death cries, match main's pixel for pixel (below). A
+  flick on a face that is silent is quirk 3 below.
+* **Tex's berserk** is the one expression with a weight: ANGRY 0.5 s up from the accepted toggle
+  (the table's `angry` pose: brows lowered and knitted, the teeth bared) and 0.5 s down from the
+  accepted off, with the **mouth frozen** under it: after the skill-on line ends the mouth weights
+  stay as the line left them (`if` 0.31, `told` 0.43) for as long as ANGRY shows, because the
+  blend with an expression showing and no line writes the pose from the stale weights, and are
+  zeroed in the tick the fade ends (take04: 9 s of `if 0.150, told 0.346`, then all 22 weights 0).
+  `Face::blend` does this and must not be "fixed". No take has his face in the frame (his body
+  fills it), so the *look* of the angry face is the table's, checked against its clip at 0.0000
+  degrees, not against footage.
+* **Brutus's e06 face**: his ANGRY is the clip `Sc_angry` of his one-bone face: a lowered jaw and
+  nothing else. It comes with the script's USER_SIGNAL1 at 10.27 s and stays for good.
+
+### What falls out of the literal setter
+
+Read from the code, **not seen in any take** (the unit tests in `play_faces.rs` and the
+`BF_TEST_EXPRESSION` hook reproduce each):
+
+1. A line with an ANGRY-typed expression during the berserk: update N sets shown = ANGRY, target =
+   ANGRY (nothing moves); update N+1 sets shown = ANGRY, target = BASE, so the berserk face fades
+   out over 0.5 s with the skill still on, and comes back only with the next toggle.
+2. A line of any other type, or a hit's GREAT_PAIN, during the berserk: update N sets shown =
+   ANGRY, target = GP and the tick takes one step off ANGRY's weight; update N+1 sets shown = GP,
+   target = BASE; the next tick drops GP's weight (already 0) and shows BASE. **ANGRY's weight is
+   left at one step under 1** (0.93 at 30 Hz, 0.867 at the demo's 15) and nothing lowers it: the
+   face reads BASE/BASE yet keeps the brows lowered while silent and shows the 0.87-0.93 angry
+   weight again on every line it speaks, even after the berserk is off, until the next toggle.
+3. A flick on a **silent** face (a sound skipped, or a line already over: the death replies have no
+   sound): the swap tick has an expression showing, so the blend writes the pose from the zeroed
+   weights, and the face's frozen last pose is replaced by the base pose for good. The only way a
+   chatter flick changes pixels (Brutus holding the last pose of a line when Hawk's death reply
+   makes him flick SAD: his jaw and teeth differ by a little from that frame on).
+4. Death in the berserk: the deactivate writes no face and a dead character's controller no longer
+   ticks (the face, the fade, the blend and the blink freeze, 0x11dc7b), so the face stays as it
+   was, ANGRY/ANGRY, with the weight it had.
+
+### The demo's own
+
+* A character not in the world (`Player::absent`: a squad member a spawn-trigger hasn't made) or
+  with no face table is skipped by `faces::expression` and `Chatter::express`; the game has no
+  character to write for either. A **dead** speaker is skipped by the flag, as the game does.
+* A cancelled line writes BASE only for an event that had started (0x13fa50 on started events),
+  as `stop_line`'s sound stop does.
+
 ## bf_viewer
 
 `Character::default_face` is `Sc_base` now (it was `Sc_bump`, the b/m/p mouth). The viewer's face
@@ -321,7 +439,24 @@ close-up aimed at Brutus's hunched head with `BF_CLOSEUP` (the same frame is bla
   dialog-trigger)`), and while a line speaks, its weights each tick (`t=3.33 tex: h_ec50fb88 at 0.0667
   s, 2.980 s left: if=0.178`: the time since its start and the time left, the controller's +0x40 -
   +0x44 and +0x50, as the takes' face logs read them), then its end (`h_ec50fb88 said`); with
-  `BF_TEST_FACE` each weight set.
+  `BF_TEST_FACE` each weight set. The expressions (#326) add, in the watch logs' terms: a line
+  per setter call (`t=3.21 tex: expression GREAT_PAIN set (chatter line #4 expression starts);
+  target GREAT_PAIN, shown BASE`: who set it, then the fields after), one when the shown slot
+  changes (`expression shown ANGRY (was BASE; target ANGRY); every weight 0`, with the weights
+  over 0 when there are any: the tick a fade ends shows its mouth zeroed), a row per tick while
+  the target and the shown differ or an expression weight is between 0 and 1 (`t=5.20 tex: e
+  BASE/ANGRY fc40 5.2000: if=0.309 told=0.429 angry=0.867`: target / shown, the controller's
+  clock, the weights over 0), and ` [e <target>/<shown>]` at the end of a speaking row while an
+  expression other than BASE shows. `BF_CHATTER_LOG=1` says which chatter event did it (play_chatter.rs),
+  `BF_TRIGGER_LOG=1` the trigger's ([triggers/expression-triggers.md](triggers/expression-triggers.md)).
+* `BF_TEST_EXPRESSION=<s>,<who>,<expression>[;...]`: at `s` seconds (the controlled character's
+  clock) set an expression on `who` (`me`, a squad name or 0-3, `all`, as `BF_TEST_FACE`'s) by the
+  setter the game's writers use, so it reproduces the quirks above; the expression is its EFE
+  number 0-6 or its name (`angry`, `base`, `confused`, `great_pain`, `happy`, `sad`,
+  `surprised`). `--test BF_CHARACTER=3 BF_FACE_LOG=1
+  "BF_TEST_EXPRESSION=1.0,me,angry;3.0,me,great_pain;3.1,me,base" BF_TEST_FACE_CAM=0.5,me,0.7`
+  is quirk 2: ANGRY up, a hit's GREAT_PAIN and its BASE 0.1 s later, and ANGRY left at 0.867 with
+  the face reading BASE/BASE.
 * `BF_FACE_CHECK=1`: for each face made, how closely its table reproduces the clips it came from: the
   base and the 22 poses (each viseme at a weight of 1 over its scale) against `Character::pose` with
   the clip laid over the same body pose (the viewer's way), on the bones the clip names: the largest
@@ -409,6 +544,79 @@ the cameras above, against bf_viewer's renders of the same clips:
   * **the cost**: above;
   * **the blink's ease**: `BF_FACE_CHECK`'s numbers (§ The blink); the second blink of the chatter
     run shows the lids half down a frame in, shut the next, and open again by the fourth.
+* **The expressions** (#326, 15 fps captures, `BF_MUTE=1 BF_BACKGROUND=1`, the build against main's
+  5b20d0c with `tools/capture_diff.py frames`, the face logged with `BF_FACE_LOG`; the tester's
+  spec is `todo/255-facial-animation/spec-326.md`, whose A-numbers are used):
+  * **Tex's berserk on and off (A1-A3, A5, A6, A10)** (`--test BF_CHARACTER=3
+    "BF_TEST_WEAPON=Confed LZR-50;Jax-iC" BF_START_WEAPON=1 BF_TEST_SKILL=1.0,5.0 BF_SKILL_LOG=1
+    BF_FACE_LOG=1 BF_TEST_FACE_CAM=0.5,tex,0.7`, 180 frames): the press at 1.0 s is accepted at
+    1.07 s, where ANGRY is set (target ANGRY, shown BASE), **0.53 s before** the skill's own
+    event (1.60 s; take04: 0.537 s); the swap tick at 1.13 s moves no weight; then +0.133 a 15 Hz
+    tick (2.0 a second), 0.933 at 1.60 and 1.000 at 1.67 s, no overshoot. The skill-on line (1c0514bd,
+    h_05410be5) speaks through it with `[e ANGRY/ANGRY]` on every row. After it (3.13 s) the mouth
+    weights stay at `if 0.309 told 0.429`. The off press at 5.0 s is accepted at 5.13 s, where BASE
+    is set (target BASE, shown ANGRY), 0.53 s before the skill's off at 5.67 s (take04: 0.60 s); the
+    weight falls 0.133 a tick, 0.067 at 5.60, and **the tick it reaches 0 (5.67 s) shows BASE with
+    every weight 0**, the mouth zeroed (take04 20.042 s). The skill lines set no expression (no
+    `expression ... set` line from the chatter). The skill's log (every toggle, top-up, switch,
+    stamina and line) is **line for line main's**: 34 lines of `diff`. Close up (frames 16-30, 45-100)
+    the brows lower and knit and the teeth bare over 0.5 s from 1.07 s, the face holds the angry
+    pose with the frozen mouth until 5.13 s, and from there the brows lift over 0.5 s; the
+    frames are main's until the first rising tick (1.20 s, frame 17: the swap tick moves nothing)
+    and differ from it from there on, in the face.
+  * **Refused toggles (A4)** (`BF_TEST_SKILL=2.0` with `BF_TEST_CROUCH_KEY=0.3`: "no berserk
+    transition from his motion"; the L-Shot-75 held with `BF_TEST_SCOPE=1,0.5`: "scoped";
+    `BF_TEST_STAMINA=5`: "under 10%"; a second press at 1.4 s: "busy" (the first one's overlay is
+    on); an off press at 1.9 s with the skill on: "its timer runs"; `BF_TEST_CLIP=99,0
+    BF_TEST_RESERVE=0`: "the second gun has no rounds"): each logs its `Refused` and **no
+    expression line**; the press at 2.6 s after the timer sets BASE at 2.67 s. A gun-less second
+    slot ("no second gun") can't be set up on the test map (every character gets a second gun), so
+    that refusal is read in the code only: it returns before the write.
+  * **A hurt line (A7, A8)** (`--test BF_TEST_FULL_SQUAD=1 BF_TEST_HURT=tex,30,2.0,6.0,10.0
+    BF_CHATTER_CHANCE=100 BF_CHATTER_LOG=1 BF_FACE_LOG=1 BF_TEST_FACE_CAM=0.5,tex,0.7`, 225 frames):
+    at 2.00 s GREAT_PAIN is set as the sound starts (`target GREAT_PAIN, shown BASE`), at 2.07 s the
+    shown slot swaps and BASE is set, at 2.13 s BASE/BASE: two updates, and the rows between carry
+    only the line's lip-sync weights (`fave if`), never `great_pain`, as take06's 525 rows. **0 of
+    225 frames differ from main's.**
+  * **The other types (A9)**, each a flick with no weight and 0 frames differing from main's:
+    type 2 friendly fire and 6 own blast (`--test BF_TEST_FULL_SQUAD=1
+    "BF_TEST_HURT=tex,5:by=hawk,2.0;tex,10:by=tex,6.0;flint,5:by=brutus,9.0;hawk,8:by=hawk,12.0"
+    BF_CHATTER_CHANCE=100`, Tex, Flint and Hawk close up, 225 frames: e2d9fb13 CONFUSED, ff44e83f
+    SURPRISED); type 0 the refused gun's grumble (`--test BF_TEST_GOTO=0,0,0,-1.8 BF_TEST_WALK=1
+    BF_TEST_GUN=Jax-iP,3.0,0.0 "BF_TEST_WEAPON=MK-ASLT;Confed LZR-50" BF_TEST_SWAP=3,5,7`, 210
+    frames: f2ce8278 ANGRY at 3.40 s); type 4 the medkit's relief (`--test BF_CHARACTER=3
+    BF_TEST_HEALTH=60 BF_TEST_MEDKIT=1.5 BF_TEST_INV=Medkit:3 BF_TEST_ITEM=Medkit BF_TEST_HEALED=1`,
+    150 frames: 12c35d69 HAPPY at 1.87 s); type 5 a death reply (below); type 3 above. A test-map fight
+    (`BF_TEST_NPC="1,brutus,enemy,fight,1,-26"` with hits on all four, the free camera moving
+    between their faces, 270 frames) is 0 frames from main's too.
+  * **A dead speaker (A11)** (`BF_TEST_HURT=hawk,200,2.0;tex,200,12.0`, 240 frames, Tex
+    close up): each death cry's sound plays (`says h_1128389a`) and its expression event logs
+    **`the face stays, its speaker is dead`**, as does the skipped hurt line made beside it; 0
+    frames differ from main's, Tex's death included. The death cry's response ("Hawk is down",
+    brutus efc7d9fe, appended with no sound) makes its own expression event on Brutus, **SAD** at
+    3.00 s, a flick with every weight 0: the part adder makes the expression events whether the sound
+    finds a variant or not (FUN_001400d0 calls FUN_001401e0 before and apart from FUN_00140590).
+  * **Quirk 3 live** (`BF_TEST_SPEAK=1.0,brutus,13ceee5e` then `BF_TEST_HURT=hawk,200,5.0`, Brutus
+    close up at `1.1,-0.3`, 165 frames): Brutus holds the last pose of his line from 2.07 s; the
+    silent SAD flick that Hawk's death reply makes at 6.07-6.13 s writes the base pose over it, and
+    **frame 91 (6.13 s) is the first of 74 frames to differ from main's**, by his jaw and teeth only
+    (frames 85 and 90 are identical); the only chatter-flick pixels in any run.
+  * **Quirk 2 live** (`BF_TEST_EXPRESSION="1.0,me,angry;3.0,me,great_pain;3.1,me,base;5.0,me,5;5.7,me,base"`):
+    ANGRY up to 0.933 by 1.53 s; GREAT_PAIN at 3.0 s takes one step off it (0.867), the shown GP
+    drops (it has no weight) and BASE shows at 3.20 s: `e BASE/BASE ... angry=0.867` on every row
+    after, and the SAD set at 5.0 s rises to 1 beside it, as the spec predicts.
+  * **e06 (A12)** (`BF_MAP=e06 BF_TRIGGER_LOG=1 BF_FACE_LOG=1`, 330 frames): `t 10.27: a script
+    sends USER_SIGNAL1 to trigger_expression_brutus`, `OPERATE on USER_SIGNAL1: ANGRY on
+    h_14640a2e`, Brutus's ANGRY set at 10.27 s, shown at 10.33 s, +0.133 a tick to 1.000 at 10.87 s,
+    and no row after (the weight stays at 1, no reset); Hawk's trigger is never signalled and
+    nothing is logged for her. Frames 0-154 are identical to main's; from 155 (10.33 s) Brutus's
+    jaw drops with the weight (his face is the jaw alone) and stays down: 77 of 330 frames differ,
+    and in the four looked at (150, 158, 164, 185) a difference image shows the jaw and teeth only.
+  * **Regression (A13)**: e34's first 22 s (`BF_MAP=e34 BF_CHATTER_LOG=1 BF_FACE_LOG=1`, 330
+    frames), the tutorial's patrol close shot (`BF_MAP=tutorial BF_TEST_GOTO=34.5,75,34.5,67.5
+    BF_CHATTER_CHANCE=100`, 300 frames, with a hurt-grunt flick of Tex at 0.27 s) and sdm_e34
+    (`BF_CHATTER_CHANCE=100`, 300 frames): **0 frames differ from main's** in each;
+    `BF_FACE_CHECK=1` still reads 0.0000 degrees and 0.000000 m on all four faces.
 * **Unit tests**: `cargo test --lib face` (the blend: weights, scales, the order, the skipped bone,
   the nlerp, the names, the blink's ease weight), `cargo test --lib audio` (the track rule against
   take07's log, a short track's fraction, the writes of a line's tracks, a speech block read) and
@@ -416,34 +624,56 @@ the cameras above, against bf_viewer's renders of the same clips:
   controller's idle and test pose, a line's weights over its length and its end, the chatter's line
   put back a frame, a line without tracks, the stop, the expression fade).
 
-## What the takes show for the next slice
+## What the takes show about the expressions (#326)
 
 `todo/255-facial-animation/notes.md` has each take's face log (15 Hz: the speaking byte, voice
 handle, target and shown expression, the line's priority, the controller's clocks, the blink clock
-and the 22 weights). The lines' (take07's dialog line, take04's chatter lines) are used above. For
-the expressions' slice (#326; the fade is built, nothing sets an expression):
+and the 22 weights). The lines' (take07's dialog line, take04's chatter lines) are used above, the
+expressions' here (take04, take05, take06; measured in `spec-326.md`):
 
-* **Hurt lines flick the expression to GREAT_PAIN for about 0.27 s** (take06). This is **against the
-  leads** (§3.2), which read the chatter `<expression>` events' zero default duration as a no-op and
-  expected no wince. Each of three hits on Tex (30 of his 115 hp at 3.0, 14.0 and 25.0 s) made him say
-  a hurt line (the sounds e7c23ef7 and fdb8ec99 at priority 3, f4bfdc0f at 8), and his target
-  expression (+0x58) went to GREAT_PAIN (3) for about 0.27 s (3.21 to 3.48 s), the shown one (+0x5c)
-  following 0.13 s later, then both back to BASE, the speaking byte set throughout. In the frames the
-  mouth opens at 3.45-3.55 s and the brows lift a little at 3.50-3.55 s: a small expression change,
-  not only a mouth. (The hits were the trainer's `!hit`, which doesn't go through the chatter gate:
-  only the sound events are in the chatter log, not the gate's calls.)
-* **Tex's berserk face** (take04): his target and shown expression go to ANGRY (0) at 5.37 s for a
-  toggle pressed at 4.0 s and stay; at the toggle off (19.0 s) the target goes to BASE at 19.44 s and
-  the shown one at 20.04 s. The angry weight (15) rises linearly 0.06 (5.37 s), 0.98 (5.91 s), 1.00
-  (6.11 s) and falls 0.94 (19.44 s), 0.02 (19.98 s), 0 (20.04 s): 0.5-0.6 s each way, 0.12-0.13 a 15 Hz
-  step, the 2.0 a second the code gives. His berserker body fills the frame as it turns on, so the
-  angry face itself isn't in the pictures.
+* **Hurt lines flick the expression *fields* to GREAT_PAIN and back, for two game frames, and no
+  weight rises** (take06). Each of three hits on Tex (30 of his 115 hp at 3.0, 14.0 and 25.0 s) made
+  him say a hurt line (the sounds e7c23ef7 and fdb8ec99 at priority 3, f4bfdc0f at 8), and his target
+  expression (+0x58) went to GREAT_PAIN (3) and, one controller tick later, the shown one (+0x5c),
+  then both back to BASE, the speaking byte set throughout; `great_pain` (weight 18) reads 0.000 in
+  all 525 rows. The "0.27 s" of the video from the first row to the last is a stopped game (the
+  logging breakpoint: fc40 doesn't move for three rows, then two 0.1000 s frames), not an expression
+  held for that long. The leads' reading (§3.2: a zero-duration `<expression>` is a no-op) was
+  right about the weight and wrong about the fields. The mouth opening and the brows lifting in the
+  frames at 3.45-3.55 s are Tex's own `if` viseme, stretched x3 on his face, which the lip-sync
+  already shows. (The hits were the trainer's `!hit`, which doesn't go through the chatter gate:
+  only the sound events are in the chatter log, not the gate's calls.) Built as the flick: see
+  "Expressions" above.
+* **Tex's berserk face** (take04, take05): his target and shown expression go to ANGRY (0) at 5.37 s
+  for a toggle pressed at 4.0 s and stay; at the toggle off (19.0 s) the target goes to BASE at
+  19.44 s and the shown one at 20.04 s. The angry weight (15) rises linearly 0.06 (5.37 s), 0.98
+  (5.91 s), 1.00 (6.11 s) and falls 0.94 (19.44 s), 0.02 (19.98 s), 0 (20.04 s): 0.5-0.6 s each way,
+  0.12-0.13 a 15 Hz step, the 2.0 a second the code gives (29 consecutive pairs of rows between 0
+  and 1 within 2.00 +- 0.02 a second of the controller's clock). The face changes on the frame the
+  toggle is accepted, 0.54-0.60 s before the skill's own on and off events. His berserker body fills
+  the frame as it turns on, so the angry face itself isn't in the pictures.
+* **The frozen mouth** (take04, second cycle): after the skill-on line the mouth weights stay at
+  their last values (`if 0.150, told 0.346`) for the 9 s ANGRY shows, and are zeroed in the row
+  where the fade ends. Built (`Face::blend` was already so).
 
 ## Not done, and what's guessed
 
-* **The expressions** (#326): the fade (`Face::fade`, FUN_001438d0) runs each tick and feeds the
-  blend's test, but nothing sets an expression yet: Tex's berserk (ANGRY on, BASE off), the
-  e06 expression-trigger and the chatter lines' `<expression>` events (take06's GREAT_PAIN flicks).
+* **The expressions** (#326) are built (above); what is guessed or open:
+  * **The look of the angry face on camera.** No take has Tex's or Brutus's face in the frame
+    while ANGRY shows (Tex's berserker body fills the scope's frame; Setup D of the shot list, e06's
+    opening with Brutus and Hawk, was not shot). The weights and timings are measured; the pose is
+    the table's `angry` clip, which reproduces its clip at 0.0000 degrees (`BF_FACE_CHECK`).
+  * **The quirks** (a line's ANGRY type or a hit during the berserk, the silent flick, death in the
+    berserk): read from the code and reproduced by the setter written as the game writes it; no
+    take shows any of them (shots B5 and B4b of the shot list).
+  * **Flint's, Hawk's and Brutus's hurt flicks** are not recorded; the code is the same for them.
+  * **Hawk's e06 expression-trigger** (`trigger_expression_hawk_1`, HAPPY) works but nothing
+    signals it in the game's data.
+  * **The use-in-progress gate** on the skill toggle (the command handler's CT_TOGGLE_SPECIAL at
+    0x1224a5) isn't in the demo (a separate ticket), so an accepted toggle here can differ from the
+    game's in a use; the face follows whatever the demo accepts.
+  * **The reclone** of a spawned character (what a trigger's copy does with its fields) and the
+    one object class with a face controller of its own (vtable 0x39c0f0) are not traced.
 * **A dialog line on its character's voice**: the game's FUN_001267b0 also sets the character's line
   priority to 10 and its speak stops the voice's chatter sound (FUN_00143570), so a chatter sound of
   a lower priority isn't started on it meanwhile (FUN_0013fab0 via FUN_00126810). The demo's dialog
