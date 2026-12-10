@@ -516,7 +516,8 @@ fn alert_point(m: &Player, g: &Graph) -> Result<u32, String> {
 /// `point` (+0x14, a node of `g`), or with none the alert point search of the brain's own (`alert_point`, refused with none,
 /// 0x2bde6); a route to it, started (FUN_000416a0 at 0x2be55, FUN_00025730 at 0x2be6f; none refuses, 0x2be5c); timer B armed
 /// (the brain's, `State::b`); and EVT_ALARM_LONG_RANGE posted at 40 m whatever else, its subject the record's object
-/// (FUN_00012320 at 0x2bea6): none, so `Subject::None`, which a friend's GOAL_INVESTIGATE refuses for want of a point. The goal
+/// (FUN_00012320 at 0x2bea6): none, so `Subject::None`, which a friend's GOAL_INVESTIGATE refuses for want of a point (what the
+/// game's listeners draw from it wasn't traced: a guess, 655-code-answers §3). The goal
 /// that ran isn't ended here (the push covered it: play_ai_triggers.rs `end_own`), and its goal state isn't kept: with no
 /// record object its update ends it at once (`scripted_update`), before it reads timers A and C or the motion's flag. The
 /// point taken, or why it refuses.

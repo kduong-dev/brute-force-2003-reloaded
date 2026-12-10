@@ -2,13 +2,15 @@
 
 ## Scripted goals at a point: m01_a's escort (#655)
 
-`src/bin/play_ai_triggers.rs` (`attack_start`, `idle_start`, `walk_update`, `home_set`, `home_clear`), over the stack
-of [scripted-goals.md](scripted-goals.md) (#428). m01_a's escort is four Feral colonists that the level's ai-triggers
-order, plate by plate, from their huts to the Starport: each order is a goal list on their brains. Since #655 the demo
-runs the goals those lists hold: GOAL_ATTACK (7) and GOAL_ATTACK_VARY (8) at a world point with no record object,
-GOAL_IDLE (1) at a point, GOAL_HOME_POINT_SET (128), GOAL_HOME_POINT_CLEAR (129) and the dormancy check's two (130,
-131). Read from default.xbe (the rows are in [code-map/ai.md](../code-map/ai.md)), todo/234-npc-squads/leads.md §4
-and spec-655.md, and checked against takes 01-05 of todo/234-npc-squads (the NPC squads epic, #234).
+`src/bin/play_ai_triggers.rs` (`attack_start`, `idle_start`, `investigate_start`, `alert_start`, `walk_update`,
+`home_set`, `home_clear`), over the stack of [scripted-goals.md](scripted-goals.md) (#428). m01_a's escort is four
+Feral colonists that the level's ai-triggers order, plate by plate, from their huts to the Starport: each order is a
+goal list on their brains. Since #655 the demo runs the goals those lists hold: GOAL_ATTACK (7) and GOAL_ATTACK_VARY
+(8) at a world point with no record object, GOAL_IDLE (1) at a point, GOAL_HOME_POINT_SET (128), GOAL_HOME_POINT_CLEAR
+(129) and the dormancy check's two (130, 131); and, from its review, the campaign's GOAL_INVESTIGATE (11) at a point
+(e05's Red Hands) and GOAL_ALERT (16) records (e16's). Read from default.xbe (the rows are in
+[code-map/ai.md](../code-map/ai.md)), todo/234-npc-squads/leads.md §4, spec-655.md and 655-code-answers.md, and checked
+against takes 01-05 of todo/234-npc-squads (the NPC squads epic, #234).
 
 ### What the game does
 
@@ -69,7 +71,7 @@ and spec-655.md, and checked against takes 01-05 of todo/234-npc-squads (the NPC
   whose contact is seen (FUN_000125b0 at 0x34205), which a scripted record hasn't. Without the turn CLOSE's start
   (0x32aa0) plans a route to the point (refused with none) and starts it; CLOSE's update runs it at **mode 3**
   (+0x5f8, 0x32c54) and returns 2 at its end, so the record pops and the one under it starts. No look, no attack
-  check. The campaign has eight: e05's six and m14_a's h_e17f409e (655-code-answers §1c).
+  check. The campaign has seven: e05's six and m14_a's h_e17f409e (655-code-answers §1c).
 * **GOAL_ALERT at a point** (16; start 0x2bc90, update FUN_0002bf60, end 0x28e70), no record object: the start takes
   the record's +0x14, else the first alert point (kind 9) within 80 m (none refuses, 0x2bde6), plans a route (none
   refuses, 0x2be5c; standing on the point, one entry), starts it (FUN_00025730 at 0x2be6f) and **posts
@@ -193,8 +195,9 @@ spec-655 §1-§8 has the chain with the takes' times. In short:
 * A GOAL_ATTACK's chase: `BF_TEST_REACH=<brain name>,<m>` ([hide.md](hide.md)) shortens a standing militia's or
   colonist's gun so a target beyond it is chased; BF_BRAIN_LOG has "goes after it (approach 1, 0x2eb20)", the approach's
   route and "the scripted approach stops ... (approach 2)", or the 93 post and "fails". Give it a reach over the
-  character's stop ((near bound + 3 x stand-off) / 4): under it the chase stops where the target is still beyond the
-  reach and starts again, frame after frame, which the game's guns (all longer) never do.
+  character's stop ((near bound + 3 x stand-off) / 4: 26.25 m for a colonist): under it the chase stops where the
+  target is still beyond the reach and starts again, frame after frame (a 3 m reach does that), which a gun reaching
+  past the stop never does.
 * `BF_VIEW_AT=58,108,-41,-139,-10` watches the colonists gather at their first points.
 * `BF_BRAIN_LOG=1`: "sets its move mode (brain+0x460) 3 -> 4", each start ("starts in approach 3 ... a route of N
   entries", "GOAL_IDLE ... starts: a route of N entries ... at its move mode 4"), "at its route's end (1.88 m from its
@@ -241,6 +244,40 @@ frame can read one frame earlier.)
   step, and IDLE standing on; GOAL_ATTACK firing at the brain's target within 25 degrees and the others not; the
   goals still refused.
 
+After the review (the branch merged with main aab4b05; the recipes above):
+
+* **e05's Red Hands**: at 4.00 s h_e0b6bc92's push on h_0832c2f1: GUARD's start gives no turn (87.9 m, 80 m and over),
+  INVESTIGATE runs to the point at mode 3 (a route of 58 entries); off the ledge by the stuck handling's warp at
+  18.87 s (Not done), at 5.4-5.5 m/s from there; done at 70.67 s, popped, and the IDLE starts (a route of 1 entry,
+  2.0 m) and stands 1.98 m from h_0893d3c3 to the end (91 s: the watch's place within 0.05 m, facing 179 throughout).
+  Tex warped 15 m from it at 74.00 s: it takes him as its target (EVT_ENEMY_SEEN, alert 1) and neither turns (he is
+  about 25 degrees off its facing), raises its gun nor fires. Neither Red Hand raises its gun after the push
+  (BF_BRAIN_LOG's muzzle corridor reads "the gun is still rising" at 1.07 s alone, before it; without
+  `checks_no_attack` h_1cf1fadf's rose again at 26.07 s on its IDLE) and no EVT_SOUND_WEAPON_FIRE comes after 3.93 s.
+  The hit at 80.07 s: "front 100, exit's none: not reached"; it stands on. h_1fdb788b's
+  INVESTIGATE is refused by the leash (#659), its IDLE (54 entries, 104.4 m) starts at locomotion 3.
+* **e16's ALERT**: at 1.00 s h_fe2a914f's push [ALERT at h_e3b363d4, ATTACK t 1 at h_e70ad84f]; ALERT starts 1.0 m from
+  its point (a route of 1 entry) and posts 38 at 40 m about nothing: h_e523c0f5 4.6 m off hears it (four others 66-76
+  m off don't), draws INVESTIGATE (14.1), refuses it (no point) and drops the event. The exit test (20 at 9.5, the
+  front 1: not reached), then the update's return: popped; ATTACK starts in approach 3 (17 entries, 87.7 m) and times
+  out at 1.93 s (no h_f1ab4905: counted from its push).
+* **The chase in m01_a**: the chain's recipe without its logs but BF_BRAIN_LOG, with
+  `"BF_TEST_REACH=h_e5ae25fd,27;h_0ec0b89f,27;h_15c9e925,27;h_eaa42d3c,27"` (over the colonists' 26.25 m stop) and
+  `BF_CAPTURE_FRAMES=900`: h_e5ae25fd, standing at its first point since 13.27 s, sees a feral 55.2 m off at 13.33 s and
+  goes after it (approach 1, a route of 18 entries, 55.1 m, under its budget 82.8 m); h_eaa42d3c at 21.47 s, a feral
+  37.8 m off (13 entries, 35.4 m). Both records time out 1 s after their arrival (t 1, h_f1ab4905) before the stop, and
+  their HOME_POINT_SET and DORMANT_CHECK_DISABLE follow as in the chain.
+* **The chain, the deaths and Brutus again**: the chain 110 of 110 frames the same as before the review (round 0's
+  build), its log the same but for 9 lines of the colonists' gun on their IDLE walks ("the gun is still rising" no
+  more: `checks_no_attack`); the removals at 85.60-89.00 s, the deaths' escort end at 40.73 s, Brutus's end screen as
+  above.
+* Unit tests: GOAL_ATTACK going after a target beyond its reach and standing within its stop, failing with 93 when it
+  can't (`attack_goes_after_a_target_beyond_its_reach`); INVESTIGATE's run and its refusal outside the home area,
+  ALERT's post and pop, and its refusal with no alert point (`investigate_and_alert_with_no_record_object`). All 1212
+  of `cargo test --bin bf_play` pass.
+* **Unchanged against main** (aab4b05, the same four runs as above): sdm_e34 150 of 150 frames, e34 180 of 180, e23's
+  F1 staging 300 of 300, #428's Supermutant 225 of 225, the logs line for line.
+
 ### Not done
 
 * **The view's turn**: GOAL_ATTACK's look turns the view at the type's rate (the attack check's reason 11 until it is
@@ -259,7 +296,8 @@ frame can read one frame earlier.)
 * **e05's runs to their points** don't go as the game's would. h_1fdb788b's INVESTIGATE is refused by the demo's leash
   (100 m across for its spawn's -1 radii, where the game reads 100000: #659), its point 104 m off; its IDLE then walks
   there at locomotion 3, which is the same run to see. Both Red Hands' routes leave their spawn ledge (y 38.4-39.1) by
-  a 16 m drop to h_f5a189b3 / h_0a0e37ef (y 22.4) that the demo's walker doesn't take: h_0832c2f1 reached the ground
+  a leg that comes down 16 m in about 12 m across, to h_f5a189b3 / h_0a0e37ef (y 22.4), which the demo's walker doesn't
+  get down (stuck 2 s short of it, again and again: BF_ROUTE_LOG): h_0832c2f1 reached the ground
   only by the stuck handling's warp (FUN_000425b0, 18.87 s; its point at 70.67 s), h_1cf1fadf never left the ledge in
   90 s (its detours change its own point, so the three-in-a-row warp never comes). The brain's own approach before the
   push sticks at the same edge (3.60 s), so it isn't the goals': a walker follow-up. The takes don't show e05.
