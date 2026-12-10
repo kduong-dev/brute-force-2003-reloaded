@@ -137,8 +137,9 @@ toggle is dropped, whatever its sender. Two places in the game do it, both read 
   senders reach it through the character vtable +0x15c, none tests char+0x640 itself: the AI goals'
   (GOAL_TOGGLE_COMBAT_SKILL's 0x36f8e and 0x36ff0, so the Squad Command menu's Toggle Ability too,
   GOAL_ATTACK_MOLOTOV's run 0x3726a, GOAL_ATTACK_SM_GROUNDSHAKE's start 0x37469), Tex's dry second gun
-  (0x13d82f), Flint's dry gun in hand (0x13cc4c) and the stamina update's (0x11a914). Only the stamina
-  update's gets through, since it sends after writing 0 to the stamina. In the demo `command` holds the
+  (0x13d82f), Flint's dry gun in hand (0x13cc4c) and the stamina update's (0x11a914). Any of them gets
+  through while the skill is on at stamina 0 or under; the stamina update's is the one that always does,
+  since it sends after writing 0 to the stamina. In the demo `command` holds the
   gate (its drops are logged under `BF_SKILL_LOG` except for the every-frame ones: at 0, the order's, an
   own end). **Not gated:** a skill's own end that is no CT 8 in the game: the Air Strike's timer end
   (0x13b735) and the Wrath's (0x13f310) call FUN_0010e3e0 directly, so `command` lets their
@@ -148,17 +149,26 @@ The demo's special-use window for the controller's keys is from the use's start 
 (`Player::special`, #145), where the game's is shorter by the whole end clip (over 1 s: it clears
 char+0x640 when the links clear); `command` uses the game's (`SpecialUse::linked`).
 
+**A use in berserk or targeting is dropped at once.** The X hold completing (FUN_000a9710) asks the
+skill's +0x78 (Tex's 0x2894f0, false) and goes on to the object's +0x140 and FUN_00121670, which sets
+char+0x640 at its tail (FUN_000c4ec0), so the use starts even with Tex's berserk on and the controller is cut
+off for that frame. But the character update calls the use update FUN_00120290 every frame (0x11d7e4), and
+its first test (0x120294-0x1202bc) asks the skill's vtable +0x9c while char+0x640 is set. Tex's (0x39d0f4)
+and Flint's (0x39d364) is 0x13b980, true only while the skill is OFF: with berserk or targeting on it takes
+the reset branch (0x12035f-0x12039f), zeroing the phase char+0x604 and the countdown char+0x620 and emptying
+the target links (FUN_000c4e70, FUN_000c4ec0), +0x640 included. The use is gone within a frame, so no
+pickup waits in berserk and no toggle is dropped for it. The demo: `SkillKind::use_runs` (false for
+`Berserker` and `Targeting` while on) and `GunUse`'s `step` drops the use before its clip
+(play_weapon_pickups.rs). The give-up timer USE_TIMEOUT is the game's char+0x620 (5.0, 0x1202dc; counted
+down only in phases 1-3 and given up at 0x12094c-0x120982); the demo only differs by counting until the
+clip starts. A pickup whose clip can't start for another reason still waits that long.
+
 **Not done:** R during a weapon pickup still latches the demo's reload request (`reload_wanted`); the
-game's controller only zeroes its +0x4c in the use branch. And in berserk the demo starts a pickup whose
-clip then waits up to 5 s (`overlays_blocked`), during which V, Q and black do nothing. **The game
-does start the use** in berserk: the X hold completing (FUN_000a9710) asks the skill's +0x78 (Tex's
-0x2894f0, false) and goes on to the object's +0x140 and FUN_00121670, which sets char+0x640 at its tail
-(FUN_000c4ec0) whatever the clip can do, so the controller is cut off from then on. What follows was read
-only in part: the use update (FUN_00120290) queues the pickup overlay through FUN_00120c00 / FUN_0012e9d0
-and goes to its phase 4 (+0x181), where its 5 s give-up (+0x188) no longer runs, and Tex's overlay
-filter (0x13d850) then drops the queued overlay at 0x11a507, so the grab event may never come. The demo's
-5 s give-up in `GunUse::step` is its own choice and is kept; whether the game's use stalls until the lying
-gun is gone (the vanish timer) is not traced.
+game's controller only zeroes its +0x4c in the use branch.
+
+**Found, not modelled (possible game bug):** the reset branch leaves char+0x7e0 (the slot a pending pickup
+goes to) set, and FUN_00121670 returns early at 0x1216a6 while it is set, so Tex may be unable to start a
+second weapon pickup after trying one in berserk. Not traced further.
 
 Verified (#647, `BF_SKILL_LOG=1 BF_WEAPON_LOG=1`): see the "Use in progress" section of
 [how it was checked](how-it-was-checked.md).

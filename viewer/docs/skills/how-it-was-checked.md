@@ -511,12 +511,12 @@ it was 98.5 with the camera out; the sphere leaves out the bones' parts (above).
   clip from 3.40): main switches Vengar off at 3.73 and on again at 5.13; the build ignores the 3.6 press
   (it is dropped in the key's read, so nothing is logged) and the 5.0 press switches it off at 5.13. Frame 65: the red Vengar
   view still up where main's is off.
-* **Tex, berserk and a waiting pickup** (`BF_CHARACTER=3 BF_TEST_SKILL=1.0,3.6,9.0`): in berserk the
-  pickup's clip waits (`overlays_blocked`) until it gives up at 8.40 s; main ends the berserk on the 3.6
-  press (3.73, off at 4.27) and the pickup plays; the build ignores it, and the 9.0 press ends it.
-* **Stamina at 0 through it** (`BF_TEST_STAMINA=0@3.6`, Brutus; `0@4.0`, Tex): the "at 0" command gets
-  through: Brutus off at 3.73 during the clip, Tex's off overlay at 4.13 (his berserk ends at 4.67, the pickup
-  plays from 5.20).
+* **Tex, a pickup tried in berserk** (`BF_CHARACTER=3 BF_TEST_SKILL=1.0,3.6,9.0`, round 3): the X hold
+  completes at 3.33 and the use is dropped in its first frame (3.40, "the skill's +0x9c says no"; the prompt is
+  back in frame 56), so the 3.6 press is not in a use and ends berserk (toggle 3.73, off at 4.27), as main
+  does. (Round 1's reading, a pickup waiting 5 s that dropped the press, was wrong.)
+* **Stamina at 0 through it** (`BF_TEST_STAMINA=0@3.6`, Brutus): the "at 0" command gets through: Vengar
+  off at 3.73 during the clip. (Tex can't be in a use with berserk on: the use is dropped, above.)
 * **An own end that is no CT 8** (round 2: the Air Strike's timer end, 0x13b735, calls FUN_0010e3e0
   directly): `BF_CHARACTER=3 BF_TEST_GIVE_SKILL=6 BF_TEST_GOTO=0,0,0,-1.0 BF_TEST_GO_AT=999
   BF_TEST_GUN=L-Shot-50,2.0,0.0 BF_TEST_SWAP=1.2 BF_TEST_SKILL=1.0 BF_TEST_STAMINA=36@0.8`: the pickup clip

@@ -705,6 +705,16 @@ fn start_use(p: &mut Player, game: &Game, target: Entity, class: i64, log: bool)
 /// (acted on by `swap`). Gives up at USE_TIMEOUT if the clip hasn't started.
 pub(super) fn step(p: &mut Player, l: &Loaded, game: &Game, dt: f32) {
     let Some(mut u) = p.gun_use.take() else { return };
+    // the skill's vtable +0x9c says no (Tex's berserk, Flint's targeting on: 0x13b980, true only while the skill is off):
+    // the use update's first test sends it to its reset branch (0x1202b4 -> 0x12035f), which empties the target links
+    // at once, so the use is gone in its first frame and no wait, switch or clip comes of it (#647). (Only before the
+    // clip: neither skill can come on in a pickup, `skills::use_in_progress` drops the toggle.)
+    if u.clip.is_none() && !skills::use_runs(p) {
+        if std::env::var("BF_WEAPON_LOG").is_ok() {
+            println!("t {:.2}: {}'s pickup is dropped: the skill's +0x9c says no (0x13b980: the skill is on)", p.sim_time, unit_name(p));
+        }
+        return;
+    }
     if let Some(c) = &u.clip {
         u.time += dt * c.speed;
         if !u.released && u.time >= c.release {

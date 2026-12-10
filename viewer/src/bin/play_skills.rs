@@ -316,6 +316,15 @@ pub trait SkillKind: Send + Sync {
     fn update(&mut self, _u: &mut Player, _dt: f32) -> bool {
         false
     }
+    /// Whether the character's use in progress (char+0x640) runs: the skill's vtable +0x9c, which the use
+    /// update FUN_00120290 asks first, every frame, while char+0x640 is set (0x1202b4). A no sends it to its
+    /// reset branch (0x12035f): the use's phase char+0x604 and countdown char+0x620 are zeroed and the target
+    /// links, +0x640 included, emptied (FUN_000c4e70, FUN_000c4ec0), so the use is over in that frame.
+    /// Tex's (0x39d0f4) and Flint's (0x39d364) are 0x13b980, true only while the skill is OFF; every other
+    /// skill's is a method that says yes, which the default here is (#647).
+    fn use_runs(&self, _u: &Player) -> bool {
+        true
+    }
     /// Whether `update`'s true is a CT_TOGGLE_SPECIAL the game sends through the character's command
     /// handler, which a use in progress gates (#647: 0x1224a5): Tex's dry second gun (0x13d82f) and
     /// Flint's dry gun in hand (0x13cc4c). The others' own ends are not that: the Air Strike's
@@ -1096,6 +1105,13 @@ pub fn use_in_progress(u: &Player) -> bool {
     u.gun_use.as_ref().is_some_and(|g| g.using()) || u.special.as_ref().is_some_and(|s| s.linked())
 }
 
+/// Whether `u`'s skill lets its use in progress run (`SkillKind::use_runs`, vtable +0x9c, asked by the use
+/// update FUN_00120290 at 0x1202b4): no while Tex's berserk or Flint's targeting is on, and then the use is
+/// dropped at once (play_weapon_pickups.rs `step`, #647).
+pub fn use_runs(u: &Player) -> bool {
+    u.skill.kind.as_ref().is_none_or(|k| k.use_runs(u))
+}
+
 /// Whether `u`'s skill lets `u` start an action now (`SkillKind::lets_act`, the skill's +0x14 that
 /// FUN_00117210 ends with): not while Flint's Advanced Targeting is on. A reload, a weapon switch,
 /// a grenade thrown or placed and the medkit wait for it (play_ammo.rs, play.rs,
@@ -1592,6 +1608,10 @@ impl SkillKind for Berserker {
         true
     }
 
+    fn use_runs(&self, u: &Player) -> bool {
+        !u.skill.on
+    }
+
     fn lets_overlays_play(&self) -> bool {
         false
     }
@@ -2005,6 +2025,10 @@ impl SkillKind for Targeting {
 
     fn update_sends_command(&self) -> bool {
         true
+    }
+
+    fn use_runs(&self, u: &Player) -> bool {
+        !u.skill.on
     }
 
     fn lets_act(&self, u: &Player) -> bool {
@@ -2992,5 +3016,23 @@ mod tests {
         assert!(!send(&mut u, "its own end"), "an own end that is no command is not gated");
         assert!(Berserker { timer: 0.0, empty_drain: 0.0 }.update_sends_command());
         assert!(!Vengar { s: CombatSkills::default().vengar, name: NAME_VENGAR }.update_sends_command());
+    }
+
+    /// #647: the skill's vtable +0x9c (0x13b980 for Tex's and Flint's: true only while the skill is off) decides whether
+    /// the character's use in progress runs; the use update drops it at once otherwise (0x1202b4 -> 0x12035f). Every
+    /// other skill's says yes whatever its state (Brutus's Vengar here), so its pickup waits for its clip as ever.
+    #[test]
+    fn berserk_and_targeting_drop_a_use_in_progress() {
+        let berserker = Berserker { timer: 0.0, empty_drain: 0.0 };
+        let mut u = brutus(false, 100.0);
+        assert!(berserker.use_runs(&u), "off: the use runs");
+        u.skill.on = true;
+        assert!(!berserker.use_runs(&u), "on: the use is dropped");
+        assert!(Vengar { s: CombatSkills::default().vengar, name: NAME_VENGAR }.use_runs(&u), "Vengar's says yes while on");
+        assert!(use_runs(&u), "(through the character: Brutus's kind)");
+        // (a character with no skill: yes)
+        let mut v = Player::new(3);
+        v.skill.kind = None;
+        assert!(use_runs(&v));
     }
 }
