@@ -67,7 +67,8 @@ command line needed:
 | with the ground tool open | the left button held in the world: the brush sculpts where the pointer meets the ground, a cyan ring showing it (with a texture or Erase picked, #195: paints or erases there; with a liquid picked, #186: a drag marks a pool out and pours it, a click picks the pool under the pointer); the wheel over the world: the brush's radius, Shift + the wheel: its strength (sculpting's or painting's; nothing with a liquid picked); Up / Down: the pick (a brush, a liquid, Erase, a texture); Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z: undo, redo ("The ground", "Painting the ground", "Pools", below) |
 | J / ; / ' / Delete | on the NPC under the pointer: team, fight or dummy, follow the leader or stay (#364: the apostrophe; a follower stands in edit mode, whose stand-in leads nobody, and follows again once play starts), remove (Shift+Delete: all). With a turret picked in the object menu J is the next turret's team instead (#538, "Turrets", below) and leaves the NPC alone |
 | Home | put back the pickups taken in play (the test map's grid and the ones the object tool put down, each where it was; `BF_TEST_RESET_PICKUPS`, [testtools.md](testtools.md) "Putting pickups back") |
-| Ctrl+S | save the map to a map file (#188, "Saving and loading a map", below): under the name typed in the level tool's search box (the tool open), else the map's own, else `<level> <n>`; the level tool's buttons save and load too. With Ctrl held S doesn't fly back |
+| Ctrl+S | save the map to a map file (#188, "Saving and loading a map", below): under the map's own name (the one it was loaded under or last saved as), else `<level> <n>`; the level tool's Save as button saves under the name typed in its search box, and its Load button loads. With Ctrl held S doesn't fly back |
+| Y / N | while a save asks `Replace the saved map "castle"? Y/N` (its file holds another map: #188's review): Y writes over it, N saves nothing; the level tool's two buttons answer it too. Meanwhile they open no tool (otherwise the sky's and the NPCs') |
 | F5 | play from the pointer (Shift+F5: from the map's start) |
 | F6 | the squad takes no damage, on or off (#618, "Invincibility", below; in play too) |
 | H | hide or show the help |
@@ -362,7 +363,8 @@ demo's.
   its 140 files differed from the unslowed run's; with the sent files counted, 104 and none differ.
   **A test run uses none** (the settings file's test markers: `BF_CAPTURE`, `BF_BACKGROUND`, a
   `BF_TEST_*` hook ...; `BF_SETTINGS` set, as an agent's sound or input check sets it to `none`; or
-  any `BF_EDITOR_*` hook: `test_run`, `own_markers`), so captures repeat and the player's cache is
+  any `BF_EDITOR_*` hook: play_settings.rs `private_run`, which the maps folder shares since #188's
+  review; it was play_thumbs.rs's `own_markers`), so captures repeat and the player's cache is
   left alone: `BF_THUMB_DIR=<folder>` gives one a cache there, and `BF_THUMB_DIR=none` turns it off
   in any run.
 * **The grid.** The count line's List and Grid (at its right) show the open tool's rows as the list
@@ -1271,15 +1273,28 @@ editor and no map files (its levels are its archives), so no default.xbe functio
 machinery for the later tickets: what they add to a map (#189's lights, #532's scripts, #652's tunnels) is
 a section of its own in the file ("The file", below), and #309's editor menu loads from the same folder.
 
-* **Saving**: Ctrl+S in edit mode, the level tool's (L) second button, `Save as "<name>" (Ctrl+S)`, or
-  `BF_EDITOR_SAVE` (in play too). The name: what's typed in the level tool's search box while the tool is
-  open (the box filters the list as well; the button keeps the name), else the map's own (the one it was
-  loaded under or last saved as: the level tool's "now:" line reads `now: flat (the map "flat test")`; a map
-  a level switch starts, or the first of a new session from the front end's EDITOR, has none), else
-  `<level> <n>` (`test map <n>` on the flat floor) with the first n no saved map has. The file is
-  `<name>.json`, the name's characters other than letters, digits, spaces, `_` and `-` made `_`, 60 at most
-  (`map` for none; a name Windows keeps for a device, `CON`, `PRN`, `AUX`, `NUL`, `COM1`-`9`, `LPT1`-`9`, gets
-  a `_`). A save under a name already there replaces its file: written whole beside it and moved over it
+* **Saving**: Ctrl+S in edit mode saves under the map's own name (the one it was loaded under or last saved
+  as: the level tool's "now:" line reads `now: flat (the map "flat test")`; a map a level switch starts, or
+  the first of a new session from the front end's EDITOR, has none), else `<level> <n>` (`test map <n>` on the
+  flat floor) with the first n no saved map has. The level tool's (L) second button, `Save as "<name>"`, saves
+  under what's typed in its search box (the box filters the list as well; the button keeps the name), else as
+  Ctrl+S does, and says `(Ctrl+S)` after the name when it's Ctrl+S's (#188's review: Ctrl+S had taken the
+  typed text too). `BF_EDITOR_SAVE` saves under its name, else as Ctrl+S (in play too). A name is kept
+  without control characters (a line break, a tab: each a space) and 200 characters at most (`clean_name`;
+  a line break had left the status bar's message without its closing quote). The file is `<name>.json`, the
+  name's characters other than letters, digits, spaces, `_` and `-` made `_`, 60 at most (`map` for none; a
+  name Windows keeps for a device, `CON`, `PRN`, `AUX`, `NUL`, `COM1`-`9`, `LPT1`-`9`, gets a `_`). Names can
+  meet in one file name (`café` and `caf?`, `a/b` and `a_b`, `.` and `_`, names alike in their first 60
+  characters, `Mine` and `mine` on Windows). A save whose file holds another map (by its name as it is, any
+  case; a file of no name by its stem) or something that isn't a map file asks first (#188's review, the
+  product owner's call; `target`, `Replace`): `Replace the saved map "castle"? Y/N` on the status bar (the
+  HUD's message line in play) until it's answered, and in the level tool's note with its two buttons turned
+  to `Replace it (Y)` and `Don't save (N)` (Enter loads nothing meanwhile). A plain Y or the first button
+  writes over it (`Saved map "Castle" in place of the saved map "castle"`); N or the second saves nothing
+  (`Map not saved: the saved map "castle" kept`). The keys are taken before anything else reads them
+  (`answer_keys`: Y and N open the sky and NPC tools otherwise; Ctrl+Y stays the redo); a new save asked
+  meanwhile asks its own question, and a new map drops it. A save of the same map, the map's own file
+  (Ctrl+S on a loaded map), never asks and replaces it: written whole beside it and moved over it
   (play_settings.rs `write_atomically`: a crash mid-write leaves the old one). The status bar says `Saved map
   "flat test"`, the console where and what ("map file: saved "flat test" (8 placed, a ground of 64 cells a
   side with 1 texture, 1 pool) to ..."). Not while a load is still making its things ("Map not saved: still
@@ -1301,25 +1316,39 @@ a section of its own in the file ("The file", below), and #309's editor menu loa
   - the squad's four slots and the guns the editor gave them (#302, #629);
   - the edit camera (a save in edit mode).
 
-  Not in it: the selection's history (a loaded map's undo starts from it), the session's settings (the brush,
-  the camera's speed, invincibility) and what later tickets add (lights, scripts, tunnels).
+  Not in it: the selection's history (a loaded map's undo starts from it) and the session's settings (the
+  brush, the camera's speed, invincibility). What later tickets add (lights, scripts, tunnels) is a section
+  of its own; an older demo keeps it ("Kept", below).
 * **Loading**: the level tool lists the saved maps after the levels, under "saved maps", each with its level
   (play's level menu too); a row picked, Enter or the first button (`Load "flat test" (Enter)`) loads it.
   `BF_EDITOR_LOAD` loads by name or path, and `BF_TEST_MAP_FILE=<path>` at the start (the session's first map
   is the file's level then, and `BF_MAP` is passed over with a line). The file is read whole and checked
   before anything changes; its level is switched to as the level tool's own switch does (what's on the map
   goes; the file's level may be the one already up), then on the new map, a frame at a time:
-  1. the ground and its pools put in (`Ground::load`), the edit camera put where it was, the sky, the music and
-     each squad slot that differs asked of their hooks, the slots' guns given;
+  1. the file's numbers kept for its things (and for the entries it keeps): a thing placed while they're
+     made takes a number after the highest (#188's review: a medkit placed while a piece was built took its
+     number 2, and the piece replaced it); a file's thing whose number a thing on the map has already (a
+     hook's due on the map's first frame: the hooks run first), or an NPC whose NPC number one has, is made
+     under a new one after the highest, with a line ("map file: placed thing 1 is made as 9: a thing on the
+     map has its number", "placed thing 9's NPC 1 is spawned as NPC 3: ..."; `keep_numbers`); the ground and
+     its pools put in (`Ground::load`), each paint layer
+     and pool of a level of the level list (a zone names the archive its texture or liquid is read from: one
+     that isn't a level could name a file anywhere, a UNC path among them; #188's review); the edit camera put
+     where it was; the sky, the music and each squad slot that differs asked of their hooks, each checked
+     first as its hook would (play_testworld.rs `pick_problem`; a slot's type with its model), so one that
+     can't be is one of the load's problems, not a hook's line; the slots' guns given;
   2. the frame after, the ground in the arena, the placed things made by their own tools as the selection's
      undo makes them again (`Asks::remake`): each under its own number (an NPC under its NPC number too; the
      next new one's number comes after the highest), none of it a step of the history; the level's objects
      moved and deleted (`load_edits`; with `BF_TOOLS_LOG`, "map file: level object 261 (h_09a6856d) moved to
      [-41.37, 28.92, 28.89] turned 45 deg", "level object 262 (h_09a6856d) deleted");
-  3. once they're made and the lists that check them are in (the scenery pieces', the ground textures' and
-     the liquids', read on threads), what came of it: `Loaded map "flat test"` on the status bar, or `Loaded map
-     "unknown things": 11 problems (on the console)` and a console line each. A load gives up waiting after 60 s
-     of the map's clock and reports what wasn't made.
+  3. once they're made (or their tool gave up on them: a scenery piece whose archive couldn't be loaded,
+     `Asks::unmade`, which had kept the load waiting its 60 s), the lists that check them are in (the scenery
+     pieces', the ground textures' and the liquids', read on threads) and the sky and the music it asked for
+     are taken by their hooks and up (their own messages had come after "Loaded" and replaced it three frames
+     on: #188's review), what came of it: `Loaded map "flat test"` on the status bar, or `Loaded map "unknown
+     things": 11 problems (on the console)` and a console line each (the first 50, then how many more). A
+     load gives up waiting after 60 s of the map's clock and reports what wasn't made.
 
   The loaded map's name is the level tool's "now:" line's, and Ctrl+S saves it back under it. A capture's
   warm-up holds the map's clock at 0 for its first 69 frames, so a map loaded by `BF_TEST_MAP_FILE` is made
@@ -1328,28 +1357,51 @@ a section of its own in the file ("The file", below), and #309's editor menu loa
   sdm_e34" on its first frames).
 * **Reported and skipped, never a crash**: a file that isn't JSON (`Map file corrupt.json not loaded: it isn't
   JSON at line 71, column 4: an object's member needs a name in quotes`: the status bar has the file's name,
-  the console its path), isn't a map file (no `"format": "bf_play map"`), names no level or one the level list
-  hasn't, or is over 64 MB, isn't loaded, and the map stays as it was. In a file that is loaded, an entry that
-  can't be read or made is left out with a line saying which and why: "placed thing 20: an object of a kind
-  this demo doesn't know ("rocket") (skipped)", "placed thing 21: no pickup h_00000001 in the object tool's list
-  (skipped)", "placed thing 22: no character type h_00000003 with its model in the loaded data (skipped)",
-  "placed thing 23: no piece sdm_e34:h_00000002 in the scenery list (skipped)", "level object 3 (h_e04e5a0e):
-  the level has no object there"; an NPC's level placement or gun the data hasn't is left off it (it's spawned
-  without the placement, with its type's own gun); a ground the editor couldn't have made
-  (play_editor_ground.rs `check`: 1 to 256 cells a side, on the floor, `(cells + 1)^2` heights in the editor's
-  range, at most 8 layers, no texture twice, weights 0 to 1) or a pool it couldn't (play_editor_pools.rs
-  `check`) is left out; a paint layer whose texture the list hasn't (a stale key) is kept and not drawn
+  the console its path), isn't a map file (no `"format": "bf_play map"`), is of a later version (`it's version
+  2, newer than this demo's 1`: a later version means a member means something else now; #188's review), names
+  no level or one the level list hasn't, or is over 16 MB, isn't loaded, and the map stays as it was. A file
+  with no name is named by its file. In a file that is loaded, an entry that can't be read or made is left out
+  with a line saying which and why: "placed thing 20: an object of a kind this demo doesn't know ("rocket")
+  (skipped)", "placed thing 21: no pickup h_00000001 in the object tool's list (skipped)", "placed thing 22: no
+  character type h_00000003 with its model in the loaded data (skipped)", "placed thing 23: no piece
+  sdm_e34:h_00000002 in the scenery list (skipped)", "placed thing 4294967295: its number 4294967295 is over
+  1000000 (skipped)", "level object 3 (h_e04e5a0e): the level has no object there"; an NPC's level placement
+  or gun the data hasn't is left off it (it's spawned without the placement, with its type's own gun); a sky,
+  music or squad type it can't pick is left out (`its sky "nosuchsky" isn't one this demo has (left out)`); a
+  ground the editor couldn't have made (play_editor_ground.rs `check`: 1 to 256 cells a side, a spacing of the
+  Spacing button's 0.25, 0.5, 1 or 2 m, on the floor, `(cells + 1)^2` heights in the editor's range, at most 8
+  layers, no texture twice, weights 0 to 1) or a pool it couldn't (play_editor_pools.rs `check`, each pool
+  named by its own place in the list) is left out; a paint layer or pool whose zone isn't a level of the list
+  is left out; a paint layer whose texture the list hasn't (a stale key) is kept and not drawn
   (`Painter::unknown`); a pool whose liquid the list hasn't is taken off (`Ground::drop_pools`: the arena's
   pools would wait for it); a file made on a level has no ground or pools to load (they're the flat test
   map's), and one that has them there is told so. A number used twice keeps the first.
+* **Held to what the editor makes** (#188's review): a thing's number and an NPC's number 1 to 1,000,000
+  (`MAX_ID`: one of u32's last had loaded, and the next thing placed overflowed the count); the first 4096
+  placed things and 10,000 level objects' changes read (`MAX_PLACED`, `MAX_LEVEL_EDITS`; the rest is one line,
+  "3 placed things past the first 4096 (skipped)"); a place (a thing's, a level object's, the camera's) past
+  10 km of the map's middle along an axis brought to that edge with a line (`MAX_REACH`: places of 3e38 m had
+  loaded), a pool past it left out.
+* **Kept** (#188's review): what this demo doesn't load of a file goes back into it when the map is saved, as
+  it was: a top-level member it doesn't know (a later ticket's `lights`), each entry of `placed`,
+  `level_objects` and `pools` it skipped (one it couldn't read, one past a cap, a thing its tool couldn't make
+  on this data, a level object that isn't in this level, a pool of a liquid or a zone the list hasn't), and a
+  ground it left out (written back while the map has no ground of its own). The console says how many ("map
+  file: 9 of its entries and sections this demo didn't load are kept with the map: a save writes them back").
+  The file's numbers are kept for them too, and a skipped entry whose number a thing on the map has now, or
+  whose level object the map has changed, is the map's now and goes. A member of an entry this demo reads
+  isn't kept (a thing's unknown member, an NPC's placement or gun the data hasn't).
 * **The folder**: `%APPDATA%\BruteForceReloaded\maps` (beside the settings file, play_settings.rs
-  `user_folder`), made by the first save; `BF_MAPS_DIR=<folder>` in its place. A test run (a capture,
-  `BF_BACKGROUND`, a `BF_TEST_*` or `BF_EDITOR_*` hook ..., play_settings.rs `test_run`) has none unless
-  `BF_MAPS_DIR` names one: it lists nothing and refuses its saves ("Map not saved: no maps folder: a test run
-  saves only into BF_MAPS_DIR"), so an agent's run never writes into the player's folder. The listing is made
-  again as each map starts and after each save: each `.json` file whose first 4 KB say it's a map file and
-  name its level (and the map's name, else the file's is shown; the writer puts them first), by name; other
-  files aren't listed.
+  `user_folder`), made by the first save; `BF_MAPS_DIR=<folder>` in its place. A run that leaves the player's
+  folders alone (play_settings.rs `private_run`, the thumbnails' cache's rule too: a test run, a capture,
+  `BF_BACKGROUND`, a `BF_TEST_*` or `BF_EDITOR_*` hook ..., or `BF_SETTINGS` set, as an agent's sound or input
+  check sets `BF_SETTINGS=none`; #188's review) has none unless `BF_MAPS_DIR` names one: it lists nothing and
+  refuses its saves ("Map not saved: no maps folder: this run saves only into BF_MAPS_DIR"), so an agent's run
+  never reads or writes the player's maps. The listing is made again as each map starts and after each save:
+  each `.json` file whose first 4 KB say it's a map file and name its level (and the map's name, else the
+  file's is shown; the writer puts them first), by name; other files aren't listed, whatever they hold (a name
+  with an escape of a character that isn't ASCII, `"\é"`, crashed json.rs's error and with it every editor
+  session's start: #188's review).
 
 ### The file (version 1)
 
@@ -1391,7 +1443,7 @@ loaded and saved again is the same file to the byte, but for its name.
 | Member | What |
 |---|---|
 | `format` | `"bf_play map"`: what the file is. Without it the file isn't loaded |
-| `version` | 1. A later ticket that adds a section or a member an older demo can pass over keeps the version; one that changes what a member means raises it. A file of a later version is read for what this demo knows of it, with a note |
+| `version` | 1. A later ticket that adds a section or a member an older demo can pass over (and keeps) keeps the version; one that changes what a member means raises it, and an older demo refuses that file, saying so (#188's review). None: an older file's, read as this one |
 | `name` | the map's name: the level tool's row |
 | `level` | the level it's made on, a zone of the level list (`flat` for the test map) |
 | `camera` | the edit camera: `at`, `yaw`, `pitch` (rad). None: the editor's own place for it |
@@ -1411,8 +1463,10 @@ A placed thing is one of:
 | `npc` | `number` (its NPC number), `type` (its character type), `team`, `fight` (false: a dummy), `follow`, `frozen`, and if it has them `placement` (the level placement it came from) and `gun` (the gun the editor gave it) |
 
 A reader passes over members and sections it doesn't know, so a later ticket's section (`lights`, `scripts`,
-`tunnels` ...) is a new member at the top that an older demo leaves alone. A missing optional member is its
-default (`fight` true, `follow` and `frozen` false, no team, no placement, no gun).
+`tunnels` ...) is a new member at the top that an older demo leaves alone and writes back after its own
+("Kept", above). A missing optional member is its default (`fight` true, `follow` and `frozen` false, no
+team, no placement, no gun). The reader and writer are the crate's own, src/json.rs (no JSON library: a float
+written and read back is the same f32 to the bit, a number keeps its text, an object its members' order).
 
 ## Test hooks
 
@@ -1442,10 +1496,10 @@ hooks (`BF_TEST_ON_MAP`, [testtools.md](testtools.md)).
 | `BF_EDITOR_DRAG=<s>,<x0>,<y0>,<x1>,<y1>[,<secs>[,shift]][;...]` | the left button pressed at (x0, y0) (0..1 across and down the window, as `BF_TEST_POINTER`), the pointer taken to (x1, y1) over `secs` s (0.5 by default, eased) and let go; `shift`: Shift held, up and down. With nothing under the press it lets go of the selection, as a click on nothing does, and says so ("BF_EDITOR_DRAG: nothing under the pointer at its start"). With the Ground tool open (#186) it's the ground tool's button and pointer instead (play_editor_ground.rs `ground_tool`): a stroke along it, a pool of the picked liquid dragged out from its start to its end (its outline drawn as it goes), or with no move and `0` s a click (a pool picked, or "No pool there") |
 | `BF_EDITOR_GROUND=<s>,<word>[,<values>][;...]` | the ground tool's edits (#194, edit mode on the flat test map; "The ground", above), each as its button or the mouse does it: `new[,<size m>[,<spacing m>]]`, `remove`, `brush,<raise\|lower\|smooth\|flatten\|set>`, `radius,<m\|+\|->`, `strength,<m/s\|+\|->`, `falloff,<0..1\|next>`, `height,<m over the floor\|+\|->`, `size,<m\|next>`, `spacing,<m\|next>`, `stroke,<x0>,<z0>,<x1>,<z1>[,<secs>]` (the brush held and taken from (x0, z0) to (x1, z1) over `secs` s, 1 by default), `hold[,<x>,<z>][,<secs>]` (held there, or at the pointer), `undo[,<n>]`, `redo[,<n>]`; and the paint's (#195, "Painting the ground" above): `paint,<texture>` (a texture row picked, once the list is in: `<level>:<n>`, the level's n-th from 0, its ground 0; `<level>:h_<texture or material>`; `h_<...>` alone, the first level's with it) and `erase` (Erase picked); and the pools' (#186, "Pools" above): `liquid,<liquid>` (a liquid row picked, once the list is in: `<n>`, the list's n-th from 0; `h_<type>`; a kind's words, `lava`, `ocean water`, the first of that kind; `<level>:<kind>`, the first of that kind the level places, `sdm_e13:lava`), `pour,<x0>,<z0>,<x1>,<z1>` (a pool of the picked liquid marked out from (x0, z0) to (x1, z1), as a drag does), `pick,<x>,<z>` (the pool there picked, as a click; none there: none), `surface,<m over the floor\|+\|->`, `depth,<m\|+\|->`, `width,<m\|+\|->`, `length,<m\|+\|->` (the picked pool's; `depth` with none picked the next one's), `round[,<0\|1>]` (the picked pool's shape, or the next one's; flipped with no value), `dig` (Dig its basin) and `drain` (Remove pool). `strength` sets the strength of what's picked (sculpting's m/s, painting's share a second), and `stroke` and `hold` sculpt or paint as it says. A stroke, a pour, a dig, an undo or a redo waits for the stroke under way to end. Without the tool open they still act |
 | `BF_GROUND_LOG=1` | the ground's work: each frame of a stroke, the brush and the vertices it moved ("Raise at [0.00, -1.05, 0.00]: 9025 vertices from (81, 81) to (175, 175)") and what the arena and the drawing took ("arena 0.15 ms, 16 pieces drawn again, 0.38 ms in all"), a ground made anew ("64 pieces, 89.6 ms"), and each thing `reseat` kept on it ("placed thing 1 kept on the ground: +0.266 m") or couldn't; the paint's frames (#195: "paint layer 2 at [0.00, -1.05, 0.00]: 36481 vertices from (33, 33) to (223, 223)") and what its drawing made and took ("paint changed: 216 pieces drawn again (288 drawn), 3.20 ms", "paint made anew: ..."); the pools' arena and drawing (#186: "pools: 8 (in the arena): arena 2.51 ms, 7 surfaces, 2.54 ms in all", "pools: 8 (drawn): ...") |
-| `BF_EDITOR_SAVE=<s>[,<name>][;...]` | the map saved to a map file (#188, "Saving and loading a map" above), as the level tool's Save button does: under that name, else the map's own (the one it was loaded under or last saved as), else `<level> <n>`. In edit mode and in play (the camera is saved in edit mode only). A test run saves only into `BF_MAPS_DIR`; without it: "Map not saved: no maps folder ..." |
-| `BF_EDITOR_LOAD=<s>,<name or path>[;...]` | a map file loaded (#188), as a saved map's row and the Load button do: a saved map by its name (any case), else a file at that path, else `<name>.json` in the folder; its level switched to, then what it holds made. In edit mode and in play |
+| `BF_EDITOR_SAVE=<s>[,<name>][;...]` | the map saved to a map file (#188, "Saving and loading a map" above): under that name (as the level tool's Save as button does with the name typed), else as Ctrl+S does, under the map's own (the one it was loaded under or last saved as), else `<level> <n>`; over another map's file (or a file that isn't a map file) only once its question is answered yes: `BF_TEST_KEYS=<s>,y` (or `n`) answers it as the keyboard does, and with the level tool open `BF_EDITOR_OPTION=<s>,0` (or `1`) as its buttons do. In edit mode and in play (the camera is saved in edit mode only). A run that leaves the player's folders alone (every hooked run) saves only into `BF_MAPS_DIR`; without it: "Map not saved: no maps folder ..." |
+| `BF_EDITOR_LOAD=<s>,<name or path>[;...]` | a map file loaded (#188), as a saved map's row and the Load button do: a saved map by its name (as it is, else any case), else a file at that path, else `<name>.json` in the folder; its level switched to, then what it holds made. In edit mode and in play |
 | `BF_TEST_MAP_FILE=<path>` | the session starts on the map file's level and loads it (#188; `BF_MAP` is passed over, with a line). One that can't be loaded is reported (the console at once, the status bar as the map starts) and the map is `BF_MAP`'s, or the test map |
-| `BF_MAPS_DIR=<folder>` | the maps folder (#188) in place of the player's (`%APPDATA%\BruteForceReloaded\maps`), in any run; made by the first save. A test run without it has none: nothing listed, nothing saved |
+| `BF_MAPS_DIR=<folder>` | the maps folder (#188) in place of the player's (`%APPDATA%\BruteForceReloaded\maps`), in any run; made by the first save. A run that leaves the player's folders alone (play_settings.rs `private_run`: a test run, a `BF_EDITOR_*` hook, or `BF_SETTINGS` set, `none` too) has none without it: nothing listed, nothing saved |
 | `BF_THUMB_DIR=<folder>` (`none`) | the thumbnails' disk cache in that folder (its `v1-<stamp>` folder made in it), in any run; `none`: no disk cache. Unset, a test run (`BF_SETTINGS` set counts) has none and any other run the user's (`%LOCALAPPDATA%\BruteForceReloaded\thumbs`) |
 | `BF_THUMB_LOG=1` | the thumbnails' work: the cache's folder, each model built (how long from the request, how much of it the main thread's, prepared and imported, and a worker's, how many meshes and points), each picture rendered (in how many frames), read back (how many frames after, and whether blank) or loaded from the cache (or its mark of nothing to draw), each scenery archive read, held and let go, the icons drawn, and any frame whose thumbnail work took over 4 ms (how long, how many jobs it started, how long the whole frame took, and the run's worst frame with how many were over 4 ms and over 8) |
 | `BF_THUMB_FAIL=<archive>[,<archive>...]` | those scenery archives' reads fail (any case), to try a piece whose archive can't be read: its rows show the cross, and a `BF_EDITOR_THUMBS` dump still ends |
@@ -2615,20 +2669,29 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     placed things made";
   * **files it can't load**: one with a member's name out of quotes at line 71 (`BF_TEST_MAP_FILE`): "Map file
     corrupt.json not loaded: it isn't JSON at line 71, column 4: an object's member needs..." on the status bar, the
-    path on the console, the test map as without it; one of things it doesn't know (version 2, an object `rocket`,
-    a kind `lamp`, pickup h_00000001, NPC type h_00000003, scenery piece sdm_e34:h_00000002, an NPC's placement
-    h_00000004 and gun h_00000005, a deleted level object 3 (the flat map has none), paint e34 h_00000006, a pool of sdm_e13
-    h_00000007): "Loaded map "unknown things": 11 problems (on the console)", a line each (the version's note; placed
-    things 20 to 24 by their numbers; the NPC's placement and gun left off it; the level object; the paint kept; the
-    pool left out), the 9 it could make made, no crash. The stale paint key is the `Painter::unknown` case #194's
-    review could only check by reading;
+    path on the console, the test map as without it; one of version 2: "not loaded: it's version 2, newer than this
+    demo's 1" (the review's build; the first loaded it with a note). One of things it doesn't know or can't read, of
+    version 1 (an object `rocket`, a kind `lamp`, pickup h_00000001, NPC type h_00000003, scenery pieces
+    sdm_e34:h_00000002 and nosuchlevel:h_f455bbb6, an NPC's placement h_00000004 and gun h_00000005, grenade type
+    h_00000006, a team of 300, a number and an NPC number used twice, a number 0 and two with none, places of two
+    numbers, a `fight` that isn't true or false, a type that isn't a hash, a deleted level object 3 (the flat map has
+    none) and one turned by a quaternion that isn't a turn, paint e34 h_00000006, a pool of sdm_e13 h_00000007 and one
+    -1 m a side, the sky "nosuchsky", the music "bank:nosuchbank", squad type h_00000009 and gun h_0000000a; the
+    review's build): `Loaded map "unknown things": 28 problems (on the console)` (frame 10), a line each, the sky's,
+    the music's and the squad slot's among them, the pool by its own place in the list ("pool 3: it's -1.00 x -1.00 m
+    (0.5 to 192 m a side) (left out)"), "22 of its entries and sections this demo didn't load are kept with the map",
+    the 2 things it could make made, no crash. The stale paint key is the `Painter::unknown` case #194's review could
+    only check by reading;
   * **two sessions from the front end** (`BF_MENU_PRESS="a@0.5;down@1.0;down@1.5;a@2.5;a@19" BF_TEST_BACK=110
     BF_EDITOR_SAVE=1.0 BF_MENU_FRAMES=900`): EDITOR, a save with no name ("test map 1"), back to the main menu,
     EDITOR again, the same hook: "test map 2". The new session counts its maps from 1 again, so the build before
     `forget` (the maps' state cleared as the front end opens) would have kept the first session's name and
     saved over "test map 1" (read in the code, not run);
-  * **a test run without `BF_MAPS_DIR`** (`--edit BF_EDITOR_SAVE="0.5,should not save"`): "Map not saved: no maps
-    folder: a test run saves only into BF_MAPS_DIR", and the player's folder untouched (`settings.toml` alone in it);
+  * **a test run without `BF_MAPS_DIR`** (`--edit BF_EDITOR_SAVE="0.5,should not save"`, the review's build): "map
+    files: no maps folder: BF_CAPTURE is set, so the player's is left alone (BF_MAPS_DIR names one)", "Map not saved:
+    no maps folder: this run saves only into BF_MAPS_DIR", and the player's folder untouched (`settings.toml` alone in
+    it, its time as before). `BF_SETTINGS=none` alone (no capture or hook) is the same rule, checked by
+    `the_folder_rule` and `the_private_runs`, not run (it opens a window with focus);
   * **no change without a map file**, against main's 5682563 build (`bf_play_5682563.exe`): the flat floor's recipe
     above without the save, with `BF_EDITOR_EDIT="5.0,select,placed:1;5.2,move,1,0;5.4,turn,30"` (120 frames): the
     build before the help's new line differed in 11 frames, in the status bar's "Sculpted: 84 frames" against "83
@@ -2636,9 +2699,51 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     noise (it counts the app's frames from the stroke's start, the warm-up's among them), not the change. The final
     build: 77 frames differ, all in the help (x 18-244, y 385-462: its new line "Ctrl+S: save the map (L: load one)"
     and the three under it, one lower; the other 43 show the Select panel). `--test BF_TEST_GOTO=0,0,0,20
-    BF_TEST_FIRE=hip` (90 frames) and `BF_MAP=sdm_e34 BF_TEST_GOTO=14.7,84,14.7,112 BF_TEST_FIRE=hip` (120): 0 differ;
-  * `cargo test`: 177 in the library and 1089 in the bin; new: json.rs's (`floats_read_back_to_the_bit`,
-    `values_round_trip`, `the_layout`, `broken_texts_are_errors`, `number_readers`) and play_editor_maps.rs's
-    (`a_map_round_trips`: every section, to the bit; `what_it_doesnt_know_is_passed_over`,
-    `unknown_kinds_are_reported_and_skipped`, `broken_files_are_refused`, `a_bad_ground_is_left_out`,
-    `names_make_file_names`, `the_listing_peeks`, `save_names`). `cargo build --bins`: no errors or warnings.
+    BF_TEST_FIRE=hip` (90 frames) and `BF_MAP=sdm_e34 BF_TEST_GOTO=14.7,84,14.7,112 BF_TEST_FIRE=hip` (120): 0 differ.
+    The review's build against main's 405e5c7 (`bf_play_405e5c7.exe`): the same 77 frames in the help, frames 14-24
+    in the sculpt count too ("84 frames" against "83"), and 0 differ in the other two;
+  * **the review's round** (the slot-3 build, after main's 405e5c7 was merged): the flat floor's recipe saved the same
+    file to the byte as the first build, and its load gave the same frames 69-181 (0 differ against the hooks' run);
+    the level's recipe the same frames 76-134. The tester's e34 file (4 placed, 2 level objects moved and 2 deleted)
+    loaded by `BF_TEST_MAP_FILE` and by `BF_EDITOR_LOAD`: "4 of 4 placed things made", and on the status bar "Loading
+    map" (frame 16), "Music off" (17), "Sky: sdm_e40" (21), then `Loaded map "e34 t188"` from frame 22 to 81 (the
+    first build's was replaced by the sky's after 3 frames). The tester's file of numbers 4294967295 and 4294967294
+    (`BF_TEST_MAP_FILE`, then `BF_TEST_PLACE` and `BF_TEST_NPC` and `BF_EDITOR_SAVE`): both skipped, "its number
+    4294967295 is over 1000000", "2 of its entries ... are kept"; the next things placed numbered 1 and 2 (NPC 1),
+    no crash (the first build's count overflowed); saved again, its two entries written back as they were after the
+    map's two. The flat file loaded with a medkit and an NPC placed by hooks at 0 s (`BF_TEST_PLACE="0,medkit
+    h_f5123ace,5,5,0" BF_TEST_NPC="0,hawk,enemy,dummy,6,8"`, 100 frames): before, the hooks' were things 1 and 2 (NPC
+    1) and the file's things 1 and 2 were listed in their places (the hooks' left on the map unlisted, two NPCs
+    numbered 1); now "map file: placed thing 1 is made as 9: a thing on the map has its number", "placed thing 9's NPC
+    1 is spawned as NPC 3", "placed thing 2 is made as 10", "8 of 8 placed things made", the bar "10 placed: 1
+    scenery, 6 objects, 3 NPCs" (frame 80), and a save after it 10 things of different numbers and NPC numbers;
+  * **the question before replacing another map** (the product owner's call, the same build; a fresh folder):
+    `--edit BF_TEST_PLACE="0,supply crate,0,4,0" BF_EDITOR_SAVE="0.5,castle;1.5,Castle;3.0,Castle"
+    BF_TEST_KEYS="2.5,n;4.0,y"` (160 frames): the status bar `Saved map "castle"` (frame 15), `Replace the saved map
+    "castle"? Y/N` (30), `Map not saved: the saved map "castle" kept` (40), the question again (55), `Saved map
+    "Castle" in place of the saved map "castle"` (64); the file then holds "Castle"; no tool opened on N or Y (frames
+    36 and 44, 59 and 67 differ only in the objects animating far off). The level tool (`BF_EDITOR_TOOL="0.3,level"
+    BF_EDITOR_SEARCH="0.6,castle" BF_EDITOR_OPTION="1.0,1;1.6,1;2.2,1;3.0,0"`, 75 frames): Save as "castle" asked,
+    the note `Replace the saved map "Castle"? Y/N` over the buttons `Replace it (Y)` and `Don't save (N)` (frame
+    20), the second button "not saved: the answer was no", asked again, the first "saved "castle" ... in place of
+    the saved map "Castle"". Ctrl+S (`BF_TEST_KEYS="1.0,ctrl;1.0,s"`) on `castle.json` loaded, and on a map file of
+    no name (`plain.json`) loaded: saved over each with no question. In play (`--test BF_EDITOR_SAVE="0.5,Castle"
+    BF_TEST_KEYS="1.5,y"`, 60 frames): the question on the HUD's message line (frame 15), the save after Y (26), no
+    sky menu. The flat floor's recipe saved over its own file without a question, the same file to the byte;
+  * `cargo test`: 179 in the library and 1113 in the bin; new: json.rs's (`floats_read_back_to_the_bit`,
+    `values_round_trip`, `the_layout`, `broken_texts_are_errors`: `"\é"` among them, a panic in the first build;
+    `number_readers`, `a_member_changes_in_place`) and play_editor_maps.rs's (`a_map_round_trips`: every section, to
+    the bit; `what_it_doesnt_know_is_passed_over`, `unknown_kinds_are_reported_and_skipped`, `broken_files_are_refused`,
+    `a_bad_ground_is_left_out`, `pools_are_named_by_their_place`, `numbers_past_the_cap_are_refused` (the tester's
+    file), `taken_numbers_are_given_new_ones`, `far_places_are_brought_in`, `long_lists_are_cut`,
+    `what_isnt_loaded_is_kept`, `names_are_cleaned`, `the_folder_rule`, `the_listing_takes_any_file`,
+    `names_make_file_names`, `saves_ask_before_replacing`: case, `a/b`, `a\b`, `a_b`, `.` and `_`, names alike in
+    their first 60 characters, a file of no name by its stem in the folder's case, a file that isn't a map file,
+    the question's words; `the_listing_peeks`, `save_names`) and play_settings.rs's `the_private_runs`. `cargo
+    build --bins`: no errors or warnings.
+* **Not done** (#188): the scenery pieces of a load are read on threads, which have no `BF_DETERMINISTIC` path that
+  makes them in line, so a piece can come a few frames into a capture (once in two runs of the flat file); an NPC's
+  level placement or gun that a load leaves off it isn't kept, nor are a loaded entry's members this demo doesn't
+  read, nor a paint layer left out for its zone (the pool of one is). `MAX_REACH` (10 km) is a bound picked well
+  past the largest level, not a number from the game. A save's question has no sound of its own, and Esc doesn't
+  answer it (in play Esc opens the pause menu before the question could take it).

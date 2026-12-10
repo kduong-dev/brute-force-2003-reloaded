@@ -1,6 +1,7 @@
-//! Saving and loading a map (#188): the demo's own map file, JSON, in a `maps` folder of the
-//! player's, which the map editor's level tool lists and loads. Not a game format: the game has no
-//! editor and no map files of its own; its levels are its archives (out of scope).
+//! Saving and loading a map (#188): the demo's own map file, JSON (src/json.rs, the crate's own reader
+//! and writer), in a `maps` folder of the player's, which the map editor's level tool lists and loads.
+//! Not a game format: the game has no editor and no map files of its own; its levels are its archives
+//! (out of scope).
 //!
 //!  - **What a map file holds** (`MapFile`; the format is in viewer/docs/editor.md, "Saving and
 //!    loading a map"): the level it's made on; what the tools placed (play_editor.rs `Placements`:
@@ -11,34 +12,54 @@
 //!    (play_testworld.rs `World::picked`); the squad's slots and their guns (play_testsquad.rs `Roster`,
 //!    play_gun_choice.rs `Guns::squad`); and the edit camera. Lights (#189), the editor's scripting
 //!    (#532) and tunnel pieces (#652) are later tickets': each a section of its own.
-//!  - **Versioned and open**: `format` says it's a map file, `version` which (VERSION). A reader passes
-//!    over the members and the sections it doesn't know, so a file of a later version is read for what
-//!    this demo knows of it (with a note), and an entry it can't make (a kind it doesn't know, a type the
-//!    loaded data hasn't) is reported and skipped: never a crash. A file that isn't JSON, or isn't a map
-//!    file, is refused whole and says why (the line and column, json.rs).
+//!  - **Versioned and open**: `format` says it's a map file, `version` which (VERSION). A later ticket
+//!    that adds a section leaves the version; one that changes what a member means raises it, and this
+//!    demo refuses a file of a later version, saying so (#188's review). A reader passes over the
+//!    members, the sections and the entries it doesn't know or can't make (a kind it doesn't know, one it
+//!    can't read, a type the loaded data hasn't), reporting each entry, and keeps them (`Kept`): a save
+//!    of the map writes them back as they were, so an older demo doesn't drop a later one's lights (#189).
+//!    Never a crash: a file that isn't JSON, or isn't a map file, is refused whole and says why (the line
+//!    and column, json.rs).
+//!  - **Held to what the editor makes** (#188's review): MAX_FILE_BYTES at most; MAX_PLACED placed
+//!    things and MAX_LEVEL_EDITS level objects' changes loaded (the rest kept); numbers up to MAX_ID;
+//!    places within MAX_REACH of the map's middle (one past it is put at its edge); a ground and pools
+//!    the editor could have made (play_editor_ground.rs and play_editor_pools.rs `check`), whose paint
+//!    and liquids are of the level list's levels (a zone names an archive to read: one that isn't a
+//!    level could name a file anywhere, `load_start`); a name without control characters (`clean_name`).
 //!  - **Where** (`folder`): BF_MAPS_DIR, else `maps` beside the settings file (play_settings.rs
-//!    `user_folder`: %APPDATA%\BruteForceReloaded\maps on Windows). A test run (play_settings.rs
-//!    `test_run`, or a BF_EDITOR_* hook) without BF_MAPS_DIR has none: it lists nothing and saves
-//!    nothing, so an agent's run never writes into the player's folder, as it never touches the
-//!    player's settings (#506). A map is `<name>.json` (`file_name`).
-//!  - **Saving** (Ctrl+S in edit mode, the level tool's Save button, BF_EDITOR_SAVE): the map as it's
-//!    made, under the name typed in the level tool's search box (the tool open), else the map's own (the
-//!    file it was loaded from or last saved to), else `<level> <n>` (`MapFiles::save_name`). What play
+//!    `user_folder`: %APPDATA%\BruteForceReloaded\maps on Windows). A run that leaves the player's
+//!    folders alone (play_settings.rs `private_run`: a test run, a BF_EDITOR_* hook, BF_SETTINGS set)
+//!    has none without BF_MAPS_DIR: it lists nothing and saves nothing, so an agent's run never writes
+//!    into the player's folder, as it never touches the player's settings (#506). A map is `<name>.json`
+//!    (`file_name`).
+//!  - **Saving** (Ctrl+S in edit mode, the level tool's Save as button, BF_EDITOR_SAVE): the map as it's
+//!    made. Ctrl+S saves under the map's own name (the file it was loaded from or last saved to), else
+//!    `<level> <n>` (`MapFiles::save_name`); the Save as button under the name typed in the level tool's
+//!    search box, else as Ctrl+S (#188's review). A file of its name that holds another map (two names
+//!    can make one file name: case, `a/b` and `a_b`, the first MAX_STEM characters) or another file is
+//!    asked about first: "Replace the saved map "castle"? Y/N" on the status bar and in the level tool,
+//!    a plain Y (or its first button) writes over it, N (or its second) saves nothing (`Replace`,
+//!    `answer_keys`: #188's review, the product owner's call). The map's own file never asks. What play
 //!    did to the placed things (taken, dead) isn't the map's: each is saved where it was put.
 //!  - **Loading** (a saved map picked in the level tool, BF_EDITOR_LOAD, BF_TEST_MAP_FILE at the start):
 //!    the file is read whole and checked (`MapFile::from_json`), its level switched to (play_testworld.rs
 //!    `Hook::Level`, the level tool's own switch; at the start the session's map is the file's level),
-//!    then on its map, a frame at a time (`Stage`): the ground and the pools put in place, the camera,
-//!    and the sky, the music and the squad's slots asked of their hooks, its guns given; the frame after,
-//!    with the ground in the arena, the placed things asked of their tools as the selection's undo asks
-//!    (`Asks::remake`, each under its own number, an NPC under its own NPC number) and the level's objects
-//!    moved and deleted (play_editor_select.rs `load_edits`); then, once they're made and the lists are
-//!    in, what couldn't be made (a piece, a pool's liquid or a paint's texture the lists haven't) is
-//!    reported, on the status bar and line by line on the console. Nothing loaded is a step of the
-//!    undo: the loaded map is where it starts.
+//!    then on its map, a frame at a time (`Stage`): its numbers kept for its things (`keep_numbers`: one a
+//!    thing on the map has already, a hook's at the map's first frame, is given a new one), the ground and
+//!    the pools put in place, the camera, and the sky, the music and the squad's slots asked of their
+//!    hooks, its guns given; the frame after, with the ground in the arena, the placed things asked of
+//!    their tools as the selection's undo asks (`Asks::remake`, each under its number, an NPC under its
+//!    NPC number) and the level's objects
+//!    moved and deleted (play_editor_select.rs `load_edits`); then, once they're made (or a tool gave up
+//!    on them), the lists are in and the sky and the music it asked for are up, what couldn't be made (a
+//!    piece, a pool's liquid or a paint's texture the lists haven't) is reported, on the status bar and
+//!    line by line on the console. Nothing loaded is a step of the undo: the loaded map is where it
+//!    starts.
 //!
 //! Test hooks: BF_EDITOR_SAVE=<s>[,<name>] and BF_EDITOR_LOAD=<s>,<name or path> (play_testtools.rs
-//! `Script`), BF_TEST_MAP_FILE=<path> (`start_file`) and BF_MAPS_DIR=<folder> (`folder`).
+//! `Script`), BF_TEST_MAP_FILE=<path> (`start_file`) and BF_MAPS_DIR=<folder> (`folder`); a save's
+//! question is answered by BF_TEST_KEYS=<s>,y (or n), as the keyboard answers it (`answer_keys`), or by
+//! BF_EDITOR_OPTION=<s>,0 (or 1) with the level tool open.
 
 use std::collections::BTreeSet;
 use std::io::Read;
@@ -58,21 +79,53 @@ use super::editor_paint::Painter;
 use super::editor_pools::{LiquidKey, Pool, Pourer};
 use super::editor_select::{Asks, LevelEdit, LevelEdits, Remake, Selection};
 use super::gun_choice::{gun_usable, Guns, Holder};
+use super::settings::Env;
 use super::testtools::{object_label, Catalogue, FreeCam, Hook, Kind, Panel, Script, Session, Tools, MESSAGE_TIME};
 
 /// What a map file's `format` member says: the demo's.
 pub(super) const FORMAT: &str = "bf_play map";
 /// The map file's version: 1, #188's. A later ticket that adds a section an older demo can pass over
-/// leaves it; one that changes what a member means raises it.
+/// (and keeps, `Kept`) leaves it; one that changes what a member means raises it, and an older demo
+/// refuses that file (`MapFile::from_json`, #188's review).
 pub(super) const VERSION: u32 = 1;
 /// The level menu's group of the saved maps, after the levels (play_testworld.rs).
 pub(super) const SAVED_GROUP: &str = "saved maps";
-/// The longest map name (characters), the file's name being made from it. The demo's.
-const MAX_NAME: usize = 60;
+/// The top-level members this demo reads (`MapFile::from_json`); any other is kept (`Kept::members`).
+const MEMBERS: [&str; 12] = ["format", "version", "name", "level", "camera", "sky", "music", "squad", "placed", "level_objects", "ground", "pools"];
+/// The longest map name (characters): a longer one is cut where it's typed, named by a hook or read
+/// (`clean_name`); a line of the status bar cuts it shorter where it must (play_editor_screen.rs
+/// `fit`). The demo's.
+const MAX_NAME: usize = 200;
+/// How many of a name's characters its file name keeps (`file_name`): names alike that far make one file
+/// name, and a save asks before one replaces the other (`target`). The demo's.
+const MAX_STEM: usize = 60;
 /// The most bytes a map file may have (it's read whole before it's parsed): the biggest ground, 256
 /// cells a side with 8 layers of paint (play_editor_ground.rs MAX_CELLS, MAX_LAYERS), is about 6 MB of
-/// text. The demo's.
-const MAX_FILE_BYTES: u64 = 64 << 20;
+/// text, and MAX_PLACED things and MAX_LEVEL_EDITS changes about 3 MB more. The demo's (64 MB before
+/// #188's review).
+const MAX_FILE_BYTES: u64 = 16 << 20;
+/// The highest number a file's placed thing (its `id`) and NPC (its `number`) may have: one over it is
+/// skipped (and kept). An id near u32::MAX was loaded, and the next thing placed overflowed the count
+/// (#188's review). The editor numbers from 1, one more a thing, so its own files are far below. The
+/// demo's.
+const MAX_ID: u32 = 1_000_000;
+/// The most entries of a file's list of placed things that are read (the rest skipped and kept): the
+/// tester's file of 1000 crates loads (#188's review). The demo's.
+const MAX_PLACED: usize = 4096;
+/// The most entries of a file's list of level objects' changes that are read (the rest skipped and
+/// kept): a level has a few thousand objects (e05: 2579, viewer/docs/editor.md). The demo's.
+const MAX_LEVEL_EDITS: usize = 10_000;
+/// How far from the map's middle (m, along x, y and z) a file's place may be: one past it is put at its
+/// edge, saying so (#188's review: places of 3e38 m were loaded). Well past the test map's floor
+/// (play.rs FLOOR_SIZE, 200 m) and, a guess, any level's ground; an f32 there still holds a millimetre.
+/// The demo's.
+const MAX_REACH: f32 = 10_000.0;
+/// The most lines of a load's problems the console gets (then how many more): a file of thousands of
+/// bad entries isn't printed whole (#188's review). The demo's.
+const MAX_PROBLEM_LINES: usize = 50;
+/// The most characters of another map's name a save's question shows (`Replace::question`, then `...`):
+/// the status bar's line holds the question's words and about this much more. The demo's.
+const MAX_ASKED: usize = 40;
 /// How much of a file the folder's listing reads for its name and level (bytes): the writer puts them
 /// first. The demo's.
 const PEEK_BYTES: u64 = 4096;
@@ -90,7 +143,7 @@ const RESERVED: [&str; 4] = ["CON", "PRN", "AUX", "NUL"];
 /// A map file's contents (see the module's notes), as read or to be written: the version it was
 /// written as, its name, the level, the edit camera, the sky and music picked (their hooks' words:
 /// play_testworld.rs `World::picked`; None, the map's own), the squad, what the tools placed, the
-/// level's objects changed, the ground and the pools.
+/// level's objects changed, the ground and the pools; and what this demo didn't load of it (`Kept`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct MapFile {
     pub(super) version: u32,
@@ -104,6 +157,32 @@ pub(super) struct MapFile {
     pub(super) level_objects: Vec<LevelEdit>,
     pub(super) ground: Option<Shape>,
     pub(super) pools: Vec<Pool>,
+    pub(super) kept: Kept,
+}
+
+/// What a map file holds that this demo didn't load, kept to be written back as it was by a save of
+/// the map (#188's review: an older demo mustn't drop a later ticket's section, #189's lights, nor what
+/// it couldn't make on this data): the top-level members it doesn't know, in the file's order; the
+/// entries of its lists it skipped (one it couldn't read; one it couldn't make: a type the loaded data
+/// hasn't, a piece whose archive couldn't be loaded, a level object that isn't there; one past a list's
+/// cap; a pool of a liquid the list hasn't); and its ground, if that was left out (written back while
+/// the map has none of its own). A skipped entry is written back from what was read of it (`Value`s
+/// keep their numbers' text, json.rs); one the load read whole and couldn't make, from its reading
+/// (`placement_json`): members of an entry this demo doesn't know aren't kept.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Kept {
+    pub(super) members: Vec<(String, Value)>,
+    pub(super) placed: Vec<Value>,
+    pub(super) level_objects: Vec<Value>,
+    pub(super) ground: Option<Value>,
+    pub(super) pools: Vec<Value>,
+}
+
+impl Kept {
+    /// How many entries and sections it holds.
+    fn len(&self) -> usize {
+        self.members.len() + self.placed.len() + self.level_objects.len() + self.ground.is_some() as usize + self.pools.len()
+    }
 }
 
 /// The edit camera (play_testtools.rs `FreeCam`): where it is, its turn and its pitch (rad).
@@ -305,11 +384,59 @@ fn rows_at(v: &Value, key: &str, side: usize) -> Result<Vec<f32>, String> {
     Ok(out)
 }
 
+/// Member `key` as a number from 1 to MAX_ID (a placed thing's `id`, an NPC's `number`: `what`), or why
+/// not (#188's review: an id near u32::MAX overflowed the next placement's count).
+fn id_at(v: &Value, key: &str, what: &str) -> Result<u32, String> {
+    match v.get(key) {
+        None => Err(format!("no {what}")),
+        Some(Value::Number(t)) if t.bytes().all(|b| b.is_ascii_digit()) => match t.parse::<u32>() {
+            Ok(0) => Err(format!("its {what} is 0 (they're from 1)")),
+            Ok(n) if n <= MAX_ID => Ok(n),
+            _ => Err(format!("its {what} {t} is over {MAX_ID}")),
+        },
+        Some(_) => Err(format!("its {what} isn't a whole number")),
+    }
+}
+
+/// The entries of list `key` of the file (`what` in a problem's words): none if it's missing or null;
+/// one that isn't a list is reported and left out.
+fn list_at<'a>(top: &'a Value, key: &str, what: &str, problems: &mut Vec<String>) -> &'a [Value] {
+    match top.get(key) {
+        None | Some(Value::Null) => &[],
+        Some(v) => v.items().unwrap_or_else(|| {
+            problems.push(format!("the {what}: not a list (left out)"));
+            &[]
+        }),
+    }
+}
+
+/// `at` brought within MAX_REACH of the map's middle along each axis, if it's past it (#188's review:
+/// places of 3e38 m were loaded); None if it's within.
+fn beyond_reach(at: Vec3) -> Option<Vec3> {
+    let near = at.clamp(Vec3::splat(-MAX_REACH), Vec3::splat(MAX_REACH));
+    (near != at).then_some(near)
+}
+
+/// What a problem says of a place brought within MAX_REACH (`beyond_reach`).
+fn reach_note(it: &str) -> String {
+    format!("{it}: its place is past {MAX_REACH} m from the map's middle (put at that edge)")
+}
+
+/// A map's name as it's kept: each control character (a line break, a tab ...) a space, trimmed, and
+/// MAX_NAME characters at most (#188's review: a name with a line break showed on the status bar
+/// without its closing quote). Where a name comes in: typed, a hook's, a file's.
+pub(super) fn clean_name(name: &str) -> String {
+    let spaced: String = name.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let cut: String = spaced.trim().chars().take(MAX_NAME).collect();
+    cut.trim_end().to_string()
+}
+
 impl MapFile {
     /// The file's text (the module's notes; the format in viewer/docs/editor.md, "Saving and loading a
     /// map"): `format`, `version`, `name` and `level` first (the folder's listing reads them, `peek`),
     /// then the camera, the sky, the music, the squad, the placed things, the level's objects, the
-    /// ground and the pools.
+    /// ground and the pools, each list's kept entries after its own (`Kept`), the kept ground where there
+    /// is none, and last the members this demo doesn't know, as they were.
     pub(super) fn to_json(&self) -> String {
         let mut top: Vec<(&str, Value)> = vec![
             ("format", Value::text(FORMAT)),
@@ -330,152 +457,229 @@ impl MapFile {
             let keys = |k: &[Option<u32>; SQUAD]| Value::Array(k.iter().map(|k| k.map_or(Value::Null, hash)).collect());
             top.push(("squad", Value::object(vec![("types", keys(&s.types)), ("guns", keys(&s.guns))])));
         }
-        top.push(("placed", Value::Array(self.placed.iter().map(placement_json).collect())));
-        top.push(("level_objects", Value::Array(self.level_objects.iter().map(|e| {
-            let mut m = vec![("index", Value::uint(e.index as u64)), ("type", hash(e.kind)), ("name", hash(e.name))];
-            match e.pose {
-                Some((at, turn)) => {
-                    m.push(("at", vec3(at)));
-                    m.push(("rotation", Value::Array(turn.to_array().iter().map(|&x| Value::f32(x)).collect())));
-                }
-                None => m.push(("deleted", Value::Bool(true))),
-            }
-            Value::object(m)
-        }).collect())));
-        if let Some(g) = &self.ground {
-            let side = g.grid.side();
-            top.push(("ground", Value::object(vec![
-                ("origin", vec2(g.grid.origin)),
-                ("spacing", Value::f32(g.grid.spacing)),
-                ("cells", Value::uint(g.grid.cells as u64)),
-                ("heights", rows(&g.heights, side)),
-                ("paint", Value::Array(g.paint.iter().map(|l| Value::object(vec![
-                    ("level", Value::text(l.key.zone.clone())),
-                    ("material", hash(l.key.material)),
-                    ("weights", rows(&l.weights, side)),
-                ])).collect())),
-            ])));
+        let kept = &self.kept;
+        top.push(("placed", Value::Array(self.placed.iter().map(placement_json).chain(kept.placed.iter().cloned()).collect())));
+        top.push(("level_objects", Value::Array(self.level_objects.iter().map(level_edit_json).chain(kept.level_objects.iter().cloned()).collect())));
+        if let Some(g) = self.ground.as_ref().map(ground_json).or_else(|| kept.ground.clone()) {
+            top.push(("ground", g));
         }
-        top.push(("pools", Value::Array(self.pools.iter().map(|p| Value::object(vec![
-            ("level", Value::text(p.key.zone.clone())),
-            ("liquid", hash(p.key.name)),
-            ("lo", vec2(p.lo)),
-            ("hi", vec2(p.hi)),
-            ("round", Value::Bool(p.round)),
-            ("surface", Value::f32(p.surface)),
-            ("depth", Value::f32(p.depth)),
-        ])).collect())));
-        json::write(&Value::object(top))
+        top.push(("pools", Value::Array(self.pools.iter().map(pool_json).chain(kept.pools.iter().cloned()).collect())));
+        let mut members: Vec<(String, Value)> = top.into_iter().map(|(k, v)| (k.to_string(), v)).collect();
+        members.extend(kept.members.iter().cloned());
+        json::write(&Value::Object(members))
     }
 
-    /// A map file read from its text, and what in it was passed over and why (a later version's note,
-    /// each entry it couldn't read, a ground or a pool the editor couldn't have made: play_editor_ground.rs
-    /// and play_editor_pools.rs `check`). Err: not a map file at all (not JSON, another `format`, no
-    /// level), and why.
+    /// A map file read from its text, and what in it was passed over and why (each entry it couldn't
+    /// read, a ground or a pool the editor couldn't have made: play_editor_ground.rs and
+    /// play_editor_pools.rs `check`; a place brought within MAX_REACH), with what it didn't load kept
+    /// (`Kept`). Err: not a map file at all (not JSON, another `format`, no level), or one of a later
+    /// version, and why.
     pub(super) fn from_json(text: &str) -> Result<(MapFile, Vec<String>), String> {
         // (where first: the status bar cuts a long reason short)
         let top = json::parse(text).map_err(|e| format!("it isn't JSON at line {}, column {}: {}", e.line, e.column, e.what))?;
-        if top.members().is_none() {
+        let Some(members) = top.members() else {
             return Err("it isn't a map file: not a JSON object".into());
-        }
+        };
         match top.get("format").and_then(Value::as_str) {
             Some(FORMAT) => {}
             Some(other) => return Err(format!("it isn't a map file: its format is \"{other}\", not \"{FORMAT}\"")),
             None => return Err(format!("it isn't a map file: no \"format\": \"{FORMAT}\"")),
         }
-        let mut problems = vec![];
-        let version = top.get("version").and_then(Value::as_u32).unwrap_or(0);
-        if version > VERSION {
-            problems.push(format!("it's version {version}, newer than this demo's {VERSION}: what this demo doesn't know of it is passed over"));
-        }
+        // (a later version means something this demo would read wrongly: refused, #188's review)
+        let version = match top.get("version") {
+            None | Some(Value::Null) => 0,
+            Some(Value::Number(t)) if t.bytes().all(|b| b.is_ascii_digit()) => match t.parse::<u32>() {
+                Ok(v) if v <= VERSION => v,
+                _ => return Err(format!("it's version {t}, newer than this demo's {VERSION}")),
+            },
+            Some(_) => return Err("its version isn't a whole number".into()),
+        };
         let level = top.get("level").and_then(Value::as_str).map(str::trim).filter(|l| !l.is_empty())
             .ok_or("it names no level")?.to_ascii_lowercase();
-        let name = top.get("name").and_then(Value::as_str).unwrap_or("").to_string();
+        let name = clean_name(top.get("name").and_then(Value::as_str).unwrap_or(""));
         let mut file = MapFile { version, name, level, ..default() };
-        // (each section on its own: one that can't be read is left out, the rest is still loaded)
-        let mut section = |what: &str, r: Result<(), String>| {
-            if let Err(why) = r {
-                problems.push(format!("the {what}: {why} (left out)"));
+        let mut problems = vec![];
+        // (the members it doesn't know: a later ticket's sections, kept as they are)
+        file.kept.members = members.iter().filter(|(k, _)| !MEMBERS.contains(&k.as_str())).cloned().collect();
+        if let Some(c) = top.get("camera").filter(|c| !c.is_null()) {
+            let read = (|| Ok::<_, String>(FileCamera { at: vec3_at(c, "at")?, yaw: number_at(c, "yaw")?, pitch: number_at(c, "pitch")? }))();
+            match read {
+                Ok(mut cam) => {
+                    if let Some(at) = beyond_reach(cam.at) {
+                        problems.push(reach_note("the camera"));
+                        cam.at = at;
+                    }
+                    file.camera = Some(cam);
+                }
+                Err(why) => problems.push(format!("the camera: {why} (left out)")),
             }
-        };
-        if let Some(c) = top.get("camera") {
-            section("camera", (|| {
-                file.camera = Some(FileCamera { at: vec3_at(c, "at")?, yaw: number_at(c, "yaw")?, pitch: number_at(c, "pitch")? });
-                Ok(())
-            })());
         }
         for (key, slot) in [("sky", &mut file.sky), ("music", &mut file.music)] {
             match top.get(key) {
                 None | Some(Value::Null) => {}
                 Some(v) => match v.as_str() {
                     Some(s) => *slot = Some(s.to_string()),
-                    None => section(key, Err("it isn't a string".into())),
+                    None => problems.push(format!("the {key}: it isn't a string (left out)")),
                 },
             }
         }
-        if let Some(s) = top.get("squad") {
-            section("squad", (|| {
-                let keys = |key: &str| -> Result<[Option<u32>; SQUAD], String> {
-                    let items = want(s, key)?.items().filter(|a| a.len() == SQUAD).ok_or_else(|| format!("its {key} isn't {SQUAD} slots"))?;
-                    let mut out = [None; SQUAD];
-                    for (c, v) in items.iter().enumerate() {
-                        out[c] = match v {
-                            Value::Null => None,
-                            v => Some(hash_of(v).ok_or_else(|| format!("its {key}' slot {c} isn't a hash or null"))?),
-                        };
-                    }
-                    Ok(out)
-                };
-                file.squad = Some(FileSquad { types: keys("types")?, guns: keys("guns")? });
-                Ok(())
-            })());
+        if let Some(s) = top.get("squad").filter(|s| !s.is_null()) {
+            let keys = |key: &str| -> Result<[Option<u32>; SQUAD], String> {
+                let items = want(s, key)?.items().filter(|a| a.len() == SQUAD).ok_or_else(|| format!("its {key} isn't {SQUAD} slots"))?;
+                let mut out = [None; SQUAD];
+                for (c, v) in items.iter().enumerate() {
+                    out[c] = match v {
+                        Value::Null => None,
+                        v => Some(hash_of(v).ok_or_else(|| format!("its {key}' slot {c} isn't a hash or null"))?),
+                    };
+                }
+                Ok(out)
+            };
+            match keys("types").and_then(|types| Ok(FileSquad { types, guns: keys("guns")? })) {
+                Ok(squad) => file.squad = Some(squad),
+                Err(why) => problems.push(format!("the squad: {why} (left out)")),
+            }
         }
-        let list = |key: &str| top.get(key).and_then(Value::items).unwrap_or(&[]);
         // (an entry is named by its own number when it has one a reader can see, else by its place in
         // the list: "placed thing 20", "placed thing (entry 3)")
         let named = |v: &Value, n: usize, what: &str, key: &str| match v.get(key).and_then(Value::as_u32) {
             Some(i) => format!("{what} {i}"),
             None => format!("{what} (entry {})", n + 1),
         };
+        let placed = list_at(&top, "placed", "placed things", &mut problems);
         let (mut ids, mut numbers) = (BTreeSet::new(), BTreeSet::new());
-        for (n, v) in list("placed").iter().enumerate() {
+        for (n, v) in placed.iter().enumerate() {
+            if n == MAX_PLACED {
+                problems.push(format!("{} placed things past the first {MAX_PLACED} (skipped)", placed.len() - n));
+                file.kept.placed.extend(placed[n..].iter().cloned());
+                break;
+            }
             let it = named(v, n, "placed thing", "id");
-            match read_placement(v) {
-                Ok(p) if !ids.insert(p.id) => problems.push(format!("{it}: its number is used twice (skipped)")),
-                Ok(FilePlacement { thing: FileThing::Npc { number, .. }, .. }) if !numbers.insert(number) => {
-                    problems.push(format!("{it}: NPC number {number} is used twice (skipped)"));
+            let read = read_placement(v).and_then(|p| match p.thing {
+                _ if ids.contains(&p.id) => Err("its number is used twice".to_string()),
+                FileThing::Npc { number, .. } if numbers.contains(&number) => Err(format!("NPC number {number} is used twice")),
+                _ => Ok(p),
+            });
+            match read {
+                Ok(mut p) => {
+                    ids.insert(p.id);
+                    if let FileThing::Npc { number, .. } = p.thing {
+                        numbers.insert(number);
+                    }
+                    if let Some(at) = beyond_reach(p.at) {
+                        problems.push(reach_note(&it));
+                        p.at = at;
+                    }
+                    file.placed.push(p);
                 }
-                Ok(p) => file.placed.push(p),
-                Err(why) => problems.push(format!("{it}: {why} (skipped)")),
+                Err(why) => {
+                    problems.push(format!("{it}: {why} (skipped)"));
+                    file.kept.placed.push(v.clone());
+                }
             }
         }
+        let edits = list_at(&top, "level_objects", "level objects", &mut problems);
         let mut objects = BTreeSet::new();
-        for (n, v) in list("level_objects").iter().enumerate() {
+        for (n, v) in edits.iter().enumerate() {
+            if n == MAX_LEVEL_EDITS {
+                problems.push(format!("{} level objects past the first {MAX_LEVEL_EDITS} (skipped)", edits.len() - n));
+                file.kept.level_objects.extend(edits[n..].iter().cloned());
+                break;
+            }
             let it = named(v, n, "level object", "index");
             match read_level_edit(v) {
-                Ok(e) if !objects.insert(e.index) => problems.push(format!("{it}: it's in the list twice (skipped)")),
-                Ok(e) => file.level_objects.push(e),
-                Err(why) => problems.push(format!("{it}: {why} (skipped)")),
+                Ok(e) if objects.contains(&e.index) => {
+                    problems.push(format!("{it}: it's in the list twice (skipped)"));
+                    file.kept.level_objects.push(v.clone());
+                }
+                Ok(mut e) => {
+                    objects.insert(e.index);
+                    if let Some((at, turn)) = e.pose {
+                        if let Some(near) = beyond_reach(at) {
+                            problems.push(reach_note(&it));
+                            e.pose = Some((near, turn));
+                        }
+                    }
+                    file.level_objects.push(e);
+                }
+                Err(why) => {
+                    problems.push(format!("{it}: {why} (skipped)"));
+                    file.kept.level_objects.push(v.clone());
+                }
             }
         }
         if let Some(g) = top.get("ground").filter(|g| !g.is_null()) {
             match read_ground(g) {
                 Ok(shape) => file.ground = Some(shape),
-                Err(why) => problems.push(format!("the ground: {why} (left out)")),
+                Err(why) => {
+                    problems.push(format!("the ground: {why} (left out)"));
+                    file.kept.ground = Some(g.clone());
+                }
             }
         }
-        for (n, v) in list("pools").iter().enumerate() {
-            let pool = read_pool(v).and_then(|p| super::editor_pools::check(std::slice::from_ref(&p)).map(|_| p));
-            match pool {
-                Ok(_) if file.pools.len() >= super::editor_pools::MAX_POOLS => {
-                    problems.push(format!("pool {}: more than {} pools (left out)", n + 1, super::editor_pools::MAX_POOLS));
-                }
+        let pools = list_at(&top, "pools", "pools", &mut problems);
+        let most = super::editor_pools::MAX_POOLS;
+        for (n, v) in pools.iter().enumerate() {
+            if n == most {
+                problems.push(format!("{} pools past the first {most} (left out)", pools.len() - n));
+                file.kept.pools.extend(pools[n..].iter().cloned());
+                break;
+            }
+            // (each named by its own place in the list: #188's review)
+            match read_pool(v).and_then(|p| super::editor_pools::check(&p).map(|_| p)) {
                 Ok(p) => file.pools.push(p),
-                Err(why) => problems.push(format!("pool {}: {why} (left out)", n + 1)),
+                Err(why) => {
+                    problems.push(format!("pool {}: {why} (left out)", n + 1));
+                    file.kept.pools.push(v.clone());
+                }
             }
         }
         Ok((file, problems))
     }
+}
+
+/// A level object's change as the file writes it: its place in the level, type and name, then where
+/// it was moved (and its turn) or that it was deleted.
+fn level_edit_json(e: &LevelEdit) -> Value {
+    let mut m = vec![("index", Value::uint(e.index as u64)), ("type", hash(e.kind)), ("name", hash(e.name))];
+    match e.pose {
+        Some((at, turn)) => {
+            m.push(("at", vec3(at)));
+            m.push(("rotation", Value::Array(turn.to_array().iter().map(|&x| Value::f32(x)).collect())));
+        }
+        None => m.push(("deleted", Value::Bool(true))),
+    }
+    Value::object(m)
+}
+
+/// The ground as the file writes it: its grid (origin, spacing, cells), its heights by rows and each
+/// layer of paint (its texture's level and material, and its weights by rows).
+fn ground_json(g: &Shape) -> Value {
+    let side = g.grid.side();
+    Value::object(vec![
+        ("origin", vec2(g.grid.origin)),
+        ("spacing", Value::f32(g.grid.spacing)),
+        ("cells", Value::uint(g.grid.cells as u64)),
+        ("heights", rows(&g.heights, side)),
+        ("paint", Value::Array(g.paint.iter().map(|l| Value::object(vec![
+            ("level", Value::text(l.key.zone.clone())),
+            ("material", hash(l.key.material)),
+            ("weights", rows(&l.weights, side)),
+        ])).collect())),
+    ])
+}
+
+/// A pool as the file writes it: its liquid's level and type, its box, its shape, surface and depth.
+fn pool_json(p: &Pool) -> Value {
+    Value::object(vec![
+        ("level", Value::text(p.key.zone.clone())),
+        ("liquid", hash(p.key.name)),
+        ("lo", vec2(p.lo)),
+        ("hi", vec2(p.hi)),
+        ("round", Value::Bool(p.round)),
+        ("surface", Value::f32(p.surface)),
+        ("depth", Value::f32(p.depth)),
+    ])
 }
 
 /// A placed thing as the file writes it: its number and kind, what it is, then where.
@@ -519,9 +723,10 @@ fn placement_json(p: &FilePlacement) -> Value {
     Value::object(m)
 }
 
-/// A placed thing read (`placement_json`), or why it can't be.
+/// A placed thing read (`placement_json`), or why it can't be: its number and an NPC's number from 1 to
+/// MAX_ID (`id_at`).
 fn read_placement(v: &Value) -> Result<FilePlacement, String> {
-    let id = count_at(v, "id").ok().filter(|&i| i > 0).ok_or("no number (id, from 1)")?;
+    let id = id_at(v, "id", "number")?;
     let kind = text_at(v, "kind")?;
     let thing = match kind.as_str() {
         "object" => {
@@ -535,7 +740,7 @@ fn read_placement(v: &Value) -> Result<FilePlacement, String> {
         }
         "scenery" => FileThing::Scenery { zone: text_at(v, "level")?.to_ascii_lowercase(), kind: hash_at(v, "type")?, archetype: hash_at(v, "archetype")? },
         "npc" => FileThing::Npc {
-            number: count_at(v, "number").ok().filter(|&n| n > 0).ok_or("no NPC number (from 1)")?,
+            number: id_at(v, "number", "NPC number")?,
             kind: hash_at(v, "type")?,
             team: count_at(v, "team").ok().and_then(|t| u8::try_from(t).ok()).ok_or("its team isn't 0 to 255")?,
             fight: flag_at(v, "fight", true)?,
@@ -575,9 +780,10 @@ fn read_level_edit(v: &Value) -> Result<LevelEdit, String> {
 fn read_ground(g: &Value) -> Result<Shape, String> {
     let cells = count_at(g, "cells")?;
     let grid = GroundGrid { origin: vec2_at(g, "origin")?, spacing: number_at(g, "spacing")?, cells };
-    // (the grid's size first: rows of a grid of 0 or 100,000 cells aren't read)
-    if cells == 0 || cells > 4096 {
-        return Err(format!("its grid has {cells} cells a side"));
+    // (the grid's size first, as `check` holds it: rows of a grid of 0 or 100,000 cells aren't read)
+    let most = super::editor_ground::MAX_CELLS;
+    if cells == 0 || cells > most {
+        return Err(format!("its grid has {cells} cells a side (1 to {most})"));
     }
     let side = grid.side();
     let heights = rows_at(g, "heights", side)?;
@@ -593,28 +799,39 @@ fn read_ground(g: &Value) -> Result<Shape, String> {
 }
 
 /// A pool read (its liquid by its level and type, its box, its shape, surface and depth), or why it
-/// can't be.
+/// can't be: a box past MAX_REACH of the map's middle is refused (it can't be brought in whole).
 fn read_pool(v: &Value) -> Result<Pool, String> {
-    Ok(Pool {
+    let pool = Pool {
         key: LiquidKey { zone: text_at(v, "level")?.to_ascii_lowercase(), name: hash_at(v, "liquid")? },
         lo: vec2_at(v, "lo")?,
         hi: vec2_at(v, "hi")?,
         round: flag_at(v, "round", false)?,
         surface: number_at(v, "surface")?,
         depth: number_at(v, "depth")?,
-    })
+    };
+    if pool.lo.abs().max_element() > MAX_REACH || pool.hi.abs().max_element() > MAX_REACH {
+        return Err(format!("it's past {MAX_REACH} m from the map's middle"));
+    }
+    Ok(pool)
 }
 
 /// A map file read from `path`: its contents and what in it was passed over (`MapFile::from_json`), or
 /// why it can't be (not there, too big, not a map file), in words that don't name it (the caller does:
-/// its full path on the console, `shown` on the status bar).
+/// its full path on the console, `shown` on the status bar). A file with no name is named by its file,
+/// as the listing names it (#188's review).
 pub(super) fn read_file(path: &Path) -> Result<(MapFile, Vec<String>), String> {
     let size = std::fs::metadata(path).map_err(|e| format!("it can't be read: {e}"))?.len();
     if size > MAX_FILE_BYTES {
         return Err(format!("it's {} MB: a map file is {} MB at most", size >> 20, MAX_FILE_BYTES >> 20));
     }
-    let text = std::fs::read_to_string(path).map_err(|e| format!("it can't be read: {e}"))?;
-    MapFile::from_json(&text)
+    // (no more than that read, should it have grown since)
+    let mut text = String::new();
+    std::fs::File::open(path).and_then(|f| f.take(MAX_FILE_BYTES).read_to_string(&mut text)).map_err(|e| format!("it can't be read: {e}"))?;
+    let (mut file, problems) = MapFile::from_json(&text)?;
+    if file.name.is_empty() {
+        file.name = stem_of(path);
+    }
+    Ok((file, problems))
 }
 
 /// A map file as the status bar names it: its file name (the console has its full path).
@@ -622,31 +839,54 @@ fn shown(path: &Path) -> String {
     path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned())
 }
 
+/// A file's stem as a map's name (`clean_name`): what a map file with no name is called.
+fn stem_of(path: &Path) -> String {
+    path.file_stem().map_or(String::new(), |s| clean_name(&s.to_string_lossy()))
+}
+
 // ---------------------------------------------------------------------------------------------
 // The folder
 
 /// The maps' folder: BF_MAPS_DIR (any run), else `maps` in the player's settings folder
-/// (play_settings.rs `user_folder`), but not in a test run (play_settings.rs `test_run`: a capture, a
-/// background run, a BF_TEST_* hook ...; or a BF_EDITOR_* hook, which drives the editor): None there, so
-/// nothing is listed and nothing saved, and an agent's run never writes into the player's folder.
+/// (play_settings.rs `user_folder`), but not in a run that leaves the player's folders alone
+/// (play_settings.rs `private_run`: a test run, a BF_EDITOR_* hook, BF_SETTINGS set, as the thumbnails'
+/// cache has it; BF_SETTINGS since #188's review, so an agent's input check with BF_SETTINGS=none
+/// doesn't list or write the player's maps): None there, so nothing is listed and nothing saved.
 ///
-/// Test hook: BF_MAPS_DIR=<folder> (made when the first map is saved).
+/// Test hook: BF_MAPS_DIR=<folder> (made when the first map is saved). BF_TOOLS_LOG says which folder,
+/// or why none.
 fn folder() -> Option<PathBuf> {
-    if let Some(d) = std::env::var_os("BF_MAPS_DIR").filter(|d| !d.is_empty()) {
-        return Some(PathBuf::from(d));
+    let env = Env::current();
+    let dir = folder_of(std::env::var_os("BF_MAPS_DIR"), &env);
+    if std::env::var("BF_TOOLS_LOG").is_ok() {
+        match (&dir, super::settings::private_run(&env)) {
+            (Some(d), _) => println!("map files: the maps folder is {}", d.display()),
+            (None, Some(why)) => println!("map files: no maps folder: {why} is set, so the player's is left alone (BF_MAPS_DIR names one)"),
+            (None, None) => println!("map files: no maps folder: the system names no settings folder"),
+        }
     }
-    let editor_hook = std::env::vars_os().any(|(k, _)| k.to_string_lossy().to_ascii_uppercase().starts_with("BF_EDITOR_"));
-    if editor_hook || super::settings::test_run(&super::settings::Env::current()).is_some() {
-        return None;
-    }
-    super::settings::user_folder().map(|d| d.join("maps"))
+    dir
 }
 
-/// The file a map named `name` is saved in: its name with every character but letters, digits,
-/// spaces, `_` and `-` made `_` (a file name holds them on every system), MAX_NAME of them, `map` for
-/// none, and `_` after a name Windows keeps for a device (RESERVED, COM1-9, LPT1-9); `.json`.
+/// `folder`'s rule on a BF_MAPS_DIR (None or empty: not set) and a run's environment (a test builds
+/// them).
+fn folder_of(maps_dir: Option<std::ffi::OsString>, env: &Env) -> Option<PathBuf> {
+    if let Some(d) = maps_dir.filter(|d| !d.is_empty()) {
+        return Some(PathBuf::from(d));
+    }
+    if super::settings::private_run(env).is_some() {
+        return None;
+    }
+    env.folder().map(|d| d.join("maps"))
+}
+
+/// The file name a map named `name` is saved in (`target`): its name with every character but letters,
+/// digits, spaces, `_` and `-` made `_` (a file name holds them on every system), MAX_STEM of them, `map`
+/// for none, and `_` after a name Windows keeps for a device (RESERVED, COM1-9, LPT1-9); `.json`. Names
+/// can meet in one (`café` and `caf?`; `Mine` and `mine` on Windows): `target` tells them apart, and the
+/// save asks before one replaces the other.
 pub(super) fn file_name(name: &str) -> String {
-    let clean: String = name.trim().chars().take(MAX_NAME).map(|c| if c.is_ascii_alphanumeric() || matches!(c, ' ' | '_' | '-') { c } else { '_' }).collect();
+    let clean: String = name.trim().chars().take(MAX_STEM).map(|c| if c.is_ascii_alphanumeric() || matches!(c, ' ' | '_' | '-') { c } else { '_' }).collect();
     let mut stem = clean.trim().to_string();
     if stem.is_empty() {
         stem = "map".into();
@@ -661,6 +901,73 @@ pub(super) fn file_name(name: &str) -> String {
 fn reserved(stem: &str) -> bool {
     let up = stem.to_ascii_uppercase();
     RESERVED.contains(&up.as_str()) || (up.len() == 4 && (up.starts_with("COM") || up.starts_with("LPT")) && up.as_bytes()[3].is_ascii_digit() && up.as_bytes()[3] != b'0')
+}
+
+/// What a save's file holds now (`target`).
+#[derive(Clone, Debug, PartialEq)]
+enum There {
+    /// nothing, or this map (a file of its name: its own, which Ctrl+S on a loaded map saves over)
+    Free,
+    /// another map, by its name (its file's stem if it has none)
+    Map(String),
+    /// a file that isn't a map file, or can't be read
+    Other,
+}
+
+/// The file a map named `name` is saved to in `dir` (`file_name`'s), and what's there (`There`). A name is
+/// its whole text, any case: `Mine` and `mine` are two maps (one file on Windows), as are names alike in
+/// their first MAX_STEM characters, `café` and `caf?`, `a/b` and `a_b`. The save asks before it replaces
+/// another map or another file (#188's review, the product owner's call: two names that made one file
+/// name replaced each other's file without a word).
+fn target(dir: &Path, name: &str) -> (PathBuf, There) {
+    let path = dir.join(file_name(name));
+    // (a path that can't be looked at isn't there to `exists`: the write says why. A file of no name is
+    // named by its stem as the folder has it, `canonicalize`'s: on Windows `Plain.json` opens `plain.json`)
+    if !path.exists() {
+        return (path, There::Free);
+    }
+    let there = match head_of(&std::fs::canonicalize(&path).unwrap_or_else(|_| path.clone())) {
+        Some((n, _)) if n == clean_name(name) => There::Free,
+        Some((n, _)) => There::Map(n),
+        None => There::Other,
+    };
+    (path, there)
+}
+
+/// A save waiting for the player's yes or no, as its file holds another map or another file (`target`;
+/// #188's review, the product owner's call: ask before replacing it): the name it saves under, the file,
+/// and what's there.
+#[derive(Clone, Debug, PartialEq)]
+struct Replace {
+    name: String,
+    path: PathBuf,
+    there: There,
+}
+
+impl Replace {
+    /// The question, as the status bar and the level menu ask it: `Replace the saved map "castle"? Y/N`
+    /// (the name cut to MAX_ASKED characters), or `Replace notes.json (not a map file)? Y/N`.
+    fn question(&self) -> String {
+        match &self.there {
+            There::Map(n) => format!("Replace the saved map \"{}\"? Y/N", cut(n, MAX_ASKED)),
+            _ => format!("Replace {} (not a map file)? Y/N", shown(&self.path)),
+        }
+    }
+
+    /// What's there, in words for the console and the status bar: `the saved map "castle"` (its name cut
+    /// to `most` characters), or `notes.json (not a map file)`.
+    fn what(&self, most: usize) -> String {
+        match &self.there {
+            There::Map(n) => format!("the saved map \"{}\"", cut(n, most)),
+            _ => format!("{} (not a map file)", shown(&self.path)),
+        }
+    }
+}
+
+/// `text` cut to `n` characters, with `...` if it was longer.
+fn cut(text: &str, n: usize) -> String {
+    let c: String = text.chars().take(n).collect();
+    if c.len() < text.len() { format!("{c}...") } else { c }
 }
 
 /// A saved map of the folder's: its name, its level and its file.
@@ -699,24 +1006,31 @@ fn string_member(text: &str, key: &str) -> Option<String> {
     None
 }
 
-/// A map file's name and level from the start of its text (`PEEK_BYTES`, which the writer puts them
-/// in), if it's a map file: what the folder's listing shows without reading the whole file.
+/// A map file's name (`clean_name`'s; none if it has none) and level from the start of its text
+/// (`PEEK_BYTES`, which the writer puts them in), if it's a map file: what the folder's listing shows
+/// without reading the whole file.
 fn peek(text: &str) -> Option<(Option<String>, String)> {
     (string_member(text, "format")? == FORMAT).then_some(())?;
-    Some((string_member(text, "name").filter(|n| !n.trim().is_empty()), string_member(text, "level")?))
+    Some((string_member(text, "name").map(|n| clean_name(&n)).filter(|n| !n.is_empty()), string_member(text, "level")?))
 }
 
-/// The folder's maps (`.json` files that are map files, `peek`), by name (any case); none without a
+/// The map file at `path`'s name (its file's stem if it has none, `stem_of`) and level, from its start
+/// (`peek`); None if it can't be read or isn't a map file.
+fn head_of(path: &Path) -> Option<(String, String)> {
+    let mut head = vec![];
+    std::fs::File::open(path).ok()?.take(PEEK_BYTES).read_to_end(&mut head).ok()?;
+    let (name, level) = peek(&String::from_utf8_lossy(&head))?;
+    Some((name.unwrap_or_else(|| stem_of(path)), level))
+}
+
+/// The folder's maps (`.json` files that are map files, `head_of`), by name (any case); none without a
 /// folder or with none there yet.
 fn list(dir: Option<&Path>) -> Vec<Saved> {
     let Some(entries) = dir.and_then(|d| std::fs::read_dir(d).ok()) else { return vec![] };
     let mut out: Vec<Saved> = entries.filter_map(|e| e.ok()).map(|e| e.path())
         .filter(|p| p.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("json")))
         .filter_map(|path| {
-            let mut head = vec![];
-            std::fs::File::open(&path).ok()?.take(PEEK_BYTES).read_to_end(&mut head).ok()?;
-            let (name, level) = peek(&String::from_utf8_lossy(&head))?;
-            let name = name.unwrap_or_else(|| path.file_stem().map_or(String::new(), |s| s.to_string_lossy().into_owned()));
+            let (name, level) = head_of(&path)?;
             Some(Saved { name, level, path })
         }).collect();
     out.sort_by(|a, b| a.name.to_ascii_lowercase().cmp(&b.name.to_ascii_lowercase()).then(a.path.cmp(&b.path)));
@@ -728,25 +1042,31 @@ fn list(dir: Option<&Path>) -> Vec<Saved> {
 
 /// The maps' state (the session's): the folder (`folder`) and its maps, a number new with each change
 /// of the listing (the level menu makes its rows anew by it, play_testworld.rs), the map's name (the
-/// file it was loaded from or saved to; None: neither), the map count the listing was made on, a map
-/// file being loaded, the level menu's asks (a saved map to load, a save), and a message for when the
-/// first map is up (BF_TEST_MAP_FILE's problem, `start_file`).
+/// file it was loaded from or saved to; None: neither) and what its file had that wasn't loaded
+/// (`Kept`, written back by a save), the map count the listing was made on, a map file being loaded,
+/// the level menu's asks (a saved map to load, a save), a save waiting for the player's answer and the
+/// answer given this frame (`Replace`: yes replaces, no saves nothing), and a message for when the first
+/// map is up (BF_TEST_MAP_FILE's problem, `start_file`).
 #[derive(Resource)]
 pub(super) struct MapFiles {
     dir: Option<PathBuf>,
     saved: Vec<Saved>,
     stamp: u64,
     name: Option<String>,
+    kept: Kept,
     seen: usize,
     pending: Option<Pending>,
     want_load: Option<PathBuf>,
     want_save: bool,
+    asking: Option<Replace>,
+    answer: Option<bool>,
     notice: Option<String>,
 }
 
 impl Default for MapFiles {
     fn default() -> Self {
-        MapFiles { dir: folder(), saved: vec![], stamp: 0, name: None, seen: 0, pending: None, want_load: None, want_save: false, notice: None }
+        MapFiles { dir: folder(), saved: vec![], stamp: 0, name: None, kept: Kept::default(), seen: 0, pending: None, want_load: None, want_save: false,
+                   asking: None, answer: None, notice: None }
     }
 }
 
@@ -771,18 +1091,33 @@ impl MapFiles {
         self.want_load = self.saved.get(k).map(|m| m.path.clone());
     }
 
-    /// The level menu's Save (play_testworld.rs): done in this frame's `maps`, as Ctrl+S.
+    /// The level menu's Save as (play_testworld.rs): done in this frame's `maps`, under the name typed
+    /// in its search box (`save_name`).
     pub(super) fn ask_save(&mut self) {
         self.want_save = true;
     }
 
-    /// The name a save takes: `typed` (the level tool's search box), else the map's own, else
-    /// `<level> <n>` with the first n no saved map has (`test map <n>` on the test map), MAX_NAME
-    /// characters at most.
+    /// The question a save waiting for an answer asks (`Replace::question`), if one is: the level menu
+    /// shows it, and its two buttons answer it (play_testworld.rs).
+    pub(super) fn asking(&self) -> Option<String> {
+        self.asking.as_ref().map(Replace::question)
+    }
+
+    /// The answer to a save's question (Y or N, `answer_keys`; the level menu's buttons): yes replaces the
+    /// file, no leaves it and saves nothing. Taken in this frame's `maps`.
+    pub(super) fn answer(&mut self, yes: bool) {
+        if self.asking.is_some() {
+            self.answer = Some(yes);
+        }
+    }
+
+    /// The name a save takes: `typed` (the level tool's search box, for its Save as button; Ctrl+S
+    /// gives none, #188's review), else the map's own, else `<level> <n>` with the first n no saved map
+    /// has (`test map <n>` on the test map); as names are kept (`clean_name`).
     pub(super) fn save_name(&self, typed: &str, level: &str) -> String {
-        let typed: String = typed.trim().chars().take(MAX_NAME).collect();
-        if !typed.trim().is_empty() {
-            return typed.trim().to_string();
+        let typed = clean_name(typed);
+        if !typed.is_empty() {
+            return typed;
         }
         if let Some(n) = &self.name {
             return n.clone();
@@ -800,11 +1135,12 @@ impl MapFiles {
         }
     }
 
-    /// The file a load names: a saved map by its name (any case), else a file at that path, else a
-    /// file of that name in the folder.
+    /// The file a load names: a saved map by its name (as it is, else in any case: `Mine` and `mine`
+    /// can both be there), else a file at that path, else a file of that name in the folder.
     fn resolve(&self, what: &str) -> Result<PathBuf, String> {
         let w = what.trim();
-        if let Some(m) = self.saved.iter().find(|m| m.name.eq_ignore_ascii_case(w)) {
+        let by_name = self.saved.iter().find(|m| m.name == w).or_else(|| self.saved.iter().find(|m| m.name.eq_ignore_ascii_case(w)));
+        if let Some(m) = by_name {
             return Ok(m.path.clone());
         }
         let path = PathBuf::from(w);
@@ -828,18 +1164,24 @@ enum Stage {
     Wait,
 }
 
-/// A map file being loaded: the file and where it was read from, the map count it waits to be over
-/// (its level's map is the next: `Session::maps`) and the map it's put on, how far it's come, the
-/// placed things asked for (by number, with what each is, a piece's level and type), whether the
-/// level's objects were asked to change, when the things were asked for (the map's clock), and what
-/// went wrong so far.
+/// A map file being loaded: the file (what it didn't load gathered in its `kept` as the load goes) and
+/// where it was read from, the map count it waits to be over (its level's map is the next:
+/// `Session::maps`) and the map it's put on, how far it's come, when it started there and whether it
+/// asked the hooks for a sky and for music (it waits for them: #188's review), the placed things asked
+/// for (by number, with what each is, a piece's level and type) and those a tool gave up on (by number,
+/// and why: `Asks::unmade`), whether the level's objects were asked to change, when the things were
+/// asked for (the map's clock), and what went wrong so far.
 struct Pending {
     file: MapFile,
     path: PathBuf,
     after: usize,
     on: Option<usize>,
     stage: Stage,
+    started: f32,
+    wait_sky: bool,
+    wait_music: bool,
     asked: Vec<(u32, String, Option<(String, u32)>)>,
+    unmade: Vec<(u32, String)>,
     edits: bool,
     asked_at: f32,
     problems: Vec<String>,
@@ -848,7 +1190,8 @@ struct Pending {
 impl Pending {
     /// `file`, read from `path` with `problems`, to be loaded on the first map after map count `after`.
     fn new(file: MapFile, path: PathBuf, problems: Vec<String>, after: usize) -> Pending {
-        Pending { file, path, after, on: None, stage: Stage::Start, asked: vec![], edits: false, asked_at: 0.0, problems }
+        Pending { file, path, after, on: None, stage: Stage::Start, started: 0.0, wait_sky: false, wait_music: false, asked: vec![], unmade: vec![],
+                  edits: false, asked_at: 0.0, problems }
     }
 }
 
@@ -905,26 +1248,47 @@ fn short(why: &str) -> String {
 pub struct MapsUpdate;
 
 /// The maps' state and systems, in `MapsUpdate` each frame of a test session: `maps`, then the level
-/// objects' changes a load asked for; `forget` as the front end opens. Added after
-/// play_editor_ground.rs's (its schedule is put after that one's).
+/// objects' changes a load asked for; a save's answer keys early in `Update` (`answer_keys`); `forget` as
+/// the front end opens. Added after play_editor_ground.rs's (its schedule is put after that one's).
 pub fn plugin(app: &mut App) {
     app.init_schedule(MapsUpdate);
     app.world_mut().resource_mut::<MainScheduleOrder>().insert_after(super::editor_ground::GroundUpdate, MapsUpdate);
     app.init_resource::<MapFiles>()
         .add_systems(MapsUpdate, (maps.run_if(super::testtools::active), super::editor_select::load_edits_system().run_if(super::testtools::active)).chain())
+        .add_systems(Update, answer_keys.after(super::testtools::press_keys).before(super::testtools::before_input).run_if(super::testtools::active))
         .add_systems(OnEnter(AppState::Menu), forget);
 }
 
 /// The front end opened (play_editor.rs `leave_for_menu`): the session's maps are over. The next
 /// session (the main menu's EDITOR) counts its maps from 1 again (play_editor.rs `open_from_menu`: a
 /// new `Session`), which `seen` may hold already, so the maps' state starts anew here: its first map
-/// lists the folder again and is nameless, and a load or a save asked for and not made goes.
+/// lists the folder again and is nameless, and a load or a save asked for and not made goes (a save's
+/// question too).
 fn forget(mut files: ResMut<MapFiles>) {
     files.seen = 0;
     files.name = None;
+    files.kept = Kept::default();
     files.pending = None;
     files.want_load = None;
     files.want_save = false;
+    files.asking = None;
+    files.answer = None;
+}
+
+/// While a save waits for its answer (`MapFiles::asking`), a plain Y answers yes and N no, taken off the
+/// input before anything else of the frame reads them: Y and N open the sky and NPC tools (play_editor.rs
+/// `open_tools`), in play too. With Ctrl held they're the selection's (Ctrl+Y redoes). After BF_TEST_KEYS
+/// has pressed its keys (`press_keys`), so `BF_TEST_KEYS=<s>,y` answers as the keyboard does. (Not Esc: in
+/// play it opens the pause menu before this runs.)
+fn answer_keys(mut files: ResMut<MapFiles>, mut keys: ResMut<ButtonInput<KeyCode>>) {
+    if files.asking.is_none() || keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]) {
+        return;
+    }
+    if keys.clear_just_pressed(KeyCode::KeyY) {
+        files.answer(true);
+    } else if keys.clear_just_pressed(KeyCode::KeyN) {
+        files.answer(false);
+    }
 }
 
 /// What `maps` reads of the session and the input.
@@ -942,7 +1306,8 @@ struct Input<'w> {
 /// What a map is made of, as `maps` saves it and a load puts it back: the placed things, the
 /// selection (a load's things aren't its steps) and its asks of the tools, the level's objects'
 /// changes, the ground and its pools, the guns given, the tools (the edit camera), the hooks (the
-/// sky, the music, the squad's slots and a level switch are theirs) and the status bar.
+/// sky, the music, the squad's slots and a level switch are theirs), the status bar, and the search
+/// box's hold on the keyboard (a save's question takes it back, for its Y and N).
 #[derive(SystemParam)]
 struct Making<'w> {
     placements: ResMut<'w, Placements>,
@@ -954,6 +1319,7 @@ struct Making<'w> {
     tools: ResMut<'w, Tools>,
     script: ResMut<'w, Script>,
     status: ResMut<'w, UsePanel>,
+    typing: ResMut<'w, super::editor_screen::Typing>,
 }
 
 /// What `maps` reads to save a map and check a loaded one: the menus' picks (the sky, the music), the
@@ -972,57 +1338,107 @@ struct Reading<'w, 's> {
 }
 
 /// The maps each frame of a test session: on a new map the folder listed again (and BF_TEST_MAP_FILE's
-/// problem shown); a save asked for (Ctrl+S in edit mode, the level menu's Save, BF_EDITOR_SAVE) made;
-/// a load asked for (the level menu's saved map, BF_EDITOR_LOAD) read and its level switched to; and a
-/// load under way taken a stage on (see the module's notes).
+/// problem shown); a save asked for (Ctrl+S in edit mode, the level menu's Save as, BF_EDITOR_SAVE)
+/// made; a load asked for (the level menu's saved map, BF_EDITOR_LOAD) read and its level switched to;
+/// and a load under way taken a stage on (see the module's notes).
 fn maps(mut files: ResMut<MapFiles>, input: Input, mut making: Making, reading: Reading) {
     let files = &mut *files;
     let log = std::env::var("BF_TOOLS_LOG").is_ok();
     let now = input.player.sim_time;
-    // a new map: the folder listed again, the map nameless until a load names it
+    // a new map: the folder listed again, the map nameless (and with nothing kept) until a load names it
     if input.session.maps != files.seen {
         files.seen = input.session.maps;
         files.refresh();
         files.name = None;
+        files.kept = Kept::default();
+        // (a save's question goes with the map it would have saved)
+        if let Some(r) = files.asking.take() {
+            println!("map file: \"{}\" not saved: the map changed before the question was answered", r.name);
+        }
+        files.answer = None;
         if let Some(n) = files.notice.take() {
             making.status.message = Some((n, MESSAGE_TIME * 2.0));
         }
     }
+    // (the things a tool gave up on, taken each frame: a load waiting counts them done)
+    let unmade = std::mem::take(&mut making.asks.unmade);
     let edit = *input.mode.get() == EditorMode::Edit;
-    // the asks: the hooks, Ctrl+S, the level menu's buttons (a save named, or by `save_name`)
-    let mut save: Option<Option<String>> = None;
+    // the asks: the hooks, Ctrl+S (the map's own name), the level menu's Save as (the name typed in its
+    // search box: #188's review) and Load
+    let level = &input.current.0;
+    let mut save: Option<String> = None;
     let mut load: Option<Result<PathBuf, String>> = None;
     for h in &making.script.now {
         match h {
-            Hook::MapSave(n) => save = Some(n.clone()),
+            Hook::MapSave(n) => save = Some(n.as_deref().map(clean_name).filter(|n| !n.is_empty()).unwrap_or_else(|| files.save_name("", level))),
             Hook::MapLoad(w) => load = Some(files.resolve(w)),
             _ => {}
         }
     }
     let ctrl = input.keys.any_pressed([KeyCode::ControlLeft, KeyCode::ControlRight]);
-    if (edit && ctrl && input.keys.just_pressed(KeyCode::KeyS)) || std::mem::take(&mut files.want_save) {
-        save = Some(None);
+    if edit && ctrl && input.keys.just_pressed(KeyCode::KeyS) {
+        save = Some(files.save_name("", level));
+    }
+    if std::mem::take(&mut files.want_save) {
+        let typed = if making.tools.panel == Panel::Levels { input.screen.search(Panel::Levels, "levels") } else { "" };
+        save = Some(files.save_name(typed, level));
     }
     if let Some(p) = files.want_load.take() {
         load = Some(Ok(p));
     }
+    // a save's question answered (Y or N, `answer_keys`; the level menu's buttons): yes writes it, no
+    // leaves the file as it is
+    let not_saved = |files: &MapFiles, name: &str, why: &str| {
+        let into = files.dir.as_ref().map_or_else(String::new, |d| format!(" in {}", d.display()));
+        println!("map file: \"{name}\" not saved{into}: {why}");
+        format!("Map not saved: {}", short(why))
+    };
+    let mut write: Option<(String, PathBuf, Option<Replace>)> = None;
+    if let Some(yes) = files.answer.take() {
+        if let Some(r) = files.asking.take() {
+            if yes {
+                write = Some((r.name.clone(), r.path.clone(), Some(r)));
+            } else {
+                println!("map file: \"{}\" not saved: the answer was no, {} is as it was", r.name, r.what(usize::MAX));
+                making.status.message = Some((format!("Map not saved: {} kept", r.what(MAX_ASKED)), MESSAGE_TIME));
+            }
+        }
+    }
+    // a save asked for: written, unless its file holds another map or another file, which is asked about
+    // first (#188's review, the product owner's call); a question before goes, this one's asked now
     if let Some(name) = save {
-        let typed = if making.tools.panel == Panel::Levels { input.screen.search(Panel::Levels, "levels") } else { "" };
-        let name = name.unwrap_or_else(|| files.save_name(typed, &input.current.0));
-        let message = match save_map(files, &name, &input, &making, &reading) {
-            Ok((path, n)) => {
-                println!("map file: saved \"{name}\" ({n}) to {}", path.display());
+        files.asking = None;
+        match save_target(files, &name) {
+            Err(why) => making.status.message = Some((not_saved(files, &name, &why), MESSAGE_TIME)),
+            Ok((path, There::Free)) => write = Some((name, path, None)),
+            Ok((path, there)) => {
+                let r = Replace { name, path, there };
+                println!("map file: \"{}\" would replace {} ({}): asked, Y or N", r.name, r.what(usize::MAX), r.path.display());
+                // (the search box gives the keyboard back: Y and N are the question's)
+                making.typing.0 = false;
+                files.asking = Some(r);
+            }
+        }
+    }
+    if let Some((name, path, replaced)) = write {
+        let message = match save_map(files, &name, &path, &input, &making, &reading) {
+            Ok(n) => {
+                let over = replaced.as_ref().map_or(String::new(), |r| format!(", in place of {}", r.what(usize::MAX)));
+                println!("map file: saved \"{name}\" ({n}) to {}{over}", path.display());
                 files.name = Some(name.clone());
                 files.refresh();
-                format!("Saved map \"{name}\"")
+                match &replaced {
+                    Some(r) => format!("Saved map \"{name}\" in place of {}", r.what(MAX_ASKED)),
+                    None => format!("Saved map \"{name}\""),
+                }
             }
-            Err(why) => {
-                let into = files.dir.as_ref().map_or_else(String::new, |d| format!(" in {}", d.display()));
-                println!("map file: \"{name}\" not saved{into}: {why}");
-                format!("Map not saved: {}", short(&why))
-            }
+            Err(why) => not_saved(files, &name, &why),
         };
         making.status.message = Some((message, MESSAGE_TIME));
+    }
+    // the question kept up on the status bar until it's answered
+    if let Some(r) = &files.asking {
+        making.status.message = Some((r.question(), MESSAGE_TIME));
     }
     if let Some(load) = load {
         let message = match load {
@@ -1066,6 +1482,7 @@ fn maps(mut files: ResMut<MapFiles>, input: Input, mut making: Making, reading: 
     match p.stage {
         Stage::Start => {
             files.name = Some(p.file.name.clone());
+            files.kept = Kept::default();
             load_start(p, edit, &input, &mut making, &reading);
             p.stage = Stage::Things;
             if log {
@@ -1082,30 +1499,43 @@ fn maps(mut files: ResMut<MapFiles>, input: Input, mut making: Making, reading: 
             }
         }
         Stage::Wait => {
+            p.unmade.extend(unmade);
             if load_done(p, &input, &mut making, &reading) {
+                // (what it didn't load stays with the map, for a save to write back)
+                files.kept = std::mem::take(&mut p.file.kept);
                 files.pending = None;
             }
         }
     }
 }
 
-/// A save: the map gathered (`gather`) and written to its file in the folder (play_settings.rs
-/// `write_atomically`: a crash mid-write leaves the last one); where, and what it holds in words. Not
-/// while a map file is loading (its things are still coming), nor with no folder.
-fn save_map(files: &MapFiles, name: &str, input: &Input, making: &Making, reading: &Reading) -> Result<(PathBuf, String), String> {
+/// Where a save of the map named `name` goes in the folder, and what's there (`target`): not while a map
+/// file is loading (its things are still coming), nor with no folder.
+fn save_target(files: &MapFiles, name: &str) -> Result<(PathBuf, There), String> {
     if let Some(p) = &files.pending {
         return Err(format!("still loading map \"{}\"", p.file.name));
     }
-    let dir = files.dir.as_ref().ok_or("no maps folder: a test run saves only into BF_MAPS_DIR")?;
-    let file = gather(name, input, making, reading);
-    let path = dir.join(file_name(name));
-    super::settings::write_atomically(&path, &file.to_json()).map_err(|e| format!("{} can't be written: {e}", shown(&path)))?;
-    Ok((path, summary(&file)))
+    let dir = files.dir.as_ref().ok_or("no maps folder: this run saves only into BF_MAPS_DIR")?;
+    Ok(target(dir, name))
+}
+
+/// A save: the map gathered (`gather`) and written to `path` (play_settings.rs `write_atomically`: a crash
+/// mid-write leaves the last one); what it holds in words. Not while a map file is loading (one asked for
+/// while a save's question waited).
+fn save_map(files: &MapFiles, name: &str, path: &Path, input: &Input, making: &Making, reading: &Reading) -> Result<String, String> {
+    if let Some(p) = &files.pending {
+        return Err(format!("still loading map \"{}\"", p.file.name));
+    }
+    let file = gather(name, &files.kept, input, making, reading);
+    super::settings::write_atomically(path, &file.to_json()).map_err(|e| format!("{} can't be written: {e}", shown(path)))?;
+    Ok(summary(&file))
 }
 
 /// The map as it's made now (see `MapFile`): its things where they were put, whatever play did to them;
-/// the level's objects moved (each root's pose now) and deleted; the camera in edit mode.
-fn gather(name: &str, input: &Input, making: &Making, reading: &Reading) -> MapFile {
+/// the level's objects moved (each root's pose now) and deleted; the camera in edit mode; and what its
+/// file had that wasn't loaded (`kept`), but a skipped entry whose number a placed thing (or NPC) has
+/// now, or whose level object the map has changed: that one is the map's now.
+fn gather(name: &str, kept: &Kept, input: &Input, making: &Making, reading: &Reading) -> MapFile {
     let kits = reading.kits.as_deref();
     let mut placed = vec![];
     for p in &making.placements.list {
@@ -1132,6 +1562,16 @@ fn gather(name: &str, input: &Input, making: &Making, reading: &Reading) -> MapF
         let pose = (!deleted.contains(&index)).then_some((root.translation, root.rotation));
         level_objects.push(LevelEdit { index, kind: placed.kind, name: placed.name, pose });
     }
+    let ids: BTreeSet<u32> = placed.iter().map(|p| p.id).collect();
+    let npcs: BTreeSet<u32> = placed.iter().filter_map(|p| match p.thing { FileThing::Npc { number, .. } => Some(number), _ => None }).collect();
+    let changed: BTreeSet<u32> = level_objects.iter().map(|e| e.index).collect();
+    let number = |v: &Value, key: &str| v.get(key).and_then(Value::as_u32);
+    let mut kept = kept.clone();
+    kept.placed.retain(|v| {
+        let npc = v.get("kind").and_then(Value::as_str) == Some("npc");
+        !number(v, "id").is_some_and(|i| ids.contains(&i)) && !(npc && number(v, "number").is_some_and(|n| npcs.contains(&n)))
+    });
+    kept.level_objects.retain(|v| !number(v, "index").is_some_and(|i| changed.contains(&i)));
     let (sky, music) = reading.world.picked();
     let edit = *input.mode.get() == EditorMode::Edit;
     MapFile {
@@ -1146,6 +1586,7 @@ fn gather(name: &str, input: &Input, making: &Making, reading: &Reading) -> MapF
         level_objects,
         ground: making.ground.shape().cloned(),
         pools: making.ground.pools().to_vec(),
+        kept,
     }
 }
 
@@ -1183,31 +1624,82 @@ fn start_load(files: &mut MapFiles, path: &Path, input: &Input) -> Result<(Strin
     Ok(out)
 }
 
-/// A load's first frame on its map: the ground and its pools put in (`Ground::load`; the test map's
-/// alone: a level's arena has no editor ground), the edit camera put where it was, the sky, the music
-/// and each squad slot that differs asked of their hooks (due next frame), each slot's gun given.
+/// A load's first frame on its map: the file's numbers kept for its things, those a thing on the map has
+/// already given new ones (`keep_numbers`); the ground and its pools put in (`Ground::load`; the test map's alone: a level's arena has no editor ground), each paint
+/// layer and pool of a level of the list (a zone names the archive its textures or liquid are read from,
+/// play_editor_paint.rs: one that isn't a level could name a file anywhere, a UNC path among them; #188's
+/// review); the edit camera put where it was; the sky, the music and each squad slot that differs asked
+/// of their hooks (due next frame), each checked first as its hook checks it (play_testworld.rs
+/// `pick_problem`, a type with its model) so one that can't be is counted among the load's problems, and
+/// each slot's gun given. What's left out is kept (`Kept`).
 fn load_start(p: &mut Pending, edit: bool, input: &Input, making: &mut Making, reading: &Reading) {
-    let f = &p.file;
+    let game = &input.game.0;
+    p.started = input.player.sim_time;
+    let f = &mut p.file;
+    keep_numbers(f, &mut making.placements, &mut making.tools);
+    // the ground and its pools
     if f.ground.is_some() || !f.pools.is_empty() {
         if input.current.0 == "flat" {
-            making.ground.load(f.ground.clone(), f.pools.clone());
+            let levels: Vec<String> = super::testworld::level_list(game).into_iter().map(|e| e.zone).collect();
+            let mut ground = f.ground.clone();
+            if let Some(g) = ground.as_mut() {
+                g.paint.retain(|l| {
+                    let known = levels.contains(&l.key.zone);
+                    if !known {
+                        p.problems.push(format!("the ground's paint of {} h_{:08x}: {} isn't a level of the list (left out)", l.key.zone, l.key.material, l.key.zone));
+                    }
+                    known
+                });
+            }
+            let mut pools = vec![];
+            for pool in &f.pools {
+                if levels.contains(&pool.key.zone) {
+                    pools.push(pool.clone());
+                } else {
+                    p.problems.push(format!("a pool of {} h_{:08x}: {} isn't a level of the list (left out)", pool.key.zone, pool.key.name, pool.key.zone));
+                    f.kept.pools.push(pool_json(pool));
+                }
+            }
+            making.ground.load(ground, pools);
         } else {
             p.problems.push(format!("its ground and pools are the test map's: left out on {}", f.level));
+            if let Some(g) = &f.ground {
+                f.kept.ground = Some(ground_json(g));
+            }
+            f.kept.pools.extend(f.pools.iter().map(pool_json));
         }
     }
     if let Some(c) = f.camera.filter(|_| edit) {
         making.tools.freecam = Some(FreeCam { pos: c.at, yaw: c.yaw, pitch: c.pitch });
     }
     let mut hooks = vec![];
-    hooks.extend(f.sky.clone().map(Hook::Sky));
-    hooks.extend(f.music.clone().map(Hook::Music));
+    for (word, music) in [(&f.sky, false), (&f.music, true)] {
+        let Some(w) = word else { continue };
+        match super::testworld::pick_problem(game, w, music) {
+            Some(why) => p.problems.push(format!("{why} (left out)")),
+            None if music => {
+                hooks.push(Hook::Music(w.clone()));
+                p.wait_music = true;
+            }
+            None => {
+                hooks.push(Hook::Sky(w.clone()));
+                p.wait_sky = true;
+            }
+        }
+    }
     if let Some(s) = f.squad {
         for c in 0..SQUAD {
             if s.types[c] != reading.roster.0[c] {
-                hooks.push(Hook::SquadSlot { slot: c.to_string(), kind: s.types[c].map(|k| format!("h_{k:08x}")) });
+                match s.types[c] {
+                    // (as the squad menu's hook takes a type: play_testsquad.rs `named_type`)
+                    Some(k) if !game.character_type(k).is_some_and(|t| game.has_model(t)) => {
+                        p.problems.push(format!("squad slot {}: no character type h_{k:08x} with its model in the loaded data (left as it was)", c + 1));
+                    }
+                    kind => hooks.push(Hook::SquadSlot { slot: c.to_string(), kind: kind.map(|k| format!("h_{k:08x}")) }),
+                }
             }
             if let Some(g) = s.guns[c] {
-                match gun_usable(&input.game.0, g) {
+                match gun_usable(game, g) {
                     Ok(()) => making.guns.give(Holder::Slot(c), Some(g)),
                     Err(why) => p.problems.push(format!("slot {}'s gun h_{g:08x}: {why} (left out)", c + 1)),
                 }
@@ -1220,13 +1712,72 @@ fn load_start(p: &mut Pending, edit: bool, input: &Input, making: &mut Making, r
     making.status.message = Some((format!("Loading map \"{}\"", f.name), MESSAGE_TIME));
 }
 
+/// A file's numbers kept for its things and for the entries it keeps (`Kept`), its NPCs' NPC numbers too
+/// (`Placements::reserve_up_to`, `Tools::reserve_npcs_up_to`): a thing placed while they're made takes a
+/// number after them (#188's review: a medkit placed while a load's piece was built took its number 2, and
+/// the piece then replaced it). Then its things whose number a thing on the map has, and its NPCs whose
+/// NPC number an NPC on the map has, kept entries too, are given new ones after the highest
+/// (`Placements::reserve`, `Tools::reserve_npc`), each with a console line. Only a thing placed before
+/// this can have one: a hook's, due on the map's first frame (the hooks run before the maps' schedule).
+/// #188's review: a medkit and an NPC placed by hooks at 0 s were things 1 and 2 and NPC 1, and the
+/// file's things 1 and 2 were then listed in their places (`Placements::add_as`), the hooks' left on the
+/// map unlisted and two NPCs numbered 1.
+fn keep_numbers(file: &mut MapFile, placements: &mut Placements, tools: &mut Tools) {
+    let (mut top_id, mut top_npc) = (0, 0);
+    for e in &file.placed {
+        top_id = top_id.max(e.id);
+        if let FileThing::Npc { number, .. } = e.thing {
+            top_npc = top_npc.max(number);
+        }
+    }
+    for v in &file.kept.placed {
+        // (a kept entry's number past MAX_ID isn't kept for it: the count would overflow)
+        let number = |key: &str| v.get(key).and_then(Value::as_u32).filter(|&n| n <= MAX_ID).unwrap_or(0);
+        top_id = top_id.max(number("id"));
+        if v.get("kind").and_then(Value::as_str) == Some("npc") {
+            top_npc = top_npc.max(number("number"));
+        }
+    }
+    placements.reserve_up_to(top_id);
+    tools.reserve_npcs_up_to(top_npc);
+    let ids: BTreeSet<u32> = placements.list.iter().map(|q| q.id).collect();
+    let npcs: BTreeSet<u32> = placements.list.iter().filter_map(|q| match q.thing { Thing::Npc { id, .. } => Some(id), _ => None }).collect();
+    for e in &mut file.placed {
+        if ids.contains(&e.id) {
+            let id = placements.reserve();
+            println!("map file: placed thing {} is made as {id}: a thing on the map has its number", e.id);
+            e.id = id;
+        }
+        if let FileThing::Npc { number, .. } = &mut e.thing {
+            if npcs.contains(number) {
+                let n = tools.reserve_npc();
+                println!("map file: placed thing {}'s NPC {number} is spawned as NPC {n}: an NPC on the map has its number", e.id);
+                *number = n;
+            }
+        }
+    }
+    for v in &mut file.kept.placed {
+        let npc = v.get("kind").and_then(Value::as_str) == Some("npc");
+        if let Some(x) = v.get_mut("id").filter(|x| x.as_u32().is_some_and(|i| ids.contains(&i))) {
+            let id = placements.reserve();
+            println!("map file: the kept entry of placed thing {} is numbered {id}: a thing on the map has its number", x.as_u32().unwrap_or(0));
+            *x = Value::uint(id.into());
+        }
+        if let Some(x) = v.get_mut("number").filter(|x| npc && x.as_u32().is_some_and(|n| npcs.contains(&n))) {
+            let n = tools.reserve_npc();
+            println!("map file: a kept entry's NPC {} is numbered NPC {n}: an NPC on the map has its number", x.as_u32().unwrap_or(0));
+            *x = Value::uint(n.into());
+        }
+    }
+}
+
 /// A load's things asked for, the frame after its start (the ground in the arena by then): each placed
 /// thing of the file that the loaded data can make, of its tool (`Asks::remake`, under its own number:
 /// the NPC tool, the object tool, the scenery tool once its list and piece are in), not steps of the
 /// selection's history (`Selection::loading`); the level's objects' changes, made right after
-/// (play_editor_select.rs `load_edits`). One that can't be made is reported: an object or NPC type the
-/// data hasn't, a piece the scenery list hasn't (once it's in), a grenade type the map's list hasn't;
-/// an NPC's level placement or gun that isn't there is left off it.
+/// (play_editor_select.rs `load_edits`). One that can't be made is reported and kept (`Kept`): an object
+/// or NPC type the data hasn't, a piece the scenery list hasn't (once it's in), a grenade type the map's
+/// list hasn't; an NPC's level placement or gun that isn't there is left off it.
 fn load_things(p: &mut Pending, kits: &super::grenade::GrenadeKits, input: &Input, making: &mut Making, reading: &Reading) {
     let game = &input.game.0;
     let mut remakes = vec![];
@@ -1268,7 +1819,10 @@ fn load_things(p: &mut Pending, kits: &super::grenade::GrenadeKits, input: &Inpu
                 p.asked.push((e.id, what, piece));
                 remakes.push(Remake { id: e.id, thing, at: e.at, yaw: e.yaw, air: e.air, same: true });
             }
-            Err(why) => p.problems.push(format!("placed thing {}: {why} (skipped)", e.id)),
+            Err(why) => {
+                p.problems.push(format!("placed thing {}: {why} (skipped)", e.id));
+                p.file.kept.placed.push(placement_json(e));
+            }
         }
     }
     making.selection.loading(remakes.iter().map(|r| r.id), input.player.sim_time);
@@ -1280,25 +1834,35 @@ fn load_things(p: &mut Pending, kits: &super::grenade::GrenadeKits, input: &Inpu
     p.asked_at = input.player.sim_time;
 }
 
-/// A load waiting: done once every thing asked for is made (or its piece isn't in the scenery list) and
-/// the lists its ground and pools are checked by are in, or LOAD_WAIT s after they were asked for. Then
-/// what came of it: the level objects' changes made, a paint's texture the list hasn't (kept and not
-/// drawn, play_editor_paint.rs `Painter::unknown`), a pool whose liquid the list hasn't (taken off:
-/// `Ground::drop_pools`, else no pool would be put in the arena), each thing not made; on the status bar,
-/// and line by line on the console. Whether it's done.
+/// A load waiting: done once every thing asked for is made (or its piece isn't in the scenery list, or
+/// its tool gave up on it: `Asks::unmade`, a piece whose archive couldn't be loaded, #188's review), the
+/// lists its ground and pools are checked by are in, and the sky and the music it asked for are taken
+/// by their hooks and in (their messages came after "Loaded" and took its place: #188's review), or
+/// LOAD_WAIT s after the things were asked for. Then what came of it: the level objects' changes made, a
+/// paint's texture the list hasn't (kept and not drawn, play_editor_paint.rs `Painter::unknown`), a pool
+/// whose liquid the list hasn't (taken off: `Ground::drop_pools`, else no pool would be put in the
+/// arena), each thing not made; on the status bar, and line by line on the console (MAX_PROBLEM_LINES).
+/// What wasn't made or changed is kept (`Kept`). Whether it's done.
 fn load_done(p: &mut Pending, input: &Input, making: &mut Making, reading: &Reading) -> bool {
     if p.edits {
         if let Some((_, failed)) = making.edits.outcome() {
-            p.problems.extend(failed);
+            for (index, why) in failed {
+                p.problems.push(why);
+                if let Some(e) = p.file.level_objects.iter().find(|e| e.index == index) {
+                    p.file.kept.level_objects.push(level_edit_json(e));
+                }
+            }
             p.edits = false;
         }
     }
     let unmakeable = |piece: &Option<(String, u32)>| piece.as_ref().is_some_and(|(z, k)| reading.pieces.scanned() && !reading.pieces.has(z, *k));
-    let things = p.asked.iter().all(|(id, _, piece)| making.placements.get(*id).is_some() || unmakeable(piece));
+    let things = p.asked.iter().all(|(id, _, piece)| making.placements.get(*id).is_some() || unmakeable(piece) || p.unmade.iter().any(|u| u.0 == *id));
     let painted = making.ground.shape().is_some_and(|s| !s.paint.is_empty());
     let lists = (!painted || reading.painter.scanned()) && (making.ground.pools().is_empty() || reading.pourer.scanned());
+    let (sky, music) = reading.world.loading();
+    let hooks = !making.script.due_by(p.started) && !(p.wait_sky && sky) && !(p.wait_music && music);
     let late = input.player.sim_time - p.asked_at > LOAD_WAIT;
-    if !(things && lists && !p.edits) && !late {
+    if !(things && lists && hooks && !p.edits) && !late {
         return false;
     }
     if reading.painter.scanned() {
@@ -1311,25 +1875,40 @@ fn load_done(p: &mut Pending, input: &Input, making: &mut Making, reading: &Read
     if reading.pourer.scanned() {
         for pool in making.ground.drop_pools(|pool| reading.pourer.entry_of(&pool.key).is_some()) {
             p.problems.push(format!("a pool of {} h_{:08x}: no such liquid in the list (left out)", pool.key.zone, pool.key.name));
+            p.file.kept.pools.push(pool_json(&pool));
         }
     }
     let mut made = 0;
     for (id, what, piece) in &p.asked {
         if making.placements.get(*id).is_some() {
             made += 1;
-        } else if unmakeable(piece) {
+            continue;
+        }
+        if unmakeable(piece) {
             // (the scenery list came in after the things were asked for: its tool passes the piece over)
             p.problems.push(format!("placed thing {id}: no piece {what} in the scenery list (skipped)"));
+        } else if let Some((_, why)) = p.unmade.iter().find(|u| u.0 == *id) {
+            p.problems.push(format!("placed thing {id} ({what}): {why} (skipped)"));
         } else {
             p.problems.push(format!("placed thing {id} ({what}) wasn't made"));
+        }
+        if let Some(e) = p.file.placed.iter().find(|e| e.id == *id) {
+            p.file.kept.placed.push(placement_json(e));
         }
     }
     making.selection.loaded();
     let name = &p.file.name;
     println!("map file {}: \"{name}\" loaded on {}: {made} of {} placed things made{}", p.path.display(), p.file.level, p.file.placed.len(),
              if late { format!(" (gave up waiting after {LOAD_WAIT:.0} s)") } else { String::new() });
-    for why in &p.problems {
+    for why in p.problems.iter().take(MAX_PROBLEM_LINES) {
         println!("map file: {why}");
+    }
+    if p.problems.len() > MAX_PROBLEM_LINES {
+        println!("map file: ... and {} more problems", p.problems.len() - MAX_PROBLEM_LINES);
+    }
+    let kept = p.file.kept.len();
+    if kept > 0 {
+        println!("map file: {kept} of its entries and sections this demo didn't load are kept with the map: a save writes them back");
     }
     let message = match p.problems.len() {
         0 => format!("Loaded map \"{name}\""),
@@ -1343,6 +1922,33 @@ fn load_done(p: &mut Pending, input: &Input, making: &mut Making, reading: &Read
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A fresh folder for a test's files under the system's temporary one (the test's tag and the
+    /// process's number in its name, so two test runs don't meet), gone when the test ends.
+    struct Scratch(PathBuf);
+
+    impl Scratch {
+        fn new(tag: &str) -> Scratch {
+            let dir = std::env::temp_dir().join(format!("bf_play_maps_{tag}_{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&dir);
+            std::fs::create_dir_all(&dir).expect("a scratch folder");
+            Scratch(dir)
+        }
+    }
+
+    impl std::ops::Deref for Scratch {
+        type Target = PathBuf;
+
+        fn deref(&self) -> &PathBuf {
+            &self.0
+        }
+    }
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
 
     /// A map file with something in every section, and numbers that don't round-trip through f64 text
     /// written short (0.1, 1/3, -0, a denormal's neighbourhood).
@@ -1377,6 +1983,7 @@ mod tests {
             ground: Some(Shape { grid, heights, paint: vec![Layer { key: PaintKey { zone: "sdm_e34".into(), material: 0x0c0f_fee0 }, weights }] }),
             pools: vec![Pool { key: LiquidKey { zone: "sdm_e13".into(), name: 0x0001_0203 }, lo: Vec2::new(-1.5, -1.0), hi: Vec2::new(1.25, 2.0),
                                round: true, surface: GROUND - 0.25, depth: 1.5 }],
+            kept: Kept::default(),
         }
     }
 
@@ -1394,7 +2001,8 @@ mod tests {
         assert!(text.starts_with("{\n  \"format\": \"bf_play map\",\n  \"version\": 1,\n  \"name\": \"My \\\"first\\\" map\",\n  \"level\": \"flat\",\n"), "{text}");
     }
 
-    /// What a reader doesn't know is passed over: a member, a section, a member of an entry.
+    /// What a reader doesn't know is passed over without a problem, and kept: a member, a section (a
+    /// member of an entry it reads isn't kept).
     #[test]
     fn what_it_doesnt_know_is_passed_over() {
         let text = r#"{ "format": "bf_play map", "version": 1, "level": "sdm_e34", "lights": [ { "at": [1, 2, 3] } ], "author": "me",
@@ -1404,10 +2012,11 @@ mod tests {
         assert_eq!(map.level, "sdm_e34");
         assert_eq!(map.placed.len(), 1);
         assert!(matches!(map.placed[0].thing, FileThing::Npc { number: 1, fight: true, follow: false, frozen: false, .. }));
+        assert_eq!(map.kept.members.iter().map(|m| m.0.as_str()).collect::<Vec<_>>(), ["lights", "author"]);
     }
 
-    /// An entry of a kind the demo doesn't know, or one that can't be read, is skipped and reported; the
-    /// rest is read.
+    /// An entry of a kind the demo doesn't know, or one that can't be read, is skipped, reported and
+    /// kept; the rest is read.
     #[test]
     fn unknown_kinds_are_reported_and_skipped() {
         let text = r#"{ "format": "bf_play map", "level": "flat", "placed": [
@@ -1426,10 +2035,12 @@ mod tests {
         assert!(problems[2].contains("type"));
         assert!(problems[3].contains("at"));
         assert!(problems[4].contains("twice"));
+        assert_eq!(map.kept.placed.len(), 5);
     }
 
     /// A text that isn't a map file is refused, saying why: not JSON (with the place), another format, no
-    /// level. A later version is read, with a note.
+    /// level; and a later version (#188's review: what it means may have changed), or one that isn't a
+    /// whole number.
     #[test]
     fn broken_files_are_refused() {
         let e = MapFile::from_json("{ \"format\": \"bf_play map\", \"level\": \"flat\",\n  \"placed\": [ { \"id\": 1, ] }").unwrap_err();
@@ -1440,22 +2051,29 @@ mod tests {
         assert!(MapFile::from_json("{ \"format\": \"bf_play map\" }").unwrap_err().contains("level"));
         assert!(MapFile::from_json("").is_err());
         assert!(MapFile::from_json("\u{0}\u{1}garbage").is_err());
-        let (map, problems) = MapFile::from_json("{ \"format\": \"bf_play map\", \"version\": 7, \"level\": \"SDM_E34\" }").expect("read");
+        let e = MapFile::from_json("{ \"format\": \"bf_play map\", \"version\": 7, \"level\": \"SDM_E34\" }").unwrap_err();
+        assert!(e.contains("version 7, newer than this demo's 1"), "{e}");
+        assert!(MapFile::from_json("{ \"format\": \"bf_play map\", \"version\": 99999999999, \"level\": \"flat\" }").unwrap_err().contains("newer"));
+        assert!(MapFile::from_json("{ \"format\": \"bf_play map\", \"version\": \"1\", \"level\": \"flat\" }").unwrap_err().contains("whole number"));
+        assert!(MapFile::from_json("{ \"format\": \"bf_play map\", \"version\": 1.5, \"level\": \"flat\" }").unwrap_err().contains("whole number"));
+        let (map, problems) = MapFile::from_json("{ \"format\": \"bf_play map\", \"version\": 1, \"level\": \"SDM_E34\" }").expect("read");
         assert_eq!(map.level, "sdm_e34");
-        assert_eq!(problems.len(), 1);
-        assert!(problems[0].contains("version 7"));
+        assert!(problems.is_empty(), "{problems:?}");
     }
 
-    /// A ground the editor couldn't have made is left out, saying why (a grid of no cells, heights that
-    /// don't fill it, a texture painted twice); the rest of the file is still read.
+    /// A ground the editor couldn't have made is left out (and kept), saying why: a grid of no cells, or
+    /// more than the tool's MAX_CELLS, a spacing the Spacing button hasn't (#188's review), heights that
+    /// don't fill it, a texture painted twice; the rest of the file is still read.
     #[test]
     fn a_bad_ground_is_left_out() {
         let mut map = sample();
         let good = map.to_json();
-        for (from, to, says) in [("\"cells\": 4", "\"cells\": 0", "0 cells"), ("\"spacing\": 1", "\"spacing\": -1", "spacing")] {
+        for (from, to, says) in [("\"cells\": 4", "\"cells\": 0", "0 cells"), ("\"cells\": 4", "\"cells\": 257", "257 cells"),
+                                 ("\"spacing\": 1", "\"spacing\": -1", "spacing"), ("\"spacing\": 1", "\"spacing\": 0.3", "spacing of 0.3 m")] {
             let (back, problems) = MapFile::from_json(&good.replacen(from, to, 1)).expect("read");
             assert!(back.ground.is_none());
-            assert!(problems.len() == 1 && problems[0].contains(says), "{problems:?}");
+            assert!(back.kept.ground.is_some());
+            assert!(problems.len() == 1 && problems[0].contains(says), "{to}: {problems:?}");
             assert_eq!(back.placed.len(), map.placed.len());
         }
         let g = map.ground.as_mut().unwrap();
@@ -1472,6 +2090,202 @@ mod tests {
         assert!(back.pools.is_empty() && problems[0].contains("deep"), "{problems:?}");
     }
 
+    /// Each pool is named by its own place in the file's list (#188's review: the third was called
+    /// "pool 3: pool 1 is ...").
+    #[test]
+    fn pools_are_named_by_their_place() {
+        let mut map = sample();
+        let mut bad = map.pools[0].clone();
+        bad.hi = bad.lo - Vec2::ONE;
+        map.pools = vec![map.pools[0].clone(), map.pools[0].clone(), bad];
+        let (back, problems) = MapFile::from_json(&map.to_json()).expect("read");
+        assert_eq!(back.pools.len(), 2);
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(problems[0].starts_with("pool 3: it's -1.00 x -1.00 m"), "{problems:?}");
+        assert_eq!(back.kept.pools.len(), 1);
+    }
+
+    /// Numbers past MAX_ID are refused, saying so, and kept (#188's review: the tester's file, whose
+    /// thing numbered u32::MAX loaded, and the next thing placed overflowed the count); MAX_ID itself is
+    /// a number, 0 isn't, nor is one too big for 32 bits.
+    #[test]
+    fn numbers_past_the_cap_are_refused() {
+        let text = r#"{"format": "bf_play map", "version": 1, "name": "max ids", "level": "flat", "camera": {"at": [0, 8, 16], "yaw": 0, "pitch": -0.5}, "placed": [{"id": 4294967295, "kind": "object", "object": "breakable", "type": "h_09a6856d", "at": [0, -1.05, 4], "yaw": 0}, {"id": 4294967294, "kind": "npc", "number": 4294967295, "type": "h_023e2095", "team": 1, "fight": false, "at": [3, -1.05, 4], "yaw": 0}]}"#;
+        let (map, problems) = MapFile::from_json(text).expect("read");
+        assert!(map.placed.is_empty());
+        assert_eq!(problems.len(), 2, "{problems:?}");
+        assert!(problems[0].contains("4294967295 is over 1000000"), "{problems:?}");
+        assert!(problems[1].contains("4294967294 is over 1000000"), "{problems:?}");
+        assert_eq!(map.kept.placed.len(), 2);
+        let one = |id: &str, number: &str| {
+            format!(r#"{{"format": "bf_play map", "level": "flat", "placed": [{{"id": {id}, "kind": "npc", "number": {number}, "type": "h_00000001", "team": 1, "at": [0, 0, 0]}}]}}"#)
+        };
+        let (map, problems) = MapFile::from_json(&one("1000000", "1000000")).expect("read");
+        assert!(problems.is_empty() && map.placed[0].id == MAX_ID, "{problems:?}");
+        let (map, problems) = MapFile::from_json(&one("7", "4294967295")).expect("read");
+        assert!(map.placed.is_empty() && problems[0].contains("NPC number 4294967295 is over"), "{problems:?}");
+        assert!(MapFile::from_json(&one("99999999999", "1")).expect("read").1[0].contains("99999999999 is over"));
+        assert!(MapFile::from_json(&one("0", "1")).expect("read").1[0].contains("is 0"));
+        // (and so a load's numbers kept for its things leave room to count on: play_editor.rs `reserve`)
+        let mut placements = Placements::default();
+        placements.reserve_up_to(MAX_ID);
+        assert_eq!(placements.reserve(), MAX_ID + 1);
+    }
+
+    /// A load keeps its file's numbers for its things (an NPC's too) and gives those a thing on the map
+    /// has already new ones after the highest, its kept entries' too; the rest keep theirs (#188's
+    /// review: a medkit and an NPC placed by hooks at 0 s took numbers 1 and 2 and NPC 1, and the file's
+    /// things were listed in their places).
+    #[test]
+    fn taken_numbers_are_given_new_ones() {
+        let text = r#"{ "format": "bf_play map", "level": "flat", "placed": [
+            { "id": 1, "kind": "object", "object": "breakable", "type": "h_09a6856d", "at": [0, -1.05, 4] },
+            { "id": 2, "kind": "npc", "number": 1, "type": "h_00000001", "team": 1, "at": [1, -1.05, 4] },
+            { "id": 3, "kind": "npc", "number": 2, "type": "h_00000001", "team": 1, "at": [2, -1.05, 4] },
+            { "id": 4, "kind": "lamp", "at": [3, -1.05, 4] },
+            { "id": 5, "kind": "npc", "number": 1, "type": "h_0000000g", "team": 1, "at": [4, -1.05, 4] } ] }"#;
+        let (mut map, problems) = MapFile::from_json(text).expect("read");
+        assert_eq!((map.placed.len(), map.kept.placed.len(), problems.len()), (3, 2, 2), "{problems:?}");
+        // the map before the load: a medkit (1) and an NPC (2, NPC 1) placed by hooks
+        let mut placements = Placements::default();
+        let mut tools = Tools::default();
+        placements.add_as(None, Thing::Object { label: "Medkit".into(), kind: Kind::Pickup(0xf512_3ace), team: None }, Vec3::ZERO, 0.0, false, None);
+        tools.reserve_npcs_up_to(1);
+        let npc = Thing::Npc { id: 1, kind: 1, team: 1, fight: false, follow: false, frozen: false, placement: None, weapon: None };
+        placements.add_as(None, npc, Vec3::ONE, 0.0, false, None);
+        keep_numbers(&mut map, &mut placements, &mut tools);
+        assert_eq!(map.placed.iter().map(|e| e.id).collect::<Vec<_>>(), vec![6, 7, 3]);
+        assert!(matches!(map.placed[1].thing, FileThing::Npc { number: 3, .. }));
+        assert!(matches!(map.placed[2].thing, FileThing::Npc { number: 2, .. }));
+        let raw = |k: usize, key: &str| map.kept.placed[k].get(key).and_then(Value::as_u32);
+        assert_eq!((raw(0, "id"), raw(1, "id"), raw(1, "number")), (Some(4), Some(5), Some(4)));
+        // (and what's placed next comes after all of them)
+        assert_eq!((placements.reserve(), tools.reserve_npc()), (8, 5));
+    }
+
+    /// Places past MAX_REACH are brought to its edge, saying so; a pool past it is left out (#188's
+    /// review: places of 3e38 m were loaded).
+    #[test]
+    fn far_places_are_brought_in() {
+        let text = r#"{ "format": "bf_play map", "level": "flat", "camera": { "at": [0, 1e30, 0], "yaw": 0, "pitch": 0 },
+            "placed": [ { "id": 1, "kind": "object", "object": "breakable", "type": "h_09a6856d", "at": [3e+38, -1.05, 4], "yaw": 3e+38 },
+                        { "id": 2, "kind": "object", "object": "breakable", "type": "h_09a6856d", "at": [-9999, -1.05, 4] } ],
+            "level_objects": [ { "index": 1, "type": "h_00000001", "name": "h_00000002", "at": [0, -2e4, 0], "rotation": [0, 0, 0, 1] } ],
+            "pools": [ { "level": "sdm_e13", "liquid": "h_00000001", "lo": [20000, 0], "hi": [20002, 2], "surface": -1.05, "depth": 1 } ] }"#;
+        let (map, problems) = MapFile::from_json(text).expect("read");
+        assert_eq!(map.camera.unwrap().at, Vec3::new(0.0, MAX_REACH, 0.0));
+        assert_eq!(map.placed[0].at, Vec3::new(MAX_REACH, -1.05, 4.0));
+        assert_eq!(map.placed[1].at, Vec3::new(-9999.0, -1.05, 4.0));
+        assert_eq!(map.level_objects[0].pose.unwrap().0, Vec3::new(0.0, -MAX_REACH, 0.0));
+        assert!(map.pools.is_empty());
+        assert_eq!(problems.len(), 4, "{problems:?}");
+        assert!(problems.iter().all(|p| p.contains("past 10000 m")), "{problems:?}");
+    }
+
+    /// A list longer than its cap is read to the cap; the rest is skipped in one problem and kept
+    /// (#188's review).
+    #[test]
+    fn long_lists_are_cut() {
+        let entry = |i: usize| format!(r#"{{ "id": {}, "kind": "object", "object": "pickup", "type": "h_00000001", "at": [0, 0, 0] }}"#, i + 1);
+        let placed: Vec<String> = (0..MAX_PLACED + 3).map(entry).collect();
+        let text = format!(r#"{{ "format": "bf_play map", "level": "flat", "placed": [{}] }}"#, placed.join(", "));
+        let (map, problems) = MapFile::from_json(&text).expect("read");
+        assert_eq!(map.placed.len(), MAX_PLACED);
+        assert_eq!(map.kept.placed.len(), 3);
+        assert_eq!(problems, vec![format!("3 placed things past the first {MAX_PLACED} (skipped)")]);
+    }
+
+    /// What this demo doesn't load is written back by a save as it was (#188's review): a member it
+    /// doesn't know (a later ticket's lights), an entry of a kind it doesn't know, a level object it
+    /// can't read, a ground it can't take; read again, the same is kept and said. A map with a ground of
+    /// its own writes its own.
+    #[test]
+    fn what_isnt_loaded_is_kept() {
+        let text = r#"{ "format": "bf_play map", "version": 1, "name": "kept", "level": "flat",
+            "lights": [ { "at": [1, 2, 3], "colour": [1.0, 0.5, 0.25] } ],
+            "placed": [ { "id": 1, "kind": "npc", "number": 1, "type": "h_00000001", "team": 1, "at": [0, 0, 0] },
+                        { "id": 30, "kind": "lamp", "at": [1, 2, 3], "glow": 0.30000001 } ],
+            "level_objects": [ { "index": 4, "type": "h_00000001", "name": "h_00000002", "at": [0, 0, 0], "rotation": [0, 0, 0, 2] } ],
+            "ground": { "origin": [-2, -2], "spacing": 0.3, "cells": 4, "heights": [] },
+            "pools": [],
+            "author": "me" }"#;
+        let (map, problems) = MapFile::from_json(text).expect("read");
+        assert_eq!(problems.len(), 3, "{problems:?}");
+        assert_eq!(map.placed.len(), 1);
+        assert_eq!(map.kept.members.iter().map(|m| m.0.as_str()).collect::<Vec<_>>(), ["lights", "author"]);
+        assert_eq!((map.kept.placed.len(), map.kept.level_objects.len(), map.kept.ground.is_some()), (1, 1, true));
+        let again = map.to_json();
+        for part in ["\"glow\": 0.30000001", "\"colour\": [1.0, 0.5, 0.25]", "\"spacing\": 0.3", "\"rotation\": [0, 0, 0, 2]", "\"author\": \"me\""] {
+            assert!(again.contains(part), "{part}: {again}");
+        }
+        let (back, problems_again) = MapFile::from_json(&again).expect("read back");
+        assert_eq!(back.kept, map.kept);
+        assert_eq!(problems_again, problems);
+        let mut own = back.clone();
+        own.ground = sample().ground;
+        assert_eq!(MapFile::from_json(&own.to_json()).expect("read").1.len(), 2);
+    }
+
+    /// A name is kept without control characters, MAX_NAME characters at most (#188's review: one with
+    /// a line break showed on the status bar without its closing quote); a file with no name is named
+    /// by its file.
+    #[test]
+    fn names_are_cleaned() {
+        assert_eq!(clean_name("line one\nline two\t \u{2603}"), "line one line two  \u{2603}");
+        assert_eq!(clean_name("  \u{7}  "), "");
+        assert_eq!(clean_name(&"y".repeat(MAX_NAME + 50)).chars().count(), MAX_NAME);
+        let text = "{ \"format\": \"bf_play map\", \"name\": \"one\\ntwo\\r\\n\", \"level\": \"flat\" }";
+        assert_eq!(MapFile::from_json(text).expect("read").0.name, "one two");
+        assert_eq!(peek(text), Some((Some("one two".into()), "flat".into())));
+        let dir = Scratch::new("names");
+        let path = dir.join("my map.json");
+        std::fs::write(&path, "{ \"format\": \"bf_play map\", \"level\": \"flat\" }").expect("written");
+        assert_eq!(read_file(&path).expect("read").0.name, "my map");
+    }
+
+    /// The maps' folder (#188's review): BF_MAPS_DIR in any run; else the player's, but not in a run
+    /// that leaves their folders alone (play_settings.rs `private_run`), BF_SETTINGS=none among them,
+    /// as an agent's input check sets it; none where the system names no settings folder.
+    #[test]
+    fn the_folder_rule() {
+        let user = "C:/Users/player/AppData/Roaming/BruteForceReloaded";
+        let env = |vars: &[(&str, &str)]| Env::of(vars, Some(user));
+        assert_eq!(folder_of(None, &env(&[("BF_MAP", "flat")])), Some(Path::new(user).join("maps")));
+        for private in [("BF_SETTINGS", "none"), ("bf_settings", "C:/tests/settings.toml"), ("BF_EDITOR_SAVE", "1"), ("BF_CAPTURE", "c:/caps"),
+                        ("BF_TEST_MAP_FILE", "c:/a.json")] {
+            assert_eq!(folder_of(None, &env(&[private])), None, "{private:?}");
+        }
+        assert_eq!(folder_of(Some("D:/maps".into()), &env(&[("BF_SETTINGS", "none")])), Some(PathBuf::from("D:/maps")));
+        assert_eq!(folder_of(Some("".into()), &env(&[("BF_SETTINGS", "none")])), None);
+        assert_eq!(folder_of(None, &Env::of(&[], None)), None);
+    }
+
+    /// The folder's listing reads each file's start and passes over what isn't a map file, whatever it
+    /// holds (#188's review: a name with an escape of a character that isn't ASCII, `"\é"`, panicked in
+    /// json.rs, and the listing runs at every map's start): a map whose name can't be read is listed by
+    /// its file.
+    #[test]
+    fn the_listing_takes_any_file() {
+        let dir = Scratch::new("listing");
+        std::fs::write(dir.join("broken.json"), "{ \"format\": \"bf_play map\", \"name\": \"\\é\", \"level\": \"flat\" }").expect("written");
+        std::fs::write(dir.join("good.json"), sample().to_json()).expect("written");
+        std::fs::write(dir.join("bytes.json"), [0xff, 0xfe, b'{', 0xc3]).expect("written");
+        let mut seed = 7u64;
+        let mut next = move || {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 33) as u8
+        };
+        for k in 0..50 {
+            let mut text = b"{ \"format\": \"bf_play map\", \"level\": \"flat\", \"name\": \"".to_vec();
+            text.extend((0..300).map(|_| next()));
+            std::fs::write(dir.join(format!("random {k}.json")), text).expect("written");
+        }
+        let saved = list(Some(dir.as_path()));
+        let names: Vec<&str> = saved.iter().map(|m| m.name.as_str()).collect();
+        assert!(names.contains(&"broken") && names.contains(&"My \"first\" map"), "{names:?}");
+        assert_eq!(string_member("\"name\": \"\\é\"", "name"), None);
+    }
+
     /// A name makes a file name every system holds; a device's name gets a `_`.
     #[test]
     fn names_make_file_names() {
@@ -1482,8 +2296,54 @@ mod tests {
         assert_eq!(file_name("con"), "con_.json");
         assert_eq!(file_name("LPT1"), "LPT1_.json");
         assert_eq!(file_name("COM0"), "COM0.json");
-        assert_eq!(file_name(&"x".repeat(100)).len(), MAX_NAME + 5);
+        assert_eq!(file_name(&"x".repeat(100)).len(), MAX_STEM + 5);
         assert_eq!(file_name("café"), "caf_.json");
+    }
+
+    /// What a save finds in its file (#188's review, the product owner's call: it asks before replacing
+    /// another map or another file): names that make one file name (`café` and `caf?`; `/`, `\` and
+    /// `_`; `.` and `_`; names alike in their first MAX_STEM characters; `Mine` and `mine`, one file on
+    /// Windows) find each other's map there; a map's own file is free (its name, or for a file of no
+    /// name its stem as the folder has it); a file that isn't a map file is another file. The question
+    /// names what it would replace, a long name cut.
+    #[test]
+    fn saves_ask_before_replacing() {
+        let dir = Scratch::new("save_targets");
+        let save = |name: &str| {
+            let mut map = sample();
+            map.name = clean_name(name);
+            std::fs::write(target(&dir, name).0, map.to_json()).expect("written");
+        };
+        let there = |name: &str| target(&dir, name).1;
+        let map = |name: &str| There::Map(name.into());
+        assert_eq!(there("café"), There::Free);
+        save("café");
+        assert_eq!(target(&dir, "café").0, dir.join("caf_.json"));
+        assert_eq!([there("café"), there("caf?")], [There::Free, map("café")]);
+        save("a/b");
+        assert_eq!([there("a/b"), there("a\\b"), there("a_b")], [There::Free, map("a/b"), map("a/b")]);
+        save(".");
+        assert_eq!([there("."), there("_")], [There::Free, map(".")]);
+        let long = "x".repeat(MAX_STEM);
+        let (one, two) = (format!("{long} one"), format!("{long} two"));
+        save(&one);
+        assert_eq!([there(&one), there(&two)], [There::Free, map(&one)]);
+        // (one file on a system whose names are any case, Windows's; two elsewhere)
+        save("Mine");
+        let any_case = dir.join("mine.json").exists();
+        assert_eq!(there("mine"), if any_case { map("Mine") } else { There::Free });
+        std::fs::write(dir.join("plain.json"), r#"{"format": "bf_play map", "level": "flat"}"#).expect("written");
+        assert_eq!(there("plain"), There::Free);
+        assert_eq!(there("Plain"), if any_case { map("plain") } else { There::Free });
+        std::fs::write(dir.join("notes.json"), "my notes").expect("written");
+        assert_eq!(there("notes"), There::Other);
+        let ask = |name: &str| {
+            let (path, there) = target(&dir, name);
+            Replace { name: name.into(), path, there }.question()
+        };
+        assert_eq!(ask("caf?"), "Replace the saved map \"café\"? Y/N");
+        assert_eq!(ask("notes"), "Replace notes.json (not a map file)? Y/N");
+        assert_eq!(ask(&two), format!("Replace the saved map \"{}...\"? Y/N", "x".repeat(MAX_ASKED)));
     }
 
     /// The listing's look at the start of a file: its name and level if it's a map file.
@@ -1497,10 +2357,12 @@ mod tests {
         assert_eq!(string_member("{ \"name\" : \"a\\\\\" }", "name"), Some("a\\".into()));
     }
 
-    /// The name a save takes: the typed one, else the map's, else the level's first free number.
+    /// The name a save takes: the typed one (cleaned), else the map's, else the level's first free
+    /// number.
     #[test]
     fn save_names() {
-        let mut files = MapFiles { dir: None, saved: vec![], stamp: 0, name: None, seen: 0, pending: None, want_load: None, want_save: false, notice: None };
+        let mut files = MapFiles { dir: None, saved: vec![], stamp: 0, name: None, kept: Kept::default(), seen: 0, pending: None, want_load: None,
+                                   want_save: false, asking: None, answer: None, notice: None };
         assert_eq!(files.save_name("", "flat"), "test map 1");
         files.saved.push(Saved { name: "Test Map 1".into(), level: "flat".into(), path: PathBuf::new() });
         assert_eq!(files.save_name("  ", "flat"), "test map 2");
@@ -1508,5 +2370,6 @@ mod tests {
         files.name = Some("mine".into());
         assert_eq!(files.save_name("", "flat"), "mine");
         assert_eq!(files.save_name(" ours ", "flat"), "ours");
+        assert_eq!(files.save_name(" a\nb ", "flat"), "a b");
     }
 }

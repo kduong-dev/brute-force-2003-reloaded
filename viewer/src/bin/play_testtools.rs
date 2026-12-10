@@ -296,7 +296,8 @@ pub(super) struct Tools {
     /// tool's copy (#521); its see-through copy shows it (play_npc_ghost.rs). Edit mode's only: in play
     /// the menu's NPCs face the controlled character
     pub(super) npc_turn: f32,
-    /// the NPCs spawned so far (the last one's number)
+    /// the NPCs spawned so far (the last one's number; a map file's load keeps its NPCs' numbers,
+    /// `reserve_npcs_up_to`, and gives one whose number is taken a new one, `reserve_npc`)
     spawned: u32,
     /// the object menu: the entry picked (into `Catalogue`) and its turn (rad)
     object: usize,
@@ -339,6 +340,20 @@ impl Tools {
     /// (play_npc_ghost.rs, #521).
     pub(super) fn npc_pick(&self) -> usize {
         self.npc_type
+    }
+
+    /// The NPC numbers up to `n` kept for NPCs still to be spawned under them (#188: a map file's), so
+    /// one spawned meanwhile takes a number after them (#188's review). A file's numbers are MAX_ID at
+    /// most (play_editor_maps.rs), so the count can't overflow.
+    pub(super) fn reserve_npcs_up_to(&mut self, n: u32) {
+        self.spawned = self.spawned.max(n);
+    }
+
+    /// A number for an NPC still to be spawned under it (#188: a map file's NPC whose number an NPC
+    /// spawned before the load has, play_editor_maps.rs `keep_numbers`): no other NPC takes it.
+    pub(super) fn reserve_npc(&mut self) -> u32 {
+        self.spawned += 1;
+        self.spawned
     }
 }
 
@@ -803,6 +818,12 @@ impl Script {
     pub(super) fn insert(&mut self, at: f32, hooks: Vec<Hook>) {
         let i = self.next + self.steps[self.next..].iter().take_while(|s| s.0 <= at).count();
         self.steps.splice(i..i, hooks.into_iter().map(|h| (at, h)));
+    }
+
+    /// Whether a step due by `at` hasn't run yet (the steps are in their order of time): a map file's
+    /// load waits for the hooks it inserted (#188's review: its "Loaded" came before the sky's).
+    pub(super) fn due_by(&self, at: f32) -> bool {
+        self.steps.get(self.next).is_some_and(|s| s.0 <= at)
     }
 }
 

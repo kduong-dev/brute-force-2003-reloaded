@@ -139,29 +139,24 @@ pub(super) struct Pool {
     pub(super) depth: f32,
 }
 
-/// Why `pools` aren't pools the editor could have poured, if they aren't (#188: a map file's, before
-/// they're put in place, play_editor_ground.rs `Ground::load`): at most MAX_POOLS, each a box (or the
+/// Why `p` isn't a pool the editor could have poured, if it isn't (#188: a map file's, before it's put
+/// in place, play_editor_ground.rs `Ground::load`; the file holds MAX_POOLS at most): a box (or the
 /// ellipse in it) MIN_SIDE to MAX_SIDE m a side, its surface within DEPTH_RANGE of the floor and its
 /// depth over 0 and no more than DEPTH_RANGE spans (a pool poured over a pit is as deep as the pit,
 /// `pour`; the Depth buttons keep to POOL_DEPTHS). Its liquid is checked once the list is in
-/// (`Ground::drop_pools`).
-pub(super) fn check(pools: &[Pool]) -> Result<(), String> {
-    if pools.len() > MAX_POOLS {
-        return Err(format!("{} pools ({MAX_POOLS} at most)", pools.len()));
+/// (`Ground::drop_pools`). One pool's, so the file names it by its own place in its list (the check of
+/// a list of one named every pool "pool 1": #188's review).
+pub(super) fn check(p: &Pool) -> Result<(), String> {
+    let side = p.hi - p.lo;
+    if !(p.lo.is_finite() && p.hi.is_finite()) || side.min_element() < MIN_SIDE || side.max_element() > MAX_SIDE {
+        return Err(format!("it's {:.2} x {:.2} m ({MIN_SIDE} to {MAX_SIDE} m a side)", side.x, side.y));
     }
-    for (i, p) in pools.iter().enumerate() {
-        let n = i + 1;
-        let side = p.hi - p.lo;
-        if !(p.lo.is_finite() && p.hi.is_finite()) || side.min_element() < MIN_SIDE || side.max_element() > MAX_SIDE {
-            return Err(format!("pool {n} is {:.2} x {:.2} m ({MIN_SIDE} to {MAX_SIDE} m a side)", side.x, side.y));
-        }
-        if !(GROUND + DEPTH_RANGE.0..=GROUND + DEPTH_RANGE.1).contains(&p.surface) {
-            return Err(format!("pool {n}'s surface is at {} m (the ground is {} to {} m)", p.surface, GROUND + DEPTH_RANGE.0, GROUND + DEPTH_RANGE.1));
-        }
-        let deepest = DEPTH_RANGE.1 - DEPTH_RANGE.0;
-        if !(p.depth > 0.0 && p.depth <= deepest) {
-            return Err(format!("pool {n} is {} m deep (over 0, {deepest} at most)", p.depth));
-        }
+    if !(GROUND + DEPTH_RANGE.0..=GROUND + DEPTH_RANGE.1).contains(&p.surface) {
+        return Err(format!("its surface is at {} m (the ground is {} to {} m)", p.surface, GROUND + DEPTH_RANGE.0, GROUND + DEPTH_RANGE.1));
+    }
+    let deepest = DEPTH_RANGE.1 - DEPTH_RANGE.0;
+    if !(p.depth > 0.0 && p.depth <= deepest) {
+        return Err(format!("it's {} m deep (over 0, {deepest} at most)", p.depth));
     }
     Ok(())
 }

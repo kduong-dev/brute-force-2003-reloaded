@@ -72,6 +72,14 @@ impl Value {
         }
     }
 
+    /// Member `key` of an object (the first of that name) to change in place; None as for `get`.
+    pub fn get_mut(&mut self, key: &str) -> Option<&mut Value> {
+        match self {
+            Value::Object(m) => m.iter_mut().find(|(k, _)| k == key).map(|(_, v)| v),
+            _ => None,
+        }
+    }
+
     /// The members of an object.
     pub fn members(&self) -> Option<&[(String, Value)]> {
         match self {
@@ -169,9 +177,16 @@ struct Parser<'a> {
 }
 
 impl Parser<'_> {
-    /// An error here: its line and column worked out from the text before it.
+    /// An error here: its line and column worked out from the text before it. The place is taken
+    /// back to the start of the character it's in: the reader steps a byte at a time, and an escape
+    /// of a character past ASCII (`"\é"`) is refused one byte into it (#188's review: slicing the
+    /// text there panicked, and the maps' listing reads each map file's first bytes as each map starts).
     fn error(&self, what: &str) -> Error {
-        let before = &self.text[..self.at.min(self.text.len())];
+        let mut at = self.at.min(self.text.len());
+        while !self.text.is_char_boundary(at) {
+            at -= 1;
+        }
+        let before = &self.text[..at];
         let line = before.matches('\n').count() + 1;
         let column = before.rsplit('\n').next().map_or(0, |l| l.chars().count()) + 1;
         Error { line, column, what: what.to_string() }
@@ -289,6 +304,10 @@ impl Parser<'_> {
                 Some(b'\\') => {
                     self.at += 1;
                     let Some(c) = self.peek() else { return Err(self.error("a string that doesn't end")) };
+                    // (an escape is an ASCII letter or sign: one past ASCII is refused where it starts)
+                    if !c.is_ascii() {
+                        return Err(self.error("an escape JSON hasn't"));
+                    }
                     self.at += 1;
                     match c {
                         b'"' => out.push('"'),
@@ -579,12 +598,34 @@ mod tests {
         assert_eq!(parse("\u{feff}{\"a\": -0.5e2}").unwrap().get("a").and_then(Value::as_f32), Some(-50.0));
         // (random bytes: errors or values, never a panic)
         let mut seed = 7u32;
+        let mut next = move || {
+            seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+            (seed >> 16) as usize
+        };
         for _ in 0..500 {
-            let s: String = (0..40).map(|_| {
-                seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
-                b"{}[]\",:0123456789.-eE \\utrfalsn"[(seed >> 16) as usize % 31] as char
-            }).collect();
+            let s: String = (0..40).map(|_| b"{}[]\",:0123456789.-eE \\utrfalsn"[next() % 31] as char).collect();
             let _ = parse(&s);
+        }
+        // an escape of a character past ASCII, and characters of every length after a backslash or
+        // anywhere (#188's review: `"\é"` sliced the text inside the é and panicked)
+        for bad in ["\"\\é\"", "\"\\漢\"", "\"\\\u{1f600}\"", "{\"name\": \"\\é", "[\"a\\\u{80}\"]", "\"\\u00é9\"", "é", "\"é\\"] {
+            let e = parse(bad).expect_err(bad);
+            assert!(e.column >= 1, "{bad:?}: {e}");
+        }
+        // (the place is the é's: the third character)
+        assert_eq!(parse("\"\\é\"").unwrap_err(), Error { line: 1, column: 3, what: "an escape JSON hasn't".into() });
+        let alphabet: Vec<char> = "{}[]\",:01.-eE \\utrfalsné漢\u{1f600}\u{80}\u{7ff}\u{800}\u{ffff}\n\u{1}".chars().collect();
+        for _ in 0..3000 {
+            let s: String = (0..(next() % 48)).map(|_| alphabet[next() % alphabet.len()]).collect();
+            let _ = parse(&s);
+        }
+        // (random bytes taken as UTF-8 the way the maps' listing takes a file's start)
+        for _ in 0..3000 {
+            let bytes: Vec<u8> = (0..(next() % 48)).map(|_| match next() % 4 {
+                0 => b"\"\\{}[]:,"[next() % 8],
+                _ => next() as u8,
+            }).collect();
+            let _ = parse(&String::from_utf8_lossy(&bytes));
         }
     }
 
@@ -599,5 +640,17 @@ mod tests {
         assert_eq!(n("1e39").as_f32(), None);
         assert_eq!(n("1e-50").as_f32(), Some(0.0));
         assert_eq!(Value::text("1").as_f32(), None);
+    }
+
+    /// A member changed in place is the first of its name, and the object keeps its order; a value
+    /// that isn't an object has no members to change.
+    #[test]
+    fn a_member_changes_in_place() {
+        let mut v = parse(r#"{"id": 1, "kind": "npc", "id": 2}"#).unwrap();
+        *v.get_mut("id").unwrap() = Value::uint(9);
+        let members: Vec<(&str, &Value)> = v.members().unwrap().iter().map(|(k, x)| (k.as_str(), x)).collect();
+        assert_eq!(members, vec![("id", &Value::uint(9)), ("kind", &Value::text("npc")), ("id", &Value::uint(2))]);
+        assert!(v.get_mut("number").is_none());
+        assert!(Value::uint(1).get_mut("id").is_none());
     }
 }

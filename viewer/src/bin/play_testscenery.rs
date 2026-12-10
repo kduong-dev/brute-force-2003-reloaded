@@ -397,13 +397,18 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
         // (the selection's: each piece by its level and type, put where its listing has it)
         for r in std::mem::take(&mut menu.remakes) {
             let super::editor::Thing::Scenery { zone, kind, .. } = &r.thing else { continue };
+            // (one given up on is told back, `Asks::unmade`: a map file's load counts it done, #188's
+            // review)
             let Some(entry) = find_piece(&lists, &format!("{zone}:h_{kind:08x}")) else {
                 println!("test tools: no scenery {zone}:h_{kind:08x} to make again");
+                asks.unmade.push((r.id, format!("no piece {zone}:h_{kind:08x} in the scenery list")));
                 continue;
             };
             // (not from an archive that couldn't be loaded, `Menu::failed`: it would wait for good)
-            if menu.failed.contains(source(&lists, entry).0) {
+            let archive = source(&lists, entry).0;
+            if menu.failed.contains(archive) {
                 println!("test tools: scenery {zone}:h_{kind:08x} not made again: its archive couldn't be loaded");
+                asks.unmade.push((r.id, format!("its archive {archive} couldn't be loaded")));
                 continue;
             }
             let below = Vec3::new(r.at.x, floor_y(r.at.x, r.at.z, r.at.y + super::testtools::AIR_MIN_HEIGHT, world::Body::Character), r.at.z);
@@ -457,7 +462,11 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
                 eprintln!("scenery: couldn't load {archive}: {e}");
                 status.message = Some((format!("No scenery from {archive}"), super::testtools::MESSAGE_TIME));
                 // (what waits on it is dropped, and it isn't asked for again on this map: the pick
-                // would load it again every frame, #185's review)
+                // would load it again every frame, #185's review; a numbered one is told back,
+                // `Asks::unmade`, #188's review)
+                for p in menu.pending.iter().filter(|p| source(&lists, p.entry).0 == archive) {
+                    asks.unmade.extend(p.id.map(|id| (id, format!("its archive {archive} couldn't be loaded"))));
+                }
                 menu.pending.retain(|p| source(&lists, p.entry).0 != archive);
                 menu.failed.insert(archive);
             }

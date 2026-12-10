@@ -240,9 +240,10 @@ pub(super) struct LevelEdits {
     moved: std::collections::BTreeSet<u32>,
     deleted: std::collections::BTreeSet<u32>,
     wanted: Vec<LevelEdit>,
-    /// how many of a map file's changes were made, and why each other one wasn't
+    /// how many of a map file's changes were made, and each other one (by its place in the level) and
+    /// why it wasn't
     made: usize,
-    failed: Vec<String>,
+    failed: Vec<(u32, String)>,
 }
 
 /// A level object's change as a map file has it (#188): which object (its place in `Level::objects`,
@@ -257,11 +258,15 @@ pub(super) struct LevelEdit {
 }
 
 impl LevelEdits {
-    /// The level objects moved, and those deleted, in their order in the level.
+    /// The level objects moved (a deleted one among them: a deletion parks it, `Things::delete`), in
+    /// their order in the level.
     pub(super) fn moved(&self) -> impl Iterator<Item = u32> + '_ {
         self.moved.iter().copied()
     }
 
+    /// The level objects deleted (parked under the map and hidden, not yet put back by an undo), in
+    /// their order in the level: what a map file saves as `deleted` (#188, play_editor_maps.rs
+    /// `gather`).
     pub(super) fn deleted(&self) -> impl Iterator<Item = u32> + '_ {
         self.deleted.iter().copied()
     }
@@ -272,8 +277,9 @@ impl LevelEdits {
         (self.made, self.failed) = (0, vec![]);
     }
 
-    /// What came of them once made: how many were made, and why each other one wasn't (taken).
-    pub(super) fn outcome(&mut self) -> Option<(usize, Vec<String>)> {
+    /// What came of them once made: how many were made, and each other one (its place in the level)
+    /// and why it wasn't (taken): the load keeps those in the file (#188's review).
+    pub(super) fn outcome(&mut self) -> Option<(usize, Vec<(u32, String)>)> {
         self.wanted.is_empty().then(|| (self.made, std::mem::take(&mut self.failed)))
     }
 }
@@ -281,11 +287,15 @@ impl LevelEdits {
 /// The selection's asks of the tools, each taken by the tool of its kind in the next frame's `Update`
 /// (the NPC tool, the object tool; the scenery tool keeps its own until its list and piece are in):
 /// the things to make (`Remake`), and the NPCs to take off the map (their `Npc::id`, as
-/// BF_TEST_NPC_REMOVE takes one).
+/// BF_TEST_NPC_REMOVE takes one). And back from the tools: the things asked for that a tool gave up on,
+/// by number and why (the scenery tool's piece the list hasn't, or whose archive couldn't be loaded),
+/// which a map file's load counts as done instead of waiting LOAD_WAIT for them (#188's review,
+/// play_editor_maps.rs; taken each frame there).
 #[derive(Resource, Default)]
 pub(super) struct Asks {
     pub(super) remake: Vec<Remake>,
     pub(super) remove_npcs: Vec<u32>,
+    pub(super) unmade: Vec<(u32, String)>,
 }
 
 impl Asks {
@@ -771,7 +781,7 @@ fn load_edits(mut things: Things, player: Res<Player>) {
                     println!("t {:.2}: map file: {what} {how}", player.sim_time);
                 }
             }
-            Err(why) => failed.push(format!("{what}: {why}")),
+            Err(why) => failed.push((e.index, format!("{what}: {why}"))),
         }
     }
     things.edits.made = made;

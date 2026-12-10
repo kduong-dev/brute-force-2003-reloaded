@@ -113,11 +113,11 @@ pub(super) const KEY: KeyCode = KeyCode::KeyB;
 const SIZES: [f32; 5] = [16.0, 32.0, 64.0, 128.0, 192.0];
 /// How far apart its vertices are (m), the Spacing button's in turn: from a quarter metre (a step's
 /// worth of detail, STEP_UP being 0.5 m) to the arena's 2 m cell (arena.rs CELL). The demo's.
-const SPACINGS: [f32; 4] = [0.25, 0.5, 1.0, 2.0];
+pub(super) const SPACINGS: [f32; 4] = [0.25, 0.5, 1.0, 2.0];
 /// The most cells a side (its size over its spacing): 256, so 131,072 collision triangles and 66,049
 /// vertices drawn. A finer or bigger ground is refused. The demo's, held to by the frame time with
 /// the biggest brush over all of it (viewer/docs/editor.md, BF_FRAME_TIME_LOG).
-const MAX_CELLS: u32 = 256;
+pub(super) const MAX_CELLS: u32 = 256;
 /// The first ground's size and spacing (places in SIZES and SPACINGS): 64 m at 0.5 m, 128 cells a
 /// side. The demo's.
 const START_SIZE: usize = 2;
@@ -244,9 +244,9 @@ impl Shape {
 }
 
 /// Why `shape` isn't a ground the editor could have made, if it isn't (#188: a map file's, before it's
-/// put in place, `Ground::load`): its grid 1 to MAX_CELLS cells a side, a spacing over 0, and on the
-/// flat floor's plane (play.rs FLOOR_SIZE, centred on the map's middle: the plane is drawn with a hole
-/// where the ground is); `(cells + 1)^2` heights, each within DEPTH_RANGE of the floor; at most
+/// put in place, `Ground::load`): its grid 1 to MAX_CELLS cells a side, its spacing one of SPACINGS (the
+/// Spacing button's: #188's review), and on the flat floor's plane (play.rs FLOOR_SIZE, centred on the
+/// map's middle: the plane is drawn with a hole where the ground is); `(cells + 1)^2` heights, each within DEPTH_RANGE of the floor; at most
 /// MAX_LAYERS layers of paint, no texture twice, each with a weight a vertex from 0 to 1. A stale
 /// texture is no reason: it's kept and not drawn (`Painter::unknown`).
 pub(super) fn check(shape: &Shape) -> Result<(), String> {
@@ -254,8 +254,11 @@ pub(super) fn check(shape: &Shape) -> Result<(), String> {
     if g.cells == 0 || g.cells > MAX_CELLS {
         return Err(format!("its grid has {} cells a side (1 to {MAX_CELLS})", g.cells));
     }
-    if !(g.spacing.is_finite() && g.spacing > 0.0) || !g.origin.is_finite() {
-        return Err("its grid's place or spacing isn't a number over 0".into());
+    if !SPACINGS.contains(&g.spacing) {
+        return Err(format!("its spacing of {} m isn't the ground tool's ({SPACINGS:?} m)", g.spacing));
+    }
+    if !g.origin.is_finite() {
+        return Err("its grid's place isn't a number".into());
     }
     let (lo, hi) = g.bounds();
     let half = FLOOR_SIZE * 0.5;

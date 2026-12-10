@@ -749,6 +749,20 @@ impl Env {
         Env { vars, folder: user_folder(), language: Language::system() }
     }
 
+    /// An environment of these variables (names in any case) and this settings folder, with no
+    /// language: what another module's test builds (#188's review: play_editor_maps.rs `folder_of`).
+    #[cfg(test)]
+    pub(super) fn of(vars: &[(&str, &str)], folder: Option<&str>) -> Env {
+        let vars = vars.iter().map(|(k, v)| (k.to_ascii_uppercase(), v.to_string())).collect();
+        Env { vars, folder: folder.map(PathBuf::from), language: None }
+    }
+
+    /// The player's settings folder (`user_folder`), if the system names one: the maps folder is
+    /// under it (#188, play_editor_maps.rs `folder_of`).
+    pub(super) fn folder(&self) -> Option<&Path> {
+        self.folder.as_deref()
+    }
+
     /// A variable's value, by its capitals name.
     fn get(&self, name: &str) -> Option<&str> {
         self.vars.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
@@ -837,6 +851,19 @@ pub fn test_run(env: &Env) -> Option<String> {
         return Some("BF_DETERMINISTIC".into());
     }
     env.vars.iter().map(|(k, _)| k.as_str()).find(|k| TEST_HOOKS.contains(k) || TEST_PREFIXES.iter().any(|p| k.starts_with(p))).map(str::to_string)
+}
+
+/// Why this run must leave the player's own folders alone, if it must (their settings file aside,
+/// which `place` decides): a test run (`test_run`), a run with a BF_EDITOR_ hook (which drives the map
+/// editor), or one with BF_SETTINGS set (FILE_HOOK; empty is unset, as `place` reads it): an agent's run
+/// with none of the test markers (a sound or an input check) sets BF_SETTINGS=none to leave the
+/// player's settings alone, and so leaves the rest of their folders alone too. The thumbnails' disk
+/// cache (play_thumbs.rs, #521) and the map editor's maps folder (play_editor_maps.rs, #188) both ask
+/// it. The variable's name, as a log would say it.
+pub fn private_run(env: &Env) -> Option<String> {
+    test_run(env).or_else(|| {
+        env.vars.iter().find(|(k, v)| (k == FILE_HOOK && !v.trim().is_empty()) || k.starts_with("BF_EDITOR_")).map(|(k, _)| k.clone())
+    })
 }
 
 /// Where this run's settings are, and why it takes the plain defaults, if it does: `BF_SETTINGS=none`
@@ -1496,6 +1523,21 @@ mod tests {
         let mut all = vec![("BF_SETTINGS", path)];
         all.extend_from_slice(vars);
         load_from(&env(&all, None, language))
+    }
+
+    /// A run with BF_SETTINGS set (none or a file) or a BF_EDITOR_ hook keeps out of the player's folders
+    /// as a test run does (the thumbnails' cache, the maps folder); BF_SETTINGS empty, and a run with only
+    /// the plain switches (BF_MAP, BF_MUTE, BF_THUMB_LOG, BF_MAPS_DIR), don't. (Moved from play_thumbs.rs's
+    /// own test when the maps folder came to share the rule, #188's review.)
+    #[test]
+    fn the_private_runs() {
+        let private = |vars: &[(&str, &str)]| private_run(&env(vars, None, None));
+        assert_eq!(private(&[("BF_MAP", "flat"), ("BF_SETTINGS", "none")]).as_deref(), Some("BF_SETTINGS"));
+        assert!(private(&[("BF_SETTINGS", "C:/tests/settings.toml")]).is_some());
+        assert_eq!(private(&[("BF_EDITOR_TOOL", "0.3,scenery")]).as_deref(), Some("BF_EDITOR_TOOL"));
+        assert_eq!(private(&[("BF_CAPTURE", "c:/caps"), ("BF_SETTINGS", "none")]).as_deref(), Some("BF_CAPTURE"));
+        assert_eq!(private(&[("BF_SETTINGS", "  ")]), None);
+        assert_eq!(private(&[("BF_MAP", "flat"), ("BF_MUTE", "1"), ("BF_THUMB_LOG", "1"), ("BF_MAPS_DIR", "c:/maps")]), None);
     }
 
     /// Every default writes as text that reads back as itself, so a file written from the defaults

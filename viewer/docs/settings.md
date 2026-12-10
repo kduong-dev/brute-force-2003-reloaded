@@ -152,6 +152,15 @@ A test run with no file and no log adds no system to the app at all (`install`),
 ones it had before settings existed: the capture of a build with this module is the capture of the build
 without (checked, below).
 
+**The player's other folders** follow a wider rule, `settings::private_run`: a test run (`test_run`, the table
+above), a run with a `BF_EDITOR_*` hook (it drives the map editor), or one with `BF_SETTINGS` set to
+anything (`none` too: the agent's run above that has none of the markers) leaves them alone. Two folders
+ask it: the thumbnails' disk cache (#521, play_thumbs.rs) and the map editor's maps folder (#188,
+play_editor_maps.rs `folder`: `maps` under the settings file's folder, `user_folder`, unless `BF_MAPS_DIR`
+names another; the rule was the thumbnails' own before #188's review, and the maps folder's had missed
+`BF_SETTINGS`). A map file is written as the settings file is (`write_atomically`: beside it, then renamed
+over it).
+
 ## The settings
 
 23 keys in five sections (the settings screen's tabs: audio, video, gameplay, controls and language), in `Settings`

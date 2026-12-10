@@ -348,6 +348,15 @@ impl Placements {
         self.next
     }
 
+    /// The numbers up to `id` kept for things still to be made under them (#188: a map file's, its
+    /// tools make them over the next frames, a piece once it's built), so a thing placed meanwhile
+    /// takes a number after them: a medkit placed while a load's scenery was built took number 2, and
+    /// the file's piece 2 then replaced it (#188's review). A file's numbers are MAX_ID at most
+    /// (play_editor_maps.rs), so `reserve` can't overflow.
+    pub(super) fn reserve_up_to(&mut self, id: u32) {
+        self.next = self.next.max(id);
+    }
+
     /// Placed thing `id`, if it's listed.
     pub(super) fn get(&self, id: u32) -> Option<&Placement> {
         self.list.iter().find(|p| p.id == id)

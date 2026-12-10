@@ -331,6 +331,13 @@ impl World {
     pub(super) fn picked(&self) -> (Option<&str>, Option<&str>) {
         (self.sky_picked.as_deref(), self.music_picked.as_deref())
     }
+
+    /// Whether a sky is loading on a thread, and whether music is (a mix, a track, a bank's track
+    /// list): a map file's load waits for the ones it asked for before it says it's loaded (#188's
+    /// review: the sky's message took the place of the load's three frames after it).
+    pub(super) fn loading(&self) -> (bool, bool) {
+        (self.sky_loading.is_some(), self.music_loading.is_some() || self.track_loading.is_some())
+    }
 }
 
 /// A bank's track list being read on a thread (`list_thread`): the bank, the track to play when
@@ -534,9 +541,35 @@ fn start_map(mut world: ResMut<World>, mut lists: ResMut<Lists>, game: Res<GameD
 
 /// A level by name: its archive's name, else the first whose title contains it (any case).
 fn find_level(lists: &Lists, name: &str) -> Option<usize> {
+    find_entry(&lists.levels, name)
+}
+
+/// `find_level`'s rule on a list of levels (`level_list`'s, as the menus' is).
+fn find_entry(levels: &[Entry], name: &str) -> Option<usize> {
     let n = name.trim().to_ascii_lowercase();
     let n = if n == "test" { "flat".to_string() } else { n };
-    lists.levels.iter().position(|e| e.zone == n).or_else(|| lists.levels.iter().position(|e| e.title.to_ascii_lowercase().contains(&n)))
+    levels.iter().position(|e| e.zone == n).or_else(|| levels.iter().position(|e| e.title.to_ascii_lowercase().contains(&n)))
+}
+
+/// Why a map file's sky (`music` false) or music (true), in the words `World::picked` saves (#188,
+/// play_editor_maps.rs), isn't one its hook can pick, if it isn't: the hook's own rules (`world_menus`):
+/// `none` (a sky) or `off` (music), `map`, a level of the list (`find_entry`), `bank:` and a bank track
+/// (`find_group_track`), `track:` and a level. A bank's track by its name or place is the hook's to find
+/// once the bank's list is read. The load counts one among its problems and leaves it out, where the
+/// hook said so only on the console (#188's review).
+pub(super) fn pick_problem(game: &Game, word: &str, music: bool) -> Option<String> {
+    let levels = level_list(game);
+    let level = |n: &str| find_entry(&levels, n).is_some();
+    let u = word.trim().to_ascii_lowercase();
+    let ok = match u.as_str() {
+        "map" => true,
+        "none" => !music,
+        "off" => music,
+        w if music && (w.starts_with(BANK_PREFIX) || w.starts_with(UNUSED_PREFIX)) => find_group_track(w.split_once(':').map_or("", |p| p.1)).is_some(),
+        w if music && w.starts_with(TRACK_PREFIX) => w[TRACK_PREFIX.len()..].split_once(':').is_some_and(|(z, _)| level(z)),
+        w => !w.is_empty() && level(w),
+    };
+    (!ok).then(|| format!("its {} \"{word}\" isn't one this demo has", if music { "music" } else { "sky" }))
 }
 
 /// What a menu's pick means: entry 0 "none" / "off", 1 the map's own, then the list's levels; and
@@ -558,7 +591,9 @@ enum Pick {
 /// menu, where it's the pick and the menu's button loads it; a click in the world takes nothing
 /// (the product owner's choice, #520). The level menu lists the saved maps after the levels (#188,
 /// play_editor_maps.rs): one picked, Enter or the Load button loads it (`MapFiles::ask_load`), and
-/// its Save button saves the map (`MapFiles::ask_save`, as Ctrl+S).
+/// its Save as button saves the map under the name typed in its search box (`MapFiles::ask_save`;
+/// Ctrl+S saves under the map's own). While a save asks whether to replace another map's file
+/// (`MapFiles::asking`), the two buttons answer it (`MapFiles::answer`).
 #[allow(clippy::too_many_arguments)]
 fn world_menus(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
                scroll: Res<AccumulatedMouseScroll>, mut tools: ResMut<Tools>, mut world: ResMut<World>, mut lists: ResMut<Lists>,
@@ -758,21 +793,28 @@ fn world_menus(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
         }
         // (a row clicked on the screen is only the pick: the screen's button loads it, as Enter does;
         // the saved maps after the levels, #188: one of those is loaded from its file, and the second
-        // button saves the map)
+        // button saves the map. While a save asks whether to replace another map's file, the two buttons
+        // answer it, yes and no, and Enter loads nothing: #188's review)
         Panel::Levels => {
             let all = lists.levels.len() + files.saved().len();
             if let Some(i) = row(all) {
                 world.level_pick = i;
             }
             world.level_pick = (world.level_pick as i32 + d).rem_euclid(all.max(1) as i32) as usize;
-            if take || press == Some(0) {
-                match world.level_pick.checked_sub(lists.levels.len()) {
-                    None => switch = Some(world.level_pick),
-                    Some(k) => files.ask_load(k),
+            if files.asking().is_some() {
+                if let Some(b) = press.filter(|&b| b < 2) {
+                    files.answer(b == 0);
                 }
-            }
-            if press == Some(1) {
-                files.ask_save();
+            } else {
+                if take || press == Some(0) {
+                    match world.level_pick.checked_sub(lists.levels.len()) {
+                        None => switch = Some(world.level_pick),
+                        Some(k) => files.ask_load(k),
+                    }
+                }
+                if press == Some(1) {
+                    files.ask_save();
+                }
             }
         }
         _ => {}
@@ -1073,11 +1115,18 @@ fn publish(seam: &mut super::editor_screen::ToolLists, panel: Panel, world: &mut
                 None => lists.levels.get(world.level_pick).map_or(String::new(), |e| e.zone.clone()),
                 Some(k) => saved.get(k).map_or(String::new(), |m| format!("\"{}\"", m.name)),
             };
-            // (the map's name, if it was loaded or saved; the Save button names what a save takes, the search
-            // box's text as it's typed: the note keeps to its three lines)
+            // (the map's name, if it was loaded or saved; the Save button names what it saves as, the search
+            // box's text as it's typed, and says Ctrl+S where that's the same: Ctrl+S saves under the map's
+            // own name, #188's review; the note keeps to its three lines)
             let now = files.name().map_or(String::new(), |m| format!(" (the map \"{m}\")"));
-            tool.show(vec![button(format!("Load {to} (Enter)")), button(format!("Save as \"{name}\" (Ctrl+S)"))],
-                      format!("now: {map}{now}\na row picks it; the button loads it (what's placed goes)"));
+            // (a save asking whether to replace another map's file: its question, and the buttons answer it)
+            if let Some(question) = files.asking() {
+                tool.show(vec![button("Replace it (Y)".into()), button("Don't save (N)".into())], format!("now: {map}{now}\n{question}"));
+            } else {
+                let save = if name == files.save_name("", map) { format!("Save as \"{name}\" (Ctrl+S)") } else { format!("Save as \"{name}\"") };
+                tool.show(vec![button(format!("Load {to} (Enter)")), button(save)],
+                          format!("now: {map}{now}\na row picks it; the button loads it (what's placed goes)"));
+            }
         }
         _ => {}
     }
