@@ -93,7 +93,7 @@ const WAVE_FULL: f32 = 12.0;
 /// it: every 0.133 s at the captures' fixed 15 fps but every 0.1 to 0.117 s at 60 fps, up to a third more waves in live play than the
 /// captures measured (docs/play/vehicles.md, "Guessed, not done, found").
 const WAVE_EVERY: f32 = 0.1;
-/// The effect's user parameter (`liquids::spray`'s `sp`) of the weakest bow wave and of the whole one: **invented**. The water's big splash
+/// The effect's user parameter (`liquids::spray_above`'s `sp`) of the weakest bow wave and of the whole one: **invented**. The water's big splash
 /// has two variants of its curves, at 0 and at 0.973 (ale_fx.rs `by_sparam` takes the last past it): at 0.973 the puffs' rate is 178 a second
 /// where it is 118 at 0, they leave at 2.3 m/s where it is 1.6, and the ring's size is 1.5 times. 0.4 is a slow wave at about two thirds of
 /// the whole one's rate and speed.

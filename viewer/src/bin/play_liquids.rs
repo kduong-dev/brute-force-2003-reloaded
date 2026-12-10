@@ -368,12 +368,12 @@ pub fn splash(to: &mut Player, t: &LiquidType, slot: usize, p: Vec3) {
     spray(to, t, slot, p, Quat::IDENTITY, 1.0, true);
 }
 
-/// `splash` with the effect's tilt, user parameter and sound chosen (#650: the bow wave of a hummer plowing into a liquid, play_vehicle_liquid.rs,
-/// starts the type's own effects more than once, leaning, at less than the whole user parameter, and with a sound only where the caller wants
-/// one): the type's `slot` effect at `p` turned by `tilt` (the effect's own up axis, which its spray goes out along, is +y: a cone of 22 degrees
-/// for the water's big splash, env_il_mdsplash.emt) at user parameter `sp` (0 to 1: the effect's own curves between their variants at 0 and 0.973,
-/// ale_fx.rs `by_sparam`, so more than 1 is 1), and with `sound` the slot's sound there (`splash_sound`).
-/// `splash` is `spray` upright, whole and with its sound.
+/// `splash` with the effect's tilt, user parameter and sound chosen: the type's `slot` effect at `p` turned by `tilt` (the effect's own up axis,
+/// which its spray goes out along, is +y: a cone of 22 degrees for the water's big splash, env_il_mdsplash.emt) at user parameter `sp` (0 to 1:
+/// the effect's own curves between their variants at 0 and 0.973, ale_fx.rs `by_sparam`, so more than 1 is 1), and with `sound` the slot's
+/// sound there (`splash_sound`). `splash` is `spray` upright, whole and with its sound, and **its only caller**: the bow wave of a hummer plowing
+/// into a liquid (play_vehicle_liquid.rs, #650), which `spray` was made for (leaning, at less than the whole parameter, a sound only where
+/// wanted), starts its jets and clouds with `spray_above` now (no ring, no sound).
 pub fn spray(to: &mut Player, t: &LiquidType, slot: usize, p: Vec3, tilt: Quat, sp: f32, sound: bool) {
     if t.effects[slot] != 0 {
         to.splashes.push((Transform::from_translation(p).with_rotation(tilt), t.effects[slot], sp));
