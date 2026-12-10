@@ -125,25 +125,40 @@ While the character's use target char+0x640 is set (a weapon pickup from its sta
 special use from its start to its countdown's end or cancel: `skills::use_in_progress`), a skill's
 toggle is dropped, whatever its sender. Two places in the game do it, both read from the code:
 
-* **The player controller** (the update at 0x13420e): right after it fetches the character it reads
+* **The player controller** (the update 0x1332a0): right after it fetches the character it reads
   char+0x640 (0x134236) and, when it's set, runs only the use's X-hold counter and jumps to the
-  update's end (0x1350a7). Everything after it is skipped: the White button (CT 8 at 0x134d27), Y
+  update's tail (0x1350a7, which still reads VB 35). Everything between is skipped: the White button (CT 8 at 0x134d27), Y
   (0x134dd8), X let go (0x134c93) and the black button (0x13438b). Y, X and black then do nothing
   either (they were to send the toggle *instead of* their own command). In the demo `skill_input`
   (V and the Y, X keys) and play_itembox.rs's black button read it.
 * **The command handler** (the case at 0x1224a5): with char+0x640 set it calls the skill's toggle only
   when the skill is on (FUN_00023c80) and the stamina char+0x490 is at 0 or under (the compare against
   0.0 at 0x3a4f88, `test ah, 0x41; jp`); every other CT_TOGGLE_SPECIAL is dropped there. All the
-  senders reach it through the character vtable +0x15c, none tests char+0x640 itself: the AI's goal
-  (GOAL_TOGGLE_COMBAT_SKILL's 0x36f8e, 0x36ff0, so the Squad Command menu's Toggle Ability too), Tex's
-  dry second gun (0x13d82f), Flint's dry gun in hand (0x13cc4c) and the stamina update's (0x11a914). Of
-  them only the stamina update, at 0, and an own end that comes at 0 stamina get through. In the
-  demo `command` holds the gate (its drops are logged under `BF_SKILL_LOG` except for the every-frame
-  ones: at 0, the order's, an own end).
+  senders reach it through the character vtable +0x15c, none tests char+0x640 itself: the AI goals'
+  (GOAL_TOGGLE_COMBAT_SKILL's 0x36f8e and 0x36ff0, so the Squad Command menu's Toggle Ability too,
+  GOAL_ATTACK_MOLOTOV's run 0x3726a, GOAL_ATTACK_SM_GROUNDSHAKE's start 0x37469), Tex's dry second gun
+  (0x13d82f), Flint's dry gun in hand (0x13cc4c) and the stamina update's (0x11a914). Only the stamina
+  update's gets through, since it sends after writing 0 to the stamina. In the demo `command` holds the
+  gate (its drops are logged under `BF_SKILL_LOG` except for the every-frame ones: at 0, the order's, an
+  own end). **Not gated:** a skill's own end that is no CT 8 in the game: the Air Strike's timer end
+  (0x13b735) and the Wrath's (0x13f310) call FUN_0010e3e0 directly, so `command` lets their
+  "its own end" through (`SkillKind::update_sends_command`, true only for Tex's and Flint's).
 
 The demo's special-use window for the controller's keys is from the use's start to its end clip's end
-(`Player::special`, #145), a frame count the game's would have shorter (the end clip is after the links
-clear, char+0x640 0); `command` uses the game's (`SpecialUse::linked`).
+(`Player::special`, #145), where the game's is shorter by the whole end clip (over 1 s: it clears
+char+0x640 when the links clear); `command` uses the game's (`SpecialUse::linked`).
+
+**Not done:** R during a weapon pickup still latches the demo's reload request (`reload_wanted`); the
+game's controller only zeroes its +0x4c in the use branch. And in berserk the demo starts a pickup whose
+clip then waits up to 5 s (`overlays_blocked`), during which V, Q and black do nothing. **The game
+does start the use** in berserk: the X hold completing (FUN_000a9710) asks the skill's +0x78 (Tex's
+0x2894f0, false) and goes on to the object's +0x140 and FUN_00121670, which sets char+0x640 at its tail
+(FUN_000c4ec0) whatever the clip can do, so the controller is cut off from then on. What follows was read
+only in part: the use update (FUN_00120290) queues the pickup overlay through FUN_00120c00 / FUN_0012e9d0
+and goes to its phase 4 (+0x181), where its 5 s give-up (+0x188) no longer runs, and Tex's overlay
+filter (0x13d850) then drops the queued overlay at 0x11a507, so the grab event may never come. The demo's
+5 s give-up in `GunUse::step` is its own choice and is kept; whether the game's use stalls until the lying
+gun is gone (the vanish timer) is not traced.
 
 Verified (#647, `BF_SKILL_LOG=1 BF_WEAPON_LOG=1`): see the "Use in progress" section of
 [how it was checked](how-it-was-checked.md).
