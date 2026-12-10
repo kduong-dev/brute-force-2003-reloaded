@@ -691,6 +691,12 @@ pub enum Class {
     /// with h_12b33046 (+0x48, true by its constructor 0x2073b0) and a 2 or a 3, the game options'
     /// radar sound is queued on the world's dialog queue
     Radar { contact: u8, time: f32, cue: bool },
+    /// expression-trigger (vtable 0x396038, parser FUN_00206fe0, handler 0x207030, constructor
+    /// 0x207150, #326): `expression` (+0x40, an EFE_ number: BASE, 1, by the constructor; the two in
+    /// the data, both e06's, give it, 0 for Brutus and 4 for Hawk's first appearance): OPERATE
+    /// puts it on the face of the character its first object's spawn-trigger made (the setter at
+    /// 0x207115: `+0x5c = +0x58; +0x58 = expression`), and nothing ever sets it back
+    Expression { expression: usize },
     /// anim-trigger (vtable 0x395ef0: the base's attributes only; its entries are `<anim>`)
     Anim,
     /// destroyer-trigger (vtable 0x396170, parser 0x200a10: duration, start, end)
@@ -1042,6 +1048,10 @@ fn class(e: &Element) -> Class {
         // (the constructor 0x2073b0: +0x40 0, +0x44 0, +0x48 1)
         Class::Radar { contact: int(e, h("radar-contact"), 0).clamp(0, 255) as u8, time: float(e, H_RADAR_TIME, 0.0),
                        cue: e.attr(H_RADAR_CUE).and_then(|v| v.as_i64()).is_none_or(|v| v != 0) }
+    } else if tag == h("expression-trigger") {
+        // (the constructor 0x207150 sets +0x40 to 1, BASE, before the parser; the game stores
+        // whatever number the data gives, and the face reads 0..6)
+        Class::Expression { expression: int(e, h("expression"), 1).clamp(0, 6) as usize }
     } else if tag == h("anim-trigger") {
         Class::Anim
     } else if tag == h("destroyer-trigger") {
@@ -1135,10 +1145,10 @@ pub fn read(all: &[&Element]) -> Vec<Trigger> {
 /// unnamed classes do (leads §5).
 pub fn class_name(tag: u32) -> String {
     /// The class elements named in the data (their names hash to the tags).
-    const NAMED: [&str; 25] = ["router-trigger", "timer-trigger", "calculator-trigger", "spawn-trigger", "plate-detector", "proximity-detector",
+    const NAMED: [&str; 26] = ["router-trigger", "timer-trigger", "calculator-trigger", "spawn-trigger", "plate-detector", "proximity-detector",
         "anim-trigger", "destroyer-trigger", "sound-trigger", "dialog-trigger", "script-trigger", "letterbox-trigger", "warp-trigger",
         "radar-trigger", "menu-trigger", "gamevar-trigger", "score-trigger", "evaluate-trigger", "event-trigger", "camera-trigger",
-        "effect-trigger", "ai-trigger", "level-over-trigger", "zone-trigger", "turret-trigger"];
+        "effect-trigger", "ai-trigger", "level-over-trigger", "zone-trigger", "turret-trigger", "expression-trigger"];
     if let Some(n) = NAMED.iter().find(|n| h(n) == tag) {
         return n.trim_end_matches("-trigger").to_string();
     }
@@ -1243,5 +1253,30 @@ mod tests {
         assert_eq!((ai.goals[0].goal, ai.goals[0].timeout, ai.goals[0].point, ai.goals[0].object), (115, -1.0, 0, 0));
         assert_eq!(ai.goals[0].filter, EVENT_FILTER_NONE);
         assert!(ai.goals[1..].iter().all(|g| g.goal == 0));
+    }
+
+    /// e06's two expression-triggers as the level file has them (levels-e06.xml 13791-13806):
+    /// Brutus's `trigger_expression_brutus` (h_fafcb2d3) with `expression="0"` (ANGRY) and the first
+    /// Hawk's `trigger_expression_hawk_1` (h_edd6fdd4) with `expression="4"` (HAPPY), each with the
+    /// one spawn-trigger it works on among its objects; one that gives none takes the constructor's
+    /// BASE (0x207150 stores 1 at +0x40 before the parser). The names are the game's, by hashing.
+    #[test]
+    fn an_expression_trigger_keeps_its_expression() {
+        assert_eq!(h("expression-trigger"), 0xF767_5C42);
+        assert_eq!(h("expression"), 0xF556_D7B6);
+        assert_eq!(h("trigger_expression_brutus"), 0xFAFC_B2D3);
+        assert_eq!(h("trigger_expression_hawk_1"), 0xEDD6_FDD4);
+        let trigger = |name: u32, expression: Option<i64>, object: u32| {
+            let mut a = vec![(h("name"), Value::Hash(name)), (h("enabled"), Value::Bool(true)), (H_DISABLE_AFTER_ENTRY, Value::Bool(false))];
+            a.extend(expression.map(|x| (h("expression"), Value::Int(x))));
+            el(h("expression-trigger"), a, vec![el(H_OBJECTS, vec![(h("objects"), Value::List(vec![Value::Hash(object)]))], vec![])])
+        };
+        let (brutus, hawk, bare) = (trigger(0xFAFC_B2D3, Some(0), 0x1464_0A2E), trigger(0xEDD6_FDD4, Some(4), 0x18DA_3153), trigger(1, None, 2));
+        let read = read(&[&brutus, &hawk, &bare]);
+        let kinds: Vec<usize> = read.iter().map(|t| match t.class { Class::Expression { expression } => expression, ref c => panic!("not read as an expression-trigger: {c:?}") }).collect();
+        assert_eq!(kinds, vec![0, 4, 1]);
+        assert_eq!(read[0].objects, vec![0x1464_0A2E]);
+        assert_eq!(read[1].objects, vec![0x18DA_3153]);
+        assert_eq!(class_name(read[0].tag), "expression");
     }
 }

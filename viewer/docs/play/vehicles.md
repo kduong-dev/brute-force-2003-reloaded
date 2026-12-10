@@ -49,7 +49,7 @@ cut frame has no wall test (0x70339-0x70345). No data hands a slot to any object
 | What enemies see | nothing of the body while it is hidden: it is left out of `sight_list` and out of a hostile turret's AI pick (`drive`, `aim_fire`). It does not wipe what an enemy already knew: the brain keeps a contact until its forget time (`brain::FORGET`, 15 s), so for that long an enemy that knew the body may still have it as its target, unseen | follows from "hidden"; the contact memory is the brain's and is left alone |
 | The squad | its leader stays the player: the squad follows the body where it stands (beside the hummer, once it is driven); the Squad Command menu still takes orders (`blocks_orders`); a hand-over to a squad member ends the ride (below) | orders keep working. The d-pad's keys 1-4 are the menu's (a tap hands over, held 0.25 s selects for the menu) and work aboard; only the `BF_TEST_SELECT` hook is read by the body's own input and is cut |
 | The crosshair | off while the body is parked (`play_hud.rs`): its gun is cut and the picture isn't its aim's. The reticle itself runs: its centre ray and the Squad Command menu's Move To cursor read the ride's view (below) and pass the ridden hummer (#630, [below](#the-move-to-ray-aboard-630)) | nothing to aim at; a centre dot would suggest the hummer fires |
-| The HUD | stays (the bars, the radar, the squad's portraits, the weapon panel), with one line more: "[A] to get out." in the turret's controls line's place, a HUD root as the hint lines' so the letterbox fades it, and hidden while the squad menu or its Move To cursor is up (their hint rows are in that place). Since Vehicles 4 the hummer's health bar stands over that line and the item box is off aboard ([below](#the-hud-in-a-vehicle)) | the turret's HUD goes with its footage; a hummer has none, the body can be hurt, and the menu is how orders are given |
+| The HUD | stays (the bars, the radar, the squad's portraits, the weapon panel), with one line more: "[A] to get out." in the turret's controls line's place, a HUD root as the hint lines' so the letterbox fades it, and hidden while the squad menu or its Move To cursor is up (their hint rows are in that place). Since Vehicles 4 the hummer's health bar stands over that line and the item box is off aboard ([below](#the-hud-in-a-vehicle)) | the turret's HUD goes with its footage; a hummer has none, the body takes no damage aboard (#649), and the menu is how orders are given |
 | The camera | #554's was a placeholder; since Vehicles 4 a chase view over the hummer's roof ([below](#vehicles-4-the-driving-camera-and-the-hud-in-a-vehicle-556)) | the camera is Vehicles 4's |
 | Leaving | A (VB 36, Space on the keyboard), on its press, nothing while a cutscene has the world (`script::in_cutscene`: the body's other controls are off then) | the turret's button |
 | The exit spot | beside the driver's door on clear ground, else the other side's, else a refusal (below); a spot another character stands on (`CROWD`, 0.8 m) is passed over while another has ground | the ticket's |
@@ -96,6 +96,7 @@ cleared, `PARKED` (who the parked body is, `vehicles::parks`) set. From that fra
   `ride_along` last put it beside the hummer, once it has been driven: Vehicles 3) and drawn again. Only `BF_TEST_SELECT`, read by the body's own input, is cut aboard. The new character is not the
   parked body (`parks` is by who it is), so it is drawn, takes its pad and is a target from the frame of the
   hand-over, where the first build's global flag hid it for that frame;
+* it takes no damage of any kind while parked (#649, the product owner's decision: [below](#the-driver-is-safe-inside-649));
 * the camera is the ride's alone: `follow_camera` still steps the body's camera rig but does not write the main
   camera while the body is parked, and the ride's view (play_vehicle_camera.rs `place_view`, after the Update chain, schedule
   `VehicleUpdate`) does. What
@@ -149,7 +150,7 @@ In the order of the checks (`decide`, as the turret controller's): the controlle
 body any more (a hand-over); the hummer has left the world (taken out, or fallen under the world's floor,
 Vehicles 3: the body stays where it is parked); a turret was taken over meanwhile (one session at
 a time: a guard); the body died; the hummer was destroyed (the body comes out as for A, or stays parked
-where no door has ground; since Vehicles 7, #559, the spot is beyond what the wreck's hanging doors reach, the body is hurt, and the hummer is swapped for its wreck a frame later, [below](#vehicles-7-a-hummers-damage-and-death-559)); A. Leaving the map ends the ride with it (`leave_map`). A ride that ends keeps its
+where no door has ground; since Vehicles 7, #559, the spot is beyond what the wreck's hanging doors reach, the body is put out unhurt (#649), and the hummer is swapped for its wreck a frame later, [below](#vehicles-7-a-hummers-damage-and-death-559)); A. Leaving the map ends the ride with it (`leave_map`). A ride that ends keeps its
 session one more frame (`Session::ending`, the demo's: the body's camera is cut at once, `PARKED` is cleared in the
 frame of the end so that frame's input, drawing and sight are the body's, and the session is dropped at the next frame's start).
 That frame's picture is the camera as it was left: the ride's `place_view` writes nothing once the ride is left, so a turret's first view (a turret
@@ -831,7 +832,7 @@ round the hull last.
 
 #### The HUD in a vehicle
 
-* **The body's HUD stays** (the bars, the radar and the portraits, the weapon panel: the body can still be hurt,
+* **The body's HUD stays** (the bars, the radar and the portraits, the weapon panel: the body takes no damage aboard (#649),
   and its loadout is what it gets out with), without the crosshair (#554) and, since this ticket, without the item
   box while the body is parked (play_itembox.rs: its items can't be used or changed aboard; the demo's choice).
 * **The hummer's health**: a bar in the health bar's own look, one channel cut from the tutorial's picture of the
@@ -1290,6 +1291,173 @@ each sound it plays with its distance from the listener). `BF_MUTE` skips the vo
   (4) A squeal can still chirp from a yaw swing that isn't a body knock's: 7.40 in the S-curve (the measure 0.46, just over `SIDE_FROM` 0.45, after the tyres landed from a bump). The measure reads the hummer's whole turn, not only
   the steering, so uneven ground makes it too, and so would a crash's kick that outlasted the 0.5 s (the half-lock's lasted 0.4 s): left for the product owner's ear.
 
+### Vehicles sound 2: a horn for the hummer (#645)
+
+**The game has no horn: everything here is the demo's own, a stand-in from the game's own libraries.** The product owner chose the sound,
+the buttons and the behaviour (2026-12-10, below); the analyst's survey of the data is `todo/645-hummer-horn/leads.md`. Nobody has
+listened: the recipe is in [sounds-and-test-hooks.md](sounds-and-test-hooks.md), "The hummer's horn (#645)".
+
+`src/bin/play_vehicle_horn.rs` is the whole of it. Its `plugin` adds two systems: `sound`, in the ride's schedule `VehicleUpdate` after the
+view's `place_view` (as #639's `hum`, so no other schedule's order moves), and `leave_map`, on `OnExit(Playing)`. On 5b20d0c `BF_SCHEDULE_DUMP`
+gained the one line `SCHED VehicleUpdate 9 bf_play::vehicle_horn::sound`; the index is that build's, since other tickets add systems to
+`VehicleUpdate`, and the dump (`play_determinism.rs` `schedule_dump`) skips a schedule that hasn't been initialized by its first frame, so
+`OnExit(Playing)`'s `leave_map` is not in it. The module reaches the rest through three lines of `play.rs` (the module, the plugin, and
+`vehicle_horn::borrow(game)` after `vehicle_sound::borrow(game)` in `load_map`) and reuses `Game::load_sounds_from` (#639) and the sound
+classes (#508). It relies on no default.xbe function, so it adds no code-map row.
+
+#### What the real game does
+
+* **No horn** (data, leads.md §1): every non-speech wave of all 61 sound libraries was decoded and measured and no sound id, string or
+  virtual button is a horn's. `default.strings.txt` has no "horn", "honk" or "klaxon" but `IFSET_SENTRY_KLAXON` (an item-set enum name), the
+  VB_ names have no vehicle button and `fv_hummer` names no sound. The names a horn could have (horn, honk, klaxon, car_horn, air_horn,
+  foghorn, siren, buzzer, alarm, beep ... with the suffixes `_0`-`_9` and `00`-`09`) were hashed against every sound id and file hash:
+  **the one hit is `alarm_1`**, h_f52fb5cd (the name recovered by hashing).
+* **What the game does with `alarm_1`**: 12 sound-triggers. e16's `trigger_sound_alarm01`-`05` **loop it** as the base alarm
+  (`enable-looping`, min/max 10/75 and 5/100), m08_b's four play it once (60/65 and 75/80, two with 0.5 s fades) and sdm_e34's three play it
+  once near a player (15/30). Its library entry is the same in e16's, m08_b's and sdm_e34's (sounds-sdm_e34.xml:518): Type `sfx`, falloff
+  15, max distance 60 and no volume attribute (1.0 as the reader reads it). The wave (measured on the decode): in memory, mono, 22050 Hz,
+  Xbox ADPCM, 23,424 samples = **1.062 s**; two partials at 551 and 845 Hz, a fifth apart, which reads as a two-tone klaxon "BAAP"; an
+  instant start (the first sample is -2), within 2 dB of its loudest (-14.7 dBFS rms, 50 ms frames of -16.6 to -14.7) for the first 0.55 s,
+  then a decay to nothing (the last 12 samples are 0); peak -6.7 dBFS. e16 loops it as it is, since its quiet end runs into its instant start.
+* **Nobody in the game hears a horn**: the game's hummer posts no noise to the AI (the hearing rule FUN_0004d230 has three callers, a
+  footstep, a gun's round and a grenade; [code-map/ai.md](../code-map/ai.md)). Not done: see "Guessed, not done, found".
+
+#### What is the demo's own
+
+* **The sound is `alarm_1`** (`HORN`), the data's most horn-like wave and the product owner's pick over the other candidates (h_efa664a2, a
+  flat 124 Hz square wave the tutorial's marines never play; h_1dfa05f6, a brassy weapon swell; h_e6b8bf54, the menu's ding). Its risk, for
+  the ear: players know it as the alarm of e16, m08_b and sdm_e34. It is not pitched, mixed or doubled.
+* **Where it is read from** (`borrow`, `HORN_DONORS` `["sdm_e34", "m08_b", "e16"]`, in the order a read costs, sdm_e34 7.5 MB, m08_b 14.3,
+  e16 16.3): e16 and m08_b have it in their own libraries and read nothing; the other six hummer maps (e10, m03_c, m08_a, mp8, sdm_e10 and
+  sdm_m03) read it from sdm_e34's, at the map's load on the load's thread, as #639's engine and door are (`Game::load_sounds_from`: what a
+  map has is left alone; the decoded wave is the original's byte for byte). `BF_SOUND_LOG=1` says "sound f52fb5cd: the hummer's horn read
+  from sdm_e34's libraries (the map's own lack it)" at the load.
+* **A tap toots, a hold repeats** (the product owner's "tap toots, hold repeats"). A press starts a **looping voice** of the wave at once
+  (`PlaybackSettings::LOOP`, the engine's way), and letting go fades it out over `FADE_OUT` 0.05 s (invented: three steps at 60 frames a
+  second, "to avoid a click"). A hold plays the wave through and round again, "BAAP ... BAAP ...", **every 1.062 s, the wave's own length**:
+  its tail dies to nothing and its start is instant, so the loop has no seam to click. A tap shorter than the toot: **a press plays at least
+  `MIN_TOOT` 0.3 s** (invented; the analyst's "short press" preview), the button's release marked at once and the fade begun 0.3 s after the
+  press, so a click of the button is a short honk and not a blip (a human tap on a pad is 0.08 to 0.15 s). 0.3 s is inside the wave's steady
+  first 0.55 s, so the cut and the fade are clean. A press again before that toot has ended **goes on as the same toot** (one voice; its release
+  taken back). One voice sounds at a time; the one fading out as the next begins is gone in 0.05 s and a frame (its last, at no volume), so
+  mashing the button never stacks (at most two voices, for about 0.07 s). There is no fade-in: the wave's start is the attack.
+* **A press counts only when it begins in a running frame**: a button held since before the ride, through a leave and a re-entry, or through
+  a pause, a cutscene or a menu, makes no toot until it is let go and pressed again.
+* **The buttons: the pad's left-stick click (L3) and the keyboard's H**, while the player rides a hummer (`VehicleControl::riding`; the
+  driver's seat is the only one). L3 is the console horn's usual place (general knowledge) and is the crouch on foot, a button the ride does not
+  read; H is "H for horn". **Checked to do nothing else aboard** (code): the body is parked (`script::blocks_input`), which returns before
+  play.rs's H (the help toggle, drawn on the `--test` map only) and before the crouch; no level script listens for VB 11
+  (the game's 38 input-triggers read VB 5, 6, 7, 9, 10, 12-17, 34, 36, 62 and 63, on the tutorial and m01_a, and no hummer map has one);
+  the map editor's own H is its help, in edit mode, where the horn is off. They are read directly (`pressed`: the key and any pad's
+  `GamepadButton::LeftThumb`), as play_driving.rs reads the pedals. Z, the other key for VB 11, does not sound it. The HUD's ride line ("[A]
+  to get out.") says nothing of the horn: it would change every ride capture, and the game has no such line.
+* **Where and how loud**: from the hummer's origin, by its entry's distances (15 / 60, volume 1.0) from the listener, the ride's eye 9.6 m
+  away, so always at full; the voice follows the hummer every frame. It is a sound effect (class `sfx`, `voice_class`), under the Sound Effects
+  slider and Master (#508: `own x slider x master`; `BF_SOUND_LOG`'s line carries the product), and `BF_MUTE` makes no voice and keeps the log.
+* **When it is quiet**: no toot while a cutscene has the world (`script::in_cutscene`, which the level's end sets too), in the map
+  editor's edit mode, after the player's death, or while the Squad Command menu is up (as `driving::controls`' `blocked`: the cursor of the
+  Move To order has the controls; an open menu holds the game's clock, below). A press there does nothing (the hook says so in the log). A toot
+  sounding as one of these begins, or as the ride ends (A, a hand-over to another member, the hummer's wreck, the body's death, the map
+  editor's take-over, the level's end), **stops with the 0.05 s fade**.
+  * **Under the pause menu** the game's clock and every sink stand (play_pause_menu.rs `hold` pauses every voice that isn't the menu's): the
+    toot goes on from where it stopped when the game does, its rounds counted by the game's clock.
+  * **Under another menu that holds the clock** (the Squad Command menu once it is open, the objectives menu, a tutorial panel, the item
+    list: `frame_dt` is 0, no button is read and the sinks play on) a toot **stops**, its fade run on the real step (`Clock::Held`;
+    play_pause_menu.rs `real_dt`): a hold would otherwise sound for as long as the menu is up. The first version of this module returned at
+    `frame_dt` 0 and kept sounding there (found by the Squad Command menu run below). **`BF_CAPTURE_FREEZE`'s hold on the clock counts as one
+    of these menus** (a test tool, play.rs `PAUSE_FREEZE`: the clock stands and the capture's step runs): a toot sounding as a freeze begins
+    stops, "a menu holds the game's clock" in the log.
+  * Leaving the map (a level's end, a restart, a quit) starts the state over (`leave_map`, on `OnExit(Playing)`, not a call from `end_play`, so
+    no shared signature moves) and the voice goes with the map's other entities (`end_play` despawns all that the map made).
+
+#### Test hooks
+
+`BF_TEST_HORN=<s>[,<hold s>][;<s>[,<hold s>]...]` holds the horn button (L3's and H's twin) from the controlled character's clock `s` for
+`hold` s (0.1 s, a tap, by default; at least the first frame from `s`, so a hold of 0 or shorter than a frame is one frame's press), as
+`BF_TEST_VB` holds a virtual button. It counts only aboard and with the world not quiet, as the real button does: "BF_TEST_HORN: the player
+isn't in a hummer: nothing" or "...: a cutscene has the world: nothing" says why one did not. A bad entry is skipped with a warning.
+`BF_SOUND_LOG=1` logs, with the clock (`t=`), the borrow at the load; the toot's start (what pressed it, "BF_TEST_HORN", "key H" or "pad
+L3"; the wave's origin; the voice's class and the product of its gain); the button's release ("let go after 0.13 s: a toot is at least 0.3 s, so it
+plays on until 2.30"); a press that goes on the same toot; each round of the wave ("the wave comes round again (toot 2, 1.062 s a toot", with
+the sink's volume when there is one); the stop and why; and the fade, a line a frame. A real press and the hook are the same code (the hook
+only supplies the button's level), so the log's lines are the real ones'.
+
+#### Verified
+
+**Nobody listened.** Every check is a log or a frame: `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none BF_SOUND_LOG=1`, `BF_CAPTURE` at 15 fps,
+this branch built on main's 5b20d0c (the baseline `bf_main/bf_play_5b20d0c.exe`). At 15 fps a frame (0.067 s) is longer than the fade, so the
+logs show the fade as one step; at 60 fps it takes three. "The garage recipe" is `BF_MAP=sdm_e10 BF_TEST_GOTO=47.2,-27.8,60,-27.8
+BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0` (the hummer is entered at 1.00; sdm_e10 borrows the horn).
+* **A tap** (the garage recipe, `BF_TEST_HORN="2.0;3.0,0.4;4.0,0.1;4.2,0.1"`, 100 frames): a 0.1 s hold starts the loop at 2.00 ("pressed by
+  BF_TEST_HORN, read from sdm_e34's libraries ... gain 1.00"), the log says "let go after 0.13 s: a toot is at least 0.3 s, so it plays on
+  until 2.30" and the stop comes at 2.33 with its fade line at 2.40; a 0.4 s hold lets go at 3.40 and stops that frame; the 0.13 s press at
+  4.00 with a second press at 4.20, inside the toot, logs "pressed again before the toot ended: it goes on as the same toot" and stops once, at
+  4.33 (one voice).
+* **A hold** (the drive recipe `BF_TEST_DRIVE="1.5,1,0;4.0,1,-1;5.0,1,1;6.0,1,0;8.0,-1,0;11.0,0,0"` and `BF_TEST_HORN="2.0,1.5;5.0,0.1;7.0,3.0"`,
+  180 frames, the hummer moving): a 1.5 s hold rounds at 3.07 ("the wave comes round again (toot 2, 1.062 s a toot)", 1.062 s after the press) and
+  lets go at 3.53; the 0.1 s tap plays to 5.33; a 3.0 s hold from 7.0 rounds at 8.07 and 9.13 and lets go at 10.00. The voice's gain is 1.00 throughout (the ride's eye is
+  inside the entry's 15 m).
+* **The ends** (garage recipe unless said): the toot sounding stops, with its fade, **on a leave** (`BF_TEST_VEHICLE_ENTER="1.0;5.0"
+  BF_TEST_VEHICLE_LEAVE=4.0 BF_TEST_HORN="2.0,5.0"`, 150 frames: stops at 4.00, "the ride is over, 2.00 s after its press"; the hummer entered
+  again at 5.00 with the hook still holding the button to 7.00 makes **no toot**: held from before); **on the wreck** (`BF_TEST_VEHICLE_DAMAGE=3.0,100000,10
+  BF_TEST_HORN="2.0,3.0"`, 110: the explosion ends the ride at 3.00 and the toot stops that frame); **on the body's death** (`BF_TEST_DIE=3.0
+  BF_TEST_HORN="2.0,3.0;5.0,0.1"`, 110: stops at 3.07 with the ride, and nothing sounds after); **on a hand-over** (m08_b, which has the horn
+  of its own: `BF_TEST_GOTO=58.8,152.5,63.8,152.5 BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_0 BF_TEST_COMMAND=2.0:flint
+  BF_TEST_HORN="1.5,4.0"`, 110: the toot from 1.53, the ride ended by the hand-over at 2.67 and the horn stopped with it); **on the map editor's
+  take-over** (`--test`, `BF_TEST_EDIT=2.0 BF_TEST_HORN="1.5,3.0;4.0,0.1"`, 110: stops at 2.13); **in a cutscene** (m08_b, `BF_SCRIPT=m08_b_boss_cam,2.5
+  BF_SCRIPT_LOG=1 BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_0 BF_TEST_HORN="1.5,3.0;5.0,0.1"`, 110: the cutscene bit at 2.53, "stops (the hummer's horn, a
+  cutscene has the world ...)" at 2.60, and the press at 5.00 logs "BF_TEST_HORN: a cutscene has the world: nothing").
+* **The Squad Command menu** (the garage recipe, `BF_TEST_COMMAND="2.5:flint:0.4;4.5:back" BF_TEST_HORN="2.0,4.0;7.0,0.2"`, 150 frames): the held
+  member opens the menu at 2.73 and the toot **stops that frame** ("a menu holds the game's clock, 0.73 s after its press"); the game's clock
+  stands until the menu's fade-out ends and the hook's button, held to 6.00, makes no toot after it (held from before); the tap at 7.00 sounds.
+  With the Move To cursor up and the clock running (`BF_TEST_COMMAND="2.5:flint:0.4;3.5:move"`, taps at 3.0, 4.0, 5.0 and 6.0) every press logs
+  "the Squad Command menu is up: nothing". Before the fix the first of these kept sounding to 6.00, rounds and all.
+* **A capture's freeze** (the garage recipe, `BF_CAPTURE_FREEZE=45 BF_TEST_HORN="2.0,5.0"`, 75 frames): the freeze begins at 3.07 and the toot sounding stops that frame
+  ("stops (the hummer's horn, a menu holds the game's clock, 1.07 s after its press; fading out over 0.05 s)"), its fade run on the capture's step.
+* **The pause menu** (the garage recipe, `BF_TEST_PAUSE="esc@3.0;esc@5.0" BF_TEST_HORN="2.0,3.0"`, 150 frames): the game's clock is held
+  from 3.13 to 5.13 and the toot's rounds go on by it, round 2 at 3.07 and round 3 at 4.13 (2.0 + 2 x 1.062), let go at 5.00: the 2 s of pause cost
+  none of the toot. With **real sinks** (not muted, a settings file with `master = 0.0` so nothing is heard: `BF_SETTINGS=<file>`), the same run logs "the game's clock held, **5 voices paused**"
+  and "5 voices resumed" where it logs 4 and 4 without the horn: the horn's sink is paused with the others and resumed. **A restart** (`BF_TEST_PAUSE="esc@2.5;down@2.7;a@2.9;a@3.3"
+  BF_TEST_HORN="2.0,1.5"`, 330 frames) taken with the toot sounding behind the paused game: the map loads again with the horn borrowed again, and its own toot begins at the new map's 2.00,
+  rounds at 3.07 and lets go at 3.53, as a fresh run's; **a quit** (`"esc@2.5;down@2.7;down@2.9;down@3.1;a@3.3;a@3.7"`, a hold from 2.0 to 10.0) ends in the front end with no
+  panic and no later horn line.
+* **Where it is read from**: all eight hummer maps (`BF_TEST_GOTO=0,0,0,0 BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_<n>
+  BF_TEST_HORN="2.0,1.5"`, 75 frames, n = e10 0, e16 0, m03_c 1, m08_a 0, m08_b 0, mp8 0, sdm_e10 0, sdm_m03 0): the borrow's line at the load on e10, m03_c, m08_a, mp8,
+  sdm_e10 and sdm_m03 and none on e16 and m08_b (their toot's line has no "read from"); on all eight the toot starts at 2.00, rounds at 3.07 and lets go at 3.53. The unit test
+  `the_horn_comes_from_sdm_e34_where_a_map_lacks_it` reads the real archives: sdm_e34, m08_b and e16 have it with the entry 15 / 60 / 1.0, class `sfx`, 22050 Hz, 23,424 samples;
+  m08_a, mp8, m03_c, e10, sdm_e10 and sdm_m03 lack it; `load_sounds_from` from sdm_e34 gives it.
+* **The buttons**: the key's own path, `bf_play --test` (`BF_MAP=sdm_e10`, the garage recipe with `BF_TEST_VEHICLE_ENTER=3.0` and key events from the pause hook, `BF_TEST_PAUSE="key:h@1.0;key:h@2.0;key:h@4.0;key:h@5.0"`,
+  120 frames): the H on foot at 1.0 and 2.0 sounds nothing; aboard, the presses at 4.07 and 5.07 log "pressed by key H" (a toot of 0.33 s each). (`BF_TEST_KEYS="3.0,h"` does it too.) The pad's L3
+  and the other buttons are the unit test `the_button_is_h_and_l3_and_nothing_else` (pads built in memory: H, any pad's L3, and none of 12 other buttons or of Z, G, Space, W, Tab, E); no gamepad
+  was attached to a run. That H does nothing else aboard is the code reading above: the help panel is drawn on the test map only (play.rs `update_hud`), not on sdm_e10, so no frame of these runs could show it.
+* **The fade at 60 fps** (`BF_CAPTURE_FPS=60`, not muted but with a settings file of `master = 0.01` so that a real sink is made and nothing can be heard; the garage recipe with `BF_TEST_VEHICLE_ENTER=0.3
+  BF_TEST_HORN="0.6,0.1;1.2,0.3"`, 150 frames): each stop (0.90 and 1.50) fades 0.67, 0.33 and 0.00 of its volume on the three frames after it, the sink's volume following a frame behind, and the voice is
+  despawned the frame after that.
+* **The sliders** (`BF_TEST_SETTINGS="sound_effects=0.5@2;master=0.5@4" BF_TEST_HORN="1.5,0.4;3.0,0.4;5.0,0.4"`, 140 frames): the toots' lines read "own 1.00 x sound_effects 1.00 x master 1.00 = gain 1.00",
+  "sound_effects 0.50 = gain 0.50" and "master 0.50 = gain 0.25". One unmuted run (`BF_SETTINGS=none`, `BF_TEST_HORN="2.0,1.5;5.0,0.1"`): the sink is made ("sink volume 1.00" in the round's and the fade's
+  lines) and no decode warning is logged, so the borrowed wave plays; it is the only run that made a sound, and nobody listened to it.
+* **No change to anything else**, `capture_diff.py` on the drive recipe above (sdm_e10, 180 frames): main's 5b20d0c against this build without the horn hook, **180 pictures, 0 differ, and every
+  state line (203) the same**; this build with the hook against without, **0 differ, every state line the same** (a toot changes no picture); two runs with the hook, 0 differ and the horn's log lines
+  identical. `BF_SCHEDULE_DUMP=1` on sdm_e34, main's 5b20d0c against this build (sorted): the one added line, `SCHED VehicleUpdate 9 bf_play::vehicle_horn::sound` (the
+  index is that build's; `leave_map` on `OnExit(Playing)` isn't in the dump, which skips a schedule that hasn't been initialized).
+* **Tests and build**: `cargo build --bins` with no warnings; `cargo test`: the library 170 tests (168 passed, 2 ignored: not this ticket's), `bf_play` 1067 (1066 passed, 1 ignored), none failed. The 13 this
+  ticket added are in `play_vehicle_horn.rs`: the id is `alarm_1`'s hash, the hook's entries, its hold, the button, a tap's toot, a hold, a press again, a button held from before, the rounds, the fade, the clocks,
+  the distance gain, and the real archives'.
+
+#### Guessed, not done, found
+
+* **Guessed** (every number is the demo's own): `MIN_TOOT` 0.3 s, `FADE_OUT` 0.05 s, that a press again inside the toot goes on as the same toot, that the gain is the entry's (full at the ride's eye), that
+  a button held through a menu waits for a new press, that the Squad Command menu's cursor blocks the horn as it blocks the driving, and the buttons (the product owner's). **Nobody has listened**:
+  whether `alarm_1` passes for a hummer's horn, and whether a tap's 0.3 s is the toot wanted, is the product owner's ear's.
+* **Not done**: **AI hearing the horn**: a horn would be EVT_SOUND_ENEMY_NOISE (49), which six personality tables answer with GOAL_INVESTIGATE (11) or INVESTIGATE_GUARD (13) and the line 18187d61, "did you hear
+  that?"; nothing in the game posts 49 (or 47, 50, 51: the code map), the demo's `deliver_one` gives every event but 52 the gunshot's friend rule where the game's has no team test for other ids, and the radius
+  (alarm_1's 60 m is a guess) and the post (a press, or each round of a hold) are a design for a ticket of its own (leads.md §3). Stereo placement (the sound is gain by distance only, as the other positional sounds here);
+  a horn on the HUD's ride line; another hummer's horn (only the ridden one is driven).
+* **Found**: (1) `Game::sound_bank_from` always opens the donor's language banks, even when every wanted id is in memory (sdm_e34's 0.82 MB for `alarm_1`, up to 17.5 MB for a campaign donor): the
+  horn's read could skip it; optional and outside this ticket. (2) #639's engine fade despawns its voice in the frame that takes its volume to 0, and `sound_classes::revolume` (`PostUpdate`) never
+  applies that 0: the sink is dropped at the last step's volume. The horn's voice outlives that frame by one for it, so a stop is a fade to nothing at any frame rate (at 60 fps, 1.0, 0.67, 0.33, 0; at a
+  capture's 15 fps the step is longer than the fade, so the log shows one step); the engine's could do the same.
+
 ### Vehicles 7: a hummer's damage and death (#559)
 
 **The damage is the data's; the death is the demo's own, invented.** The game's hummer takes damage like a barrel and
@@ -1401,17 +1569,14 @@ was recorded for the shot list's A3 and A6.
   with the line to each starting on the hull's face as before. A body set down 0.7 m from the hull's side, as A sets it
   down, would stand 0.25 m inside the driver's door when the wreck's collision is put in the next frame (the first build's:
   the review's BLOCKING 1: Tex "against the door"); the hull's spots are the answer only where neither side has ground
-  beyond the reach. This module then hurts the body `THROWN_OUT` (15 of EXPLOSION through the damage handler, so the map's
-  step and the body's factors apply: 15.0 on STANDARD, 9.0 on m08_b's campaign step) **if the ride that ended this frame was
-  ended by this hummer's destruction** (`VehicleControl::ended`: a hand-over to a squad member, a turret taken or the body's
-  death on the same frame ends the ride as those and hurts no one here: the first build asked only whether a ride had been in
-  this hummer); the blast's area, which starts the next frame and reaches it at its door, does the rest, 25 over its second.
-  **There is no knock-back**: the "throw" is the set-down at the door and the damage, and a survivor is hurt where it
-  stands (an earlier wording said the area's push throws it clear; `hurt`'s push serves the blood and the dropped gun only).
-  A body the hurt kills is shoved as every blast kill is: `ragdoll::death_shoves` from the hummer's origin to the body's
-  root at the area's push (the CBT_DEAD handler's hit request, as `area_damage` asks for it; the code map's `FUN_0021ade0`
-  and `FUN_000e00b0` rows). Run with 10 hit points the rider's corpse leaves the door at about 10 to 14 m/s (BF_RAGDOLL_LOG,
-  Verified). **Anyone else** the wreck's collision overlaps when it is put in is set down beyond the doors too
+  beyond the reach. The rider is put out **alive and unhurt** (#649, below): the first build
+  of #559 hurt it `THROWN_OUT` (15 EXPLOSION through the damage handler) and let the blast's area do the rest (40 of Tex's 115 on
+  STANDARD); the product owner's decision replaced that, so the blast's own area leaves **the rider that ride put out** alone
+  (`EffectSpawn::spares`) and the body takes nothing on the way out. It is the ride that ended this frame **and was ended by this
+  hummer's destruction** (`VehicleControl::ended`: a hand-over to a squad member, a turret taken or the body's death on the same
+  frame ends the ride as those, and the blast spares no one). **There is no knock-back**: the "throw" is the set-down at the door.
+  (Before #649 a rider the hurt killed was shoved as every blast kill is, `ragdoll::death_shoves`, at about 10 to 14 m/s with 10 hit
+  points left: that shove, `wreck`'s own call, went with the hurt.) **Anyone else** the wreck's collision overlaps when it is put in is set down beyond the doors too
   (`clear_the_doors`): the body itself when it isn't in the ride and every character in `Squad`, which holds the squad's
   members **and the map's own characters, the enemies and the NPCs among them** (`Player::in_squad()` tells them apart), each
   moved the same way. A character is overlapped where its body's axis, feet to head, comes within a body's radius
@@ -1476,8 +1641,8 @@ hooks' variables are set.
 * `BF_VEHICLE_LOG=1` adds: the count of the map's hummers with hit points and the wreck's model ("wrecks: ... built from
   the game's loaded types ...: 25 meshes, 284 collision triangles, in 3 ms"); the survey's line for each hummer ("... doors at
   z -0.42; its wreck reaches x -2.41..2.27 y -0.02..2.30 z -2.88..2.97; the driver's side's exit [..], the passenger's [..]");
-  a death ("is destroyed [by <who>]: its blast (...) starts at [..][, with the player in it]"); the rider ("the player is thrown
-  out of ...: 15 EXPLOSION x the step and factors = A, health H -> H2 of M[, dead: its death shoved as a blast's kill is]"); and
+  a death ("is destroyed [by <who>]: its blast (...) starts at [..][, with the player in it]"); the rider ("the player is put out of
+  ...: health H of M, spared its blast", #649; #559's first build's "thrown out" line is gone); and
   the swap ("is swapped for its wreck (from ...) at [..], dropped D m to rest on the floor (on N points), K collision triangles
   as arena object J; the fire starts at [..][; N characters set down beyond its doors]"), the line before it for each character
   the wreck's box takes in ("<hummer>'s wreck: <who> stands D m from its collision (feet [..]): clear of it: left where it
@@ -1506,7 +1671,7 @@ the final build's logs.
   BF_TEST_VEHICLE_DAMAGE=3.0,500,10 BF_DAMAGE_LOG=1 BF_CAMERA_LOG=1 BF_SOUND_LOG=1`, 120 frames; the body parked 2.02 m from the
   hull): the ride ends at 3.00 ("the hummer was destroyed") and the body comes out on the driver's side at [46.94, 16.94, -28.45]
   facing 175.4 degrees: **3.13 m from the hummer's origin, beyond the wreck's driver's door** (which reaches 2.41 m; the first
-  build's spot, [46.99, 16.94, -29.14], was 2.45 m out, with the body's radius inside the door). Thrown out: 15 EXPLOSION (115.0 ->
+  build's spot, [46.99, 16.94, -29.14], was 2.45 m out, with the body's radius inside the door). **Since #649 the rider is unhurt (115.0 throughout; see "The driver is safe inside") and what follows about its hurt is the first build's.** Thrown out: 15 EXPLOSION (115.0 ->
   100.0), then the blast's area, 1.67 a tick of 0.067 s at 3.15 m for a second (to 75.0): 40 in all. **The hand-back** (the
   review's checks): "the view blends back to the body's over 0.5 s" from the eye at [54.93, 21.91, -30.94], its per-tick lines at
   0.07 to 0.33 s of the blend giving the weight 0.05, 0.18, 0.35, 0.55 and 0.74 and "pulled in 0.000, out 0.000" every time, the eye
@@ -1545,7 +1710,7 @@ the final build's logs.
   from its collision (feet [46.68, 16.94, -29.48]): overlapped: set down at [46.60, 16.94, -28.47]"; Hawk, warped to the passenger's side, had
   walked out of the wreck's box by 2.07 (the squad's follow) and has no line. The doors' fins were measured with a temporary print in `prepare`
   (removed): the 28 of the 284 collision triangles that reach beyond the hull's x range, all of material 3, 14 a side, as the figures above.
-* **A rider the throw kills** (the ride above with `BF_TEST_HEALTH=10 BF_RAGDOLL_LOG=1`, 100 frames): "the player is thrown out
+* **A rider the throw kills** (**gone with #649: the rider takes no hurt**; the first build's check: the ride above with `BF_TEST_HEALTH=10 BF_RAGDOLL_LOG=1`, 100 frames): "the player is thrown out
   of fv_hummer_0: 15 EXPLOSION ... health 10.0 -> 0.0 of 115.0, dead: its death shoved as a blast's kill is"; "ragdoll tex: death shoves
   asked: magnitude 30.0 type 10 factor 0.9 at [46.94, 18.13, -28.45] along [-0.20, 0.36, 0.91]", "ragdoll shove: magnitude 31.0
   ... 67.5 N s on every body"; the corpse's root goes 9.9 m/s at 0.07 s, 11.6, 10.6, 9.9, 9.1, 8.7 and 8.3 m/s over the next 0.4 s
@@ -1591,7 +1756,7 @@ the final build's logs.
   "the nearest hummer").
 * **Other maps** (all `BF_TEST_VEHICLE_ENTER` rides ended by `BF_TEST_VEHICLE_DAMAGE=3.0,500,10`): m08_b in daylight
   (`BF_MAP=m08_b BF_TEST_GOTO=58.8,152.5,63.8,152.5 BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_0`, 110 frames; its archive has no
-  wreck, the default level's is used): the body out at [61.30, 21.20, 154.42], thrown out for 9.0 on the campaign step (115.0 ->
+  wreck, the default level's is used): the body out at [61.30, 21.20, 154.42], thrown out for 9.0 on the campaign step (the first build's: unhurt since #649) (115.0 ->
   106.0), a wreck dropped 0.004 m (on 8 points); frame 43 the hummer with its bar and line, 44 the bar gone, 45 and 46 the blast,
   frames 60 to 109 the wreck in the open with Tex at its door, the door hanging beside him, the fire out in the smoke. mp8
   (`BF_LEVEL=m08_b BF_MAP=mp8 BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_2 BF_SCENERY_LOG=1`, 100 frames: **no wreck model loaded at all**,
@@ -1655,10 +1820,54 @@ the final build's logs.
   over its head, none at all) and two the vehicles' (`a_destroyed_hummers_exit_clears_its_wrecks_doors` and
   `near_wreck_is_the_wrecks_box_grown_by_a_body`).
 
+#### The driver is safe inside (#649)
+
+**The product owner's decision (2026-12-10); the game has no drivable hummer, so nothing here is from the game's data.** While the
+player rides, the parked body (`vehicles::parks`, #554) takes no damage of any kind: blasts, gas clouds, bullets, grenades, a
+liquid, a fall or a damage trigger. The hummer takes its damage as before (a hit on it, a blast beside it, a ram), and a wrecked
+hummer puts the rider out alive. Once the ride is over, the body is a normal one and every hit counts.
+
+* **Where it is held**: at the places damage is taken, not at each source. `vehicles::safe_inside` (play_vehicles.rs) is the one
+  test (the parked body, except while a deliberate test kill is dealt: `BF_TEST_DIE` and `BF_TEST_SUICIDE`, `invincible::killing`,
+  so the death can still be tried in a ride). It is asked by `Hit::on` (play_damage.rs: the type's factor is 0 for it, so every
+  source's amount is 0 and the sources that skip a hit of nothing, the areas, the grenades' blasts, a plate,
+  skip it whole: no hurt line, no tint, no victim entry), by `take_hit` (play.rs: the handler every hit, blast, fall, liquid and
+  trigger kill goes through: the missiles' blasts and the shots land at 0 here and are refused, with the blood and the line they would have drawn) and by `Player::lose_health` (the three partial ticks: a plate's,
+  an area's, a gas cloud's), and the gas cloud's victim test (play_gas.rs: it has no skip of a hit of nothing). The AI's and the blade's
+  shots don't tell the victim's brain it was attacked (`brain::attacked`, play.rs `land_ai_shot`, play_power_blade.rs), and the Energy
+  bolt's red tint is left alone (play_energy.rs): a hit that took nothing draws none. It stacks with the
+  map editor's invincibility switch (#618), which it doesn't replace: that one lets the blood, the hurt line and the tint through;
+  this one lets none.
+* **The wreck**: the rider is put out by `End::Wrecked` as before (`exit_wrecked`, beyond the wreck's reach), and the first
+  build's `THROWN_OUT` hurt is gone. The wreck's blast (`explosion`: 25 EXPLOSION a second for a second to 8 m) is spawned with
+  `EffectSpawn::spares` set to the rider's body when `ctl.ended()` says this hummer's destruction ended the ride, and
+  play_effects.rs's `area_damage` leaves that character out of that area. The spare is by the area, not a time: a body put out
+  and walking back into the cloud of a gas grenade, or hit by another blast, is hurt as normal. **The product owner's decision (#649's
+  review): only the hummer's own blast spares them.** When something else wrecks the hummer, a missile rack's say, that blast
+  still catches the player put out (it is not spared; the parked body is safe from it only while the ride runs). The spared
+  rider is the parked body of a ride that `control` ended by the wreck, or one still running in that hummer when its blast starts (a
+  kill that runs after `control` in the frame, #557's crash: `ctl.riding()`). Everyone else in the 8 m is hurt as
+  before (the squad, the enemies).
+* **Verified** (sdm_e10, 100 frames; the on-foot runs against `bf_play_5b20d0c.exe`, main): `BF_TEST_GOTO=47.2,-27.8,47.2,-27.8
+  BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_0 BF_TEST_VEHICLE_DAMAGE=3.0,500,10 BF_VEHICLE_LOG=1 BF_COMBAT_LOG=1`: the ride ends at 3.00,
+  "the player is put out of fv_hummer_0: health 115.0 of 115.0, spared its blast" and no "hit tex" line follows (main: "thrown out
+  of a hummer 15.00", 115.0 -> 100.0 and the area's 1.67 ticks); the wreck is swapped at 3.07 as before, and the last frame
+  against main's shows the HUD bar full against hurt. **A gas cloud on the ridden body** (`BF_TEST_GRENADE_TYPE=Gas BF_TEST_DROP=2.0
+  BF_TEST_VEHICLE_DAMAGE=6.0,500,10 BF_GRENADE_LOG=1`, 240 frames): the cloud at the parked body for 5.5 s from 2.15; health 115.0
+  at the exit (6.00), then "tex poisoned from +4.00 to +5.60 s: 48.8 HP, health 66.2 / 115": nothing while riding, the cloud's
+  share at once after. **A Frag at the parked body** (`BF_TEST_GRENADE_TYPE=Frag BF_TEST_DROP=2.0`, 90 frames): main hurts it 21.0
+  at 1.0 m, the new build has no hit line. **On foot, 0 differing frames** (`tools/capture_diff.py frames`): an sdm_e34 walk (60
+  frames), a Frag at the feet at 20 hit points (90), a Gas grenade at the feet (150), and a hummer's wreck with the body beside it
+  on sdm_e10 (`BF_TEST_VEHICLE_DAMAGE=2.0,500,10`, 100). A unit test (`the_parked_driver_takes_no_damage`, play_vehicles.rs) holds
+  `lose_health`.
+* **Not tried**: bullets (the AI's shots and the turrets') on a ridden body, a liquid, a fall or a trigger's kill on one (all end in
+  `take_hit`/`Hit::on`, whose rule the runs above show); a missile-rack ram (#557's recipe, on its branch); the squad's and a
+  passenger's riders (out of scope: Vehicles 9).
+
 #### Guessed, not done, found
 
 * **Guessed** (every one is invented, above): the pairing of the grav rider's record with the hummer's effects as the blast,
-  and its 25 a second to 8 m; the burn's two effects; the 15 the rider takes on being thrown out; swapping a frame after the
+  and its 25 a second to 8 m; the burn's two effects; swapping a frame after the
   blast; the settling's four constants (`LOW_BAND`, `LOW_CELL`, `FLOOR_RISE`, `MAX_DROP`); the 0.7 m the body is set down beyond
   the wreck's reach (the hull's spots' own `OUT`; the reach itself is measured from the wreck's model); the effect types' names;
   and mp6 as the archive to read the wreck from when no model is loaded.

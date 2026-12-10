@@ -229,6 +229,9 @@ pub struct EffectSpawn {
     /// (play_effect_skills.rs `spares`). The game's own Supermutant, an AI character, takes its own
     /// pound by its type's POWERBLADE factor 0.059 (about 4 HP of 669, #374)
     pub spares_owner: bool,
+    /// a character its damage areas leave alone, the rider a wrecked hummer has just put out (#649, play_vehicle_wreck.rs): the
+    /// demo's own, the game has no drivable hummer. None for every other effect
+    pub spares: Option<Who>,
     /// the user parameter its ALE effects run at (FUN_0021c380; a skill's spawner FUN_0013e600 sets
     /// 1 - U x skill+0x30). 0 for the others, as they always ran
     pub user: f32,
@@ -240,7 +243,7 @@ impl EffectSpawn {
     /// Effect type `kind` started at `at` with all it has: its look, its sounds, its damage areas
     /// and its shakes, unturned, from no breakable object, by the game's rules.
     pub fn new(kind: u32, at: Vec3) -> Self {
-        EffectSpawn { kind, at, origin: at, rotation: Quat::IDENTITY, source: None, look: true, owner: None, spares_owner: false, user: 0.0, rules: Rules::Game }
+        EffectSpawn { kind, at, origin: at, rotation: Quat::IDENTITY, source: None, look: true, owner: None, spares_owner: false, spares: None, user: 0.0, rules: Rules::Game }
     }
 
     /// Effect type `kind` started by a skill's spawner (FUN_0013e410 -> FUN_0013e600,
@@ -384,6 +387,8 @@ struct Area {
     owner: Option<Who>,
     /// whether it leaves its owner alone (`EffectSpawn::spares_owner`): the demo's ground pound
     spares_owner: bool,
+    /// the character it leaves alone (`EffectSpawn::spares`, #649)
+    spares: Option<Who>,
     /// the rules it started by (`Rules`): the point of a character it measures to
     rules: Rules,
     /// the record (`EffectType::damage`)
@@ -670,7 +675,7 @@ fn start_effects(mut commands: Commands, time: Res<Time>, mut spawns: ResMut<Eff
             }
         }
         for dmg in &fx.damage {
-            work.areas.push(Area { effect: s.kind, source: s.source, at: s.at, origin: s.origin, owner: s.owner, spares_owner: s.spares_owner, rules: s.rules, damage: *dmg,
+            work.areas.push(Area { effect: s.kind, source: s.source, at: s.at, origin: s.origin, owner: s.owner, spares_owner: s.spares_owner, spares: s.spares, rules: s.rules, damage: *dmg,
                                    clock: Clock { wait: s.wait() + dmg.delay, age: 0.0 }, victims: vec![], tinted: false });
             // loose bodies about (pickups, earlier debris) are thrown by it: the push its damage
             // message carries (h_ed582b3c) is what throws a body, so an area with none (the acid's
@@ -854,6 +859,10 @@ fn area_damage(time: Res<Time>, mut work: ResMut<EffectsAtWork>, mut scenery: Re
             // (a spawn that leaves its owner alone: the demo class's ground pound, a squad member's, #212; the game's
             // areas spare nobody, so an AI character's pound takes its owner by the type's factor, #374)
             if a.spares_owner && a.owner == Some(u.who()) {
+                continue;
+            }
+            // (the rider a wrecked hummer put out, #649: its own blast leaves them alone)
+            if a.spares == Some(u.who()) {
                 continue;
             }
             // (d < range: FUN_0021ade0's d^2 < range^2, strict)

@@ -17,6 +17,20 @@ and 26 (spec Part 2).
   gun's clip is still 0 after its top-up (take25 10.0 s: both guns and the reserve emptied,
   nothing happens). Switching off needs the second gun out and the timer run out. A refused press
   shows and plays nothing.
+* **His face** (#326): the toggle that accepts the press sets his expression, ANGRY switching on
+  (0x13d6b4) and BASE switching off (0x13d566), after every refusal above and before the motion
+  request and the 1.0 s timer, so **0.54-0.60 s before** the skill's own event at the clip's 0.50 s
+  (take04: 5.373 s against the on at 5.910, 19.439 s against the off at 20.043). The demo's
+  `Berserker::toggle` writes it (play_faces.rs `expression`); every end but death goes through the
+  toggle, as the game's do (the key, the squad order, the switch, reload and black buttons, the
+  stamina's 0: the command handler's one skill-toggle call, 0x1224e1), and `on`, `off` and the
+  death's deactivate write no face (0x10e3e0). The angry weight rises 2.0 a second from the
+  accepted toggle and falls the same from the accepted off, the mouth frozen under it
+  ([faces.md](../faces.md), "Expressions"). Checked on the test map (`--test BF_CHARACTER=3
+  "BF_TEST_WEAPON=Confed LZR-50;Jax-iC" BF_START_WEAPON=1 BF_TEST_SKILL=1.0,5.0 BF_SKILL_LOG=1
+  BF_FACE_LOG=1`): ANGRY at 1.07 s, the skill on at 1.60 s, BASE at 5.13 s, the skill off at 5.67 s
+  with the weight at 0; the skill's own log is main's line for line; the stamina's 0
+  (`BF_TEST_STAMINA=1.0@2.5`) sets BASE at its toggle (3.00 s) and the skill is off at 3.53 s.
 * **The top-up**: an accepted press switching on tops the other slot's gun up from the squad's
   reserve, min(clip size − clip, reserve) (0x13d643-0x13d692). take25: the Jax-iC 2 → 36 and the
   reserve 200 → 166 at the press, before the switch; the demo the same. A recharging gun (the

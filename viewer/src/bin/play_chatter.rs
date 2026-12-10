@@ -53,8 +53,16 @@
 //!    where the Shrikes were heard saying nothing on their hits and no gate was logged: the
 //!    gate's own refusals (the roll, the replay delay, the distance) may account for it, not
 //!    settled); the enemies' other lines are #110's and #128's.
-//!  - **A line** (`Line`) is the events of its parts (a sound, a response), each with its start
-//!    and its duration, and the running total where the next part starts (line+0x28).
+//!  - **A line** (`Line`) is the events of its parts (expressions, a sound, a response), each
+//!    with its start and its duration, and the running total where the next part starts
+//!    (line+0x28). The expressions come first here (FUN_001401e0, the block's `<expression>` entries
+//!    whose range holds the speaker's value; the game makes its overlay events, FUN_001403c0, before
+//!    them and the demo has none, but no chatter file has an `<overlay>`, so the order is the game's
+//!    for every real line): an expression event sets the speaker's face as it
+//!    starts and to BASE as it ends or is cut off (`Chatter::express`, 0x13f9f0 / 0x13fa20 /
+//!    0x13fa50, vtable 0x39c2f0; play_faces.rs `expression`, #326), for a speaker that is alive.
+//!    No entry in the game's data has a start or a duration, so each starts with its part at one
+//!    update and ends at the next: a two-tick flick of the face's fields that no weight rises in.
 //!    `Line::add_part` is FUN_001400d0, which FUN_00140060 (`Chatter::join`) calls to join a
 //!    second speaker's block onto a line already made, with no roll, replay delay or distance
 //!    check: the order line (`order_line`) and the hand-over (`hand_over_line`) are built of
@@ -564,6 +572,12 @@ struct Made {
 /// What an event does as it starts.
 #[derive(Clone, Debug)]
 enum EventKind {
+    /// an expression (vtable 0x39c2f0, type at +0x24; FUN_001401e0 makes it from the block's
+    /// `<expression>` entry): the start 0x13f9f0 sets the speaker's face to it, the end (the
+    /// duration run out) 0x13fa20 and a cut-off 0x13fa50 to BASE. The EFE_ number (0 ANGRY ... 6
+    /// SURPRISED, `faces::EFE_NAMES`). It never finishes by itself at its start (the start returns
+    /// "not done"), so it ends at the update after, at the earliest
+    Expression(usize),
     /// a sound, the variant picked (+0x24): FUN_0013fab0 plays it on the speaker's voice
     Sound(u32),
     /// a response (FUN_001406f0): the block's `<response>` entries whose range held the speaker's
@@ -1022,9 +1036,13 @@ impl Line {
     }
 
     /// FUN_001400d0: one part, `block` said by `u` (its chatter set `set`, the tag `tag`, its
-    /// condition value `value`): its sound (FUN_00140590: a variant drawn from `rng`, lasting its
-    /// length + 0.2 s) and its response (FUN_001406f0: the block's `<response>`s whose range holds
-    /// `value`, from the sound's end), each starting where the running total stands
+    /// condition value `value`): its expressions (FUN_001401e0: the block's `<expression>`
+    /// entries whose range holds `value`, each starting its own start after where the running total
+    /// stands), its sound (FUN_00140590: a variant drawn from `rng`, lasting its length + 0.2 s)
+    /// and its response (FUN_001406f0: the block's `<response>`s whose range holds `value`, from
+    /// the sound's end), in that order (the game makes its overlay events, FUN_001403c0, before them; the
+    /// demo has none, and no chatter file has an `<overlay>`) and each starting where the running total
+    /// stands
     /// (FUN_0013f7b0); with `adds` the sound's time joins the total. The part's variant, None when
     /// none fits. The gate makes a line's first part with it; FUN_00140060 joins another
     /// speaker's (#320) and FUN_0013fbf0 a responder's with no roll of their own.
@@ -1032,6 +1050,11 @@ impl Line {
     fn add_part(&mut self, said: &mut HashMap<(String, u32), Vec<u32>>, rng: &mut Lcg, block: &ChatterBlock, u: &Player, set: &str, tag: u32,
                 value: i64, adds: bool, game: &Game) -> Option<u32> {
         let who = u.who();
+        // (the expression event has no dead_speaks bit: 0x13f9f0 tests the speaker's dead flag alone)
+        for x in block.expressions.iter().filter(|x| (x.min..=x.max).contains(&value)) {
+            self.events.push(Event { start: self.total + x.start, duration: x.duration, started: false, speaker: who, set: set.to_string(), tag,
+                                     dead_speaks: false, kind: EventKind::Expression(x.kind) });
+        }
         let id = pick(said, set, tag, block, value, rng);
         let mut length = 0.0;
         if let Some(id) = id {
@@ -1250,7 +1273,7 @@ impl Chatter {
             line.events.iter().filter_map(|e| match e.kind {
                 EventKind::Sound(id) => Some(format!("t={:6.2} chatter:   line #{n}: {} {:08x} ({}) variant {id:08x}, from {:.2} s, {:.2} s", ctx.now,
                                                      who_label(all, e.speaker), e.tag, tag_label(e.tag, ctx), e.start, e.duration)),
-                EventKind::Response(_) => None,
+                EventKind::Response(_) | EventKind::Expression(_) => None,
             }).collect()
         } else {
             vec![]
@@ -1413,7 +1436,7 @@ impl Chatter {
                     println!("t={:6.2} chatter: line #{} ({} {:08x}, priority {}) cut off by {by}", ctx.now, line.n, who_label(all, line.speaker), line.tag,
                              line.priority);
                 }
-                self.stop_line(all, &line);
+                self.stop_line(all, &line, ctx);
             } else {
                 self.playing.push(line);
             }
@@ -1421,15 +1444,45 @@ impl Chatter {
     }
 
     /// FUN_0013f8d0: a line's started events stopped: a sound's stop (0x13fb90) stops its
-    /// speaker's voice if it's speaking (FUN_00143570), whatever it says.
-    fn stop_line(&mut self, all: &mut [&mut Player], line: &Line) {
-        for ev in line.events.iter().filter(|e| e.started && matches!(e.kind, EventKind::Sound(_))) {
-            if let Some(k) = find(all, ev.speaker) {
-                if all[k].speaking > 0.0 {
-                    self.voice_stop(&mut *all[k]);
+    /// speaker's voice if it's speaking (FUN_00143570), whatever it says; an expression's cancel
+    /// (0x13fa50) sets its speaker's face to BASE (`express`).
+    fn stop_line(&mut self, all: &mut [&mut Player], line: &Line, ctx: &Ctx) {
+        for ev in line.events.iter().filter(|e| e.started) {
+            match ev.kind {
+                EventKind::Sound(_) => {
+                    if let Some(k) = find(all, ev.speaker) {
+                        if all[k].speaking > 0.0 {
+                            self.voice_stop(&mut *all[k]);
+                        }
+                    }
                 }
+                EventKind::Expression(_) => Self::express(all, line.n, ev, faces::BASE, "is cancelled", ctx),
+                EventKind::Response(_) => {}
             }
         }
+    }
+
+    /// An expression event's write to its speaker's face: its start (0x13f9f0) sets the entry's
+    /// type `e`, its end (0x13fa20) and its cancel (0x13fa50) BASE; `what` says which, for the logs.
+    /// All three do nothing for a speaker gone (+0x10 null), one with its dead flag set
+    /// (`[speaker+0x70] & 1`: the flag itself, so a death cry the block lets a dead speaker say
+    /// still sets no expression) or one with no face controller (+0x5b8, `faces::expression`: a
+    /// model without a face table); the demo adds a speaker not in the world (`in_world`), which
+    /// the game has no character for. The setter is `Face::set_expression`.
+    fn express(all: &mut [&mut Player], n: u32, ev: &Event, e: usize, what: &str, ctx: &Ctx) {
+        let Some(k) = find(all, ev.speaker) else { return };
+        let kind = faces::EFE_NAMES[e];
+        if all[k].dead || !in_world(all[k]) {
+            if ctx.log {
+                println!("t={:6.2} chatter: line #{n}'s expression event {what} ({} {:08x}): the face stays, its speaker is {}", ctx.now, unit_name(all[k]),
+                         ev.tag, if all[k].dead { "dead" } else { "not in the world" });
+            }
+            return;
+        }
+        if ctx.log {
+            println!("t={:6.2} chatter: line #{n}'s expression event {what} ({} {:08x}): the face takes {kind}", ctx.now, unit_name(all[k]), ev.tag);
+        }
+        faces::expression(&mut *all[k], e, &format!("chatter line #{n} expression {what}"));
     }
 
     /// The manager's update (FUN_00140d70): with the cutscene bit the waiting line is dropped and
@@ -1461,7 +1514,7 @@ impl Chatter {
                 println!("t={:6.2} chatter: line #{} ({} {:08x}) {}", ctx.now, line.n, who_label(all, line.speaker), line.tag,
                          if cutscene { "stopped by the cutscene bit" } else { "ends" });
             }
-            self.stop_line(all, &line);
+            self.stop_line(all, &line, ctx);
         }
         let due = match self.waiting.as_mut() {
             Some((_, wait)) => {
@@ -1497,9 +1550,15 @@ impl Chatter {
                     self.start_event(all, line, &ev, ctx)
                 }
             } else {
-                // (a sound's end, 0x2c60c0, does nothing: it has played out)
+                // (a sound's end, 0x2c60c0, does nothing: it has played out; an expression's, 0x13fa20,
+                // sets its speaker's face to BASE)
                 ev.duration -= dt;
-                ev.duration <= 0.0
+                let ended = ev.duration <= 0.0;
+                if ended && matches!(ev.kind, EventKind::Expression(_)) {
+                    let ev = ev.clone();
+                    Self::express(all, line.n, &ev, faces::BASE, "ends", ctx);
+                }
+                ended
             };
             if gone {
                 line.events.remove(k);
@@ -1513,6 +1572,12 @@ impl Chatter {
     /// An event's start: true when it goes at once.
     fn start_event(&mut self, all: &mut [&mut Player], line: &mut Line, ev: &Event, ctx: &Ctx) -> bool {
         match &ev.kind {
+            EventKind::Expression(e) => {
+                // (0x13f9f0 returns "not done": the event stays for its duration, which no entry's
+                // data sets, so it ends at the next update)
+                Self::express(all, line.n, ev, *e, "starts", ctx);
+                false
+            }
             EventKind::Sound(id) => self.start_sound(all, line, ev, *id, ctx),
             EventKind::Response(entries) => {
                 self.respond(all, line, ev, entries, ctx);
@@ -1856,6 +1921,8 @@ fn test_hurt(mut player: ResMut<Player>, mut squad: ResMut<Squad>, game: Res<Gam
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bf_viewer::bf::bxml::SchemaSet;
+    use bf_viewer::bf::character::ChatterExpression;
 
     /// #488's review: only a damage trigger's record (FUN_001f8510's) and a turret's instant ray's (#549:
     /// `Cause::hit` of a `Hit::from_ray` hit) have a null attacker, the rest of the no-character causes (a
@@ -1924,7 +1991,7 @@ mod tests {
         let block = ChatterBlock {
             probability: 100, replay_delay: 0.0, priority: 5, condition: CHATTER_CONDITION_NONE, far_step: true, far_cut: true, cuts_off: true,
             max_wait: 2.0, nobody_waits: false, uncuttable: false, dead_speaks: false, variants: vec![(1, 0, 0), (2, 0, 100), (3, 1, 100)],
-            responses: vec![],
+            expressions: vec![], responses: vec![],
         };
         let mut said = HashMap::new();
         let mut rng = Lcg::default();
@@ -2039,6 +2106,119 @@ mod tests {
         tex.asks.clear();
         say(&mut tex, ORDER_ACK);
         assert_eq!(tex.asks.len(), 1);
+    }
+
+    /// A block of one sound (id 7: in a game with no sounds its length is 0, so its event ends at
+    /// once) with these `<expression>` entries.
+    fn block_with(expressions: Vec<ChatterExpression>) -> ChatterBlock {
+        ChatterBlock {
+            probability: 100, replay_delay: 0.0, priority: 5, condition: CHATTER_CONDITION_NONE, far_step: true, far_cut: true, cuts_off: true,
+            max_wait: 2.0, nobody_waits: false, uncuttable: false, dead_speaks: false, variants: vec![(7, 0, 100)], expressions, responses: vec![],
+        }
+    }
+
+    /// One `<expression>` entry of the data's kind: its type alone, the range 0-100, no start or duration.
+    fn entry(kind: usize) -> ChatterExpression {
+        ChatterExpression { kind, min: 0, max: 100, start: 0.0, duration: 0.0 }
+    }
+
+    /// A line of `block` said by `u` as the gate makes it (FUN_001400d0, `Line::add_part`) with condition value `value`.
+    fn line_of(chatter: &mut Chatter, game: &Game, block: &ChatterBlock, u: &Player, value: i64) -> Line {
+        let mut line = Line::new(1, 5, block, u.who(), 0x0AE8_104E);
+        line.add_part(&mut chatter.said, &mut Lcg::default(), block, u, "tex", 0x0AE8_104E, value, true, game);
+        line
+    }
+
+    /// FUN_001401e0: a block's expression entries whose range holds the speaker's value make events, before
+    /// the sound's (and the response's), each starting its own start after the running total; the ones
+    /// whose range doesn't hold it make none.
+    #[test]
+    fn a_blocks_expressions_come_first_and_by_the_values_range() {
+        let game = Game::empty(SchemaSet::default());
+        let (mut chatter, tex) = (Chatter::default(), Player::new(3));
+        let block = block_with(vec![entry(3), ChatterExpression { kind: 0, min: 50, max: 100, start: 0.25, duration: 1.5 }]);
+        let line = line_of(&mut chatter, &game, &block, &tex, 20);
+        let kinds: Vec<_> = line.events.iter().map(|e| (std::mem::discriminant(&e.kind), e.start, e.duration)).collect();
+        assert_eq!(kinds.len(), 2, "value 20: the first entry and the sound: {:?}", line.events);
+        assert!(matches!(line.events[0].kind, EventKind::Expression(3)) && matches!(line.events[1].kind, EventKind::Sound(7)));
+        let line = line_of(&mut chatter, &game, &block, &tex, 60);
+        assert!(matches!(line.events[0].kind, EventKind::Expression(3)) && matches!(line.events[1].kind, EventKind::Expression(0)), "{:?}", line.events);
+        assert_eq!((line.events[1].start, line.events[1].duration), (0.25, 1.5));
+        assert!(matches!(line.events[2].kind, EventKind::Sound(7)));
+    }
+
+    /// An expression event with the data's defaults (todo/255 take06's hurt lines): the update that
+    /// starts it sets the speaker's face (GREAT_PAIN: the target, the old target BASE shown), the
+    /// next update, the duration run out, sets BASE (the old target shown). Two updates, whatever the
+    /// frame time; the line's own sound (here none long enough) doesn't change it.
+    #[test]
+    fn an_expression_event_sets_the_face_and_clears_it_at_the_next_update() {
+        let game = Game::empty(SchemaSet::default());
+        let reserve = ammo::Reserve::default();
+        let dt = 1.0 / 30.0;
+        let ctx = Ctx { game: &game, sight: &[], here: Vec3::ZERO, reserve: &reserve, now: 0.0, dt, chance: None, log: false };
+        let mut tex = Player::new(3);
+        tex.facial = faces::test_face();
+        let mut chatter = Chatter::default();
+        let line = line_of(&mut chatter, &game, &block_with(vec![entry(3)]), &tex, 20);
+        chatter.playing.push(line);
+        let mut all: Vec<&mut Player> = vec![&mut tex];
+        assert_eq!(all[0].facial.expression_fields(), (faces::BASE, faces::BASE));
+        chatter.step(&mut all, dt, &ctx);
+        assert_eq!(all[0].facial.expression_fields(), (3, faces::BASE), "update N: set");
+        chatter.step(&mut all, dt, &ctx);
+        assert_eq!(all[0].facial.expression_fields(), (faces::BASE, 3), "update N+1: BASE, the target before shown");
+        for _ in 0..3 {
+            chatter.step(&mut all, dt, &ctx);
+        }
+        assert_eq!(all[0].facial.expression_fields(), (faces::BASE, 3), "and no more sets after");
+    }
+
+    /// 0x13f9f0's guards: a speaker with its dead flag set gets none of it, though its block says it
+    /// speaks dead (`dead_speaks`: the death cries, whose sound is said and whose expression type is 3), a
+    /// speaker with no face table has no controller to set, and one not in the world has no character.
+    #[test]
+    fn a_dead_or_faceless_speaker_takes_no_expression() {
+        let game = Game::empty(SchemaSet::default());
+        let reserve = ammo::Reserve::default();
+        let ctx = Ctx { game: &game, sight: &[], here: Vec3::ZERO, reserve: &reserve, now: 0.0, dt: 1.0 / 30.0, chance: None, log: false };
+        let mut block = block_with(vec![entry(3)]);
+        block.dead_speaks = true;
+        let (mut dead, mut bare, mut away, mut alive) = (Player::new(3), Player::new(3), Player::new(3), Player::new(3));
+        for u in [&mut dead, &mut away, &mut alive] {
+            u.facial = faces::test_face();
+        }
+        dead.dead = true;
+        away.absent = true;
+        // (one speaker at a time: the four are all Squad(3), and a line finds its speaker by who)
+        for (u, takes) in [(&mut dead, false), (&mut bare, false), (&mut away, false), (&mut alive, true)] {
+            let mut chatter = Chatter::default();
+            let line = line_of(&mut chatter, &game, &block, u, 20);
+            chatter.playing.push(line);
+            chatter.step(&mut [&mut *u], 1.0 / 30.0, &ctx);
+            assert_eq!(u.facial.expression_fields() != (faces::BASE, faces::BASE), takes, "dead {}, absent {}", u.dead, u.absent);
+        }
+    }
+
+    /// 0x13fa50, a line's cut-off (FUN_0013f8d0 on its started events): an expression event that has
+    /// started and not ended sets BASE as the line is stopped.
+    #[test]
+    fn a_cut_line_cancels_its_started_expression() {
+        let game = Game::empty(SchemaSet::default());
+        let reserve = ammo::Reserve::default();
+        let dt = 1.0 / 30.0;
+        let ctx = Ctx { game: &game, sight: &[], here: Vec3::ZERO, reserve: &reserve, now: 0.0, dt, chance: None, log: false };
+        let mut tex = Player::new(3);
+        tex.facial = faces::test_face();
+        let mut chatter = Chatter::default();
+        let line = line_of(&mut chatter, &game, &block_with(vec![entry(0)]), &tex, 20);
+        chatter.playing.push(line);
+        let mut all: Vec<&mut Player> = vec![&mut tex];
+        chatter.step(&mut all, dt, &ctx);
+        assert_eq!(all[0].facial.expression_fields(), (0, faces::BASE));
+        chatter.cut(&mut all, TOP_PRIORITY, &ctx, "a test");
+        assert_eq!(all[0].facial.expression_fields(), (faces::BASE, 0));
+        assert!(chatter.playing.is_empty());
     }
 
     /// The chatter's draws are the game's LCG from 0 (0x46cfd8's step), the new state mod the

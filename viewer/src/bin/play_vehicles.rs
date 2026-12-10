@@ -50,7 +50,7 @@
 //!    ride's: the reticle's centre ray and the Squad Command menu's Move To cursor (play_squad_menu.rs
 //!    `find_point`).
 //!  - **The HUD** (play_vehicle_hud.rs, #556): the body's stays (the demo's choice: the turret's goes with its
-//!    footage, and a hummer has none; the body can be hurt aboard, and the squad menu is how orders are given):
+//!    footage, and a hummer has none; the body takes no damage aboard, #649, and the squad menu is how orders are given):
 //!    the bars, the radar, the squad's portraits, the weapon panel, whatever they read of the body (the radar
 //!    turns with the body's own view, not this one), but not the crosshair (the body's gun is off while it is
 //!    parked: play_hud.rs) nor the item box (play_itembox.rs), with the hummer's health bar and the "[A] to get
@@ -159,12 +159,25 @@ const HOOK_SLACK: f32 = 1e-3;
 /// chain meets a frame before `control` ends the ride, is not the parked body, so it is neither hidden nor cut off from its
 /// pad for that frame. Read where the body's controls are cut (play_script.rs `blocks_input`, as for a turret), by the camera
 /// (play.rs `follow_camera`), the sight list, the turrets' AI pick (play_turret_ai.rs), the crosshair (play_hud.rs), the item box
-/// (play_itembox.rs, #556) and the depth of field (play_dof.rs). Set by `enter`, cleared by `leave` and by `leave_map`.
+/// (play_itembox.rs, #556), the depth of field (play_dof.rs) and the damage path (`safe_inside`, #649: play.rs `take_hit` and
+/// `Player::lose_health`, play_damage.rs `Hit::on`, play_gas.rs). Set by `enter`, cleared by `leave` and by `leave_map`.
 static PARKED: Mutex<Option<Who>> = Mutex::new(None);
 
 /// Whether `p` is the body parked in a vehicle (see PARKED).
 pub fn parks(p: &Player) -> bool {
     PARKED.lock().is_ok_and(|w| *w == Some(p.who()))
+}
+
+/// Whether `p` takes no damage of any kind: it is the driver's parked body (`parks`), inside the hummer. **The product owner's
+/// decision (#649, 2026-12-10); the game has no drivable hummer**, so nothing here is from the game's data. Held where damage
+/// is taken, not at each source: `Hit::on` (every hit's amount is 0, so each source that skips a hit of nothing skips this one),
+/// `take_hit` (play.rs: the one handler every hit, blast, fall, liquid and trigger kill goes through) and `Player::lose_health`
+/// (the three places that take a part of a tick off), and the gas cloud's own victim test (play_gas.rs). The hummer takes its
+/// damage as before. The ride ends, the body is a normal one again and the next hit on it counts: a wrecked hummer's rider is put
+/// out by `exit_wrecked` and spared the wreck's own blast (`EffectSpawn::spares`, play_vehicle_wreck.rs). Not while a deliberate
+/// kill is dealt (the test hooks' BF_TEST_DIE and BF_TEST_SUICIDE, `invincible::killing`).
+pub fn safe_inside(p: &Player) -> bool {
+    parks(p) && !super::invincible::killing()
 }
 
 /// Whether the parked body `p` is kept out of the picture: it is hidden (the ride's camera has nothing to show it for) except
@@ -988,6 +1001,25 @@ fn leave(s: &mut Session, exit: Option<Exit>, player: &mut Player, why: End, log
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The driver's parked body loses no hit points (#649: `safe_inside`, held in `lose_health`); a body that isn't parked, and the same body once the ride is over, take theirs. Uses a character number
+    /// (11) no other test does, as the parked body is a process-wide static.
+    #[test]
+    fn the_parked_driver_takes_no_damage() {
+        let mut driver = Player::new(11);
+        let mut other = Player::new(12);
+        driver.health = 50.0;
+        other.health = 50.0;
+        set_parked(Some(driver.who()));
+        assert!(safe_inside(&driver) && !safe_inside(&other));
+        driver.lose_health(20.0);
+        other.lose_health(20.0);
+        assert_eq!((driver.health, other.health), (50.0, 30.0));
+        set_parked(None);
+        assert!(!safe_inside(&driver));
+        driver.lose_health(20.0);
+        assert_eq!(driver.health, 30.0, "out of the vehicle the hit counts");
+    }
 
     /// The hull of the real hummer's collision, as BF_VEHICLE_LOG measures it on sdm_e10's `fv_hummer_0` (the first hummer of the
     /// map): x -1.72..1.73, y 0.01..2.27, z -2.88..2.97. The tests' numbers come from it, so they agree with the log's.

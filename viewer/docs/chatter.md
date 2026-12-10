@@ -30,6 +30,7 @@ with the defaults the game's parser sets (FUN_0019cd70):
 | h_19be8951 | not said beyond 45 m of the player | true |
 | `flags` h_eb640008 | said though the speaker is dead (the death cries) | - |
 | `sound_id`s | the variants, each with its range of the condition value (0..100) | - |
+| `<expression>`s | the face the speaker makes while the line is said: an `expression_type` (0 ANGRY ... 6 SURPRISED, the EFE_ values) with a range and an optional start and duration, none of which the game's 1236 entries give (below, "The expression events") | - |
 | `<response>`s | who answers once its sound ends (below) | - |
 
 ## The gate (FUN_00140a60)
@@ -86,7 +87,10 @@ In the code's order; the first that fails refuses the line, and nothing is remem
     (FUN_00140a40).
 
 Passed, the waiting line is dropped (FUN_00141000: a new line of higher priority replaces it,
-even one that plays now), and the line is built (FUN_001400d0): a variant drawn (the LCG mod
+even one that plays now), and the line is built (FUN_001400d0): the block's expression events
+first (FUN_001401e0: below; the game makes its overlay events, FUN_001403c0, before them, but no chatter
+file has an `<overlay>`, so the demo's order is the game's for every real line), then a variant drawn (the
+LCG mod
 their count, FUN_00136fc0) among those whose range holds the value and that its chatter set
 hasn't said yet (the manager's history, per set and tag: all are said before one repeats,
 FUN_001371f0), lasting its sound's length + 0.2 s. It waits in the slot, or plays now (FUN_00140cd0): its speaker's replay delay
@@ -106,6 +110,21 @@ and its block hasn't the `flags` h_eb640008, or the speaker's voice is saying a 
 priority (char+0x81c): then it's skipped. Its variant is marked said as it starts. A line cut
 off stops its speaker's voice (0x13fb90). The HUD's speech icon by a portrait shows while that
 character's voice speaks (`Player::speaking`).
+
+**The expression events** (#326; `EventKind::Expression`, `Chatter::express`): FUN_001400d0 makes
+one event for each `<expression>` entry of the block whose range holds the speaker's value
+(FUN_001401e0), before the part's sound and response events and whether or not the sound finds a
+variant, starting at the entry's start after the line's running total and lasting its duration
+(both 0 in every entry of the game's data). Its start (0x13f9f0, vtable 0x39c2f0) sets the
+speaker's face to the entry's type and says "not done"; its end (the duration run out, 0x13fa20)
+and a cut-off of the line (0x13fa50, on a started event) set BASE. All three need a speaker whose
+**dead flag is clear** (not the block's `flags` h_eb640008: a death cry is said though dead and
+sets no face) and a face controller. With start and duration 0 the event starts at the update that
+starts its part and ends at the next one: the face's two expression fields flick for two ticks and
+no weight rises, so a line at rest shows nothing ([faces.md](faces.md), "Expressions" has the
+setter, the quirks and what it looks like). `BF_CHATTER_LOG` prints each start, end and cut
+(`line #1's expression event starts (tex 0ae8104e): the face takes GREAT_PAIN`; `the face stays,
+its speaker is dead`).
 
 **The mouth** (#325): the sound starting on a voice is said by the face controller too
 (FUN_001435d0 at 0x13fb31: `voice_start` calls play_faces.rs `speak`), which plays the sound's
@@ -308,7 +327,7 @@ Tex's, Flint's and Brutus's; friendly fire e2d9fb13 in sdm_bf's four, the ferals
 Shadoon's and the Confed Marine's. A death cry's reply (the Shrikes', McTavish's, Ghent's and the
 Shadoon's blocks have a `<response>`) names a tag, 015afdf5, that no squad deathmatch file has a block for (the campaign four's files do): it is
 answered by "no block". Their expressions (`expression_type`, 7-17 blocks of each file but the Shrikes',
-the Marine's and the Militia's) are #326's.
+the Marine's and the Militia's) are made as any block's (#326).
 
 A squad deathmatch map plays the campaign four still (the match's sdm_bf library for the player's squad
 is #144's: its "chatter sets" item is this section's rule, once the squad is made of those types); the other
@@ -360,7 +379,8 @@ its first 20 s.
   that asked it) with the check that refused it, or the line made, its variant and its wait
   (`now` or `waits r s`), its chance, priority, replay delay, condition value and distance; what
   the manager does (a sound started or skipped and why, a line ending or cut off and by what, a
-  waiting line playing or dropped, a response, a timed mute); and the queue after each (the
+  waiting line playing or dropped, a response, an expression event's start, end or cut (#326), a
+  timed mute); and the queue after each (the
   lines playing with their priority and time left, the waiting one, the mutes). A line of
   several parts (an order line, a hand-over with answers) is listed under its "said" row, a row
   a part: the speaker, the tag and its name, the variant, the part's start in the line and its
@@ -407,6 +427,10 @@ its first 20 s.
 
 ## Verified
 
+* The expression events (#326): every hurt, friendly-fire, own-blast, refused-gun, medkit and death-reply line
+  of the test map sets its type and BASE one update later with no weight, and its frames match main's (0
+  differ), except a silent flick (a death reply's, on a face holding a line's last pose); a dead speaker's
+  death cry plays and sets nothing. Commands and numbers: [faces.md](faces.md), "How it was checked".
 * The test map, `BF_TEST_FULL_SQUAD=1 BF_TEST_HURT="hawk,8,2,3,4;hawk,20,6;hawk,10,9;hawk,25,12;hawk,8,12.3;hawk,30,12.5" BF_CHATTER_CHANCE=100 BF_CHATTER_LOG=1`
   (Hawk 65 HP): the grunt said at 2.0 s and refused at 3.07 and 4.07 s by its replay delay
   (8.9, 7.9 s left); 20 at 6.07 s (41 -> 21, under 32.5) the half-health line, 10 at 9.07 s
@@ -647,10 +671,11 @@ follow line) is under 0.04 s of game time, the frame the manager starts the soun
 ## Not done
 
 * The AI's combat lines and the replies other than the death cries' (#321, #322 from #36's
-  plan), the lines' facial expressions (#326: the `<expression>` events; the lip-sync is done,
-  #325, above).
-* The order line's and the hand-over's parts have no expression or overlay events of their own
-  (FUN_001400d0's FUN_001403c0 and FUN_001401e0: #326). The orders given by the level's scripts
+  plan). (The lines' facial expressions and the lip-sync are done: #326 and #325,
+  [faces.md](faces.md).)
+* The order line's and the hand-over's parts have no overlay events of their own (FUN_001400d0's
+  FUN_001403c0; no chatter file has an `<overlay>`, so there are none to make); their expression events (FUN_001401e0) are made as any part's (#326; the order
+  answers' blocks carry none). The orders given by the level's scripts
   or the d-pad's tutorial hand-over to the marines (#265) don't exist here, so the marines' name
   tag (181b6433) is read but never said. The far hand-over's answers (e97ce7fd, ed05c0d7) and
   `e635ecc6` for it are the code's alone; their order among the members is the demo's squad

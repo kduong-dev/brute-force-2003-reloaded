@@ -4,7 +4,7 @@
 //! **What the real game does: nothing like it** (no vehicle HUD: todo/vehicles-research/leads.md §2.4). How the game tells a
 //! player he is running something else is the turret's HUD (play_turret_hud.rs: its glyph line "[A] to disconnect" over the safe
 //! area's bottom, fading in over 1.0 s), which this follows. **The demo's own**, every number marked so:
-//!  - **The body's HUD stays** (the bars, the radar and the portraits, the weapon panel: the body can still be hurt aboard, and
+//!  - **The body's HUD stays** (the bars, the radar and the portraits, the weapon panel: the body takes no damage aboard, #649, but its bars are its own, and
 //!    its loadout is what it gets out with), but not the crosshair (play_hud.rs: the body's gun is off while it is parked) nor the
 //!    item box (play_itembox.rs: its items can't be used or changed aboard, its controls being off).
 //!  - **The hummer's health** (`bar`): a bar in the health bar's own look, one channel cut from the tutorial's picture of the
