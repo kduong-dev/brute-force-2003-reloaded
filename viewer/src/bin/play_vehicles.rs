@@ -25,8 +25,8 @@
 //!    nearest point of its hull, level with it (`HEIGHT`), from any side and whatever the aim (no
 //!    facing: a console's front and 60 degree tests are left out), with a clear line from the door's
 //!    point to the character (its own collision passed). A hummer that has died or gone isn't offered,
-//!    nor a flooded one (a hub under a liquid: play_vehicle_liquid.rs, #650), nor one with no ground at either door to come out
-//!    on, on the water if not dry (`Vehicle::exit_anywhere`: nobody gets in who can't get out; `enter` refuses it too, the hook's way in).
+//!    nor a flooded one (a hub under a liquid: play_vehicle_liquid.rs, #650), nor one with no ground at either door or round it to come
+//!    out on, on the water if not dry (`Vehicle::exit_anywhere`: nobody gets in who can't get out; `enter` refuses it too, the hook's way in).
 //!  - **No seat, the body parked** (`enter`): the body stays where it stood, still (its controls off:
 //!    play_script.rs `blocks_input`, the turret's take-over's rule), hidden (play.rs `follow_camera`; drawn
 //!    while a cutscene's camera is the picture, `hidden`) and its weapon's crosshair off (play_hud.rs).
@@ -172,6 +172,11 @@ const LAST_LEVEL: f32 = 3.5;
 /// How high over the floor the line from the door to the spot ends (m): **the demo's own**, the body's
 /// chest.
 const CHEST: f32 = 1.0;
+/// How far a character's body may reach into the box of a righted hummer's hull where it lands and not be stood on (m, `Vehicle::near_hull`,
+/// #635): **the demo's own**. The characters' own collision keeps a body against the hull's side its radius from it (BF_TEST_NPC frozen
+/// beside a hummer righted on sdm_e10: 2.12 m from the middle of a hull 1.72 m to its side), so a body touching it is left alone and only
+/// one well inside is set down beyond it.
+const HULL_SLACK: f32 = 0.1;
 /// How close another character can be to a spot for the body to be set down on it (m, across the ground): two bodies'
 /// radii, the distance under which play.rs `collide` pushes two characters apart (the player taking 0.2 of the overlap),
 /// so the leaver would be shoved off the spot (0.45 m when #554's first build was checked with a body parked on it). **The demo's own** rule.
@@ -184,7 +189,10 @@ const HOOK_SLACK: f32 = 1e-3;
 /// are, for `itembox::MESSAGE_TIME` (FUN_000bcfe0(entry, 3.0)).
 pub(super) const NO_GROUND: &str = "No clear ground to get out on.";
 /// What it says when A is pressed while the hummer is being righted (#635, play_vehicle_righting.rs: the body would be set down where the
-/// hummer turns to): **the demo's own English**. Once the turn is over it is given `MESSAGE_FADE` more, not the rest of its 3 s.
+/// hummer turns to): **the demo's own English**. It stands while the turn runs: its time left is held at `itembox::MESSAGE_TIME` meanwhile
+/// (`control`), so it doesn't run out on the line's own clock, the editor's, where the map editor's freeze (#192) stands the turn (the
+/// freeze's switch puts its own message on the line, which the two share, so that was not seen in a capture). Once the turn is over it is
+/// given `MESSAGE_FADE` more.
 pub(super) const FLIPPING: &str = "Cannot get out while the hummer flips.";
 /// How long the message line takes to fade a message out (s): its alpha is 2 x the time left (play_hud.rs `update_message`, the game's
 /// update at 0xb33b0), so a message cut to this fades from full at once. `FLIPPING`'s time left is cut to it when the turn is over.
@@ -667,10 +675,15 @@ impl Vehicle {
     /// bounding box of the wreck's collision, most of which is inside the hull's (on sdm_e10 only two door fins reach beyond it, at the
     /// doors' z), so what is near it is measured against the collision's own triangles (play_vehicle_wreck.rs `body_gap`).
     pub fn near_wreck(&self, place: Mat4, feet: Vec3) -> bool {
-        let reach = self.reach_wrecked();
-        let local = place.inverse().transform_point3(feet);
-        let across = |lo: f32, hi: f32, v: f32| v > lo - BODY_RADIUS && v < hi + BODY_RADIUS;
-        across(reach.lo.x, reach.hi.x, local.x) && across(reach.lo.z, reach.hi.z, local.z) && local.y + BODY_HEIGHT > reach.lo.y && local.y < reach.hi.y
+        near_box(place, self.reach_wrecked(), feet, 0.0)
+    }
+
+    /// Whether a character whose feet are at `feet` stands where the hull of the hummer, upright at `place`, is (#635: a righted hummer
+    /// landing, play_vehicle_righting.rs `clear_the_landing`): its body reaching more than `HULL_SLACK` into the hull's box, at a height the
+    /// box reaches. The hull's box is the box of the hummer's own collision, which fills most of it (the bed's and the bonnet's tops are
+    /// under the roof's).
+    pub fn near_hull(&self, place: Mat4, feet: Vec3) -> bool {
+        near_box(place, self.hull, feet, HULL_SLACK)
     }
 
     /// Where a character whose feet are at `feet`, one the wreck's collision overlaps (the caller's test: `near_wreck`, then the
@@ -682,8 +695,19 @@ impl Vehicle {
     /// round the wreck's reach, nearest the character first, dry and then wet (#635). Measured level with the world for a wreck on its
     /// side or roof (`Footprint`). **The demo's own**: the game puts no wreck down.
     pub fn out_of_wreck(&self, place: Mat4, feet: Vec3, others: &[Vec3]) -> Option<Vec3> {
+        self.out_of(place, self.reach_wrecked(), feet, others)
+    }
+
+    /// `out_of_wreck` for a character the hull of the hummer stands on, the hummer upright at `place` (#635: a righted hummer landing,
+    /// play_vehicle_righting.rs `clear_the_landing`): the spots beyond the hull's box.
+    pub fn out_of_hull(&self, place: Mat4, feet: Vec3, others: &[Vec3]) -> Option<Vec3> {
+        self.out_of(place, self.hull, feet, others)
+    }
+
+    /// `out_of_wreck` and `out_of_hull`: the spots beyond the box `reach` (in the hummer's own frame).
+    fn out_of(&self, place: Mat4, reach: Hull, feet: Vec3, others: &[Vec3]) -> Option<Vec3> {
         let f = self.footprint(place);
-        let reach = f.boxed(self.reach_wrecked());
+        let reach = f.boxed(reach);
         let local = f.frame.inverse().transform_point3(feet);
         let a = world::arena()?;
         let nearer = if (local.x - (reach.lo.x + reach.hi.x) * 0.5) * f.driver > 0.0 { Side::Driver } else { Side::Passenger };
@@ -735,17 +759,31 @@ struct Footprint {
 
 /// The ground a tilted or overturned hummer rests on (`Footprint::rest`): the plane of the face of its box it lies on, the one whose outward
 /// normal points the most down (the floor pan on its wheels, a flank on its side, the roof on its roof), as that plane's up normal and its
-/// face's middle; and the height of the box's lowest corner. What the floor beside it is measured from (`Footprint::levels`). **The demo's own.**
+/// face's middle; and the height of the box's lowest corner. What the floor beside it is measured from (`Footprint::levels`), and the ground
+/// a righted hummer's wheels are looked for on (play_vehicle_righting.rs `Flip::new`). **The demo's own.**
 #[derive(Clone, Copy, Debug)]
-struct Rest {
+pub(super) struct Rest {
     normal: Vec3,
     point: Vec3,
-    lowest: f32,
+    pub lowest: f32,
 }
 
 impl Rest {
+    /// The ground the box `hull` (in its own frame) rests on at `place` (see the struct).
+    pub(super) fn of(place: Mat4, hull: Hull) -> Rest {
+        let middle = (hull.lo + hull.hi) * 0.5;
+        // (the face it lies on: of the box's six, the one whose outward normal points the most down)
+        let faces = [(Vec3::NEG_X, Vec3::new(hull.lo.x, middle.y, middle.z)), (Vec3::X, Vec3::new(hull.hi.x, middle.y, middle.z)),
+                     (Vec3::NEG_Y, Vec3::new(middle.x, hull.lo.y, middle.z)), (Vec3::Y, Vec3::new(middle.x, hull.hi.y, middle.z)),
+                     (Vec3::NEG_Z, Vec3::new(middle.x, middle.y, hull.lo.z)), (Vec3::Z, Vec3::new(middle.x, middle.y, hull.hi.z))];
+        let (out, point) = faces.into_iter().map(|(n, c)| (place.transform_vector3(n).normalize_or_zero(), place.transform_point3(c)))
+            .min_by(|a, b| a.0.y.total_cmp(&b.0.y)).unwrap_or((Vec3::NEG_Y, place.w_axis.truncate()));
+        let lowest = hull.corners().iter().map(|c| place.transform_point3(*c).y).fold(f32::MAX, f32::min);
+        Rest { normal: -out, point, lowest }
+    }
+
     /// The plane's height at `at` (x, z across the ground). The normal of a box's most downward face is at least 0.577 up (1 / sqrt 3).
-    fn height(&self, at: Vec2) -> f32 {
+    pub(super) fn height(&self, at: Vec2) -> f32 {
         let n = self.normal;
         self.point.y - (n.x * (at.x - self.point.x) + n.z * (at.y - self.point.z)) / n.y.max(1e-3)
     }
@@ -772,14 +810,7 @@ impl Footprint {
         // (the driver's door, the hummer's -x, faces the frame's -x but on a hummer past its side; one on its side, its doors facing up and
         // down, keeps the -x, whichever way the last float of its turn leans)
         let driver = if to.transform_vector3(Vec3::NEG_X).x > 1e-3 { 1.0 } else { -1.0 };
-        // (the face it lies on: of the box's six, the one whose outward normal points the most down)
-        let faces = [(Vec3::NEG_X, Vec3::new(hull.lo.x, middle.y, middle.z)), (Vec3::X, Vec3::new(hull.hi.x, middle.y, middle.z)),
-                     (Vec3::NEG_Y, Vec3::new(middle.x, hull.lo.y, middle.z)), (Vec3::Y, Vec3::new(middle.x, hull.hi.y, middle.z)),
-                     (Vec3::NEG_Z, Vec3::new(middle.x, middle.y, hull.lo.z)), (Vec3::Z, Vec3::new(middle.x, middle.y, hull.hi.z))];
-        let (out, point) = faces.into_iter().map(|(n, c)| (place.transform_vector3(n).normalize_or_zero(), place.transform_point3(c)))
-            .min_by(|a, b| a.0.y.total_cmp(&b.0.y)).unwrap_or((Vec3::NEG_Y, place.w_axis.truncate()));
-        let lowest = hull.corners().iter().map(|c| place.transform_point3(*c).y).fold(f32::MAX, f32::min);
-        Footprint { frame, hull: boxed, door_z, driver, rest: Some(Rest { normal: -out, point, lowest }), place }
+        Footprint { frame, hull: boxed, door_z, driver, rest: Some(Rest::of(place, hull)), place }
     }
 
     /// Another box of the hummer's (`local`, in its own frame: the wreck's reach) as this frame has it: the box round its corners; the box itself
@@ -969,6 +1000,16 @@ fn ground_in(a: &world::Arena, object: u32, spot: &Spot, floor: Floor) -> Option
     }
     let to = Vec3::new(at.x, g + CHEST, at.y) - spot.door;
     (to.length() < 1e-4 || ray_hit_past(spot.door, to.normalize(), to.length(), &[object]).is_none()).then_some(g)
+}
+
+/// Whether a character whose feet are at `feet` stands where the box `reach` (in the frame of `place`) reaches (`Vehicle::near_wreck`,
+/// `Vehicle::near_hull`): its body (a body's radius round its feet, up to `BODY_HEIGHT` over them) reaching more than `slack` into the
+/// box across the ground, and within the box's height.
+fn near_box(place: Mat4, reach: Hull, feet: Vec3, slack: f32) -> bool {
+    let local = place.inverse().transform_point3(feet);
+    let grow = BODY_RADIUS - slack;
+    let across = |lo: f32, hi: f32, v: f32| v > lo - grow && v < hi + grow;
+    across(reach.lo.x, reach.hi.x, local.x) && across(reach.lo.z, reach.hi.z, local.z) && local.y + BODY_HEIGHT > reach.lo.y && local.y < reach.hi.y
 }
 
 /// Whether the spot at `at` (across the ground) on a floor at height `y` has another character on it: any of `others` (their hips,
@@ -1184,11 +1225,12 @@ fn crowd(squad: &Squad) -> Vec<Vec3> {
     squad.0.iter().filter(|m| !m.absent && !m.dead).map(|m| m.position).collect()
 }
 
-/// The ride's frame: its end first (a ride left last frame finishes now), then the righting's button (#635: Y, or its hook, asks
+/// The ride's frame: its end first (a ride left last frame finishes now), then the righting's button (#635: Y at the wheel, or its hook, asks
 /// play_vehicle_righting.rs's `Righting`, which play_driving.rs `drive` acts on after this), then the take-overs asked (the prompt's hold,
 /// the hook), the body's controls off while a ride runs (`parks`). No press is read under a pause (the buttons' frame is none then), so
 /// nothing ends a ride while the game's clock is stopped, and none under a cutscene (the cutscene bit is the body's other controls' gate: A
-/// is one, Y another). A refused A says why on the HUD's message line (`panel`, #635: `NO_GROUND`, `FLIPPING`).
+/// is one, Y another). A refused A says why on the HUD's message line (`panel`, #635: `NO_GROUND`, `FLIPPING`), and so does a refused Y
+/// (play_vehicle_righting.rs `NO_ROOM`, the frame after play_driving.rs `drive` found no landing with room).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::Triggers>>, mut player: ResMut<Player>, squad: Res<Squad>,
            cutscenes: Res<script::Cutscenes>, mut usables: Option<ResMut<super::usables::Usables>>, mut vis: Query<&mut Visibility>,
@@ -1299,18 +1341,22 @@ pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::
             }
         }
     }
-    // (the turn is over, or the ride: `FLIPPING` no longer holds, so the message line fades it out now rather than at its 3 s)
-    if !righting.flipping() {
-        if let Some((m, left)) = panel.message.as_mut() {
-            if m == FLIPPING && *left > MESSAGE_FADE {
-                *left = MESSAGE_FADE;
-            }
-        }
+    // (`FLIPPING` stands while the turn runs, on the world's clock: the message line's own clock is the editor's (play.rs `doors`, #192),
+    // which runs on under the map editor's freeze while the turn stands, so its time left is held meanwhile; what is held is `FLIPPING`
+    // where nothing has replaced it, and the freeze's switch puts its own message on the line (play_editor_freeze.rs). Once the turn is
+    // over, or the ride, it fades out now rather than at its 3 s)
+    if let Some((_, left)) = panel.message.as_mut().filter(|(m, _)| m == FLIPPING) {
+        *left = if righting.flipping() { super::itembox::MESSAGE_TIME } else { left.min(MESSAGE_FADE) };
     }
-    // the righting's button (#635): Y aboard a ride that goes on (on foot it is the body's own), or BF_TEST_VEHICLE_RIGHT's press; what it
-    // asks is play_driving.rs `drive`'s to do, after this
-    let riding = ctl.session.as_ref().is_some_and(|s| !s.ending);
-    let y_down = riding && tr.as_ref().is_some_and(|t| t.button(super::vehicle_righting::VB_Y));
+    // (Y found no landing with room for the hummer last frame, #635: the message line says so, as a refused A does)
+    if righting.refused() {
+        panel.message = Some((super::vehicle_righting::NO_ROOM.into(), super::itembox::MESSAGE_TIME));
+    }
+    // the righting's button (#635): Y aboard a ride that goes on, at the wheel (`parks`: the controlled character is the body parked in the
+    // driver's seat; on foot Y is the body's own, and a character riding in another seat, #561's, rights nothing), or BF_TEST_VEHICLE_RIGHT's
+    // press; what it asks is play_driving.rs `drive`'s to do, after this, which offers it at the wheel alone too
+    let at_wheel = ctl.session.as_ref().is_some_and(|s| !s.ending) && parks(&player);
+    let y_down = at_wheel && tr.as_ref().is_some_and(|t| t.button(super::vehicle_righting::VB_Y));
     righting.press(now, y_down, cutscene, log);
     // the take-overs asked for: the prompt's hold, then the hook's
     let rides: Vec<u32> = usables.as_mut().map(|u| u.take_rides()).unwrap_or_default();
@@ -1959,6 +2005,22 @@ mod tests {
         assert!(!v.near_wreck(p, feet(0.0, 0.0, 2.97 + BODY_RADIUS + 0.01)), "past the tail");
         assert!(!v.near_wreck(p, feet(-2.1, WRECK.hi.y + 0.1, -0.42)), "on a floor over the wreck's top");
         assert!(!v.near_wreck(p, feet(-2.1, WRECK.lo.y - BODY_HEIGHT - 0.1, -0.42)), "on one far enough under it");
+    }
+
+    /// `near_hull` (#635, a righted hummer's landing) is the hull's box, which a body has to reach into by more than `HULL_SLACK`: one the
+    /// characters' collision holds against the hull's side (its radius from it) is not stood on, one inside the box is, and so is one whose
+    /// body reaches into it by more than the slack; past the ends and over the roof, none is.
+    #[test]
+    fn near_hull_is_a_body_well_inside_the_hulls_box() {
+        let v = hummer();
+        let p = v.place();
+        let feet = |x: f32, y: f32, z: f32| p.transform_point3(Vec3::new(x, y, z));
+        assert!(!v.near_hull(p, feet(HI.x + BODY_RADIUS, 0.0, 0.0)), "held against the side");
+        assert!(!v.near_hull(p, feet(LO.x - BODY_RADIUS + HULL_SLACK - 0.01, 0.0, 0.0)), "touching the other side, within the slack");
+        assert!(v.near_hull(p, feet(LO.x - BODY_RADIUS + HULL_SLACK + 0.01, 0.0, 0.0)), "reaching in past the slack");
+        assert!(v.near_hull(p, feet(-0.5, 0.0, 1.0)), "inside the box");
+        assert!(!v.near_hull(p, feet(0.0, 0.0, HI.z + BODY_RADIUS)), "against the tail");
+        assert!(!v.near_hull(p, feet(-0.5, HI.y + 0.1, 1.0)), "on the roof");
     }
 
     /// A spot another character stands within `CROWD` of is passed over for the next free one, a crowd is no refusal (the spots

@@ -50,10 +50,13 @@
 //!  - **Flooded** (#650, play_vehicle_liquid.rs): a hummer with a wheel hub under a liquid has stalled for good. The driver's controls reach
 //!    it through `vehicle_liquid::engine`, which gives a flooded one none (it coasts and the brakes hold it, as with nothing pushed), and the
 //!    liquid's drag slows it (`Driving::slow`).
-//!  - **Righted** (#635, play_vehicle_righting.rs): an overturned hummer at rest is set back on its wheels when the player asks (Y): over
-//!    `vehicle_righting::FLIP_TIME` it is turned by that module's `Flip`, not by its physics (`Car::right`, `Car::advance`: no speed, no
-//!    contacts, nothing it meets is hurt), and let go just over the ground under its four wheels, where its physics takes it again. A hummer
-//!    never driven is made drivable for it first (`first_drive`). **The demo's own**, as the rest.
+//!  - **Righted** (#635, play_vehicle_righting.rs): an overturned hummer at rest is set back on its wheels when the player at its wheel asks
+//!    (Y): over `vehicle_righting::FLIP_TIME` it is turned by that module's `Flip`, not by its physics (`Car::right`, `Car::advance`: no
+//!    speed, no contacts, nothing it meets is hurt), and let go just over the ground under its four wheels, where its physics takes it again.
+//!    Its wheels' ground is looked for from a wheel's radius over the ground it lay on (a wall's top beside it is not ground) and its body
+//!    has to have room where it lands (`room`: moved across the ground for it, or refused where there is none); one destroyed on the way
+//!    turns on to where it lands before it is dropped (`drive`), and who it lands on is set down beyond it. A hummer never driven is made
+//!    drivable for it first (`first_drive`). **The demo's own**, as the rest.
 //!
 //! The arena (`Arena::movable`, `Arena::move_object`) and the model's root (play_moving.rs `move_placed`) follow it each
 //! frame; the drawn wheels (`pose_wheels`) are the model's tyre, rim and inner disc geosets cut into four at the first
@@ -238,9 +241,16 @@ pub(super) const WHEELS: [&str; 4] = ["FL", "FR", "RL", "RR"];
 /// contact the previous substep held has the speed it left at, `RESTITUTION` of its closing speed or none: well under this).
 /// The game's own threshold, 3 m/s of relative speed (0x16a7f0), is the sound's (play_vehicle_sound.rs `KNOCK_FROM`).
 const IMPACT_MIN: f32 = 1.0;
-/// How far over and under each axle of the righted hummer its ground is looked for (m, `Car::right`): **the demo's own**, the hummer's
-/// height (its hull's 2.26 m on sdm_e10), so a wheel on the uphill side of a slope finds its ground over the axle.
+/// How far under the ground it lay on each wheel of the righted hummer has its ground looked for (m, `Car::right`; from a wheel's radius
+/// over it, play_vehicle_righting.rs `Flip::new`): **the demo's own**, the hummer's height (its hull's 2.26 m on sdm_e10), so a wheel over
+/// a dip or a drop beside where it lay finds the ground there; the landing is on the highest wheel's ground, so one over a deeper drop hangs.
 const RIGHT_REACH: f32 = 2.3;
+/// How deep a face may reach into the box of the righted hummer's body where it lands and still leave it room (m, `room`): **the demo's
+/// own**, a touch, which the body's balls push out of in a substep or two (`PUSH_SPEED`).
+const ROOM_SLACK: f32 = 0.05;
+/// How far round the righted hummer's box the faces its landing is tried against are gathered (m, `Car::right`): **the demo's own**, room
+/// for play_vehicle_righting.rs `MAX_SHIFT` (1 m) and a wheel's look down (`RIGHT_REACH`) and up (its radius).
+const RIGHT_GATHER: f32 = 4.0;
 
 /// The suspension's spring (N/m, a wheel's): `SPRING_HZ` on a quarter of `MASS`.
 fn spring() -> f32 {
@@ -610,6 +620,8 @@ pub(super) struct Car {
     bump: Option<Knock>,
     /// its righting while one runs (#635, `Car::right`): it is turned by that, not by its physics (`advance`)
     flip: Option<super::vehicle_righting::Flip>,
+    /// it was destroyed while it was being righted and turns on to where it lands before it is let go (#635, `drive`): for the log's one line
+    dying: bool,
 }
 
 /// A placed object a hummer carries (`Car::board`): its level object, its placement in the hummer's frame (the hummer's
@@ -640,7 +652,7 @@ impl Car {
         Car { object: v.object as u32, name: v.name, radius: rig.radius * scale.y, rolling: rig.rolling * scale.y, rig, scale, axle, com, points, lo, hi,
               wheelbase: rear - front, lock: full_lock(front, rear, TURN_CIRCLE), inv_inertia: inertia.recip(), reach, x: at + q * com, q,
               v: Vec3::ZERO, w: Vec3::ZERO, steer: 0.0, wheels, still: 0.0, asleep: false, touching: 0, written: place, skip: vec![v.object as u32],
-              cargo: vec![], knocks: vec![], squeal: Squeal::default(), last: Controls::default(), bump: None, flip: None }
+              cargo: vec![], knocks: vec![], squeal: Squeal::default(), last: Controls::default(), bump: None, flip: None, dying: false }
     }
 
     /// Its cargo, at its first drive (`drive`): what stands wholly inside the box of its hull (`hull`, in its model's frame)
@@ -692,19 +704,31 @@ impl Car {
 
     /// Starts its righting (#635, play_vehicle_righting.rs `Flip`): from where it lies to upright on its heading, its hull's box `hull`
     /// (`Vehicle::hull`, the model's frame, unscaled) kept over the ground on the way, let go over the highest ground under its four wheels
-    /// there among `faces` (`ground_ray` straight down from `RIGHT_REACH` over each axle to as far under it, as a wheel finds the ground);
-    /// still and awake. What it lands at, for the log.
-    fn right(&mut self, faces: &[Face], hull: Hull) -> Vec3 {
+    /// there among the faces of `arena` round it (its own collision and its cargo's left out, `skip`), each wheel's ground met by `ground_ray`
+    /// straight down from where `Flip::new` looks from (a wheel's radius over the ground it lay on there) to `RIGHT_REACH` under that ground,
+    /// as a wheel finds the ground; where its body has `room`, moved across the ground for it if need be; still and awake. The turn (for the
+    /// log: where it lands, how far it was moved), or None where no landing has room (it lies as it was).
+    fn right(&mut self, arena: &world::Arena, hull: Hull) -> Option<super::vehicle_righting::Flip> {
+        let place = self.place();
+        let middle = place.translation + place.rotation * ((hull.lo + hull.hi) * 0.5 * self.scale);
+        let e = Vec3::splat((hull.hi - hull.lo).length() * 0.5 * self.scale.max_element() + RIGHT_GATHER);
+        let faces = arena.faces_near_except(middle - e, middle + e, world::Body::Player, &self.skip);
+        self.right_among(&faces, hull)
+    }
+
+    /// `right` among `faces` (the world round it, its own collision left out).
+    fn right_among(&mut self, faces: &[Face], hull: Hull) -> Option<super::vehicle_righting::Flip> {
         let place = self.place();
         let hull = Hull { lo: hull.lo * self.scale, hi: hull.hi * self.scale };
-        let ground = |p: Vec3| ground_ray(faces, p + Vec3::Y * RIGHT_REACH, Vec3::NEG_Y, 2.0 * RIGHT_REACH, Vec3::Y).map(|(t, _, _)| p.y + RIGHT_REACH - t);
-        let flip = super::vehicle_righting::Flip::new(place.translation, place.rotation, hull, self.axle, ground);
+        let ground = |p: Vec3, top: f32| ground_ray(faces, Vec3::new(p.x, top, p.z), Vec3::NEG_Y, self.radius + RIGHT_REACH, Vec3::Y).map(|(t, _, _)| top - t);
+        let room = |origin: Vec3, q: Quat| room(faces, origin, q, self.lo, self.hi);
+        let flip = super::vehicle_righting::Flip::new(place.translation, place.rotation, hull, self.axle, self.radius, ground, room)?;
         self.flip = Some(flip);
         self.v = Vec3::ZERO;
         self.w = Vec3::ZERO;
         self.asleep = false;
         self.still = 0.0;
-        flip.landing()
+        Some(flip)
     }
 
     /// Whether a righting of it runs (`right`).
@@ -775,6 +799,12 @@ impl Car {
     /// hummer a crash or a blast has just killed doesn't hit anything that frame (play_vehicle_impacts.rs, #557).
     pub(super) fn whole(&self, arena: &world::Arena) -> bool {
         arena.breakable(self.object as usize).is_none_or(|b| !arena.is_dead(b) && !arena.is_broken(b) && !arena.is_gone(b))
+    }
+
+    /// Whether it is destroyed but neither broken nor taken out (#635: one destroyed while it is being righted turns on to where it lands
+    /// before it is let go, `drive`; one taken out has no collision to move).
+    fn only_dead(&self, arena: &world::Arena) -> bool {
+        arena.breakable(self.object as usize).is_some_and(|b| arena.is_dead(b) && !arena.is_broken(b) && !arena.is_gone(b))
     }
 
     /// How hard gravity pulls it along its front over the ground under its wheels (m/s^2, its front downhill positive): the
@@ -1185,6 +1215,44 @@ fn clear_of(middle: Vec3, axes: [Vec3; 3], half: Vec3, v: &[Vec3; 3], n: Vec3) -
     n.dot(middle - v[0]).abs() > r
 }
 
+/// Whether the full separating-axis test of the box (its middle, its three axes and half sizes) against triangle `v` (normal `n`) finds
+/// them meeting: `clear_of`'s four axes and the nine of each box axis across each of the triangle's edges, none of which parts them.
+fn box_meets(middle: Vec3, axes: [Vec3; 3], half: Vec3, v: &[Vec3; 3], n: Vec3) -> bool {
+    if clear_of(middle, axes, half, v, n) {
+        return false;
+    }
+    let edges = [v[1] - v[0], v[2] - v[1], v[0] - v[2]];
+    for a in axes {
+        for e in edges {
+            let axis = a.cross(e);
+            if axis.length_squared() < 1e-10 {
+                continue;
+            }
+            let c = axis.dot(middle);
+            let r = half.x * axis.dot(axes[0]).abs() + half.y * axis.dot(axes[1]).abs() + half.z * axis.dot(axes[2]).abs();
+            let (lo, hi) = v.iter().map(|p| axis.dot(*p)).fold((f32::MAX, f32::MIN), |(l, h), d| (l.min(d), h.max(d)));
+            if lo > c + r || hi < c - r {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// Whether a hummer's body, the box `lo`..`hi` of its frame (scaled: `Car`'s, from `BODY_FLOOR` up), placed at `origin` turned `q`, has
+/// room among `faces` (#635: where a righted hummer lands, play_vehicle_righting.rs `Flip::new`): no face it would meet (as `find_contacts`
+/// meets them: one with the box's middle in front of it, either side of a two-sided one, the blockers too) reaches into the box more than
+/// `ROOM_SLACK` (`box_meets` on the box shrunk by that).
+fn room(faces: &[Face], origin: Vec3, q: Quat, lo: Vec3, hi: Vec3) -> bool {
+    let axes = [q * Vec3::X, q * Vec3::Y, q * Vec3::Z];
+    let half = ((hi - lo) * 0.5 - Vec3::splat(ROOM_SLACK)).max(Vec3::splat(1e-3));
+    let middle = origin + q * ((lo + hi) * 0.5);
+    !faces.iter().any(|f| {
+        let n = if f.two_sided && (middle - f.v[0]).dot(f.n) < 0.0 { -f.n } else { f.n };
+        (middle - f.v[0]).dot(n) >= 0.0 && box_meets(middle, axes, half, &f.v, n)
+    })
+}
+
 /// Where a wheel's ray from `origin` along `dir` (unit) meets the ground within `max`: the nearest face met from its front
 /// (or either side, `Face::two_sided`) that isn't one of the level's blockers, with its normal and material; None if that
 /// face is steeper than `WHEEL_FLOOR` to the hummer's `up` (a wall: the body meets it) or there's none.
@@ -1287,6 +1355,11 @@ impl Driving {
             c.slow(factor);
         }
     }
+
+    /// Whether hummer `object` is being righted (#635, `Car::right`): a liquid doesn't flood it on the way (play_vehicle_liquid.rs `flood`).
+    pub(super) fn flipping(&self, object: u32) -> bool {
+        self.cars.iter().any(|c| c.object == object && c.flipping())
+    }
 }
 
 /// Leaving the map (play.rs `end_play`): its hummers' bodies go with it.
@@ -1363,13 +1436,16 @@ fn controls(pad: &mut Pad, now: f32, keys: &ButtonInput<KeyCode>, pads: &Query<&
 /// hummer at rest. A hummer destroyed, broken or taken out is dropped (a destroyed one's wreck is play_vehicle_wreck.rs's, #559), and so is
 /// one under the world's floor (`OUT_OF_WORLD`: fallen out of the level, or deleted by the editor). The hummers still rolling
 /// are noted for the use prompt (`ROLLING`). The ride's hummer is righted when Y asked for it (#635: `Righting::take`, `Car::right`; one
-/// never driven is made drivable for it first), and what the righting sees of it is kept for the next frame's press and this frame's HUD
-/// (`Righting::watch`). BF_VEHICLE_LOG logs each step.
+/// never driven is made drivable for it first; one with no landing that has room is not, `Righting::refuse`), a hummer destroyed while it is
+/// being righted turns on to where it lands before it is dropped (`Car::only_dead`), the characters a righted hummer lands on are set down
+/// beyond it (`vehicle_righting::clear_the_landing`), and what the righting sees of the ride's hummer is kept for the next frame's press and
+/// this frame's HUD (`Righting::watch`), with the player at the wheel alone (`vehicles::parks`: the righting is the driver's).
+/// BF_VEHICLE_LOG logs each step.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn drive(mut driving: ResMut<Driving>, ctl: Res<VehicleControl>, time: Res<Time>, player: Res<Player>, mut pad: ResMut<Pad>,
+pub(super) fn drive(mut driving: ResMut<Driving>, ctl: Res<VehicleControl>, time: Res<Time>, mut player: ResMut<Player>, mut pad: ResMut<Pad>,
          keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, menu: Res<super::squad_menu::SquadMenu>, map: Res<MapLevel>,
          roots: Query<(Entity, &LevelObject)>, mut transforms: Query<&mut Transform>, mut scenery: ResMut<super::scenery::Scenery>,
-         mut righting: ResMut<super::vehicle_righting::Righting>) {
+         mut righting: ResMut<super::vehicle_righting::Righting>, mut landing: Landing) {
     let dt = frame_dt(&time);
     if dt <= 0.0 {
         return;
@@ -1377,7 +1453,10 @@ pub(super) fn drive(mut driving: ResMut<Driving>, ctl: Res<VehicleControl>, time
     let Some(arena) = world::arena() else { return };
     // the ride's hummer (none: nothing to do unless a hummer left by its driver is still rolling)
     let ride = ctl.riding().filter(|v| v.rig.is_some()).cloned();
-    if ride.is_none() {
+    // (the righting, #635, is the driver's: offered and asked for only with the player at the wheel, `vehicles::parks`: the controlled
+    // character is the body parked in the driver's seat, which one riding in another seat, #561's, is not)
+    let at_wheel = ride.is_some() && vehicles::parks(&player);
+    if !at_wheel {
         righting.clear();
     }
     if ride.is_none() && driving.cars.iter().all(|c| c.asleep) {
@@ -1388,12 +1467,20 @@ pub(super) fn drive(mut driving: ResMut<Driving>, ctl: Res<VehicleControl>, time
     let log = std::env::var("BF_VEHICLE_LOG").is_ok();
     // (a hummer destroyed, broken or taken out of the world is driven no more: it stays where it is, as its collision does,
     // `Arena::move_object`)
-    driving.cars.retain(|c| {
+    // (one destroyed while it is being righted, #635, turns on to where it lands first, and is let go then: its wreck waits for it,
+    // play_vehicle_wreck.rs `wreck`, so it lies as a hummer at rest does and not on an edge where the turn stood. Not one broken or taken out)
+    driving.cars.retain_mut(|c| {
         let whole = c.whole(&arena);
-        if !whole && log {
+        let turning = !whole && c.flipping() && c.only_dead(&arena);
+        if turning && !c.dying && log {
+            println!("t {now:.2}: {} is destroyed while it is being righted: its turn plays out to where it lands, and its wreck is put in there",
+                     vehicles::name_of(c.name));
+        }
+        c.dying |= turning;
+        if !whole && !turning && log {
             println!("t {now:.2}: {} is wrecked: it is driven no more", vehicles::name_of(c.name));
         }
-        whole
+        whole || turning
     });
     let hook = drive_hook(driving.hook.get_or_insert_with(|| parse_drive(&std::env::var("BF_TEST_DRIVE").unwrap_or_default())), now);
     // what the driver pushes (nothing of it reaches a flooded hummer's dead engine: play_vehicle_liquid.rs `engine`, #650)
@@ -1428,13 +1515,20 @@ pub(super) fn drive(mut driving: ResMut<Driving>, ctl: Res<VehicleControl>, time
                 if let Some(at) = arena.moving_place(object).filter(|at| *at != car.written) {
                     car.put(at);
                 }
-                let (lo, hi) = car.gather(dt);
-                let faces = arena.faces_near_except(lo, hi, world::Body::Player, &car.skip);
                 let from = car.place().translation;
-                let to = car.right(&faces, v.hull);
-                if log {
-                    println!("t {now:.2}: {} is being righted: from {from:.3} to upright at {to:.3}, over {} s", vehicles::name_of(car.name),
-                             super::vehicle_righting::FLIP_TIME);
+                match car.right(&arena, v.hull) {
+                    Some(flip) => if log {
+                        let moved = if flip.moved() > 0.0 { format!(" (moved {:.2} m across the ground for room)", flip.moved()) } else { String::new() };
+                        println!("t {now:.2}: {} is being righted: from {from:.3} to upright at {:.3}{moved}, over {} s", vehicles::name_of(car.name),
+                                 flip.landing(), super::vehicle_righting::FLIP_TIME);
+                    },
+                    None => {
+                        righting.refuse();
+                        if log {
+                            println!("t {now:.2}: {}: no landing within {} m of where it lies has room for it upright: it stays as it is; the message line says \"{}\"",
+                                     vehicles::name_of(car.name), super::vehicle_righting::MAX_SHIFT, super::vehicle_righting::NO_ROOM);
+                        }
+                    }
                 }
             }
         }
@@ -1466,8 +1560,16 @@ pub(super) fn drive(mut driving: ResMut<Driving>, ctl: Res<VehicleControl>, time
         let place = car.place();
         super::moving::move_placed(&arena, car.object, place, root, &mut transforms, &mut scenery);
         car.written = place.compute_matrix();
-        if flipping && !car.flipping() && log {
-            println!("t {now:.2}: {} is on its wheels again at {:.3}: its physics takes it from here", vehicles::name_of(car.name), place.translation);
+        if flipping && !car.flipping() {
+            if log && car.dying {
+                println!("t {now:.2}: {} has landed at {:.3}, destroyed: it is let go there", vehicles::name_of(car.name), place.translation);
+            } else if log {
+                println!("t {now:.2}: {} is on its wheels again at {:.3}: its physics takes it from here", vehicles::name_of(car.name), place.translation);
+            }
+            // (who it landed on is set down beyond it, #635)
+            if let Some(v) = landing.usables.as_ref().and_then(|u| u.vehicle(car.name)) {
+                super::vehicle_righting::clear_the_landing(v, car.written, &mut player, &mut landing.squad, &landing.game.0, now, log);
+            }
         }
         // (its cargo where it stood in it: let go once broken or gone, its remains still left out, or once someone else
         // has moved it, met again where they put it)
@@ -1498,14 +1600,25 @@ pub(super) fn drive(mut driving: ResMut<Driving>, ctl: Res<VehicleControl>, time
     driving.cars.retain(|c| !gone.contains(&c.object));
     // (a hummer being righted rolls too: nobody gets into it meanwhile)
     set_rolling(driving.cars.iter().filter(|c| !c.asleep && (c.v.length() >= HOLD_SPEED || c.flipping())).map(|c| c.object).collect());
-    // (what the righting sees of the ride's hummer, #635: overturned where it is now, calm, flooded, being righted)
-    if let Some(v) = &ride {
+    // (what the righting sees of the ride's hummer, #635, with the player at the wheel: overturned where it is now, calm, flooded, being
+    // righted)
+    if let Some(v) = ride.as_ref().filter(|_| at_wheel) {
         let object = v.object as u32;
         let car = driving.cars.iter().find(|k| k.object == object);
         let seen = super::vehicle_righting::Seen { overturned: super::vehicle_righting::overturned(v.place()), calm: car.is_none_or(|k| k.calm()),
                                                    flooded: super::vehicle_liquid::flooded(object), flipping: car.is_some_and(|k| k.flipping()) };
         righting.watch(now, dt, seen, v.name, log);
     }
+}
+
+/// What `drive` reaches beyond the hummers for a righted hummer's landing (#635, `vehicle_righting::clear_the_landing`): the characters it
+/// may land on (the controlled one is `drive`'s own `player`), the game's names for the log, and the map's hummers (`Usables::vehicle`: the
+/// landed one's hull and its spots round it).
+#[derive(bevy::ecs::system::SystemParam)]
+pub(super) struct Landing<'w> {
+    squad: ResMut<'w, Squad>,
+    game: Res<'w, GameData>,
+    usables: Option<Res<'w, super::usables::Usables>>,
 }
 
 /// A hummer's first drive (`drive`; its righting's too, #635): its collision made movable (`Arena::movable`; refused, with a warning, for
@@ -1915,7 +2028,7 @@ mod tests {
             let mut k = overturned(deg);
             let lay = k.place();
             assert!(super::super::vehicle_righting::overturned(lay.compute_matrix()) && k.calm(), "{deg}: lies overturned and calm: {lay:?}");
-            let to = k.right(&flat(), HULL);
+            let to = k.right_among(&flat(), HULL).expect("room on open ground").landing();
             assert!(k.flipping() && !k.asleep && (to.y - 0.05).abs() < 1e-3, "{deg}: lands 5 cm over its wheels' ground: {to}");
             let dt = 1.0 / 15.0;
             let mut t = 0.0;
@@ -1940,10 +2053,61 @@ mod tests {
     #[test]
     fn a_move_by_another_drops_the_righting() {
         let mut k = overturned(90.0);
-        k.right(&flat(), HULL);
+        k.right_among(&flat(), HULL).expect("room");
         k.advance(1.0 / 15.0, Controls::default(), &flat());
         k.put(Mat4::from_translation(Vec3::new(5.0, 0.0, 0.0)));
         assert!(!k.flipping() && (k.place().translation - Vec3::new(5.0, 0.0, 0.0)).length() < 1e-4);
+    }
+
+    /// A box's faces (outward, one-sided), `lo`..`hi`, as a level's crate or wall block has them.
+    fn block(lo: Vec3, hi: Vec3) -> Vec<Face> {
+        let c = |i: usize| Vec3::new(if i & 1 == 0 { lo.x } else { hi.x }, if i & 2 == 0 { lo.y } else { hi.y }, if i & 4 == 0 { lo.z } else { hi.z });
+        // (each side as two triangles, wound so the normal points out)
+        let quads = [[0, 4, 6, 2], [1, 3, 7, 5], [0, 1, 5, 4], [2, 6, 7, 3], [0, 2, 3, 1], [4, 5, 7, 6]];
+        let tri = |a: Vec3, b: Vec3, d: Vec3| Face { v: [a, b, d], n: (b - a).cross(d - a).normalize(), two_sided: false, blocker: false, material: 5 };
+        quads.iter().flat_map(|q| [tri(c(q[0]), c(q[1]), c(q[2])), tri(c(q[0]), c(q[2]), c(q[3]))]).collect()
+    }
+
+    /// A hummer on its side 0.3 m from a wall 3.2 m tall (the review of #635: it was set down on the wall's top and fell off it) is righted
+    /// beside the wall on the ground: the wall's top is over where its wheels' ground is looked for from, and its upright body, wider than it
+    /// lay, is moved away from the wall until it has room. In a gap narrower than the upright hummer it isn't righted at all.
+    #[test]
+    fn a_hummer_by_a_wall_is_righted_beside_it_not_on_it() {
+        let mut k = overturned(90.0);
+        let lay = k.place().compute_matrix();
+        let side = HULL.corners().iter().map(|c| lay.transform_point3(*c).x).fold(f32::MIN, f32::max);
+        let mut faces = flat();
+        faces.extend(block(Vec3::new(side + 0.3, 0.0, -6.0), Vec3::new(side + 1.3, 3.2, 6.0)));
+        let flip = k.right_among(&faces, HULL).expect("room beside the wall");
+        let to = flip.landing();
+        assert!((to.y - 0.05).abs() < 1e-3, "on the ground, not the wall's top: {to}");
+        let reach = HULL.corners().iter().map(|c| (to + *c).x).fold(f32::MIN, f32::max);
+        assert!(reach <= side + 0.3 + ROOM_SLACK + 1e-3 && reach > side + 0.3 - 0.15, "beside the wall: reaches {reach}, the wall at {}", side + 0.3);
+        assert!(flip.moved() > 0.15 && flip.moved() < 0.45, "moved {}", flip.moved());
+        // (a wall on each side, 3 m apart: the hummer, 3.45 m wide upright, has no room within a metre)
+        let mut k = overturned(90.0);
+        let mut faces = flat();
+        faces.extend(block(Vec3::new(side + 0.1, 0.0, -6.0), Vec3::new(side + 1.1, 3.2, 6.0)));
+        faces.extend(block(Vec3::new(side + 0.1 - 4.0, 0.0, -6.0), Vec3::new(side + 0.1 - 3.0, 3.2, 6.0)));
+        assert!(k.right_among(&faces, HULL).is_none() && !k.flipping(), "no room: it lies as it was");
+    }
+
+    /// The box test the landing's room takes (`box_meets`): a triangle through the box meets it, one beside it doesn't, and one that only
+    /// the edges' axes part from it (beside a corner, its plane and the box's three axes all overlapping) doesn't either.
+    #[test]
+    fn the_box_test_takes_all_thirteen_axes() {
+        let axes = [Vec3::X, Vec3::Y, Vec3::Z];
+        let half = Vec3::ONE;
+        let n = |v: &[Vec3; 3]| (v[1] - v[0]).cross(v[2] - v[0]).normalize();
+        let through = [Vec3::new(-3.0, 0.0, -3.0), Vec3::new(3.0, 0.0, -3.0), Vec3::new(0.0, 0.0, 3.0)];
+        assert!(box_meets(Vec3::ZERO, axes, half, &through, n(&through)));
+        let beside = [Vec3::new(1.5, -3.0, -3.0), Vec3::new(1.5, 3.0, -3.0), Vec3::new(1.5, 0.0, 3.0)];
+        assert!(!box_meets(Vec3::ZERO, axes, half, &beside, n(&beside)));
+        // (a triangle by the box's edge at x = y = 1, its near edge on the line x + y = 2.5 and its far corner leaning away: within the reach of
+        // the box's three axes and of its own normal, parted only along z x its near edge)
+        let corner = [Vec3::new(2.5, 0.0, 0.0), Vec3::new(0.0, 2.5, 0.0), Vec3::new(2.25, 2.25, 3.0)];
+        assert!(!clear_of(Vec3::ZERO, axes, half, &corner, n(&corner)), "the four axes alone don't part them");
+        assert!(!box_meets(Vec3::ZERO, axes, half, &corner, n(&corner)));
     }
 
     /// The straight line: full throttle takes it to about the top speed in about 4 s and holds it there.

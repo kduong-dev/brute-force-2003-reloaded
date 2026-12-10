@@ -1560,7 +1560,8 @@ was recorded for the shot list's A3 and A6.
   several metres tall, `trashfire` and `barrel_fire` a bin's and a barrel's. They run their own length (the type's,
   15.77 s) and end: no fire is kept on the wreck after that. A hummer whose wreck can't be had burns where it stands.
 * **The swap** (`wreck`): the frame after the blast starts (so the fireball and the wreck are in the same picture:
-  `start_effects` makes an effect the frame after it is pushed), the hummer's drawn model is despawned, its collision is
+  `start_effects` makes an effect the frame after it is pushed; for a hummer destroyed while it is being righted, #635, the frame its
+  turn ends, so the wreck is put in where it lands: [below](#vehicles-a-tilted-or-overturned-hummer-635)), the hummer's drawn model is despawned, its collision is
   taken out of the arena (`Arena::take_out`), its scenery record is taken off the list (`Scenery::take_off`) and marked
   gone (`Arena::set_gone`: so the prompt and the ride see a gone hummer), and the wreck's model is spawned at the
   hummer's transform (`Arena::moving_place`: where a driven or moved one is, else where the level puts it) with the
@@ -2668,7 +2669,7 @@ All of it, **invented**:
 
 | What | The rule | Where the number is from |
 |---|---|---|
-| A hummer floods when | a wheel's hub, the model's axle centre (`Rig::axle`: 0.572 m over the ground at rest), is inside a liquid volume (`Arena::liquid_inside`; one hub is enough) | the ticket's "past the wheel hubs"; no depth number to make up |
+| A hummer floods when | a wheel's hub, the model's axle centre (`Rig::axle`: 0.572 m over the ground at rest), is inside a liquid volume (`Arena::liquid_inside`; one hub is enough). An **overturned** hummer (past 45 degrees: on its side or its roof) is looked at where its hubs would be once righted, not where they are, and one being righted not until it has landed (#635, the product owner's rule for shallow water: [below](#vehicles-a-tilted-or-overturned-hummer-635)) | the ticket's "past the wheel hubs"; no depth number to make up |
 | It stays flooded | until the map ends (`FLOODED`), wherever it is taken after | the ticket's "stays stalled" |
 | Its engine | the driver's controls are zeroed (the `driver` flag kept): the throttle, the brake and the steering do nothing; it coasts and the brakes hold it under `HOLD_SPEED` as with nothing pushed | the ticket's "throttle does nothing" |
 | The water's drag | the speeds are multiplied each frame by 1 / (1 + (`DRAG_LINEAR` + `DRAG_QUADRATIC` x speed) x the share of the hubs under x dt) | `DRAG_LINEAR` 1.0 /s and `DRAG_QUADRATIC` 0.4 /m: a bluff body's water drag, 1/2 x 1000 x 1 x 2 m^2 / 2500 kg; a hummer at 11 m/s with all hubs under stops in about 4 m (a test) |
@@ -2841,12 +2842,16 @@ world, adds the spots round the hummer as a last resort, says a refusal on the H
 (2026-12-10): an overturned hummer is righted by a button press, not by itself after a delay.** Each invented value is said to be one where it stands in
 the code, and is in the table below.
 
-`src/bin/play_vehicle_righting.rs` is the righting: what is offered and asked (`Righting`, `Offer`), the turn (`Flip`, `upright`), its numbers and its
-hook; its `plugin` adds the resource and nothing else. The rest is in the ride's existing systems, so **no system is added** (`BF_SCHEDULE_DUMP` is main's,
-line for line): play_vehicles.rs (the level measure, `Footprint` and `Rest`; the spot handed to the ground test, `Spot`; the spots round the hummer,
-`Footprint::round`, `exit_round`, `round_avoiding`, `exit_round_among`; the passes in `exit_dry_or_wet`, `exit_passes`, `exit_wrecked_dry_or_wet` and
-`out_of_wreck`; the messages `NO_GROUND` and `FLIPPING` and `MESSAGE_FADE`; Y read in `control`), play_driving.rs (`Car::right`, the turn played in
-`Car::advance`, `Car::calm`, `first_drive`, `RIGHT_REACH`, the offer kept in `drive`; a hummer being righted counts as rolling, `set_rolling`), play_vehicle_hud.rs
+`src/bin/play_vehicle_righting.rs` is the righting: what is offered and asked (`Righting`, `Offer`), the turn and where it lands (`Flip`, `upright`,
+`MAX_SHIFT`, `SHIFTS`, `NO_ROOM`), where an overturned hummer's hubs would be once righted (`upright_hubs`), who a landing sets down
+(`clear_the_landing`), its numbers and its hook; its `plugin` adds the resource and nothing else. The rest is in the ride's existing systems, so **no
+system is added** (`BF_SCHEDULE_DUMP` is main's, line for line): play_vehicles.rs (the level measure, `Footprint` and `Rest`; the spot handed to the
+ground test, `Spot`; the spots round the hummer, `Footprint::round`, `exit_round`, `round_avoiding`, `exit_round_among`; the passes in
+`exit_dry_or_wet`, `exit_passes`, `exit_wrecked_dry_or_wet` and `out_of_wreck`; `near_hull`, `out_of_hull` and `HULL_SLACK` for a landing; the
+messages `NO_GROUND` and `FLIPPING` and `MESSAGE_FADE`; Y read in `control`, at the wheel), play_driving.rs (`Car::right`, the landing's room, `room`,
+`box_meets`, `ROOM_SLACK`, `RIGHT_GATHER`, the turn played in `Car::advance`, `Car::calm`, `Car::only_dead`, `first_drive`, `RIGHT_REACH`, the offer
+kept in `drive`, for the driver alone, `Landing`; a hummer being righted counts as rolling, `set_rolling`), play_vehicle_liquid.rs (`flood`: an
+overturned hummer's hubs), play_vehicle_wreck.rs (`wreck` waits for a turn's end; `set_down` shared), play_vehicle_hud.rs
 (the second line, `RIGHT`, `Lines`, `paired`), play_turret_hud.rs (`lines_place` shared) and play.rs (the module, its plugin, `end_play`'s
 `leave_map`). It relies on the game's HUD message line (FUN_000bcfe0, 3.0 s, and its 0.5 s fade at 0xb33b0) and the turret's two lines' layout (0xca980's
 0xcabc9-0xcac7d, the 25-unit gap at 0x3a5030): rows in [code-map/hud.md](../code-map/hud.md) and [code-map/constants.md](../code-map/constants.md).
@@ -2868,12 +2873,16 @@ All of it, **invented**:
 | The door's point | `DOOR_UP` (1.2 m) over the higher of the spot's two heights, where the line to the body's chest starts, so it never starts in the ground; the prompt's ring too | `DOOR_UP` as before |
 | Round the hummer | where neither door has a spot, dry or on the water, two rows round the footprint (`OUT` 0.7 m and `OUT_FAR` 1.2 m out): along both sides past the doors' own stretch, across both ends and off the four corners, at most `ALONG` (0.6 m) apart, nearest the driver's door first, dry before wet (`Footprint::round`); the body faces away from the hull's nearest point and the camera looks back at it. A wreck's rider gets the same round the wreck's reach, and a character the wreck overlaps the same nearest itself | the ticket's "or any clear spot round it"; the doors' spacing |
 | The passes | the doors dry, the doors wet (#650), round dry, round wet; for a flooded hummer then the doors and round on its last floor (#650's `Floor::Last`); a wreck's rider: beyond the wreck's reach then the hull's, dry then wet (#559, #650), then round the wreck's reach, dry then wet. The prompt (`exit_anywhere`) and the body riding along (`exit`, dry only) ask the same | #650's order kept: the water at a door before the dry ground round the end |
-| A refusal said | "No clear ground to get out on." on the HUD's message line for 3 s (`NO_GROUND`, the game's message time); an A while the hummer is being righted, "Cannot get out while the hummer flips." (`FLIPPING`), cut to its last 0.5 s (`MESSAGE_FADE`, the line's fade) once the turn is over | the English is the demo's |
+| A refusal said | "No clear ground to get out on." on the HUD's message line for 3 s (`NO_GROUND`, the game's message time); an A while the hummer is being righted, "Cannot get out while the hummer flips." (`FLIPPING`), which stands while the turn runs (its time left is held at the 3 s meanwhile, so it doesn't run out on the line's own clock, the editor's, where the map editor's freeze, #192, stands the turn; the freeze's switch puts its own message on the line, though) and is cut to its last 0.5 s (`MESSAGE_FADE`, the line's fade) once the turn is over; a Y that finds no room for the hummer upright, "No room to flip it upright." for 3 s (`NO_ROOM`: the row "Where it lands") | the English is the demo's |
 | Overturned | its up more than 45 degrees from the world's (`OVERTURNED`, cos 45 degrees) | the tyres' grip (`GRIP` 1.0) holds a hummer on no steeper slope, so past it a hummer at rest is not on its wheels |
-| Offered | overturned, not flooded (its engine is dead for good, #650), not being righted, and calm (slower than `HOLD_SPEED` 0.3 m/s and turning slower than `CALM_SPIN` 0.3 rad/s, or asleep, or never driven) for `SETTLE` 0.5 s; a throttle held with the wheels in the air leaves it calm | `SETTLE` is `SLEEP_TIME`, so the offer doesn't flicker at the top of a bounce |
-| The button | Y (VB 10: Q, the pad's Y), a press, aboard a ride that goes on: "[Y] to flip it upright." (`RIGHT`) stands beside "[A] to get out." while offered, the pair placed as the turret's two lines (`lines_place`: centred, 25 units apart), at x 176 and 308, 107 and 155 units wide, the A glyph clear of the radar's bottom portrait; the leave line alone stays where it was. The parked body's own Y (its weapon switch) is off aboard as all its controls are | the turret's second button (its "[Y] to self-destruct."), the one the driving leaves free (A gets out, L3 the horn, the sticks and the triggers drive); "to flip the hummer upright." put the A glyph at x 134, on the radar's portrait (the first build's frames) |
-| The turn | kinematic, not the physics (`Flip`): over `FLIP_TIME` 1.2 s the hummer is turned from where it lies to upright on its heading (`upright`: its front's heading across the ground, or its width's for one on its nose), about its hull's middle, eased in and out (smoothstep), the middle on the straight line between and lifted `FLIP_LIFT` 0.3 m x sin(pi x the share gone), and raised more wherever a corner of its box would go under the lower of the ground it lay on and the ground it lands on. It lands `FLIP_DROP` 0.05 m over the highest ground under its four wheels there (a ray down from `RIGHT_REACH` 2.3 m over each axle to 2.3 m under it), or over its lowest corner's height where none has ground, and from the next frame its physics drops it onto its springs: it drives at once. A never-driven hummer is made drivable for it (`first_drive`); a move by another during it (the map editor, a hook) drops it | all invented: slow enough to read as a roll back over, quick enough not to keep the player waiting; the hop and the drop are small |
-| Meanwhile | A is refused (the body would be set down where the hummer turns to), the hummer counts as rolling (nobody gets in), nothing it meets is hurt (no speed) | |
+| Offered | to the driver alone (the player at the wheel: the controlled character is the body parked in the driver's seat, `parks`; a character riding in another seat, #561's, is neither shown the line nor rights the hummer): overturned, not flooded (its engine is dead for good, #650; an overturned hummer floods only where it would once righted, the next row), not being righted, and calm (slower than `HOLD_SPEED` 0.3 m/s and turning slower than `CALM_SPIN` 0.3 rad/s, or asleep, or never driven) for `SETTLE` 0.5 s; a throttle held with the wheels in the air leaves it calm. Once offered it stays offered through a stir shorter than `STIR` 0.5 s | `SETTLE` is `SLEEP_TIME`, so the offer doesn't flicker at the top of a bounce; `STIR` is the same number: the first push of the throttle on an overturned hummer never driven makes it drivable where it lies, and its body settles 4.5 cm onto the ground in that frame, at 1.2 m/s (the review saw the line go for 0.53 s) |
+| In shallow water | **the product owner's decision (2026-12-10): righting in shallow water is allowed; only deep water floods a hummer for good.** An overturned hummer's flood (#650, play_vehicle_liquid.rs `flood`) looks at where its hubs would be once righted (`upright_hubs`: upright on its heading with its middle where it lies, its wheels on the height of its lowest corner), not where they are on its side or its roof: one that tips over in water shallower than its hubs (0.572 m over the ground) is offered, righted and driven off, and one in deeper water floods as an upright one does. A hummer being righted is not looked at until it has landed | the first build looked at the hubs where they were: a hummer on its side has its lower two 0.27 m over the ground (the hull's half width 1.72 m less the axle's 1.45), under the surface of the 0.3 m or so of water the staging stops in (Verified), so tipping over there killed the engine for good (the review's finding) |
+| The button | Y (VB 10: Q, the pad's Y), a press, at the wheel of a ride that goes on: "[Y] to flip it upright." (`RIGHT`) stands beside "[A] to get out." while offered, the pair placed as the turret's two lines (`lines_place`: centred, 25 units apart), at x 176 and 308, 107 and 155 units wide, the A glyph clear of the radar's bottom portrait; the leave line alone stays where it was. The parked body's own Y (its weapon switch) is off aboard as all its controls are | the turret's second button (its "[Y] to self-destruct."), the one the driving leaves free (A gets out, L3 the horn, the sticks and the triggers drive); "to flip the hummer upright." put the A glyph at x 134, on the radar's portrait (the first build's frames) |
+| The turn | kinematic, not the physics (`Flip`): over `FLIP_TIME` 1.2 s the hummer is turned from where it lies to upright on its heading (`upright`: its front's heading across the ground, or its width's for one on its nose), about its hull's middle, eased in and out (smoothstep), the middle on the straight line between and lifted `FLIP_LIFT` 0.3 m x sin(pi x the share gone), and raised more wherever a corner of its box would go under the lower of the ground it lay on and the ground it lands on. It is let go `FLIP_DROP` 0.05 m over where it lands (the next row), and from the next frame its physics drops it onto its springs: it drives at once. A never-driven hummer is made drivable for it (`first_drive`); a move by another during it (the map editor, a hook) drops it. The turn itself meets nothing: at the half way its box reaches 0.94 m wider than it lay (the corners of its 3.45 x 2.26 m section are 2.07 m from the middle), through what stands that near | all invented: slow enough to read as a roll back over, quick enough not to keep the player waiting; the hop and the drop are small |
+| Where it lands | upright on its heading with its middle where it lay across the ground, on the highest ground under its four wheels. Each wheel's ground is looked for straight down from a wheel's radius (0.571 m, the model's) over the ground the hummer lay on there (`Rest`: the plane of the face of its box it lies on, or its lowest corner where that is higher) to `RIGHT_REACH` 2.3 m under it, so what stands higher than a wheel's radius beside it (a wall's top, a crate's, another hummer's roof, an overhang) is not ground; where no wheel has ground, its lowest corner's height. Its body's box there has to have **room**: no face of the world reaching more than `ROOM_SLACK` 0.05 m into it (`room`: the box-against-triangle test, `box_meets`, on the faces its body would meet). Where it has none the landing is moved across the ground, every `SHIFT_STEP` 0.1 m up to `MAX_SHIFT` 1 m, across the hummer first, then along it, then the diagonals (`SHIFTS`), and the nearest with room is taken; where none has, **Y is refused**: the hummer lies as it was, the offer stays and the message line says "No room to flip it upright." (`NO_ROOM`) | the first build looked from 2.3 m over each axle, and set a hummer lying beside a wall down on the wall's top (the review's and the tester's finding); upright the hummer is 3.45 m wide and on its side 2.26 m, so one lying flush against a wall has to move 0.6 m, and 1 m leaves 0.4 m to spare |
+| Destroyed during the turn | the turn plays out to where it lands before the hummer is dropped from the drive (`drive`: `Car::only_dead`), and its wreck (#559) waits for the turn's end (`wreck`: `Driving::flipping`), so the wreck is put in where the hummer lands and lies as a hummer at rest does. The rider is put out and the blast starts at once, where it was destroyed, as for every death | the first build put the wreck in where the turn stood when it was destroyed, balanced on an edge (the review's finding) |
+| Who it lands on | a character (the controlled one unless it is the body parked in the ride, the squad's members, the map's own) whose body reaches more than `HULL_SLACK` 0.1 m into the landed hull's box is set down beyond the hull, on the side it is nearer to, then round it (`clear_the_landing`: `Vehicle::near_hull`, `out_of_hull`, the wreck's doors' rule and its `set_down`). **A guard that no staging reached**: the characters' own collision pushes a body out of the hull's as it turns into it (Verified) | the review's finding: a squad member standing against the lying hull |
+| Meanwhile | A is refused (the body would be set down where the hummer turns to), the hummer counts as rolling (nobody gets in), nothing it meets is hurt (no speed), and no liquid floods it | |
 
 * **Why the level frame.** A hummer resting across a 34 degree bank has its own frame's spots, 0.7 m beyond its tilted sides, on the bank 1.35 m under and over
   its origin's height (the far row more), and the floor test took only a floor within 1 m of the origin's height: no spot had ground but, on the downhill side, the
@@ -2888,13 +2897,17 @@ All of it, **invented**:
 * **`BF_TEST_VEHICLE_RIGHT=<s>[;<s>...]`** (new, play_vehicle_righting.rs): presses Y at those sim times, each once; nothing under a cutscene (spent, logged), as
   the button. `BF_TEST_VB=10,<s>` is the same press by its button. It rights the ridden hummer when the righting is offered and does nothing otherwise
   (`BF_VEHICLE_LOG` says why: "nothing, the hummer is on its wheels", "... is still moving", "... is flooded: its engine is dead for good", "... is being righted already",
-  "... the player isn't in a hummer that drives").
+  "... the player isn't at the wheel of a hummer that drives"); a press that finds no room for the hummer upright is refused ("no landing within 1 m of where it lies
+  has room for it upright: it stays as it is; the message line says "No room to flip it upright."").
 * **`BF_TEST_VEHICLE_WALLED=doors`** (new value): walls the doors alone, so the spots round the hummer are tried as the world has them, as for a hummer in a
   passage as narrow as itself (`Vehicle::exit_round_among`). `=1` (#650's) walls them too now: the press finds no ground at either door or round the hummer.
 * **`BF_TEST_VEHICLE_ROLL`** (#559's) stages an overturned ridden hummer: 90 on its side, 180 on its roof.
 * `BF_VEHICLE_LOG=1` adds: the survey's "tilted D degrees" for each hummer; "comes to rest at [..] heading H, tilted D degrees"; "is overturned and still: the
   righting is offered ("[Y] to flip it upright.")", "the righting is no longer offered (why)"; each press ("BF_TEST_VEHICLE_RIGHT: the hummer is to be righted",
-  "Y: ..."); "is being righted: from [..] to upright at [..], over 1.2 s"; "is on its wheels again at [..]: its physics takes it from here"; "A refused, the hummer is
+  "Y: ..."); "is being righted: from [..] to upright at [..], over 1.2 s", with "(moved D m across the ground for room)" where its landing was moved; "is on its
+  wheels again at [..]: its physics takes it from here"; for one destroyed on the way, "is destroyed while it is being righted: its turn plays out to where it lands, and
+  its wreck is put in there" and "has landed at [..], destroyed: it is let go there"; "lands where <who> stands (feet [..]): set down at [..]" (or "no spot round it has
+  ground: it stays") for each character a landing sets down; "A refused, the hummer is
   being righted: the player stays in; the message line says ..."; "A refused, no clear ground at either door or round the hummer (20 spots tried at each door and N
   round it, dry and then on the water): the player stays in; the message line says ..." (the count #650's review asked for); "the body comes out round the hummer,
   on its <side> side at [..] ... (20 spots tried on the driver's side, 20 on the passenger's, N round it)"; and the prompt's and the hook's refusal "no clear ground
@@ -2975,13 +2988,83 @@ BF_TEST_GOTO=14,-26,14,-26 BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0`. The she
   model's height, its heading kept, and over 3 m/s after 2 s of throttle) and `a_move_by_another_drops_the_righting`;
   play_vehicle_hud.rs `the_righting_line_stands_beside_the_leave_line`. `cargo build --bins`: no errors, no warnings.
 
+**Review round 1** (the wall's top, shallow water, a wreck made during the turn, a body where it lands, the offer under the throttle, the driver's seat). The
+last build against `bf_main/bf_play_dddb517.exe` (main with #558, #192 and #329, merged into the branch), the same settings, the open-ground ride unless said. The
+sheets named are in the developer's scratchpad (`t635dev/v/`), not the repo.
+* **Beside a low wall** (the ride's hummer put against the map's wall by the start: `BF_TEST_MOVE_OBJECT=fv_hummer_0,0,22.2,-23,99.6 BF_TEST_VEHICLE_ROLL=2.0,90
+  BF_TEST_VEHICLE_RIGHT=3.5`, 105 frames): on its side at 2.00 ([22.20, 16.93, -23.00] to [21.05, 18.65, -22.90]), offered at 2.47; the Y at 3.53: **"is being righted:
+  from [21.053, 18.652, -22.900] to upright at [21.802, 16.930, -22.965] (moved 0.40 m across the ground for room), over 1.2 s"**; "on its wheels again" there at 4.67, at
+  rest at [21.800, 16.879, -22.965] tilted 0.0 degrees at 5.67: on the ground (16.93, the height it was placed at), 0.40 m off the wall, not on the wall's top.
+  `t12_sheet.png`: 25 upright against the wall (lower than its roof), 40 on its side with the pair of lines, 53 to 65 the turn, 70 to 104 on its wheels beside the wall.
+* **No room** (`--test`; the same with the body parked out of the way, `BF_TEST_GOTO=14,-40,14,-40`, and a tower of the map's scenery put at the hummer's other flank,
+  `BF_TEST_SCENERY_PLACE=0.5,sdm_e10:20,15.77,-22`; 75 frames): "placed scenery sdm_e10 h_04e79fb8 (arch h_04e79fb8, 20.5 m) at [15.77, 16.86, -22.00]" at 2.13 (the
+  piece's own load: at 1.87, 2.13 and 2.40 in three runs, before the Y in each); the Y at 3.53: **"no landing within 1 m of where it lies has room for it upright: it
+  stays as it is; the message line says "No room to flip it upright.""**; it rests on its side ("tilted 90.0 degrees", 4.07). `noroom_sheet.png`: 60 and 74 the message
+  over the hummer on its side between the wall and the tower's stairs, the pair of lines still under it.
+* **In shallow water** (#650's shallow rim's drive, stopped in the shallows and driven out in reverse: `BF_LIQUID_LOG=1 BF_TEST_DRIVE="1.5,1,0;4.0,1,-1;5.75,-1,-1;6.0,-1,0;
+  7.7,0,0;12.5,-1,0;14.0,0,0" BF_TEST_VEHICLE_ROLL=9.0,90 BF_TEST_VEHICLE_RIGHT=10.5`, 240 frames): at rest at [55.100, 14.867, 10.566] (8.40), in about 0.3 m of water
+  (the surface at 15.22), its hubs out; on its side at 9.00 ([55.21, 16.60, 11.69]) with **no "floods" line**, offered at 9.47; righted at 10.53 to [55.159, 15.032, 10.539],
+  on its wheels at 11.67; the reverse from 12.5 takes it out of the water, at rest at [46.587, 15.424, 10.863] at 15.87. `t13_sheet.png`: 133 in the shallows, 150 on its side
+  with the pair of lines, 157 to 167 the turn, 175 on its wheels, 200 to 239 backed out onto the shore; `t13_hud.png`: the pair in frames 141 to 150, the leave line alone
+  from 157. An overturned hummer in water deep enough to flood it once righted was not staged (a hummer floods on its way into such water, on its wheels): unit-tested
+  (`upright_hubs_stand_over_the_ground_it_lies_on`).
+* **Destroyed during the turn** (`BF_TEST_VEHICLE_ROLL=2.0,180 BF_TEST_VEHICLE_RIGHT=3.5 BF_TEST_VEHICLE_DAMAGE=4.0,500,10`, 120 frames): the turn from 3.53 ([20.182, 19.211,
+  -22.998] to [20.200, 16.930, -23.000]); at 4.00 "destroyed", "the player leaves ... the hummer was destroyed; the body comes out on the driver's side at [17.34, 16.88,
+  -22.33]", **"is destroyed while it is being righted: its turn plays out to where it lands, and its wreck is put in there"** and the blast at [20.35, 18.88, -23.00]; at 4.67
+  **"has landed at [20.200, 16.930, -23.000], destroyed: it is let go there"** and "is swapped for its wreck ... at [20.20, 16.90, -23.00], dropped 0.033 m to rest on the
+  floor (on 8 points)"; 4.73 "is wrecked: it is driven no more". `t16_sheet.png`: 52 on its roof, 58 the turn, 61 to 67 the blast with the hull still turning, 69 on the wreck
+  on its wheels with its doors hanging and Tex beside it, 90 and 119 the wreck level, burning.
+* **The offer under the throttle** (never driven: `BF_TEST_VEHICLE_ROLL=2.0,90 BF_TEST_DRIVE=3.0,1,0`, 75 frames): offered at 2.47; the throttle at 3.00 makes it drivable
+  ("is driven: its collision moving") and its body settles from y 18.652 to 18.607 in that frame (1.20 m/s all told), calm again from the next (0.01 m/s at 3.07); **no "no longer offered" line**, and
+  the pair of lines is in every frame from 36 to 74 (2.47 to 5.00 s: 1729 to 1740 bright pixels in the righting line's box in each, 677 in the frames before it;
+  `t18_hud.png`).
+* **A character where it lands** (`--test`): Brutus frozen 0.5 m from the lying hull's side (`BF_TEST_VEHICLE_ROLL=2.0,90 BF_TEST_VEHICLE_RIGHT=3.5
+  BF_TEST_NPC="2.5,brutus,friend,frozen,21.8,-23"`, 75 frames), inside the upright hull's footprint; put into the footprint two frames before the landing
+  (`="4.53,brutus,friend,frozen,20.9,-23.6,17.3"`, 90 frames) and at its very middle one frame before it (`="4.59,brutus,friend,frozen,20.2,-23.0,17.3"`: placed at 4.60, the
+  landing at 4.67). In all three he stands at the upright hummer's flank, outside it, from the landing's frame or the one after (`r1_sheet.png` 69 to 74, `r1b_sheet.png`
+  69 to 89, `g3_sheet.png` 70 to 89), and **no "lands where" line was logged**: the characters' own collision had pushed him out of the hull's before the landing looked.
+  So `clear_the_landing` set nobody down in any staging: a guard, tested only for whom it would take (`near_hull_is_a_body_well_inside_the_hulls_box`).
+* **An A during the turn, under the map editor's freeze** (`--test BF_TOOLS_LOG=1 BF_TEST_VEHICLE_ROLL=2.0,90 BF_TEST_VEHICLE_RIGHT=3.5 BF_TEST_VEHICLE_LEAVE=3.8
+  BF_EDITOR_FREEZE="3.93,on;8.93,off"`, 165 frames): the A at 3.80 is refused and its message stands from frame 57; the freeze at 4.00 stands the turn in the air for its 5 s
+  (frames 60 to 134) and puts its own "World frozen (F7: unfreeze)" on the message line, which runs out after its 2 s (the two share the line: **`FLIPPING`'s held time
+  was not seen under a freeze**); "World unfrozen" at 9.00, the turn runs on, "on its wheels again" at sim 4.67 (frame 144), at rest at 5.67. `f7_sheet.png`.
+* **On the bank** (the bank's recipe above with `BF_TEST_VEHICLE_ROLL=7.0,90 BF_TEST_VEHICLE_RIGHT=9.0` and no leave, 225 frames): at rest tilted 34.0 degrees at 6.33, on its
+  side at 7.00 ([44.49, 28.03, -109.92]), offered at 7.47; righted at 9.00 "from [44.487, 28.030, -109.923] to upright at [43.524, 26.945, -109.965]" (not moved), on its
+  wheels at 10.13, level over its uphill wheels' ground; its physics tips it down onto the bank and it "comes to rest at [43.662, 25.983, -109.980] heading 1.63, tilted 33.8
+  degrees" at 11.93, 0.5 m down the bank from where it first rested and not overturned. `bank_sheet.png`: 120 on its side with the pair of lines, 135 to 148 the turn, 151
+  level, 160 to 224 back on the bank.
+* **The driver's seat**: not staged. On this branch the player is the driver of every ride (the body parked is the controlled character from `enter` to `leave`), so the
+  gate changes no run: the stagings above and the eight below are frame for frame what the build before it gave (the next bullet). It is #561's to stage, with the
+  player in a rider's seat.
+* **Against main** (`capture_diff.py frames`, main's side `bf_play_dddb517.exe`; the eight recipes of the first build's two "Against main" bullets above, each with
+  `BF_VEHICLE_LOG=1`): the garage ride 0 of 75, the walk 0 of 120,
+  the dry wreck 0 of 120 and #557's run-over 0 of 105 differ. The four where a hummer tilts past a degree differ as they did and by the same lines: the S-curve 43 from
+  frame 212 (the body at [45.41, 17.03, 42.19] against main's [45.35, 17.07, 42.36]), the pond 120 from 172 (the flood at 6.80 and the rest at [64.399, 14.661, 10.138] as
+  main's; the body on the water at [64.71, 14.55, 7.61] against [64.71, 14.55, 7.71]), the rim 60 from 180 ([45.68, 15.50, 8.52] against [45.60, 15.50, 8.52]) and the crash
+  38 from 32 (the rider out at [84.86, 18.54, -54.69] against [84.86, 18.54, -54.76], the wreck at [87.97, 18.42, -54.36] in both). Between this round's build before the
+  driver's-seat gate and the build with it: **0 differ** in all eight and in the stagings run on both (the wall, the shallows, the wreck during the turn, the throttle, the
+  two first characters, the freeze); the wall's once more after the last edits of comments: 0 of 105.
+* **The schedules**: `BF_SCHEDULE_DUMP=1` on sdm_e10, the last build against main dddb517: the same 716 lines (`drive` takes more of the world, the squad and the game's
+  names for a landing, in a parameter of its own; no system is added or moved).
+* **Tests**: `cargo test`: the library 179 passed (2 ignored), `bf_play` 1172 (1 ignored); the 5 new: play_vehicle_righting.rs
+  `a_flip_by_a_wall_lands_beside_it_and_not_on_it` (a 3.2 m wall 0.3 m from the lying hull: lands on the ground, moved 0.3 m, within a step of the wall; none in a gap
+  narrower than the hummer) and `upright_hubs_stand_over_the_ground_it_lies_on`; play_driving.rs `a_hummer_by_a_wall_is_righted_beside_it_not_on_it` (the same against a
+  block's faces, and no righting between two walls 3 m apart) and `the_box_test_takes_all_thirteen_axes`; play_vehicles.rs
+  `near_hull_is_a_body_well_inside_the_hulls_box`; `the_offer_waits_for_the_hummer_to_settle` and `a_press_asks_only_while_it_is_offered` have the stir and the refusal
+  added. `cargo build --bins`: no errors, no warnings.
+
 #### Guessed, not done, found
 
 * **Guessed**: every number and rule in the table (the product owner's to change): the 1 and 45 degrees, the face the hummer rests on as its ground, the spots round
-  it and their order, the messages' English, the button, the offer's calm and its 0.5 s, the turn's 1.2 s, its hop and its drop, landing on the highest ground under the
-  wheels.
-* **Not done**: the turn meets nothing: it is played over the ground it lay on and the ground it lands on, not against walls or objects, so a hummer righted against a
-  wall or another hummer turns through it and is pushed out by its contacts after (slowly, `PUSH_SPEED`); not staged. A hummer the physics tips over by itself (not the
+  it and their order, the messages' English, the button, the offer's calm and its 0.5 s (and the stir's), the turn's 1.2 s, its hop and its drop, landing on the highest ground under the
+  wheels, looked for from a wheel's radius over the ground it lay on, the room its body needs there (the 0.05 m, the 1 m and its eight ways), the 0.1 m a body may reach
+  into a landed hull, and that a hummer destroyed in the turn finishes it. The shallow water's rule is the product owner's.
+* **Not done**: the turn meets nothing on its way: since the review it lands only where its body has room (or Y is refused), but between where it lay and where it
+  lands its box sweeps through what stands within 0.94 m of it (the wall it lay against, another hummer, a crate), and a character there is pushed aside by the hull's
+  collision, unhurt. The ground a wheel lands on is told from a wall's top by the face the hummer lies on, so a hummer propped between 45 degrees and its side (leaning
+  on a rock or a wall: its flank's plane then slopes up toward what props it) can still have a wheel's ground looked for from that high, and be set on what props it
+  where its body has room there: not staged. **Not staged this round**: an overturned hummer in water deep enough to flood it once righted; the driver's seat (#561's); a
+  character still inside the hull when it lands (`clear_the_landing` never fired); `FLIPPING`'s hold under a freeze (the freeze's own message has the line). A hummer the physics tips over by itself (not the
   hook's roll) was not staged: the drive's numbers tip it only past about 58 degrees of side slope (Vehicles 3), and no recipe found drives one there; the hook's turn
   stands in for it and the driven run above rolls one that was moving. A hummer on its nose or its tail is unit-tested only for `overturned` and `upright` (its footprint and its exit are not), and not staged. The
   Move To ray aboard an overturned hummer (#630's) was not run.
