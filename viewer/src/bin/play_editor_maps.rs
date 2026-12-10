@@ -27,7 +27,9 @@
 //!    things, play_editor_lights.rs MAX_LIGHTS lights and MAX_LEVEL_EDITS level objects' changes loaded
 //!    (the rest kept); a light the light tool could have made (its `check`); numbers up to MAX_ID
 //!    (play_editor.rs: the tools number nothing past it, so a map loaded with a thing numbered MAX_ID
-//!    takes no new thing, saying so, `no_number`, and a save never writes a number a load skips);
+//!    takes no new thing, saying so, `no_number`, and a save never writes a number a load skips); a
+//!    light whose number another entry has numbered after the file's highest (#189's review: a demo
+//!    before #189 can give a thing it places a light's number, `MapFile::from_json`);
 //!    places within MAX_REACH of the map's middle (one past it is put at its edge); a ground and pools
 //!    the editor could have made (play_editor_ground.rs and play_editor_pools.rs `check`), whose paint
 //!    and liquids are of the level list's levels (a zone names an archive to read: one that isn't a
@@ -485,8 +487,8 @@ impl MapFile {
 
     /// A map file read from its text, and what in it was passed over and why (each entry it couldn't
     /// read, a ground, a pool or a light the editor couldn't have made: play_editor_ground.rs,
-    /// play_editor_pools.rs and play_editor_lights.rs `check`; a place brought within MAX_REACH), with
-    /// what it didn't load kept
+    /// play_editor_pools.rs and play_editor_lights.rs `check`; a place brought within MAX_REACH; a light
+    /// whose number another entry has, numbered after the file's highest), with what it didn't load kept
     /// (`Kept`). Err: not a map file at all (not JSON, another `format`, no level), or one of a later
     /// version, and why.
     pub(super) fn from_json(text: &str) -> Result<(MapFile, Vec<String>), String> {
@@ -593,8 +595,17 @@ impl MapFile {
                 }
             }
         }
-        // the lights (#189): numbered as the placed things are, a number for one or the other
+        // the lights (#189): numbered as the placed things are, a number for one or the other. One whose
+        // number another entry has (a placed thing's, read or kept, or a light's before it) is numbered
+        // after the file's highest, its placed things' and lights' (kept ones too), with a problem that
+        // says so, and kept under that number if it isn't read: a demo from before #189 keeps the lights
+        // as a member it doesn't know and can give a thing it places one of their numbers, and such a
+        // light, skipped and kept, went at the next save, whose things have its number (`gather`; #189's
+        // review). With no number left (one of the file's is MAX_ID) it's skipped and kept as it is.
         let lights = list_at(&top, "lights", "lights", &mut problems);
+        let raw_id = |v: &Value| v.get("id").and_then(Value::as_u32).filter(|&i| i <= MAX_ID);
+        let mut taken: BTreeSet<u32> = placed.iter().filter_map(raw_id).collect();
+        let mut highest = placed.iter().chain(lights).filter_map(raw_id).max().unwrap_or(0);
         let most = super::editor_lights::MAX_LIGHTS;
         for (n, v) in lights.iter().enumerate() {
             if n == most {
@@ -602,10 +613,23 @@ impl MapFile {
                 file.kept.lights.extend(lights[n..].iter().cloned());
                 break;
             }
-            let it = named(v, n, "light", "id");
-            match read_light(v).and_then(|p| if ids.contains(&p.id) { Err("its number is used twice".to_string()) } else { Ok(p) }) {
+            let mut v = v.clone();
+            if let Some(was) = raw_id(&v).filter(|i| taken.contains(i)) {
+                if highest >= MAX_ID {
+                    problems.push(format!("light {was}: its number is used twice, and no other is left (skipped)"));
+                    file.kept.lights.push(v);
+                    continue;
+                }
+                highest += 1;
+                problems.push(format!("light {was}: its number is used twice (numbered {highest})"));
+                if let Some(x) = v.get_mut("id") {
+                    *x = Value::uint(highest.into());
+                }
+            }
+            taken.extend(raw_id(&v));
+            let it = named(&v, n, "light", "id");
+            match read_light(&v) {
                 Ok(mut p) => {
-                    ids.insert(p.id);
                     if let Some(at) = beyond_reach(p.at) {
                         problems.push(reach_note(&it));
                         p.at = at;
@@ -614,7 +638,7 @@ impl MapFile {
                 }
                 Err(why) => {
                     problems.push(format!("{it}: {why} (skipped)"));
-                    file.kept.lights.push(v.clone());
+                    file.kept.lights.push(v);
                 }
             }
         }
@@ -1681,14 +1705,16 @@ fn gather(name: &str, kept: &Kept, input: &Input, making: &Making, reading: &Rea
     }
 }
 
-/// What a map file holds, in words: "6 placed, 2 lights, 2 level objects changed, a ground of 64 cells
-/// a side with 1 texture, 1 pool".
+/// What a map file holds, in words: "8 placed, 2 of them lights, 2 level objects changed, a ground of 64
+/// cells a side with 1 texture, 1 pool". Its placed things are counted with its lights among them, as the
+/// editor's toolbar (play_editor.rs `Placements::summary`) and a load ("8 of 8 placed things made") count
+/// them (#189's review: "3 placed, 5 lights" here was "8 placed: ..., 5 lights" there).
 fn summary(f: &MapFile) -> String {
     let count = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
     let lights = f.placed.iter().filter(|p| matches!(p.thing, FileThing::Light(_))).count();
-    let mut s = format!("{} placed", f.placed.len() - lights);
+    let mut s = format!("{} placed", f.placed.len());
     if lights > 0 {
-        s += &format!(", {}", count(lights, "light", "lights"));
+        s += &format!(", {lights} of them {}", if lights == 1 { "a light" } else { "lights" });
     }
     if !f.level_objects.is_empty() {
         s += &format!(", {} changed", count(f.level_objects.len(), "level object", "level objects"));
@@ -2400,9 +2426,11 @@ mod tests {
     }
 
     /// The lights (#189): a light the tool could have made is read into the placed things, numbered as
-    /// they are; one it couldn't (a colour past 1, a range or an intensity past the tool's, no colour), a
-    /// number a placed thing has, and those past MAX_LIGHTS are skipped, reported by their numbers and
-    /// kept, and a save writes them back in the lights' own list; a load keeps their numbers too.
+    /// they are (one whose number a placed thing has after the file's highest: #189's review,
+    /// `a_light_whose_number_is_taken_is_numbered_anew`); one it couldn't (a colour past 1, a range or an
+    /// intensity past the tool's, no colour) and those past MAX_LIGHTS are skipped, reported by their
+    /// numbers and kept, and a save writes them back in the lights' own list; a load keeps their numbers
+    /// too.
     #[test]
     fn lights_are_read_checked_and_kept() {
         let light = |id: u32, colour: &str, intensity: &str, range: &str, extra: &str| {
@@ -2414,33 +2442,84 @@ mod tests {
         let text = format!(r#"{{ "format": "bf_play map", "level": "flat", "placed": [
             {{ "id": 1, "kind": "object", "object": "breakable", "type": "h_09a6856d", "at": [0, -1.05, 4] }} ], "lights": [{}] }}"#, lights.join(", "));
         let (map, problems) = MapFile::from_json(&text).expect("read");
-        assert_eq!(map.placed.iter().map(|p| p.id).collect::<Vec<_>>(), vec![1, 2, 7]);
+        // (light 1, a number the crate has, made as 8: after the file's highest, 7)
+        assert_eq!(map.placed.iter().map(|p| p.id).collect::<Vec<_>>(), vec![1, 2, 8, 7]);
         assert_eq!(map.placed[1].thing, FileThing::Light(Lamp { colour: [1.0, 0.5, 0.25], intensity: 1.0, range: 10.0 }));
-        assert!(map.placed[1].air && !map.placed[2].air && map.placed[2].yaw == 1.5);
+        assert!(map.placed[1].air && !map.placed[3].air && map.placed[3].yaw == 1.5);
         assert_eq!(problems.len(), 5, "{problems:?}");
         for (p, says) in problems.iter().zip(["light 3: its colour", "light 4: its range 500", "light 1: its number is used twice", "light 5: no colour",
                                               "light 6: its intensity 9"]) {
-            assert!(p.starts_with(says) && p.ends_with("(skipped)"), "{says}: {problems:?}");
+            assert!(p.starts_with(says) && p.ends_with(if says.contains("twice") { "(numbered 8)" } else { "(skipped)" }), "{says}: {problems:?}");
         }
-        assert_eq!((map.kept.lights.len(), map.kept.placed.len()), (5, 0));
-        assert_eq!(summary(&map), "1 placed, 2 lights");
-        // (written back in the lights' list, after the map's own; read again, the same)
+        assert_eq!((map.kept.lights.len(), map.kept.placed.len()), (4, 0));
+        assert_eq!(summary(&map), "4 placed, 3 of them lights");
+        // (written back in the lights' list, after the map's own; read again, the same, light 8 under its
+        // new number with nothing to say)
         let again = map.to_json();
         assert!(again.contains(r#""range": 500"#) && again.contains(r#""intensity": 9"#), "{again}");
         let (back, problems_again) = MapFile::from_json(&again).expect("read back");
         assert_eq!((back.placed, back.kept), (map.placed.clone(), map.kept.clone()));
-        assert_eq!(problems_again, problems);
+        assert_eq!(problems_again, problems.iter().filter(|p| !p.contains("twice")).cloned().collect::<Vec<_>>());
         // (a load keeps the kept lights' numbers: what's placed next comes after them)
         let (mut placements, mut tools) = (Placements::default(), Tools::default());
         let mut loading = map.clone();
         assert!(keep_numbers(&mut loading, &mut placements, &mut tools).is_empty());
-        assert_eq!(placements.reserve(), Some(8));
+        assert_eq!(placements.reserve(), Some(9));
         // (past the cap: the rest skipped in one problem and kept)
         let most = super::super::editor_lights::MAX_LIGHTS;
         let many: Vec<String> = (1..=most as u32 + 2).map(|i| light(i, "[1, 1, 1]", "1", "10", "")).collect();
         let (map, problems) = MapFile::from_json(&format!(r#"{{ "format": "bf_play map", "level": "flat", "lights": [{}] }}"#, many.join(", "))).expect("read");
         assert_eq!((map.placed.len(), map.kept.lights.len()), (most, 2));
         assert_eq!(problems, vec![format!("2 lights past the first {most} (skipped)")]);
+    }
+
+    /// A light whose number another entry of the file has (#189's review: a demo from before #189 keeps
+    /// the lights as a member it doesn't know and can give a thing it places one of their numbers) is
+    /// made under the next number after the file's highest, a kept entry's too, and saved under it, where
+    /// skipped and kept it went at the next save (`gather`: the map's thing has its number); one that
+    /// isn't read is kept under its new number; with no number left (a thing numbered MAX_ID) it's
+    /// skipped and kept as it is.
+    #[test]
+    fn a_light_whose_number_is_taken_is_numbered_anew() {
+        let thing = |id: u32| format!(r#"{{ "id": {id}, "kind": "object", "object": "breakable", "type": "h_09a6856d", "at": [0, -1.05, 4] }}"#);
+        let light = |id: u32, colour: &str| format!(r#"{{ "id": {id}, "colour": {colour}, "range": 10, "at": [{id}, 2, 0] }}"#);
+        let file = |placed: &[String], lights: &[String]| {
+            format!(r#"{{ "format": "bf_play map", "level": "flat", "placed": [{}], "lights": [{}] }}"#, placed.join(", "), lights.join(", "))
+        };
+        let ids = |map: &MapFile| map.placed.iter().map(|p| (p.id, matches!(p.thing, FileThing::Light(_)))).collect::<Vec<_>>();
+        let kept_ids = |map: &MapFile| map.kept.lights.iter().filter_map(|v| v.get("id").and_then(Value::as_u32)).collect::<Vec<_>>();
+        // a placed thing and a light both numbered 2: the light made as 3, saved as 3, read back as it is
+        let (map, problems) = MapFile::from_json(&file(&[thing(2)], &[light(2, "[1, 0.5, 0.25]")])).expect("read");
+        assert_eq!(problems, ["light 2: its number is used twice (numbered 3)"]);
+        assert_eq!(ids(&map), [(2, false), (3, true)]);
+        let saved = map.to_json();
+        let top = json::parse(&saved).expect("JSON");
+        let saved_ids = top.get("lights").and_then(Value::items).map(|l| l.iter().filter_map(|v| v.get("id").and_then(Value::as_u32)).collect::<Vec<_>>());
+        assert_eq!(saved_ids, Some(vec![3]), "{saved}");
+        let (back, again) = MapFile::from_json(&saved).expect("read back");
+        assert!(again.is_empty(), "{again:?}");
+        assert_eq!(back.placed, map.placed);
+        let (mut placements, mut tools) = (Placements::default(), Tools::default());
+        assert!(keep_numbers(&mut back.clone(), &mut placements, &mut tools).is_empty());
+        assert_eq!(placements.reserve(), Some(4));
+        // after the file's highest (a kept light's 9, its colour past 1), one by one: a second light 2 too;
+        // a light that isn't read whose number a placed thing has is kept under its new number
+        let (map, problems) = MapFile::from_json(&file(&[thing(2), thing(5)], &[light(9, "[2, 0, 0]"), light(2, "[1, 1, 1]"), light(2, "[0, 0, 1]"),
+                                                                                  light(5, "[3, 0, 0]")])).expect("read");
+        assert_eq!(ids(&map), [(2, false), (5, false), (10, true), (11, true)]);
+        assert_eq!(kept_ids(&map), [9, 12]);
+        assert_eq!(problems.len(), 5, "{problems:?}");
+        for (p, says) in problems.iter().zip(["light 9: its colour", "light 2: its number is used twice (numbered 10)",
+                                              "light 2: its number is used twice (numbered 11)", "light 5: its number is used twice (numbered 12)",
+                                              "light 12: its colour"]) {
+            assert!(p.starts_with(says), "{says}: {problems:?}");
+        }
+        let (back, again) = MapFile::from_json(&map.to_json()).expect("read back");
+        assert_eq!((ids(&back), kept_ids(&back), again.len()), (ids(&map), vec![9, 12], 2));
+        // no number left: skipped and kept as it is
+        let (map, problems) = MapFile::from_json(&file(&[thing(MAX_ID)], &[light(MAX_ID, "[1, 1, 1]")])).expect("read");
+        assert_eq!(problems, [format!("light {MAX_ID}: its number is used twice, and no other is left (skipped)")]);
+        assert_eq!((ids(&map), kept_ids(&map)), (vec![(MAX_ID, false)], vec![MAX_ID]));
     }
 
     /// A name is kept without control characters, MAX_NAME characters at most (#188's review: one with

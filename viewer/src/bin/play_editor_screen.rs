@@ -279,8 +279,9 @@ const ENTRY_PAD: f32 = 8.0;
 /// with nine, 7; the demo's: 4 until #189, whose entry made the bar at 640 px 16 px too wide at 4).
 const MIN_ENTRY_PAD: f32 = 3.0;
 /// The room the toolbar's middle keeps (px) before the switches are left off the bar (#618, #192):
-/// the placed-things summary "0 placed: 0 scenery, 0 objects, 0 NPCs" is 250 px in BODY12, and the
-/// tip of an entry wants about as much (the demo's).
+/// the placed-things summary "0 placed: 0 scenery, 0 objects, 0 NPCs" was 250 px in BODY12 (it leaves
+/// the kinds with none out since #189, `placed_words`), and the tip of an entry wants about as much
+/// (the demo's).
 const MIDDLE_MIN: f32 = 260.0;
 /// The bright line under the toolbar (px): the frame's footer bar h_f6eb1bbb drawn thin (the demo's).
 pub(super) const LINE_H: f32 = 4.0;
@@ -988,6 +989,18 @@ fn fit(text: &str, record: &Record, width: f32) -> String {
         return text.to_string();
     }
     cut(text, record, width)
+}
+
+/// What's placed on the map, for the toolbar's middle `width` px wide: the summary (play_editor.rs
+/// `Placements::summary`), or where it doesn't fit, its counts alone (#189's review: "12 placed: 4
+/// scenery, 3 objects, 2 NPCs, 3 lights" is 314 px, and the middle 300 at 1280 x 720 with every entry on
+/// the bar); `fit` cuts what still doesn't short.
+fn placed_words(placements: &super::editor::Placements, width: f32) -> String {
+    let all = placements.summary();
+    if fonts::BODY12.measure(&all) <= width {
+        return all;
+    }
+    placements.counts()
 }
 
 /// `text` and "..." in `width` px: as much of it as fits before them.
@@ -2136,7 +2149,7 @@ fn screen_view(mut commands: Commands, time: Res<Time>, tools: Res<Tools>, edito
     let (s, x, across, colour) = match tip {
         Some((Entry::Tool(_), s)) => (s, m.min.x, Across::Left, rgba(BRIGHT)),
         Some((_, s)) => (s, m.max.x, Across::Right, rgba(BRIGHT)),
-        None => (placements.summary(), m.max.x, Across::Right, rgba(GREY)),
+        None => (placed_words(&placements, m.width()), m.max.x, Across::Right, rgba(GREY)),
     };
     write(&mut ui.texts, n.middle, &fit(&s, &fonts::BODY12, m.width()), x, (TOOLBAR_H - ROW_H) * 0.5, colour, across);
     // the browser
@@ -2495,6 +2508,24 @@ mod tests {
             assert!(fonts::BODY12.measure(&tip) <= l.middle.width(), "{tip:?}: {} px in {} px", fonts::BODY12.measure(&tip), l.middle.width());
             assert_eq!(fit(&tip, &fonts::BODY12, l.middle.width()), tip);
         }
+    }
+
+    /// What's placed fits the toolbar's middle at 1280 x 720 with every entry on the bar (#189's review:
+    /// twelve things, three of them lights, were cut short before the lights' count): the summary where
+    /// it fits, else its counts alone.
+    #[test]
+    fn what_is_placed_fits_at_1280() {
+        let width = layout(Vec2::new(1280.0, 720.0), Shown::Nothing, &[]).middle.width();
+        let few = super::super::editor::placed_of(0, 2, 1, 2);
+        assert_eq!(placed_words(&few, width), "5 placed: 2 objects, 1 NPC, 2 lights");
+        let many = super::super::editor::placed_of(4, 3, 2, 3);
+        assert!(fonts::BODY12.measure(&many.summary()) > width, "{} px", fonts::BODY12.measure(&many.summary()));
+        let words = placed_words(&many, width);
+        assert_eq!(words, "4 scenery, 3 objects, 2 NPCs, 3 lights");
+        assert_eq!(fit(&words, &fonts::BODY12, width), words);
+        // (twelve of each still fits)
+        let most = super::super::editor::placed_of(12, 12, 12, 12);
+        assert_eq!(fit(&placed_words(&most, width), &fonts::BODY12, width), most.counts());
     }
 
     /// The toolbar's entries sit side by side from the margin (the tools) and against the right margin

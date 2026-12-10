@@ -99,7 +99,9 @@ tools' panels at the right are as before: the screen is edit mode's.
   Level, Gallery, Select, Ground, Lights), then Invincible (F6, #618: "Invincibility" below), Freeze (F7, #192: "The freeze"
   below), Play (F5) and Help at the right. A
   click opens a tool as its key does, the open one is lit. Between the tools and Invincible: what's
-  placed on the map ("1 placed: 0 scenery, 1 object, 0 NPCs", `Placements::summary`), in sight with or
+  placed on the map ("3 placed: 1 object, 2 lights", `Placements::summary`: the lights counted among the placed
+  things and the kinds with none left out since #189; where that doesn't fit, its counts alone, "4 scenery, 3
+  objects, 2 NPCs, 3 lights", `placed_words`), in sight with or
   without the help; with the pointer over an entry, its key and what it's for in that place instead (a
   tool's after the tools, the right group's against it), so the tip never covers the browser.
   The two switches are left off the bar where the middle would have under 260 px with them (`MIDDLE_MIN`), Freeze
@@ -1090,7 +1092,8 @@ editor, so the keys, the look and the steps are the demo's.
   A dead NPC is deleted and copied (as a live one) but not moved; an undone deletion is a new thing, not the
   one deleted (above). The liquid pools (#186) are the ground tool's, picked and changed there ("Pools" below):
   the selection can't select or move them yet (#641). A placed light (#189) is picked by its bulb and edited as
-  a placed breakable ("Lights", below).
+  a placed breakable hung in the air is, but moved across it keeps its height over the ground under it
+  (`Class::Light`, "Lights", below).
 * **Its keys** are edit mode's (in play V is the skill's, and the selection lets go of everything): Ctrl+Z,
   Ctrl+Y and Ctrl+V with the selection open or no tool open, the rest with it open (the controls above). While
   it's open the arrows and Page Up / Down are the thing's, not the list's (`ToolList::own_keys`); with Ctrl
@@ -1391,7 +1394,9 @@ names, the pictures and the markers are the demo's; how a light lights is the le
 ([levels/point-lights.md](levels/point-lights.md)).
 
 * **Its list**: the levels' lamp colours (`PALETTE`, 25 rows under "the levels' lamp colours"): the colours of the
-  levels' point lamps that light something (the 2,217 point light-objects with a pair bit, their `h_f08eb2f3`),
+  levels' own point lamps that light something (the 1,844 point light-objects the levels place by themselves
+  with a pair bit, their `h_f08eb2f3`; not the 373 hung on effect objects, whose colour, 1 1 1, and range, 10 m,
+  on every one are placeholders their effect's light-effect sets, bf/level.rs `EFFECT_LIGHT`, #258),
   grouped where they're within 4/255 a channel, the most placed of each hue (white and grey, yellow, orange and
   red, violet, blue and cyan, green), each with the range most of its group's lamps have. A row's detail is its
   range and how many lamps have its colour ("15 m, 85 lamps"); its search words its hex and the levels most of
@@ -1401,11 +1406,12 @@ names, the pictures and the markers are the demo's; how a light lights is the le
   list's small one a disc of its hue. A row picked is the next light's colour and range, at intensity 1.
 * **Its buttons**: Undo and Redo (the selection's history: a light placed is a step; Ctrl+Z, Ctrl+Y and
   Ctrl+Shift+Z work with the tool open), Intensity - / + (0.1 a step, 0.1 to 2), Range - / + (the wheel over the
-  world: 2, 3, 4 ... 10, 12, 15, 20 ... 40, 50, 60, 80 m, the values most of the levels' lamps have; a value
-  between two steps to the next), Lower / Higher (Shift + the wheel: 0.25 m a step, 0 to 20 m over the ground;
-  2.5 m at first). Its note: the next light ("#d86d2d, 15 m, 2.50 m up"; "x1.5" after the hex for an intensity
-  that isn't 1), where a click places it (the pointer, else the crosshair), and how many lights the map has of
-  its 128.
+  world: 2, 3, 4 ... 10, 12, 15, 20 ... 40, 50, 60, 80 m, the values most of the same 1,844 lamps have, 428 of
+  them 10 m, 406 8 m, 185 15 m, 136 7 m, 133 20 m, 118 6 m; a value between two steps to the next), Lower /
+  Higher (Shift + the wheel: 0.25 m a step, 0 to 20 m over the ground; 2.5 m at first). Its note: the next light
+  ("#d86d2d, 15 m, 2.50 m up"; "x1.5" after the hex for an intensity that isn't 1, and "(held to 1)" after that
+  where a channel of its colour x its intensity passes 1: "A light", below), where a click places it (the
+  pointer, else the crosshair), and how many lights the map has of its 128.
 * **A click** in the world places the next light its height over where the pointer meets the ground (as the
   object tool's click finds the ground: play_testtools.rs `ground_point`). Its see-through copy follows the
   pointer: its bulb at 60 % and its light, lighting what it would, with a yellow line down to the ground under
@@ -1413,7 +1419,9 @@ names, the pictures and the markers are the demo's; how a light lights is the le
   higher than its range).
 * **A light** is a point light where it's put (level_scene.rs `lamp_light`, the effects' lamps' since #272), its
   colour x its intensity held to 0-1 a channel (`Lamp::lit`: the game's lamp pass hands a lamp's colour on so,
-  FUN_0009cc60 through FUN_000a4d80). The demo's lighting module (src/lighting.wgsl `point_light`) lights a
+  FUN_0009cc60 through FUN_000a4d80). So an intensity over 1 brightens a light only until a channel reaches 1:
+  white, at 1 already, is no brighter at x2, and a colour's brightest channel stops at 1 while the others go on,
+  so it pales (the orange #d86d2d at x2 is #ffda5a). The demo's lighting module (src/lighting.wgsl `point_light`) lights a
   surface by it as lamps.wgsl lights a level's object by the level's lamps: colour x (1 - (d / range)^2) x N.L,
   nothing past the range, no shadow, no specular. That is its falloff: the falloff kind a light-object carries
   (3 or 4 on nearly all) is read by none of the game's lamp code (FUN_0009f0b0, code-map effects-ale.md), so a
@@ -1430,14 +1438,20 @@ names, the pictures and the markers are the demo's; how a light lights is the le
 * **Its marker** (`Bulb`): a ball of 0.2 m in its hue, unlit, casting no shadow, shown in edit mode only (the
   game's lights have no model; play hides it). The selection picks a light by it (#187: outlined white under the
   pointer, its box when selected) and moves, nudges, drops (End: onto the floor under it), turns, copies,
-  pastes, duplicates, deletes, undoes and redoes it as any placed thing; it keeps its height over the ground as
-  it's moved across (`Class::Hung`, a placed breakable's way). Its row in the selection's list: "1: Light
-  #d86d2d, 15 m" with its colour's picture. A turn is kept (and saved) but a point light doesn't show it.
+  pastes, duplicates, deletes, undoes and redoes it as any placed thing. Moved across (a drag, the arrows, a
+  move to a place, a paste at the pointer, a copy beside it) it keeps its height over the ground under it, the
+  height the tool placed it at (`Class::Light`; #189's review: it kept its height in the world, so taken onto
+  an 8 m hill it went 5.5 m into it, and off it hung 10.5 m up); up and down (Shift + a drag, Page Up / Down,
+  Shift + the wheel) it changes that height, never under the ground. The ground sculpted under it leaves it
+  where it is (it hangs; one put at the ground, the tool's 0 m, rides it as the placed things on the ground
+  do). Its row in the selection's list: "1: Light #d86d2d, 15 m" with its colour's picture.
+  A turn is kept (and saved) but a point light doesn't show it.
 * **How many**: 128 a map (`MAX_LIGHTS`, the demo's). Bevy's clustered forward lighting takes every light
   where the GPU has storage buffers (DX12, Vulkan, Metal: the demo's), each costing the pixels within its
-  reach; on WebGL2, which has none, a view keeps 204 point and spot lights in all (bevy_pbr 0.16
-  `MAX_UNIFORM_BUFFER_CLUSTERABLE_OBJECTS`, cluster/assign.rs), the effects' lamps among them, those in view and
-  nearest first, the rest dropped with one warning. Past 128 the tool places none, saying so ("Can't place a
+  reach; on WebGL2, which has none, the views keep 204 point and spot lights in all (bevy_pbr 0.16
+  `MAX_UNIFORM_BUFFER_CLUSTERABLE_OBJECTS`, cluster/assign.rs `assign_objects_to_clusters`): every light, the
+  effects' lamps among them, sorted by its kind (point lights first) and its entity, not by how near it is, and
+  the first 204 a view's frustum touches kept, the rest dropped with one warning. Past 128 the tool places none, saying so ("Can't place a
   light: the map has 128, the most it takes"); a paste or a duplicate is refused the same way (play_editor_select.rs
   `paste`), and a map file's lights past the first 128 are skipped and kept. 128 lights of 15 m 5 m apart over
   the flat floor (each spot of it within reach of about 28) cost nothing measurable on this machine: a frame
@@ -1445,7 +1459,10 @@ names, the pictures and the markers are the demo's; how a light lights is the le
 * **Saved** with the map (#188's file): its `lights` section ("The file", below), each light's number, colour,
   intensity, range, place, turn and whether it hangs. Numbered as the placed things are (one number is a thing's
   or a light's). The file's version stays 1: a demo from before #189 keeps the section as a member it doesn't
-  know and writes it back.
+  know and writes it back. Such a demo counts none of the lights' numbers, so a thing it places can take one: a
+  light whose number another entry of the file has is numbered after the file's highest as it loads ("light 2:
+  its number is used twice (numbered 3)", #189's review: skipped, it went at the next save) and saved under
+  its new number; with none left (a thing numbered `MAX_ID`) it's skipped and kept.
 * **Not done**: a placed light's values can't be changed once it's placed (delete it and place another, or
   copy its colour from its row); no shadow (the level's lamps cast none either); a level's terrain isn't lit
   (#181); the light's falloff over a lit surface reads weaker than the console's, as every lamp's (the
@@ -1656,7 +1673,7 @@ loaded and saved again is the same file to the byte, but for its name.
 | `sky`, `music` | the picks, as `BF_TEST_SKY` and `BF_TEST_MUSIC` name them. None: the map's own |
 | `squad` | `types`: the four slots' character types (null: empty), `guns`: the guns given them (null: the type's own), in the roster's order (Brutus, Flint, Hawk, Tex's places) |
 | `placed` | the placed things: `id` (the thing's number, from 1), `kind`, what it is (below), then `at` (an object's lowest point, a piece's origin, an NPC's feet), `yaw` and `air` (put in the air: it falls, or hangs where it was put) |
-| `lights` | the lights (#189, "Lights" above): `id` (numbered as the placed things are: a number is one thing's or one light's), `colour` (red, green, blue, 0 to 1 each), `intensity` (0.1 to 2; none: 1), `range` (m, 2 to 80), then `at` (its middle), `yaw` and `air` (none: true). One the light tool couldn't have made is skipped and kept, as are those past the first 128 |
+| `lights` | the lights (#189, "Lights" above): `id` (numbered as the placed things are: a number is one thing's or one light's; a light whose number another entry has is numbered after the file's highest), `colour` (red, green, blue, 0 to 1 each), `intensity` (0.1 to 2; none: 1), `range` (m, 2 to 80), then `at` (its middle), `yaw` and `air` (none: true). One the light tool couldn't have made is skipped and kept, as are those past the first 128 |
 | `level_objects` | the level's objects changed: `index` (its place in the level's objects, `BF_EDITOR_EDIT`'s `level:<i>`), `type` and `name` (it's loaded only if the level's object there is of that type and name), then `at` and `rotation` (x, y, z, w: its root's pose), or `deleted: true` |
 | `ground` | the editor's ground (none: none): `origin` (x, z: its least corner), `spacing` (m), `cells` (a side), `heights` (`cells + 1` rows of `cells + 1`, the world's heights, each row along x, the rows along z), `paint` (its layers in the order they're drawn: `level` and `material`, the texture's, and `weights`, rows as the heights', 0 to 1) |
 | `pools` | the ground's pools: `level` and `liquid` (the liquid type's level and name), `lo` and `hi` (x, z: its box's corners), `round` (the ellipse in the box), `surface` (its height, the world's) and `depth` (m, to its bed) |
@@ -3085,7 +3102,8 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     the tank grey, frame 62); light 1 selected (its box, the hang line and ring, "1: Light #d86d2d,
     15 m" with its colour's picture in the list, 63), moved 3 m (72: the tank's orange moves with it), deleted (86:
     the tank's orange gone), back (94), pasted and duplicated (126, 132: two more, the tank brighter); saved, the
-    file's `lights` the five, "3 placed, 5 lights"; in play the bulbs hidden and the lights still lighting the
+    file's `lights` the five, "3 placed, 5 lights" (the first round's words; "8 placed, 5 of them lights" since
+    the review's); in play the bulbs hidden and the lights still lighting the
     tank and the leader (175, 200); back in edit the bulbs again (222). The file loaded in a fresh session
     (`BF_TEST_MAP_FILE`, "8 of 8 placed things made", the lights at t 0.00) draws the same picture as the map it
     was saved from: 1,576 pixels of 640,200 differ, all at the NPC, which turns to face the edit camera.
@@ -3117,10 +3135,46 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     eleven tools, the summary, Invincible, Freeze, Play and Help, 8 px a side (`ENTRY_PAD`), each tip whole;
     without the narrower padding Freeze would have given way there (the middle 236 px with it). At 640 x 480
     the eleven tools, Play and Help clear of each other (3 px a side).
-  * `cargo test`: 179 in the library and 1156 in the bin (after the merge; 1134 before it); new: play_editor_lights.rs's
-    `a_lights_colour_and_words`, `the_steps`, `the_palette_and_the_checks`, `a_rows_picture` and
-    play_editor_maps.rs's `lights_are_read_checked_and_kept` (a bad colour, range or intensity, no colour, a
-    number a placed thing has: skipped, reported and kept in the lights' list; the cap; a load keeps the kept
-    lights' numbers); `a_map_round_trips` has a light now. `cargo build --bins`: no errors or warnings.
+  * **The review's round** (the slot-3 build of the branch after the merge, against main's dddb517):
+    * a light moved onto an 8 m hill and off it (`--edit BF_GROUND_LOG=1 BF_TEST_FREECAM=0.1,9,12,30,0,-22
+      BF_EDITOR_GROUND="0.5,brush,set;0.5,height,8;0.5,radius,6;0.5,strength,8;0.5,falloff,0.25;0.6,hold,4,10,1.5"
+      BF_EDITOR_TOOL="2.4,lights;3.0,select" BF_EDITOR_LIGHT="2.5,row,8;2.6,place,14,10"
+      BF_EDITOR_EDIT="3.5,select,placed:1;4.0,move,-10,0;5.0,move,10,0;6.0,moveto,4,10;7.0,duplicate;8.0,select,placed:1;8.2,copy;8.5,paste,14,4"`,
+      150 frames): the hill "+0.00 to +8.00 m", its top at 6.95; light 1 made at [14.00, 1.45, 10.00] (frame 45),
+      moved onto the hill "4.00, 9.45, 10.00" (70: 2.5 m over its top; the first round's build left it at 1.45,
+      5.5 m inside it), back "14.00, 1.45, 10.00" (85), moved to (4, 10) "4.00, 9.45" (100), duplicated beside it
+      as light 2 at [5.00, 9.45, 10.00] (115), copied and pasted at (14, 4) as light 3 at [14.00, 1.45, 4.00]
+      (145); each 2.5 m over the ground under it;
+    * the same light dragged up the hill's side onto its top and back (`BF_EDITOR_EDIT=3.2,select,none
+      BF_EDITOR_DRAG="3.5,0.6192,0.5978,0.381,0.5978,1.5;6.0,0.3619,0.2492,0.6372,0.2492,1.5"`, 135 frames):
+      "Moved ...: 4.01, 9.45, 10.00", then "14.07, 1.45, 10.00"; on the way 2.5 m over the slope (frames 64 and
+      104: "9.84, 2.46, 10.00" and "9.54, 4.26, 10.00"), the selection's line "2.50 m up" all along (before
+      `Things::base` took a light's height from where it is: "-5.50 m up" on the top in mid-drag, its listing's
+      height left at the foot);
+    * a map file whose light has a placed thing's number (a supply crate and a light both numbered 2, written
+      by hand; `BF_TEST_MAP_FILE` with `BF_EDITOR_SAVE="2.0,renumber saved" BF_EDITOR_LOAD="3.0,renumber saved"`,
+      200 frames): "light 2: its number is used twice (numbered 3)" on the console and "Loaded map "renumber": 1
+      problem (on the console)" on the message line (frame 3); the selection's rows "2: Supply crate" and "3:
+      Light #d86d2d, 15 m" (20); saved, "2 placed, 1 of them a light", the file's placed [2] and lights [3];
+      loaded again with no problem, the crate and light 3 made (199);
+    * the toolbar at 1280 x 720 in the recipe above: "5 placed: 1 object, 1 NPC, 3 lights" (frame 20), "8 placed:
+      1 scenery, 1 object, 1 NPC, 5 lights" (229), whole, beside Invincible, Freeze, Play and Help;
+    * the tool's note with white at x1.5: "#ffffff x1.5 (held to 1), 7 m, 2.50 m up" on one line; the orange
+      at x1.1 (0.85 x 1.1 under 1) "#d86d2d x1.1, 15 m, 2.50 m up";
+    * regressions against main's dddb517: the sdm_e34 play and the sdm_m07 session identical to the pixel; the
+      editor's recipe without the lights and the tank, 230 frames: 185 differ, all at y under 262 px (the
+      toolbar: the Lights entry and the summary's words, "Nothing placed" for "0 placed: 0 scenery, 0 objects,
+      0 NPCs" and "2 placed: 1 object, 1 NPC" for "2 placed: 0 scenery, 1 object, 1 NPC"; the help's "I lights"
+      line), its 45 frames in play identical.
+  * `cargo test`: 179 in the library and 1160 in the bin (after the review's round; 1156 after the merge, 1134
+    before it); new: play_editor_lights.rs's `a_lights_colour_and_words` (with `held`), `the_steps`,
+    `the_palette_and_the_checks`, `a_rows_picture`, `the_notes_next_light_keeps_to_a_line`;
+    play_editor_maps.rs's `lights_are_read_checked_and_kept` (a bad colour, range or intensity, no colour:
+    skipped, reported and kept in the lights' list; a number a placed thing has: numbered anew; the cap; a load
+    keeps the kept lights' numbers) and `a_light_whose_number_is_taken_is_numbered_anew` (a placed thing and a
+    light both 2: the light made and saved as 3; numbered past kept entries; none left at `MAX_ID`: skipped and
+    kept); play_editor.rs's `the_summary_counts_the_lights_and_leaves_out_what_isnt_there`;
+    play_editor_screen.rs's `what_is_placed_fits_at_1280`. `a_map_round_trips` has a light now. `cargo build
+    --bins`: no errors or warnings.
 * **Not done** (#189): a placed light's values can't be edited after it's placed; the wheel's steps were
   checked through the buttons that share them, not with a wheel.

@@ -110,8 +110,10 @@
 //!  - **What can't be edited yet** (`Things::locked`): a level object that has broken; it's selected
 //!    and looked at, and an edit says why it does nothing. A dead NPC is deleted and copied (as a live
 //!    one) but not moved. A placed light (#189, play_editor_lights.rs) is picked by its bulb and edited
-//!    as a placed breakable is (`Class::Hung`); a paste past the lights a map takes is refused. The
-//!    ground tool's pools (#186) are its own, not the selection's.
+//!    as a placed breakable hung in the air is, but moved across it keeps its height over the ground under
+//!    it, as the light tool puts it its height over the ground (`Class::Light`, #189's review); a paste
+//!    past the lights a map takes is refused. The ground tool's pools (#186) are its own, not the
+//!    selection's.
 //!
 //! Test hooks (play_testtools.rs `read_hooks`, timed on the controlled character's clock; edit mode
 //! only, each as its key or button does): BF_EDITOR_EDIT=<s>,<edit>[,<values>][;...] (`Op::read`):
@@ -449,6 +451,14 @@ enum Class {
     Loose,
     /// a placed breakable (its box isn't the arena's): on the floor under it, or hanging where it's put
     Hung,
+    /// a placed light (#189, play_editor_lights.rs): it hangs where it's put, as a breakable in the air
+    /// does, but moved across (a drag, a step, a move to a place, a copy beside it) it keeps its height
+    /// over the ground under it, as the light tool puts it its height over the ground (#189's review: a
+    /// light taken onto an 8 m hill went into it, one taken off it hung 10 m up); up and down it moves
+    /// as a hung thing does, not under the ground. The ground sculpted under it leaves it where it is
+    /// (it hangs: `reseat`); one put at the ground (AIR_MIN_HEIGHT or less up, the tool's 0 m) rides it
+    /// as a placed thing on the ground does
+    Light,
     /// what has its collision in the arena (a level object; a placed piece of scenery, turret or
     /// stand): it keeps its height over the floor under it, which is never its own (its faces are left
     /// out, a turret's stand's with them: `Arena::floor_below_except`, `Things::own`)
@@ -456,13 +466,14 @@ enum Class {
 }
 
 /// How placed thing `thing` keeps to the ground (`Class`): an NPC; a pickup, a gun or a grenade
-/// loose; a breakable or a light (#189) hung; a piece of scenery, a turret or a stand solid. A copy's
-/// too (Ctrl+D seats one so).
+/// loose; a breakable hung; a light (#189) a light; a piece of scenery, a turret or a stand solid. A
+/// copy's too (Ctrl+D seats one so).
 fn class_of(thing: &Thing) -> Class {
     match thing {
         Thing::Npc { .. } => Class::Npc,
         Thing::Object { kind: Kind::Pickup(_) | Kind::Weapon(_) | Kind::Grenade(_), .. } => Class::Loose,
-        Thing::Object { kind: Kind::Breakable(_), .. } | Thing::Light(_) => Class::Hung,
+        Thing::Object { kind: Kind::Breakable(_), .. } => Class::Hung,
+        Thing::Light(_) => Class::Light,
         _ => Class::Solid,
     }
 }
@@ -1198,7 +1209,9 @@ impl Things<'_, '_> {
     /// The height the floor under it is looked for from: a placed object's or piece's lowest point
     /// (its listing's place, moved with it); a level object's (but a pickup's or a gun's) the foot of
     /// its drawn box at `pose` (`Things::foot`; its origin if it has none drawn); else its origin (an
-    /// NPC's feet, a loose object's, which lies low).
+    /// NPC's feet, a loose object's, which lies low; a light's middle at `pose`, its lowest point, not
+    /// its listing's, which a drag moves only as it ends: #189's review, its selection's "m up" off
+    /// by what the drag had climbed).
     fn base(&self, key: Key, pose: &Transform) -> f32 {
         match (self.class(key), key) {
             (Class::Hung | Class::Solid, Key::Placed(id)) => self.listing(id).map_or(pose.translation.y, |p| p.at.y),
@@ -1214,9 +1227,10 @@ impl Things<'_, '_> {
     }
 
     /// The least its origin goes over the ground (m): a placed object's or piece's lift over its
-    /// lowest point (its listing's place); 0 for an NPC (its feet) and a loose object (it's seated on
-    /// the ground as it's put down, `PutDown`); none for a level object, which goes into the floor if
-    /// it's moved down so (End stands it on the floor again: `Op::Drop`).
+    /// lowest point (its listing's place); 0 for an NPC (its feet), a loose object (it's seated on
+    /// the ground as it's put down, `PutDown`) and a light (its middle is its lowest point); none for a
+    /// level object, which goes into the floor if it's moved down so (End stands it on the floor again:
+    /// `Op::Drop`).
     fn rest(&self, key: Key, pose: &Transform) -> Option<f32> {
         match (self.class(key), key) {
             (Class::Hung | Class::Solid, Key::Placed(id)) => Some(self.listing(id).map_or(0.0, |p| (pose.translation.y - p.at.y).max(0.0))),
@@ -1265,7 +1279,7 @@ impl Things<'_, '_> {
     /// object keeps its height over the floor under it.
     fn in_air(&self, key: Key) -> bool {
         match (self.class(key), key) {
-            (Class::Hung | Class::Solid, Key::Placed(id)) => self.listing(id).is_some_and(|p| p.air),
+            (Class::Hung | Class::Solid | Class::Light, Key::Placed(id)) => self.listing(id).is_some_and(|p| p.air),
             _ => false,
         }
     }
@@ -1429,7 +1443,7 @@ impl Things<'_, '_> {
                     }
                 }
             }
-            Class::Npc => {}
+            Class::Npc | Class::Light => {}
         }
         if let Some(p) = self.listing(id) {
             let (at, yaw) = (p.at + to.translation - was.translation, wrap_angle(p.yaw + yaw_of(&to) - yaw_of(&was)));
@@ -1449,7 +1463,7 @@ impl Things<'_, '_> {
         match self.class(key) {
             Class::Npc => (p.at, p.yaw, p.air) = (t, yaw_of(&pose), false),
             Class::Loose => (p.at, p.air) = (Vec3::new(t.x, self.ground(key, t.x, t.z, t.y), t.z), false),
-            Class::Hung | Class::Solid => {}
+            Class::Hung | Class::Solid | Class::Light => {}
         }
         Some(p)
     }
@@ -2117,9 +2131,10 @@ fn edit(op: Op, k: Key, sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
     let (base, over, rest) = (things.base(k, &from), things.over(k, &from), things.rest(k, &from));
     let t = from.translation;
     let npc = things.class(k) == Class::Npc;
+    let light = things.class(k) == Class::Light;
     // where a move by `by` puts it: across, on the grid, at its height over the ground if it isn't in
-    // the air (an NPC always on the floor); up or down, on the grid too and not under its least
-    // height over the ground, in the air once over that (a placed one)
+    // the air or is a light (an NPC always on the floor); up or down, on the grid too and not under its
+    // least height over the ground, in the air once over that (a placed one)
     let moved = |things: &Things, by: Vec3| -> (Transform, bool) {
         let mut to = from;
         to.translation += by;
@@ -2133,7 +2148,7 @@ fn edit(op: Op, k: Key, sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
             return (to, false);
         }
         if by.y == 0.0 {
-            if !air {
+            if !air || light {
                 to.translation.y = ground + over;
             }
             return (to, air);
@@ -2220,8 +2235,12 @@ fn edit(op: Op, k: Key, sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
             // object's copy is a placed breakable or a loose object, which the original's top holds)
             let yaw = cx.view_yaw();
             let mut at = at + axis(Vec3::new(yaw.cos(), 0.0, -yaw.sin())) * DUPLICATE_OFFSET.max(snap.grid());
+            let class = class_of(&clip.thing);
             if !clip.air {
-                at.y = ground_of(class_of(&clip.thing), &[], at.x, at.z, at.y);
+                at.y = ground_of(class, &[], at.x, at.z, at.y);
+            } else if class == Class::Light {
+                // (a light's copy its height over the ground beside it, #189's review)
+                at.y = ground_of(class, &[], at.x, at.z, at.y) + clip.height;
             }
             match paste(sel, things, cx.tools, &clip, at, "duplicate", &name) {
                 Ok(()) => cx.say(format!("Duplicated {name}")),
@@ -2416,15 +2435,16 @@ fn plane_hit(origin: Vec3, dir: Vec3, at: Vec3, normal: Vec3) -> Option<Vec3> {
 }
 
 /// Where a drag has the thing now: across, by where the pointer's ray meets the level plane through
-/// the grabbed point (its origin on the grid; at its height over the ground if it wasn't in the air,
-/// an NPC on the floor; the floor looked for from where it was last frame, so it follows a slope or a
-/// ramp up a step at a time and goes down off a ledge, as a character walks); up and down, by where
-/// it meets the upright plane through it (on the grid, not under its least height over the ground).
-/// Where the ray misses the plane, where it last was.
+/// the grabbed point (its origin on the grid; at its height over the ground if it wasn't in the air or
+/// is a light, `Class::Light`, an NPC on the floor; the floor looked for from where it was last frame,
+/// so it follows a slope or a ramp up a step at a time and goes down off a ledge, as a character
+/// walks); up and down, by where it meets the upright plane through it (on the grid, not under its
+/// least height over the ground). Where the ray misses the plane, where it last was.
 fn dragged(d: &Drag, origin: Vec3, dir: Vec3, snap: Snap, things: &Things) -> Transform {
     let mut to = d.from;
     let t = d.from.translation;
     let npc = things.class(d.key) == Class::Npc;
+    let light = things.class(d.key) == Class::Light;
     if d.vertical {
         let normal = Vec3::new(dir.x, 0.0, dir.z).normalize_or(Vec3::Z);
         let Some(p) = plane_hit(origin, dir, d.grab, normal) else { return d.now };
@@ -2436,7 +2456,7 @@ fn dragged(d: &Drag, origin: Vec3, dir: Vec3, snap: Snap, things: &Things) -> Tr
     let Some(p) = plane_hit(origin, dir, d.grab, Vec3::Y) else { return d.now };
     let (x, z) = (on_grid(t.x + p.x - d.grab.x, snap.grid()), on_grid(t.z + p.z - d.grab.z, snap.grid()));
     to.translation = Vec3::new(x, t.y, z);
-    if npc || !d.air {
+    if npc || !d.air || light {
         let base = d.base + d.now.translation.y - t.y;
         to.translation.y = things.ground(d.key, x, z, base) + if npc { 0.0 } else { d.over };
     }

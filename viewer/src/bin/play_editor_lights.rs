@@ -6,8 +6,8 @@
 //!
 //!  - **The tool** (`KEY`, I; play_editor.rs `TOOLS`, the toolbar's last tool; edit mode's only, as the
 //!    selection and the ground are: in play I is the objectives screen's and the Squad Command menu's).
-//!    Its list: the levels' lamp colours (`PALETTE`: the most placed colours of the levels' point lamps,
-//!    each with the range most of its lamps have) and, on a level, that level's own lamps by their colour
+//!    Its list: the levels' lamp colours (`PALETTE`: the most placed colours of the levels' own point
+//!    lamps, each with the range most of its lamps have) and, on a level, that level's own lamps by their colour
 //!    and range (`level_rows`), each with a picture of its light (`swatch`). A row picked is the next
 //!    light's colour and range, at intensity 1. Its buttons: undo and redo (the selection's history: a
 //!    light placed is a step), the intensity, the range and the height a step down and up; the wheel over
@@ -19,7 +19,9 @@
 //!  - **A light** (`Lamp`, play_editor.rs `Thing::Light`: its colour, intensity and range) is a bevy
 //!    point light (level_scene.rs `lamp_light`, the effects' lamps' since #272) where it's put. Its colour
 //!    is its colour x its intensity, each channel held to 0-1 (`Lamp::lit`: the game holds a lamp's colour
-//!    so in its lamp pass, FUN_0009cc60 through FUN_000a4d80). src/lighting.wgsl lights a surface by it as
+//!    so in its lamp pass, FUN_0009cc60 through FUN_000a4d80), so an intensity over 1 brightens it only
+//!    until a channel reaches 1 (white not at all; a colour pales) and the tool's note says so ("(held to
+//!    1)", `Lamp::held`). src/lighting.wgsl lights a surface by it as
 //!    lamps.wgsl lights a level's object by the level's lamps: colour x (1 - (d / range)^2) x N.L, nothing
 //!    past the range, no shadow, no specular. That is the falloff (`lamp_attenuation`): the falloff kind a
 //!    level's light-object carries (3 or 4 on nearly every one) is read by none of the game's lamp code
@@ -32,15 +34,17 @@
 //!  - **Its marker** (`Bulb`): a small ball in the light's hue, unlit, in edit mode only (the game's
 //!    lights have no model). The selection picks a light by it (play_editor_select.rs, #187), outlines
 //!    it, and moves, copies, pastes, deletes and undoes it as any placed thing; a light keeps its height
-//!    over the ground as it's moved across (`Class::Hung`, a placed breakable's way). A turn turns it,
-//!    which a point light doesn't show.
+//!    over the ground under it as it's moved across, the tool's height, and the ground sculpted under it
+//!    leaves it where it is (`Class::Light`, #189's review). A turn turns it, which a point light doesn't
+//!    show.
 //!  - **How many** (MAX_LIGHTS, 128, the demo's): bevy's clustered forward lights take every light where
 //!    the GPU has storage buffers (DX12, Vulkan, Metal: the demo's), each one costing the pixels in its
-//!    reach; without them (WebGL2) a view keeps 204 lights in all (bevy_pbr 0.16
-//!    MAX_UNIFORM_BUFFER_CLUSTERABLE_OBJECTS, cluster/assign.rs: the effects' lamps among them, the
-//!    nearest-sorted first, the rest dropped with one warning). Past MAX_LIGHTS the tool places none,
-//!    saying so; nor does a paste (play_editor_select.rs `paste`, `refusal`), and a map file's light past it
-//!    is skipped and kept (play_editor_maps.rs).
+//!    reach; without them (WebGL2) the views keep 204 lights in all (bevy_pbr 0.16
+//!    MAX_UNIFORM_BUFFER_CLUSTERABLE_OBJECTS, cluster/assign.rs `assign_objects_to_clusters`: every light,
+//!    the effects' lamps among them, sorted by its kind (point lights first) and its entity, not by how
+//!    near it is, and the first 204 that a view's frustum touches kept; the rest dropped, with one
+//!    warning). Past MAX_LIGHTS the tool places none, saying so; nor does a paste (play_editor_select.rs
+//!    `paste`, `refusal`), and a map file's light past it is skipped and kept (play_editor_maps.rs).
 //!  - **Saved** with the map (play_editor_maps.rs, #188's file): a section of its own, `lights`, each
 //!    light's number (the placed things' numbering), colour, intensity, range, place, turn and whether it
 //!    hangs; the file's version stays 1 (an older demo keeps the section as it is and writes it back).
@@ -77,16 +81,19 @@ use super::thumbs::{picture_image, Thumb, BACKGROUND, SMALL_PX, THUMB_PX};
 /// STAND, so the tool is edit mode's only, as the selection's V and the ground's B are.
 pub(super) const KEY: KeyCode = KeyCode::KeyI;
 /// The most lights a map has (the demo's: see the module's notes). Where the GPU has storage buffers
-/// bevy lights them all; where it hasn't, it keeps 204 lights a view, the effects' lamps among them.
+/// bevy lights them all; where it hasn't, it keeps 204 lights in all, the effects' lamps among them, in
+/// its own order (by kind and entity, those in view), not the nearest.
 pub(super) const MAX_LIGHTS: usize = 128;
 /// The intensity's least and most (a factor on the light's colour), and the buttons' step. The demo's:
 /// a level's lamp has no intensity, its colour is its brightness (`Lamp::lit` holds the product to 1).
 const INTENSITIES: (f32, f32) = (0.1, 2.0);
 const INTENSITY_STEP: f32 = 0.1;
-/// The ranges the Range buttons and the wheel step through (m): from the levels' point lamps' least,
-/// 2 m, to their most, 80 m, on the values most of them have (the 2,217 point light-objects in a pair,
-/// decompiled/xml levels-*.xml `range`: 801 of them 10 m, 406 8 m, 185 15 m, 136 7 m, 133 20 m, 118
-/// 6 m ...). A range between two (a level lamp's 11 m) steps to the next.
+/// The ranges the Range buttons and the wheel step through (m): from the levels' own point lamps'
+/// least, 2 m, to their most, 80 m, on the values most of them have (the 1,844 point light-objects the
+/// levels place by themselves with a pair bit, decompiled/xml levels-*.xml `range`: 428 of them 10 m,
+/// 406 8 m, 185 15 m, 136 7 m, 133 20 m, 118 6 m, 74 9 m, 68 12 m, 66 30 m ...; the 373 hung on effect
+/// objects, all 10 m, left out as PALETTE leaves them). A range between two (a level lamp's 11 m) steps
+/// to the next.
 const RANGES: [f32; 19] = [2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 12.0, 15.0, 20.0, 25.0, 30.0, 35.0, 40.0, 50.0, 60.0, 80.0];
 /// How high over the ground under the pointer the next light goes at first (m), the Lower / Higher
 /// buttons' (and Shift + the wheel's) step, and the least and most. The demo's: a lamp over a door.
@@ -106,9 +113,11 @@ const RING_LIFT: f32 = 0.03;
 const PALETTE_ROWS: &str = "the levels' lamp colours";
 const LEVEL_ROWS: &str = "lamps of";
 
-/// The levels' lamp colours, the tool's first rows: the colours of the levels' point lamps that light
-/// something (the 2,217 point light-objects with a pair, decompiled/xml levels-*.xml `h_f08eb2f3`),
-/// grouped where they're within 4/255 a channel, the most placed of each hue (white and grey, yellow,
+/// The levels' lamp colours, the tool's first rows: the colours of the levels' own point lamps that
+/// light something (the 1,844 point light-objects the levels place by themselves with a pair bit,
+/// decompiled/xml levels-*.xml `h_f08eb2f3`; not the 373 hung on effect objects, whose colour, 1 1 1,
+/// and range, 10 m, on every one are placeholders their effect's light-effect sets: bf/level.rs
+/// `EFFECT_LIGHT`, #258), grouped where they're within 4/255 a channel, the most placed of each hue (white and grey, yellow,
 /// orange and red, violet, blue and cyan, green), with the range most of each group's lamps have, how
 /// many lamps the group has, and the levels most of them are on (the most first). The names are the
 /// demo's.
@@ -164,13 +173,34 @@ impl Lamp {
         if top <= 0.0 { [1.0; 3] } else { self.colour.map(|c| (c / top).clamp(0.0, 1.0)) }
     }
 
+    /// Whether a channel of its colour x its intensity passes 1, which `lit` holds to 1: past it an
+    /// intensity brightens the light no more in that channel (white at x1.5 lights as white at x1; an
+    /// orange's red stops while its green and blue go on, so it pales). The demo's note of the game's
+    /// clamp (`lit`), #189's review.
+    pub(super) fn held(&self) -> bool {
+        self.colour.iter().any(|&c| c * self.intensity > 1.0 + 1e-4)
+    }
+
     /// "#f0520c x1.5, 9 m": its colour in hex (its 0-1 values x 255), its intensity when it isn't 1, and
     /// its range.
     pub(super) fn words(&self) -> String {
+        self.said(false)
+    }
+
+    /// Its words with "(held to 1)" after its intensity where it's `held` ("#ffffff x1.5 (held to 1),
+    /// 7 m"): the tool's note and its "Next light" line, so an intensity that brightens it no more says
+    /// so. The selection's rows and the log keep `words`.
+    pub(super) fn words_noting_held(&self) -> String {
+        self.said(self.held())
+    }
+
+    /// `words`, with "(held to 1)" after the intensity when `held`.
+    fn said(&self, held: bool) -> String {
         let [r, g, b] = rgb8(self.colour);
         let times = if (self.intensity - 1.0).abs() > 1e-4 { format!(" x{:.1}", self.intensity) } else { String::new() };
+        let note = if held { " (held to 1)" } else { "" };
         let range = if self.range.fract().abs() < 1e-3 { format!("{:.0}", self.range) } else { format!("{:.1}", self.range) };
-        format!("#{r:02x}{g:02x}{b:02x}{times}, {range} m")
+        format!("#{r:02x}{g:02x}{b:02x}{times}{note}, {range} m")
     }
 }
 
@@ -653,7 +683,7 @@ fn light_tool(mut lighter: ResMut<Lighter>, mut tools: ResMut<Tools>, mut seam: 
         list.pick = l.pick.filter(|&i| i < l.rows.len());
         let n = count(&placements);
         let room = if n >= MAX_LIGHTS { format!("{n} lights: the most a map takes") } else { format!("{n} of {MAX_LIGHTS} lights on the map") };
-        let note = format!("{}, {:.2} m up\na click: placed at {}\n{room}", l.next.words(), l.height, aim_word(&tools));
+        let note = format!("{}, {:.2} m up\na click: placed at {}\n{room}", l.next.words_noting_held(), l.height, aim_word(&tools));
         list.show(buttons(&sel).into_iter().map(|b| b.0).collect(), note);
     }
     // (the tool's click is taken)
@@ -697,7 +727,7 @@ fn step_value(now: f32, a: Amount, step: f32, span: (f32, f32)) -> f32 {
 /// the pointer meets the ground; `player`: the clock and, for a hook's place, the height the floor is
 /// looked for under (the stand-in's, at the edit camera); `level`: the map's level (its lamps).
 fn apply(op: Op, l: &mut Lighter, sel: &mut Selection, ground: Option<Vec3>, (player, level): (&Player, Option<&Level>), make: &mut Vec<Make>, say: &mut Say) {
-    let next = |l: &Lighter| format!("Next light: {}, {:.2} m up", l.next.words(), l.height);
+    let next = |l: &Lighter| format!("Next light: {}, {:.2} m up", l.next.words_noting_held(), l.height);
     // (in the air: its middle over the floor under it by more than AIR_MIN_HEIGHT)
     let air = |at: Vec3| at.y - floor_y(at.x, at.z, at.y + AIR_MIN_HEIGHT, world::Body::Character) > AIR_MIN_HEIGHT;
     match op {
@@ -792,8 +822,25 @@ mod tests {
         assert_eq!(l.hue()[0], 1.0);
         assert_eq!(l.words(), "#f0520c x1.5, 9 m");
         assert_eq!(Lamp { intensity: 1.0, range: 12.5, ..l }.words(), "#f0520c, 12.5 m");
+        // (held: a channel past 1; white at once past x1, the orange's red at x1.1, its 0.94 x 1.1)
+        assert!(l.held() && Lamp { intensity: 1.1, ..l }.held() && !Lamp { intensity: 1.0, ..l }.held());
+        assert_eq!(l.words_noting_held(), "#f0520c x1.5 (held to 1), 9 m");
+        let white = palette_lamp(0);
+        assert!(!white.held() && Lamp { intensity: 1.1, ..white }.held() && !Lamp { intensity: 0.5, ..white }.held());
+        assert_eq!(Lamp { intensity: 1.5, ..white }.lit(), white.lit());
+        assert_eq!(white.words_noting_held(), "#ffffff, 7 m");
+        assert_eq!(Lamp { intensity: 2.0, ..white }.words_noting_held(), "#ffffff x2.0 (held to 1), 7 m");
         assert_eq!(Lamp { colour: [0.0; 3], ..l }.hue(), [1.0; 3]);
         assert_eq!(name(&palette_lamp(0)), "Light #ffffff, 7 m");
+    }
+
+    /// The note's first line at its longest (an intensity with "(held to 1)", a range of 12.5 m, the
+    /// most height) keeps to the panel's width, so the note's three lines stay three.
+    #[test]
+    fn the_notes_next_light_keeps_to_a_line() {
+        let l = Lamp { colour: [1.0; 3], intensity: 2.0, range: 12.5 };
+        let first = format!("{}, {:.2} m up", l.words_noting_held(), HEIGHTS.1);
+        assert_eq!(super::super::editor_screen::note_line(&first), first);
     }
 
     /// The range steps through RANGES, a value between two going to the next; the intensity and the
