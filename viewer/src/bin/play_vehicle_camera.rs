@@ -552,8 +552,9 @@ fn slope_of(place: Mat4) -> f32 {
 }
 
 /// The placed objects the ride's wall test leaves out: hummer `v`'s own and what stands inside its hull (`Arena::objects_within`, the
-/// cargo play_driving.rs's body leaves out of its contacts: `CARGO_SLACK`).
-fn own_objects(v: &Vehicle) -> Vec<u32> {
+/// cargo play_driving.rs's body leaves out of its contacts: `CARGO_SLACK`). The AI's rays to the driver pass the same (#558,
+/// play_vehicle_ai.rs `watch`).
+pub(super) fn own_objects(v: &Vehicle) -> Vec<u32> {
     let mut own = vec![v.object as u32];
     if let Some(a) = world::arena() {
         own.extend(a.objects_within(v.place(), v.hull.lo, v.hull.hi, super::driving::CARGO_SLACK, v.object as u32));

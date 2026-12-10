@@ -172,9 +172,13 @@ const HOOK_SLACK: f32 = 1e-3;
 /// when it got in; None while none runs. By who it is and not by "the controlled one": a hand-over's new character, which the Update
 /// chain meets a frame before `control` ends the ride, is not the parked body, so it is neither hidden nor cut off from its
 /// pad for that frame. Read where the body's controls are cut (play_script.rs `blocks_input`, as for a turret), by the camera
-/// (play.rs `follow_camera`), the sight list, the turrets' AI pick (play_turret_ai.rs), the crosshair (play_hud.rs), the item box
-/// (play_itembox.rs, #556), the depth of field (play_dof.rs) and the damage path (`safe_inside`, #649: play.rs `take_hit` and
-/// `Player::lose_health`, play_damage.rs `Hit::on`, play_gas.rs). Set by `enter`, cleared by `leave` and by `leave_map`.
+/// (play.rs `follow_camera`), the sight list (play.rs `sight_list`: since #558 the AI sees the parked body at the driver's seat,
+/// play_vehicle_ai.rs `seat_of`, and takes it for a target there; the attack goals' list of characters has its head and hips there,
+/// play_follow.rs `Lead::of`), the shots', bolts' and missiles' body tests, which pass it
+/// (#558: play.rs's AI shots, play_bolts.rs `units_met`, play_missile.rs), the way out of a hummer's path (play_vehicle_ai.rs
+/// `reacts`), the turrets' AI pick (play_turret_ai.rs), the crosshair (play_hud.rs), the item box (play_itembox.rs, #556), the
+/// depth of field (play_dof.rs) and the damage path (`safe_inside`, #649: play.rs `take_hit` and `Player::lose_health`,
+/// play_damage.rs `Hit::on`, play_gas.rs). Set by `enter`, cleared by `leave` and by `leave_map`.
 static PARKED: Mutex<Option<Who>> = Mutex::new(None);
 
 /// Whether `p` is the body parked in a vehicle (see PARKED).

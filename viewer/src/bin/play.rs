@@ -1435,6 +1435,8 @@ fn main() {
         .add_plugins(vehicle_wreck::plugin)
         // (what a driven hummer runs into and what hurts it, #557: in the ride's schedule too, around the drive)
         .add_plugins(vehicle_impacts::plugin)
+        // (the AI and a driven hummer, #558: in the ride's schedule too, after the impacts)
+        .add_plugins(vehicle_ai::plugin)
         .init_resource::<UsePanel>()
         .init_resource::<AiHits>()
         .init_resource::<GameRandom>()
@@ -1756,6 +1758,8 @@ mod moving;
 mod vehicle_wreck;
 #[path = "play_vehicle_impacts.rs"]
 mod vehicle_impacts;
+#[path = "play_vehicle_ai.rs"]
+mod vehicle_ai;
 use bf_viewer::arena as world;
 
 /// The map's level (drawn at startup), if playing on one.
@@ -4089,11 +4093,14 @@ fn squad_ai(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[follo
     }
     // the follow's state machine (play_follow.rs, FUN_00020b10): the route's steering target and
     // the dash its states 0 and 5 ask (FUN_0004d970 mode 4), or a stand; a stand in the leader's
-    // lane is the step out of it (a walk, a run for over 2.5 m: the demo's)
+    // lane is the step out of it (a walk, a run for over 2.5 m: the demo's). Over both, a hummer
+    // coming at it: a run to the spot beside its path (#558, play_vehicle_ai.rs `aside`: the
+    // demo's own, as the lane step; the dive, when it comes on fast, is the step's)
     let way = follow::update(m, lead, mates, graph);
-    let (way_to, asked, follows) = match (way, lane_to) {
-        (routes::Way::Go { target, .. }, _) => (Some(target), FOLLOW_MOVE, true),
-        (_, Some(t)) => (Some(t), if t.xz().distance(m.position.xz()) < 2.5 { 2 } else { 3 }, false),
+    let (way_to, asked, follows) = match (vehicle_ai::aside(m.who()), way, lane_to) {
+        (Some(t), _, _) => (Some(t), 3, false),
+        (None, routes::Way::Go { target, .. }, _) => (Some(target), FOLLOW_MOVE, true),
+        (None, _, Some(t)) => (Some(t), if t.xz().distance(m.position.xz()) < 2.5 { 2 } else { 3 }, false),
         _ => (None, 1, false),
     };
     // the way it goes: the steering target through the AI's avoidance (#344, play_avoid.rs
@@ -4355,22 +4362,30 @@ struct Seen {
 }
 
 /// How each character can be seen (`Seen`), in the order the AI's sight counts its `me`: the
-/// player, then the squad.
+/// player, then the squad. The driver of the player's hummer is seen in his seat (#558,
+/// play_vehicle_ai.rs `seat_of`: the demo's own), his hips, head and feet there, and is a target
+/// as any character is; his body, parked beside the hummer and hidden, is no body for a corridor
+/// to meet (the hull is the seat's). The rays to the seat pass the hummer (play_brain.rs
+/// `world_clear`).
 fn sight_list<'a>(units: impl Iterator<Item = &'a Player>) -> Vec<Seen> {
-    units.map(|u| Seen {
-        who: u.who(),
-        team: u.team,
-        hips: missile::root_point(u),
-        head: brain::ray_point(u),
-        feet: u.position + Vec3::Y * (GROUND + u.height),
-        solid: !u.dead && !u.absent,
-        quick: brain::quick(u),
-        raising: u.fire_state.raising(),
-        // (the player's body parked in a hummer, #554, is hidden and no target: play_vehicles.rs)
-        target: !u.dead && !u.test_hold && !u.absent && u.npc.is_none_or(|n| n.fight) && !vehicles::parks(u),
-        alive: !u.dead && !u.absent,
-        visibility: skills::visibility(u),
-        stealth: brain::stealth(u),
+    units.map(|u| {
+        let seat = vehicle_ai::seat_of(u);
+        Seen {
+            who: u.who(),
+            team: u.team,
+            hips: seat.map_or_else(|| missile::root_point(u), |s| s.hips),
+            head: seat.map_or_else(|| brain::ray_point(u), |s| s.head),
+            feet: seat.map_or_else(|| u.position + Vec3::Y * (GROUND + u.height), |s| s.feet),
+            solid: !u.dead && !u.absent && seat.is_none(),
+            quick: brain::quick(u),
+            raising: u.fire_state.raising(),
+            // (the player's body parked in a hummer, #554, is hidden and no target where it stands; the driver in his seat is one,
+            // #558: play_vehicles.rs, play_vehicle_ai.rs)
+            target: !u.dead && !u.test_hold && !u.absent && u.npc.is_none_or(|n| n.fight) && (seat.is_some() || !vehicles::parks(u)),
+            alive: !u.dead && !u.absent,
+            visibility: skills::visibility(u),
+            stealth: brain::stealth(u),
+        }
     }).collect()
 }
 
@@ -6608,7 +6623,9 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     player.shots = shots;
     // the AI's shots (the squad's and the test map's NPCs', only ever fired at a hostile in
     // sight: none in the main game) stop at the first body on their line but the shooter's own,
-    // anyone's - a teammate in the way takes it - and land when the shot gets there
+    // anyone's - a teammate in the way takes it - and land when the shot gets there. The body
+    // parked in the player's hummer isn't on any line: it is in the hummer, whose hull the shot
+    // meets (#558, play_vehicle_ai.rs)
     for k in 0..squad.0.len() {
         if squad.0[k].shots.is_empty() {
             continue;
@@ -6617,7 +6634,7 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         for shot in shots.iter_mut() {
             let ((lo, hi), ammo, damage_type) = (shot_rolls(shot), shot.ammo, shot.damage_type);
             let hit = if shot.swept() { None } else {
-                std::iter::once(&*player).chain(squad.0.iter()).enumerate().filter(|&(i, u)| i != k + 1 && !u.dead && !u.absent)
+                std::iter::once(&*player).chain(squad.0.iter()).enumerate().filter(|&(i, u)| i != k + 1 && !u.dead && !u.absent && !vehicles::parks(u))
                     .filter_map(|(i, u)| ray_body(shot.origin, shot.dir, u, shot.dist).map(|t| (i, t, u.character, u.position)))
                     .min_by(|a, b| a.1.total_cmp(&b.1))
             };

@@ -239,10 +239,13 @@ pub struct Lead {
 }
 
 impl Lead {
-    /// `u` as a leader.
+    /// `u` as a leader. The driver of the player's hummer (the body parked in the ride) has his head and hips at his seat, where the
+    /// sight list sees him (#558, play_vehicle_ai.rs `seat_of`, play.rs `sight_list`), so that the cover's flank test and ATTACK_VARY's
+    /// line end where the sight ray and the muzzle's corridors do; his place (`at`, `point`) is the parked body's, beside the hummer.
     pub fn of(u: &Player) -> Lead {
-        Lead { who: u.who(), at: u.position, point: u.router.own.point, class: class(u), head: brain::ray_point(u), hips: missile::root_point(u),
-               human: u.controlled, team: u.team, alive: !u.dead && !u.absent }
+        let seat = super::vehicle_ai::seat_of(u);
+        Lead { who: u.who(), at: u.position, point: u.router.own.point, class: class(u), head: seat.map_or_else(|| brain::ray_point(u), |s| s.head),
+               hips: seat.map_or_else(|| missile::root_point(u), |s| s.hips), human: u.controlled, team: u.team, alive: !u.dead && !u.absent }
     }
 }
 
