@@ -9,14 +9,20 @@
 //! * **The driver is the contact**, not a contact kind of its own (the ticket's two choices; #540's turrets are a kind of their own,
 //!   5, which for a hummer would mean a second copy of the scan, the pick and the attack goals). The body parked in the player's ride
 //!   (play_vehicles.rs `parks`: hidden beside the hummer since #554, and no target) is seen at the driver's seat inside the hummer
-//!   (`SEAT_SIDE`, `SEAT_HIPS`, `SEAT_HEAD`, `SEAT_FLOOR`: `seat_of`) and is a target again (play.rs `sight_list`). Every rule about a
-//!   character contact (kind 1: the scan, the identification, the pair ray, the muzzle corridor, the attack check, the target pick, a
-//!   squad's broadcast, the forgetting) works on him unchanged, keyed by his `Who`, and the same contact goes on with the body where it
-//!   stands from the frame he gets out (PARKED is cleared at once, play_vehicles.rs `leave`, and so is the seat).
+//!   (`SEAT_SIDE`, `SEAT_HIPS`, `SEAT_HEAD`, `SEAT_FLOOR`: `seat_of`) and is a target again (play.rs `sight_list`); the attack goals'
+//!   list of characters has his head and hips there too (play_follow.rs `Lead::of`). Every rule about a character contact (kind 1: the
+//!   scan, the identification, the pair ray, the muzzle corridor, the attack check, the target pick, a squad's broadcast, the
+//!   forgetting) works on him unchanged, keyed by his `Who`, and the same contact goes on with the body where it stands from the frame
+//!   he gets out (PARKED is cleared at once, play_vehicles.rs `leave`, and so is the seat). What isn't the seat's is the parked body's:
+//!   the stealth the identification reads beyond 15 m (`Seen::stealth`, `brain::stealth`: his type's, his posture's and the flag of
+//!   the world point under the body, beside the hummer), his visibility (`skills::visibility`) and his place for the goals' walks and
+//!   distances (`Lead::at`).
 //! * **The rays to him pass the hummer** (`passes`, `clear_past`): the game's pair ray has the objects of both its ends on its
-//!   exclusion list (FUN_0004cfd0 puts them there, FUN_000df0a0 skips them), and the driver's end is his hummer and its cargo. A ray
-//!   with an end inside the hull is taken for a ray to him (play_brain.rs `line_of_sight` and `corridor`, and so the cover's flank
-//!   test and ATTACK_VARY's line, which call them). The hummer is open (its windows): the AI sees him through it.
+//!   exclusion list (FUN_0004cfd0 puts them there, FUN_000df0a0 skips them), and the driver's end is his hummer and its cargo. A ray is
+//!   one to him when an end is at his head or his hips (`SEAT_END`), where the sight ray, the muzzle's corridors, the cover's flank test
+//!   and ATTACK_VARY's line end (play_brain.rs `line_of_sight`, `corridor` and `Sensor::sees_at`, play_vary.rs `clear_from`). Any other
+//!   ray meets the hummer as it always has, a muzzle's over its bonnet or a body's against its flank at someone across it too. The
+//!   hummer is open (its windows): the AI sees him through it.
 //! * **The shots meet the hummer** (the ticket's simple rule: its body shields him): an AI aims at the contact's hips, the seat, and the
 //!   shot's own ray (`shots::hit_normal`, which passes no object) meets the hull first. The hit is then a breakable object's, as a shot
 //!   at a barrel's (play_scenery.rs `hit_scenery`: the roll x the shooter's factors x the falloff, then the hummer's own factor for the
@@ -32,12 +38,15 @@
 //!   EVT_GRENADE_NEAR, whose entry draws GOAL_DIVE): an AI character that a hummer's hull, coming on at `DIVE_SPEED` or more, will reach
 //!   within `DIVE_AHEAD` s at its velocity now dives out of the path (`Player::dive_from`, the grenade's dive in play.rs `step_player`:
 //!   GOAL_DIVE's start, whose DODGE cooldown play_squad_hit.rs `dived` sets), across it toward the side of the path's middle line it is
-//!   on (on the line, away from the way the hull's turn sweeps; to the other side when the first has no room). A friend of the player's
-//!   side it will reach within `STEP_AHEAD` s steps aside first (`aside`: play.rs `squad_ai` runs to a spot `STEP_CLEAR` beyond the
-//!   path, over the follow, and goes on until within the lane step's `LANE_STOP` of it, as its lane step does). The follow is what
-//!   takes the spot: a squad member in FOLLOW or WINGMAN (play_orders.rs `think`), a test map NPC that follows, a level character
-//!   whose brain follows (play_brain.rs); one in GUARD or MOVE_OUT, or an NPC that fights without following, only dives. Enemies only
-//!   dive: their goals walk them (play_goals.rs), which this doesn't drive.
+//!   on (on the line, away from the way the hull's turn sweeps), the way tested by the feelers as GOAL_DIVE tests its tries (`dive_way`:
+//!   walled, the other side for a body in the hull's sweep, else no dive). A friend of the player's side it will reach within
+//!   `STEP_AHEAD` s steps aside first (`aside`: play.rs `squad_ai` runs to a spot `STEP_CLEAR` beyond the path, over the follow, and
+//!   goes on until within the lane step's `LANE_STOP` of it, as its lane step does; `step_spot`: across the path when its own side has
+//!   no room and it has the time, kept once taken), and keeps to it while a dive asked of it can't start (a kneel's getting up, a
+//!   dodge, a jump: play.rs `step_player` starts the dive from a stand or a kneel). The follow is what takes the spot: a squad member
+//!   in FOLLOW or WINGMAN (play_orders.rs `think`), a test map NPC that follows, a level character whose brain follows
+//!   (play_brain.rs); one in GUARD or MOVE_OUT, or an NPC that fights without following, only dives. Enemies only dive: their goals
+//!   walk them (play_goals.rs), which this doesn't drive.
 //!   Who doesn't react: the controlled character, the dead, those out of the world, the body parked in the ride, a test map dummy or a
 //!   frozen character, and one held by a script or a test hook. Whatever doesn't get out of the way is hit as before
 //!   (play_vehicle_impacts.rs, Vehicles 5). The game's GOAL_DIVE also sets a DIVE cooldown of 7 s (0x40af0), which the demo's dive has
@@ -48,7 +57,7 @@
 //! frame's `Update` (the seat by the sight list, the dive by the step, the step aside by the follow, the noise by the hearing's
 //! delivery), when the hummers are still where it saw them. It keeps the seat and the steps aside in statics (`SEAT`, `ASIDE`), as
 //! play_vehicles.rs keeps `PARKED`, so that the `Update` chain reads them without this module's resource and no schedule's order moves;
-//! a map's end clears them (`leave_map`, from play_vehicles.rs's).
+//! a map's end clears them and starts the resource over (`leave_map`, on `OnExit(Playing)`).
 //!
 //! **Hooks.** None of its own: an enemy or a friend in the way (`BF_TEST_NPC=<s>,<type>,<enemy|friend>,fight,x,z`), a match's bots
 //! (`BF_MATCH`), the hummer put down and driven (`BF_TEST_MOVE_OBJECT`, `BF_TEST_VEHICLE_ENTER`, `BF_TEST_DRIVE`). `BF_VEHICLE_LOG=1`
@@ -71,15 +80,18 @@ const SEAT_SIDE: f32 = 0.5;
 const SEAT_HIPS: f32 = 1.15;
 const SEAT_HEAD: f32 = 1.8;
 const SEAT_FLOOR: f32 = 0.7;
-/// How far outside the hull's box (m) a ray's end may be and still be taken for the driver's (`Seat::holds`): the seat is well inside
-/// it; this is room for rounding. **Invented**.
-const INSIDE_SLACK: f32 = 0.05;
+/// How near (m) the seat's head or hips a ray's end must be for the ray to be taken for one to the driver (`SeatPoints::ends`): the
+/// rays to him end on those two points (the sight ray at `Seen::head`, play_brain.rs `line_of_sight`; the muzzle's corridors at
+/// `Seen::head` and `Seen::hips`, `corridor`; the cover's flank test at the head, `Sensor::sees_at`), or play_vary.rs `LINE_MORE` past
+/// the hips (ATTACK_VARY's line, `clear_from`), and this is that and as much again to spare. **Invented**. A ray with an end anywhere
+/// else, inside the hull's box or not (a muzzle over its bonnet, a body against its flank), meets the hummer as any ray does.
+const SEAT_END: f32 = super::vary::LINE_MORE + 0.05;
 /// The engine noise's timer (s): the movement noise's (play_hearing.rs `STEP_EVERY`, FUN_0001aeb0's 0.5 s), counted down while the
 /// hummer moves and started again each time it runs out, when the noise is posted; started at a ride's first frame.
 const ENGINE_EVERY: f32 = 0.5;
 /// The speed (m/s) under which the ride's hummer posts no engine noise, as a character standing posts none (FUN_0001aeb0's gait is
-/// none). **Invented**: play_vehicle_impacts.rs `NUDGE_SPEED`'s creep.
-const ENGINE_MOVING: f32 = 0.3;
+/// none): play_vehicle_impacts.rs `NUDGE_SPEED`, the creep under which its hull isn't taken to push a body. **Invented**, as that one.
+const ENGINE_MOVING: f32 = super::vehicle_impacts::NUDGE_SPEED;
 /// The engine noise's radius (m): `ENGINE_BASE` + `ENGINE_PER_SPEED` x the speed (m/s), 15 at a crawl and 60 at the hummer's top speed
 /// (15 m/s). **Invented**: the base is a dash's footstep (play_hearing.rs: 1.0 x 15), the loudest movement noise the game has; the top
 /// a rifle's round (the Saryl-45's `noise-factor`, 60), which a mutant (hearing value 50) hears as far as the radius.
@@ -87,7 +99,7 @@ const ENGINE_BASE: f32 = 15.0;
 const ENGINE_PER_SPEED: f32 = 3.0;
 /// The speed (m/s) from which a hummer coming at a character makes it dive: play_vehicle_impacts.rs `HURT_SPEED`, from which its
 /// run-in hurts (slower, it pushes the body aside unhurt). **Invented**, as that one.
-const DIVE_SPEED: f32 = 3.0;
+const DIVE_SPEED: f32 = super::vehicle_impacts::HURT_SPEED;
 /// How soon (s) the hull must be due to reach a character, at its velocity now, for the character to dive. **Fitted to the dive**:
 /// Tex's dive (the grenade's, `BF_TEST_DIVE=1.5` on sdm_e10) starts the frame after it is asked, moves him 0.06 m in its first 0.13 s,
 /// 2.1 m (half the hull's width and a body's radius: what a body on the path's middle line has to go) by 0.47 s and 5.7 m in all, so
@@ -95,9 +107,10 @@ const DIVE_SPEED: f32 = 3.0;
 const DIVE_AHEAD: f32 = 1.0;
 /// How soon (s) the hull must be due to reach a friend for it to step aside (`aside`), and the speed (m/s) from which it does.
 /// **Invented**: a friend standing in the hummer's way moves before a dive is needed (the step's run, 4 to 5 m/s, takes about 0.8 s
-/// to the spot from the path's middle line); from a creep (`NUDGE_SPEED`'s), the speed at which the hull starts to push a body.
+/// to the spot from the path's middle line); from a creep, play_vehicle_impacts.rs `NUDGE_SPEED`, the speed at which the hull starts
+/// to push a body.
 const STEP_AHEAD: f32 = 2.5;
-const STEP_SPEED: f32 = 0.3;
+const STEP_SPEED: f32 = super::vehicle_impacts::NUDGE_SPEED;
 /// How much wider (m) than the hull and a body's radius a body's way through the hull's frame is tested (`threat`): a near miss counts.
 /// **Invented**.
 const PATH_SLACK: f32 = 0.3;
@@ -105,14 +118,27 @@ const PATH_SLACK: f32 = 0.3;
 const STEP_CLEAR: f32 = 1.0;
 /// How fast (m/s) a friend is taken to run across the path when the near side has no room and it steps aside to the far side: Flint's
 /// run, 4.06 m/s (his clips' ground speed, the slowest run of the squad's four: Tex 4.80, Brutus 4.54, Hawk 5.02, the play log's
-/// "ground" lists). The far side is taken only when the hull is due later than that run across takes; else no step (`watch`).
+/// "ground" lists). The far side is first taken only when the hull is due later than the friend's start (`start_time`) and that run
+/// across take; else no step (`watch`). Once taken it is kept, with no time asked again, until the friend is over the middle line
+/// (where it is the near side) or the step ends: a friend isn't left standing halfway across.
 const CROSS_SPEED: f32 = 4.06;
+/// How long (s) a friend standing takes to get going on its run to a spot across the path (`start_time`), over the run at
+/// `CROSS_SPEED`. **Fitted** to a start measured with BF_GAIT_LOG (the review's far-side recipe: a test map Hawk that fights and
+/// follows, standing at (22.8, -14) on sdm_e10, the hummer driven at her at 1.5 m/s): she turned the frame the spot came, walked
+/// 0.07 s after, ran at 0.27 s and was at her full run (6.33 m/s) at 0.4 s, 1.4 m short of a body that had run from the first
+/// frame, about 0.2 s of her run. Her pace's ramp is a follower's (play_routes.rs `pace_ramp`: a notch every 0.17 s, a stand to
+/// the dash in 0.34 s), which every friend that steps aside has (the follow in FOLLOW or WINGMAN).
+const CROSS_START: f32 = 0.3;
 /// How near (m) the path's middle line a body is on it, for its way out to be taken from the hull's turn instead of its own side
 /// (`threat`). **Invented**.
 const ON_LINE: f32 = 0.1;
-/// How far out (m) the side a body dives to is tested for room for it (`Arena::clear`): past where it is clear of a hull on the line
-/// (2.1 m), well short of where Tex's dive puts him down (5.7 m). **Invented**.
-const DIVE_ROOM: f32 = 2.5;
+/// The length (m) the feelers are forced to on the way a body dives (`dive_way`): GOAL_DIVE's start casts FUN_00018c40 on each way it
+/// tries with the forced length holder+0x320 + 3.0 (0x40cdc-0x40ce8, the 3.0 at 0x39a848; 0x40d97 the call). The holder is the brain's
+/// +0x40 (the call's first argument, the brain, is the holder less 0x40: 0x40d47-0x40d6e), so its +0x320 is the brain's +0x360, 3.5 from
+/// the brain's constructor (0x170f8, beside the dodges' feeler lengths, 5.0 at +0x364 and +0x368), with no other write of it found:
+/// 6.5 m. The rays from 0.5 m behind the hips reach 6 m ahead of them, past where Tex's dive puts him down (5.7 m, `DIVE_AHEAD`):
+/// the dive's whole way is felt.
+const DIVE_FEEL: f32 = 3.5 + 3.0;
 
 /// The driver's seat as the AI sees it while a ride runs (`watch`), else None: see `Seat`.
 static SEAT: Mutex<Option<Seat>> = Mutex::new(None);
@@ -124,34 +150,29 @@ static ASIDE: Mutex<Vec<(Who, Vec3)>> = Mutex::new(Vec::new());
 struct Seat {
     /// who he is: the body parked in the ride (play_vehicles.rs `parks`)
     who: Who,
-    /// where he is seen (`SeatPoints`)
+    /// where he is seen (`SeatPoints`): a ray that ends at his head or hips is one to him (`SeatPoints::ends`)
     points: SeatPoints,
-    /// the hummer's placement's inverse (a world point into its model's frame) and its hull's box there (`Vehicle::hull`): a ray's end
-    /// inside it is his (`holds`)
-    inverse: Mat4,
-    lo: Vec3,
-    hi: Vec3,
     /// the placed objects a ray to him leaves out: the hummer's and what stood inside its hull at the ride's start (play_vehicle_camera.rs
     /// `own_objects`, the cargo play_driving.rs carries)
     own: Vec<u32>,
 }
 
-impl Seat {
-    /// Whether `p` is inside the hummer's hull (`INSIDE_SLACK` to spare).
-    fn holds(&self, p: Vec3) -> bool {
-        let l = self.inverse.transform_point3(p);
-        l.cmpge(self.lo - Vec3::splat(INSIDE_SLACK)).all() && l.cmple(self.hi + Vec3::splat(INSIDE_SLACK)).all()
-    }
-}
-
-/// Where the AI sees the driver (`seat_of`, play.rs `sight_list`): his hips (the contact's point: the aim, the reach, the field of view,
-/// the last place seen, `Seen::hips`), his head (the end of the sight ray and of the muzzle's first corridor, `Seen::head`) and his feet
-/// (`Seen::feet`), in the world.
+/// Where the AI sees the driver (`seat_of`, play.rs `sight_list`, play_follow.rs `Lead::of`): his hips (the contact's point: the aim,
+/// the reach, the field of view, the last place seen, `Seen::hips`, and the end of ATTACK_VARY's line), his head (the end of the sight
+/// ray, of the muzzle's first corridor and of the cover's flank test, `Seen::head`) and his feet (`Seen::feet`), in the world.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct SeatPoints {
     pub hips: Vec3,
     pub head: Vec3,
     pub feet: Vec3,
+}
+
+impl SeatPoints {
+    /// Whether the ray from `a` to `b` is one to the driver seen here: an end within `SEAT_END` of his head or his hips, the points the
+    /// rays to him end on. Not a ray that only starts or ends inside the hummer's hull (`SEAT_END`'s notes).
+    fn ends(&self, a: Vec3, b: Vec3) -> bool {
+        [a, b].iter().any(|e| e.distance(self.head) <= SEAT_END || e.distance(self.hips) <= SEAT_END)
+    }
 }
 
 /// The seat's points of a hummer placed at `place` (its model's frame to the world, `Vehicle::place`) with hull `lo..hi` and its doors'
@@ -173,12 +194,12 @@ pub(super) fn seat_of(u: &Player) -> Option<SeatPoints> {
 }
 
 /// The placed objects a sight ray or a muzzle corridor between `a` and `b` passes (`clear_past`): the driver's hummer and its cargo when
-/// either end is inside its hull (the game's pair ray leaves the objects of its ends out, FUN_0004cfd0), else None. play_brain.rs
-/// `world_clear` asks it of every ray.
+/// the ray is one to him (`SeatPoints::ends`: an end at his head or his hips; the game's pair ray leaves the objects of its ends out,
+/// FUN_0004cfd0), else None. play_brain.rs `world_clear` asks it of every ray.
 pub(super) fn passes(a: Vec3, b: Vec3) -> Option<Vec<u32>> {
     let seat = SEAT.lock().ok()?;
     let s = seat.as_ref()?;
-    (s.holds(a) || s.holds(b)).then(|| s.own.clone())
+    s.points.ends(a, b).then(|| s.own.clone())
 }
 
 /// Whether the sight line from `from` to `to` is clear with the placed objects `own` left out (`Arena::ray_shot_past`): play_roller.rs
@@ -222,8 +243,12 @@ fn set_aside(spots: Vec<(Who, Vec3)>) {
     }
 }
 
-/// Leaving the map (play_vehicles.rs `leave_map`): no seat and no step aside goes on into the next one.
-pub fn leave_map() {
+/// Leaving the map (`OnExit(Playing)`, where play.rs `end_play` runs: a level's end, a restart, a quit, the test tools' level switch):
+/// nothing of this map's goes on into the next one, neither the seat nor a step aside (`SEAT`, `ASIDE`) nor what `watch` keeps
+/// (`VehicleAi`: a ride's hummer and objects, the engine's timer, the asks and the steps, whose spots the next map's first frame would
+/// hold, logging the end of a ride it never had). A system of its own, as play_vehicle_horn.rs's `leave_map`.
+fn leave_map(mut ai: ResMut<VehicleAi>) {
+    *ai = VehicleAi::default();
     set_seat(None);
     set_aside(vec![]);
 }
@@ -338,6 +363,60 @@ fn room(arena: &world::Arena, feet: Vec3) -> bool {
     arena.clear(Vec2::new(feet.x, feet.z), BODY_RADIUS, feet.y, feet.y + BODY_HEIGHT, STEP_UP, world::Mover::Ai)
 }
 
+/// How long (s) `m` takes to get going on a run across a hummer's path (`watch`'s far side): `CROSS_START`, and before it what is
+/// left of the action it is in that the run waits for, as play.rs `step_player` plays them: a kneel's getting up (`Action::Rising`,
+/// its time left), a kneel (`Action::Crouched`: the getting up, its stance's crouch2stand, whole; `Action::Crouching`: the kneeling down
+/// left, then that), a dodge, a jump or a dive (their time left).
+fn start_time(m: &Player) -> f32 {
+    let rise = || m.loaded.as_ref()
+        .map_or(0.0, |l| l.clips.slots[stance_of(l, m.weapon)].crouch2stand.map_or(0.0, |c| l.model.anims[c].duration));
+    let left = m.action_left.max(0.0);
+    CROSS_START + match m.action {
+        Action::None => 0.0,
+        Action::Crouched => rise(),
+        Action::Crouching => left + rise(),
+        _ => left,
+    }
+}
+
+/// The spot a friend in a hummer's way steps aside to (`watch`), if any, for the threat `t` to it, its feet at `feet`: `STEP_CLEAR`
+/// beyond the hull's sweep on its own side (the near side), where a body has room (`room`); else as far beyond it on the far side,
+/// where a body has room, if the friend is crossing to it already (`crossing`: the far side is kept once taken, with no time asked
+/// again) or if its start (`start`, s: `start_time`) and its run across at `CROSS_SPEED` are done before the hull is due. Crossing, the
+/// far side is tried first. None: no step.
+fn step_spot(t: &Threat, feet: Vec3, start: f32, crossing: bool, room: impl Fn(Vec3) -> bool) -> Option<Vec3> {
+    let near = feet + t.out * (t.clear().max(0.0) + STEP_CLEAR);
+    let across = t.clear_back() + STEP_CLEAR;
+    let far = (crossing || t.time >= start + across / CROSS_SPEED).then(|| feet - t.out * across);
+    let order = if crossing { [far, Some(near)] } else { [Some(near), far] };
+    order.into_iter().flatten().find(|&s| room(s))
+}
+
+/// Whether `spot` lies across a hummer's path from a body with its feet at `feet`: against its way out `out` (`Threat::out`), the far
+/// side of the path's middle line (a step aside's spot there is a crossing, `step_spot`).
+fn far_side(spot: Vec3, feet: Vec3, out: Vec3) -> bool {
+    (spot - feet).dot(out) < 0.0
+}
+
+/// The way a body dives out of a hummer's path for the threat `t` (`watch`), `open` saying whether a way is clear: GOAL_DIVE's start
+/// tries its ways one by one with the feelers and takes the first clear one, and with none it doesn't start (FUN_00018c40 at 0x40d97;
+/// 0x40da0-0x40db4: three tries, then 0). The demo's tries, of its own: the way out (across the path on the body's side), then the other
+/// way, across the path, only for a body in the hull's sweep (`Threat::clear` over 0); one in the path's slack alone is clear of the hull
+/// already, and its way across would put it in front of it. In `watch`, `open` is the feelers forced to `DIVE_FEEL` along the way
+/// (play_avoid.rs `forced_blocked`: three rays from the hips 0.25 m lower and 0.5 m back, to past where the dive puts the body down),
+/// which meet a wall anywhere along it, not a point at its end (#558's review: the first build's room test at 2.5 m out lay past a 1 m
+/// wall, and Brutus, 1 m from its face, dove into it with the other side open). The game's feelers are off for a character standing
+/// (0x18c40's first test, the pace level 1); the demo's dive tests its way whatever the pace.
+fn dive_way(t: &Threat, open: impl Fn(Vec3) -> bool) -> Option<Vec3> {
+    if open(t.out) {
+        Some(t.out)
+    } else if t.clear() > 0.0 && open(-t.out) {
+        Some(-t.out)
+    } else {
+        None
+    }
+}
+
 /// What the module keeps between frames (`watch`).
 #[derive(Resource, Default)]
 pub(super) struct VehicleAi {
@@ -348,15 +427,17 @@ pub(super) struct VehicleAi {
     engine: f32,
     /// what was asked last frame, (the hummer's level object, who, a dive?): the log says each once, as it starts
     asked: Vec<(u32, Who, bool)>,
-    /// the steps aside going on: who, the spot, and how long (s) it is still held once no hull comes at it (`watch`)
+    /// the steps aside going on: who, the spot, and how long (s) it is still held once no hull comes at it (`watch`); a spot on the
+    /// far side of the path's middle line from the friend is a crossing, which the next frame keeps
     steps: Vec<(Who, Vec3, f32)>,
 }
 
-/// The module's system, in the ride's schedule (see the module notes).
+/// The module's system, in the ride's schedule (see the module notes), and its start over at a map's end (`leave_map`).
 pub fn plugin(app: &mut App) {
     app.init_resource::<VehicleAi>()
         .add_systems(VehicleUpdate, watch.after(super::vehicle_impacts::run_over).before(super::vehicle_camera::place_view)
-            .run_if(in_state(AppState::Playing)));
+            .run_if(in_state(AppState::Playing)))
+        .add_systems(OnExit(AppState::Playing), leave_map);
 }
 
 /// The frame's look at the hummers, after this frame's drive and impacts (see the module notes):
@@ -367,11 +448,13 @@ pub fn plugin(app: &mut App) {
 ///   `update_player`);
 /// * the way: for each hummer awake and whole (`Car::whole`) and each AI character that reacts (`reacts`), the `Threat` its hull makes:
 ///   a dive asked (`Player::dive_from`, a metre against the way out, unless it dives already) when the hull is due within `DIVE_AHEAD` s
-///   and comes on at `DIVE_SPEED` or more, to the other side when the way out has no room `DIVE_ROOM` out; else, for a friend of the
-///   player's side, a step aside when the hull is due within `STEP_AHEAD` s at `STEP_SPEED` or more, to `STEP_CLEAR` beyond the
-///   path on its own side if that has room, else on the far side if that has room and the run across at `CROSS_SPEED` is done before
-///   the hull is due, else none; its spot held once the hull no longer comes at it until the friend is within `LANE_STOP` of it, dives
-///   or stops reacting, for at most `STEP_AHEAD` s. Nothing of the way under a pause (the frame's time is none) or a cutscene.
+///   and comes on at `DIVE_SPEED` or more, the way out or across the path as the feelers find them clear (`dive_way`, `DIVE_FEEL`), or
+///   none when they find neither; else, for a friend of the player's side, a step aside when the hull is due within `STEP_AHEAD` s at
+///   `STEP_SPEED` or more, to `STEP_CLEAR` beyond the path on its own side if that has room, else on the far side if that has room and
+///   the friend's start (`start_time`) and its run across at `CROSS_SPEED` are done before the hull is due, or if it is crossing to it
+///   already (the far side kept once taken), else none; its spot held once the hull no longer comes at it, or comes on so fast that a
+///   dive is asked, until the friend is within `LANE_STOP` of it, is in its dive or stops reacting, for at most `STEP_AHEAD` s.
+///   Nothing of the way under a pause (the frame's time is none) or a cutscene.
 ///   BF_VEHICLE_LOG logs the seat as it is set and cleared, each noise, and each dive and step aside as it starts.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn watch(mut ai: ResMut<VehicleAi>, driving: Res<Driving>, ctl: Res<VehicleControl>, time: Res<Time>, mut player: ResMut<Player>,
@@ -396,7 +479,7 @@ pub(super) fn watch(mut ai: ResMut<VehicleAi>, driving: Res<Driving>, ctl: Res<V
                          who_name(player.who(), &game.0), vehicles::name_of(v.name), points.hips, points.head);
             }
             seat = Some(points);
-            set_seat(Some(Seat { who: player.who(), points, inverse: place.inverse(), lo: v.hull.lo, hi: v.hull.hi, own }));
+            set_seat(Some(Seat { who: player.who(), points, own }));
         }
         None => {
             if ai.ride.take().is_some() && log {
@@ -439,27 +522,34 @@ pub(super) fn watch(mut ai: ResMut<VehicleAi>, driving: Res<Driving>, ctl: Res<V
             let who = m.who();
             let fresh = |dive: bool| log && !ai.asked.contains(&(car.object, who, dive));
             if t.speed >= DIVE_SPEED && t.time <= DIVE_AHEAD {
-                // (the way out, or the other side when it has no room)
-                let out = if room(&arena, feet + t.out * DIVE_ROOM) || !room(&arena, feet - t.out * DIVE_ROOM) { t.out } else { -t.out };
+                // (the way out the feelers find clear, `dive_way`; none asked while it dives)
                 let diving = matches!(m.action, Action::Dive);
-                if !diving {
+                let out = if diving { None } else { dive_way(&t, |d| !avoid::forced_blocked(&arena, m.position, Vec2::new(d.x, d.z), DIVE_FEEL)) };
+                if let Some(out) = out {
                     m.dive_from = Some(m.position - out);
                 }
                 if fresh(true) {
-                    println!("t {now:.2}: {} bears down on {} at {:.2} m/s: due in {:.2} s, {:.2} m off the path's middle line, {:.2} m to go to be clear; {} \
+                    let what = match out {
+                        _ if diving => "diving already".to_string(),
+                        Some(o) if o == t.out => format!("asked to dive toward {o:.2}"),
+                        Some(o) => format!("asked to dive toward {o:.2}, across the path (its own side walled within {DIVE_FEEL} m by the feelers)"),
+                        None if t.clear() > 0.0 => format!("no dive: both sides walled within {DIVE_FEEL} m by the feelers"),
+                        None => format!("no dive: its own side walled within {DIVE_FEEL} m by the feelers, and it clear of the hull's sweep already"),
+                    };
+                    println!("t {now:.2}: {} bears down on {} at {:.2} m/s: due in {:.2} s, {:.2} m off the path's middle line, {:.2} m to go to be clear; {what} \
                               (#558: the demo's 'hummer near', as EVT_GRENADE_NEAR -> GOAL_DIVE)", vehicles::name_of(car.name), who_name(who, &game.0),
-                             t.speed, t.time, t.off, if out == t.out { t.clear() } else { t.clear_back() },
-                             if diving { "diving already".to_string() }
-                             else { format!("asked to dive toward {:.2}{}", out, if out == t.out { "" } else { " (the nearer side has no room)" }) });
+                             t.speed, t.time, t.off, if out.is_some_and(|o| o != t.out) { t.clear_back() } else { t.clear() });
                 }
                 asked.push((car.object, who, true));
-                dived.push(who);
+                // (a step aside going on is dropped once the dive is under way, not while it is only asked: one getting up from a
+                // kneel, in a dodge or in the air can't start it yet, and runs on to its spot meanwhile)
+                if diving {
+                    dived.push(who);
+                }
             } else if !damage::hostile(side, m.team) && t.speed >= STEP_SPEED && t.time <= STEP_AHEAD {
-                // (the near side, else the far side if the run across it is done before the hull is due)
-                let near = feet + t.out * (t.clear().max(0.0) + STEP_CLEAR);
-                let across = t.clear_back() + STEP_CLEAR;
-                let far = (t.time * CROSS_SPEED >= across).then(|| feet - t.out * across);
-                let spot = [Some(near), far].into_iter().flatten().find(|&s| room(&arena, s));
+                // (crossing to the far side already, by last frame's spot: kept, `step_spot`)
+                let crossing = ai.steps.iter().any(|s| s.0 == who && far_side(s.1, feet, t.out));
+                let spot = step_spot(&t, feet, start_time(m), crossing, |s| room(&arena, s));
                 match spot {
                     Some(s) if !spots.iter().any(|x: &(Who, Vec3, f32)| x.0 == who) => spots.push((who, s, STEP_AHEAD)),
                     Some(_) => {}
@@ -468,15 +558,17 @@ pub(super) fn watch(mut ai: ResMut<VehicleAi>, driving: Res<Driving>, ctl: Res<V
                 if fresh(false) {
                     println!("t {now:.2}: {} comes at {} at {:.2} m/s: due in {:.2} s; {} (#558)", vehicles::name_of(car.name), who_name(who, &game.0), t.speed,
                              t.time, spot.map_or("no spot beside its path to step aside to (no room on its side, no time to cross)".to_string(),
-                                                 |s| format!("its spot beside the path {s:.2}, where the follow (play.rs squad_ai) runs")));
+                                                 |s| format!("its spot beside the path {s:.2}{}, where the follow (play.rs squad_ai) runs",
+                                                             if far_side(s, feet, t.out) { ", across it (no room on its own side)" } else { "" })));
                 }
                 asked.push((car.object, who, false));
             }
         }
     }
-    // (a step asked before and not now, the hull no longer coming at it: held until the friend is within the lane step's LANE_STOP
-    // of its spot, dives or no longer reacts, for at most STEP_AHEAD s more; so it doesn't stop on the edge of the path's slack, a
-    // body's radius off the flank. Not one whose hull comes at it still with no spot to go to: its old spot may lie across the path)
+    // (a step asked before and not now, the hull no longer coming at it or coming on so fast that a dive is asked: held until the
+    // friend is within the lane step's LANE_STOP of its spot, is in its dive or no longer reacts, for at most STEP_AHEAD s more; so it
+    // doesn't stop on the edge of the path's slack, a body's radius off the flank, nor in the path while its dive can't start. Not one
+    // whose hull comes at it still with no spot to go to: its old spot may lie across the path)
     for &(who, spot, left) in &ai.steps {
         if spots.iter().any(|s| s.0 == who) || dived.contains(&who) || stuck.contains(&who) {
             continue;
@@ -593,25 +685,143 @@ mod tests {
         assert!(engine_radius(5.0) < engine_radius(10.0));
     }
 
-    /// #558: the seat is inside the hull, on the driver's side (the model's -x) at the doors, his head over his hips over his feet; a
-    /// ray's end there is his, one a little outside the hull isn't.
+    /// The hummer of the seat's tests: sdm_e10's hull put at (20.2, 16.93, -23) turned half round (its front, the model's -z, to the
+    /// world's +z), its doors' centre -0.42 along it, as in the recipes (docs/play/vehicles.md, "Vehicles 6").
+    fn e10_place() -> (Mat4, f32) {
+        (Mat4::from_rotation_translation(Quat::from_rotation_y(std::f32::consts::PI), Vec3::new(20.2, 16.93, -23.0)), -0.42)
+    }
+
+    /// Whether the world point `p` is inside the hull's box of the hummer placed at `place`.
+    fn in_hull(place: Mat4, p: Vec3) -> bool {
+        let l = place.inverse().transform_point3(p);
+        l.cmpge(LO).all() && l.cmple(HI).all()
+    }
+
+    /// #558: the seat is inside the hull, on the driver's side (the model's -x) at the doors, his head over his hips over his feet.
     #[test]
     fn the_seat_is_inside_the_hull_on_the_drivers_side() {
-        let place = Mat4::from_rotation_translation(Quat::from_rotation_y(std::f32::consts::PI), Vec3::new(20.2, 16.93, -23.0));
-        let door_z = -0.42;
+        let (place, door_z) = e10_place();
         let points = seat_points(place, LO, HI, door_z);
-        let seat = Seat { who: Who::Squad(0), points, inverse: place.inverse(), lo: LO, hi: HI, own: vec![131] };
         for p in [points.hips, points.head, points.feet] {
-            assert!(seat.holds(p), "{p}");
+            assert!(in_hull(place, p), "{p}");
             let l = place.inverse().transform_point3(p);
             assert!(l.x < (LO.x + HI.x) * 0.5 && (l.z - door_z).abs() < 1e-4, "{l}");
         }
         assert!(points.head.y > points.hips.y && points.hips.y > points.feet.y);
         // (in the world, turned half round: the model's -x is +x; half the way from the middle line, 0.005, to the side, -1.72)
         assert!(points.hips.abs_diff_eq(Vec3::new(20.2 + 0.8575, 16.93 + SEAT_HIPS, -23.0 - door_z), 1e-4), "{}", points.hips);
-        assert!(!seat.holds(place.transform_point3(Vec3::new(HI.x + 0.2, 1.0, 0.0))));
-        assert!(!seat.holds(place.transform_point3(Vec3::new(0.0, HI.y + 0.2, 0.0))));
-        assert!(seat.holds(place.transform_point3(Vec3::new(HI.x + INSIDE_SLACK * 0.5, 1.0, 0.0))));
+    }
+
+    /// #558: a ray is one to the driver when an end is at his head or his hips, either way round: the sight ray, the muzzle's corridors
+    /// and the cover's flank test end there, ATTACK_VARY's line `LINE_MORE` past the hips; a ray that ends a little further off, or at
+    /// his feet, which no ray to him ends at, isn't.
+    #[test]
+    fn a_ray_to_the_seat_is_one_to_the_driver() {
+        let (place, door_z) = e10_place();
+        let points = seat_points(place, LO, HI, door_z);
+        let shooter = Vec3::new(35.0, 18.4, -9.0);
+        assert!(points.ends(shooter, points.head) && points.ends(points.head, shooter));
+        assert!(points.ends(shooter, points.hips));
+        let way = (points.hips - shooter).normalize();
+        assert!(points.ends(shooter, points.hips + way * super::super::vary::LINE_MORE), "ATTACK_VARY's line");
+        assert!(!points.ends(shooter, points.hips + way * (SEAT_END + 0.01)));
+        assert!(!points.ends(shooter, points.feet));
+    }
+
+    /// #558's review: a muzzle inside the hull's box over the bonnet (a friend hugging the hummer's flank) aiming across the bonnet at
+    /// an enemy beyond the driver's side is no ray to the driver, either way round, so the hummer isn't left out of it and blocks it as
+    /// it blocks any ray. (While any end inside the box was taken for the driver's, Hawk's corridor across it was clear and her rounds
+    /// went into the player's hummer.) Nor is a ray from beside the cab, inside the box, across the cab and past the seat.
+    #[test]
+    fn a_muzzle_over_the_bonnet_is_no_ray_to_the_driver() {
+        let (place, door_z) = e10_place();
+        let points = seat_points(place, LO, HI, door_z);
+        let at = |x: f32, y: f32, z: f32| place.transform_point3(Vec3::new(x, y, z));
+        // (the model's -z is its front: the bonnet runs back from the nose at LO.z; +x is the passenger's side)
+        let muzzle = at(1.2, 1.4, -2.3);
+        let enemy = at(-8.0, 1.2, -2.3);
+        assert!(in_hull(place, muzzle) && !in_hull(place, enemy));
+        assert!(!points.ends(muzzle, enemy) && !points.ends(enemy, muzzle));
+        let beside_cab = at(1.6, 1.4, door_z);
+        assert!(in_hull(place, beside_cab) && !points.ends(beside_cab, at(-8.0, 1.4, door_z)));
+    }
+
+    /// #558: a friend steps aside to the near side when it has room; with none there, to the far side only when its start and its run
+    /// across at `CROSS_SPEED` are done before the hull is due, a kneel's getting up counted in the start; once crossing, the far side
+    /// is kept with no time asked again (#558's review: a friend was left standing halfway across), and tried first.
+    #[test]
+    fn the_far_side_is_kept_once_taken() {
+        // (a friend at the origin, 0.5 m off the middle line of the path of a hull 1.725 m across on each side, its way out +x: the
+        // near spot 1.725 + 0.4 - 0.5 + 1 = 2.625 m out, the far one 1.725 + 0.4 + 0.5 + 1 = 3.625 m back, 0.893 s at CROSS_SPEED)
+        let t = |time: f32| Threat { time, speed: 2.0, out: Vec3::X, span: 1.725, off: 0.5 };
+        let (near, far) = (Vec3::new(2.625, 0.0, 0.0), Vec3::new(-3.625, 0.0, 0.0));
+        let anywhere = |_: Vec3| true;
+        let walled = |s: Vec3| s.x < 0.0;
+        let at = |s: Option<Vec3>| s.map(|s| (s * 1000.0).round() / 1000.0);
+        assert_eq!(at(step_spot(&t(2.0), Vec3::ZERO, CROSS_START, false, anywhere)), Some(near));
+        assert_eq!(at(step_spot(&t(2.0), Vec3::ZERO, CROSS_START, false, walled)), Some(far));
+        let short = CROSS_START + 0.8;
+        assert_eq!(step_spot(&t(short), Vec3::ZERO, CROSS_START, false, walled), None, "no time to cross");
+        assert_eq!(at(step_spot(&t(short), Vec3::ZERO, CROSS_START, true, walled)), Some(far), "crossing already: kept");
+        assert_eq!(at(step_spot(&t(0.1), Vec3::ZERO, CROSS_START, true, walled)), Some(far), "kept to the last");
+        assert_eq!(step_spot(&t(1.5), Vec3::ZERO, CROSS_START + 0.9, false, walled), None, "a kneel's getting up first: no time");
+        assert_eq!(at(step_spot(&t(2.0), Vec3::ZERO, CROSS_START, true, anywhere)), Some(far), "crossing: the far side first");
+        assert_eq!(at(step_spot(&t(2.0), Vec3::ZERO, CROSS_START, true, |s: Vec3| s.x > 0.0)), Some(near), "no room across: the near side");
+        assert!(far_side(far, Vec3::ZERO, Vec3::X) && !far_side(near, Vec3::ZERO, Vec3::X));
+    }
+
+    /// #558's review: a body dives the way out when the feelers find it clear; walled, across the path when it is in the hull's sweep;
+    /// in the path's slack alone, walled on its side, it doesn't dive (crossing would put it in front of the hull), nor with both ways
+    /// walled.
+    #[test]
+    fn a_walled_way_out_is_not_dived_into() {
+        // (on the path's right, its way out +x: 1.0 m off the line of a hull 1.725 m across, so 1.125 m to go; 2.3 m off, in the slack)
+        let t = |off: f32| Threat { time: 0.5, speed: 6.0, out: Vec3::X, span: 1.725, off };
+        let walled = |d: Vec3| d.x < 0.0;
+        assert_eq!(dive_way(&t(1.0), |_| true), Some(Vec3::X));
+        assert_eq!(dive_way(&t(1.0), walled), Some(Vec3::NEG_X), "in the sweep: across the path");
+        assert_eq!(dive_way(&t(2.3), walled), None, "in the slack alone: it stays");
+        assert_eq!(dive_way(&t(2.3), |_| true), Some(Vec3::X), "in the slack, its side open: away");
+        assert_eq!(dive_way(&t(1.0), |_| false), None, "both ways walled");
+    }
+
+    /// #558: a friend gets going on its run across after `CROSS_START`, and after the rest of what it is doing that the run waits for:
+    /// a kneel's getting up, a dodge.
+    #[test]
+    fn getting_going_waits_for_the_action() {
+        let mut m = Player::new(0);
+        assert_eq!(start_time(&m), CROSS_START);
+        m.action = Action::Rising;
+        m.action_left = 0.4;
+        assert!((start_time(&m) - (CROSS_START + 0.4)).abs() < 1e-6);
+        m.action = Action::Dodge { left: true };
+        m.action_left = -0.1;
+        assert_eq!(start_time(&m), CROSS_START);
+    }
+
+    /// #558's review: leaving the map (`OnExit(AppState::Playing)`) starts the module over: nothing kept of the last map's ride (its
+    /// hummer and objects, the engine's timer, the asks, the steps aside, whose spots the next map's first frame would hold), and the
+    /// seat and the spots aside are gone. (The seat is put far under the world and the step to a `Who` no other test has: the statics
+    /// are the process's.)
+    #[test]
+    fn leaving_the_map_starts_over() {
+        let mut app = App::new();
+        app.add_plugins((MinimalPlugins, bevy::state::app::StatesPlugin)).insert_state(AppState::Playing).add_plugins(plugin);
+        let who = Who::Npc(9558, 0);
+        let spot = Vec3::new(0.0, -500.0, 3.0);
+        let points = SeatPoints { hips: Vec3::new(0.0, -500.0, 0.0), head: Vec3::new(0.0, -499.35, 0.0), feet: Vec3::new(0.0, -500.45, 0.0) };
+        app.insert_resource(VehicleAi { ride: Some((82, vec![82])), engine: 0.25, asked: vec![(82, who, false)], steps: vec![(who, spot, 1.0)] });
+        set_seat(Some(Seat { who, points, own: vec![82] }));
+        set_aside(vec![(who, spot)]);
+        app.update();
+        assert!(app.world().resource::<VehicleAi>().ride.is_some(), "kept while the map is played");
+        assert_eq!(aside(who), Some(spot));
+        app.world_mut().resource_mut::<NextState<AppState>>().set(AppState::Menu);
+        app.update();
+        let ai = app.world().resource::<VehicleAi>();
+        assert!(ai.ride.is_none() && ai.engine == 0.0 && ai.asked.is_empty() && ai.steps.is_empty());
+        assert_eq!(aside(who), None);
+        assert_eq!(passes(Vec3::ZERO, points.head), None, "no seat");
     }
 
     /// #558: the hull's box in the world: its middle the box's middle turned with the hummer, its axes the hummer's, its half sizes the

@@ -272,14 +272,22 @@ change, the post and the contact forgotten (play/turrets.md "Turrets 8": its hoo
 the game's rules for a character: the driver stays a kind-1 contact, keyed by his `Who`, and only where he is seen changes. While a ride
 runs, the body parked in it (hidden beside the hummer, and no target where it stands) is seen at an invented seat inside the hull, on
 the driver's side at the doors, its hips 1.15 m and its head 1.8 m over the model's origin (`seat_of`, `sight_list`), and is a target
-there; the scan, the identification, the sight ray, the muzzle corridor, the attack check, the target pick, the broadcast and the
-forgetting run on it unchanged. **The game's part** is why the rays to him pass the hummer: the pair table's ray has the objects of both
-its ends on its exclusion list (FUN_0004cfd0), which the world's ray query skips (FUN_000df0a0), and the driver's end is his hummer, so
-a sight ray or a muzzle corridor with an end inside the hull leaves out the hummer and its cargo (`line_of_sight` and `corridor` through
-`world_clear`; `Arena::ray_shot_past`): he is seen through it. **The demo's part**: the seat, and that the shots, aimed at the seat's
-hips, meet the hull (the hit is the hummer's, by its factors, and the driver takes nothing, #649), while no shot, bolt or missile meets
-the parked body. When he gets out the seat is cleared that frame and the same contact goes on with the body where it stands. Squad riders
-(#561) would be seats of their own, seen the same way. The turrets' AI leaves the parked body alone (#554): a turret takes no driver.
+there; the attack goals' list of characters has his head and hips there too (play_follow.rs `Lead::of`: the cover's flank test and
+ATTACK_VARY's line). The scan, the identification, the sight ray, the muzzle corridor, the attack check, the target pick, the broadcast
+and the forgetting run on it unchanged. What isn't the seat's is the parked body's: **the identification reads the parked body's
+stealth** (`Seen::stealth`, `brain::stealth`: the type's, the posture's and the flag of the world point under the body, beside the
+hummer), and its visibility (`skills::visibility`), and the goals walk to and measure from the body's place (`Lead::at`). **The game's
+part** is why the rays to him pass the hummer: the pair table's ray has the objects of both its ends on its exclusion list
+(FUN_0004cfd0), which the world's ray query skips (FUN_000df0a0), and the driver's end is his hummer, so a ray that ends at the seat's
+head or hips (within 0.1 m, `SEAT_END`: the sight ray, the muzzle's corridors and the flank test end there, ATTACK_VARY's line 0.05 m
+past the hips) leaves out the hummer and its cargo (`line_of_sight` and `corridor` through `world_clear`; `Arena::ray_shot_past`): he is
+seen through it. Any other ray meets the hummer as before, though its end be inside the hull's box: the corridor from a muzzle over
+the bonnet or against a door to an enemy across the hummer is blocked by it (#558's review: the first build took any end inside the
+box, and 0.05 m round it, for the driver's, which would have let such a ray through). **The demo's part**: the seat, and that the
+shots, aimed at the seat's hips, meet the hull (the hit is the hummer's, by its factors, and the driver takes nothing, #649), while no
+shot, bolt or missile meets the parked body. When he gets out the seat is
+cleared that frame and the same contact goes on with the body where it stands. Squad riders (#561) would be seats of their own, seen the
+same way. The turrets' AI leaves the parked body alone (#554): a turret takes no driver.
 
 The sensor is `play_brain.rs`'s `Sensor` (`Player::sensor`: its sight distance, field of view
 and contacts), and the squad's AI and the test map's NPCs, which have no brain, see by it too

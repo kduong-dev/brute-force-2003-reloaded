@@ -86,11 +86,13 @@ use super::*;
 
 /// The closing speed (m/s) under which the hull isn't taken to push a body: the collision's own push (play.rs `collide`, `walls`)
 /// moves what it touches slower than this, a hummer creeping up on a character or a character leaning on a parked one. **Invented**:
-/// a sixth of a walking pace (the squad's walk is about 1.8 m/s).
-const NUDGE_SPEED: f32 = 0.3;
+/// a sixth of a walking pace (the squad's walk is about 1.8 m/s). play_vehicle_ai.rs takes it for the speed from which the ride's
+/// engine is heard and a friend steps out of a hummer's way (#558).
+pub(super) const NUDGE_SPEED: f32 = 0.3;
 /// The closing speed (m/s) from which a hummer hurts what it runs into, and breaks a breakable object: slower, a body is pushed aside
 /// unhurt and an object is a wall. **Invented**: a brisk jog, about the speed a hummer pulls away at in its first second.
-const HURT_SPEED: f32 = 3.0;
+/// play_vehicle_ai.rs takes it for the speed from which a body dives out of a hummer's way (#558).
+pub(super) const HURT_SPEED: f32 = 3.0;
 /// A run-in's damage at `HURT_SPEED`, and what each m/s above it adds (`RAM_PER_SPEED`): `ram_damage`. **Invented**: so that a ram at the
 /// hummer's top speed (about 15 m/s) is 190, which kills any of the game's characters (the squad's 100 to 160) outright; at 8 m/s it
 /// is 85, a hurt that most survive, which the factors then change.

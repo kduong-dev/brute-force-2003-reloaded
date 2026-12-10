@@ -1290,10 +1290,12 @@ pub(super) fn line_of_sight(a: Vec3, b: Vec3) -> bool {
 }
 
 /// The world's part of the sight ray and of the muzzle corridor from `a` to `b` (`roller::clear`), with
-/// the collision of the hummer the player drives and of its cargo left out when either end is inside its
-/// hull (play_vehicle_ai.rs `passes`, `clear_past`): the game's ray has the objects of both its ends on
-/// its exclusion list (FUN_0004cfd0 puts the pair there, FUN_000df0a0 skips them), and the driver's end,
-/// seen in his seat (#558, play.rs `sight_list`), is his hummer. The demo's own: the game has no vehicle.
+/// the collision of the hummer the player drives and of its cargo left out when the ray is one to its
+/// driver, an end at his seat's head or hips (play_vehicle_ai.rs `passes`, `SEAT_END`, `clear_past`):
+/// the game's ray has the objects of both its ends on its exclusion list (FUN_0004cfd0 puts the pair
+/// there, FUN_000df0a0 skips them), and the driver's end, seen in his seat (#558, play.rs
+/// `sight_list`), is his hummer. Any other ray meets the hummer, one with an end inside its hull's box
+/// too. The demo's own: the game has no vehicle.
 fn world_clear(a: Vec3, b: Vec3) -> bool {
     match super::vehicle_ai::passes(a, b) {
         Some(own) => super::vehicle_ai::clear_past(a, b, &own),

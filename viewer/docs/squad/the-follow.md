@@ -71,11 +71,13 @@
   (EVT_GRENADE_NEAR -> GOAL_DIVE, the motion scripts' dive clip). **Out of a driven hummer's way** (#558, `play_vehicle_ai.rs`,
   [play/vehicles.md](../play/vehicles.md#vehicles-6-the-ai-and-a-driven-hummer-558)), the demo's own, the game having no vehicle
   rule: a member the hull will reach within 2.5 s (at 0.3 m/s or more) runs to a spot a metre beside its path, on its own side,
-  or across the path when its side has no room and the run is done before the hull comes, and holds there till it is within 0.3 m
-  of it (`squad_ai` takes the spot over the follow's own point, so a member steps aside in FOLLOW or WINGMAN; in GUARD or MOVE_OUT it
-  keeps to its order and only dives); any member a hull at 3 m/s or more will reach within a second dives out of its path, the
-  grenade's dive. Standing a while, Flint, Hawk and
-  Tex kneel (stand2crouch -> rp_crouch_idle, crouch2stand to move on), Brutus stays on his feet.
+  or across the path when its side has no room and its start (a kneel's getting up counted) and the run are done before the hull
+  comes (once it is crossing, the far side is kept: it isn't left halfway), and holds there till it is within 0.3 m of it (`squad_ai`
+  takes the spot over the follow's own point, so a member steps aside in FOLLOW or WINGMAN; in GUARD or MOVE_OUT it keeps to its
+  order and only dives); any member a hull at 3 m/s or more will reach within a second dives out of its path, the grenade's dive,
+  the way tested by the feelers as GOAL_DIVE tests its tries (across the path when its own side is walled and it is in the hull's
+  sweep, else none), and runs on to its spot until the dive can start (not while it gets up from a kneel, dodges or is in the air).
+  Standing a while, Flint, Hawk and Tex kneel (stand2crouch -> rp_crouch_idle, crouch2stand to move on), Brutus stays on his feet.
   Stand Ground and Move To hold or go elsewhere (**Squad commands**, below, #318). **The routes**
   (#335, play_routes.rs, [nav.md](../nav/squad-on-routes.md) "The squad on routes") never chase straight, so the squad
   goes round a lava pit by its walkway rather than across it. **It steers through the AI's
