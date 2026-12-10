@@ -573,6 +573,14 @@ pub(super) fn ridden_objects(ctl: &VehicleControl) -> &[u32] {
     ctl.session.as_ref().filter(|s| !s.ending && s.chase.placed && s.chase.picture).map_or(&[], |s| &s.chase.own)
 }
 
+/// Whether the ride's view is the picture (`Chase::picture`), and no longer ending: the follow camera whose target is the hummer, not
+/// a character. The game's FUN_00116340 fades a body by a follow camera only when its target (+0x148) is a character, so under this
+/// view no squad body fades by the depth (#648: play_camera.rs `body_alpha`'s `follow_view` is false, play_stealth.rs `fade_bodies`).
+/// Not true on the first frames, which blend in from the body's view (that is the body's follow camera, fading as on foot).
+pub(super) fn picture_shown(ctl: &VehicleControl) -> bool {
+    ctl.session.as_ref().is_some_and(|s| !s.ending && s.chase.placed && s.chase.picture)
+}
+
 /// The look-around after a frame of `dt` s: the right stick `stick` (as the pad reads it, `Pad::look`: right and down positive, so up
 /// is negative) cubed as the turret's sticks are and the mouse's move `mouse` in pixels (`mouse_turn` radians a pixel, play.rs
 /// `read_input`'s), `sign` the aim-invert setting's (`AimInvert::sign`). Right turns the view right (the yaw down, as `cam_yaw -=

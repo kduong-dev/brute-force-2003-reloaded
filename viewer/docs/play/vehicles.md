@@ -1037,6 +1037,16 @@ Round 3 (the review's and the tester's findings, main's 566a643 merged in), the 
   body; `BF_TEST_GO_AT` doesn't lift the hold, #554's found). The hummer is still drawn dark out in the open
   (#555's).
 
+* **No depth fade under the ride's view** (#648). The ride's view is a follow camera on the hummer, which isn't a character, so
+  it is treated as the turret's is (FUN_00116340 gives 1 for a follow camera whose target isn't a character; [camera.md](../camera.md)):
+  `fade_bodies` passes `body_alpha` a false `follow_view` while `vehicles::parks` and `vehicle_camera::picture_shown` (`Chase::picture`:
+  not on the first 0.6 s, which blend in from the body's view and fade as on foot). Demo-own, as the ride's view is. Verified
+  (`BF_MUTE=1 BF_BACKGROUND=1`, 75 frames, main's 64b36de against this build): sdm_e10 `BF_TEST_GOTO=47.2,-27.8,60,-27.8
+  BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_FULL_SQUAD=1 BF_ROUTE_LOG=1 BF_TEST_WARP="1.5,brutus,44.4,-29.8,,18.5;1.6,..."`
+  (the warp repeated every 0.1 s to 4.4 s: Brutus beside the body's camera, in the ride's picture right of the hummer). Main shows
+  the hummer's black body through his legs and chest (he is faded); this build shows him solid. The first frame that differs is 23,
+  as the blend ends (1.0 s + 0.6 s at 15 fps = frame 24).
+
 ### Vehicles sound: the hummer's engine, skids, knocks and doors (#639)
 
 **The game's hummers make no sound, so every sound here is a stand-in from the game's own libraries.** The knocks follow the

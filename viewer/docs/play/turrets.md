@@ -461,6 +461,16 @@ BF_TEST_GO_AT=99 BF_TEST_USE=2.0,0.6 BF_TURRET_LOG=1`.
   * `aim_frame_looks_along_the_direction`: FUN_0001d0c0's frame is bevy's `looking_to`'s;
   * `e05_rest_view`: 0x22a610's pose at rest is within 5 mm of rest_pose.md's eye.
 
+* **No depth fade under the turret's view** (#648). A turret's camera is a follow camera whose target isn't a character, so
+  FUN_00116340 gives 1 and the game fades nobody there (the body's own cover fade is the body's view's: [camera.md](../camera.md),
+  "Only through a follow camera"). `play_stealth.rs` `fade_bodies` passes `body_alpha` a false `follow_view` while
+  `turret_control::connected()`. Verified (`BF_MUTE=1 BF_BACKGROUND=1`, 90 frames, main's 64b36de against this build): e05
+  `BF_MAP=e05 BF_CHARACTER=hawk BF_TEST_NO_HOSTILES=1 BF_TEST_GOTO=43.96,-59.89,44.96,-60.24,48.5 BF_TEST_GO_AT=99
+  BF_TEST_FULL_SQUAD=1 BF_TEST_TURRET_TAKE=2.0,h_e6c32f56 BF_TEST_WARP="3.0,brutus,41.47,-58.64,,51.5;3.1,..."` (the warp
+  repeated every 0.1 s to 6.9 s, so Brutus hangs 2.5 m ahead of the turret's eye, which sits 4 m above the platform, between
+  the body's camera and the body). Main shows him all but invisible in the turret's picture (frames 60, 80); this build shows
+  him solid. The frames are the same until he arrives (frame 46 is the first that differs).
+
 ### Turrets 3: aiming and firing a taken turret (#477)
 
 `src/bin/play_turret_gun.rs`, with the slew in `play_turrets.rs` (`slew_turrets`, `TurretAim`,

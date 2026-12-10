@@ -197,10 +197,14 @@ dropship (its drawn hull up to 2 m outside it) and m08_b's tree, object 326 (its
   false and it gives 1 (play_stealth.rs `fade_bodies` passes it). Before, e34's opening path camera made
   Brutus and Hawk see-through (script time 15.4-16.8 s) where take01 (v 23.7-24.6) keeps them solid, and
   m09_a's startup made the far squad faint. Skills' own opacity (Hawk's stealth) is untouched.
-  Not modelled: the free camera, the map editor's flight, the hummer's ride view and a turret's camera still
-  fade as the follow camera does. The first three are the demo's own views. A turret's camera is a follow camera
-  (kind 1) on a target that isn't a character, so the target test gives 1: the game fades nobody there, which
-  the demo doesn't do yet (a follow-up ticket).
+  A turret's view is the same (#648): its camera is a follow camera (kind 1) on the turret, which isn't a
+  character, so the target test gives 1 and the game fades nobody there; so does the hummer ride's view
+  (demo-own: a follow camera on the hummer). `follow_view` is false while `turret_control::connected()` (a
+  turret session runs, its view the picture) and while the ride's view is the picture (`vehicles::parks` and
+  `vehicle_camera::picture_shown`: `Chase::picture`, so not on the ride's first frames, which blend in from the
+  body's follow camera and fade as on foot); `fade_bodies` passes it.
+  Not modelled: the free camera and the map editor's flight still fade as the follow camera does (the demo's
+  own views, no game camera to copy).
 
 ## First person (#268, #465, demo-own)
 
@@ -312,6 +316,8 @@ run without `BF_SCRIPT_LOG`, so not confirmed playing) show no difference; m01_a
 frames: `BF_MAP=e34 BF_TEST_GOTO=-103,-96,-70,-96`, `BF_MAP=sdm_e34 BF_TEST_GOTO=-44.4,15.5,-44.4,16.3` and the
 test map (`--test BF_TEST_FULL_SQUAD=1 BF_TEST_GOTO=0,0,0,-30`, Brutus between the camera and the leader), 240
 frames each.
+
+**#648** (no depth fade under a turret's or the hummer ride's view; BF_CAPTURE, `BF_MUTE=1 BF_BACKGROUND=1`, main 64b36de against this build): a squad mate in the turret's picture (e05) and in the ride's (sdm_e10) is faded on main and solid now: the recipes are in [play/turrets.md](play/turrets.md) (Turrets 2) and [play/vehicles.md](play/vehicles.md) (Vehicles 4). The follow camera is unchanged, 0 differing frames: the fade recipe (`--test BF_TEST_FULL_SQUAD=1 BF_TEST_GOTO=0,0,0,0 BF_TEST_WARP="0.5,brutus,0,2.2;0.5,flint,1.0,2.6"`, 90 frames), `BF_MAP=e34 BF_TEST_GOTO=-103,-96,-70,-96` (240), `BF_MAP=sdm_e34 BF_TEST_GOTO=-44.4,15.5,-44.4,16.3` (240) and the e34 opening cutscene (330).
 
 The unit tests (`cargo test --bin bf_play camera`) check the convex test (with a triangle 1.5 cm
 past the wedge's tip meeting it and one 9.5 cm past not, #275), the wedge's steps against
