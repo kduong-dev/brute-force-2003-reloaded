@@ -500,3 +500,27 @@ The reload ending the pose and the camera's hold is a fit to take29 (the code th
 the ready timer there isn't found). The box's size against the take's waits on the cameras
 matching: re-measured after #129's merge with the camera in, 115.5 units to the take's 105, where
 it was 98.5 with the camera out; the sphere leaves out the bones' parts (above).
+
+## Use in progress (#647)
+
+`bf_play --test` with `BF_MUTE=1 BF_BACKGROUND=1 BF_SKILL_LOG=1 BF_WEAPON_LOG=1`, the L-Shot-50 laid 3 m ahead
+(`BF_TEST_GOTO=0,0,0,-1.8 BF_TEST_WALK=1 BF_TEST_GUN=L-Shot-50,3.0,0.0 BF_TEST_SWAP=3`), against main's
+64b36de build:
+
+* **Brutus, a press in the pickup** (`BF_CHARACTER=0 BF_TEST_SKILL=1.0,3.6,5.0`; the pickup 3.33-4.00 s, the
+  clip from 3.40): main switches Vengar off at 3.73 and on again at 5.13; the build ignores the 3.6 press
+  (it is dropped in the key's read, so nothing is logged) and the 5.0 press switches it off at 5.13. Frame 65: the red Vengar
+  view still up where main's is off.
+* **Tex, berserk and a waiting pickup** (`BF_CHARACTER=3 BF_TEST_SKILL=1.0,3.6,9.0`): in berserk the
+  pickup's clip waits (`overlays_blocked`) until it gives up at 8.40 s; main ends the berserk on the 3.6
+  press (3.73, off at 4.27) and the pickup plays; the build ignores it, and the 9.0 press ends it.
+* **Stamina at 0 through it** (`BF_TEST_STAMINA=0@3.6`, Brutus; `0@4.0`, Tex): the "at 0" command gets
+  through: Brutus off at 3.73 during the clip, Tex's off overlay at 4.13 (his berserk ends at 4.67, the pickup
+  plays from 5.20).
+* **No regression, no pickup**: each character (`BF_CHARACTER=0..3 BF_TEST_GOTO=0,0,0,-4
+  BF_TEST_SKILL=1.0,4.5 BF_TEST_STAMINA=0@5.5`, 105 frames): 0 frames differ from main's, the skill logs the
+  same line for line.
+* `cargo test`: `a_use_in_progress_drops_the_toggle_but_the_stamina_at_0` (play_skills.rs).
+
+Not run: a special use (Hawk's or Tex's bypass) with a toggle in it, the squad order (Toggle Ability) or an
+AI goal's send during a use (the unit test covers `command`'s gate for the order's send, not the goal).

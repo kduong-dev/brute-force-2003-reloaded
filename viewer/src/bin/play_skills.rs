@@ -1072,6 +1072,20 @@ pub fn free_to_act(u: &Player) -> bool {
         && u.switching.is_none() && u.gun_use.is_none() && u.skill.toggling.is_none() && u.special.is_none() && u.blade.is_none() && lets_act(u)
 }
 
+/// Whether `u` has a use in progress, the use target char+0x640 set (#647): a weapon pickup from its
+/// start to the grab, which clears it (`GunUse::using`, FUN_000c4f10), or a special use from its start
+/// to its countdown's end or cancel (`SpecialUse::linked`, 0x122800 and FUN_00122870 clearing it).
+/// The two things the game does with it for a skill's toggle: the player controller's update ends
+/// at 0x1350a7 right after 0x134236 while it's set, so its White (0x134d27), Y (0x134dd8), X
+/// (0x134c93) and black (0x13438b) presses send nothing; and the command handler's CT_TOGGLE_SPECIAL
+/// case (0x1224a5) calls the toggle only with the skill on and stamina at 0 or under, which also
+/// drops the sends that come from elsewhere, the AI's and the squad order's (0x36f8e, 0x36ff0), the
+/// dry gun's (Tex's 0x13d82f, Flint's 0x13cc4c) and the stamina update's at a stamina above 0.
+/// Asked by `command` and the controller's keys (`skill_input`, play_itembox.rs's black button).
+pub fn use_in_progress(u: &Player) -> bool {
+    u.gun_use.as_ref().is_some_and(|g| g.using()) || u.special.as_ref().is_some_and(|s| s.linked())
+}
+
 /// Whether `u`'s skill lets `u` start an action now (`SkillKind::lets_act`, the skill's +0x14 that
 /// FUN_00117210 ends with): not while Flint's Advanced Targeting is on. A reload, a weapon switch,
 /// a grenade thrown or placed and the medkit wait for it (play_ammo.rs, play.rs,
@@ -2199,7 +2213,8 @@ fn skill_input(keys: Res<ButtonInput<KeyCode>>, mut player: ResMut<Player>, mut 
     }
     // (none of the controller's keys while a special use runs: its use branch takes X and the rest of
     // its update, 0x134236; #145)
-    let using = player.special.is_some();
+    // (and not while a weapon pickup is under way: the same char+0x640, `use_in_progress` #647)
+    let using = player.special.is_some() || use_in_progress(&player);
     if ended_by_actions(&player) && !player.dead && !using {
         let log = std::env::var("BF_SKILL_LOG").is_ok();
         if std::mem::take(&mut player.switch_pressed) {
@@ -2513,6 +2528,16 @@ pub fn send(u: &mut Player, why: &str) -> bool {
 /// (0x1224a5) calls the skill's toggle, and its answer is carried out. (`why` is for the log.)
 fn command(u: &mut Player, k: &mut dyn SkillKind, env: &mut Env, why: &str) {
     let was = u.skill.on;
+    // a use in progress (char+0x640, `use_in_progress`): the handler calls the toggle only with the
+    // skill on and stamina at 0 or under (0x1224a5-0x1224d3: FUN_00023c80, then the stamina char+0x490
+    // against 0), every other send is dropped, with no refusal logged: the ones that come every frame
+    // (at 0, the order's, a skill's own dry-gun end) would flood it
+    if use_in_progress(u) && !(was && u.stamina <= 0.0) {
+        if env.log && !(why == "at 0" || why == ORDERED || why == "its own end") {
+            println!("t={:.2} {}: toggle ({why}) dropped: a use is in progress (char+0x640), stamina {:.2}", u.sim_time, unit_name(u), u.stamina);
+        }
+        return;
+    }
     // (the one at 0 and the order's goal's come every frame: their refusals, the skill's own
     // reasons included, go unlogged, and so does a switch on the activate will refuse, under 10%:
     // Brutus's and Flint's toggles answer Now and leave the 10% to it; but the goal's first
@@ -2899,5 +2924,45 @@ mod tests {
         assert!(holds_still(&u));
         u.skill.toggling = None;
         assert!(!holds_still(&u));
+    }
+
+    /// A Spirit of Vengar's Brutus with a stamina of `stamina`, the skill on or off.
+    fn brutus(on: bool, stamina: f32) -> Player {
+        let data = SkillData { skill_set: CSKILL_BRUTUS, max_stamina: 100.0, cost: 3.0, recovery: 1.5, stamina_update: true, ..Default::default() };
+        let mut u = Player::new(0);
+        u.skill = Skill::new(Some(&data), &CombatSkills::default());
+        u.skill.on = on;
+        u.max_stamina = 100.0;
+        u.stamina = stamina;
+        u
+    }
+
+    /// #647: with a use in progress (char+0x640, here a weapon pickup before its grab) the command handler
+    /// calls the toggle only with the skill on and the stamina at 0 or under (0x1224a5-0x1224d3): the
+    /// key's or the order's toggle is dropped, on or off; the stamina's at 0 gets through; and with the use
+    /// over (the grab) everything is as before.
+    #[test]
+    fn a_use_in_progress_drops_the_toggle_but_the_stamina_at_0() {
+        // off, a press: dropped
+        let mut u = brutus(false, 100.0);
+        u.gun_use = Some(weapon_pickups::GunUse::begun());
+        assert!(use_in_progress(&u));
+        assert!(!send(&mut u, "key"), "the on press is dropped");
+        // on, a press, with stamina left: dropped
+        let mut u = brutus(true, 50.0);
+        u.gun_use = Some(weapon_pickups::GunUse::begun());
+        assert!(send(&mut u, "key") && send(&mut u, ORDERED), "the off press and the order's are dropped");
+        // on, at 0: through
+        u.stamina = 0.0;
+        assert!(!send(&mut u, "at 0"), "the stamina's end gets through");
+        // the use over (the grab): a press toggles
+        let mut u = brutus(true, 50.0);
+        u.gun_use = Some(weapon_pickups::GunUse::begun());
+        u.gun_use.as_mut().unwrap().grabbed = true;
+        assert!(!use_in_progress(&u));
+        assert!(!send(&mut u, "key"), "the grab ended the use: the press switches it off");
+        // no use at all
+        let mut u = brutus(true, 50.0);
+        assert!(!send(&mut u, "key"));
     }
 }

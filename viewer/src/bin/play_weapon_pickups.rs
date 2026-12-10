@@ -228,6 +228,13 @@ pub struct GunUse {
 }
 
 impl GunUse {
+    /// A use just begun on no real gun (a test's: play_skills.rs's #647 tests).
+    #[cfg(test)]
+    pub(super) fn begun() -> GunUse {
+        GunUse { target: Entity::PLACEHOLDER, slot: 0, class: 1, timeout: USE_TIMEOUT, clip: None, time: 0.0, released: false, grabbed: false,
+                 release_due: false, grab_due: false }
+    }
+
     /// The use is the character's still (char+0x640 set): from its start to the grab, which ends
     /// it (FUN_000c4f10), though the clip plays on.
     pub fn using(&self) -> bool {

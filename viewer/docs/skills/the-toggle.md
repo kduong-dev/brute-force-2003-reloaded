@@ -118,3 +118,32 @@ and 0.89-0.97 s for Hawk less the rig's 0.02-0.06 s input delay.
 * The squad AI never switches a skill on by itself (take32: 60 s of fighting; no personality uses
   goal 127, #35 leads §5); only the menu's Toggle Ability does (#333). A skill so switched on stays
   on under the AI until its stamina runs out, its own end, death or the next Toggle Ability.
+
+### A use in progress drops the toggle (#647)
+
+While the character's use target char+0x640 is set (a weapon pickup from its start to the grab, or a
+special use from its start to its countdown's end or cancel: `skills::use_in_progress`), a skill's
+toggle is dropped, whatever its sender. Two places in the game do it, both read from the code:
+
+* **The player controller** (the update at 0x13420e): right after it fetches the character it reads
+  char+0x640 (0x134236) and, when it's set, runs only the use's X-hold counter and jumps to the
+  update's end (0x1350a7). Everything after it is skipped: the White button (CT 8 at 0x134d27), Y
+  (0x134dd8), X let go (0x134c93) and the black button (0x13438b). Y, X and black then do nothing
+  either (they were to send the toggle *instead of* their own command). In the demo `skill_input`
+  (V and the Y, X keys) and play_itembox.rs's black button read it.
+* **The command handler** (the case at 0x1224a5): with char+0x640 set it calls the skill's toggle only
+  when the skill is on (FUN_00023c80) and the stamina char+0x490 is at 0 or under (the compare against
+  0.0 at 0x3a4f88, `test ah, 0x41; jp`); every other CT_TOGGLE_SPECIAL is dropped there. All the
+  senders reach it through the character vtable +0x15c, none tests char+0x640 itself: the AI's goal
+  (GOAL_TOGGLE_COMBAT_SKILL's 0x36f8e, 0x36ff0, so the Squad Command menu's Toggle Ability too), Tex's
+  dry second gun (0x13d82f), Flint's dry gun in hand (0x13cc4c) and the stamina update's (0x11a914). Of
+  them only the stamina update, at 0, and an own end that comes at 0 stamina get through. In the
+  demo `command` holds the gate (its drops are logged under `BF_SKILL_LOG` except for the every-frame
+  ones: at 0, the order's, an own end).
+
+The demo's special-use window for the controller's keys is from the use's start to its end clip's end
+(`Player::special`, #145), a frame count the game's would have shorter (the end clip is after the links
+clear, char+0x640 0); `command` uses the game's (`SpecialUse::linked`).
+
+Verified (#647, `BF_SKILL_LOG=1 BF_WEAPON_LOG=1`): see the "Use in progress" section of
+[how it was checked](how-it-was-checked.md).
