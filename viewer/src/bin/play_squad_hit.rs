@@ -172,7 +172,7 @@ pub fn taken(entry: &EventEntry, floor: f32) -> bool {
 /// The priority of the running goal's own event for `u`, which a hit's event has to rank above (`taken`): 0 for
 /// the base goal, the attack goal's EVT_ENEMY_SEEN (FIGHT_PRIORITY) while it fights (`fighting`), EVT_TURRET's
 /// (18.5) while its GOAL_ATTACK_GUARD runs on a turret (#540, play_turret_contacts.rs).
-fn floor(u: &Player) -> f32 {
+pub(super) fn floor(u: &Player) -> f32 {
     let fight = if fighting(u) { FIGHT_PRIORITY } else { 0.0 };
     turret_contacts::goal_priority(u).map_or(fight, |p| p.max(fight))
 }

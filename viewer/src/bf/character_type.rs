@@ -104,6 +104,8 @@ const H_FIELD_OF_VIEW: u32 = 0x1B23_27A0;
 const H_AI_ACCURACY: u32 = 0x12A0_4758;
 /// A type `<ai>`'s h_e3d8aeef: the EVT_SQUAD_MATE_FIRING radius (`TypeAi::mate_radius`).
 const H_AI_MATE_RADIUS: u32 = 0xE3D8_AEEF;
+/// A type `<ai>`'s h_1a6e5c6e: the low-health share (`TypeAi::low_health`; the name not recovered).
+const H_AI_LOW_HEALTH: u32 = 0x1A6E_5C6E;
 /// A type `<ai>`'s h_150b4e02 and h_e244891c: the attack goals' stand-off and near bound
 /// (`TypeAi::standoff`, `near_bound`; names not recovered).
 const H_AI_STANDOFF: u32 = 0x150B_4E02;
@@ -373,6 +375,12 @@ pub struct TypeAi {
     /// EVT_SQUAD_MATE_FIRING (FUN_00045530 compares the squared distance with its square). 20 on
     /// the four
     pub mate_radius: f32,
+    /// h_1a6e5c6e (an int: the type parser FUN_00188470 puts it at the record's +0x1c, FUN_0001ff70 at the AI
+    /// settings' byte +0x18, which the sensor's vtable +0x68, 0x10fb30, returns): the share of its hit points, in
+    /// per cent, under which a squad brain's low-health poll posts EVT_HEALTH_LOW (FUN_0001ab90, #329: `trunc(hp x
+    /// 100 / max) < it`). 50 on the four squad types (`objecttypes-common.xml` lines 124, 187, 249, 319) and the
+    /// SDM squads; 25 on most other types, 10 on the Supermutant; 0 when the type has none (never posts)
+    pub low_health: i64,
     /// vision-range (m) and half-fov (degrees)
     pub vision_range: f32,
     pub half_fov: f32,
@@ -819,6 +827,7 @@ pub fn parse_type(e: &Element, archive: &str, library: &str) -> Option<Character
         personalities: ["personality-freewill", "personality-follow", "personality-formation", "personality-guard", "personality-wingman",
                         "personality-moveout"].map(|k| name(a, h(k))),
         mate_radius: num(a, H_AI_MATE_RADIUS).unwrap_or(0.0),
+        low_health: int(a, H_AI_LOW_HEALTH).unwrap_or(0),
         vision_range: num(a, h("vision-range")).unwrap_or(0.0),
         half_fov: num(a, h("half-fov")).unwrap_or(0.0),
         squad_leash: num(a, h("squad-leash-dist")).unwrap_or(0.0),

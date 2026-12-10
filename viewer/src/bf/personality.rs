@@ -50,6 +50,24 @@ pub const GOAL_NOOP: i64 = 86;
 /// GOAL_DODGE (59, the GOAL_ name table 0x3bcbb4): the goal the squad modes' EVT_DAMAGED, EVT_DAMAGED_BY_PC
 /// and EVT_SHOT_AT entries draw, started by 0x40420 (MT_DODGE_LEFT / _RIGHT, a 3 s cooldown).
 pub const GOAL_DODGE: i64 = 59;
+/// EVT_HEALTH_LOW (5, the EVT_ name table 0x3bdb9c): what a squad brain's low-health poll posts (FUN_0001ab90,
+/// #329: every 0.5 s while its hit points are under its type's `<ai h_1a6e5c6e>` per cent of its maximum). The
+/// squad modes' entries (`common/ai/personality.xml`): FOLLOW h_169b2725 and GUARD h_155e52d6 draw GOAL_HEAL_SAFE
+/// (priority 23 and 21, GUARD's with QG_ALLOW_COMBAT and QG_ALLOW_COVER), WINGMAN h_ea20a17d GOAL_HEAL (23),
+/// MOVE_OUT h_0f69b8b2 GOAL_NOOP with QG_HEAL (23), the SDM / DM squads' h_f1f9fd24 GOAL_HEAL 4 :
+/// GOAL_ATTACK_SM_GUTTERBALL 1 (23).
+pub const EVT_HEALTH_LOW: i64 = 5;
+/// GOAL_HEAL (20) and GOAL_HEAL_SAFE (39) (the GOAL_ name table 0x3bcbb4): one goal under two ids (the goal
+/// table FUN_00012b40 gives 39 three slots that jump to 20's: start 0x348d0, end 0x2d5e40, update 0x34a80), but
+/// of two classes (FUN_000560c0's table 0x4a5908): 20 is class 0x20, "uninterruptible", 39 class 0, which decides
+/// whether the start may push GOAL_TOGGLE_COMBAT_SKILL over it (play_heal.rs, todo/329 leads Q1).
+pub const GOAL_HEAL: i64 = 20;
+/// GOAL_HEAL_SAFE (39): GOAL_HEAL's slots under another id, of class 0 (above); FOLLOW's and GUARD's EVT_HEALTH_LOW
+/// goal, so the start's toggle push goes through over it (todo/329 take13).
+pub const GOAL_HEAL_SAFE: i64 = 39;
+/// GOAL_ATTACK_SM_GUTTERBALL (115): the Roller set down (the 0x372e0 row), which the SDM / DM squads'
+/// EVT_HEALTH_LOW entry draws 1 time in 5; its start needs the store's (3, 4) stack with a count.
+pub const GOAL_ATTACK_SM_GUTTERBALL: i64 = 115;
 /// EVT_DAMAGED_BY_PC (35, the EVT_ name table 0x3bdb9c): what a hit by a character of a player-flag type
 /// (type+0x1a8 bit 0: the four, a deathmatch class, a marine) posts to the one it hits (the brain's damage
 /// handler, 0x3e891-0x3e8df). FOLLOW's entry (priority 15) is a lone GOAL_DODGE, WINGMAN's DODGE 1 : NOOP 2,
@@ -110,6 +128,10 @@ pub const GOAL_WALK_LOOK: i64 = 105;
 pub const QG_ALLOW_COMBAT: u32 = 0xF023_3972;
 pub const QG_ALLOW_COVER: u32 = 0xEA87_4132;
 pub const QG_IDLE_TIME: u32 = 0xED46_A645;
+/// h_0ddca78a, QG_HEAL (#329): MOVE_OUT's EVT_HEALTH_LOW entry carries it with a GOAL_NOOP, so nothing is pushed
+/// over the walk: FUN_0003a4a0 calls GOAL_HEAL's start (0x348d0) itself and sets the heal's pending bit when it
+/// takes (brain+0x892 bit 15, 0x3a524), clears it when it refuses (0x3a534).
+pub const QG_HEAL: u32 = 0x0DDC_A78A;
 /// h_e1575d8d, the cover grenadier (FUN_0003a4a0 sets brain+0x464 bit 2): h_032b0602's entry for event
 /// 2 (priority 1.1, GOAL_NOOP) carries it, so a brain with that personality throws grenades from
 /// cover (the walk to it, ATTACK_COVER's state 7 and 8: FUN_0002fd40, GOAL_THROW_GRENADE pushed through

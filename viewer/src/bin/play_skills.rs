@@ -501,6 +501,13 @@ pub trait SkillKind: Send + Sync {
     fn stands_to_toggle(&self) -> bool {
         false
     }
+    /// Whether GOAL_HEAL's start (0x348d0, #329) switches the skill off before the medkit: its vtable +0x114, which
+    /// only that start asks (0x34a0f). Tex's, Flint's and McTavish's say yes while the skill is on (0x13d3f0, the on
+    /// bit skill+0x1c bit 0: `heal_toggles` adds the on test); the base no (0x20e200: Brutus's, Hawk's). The start then
+    /// pushes GOAL_TOGGLE_COMBAT_SKILL over the heal goal instead of arming the use (play_heal.rs `start`).
+    fn toggles_to_heal(&self) -> bool {
+        false
+    }
     /// An effect skill's `<effect-data>` record (FUN_0013de50's copy at skill+0x20..+0x38): what
     /// its spawner FUN_0013e410 starts when the skill sets `Skill::fire` (play_effect_skills.rs).
     /// None for a skill without one: the squad's four.
@@ -1248,6 +1255,13 @@ pub fn stands_to_toggle(u: &Player) -> bool {
     u.skill.kind.as_ref().is_some_and(|k| k.stands_to_toggle())
 }
 
+/// Whether GOAL_HEAL's start switches `u`'s skill off before the medkit (the skill's +0x114, `SkillKind::
+/// toggles_to_heal`, 0x13d3f0: true while the skill is on): Tex's berserk, Flint's and McTavish's targeting
+/// (play_heal.rs `start`, #329).
+pub fn heal_toggles(u: &Player) -> bool {
+    u.skill.on && u.skill.kind.as_ref().is_some_and(|k| k.toggles_to_heal())
+}
+
 /// Whether `u`'s skill is an attack for the AI (the skill's +0x10c, `SkillKind::attack_skill`: the
 /// effect skills), whose target point GOAL_TOGGLE_COMBAT_SKILL's start would write
 /// (play_orders.rs `toggle_ability`).
@@ -1624,6 +1638,11 @@ impl SkillKind for Berserker {
 
     /// (+0x11c, 0x213690: his toggle has no berserk transition from a kneel)
     fn stands_to_toggle(&self) -> bool {
+        true
+    }
+
+    /// (+0x114, 0x13d3f0 on his vtable 0x39d058: GOAL_HEAL's start switches the berserk off first, #329 take13)
+    fn toggles_to_heal(&self) -> bool {
         true
     }
 }
@@ -2106,6 +2125,12 @@ impl SkillKind for Targeting {
     /// (+0x11c, 0x213690, as Tex's: the order's goal stands her up first, though her own toggle
     /// takes a kneel)
     fn stands_to_toggle(&self) -> bool {
+        true
+    }
+
+    /// (+0x114, 0x13d3f0 on Flint's vtable 0x39d2c8 and McTavish's 0x39c4b0, as Tex's: GOAL_HEAL's start switches
+    /// the targeting off first; #329 leads Q1, read from the binary, not filmed)
+    fn toggles_to_heal(&self) -> bool {
         true
     }
 }

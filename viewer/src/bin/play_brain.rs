@@ -305,6 +305,10 @@ pub struct Command {
     /// its start kept (brain+0x3c4 bit 6, 0x36e80); None with no such goal. Its update sends the
     /// toggle until that state has changed (play_orders.rs `toggle_goal`)
     pub toggle: Option<bool>,
+    /// The medkit heal (#329, play_heal.rs): the low-health poll's timer (brain+0x378), EVT_HEALTH_LOW queued, the
+    /// heal record (brain+0x890 / +0x892: the stack, the amount, the use started and the use pending) and GOAL_HEAL
+    /// on top of the goal stack while its toggle path runs
+    pub heal: heal::Heal,
     /// brain+0x3c4 bit 0: the walk line, "on my way" (1ecaeb98), has been said for this order.
     /// FUN_00021b70 (state 9 of the wingman follow) says it once and sets the bit; WINGMAN's mode
     /// change and its allow flags (FUN_00018040, FUN_00018000) clear it, and so does
@@ -344,7 +348,7 @@ impl Default for Command {
     /// Fire At Will's alone (`walk_said`, #343), so a fresh start's walks say nothing.
     fn default() -> Self {
         Command { mode: Mode::Follow, allow: ALLOW_COMBAT | ALLOW_COVER, grant: None, point: None, events: 0, since: 0.0, best: f32::MAX, stalled: 0.0, rounds: 0,
-                  toggle: None, walk_said: false, joined: 0 }
+                  toggle: None, heal: heal::Heal::default(), walk_said: false, joined: 0 }
     }
 }
 
@@ -376,6 +380,9 @@ impl Command {
         self.best = f32::MAX;
         self.stalled = 0.0;
         self.toggle = None;
+        // (the heal goal and its event go with the goal stack and the event queues; the heal record at brain+0x890
+        // isn't the goal's and stays, an armed use with it: play_heal.rs `Heal::mode_changed`)
+        self.heal.mode_changed();
         self.joined = next_join();
         true
     }

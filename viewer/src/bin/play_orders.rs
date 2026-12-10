@@ -199,7 +199,9 @@ pub fn gate(u: &Player, target: Option<Vec3>, toward: Option<Vec3>) -> (Option<V
 /// One frame of an AI squad member `m`'s goal in its mode (in place of play.rs `squad_ai`, which
 /// is FOLLOW's and WINGMAN's: `leader`, `lead`, `mates`, `slot`, `heading` are its), firing at
 /// `target` and turning to `toward` as `gate` left them; or, while the Squad Command menu's Toggle
-/// Ability has its goal on top, that goal alone (`toggle_skill`); or, while a special use runs or
+/// Ability has its goal on top, that goal alone (`toggle_skill`); or, while a heal goal is on top
+/// through its toggle path (#329, play_heal.rs `holds`: its use done by `heal::frame` before this),
+/// its hold (`hold`); or, while a special use runs or
 /// its order's GOAL_SPECIAL is on (#145, play_special_use.rs `think`), that alone; or, while
 /// EVT_TURRET's GOAL_ATTACK_GUARD runs on a hostile turret (#540, play_turret_contacts.rs: its 18.5
 /// over the mode's goals; Move To's personality has no entry), that alone: a test map NPC that
@@ -214,6 +216,12 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
         return;
     }
     if toggle_skill(m, dt) {
+        return;
+    }
+    // (#329) GOAL_HEAL_SAFE on top through its toggle path, after the toggle: its update does the use (play_heal.rs
+    // `machine`, before this), and it neither moves nor fires
+    if heal::holds(m) {
+        hold(m, dt);
         return;
     }
     if let Some(personality) = turret_personality(m, game) {
@@ -646,6 +654,8 @@ pub fn taken(u: &mut Player) {
         u.parked = Some(b);
     }
     u.command.toggle = None;
+    // (#329: a heal goal with them; the heal record stays, play_heal.rs `taken`)
+    heal::taken(u);
     // (its goals popped: the route goes too, play_routes.rs, and the follow's claim)
     u.router.stale = true;
     u.follow.restart();
@@ -673,6 +683,8 @@ pub fn released(u: &mut Player) {
     }
     let was = u.command.allow;
     u.command.released();
+    // (#329: no heal goal, no EVT_HEALTH_LOW from before; the heal record stays, play_heal.rs `released`)
+    heal::released(u);
     // (a lit bottle isn't left in the hand of a member the AI plays: the press that puts it away,
     // the demo's own for the product owner's Molotov Mutant, #211, play_skills.rs `control_left`)
     skills::control_left(u);
