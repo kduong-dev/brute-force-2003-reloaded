@@ -4590,13 +4590,38 @@ struct Fx {
     spark_mat: Handle<StandardMaterial>,
 }
 
+/// Whether the flat test floor is bare (#309, the product owner's call): a map the front end's CREATE
+/// LEVEL made, or a map file saved from one (its `bare` member, play_editor_maps.rs), is the floor and
+/// the map editor's ground on it alone, without the test map's things: its pillars (`test_floor`,
+/// `pillars`), its weapon rack and pickups (play_testmap.rs `spawn_test_map`) and its music
+/// (play_testworld.rs `start_map`). Set where a map is asked for, before it starts: the front end's
+/// CREATE LEVEL (bare), LOAD LEVEL (as its file says), TEST LEVEL and IMPORT LEVEL (not:
+/// play_editor_menu.rs), BF_TEST_MAP_FILE (as its file says, play_editor_maps.rs `start_file`) and a
+/// level switch (as the map file a load puts on the next map says, else not: play_testworld.rs
+/// `start_switch`). Not by a system of its own as the map starts: bevy sorts a schedule from its whole
+/// graph, and one added there can move unrelated ones (play_editor_select.rs `SelectUpdate`, #187). Off
+/// the test map nothing reads it. Kept outside the world because `pillars`, which the shots, bolts and
+/// grenades ask, has none to look in (as the arena it reads hasn't).
+static BARE_FLOOR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether the flat test floor is bare (see BARE_FLOOR).
+pub fn bare_floor() -> bool {
+    BARE_FLOOR.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Make the next map's test floor bare or not (see BARE_FLOOR).
+pub fn set_bare_floor(on: bool) {
+    BARE_FLOOR.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Pillars of the test ground (centres); they stop shots. Only on the flat test floor (no arena, or
 /// the one the test tools' scenery gave it: #185, `world::Arena::flat`, its ground and the pieces put
 /// on it), and none where the map editor's ground is (#194, play_editor_ground.rs: it takes the
-/// floor's place there, and hides their drawn boxes, `FloorParts`).
+/// floor's place there, and hides their drawn boxes, `FloorParts`), nor on a bare floor (#309,
+/// `bare_floor`: `test_floor` draws none).
 fn pillars() -> impl Iterator<Item = Vec3> {
     let arena = world::arena();
-    let flat = arena.as_ref().is_none_or(|a| a.is_flat());
+    let flat = arena.as_ref().is_none_or(|a| a.is_flat()) && !bare_floor();
     let ground = arena.and_then(|a| a.ground_grid());
     (-3..=3).flat_map(|i| (-3..=3).map(move |j| (i, j))).filter(move |_| flat)
         .filter(|&(i, j): &(i32, i32)| (i + j) % 2 == 0 && (i, j) != (0, 0))
@@ -4822,7 +4847,8 @@ fn aim_ray(p: &Player) -> (Vec3, Vec3) {
 /// #186), as BF_LavaMaterial takes the world's key light's (level.rs `objects_key`).
 const FLOOR_KEY: [f32; 3] = [0.85, 0.82, 0.76];
 
-/// The flat test floor: checkered ground, pillars, camera and lights (BF_MAP=flat).
+/// The flat test floor: checkered ground, pillars (none on a bare floor, #309: `bare_floor`), camera
+/// and lights (BF_MAP=flat).
 fn test_floor(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>,
               images: &mut Assets<Image>) {
     commands.spawn((MainCamera, Camera3d::default(), Transform::from_xyz(0.0, 1.0, 4.0).looking_at(Vec3::ZERO, Vec3::Y),
@@ -4872,9 +4898,10 @@ fn test_floor(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mu
     let pillar = meshes.add(Cuboid::new(0.6, 3.0, 0.6));
     let stone = materials.add(StandardMaterial { base_color: Color::srgb(0.55, 0.5, 0.45), perceptual_roughness: 0.9, ..default() });
     let mut pillars = vec![];
+    let bare = bare_floor();
     for i in -3..=3 {
         for j in -3..=3 {
-            if (i + j) % 2 == 0 && (i, j) != (0, 0) {
+            if (i + j) % 2 == 0 && (i, j) != (0, 0) && !bare {
                 pillars.push(commands.spawn((Mesh3d(pillar.clone()), MeshMaterial3d(stone.clone()),
                                              Transform::from_xyz(i as f32 * 9.0, GROUND + 1.5, j as f32 * 9.0))).id());
             }
