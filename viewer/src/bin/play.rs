@@ -407,9 +407,10 @@ pub fn load_map(game: &mut Game, map: &str) -> Option<Level> {
                 collision_check(game, &l, map);
                 std::process::exit(0);
             }
-            // a map with a hummer: the engine and door sounds its libraries lack are read from other levels' (#639)
+            // a map with a hummer: the engine and door sounds its libraries lack are read from other levels' (#639), and the horn's (#645)
             if l.objects.iter().any(|o| o.kind == vehicles::HUMMER) {
                 vehicle_sound::borrow(game);
+                vehicle_horn::borrow(game);
             }
             let a = world::Arena::install(game, &l);
             a.settle_pickups(game, &mut l);
@@ -1414,6 +1415,8 @@ fn main() {
         .add_plugins(vehicle_hud::plugin)
         // (the hummer's sound: in the ride's schedule too, after the view)
         .add_plugins(vehicle_sound::plugin)
+        // (the hummer's horn, #645: in the ride's schedule too, after the view)
+        .add_plugins(vehicle_horn::plugin)
         // (its systems only with its hooks: last, so the others' schedules are as they were)
         .add_plugins(moving::plugin)
         // (a hummer's death and its wreck, #559: in the ride's schedule too)
@@ -1727,6 +1730,8 @@ mod vehicle_camera;
 mod vehicle_hud;
 #[path = "play_vehicle_sound.rs"]
 mod vehicle_sound;
+#[path = "play_vehicle_horn.rs"]
+mod vehicle_horn;
 #[path = "play_moving.rs"]
 mod moving;
 #[path = "play_vehicle_wreck.rs"]
