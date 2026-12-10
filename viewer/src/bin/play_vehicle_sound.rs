@@ -208,7 +208,7 @@ struct Fading {
 
 /// The engine's voice entity.
 #[derive(Component)]
-struct EngineVoice;
+pub(super) struct EngineVoice;
 
 /// The sound's system, in the ride's schedule after its view (play_vehicle_camera.rs `place_view`: the listener the engine is heard
 /// from is the view's eye).
@@ -381,10 +381,10 @@ fn heard_at(d: f32, entry: Option<bf_viewer::bf::audio::SoundParams>) -> f32 {
 /// (started, followed, stopped), and each hummer's impacts and squeals taken from the driving (`Driving::hear`: drained every frame,
 /// quiet or not, so none is heard late).
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
-fn hum(mut commands: Commands, time: Res<Time>, ctl: Res<VehicleControl>, mut driving: ResMut<driving::Driving>, mut hum: ResMut<Hum>,
-       mut player: ResMut<Player>, game: Res<GameData>, mut cache: ResMut<SoundCache>, mut sources: ResMut<Assets<AudioSource>>,
-       settings: Res<Settings>, mode: Res<State<editor::EditorMode>>,
-       mut voices: Query<&mut sound_classes::Voice, With<EngineVoice>>, sinks: Query<&AudioSink, With<EngineVoice>>) {
+pub(super) fn hum(mut commands: Commands, time: Res<Time>, ctl: Res<VehicleControl>, mut driving: ResMut<driving::Driving>, mut hum: ResMut<Hum>,
+                  mut player: ResMut<Player>, game: Res<GameData>, mut cache: ResMut<SoundCache>, mut sources: ResMut<Assets<AudioSource>>,
+                  settings: Res<Settings>, mode: Res<State<editor::EditorMode>>,
+                  mut voices: Query<&mut sound_classes::Voice, With<EngineVoice>>, sinks: Query<&AudioSink, With<EngineVoice>>) {
     let dt = frame_dt(&time);
     let now = player.sim_time;
     let (log, mute) = (std::env::var("BF_SOUND_LOG").is_ok(), std::env::var("BF_MUTE").is_ok());

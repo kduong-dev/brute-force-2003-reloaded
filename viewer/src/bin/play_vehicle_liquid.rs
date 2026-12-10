@@ -29,24 +29,44 @@
 //!    `liquids::splash`) at the surface over it if the hummer moves at the type's `splash_speed` or faster (a hummer set down in the water,
 //!    or creeping into it, splashes nothing, as a slow object doesn't); and each hub under rings at its surface point as a wading part does
 //!    (`next_ring`, the type's `LIQUID_WADE` effect), so a hummer plowing in leaves a wake while it moves. Nothing for a hub over the surface.
+//!  - **The bow wave** (`bow_wave`, #650's second round: the hubs' splash alone, about 24 faint puffs a hub, read as one small grey puff at
+//!    15 m/s and hid behind the hull from the chase camera): while a flooded hummer moves at `WAVE_FROM` or faster it starts the liquid type's
+//!    **own effects more than once** every `WAVE_EVERY` s, at the points of its hull's outline that are in the liquid (`wet_line`: the nose,
+//!    the front wheels, the middle and the rear wheels of both flanks), the nearest the bow first: how many points, `burst_count` of the speed's
+//!    strength (`wave_strength`, 0 at `WAVE_FROM` to 1 at `WAVE_FULL`; the speed the drag leaves it, so the wave dies as the hummer slows).
+//!    A point makes a jet (the type's shot-in-liquid effect, `LIQUID_SHOT`: the brightest and tallest of its four) and a flank's also a fan
+//!    of up to four more at other leans and heights (`fan`, `FAN`) and a cloud (the type's big splash at a user parameter of `WAVE_SP` by the
+//!    strength), all laid over (`LEAN_NOSE`, `LEAN_FLANK`: the effects' cones are upright, so each is tilted out along the way the water is
+//!    thrown) and started `BOW_LIFT` over the surface (the fan's tall jets another metre) so that the plume stands over the roof; the first
+//!    wave's nose and front flank bursts also play the type's big-splash sound, and each wave rings the surface (the type's wade effect, at
+//!    `wave_sp`) at every point, so the water round the hull is churned all along it. **No new effect or sound**: the game's effect system has no size or count for an effect (a spawn is a place,
+//!    a rotation, the effect and its user parameter, which moves a few curves only between 0 and 0.973), so the size is the number of spawns
+//!    and where and how tilted they are. A creep under `WAVE_FROM` has none.
 //!  - **Not got into again** (play_vehicles.rs `Vehicle::usable`, `enter`): the prompt doesn't offer a flooded hummer and `enter` refuses it
 //!    ("the hummer is flooded": the demo's pick of the ticket's two answers, refusing over a dead engine to sit in). **Got out of** (play_vehicles.rs
-//!    `Vehicle::exit_among`): where no door spot has dry ground the exit finds one on the water.
+//!    `Vehicle::exit_among`): where no door spot has dry ground the exit finds one on the water, the sludge or the lava, for any hummer, flooded
+//!    or not (the product owner's rule); and a flooded hummer's driver is never kept in: a last pass takes a steep or far floor (`Floor::Last`),
+//!    and where even that has none the ride ends with the body where it is parked.
 //!
 //! Test hooks: none of its own; BF_TEST_MOVE_OBJECT, BF_TEST_DRIVE, BF_TEST_VEHICLE_ENTER and BF_TEST_VEHICLE_LEAVE drive a hummer into a pond
-//! and out of it again. BF_VEHICLE_LOG=1 logs the flood (the hummer, where, how fast, the hubs under and how deep, the liquid), each hub's
-//! splash (or why it made none) and each ring, besides play_vehicles.rs's own lines for the ride's end on the water, a flooded hummer in the
-//! body's reach (the prompt leaves it out) and a refused entry (the hook with the hummer's name: `BF_TEST_VEHICLE_ENTER=<s>,fv_hummer_0`).
+//! and out of it again, and BF_TEST_VEHICLE_WALLED (play_vehicles.rs) gives the press of A at the pond the answer of a hummer with no ground at
+//! either door. BF_VEHICLE_LOG=1 logs the flood (the hummer, where, how fast, the hubs under and how deep, the liquid), each hub's
+//! splash (or why it made none), each ring and each bow wave (its strength and bursts), besides play_vehicles.rs's own lines for the ride's end
+//! on the water, a flooded hummer in the body's reach (the prompt leaves it out) and a refused entry (the hook with the hummer's name:
+//! `BF_TEST_VEHICLE_ENTER=<s>,fv_hummer_0`).
 //!
 //! Its system runs in the ride's schedule (`VehicleUpdate`) after the view (play_vehicle_camera.rs `place_view`, so after the drive that
-//! precedes it): no other schedule's order moves (`BF_SCHEDULE_DUMP`, docs/testtools/captures.md).
+//! precedes it) and after the hummer's sounds (play_vehicle_sound.rs `hum`, play_vehicle_horn.rs `sound`), which read `flooded`: pinned, so that
+//! the engine and the horn stop **the frame after** a hub goes under, whatever order the schedule's unordered systems sort into (without the
+//! pin it was the same frame or the next, by the sort); no other schedule's order moves (`BF_SCHEDULE_DUMP`, docs/testtools/captures.md).
 
 use std::sync::Mutex;
 
-use super::driving::{Controls, Driving};
-use super::vehicles::VehicleUpdate;
+use super::driving::{Controls, Driving, WHEELS};
+use super::liquids::RING_EVERY;
+use super::vehicles::{Hull, VehicleUpdate};
 use super::*;
-use bf_viewer::bf::character::{LiquidType, LIQUID_BIG_SPLASH, LIQUID_WADE};
+use bf_viewer::bf::character::{LiquidType, LIQUID_BIG_SPLASH, LIQUID_SHOT, LIQUID_WADE};
 
 /// How hard the water drags a hummer with every hub under, for each m/s of its speed (1/m: the speed's share of the drag, `drag`):
 /// **invented**, from a hummer's size. A bluff body's water drag is 1/2 x 1000 kg/m^3 x a drag coefficient of 1 x the frontal area the
@@ -57,10 +77,43 @@ const DRAG_QUADRATIC: f32 = 0.4;
 /// well: a hummer at 1 m/s is under half of it in a second, where the speed's share alone (`DRAG_QUADRATIC`) would take it 6 s to be
 /// stopped by the brakes' hold (play_driving.rs `HOLD_SPEED`).
 const DRAG_LINEAR: f32 = 1.0;
-/// How often a hub under a liquid rings its surface at most (s): the game's wade entries' (FUN_00221ec0, 0x3a4f90; play_liquids.rs `RING_EVERY`).
-const RING_EVERY: f32 = 0.2;
-/// The wheels' names for the log, in `Rig::axle`'s order (play_driving.rs `WHEELS`).
-const HUBS: [&str; 4] = ["FL", "FR", "RL", "RR"];
+/// The speed (m/s) under which a hummer plowing into a liquid makes no bow wave (`wave_strength`): it has the hubs' own splashes, the game's rule
+/// above, and no more, so a hummer creeping in at 2 m/s is as modest as it was. **Invented** (the product owner's: the hubs' splash alone read as
+/// one small grey puff at 15 m/s): a little over the squad's walking pace (1.8 m/s), a jog.
+const WAVE_FROM: f32 = 3.0;
+/// The speed (m/s) at which the bow wave is whole (`wave_strength`): **invented**. The pond ride reaches the water at 15.3 m/s, and the drag
+/// takes it under 12 in about a tenth of a second, so a plunge at its top speed has its whole wave for the first two or three bursts.
+const WAVE_FULL: f32 = 12.0;
+/// How often the bow wave bursts while the hummer is fast enough (s): **invented**, one capture frame at 15 Hz is 0.067 s and the wave comes
+/// every second one (a burst's puffs last about a second, so waves a tenth of a second apart run together into a sheet).
+const WAVE_EVERY: f32 = 0.1;
+/// The effect's user parameter (`liquids::spray`'s `sp`) of the weakest bow wave and of the whole one: **invented**. The water's big splash
+/// has two variants of its curves, at 0 and at 0.973 (ale_fx.rs `by_sparam` takes the last past it): at 0.973 the puffs' rate is 178 a second
+/// where it is 118 at 0, they leave at 2.3 m/s where it is 1.6, and the ring's size is 1.5 times. 0.4 is a slow wave at about two thirds of
+/// the whole one's rate and speed.
+const WAVE_SP: (f32, f32) = (0.4, 1.0);
+/// How far from upright a burst's spray leans (degrees): at the nose forward and on the flanks outward, as water is thrown off a hull going
+/// through it. **Invented**: the effect's own cone is 22.6 degrees wide (the big splash's env_il_mdsplash.emt), so 30 to 35 lays it over to the
+/// side it is thrown to.
+const LEAN_NOSE: f32 = 30.0;
+const LEAN_FLANK: f32 = 35.0;
+/// The jets of a fan at one point (`fan`): each how far it leans as a multiple of the point's lean (`LEAN_NOSE`, `LEAN_FLANK`) and how much
+/// higher than `BOW_LIFT` it is started (m). The first is the spray's own lean at the base; the next lays it nearly upright and a metre up,
+/// so the plume's core rises over the roof; then a wide one just over the base, a middle one and the widest sheet at the base. A point's
+/// spray spreads out in a plume as wide as the hull's flank is long and as tall as the hull, not a row of arcs. **Invented**, a fit by eye
+/// on the chase camera's frames of the pond ride: the jets leave at 3.5 m/s and slow to 1.2, so each rises a metre or so.
+const FAN: [(f32, f32); 5] = [(1.0, 0.0), (0.45, 1.0), (1.6, 0.3), (0.75, 0.6), (2.0, 0.0)];
+/// How high over the liquid's surface a burst of the bow wave is started (m): **invented**, a fit by eye on the chase camera's frames of the
+/// pond ride. A hull going through water throws it up off its wheel arches and fenders, not off the surface beside it; the jets' own rise
+/// is a metre or so, so at the surface their spray stayed under the hull's outline and at 0.5 m it clears the bonnet and the wheel arches.
+/// The rings stay on the surface.
+const BOW_LIFT: f32 = 0.5;
+/// How far each jet of a fan is started from the one before (m): 13 mm, so that the jets of one point don't share a random seed (play.rs
+/// `spawn_once` seeds an effect from where it starts, as x 977 + z 131 cut to a whole number, so 13 mm moves it by 12 and more) and each draws
+/// its own particles, not the first's turned over to another lean, which showed as a comb of arcs. **Invented**; too small to see.
+const SEED_NUDGE: f32 = 0.013;
+/// How many points the hull's wet line has (`wet_line`), the most bursts a wave makes.
+const WET_POINTS: usize = 9;
 
 /// The hummers that have flooded (their level objects, as `Vehicle::object`): a hummer that is in it has a dead engine and is not got into
 /// again. Written by `flood`, read by the prompt and the ride (`Vehicle::usable`, `enter`), the drive (`engine`) and the sounds, which
@@ -142,25 +195,43 @@ fn next_ring(last: Ring, p: Vec3, now: f32, t: &LiquidType) -> Option<(Vec3, f32
     Some((Vec3::new(d.x, 0.0, d.z).normalize(), sp, moved))
 }
 
+/// What `flood` remembers of a flooded hummer between frames.
+#[derive(Clone, Copy, Debug, Default)]
+struct Wet {
+    /// the hummer's level object
+    object: u32,
+    /// its hubs that are under a liquid, with the last ring of each (None: over the surface)
+    rings: [Option<Ring>; 4],
+    /// when its last bow wave burst (sim time) and how many there have been (`bow_wave`)
+    waves: Option<(f32, u32)>,
+}
+
 /// The flood's state for the map: what `flood` remembers between frames. The map's (`leave_map`).
 #[derive(Resource, Default)]
 struct Flood {
     /// each hummer's place the last time it was looked at (its level object): one that hasn't moved is not looked at again before it floods
     seen: Vec<(u32, Mat4)>,
-    /// each flooded hummer's hubs that are under a liquid, with the last ring of each (None: over the surface)
-    wet: Vec<(u32, [Option<Ring>; 4])>,
+    /// each flooded hummer's
+    wet: Vec<Wet>,
 }
 
 /// The flood's system, in the ride's schedule after the view (play_vehicle_camera.rs `place_view`, so after the drive): see the module notes.
 pub fn plugin(app: &mut App) {
     app.init_resource::<Flood>()
-        .add_systems(VehicleUpdate, flood.after(super::vehicle_camera::place_view).run_if(in_state(AppState::Playing)))
+        .add_systems(VehicleUpdate, flood.after(super::vehicle_camera::place_view).after_ignore_deferred(super::vehicle_sound::hum)
+            .after_ignore_deferred(super::vehicle_horn::sound).run_if(in_state(AppState::Playing)))
         .add_systems(OnExit(AppState::Playing), leave_map);
 }
 
 /// Leaving the map (a level's end, a restart, a quit): no hummer is flooded and nothing is remembered of the last one's. A system of its own on
 /// `OnExit(Playing)` and not a call from play.rs `end_play`, as play_vehicle_horn.rs `leave_map` is, so that no shared signature moves.
 fn leave_map(mut state: ResMut<Flood>) {
+    forget(&mut state);
+}
+
+/// The map's end for the flood: the flood's memory starts over and the list of flooded hummers is emptied (`FLOODED`), so a map loaded after
+/// has no hummer flooded and no stale look at a hummer of the last map's (a level's own objects are numbered again: `Vehicle::object`).
+fn forget(state: &mut Flood) {
     *state = Flood::default();
     if let Ok(mut f) = FLOODED.lock() {
         f.clear();
@@ -206,19 +277,22 @@ fn flood(time: Res<Time>, usables: Option<Res<super::usables::Usables>>, mut dri
             set_flooded(object);
             if log {
                 let first = under.iter().flatten().next().map(|u| u.liquid.kind).unwrap_or_default();
-                let which: Vec<String> = under.iter().enumerate().filter_map(|(i, u)| u.map(|u| format!("{} {:.2} m under", HUBS[i], u.surface - u.hub.y))).collect();
+                let which: Vec<String> = under.iter().enumerate().filter_map(|(i, u)| u.map(|u| format!("{} {:.2} m under", WHEELS[i], u.surface - u.hub.y))).collect();
                 println!("t {now:.2}: {name} floods at {:.2}, moving {speed:.2} m/s: liquid type {first} is over {count} of its hubs ({}); its engine stalls for good",
                          place.w_axis.truncate(), which.join(", "));
             }
         }
-        let k = match state.wet.iter().position(|w| w.0 == object) {
+        let k = match state.wet.iter().position(|w| w.object == object) {
             Some(k) => k,
             None => {
-                state.wet.push((object, [None; 4]));
+                state.wet.push(Wet { object, ..default() });
                 state.wet.len() - 1
             }
         };
-        let entries = &mut state.wet[k].1;
+        let (entries, waves) = {
+            let w = &mut state.wet[k];
+            (&mut w.rings, &mut w.waves)
+        };
         for (i, hub) in under.iter().enumerate() {
             match (hub, entries[i]) {
                 // (a hub going under: it splashes big at the surface over it, if the hummer moves fast enough, and starts to ring from there)
@@ -229,10 +303,10 @@ fn flood(time: Res<Time>, usables: Option<Res<super::usables::Usables>>, mut dri
                     if speed >= t.splash_speed {
                         liquids::splash(&mut player, t, LIQUID_BIG_SPLASH, at);
                         if log {
-                            println!("t {now:.2}: {name} hub {} goes under at {at:.2}: a big splash, effect h_{:08x}, sound {:08x}", HUBS[i], t.effects[LIQUID_BIG_SPLASH], t.sounds[LIQUID_BIG_SPLASH]);
+                            println!("t {now:.2}: {name} hub {} goes under at {at:.2}: a big splash, effect h_{:08x}, sound {:08x}", WHEELS[i], t.effects[LIQUID_BIG_SPLASH], t.sounds[LIQUID_BIG_SPLASH]);
                         }
                     } else if log {
-                        println!("t {now:.2}: {name} hub {} goes under at {at:.2}: no splash, {speed:.2} m/s is under the type's {} m/s", HUBS[i], t.splash_speed);
+                        println!("t {now:.2}: {name} hub {} goes under at {at:.2}: no splash, {speed:.2} m/s is under the type's {} m/s", WHEELS[i], t.splash_speed);
                     }
                 }
                 // (a hub under: it rings where its surface point has moved)
@@ -243,7 +317,7 @@ fn flood(time: Res<Time>, usables: Option<Res<super::usables::Usables>>, mut dri
                         if ring != 0 {
                             player.splashes.push((Transform::from_translation(at).looking_to(way, Vec3::Y), ring, sp));
                             if log {
-                                println!("t {now:.2}: {name} hub {} rings the liquid at {at:.2} (moved {moved:.2} m): effect h_{ring:08x} at {sp:.2}", HUBS[i]);
+                                println!("t {now:.2}: {name} hub {} rings the liquid at {at:.2} (moved {moved:.2} m): effect h_{ring:08x} at {sp:.2}", WHEELS[i]);
                             }
                         }
                         entries[i] = Some(Ring { at, time: now });
@@ -254,15 +328,144 @@ fn flood(time: Res<Time>, usables: Option<Res<super::usables::Usables>>, mut dri
                 (None, None) => {}
             }
         }
+        // (the bow wave: while it moves fast enough, every `WAVE_EVERY` s)
+        if let Some(strength) = wave_strength(speed).filter(|_| waves.is_none_or(|(at, _)| now - at >= WAVE_EVERY)) {
+            let first = waves.is_none();
+            let n = waves.map_or(0, |(_, n)| n) + 1;
+            *waves = Some((now, n));
+            let made = bow_wave(&mut player, &a, place, &wet_line(&v.hull, &rig.axle), strength, first);
+            if log {
+                println!("t {now:.2}: {name}'s bow wave {n}: {} points in the liquid with {} jets, {} clouds and {} rings, at strength {strength:.2} ({speed:.2} m/s), user parameter {:.2}",
+                         made.points, made.jets, made.clouds, made.points, wave_sp(strength));
+            }
+        }
         if count > 0 {
             driving.slow(object, drag(speed, count as f32 / 4.0, dt));
         }
     }
 }
 
+/// How strong the bow wave of a hummer moving at `speed` m/s is, 0 to 1: nothing under `WAVE_FROM`, then growing evenly to the whole at
+/// `WAVE_FULL`. **Invented** (the speeds' own notes).
+fn wave_strength(speed: f32) -> Option<f32> {
+    (speed >= WAVE_FROM).then(|| ((speed - WAVE_FROM) / (WAVE_FULL - WAVE_FROM)).clamp(0.0, 1.0))
+}
+
+/// How many of the hull's wet-line points (`wet_line`) a wave of `strength` bursts at: the nose's alone at the weakest, every one at the
+/// whole, rounded between.
+fn burst_count(strength: f32) -> usize {
+    1 + (strength.clamp(0.0, 1.0) * (WET_POINTS - 1) as f32).round() as usize
+}
+
+/// The effect's user parameter of a bow wave of `strength` (`WAVE_SP`).
+fn wave_sp(strength: f32) -> f32 {
+    WAVE_SP.0 + (WAVE_SP.1 - WAVE_SP.0) * strength.clamp(0.0, 1.0)
+}
+
+/// A point of the hull's wet line (`wet_line`). Each makes a jet (the type's `LIQUID_SHOT` effect: the one a bullet makes striking the liquid,
+/// a narrow cone of 13.5 degrees that leaves at 3.5 m/s and slows, and puffs of an alpha of 0.69 where the big splash's are 0.22) and, where
+/// it is on a flank, a fan of jets at other leans and heights and a cloud (a burst of the type's big splash, a wider and slower cone).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct WetPoint {
+    /// where it is, in the hummer's own frame (x across, -z the front), at the hubs' height
+    at: Vec3,
+    /// the way the spray there leans, a level unit vector in the hummer's frame: where the water is thrown
+    lean: Vec3,
+    /// how far it leans (degrees: `LEAN_NOSE`, `LEAN_FLANK`)
+    degrees: f32,
+    /// whether it has a fan (`fan`) of jets, as strong a wave as there is, and a cloud, and not one jet alone
+    full: bool,
+}
+
+/// The points of a hull's outline the bow wave bursts at, in the hummer's frame, at the hubs' height (`axle`, in `Rig::axle`'s order), the
+/// nearest the bow first so that the weakest wave has the nose's and the strongest every one: the nose's middle, both flanks at the front
+/// wheels, the nose's two corners, both flanks at the middle and both at the rear wheels. The flanks have the fan and the cloud (the
+/// chase camera sees them beside the hull), the nose's points one jet each (the hull hides them). **Invented** (the product owner asked for
+/// bursts "along both flanks and the nose"): the corners are at 0.6 of the hull's half width, the flanks at the wheels' z and midway.
+fn wet_line(hull: &Hull, axle: &[Vec3; 4]) -> [WetPoint; WET_POINTS] {
+    let y = (axle[0].y + axle[1].y) * 0.5;
+    let (front, rear) = ((axle[0].z + axle[1].z) * 0.5, (axle[2].z + axle[3].z) * 0.5);
+    let (mid, nose, middle) = ((front + rear) * 0.5, hull.lo.z, (hull.lo.x + hull.hi.x) * 0.5);
+    let (left, right) = (hull.lo.x, hull.hi.x);
+    let corner = |side: f32| middle + (if side < 0.0 { left } else { right } - middle) * 0.6;
+    let (forward, out) = (Vec3::NEG_Z, |side: f32| Vec3::new(side, 0.0, -0.3).normalize());
+    let flank = |x: f32, z: f32, side: f32| WetPoint { at: Vec3::new(x, y, z), lean: out(side), degrees: LEAN_FLANK, full: true };
+    let bow = |x: f32, lean: Vec3, full: bool| WetPoint { at: Vec3::new(x, y, nose), lean, degrees: LEAN_NOSE, full };
+    [
+        bow(middle, forward, false),
+        flank(left, front, -1.0),
+        flank(right, front, 1.0),
+        bow(corner(-1.0), Vec3::new(-0.5, 0.0, -1.0).normalize(), false),
+        bow(corner(1.0), Vec3::new(0.5, 0.0, -1.0).normalize(), false),
+        flank(left, mid, -1.0),
+        flank(right, mid, 1.0),
+        flank(left, rear, -1.0),
+        flank(right, rear, 1.0),
+    ]
+}
+
+/// The jets at a point leaning `degrees`, each as (its lean in degrees from upright, how much higher than `BOW_LIFT` it starts): the one jet
+/// `FAN` starts with, and for a point with a fan (`WetPoint::full`) one more for each fifth of the strength a wave has, up to `FAN`'s five
+/// at the whole.
+fn fan(degrees: f32, full: bool, strength: f32) -> Vec<(f32, f32)> {
+    let n = if full { 1 + (strength * FAN.len() as f32).floor().clamp(0.0, (FAN.len() - 1) as f32) as usize } else { 1 };
+    FAN[..n].iter().map(|(lean, lift)| (degrees * lean, *lift)).collect()
+}
+
+/// What a bow wave made, for the log: how many of its wet line's points were in the liquid, and the jets and the clouds it spawned there (it
+/// also rings the surface once at each point).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Made {
+    points: usize,
+    jets: usize,
+    clouds: usize,
+}
+
+/// One bow wave of a flooded hummer at `place`: for each of the first `burst_count(strength)` points of its wet line `line` that is in a
+/// liquid (`Arena::liquid_inside` at the hubs' height, the flood's own test), the type's own effects (`liquids::spray`) over the surface
+/// there (`BOW_LIFT`): its jet (`LIQUID_SHOT`) leaning along the way the water is thrown (`WetPoint::degrees`), a fan of them at other leans
+/// and heights where the point has one (`fan`), and its cloud (`LIQUID_BIG_SPLASH`, at `wave_sp`) at the point's lean; the wade ring on the
+/// surface at each point, facing the way the hummer heads, so that the water round the hull is ringed all along it; and, in the first wave of
+/// a plunge (`first`), the type's big-splash sound at the first three points (the nose and both front flanks). What it made.
+fn bow_wave(player: &mut Player, a: &world::Arena, place: Mat4, line: &[WetPoint; WET_POINTS], strength: f32, first: bool) -> Made {
+    let sp = wave_sp(strength);
+    let heading = Vec3::new(place.transform_vector3(Vec3::NEG_Z).x, 0.0, place.transform_vector3(Vec3::NEG_Z).z).normalize_or_zero();
+    let mut made = Made::default();
+    for (i, point) in line.iter().enumerate().take(burst_count(strength)) {
+        let p = place.transform_point3(point.at);
+        let Some((_, surface, t)) = a.liquid_inside(p) else { continue };
+        let at = Vec3::new(p.x, surface, p.z);
+        let lean = place.transform_vector3(point.lean);
+        let lean = Vec3::new(lean.x, 0.0, lean.z).normalize_or_zero();
+        let tilt = |degrees: f32| Quat::from_rotation_arc(Vec3::Y, (Vec3::Y * degrees.to_radians().cos() + lean * degrees.to_radians().sin()).normalize());
+        let from = at + Vec3::Y * BOW_LIFT;
+        let jets = fan(point.degrees, point.full, strength);
+        for (k, (degrees, lift)) in jets.iter().enumerate() {
+            let nudge = Vec3::new(SEED_NUDGE * k as f32, *lift, 0.5 * SEED_NUDGE * k as f32);
+            liquids::spray(player, &t, LIQUID_SHOT, from + nudge, tilt(*degrees), 1.0, false);
+        }
+        if point.full {
+            liquids::spray(player, &t, LIQUID_BIG_SPLASH, from, tilt(point.degrees), sp, false);
+            made.clouds += 1;
+        }
+        made.jets += jets.len();
+        if first && i < 3 && t.sounds[LIQUID_BIG_SPLASH] != 0 {
+            liquids::splash_sound(player, &t, LIQUID_BIG_SPLASH, at);
+        }
+        if t.effects[LIQUID_WADE] != 0 && heading != Vec3::ZERO {
+            player.splashes.push((Transform::from_translation(at).looking_to(heading, Vec3::Y), t.effects[LIQUID_WADE], sp));
+        }
+        made.points += 1;
+    }
+    made
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The tests that read or write the process's flood list (`FLOODED`) take this one at a time: `forget` empties the whole list.
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
     /// A liquid type with the game's ring and splash numbers (0.1 m, 1, 0.4 m/s: `LiquidType`'s doc) for the tests.
     fn water() -> LiquidType {
@@ -348,6 +551,7 @@ mod tests {
     /// another hummer's controls pass untouched. (Objects of this test's own: the flood list is the process's.)
     #[test]
     fn a_flooded_hummer_has_a_dead_engine() {
+        let _only = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
         let (wet, dry) = (0x7e57_0650, 0x7e57_0651);
         let push = Controls { throttle: 1.0, brake: 0.5, steer: -0.7, driver: true };
         assert_eq!(engine(wet, push), push);
@@ -362,5 +566,106 @@ mod tests {
         assert_eq!(FLOODED.lock().unwrap().iter().filter(|&&o| o == wet).count(), 1);
         FLOODED.lock().unwrap().retain(|&o| o != wet);
         assert!(!flooded(wet));
+    }
+
+    /// The map's end starts the flood over (`forget`, on `OnExit(Playing)`): a hummer flooded in the map that ended is not flooded in the next
+    /// (the level's objects are numbered again, so the same number is another hummer), its engine takes the driver's controls again, and the
+    /// memory of where each hummer was last looked at and of its hubs' rings is gone, so the new map's hummer is looked at afresh and one
+    /// that is flooded when it is first seen floods at once. (The game's level reload wasn't reachable from the demo's hooks: BF_TEST_LEVEL
+    /// doesn't switch maps; this is the unit-level check of what the reload does to the state.)
+    #[test]
+    fn a_new_map_starts_with_no_hummer_flooded() {
+        let _only = ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner());
+        let object = 0x7e57_0652;
+        let push = Controls { throttle: 1.0, brake: 0.0, steer: 0.3, driver: true };
+        let mut state = Flood::default();
+        set_flooded(object);
+        state.seen.push((object, Mat4::IDENTITY));
+        state.wet.push(Wet { object, rings: [Some(Ring { at: Vec3::new(1.0, 2.0, 3.0), time: 4.0 }), None, None, None], waves: Some((4.0, 3)) });
+        assert!(flooded(object));
+        assert_ne!(engine(object, push), push);
+        forget(&mut state);
+        assert!(!flooded(object) && state.seen.is_empty() && state.wet.is_empty());
+        assert_eq!(engine(object, push), push, "the driver's controls reach the engine again");
+        // (a second map's end with nothing flooded is nothing)
+        forget(&mut state);
+        assert!(!flooded(object));
+    }
+
+    /// The bow wave's strength by speed: none under `WAVE_FROM` (a creep at 2.65 m/s, the speed a throttle of 0.16 holds, makes none, nor does
+    /// a halt), the weakest wave at it, the whole from `WAVE_FULL` up, growing evenly between and never past 1.
+    #[test]
+    fn the_bow_wave_grows_with_the_speed_from_a_jog_to_a_run() {
+        assert_eq!(wave_strength(0.0), None);
+        assert_eq!(wave_strength(2.65), None);
+        assert_eq!(wave_strength(WAVE_FROM - 0.01), None);
+        assert_eq!(wave_strength(WAVE_FROM), Some(0.0));
+        assert!((wave_strength((WAVE_FROM + WAVE_FULL) * 0.5).unwrap() - 0.5).abs() < 1e-6);
+        assert_eq!(wave_strength(WAVE_FULL), Some(1.0));
+        assert_eq!(wave_strength(15.3), Some(1.0), "the pond ride's top speed is the whole wave");
+        let steps: Vec<f32> = (0..=20).map(|i| wave_strength(WAVE_FROM + (WAVE_FULL - WAVE_FROM) * i as f32 / 20.0).unwrap()).collect();
+        assert!(steps.windows(2).all(|w| w[0] < w[1]), "a faster hummer makes a stronger wave");
+        // (the user parameter and the point count follow it: the weakest wave is the nose's alone at the slow parameter, the whole one every point at the whole)
+        assert_eq!(burst_count(0.0), 1);
+        assert_eq!(burst_count(1.0), WET_POINTS);
+        assert!(burst_count(0.5) > 1 && burst_count(0.5) < WET_POINTS);
+        assert_eq!((burst_count(-1.0), burst_count(2.0)), (1, WET_POINTS), "the strength is held to 0..1");
+        assert!((0..=10).map(|i| burst_count(i as f32 / 10.0)).collect::<Vec<_>>().windows(2).all(|w| w[0] <= w[1]));
+        assert_eq!((wave_sp(0.0), wave_sp(1.0)), WAVE_SP);
+        assert!((wave_sp(0.5) - (WAVE_SP.0 + WAVE_SP.1) * 0.5).abs() < 1e-6);
+    }
+
+    /// The wet line on the sdm_e10 hummer's measured hull (x -1.72..1.73, z -2.88..2.97 in its frame, front -z; hubs at z -2.15 and 2.0): nine
+    /// points at the hubs' height, the nose's middle first and all inside the hull's outline, the flank points on the hull's sides at the
+    /// wheels' z and midway, each leaning level and a unit vector's length, the nose's forward and the flanks' outward, and the flanks (the ones
+    /// with the fan and the cloud) are six and the nose's three.
+    #[test]
+    fn the_wet_line_runs_along_the_nose_and_both_flanks() {
+        let hull = Hull { lo: Vec3::new(-1.72, 0.01, -2.88), hi: Vec3::new(1.73, 2.27, 2.97) };
+        let axle = hubs(0.0);
+        let line = wet_line(&hull, &axle);
+        assert_eq!(line.len(), WET_POINTS);
+        assert!((line[0].at - Vec3::new(0.005, 0.572, -2.88)).length() < 1e-4, "the nose's middle comes first, the weakest wave's one point: {:?}", line[0]);
+        for p in &line {
+            assert!(p.at.x >= hull.lo.x && p.at.x <= hull.hi.x && p.at.z >= hull.lo.z && p.at.z <= hull.hi.z, "{p:?} is outside the hull");
+            assert!((p.at.y - 0.572).abs() < 1e-3, "at the hubs' height");
+            assert!(p.lean.y == 0.0 && (p.lean.length() - 1.0).abs() < 1e-5, "{p:?} leans level, as a unit vector");
+        }
+        let flanks: Vec<&WetPoint> = line.iter().filter(|p| p.full).collect();
+        assert_eq!(flanks.len(), 6, "both flanks at the front wheels, the middle and the rear wheels");
+        assert!(flanks.iter().all(|p| p.at.x == hull.lo.x || p.at.x == hull.hi.x), "on the hull's sides");
+        assert!(flanks.iter().all(|p| p.lean.x.signum() == p.at.x.signum() && p.degrees == LEAN_FLANK), "thrown outward");
+        let mut zs: Vec<f32> = flanks.iter().map(|p| p.at.z).collect();
+        zs.sort_by(f32::total_cmp);
+        zs.dedup();
+        assert_eq!(zs.len(), 3);
+        assert!((zs[0] - (-2.146 - 2.145) * 0.5).abs() < 1e-3 && (zs[2] - (2.004 + 2.006) * 0.5).abs() < 1e-3 && zs[0] < zs[1] && zs[1] < zs[2], "the wheels' z and midway: {zs:?}");
+        let nose: Vec<&WetPoint> = line.iter().filter(|p| !p.full).collect();
+        assert_eq!(nose.len(), 3);
+        assert!(nose.iter().all(|p| p.at.z == hull.lo.z && p.lean.z < 0.0 && p.degrees == LEAN_NOSE), "on the nose, thrown forward");
+        // (the first of the wave is wetted first: the nose's middle, then the front wheels' flanks, the nearest the bow)
+        assert!(line[1].at.z < line[5].at.z && line[5].at.z < line[7].at.z, "the front flanks before the middle's before the rear's");
+    }
+
+    /// The fan: a point with none leans its one jet as it should; one with it has one jet at the weakest wave and five at the whole, each wave
+    /// no fewer than the one before; the jets of a fan lean differently (the first at the point's own lean) and none past 90 degrees.
+    #[test]
+    fn a_flank_throws_a_fan_of_jets_and_the_nose_one() {
+        for strength in [0.0, 0.5, 1.0] {
+            assert_eq!(fan(LEAN_NOSE, false, strength), vec![(LEAN_NOSE, 0.0)], "the nose has one jet at any strength");
+        }
+        assert_eq!(fan(LEAN_FLANK, true, 0.0), vec![(LEAN_FLANK, 0.0)]);
+        assert_eq!(fan(LEAN_FLANK, true, 1.0).len(), FAN.len());
+        let counts: Vec<usize> = (0..=10).map(|i| fan(LEAN_FLANK, true, i as f32 / 10.0).len()).collect();
+        assert!(counts.windows(2).all(|w| w[0] <= w[1]) && counts[0] == 1 && counts[10] == FAN.len(), "{counts:?}");
+        let whole = fan(LEAN_FLANK, true, 1.0);
+        assert_eq!(whole[0], (LEAN_FLANK, 0.0), "the first jet leans as the point does, at the base");
+        let mut distinct: Vec<f32> = whole.iter().map(|j| j.0).collect();
+        distinct.sort_by(f32::total_cmp);
+        distinct.dedup();
+        assert_eq!(distinct.len(), whole.len(), "no two jets of a fan lean alike: {whole:?}");
+        assert!(whole.iter().all(|(d, _)| *d > 0.0 && *d < 90.0), "all lean over, none past level: {whole:?}");
+        assert!(whole.iter().all(|(_, lift)| *lift >= 0.0 && *lift <= 1.0), "started at the base or up to a metre over it: {whole:?}");
+        assert!(whole.iter().any(|(_, lift)| *lift >= 0.5), "some start well up, so that the plume stands over the roof: {whole:?}");
     }
 }

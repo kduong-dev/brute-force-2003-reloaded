@@ -92,7 +92,7 @@ const HOOK_SLACK: f32 = 1e-3;
 /// The horn's state: the toot sounding, the ones stopped and fading out, and whether the button was down at the last running frame. The map's
 /// (`leave_map` starts it over).
 #[derive(Resource, Default)]
-struct Horn {
+pub(super) struct Horn {
     /// the toot being made while the player rides in a hummer and the world is not quiet
     sounding: Option<Sounding>,
     /// toots stopped, fading out
@@ -196,7 +196,7 @@ struct Fading {
 
 /// The horn voice's entity.
 #[derive(Component)]
-struct HornVoice;
+pub(super) struct HornVoice;
 
 /// A BF_TEST_HORN entry: when the button goes down (sim time) and for how long.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -313,10 +313,10 @@ fn pause_menu_up() -> bool {
 /// where nothing runs (`Clock::Stands`); where a menu holds the clock (`Clock::Held`) the button is not read, a toot sounding stops, and the
 /// button's state stays the last running frame's, so a button held through it makes no toot until it is let go and pressed again.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
-fn sound(mut commands: Commands, time: Res<Time>, real: Res<Time<Real>>, ctl: Res<VehicleControl>, mut horn: ResMut<Horn>, player: Res<Player>,
-         game: Res<GameData>, mut cache: ResMut<SoundCache>, mut sources: ResMut<Assets<AudioSource>>, settings: Res<Settings>,
-         mode: Res<State<editor::EditorMode>>, menu: Res<super::squad_menu::SquadMenu>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>,
-         mut voices: Query<&mut sound_classes::Voice, With<HornVoice>>, sinks: Query<&AudioSink, With<HornVoice>>) {
+pub(super) fn sound(mut commands: Commands, time: Res<Time>, real: Res<Time<Real>>, ctl: Res<VehicleControl>, mut horn: ResMut<Horn>, player: Res<Player>,
+                    game: Res<GameData>, mut cache: ResMut<SoundCache>, mut sources: ResMut<Assets<AudioSource>>, settings: Res<Settings>,
+                    mode: Res<State<editor::EditorMode>>, menu: Res<super::squad_menu::SquadMenu>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>,
+                    mut voices: Query<&mut sound_classes::Voice, With<HornVoice>>, sinks: Query<&AudioSink, With<HornVoice>>) {
     let dt = frame_dt(&time);
     let real = super::pause_menu::real_dt(&real);
     let clock = clock(dt, real, pause_menu_up());

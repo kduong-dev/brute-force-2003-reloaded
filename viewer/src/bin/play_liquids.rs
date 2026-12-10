@@ -85,7 +85,7 @@ use damage::PartBody;
 pub(super) const DTYPE_FLAME: i64 = 5;
 
 /// FUN_00221ec0: a wade entry rings at most this often (s; 0x3a4f90, against the liquid's clock).
-const RING_EVERY: f32 = 0.2;
+pub(super) const RING_EVERY: f32 = 0.2;
 
 /// FUN_00221af0 (0x221d77-0x221dc2): a splash's sound plays at this volume (its block's +0x48,
 /// set: it replaces the bank's 0.5) ...
@@ -266,6 +266,17 @@ fn run_liquids(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Sq
     }
 }
 
+/// A character put down somewhere else than where it was drawn (#650: a ride's exit sets the body down beside the hummer, a wrecked
+/// hummer's clear of its wreck): its parts' bodies of the last frame are forgotten, so `run_liquids` takes the parts where they are now and
+/// does not draw its game frames' bodies out from the old place. Left, they were: a part passing the midpoint under a liquid's surface
+/// splashed there with its sound, metres from the character (the review of #650: 7.6 m from Tex, in the pond, on every wet exit), and the
+/// first ring at the door fired at full strength, the part having "moved" the whole way. Its parts' liquids and wade entries stay: the next
+/// game frame sorts them out, as for any part that has gone into a liquid (a part in one at the new place that wasn't at the old splashes
+/// there, at its own place).
+pub fn put_down(u: &mut Player) {
+    u.wading.bodies.clear();
+}
+
 /// One game frame of the liquids on `u`, its parts' bodies now `bodies`, at game time `at`:
 ///  - the enter handler (FUN_00221af0) for each part gone into a liquid: its wade entry and its
 ///    splash (`part_splash`); a part come out loses its entry, silently (FUN_00221de0);
@@ -354,9 +365,27 @@ fn part_splash(u: &mut Player, a: &world::Arena, l: u32, b: &PartBody, at: f32, 
 /// user parameter 1.0 (FUN_000def50, 0x221d59), its sound there at SPLASH_VOLUME with the
 /// SPLASH_PITCH jitter (FUN_00179250 kind 5; the slot's list has one id, FUN_00076310's pick).
 pub fn splash(to: &mut Player, t: &LiquidType, slot: usize, p: Vec3) {
+    spray(to, t, slot, p, Quat::IDENTITY, 1.0, true);
+}
+
+/// `splash` with the effect's tilt, user parameter and sound chosen (#650: the bow wave of a hummer plowing into a liquid, play_vehicle_liquid.rs,
+/// starts the type's own effects more than once, leaning, at less than the whole user parameter, and with a sound only where the caller wants
+/// one): the type's `slot` effect at `p` turned by `tilt` (the effect's own up axis, which its spray goes out along, is +y: a cone of 22 degrees
+/// for the water's big splash, env_il_mdsplash.emt) at user parameter `sp` (0 to 1: the effect's own curves between their variants at 0 and 0.973,
+/// ale_fx.rs `by_sparam`, so more than 1 is 1), and with `sound` the slot's sound there (`splash_sound`).
+/// `splash` is `spray` upright, whole and with its sound.
+pub fn spray(to: &mut Player, t: &LiquidType, slot: usize, p: Vec3, tilt: Quat, sp: f32, sound: bool) {
     if t.effects[slot] != 0 {
-        to.splashes.push((Transform::from_translation(p), t.effects[slot], 1.0));
+        to.splashes.push((Transform::from_translation(p).with_rotation(tilt), t.effects[slot], sp));
     }
+    if sound {
+        splash_sound(to, t, slot, p);
+    }
+}
+
+/// The sound of liquid type `t`'s `slot` at `p` (`splash`'s: FUN_00221af0 0x221d77-0x221dc2): at `SPLASH_VOLUME` with the `SPLASH_PITCH`
+/// jitter, kind 5 (FUN_00179250). Nothing for a slot with no sound.
+pub fn splash_sound(to: &mut Player, t: &LiquidType, slot: usize, p: Vec3) {
     if t.sounds[slot] != 0 {
         let pitch = to.unit() * SPLASH_PITCH.0 - SPLASH_PITCH.1;
         to.world_sounds.push(WorldSound { id: t.sounds[slot], at: Some(p), volume: Some(SPLASH_VOLUME), pitch, kind: KIND_SPLASH, gait: 0.0 });

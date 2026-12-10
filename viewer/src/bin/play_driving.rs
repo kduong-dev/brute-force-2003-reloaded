@@ -228,7 +228,7 @@ pub(super) const CARGO_SLACK: f32 = 0.1;
 /// play_turret_gun.rs `HOOK_SLACK`.
 const HOOK_SLACK: f32 = 1e-3;
 /// The wheels' names for the log, in `Rig::axle`'s order.
-const WHEELS: [&str; 4] = ["FL", "FR", "RL", "RR"];
+pub(super) const WHEELS: [&str; 4] = ["FL", "FR", "RL", "RR"];
 /// The slowest (m/s) a body ball or a tyre has to close on what it meets, along its normal, for the sound to be told of it
 /// (`Knock`): **invented**, so a ball resting on a wall, or sliding along it with the solver's small pushes, isn't an impact (a
 /// contact the previous substep held has the speed it left at, `RESTITUTION` of its closing speed or none: well under this).

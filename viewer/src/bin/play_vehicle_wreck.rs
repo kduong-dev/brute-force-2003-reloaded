@@ -681,10 +681,13 @@ struct Near {
 
 /// Sets `m` down on the ground at `to` as a ride's end sets a body down (`testtools::teleport`: no fall, no slide) with its facing,
 /// its camera's yaw and whether its camera is cut kept: the character is moved, its view is not turned (the first build let the
-/// teleport turn the camera to the body's facing: #559's review, round 3).
+/// teleport turn the camera to the body's facing: #559's review, round 3). Its parts' bodies in a liquid are forgotten (play_liquids.rs
+/// `put_down`, #650): a character set down on the water beside a wrecked hummer's wreck is not drawn there from where it stood through the
+/// surface, which splashed at the midpoint (the review of #650).
 fn set_down(m: &mut Player, to: Vec3) {
     let (yaw, cam_yaw, cut) = (m.yaw, m.cam_yaw, m.rig.cut);
     super::testtools::teleport(m, to, yaw);
+    super::liquids::put_down(m);
     m.cam_yaw = cam_yaw;
     m.rig.cut = cut;
 }

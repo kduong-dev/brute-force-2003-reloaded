@@ -52,8 +52,8 @@ cut frame has no wall test (0x70339-0x70345). No data hands a slot to any object
 | The HUD | stays (the bars, the radar, the squad's portraits, the weapon panel), with one line more: "[A] to get out." in the turret's controls line's place, a HUD root as the hint lines' so the letterbox fades it, and hidden while the squad menu or its Move To cursor is up (their hint rows are in that place). Since Vehicles 4 the hummer's health bar stands over that line and the item box is off aboard ([below](#the-hud-in-a-vehicle)) | the turret's HUD goes with its footage; a hummer has none, the body takes no damage aboard (#649), and the menu is how orders are given |
 | The camera | #554's was a placeholder; since Vehicles 4 a chase view over the hummer's roof ([below](#vehicles-4-the-driving-camera-and-the-hud-in-a-vehicle-556)) | the camera is Vehicles 4's |
 | Leaving | A (VB 36, Space on the keyboard), on its press, nothing while a cutscene has the world (`script::in_cutscene`: the body's other controls are off then) | the turret's button |
-| The exit spot | beside the driver's door on clear ground, else the other side's, else a refusal (below); a spot another character stands on (`CROWD`, 0.8 m) is passed over while another has ground | the ticket's |
-| A hummer with no exit | not offered at the prompt, refused for the hook (`enter`: "no clear ground at either door to come out on") | nobody gets in who can't get out |
+| The exit spot | beside the driver's door on clear ground, else the other side's, else (#650, the product owner's rule) the same spots with a liquid over them, else a refusal (below; a hummer that has flooded has one more pass and is never refused: [Vehicles: a hummer in deep liquid](#vehicles-a-hummer-in-deep-liquid-650)); a spot another character stands on (`CROWD`, 0.8 m) is passed over while another has ground | the ticket's |
+| A hummer with no exit | not offered at the prompt, refused for the hook (`enter`: "no clear ground at either door to come out on"; ground under a liquid counts since #650); a hummer that has flooded is not offered or entered whatever its doors have | nobody gets in who can't get out |
 
 #### The prompt
 
@@ -64,8 +64,9 @@ round its collision (`Vehicle::of`: on sdm_e10's `fv_hummer_0`, x -1.72..1.73, y
 in its own frame, front -z); its doors are the two `fv_door` geosets (material h_fac13a82, on both flanks)
 and their centre along it is `door_z` (-0.42, a little ahead of its middle). A hummer that is destroyed or
 gone isn't offered, nor one still rolling after its driver left it (Vehicles 3: `Vehicle::rolling`, at `HOLD_SPEED`
-0.3 m/s or more and not asleep), nor one with no ground at either door to come out on (`Vehicle::exit` is None, asked in
-`in_front` for a hummer in reach: nobody gets in who can't get out; e16's `fv_hummer_5` is such a hummer, see [Verified](#verified)).
+0.3 m/s or more and not asleep), nor one with no ground at either door to come out on (`Vehicle::exit_anywhere` is None: dry ground, then since #650 the liquid's; asked in
+`in_front` for a hummer in reach: nobody gets in who can't get out; e16's `fv_hummer_5` is such a hummer, see [Verified](#verified)), nor one that has
+flooded (#650: whatever ground its doors have).
 The completed hold doesn't send an event: it asks `play_vehicles.rs` for the ride (`Usables::take_rides`).
 
 **Which end is the front: local -z, read from the demo's own frames, not from the game.** The leads guessed +z (the
@@ -80,8 +81,8 @@ take of the real hummer says otherwise, `Vehicle::of`'s -z and play_vehicle_came
 `control` (schedule `VehicleUpdate`, after the cash popups') takes the ride's asks: the prompt's hold, then
 the hook's. It is refused (logged) for a dead body, a body not in the world, one whose controls are off (a
 cutscene, a script's hold, a turret session) or using something, a ride already running, a hummer
-destroyed or gone, a hummer still rolling ("the hummer is still rolling", Vehicles 3) and a hummer with no clear ground at either door (`Vehicle::exit` is None; the prompt doesn't
-offer it, so this is the hook's refusal). Otherwise the body is parked where it stands: its scope is left, the use button's hold
+destroyed or gone, a hummer still rolling ("the hummer is still rolling", Vehicles 3) a hummer with no clear ground at either door (`Vehicle::exit_anywhere` is None; the prompt doesn't
+offer it, so this is the hook's refusal) and a hummer that has flooded (#650: "the hummer is flooded: its engine is dead for good"; the prompt doesn't offer it either). Otherwise the body is parked where it stands: its scope is left, the use button's hold
 cleared, `PARKED` (who the parked body is, `vehicles::parks`) set. From that frame:
 * the body's controls are off (`script::blocks_input`, as for a turret) and its camera is cut every frame, as
   an uncontrolled character's is (0x70548), so it is on its full boom when the player comes back;
@@ -123,22 +124,24 @@ A (VB 36: Space, the pad's A) on its press, the turret's leave, and nothing whil
 (`script::in_cutscene`; the hook's press included: it is spent, logged, and the ride goes on); the "[A] to get out." line
 (play_vehicle_hud.rs since #556, the hint lines' own look, a `HudRoot` so the letterbox fades it with the rest of the HUD, play_hud_fade.rs) says so; it is
 hidden while the Squad Command menu or its Move To cursor is up (`SquadMenu::up`: the cursor's own hint rows are drawn in the same
-place and the two overprinted when it was shown) and under the map editor and a turret's HUD, as the hint lines are. `Vehicle::exit` finds where the body comes out: the driver's side first
+place and the two overprinted when it was shown) and under the map editor and a turret's HUD, as the hint lines are. `Vehicle::exit_among` finds where the body comes out (`exit` is its dry-ground-only form, `exit_anywhere` the prompt's): the driver's side first
 (the hummer's local -x, the left: **a guess**, left-hand drive; the model has no seat or wheel to say), then
 the passenger's; on each side `SPOTS` nearest the door first: 0.7 m beyond the hull's side (`OUT` = the body's
 radius + 0.3 m) abreast of the doors, then 0.6 m along the side either way, the same three 1.2 m out
 (`OUT_FAR`), then 1.2 m along either way at 0.7 m and at 1.2 m out: ten in all, ascending in their
 distance from the door's point (`spots_run_nearest_first`). A spot is taken when `ground_at` accepts it: a floor within 1 m of the hummer's height and
-flatter than 45 degrees (`floor_below`'s normal y at least 0.7), no liquid over it (a hummer in a liquid has a last resort since #650: where
+flatter than 45 degrees (`floor_below`'s normal y at least 0.7), no liquid over it (a hummer in a liquid has a last resort since #650, the product owner's rule: where
 neither side has a spot with dry ground the same ten spots are tried again with a liquid allowed over them, `Vehicle::exit_anywhere` and `exit_among`,
-and the first that passes is taken: the body comes out on the water and wades as on foot, [below](#vehicles-a-hummer-in-deep-liquid-650)), `Arena::clear` for a body
+and the first that passes is taken: the body comes out on the water, the sludge or the lava and wades as on foot, for any hummer, flooded or not,
+[below](#vehicles-a-hummer-in-deep-liquid-650)), `Arena::clear` for a body
 standing there (the player's radius, height and step), and nothing but the hummer's own collision between the
 door's point and the body's chest (a ray). A spot another character stands on, within `CROWD` (two body radii, 0.8 m, the
 distance `collide` pushes two characters apart under: a body parked on the spot shoved the leaver 0.45 m when the first build was
 checked) and on the same floor, is passed over while any other spot has ground (`Vehicle::exit_among`); if all are crowded
 the first the ground accepts is taken, as a crowd never refuses the press. The body is set down there facing out
 (`testtools::teleport`, its yaw's heading along the side's outward direction) with its health, weapons and items untouched. A
-side with no spot hands the body to the other; with none on either, dry or since #650 wet, **the press is refused**, the ride goes on and
+side with no spot hands the body to the other; with none on either, dry or since #650 wet, **the press is refused** (a hummer that has flooded
+is never refused: it tries one more pass, and then ends the ride with the body where it is parked, [below](#vehicles-a-hummer-in-deep-liquid-650)), the ride goes on and
 `BF_VEHICLE_LOG` says so (nothing on screen: the demo has no message for it; a ride started by the prompt or the hook
 had an exit at its start, so this is a hummer moved or walled in since). The body's camera cuts back
 looking at the door from the open side (`Exit::look`: the heading from the spot to the door's point, the
@@ -1135,7 +1138,8 @@ rule 0x16a7f0, its pair lookup 0x16abb4, the world-material record's table 0x1a9
   speed is 2^(0.8 r)** (`PITCH_OCTAVES`: the wave's own pitch at idle, 0.8 octave up at the top speed; set live with
   `AudioSink::set_speed`, which resamples, pitch and tempo together) and its **volume the entry's 0.9 x (0.5 + 0.5 x
   max(r, push))**. All these numbers are the ticket's guesses, to tune by ear. A flooded hummer (#650, [below](#vehicles-a-hummer-in-deep-liquid-650)) has its engine
-  fade out at the frame it floods ("stops (the hummer's engine, the engine has flooded ...)") and makes no skid after.
+  fade out from the frame after it floods, not at it (`flood` runs after the engine's own system, so the engine reads the flag a frame late: "stops (the hummer's engine, the
+  engine has flooded ...)") and makes no skid after.
 * **The skid** (invented): h_0ef0b208 played again every `SKID_REPEAT` 0.5 s (a little under its 0.75 s) at the wheel that works
   its grip hardest, while the tyres do (`Squeal`, below), at a random pitch as the knock's and a volume of `SKID_GAIN` 6 x the level
   (0.5 at the threshold to 1 at the limit). The wave is quiet (peak -16.3 dBFS, the engine's -3.0) and the ride's eye is 11 m from
@@ -2284,19 +2288,24 @@ pose: the ticket's "always on the roof" was #554's placeholder camera. It meets 
 ### Vehicles: a hummer in deep liquid (#650)
 
 **The game has nothing like it: every rule and number here is the demo's own, invented.** The product owner decided the behaviour (#650, under the
-vehicles epic #552): a hummer driven into deep liquid sinks and stalls, and the driver can always get out. There is no footage to match: the game has
-no drivable hummer. Each invented value is said to be one where it stands in the code, and is in the table below.
+vehicles epic #552): a hummer driven into deep liquid sinks and stalls with a splash that reads as a two-tonne vehicle hitting water, and the driver is not kept
+in it. **Two product owner rules, from the first review round:** getting out into a liquid (water, sludge or lava) is allowed for any hummer, flooded or not, so
+a hummer stopped in the shallows before it floods puts its driver on the water where main refused the press; and the splash is bigger than the game's own effects
+make by themselves (a hub's one grey puff). There is no footage to match: the game has no drivable hummer. Each invented value is said to be one where it stands in
+the code, and is in the tables below.
 
-`src/bin/play_vehicle_liquid.rs` is the rule. Its `plugin` adds `flood`, in the ride's schedule `VehicleUpdate` after the view's `place_view` (as #639's
-`hum` and #645's horn `sound`), and `leave_map` on `OnExit(Playing)`. The rest of the demo reaches it through two plain functions on a process-wide list of
+`src/bin/play_vehicle_liquid.rs` is the rule. Its `plugin` adds `flood`, in the ride's schedule `VehicleUpdate` after the view's `place_view` **and after #639's `hum` and #645's horn
+`sound`** (pinned, the review's finding 4: those two read `flooded`, so the engine and the horn stop the frame after a hub goes under whatever order the schedule's unordered systems
+sort into; the two edges are `after_ignore_deferred`, as plain `after` made Bevy put a second `apply_deferred` sync point before `flood`), and `leave_map` on `OnExit(Playing)`. The rest of the demo reaches it through two plain functions on a process-wide list of
 flooded hummers (as play_driving.rs `ROLLING` and play_vehicles.rs `PARKED` are read): `vehicle_liquid::flooded(object)` and
 `vehicle_liquid::engine(object, controls)`. The edits elsewhere are small: play.rs (the module and its plugin), play_driving.rs (`drive` passes the driver's
 controls through `engine`; `Car::slow`, `Driving::speed_of` and `Driving::slow`), play_vehicles.rs (`usable` and `enter` refuse a flooded hummer, the exits that
 fall back to the water (A's, a wreck's rider's `exit_wrecked` and `out_of_wreck`), one more `BF_VEHICLE_LOG` line), play_usables.rs (the prompt asks `exit_anywhere`), play_vehicle_sound.rs and play_vehicle_horn.rs (a
-flooded hummer is silent). **`BF_SCHEDULE_DUMP`**, sorted, against main's d024fff: the one new line `SCHED VehicleUpdate 10 bf_play::vehicle_liquid::flood`, and
-`vehicle_hud::update` and `vehicle_sound::hum` swap their numbers (7 and 8). They are unordered siblings after `place_view`, so a fourth one changed how Bevy's
-sort lists them; they share nothing the order matters to (`update` writes only the session's HUD record, `hum` reads who rides), and the dry ride's frames are identical
-(Verified). No other schedule moves. It relies on three of the game's liquid functions for the *shape* of the splash and the rings only (FUN_00221af0, FUN_00221ec0 and
+flooded hummer is silent; `hum`, `sound` and their parameter types are `pub(super)` so `flood` can be ordered after them), play_liquids.rs (`spray` and `splash_sound`, `splash`'s
+two halves with the tilt, parameter and sound chosen; `put_down`; `RING_EVERY` shared) and play_vehicle_wreck.rs (`set_down` calls `put_down`). **`BF_SCHEDULE_DUMP`**, sorted, against main's 082e13d
+(18 schedules compared): the one new system, `SCHED VehicleUpdate 13 bf_play::vehicle_liquid::flood`, and `vehicle_hud::update` and `vehicle_sound::hum` swap their numbers (10 and 11). They are
+unordered siblings after `place_view`, so a new system after them changed how Bevy's sort lists them; they share nothing the order matters to (`update` writes only the session's HUD record, `hum`
+reads who rides), and the dry ride's frames are identical (Verified). No other schedule moves, and no second `apply_deferred` appears. It relies on three of the game's liquid functions for the *shape* of the splash and the rings only (FUN_00221af0, FUN_00221ec0 and
 FUN_002218e0: rows in [code-map/levels-and-triggers.md](../code-map/levels-and-triggers.md)).
 
 #### What the real game does
@@ -2319,9 +2328,10 @@ All of it, **invented**:
 | The water's drag | the speeds are multiplied each frame by 1 / (1 + (`DRAG_LINEAR` + `DRAG_QUADRATIC` x speed) x the share of the hubs under x dt) | `DRAG_LINEAR` 1.0 /s and `DRAG_QUADRATIC` 0.4 /m: a bluff body's water drag, 1/2 x 1000 x 1 x 2 m^2 / 2500 kg; a hummer at 11 m/s with all hubs under stops in about 4 m (a test) |
 | The splash | each hub going under splashes big (the liquid type's big-splash effect and sound, `liquids::splash`) at the surface over it, if the hummer moves at the type's `splash_speed` or faster | the game's FUN_00221af0 rule for an object, a hub at a time |
 | The wake | a hub under rings the surface (the type's wade effect) at most every 0.2 s, once its surface point has moved the type's 0.1 m | FUN_00221ec0's rule, as play_liquids.rs `wade` has it |
-| Sound | the engine fades out (0.3 s), the tyres do not squeal, the horn is dead | the demo's own |
+| The bow wave | while a flooded hummer moves at `WAVE_FROM` (3 m/s) or faster, every `WAVE_EVERY` (0.1 s), at each of the first `burst_count(strength)` of the nine points of its hull's wet line (`wet_line`: the nose's middle, both flanks at the front wheels, the nose's two corners, both flanks at the middle and at the rear wheels) that is in a liquid: from 0.5 m over the surface (`BOW_LIFT`) a jet of the liquid type's own (`LIQUID_SHOT`, the effect a bullet makes striking it) leaning out along the way the water is thrown (`LEAN_NOSE` 30, `LEAN_FLANK` 35 degrees); at a flank's point that jet is the first of a fan of up to five at other leans and heights (`FAN`: one more for each fifth of the strength) and a cloud goes with it (the type's big splash, at the parameter `wave_sp`); at every point the wade ring on the surface, facing the way the hummer heads; and in a plunge's first wave the type's big-splash sound at the first three points. The strength runs 0 at 3 m/s to 1 at `WAVE_FULL` (12 m/s) and is the speed the drag leaves, so the wave dies as the hummer slows; under 3 m/s there is none, so a creep keeps only the hubs' splashes | the product owner's decision 2 of the first review round ("bigger splash, ... as a 2-tonne vehicle hitting water at speed"). **Every number invented** and said where it stands (`WAVE_*`, `LEAN_*`, `FAN`, `BOW_LIFT`, `SEED_NUDGE`); the effects and the sound are the liquid type's own, no new asset |
+| Sound | the engine fades out (0.3 s) from the frame after the flood, the tyres do not squeal, the horn is dead | the demo's own |
 | Not got into again | the prompt does not offer it, and `enter` refuses ("the hummer is flooded: its engine is dead for good") | the owner's pick of the ticket's two answers (refused, or a dead engine to sit in) |
-| Got out of | the driver's side's ten spots dry first, then the passenger's, as before; where none has dry ground the same spots with a liquid over them, driver's first. The same for a rider put out of a wreck (`exit_wrecked`: beyond the wreck's reach, then the hull's, dry before wet) and a character the wreck's doors overlap (`out_of_wreck`) | the ticket's "can always get out" |
+| Got out of | the driver's side's ten spots dry first, then the passenger's, as before; where none has dry ground the same spots with a liquid over them (water, sludge or lava), driver's first, **for any hummer, flooded or not**; and for a **flooded** hummer, where even those find nothing, the same spots once more on any floor within 3.5 m of the hummer and any slope the game's character stands on (`Floor::Last`), and where even that finds no ground the ride ends with the body where it is parked (a wrecked hummer's own answer: `leave` with no exit). The same two passes for a rider put out of a wreck (`exit_wrecked`: beyond the wreck's reach, then the hull's, dry before wet) and a character the wreck's doors overlap (`out_of_wreck`) | the ticket's "can always get out", and the product owner's rule that getting out into a liquid is allowed for any hummer; the last pass and the parked fallback are the reviewer's finding 1 (a flooded hummer must never trap its driver) |
 
 * **No buoyancy and no sinking to compute.** The liquids are not solid (the characters walk on their beds: play_liquids.rs), so the hummer's wheels already stand on the bed
   and "sinks to rest on the bed without floating" is the drag stopping it where it is and nothing lifting it; its sleep (`Car::settle`) holds it there. The camera and the
@@ -2329,7 +2339,11 @@ All of it, **invented**:
 * **Only a hub under counts.** A hummer driven along a shallow rim, its wheels in the water and its hubs out, is as it was on main: no stall, no drag, no splash (Verified).
   Each hummer is looked at when it has moved since its last look (and once at the start), and each flooded one every frame.
 * **Where the body comes out.** `Vehicle::exit_anywhere` and `exit_among` take the dry ground first, and only where no spot of either side has it the same spots with a liquid
-  allowed over them (`ground_in` with `wet`); the prompt and the ride's start ask `exit_anywhere`, so nobody gets in who can't get out, on the water if need be. The body
+  allowed over them (`ground_in` with `Floor::Wet`), **for any hummer: the product owner's rule** (getting out into water, sludge or lava is allowed whether the hummer has flooded or not, so a hummer
+  that stopped in the shallows with its hubs still out, which main refused, puts its driver on the water too); the prompt and the ride's start ask `exit_anywhere`, so nobody gets in who can't get out, on the water if
+  need be. A hummer that has **flooded** is never refused the press (the reviewer's finding 1): `exit_among` has a third pass for it (`exit_passes`, `Floor::Last`) over the same spots on a floor within `LAST_LEVEL`
+  (3.5 m) of the hummer and of any slope the arena gives (a hummer resting across a bank has its far row of spots 3.3 m up or down, which the 1 m of the first two turned away), and where even that finds no
+  ground `control` calls `leave(s, None, ...)`, which ends the ride with the body where it is parked, hidden, as a wreck's rider's does where no door has ground ("A, the hummer is flooded and no spot at either door has ground to come out on, even a steep or far one on the water: the ride ends and the body stays where it is parked"). A hummer that has not flooded keeps the refusal (the ride goes on). The body
   there wades as on foot (parts in the liquid, rings: play_liquids.rs). `ride_along` (the parked body that follows the hummer while it moves) stays dry-only, so the hidden body
   never enters a liquid unseen; after a drive into a pond it is left at the last dry place, and the exit sets it at the door. `BF_VEHICLE_LOG` appends ", on the water: the
   surface N m over its feet, liquid type K" to the ride's end line where the spot is wet. **A wreck's rider** (#559, #649): `exit_wrecked` runs the same two passes, each over the
@@ -2338,59 +2352,99 @@ All of it, **invented**:
 
 #### Test hooks
 
-No new hook. `BF_TEST_MOVE_OBJECT`, `BF_TEST_VEHICLE_ENTER`, `BF_TEST_DRIVE`, `BF_TEST_VEHICLE_LEAVE`, `BF_TEST_HORN` and `BF_TEST_USE` drive the recipes below (the placed hummer is
-45 m from sdm_e10's pond and the hook keeps its height, so the ride starts at the placement and drives there). `BF_VEHICLE_LOG=1` adds: "floods at ..., moving N m/s: liquid type K is over
-N of its hubs (FL 0.02 m under); its engine stalls for good", "hub FL goes under at ...: a big splash, effect ..., sound ..." (or "no splash, N m/s is under the type's ...") and "hub FL rings
-the liquid at ... (moved N m)"; "fv_hummer_0 is in reach but the prompt leaves it out: it is flooded, its engine dead for good" once as a flooded hummer comes into the body's reach
+* **`BF_TEST_VEHICLE_WALLED=1`** (new, play_vehicles.rs `Hooks::walled`): every press of A (the hook's, the button's) finds **no ground at either door**, dry, wet or steep, whatever the world has there, as for a hummer
+  walled in at both flanks or standing across a bank. A hummer that has not flooded refuses the press as ever (the ride goes on: "A refused, no clear ground at either door ... the player stays in"); a flooded one ends the ride
+  with the body where it is parked ("A, the hummer is flooded and no spot at either door has ground to come out on, even a steep or far one on the water: the ride ends and the body stays where it is parked"). It is the
+  in-game check of the review's finding 1: no recipe on sdm_e10 flooded a hummer where it had no ground at both doors (the pond's bed has), and the unit tests (below) cover the rule itself.
+* No other new hook. `BF_TEST_MOVE_OBJECT`, `BF_TEST_VEHICLE_ENTER`, `BF_TEST_DRIVE`, `BF_TEST_VEHICLE_LEAVE`, `BF_TEST_HORN` and `BF_TEST_USE` drive the recipes below (the placed hummer is
+  45 m from sdm_e10's pond and the hook keeps its height, so the ride starts at the placement and drives there; a throttle of 0.16 holds about 2.65 m/s, the creep). `BF_VEHICLE_LOG=1` adds: "floods at ..., moving N m/s: liquid type K is over
+  N of its hubs (FL 0.02 m under); its engine stalls for good", "hub FL goes under at ...: a big splash, effect ..., sound ..." (or "no splash, N m/s is under the type's ..."), "hub FL rings
+  the liquid at ... (moved N m)", "fv_hummer_0's bow wave N: P points in the liquid with J jets, C clouds and P rings, at strength S (V m/s), user parameter U" for each wave of the bow wave; "fv_hummer_0 is in reach but the prompt leaves it out: it is flooded, its engine dead for good" once as a flooded hummer comes into the body's reach
 (the line for a hummer with no exit is the same line's other reason); and with the hook naming the hummer, "getting into fv_hummer_0 by BF_TEST_VEHICLE_ENTER refused: the hummer is flooded: its
 engine is dead for good". `BF_SOUND_LOG=1` says "sound 1f936150 stops (the hummer's engine, the engine has flooded; fading out over 0.3 s)".
 
 #### Verified
 
-Recipes with `BF_MUTE=1 BF_BACKGROUND=1`, `BF_CAPTURE` at 15 fps (frame N is at about (N + 1) / 15 s), sdm_e10, the final build, which has main's 5682563 (#649) merged in, against
-`bf_main/bf_play_5682563.exe` (main) where a comparison is said (the first build's checks were against d024fff, and say so).
+Recipes with `BF_MUTE=1 BF_BACKGROUND=1`, `BF_CAPTURE` at 15 fps (frame N is at about (N + 1) / 15 s), sdm_e10, the final build (round 1 of the review, with main's 082e13d merged in: #557's crashes, rams and
+run-overs, #648) against `bf_main/bf_play_082e13d.exe` (main) where a comparison is said. **"Before"** is the same round's build without the bigger splash (the two hubs' own splash alone, as the first build
+had it), so a before/after pair differs by the bow wave and nothing else. The run folders, logs and sheets named are in the developer's scratchpad (`t650dev/`), not the repo.
 * **The ride into the pond** (`BF_MAP=sdm_e10 BF_VEHICLE_LOG=1 BF_SOUND_LOG=1 BF_LIQUID_LOG=1 BF_TEST_MOVE_OBJECT=fv_hummer_0,0,20.2,-23,99.6 BF_TEST_GOTO=14,-26,14,-26 BF_TEST_GO_AT=100
   BF_TEST_VEHICLE_ENTER="1.0;16.0,fv_hummer_0" BF_TEST_DRIVE="1.5,1,0;4.0,1,-1;6.0,1,0;8.0,-1,0;11.0,0,0;12.0,1,0" BF_TEST_VEHICLE_LEAVE=14.0 BF_TEST_HORN="3.0,0.5;10.0,0.5" BF_TEST_USE=17.0,1.0
   BF_CAPTURE_FRAMES=300`): at full throttle the hummer enters the water near x 49.5 at 6.40, at 15.3 m/s; **at 6.80 "fv_hummer_0 floods at (55.92, 14.79, 10.50), moving 15.29 m/s: liquid type 1 is over 1 of its hubs
-  (FL 0.02 m under); its engine stalls for good"** and the same frame "hub FL goes under at (58.04, 15.22, 8.96): a big splash, effect h_1bdcff6e, sound 0d339af9" (the sound plays at 6.87 at 11.7 m, the second
-  at 7.53 for the rear left hub going under at 7.47). The throttle is 1.00 in the script to 8.0 and the status lines read "throttle 0.00" from 6.87; the engine fades out at 6.87; the speed goes
-  15.29, 13.56 (6.87), 10.92 (7.00), 5.81 (7.47), 2.03 (8.00), 0.14 (8.53) and 0.00 at 9.07, at (64.40, 14.66, 10.14): **8.5 m past the flood, resting on the bed**, and stays there (the car sleeps from 9.07 and logs no more; the script's brake
-  and reverse at 8.0-11.0 and its throttle at 12.0 reach no engine; the exit at 14.0 is beside the same spot). Rings from the front-left hub every 0.27 s while it moves (7.07 "moved 3.12 m" to 8.53 "moved 0.16 m"). The horn that toots at 3.00 (0.53 s) is dead at 10.00
-  ("BF_TEST_HORN: the hummer is flooded: nothing"). Frames 108, 114 and 122 show the grey spray at the left of the hull and a ring on the surface in 122 (the first splash is at the front wheel, past the bonnet from the
-  chase camera). **The A at 14.0 is taken**: "the body comes out on the driver's side at (64.71, 14.55, 7.71) facing 2.5 degrees (1 spots tried on the driver's side, 0 on the passenger's), from (49.52, 15.24, 8.35), on the
-  water: the surface 0.67 m over its feet, liquid type 1"; the door sounds there and Tex's parts enter the liquid (2 at 14.03, 4 at 14.07, a ring at 14.27), standing and wading on the bed (frames 209 on). **Not got into
-  again**: 14.13 "fv_hummer_0 is in reach but the prompt leaves it out: it is flooded"; 16.00 "getting into fv_hummer_0 by BF_TEST_VEHICLE_ENTER refused: the hummer is flooded: its engine is dead for good" (the hook
-  without the name: "no usable hummer anywhere on this map: nothing"); the use button's hold at 17.0 (1 s) starts no ride. The same recipe with the unnamed hook and 300 frames is frame for frame identical.
-* **A shallow rim changes nothing** (the same start, `BF_TEST_DRIVE="1.5,1,0;4.0,1,-1;5.75,-1,-1;6.0,-1,0;7.9,-1,0;9.5,0,0" BF_TEST_VEHICLE_LEAVE=12.0`, 240 frames): braking from 15 m/s the hummer enters the water near x 49.5 (6.60),
-  stops at (54.99, 14.87, 10.57) at 7.80 (the flooding run's car was at y 14.79 when its hub went under) and reverses out; **no "floods" line, 240 frames identical to main's** (and the 149 status lines of the hummer, identical; run again after the merge against 5682563: 240 compared, 0 differ, the same 149 lines).
-  Stopped there on the throttle's release (`...;7.7,0,0`, `BF_TEST_VEHICLE_LEAVE=9.0`, 180 frames; against d024fff, before the merge) the hummer rests at (55.10, 14.87, 10.57); the A: main refuses ("A refused, no clear ground at either door (the driver's side
-  10 spots tried, the passenger's 10): the player stays in"), this build sets the body down on the water at (55.42, 14.77, 8.14), "the surface 0.45 m over its feet", wading (2 parts in the liquid, a ring at 9.27).
-* **A flooded hummer destroyed with the player aboard** (`BF_MAP=sdm_e10 BF_VEHICLE_LOG=1 BF_SOUND_LOG=1 BF_LIQUID_LOG=1 BF_DAMAGE_LOG=1 BF_SCENERY_LOG=1 BF_TEST_MOVE_OBJECT=fv_hummer_0,0,20.2,-23,99.6
-  BF_TEST_GOTO=14,-26,14,-26 BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_DRIVE="1.5,1,0;4.0,1,-1;6.0,1,0;8.0,-1,0;11.0,0,0" BF_TEST_VEHICLE_DAMAGE=11.0,500,10 BF_CAPTURE_FRAMES=255`): the stall is the pond
-  ride's (floods at 6.80, at rest at (64.40, 14.66, 10.14)). At 11.00 "500.00 of type 10 to fv_hummer_0 (object 131) x 10 = 5000.00: 100.00 -> 0.00 hit points, destroyed", and **"the player leaves fv_hummer_0 after 10.00 s: the hummer
-  was destroyed; the body comes out on the driver's side at (64.68, 14.53, 7.02) facing 2.5 degrees (1 spots tried on the driver's side, 0 on the passenger's), from (49.52, 15.24, 8.35), on the water: the surface 0.69 m over its
-  feet, liquid type 1; health 115.0 of 115.0"**: 3.12 m from the wreck's origin, beyond its driver's door (the wreck reaches 2.41 m), on the water where the first build of this ticket had no wet pass (the ride would have ended with
-  "the body stays where it is parked", the hidden body's last dry place; not re-run). The blast "starts at (64.41, 15.63, 10.10), with the player in it" and "the player is put out of fv_hummer_0: health 115.0 of 115.0, spared its blast"
-  (#649); the wreck is in at 11.07 ("dropped 0.000 m to rest on the floor (on 7 points), 284 collision triangles"); Tex's parts enter the liquid (2 at 11.03, 4 at 11.07, a ring at 11.27) and he stands wading at **115.00 hp** on
-  every one of the log's lines to 18.33, through the blast's second (11.07 to 12.07) and the fire. Frames 165 to 168 are the blast with Tex at the wreck's left, in the water; 176 the camera behind him with the wreck's smoke.
+  (FL 0.02 m under); its engine stalls for good"** and the same frame "hub FL goes under at (58.04, 15.22, 8.96): a big splash, effect h_1bdcff6e, sound 0d339af9" (the rear left hub's, at 7.47, is the second) and the bow
+  wave's first burst. **The bow wave** runs every 0.1 s while the hummer holds 3 m/s: eight waves, 6.80 to 7.73 s, of 4, 4, 5, 4, 3, 2, 2 and 1 points in the liquid with 8, 8, 11, 8, 5, 3, 2 and 1 jets and 1, 1, 2, 2, 1, 1, 1
+  and 0 clouds, at strengths 1.00, 1.00, 0.76, 0.58, 0.43, 0.31, 0.16 and 0.05 (15.29, 12.13, 9.88, 8.19, 6.88, 5.81, 4.46 and 3.45 m/s): the wave dies with the speed. Counted with `BF_ALE_DUMP` (`env_xl_projectile` and
+  `env_xl_mdsplash`, `BF_NO_HUD=1`, 140 frames) the plunge is **1380 jet puffs and 357 puffs of the big splash** (the clouds and the two hubs' splashes), nearly all alive together near 7.7 s (about 1300 jet puffs), under
+  the 3000 the demo allows. The engine fades out at 6.87 (the frame after the flood: `flood` is pinned after `hum`); the status lines read "throttle 0.00" from 6.87; the speed goes 15.29, 13.56 (6.87), 10.92 (7.00), 5.81 (7.47),
+  2.03 (8.00), 0.14 (8.53) and 0.00 at 9.07, at (64.40, 14.66, 10.14): **8.5 m past the flood, resting on the bed**, and stays there (the car sleeps from 9.07; the script's brake and reverse at 8.0-11.0 and its throttle at
+  12.0 reach no engine). Ten hub rings from 7.07 ("moved 3.12 m") to 8.53 ("moved 0.16 m"): the front left hub's, and from 7.73 the rear left's by turns. The horn that toots at 3.00 (0.53 s) is dead at 10.00 ("BF_TEST_HORN: the hummer is flooded: nothing"). **Not got into again**:
+  14.13 "fv_hummer_0 is in reach but the prompt leaves it out: it is flooded"; 16.00 "getting into fv_hummer_0 by BF_TEST_VEHICLE_ENTER refused: the hummer is flooded: its engine is dead for good"; the use button's hold
+  at 17.0 (1 s) starts no ride. The same recipe run twice, 150 frames: **0 differ** (`capture_diff.py frames`), so the effects are deterministic.
+* **The bigger splash, before and after** (the same recipe, 150 frames, the chase camera at the default view; `capture_diff.py frames` before against after: **32 of 150 differ, the first frame 102**, the frame after the flood's): the
+  sheets `t650dev/plunge_before_after.png` (frames 104, 108, 112 and 116, before on the top row, after on the bottom) and `plunge_before_after_2.png` (120, 124, 130 and 140), and from a camera swung round to the hummer's
+  side (`BF_TEST_RSTICK="5.0,0.75,0,1.8"`, `BF_NO_HUD=1`, 140 frames) `plunge_side_before_after.png` (102, 106, 110 and 114) and `plunge_side_before_after_2.png` (118, 122, 126 and 132). **Before**: a few grey specks at the
+  left rear wheel for about 0.3 s (frames 108 to 112), nothing at the nose or the right flank. **After**: from frame 102 (6.87 s) the water round the whole hull is ringed and a veil of droplets rises on both flanks and over the
+  bonnet, thickest in frames 108 to 116 (7.2 to 7.8 s), a last ring spreading at 122, gone by about frame 124 (8.3 s). **My own judgement, plain: it is a plunge now, not a puff, but it is still modest next to a real bow wave**,
+  because the game's own puffs are 0.13 to 0.34 m and the cloud's alpha is 0.22; the owner can tune it with `FAN`, the `WAVE_*` numbers and `BOW_LIFT`, which are named in the code for that.
+* **The creep stays modest** (the hummer started at (33.85, 9.97) facing the pond, `BF_TEST_VEHICLE_ENTER=0.5 BF_TEST_DRIVE="1.0,0.16,0" BF_TEST_MOVE_OBJECT=fv_hummer_0,0,33.85,9.97,187.0`, 190 frames): a throttle of 0.16 floods it
+  at 10.47 s at 2.65 m/s (under `WAVE_FROM`): "floods at (56.67, 14.76, 9.01), moving 2.65 m/s" and no bow wave line. **Before against after: 190 of 190 identical, 0 differ**, in the chase view and in a side view (the stick at 9.0 s,
+  190 frames), so a hummer rolling in at a walking pace has the hubs' splashes the game's rule gives and nothing more: sheets `creep_before_after.png` (frames 150, 157, 162 and 180) and `creep_side_before_after.png`
+  (158, 162, 166 and 172).
+* **Getting out of the flooded hummer, the A at 14.0 of the pond ride**: "the player leaves fv_hummer_0 after 13.00 s: A; the body comes out on the driver's side at (64.71, 14.55, 7.71) facing 2.5 degrees (**11 spots tried on the driver's
+  side, 10 on the passenger's**), from (49.52, 15.24, 8.35), on the water: the surface 0.67 m over its feet, liquid type 1" (the count includes the dry spots that failed: the driver's ten, then the passenger's ten, then the first wet one
+  taken; the numbers read 11 and 10 because the passenger's wet spots were never reached). **No splash at a midpoint** (the review's finding 2: the first build's hidden body wandered from its last dry place to the exit and
+  splashed between them, a phantom splash at (57.06, 15.22, 7.58) in the tester's wreck recipe): the part entries are at the body's own feet, "tex part h_0e878ecd into liquid 0: a big splash at (64.89, 15.22, 7.62)" and "(64.55, 15.22, 7.63)"
+  at 14.03, the other two parts too small to reach the surface, and no splash at any x near 57 (`put_down` clears the entries the teleport would have made; the wreck's `set_down` too). The door sounds there and Tex wades on the bed.
+* **A flooded hummer destroyed with the player aboard** (`BF_DAMAGE_LOG=1 BF_SCENERY_LOG=1`, the pond ride's drive to 11.0, `BF_TEST_VEHICLE_DAMAGE=11.0,500,10`, 255 frames): the stall is the pond ride's (floods at 6.80, at rest at
+  (64.40, 14.66, 10.14)). At 11.00 "500.00 of type 10 to fv_hummer_0 ... 100.00 -> 0.00 hit points, destroyed", and "the player leaves fv_hummer_0 after 10.00 s: the hummer was destroyed; the body comes out on the driver's side at
+  (64.68, 14.53, 7.02) facing 2.5 degrees (21 spots tried on the driver's side, 20 on the passenger's), from (49.52, 15.24, 8.35), on the water: the surface 0.69 m over its feet, liquid type 1; health 115.0 of 115.0": beyond
+  the wreck's reach, on the water. The blast starts at (64.41, 15.63, 10.10) with the player in it, "the player is put out of fv_hummer_0: health 115.0 of 115.0, spared its blast" (#649); Tex's parts enter at his own feet
+  ((64.87, 15.22, 6.93) and (64.54, 15.22, 6.96), **no splash at (57.06, 15.22, 7.58)**) and he stands wading at 115.00 hp through the blast and the fire.
+* **A trapped flooded hummer ends the ride, the driver is not kept in it** (the review's finding 1: `BF_TEST_VEHICLE_WALLED=1`, the pond ride's drive, `BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_VEHICLE_LEAVE=14.0`, 230 frames): at 14.00
+  "fv_hummer_0: A, the hummer is flooded and no spot at either door has ground to come out on, even a steep or far one on the water: the ride ends and the body stays where it is parked" and "the player leaves fv_hummer_0 after 13.00 s: A;
+  the body stays where it is parked, at (49.52, 15.24, 8.35)"; the frames after show the camera back on the body (`walled_exit.png`, frames 205 to 229: the first two are the ride's view of the hummer on the water, from frame 212 (14.20 s) the
+  camera is behind the soldier standing on the bank where the body was parked, with his own HUD and radar). The same hook with a **dry** hummer (the S-curve's first four legs, `BF_TEST_DRIVE="1.5,1,0;4.0,1,-1;5.0,1,1;6.0,1,0"`, A at 7.0, 150 frames) is refused as before: "A refused, no clear ground at either door (the driver's side 10 spots tried, the passenger's 10): the player
+  stays in". No recipe on sdm_e10 puts a flooded hummer where it has no ground at both doors (the pond's bed has ground at both), so the hook stands in for the trap and the rule is unit-tested (below).
+* **The product owner's rule, a hummer stopped in the shallows** (`BF_TEST_DRIVE="1.5,1,0;4.0,1,-1;5.75,-1,-1;6.0,-1,0;7.7,0,0" BF_TEST_VEHICLE_LEAVE=9.0`, 180 frames): braked to a halt with the hubs still out (no "floods"
+  line in either run). **Main's 082e13d refuses the press** ("A refused, no clear ground at either door (the driver's side 10 spots tried, the passenger's 10): the player stays in"); **this build sets the body down on the water**:
+  "the player leaves fv_hummer_0 after 8.00 s: A; the body comes out on the driver's side at (55.42, 14.77, 8.14) facing 2.3 degrees (11 spots tried on the driver's side, 10 on the passenger's), from (49.63, 15.23, 8.36), on the
+  water: the surface 0.45 m over its feet, liquid type 1". The two runs differ from frame 134 (the press) on, as they should. **A shallow rim changes nothing else** (`BF_TEST_DRIVE="1.5,1,0;4.0,1,-1;5.75,-1,-1;6.0,-1,0;7.9,-1,0;9.5,0,0"
+  BF_TEST_VEHICLE_LEAVE=12.0`, 240 frames, driven in and reversed out): no "floods" line and **240 of 240 frames identical to main's** (0 differ).
 * **A dry ride is as it was**: the #639 listening recipe's S-curve (`BF_SOUND_LOG=1 BF_VEHICLE_LOG=1 BF_TEST_MOVE_OBJECT=fv_hummer_0,0,20.2,-23,99.6 BF_TEST_GOTO=14,-26,14,-26 BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0
-  BF_TEST_DRIVE="1.5,1,0;4.0,1,-1;5.0,1,1;6.0,1,0;8.0,-1,0;11.0,0,0" BF_TEST_VB=36,14.0`, 255 frames): `capture_diff.py frames` against main's 5682563, 255 compared, **0 differ**; no flood line (the first build's against d024fff: 0 differ too). **A dry wreck**
-  (`BF_TEST_GOTO=47.2,-27.8,47.2,-27.8 BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_0 BF_TEST_VEHICLE_DAMAGE=3.0,500,10`, 120 frames): 120 compared with main's, **0 differ**, the rider out at (46.94, 16.94, -28.45)
-  as on main.
+  BF_TEST_DRIVE="1.5,1,0;4.0,1,-1;5.0,1,1;6.0,1,0;8.0,-1,0;11.0,0,0" BF_TEST_VB=36,14.0`, 255 frames): `capture_diff.py frames` against main's 082e13d, 255 compared, **0 differ**; no flood line. **A dry wreck**
+  (`BF_TEST_GOTO=47.2,-27.8,47.2,-27.8 BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_0 BF_TEST_VEHICLE_DAMAGE=3.0,500,10`, 120 frames): 120 compared with main's, **0 differ**, the rider out at (46.94, 16.94, -28.45) as on main.
 * **No hummer starts flooded**: the eight maps with hummers (e10, e16, m03_c, m08_a, m08_b, mp8, sdm_e10 and sdm_m03, 25 frames each, `BF_VEHICLE_LOG=1`): no "floods" line (1, 2, 2, 8, 6, 4, 1 and 1 hummers).
-* **Tests**: `cargo test -q`: the library's 172 (2 ignored) and the demo's 1088 (1 ignored) pass, among them the five of `play_vehicle_liquid.rs` (a hub is under where the surface is over it; the drag grows with the hubs and the speed and never
-  reverses at any step; a hummer at 11 m/s is stopped in 1 to 5 m in 1.5 s at 15 and 60 Hz; a hub rings when it has moved and the time has passed; a flooded hummer's engine is dead and another's is not) and, in play_vehicles.rs, `the_water_is_the_last_resort`
-  (the dry spot is taken first, the wet one only where none is dry) and `a_wrecked_hummer_in_water_puts_its_rider_out_on_the_water` (the same for a wreck's rider: beyond the reach before the hull, dry before wet,
-  the other side's water, and none where there is no ground). `cargo build --bins`: no errors, no warnings.
+* **`BF_SCHEDULE_DUMP`** against main's 082e13d, sorted, 18 schedules compared: `VehicleUpdate` 13 systems become 14 with `SCHED VehicleUpdate 13 bf_play::vehicle_liquid::flood` the one new line, and `vehicle_hud::update` and
+  `vehicle_sound::hum` trade numbers (10 and 11); no other line changes, and no second `apply_deferred` (with plain `after` there was one, which is why the two edges are `after_ignore_deferred`). #557's crash, control, ram and
+  run-over systems keep their places before it.
+* **Tests**: `cargo test -q`: the library's 175 (2 ignored) and the demo's 1107 (1 ignored) pass, among them the nine of `play_vehicle_liquid.rs` (a hub is under where the surface is over it; the drag grows with the hubs and the
+  speed and never reverses at any step; a hummer at 11 m/s is stopped in 1 to 5 m in 1.5 s at 15 and 60 Hz; a hub rings when it has moved and the time has passed; a flooded hummer's engine is dead and another's is not; **a new
+  map starts with no hummer flooded** (`forget`, the latch's reset on the map's end, the review's nit); the bow wave grows with the speed from a jog to a run and is none under 3 m/s; the wet line runs along the nose and both flanks;
+  a flank throws a fan of jets and the nose one) and, in play_vehicles.rs, `the_water_is_the_last_resort` (the dry spot is taken first, the wet one only where none is dry), `the_last_floor_takes_what_the_first_two_refuse`
+  (the third pass takes a spot on a steep or far floor and the flooded hummer is never refused), `a_flooded_hummers_driver_is_not_kept_in` (finding 1: no spot at all ends the ride with the body parked, and a dry hummer
+  keeps its refusal) and `a_wrecked_hummer_in_water_puts_its_rider_out_on_the_water` (the same for a wreck's rider: beyond the reach before the hull, dry before wet, the other side's water, and none where there is no ground).
+  `cargo build --bins`: no errors, no warnings.
 
 #### Guessed, not done, found
 
-* **Guessed**: every rule in the table. The hub as the depth (a hummer in a pool just under its hubs is "shallow"), the drag's two numbers, the latch, the four hubs' share, the engine's silence and
-  the choice to refuse re-entry rather than leave a dead engine to sit in. The product owner's to change.
+* **Guessed**: every rule in the tables. The hub as the depth (a hummer in a pool just under its hubs is "shallow"), the drag's two numbers, the latch, the four hubs' share, the engine's silence and
+  the choice to refuse re-entry rather than leave a dead engine to sit in; the bow wave's numbers (the 3 and 12 m/s, the 0.1 s, the nine points, the leans of 30 and 35 degrees, the fan's five leans and heights, the 0.5 m lift,
+  the 13 mm nudge: all fits by eye on the chase camera's frames, none from the game); the flooded hummer's last floor (3.5 m, any slope). The product owner's to change.
+* **The product owner's rules, recorded**: getting out into a liquid is allowed for any hummer, flooded or not (so the shallow stop before flooding puts the driver on the water where main refused: the shallow-rim recipe under Verified); the bow
+  wave is as big as the pond ride's frames show it (the owner's call on how big).
+* **How the effect system lets a spawn grow** (asked in the review): it does not, by size or count. A splash is one entry of `Player::splashes`, a place and rotation, the effect's hash and its user parameter (play.rs `spawn_splashes`
+  and `spawn_once`); the effect runs its own emitters' counts and sizes (ale_fx.rs `game_count`; a non-recorded effect ignores the entity's scale), seeded from where it starts (x 977 + z 131, cut to a whole number). The cone is
+  upright about the spawn's +y, so a **rotation** tilts a spray. The **user parameter** (0 to 1) picks between curve variants an effect stores at sparam 0 and 0.973 (ale_fx.rs `by_sparam`): the water's big splash has two (its puff rate
+  118 to 178 a second, its speed 1.6 to 2.3 m/s, its ring 1.5 times as large) and the jet has none that show (it leaves at 3.5 m/s at 1.0, its curve's first key). So a bigger splash is made of **more spawns**: how many, where,
+  tilted how, and at what parameter, which is what the bow wave does (about 1400 jet particles and 360 cloud puffs for the pond ride's plunge, under the 3000 live particles the demo allows).
 * **Not done** (the ticket's out of scope): floating, boats, damage from water and the lava and acid factors (the game queues a liquid's damage for objects too, `ltype+0x1c8` h_06f6a40d at FUN_00221af0 0x221c11: a
-  follow-up if the owner wants it), passengers (#561). A liquid of another type than sdm_e10's (lava, acid) floods a hummer the same way, with its own splash effects: not run. A hummer put under a liquid
-  without being driven (the editor's move) goes through the same `flood`, but nothing ran it: `BF_TEST_MOVE_OBJECT` keeps the placement's height, so on sdm_e10 the hummer hovers 1.7 m over the pond.
-  `out_of_wreck`'s wet pass (a character other than the rider, whom a wreck's doors overlap in a liquid) was not run either: it needs the arena, and no run stands one there.
-* **Found, not in scope**: (1) The hummer's model draws as a near-black silhouette in sdm_e10's swamp light, on main too; not looked into. (2) A body that comes out of the ride onto the water far from where it was parked
-  (the hidden body stays at the last dry place while the hummer drives into the pond) makes the liquid's entry sweep from the one to the other: in the wreck run a part's big splash is logged at the midpoint, (57.06, 15.22, 7.58),
-  7.6 m from where Tex stands (11.03); it is `play_liquids.rs`'s entry rule on a teleport, and frames 165 and 167 show no splash there.
+  follow-up if the owner wants it), passengers (#561). A liquid of another type than sdm_e10's (lava, acid) floods a hummer the same way, with its own splash effects: not run. A **passenger-side exit** was not run in the
+  game either (no recipe has the driver's side blocked and the other open); the unit tests cover it (`the_water_is_the_last_resort`, `a_flooded_hummers_driver_is_not_kept_in`). **A real trap** (a flooded hummer with no
+  ground at either door) was not staged: the pond's bed has ground at both, so `BF_TEST_VEHICLE_WALLED` stands in for it, and the rule is unit-tested. **A liquid moved by the editor (#625) onto a parked hummer does not
+  flood it until the hummer moves**: `flood` looks at a hummer when it has moved since its last look (and once at the start), and a hummer put under a liquid without being driven (the editor's move) is
+  seen when it next moves or is driven; `BF_TEST_MOVE_OBJECT` keeps the placement's height, so on sdm_e10 the hummer hovers 1.7 m over the pond and nothing ran it. The **level reload** (the latch's reset on the map's end) was
+  not reachable from the demo's hooks (`BF_TEST_LEVEL` does not switch maps): `a_new_map_starts_with_no_hummer_flooded` is its unit-level check. `out_of_wreck`'s wet pass (a character other than the rider, whom a wreck's
+  doors overlap in a liquid) was not run: it needs the arena, and no run stands one there.
+* **Found, not in scope**: (1) The hummer's model draws as a near-black silhouette in sdm_e10's swamp light, on main too; not looked into. (2) `spawn_once` (play.rs) seeds an effect from x 977 + z 131 cut to a whole
+  number, which is 0 for any spot where that is negative (the cut saturates), so on a map with such a pond every splash there draws the same particles (the muzzle flashes had the same fault and were fixed, play.rs
+  near `seed` at the muzzle; this one wasn't): the bow wave's 13 mm nudge between a fan's jets cannot help there. sdm_e10's pond is at positive x and z.
