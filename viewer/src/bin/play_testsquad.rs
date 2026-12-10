@@ -50,8 +50,8 @@
 //!    bottom, Hawk 4 left: FUN_000c84e0, `seat`). Three more of the demo's own follow them (#365,
 //!    #394, `character_class::SQUADS`): the Terrorist Cell (Edward Kingman, a Terrorist, a Red Hand
 //!    and a Subversive: #365's "Kingman's squad", renamed; the troopers' seats are #400's), the real
-//!    Kingman Posse (Kingman, the Supermutant, a Filthy Mutant and a Subversive, from the cut group
-//!    picture; the trooper is a guess; the name is the data's,
+//!    Kingman Posse (Kingman, the Supermutant, the haired Ugly Mutant and a Subversive, from the cut group
+//!    picture, #667; the trooper is a guess; the name is the data's,
 //!    string h_0f3ad7a9) and the Mutant Horde (the Supermutant and the Molotov, Ugly and Filthy Mutants:
 //!    #365's "Monsters", renamed). Each member is a deathmatch class (`character_class::Class`: the
 //!    campaign type with the sdm types' rule applied, "demo/terrorist_cell", "demo/kingman_posse",
@@ -1185,14 +1185,14 @@ mod tests {
         assert_eq!(by_place(&character_class::TERRORIST_CELL), named(["mp_red_hand", "mp_terrorist", "mp_subversive_marine", "mp_edward_kingman"]));
         assert_eq!(by_place(&character_class::MUTANT_HORDE), named(["mp_mutant_ugly", "mp_supermutant", "mp_mutant_filthy", "mp_mutant_molotov"]));
         // the Kingman Posse, the group picture's: Kingman at the top (Tex's place), the Supermutant at the right (Flint's),
-        // the Filthy Mutant at the bottom (Brutus's), the Subversive at the left (Hawk's), each its type in the Posse's library
+        // the haired Ugly Mutant at the bottom (Brutus's, #667), the Subversive at the left (Hawk's), each its type in the Posse's library
         assert_eq!(by_place(&character_class::KINGMAN_POSSE),
-                   named(["mp_mutant_filthy@kingman_posse", "mp_supermutant@kingman_posse", "mp_subversive_marine@kingman_posse", "mp_edward_kingman@kingman_posse"]));
+                   named(["mp_mutant_ugly@kingman_posse", "mp_supermutant@kingman_posse", "mp_subversive_marine@kingman_posse", "mp_edward_kingman@kingman_posse"]));
         // the hit points are the owner's (2026-11-07), by seat top, right, bottom, left (#400 moved the troopers):
-        // 95 / 50 / 55 / 70, 95 / 95 / 70 / 70 and (#401 moved the Horde's boss to the right) 55 / 95 / 75 / 70
+        // 95 / 50 / 55 / 70, 95 / 95 / 75 / 70 (#667 seated the Ugly Mutant, 70 with the Filthy) and (#401 moved the Horde's boss to the right) 55 / 95 / 75 / 70
         let hp = |s: &character_class::Squad| s.members.iter().map(|m| m.class.hitpoints).collect::<Vec<_>>();
         assert_eq!(hp(&character_class::TERRORIST_CELL), vec![95.0, 50.0, 55.0, 70.0]);
-        assert_eq!(hp(&character_class::KINGMAN_POSSE), vec![95.0, 95.0, 70.0, 70.0]);
+        assert_eq!(hp(&character_class::KINGMAN_POSSE), vec![95.0, 95.0, 75.0, 70.0]);
         assert_eq!(hp(&character_class::MUTANT_HORDE), vec![55.0, 95.0, 75.0, 70.0]);
         // the squad menu's rows after the real squads, the Posse's name the string table's (h_0f3ad7a9)
         assert_eq!(character_class::SQUADS.map(|s| (s.name, s.name_id)), [("Terrorist Cell", None), ("Kingman Posse", Some(0x0F3A_D7A9)), ("Mutant Horde", None)]);

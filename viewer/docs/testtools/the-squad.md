@@ -133,7 +133,7 @@
     reward 0, a HUD slot with its skull and its footsteps, the cut face where the data has one), a type
     of its own in the place "demo/terrorist_cell", "demo/kingman_posse" or "demo/mutant_horde". Each
     sits in the place its **seat** names (`character_class::Seat`: the squad's, not the class's: the
-    Filthy Mutant is at the left of the Mutant Horde and at the bottom of the Kingman Posse), which is
+    Supermutant is at the right of both the Mutant Horde and the Kingman Posse), which is
     its type's HUD slot as the real squads' members' is (`seat`); a character seated in another
     squad's library is a type of its own with that slot, so its skull and footsteps follow the seat
     (`mp_supermutant@kingman_posse`). The boss is at the top, Tex's place (the Mutant Horde's top is the
@@ -142,7 +142,7 @@
     | Squad (hook names) | Brutus's place (3) | Flint's place (2) | Hawk's place (4) | Tex's place (1) |
     |---|---|---|---|---|
     | Terrorist Cell (`terrorist_cell`, `cell`, `kingman`) | Red Hand (55 hp, the demo's red face) | Terrorist (50) | Subversive (70) | Edward Kingman (95) |
-    | Kingman Posse (`kingman_posse`, `posse`) | Filthy Mutant (70) | Supermutant (95) | Subversive (70) | Edward Kingman (95) |
+    | Kingman Posse (`kingman_posse`, `posse`) | Ugly Mutant (75) | Supermutant (95) | Subversive (70) | Edward Kingman (95) |
     | Mutant Horde (`mutant_horde`, `monsters`) | Ugly Mutant (75) | Supermutant (95) | Filthy Mutant (70) | Molotov Mutant (55) |
 
     * **The names.** The menu lists them after the five, in that order (rows 6, 7 and 8; the campaign
@@ -175,17 +175,24 @@
     * **The Kingman Posse** is the cut squad of the data, matched to its group picture h_19f9d1f0 of the
       front end's `splash_screen` library (a black-armoured trooper with a rifle, the Supermutant, a
       crouching pink mutant and Kingman in his grey suit): Kingman at the top (slot 1), the Supermutant at
-      the right (slot 2), the Filthy Mutant at the bottom (slot 3) and the **Subversive** at the left (slot 4),
-      hit points 95 / 95 / 70 / 70. **The data has no seats for it**: no `<squad>` entry, no library, no
+      the right (slot 2), the **Ugly Mutant** at the bottom (slot 3) and the **Subversive** at the left (slot 4),
+      hit points 95 / 95 / 75 / 70. **The data has no seats for it**: no `<squad>` entry, no library, no
       multiplayer types (the string table keeps only the name). Kingman at the top follows the real squads'
       boss-at-slot-1 rule; the rest is demo-own, the product owner's: the Supermutant beside him, the mutant
-      of the picture (`mutant1.tga`'s pink bare-chested one) taken as the Filthy Mutant, **a guess**, and the
+      of the picture (`mutant1.tga`'s pink one with dark hair) as the **Ugly Mutant** (#667, the product
+      owner's: the Ugly's mesh h_0544f25a, dark hair and a pink torso with a shoulder strap, is the only
+      mutant model with hair; the Filthy and Molotov share the bald h_18f5f8dc; #394 had taken him for the
+      Filthy, the type `mp_mutant_filthy@kingman_posse` is gone), and the
       picture's trooper taken as the Subversive (both cut select pictures, `terrorist.tga` and
       `subversive.tga`, show black-armoured troopers that look alike in the group picture; #394 had the
       Terrorist, the product owner changed it to the Subversive in #400, so **which trooper it is stays a
       guess**: its seat label says so). The Subversive there is the type `mp_subversive_marine@kingman_posse`
       (`mp_terrorist@kingman_posse` is gone). The members come from the picture, not from any roster in
-      the data.
+      the data. Checked for #667 (`--test BF_MAP=sdm_e34 BF_TEST_GOTO=-81.78,63.86,-81.78,63.86
+      BF_TEST_SQUAD_PRESET="0.5,kingman_posse"`, with `BF_TEST_SQUAD_MENU=1.5 BF_TEST_SQUAD_PICK="2.0,kingman_posse"`
+      for the panel and `BF_TEST_SELECT="0,1.5"` to take the bottom slot): the panel reads "Brutus's place: Ugly
+      Mutant (demo/kingman_posse, 75 hp)", the bottom portrait is the Ugly's, and the mutant in play has the
+      dark hair and the shoulder strap; the Mutant Horde's frames are identical to the build before.
     * **Portraits, voices, skills:** each class shows its cut 32 x 32 face round the radar, in
       common's textures (`face_kingman.tga`, `face_subversive.tga`, `face_terrorist.tga`,
       `face_supermutant.tga`, and the three mutants' demo-made faces of #401, below), and the slot's skull when it dies. **The Red Hand has no face in the data, so
