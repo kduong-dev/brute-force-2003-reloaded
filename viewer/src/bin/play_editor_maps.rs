@@ -602,17 +602,15 @@ impl MapFile {
         // as a member it doesn't know and can give a thing it places one of their numbers, and such a
         // light, skipped and kept, went at the next save, whose things have its number (`gather`; #189's
         // review). With no number left (one of the file's is MAX_ID) it's skipped and kept as it is.
+        // Those past MAX_LIGHTS are kept, said in one problem, under their numbers, new or not (#189's
+        // second review: one with a taken number kept as it was went at the next save too).
         let lights = list_at(&top, "lights", "lights", &mut problems);
         let raw_id = |v: &Value| v.get("id").and_then(Value::as_u32).filter(|&i| i <= MAX_ID);
         let mut taken: BTreeSet<u32> = placed.iter().filter_map(raw_id).collect();
         let mut highest = placed.iter().chain(lights).filter_map(raw_id).max().unwrap_or(0);
         let most = super::editor_lights::MAX_LIGHTS;
+        let mut past = 0;
         for (n, v) in lights.iter().enumerate() {
-            if n == most {
-                problems.push(format!("{} lights past the first {most} (skipped)", lights.len() - n));
-                file.kept.lights.extend(lights[n..].iter().cloned());
-                break;
-            }
             let mut v = v.clone();
             if let Some(was) = raw_id(&v).filter(|i| taken.contains(i)) {
                 if highest >= MAX_ID {
@@ -627,6 +625,11 @@ impl MapFile {
                 }
             }
             taken.extend(raw_id(&v));
+            if n >= most {
+                past += 1;
+                file.kept.lights.push(v);
+                continue;
+            }
             let it = named(&v, n, "light", "id");
             match read_light(&v) {
                 Ok(mut p) => {
@@ -641,6 +644,9 @@ impl MapFile {
                     file.kept.lights.push(v);
                 }
             }
+        }
+        if past > 0 {
+            problems.push(format!("{past} lights past the first {most} (skipped)"));
         }
         let edits = list_at(&top, "level_objects", "level objects", &mut problems);
         let mut objects = BTreeSet::new();
@@ -2471,6 +2477,19 @@ mod tests {
         let (map, problems) = MapFile::from_json(&format!(r#"{{ "format": "bf_play map", "level": "flat", "lights": [{}] }}"#, many.join(", "))).expect("read");
         assert_eq!((map.placed.len(), map.kept.lights.len()), (most, 2));
         assert_eq!(problems, vec![format!("2 lights past the first {most} (skipped)")]);
+        // (#189's second review: one past the cap whose number a placed thing has is kept under a new
+        // one, so a save doesn't drop it, `gather`; the next thing placed comes after it)
+        let crate_ = r#"{ "id": 129, "kind": "object", "object": "breakable", "type": "h_09a6856d", "at": [0, -1.05, 4] }"#;
+        let (map, problems) = MapFile::from_json(&format!(r#"{{ "format": "bf_play map", "level": "flat", "placed": [{crate_}], "lights": [{}] }}"#,
+                                                          many.join(", "))).expect("read");
+        assert_eq!(problems, vec![format!("light 129: its number is used twice (numbered {})", most + 3), format!("2 lights past the first {most} (skipped)")]);
+        let kept: Vec<u32> = map.kept.lights.iter().filter_map(|v| v.get("id").and_then(Value::as_u32)).collect();
+        assert_eq!(kept, vec![most as u32 + 3, most as u32 + 2]);
+        let (mut placements, mut tools) = (Placements::default(), Tools::default());
+        assert!(keep_numbers(&mut map.clone(), &mut placements, &mut tools).is_empty());
+        assert_eq!(placements.reserve(), Some(most as u32 + 4));
+        let (back, again) = MapFile::from_json(&map.to_json()).expect("read back");
+        assert_eq!((back.kept, again), (map.kept.clone(), vec![format!("2 lights past the first {most} (skipped)")]));
     }
 
     /// A light whose number another entry of the file has (#189's review: a demo from before #189 keeps

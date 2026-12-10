@@ -111,8 +111,9 @@
 //!    and looked at, and an edit says why it does nothing. A dead NPC is deleted and copied (as a live
 //!    one) but not moved. A placed light (#189, play_editor_lights.rs) is picked by its bulb and edited
 //!    as a placed breakable hung in the air is, but moved across it keeps its height over the ground under
-//!    it, as the light tool puts it its height over the ground (`Class::Light`, #189's review); a paste
-//!    past the lights a map takes is refused. The ground tool's pools (#186) are its own, not the
+//!    it, as the light tool puts it its height over the ground (`Class::Light`, #189's review), that
+//!    ground the floor under its middle, not a roof's top just over it (`reach`, #189's second review);
+//!    a paste past the lights a map takes is refused. The ground tool's pools (#186) are its own, not the
 //!    selection's.
 //!
 //! Test hooks (play_testtools.rs `read_hooks`, timed on the controlled character's clock; edit mode
@@ -455,9 +456,12 @@ enum Class {
     /// does, but moved across (a drag, a step, a move to a place, a copy beside it) it keeps its height
     /// over the ground under it, as the light tool puts it its height over the ground (#189's review: a
     /// light taken onto an 8 m hill went into it, one taken off it hung 10 m up); up and down it moves
-    /// as a hung thing does, not under the ground. The ground sculpted under it leaves it where it is
-    /// (it hangs: `reseat`); one put at the ground (AIR_MIN_HEIGHT or less up, the tool's 0 m) rides it
-    /// as a placed thing on the ground does
+    /// as a hung thing does, not under the ground. Its ground is the floor under its middle, not a
+    /// roof's top a step over it (`reach`: #189's second review, a light hung just under a ceiling took
+    /// the roof as its ground), so taken up it goes through a ceiling and the roof over it is its ground
+    /// from there (`raised`). The ground sculpted under it leaves it where it is (it hangs: `reseat`);
+    /// one put at the ground (AIR_MIN_HEIGHT or less up, the tool's 0 m) rides it, and moved across it
+    /// goes up a step as a placed thing on the ground does
     Light,
     /// what has its collision in the arena (a level object; a placed piece of scenery, turret or
     /// stand): it keeps its height over the floor under it, which is never its own (its faces are left
@@ -479,15 +483,52 @@ fn class_of(thing: &Thing) -> Class {
 }
 
 /// The ground's height under (x, z) for a thing of `class`, the floor looked for from `base`
-/// (`Things::base`: its lowest point, an NPC's feet): the highest floor no higher than STEP_UP over
-/// that (a character's for an NPC, a thing's for the rest, as play.rs `floor_y` finds one; not the
-/// faces of the objects `own`, the thing's: its own top isn't its ground, nor a turret's stand's,
-/// moved with it), so a roof, a floor or a ledge it's on is its ground, and moved off one it goes down
-/// to the floor under it; where there's none so near, the terrain under (x, z) (`terrain_y`: moved
-/// more than a step up a slope or a hill, or sunk into the ground more than a step).
-fn ground_of(class: Class, own: &[u32], x: f32, z: f32, base: f32) -> f32 {
+/// (`Things::base`: its lowest point, an NPC's feet, a light's middle): the highest floor no higher
+/// than `reach` over that (`reach`: a step, but for a light; a character's floor for an NPC, a thing's
+/// for the rest, as play.rs `floor_y` finds one; not the faces of the objects `own`, the thing's: its
+/// own top isn't its ground, nor a turret's stand's, moved with it), so a roof, a floor or a ledge it's
+/// on is its ground, and moved off one it goes down to the floor under it; where there's none so near,
+/// the terrain under (x, z) (`terrain_y`: moved more than a step up a slope or a hill, or sunk into the
+/// ground more than a step).
+fn ground_of(class: Class, reach: f32, own: &[u32], x: f32, z: f32, base: f32) -> f32 {
     let body = if class == Class::Npc { world::Body::Character } else { world::Body::Thing };
-    world::arena().and_then(|a| a.floor_below_except(x, z, base + STEP_UP, body, own)).map_or_else(|| terrain_y(x, z), |f| f.0)
+    world::arena().and_then(|a| a.floor_below_except(x, z, base + reach, body, own)).map_or_else(|| terrain_y(x, z), |f| f.0)
+}
+
+/// How far over its base the floor under a thing is looked for (m), `ground_of`'s reach. A step
+/// (STEP_UP) for all but a light, so what stands on a floor, a roof or a ledge goes up a step with it,
+/// as a character walks up one. A light's base is its middle, and a roof's top a step over that, the
+/// light hung just under a ceiling, isn't its ground (#189's second review: with a step's reach a light
+/// 0.25 m under a ceiling 0.2 m thick was 0.45 m under its ground, End put it on the roof, a copy beside
+/// it went into the roof and a move out from under it left it under the ground). So a light's ground is
+/// the highest floor at or under its middle: no reach for one in the air (`air`), wherever it's asked;
+/// for one at the ground (the tool's 0 m) the rounding's where it is (play_editor_lights.rs FLOOR_SLACK:
+/// it's at its floor's height), and a step only where it's moved across (`across`), so it rides a step
+/// as the rest do. No floor over a light is its ground then (its height over its ground is under 0 only
+/// where there's no floor under it and the terrain is over it: the ground sculpted up over a hung one),
+/// End drops it to the floor under it, a move or a copy keeps a hung one under its ceiling, and Page Up
+/// takes it up through the roof (it's at the ground again within ON_GROUND over a floor it passes, the
+/// ceiling's own face if that is one, and a step where it is would make the roof's top its ground
+/// there). The price: a hung light rides no step, and moved across onto a ledge higher than its middle
+/// it keeps to the floor it finds under that.
+fn reach(class: Class, air: bool, across: bool) -> f32 {
+    match (class, air, across) {
+        (Class::Light, true, _) => 0.0,
+        (Class::Light, false, false) => super::editor_lights::FLOOR_SLACK,
+        _ => STEP_UP,
+    }
+}
+
+/// Where the floor under a thing of `class` is looked for as it's taken `by` m up (down, under 0) from
+/// where its base was (`base`; a step up or down, a drag up and down), for `reach` and `ground_of`:
+/// whether it's taken as in the air, and its base then. Its base where it goes, in the air as it was
+/// (`air`); but a light's (#189's second review) is its middle where that's higher, where it was or
+/// where it's going (taken down it looks from where it was: with no step's reach, from where it's going
+/// it would miss the floor it's taken down through), and on its way up it's taken as in the air whatever
+/// its listing has, since it is once it's up: one at the ground dragged up to a ceiling would take the
+/// roof's top for its ground from a step under it, and come to rest on the roof.
+fn raised(class: Class, air: bool, base: f32, by: f32) -> (bool, f32) {
+    if class == Class::Light { (air || by > 0.0, base + by.max(0.0)) } else { (air, base + by) }
 }
 
 /// The stand under level object `i` of `objects` (the level's placements), if `i` is a turret-object
@@ -1146,15 +1187,40 @@ impl Things<'_, '_> {
         }
     }
 
-    /// The ground's height under (x, z) for it, the floor looked for from `base` (`Things::base`):
+    /// The ground's height under (x, z) for it, the floor looked for from `base` (`Things::base`) with
+    /// the reach of a thing moved across (`reach`: a step; none for a light in the air): where a move, a
+    /// drag or a move to a place takes it, and where it is for all but a light at the ground
+    /// (`ground_here`).
+    fn ground(&self, key: Key, x: f32, z: f32, base: f32) -> f32 {
+        self.ground_by(key, reach(self.class(key), self.in_air(key), true), x, z, base)
+    }
+
+    /// The ground's height under it where it is (`pose`): what its height is over, what End drops it
+    /// to, where its ring is drawn. As `ground`, but a light's is the floor at or under its middle, in
+    /// the air or not (`reach`: no step where it is).
+    fn ground_here(&self, key: Key, pose: &Transform) -> f32 {
+        let t = pose.translation;
+        self.ground_by(key, reach(self.class(key), self.in_air(key), false), t.x, t.z, self.base(key, pose))
+    }
+
+    /// The ground's height under (x, z) for it taken `by` m up (down, under 0) from where its base was
+    /// (`base`): a step up or down (`edit`), a drag up and down (`dragged`, `drag_air`). The floor
+    /// looked for from where `raised` says: where its base goes, a light's from its middle where that's
+    /// higher and, on its way up, with no reach.
+    fn ground_raised(&self, key: Key, x: f32, z: f32, base: f32, by: f32) -> f32 {
+        let (air, base) = raised(self.class(key), self.in_air(key), base, by);
+        self.ground_by(key, reach(self.class(key), air, false), x, z, base)
+    }
+
+    /// The ground's height under (x, z) for it, the floor looked for from `reach` over `base`:
     /// `ground_of` for its class, its own faces left out (`own`: a level object's, a turret's with its
     /// stand's; a placed piece's, turret's and stand's by the arena's numbers, `InArena`, #622, #623);
     /// the terrain for a placed thing that is solid with no collision in the arena (a piece with none).
-    fn ground(&self, key: Key, x: f32, z: f32, base: f32) -> f32 {
+    fn ground_by(&self, key: Key, reach: f32, x: f32, z: f32, base: f32) -> f32 {
         let own = self.own(key);
         match (self.class(key), key) {
             (Class::Solid, Key::Placed(_)) if own.is_empty() => terrain_y(x, z),
-            (class, _) => ground_of(class, &own, x, z, base),
+            (class, _) => ground_of(class, reach, &own, x, z, base),
         }
     }
 
@@ -1222,8 +1288,7 @@ impl Things<'_, '_> {
 
     /// How high its origin is over the ground under it now (m).
     fn over(&self, key: Key, pose: &Transform) -> f32 {
-        let t = pose.translation;
-        t.y - self.ground(key, t.x, t.z, self.base(key, pose))
+        pose.translation.y - self.ground_here(key, pose)
     }
 
     /// The least its origin goes over the ground (m): a placed object's or piece's lift over its
@@ -2142,7 +2207,10 @@ fn edit(op: Op, k: Key, sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
             to.translation.x = on_grid(to.translation.x, snap.grid());
             to.translation.z = on_grid(to.translation.z, snap.grid());
         }
-        let ground = things.ground(k, to.translation.x, to.translation.z, base + by.y);
+        // (across, the ground where it goes; up or down, under where it's taken: `raised`, a light's
+        // from its middle)
+        let p = to.translation;
+        let ground = if by.y == 0.0 { things.ground(k, p.x, p.z, base) } else { things.ground_raised(k, p.x, p.z, base, by.y) };
         if npc {
             to.translation.y = ground;
             return (to, false);
@@ -2202,7 +2270,7 @@ fn edit(op: Op, k: Key, sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
             // (a level object's foot on the floor under it: its origin's height over its foot kept)
             let lift = rest.unwrap_or(t.y - base);
             let mut to = from;
-            to.translation.y = things.ground(k, t.x, t.z, base) + lift;
+            to.translation.y = things.ground_here(k, &from) + lift;
             pose_step(sel, things, cx, (to, false), "Dropped");
         }
         Op::Turn(_) | Op::TurnTo(_) | Op::TurnStep(_) => {
@@ -2237,10 +2305,11 @@ fn edit(op: Op, k: Key, sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
             let mut at = at + axis(Vec3::new(yaw.cos(), 0.0, -yaw.sin())) * DUPLICATE_OFFSET.max(snap.grid());
             let class = class_of(&clip.thing);
             if !clip.air {
-                at.y = ground_of(class, &[], at.x, at.z, at.y);
+                at.y = ground_of(class, reach(class, false, true), &[], at.x, at.z, at.y);
             } else if class == Class::Light {
-                // (a light's copy its height over the ground beside it, #189's review)
-                at.y = ground_of(class, &[], at.x, at.z, at.y) + clip.height;
+                // (a light's copy its height over the ground beside it, the floor looked for from its
+                // middle, #189's reviews)
+                at.y = ground_of(class, reach(class, true, true), &[], at.x, at.z, at.y) + clip.height;
             }
             match paste(sel, things, cx.tools, &clip, at, "duplicate", &name) {
                 Ok(()) => cx.say(format!("Duplicated {name}")),
@@ -2438,8 +2507,10 @@ fn plane_hit(origin: Vec3, dir: Vec3, at: Vec3, normal: Vec3) -> Option<Vec3> {
 /// the grabbed point (its origin on the grid; at its height over the ground if it wasn't in the air or
 /// is a light, `Class::Light`, an NPC on the floor; the floor looked for from where it was last frame,
 /// so it follows a slope or a ramp up a step at a time and goes down off a ledge, as a character
-/// walks); up and down, by where it meets the upright plane through it (on the grid, not under its
-/// least height over the ground). Where the ray misses the plane, where it last was.
+/// walks; a light in the air's from its middle then, `reach`, so it stays under a ceiling it's
+/// hung under); up and down, by where it meets the upright plane through it (on the grid, not under
+/// its least height over the ground there, `Things::ground_raised`: a light goes up through a
+/// ceiling). Where the ray misses the plane, where it last was.
 fn dragged(d: &Drag, origin: Vec3, dir: Vec3, snap: Snap, things: &Things) -> Transform {
     let mut to = d.from;
     let t = d.from.translation;
@@ -2449,7 +2520,8 @@ fn dragged(d: &Drag, origin: Vec3, dir: Vec3, snap: Snap, things: &Things) -> Tr
         let normal = Vec3::new(dir.x, 0.0, dir.z).normalize_or(Vec3::Z);
         let Some(p) = plane_hit(origin, dir, d.grab, normal) else { return d.now };
         let y = on_grid(t.y + p.y - d.grab.y, snap.grid());
-        let ground = things.ground(d.key, t.x, t.z, d.base + y - t.y);
+        // (the floor under where it's dragged to, as a step up or down finds it: `raised`)
+        let ground = things.ground_raised(d.key, t.x, t.z, d.base, y - t.y);
         to.translation.y = if npc { ground } else { d.rest.map_or(y, |r| y.max(ground + r)) };
         return to;
     }
@@ -2484,13 +2556,14 @@ fn end_drag(sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
 }
 
 /// Whether a drag leaves the thing in the air where it is now: a placed one dragged up and down once
-/// it's more than ON_GROUND over its least height over the ground there (`Things::rest`); else as it
-/// was (a drag across keeps it so, a level object is never in the air).
+/// it's more than ON_GROUND over its least height over the ground there (`Things::rest`, over the
+/// ground `dragged` kept it over: `Things::ground_raised`); else as it was (a drag across keeps it so,
+/// a level object is never in the air).
 fn drag_air(d: &Drag, things: &Things) -> bool {
     let p = d.now.translation;
     match (d.vertical, d.key) {
         (true, Key::Placed(_)) => {
-            let ground = things.ground(d.key, p.x, p.z, d.base + p.y - d.from.translation.y);
+            let ground = things.ground_raised(d.key, p.x, p.z, d.base, p.y - d.from.translation.y);
             d.rest.is_some_and(|r| p.y - ground > r + ON_GROUND)
         }
         _ => d.air,
@@ -2546,7 +2619,7 @@ fn outline(sel: &Selection, things: &Things, gizmos: &mut Gizmos) {
     }
     if let Some(pose) = things.pose(k) {
         let t = pose.translation;
-        let g = Vec3::new(t.x, things.ground(k, t.x, t.z, things.base(k, &pose)), t.z);
+        let g = Vec3::new(t.x, things.ground_here(k, &pose), t.z);
         let flat = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
         gizmos.circle(Isometry3d::new(g + Vec3::Y * 0.03, flat), MARK_RING, PICKED_LINE);
         if t.y - g.y > 0.3 {
@@ -2653,6 +2726,35 @@ fn edits(snap: &Snap, history: &History) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A light's ground is the floor at or under its middle (#189's second review: a roof's top a step
+    /// over a light hung under its ceiling was its ground): no reach for one in the air, the rounding's
+    /// for one at the ground where it is, a step only for that one moved across (it rides a step); every
+    /// other class a step. Taken up or down (`raised`), a light looks from its middle where that's
+    /// higher, and on its way up as one in the air whatever its listing has (one at the ground dragged up
+    /// to a ceiling isn't put on the roof); the rest from where their base goes, in the air as they were.
+    #[test]
+    fn a_lights_ground_is_the_floor_under_its_middle() {
+        let slack = super::super::editor_lights::FLOOR_SLACK;
+        assert!(slack > 0.0 && slack < ON_GROUND);
+        assert_eq!((reach(Class::Light, true, false), reach(Class::Light, true, true)), (0.0, 0.0));
+        assert_eq!((reach(Class::Light, false, false), reach(Class::Light, false, true)), (slack, STEP_UP));
+        for class in [Class::Npc, Class::Loose, Class::Hung, Class::Solid] {
+            for air in [false, true] {
+                assert_eq!((reach(class, air, false), reach(class, air, true)), (STEP_UP, STEP_UP), "{class:?}");
+                assert_eq!((raised(class, air, 2.0, 0.5), raised(class, air, 2.0, -0.5), raised(class, air, 2.0, 0.0)), ((air, 2.5), (air, 1.5), (air, 2.0)),
+                           "{class:?}");
+            }
+        }
+        // (a light: up, from where it's going and in the air; down or across, from where it is, as it was)
+        for air in [false, true] {
+            assert_eq!(raised(Class::Light, air, 2.0, 0.5), (true, 2.5));
+            assert_eq!((raised(Class::Light, air, 2.0, -0.5), raised(Class::Light, air, 2.0, 0.0)), ((air, 2.0), (air, 2.0)));
+        }
+        // (so one at the ground taken up 2 m to 0.25 m under a roof's top looks with no reach, from 2 m)
+        let (air, base) = raised(Class::Light, false, 0.0, 2.0);
+        assert_eq!(base + reach(Class::Light, air, false), 2.0);
+    }
 
     /// The panel's notes keep to their three lines whole: with nothing selected, why a thing can't
     /// move, a far place turned and high, and the snap and a full history's depth

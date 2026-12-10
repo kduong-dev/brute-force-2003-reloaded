@@ -35,8 +35,10 @@
 //!    lights have no model). The selection picks a light by it (play_editor_select.rs, #187), outlines
 //!    it, and moves, copies, pastes, deletes and undoes it as any placed thing; a light keeps its height
 //!    over the ground under it as it's moved across, the tool's height, and the ground sculpted under it
-//!    leaves it where it is (`Class::Light`, #189's review). A turn turns it, which a point light doesn't
-//!    show.
+//!    leaves it where it is (`Class::Light`, #189's review). Its ground is the floor under its middle:
+//!    one hung under a ceiling stays under it as it's moved or copied, End drops it to the floor, and
+//!    taken up it goes through the ceiling (#189's second review). A turn turns it, which a point light
+//!    doesn't show.
 //!  - **How many** (MAX_LIGHTS, 128, the demo's): bevy's clustered forward lights take every light where
 //!    the GPU has storage buffers (DX12, Vulkan, Metal: the demo's), each one costing the pixels in its
 //!    reach; without them (WebGL2) the views keep 204 lights in all (bevy_pbr 0.16
@@ -109,6 +111,13 @@ const SWATCH_BULB: f32 = 0.14;
 const SWATCH_SMALL: f32 = 0.85;
 /// How high over the ground the copy's ring is drawn (m), so the ground doesn't hide it. The demo's.
 const RING_LIFT: f32 = 0.03;
+/// How far over a light's middle the floor it's on is looked for (m): as it's placed (`apply`'s `air`),
+/// and for one at the ground where it is (play_editor_select.rs `reach`). A millimetre, for the
+/// rounding: a light put at the ground is at its floor's own height (the pointer's `ground_point` and a
+/// hook's `floor_y` find the floor `air` finds; a move puts it its height over the floor it finds). Not
+/// the object tool's AIR_MIN_HEIGHT: a roof's top that near over a light hung under its ceiling isn't
+/// the floor it's on (#189's second review). The demo's.
+pub(super) const FLOOR_SLACK: f32 = 0.001;
 /// The list's heading of the palette's rows, and of the level's own lamps' (after its zone).
 const PALETTE_ROWS: &str = "the levels' lamp colours";
 const LEVEL_ROWS: &str = "lamps of";
@@ -188,8 +197,9 @@ impl Lamp {
     }
 
     /// Its words with "(held to 1)" after its intensity where it's `held` ("#ffffff x1.5 (held to 1),
-    /// 7 m"): the tool's note and its "Next light" line, so an intensity that brightens it no more says
-    /// so. The selection's rows and the log keep `words`.
+    /// 7 m"): the tool's note and its "Next light" and "Placed light" messages, so an intensity that
+    /// brightens it no more says so. The selection's rows and the log's lines of the lights made keep
+    /// `words`.
     pub(super) fn words_noting_held(&self) -> String {
         self.said(self.held())
     }
@@ -635,7 +645,7 @@ fn light_tool(mut lighter: ResMut<Lighter>, mut tools: ResMut<Tools>, mut seam: 
         placements.add_as(id, Thing::Light(m.lamp), m.at, m.yaw, m.air, Some(root));
         // (the selection says what its undo or paste did: play_editor_select.rs)
         if m.id.is_none() {
-            say.say(format!("Placed light {} ({} of {MAX_LIGHTS})", m.lamp.words(), count(&placements)));
+            say.say(format!("Placed light {} ({} of {MAX_LIGHTS})", m.lamp.words_noting_held(), count(&placements)));
         }
         if say.log {
             println!("t {:.2}: lights: light {id} {} made at {:.2}{}", input.player.sim_time, m.lamp.words(), m.at, if m.air { " (hangs)" } else { "" });
@@ -728,8 +738,9 @@ fn step_value(now: f32, a: Amount, step: f32, span: (f32, f32)) -> f32 {
 /// looked for under (the stand-in's, at the edit camera); `level`: the map's level (its lamps).
 fn apply(op: Op, l: &mut Lighter, sel: &mut Selection, ground: Option<Vec3>, (player, level): (&Player, Option<&Level>), make: &mut Vec<Make>, say: &mut Say) {
     let next = |l: &Lighter| format!("Next light: {}, {:.2} m up", l.next.words_noting_held(), l.height);
-    // (in the air: its middle over the floor under it by more than AIR_MIN_HEIGHT)
-    let air = |at: Vec3| at.y - floor_y(at.x, at.z, at.y + AIR_MIN_HEIGHT, world::Body::Character) > AIR_MIN_HEIGHT;
+    // (in the air: its middle over the floor under it by more than AIR_MIN_HEIGHT; the floor under its
+    // middle, FLOOR_SLACK, not one just over it)
+    let air = |at: Vec3| at.y - floor_y(at.x, at.z, at.y + FLOOR_SLACK, world::Body::Character) > AIR_MIN_HEIGHT;
     match op {
         Op::Row(i) => match l.rows.get(i) {
             Some(r) => {

@@ -1411,7 +1411,8 @@ names, the pictures and the markers are the demo's; how a light lights is the le
   Higher (Shift + the wheel: 0.25 m a step, 0 to 20 m over the ground; 2.5 m at first). Its note: the next light
   ("#d86d2d, 15 m, 2.50 m up"; "x1.5" after the hex for an intensity that isn't 1, and "(held to 1)" after that
   where a channel of its colour x its intensity passes 1: "A light", below), where a click places it (the
-  pointer, else the crosshair), and how many lights the map has of its 128.
+  pointer, else the crosshair), and how many lights the map has of its 128. The message of a light placed
+  says the same ("Placed light #ffffff x1.5 (held to 1), 7 m (1 of 128)").
 * **A click** in the world places the next light its height over where the pointer meets the ground (as the
   object tool's click finds the ground: play_testtools.rs `ground_point`). Its see-through copy follows the
   pointer: its bulb at 60 % and its light, lighting what it would, with a yellow line down to the ground under
@@ -1446,6 +1447,26 @@ names, the pictures and the markers are the demo's; how a light lights is the le
   where it is (it hangs; one put at the ground, the tool's 0 m, rides it as the placed things on the ground
   do). Its row in the selection's list: "1: Light #d86d2d, 15 m" with its colour's picture.
   A turn is kept (and saved) but a point light doesn't show it.
+* **Its ground** is the highest floor at or under its middle (play_editor_select.rs `reach`, #189's second
+  review). The other placed things look for their floor from a step (0.5 m) over their lowest point, so that
+  they go up a step with it; a light's lowest point is its middle, so one hung less than a step under a roof's
+  top took the roof for its ground: 0.25 m under one, its line said "-0.25 m up", End took it up onto the roof,
+  Page Up and a Shift-drag put it on the roof at their first step, a copy beside it was made in the roof, and a
+  move out from under it left it 0.25 m under the ground outside. A light's floor is looked for from its middle
+  with no reach: no floor over it is its ground (its height over its ground is under 0 only where the ground
+  was sculpted up over a hung light, which stays where it is), End drops it to the floor under it, a move, a
+  drag or a copy keeps a hung one under its ceiling, and taken up (Page Up, a Shift-drag) it goes through the
+  ceiling, the roof its ground from there on. On its way up its floor is looked for from where it's going,
+  whether it hung or was at the ground (`raised`), so one taken up from the floor to just under a roof isn't put
+  on the roof either. Only a light at the ground (the tool's 0 m, or within 5 cm of a floor) that is moved
+  across has the step's reach, so it rides a step or a kerb as the other things do; a hung one doesn't: moved
+  across onto a ledge higher than its middle it keeps to the floor it finds lower down (the terrain where
+  there's none). A light counts as at the ground within 5 cm over any floor, so on its way up through a ceiling
+  whose own face the floor search takes for a floor (the hangar piece's ledge below) it's "on the ground" for
+  the step that ends within 5 cm over that face, and hangs again at the next. The tool takes a light as hung
+  when its middle is more than 5 cm over the floor under it, that floor looked for from 1 mm over its middle
+  (`FLOOR_SLACK`, the rounding's; the object tool's 5 cm took a roof's top that near over the light for the
+  floor it's on).
 * **How many**: 128 a map (`MAX_LIGHTS`, the demo's). Bevy's clustered forward lighting takes every light
   where the GPU has storage buffers (DX12, Vulkan, Metal: the demo's), each costing the pixels within its
   reach; on WebGL2, which has none, the views keep 204 point and spot lights in all (bevy_pbr 0.16
@@ -1462,7 +1483,9 @@ names, the pictures and the markers are the demo's; how a light lights is the le
   know and writes it back. Such a demo counts none of the lights' numbers, so a thing it places can take one: a
   light whose number another entry of the file has is numbered after the file's highest as it loads ("light 2:
   its number is used twice (numbered 3)", #189's review: skipped, it went at the next save) and saved under
-  its new number; with none left (a thing numbered `MAX_ID`) it's skipped and kept.
+  its new number; with none left (a thing numbered `MAX_ID`) it's skipped and kept. A light past the first 128
+  is numbered anew the same way before it's kept (#189's second review: kept under a number a thing has, it
+  went at the next save too).
 * **Not done**: a placed light's values can't be changed once it's placed (delete it and place another, or
   copy its colour from its row); no shadow (the level's lamps cast none either); a level's terrain isn't lit
   (#181); the light's falloff over a lit surface reads weaker than the console's, as every lamp's (the
@@ -3166,8 +3189,58 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
       toolbar: the Lights entry and the summary's words, "Nothing placed" for "0 placed: 0 scenery, 0 objects,
       0 NPCs" and "2 placed: 1 object, 1 NPC" for "2 placed: 0 scenery, 1 object, 1 NPC"; the help's "I lights"
       line), its 45 frames in play identical.
-  * `cargo test`: 179 in the library and 1160 in the bin (after the review's round; 1156 after the merge, 1134
-    before it); new: play_editor_lights.rs's `a_lights_colour_and_words` (with `held`), `the_steps`,
+  * **The second review's round** (the slot-3 build, against the first review's build kept as an exe):
+    * a light hung under a ledge (a map file written by hand, `BF_TEST_MAP_FILE`: the sdm_e34 hangar piece
+      `h_0baf091a` on the flat map at [0, -1.05, -20] and light 2 at [0.5, 2.56, -19.5], 0.25 m under the
+      ledge's underside at 2.81, a face the floor search takes for a floor, the ledge's top at 3.54; `--edit
+      BF_TEST_FREECAM="0.1,8.5,1.4,-19.5,90,10;2.2,8.5,-48.5,-19.5,90,10;2.6,8.5,1.4,-19.5,90,10"
+      BF_EDITOR_LIGHT="2.4,place,0.5,-21.5,3.83;2.4,place,6,-17,0" BF_EDITOR_TOOL="2.8,select"
+      BF_EDITOR_EDIT="3.0,select,placed:3;3.2,select,placed:2;3.6,duplicate;4.4,select,placed:2;4.5,drop;5.2,undo;5.8,nudge,up;6.1,nudge,up;6.4,nudge,up;6.8,nudge,up,fast;7.6,undo,4;8.2,move,2.5,0;9.0,undo;10.4,select,placed:5;10.5,drop;11.0,move,0,0,3.5"
+      BF_EDITOR_DRAG="9.4,0.5,0.528,0.5,0.515,0.5,shift"`, 190 frames; the camera is 47 m under the floor while
+      the light tool's hook places its two, so the floor it finds is the one under the ledge). Each step in
+      this build, and in the build before it:
+      * the tool's light 3, 3 cm under the ledge's face: "made at [0.50, 2.78, -21.50] (hangs)", its line
+        "3.83 m up" (frame 48); before: not hung, "on the ground". Its light 4 at 0 m on the floor: at the
+        ground in both;
+      * light 2 selected: "0.50, 2.56, -19.50  0 deg  3.61 m up", its line down to the floor (52); before:
+        "-0.25 m up";
+      * Ctrl+D: light 5 "made at [0.50, 2.56, -20.50] (hangs)", beside it under the ledge, "3.61 m up" (58);
+        before: at 2.81, in the ledge's lower edge;
+      * End: "Dropped ...: 0.50, -1.05, -19.50", "on the ground" (72); before: "0.50, 2.81, -19.50", up onto
+        the ledge's face;
+      * Page Up three times: 2.66, 2.76, 2.86 (100: "on the ground", 5 cm over the ledge's face, its bulb in
+        the ledge's lower edge), Shift + Page Up: 3.86, "0.32 m up" over the ledge's top (106); before: 2.81 at
+        the first step, then 2.91, 3.01, 4.01;
+      * moved 2.5 m east, out from under the ledge: "3.00, 2.56, -19.50 ..., in the air", "3.61 m up" (128);
+        before: "3.00, -1.30, -19.50", 0.25 m under the floor;
+      * a Shift-drag up 9 px: "0.50, 2.67, -19.50, in the air", "3.72 m up" (155); before: "0.50, 2.81,
+        -19.50", on the ledge's face;
+      * light 5 dropped to the floor (End: "0.50, -1.05, -20.50", 162), then taken up 3.5 m from the ground
+        (`move,0,0,3.5`): "0.50, 2.45, -20.50 ..., in the air", "3.50 m up", under the ledge (170; `raised`:
+        looked for with a step's reach from where it was going, the ledge's face 0.36 m over that would be
+        its ground. Not run on a build without it: the build before put this light on the ledge's face at
+        its End, so its 3.5 m start from there).
+      The two builds' frames are the same up to the first selection (0 to 6 and 13 to 46; 7 to 12 differ by
+      when the piece came in, its archive read on a thread: "placed scenery" at t 0.60 and t 0.80).
+    * the hill's two recipes above (the moves, 150 frames; the drags, 135 frames) against the first review's
+      build: the frames identical to the pixel (`tools/capture_diff.py frames`: 0 of 150 and 0 of 135 differ),
+      the logs' lines the same;
+    * a light at the ground on the hill (the moves' recipe with `BF_EDITOR_LIGHT="2.5,row,8;2.6,place,14,10,0"`
+      and, after its edits, `9.0,select,placed:1;9.2,nudge,up;9.5,nudge,up;9.8,nudge,down;10.1,nudge,down;10.4,move,-3,0;10.8,drop`,
+      175 frames) against the first review's build: the frames identical to the pixel, the logs' lines the
+      same. It rides the hill: made at [14.00, -1.05, 10.00], moved onto the top "4.00, 6.95, 10.00" and back
+      "14.00, -1.05, 10.00", its copies at [5.00, 6.95, 10.00] and [14.00, -1.05, 4.00], Page Up twice 7.05
+      and 7.15 ("in the air"), Page Down twice 7.05 and 6.95 (at the ground again), 3 m across the top "1.00,
+      6.95, 10.00", End: "is there already";
+    * the message of a light placed (`BF_EDITOR_LIGHT="0.3,row,0;0.3,intensity,1.5;0.5,place,5,8;0.7,intensity,1;0.8,place,7,8"`,
+      the log): "Placed light #ffffff x1.5 (held to 1), 7 m (1 of 128)", then "Placed light #ffffff, 7 m (2
+      of 128)".
+  * `cargo test`: 179 in the library and 1161 in the bin (after the second review's round; 1160 after the
+    first's, 1156 after the merge, 1134 before it); the second round's:
+    play_editor_select.rs's `a_lights_ground_is_the_floor_under_its_middle` (`reach` and `raised`), and
+    `lights_are_read_checked_and_kept` with a light past the cap whose number a placed thing has (kept under
+    a new number, read back the same). The first rounds' new ones: play_editor_lights.rs's
+    `a_lights_colour_and_words` (with `held`), `the_steps`,
     `the_palette_and_the_checks`, `a_rows_picture`, `the_notes_next_light_keeps_to_a_line`;
     play_editor_maps.rs's `lights_are_read_checked_and_kept` (a bad colour, range or intensity, no colour:
     skipped, reported and kept in the lights' list; a number a placed thing has: numbered anew; the cap; a load
