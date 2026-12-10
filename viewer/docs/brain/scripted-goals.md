@@ -167,7 +167,9 @@ and take04 of todo/132-mutants.
   DODGE_SHORT_LEFT): the selection's wait (+0x1c8 bit 0 held by something the demo doesn't have) isn't traced. The
   demo's first lasts 1.07 s like the rest.
 * **The exit event** (#450, [event-filters.md](event-filters.md): FUN_0004c970 asks the brain's queue; 83 of the 803 records
-  have one, none of a goal the demo runs, so only `BF_TEST_AI_GOALS` shows it), **GOAL_FINISHED**
+  have one: since #655 45 of them run, the 33 IDLEs at a point, m05_b's ATTACK_VARY, e05's five INVESTIGATEs and e16's six
+  ALERTs, [scripted-points.md](scripted-points.md);
+  `BF_TEST_AI_GOALS` puts one on any goal), **GOAL_FINISHED**
   (sent from the character at a timeout or exit end: nothing in the data listens), the fire's **hold mark** (char+0x834
   bits 0 and 1 after a push: an AI character's brain stays on; a player's character would lose its controller, which
   the demo's controlled character, with no brain to push to, can't show), **brain+0x3c4 bit 1** (h_0886701d false on

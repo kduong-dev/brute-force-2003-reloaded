@@ -2254,10 +2254,11 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
     let mut graph = graph;
     let priority = event_filter::priorities(game, b.personality);
     let homeward = goals::homeward(game, b.personality);
-    // (the brain's target as GOAL_ATTACK takes it with no record object, FUN_00049c60 / FUN_00049ca0: its hips this frame,
-    // and the hips the attack check may fire at)
-    let at = b.target.and_then(|w| goals::Foe::of(m, w, everyone)).map(|f| f.hips);
-    if let Some(busy) = script_step(m, &mut b, graph.as_deref_mut(), kits, &priority, homeward, ai_triggers::Target { at, fire: target }, dt) {
+    // (the brain's target as GOAL_ATTACK takes it with no record object, FUN_00049c60 / FUN_00049ca0: where it is this frame,
+    // the hips the attack check may fire at, and the stand-off and near bound its chase stops by)
+    let scripted = ai_triggers::Target { foe: b.target.and_then(|w| goals::Foe::of(m, w, everyone)), fire: target, standoff: goals::standoff(m, game),
+                                         near: goals::near_bound(m, game) };
+    if let Some(busy) = script_step(m, &mut b, graph.as_deref_mut(), kits, &priority, homeward, scripted, dt) {
         let mut npc = m.npc.unwrap_or(testtools::Npc { id: 0, fight: true, face: m.yaw, follow: false });
         npc.face = busy.face.unwrap_or(m.yaw);
         m.npc = Some(npc);
@@ -3052,6 +3053,12 @@ impl Brain {
         self.home_gone = true;
         (self.home, self.home_name, self.home_node) = (None, 0, None);
         ai_triggers::home_clear(&mut self.leash);
+    }
+
+    /// The home area's leash (brain+0x1ec's record), which a scripted GOAL_INVESTIGATE's start tests its point with
+    /// (FUN_00023630 at 0x328c4: play_ai_triggers.rs `investigate_start`, #655).
+    pub(super) fn leash(&self) -> goals::Leash {
+        self.leash
     }
 }
 

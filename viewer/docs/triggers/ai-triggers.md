@@ -95,8 +95,12 @@ and todo/132-mutants/answers-374.md §1.3.
   squad plate and spawn a feral pair.
 * **The rest**: the ambush ferals' h_f511ba2e and h_e8124c51 (GOAL_IDLE 0.1 s at a point, on P_start); the militia's
   h_1fbbd017 and h_fbdf45b4 (DORMANT_CHECK_DISABLE as the level starts), h_f31b1deb (GOAL_ATTACK, HOME_POINT_SET and
-  DORMANT_CHECK_DISABLE at the Starport) and h_fa1c2d7d (HOME_POINT_SET 5 there), each fired twice; h_1fcef4f5 gives one
-  character team 0. What the brains do with them, and the chain against the takes:
+  DORMANT_CHECK_DISABLE at the Starport) and h_fa1c2d7d (HOME_POINT_SET 5 there), each fired twice; h_e53a62bb and
+  h_ec3d522d (plate h_16541ba0: the two militia, h_facf239c's and h_f3c8130a's copies, take GOAL_IDLE 0.1 s with
+  h_f1ab4905 to a point, HOME_POINT_SET 5 there and DORMANT_CHECK_DISABLE); h_f2d87522 (plate h_120281a8: GOAL_ATTACK_VARY
+  with no timeout to the Starport's point h_1c912179 for h_f3c8130a's copy); h_f293a50c (USER_SIGNAL1, a script's:
+  DORMANT_CHECK_DISABLE, then GOAL_IDLE with no timeout at the Starport for h_0f1b6e60's copy, spawned at the first
+  update); h_1fcef4f5 gives one character team 0. What the brains do with them, and the chain against the takes:
   [brain/scripted-points.md](../brain/scripted-points.md).
 
 ### What the demo does
@@ -136,19 +140,27 @@ against take04 and the comparisons with main's exe are [brain/scripted-goals.md]
   the plate (the log has none). It leaves h_e21b5696 at 34.60 s (EXIT_DETECTOR, EMPTIED_DETECTOR).
 * e23's opening (`BF_TEST_WARP` without `BF_TEST_GOTO`, the startup script playing): "a script sends USER_SIGNAL1 to
   trigger_ai275 (ai)" at 1.93 s, its list to h_f33d1fdf, "isn't in the world: no goals".
-* Levels whose ai-triggers' goals the demo doesn't run: e40 has none fire in its first 60 s; no other level was run.
-* m01_a's escort end to end (#655): the orders, the plates, the saves, three deaths and NPC Brutus's against takes
-  01-05 of todo/234-npc-squads: [brain/scripted-points.md](../brain/scripted-points.md) "Verified".
+* Other levels (#428): e40 had none of its ai-triggers fire in its first 60 s; no other level was run then. Since #655
+  the goals at a point (GOAL_ATTACK, ATTACK_VARY, IDLE and INVESTIGATE at a world point, ALERT, HOME_POINT_SET and
+  CLEAR, the dormancy check's two) run wherever a list holds them: of the levels the demo loads, on e01, e05, e13, e16,
+  e23, e34 and e40 as well as m01_a ([brain/scripted-points.md](../brain/scripted-points.md): "Verified" has the runs,
+  among them e05's Red Hands and e16's ALERT; "Not done" e16's skipped holds and e05's walks off their ledge).
   The ai-triggers that change a team (`alignment`): e34's h_f2bee9ed (its two hounds' spawn copies, team 2 to 1, then
   GOAL_HOUND_ATTACK, on a timer's pulse) and m01_a's h_1fcef4f5 (one character to team 0); the others name characters
   of the team they give. Not run.
+* m01_a's escort end to end (#655): the orders, the plates, the saves, three deaths and NPC Brutus's against takes
+  01-05 of todo/234-npc-squads: [brain/scripted-points.md](../brain/scripted-points.md) "Verified".
 
 ### Not done
 
 * The goals of the lists the demo doesn't run, and the fire's GOAL_FINISHED and hold mark:
   [brain/scripted-goals.md](../brain/scripted-goals.md), "Not done" (and #655's goals' own:
   [brain/scripted-points.md](../brain/scripted-points.md)). The exit events are tested since #450 (the filters of
-  the level's event-triggers too: [brain/event-filters.md](../brain/event-filters.md)); none of the lists the demo runs has one.
+  the level's event-triggers too: [brain/event-filters.md](../brain/event-filters.md)). Since #655 45 of the 83 records
+  with one run: the 33 IDLEs at a point (e05, e16, e23, e40, m02_a, m03_c, m05_d, m08_a, m08_b), m05_b's ATTACK_VARY
+  h_fc7cb6e1, e05's five INVESTIGATEs and e16's six ALERTs. e05's two IDLEs, with no timeout and an exit event their
+  personality gives no priority, hold their Red Hands at their points for good, as the game's do
+  ([brain/scripted-points.md](../brain/scripted-points.md)).
 * A detector tests the demo's upright cylinder (BODY_RADIUS) at the character's place, not its type's capsule
   (`cylinder-extents`: the Supermutant's 0.5 m) moving with its clips, so take04's re-entries at the plate's edge
   aren't made (above).

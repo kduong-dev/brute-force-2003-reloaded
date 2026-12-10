@@ -119,6 +119,11 @@ ends (Verified).
   with it (the approach, the pursuit, the stuck handling's ATTACK_GUARD, the goals pushed over it: `Goals::attack_erased`)
   and the fight is held (`fight_held`): if its contacts go while ALERT or the walk home after it runs, the fight's end
   runs all the same (`fight_ended`, `fight_over`), so nothing of it outlives into the next fight.
+* **The scripted ALERT** (#655; e16's ai-triggers list goal 16 six times, none with an object, two with a `world-point`:
+  [scripted-points.md](scripted-points.md)): the same start with the record's point (else the alert point search) and
+  the post of 38 at 40 m about the record's object, none (0x2bea6); the update finds no contact entry for a null key
+  (FUN_000388b0) and returns 2 before any state work (0x2bfdd-0x2bfed), so the record pops at its first update and its
+  end resets the route. It never aims, runs or plays its motion (play_alert.rs `scripted_start`, `scripted_update`).
 
 | post | event | radius | subject | when |
 |---|---|---|---|---|
@@ -292,6 +297,7 @@ answers.md §13 correct them.)
   (main's way, the cooldowns mostly refusing it; play_enemies.rs `damaged`).
 * **A scripted goal over INVESTIGATE** (the calls' goal, not ALERT's) ends it for good; the game's starts it again at the
   pop ([calling-for-help.md](calling-for-help.md), Not done). ALERT keeps its event and starts again (`alert::interrupted`).
-* **The scripted ALERTs** (e16's ai-triggers list goal 16 six times, two with a `world-point`): play_ai_triggers.rs has
-  the name only. The per-goal seen clocks the start zeroes (0x23f20) and the hook 0x2c400 (nothing reads what it
-  writes) aren't modelled.
+* **The scripted ALERTs** (#655, above) pop in the frame they start, where the game's last to the brain's next AI step;
+  what a friend draws from their 38 with no subject is a guess (the demo's `default` draws INVESTIGATE and refuses it
+  for want of a point). The per-goal seen clocks the start zeroes (0x23f20) and the hook 0x2c400 (nothing reads what
+  it writes) aren't modelled.

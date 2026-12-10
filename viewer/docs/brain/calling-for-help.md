@@ -109,6 +109,11 @@ one shown Tex; a kill with a friend 10 m away) aren't filmed.
   again. The goal ends there; nothing sends the character home (EVT_INVESTIGATION_COMPLETE has no entry) and its
   EVT_BASE goal is drawn again: the patrol starts over from the nearest point. INVESTIGATE_GUARD (13) alone,
   which USER9 and the guards' death noise draw, is the turn: it is refused when no turn is needed.
+* **An ai-trigger's INVESTIGATE** (#655: a record with a `world-point` and no object, e05's six and m14_a's
+  h_e17f409e) runs the same start and update (`alarm::scripted_start`, `scripted_update`) with the record's point.
+  With no event copy INVESTIGATE_GUARD gives no turn 80 m off or more (FUN_000125b0 at 0x34205), so e05's Red Hands, 88 and
+  104 m from their points, go straight to CLOSE's run; the record pops at its end and the IDLE under it starts
+  ([scripted-points.md](scripted-points.md)).
 * **A goal that another goal starts over is erased** (`alarm::erase`; it doesn't wait, and is not started again).
   After an event's goal has started, FUN_0003b580 calls FUN_00055c00 on the goal stack (0x3b71a-0x3b72d), which
   erases every record between the bottom of the stack and the new top (FUN_00055da0: destroyed, no end call, which

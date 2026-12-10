@@ -575,10 +575,12 @@ fn scripted_name(n: &'static str) -> &'static str {
     match n {
         "GOAL_ATTACK_SM_GUTTERBALL" => "ATTACK_SM_GUTTERBALL (scripted)",
         "GOAL_ATTACK_SM_GROUNDSHAKE" => "ATTACK_SM_GROUNDSHAKE (scripted)",
-        // (#655: the walks to a record's point; the instant goals pop as they start and never show)
+        // (#655: the walks to a record's point and INVESTIGATE's run to it; the instant goals and ALERT with no record object
+        // pop in the frame they start and never show)
         "GOAL_ATTACK" => "ATTACK (scripted)",
         "GOAL_ATTACK_VARY" => "ATTACK_VARY (scripted)",
         "GOAL_IDLE" => "IDLE (scripted)",
+        "GOAL_INVESTIGATE" => "INVESTIGATE (scripted)",
         _ => "a scripted goal",
     }
 }
@@ -1598,6 +1600,92 @@ fn approach_route(m: &mut Player, g: Option<&mut Graph>, foe: &Foe, label: &str)
             false
         }
     }
+}
+
+/// FUN_00023ee0 for the brain's target: whether an approach may go to it, its contact's unreachable mark (+0x80 bit 6,
+/// FUN_0002e800's) not running (the character's +0x59c is 0 for a level character). `fight`'s own test, for the
+/// scripted GOAL_ATTACK's update top (play_ai_triggers.rs, #655).
+pub fn approachable(m: &Player) -> bool {
+    m.goals.unreachable <= 0.0
+}
+
+/// The target marked unreachable for UNREACHABLE s, as a route over the budget marks it (0x2f061), for the tests of the
+/// scripted GOAL_ATTACK (play_ai_triggers.rs, #655).
+#[cfg(test)]
+pub fn mark_unreachable(m: &mut Player) {
+    m.goals.unreachable = UNREACHABLE;
+}
+
+/// What a frame of a scripted GOAL_ATTACK's approach 1 came to (`scripted_approach`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Chase {
+    /// it walks its route toward the target, holding fire; `ended` the route's end this frame (the record's +0x88 bit 1,
+    /// 0x2f106, the caller's)
+    Walks { ended: bool },
+    /// within its stop of the target: the route reset and approach 2 (0x2ed8d-0x2ed9a), so it stands, looks and may fire
+    There,
+    /// no route to the target (none found, or one over the budget: the target marked unreachable): the update fails
+    /// (0x2f084 / 0x2f0a4)
+    Failed,
+}
+
+/// A scripted GOAL_ATTACK's step to approach 1 at its update's top (0x2eb20-0x2eb47, #655): the re-plan timer and flags
+/// cleared (+0x34c, +0x354, +0x350's bits), so its first frame plans a route at once (`scripted_approach`); and the
+/// unreachable mark's clock (`fight` ticks it for the brain's own goal), which the scripted one ticks over each of its
+/// frames.
+pub fn chase_begin(m: &mut Player) {
+    m.goals.replan = 0.0;
+}
+
+/// The unreachable mark's clock for a frame `dt` of a scripted GOAL_ATTACK (the contact's +0x84, which `fight` ticks for
+/// the brain's own attack goal; the two never run in the same frame).
+pub fn tick_unreachable(m: &mut Player, dt: f32) {
+    m.goals.unreachable = (m.goals.unreachable - dt).max(0.0);
+}
+
+/// One frame of approach 1 (FUN_0002e9c0's loop, 0x2ebd0-0x2f120) for a GOAL_ATTACK an ai-trigger pushed (#655,
+/// play_ai_triggers.rs `walk_update`), sent after the brain's target `foe` by the update's top once that is beyond the
+/// held gun's reach: `fight`'s approach for the brain's own goal, over the level's points `g`. Its stop is (`near` + 3 x
+/// `standoff`) / 4 short of the target (0x2ebe7-0x2ec21; FUN_00023da0's and FUN_00023e40's); beyond it the walk plans a
+/// budgeted route to the target when the 4 s timer has run out or the route is over (0x2f02e-0x2f058, `approach_route`;
+/// none, or one over the budget, marks the target unreachable 2 s, 0x2f061), fails with no route (0x2f084 / 0x2f0a4),
+/// and walks it at 2 m (FUN_00026d80 at 0x2f0b9) at the dash beyond the stand-off and a run inside it (0x2f012-0x2f022),
+/// held to the pace level and slowed near its stop point (brain+0x1b4), holding fire (0x2f0f6: past the attack check).
+/// Within the stop the route is reset and the approach is 2. Unlike the brain's own approach, a route's end doesn't
+/// start the goal again (the record stays on its stack): it sets the record's +0x88 bit 1 and clears the stop point
+/// (0x2f101-0x2f120), and the next frame plans again, as `fight`'s does after its restart.
+pub fn scripted_approach(m: &mut Player, g: &mut Graph, foe: &Foe, standoff: f32, near: f32, label: &str, dt: f32) -> Chase {
+    let d = foe.at.distance(m.position);
+    let stop = stop_short(standoff, near);
+    if d <= stop {
+        if log_on() {
+            println!("t={:.2} brain {label}: the scripted approach stops {d:.1} m from its target (under {stop:.2} m): stands and fires (approach 2)",
+                     m.sim_time);
+        }
+        routes::stop(m, g);
+        m.router.stop = None;
+        return Chase::There;
+    }
+    let mode = if standoff < d { DASH } else { RUN };
+    m.goals.replan -= dt;
+    if (m.goals.replan <= 0.0 || !m.router.walking()) && !approach_route(m, Some(&mut *g), foe, label) {
+        m.goals.unreachable = UNREACHABLE;
+    }
+    if !m.router.walking() {
+        if log_on() {
+            println!("t={:.2} brain {label}: the scripted approach has no route to its target: the goal fails (0x2f084)", m.sim_time);
+        }
+        m.router.stop = None;
+        return Chase::Failed;
+    }
+    let to = foe.at - m.position;
+    m.router.stop = Some(foe.at - to.normalize_or_zero() * stop);
+    let s = routes::step(m, g, nav::ARRIVE, nav::ARRIVE);
+    if !s.walking {
+        m.router.stop = None;
+    }
+    go(m, Some(&*g), s.target, Move::held(mode), true, dt);
+    Chase::Walks { ended: !s.walking }
 }
 
 /// GOAL_PURSUE's start (0x2c630) for `m` after `foe`: refused when the target lies outside the

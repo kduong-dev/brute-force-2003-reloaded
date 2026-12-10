@@ -56,8 +56,13 @@
 //!  - **The end** (0x28e70): the route reset. The goal machine pops the goal's own event (FUN_000230d0: 88 is consumed),
 //!    starts the base goal again and takes the queue's front with dt 0 (0x37e73): EVT_ENEMY_SEEN, a fresh attack goal,
 //!    or PATH_TOWARD_HOME (20.19) when the run took it out of its home area.
-//!  - **Not modelled**: the scripted ALERTs (e16's ai-triggers list goal 16 six times: play_ai_triggers.rs has its name
-//!    only), the per-goal seen clocks the holder's vtable +4 zeroes at the start (0x23f20: their readers aren't the
+//!  - **The scripted ALERT** (#655; e16's ai-triggers list goal 16 six times, none with a record object:
+//!    `scripted_start`, `scripted_update`, run by play_ai_triggers.rs): the same start with the record's world point (else
+//!    the alert point search, `alert_point`), its route started and EVT_ALARM_LONG_RANGE posted at 40 m with no subject
+//!    (the record's object, none, 0x2bea6); its update asks the contact entry of the record's object, which a null key
+//!    hasn't (FUN_000388b0), and returns 2 at once (0x2bfdd-0x2bfed): the record pops at its first update and its end resets
+//!    the route. It never aims, runs or plays its motion.
+//!  - **Not modelled**: the per-goal seen clocks the holder's vtable +4 zeroes at the start (0x23f20: their readers aren't the
 //!    demo's), the snapshot a refused start restores (the demo calls no end before a start that will refuse, so the
 //!    goal that ran simply goes on), the hook 0x2c400 (it copies a seen enemy's place to holder+0x570, which nothing reads).
 //!
@@ -76,8 +81,9 @@ use super::*;
 /// EVT_FIRST_ENEMY_KNOWN (88, the EVT_ name table 0x3bdb9c): posted once a brain's life when its first enemy is
 /// identified (play_brain.rs `first_known`).
 pub const EVT_FIRST_ENEMY_KNOWN: i64 = 88;
-/// GOAL_ALERT (16, the GOAL_ name table 0x3bcbb4): h_e399930f's goal for it (personality.xml line 518, weight 1).
-const GOAL_ALERT: i64 = 16;
+/// GOAL_ALERT (16, the GOAL_ name table 0x3bcbb4): h_e399930f's goal for it (personality.xml line 518, weight 1), and the
+/// goal of six records of e16's ai-triggers (play_ai_triggers.rs, `scripted_start`, #655).
+pub const GOAL_ALERT: i64 = 16;
 /// Timer A (holder+0x57c, 1.0 = 0x3f800000 at 0x2bcdb): state 0's length.
 const AIM_TIME: f32 = 1.0;
 /// Timer B (holder+0x58c, the brain's +0x5cc, 3.0 = 0x40400000 at 0x2bd05 and 0x2be7a, again at 0x2c00f): the
@@ -468,12 +474,7 @@ fn start(m: &mut Player, g: Option<&mut Graph>, cover: &mut cover::Cover, enemy:
     let Some(g) = g else { return Err("this map has no world points".into()) };
     let Some(own) = m.router.own.point else { return Err("it has no own world point to flood from".into()) };
     let hips = missile::root_point(m);
-    let Some(point) = g.flood(own, POINT_REACH, |p| {
-        let n = &g.nodes[p as usize];
-        n.kind == nav::kind::ALERT && n.state & nav::VALID != 0 && n.at.distance_squared(hips) <= POINT_REACH * POINT_REACH
-    }).and_then(|path| path.last().copied()) else {
-        return Err(format!("no alert point within {POINT_REACH} m (FUN_000594a0 from {}: 0x2bde6)", point_name(g, own)));
-    };
+    let point = alert_point(m, g)?;
     // (the route's test first: the demo ends the running goal only for a start that goes on)
     if let Err(e) = g.plan(m.position, Some(own), Dest::Point(point), None, &ray) {
         return Err(format!("no route to the alert point {} ({e:?}: FUN_000416a0, 0x2be5c)", point_name(g, point)));
@@ -495,6 +496,58 @@ fn start(m: &mut Player, g: Option<&mut Graph>, cover: &mut cover::Cover, enemy:
     m.goals.alert.goal = Some(Goal { enemy, point, priority, state: 0, a, c, motion: false, sent: false, view: None, time: 0.0 });
     alarm::long(m, alarm::Subject::Contact(enemy), "GOAL_ALERT's start", label);
     Ok(())
+}
+
+/// The alert point GOAL_ALERT's start takes when its record gives none (0x2bd8f-0x2bde6): the first kind-9 point a flood from
+/// the own world point meets (FUN_000594a0 with the kind filter 0x3a400c over FUN_00020100(0, 80.0, FLT_MAX)), valid and within
+/// POINT_REACH of the hips (3D). Why not, when there is none (0x2bde6).
+fn alert_point(m: &Player, g: &Graph) -> Result<u32, String> {
+    let Some(own) = m.router.own.point else { return Err("it has no own world point to flood from".into()) };
+    let hips = missile::root_point(m);
+    g.flood(own, POINT_REACH, |p| {
+        let n = &g.nodes[p as usize];
+        n.kind == nav::kind::ALERT && n.state & nav::VALID != 0 && n.at.distance_squared(hips) <= POINT_REACH * POINT_REACH
+    }).and_then(|path| path.last().copied())
+        .ok_or_else(|| format!("no alert point within {POINT_REACH} m (FUN_000594a0 from {}: 0x2bde6)", point_name(g, own)))
+}
+
+/// GOAL_ALERT's start (0x2bc90) for a record of a level's ai-trigger with no object (#655; e16's six are the campaign's only
+/// scripted ALERTs, none with an object: todo/234-npc-squads/655-code-answers.md §3): its point the record's world point
+/// `point` (+0x14, a node of `g`), or with none the alert point search of the brain's own (`alert_point`, refused with none,
+/// 0x2bde6); a route to it, started (FUN_000416a0 at 0x2be55, FUN_00025730 at 0x2be6f; none refuses, 0x2be5c); timer B armed
+/// (the brain's, `State::b`); and EVT_ALARM_LONG_RANGE posted at 40 m whatever else, its subject the record's object
+/// (FUN_00012320 at 0x2bea6): none, so `Subject::None`, which a friend's GOAL_INVESTIGATE refuses for want of a point. The goal
+/// that ran isn't ended here (the push covered it: play_ai_triggers.rs `end_own`), and its goal state isn't kept: with no
+/// record object its update ends it at once (`scripted_update`), before it reads timers A and C or the motion's flag. The
+/// point taken, or why it refuses.
+pub fn scripted_start(m: &mut Player, g: &mut Graph, point: Option<u32>, label: &str) -> Result<u32, String> {
+    let point = match point {
+        Some(p) => p,
+        None => alert_point(m, g)?,
+    };
+    if let Err(e) = routes::plan(m, g, Dest::Point(point), "GOAL_ALERT (scripted)") {
+        return Err(format!("no route to {} ({e:?}: FUN_000416a0, 0x2be5c)", point_name(g, point)));
+    }
+    m.goals.alert.b.arm(CLOSE_EVERY);
+    if log_on() {
+        let n = &g.nodes[point as usize];
+        println!("t={:.2} brain {label}: GOAL_ALERT (scripted) starts: the point {} {:.1} m off (3D), a route of {} entries", m.sim_time, point_name(g, point),
+                 n.at.distance(missile::root_point(m)), m.router.walker.as_ref().map_or(0, |w| w.entries.len()));
+    }
+    alarm::long(m, alarm::Subject::None, "a scripted GOAL_ALERT's start (0x2bea6)", label);
+    Ok(point)
+}
+
+/// GOAL_ALERT's update (FUN_0002bf60) for a scripted record with no object: the contact entry of the record's object is asked
+/// (FUN_000388b0 gives none for a null key, 0x388b6-0x3892f), so it returns 2 before any state work (0x2bfdd-0x2bfed): the
+/// record is done at its first update, the brain's next AI step after the push, and its end resets the route (0x28e70: the
+/// caller's pop). It never fires, looks or moves. Logged.
+pub fn scripted_update(m: &Player, label: &str) -> goals::Status {
+    if log_on() {
+        println!("t={:.2} brain {label}: GOAL_ALERT (scripted): its record has no object, so no contact entry (FUN_000388b0): done at its first update \
+                  (0x2bfdd-0x2bfed)", m.sim_time);
+    }
+    goals::Status::Done
 }
 
 /// The world's ray as the route code asks it (FUN_0004ce30).

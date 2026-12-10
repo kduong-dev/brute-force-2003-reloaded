@@ -24,11 +24,22 @@ and spec-655.md, and checked against takes 01-05 of todo/234-npc-squads (the NPC
   (FUN_000416a0, the walk started by FUN_00025730). With no route it stays in approach 3 with nothing to walk: it is
   never refused. The update walks the route at 2 m (FUN_00026d80, or the point's own h_e6564e8a when that is over 0) at
   **mode 3, the run, whatever brain+0x460 holds** (`local_e4 = 3` at 0x2ebc2), held to the pace level and slowed near
-  the end. At the route's end it sets bit 1 and stands in approach 2 (0x2ee8f-0x2eeb1); approach 2 goes back to 1 only
-  without bit 13 (0x2ef40-0x2ef63), so it never leaves the route for a fight. With no record object it takes the
-  brain's own target (FUN_00049c60 / FUN_00049ca0, allowed by bit 13 alone): the look (brain+0x488) on it, and the
-  attack check at 25 degrees (FUN_00024f80 at 0x2efce) in both approaches, so it fires at a target it holds while it
-  runs and while it stands. Its end resets the route and the view's override.
+  the end. At the route's end it sets bit 1 and stands in approach 2 (0x2ee8f-0x2eeb1). With no record object it takes
+  the brain's own target (FUN_00049c60 / FUN_00049ca0, allowed by bit 13 alone): the look (brain+0x488) on it, and the
+  attack check at 25 degrees (FUN_00024f80 at 0x2efce) on the route and standing, so it fires at a target it holds
+  while it runs and while it stands. Its end resets the route and the view's override.
+* **It can leave its point for the target.** The update's top (0x2eae9-0x2eb47) has no bit-13 test: with a target, in
+  any approach but 3 (the route) and 1 (the approach), FUN_00023d00 asks whether the target is within the held gun's
+  reach. Beyond it, and approachable (FUN_00023ee0: the contact's unreachable mark isn't running), it goes to approach
+  1 with the re-plan flags cleared (0x2eb20-0x2eb47): the brain's own approach, a budgeted route to the target
+  (FUN_0002e800) at the dash beyond the stand-off, holding fire, until it is within its stop, (near bound + 3 x
+  stand-off) / 4, of the target (0x2ed8d-0x2ed9a: approach 2 again); no route, or no target left (0x2ebdd), and the goal
+  fails. Beyond the reach and not approachable, EVT_DEBUG1 (93, `default`'s CANT_ATTACK) is posted and the goal fails
+  (0x2edc0). Only approach 2's own test, the target beyond the stand-off, is skipped for bit 13 (0x2ef40-0x2ef63): a
+  target between the stand-off and the gun's reach is fired at from the point. It matters for the records that stand
+  on at their point, with no timeout: m01_a's h_f31b1deb (the militia at the Starport), m14_a's h_05086d10 and
+  h_f27e7175, m14_b's h_ec768203, h_081217a0, h_01152736, h_1a1c768c, h_16bce081 and h_fbdf45b4. A t 0 or t 1 order
+  (m01_a's colonists, most of m14's) ends 0-1 s after its arrival.
 * **GOAL_ATTACK_VARY at a point** (start FUN_0002c9d0, update FUN_0002d710), no record object: the same start (state 3,
   FUN_00041660's route); the route walked at mode 3 at once (0x2e1d1: neither of FUN_0004d970's last two arguments),
   bit 1 at its end and state 2, where an update with no record object fails (0x2d7a4-0x2d7ae): it pops one update
@@ -37,8 +48,37 @@ and spec-655.md, and checked against takes 01-05 of todo/234-npc-squads (the NPC
   there is none (0x27452). State 0 walks it at 2 m (the point's own radius when over 0: the Starport point's 1.2) at
   **mode 0, which is brain+0x460** (0x27cd3), sets bit 1 at its end, then stands (state 3, then 1; with the turn to
   open space, FUN_00027540 and FUN_000337f0, and the step aside from a push within 1.5 m). It never runs the attack
-  check and returns 1 in every state: it ends only by its timeout (counted from the push without h_f1ab4905, from the
-  arrival with it, never with none), an exit event or another push.
+  check, never writes the look (brain+0x488) and returns 1 in every state: it ends only by its timeout (counted from
+  the push without h_f1ab4905, from the arrival with it, never with none), an exit event or another push. While it
+  runs the goal machine takes no event (+0x88 bit 13), so a target or a hit changes nothing until one of those ends
+  it. The target pick still runs for a scripted record with no object (FUN_0004a780, FUN_0004ab70: the nearest seen
+  hostile), so the character holds a target it neither turns to nor fires at: the attack check FUN_00024f80, the only
+  caller of the AI's fire command (0x254a9) and the one that raises the gun, is called from goal updates alone, and
+  IDLE's isn't one of them (todo/234-npc-squads/655-code-answers.md §1b).
+* **An exit event the personality gives no priority never ends a record.** FUN_0004c970's four compare filters
+  (h_08267484 and the others) pass when the queue front's priority (FUN_0003a990 in the brain's current mode's table)
+  is at least the exit event's, both 0 or more; an event with no entry reads -1 (0x3a9f9), and the test fails at
+  0x4ca30-0x4ca4c. e05's two Red Hands (h_e0b6bc92's and h_1fdb788b's lists: INVESTIGATE, then IDLE with no timeout,
+  exits 35 and 13) have personality h_f0330ad7, whose chain (h_f0330ad7, `default`, h_ff1e6600) has neither: no hit
+  ends their IDLE, no later ai-trigger names them, and their event-triggers start only talk and sounds. **They stand
+  at their points until they are killed** (655-code-answers §1a).
+* **GOAL_INVESTIGATE at a point** (11; start 0x32890, update FUN_00032980, CLOSE's update 0x32b90 and end 0x32b60), no
+  record object: the start sets holder+0x5f8 to 3, takes the record's +0x14 as the point (FUN_000329f0) and is
+  refused only when that lies outside the home area (FUN_00023630 at 0x328c4). Then GUARD's start (0x33ea0): 0 under
+  FLT_EPSILON or over 200 m, a turn set up under 80 m, and at 80 m or more a turn only for a record with an event copy
+  whose contact is seen (FUN_000125b0 at 0x34205), which a scripted record hasn't. Without the turn CLOSE's start
+  (0x32aa0) plans a route to the point (refused with none) and starts it; CLOSE's update runs it at **mode 3**
+  (+0x5f8, 0x32c54) and returns 2 at its end, so the record pops and the one under it starts. No look, no attack
+  check. The campaign has eight: e05's six and m14_a's h_e17f409e (655-code-answers §1c).
+* **GOAL_ALERT at a point** (16; start 0x2bc90, update FUN_0002bf60, end 0x28e70), no record object: the start takes
+  the record's +0x14, else the first alert point (kind 9) within 80 m (none refuses, 0x2bde6), plans a route (none
+  refuses, 0x2be5c; standing on the point, one entry), starts it (FUN_00025730 at 0x2be6f) and **posts
+  EVT_ALARM_LONG_RANGE (38) to the characters within 40 m** with the record's +0x58 as its subject, none here
+  (0x2bea6), whatever happens next. The update asks the contact entry of the record's +0x58, which a null key hasn't
+  (FUN_000388b0, 0x388b6-0x3892f), and returns 2 before any state work (0x2bfdd-0x2bfed): the record lasts from the
+  push to the brain's next AI step (its exit test, run first there, can end it too), never looks, fires, runs or plays
+  its alert motion. The campaign's six are all e16's: h_e1157cc7 and h_e8124c51 at a point, four with none
+  (655-code-answers §3).
 * **GOAL_HOME_POINT_SET** (128, start 0x36cd0): the record's point becomes the brain's home (brain+0x1ec) with
   +0x21c bits 0 and 1 cleared (0x36d1e, 0x36d2e); a timeout over 0 sets both radii (+0x214 across, +0x218 high) to
   max(timeout, 4) (0x36d37-0x36da6), none leaves them. Then, with a home, the leash test FUN_00023630 on the character's
@@ -78,7 +118,8 @@ spec-655 §1-§8 has the chain with the takes' times. In short:
   h_f1ab4905.
 * `run` starts the top record: GOAL_ATTACK and ATTACK_VARY with no record object (`attack_start`: the route reset, a
   route to the world point over the level's graph, `routes::plan`; with none it stands), GOAL_IDLE with a point
-  (`idle_start`: refused with no route), HOME_POINT_SET and CLEAR (`Brain::home_point_set` / `home_point_clear`, which
+  (`idle_start`: refused with no route), GOAL_INVESTIGATE with a point and no object (`investigate_start`), GOAL_ALERT
+  with no object (`alert_start`), HOME_POINT_SET and CLEAR (`Brain::home_point_set` / `home_point_clear`, which
   move the brain's home and run `home_set` / `home_clear` on its leash; a point not on the level is a null home), and
   the dormancy check's two (accepted: the demo has no dormancy, #660). The instant ones pop as they start, so an
   order's HOME_POINT_SET and DORMANT_CHECK_DISABLE follow its walk in the frame it ends.
@@ -87,14 +128,44 @@ spec-655 §1-§8 has the chain with the takes' times. In short:
   mode 3 at once, and IDLE's `Move::held(brain+0x460)` (the colonists' 4: the dash). The mode becomes the type's speed
   as the brain's own goals' do (the colonist type's `speeds`: run 6.5, dash 7.3). At the route's end `counting` is set
   and the record stands (`goals::stand`); ATTACK_VARY fails on its next update; ATTACK and IDLE stand on.
-* **GOAL_ATTACK's look and fire**: `think` hands the stack the brain's target (`Target`: its hips this frame, and the
-  hips the fight's checks would fire at: seen, in the gun's reach, the muzzle line clear). The walk keeps its gaze on
-  the target (`go_facing`, the motion picked against it: forward, a side step or backing off), and the character
-  fires when the target is within 25 degrees of the look (`vary::within`), through the AI's shot
-  (`testtools::npc_ai`) with the brain's accuracy (`aim`). IDLE and ATTACK_VARY hold fire, the gun down.
+* **GOAL_ATTACK's look and fire**: `think` hands the stack the brain's target (`Target`: the target, `goals::Foe`, with
+  its place, own point and hips this frame; the hips the fight's checks would fire at: seen, in the gun's reach, the
+  muzzle line clear; the character's stand-off and near bound). The walk keeps its gaze on the target (`go_facing`,
+  the motion picked against it: forward, a side step or backing off), and the character fires when the target is
+  within 25 degrees of the look (`vary::within`), through the AI's shot (`testtools::npc_ai`) with the brain's accuracy
+  (`aim`). IDLE and ATTACK_VARY hold fire, the gun down.
+* **GOAL_ATTACK's chase**: standing (`Walk::There`), each frame tests the target with `vary::beyond_reach` (the held
+  gun's reach, `BF_TEST_REACH` to stage it). Beyond it and `goals::approachable`, the record goes to `Walk::Chase`
+  (`goals::chase_begin`: the re-plan timer cleared) and `goals::scripted_approach` runs the brain's own approach for it
+  (`fight`'s approach state, over the same `replan` and `unreachable` clocks: a budgeted route by `approach_route`, the
+  dash beyond the stand-off and the run inside it, the stop point for the pace, holding fire with the gun up). Within
+  its stop it stands, looks and fires again (`Walk::There`); a route's end sets `counting` and plans again the next
+  frame; no route, or the target gone, fails the record. Not approachable: `hide::post` posts EVT_DEBUG1 (93) about the
+  target and the record fails, as the brain's own GOAL_ATTACK does (play_hide.rs, #453).
+* **No gun up where the game runs no attack check**: play.rs's sense step raises a brain's gun when its target is in
+  sight but the shot is blocked (`brain::fire_gate`, the stand-in for the attack check's refusal 4). While a scripted
+  IDLE, ATTACK_VARY, INVESTIGATE or ALERT is on top (`Stack::checks_no_attack`) that step is skipped, as their updates
+  never call FUN_00024f80: the gun stays down, and the record's `Busy` (none) neither turns nor fires.
+* **e05's Red Hands** run as the game's: the exit test of their IDLEs is never reached (BF_BRAIN_LOG: "front 100,
+  exit's none: not reached"), so once at their points they stand there for good, a target held, not turned to, not
+  fired at. A hit ends nothing; the look-around clip that plays after it is #620's cautious idle (char+0x578, set
+  while the brain's alert state is up: "The idle clips" in [idle-vary.md](idle-vary.md)), which moves the head and
+  arms, not the character's facing.
+* **GOAL_INVESTIGATE at a point** (`investigate_start`, `investigate_update`): play_alarm.rs's start and update for the
+  calls' INVESTIGATE (`alarm::scripted_start`, `scripted_update`), with the record's point as its subject and the
+  brain's home area (`Brain::leash`) as its leash: GUARD's turn (`guard_turn`) under 80 m, else CLOSE's run at mode 3
+  (`close_start`), done at the route's end; the record then pops and its route is reset (`resets_route`: CLOSE's end
+  0x32b60, also at a push over it). The goal is kept in the record (`Record::investigate`) while it runs.
+* **GOAL_ALERT** (`alert_start`, play_alert.rs `scripted_start` / `scripted_update`): the record's point, or the alert
+  point search (`alert_point`, the event-drawn ALERT's own), a route to it, EVT_ALARM_LONG_RANGE at 40 m with no
+  subject (play_alarm.rs `long`), then done at its first update, popped, its route reset (0x28e70). The demo starts and
+  updates a record in the same frame, so ALERT pops as it starts, where the game's lasts to the next AI step. A friend
+  that hears the 38 draws its personality's goal for it (`default`'s GOAL_INVESTIGATE at 14.1), which play_alarm.rs
+  refuses with no point: the event is dropped (the game's draw for a 38 with no subject wasn't traced: a guess).
 * A push over a record whose walk had started resets the route at the brain's next step (`Stack::stop_route`); a
   popped walk's end resets it too (FUN_0002e7b0, FUN_00027460).
-* `BF_GOAL_WATCH` reads "ATTACK (scripted)", "ATTACK_VARY (scripted)" and "IDLE (scripted)" (play_goals.rs).
+* `BF_GOAL_WATCH` reads "ATTACK (scripted)", "ATTACK_VARY (scripted)", "IDLE (scripted)" and "INVESTIGATE (scripted)"
+  (play_goals.rs); ALERT pops in the frame it starts, so it never shows.
 
 ### Test hooks
 
@@ -106,8 +177,24 @@ spec-655 §1-§8 has the chain with the takes' times. In short:
 * The deaths: the same without the warps, with `BF_TEST_HURT="h_e5ae25fd,500,20;h_15c9e925,500,26.6;h_eaa42d3c,500,33.2"`
   (take03's 6.6 s apart). `BF_TEST_HURT` names a level character by its brain's name since #655
   ([chatter.md](../chatter.md)).
-* NPC Brutus: `BF_MAP=m01_a BF_DIFFICULTY=standard BF_TRIGGER_FIRE=h_ef179507,0,1 BF_TEST_HURT=m01_npc_brutus_0,10000,3`
-  (his spawn-trigger takes signal 0; `BF_CAPTURE_FRAMES=300` shows the end screen counted down).
+* NPC Brutus: `BF_MAP=m01_a BF_DIFFICULTY=standard BF_TEST_GOTO=1.0,-13.5,1.0,-13.5,86 BF_TRIGGER_FIRE=h_ef179507,0,1
+  BF_TEST_HURT=m01_npc_brutus_0,10000,3` (his spawn-trigger takes signal 0; `BF_CAPTURE_FRAMES=300` shows the end
+  screen counted down). The `BF_TEST_GOTO` puts Tex by the huts: at the level's start the intro's bit blocks the hit.
+* e05's Red Hands (INVESTIGATE, then IDLE for good): `BF_MAP=e05 BF_NO_SQUAD=1 BF_TEST_HEALTH=99999
+  "BF_TRIGGER_FIRE=h_eca0e5d7,0,1;h_f7a9b46d,0,1;h_fa0cfdff,10,3" BF_TEST_GOTO=0,0,0,0 BF_BRAIN_LOG=1 BF_GOAL_WATCH=1
+  BF_CAPTURE_FRAMES=1350`: their spawn triggers, then the timer that fires h_e0b6bc92 and h_1fdb788b (on the copies
+  h_0832c2f1 and h_1cf1fadf). Add `"BF_TEST_HURT=h_0832c2f1,10,80;h_1cf1fadf,10,80"` for a hit at 80 s,
+  `"BF_TEST_WARP=74,me,25.5,-21.5,,38"` to put Tex 15 m from h_0832c2f1's point (it takes him as its target and
+  stands), and `BF_VIEW_AT=16.5,38.9,-42,-157,-6` to watch it from behind Tex.
+* e16's scripted ALERT: `BF_MAP=e16 BF_BRAIN_LOG=1 BF_ALARM_LOG=1 BF_GOAL_WATCH=1 "BF_TRIGGER_FIRE=h_1ad5b356,ENTER_DETECTOR,1;
+  h_01dce2ec,ENTER_DETECTOR,1;h_190c01e3,ENTER_DETECTOR,1;h_ec9e91c9,ENTER_DETECTOR,1;h_fe90f0e5,ENTER_DETECTOR,1;
+  h_f1c49310,ENTER_DETECTOR,1"` (one string, no spaces): the spawns, whose SPAWNED fires h_e1157cc7's [ALERT at
+  h_e3b363d4, ATTACK t 1] on h_fe2a914f at 1.00 s.
+* A GOAL_ATTACK's chase: `BF_TEST_REACH=<brain name>,<m>` ([hide.md](hide.md)) shortens a standing militia's or
+  colonist's gun so a target beyond it is chased; BF_BRAIN_LOG has "goes after it (approach 1, 0x2eb20)", the approach's
+  route and "the scripted approach stops ... (approach 2)", or the 93 post and "fails". Give it a reach over the
+  character's stop ((near bound + 3 x stand-off) / 4): under it the chase stops where the target is still beyond the
+  reach and starts again, frame after frame, which the game's guns (all longer) never do.
 * `BF_VIEW_AT=58,108,-41,-139,-10` watches the colonists gather at their first points.
 * `BF_BRAIN_LOG=1`: "sets its move mode (brain+0x460) 3 -> 4", each start ("starts in approach 3 ... a route of N
   entries", "GOAL_IDLE ... starts: a route of N entries ... at its move mode 4"), "at its route's end (1.88 m from its
@@ -162,8 +249,33 @@ frame can read one frame earlier.)
 * **GOAL_IDLE's stand**: the turn to open space and the step aside from a push aren't modelled (as in
   [idle-vary.md](idle-vary.md)); the colonists stand as they arrive.
 * **ATTACK's line 0f79cae7** (its start's taunt, #36) isn't said.
-* **An IDLE with no point** (state 3, then 1) and **an ATTACK or ATTACK_VARY with a record object** (a target of its
-  own) are still taken as refused (#235).
+* **An IDLE with no point** (state 3, then 1), **an ATTACK, ATTACK_VARY or ALERT with a record object** (a target of
+  its own) and **an INVESTIGATE with a record object or no point** are still taken as refused (#235); no record of the
+  data is an ALERT or INVESTIGATE of those kinds.
+* **Lists with refused goals between their walks run only the walks**, back to back. e16's lists (h_eabedbc3,
+  h_ecbc6860, h_1fe58c47, h_0336aadc) alternate a GOAL_ATTACK t 0 to a cover point with an ATTACK_COVER (19) of 2-12 s
+  at it: the holds are refused, so the enemies run from cover point to cover point with only the slow-down of each
+  arrival between (about 0.6 s in the tester's run), where the game holds each cover point for its timeout.
+* **e05's runs to their points** don't go as the game's would. h_1fdb788b's INVESTIGATE is refused by the demo's leash
+  (100 m across for its spawn's -1 radii, where the game reads 100000: #659), its point 104 m off; its IDLE then walks
+  there at locomotion 3, which is the same run to see. Both Red Hands' routes leave their spawn ledge (y 38.4-39.1) by
+  a 16 m drop to h_f5a189b3 / h_0a0e37ef (y 22.4) that the demo's walker doesn't take: h_0832c2f1 reached the ground
+  only by the stuck handling's warp (FUN_000425b0, 18.87 s; its point at 70.67 s), h_1cf1fadf never left the ledge in
+  90 s (its detours change its own point, so the three-in-a-row warp never comes). The brain's own approach before the
+  push sticks at the same edge (3.60 s), so it isn't the goals': a walker follow-up. The takes don't show e05.
+* **The scripted ALERT** pops in the frame it starts: the game's lasts to the brain's next AI step, where its exit test
+  (20 at 9.5 in h_e399930f's chain) runs first; the order is the same, the one step isn't. What a friend draws from its
+  38 with no subject wasn't traced: the demo's `default` draws INVESTIGATE and refuses it for want of a point (a
+  guess, 655-code-answers §3). e16's four ALERTs with no point (the alert point search) weren't staged in a level; a
+  unit test has the refusal.
+* **INVESTIGATE's turn under 80 m** (GUARD's start for a scripted record within 80 m of its point: e05's h_0c0cada5,
+  h_011987a0, h_e6c3ab70 and h_f362999f, m14_a's h_e17f409e) wasn't staged; it is the calls' turn of
+  [calling-for-help.md](calling-for-help.md).
+* **Gunthar in e16** (h_14e09ade, spawn-trigger h_1e745fda) doesn't run his ATTACK: the script E16_Gunther_Run, started
+  in the frame he spawns, names him as a COMPOUND entity, and the demo's script start holds every COMPOUND character
+  (play_script.rs, the rule until #517), so his brain is skipped. The game holds only a character a player drives
+  (the hold rule in [cutscenes.md](../cutscenes.md); 655-code-answers §2): his chain would run toward h_17772279. Out
+  of #655's scope (#517).
 * **Dormancy** (#660): DORMANT_CHECK_DISABLE and ENABLE are accepted with nothing to switch.
 * **The run up the ramps** is faster than take02's: the removals come 35.4-38.8 s after the third orders against
   41.0-45.6 (5.95-6.33 m/s over the routes against 5.4). The pace on slopes and round the route's corners isn't

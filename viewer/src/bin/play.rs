@@ -6446,8 +6446,10 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         let target = target.filter(|_| !skills::holds_fire(m));
         // the attack check's next refusal, reason 4 (FUN_00024f80 at 0x250a1, after the gun is
         // raised): the muzzle corridor to the target is blocked, so it turns to it and holds fire
-        // (play_brain.rs `fire_gate`, #244)
-        let (target, toward) = brain::fire_gate(m, seen, target, toward, &sight);
+        // (play_brain.rs `fire_gate`, #244); not for a scripted goal whose update runs no attack check,
+        // so raises no gun (an ai-trigger's IDLE, INVESTIGATE ...: play_ai_triggers.rs
+        // `Stack::checks_no_attack`, #655), which reads no target either
+        let (target, toward) = if m.goals.script.checks_no_attack() { (target, toward) } else { brain::fire_gate(m, seen, target, toward, &sight) };
         // (#318) an AI squad member's command mode (play_orders.rs): the events posted to it through
         // its mode's personality (a grant of combat), its grant's clock; and without allow_combat
         // the attack check refuses (FUN_00024f80 at 0x250c5): it turns to the target, gun up, and
