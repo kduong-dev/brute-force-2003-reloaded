@@ -1,0 +1,645 @@
+//! Vehicles 5: what a driven hummer does to what it runs into, and what the world does to it (#557).
+//!
+//! **None of this is the game's.** The game has no moving hazard: its hummer (`fv_hummer`, h_f624d98a) is a plain object of type 2
+//! with 100 hit points and a table of damage-type factors (BLADED x0.25, SONIC x5, EXPLOSION x10, BIOREACTIVE, GAS and PSYCHIC 0, the
+//! rest 1), and no code in default.xbe is known that turns a moving object's speed into a damage message (the one impact-like damage
+//! it has is a character's landing from a fall, FUN_0012b740). So the amounts, the speeds they start at and where a body ends up are
+//! the demo's own inventions, in the constants below, each said to be so. What is the game's
+//! is the path a hit goes down once it is made, and that is where every hit here goes:
+//! * a character: `damage::Hit` (the record, FUN_0022c4d0: the roll, the own side's x0.7 share, FUN_0004b9c0) lands on it
+//!   (`Hit::land`: the victim's step, skill and power-up factors, its factor for the damage type, 0x125600 and FUN_002232d0), and
+//!   `hurt` takes the hit points, says the hurt or death lines and starts the death (FUN_00125f40), which the ragdoll's own shoves
+//!   follow (`ragdoll::death_shoves`: the CBT_DEAD handler's request, FUN_00115f90);
+//! * a breakable object: `Scenery::ram` is the damage message of a shot or a blast (`damage`: the type's factor, FUN_002232d0, its
+//!   hit points, its death FUN_00156e50 / FUN_00157260 and its break's countdown and debris FUN_0015af20 / FUN_00156300, which
+//!   start the debris and the blast of the type's list as for a shot, #85);
+//! * the hummer itself: the same `Scenery::ram` on its own record, so its factors, its death and its wreck (play_vehicle_wreck.rs,
+//!   #559) are the same as when a test hook or a blast hurts it.
+//!
+//! **The rules** (the constants' docs say where each number comes from; all are guesses):
+//! * *A hummer's hull against a body* (`run_over`, each frame after the drive): the hull's box (`Car::body_box` at `Car::place`) against
+//!   the body's three balls (`BALLS`, `BODY_RADIUS` each). How fast the hull closes on the body is the hull's velocity at the
+//!   touch (`Car::velocity_at`: its speed and its turn) less the body's, along the way out of the hull: a scrape along a flank
+//!   closes at nothing, as `Knock`'s speed is the part along the normal.
+//!   - under `NUDGE_SPEED` nothing is done: the collision's own push (play.rs `collide`) is all there is;
+//!   - up to `HURT_SPEED` the body is **pushed aside, unhurt**: put out of the hull along the way out and slid off the flank it is
+//!     nearer to at `SHOVE_SPEED`, each frame it is touched;
+//!   - from `HURT_SPEED` it is **hurt**: `RAM_BASE` and `RAM_PER_SPEED` for each m/s past `HURT_SPEED` of damage type NORMAL, through
+//!     the hit's path above, once for `HIT_GAP` s. A body that lives is set down beside the hull, on the flank it was nearer to
+//!     (no knock-down: the game has none for the squad either, #471). One it kills is a corpse **thrown forward**: set down just
+//!     clear of the hull along the way out of it, its ragdoll started at `THROW_SHARE` x the hull's velocity there, `THROW_SIDE` of
+//!     its speed aside toward the flank the body was nearer to and `THROW_UP` m/s up (`death_velocity`: the dead body's own velocity
+//!     is what the ragdoll starts with), and its death shoves asked at `RAM_PUSH`.
+//!   - A hit is by the driver when the player drives the hummer (`Hit::by`: **the friendly rule is the game's weapons' x0.7 own-side
+//!     share**, FUN_0004b9c0, for a squad mate or an NPC of the driver's side, none for an enemy or a neutral); a hummer that rolls on
+//!     with nobody in it hits by nobody (no share). The parked body of the ride isn't hit (it rides along beside the hummer).
+//! * *A hummer's hull against a breakable object* (`ram`, each frame before the drive): the hull's box, swept along this frame's move
+//!   (`SWEEP_STEP` apart), against the box of the object's collision (`Arena::breakable_boxes`: the level's objects; the box of its
+//!   model for one the test map's object tool put down, `LateBreakable`, which has no collision). When they meet and the hull is
+//!   closing on the object at `HURT_SPEED` or more, the object takes the ram's damage as a shot's would (`Scenery::ram`, damage
+//!   type NORMAL, by the driver), and when that kills it, it breaks then, before the hummer's own step (`damage` takes its collision
+//!   out at once), so the hummer drives through where it stood and the object's debris and blast play as when it is shot.
+//!   Its own cargo, the other hummers and the turrets (their take-over, AI and wreck are another ticket's) aren't rammed.
+//!   Slower than `HURT_SPEED` the object is a wall: it holds the hummer.
+//! * *The world against the hummer* (`crash`, each frame after the drive): the hardest knock the hummer's body made that frame
+//!   (`Car::bump`: the ball that closed on a face fastest, along the face's normal, a wall, a rock, an unbroken object or the
+//!   ground under the belly; not a tyre's) over `CRASH_SPEED` costs it `CRASH_PER_SPEED` hit points for each m/s past that, as damage
+//!   type NORMAL by nobody, once for `CRASH_GAP` s (a crash is a few bounces). The hummer slows by the collision's own solver
+//!   (play_driving.rs): none of this takes speed off it, so it drives through a broken barrel and a body at its speed.
+//!
+//! **Where it runs.** In the ride's schedule (`VehicleUpdate`, play_vehicles.rs), nothing in `Update`: `ram` after the ride's take-over
+//! and before the drive (so what it breaks no longer holds the hummer that frame), `run_over` and `crash` after the drive and its wheels
+//! and before the view (so the knock is read before the sound hears it, play_vehicle_sound.rs), and the wreck's swap after them
+//! (play_vehicle_wreck.rs: a hummer a crash kills is swapped the same frame). A frame with no hummer driven does nothing here. A body is set
+//! down in `VehicleUpdate`, after the frame's `Update`: its model is drawn where it was for one frame (the same as a ride's exit,
+//! play_vehicles.rs `leave`), and its `prev_xz` goes with it so the next sweep isn't made through the hull.
+//!
+//! **Hooks.** None of its own: a frozen enemy or a friend in the way (`BF_TEST_NPC=<s>,<type>,<enemy|friend>,frozen,x,z`, `--test`), the
+//! hummer put on open ground and driven (`BF_TEST_MOVE_OBJECT`, `BF_TEST_VEHICLE_ENTER`, `BF_TEST_DRIVE`), a barrel or a crate put
+//! down in its path (`BF_TEST_PLACE`), BF_VEHICLE_LOG (a line for each run-in, shove, ram and crash), BF_COMBAT_LOG,
+//! BF_SCENERY_LOG and BF_RAGDOLL_LOG. docs/play/vehicles.md, "Vehicles 5", has the recipes and what each showed.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use super::driving::{self, Car, Driving};
+use super::scenery::Scenery;
+use super::vehicles::{self, VehicleControl, VehicleUpdate, HUMMER};
+use super::*;
+
+/// The closing speed (m/s) under which the hull isn't taken to push a body: the collision's own push (play.rs `collide`, `walls`)
+/// moves what it touches slower than this, a hummer creeping up on a character or a character leaning on a parked one. **Invented**:
+/// a sixth of a walking pace (the squad's walk is about 1.8 m/s).
+const NUDGE_SPEED: f32 = 0.3;
+/// The closing speed (m/s) from which a hummer hurts what it runs into, and breaks a breakable object: slower, a body is pushed aside
+/// unhurt and an object is a wall. **Invented**: a brisk jog, about the speed a hummer pulls away at in its first second.
+const HURT_SPEED: f32 = 3.0;
+/// A run-in's damage at `HURT_SPEED`, and what each m/s above it adds (`RAM_PER_SPEED`): `ram_damage`. **Invented**: so that a ram at the
+/// hummer's top speed (about 15 m/s) is 190, which kills any of the game's characters (the squad's 100 to 160) outright; at 8 m/s it
+/// is 85, a hurt that most survive, which the factors then change.
+const RAM_BASE: f32 = 10.0;
+const RAM_PER_SPEED: f32 = 15.0;
+/// The damage type of a run-in and a crash: NORMAL (`DTYPE` 0, the table of `Damage damage-type`), whose factor is 1 for everyone but
+/// the characters and objects whose type lists another. **Invented**: the game's types are weapons'; none is a vehicle's. NORMAL is the
+/// one the game's only impact-like damage deals, a character's landing from a fall (FUN_0012b740: a NORMAL record with no attacker), as
+/// a crash's here has none either.
+const RAM_DAMAGE_TYPE: i64 = 0;
+/// The factor on a run-in's death shoves (`ragdoll::death_shoves`' weapon push, which a weapon's record carries, FUN_0022c4d0). **Invented**:
+/// a small one, as the throw is the corpse's start velocity (`THROW_SHARE` and the rest) and the shoves would add their own on top of
+/// it. The ragdoll refuses them while its root goes over 10 m/s (the game's rule, `Ragdoll::shove`), which a hit at speed's corpse
+/// does, so they act on the corpse of a slow hit alone; the up-kick that goes with every death's shoves (`UP_KICK`) is the game's.
+const RAM_PUSH: f32 = 0.25;
+/// How fast (m/s) a pushed body slides off the flank it is nearer to while the hull is on it. **Invented**: twice the squad's walk.
+const SHOVE_SPEED: f32 = 3.0;
+/// What the ragdoll of a body the hummer killed is started with (`death_velocity`): `THROW_SHARE` of the hull's velocity at the touch,
+/// `THROW_SIDE` of its level speed toward the flank the body was nearer to (`beside`), and `THROW_UP` m/s up. **Invented**.
+/// The ragdoll's start rule pushes every body of it at 9 x that velocity (play_ragdoll.rs `START_IMPULSE`, the game's FUN_00127290 push
+/// for a moving body) and so sends a limb of about 5 kg off at 1.7 times it: 0.85 gives the body's middle about 1.45 x the hull's
+/// speed, a little over what a mass thirty times its own gives it (an inelastic collision's 1 plus the restitution), because the ragdoll's
+/// own damping (`LINEAR_DAMPING`: a speed lost as e^-0.95 t) slows it where the hull, which keeps its speed, catches it up
+/// within half a second: at 0.7 the corpse of a 14.6 m/s hit ended up on the hummer's hood; at 1.2 it flew 33 m. The side share
+/// sends it clear of the hull's width (the hull's half width and a body's radius, 2.1 m) before the hull is on it, as an off-centre
+/// hit throws a body off to one side, at a share of the speed so that a slow hit isn't thrown sideways harder than ahead. The lift is what a
+/// bumper at that height gives a body's middle (about 0.6 m of rise).
+const THROW_SHARE: f32 = 0.85;
+const THROW_SIDE: f32 = 0.35;
+const THROW_UP: f32 = 2.0;
+/// The room left between the hull's box and a body set down beside or ahead of it (m). **Invented**: a hand's width.
+const GAP: f32 = 0.1;
+/// How long (s) a run-in's body isn't hurt by the same hummer again. **Invented**: the hull stays on a body that survives for a few
+/// frames while it is set clear, and one hurt once is not hurt each of them.
+const HIT_GAP: f32 = 1.0;
+/// The knock (m/s, `Knock::speed`) a hummer's body takes without cost, and what each m/s past it costs in hit points
+/// (`crash_damage`). **Invented**, in the shape of the game's fall (FUN_0012b740: nothing for a drop under 5 m, then more the further):
+/// a hummer driven into a wall at its top speed (15 m/s) loses 60 of its 100, and one that bumps something at a jog (5 m/s: the
+/// garage's partition at 5.08 m/s, #555's check) nothing.
+const CRASH_SPEED: f32 = 5.0;
+const CRASH_PER_SPEED: f32 = 6.0;
+/// How long (s) after a crash is paid for the same hummer's next knocks cost nothing: a crash bounces. **Invented**.
+const CRASH_GAP: f32 = 0.5;
+/// The heights over a character's feet of the balls its body is taken as (each `BODY_RADIUS` across): knee-high to chest-high, which
+/// covers the body's 1.9 m between the feet and the head (0.05 to 1.85) with a ball to spare. **Invented**: the game's character
+/// body is a capsule of its own (the hit-part spheres, play_damage.rs `part_bodies`), which the hull isn't tested against.
+const BALLS: [f32; 3] = [0.45, 0.95, 1.45];
+/// How steep the hull's face a ball meets can be, as the up part of its normal (`Touch::n`), for it to be a side of the hull: a body
+/// on the roof or under the belly is neither run over nor pushed. **Invented**.
+const SIDE_NORMAL: f32 = 0.7;
+/// How far apart (m) the hull's box is tested along its move this frame for a breakable object in its way: under a barrel's width
+/// (0.9 m). The hull is 5.9 m long, so the boxes at the start and the end of a move of up to that meet whatever lies between; the
+/// steps are for a frame longer than that (a hitch).
+const SWEEP_STEP: f32 = 0.4;
+
+/// What a hummer's run-in does to a body (a character or an object) closing at `closing` m/s: `RAM_BASE` from `HURT_SPEED` and
+/// `RAM_PER_SPEED` more for each m/s past it; none under it.
+fn ram_damage(closing: f32) -> f32 {
+    if closing < HURT_SPEED { 0.0 } else { RAM_BASE + RAM_PER_SPEED * (closing - HURT_SPEED) }
+}
+
+/// What a knock of `speed` m/s costs the hummer: `CRASH_PER_SPEED` for each m/s past `CRASH_SPEED`; none under it.
+fn crash_damage(speed: f32) -> f32 {
+    (CRASH_PER_SPEED * (speed - CRASH_SPEED)).max(0.0)
+}
+
+/// A hummer's hull box in the world: where its body is (`Car::place`, `Car::body_box`), for the tests below.
+#[derive(Clone, Copy, Debug)]
+struct Frame {
+    /// the box's middle
+    middle: Vec3,
+    /// the box's three axes (the hummer's own x, y and z in the world: the unit vectors)
+    axes: [Vec3; 3],
+    /// the box's half sizes along them
+    half: Vec3,
+}
+
+/// Where a ball meets the hull (`Frame::touch`): the way out of it (the unit vector from the box toward the ball's middle, the
+/// world's), how far into it the ball is (m) and the box's point that is nearest the ball's middle (the world's).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Touch {
+    n: Vec3,
+    depth: f32,
+    at: Vec3,
+}
+
+impl Frame {
+    /// The box `lo..hi` of a hummer's frame (`Car::body_box`: scaled, from the model's origin) of the hummer placed at `place`
+    /// (`Car::place`: the model's origin and turn).
+    fn of(place: &Transform, (lo, hi): (Vec3, Vec3)) -> Frame {
+        let q = place.rotation;
+        Frame { middle: place.translation + q * ((lo + hi) * 0.5), axes: [q * Vec3::X, q * Vec3::Y, q * Vec3::Z], half: (hi - lo) * 0.5 }
+    }
+
+    /// The same box moved by `by`.
+    fn moved(&self, by: Vec3) -> Frame {
+        Frame { middle: self.middle + by, ..*self }
+    }
+
+    /// A world point in the box's frame (from its middle, along its axes).
+    fn local(&self, p: Vec3) -> Vec3 {
+        let d = p - self.middle;
+        Vec3::new(d.dot(self.axes[0]), d.dot(self.axes[1]), d.dot(self.axes[2]))
+    }
+
+    /// The world's point of a point `l` of the box's frame.
+    fn world(&self, l: Vec3) -> Vec3 {
+        self.middle + self.axes[0] * l.x + self.axes[1] * l.y + self.axes[2] * l.z
+    }
+
+    /// Where the ball of middle `c` and radius `r` meets the box: None if it is clear of it. A ball whose middle is inside the box
+    /// leaves it by the nearer of its two ends and two sides, not its top or bottom (the way out is that face's normal, the depth
+    /// the way to its far side): a body inside a hull has been run over, and is not on its roof (the box is 1.8 m deep, so the top
+    /// and the bottom are nearer than the front to a body's middle).
+    fn touch(&self, c: Vec3, r: f32) -> Option<Touch> {
+        let l = self.local(c);
+        let q = l.clamp(-self.half, self.half);
+        let d = l - q;
+        let dist = d.length();
+        if dist > r {
+            return None;
+        }
+        if dist > 1e-6 {
+            let n = (self.axes[0] * d.x + self.axes[1] * d.y + self.axes[2] * d.z) / dist;
+            return Some(Touch { n, depth: r - dist, at: self.world(q) });
+        }
+        let out = self.half - l.abs();
+        let k = if out.x <= out.z { 0 } else { 2 };
+        let sign = if l[k] >= 0.0 { 1.0 } else { -1.0 };
+        let mut face = l;
+        face[k] = sign * self.half[k];
+        Some(Touch { n: self.axes[k] * sign, depth: out[k] + r, at: self.world(face) })
+    }
+}
+
+/// Where a standing character with its feet at `feet` meets the hull: of its balls (`BALLS`, `BODY_RADIUS`) that touch a side of it
+/// (`SIDE_NORMAL`: a ball on the roof or under the belly doesn't count), the deepest. None if no ball does.
+fn meets(frame: &Frame, feet: Vec3) -> Option<Touch> {
+    BALLS.iter().filter_map(|h| frame.touch(feet + Vec3::Y * *h, BODY_RADIUS)).filter(|t| t.n.y.abs() < SIDE_NORMAL)
+        .max_by(|a, b| a.depth.total_cmp(&b.depth))
+}
+
+/// How fast the hull closes on a body: the hull's velocity at the touch less the body's, along the way out of the hull (`Touch::n`,
+/// from the hull toward the body): positive when the hull moves at the body, and nothing for a scrape along a flank.
+fn closing_speed(hull: Vec3, body: Vec3, n: Vec3) -> f32 {
+    (hull - body).dot(n)
+}
+
+/// Where a body with its feet at `feet`, touched as `t` says, stands when it is put out of the hull along the way out: its depth
+/// (taken along the way's level part, the body being upright) and `GAP` further.
+fn out_along(feet: Vec3, t: &Touch) -> Vec3 {
+    let level = Vec2::new(t.n.x, t.n.z);
+    let share = level.length();
+    if share < 1e-3 {
+        return feet;
+    }
+    let way = level / share;
+    feet + Vec3::new(way.x, 0.0, way.y) * (t.depth / share + GAP)
+}
+
+/// Where the flank the body at `feet` is nearer to (the hull's own right, at its middle line) is, for it: `BODY_RADIUS` and `GAP` off the
+/// hull's side, along the hull where the body is, at the body's height. Also which way along the ground the flank lies from the
+/// body (its level unit vector, outward from the hull).
+fn beside(frame: &Frame, feet: Vec3) -> (Vec3, Vec3) {
+    let l = frame.local(feet);
+    let side = if l.x >= 0.0 { 1.0 } else { -1.0 };
+    let spot = frame.world(Vec3::new(side * (frame.half.x + BODY_RADIUS + GAP), l.y, l.z));
+    let out = Vec3::new(frame.axes[0].x, 0.0, frame.axes[0].z).normalize_or_zero() * side;
+    (Vec3::new(spot.x, feet.y, spot.z), out)
+}
+
+/// Whether the box `f` meets the axis-aligned box `lo..hi` (the world's): the separating axis test on the 15 axes, the world's three, the box's
+/// three and the nine they make in pairs.
+fn obb_meets_aabb(f: &Frame, lo: Vec3, hi: Vec3) -> bool {
+    let c = (lo + hi) * 0.5;
+    let e = (hi - lo) * 0.5;
+    let t = c - f.middle;
+    let world = [Vec3::X, Vec3::Y, Vec3::Z];
+    let mut axes = [Vec3::ZERO; 15];
+    axes[..3].copy_from_slice(&world);
+    axes[3..6].copy_from_slice(&f.axes);
+    for (i, a) in world.iter().enumerate() {
+        for (j, b) in f.axes.iter().enumerate() {
+            axes[6 + i * 3 + j] = a.cross(*b);
+        }
+    }
+    axes.iter().filter(|a| a.length_squared() > 1e-8).all(|a| {
+        let a = a.normalize();
+        let ra = e.x * a.x.abs() + e.y * a.y.abs() + e.z * a.z.abs();
+        let rb = f.half.x * f.axes[0].dot(a).abs() + f.half.y * f.axes[1].dot(a).abs() + f.half.z * f.axes[2].dot(a).abs();
+        t.dot(a).abs() <= ra + rb
+    })
+}
+
+/// Whether the box `f`, moved along `by` (this frame's move) in `SWEEP_STEP` steps, meets the axis-aligned box `lo..hi` at any of them.
+fn swept_meets(f: &Frame, by: Vec3, lo: Vec3, hi: Vec3) -> bool {
+    let steps = ((by.length() / SWEEP_STEP).ceil() as usize).max(1);
+    (0..=steps).any(|k| obb_meets_aabb(&f.moved(by * (k as f32 / steps as f32)), lo, hi))
+}
+
+/// The axis-aligned box round the box `lo..hi` (an object's own frame) placed at `place`.
+fn world_box(place: &Transform, lo: Vec3, hi: Vec3) -> (Vec3, Vec3) {
+    (0..8).map(|i| place.transform_point(Vec3::new(if i & 1 == 0 { lo.x } else { hi.x }, if i & 2 == 0 { lo.y } else { hi.y },
+                                                   if i & 4 == 0 { lo.z } else { hi.z })))
+        .fold((Vec3::splat(f32::MAX), Vec3::splat(f32::MIN)), |(a, b), p| (a.min(p), b.max(p)))
+}
+
+/// What the impact systems keep between frames (`ram`, `run_over`, `crash`): the breakable objects' boxes, and who was hit or charged
+/// when. Made empty; dropped by `ram` when no hummer is driven (a map's end).
+#[derive(Resource, Default)]
+pub(super) struct Impacts {
+    /// the arena the boxes are of (held, so a new map's arena can't be taken for it by an address that was reused) and its breakable
+    /// objects' boxes (`Arena::breakable_boxes`), taken at the first frame a hummer is driven in it, and again when the arena is
+    /// replaced by a copy (a wreck's collision put in, `Arena::place`)
+    boxes: Option<(Arc<world::Arena>, HashMap<usize, (Vec3, Vec3)>)>,
+    /// the bodies a hummer hurt lately: (the hummer's level object, who, the sim time), for `HIT_GAP`
+    hit: Vec<(u32, Who, f32)>,
+    /// the hummers charged for a knock lately: (the hummer's level object, the sim time), for `CRASH_GAP`
+    crashed: Vec<(u32, f32)>,
+}
+
+/// The impact systems, in the ride's schedule (see the module notes): nothing in `Update`, so no other schedule's order moves.
+pub fn plugin(app: &mut App) {
+    app.init_resource::<Impacts>()
+        .add_systems(VehicleUpdate, ram.after(vehicles::control).before(driving::drive).run_if(in_state(AppState::Playing)))
+        .add_systems(VehicleUpdate, (run_over, crash).chain().after(driving::pose_wheels).before(super::vehicle_camera::place_view)
+            .run_if(in_state(AppState::Playing)));
+}
+
+/// The breakable objects the hummers' hulls run into, before the drive moves them (see the module notes): for each hummer moving, each
+/// intact breakable object with a debris list (`Scenery::rammable`: not a turret) other than a hummer and the hummer's own cargo, whose
+/// box (the arena's, or the model's for a late one) the hull's box meets along this frame's move, and the hummer closes on at
+/// `HURT_SPEED` or more (its velocity at the hull's point nearest the object's middle, along the line to it), takes `ram_damage` of type
+/// NORMAL as a shot's damage message, by the player when the player drives the hummer, pushed at the point struck along the hummer's
+/// way. One it kills breaks at once (`Scenery::ram`). BF_VEHICLE_LOG logs each.
+fn ram(mut impacts: ResMut<Impacts>, driving: Res<Driving>, ctl: Res<VehicleControl>, time: Res<Time>, player: Res<Player>, game: Res<GameData>,
+       mut scenery: ResMut<Scenery>) {
+    if driving.cars().is_empty() {
+        impacts.boxes = None;
+        return;
+    }
+    let dt = frame_dt(&time);
+    let cars: Vec<&Car> = driving.cars().iter().filter(|c| !c.asleep).collect();
+    if dt <= 0.0 || cars.is_empty() {
+        return;
+    }
+    let Some(arena) = world::arena() else { return };
+    let current = impacts.boxes.as_ref().is_some_and(|(a, _)| Arc::ptr_eq(a, &arena));
+    if !current {
+        impacts.boxes = Some((arena.clone(), arena.breakable_boxes()));
+    }
+    let Some((_, boxes)) = impacts.boxes.as_ref() else { return };
+    let (now, log) = (player.sim_time, std::env::var("BF_VEHICLE_LOG").is_ok());
+    for car in cars {
+        let frame = Frame::of(&car.place(), car.body_box());
+        let by = ctl.riding().filter(|v| v.object as u32 == car.object).map(|_| player.who());
+        // (its own cargo, which its body doesn't meet either, and itself)
+        let own: Vec<usize> = car.skipped().iter().filter_map(|&o| arena.breakable(o as usize)).collect();
+        let go = car.velocity();
+        let moved = go * dt;
+        let rammable: Vec<_> = scenery.rammable().filter(|r| r.kind != HUMMER && !own.contains(&r.index)).collect();
+        for r in rammable {
+            let found = match r.bounds {
+                Some((lo, hi)) => Some(world_box(&r.place, lo, hi)),
+                None => boxes.get(&r.index).copied(),
+            };
+            let Some((lo, hi)) = found else { continue };
+            if !swept_meets(&frame, moved, lo, hi) {
+                continue;
+            }
+            let middle = (lo + hi) * 0.5;
+            let near = frame.world(frame.local(middle).clamp(-frame.half, frame.half));
+            let way = (middle - near).normalize_or_zero();
+            let closing = car.velocity_at(near).dot(if way == Vec3::ZERO { go.normalize_or_zero() } else { way });
+            if closing < HURT_SPEED {
+                continue;
+            }
+            let amount = ram_damage(closing);
+            if log {
+                println!("t {now:.2}: {} runs into breakable {} (h_{:08x}) at {closing:.2} m/s: {amount:.1} NORMAL at {near:.2}{}", vehicles::name_of(car.name), r.index, r.kind,
+                         by.map_or(String::new(), |w| format!(", the player's ({})", who_name(w, &game.0))));
+            }
+            scenery.ram(&game.0, r.index, amount, RAM_DAMAGE_TYPE, near, go.normalize_or_zero(), by, now);
+        }
+    }
+}
+
+/// The characters the hummers' hulls run into, after the drive has moved them (see the module notes). For each hummer moving and each character
+/// of the world, alive and present, but not the body parked in the ride: where the character's balls meet the hull's box (`meets`), the
+/// closing speed there (`closing_speed`: the hull's velocity at the touch less the character's own `last_velocity`) says what happens:
+/// nothing under `NUDGE_SPEED`; the body put out of the hull and slid aside, unhurt, under `HURT_SPEED` (and for `HIT_GAP` s after a
+/// hit that left it alive); and from `HURT_SPEED` the hit, once for `HIT_GAP` s: `ram_damage` of type NORMAL through `Hit` (by the
+/// driver's body when the player drives it: the own side's x0.7), `hurt`, then a survivor set down beside the hull (`beside`) and the
+/// dead thrown (`out_along`, the start velocity of the ragdoll, `death_shoves`). A body is set only where `Arena::clear` says it
+/// stands; a spot with none leaves it where it is (the collision's own push has it). Its `prev_xz` goes with it. BF_VEHICLE_LOG logs each.
+#[allow(clippy::too_many_arguments)]
+fn run_over(mut impacts: ResMut<Impacts>, driving: Res<Driving>, ctl: Res<VehicleControl>, time: Res<Time>, mut player: ResMut<Player>,
+            mut squad: ResMut<Squad>, game: Res<GameData>, difficulty: Res<super::damage::Difficulty>) {
+    let dt = frame_dt(&time);
+    let cars: Vec<&Car> = driving.cars().iter().filter(|c| !c.asleep).collect();
+    if dt <= 0.0 || cars.is_empty() || script::in_cutscene() {
+        return;
+    }
+    let Some(arena) = world::arena() else { return };
+    let (now, log) = (player.sim_time, std::env::var("BF_VEHICLE_LOG").is_ok());
+    impacts.hit.retain(|h| now >= h.2 && now - h.2 < HIT_GAP);
+    for car in cars {
+        let frame = Frame::of(&car.place(), car.body_box());
+        let name = vehicles::name_of(car.name);
+        // (who drives it: the player's body, when the player's ride is in it)
+        let driver = ctl.riding().filter(|v| v.object as u32 == car.object).map(|_| (player.who(), player.team));
+        for m in std::iter::once(&mut *player).chain(squad.0.iter_mut()) {
+            if m.dead || m.absent || vehicles::parks(m) {
+                continue;
+            }
+            let feet = Vec3::new(m.position.x, m.position.y + GROUND + m.height, m.position.z);
+            let Some(t) = meets(&frame, feet) else { continue };
+            let hull = car.velocity_at(t.at);
+            let speed = closing_speed(hull, m.last_velocity, t.n);
+            if speed < NUDGE_SPEED {
+                continue;
+            }
+            let who = m.who();
+            let victim = who_name(who, &game.0);
+            let fresh = !impacts.hit.iter().any(|h| h.0 == car.object && h.1 == who);
+            if speed < HURT_SPEED || !fresh {
+                // pushed aside, unhurt: out of the hull, then slid off the flank it is nearer to
+                let (_, outward) = beside(&frame, feet);
+                let to = out_along(feet, &t) + outward * (SHOVE_SPEED * dt);
+                let pushed = set_feet(&arena, m, to) || set_feet(&arena, m, out_along(feet, &t));
+                if log {
+                    println!("t {now:.2}: {name} pushes {victim} aside at {speed:.2} m/s: {}{}", if pushed { format!("to {to:.2}") } else { "no clear spot: left".to_string() },
+                             if speed < HURT_SPEED { "" } else { " (hurt a moment ago)" });
+                }
+                continue;
+            }
+            // the hit
+            let amount_in = ram_damage(speed);
+            let mut hit = super::damage::Hit::new(amount_in, "run over by a hummer", RAM_DAMAGE_TYPE);
+            if let Some((by, team)) = driver {
+                hit = hit.by(by, team, m);
+            }
+            let amount = hit.land(m, &game.0, &difficulty, now);
+            let (before, cause) = (m.health, chatter::Cause::hit(&hit));
+            let (_, outward) = beside(&frame, feet);
+            let launch = hull * THROW_SHARE + outward * (Vec2::new(hull.x, hull.z).length() * THROW_SIDE) + Vec3::Y * THROW_UP;
+            hurt(m, &game.0, amount, cause, launch, t.at, -1);
+            impacts.hit.push((car.object, who, now));
+            let (flank, _) = beside(&frame, feet);
+            let ahead = out_along(feet, &t);
+            let mut spots = if m.dead { [ahead, flank] } else { [flank, ahead] }.into_iter();
+            let placed = spots.find(|&s| set_feet(&arena, m, s));
+            if m.dead {
+                // (the ragdoll starts with the dead body's own velocity, `death_velocity`, where it has been put)
+                m.last_velocity = launch;
+                m.air_velocity = Vec3::new(launch.x, 0.0, launch.z);
+                m.vy = launch.y;
+                ragdoll::death_shoves(m, ragdoll::Target::None, t.at, hull.normalize_or_zero(), amount, RAM_DAMAGE_TYPE, RAM_PUSH);
+            }
+            if log {
+                println!("t {now:.2}: {name} runs into {victim} at {speed:.2} m/s (the hull's {:.2} m/s at {:.2}): {amount_in:.1} NORMAL, {amount:.1} after every factor, health {before:.1} -> {:.1} of {:.1}; {}",
+                         hull.length(), t.at, m.health, m.max_health,
+                         match (m.dead, placed) {
+                             (true, Some(p)) => format!("dead: set down at {p:.2}, thrown at {launch:.2}"),
+                             (true, None) => format!("dead: no clear spot to set it down, thrown at {launch:.2} from where it is"),
+                             (false, Some(p)) => format!("set down beside the hull at {p:.2}"),
+                             (false, None) => "no clear spot to set it down: left".to_string(),
+                         });
+            }
+        }
+    }
+}
+
+/// Puts the character `m` with its feet at `to` (level: its feet's height is the floor's there if the floor is within a step of where
+/// they were, else they stay as high as they were), if a body stands there (`Arena::clear`): its position, and its `prev_xz` so the
+/// next move isn't swept from where it was through the hull. False, and nothing changed, if the spot isn't clear.
+fn set_feet(arena: &world::Arena, m: &mut Player, to: Vec3) -> bool {
+    let from = m.position.y + GROUND + m.height;
+    let floor = if m.action.airborne() { None } else {
+        arena.floor_below(to.x, to.z, from + STEP_UP, world::Mover::of(m.controlled).body()).map(|f| f.0).filter(|g| from - g <= STEP_UP)
+    };
+    let feet = floor.unwrap_or(from);
+    if !arena.clear(Vec2::new(to.x, to.z), BODY_RADIUS, feet, feet + BODY_HEIGHT, STEP_UP, world::Mover::of(m.controlled)) {
+        return false;
+    }
+    if let Some(g) = floor {
+        m.position.y = g - GROUND;
+        m.height = 0.0;
+    }
+    m.position.x = to.x;
+    m.position.z = to.z;
+    m.prev_xz = Vec2::new(to.x, to.z);
+    true
+}
+
+/// What the world does to the hummers, after the drive has moved them (see the module notes): the hardest knock each one's body made in
+/// the frame (`Driving::bumps`: taken, so one is read once) over `CRASH_SPEED` costs the hummer `crash_damage` of type NORMAL, by
+/// nobody, through its own record (`Scenery::ram`: its factors, and its death and wreck, play_vehicle_wreck.rs, as any other
+/// damage's), unless it was charged within `CRASH_GAP` s. A hummer already dead, broken or gone takes none. BF_VEHICLE_LOG logs each.
+pub(super) fn crash(mut impacts: ResMut<Impacts>, mut driving: ResMut<Driving>, game: Res<GameData>, player: Res<Player>, mut scenery: ResMut<Scenery>) {
+    let bumps = driving.bumps();
+    if bumps.is_empty() {
+        return;
+    }
+    let Some(arena) = world::arena() else { return };
+    let (now, log) = (player.sim_time, std::env::var("BF_VEHICLE_LOG").is_ok());
+    impacts.crashed.retain(|c| now >= c.1 && now - c.1 < CRASH_GAP);
+    for (object, knock) in bumps {
+        if knock.speed <= CRASH_SPEED || impacts.crashed.iter().any(|c| c.0 == object) {
+            continue;
+        }
+        let Some(b) = arena.breakable(object as usize).filter(|&b| !arena.is_dead(b) && !arena.is_broken(b) && !arena.is_gone(b)) else { continue };
+        let cost = crash_damage(knock.speed);
+        let before = scenery.hit_points(b).unwrap_or(0.0);
+        scenery.ram(&game.0, b, cost, RAM_DAMAGE_TYPE, knock.at, Vec3::ZERO, None, now);
+        impacts.crashed.push((object, now));
+        if log {
+            println!("t {now:.2}: object {object} (a hummer) is knocked at {:.2} m/s at {:.2} (material {}): {cost:.1} NORMAL, hit points {before:.1} -> {:.1}", knock.speed, knock.at,
+                     knock.material, scenery.hit_points(b).unwrap_or(0.0).max(0.0));
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A hummer's hull as sdm_e10's (x -1.72..1.73, y 0.45..2.27, z -2.88..2.97), standing where it is put, facing -z.
+    fn hull(at: Vec3, yaw: f32) -> Frame {
+        Frame::of(&Transform { translation: at, rotation: Quat::from_rotation_y(yaw), scale: Vec3::ONE }, (Vec3::new(-1.72, 0.45, -2.88), Vec3::new(1.73, 2.27, 2.97)))
+    }
+
+    /// #557: the run-in's damage starts at `HURT_SPEED` with `RAM_BASE` and grows `RAM_PER_SPEED` a m/s; the crash's is nothing up to
+    /// `CRASH_SPEED` and `CRASH_PER_SPEED` a m/s past it.
+    #[test]
+    fn the_damage_grows_with_the_speed() {
+        assert_eq!(ram_damage(0.0), 0.0);
+        assert_eq!(ram_damage(HURT_SPEED - 0.01), 0.0);
+        assert_eq!(ram_damage(HURT_SPEED), RAM_BASE);
+        assert!((ram_damage(15.0) - (RAM_BASE + RAM_PER_SPEED * 12.0)).abs() < 1e-4);
+        assert!(ram_damage(8.0) < ram_damage(9.0));
+        assert_eq!(crash_damage(CRASH_SPEED), 0.0);
+        assert_eq!(crash_damage(1.0), 0.0);
+        assert!((crash_damage(15.0) - 60.0).abs() < 1e-4);
+    }
+
+    /// #557: a ball outside the box is clear of it past its radius, touches a face by how far it is in (the way out the face's
+    /// normal), and one whose middle is inside leaves by the nearest face.
+    #[test]
+    fn a_ball_meets_the_box_by_its_nearest_face() {
+        let f = Frame { middle: Vec3::ZERO, axes: [Vec3::X, Vec3::Y, Vec3::Z], half: Vec3::new(1.0, 1.0, 2.0) };
+        assert!(f.touch(Vec3::new(0.0, 0.0, 3.0), 0.5).is_none());
+        let t = f.touch(Vec3::new(0.0, 0.0, 2.3), 0.5).unwrap();
+        assert!((t.n - Vec3::Z).length() < 1e-5 && (t.depth - 0.2).abs() < 1e-5 && (t.at - Vec3::new(0.0, 0.0, 2.0)).length() < 1e-5, "{t:?}");
+        // (past a corner: the way out is from the corner, not a face's)
+        let t = f.touch(Vec3::new(1.2, 0.0, 2.2), 0.5).unwrap();
+        assert!((t.n - Vec3::new(0.2, 0.0, 0.2).normalize()).length() < 1e-5 && (t.depth - (0.5 - 0.2 * 2f32.sqrt())).abs() < 1e-5, "{t:?}");
+        // (inside: by the nearest face, the way to its far side)
+        let t = f.touch(Vec3::new(0.2, 0.0, 1.9), 0.4).unwrap();
+        assert!((t.n - Vec3::Z).length() < 1e-5 && (t.depth - 0.5).abs() < 1e-5 && (t.at - Vec3::new(0.2, 0.0, 2.0)).length() < 1e-5, "{t:?}");
+        let t = f.touch(Vec3::new(-0.9, 0.0, 0.0), 0.4).unwrap();
+        assert!((t.n + Vec3::X).length() < 1e-5, "{t:?}");
+    }
+
+    /// #557: the box turns with the hummer: a hummer turned a quarter (its front, -z, to -x) is touched at its nose by a ball at -x.
+    #[test]
+    fn the_box_turns_with_the_hummer() {
+        let f = hull(Vec3::new(10.0, 0.0, 5.0), std::f32::consts::FRAC_PI_2);
+        // (yaw 90 degrees takes -z to -x: the front is toward -x, 2.88 m from the middle of the box's z span)
+        let nose = f.world(Vec3::new(0.0, 0.0, -f.half.z));
+        assert!((nose.x - (10.0 - 2.88 - 0.045)).abs() < 0.1 && (nose.z - 5.0).abs() < 0.1, "{nose:?}");
+        let t = f.touch(nose + Vec3::new(-0.3, 0.0, 0.0), 0.4).unwrap();
+        assert!((t.n - Vec3::NEG_X).length() < 1e-4, "{t:?}");
+    }
+
+    /// #557: a character is run over where its balls meet a side of the hull: ahead of the bumper, deep in the front's way out; not
+    /// on the roof, under it, or beside the hull out of its radius.
+    #[test]
+    fn a_character_is_met_at_the_hulls_sides() {
+        let f = hull(Vec3::ZERO, 0.0);
+        // (the front is -z: the hull's span is z -2.88..2.97)
+        let t = meets(&f, Vec3::new(0.0, 0.0, -3.1)).unwrap();
+        assert!((t.n - Vec3::NEG_Z).length() < 1e-4 && t.depth > 0.0, "{t:?}");
+        // (the hull has moved over it: the middle of a ball inside, out by the front)
+        let t = meets(&f, Vec3::new(0.0, 0.0, -2.0)).unwrap();
+        assert!((t.n - Vec3::NEG_Z).length() < 1e-4 && t.depth > 0.4, "{t:?}");
+        assert!(meets(&f, Vec3::new(0.0, 2.27, 0.0)).is_none(), "on the roof");
+        assert!(meets(&f, Vec3::new(0.0, 0.0, -3.5)).is_none(), "clear ahead");
+        assert!(meets(&f, Vec3::new(2.3, 0.0, 0.0)).is_none(), "clear beside");
+        let t = meets(&f, Vec3::new(2.0, 0.0, 0.5)).unwrap();
+        assert!((t.n - Vec3::X).length() < 1e-4, "{t:?}");
+    }
+
+    /// #557: the hull closes on a body ahead of it at its own speed, on one it passes along its flank at nothing, and on one
+    /// walking away from it by what is left.
+    #[test]
+    fn the_hull_closes_on_a_body_along_the_way_out() {
+        let ahead = Vec3::NEG_Z;
+        let go = Vec3::new(0.0, 0.0, -8.0);
+        assert!((closing_speed(go, Vec3::ZERO, ahead) - 8.0).abs() < 1e-5);
+        assert!(closing_speed(go, Vec3::ZERO, Vec3::X).abs() < 1e-5);
+        assert!((closing_speed(go, Vec3::new(0.0, 0.0, -2.0), ahead) - 6.0).abs() < 1e-5);
+        assert!(closing_speed(go, Vec3::new(0.0, 0.0, -9.0), ahead) < 0.0);
+    }
+
+    /// #557: a body is put out of the hull along the way out by its depth and `GAP` (the level part of it), and beside it on the
+    /// flank it is nearer to, `BODY_RADIUS` and `GAP` off the side, along the hull where it stands.
+    #[test]
+    fn a_body_is_set_down_clear_of_the_hull() {
+        let f = hull(Vec3::ZERO, 0.0);
+        let feet = Vec3::new(0.4, 0.0, -2.0);
+        let t = meets(&f, feet).unwrap();
+        let out = out_along(feet, &t);
+        // (the depth of the deepest ball past the front face's plane, z -2.88, and the gap)
+        assert!((out.z - (-2.88 - BODY_RADIUS - GAP)).abs() < 1e-3 && (out.x - 0.4).abs() < 1e-5 && out.y == 0.0, "{out:?}");
+        assert!(meets(&f, out).is_none());
+        let (side, outward) = beside(&f, Vec3::new(0.4, 0.0, -2.0));
+        assert!((side.x - (1.73 + BODY_RADIUS + GAP)).abs() < 1e-3 && (side.z + 2.0).abs() < 1e-5 && (outward - Vec3::X).length() < 1e-5, "{side:?}");
+        assert!(meets(&f, side).is_none());
+        let (side, outward) = beside(&f, Vec3::new(-0.4, 0.0, 1.0));
+        assert!(side.x < -1.7 - BODY_RADIUS && (outward + Vec3::X).length() < 1e-5, "{side:?}");
+        // (turned: the flank is the hummer's own side)
+        let g = hull(Vec3::ZERO, std::f32::consts::FRAC_PI_2);
+        let (side, outward) = beside(&g, Vec3::new(0.0, 0.0, 0.4));
+        assert!(side.z > 1.7 && (outward - Vec3::Z).length() < 1e-4 || side.z < -1.7 && (outward + Vec3::Z).length() < 1e-4, "{side:?} {outward:?}");
+    }
+
+    /// #557: the separating axis test finds a box's overlap with the world's, including past the corners of the turned box's own
+    /// bounds: a box turned 45 degrees long along the diagonal meets a box on the diagonal and not one in the corner of its bounds.
+    #[test]
+    fn a_turned_box_meets_a_world_box_by_its_own_shape() {
+        let f = Frame { middle: Vec3::ZERO, axes: [Quat::from_rotation_y(0.785_398_2) * Vec3::X, Vec3::Y, Quat::from_rotation_y(0.785_398_2) * Vec3::Z],
+                        half: Vec3::new(0.5, 0.5, 3.0) };
+        // (its long axis, z, turned 45 degrees about y, is along (1, 0, 1))
+        let on = Vec3::new(2.3, 0.0, 2.3);
+        let off = Vec3::new(2.3, 0.0, -2.3);
+        let bx = |c: Vec3| (c - Vec3::splat(0.3), c + Vec3::splat(0.3));
+        assert!(obb_meets_aabb(&f, bx(on).0, bx(on).1));
+        assert!(!obb_meets_aabb(&f, bx(off).0, bx(off).1));
+        assert!(obb_meets_aabb(&f, bx(Vec3::ZERO).0, bx(Vec3::ZERO).1));
+        assert!(!obb_meets_aabb(&f, bx(Vec3::new(0.0, 2.0, 0.0)).0, bx(Vec3::new(0.0, 2.0, 0.0)).1));
+    }
+
+    /// #557: the box swept along the hummer's move meets a barrel that the box at the start of the move is short of: at the end of a
+    /// 1.5 m move the barrel is under the hull's front, where it wasn't a frame before (its front 0.17 m short of it); a move of a tenth of
+    /// that is still short.
+    #[test]
+    fn a_hull_meets_a_barrel_along_its_move() {
+        let f = hull(Vec3::new(0.0, 0.0, 10.0), 0.0);
+        // (a barrel 0.9 m wide at z 6.05 to 6.95, the hull's front at z 7.12 now and 5.62 after a move of 1.5 m)
+        let (lo, hi) = (Vec3::new(-0.45, 0.0, 6.05), Vec3::new(0.45, 0.9, 6.95));
+        let by = Vec3::new(0.0, 0.0, -1.5);
+        assert!(!obb_meets_aabb(&f, lo, hi), "not yet");
+        assert!(obb_meets_aabb(&f.moved(by), lo, hi), "at the end of the move");
+        assert!(swept_meets(&f, by, lo, hi));
+        assert!(!swept_meets(&f, Vec3::new(0.0, 0.0, -0.1), lo, hi));
+        // (a move past the barrel's far side: its sides too, a barrel to the side of the path is not met)
+        assert!(!swept_meets(&f, by, Vec3::new(3.0, 0.0, 6.05), Vec3::new(3.9, 0.9, 6.95)));
+    }
+
+    /// #557: an object's box turned and scaled by its placement: the box round the eight corners.
+    #[test]
+    fn an_objects_box_is_placed() {
+        let place = Transform { translation: Vec3::new(1.0, 2.0, 3.0), rotation: Quat::from_rotation_y(std::f32::consts::FRAC_PI_2), scale: Vec3::splat(2.0) };
+        let (lo, hi) = world_box(&place, Vec3::new(-1.0, 0.0, -0.5), Vec3::new(1.0, 1.0, 0.5));
+        // (scaled to x -2..2, y 0..2, z -1..1, turned a quarter: x -1..1, z -2..2, then moved)
+        assert!((lo - Vec3::new(0.0, 2.0, 1.0)).length() < 1e-4 && (hi - Vec3::new(2.0, 4.0, 5.0)).length() < 1e-4, "{lo:?} {hi:?}");
+    }
+}

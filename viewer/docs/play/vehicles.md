@@ -420,10 +420,12 @@ left at 1.85 m/s.
 
 **What it meets.** The body stops at whatever a character meets (walls, rocks, the level's blockers, placed
 objects) but its own collision. Crates and barrels are type-2 objects as the hummer is, static in the game: it
-stops at them as at a wall (the ticket's "stops or pushes per a chosen rule": it stops; breaking them is Vehicles
-5's). Characters are not stopped or hit (Vehicles 5): the hummer's own collision moves with it (`Arena::movable`,
+stops at them as at a wall (the ticket's "stops or pushes per a chosen rule": it stops), unless it is fast enough to
+break them first (Vehicles 5, [below](#vehicles-5-impacts-557): from 3 m/s a breakable object it runs into is hit before
+the hummer's move). Characters are not stopped by it: the hummer's own collision moves with it (`Arena::movable`,
 made at its first drive, and `Arena::move_object` each frame it moves), so a character in its way is pushed out of
-it as #553's sliding hummer pushes one ([maps/moving-objects.md](../maps/moving-objects.md)). A destroyed, broken or
+it as #553's sliding hummer pushes one ([maps/moving-objects.md](../maps/moving-objects.md)), and from 3 m/s it hurts
+them (Vehicles 5). A destroyed, broken or
 removed hummer is driven no more and stays where it is (a destroyed one is swapped for its wreck, Vehicles 7, [below](#vehicles-7-a-hummers-damage-and-death-559)).
 
 **Cargo** (`Car::board`, `Arena::objects_within`). Three hummers have something in the bed: sdm_m03's `fv_hummer_0` a
@@ -656,7 +658,7 @@ The second round (the review's and the tester's findings) on its own build, the 
 * **Guessed**: every number in the table (invented), and the model itself (a box's inertia, a box of balls for the
   body: the bonnet's slope and the bumpers aren't followed); that crates and barrels stop it; that what stands in the
   bed rides in it (cargo) and that the body rides along beside the hummer.
-* **Not done**: hitting characters and breaking what it hits (Vehicles 5), the AI (6), damage and the wreck (7, done: #559, [below](#vehicles-7-a-hummers-damage-and-death-559)), the
+* **Not done**: hitting characters and breaking what it hits (Vehicles 5, done: #557, [below](#vehicles-5-impacts-557)), the AI (6), damage and the wreck (7, done: #559, [below](#vehicles-7-a-hummers-damage-and-death-559)), the
   camera (4: the view only turns with it), the chopper (#562: its engine is the loop the hummer's now plays, [below](#vehicles-sound-the-hummers-engine-skids-knocks-and-doors-639)); the ground's material doesn't change
   the grip (the hummer's sounds are #639's, below); a liquid (sdm_e10's pond) is nothing to it (not tried); a driven hummer doesn't open what opens for a character
   (the body rides along but doesn't walk; not tried since), so sdm_e10's garage door has to be opened by someone walking
@@ -1676,3 +1678,194 @@ the final build's logs.
   without it) a `Vehicle` has no wreck reach, so the exit and the nudge clear the hull only. The hummer's sound (#639) is on main now:
   its engine stops with the ride, as at any other end of one. A hummer's blast sets off what stands in its 8 m, as a barrel's does, so
   a squad member beside a hummer when it dies is hurt by it: wanted for a vehicle, but a design call for the product owner.
+
+### Vehicles 5: impacts (#557)
+
+**None of this is the game's: it is the demo's own, on top of the game's own damage path.** The game's hummer is a plain
+object that nothing in it ever moves into anything (below), so what a moving hummer does to a character, a breakable
+object or a wall is invented here; every number says so. What is the game's is the path a hit goes down once it is made, and
+that is where every hit goes, so armour, damage factors, the own-side share, the hurt and death lines, the ragdoll and a
+barrel's debris and blast work as for a shot.
+
+`src/bin/play_vehicle_impacts.rs` is all of it (`plugin`: `ram` before the drive, `run_over` and `crash` after it, in the
+ride's schedule `VehicleUpdate`). It reaches the rest through small edits: `play_driving.rs` (a `Car` keeps the strongest
+knock of the frame, `Car::bump`, and says its velocity, its hull box and its cargo: `velocity`, `velocity_at`, `body_box`,
+`skipped`; `Driving::cars` and `bumps`), `play_scenery.rs` (`Scenery::rammable` lists the intact breakable objects a body can
+break and `Scenery::ram` is the damage message of a shot or a blast for one), `arena.rs` (`Arena::breakable_boxes`: the box of
+each breakable object's own collision), `play_vehicle_wreck.rs` (its two systems run after `crash`, so a hummer a crash kills is
+swapped the same frame, in an order that is fixed, #240) and `play.rs` (the module and its plugin). Read from default.xbe (rows in
+the [code map](../code-map/README.md): damage-and-combat.md's `FUN_002232d0`, `FUN_00156e50`, `FUN_00157260`, `FUN_0015af20`,
+`FUN_00156300`, `0x125600`, `FUN_0021ade0`, `FUN_0022c4d0` and `FUN_0004b9c0`, and characters-and-motion.md's `FUN_00115f90`,
+`FUN_00125f40`, `FUN_00127290` and `FUN_0012b740`) and from `todo/vehicles-research/leads.md` (section 4: "Impacts" is a
+verdict for the demo to make). No footage was recorded: there is nothing of it in the game to film.
+
+#### What the real game does
+
+Nothing of this. The hummer (`fv_hummer`, h_f624d98a) is a type-2 game object with 100 hit points and the factors Vehicles 7's
+section lists (EXPLOSION x10, SONIC x5, BLADED x0.25, BIOREACTIVE, GAS and PSYCHIC 0, the rest 1); it is placed still and no
+code moves it. No function in default.xbe is known that turns the speed of a moving object into a damage message (the research
+leads, section 4, give impacts as the demo's to decide), so a character takes no damage from a thing that moves into it. The one
+impact-like damage it has is a character's landing
+(`FUN_0012b740`): a drop of over 5 m deals 100 x ((drop - 5) / 25)^2 of DTYPE_NORMAL, with no attacker. The path the demo's hits
+join is the game's: a character's damage handler (0x125600) and `FUN_002232d0` scale the amount by the type's factor, the hit
+points fall, and at 0 `FUN_00115f90` starts the death (its lines, `FUN_00125f40`; its shoves; the ragdoll's start,
+`FUN_00127290`); a game object's death (`FUN_00156e50`, `FUN_00157260`) starts its break's countdown and debris
+(`FUN_0015af20`, `FUN_00156300`) and the damage areas the debris list names (`FUN_0021ade0`: a blast hurts what is in its
+range, the hummer by its factors, x10 for an explosion). The own-side x0.7 share is a weapon record's (`FUN_0022c4d0`,
+`FUN_0004b9c0`: both characters on a squad's side): the game only applies it to a weapon's hit.
+
+#### What is the demo's own
+
+All of this is invented (the constants' docs in the module say so one by one): what each speed does, the damage, where a body
+ends up and how it is thrown. The speed that counts is how fast the hull closes on what it meets: the hull's velocity at the
+touch (`Car::velocity_at`: its speed and its turn) less the body's own, along the way out of the hull, so a scrape along a flank
+closes at nothing.
+
+| What the hull meets | Closing speed | What happens |
+|---|---|---|
+| a character (its three balls, knee to chest, against the hull's box) | under 0.3 m/s (`NUDGE_SPEED`) | nothing: the collision's own push |
+| the same | 0.3 to 3 m/s (`HURT_SPEED`) | **pushed aside, unhurt**: set out of the hull and slid off the flank it is nearer to at 3 m/s (`SHOVE_SPEED`), each frame it is touched |
+| the same | 3 m/s and over | **hurt**: `10 + 15 x (speed - 3)` of NORMAL (`ram_damage`: 10 at 3 m/s, 85 at 8, 105 at 9.33, 190 at 15), through the game's hit path, once a second for a body (`HIT_GAP`); a survivor is set down beside the hull on the flank it was nearer to (no knock-down: #471), a body it kills is **thrown forward** (below) |
+| a breakable object (a crate, a barrel, a rack) | 3 m/s and over | takes the same amount of NORMAL as a shot's damage message would (`Scenery::ram`) before the hummer's own move, so what that kills breaks then, its debris and blast as when it is shot (#85), and the hummer drives through where it stood; the blast hurts the hummer by its factors |
+| the same | under 3 m/s | a wall if it has collision (the level's own objects: it holds the hummer), nothing if it has none (an object the test map's tool put down: the hummer rolls through it, as a character walks through it) |
+| a wall, a rock, an unbroken object, the ground (`Car::bump`: the hardest knock the hull's balls made in the frame, along the face's normal; never a tyre's) | over 5 m/s (`CRASH_SPEED`) | costs the hummer `6 x (speed - 5)` hit points of NORMAL by nobody (`CRASH_PER_SPEED`: 60 at 15 m/s), once for half a second (`CRASH_GAP`: a crash is a few bounces), through its own record: its factors, and its death and wreck (#559) |
+
+* **Who it is by.** A hit is by the player when the player drives the hummer (`Hit::by`): a squad mate or an NPC on the driver's
+  side takes the weapons' **x0.7 own-side share** (a friendly rule chosen here), an enemy or a neutral takes the whole; a hummer
+  that rolls on with nobody in it hits by nobody (no share, no kill credit). The body parked in the ride is never hit.
+* **The throw of a body the hit kills.** It is set down just clear of the hull along the way out (`out_along`), and its ragdoll
+  starts with a velocity of `0.85` (`THROW_SHARE`) of the hull's at the touch, `0.35` (`THROW_SIDE`) of its level speed toward the
+  flank the body was nearer to and 2 m/s up (`THROW_UP`), then the death's own shoves at a quarter of a weapon's push
+  (`RAM_PUSH`; the ragdoll refuses them while its root goes over 10 m/s, so a hit at speed adds none and a slow one's act). The
+  numbers are tuned from runs, not measured: the ragdoll starts every body at 9 x the velocity it is given (`START_IMPULSE`,
+  `FUN_00127290`), so a share of 1.2 sent a corpse 33 m and 0.7 left it on the hummer's hood (its damping, `LINEAR_DAMPING`, slows it
+  where a hull holding its speed catches it up inside half a second).
+* **Left as it was**: the hummer isn't slowed by a hit, a ram or a crash beyond what its own collision solver does (it drives
+  through a broken barrel and a body at its speed). A corpse the hummer reaches again is nobody's (the dead aren't hit twice).
+
+#### Where it runs
+
+In the ride's schedule, `VehicleUpdate` (play_vehicles.rs), **no system in `Update` or `OnEnter`**, so no other schedule's
+order moves (checked, below): `ram` after the ride's `control` and before the drive (so what it breaks no longer holds the
+hummer that frame; the hull is swept along the frame's move in 0.4 m steps against each object's box, `swept_meets`),
+`run_over` and `crash` after the drive and its wheels and before the camera's view (so the knock is read before the sound hears
+it, play_vehicle_sound.rs); `run_over` goes through the player and the squad (the squad's vector holds NPCs and enemies too), and
+only for a hummer awake. A body set down by `run_over` is moved in `VehicleUpdate`, after the frame's `Update`: its model is drawn
+where it was for one frame (as a ride's exit, play_vehicles.rs `leave`), and its `prev_xz` goes with it so that the next sweep isn't made
+through the hull. The wreck's two systems (#559) were moved after `crash`. A frame with no hummer driven does nothing here, and
+the boxes are taken once per map and arena.
+
+#### Test hooks
+
+None of its own: the existing ones stage everything. A frozen enemy or a friend in the way (`BF_TEST_NPC=<s>,<type>,<enemy|friend>,frozen,x,z`,
+`--test`), the hummer put on open ground and driven (`BF_TEST_MOVE_OBJECT`, `BF_TEST_VEHICLE_ENTER`, `BF_TEST_DRIVE`), a crate, a
+barrel or a rack put in its path (`BF_TEST_PLACE=<s>,<supply crate|radiation barrel|missile rack>,x,z,yaw`), `BF_TEST_FREECAM` for a
+view from beside or above, `BF_COMBAT_LOG`, `BF_SCENERY_LOG` and `BF_RAGDOLL_LOG`. `BF_VEHICLE_LOG=1` adds a line for each:
+
+* "t S: <hummer> pushes <who> aside at V m/s: to [x y z]" (or "no clear spot: left"; "(hurt a moment ago)" when the speed is over 3 and
+  the body was hit within the last second);
+* "t S: <hummer> runs into <who> at V m/s (the hull's H m/s at [p]): A NORMAL, B after every factor, health a -> b of M; set down
+  beside the hull at [p]" (a survivor) or "dead: set down at [p], thrown at [v]";
+* "t S: <hummer> runs into breakable N (h_kind) at V m/s: A NORMAL at [p], the player's (name)" (the breakable's own hit lines
+  follow in `BF_SCENERY_LOG`: "takes A x factor (type 0) from <who>", "killed", "breaks", "spawns ...");
+* "t S: object N (a hummer) is knocked at V m/s at [p] (material M): C NORMAL, hit points a -> b".
+
+#### Verified
+
+Recipes with `BF_MUTE=1 BF_BACKGROUND=1`, `BF_CAPTURE` at 15 fps (frame N is at about (N + 1) / 15 s), `--test`, on sdm_e10, the frames
+looked at. The hummer is `fv_hummer_0`, put at (20.2, -23) facing +z (`BF_TEST_MOVE_OBJECT=fv_hummer_0,0,20.2,-23,99.6`), the body
+parked on the spot it was told to stand (`BF_TEST_GOTO=14,-26,14,-26 BF_TEST_GO_AT=100`), `BF_TEST_VEHICLE_ENTER=1.0`, the
+throttle full from 1.5 s unless said (`BF_TEST_DRIVE="1.5,1,0"`): its nose meets z -12 at about 8.5 m/s and z 9.5 at 14.6. The
+hummer is drawn black in these frames (the indoor light, as in #559's). Every number is from the final build's logs.
+
+* **Pushed aside unhurt** (`BF_TEST_DRIVE="1.5,0.13,0" BF_TEST_NPC="0.5,brutus,enemy,frozen,20.9,-17.5" BF_VEHICLE_LOG=1
+  BF_COMBAT_LOG=1 BF_TEST_FREECAM="0.3,22.6,30.0,-16.5,0,-89"`, 140 frames): the hummer rolls up at 1.7 to 1.9 m/s; "pushes brutus
+  (NPC 1) aside at 1.73 m/s: to [21.10, 16.88, -17.37]" from 3.60, ten lines to 4.27 (1.14 m/s) with Brutus at [23.09, 16.88, -16.53],
+  2.2 m along the flank; no hit line, health 105 throughout. Frames 52 to 80 (from above): the small figure is pushed out to the
+  hummer's right while the hull goes by and is left behind it, standing.
+* **Hurt at speed, alive** (full throttle, `BF_TEST_NPC="0.5,brutus,enemy,frozen,20.9,-17.2"`, `BF_TEST_FREECAM="0.3,22.6,28.0,-14.5,0,-89"`, 80
+  frames): "runs into brutus (NPC 1) at 6.11 m/s (the hull's 6.22 m/s at [20.87, 17.37, -17.39]): 56.7 NORMAL, 56.7 after every
+  factor, health 105.0 -> 48.3 of 105.0; set down beside the hull at [22.92, 16.88, -17.36]" at 2.27; frames 33 to 36 the figure
+  is at the flank, then left standing behind as the hummer goes on (the hummer's speed isn't changed).
+* **Killed: thrown** (full throttle then the brake, `BF_TEST_DRIVE="1.5,1,0;4.8,-1,0"`, `BF_TEST_NPC="0.5,brutus,enemy,frozen,23.0,9.0"`,
+  `BF_TEST_FREECAM="0.3,29.5,19.8,12.0,90,-10;5.0,29.5,20.5,24.0,90,-12" BF_RAGDOLL_LOG=1`, 105 frames): "runs into brutus (NPC 1) at 14.60 m/s
+  ...: 184.0 NORMAL, 184.0 after every factor, health 105.0 -> 0.0 of 105.0; dead: set down at [23.07, 16.06, 10.05], thrown at
+  [-3.96, 2.04, 12.82]" at 4.73 (the launch is 0.85 x the hull's 14.6 plus 0.35 x 14.6 to the left and 2 up); the ragdoll's root goes
+  21.5 m/s at 0.07 s, passes [20.2, 17.4, 19.3] at 0.53 s and comes to rest at [18.9, 17.0, 24.9] at about 2.5 s (4 m to the
+  side the body was nearer to and 15 m ahead of the hit), the hummer (braking from 4.8) goes on past. Frames 62 to 68: Brutus stands as the
+  hummer comes in; 70 he is over its bonnet; 73 to 77 he tumbles out ahead of it (the camera's left), a ragdoll; the same recipe twice and against
+  an earlier run of it, 105 frames, 0 differ. The log shows "ragdoll shove refused: ... the root goes 14.42 m/s" (the game's own rule).
+* **Killed at a lower speed** (`BF_TEST_NPC="0.5,brutus,enemy,frozen,21.0,-10.5"`, the driving camera, 80 frames): 9.72 m/s, 110.9
+  NORMAL, 105.0 -> 0.0, "thrown at [-2.69, 1.88, 8.54]"; frames 46 to 62: the body is over the bonnet, then tumbles ahead of
+  the hummer and to its right and lies on the grass in front of it.
+* **A friend in the path** (the kill's run with the throttle full throughout, `BF_TEST_NPC="0.5,hawk,friend,frozen,23.0,9.0"`, `BF_TEST_FREECAM="0.3,29.5,19.8,12.0,90,-10"`, 80 frames): "hit hawk (NPC 1) for
+  128.8 -> 0.0 hp", "184.0 NORMAL, 128.8 after every factor, health 65.0 -> 0.0 of 65.0": the own-side x0.7 share, by the player. The
+  same run twice, 80 frames, 0 differ. (An enemy takes the 184.0 whole, above.)
+* **A crate broken** (`BF_TEST_PLACE="0.2,supply crate,21.0,-12.0,0" BF_VEHICLE_LOG=1 BF_SCENERY_LOG=1`, 66 frames; the driving camera): "runs into
+  breakable 610 (h_09a6856d) at 8.54 m/s: 93.1 NORMAL at [20.87, 17.61, -13.40], the player's (tex)" at 2.87, the crate's 25 hit
+  points to 0, "breaks; debris over 0.00 s", the two debris entries spawned at 2.93 and 3.00, "gone" at 3.07. Frames 40 to 44: the
+  crate stands past the bonnet and is gone; 45 to 56: pieces of wood fly round the hummer and a puff of dust; the hummer's health
+  bar is untouched. Twice, 66 frames, 0 differ.
+* **A barrel and a rack** (the same run with `radiation barrel` and `missile rack`; `BF_COMBAT_LOG=1`): the barrel (h_e04e5a0e,
+  1 hit point) is rammed at 8.77 m/s (96.6) and breaks; its gas cloud (h_1aee9c6b, 3 m, BIOREACTIVE) hurts what it did when the barrel
+  was shot: the level's breakable 378 to 0 hit points over 0.5 s and the parked body (10.7 hit points in two ticks: it is in the
+  cloud, 2.5 m from the barrel), and the hummer none (its BIOREACTIVE factor is 0, so the area passes it by). The rack (h_fbdcd828, 1 hit point) is rammed at
+  8.54 m/s (93.2) and its blast (h_e7d56d93, EXPLOSION) lands on the hummer at 3.00 and 3.07: "breakable 82 (h_e48c8f5d) takes 6.67 x
+  10 (type 10) from tex -> 33.33 hp", "takes 13.33 x 10 ... -> 0.00 hp", "fv_hummer_0 is wrecked", its own blast starts with the
+  player in it: #559's death (the player is thrown out at 3.07 with 80 of 115 hit points and the two blasts take him to 0 by 3.47).
+  Frames 43 to 48: the fireball at the hummer's bonnet; 52 to 79: the wreck, and the player's body standing, then flung.
+* **The garage's barrels** (the level's h_14543a3b, 1 hit point each: `BF_TEST_MOVE_OBJECT=fv_hummer_0,0,46,-27.5,180
+  BF_TEST_GOTO=40,-30,40,-30 BF_TEST_DRIVE="1.5,0.5,0" BF_TEST_RSTICK="1.0,-1,0,0.9"`, 90 frames): breakables 73 and 72 are rammed at
+  5.26 and 5.47 m/s (43.9 and 47.1) and break at 2.80 and 2.87; their blasts (h_02b37a16) take the hummer from 100 to 0 within 0.07 s (EXPLOSION
+  x10: 26.7, 53.3 and the last 20 off), it is wrecked at 3.07 and its own blast sets off barrel 71 at 3.13. At a crawl (`BF_TEST_MOVE_OBJECT=...,48.5,-27.5,180`, `BF_TEST_DRIVE="1.5,0.12,0"`, 150 frames) it stops against them at 1.31 m/s with
+  no run-in line and no cost, and they stand.
+* **A slow crate has no collision** (`BF_TEST_PLACE="0.2,supply crate,21.0,-12.0,0"`, `BF_TEST_DRIVE="1.5,0.12,0"`, 120 frames): the hummer
+  rolls through the crate's place at 1.85 m/s, no run-in line (under 3 m/s: an object the test map's tool put down has no collision).
+* **A wall** (`BF_TEST_MOVE_OBJECT=fv_hummer_0,0,88,-25,-85.4 BF_TEST_GOTO=80,-20,80,-20`, full throttle, 110 frames): the hummer runs at
+  10.2 m/s into the end of the concrete pipe (its nose at z -57.1) and stops (10.20 to 2.88 m/s in a frame, 0.29 at 5.80): "object 131 (a hummer)
+  is knocked at 8.14 m/s at [86.32, 19.50, -57.11] (material 3): 18.8 NORMAL, hit points 100.0 -> 81.2" at 5.53, "breakable 82 takes
+  18.81 x 1 (type 0) from nobody -> 81.19 hp"; frames 83 to 109: the hummer's health bar loses about a fifth. The garage's partition at 5.0
+  m/s (`BF_TEST_GOTO=47.2,-27.8,52,-28 BF_TEST_VEHICLE_ENTER=3.0 BF_TEST_DRIVE="5.5,-1,0;8.5,0,0;9.5,1,-1"`, 195 frames) costs nothing, and
+  that run's frames and hummer lines are main's to the pixel.
+* **Another map, and cargo** (mp8's `fv_hummer_2` down its ramp, `BF_MAP=mp8 BF_TEST_GO_AT=100 BF_TEST_GOTO=0,0,0,0
+  BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_2 BF_TEST_DRIVE="1.5,1,0" BF_VEHICLE_LOG=1`, 150 frames): two of the level's crates beside the ramp
+  (h_fa4dff79, breakables 258 and 254) are rammed at 7.12 and 9.67 m/s (71.8 and 110.1) at 3.33 and 3.60 and break, their pieces flying round
+  the hummer in frames 52 to 70; its knocks at the wall at the ramp's foot cost 7.5 (6.25 m/s, 3.67) and 40.3 (11.72 m/s, 4.40), 100 -> 92.5 ->
+  52.2, the hummer's bar shortening in frames 66 to 80; the fuel can in its own bed (h_e995bc09) isn't touched. sdm_m03's hummer with a barrel in
+  its bed (`BF_MAP=sdm_m03 BF_TEST_GO_AT=100 BF_TEST_GOTO=0,0,0,0 BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_DRIVE=1.5,1,0`, 120 frames): 0 differ from
+  main's build, the barrel is not rammed.
+* **No change where there is no impact**, against main's build (5b20d0c, `bf_main/bf_play_5b20d0c.exe`), `capture_diff.py frames`: e34
+  standing (`BF_TEST_GOTO=-31.86,14.77,-31.86,14.77 BF_TEST_GO_AT=100`, 75 pictures) and running (`BF_TEST_GOTO=-31.86,14.77,-20,10`, 75), the
+  tutorial (`BF_TEST_GOTO=44,91,34.4,94.3 BF_TEST_PANEL=a,1 BF_TEST_HEALTH=5000`, 90), sdm_e10's ride with the throttle and the brake and
+  nothing in the way (`BF_TEST_DRIVE="1.5,1,0;3.0,0,1"`, 60), a kill on foot (`BF_TEST_GOTO=14,-26,14,-30 BF_TEST_GO_AT=100
+  BF_TEST_NPC="0.3,brutus,enemy,dummy,14,-29" BF_TEST_FIRE=hip`, 100: Brutus 105 -> 0 hit points and his ragdoll), breakable scenery shot
+  on foot (the barrel and the rack put down by `BF_TEST_PLACE`, 100: the rifle's hits on the level's breakable 86 and its hit points), a walk
+  past the parked hummer (`BF_TEST_GOTO=47.2,-27.8,58,-28.5 BF_DOOR_LOG=1`, 120), a ride in and out without driving (`BF_TEST_VEHICLE_ENTER=1.0
+  BF_TEST_VEHICLE_LEAVE=3.0`, 75), a hummer killed by `BF_TEST_VEHICLE_DAMAGE=2.0,100,10` while ridden (120) and the garage's reverse
+  (195): 0 differ in each.
+* **The schedules**: `BF_SCHEDULE_DUMP=1` on sdm_e10 for both builds (sorted by schedule: the dump lists the schedules in a different order
+  each run): 694 lines for each outside `VehicleUpdate`, the same in order; `VehicleUpdate` goes from 9 systems to 13: `control`, `ram`,
+  `drive`, `pose_wheels`, the sync point, `run_over`, `crash`, `prepare`, a sync point, `wreck`, `place_view`, the HUD and the hum.
+* **Tests and build**: `cargo build --bins` with no warnings; `cargo test`: the library 169 passed (2 ignored; arena.rs's
+  `a_breakables_box_is_its_collisions` is new), `bf_play` 1062 (1 ignored), 9 of them this module's
+  (`the_damage_grows_with_the_speed`, `a_ball_meets_the_box_by_its_nearest_face`, `the_box_turns_with_the_hummer`,
+  `a_character_is_met_at_the_hulls_sides`, `the_hull_closes_on_a_body_along_the_way_out`, `a_body_is_set_down_clear_of_the_hull`,
+  `a_turned_box_meets_a_world_box_by_its_own_shape`, `a_hull_meets_a_barrel_along_its_move`, `an_objects_box_is_placed`).
+
+#### Guessed, not done, found
+
+* **Guessed** (every one is invented, above): every threshold and amount (`NUDGE_SPEED`, `HURT_SPEED`, `RAM_BASE`, `RAM_PER_SPEED`,
+  `CRASH_SPEED`, `CRASH_PER_SPEED`, the half-second and one-second gaps), the damage type (NORMAL, as the one impact the game has deals),
+  the own-side share applying to a driver's hit, the three balls a body is taken as, the throw's three numbers (tuned on runs of the
+  14.6 m/s kill, and checked on a 9.7 m/s one) and the shove's 3 m/s.
+* **Not done**: knock-down or a stagger for a survivor (the game has none for the squad either, #471: it is set down beside the
+  hull and goes on), the AI getting out of the way or shooting at the hummer (Vehicles 6), two hummers hitting each other (a hummer
+  isn't rammed by another and the hull doesn't test the other's), the squad riding along (Vehicles 9), turrets (a turret isn't
+  rammed: its take-over, AI and wreck are its own tickets), objects the map editor or a hook has moved (their old box would be
+  wrong, so a moved object has none and isn't rammed) and a hummer's slowing by what it hits.
+* **Found**: a barrel's gas cloud and a rack's blast hurt the parked body of a ride that is in range (the cloud's 5.3 a tick; a rack
+  beside a hummer kills the player in it with the hummer's own blast): the areas treat the parked body as any character in range, and
+  a design call for the product owner whether the one in a hummer should be spared a barrel's gas. A full-throttle hummer overruns a
+  corpse it threw about a second later (the throw is tuned to leave it clear of the hull for that long; the dead aren't hit again).
+  An object the test map's tool puts down has no collision for the hummer or a character (not this ticket's). A kill's launch is
+  by the hull's velocity at the touch, which for a hummer turning is more than its speed at its middle.

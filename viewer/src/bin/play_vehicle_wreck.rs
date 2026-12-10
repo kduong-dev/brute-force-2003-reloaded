@@ -304,7 +304,9 @@ pub(super) struct HummerWreck;
 /// The wreck's systems, in the ride's schedule (see the module notes): `prepare` then `wreck` after the ride's `control`, and with
 /// the hooks `roll` and `strike` before it. Nothing in `Update` or `OnEnter`: no other schedule's order moves.
 pub fn plugin(app: &mut App) {
-    app.add_systems(VehicleUpdate, (prepare, wreck).chain().after(vehicles::control).run_if(in_state(AppState::Playing)));
+    // (after the impacts' last system, `crash`: a hummer a crash kills this frame is swapped in it, and the two, which both write the scenery's
+    // record of the hummer, run in an order that is fixed, #557)
+    app.add_systems(VehicleUpdate, (prepare, wreck).chain().after(vehicles::control).after(super::vehicle_impacts::crash).run_if(in_state(AppState::Playing)));
     // (the hooks' systems only with the hooks: a run without them keeps the schedule it had, #240)
     if std::env::var("BF_TEST_VEHICLE_ROLL").is_ok() {
         app.add_systems(VehicleUpdate, roll.before(vehicles::control).run_if(in_state(AppState::Playing)));
