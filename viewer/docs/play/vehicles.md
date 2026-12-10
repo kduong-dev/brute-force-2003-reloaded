@@ -1288,6 +1288,173 @@ each sound it plays with its distance from the listener). `BF_MUTE` skips the vo
   (4) A squeal can still chirp from a yaw swing that isn't a body knock's: 7.40 in the S-curve (the measure 0.46, just over `SIDE_FROM` 0.45, after the tyres landed from a bump). The measure reads the hummer's whole turn, not only
   the steering, so uneven ground makes it too, and so would a crash's kick that outlasted the 0.5 s (the half-lock's lasted 0.4 s): left for the product owner's ear.
 
+### Vehicles sound 2: a horn for the hummer (#645)
+
+**The game has no horn: everything here is the demo's own, a stand-in from the game's own libraries.** The product owner chose the sound,
+the buttons and the behaviour (2026-12-10, below); the analyst's survey of the data is `todo/645-hummer-horn/leads.md`. Nobody has
+listened: the recipe is in [sounds-and-test-hooks.md](sounds-and-test-hooks.md), "The hummer's horn (#645)".
+
+`src/bin/play_vehicle_horn.rs` is the whole of it. Its `plugin` adds two systems: `sound`, in the ride's schedule `VehicleUpdate` after the
+view's `place_view` (as #639's `hum`, so no other schedule's order moves), and `leave_map`, on `OnExit(Playing)`. On 5b20d0c `BF_SCHEDULE_DUMP`
+gained the one line `SCHED VehicleUpdate 9 bf_play::vehicle_horn::sound`; the index is that build's, since other tickets add systems to
+`VehicleUpdate`, and the dump (`play_determinism.rs` `schedule_dump`) skips a schedule that hasn't been initialized by its first frame, so
+`OnExit(Playing)`'s `leave_map` is not in it. The module reaches the rest through three lines of `play.rs` (the module, the plugin, and
+`vehicle_horn::borrow(game)` after `vehicle_sound::borrow(game)` in `load_map`) and reuses `Game::load_sounds_from` (#639) and the sound
+classes (#508). It relies on no default.xbe function, so it adds no code-map row.
+
+#### What the real game does
+
+* **No horn** (data, leads.md §1): every non-speech wave of all 61 sound libraries was decoded and measured and no sound id, string or
+  virtual button is a horn's. `default.strings.txt` has no "horn", "honk" or "klaxon" but `IFSET_SENTRY_KLAXON` (an item-set enum name), the
+  VB_ names have no vehicle button and `fv_hummer` names no sound. The names a horn could have (horn, honk, klaxon, car_horn, air_horn,
+  foghorn, siren, buzzer, alarm, beep ... with the suffixes `_0`-`_9` and `00`-`09`) were hashed against every sound id and file hash:
+  **the one hit is `alarm_1`**, h_f52fb5cd (the name recovered by hashing).
+* **What the game does with `alarm_1`**: 12 sound-triggers. e16's `trigger_sound_alarm01`-`05` **loop it** as the base alarm
+  (`enable-looping`, min/max 10/75 and 5/100), m08_b's four play it once (60/65 and 75/80, two with 0.5 s fades) and sdm_e34's three play it
+  once near a player (15/30). Its library entry is the same in e16's, m08_b's and sdm_e34's (sounds-sdm_e34.xml:518): Type `sfx`, falloff
+  15, max distance 60 and no volume attribute (1.0 as the reader reads it). The wave (measured on the decode): in memory, mono, 22050 Hz,
+  Xbox ADPCM, 23,424 samples = **1.062 s**; two partials at 551 and 845 Hz, a fifth apart, which reads as a two-tone klaxon "BAAP"; an
+  instant start (the first sample is -2), within 2 dB of its loudest (-14.7 dBFS rms, 50 ms frames of -16.6 to -14.7) for the first 0.55 s,
+  then a decay to nothing (the last 12 samples are 0); peak -6.7 dBFS. e16 loops it as it is, since its quiet end runs into its instant start.
+* **Nobody in the game hears a horn**: the game's hummer posts no noise to the AI (the hearing rule FUN_0004d230 has three callers, a
+  footstep, a gun's round and a grenade; [code-map/ai.md](../code-map/ai.md)). Not done: see "Guessed, not done, found".
+
+#### What is the demo's own
+
+* **The sound is `alarm_1`** (`HORN`), the data's most horn-like wave and the product owner's pick over the other candidates (h_efa664a2, a
+  flat 124 Hz square wave the tutorial's marines never play; h_1dfa05f6, a brassy weapon swell; h_e6b8bf54, the menu's ding). Its risk, for
+  the ear: players know it as the alarm of e16, m08_b and sdm_e34. It is not pitched, mixed or doubled.
+* **Where it is read from** (`borrow`, `HORN_DONORS` `["sdm_e34", "m08_b", "e16"]`, in the order a read costs, sdm_e34 7.5 MB, m08_b 14.3,
+  e16 16.3): e16 and m08_b have it in their own libraries and read nothing; the other six hummer maps (e10, m03_c, m08_a, mp8, sdm_e10 and
+  sdm_m03) read it from sdm_e34's, at the map's load on the load's thread, as #639's engine and door are (`Game::load_sounds_from`: what a
+  map has is left alone; the decoded wave is the original's byte for byte). `BF_SOUND_LOG=1` says "sound f52fb5cd: the hummer's horn read
+  from sdm_e34's libraries (the map's own lack it)" at the load.
+* **A tap toots, a hold repeats** (the product owner's "tap toots, hold repeats"). A press starts a **looping voice** of the wave at once
+  (`PlaybackSettings::LOOP`, the engine's way), and letting go fades it out over `FADE_OUT` 0.05 s (invented: three steps at 60 frames a
+  second, "to avoid a click"). A hold plays the wave through and round again, "BAAP ... BAAP ...", **every 1.062 s, the wave's own length**:
+  its tail dies to nothing and its start is instant, so the loop has no seam to click. A tap shorter than the toot: **a press plays at least
+  `MIN_TOOT` 0.3 s** (invented; the analyst's "short press" preview), the button's release marked at once and the fade begun 0.3 s after the
+  press, so a click of the button is a short honk and not a blip (a human tap on a pad is 0.08 to 0.15 s). 0.3 s is inside the wave's steady
+  first 0.55 s, so the cut and the fade are clean. A press again before that toot has ended **goes on as the same toot** (one voice; its release
+  taken back). One voice sounds at a time; the one fading out as the next begins is gone in 0.05 s and a frame (its last, at no volume), so
+  mashing the button never stacks (at most two voices, for about 0.07 s). There is no fade-in: the wave's start is the attack.
+* **A press counts only when it begins in a running frame**: a button held since before the ride, through a leave and a re-entry, or through
+  a pause, a cutscene or a menu, makes no toot until it is let go and pressed again.
+* **The buttons: the pad's left-stick click (L3) and the keyboard's H**, while the player rides a hummer (`VehicleControl::riding`; the
+  driver's seat is the only one). L3 is the console horn's usual place (general knowledge) and is the crouch on foot, a button the ride does not
+  read; H is "H for horn". **Checked to do nothing else aboard** (code): the body is parked (`script::blocks_input`), which returns before
+  play.rs's H (the help toggle, drawn on the `--test` map only) and before the crouch; no level script listens for VB 11
+  (the game's 38 input-triggers read VB 5, 6, 7, 9, 10, 12-17, 34, 36, 62 and 63, on the tutorial and m01_a, and no hummer map has one);
+  the map editor's own H is its help, in edit mode, where the horn is off. They are read directly (`pressed`: the key and any pad's
+  `GamepadButton::LeftThumb`), as play_driving.rs reads the pedals. Z, the other key for VB 11, does not sound it. The HUD's ride line ("[A]
+  to get out.") says nothing of the horn: it would change every ride capture, and the game has no such line.
+* **Where and how loud**: from the hummer's origin, by its entry's distances (15 / 60, volume 1.0) from the listener, the ride's eye 9.6 m
+  away, so always at full; the voice follows the hummer every frame. It is a sound effect (class `sfx`, `voice_class`), under the Sound Effects
+  slider and Master (#508: `own x slider x master`; `BF_SOUND_LOG`'s line carries the product), and `BF_MUTE` makes no voice and keeps the log.
+* **When it is quiet**: no toot while a cutscene has the world (`script::in_cutscene`, which the level's end sets too), in the map
+  editor's edit mode, after the player's death, or while the Squad Command menu is up (as `driving::controls`' `blocked`: the cursor of the
+  Move To order has the controls; an open menu holds the game's clock, below). A press there does nothing (the hook says so in the log). A toot
+  sounding as one of these begins, or as the ride ends (A, a hand-over to another member, the hummer's wreck, the body's death, the map
+  editor's take-over, the level's end), **stops with the 0.05 s fade**.
+  * **Under the pause menu** the game's clock and every sink stand (play_pause_menu.rs `hold` pauses every voice that isn't the menu's): the
+    toot goes on from where it stopped when the game does, its rounds counted by the game's clock.
+  * **Under another menu that holds the clock** (the Squad Command menu once it is open, the objectives menu, a tutorial panel, the item
+    list: `frame_dt` is 0, no button is read and the sinks play on) a toot **stops**, its fade run on the real step (`Clock::Held`;
+    play_pause_menu.rs `real_dt`): a hold would otherwise sound for as long as the menu is up. The first version of this module returned at
+    `frame_dt` 0 and kept sounding there (found by the Squad Command menu run below). **`BF_CAPTURE_FREEZE`'s hold on the clock counts as one
+    of these menus** (a test tool, play.rs `PAUSE_FREEZE`: the clock stands and the capture's step runs): a toot sounding as a freeze begins
+    stops, "a menu holds the game's clock" in the log.
+  * Leaving the map (a level's end, a restart, a quit) starts the state over (`leave_map`, on `OnExit(Playing)`, not a call from `end_play`, so
+    no shared signature moves) and the voice goes with the map's other entities (`end_play` despawns all that the map made).
+
+#### Test hooks
+
+`BF_TEST_HORN=<s>[,<hold s>][;<s>[,<hold s>]...]` holds the horn button (L3's and H's twin) from the controlled character's clock `s` for
+`hold` s (0.1 s, a tap, by default; at least the first frame from `s`, so a hold of 0 or shorter than a frame is one frame's press), as
+`BF_TEST_VB` holds a virtual button. It counts only aboard and with the world not quiet, as the real button does: "BF_TEST_HORN: the player
+isn't in a hummer: nothing" or "...: a cutscene has the world: nothing" says why one did not. A bad entry is skipped with a warning.
+`BF_SOUND_LOG=1` logs, with the clock (`t=`), the borrow at the load; the toot's start (what pressed it, "BF_TEST_HORN", "key H" or "pad
+L3"; the wave's origin; the voice's class and the product of its gain); the button's release ("let go after 0.13 s: a toot is at least 0.3 s, so it
+plays on until 2.30"); a press that goes on the same toot; each round of the wave ("the wave comes round again (toot 2, 1.062 s a toot", with
+the sink's volume when there is one); the stop and why; and the fade, a line a frame. A real press and the hook are the same code (the hook
+only supplies the button's level), so the log's lines are the real ones'.
+
+#### Verified
+
+**Nobody listened.** Every check is a log or a frame: `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none BF_SOUND_LOG=1`, `BF_CAPTURE` at 15 fps,
+this branch built on main's 5b20d0c (the baseline `bf_main/bf_play_5b20d0c.exe`). At 15 fps a frame (0.067 s) is longer than the fade, so the
+logs show the fade as one step; at 60 fps it takes three. "The garage recipe" is `BF_MAP=sdm_e10 BF_TEST_GOTO=47.2,-27.8,60,-27.8
+BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0` (the hummer is entered at 1.00; sdm_e10 borrows the horn).
+* **A tap** (the garage recipe, `BF_TEST_HORN="2.0;3.0,0.4;4.0,0.1;4.2,0.1"`, 100 frames): a 0.1 s hold starts the loop at 2.00 ("pressed by
+  BF_TEST_HORN, read from sdm_e34's libraries ... gain 1.00"), the log says "let go after 0.13 s: a toot is at least 0.3 s, so it plays on
+  until 2.30" and the stop comes at 2.33 with its fade line at 2.40; a 0.4 s hold lets go at 3.40 and stops that frame; the 0.13 s press at
+  4.00 with a second press at 4.20, inside the toot, logs "pressed again before the toot ended: it goes on as the same toot" and stops once, at
+  4.33 (one voice).
+* **A hold** (the drive recipe `BF_TEST_DRIVE="1.5,1,0;4.0,1,-1;5.0,1,1;6.0,1,0;8.0,-1,0;11.0,0,0"` and `BF_TEST_HORN="2.0,1.5;5.0,0.1;7.0,3.0"`,
+  180 frames, the hummer moving): a 1.5 s hold rounds at 3.07 ("the wave comes round again (toot 2, 1.062 s a toot)", 1.062 s after the press) and
+  lets go at 3.53; the 0.1 s tap plays to 5.33; a 3.0 s hold from 7.0 rounds at 8.07 and 9.13 and lets go at 10.00. The voice's gain is 1.00 throughout (the ride's eye is
+  inside the entry's 15 m).
+* **The ends** (garage recipe unless said): the toot sounding stops, with its fade, **on a leave** (`BF_TEST_VEHICLE_ENTER="1.0;5.0"
+  BF_TEST_VEHICLE_LEAVE=4.0 BF_TEST_HORN="2.0,5.0"`, 150 frames: stops at 4.00, "the ride is over, 2.00 s after its press"; the hummer entered
+  again at 5.00 with the hook still holding the button to 7.00 makes **no toot**: held from before); **on the wreck** (`BF_TEST_VEHICLE_DAMAGE=3.0,100000,10
+  BF_TEST_HORN="2.0,3.0"`, 110: the explosion ends the ride at 3.00 and the toot stops that frame); **on the body's death** (`BF_TEST_DIE=3.0
+  BF_TEST_HORN="2.0,3.0;5.0,0.1"`, 110: stops at 3.07 with the ride, and nothing sounds after); **on a hand-over** (m08_b, which has the horn
+  of its own: `BF_TEST_GOTO=58.8,152.5,63.8,152.5 BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_0 BF_TEST_COMMAND=2.0:flint
+  BF_TEST_HORN="1.5,4.0"`, 110: the toot from 1.53, the ride ended by the hand-over at 2.67 and the horn stopped with it); **on the map editor's
+  take-over** (`--test`, `BF_TEST_EDIT=2.0 BF_TEST_HORN="1.5,3.0;4.0,0.1"`, 110: stops at 2.13); **in a cutscene** (m08_b, `BF_SCRIPT=m08_b_boss_cam,2.5
+  BF_SCRIPT_LOG=1 BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_0 BF_TEST_HORN="1.5,3.0;5.0,0.1"`, 110: the cutscene bit at 2.53, "stops (the hummer's horn, a
+  cutscene has the world ...)" at 2.60, and the press at 5.00 logs "BF_TEST_HORN: a cutscene has the world: nothing").
+* **The Squad Command menu** (the garage recipe, `BF_TEST_COMMAND="2.5:flint:0.4;4.5:back" BF_TEST_HORN="2.0,4.0;7.0,0.2"`, 150 frames): the held
+  member opens the menu at 2.73 and the toot **stops that frame** ("a menu holds the game's clock, 0.73 s after its press"); the game's clock
+  stands until the menu's fade-out ends and the hook's button, held to 6.00, makes no toot after it (held from before); the tap at 7.00 sounds.
+  With the Move To cursor up and the clock running (`BF_TEST_COMMAND="2.5:flint:0.4;3.5:move"`, taps at 3.0, 4.0, 5.0 and 6.0) every press logs
+  "the Squad Command menu is up: nothing". Before the fix the first of these kept sounding to 6.00, rounds and all.
+* **A capture's freeze** (the garage recipe, `BF_CAPTURE_FREEZE=45 BF_TEST_HORN="2.0,5.0"`, 75 frames): the freeze begins at 3.07 and the toot sounding stops that frame
+  ("stops (the hummer's horn, a menu holds the game's clock, 1.07 s after its press; fading out over 0.05 s)"), its fade run on the capture's step.
+* **The pause menu** (the garage recipe, `BF_TEST_PAUSE="esc@3.0;esc@5.0" BF_TEST_HORN="2.0,3.0"`, 150 frames): the game's clock is held
+  from 3.13 to 5.13 and the toot's rounds go on by it, round 2 at 3.07 and round 3 at 4.13 (2.0 + 2 x 1.062), let go at 5.00: the 2 s of pause cost
+  none of the toot. With **real sinks** (not muted, a settings file with `master = 0.0` so nothing is heard: `BF_SETTINGS=<file>`), the same run logs "the game's clock held, **5 voices paused**"
+  and "5 voices resumed" where it logs 4 and 4 without the horn: the horn's sink is paused with the others and resumed. **A restart** (`BF_TEST_PAUSE="esc@2.5;down@2.7;a@2.9;a@3.3"
+  BF_TEST_HORN="2.0,1.5"`, 330 frames) taken with the toot sounding behind the paused game: the map loads again with the horn borrowed again, and its own toot begins at the new map's 2.00,
+  rounds at 3.07 and lets go at 3.53, as a fresh run's; **a quit** (`"esc@2.5;down@2.7;down@2.9;down@3.1;a@3.3;a@3.7"`, a hold from 2.0 to 10.0) ends in the front end with no
+  panic and no later horn line.
+* **Where it is read from**: all eight hummer maps (`BF_TEST_GOTO=0,0,0,0 BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_<n>
+  BF_TEST_HORN="2.0,1.5"`, 75 frames, n = e10 0, e16 0, m03_c 1, m08_a 0, m08_b 0, mp8 0, sdm_e10 0, sdm_m03 0): the borrow's line at the load on e10, m03_c, m08_a, mp8,
+  sdm_e10 and sdm_m03 and none on e16 and m08_b (their toot's line has no "read from"); on all eight the toot starts at 2.00, rounds at 3.07 and lets go at 3.53. The unit test
+  `the_horn_comes_from_sdm_e34_where_a_map_lacks_it` reads the real archives: sdm_e34, m08_b and e16 have it with the entry 15 / 60 / 1.0, class `sfx`, 22050 Hz, 23,424 samples;
+  m08_a, mp8, m03_c, e10, sdm_e10 and sdm_m03 lack it; `load_sounds_from` from sdm_e34 gives it.
+* **The buttons**: the key's own path, `bf_play --test` (`BF_MAP=sdm_e10`, the garage recipe with `BF_TEST_VEHICLE_ENTER=3.0` and key events from the pause hook, `BF_TEST_PAUSE="key:h@1.0;key:h@2.0;key:h@4.0;key:h@5.0"`,
+  120 frames): the H on foot at 1.0 and 2.0 sounds nothing; aboard, the presses at 4.07 and 5.07 log "pressed by key H" (a toot of 0.33 s each). (`BF_TEST_KEYS="3.0,h"` does it too.) The pad's L3
+  and the other buttons are the unit test `the_button_is_h_and_l3_and_nothing_else` (pads built in memory: H, any pad's L3, and none of 12 other buttons or of Z, G, Space, W, Tab, E); no gamepad
+  was attached to a run. That H does nothing else aboard is the code reading above: the help panel is drawn on the test map only (play.rs `update_hud`), not on sdm_e10, so no frame of these runs could show it.
+* **The fade at 60 fps** (`BF_CAPTURE_FPS=60`, not muted but with a settings file of `master = 0.01` so that a real sink is made and nothing can be heard; the garage recipe with `BF_TEST_VEHICLE_ENTER=0.3
+  BF_TEST_HORN="0.6,0.1;1.2,0.3"`, 150 frames): each stop (0.90 and 1.50) fades 0.67, 0.33 and 0.00 of its volume on the three frames after it, the sink's volume following a frame behind, and the voice is
+  despawned the frame after that.
+* **The sliders** (`BF_TEST_SETTINGS="sound_effects=0.5@2;master=0.5@4" BF_TEST_HORN="1.5,0.4;3.0,0.4;5.0,0.4"`, 140 frames): the toots' lines read "own 1.00 x sound_effects 1.00 x master 1.00 = gain 1.00",
+  "sound_effects 0.50 = gain 0.50" and "master 0.50 = gain 0.25". One unmuted run (`BF_SETTINGS=none`, `BF_TEST_HORN="2.0,1.5;5.0,0.1"`): the sink is made ("sink volume 1.00" in the round's and the fade's
+  lines) and no decode warning is logged, so the borrowed wave plays; it is the only run that made a sound, and nobody listened to it.
+* **No change to anything else**, `capture_diff.py` on the drive recipe above (sdm_e10, 180 frames): main's 5b20d0c against this build without the horn hook, **180 pictures, 0 differ, and every
+  state line (203) the same**; this build with the hook against without, **0 differ, every state line the same** (a toot changes no picture); two runs with the hook, 0 differ and the horn's log lines
+  identical. `BF_SCHEDULE_DUMP=1` on sdm_e34, main's 5b20d0c against this build (sorted): the one added line, `SCHED VehicleUpdate 9 bf_play::vehicle_horn::sound` (the
+  index is that build's; `leave_map` on `OnExit(Playing)` isn't in the dump, which skips a schedule that hasn't been initialized).
+* **Tests and build**: `cargo build --bins` with no warnings; `cargo test`: the library 170 tests (168 passed, 2 ignored: not this ticket's), `bf_play` 1067 (1066 passed, 1 ignored), none failed. The 13 this
+  ticket added are in `play_vehicle_horn.rs`: the id is `alarm_1`'s hash, the hook's entries, its hold, the button, a tap's toot, a hold, a press again, a button held from before, the rounds, the fade, the clocks,
+  the distance gain, and the real archives'.
+
+#### Guessed, not done, found
+
+* **Guessed** (every number is the demo's own): `MIN_TOOT` 0.3 s, `FADE_OUT` 0.05 s, that a press again inside the toot goes on as the same toot, that the gain is the entry's (full at the ride's eye), that
+  a button held through a menu waits for a new press, that the Squad Command menu's cursor blocks the horn as it blocks the driving, and the buttons (the product owner's). **Nobody has listened**:
+  whether `alarm_1` passes for a hummer's horn, and whether a tap's 0.3 s is the toot wanted, is the product owner's ear's.
+* **Not done**: **AI hearing the horn**: a horn would be EVT_SOUND_ENEMY_NOISE (49), which six personality tables answer with GOAL_INVESTIGATE (11) or INVESTIGATE_GUARD (13) and the line 18187d61, "did you hear
+  that?"; nothing in the game posts 49 (or 47, 50, 51: the code map), the demo's `deliver_one` gives every event but 52 the gunshot's friend rule where the game's has no team test for other ids, and the radius
+  (alarm_1's 60 m is a guess) and the post (a press, or each round of a hold) are a design for a ticket of its own (leads.md §3). Stereo placement (the sound is gain by distance only, as the other positional sounds here);
+  a horn on the HUD's ride line; another hummer's horn (only the ridden one is driven).
+* **Found**: (1) `Game::sound_bank_from` always opens the donor's language banks, even when every wanted id is in memory (sdm_e34's 0.82 MB for `alarm_1`, up to 17.5 MB for a campaign donor): the
+  horn's read could skip it; optional and outside this ticket. (2) #639's engine fade despawns its voice in the frame that takes its volume to 0, and `sound_classes::revolume` (`PostUpdate`) never
+  applies that 0: the sink is dropped at the last step's volume. The horn's voice outlives that frame by one for it, so a stop is a fade to nothing at any frame rate (at 60 fps, 1.0, 0.67, 0.33, 0; at a
+  capture's 15 fps the step is longer than the fade, so the log shows one step); the engine's could do the same.
+
 ### Vehicles 7: a hummer's damage and death (#559)
 
 **The damage is the data's; the death is the demo's own, invented.** The game's hummer takes damage like a barrel and

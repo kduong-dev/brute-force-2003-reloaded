@@ -149,6 +149,36 @@ sound is a stand-in read from the game's libraries and only the knocks follow a 
   `play_vehicle_sound.rs`. **A hummer's body driven into the ground's DEFAULT, GRASS or MUD, or into a building's wall, makes no
   knock**: the data's collision tables have no sound for SOLID_METAL with them (the tyres still bump); it isn't a fault of the demo.
 
+**The hummer's horn (#645).** A button aboard sounds a horn from the hummer ([vehicles.md](vehicles.md), "Vehicles sound 2";
+`play_vehicle_horn.rs`). **The game has no horn** (no sound id, string or button: the survey is `todo/645-hummer-horn/leads.md`), so all of it is the
+product owner's choice:
+* **The sound** is `alarm_1`, h_f52fb5cd, the data's one horn-like wave (a buzzy two-tone klaxon, "BAAP", 1.062 s, steady for its first 0.55 s,
+  an instant start, a tail that dies to nothing): e16 loops it as its base alarm and m08_b and sdm_e34 play it as an alarm, so a player who
+  knows those maps will know it. e16 and m08_b have it; the other six hummer maps read it from sdm_e34's libraries at the map's load
+  (`HORN_DONORS`; `BF_SOUND_LOG` says "the hummer's horn read from sdm_e34's libraries").
+* **A tap toots, a hold repeats**: a press starts a looping voice, letting go fades it out in 0.05 s. A tap is one toot, never shorter than
+  0.3 s (`MIN_TOOT`); a hold repeats the wave every 1.062 s, "BAAP ... BAAP ...". **Buttons**: the pad's left-stick click (L3) and the keyboard's H, only
+  aboard (neither does anything else there). A Sound Effects slider and Master apply (class sfx); it is heard at full (the ride's eye is
+  inside the entry's 15 m); `BF_MUTE` plays none. It stops when you get out, the hummer is wrecked, a cutscene or the map editor takes the game, the Squad Command menu, the objectives menu, a panel or the item list
+  opens (the menus that hold the game's clock; so does a `BF_CAPTURE_FREEZE`), or the level ends; **the pause menu doesn't stop it, it pauses it with every voice and it goes on when the game does**;
+  in a cutscene, in the editor, in the Squad Command menu and after a death it doesn't sound.
+* **Test hook** (the tester's and the PO's): `BF_TEST_HORN=<s>[,<hold s>][;...]` holds the button from the character's clock `s` for `hold` s (0.1 s by default).
+* **For the product owner to listen to** (agents run muted; this is yours, without `BF_MUTE`, with `BF_SETTINGS=none` so the settings file stays alone):
+  ```sh
+  cd viewer
+  # in the garage: a tap (2 s), a 0.4 s press (3.5 s), a quick double tap (5.0 s and 5.2 s: one toot), a 3 s hold (7 s: three toots)
+  BF_SETTINGS=none BF_MAP=sdm_e10 BF_TEST_GOTO=47.2,-27.8,60,-27.8 BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0 \
+    BF_TEST_HORN="2.0;3.5,0.4;5.0,0.1;5.2,0.1;7.0,3.0" cargo run -q --bin bf_play
+  # the same over the engine of the listening drive above: a 1.5 s hold, a tap and a 3 s hold on the move
+  BF_SETTINGS=none BF_MAP=sdm_e10 BF_TEST_MOVE_OBJECT=fv_hummer_0,0,20.2,-23,99.6 BF_TEST_GOTO=14,-26,14,-26 BF_TEST_GO_AT=100 \
+    BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_DRIVE="1.5,1,0;4.0,1,-1;5.0,1,1;6.0,1,0;8.0,-1,0;11.0,0,0" \
+    BF_TEST_HORN="2.0,1.5;5.0,0.1;7.0,3.0" cargo run -q --bin bf_play
+  ```
+  By hand: get into the hummer (as above), then tap or hold H, or click the left stick on a pad. What to listen for: whether `alarm_1` passes for a hummer's
+  horn (the risk the analyst noted: it is e16's alarm), whether a tap's 0.3 s is the toot you want, whether a hold's repeat every 1.06 s reads as a horn held
+  down, whether the 0.05 s fade at the end is clean, and whether the horn's level suits the engine's (the horn is the wave at full, the engine's 0.45 to 0.9): the numbers are the constants at the
+  head of `play_vehicle_horn.rs`. Nobody has listened yet.
+
 **The Xbox ADPCM decode (#399).** A block is 36 bytes a channel: a 4-byte header (an i16 sample, a
 u8 step index, a 0 byte) and 32 bytes of 4-bit codes, low nibble first; with two channels both
 headers come first, then 4-byte runs of codes taking turns. **It gives 64 samples: the header's
