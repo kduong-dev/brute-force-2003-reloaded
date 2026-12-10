@@ -717,7 +717,8 @@ fn item_controls(time: Res<Time>, input: Res<ItemInput>, mut player: ResMut<Play
                 println!("item t={:.3}: Black: the charge dropped", hook_time(p, b));
             }
         } else if skills::ended_by_actions(p) {
-            if !b.black_was && !p.skill.request && p.skill.toggling.is_none() {
+            // (not with a use in progress: the controller's update has ended before the black button, 0x134236, #647)
+            if !b.black_was && !p.skill.request && p.skill.toggling.is_none() && !skills::use_in_progress(p) {
                 p.skill.request = true;
                 if b.log {
                     println!("item t={:.3}: Black: the skill's toggle (its +0x7c)", hook_time(p, b));

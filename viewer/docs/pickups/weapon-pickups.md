@@ -101,9 +101,10 @@ and `todo/reference/DNA + Weapon Pickups.mp4`.
     a side and its hand (the first slot's the right, the second's the left), so the pickup replaces
     the gun in the hand in use, right or left, and the new gun is in that hand (its own side's:
     with the left gun in hand his arms are exchanged and the clip's pickup is his left hand's,
-    play.rs `Player::hand`). In berserk the slot in hand is the gun in hand's, not the second's;
-    the clip waits there for the berserk's end, as Tex's does (the skill's overlay filter), and for
-    his hands to be back from their holsters (play_reach.rs), then plays as anywhere: his
+    play.rs `Player::hand`). In berserk the slot in hand is the gun in hand's, not the second's,
+    but a use started in berserk is dropped in its first frame (the skill's vtable +0x9c, #647:
+    [the toggle](../skills/the-toggle.md)); the clip waits for his hands to be back from their holsters
+    (play_reach.rs), then plays as anywhere: his
     `Sc_w1_drop_pickup_w1` (ms_kingman's PICKUP_W1, the motion type every pickup of mode 0 asks
     for), which was already his pickup's clip before #410;
   * that slot switched into the hand first when it isn't there (the normal switch clip, both

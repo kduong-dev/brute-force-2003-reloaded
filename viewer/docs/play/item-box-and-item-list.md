@@ -48,7 +48,8 @@ widget (FUN_000ab8d0, its update 0xabc60 / FUN_000ac220) and the inventory front
   names (FUN_0014d960): the Power Blade, its icon h_f00a60c5, "PwrBld", NEW, no count; G on it
   swings the blade once a press ([skills/special-actions.md](../skills/special-actions.md)).
 * **B, the Black button** (0x134316): a charge dropped; Tex's or Flint's skill on: switched off
-  instead (#35); no Medkit (5, 0): "No Medkits" (the 60-point one doesn't count, take11); else the
+  instead (#35; not during a use, a weapon pickup or a special use: the controller's update has gone to its
+  tail by then, #647); no Medkit (5, 0): "No Medkits" (the 60-point one doesn't count, take11); else the
   Medkit selected (the item before it saved) and used the next frame as if G were pressed
   ("No need to heal" at full health), and on the release the saved item back (take10: the box
   Medkit, the Sonic back as Black is let go). Held on, another Medkit each time the last one's
