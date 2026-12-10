@@ -12,26 +12,32 @@
 //!    the LOADING screen into the map editor's edit mode (play_menu.rs `start_loading`, play_editor.rs
 //!    `open_from_menu`); leaving the editor (Backspace twice) comes back here, on the entry it was opened
 //!    from (`back_to`).
-//!  - **CREATE LEVEL** (`Page::Create`): a new map on the test floor, its ground's size and the texture
-//!    it's laid with chosen first: SELECT CAMPAIGN's panel (h_e61ae053) with two rows drawn as PROFILE
-//!    OPTIONS' (labels right-aligned, values between the spinner's arrows on the selected row:
+//!  - **CREATE LEVEL** (`Page::Create`): a new, empty map, its ground's size and the texture it's laid
+//!    with chosen first: SELECT CAMPAIGN's panel (h_e61ae053) with two rows drawn as PROFILE OPTIONS'
+//!    (labels right-aligned, values between the spinner's arrows on the selected row:
 //!    play_settings_menu.rs), MAP SIZE (the ground tool's sizes, play_editor_ground.rs SIZES, 64 m first)
 //!    and GROUND (the test floor's checker, then every level's ground textures as the ground tool lists
 //!    them, read in the front end: `Grounds`), the texture's picture and words under them. A builds it:
-//!    the test map, with a flat ground of that size laid whole with that texture in its middle
-//!    (`Start::Create`, put in as a map file's ground is: `Ground::load`).
+//!    the test floor bare (play.rs `bare_floor`, the product owner's call: no weapon rack, pickups,
+//!    pillars or music), with a flat ground of that size laid whole with that texture in its middle
+//!    (`Start::Create`, put in as a map file's ground is: `Ground::load`). The floor's plane stays round
+//!    it, to stand on past its edge; the squad starts where the test map's does, at the map's middle,
+//!    on the ground. A save of it keeps the floor bare (play_editor_maps.rs, the file's `bare`).
 //!  - **LOAD LEVEL** (`Page::Load`): the saved maps of the maps folder (#188, play_editor_maps.rs `folder`,
 //!    `list`), by name, in SELECT CAMPAIGN's listbox (six rows, scrolling, its arrows dim with nothing
 //!    more that way); the map picked's level and file under it. A loads it (its level behind LOADING, then
-//!    the file on it, as BF_TEST_MAP_FILE loads one: `Start::Load`); X deletes it after asking
-//!    ("Delete the saved map "<name>"? Y/N" in the game's message box, alone on the screen as the Video
-//!    tab's question is; A or Y yes, B or N no); Y renames it (`Page::Rename`).
+//!    the file on it, as BF_TEST_MAP_FILE loads one: `Start::Load`); X (the Delete key; not R, the
+//!    product owner's call) deletes it after asking ("Delete the saved map "<name>"? Y/N" in the game's
+//!    message box, alone on the screen as the Video tab's question is; A or Y yes, B or N no); Y renames
+//!    it (`Page::Rename`).
 //!  - **Rename** (`Page::Rename`): ENTER NAME's keyboard (h_e37b5c35) with the map's name to edit (the
 //!    d-pad and A on its keys, or typed on the keyboard; Enter or DONE takes it). A name another saved
 //!    map has, or whose file holds another map or another file (#188's Save as rule, `target`), is
 //!    refused, saying why in red; else the file is written again with its `name` member's value alone
 //!    changed, every other byte as it was (`with_name`), under the new name's file name (`file_name`),
-//!    the old file then removed (`rename_map`). Both act only on a file in the maps folder (`in_folder`).
+//!    the old file then removed (`rename_map`). A file with no name of its own is named by its file, so
+//!    it's moved to the new name's file as it is, and a name that file wouldn't say (`Fort #2`'s file is
+//!    `Fort _2.json`) is refused. Both act only on a file in the maps folder (`in_folder`).
 //!  - **IMPORT LEVEL** (`Page::Import`): the game's levels (play_testworld.rs `level_list` but the test
 //!    map: the squad deathmatch maps, the deathmatch arenas, the missions' zones) in the same listbox; A
 //!    opens the editor on that level with everything of it (its ground, buildings, enemies, triggers and
@@ -39,10 +45,13 @@
 //!  - **TEST LEVEL**: the test map, as #193's EDITOR opened it.
 //!
 //! Keys: as the other front-end screens (arrows / WASD / d-pad, Enter / Space / A, Esc / Backspace / B),
-//! and X (R, Delete) and Y (Y) on LOAD LEVEL, LB / RB (Q / E) a level of ground textures at a time on
-//! CREATE LEVEL; on the rename screen the letter keys type, Backspace takes a letter off, Enter takes the
-//! name, Esc goes back. The mouse points at and clicks the entries, the rows, the list's arrows, the
-//! spinner's arrows, the keyboard's keys and the legends; the wheel scrolls the lists.
+//! and X (Delete) and Y (Y) on LOAD LEVEL, LB / RB (Q / E) a level of ground textures at a time on
+//! CREATE LEVEL; on the rename screen the letter keys type (a key held types once), Backspace takes a
+//! letter off, Enter takes the name, Esc goes back. The mouse points at and clicks the entries, IMPORT
+//! LEVEL's rows, the list's arrows, the spinner's arrows, the keyboard's keys and the legends; LOAD
+//! LEVEL's rows are picked by a click, not by pointing (its Delete and Rename act on the row picked, and
+//! the pointer crosses the rows on its way to their legends: #309's review), a click on the row picked
+//! loading it (`row_point`); the wheel scrolls the lists.
 //!
 //! Test hooks (play_menu.rs): BF_MENU_SCREEN=editor_menu | editor_create | editor_load | editor_import
 //! | editor_rename | editor_delete with BF_MENU_PICK=<n> (the entry; the ground; the saved map; the
@@ -84,7 +93,7 @@ struct Entry {
 /// The menu's entries, in #309's order (`State::entry`): CREATE LEVEL, LOAD LEVEL, IMPORT LEVEL, TEST
 /// LEVEL.
 const ENTRIES: [Entry; 4] = [
-    Entry { word: "CREATE LEVEL", about: "Start a new map on the test floor: choose the size of its ground and the texture it's laid with, then build on it." },
+    Entry { word: "CREATE LEVEL", about: "Start an empty map: choose the size of its ground and the texture it's laid with, then build on it." },
     Entry { word: "LOAD LEVEL", about: "Open a map you saved in the editor, to build on or to play. Saved maps can be renamed and deleted here too." },
     Entry { word: "IMPORT LEVEL", about: "Start from one of the game's levels, with its buildings, enemies, triggers and scripts, and build on top of it." },
     Entry { word: "TEST LEVEL", about: "The flat test floor with every weapon and pickup, to try things out and build on." },
@@ -169,7 +178,7 @@ const SHOWN: usize = 6;
 /// `the_lines_fit_their_boxes`): CREATE LEVEL's and IMPORT LEVEL's description (ABOUT_AT), CREATE LEVEL's
 /// keys (DETAIL_AT), LOAD LEVEL's line for a run with no maps folder (ABOUT_AT) and its line under an empty
 /// list (DETAIL_AT).
-const CREATE_ABOUT: &str = "A new map on the test floor, with a ground of this size and texture.";
+const CREATE_ABOUT: &str = "An empty map, with a ground of this size and texture in its middle.";
 const IMPORT_ABOUT: &str = "One of the game's levels to build on, with all its things and scripts.";
 const CREATE_KEYS: &str = "LB / RB: a level's ground textures at a time";
 const NO_FOLDER: &str = "No maps folder in this run: BF_MAPS_DIR names one.";
@@ -396,7 +405,7 @@ pub(super) struct Then(Start);
 /// See `Then`.
 pub(super) enum Start {
     /// CREATE LEVEL: a flat ground `size` m a side at `spacing`, laid whole with `paint` (None: the
-    /// checker), and how the choice is said
+    /// checker), on the bare test floor (play.rs `bare_floor`), and how the choice is said
     Create { size: f32, spacing: f32, paint: Option<PaintKey>, words: String },
     /// LOAD LEVEL: the map file read from `path`, with what was passed over in it
     Load { file: MapFile, path: PathBuf, problems: Vec<String> },
@@ -442,9 +451,10 @@ pub(super) struct EditorParams<'w, 's> {
 
 impl EditorParams<'_, '_> {
     /// The characters typed this frame (the keys' text, but control characters: Backspace and Enter
-    /// are the rename's own keys).
+    /// are the rename's own keys). A key held types once: its repeats aren't taken, as Backspace's and
+    /// the keyboard's keys' aren't (#309's review: the Y held that opened the rename typed a "y").
     pub(super) fn typed(&mut self) -> String {
-        self.keyboard.read().filter(|e| e.state == ButtonState::Pressed).filter_map(|e| e.text.as_ref())
+        self.keyboard.read().filter(|e| e.state == ButtonState::Pressed && !e.repeat).filter_map(|e| e.text.as_ref())
             .flat_map(|t| t.chars().filter(|c| !c.is_control()).collect::<Vec<char>>()).collect()
     }
 
@@ -703,12 +713,16 @@ fn legend_item(menu: &GameMenu, name: u32) -> Option<&MenuItem> {
     menu.items.iter().find(|i| i.name == name && matches!(i.kind, ItemKind::Legend { .. }))
 }
 
-/// A legend of the data's (its own button and word) with its mouse target asking `ask`.
-fn data_legend(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, assets: &Assets2, menu: &GameMenu, name: u32, ask: Ask) {
+/// A legend of the data's (its own button and word) with its mouse target asking `ask`; not `enabled`,
+/// in its style's disabled grey and no target (as a delete with nothing to delete: `campaign::legend`).
+#[allow(clippy::too_many_arguments)]
+fn data_legend(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, assets: &Assets2, menu: &GameMenu, name: u32, ask: Ask, enabled: bool) {
     let Some(item) = legend_item(menu, name) else { return };
     let ItemKind::Legend { button, label } = item.kind else { return };
-    campaign::legend(commands, screen, cm, &assets.strings, menu.at, item, button, label, true);
-    target(commands, screen, menu.at + item.at, item.size, Target::Legend(ask));
+    campaign::legend(commands, screen, cm, &assets.strings, menu.at, item, button, label, enabled);
+    if enabled {
+        target(commands, screen, menu.at + item.at, item.size, Target::Legend(ask));
+    }
 }
 
 /// A legend in `item`'s style and place with the icon `letter` and the demo's `word`, and (enabled) its
@@ -846,8 +860,8 @@ fn build_menu(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, asset
     for (k, item) in menu.items.iter().filter(|i| matches!(i.kind, ItemKind::Button { .. })).enumerate() {
         target(commands, screen, menu.at + item.at, item.size, Target::Entry(k));
     }
-    data_legend(commands, screen, cm, assets, menu, I_LEGEND_A, Ask::Select);
-    data_legend(commands, screen, cm, assets, menu, I_LEGEND_B, Ask::Back);
+    data_legend(commands, screen, cm, assets, menu, I_LEGEND_A, Ask::Select, true);
+    data_legend(commands, screen, cm, assets, menu, I_LEGEND_B, Ask::Back, true);
     if opened && menu.items.iter().any(|i| i.anims.first() == Some(&campaign::ANIM_SLIDE[0])) {
         // the first button's translation-anim sound (h_e2027fa6's h_e8ace091)
         play(commands, sfx, SND_SLIDE);
@@ -874,9 +888,10 @@ fn layer_word(layer: usize) -> String {
     if layer == 0 { "ground".into() } else { format!("layer {layer}") }
 }
 
-/// CREATE LEVEL (`Page::Create`, see the module notes): SELECT CAMPAIGN's panel and legends A and B, the
-/// typed title, the description, the two rows (each a mouse target, the selected one's arrows too), the
-/// texture's picture and the lines about the choice, and the keys line.
+/// CREATE LEVEL (`Page::Create`, see the module notes): SELECT CAMPAIGN's panel and legends A (grey while
+/// the textures are listing: A can't build yet) and B, the typed title, the description, the two rows
+/// (each a mouse target, the selected one's arrows too), the texture's picture and the lines about the
+/// choice, and the keys line.
 #[allow(clippy::too_many_arguments)]
 fn build_create(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, assets: &Assets2, menu: &GameMenu, c: &Create, data: Option<&EditorMenus>,
                 grounds: Option<&Grounds>) {
@@ -932,13 +947,14 @@ fn build_create(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, ass
         about(commands, screen, cm, &fit(record, line, INFO_SIZE.x), at, INFO_SIZE, None);
     }
     about(commands, screen, cm, CREATE_KEYS, DETAIL_AT, DETAIL_SIZE, None);
-    data_legend(commands, screen, cm, assets, menu, I_LEGEND_A, Ask::Select);
-    data_legend(commands, screen, cm, assets, menu, I_LEGEND_B, Ask::Back);
+    data_legend(commands, screen, cm, assets, menu, I_LEGEND_A, Ask::Select, !listing);
+    data_legend(commands, screen, cm, assets, menu, I_LEGEND_B, Ask::Back, true);
 }
 
 /// LOAD LEVEL (`Page::Load`, see the module notes): SELECT CAMPAIGN's panel, list and legends (its Delete
-/// for X, and a Y Rename), the typed title, the line over the list (the folder, or what was just done),
-/// the map picked's level and file under it. While the delete question is up it takes the whole screen,
+/// for X, and a Y Rename; with no map, A, X and Y grey), the typed title, the line over the list (the
+/// folder, or what was just done: one line, cut with `...` where it's longer, so it stays off the list's
+/// arrow), the map picked's level and file under it. While the delete question is up it takes the whole screen,
 /// as the Video tab's "Keep these settings?" and the pause menu's boxes do (play_settings_menu.rs
 /// `build`): the page isn't drawn behind it, where the list's rows would show through the box's title.
 #[allow(clippy::too_many_arguments)]
@@ -951,7 +967,7 @@ fn build_load(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, asset
     frame(commands, screen, cm, assets, menu, Some(ENTRIES[LOAD].word));
     let record = fonts::record_of(&style(cm, STYLE_ABOUT));
     let top = match (&load.note, &load.dir) {
-        (Some(n), _) => (n.text.clone(), n.refused.then_some(REFUSED)),
+        (Some(n), _) => (fit(record, &n.text, ABOUT_SIZE.x), n.refused.then_some(REFUSED)),
         (None, Some(d)) => (fit_left(record, &format!("Saved maps in {}", d.display()), ABOUT_SIZE.x), None),
         (None, None) => (NO_FOLDER.into(), None),
     };
@@ -974,8 +990,10 @@ fn build_load(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, asset
         None => SAVE_FIRST.into(),
     };
     about(commands, screen, cm, &fit(record, &detail, DETAIL_SIZE.x), DETAIL_AT, DETAIL_SIZE, None);
-    data_legend(commands, screen, cm, assets, menu, I_LEGEND_A, Ask::Select);
-    data_legend(commands, screen, cm, assets, menu, I_LEGEND_B, Ask::Back);
+    data_legend(commands, screen, cm, assets, menu, I_LEGEND_A, Ask::Select, some);
+    data_legend(commands, screen, cm, assets, menu, I_LEGEND_B, Ask::Back, true);
+    // (the legends show the pad's buttons, as all the front end's do: X's key is Delete, whose prompt
+    // says DEL once the legends follow the device in use, #461)
     if let Some(item) = legend_item(menu, I_DELETE) {
         let x = match item.kind {
             ItemKind::Legend { button, .. } => campaign::string(&assets.strings, button).chars().next().unwrap_or('C'),
@@ -1050,18 +1068,19 @@ fn build_import(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, ass
         let record = fonts::record_of(&style(cm, STYLE_ABOUT));
         about(commands, screen, cm, &fit(record, &format!("{kind}: {}", l.zone), DETAIL_SIZE.x), DETAIL_AT, DETAIL_SIZE, None);
     }
-    data_legend(commands, screen, cm, assets, menu, I_LEGEND_A, Ask::Select);
-    data_legend(commands, screen, cm, assets, menu, I_LEGEND_B, Ask::Back);
+    data_legend(commands, screen, cm, assets, menu, I_LEGEND_A, Ask::Select, !levels.is_empty());
+    data_legend(commands, screen, cm, assets, menu, I_LEGEND_B, Ask::Back, true);
 }
 
 /// The rename (`Page::Rename`, see the module notes): ENTER NAME's panel, typed title, keyboard (the name
 /// as edited, not standing selected: a key adds to it) and legends, the line saying whose name it is, or
-/// (in red) why the last one was refused; each key a mouse target.
+/// (in red) why the last one was refused (one line, cut with `...` where it's longer); each key a mouse
+/// target.
 fn build_rename(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, assets: &Assets2, menu: &GameMenu, r: &Rename) {
     frame(commands, screen, cm, assets, menu, None);
     let old = r.old.as_ref().map_or(String::new(), |m| cut(&m.name, ASK_MOST));
     match &r.refusal {
-        Some(why) => about(commands, screen, cm, why, ABOUT_AT, ABOUT_SIZE, Some(REFUSED)),
+        Some(why) => about(commands, screen, cm, &fit(fonts::record_of(&style(cm, STYLE_ABOUT)), why, ABOUT_SIZE.x), ABOUT_AT, ABOUT_SIZE, Some(REFUSED)),
         None => about(commands, screen, cm, &format!("A new name for the saved map \"{old}\""), ABOUT_AT, ABOUT_SIZE, None),
     }
     campaign::keyboard(commands, screen, cm, &assets.strings, menu, &r.name, false, r.key, r.extra);
@@ -1070,8 +1089,8 @@ fn build_rename(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, ass
             target(commands, screen, at, size, Target::Key(k));
         }
     }
-    data_legend(commands, screen, cm, assets, menu, I_LEGEND_A, Ask::Select);
-    data_legend(commands, screen, cm, assets, menu, I_LEGEND_B, Ask::Back);
+    data_legend(commands, screen, cm, assets, menu, I_LEGEND_A, Ask::Select, true);
+    data_legend(commands, screen, cm, assets, menu, I_LEGEND_B, Ask::Back, true);
 }
 
 /// A menu's keyboard item and its data (ENTER NAME's), if it has one.
@@ -1086,10 +1105,11 @@ fn keyboard_of(menu: &GameMenu) -> Option<(&MenuItem, &Keyboard)> {
 // Input
 
 /// The mouse on one of the menu's targets (play_menu.rs `input`, for a press or, the cursor moved, a
-/// hover): pointing picks an entry, a row, a key or a CREATE LEVEL row; clicking does that and selects
-/// it, or steps a list or a spinner by its arrow, or asks what a legend says; made into the frame's asks
-/// (`asked`) where a key would do the same. The menu is changed only when something is (it's built again
-/// when it is).
+/// hover): pointing picks an entry, an IMPORT LEVEL row, a key or a CREATE LEVEL row; clicking does that
+/// and selects it, or steps a list or a spinner by its arrow, or asks what a legend says; LOAD LEVEL's
+/// rows go by clicks alone (`row_point`). Made into the frame's asks (`asked`) where a key would do the
+/// same. The menu is changed only when something is (it's built again when it is); a pick moved on LOAD
+/// LEVEL takes the note about the last one away.
 pub(super) fn point(commands: &mut Commands, menu: &mut ResMut<Menu>, sfx: &Sfx, t: Target, click: bool, asked: &mut Asked) {
     let Screen::Editor(page) = menu.screen else { return };
     let asking = page == Page::Load && menu.editor.load.asking;
@@ -1104,15 +1124,17 @@ pub(super) fn point(commands: &mut Commands, menu: &mut ResMut<Menu>, sfx: &Sfx,
         }
         Target::Row(k) if (page == Page::Load && !asking) || page == Page::Import => {
             let pick = if page == Page::Load { menu.editor.load.list.pick } else { menu.editor.import.pick };
-            if k != pick {
+            let (to, select) = row_point(page, pick, k, click);
+            if to {
                 if page == Page::Load {
                     menu.editor.load.list.pick = k;
+                    menu.editor.load.note = None;
                 } else {
                     menu.editor.import.pick = k;
                 }
                 moved = true;
             }
-            asked.select |= click;
+            asked.select |= select;
         }
         Target::Arrow(up) if click && !asking => {
             asked.up |= up;
@@ -1149,6 +1171,18 @@ pub(super) fn point(commands: &mut Commands, menu: &mut ResMut<Menu>, sfx: &Sfx,
     }
 }
 
+/// What the mouse on list row `k` does (`point`), `pick` being the row picked now: whether it moves the
+/// pick there, and whether it chooses the row (as A). On LOAD LEVEL a click picks a row and a click on
+/// the row picked chooses it, pointing does nothing (#309's review: its Delete and Rename act on the row
+/// picked, which pointing had moved to the last row the pointer crossed on its way to their legends,
+/// under the list); on IMPORT LEVEL, as on the main menu, pointing picks and a click chooses.
+fn row_point(page: Page, pick: usize, k: usize, click: bool) -> (bool, bool) {
+    match page {
+        Page::Load => (click && k != pick, click && k == pick),
+        _ => (k != pick, click),
+    }
+}
+
 /// The editor menu's screens take the frame's presses (see the module notes); `strings` the string
 /// table (the rename's keys' words).
 pub(super) fn input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, next: &mut NextState<super::super::AppState>, p: &EditorParams,
@@ -1163,10 +1197,12 @@ pub(super) fn input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx
     }
 }
 
-/// TEST LEVEL: the test map in the map editor (behind LOADING, as #193's EDITOR opened it), the menu
-/// on that entry for the way back; BF_MENU_GO's on the main menu's EDITOR too (play_menu.rs `shot`).
+/// TEST LEVEL: the test map in the map editor (behind LOADING, as #193's EDITOR opened it, its floor not
+/// bare: play.rs `bare_floor`), the menu on that entry for the way back; BF_MENU_GO's on the main menu's
+/// EDITOR too (play_menu.rs `shot`).
 pub(super) fn test_level(commands: &mut Commands, menu: &mut Menu, next: &mut NextState<super::super::AppState>) {
     menu.editor.entry = TEST;
+    super::super::set_bare_floor(false);
     super::start_loading(commands, menu, next, super::super::editor::TEST_LEVEL, false, true);
 }
 
@@ -1222,14 +1258,18 @@ fn step_list(commands: &mut Commands, sfx: &Sfx, list: &mut List, n: usize, show
 }
 
 /// CREATE LEVEL: up and down the rows, left and right the row's value (round its choices, the change
-/// sound), LB and RB the ground a level's textures at a time, A builds the map (the error sound while
-/// the list of textures is still coming), B back to the menu.
+/// sound), LB and RB the ground a level's textures at a time, A builds the map on the bare test floor
+/// (play.rs `bare_floor`; the error sound while the list of textures is still coming), B back to the
+/// menu. The ground chosen is held within the list once it's in, not before (#309's review: a key
+/// pressed while it was listing had put it back on the checker).
 fn create_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, next: &mut NextState<super::super::AppState>, p: &EditorParams) {
     let grounds: &Grounds = &p.grounds;
     let listed = grounds.scanned;
     let choices = if listed { grounds.count() } else { 1 };
     let c = &mut menu.editor.create;
-    c.ground = c.ground.min(choices - 1);
+    if listed {
+        c.ground = c.ground.min(choices - 1);
+    }
     let mut row = c.row;
     if campaign::step_pick(commands, sfx, &mut row, CREATE_ROWS.len(), asked) {
         c.row = row;
@@ -1269,6 +1309,7 @@ fn create_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &S
         println!("editor menu: CREATE LEVEL: the test map with {words} ({spacing} m apart)");
         play(commands, sfx, SND_SELECT);
         commands.insert_resource(Then(Start::Create { size, spacing, paint, words }));
+        super::super::set_bare_floor(true);
         super::start_loading(commands, menu, next, super::super::editor::TEST_LEVEL, false, true);
     } else if asked.back {
         menu.screen = Screen::Editor(Page::Menu);
@@ -1276,9 +1317,10 @@ fn create_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &S
 }
 
 /// LOAD LEVEL: with the delete question up, A or Y deletes the map and B or N doesn't; else up and down
-/// the list, A loads the map picked (its file read and checked first: one that can't be is refused on
-/// the line over the list), X (or Delete) asks to delete it, Y renames it, B back to the menu. With no
-/// map, the error sound.
+/// the list (a pick moved takes the note about the last one away), A loads the map picked (its file
+/// read and checked first: one that can't be is refused on the line over the list; its floor bare if
+/// it says so, play.rs `bare_floor`), X (the pad's, the Delete key) asks to delete it, Y renames it, B
+/// back to the menu. With no map, the error sound.
 fn load_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, next: &mut NextState<super::super::AppState>, p: &EditorParams) {
     let shown = shown_rows(p.cm.as_deref());
     let load = &mut menu.editor.load;
@@ -1305,7 +1347,11 @@ fn load_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx
         }
         return;
     }
+    let was = load.list.pick;
     if step_list(commands, sfx, &mut load.list, n, shown, asked) {
+        if load.list.pick != was {
+            load.note = None;
+        }
         return;
     }
     let picked = load.picked().cloned();
@@ -1320,6 +1366,7 @@ fn load_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx
                 println!("editor menu: LOAD LEVEL: {} (\"{}\") to be loaded on {}", m.path.display(), file.name, file.level);
                 play(commands, sfx, SND_SELECT);
                 let level = file.level.clone();
+                super::super::set_bare_floor(file.bare);
                 commands.insert_resource(Then(Start::Load { file, path: m.path.clone(), problems }));
                 super::start_loading(commands, menu, next, &level, false, true);
             }
@@ -1377,6 +1424,7 @@ fn import_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &S
                 println!("editor menu: IMPORT LEVEL: {} ({})", l.zone, l.title);
                 play(commands, sfx, SND_SELECT);
                 let zone = l.zone.clone();
+                super::super::set_bare_floor(false);
                 super::start_loading(commands, menu, next, &zone, false, true);
             }
             None => play(commands, sfx, SND_ERROR),
@@ -1496,11 +1544,14 @@ fn in_folder(dir: &Path, path: &Path) -> bool {
 }
 
 /// Saved map `old` of the maps folder `dir` (its listing `maps`) renamed `typed` (`clean_name`'s): refused
-/// for no name, for a name another saved map of the folder has (any case), and where the new name's file
-/// (`editor_maps::target`, #188's Save as rule) holds another map or a file that isn't a map file. Else
-/// its file is written again with its `name` member's value alone changed (`with_name`: every other byte
-/// as it was) under the new name's file name, then the old file taken away; a new name whose file is its
-/// own (a change of case on Windows) is written in place.
+/// for no name, for a name another saved map of the folder has (any case), where the new name's file
+/// (`editor_maps::target`, #188's Save as rule) holds another map or a file that isn't a map file, and for
+/// a file that isn't a map file (saying which). Else its file is written again with its `name` member's
+/// value alone changed (`with_name`: every other byte as it was) under the new name's file name, then the
+/// old file taken away; a new name whose file is its own (a change of case on Windows) is written in
+/// place. A file with no name of its own is named by its file (the listing's `stem_of`), so it's moved
+/// to the new name's file as it is (`fs::rename`: a change of case too), and a name its file name
+/// wouldn't say is refused (#309's review: `Fort #2` makes `Fort _2.json`, which lists as `Fort _2`).
 fn rename_map(dir: &Path, maps: &[Saved], old: &Saved, typed: &str) -> Result<Renamed, String> {
     let name = editor_maps::clean_name(typed);
     if name.is_empty() {
@@ -1522,7 +1573,15 @@ fn rename_map(dir: &Path, maps: &[Saved], old: &Saved, typed: &str) -> Result<Re
         There::Map(n) => return Err(format!("{} holds the saved map \"{}\"", file_word(&path), cut(&n, ASK_MOST))),
         There::Other => return Err(format!("{} is there, and isn't a map file", file_word(&path))),
     }
-    let text = with_name(&read_text(&old.path)?, &name)?;
+    let named = with_name(&read_text(&old.path)?, &name).map_err(|why| format!("{} {why}", file_word(&old.path)))?;
+    let Some(text) = named else {
+        let listed = editor_maps::stem_of(&path);
+        if listed != name {
+            return Err(format!("Its file has no name in it: \"{}\" would be listed as \"{}\"", cut(&name, 24), cut(&listed, 24)));
+        }
+        std::fs::rename(&old.path, &path).map_err(|e| format!("{} can't be renamed: {e}", file_word(&old.path)))?;
+        return Ok(Renamed::Done { name, path, left: None });
+    };
     let in_place = std::fs::canonicalize(&path).is_ok_and(|p| p == own);
     let to = if in_place { old.path.clone() } else { path };
     super::super::settings::write_atomically(&to, &text).map_err(|e| format!("{} can't be written: {e}", file_word(&to)))?;
@@ -1542,63 +1601,18 @@ fn read_text(path: &Path) -> Result<String, String> {
 
 /// A map file's text with its top-level `name` member's value made `name` and nothing else changed (the
 /// rename's: the file's own layout, its members' order and what this demo doesn't read all kept, byte
-/// for byte); a file with no name of its own (named by its file, as the listing names it) as it was. Err
-/// for a text that isn't a map file (JSON, an object, `format` "bf_play map": play_editor_maps.rs FORMAT).
-fn with_name(text: &str, name: &str) -> Result<String, String> {
-    let top = json::parse(text).map_err(|e| format!("it isn't JSON at line {}, column {}: {}", e.line, e.column, e.what))?;
+/// for byte; the member found as the listing finds it, play_editor_maps.rs `top_string_span`); None for
+/// a file with no name of its own (named by its file, as the listing names it). Err, in words that
+/// follow the file's name, for a text that isn't a map file (JSON, an object, `format` "bf_play map":
+/// play_editor_maps.rs FORMAT).
+fn with_name(text: &str, name: &str) -> Result<Option<String>, String> {
+    let top = json::parse(text).map_err(|e| format!("isn't JSON at line {}, column {}: {}", e.line, e.column, e.what))?;
     if top.members().is_none() || top.get("format").and_then(Value::as_str) != Some(editor_maps::FORMAT) {
-        return Err("it isn't a map file".into());
+        return Err("isn't a map file".into());
     }
+    let Some(span) = editor_maps::top_string_span(text, "name") else { return Ok(None) };
     let quoted = json::write(&Value::text(name));
-    Ok(match name_value_span(text) {
-        Some(span) => format!("{}{}{}", &text[..span.start], quoted.trim_end(), &text[span.end..]),
-        None => text.to_string(),
-    })
-}
-
-/// Where the top-level object's first `name` member's value is in `text` (JSON, read already), its
-/// quotes included, if it's a string: the members of objects inside it passed over, as strings are
-/// (their `"` and `\` escapes); a key written with escapes read as JSON reads it.
-fn name_value_span(text: &str) -> Option<std::ops::Range<usize>> {
-    let b = text.as_bytes();
-    let (mut i, mut depth) = (0, 0usize);
-    // (at the top level: whether the next string is a key, and whether the last key was "name")
-    let (mut key_next, mut after_name) = (false, false);
-    while i < b.len() {
-        match b[i] {
-            b'{' => {
-                depth += 1;
-                key_next = depth == 1;
-            }
-            b'[' => depth += 1,
-            b'}' | b']' => depth = depth.saturating_sub(1),
-            b',' if depth == 1 => {
-                key_next = true;
-                after_name = false;
-            }
-            b'"' => {
-                let start = i;
-                i += 1;
-                while i < b.len() && b[i] != b'"' {
-                    i += if b[i] == b'\\' { 2 } else { 1 };
-                }
-                let end = (i + 1).min(b.len());
-                if depth == 1 {
-                    if key_next {
-                        key_next = false;
-                        after_name = json::parse(&text[start..end]).ok().is_some_and(|k| k.as_str() == Some("name"));
-                    } else if after_name {
-                        return Some(start..end);
-                    }
-                }
-                i = end;
-                continue;
-            }
-            _ => {}
-        }
-        i += 1;
-    }
-    None
+    Ok(Some(format!("{}{}{}", &text[..span.start], quoted.trim_end(), &text[span.end..])))
 }
 
 /// Saved map `map` taken out of the maps folder `dir`: only a file of the folder (`in_folder`) that is
@@ -1617,8 +1631,8 @@ fn delete_map(dir: &Path, map: &Saved) -> Result<(), String> {
 // The session, the hooks
 
 /// A choice of the menu made in the session it opened (`Then`), on its first frame: CREATE LEVEL's ground
-/// put in as a map file's is (`Ground::load`: drawn and in the arena the frame after; not an undo step),
-/// with a line on the status bar; LOAD LEVEL's file to be loaded on the map (`MapFiles::load_on_first_map`,
+/// put in as a map file's is (`Ground::load`: drawn and in the arena the frame after; not an undo step)
+/// on the bare floor (set before the map started: `create_input`), with a line on the status bar; LOAD LEVEL's file to be loaded on the map (`MapFiles::load_on_first_map`,
 /// as BF_TEST_MAP_FILE's is). In play_editor_maps.rs's MapsUpdate, after the map's start has made its
 /// state anew (play_editor.rs `start_map`).
 fn apply(world: &mut World) {
@@ -1814,17 +1828,29 @@ mod tests {
         assert_eq!(g.level_step(5, -1), 3, "back from c: b");
     }
 
-    /// The top-level `name` is found past a nested one before it, its escapes included; none where the
-    /// file has none or it isn't a string.
+    /// The rename changes the top-level name alone, past a nested one before it, its escapes kept (#309's
+    /// review); a file with no name of its own has none to change (it's named by its file); a text that
+    /// isn't a map file is refused in words that follow its file's name.
     #[test]
-    fn the_name_found_is_the_top_levels() {
-        let text = "{ \"format\": \"bf_play map\", \"placed\": [{ \"name\": \"inner\" }], \"x\": { \"name\": \"deeper\" },\n  \"name\" : \"Cas\\\"tle\", \"level\": \"flat\" }";
-        let span = name_value_span(text).expect("a name");
-        assert_eq!(&text[span], "\"Cas\\\"tle\"");
-        assert_eq!(name_value_span("{ \"format\": \"bf_play map\", \"level\": \"flat\" }"), None);
-        assert_eq!(name_value_span("{ \"name\": null, \"level\": \"name\" }"), None, "a name that isn't a string; a value \"name\" isn't a key");
-        let escaped = "{ \"na\\u006de\": \"x\" }";
-        assert_eq!(name_value_span(escaped).map(|s| &escaped[s]), Some("\"x\""));
+    fn the_rename_changes_the_top_levels_name() {
+        let text = "{ \"format\": \"bf_play map\", \"placed\": [{ \"name\": \"inner\" }],\n  \"name\" : \"Cas\\\"tle\", \"level\": \"flat\" }";
+        assert_eq!(with_name(text, "Keep \"it\""), Ok(Some(text.replace("\"Cas\\\"tle\"", "\"Keep \\\"it\\\"\""))));
+        let nested = "{ \"format\": \"bf_play map\", \"lights\": [{ \"name\": \"h_128f3de2\" }], \"level\": \"flat\" }";
+        assert_eq!(with_name(nested, "x"), Ok(None));
+        assert_eq!(with_name("{ \"format\": \"other\", \"name\": \"x\" }", "y"), Err("isn't a map file".into()));
+        assert!(with_name("{ \"format\": ", "x").is_err_and(|e| e.starts_with("isn't JSON at line 1")));
+    }
+
+    /// Pointing at LOAD LEVEL's rows does nothing, a click picks one and a click on the row picked loads
+    /// it (#309's review: Delete and Rename act on the row picked); IMPORT LEVEL's are picked by pointing.
+    #[test]
+    fn load_levels_rows_go_by_clicks() {
+        assert_eq!(row_point(Page::Load, 2, 4, false), (false, false), "pointing: nothing");
+        assert_eq!(row_point(Page::Load, 2, 4, true), (true, false), "a click on another row picks it");
+        assert_eq!(row_point(Page::Load, 4, 4, true), (false, true), "a click on the row picked loads it");
+        assert_eq!(row_point(Page::Load, 4, 4, false), (false, false));
+        assert_eq!(row_point(Page::Import, 2, 4, false), (true, false), "IMPORT LEVEL: pointing picks");
+        assert_eq!(row_point(Page::Import, 2, 4, true), (true, true));
     }
 
     /// A folder of the test's own under the system's temporary folder, emptied.
@@ -1883,8 +1909,10 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// A rename to a name of the same file (a change of case on Windows) writes it in place; a file with
-    /// no name is moved as it is (the listing names it by its file).
+    /// A rename to a name of the same file (a change of case on Windows) writes it in place. A file with
+    /// no name of its own, one inside a section aside (#309's review), is listed by its file and moved as
+    /// it is to the new name's, a change of case too; a name its file wouldn't say is refused. A broken
+    /// file's refusal names it.
     #[test]
     fn a_rename_in_place_and_of_a_nameless_file() {
         let dir = scratch("place");
@@ -1896,13 +1924,26 @@ mod tests {
         let now = editor_maps::list(Some(&dir));
         assert_eq!(now.len(), 1, "one file still");
         assert_eq!(now[0].name, "CASTLE");
-        let nameless = "{ \"format\": \"bf_play map\", \"level\": \"flat\" }\n";
+        let nameless = "{ \"format\": \"bf_play map\", \"level\": \"flat\", \"lights\": [{ \"name\": \"h_128f3de2\" }] }\n";
         std::fs::write(dir.join("plain.json"), nameless).expect("write");
         let maps = editor_maps::list(Some(&dir));
-        let plain = maps.iter().find(|m| m.name == "plain").expect("plain").clone();
-        let Ok(Renamed::Done { path, .. }) = rename_map(&dir, &maps, &plain, "Field") else { panic!("not renamed") };
+        let plain = maps.iter().find(|m| m.name == "plain").expect("listed by its file, not the light's name").clone();
+        let refused = rename_map(&dir, &maps, &plain, "Fort #2").expect_err("a name its file wouldn't say");
+        assert!(refused.contains("\"Fort _2\""), "{refused}");
+        assert_eq!(std::fs::read_to_string(dir.join("plain.json")).expect("read"), nameless, "left as it was");
+        let Ok(Renamed::Done { path, name, .. }) = rename_map(&dir, &maps, &plain, "Field") else { panic!("not renamed") };
+        assert_eq!((name.as_str(), path.file_name().and_then(|f| f.to_str())), ("Field", Some("Field.json")));
         assert_eq!(std::fs::read_to_string(&path).expect("read"), nameless, "byte for byte");
         assert!(!dir.join("plain.json").exists());
+        let maps = editor_maps::list(Some(&dir));
+        let field = maps.iter().find(|m| m.name == "Field").expect("listed by its new name").clone();
+        assert!(matches!(rename_map(&dir, &maps, &field, "FIELD"), Ok(Renamed::Done { .. })), "a change of case");
+        assert!(editor_maps::list(Some(&dir)).iter().any(|m| m.name == "FIELD"), "listed in its new case");
+        std::fs::write(dir.join("broken.json"), "{ \"format\": \"bf_play map\", \"name\": \"Broken\", \"level\": \"flat\", }").expect("write");
+        let maps = editor_maps::list(Some(&dir));
+        let broken = maps.iter().find(|m| m.name == "Broken").expect("listed by its start").clone();
+        let refused = rename_map(&dir, &maps, &broken, "Mended").expect_err("not JSON");
+        assert!(refused.starts_with("broken.json isn't JSON at line 1"), "{refused}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

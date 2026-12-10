@@ -29,8 +29,8 @@
 //! Keys: arrows / WASD / d-pad move, Enter / Space / A select, Esc / Backspace / B back (Esc at
 //! the title quits), the pad's START is START (JOIN CAMPAIGN); on OPTIONS also R / the pad's X
 //! (reset the tab) and Q / E, LB / RB (the tabs), a held direction repeating there; on the editor's
-//! LOAD LEVEL R / Delete / the pad's X (delete) and Y / the pad's Y (rename), its question's Y and N,
-//! and the rename's typing (play_editor_menu.rs); the mouse picks and clicks (the main menu, the
+//! LOAD LEVEL Delete / the pad's X (delete; R isn't, the product owner's call) and Y / the pad's Y
+//! (rename), its question's Y and N, and the rename's typing (play_editor_menu.rs); the mouse picks and clicks (the main menu, the
 //! MULTIPLAYER submenu, OPTIONS and the editor's menu, not the campaign path), and its wheel scrolls
 //! the editor's lists.
 //!
@@ -868,7 +868,8 @@ struct Asked {
     select: bool,
     back: bool,
     start: bool,
-    /// the pad's X, R on the keys (D5): the OPTIONS screen's "Reset to defaults"
+    /// the pad's X, R on the keys (D5): the OPTIONS screen's "Reset to defaults"; on the map editor's
+    /// menu the pad's X alone (LOAD LEVEL's delete, whose key is Delete: `delete`, #309)
     x: bool,
     /// the pad's LB / RB, Q / E on the keys: the OPTIONS screen's tab before / after
     tab_prev: bool,
@@ -912,7 +913,8 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
     const RIGHT: [KeyCode; 2] = [KeyCode::ArrowRight, KeyCode::KeyD];
     // the map editor's menu (#309): the rename types, so its keys are the arrows, Enter (the name taken),
     // Backspace (a letter off) and Esc, and the pad's; the letters typed are its own (none kept from a
-    // screen before it). Its ground textures come in for CREATE LEVEL; the wheel scrolls its lists
+    // screen before it). R isn't its X: LOAD LEVEL's delete is the pad's X and the Delete key (the product
+    // owner's call). Its ground textures come in for CREATE LEVEL; the wheel scrolls its lists
     let page = match menu.screen {
         Screen::Editor(p) => Some(p),
         _ => None,
@@ -935,7 +937,7 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
         select: any(keys_if(&[KeyCode::Enter, KeyCode::NumpadEnter, KeyCode::Space]), &[GamepadButton::South]),
         back: any(if typing { &[KeyCode::Escape][..] } else { &[KeyCode::Escape, KeyCode::Backspace][..] }, &[GamepadButton::East]),
         start,
-        x: any(keys_if(&[KeyCode::KeyR]), &[GamepadButton::West]),
+        x: any(if page.is_some() { &[][..] } else { &[KeyCode::KeyR][..] }, &[GamepadButton::West]),
         tab_prev: any(keys_if(&[KeyCode::KeyQ]), &[GamepadButton::LeftTrigger]),
         tab_next: any(keys_if(&[KeyCode::KeyE]), &[GamepadButton::RightTrigger]),
         y: any(keys_if(&[KeyCode::KeyY]), &[GamepadButton::North]),

@@ -159,8 +159,8 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   no heading bands), with four buttons: **CREATE LEVEL**, **LOAD LEVEL**, **IMPORT LEVEL** and
   **TEST LEVEL**. The first three are at CAMPAIGN TYPE's (80, 152), (80, 180) and (80, 208); its
   fourth, at (80, 280) under the SYSTEM LINK band, is moved up to (80, 236), the same 28 under the
-  third. Their words and descriptions are the demo's ("Start a new map on the test floor: choose the
-  size of its ground and the texture it's laid with, then build on it.", "Open a map you saved in
+  third. Their words and descriptions are the demo's ("Start an empty map: choose the size of its
+  ground and the texture it's laid with, then build on it.", "Open a map you saved in
   the editor, to build on or to play. Saved maps can be renamed and deleted here too.", "Start from
   one of the game's levels, with its buildings, enemies, triggers and scripts, and build on top of
   it.", "The flat test floor with every weapon and pickup, to try things out and build on."). It
@@ -171,31 +171,47 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   editor (Backspace twice, in edit mode or in play) comes back to this menu on the entry it was
   opened by, each screen's choices as they were (the size and ground, the saved map, the level).
   * **CREATE LEVEL**: SELECT CAMPAIGN's panel (game-options `h_e61ae053`) and its A and B legends,
-    the typed title, the line "A new map on the test floor, with a ground of this size and
-    texture." and two rows drawn as OPTIONS' rows are (PROFILE OPTIONS' grid and styles: the label
+    the typed title, the line "An empty map, with a ground of this size and texture in its
+    middle." and two rows drawn as OPTIONS' rows are (PROFILE OPTIONS' grid and styles: the label
     right-aligned in its box, the value between the spinner's arrows on the selected row): **Map
     size**, the ground tool's sizes (16, 32, 64, 128 and 192 m a side, 64 first: [editor.md](editor.md),
     "The ground"), and **Ground**, the test floor's checker or one of the ground tool's 139 ground
     textures of 50 levels ("Painting the ground"; listed in the front end the first time the screen
-    opens, in about a second: meanwhile the row says "Listing..." and A is refused), each named
+    opens, in about a second: meanwhile the row says "Listing...", A and a step of the ground are
+    refused (the error sound) with the Select legend grey, and the ground chosen is kept for when
+    the list is in: #309's review found a key pressed then put it back on the checker), each named
     `<level>:<n>` as `BF_EDITOR_GROUND`'s `paint` names it, its picture beside four lines (the size
     and spacing, the level's title, its layer and repeat, the texture's hash). Left and right step
     the selected row's value round its choices (the change sound), LB / RB (Q / E) a level's textures
-    at a time. A makes the test map (its rack, pickups and music as TEST LEVEL's) with a flat ground
-    of that size in its middle, its points 0.5 m apart (1 m at 192 m: the ground's 256 cells a side),
-    laid whole with the texture (nothing with the checker), as the ground tool's New ground and a
-    paint over all of it would make it; the status bar says "A new map: a 128 m ground of sdm_e10
-    ground". It's a map like the test map's otherwise: Ctrl+S saves it as `test map <n>`.
+    at a time. A makes an empty map (the product owner's call in #309's review): the flat test
+    floor bare, without TEST LEVEL's pillars, weapon rack, pickups and music (play.rs `bare_floor`;
+    the log says "test map: a bare floor (#309): no rack, no pickups, no pillars, no music"), with a
+    flat ground of that size in its middle, its points 0.5 m apart (1 m at 192 m: the ground's 256
+    cells a side), laid whole with the texture (nothing with the checker), as the ground tool's New
+    ground and a paint over all of it would make it; the status bar says "A new map: a 128 m ground
+    of sdm_e10 ground". The floor's 200 m checker plane is kept around the ground, so there's ground
+    to stand on past its edges, and the start is the test map's: the map's middle, on the ground
+    (Shift+F5 plays from there; the editor has no start point of its own to move). The music menu
+    can still pick music for it. It's a map like the test map's otherwise: Ctrl+S saves it as
+    `test map <n>`, the file saying `"bare": true` ([editor.md](editor.md), "The file"), so LOAD
+    LEVEL, `BF_TEST_MAP_FILE` and the level tool's Load open it bare again.
   * **LOAD LEVEL**: the maps folder's saved maps (#188, [editor.md](editor.md) "Saving and loading a
-    map": the level tool's list, by name in any case) in SELECT CAMPAIGN's listbox (six rows, the
+    map": the level tool's list, by name in any case: a file's top-level `name`, else its file name,
+    never a `name` within it, a light's or a placed thing's, which #188's listing had taken when the
+    top level had none) in SELECT CAMPAIGN's listbox (six rows, the
     picked one selected with its echo; scrolling, its arrows dim with nothing more that way; the
     wheel scrolls it too), the folder on the line over the list, the map picked's level and file
     under it ("On SDM Level 5 Battle of Bulgar (sdm_e34); file Dunes.json"). A loads it: its level
     behind LOADING, then the file on it, as `BF_TEST_MAP_FILE` loads one. A file that can't be read,
     or whose level the level list hasn't, is refused on the line over the list in red (game-options'
     error text, style `h_f5821895`) with the error sound ("Lost level" not loaded: no level
-    zz_nowhere). **X** (R or Delete on the keys; the legend is SELECT CAMPAIGN's Delete Campaign's,
-    saying Delete) asks **"Delete the saved map "<name>"? Y/N"** in the game's message box
+    zz_nowhere), on one line (cut with "..." where it's longer: a longer one had wrapped onto the
+    list's up arrow); the line goes back to the map picked's when the pick moves. With no saved
+    map the Select, Delete and Rename legends are grey. **X** (the pad's X, the Delete key on the
+    keyboard; not R, which #309 had taken too: the product owner's call; the legend is SELECT
+    CAMPAIGN's Delete Campaign's, saying Delete, with the pad's X glyph: the front end's legends
+    show the pad's buttons alone, and a keyboard's DEL waits for #461's legends that follow the
+    device) asks **"Delete the saved map "<name>"? Y/N"** in the game's message box
     (`h_0ec41ef2`: its frame, "Attention", the string table's Yes and No on its A and B legends),
     alone on the screen as the Video tab's "Keep these settings?" is; A or Y deletes the file
     ("Deleted the saved map "Castle"" over the list), B or N leaves it. **Y** (the demo's Rename
@@ -209,12 +225,18 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     file (#188's Save as rule: "notes.json is there, and isn't a map file"). Else the file is
     written again under the new name's file name, its top-level `name` value changed and every
     other byte as it was (its layout, its members' order, what the demo doesn't read), then the old
-    file taken away; a file with no name of its own (named by its file) is moved as it is. 40
-    characters at most. Both act only on a file of the maps folder that is still one of its saved
-    maps: `BF_MAPS_DIR`'s in a test run, and a run without it lists none ("No maps folder in this
-    run: BF_MAPS_DIR names one.").
+    file taken away. A file with no top-level name (listed by its file name) is moved as it is when
+    the new name's file name says it ("plain" renamed "Field": `Field.json`); a name its file name
+    wouldn't say is refused, saying so ("Its file has no name in it: "Fort #2" would be listed as
+    "Fort _2"": `file_name` makes `#` a `_`), where #309 had moved it to a file the list showed
+    under another name (and, for a file whose only `name` was a light's, reported a rename the
+    list didn't show). A file that can't be read is refused by its file name ("broken.json isn't
+    JSON at line 1, ..."). 40 characters at most. Both act only on a file of the maps folder that
+    is still one of its saved maps: `BF_MAPS_DIR`'s in a test run, and a run without it lists none
+    ("No maps folder in this run: BF_MAPS_DIR names one.").
   * **IMPORT LEVEL**: the game's levels (the level tool's list but the test map: the squad
-    deathmatch maps, the deathmatch arenas, the missions' zones, each "<title> (<zone>)"), in the
+    deathmatch maps, the deathmatch arenas, the missions' zones, each by its title, with its zone
+    in brackets after it where two levels share the title, as a mission's zones do), in the
     same listbox, the level's kind and zone under it ("A mission's zone: m05_x"). A opens the
     editor on that level with everything of it (its ground, buildings, enemies, triggers and
     scripts), as the level tool's switch opens one: an arena alone, as the switch plays it. Built
@@ -224,7 +246,14 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     Backspace / B, START selecting), LOAD LEVEL's X and Y as above. The mouse points at and clicks
     the entries, the list's rows and arrows, CREATE LEVEL's rows and spinner arrows, the rename's
     keys and every legend (the question's Yes and No too): pointing selects (the move sound), a
-    click selects and chooses. The sounds are the other screens': move, select, change, error, the
+    click selects and chooses. LOAD LEVEL's rows go by clicks alone (#309's review: its row targets
+    fill the list right over the legends, so the pointer crossing them on its way to Delete or
+    Rename moved the pick, and those acted on another map than the one chosen): pointing at a row
+    does nothing, a click on another row picks it (the move sound), a click on the picked row (or
+    the Select legend) loads it. IMPORT LEVEL's rows, with no legend that acts on the pick but
+    Select, still pick as the pointer moves. On the rename a key held down types once (the
+    keyboard's repeats aren't read: Backspace takes one letter a press too; a Y held from opening
+    it had typed a "y"). The sounds are the other screens': move, select, change, error, the
     title's typing clicks, the slide as the menu opens.
   * A session opened from it has no match's rules (`Rules::default()`: no limits, no bot squads, no
     squads of SELECT SQUAD's). #193's session was handed the MULTIPLAYER screens' rules, which the
@@ -484,7 +513,7 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   (Esc at the title quits); the pad's START selects too, but on JOIN CAMPAIGN, where it begins
   (Enter or Space a second time does on the keyboard). On OPTIONS also R / the pad's X (reset the
   tab) and Q / E / LB / RB (the tabs), a held direction repeating there. On the map editor's menu
-  (#309) also R / Delete / the pad's X (delete the saved map picked) and Y (rename it) on LOAD
+  (#309) also Delete / the pad's X (delete the saved map picked; not R) and Y (rename it) on LOAD
   LEVEL, Y / A and N / B answering its question, Q / E / LB / RB on CREATE LEVEL (a level's ground
   textures at a time), and on its rename the keyboard's letters (Backspace a letter off, Enter the
   name, Esc back). The mouse points and clicks (on the main menu, the MULTIPLAYER submenu, SELECT
@@ -703,11 +732,41 @@ of nine files (eight saved maps, one of them on a level the list hasn't, `zz_now
   key typed it ("flat test6"), the Back legends went back to LOAD LEVEL and the menu; a click on
   CREATE LEVEL opened it, its size's right arrow stepped 64 to 128 m (the change sound), a hover on
   the Ground row selected it, its right arrow stepped the texture; Back twice to the main menu.
+* **After the review** (#309's first round), the same way:
+  * CREATE LEVEL at 16 m on sdm_e40's first texture (`BF_MENU_PRESS="a@0.5;down@1.0;down@1.5;a@2.5;
+    a@3.5;left@4.5;left@5.0;a@6.5"`, saved with `BF_EDITOR_SAVE="3,Bare sixteen"`): the ground on the
+    checker plane alone, no rack, pickups or pillars (TEST LEVEL's map, beside it, has them), "test
+    map: a bare floor (#309): ..." in the log and no music loaded, the file saying `"bare": true`;
+    loaded again, at the start and by the level tool's Load, bare again ([editor.md](editor.md),
+    "From the front end").
+  * The mouse on LOAD LEVEL, with the probe again (a scratch folder with that map and "A broken map",
+    a file with a trailing comma, first): a hover over two rows left the pick; the Delete legend
+    asked about the picked map, No kept it; a click on the picked row loaded it, here refused in red
+    on one line, cut with "..." ("A broken map" not loaded: it isn't JSON at line 1, column 84:
+    an...), with the error sound; a click on another row picked it (the move sound) and the line
+    went back to the map's; a hover over a third row then changed nothing; a click on the picked
+    row loaded "Bare sixteen", bare.
+  * Screenshots: an empty folder ("No saved maps yet": Select, Delete and Rename grey); CREATE
+    LEVEL while its list is coming (frame 20: "Listing...", Select grey); a down and a right pressed
+    while it's coming, the shot after it's in: the Ground row on sdm_e40:0 still, not the checker.
+    A folder of Fort and a file `plain.json` with no top-level name and a light's `name`: listed as
+    "plain" (not "h_128f3de2"); its rename to "Fort #2" refused in red on one line ("Its file has
+    no name in it: "Fort #2" would be listed as "Fort _2""), both files as they were.
+  * Unit tests (`cargo test --bin bf_play`): `load_levels_rows_go_by_clicks`,
+    `a_rename_in_place_and_of_a_nameless_file` (a nameless file with a light's name listed by its
+    file, "Fort #2" refused, "Field" moved byte for byte, a case change, a broken file's refusal
+    naming it), `the_rename_changes_the_top_levels_name` (play_editor_menu.rs);
+    `the_listing_reads_the_top_level`, `a_bare_floor_is_kept_in_the_file` (play_editor_maps.rs).
+  * Not run: R not deleting and a held key's repeats not typing (`BF_MENU_PRESS` presses neither the
+    keyboard's R nor its repeats: read in the code only).
 * **Unchanged**, against main's build (dddb517) with the same hooks, `capture_diff.py frames`: the
   front end through MULTIPLAYER, OPTIONS and CAMPAIGN TYPE (260 frames; the 30 that differ, all
   within (626-1028, 362-438), are the main menu's EDITOR description, the change); `--edit` and
   `--test BF_TEST_GOTO=0,0,0,-10`, 120 frames each, identical; MULTIPLAYER > DEATHMATCH > mp1 from the
-  menu (175 menu and 200 map frames), identical.
+  menu (175 menu and 200 map frames), identical. After the review, against main's 94e906a (#635's
+  hummer and #189's lights in): the same front-end run (the same 30 frames differ, in the same box),
+  `--edit` and `--test` identical, DEATHMATCH > mp1 (173 menu and 200 map frames) and the campaign
+  path there and back (400 menu frames) identical.
 * **Not checked**: real keys, pad and mouse (`BF_MENU_PRESS` fills the same `Asked` they do; the
   product owner tries them by hand); the sounds heard (`BF_MUTE`; `BF_SOUND_LOG` lists them).
 

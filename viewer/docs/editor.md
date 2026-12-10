@@ -26,11 +26,18 @@ command line needed. Since #309 it opens the editor's own menu first (`play_edit
 [menu.md](menu.md), "EDITOR", has its screens), whose four entries each start a session as below,
 on their own map:
 
-* **CREATE LEVEL**: the test map with a flat ground of the size chosen (the ground tool's sizes,
-  16 to 192 m, 0.5 m apart, 1 m at 192), laid whole with one of the ground tool's level textures
-  or left the checker ("The ground", "Painting the ground"). The ground goes in on the map's first
-  frame as a map file's does (`Ground::load`, after `start_map` has made the ground anew: no undo
-  step), with "A new map: a 128 m ground of sdm_e40 layer 1" on the status bar.
+* **CREATE LEVEL**: an empty map, the flat test floor bare (play.rs `bare_floor`, the product
+  owner's call in #309's review: none of TEST LEVEL's pillars, weapon rack, pickups and music), with
+  a flat ground of the size chosen in its middle (the ground tool's sizes, 16 to 192 m, 0.5 m
+  apart, 1 m at 192), laid whole with one of the ground tool's level textures or left the checker
+  ("The ground", "Painting the ground"). The floor's 200 m checker plane stays around it, ground to
+  stand on past its edges, and the start is the test map's, the map's middle on the ground
+  (Shift+F5 plays from there; there's no start point of the map's own to move yet). The ground goes
+  in on the map's first frame as a map file's does (`Ground::load`, after `start_map` has made the
+  ground anew: no undo step), with "A new map: a 128 m ground of sdm_e40 layer 1" on the status
+  bar. Saved, its file says `"bare": true` ("The file", below), so loading it again (LOAD LEVEL,
+  the level tool's Load, `BF_TEST_MAP_FILE`) makes the floor bare again; the music menu can still
+  give it music, which the file keeps as any map's.
 * **LOAD LEVEL**: a saved map of the maps folder, on its level, loaded on the session's first map
   as `BF_TEST_MAP_FILE` loads one (`MapFiles::load_on_first_map`; "Saving and loading a map"). The
   menu also deletes a saved map (after asking) and renames one, the file kept byte for byte but its
@@ -49,7 +56,8 @@ What the session is, whichever opened it:
   `BF_TEST_*` hooks are read for its first map), the editor's help shown, the `FromMenu` marker,
   and `EditorMode::Edit` with `AppState::Playing`, so `start_map` takes the squad out at once
   and puts the edit camera behind and above the start. The test map's rack, pickups and music
-  (on the test map), the tools, F5 and the level switch are all as on `--edit`.
+  (on the test map, but CREATE LEVEL's bare floor), the tools, F5 and the level switch are all as
+  on `--edit`.
 * **Out**: Backspace twice within 2 s (in edit mode or in play; the edit mode's help and the
   controls panel (H) both name it) leaves for the editor's menu, on the entry that opened the
   session, its screens' choices as they were (`menu::Return::editor`, `play_editor_menu.rs`
@@ -1665,7 +1673,9 @@ folder.
   each `.json` file whose first 4 KB say it's a map file and name its level (and the map's name, else the
   file's is shown; the writer puts them first), by name; other files aren't listed, whatever they hold (a name
   with an escape of a character that isn't ASCII, `"\é"`, crashed json.rs's error and with it every editor
-  session's start: #188's review).
+  session's start: #188's review). Those members are the file's top level's only (`top_string_span`, #309's
+  review): a file with no top-level `name` had been listed under the first `name` in it, a light's or a placed
+  thing's (`h_128f3de2`), and the front end's rename, which reads the top level, changed nothing the list showed.
 
 ### The file (version 1)
 
@@ -1714,6 +1724,7 @@ loaded and saved again is the same file to the byte, but for its name.
 | `version` | 1. A later ticket that adds a section or a member an older demo can pass over (and keeps) keeps the version; one that changes what a member means raises it, and an older demo refuses that file, saying so (#188's review). None: an older file's, read as this one |
 | `name` | the map's name: the level tool's row |
 | `level` | the level it's made on, a zone of the level list (`flat` for the test map) |
+| `bare` | `true` on a map the front end's CREATE LEVEL made (#309): the flat test floor bare, without the test map's pillars, weapon rack, pickups and music (play.rs `bare_floor`). Written only then, after `level`, and read only with `level` `flat`; anything but true or false is a problem, left out. None: false, the test map as it is |
 | `camera` | the edit camera: `at`, `yaw`, `pitch` (rad). None: the editor's own place for it |
 | `sky`, `music` | the picks, as `BF_TEST_SKY` and `BF_TEST_MUSIC` name them. None: the map's own |
 | `squad` | `types`: the four slots' character types (null: empty), `guns`: the guns given them (null: the type's own), in the roster's order (Brutus, Flint, Hawk, Tex's places) |
@@ -1867,7 +1878,17 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
   128 m ground laid with sdm_e40's layer 1, "A new map: ..." on the status bar; LOAD LEVEL's "flat
   test" with "8 of 8 placed things made"; IMPORT LEVEL's mp1 alone in edit mode; TEST LEVEL's test
   map. `--edit` and `--test BF_TEST_GOTO=0,0,0,-10` (120 frames each) against main's build before it
-  (dddb517): identical.
+  (dddb517): identical. After #309's review CREATE LEVEL's map is bare: at 16 m on sdm_e40's first
+  texture (`BF_MENU_PRESS="a@0.5;down@1.0;down@1.5;a@2.5;a@3.5;left@4.5;left@5.0;a@6.5"`,
+  `BF_EDITOR_SAVE="3,Bare sixteen"`) the ground on the checker plane alone, no rack, pickups or
+  pillars, "test map: a bare floor (#309): ..." in the log and no music loaded, the file saved with
+  `"bare": true` after its level; that file at the start (`--edit BF_TEST_MAP_FILE=<it>
+  BF_TEST_PLAY="3,start"`) bare again, Shift+F5 putting Tex at the map's middle on the ground ("play
+  from the map's start: tex leads at [0.00, -1.05, 0.00]"); and by the level tool's Load from the
+  test map (`--edit BF_EDITOR_LOAD="1,Bare sixteen" BF_TOOLS_LOG=1`, 150 frames): the rack and the
+  pillars in frames 0-10 ("27 weapons on the rack, 44 pickups", its music), the switch, then the bare
+  floor ("test map: a bare floor") with the 16 m ground from frame 20. `--edit` and `--test
+  BF_TEST_GOTO=0,0,0,-10` against main's build then (94e906a, with #189's lights): identical.
 * **A follower in the editor** (#364; `--test BF_TEST_GOTO=-20,30,-20,30
   BF_TEST_NPC="0.3,hawk,friend,dummy+follow,-20,-40" BF_TEST_NPC_TEAM="2,1;3.5,1" BF_TEST_EDIT=5.5
   BF_TEST_PLAY=8,start BF_FOLLOW_LOG=2`, 300 frames): the listing "placement 1 NPC 1 (type h_1639d89c,
