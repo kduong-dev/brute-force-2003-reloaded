@@ -48,7 +48,7 @@ cut frame has no wall test (0x70339-0x70345). No data hands a slot to any object
 | The seat | none: the body stays where it stood, still (`blocks_input`, as a turret's), hidden (`follow_camera`; drawn while a cutscene's camera is the picture). It is the parked body by who it is (`vehicles::parks`), not by being the controlled one, so a hand-over's new character is not hidden or cut off. Once the hummer is driven (Vehicles 3) the body rides along: each frame the hummer has moved it is put beside it where it stood when it got in (`ride_along`, [below](#the-body-rides-along)) | the ticket's choice; the model has no seat |
 | What enemies see | nothing of the body while it is hidden: it is left out of `sight_list` and out of a hostile turret's AI pick (`drive`, `aim_fire`). It does not wipe what an enemy already knew: the brain keeps a contact until its forget time (`brain::FORGET`, 15 s), so for that long an enemy that knew the body may still have it as its target, unseen | follows from "hidden"; the contact memory is the brain's and is left alone |
 | The squad | its leader stays the player: the squad follows the body where it stands (beside the hummer, once it is driven); the Squad Command menu still takes orders (`blocks_orders`); a hand-over to a squad member ends the ride (below) | orders keep working. The d-pad's keys 1-4 are the menu's (a tap hands over, held 0.25 s selects for the menu) and work aboard; only the `BF_TEST_SELECT` hook is read by the body's own input and is cut |
-| The crosshair | off while the body is parked (`play_hud.rs`): its gun is cut and the picture isn't its aim's. The reticle itself runs: its centre ray and the Squad Command menu's Move To cursor read the ride's view (below) | nothing to aim at; a centre dot would suggest the hummer fires |
+| The crosshair | off while the body is parked (`play_hud.rs`): its gun is cut and the picture isn't its aim's. The reticle itself runs: its centre ray and the Squad Command menu's Move To cursor read the ride's view (below) and pass the ridden hummer (#630, [below](#the-move-to-ray-aboard-630)) | nothing to aim at; a centre dot would suggest the hummer fires |
 | The HUD | stays (the bars, the radar, the squad's portraits, the weapon panel), with one line more: "[A] to get out." in the turret's controls line's place, a HUD root as the hint lines' so the letterbox fades it, and hidden while the squad menu or its Move To cursor is up (their hint rows are in that place). Since Vehicles 4 the hummer's health bar stands over that line and the item box is off aboard ([below](#the-hud-in-a-vehicle)) | the turret's HUD goes with its footage; a hummer has none, the body can be hurt, and the menu is how orders are given |
 | The camera | #554's was a placeholder; since Vehicles 4 a chase view over the hummer's roof ([below](#vehicles-4-the-driving-camera-and-the-hud-in-a-vehicle-556)) | the camera is Vehicles 4's |
 | Leaving | A (VB 36, Space on the keyboard), on its press, nothing while a cutscene has the world (`script::in_cutscene`: the body's other controls are off then) | the turret's button |
@@ -101,7 +101,9 @@ cleared, `PARKED` (who the parked body is, `vehicles::parks`) set. From that fra
   `VehicleUpdate`) does. What
   reads the camera in the Update chain, the reticle's centre ray, the Squad Command menu's Move To cursor and the
   depth of field, therefore reads the ride's view, one frame behind (the first frame aboard's reticle is still the
-  body's). A Move To given aboard points where the ride's view looks (Verified);
+  body's). A Move To given aboard points where the ride's view looks, past the ridden hummer, which the ray leaves out while the ride's
+  view is the picture (#630, [The Move To ray aboard](#the-move-to-ray-aboard-630): not on the blend in's frames nor on a hand-over's)
+  (Verified);
 * the sound system hears from the view's eye (`listener`), and none of the body's screen effects show
   (`play_dof.rs`), as for a turret.
 
@@ -219,7 +221,7 @@ and #109 in) with this branch merged in; "main's build" below is `bf_main/bf_pla
   Opening the map editor aboard (`--test`, `BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_EDIT=2.0`) ends the ride the same way at t 2.13 (the editor takes the characters out of the world, so the
   controlled one is another): the editor never has a ride to move a hummer from under.
 * **The camera aboard** (the review's): `BF_TEST_COMMAND="2.0:flint:0.4;3.0:move;5.0:accept"` on m08_b aboard `fv_hummer_0` (`BF_TEST_RSTICK="3.2,1,0,1.2"` swings the view on after the cursor opens):
-  the Move To cursor's centre ray reads the ride's view: its point is (63.5, 23.6, 152.2), on the hummer's roof (hull top 21.22 + 2.27) under the ride's eye 9 m back and 4 m up
+  the Move To cursor's centre ray reads the ride's view (round 2's numbers, before #630: the ray met the hummer, it now passes it): its point is (63.5, 23.6, 152.2), on the hummer's roof (hull top 21.22 + 2.27) under the ride's eye 9 m back and 4 m up
   at (69.9, 25.4, 158.6), where the same menu on foot gives (61.5, 23.0, 152.5), on the hull's near side, seen level from the body's eye; with the view swung first (`BF_TEST_RSTICK="1.2,1,0,0.7"`) the cursor
   takes another world point (678 at (66.0, 21.7, 156.0), where the unswung ride's takes 672). Accepting it orders Flint there and does not also get Tex out (the cursor's A is let go before the
   game's buttons read it, play_squad_menu.rs `menu_input`). The "[A] to get out." line is hidden while the cursor and the menu are up (frames 48 to 70 of the run have the cursor's own
@@ -771,7 +773,7 @@ round the hull last.
   are let go it springs back (`LOOK_RETURN`, at most `LOOK_RETURN_RATE`: round 1's return brought a half turn back
   at about 500 degrees a second, now 172 at most, most of the way in about 1.3 s). Not read under a cutscene or a
   pause. **Held while the Squad Command menu or its Move To cursor is up** (`SquadMenu::up`): aboard, the cursor
-  is on the ride view's centre ray (play_squad_menu.rs `find_point`), and round 1's spring back slid it back 0.6 s
+  is on the ride view's centre ray (play_squad_menu.rs `find_point`; past the hummer's own collision since #630), and round 1's spring back slid it back 0.6 s
   after the stick was let go.
 * **The wall test** (`camera::wall_test_in`): the follow camera's wedge, `STEPS` of eighths of the boom where the
   game's tries 0.75 and 0.5, the game's 0.4 m `FLOOR`, and the hummer's own collision and its cargo left out
@@ -1676,3 +1678,59 @@ the final build's logs.
   without it) a `Vehicle` has no wreck reach, so the exit and the nudge clear the hull only. The hummer's sound (#639) is on main now:
   its engine stops with the ride, as at any other end of one. A hummer's blast sets off what stands in its 8 m, as a barrel's does, so
   a squad member beside a hummer when it dies is hurt by it: wanted for a vehicle, but a design call for the product owner.
+
+### The Move To ray aboard (#630)
+
+#### What the real game does
+
+Not known: no footage of a squad order (Move To) given from a vehicle, and the game has no vehicle. On foot the cursor's centre ray
+(FUN_000becf0, play_reticle.rs `under_ray`) passes the player's own body, which is no placed object, and lands where the reticle points.
+
+#### What is the demo's own
+
+**Leaving the ridden hummer out of the centre ray is the demo's own rule** (no footage, no game function: the game has no vehicle):
+- `Arena::ray_object_past` is `ray_object` with placed objects' triangles left out (`ray_past_objects`' filter).
+- `vehicle_camera::ridden_objects` names them: the hummer's own and what stands in its hull, the objects the view's wall test passes
+  (`own_objects`).
+- `update_reticle` passes them to `under_ray` only while the controlled character is the body parked in the hummer (`vehicles::parks`)
+  **and** the ride's view is the picture (`Chase::picture`: written to the camera, not a cutscene's, the free camera's or the editor's
+  flight, and its blend in from the body's view over). The first build gated on the ride alone and passed the hummer on the frames
+  that still had the body's or another's camera.
+- The reticle runs one frame behind the ride's view, as before; `BF_SQUAD_MENU_LOG` prints the eye the cursor's ray runs from (not with
+  `BF_TEST_CURSOR_AT`, which says so).
+
+#556's view hangs 2.6 m over the roof, and the ray, 6 degrees over the view's axis (`CROSSHAIR_Y` 192), clears the roof from its default
+pose: the ticket's "always on the roof" was #554's placeholder camera. It meets the hull again when the view looks down (the right stick down).
+
+#### Verified
+
+`BF_MUTE=1 BF_BACKGROUND=1`, against `bf_main/bf_play_5b20d0c.exe` (main) and the first build of this ticket (r1).
+* **A look-down aboard** (m08_b `BF_TEST_GOTO=58.8,152.5,63.8,152.5 BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_0
+  BF_TEST_COMMAND="2.0:flint:0.4;3.0:move;7.0:accept" BF_TEST_RSTICK="1.2,0,-1,0.8" BF_SQUAD_MENU_LOG=1 BF_ORDER_LOG=1`, 100 frames): main's ray point is
+  (62.3, 23.0, 151.0), on the roof; this build's (61.7, 21.2, 150.4), the ground under the hummer, from the eye (66.4, 34.0, 155.1). The
+  cursor takes point 671 in both and Flint is ordered to (59.0, 21.7, 149.0). sdm_e10 (`BF_TEST_GOTO=47.2,-27.8,47.2,-27.8 BF_TEST_GO_AT=100
+  BF_TEST_VEHICLE_ENTER=1.0`, the same command and stick, 120): (45.8, 18.7, -31.7) on the roof to (44.9, 16.9, -31.7) on the ground, from (50.3, 27.4, -31.3);
+  point 898 in both.
+* **The default view and a swing** are the same as main's (m08_b unswung 160 frames and swung `BF_TEST_RSTICK="3.2,1,0,1.2"` 120, sdm_e10 unswung 120:
+  0 differ, the same points 659 ... 680 and 898, the same orders): the ray clears the hummer there.
+* **The tester's "1.0 m over the line from the eye"** is the crosshair's 6 degrees, not an error: the logged ray point is exactly on the line from
+  the logged eye (m08_b unswung: 5.5 degrees under level = the boom's 11.5 less 6.0), and 6 degrees is 1.05 m at the boom's 10 m, where the roof is.
+  The line along the view's axis, which the tester's 1.0 m probably came from, is that much lower (a guess: their line isn't in the repo).
+* **A hand-over's first frame** (m08_b `BF_TEST_COMMAND=2.0:flint BF_TEST_WARP="1.2,flint,58.0,152.5,270" BF_RETICLE_LOG=2
+  BF_TEST_GOTO=58.8,152.5,63.8,152.5 BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_0`, 70 frames): at t 2.67 main reads "centre on object
+  h_e48c8f5d at 6.7 m", r1 "the world at 25.1 m" (the hummer passed by a camera that isn't the ride's); this build 6.7 m, and every reticle line of
+  the log is main's.
+* **A ride's blend in** (m08_b `BF_TEST_GOTO=69,152,69,149 BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_3 BF_RETICLE_LOG=2`, 60 frames, the body looking at
+  hummer 3): at t 1.07 and 1.13 r1 reads "the world at 23.3 m" and "23.4 m", this build "object h_ff85dee7 at 9.7 m" and "9.8 m" as main does; the 60 lines
+  are main's. (`BF_TEST_VEHICLE_ENTER="1.0,fv_hummer_0;6.0,fv_hummer_3" BF_TEST_VEHICLE_LEAVE=3.0`, the second ride from beside hummer 3, has a ray that
+  clears it either way: main, r1 and this build read the same there.)
+* **On foot, 0 differ** against main: e34's staged Move To (`BF_MAP=e34 BF_TEST_GOTO=-83.39,-82.79,-70.8,-79.5,27 BF_TEST_GO_AT=999
+  BF_TEST_NO_HOSTILES=1 BF_TRIGGER_FIRE=trigger_letterbox204,12,0.05 BF_TEST_COMMAND="2.0:flint:0.4;3.0:move;5.0:accept" BF_ORDER_LOG=1`, 150 frames: the cursor
+  opens, point 781, Flint ordered there), sdm_e34's and m08_b's on foot (100 each, same command).
+* **Tests**: `cargo build --bins` with no warnings; `cargo test` the library 169 and `bf_play` 1053 passed, with
+  `the_centre_ray_can_pass_a_placed_object` (arena.rs).
+
+#### Guessed, not done, found
+
+* Whether the real game allows an order from a vehicle, and how it aims it: no footage.
+* A hummer on its side, and the view under a cutscene's camera while aboard (`Chase::picture`'s `shown`): not run.

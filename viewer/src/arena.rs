@@ -2840,6 +2840,14 @@ impl Arena {
         self.ray_tri_where(origin, dir, max, |t| !t.object.is_some_and(|o| objects.contains(&o))).map(|(t, _)| t)
     }
 
+    /// `ray_object` with the triangles of the placed objects `objects` (`Tri::object`) left out, as `ray_past_objects`: what the
+    /// crosshair's centre ray is on past the hummer the player rides (#630, play_reticle.rs `under_ray`: the view hangs outside
+    /// the hull, which on foot has no counterpart, the body being no placed object). With no object it is `ray_object`.
+    pub fn ray_object_past(&self, origin: Vec3, dir: Vec3, max: f32, objects: &[u32]) -> Option<(f32, Option<usize>)> {
+        self.ray_tri_where(origin, dir, max, |t| !t.object.is_some_and(|o| objects.contains(&o)))
+            .map(|(t, i)| (t, i.and_then(|i| i.object.map(|o| o as usize))))
+    }
+
     /// The level's blocker and hinter triangles with a corner within the box (x, z) `lo`..`hi`,
     /// with what each is (`body_kind`): bf_level's BF_ROUTE_FACES, to map them round a route.
     pub fn faces_in(&self, lo: Vec2, hi: Vec2) -> Vec<(BodyKind, [Vec3; 3])> {
@@ -3763,6 +3771,21 @@ mod tests {
         assert_eq!(a.ray_past_object(out, Vec3::X, 40.0, 99), a.ray(out, Vec3::X, 40.0));
         // from inside, away from the blocker and the other object: nothing is in the way
         assert!(a.ray_past_object(from, Vec3::NEG_X, 8.0, 7).is_none());
+    }
+
+    /// #630: the centre ray's object lookup passes the ridden hummer's objects and names the next thing it meets.
+    #[test]
+    fn the_centre_ray_can_pass_a_placed_object() {
+        let boxed = |lo: Vec3, hi: Vec3| -> Vec<([Vec3; 3], u8)> { box_tris(lo, hi).into_iter().map(|t| (t, 0)).collect() };
+        let at = |x: f32, object: u32, n: usize, a: Arena| a.with_turret(&boxed(Vec3::new(-0.5, 0.0, -0.5), Vec3::new(0.5, 2.0, 0.5)), &[],
+                                                                        Mat4::from_translation(Vec3::new(x, 0.0, 0.0)), object, n);
+        let a = at(10.0, 8, 1, at(5.0, 7, 0, Arena::flat(0.0)));
+        let from = Vec3::new(0.0, 1.0, 0.0);
+        let first = |o: &[u32]| a.ray_object_past(from, Vec3::X, 40.0, o).map(|(t, o)| ((t * 2.0).round() / 2.0, o));
+        assert_eq!(first(&[]), Some((4.5, Some(7))));
+        assert_eq!(first(&[7]), Some((9.5, Some(8))));
+        assert_eq!(first(&[7, 8]), None);
+        assert_eq!(a.ray_object_past(from, Vec3::X, 40.0, &[]), a.ray_object(from, Vec3::X, 40.0));
     }
 
     /// #614: a use line from the foot of a turret's stand starts inside the stand's collision and the
