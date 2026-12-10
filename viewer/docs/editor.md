@@ -1383,7 +1383,13 @@ a section of its own in the file ("The file", below), and #309's editor menu loa
   pools would wait for it); a file made on a level has no ground or pools to load (they're the flat test
   map's), and one that has them there is told so. A number used twice keeps the first.
 * **Held to what the editor makes** (#188's review): a thing's number and an NPC's number 1 to 1,000,000
-  (`MAX_ID`: one of u32's last had loaded, and the next thing placed overflowed the count); the first 4096
+  (`MAX_ID`, play_editor.rs: one of u32's last had loaded, and the next thing placed overflowed the count).
+  The tools number nothing past it: once a file's thing (or NPC) numbered 1,000,000 is loaded, a thing placed,
+  spawned, pasted or duplicated after it isn't, and the status bar says so ("Can't place Medkit h_f5123ace: its
+  number would be over 1000000"; such things had been numbered past it, saved, and skipped as over it on the
+  next load), and a file's thing whose number a thing on the map has (a test hook's, placed on the map's first
+  frame), with no other left, is skipped and kept (a save leaves it out while that thing is on the map). The
+  editor numbers from 1, one more a thing, so only a file written by hand gets there. The first 4096
   placed things and 10,000 level objects' changes read (`MAX_PLACED`, `MAX_LEVEL_EDITS`; the rest is one line,
   "3 placed things past the first 4096 (skipped)"); a place (a thing's, a level object's, the camera's) past
   10 km of the map's middle along an axis brought to that edge with a line (`MAX_REACH`: places of 3e38 m had
@@ -2739,13 +2745,36 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     no name (`plain.json`) loaded: saved over each with no question. In play (`--test BF_EDITOR_SAVE="0.5,Castle"
     BF_TEST_KEYS="1.5,y"`, 60 frames): the question on the HUD's message line (frame 15), the save after Y (26), no
     sky menu. The flat floor's recipe saved over its own file without a question, the same file to the byte;
-  * `cargo test`: 179 in the library and 1114 in the bin; new: json.rs's (`floats_read_back_to_the_bit`,
+  * **the review's round 2** (the slot-3 build; a fresh folder; frames of the status bar): the map's own file is
+    the only one a save writes over without asking. A fresh map saved as "castle" with yesterday's `castle.json`
+    there (`--edit BF_TEST_PLACE="0,medkit h_f5123ace,2,4,0" BF_EDITOR_SAVE="0.5,castle;1.0,castle;2.0,castle"
+    BF_TEST_KEYS="1.5,n;3.0,y;4.0,ctrl;4.0,s"`, 80 frames): asked (frame 10); the second save before the answer
+    drops the first ("map file: "castle" not saved: another save was asked for before the question was
+    answered") and asks again (17); N keeps yesterday's (25); asked again (33), Y replaces it (47, `Saved map
+    "castle" in place of the saved map "castle"`), and Ctrl+S after it is the map's own file (62, `Saved map
+    "castle"`, no question). A copy of it (`castle - Copy.json`, named "castle") loaded by `BF_TEST_MAP_FILE` and
+    saved with Ctrl+S asks (17) and N keeps the original (32); `castle.json` loaded and saved with Ctrl+S doesn't
+    ask (17); `castle.json` copied out of the folder and loaded by its path asks (17). The level tool's Save as
+    "castle" on a fresh map: the note and its buttons `Replace it (Y)` and `Don't save (N)` (20), the first
+    replaces (33). A file whose level has a line break: `Map file badlevel.json not loaded: no level e3 4`, one
+    line. **Nothing numbered past 1,000,000**: the tester's case, a file of a crate numbered 1000000 and an NPC
+    numbered 1000000 (`BF_TEST_MAP_FILE`, 190 frames), then a medkit placed (`BF_TEST_PLACE` at 1.0 s), an NPC
+    spawned (`BF_TEST_NPC`, 1.5 s), a scenery piece placed (`BF_TEST_SCENERY_PLACE`, 2.0 s), the crate copied,
+    pasted and duplicated (`BF_EDITOR_EDIT`, 3.0-3.8 s): each refused, `Can't place Medkit h_f5123ace: its number
+    would be over 1000000` (frame 17), `Can't spawn Brutus: ...` (25), `Can't place sdm_e34 h_f5270370: ...` (57),
+    `Can't duplicate Supply crate: ...` (61), the paste's on the console (the bar had the piece's loading then);
+    saved (93), the file holds the two things it had (2 and 1000000) and loads again with no problem ("2 of 2
+    placed things made"). With the NPC numbers alone at the cap (a crate 1, an NPC 2 numbered 1000000): a medkit
+    placed as thing 3, an NPC refused, the save the three. The first build of the refusal said `...: no number is
+    left for it (numbers go up to 1000000)`, which the status bar cut; now it's whole;
+  * `cargo test`: 179 in the library and 1115 in the bin; new: json.rs's (`floats_read_back_to_the_bit`,
     `values_round_trip`, `the_layout`, `broken_texts_are_errors`: `"\é"` among them, a panic in the first build;
     `number_readers`, `a_member_changes_in_place`) and play_editor_maps.rs's (`a_map_round_trips`: every section, to
     the bit; `what_it_doesnt_know_is_passed_over`, `unknown_kinds_are_reported_and_skipped`, `broken_files_are_refused`,
     `a_bad_ground_is_left_out`, `pools_are_named_by_their_place`, `numbers_past_the_cap_are_refused` (the tester's
-    file), `taken_numbers_are_given_new_ones`, `far_places_are_brought_in`, `long_lists_are_cut`,
-    `what_isnt_loaded_is_kept`, `names_are_cleaned`, `the_folder_rule`, `the_listing_takes_any_file`,
+    file), `taken_numbers_are_given_new_ones`, `nothing_is_numbered_past_the_cap` (the counts give 1000000, then
+    none; a load's thing whose number a thing on the map has, with none left, kept), `far_places_are_brought_in`,
+    `long_lists_are_cut`, `what_isnt_loaded_is_kept`, `names_are_cleaned`, `the_folder_rule`, `the_listing_takes_any_file`,
     `names_make_file_names`, `saves_ask_before_replacing`: case, `a/b`, `a\b`, `a_b`, `.` and `_`, names alike in
     their first 60 characters, a file of no name by its stem in the folder's case, a file that isn't a map file,
     the question's words; `the_answer_keys`: Y and N taken only while a save asks, not with Ctrl;

@@ -21,7 +21,9 @@
 //!    Never a crash: a file that isn't JSON, or isn't a map file, is refused whole and says why (the line
 //!    and column, json.rs).
 //!  - **Held to what the editor makes** (#188's review): MAX_FILE_BYTES at most; MAX_PLACED placed
-//!    things and MAX_LEVEL_EDITS level objects' changes loaded (the rest kept); numbers up to MAX_ID;
+//!    things and MAX_LEVEL_EDITS level objects' changes loaded (the rest kept); numbers up to MAX_ID
+//!    (play_editor.rs: the tools number nothing past it, so a map loaded with a thing numbered MAX_ID
+//!    takes no new thing, saying so, `no_number`, and a save never writes a number a load skips);
 //!    places within MAX_REACH of the map's middle (one past it is put at its edge); a ground and pools
 //!    the editor could have made (play_editor_ground.rs and play_editor_pools.rs `check`), whose paint
 //!    and liquids are of the level list's levels (a zone names an archive to read: one that isn't a
@@ -76,7 +78,7 @@ use bf_viewer::json::{self, Value};
 use bf_viewer::level_scene::{LevelObject, Placed as LevelPlaced};
 
 use super::*;
-use super::editor::{EditorMode, Placements, Thing};
+use super::editor::{EditorMode, Placements, Thing, MAX_ID};
 use super::editor_ground::{Ground, Layer, PaintKey, Shape};
 use super::editor_paint::Painter;
 use super::editor_pools::{LiquidKey, Pool, Pourer};
@@ -107,11 +109,6 @@ const MAX_STEM: usize = 60;
 /// text, and MAX_PLACED things and MAX_LEVEL_EDITS changes about 3 MB more. The demo's (64 MB before
 /// #188's review).
 const MAX_FILE_BYTES: u64 = 16 << 20;
-/// The highest number a file's placed thing (its `id`) and NPC (its `number`) may have: one over it is
-/// skipped (and kept). An id near u32::MAX was loaded, and the next thing placed overflowed the count
-/// (#188's review). The editor numbers from 1, one more a thing, so its own files are far below. The
-/// demo's.
-const MAX_ID: u32 = 1_000_000;
 /// The most entries of a file's list of placed things that are read (the rest skipped and kept): the
 /// tester's file of 1000 crates loads (#188's review). The demo's.
 const MAX_PLACED: usize = 4096;
@@ -1659,7 +1656,7 @@ fn load_start(p: &mut Pending, edit: bool, input: &Input, making: &mut Making, r
     let game = &input.game.0;
     p.started = input.player.sim_time;
     let f = &mut p.file;
-    keep_numbers(f, &mut making.placements, &mut making.tools);
+    p.problems.extend(keep_numbers(f, &mut making.placements, &mut making.tools));
     // the ground and its pools
     if f.ground.is_some() || !f.pools.is_empty() {
         if input.current.0 == "flat" {
@@ -1744,8 +1741,13 @@ fn load_start(p: &mut Pending, edit: bool, input: &Input, making: &mut Making, r
 /// this can have one: a hook's, due on the map's first frame (the hooks run before the maps' schedule).
 /// #188's review: a medkit and an NPC placed by hooks at 0 s were things 1 and 2 and NPC 1, and the
 /// file's things 1 and 2 were then listed in their places (`Placements::add_as`), the hooks' left on the
-/// map unlisted and two NPCs numbered 1.
-fn keep_numbers(file: &mut MapFile, placements: &mut Placements, tools: &mut Tools) {
+/// map unlisted and two NPCs numbered 1. With no new number left (MAX_ID given: a file's thing numbered
+/// MAX_ID), such a thing isn't made: it's kept (`Kept`), and the problems returned say so; such a kept
+/// entry keeps the number it has, with a console line. Its number is then a placed thing's, so a save
+/// leaves it out while that thing is on the map (`gather`: the map's thing has the number). Only a test
+/// hook's thing, placed on the loaded map's first frame, gets there (a load switches to its level, which
+/// starts empty), and only with a file written by hand.
+fn keep_numbers(file: &mut MapFile, placements: &mut Placements, tools: &mut Tools) -> Vec<String> {
     let (mut top_id, mut top_npc) = (0, 0);
     for e in &file.placed {
         top_id = top_id.max(e.id);
@@ -1754,7 +1756,7 @@ fn keep_numbers(file: &mut MapFile, placements: &mut Placements, tools: &mut Too
         }
     }
     for v in &file.kept.placed {
-        // (a kept entry's number past MAX_ID isn't kept for it: the count would overflow)
+        // (a kept entry's number past MAX_ID isn't kept for it: the count would pass it)
         let number = |key: &str| v.get(key).and_then(Value::as_u32).filter(|&n| n <= MAX_ID).unwrap_or(0);
         top_id = top_id.max(number("id"));
         if v.get("kind").and_then(Value::as_str) == Some("npc") {
@@ -1765,33 +1767,54 @@ fn keep_numbers(file: &mut MapFile, placements: &mut Placements, tools: &mut Too
     tools.reserve_npcs_up_to(top_npc);
     let ids: BTreeSet<u32> = placements.list.iter().map(|q| q.id).collect();
     let npcs: BTreeSet<u32> = placements.list.iter().filter_map(|q| match q.thing { Thing::Npc { id, .. } => Some(id), _ => None }).collect();
-    for e in &mut file.placed {
+    let (mut problems, mut unmade) = (vec![], vec![]);
+    file.placed.retain_mut(|e| {
+        let was = e.id;
         if ids.contains(&e.id) {
-            let id = placements.reserve();
-            println!("map file: placed thing {} is made as {id}: a thing on the map has its number", e.id);
+            let Some(id) = placements.reserve() else {
+                problems.push(format!("placed thing {was}: a thing on the map has its number, and no other is left (skipped)"));
+                unmade.push(placement_json(e));
+                return false;
+            };
+            println!("map file: placed thing {was} is made as {id}: a thing on the map has its number");
             e.id = id;
         }
         if let FileThing::Npc { number, .. } = &mut e.thing {
             if npcs.contains(number) {
-                let n = tools.reserve_npc();
-                println!("map file: placed thing {}'s NPC {number} is spawned as NPC {n}: an NPC on the map has its number", e.id);
+                let Some(n) = tools.reserve_npc() else {
+                    problems.push(format!("placed thing {was}: an NPC on the map has its NPC number {number}, and no other is left (skipped)"));
+                    unmade.push(placement_json(e));
+                    return false;
+                };
+                println!("map file: placed thing {was}'s NPC {number} is spawned as NPC {n}: an NPC on the map has its number");
                 *number = n;
             }
         }
-    }
+        true
+    });
     for v in &mut file.kept.placed {
         let npc = v.get("kind").and_then(Value::as_str) == Some("npc");
         if let Some(x) = v.get_mut("id").filter(|x| x.as_u32().is_some_and(|i| ids.contains(&i))) {
-            let id = placements.reserve();
-            println!("map file: the kept entry of placed thing {} is numbered {id}: a thing on the map has its number", x.as_u32().unwrap_or(0));
-            *x = Value::uint(id.into());
+            match placements.reserve() {
+                Some(id) => {
+                    println!("map file: the kept entry of placed thing {} is numbered {id}: a thing on the map has its number", x.as_u32().unwrap_or(0));
+                    *x = Value::uint(id.into());
+                }
+                None => println!("map file: the kept entry of placed thing {} keeps its number, which a thing on the map has: no other is left", x.as_u32().unwrap_or(0)),
+            }
         }
         if let Some(x) = v.get_mut("number").filter(|x| npc && x.as_u32().is_some_and(|n| npcs.contains(&n))) {
-            let n = tools.reserve_npc();
-            println!("map file: a kept entry's NPC {} is numbered NPC {n}: an NPC on the map has its number", x.as_u32().unwrap_or(0));
-            *x = Value::uint(n.into());
+            match tools.reserve_npc() {
+                Some(n) => {
+                    println!("map file: a kept entry's NPC {} is numbered NPC {n}: an NPC on the map has its number", x.as_u32().unwrap_or(0));
+                    *x = Value::uint(n.into());
+                }
+                None => println!("map file: a kept entry's NPC {} keeps its NPC number, which an NPC on the map has: no other is left", x.as_u32().unwrap_or(0)),
+            }
         }
     }
+    file.kept.placed.extend(unmade);
+    problems
 }
 
 /// A load's things asked for, the frame after its start (the ground in the arena by then): each placed
@@ -2149,10 +2172,46 @@ mod tests {
         assert!(map.placed.is_empty() && problems[0].contains("NPC number 4294967295 is over"), "{problems:?}");
         assert!(MapFile::from_json(&one("99999999999", "1")).expect("read").1[0].contains("99999999999 is over"));
         assert!(MapFile::from_json(&one("0", "1")).expect("read").1[0].contains("is 0"));
-        // (and so a load's numbers kept for its things leave room to count on: play_editor.rs `reserve`)
-        let mut placements = Placements::default();
-        placements.reserve_up_to(MAX_ID);
-        assert_eq!(placements.reserve(), MAX_ID + 1);
+    }
+
+    /// Nothing new is numbered past MAX_ID (#188's review: a file's thing numbered MAX_ID loaded, and the
+    /// things placed after it were numbered past it, saved, and skipped as over it on the next load): the
+    /// counts give MAX_ID, then none, and the tool places nothing, saying so (play_editor.rs `no_number`).
+    /// A load's thing whose number (or NPC number) a thing on the map has, with no other left, isn't made
+    /// but kept, saying so; the rest are made under their own.
+    #[test]
+    fn nothing_is_numbered_past_the_cap() {
+        let (mut placements, mut tools) = (Placements::default(), Tools::default());
+        placements.reserve_up_to(MAX_ID - 1);
+        tools.reserve_npcs_up_to(MAX_ID - 1);
+        assert!(!tools.npcs_full());
+        assert_eq!((placements.reserve(), tools.reserve_npc()), (Some(MAX_ID), Some(MAX_ID)));
+        assert!(tools.npcs_full());
+        assert_eq!((placements.reserve(), tools.reserve_npc()), (None, None));
+        assert!(super::super::editor::no_number("place", "Medkit").contains("1000000"));
+        // the tester's case: a file's thing numbered MAX_ID, and an NPC numbered MAX_ID
+        let text = r#"{ "format": "bf_play map", "level": "flat", "placed": [
+            { "id": 1000000, "kind": "object", "object": "breakable", "type": "h_09a6856d", "at": [0, -1.05, 4] },
+            { "id": 2, "kind": "npc", "number": 1000000, "type": "h_00000001", "team": 1, "at": [1, -1.05, 4] },
+            { "id": 4, "kind": "npc", "number": 1, "type": "h_00000001", "team": 1, "at": [2, -1.05, 4] },
+            { "id": 5, "kind": "object", "object": "breakable", "type": "h_09a6856d", "at": [3, -1.05, 4] } ] }"#;
+        let (mut map, problems) = MapFile::from_json(text).expect("read");
+        assert!(problems.is_empty() && map.placed.len() == 4, "{problems:?}");
+        // the map before the load: a medkit (thing 2) and an NPC (thing 3, NPC 1) placed by hooks
+        let (mut placements, mut tools) = (Placements::default(), Tools::default());
+        placements.add_as(2, Thing::Object { label: "Medkit".into(), kind: Kind::Pickup(0xf512_3ace), team: None }, Vec3::ZERO, 0.0, false, None);
+        tools.reserve_npcs_up_to(1);
+        let npc = Thing::Npc { id: 1, kind: 1, team: 1, fight: false, follow: false, frozen: false, placement: None, weapon: None };
+        placements.add_as(3, npc, Vec3::ONE, 0.0, false, None);
+        let problems = keep_numbers(&mut map, &mut placements, &mut tools);
+        assert_eq!(map.placed.iter().map(|e| e.id).collect::<Vec<_>>(), vec![MAX_ID, 5]);
+        assert_eq!(problems.len(), 2, "{problems:?}");
+        assert!(problems[0].starts_with("placed thing 2: a thing on the map has its number, and no other is left"), "{problems:?}");
+        assert!(problems[1].starts_with("placed thing 4: an NPC on the map has its NPC number 1, and no other is left"), "{problems:?}");
+        let raw = |k: usize, key: &str| map.kept.placed[k].get(key).and_then(Value::as_u32);
+        assert_eq!((raw(0, "id"), raw(0, "number"), raw(1, "id"), raw(1, "number")), (Some(2), Some(MAX_ID), Some(4), Some(1)));
+        // (and nothing placed next is numbered past it)
+        assert_eq!((placements.reserve(), tools.reserve_npc()), (None, None));
     }
 
     /// A load keeps its file's numbers for its things (an NPC's too) and gives those a thing on the map
@@ -2172,18 +2231,18 @@ mod tests {
         // the map before the load: a medkit (1) and an NPC (2, NPC 1) placed by hooks
         let mut placements = Placements::default();
         let mut tools = Tools::default();
-        placements.add_as(None, Thing::Object { label: "Medkit".into(), kind: Kind::Pickup(0xf512_3ace), team: None }, Vec3::ZERO, 0.0, false, None);
+        placements.add_as(1, Thing::Object { label: "Medkit".into(), kind: Kind::Pickup(0xf512_3ace), team: None }, Vec3::ZERO, 0.0, false, None);
         tools.reserve_npcs_up_to(1);
         let npc = Thing::Npc { id: 1, kind: 1, team: 1, fight: false, follow: false, frozen: false, placement: None, weapon: None };
-        placements.add_as(None, npc, Vec3::ONE, 0.0, false, None);
-        keep_numbers(&mut map, &mut placements, &mut tools);
+        placements.add_as(2, npc, Vec3::ONE, 0.0, false, None);
+        assert!(keep_numbers(&mut map, &mut placements, &mut tools).is_empty());
         assert_eq!(map.placed.iter().map(|e| e.id).collect::<Vec<_>>(), vec![6, 7, 3]);
         assert!(matches!(map.placed[1].thing, FileThing::Npc { number: 3, .. }));
         assert!(matches!(map.placed[2].thing, FileThing::Npc { number: 2, .. }));
         let raw = |k: usize, key: &str| map.kept.placed[k].get(key).and_then(Value::as_u32);
         assert_eq!((raw(0, "id"), raw(1, "id"), raw(1, "number")), (Some(4), Some(5), Some(4)));
         // (and what's placed next comes after all of them)
-        assert_eq!((placements.reserve(), tools.reserve_npc()), (8, 5));
+        assert_eq!((placements.reserve(), tools.reserve_npc()), (Some(8), Some(5)));
     }
 
     /// Places past MAX_REACH are brought to its edge, saying so; a pool past it is left out (#188's

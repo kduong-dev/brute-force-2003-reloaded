@@ -120,6 +120,7 @@
 //! (play_grenade.rs, play_gas.rs) is the squad thrower's only.
 
 use super::*;
+use super::editor::{no_number, MAX_ID};
 use bf_viewer::bf::hash::h;
 use bf_viewer::level_scene::{ModelPart, Placed};
 
@@ -297,7 +298,8 @@ pub(super) struct Tools {
     /// the menu's NPCs face the controlled character
     pub(super) npc_turn: f32,
     /// the NPCs spawned so far (the last one's number; a map file's load keeps its NPCs' numbers,
-    /// `reserve_npcs_up_to`, and gives one whose number is taken a new one, `reserve_npc`)
+    /// `reserve_npcs_up_to`, and gives one whose number is taken a new one, `reserve_npc`): MAX_ID at
+    /// most (play_editor.rs)
     spawned: u32,
     /// the object menu: the entry picked (into `Catalogue`) and its turn (rad)
     object: usize,
@@ -344,16 +346,27 @@ impl Tools {
 
     /// The NPC numbers up to `n` kept for NPCs still to be spawned under them (#188: a map file's), so
     /// one spawned meanwhile takes a number after them (#188's review). A file's numbers are MAX_ID at
-    /// most (play_editor_maps.rs), so the count can't overflow.
+    /// most (play_editor_maps.rs `id_at`), and `reserve_npc` gives none past it.
     pub(super) fn reserve_npcs_up_to(&mut self, n: u32) {
         self.spawned = self.spawned.max(n);
     }
 
-    /// A number for an NPC still to be spawned under it (#188: a map file's NPC whose number an NPC
-    /// spawned before the load has, play_editor_maps.rs `keep_numbers`): no other NPC takes it.
-    pub(super) fn reserve_npc(&mut self) -> u32 {
-        self.spawned += 1;
-        self.spawned
+    /// The NPC number for a new NPC (the NPC tool's, a hook's, a paste's; #188: a map file's NPC whose
+    /// number an NPC spawned before the load has, play_editor_maps.rs `keep_numbers`): no other NPC
+    /// takes it. None once MAX_ID is given (#188's review: a file's NPC numbered MAX_ID loaded, and the
+    /// NPCs spawned after it were numbered past it, saved, and skipped on the next load): the NPC isn't
+    /// spawned then, saying so (play_editor.rs `no_number`).
+    pub(super) fn reserve_npc(&mut self) -> Option<u32> {
+        (self.spawned < MAX_ID).then(|| {
+            self.spawned += 1;
+            self.spawned
+        })
+    }
+
+    /// Whether no NPC number is left for a new NPC (`reserve_npc` would give none): the selection's
+    /// paste of an NPC says so at once (play_editor_select.rs `paste`).
+    pub(super) fn npcs_full(&self) -> bool {
+        self.spawned >= MAX_ID
     }
 }
 
@@ -1797,16 +1810,29 @@ pub(super) fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
             continue;
         };
         // (one the selection makes again keeps its number, #187; the next new one's comes after it: a
-        // map file's NPCs are made again under their own numbers, #188)
+        // map file's NPCs are made again under their own numbers, #188. A new one takes the next thing
+        // number too, where the selection's and a file's have theirs. With no number left, MAX_ID given,
+        // it isn't spawned, saying so; one the selection asked for is told back, `Asks::unmade`: #188's
+        // review)
         let id = match again.and_then(|a| a.0) {
             Some(n) => {
-                tools.spawned = tools.spawned.max(n);
-                n
+                tools.reserve_npcs_up_to(n);
+                Some(n)
             }
-            None => {
-                tools.spawned += 1;
-                tools.spawned
+            None => tools.reserve_npc(),
+        };
+        let number = match again {
+            Some(a) => Some(a.1),
+            None => id.and_then(|_| placements.reserve()),
+        };
+        let (Some(id), Some(number)) = (id, number) else {
+            let why = no_number("spawn", &game.0.type_label(kind));
+            println!("test tools: {why}");
+            if let Some(a) = again {
+                asks.unmade.push((a.1, why.clone()));
             }
+            status.message = Some((why, MESSAGE_TIME));
+            continue;
         };
         // a squad type is its slot's character; any other is OTHER with its own type
         let mut m = Player::new(squad_of(kind));
@@ -1852,7 +1878,7 @@ pub(super) fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
             status.message = Some((format!("Spawned {label}"), MESSAGE_TIME));
         }
         let thing = super::editor::Thing::Npc { id, kind, team, fight, follow, frozen, placement: placed.as_ref().map(|pl| pl.name), weapon: gun };
-        placements.add_as(again.map(|a| a.1), thing, ground, m.yaw, false, None);
+        placements.add_as(number, thing, ground, m.yaw, false, None);
         squad.0.push(m);
     }
     let aimed = npc_at(&squad, origin, dir);
@@ -2223,18 +2249,17 @@ pub(super) fn spot_at(origin: Vec3, dir: Vec3, freecam: bool, air: f32) -> Optio
 /// pickup is also put on the `shelf`, so Home can put it back where it was if it's taken. A turret
 /// (#538) takes the team `turret_team` (`Tools::turret_team`) and is made one by play_placed_turrets.rs
 /// in the same frame (`LateTurret`; the first one on the flat floor a frame later); the listing keeps
-/// its team. `id`: the number it's listed under (#187: one the selection makes again keeps its own,
-/// play_editor_select.rs), else the next; that number is returned.
+/// its team. `id`: the number it's listed under (a new one's from `Placements::reserve`; #187: one the
+/// selection makes again keeps its own, play_editor_select.rs; #188: a map file's its own).
 #[allow(clippy::too_many_arguments)]
 fn place(commands: &mut Commands, game: &mut Game, assets: &mut ModelAssets, placements: &mut super::editor::Placements,
-         shelf: &mut super::testpickups::Shelf, list: &[Entry], i: usize, spot: Spot, yaw: f32, turret_team: u8, id: Option<u32>) -> u32 {
+         shelf: &mut super::testpickups::Shelf, list: &[Entry], i: usize, spot: Spot, yaw: f32, turret_team: u8, id: u32) {
     let e = &list[i];
     let (pose, name) = (placed_at(e, spot.at(), yaw), format!("placed {}", e.label));
     let root = commands.spawn((pose, Visibility::default(), Name::new(name.clone()))).id();
     let team = e.kind.is_turret().then_some(turret_team);
-    // (a number given: the selection's undo makes it again, or its paste, #187)
-    let id = placements.add_as(id, super::editor::Thing::Object { label: e.label.clone(), kind: e.kind, team }, spot.at(), yaw, matches!(spot, Spot::Air { .. }),
-                               Some(root));
+    placements.add_as(id, super::editor::Thing::Object { label: e.label.clone(), kind: e.kind, team }, spot.at(), yaw, matches!(spot, Spot::Air { .. }),
+                      Some(root));
     commands.entity(root).insert(super::editor::PlacedId(id));
     let air = matches!(spot, Spot::Air { .. });
     let fall = || super::pickups::Thrown { velocity: Vec3::ZERO, spin: Vec3::ZERO };
@@ -2282,13 +2307,12 @@ fn place(commands: &mut Commands, game: &mut Game, assets: &mut ModelAssets, pla
                 spawn_parts(commands, game, assets, &stand.model.parts, false, under, false);
                 spawn_parts(commands, game, assets, &turret.model.parts, true, root, false);
             }
-            return id;
+            return;
         }
         // (an effect isn't put as an object: `object_tool` asks play_effects.rs for it)
         Kind::Body(_) | Kind::Ale(_) => {}
     }
     spawn_parts(commands, game, assets, &e.model.parts, matches!(e.kind, Kind::Turret(_)), root, false);
-    id
 }
 
 /// An object entry's key: its type's, weapon's, effect's, ALE effect's or turret's hash, or a
@@ -2474,7 +2498,15 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
             }
             continue;
         }
-        place(&mut commands, &mut game.0, &mut assets, &mut placements, &mut shelf, &list.0, i, at, yaw, team, id);
+        // (a new one takes the next number, where the selection's and a map file's have theirs; with
+        // none left, MAX_ID given, it isn't placed, saying so: #188's review)
+        let Some(number) = id.or_else(|| placements.reserve()) else {
+            let why = no_number("place", &list.0[i].label);
+            println!("test tools: {why}");
+            status.message = Some((why, MESSAGE_TIME));
+            continue;
+        };
+        place(&mut commands, &mut game.0, &mut assets, &mut placements, &mut shelf, &list.0, i, at, yaw, team, number);
         // (the selection says what its undo or paste did: play_editor_select.rs)
         if id.is_none() {
             status.message = Some((format!("Placed {}", list.0[i].label), MESSAGE_TIME));

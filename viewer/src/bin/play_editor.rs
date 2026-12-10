@@ -314,6 +314,24 @@ pub(super) struct Placement {
     seen: bool,
 }
 
+/// The highest number a placed thing (its listing's, `Placement::id`) and an NPC (its NPC number,
+/// play_testtools.rs `Npc::id`) may have: the tools number no new thing past it (`Placements::reserve`,
+/// `Tools::reserve_npc` give none, and the thing isn't placed, `no_number`), and a map file's number
+/// past it is skipped and kept (play_editor_maps.rs `id_at`). #188's review: a file's thing numbered
+/// near u32::MAX loaded, and the next thing placed overflowed the count; then a file's thing numbered
+/// MAX_ID loaded, and the things placed after it were numbered past it, saved, and skipped as over it
+/// on the next load. The tools number from 1, one more a thing, so a map made in the editor is far
+/// below it: only a file written by hand gets there. The demo's.
+pub(super) const MAX_ID: u32 = 1_000_000;
+
+/// What the status bar and the console say when a new thing isn't placed because no number is left
+/// (`MAX_ID`: `Placements::reserve` or `Tools::reserve_npc` gave none): `verb` is the tool's ("place",
+/// "spawn", "paste", "duplicate"), `what` the thing's name. Short, so the status bar's line holds it
+/// whole (a longer one was cut there).
+pub(super) fn no_number(verb: &str, what: &str) -> String {
+    format!("Can't {verb} {what}: its number would be over {MAX_ID}")
+}
+
 /// Everything the tools have put on this map, the one list that owns it (see the module's
 /// notes): the tools add to it, the NPC tool keeps an NPC's team and behaviour and strikes off
 /// one it removes, `track` follows what play does to them. #187 (select, move, delete, undo) and
@@ -325,11 +343,10 @@ pub(super) struct Placements {
 }
 
 impl Placements {
-    /// Lists a thing just placed under number `id` if one is given (#187: a thing the selection's
-    /// undo makes again keeps the number it had, and a paste takes the one `reserve` gave it), else
-    /// the next (1, 2, ...); its number. The list stays in the numbers' order.
-    pub(super) fn add_as(&mut self, id: Option<u32>, thing: Thing, at: Vec3, yaw: f32, air: bool, entity: Option<Entity>) -> u32 {
-        let id = id.unwrap_or_else(|| self.reserve());
+    /// Lists a thing just placed under number `id`: a new thing's from `reserve` (1, 2, ...), one the
+    /// selection's undo makes again keeps the number it had (#187), and a map file's thing takes its
+    /// own (#188). The list stays in the numbers' order.
+    pub(super) fn add_as(&mut self, id: u32, thing: Thing, at: Vec3, yaw: f32, air: bool, entity: Option<Entity>) {
         self.next = self.next.max(id);
         let p = Placement { id, thing, at, yaw, air, entity, now: Now::Here, seen: entity.is_none() };
         if std::env::var("BF_TOOLS_LOG").is_ok() {
@@ -338,21 +355,23 @@ impl Placements {
         self.list.retain(|q| q.id != id);
         let at = self.list.iter().position(|q| q.id > id).unwrap_or(self.list.len());
         self.list.insert(at, p);
-        id
     }
 
-    /// A number for a thing still to be made (#187: a paste, which its tool makes in the next frame,
-    /// or once its piece is built): no other thing takes it.
-    pub(super) fn reserve(&mut self) -> u32 {
-        self.next += 1;
-        self.next
+    /// The number for a new thing (a tool's placing; #187: a paste, which its tool makes in the next
+    /// frame, or once its piece is built): no other thing takes it. None once MAX_ID is given (#188's
+    /// review): the tool then doesn't place it, saying so (`no_number`).
+    pub(super) fn reserve(&mut self) -> Option<u32> {
+        (self.next < MAX_ID).then(|| {
+            self.next += 1;
+            self.next
+        })
     }
 
     /// The numbers up to `id` kept for things still to be made under them (#188: a map file's, its
     /// tools make them over the next frames, a piece once it's built), so a thing placed meanwhile
     /// takes a number after them: a medkit placed while a load's scenery was built took number 2, and
     /// the file's piece 2 then replaced it (#188's review). A file's numbers are MAX_ID at most
-    /// (play_editor_maps.rs), so `reserve` can't overflow.
+    /// (play_editor_maps.rs `id_at`), and `reserve` gives none past it.
     pub(super) fn reserve_up_to(&mut self, id: u32) {
         self.next = self.next.max(id);
     }

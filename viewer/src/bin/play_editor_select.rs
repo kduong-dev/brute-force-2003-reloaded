@@ -2084,8 +2084,12 @@ fn apply(op: Op, sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
                 cx.say("Nothing under the pointer to paste on".into());
                 return;
             };
-            paste(sel, things, &clip, ground + Vec3::Y * clip.height);
-            cx.say(format!("Pasted {}", super::editor::describe(&clip.thing)));
+            let what = super::editor::describe(&clip.thing);
+            if paste(sel, things, cx.tools, &clip, ground + Vec3::Y * clip.height) {
+                cx.say(format!("Pasted {what}"));
+            } else {
+                cx.say(super::editor::no_number("paste", &what));
+            }
         }
         Op::Look => {}
         Op::Guns(false) => things.guns.open = None,
@@ -2212,8 +2216,11 @@ fn edit(op: Op, k: Key, sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
             if !clip.air {
                 at.y = ground_of(class_of(&clip.thing), &[], at.x, at.z, at.y);
             }
-            paste(sel, things, &clip, at);
-            cx.say(format!("Duplicated {name}"));
+            if paste(sel, things, cx.tools, &clip, at) {
+                cx.say(format!("Duplicated {name}"));
+            } else {
+                cx.say(super::editor::no_number("duplicate", &name));
+            }
         }
         Op::Delete => match things.delete(k) {
             Ok((record, pose, stand)) => {
@@ -2269,12 +2276,19 @@ fn edit(op: Op, k: Key, sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
 
 /// A copy of `clip` made at `at` (its listing's place: an object's lowest point, a piece's origin, an
 /// NPC's feet) by its tool (`Asks`), under a number of its own, and selected once it's there; a step.
-fn paste(sel: &mut Selection, things: &mut Things, clip: &Clip, at: Vec3) {
-    let id = things.placements.reserve();
+/// Not with no number left for it (`Placements::reserve` gives none; for an NPC, no NPC number, which
+/// its tool takes: `Tools::npcs_full`): false then, and no step, and the caller says so (play_editor.rs
+/// `no_number`, #188's review).
+fn paste(sel: &mut Selection, things: &mut Things, tools: &Tools, clip: &Clip, at: Vec3) -> bool {
+    if matches!(clip.thing, Thing::Npc { .. }) && tools.npcs_full() {
+        return false;
+    }
+    let Some(id) = things.placements.reserve() else { return false };
     things.remake(id, &clip.thing, at, clip.yaw, clip.air, false);
     sel.expected.insert(id);
     sel.history.push(Step::Add { key: Key::Placed(id), record: None });
     sel.select_made = Some(id);
+    true
 }
 
 /// What an undo or a redo did: the step's word, or why it couldn't be done (it's passed over); and

@@ -558,11 +558,19 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
             }
         };
         let (zone, piece) = (lists.levels[lists.entries[p.entry].0].zone.clone(), source(&lists, p.entry).1);
+        // (a new one takes the next number, where the selection's and a map file's have theirs; with
+        // none left, MAX_ID given, it isn't placed, saying so: #188's review)
+        let Some(id) = p.id.or_else(|| placements.reserve()) else {
+            let why = super::editor::no_number("place", &format!("{zone} h_{:08x}", piece.kind));
+            println!("test tools: {why}");
+            status.message = Some((why, super::testtools::MESSAGE_TIME));
+            continue;
+        };
         let place = Transform::from_translation(at.at()).with_rotation(Quat::from_rotation_y(p.yaw));
         let root = commands.spawn((place, Visibility::default(), PlacedScenery { zone: zone.clone(), kind: piece.kind },
                                    Name::new(format!("scenery {zone} h_{:08x}", piece.kind)))).id();
         let thing = super::editor::Thing::Scenery { zone: zone.clone(), kind: piece.kind, archetype: piece.archetype };
-        let id = placements.add_as(p.id, thing, at.at(), p.yaw, matches!(at, Spot::Air { .. }), Some(root));
+        placements.add_as(id, thing, at.at(), p.yaw, matches!(at, Spot::Air { .. }), Some(root));
         commands.entity(root).insert(super::editor::PlacedId(id));
         let built = &mut menu.built[b];
         bf_viewer::level_scene::spawn_object_parts(&mut commands, &built.parts, root, |part| part.material.clone());
