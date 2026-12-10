@@ -50,7 +50,7 @@
 //!    ride's: the reticle's centre ray and the Squad Command menu's Move To cursor (play_squad_menu.rs
 //!    `find_point`).
 //!  - **The HUD** (play_vehicle_hud.rs, #556): the body's stays (the demo's choice: the turret's goes with its
-//!    footage, and a hummer has none; the body can be hurt aboard, and the squad menu is how orders are given):
+//!    footage, and a hummer has none; the body takes no damage aboard, #649, and the squad menu is how orders are given):
 //!    the bars, the radar, the squad's portraits, the weapon panel, whatever they read of the body (the radar
 //!    turns with the body's own view, not this one), but not the crosshair (the body's gun is off while it is
 //!    parked: play_hud.rs) nor the item box (play_itembox.rs), with the hummer's health bar and the "[A] to get
@@ -159,7 +159,8 @@ const HOOK_SLACK: f32 = 1e-3;
 /// chain meets a frame before `control` ends the ride, is not the parked body, so it is neither hidden nor cut off from its
 /// pad for that frame. Read where the body's controls are cut (play_script.rs `blocks_input`, as for a turret), by the camera
 /// (play.rs `follow_camera`), the sight list, the turrets' AI pick (play_turret_ai.rs), the crosshair (play_hud.rs), the item box
-/// (play_itembox.rs, #556) and the depth of field (play_dof.rs). Set by `enter`, cleared by `leave` and by `leave_map`.
+/// (play_itembox.rs, #556), the depth of field (play_dof.rs) and the damage path (`safe_inside`, #649: play.rs `take_hit` and
+/// `Player::lose_health`, play_damage.rs `Hit::on`, play_gas.rs). Set by `enter`, cleared by `leave` and by `leave_map`.
 static PARKED: Mutex<Option<Who>> = Mutex::new(None);
 
 /// Whether `p` is the body parked in a vehicle (see PARKED).

@@ -96,6 +96,7 @@ cleared, `PARKED` (who the parked body is, `vehicles::parks`) set. From that fra
   `ride_along` last put it beside the hummer, once it has been driven: Vehicles 3) and drawn again. Only `BF_TEST_SELECT`, read by the body's own input, is cut aboard. The new character is not the
   parked body (`parks` is by who it is), so it is drawn, takes its pad and is a target from the frame of the
   hand-over, where the first build's global flag hid it for that frame;
+* it takes no damage of any kind while parked (#649, the product owner's decision: [below](#the-driver-is-safe-inside-649));
 * the camera is the ride's alone: `follow_camera` still steps the body's camera rig but does not write the main
   camera while the body is parked, and the ride's view (play_vehicle_camera.rs `place_view`, after the Update chain, schedule
   `VehicleUpdate`) does. What
@@ -149,7 +150,7 @@ In the order of the checks (`decide`, as the turret controller's): the controlle
 body any more (a hand-over); the hummer has left the world (taken out, or fallen under the world's floor,
 Vehicles 3: the body stays where it is parked); a turret was taken over meanwhile (one session at
 a time: a guard); the body died; the hummer was destroyed (the body comes out as for A, or stays parked
-where no door has ground; since Vehicles 7, #559, the spot is beyond what the wreck's hanging doors reach, the body is hurt, and the hummer is swapped for its wreck a frame later, [below](#vehicles-7-a-hummers-damage-and-death-559)); A. Leaving the map ends the ride with it (`leave_map`). A ride that ends keeps its
+where no door has ground; since Vehicles 7, #559, the spot is beyond what the wreck's hanging doors reach, the body is put out unhurt (#649), and the hummer is swapped for its wreck a frame later, [below](#vehicles-7-a-hummers-damage-and-death-559)); A. Leaving the map ends the ride with it (`leave_map`). A ride that ends keeps its
 session one more frame (`Session::ending`, the demo's: the body's camera is cut at once, `PARKED` is cleared in the
 frame of the end so that frame's input, drawing and sight are the body's, and the session is dropped at the next frame's start).
 That frame's picture is the camera as it was left: the ride's `place_view` writes nothing once the ride is left, so a turret's first view (a turret
@@ -829,7 +830,7 @@ round the hull last.
 
 #### The HUD in a vehicle
 
-* **The body's HUD stays** (the bars, the radar and the portraits, the weapon panel: the body can still be hurt,
+* **The body's HUD stays** (the bars, the radar and the portraits, the weapon panel: the body takes no damage aboard (#649),
   and its loadout is what it gets out with), without the crosshair (#554) and, since this ticket, without the item
   box while the body is parked (play_itembox.rs: its items can't be used or changed aboard; the demo's choice).
 * **The hummer's health**: a bar in the health bar's own look, one channel cut from the tutorial's picture of the
@@ -1660,17 +1661,23 @@ hummer puts the rider out alive. Once the ride is over, the body is a normal one
 * **Where it is held**: at the places damage is taken, not at each source. `vehicles::safe_inside` (play_vehicles.rs) is the one
   test (the parked body, except while a deliberate test kill is dealt: `BF_TEST_DIE` and `BF_TEST_SUICIDE`, `invincible::killing`,
   so the death can still be tried in a ride). It is asked by `Hit::on` (play_damage.rs: the type's factor is 0 for it, so every
-  source's amount is 0 and the sources that skip a hit of nothing, the areas, the grenades' and the missiles' blasts, a plate,
+  source's amount is 0 and the sources that skip a hit of nothing, the areas, the grenades' blasts, a plate,
   skip it whole: no hurt line, no tint, no victim entry), by `take_hit` (play.rs: the handler every hit, blast, fall, liquid and
-  trigger kill goes through, for a source that has no such skip) and by `Player::lose_health` (the three partial ticks: a plate's,
-  an area's, a gas cloud's), and the gas cloud's victim test (play_gas.rs: it has no skip of a hit of nothing). It stacks with the
+  trigger kill goes through: the missiles' blasts and the shots land at 0 here and are refused, with the blood and the line they would have drawn) and by `Player::lose_health` (the three partial ticks: a plate's,
+  an area's, a gas cloud's), and the gas cloud's victim test (play_gas.rs: it has no skip of a hit of nothing). The AI's and the blade's
+  shots don't tell the victim's brain it was attacked (`brain::attacked`, play.rs `land_ai_shot`, play_power_blade.rs), and the Energy
+  bolt's red tint is left alone (play_energy.rs): a hit that took nothing draws none. It stacks with the
   map editor's invincibility switch (#618), which it doesn't replace: that one lets the blood, the hurt line and the tint through;
   this one lets none.
 * **The wreck**: the rider is put out by `End::Wrecked` as before (`exit_wrecked`, beyond the wreck's reach), and the first
   build's `THROWN_OUT` hurt is gone. The wreck's blast (`explosion`: 25 EXPLOSION a second for a second to 8 m) is spawned with
   `EffectSpawn::spares` set to the rider's body when `ctl.ended()` says this hummer's destruction ended the ride, and
   play_effects.rs's `area_damage` leaves that character out of that area. The spare is by the area, not a time: a body put out
-  and walking back into the cloud of a gas grenade, or hit by another blast, is hurt as normal. Everyone else in the 8 m is hurt as
+  and walking back into the cloud of a gas grenade, or hit by another blast, is hurt as normal. **The product owner's decision (#649's
+  review): only the hummer's own blast spares them.** When something else wrecks the hummer, a missile rack's say, that blast
+  still catches the player put out (it is not spared; the parked body is safe from it only while the ride runs). The spared
+  rider is the parked body of a ride that `control` ended by the wreck, or one still running in that hummer when its blast starts (a
+  kill that runs after `control` in the frame, #557's crash: `ctl.riding()`). Everyone else in the 8 m is hurt as
   before (the squad, the enemies).
 * **Verified** (sdm_e10, 100 frames; the on-foot runs against `bf_play_5b20d0c.exe`, main): `BF_TEST_GOTO=47.2,-27.8,47.2,-27.8
   BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_0 BF_TEST_VEHICLE_DAMAGE=3.0,500,10 BF_VEHICLE_LOG=1 BF_COMBAT_LOG=1`: the ride ends at 3.00,

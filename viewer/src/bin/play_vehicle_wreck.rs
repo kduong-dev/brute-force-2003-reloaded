@@ -759,8 +759,11 @@ fn wreck(mut commands: Commands, mut states: Query<&mut Wrecks>, mut scenery: Re
             let (_, rotation, origin) = pose.to_scale_rotation_translation();
             let killer = scenery.killer(b);
             // the rider: the ride `control` ended this frame was ended by this hummer's destruction (a hand-over to a squad member, a turret
-            // taken or the body's death the same frame ended it as those, and puts no one out)
-            let rider = ctl.ended().is_some_and(|(v, why)| why == End::Wrecked && v.object as u32 == hum.object);
+            // taken or the body's death the same frame ended it as those, and puts no one out), or the ride still runs in this hummer: a
+            // kill that comes after `control` in the frame (#557's crash, a hit from a hook that runs later) blasts with the ride not yet
+            // ended, and `control` puts the body out next frame; the body is the parked one either way (`player`)
+            let rider = ctl.ended().is_some_and(|(v, why)| why == End::Wrecked && v.object as u32 == hum.object)
+                || ctl.riding().is_some_and(|v| v.object as u32 == hum.object);
             spawns.0.push(EffectSpawn { origin, rotation, source: Some(b), owner: killer, spares: rider.then(|| player.who()), ..EffectSpawn::new(explosion_type(), centre) });
             if log {
                 println!("t {now:.2}: {name} (object {}) is destroyed{}: its blast (h_{:08x}: {BLAST_AMOUNT} EXPLOSION a second for {BLAST_DURATION} s to {BLAST_RANGE} m) starts at {centre:.2}{}",

@@ -235,7 +235,8 @@ pub(super) fn strike(mut commands: Commands, time: Res<Time>, mut player: ResMut
             let push = if kit.blast.push > 0.0 { kit.blast.push } else { BLAST_DEFAULT_PUSH };
             ragdoll::death_shoves(u, ragdoll::Target::Root, root, (root - b.from).normalize_or(Vec3::Y), damage, kit.blast.damage_type, push);
         }
-        if leader {
+        // (the red tint is for a hit that took something: not the driver parked in a hummer, #649)
+        if leader && !super::vehicles::safe_inside(u) {
             tint.0 = 0.0;
         }
         if std::env::var("BF_COMBAT_LOG").is_ok() {

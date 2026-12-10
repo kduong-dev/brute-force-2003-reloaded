@@ -3904,7 +3904,7 @@ impl Player {
 
     /// Takes `amount` off the hit points, to 0 at the lowest, unless the map editor's invincibility
     /// switch holds them (play_invincible.rs, #618: the demo's own; a squad member only) or they are
-/// the driver parked in a hummer (`vehicles::safe_inside`, #649, the demo's own). The one
+    /// the driver parked in a hummer (`vehicles::safe_inside`, #649, the demo's own). The one
     /// place a hit point is lost: `take_hit` and the three partial ticks (a damage plate's, an
     /// area's, a gas cloud's) call it.
     fn lose_health(&mut self, amount: f32) {
@@ -6186,7 +6186,7 @@ fn land_ai_shot(u: &mut Player, h: &PendingHit, game: &Game, difficulty: &damage
     if let Some(b) = u.blood.get_mut(bled) {
         b.record = Some(hit.record());
     }
-    if let Some(by) = h.hit.by.filter(|_| h.hit.friendly >= 1.0) {
+    if let Some(by) = h.hit.by.filter(|_| h.hit.friendly >= 1.0 && !vehicles::safe_inside(u)) {
         brain::attacked(u, by, true);
     }
 }
