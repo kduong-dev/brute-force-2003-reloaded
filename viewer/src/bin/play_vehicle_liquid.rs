@@ -16,6 +16,11 @@
 //!    hummer on the map is looked at when it has moved since the last look (and the first time), driven or put there by the map editor or a
 //!    hook, and each flooded one every frame. **Latched**: a hummer once flooded is flooded until the map ends (`FLOODED`), wherever it
 //!    is taken after, so it stays stalled. A liquid under the hubs, however long the drive through it, is nothing: no splash, no drag, no stall.
+//!    An overturned hummer (#635: past 45 degrees, on its side or its roof, play_vehicle_righting.rs `overturned`) is looked at where its
+//!    hubs would be once righted (`vehicle_righting::upright_hubs`: upright on its heading over the ground its lowest corner lies on), the
+//!    product owner's rule (2026-12-10): one that tips over in water shallower than its hubs is not flooded and can be righted, only deep
+//!    water floods it for good; one being righted is looked at once it has landed. A hummer tipping over in water between its hubs' height
+//!    on its wheels (0.572 m) and their height leaning on two wheels at 45 degrees (0.40 m) floods as it leans, before it is overturned.
 //!  - **The engine** (`engine`, called by play_driving.rs `drive`): a flooded hummer's driver pushes nothing (the controls are zeroed, the
 //!    `driver` flag kept), so the throttle does nothing, the steering and the brake with it, and the hummer is never woken again once it
 //!    rests; with nothing pushed it coasts, and the brakes hold it under `HOLD_SPEED`. The hummer's sound stops with it: the engine fades
@@ -273,10 +278,13 @@ fn flood(time: Res<Time>, usables: Option<Res<super::usables::Usables>>, mut dri
             }
         };
         let was = flooded(object);
-        if !was && !moved {
+        // (one being righted, #635, is looked at once it has landed: on the way its hubs pass through what it lay in)
+        if !was && (!moved || driving.flipping(object)) {
             continue;
         }
-        let hubs = rig.axle.map(|p| place.transform_point3(p));
+        // (an overturned one, #635, where its hubs would be once righted: the product owner's rule for shallow water)
+        let hubs = if super::vehicle_righting::overturned(place) { super::vehicle_righting::upright_hubs(place, v.hull, rig.axle) }
+                   else { rig.axle.map(|p| place.transform_point3(p)) };
         let under = hubs_under(&hubs, |p| a.liquid_inside(p).map(|(_, surface, liquid)| (surface, liquid)));
         let count = under.iter().flatten().count();
         if !was && count == 0 {

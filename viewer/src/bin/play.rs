@@ -1106,7 +1106,7 @@ fn end_play(mut commands: Commands, before: Option<Res<Before>>,
                                                     Without<bevy::ecs::observer::Observer>)>,
             mut cursor: Query<&mut Window, With<PrimaryWindow>>, mut saved: ResMut<focus::Saved>,
             mut turret: ResMut<turret_control::TurretControl>, mut hidden: ResMut<hud::HudHidden>, mut ride: ResMut<vehicles::VehicleControl>,
-            mut driving: ResMut<driving::Driving>, mut hum: ResMut<vehicle_sound::Hum>) {
+            mut driving: ResMut<driving::Driving>, mut hum: ResMut<vehicle_sound::Hum>, mut righting: ResMut<vehicle_righting::Righting>) {
     let before = before.map(|b| b.0.clone()).unwrap_or_default();
     // (a grab saved across a lost focus belongs to this map: play_focus.rs)
     saved.0 = None;
@@ -1115,6 +1115,8 @@ fn end_play(mut commands: Commands, before: Option<Res<Before>>,
     // (so is a hummer the player is in: play_vehicles.rs; and the driven hummers' bodies, play_driving.rs)
     vehicles::leave_map(&mut ride);
     driving::leave_map(&mut driving);
+    // (and the righting of an overturned one, its hook's times too: play_vehicle_righting.rs)
+    vehicle_righting::leave_map(&mut righting);
     // (and the sound of the hummers: play_vehicle_sound.rs)
     vehicle_sound::leave_map(&mut hum);
     for (e, parent) in &all {
@@ -1437,6 +1439,8 @@ fn main() {
         .add_plugins(vehicle_wreck::plugin)
         // (what a driven hummer runs into and what hurts it, #557: in the ride's schedule too, around the drive)
         .add_plugins(vehicle_impacts::plugin)
+        // (an overturned hummer righted by Y, #635: its resource alone; its work is in the ride's existing systems)
+        .add_plugins(vehicle_righting::plugin)
         // (the AI and a driven hummer, #558: in the ride's schedule too, after the impacts)
         .add_plugins(vehicle_ai::plugin)
         .init_resource::<UsePanel>()
@@ -1764,6 +1768,8 @@ mod moving;
 mod vehicle_wreck;
 #[path = "play_vehicle_impacts.rs"]
 mod vehicle_impacts;
+#[path = "play_vehicle_righting.rs"]
+mod vehicle_righting;
 #[path = "play_vehicle_ai.rs"]
 mod vehicle_ai;
 use bf_viewer::arena as world;
