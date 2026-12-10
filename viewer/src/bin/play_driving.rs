@@ -46,6 +46,9 @@
 //!  - **Moved by another** (`drive`): a hummer that the map editor or a hook has moved since it last moved itself is taken
 //!    up from there, still; one under the world's floor (the game's -500 m, `OUT_OF_WORLD`, where the editor's deletion
 //!    sinks it too) is driven no more. Its speed is held to what its contacts hold (`MAX_SPEED`), so a fall stays bounded.
+//!  - **Flooded** (#650, play_vehicle_liquid.rs): a hummer with a wheel hub under a liquid has stalled for good. The driver's controls reach
+//!    it through `vehicle_liquid::engine`, which gives a flooded one none (it coasts and the brakes hold it, as with nothing pushed), and the
+//!    liquid's drag slows it (`Driving::slow`).
 //!
 //! The arena (`Arena::movable`, `Arena::move_object`) and the model's root (play_moving.rs `move_placed`) follow it each
 //! frame; the drawn wheels (`pose_wheels`) are the model's tyre, rim and inner disc geosets cut into four at the first
@@ -1012,6 +1015,13 @@ impl Car {
         }
     }
 
+    /// Slows it, and its spin, to `factor` (0..1) of what they are: a liquid's drag on a hummer with its hubs under (#650,
+    /// play_vehicle_liquid.rs `drag`, **invented**). Its steering and wheels are as they were.
+    fn slow(&mut self, factor: f32) {
+        self.v *= factor;
+        self.w *= factor;
+    }
+
     /// The box round it and its reach this frame (`dt` s at its speed, at most `MAX_SPEED`), with `FACE_MARGIN`: the faces to
     /// gather.
     fn gather(&self, dt: f32) -> (Vec3, Vec3) {
@@ -1157,6 +1167,20 @@ impl Driving {
         self.cars.iter_mut().map(|c| Heard { object: c.object, name: c.name, origin: c.place().translation, speed: c.v.length(), forward: c.speed(), controls: c.last,
                                              knocks: std::mem::take(&mut c.knocks), squeal: std::mem::take(&mut c.squeal) }).collect()
     }
+
+    /// How fast hummer `object`'s car moves (m/s, all of its velocity): what a liquid's splash is told (#650, play_vehicle_liquid.rs).
+    /// None for a hummer that has never been driven (it has no car: it is where the level, the editor or a hook put it).
+    pub(super) fn speed_of(&self, object: u32) -> Option<f32> {
+        self.cars.iter().find(|c| c.object == object).map(|c| c.v.length())
+    }
+
+    /// Slows hummer `object`'s car to `factor` (0..1) of its speeds: a liquid's drag on it (#650, play_vehicle_liquid.rs). Nothing for a
+    /// hummer with no car.
+    pub(super) fn slow(&mut self, object: u32, factor: f32) {
+        if let Some(c) = self.cars.iter_mut().find(|c| c.object == object) {
+            c.slow(factor);
+        }
+    }
 }
 
 /// Leaving the map (play.rs `end_play`): its hummers' bodies go with it.
@@ -1260,8 +1284,8 @@ fn drive(mut driving: ResMut<Driving>, ctl: Res<VehicleControl>, time: Res<Time>
         whole
     });
     let hook = drive_hook(driving.hook.get_or_insert_with(|| parse_drive(&std::env::var("BF_TEST_DRIVE").unwrap_or_default())), now);
-    // what the driver pushes
-    let pushed = ride.as_ref().map(|_| controls(&mut pad, now, &keys, &pads, hook, script::in_cutscene() || menu.up()));
+    // what the driver pushes (nothing of it reaches a flooded hummer's dead engine: play_vehicle_liquid.rs `engine`, #650)
+    let pushed = ride.as_ref().map(|v| super::vehicle_liquid::engine(v.object as u32, controls(&mut pad, now, &keys, &pads, hook, script::in_cutscene() || menu.up())));
     if let (Some(v), Some(rig), Some(c)) = (&ride, ride.as_ref().and_then(|v| v.rig.clone()), pushed) {
         let object = v.object as u32;
         let known = driving.cars.iter().position(|k| k.object == object);

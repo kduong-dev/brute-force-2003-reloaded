@@ -38,7 +38,9 @@
 //!    go and pressed again. `BF_CAPTURE_FREEZE`'s hold on the clock (a test tool) counts as one of these menus: the toot stops. A toot
 //!    sounding as one of these begins, or as the ride ends (A, a hand-over, the hummer's wreck, the body's death, the level's end), fades out
 //!    over `FADE_OUT`. `BF_MUTE` makes no voice and keeps the log. Leaving the map starts the state over (`leave_map`, on `OnExit(Playing)`)
-//!    and despawns the voice with the map's other entities (play.rs `end_play`).
+//!    and despawns the voice with the map's other entities (play.rs `end_play`). A flooded hummer (a hub under a liquid: #650, play_vehicle_liquid.rs)
+//!    has a dead horn, its electrics drowned with the engine: a toot sounding stops, "the hummer is flooded" in the log, and a press does nothing
+//!    (the demo's own choice, with the engine's).
 //!
 //! **Not done** (out of scope): enemies hearing the horn. The game's hummer posts no noise to the AI (the hearing rule FUN_0004d230 has three
 //! callers: a footstep, a gun's round, a grenade); a horn would be EVT_SOUND_ENEMY_NOISE (49), which six personalities answer with
@@ -344,6 +346,8 @@ fn sound(mut commands: Commands, time: Res<Time>, real: Res<Time<Real>>, ctl: Re
         else if player.dead { Some("the player is dead") }
         else if *mode.get() == editor::EditorMode::Edit { Some("the map editor's edit mode") }
         else if menu.up() { Some("the Squad Command menu is up") }
+        // (a flooded hummer's electrics are drowned with its engine: #650, play_vehicle_liquid.rs)
+        else if riding.as_ref().is_some_and(|v| super::vehicle_liquid::flooded(v.object as u32)) { Some("the hummer is flooded") }
         else { None };
     let mix = sound_classes::Mix::from_settings(&settings);
     // (the volume a voice's sink has as the last frame left it, for the log: `sound_classes::revolume` sets it from the voice's own volume in

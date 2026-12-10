@@ -40,6 +40,9 @@
 //!  - **The doors are the demo's own rule**: metal_door_1 (h_1edc357e, 0.93 s, a heavy clunk) at the driver's door at the
 //!    take-over and, for the player's own leave, at the leave; read from another level where the map's libraries lack it
 //!    (m03_c and e16).
+//!  - **A flooded hummer is silent** (#650, play_vehicle_liquid.rs `flooded`; the demo's own): its engine stops (fading out over `FADE_OUT`,
+//!    "the engine has flooded" in the log) the frame after a hub goes under a liquid and does not start again, and its tyres make no
+//!    skid. Its knocks still play.
 //!
 //! The sounds go through the demo's usual paths: the engine is a looping voice of its own as the Minigun's spin loop is
 //! (play_minigun.rs: `Voice` with its class's slider, the volume `Voice::own` set each frame, `BF_MUTE`), its pitch set live
@@ -389,6 +392,8 @@ fn hum(mut commands: Commands, time: Res<Time>, ctl: Res<VehicleControl>, mut dr
     let riding = ctl.riding().cloned();
     // (a cutscene has the world: the level's end sets the bit too; the editor's edit mode has no character; a dead player's world is over)
     let quiet = script::in_cutscene() || player.dead || *mode.get() == editor::EditorMode::Edit;
+    // (a flooded hummer's engine has stopped for good, and its tyres under the liquid squeal no more: #650, play_vehicle_liquid.rs)
+    let flooded = riding.as_ref().is_some_and(|v| super::vehicle_liquid::flooded(v.object as u32));
     let mix = sound_classes::Mix::from_settings(&settings);
     let hum = &mut *hum;
 
@@ -431,8 +436,8 @@ fn hum(mut commands: Commands, time: Res<Time>, ctl: Res<VehicleControl>, mut dr
         }
     }
 
-    // the engine: while the player rides and the world is not quiet
-    match (&riding, quiet) {
+    // the engine: while the player rides and the world is not quiet, and the hummer has not flooded
+    match (&riding, quiet || flooded) {
         (Some(v), false) => {
             let object = v.object as u32;
             if hum.engine.as_ref().is_some_and(|e| e.object != object) {
@@ -484,7 +489,7 @@ fn hum(mut commands: Commands, time: Res<Time>, ctl: Res<VehicleControl>, mut dr
             }
         }
         _ => {
-            let why = if riding.is_none() { "the ride is over" } else { "the world is quiet" };
+            let why = if riding.is_none() { "the ride is over" } else if flooded { "the engine has flooded" } else { "the world is quiet" };
             stop_engine(hum, now, log, why);
         }
     }
@@ -535,7 +540,7 @@ fn hum(mut commands: Commands, time: Res<Time>, ctl: Res<VehicleControl>, mut dr
                 }
             }
         }
-        if let Some(level) = squeal_level(h.squeal.side, h.squeal.brake, h.speed) {
+        if let Some(level) = squeal_level(h.squeal.side, h.squeal.brake, h.speed).filter(|_| !super::vehicle_liquid::flooded(h.object)) {
             let at = squeal_place(&h.squeal);
             let since_crash = hum.crashed.iter().find(|(o, _)| *o == h.object).and_then(|(_, t)| crash_held(now - t));
             if let Some(since) = since_crash {

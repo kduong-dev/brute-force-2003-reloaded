@@ -1417,6 +1417,8 @@ fn main() {
         .add_plugins(vehicle_sound::plugin)
         // (the hummer's horn, #645: in the ride's schedule too, after the view)
         .add_plugins(vehicle_horn::plugin)
+        // (a hummer driven into deep liquid floods and stalls, #650: in the ride's schedule too, after the view)
+        .add_plugins(vehicle_liquid::plugin)
         // (its systems only with its hooks: last, so the others' schedules are as they were)
         .add_plugins(moving::plugin)
         // (a hummer's death and its wreck, #559: in the ride's schedule too)
@@ -1732,6 +1734,8 @@ mod vehicle_hud;
 mod vehicle_sound;
 #[path = "play_vehicle_horn.rs"]
 mod vehicle_horn;
+#[path = "play_vehicle_liquid.rs"]
+mod vehicle_liquid;
 #[path = "play_moving.rs"]
 mod moving;
 #[path = "play_vehicle_wreck.rs"]
