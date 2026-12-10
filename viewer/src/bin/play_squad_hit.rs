@@ -220,7 +220,9 @@ pub fn hit(u: &mut Player, game: &Game, cause: &chatter::Cause) {
     let log = std::env::var("BF_COMBAT_LOG").is_ok();
     if u.held_in_place {
         if log {
-            println!("t={:.2} hit reaction {}: held in place (a script's or a test hook's): no goal runs, nothing", u.sim_time, unit_name(u));
+            // (#561: held in a hummer's seat, play_vehicle_riders.rs, or by a script or a test hook: the log says which)
+            let by = if super::vehicle_riders::aboard(u) { "in a hummer's seat" } else { "a script's or a test hook's" };
+            println!("t={:.2} hit reaction {}: held in place ({by}): no goal runs, nothing", u.sim_time, unit_name(u));
         }
         return;
     }

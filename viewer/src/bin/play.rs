@@ -6790,6 +6790,16 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             // (a vaporised body is never built: `Player::vaporised`; nor one still in a hummer's seat, #561: it is set down at a door in the
             // ride's schedule, play_vehicle_riders.rs, and built there the next frame)
             if u.ragdoll.is_none() && !u.vaporised && !u.last_world.is_empty() && !vehicle_riders::rides(u) {
+                // (the body's root is put where the ragdoll's frame is: its joints are written under the root below (`apply_pose`), and a
+                // dead body's root is where its last living step left it (`step_player`). They are the same place unless the body was
+                // moved since: a rider dead in a hummer's seat, set down at a door (#561: its ragdoll fell at the door and was drawn at the
+                // seat, turned as it sat))
+                if let Ok(mut tr) = transforms.get_mut(l.root) {
+                    let (at, turn) = (frame.w_axis.truncate(), Quat::from_rotation_y(u.yaw));
+                    if tr.translation != at || tr.rotation != turn {
+                        (tr.translation, tr.rotation) = (at, turn);
+                    }
+                }
                 let start = ragdoll::Start::Death { velocity: death_velocity(u) };
                 u.ragdoll = Some(ragdoll::Ragdoll::new(&l.model, &u.last_world, frame, &ragdoll::parts(&game.0, u), start, floor));
             }
