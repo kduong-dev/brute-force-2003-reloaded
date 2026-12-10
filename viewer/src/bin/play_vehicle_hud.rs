@@ -18,6 +18,11 @@
 //!  - **The leave line**: the A glyph and "to get out." (`GET_OUT`, the demo's English) in the turret's controls line's look and
 //!    place: the hint lines' glyph line (`hints::glyph_line`), its top at the HUD safe area's bottom less the line's height
 //!    (play_turret_hud.rs `safe_bottom`, `LINE_HEIGHT`), centred.
+//!  - **The righting's line** (#635, play_vehicle_righting.rs): while an overturned hummer can be righted (`Righting::offered`), the Y glyph
+//!    and "to flip it upright." (`RIGHT`, the demo's English) stand beside the leave line as the turret's second line ("[Y] to
+//!    self-destruct.") stands beside its first: the pair centred, 25 units between (play_turret_hud.rs `lines_place`, 0xcabc9-0xcac7d),
+//!    the A glyph at x 176, clear of the radar (the turret's HUD hides the radar; this one keeps it). The leave line alone stays where it
+//!    was (`Lines`).
 //!  - **The fade**: both fade in together as the turret's controls widget does (0xca980: its alpha -1 made, 0 at its first update,
 //!    dt more at each after, whole at 1.0 s; the alpha's byte drawn, the text on the HUD fade's blend and the shadows on the dark
 //!    layers', play_turret_hud.rs). They go with the ride (`update`).
@@ -40,6 +45,10 @@ use super::*;
 
 /// The "get out" line's words (the demo's own English), after the A glyph.
 const GET_OUT: &str = "to get out.";
+/// The righting's line's words (the demo's own English, #635), after the Y glyph (play_vehicle_righting.rs `VB_Y`). Short enough that the
+/// pair, centred, keeps clear of the radar's bottom portrait and its tab (to about x 150 on the lines' row): "to flip the hummer upright."
+/// put the A glyph at x 134, against them (the first build's frames).
+const RIGHT: &str = "to flip it upright.";
 /// The hummer's bar's label (the demo's own English).
 const LABEL: &str = "Hummer";
 /// The HUD's 640 x 480 unit screen: play_turret_hud.rs's.
@@ -86,6 +95,15 @@ enum Part {
     Cell { colour: Color, shadow: bool },
     Frame,
     Fill,
+}
+
+/// Which layout of the bottom line a glyph line's cell belongs to (#635): the leave line alone, centred as it always was (`Alone`), or the
+/// leave line and the righting's side by side, placed as the turret's two lines are (`Paired`, play_turret_hud.rs `lines_place`). The pair
+/// shows while the righting is offered (play_vehicle_righting.rs `Righting::offered`), the leave line alone otherwise (`update`).
+#[derive(Component, Clone, Copy, PartialEq, Eq, Debug)]
+enum Lines {
+    Alone,
+    Paired,
 }
 
 /// The HUD's systems in the ride's schedule, after its view (play_vehicle_camera.rs `place_view`).
@@ -162,15 +180,16 @@ fn bar_piece(w: u32, h: u32, px: &[u8], (x0, x1): (u32, u32)) -> Image {
 
 /// The ride's HUD each frame (see the module notes): made at the ride's first frame (`make`; the bar not with the HUD off for the
 /// level, `off`), removed when it ends (also on the frame it is left: the body's HUD is the HUD again); the fade stepped, each node
-/// tinted by it, the bar's fill set to the hummer's hit points, and the whole hidden while the Squad Command menu, the map editor's
-/// edit mode or a turret's HUD is up.
+/// tinted by it, the bar's fill set to the hummer's hit points, the leave line alone or beside the righting's (`Lines`, #635), and the
+/// whole hidden while the Squad Command menu, the map editor's edit mode or a turret's HUD is up.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn update(mut commands: Commands, mut ctl: ResMut<VehicleControl>, mut game: ResMut<GameData>, mut images: ResMut<Assets<Image>>,
           mut cache: ResMut<HudImages>, font: Option<Res<FontAtlas>>, menu: Res<super::squad_menu::SquadMenu>, hidden: Res<HudHidden>,
-          time: Res<Time>, player: Res<Player>, scenery: Res<super::scenery::Scenery>, off: Res<hud::HudOff>, roots: Query<Entity, With<VehicleHudRoot>>,
-          mut shown: Query<&mut Visibility, With<VehicleHudRoot>>, mut parts: Query<(&Part, &mut ImageNode, &mut Node)>) {
+          time: Res<Time>, player: Res<Player>, scenery: Res<super::scenery::Scenery>, off: Res<hud::HudOff>,
+          mut roots: Query<(Entity, &mut Visibility), With<VehicleHudRoot>>, mut parts: Query<(&Part, &mut ImageNode, &mut Node)>,
+          righting: Res<super::vehicle_righting::Righting>, mut lines: Query<(&Lines, &mut Visibility), Without<VehicleHudRoot>>) {
     let Some(s) = ctl.session.as_mut().filter(|s| !s.ending) else {
-        for e in &roots {
+        for (e, _) in &roots {
             commands.entity(e).despawn();
         }
         return;
@@ -186,7 +205,11 @@ fn update(mut commands: Commands, mut ctl: ResMut<VehicleControl>, mut game: Res
         if log {
             let l = layout(hud.full, hints::text_line(LABEL).1, line_top(&game.0));
             let bar = if off.0 { "no bar (the HUD is off)".to_string() } else { format!("the bar {:.1} units at {:.1}, the frame at {:.1}", l.length, l.bar, l.frame) };
-            println!("t {:.2}: {} HUD: health {} of {:.1} (its type's {ty:.1}), {bar}, the leave line under it", player.sim_time, vehicles::name_of(s.vehicle.name),
+            // (#635: where the leave line and the righting's stand while the righting is offered)
+            let (w1, w2) = (hints::glyph_line(VB_A, GET_OUT, &game.0.strings).1, hints::glyph_line(super::vehicle_righting::VB_Y, RIGHT, &game.0.strings).1);
+            let (x1, x2, _) = paired(w1, w2, game.0.hud_safe[1]);
+            println!("t {:.2}: {} HUD: health {} of {:.1} (its type's {ty:.1}), {bar}, the leave line under it (with the righting's beside it, \
+                      while offered: at x {x1:.0} and {x2:.0}, {w1:.0} and {w2:.0} units wide)", player.sim_time, vehicles::name_of(s.vehicle.name),
                      hp.map_or("none".to_string(), |h| format!("{h:.1}")), hud.full);
         }
     }
@@ -220,9 +243,17 @@ fn update(mut commands: Commands, mut ctl: ResMut<VehicleControl>, mut game: Res
             image.color = want;
         }
     }
-    for mut v in &mut shown {
+    for (_, mut v) in &mut roots {
         // (the editor's and a turret's hides of every `HudRoot` are written each frame in `Update`, and this system runs after them: it keeps them)
         let want = if menu.up() || hidden.editor || hidden.turret { Visibility::Hidden } else { Visibility::Inherited };
+        if *v != want {
+            *v = want;
+        }
+    }
+    // (the leave line alone, or beside the righting's while it is offered: #635)
+    let paired = righting.offered();
+    for (line, mut v) in &mut lines {
+        let want = if (*line == Lines::Paired) == paired { Visibility::Inherited } else { Visibility::Hidden };
         if *v != want {
             *v = want;
         }
@@ -235,7 +266,8 @@ fn line_top(game: &Game) -> f32 {
 }
 
 /// The ride's HUD made (see the module notes), at alpha 0 until `update` tints it: the root (a `hud::HudRoot`, the screen's 4:3 box
-/// in it), the leave line, and for a hummer with hit points with the HUD on (`bar`) its label, frame and fill.
+/// in it), the leave line, for a hummer with hit points with the HUD on (`bar`) its label, frame and fill, and last the leave line
+/// and the righting's side by side, hidden until the righting is offered (`Lines`, #635).
 fn make(commands: &mut Commands, game: &mut Game, images: &mut Assets<Image>, cache: &mut HudImages, font: &Handle<Image>, full: f32, bar: bool) -> Entity {
     let icons = hints::icon_atlas(game, images, cache);
     let root = commands.spawn((hud::HudRoot, VehicleHudRoot, Name::new("vehicle HUD"), GlobalZIndex(super::turret_hud::HUD_Z),
@@ -245,42 +277,59 @@ fn make(commands: &mut Commands, game: &mut Game, images: &mut Assets<Image>, ca
     // the leave line
     let top = line_top(game);
     let (cells, width) = hints::glyph_line(VB_A, GET_OUT, &game.strings);
-    spawn_cells(commands, screen, cells, Vec2::new(((SCREEN.x - width) * 0.5).trunc(), top), icons.as_ref(), font);
-    if !bar {
-        return root;
-    }
-    // the hummer's bar: its label, its frame's three pieces (the middle stretched) and its fill
-    let (label, label_w) = hints::text_line(LABEL);
-    let l = layout(full, label_w, top);
-    spawn_cells(commands, screen, label, l.label, icons.as_ref(), font);
-    game.load_textures_for(&super::data_dir(), "tutorial", hud::TUTORIAL_BAR);
-    if let Some((w, h, px)) = game.texture_rgba(hud::TUTORIAL_BAR) {
-        let piece = |(a, b): (u32, u32)| (b - a) as f32;
-        let high = piece(TOP_ROWS) + piece(BOTTOM_ROWS);
-        let mut x = l.frame.x;
-        for (cols, wide) in [(hud::TB_LEFT, piece(hud::TB_LEFT)), (hud::TB_MIDDLE, l.middle), (hud::TB_RIGHT, piece(hud::TB_RIGHT))] {
-            let image = images.add(bar_piece(w, h, &px, cols));
-            commands.spawn((ImageNode::new(image).with_color(Color::NONE), hud::at(x, l.frame.y, wide, high), Part::Frame, ChildOf(screen)));
-            x += wide;
+    spawn_cells(commands, screen, cells, Vec2::new(((SCREEN.x - width) * 0.5).trunc(), top), icons.as_ref(), font, Some(Lines::Alone));
+    if bar {
+        // the hummer's bar: its label, its frame's three pieces (the middle stretched) and its fill
+        let (label, label_w) = hints::text_line(LABEL);
+        let l = layout(full, label_w, top);
+        spawn_cells(commands, screen, label, l.label, icons.as_ref(), font, None);
+        game.load_textures_for(&super::data_dir(), "tutorial", hud::TUTORIAL_BAR);
+        if let Some((w, h, px)) = game.texture_rgba(hud::TUTORIAL_BAR) {
+            let piece = |(a, b): (u32, u32)| (b - a) as f32;
+            let high = piece(TOP_ROWS) + piece(BOTTOM_ROWS);
+            let mut x = l.frame.x;
+            for (cols, wide) in [(hud::TB_LEFT, piece(hud::TB_LEFT)), (hud::TB_MIDDLE, l.middle), (hud::TB_RIGHT, piece(hud::TB_RIGHT))] {
+                let image = images.add(bar_piece(w, h, &px, cols));
+                commands.spawn((ImageNode::new(image).with_color(Color::NONE), hud::at(x, l.frame.y, wide, high), Part::Frame, ChildOf(screen)));
+                x += wide;
+            }
         }
+        let (x0, y0, x1, y1) = hud::BAR_FILL_RECT;
+        let red = hud::texture(game, images, cache, hud::HEALTH_FILL).unwrap_or_default();
+        commands.spawn((ImageNode { rect: Some(Rect::new(x0, y0, x1, y1)), ..hud::flipped(red).with_color(Color::NONE) }, hud::at(l.bar.x, l.bar.y, l.length, l.high),
+                        Part::Fill, ChildOf(screen)));
     }
-    let (x0, y0, x1, y1) = hud::BAR_FILL_RECT;
-    let red = hud::texture(game, images, cache, hud::HEALTH_FILL).unwrap_or_default();
-    commands.spawn((ImageNode { rect: Some(Rect::new(x0, y0, x1, y1)), ..hud::flipped(red).with_color(Color::NONE) }, hud::at(l.bar.x, l.bar.y, l.length, l.high),
-                    Part::Fill, ChildOf(screen)));
+    // the leave line beside the righting's, hidden until it is offered (#635)
+    let (leave, w1) = hints::glyph_line(VB_A, GET_OUT, &game.strings);
+    let (right, w2) = hints::glyph_line(super::vehicle_righting::VB_Y, RIGHT, &game.strings);
+    let (x1, x2, top) = paired(w1, w2, game.hud_safe[1]);
+    spawn_cells(commands, screen, leave, Vec2::new(x1, top), icons.as_ref(), font, Some(Lines::Paired));
+    spawn_cells(commands, screen, right, Vec2::new(x2, top), icons.as_ref(), font, Some(Lines::Paired));
     root
 }
 
+/// Where the leave line (`w1` units wide) and the righting's (`w2`) stand side by side (#635): the turret's two lines' places
+/// (play_turret_hud.rs `lines_place`, both shown) over the HUD safe area's bottom (its margin `margin`, `Game::hud_safe`'s y), as (the
+/// leave line's x, the righting's x, their top).
+fn paired(w1: f32, w2: f32, margin: f32) -> (f32, f32, f32) {
+    super::turret_hud::lines_place(w1, w2, false, super::turret_hud::safe_bottom(margin))
+}
+
 /// A glyph line's cells as nodes under `parent` from `corner` (units on the 640 x 480 screen): the icon font's from `icons`
-/// (`hints::icon_atlas`), the body font's from `font`, each at alpha 0 until `update` tints it (play_turret_hud.rs's).
-fn spawn_cells(commands: &mut Commands, parent: Entity, cells: Vec<Cell>, corner: Vec2, icons: Option<&Handle<Image>>, font: &Handle<Image>) {
+/// (`hints::icon_atlas`), the body font's from `font`, each at alpha 0 until `update` tints it (play_turret_hud.rs's); a bottom line's
+/// marked with its layout (`line`), the pair's hidden until `update` shows it.
+fn spawn_cells(commands: &mut Commands, parent: Entity, cells: Vec<Cell>, corner: Vec2, icons: Option<&Handle<Image>>, font: &Handle<Image>,
+               line: Option<Lines>) {
     for c in cells {
         let image = if c.icon { icons.cloned() } else { Some(font.clone()) };
         let Some(image) = image else { continue };
         let at = corner + c.at;
         let rect = if c.icon { hints::icon_rect(c.rect) } else { c.rect };
-        commands.spawn((ImageNode { rect: Some(rect), color: c.colour.with_alpha(0.0), ..ImageNode::new(image) }, hud::at(at.x, at.y, c.size.x, c.size.y),
-                        Part::Cell { colour: c.colour, shadow: c.shadow }, ChildOf(parent)));
+        let mut e = commands.spawn((ImageNode { rect: Some(rect), color: c.colour.with_alpha(0.0), ..ImageNode::new(image) }, hud::at(at.x, at.y, c.size.x, c.size.y),
+                                    Part::Cell { colour: c.colour, shadow: c.shadow }, ChildOf(parent)));
+        if let Some(line) = line {
+            e.insert((line, if line == Lines::Paired { Visibility::Hidden } else { Visibility::Inherited }));
+        }
     }
 }
 
@@ -317,5 +366,21 @@ mod tests {
         assert_eq!((l.bar.y, l.high), (l.frame.y + 10.0, 6.0));
         // (a hummer given 1000 hit points keeps the game's longest bar)
         assert_eq!(layout(1000.0, 50.0, 414.0).length, BAR_FULL);
+    }
+
+    /// The leave line and the righting's stand as the turret's two lines do (#635): the pair centred with 25 units between, on the leave
+    /// line's own row (its top `line_top`'s).
+    #[test]
+    fn the_righting_line_stands_beside_the_leave_line() {
+        let (x1, x2, top) = paired(100.0, 180.0, 36.0);
+        assert_eq!((x1, x2), (((640.0f32 - (100.0 + 180.0 + 25.0)) * 0.5).trunc(), (((640.0f32 - 305.0) * 0.5).trunc() + 125.0).trunc()));
+        assert_eq!(top, (super::super::turret_hud::safe_bottom(36.0) - super::super::turret_hud::LINE_HEIGHT).trunc());
+        // (the real lines, 107 and 155 units: the A glyph at x 176, clear of the radar's bottom portrait and its tab, to about x 150 on
+        // that row; the pair's end well inside the screen)
+        let none = std::collections::HashMap::new();
+        let (_, w1) = hints::glyph_line(VB_A, GET_OUT, &none);
+        let (_, w2) = hints::glyph_line(super::super::vehicle_righting::VB_Y, RIGHT, &none);
+        let (x1, x2, _) = paired(w1, w2, 36.0);
+        assert!(x1 >= 170.0 && x2 + w2 <= 470.0, "{w1} {w2}: {x1} {x2}");
     }
 }
