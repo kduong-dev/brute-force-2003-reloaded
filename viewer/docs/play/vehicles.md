@@ -2323,8 +2323,13 @@ kind 5"). What the demo borrows is the game's, unchanged:
     start in play.rs `step_player`, whose DODGE cooldown play_squad_hit.rs `dived` sets), toward the way out if the feelers find it
     clear, as GOAL_DIVE's start tests each way it tries (`dive_way`: play_avoid.rs `forced_blocked`, the three feeler rays from 0.5 m
     behind the body forced to 6.5 m, `DIVE_FEEL`, so to past where the dive puts it down: the game casts FUN_00018c40 on each try at
-    0x40d97 with the length holder+0x320 + 3.0, the holder's +0x320 being the brain's +0x360, 3.5 from its constructor, and with none
-    of its three tries clear doesn't dive). Walled within that, a body in the hull's sweep dives across the path if the feelers find
+    0x40d97 with the length holder+0x320 + 3.0, the holder's +0x320 being the brain's +0x360, and with none of its three tries clear
+    doesn't dive). **The 6.5 m is that field's default**, 3.5 from the brain's constructor, for every character. The game also sets
+    it per motion set, with the quick goal h_fd0d3492 that the motion sets' personalities give in their EVT_BASE entry (ms_tex 5.75,
+    ms_flint 5, ms_hawk 4.25, ms_brutus 6.25, ms_mutant and ms_militia 5, ms_follower 7.5, ms_lf 7.4: code-map/ai.md
+    `FUN_0003a4a0`), which would make Tex's feelers 8.75 m, Flint's 8, Hawk's 7.25 and Brutus's 9.25 (ms_tex's 5.75 is about Tex's
+    5.7 m dive). How a brain comes to run its motion set's entry isn't traced, so those aren't applied (Not done, below). Walled
+    within the feelers' length, a body in the hull's sweep dives across the path if the feelers find
     that way clear, and none dives otherwise: one only in the path's slack is missed by the hull where it stands, and crossing would
     put it in front of it. The first build tested one point 2.5 m out (`Arena::clear`), so a wall between the body and that point
     didn't count: the tester's Brutus 1 m from the concrete strip's wall dived into it. Round 1 forced the feelers to 3 m, the
@@ -2547,14 +2552,15 @@ one, both steps aside, the squad, out at once); e16's and five of the dives' dif
   `STEP_SPEED`, `PATH_SLACK`, `STEP_CLEAR`, `ON_LINE` (`ENGINE_MOVING`, `STEP_SPEED` and `DIVE_SPEED` are Vehicles 5's own invented
   `NUDGE_SPEED` and `HURT_SPEED`, taken from there); `DIVE_AHEAD` is fitted to the dive's own run, `CROSS_SPEED` is Flint's run,
   measured, `CROSS_START` is fitted to Hawk's start in the far-side recipe (Verified), and `DIVE_FEEL` is GOAL_DIVE's forced length,
-  read (no write of the brain's +0x360 found but its constructor's), but where each is used is the demo's call, the dive's way
-  across the path
-  among them (GOAL_DIVE's tries are 90, 120 and 180 degrees off the body's facing, away from the grenade, or 80, -80 and 120 with
+  read, with the brain's +0x360 at its constructor's default (the motion sets' own values, Tex's 8.75 m among them, aren't applied:
+  the dive bullet above), but where each is used is the demo's call, the dive's way across the path among them (GOAL_DIVE's tries are 90, 120 and 180 degrees off the body's facing, away from the grenade, or 80, -80 and 120 with
   none: code-map/ai.md `0x40af0`). **The game's feelers answer clear at once for a body standing** (FUN_00018c40's first tests: its
   pace record at level 1, or brain+0x3c4 bit 12), so its GOAL_DIVE takes a standing body's first try untested; the demo's dive
   tests the way whatever the pace (the review's Brutus by the wall). That the hummer hides nothing from the AI's eyes (its windows)
   while its body takes the shots is the ticket's rule.
-* **Not done**: the DIVE cooldown of 7 s (above); an enemy stepping aside (it only dives); a friend in GUARD or MOVE_OUT, or an NPC
+* **Not done**: the DIVE cooldown of 7 s (above); the motion sets' own dive feeler lengths (the quick goal h_fd0d3492 in their
+  personalities' EVT_BASE entry: Tex 8.75 m, Flint 8, Hawk 7.25, Brutus 9.25, where the demo feels 6.5 m for all; how a brain comes
+  to run that entry isn't traced, code-map/ai.md `FUN_0003a4a0`); an enemy stepping aside (it only dives); a friend in GUARD or MOVE_OUT, or an NPC
   that fights without following, stepping aside (they only dive); a turret taking the driver as its target (play_turret_ai.rs leaves the
   parked body alone, as since #554: a turret neither sees nor fires at a driven hummer); the horn heard (#645); the AI driving, and
   the squad riding (#561); a hummer rolling with nobody in it posts no noise (the engine is the driver's), though it makes bodies dive.

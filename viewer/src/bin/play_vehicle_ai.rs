@@ -135,10 +135,14 @@ const CROSS_START: f32 = 0.3;
 const ON_LINE: f32 = 0.1;
 /// The length (m) the feelers are forced to on the way a body dives (`dive_way`): GOAL_DIVE's start casts FUN_00018c40 on each way it
 /// tries with the forced length holder+0x320 + 3.0 (0x40cdc-0x40ce8, the 3.0 at 0x39a848; 0x40d97 the call). The holder is the brain's
-/// +0x40 (the call's first argument, the brain, is the holder less 0x40: 0x40d47-0x40d6e), so its +0x320 is the brain's +0x360, 3.5 from
-/// the brain's constructor (0x170f8, beside the dodges' feeler lengths, 5.0 at +0x364 and +0x368), with no other write of it found:
-/// 6.5 m. The rays from 0.5 m behind the hips reach 6 m ahead of them, past where Tex's dive puts him down (5.7 m, `DIVE_AHEAD`):
-/// the dive's whole way is felt.
+/// +0x40 (the call's first argument, the brain, is the holder less 0x40: 0x40d47-0x40d6e), so its +0x320 is the brain's +0x360. **The
+/// demo takes that field's default**, 3.5 from the brain's constructor (0x170f8, beside the dodges' 5.0 at +0x364 and +0x368): 6.5 m
+/// for every character. The game also sets it per motion set: the quick goal h_fd0d3492 writes its float to brain+0x360 (FUN_0003a4a0,
+/// 0x3a8a9), and the motion sets' personalities give it in their EVT_BASE entry ("Used to set AI data related to the characters ini
+/// file", common/ai/personality.xml): ms_tex 5.75, ms_flint 5, ms_hawk 4.25, ms_brutus 6.25, ms_mutant 5, ms_militia 5, ms_follower
+/// 7.5, ms_lf 7.4. Those would make Tex's feelers 8.75 m, Flint's 8, Hawk's 7.25 and Brutus's 9.25 (ms_tex's 5.75 is about Tex's dive,
+/// 5.7 m measured: `DIVE_AHEAD`). How a brain comes to run its motion set's entry isn't traced, so they aren't applied. At 6.5 m the
+/// rays from 0.5 m behind the hips reach 6 m ahead of them, past where Tex's dive puts him down: the dive's whole way is felt.
 const DIVE_FEEL: f32 = 3.5 + 3.0;
 
 /// The driver's seat as the AI sees it while a ride runs (`watch`), else None: see `Seat`.
