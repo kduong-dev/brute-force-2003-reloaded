@@ -55,8 +55,9 @@
 //!    settled); the enemies' other lines are #110's and #128's.
 //!  - **A line** (`Line`) is the events of its parts (expressions, a sound, a response), each
 //!    with its start and its duration, and the running total where the next part starts
-//!    (line+0x28). The expressions come first (FUN_001401e0, the block's `<expression>` entries
-//!    whose range holds the speaker's value): an expression event sets the speaker's face as it
+//!    (line+0x28). The expressions come first here (FUN_001401e0, the block's `<expression>` entries
+//!    whose range holds the speaker's value; the game makes its overlay events, FUN_001403c0, before
+//!    them and the demo has none): an expression event sets the speaker's face as it
 //!    starts and to BASE as it ends or is cut off (`Chatter::express`, 0x13f9f0 / 0x13fa20 /
 //!    0x13fa50, vtable 0x39c2f0; play_faces.rs `expression`, #326), for a speaker that is alive.
 //!    No entry in the game's data has a start or a duration, so each starts with its part at one
@@ -1038,7 +1039,8 @@ impl Line {
     /// entries whose range holds `value`, each starting its own start after where the running total
     /// stands), its sound (FUN_00140590: a variant drawn from `rng`, lasting its length + 0.2 s)
     /// and its response (FUN_001406f0: the block's `<response>`s whose range holds `value`, from
-    /// the sound's end), in that order and each starting where the running total stands
+    /// the sound's end), in that order (the game makes its overlay events, FUN_001403c0, before them; the
+    /// demo has none) and each starting where the running total stands
     /// (FUN_0013f7b0); with `adds` the sound's time joins the total. The part's variant, None when
     /// none fits. The gate makes a line's first part with it; FUN_00140060 joins another
     /// speaker's (#320) and FUN_0013fbf0 a responder's with no roll of their own.

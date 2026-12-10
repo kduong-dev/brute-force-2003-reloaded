@@ -1724,9 +1724,11 @@ pub struct ChatterExpression {
     /// to (FUN_00137170 keeps the entries whose range holds the value); 0 and 100 when not given
     pub min: i64,
     pub max: i64,
-    /// h_03fec574 (+8): seconds after the part's start the expression starts; 0 when not given
+    /// h_03fec574 (+0xc in the parsed entry, +8 in the runtime one): seconds after the part's start the
+    /// expression starts; 0 when not given
     pub start: f32,
-    /// h_f1162864 (+0xc): seconds it lasts once started; 0 when not given
+    /// h_f1162864 (+0x10 in the parsed entry, +0xc in the runtime one): seconds it lasts once started;
+    /// 0 when not given
     pub duration: f32,
 }
 
@@ -1775,8 +1777,11 @@ const H_CHATTER_UNCUTTABLE: u32 = 0xF474_4AB4;
 const H_CHATTER_MIN: u32 = 0x0AB9_6F95;
 const H_CHATTER_MAX: u32 = 0x1608_7610;
 /// An `<expression>` entry's start and duration (seconds; floats, default 0): the schema record's
-/// names (bfns.txt 2025-2035), h_03fec574 at +8 and h_f1162864 at +0xc of the parsed entry
-/// (FUN_0019cbc0's case 0xf556d7b6). No entry in the game's files gives either.
+/// names (bfns.txt 2025-2035). The parser (FUN_0019cbc0's case 0xf556d7b6, its attribute handler
+/// 0x19c6f0) keeps an entry as {type, min, max, start, duration}: h_03fec574 at +0xc (0x19c734) and
+/// h_f1162864 at +0x10 (0x19c76a), +8 being the max (100 by default). FUN_00136ab0's copy to the
+/// runtime record (0x136bf1-0x136c1a) reorders it to {min, max, start, duration, type}, where the pair
+/// sits at +8 and +0xc. No entry in the game's files gives either.
 const H_EXPRESSION_START: u32 = 0x03FE_C574;
 const H_EXPRESSION_DURATION: u32 = 0xF116_2864;
 /// The `flags` value that lets a dead speaker say the line (record +0x54 bit 1; FUN_00136ab0

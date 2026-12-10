@@ -310,14 +310,16 @@ The controller keeps two expression fields, **target** (+0x58) and **shown** (+0
 0x3be030): 0 ANGRY, 1 BASE, 2 CONFUSED, 3 GREAT_PAIN, 4 HAPPY, 5 SAD, 6 SURPRISED, which is
 also the number the data gives (a chatter entry's `expression_type`, a trigger's `expression`);
 expression `e` has the weight `15 + e` (the map 0x3c0340: `angry` is 15; BASE has none). The fade
-(`Face::fade`, FUN_001438d0, slice 1) is the only thing that moves a weight, 2.0 a second of the
+(`Face::fade`, FUN_001438d0, slice 1) is the only thing that moves an expression's weight, 2.0 a second of the
 controller's clock: with shown = target the weight rises to 1; with shown != target the **shown**
 one's falls to 0 and in the tick it reaches 0 the target is shown.
 
 ### The setter
 
 All six writers (0x13d566, 0x13d6b4, 0x13f9f0, 0x13fa20, 0x13fa50, 0x207115) do the same two
-stores, and nothing else in the controller writes the fields (`Face::set_expression`):
+stores (`Face::set_expression`), and nothing else writes the target (+0x58); the shown (+0x5c) is
+also written by the fade (FUN_001438d0), which sets it to the target in the tick the old one's
+weight reaches 0:
 
 ```
 shown  = target     // +0x5c = +0x58
@@ -335,7 +337,7 @@ not in the world, is left alone; `BF_FACE_LOG` prints each call).
 |---|---|---|
 | **Tex's Berserker toggle** | 0x13d490 writes ANGRY at 0x13d6b4 (on) and BASE at 0x13d566 (off) once the press is accepted (after every refusal, before the motion request and the 1.0 s timer): 0.54-0.60 s **before** the skill's own event at the clip's 0.50 s (take04: 5.373 s against the gate call at 5.910, 19.439 against 20.043). Every end of the berserk but death goes through it (the squad order, the key, the AI's: the command handler's one skill-toggle call, 0x1224e1); a death's deactivate (FUN_0010e3e0, 0x115df5) writes no face | `Berserker::toggle` (play_skills.rs), after its refusals and before `special_motions` and the timer; `on`, `off` and `deactivate` write none |
 | **a chatter line's `<expression>` event** | vtable 0x39c2f0: update 0x13f960 (shared), start 0x13f9f0 sets the entry's type and returns "not done", stop 0x13fa20 at the natural end and cancel 0x13fa50 on every cut write BASE. The events are made by FUN_001401e0 inside FUN_001400d0 before the part's sound (FUN_00140590) and response (FUN_001406f0) events, whether or not the sound finds a variant. Guards at all three: a speaker (+0x10), its dead flag (`[speaker+0x70] & 1`, **not** the block's `dead_speaks`: a death cry plays though dead and sets no face) and a face controller | `EventKind::Expression` in play_chatter.rs: `Line::add_part` makes them first, `start_event` / `step_line` / `stop_line` call `Chatter::express`, which logs under `BF_CHATTER_LOG` (`line #1's expression event starts (tex 0ae8104e): the face takes GREAT_PAIN`, or `the face stays, its speaker is dead`) |
-| **the `expression-trigger`** | class vtable 0x396038, handler 0x207030, parser 0x206fe0 (`expression`, +0x40); on its signal's action 1 (OPERATE) the setter with the entry's expression on the **first** object of its list (a spawn-trigger's character, nothing when it isn't spawned yet), never reset; action 4 (STOP) is only counted | `Class::Expression` (bf/triggers.rs) and `Triggers::expression_trigger` (play_triggers.rs): [triggers/expression-triggers.md](triggers/expression-triggers.md). Only e06 has any |
+| **the `expression-trigger`** | class vtable 0x396038, handler 0x207030, parser FUN_00206fe0 (`expression`, +0x40); on its signal's action 1 (OPERATE) the setter with the entry's expression on the **first** object of its list (a spawn-trigger's character, nothing when it isn't spawned yet), never reset; action 4 (STOP) is only counted | `Class::Expression` (bf/triggers.rs) and `Triggers::expression_trigger` (play_triggers.rs): [triggers/expression-triggers.md](triggers/expression-triggers.md). Only e06 has any |
 
 **What the chatter data gives.** The block reader (FUN_00136ab0, 0x136bf1-0x136c1a; the entry's
 own parser FUN_0019cbc0) keeps each `<expression>` entry's `expression_type` (h_e1baaa4b), its

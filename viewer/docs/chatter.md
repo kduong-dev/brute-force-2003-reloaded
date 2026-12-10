@@ -88,7 +88,8 @@ In the code's order; the first that fails refuses the line, and nothing is remem
 
 Passed, the waiting line is dropped (FUN_00141000: a new line of higher priority replaces it,
 even one that plays now), and the line is built (FUN_001400d0): the block's expression events
-first (FUN_001401e0: below), then a variant drawn (the LCG mod
+first (FUN_001401e0: below; the game makes its overlay events, FUN_001403c0, before them and the demo
+has none), then a variant drawn (the LCG mod
 their count, FUN_00136fc0) among those whose range holds the value and that its chatter set
 hasn't said yet (the manager's history, per set and tag: all are said before one repeats,
 FUN_001371f0), lasting its sound's length + 0.2 s. It waits in the slot, or plays now (FUN_00140cd0): its speaker's replay delay

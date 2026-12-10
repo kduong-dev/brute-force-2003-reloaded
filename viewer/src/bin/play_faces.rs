@@ -98,12 +98,13 @@
 //!    as it starts, each line said or stopped, and the weights each tick while a line speaks
 //!    (`t=12.07 tex: h_ec50fb88 at 0.0667 s, 2.980 s left: if=0.179`: the time since its start
 //!    and its time left, the controller's +0x40 - +0x44 and +0x50). The expressions add a line
-//!    per setter call (`t=3.21 tex: expression GREAT_PAIN set (chatter line #4 start); target
-//!    GREAT_PAIN, shown BASE`), one when the shown slot changes (`shown GREAT_PAIN`) and, per
-//!    tick while the target and the shown differ or a weight is between 0 and 1, a row in the
-//!    watch logs' terms (`e ANGRY/ANGRY fc40 5.4400: angry=0.194`: target / shown, the
-//!    controller's clock and the weights); a speaking row of a face with an expression other than
-//!    BASE ends with ` [e <target>/<shown>]`.
+//!    per setter call (`t=3.21 tex: expression GREAT_PAIN set (chatter line #4 expression
+//!    starts); target GREAT_PAIN, shown BASE`), one when the shown slot changes (`t=3.28 tex:
+//!    expression shown GREAT_PAIN (was BASE; target GREAT_PAIN); every weight 0`, the weights over 0
+//!    in its place when there are any) and, per tick while the target and the shown differ or a
+//!    weight is between 0 and 1, a row in the watch logs' terms (`t=1.20 tex: e ANGRY/ANGRY fc40
+//!    1.2000: angry=0.133`: target / shown, the controller's clock and the weights); a speaking row
+//!    of a face with an expression other than BASE ends with ` [e <target>/<shown>]`.
 //!  - `BF_TEST_EXPRESSION=<s>,<who>,<expression>[;...]`: at `s` seconds set an expression on `who`
 //!    (as `BF_TEST_FACE`'s), by the setter the game's writers use. The expression is its number
 //!    0-6 or its name (`angry`, `base`, `confused`, `great_pain`, `happy`, `sad`, `surprised`).
@@ -425,7 +426,8 @@ pub fn stop(u: &mut Player, by: &str) {
 
 /// The face hook of every writer of the expression (#326): `u`'s face controller takes the
 /// expression `e`, an EFE_ number from 0 to 6 (`Face::set_expression`); `by` names the writer for
-/// BF_FACE_LOG ("Tex's Berserker toggle", "chatter line #4 start", "an expression-trigger"). The
+/// BF_FACE_LOG ("Tex's Berserker toggle", "chatter line #4 expression starts" (or "ends", "is
+/// cancelled"), the trigger's name such as "trigger_expression_brutus"). The
 /// Berserker's toggle calls it as it is accepted (play_skills.rs `Berserker::toggle`), a chatter
 /// expression event as it starts, ends or is cut (play_chatter.rs), the expression-trigger on its
 /// signal (play_triggers.rs). Nothing for a character without a face table (it has no controller:

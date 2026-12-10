@@ -4,10 +4,10 @@
 
 #326, `play_triggers.rs` (`Triggers::expression_trigger`, `expression_set`) and `bf/triggers.rs`
 (`Class::Expression`). From the code: the expression-trigger's vtable 0x396038 (its parser
-FUN_00206fe0, handler 0x207030, constructor 0x207150: neither is a Ghidra function; the
-disassembly is read). What the face does with it is [faces.md](../faces.md), "Expressions".
+FUN_00206fe0 is a Ghidra function; its handler 0x207030 and constructor 0x207150 are not, so
+their disassembly is read). What the face does with it is [faces.md](../faces.md), "Expressions".
 
-* **Attribute** (0x206fe0): `expression` (h_f556d7b6, +0x40), an EFE_ number: 0 ANGRY, 1 BASE,
+* **Attribute** (FUN_00206fe0): `expression` (h_f556d7b6, +0x40), an EFE_ number: 0 ANGRY, 1 BASE,
   2 CONFUSED, 3 GREAT_PAIN, 4 HAPPY, 5 SAD, 6 SURPRISED (the table 0x3be030). The constructor sets
   it to 1 (BASE) before the parser, which `Class::Expression` reads the same way.
 * **The handler** (0x207030; analyst's answers, `todo/255-facial-animation/answers-326.md` §4):
