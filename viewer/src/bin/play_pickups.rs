@@ -305,8 +305,9 @@ struct Pickups {
 #[derive(Resource, Default)]
 struct UsedMedkit {
     parts: Vec<(Handle<Mesh>, Handle<StandardMaterial>, Vec3)>,
-    /// the one in the hand, while the use has it
-    held: Option<Entity>,
+    /// the ones in a hand while a use has them, each with whose hand: the controlled character's, and an AI squad
+    /// member's (#329, play_heal.rs)
+    held: Vec<(Who, Entity)>,
     /// the ones let go, oldest first
     dropped: Vec<Entity>,
     /// its bounding box corners (for its tumble when let go)
@@ -710,10 +711,11 @@ fn use_medkit(mut player: ResMut<Player>, mut status: ResMut<UsePanel>, game: Re
         player.use_stack = stack;
         // the stack's count drops as the use starts (FUN_00121170 -> FUN_0014abc0, 0x121571), not
         // at the heal: #196 take13's Medkit 2 -> 1 in the first log row after the press (#361).
-        // What an interruption before the heal does (a death, a hand-over: the
-        // heal event never comes, `Player::using` ends) is the demo's guess: the medkit stays
-        // lost. The game's pending holder (inv+0xf0) isn't traced on a cancel. The swapped-out
-        // member's `item_used` is never consumed either
+        // A hand-over doesn't stop the use (#329, todo/329 leads Follow-up 2 answer 3: the overlay slot is cut
+        // only by FUN_00117480's callers, the item update, the set dead and the ragdoll's build): its clip plays
+        // on with the character let go, and the heal lands on it under the AI (`medkit_used`). A death cuts it
+        // (the set dead FUN_00112830): no heal before its 0a6e8f79, and the medkit stays spent (whether the
+        // pending holder inv+0xf0 gives it back on a cut isn't traced)
         match stack {
             Item::Other(k) => {
                 if let Some(c) = player.others.iter_mut().find(|c| c.kind == k) {
@@ -737,35 +739,62 @@ fn use_medkit(mut player: ResMut<Player>, mut status: ResMut<UsePanel>, game: Re
 /// 60), the sound, the "healed" line asked of the chatter gate when the heal added health; the
 /// stack already dropped at the press (`use_medkit`). At its let-go event (19f8311b,
 /// `Player::item_let_go`) the used medkit leaves the hand. BF_TEST_HEALED=1: the line's chance 100%.
-fn medkit_used(mut commands: Commands, game: Res<GameData>, mut player: ResMut<Player>, mut used: ResMut<UsedMedkit>,
+/// The AI squad members' uses the same (#329, play_heal.rs: their stack dropped as their use started), each
+/// with its own clip's events, its own sound at its place and its own line; the controlled character's
+/// first, then the squad's in its order.
+fn medkit_used(mut commands: Commands, game: Res<GameData>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, mut used: ResMut<UsedMedkit>,
                joints: Query<&GlobalTransform>) {
     // (the OrgSen's bring2face clip has the frame's `item_used` too, at its attach_item: play_vision.rs)
     if player.item_let_go && !player.use_face {
         let_go(&mut commands, &mut player, &mut used, &joints);
     }
-    if !player.item_used || player.use_face {
-        return;
+    if player.item_used && !player.use_face {
+        let medkit_kind = player.medkit_kind;
+        let (kind, healed) = heal(&mut player, &game.0, medkit_kind);
+        if std::env::var("BF_PICKUP_LOG").is_ok() {
+            let stack = player.use_stack;
+            println!("t={:.2} used a medkit (h_{kind:08x}): health {:.0}/{:.0}, {} left; sound h_{MEDKIT_SOUND:08x} (in the bank: {}), healed line {}",
+                     player.sim_time, player.health, player.max_health, item_count(&player, stack), game.0.sounds.has(MEDKIT_SOUND),
+                     if healed { "asked of the chatter gate" } else { "not asked (no health added)" });
+        }
     }
-    let stack = player.use_stack;
-    let kind = match stack {
+    let log = std::env::var("BF_PICKUP_LOG").is_ok() || std::env::var("BF_HEAL_LOG").is_ok_and(|v| v != "0");
+    for m in squad.0.iter_mut() {
+        if m.item_let_go && !m.use_face {
+            let_go(&mut commands, m, &mut used, &joints);
+        }
+        // (not a member killed since its step: the set dead cuts the use, play_heal.rs `dead`)
+        if m.item_used && !m.use_face && !m.dead {
+            let before = m.health;
+            let (kind, healed) = heal(m, &game.0, player.medkit_kind);
+            if log {
+                println!("t={:.3} heal {}: the clip's 0a6e8f79: hp {before:.0} -> {:.0}/{:.0} (h_{kind:08x}), sound h_{MEDKIT_SOUND:08x} at it, healed line {}",
+                         m.sim_time, unit_name(m), m.health, m.max_health, if healed { "asked of the chatter gate" } else { "not asked (no health added)" });
+            }
+        }
+    }
+}
+
+/// The heal at the use_item clip's use event for `u` (0x14b980 -> 0x146f40): its hit points up by the stack in
+/// use's type's h_0a811e94 (`Player::use_stack`: the 80-point Medkit's 80, the other's 60; the Medkit's type is the
+/// squad store's, `medkit_kind`, which the controlled character holds), held to its maximum
+/// (FUN_0010f830, a plain store); the medkit's sound (h_1538baad, the item's state-4 event) from its own queue, at
+/// its place for a member; and the "healed" line asked of the chatter gate when the heal added health (0x146fa0-
+/// 0x146fdf; BF_TEST_HEALED=1 passes its roll). The type healed by and whether it added health.
+fn heal(u: &mut Player, game: &bf_viewer::bf::character::Game, medkit_kind: u32) -> (u32, bool) {
+    let kind = match u.use_stack {
         Item::Other(k) => k,
-        _ => player.medkit_kind,
+        _ => medkit_kind,
     };
-    let heal = game.0.items.get(&kind).map_or(60.0, |i| i.health);
-    let before = player.health;
-    player.health = (player.health + heal).min(player.max_health);
-    player.sound_queue.push((MEDKIT_SOUND, 1.0));
-    // the "healed" line, only when the heal added health (0x146f40, 0x146fa0-0x146fdf); test hook:
-    // BF_TEST_HEALED=1 passes its roll
-    let healed = player.health > before;
+    let heal = game.items.get(&kind).map_or(60.0, |i| i.health);
+    let before = u.health;
+    u.health = (u.health + heal).min(u.max_health);
+    u.sound_queue.push((MEDKIT_SOUND, 1.0));
+    let healed = u.health > before;
     if healed {
-        chatter::say_with(&mut player, HEALED_CHATTER, std::env::var("BF_TEST_HEALED").is_ok().then_some(100));
+        chatter::say_with(u, HEALED_CHATTER, std::env::var("BF_TEST_HEALED").is_ok().then_some(100));
     }
-    if std::env::var("BF_PICKUP_LOG").is_ok() {
-        println!("t={:.2} used a medkit (h_{kind:08x}): health {:.0}/{:.0}, {} left; sound h_{MEDKIT_SOUND:08x} (in the bank: {}), healed line {}",
-                 player.sim_time, player.health, player.max_health, item_count(&player, stack), game.0.sounds.has(MEDKIT_SOUND),
-                 if healed { "asked of the chatter gate" } else { "not asked (no health added)" });
-    }
+    (kind, healed)
 }
 
 /// The used medkit leaves the hand at the clip's let-go event (19f8311b): it falls forward of the
@@ -787,6 +816,9 @@ fn let_go(commands: &mut Commands, player: &mut Player, used: &mut UsedMedkit, j
     }
     if std::env::var("BF_PICKUP_LOG").is_ok() {
         println!("t={:.2} the used medkit is let go at {hand:.2}", player.sim_time);
+    }
+    if !player.controlled && std::env::var("BF_HEAL_LOG").is_ok_and(|v| v != "0") {
+        println!("t={:.3} heal {}: the clip's 19f8311b: the used medkit is let go at {hand:.2}", player.sim_time, unit_name(player));
     }
 }
 
@@ -886,19 +918,23 @@ fn spawn_model(commands: &mut Commands, used: &UsedMedkit, transform: Transform,
     e
 }
 
-/// The medkit in the throwing hand while the use_item clip has it.
-fn hold_medkit(mut commands: Commands, player: Res<Player>, mut used: ResMut<UsedMedkit>) {
-    let Some(l) = player.loaded.as_ref() else { return };
-    match (player.item_in_hand && !player.use_face, used.held, l.throw_hand) {
-        (true, None, Some((bone, point))) => {
-            let e = spawn_model(&mut commands, &used, Transform::from_translation(point), Some(l.joints[bone]));
-            used.held = Some(e);
+/// The medkit in the throwing hand while the use_item clip has it: the controlled character's, then each AI squad
+/// member's (#329: the clip's reach event 1a6b4920 to its let-go, as for the player).
+fn hold_medkit(mut commands: Commands, player: Res<Player>, squad: Res<Squad>, mut used: ResMut<UsedMedkit>) {
+    for u in std::iter::once(&*player).chain(squad.0.iter()) {
+        let Some(l) = u.loaded.as_ref() else { continue };
+        let at = used.held.iter().position(|h| h.0 == u.who());
+        match (u.item_in_hand && !u.use_face, at, l.throw_hand) {
+            (true, None, Some((bone, point))) => {
+                let e = spawn_model(&mut commands, &used, Transform::from_translation(point), Some(l.joints[bone]));
+                used.held.push((u.who(), e));
+            }
+            (false, Some(i), _) => {
+                let (_, e) = used.held.remove(i);
+                commands.entity(e).despawn();
+            }
+            _ => {}
         }
-        (false, Some(e), _) => {
-            commands.entity(e).despawn();
-            used.held = None;
-        }
-        _ => {}
     }
 }
 

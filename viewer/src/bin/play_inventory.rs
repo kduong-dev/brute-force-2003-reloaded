@@ -66,7 +66,7 @@ const IG_GRENADE: i64 = 2;
 const IG_EXPLOSIVE: i64 = 3;
 /// IG_HEAL and the index of the Medkit (80) in it: the stack the black button uses ({5, 0} at
 /// 0x4a8ce4, todo/196 leads §2.3), `Player::medkits`.
-const IG_HEAL: i64 = 5;
+pub(super) const IG_HEAL: i64 = 5;
 const MEDKIT_INDEX: i64 = 0;
 /// The Frag (h_060f95f7): the deathmatch maps' start stock (START_GRENADES of them).
 const FRAG: u32 = 0x060F_95F7;
@@ -79,7 +79,7 @@ const START_GRENADES: i64 = 3;
 const S_CANNOT_USE: u32 = 0xE784_869E;
 /// IFSET_GENERIC_HEALING (the IFSET_ table 0x3be3cc): an item type's function-type that heals as
 /// a Medkit does (both Medkits, h_192d5337 and h_f5123ace; play_pickups.rs's MEDKIT).
-const IFSET_GENERIC_HEALING: i64 = 5;
+pub(super) const IFSET_GENERIC_HEALING: i64 = 5;
 /// The 60-point Medkit's stack (h_f5123ace: group-type 5, h_e5f51266 2), BF_TEST_INV's
 /// "Medkit60": the second Medkit of #196 take01's order.
 const MEDKIT60: (i64, i64) = (5, 2);

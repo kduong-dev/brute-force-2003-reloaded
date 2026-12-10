@@ -133,8 +133,9 @@ const DODGE_REACTION_COOL: [f32; 2] = [2.0, 2.0];
 const AFTER_DODGE: f32 = 1.0;
 /// ATTACK_FALLBACK's update (0x317ce): the fire timer set to 1.0 s every frame.
 const FALLBACK_FIRE: f32 = 1.0;
-/// FUN_0004cbc0's ray: 0.05 m longer than the way.
-const LINE_MORE: f32 = 0.05;
+/// FUN_0004cbc0's ray: 0.05 m longer than the way. (play_vehicle_ai.rs `SEAT_END` allows for it: the line to the driver of the
+/// player's hummer ends this far past his seat's hips, #558.)
+pub(super) const LINE_MORE: f32 = 0.05;
 /// How many times a frame the state machine may go round (FUN_0002d710 loops its switch while a state
 /// changes; the demo's bound).
 const ROUNDS: usize = 8;

@@ -10,8 +10,8 @@
 //!    (play.rs `Player::stand_in`: counted dead, so everything that acts on characters passes it
 //!    over). No HUD, crosshair or controls panel; the camera is a free one (play_testtools.rs's
 //!    `FreeCam`, the edit camera); `read_input` and the follow camera don't run. The world goes
-//!    on meanwhile: NPCs set to fight fight each other, things fall, effects play (freezing it is
-//!    #192's).
+//!    on meanwhile: NPCs set to fight fight each other, things fall, effects play, unless F7 froze
+//!    it (play_editor_freeze.rs, #192: the world stands, the editor works on; in play too).
 //!  - **The controls**: the right mouse button held looks (the cursor hidden, and put back where
 //!    it was when it's let go); WASD flies along the view, E / Space up, Q / Ctrl down, Shift
 //!    four times faster, the wheel (no menu open) the speed. The tools act at the mouse pointer
@@ -50,6 +50,12 @@
 //!    broken or killed in play stays so (the NPCs' bodies lie where they fell, `Placements` marks
 //!    them). The squad isn't the map's: it leaves with its bodies (the guns dropped and the blood
 //!    stay), and comes back fresh.
+//!  - **Saving and loading** (play_editor_maps.rs, #188): Ctrl+S (or the level tool's Save) saves
+//!    the map to its file in the maps folder, under the name typed in the level tool's search box,
+//!    else its own; the level tool (L) lists the saved maps after the levels, and loading one
+//!    switches to its level and makes what it holds again (the placed things under their numbers,
+//!    the level's objects moved and deleted, the ground, its paint and pools, the sky, the music,
+//!    the squad, the edit camera).
 //!  - **The start**: a test session starts in play (`--test`, so every test hook runs as it
 //!    did); `--edit` in its place starts it in edit mode, the edit camera behind and above the
 //!    map's start. F5 or the hooks switch.
@@ -147,8 +153,9 @@ pub fn open_from_menu(commands: &mut Commands, mode: &mut NextState<EditorMode>)
 /// play as they do without it.
 fn leave_for_menu(mut commands: Commands, mode: Res<State<EditorMode>>, mut next: ResMut<NextState<EditorMode>>, from_menu: Option<Res<FromMenu>>,
                   test: Option<Res<TestMap>>, mut console: ResMut<super::mission::Console>) {
-    // (the editor session ends: the squad's invincibility switch with it, #618)
+    // (the editor session ends: the squad's invincibility switch with it, #618, and the world's freeze, #192)
     super::invincible::end_session();
+    super::editor_freeze::end_session();
     if test.is_some() {
         // a level-over's banner (play_mission.rs `editor_flow`, #616) doesn't show over the front end
         console.clear();
@@ -308,6 +315,24 @@ pub(super) struct Placement {
     seen: bool,
 }
 
+/// The highest number a placed thing (its listing's, `Placement::id`) and an NPC (its NPC number,
+/// play_testtools.rs `Npc::id`) may have: the tools number no new thing past it (`Placements::reserve`,
+/// `Tools::reserve_npc` give none, and the thing isn't placed, `no_number`), and a map file's number
+/// past it is skipped and kept (play_editor_maps.rs `id_at`). #188's review: a file's thing numbered
+/// near u32::MAX loaded, and the next thing placed overflowed the count; then a file's thing numbered
+/// MAX_ID loaded, and the things placed after it were numbered past it, saved, and skipped as over it
+/// on the next load. The tools number from 1, one more a thing, so a map made in the editor is far
+/// below it: only a file written by hand gets there. The demo's.
+pub(super) const MAX_ID: u32 = 1_000_000;
+
+/// What the status bar and the console say when a new thing isn't placed because no number is left
+/// (`MAX_ID`: `Placements::reserve` or `Tools::reserve_npc` gave none): `verb` is the tool's ("place",
+/// "spawn", "paste", "duplicate"), `what` the thing's name. Short, so the status bar's line holds it
+/// whole (a longer one was cut there).
+pub(super) fn no_number(verb: &str, what: &str) -> String {
+    format!("Can't {verb} {what}: its number would be over {MAX_ID}")
+}
+
 /// Everything the tools have put on this map, the one list that owns it (see the module's
 /// notes): the tools add to it, the NPC tool keeps an NPC's team and behaviour and strikes off
 /// one it removes, `track` follows what play does to them. #187 (select, move, delete, undo) and
@@ -319,11 +344,10 @@ pub(super) struct Placements {
 }
 
 impl Placements {
-    /// Lists a thing just placed under number `id` if one is given (#187: a thing the selection's
-    /// undo makes again keeps the number it had, and a paste takes the one `reserve` gave it), else
-    /// the next (1, 2, ...); its number. The list stays in the numbers' order.
-    pub(super) fn add_as(&mut self, id: Option<u32>, thing: Thing, at: Vec3, yaw: f32, air: bool, entity: Option<Entity>) -> u32 {
-        let id = id.unwrap_or_else(|| self.reserve());
+    /// Lists a thing just placed under number `id`: a new thing's from `reserve` (1, 2, ...), one the
+    /// selection's undo makes again keeps the number it had (#187), and a map file's thing takes its
+    /// own (#188). The list stays in the numbers' order.
+    pub(super) fn add_as(&mut self, id: u32, thing: Thing, at: Vec3, yaw: f32, air: bool, entity: Option<Entity>) {
         self.next = self.next.max(id);
         let p = Placement { id, thing, at, yaw, air, entity, now: Now::Here, seen: entity.is_none() };
         if std::env::var("BF_TOOLS_LOG").is_ok() {
@@ -332,14 +356,25 @@ impl Placements {
         self.list.retain(|q| q.id != id);
         let at = self.list.iter().position(|q| q.id > id).unwrap_or(self.list.len());
         self.list.insert(at, p);
-        id
     }
 
-    /// A number for a thing still to be made (#187: a paste, which its tool makes in the next frame,
-    /// or once its piece is built): no other thing takes it.
-    pub(super) fn reserve(&mut self) -> u32 {
-        self.next += 1;
-        self.next
+    /// The number for a new thing (a tool's placing; #187: a paste, which its tool makes in the next
+    /// frame, or once its piece is built): no other thing takes it. None once MAX_ID is given (#188's
+    /// review): the tool then doesn't place it, saying so (`no_number`).
+    pub(super) fn reserve(&mut self) -> Option<u32> {
+        (self.next < MAX_ID).then(|| {
+            self.next += 1;
+            self.next
+        })
+    }
+
+    /// The numbers up to `id` kept for things still to be made under them (#188: a map file's, its
+    /// tools make them over the next frames, a piece once it's built), so a thing placed meanwhile
+    /// takes a number after them: a medkit placed while a load's scenery was built took number 2, and
+    /// the file's piece 2 then replaced it (#188's review). A file's numbers are MAX_ID at most
+    /// (play_editor_maps.rs `id_at`), and `reserve` gives none past it.
+    pub(super) fn reserve_up_to(&mut self, id: u32) {
+        self.next = self.next.max(id);
     }
 
     /// Placed thing `id`, if it's listed.
@@ -657,28 +692,33 @@ fn set_capture(windows: &mut Query<&mut Window, With<PrimaryWindow>>, capture: b
 }
 
 /// A map starts: nothing placed, no switch or flight under way, the edit camera from before
-/// dropped (it was another map's); nothing selected and no history (play_editor_select.rs
-/// `start_map`: here, not a system of its own, which moved `OnEnter(Playing)`'s order); no ground
+/// dropped (it was another map's); nothing selected and no history, none of the level's objects
+/// changed (play_editor_select.rs `start_map`: here, not a system of its own, which moved
+/// `OnEnter(Playing)`'s order); no ground
 /// (play_editor_ground.rs `start_map`, #194, the same way) nor paint drawn (play_editor_paint.rs
-/// `start_map`, #195); the pointer cross made (the tools' messages show on the editor's screen's status bar,
+/// `start_map`, #195); the world not frozen (play_editor_freeze.rs `start_map`, #192); the pointer cross made (the tools' messages show on the editor's screen's status bar,
 /// play_editor_screen.rs). Starting in edit mode (`--edit`, or a level switch while editing): the
 /// squad leaves at once, the edit camera behind and above the start.
 #[allow(clippy::too_many_arguments)]
 fn start_map(mut commands: Commands, mode: Res<State<EditorMode>>, mut editor: ResMut<Editor>, mut placements: ResMut<Placements>,
              mut tools: ResMut<Tools>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, mut hits: ResMut<AiHits>,
              mut windows: Query<&mut Window, With<PrimaryWindow>>,
-             (mut selection, mut asks, mut guns, mut ground, mut painter, mut pourer): (ResMut<super::editor_select::Selection>,
+             (mut selection, mut asks, mut guns, mut ground, mut painter, mut pourer, mut edits): (ResMut<super::editor_select::Selection>,
                                                                                         ResMut<super::editor_select::Asks>, ResMut<super::gun_choice::Guns>,
                                                                                         ResMut<super::editor_ground::Ground>, ResMut<super::editor_paint::Painter>,
-                                                                                        ResMut<super::editor_pools::Pourer>)) {
+                                                                                        ResMut<super::editor_pools::Pourer>,
+                                                                                        ResMut<super::editor_select::LevelEdits>),
+             mut freeze: ResMut<super::editor_freeze::Freeze>) {
     *placements = Placements::default();
     // (the guns the editor gave the squad's slots and the NPC tool's choice are a map's, as its roster is)
     *guns = default();
     *editor = Editor { help: editor.help, ..default() };
-    super::editor_select::start_map(&mut selection, &mut asks);
+    super::editor_select::start_map(&mut selection, &mut asks, &mut edits);
     super::editor_ground::start_map(&mut ground);
     super::editor_paint::start_map(&mut painter);
     super::editor_pools::start_map(&mut pourer);
+    // (#192: every map starts with the world running, play_editor_freeze.rs)
+    super::editor_freeze::start_map(&mut freeze);
     let mark = commands.spawn((PointerMark, Visibility::Hidden,
                                Node { position_type: PositionType::Absolute, width: Val::Px(0.0), height: Val::Px(0.0), ..default() })).id();
     for (left, top, width, height) in [(-MARK_HALF, -MARK_THICK * 0.5, MARK_HALF * 2.0, MARK_THICK), (-MARK_THICK * 0.5, -MARK_HALF, MARK_THICK, MARK_HALF * 2.0)] {
@@ -932,9 +972,9 @@ fn track(mut placements: ResMut<Placements>, squad: Res<Squad>, roots: Query<&Pl
 const HELP_TOOLS_A_LINE: usize = 3;
 
 /// The edit mode's help (see `EditText`), short lines for the editor's screen's browser (its rows
-/// are cut to its width): the camera's keys, the registry's tools by key, the NPC keys, F5 and the
-/// search. What's placed is on the screen's toolbar, with or without the help. Empty with the help
-/// hidden (H) or out of edit mode.
+/// are cut to its width): the camera's keys, the registry's tools by key, the NPC keys, F5, the
+/// map's save (#188) and the search. What's placed is on the screen's toolbar, with or without the
+/// help. Empty with the help hidden (H) or out of edit mode.
 fn help_text(tools: Res<Tools>, editor: Res<Editor>, mut text: ResMut<EditText>) {
     let mut s = String::new();
     if tools.edit && editor.help {
@@ -954,6 +994,9 @@ fn help_text(tools: Res<Tools>, editor: Res<Editor>, mut text: ResMut<EditText>)
         s += &format!("F5: play from {at}\n");
         s += "Shift+F5: play from the map's start\n";
         s += &format!("F6: the squad takes no damage ({})\n", if super::invincible::on() { "on" } else { "off" });
+        s += &format!("F7: freeze the world ({})\n", if super::editor_freeze::on() { "frozen" } else { "running" });
+        // (#188, play_editor_maps.rs: the level tool lists the saved maps and loads them)
+        s += "Ctrl+S: save the map (L: load one)\n";
         s += "/: search the open tool's list\n";
         s += "Esc: close a tool   H: hide this help\n";
         s += "Backspace twice: leave";
@@ -976,9 +1019,10 @@ pub(super) fn edit_view(time: Res<Time>, mut editor: ResMut<Editor>, tools: Res<
                         mut hud: Query<&mut Visibility, (Or<(With<super::hud::HudRoot>, With<Hud>)>, Without<PointerMark>)>,
                         mut mark: Query<(&mut Node, &mut Visibility), With<PointerMark>>, mut gizmos: Gizmos) {
     let dt = frame_dt(&time);
-    // the flight: from where the view set off to the mode's own camera, eased in and out
+    // the flight: from where the view set off to the mode's own camera, eased in and out (on the editor's
+    // clock: it flies while the freeze holds the world, #192)
     if let Some(f) = editor.flight.as_mut() {
-        f.t += dt;
+        f.t += editor_dt(&time);
         let k = (f.t / FLIGHT_TIME).clamp(0.0, 1.0);
         let k = k * k * (3.0 - 2.0 * k);
         if let Ok(mut t) = cam.single_mut() {

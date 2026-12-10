@@ -6,6 +6,10 @@
   [alert.md](alert.md) ("Not done, or a guess"): the stand-up from a crouch's timing, the first steps a frame late at
   15 fps, the overlay's look (not filmed), the squad's alert state, the scripted ALERTs of e16.
 
+* EVT_HEALTH_LOW (5) for the level's characters: the game posts theirs from the damage handler (0x3e756-0x3e834,
+  which skips squad brains), and what their personalities draw for it isn't in the demo. The squad's own heal is
+  #329's ([squad/heal.md](../squad/heal.md)).
+
 * #26: ATTACK_REPOS (h_0bb586cf's EVT_SHOT_BLOCKAGE goal: REPOSITION_LOS_TO_TGT's walk with fire;
   its start 0x2aab0 isn't read), investigating bodies (the noises are heard since #387: [hearing.md](hearing.md)).
 * Of the idle variations (#620, [idle-vary.md](idle-vary.md) "Not done, or a guess"): the look-around's rise (the game's about 1 s from

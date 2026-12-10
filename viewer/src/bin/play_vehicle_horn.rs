@@ -32,7 +32,8 @@
 //!  - **Quiet**: no toot while a cutscene has the world (`script::in_cutscene`, which the level's end sets too), in the map editor's edit mode, after
 //!    the player's death, or while the Squad Command menu is up (as `driving::controls`' `blocked`: the menu has the controls). **Under the
 //!    pause menu** nothing is read or changed and every sink is paused (play_pause_menu.rs `hold`), this one's too: a toot goes on from where
-//!    it stopped. **Under another menu that has the game's clock** (the Squad Command menu once it is open, the objectives menu, a tutorial
+//!    it stopped. **The map editor's freeze** (#192, F7) is the same: play_editor_freeze.rs `apply` pauses the world's voices, this one's too.
+//!    **Under another menu that has the game's clock** (the Squad Command menu once it is open, the objectives menu, a tutorial
 //!    panel, the item list: `frame_dt` is 0, no button is read and the sinks play on) a toot stops, its fade run on the real step
 //!    (`Clock::Held`), as a hold would otherwise sound for as long as the menu is up; a button held through it makes no toot until it is let
 //!    go and pressed again. `BF_CAPTURE_FREEZE`'s hold on the clock (a test tool) counts as one of these menus: the toot stops. A toot
@@ -282,8 +283,8 @@ pub fn borrow(game: &mut Game) -> Vec<(u32, String)> {
 enum Clock {
     /// the game's clock runs: the button is read
     Runs,
-    /// nothing runs: the pause menu has the game's clock (it pauses every sink, so the toot and its fade stand where they are and go on
-    /// from there after it), or it is the LOADING cover or a capture's warm-up
+    /// nothing runs: the pause menu or the map editor's freeze has the game's clock (each pauses the sinks, this one's too, so the toot and
+    /// its fade stand where they are and go on from there after it: `HOLDS_SINKS`), or it is the LOADING cover or a capture's warm-up
     Stands,
     /// another menu has the game's clock (the Squad Command menu, the objectives menu, a tutorial panel, the item list: play.rs `PAUSED`) and
     /// real time runs. No button is read there and the sinks play on, so a toot sounding is stopped and its fade runs on the real step: a hold
@@ -292,21 +293,22 @@ enum Clock {
     Held,
 }
 
+/// The holders of the game's clock (play.rs `PAUSED`) that pause the sinks as they take it: the pause menu (`PAUSE_MENU`, taken in the frame
+/// play_pause_menu.rs `hold` pauses every sink) and the map editor's freeze (`PAUSE_EDITOR`, #192, taken in the frame play_editor_freeze.rs
+/// `apply` pauses the world's voices, this one among them), so a frame's bits and the sinks agree.
+const HOLDS_SINKS: u32 = PAUSE_MENU | PAUSE_EDITOR;
+
 /// The frame's `Clock`, from the game's step `dt` (`frame_dt`: 0 while any menu holds the clock), the real step `real` (play_pause_menu.rs
-/// `real_dt`: 0 only during the LOADING cover or a capture's warm-up) and whether the pause menu is the holder (a frame's own `PAUSED` bit).
-fn clock(dt: f32, real: f32, pause_menu: bool) -> Clock {
+/// `real_dt`: 0 only during the LOADING cover or a capture's warm-up) and the frame's own `PAUSED` bits (`paused`: whether a holder that
+/// pauses the sinks has the clock, `HOLDS_SINKS`).
+fn clock(dt: f32, real: f32, paused: u32) -> Clock {
     if dt > 0.0 {
         Clock::Runs
-    } else if pause_menu || real <= 0.0 {
+    } else if paused & HOLDS_SINKS != 0 || real <= 0.0 {
         Clock::Stands
     } else {
         Clock::Held
     }
-}
-
-/// Whether the pause menu has the game's clock: play.rs `PAUSE_MENU`, taken in the frame play_pause_menu.rs `hold` pauses the sinks, so the two agree.
-fn pause_menu_up() -> bool {
-    PAUSED.load(std::sync::atomic::Ordering::Relaxed) & PAUSE_MENU != 0
 }
 
 /// The frame's horn (`VehicleUpdate`, after the view): the button read, the toot begun, followed and ended, and the stopped ones faded. Nothing
@@ -319,7 +321,7 @@ pub(super) fn sound(mut commands: Commands, time: Res<Time>, real: Res<Time<Real
                     mut voices: Query<&mut sound_classes::Voice, With<HornVoice>>, sinks: Query<&AudioSink, With<HornVoice>>) {
     let dt = frame_dt(&time);
     let real = super::pause_menu::real_dt(&real);
-    let clock = clock(dt, real, pause_menu_up());
+    let clock = clock(dt, real, PAUSED.load(std::sync::atomic::Ordering::Relaxed));
     if clock == Clock::Stands {
         return;
     }
@@ -626,16 +628,22 @@ mod tests {
         assert_eq!(faded(10.0), 1.0);
     }
 
-    /// The clocks of a frame: the game's step running reads the button; none with the pause menu holding it (every sink paused too) or none of
-    /// the real step either (the LOADING cover, a capture's warm-up) stands; none with another menu holding it and the real step running is held.
+    /// The clocks of a frame: the game's step running reads the button; none with the pause menu or the map editor's freeze holding it (the
+    /// sinks paused too, with another menu or not) or none of the real step either (the LOADING cover, a capture's warm-up) stands; none with
+    /// another menu holding it and the real step running is held.
     #[test]
     fn the_clocks_decide_what_a_frame_does() {
         let dt = 1.0 / 15.0;
-        assert_eq!(clock(dt, dt, false), Clock::Runs);
-        assert_eq!(clock(0.0, dt, true), Clock::Stands, "the pause menu pauses the sinks: the toot stands");
-        assert_eq!(clock(0.0, 0.0, false), Clock::Stands, "the loading cover and a capture's warm-up: nothing is sounding");
-        assert_eq!(clock(0.0, 0.0, true), Clock::Stands);
-        assert_eq!(clock(0.0, dt, false), Clock::Held, "the Squad Command menu, the objectives menu, a panel, the item list: the sinks play on");
+        assert_eq!(clock(dt, dt, 0), Clock::Runs);
+        assert_eq!(clock(0.0, dt, PAUSE_MENU), Clock::Stands, "the pause menu pauses the sinks: the toot stands");
+        assert_eq!(clock(0.0, dt, PAUSE_EDITOR), Clock::Stands, "the map editor's freeze pauses the world's voices: the toot stands (#192)");
+        assert_eq!(clock(0.0, dt, PAUSE_EDITOR | PAUSE_ITEMS), Clock::Stands);
+        assert_eq!(clock(0.0, 0.0, PAUSE_LOADING), Clock::Stands, "the loading cover: nothing is sounding");
+        assert_eq!(clock(0.0, 0.0, 0), Clock::Stands, "a capture's warm-up: nothing is sounding");
+        assert_eq!(clock(0.0, 0.0, PAUSE_MENU), Clock::Stands);
+        assert_eq!(clock(0.0, dt, PAUSE_SQUAD), Clock::Held, "the Squad Command menu: the sinks play on");
+        assert_eq!(clock(0.0, dt, PAUSE_OBJECTIVES | PAUSE_PANELS | PAUSE_ITEMS), Clock::Held, "the objectives menu, a panel, the item list");
+        assert_eq!(clock(0.0, dt, PAUSE_FREEZE), Clock::Held, "BF_CAPTURE_FREEZE's hold counts as a menu: the toot stops");
     }
 
     /// The horn is heard at full inside the entry's 15 m (the ride's eye is 9.6 m from the hummer) and fades by the rolloff past it, to nothing at

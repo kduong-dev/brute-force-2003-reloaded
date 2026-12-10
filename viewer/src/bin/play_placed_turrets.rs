@@ -48,8 +48,8 @@
 //! go with it. A deletion takes the collision out (`Arena::take_out`), the records off the scenery's list
 //! and gone (`Scenery::take_off`, `Arena::set_gone`), the usable off the list (`Usables::remove_turret`)
 //! and the roots away; its undo has the object tool make the turret again (a new name, `placed:<n>` with
-//! the next n, and new numbers). Not done: saving it with the map (#188); the tool lists the turret in
-//! the editor's `Placements`.
+//! the next n, and new numbers). The tool lists the turret in the editor's `Placements`, from which a
+//! map file saves it with the map (#188, play_editor_maps.rs).
 //!
 //! The two systems (`late_stands`, then `late_turrets`, chained) run in the turrets' schedule
 //! (`TurretUpdate`), between `find_turrets` and `pay_rewards`, so a turret or a stand put down in a

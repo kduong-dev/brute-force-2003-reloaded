@@ -8,13 +8,14 @@
 //! pixel, so the small fonts draw texel for texel), not in the game's 640 x 480 units.
 //!
 //!  - **The toolbar** across the top: the tool registry's tools (play_editor.rs `TOOLS`: Scenery,
-//!    Objects, NPCs, Squad, Sky, Music, Level, Gallery, Select, Ground), then Invincible (F6, #618), Play (F5) and Help
-//!    at the right. A click opens a tool as its key does (the open one again closes it), the open one is
-//!    marked; Invincible is the squad's invincibility switch (play_invincible.rs), lit while it's on,
-//!    and is left off the bar when the window is too narrow to keep the summary's room (`layout`: F6
-//!    and the help line still work). Between the tools and Invincible: what's placed on the map
-//!    (play_editor.rs `Placements::summary`), or, while the pointer is over an entry, its key and what
-//!    it's for.
+//!    Objects, NPCs, Squad, Sky, Music, Level, Gallery, Select, Ground), then Invincible (F6, #618), Freeze
+//!    (F7, #192), Play (F5) and Help at the right. A click opens a tool as its key does (the open one again
+//!    closes it), the open one is marked; Invincible is the squad's invincibility switch
+//!    (play_invincible.rs), lit while it's on, and Freeze the world's freeze (play_editor_freeze.rs), lit
+//!    while the world is frozen. The two are left off the bar when the window is too narrow to keep the
+//!    summary's room, Freeze first (`layout`: F6, F7 and the help's lines still work). Between the tools
+//!    and the switches: what's placed on the map (play_editor.rs `Placements::summary`), or, while the
+//!    pointer is over an entry, its key and what it's for.
 //!  - **The browser** on the left, for the open tool: its name, a search box, how many rows match, the
 //!    list and the tool's options. The rows are grouped under their categories' headings (scenery by
 //!    level, objects by group, NPCs and the squad's types by where the type is defined, the levels,
@@ -74,7 +75,7 @@
 //!  - **Sounds** (sounds-common.xml, at their entries' volumes, 2D, as the game's event player plays a
 //!    menu's), one an action: a click's own (the select sound h_e6b8bf54 (0.65) for a row, or an entry
 //!    that opens a tool, plays or shows the help; the change sound h_1dffc5a1 (0.85) for an option and the
-//!    Invincible button;
+//!    Invincible and Freeze buttons;
 //!    the error sound h_e47668bc (1.0) for a click that can't act), else the move sound h_ed2b5e99
 //!    (0.75) when the pick moves (the keys) or a tool opens by its key. Closing is silent (a click on
 //!    the open tool's entry, Help folding the help: a game menu's Back has none, 0x100250). Each is a
@@ -257,25 +258,25 @@ impl ToolLists {
 
 /// The screen's stacking order: over the gallery's picture panel (30) and the game's menus (20-25),
 /// under the mission's console (200) and the loading cover (1000). The demo's.
-const SCREEN_Z: i32 = 32;
+pub(super) const SCREEN_Z: i32 = 32;
 /// The room between the window's edges and the panels, and inside a panel round what it holds (px;
 /// the demo's).
 const MARGIN: f32 = 8.0;
 const PAD: f32 = 8.0;
 /// The toolbar's height (px): a BODY12 row (20) with 5 above and below; the room each side of an
 /// entry's word (the demo's).
-const TOOLBAR_H: f32 = 30.0;
+pub(super) const TOOLBAR_H: f32 = 30.0;
 const ENTRY_PAD: f32 = 10.0;
 /// The least room each side of an entry's word (px), where the window is too narrow for ENTRY_PAD
 /// (the 640 px minimum with the registry's ten tools, #194's ground the tenth: 5 px; with nine, 7; the
 /// demo's).
 const MIN_ENTRY_PAD: f32 = 4.0;
-/// The room the toolbar's middle keeps (px) before the Invincible button is left off the bar (#618):
+/// The room the toolbar's middle keeps (px) before the switches are left off the bar (#618, #192):
 /// the placed-things summary "0 placed: 0 scenery, 0 objects, 0 NPCs" is 250 px in BODY12, and the
 /// tip of an entry wants about as much (the demo's).
 const MIDDLE_MIN: f32 = 260.0;
 /// The bright line under the toolbar (px): the frame's footer bar h_f6eb1bbb drawn thin (the demo's).
-const LINE_H: f32 = 4.0;
+pub(super) const LINE_H: f32 = 4.0;
 /// The footer bar's texels the line is drawn from, stretched across the window: its columns 0-448
 /// and rows 4-12, every one of them inked (its rows 0-1 are the footer's tab, whose ink ends at
 /// texel 268, and its right end slants from texel 458 to 469: decompiled/textures/common's
@@ -350,7 +351,7 @@ const MODE_PAD: f32 = 6.0;
 const TEXT: [u8; 4] = [153, 209, 251, 255];
 const TEXT_ON: [u8; 4] = [167, 217, 255, 255];
 /// h_ea5acf71's selected colour (the front end's buttons, #507's tabs): 215 236 251.
-const BRIGHT: [u8; 4] = [215, 236, 251, 255];
+pub(super) const BRIGHT: [u8; 4] = [215, 236, 251, 255];
 /// h_ffd71dbe's and h_e2f74de0's normal grey (secondary text, the tutorial tips): 155 155 155.
 const GREY: [u8; 4] = [155, 155, 155, 255];
 /// h_ffd71dbe's disabled colour: 100 100 100 200.
@@ -358,7 +359,7 @@ const DIM: [u8; 4] = [100, 100, 100, 200];
 /// h_1a2ccbdc's fill (a highlight band): 153 209 251 at 100: the picked row's band and the open
 /// tool's entry. Steady, as the game's listboxes keep their selection (their styles turn the
 /// selection pulse off, h_ee827cd8 "false"; the pause menu's pulse dims a band to the hover's).
-const BAND: [u8; 4] = [153, 209, 251, 100];
+pub(super) const BAND: [u8; 4] = [153, 209, 251, 100];
 /// The hovered row's band: h_1a2ccbdc's colour at two fifths of its alpha, so a hovered row never
 /// reads as the picked one (the demo's own: the game has no hover).
 const HOVER: [u8; 4] = [153, 209, 251, 40];
@@ -397,7 +398,7 @@ const SND_CHANGE: u32 = 0x1DFF_C5A1;
 const SND_ERROR: u32 = 0xE476_68BC;
 
 /// A colour as the styles give it.
-fn rgba(c: [u8; 4]) -> Color {
+pub(super) fn rgba(c: [u8; 4]) -> Color {
     Color::srgba_u8(c[0], c[1], c[2], c[3])
 }
 
@@ -424,19 +425,27 @@ fn over(alpha: u8) -> Color {
 // ---------------------------------------------------------------------------------------------
 // The toolbar's entries
 
-/// A toolbar entry: a tool of the registry (by its place in `TOOLS`), Invincible, Play or Help.
+/// A toolbar entry: a tool of the registry (by its place in `TOOLS`), Invincible, Freeze, Play or Help.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Entry {
     Tool(usize),
     /// the squad's invincibility switch (play_invincible.rs, #618), lit while it's on
     Invincible,
+    /// the world's freeze (play_editor_freeze.rs, #192), lit while the world is frozen
+    Freeze,
     Play,
     Help,
 }
 
-/// The toolbar's entries in order: the tools, then Invincible, Play and Help (at the right).
+/// The toolbar's entries in order: the tools, then Invincible, Freeze, Play and Help (at the right).
 fn entries() -> Vec<Entry> {
-    (0..super::editor::TOOLS.len()).map(Entry::Tool).chain([Entry::Invincible, Entry::Play, Entry::Help]).collect()
+    (0..super::editor::TOOLS.len()).map(Entry::Tool).chain([Entry::Invincible, Entry::Freeze, Entry::Play, Entry::Help]).collect()
+}
+
+/// The entries the bar leaves off when it has no room for them (`layout`): the two switches, which have
+/// their keys (F6, F7) and the help's lines, the freeze's first.
+fn optional(e: Entry) -> bool {
+    matches!(e, Entry::Invincible | Entry::Freeze)
 }
 
 /// An entry's word on the toolbar.
@@ -444,6 +453,7 @@ fn entry_word(e: Entry) -> String {
     match e {
         Entry::Tool(i) => super::testtools::title(super::editor::TOOLS[i].name),
         Entry::Invincible => "Invincible (F6)".into(),
+        Entry::Freeze => "Freeze (F7)".into(),
         Entry::Play => "Play (F5)".into(),
         Entry::Help => "Help".into(),
     }
@@ -454,12 +464,16 @@ fn entry_of(panel: Panel) -> Option<usize> {
     super::editor::TOOLS.iter().position(|t| t.panel == panel)
 }
 
-/// An entry's key and what it's for: the hover's tip.
+/// An entry's key and what it's for: the hover's tip. The right group's (Invincible, Freeze, Play,
+/// Help) fit the toolbar's middle at the 1280 px window (295 px with every entry on the bar), so they
+/// were cut short when Freeze came (#192): Invincible's "; effects still play" and Play's "from the
+/// map's start" (386 and 379 px) went for shorter words.
 fn entry_tip(e: Entry) -> String {
     match e {
         Entry::Tool(i) => format!("{}   {}", super::editor::TOOLS[i].key_name, super::editor::TOOLS[i].about),
-        Entry::Invincible => format!("F6   the squad takes no damage (now {}); effects still play", if super::invincible::on() { "on" } else { "off" }),
-        Entry::Play => "F5   play from the pointer (Shift+F5: from the map's start)".into(),
+        Entry::Invincible => format!("F6   the squad takes no damage (now {})", if super::invincible::on() { "on" } else { "off" }),
+        Entry::Freeze => format!("F7   the world stands still (now {})", if super::editor_freeze::on() { "frozen" } else { "running" }),
+        Entry::Play => "F5   play at the pointer (Shift+F5: map start)".into(),
         Entry::Help => "H   the editor's keys".into(),
     }
 }
@@ -516,7 +530,7 @@ struct Browser {
 }
 
 /// The screen's boxes for a window `window` px (see the constants): the toolbar and its entries, the
-/// room on it between the tools and Invincible (or Play, where Invincible is left off: `middle`: what's placed, or the hovered entry's tip), the
+/// room on it between the tools and the switches (or Play, where they're left off: `middle`: what's placed, or the hovered entry's tip), the
 /// status bar, and the browser when it shows (with its option buttons: see `layout`); and the
 /// gallery's picture panel while it's up (its node's box as Bevy laid it out, set by `screen_view`).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -560,17 +574,19 @@ fn button_cells(wide: &[bool]) -> (Vec<(usize, usize, usize)>, usize) {
 }
 
 /// The screen's layout (see Layout). The tools' entries go left to right from the margin, each its
-/// word in BODY12 and `pad` a side (ENTRY_PAD, less where the bar without Invincible wouldn't fit the
-/// window: down to MIN_ENTRY_PAD, so the 640 px minimum shows every tool with the registry's ten,
-/// #194's ground included); Invincible, Play and Help end at the right margin. Invincible
-/// is left off (a zero-width box at Play's left edge, which nothing hits or draws) when the middle
-/// would be under `MIDDLE_MIN` with it: with the three at the right the tools' bar needs over 740 px
-/// at 10 px of padding (#618's review: at the 640 px minimum its box covered Level and Gallery), and
-/// the summary wants room too. `wide`: the open tool's option buttons, whether each takes a whole row (`wide`).
+/// word in BODY12 and `pad` a side (ENTRY_PAD, less where the bar without the two switches wouldn't fit
+/// the window: down to MIN_ENTRY_PAD, so the 640 px minimum shows every tool with the registry's ten,
+/// #194's ground included); Invincible, Freeze, Play and Help end at the right margin. The switches
+/// (`optional`) give way when the middle would be under `MIDDLE_MIN` with them: Freeze first (#192),
+/// then Invincible, each left off as a zero-width box at the next entry's left edge, which nothing hits
+/// or draws. So Invincible shows where it did before Freeze came: with the three at the right the
+/// tools' bar needs over 740 px at 10 px of padding (#618's review: at the 640 px minimum its box
+/// covered Level and Gallery), and the summary wants room too. `wide`: the open tool's option buttons,
+/// whether each takes a whole row (`wide`).
 fn layout(window: Vec2, shown: Shown, wide: &[bool]) -> Layout {
     let font = &fonts::BODY12;
     let all = entries();
-    let others: Vec<f32> = all.iter().filter(|e| **e != Entry::Invincible).map(|e| font.measure(&entry_word(*e))).collect();
+    let others: Vec<f32> = all.iter().filter(|e| !optional(**e)).map(|e| font.measure(&entry_word(*e))).collect();
     let pad = ((window.x - 2.0 * MARGIN - others.iter().sum::<f32>()) / (2.0 * others.len() as f32)).clamp(MIN_ENTRY_PAD, ENTRY_PAD).floor();
     let width = |e: Entry| font.measure(&entry_word(e)) + 2.0 * pad;
     let mut boxes = vec![];
@@ -581,9 +597,14 @@ fn layout(window: Vec2, shown: Shown, wide: &[bool]) -> Layout {
     }
     let tools_end = x;
     let right: Vec<Entry> = all.iter().copied().filter(|e| !matches!(e, Entry::Tool(_))).collect();
-    let all_width = right.iter().map(|e| width(*e)).sum::<f32>();
-    let room = window.x - MARGIN - all_width - pad - (tools_end + pad);
-    let width = |e: Entry| if e == Entry::Invincible && room < MIDDLE_MIN { 0.0 } else { width(e) };
+    // (the room left for the middle with the entries at the right that are on the bar)
+    let room = |off: &[Entry]| window.x - MARGIN - right.iter().filter(|e| !off.contains(e)).map(|e| width(*e)).sum::<f32>() - pad - (tools_end + pad);
+    let off: &[Entry] = match () {
+        _ if room(&[]) >= MIDDLE_MIN => &[],
+        _ if room(&[Entry::Freeze]) >= MIDDLE_MIN => &[Entry::Freeze],
+        _ => &[Entry::Freeze, Entry::Invincible],
+    };
+    let width = |e: Entry| if off.contains(&e) { 0.0 } else { width(e) };
     let mut x = window.x - MARGIN - right.iter().map(|e| width(*e)).sum::<f32>();
     let play_at = x;
     for e in right {
@@ -1153,6 +1174,15 @@ pub(super) struct EditorScreen {
 // ---------------------------------------------------------------------------------------------
 // The plugin
 
+impl EditorScreen {
+    /// The text in the search box of `panel`'s list `source` ("" if none has been typed; one typed
+    /// before the list was in is its own, as `view_of` has it): the level tool's is the name a map is
+    /// saved under (#188, play_editor_maps.rs `save_name`).
+    pub(super) fn search(&self, panel: Panel, source: &str) -> &str {
+        self.views.get(&(panel, source.to_string())).or_else(|| self.views.get(&(panel, String::new()))).map_or("", |v| v.search.as_str())
+    }
+}
+
 /// The screen's view system (`screen_view`), for what runs after it: the thumbnails it asked for are
 /// made after it (play_thumbs.rs, #521).
 #[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
@@ -1545,7 +1575,7 @@ fn scroll(screen: &mut EditorScreen, panel: Panel, source: &str, rows: i32) {
 /// What a click on `h` does (see the module notes), and its one sound: the select sound for an entry
 /// that opens a tool, plays or shows the help, and for a row; none for one that closes (the open
 /// tool's entry, Help folding the help); the move sound for a heading; the change or error sound for
-/// a button, and the change sound for the Invincible entry (#618). Anything but a click on a panel's
+/// a button, and the change sound for the Invincible (#618) and Freeze (#192) entries. Anything but a click on a panel's
 /// bare part marks the frame `acted`.
 #[allow(clippy::too_many_arguments)]
 fn act(screen: &mut EditorScreen, lists: &mut ToolLists, tools: &mut Tools, script: &mut Script, typing: &mut Typing,
@@ -1573,6 +1603,11 @@ fn act(screen: &mut EditorScreen, lists: &mut ToolLists, tools: &mut Tools, scri
                 // (as F6 does: the switch, through its hook; its own message says which way it went)
                 Entry::Invincible => {
                     script.now.push(Hook::Invincible(None));
+                    screen.sounds.push(SND_CHANGE);
+                }
+                // (as F7 does: the freeze, through its hook, #192)
+                Entry::Freeze => {
+                    script.now.push(Hook::Freeze(None));
                     screen.sounds.push(SND_CHANGE);
                 }
                 // (as F5 does: the editor's switch, through its hook; Shift: from the map's start)
@@ -1969,8 +2004,8 @@ fn screen_view(mut commands: Commands, time: Res<Time>, tools: Res<Tools>, edito
         }
         return;
     }
-    let dt = frame_dt(&time);
-    screen.clock += dt;
+    // (the caret's blink: on the editor's clock, which the world's freeze doesn't stop, #192)
+    screen.clock += editor_dt(&time);
     let Some(size) = ui.windows.single().ok().map(|w| Vec2::new(w.width(), w.height())).filter(|s| s.x > 0.0 && s.y > 0.0) else { return };
     // the pictures once; the nodes for this window's size
     if screen.pictures.is_none() {
@@ -2072,6 +2107,7 @@ fn screen_view(mut commands: Commands, time: Res<Time>, tools: Res<Tools>, edito
             Entry::Tool(i) => super::editor::TOOLS[*i].panel == panel && panel != Panel::None,
             Entry::Help => shown == Shown::Help,
             Entry::Invincible => super::invincible::on(),
+            Entry::Freeze => super::editor_freeze::on(),
             Entry::Play => false,
         };
         let hovered = screen.hover == Some(Hit::Entry(k));
@@ -2085,7 +2121,7 @@ fn screen_view(mut commands: Commands, time: Res<Time>, tools: Res<Tools>, edito
         }
     }
     // the toolbar's middle: the hovered entry's tip beside its own (a tool's after the tools, the
-    // right group's (Invincible, Play, Help) before them), else what's placed on the map, against
+    // right group's (Invincible, Freeze, Play, Help) before them), else what's placed on the map, against
     // the right group
     let m = l.middle;
     let (s, x, across, colour) = match tip {
@@ -2416,19 +2452,55 @@ mod tests {
         assert!(layout(Vec2::new(1280.0, 720.0), Shown::Nothing, &[]).entries[super::super::editor::TOOLS.len()].width() > 0.0, "on it at 1280");
     }
 
+    /// The Freeze button (#192) gives way before Invincible: off the bar wherever Invincible is, and where
+    /// the middle would have less than `MIDDLE_MIN` with both; Invincible stays where it showed before
+    /// Freeze came (the middle with Invincible alone keeps `MIDDLE_MIN`). Both are on the bar at 1280 px.
+    #[test]
+    fn the_freeze_button_gives_way_first() {
+        let n = super::super::editor::TOOLS.len();
+        let mut both_off_then_one = vec![];
+        for w in (640..=1920).step_by(10) {
+            let l = layout(Vec2::new(w as f32, 480.0), Shown::Nothing, &[]);
+            let (invincible, freeze) = (l.entries[n].width() > 0.0, l.entries[n + 1].width() > 0.0);
+            assert!(invincible || !freeze, "{w}: Freeze on the bar without Invincible");
+            assert!(l.middle.width() >= if invincible { MIDDLE_MIN } else { 0.0 }, "{w}: {:?}", l.middle);
+            // (Freeze's box, on or off, sits between Invincible's and Play's)
+            assert!(l.entries[n].max.x <= l.entries[n + 1].min.x + 1e-3 && l.entries[n + 1].max.x <= l.entries[n + 2].min.x + 1e-3, "{w}");
+            both_off_then_one.push((invincible, freeze));
+        }
+        // (as the window widens: neither, then Invincible alone, then both, never back)
+        both_off_then_one.dedup();
+        assert_eq!(both_off_then_one, [(false, false), (true, false), (true, true)]);
+        let l = layout(Vec2::new(1280.0, 720.0), Shown::Nothing, &[]);
+        assert!(l.entries[n + 1].width() > 0.0 && l.middle.width() >= MIDDLE_MIN, "both on the bar at 1280: {:?}", l.middle);
+    }
+
+    /// The right group's tips (`entry_tip`; the switches off here, their longer words: "off",
+    /// "running") fit the toolbar's middle at the 1280 px window, every entry on the bar: none is cut
+    /// with "..." (#192 shortened Invincible's and Play's when Freeze took 97 px of it).
+    #[test]
+    fn the_right_tips_fit_at_1280() {
+        let l = layout(Vec2::new(1280.0, 720.0), Shown::Nothing, &[]);
+        for e in [Entry::Invincible, Entry::Freeze, Entry::Play, Entry::Help] {
+            let tip = entry_tip(e);
+            assert!(fonts::BODY12.measure(&tip) <= l.middle.width(), "{tip:?}: {} px in {} px", fonts::BODY12.measure(&tip), l.middle.width());
+            assert_eq!(fit(&tip, &fonts::BODY12, l.middle.width()), tip);
+        }
+    }
+
     /// The toolbar's entries sit side by side from the margin (the tools) and against the right margin
-    /// (Invincible, Play, Help); a point on one hits it, between the panels hits nothing (the world).
+    /// (Invincible, Freeze, Play, Help); a point on one hits it, between the panels hits nothing (the world).
     #[test]
     fn the_hit_boxes() {
         let l = layout(Vec2::new(1280.0, 720.0), Shown::Tool, &[false; 3]);
         let n = super::super::editor::TOOLS.len();
-        assert_eq!(l.entries.len(), n + 3);
+        assert_eq!(l.entries.len(), n + 4);
         // (each tool's box starts where the last ended, at the toolbar's top)
         for w in l.entries[..n].windows(2) {
             assert_eq!(w[0].max.x, w[1].min.x);
         }
         assert_eq!(l.entries[0].min, Vec2::new(MARGIN, 0.0));
-        assert!((l.entries[n + 2].max.x - (1280.0 - MARGIN)).abs() < 1e-3, "Help ends at the right margin");
+        assert!((l.entries[n + 3].max.x - (1280.0 - MARGIN)).abs() < 1e-3, "Help ends at the right margin");
         let mid = |r: Rect| (r.min + r.max) * 0.5;
         for (k, r) in l.entries.iter().enumerate() {
             assert_eq!(hit(mid(*r), &l), Some(Hit::Entry(k)));

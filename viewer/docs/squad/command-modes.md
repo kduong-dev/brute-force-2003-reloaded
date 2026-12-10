@@ -156,7 +156,7 @@
   * **Not done.** The follow's route-point states (**The follow**): WINGMAN's members going on
     ahead of Tex and drifting 16-30 m off at rest (take05). The cover points that put a member of
     mode 4 or 5 in GUARD (FUN_00043860), the near miss's dodge odds by mode (a hit's are by mode,
-    #471: [hits-and-deaths.md](hits-and-deaths.md)), Medkit's heal (#329), the
+    #471: [hits-and-deaths.md](hits-and-deaths.md)), the
     prisms that open FUN_00041870's route round a friend in the way and its wait (#335: not
     read), the GUARD fight's own goal (ATTACK_GUARD_AND_COVER: the demo's fire from the spot), an event's goal
     pushed over Toggle Ability's while it waits (the demo's member stands its whole time).

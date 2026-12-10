@@ -31,7 +31,8 @@
 //! The map editor's selection (#187, #622) moves, turns, copies and deletes a placed piece, and its
 //! undo takes a placing off or makes a deleted piece again (`Asks`: this tool makes it from its
 //! listing, by its level and type, under the number it had). A level's own static scenery copied
-//! there is made by this tool too. Not done: saving a layout (#188).
+//! there is made by this tool too. A map file (#188, play_editor_maps.rs) saves the pieces placed
+//! and has this tool make them again as it loads, the same way (`Lists::has` says which it can).
 
 use std::collections::HashSet;
 use std::sync::{mpsc::Receiver, Mutex};
@@ -69,6 +70,20 @@ pub(super) struct Lists {
     entries: Vec<(usize, usize)>,
     scan: Option<Mutex<Receiver<Scan>>>,
     scanned: bool,
+}
+
+impl Lists {
+    /// Whether the list is in (the scan has come back).
+    pub(super) fn scanned(&self) -> bool {
+        self.scanned
+    }
+
+    /// Whether the list has level `zone`'s piece of type (or archetype) `kind`: one a map file names
+    /// that this tool can make again (#188, play_editor_maps.rs; as `find_piece` finds it for the
+    /// selection's remakes).
+    pub(super) fn has(&self, zone: &str, kind: u32) -> bool {
+        find_piece(self, &format!("{zone}:h_{kind:08x}")).is_some()
+    }
 }
 
 /// An archive read on a thread to build pieces from: a Game holding its data, how many bytes of
@@ -382,13 +397,18 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
         // (the selection's: each piece by its level and type, put where its listing has it)
         for r in std::mem::take(&mut menu.remakes) {
             let super::editor::Thing::Scenery { zone, kind, .. } = &r.thing else { continue };
+            // (one given up on is told back, `Asks::unmade`: a map file's load counts it done, #188's
+            // review)
             let Some(entry) = find_piece(&lists, &format!("{zone}:h_{kind:08x}")) else {
                 println!("test tools: no scenery {zone}:h_{kind:08x} to make again");
+                asks.unmade.push((r.id, format!("no piece {zone}:h_{kind:08x} in the scenery list")));
                 continue;
             };
             // (not from an archive that couldn't be loaded, `Menu::failed`: it would wait for good)
-            if menu.failed.contains(source(&lists, entry).0) {
+            let archive = source(&lists, entry).0;
+            if menu.failed.contains(archive) {
                 println!("test tools: scenery {zone}:h_{kind:08x} not made again: its archive couldn't be loaded");
+                asks.unmade.push((r.id, format!("its archive {archive} couldn't be loaded")));
                 continue;
             }
             let below = Vec3::new(r.at.x, floor_y(r.at.x, r.at.z, r.at.y + super::testtools::AIR_MIN_HEIGHT, world::Body::Character), r.at.z);
@@ -442,7 +462,11 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
                 eprintln!("scenery: couldn't load {archive}: {e}");
                 status.message = Some((format!("No scenery from {archive}"), super::testtools::MESSAGE_TIME));
                 // (what waits on it is dropped, and it isn't asked for again on this map: the pick
-                // would load it again every frame, #185's review)
+                // would load it again every frame, #185's review; a numbered one is told back,
+                // `Asks::unmade`, #188's review)
+                for p in menu.pending.iter().filter(|p| source(&lists, p.entry).0 == archive) {
+                    asks.unmade.extend(p.id.map(|id| (id, format!("its archive {archive} couldn't be loaded"))));
+                }
                 menu.pending.retain(|p| source(&lists, p.entry).0 != archive);
                 menu.failed.insert(archive);
             }
@@ -534,11 +558,19 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
             }
         };
         let (zone, piece) = (lists.levels[lists.entries[p.entry].0].zone.clone(), source(&lists, p.entry).1);
+        // (a new one takes the next number, where the selection's and a map file's have theirs; with
+        // none left, MAX_ID given, it isn't placed, saying so: #188's review)
+        let Some(id) = p.id.or_else(|| placements.reserve()) else {
+            let why = super::editor::no_number("place", &format!("{zone} h_{:08x}", piece.kind));
+            println!("test tools: {why}");
+            status.message = Some((why, super::testtools::MESSAGE_TIME));
+            continue;
+        };
         let place = Transform::from_translation(at.at()).with_rotation(Quat::from_rotation_y(p.yaw));
         let root = commands.spawn((place, Visibility::default(), PlacedScenery { zone: zone.clone(), kind: piece.kind },
                                    Name::new(format!("scenery {zone} h_{:08x}", piece.kind)))).id();
         let thing = super::editor::Thing::Scenery { zone: zone.clone(), kind: piece.kind, archetype: piece.archetype };
-        let id = placements.add_as(p.id, thing, at.at(), p.yaw, matches!(at, Spot::Air { .. }), Some(root));
+        placements.add_as(id, thing, at.at(), p.yaw, matches!(at, Spot::Air { .. }), Some(root));
         commands.entity(root).insert(super::editor::PlacedId(id));
         let built = &mut menu.built[b];
         bf_viewer::level_scene::spawn_object_parts(&mut commands, &built.parts, root, |part| part.material.clone());
