@@ -88,7 +88,8 @@
 //! `follow_camera` see the body's camera, which `place_view` replaces later in the frame
 //! (`TurretControl::slot_view` is the view they are to read). A body the cover rule had faded
 //! keeps that alpha while it's left, its camera's forced cut skipping `step_alpha` (play_camera.rs
-//! `update`): e05's Hawk isn't faded at the console, nor is Tex at m09_b's h_1b2a7b46 (#481: opaque
+//! `update`); it shows again only from the frame after the session ends (the flag lags a frame), as no body is faded while the
+//! turret's view is the picture (#648, play_stealth.rs `fade_bodies`): e05's Hawk isn't faded at the console, nor is Tex at m09_b's h_1b2a7b46 (#481: opaque
 //! before the take-over and after the A), so a faded body being left stays untested.
 //!
 //! A turret the map editor placed (#538, play_placed_turrets.rs) has no console and no turret-trigger: its

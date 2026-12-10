@@ -2,6 +2,8 @@
 
 ## Test hooks
 
+**Reading the recipes.** A recipe written `--test BF_X=1 BF_Y=2` (as in many of the docs' verification notes) means the `--test` flag plus **environment variables** `BF_X=1` and `BF_Y=2` set for the run, not command-line arguments: `BF_X=1 BF_Y=2 cargo run -q --bin bf_play -- --test`. A `BF_*` word given as an argument is silently ignored, and the run goes on without the hook.
+
 Lamps (#272): `BF_TEST_LAMP=<x>,<y>,<z>,<range>,<r>,<g>,<b>[;...]` puts a lamp (a bevy point
 light as the effects' are, colour x (1 - (d / range)^2) x N.L) at each place from the start,
 `BF_NO_EFFECT_LIGHTS=1` keeps the light effects' lamps out and `BF_NO_LAMPS=1` the level's

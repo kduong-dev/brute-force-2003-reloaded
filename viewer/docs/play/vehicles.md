@@ -828,6 +828,16 @@ round the hull last.
 | `DUCK_IN`, `DUCK_OUT` | 0.1 s, 0.35 s (`LAG`) | the boom's duck under a ceiling: its lags deeper and back up |
 | `CLEAR_SLACK` | 0.001 m | a point this far inside the collision's grown box is still clear of it (on a face) |
 
+**No depth fade under the ride's view** (#648). The ride's view is a follow camera on the hummer, which isn't a character, so
+it is treated as the turret's is (FUN_00116340 gives 1 for a follow camera whose target isn't a character; [camera.md](../camera.md)):
+`fade_bodies` passes `body_alpha` a false `follow_view` while `vehicles::parks` and `vehicle_camera::picture_shown` (the ride's own
+state: placed, its 0.6 s blend in from the body's view over or a cut, not ending; during the blend the fade is as on foot). It does not
+read `Chase::picture` (what `place_view` wrote to the camera last frame), which was false on the first frame after a script camera
+handed back and let the fade through for it. Demo-own, as the ride's view is. The flag lags the picture by a frame at the cut-in and
+at the blend's end (`fade_bodies` runs in `Update`, before `VehicleUpdate`: [camera.md](../camera.md)).
+The 0.5 s blend back to the body's camera (`blend_back`) after A, or after a wreck with an exit, fades as on foot too: the ride's last frame is `ending`
+(`picture_shown` is false) and after it the session is gone and the body is released (`parks` is false).
+
 #### The HUD in a vehicle
 
 * **The body's HUD stays** (the bars, the radar and the portraits, the weapon panel: the body takes no damage aboard (#649),
@@ -998,6 +1008,14 @@ Round 3 (the review's and the tester's findings, main's 566a643 merged in), the 
   second: the dwell, the slack at both ends, no cut within `DWELL`, the bobbing ceiling and the beam),
   `the_eye_is_put_out_of_the_hull` with the sweep, and two new: `the_boom_ducks_under_a_ceiling` and
   `the_last_clear_eye_is_held_within_limits` (`hold`).
+
+* **The depth fade** (#648; `BF_MUTE=1 BF_BACKGROUND=1`, 75 frames, main's 5682563 against this build): sdm_e10 `BF_TEST_GOTO=47.2,-27.8,60,-27.8
+  BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_FULL_SQUAD=1 BF_ROUTE_LOG=1 BF_TEST_WARP="1.5,brutus,44.4,-29.8,,18.5;1.6,..."`
+  (the warp repeated every 0.1 s to 4.4 s: Brutus beside the body's camera, in the ride's picture right of the hummer). Main shows
+  the hummer's black body through his legs and chest (he is faded); this build shows him solid. The first frame that differs is 23,
+  the first after the blend. Across a cutscene (m08_b, `BF_SCRIPT=m08_b_boss_cam,2.5 BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_0
+  BF_TEST_FULL_SQUAD=1`, 270 frames, the script's hand-back at 16.73 s): no fade on the first frame after the hand-back (a temporary
+  print of `follow_view`; the picture shows no mate there, one is too far from the body's camera to be faded: [camera.md](../camera.md)).
 
 #### Guessed, not done, found
 
