@@ -65,6 +65,11 @@
 //!    put back in its seat when the cutscene lets it go: it follows on foot; the product owner accepts it).
 //!  - **A flooded hummer** (#650): the riders take the liquid as anyone in it does, and get out by the same passes as the player
 //!    (`Vehicle::exit_among`'s last one for a flooded hummer), or where the driver's body stands.
+//!  - **A tilted or overturned hummer** (#635): the riders get out by the player's search, so at its spots laid out level with the world
+//!    and, where neither door has one, round the hummer. Righting it (Y) is the driver's (play_vehicles.rs `parks`: play_driving.rs
+//!    `drive`, play_vehicles.rs `control`): with the player in a passenger's seat the line isn't shown and Y does nothing. The riders
+//!    keep their seats through the turn: the landing's guard passes everyone aboard (play_vehicle_righting.rs `clear_the_landing`),
+//!    who sit inside the hull's box and would each be taken for stood on.
 //!
 //! **Where it runs.** The boarding and the getting out are called from play_vehicles.rs `control` (the start and the end of a ride, in
 //! the ride's schedule `VehicleUpdate`), so the wreck's systems after it find the riders out; the seats are kept by `seat`, after the
@@ -336,7 +341,8 @@ pub(super) fn place_root(m: &Player, transforms: &mut Query<&mut Transform>) {
 }
 
 /// Sets rider `m` down out of hummer `v` (`all_out`, `seat`): at the spot `Vehicle::exit_wrecked` gives for a destroyed hummer, else the
-/// one `Vehicle::exit_among` gives (the driver's side first, a flooded hummer's last pass among them), passing over the spots `others`
+/// one `Vehicle::exit_among` gives (the driver's side first, then since #635 the spots round the hummer, a flooded hummer's last pass among
+/// them; measured level with the world for a tilted hummer), passing over the spots `others`
 /// take up; where none has ground, at `beside` (where the driver's body stands, beside the hummer). Facing out, its parts' bodies in a
 /// liquid forgotten (play_liquids.rs `put_down`), its root placed there (`place_root`) and its body drawn again, both at once: the root is
 /// where the frame's step left it, in the seat, and nothing else places a dead body's (the first build drew a body a frame late, by the
@@ -349,7 +355,9 @@ fn get_out(v: &Vehicle, m: &mut Player, others: &[Vec3], wrecked: bool, beside: 
         Some(e) => {
             super::testtools::teleport(m, e.feet, e.yaw);
             m.cam_yaw = e.look;
-            format!("at {:.2} on the {} side", e.feet, if e.side == super::vehicles::Side::Driver { "driver's" } else { "passenger's" })
+            // (a spot round the hummer, #635's last resort where neither door has one: the player's leave line says it the same way)
+            format!("at {:.2} {} {} side", e.feet, if e.round { "round the hummer, on its" } else { "on the" },
+                    if e.side == super::vehicles::Side::Driver { "driver's" } else { "passenger's" })
         }
         None => {
             let yaw = m.yaw;
@@ -511,6 +519,28 @@ mod tests {
             r.retain(|&(w, _)| w != rider.who());
         }
         assert!(!rides(&rider) && !aboard(&rider));
+    }
+
+    /// What takes up the ground for a body getting out (`takes_up`, `others`, `taken`, #561's review): the living where they stand, the
+    /// dead too until their ragdoll is built (the frame they died in, or were set down at a door), nothing of one out of the world or
+    /// vaporised, not the one getting out, and the driver's parked spot at its hips' height (`GROUND` over the feet, as play_vehicles.rs
+    /// `crowded` measures the others). Uses character numbers (16 to 20) no other test does, and leaves the riders' list alone (a
+    /// process-wide static another test writes).
+    #[test]
+    fn the_dead_and_the_parked_spot_take_up_the_ground() {
+        let at = |n: usize, x: f32| Player { position: Vec3::new(x, 18.0, 5.0), ..Player::new(n) };
+        let (alive, dead, gone, ash) = (at(16, 1.0), Player { dead: true, ..at(17, 2.0) }, Player { absent: true, ..at(18, 3.0) },
+                                        Player { dead: true, vaporised: true, ..at(19, 4.0) });
+        assert_eq!(takes_up(&alive), vec![alive.position]);
+        assert_eq!(takes_up(&dead), vec![dead.position], "a body with no ragdoll yet is where it was set down");
+        assert!(takes_up(&gone).is_empty() && takes_up(&ash).is_empty());
+        let parked = Vec3::new(9.0, 16.95, 5.0);
+        assert_eq!(taken(parked) + Vec3::Y * GROUND, parked, "the parked spot is the feet's, the others are hips");
+        let player = at(20, 6.0);
+        let squad = Squad(vec![alive, dead, gone, ash]);
+        let near = others(&player, &squad, squad.0[0].who(), Some(taken(parked)));
+        assert_eq!(near, vec![player.position, squad.0[1].position, taken(parked)], "the player and the dead mate, then the parked spot");
+        assert_eq!(others(&player, &squad, player.who(), None), vec![squad.0[0].position, squad.0[1].position], "nor the one getting out");
     }
 
     /// The seats fill in the product owner's order: the cab's passenger, then the back left, then the back right.

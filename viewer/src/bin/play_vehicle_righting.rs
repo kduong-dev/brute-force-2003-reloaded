@@ -224,8 +224,9 @@ impl Flip {
 
 /// Sets down beyond the hull every character the righted hummer `v`, landed upright at `place`, stands on (the review of #635: a squad
 /// member standing against the lying hull ended inside the upright one), as a wreck's doors set them down (play_vehicle_wreck.rs
-/// `clear_the_doors`): the controlled character (while it isn't the body parked in a ride) and every other character of the world, alive
-/// and present (`Squad`: the squad's members and the map's own characters). A character is stood on where its body reaches into the hull's
+/// `clear_the_doors`): the controlled character and every other character of the world, alive and present (`Squad`: the squad's members
+/// and the map's own characters), but those aboard the player's ride (play_vehicle_riders.rs `aboard`: the body parked at its wheel, and
+/// since #561 the riders, who sit inside the hull and would each be stood on). A character is stood on where its body reaches into the hull's
 /// box by more than play_vehicles.rs `HULL_SLACK` (`Vehicle::near_hull`); it goes to the nearest spot beyond the hull on the side it is
 /// nearer to, then round it, with ground and no one else on it (`Vehicle::out_of_hull`), keeping its facing and its camera's yaw
 /// (play_vehicle_wreck.rs `set_down`); one with no such spot stays where it is. Each one's new place counts for those after it. Logged under
@@ -233,7 +234,7 @@ impl Flip {
 /// frozen beside the lying hull on sdm_e10, or put in the landing's footprint two frames before it lands, ends touching the upright hull's
 /// side, 2.12 m from its middle: none was stood on), so this moves only one that collision has left inside.
 pub(super) fn clear_the_landing(v: &Vehicle, place: Mat4, player: &mut Player, squad: &mut Squad, game: &Game, now: f32, log: bool) {
-    let present: Vec<&mut Player> = std::iter::once(player).chain(squad.0.iter_mut()).filter(|m| !m.absent && !m.dead && !super::vehicles::parks(m)).collect();
+    let present: Vec<&mut Player> = std::iter::once(player).chain(squad.0.iter_mut()).filter(|m| !m.absent && !m.dead && !super::vehicle_riders::aboard(m)).collect();
     let mut hips: Vec<Vec3> = present.iter().map(|m| m.position).collect();
     for (i, m) in present.into_iter().enumerate() {
         let feet = Vec3::new(m.position.x, m.position.y + GROUND + m.height, m.position.z);

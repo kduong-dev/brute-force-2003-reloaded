@@ -6799,10 +6799,15 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
                 // (the body's root is put where the ragdoll's frame is: its joints are written under the root below (`apply_pose`), and a
                 // dead body's root is where its last living step left it (`step_player`). They are the same place unless the body was
                 // moved since: a rider dead in a hummer's seat, set down at a door (#561: its ragdoll fell at the door and was drawn at the
-                // seat, turned as it sat))
+                // seat, turned as it sat), or a body a hummer ran over, pushed on in the frame it died (drawn that push from its ragdoll
+                // before). BF_RAGDOLL_LOG says how far the root was moved)
                 if let Ok(mut tr) = transforms.get_mut(l.root) {
                     let (at, turn) = (frame.w_axis.truncate(), Quat::from_rotation_y(u.yaw));
                     if tr.translation != at || tr.rotation != turn {
+                        if std::env::var("BF_RAGDOLL_LOG").is_ok() {
+                            println!("ragdoll {}: its root was at {:.2}, {:.2} m and {:.1} degrees from its body's frame at {at:.2}: put there",
+                                     unit_name(u), tr.translation, tr.translation.distance(at), tr.rotation.angle_between(turn).to_degrees());
+                        }
                         (tr.translation, tr.rotation) = (at, turn);
                     }
                 }

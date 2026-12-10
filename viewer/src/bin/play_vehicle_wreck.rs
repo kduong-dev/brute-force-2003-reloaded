@@ -796,7 +796,7 @@ fn wreck(mut commands: Commands, mut states: Query<&mut Wrecks>, mut scenery: Re
                 if d == player.who() {
                     println!("t {now:.2}: the player is put out of {name}: health {:.1} of {:.1}, spared its blast", player.health, player.max_health);
                 } else if let Some(m) = squad.0.iter().find(|m| m.who() == d) {
-                    println!("t {now:.2}: {} (the AI at the wheel, #561) is spared the blast of {name}: health {:.1} of {:.1}, where his body is parked at {:.2}",
+                    println!("t {now:.2}: {} (the AI at the wheel, #561) is spared the blast of {name}: health {:.1} of {:.1}, where his body stands at {:.2}",
                              unit_name(m), m.health, m.max_health, m.position + Vec3::Y * GROUND);
                 }
             }
