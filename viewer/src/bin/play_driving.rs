@@ -595,7 +595,8 @@ pub(super) struct Car {
     squeal: Squeal,
     last: Controls,
     /// the strongest impact its body made in the last frame stepped (`Car::note`), for what a wall costs it (#557,
-    /// play_vehicle_impacts.rs): its own record, where `knocks` is the sound's, taken by `Driving::hear`
+    /// play_vehicle_impacts.rs): its own record, where `knocks` is the sound's, taken by `Driving::hear`. Cleared when the car is
+    /// stepped again (`advance`) or taken (`Driving::bumps`).
     bump: Option<Knock>,
 }
 
@@ -725,6 +726,13 @@ impl Car {
     /// The placed objects its body and wheels don't meet: its own and its cargo's (`Car::board`).
     pub fn skipped(&self) -> &[u32] {
         &self.skip
+    }
+
+    /// Whether its record is intact in `arena`: not destroyed, broken or taken out of the world (`Arena::is_dead`, `is_broken`,
+    /// `is_gone`), or it has no record. One that isn't is driven no more (`drive`), and the impact systems leave it out too: a
+    /// hummer a crash or a blast has just killed doesn't hit anything that frame (play_vehicle_impacts.rs, #557).
+    pub(super) fn whole(&self, arena: &world::Arena) -> bool {
+        arena.breakable(self.object as usize).is_none_or(|b| !arena.is_dead(b) && !arena.is_broken(b) && !arena.is_gone(b))
     }
 
     /// How hard gravity pulls it along its front over the ground under its wheels (m/s^2, its front downhill positive): the
@@ -1190,7 +1198,8 @@ impl Driving {
 
     /// The strongest impact each hummer's body made in the last frame it was stepped (`Car::bump`: the ball that closed on a
     /// face fastest, faster than `IMPACT_MIN`), by its level object, taken: what a hard knock costs it (play_vehicle_impacts.rs,
-    /// #557). The sound's own read is `hear`'s.
+    /// #557). It is read at the start of the next frame's ride, before `control` (`advance` clears a car's bump only when the
+    /// car is stepped again, in `drive`, after it). The sound's own read is `hear`'s.
     pub(super) fn bumps(&mut self) -> Vec<(u32, Knock)> {
         self.cars.iter_mut().filter_map(|c| c.bump.take().map(|k| (c.object, k))).collect()
     }
@@ -1297,7 +1306,7 @@ pub(super) fn drive(mut driving: ResMut<Driving>, ctl: Res<VehicleControl>, time
     // (a hummer destroyed, broken or taken out of the world is driven no more: it stays where it is, as its collision does,
     // `Arena::move_object`)
     driving.cars.retain(|c| {
-        let whole = arena.breakable(c.object as usize).is_none_or(|b| !arena.is_dead(b) && !arena.is_broken(b) && !arena.is_gone(b));
+        let whole = c.whole(&arena);
         if !whole && log {
             println!("t {now:.2}: {} is wrecked: it is driven no more", vehicles::name_of(c.name));
         }

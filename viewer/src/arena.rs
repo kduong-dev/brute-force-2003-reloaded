@@ -1999,8 +1999,10 @@ impl Arena {
     /// greatest corner of its triangles that block now (`solid`: its own parts' and its level blocker's, `Tri::piece`
     /// (b, false), not a liquid; one broken, or taken out of the static index because it moves, #553, has none, and
     /// what it leaves behind isn't it). What bf_play's play_vehicle_impacts.rs (#557) tests a driven hummer's body
-    /// against to break what it runs into: the objects a hummer meets stand where the level put them, so the boxes
-    /// are taken once. One more pass over the triangles, a few milliseconds on the biggest level.
+    /// against to break what it runs into. The boxes are where the level put the objects, taken once: an object that
+    /// moves afterwards (`breakable_place` is Some: a hummer's cargo, one the map editor has moved) has a stale box, so
+    /// the caller leaves those out rather than ram them where they were. One more pass over the triangles, a few
+    /// milliseconds on the biggest level.
     pub fn breakable_boxes(&self) -> HashMap<usize, (Vec3, Vec3)> {
         let mut out: HashMap<usize, (Vec3, Vec3)> = HashMap::new();
         for t in self.tris.iter().filter(|t| t.liquid.is_none() && t.piece.is_some_and(|p| !p.1) && self.solid(t)) {

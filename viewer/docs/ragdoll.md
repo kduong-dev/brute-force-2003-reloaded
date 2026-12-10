@@ -208,10 +208,14 @@ squad.md's death paragraph and skills.md's Vengar charge point here.
   the gate on the root's speed squared) and dropped. The world's load L is a constant
   `SHOVE_LOAD`, 0.9 (a fit to the takes' momentum jumps, 0.86-0.97: the demo has no count of the
   world's live objects). The Vengar's charge queues its knock-back the same way.
-  A driven hummer's run-in that kills (#557, play_vehicle_impacts.rs, the demo's own) asks them body-less
-  at a quarter of a weapon's push (the root's speed gate refuses them at a hit of speed) and sets the dead
-  body's own velocity, which the ragdoll starts with (`death_velocity`, then `START_IMPULSE`): the throw
-  ([play/vehicles.md](play/vehicles.md#vehicles-5-impacts-557)).
+  A driven hummer's run-in that kills (#557, play_vehicle_impacts.rs, the demo's own) asks the hit's request
+  on the root body (`Target::Root`, at the root's place, so it stays its own entry beside the up-kick's and
+  doesn't merge into the all-body cap as a body-less one does) at 0.01 of a weapon's push, a small push on the
+  root only (a factor under 1 gives no all-body share; the root's speed gate refuses both requests at a hit of
+  speed), and sets the dead body's own velocity, which the ragdoll starts with (`death_velocity`, then
+  `START_IMPULSE`): the throw ([play/vehicles.md](play/vehicles.md#vehicles-5-impacts-557)). The first build asked
+  it body-less at 0.25, which merged with the up-kick into an all-body 67.5 N s: a 3.7 m/s kill flew 14 m and
+  a 12 m/s one 10.
   **Each kill is its record's** (#366, the table above): an effect type's damage area's kill (the
   barrels', the rack's, #373's Molotov cloud and pound: `play_effects.rs` `area_damage`) is
   body-less (`Target::None`) with the area's push
