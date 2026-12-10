@@ -320,7 +320,7 @@ pub trait SkillKind: Send + Sync {
     /// update FUN_00120290 asks first, every frame, while char+0x640 is set (0x1202b4). A no sends it to its
     /// reset branch (0x12035f): the use's phase char+0x604 and countdown char+0x620 are zeroed and the target
     /// links, +0x640 included, emptied (FUN_000c4e70, FUN_000c4ec0), so the use is over in that frame.
-    /// Tex's (0x39d0f4) and Flint's (0x39d364) are 0x13b980, true only while the skill is OFF; every other
+    /// Tex's and Flint's +0x9c slots (0x39d0f4, 0x39d364) hold 0x13b980, true only while the skill is OFF; every other
     /// skill's is a method that says yes, which the default here is (#647).
     fn use_runs(&self, _u: &Player) -> bool {
         true
@@ -3028,6 +3028,13 @@ mod tests {
         assert!(berserker.use_runs(&u), "off: the use runs");
         u.skill.on = true;
         assert!(!berserker.use_runs(&u), "on: the use is dropped");
+        let mut targeting = Targeting { rifle: false, cfg: CombatSkills::default().tracking, name: NAME_TARGETING };
+        u.skill.on = false;
+        assert!(targeting.use_runs(&u), "Flint's, off: the use runs");
+        u.skill.on = true;
+        assert!(!targeting.use_runs(&u), "Flint's, on: the use is dropped");
+        targeting.rifle = true;
+        assert!(!targeting.use_runs(&u), "(the rifle's switch makes no difference)");
         assert!(Vengar { s: CombatSkills::default().vengar, name: NAME_VENGAR }.use_runs(&u), "Vengar's says yes while on");
         assert!(use_runs(&u), "(through the character: Brutus's kind)");
         // (a character with no skill: yes)

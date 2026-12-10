@@ -525,7 +525,8 @@ it was 98.5 with the camera out; the sphere leaves out the bones' parts (above).
 * **No regression, no pickup**: each character (`BF_CHARACTER=0..3 BF_TEST_GOTO=0,0,0,-4
   BF_TEST_SKILL=1.0,4.5 BF_TEST_STAMINA=0@5.5`, and the Air Strike recipe above without `BF_TEST_SWAP`,
   105 frames): 0 frames differ from main's 5682563, the skill logs the same line for line.
-* `cargo test`: `a_use_in_progress_drops_the_toggle_but_the_stamina_at_0` (play_skills.rs).
+* `cargo test`: `a_use_in_progress_drops_the_toggle_but_the_stamina_at_0` and
+  `berserk_and_targeting_drop_a_use_in_progress` (play_skills.rs).
 
-Not run: a special use (Hawk's or Tex's bypass) with a toggle in it, the squad order (Toggle Ability) or an
+Not run: a special use (Hawk's bypass, special action 1; Tex's disarm, 3, isn't built) with a toggle in it, the squad order (Toggle Ability) or an
 AI goal's send during a use (the unit test covers `command`'s gate for the order's send, not the goal).

@@ -455,7 +455,7 @@ fn slot_for(mode: i64, classes: [[i64; 2]; 2], class: i64, in_hand: usize, has: 
 /// and replaced the pistol on his hip. Each of his guns belongs to a side and its hand (play.rs
 /// `HeldWeapon::left`), so the one replaced is the one in the hand in use, right or left, and the new
 /// one goes to that hand. In berserk the gun in hand's slot is the slot in hand, not the second's; the
-/// clip waits for the berserk's end there as Tex's does (the skill's overlay filter, `step`).
+/// use itself is dropped in its first frame there (`skills::use_runs`, #647).
 fn slot_in_hand(weapon: usize, switching_to: Option<usize>) -> usize {
     switching_to.unwrap_or(weapon) + 1
 }
@@ -535,7 +535,9 @@ pub(super) fn use_target(mut commands: Commands, time: Res<Time>, mut guns: ResM
     // Flint's targeting): the demo's simplification, #208, where nothing arms. The game doesn't
     // gate the hold: the use update FUN_00120290 asks FUN_00117210 at 0x1207b9 only after the hold
     // has completed, and a refused use stays pending while char+0x620 is above 0, else it is
-    // cancelled (0x12094c-0x12098c): it defers or cancels the completed use (#200's shot S1)
+    // cancelled (0x12094c-0x12098c): it defers or cancels the completed use (#200's shot S1). That
+    // holds for the Wrath, whose +0x9c says yes and which FUN_00117210 refuses; not for Flint's targeting:
+    // her +0x9c is 0x13b980, so the use is reset in its first frame (`skills::use_runs`, #647)
     let down = player.use_held && skills::lets_act(&player);
     if down && !guns.was_down {
         guns.armed = true;

@@ -153,8 +153,8 @@ char+0x640 when the links clear); `command` uses the game's (`SpecialUse::linked
 skill's +0x78 (Tex's 0x2894f0, false) and goes on to the object's +0x140 and FUN_00121670, which sets
 char+0x640 at its tail (FUN_000c4ec0), so the use starts even with Tex's berserk on and the controller is cut
 off for that frame. But the character update calls the use update FUN_00120290 every frame (0x11d7e4), and
-its first test (0x120294-0x1202bc) asks the skill's vtable +0x9c while char+0x640 is set. Tex's (0x39d0f4)
-and Flint's (0x39d364) is 0x13b980, true only while the skill is OFF: with berserk or targeting on it takes
+its first test (0x120294-0x1202bc) asks the skill's vtable +0x9c while char+0x640 is set. Tex's and Flint's
++0x9c slots (0x39d0f4, 0x39d364) hold 0x13b980, true only while the skill is OFF: with berserk or targeting on it takes
 the reset branch (0x12035f-0x12039f), zeroing the phase char+0x604 and the countdown char+0x620 and emptying
 the target links (FUN_000c4e70, FUN_000c4ec0), +0x640 included. The use is gone within a frame, so no
 pickup waits in berserk and no toggle is dropped for it. The demo: `SkillKind::use_runs` (false for
@@ -165,6 +165,10 @@ clip starts. A pickup whose clip can't start for another reason still waits that
 
 **Not done:** R during a weapon pickup still latches the demo's reload request (`reload_wanted`); the
 game's controller only zeroes its +0x4c in the use branch.
+
+**Found, not in scope:** Tex's disarm (the special action 3, #145, not built) should give up at the top of
+`special_use::step` through `skills::use_runs` once it exists: the same reset branch would drop it with his
+berserk on.
 
 **Found, not modelled (possible game bug):** the reset branch leaves char+0x7e0 (the slot a pending pickup
 goes to) set, and FUN_00121670 returns early at 0x1216a6 while it is set, so Tex may be unable to start a
