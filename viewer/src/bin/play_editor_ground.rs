@@ -834,7 +834,8 @@ fn ground_tool(mut ground: ResMut<Ground>, mut sel: ResMut<Selection>, mut tools
     });
     match (pressed, g.hook_drag.as_mut()) {
         (Some(d), _) => g.hook_drag = Some(d),
-        (None, Some(d)) if open => d.t += frame_dt(&time),
+        // (on the editor's clock: a drag goes on under the world's freeze, #192)
+        (None, Some(d)) if open => d.t += editor_dt(&time),
         _ => g.hook_drag = None,
     }
     if let Some(d) = g.hook_drag {
@@ -863,8 +864,9 @@ fn ground_tool(mut ground: ResMut<Ground>, mut sel: ResMut<Selection>, mut tools
             start_stroke(g, &mut sel, Driver::Mouse, floor, &mut say);
         }
     }
-    // a frame of the stroke; its end (the button let go, a hook's time up) a step
-    let dt = frame_dt(&time);
+    // a frame of the stroke; its end (the button let go, a hook's time up) a step (on the editor's clock,
+    // which the world's freeze doesn't stop, #192)
+    let dt = editor_dt(&time);
     let held = g.hook_drag.is_some_and(|d| d.t < d.secs) || (!super::background::on() && input.mouse.pressed(MouseButton::Left));
     // the button let go after marking a pool's first corner: a pool poured to where it is now, or (moved
     // less than MIN_SIDE either way) the pool under the pointer picked

@@ -189,8 +189,9 @@ const LOOK_PITCH: f32 = -0.45;
 /// ... and this far (m) in front of a wall, a roof or the ground between it and the thing, as
 /// play_editor.rs START_CLEAR keeps the start camera (the demo's).
 const LOOK_CLEAR: f32 = 0.5;
-/// How long (s, the characters' clock) the edits wait for a thing asked of a tool to be made (a
-/// piece of scenery waits for its archive) before going on without it (the demo's).
+/// How long (s, the hooks' clock, which runs under the world's freeze: play_editor_freeze.rs
+/// `hooks_clock`, #192) the edits wait for a thing asked of a tool to be made (a piece of scenery waits
+/// for its archive) before going on without it (the demo's).
 const MAKE_WAIT: f32 = 30.0;
 /// How far (m) above its resting height a thing must be to be in the air: AIR_MIN_HEIGHT, the
 /// object tool's.
@@ -1600,7 +1601,8 @@ fn select(mut sel: ResMut<Selection>, mut tools: ResMut<Tools>, player: Res<Play
     // the pointer: a hook's drag's, else the editor's (`Tools::pointer`)
     match (hook_drag, sel.hook_drag.as_mut()) {
         (Some(d), _) => sel.hook_drag = Some(d),
-        (None, Some(d)) => d.t += frame_dt(&time),
+        // (on the editor's clock: a drag goes on under the world's freeze, #192)
+        (None, Some(d)) => d.t += editor_dt(&time),
         (None, None) => {}
     }
     if let Some(d) = sel.hook_drag {
@@ -1649,7 +1651,7 @@ fn select(mut sel: ResMut<Selection>, mut tools: ResMut<Tools>, player: Res<Play
     }
     // the edits, in turn: each waits while a thing asked of a tool is being made (MAKE_WAIT s at
     // most), a drag is on, or a stroke of the ground tool (#194: an undo never comes mid-stroke)
-    if (!sel.expected.is_empty() || !things.asks.empty()) && player.sim_time > sel.expect_until {
+    if (!sel.expected.is_empty() || !things.asks.empty()) && super::editor_freeze::hooks_clock(&player) > sel.expect_until {
         println!("selection: placements {:?} not made in {MAKE_WAIT} s: going on without them", sel.expected);
         sel.expected.clear();
         *things.asks = Asks::default();
@@ -1678,7 +1680,7 @@ fn select(mut sel: ResMut<Selection>, mut tools: ResMut<Tools>, player: Res<Play
         }
         apply(op, sel, &mut things, &mut cx);
         if !sel.expected.is_empty() || !things.asks.empty() {
-            sel.expect_until = player.sim_time + MAKE_WAIT;
+            sel.expect_until = super::editor_freeze::hooks_clock(&player) + MAKE_WAIT;
         }
     }
     // the selected thing gone (taken, broken, killed and gone, deleted): let go
