@@ -221,13 +221,14 @@ impl Usable {
     fn in_front(&self, at: Vec3, look: Vec2, held: bool) -> Option<f32> {
         // (a hummer, #554, the demo's own: in reach of its hull from any side, whatever the aim, which only ranks it
         // against what else is in reach: the dot with the way to the point of its hull the ring sits on. Not offered with no ground at
-        // either door to come out on (`Vehicle::exit`): nobody gets in who can't get out; nor while it rolls, #555 (`Vehicle::rolling`))
+        // either door to come out on, on the water if not dry (`Vehicle::exit_anywhere`, #650): nobody gets in who can't get out; nor while it
+        // rolls, #555 (`Vehicle::rolling`); a flooded one isn't `offered` at all (`Vehicle::usable`))
         if let Some(v) = &self.vehicle {
             if v.rolling() {
                 return None;
             }
             let button = v.reach(v.place(), at, held)?;
-            v.exit()?;
+            v.exit_anywhere()?;
             let to = Vec2::new(button.x - at.x, button.z - at.z);
             return Some(if to.length() > 1e-4 { to.normalize().dot(look) } else { 1.0 });
         }

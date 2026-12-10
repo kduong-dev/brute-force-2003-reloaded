@@ -33,7 +33,8 @@
 //! * **The engine is heard** (`watch`): while the ride's hummer moves, the driver posts EVT_SOUND_QUIET_UNIDENTIFIED (52), the
 //!   movement noise (FUN_0001aeb0's event, every 0.5 s as its timer), from his seat, at a radius that grows with the speed
 //!   (`ENGINE_BASE`, `ENGINE_PER_SPEED`: play_hearing.rs `engine`); the hearing rule (FUN_0004d230) takes it to the hostile brains,
-//!   which turn to it (INVESTIGATE_GUARD, play_alarm.rs). The horn isn't heard (#645: not this ticket).
+//!   which turn to it (INVESTIGATE_GUARD, play_alarm.rs). Not once the hummer has flooded (#650: its engine is dead, `engine_runs`),
+//!   however it coasts. The horn isn't heard (#645: not this ticket).
 //! * **Out of its way** (`watch`, `threat`), modelled on the game's one "get away from this" reaction, a grenade near (FUN_00043f00:
 //!   EVT_GRENADE_NEAR, whose entry draws GOAL_DIVE): an AI character that a hummer's hull, coming on at `DIVE_SPEED` or more, will reach
 //!   within `DIVE_AHEAD` s at its velocity now dives out of the path (`Player::dive_from`, the grenade's dive in play.rs `step_player`:
@@ -225,6 +226,13 @@ pub(super) fn aside(who: Who) -> Option<Vec3> {
 /// The engine noise's radius at `speed` m/s (`ENGINE_BASE`, `ENGINE_PER_SPEED`).
 fn engine_radius(speed: f32) -> f32 {
     ENGINE_BASE + ENGINE_PER_SPEED * speed
+}
+
+/// Whether the ride's hummer's engine makes its noise this frame (`watch`): it moves at `ENGINE_MOVING` or more and isn't `flooded`
+/// (play_vehicle_liquid.rs `flooded`, #650: a hummer driven into deep liquid has a dead engine for good, play_vehicle_liquid.rs
+/// `engine`, so one coasting or sinking there is heard no more than one standing). Its timer stands meanwhile.
+fn engine_runs(speed: f32, flooded: bool) -> bool {
+    !flooded && speed >= ENGINE_MOVING
 }
 
 /// The seat set (a ride's frame) or cleared.
@@ -443,9 +451,9 @@ pub fn plugin(app: &mut App) {
 /// The frame's look at the hummers, after this frame's drive and impacts (see the module notes):
 /// * the seat: while the player rides (the ride's hummer, its body parked), the driver's seat where the hummer is now (`seat_points`)
 ///   and what a ray to him passes, for the next frame's sight list; cleared on foot;
-/// * the engine: while the ride's hummer moves at `ENGINE_MOVING` or more, its timer counted down, and each time it runs out the driver
-///   posts the noise at `engine_radius` of the speed, from the seat (play_hearing.rs `engine`, delivered in the next frame's
-///   `update_player`);
+/// * the engine: while the ride's hummer moves at `ENGINE_MOVING` or more and hasn't flooded (`engine_runs`), its timer counted down,
+///   and each time it runs out the driver posts the noise at `engine_radius` of the speed, from the seat (play_hearing.rs `engine`,
+///   delivered in the next frame's `update_player`);
 /// * the way: for each hummer awake and whole (`Car::whole`) and each AI character that reacts (`reacts`), the `Threat` its hull makes:
 ///   a dive asked (`Player::dive_from`, a metre against the way out, unless it dives already) when the hull is due within `DIVE_AHEAD` s
 ///   and comes on at `DIVE_SPEED` or more, the way out or across the path as the feelers find them clear (`dive_way`, `DIVE_FEEL`), or
@@ -497,7 +505,7 @@ pub(super) fn watch(mut ai: ResMut<VehicleAi>, driving: Res<Driving>, ctl: Res<V
     // the engine
     if let (Some(v), Some(points)) = (&ride, seat) {
         let speed = driving.cars().iter().find(|c| c.object == v.object as u32).map_or(0.0, |c| c.velocity().length());
-        if speed >= ENGINE_MOVING {
+        if engine_runs(speed, super::vehicle_liquid::flooded(v.object as u32)) {
             ai.engine = (ai.engine - dt).max(0.0);
             if ai.engine <= 0.0 {
                 ai.engine = ENGINE_EVERY;
@@ -683,6 +691,17 @@ mod tests {
         assert_eq!(engine_radius(0.0), 15.0);
         assert_eq!(engine_radius(15.0), 60.0);
         assert!(engine_radius(5.0) < engine_radius(10.0));
+    }
+
+    /// #558 after #650: a hummer that has flooded has a dead engine, so it makes no noise however fast it coasts; one that runs does
+    /// from `ENGINE_MOVING` up, and not at a creep under it.
+    #[test]
+    fn a_flooded_hummer_makes_no_engine_noise() {
+        assert!(engine_runs(ENGINE_MOVING, false));
+        assert!(engine_runs(15.0, false));
+        assert!(!engine_runs(ENGINE_MOVING * 0.9, false), "a creep");
+        assert!(!engine_runs(15.0, true), "flooded, coasting");
+        assert!(!engine_runs(ENGINE_MOVING, true), "flooded, at a crawl");
     }
 
     /// The hummer of the seat's tests: sdm_e10's hull put at (20.2, 16.93, -23) turned half round (its front, the model's -z, to the
