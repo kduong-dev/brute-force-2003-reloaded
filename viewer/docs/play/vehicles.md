@@ -2872,7 +2872,8 @@ are on [squad/riding.md](../squad/riding.md); this section is where it runs, the
   * play_script.rs `blocks_input`: the controls are off in any seat (A and the d-pad are the ride's and the menu's).
   * play_hud.rs (the crosshair), play_itembox.rs, play_dof.rs, play_reticle.rs, play_stealth.rs: as for the driver, in any seat.
   * play_fx.rs `spawn_fx`: no blood decal and no death splash for a rider in a seat (the first build left a red smear on the hummer's
-    tail from the hits on a front passenger, where a decal would hang once the hummer drove on).
+    tail from the hits on a front passenger, where a decal would hang once the hummer drove on). A rider only (`rides`): the driver's
+    parked body is as main left it.
 
 #### Test hooks
 
@@ -2938,7 +2939,8 @@ and `BF_VEHICLE_LOG=1`, on the final build; the frames looked at.
   2.47 on "Bip01 1" (x1, 6.49), the other 18 on her forearms (x0.5, about 3.5 each), none on the hummer; she dies in her seat at 19.93,
   "hawk gets out of fv_hummer_0's front passenger's seat: dead; at [22.64, 16.88, -22.79] on the driver's side", her ragdoll built there
   the next frame and thrown back 3.9 m by the blade's death shove, its pool under it 2 s later. No decal while she rode (no decal line);
-  frames 60 to 344: the hummer's tail stays clean (the build before had a red smear there from frame 60).
+  frames 60 to 297: the hummer's tail stays clean (the build before had a red smear there from frame 60); 320 and 344: her body and its
+  pool by the driver's door. Rerun on the final build: the same game log.
 * **A friendly NPC for a dead mate** (`BF_TOOLS_LOG=1 BF_TEST_KILL=2 BF_TEST_NPC="0.5,shrike soldier,friend,dummy,23.5,-27,18.5"
   BF_TEST_VEHICLE_ENTER=8.0 BF_TEST_VEHICLE_LEAVE=11.0`, 200 frames): Tex's fire at Hawk kills Flint at 2.53 and Hawk at 3.00; at 8.00
   "flint stays out of fv_hummer_0: dead", the same for Hawk, Brutus boards the front passenger's seat and "Shrike Soldier (a friendly NPC,
@@ -2955,7 +2957,8 @@ and `BF_VEHICLE_LOG=1`, on the final build; the frames looked at.
   BF_TEST_ORDER="brutus,move,14,-4@3.0;flint,guard@4.0"`, 120), a ride alone (the recipe above, 135), an enemy shooting the driver (#558's
   first recipe, the mates in GUARD, 120), a match's bots wrecking the hummer (#558's, `BF_NO_SQUAD=1`, 120) and a frozen enemy run over
   (#558's dive recipe at (21, -3), the mates in GUARD, 90). Run on the build before the last two changes (the decals of a rider's hits,
-  the leave line), which none of them reaches.
+  the leave line), which none of them reaches; the two with a driver under fire (the enemy shooting him, the bots wrecking the hummer)
+  rerun on the final build, 0 of 120 differ in each.
 * Unit tests: `a_rider_is_aboard_but_not_the_driver`, `the_cab_fills_before_the_back`, `a_riders_body_is_where_the_ai_aims`,
   `the_ai_driver_holds_the_hummer` (play_vehicle_riders.rs); `the_riders_sit_inside_the_hull`, `a_shot_at_a_rider_passes_the_hummer`
   (play_vehicle_ai.rs).
