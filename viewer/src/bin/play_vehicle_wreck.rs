@@ -724,7 +724,8 @@ fn clear_the_doors(v: &Vehicle, settled: Mat4, wreck: &[[Vec3; 3]], game: &Game,
 ///     scenery has it, play_scenery.rs `Breakable::centre`) by the game's rules for a spawned effect, its owner whoever killed the
 ///     hummer (`Scenery::killer`, as `break_scenery` hands its effects), the hummer's own record excepted.
 ///  2. The rider, if the ride that `control` just ended was ended by this hummer's destruction (`VehicleControl::ended`: `End::Wrecked` in
-///     this hummer; not a hand-over, a turret or the body's death the same frame): spared the blast of step 1 (`EffectSpawn::spares`, #649)
+///     this hummer; not a hand-over, a turret or the body's death the same frame), or the ride is still running in this hummer
+///     (`VehicleControl::riding`: a kill that runs after `control`, #557's crash; `control` puts the body out the next frame): spared the blast of step 1 (`EffectSpawn::spares`, #649)
 ///     and not hurt otherwise. The body stays where `control` set it down: nothing knocks it back.
 ///  3. The swap, the frame after the blast (the fireball is drawn with the wreck): the hummer's model despawned, its collision taken out of the arena, its record taken off the scenery's list
 ///     (`Scenery::take_off`) and marked gone (`Arena::set_gone`: what hangs on it goes), the wreck's model spawned where the hummer
@@ -771,7 +772,8 @@ fn wreck(mut commands: Commands, mut states: Query<&mut Wrecks>, mut scenery: Re
                          if rider { ", with the player in it" } else { "" });
             }
             // (the rider is put out alive, #649: the driver takes no damage inside the hummer, and the blast above leaves the body `control`
-            // has just set down alone, so it takes no hurt of its own either: #559 hurt it 15 here)
+            // has just set down alone, so it takes no hurt of its own either: #559 hurt it 15 here). For a ride still running (a kill after
+            // `control`) the line prints a frame before `control` puts the body out; the body is parked, and safe, until then)
             if rider && log {
                 println!("t {now:.2}: the player is put out of {name}: health {:.1} of {:.1}, spared its blast", player.health, player.max_health);
             }
