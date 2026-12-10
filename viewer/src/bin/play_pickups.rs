@@ -798,8 +798,17 @@ fn heal(u: &mut Player, game: &bf_viewer::bf::character::Game, medkit_kind: u32)
 }
 
 /// The used medkit leaves the hand at the clip's let-go event (19f8311b): it falls forward of the
-/// character, bounces and stays (`physics`).
+/// character, bounces and stays (`physics`). Not from a character in a hummer's seat (**the demo's own**, #561,
+/// play_vehicle_riders.rs `aboard`: a rider that heals in its seat, the driver at the wheel): the medkit goes from
+/// the hand (`hold_medkit`) and none is dropped, where one would fall from a hidden hand inside the hull, or beside
+/// the hummer from the driver's hidden body, and lie on where the hummer drives off.
 fn let_go(commands: &mut Commands, player: &mut Player, used: &mut UsedMedkit, joints: &Query<&GlobalTransform>) {
+    if super::vehicle_riders::aboard(player) {
+        if std::env::var("BF_PICKUP_LOG").is_ok() || (!player.controlled && std::env::var("BF_HEAL_LOG").is_ok_and(|v| v != "0")) {
+            println!("t={:.3} heal {}: the clip's 19f8311b: in a hummer's seat, the used medkit isn't dropped", player.sim_time, unit_name(player));
+        }
+        return;
+    }
     // the medkit leaves the hand: forward of the character, a little up, tumbling
     let hand = player.loaded.as_ref().and_then(|l| l.throw_hand.map(|(bone, point)| (l.joints[bone], point)))
         .and_then(|(joint, point)| joints.get(joint).ok().map(|t| t.transform_point(point)))

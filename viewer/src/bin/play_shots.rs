@@ -581,6 +581,16 @@ pub fn hit_normal(origin: Vec3, dir: Vec3, max: f32) -> Option<(f32, Vec3)> {
     Some((t, -dir))
 }
 
+/// `hit_normal` with the placed objects `objects` left out of the map's collision (`Arena::ray_normal_past`): an AI's instant shot aimed
+/// at a rider in the player's hummer passes that hummer and its cargo (#561, play_vehicle_ai.rs `shot_passes`). On the flat test floor,
+/// which holds no hummer, `hit_normal` itself.
+pub fn hit_normal_past(origin: Vec3, dir: Vec3, max: f32, objects: &[u32]) -> Option<(f32, Vec3)> {
+    match world::arena().filter(|a| !a.is_flat()) {
+        Some(a) => a.ray_normal_past(origin, dir, max, objects),
+        None => hit_normal(origin, dir, max),
+    }
+}
+
 /// A casing thrown from a gun: it falls and bounces off the floor, then goes.
 #[derive(Component)]
 struct Shell {

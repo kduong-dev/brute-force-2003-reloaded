@@ -94,6 +94,11 @@ squad's medkits by itself, and the Squad Command menu's **Medkit** orders one to
   healing `others` (5, 2). The use is the player's own: `Player::using` plays the stance's use_item clip
   (`step_player`), and play_pickups.rs heals at its use event, plays the sound from the member's own queue (heard at
   its place) and asks for the healed line, holds the medkit in the hand and lets it go.
+* **In a hummer's seat** (#561, the product owner's decision, 2026-12-11; [riding.md](riding.md)): a member riding in the player's
+  hummer heals as on foot. Its `heal::frame` runs before the seat holds its body still (play.rs `update_player`), the use plays
+  on its hidden body, and the heal, the sound and the healed line come at the clip's same events. The used medkit isn't let go
+  for anyone aboard (play_pickups.rs `let_go`, `vehicle_riders::aboard`): the drop would land inside the hull and stay where the
+  hummer was. `BF_HEAL_LOG` says "the clip's 19f8311b: in a hummer's seat, the used medkit isn't dropped".
 * The draw's rank uses play_squad_hit.rs's `floor` (a queued event that doesn't rank above it waits, logged once).
   Its floors are the fight's 18 and a turret's 18.5, under every heal entry: the throw and GOAL_HIDE, whose events
   outrank the heal, aren't the demo squad's goals, and the dive holds the event as a class-0x20 goal does.
@@ -182,6 +187,13 @@ same frames, the same state lines (but entity ids) and the same heal logs. After
 the dive refusing the use, the record with no stack, the hook's per-map reset): the squad at rest (240) and the
 menu's orders (330) again 0 differing frames against 6c1cf45 and the same state lines (but entity ids), and A3, A5,
 E1 and the hit under half give the same heal logs as before them.
+
+**In a hummer's seat** (#561, on sdm_e10 with `--test BF_START=10 BF_TEST_MOVE_OBJECT=fv_hummer_0,0,20.2,-23,99.6 BF_VEHICLE_LOG=1
+BF_HEAL_LOG=1 BF_PICKUP_LOG=1 BF_TEST_INV=Medkit:3,Medkit60:0 BF_TEST_VEHICLE_ENTER=1.5 BF_TEST_SQUAD_HP=hawk,20,3.0`, 150 frames): Hawk,
+in the front passenger's seat since 1.53, is set to 20 of 65 at 3.07; EVT_HEALTH_LOW is posted at 3.20 and goal 39 drawn, the use taken
+at 3.27 (the stack 3 to 2), "the clip's 0a6e8f79: hp 20 -> 65/65" at 3.47, "the clip's 19f8311b: in a hummer's seat, the used medkit
+isn't dropped" at 4.07 and the use done at 4.33: the times of a heal on foot. Frames 45 to 66: nothing shows in or by the hummer. On
+foot (the same without the ride, `BF_TEST_SQUAD_HP=hawk,20,1.0`) the medkit is dropped as before, and the frames are main's.
 
 ## Not done
 

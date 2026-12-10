@@ -41,7 +41,9 @@
 //!     (`Target::Root`), and the game's up-kick as its own request.
 //!   - A hit is by the driver when the player drives the hummer (`Hit::by`: **the friendly rule is the game's weapons' x0.7 own-side
 //!     share**, FUN_0004b9c0, for a squad mate or an NPC of the driver's side, none for an enemy or a neutral); a hummer that rolls on
-//!     with nobody in it hits by nobody (no share). The parked body of the ride isn't hit (it rides along beside the hummer).
+//!     with nobody in it hits by nobody (no share). The parked body of the ride isn't hit (it rides along beside the hummer), nor are
+//!     its riders (#561, play_vehicle_riders.rs: inside the hull); with the player riding in another seat the driver at the wheel is
+//!     the one a hit is by.
 //! * *A hummer's hull against a breakable object* (`ram`, each frame before the drive): the hull's box, swept along this frame's move
 //!   (`SWEEP_STEP` apart), against the box of the object's collision (`Arena::breakable_boxes`: the level's objects; the box of its
 //!   model for one the test map's object tool put down, `LateBreakable`, which has no collision). When they meet and the hull is
@@ -417,7 +419,8 @@ fn ram(mut impacts: ResMut<Impacts>, driving: Res<Driving>, ctl: Res<VehicleCont
     let (now, log) = (player.sim_time, std::env::var("BF_VEHICLE_LOG").is_ok());
     for car in cars {
         let frame = Frame::of(&car.place(), car.body_box());
-        let by = ctl.riding().filter(|v| v.object as u32 == car.object).map(|_| player.who());
+        // (by the driver, whoever the player controls: #561, a hand-over to a rider leaves him at the wheel)
+        let by = ctl.riding().filter(|v| v.object as u32 == car.object).and(ctl.driver());
         // (its own cargo, which its body doesn't meet either, and itself)
         let own: Vec<usize> = car.skipped().iter().filter_map(|&o| arena.breakable(o as usize)).collect();
         let go = car.velocity();
@@ -450,11 +453,11 @@ fn ram(mut impacts: ResMut<Impacts>, driving: Res<Driving>, ctl: Res<VehicleCont
 }
 
 /// The characters the hummers' hulls run into, after the drive has moved them (see the module notes). For each hummer moving and whole
-/// (`Car::whole`) and each character of the world, alive and present, but not the body parked in the ride: where the character's balls
+/// (`Car::whole`) and each character of the world, alive and present, but not the body parked in the ride nor a rider (#561): where the character's balls
 /// meet the hull's box and how fast the hull closes on it there (`contact`: the hull's velocity at the touch along the way out, less
 /// what the character's own `last_velocity` takes it away at) says what happens: nothing under `NUDGE_SPEED`; the body put out of the
 /// hull and slid aside, unhurt, under `HURT_SPEED` (and for `HIT_GAP` s after a hit that left it alive); and from `HURT_SPEED` the hit,
-/// once for `HIT_GAP` s: `ram_damage` of type NORMAL through `Hit` (by the driver's body when the player drives it: the own side's
+/// once for `HIT_GAP` s: `ram_damage` of type NORMAL through `Hit` (by the driver's body when it is the player's ride, the player at the wheel or in another seat: the own side's
 /// x0.7), `hurt`, then a survivor set down beside the hull (`beside`) and the dead thrown (`out_along`, the start velocity of the
 /// ragdoll, `death_shoves`: the hit's small push on the root and the game's up-kick). A body is set only where `Arena::clear` says it
 /// stands; a spot with none leaves it where it is (the collision's own push has it). Its `prev_xz` goes with it. BF_VEHICLE_LOG logs each.
@@ -472,10 +475,13 @@ pub(super) fn run_over(mut impacts: ResMut<Impacts>, driving: Res<Driving>, ctl:
     for car in cars {
         let frame = Frame::of(&car.place(), car.body_box());
         let name = vehicles::name_of(car.name);
-        // (who drives it: the player's body, when the player's ride is in it)
-        let driver = ctl.riding().filter(|v| v.object as u32 == car.object).map(|_| (player.who(), player.team));
+        // (who drives it: the body parked in the player's ride, when it is in it, whoever the player controls: #561, a hand-over to a rider
+        // leaves the driver at the wheel)
+        let driver = ctl.riding().filter(|v| v.object as u32 == car.object).and(ctl.driver())
+            .and_then(|d| std::iter::once(&*player).chain(squad.0.iter()).find(|m| m.who() == d).map(|m| (d, m.team)));
+        // (nor anyone in its seats, #561: the riders ride inside the hull, play_vehicle_riders.rs)
         for m in std::iter::once(&mut *player).chain(squad.0.iter_mut()) {
-            if m.dead || m.absent || vehicles::parks(m) {
+            if m.dead || m.absent || super::vehicle_riders::aboard(m) {
                 continue;
             }
             let feet = Vec3::new(m.position.x, m.position.y + GROUND + m.height, m.position.z);

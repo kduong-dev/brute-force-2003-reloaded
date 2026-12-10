@@ -147,7 +147,9 @@
   menu's opening and closing, each order, the cursor's point (its index, name, type and flags)
   and the accept; the cursor's line has the ray's point and the eye it runs from ("set by BF_TEST_CURSOR_AT" instead
   with that hook; #630). Aboard a hummer the ray leaves the hummer's own objects out while the ride's view is the picture, as on foot it
-  passes the player's body: the demo's own rule (play/vehicles.md "The Move To ray aboard").
+  passes the player's body: the demo's own rule (play/vehicles.md "The Move To ray aboard"). A Move To given to a mate riding in the
+  hummer gets it out at once, at a door, and it goes; the other orders are kept and act once it is out (#561, invented:
+  [riding.md](riding.md)). A tap on a rider's key hands over to it in its seat, and the ride goes on.
   **The tutorial's marines** (#265): the d-pad is live once the V-squad's marines have joined (the
   trigger log's "joins the squad" lines: Stout at 8.07 s, Cogburn at 8.40 s with
   `BF_TEST_GOTO=-15.6,-87.4,-15.6,-87.4`, the squad's start; Tex's place is the top, Cogburn's

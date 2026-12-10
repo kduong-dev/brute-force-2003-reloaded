@@ -1178,6 +1178,15 @@ pub fn cut_walled(p: &mut Player) {
     (p.rig.cut, p.rig.wall_cut) = (true, true);
 }
 
+/// A dead character's body has been set down somewhere else since its death camera's block was made (**the demo's own**, #561: the
+/// controlled character dead in a hummer's passenger seat, put out at a door by play_vehicles.rs `leave` later in the death's frame):
+/// the block is dropped, so `update_dead` makes it again next frame, its pivot the node's place there and its frame the aim's as the
+/// body was set down. The game's pivot never moves after the death frame (`Dead`), and nothing in the game moves a body between its
+/// death and that frame; the demo's seat does, and a pivot left at the seat's hips hangs the boom inside the hull.
+pub fn dead_moved(p: &mut Player) {
+    p.rig.dead = None;
+}
+
 /// The view to draw: the camera's, turned BF_VIEW_YAW about the pivot (a test hook: the aim and the
 /// controls keep the camera's), or from BF_VIEW_AT's pose.
 fn drawn(p: &Player) -> (Vec3, Quat) {

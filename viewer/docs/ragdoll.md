@@ -302,7 +302,13 @@ takes the game's inertias, damping and sleep rule as they are, and reads the are
   fastest body and spin, the trunk's lowest point over the floor and the floor under the root, the
   worst joint gap, the contacts, how many bodies are calm and still, asleep; each death's shoves
   asked, each shove (and each one the root's speed refused) and blast, each shot into a body,
-  (#471 removed the "died knocked down" line: a living body is no ragdoll).
+  (#471 removed the "died knocked down" line: a living body is no ragdoll). Since #561, before the
+  build's line, "ragdoll <who>: its root was at [..], D m and A degrees from its body's frame at [..]:
+  put there" when the dead body's root wasn't where the ragdoll starts: the root is written from
+  the ragdoll's frame as it is built (play.rs `update_player`), since the joints are drawn under it
+  (a rider dead in a hummer's seat, set down at a door; a body a hummer ran over, pushed 0.15 m on in
+  the frame it died, which was drawn that far from its ragdoll before:
+  [play/vehicles.md](play/vehicles.md#vehicles-9-squad-mates-ride-along-561)).
 * `BF_RAGDOLL_CORES=1` (with `BF_RAGDOLL_LOG`): each log line is preceded by every one of the game's
   bodies' place and velocity, the takes' per-body reads.
 * `BF_RAGDOLL_DRAW=1`: every ragdoll's bodies (green surfaces, yellow balls, the root's piece red)
