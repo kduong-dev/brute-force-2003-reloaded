@@ -846,7 +846,7 @@ fn squad_menu(time: Res<Time>, input: Res<MenuInput>, mut menu: ResMut<SquadMenu
             m.open_menu(&mut acts);
         }
         if m.open && !m.closing && !m.cursor {
-            menu_orders(m, &input, &mut player, &mut squad, now, &mut acts);
+            menu_orders(m, &input, &mut player, &mut squad, &game.0, now, &mut acts);
         }
     } else if m.open && !m.closing {
         m.close_menu(&mut acts);
@@ -864,7 +864,7 @@ fn squad_menu(time: Res<Time>, input: Res<MenuInput>, mut menu: ResMut<SquadMenu
                 println!("t={now:.2} squad menu: accept on {}: {}", if m.on_player { "the controlled character (no point)".to_string() }
                          else { format!("({:.1}, {:.1}, {:.1})", m.cursor_at.x, m.cursor_at.y, m.cursor_at.z) }, ENTRY_NAMES[order]);
             }
-            give(m, order, point, &mut player, &mut squad, now);
+            give(m, order, point, &mut player, &mut squad, &game.0, now);
             acts.push(Act::Sound(S_ORDER));
             m.hide_cursor(&mut acts);
         } else if input.cancel {
@@ -903,7 +903,7 @@ fn squad_menu(time: Res<Time>, input: Res<MenuInput>, mut menu: ResMut<SquadMenu
 /// pressed: Move To, Medkit and Toggle Ability first drop the controlled character from the
 /// selection; with anyone left Move To brings up the cursor, the others are given
 /// (FUN_000c1280), with h_11d6f86a when anyone took it; then the menu closes.
-fn menu_orders(m: &mut SquadMenu, input: &MenuInput, player: &mut Player, squad: &mut Squad, now: f32, acts: &mut Vec<Act>) {
+fn menu_orders(m: &mut SquadMenu, input: &MenuInput, player: &mut Player, squad: &mut Squad, game: &Game, now: f32, acts: &mut Vec<Act>) {
     if input.back {
         if m.log {
             println!("t={now:.2} squad menu: BACK");
@@ -925,7 +925,7 @@ fn menu_orders(m: &mut SquadMenu, input: &MenuInput, player: &mut Player, squad:
             (m.cursor_point, m.on_player) = (None, false);
             true
         } else {
-            give(m, order, None, player, squad, now)
+            give(m, order, None, player, squad, game, now)
         };
         if taken {
             m.last = Some(order);
@@ -948,13 +948,16 @@ pub(super) const SLOT_ORDER: [usize; SQUAD] = [3, 1, 0, 2];
 /// `order`: GUARD, WINGMAN, FOLLOW, MOVE_OUT with the point); the leader they make the ordering
 /// player (FUN_0005bda0) is the demo's already. Toggle Ability pushes GOAL_TOGGLE_COMBAT_SKILL
 /// (127, FUN_00024540 in its mode 2: play_orders.rs `toggle_ability`), which switches its skill
-/// as the game runs again (#35 take18's Hawk; #333). Medkit pushes GOAL_HEAL (20) in the game,
-/// whose behaviour isn't traced (#329): here it's only logged. For the four modes, when any
+/// as the game runs again (#35 take18's Hawk; #333). Medkit pushes GOAL_HEAL (20) the same way
+/// (0xc156f, #329: play_heal.rs `order`): the member heals from the squad's store (`game`'s item
+/// types; the store is the controlled character's) as the game runs again, or at its first damage
+/// when it's at full health; with no stack of 2 or more, or its skill on, nothing but its follow
+/// starting again. For the four modes, when any
 /// member took the order, whether or not its mode changed (0xc15d4: the call after the loop tests
 /// a flag set for each member with a brain, not the mode change), the controlled character says
 /// the order line (FUN_000c1630, play_chatter.rs `order`). The selection is cleared after. True
 /// when any member took it.
-fn give(m: &mut SquadMenu, order: usize, point: Option<Vec3>, player: &mut Player, squad: &mut Squad, now: f32) -> bool {
+fn give(m: &mut SquadMenu, order: usize, point: Option<Vec3>, player: &mut Player, squad: &mut Squad, game: &Game, now: f32) -> bool {
     let mut any = false;
     let flags = m.flags;
     let mut taken: Vec<(usize, Who)> = vec![];
@@ -965,6 +968,22 @@ fn give(m: &mut SquadMenu, order: usize, point: Option<Vec3>, player: &mut Playe
     // (the selection vector's order, FUN_000c8700: by slot; each member's mode change joins its
     // follow list in it, play_follow.rs, #331)
     picked.sort_by_key(|u| SLOT_ORDER.iter().position(|&c| c == u.character).unwrap_or(SQUAD));
+    // (#329) Medkit: the members by the same order, each healing from the squad's store, which the controlled
+    // character holds (play_inventory.rs): the menu has dropped that one from the selection (`menu_orders`)
+    if order == MEDKIT {
+        let mut members: Vec<Who> = picked.iter().filter(|u| !u.controlled).map(|u| u.who()).collect();
+        drop(picked);
+        for who in members.drain(..) {
+            let Some(u) = squad.0.iter_mut().find(|u| u.who() == who) else { continue };
+            any = true;
+            let armed = heal::order(u, player, game);
+            if m.log {
+                println!("t={now:.2} squad menu: Medkit to {}: GOAL_HEAL (20) {}", unit_name(u), if armed { "armed its use" } else { "refused" });
+            }
+        }
+        m.flags = [false; SQUAD];
+        return any;
+    }
     for u in picked {
         any = true;
         taken.push((SLOT_ORDER.iter().position(|&c| c == u.character).unwrap_or(SQUAD), u.who()));
@@ -976,13 +995,8 @@ fn give(m: &mut SquadMenu, order: usize, point: Option<Vec3>, player: &mut Playe
             TOGGLE => orders::toggle_ability(u, now),
             _ => false,
         };
-        if m.log {
-            match order {
-                MEDKIT => println!("t={now:.2} squad menu: Medkit to {}: GOAL_HEAL (20) pushed in the game; its heal isn't done (#329)", unit_name(u)),
-                TOGGLE => println!("t={now:.2} squad menu: Toggle Ability to {}: {}", unit_name(u),
-                                   if pushed { "GOAL_TOGGLE_COMBAT_SKILL (127) pushed" } else { "no skill to toggle" }),
-                _ => {}
-            }
+        if m.log && order == TOGGLE {
+            println!("t={now:.2} squad menu: Toggle Ability to {}: {}", unit_name(u), if pushed { "GOAL_TOGGLE_COMBAT_SKILL (127) pushed" } else { "no skill to toggle" });
         }
     }
     m.flags = [false; SQUAD];

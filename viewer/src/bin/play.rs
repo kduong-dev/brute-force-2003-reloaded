@@ -894,6 +894,8 @@ pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::R
     commands.insert_resource(Mode { deathmatch });
     commands.insert_resource(SoundCache::default());
     commands.insert_resource(TestDied::default());
+    // (BF_TEST_SQUAD_HP's entries run again on each map, as BF_TEST_DIE's does)
+    heal::new_map();
 }
 
 /// Whether BF_TEST_DIE has killed the player yet on this level (once per level: the member who
@@ -1516,6 +1518,8 @@ mod editor;
 mod editor_screen;
 #[path = "play_invincible.rs"]
 mod invincible;
+#[path = "play_editor_freeze.rs"]
+mod editor_freeze;
 #[path = "play_editor_select.rs"]
 mod editor_select;
 #[path = "play_editor_ground.rs"]
@@ -1694,6 +1698,8 @@ mod idle_pick;
 mod restart;
 #[path = "play_squad_hit.rs"]
 mod squad_hit;
+#[path = "play_heal.rs"]
+mod heal;
 #[path = "play_throw.rs"]
 mod throw;
 #[path = "play_alarm.rs"]
@@ -2024,9 +2030,10 @@ fn shut_door(name: u32) -> bool {
 /// (`DoorState::open`).
 fn doors(time: Res<Time>, player: Res<Player>, doors: Option<ResMut<Doors>>, mut use_panel: ResMut<UsePanel>, mut transforms: Query<&mut Transform>) {
     let dt = frame_dt(&time);
-    // (the status message runs out on any map: the flat test floor has no doors)
+    // (the status message runs out on any map: the flat test floor has no doors. On the editor's clock,
+    // so a tool's message runs out under the map editor's freeze too, #192)
     if let Some((_, left)) = &mut use_panel.message {
-        *left -= dt;
+        *left -= editor_dt(&time);
         if *left <= 0.0 {
             use_panel.message = None;
         }
@@ -5865,6 +5872,11 @@ fn read_input(
     if paused_by_other(PAUSE_LOADING) {
         (player.jump_pressed, player.dodge_pressed, player.switch_pressed, player.reload_pressed) = (false, false, false, false);
         (player.item_use, player.next_surface, player.fire, player.aim) = (false, false, false, false);
+        // (the map editor's freeze alone, #192, is no menu to take the presses: the mouse's capture
+        // isn't a control, so Escape frees it and a click takes it again, as in a cutscene below)
+        if editor_freeze::on() && !paused_by_other(PAUSE_EDITOR) {
+            mouse_capture(&mut windows, &keys, &mouse, player.sim_time);
+        }
         return;
     }
     // a cutscene has the world (its cutscene bit), a script holds the character, or it isn't in
@@ -6285,6 +6297,8 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     hide::test_hooks(&mut squad.0);
     // (#547) BF_TEST_MUZZLE_CUT's muzzle lines cut (play_brain.rs)
     brain::test_hooks(&mut squad.0);
+    // (#329) BF_TEST_SQUAD_HP's hit points, set with no hit (play_heal.rs)
+    heal::test_hooks(&mut player, &mut squad.0);
     // (#419) the bio build-up's fall (FUN_00125210, from the character update at 0x11cf11)
     let bio_log = std::env::var("BF_BIO_LOG").is_ok();
     bio::tick(&mut player, dt, bio_log);
@@ -6316,6 +6330,8 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     }
     // (its brain idles under a player: the events posted to it go nowhere, #318)
     player.command.events = 0;
+    // (#329: its off update ticks the brain's timers: the low-health poll's runs down, play_heal.rs)
+    heal::off_update(&mut player, dt);
     // take the loaded character out so the step can borrow it and mutate the player freely (one
     // out of the world yet, `Player::absent`, steps too: its step runs the game's clock, and no
     // input reaches it, play_script.rs `blocks_input`)
@@ -6367,7 +6383,21 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     // each one's target this frame, for the squad's broadcast (play_brain.rs `broadcast`): the
     // controlled character's the nearest hostile it sees
     let mut held = vec![(0, (!player.dead).then(|| nearest_hostile(&player, 0, &sight)).flatten().map(|(i, _)| sight[i].who))];
+    let frozen = editor_freeze::on();
     for (slot, m) in squad.0.iter_mut().enumerate() {
+        // (#192) the map editor's freeze: no character's AI runs while the world stands (no sight, goal or aim, and none of
+        // their random draws, which ran on at dt 0 and left an NPC with no target a different run of numbers after it), so
+        // the world goes on from where it stood; a body in the world is only posed where it is, at dt 0, so one placed or
+        // moved meanwhile shows in its pose (play_editor_freeze.rs)
+        if frozen {
+            if !m.dead && !m.absent {
+                if let Some(l) = m.loaded.take() {
+                    step_player(m, &l, &game.0, kits, dt, &mut transforms);
+                    m.loaded = Some(l);
+                }
+            }
+            continue;
+        }
         // (the crosshair's lock is the controlled character's alone: one handed over drops it)
         m.lock_aim = None;
         // (#471) set below where no goal of the demo's AI runs on it: a hit's dodge isn't asked of it then
@@ -6381,6 +6411,8 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             cover::dead(m, nav.graph.as_mut());
             // (#453: GOAL_HIDE's end lets its point go too)
             hide::dead(m, nav.graph.as_mut());
+            // (#329: the set dead cuts a medkit's use, play_heal.rs `dead`)
+            heal::dead(m);
             continue;
         }
         // one out of the world yet, waiting for its spawn-trigger (#222): no AI and no step, its
@@ -6422,6 +6454,10 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         // the attack check refuses (FUN_00024f80 at 0x250c5): it turns to the target, gun up, and
         // holds fire
         if m.in_squad() && m.brain.is_none() {
+            // (#329) the medkit heal (play_heal.rs): the low-health poll, the hook that uses an armed medkit and
+            // EVT_HEALTH_LOW's draw, in the AI update's order, before the other events; the squad's store is the
+            // controlled character's. A script's hold runs no goal machine, so no draw (the brain's mode 7)
+            heal::frame(m, &mut player, &game.0, dt, !(m.held || !m.script_walk.is_empty()));
             orders::update(m, &game.0, dt, clock);
             // (#471) its DODGE cooldown, as the brain's timer list ticks it (play_squad_hit.rs)
             squad_hit::tick(m, dt);
@@ -9346,6 +9382,10 @@ const PAUSE_FREEZE: u32 = 32;
 /// (the session takes the app's queued pause at its next pre-update, 0x7a230), and, unlike the
 /// other menus', with every sound paused too (`FUN_0007a360` with its argument set).
 const PAUSE_MENU: u32 = 64;
+/// The map editor's freeze (play_editor_freeze.rs, #192; the demo's own, the game has no editor):
+/// the world stands still while the editor works on (its camera, its tools, the hooks' clock run on
+/// `editor_dt`, which this bit alone doesn't stop).
+const PAUSE_EDITOR: u32 = 128;
 
 /// Stops (`on`) or lets go of the game's clock for one of its holders (a PAUSE_ bit; see PAUSED).
 fn set_paused(by: u32, on: bool) {
@@ -9390,6 +9430,23 @@ fn modal_pause() -> bool {
 
 fn frame_dt(time: &Time) -> f32 {
     if paused() {
+        return 0.0;
+    }
+    if std::env::var("BF_CAPTURE").is_ok() {
+        if WARMUP.load(std::sync::atomic::Ordering::Relaxed) > 0 { 0.0 } else { capture_step() }
+    } else {
+        time.delta_secs().min(0.1)
+    }
+}
+
+/// The frame's time for the map editor's own work (#192): its camera and the flights between the
+/// modes, the selection's and the ground tool's drags and strokes, the status line's messages and the
+/// test hooks' clock (play_editor_freeze.rs `held`). `frame_dt` but for the editor's freeze
+/// (PAUSE_EDITOR), which stops the world and not the editor; 0 while any other holder has the clock (a
+/// menu, the LOADING cover, BF_CAPTURE_FREEZE) and in a capture's warm-up, as `frame_dt` is. Without the
+/// freeze the two are the same number.
+fn editor_dt(time: &Time) -> f32 {
+    if paused_by_other(PAUSE_EDITOR) {
         return 0.0;
     }
     if std::env::var("BF_CAPTURE").is_ok() {
@@ -10157,9 +10214,13 @@ fn projectiles(mut commands: Commands, time: Res<Time>, mut game: ResMut<GameDat
                 }
             }
         }
-        // the first frames only start the beam (placed, then emitting)
+        // the first frames only start the beam (placed, then emitting). Only frames the game's clock
+        // runs count them (not a menu's held frames, nor the map editor's freeze, #192), so a ray
+        // caught by a freeze lands as many running frames after its shot as one never held
         if p.wait > 0 {
-            p.wait -= 1;
+            if dt > 0.0 {
+                p.wait -= 1;
+            }
             continue;
         }
         p.travelled += s.speed * dt;

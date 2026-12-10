@@ -45,7 +45,8 @@
     cursor and the rest go to each selected member (FUN_000c1280: `play_orders.rs` `order` for
     the four modes; Toggle Ability pushes GOAL_TOGGLE_COMBAT_SKILL, which switches the skill as
     the game runs again, **Toggle Ability** above, #333; **Medkit** pushes the
-    game's GOAL_HEAL, whose behaviour isn't traced (#329): the demo only logs it), with
+    game's GOAL_HEAL, which arms a medkit's use from the squad's store, even at full health, where it waits for the
+    member's first damage: [heal.md](heal.md), #329), with
     h_11d6f86a; the entry just given stays whole as the menu fades out (h_15262e1b) and the game
     runs again at the fade's end. BACK clears the selection: h_15262e1b and h_ffbe0bb9. Stand
     Ground, Fire At Will and Cover Me go to the controlled character's own brain too when it's
@@ -122,7 +123,7 @@
     is `may_select`'s). A follow-up ticket covers them.
   * **Not done**: a dead controlled character's press switching at once (0xc809c: the demo's
     death camera hands over by itself); split screen (the small layout 0x3c8fd8, no pause, the
-    radar hidden while selecting); Medkit's heal (#329); the texts' and entries' fades as
+    radar hidden while selecting); the texts' and entries' fades as
     the console's sRGB blend (drawn in linear light, a 0.3 s difference; the backdrop's is fitted
     for it, `backdrop_colour`: take01's picture under it is 0.29-0.30 of what it was at every
     level from a stored 24 to 128 against the code's 0.3137, the demo's now 0.30-0.31 from 48 to
@@ -223,7 +224,7 @@
     gives Cover Me.
   * take09 (`"...2:hawk:0.4;3:move;6:cancel"`): cancelled, the selection empty, nobody ordered;
     Toggle Ability (`9:hawk:0.4;10:toggle`) switches Hawk's stealth on as the game resumes;
-    Medkit (`13:hawk:0.4;14:medkit`) logged only.
+    Medkit (`13:hawk:0.4;14:medkit`) arms Hawk's medkit (#329: [heal.md](heal.md), "How it was checked", E1-E4).
   * Toggle Ability through its goal (#333; skills.md "How it was checked" has the recipes):
     Brutus, Hawk and Flint on and off, Tex as an AI member with Brutus controlled, each command in
     the first frame after the fade-out; Flint stood up first; on sdm_e34 Tex ordered under 10%

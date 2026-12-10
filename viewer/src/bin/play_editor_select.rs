@@ -190,8 +190,9 @@ const LOOK_PITCH: f32 = -0.45;
 /// ... and this far (m) in front of a wall, a roof or the ground between it and the thing, as
 /// play_editor.rs START_CLEAR keeps the start camera (the demo's).
 const LOOK_CLEAR: f32 = 0.5;
-/// How long (s, the characters' clock) the edits wait for a thing asked of a tool to be made (a
-/// piece of scenery waits for its archive) before going on without it (the demo's).
+/// How long (s, the hooks' clock, which runs under the world's freeze: play_editor_freeze.rs
+/// `hooks_clock`, #192) the edits wait for a thing asked of a tool to be made (a piece of scenery waits
+/// for its archive) before going on without it (the demo's).
 const MAKE_WAIT: f32 = 30.0;
 /// How far (m) above its resting height a thing must be to be in the air: AIR_MIN_HEIGHT, the
 /// object tool's.
@@ -575,7 +576,8 @@ pub(super) struct Selection {
     /// the edits to do, in turn (they wait while a thing asked for is being made: `expected`)
     queue: VecDeque<Op>,
     /// the numbers of the things asked of the tools and not made yet (not new steps when they come),
-    /// and until when (sim time) they and the asks are waited for
+    /// and until when (the hooks' clock: play_editor_freeze.rs `hooks_clock`, #192) they and the asks
+    /// are waited for
     expected: HashSet<u32>,
     expect_until: f32,
     /// a paste to select once it's made
@@ -709,7 +711,8 @@ impl Selection {
 
     /// The things a map file asks the tools for as it loads (#188, play_editor_maps.rs): not steps of
     /// the history when they're made (the map as loaded is where its undo starts), and the asks waited
-    /// for MAKE_WAIT s from `now` (the sim time) before they'd be dropped.
+    /// for MAKE_WAIT s from `now` (the hooks' clock, as `expect_until` is: play_editor_freeze.rs
+    /// `hooks_clock`, #192) before they'd be dropped.
     pub(super) fn loading(&mut self, ids: impl IntoIterator<Item = u32>, now: f32) {
         self.quiet.extend(ids);
         self.expect_until = self.expect_until.max(now + MAKE_WAIT);
@@ -1734,7 +1737,8 @@ fn select(mut sel: ResMut<Selection>, mut tools: ResMut<Tools>, player: Res<Play
     // the pointer: a hook's drag's, else the editor's (`Tools::pointer`)
     match (hook_drag, sel.hook_drag.as_mut()) {
         (Some(d), _) => sel.hook_drag = Some(d),
-        (None, Some(d)) => d.t += frame_dt(&time),
+        // (on the editor's clock: a drag goes on under the world's freeze, #192)
+        (None, Some(d)) => d.t += editor_dt(&time),
         (None, None) => {}
     }
     if let Some(d) = sel.hook_drag {
@@ -1783,7 +1787,7 @@ fn select(mut sel: ResMut<Selection>, mut tools: ResMut<Tools>, player: Res<Play
     }
     // the edits, in turn: each waits while a thing asked of a tool is being made (MAKE_WAIT s at
     // most), a drag is on, or a stroke of the ground tool (#194: an undo never comes mid-stroke)
-    if (!sel.expected.is_empty() || !things.asks.empty()) && player.sim_time > sel.expect_until {
+    if (!sel.expected.is_empty() || !things.asks.empty()) && super::editor_freeze::hooks_clock(&player) > sel.expect_until {
         println!("selection: placements {:?} not made in {MAKE_WAIT} s: going on without them", sel.expected);
         sel.expected.clear();
         *things.asks = Asks::default();
@@ -1812,7 +1816,7 @@ fn select(mut sel: ResMut<Selection>, mut tools: ResMut<Tools>, player: Res<Play
         }
         apply(op, sel, &mut things, &mut cx);
         if !sel.expected.is_empty() || !things.asks.empty() {
-            sel.expect_until = player.sim_time + MAKE_WAIT;
+            sel.expect_until = super::editor_freeze::hooks_clock(&player) + MAKE_WAIT;
         }
     }
     // the selected thing gone (taken, broken, killed and gone, deleted): let go
