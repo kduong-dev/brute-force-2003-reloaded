@@ -894,6 +894,8 @@ pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::R
     commands.insert_resource(Mode { deathmatch });
     commands.insert_resource(SoundCache::default());
     commands.insert_resource(TestDied::default());
+    // (BF_TEST_SQUAD_HP's entries run again on each map, as BF_TEST_DIE's does)
+    heal::new_map();
 }
 
 /// Whether BF_TEST_DIE has killed the player yet on this level (once per level: the member who
@@ -1435,6 +1437,8 @@ fn main() {
         .add_plugins(vehicle_wreck::plugin)
         // (what a driven hummer runs into and what hurts it, #557: in the ride's schedule too, around the drive)
         .add_plugins(vehicle_impacts::plugin)
+        // (the AI and a driven hummer, #558: in the ride's schedule too, after the impacts)
+        .add_plugins(vehicle_ai::plugin)
         .init_resource::<UsePanel>()
         .init_resource::<AiHits>()
         .init_resource::<GameRandom>()
@@ -1512,6 +1516,8 @@ mod editor;
 mod editor_screen;
 #[path = "play_invincible.rs"]
 mod invincible;
+#[path = "play_editor_freeze.rs"]
+mod editor_freeze;
 #[path = "play_editor_select.rs"]
 mod editor_select;
 #[path = "play_editor_ground.rs"]
@@ -1692,6 +1698,8 @@ mod idle_pick;
 mod restart;
 #[path = "play_squad_hit.rs"]
 mod squad_hit;
+#[path = "play_heal.rs"]
+mod heal;
 #[path = "play_throw.rs"]
 mod throw;
 #[path = "play_alarm.rs"]
@@ -1758,6 +1766,8 @@ mod moving;
 mod vehicle_wreck;
 #[path = "play_vehicle_impacts.rs"]
 mod vehicle_impacts;
+#[path = "play_vehicle_ai.rs"]
+mod vehicle_ai;
 use bf_viewer::arena as world;
 
 /// The map's level (drawn at startup), if playing on one.
@@ -2018,9 +2028,10 @@ fn shut_door(name: u32) -> bool {
 /// (`DoorState::open`).
 fn doors(time: Res<Time>, player: Res<Player>, doors: Option<ResMut<Doors>>, mut use_panel: ResMut<UsePanel>, mut transforms: Query<&mut Transform>) {
     let dt = frame_dt(&time);
-    // (the status message runs out on any map: the flat test floor has no doors)
+    // (the status message runs out on any map: the flat test floor has no doors. On the editor's clock,
+    // so a tool's message runs out under the map editor's freeze too, #192)
     if let Some((_, left)) = &mut use_panel.message {
-        *left -= dt;
+        *left -= editor_dt(&time);
         if *left <= 0.0 {
             use_panel.message = None;
         }
@@ -4091,11 +4102,14 @@ fn squad_ai(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[follo
     }
     // the follow's state machine (play_follow.rs, FUN_00020b10): the route's steering target and
     // the dash its states 0 and 5 ask (FUN_0004d970 mode 4), or a stand; a stand in the leader's
-    // lane is the step out of it (a walk, a run for over 2.5 m: the demo's)
+    // lane is the step out of it (a walk, a run for over 2.5 m: the demo's). Over both, a hummer
+    // coming at it: a run to the spot beside its path (#558, play_vehicle_ai.rs `aside`: the
+    // demo's own, as the lane step; the dive, when it comes on fast, is the step's)
     let way = follow::update(m, lead, mates, graph);
-    let (way_to, asked, follows) = match (way, lane_to) {
-        (routes::Way::Go { target, .. }, _) => (Some(target), FOLLOW_MOVE, true),
-        (_, Some(t)) => (Some(t), if t.xz().distance(m.position.xz()) < 2.5 { 2 } else { 3 }, false),
+    let (way_to, asked, follows) = match (vehicle_ai::aside(m.who()), way, lane_to) {
+        (Some(t), _, _) => (Some(t), 3, false),
+        (None, routes::Way::Go { target, .. }, _) => (Some(target), FOLLOW_MOVE, true),
+        (None, _, Some(t)) => (Some(t), if t.xz().distance(m.position.xz()) < 2.5 { 2 } else { 3 }, false),
         _ => (None, 1, false),
     };
     // the way it goes: the steering target through the AI's avoidance (#344, play_avoid.rs
@@ -4357,22 +4371,30 @@ struct Seen {
 }
 
 /// How each character can be seen (`Seen`), in the order the AI's sight counts its `me`: the
-/// player, then the squad.
+/// player, then the squad. The driver of the player's hummer is seen in his seat (#558,
+/// play_vehicle_ai.rs `seat_of`: the demo's own), his hips, head and feet there, and is a target
+/// as any character is; his body, parked beside the hummer and hidden, is no body for a corridor
+/// to meet (the hull is the seat's). The rays to the seat pass the hummer (play_brain.rs
+/// `world_clear`).
 fn sight_list<'a>(units: impl Iterator<Item = &'a Player>) -> Vec<Seen> {
-    units.map(|u| Seen {
-        who: u.who(),
-        team: u.team,
-        hips: missile::root_point(u),
-        head: brain::ray_point(u),
-        feet: u.position + Vec3::Y * (GROUND + u.height),
-        solid: !u.dead && !u.absent,
-        quick: brain::quick(u),
-        raising: u.fire_state.raising(),
-        // (the player's body parked in a hummer, #554, is hidden and no target: play_vehicles.rs)
-        target: !u.dead && !u.test_hold && !u.absent && u.npc.is_none_or(|n| n.fight) && !vehicles::parks(u),
-        alive: !u.dead && !u.absent,
-        visibility: skills::visibility(u),
-        stealth: brain::stealth(u),
+    units.map(|u| {
+        let seat = vehicle_ai::seat_of(u);
+        Seen {
+            who: u.who(),
+            team: u.team,
+            hips: seat.map_or_else(|| missile::root_point(u), |s| s.hips),
+            head: seat.map_or_else(|| brain::ray_point(u), |s| s.head),
+            feet: seat.map_or_else(|| u.position + Vec3::Y * (GROUND + u.height), |s| s.feet),
+            solid: !u.dead && !u.absent && seat.is_none(),
+            quick: brain::quick(u),
+            raising: u.fire_state.raising(),
+            // (the player's body parked in a hummer, #554, is hidden and no target where it stands; the driver in his seat is one,
+            // #558: play_vehicles.rs, play_vehicle_ai.rs)
+            target: !u.dead && !u.test_hold && !u.absent && u.npc.is_none_or(|n| n.fight) && (seat.is_some() || !vehicles::parks(u)),
+            alive: !u.dead && !u.absent,
+            visibility: skills::visibility(u),
+            stealth: brain::stealth(u),
+        }
     }).collect()
 }
 
@@ -5843,6 +5865,11 @@ fn read_input(
     if paused_by_other(PAUSE_LOADING) {
         (player.jump_pressed, player.dodge_pressed, player.switch_pressed, player.reload_pressed) = (false, false, false, false);
         (player.item_use, player.next_surface, player.fire, player.aim) = (false, false, false, false);
+        // (the map editor's freeze alone, #192, is no menu to take the presses: the mouse's capture
+        // isn't a control, so Escape frees it and a click takes it again, as in a cutscene below)
+        if editor_freeze::on() && !paused_by_other(PAUSE_EDITOR) {
+            mouse_capture(&mut windows, &keys, &mouse, player.sim_time);
+        }
         return;
     }
     // a cutscene has the world (its cutscene bit), a script holds the character, or it isn't in
@@ -6263,6 +6290,8 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     hide::test_hooks(&mut squad.0);
     // (#547) BF_TEST_MUZZLE_CUT's muzzle lines cut (play_brain.rs)
     brain::test_hooks(&mut squad.0);
+    // (#329) BF_TEST_SQUAD_HP's hit points, set with no hit (play_heal.rs)
+    heal::test_hooks(&mut player, &mut squad.0);
     // (#419) the bio build-up's fall (FUN_00125210, from the character update at 0x11cf11)
     let bio_log = std::env::var("BF_BIO_LOG").is_ok();
     bio::tick(&mut player, dt, bio_log);
@@ -6294,6 +6323,8 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     }
     // (its brain idles under a player: the events posted to it go nowhere, #318)
     player.command.events = 0;
+    // (#329: its off update ticks the brain's timers: the low-health poll's runs down, play_heal.rs)
+    heal::off_update(&mut player, dt);
     // take the loaded character out so the step can borrow it and mutate the player freely (one
     // out of the world yet, `Player::absent`, steps too: its step runs the game's clock, and no
     // input reaches it, play_script.rs `blocks_input`)
@@ -6345,7 +6376,21 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     // each one's target this frame, for the squad's broadcast (play_brain.rs `broadcast`): the
     // controlled character's the nearest hostile it sees
     let mut held = vec![(0, (!player.dead).then(|| nearest_hostile(&player, 0, &sight)).flatten().map(|(i, _)| sight[i].who))];
+    let frozen = editor_freeze::on();
     for (slot, m) in squad.0.iter_mut().enumerate() {
+        // (#192) the map editor's freeze: no character's AI runs while the world stands (no sight, goal or aim, and none of
+        // their random draws, which ran on at dt 0 and left an NPC with no target a different run of numbers after it), so
+        // the world goes on from where it stood; a body in the world is only posed where it is, at dt 0, so one placed or
+        // moved meanwhile shows in its pose (play_editor_freeze.rs)
+        if frozen {
+            if !m.dead && !m.absent {
+                if let Some(l) = m.loaded.take() {
+                    step_player(m, &l, &game.0, kits, dt, &mut transforms);
+                    m.loaded = Some(l);
+                }
+            }
+            continue;
+        }
         // (the crosshair's lock is the controlled character's alone: one handed over drops it)
         m.lock_aim = None;
         // (#471) set below where no goal of the demo's AI runs on it: a hit's dodge isn't asked of it then
@@ -6359,6 +6404,8 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             cover::dead(m, nav.graph.as_mut());
             // (#453: GOAL_HIDE's end lets its point go too)
             hide::dead(m, nav.graph.as_mut());
+            // (#329: the set dead cuts a medkit's use, play_heal.rs `dead`)
+            heal::dead(m);
             continue;
         }
         // one out of the world yet, waiting for its spawn-trigger (#222): no AI and no step, its
@@ -6400,6 +6447,10 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         // the attack check refuses (FUN_00024f80 at 0x250c5): it turns to the target, gun up, and
         // holds fire
         if m.in_squad() && m.brain.is_none() {
+            // (#329) the medkit heal (play_heal.rs): the low-health poll, the hook that uses an armed medkit and
+            // EVT_HEALTH_LOW's draw, in the AI update's order, before the other events; the squad's store is the
+            // controlled character's. A script's hold runs no goal machine, so no draw (the brain's mode 7)
+            heal::frame(m, &mut player, &game.0, dt, !(m.held || !m.script_walk.is_empty()));
             orders::update(m, &game.0, dt, clock);
             // (#471) its DODGE cooldown, as the brain's timer list ticks it (play_squad_hit.rs)
             squad_hit::tick(m, dt);
@@ -6610,7 +6661,9 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     player.shots = shots;
     // the AI's shots (the squad's and the test map's NPCs', only ever fired at a hostile in
     // sight: none in the main game) stop at the first body on their line but the shooter's own,
-    // anyone's - a teammate in the way takes it - and land when the shot gets there
+    // anyone's - a teammate in the way takes it - and land when the shot gets there. The body
+    // parked in the player's hummer isn't on any line: it is in the hummer, whose hull the shot
+    // meets (#558, play_vehicle_ai.rs)
     for k in 0..squad.0.len() {
         if squad.0[k].shots.is_empty() {
             continue;
@@ -6619,7 +6672,7 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         for shot in shots.iter_mut() {
             let ((lo, hi), ammo, damage_type) = (shot_rolls(shot), shot.ammo, shot.damage_type);
             let hit = if shot.swept() { None } else {
-                std::iter::once(&*player).chain(squad.0.iter()).enumerate().filter(|&(i, u)| i != k + 1 && !u.dead && !u.absent)
+                std::iter::once(&*player).chain(squad.0.iter()).enumerate().filter(|&(i, u)| i != k + 1 && !u.dead && !u.absent && !vehicles::parks(u))
                     .filter_map(|(i, u)| ray_body(shot.origin, shot.dir, u, shot.dist).map(|t| (i, t, u.character, u.position)))
                     .min_by(|a, b| a.1.total_cmp(&b.1))
             };
@@ -9302,6 +9355,10 @@ const PAUSE_FREEZE: u32 = 32;
 /// (the session takes the app's queued pause at its next pre-update, 0x7a230), and, unlike the
 /// other menus', with every sound paused too (`FUN_0007a360` with its argument set).
 const PAUSE_MENU: u32 = 64;
+/// The map editor's freeze (play_editor_freeze.rs, #192; the demo's own, the game has no editor):
+/// the world stands still while the editor works on (its camera, its tools, the hooks' clock run on
+/// `editor_dt`, which this bit alone doesn't stop).
+const PAUSE_EDITOR: u32 = 128;
 
 /// Stops (`on`) or lets go of the game's clock for one of its holders (a PAUSE_ bit; see PAUSED).
 fn set_paused(by: u32, on: bool) {
@@ -9346,6 +9403,23 @@ fn modal_pause() -> bool {
 
 fn frame_dt(time: &Time) -> f32 {
     if paused() {
+        return 0.0;
+    }
+    if std::env::var("BF_CAPTURE").is_ok() {
+        if WARMUP.load(std::sync::atomic::Ordering::Relaxed) > 0 { 0.0 } else { capture_step() }
+    } else {
+        time.delta_secs().min(0.1)
+    }
+}
+
+/// The frame's time for the map editor's own work (#192): its camera and the flights between the
+/// modes, the selection's and the ground tool's drags and strokes, the status line's messages and the
+/// test hooks' clock (play_editor_freeze.rs `held`). `frame_dt` but for the editor's freeze
+/// (PAUSE_EDITOR), which stops the world and not the editor; 0 while any other holder has the clock (a
+/// menu, the LOADING cover, BF_CAPTURE_FREEZE) and in a capture's warm-up, as `frame_dt` is. Without the
+/// freeze the two are the same number.
+fn editor_dt(time: &Time) -> f32 {
+    if paused_by_other(PAUSE_EDITOR) {
         return 0.0;
     }
     if std::env::var("BF_CAPTURE").is_ok() {
@@ -10110,9 +10184,13 @@ fn projectiles(mut commands: Commands, time: Res<Time>, mut game: ResMut<GameDat
                 }
             }
         }
-        // the first frames only start the beam (placed, then emitting)
+        // the first frames only start the beam (placed, then emitting). Only frames the game's clock
+        // runs count them (not a menu's held frames, nor the map editor's freeze, #192), so a ray
+        // caught by a freeze lands as many running frames after its shot as one never held
         if p.wait > 0 {
-            p.wait -= 1;
+            if dt > 0.0 {
+                p.wait -= 1;
+            }
             continue;
         }
         p.travelled += s.speed * dt;

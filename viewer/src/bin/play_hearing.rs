@@ -110,7 +110,9 @@ const GRENADE_HEARD: f32 = 80.0;
 /// A noise posted this frame (FUN_0004d230's arguments): the event (48 or 52) and its radius (m), its source
 /// (the event's contact: the shooter, the mover, a grenade's thrower) and the source's side, the source's
 /// brain's target when it posted (the contact a non-hostile listener gets instead, FUN_00012250), and for the
-/// log what made it and when (the source's clock).
+/// log what made it and when (the source's clock). `at` is where it is heard from when that isn't the
+/// source's node position: the driver's seat for a hummer's engine (#558, `engine`), the body being parked
+/// beside the hummer; None for every noise the game makes.
 #[derive(Clone, Debug)]
 pub struct Noise {
     event: i64,
@@ -120,6 +122,7 @@ pub struct Noise {
     target: Option<Who>,
     why: String,
     time: f32,
+    at: Option<Vec3>,
 }
 
 /// A character's hearing state (`Goals::hearing`): the noises it posted this frame, for `deliver`, and its
@@ -170,10 +173,21 @@ fn event_name(event: i64) -> &'static str {
     }
 }
 
-/// `m` posts `event` at `radius` (see `Noise`), its brain's target taken now.
+/// `m` posts `event` at `radius` (see `Noise`), its brain's target taken now, heard from its own node
+/// position (`at` None).
 fn post(m: &mut Player, event: i64, radius: f32, why: String) {
     let target = brain::target(m);
-    m.goals.hearing.out.push(Noise { event, radius, from: m.who(), team: m.team, target, why, time: m.sim_time });
+    m.goals.hearing.out.push(Noise { event, radius, from: m.who(), team: m.team, target, why, time: m.sim_time, at: None });
+}
+
+/// The engine of the hummer `m` drives (#558, play_vehicle_ai.rs `watch`, every 0.5 s while it moves): **the
+/// demo's own**, the game having no vehicle. EVT_SOUND_QUIET_UNIDENTIFIED at `radius`, the movement noise's event
+/// (FUN_0001aeb0's), `m` its contact, heard from `at` (his seat in the hummer) rather than from his body, which is
+/// parked beside it; delivered by the hearing rule as any other (`deliver`: the hostile listeners alone).
+pub fn engine(m: &mut Player, at: Vec3, radius: f32, why: String) {
+    let target = brain::target(m);
+    m.goals.hearing.out.push(Noise { event: EVT_SOUND_QUIET_UNIDENTIFIED, radius, from: m.who(), team: m.team, target, why, time: m.sim_time,
+                                     at: Some(at) });
 }
 
 /// A round of `def` left `m`'s gun (play.rs's fire loop, once per round it counts: the block of FUN_0022f2a0 that
@@ -295,7 +309,7 @@ pub fn blast(thrower: &mut Player, squad: &mut [Player], at: Vec3, radius: f32, 
     for (i, d) in posters {
         // the re-post first, delivered at once (the poster's own 48 among them), then the poster's own 9
         let why = if level > 0 { format!("its {label}'s blast, re-posted by {} {d:.1} m", name_of(&squad[i])) } else { String::new() };
-        let n = Noise { event: EVT_SOUND_WEAPON_FIRE, radius: GRENADE_HEARD, from: who, team, target, why, time: now };
+        let n = Noise { event: EVT_SOUND_WEAPON_FIRE, radius: GRENADE_HEARD, from: who, team, target, why, time: now, at: None };
         deliver_one(&n, from, &source, squad, &hips, level);
         alarm::hear(&mut squad[i], EVT_GRENADE_EXPLODED, Subject::Contact(who), who);
     }
@@ -303,7 +317,8 @@ pub fn blast(thrower: &mut Player, squad: &mut [Player], at: Vec3, radius: f32, 
 
 /// The noises of the frame (the controlled character's and the rest's) taken to their listeners by the hearing
 /// rule (`deliver_one`), each from its source's node position (the hips, `missile::root_point`, as they stand at
-/// the frame's end). Run once a frame at the end of play.rs `update_player`, after `alarm::deliver`.
+/// the frame's end), or from the point it was posted with (`Noise::at`: a hummer's engine, `engine`). Run once a
+/// frame at the end of play.rs `update_player`, after `alarm::deliver`.
 pub fn deliver(player: &mut Player, squad: &mut [Player]) {
     let mut noises = std::mem::take(&mut player.goals.hearing.out);
     for u in squad.iter_mut() {
@@ -317,10 +332,10 @@ pub fn deliver(player: &mut Player, squad: &mut [Player]) {
     let hips: Vec<Vec3> = squad.iter().map(missile::root_point).collect();
     for n in noises {
         let (at, source) = if n.from == me.0 {
-            (me.1, if level > 0 { unit_name(player) } else { String::new() })
+            (n.at.unwrap_or(me.1), if level > 0 { unit_name(player) } else { String::new() })
         } else {
             let Some(i) = squad.iter().position(|u| u.who() == n.from) else { continue };
-            (hips[i], if level > 0 { name_of(&squad[i]) } else { String::new() })
+            (n.at.unwrap_or(hips[i]), if level > 0 { name_of(&squad[i]) } else { String::new() })
         };
         deliver_one(&n, at, &source, squad, &hips, level);
     }
@@ -506,12 +521,40 @@ mod tests {
         };
         let mut squad = [unit(0, Some(false)), unit(1, Some(false)), unit(2, Some(true)), unit(4, None)];
         squad[1].held = true;
-        tex.goals.hearing.out.push(Noise { event: EVT_SOUND_WEAPON_FIRE, radius: 60.0, from: tex.who(), team: 0, target: None, why: String::new(), time: 0.0 });
+        tex.goals.hearing.out.push(Noise { event: EVT_SOUND_WEAPON_FIRE, radius: 60.0, from: tex.who(), team: 0, target: None, why: String::new(), time: 0.0, at: None });
         deliver(&mut tex, &mut squad);
         assert_eq!(alarm::waiting(&squad[0]), [(EVT_SOUND_WEAPON_FIRE, Subject::Contact(tex.who()))]);
         for u in &squad[1..] {
             assert!(alarm::waiting(u).is_empty());
         }
+    }
+
+    /// #558: a hummer's engine (`engine`, play_vehicle_ai.rs) is heard from the point it is posted at, the driver's seat, not
+    /// from the poster's hips (his body parked beside the hummer): a hostile brain 10 m from the seat and 50 m from the body
+    /// hears a 15 m noise (hearing 50: heard within 15 m), a friend beside it doesn't (EVT_SOUND_QUIET_UNIDENTIFIED reaches
+    /// hostile listeners only), and the same noise from the body's hips isn't heard.
+    #[test]
+    fn an_engine_is_heard_from_the_seat() {
+        let mut tex = Player::new(3);
+        tex.position = Vec3::new(-40.0, 0.0, 0.0);
+        let unit = |c: usize, team: u8| {
+            let mut u = Player::new(c);
+            u.position = Vec3::new(10.0, 0.0, 0.0);
+            u.team = team;
+            u.sensor.hearing = 50.0;
+            u.brain = Some(brain::Brain::bare(false));
+            u
+        };
+        let mut squad = [unit(0, 1), unit(1, 0)];
+        engine(&mut tex, Vec3::ZERO, 15.0, String::new());
+        deliver(&mut tex, &mut squad);
+        assert_eq!(alarm::waiting(&squad[0]), [(EVT_SOUND_QUIET_UNIDENTIFIED, Subject::Contact(tex.who()))]);
+        assert!(alarm::waiting(&squad[1]).is_empty(), "a friend");
+        let mut squad = [unit(0, 1)];
+        tex.goals.hearing.out.push(Noise { event: EVT_SOUND_QUIET_UNIDENTIFIED, radius: 15.0, from: tex.who(), team: 0, target: None, why: String::new(),
+                                           time: 0.0, at: None });
+        deliver(&mut tex, &mut squad);
+        assert!(alarm::waiting(&squad[0]).is_empty(), "from the body's hips");
     }
 
     /// FUN_0001aeb0's radii for a force of 1 and no skill: the dash 15, a run 12, a walk 4.5, a crouch-walk

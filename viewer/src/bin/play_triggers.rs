@@ -1056,7 +1056,8 @@ fn touches(volume: Volume, inv: &Mat4, a: &Actor) -> bool {
     true
 }
 
-/// Whether `run` stands this frame. `modal`: a modal menu holds the game's clock (`modal_pause`);
+/// Whether `run` stands this frame. `modal`: a modal menu holds the game's clock (`modal_pause`), or the
+/// map editor's freeze does (play_editor_freeze.rs, #192);
 /// `pending`: the frame brought input only `run` reads (`HintWorld::pending`). The first frame of a
 /// modal pause runs and sets `stood`, the frames after it stand unless they are `pending`, and a
 /// frame with no modal pause runs and clears it. (The game's own condition is any pause: see `run`.)
@@ -1109,7 +1110,9 @@ pub(super) fn run(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Trigge
     tr.player_kind = player.kind;
     tr.player_name = if super::turret_control::connected() { 0 } else { player.trigger_name };
     let pending = tr.hints.pending();
-    if stands(modal_pause(), &mut tr.stood, pending) {
+    // (the map editor's freeze stands them as a modal menu does, #192: in play, where the triggers run;
+    // in edit mode they don't run at all, #230)
+    if stands(modal_pause() || super::editor_freeze::on(), &mut tr.stood, pending) {
         return;
     }
     let dt = frame_dt(&time);

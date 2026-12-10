@@ -618,8 +618,10 @@ fn item_controls(time: Res<Time>, input: Res<ItemInput>, mut player: ResMut<Play
     // still held reads again on the first frame that runs. The input lock zeroes the buttons the
     // menu is up (leads 1.3), but nothing reads them (#40's review: pausing mid-charge threw the
     // grenade). The item list's and the Squad Command menu's pauses are not modal menus: the
-    // controller runs under them, as the demo has it below
-    if modal_pause() {
+    // controller runs under them, as the demo has it below. The map editor's freeze (#192,
+    // demo-own: play_editor_freeze.rs) holds the section the same way, so a grenade charging at
+    // F7 keeps its charge through the freeze and is thrown at the release that comes after it
+    if modal_pause() || super::editor_freeze::on() {
         return;
     }
     let dt = frame_dt(&time);

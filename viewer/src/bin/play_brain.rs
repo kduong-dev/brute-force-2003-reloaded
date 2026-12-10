@@ -305,6 +305,10 @@ pub struct Command {
     /// its start kept (brain+0x3c4 bit 6, 0x36e80); None with no such goal. Its update sends the
     /// toggle until that state has changed (play_orders.rs `toggle_goal`)
     pub toggle: Option<bool>,
+    /// The medkit heal (#329, play_heal.rs): the low-health poll's timer (brain+0x378), EVT_HEALTH_LOW queued, the
+    /// heal record (brain+0x890 / +0x892: the stack, the amount, the use started and the use pending) and GOAL_HEAL
+    /// on top of the goal stack while its toggle path runs
+    pub heal: heal::Heal,
     /// brain+0x3c4 bit 0: the walk line, "on my way" (1ecaeb98), has been said for this order.
     /// FUN_00021b70 (state 9 of the wingman follow) says it once and sets the bit; WINGMAN's mode
     /// change and its allow flags (FUN_00018040, FUN_00018000) clear it, and so does
@@ -344,7 +348,7 @@ impl Default for Command {
     /// Fire At Will's alone (`walk_said`, #343), so a fresh start's walks say nothing.
     fn default() -> Self {
         Command { mode: Mode::Follow, allow: ALLOW_COMBAT | ALLOW_COVER, grant: None, point: None, events: 0, since: 0.0, best: f32::MAX, stalled: 0.0, rounds: 0,
-                  toggle: None, walk_said: false, joined: 0 }
+                  toggle: None, heal: heal::Heal::default(), walk_said: false, joined: 0 }
     }
 }
 
@@ -376,6 +380,9 @@ impl Command {
         self.best = f32::MAX;
         self.stalled = 0.0;
         self.toggle = None;
+        // (the heal goal and its event go with the goal stack and the event queues; the heal record at brain+0x890
+        // isn't the goal's and stays, an armed use with it: play_heal.rs `Heal::mode_changed`)
+        self.heal.mode_changed();
         self.joined = next_join();
         true
     }
@@ -1283,9 +1290,24 @@ pub(super) fn ray_point(u: &Player) -> Vec3 {
 /// points within SIGHT_COINCIDENT of each other are in sight. (The game's ray is 0.9 of that
 /// length when either object is of class 0x18, which the code map reads as the live grenades and
 /// mines, FUN_00043f00's scan and 0x147430's and 0x22de10's cases, so not a character; the #197
-/// answer's "turrets or vehicles" was a guess.)
+/// answer's "turrets or vehicles" was a guess.) The ray to the driver of the player's hummer passes
+/// the hummer (`world_clear`, #558).
 pub(super) fn line_of_sight(a: Vec3, b: Vec3) -> bool {
-    a.distance(b) <= SIGHT_COINCIDENT || roller::clear(a, b)
+    a.distance(b) <= SIGHT_COINCIDENT || world_clear(a, b)
+}
+
+/// The world's part of the sight ray and of the muzzle corridor from `a` to `b` (`roller::clear`), with
+/// the collision of the hummer the player drives and of its cargo left out when the ray is one to its
+/// driver, an end at his seat's head or hips (play_vehicle_ai.rs `passes`, `SEAT_END`, `clear_past`):
+/// the game's ray has the objects of both its ends on its exclusion list (FUN_0004cfd0 puts the pair
+/// there, FUN_000df0a0 skips them), and the driver's end, seen in his seat (#558, play.rs
+/// `sight_list`), is his hummer. Any other ray meets the hummer, one with an end inside its hull's box
+/// too. The demo's own: the game has no vehicle.
+fn world_clear(a: Vec3, b: Vec3) -> bool {
+    match super::vehicle_ai::passes(a, b) {
+        Some(own) => super::vehicle_ai::clear_past(a, b, &own),
+        None => roller::clear(a, b),
+    }
 }
 
 /// What the frame's look at one hostile came to for the muzzle line (`Sensor::lines`).
@@ -1400,14 +1422,15 @@ fn muzzle_line(gun: &Gun, shooter: usize, target: usize, sight: &[Seen], both: b
 /// hinters left out, as the flags have it) nor a third character, any body in `sight` but the
 /// shooter and the target (the mask has the character bit clear, unlike the head-to-head ray's
 /// 0x415a1018): each the cylinder the demo's shots hit (`ray_cylinder`). Projectiles aren't
-/// met either (kind 0x40 is in the flags), as the demo has no solid ones.
+/// met either (kind 0x40 is in the flags), as the demo has no solid ones. A corridor to the
+/// driver of the player's hummer passes the hummer, as the sight ray does (`world_clear`, #558).
 fn corridor(from: Vec3, to: Vec3, shooter: usize, target: usize, sight: &[Seen]) -> bool {
     let line = to - from;
     let len = line.length();
     if len < SIGHT_COINCIDENT {
         return true;
     }
-    if !roller::clear(from, to) {
+    if !world_clear(from, to) {
         return false;
     }
     let dir = line / len;

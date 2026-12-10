@@ -131,7 +131,8 @@ pub const HELP: &str = "tools:   F5 edit mode (the map editor: the squad out, a 
                         \\ place any level's buildings and scenery (P in edit mode)   P first-person view   Y sky   U music (Left / Right: previous / next; Shift+Enter: a bank's tracks one by one; the last five are bank tracks)   L switch level\n\
                         T squad: any character type in each of its four slots (1-4), or empty, your own too (Left / Right slot, Up / Down type, Enter put, Delete empty); or a predefined squad in all four (the campaign's, squad deathmatch's: the first rows)\n\
                         [ gallery of the game's unused pictures and faces (Up / Down: page)\n\
-                        Home: put back every pickup taken (the grid's, and the ones placed with O), where they were   F6 the squad takes no damage (on / off: the map editor's invincibility, demo-own)";
+                        Home: put back every pickup taken (the grid's, and the ones placed with O), where they were   F6 the squad takes no damage (on / off: the map editor's invincibility, demo-own)\n\
+                        F7 freeze the world (on / off: the map editor's freeze, demo-own; the AI, the shots and the effects stand, the camera and the tools work on)";
 /// The NPC tool's follow key (#364): the apostrophe, beside ; (the fight key) as ; is beside J (the
 /// team key), the home row's. Every letter is another control's in the demo (the game's, the test
 /// map's, the hint and Squad Command panels'), and so are the digits 1-4, so the next punctuation
@@ -317,7 +318,8 @@ pub(super) struct Tools {
     /// at first; Shift + the wheel): the object menu's and the scenery menu's
     pub(super) air: f32,
     pub(super) before: Before,
-    /// BF_TEST_FLY: until when (sim time), the move (right, up, forward), fast
+    /// BF_TEST_FLY: until when (the hooks' clock: the sim time and the time the map editor's freeze
+    /// held it, #192), the move (right, up, forward), fast
     fly: Option<(f32, Vec3, bool)>,
     /// the map editor's edit mode is on (play_editor.rs `EditorMode::Edit`, set from it each
     /// frame): `freecam` is the edit camera, and the tools act at the mouse pointer
@@ -647,6 +649,9 @@ pub(super) enum Hook {
     /// the squad's invincibility switch (play_invincible.rs, #618; the toolbar's button too): set
     /// to Some(on), or flipped (None)
     Invincible(Option<bool>),
+    /// the map editor's freeze (play_editor_freeze.rs, #192; F7 and the toolbar's button too): the world
+    /// frozen (Some(true)), running (Some(false)), or the other of the two (None)
+    Freeze(Option<bool>),
     /// the map editor's selection (#187, play_editor_select.rs; edit mode): an edit by its word and its
     /// values as BF_EDITOR_EDIT gives them (`editor_select::Op::read` reads them)
     EditorEdit(String, Vec<String>),
@@ -673,8 +678,8 @@ impl std::fmt::Debug for FreeCam {
     }
 }
 
-/// The test hooks' actions, by time (the controlled character's sim time), read when the map
-/// starts; `now` holds those due this frame. The hooks (times in s; several entries of one
+/// The test hooks' actions, by time (the controlled character's sim time, and the time the map
+/// editor's freeze held it: `run_script`), read when the map starts; `now` holds those due this frame. The hooks (times in s; several entries of one
 /// hook are separated by `;`; yaw and pitch in degrees):
 ///  - BF_TEST_HELP=<s>[;<s>...]: H.
 ///  - BF_TEST_FREECAM=<s>[,<x>,<y>,<z>,<yaw>,<pitch>]: F, the free camera from where the camera
@@ -800,6 +805,10 @@ impl std::fmt::Debug for FreeCam {
 ///  - BF_EDITOR_INVINCIBLE=<s>[,on|off][;...]: the squad's invincibility switch (play_invincible.rs,
 ///    #618; the demo's own, F6 and the toolbar's button): set, or flipped with no second word, at
 ///    `s`; in edit mode and in play. `0,on` is invincible from the start.
+///  - BF_EDITOR_FREEZE=<s>[,on|off][;...]: the map editor's freeze (play_editor_freeze.rs, #192; the
+///    demo's own, F7 and the toolbar's button): the world frozen (`on`), running (`off`), or the other
+///    with no second word, from the next frame; in edit mode and in play. `0,on` freezes it from the
+///    start. Not BF_TEST_NPC's `frozen`, a dummy whose brain is off.
 ///  - The map editor's selection (play_editor_select.rs, #187; edit mode only): BF_EDITOR_EDIT=<s>,<edit>
 ///    [,<values>][;...] (an edit as its key or button does it: select, move, moveto, nudge, drop, turn,
 ///    turnto, copy, paste, duplicate, delete, undo, redo, snap, look; their values in that module's
@@ -832,9 +841,9 @@ pub(super) struct Script {
 }
 
 impl Script {
-    /// `hooks` due at `at` (the controlled character's clock), after the steps due by then: a map file
-    /// being loaded (#188, play_editor_maps.rs) has its sky, its music, its squad and its level switch
-    /// made by the hooks that make them, due in the next frame (`run_script`).
+    /// `hooks` due at `at` (the hooks' clock: play_editor_freeze.rs `hooks_clock`, #192), after the steps
+    /// due by then: a map file being loaded (#188, play_editor_maps.rs) has its sky, its music, its squad
+    /// and its level switch made by the hooks that make them, due in the next frame (`run_script`).
     pub(super) fn insert(&mut self, at: f32, hooks: Vec<Hook>) {
         let i = self.next + self.steps[self.next..].iter().take_while(|s| s.0 <= at).count();
         self.steps.splice(i..i, hooks.into_iter().map(|h| (at, h)));
@@ -1164,6 +1173,19 @@ fn read_hooks(map: usize) -> Vec<(f32, Hook)> {
         };
         add(num(&e, 0), set.map(Hook::Invincible));
     }
+    // (#192: `on` / `off`, or nothing to flip it)
+    for e in entries("BF_EDITOR_FREEZE") {
+        let set = match e.get(1).map(|x| x.to_ascii_lowercase()).as_deref() {
+            None | Some("") | Some("toggle") => Some(None),
+            Some("on" | "1") => Some(Some(true)),
+            Some("off" | "0") => Some(Some(false)),
+            Some(x) => {
+                println!("test tools: BF_EDITOR_FREEZE: {x}? (on, off, or nothing to flip it)");
+                None
+            }
+        };
+        add(num(&e, 0), set.map(Hook::Freeze));
+    }
     for e in entries("BF_EDITOR_THUMBS") {
         let category = e.get(2).filter(|c| !c.is_empty()).cloned();
         add(num(&e, 0), e.get(1).filter(|d| !d.is_empty()).map(|d| Hook::EditorThumbs { dir: d.clone(), category }));
@@ -1200,16 +1222,19 @@ fn read_hooks(map: usize) -> Vec<(f32, Hook)> {
     out
 }
 
-/// The hooks due this frame into `Script::now`.
+/// The hooks due this frame into `Script::now`, on the hooks' clock: the controlled character's sim
+/// time, plus the time the map editor's freeze held it (play_editor_freeze.rs `hooks_clock`, #192;
+/// the sim time itself on a map never frozen).
 pub(super) fn run_script(player: Res<Player>, mut script: ResMut<Script>) {
     script.now.clear();
+    let now = super::editor_freeze::hooks_clock(&player);
     while let Some((at, hook)) = script.steps.get(script.next).cloned() {
-        if player.sim_time < at {
+        if now < at {
             break;
         }
         script.next += 1;
         if std::env::var("BF_TOOLS_LOG").is_ok() {
-            println!("t {:.2}: hook {hook:?}", player.sim_time);
+            println!("t {now:.2}: hook {hook:?}");
         }
         script.now.push(hook);
     }
@@ -1219,9 +1244,10 @@ pub(super) fn run_script(player: Res<Player>, mut script: ResMut<Script>) {
 /// `bracketleft` (or `[`, the gallery's key, #397), `enter`, `delete`, `up`, `down`, `pageup`,
 /// `pagedown`, `left`, `right`, `esc`, `space`, `backspace` or `shift` (the music menu's
 /// Shift+Enter, #398: two entries at the same time press both together) or `backslash` (the scenery
-/// tool's key in play, #268) or `f6` (the squad's invincibility switch, #618) or `ctrl` (the left one: the
-/// map editor's Ctrl+S, #188, two entries at the same time again): the ones the tools' menus read.
-/// (`semicolon` and not `;`: the hooks' entries are separated by that.)
+/// tool's key in play, #268) or `f6` (the squad's invincibility switch, #618) or `f7` (the map editor's
+/// freeze, #192) or `ctrl` (the left one: the map editor's Ctrl+S, #188, two entries at the same time
+/// again): the ones the tools' menus read. (`semicolon` and not `;`: the hooks' entries are separated by
+/// that.)
 fn key_named(s: &str) -> Option<KeyCode> {
     use KeyCode::*;
     let letters = [KeyA, KeyB, KeyC, KeyD, KeyE, KeyF, KeyG, KeyH, KeyI, KeyJ, KeyK, KeyL, KeyM, KeyN, KeyO, KeyP, KeyQ, KeyR, KeyS, KeyT, KeyU, KeyV, KeyW,
@@ -1247,6 +1273,7 @@ fn key_named(s: &str) -> Option<KeyCode> {
             "shift" => Some(ShiftLeft),
             "backslash" => Some(Backslash),
             "f6" => Some(F6),
+            "f7" => Some(F7),
             "ctrl" | "control" => Some(ControlLeft),
             _ => None,
         },
@@ -2669,7 +2696,8 @@ fn fly(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, motion: Res<Accumulated
        windows: Query<&Window, With<PrimaryWindow>>, mut cam: Query<(&mut Transform, &mut Projection), With<MainCamera>>,
        mut ctrl: Local<(f32, bool)>) {
     let Some(mut c) = tools.freecam else { return };
-    let dt = frame_dt(&time);
+    // (on the editor's clock: the camera flies while the map editor's freeze holds the world, #192)
+    let dt = editor_dt(&time);
     if windows.single().is_ok_and(|w| w.cursor_options.grab_mode != CursorGrabMode::None) {
         c.yaw = wrap_angle(c.yaw - motion.delta.x * LOOK);
         c.pitch = (c.pitch - motion.delta.y * LOOK).clamp(-FLY_PITCH, FLY_PITCH);
@@ -2690,7 +2718,7 @@ fn fly(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, motion: Res<Accumulated
     let mut v = Vec3::new(right - key(KeyCode::KeyA), up, key(KeyCode::KeyW) - back);
     let mut fast = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
     if let Some((until, hv, hf)) = tools.fly {
-        if player.sim_time < until {
+        if super::editor_freeze::hooks_clock(&player) < until {
             v = hv;
             fast = hf;
         } else {

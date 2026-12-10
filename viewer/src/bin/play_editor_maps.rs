@@ -134,7 +134,8 @@ const MAX_ASKED: usize = 40;
 /// How much of a file the folder's listing reads for its name and level (bytes): the writer puts them
 /// first. The demo's.
 const PEEK_BYTES: u64 = 4096;
-/// How long a load waits for the things it asked for (s, the map's clock): the lists of every level's
+/// How long a load waits for the things it asked for (s, the hooks' clock, which runs under the map
+/// editor's freeze: play_editor_freeze.rs `hooks_clock`, #192): the lists of every level's
 /// pieces, textures and liquids are read on threads (some seconds), then the pieces are built one a
 /// frame. The demo's.
 const LOAD_WAIT: f32 = 60.0;
@@ -1244,7 +1245,8 @@ enum Stage {
 /// asked the hooks for a sky and for music (it waits for them: #188's review), the placed things asked
 /// for (by number, with what each is, a piece's level and type) and those a tool gave up on (by number,
 /// and why: `Asks::unmade`), whether the level's objects were asked to change, when the things were
-/// asked for (the map's clock), and what went wrong so far.
+/// asked for, and what went wrong so far. Its times are the hooks' clock (play_editor_freeze.rs
+/// `hooks_clock`, #192: the sim time and the time the map editor's freeze held it).
 struct Pending {
     file: MapFile,
     path: PathBuf,
@@ -1421,7 +1423,9 @@ struct Reading<'w, 's> {
 fn maps(mut files: ResMut<MapFiles>, input: Input, mut making: Making, reading: Reading) {
     let files = &mut *files;
     let log = std::env::var("BF_TOOLS_LOG").is_ok();
-    let now = input.player.sim_time;
+    // (the hooks' clock: the sim time and the time the map editor's freeze held it, #192, so a load's waits
+    // and the hooks it inserts keep to the clock the hooks and MAKE_WAIT run on, frozen or not)
+    let now = super::editor_freeze::hooks_clock(&input.player);
     // a new map: the folder listed again, the map nameless (with no file of its own and nothing kept) until
     // a load names it
     if input.session.maps != files.seen {
@@ -1725,7 +1729,7 @@ fn start_load(files: &mut MapFiles, path: &Path, input: &Input) -> Result<(Strin
 /// each slot's gun given. What's left out is kept (`Kept`).
 fn load_start(p: &mut Pending, edit: bool, input: &Input, making: &mut Making, reading: &Reading) {
     let game = &input.game.0;
-    p.started = input.player.sim_time;
+    p.started = super::editor_freeze::hooks_clock(&input.player);
     let f = &mut p.file;
     p.problems.extend(keep_numbers(f, &mut making.placements, &mut making.tools));
     // the ground and its pools
@@ -1798,7 +1802,7 @@ fn load_start(p: &mut Pending, edit: bool, input: &Input, making: &mut Making, r
         }
     }
     if !hooks.is_empty() {
-        making.script.insert(input.player.sim_time, hooks);
+        making.script.insert(super::editor_freeze::hooks_clock(&input.player), hooks);
     }
     making.status.message = Some((format!("Loading map \"{}\"", f.name), MESSAGE_TIME));
 }
@@ -1956,13 +1960,13 @@ fn load_things(p: &mut Pending, kits: &super::grenade::GrenadeKits, input: &Inpu
             }
         }
     }
-    making.selection.loading(remakes.iter().map(|r| r.id), input.player.sim_time);
+    making.selection.loading(remakes.iter().map(|r| r.id), super::editor_freeze::hooks_clock(&input.player));
     making.asks.remake.extend(remakes);
     if !p.file.level_objects.is_empty() {
         making.edits.ask(p.file.level_objects.clone());
         p.edits = true;
     }
-    p.asked_at = input.player.sim_time;
+    p.asked_at = super::editor_freeze::hooks_clock(&input.player);
 }
 
 /// A load waiting: done once every thing asked for is made (or its piece isn't in the scenery list, or
@@ -1992,7 +1996,7 @@ fn load_done(p: &mut Pending, input: &Input, making: &mut Making, reading: &Read
     let lists = (!painted || reading.painter.scanned()) && (making.ground.pools().is_empty() || reading.pourer.scanned());
     let (sky, music) = reading.world.loading();
     let hooks = !making.script.due_by(p.started) && !(p.wait_sky && sky) && !(p.wait_music && music);
-    let late = input.player.sim_time - p.asked_at > LOAD_WAIT;
+    let late = super::editor_freeze::hooks_clock(&input.player) - p.asked_at > LOAD_WAIT;
     if !(things && lists && hooks && !p.edits) && !late {
         return false;
     }

@@ -981,7 +981,9 @@ fn launch_missiles(mut commands: Commands, mut player: ResMut<Player>, mut squad
     if out.is_empty() {
         return;
     }
-    let units: Vec<&Player> = std::iter::once(&*player).chain(squad.0.iter()).collect();
+    // (the body parked in the player's hummer is on no line and is no one's target: it is in the hummer, whose hull a missile
+    // meets, #558, play_vehicle_ai.rs)
+    let units: Vec<&Player> = std::iter::once(&*player).chain(squad.0.iter()).filter(|u| !super::vehicles::parks(u)).collect();
     for (l, owner, team) in out {
         let Some(def) = game.0.weapons.get(&l.weapon) else { continue };
         let Some(b) = &def.mesh_bullet else { continue };
@@ -1035,7 +1037,8 @@ fn fly_missiles(mut commands: Commands, time: Res<Time>, mut player: ResMut<Play
     let mut splashes = vec![];
     let arena = world::arena();
     {
-        let units: Vec<&Player> = std::iter::once(&*player).chain(squad.0.iter()).collect();
+        // (not the body parked in the player's hummer, as at the launch: #558)
+        let units: Vec<&Player> = std::iter::once(&*player).chain(squad.0.iter()).filter(|u| !super::vehicles::parks(u)).collect();
         for (e, mut m, mut tr) in &mut missiles {
             let Some(def) = game.0.weapons.get(&m.weapon) else { continue };
             let Some(b) = def.mesh_bullet.clone() else { continue };

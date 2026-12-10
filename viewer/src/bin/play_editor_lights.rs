@@ -4,7 +4,7 @@
 //! pictures and the markers are the demo's; how a light lights is the game's lamps' (viewer/docs
 //! levels/point-lights.md).
 //!
-//!  - **The tool** (`KEY`, I; play_editor.rs `TOOLS`, last on the toolbar; edit mode's only, as the
+//!  - **The tool** (`KEY`, I; play_editor.rs `TOOLS`, the toolbar's last tool; edit mode's only, as the
 //!    selection and the ground are: in play I is the objectives screen's and the Squad Command menu's).
 //!    Its list: the levels' lamp colours (`PALETTE`: the most placed colours of the levels' point lamps,
 //!    each with the range most of its lamps have) and, on a level, that level's own lamps by their colour

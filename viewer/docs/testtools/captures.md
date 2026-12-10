@@ -216,7 +216,7 @@ tutorial, up to half a level on sdm_e34), which hid small regressions and made e
   tool labels both "entity ids" and leaves them out of its exit status; any other is a difference
   to chase, and `BF_STATE_DUMP=<group>` lists that group's entities. It reads only the first line of
   each `t`: `BF_STATE_ALL=1` prints one for every frame, and the frames where the simulation is held
-  (the LOADING cover, a menu, `BF_CAPTURE_FREEZE`) share a `t`, so for a frozen stretch compare the
+  (the LOADING cover, a menu, `BF_CAPTURE_FREEZE`, the map editor's freeze: #192, [editor.md](../editor.md)) share a `t`, so for a frozen stretch compare the
   pictures with `frames`, not the lines. The flags (`--list`, `--save <dir>`, `-v`) may come anywhere
   among the arguments. A field that stays the same while the pictures differ points at the drawing:
   freeze the simulation (`BF_CAPTURE_FREEZE`) and compare the frozen frames among themselves.
