@@ -408,8 +408,10 @@ fn prepare_bodies(mut commands: Commands, time: Res<Time>, player: Res<Player>, 
 fn fade_bodies(mut commands: Commands, player: Res<Player>, squad: Res<Squad>, children: Query<&Children>, parents: Query<&ChildOf>,
                parts: Query<&MeshMaterial3d<StandardMaterial>, (Without<WarmCopy>, Without<DepthCopy>, Without<first_person::ShadowCopy>)>,
                mut copies: Query<(&DepthCopy, &mut Visibility)>, mut materials: ResMut<Assets<StandardMaterial>>,
-               mut images: ResMut<Assets<Image>>, mut faded: ResMut<Faded>) {
+               mut images: ResMut<Assets<Image>>, mut faded: ResMut<Faded>, cutscenes: Res<script::Cutscenes>) {
     let log = std::env::var("BF_SKILL_LOG").is_ok();
+    // (a cutscene's camera is the picture: no follow camera, so no body fades by it, `camera::body_alpha`)
+    let follow_view = !cutscenes.camera_shown(player.sim_time);
     let Faded { own, made, foreign, textures, prepared, .. } = &mut *faded;
     // which bodies' depth copies are drawn this frame, and which are partly or wholly gone
     let mut depth_on: Vec<Entity> = prepared.iter().filter(|(_, &left)| left > 0.0).map(|(&root, _)| root).collect();
@@ -445,7 +447,7 @@ fn fade_bodies(mut commands: Commands, player: Res<Player>, squad: Res<Squad>, c
         // her skin's controller x the follow camera's (FUN_00116480 draws at the spawn fade x the
         // camera's alpha, and each controller multiplies its own in, 0x213120; the guns she holds
         // and carries too, 0x212d60: todo/126 answers.md Q6)
-        let shown = skills::opacity(u) * camera::body_alpha(u, &player);
+        let shown = skills::opacity(u) * camera::body_alpha(u, &player, follow_view);
         if shown >= 1.0 {
             let back: Vec<AssetId<StandardMaterial>> = made.iter().filter(|(_, k)| k.root == l.root).map(|(id, _)| *id).collect();
             for id in &back {
