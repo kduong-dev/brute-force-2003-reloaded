@@ -1290,11 +1290,13 @@ each sound it plays with its distance from the listener). `BF_MUTE` skips the vo
 
 **The game has no horn: everything here is the demo's own, a stand-in from the game's own libraries.** The product owner chose the sound,
 the buttons and the behaviour (2026-12-10, below); the analyst's survey of the data is `todo/645-hummer-horn/leads.md`. Nobody has
-listened: the recipe is in [sounds-and-test-hooks.md](sounds-and-test-hooks.md), "The hummer's sounds".
+listened: the recipe is in [sounds-and-test-hooks.md](sounds-and-test-hooks.md), "The hummer's horn (#645)".
 
-`src/bin/play_vehicle_horn.rs` is the whole of it (`plugin`: the system `sound`, in the ride's schedule `VehicleUpdate` after the view's
-`place_view`, as #639's `hum`, so no other schedule's order moves: `BF_SCHEDULE_DUMP` gains the one line `VehicleUpdate 9
-bf_play::vehicle_horn::sound`). It reaches the rest through three lines of `play.rs` (the module, the plugin, and
+`src/bin/play_vehicle_horn.rs` is the whole of it. Its `plugin` adds two systems: `sound`, in the ride's schedule `VehicleUpdate` after the
+view's `place_view` (as #639's `hum`, so no other schedule's order moves), and `leave_map`, on `OnExit(Playing)`. On 5b20d0c `BF_SCHEDULE_DUMP`
+gained the one line `SCHED VehicleUpdate 9 bf_play::vehicle_horn::sound`; the index is that build's, since other tickets add systems to
+`VehicleUpdate`, and the dump (`play_determinism.rs` `schedule_dump`) skips a schedule that hasn't been initialized by its first frame, so
+`OnExit(Playing)`'s `leave_map` is not in it. The module reaches the rest through three lines of `play.rs` (the module, the plugin, and
 `vehicle_horn::borrow(game)` after `vehicle_sound::borrow(game)` in `load_map`) and reuses `Game::load_sounds_from` (#639) and the sound
 classes (#508). It relies on no default.xbe function, so it adds no code-map row.
 
@@ -1357,7 +1359,9 @@ classes (#508). It relies on no default.xbe function, so it adds no code-map row
   * **Under another menu that holds the clock** (the Squad Command menu once it is open, the objectives menu, a tutorial panel, the item
     list: `frame_dt` is 0, no button is read and the sinks play on) a toot **stops**, its fade run on the real step (`Clock::Held`;
     play_pause_menu.rs `real_dt`): a hold would otherwise sound for as long as the menu is up. The first version of this module returned at
-    `frame_dt` 0 and kept sounding there (found by the Squad Command menu run below).
+    `frame_dt` 0 and kept sounding there (found by the Squad Command menu run below). **`BF_CAPTURE_FREEZE`'s hold on the clock counts as one
+    of these menus** (a test tool, play.rs `PAUSE_FREEZE`: the clock stands and the capture's step runs): a toot sounding as a freeze begins
+    stops, "a menu holds the game's clock" in the log.
   * Leaving the map (a level's end, a restart, a quit) starts the state over (`leave_map`, on `OnExit(Playing)`, not a call from `end_play`, so
     no shared signature moves) and the voice goes with the map's other entities (`end_play` despawns all that the map made).
 
@@ -1403,6 +1407,8 @@ BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0` (the hummer is entered at 1.00; sdm
   stands until the menu's fade-out ends and the hook's button, held to 6.00, makes no toot after it (held from before); the tap at 7.00 sounds.
   With the Move To cursor up and the clock running (`BF_TEST_COMMAND="2.5:flint:0.4;3.5:move"`, taps at 3.0, 4.0, 5.0 and 6.0) every press logs
   "the Squad Command menu is up: nothing". Before the fix the first of these kept sounding to 6.00, rounds and all.
+* **A capture's freeze** (the garage recipe, `BF_CAPTURE_FREEZE=45 BF_TEST_HORN="2.0,5.0"`, 75 frames): the freeze begins at 3.07 and the toot sounding stops that frame
+  ("stops (the hummer's horn, a menu holds the game's clock, 1.07 s after its press; fading out over 0.05 s)"), its fade run on the capture's step.
 * **The pause menu** (the garage recipe, `BF_TEST_PAUSE="esc@3.0;esc@5.0" BF_TEST_HORN="2.0,3.0"`, 150 frames): the game's clock is held
   from 3.13 to 5.13 and the toot's rounds go on by it, round 2 at 3.07 and round 3 at 4.13 (2.0 + 2 x 1.062), let go at 5.00: the 2 s of pause cost
   none of the toot. With **real sinks** (not muted, a settings file with `master = 0.0` so nothing is heard: `BF_SETTINGS=<file>`), the same run logs "the game's clock held, **5 voices paused**"
@@ -1427,7 +1433,8 @@ BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0` (the hummer is entered at 1.00; sdm
   lines) and no decode warning is logged, so the borrowed wave plays; it is the only run that made a sound, and nobody listened to it.
 * **No change to anything else**, `capture_diff.py` on the drive recipe above (sdm_e10, 180 frames): main's 5b20d0c against this build without the horn hook, **180 pictures, 0 differ, and every
   state line (203) the same**; this build with the hook against without, **0 differ, every state line the same** (a toot changes no picture); two runs with the hook, 0 differ and the horn's log lines
-  identical. `BF_SCHEDULE_DUMP=1` on sdm_e34, main's against this build (sorted): the one added line, `SCHED VehicleUpdate 9 bf_play::vehicle_horn::sound`.
+  identical. `BF_SCHEDULE_DUMP=1` on sdm_e34, main's 5b20d0c against this build (sorted): the one added line, `SCHED VehicleUpdate 9 bf_play::vehicle_horn::sound` (the
+  index is that build's; `leave_map` on `OnExit(Playing)` isn't in the dump, which skips a schedule that hasn't been initialized).
 * **Tests and build**: `cargo build --bins` with no warnings; `cargo test`: the library 170 tests (168 passed, 2 ignored: not this ticket's), `bf_play` 1067 (1066 passed, 1 ignored), none failed. The 13 this
   ticket added are in `play_vehicle_horn.rs`: the id is `alarm_1`'s hash, the hook's entries, its hold, the button, a tap's toot, a hold, a press again, a button held from before, the rounds, the fade, the clocks,
   the distance gain, and the real archives'.

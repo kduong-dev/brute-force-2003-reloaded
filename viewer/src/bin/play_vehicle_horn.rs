@@ -35,9 +35,10 @@
 //!    it stopped. **Under another menu that has the game's clock** (the Squad Command menu once it is open, the objectives menu, a tutorial
 //!    panel, the item list: `frame_dt` is 0, no button is read and the sinks play on) a toot stops, its fade run on the real step
 //!    (`Clock::Held`), as a hold would otherwise sound for as long as the menu is up; a button held through it makes no toot until it is let
-//!    go and pressed again. A toot sounding as one of these begins, or as the ride ends (A, a hand-over, the hummer's wreck, the body's
-//!    death, the level's end), fades out over `FADE_OUT`. `BF_MUTE` makes no voice and keeps the log. Leaving the map starts the state over
-//!    (`leave_map`, on `OnExit(Playing)`) and despawns the voice with the map's other entities (play.rs `end_play`).
+//!    go and pressed again. `BF_CAPTURE_FREEZE`'s hold on the clock (a test tool) counts as one of these menus: the toot stops. A toot
+//!    sounding as one of these begins, or as the ride ends (A, a hand-over, the hummer's wreck, the body's death, the level's end), fades out
+//!    over `FADE_OUT`. `BF_MUTE` makes no voice and keeps the log. Leaving the map starts the state over (`leave_map`, on `OnExit(Playing)`)
+//!    and despawns the voice with the map's other entities (play.rs `end_play`).
 //!
 //! **Not done** (out of scope): enemies hearing the horn. The game's hummer posts no noise to the AI (the hearing rule FUN_0004d230 has three
 //! callers: a footstep, a gun's round, a grenade); a horn would be EVT_SOUND_ENEMY_NOISE (49), which six personalities answer with
@@ -68,10 +69,11 @@ const HORN_DONORS: [&str; 3] = ["sdm_e34", "m08_b", "e16"];
 /// The language of the streamed banks (`load_map`'s).
 const LANG: &str = "en";
 
-/// The shortest a press plays (s): **invented**, the PO's "a tap shorter than the toot should still play a whole toot or a clean partial". The
-/// wave is steady for its first 0.55 s (the 50 ms rms levels run -16.6 to -14.7 dBFS), so a cut anywhere in it followed by the fade is clean;
-/// 0.3 s is the analyst's "short press" preview (leads.md: two taps of 0.30 s with a 40 ms fade), about what a tapped car horn gives. A human tap on
-/// a pad is 0.08 to 0.15 s, which alone would be a blip.
+/// The shortest a press plays (s): **invented**. The PO chose "tap toots, hold repeats"; that a tap plays at least this long, and the 0.3 s, are the
+/// developer's reading of that choice, not the PO's words. The wave is steady for its first 0.55 s (the 50 ms rms levels run -16.6 to -14.7 dBFS), so
+/// a cut anywhere in it followed by the fade is clean; 0.3 s is the analyst's "short press" preview (leads.md: two taps of 0.30 s with a 40 ms fade),
+/// about what a tapped car horn gives. A human tap on a pad is 0.08 to 0.15 s, which alone would be a blip, so a press is kept up to this long and
+/// the fade comes after.
 const MIN_TOOT: f32 = 0.3;
 /// The fade-out of a toot as it ends (s): **invented**, the leads' 0.05, "to avoid a click" at a cut in the wave's steady part; three
 /// volume steps at 60 frames a second (the sink's volume is set a frame at a time).
@@ -283,7 +285,8 @@ enum Clock {
     Stands,
     /// another menu has the game's clock (the Squad Command menu, the objectives menu, a tutorial panel, the item list: play.rs `PAUSED`) and
     /// real time runs. No button is read there and the sinks play on, so a toot sounding is stopped and its fade runs on the real step: a hold
-    /// would otherwise sound for as long as the menu is up
+    /// would otherwise sound for as long as the menu is up. `BF_CAPTURE_FREEZE`'s hold on the clock (play.rs `PAUSE_FREEZE`, a test tool) counts
+    /// as a menu here: a toot sounding as a capture's freeze begins is stopped, "a menu holds the game's clock" in the log
     Held,
 }
 

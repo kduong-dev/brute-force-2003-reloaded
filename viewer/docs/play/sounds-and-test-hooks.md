@@ -159,8 +159,9 @@ product owner's choice:
 * **A tap toots, a hold repeats**: a press starts a looping voice, letting go fades it out in 0.05 s. A tap is one toot, never shorter than
   0.3 s (`MIN_TOOT`); a hold repeats the wave every 1.062 s, "BAAP ... BAAP ...". **Buttons**: the pad's left-stick click (L3) and the keyboard's H, only
   aboard (neither does anything else there). A Sound Effects slider and Master apply (class sfx); it is heard at full (the ride's eye is
-  inside the entry's 15 m); `BF_MUTE` plays none. It stops when you get out, the hummer is wrecked, a cutscene, the map editor or a menu takes the game, or
-  the level ends; under the pause menu it is paused with every voice; in a cutscene, in the editor, in the Squad Command menu and after a death it doesn't sound.
+  inside the entry's 15 m); `BF_MUTE` plays none. It stops when you get out, the hummer is wrecked, a cutscene or the map editor takes the game, the Squad Command menu, the objectives menu, a panel or the item list
+  opens (the menus that hold the game's clock; so does a `BF_CAPTURE_FREEZE`), or the level ends; **the pause menu doesn't stop it, it pauses it with every voice and it goes on when the game does**;
+  in a cutscene, in the editor, in the Squad Command menu and after a death it doesn't sound.
 * **Test hook** (the tester's and the PO's): `BF_TEST_HORN=<s>[,<hold s>][;...]` holds the button from the character's clock `s` for `hold` s (0.1 s by default).
 * **For the product owner to listen to** (agents run muted; this is yours, without `BF_MUTE`, with `BF_SETTINGS=none` so the settings file stays alone):
   ```sh
