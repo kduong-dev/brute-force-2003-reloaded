@@ -325,6 +325,25 @@ impl Scenery {
         damage(self, game, b, amount, damage_type, Push { at, dir: Vec3::ZERO }, None, now);
     }
 
+    /// The breakable objects a moving thing can break by running into them (#557, play_vehicle_impacts.rs): the intact
+    /// ones whose type has a debris list (what the game breaks, `Breakable::breaks`; one that only dies and stays, a
+    /// door say, isn't set off by a bump), but not a turret (`Breakable::at_once`: its own take-over, AI and wreck are
+    /// another ticket's). What each stands for: its number, its type, where it stands and the box of its model if it
+    /// has no collision in the arena (`LateBreakable`: then the box is all there is of it).
+    pub(super) fn rammable(&self) -> impl Iterator<Item = Rammable> + '_ {
+        self.list.iter().enumerate().filter(|(_, b)| matches!(b.state, State::Intact) && b.breaks && !b.at_once)
+            .map(|(index, b)| Rammable { index, kind: b.kind, place: b.place, bounds: b.bounds })
+    }
+
+    /// Damage `amount` of `damage_type` to breakable `b` from something that ran into it (#557): as a shot's, a blast's or
+    /// the hook's hit goes through `damage` (its type's factor, its hit points, its death and break, its killer `by`), with
+    /// the push its debris flies by: the place it was struck, `at`, and the way the thing was going, `dir`. A hit that
+    /// doesn't kill it leaves it standing, as a shot does.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn ram(&mut self, game: &Game, b: usize, amount: f32, damage_type: i64, at: Vec3, dir: Vec3, by: Option<Who>, now: f32) {
+        damage(self, game, b, amount, damage_type, Push { at, dir }, by, now);
+    }
+
     /// A damage area at work this frame (play_effects.rs `area_damage`, #373), for what the
     /// scenery holds: its reach is noted for the Sentries that are down (`set_off_mines`), and
     /// every intact breakable object but `source` (the one the effect came from) within
@@ -353,6 +372,17 @@ impl Scenery {
             damage(self, game, i, value, kind, push, by, now);
         }
     }
+}
+
+/// A breakable object as something that runs into it sees it (`Scenery::rammable`): its number in the list (the arena's
+/// breakable number), its type (`Breakable::kind`), its placement and, for one put down without collision
+/// (`LateBreakable`), the box of its model in its own frame.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Rammable {
+    pub index: usize,
+    pub kind: u32,
+    pub place: Transform,
+    pub bounds: Option<(Vec3, Vec3)>,
 }
 
 /// What the damage areas at work in a frame do to the breakable objects (`Scenery::area_at_work`

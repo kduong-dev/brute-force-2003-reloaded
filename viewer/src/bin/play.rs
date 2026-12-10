@@ -1421,6 +1421,8 @@ fn main() {
         .add_plugins(moving::plugin)
         // (a hummer's death and its wreck, #559: in the ride's schedule too)
         .add_plugins(vehicle_wreck::plugin)
+        // (what a driven hummer runs into and what hurts it, #557: in the ride's schedule too, around the drive)
+        .add_plugins(vehicle_impacts::plugin)
         .init_resource::<UsePanel>()
         .init_resource::<AiHits>()
         .init_resource::<GameRandom>()
@@ -1736,6 +1738,8 @@ mod vehicle_horn;
 mod moving;
 #[path = "play_vehicle_wreck.rs"]
 mod vehicle_wreck;
+#[path = "play_vehicle_impacts.rs"]
+mod vehicle_impacts;
 use bf_viewer::arena as world;
 
 /// The map's level (drawn at startup), if playing on one.

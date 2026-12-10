@@ -51,6 +51,10 @@
       reach takes it, flat: the blast's entry for an object is its own centre (FUN_00224a90),
       so it's half the roll anywhere inside the radius for the Therm Sweeper (Damage
       h_011cb154 false), the whole roll when true (`ObjectBlast::flat`).
+    * A driven hummer's ram (#557, the demo's own: nothing in the game moves into an object): from 3 m/s of closing
+      speed it deals the object 10 + 15 for each m/s past 3 of NORMAL at once (`Scenery::ram`, by the player when
+      the player drives), before the hummer's own move; an object that dies breaks then, its debris and blast as for
+      a shot ([play/vehicles.md](play/vehicles.md#vehicles-5-impacts-557)).
     * **Who did it** (#492). A damage record names its attacker (+0x14) and the attacker's
       player slot (+0x1c), which the weapon code fills from the hit (FUN_0022c4d0, 0x22c7bb-0x22c7d0):
       an instant shot's the holder's character (FUN_00230040, 0x2300fa-0x2301ba), a bolt's or a
