@@ -109,7 +109,9 @@
 //!    member isn't on the map in edit mode (play_editor.rs `bench`), so the squad tool gives a slot its gun.
 //!  - **What can't be edited yet** (`Things::locked`): a level object that has broken; it's selected
 //!    and looked at, and an edit says why it does nothing. A dead NPC is deleted and copied (as a live
-//!    one) but not moved. The tools' liquid pools and lights (#186, #189) don't exist yet.
+//!    one) but not moved. A placed light (#189, play_editor_lights.rs) is picked by its bulb and edited
+//!    as a placed breakable is (`Class::Hung`); a paste past the lights a map takes is refused. The
+//!    ground tool's pools (#186) are its own, not the selection's.
 //!
 //! Test hooks (play_testtools.rs `read_hooks`, timed on the controlled character's clock; edit mode
 //! only, each as its key or button does): BF_EDITOR_EDIT=<s>,<edit>[,<values>][;...] (`Op::read`):
@@ -453,13 +455,13 @@ enum Class {
 }
 
 /// How placed thing `thing` keeps to the ground (`Class`): an NPC; a pickup, a gun or a grenade
-/// loose; a breakable hung; a piece of scenery, a turret or a stand solid. A copy's too (Ctrl+D seats
-/// one so).
+/// loose; a breakable or a light (#189) hung; a piece of scenery, a turret or a stand solid. A copy's
+/// too (Ctrl+D seats one so).
 fn class_of(thing: &Thing) -> Class {
     match thing {
         Thing::Npc { .. } => Class::Npc,
         Thing::Object { kind: Kind::Pickup(_) | Kind::Weapon(_) | Kind::Grenade(_), .. } => Class::Loose,
-        Thing::Object { kind: Kind::Breakable(_), .. } => Class::Hung,
+        Thing::Object { kind: Kind::Breakable(_), .. } | Thing::Light(_) => Class::Hung,
         _ => Class::Solid,
     }
 }
@@ -1615,14 +1617,15 @@ fn level_category(game: &Game, p: &Placed) -> &'static str {
 }
 
 /// A thing's name for the panel, the messages and the logs: a placed object's label, a piece's level
-/// and type, an NPC's number and type; a level object's type in words (`level_label`), its number
-/// and its name.
+/// and type, an NPC's number and type, a light's colour and range (#189); a level object's type in
+/// words (`level_label`), its number and its name.
 fn name_of(key: Key, things: &Things, game: &Game, catalogue: &Catalogue) -> String {
     match key {
         Key::Placed(id) => match things.listing(id).map(|p| &p.thing) {
             Some(Thing::Object { label, .. }) => label.clone(),
             Some(Thing::Scenery { zone, kind, .. }) => format!("{zone} h_{kind:08x}"),
             Some(Thing::Npc { id: n, kind, .. }) => format!("NPC {n} ({})", game.type_label(*kind)),
+            Some(Thing::Light(l)) => super::editor_lights::name(l),
             None => format!("placed {id}"),
         },
         Key::Level(i) => match things.level(i) {
@@ -1633,12 +1636,13 @@ fn name_of(key: Key, things: &Things, game: &Game, catalogue: &Catalogue) -> Str
 }
 
 /// A placed thing's row picture: an object's (the object tool's entry's thumbnail), a piece's (the
-/// scenery tool's row's), an NPC type's.
+/// scenery tool's row's), an NPC type's, a light's colour's (#189).
 fn placed_thumb(thing: &Thing, catalogue: &Catalogue, pieces: &super::testscenery::Lists) -> super::thumbs::Thumb {
     match thing {
         Thing::Object { kind, .. } => super::testtools::placed_object_thumb(catalogue, *kind),
         Thing::Scenery { zone, archetype, .. } => super::testscenery::piece_thumb(pieces, zone, *archetype),
         Thing::Npc { kind, .. } => super::thumbs::Thumb::Character(*kind),
+        Thing::Light(l) => super::editor_lights::thumb_of(l),
     }
 }
 
@@ -1876,7 +1880,7 @@ fn keys_ops(sel: &mut Selection, input: &Inputs, tools: &Tools, gun_list: bool) 
             sel.queue.push_back(op);
         }
     };
-    if ctrl && matches!(tools.panel, Panel::None | Panel::Select | Panel::Ground) {
+    if ctrl && matches!(tools.panel, Panel::None | Panel::Select | Panel::Ground | Panel::Lights) {
         add(KeyCode::KeyZ, if shift { Op::Redo(1) } else { Op::Undo(1) });
         add(KeyCode::KeyY, Op::Redo(1));
     }
@@ -2085,10 +2089,9 @@ fn apply(op: Op, sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
                 return;
             };
             let what = super::editor::describe(&clip.thing);
-            if paste(sel, things, cx.tools, &clip, ground + Vec3::Y * clip.height) {
-                cx.say(format!("Pasted {what}"));
-            } else {
-                cx.say(super::editor::no_number("paste", &what));
+            match paste(sel, things, cx.tools, &clip, ground + Vec3::Y * clip.height, "paste", &what) {
+                Ok(()) => cx.say(format!("Pasted {what}")),
+                Err(why) => cx.say(why),
             }
         }
         Op::Look => {}
@@ -2216,10 +2219,9 @@ fn edit(op: Op, k: Key, sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
             if !clip.air {
                 at.y = ground_of(class_of(&clip.thing), &[], at.x, at.z, at.y);
             }
-            if paste(sel, things, cx.tools, &clip, at) {
-                cx.say(format!("Duplicated {name}"));
-            } else {
-                cx.say(super::editor::no_number("duplicate", &name));
+            match paste(sel, things, cx.tools, &clip, at, "duplicate", &name) {
+                Ok(()) => cx.say(format!("Duplicated {name}")),
+                Err(why) => cx.say(why),
             }
         }
         Op::Delete => match things.delete(k) {
@@ -2277,18 +2279,22 @@ fn edit(op: Op, k: Key, sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
 /// A copy of `clip` made at `at` (its listing's place: an object's lowest point, a piece's origin, an
 /// NPC's feet) by its tool (`Asks`), under a number of its own, and selected once it's there; a step.
 /// Not with no number left for it (`Placements::reserve` gives none; for an NPC, no NPC number, which
-/// its tool takes: `Tools::npcs_full`): false then, and no step, and the caller says so (play_editor.rs
-/// `no_number`, #188's review).
-fn paste(sel: &mut Selection, things: &mut Things, tools: &Tools, clip: &Clip, at: Vec3) -> bool {
+/// its tool takes: `Tools::npcs_full`), nor a light past the most a map takes (#189,
+/// play_editor_lights.rs `refusal`): no step then, and why (play_editor.rs `no_number`, #188's review,
+/// for `verb` and `what`), which the caller says.
+fn paste(sel: &mut Selection, things: &mut Things, tools: &Tools, clip: &Clip, at: Vec3, verb: &str, what: &str) -> Result<(), String> {
     if matches!(clip.thing, Thing::Npc { .. }) && tools.npcs_full() {
-        return false;
+        return Err(super::editor::no_number(verb, what));
     }
-    let Some(id) = things.placements.reserve() else { return false };
+    if let Some(why) = super::editor_lights::refusal(&clip.thing, &things.placements, verb) {
+        return Err(why);
+    }
+    let Some(id) = things.placements.reserve() else { return Err(super::editor::no_number(verb, what)) };
     things.remake(id, &clip.thing, at, clip.yaw, clip.air, false);
     sel.expected.insert(id);
     sel.history.push(Step::Add { key: Key::Placed(id), record: None });
     sel.select_made = Some(id);
-    true
+    Ok(())
 }
 
 /// What an undo or a redo did: the step's word, or why it couldn't be done (it's passed over); and

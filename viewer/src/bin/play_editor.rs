@@ -32,8 +32,9 @@
 //!    first-person view's (play_first_person.rs, #268), the scenery tool's key there `\` (`SCENERY_PLAY_KEY`).
 //!    V (edit mode's only) is the selection's (play_editor_select.rs, #187: click a thing to move,
 //!    turn, copy or delete it, undo and redo), B (edit mode's only, the flat test map's) the ground's
-//!    (play_editor_ground.rs, #194: sculpt the ground). A later tool (#186 liquids, #189 lights,
-//!    #195) adds an entry and its `Panel`, or a mode of the ground's.
+//!    (play_editor_ground.rs, #194: sculpt the ground), I (edit mode's only) the lights'
+//!    (play_editor_lights.rs, #189: place point lights). A later tool adds an entry and its `Panel`,
+//!    or a mode of the ground's (#186's pools and #195's paint are).
 //!  - **The placed things** (`Placements`, the one list that owns them): what the tools have put
 //!    on the map, each with its number, what it is (enough to make it again: #188's file, #187's
 //!    undo), where it was put and turned, and its root in the world (`PlacedId` on it) or, for an
@@ -194,11 +195,13 @@ pub(super) struct Tool {
 /// their places; its key V (the selection tool's in the common paint and layout programs, the demo's
 /// choice) is edit mode's only: in play V is the skill's and the Squad Command menu's. The ground (#194,
 /// play_editor_ground.rs) is last, its key B edit mode's only too (in play the medkit's); one entry for
-/// the ground's sculpting, painting (#195) and pools (#186), the toolbar having room for one more at a
-/// 640 px window (play_editor_screen.rs `layout` narrows the entries' padding; its test
+/// the ground's sculpting, painting (#195) and pools (#186). The lights (#189, play_editor_lights.rs)
+/// come after it, their key I edit mode's only too (in play the objectives screen's and the Squad
+/// Command menu's), the toolbar having room for them at a 640 px window (play_editor_screen.rs
+/// `layout` narrows the entries' padding, to 3 px a side at 640; its test
 /// `the_invincible_button_gives_way_on_a_narrow_bar`). Its tip is kept to the toolbar's middle at
-/// 1280 x 720 (392 px with it).
-pub(super) const TOOLS: [Tool; 10] = [
+/// 1280 x 720 (333 px with it).
+pub(super) const TOOLS: [Tool; 11] = [
     Tool { key: KeyCode::KeyP, key_name: "P", panel: Panel::Scenery, name: "scenery", about: "any level's buildings and static scenery" },
     Tool { key: KeyCode::KeyO, key_name: "O", panel: Panel::Objects, name: "objects", about: "pickups, weapons, grenades, breakables" },
     Tool { key: KeyCode::KeyN, key_name: "N", panel: Panel::Npcs, name: "NPCs", about: "any character type, friend or enemy" },
@@ -211,6 +214,8 @@ pub(super) const TOOLS: [Tool; 10] = [
            about: "click a thing to move, turn, copy or delete it; undo and redo" },
     Tool { key: super::editor_ground::KEY, key_name: "B", panel: Panel::Ground, name: "ground",
            about: "sculpt the test map's ground: hills, pits and slopes" },
+    Tool { key: super::editor_lights::KEY, key_name: "I", panel: Panel::Lights, name: "lights",
+           about: "place point lights: colour, intensity, range" },
 ];
 
 /// A switch between the modes, asked for (F5, a hook) and done as the state changes (`to_edit`,
@@ -285,6 +290,8 @@ pub(super) enum Thing {
     /// tool's gun, the selection's weapon option or BF_TEST_NPC_WEAPON; None: its own), so an NPC
     /// made again by an undo or a paste holds it
     Npc { id: u32, kind: u32, team: u8, fight: bool, follow: bool, frozen: bool, placement: Option<u32>, weapon: Option<u32> },
+    /// a point light (play_editor_lights.rs, #189): its colour, intensity and range
+    Light(super::editor_lights::Lamp),
 }
 
 /// Where a placed thing is now (`track`): on the map; dead (an NPC's body); or gone (taken,
@@ -440,8 +447,9 @@ impl Placements {
         self.list.retain(|p| !matches!(p.thing, Thing::Npc { id, .. } if id == npc));
     }
 
-    /// "4 placed: 2 scenery, 1 object, 1 NPC (1 gone, 1 dead)": the logs', and the editor's screen's
-    /// toolbar's (play_editor_screen.rs), always in sight in edit mode.
+    /// "4 placed: 2 scenery, 1 object, 1 NPC (1 gone, 1 dead)", and ", 2 lights" with lights placed
+    /// (#189): the logs', and the editor's screen's toolbar's (play_editor_screen.rs), always in sight
+    /// in edit mode.
     pub(super) fn summary(&self) -> String {
         let n = |f: &dyn Fn(&Placement) -> bool| self.list.iter().filter(|p| f(p)).count();
         let scenery = n(&|p| matches!(p.thing, Thing::Scenery { .. }));
@@ -449,7 +457,11 @@ impl Placements {
         let npcs = n(&|p| matches!(p.thing, Thing::Npc { .. }));
         let (gone, dead) = (n(&|p| p.now == Now::Gone), n(&|p| p.now == Now::Dead));
         let plural = |k: usize, one: &str, many: &str| format!("{k} {}", if k == 1 { one } else { many });
+        let lights = n(&|p| matches!(p.thing, Thing::Light(_)));
         let mut s = format!("{} placed: {} scenery, {}, {}", self.list.len(), scenery, plural(objects, "object", "objects"), plural(npcs, "NPC", "NPCs"));
+        if lights > 0 {
+            s += &format!(", {}", plural(lights, "light", "lights"));
+        }
         if gone + dead > 0 {
             s += &format!(" ({gone} gone, {dead} dead)");
         }
@@ -469,6 +481,7 @@ pub(super) fn describe(thing: &Thing) -> String {
             let gun = weapon.map_or(String::new(), |w| format!(", gun h_{w:08x}"));
             format!("NPC {id} (type h_{kind:08x}, team {team}, {how}{follows}{from}{gun})")
         }
+        Thing::Light(l) => format!("light {}", l.words()),
     }
 }
 
@@ -531,8 +544,8 @@ pub(super) const SCENERY_PLAY_KEY: KeyCode = KeyCode::Backslash;
 
 /// The registry's keys (`TOOLS`): each opens its tool's menu, or closes it if it's the one open
 /// (before the tools read their menus' keys). The scenery tool's is `SCENERY_PLAY_KEY` in play; the
-/// selection's and the ground's act in edit mode only (#187, #194: they work at the mouse pointer, and
-/// V is the skill's in play, B the medkit's). In edit mode none acts with Ctrl held: Ctrl+V and Ctrl+Y are the selection's paste and redo
+/// selection's, the ground's and the lights' act in edit mode only (#187, #194, #189: they work at the
+/// mouse pointer, and V is the skill's in play, B the medkit's, I the objectives screen's). In edit mode none acts with Ctrl held: Ctrl+V and Ctrl+Y are the selection's paste and redo
 /// (play_editor_select.rs `CHORD_KEYS`).
 pub(super) fn open_tools(keys: Res<ButtonInput<KeyCode>>, mut tools: ResMut<Tools>, mode: Res<State<EditorMode>>) {
     let play = *mode.get() == EditorMode::Play;
@@ -540,7 +553,7 @@ pub(super) fn open_tools(keys: Res<ButtonInput<KeyCode>>, mut tools: ResMut<Tool
         return;
     }
     for t in &TOOLS {
-        if matches!(t.panel, Panel::Select | Panel::Ground) && play {
+        if matches!(t.panel, Panel::Select | Panel::Ground | Panel::Lights) && play {
             continue;
         }
         let key = if t.panel == Panel::Scenery && play { SCENERY_PLAY_KEY } else { t.key };

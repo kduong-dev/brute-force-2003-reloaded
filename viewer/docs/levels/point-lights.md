@@ -43,7 +43,11 @@
     any, is unknown (#181), and the effect lights lighting it (a muzzle flash, a blast) are
     missing here: the ground is unlit. Ammo Depot has 24, Cavern of Fire 22, Bulgar's squad map
     2, campaign maps up to 184 (m07_a). `BF_NO_LAMPS=1` leaves them out (to compare);
-    `BF_LIGHT_LOG=1` lists them and each start point's nearest.
+    `BF_LIGHT_LOG=1` lists them and each start point's nearest. The map editor's lights (#189,
+    [editor.md](../editor.md) "Lights") are lamps by this rule too, lighting both pairs (bevy's point
+    lights through src/lighting.wgsl: on a level's objects the same light as a level lamp of their values,
+    on a character per pixel); `BF_EDITOR_LIGHT=<s>,lamps,<x>,<z>,<radius>` places copies of a level's
+    lamps to compare them with.
   * **The arithmetic.** The console works each lamp's term out in the stored (gamma) values and
     adds it to the picture in them: pixel = base + texture x colour x share. The demo works in
     linear light (a texture and a colour decoded, multiplied, added to the lit base, encoded:

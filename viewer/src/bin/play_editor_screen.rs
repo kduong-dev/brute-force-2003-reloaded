@@ -239,13 +239,14 @@ impl ToolLists {
     }
 
     /// The requests no tool took this frame dropped, at the end of the screen's frame (`screen_view`; a
-    /// tool that couldn't take them): all but the selection's (#187) and the ground's (#194), which take
-    /// their own later in the frame, after `Update` (play_editor_select.rs `SelectUpdate`, `panel_ops`;
-    /// play_editor_ground.rs `GroundUpdate`). Dropped here too, the selection's row clicks and button
-    /// presses never reached it (#187's tester).
+    /// tool that couldn't take them): all but the selection's (#187), the ground's (#194) and the
+    /// lights' (#189), which take their own later in the frame, after `Update` (play_editor_select.rs
+    /// `SelectUpdate`, `panel_ops`; play_editor_ground.rs `GroundUpdate`; play_editor_lights.rs
+    /// `LightsUpdate`). Dropped here too, the selection's row clicks and button presses never reached it
+    /// (#187's tester).
     pub(super) fn drop_untaken(&mut self) {
         for (panel, list) in self.0.iter_mut() {
-            if !matches!(panel, Panel::Select | Panel::Ground) {
+            if !matches!(panel, Panel::Select | Panel::Ground | Panel::Lights) {
                 (list.want, list.press) = (None, None);
             }
         }
@@ -267,9 +268,9 @@ const PAD: f32 = 8.0;
 const TOOLBAR_H: f32 = 30.0;
 const ENTRY_PAD: f32 = 10.0;
 /// The least room each side of an entry's word (px), where the window is too narrow for ENTRY_PAD
-/// (the 640 px minimum with the registry's ten tools, #194's ground the tenth: 5 px; with nine, 7; the
-/// demo's).
-const MIN_ENTRY_PAD: f32 = 4.0;
+/// (the 640 px minimum with the registry's eleven tools, #189's lights the eleventh: 3 px; with ten, 5;
+/// with nine, 7; the demo's: 4 until #189, whose entry made the bar at 640 px 16 px too wide at 4).
+const MIN_ENTRY_PAD: f32 = 3.0;
 /// The room the toolbar's middle keeps (px) before the Invincible button is left off the bar (#618):
 /// the placed-things summary "0 placed: 0 scenery, 0 objects, 0 NPCs" is 250 px in BODY12, and the
 /// tip of an entry wants about as much (the demo's).
@@ -561,8 +562,8 @@ fn button_cells(wide: &[bool]) -> (Vec<(usize, usize, usize)>, usize) {
 
 /// The screen's layout (see Layout). The tools' entries go left to right from the margin, each its
 /// word in BODY12 and `pad` a side (ENTRY_PAD, less where the bar without Invincible wouldn't fit the
-/// window: down to MIN_ENTRY_PAD, so the 640 px minimum shows every tool with the registry's ten,
-/// #194's ground included); Invincible, Play and Help end at the right margin. Invincible
+/// window: down to MIN_ENTRY_PAD, so the 640 px minimum shows every tool with the registry's eleven,
+/// #189's lights included); Invincible, Play and Help end at the right margin. Invincible
 /// is left off (a zero-width box at Play's left edge, which nothing hits or draws) when the middle
 /// would be under `MIDDLE_MIN` with it: with the three at the right the tools' bar needs over 740 px
 /// at 10 px of padding (#618's review: at the 640 px minimum its box covered Level and Gallery), and
@@ -1352,7 +1353,7 @@ fn screen_input(mut screen: ResMut<EditorScreen>, mut lists: ResMut<ToolLists>, 
                         None => println!("test tools: BF_EDITOR_TOOL={name}: open already"),
                     }
                 }
-                None => println!("test tools: BF_EDITOR_TOOL: no tool {name} (scenery, objects, npcs, squad, sky, music, level, gallery, select, none)"),
+                None => println!("test tools: BF_EDITOR_TOOL: no tool {name} (scenery, objects, npcs, squad, sky, music, level, gallery, select, ground, lights, none)"),
             },
             Hook::EditorSearch(text) => match tools.panel {
                 Panel::None => println!("test tools: BF_EDITOR_SEARCH: no tool open"),
@@ -1952,6 +1953,7 @@ fn hints(panel: Panel) -> &'static str {
         Panel::Gallery => "a row: that page   Esc: close",
         Panel::Select => "drag: move (Shift: up / down)   R: turn   Del: delete   Esc: close",
         Panel::Ground => "hold: sculpt   drag: pour   wheel: radius   Shift+wheel: strength   Esc: close",
+        Panel::Lights => "click: place   wheel: range   Shift+wheel: height   Esc: close",
         Panel::None => "click: select   right button: look   WASD: fly   F5: play   H: help",
     }
 }
@@ -2475,7 +2477,8 @@ mod tests {
         assert_eq!(hit(Vec2::new(800.0, 600.0), &gallery), None);
         assert_eq!(hit(mid(b.list), &gallery), Some(Hit::Slot(((mid(b.list).y - b.list.min.y) / ROW_H) as usize)));
         // the toolbar's middle: between the tools and Invincible, with the room the layout keeps for the
-        // summary (with #194's ground, the tenth tool, 392 px at 1280 x 720; a longer tip is cut short)
+        // summary (with #189's lights, the eleventh tool, 333 px at 1280 x 720, 392 before; a longer tip is cut
+        // short)
         assert!(l.middle.min.x > l.entries[n - 1].max.x && l.middle.max.x < l.entries[n].min.x && l.middle.width() >= MIDDLE_MIN, "{:?}", l.middle);
         // the help: no search box, no buttons, more rows
         let help = layout(Vec2::new(1280.0, 720.0), Shown::Help, &[]);
@@ -2771,7 +2774,8 @@ mod tests {
         assert_eq!(tool_named("gallery"), Some(Panel::Gallery));
         assert_eq!(tool_named("Select"), Some(Panel::Select));
         assert_eq!(tool_named("none"), Some(Panel::None));
-        assert_eq!(tool_named("lights"), None);
+        assert_eq!(tool_named("Light"), Some(Panel::Lights));
+        assert_eq!(tool_named("weather"), None);
     }
 
     /// A list publishes its rows once, and again only for another list or another count.

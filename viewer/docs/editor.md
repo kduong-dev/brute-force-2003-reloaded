@@ -62,8 +62,9 @@ command line needed:
 | left click on the screen | a toolbar entry opens its tool (the open one again closes it), Invincible is F6 (lit while on), Play is F5, Help is H; a row picks it (in the grid, a picture: #521); a category's heading folds or opens it; the count line's List or Grid shows the tool's rows as a list or as a grid of pictures; the scroll bar scrolls (click or drag); a button is its option; the search box takes the keyboard. On the gallery's picture panel, nothing. Never a click in the world |
 | `/` | the open tool's search box takes the keyboard (as a click on it): every other key reader sees nothing until Enter (picks the first match; with nothing typed it only leaves the box), Esc (leaves the box) or a click elsewhere |
 | Up / Down, Page Up / Down | the open tool's pick, in the browser's order (Page: the next or previous category's first row; a folded category opens as the pick comes into it). With the selection open, they move the thing selected instead (#187) |
-| P O N T Y U L [ V B | the tools (the registry, below): scenery, objects, NPCs, squad (#302: its slots, or a whole predefined squad (#339), which the next play makes), sky, music, level, gallery, select (#187: edit mode's only, V is the skill's in play), ground (#194: edit mode's and the flat test map's only, B is the medkit's in play). The key again or Esc closes the menu. In play (the test map's play mode) P is the first-person view's instead ([first-person.md](play/first-person.md), #268) and the scenery menu opens on `\` there |
+| P O N T Y U L [ V B I | the tools (the registry, below): scenery, objects, NPCs, squad (#302: its slots, or a whole predefined squad (#339), which the next play makes), sky, music, level, gallery, select (#187: edit mode's only, V is the skill's in play), ground (#194: edit mode's and the flat test map's only, B is the medkit's in play), lights (#189: edit mode's only, I is the objectives screen's in play). The key again or Esc closes the menu. In play (the test map's play mode) P is the first-person view's instead ([first-person.md](play/first-person.md), #268) and the scenery menu opens on `\` there |
 | with the selection open | drag: move (Shift as it starts: up and down); arrows, Page Up / Down: a step across, up, down; End: onto the floor under it; R / Shift+R and the wheel: turn (Shift + wheel: up and down); Delete; G / Shift+G: the grid / angle snap; F: look at it; Ctrl+C, Ctrl+D (with it open), Ctrl+V, Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z (open or no menu open): copy, duplicate, paste, undo, redo ("The selection", below). With Ctrl held no tool's key opens its tool, and Ctrl flies down only once held 0.25 s with none of those letters |
+| with the light tool open | a click in the world: a light placed, the tool's height over where the pointer meets the ground; the wheel over the world: the next light's range, Shift + the wheel: its height; Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z: undo, redo ("Lights", below) |
 | with the ground tool open | the left button held in the world: the brush sculpts where the pointer meets the ground, a cyan ring showing it (with a texture or Erase picked, #195: paints or erases there; with a liquid picked, #186: a drag marks a pool out and pours it, a click picks the pool under the pointer); the wheel over the world: the brush's radius, Shift + the wheel: its strength (sculpting's or painting's; nothing with a liquid picked); Up / Down: the pick (a brush, a liquid, Erase, a texture); Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z: undo, redo ("The ground", "Painting the ground", "Pools", below) |
 | J / ; / ' / Delete | on the NPC under the pointer: team, fight or dummy, follow the leader or stay (#364: the apostrophe; a follower stands in edit mode, whose stand-in leads nobody, and follows again once play starts), remove (Shift+Delete: all). With a turret picked in the object menu J is the next turret's team instead (#538, "Turrets", below) and leaves the NPC alone |
 | Home | put back the pickups taken in play (the test map's grid and the ones the object tool put down, each where it was; `BF_TEST_RESET_PICKUPS`, [testtools.md](testtools.md) "Putting pickups back") |
@@ -94,16 +95,16 @@ screen pixels (the product owner's choice), so the small fonts draw texel for te
 tools' panels at the right are as before: the screen is edit mode's.
 
 * **The toolbar** across the top: the registry's tools (Scenery, Objects, NPCs, Squad, Sky, Music,
-  Level, Gallery, Select, Ground), then Invincible (F6, #618: "Invincibility" below), Play (F5) and Help at the right. A
+  Level, Gallery, Select, Ground, Lights), then Invincible (F6, #618: "Invincibility" below), Play (F5) and Help at the right. A
   click opens a tool as its key does, the open one is lit. Between the tools and Invincible: what's
   placed on the map ("1 placed: 0 scenery, 1 object, 0 NPCs", `Placements::summary`), in sight with or
   without the help; with the pointer over an entry, its key and what it's for in that place instead (a
   tool's after the tools, the right group's against it), so the tip never covers the browser.
   Invincible is left off the bar where the middle would have under 260 px with it (`MIDDLE_MIN`: a
-  window under about 1,150 px wide since #194's ground tool, 1,090 before, the 640 px minimum included, where its box would otherwise cover
-  Level and Gallery; #618's review): F6 and the help line still work. Where even the bar without it doesn't fit (the 640 px minimum, with #194's ground tool the tenth),
-  the room each side of a word shrinks from 10 px to 5 at 640 (7 with nine tools; `MIN_ENTRY_PAD`, 4, at the least), so no entry overlaps another.
-  At 1280 x 720 the middle has 392 px with Invincible on the bar (`the_hit_boxes` asks for `MIDDLE_MIN`; it asked for 400
+  window under about 1,210 px wide since #189's lights tool, 1,150 with #194's ground the last, 1,090 before, the 640 px minimum included, where its box would otherwise cover
+  Level and Gallery; #618's review): F6 and the help line still work. Where even the bar without it doesn't fit (the 640 px minimum, with #189's lights the eleventh tool),
+  the room each side of a word shrinks from 10 px to 3 at 640 (5 with ten tools, 7 with nine; `MIN_ENTRY_PAD`, 3 since #189, 4 before, at the least), so no entry overlaps another.
+  At 1280 x 720 the middle has 333 px with Invincible on the bar (392 before #189's lights; `the_hit_boxes` asks for `MIDDLE_MIN`; it asked for 400
   before the tenth tool): a tip longer than that is cut short with "...", the squad tool's (484 px) and the selection's (408) among them. Under it a thin line: the footer bar
   h_f6eb1bbb's inked texels (its columns 0-448, rows 4-12) stretched across the window.
 * **The browser** on the left, for the open tool: its name, a search box, how many rows match,
@@ -597,7 +598,7 @@ changed stays.
   own keys), and the edit mode's help lists it. A new tool adds an entry and a `Panel`: #187's
   selection did (V, `Panel::Select`; edit mode's only), and #194's ground (B, `Panel::Ground`, the last entry;
   edit mode's and the flat test map's only: one entry for the ground's sculpting, #195's painting (its rows) and
-  #186's pools to come, the toolbar having room for one more at 640 px); #189 lights will.
+  #186's pools), and #189's lights (I, `Panel::Lights`, the last entry; edit mode's only: "Lights", below).
 * **`Placements`**: the one list that owns what the tools have put on the map. Each entry: its
   number (1, 2, ... in the order placed), what it is (`Thing`: an object menu entry by its label and
   kind, a turret's also its team (#538); a level's scenery by its level, type and archetype; an NPC by its number, type, team,
@@ -973,7 +974,8 @@ editor, so the keys, the look and the steps are the demo's.
   and ring are measured from where it is now, [play/vehicles.md](play/vehicles.md)).
   A dead NPC is deleted and copied (as a live one) but not moved; an undone deletion is a new thing, not the
   one deleted (above). The liquid pools (#186) are the ground tool's, picked and changed there ("Pools" below):
-  the selection can't select or move them yet (#641). The lights tool (#189) doesn't exist yet.
+  the selection can't select or move them yet (#641). A placed light (#189) is picked by its bulb and edited as
+  a placed breakable ("Lights", below).
 * **Its keys** are edit mode's (in play V is the skill's, and the selection lets go of everything): Ctrl+Z,
   Ctrl+Y and Ctrl+V with the selection open or no tool open, the rest with it open (the controls above). While
   it's open the arrows and Page Up / Down are the thing's, not the list's (`ToolList::own_keys`); with Ctrl
@@ -1265,13 +1267,83 @@ are the demo's.
   liquid's, so a pool has none; the Select tool can't pick or move a pool (#641: a level's liquid it can, #625),
   the Ground tool's buttons change one.
 
+## Lights (#189)
+
+`src/bin/play_editor_lights.rs`. The light tool (I, the toolbar's Lights, the last tool; edit mode's only: in
+play I is the objectives screen's and the Squad Command menu's) places point lights that light what's round them
+as a level's lamps light their level. Demo tooling (the game has no editor): the keys, the steps, the palette's
+names, the pictures and the markers are the demo's; how a light lights is the level lamps' rule
+([levels/point-lights.md](levels/point-lights.md)).
+
+* **Its list**: the levels' lamp colours (`PALETTE`, 25 rows under "the levels' lamp colours"): the colours of the
+  levels' point lamps that light something (the 2,217 point light-objects with a pair bit, their `h_f08eb2f3`),
+  grouped where they're within 4/255 a channel, the most placed of each hue (white and grey, yellow, orange and
+  red, violet, blue and cyan, green), each with the range most of its group's lamps have. A row's detail is its
+  range and how many lamps have its colour ("15 m, 85 lamps"); its search words its hex and the levels most of
+  them are on (`m09`, `#d86d2d`). On a level the level's own lamps follow, by colour and range ("lamps of
+  sdm_m07": `#8c8d65 10 m, 21 lamps`, the most placed first). A row's picture is its light falling on a wall
+  facing it (its colour x (1 - (d / r)^2) on the browser's background), its hue in a disc at the middle; the
+  list's small one a disc of its hue. A row picked is the next light's colour and range, at intensity 1.
+* **Its buttons**: Undo and Redo (the selection's history: a light placed is a step; Ctrl+Z, Ctrl+Y and
+  Ctrl+Shift+Z work with the tool open), Intensity - / + (0.1 a step, 0.1 to 2), Range - / + (the wheel over the
+  world: 2, 3, 4 ... 10, 12, 15, 20 ... 40, 50, 60, 80 m, the values most of the levels' lamps have; a value
+  between two steps to the next), Lower / Higher (Shift + the wheel: 0.25 m a step, 0 to 20 m over the ground;
+  2.5 m at first). Its note: the next light ("#d86d2d, 15 m, 2.50 m up"; "x1.5" after the hex for an intensity
+  that isn't 1), where a click places it (the pointer, else the crosshair), and how many lights the map has of
+  its 128.
+* **A click** in the world places the next light its height over where the pointer meets the ground (as the
+  object tool's click finds the ground: play_testtools.rs `ground_point`). Its see-through copy follows the
+  pointer: its bulb at 60 % and its light, lighting what it would, with a yellow line down to the ground under
+  it and a ring in its hue where its reach meets that ground (radius sqrt(range^2 - height^2); none when it's
+  higher than its range).
+* **A light** is a point light where it's put (level_scene.rs `lamp_light`, the effects' lamps' since #272), its
+  colour x its intensity held to 0-1 a channel (`Lamp::lit`: the game's lamp pass hands a lamp's colour on so,
+  FUN_0009cc60 through FUN_000a4d80). The demo's lighting module (src/lighting.wgsl `point_light`) lights a
+  surface by it as lamps.wgsl lights a level's object by the level's lamps: colour x (1 - (d / range)^2) x N.L,
+  nothing past the range, no shadow, no specular. That is its falloff: the falloff kind a light-object carries
+  (3 or 4 on nearly all) is read by none of the game's lamp code (FUN_0009f0b0, code-map effects-ale.md), so a
+  light has none, and the file keeps none. It lights both pairs, as a light-object made without a placement
+  does (FUN_0014e550 sets both pair bits): the level's objects, the placed scenery and objects, the characters,
+  the flat test map's floor and pillars, the editor's ground. Not a level's terrain, which no lamp lights in the
+  demo yet (#181).
+* **On a character** a light shades per pixel by N.L (bevy's lights on the character's own materials): the
+  game's rule for a character's lamps (the skinned programs 0x1a-0x35 take up to three, the same term per
+  vertex, FUN_0009cc60). The level's own lamps reach a character the demo's older way (play.rs
+  `lamp_characters`: the light at its chest from every direction, half of it, as its texture added), so a
+  character next to a placed light is lit on the side facing it and dark on the other, where next to a level
+  lamp of the same values it's lit evenly all round.
+* **Its marker** (`Bulb`): a ball of 0.2 m in its hue, unlit, casting no shadow, shown in edit mode only (the
+  game's lights have no model; play hides it). The selection picks a light by it (#187: outlined white under the
+  pointer, its box when selected) and moves, nudges, drops (End: onto the floor under it), turns, copies,
+  pastes, duplicates, deletes, undoes and redoes it as any placed thing; it keeps its height over the ground as
+  it's moved across (`Class::Hung`, a placed breakable's way). Its row in the selection's list: "1: Light
+  #d86d2d, 15 m" with its colour's picture. A turn is kept (and saved) but a point light doesn't show it.
+* **How many**: 128 a map (`MAX_LIGHTS`, the demo's). Bevy's clustered forward lighting takes every light
+  where the GPU has storage buffers (DX12, Vulkan, Metal: the demo's), each costing the pixels within its
+  reach; on WebGL2, which has none, a view keeps 204 point and spot lights in all (bevy_pbr 0.16
+  `MAX_UNIFORM_BUFFER_CLUSTERABLE_OBJECTS`, cluster/assign.rs), the effects' lamps among them, those in view and
+  nearest first, the rest dropped with one warning. Past 128 the tool places none, saying so ("Can't place a
+  light: the map has 128, the most it takes"); a paste or a duplicate is refused the same way (play_editor_select.rs
+  `paste`), and a map file's lights past the first 128 are skipped and kept. 128 lights of 15 m 5 m apart over
+  the flat floor (each spot of it within reach of about 28) cost nothing measurable on this machine: a frame
+  took 4.35 ms (median of 2,530, VSync off, `BF_FRAME_TIME_LOG`) against 4.26 ms with none.
+* **Saved** with the map (#188's file): its `lights` section ("The file", below), each light's number, colour,
+  intensity, range, place, turn and whether it hangs. Numbered as the placed things are (one number is a thing's
+  or a light's). The file's version stays 1: a demo from before #189 keeps the section as a member it doesn't
+  know and writes it back.
+* **Not done**: a placed light's values can't be changed once it's placed (delete it and place another, or
+  copy its colour from its row); no shadow (the level's lamps cast none either); a level's terrain isn't lit
+  (#181); the light's falloff over a lit surface reads weaker than the console's, as every lamp's (the
+  arithmetic note in [levels/point-lights.md](levels/point-lights.md)).
+
 ## Saving and loading a map (#188)
 
 `src/bin/play_editor_maps.rs`. The demo's own map file: what the editor made on a level or on the flat test
 map, saved as JSON in a folder of the player's and loaded back as it was. Not a game format: the game has no
 editor and no map files (its levels are its archives), so no default.xbe function is behind it. The shared
-machinery for the later tickets: what they add to a map (#189's lights, #532's scripts, #652's tunnels) is
-a section of its own in the file ("The file", below), and #309's editor menu loads from the same folder.
+machinery for the later tickets: what they add to a map (#189's lights, the first, #532's scripts, #652's
+tunnels) is a section of its own in the file ("The file", below), and #309's editor menu loads from the same
+folder.
 
 * **Saving**: Ctrl+S in edit mode saves under the map's own name (the one it was loaded under or last saved
   as: the level tool's "now:" line reads `now: flat (the map "flat test")`; a map a level switch starts, or
@@ -1312,6 +1384,8 @@ a section of its own in the file ("The file", below), and #309's editor menu loa
     follow, frozen, the level placement it came from and the gun given to it (#629); where it was put, its turn
     and whether it was put in the air. What play did to it (taken, broken, killed) isn't the map's: each is
     saved where it was put;
+  - each light (#189, "Lights" above): its number, colour, intensity and range, where it was put (its middle),
+    its turn and whether it hangs;
   - the level's own objects the selection moved, turned or deleted (#187, play_editor_select.rs `LevelEdits`):
     each by its place in the level's objects, with its type and name to check it by, and its pose now or
     deleted;
@@ -1323,8 +1397,8 @@ a section of its own in the file ("The file", below), and #309's editor menu loa
   - the edit camera (a save in edit mode).
 
   Not in it: the selection's history (a loaded map's undo starts from it) and the session's settings (the
-  brush, the camera's speed, invincibility). What later tickets add (lights, scripts, tunnels) is a section
-  of its own; an older demo keeps it ("Kept", below).
+  brush, the camera's speed, invincibility). What later tickets add (#189's lights, scripts, tunnels) is a
+  section of its own; an older demo keeps it ("Kept", below).
 * **Loading**: the level tool lists the saved maps after the levels, under "saved maps", each with its level
   (play's level menu too); a row picked, Enter or the first button (`Load "flat test" (Enter)`) loads it.
   `BF_EDITOR_LOAD` loads by name or path, and `BF_TEST_MAP_FILE=<path>` at the start (the session's first map
@@ -1395,9 +1469,10 @@ a section of its own in the file ("The file", below), and #309's editor menu loa
   10 km of the map's middle along an axis brought to that edge with a line (`MAX_REACH`: places of 3e38 m had
   loaded), a pool past it left out.
 * **Kept** (#188's review): what this demo doesn't load of a file goes back into it when the map is saved, as
-  it was: a top-level member it doesn't know (a later ticket's `lights`), each entry of `placed`,
-  `level_objects` and `pools` it skipped (one it couldn't read, one past a cap, a thing its tool couldn't make
-  on this data, a level object that isn't in this level, a pool of a liquid or a zone the list hasn't), and a
+  it was: a top-level member it doesn't know (a later ticket's `scripts`; a demo before #189 the `lights`), each
+  entry of `placed`, `lights`, `level_objects` and `pools` it skipped (one it couldn't read, one past a cap, a
+  thing its tool couldn't make on this data, a light past the 128 a map takes, a level object that isn't in this
+  level, a pool of a liquid or a zone the list hasn't), and a
   ground it left out (written back while the map has no ground of its own). The console says how many ("map
   file: 9 of its entries and sections this demo didn't load are kept with the map: a save writes them back").
   The file's numbers are kept for them too, and a skipped entry whose number a thing on the map has now, or
@@ -1441,6 +1516,10 @@ loaded and saved again is the same file to the byte, but for its name.
     { "id": 3, "kind": "object", "object": "breakable", "type": "h_09a6856d", "label": "Supply crate",
       "at": [-45, 29.17, 31], "yaw": 0, "air": false }
   ],
+  "lights": [
+    { "id": 4, "colour": [0.847059, 0.427451, 0.176471], "intensity": 1, "range": 15,
+      "at": [-44, 31.67, 33], "yaw": 0, "air": true }
+  ],
   "level_objects": [
     { "index": 261, "type": "h_09a6856d", "name": "h_e45338bd", "at": [-41.3748, 28.92481, 28.894043],
       "rotation": [0, 0.38268346, 0, 0.9238795] },
@@ -1462,6 +1541,7 @@ loaded and saved again is the same file to the byte, but for its name.
 | `sky`, `music` | the picks, as `BF_TEST_SKY` and `BF_TEST_MUSIC` name them. None: the map's own |
 | `squad` | `types`: the four slots' character types (null: empty), `guns`: the guns given them (null: the type's own), in the roster's order (Brutus, Flint, Hawk, Tex's places) |
 | `placed` | the placed things: `id` (the thing's number, from 1), `kind`, what it is (below), then `at` (an object's lowest point, a piece's origin, an NPC's feet), `yaw` and `air` (put in the air: it falls, or hangs where it was put) |
+| `lights` | the lights (#189, "Lights" above): `id` (numbered as the placed things are: a number is one thing's or one light's), `colour` (red, green, blue, 0 to 1 each), `intensity` (0.1 to 2; none: 1), `range` (m, 2 to 80), then `at` (its middle), `yaw` and `air` (none: true). One the light tool couldn't have made is skipped and kept, as are those past the first 128 |
 | `level_objects` | the level's objects changed: `index` (its place in the level's objects, `BF_EDITOR_EDIT`'s `level:<i>`), `type` and `name` (it's loaded only if the level's object there is of that type and name), then `at` and `rotation` (x, y, z, w: its root's pose), or `deleted: true` |
 | `ground` | the editor's ground (none: none): `origin` (x, z: its least corner), `spacing` (m), `cells` (a side), `heights` (`cells + 1` rows of `cells + 1`, the world's heights, each row along x, the rows along z), `paint` (its layers in the order they're drawn: `level` and `material`, the texture's, and `weights`, rows as the heights', 0 to 1) |
 | `pools` | the ground's pools: `level` and `liquid` (the liquid type's level and name), `lo` and `hi` (x, z: its box's corners), `round` (the ellipse in the box), `surface` (its height, the world's) and `depth` (m, to its bed) |
@@ -1474,9 +1554,9 @@ A placed thing is one of:
 | `scenery` | `level` (the level whose piece it is), `type` (the piece's type) and `archetype` |
 | `npc` | `number` (its NPC number), `type` (its character type), `team`, `fight` (false: a dummy), `follow`, `frozen`, and if it has them `placement` (the level placement it came from) and `gun` (the gun the editor gave it) |
 
-A reader passes over members and sections it doesn't know, so a later ticket's section (`lights`, `scripts`,
-`tunnels` ...) is a new member at the top that an older demo leaves alone and writes back after its own
-("Kept", above). A missing optional member is its default (`fight` true, `follow` and `frozen` false, no
+A reader passes over members and sections it doesn't know, so a later ticket's section (`scripts`, `tunnels`
+...; #189's `lights` the first) is a new member at the top that an older demo leaves alone and writes back after
+its own ("Kept", above): `lights` came in at version 1. A missing optional member is its default (`fight` true, `follow` and `frozen` false, no
 team, no placement, no gun). The reader and writer are the crate's own, src/json.rs (no JSON library: a float
 written and read back is the same f32 to the bit, a number keeps its text, an object its members' order).
 
@@ -1495,7 +1575,7 @@ hooks (`BF_TEST_ON_MAP`, [testtools.md](testtools.md)).
 | `BF_TEST_FREECAM=<s>,<x>,<y>,<z>,<yaw>,<pitch>` | in edit mode: the edit camera put there (without a pose: nothing) |
 | `BF_TEST_FLY=...`, `BF_TEST_HELP`, `BF_TEST_TOOL_CLOSE` | fly the edit camera; H (the editor's help); Esc (a menu closes) |
 | `BF_EDITOR_INVINCIBLE=<s>[,on\|off\|1\|0\|toggle][;...]` | the squad's invincibility switch (#618, demo-own; `=1` alone is "flip at 1 s", not "on"; "Invincibility" above): set, or flipped with no second word, at `s`; in edit mode and in play. `0,on` is invincible from the start. The status line says "Squad invincible: on", `BF_COMBAT_LOG` / `BF_TOOLS_LOG` print it |
-| `BF_EDITOR_TOOL=<s>,<tool>[;...]` | the screen's toolbar (#520): a click on that tool's entry if it isn't open (`scenery`, `objects`, `npcs`, `squad`, `sky`, `music`, `level`, `gallery`, `select`, `ground`, any case, a plural's s optional; open already: a line says so), sound and all; `none`: on the open tool's entry, which closes it |
+| `BF_EDITOR_TOOL=<s>,<tool>[;...]` | the screen's toolbar (#520): a click on that tool's entry if it isn't open (`scenery`, `objects`, `npcs`, `squad`, `sky`, `music`, `level`, `gallery`, `select`, `ground`, `lights`, any case, a plural's s optional; open already: a line says so), sound and all; `none`: on the open tool's entry, which closes it |
 | `BF_EDITOR_SEARCH=<s>,<text>` | the open tool's search box holds that text (no keys needed; nothing after the comma clears it) |
 | `BF_EDITOR_ROW=<s>,<n>` | a click on the n-th row (from 0) of the open tool's list as the search leaves it, in the browser's order, once the list is in: all of it (`ToolList::partial`: the sky's and the music's lists wait for the levels' scan) |
 | `BF_EDITOR_OPTION=<s>,<n>` | a click on the open tool's n-th button (from 0; one it hasn't is the error sound and a line) |
@@ -1508,6 +1588,7 @@ hooks (`BF_TEST_ON_MAP`, [testtools.md](testtools.md)).
 | `BF_EDITOR_DRAG=<s>,<x0>,<y0>,<x1>,<y1>[,<secs>[,shift]][;...]` | the left button pressed at (x0, y0) (0..1 across and down the window, as `BF_TEST_POINTER`), the pointer taken to (x1, y1) over `secs` s (0.5 by default, eased) and let go; `shift`: Shift held, up and down. With nothing under the press it lets go of the selection, as a click on nothing does, and says so ("BF_EDITOR_DRAG: nothing under the pointer at its start"). With the Ground tool open (#186) it's the ground tool's button and pointer instead (play_editor_ground.rs `ground_tool`): a stroke along it, a pool of the picked liquid dragged out from its start to its end (its outline drawn as it goes), or with no move and `0` s a click (a pool picked, or "No pool there") |
 | `BF_EDITOR_GROUND=<s>,<word>[,<values>][;...]` | the ground tool's edits (#194, edit mode on the flat test map; "The ground", above), each as its button or the mouse does it: `new[,<size m>[,<spacing m>]]`, `remove`, `brush,<raise\|lower\|smooth\|flatten\|set>`, `radius,<m\|+\|->`, `strength,<m/s\|+\|->`, `falloff,<0..1\|next>`, `height,<m over the floor\|+\|->`, `size,<m\|next>`, `spacing,<m\|next>`, `stroke,<x0>,<z0>,<x1>,<z1>[,<secs>]` (the brush held and taken from (x0, z0) to (x1, z1) over `secs` s, 1 by default), `hold[,<x>,<z>][,<secs>]` (held there, or at the pointer), `undo[,<n>]`, `redo[,<n>]`; and the paint's (#195, "Painting the ground" above): `paint,<texture>` (a texture row picked, once the list is in: `<level>:<n>`, the level's n-th from 0, its ground 0; `<level>:h_<texture or material>`; `h_<...>` alone, the first level's with it) and `erase` (Erase picked); and the pools' (#186, "Pools" above): `liquid,<liquid>` (a liquid row picked, once the list is in: `<n>`, the list's n-th from 0; `h_<type>`; a kind's words, `lava`, `ocean water`, the first of that kind; `<level>:<kind>`, the first of that kind the level places, `sdm_e13:lava`), `pour,<x0>,<z0>,<x1>,<z1>` (a pool of the picked liquid marked out from (x0, z0) to (x1, z1), as a drag does), `pick,<x>,<z>` (the pool there picked, as a click; none there: none), `surface,<m over the floor\|+\|->`, `depth,<m\|+\|->`, `width,<m\|+\|->`, `length,<m\|+\|->` (the picked pool's; `depth` with none picked the next one's), `round[,<0\|1>]` (the picked pool's shape, or the next one's; flipped with no value), `dig` (Dig its basin) and `drain` (Remove pool). `strength` sets the strength of what's picked (sculpting's m/s, painting's share a second), and `stroke` and `hold` sculpt or paint as it says. A stroke, a pour, a dig, an undo or a redo waits for the stroke under way to end. Without the tool open they still act |
 | `BF_GROUND_LOG=1` | the ground's work: each frame of a stroke, the brush and the vertices it moved ("Raise at [0.00, -1.05, 0.00]: 9025 vertices from (81, 81) to (175, 175)") and what the arena and the drawing took ("arena 0.15 ms, 16 pieces drawn again, 0.38 ms in all"), a ground made anew ("64 pieces, 89.6 ms"), and each thing `reseat` kept on it ("placed thing 1 kept on the ground: +0.266 m") or couldn't; the paint's frames (#195: "paint layer 2 at [0.00, -1.05, 0.00]: 36481 vertices from (33, 33) to (223, 223)") and what its drawing made and took ("paint changed: 216 pieces drawn again (288 drawn), 3.20 ms", "paint made anew: ..."); the pools' arena and drawing (#186: "pools: 8 (in the arena): arena 2.51 ms, 7 surfaces, 2.54 ms in all", "pools: 8 (drawn): ...") |
+| `BF_EDITOR_LIGHT=<s>,<word>[,<values>][;...]` | the light tool's edits (#189, "Lights" above), each as its row, its button or a click does it: `row,<n>` (its list's n-th row from 0, as the browser shows it unsearched: the palette's 25, then the level's lamps), `colour,<r>,<g>,<b>` (the next light's, 0 to 1 each), `intensity,<x>` (0.1 to 2), `range,<m>` (2 to 80), `height,<m>` (over the ground, 0 to 20), `place[,<x>,<z>[,<height>]]` (a light placed: at the pointer as a click, or over the floor under x, z, the tool's height or that many m up) and `lamps,<x>,<z>,<radius>` (a light placed where each of the level's lit lamps within `radius` m of x, z across is, with its colour and range at intensity 1: with `BF_NO_LAMPS=1`, which puts the level's own out, a placed light against a level light of the same values). In edit mode and in play, the tool open or not |
 | `BF_EDITOR_SAVE=<s>[,<name>][;...]` | the map saved to a map file (#188, "Saving and loading a map" above): under that name (as the level tool's Save as button does with the name typed), else as Ctrl+S does, under the map's own (the one it was loaded under or last saved as), else `<level> <n>`; over a file that isn't the map's own (another map's, one of the same name too, or a file that isn't a map file) only once its question is answered yes: `BF_TEST_KEYS=<s>,y` (or `n`) answers it as the keyboard does, and with the level tool open `BF_EDITOR_OPTION=<s>,0` (or `1`) as its buttons do. In edit mode and in play (the camera is saved in edit mode only). A run that leaves the player's folders alone (every hooked run) saves only into `BF_MAPS_DIR`; without it: "Map not saved: no maps folder ..." |
 | `BF_EDITOR_LOAD=<s>,<name or path>[;...]` | a map file loaded (#188), as a saved map's row and the Load button do: a saved map by its name (as it is, else any case), else a file at that path, else `<name>.json` in the folder; its level switched to, then what it holds made. In edit mode and in play |
 | `BF_TEST_MAP_FILE=<path>` | the session starts on the map file's level and loads it (#188; `BF_MAP` is passed over, with a line). One that can't be loaded is reported (the console at once, the status bar as the map starts) and the map is `BF_MAP`'s, or the test map |
@@ -1515,10 +1596,10 @@ hooks (`BF_TEST_ON_MAP`, [testtools.md](testtools.md)).
 | `BF_THUMB_DIR=<folder>` (`none`) | the thumbnails' disk cache in that folder (its `v1-<stamp>` folder made in it), in any run; `none`: no disk cache. Unset, a test run (`BF_SETTINGS` set counts) has none and any other run the user's (`%LOCALAPPDATA%\BruteForceReloaded\thumbs`) |
 | `BF_THUMB_LOG=1` | the thumbnails' work: the cache's folder, each model built (how long from the request, how much of it the main thread's, prepared and imported, and a worker's, how many meshes and points), each picture rendered (in how many frames), read back (how many frames after, and whether blank) or loaded from the cache (or its mark of nothing to draw), each scenery archive read, held and let go, the icons drawn, and any frame whose thumbnail work took over 4 ms (how long, how many jobs it started, how long the whole frame took, and the run's worst frame with how many were over 4 ms and over 8) |
 | `BF_THUMB_FAIL=<archive>[,<archive>...]` | those scenery archives' reads fail (any case), to try a piece whose archive can't be read: its rows show the cross, and a `BF_EDITOR_THUMBS` dump still ends |
-| `BF_TOOLS_LOG=1` | each switch (who leaves and comes, where, the edit camera) with every placement and where it is now, each placement as it's added and as it changes; each turret made from a placement (#538: its type, team, hit points, object and breakable numbers, collision and wreck, "Turrets" above; `BF_TURRET_LOG` too); each `BF_EDITOR_*` step and what it did ("t 2.53: editor screen: row 5 of 140 shown: Confed Marine (m01_a)", "button 0 (Team: enemy (J)) pressed", "pickups folded", "a click on the gallery's pictures: nothing there"); the selection's edits and what each did with the history's depth ("t 2.07: selection: Moved Radiation barrel: 11.00, -1.05, 18.00 turned 0 deg (undo 5 / redo 0)"), the steps it takes from the tools ("selection: step 2: placing 2 (object Supply crate ...)") and its rows' count by category each time what's on the map changes ("selection: 226 rows: level: breakables 38, level: scenery and objects 188"); the ground tool's edits and messages (#194: "t 2.13: ground: Sculpted: 23 frames, the ground there now +0.00 to +12.27 m (undo 2 / redo 0)"; #195: "ground: Paint: e34 h_1b752b97 (layer 3, a repeat every 15.4 m)", "ground: Painted: 75 frames, 1 texture on the ground (undo 2 / redo 0)"), the ground textures' list as it comes in (#195: each texture, "ground texture 126: e34:3 material h_100ab313 texture h_1b752b97 (layer 3), a repeat every 15.38 m, u [0.0650, 0.0021, 0.1595] v [0.0032, 0.0667, -0.0714], its plane misses by 0.984"), each archive read for them ("ground textures: e34 read in 0.07 s (8.4 MB of textures)") and each texture's look made; the pools' (#186): the liquids' list as it comes in, each with its type and what of its effects and sounds the test map has ("liquid 4: sdm_e13 h_17f999f3 lava (2 placed; also ["e13"]): material h_e46b0c7e texture h_18d2f627, model height 5.47, damage [50.0, 50.0, 30.0], effects [...] (4 of 4 in the test map's), sounds [...] (4 of 4 playable)"), each liquid's look made ("liquids: sdm_e13 h_17f999f3's look made in 2.4 ms: 1 pass, lava's class"), each pool's edit ("ground: Pool 1 poured: lava of sdm_e13, 6.0 x 6.0 m, surface +0.00, 1.50 m deep, its basin dug (undo 2 / redo 0)"). Without it the lists' arrivals are still a line each: "test tools: ground textures of 50 levels, 139 textures, listed in 0.9 s", "test tools: liquids of 36 levels, 83 liquid types, 15 to pour, listed in 0.7 s"; a map file's load as it goes (#188: "t 0.00: map file: "flat test": its ground, camera, sky, music and squad", "t 0.00: map file: "flat test": 8 placed things asked for, 0 level objects"; what it made and its problems are printed without it) |
+| `BF_TOOLS_LOG=1` | each switch (who leaves and comes, where, the edit camera) with every placement and where it is now, each placement as it's added and as it changes; each turret made from a placement (#538: its type, team, hit points, object and breakable numbers, collision and wreck, "Turrets" above; `BF_TURRET_LOG` too); each `BF_EDITOR_*` step and what it did ("t 2.53: editor screen: row 5 of 140 shown: Confed Marine (m01_a)", "button 0 (Team: enemy (J)) pressed", "pickups folded", "a click on the gallery's pictures: nothing there"); the selection's edits and what each did with the history's depth ("t 2.07: selection: Moved Radiation barrel: 11.00, -1.05, 18.00 turned 0 deg (undo 5 / redo 0)"), the steps it takes from the tools ("selection: step 2: placing 2 (object Supply crate ...)") and its rows' count by category each time what's on the map changes ("selection: 226 rows: level: breakables 38, level: scenery and objects 188"); the ground tool's edits and messages (#194: "t 2.13: ground: Sculpted: 23 frames, the ground there now +0.00 to +12.27 m (undo 2 / redo 0)"; #195: "ground: Paint: e34 h_1b752b97 (layer 3, a repeat every 15.4 m)", "ground: Painted: 75 frames, 1 texture on the ground (undo 2 / redo 0)"), the ground textures' list as it comes in (#195: each texture, "ground texture 126: e34:3 material h_100ab313 texture h_1b752b97 (layer 3), a repeat every 15.38 m, u [0.0650, 0.0021, 0.1595] v [0.0032, 0.0667, -0.0714], its plane misses by 0.984"), each archive read for them ("ground textures: e34 read in 0.07 s (8.4 MB of textures)") and each texture's look made; the pools' (#186): the liquids' list as it comes in, each with its type and what of its effects and sounds the test map has ("liquid 4: sdm_e13 h_17f999f3 lava (2 placed; also ["e13"]): material h_e46b0c7e texture h_18d2f627, model height 5.47, damage [50.0, 50.0, 30.0], effects [...] (4 of 4 in the test map's), sounds [...] (4 of 4 playable)"), each liquid's look made ("liquids: sdm_e13 h_17f999f3's look made in 2.4 ms: 1 pass, lava's class"), each pool's edit ("ground: Pool 1 poured: lava of sdm_e13, 6.0 x 6.0 m, surface +0.00, 1.50 m deep, its basin dug (undo 2 / redo 0)"); the light tool's edits and messages and each light made (#189: "t 0.27: lights: edit Row(8)", "lights: Orange: Next light: #d86d2d, 15 m, 2.50 m up", "lights: light 1 #d86d2d, 15 m made at [9.00, 1.45, 12.00] (hangs)"; a light refused past the cap is a line without it). Without it the lists' arrivals are still a line each: "test tools: ground textures of 50 levels, 139 textures, listed in 0.9 s", "test tools: liquids of 36 levels, 83 liquid types, 15 to pour, listed in 0.7 s"; a map file's load as it goes (#188: "t 0.00: map file: "flat test": its ground, camera, sky, music and squad", "t 0.00: map file: "flat test": 8 placed things asked for, 0 level objects"; what it made and its problems are printed without it) |
 
 The `BF_EDITOR_*` hooks are edit mode's: in play each is ignored with a line, but `BF_EDITOR_INVINCIBLE`,
-`BF_EDITOR_SAVE` and `BF_EDITOR_LOAD` (#188), which work in play too. So a recipe that plays (`BF_TEST_PLAY`) times its edits before the play: an edit due
+`BF_EDITOR_SAVE` and `BF_EDITOR_LOAD` (#188) and `BF_EDITOR_LIGHT` (#189), which work in play too. So a recipe that plays (`BF_TEST_PLAY`) times its edits before the play: an edit due
 after it is ignored ("test tools: EditorEdit("delete", []) ignored: the selection is edit mode's"; a recheck of
 #624's sconce run that played at 1.5 s never deleted it). `BF_TEST_KEYS`
 ([testtools/test-hooks.md](testtools/test-hooks.md)) presses the keys the screen reads after the
@@ -2786,3 +2867,47 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
   read, nor a paint layer left out for its zone (the pool of one is). `MAX_REACH` (10 km) is a bound picked well
   past the largest level, not a number from the game. A save's question has no sound of its own, and Esc doesn't
   answer it (in play Esc opens the pause menu before the question could take it).
+* **Lights** (#189, "Lights" above), captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1 BF_TOOLS_LOG=1`, the maps
+  folder a scratch one), frames looked at:
+  * **Placed, selected, saved, played** (`--edit BF_TEST_FREECAM=0.1,10,7,26,0,-20 BF_TEST_POINTER=0.1,0.62,0.66
+    BF_TEST_NPC="0.5,brutus,enemy,dummy,14,11" BF_TEST_PLACE="0.5,supply crate,6,13,0"
+    BF_TEST_SCENERY_PLACE="0.5,sdm_e34:4,3,3,0"
+    BF_EDITOR_LIGHT="0.2,row,8;0.2,place,9,12;0.3,row,15;0.3,place,15,13,1.5;0.4,row,0;0.4,place,5,8"
+    BF_EDITOR_TOOL="1.0,lights;3.0,none;3.5,select" BF_EDITOR_EDIT="4.0,select,placed:1;4.5,move,3,0;5.0,turn,45;5.5,delete;6.0,undo;6.5,redo;7.0,undo;7.5,copy;8.0,paste,8,17;8.5,duplicate"
+    BF_EDITOR_SAVE="9.5,lights test" BF_TEST_PLAY=10.5 BF_TEST_EDIT=13.5`, 225 frames): an orange (15 m), a blue
+    (8 m, 1.5 m up) and a white light (7 m) as lights 1-3; the tool's list, note and buttons, its see-through bulb
+    with its line and ring at the pointer (frame 22); the sdm_e34 tank lit orange on the side facing light 1, the
+    crate and the floor round it warm, the NPC and the floor at its feet blue (52; the run without the lights:
+    the tank grey, frame 62); light 1 selected (its box, the hang line and ring, "1: Light #d86d2d,
+    15 m" with its colour's picture in the list, 63), moved 3 m (72: the tank's orange moves with it), deleted (86:
+    the tank's orange gone), back (94), pasted and duplicated (126, 132: two more, the tank brighter); saved, the
+    file's `lights` the five, "3 placed, 5 lights"; in play the bulbs hidden and the lights still lighting the
+    tank and the leader (175, 200); back in edit the bulbs again (222). The file loaded in a fresh session
+    (`BF_TEST_MAP_FILE`, "8 of 8 placed things made", the lights at t 0.00) draws the same picture as the map it
+    was saved from: 1,576 pixels of 640,200 differ, all at the NPC, which turns to face the edit camera.
+  * **Its buttons, rows and keys**: Intensity +, Range +, Higher, a light at the pointer, its Undo and Redo
+    buttons (`BF_EDITOR_OPTION`), a row (Red), the grid of the rows' pictures (`BF_EDITOR_GRID`); the I key opens
+    the tool, Ctrl+Z and Ctrl+Y with it open undo and redo the placing, Esc closes it (`BF_TEST_KEYS`). On sdm_m07
+    the list ends with "lamps of sdm_m07" (`#8c8d65 10 m, 21 lamps`, `#4a4a4a 40 m, 1 lamp`).
+  * **Against a level's lamps** (`--test BF_MAP=sdm_m07`, the squad at its start in a lamp-lit cave, 30 frames):
+    the level's four lit lamps within 40 m put out (`BF_NO_LAMPS=1`) and placed in their places with their
+    colours and ranges (`BF_EDITOR_LIGHT=0.05,lamps,-170,60,40`). Over the 299,591 pixels of the level the lamps
+    brighten (frame 29, outside the characters and the message line), the copies add 99.8 % of the lamps' light
+    and differ from them by 0.06 of 765 a pixel (RGB summed): a placed light lights the level's objects as its
+    lamp does. The characters differ, by the demo's two ways of lighting them ("On a character" above): with the
+    copies they're lit on their sides facing the lamps (their backs, toward the camera, darker).
+  * **128 lights** (`BF_EDITOR_LIGHT` placing 130 over the flat floor, 5 m apart): 128 made, two refused ("Can't
+    place a light: the map has 128, the most it takes"), and with them a copy's paste and duplicate ("Can't paste
+    a light: ..."); the frame time above.
+  * **Regressions** against main's build (169881c, `tools/capture_diff.py frames`): a play of sdm_e34
+    (`BF_MAP=sdm_e34 BF_TEST_GOTO=-51.7,82.1,-40,70`, 90 frames) and a test session on sdm_m07 (30 frames)
+    identical to the pixel; the editor's recipe above without the lights and the tank (the tank's archive is
+    read on a thread: main's own build differs from itself from frame 25 with it), 225 frames, differs only in
+    the toolbar (the Lights entry) and the help's "I lights" line, its play frames identical.
+  * `cargo test`: 179 in the library and 1134 in the bin; new: play_editor_lights.rs's
+    `a_lights_colour_and_words`, `the_steps`, `the_palette_and_the_checks`, `a_rows_picture` and
+    play_editor_maps.rs's `lights_are_read_checked_and_kept` (a bad colour, range or intensity, no colour, a
+    number a placed thing has: skipped, reported and kept in the lights' list; the cap; a load keeps the kept
+    lights' numbers); `a_map_round_trips` has a light now. `cargo build --bins`: no errors or warnings.
+* **Not done** (#189): a placed light's values can't be edited after it's placed; the wheel's steps were
+  checked through the buttons that share them, not with a wheel.
