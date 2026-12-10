@@ -1699,9 +1699,37 @@ pub struct ChatterBlock {
     /// the sound variants: id and the condition value's range (h_0ab96f95 min, 0 when not given;
     /// h_16087610 max, 100), in the file's order
     pub variants: Vec<(u32, i64, i64)>,
+    /// its `<expression>` entries (FUN_00136ab0 copies them into the runtime record as 0x14-byte
+    /// {min, max, start, duration, type}, 0x136bf1-0x136c1a): FUN_001401e0 makes the line's
+    /// expression events from those whose range holds the speaker's condition value (#326)
+    pub expressions: Vec<ChatterExpression>,
     /// its `<response>` children (record +0x3c, 0x2c-byte entries; FUN_001406f0 makes the line's
     /// response event from those whose range holds the speaker's condition value)
     pub responses: Vec<ChatterResponse>,
+}
+
+/// One `<expression>` entry of a chatter block (`<h_1b8535f0 expression_type=..>` inside
+/// `<expression>`; the schema record bfns.txt 2025-2035, parsed by FUN_0019cbc0's case 0xf556d7b6,
+/// whose defaults are min 0, max 100, start 0, duration 0): an expression the speaker's face takes
+/// while the line is said (#326: see play_chatter.rs `EventKind::Expression`). All 1236 in the
+/// game's chatter files give `expression_type` alone, so every one of them starts with its line's
+/// part and ends at the next update of the manager (todo/255 take06).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChatterExpression {
+    /// `expression_type` (the EFE_ enum, the table 0x3be030: 0 ANGRY, 1 BASE, 2 CONFUSED, 3
+    /// GREAT_PAIN, 4 HAPPY, 5 SAD, 6 SURPRISED); the entry's last word. The data's values are the
+    /// enum's numbers; one outside the table's seven (none is) is left out by the reader
+    pub kind: usize,
+    /// h_0ab96f95 and h_16087610 (a variant's range names): the condition value range it applies
+    /// to (FUN_00137170 keeps the entries whose range holds the value); 0 and 100 when not given
+    pub min: i64,
+    pub max: i64,
+    /// h_03fec574 (+0xc in the parsed entry, +8 in the runtime one): seconds after the part's start the
+    /// expression starts; 0 when not given
+    pub start: f32,
+    /// h_f1162864 (+0x10 in the parsed entry, +0xc in the runtime one): seconds it lasts once started;
+    /// 0 when not given
+    pub duration: f32,
 }
 
 /// One `<response>` of a chatter block (edf673d2): who answers the line and with what, once the
@@ -1748,6 +1776,14 @@ const H_CHATTER_NOBODY_WAITS: u32 = 0x1800_C848;
 const H_CHATTER_UNCUTTABLE: u32 = 0xF474_4AB4;
 const H_CHATTER_MIN: u32 = 0x0AB9_6F95;
 const H_CHATTER_MAX: u32 = 0x1608_7610;
+/// An `<expression>` entry's start and duration (seconds; floats, default 0): the schema record's
+/// names (bfns.txt 2025-2035). The parser (FUN_0019cbc0's case 0xf556d7b6, its attribute handler
+/// 0x19c6f0) keeps an entry as {type, min, max, start, duration}: h_03fec574 at +0xc (0x19c734) and
+/// h_f1162864 at +0x10 (0x19c76a), +8 being the max (100 by default). FUN_00136ab0's copy to the
+/// runtime record (0x136bf1-0x136c1a) reorders it to {min, max, start, duration, type}, where the pair
+/// sits at +8 and +0xc. No entry in the game's files gives either.
+const H_EXPRESSION_START: u32 = 0x03FE_C574;
+const H_EXPRESSION_DURATION: u32 = 0xF116_2864;
 /// The `flags` value that lets a dead speaker say the line (record +0x54 bit 1; FUN_00136ab0
 /// maps 0xfa81809a to bit 0 and this to bit 1).
 pub const CHATTER_DEAD_SPEAKS: u32 = 0xEB64_0008;
@@ -2235,6 +2271,19 @@ impl Game {
                         tags: inner.iter().filter_map(|e| e.attr(h("response_id")).and_then(|v| v.as_hash())).collect(),
                     }
                 }).collect();
+                // the `<expression>` entries: `expression_type` with its optional range, start and
+                // duration; the type is the EFE_ enum's number, 0..=6 (the table 0x3be030)
+                let expressions = all.iter().filter_map(|e| {
+                    let kind = e.attr(h("expression_type")).and_then(|v| v.as_i64())?;
+                    let float = |k: u32| e.attr(k).and_then(|v| v.as_f32()).unwrap_or(0.0);
+                    (0..=6).contains(&kind).then(|| ChatterExpression {
+                        kind: kind as usize,
+                        min: int(e, H_CHATTER_MIN, 0),
+                        max: int(e, H_CHATTER_MAX, 100),
+                        start: float(H_EXPRESSION_START),
+                        duration: float(H_EXPRESSION_DURATION),
+                    })
+                }).collect();
                 blocks.entry(tag).or_insert(ChatterBlock {
                     probability: int(head, h("probability"), 100),
                     replay_delay: head.attr(h("replay-delay")).and_then(|v| v.as_f32()).unwrap_or(0.0),
@@ -2248,6 +2297,7 @@ impl Game {
                     uncuttable: int(head, H_CHATTER_UNCUTTABLE, 0) != 0,
                     dead_speaks,
                     variants,
+                    expressions,
                     responses,
                 });
             }
@@ -4403,6 +4453,51 @@ mod donor_sound_tests {
         let found = game.load_sounds_from(&dir, &["e16", "mp8", "e10"], "en", &[DOOR]);
         assert_eq!(found, vec![(DOOR, "mp8".to_string())]);
         assert!(game.sounds.has(DOOR));
+    }
+}
+
+/// The chatter blocks' `<expression>` entries (`Game::load_chatter`, #326), read from Tex's file in
+/// common (the one the take06 footage's hurt flick and the Berserker's grunt come from). Skipped
+/// without the game's data (BF_DATA_DIR, else ../Brute Force/data).
+#[cfg(test)]
+mod chatter_expression_tests {
+    use super::*;
+
+    /// Tex's chatter as `load_chatter` reads it, if the data is there.
+    fn tex() -> Option<Game> {
+        let dir = std::env::var_os("BF_DATA_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("../Brute Force/data"));
+        let common = Archive::open(&dir.join("common.tgz"), |n| n.ends_with(".xsb") || n.ends_with("tex_chatter.xmb")).ok()?;
+        let mut schemas = SchemaSet::default();
+        for n in common.find("", ".xsb") {
+            schemas.add(common.get(&n)?).ok()?;
+        }
+        let mut game = Game::empty(schemas);
+        game.load_chatter(&common, |who| who == "tex").ok()?;
+        Some(game)
+    }
+
+    /// The entry of a block that has one expression and nothing else: type, the full range 0..100,
+    /// start 0, duration 0 (tex_chatter.xml lines 53-55, 80-82, 89-91: line tags h_f2ce8278 ANGRY
+    /// (0), h_ef32191d and h_0feee721 GREAT_PAIN (3)).
+    #[test]
+    fn a_block_keeps_its_expression_with_the_defaults() {
+        let Some(game) = tex() else { return };
+        let blocks = &game.chatter_blocks["tex"];
+        for (tag, kind) in [(0xF2CE_8278u32, 0usize), (0xEF32_191D, 3), (0x0FEE_E721, 3)] {
+            let x = &blocks[&tag].expressions;
+            assert_eq!(x, &vec![ChatterExpression { kind, min: 0, max: 100, start: 0.0, duration: 0.0 }], "line h_{tag:08x}");
+        }
+    }
+
+    /// Every expression Tex's blocks hold has a type of the enum's seven and no start or duration,
+    /// as the whole of the game's chatter does (all 1236 entries, checked by a script over the
+    /// decoded files).
+    #[test]
+    fn every_entry_starts_with_its_line_and_has_no_duration() {
+        let Some(game) = tex() else { return };
+        let all: Vec<&ChatterExpression> = game.chatter_blocks["tex"].values().flat_map(|b| b.expressions.iter()).collect();
+        assert!(!all.is_empty());
+        assert!(all.iter().all(|x| x.kind <= 6 && x.start == 0.0 && x.duration == 0.0 && (x.min, x.max) == (0, 100)));
     }
 }
 

@@ -1423,8 +1423,9 @@ fn special_transition(u: &Player) -> bool {
 ///    10% (0x13d5d3; take03 2.0 s: nothing at all), within the timer, without a second gun, or
 ///    when that gun's clip is still 0 after its top-up (take25 10.0 s); switching off with no gun
 ///    in the second hand or within the timer. Accepted, it tops the other gun up from the reserve
-///    (switching on, `top_up`), asks for the berserk motions (or the normal ones back), starts its
-///    1.0 s timer and returns 1, so `Sc_w1_bz_start` / `bz_stop` play and switch at their 0.50 s
+///    (switching on, `top_up`), sets his face (ANGRY switching on, 0x13d6b4; BASE switching off,
+///    0x13d566: `faces::expression`, #326), asks for the berserk motions (or the normal ones
+///    back), starts its 1.0 s timer and returns 1, so `Sc_w1_bz_start` / `bz_stop` play and switch at their 0.50 s
 ///    events (measured 0.53 s after the toggle frame, on and off, takes 01-05, 21, 25, 26). The
 ///    timer refuses presses meanwhile, which keeps it on at 0 for that half second (take02).
 ///    "Out of Ammo" (h_ff471882, 0x13d6e2) is unreachable: the code refuses without a second gun
@@ -1500,6 +1501,12 @@ impl SkillKind for Berserker {
                 return Self::refused(u, out, "the second gun has no rounds");
             }
         }
+        // the accepted toggle sets Tex's face, after every refusal and before the motion request and
+        // the timer: ANGRY switching on (0x13d6b4), BASE switching off (0x13d566; `on` is still the
+        // state before the toggle). So it comes 0.54-0.60 s before the skill's own event, 0.5 s
+        // after the press (todo/255 take04, take05, spec-326 §2.1). Every route to a toggle ends
+        // here, as in the game; `on`, `off` and the death's `deactivate` write no face (0x10e3e0).
+        faces::expression(u, if u.skill.on { faces::BASE } else { faces::ANGRY }, "Tex's Berserker toggle");
         u.skill.special_motions = !u.skill.on;
         self.timer = BERSERK_TIMER;
         Toggle::AtEvent(if u.skill.on { EV_BERSERK_OFF } else { EV_BERSERK_ON })
