@@ -685,8 +685,9 @@ struct Near {
 /// its camera's yaw and whether its camera is cut kept: the character is moved, its view is not turned (the first build let the
 /// teleport turn the camera to the body's facing: #559's review, round 3). Its parts' bodies in a liquid are forgotten (play_liquids.rs
 /// `put_down`, #650): a character set down on the water beside a wrecked hummer's wreck is not drawn there from where it stood through the
-/// surface, which splashed at the midpoint (the review of #650).
-fn set_down(m: &mut Player, to: Vec3) {
+/// surface, which splashed at the midpoint (the review of #650). A righted hummer's landing sets down who it lands on the same way
+/// (#635, play_vehicle_righting.rs `clear_the_landing`).
+pub(super) fn set_down(m: &mut Player, to: Vec3) {
     let (yaw, cam_yaw, cut) = (m.yaw, m.cam_yaw, m.rig.cut);
     super::testtools::teleport(m, to, yaw);
     super::liquids::put_down(m);
@@ -737,7 +738,8 @@ fn clear_the_doors(v: &Vehicle, settled: Mat4, wreck: &[[Vec3; 3]], game: &Game,
 ///     before `control`; `control` would put the body out the next frame): spared the blast of step 1 (`EffectSpawn::spares`, #649)
 ///     and not hurt otherwise. The body stays where `control` set it down: nothing knocks it back. The one spared is the driver, the AI
 ///     at the wheel when the player rode in another seat (#561); the riders `control` put out with the player take the blast.
-///  3. The swap, the frame after the blast (the fireball is drawn with the wreck): the hummer's model despawned, its collision taken out of the arena, its record taken off the scenery's list
+///  3. The swap, the frame after the blast (the fireball is drawn with the wreck), or for a hummer destroyed while it was being righted
+///     (#635) the frame its turn ends (`Driving::flipping`: its turn plays out to where it lands, play_driving.rs `drive`): the hummer's model despawned, its collision taken out of the arena, its record taken off the scenery's list
 ///     (`Scenery::take_off`) and marked gone (`Arena::set_gone`: what hangs on it goes), the wreck's model spawned where the hummer
 ///     is (`Arena::moving_place`, else where the level puts it) dropped to rest on the floor (`settle`, from the wreck's lowest points as it
 ///     stands), anyone its doors would stand on set down beyond them (`clear_the_doors`), its collision put in
@@ -745,7 +747,8 @@ fn clear_the_doors(v: &Vehicle, settled: Mat4, wreck: &[[Vec3; 3]], game: &Game,
 #[allow(clippy::too_many_arguments)]
 fn wreck(mut commands: Commands, mut states: Query<&mut Wrecks>, mut scenery: ResMut<Scenery>, game: Res<GameData>, map: Res<MapLevel>, mut player: ResMut<Player>,
          mut squad: ResMut<Squad>, ctl: Res<VehicleControl>, usables: Option<Res<super::usables::Usables>>,
-         mut spawns: ResMut<EffectSpawns>, mut level_materials: ResMut<Assets<LevelMaterial>>, roots: Query<(Entity, &LevelObject)>) {
+         mut spawns: ResMut<EffectSpawns>, mut level_materials: ResMut<Assets<LevelMaterial>>, roots: Query<(Entity, &LevelObject)>,
+         driving: Res<super::driving::Driving>) {
     let Some(level) = map.0.as_ref() else { return };
     let Ok(mut wrecks) = states.single_mut() else { return };
     let w = &mut *wrecks;
@@ -799,6 +802,11 @@ fn wreck(mut commands: Commands, mut states: Query<&mut Wrecks>, mut scenery: Re
             }
             // (the swap waits for the next frame: `start_effects` makes the blast's effects at the start of that frame's `Update`, so the
             // fireball is drawn with the wreck and not a frame after it)
+            continue;
+        }
+        // (a hummer destroyed while it was being righted, #635: its turn plays out to where it lands first, play_driving.rs `drive`, and the
+        // wreck is put in there)
+        if driving.flipping(hum.object) {
             continue;
         }
         // the swap, once the wreck's model is ready

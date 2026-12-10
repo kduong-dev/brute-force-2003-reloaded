@@ -340,8 +340,8 @@ pub(super) fn safe_bottom(margin: f32) -> f32 {
 
 /// Where the two lines stand (0xcabc9-0xcac7d): their x (the pair centred, a hidden second counting
 /// as 0 wide, 25 between, each truncated) and the top they share (the safe area's bottom less line
-/// 2's height, truncated).
-fn lines_place(w1: f32, w2: f32, second_hidden: bool, bottom: f32) -> (f32, f32, f32) {
+/// 2's height, truncated). The ride's HUD places its leave line and the righting's the same (play_vehicle_hud.rs, #635).
+pub(super) fn lines_place(w1: f32, w2: f32, second_hidden: bool, bottom: f32) -> (f32, f32, f32) {
     let counted = if second_hidden { 0.0 } else { w2 };
     let x1 = ((SCREEN.x - (w1 + counted + LINE_GAP)) * 0.5).trunc();
     let x2 = (x1 + w1 + LINE_GAP).trunc();
