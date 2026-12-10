@@ -2792,7 +2792,14 @@ impl Arena {
     /// them out), with the hit triangle's normal turned to face back along the ray (where a bullet
     /// hole lies, play_shots.rs); the flat floor's ground faces up.
     pub fn ray_normal(&self, origin: Vec3, dir: Vec3, max: f32) -> Option<(f32, Vec3)> {
-        self.ray_tri_where(origin, dir, max, |t| Body::Thing.meets(t)).map(|(t, i)| {
+        self.ray_normal_past(origin, dir, max, &[])
+    }
+
+    /// `ray_normal` with the triangles of the placed objects `objects` (`Tri::object`) left out too, as `ray_shot_past`: where an AI's
+    /// instant shot aimed at a rider in the player's hummer meets the world (#561, bf_play's play_vehicle_ai.rs `shot_passes`: it passes
+    /// that hummer and its cargo, so it reaches the rider's body in its seat). With no object it is `ray_normal`.
+    pub fn ray_normal_past(&self, origin: Vec3, dir: Vec3, max: f32, objects: &[u32]) -> Option<(f32, Vec3)> {
+        self.ray_tri_where(origin, dir, max, |t| Body::Thing.meets(t) && !t.object.is_some_and(|o| objects.contains(&o))).map(|(t, i)| {
             let Some(i) = i else { return (t, Vec3::Y) };
             let v = &i.v;
             let n = (v[1] - v[0]).cross(v[2] - v[0]).normalize_or(Vec3::Y);
@@ -2973,7 +2980,14 @@ impl Arena {
     /// invisible blockers aren't met; nor is body `skip` (the object a bolt last passed through,
     /// its +0x40).
     pub fn ray_shot(&self, origin: Vec3, dir: Vec3, max: f32, skip: Option<u32>) -> Option<ShotHit> {
-        let keep = |t: &Tri| !t.blocker && Some(t.body) != skip;
+        self.ray_shot_hit_past(origin, dir, max, skip, &[])
+    }
+
+    /// `ray_shot` with the triangles of the placed objects `objects` (`Tri::object`) left out too, as `ray_shot_past`: what the sweeps of
+    /// a bolt an AI fired at a rider in the player's hummer meet (#561, bf_play's play_bolts.rs `sweep`: it passes that hummer and its
+    /// cargo, so it reaches the rider's body in its seat). With no object it is `ray_shot`.
+    pub fn ray_shot_hit_past(&self, origin: Vec3, dir: Vec3, max: f32, skip: Option<u32>, objects: &[u32]) -> Option<ShotHit> {
+        let keep = |t: &Tri| !t.blocker && Some(t.body) != skip && !t.object.is_some_and(|o| objects.contains(&o));
         let (t, i) = self.ray_tri_where(origin, dir, max, keep)?;
         let Some(i) = i else {
             // (the flat floor's ground)

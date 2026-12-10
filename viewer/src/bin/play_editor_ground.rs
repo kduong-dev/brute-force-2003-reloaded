@@ -110,7 +110,7 @@ use super::testtools::{crosshair, Hook, Panel, Script, Tools, MESSAGE_TIME, PICK
 pub(super) const KEY: KeyCode = KeyCode::KeyB;
 /// The ground's sizes (m a side), the Size button's in turn: up to the flat floor's 200 m plane
 /// (play.rs FLOOR_SIZE) less a margin. The demo's.
-const SIZES: [f32; 5] = [16.0, 32.0, 64.0, 128.0, 192.0];
+pub(super) const SIZES: [f32; 5] = [16.0, 32.0, 64.0, 128.0, 192.0];
 /// How far apart its vertices are (m), the Spacing button's in turn: from a quarter metre (a step's
 /// worth of detail, STEP_UP being 0.5 m) to the arena's 2 m cell (arena.rs CELL). The demo's.
 pub(super) const SPACINGS: [f32; 4] = [0.25, 0.5, 1.0, 2.0];
@@ -120,8 +120,8 @@ pub(super) const SPACINGS: [f32; 4] = [0.25, 0.5, 1.0, 2.0];
 pub(super) const MAX_CELLS: u32 = 256;
 /// The first ground's size and spacing (places in SIZES and SPACINGS): 64 m at 0.5 m, 128 cells a
 /// side. The demo's.
-const START_SIZE: usize = 2;
-const START_SPACING: usize = 1;
+pub(super) const START_SIZE: usize = 2;
+pub(super) const START_SPACING: usize = 1;
 /// The brush's radius (m): at the start, the factor a notch of the wheel or a button changes it by,
 /// and its range. The demo's.
 const START_RADIUS: f32 = 4.0;

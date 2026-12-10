@@ -413,7 +413,7 @@ fn fade_bodies(mut commands: Commands, player: Res<Player>, squad: Res<Squad>, c
     // (a cutscene's camera is the picture: no follow camera, so no body fades by it, `camera::body_alpha`; nor does a turret's view
     // or the hummer ride's, follow cameras whose target is no character: FUN_00116340, #648)
     let follow_view = !cutscenes.camera_shown(player.sim_time) && !turret_control::connected()
-        && !(vehicles::parks(&player) && super::vehicle_camera::picture_shown(&ride));
+        && !(super::vehicle_riders::aboard(&player) && super::vehicle_camera::picture_shown(&ride));
     let Faded { own, made, foreign, textures, prepared, .. } = &mut *faded;
     // which bodies' depth copies are drawn this frame, and which are partly or wholly gone
     let mut depth_on: Vec<Entity> = prepared.iter().filter(|(_, &left)| left > 0.0).map(|(&root, _)| root).collect();

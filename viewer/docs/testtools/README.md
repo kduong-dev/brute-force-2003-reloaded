@@ -11,11 +11,13 @@ left) lists them all. They work on any map of a test session: `--test` starts on
 The map editor ([editor.md](../editor.md), #191) is these tools' home: F5 switches to its edit mode
 (no character in the world, the edit camera, the tools at the mouse pointer) and back to play,
 and `--edit` starts the session there. The front end's EDITOR (#193, [menu.md](../menu.md)) starts
-one too, without the command line: a test session of its own, as `--edit`'s (the test map's
+one too, without the command line, from its own menu since #309 (CREATE LEVEL, LOAD LEVEL, IMPORT
+LEVEL, TEST LEVEL: a new map on the test floor, a saved map, one of the game's levels, the test
+map): a test session of its own, as `--edit`'s (the test map's
 data, `TestMap`, the tools' session, edit mode), from that choice until the front end is back
 (Backspace twice), when its state goes (editor.md, "From the front end"). The hooks below run in
 it as on `--edit` (its first map), driven from the menu with `BF_MENU_PRESS` or
-`BF_MENU_SCREEN=editor BF_MENU_GO=1`. The menus' keys below are its tool registry's (`TOOLS`,
+`BF_MENU_SCREEN=editor BF_MENU_GO=1` (TEST LEVEL). The menus' keys below are its tool registry's (`TOOLS`,
 `open_tools`), the same in both modes but one: the scenery menu's P is its key in edit mode only, and
 in play it is `\` (#268: P is the first-person view's there, [first-person.md](../play/first-person.md));
 what the menus put down is listed in its `Placements`.

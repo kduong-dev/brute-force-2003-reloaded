@@ -350,6 +350,8 @@ pub(super) fn sound(mut commands: Commands, time: Res<Time>, real: Res<Time<Real
         else if menu.up() { Some("the Squad Command menu is up") }
         // (a flooded hummer's electrics are drowned with its engine: #650, play_vehicle_liquid.rs)
         else if riding.as_ref().is_some_and(|v| super::vehicle_liquid::flooded(v.object as u32)) { Some("the hummer is flooded") }
+        // (the horn is the driver's: with the player riding in a passenger's seat after a hand-over, #561, the AI has the wheel, play_vehicle_riders.rs)
+        else if riding.is_some() && !super::vehicles::parks(&player) { Some("the player rides in a passenger's seat, not at the wheel") }
         else { None };
     let mix = sound_classes::Mix::from_settings(&settings);
     // (the volume a voice's sink has as the last frame left it, for the log: `sound_classes::revolume` sets it from the voice's own volume in

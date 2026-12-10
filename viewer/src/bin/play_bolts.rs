@@ -355,12 +355,14 @@ pub(super) fn arena_met(h: world::ShotHit) -> Met {
 
 /// What the world holds first on a sweep's line within `len` m of `from` (`What::World`), but
 /// `skip`: the map's collision less its blockers (`Arena::ray_shot`, with its world material,
-/// `ray_material`'s front-face rule); on the flat test floor its own things (`floor_met`) and the
-/// pieces of scenery the test tools put on it (the floor's arena).
-fn world_met(from: Vec3, dir: Vec3, len: f32, skip: Option<Struck>) -> Option<Met> {
+/// `ray_material`'s front-face rule) and less the placed objects `past` (a bolt aimed at a rider in
+/// the player's hummer passes that hummer and its cargo, #561: `Arena::ray_shot_hit_past`); on the
+/// flat test floor its own things (`floor_met`) and the pieces of scenery the test tools put on it
+/// (the floor's arena).
+fn world_met(from: Vec3, dir: Vec3, len: f32, skip: Option<Struck>, past: &[u32]) -> Option<Met> {
     let arena = world::arena();
     let skip_body = match skip { Some(Struck::Body(b)) => Some(b), _ => None };
-    let shot = arena.as_ref().and_then(|a| a.ray_shot(from, dir, len, skip_body)).map(arena_met);
+    let shot = arena.as_ref().and_then(|a| a.ray_shot_hit_past(from, dir, len, skip_body, past)).map(arena_met);
     if arena.as_ref().is_some_and(|a| !a.is_flat()) {
         return shot;
     }
@@ -461,11 +463,14 @@ pub(super) fn units_met(from: Vec3, dir: Vec3, len: f32, owner: Option<Who>, ski
 }
 
 /// What a bolt's sweep meets first (see the module notes): from `from` along `dir` within `len`
-/// m, the world (`world_met`) and the characters and Sentries (`units_met`), but `skip`, the
-/// thing it last passed through. A turret's instant ray finds what it strikes the same way
+/// m, the world (`world_met`, past the placed objects `past`: none but for a bolt an AI aimed at a
+/// rider in the player's hummer, #561) and the characters and Sentries (`units_met`), but `skip`,
+/// the thing it last passed through. A turret's instant ray finds what it strikes the same way
 /// (play_turret_ray.rs: the same world query, FUN_000ddd10, the weapons' filter).
-pub(super) fn sweep(from: Vec3, dir: Vec3, len: f32, owner: Option<Who>, skip: Option<Struck>, units: &[&Player], mines: &super::sentry::MineTargets) -> Option<Met> {
-    world_met(from, dir, len, skip).into_iter().chain(units_met(from, dir, len, owner, skip, units, mines))
+#[allow(clippy::too_many_arguments)]
+pub(super) fn sweep(from: Vec3, dir: Vec3, len: f32, owner: Option<Who>, skip: Option<Struck>, units: &[&Player], mines: &super::sentry::MineTargets,
+                    past: &[u32]) -> Option<Met> {
+    world_met(from, dir, len, skip, past).into_iter().chain(units_met(from, dir, len, owner, skip, units, mines))
         .min_by(|a, b| a.t.total_cmp(&b.t))
 }
 
@@ -510,9 +515,11 @@ fn fly_bolts(mut commands: Commands, time: Res<Time>, mut player: ResMut<Player>
             let dir = b.dir;
             // (what it last passed through is left out of this sweep only)
             let skip = b.skip.take();
+            // (a bolt an AI aimed at a rider in the player's hummer passes the hummer and its cargo, as they are now, #561)
+            let past = if b.shot.past_ride { super::vehicle_ai::ride_objects() } else { vec![] };
             let met = {
                 let units: Vec<&Player> = std::iter::once(&*player).chain(squad.0.iter()).collect();
-                sweep(from, dir, len, b.owner, skip, &units, &mines)
+                sweep(from, dir, len, b.owner, skip, &units, &mines, &past)
             };
             let reach = met.map_or(len, |m| m.t);
             sweeps.0.push((from, dir, reach));
@@ -763,7 +770,7 @@ mod tests {
     /// / `speed`, the hit counts `n1`, `n2` and the pass flag.
     fn bolt(speed: f32, range: f32, n1: u8, n2: u8, pass: bool) -> Bolt {
         let shot = Shot { weapon: 0, origin: Vec3::ZERO, dir: Vec3::NEG_Z, dist: range, hit: false, speed, flight: 0, hit_fx: 0, damage: [1.0, 2.0],
-                          damage_type: 0, ammo: 0, decal: 0, normal: Vec3::Z, breakable: None, struck_pose: None, falloff: 0, range, bolt: true, body: false, pass: false, scoped: false };
+                          damage_type: 0, ammo: 0, decal: 0, normal: Vec3::Z, breakable: None, struck_pose: None, falloff: 0, range, bolt: true, body: false, pass: false, scoped: false, past_ride: false };
         Bolt { shot, id: 1, owner: Some(Who::Squad(3)), team: 0, human: true, turret: false, pos: Vec3::ZERO, dir: Vec3::NEG_Z, speed, life: range / speed,
                counter: SWEEP_TICKS, last: Vec3::ZERO, roll: 1.0, skill: 1.0, power: 1.0, n1, n2, pass, skip: None, clock: 0.0, ticks: 0 }
     }

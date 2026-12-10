@@ -1443,6 +1443,8 @@ fn main() {
         .add_plugins(vehicle_righting::plugin)
         // (the AI and a driven hummer, #558: in the ride's schedule too, after the impacts)
         .add_plugins(vehicle_ai::plugin)
+        // (the squad mates riding along, #561: in the ride's schedule too, after the drive)
+        .add_plugins(vehicle_riders::plugin)
         .init_resource::<UsePanel>()
         .init_resource::<AiHits>()
         .init_resource::<GameRandom>()
@@ -1774,6 +1776,8 @@ mod vehicle_impacts;
 mod vehicle_righting;
 #[path = "play_vehicle_ai.rs"]
 mod vehicle_ai;
+#[path = "play_vehicle_riders.rs"]
+mod vehicle_riders;
 use bf_viewer::arena as world;
 
 /// The map's level (drawn at startup), if playing on one.
@@ -3253,6 +3257,11 @@ struct Shot {
     /// fired from the holder's scoped eye (`origin` the eye: the weapon's +0x225 bit 1), where an
     /// instant ray's beam starts off to the side (`beam_line`, FUN_002312e0)
     scoped: bool,
+    /// an AI's shot aimed at a rider in the player's hummer (#561, play_vehicle_ai.rs `shot_passes`):
+    /// it passes that hummer and its cargo, an instant ray at the shot (`step_player`) and a bolt on
+    /// each of its sweeps (play_bolts.rs `fly_bolts`), so it meets the rider in its seat. The demo's
+    /// own: the game has no riders
+    past_ride: bool,
 }
 
 #[derive(Resource)]
@@ -4380,8 +4389,8 @@ struct Seen {
 /// player, then the squad. The driver of the player's hummer is seen in his seat (#558,
 /// play_vehicle_ai.rs `seat_of`: the demo's own), his hips, head and feet there, and is a target
 /// as any character is; his body, parked beside the hummer and hidden, is no body for a corridor
-/// to meet (the hull is the seat's). The rays to the seat pass the hummer (play_brain.rs
-/// `world_clear`).
+/// to meet (the hull is the seat's). So is each rider in its own seat (#561,
+/// play_vehicle_riders.rs). The rays to the seats pass the hummer (play_brain.rs `world_clear`).
 fn sight_list<'a>(units: impl Iterator<Item = &'a Player>) -> Vec<Seen> {
     units.map(|u| {
         let seat = vehicle_ai::seat_of(u);
@@ -4395,8 +4404,8 @@ fn sight_list<'a>(units: impl Iterator<Item = &'a Player>) -> Vec<Seen> {
             quick: brain::quick(u),
             raising: u.fire_state.raising(),
             // (the player's body parked in a hummer, #554, is hidden and no target where it stands; the driver in his seat is one,
-            // #558: play_vehicles.rs, play_vehicle_ai.rs)
-            target: !u.dead && !u.test_hold && !u.absent && u.npc.is_none_or(|n| n.fight) && (seat.is_some() || !vehicles::parks(u)),
+            // #558: play_vehicles.rs, play_vehicle_ai.rs; and each rider in its seat, #561, none before the AI has its seat)
+            target: !u.dead && !u.test_hold && !u.absent && u.npc.is_none_or(|n| n.fight) && (seat.is_some() || !vehicle_riders::aboard(u)),
             alive: !u.dead && !u.absent,
             visibility: skills::visibility(u),
             stealth: brain::stealth(u),
@@ -4581,13 +4590,38 @@ struct Fx {
     spark_mat: Handle<StandardMaterial>,
 }
 
+/// Whether the flat test floor is bare (#309, the product owner's call): a map the front end's CREATE
+/// LEVEL made, or a map file saved from one (its `bare` member, play_editor_maps.rs), is the floor and
+/// the map editor's ground on it alone, without the test map's things: its pillars (`test_floor`,
+/// `pillars`), its weapon rack and pickups (play_testmap.rs `spawn_test_map`) and its music
+/// (play_testworld.rs `start_map`). Set where a map is asked for, before it starts: the front end's
+/// CREATE LEVEL (bare), LOAD LEVEL (as its file says), TEST LEVEL and IMPORT LEVEL (not:
+/// play_editor_menu.rs), BF_TEST_MAP_FILE (as its file says, play_editor_maps.rs `start_file`) and a
+/// level switch (as the map file a load puts on the next map says, else not: play_testworld.rs
+/// `start_switch`). Not by a system of its own as the map starts: bevy sorts a schedule from its whole
+/// graph, and one added there can move unrelated ones (play_editor_select.rs `SelectUpdate`, #187). Off
+/// the test map nothing reads it. Kept outside the world because `pillars`, which the shots, bolts and
+/// grenades ask, has none to look in (as the arena it reads hasn't).
+static BARE_FLOOR: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether the flat test floor is bare (see BARE_FLOOR).
+pub fn bare_floor() -> bool {
+    BARE_FLOOR.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Make the next map's test floor bare or not (see BARE_FLOOR).
+pub fn set_bare_floor(on: bool) {
+    BARE_FLOOR.store(on, std::sync::atomic::Ordering::Relaxed);
+}
+
 /// Pillars of the test ground (centres); they stop shots. Only on the flat test floor (no arena, or
 /// the one the test tools' scenery gave it: #185, `world::Arena::flat`, its ground and the pieces put
 /// on it), and none where the map editor's ground is (#194, play_editor_ground.rs: it takes the
-/// floor's place there, and hides their drawn boxes, `FloorParts`).
+/// floor's place there, and hides their drawn boxes, `FloorParts`), nor on a bare floor (#309,
+/// `bare_floor`: `test_floor` draws none).
 fn pillars() -> impl Iterator<Item = Vec3> {
     let arena = world::arena();
-    let flat = arena.as_ref().is_none_or(|a| a.is_flat());
+    let flat = arena.as_ref().is_none_or(|a| a.is_flat()) && !bare_floor();
     let ground = arena.and_then(|a| a.ground_grid());
     (-3..=3).flat_map(|i| (-3..=3).map(move |j| (i, j))).filter(move |_| flat)
         .filter(|&(i, j): &(i32, i32)| (i + j) % 2 == 0 && (i, j) != (0, 0))
@@ -4813,7 +4847,8 @@ fn aim_ray(p: &Player) -> (Vec3, Vec3) {
 /// #186), as BF_LavaMaterial takes the world's key light's (level.rs `objects_key`).
 const FLOOR_KEY: [f32; 3] = [0.85, 0.82, 0.76];
 
-/// The flat test floor: checkered ground, pillars, camera and lights (BF_MAP=flat).
+/// The flat test floor: checkered ground, pillars (none on a bare floor, #309: `bare_floor`), camera
+/// and lights (BF_MAP=flat).
 fn test_floor(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>,
               images: &mut Assets<Image>) {
     commands.spawn((MainCamera, Camera3d::default(), Transform::from_xyz(0.0, 1.0, 4.0).looking_at(Vec3::ZERO, Vec3::Y),
@@ -4863,9 +4898,10 @@ fn test_floor(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mu
     let pillar = meshes.add(Cuboid::new(0.6, 3.0, 0.6));
     let stone = materials.add(StandardMaterial { base_color: Color::srgb(0.55, 0.5, 0.45), perceptual_roughness: 0.9, ..default() });
     let mut pillars = vec![];
+    let bare = bare_floor();
     for i in -3..=3 {
         for j in -3..=3 {
-            if (i + j) % 2 == 0 && (i, j) != (0, 0) {
+            if (i + j) % 2 == 0 && (i, j) != (0, 0) && !bare {
                 pillars.push(commands.spawn((Mesh3d(pillar.clone()), MeshMaterial3d(stone.clone()),
                                              Transform::from_xyz(i as f32 * 9.0, GROUND + 1.5, j as f32 * 9.0))).id());
             }
@@ -6474,8 +6510,9 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         }
         // (#335) the AI update's route steps before its goal (FUN_0001afe0, 0x1b17f-0x1b18b: the
         // route round a friend in its way, the catch-up to its own point, the stuck handling), for
-        // whatever goal walks the route
-        let free = !(m.held || !m.script_walk.is_empty()) && (m.brain.is_some() || ((slot != 0 || std::env::var("BF_TEST_TARGET").is_err()) && !m.test_hold));
+        // whatever goal walks the route (none for one in a hummer's seat, #561)
+        let free = !(m.held || !m.script_walk.is_empty() || vehicle_riders::aboard(m))
+            && (m.brain.is_some() || ((slot != 0 || std::env::var("BF_TEST_TARGET").is_err()) && !m.test_hold));
         // (#344) before them, with a level's points or not: the pace ramp (FUN_00058670 at
         // 0x1b119), the avoidance's timers (brain+0x924, 0x1b2d7; the speed record's, FUN_00048270)
         // and the characters near it for the push (play_avoid.rs)
@@ -6489,7 +6526,17 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         }
         // (its follow's leader: the formation's, else the controlled character, `leads[0]`)
         let lead = m.follow.leader.and_then(|w| leads.iter().find(|l| l.who == w)).unwrap_or(&leads[0]);
-        if m.held || !m.script_walk.is_empty() {
+        if vehicle_riders::aboard(m) {
+            // (#561, play_vehicle_riders.rs) in the player's hummer: the driver at the wheel after a hand-over to a rider, or a rider
+            // in its seat. No goal of the AI runs on it, nothing moves, turns or fires it (a rider's seat is where play_vehicle_riders.rs
+            // `seat` puts it after the drive), a dodge asked of it is never played, and its follow is let go (its route dropped and its
+            // cover point given up: the follow starts again from its hold once it is out). The demo's own
+            (m.held_in_place, m.dodge_request) = (true, None);
+            m.router.avoid.stand();
+            follow::let_go(m, nav.graph.as_mut());
+            brain::held(m);
+            vehicle_riders::still(m);
+        } else if m.held || !m.script_walk.is_empty() {
             // (a script moves it, not its steering: no view of its own, #363; nor does a dodge asked of one whose
             // dodge is played wait for the release, #471: an enemy's or an NPC's request is as main left it)
             if squad_hit::plays_dodge(m) {
@@ -6777,8 +6824,24 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         let frame = Mat4::from_rotation_translation(Quat::from_rotation_y(u.yaw), u.position + Vec3::Y * (u.height + u.lift_now));
         let floor = u.position.y + GROUND;
         if u.dead {
-            // (a vaporised body is never built: `Player::vaporised`)
-            if u.ragdoll.is_none() && !u.vaporised && !u.last_world.is_empty() {
+            // (a vaporised body is never built: `Player::vaporised`; nor one still in a hummer's seat, #561: it is set down at a door in the
+            // ride's schedule, play_vehicle_riders.rs, and built there the next frame)
+            if u.ragdoll.is_none() && !u.vaporised && !u.last_world.is_empty() && !vehicle_riders::rides(u) {
+                // (the body's root is put where the ragdoll's frame is: its joints are written under the root below (`apply_pose`), and a
+                // dead body's root is where its last living step left it (`step_player`). They are the same place unless the body was
+                // moved since: a rider dead in a hummer's seat, set down at a door (#561: its ragdoll fell at the door and was drawn at the
+                // seat, turned as it sat), or a body a hummer ran over, pushed on in the frame it died (drawn that push from its ragdoll
+                // before). BF_RAGDOLL_LOG says how far the root was moved)
+                if let Ok(mut tr) = transforms.get_mut(l.root) {
+                    let (at, turn) = (frame.w_axis.truncate(), Quat::from_rotation_y(u.yaw));
+                    if tr.translation != at || tr.rotation != turn {
+                        if std::env::var("BF_RAGDOLL_LOG").is_ok() {
+                            println!("ragdoll {}: its root was at {:.2}, {:.2} m and {:.1} degrees from its body's frame at {at:.2}: put there",
+                                     unit_name(u), tr.translation, tr.translation.distance(at), tr.rotation.angle_between(turn).to_degrees());
+                        }
+                        (tr.translation, tr.rotation) = (at, turn);
+                    }
+                }
                 let start = ragdoll::Start::Death { velocity: death_velocity(u) };
                 u.ragdoll = Some(ragdoll::Ragdoll::new(&l.model, &u.last_world, frame, &ragdoll::parts(&game.0, u), start, floor));
             }
@@ -6799,9 +6862,11 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         }
         u.loaded = Some(l);
     }
-    let player_first = !player.dead;
+    // (a rider in a hummer's seat, #561, is left out of the bodies that meet, stand on a floor and are placed here: its seat holds it,
+    // play_vehicle_riders.rs `seat`, the controlled character too after a hand-over to a rider)
+    let player_first = !player.dead && !vehicle_riders::rides(&player);
     let mut units: Vec<&mut Player> = std::iter::once(&mut *player).chain(squad.0.iter_mut())
-        .filter(|u| !u.dead).collect();
+        .filter(|u| !u.dead && !vehicle_riders::rides(u)).collect();
     collide(&mut units, player_first);
     // on the map: stand on the floor under the feet (terrain, or an object's floor within a
     // step; the game's collision surfaces, floors up to 65 degrees), fall off ledges, slide down
@@ -9054,7 +9119,13 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
                     }
                     continue;
                 }
-                let hit = shots::hit_normal(origin, dir, range);
+                // (an AI's shot aimed at a rider in the player's hummer passes the hummer and its cargo, #561: the
+                // riders are not safe from fire, only the driver is; `ai_hips` is the seat's hips the AI aimed at)
+                let past = p.ai_target.and(p.ai_hips).and_then(vehicle_ai::shot_passes);
+                let hit = match &past {
+                    Some(objects) => shots::hit_normal_past(origin, dir, range, objects),
+                    None => shots::hit_normal(origin, dir, range),
+                };
                 let breakable = hit.and_then(|(t, _)| scenery::struck_at(origin, dir, t));
                 p.shots.push(Shot { weapon: w.def.name, origin, dir, dist: hit.map_or(range, |h| h.0), hit: hit.is_some(), speed,
                                     flight: if pellet.tracer { w.def.flight_effect } else { 0 }, hit_fx: w.def.hit_effect,
@@ -9072,7 +9143,7 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
                                     // multi-hit ray, play_rays.rs)
                                     pass: speed >= INSTANT_SHOT && w.def.shots.pass_through
                                         && w.def.shots.object_hits + w.def.shots.character_hits >= 2,
-                                    scoped });
+                                    scoped, past_ride: past.is_some() });
                 // (the pellet's hand: 0 the gun in hand, 1 the second hand's; the shooter last, as
                 // the combat log names it)
                 if std::env::var("BF_SHOT_LOG").is_ok() {
@@ -9538,7 +9609,9 @@ fn follow_camera(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     // (the first-person view, #268: the eyes the camera sits at while the character is seen from
     // them, unless a cutscene's camera or the test tools' free camera is the view, play_first_person.rs)
     // (or the map editor's camera flies back to play, or a turret's is the view: play_turret_control.rs)
-    let blocked = cutscenes.camera_shown(player.sim_time) || tools.freecam.is_some() || editor.flying() || turret_control::connected() || vehicles::parks(&player);
+    // (in the player's hummer, in any seat: #554's driver, #561's riders)
+    let blocked = cutscenes.camera_shown(player.sim_time) || tools.freecam.is_some() || editor.flying() || turret_control::connected()
+        || vehicle_riders::aboard(&player);
     // (a pitch the view left under the game's limit eases back up to it, #465)
     camera::ease_pitch(&mut player, dt);
     let was_seen = view.is_seen();
@@ -9566,8 +9639,9 @@ fn follow_camera(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         }
     }
     // (a body parked in a hummer, #554, leaves the camera to the ride's view: play_vehicle_camera.rs `place_view` writes it after this system,
-    // and what reads it in the next Update chain, the reticle and the Squad Command menu's Move To cursor, reads that view, a frame behind)
-    if vehicles::parks(&player) {
+    // and what reads it in the next Update chain, the reticle and the Squad Command menu's Move To cursor, reads that view, a frame behind;
+    // so does one riding in a passenger's seat after a hand-over, #561)
+    if vehicle_riders::aboard(&player) {
         return;
     }
     // (a ride just left blends its last view into this one, #556)
@@ -10884,7 +10958,7 @@ mod tests {
     fn a_beam_spans_the_ray() {
         let shot = |dist: f32, scoped: bool| Shot { weapon: 0, origin: Vec3::new(1.0, 2.0, 3.0), dir: Vec3::NEG_Z, dist, hit: true, speed: INSTANT_SHOT,
                                                     flight: 0, hit_fx: 0, damage: [1.0, 2.0], damage_type: 0, ammo: 0, decal: 0, normal: Vec3::Z, breakable: None, struck_pose: None,
-                                                    falloff: 0, range: 300.0, bolt: false, body: false, pass: false, scoped };
+                                                    falloff: 0, range: 300.0, bolt: false, body: false, pass: false, scoped, past_ride: false };
         let (place, sp) = beam_line(&shot(27.0, false));
         assert!(place.translation.distance(Vec3::new(1.0, 2.0, 3.0)) < 1e-6);
         assert!(place.forward().as_vec3().distance(Vec3::NEG_Z) < 1e-6);

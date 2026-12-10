@@ -520,7 +520,9 @@ enum Under {
 /// as the ray on foot passes the player's own body. The view hangs outside the hull, over its roof, and the ray (6 degrees over
 /// the view's axis, `CROSSHAIR_Y`) meets the roof whenever the view looks far enough down; with the hull left out it meets what
 /// the view points at. **The demo's own rule: the game has no vehicle and no footage shows an order from one.** Empty on foot and
-/// whenever the ride's view isn't the picture (`update_reticle`): the same calls as before.
+/// whenever the ride's view isn't the picture (`update_reticle`): the same calls as before. Nor does the ray meet a body in the
+/// player's hummer (#561, play_vehicle_riders.rs `aboard`: the riders in their seats and the driver's body parked beside it after a
+/// hand-over to a rider, all hidden): nothing is drawn there to point at.
 fn under_ray(from: Vec3, dir: Vec3, range: f32, squad: &Squad, own: &[u32]) -> Option<(f32, Under)> {
     // (the flat floor's, with or without the test tools' scenery, #185: no level objects, but the
     // turrets the editor placed there, which its arena holds by object: #538)
@@ -528,7 +530,7 @@ fn under_ray(from: Vec3, dir: Vec3, range: f32, squad: &Squad, own: &[u32]) -> O
         Some(a) => a.ray_object_past(from, dir, range, own).map(|(t, o)| (t, Under::Object(o))),
         None => ray_hit_past(from, dir, range, own).map(|t| (t, Under::Object(placed_object(from, dir, range, t, own)))),
     };
-    let body = squad.0.iter().enumerate().filter(|(_, u)| !u.dead)
+    let body = squad.0.iter().enumerate().filter(|(_, u)| !u.dead && !super::vehicle_riders::aboard(u))
         .filter_map(|(i, u)| ray_body(from, dir, u, range).map(|t| (t, Under::Body(i))))
         .min_by(|a, b| a.0.total_cmp(&b.0));
     match (body, world) {
@@ -714,8 +716,8 @@ pub(super) fn update_reticle(player: Res<Player>, squad: Res<Squad>, game: Res<G
     let ray = view.through(centre).normalize();
     // (aboard a hummer, with its view the picture, the ray passes the hummer: the demo's own rule, no footage of an order from one. Only
     // while the controlled character is the body parked in it: a hand-over's first frames and a ride's blend in have the body's, or
-    // another's, camera)
-    let own = if vehicles::parks(&player) { super::vehicle_camera::ridden_objects(&ride) } else { &[] };
+    // another's, camera; in a passenger's seat too, #561)
+    let own = if super::vehicle_riders::aboard(&player) { super::vehicle_camera::ridden_objects(&ride) } else { &[] };
     let under = under_ray(view.at, ray, range, &squad, own);
     // its point's depth (+0xb8: what it meets, else the full range's end)
     reticle.point = view.at + ray * under.map_or(range, |(t, _)| t);

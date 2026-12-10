@@ -328,8 +328,10 @@ hp as an NPC. A class whose base isn't loaded (`BF_TEST_TYPES`) is skipped ("tes
 deathmatch class types (#394)"; `BF_TESTMAP_LOG` says why).
 
 **Squads and seats** (`Squad`, `Seat`, `SQUADS`; play_testsquad.rs seats a preset by the types' slots).
-The slot belongs to the type, but the demo's own squads seat a character per squad: the Filthy Mutant is
-at the left of the Mutant Horde (slot 4) and at the bottom of the Kingman Posse (slot 3). A class has one
+The slot belongs to the type, but the demo's own squads seat a character per squad: the Supermutant is at
+the right of both the Mutant Horde and the Kingman Posse (slot 2), his own type in the Horde and a type of
+his own in the Posse. A seat may also give another slot than the home one (none does since #667 seated the
+Ugly Mutant, at the bottom in both squads, where the Filthy, home the left, had sat). A class has one
 home squad (`Class::library`), whose member its own key's type is; in another squad the same character is
 a type of its own in that squad's library with the seat's slot, `<class key>@<library>`
 (`mp_supermutant@kingman_posse`), so its place, skull and footsteps all follow the seat, as in the game,
@@ -354,8 +356,8 @@ Berserker, the Subversive's and the Red Hand's Orbital Beam, the Terrorist's Clo
 | Terrorist (`mp_terrorist`, real: the cut flag) | m03_c (25) | 50 rule | 2, Flint's (right; guess, #400) | `face_terrorist.tga` real | Tex's rule | **8 CSKILL_CLOAK, Gunthar Ghent's Cloak / 6 / 1.5, max-stamina 100, no sounds: demo-own guess** (#205: the product owner's request, the deathmatch Gunthar Ghent's numbers, objecttypes-dm.xml line 415, [his Cloak](skills/ghents-cloak.md); the campaign type has skill-set 0, cost 3, recovery 1.5) | Ion Beamer, 100 Energy Ammo (guess: the product owner's request of 2026-11-09, in place of the base's Confed LZR-23) |
 | Supermutant (`mp_supermutant`, real: the cut flag; also in the Posse) | e23 (669) | 95 rule | 2, Flint's (right; the product owner's, #401) | `face_supermutant.tga` real | kept 0 / 2.3 / 5 / 7 guess | **17 CSKILL_BOSS_SUPERMUTANT / 6 / 1.5, max-stamina 100: cost demo-own guess** (#212: the product owner's choice, 2026-11-09, where the campaign type's 1 a second left the bar still; recovery real; [the pound](skills/ground-pound.md)) | MNR-7 Bio, 5 Energy grenades, death effect h_e19a8348 real; 60 Bio Ammo rule (count guess) |
 | Molotov Mutant (`mp_mutant_molotov`, guess) | e23 (55) | 55 rule | 1, Tex's (top; the product owner's, #401) | `demo_face_mutant_molotov.tga` guess (demo-derived: the shared mutant face, box cleared, recoloured from the fur skin h_fe8edd48) | kept guess | 20 CSKILL_MOLOTOV_MUTANT / 3 / 1.5 real; built (#211: [the bottle, the lunge and the burst](skills/molotov-mutant.md), the player's design) | Confed LZR-10, 2 Gas grenades real |
-| Ugly Mutant (`mp_mutant_ugly`, guess) | e23 (55) | 75 rule | 3, Brutus's (bottom) | `demo_face_mutant_ugly.tga` guess (demo-derived: the shared face in its own colours, box cleared) | kept guess | **16 CSKILL_CORPSE_EATER / 3 / 1.5, max-stamina 100: demo-own guess** (#210: the product owner's request of 2026-11-09, the m03 types' numbers; the campaign type has skill-set 0; built: [the feed](skills/corpse-eater.md), as the Filthy Mutant's) | Foley 356 Tact, 25 11mm Ammo (guess: the product owner's request of 2026-11-09, in place of the base's Confed LZR-10) |
-| Filthy Mutant (`mp_mutant_filthy`, guess; also in the Posse) | e23 (55) | 70 rule | 4, Hawk's (left) | `demo_face_mutant_filthy.tga` guess (demo-derived: box cleared, recoloured from the head skin h_1ac02ad3) | kept guess | **16 CSKILL_CORPSE_EATER / 3 / 1.5, max-stamina 100: demo-own guess** (#210: the product owner's design, the m03 types' numbers; the campaign type has skill-set 0; built: [the feed](skills/corpse-eater.md)) | Jax-iP, 100 Sonic Ammo (guess: the product owner's request of 2026-11-09, in place of the base's Confed LZR-10) |
+| Ugly Mutant (`mp_mutant_ugly`, guess; also in the Posse, #667) | e23 (55) | 75 rule | 3, Brutus's (bottom) | `demo_face_mutant_ugly.tga` guess (demo-derived: the shared face in its own colours, box cleared) | kept guess | **16 CSKILL_CORPSE_EATER / 3 / 1.5, max-stamina 100: demo-own guess** (#210: the product owner's request of 2026-11-09, the m03 types' numbers; the campaign type has skill-set 0; built: [the feed](skills/corpse-eater.md), as the Filthy Mutant's) | Foley 356 Tact, 25 11mm Ammo (guess: the product owner's request of 2026-11-09, in place of the base's Confed LZR-10) |
+| Filthy Mutant (`mp_mutant_filthy`, guess) | e23 (55) | 70 rule | 4, Hawk's (left) | `demo_face_mutant_filthy.tga` guess (demo-derived: box cleared, recoloured from the head skin h_1ac02ad3) | kept guess | **16 CSKILL_CORPSE_EATER / 3 / 1.5, max-stamina 100: demo-own guess** (#210: the product owner's design, the m03 types' numbers; the campaign type has skill-set 0; built: [the feed](skills/corpse-eater.md)) | Jax-iP, 100 Sonic Ammo (guess: the product owner's request of 2026-11-09, in place of the base's Confed LZR-10) |
 
 **The cameras** (`Class::camera`; each with its reason in the class's `why` and the log, and `rule_gaps` checks the walk boom is
 2.9 - 4 m and the dead camera 3.5 - 4 m). **Every class has the common set, by the rule**: `CAMERA_COMMON`, **3.2 m at 1 degree** alive
@@ -373,7 +375,7 @@ deathmatch types' do. Standing on sdm_e34, Kingman and the Supermutant are frame
 | Squad (library) | Brutus's place (3) | Flint's place (2) | Hawk's place (4) | Tex's place (1) |
 |---|---|---|---|---|
 | Terrorist Cell (`terrorist_cell`, demo-own: #365's "Kingman's squad") | Red Hand 55 | Terrorist 50 | Subversive 70 | Edward Kingman 95 |
-| Kingman Posse (`kingman_posse`, the data's name h_0f3ad7a9) | Filthy Mutant 70 | Supermutant 95 | Subversive 70 | Edward Kingman 95 |
+| Kingman Posse (`kingman_posse`, the data's name h_0f3ad7a9) | Ugly Mutant 75 | Supermutant 95 | Subversive 70 | Edward Kingman 95 |
 | Mutant Horde (`mutant_horde`, demo-own: #365's "Monsters") | Ugly Mutant 75 | Supermutant 95 | Filthy Mutant 70 | Molotov Mutant 55 |
 
 The Horde's Ugly and Filthy and the Cell's boss and Red Hand are the rule's (the boss at the top, as the real squads'; the heavy
@@ -386,7 +388,9 @@ picture (h_19f9d1f0, in the front end's `splash_screen` library: a black-armoure
 the Supermutant, a crouching pink mutant and Kingman), but no `<squad>` entry, no library and no
 multiplayer types. So Kingman at the top follows the real squads' boss-at-slot-1 rule, and the rest is
 demo-own, the product owner's, from the picture: the Supermutant at the right, the picture's mutant
-(`mutant1.tga`, a pink bare-chested one) taken as the Filthy Mutant at the bottom (a guess), and the
+(`mutant1.tga`, a pink one with dark hair) as the **Ugly Mutant** at the bottom (#667, the product owner's:
+the Ugly's mesh h_0544f25a is the only mutant model with hair, the Filthy and Molotov share the bald
+h_18f5f8dc; #394 had taken him for the Filthy), and the
 picture's trooper taken as the Subversive at the left, the type `mp_subversive_marine@kingman_posse` (both cut
 select pictures, `terrorist.tga` and `subversive.tga`, show black-armoured troopers that look alike in the group
 picture; #394 read it as the Terrorist, #400 as the Subversive: **which one it is stays a guess**).

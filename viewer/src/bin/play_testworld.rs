@@ -253,7 +253,7 @@ fn list_thread(zone: &str, schemas: SchemaSet) -> Mutex<Receiver<Result<Vec<Bank
 pub(super) struct Entry {
     pub(super) zone: String,
     pub(super) title: String,
-    group: &'static str,
+    pub(super) group: &'static str,
     deathmatch: bool,
 }
 
@@ -511,7 +511,8 @@ fn scan(schemas: SchemaSet, levels: Vec<String>) -> Scan {
 /// session) and the scan started; the level menu on this map. The test map's music (TEST_MUSIC)
 /// starts loading as the music menu loads a bank, and plays once it's in (`finish_loads`; under
 /// BF_NO_MUSIC its bed alone, as that hook mutes the music only, #508; BF_MUTE loads and logs it but
-/// plays nothing, as with the menu).
+/// plays nothing, as with the menu); a bare floor has none (#309, play.rs `bare_floor`: CREATE LEVEL's
+/// empty map; the music menu still picks one).
 fn start_map(mut world: ResMut<World>, mut lists: ResMut<Lists>, game: Res<GameData>, current: Res<CurrentMap>, mut text: ResMut<WorldText>) {
     *world = World::default();
     text.0.clear();
@@ -529,7 +530,7 @@ fn start_map(mut world: ResMut<World>, mut lists: ResMut<Lists>, game: Res<GameD
     world.level_pick = lists.levels.iter().position(|e| e.zone == current.0).unwrap_or(0);
     world.sky = if current.0 == "flat" { "none".into() } else { format!("{}'s own", current.0) };
     world.music = world.sky.clone();
-    if current.0 == "flat" {
+    if current.0 == "flat" && !super::bare_floor() {
         world.music_loading = Some((TEST_MUSIC.into(), music_thread(TEST_MUSIC, game.0.schemas.clone())));
         world.bank = Some(TEST_MUSIC.into());
         world.music_quiet = true;
@@ -1416,11 +1417,13 @@ fn load_level(to: &str, deathmatch: bool) -> LevelLoad {
 /// The switch begins (the map is gone: `end_play`): what's left is logged (BF_TOOLS_LOG: only
 /// what was there before the map, nothing of its own; screenshots on their way and their
 /// observers aside, which go once saved), a loading screen goes up and the next level loads on
-/// a thread.
+/// a thread. The next map's test floor is bare if a map file a load puts on it says so, else not
+/// (#309, play.rs `bare_floor`: the level tool's Load of a map CREATE LEVEL made).
 #[allow(clippy::type_complexity)]
 fn start_switch(mut commands: Commands, mut switch: ResMut<Switch>, before: Option<Res<Before>>,
                 all: Query<(Entity, Has<bevy::render::view::screenshot::Screenshot>, Has<bevy::ecs::observer::Observer>)>,
-                players: Query<(), With<AudioPlayer>>) {
+                players: Query<(), With<AudioPlayer>>, files: Option<Res<super::editor_maps::MapFiles>>) {
+    super::set_bare_floor(files.as_deref().and_then(|f| f.coming()).is_some_and(|f| f.bare));
     if std::env::var("BF_TOOLS_LOG").is_ok() {
         let kept = before.as_ref().map_or(0, |b| b.0.len());
         let new = |e: &Entity| !before.as_ref().is_some_and(|b| b.0.contains(e));
