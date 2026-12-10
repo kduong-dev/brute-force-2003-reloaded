@@ -59,7 +59,8 @@
 //!  - **The occupant** (`wreck`, with play_vehicles.rs `control`): the ride ends when the hummer is
 //!    destroyed (`End::Wrecked`, #554), the body set down at a door (the driver's side first) on clear ground beyond what the
 //!    wreck reaches, its doors hanging out past the hummer's hull (`Vehicle::exit_wrecked`: x -2.41 to 2.27 against the hull's
-//!    -1.72 to 1.73), the camera back on it on foot (`leave`); it is put out
+//!    -1.72 to 1.73; on the water where a hummer wrecked in a liquid has no dry ground to put the body on, #650), the camera back on it on foot
+//!    (`leave`); it is put out
 //!    **alive and unhurt** (#649, the product owner's decision: the driver takes no damage while inside the hummer, `vehicles::safe_inside`;
 //!    #559's first build hurt it 15 and let the blast do the rest, 40 of Tex's 115). The blast's area, which starts the next frame
 //!    and would reach it at its door, leaves it alone (`EffectSpawn::spares`); every other hit on it counts once it is out.

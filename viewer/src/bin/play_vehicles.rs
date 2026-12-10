@@ -527,12 +527,22 @@ impl Vehicle {
     /// the wreck that replaces it reaches (`reach_wrecked`), not its hull's sides: the wreck's doors hang out past them, and its
     /// collision, put in the next frame, would stand across a body set down at the hull's spot (BLOCKING 1 of #559's review: the
     /// rider landed 0.25 m inside the driver's door). Where neither side has ground beyond the wreck's reach the hull's spots are the
-    /// answer, as `exit_among` gives them.
+    /// answer, as `exit_among` gives them. **Dry ground first, then the water** (#650): only where no spot at all has dry ground, a hummer
+    /// destroyed in a liquid puts its driver out on the water, as A does (`exit_dry_or_wet`), so a wreck always puts the rider out.
     pub fn exit_wrecked(&self, others: &[Vec3]) -> Option<Exit> {
         let a = world::arena()?;
         let place = self.place();
-        let ground = |at, door| ground_at(&a, self.object as u32, place.w_axis.y, at, door);
-        self.exit_avoiding(place, self.reach_wrecked(), others, ground).or_else(|| self.exit_avoiding(place, self.hull, others, ground))
+        self.exit_wrecked_dry_or_wet(place, others, self.ground(&a, place, false), self.ground(&a, place, true))
+    }
+
+    /// `exit_wrecked` with the grounds given (`ground`: `dry`, and `wet` with a liquid allowed over the spot): the spots beyond the wreck's
+    /// reach and then the hull's with the dry ground, and only where neither has a spot the same two passes with the wet (#650). The dry
+    /// outcome of every hummer on dry land is what it was.
+    fn exit_wrecked_dry_or_wet(&self, place: Mat4, others: &[Vec3], dry: impl Fn(Vec2, Vec3) -> Option<f32>, wet: impl Fn(Vec2, Vec3) -> Option<f32>) -> Option<Exit> {
+        let beyond = |ground: &dyn Fn(Vec2, Vec3) -> Option<f32>| {
+            self.exit_avoiding(place, self.reach_wrecked(), others, ground).or_else(|| self.exit_avoiding(place, self.hull, others, ground))
+        };
+        beyond(&dry).or_else(|| beyond(&wet))
     }
 
     /// `exit_among` with the ground given as `exit_with` takes it, the spots beyond the box `reach`: the first spot `ground` accepts that
@@ -556,18 +566,20 @@ impl Vehicle {
     /// Where a character whose feet are at `feet`, one the wreck's collision overlaps (the caller's test: `near_wreck`, then the
     /// triangles), goes when the wreck that replaces the hummer is put in at `place` (#559): the nearest spot beyond the wreck's reach
     /// on the side it is nearer to, then the other (`SPOTS`, along the character's own place along the wreck instead of the doors'), that
-    /// `ground_at` accepts and no one of `others` stands on (their hips); None where no spot has ground. **The demo's own**: the game
-    /// puts no wreck down.
+    /// `ground_at` accepts and no one of `others` stands on (their hips); None where no spot has ground. Where no spot has dry ground
+    /// the same spots are tried with a liquid allowed over them (`ground_in` with `wet`, #650: a character the wreck of a hummer in a pond
+    /// overlaps is set down on the water, as the rider is by `exit_wrecked`). **The demo's own**: the game puts no wreck down.
     pub fn out_of_wreck(&self, place: Mat4, feet: Vec3, others: &[Vec3]) -> Option<Vec3> {
         let reach = self.reach_wrecked();
         let local = place.inverse().transform_point3(feet);
         let a = world::arena()?;
         let nearer = if local.x < (reach.lo.x + reach.hi.x) * 0.5 { Side::Driver } else { Side::Passenger };
         let other = if nearer == Side::Driver { Side::Passenger } else { Side::Driver };
-        [nearer, other].into_iter().flat_map(|side| self.spots(place, side, reach, local.z)).find_map(|(spot, door)| {
+        let spots: Vec<(Vec3, Vec3)> = [nearer, other].into_iter().flat_map(|side| self.spots(place, side, reach, local.z)).collect();
+        [false, true].into_iter().find_map(|wet| spots.iter().find_map(|&(spot, door)| {
             let at = Vec2::new(spot.x, spot.z);
-            ground_at(&a, self.object as u32, feet.y, at, door).filter(|&y| !crowded(others, at, y)).map(|y| Vec3::new(spot.x, y, spot.z))
-        })
+            ground_in(&a, self.object as u32, feet.y, at, door, wet).filter(|&y| !crowded(others, at, y)).map(|y| Vec3::new(spot.x, y, spot.z))
+        }))
     }
 
     /// What each side's exit is on the arena as it is (the driver's first), for the log: the first spot `ground_at` accepts on
@@ -1265,6 +1277,35 @@ mod tests {
         assert!(v.exit_with(p, |_, _| Some(16.9)).expect("an exit").feet.x + BODY_RADIUS > 47.6 + WRECK.lo.x, "the hull's spot is under the doors");
         // (no model for the wreck: the hull's own reach, as before)
         assert_eq!(hummer().reach_wrecked(), Hull { lo: LO, hi: HI });
+    }
+
+    /// A hummer destroyed in a pond puts its rider out on the water (#650: the driver can always get out, a wreck's as A's): the same spots as
+    /// on dry land, beyond the wreck's reach and then the hull's, dry before wet (a dry spot under the wreck's doors beats a wet one beyond them,
+    /// as it did before the water counted), and no ground at all still gives none.
+    #[test]
+    fn a_wrecked_hummer_in_water_puts_its_rider_out_on_the_water() {
+        let v = Vehicle { wreck: Some(WRECK), ..hummer() };
+        let p = v.place();
+        let ground = |_: Vec2, _: Vec3| Some(16.9);
+        let none = |_: Vec2, _: Vec3| None::<f32>;
+        // (nothing dry: the driver's first spot beyond the wreck's reach, on the water)
+        let e = v.exit_wrecked_dry_or_wet(p, &[], none, ground).expect("a spot on the water");
+        assert_eq!((e.side, e.tried), (Side::Driver, [1, 0]));
+        assert!((e.feet.x - (47.6 + WRECK.lo.x - OUT)).abs() < 1e-4, "{}", e.feet);
+        // (dry beyond the reach: that one, and the water is never asked)
+        let asked = std::cell::Cell::new(0);
+        let e = v.exit_wrecked_dry_or_wet(p, &[], ground, |_: Vec2, _: Vec3| { asked.set(asked.get() + 1); Some(16.9) }).expect("a dry spot");
+        assert!((e.feet.x - (47.6 + WRECK.lo.x - OUT)).abs() < 1e-4 && asked.get() == 0, "{} {}", e.feet, asked.get());
+        // (dry only at the hull's spots, under the wreck's doors: taken before the water beyond them)
+        let dry_hull = |at: Vec2, _: Vec3| ((at.x - 47.6).abs() <= HI.x + OUT + 0.01).then_some(16.9);
+        let e = v.exit_wrecked_dry_or_wet(p, &[], dry_hull, |_: Vec2, _: Vec3| { asked.set(asked.get() + 1); Some(16.9) }).expect("the hull's dry spot");
+        assert!(e.feet.x + BODY_RADIUS > 47.6 + WRECK.lo.x && asked.get() == 0, "{} {}", e.feet, asked.get());
+        // (the passenger's side's water, the driver's blocked: past the wreck's other door)
+        let e = v.exit_wrecked_dry_or_wet(p, &[], none, |at: Vec2, _: Vec3| (at.x > 47.6).then_some(16.9)).expect("the other side's water");
+        assert_eq!(e.side, Side::Passenger);
+        assert!((e.feet.x - (47.6 + WRECK.hi.x + OUT)).abs() < 1e-4, "{}", e.feet);
+        // (no ground at all, wet or dry: none, the body stays where it is parked)
+        assert!(v.exit_wrecked_dry_or_wet(p, &[], none, none).is_none());
     }
 
     /// `near_wreck` is the first test of who the wreck might reach, the wreck's box grown by a body's radius and its height: a body at the
