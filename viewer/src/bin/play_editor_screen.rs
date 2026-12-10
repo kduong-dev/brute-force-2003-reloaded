@@ -1153,6 +1153,15 @@ pub(super) struct EditorScreen {
 // ---------------------------------------------------------------------------------------------
 // The plugin
 
+impl EditorScreen {
+    /// The text in the search box of `panel`'s list `source` ("" if none has been typed; one typed
+    /// before the list was in is its own, as `view_of` has it): the level tool's is the name a map is
+    /// saved under (#188, play_editor_maps.rs `save_name`).
+    pub(super) fn search(&self, panel: Panel, source: &str) -> &str {
+        self.views.get(&(panel, source.to_string())).or_else(|| self.views.get(&(panel, String::new()))).map_or("", |v| v.search.as_str())
+    }
+}
+
 /// The screen's view system (`screen_view`), for what runs after it: the thumbnails it asked for are
 /// made after it (play_thumbs.rs, #521).
 #[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]

@@ -120,6 +120,7 @@
 //! (play_grenade.rs, play_gas.rs) is the squad thrower's only.
 
 use super::*;
+use super::editor::{no_number, MAX_ID};
 use bf_viewer::bf::hash::h;
 use bf_viewer::level_scene::{ModelPart, Placed};
 
@@ -296,7 +297,9 @@ pub(super) struct Tools {
     /// tool's copy (#521); its see-through copy shows it (play_npc_ghost.rs). Edit mode's only: in play
     /// the menu's NPCs face the controlled character
     pub(super) npc_turn: f32,
-    /// the NPCs spawned so far (the last one's number)
+    /// the NPCs spawned so far (the last one's number; a map file's load keeps its NPCs' numbers,
+    /// `reserve_npcs_up_to`, and gives one whose number is taken a new one, `reserve_npc`): MAX_ID at
+    /// most (play_editor.rs)
     spawned: u32,
     /// the object menu: the entry picked (into `Catalogue`) and its turn (rad)
     object: usize,
@@ -339,6 +342,31 @@ impl Tools {
     /// (play_npc_ghost.rs, #521).
     pub(super) fn npc_pick(&self) -> usize {
         self.npc_type
+    }
+
+    /// The NPC numbers up to `n` kept for NPCs still to be spawned under them (#188: a map file's), so
+    /// one spawned meanwhile takes a number after them (#188's review). A file's numbers are MAX_ID at
+    /// most (play_editor_maps.rs `id_at`), and `reserve_npc` gives none past it.
+    pub(super) fn reserve_npcs_up_to(&mut self, n: u32) {
+        self.spawned = self.spawned.max(n);
+    }
+
+    /// The NPC number for a new NPC (the NPC tool's, a hook's, a paste's; #188: a map file's NPC whose
+    /// number an NPC spawned before the load has, play_editor_maps.rs `keep_numbers`): no other NPC
+    /// takes it. None once MAX_ID is given (#188's review: a file's NPC numbered MAX_ID loaded, and the
+    /// NPCs spawned after it were numbered past it, saved, and skipped on the next load): the NPC isn't
+    /// spawned then, saying so (play_editor.rs `no_number`).
+    pub(super) fn reserve_npc(&mut self) -> Option<u32> {
+        (self.spawned < MAX_ID).then(|| {
+            self.spawned += 1;
+            self.spawned
+        })
+    }
+
+    /// Whether no NPC number is left for a new NPC (`reserve_npc` would give none): the selection's
+    /// paste of an NPC says so at once (play_editor_select.rs `paste`).
+    pub(super) fn npcs_full(&self) -> bool {
+        self.spawned >= MAX_ID
     }
 }
 
@@ -474,6 +502,14 @@ struct Entry {
 /// grenade types are loaded).
 #[derive(Resource, Default)]
 pub(super) struct Catalogue(Vec<Entry>);
+
+impl Catalogue {
+    /// Whether the entries are built (the object tool builds them in its first frame with the grenade
+    /// types in): what a map file's objects are checked against (#188, play_editor_maps.rs).
+    pub(super) fn ready(&self) -> bool {
+        !self.0.is_empty()
+    }
+}
 
 /// A grenade put on the ground by the object tool: its type (a `GrenadeKits` index).
 #[derive(Component)]
@@ -620,6 +656,11 @@ pub(super) enum Hook {
     /// the map editor's ground tool (#194, play_editor_ground.rs; edit mode): an edit by its word and
     /// its values as BF_EDITOR_GROUND gives them (`editor_ground::Op::read` reads them)
     EditorGround(String, Vec<String>),
+    /// the map saved to a map file (#188, play_editor_maps.rs), under this name (None: the map's own
+    /// name, the one it was loaded or last saved under, else the next free one)
+    MapSave(Option<String>),
+    /// a map file loaded (#188): a saved map's name, or a file's path
+    MapLoad(String),
 }
 
 impl std::fmt::Debug for FreeCam {
@@ -765,6 +806,11 @@ impl std::fmt::Debug for FreeCam {
 ///    BF_EDITOR_GROUND=<s>,<word>[,<values>][;...] (new, remove, brush, radius, strength, falloff,
 ///    height, size, spacing, stroke, hold, undo, redo; #195's paint and erase; #186's liquid, pour,
 ///    pick, surface, depth, width, length, round, dig and drain; their values in that module's notes).
+///  - The map editor's map files (play_editor_maps.rs, #188; in edit mode and in play):
+///    BF_EDITOR_SAVE=<s>[,<name>][;...] (the map saved, as the level tool's Save does: under that name,
+///    else the map's own) and BF_EDITOR_LOAD=<s>,<name or path> (a saved map, or a file, loaded as the
+///    level tool's Load does: its level switched to, then what it holds made). BF_TEST_MAP_FILE=<path>
+///    and BF_MAPS_DIR=<folder> are read once, at the start (that module's notes).
 ///
 /// Every hook but BF_TEST_LEVEL acts on one map of the session only (a switch would otherwise
 /// replay them on each map): the first, or the n-th with BF_TEST_ON_MAP=<n> (the tools on a map
@@ -776,6 +822,22 @@ pub(super) struct Script {
     steps: Vec<(f32, Hook)>,
     next: usize,
     pub(super) now: Vec<Hook>,
+}
+
+impl Script {
+    /// `hooks` due at `at` (the controlled character's clock), after the steps due by then: a map file
+    /// being loaded (#188, play_editor_maps.rs) has its sky, its music, its squad and its level switch
+    /// made by the hooks that make them, due in the next frame (`run_script`).
+    pub(super) fn insert(&mut self, at: f32, hooks: Vec<Hook>) {
+        let i = self.next + self.steps[self.next..].iter().take_while(|s| s.0 <= at).count();
+        self.steps.splice(i..i, hooks.into_iter().map(|h| (at, h)));
+    }
+
+    /// Whether a step due by `at` hasn't run yet (the steps are in their order of time): a map file's
+    /// load waits for the hooks it inserted (#188's review: its "Loaded" came before the sky's).
+    pub(super) fn due_by(&self, at: f32) -> bool {
+        self.steps.get(self.next).is_some_and(|s| s.0 <= at)
+    }
 }
 
 /// The test session (from `--test` to the window closing, across level switches): how many
@@ -1116,6 +1178,13 @@ fn read_hooks(map: usize) -> Vec<(f32, Hook)> {
     for e in entries("BF_EDITOR_GROUND") {
         add(num(&e, 0), e.get(1).filter(|w| !w.is_empty()).map(|w| Hook::EditorGround(w.to_ascii_lowercase(), e[2..].to_vec())));
     }
+    // the map editor's map files (#188, play_editor_maps.rs): a name (a path may hold commas: put back)
+    for e in entries("BF_EDITOR_SAVE") {
+        add(num(&e, 0), Some(Hook::MapSave(e.get(1..).map(|w| w.join(",")).filter(|n| !n.trim().is_empty()))));
+    }
+    for e in entries("BF_EDITOR_LOAD") {
+        add(num(&e, 0), e.get(1..).map(|w| w.join(",")).filter(|n| !n.trim().is_empty()).map(Hook::MapLoad));
+    }
     out.sort_by(|a, b| a.0.total_cmp(&b.0));
     out
 }
@@ -1139,7 +1208,9 @@ pub(super) fn run_script(player: Res<Player>, mut script: ResMut<Script>) {
 /// `bracketleft` (or `[`, the gallery's key, #397), `enter`, `delete`, `up`, `down`, `pageup`,
 /// `pagedown`, `left`, `right`, `esc`, `space`, `backspace` or `shift` (the music menu's
 /// Shift+Enter, #398: two entries at the same time press both together) or `backslash` (the scenery
-/// tool's key in play, #268) or `f6` (the squad's invincibility switch, #618): the ones the tools' menus read. (`semicolon` and not `;`: the hooks' entries are separated by that.)
+/// tool's key in play, #268) or `f6` (the squad's invincibility switch, #618) or `ctrl` (the left one: the
+/// map editor's Ctrl+S, #188, two entries at the same time again): the ones the tools' menus read.
+/// (`semicolon` and not `;`: the hooks' entries are separated by that.)
 fn key_named(s: &str) -> Option<KeyCode> {
     use KeyCode::*;
     let letters = [KeyA, KeyB, KeyC, KeyD, KeyE, KeyF, KeyG, KeyH, KeyI, KeyJ, KeyK, KeyL, KeyM, KeyN, KeyO, KeyP, KeyQ, KeyR, KeyS, KeyT, KeyU, KeyV, KeyW,
@@ -1165,6 +1236,7 @@ fn key_named(s: &str) -> Option<KeyCode> {
             "shift" => Some(ShiftLeft),
             "backslash" => Some(Backslash),
             "f6" => Some(F6),
+            "ctrl" | "control" => Some(ControlLeft),
             _ => None,
         },
     }
@@ -1737,13 +1809,30 @@ pub(super) fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
             status.message = Some(("Nothing under the crosshair".into(), MESSAGE_TIME));
             continue;
         };
-        // (one the selection makes again keeps its number, #187)
+        // (one the selection makes again keeps its number, #187; the next new one's comes after it: a
+        // map file's NPCs are made again under their own numbers, #188. A new one takes the next thing
+        // number too, where the selection's and a file's have theirs. With no number left, MAX_ID given,
+        // it isn't spawned, saying so; one the selection asked for is told back, `Asks::unmade`: #188's
+        // review)
         let id = match again.and_then(|a| a.0) {
-            Some(n) => n,
-            None => {
-                tools.spawned += 1;
-                tools.spawned
+            Some(n) => {
+                tools.reserve_npcs_up_to(n);
+                Some(n)
             }
+            None => tools.reserve_npc(),
+        };
+        let number = match again {
+            Some(a) => Some(a.1),
+            None => id.and_then(|_| placements.reserve()),
+        };
+        let (Some(id), Some(number)) = (id, number) else {
+            let why = no_number("spawn", &game.0.type_label(kind));
+            println!("test tools: {why}");
+            if let Some(a) = again {
+                asks.unmade.push((a.1, why.clone()));
+            }
+            status.message = Some((why, MESSAGE_TIME));
+            continue;
         };
         // a squad type is its slot's character; any other is OTHER with its own type
         let mut m = Player::new(squad_of(kind));
@@ -1789,7 +1878,7 @@ pub(super) fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
             status.message = Some((format!("Spawned {label}"), MESSAGE_TIME));
         }
         let thing = super::editor::Thing::Npc { id, kind, team, fight, follow, frozen, placement: placed.as_ref().map(|pl| pl.name), weapon: gun };
-        placements.add_as(again.map(|a| a.1), thing, ground, m.yaw, false, None);
+        placements.add_as(number, thing, ground, m.yaw, false, None);
         squad.0.push(m);
     }
     let aimed = npc_at(&squad, origin, dir);
@@ -2160,18 +2249,17 @@ pub(super) fn spot_at(origin: Vec3, dir: Vec3, freecam: bool, air: f32) -> Optio
 /// pickup is also put on the `shelf`, so Home can put it back where it was if it's taken. A turret
 /// (#538) takes the team `turret_team` (`Tools::turret_team`) and is made one by play_placed_turrets.rs
 /// in the same frame (`LateTurret`; the first one on the flat floor a frame later); the listing keeps
-/// its team. `id`: the number it's listed under (#187: one the selection makes again keeps its own,
-/// play_editor_select.rs), else the next; that number is returned.
+/// its team. `id`: the number it's listed under (a new one's from `Placements::reserve`; #187: one the
+/// selection makes again keeps its own, play_editor_select.rs; #188: a map file's its own).
 #[allow(clippy::too_many_arguments)]
 fn place(commands: &mut Commands, game: &mut Game, assets: &mut ModelAssets, placements: &mut super::editor::Placements,
-         shelf: &mut super::testpickups::Shelf, list: &[Entry], i: usize, spot: Spot, yaw: f32, turret_team: u8, id: Option<u32>) -> u32 {
+         shelf: &mut super::testpickups::Shelf, list: &[Entry], i: usize, spot: Spot, yaw: f32, turret_team: u8, id: u32) {
     let e = &list[i];
     let (pose, name) = (placed_at(e, spot.at(), yaw), format!("placed {}", e.label));
     let root = commands.spawn((pose, Visibility::default(), Name::new(name.clone()))).id();
     let team = e.kind.is_turret().then_some(turret_team);
-    // (a number given: the selection's undo makes it again, or its paste, #187)
-    let id = placements.add_as(id, super::editor::Thing::Object { label: e.label.clone(), kind: e.kind, team }, spot.at(), yaw, matches!(spot, Spot::Air { .. }),
-                               Some(root));
+    placements.add_as(id, super::editor::Thing::Object { label: e.label.clone(), kind: e.kind, team }, spot.at(), yaw, matches!(spot, Spot::Air { .. }),
+                      Some(root));
     commands.entity(root).insert(super::editor::PlacedId(id));
     let air = matches!(spot, Spot::Air { .. });
     let fall = || super::pickups::Thrown { velocity: Vec3::ZERO, spin: Vec3::ZERO };
@@ -2219,13 +2307,12 @@ fn place(commands: &mut Commands, game: &mut Game, assets: &mut ModelAssets, pla
                 spawn_parts(commands, game, assets, &stand.model.parts, false, under, false);
                 spawn_parts(commands, game, assets, &turret.model.parts, true, root, false);
             }
-            return id;
+            return;
         }
         // (an effect isn't put as an object: `object_tool` asks play_effects.rs for it)
         Kind::Body(_) | Kind::Ale(_) => {}
     }
     spawn_parts(commands, game, assets, &e.model.parts, matches!(e.kind, Kind::Turret(_)), root, false);
-    id
 }
 
 /// An object entry's key: its type's, weapon's, effect's, ALE effect's or turret's hash, or a
@@ -2411,7 +2498,15 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
             }
             continue;
         }
-        place(&mut commands, &mut game.0, &mut assets, &mut placements, &mut shelf, &list.0, i, at, yaw, team, id);
+        // (a new one takes the next number, where the selection's and a map file's have theirs; with
+        // none left, MAX_ID given, it isn't placed, saying so: #188's review)
+        let Some(number) = id.or_else(|| placements.reserve()) else {
+            let why = no_number("place", &list.0[i].label);
+            println!("test tools: {why}");
+            status.message = Some((why, MESSAGE_TIME));
+            continue;
+        };
+        place(&mut commands, &mut game.0, &mut assets, &mut placements, &mut shelf, &list.0, i, at, yaw, team, number);
         // (the selection says what its undo or paste did: play_editor_select.rs)
         if id.is_none() {
             status.message = Some((format!("Placed {}", list.0[i].label), MESSAGE_TIME));
@@ -2556,7 +2651,7 @@ const CTRL_ALONE: f32 = 0.25;
 /// the follow and death cameras have put theirs). In edit mode either Ctrl is the selection's
 /// shortcuts' key too (#187, play_editor_select.rs `keys_ops`), and flies down too: once held
 /// CTRL_ALONE s with no shortcut's key pressed with it in that hold (`editor_select::CHORD_KEYS`); D
-/// (Ctrl+D duplicates) doesn't fly while it's held. Out of edit mode the left Ctrl alone flies down,
+/// (Ctrl+D duplicates) and S (Ctrl+S saves the map, #188) don't fly while it's held. Out of edit mode the left Ctrl alone flies down,
 /// as before. `ctrl`: how long Ctrl has been held, and whether a shortcut went with it in this hold.
 #[allow(clippy::too_many_arguments)]
 fn fly(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, motion: Res<AccumulatedMouseMotion>, mut tools: ResMut<Tools>, player: Res<Player>,
@@ -2578,8 +2673,10 @@ fn fly(time: Res<Time>, keys: Res<ButtonInput<KeyCode>>, motion: Res<Accumulated
     };
     let ctrl_down = held && (!tools.edit || (ctrl.0 >= CTRL_ALONE && !ctrl.1));
     let right = if tools.edit && held { 0.0 } else { key(KeyCode::KeyD) };
+    // (nor S, back, while it's held: Ctrl+S saves the map, #188, play_editor_maps.rs)
+    let back = if tools.edit && held { 0.0 } else { key(KeyCode::KeyS) };
     let up = key(KeyCode::Space).max(key(KeyCode::KeyE)) - (ctrl_down as i32 as f32).max(key(KeyCode::KeyQ));
-    let mut v = Vec3::new(right - key(KeyCode::KeyA), up, key(KeyCode::KeyW) - key(KeyCode::KeyS));
+    let mut v = Vec3::new(right - key(KeyCode::KeyA), up, key(KeyCode::KeyW) - back);
     let mut fast = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
     if let Some((until, hv, hf)) = tools.fly {
         if player.sim_time < until {

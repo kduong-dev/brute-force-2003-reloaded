@@ -2268,7 +2268,9 @@ scenery list (`Scenery::is_ready`):
   at where it was put, its root marked `PlacedId`; `track` marks it `Dead`/`Gone` when it breaks ("placement 1 object
   Human turret (e05) (Turret(333484210), team 1) at [0.00, -1.05, -9.00] turned 180 deg: Gone"). The map editor's
   selection (#187, #623) moves, turns, copies and deletes it with its stand, and a level's turret with the stand the
-  level put under it ("The editor's selection", below); saving it isn't built (#188).
+  level put under it ("The editor's selection", below); a map file saves it with the map and loads it again (#188:
+  its type, team, place and turn; a turret on its stand as one, `turret_on_stand`; [editor.md](../editor.md), "Saving
+  and loading a map").
 
 **The team.** A level's 49 turrets are all team 1, the enemies'. The tool's choice is the next turret's team: **hostile**
 (`ENEMY_TEAM`, 1: at first, as the level placements) or **the squad's own side** (0), set by J while a turret is picked
@@ -2460,7 +2462,7 @@ selection", "Turrets") moves, turns and deletes a turret with its stand as one, 
   unit tests, not in the game.
 * A level turret's kill reward is paid in a campaign mission only (`object_award`): the editor's flat floor and the
   test session pay nothing, so a placed turret's reward wasn't seen; on e05 in a campaign run it goes through the same call.
-* Not done: its save and load (#188), which needs its type, team, place and turn. The sounds weren't heard (the runs
+* Not done (then): its save and load, which #188's map file does since. The sounds weren't heard (the runs
   were muted).
 
 ### Turrets 11: the weapon's fire sound (#566)

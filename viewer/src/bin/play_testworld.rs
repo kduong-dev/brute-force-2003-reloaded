@@ -283,9 +283,10 @@ type MusicLoad = Result<Vec<(String, Vec<u8>, &'static str, f32)>, String>;
 type LevelLoad = Result<(LoadedMap, Option<String>), String>;
 
 /// The map's state of the menus (`start_map` as each map starts): the picks, what's shown and
-/// playing, the map's own clear colour (before a sky changed it), what's loading.
+/// playing, the map's own clear colour (before a sky changed it), what's loading; the sky and music
+/// picked on this map as the hooks name them (`picked`: what a map file saves, #188).
 #[derive(Resource, Default)]
-struct World {
+pub(super) struct World {
     sky_pick: usize,
     music_pick: usize,
     level_pick: usize,
@@ -313,6 +314,30 @@ struct World {
     /// Backspace was pressed while the track list was open: the list's back, taken off the demo's
     /// own use of the key (leaving for the front end, `hold_back`)
     back: bool,
+    /// the sky and the music picked on this map, as BF_TEST_SKY and BF_TEST_MUSIC name them (`picked`);
+    /// None: none picked, the map's own
+    sky_picked: Option<String>,
+    music_picked: Option<String>,
+    /// the map files' listing the level menu's rows were last made from (`MapFiles::stamp`, #188)
+    saved_stamp: u64,
+}
+
+impl World {
+    /// The sky and the music picked on this map, each as the hook that picks it again names it
+    /// (BF_TEST_SKY: `none`, `map` or a level; BF_TEST_MUSIC: `off`, `map`, a level, `bank:<name>` or
+    /// `track:<level>:<name>`); None where nothing was picked (the map's own, the test map's
+    /// TEST_MUSIC). A map file saves them (#188, play_editor_maps.rs) and its load picks them by
+    /// those hooks.
+    pub(super) fn picked(&self) -> (Option<&str>, Option<&str>) {
+        (self.sky_picked.as_deref(), self.music_picked.as_deref())
+    }
+
+    /// Whether a sky is loading on a thread, and whether music is (a mix, a track, a bank's track
+    /// list): a map file's load waits for the ones it asked for before it says it's loaded (#188's
+    /// review: the sky's message took the place of the load's three frames after it).
+    pub(super) fn loading(&self) -> (bool, bool) {
+        (self.sky_loading.is_some(), self.music_loading.is_some() || self.track_loading.is_some())
+    }
 }
 
 /// A bank's track list being read on a thread (`list_thread`): the bank, the track to play when
@@ -516,9 +541,35 @@ fn start_map(mut world: ResMut<World>, mut lists: ResMut<Lists>, game: Res<GameD
 
 /// A level by name: its archive's name, else the first whose title contains it (any case).
 fn find_level(lists: &Lists, name: &str) -> Option<usize> {
+    find_entry(&lists.levels, name)
+}
+
+/// `find_level`'s rule on a list of levels (`level_list`'s, as the menus' is).
+fn find_entry(levels: &[Entry], name: &str) -> Option<usize> {
     let n = name.trim().to_ascii_lowercase();
     let n = if n == "test" { "flat".to_string() } else { n };
-    lists.levels.iter().position(|e| e.zone == n).or_else(|| lists.levels.iter().position(|e| e.title.to_ascii_lowercase().contains(&n)))
+    levels.iter().position(|e| e.zone == n).or_else(|| levels.iter().position(|e| e.title.to_ascii_lowercase().contains(&n)))
+}
+
+/// Why a map file's sky (`music` false) or music (true), in the words `World::picked` saves (#188,
+/// play_editor_maps.rs), isn't one its hook can pick, if it isn't: the hook's own rules (`world_menus`):
+/// `none` (a sky) or `off` (music), `map`, a level of the list (`find_entry`), `bank:` and a bank track
+/// (`find_group_track`), `track:` and a level. A bank's track by its name or place is the hook's to find
+/// once the bank's list is read. The load counts one among its problems and leaves it out, where the
+/// hook said so only on the console (#188's review).
+pub(super) fn pick_problem(game: &Game, word: &str, music: bool) -> Option<String> {
+    let levels = level_list(game);
+    let level = |n: &str| find_entry(&levels, n).is_some();
+    let u = word.trim().to_ascii_lowercase();
+    let ok = match u.as_str() {
+        "map" => true,
+        "none" => !music,
+        "off" => music,
+        w if music && (w.starts_with(BANK_PREFIX) || w.starts_with(UNUSED_PREFIX)) => find_group_track(w.split_once(':').map_or("", |p| p.1)).is_some(),
+        w if music && w.starts_with(TRACK_PREFIX) => w[TRACK_PREFIX.len()..].split_once(':').is_some_and(|(z, _)| level(z)),
+        w => !w.is_empty() && level(w),
+    };
+    (!ok).then(|| format!("its {} \"{word}\" isn't one this demo has", if music { "music" } else { "sky" }))
 }
 
 /// What a menu's pick means: entry 0 "none" / "off", 1 the map's own, then the list's levels; and
@@ -529,7 +580,8 @@ enum Pick {
     Own,
     Level(usize),
     Group(usize),
-    Track(Box<BankTrack>),
+    /// the bank's level, the track's place in its list, the track
+    Track(String, usize, Box<BankTrack>),
 }
 
 /// The menus (Y, U, L: their keys are the tool registry's, `editor::open_tools`) and their
@@ -537,13 +589,18 @@ enum Pick {
 /// buttons are the editor's screen's too (play_editor_screen.rs `ToolLists`, `publish`): a row
 /// clicked there is taken as Enter takes it (the sky shown, the music played), but in the level
 /// menu, where it's the pick and the menu's button loads it; a click in the world takes nothing
-/// (the product owner's choice, #520).
+/// (the product owner's choice, #520). The level menu lists the saved maps after the levels (#188,
+/// play_editor_maps.rs): one picked, Enter or the Load button loads it (`MapFiles::ask_load`), and
+/// its Save as button saves the map under the name typed in its search box (`MapFiles::ask_save`;
+/// Ctrl+S saves under the map's own). While a save asks whether to replace another map's file
+/// (`MapFiles::asking`), the two buttons answer it (`MapFiles::answer`).
 #[allow(clippy::too_many_arguments)]
 fn world_menus(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
                scroll: Res<AccumulatedMouseScroll>, mut tools: ResMut<Tools>, mut world: ResMut<World>, mut lists: ResMut<Lists>,
                script: Res<Script>, current: Res<CurrentMap>, game: Res<GameData>, mut status: ResMut<UsePanel>,
                mut next: ResMut<NextState<AppState>>, mut clear: ResMut<ClearColor>, skies: Query<Entity, With<SkyLayer>>,
-               music: Query<Entity, With<super::LevelMusic>>, mut seam: ResMut<super::editor_screen::ToolLists>) {
+               music: Query<Entity, With<super::LevelMusic>>, mut seam: ResMut<super::editor_screen::ToolLists>,
+               (mut files, screen): (ResMut<super::editor_maps::MapFiles>, Res<super::editor_screen::EditorScreen>)) {
     // (a plain reference, so the track lists and the picks can be borrowed side by side)
     let world = &mut *world;
     // the scan's lists, once in
@@ -689,11 +746,11 @@ fn world_menus(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
             let n = rows.map_or(0, |r| r.len());
             let pick = row(n).unwrap_or(pick);
             let pick = if n == 0 { 0 } else { (pick as i32 + d).rem_euclid(n as i32) as usize };
-            world.tracks = Some((zone, pick));
+            world.tracks = Some((zone.clone(), pick));
             if back || press == Some(0) {
                 world.tracks = None;
             } else if take || clicked(n) {
-                bank = rows.and_then(|r| r.get(pick)).map(|t| Pick::Track(Box::new(t.clone())));
+                bank = rows.and_then(|r| r.get(pick)).map(|t| Pick::Track(zone.clone(), pick, Box::new(t.clone())));
             }
         }
         Panel::Music => {
@@ -734,15 +791,30 @@ fn world_menus(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
             }
             step_bank += step(KeyCode::ArrowRight) - step(KeyCode::ArrowLeft);
         }
-        // (a row clicked on the screen is only the pick: the screen's button loads it, as Enter does)
+        // (a row clicked on the screen is only the pick: the screen's button loads it, as Enter does;
+        // the saved maps after the levels, #188: one of those is loaded from its file, and the second
+        // button saves the map. While a save asks whether to replace another map's file, the two buttons
+        // answer it, yes and no, and Enter loads nothing: #188's review)
         Panel::Levels => {
-            let n = lists.levels.len().max(1);
-            if let Some(i) = row(lists.levels.len()) {
+            let all = lists.levels.len() + files.saved().len();
+            if let Some(i) = row(all) {
                 world.level_pick = i;
             }
-            world.level_pick = (world.level_pick as i32 + d).rem_euclid(n as i32) as usize;
-            if take || press == Some(0) {
-                switch = Some(world.level_pick);
+            world.level_pick = (world.level_pick as i32 + d).rem_euclid(all.max(1) as i32) as usize;
+            if files.asking().is_some() {
+                if let Some(b) = press.filter(|&b| b < 2) {
+                    files.answer(b == 0);
+                }
+            } else {
+                if take || press == Some(0) {
+                    match world.level_pick.checked_sub(lists.levels.len()) {
+                        None => switch = Some(world.level_pick),
+                        Some(k) => files.ask_load(k),
+                    }
+                }
+                if press == Some(1) {
+                    files.ask_save();
+                }
             }
         }
         _ => {}
@@ -772,7 +844,7 @@ fn world_menus(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
                             if let Some(t) = world.tracks.as_mut().filter(|t| t.0 == zone) {
                                 t.1 = i;
                             }
-                            bank = Some(Pick::Track(Box::new(rows[i].clone())));
+                            bank = Some(Pick::Track(zone.clone(), i, Box::new(rows[i].clone())));
                         }
                         None => {
                             println!("test tools: no track {which} in {zone} ({} tracks)", rows.len());
@@ -810,12 +882,18 @@ fn world_menus(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
         sky = None;
     }
     if let Some(p) = sky {
+        // (as the hook names it, for the map file: #188)
+        world.sky_picked = match &p {
+            Pick::None | Pick::Group(_) | Pick::Track(..) => Some("none".into()),
+            Pick::Own => Some("map".into()),
+            Pick::Level(i) => Some(lists.levels[*i].zone.clone()),
+        };
         let zone = match p {
             Pick::None => None,
             Pick::Own => Some(current.0.clone()).filter(|m| m != "flat"),
             Pick::Level(i) => Some(lists.levels[i].zone.clone()),
             // (the music menu's: no sky picks one)
-            Pick::Group(_) | Pick::Track(_) => None,
+            Pick::Group(_) | Pick::Track(..) => None,
         };
         world.sky_loading = None;
         match zone {
@@ -869,6 +947,14 @@ fn world_menus(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
         bank = None;
     }
     if let Some(p) = bank {
+        // (as the hook names it, for the map file, #188: a bank's track by its place in the list)
+        world.music_picked = Some(match &p {
+            Pick::None => "off".to_string(),
+            Pick::Own => "map".to_string(),
+            Pick::Level(i) => lists.levels[*i].zone.clone(),
+            Pick::Group(i) => format!("{BANK_PREFIX}{}", BANK_TRACKS[*i].name),
+            Pick::Track(zone, place, _) => format!("{TRACK_PREFIX}{zone}:{place}"),
+        });
         // what the pick plays: nothing, a bank's mix, or one track alone: a bank track of the
         // group, or one picked from a bank's list
         enum What {
@@ -882,7 +968,7 @@ fn world_menus(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
             Pick::Own => What::Mix(own_bank(&current.0)),
             Pick::Level(i) => What::Mix(lists.levels[i].zone.clone()),
             Pick::Group(i) => What::Group(&BANK_TRACKS[i]),
-            Pick::Track(t) => What::Track(*t),
+            Pick::Track(_, _, t) => What::Track(*t),
         };
         world.music_loading = None;
         world.music_quiet = false;
@@ -925,7 +1011,8 @@ fn world_menus(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
     // (Esc closes the menu unless a track list is open: it only goes back, `camera_tool`)
     tools.submenu = tools.panel == Panel::Music && world.tracks.is_some();
     if tools.edit {
-        publish(&mut seam, tools.panel, world, &lists, &current.0);
+        let name = files.save_name(screen.search(Panel::Levels, "levels"), &current.0);
+        publish(&mut seam, tools.panel, world, &lists, &current.0, (&files, &name));
     }
     // a switch: the map goes (end_play), the next loads (start_switch)
     if let Some(i) = switch {
@@ -942,10 +1029,12 @@ fn world_menus(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
 /// The open world menu as the editor's screen shows it (play_editor_screen.rs `ToolLists`), each
 /// frame in edit mode: its rows (the levels under the level list's groups, the test map and the
 /// menus' own rows first under no heading; a bank with its tracks' names to search by; a bank's track
-/// list by place, with each track's role and length), its pick, its buttons (the music menu's
-/// Shift+Enter, Left and Right, its track list's back; the level menu's load) and what's shown or
-/// playing now.
-fn publish(seam: &mut super::editor_screen::ToolLists, panel: Panel, world: &World, lists: &Lists, map: &str) {
+/// list by place, with each track's role and length; the saved maps after the levels, #188, each with
+/// its level, made anew when the folder's listing changes), its pick, its buttons (the music menu's
+/// Shift+Enter, Left and Right, its track list's back; the level menu's load and save, the name it
+/// saves under, `name`) and what's shown or playing now.
+fn publish(seam: &mut super::editor_screen::ToolLists, panel: Panel, world: &mut World, lists: &Lists, map: &str,
+           (files, name): (&super::editor_maps::MapFiles, &str)) {
     use super::editor_screen::{ListRow, ToolButton};
     use super::thumbs::{Icon, Thumb};
     // (each row's icon, #521: a level's the level icon, but a sky's or a bank's, the icon of what
@@ -1007,10 +1096,37 @@ fn publish(seam: &mut super::editor_screen::ToolLists, panel: Panel, world: &Wor
         Panel::Levels => {
             let tool = seam.of(Panel::Levels);
             let n = lists.levels.len();
-            tool.rows_of("levels", n, || (0..n).map(|i| level(i, Icon::Level)).collect());
-            tool.pick = (n > 0).then(|| world.level_pick.min(n - 1));
-            let to = lists.levels.get(world.level_pick).map_or(String::new(), |e| e.zone.clone());
-            tool.show(vec![button(format!("Load {to} (Enter)"))], format!("now: {map}\na row picks it; the button loads it (what's placed goes)"));
+            let saved = files.saved();
+            let all = n + saved.len();
+            let rows = || (0..n).map(|i| level(i, Icon::Level))
+                .chain(saved.iter().map(|m| ListRow { label: m.name.clone(), category: super::editor_maps::SAVED_GROUP.into(), detail: m.level.clone(),
+                                                      keys: format!("{} saved map", m.level), thumb: Thumb::Icon(Icon::Level) }))
+                .collect();
+            // (the saved maps' rows anew when the folder's listing changed, the view's search kept: it's
+            // the name a save takes)
+            if world.saved_stamp != files.stamp() {
+                tool.rows_anew("levels", rows());
+                world.saved_stamp = files.stamp();
+            } else {
+                tool.rows_of("levels", all, rows);
+            }
+            tool.pick = (all > 0).then(|| world.level_pick.min(all - 1));
+            let to = match world.level_pick.checked_sub(n) {
+                None => lists.levels.get(world.level_pick).map_or(String::new(), |e| e.zone.clone()),
+                Some(k) => saved.get(k).map_or(String::new(), |m| format!("\"{}\"", m.name)),
+            };
+            // (the map's name, if it was loaded or saved; the Save button names what it saves as, the search
+            // box's text as it's typed, and says Ctrl+S where that's the same: Ctrl+S saves under the map's
+            // own name, #188's review; the note keeps to its three lines)
+            let now = files.name().map_or(String::new(), |m| format!(" (the map \"{m}\")"));
+            // (a save asking whether to replace another map's file: its question, and the buttons answer it)
+            if let Some(question) = files.asking() {
+                tool.show(vec![button("Replace it (Y)".into()), button("Don't save (N)".into())], format!("now: {map}{now}\n{question}"));
+            } else {
+                let save = if name == files.save_name("", map) { format!("Save as \"{name}\" (Ctrl+S)") } else { format!("Save as \"{name}\"") };
+                tool.show(vec![button(format!("Load {to} (Enter)")), button(save)],
+                          format!("now: {map}{now}\na row picks it; the button loads it (what's placed goes)"));
+            }
         }
         _ => {}
     }
@@ -1151,8 +1267,10 @@ fn audit(mut world: ResMut<World>, mut notice: ResMut<Notice>, mut status: ResMu
 
 }
 
-/// The open world menu's text (see `WorldText`).
-fn world_text(tools: Res<Tools>, world: Res<World>, lists: Res<Lists>, current: Res<CurrentMap>, mut text: ResMut<WorldText>) {
+/// The open world menu's text (see `WorldText`): the level menu's lists the saved maps after the
+/// levels (#188, play_editor_maps.rs).
+fn world_text(tools: Res<Tools>, world: Res<World>, lists: Res<Lists>, current: Res<CurrentMap>, mut text: ResMut<WorldText>,
+              files: Res<super::editor_maps::MapFiles>) {
     let mut s = String::new();
     let title = |i: usize| -> String {
         let e = &lists.levels[i];
@@ -1249,15 +1367,20 @@ fn world_text(tools: Res<Tools>, world: Res<World>, lists: Res<Lists>, current: 
         }
         Panel::Levels => {
             s += "SWITCH LEVEL   (L / Esc: close)\n";
-            s += &format!("now: {}\n", current.0);
+            s += &format!("now: {}{}\n", current.0, files.name().map_or(String::new(), |m| format!(" (the map \"{m}\")")));
             let mut group = "";
-            for i in window(world.level_pick, lists.levels.len()) {
-                let e = &lists.levels[i];
-                if e.group != group {
-                    group = e.group;
+            let saved = files.saved();
+            let n = lists.levels.len();
+            for i in window(world.level_pick, n + saved.len()) {
+                let (heading, line) = match i.checked_sub(n) {
+                    None => (lists.levels[i].group, title(i)),
+                    Some(k) => (super::editor_maps::SAVED_GROUP, format!("{}  ({})", saved[k].name, saved[k].level)),
+                };
+                if heading != group {
+                    group = heading;
                     s += &format!("  [{group}]\n");
                 }
-                s += &format!("{} {}\n", mark(i == world.level_pick), title(i));
+                s += &format!("{} {line}\n", mark(i == world.level_pick));
             }
             s += "Up / Down pick   click / Enter: load it (the tools stay)";
         }

@@ -16,8 +16,7 @@
   the switch came from loads instead, then the test map; only if that fails too does the program
   stop. `BF_TEST_LEVEL_FAIL=<level>` makes that level's load panic, to try it.
 * Not done: moving and removing placed pieces of scenery (the map editor's selection, #187, refuses
-  them: a piece's collision has no object number for #553's moves; #622), saving a layout
-  (#188), the breakable types of the other levels (the scenery menu leaves them out; the object
+  them: a piece's collision has no object number for #553's moves; #622), the breakable types of the other levels (the scenery menu leaves them out; the object
   menu has sdm_e34's three), the enemy species' own behaviour (#110's sub-issues).
 * The clicks (#191, #520): `Tools::click`, made once a frame in `before_input`, is the menus' click:
   in play, a left click with the mouse already captured (not the one that captures it), as before;
