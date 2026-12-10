@@ -37,9 +37,12 @@
 //!    A point makes a jet (the type's shot-in-liquid effect, `LIQUID_SHOT`: the brightest and tallest of its four) and a flank's also a fan
 //!    of up to four more at other leans and heights (`fan`, `FAN`) and a cloud (the type's big splash at a user parameter of `WAVE_SP` by the
 //!    strength), all laid over (`LEAN_NOSE`, `LEAN_FLANK`: the effects' cones are upright, so each is tilted out along the way the water is
-//!    thrown) and started `BOW_LIFT` over the surface (the fan's tall jets another metre) so that the plume stands over the roof; the first
-//!    wave's nose and front flank bursts also play the type's big-splash sound, and each wave rings the surface (the type's wade effect, at
-//!    `wave_sp`) at every point, so the water round the hull is churned all along it. **No new effect or sound**: the game's effect system has no size or count for an effect (a spawn is a place,
+//!    thrown) and started `BOW_LIFT` over the surface (the fan's tall jets another metre) so that the plume stands over the roof, **drawn
+//!    without their own rings** (`liquids::spray_above`, `Player::sprays`, `AleEffect::without_rings`: an effect's ring is born where the effect
+//!    starts, so the rings of the jets and clouds started up there hung in the air, a column of flat rings along the flank: the review's visual
+//!    flaw); the first wave's nose and front flank bursts also play the type's big-splash sound, and each wave rings the surface (the type's
+//!    wade effect, at `wave_sp`) at every point, so the water round the hull is ringed all along it and **every ring of the wave lies on the
+//!    surface**. **No new effect or sound**: the game's effect system has no size or count for an effect (a spawn is a place,
 //!    a rotation, the effect and its user parameter, which moves a few curves only between 0 and 0.973), so the size is the number of spawns
 //!    and where and how tilted they are. A creep under `WAVE_FROM` has none.
 //!  - **Not got into again** (play_vehicles.rs `Vehicle::usable`, `enter`): the prompt doesn't offer a flooded hummer and `enter` refuses it
@@ -112,7 +115,8 @@ const FAN: [(f32, f32); 5] = [(1.0, 0.0), (0.45, 1.0), (1.6, 0.3), (0.75, 0.6), 
 /// How high over the liquid's surface a burst of the bow wave is started (m): **invented**, a fit by eye on the chase camera's frames of the
 /// pond ride. A hull going through water throws it up off its wheel arches and fenders, not off the surface beside it; the jets' own rise
 /// is a metre or so, so at the surface their spray stayed under the hull's outline and at 0.5 m it clears the bonnet and the wheel arches.
-/// The rings stay on the surface.
+/// The rings stay on the surface: the jets and the clouds are started without their own (`liquids::spray_above`: started 0.5 m and more up,
+/// they hung there as a column of flat rings along the flank), and the wade ring at each point is the surface's.
 const BOW_LIFT: f32 = 0.5;
 /// How far each jet of a fan is started from the one before (m): 13 mm, so that the jets of one point don't share a random seed (play.rs
 /// `spawn_once` seeds an effect from where it starts, as x 977 + z 131 cut to a whole number, so 13 mm moves it by 12 and more) and each draws
@@ -340,7 +344,7 @@ fn flood(time: Res<Time>, usables: Option<Res<super::usables::Usables>>, mut dri
             let first = waves.is_none();
             let n = waves.map_or(0, |(_, n)| n) + 1;
             *waves = Some((now, n));
-            let made = bow_wave(&mut player, &a, place, &wet_line(&v.hull, &rig.axle), strength, first);
+            let made = bow_wave(&mut player, |p| a.liquid_inside(p), place, &wet_line(&v.hull, &rig.axle), strength, first);
             if log {
                 println!("t {now:.2}: {name}'s bow wave {n}: {} points in the liquid with {} jets, {} clouds and {} rings, at strength {strength:.2} ({speed:.2} m/s), user parameter {:.2}",
                          made.points, made.jets, made.clouds, made.points, wave_sp(strength));
@@ -429,18 +433,20 @@ struct Made {
 }
 
 /// One bow wave of a flooded hummer at `place`: for each of the first `burst_count(strength)` points of its wet line `line` that is in a
-/// liquid (`Arena::liquid_inside` at the hubs' height, the flood's own test), the type's own effects (`liquids::spray`) over the surface
-/// there (`BOW_LIFT`): its jet (`LIQUID_SHOT`) leaning along the way the water is thrown (`WetPoint::degrees`), a fan of them at other leans
-/// and heights where the point has one (`fan`), and its cloud (`LIQUID_BIG_SPLASH`, at `wave_sp`) at the point's lean; the wade ring on the
-/// surface at each point, facing the way the hummer heads, so that the water round the hull is ringed all along it; and, in the first wave of
-/// a plunge (`first`), the type's big-splash sound at the first three points (the nose and both front flanks). What it made.
-fn bow_wave(player: &mut Player, a: &world::Arena, place: Mat4, line: &[WetPoint; WET_POINTS], strength: f32, first: bool) -> Made {
+/// liquid (`inside`: `Arena::liquid_inside` at the hubs' height, the flood's own test), the type's own effects over the surface there
+/// (`BOW_LIFT`) **drawn without their rings** (`liquids::spray_above`: an effect's ring is born where it starts, so the ring of a jet started
+/// up there hung in the air, a column of flat rings along the flank, the review's visual flaw): its jet (`LIQUID_SHOT`) leaning along the way
+/// the water is thrown (`WetPoint::degrees`), a fan of them at other leans and heights where the point has one (`fan`), and its cloud
+/// (`LIQUID_BIG_SPLASH`, at `wave_sp`) at the point's lean; **the wade ring on the surface at each point**, facing the way the hummer heads,
+/// so that the water round the hull is ringed all along it (the wave's only rings, all on the surface); and, in the first wave of a plunge
+/// (`first`), the type's big-splash sound at the first three points (the nose and both front flanks). What it made.
+fn bow_wave(player: &mut Player, inside: impl Fn(Vec3) -> Option<(u32, f32, LiquidType)>, place: Mat4, line: &[WetPoint; WET_POINTS], strength: f32, first: bool) -> Made {
     let sp = wave_sp(strength);
     let heading = Vec3::new(place.transform_vector3(Vec3::NEG_Z).x, 0.0, place.transform_vector3(Vec3::NEG_Z).z).normalize_or_zero();
     let mut made = Made::default();
     for (i, point) in line.iter().enumerate().take(burst_count(strength)) {
         let p = place.transform_point3(point.at);
-        let Some((_, surface, t)) = a.liquid_inside(p) else { continue };
+        let Some((_, surface, t)) = inside(p) else { continue };
         let at = Vec3::new(p.x, surface, p.z);
         let lean = place.transform_vector3(point.lean);
         let lean = Vec3::new(lean.x, 0.0, lean.z).normalize_or_zero();
@@ -449,10 +455,10 @@ fn bow_wave(player: &mut Player, a: &world::Arena, place: Mat4, line: &[WetPoint
         let jets = fan(point.degrees, point.full, strength);
         for (k, (degrees, lift)) in jets.iter().enumerate() {
             let nudge = Vec3::new(SEED_NUDGE * k as f32, *lift, 0.5 * SEED_NUDGE * k as f32);
-            liquids::spray(player, &t, LIQUID_SHOT, from + nudge, tilt(*degrees), 1.0, false);
+            liquids::spray_above(player, &t, LIQUID_SHOT, from + nudge, tilt(*degrees), 1.0);
         }
         if point.full {
-            liquids::spray(player, &t, LIQUID_BIG_SPLASH, from, tilt(point.degrees), sp, false);
+            liquids::spray_above(player, &t, LIQUID_BIG_SPLASH, from, tilt(point.degrees), sp);
             made.clouds += 1;
         }
         made.jets += jets.len();
@@ -674,5 +680,33 @@ mod tests {
         assert!(whole.iter().all(|(d, _)| *d > 0.0 && *d < 90.0), "all lean over, none past level: {whole:?}");
         assert!(whole.iter().all(|(_, lift)| *lift >= 0.0 && *lift <= 1.0), "started at the base or up to a metre over it: {whole:?}");
         assert!(whole.iter().any(|(_, lift)| *lift >= 0.5), "some start well up, so that the plume stands over the roof: {whole:?}");
+    }
+
+    /// What a bow wave queues (the review's visual flaw: a column of flat rings hung one above another along the flank, the rings of the jets and
+    /// the clouds started 0.5 m and more over the surface): the jets and the clouds go to `Player::sprays`, drawn without their rings, over the
+    /// surface by `BOW_LIFT` at least, and everything in `Player::splashes`, which keeps its rings, is a wade ring on the surface itself, one for
+    /// each point in the liquid, at any strength and with the hummer turned; with nothing in the liquid nothing is queued.
+    #[test]
+    fn a_bow_waves_rings_all_lie_on_the_surface_and_its_jets_have_none() {
+        const SURFACE: f32 = 15.22;
+        let t = LiquidType { effects: [11, 12, 13, 14], ..water() };
+        let hull = Hull { lo: Vec3::new(-1.72, 0.01, -2.88), hi: Vec3::new(1.73, 2.27, 2.97) };
+        let line = wet_line(&hull, &hubs(0.0));
+        // (a hummer on a bed 14 m up: its hubs, 0.57 m over it, are under a surface at 15.22)
+        let place = Mat4::from_rotation_translation(Quat::from_rotation_y(0.3), Vec3::new(50.0, 14.0, 10.0));
+        let inside = |p: Vec3| (p.y < SURFACE).then_some((0u32, SURFACE, t));
+        for strength in [0.0, 0.5, 1.0] {
+            let mut u = Player::new(1);
+            let made = bow_wave(&mut u, inside, place, &line, strength, true);
+            assert_eq!(made.points, burst_count(strength), "every point asked for was in the liquid");
+            assert_eq!(u.splashes.len(), made.points, "one wade ring at each point");
+            assert!(u.splashes.iter().all(|(at, effect, _)| *effect == t.effects[LIQUID_WADE] && at.translation.y == SURFACE), "every ring is on the surface");
+            assert_eq!(u.sprays.len(), made.jets + made.clouds);
+            assert!(u.sprays.iter().all(|(at, effect, _)| (*effect == t.effects[LIQUID_SHOT] || *effect == t.effects[LIQUID_BIG_SPLASH])
+                                        && at.translation.y >= SURFACE + BOW_LIFT), "the jets and the clouds start over it, with no ring");
+        }
+        let mut u = Player::new(1);
+        assert_eq!(bow_wave(&mut u, |_| None, place, &line, 1.0, true), Made::default());
+        assert!(u.splashes.is_empty() && u.sprays.is_empty() && u.world_sounds.is_empty(), "nothing in the liquid, nothing made");
     }
 }

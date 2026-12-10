@@ -383,6 +383,16 @@ pub fn spray(to: &mut Player, t: &LiquidType, slot: usize, p: Vec3, tilt: Quat, 
     }
 }
 
+/// `spray` for a spray started **above** the surface (#650: the bow wave's jets and clouds, started 0.5 m up and more so that the plume stands over
+/// the hull): the type's `slot` effect at `p` turned by `tilt` at user parameter `sp`, queued on `Player::sprays` so that it is drawn without its
+/// rings (`AleEffect::without_rings`). An effect's ring is born where the effect starts, so the ring of one started up there hung in the air, a
+/// column of flat rings along the hull; the rings of the water are the ones on its surface (`splash`, the wade rings). No sound (`splash_sound`).
+pub fn spray_above(to: &mut Player, t: &LiquidType, slot: usize, p: Vec3, tilt: Quat, sp: f32) {
+    if t.effects[slot] != 0 {
+        to.sprays.push((Transform::from_translation(p).with_rotation(tilt), t.effects[slot], sp));
+    }
+}
+
 /// The sound of liquid type `t`'s `slot` at `p` (`splash`'s: FUN_00221af0 0x221d77-0x221dc2): at `SPLASH_VOLUME` with the `SPLASH_PITCH`
 /// jitter, kind 5 (FUN_00179250). Nothing for a slot with no sound.
 pub fn splash_sound(to: &mut Player, t: &LiquidType, slot: usize, p: Vec3) {
