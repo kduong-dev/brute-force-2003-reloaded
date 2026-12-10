@@ -894,6 +894,8 @@ pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::R
     commands.insert_resource(Mode { deathmatch });
     commands.insert_resource(SoundCache::default());
     commands.insert_resource(TestDied::default());
+    // (BF_TEST_SQUAD_HP's entries run again on each map, as BF_TEST_DIE's does)
+    heal::new_map();
 }
 
 /// Whether BF_TEST_DIE has killed the player yet on this level (once per level: the member who
@@ -1694,6 +1696,8 @@ mod idle_pick;
 mod restart;
 #[path = "play_squad_hit.rs"]
 mod squad_hit;
+#[path = "play_heal.rs"]
+mod heal;
 #[path = "play_throw.rs"]
 mod throw;
 #[path = "play_alarm.rs"]
@@ -6284,6 +6288,8 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     hide::test_hooks(&mut squad.0);
     // (#547) BF_TEST_MUZZLE_CUT's muzzle lines cut (play_brain.rs)
     brain::test_hooks(&mut squad.0);
+    // (#329) BF_TEST_SQUAD_HP's hit points, set with no hit (play_heal.rs)
+    heal::test_hooks(&mut player, &mut squad.0);
     // (#419) the bio build-up's fall (FUN_00125210, from the character update at 0x11cf11)
     let bio_log = std::env::var("BF_BIO_LOG").is_ok();
     bio::tick(&mut player, dt, bio_log);
@@ -6315,6 +6321,8 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     }
     // (its brain idles under a player: the events posted to it go nowhere, #318)
     player.command.events = 0;
+    // (#329: its off update ticks the brain's timers: the low-health poll's runs down, play_heal.rs)
+    heal::off_update(&mut player, dt);
     // take the loaded character out so the step can borrow it and mutate the player freely (one
     // out of the world yet, `Player::absent`, steps too: its step runs the game's clock, and no
     // input reaches it, play_script.rs `blocks_input`)
@@ -6394,6 +6402,8 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             cover::dead(m, nav.graph.as_mut());
             // (#453: GOAL_HIDE's end lets its point go too)
             hide::dead(m, nav.graph.as_mut());
+            // (#329: the set dead cuts a medkit's use, play_heal.rs `dead`)
+            heal::dead(m);
             continue;
         }
         // one out of the world yet, waiting for its spawn-trigger (#222): no AI and no step, its
@@ -6435,6 +6445,10 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         // the attack check refuses (FUN_00024f80 at 0x250c5): it turns to the target, gun up, and
         // holds fire
         if m.in_squad() && m.brain.is_none() {
+            // (#329) the medkit heal (play_heal.rs): the low-health poll, the hook that uses an armed medkit and
+            // EVT_HEALTH_LOW's draw, in the AI update's order, before the other events; the squad's store is the
+            // controlled character's. A script's hold runs no goal machine, so no draw (the brain's mode 7)
+            heal::frame(m, &mut player, &game.0, dt, !(m.held || !m.script_walk.is_empty()));
             orders::update(m, &game.0, dt, clock);
             // (#471) its DODGE cooldown, as the brain's timer list ticks it (play_squad_hit.rs)
             squad_hit::tick(m, dt);
