@@ -500,3 +500,33 @@ The reload ending the pose and the camera's hold is a fit to take29 (the code th
 the ready timer there isn't found). The box's size against the take's waits on the cameras
 matching: re-measured after #129's merge with the camera in, 115.5 units to the take's 105, where
 it was 98.5 with the camera out; the sphere leaves out the bones' parts (above).
+
+## Use in progress (#647)
+
+`bf_play --test` with `BF_MUTE=1 BF_BACKGROUND=1 BF_SKILL_LOG=1 BF_WEAPON_LOG=1`, the L-Shot-50 laid 3 m ahead
+(`BF_TEST_GOTO=0,0,0,-1.8 BF_TEST_WALK=1 BF_TEST_GUN=L-Shot-50,3.0,0.0 BF_TEST_SWAP=3`), against main's
+64b36de build:
+
+* **Brutus, a press in the pickup** (`BF_CHARACTER=0 BF_TEST_SKILL=1.0,3.6,5.0`; the pickup 3.33-4.00 s, the
+  clip from 3.40): main switches Vengar off at 3.73 and on again at 5.13; the build ignores the 3.6 press
+  (it is dropped in the key's read, so nothing is logged) and the 5.0 press switches it off at 5.13. Frame 65: the red Vengar
+  view still up where main's is off.
+* **Tex, a pickup tried in berserk** (`BF_CHARACTER=3 BF_TEST_SKILL=1.0,3.6,9.0`, round 3): the X hold
+  completes at 3.33 and the use is dropped in its first frame (3.40, "the skill's +0x9c says no"; the prompt is
+  back in frame 56), so the 3.6 press is not in a use and ends berserk (toggle 3.73, off at 4.27), as main
+  does. (Round 1's reading, a pickup waiting 5 s that dropped the press, was wrong.)
+* **Stamina at 0 through it** (`BF_TEST_STAMINA=0@3.6`, Brutus): the "at 0" command gets through: Vengar
+  off at 3.73 during the clip. (Tex can't be in a use with berserk on: the use is dropped, above.)
+* **An own end that is no CT 8** (round 2: the Air Strike's timer end, 0x13b735, calls FUN_0010e3e0
+  directly): `BF_CHARACTER=3 BF_TEST_GIVE_SKILL=6 BF_TEST_GOTO=0,0,0,-1.0 BF_TEST_GO_AT=999
+  BF_TEST_GUN=L-Shot-50,2.0,0.0 BF_TEST_SWAP=1.2 BF_TEST_SKILL=1.0 BF_TEST_STAMINA=36@0.8`: the pickup clip
+  plays 1.53-2.08 s and the strike switches off at 1.80 ("its own end"), inside it; round 1's `command` dropped
+  it until the grab. (The gun is lost as a target from 1.73 s with the strike on, so the hold starts at 1.2.)
+* **No regression, no pickup**: each character (`BF_CHARACTER=0..3 BF_TEST_GOTO=0,0,0,-4
+  BF_TEST_SKILL=1.0,4.5 BF_TEST_STAMINA=0@5.5`, and the Air Strike recipe above without `BF_TEST_SWAP`,
+  105 frames): 0 frames differ from main's 5682563, the skill logs the same line for line.
+* `cargo test`: `a_use_in_progress_drops_the_toggle_but_the_stamina_at_0` and
+  `berserk_and_targeting_drop_a_use_in_progress` (play_skills.rs).
+
+Not run: a special use (Hawk's bypass, special action 1; Tex's disarm, 3, isn't built) with a toggle in it, the squad order (Toggle Ability) or an
+AI goal's send during a use (the unit test covers `command`'s gate for the order's send, not the goal).

@@ -316,6 +316,23 @@ pub trait SkillKind: Send + Sync {
     fn update(&mut self, _u: &mut Player, _dt: f32) -> bool {
         false
     }
+    /// Whether the character's use in progress (char+0x640) runs: the skill's vtable +0x9c, which the use
+    /// update FUN_00120290 asks first, every frame, while char+0x640 is set (0x1202b4). A no sends it to its
+    /// reset branch (0x12035f): the use's phase char+0x604 and countdown char+0x620 are zeroed and the target
+    /// links, +0x640 included, emptied (FUN_000c4e70, FUN_000c4ec0), so the use is over in that frame.
+    /// Tex's and Flint's +0x9c slots (0x39d0f4, 0x39d364) hold 0x13b980, true only while the skill is OFF; every other
+    /// skill's is a method that says yes, which the default here is (#647).
+    fn use_runs(&self, _u: &Player) -> bool {
+        true
+    }
+    /// Whether `update`'s true is a CT_TOGGLE_SPECIAL the game sends through the character's command
+    /// handler, which a use in progress gates (#647: 0x1224a5): Tex's dry second gun (0x13d82f) and
+    /// Flint's dry gun in hand (0x13cc4c). The others' own ends are not that: the Air Strike's
+    /// (0x13b735) and the Wrath's (0x13f310) call FUN_0010e3e0 directly and so nothing gates them;
+    /// the rest are the demo's own design. The base says no.
+    fn update_sends_command(&self) -> bool {
+        false
+    }
     /// Whether the character's kill is the skill's (vtable +8, which the death's lines FUN_00125f40
     /// ask of the killer's skill at 0x126030): its kill line is then h_13601f7b, else h_02da3fee
     /// (play_chatter.rs). Brutus's says no (0x20e200, the base's here); Tex's and Flint's while on
@@ -1063,13 +1080,36 @@ pub fn holds_still(u: &Player) -> bool {
 /// grenade held (charging, `charge`), no reload, throw, medkit, weapon switch, weapon pickup (#17)
 /// or toggle under way, and the skill's word. Only Tex's toggle (switching on, 0x13d5c4) and Hawk's
 /// (0x13cfd2) ask it; Brutus's (0x13bfe0) and Flint's (0x13cad0) don't. Nor a special use under way
-/// (#145, play_special_use.rs: the toggle's command is ignored while the use target char+0x640 is
-/// set, 0x1224a5; the demo's to the end clip's end. The use's own start asks this with its use
-/// taken out of the character, so it doesn't refuse itself). Nor through a Power Blade swing (#145,
+/// (#145, play_special_use.rs: the demo's to the end clip's end. The use's own start asks this with
+/// its use taken out of the character, so it doesn't refuse itself; the command's own gate for a use
+/// in progress, 0x1224a5, is in `command`, #647). Nor through a Power Blade swing (#145,
 /// play_power_blade.rs: its overlay is the one that plays, one overlay at a time as for the rest).
 pub fn free_to_act(u: &Player) -> bool {
     !u.dead && u.charge <= 0.0 && u.reloading.is_none() && u.throwing.is_none() && u.using.is_none()
         && u.switching.is_none() && u.gun_use.is_none() && u.skill.toggling.is_none() && u.special.is_none() && u.blade.is_none() && lets_act(u)
+}
+
+/// Whether `u` has a use in progress, the use target char+0x640 set (#647): a weapon pickup from its
+/// start to the grab, which clears it (`GunUse::using`, FUN_000c4f10), or a special use from its start
+/// to its countdown's end or cancel (`SpecialUse::linked`, 0x122800 and FUN_00122870 clearing it).
+/// The two things the game does with it for a skill's toggle: the player controller's update (0x1332a0)
+/// jumps to its tail 0x1350a7 right after 0x134236 while it's set, so its White (0x134d27), Y (0x134dd8),
+/// X (0x134c93) and black (0x13438b) presses send nothing; and the command handler's CT_TOGGLE_SPECIAL
+/// case (0x1224a5) calls the toggle only with the skill on and stamina at 0 or under, which also
+/// drops the sends that come from elsewhere: the AI goals' (GOAL_TOGGLE_COMBAT_SKILL's 0x36f8e and
+/// 0x36ff0, so the squad order's too, GOAL_ATTACK_MOLOTOV's 0x3726a, GOAL_ATTACK_SM_GROUNDSHAKE's
+/// 0x37469) and the dry gun's (Tex's 0x13d82f, Flint's 0x13cc4c: `SkillKind::update_sends_command`).
+/// The stamina update's send (0x11a914) is made only after it wrote 0, so it always passes.
+/// Asked by `command` and the controller's keys (`skill_input`, play_itembox.rs's black button).
+pub fn use_in_progress(u: &Player) -> bool {
+    u.gun_use.as_ref().is_some_and(|g| g.using()) || u.special.as_ref().is_some_and(|s| s.linked())
+}
+
+/// Whether `u`'s skill lets its use in progress run (`SkillKind::use_runs`, vtable +0x9c, asked by the use
+/// update FUN_00120290 at 0x1202b4): no while Tex's berserk or Flint's targeting is on, and then the use is
+/// dropped at once (play_weapon_pickups.rs `step`, #647).
+pub fn use_runs(u: &Player) -> bool {
+    u.skill.kind.as_ref().is_none_or(|k| k.use_runs(u))
 }
 
 /// Whether `u`'s skill lets `u` start an action now (`SkillKind::lets_act`, the skill's +0x14 that
@@ -1564,6 +1604,14 @@ impl SkillKind for Berserker {
         true
     }
 
+    fn update_sends_command(&self) -> bool {
+        true
+    }
+
+    fn use_runs(&self, u: &Player) -> bool {
+        !u.skill.on
+    }
+
     fn lets_overlays_play(&self) -> bool {
         false
     }
@@ -1975,6 +2023,14 @@ impl SkillKind for Targeting {
         true
     }
 
+    fn update_sends_command(&self) -> bool {
+        true
+    }
+
+    fn use_runs(&self, u: &Player) -> bool {
+        !u.skill.on
+    }
+
     fn lets_act(&self, u: &Player) -> bool {
         !u.skill.on
     }
@@ -2199,7 +2255,8 @@ fn skill_input(keys: Res<ButtonInput<KeyCode>>, mut player: ResMut<Player>, mut 
     }
     // (none of the controller's keys while a special use runs: its use branch takes X and the rest of
     // its update, 0x134236; #145)
-    let using = player.special.is_some();
+    // (and not while a weapon pickup is under way: the same char+0x640, `use_in_progress` #647)
+    let using = player.special.is_some() || use_in_progress(&player);
     if ended_by_actions(&player) && !player.dead && !using {
         let log = std::env::var("BF_SKILL_LOG").is_ok();
         if std::mem::take(&mut player.switch_pressed) {
@@ -2513,6 +2570,19 @@ pub fn send(u: &mut Player, why: &str) -> bool {
 /// (0x1224a5) calls the skill's toggle, and its answer is carried out. (`why` is for the log.)
 fn command(u: &mut Player, k: &mut dyn SkillKind, env: &mut Env, why: &str) {
     let was = u.skill.on;
+    // a use in progress (char+0x640, `use_in_progress`): the handler calls the toggle only with the
+    // skill on and stamina at 0 or under (0x1224a5-0x1224d3: FUN_00023c80, then the stamina char+0x490
+    // against 0), every other send is dropped, with no refusal logged: the ones that come every frame
+    // (at 0, the order's, a skill's own dry-gun end) would flood it. Not a skill's own end that isn't a
+    // CT_TOGGLE_SPECIAL in the game: the Air Strike's (0x13b735) and the Wrath's (0x13f310) call
+    // FUN_0010e3e0 directly, so no handler gate sits in front of them (`SkillKind::update_sends_command`)
+    let direct = why == "its own end" && !k.update_sends_command();
+    if use_in_progress(u) && !direct && !(was && u.stamina <= 0.0) {
+        if env.log && !(why == "at 0" || why == ORDERED || why == "its own end") {
+            println!("t={:.2} {}: toggle ({why}) dropped: a use is in progress (char+0x640), stamina {:.2}", u.sim_time, unit_name(u), u.stamina);
+        }
+        return;
+    }
     // (the one at 0 and the order's goal's come every frame: their refusals, the skill's own
     // reasons included, go unlogged, and so does a switch on the activate will refuse, under 10%:
     // Brutus's and Flint's toggles answer Now and leave the 10% to it; but the goal's first
@@ -2899,5 +2969,77 @@ mod tests {
         assert!(holds_still(&u));
         u.skill.toggling = None;
         assert!(!holds_still(&u));
+    }
+
+    /// A Spirit of Vengar's Brutus with a stamina of `stamina`, the skill on or off.
+    fn brutus(on: bool, stamina: f32) -> Player {
+        let data = SkillData { skill_set: CSKILL_BRUTUS, max_stamina: 100.0, cost: 3.0, recovery: 1.5, stamina_update: true, ..Default::default() };
+        let mut u = Player::new(0);
+        u.skill = Skill::new(Some(&data), &CombatSkills::default());
+        u.skill.on = on;
+        u.max_stamina = 100.0;
+        u.stamina = stamina;
+        u
+    }
+
+    /// #647: with a use in progress (char+0x640, here a weapon pickup before its grab) the command handler
+    /// calls the toggle only with the skill on and the stamina at 0 or under (0x1224a5-0x1224d3): the
+    /// key's or the order's toggle is dropped, on or off; the stamina's at 0 gets through; and with the use
+    /// over (the grab) everything is as before.
+    #[test]
+    fn a_use_in_progress_drops_the_toggle_but_the_stamina_at_0() {
+        // off, a press: dropped
+        let mut u = brutus(false, 100.0);
+        u.gun_use = Some(weapon_pickups::GunUse::begun());
+        assert!(use_in_progress(&u));
+        assert!(!send(&mut u, "key"), "the on press is dropped");
+        // on, a press, with stamina left: dropped
+        let mut u = brutus(true, 50.0);
+        u.gun_use = Some(weapon_pickups::GunUse::begun());
+        assert!(send(&mut u, "key") && send(&mut u, ORDERED), "the off press and the order's are dropped");
+        // on, at 0: through
+        u.stamina = 0.0;
+        assert!(!send(&mut u, "at 0"), "the stamina's end gets through");
+        // the use over (the grab): a press toggles
+        let mut u = brutus(true, 50.0);
+        u.gun_use = Some(weapon_pickups::GunUse::begun());
+        u.gun_use.as_mut().unwrap().grabbed = true;
+        assert!(!use_in_progress(&u));
+        assert!(!send(&mut u, "key"), "the grab ended the use: the press switches it off");
+        // no use at all
+        let mut u = brutus(true, 50.0);
+        assert!(!send(&mut u, "key"));
+        // a skill's own end that is no CT 8 in the game (the Air Strike's and the Wrath's call
+        // FUN_0010e3e0 directly) isn't gated: the default says it isn't a command; Tex's dry gun is
+        let mut u = brutus(true, 50.0);
+        u.gun_use = Some(weapon_pickups::GunUse::begun());
+        assert!(!send(&mut u, "its own end"), "an own end that is no command is not gated");
+        assert!(Berserker { timer: 0.0, empty_drain: 0.0 }.update_sends_command());
+        assert!(!Vengar { s: CombatSkills::default().vengar, name: NAME_VENGAR }.update_sends_command());
+    }
+
+    /// #647: the skill's vtable +0x9c (0x13b980 for Tex's and Flint's: true only while the skill is off) decides whether
+    /// the character's use in progress runs; the use update drops it at once otherwise (0x1202b4 -> 0x12035f). Every
+    /// other skill's says yes whatever its state (Brutus's Vengar here), so its pickup waits for its clip as ever.
+    #[test]
+    fn berserk_and_targeting_drop_a_use_in_progress() {
+        let berserker = Berserker { timer: 0.0, empty_drain: 0.0 };
+        let mut u = brutus(false, 100.0);
+        assert!(berserker.use_runs(&u), "off: the use runs");
+        u.skill.on = true;
+        assert!(!berserker.use_runs(&u), "on: the use is dropped");
+        let mut targeting = Targeting { rifle: false, cfg: CombatSkills::default().tracking, name: NAME_TARGETING };
+        u.skill.on = false;
+        assert!(targeting.use_runs(&u), "Flint's, off: the use runs");
+        u.skill.on = true;
+        assert!(!targeting.use_runs(&u), "Flint's, on: the use is dropped");
+        targeting.rifle = true;
+        assert!(!targeting.use_runs(&u), "(the rifle's switch makes no difference)");
+        assert!(Vengar { s: CombatSkills::default().vengar, name: NAME_VENGAR }.use_runs(&u), "Vengar's says yes while on");
+        assert!(use_runs(&u), "(through the character: Brutus's kind)");
+        // (a character with no skill: yes)
+        let mut v = Player::new(3);
+        v.skill.kind = None;
+        assert!(use_runs(&v));
     }
 }

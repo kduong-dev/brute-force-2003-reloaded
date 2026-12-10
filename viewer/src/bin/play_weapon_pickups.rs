@@ -228,6 +228,13 @@ pub struct GunUse {
 }
 
 impl GunUse {
+    /// A use just begun on no real gun (a test's: play_skills.rs's #647 tests).
+    #[cfg(test)]
+    pub(super) fn begun() -> GunUse {
+        GunUse { target: Entity::PLACEHOLDER, slot: 0, class: 1, timeout: USE_TIMEOUT, clip: None, time: 0.0, released: false, grabbed: false,
+                 release_due: false, grab_due: false }
+    }
+
     /// The use is the character's still (char+0x640 set): from its start to the grab, which ends
     /// it (FUN_000c4f10), though the clip plays on.
     pub fn using(&self) -> bool {
@@ -448,7 +455,7 @@ fn slot_for(mode: i64, classes: [[i64; 2]; 2], class: i64, in_hand: usize, has: 
 /// and replaced the pistol on his hip. Each of his guns belongs to a side and its hand (play.rs
 /// `HeldWeapon::left`), so the one replaced is the one in the hand in use, right or left, and the new
 /// one goes to that hand. In berserk the gun in hand's slot is the slot in hand, not the second's; the
-/// clip waits for the berserk's end there as Tex's does (the skill's overlay filter, `step`).
+/// use itself is dropped in its first frame there (`skills::use_runs`, #647).
 fn slot_in_hand(weapon: usize, switching_to: Option<usize>) -> usize {
     switching_to.unwrap_or(weapon) + 1
 }
@@ -528,7 +535,9 @@ pub(super) fn use_target(mut commands: Commands, time: Res<Time>, mut guns: ResM
     // Flint's targeting): the demo's simplification, #208, where nothing arms. The game doesn't
     // gate the hold: the use update FUN_00120290 asks FUN_00117210 at 0x1207b9 only after the hold
     // has completed, and a refused use stays pending while char+0x620 is above 0, else it is
-    // cancelled (0x12094c-0x12098c): it defers or cancels the completed use (#200's shot S1)
+    // cancelled (0x12094c-0x12098c): it defers or cancels the completed use (#200's shot S1). That
+    // holds for the Wrath, whose +0x9c says yes and which FUN_00117210 refuses; not for Flint's targeting:
+    // her +0x9c is 0x13b980, so the use is reset in its first frame (`skills::use_runs`, #647)
     let down = player.use_held && skills::lets_act(&player);
     if down && !guns.was_down {
         guns.armed = true;
@@ -698,6 +707,16 @@ fn start_use(p: &mut Player, game: &Game, target: Entity, class: i64, log: bool)
 /// (acted on by `swap`). Gives up at USE_TIMEOUT if the clip hasn't started.
 pub(super) fn step(p: &mut Player, l: &Loaded, game: &Game, dt: f32) {
     let Some(mut u) = p.gun_use.take() else { return };
+    // the skill's vtable +0x9c says no (Tex's berserk, Flint's targeting on: 0x13b980, true only while the skill is off):
+    // the use update's first test sends it to its reset branch (0x1202b4 -> 0x12035f), which empties the target links
+    // at once, so the use is gone in its first frame and no wait, switch or clip comes of it (#647). (Only before the
+    // clip: neither skill can come on in a pickup, `skills::use_in_progress` drops the toggle.)
+    if u.clip.is_none() && !skills::use_runs(p) {
+        if std::env::var("BF_WEAPON_LOG").is_ok() {
+            println!("t {:.2}: {}'s pickup is dropped: the skill's +0x9c says no (0x13b980: the skill is on)", p.sim_time, unit_name(p));
+        }
+        return;
+    }
     if let Some(c) = &u.clip {
         u.time += dt * c.speed;
         if !u.released && u.time >= c.release {

@@ -1995,6 +1995,24 @@ impl Arena {
         self.breakable_of.get(&object).map(|&b| b as usize)
     }
 
+    /// The box round each breakable object's own collision, by its breakable number (`breakable`): the least and
+    /// greatest corner of its triangles that block now (`solid`: its own parts' and its level blocker's, `Tri::piece`
+    /// (b, false), not a liquid; one broken, or taken out of the static index because it moves, #553, has none, and
+    /// what it leaves behind isn't it). What bf_play's play_vehicle_impacts.rs (#557) tests a driven hummer's body
+    /// against to break what it runs into. The boxes are where the level put the objects, taken once: an object that
+    /// moves afterwards (`breakable_place` is Some: a hummer's cargo, one the map editor has moved) has a stale box, so
+    /// the caller leaves those out rather than ram them where they were. One more pass over the triangles, a few
+    /// milliseconds on the biggest level.
+    pub fn breakable_boxes(&self) -> HashMap<usize, (Vec3, Vec3)> {
+        let mut out: HashMap<usize, (Vec3, Vec3)> = HashMap::new();
+        for t in self.tris.iter().filter(|t| t.liquid.is_none() && t.piece.is_some_and(|p| !p.1) && self.solid(t)) {
+            let Some((b, _)) = t.piece else { continue };
+            let (lo, hi) = (t.v[0].min(t.v[1]).min(t.v[2]), t.v[0].max(t.v[1]).max(t.v[2]));
+            out.entry(b as usize).and_modify(|e| *e = (e.0.min(lo), e.1.max(hi))).or_insert((lo, hi));
+        }
+        out
+    }
+
     /// Break breakable `b` (or mend it): its own triangles and blocker stop blocking, what it
     /// leaves behind starts.
     pub fn set_broken(&self, b: usize, broken: bool) {
@@ -3667,6 +3685,34 @@ mod tests {
         a.set_broken(0, true);
         assert_eq!(a.floor_breakable(0.3, 0.2, 1.5), None);
         assert_eq!(a.floor_below(0.3, 0.2, 1.5, Body::Thing).map(|f| f.0), Some(0.0));
+    }
+
+    /// #557: the box round a breakable's collision (`breakable_boxes`) is its own triangles' and its blocker's,
+    /// by its breakable number; one that is broken has none (what it leaves behind isn't it), and neither has a
+    /// body taken out of the static index because its object moves (#553).
+    #[test]
+    fn a_breakables_box_is_its_collisions() {
+        let mut a = arena_with(&box_tris(Vec3::new(-1.0, 0.0, -1.0), Vec3::new(1.0, 1.0, 1.0)), true);
+        let first = a.tris.len();
+        for t in box_tris(Vec3::new(-1.1, 0.0, -1.1), Vec3::new(1.1, 1.1, 1.1)) {
+            a.add(t, false, None, 0);
+            a.add([t[0], t[2], t[1]], false, None, 0);
+        }
+        a.new_body(first);
+        a.broken.push(AtomicBool::new(false));
+        a.dead.push(AtomicBool::new(false));
+        a.gone.push(AtomicBool::new(false));
+        for t in &mut a.tris {
+            t.piece = Some((0, false));
+            t.blocker = t.body == 1;
+        }
+        let boxes = a.breakable_boxes();
+        assert_eq!(boxes.len(), 1);
+        let (lo, hi) = boxes[&0];
+        assert!((lo - Vec3::new(-1.1, 0.0, -1.1)).length() < 1e-5 && (hi - Vec3::new(1.1, 1.1, 1.1)).length() < 1e-5, "{lo:?} {hi:?}");
+        // (broken: its own triangles stop blocking, what it leaves behind isn't in it)
+        a.set_broken(0, true);
+        assert!(a.breakable_boxes().is_empty());
     }
 
     /// #308: a breakable taken out of the world (`set_gone`: the end of its break, or a
