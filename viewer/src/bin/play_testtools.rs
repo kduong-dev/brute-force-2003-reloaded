@@ -253,8 +253,8 @@ impl FreeCam {
 /// Which menu is open (Sky, Music, Levels: play_testworld.rs; Scenery: play_testscenery.rs;
 /// Squad: play_testsquad.rs; Gallery: play_testgallery.rs; Select: the map editor's selection,
 /// play_editor_select.rs, edit mode's only; Ground: its ground tool, play_editor_ground.rs, #194,
-/// edit mode's only). The editor's screen keeps each one's list by it (play_editor_screen.rs
-/// `ToolLists`).
+/// edit mode's only; Lights: its light tool, play_editor_lights.rs, #189, edit mode's only). The
+/// editor's screen keeps each one's list by it (play_editor_screen.rs `ToolLists`).
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Default, Debug)]
 pub(super) enum Panel {
     #[default]
@@ -269,6 +269,7 @@ pub(super) enum Panel {
     Gallery,
     Select,
     Ground,
+    Lights,
 }
 
 /// The player's aim and crouch, and whether the mouse was captured, before `read_input` (the free
@@ -661,6 +662,9 @@ pub(super) enum Hook {
     /// the map editor's ground tool (#194, play_editor_ground.rs; edit mode): an edit by its word and
     /// its values as BF_EDITOR_GROUND gives them (`editor_ground::Op::read` reads them)
     EditorGround(String, Vec<String>),
+    /// the map editor's light tool (#189, play_editor_lights.rs): an edit by its word and its values as
+    /// BF_EDITOR_LIGHT gives them (`editor_lights::Op::read` reads them)
+    EditorLight(String, Vec<String>),
     /// the map saved to a map file (#188, play_editor_maps.rs), under this name (None: the map's own
     /// name, the one it was loaded or last saved under, else the next free one)
     MapSave(Option<String>),
@@ -815,6 +819,9 @@ impl std::fmt::Debug for FreeCam {
 ///    BF_EDITOR_GROUND=<s>,<word>[,<values>][;...] (new, remove, brush, radius, strength, falloff,
 ///    height, size, spacing, stroke, hold, undo, redo; #195's paint and erase; #186's liquid, pour,
 ///    pick, surface, depth, width, length, round, dig and drain; their values in that module's notes).
+///  - The map editor's light tool (play_editor_lights.rs, #189; in edit mode and in play):
+///    BF_EDITOR_LIGHT=<s>,<word>[,<values>][;...] (row, colour, intensity, range, height, place, lamps;
+///    their values in that module's notes).
 ///  - The map editor's map files (play_editor_maps.rs, #188; in edit mode and in play):
 ///    BF_EDITOR_SAVE=<s>[,<name>][;...] (the map saved, as the level tool's Save does: under that name,
 ///    else the map's own) and BF_EDITOR_LOAD=<s>,<name or path> (a saved map, or a file, loaded as the
@@ -1199,6 +1206,10 @@ fn read_hooks(map: usize) -> Vec<(f32, Hook)> {
     // the map editor's ground tool (#194, play_editor_ground.rs): an edit's word and its values
     for e in entries("BF_EDITOR_GROUND") {
         add(num(&e, 0), e.get(1).filter(|w| !w.is_empty()).map(|w| Hook::EditorGround(w.to_ascii_lowercase(), e[2..].to_vec())));
+    }
+    // the map editor's light tool (#189, play_editor_lights.rs): an edit's word and its values
+    for e in entries("BF_EDITOR_LIGHT") {
+        add(num(&e, 0), e.get(1).filter(|w| !w.is_empty()).map(|w| Hook::EditorLight(w.to_ascii_lowercase(), e[2..].to_vec())));
     }
     // the map editor's map files (#188, play_editor_maps.rs): a name (a path may hold commas: put back)
     for e in entries("BF_EDITOR_SAVE") {
@@ -2837,7 +2848,7 @@ pub(super) fn show_panel(tools: Res<Tools>, list: Res<Catalogue>, npcs: Res<NpcL
         }
         // (the selection and the ground tool are edit mode's alone: their panels are the editor's
         // screen's, #187, #194)
-        Panel::Select | Panel::Ground | Panel::None => {}
+        Panel::Select | Panel::Ground | Panel::Lights | Panel::None => {}
     }
     let display = if s.is_empty() { Display::None } else { Display::Flex };
     if node.display != display {

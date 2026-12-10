@@ -1532,6 +1532,8 @@ mod editor_paint;
 mod editor_pools;
 #[path = "play_editor_maps.rs"]
 mod editor_maps;
+#[path = "play_editor_lights.rs"]
+mod editor_lights;
 #[path = "play_gun_choice.rs"]
 mod gun_choice;
 #[path = "play_thumbs.rs"]

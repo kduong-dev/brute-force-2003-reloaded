@@ -240,13 +240,14 @@ impl ToolLists {
     }
 
     /// The requests no tool took this frame dropped, at the end of the screen's frame (`screen_view`; a
-    /// tool that couldn't take them): all but the selection's (#187) and the ground's (#194), which take
-    /// their own later in the frame, after `Update` (play_editor_select.rs `SelectUpdate`, `panel_ops`;
-    /// play_editor_ground.rs `GroundUpdate`). Dropped here too, the selection's row clicks and button
-    /// presses never reached it (#187's tester).
+    /// tool that couldn't take them): all but the selection's (#187), the ground's (#194) and the
+    /// lights' (#189), which take their own later in the frame, after `Update` (play_editor_select.rs
+    /// `SelectUpdate`, `panel_ops`; play_editor_ground.rs `GroundUpdate`; play_editor_lights.rs
+    /// `LightsUpdate`). Dropped here too, the selection's row clicks and button presses never reached it
+    /// (#187's tester).
     pub(super) fn drop_untaken(&mut self) {
         for (panel, list) in self.0.iter_mut() {
-            if !matches!(panel, Panel::Select | Panel::Ground) {
+            if !matches!(panel, Panel::Select | Panel::Ground | Panel::Lights) {
                 (list.want, list.press) = (None, None);
             }
         }
@@ -266,14 +267,21 @@ const PAD: f32 = 8.0;
 /// The toolbar's height (px): a BODY12 row (20) with 5 above and below; the room each side of an
 /// entry's word (the demo's).
 pub(super) const TOOLBAR_H: f32 = 30.0;
-const ENTRY_PAD: f32 = 10.0;
+/// The room each side of an entry's word (px) where the window has it (the demo's): 8 since #189, 10
+/// before. #189's lights, the eleventh tool, took 59 px of the bar, which at 1280 x 720 left the
+/// middle 236 px with both switches on it, so Freeze (#192) gave way there; 2 px less a side on the
+/// 15 entries and the middle's two gaps gives back 64, so the middle has 300 px at 1280 with every entry
+/// on the bar (295 before #189), the right group's tips fit it, and the switches show from about the
+/// widths they did (Invincible from 1,150 px, Freeze from 1,240).
+const ENTRY_PAD: f32 = 8.0;
 /// The least room each side of an entry's word (px), where the window is too narrow for ENTRY_PAD
-/// (the 640 px minimum with the registry's ten tools, #194's ground the tenth: 5 px; with nine, 7; the
-/// demo's).
-const MIN_ENTRY_PAD: f32 = 4.0;
+/// (the 640 px minimum with the registry's eleven tools, #189's lights the eleventh: 3 px; with ten, 5;
+/// with nine, 7; the demo's: 4 until #189, whose entry made the bar at 640 px 16 px too wide at 4).
+const MIN_ENTRY_PAD: f32 = 3.0;
 /// The room the toolbar's middle keeps (px) before the switches are left off the bar (#618, #192):
-/// the placed-things summary "0 placed: 0 scenery, 0 objects, 0 NPCs" is 250 px in BODY12, and the
-/// tip of an entry wants about as much (the demo's).
+/// the placed-things summary "0 placed: 0 scenery, 0 objects, 0 NPCs" was 250 px in BODY12 (it leaves
+/// the kinds with none out since #189, `placed_words`), and the tip of an entry wants about as much
+/// (the demo's).
 const MIDDLE_MIN: f32 = 260.0;
 /// The bright line under the toolbar (px): the frame's footer bar h_f6eb1bbb drawn thin (the demo's).
 pub(super) const LINE_H: f32 = 4.0;
@@ -465,9 +473,10 @@ fn entry_of(panel: Panel) -> Option<usize> {
 }
 
 /// An entry's key and what it's for: the hover's tip. The right group's (Invincible, Freeze, Play,
-/// Help) fit the toolbar's middle at the 1280 px window (295 px with every entry on the bar), so they
-/// were cut short when Freeze came (#192): Invincible's "; effects still play" and Play's "from the
-/// map's start" (386 and 379 px) went for shorter words.
+/// Help) fit the toolbar's middle at the 1280 px window (300 px with every entry on the bar since #189's
+/// lights and `ENTRY_PAD` 8; 295 when Freeze came), so they were cut short when Freeze came (#192):
+/// Invincible's "; effects still play" and Play's "from the map's start" (386 and 379 px) went for
+/// shorter words.
 fn entry_tip(e: Entry) -> String {
     match e {
         Entry::Tool(i) => format!("{}   {}", super::editor::TOOLS[i].key_name, super::editor::TOOLS[i].about),
@@ -575,8 +584,8 @@ fn button_cells(wide: &[bool]) -> (Vec<(usize, usize, usize)>, usize) {
 
 /// The screen's layout (see Layout). The tools' entries go left to right from the margin, each its
 /// word in BODY12 and `pad` a side (ENTRY_PAD, less where the bar without the two switches wouldn't fit
-/// the window: down to MIN_ENTRY_PAD, so the 640 px minimum shows every tool with the registry's ten,
-/// #194's ground included); Invincible, Freeze, Play and Help end at the right margin. The switches
+/// the window: down to MIN_ENTRY_PAD, so the 640 px minimum shows every tool with the registry's eleven,
+/// #189's lights included); Invincible, Freeze, Play and Help end at the right margin. The switches
 /// (`optional`) give way when the middle would be under `MIDDLE_MIN` with them: Freeze first (#192),
 /// then Invincible, each left off as a zero-width box at the next entry's left edge, which nothing hits
 /// or draws. So Invincible shows where it did before Freeze came: with the three at the right the
@@ -982,6 +991,18 @@ fn fit(text: &str, record: &Record, width: f32) -> String {
     cut(text, record, width)
 }
 
+/// What's placed on the map, for the toolbar's middle `width` px wide: the summary (play_editor.rs
+/// `Placements::summary`), or where it doesn't fit, its counts alone (#189's review: "12 placed: 4
+/// scenery, 3 objects, 2 NPCs, 3 lights" is 314 px, and the middle 300 at 1280 x 720 with every entry on
+/// the bar); `fit` cuts what still doesn't short.
+fn placed_words(placements: &super::editor::Placements, width: f32) -> String {
+    let all = placements.summary();
+    if fonts::BODY12.measure(&all) <= width {
+        return all;
+    }
+    placements.counts()
+}
+
 /// `text` and "..." in `width` px: as much of it as fits before them.
 fn cut(text: &str, record: &Record, width: f32) -> String {
     let room = width - record.measure("...");
@@ -1373,7 +1394,7 @@ fn screen_input(mut screen: ResMut<EditorScreen>, mut lists: ResMut<ToolLists>, 
                         None => println!("test tools: BF_EDITOR_TOOL={name}: open already"),
                     }
                 }
-                None => println!("test tools: BF_EDITOR_TOOL: no tool {name} (scenery, objects, npcs, squad, sky, music, level, gallery, select, none)"),
+                None => println!("test tools: BF_EDITOR_TOOL: no tool {name} (scenery, objects, npcs, squad, sky, music, level, gallery, select, ground, lights, none)"),
             },
             Hook::EditorSearch(text) => match tools.panel {
                 Panel::None => println!("test tools: BF_EDITOR_SEARCH: no tool open"),
@@ -1978,6 +1999,7 @@ fn hints(panel: Panel) -> &'static str {
         Panel::Gallery => "a row: that page   Esc: close",
         Panel::Select => "drag: move (Shift: up / down)   R: turn   Del: delete   Esc: close",
         Panel::Ground => "hold: sculpt   drag: pour   wheel: radius   Shift+wheel: strength   Esc: close",
+        Panel::Lights => "click: place   wheel: range   Shift+wheel: height   Esc: close",
         Panel::None => "click: select   right button: look   WASD: fly   F5: play   H: help",
     }
 }
@@ -2127,7 +2149,7 @@ fn screen_view(mut commands: Commands, time: Res<Time>, tools: Res<Tools>, edito
     let (s, x, across, colour) = match tip {
         Some((Entry::Tool(_), s)) => (s, m.min.x, Across::Left, rgba(BRIGHT)),
         Some((_, s)) => (s, m.max.x, Across::Right, rgba(BRIGHT)),
-        None => (placements.summary(), m.max.x, Across::Right, rgba(GREY)),
+        None => (placed_words(&placements, m.width()), m.max.x, Across::Right, rgba(GREY)),
     };
     write(&mut ui.texts, n.middle, &fit(&s, &fonts::BODY12, m.width()), x, (TOOLBAR_H - ROW_H) * 0.5, colour, across);
     // the browser
@@ -2488,6 +2510,24 @@ mod tests {
         }
     }
 
+    /// What's placed fits the toolbar's middle at 1280 x 720 with every entry on the bar (#189's review:
+    /// twelve things, three of them lights, were cut short before the lights' count): the summary where
+    /// it fits, else its counts alone.
+    #[test]
+    fn what_is_placed_fits_at_1280() {
+        let width = layout(Vec2::new(1280.0, 720.0), Shown::Nothing, &[]).middle.width();
+        let few = super::super::editor::placed_of(0, 2, 1, 2);
+        assert_eq!(placed_words(&few, width), "5 placed: 2 objects, 1 NPC, 2 lights");
+        let many = super::super::editor::placed_of(4, 3, 2, 3);
+        assert!(fonts::BODY12.measure(&many.summary()) > width, "{} px", fonts::BODY12.measure(&many.summary()));
+        let words = placed_words(&many, width);
+        assert_eq!(words, "4 scenery, 3 objects, 2 NPCs, 3 lights");
+        assert_eq!(fit(&words, &fonts::BODY12, width), words);
+        // (twelve of each still fits)
+        let most = super::super::editor::placed_of(12, 12, 12, 12);
+        assert_eq!(fit(&placed_words(&most, width), &fonts::BODY12, width), most.counts());
+    }
+
     /// The toolbar's entries sit side by side from the margin (the tools) and against the right margin
     /// (Invincible, Freeze, Play, Help); a point on one hits it, between the panels hits nothing (the world).
     #[test]
@@ -2538,7 +2578,8 @@ mod tests {
         assert_eq!(hit(Vec2::new(800.0, 600.0), &gallery), None);
         assert_eq!(hit(mid(b.list), &gallery), Some(Hit::Slot(((mid(b.list).y - b.list.min.y) / ROW_H) as usize)));
         // the toolbar's middle: between the tools and Invincible, with the room the layout keeps for the
-        // summary (with #194's ground, the tenth tool, 392 px at 1280 x 720; a longer tip is cut short)
+        // summary (with #189's lights, the eleventh tool, and ENTRY_PAD 8, 300 px at 1280 x 720 with both
+        // switches on the bar; 295 before; a longer tip is cut short)
         assert!(l.middle.min.x > l.entries[n - 1].max.x && l.middle.max.x < l.entries[n].min.x && l.middle.width() >= MIDDLE_MIN, "{:?}", l.middle);
         // the help: no search box, no buttons, more rows
         let help = layout(Vec2::new(1280.0, 720.0), Shown::Help, &[]);
@@ -2834,7 +2875,8 @@ mod tests {
         assert_eq!(tool_named("gallery"), Some(Panel::Gallery));
         assert_eq!(tool_named("Select"), Some(Panel::Select));
         assert_eq!(tool_named("none"), Some(Panel::None));
-        assert_eq!(tool_named("lights"), None);
+        assert_eq!(tool_named("Light"), Some(Panel::Lights));
+        assert_eq!(tool_named("weather"), None);
     }
 
     /// A list publishes its rows once, and again only for another list or another count.
