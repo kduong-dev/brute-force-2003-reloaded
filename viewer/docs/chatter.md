@@ -410,7 +410,10 @@ its first 20 s.
   attacker (#471): a squad character (name or 0-3: a friendly hit, which an AI member answers by its command
   mode's EVT_DAMAGED_BY_PC entry), the victim itself (its own grenade: nothing), `foe` (the first living test
   map NPC) or `npc<n>`: [squad/hits-and-deaths.md](squad/hits-and-deaths.md) says what the member does,
-  and `BF_COMBAT_LOG=1` prints it.
+  and `BF_COMBAT_LOG=1` prints it. A `character` that names no squad member names a level character by its
+  brain's name (BF_BRAIN_LOG's: a spawn copy's `h_e5ae25fd`, or `m01_npc_brutus_0`; any case; #655): m01_a's
+  colonists and NPC Brutus hit as the takes' trainer `hit` did ([brain/scripted-points.md](brain/scripted-points.md));
+  the log says "BF_TEST_HURT hits the level character ..." or that none living has the name.
 * `BF_TEST_SPEAK=<s>,<who>,<sound>[;...]`: at `s` seconds (the controlled character's clock) `who`
   (`me`, a squad name or 0-3, `all`) says the sound (its hex id, `h_` or not) on its voice at priority
   10, as a line's sound starts (`voice_start`: the voice, the speech icon, the mouth) but with no gate

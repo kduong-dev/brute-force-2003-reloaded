@@ -78,6 +78,8 @@ and take04 of todo/132-mutants.
   2.5 m. When the body refuses the overlay (a skill's whole-body motion: the pound; a hit reaction; a dodge,
   a jump, the stand-up; another use) nothing is set down, the count stays and the timer runs all the same.
 * **GOAL_ATTACK_SM_GROUNDSHAKE** pushed by a script runs as the brain's own (`pound_start`, `pound_busy`).
+* **GOAL_ATTACK and ATTACK_VARY at a world point with no record object, GOAL_IDLE at a point, HOME_POINT_SET and CLEAR
+  and the dormancy check's two** run since #655 (m01_a's escort): [scripted-points.md](scripted-points.md).
 * **Every other goal** is taken as refused (logged "isn't run by the demo"): see Not done.
 
 ### Test hooks
@@ -91,7 +93,8 @@ and take04 of todo/132-mutants.
   not on a footstep).
 * `BF_BRAIN_LOG=1`: the push and the trigger's settings, each start (and refusal), the use (or why nothing
   is set down), the timeout, each pop, the brain's own goals ended and started again ("GOAL_ATTACK_SM_GROUNDSHAKE
-  starts again from under the scripted goal"). `BF_GOAL_WATCH` reads "ATTACK_SM_GUTTERBALL (scripted)".
+  starts again from under the scripted goal"). `BF_GOAL_WATCH` reads "ATTACK_SM_GUTTERBALL (scripted)" (and since #655
+  "ATTACK (scripted)", "ATTACK_VARY (scripted)", "IDLE (scripted)").
   `BF_ROLLER_LOG=1`: the Roller's let-go, checks and blast.
 * e23's Supermutant: `BF_MAP=e23 BF_NO_SQUAD=1 BF_TEST_GOTO=-56.5,101.8,-56.5,101.8
   BF_TRIGGER_FIRE=h_f8b26376,ENTER_DETECTOR,3` spawns it at 3 s; it walks home through two of its plates
@@ -145,13 +148,15 @@ and take04 of todo/132-mutants.
 
 ### Not done
 
-* **Every goal of the lists but GUTTERBALL and GROUNDSHAKE**: the demo takes their starts as refused, so a list of them
-  is popped at once (the brain's own goals ended and started again, as the game's push does before a start). On e23
-  that is the three grenade volleys (GOAL_IDLE 0.1 s at a point, GOAL_TURN, four GOAL_THROW_GRENADE at world points:
-  the throw's start can throw at the record's point, 0x34d5c, with a 1 s cooldown after; IDLE and TURN to a point
-  aren't in the demo), ATTACK_COVER (h_ffc20f92) and SURPRISE (h_e9d12498); over the campaign PURSUE (216 records),
-  SURPRISE (146), IDLE at a point (139), ATTACK (70), HOME_POINT_SET (54), DORMANT_CHECK_DISABLE (38), THROW_GRENADE
-  (31), ATTACK_COVER (29) and fifteen more ids. Each is its goal's own work.
+* **Every goal of the lists but GUTTERBALL, GROUNDSHAKE and #655's** ([scripted-points.md](scripted-points.md): ATTACK
+  and ATTACK_VARY at a point with no record object, IDLE at a point, HOME_POINT_SET and CLEAR, the dormancy check's
+  two): the demo takes their starts as refused, so a list of them is popped at once (the brain's own goals ended and
+  started again, as the game's push does before a start). On e23 that is the rest of the three grenade volleys (their
+  GOAL_IDLE 0.1 s at a point runs since #655; then GOAL_TURN and four GOAL_THROW_GRENADE at world points: the throw's
+  start can throw at the record's point, 0x34d5c, with a 1 s cooldown after; TURN to a point isn't in the demo),
+  ATTACK_COVER (h_ffc20f92) and SURPRISE (h_e9d12498); over the campaign PURSUE (216 records), SURPRISE (146),
+  THROW_GRENADE (31), ATTACK_COVER (29), an IDLE with no point (20), an ATTACK with a record object (6, #235) and
+  fifteen more ids. Each is its goal's own work.
 * **take04's cadence by itself**: the demo's plate tests the character's upright cylinder at its place (0.4 m), so a
   standing Supermutant fires a plate once; take04's stood 6 mm outside h_e21b5696's corner (its 0.5 m capsule) and its
   pounds took it in and out ([triggers/ai-triggers.md](../triggers/ai-triggers.md)). The interleave above is staged
@@ -166,8 +171,8 @@ and take04 of todo/132-mutants.
   (sent from the character at a timeout or exit end: nothing in the data listens), the fire's **hold mark** (char+0x834
   bits 0 and 1 after a push: an AI character's brain stays on; a player's character would lose its controller, which
   the demo's controlled character, with no brain to push to, can't show), **brain+0x3c4 bit 1** (h_0886701d false on
-  2 triggers: the steering's character stage off) and **brain+0x460** (kept, `Stack::locomotion`, for goals asking
-  mode 0: none the demo runs) aren't modelled.
+  2 triggers: the steering's character stage off) aren't modelled. (**brain+0x460**, `Stack::locomotion`, is GOAL_IDLE's
+  walk's mode since #655.)
 * **A record's own goal state across a restart**: the game's start runs again over the record's fields as they were
   (its timeout counts on); the demo's GUTTERBALL restarted from under a newer push uses a Roller again, as the game's
   update would (its timer was stopped by its end).

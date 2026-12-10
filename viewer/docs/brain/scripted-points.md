@@ -1,0 +1,182 @@
+*Part of [brain/](README.md).*
+
+## Scripted goals at a point: m01_a's escort (#655)
+
+`src/bin/play_ai_triggers.rs` (`attack_start`, `idle_start`, `walk_update`, `home_set`, `home_clear`), over the stack
+of [scripted-goals.md](scripted-goals.md) (#428). m01_a's escort is four Feral colonists that the level's ai-triggers
+order, plate by plate, from their huts to the Starport: each order is a goal list on their brains. Since #655 the demo
+runs the goals those lists hold: GOAL_ATTACK (7) and GOAL_ATTACK_VARY (8) at a world point with no record object,
+GOAL_IDLE (1) at a point, GOAL_HOME_POINT_SET (128), GOAL_HOME_POINT_CLEAR (129) and the dormancy check's two (130,
+131). Read from default.xbe (the rows are in [code-map/ai.md](../code-map/ai.md)), todo/234-npc-squads/leads.md §4
+and spec-655.md, and checked against takes 01-05 of todo/234-npc-squads (the NPC squads epic, #234).
+
+### What the game does
+
+* **The timeout's clock.** FUN_0003abe0 counts a record's timeout only while its +0x88 bit 1 is set. The fire sets it
+  unless the list's record has h_f1ab4905 (0x203c83-0x203c97); GOAL_ATTACK's, ATTACK_VARY's and IDLE's walks set it at
+  their route's end. So a walking record with h_f1ab4905 is timed from its arrival, and one that doesn't walk is never
+  timed.
+* **brain+0x460**, the move mode a goal gets when it asks mode 0 (FUN_0004d970): 3, the run, from the brain's init
+  (0x175c4) until an ai-trigger's h_f27d26c9 writes it (0x203949). take02 reads 3 on the colonists before their first
+  order and 4 from it.
+* **GOAL_ATTACK at a point** (start FUN_0002e490, update FUN_0002e9c0, end FUN_0002e7b0), a record with no object: the
+  record's +0x88 bit 13 (an ai-trigger's) gives approach 3 (0x2e601-0x2e615) and, with a world point, a route to it
+  (FUN_000416a0, the walk started by FUN_00025730). With no route it stays in approach 3 with nothing to walk: it is
+  never refused. The update walks the route at 2 m (FUN_00026d80, or the point's own h_e6564e8a when that is over 0) at
+  **mode 3, the run, whatever brain+0x460 holds** (`local_e4 = 3` at 0x2ebc2), held to the pace level and slowed near
+  the end. At the route's end it sets bit 1 and stands in approach 2 (0x2ee8f-0x2eeb1); approach 2 goes back to 1 only
+  without bit 13 (0x2ef40-0x2ef63), so it never leaves the route for a fight. With no record object it takes the
+  brain's own target (FUN_00049c60 / FUN_00049ca0, allowed by bit 13 alone): the look (brain+0x488) on it, and the
+  attack check at 25 degrees (FUN_00024f80 at 0x2efce) in both approaches, so it fires at a target it holds while it
+  runs and while it stands. Its end resets the route and the view's override.
+* **GOAL_ATTACK_VARY at a point** (start FUN_0002c9d0, update FUN_0002d710), no record object: the same start (state 3,
+  FUN_00041660's route); the route walked at mode 3 at once (0x2e1d1: neither of FUN_0004d970's last two arguments),
+  bit 1 at its end and state 2, where an update with no record object fails (0x2d7a4-0x2d7ae): it pops one update
+  after the arrival. Its attack check (0x2e194) needs the record's object, so it neither looks nor fires.
+* **GOAL_IDLE at a point** (start 0x272f0, update FUN_000279d0, end FUN_00027460): a route to the point, refused when
+  there is none (0x27452). State 0 walks it at 2 m (the point's own radius when over 0: the Starport point's 1.2) at
+  **mode 0, which is brain+0x460** (0x27cd3), sets bit 1 at its end, then stands (state 3, then 1; with the turn to
+  open space, FUN_00027540 and FUN_000337f0, and the step aside from a push within 1.5 m). It never runs the attack
+  check and returns 1 in every state: it ends only by its timeout (counted from the push without h_f1ab4905, from the
+  arrival with it, never with none), an exit event or another push.
+* **GOAL_HOME_POINT_SET** (128, start 0x36cd0): the record's point becomes the brain's home (brain+0x1ec) with
+  +0x21c bits 0 and 1 cleared (0x36d1e, 0x36d2e); a timeout over 0 sets both radii (+0x214 across, +0x218 high) to
+  max(timeout, 4) (0x36d37-0x36da6), none leaves them. Then, with a home, the leash test FUN_00023630 on the character's
+  place (0x36dd5), which answers "inside" for a record whose bit 1 is clear, as it just was: **bit 1 is set wherever the
+  character stands** (0x36dde), and the EVT_RETURN_HOME post of the other branch (0x36dee-0x36e21) is never reached.
+  From then on the leash holds round the new home; a character outside it is the sense step's (EVT_PAST_HOME_AREA).
+  **GOAL_HOME_POINT_CLEAR** (129, 0x36e40): no home, bit 0 cleared, both radii 9999999. **GOAL_DORMANT_CHECK_DISABLE**
+  (130, FUN_00036930) and **ENABLE** (131, 0x36960) switch the brain's dormancy check off and on. All four are
+  instant: the start returns 1 and the update 2 (0x2814e0), so each pops as it starts and the record under it starts
+  in the same step.
+
+### m01_a's escort (the data)
+
+spec-655 §1-§8 has the chain with the takes' times. In short:
+
+* **The orders** (each colonist's own ai-trigger, locomotion 4). Tex on the squad plate h_ff3ce667 (P_start) starts a
+  line whose FINISHED (5.6 s on) fires the first orders: GOAL_ATTACK (col5: GOAL_ATTACK_VARY), timeout 1 with
+  h_f1ab4905, at a point by the huts; HOME_POINT_SET, timeout 5, at the same point; DORMANT_CHECK_DISABLE. A colonist
+  on plate P_col1 (detector_plate261, the colonist type only) enables the next squad plate and spawns the second feral
+  pair; Tex on that one (P_sq2, detector_plate269) fires the second orders (the same three, at points by P_col2). A
+  colonist on P_col2 (h_e930d5d6) enables P_sq3 (detector_plate270), and Tex on it fires the third: GOAL_IDLE with no
+  timeout and h_f1ab4905 at the Starport's point h_1c912179 (51.87, 130.57, -53.66), a route of about 220 m up the
+  ramps.
+* **The Starport**: the destroyer on P_port (trigger_destroyer233) removes each colonist that reaches it. Each removal
+  is a score of 250 (x0.6 at STANDARD) and a "N colonist(s) saved!" line; two saves complete "Save Feral colonists.";
+  the escort's end (router h_eff468f2: 3.9 s of lines after the second save, or 7.5 s after the third death) orders the
+  colonists to the Starport again and the two militia marines there (GOAL_ATTACK and HOME_POINT_SET at h_1c912179).
+  Three deaths fail the objective. NPC Brutus's death ends the mission (its level-over 0.1 s on).
+* The two ambush ferals of P_start get GOAL_IDLE 0.1 s (h_f1ab4905) at a point by the huts (h_f511ba2e, h_e8124c51); the
+  militia get DORMANT_CHECK_DISABLE as the level starts. One feral pair comes per step: their spawn-triggers aren't
+  re-armed (h_0f95f576 false), so the later colonists on a plate spawn nothing, and a dead colonist isn't replaced.
+
+### What the demo does
+
+* `push` writes brain+0x460 (`Stack::locomotion`, LOCOMOTION_INIT 3 until a trigger gives one) and each record's
+  `counting` (bit 1: without h_f1ab4905). The log line says "(counted from its walk's end)" for a walking record with
+  h_f1ab4905.
+* `run` starts the top record: GOAL_ATTACK and ATTACK_VARY with no record object (`attack_start`: the route reset, a
+  route to the world point over the level's graph, `routes::plan`; with none it stands), GOAL_IDLE with a point
+  (`idle_start`: refused with no route), HOME_POINT_SET and CLEAR (`Brain::home_point_set` / `home_point_clear`, which
+  move the brain's home and run `home_set` / `home_clear` on its leash; a point not on the level is a null home), and
+  the dormancy check's two (accepted: the demo has no dormancy, #660). The instant ones pop as they start, so an
+  order's HOME_POINT_SET and DORMANT_CHECK_DISABLE follow its walk in the frame it ends.
+* `walk_update`: the route walked by `routes::step` at 2 m (a point's own radius over 0), moved by `goals::go` /
+  `go_facing` at GOAL_ATTACK's `Move::held(3)` (the run, held to the pace level, slowed near the end), ATTACK_VARY's
+  mode 3 at once, and IDLE's `Move::held(brain+0x460)` (the colonists' 4: the dash). The mode becomes the type's speed
+  as the brain's own goals' do (the colonist type's `speeds`: run 6.5, dash 7.3). At the route's end `counting` is set
+  and the record stands (`goals::stand`); ATTACK_VARY fails on its next update; ATTACK and IDLE stand on.
+* **GOAL_ATTACK's look and fire**: `think` hands the stack the brain's target (`Target`: its hips this frame, and the
+  hips the fight's checks would fire at: seen, in the gun's reach, the muzzle line clear). The walk keeps its gaze on
+  the target (`go_facing`, the motion picked against it: forward, a side step or backing off), and the character
+  fires when the target is within 25 degrees of the look (`vary::within`), through the AI's shot
+  (`testtools::npc_ai`) with the brain's accuracy (`aim`). IDLE and ATTACK_VARY hold fire, the gun down.
+* A push over a record whose walk had started resets the route at the brain's next step (`Stack::stop_route`); a
+  popped walk's end resets it too (FUN_0002e7b0, FUN_00027460).
+* `BF_GOAL_WATCH` reads "ATTACK (scripted)", "ATTACK_VARY (scripted)" and "IDLE (scripted)" (play_goals.rs).
+
+### Test hooks
+
+* The chain, Tex put on each squad plate by a warp, at the takes' difficulty:
+  `BF_MAP=m01_a BF_DIFFICULTY=standard BF_TEST_GOTO=60.07,-42.07,63.9,-35.4,104 BF_TEST_HEALTH=5000
+  "BF_TEST_WARP=30,me,44.5,-61.9,,107;50,me,69.7,-67.7,,107" BF_TEST_OBJECTIVES=104 BF_TRIGGER_LOG=1 BF_BRAIN_LOG=1
+  BF_GOAL_WATCH=0.5 BF_CASH_LOG=1 BF_HINT_LOG=1 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=1650`. The warps need their height
+  (107): without it Tex lands on the level above the plates.
+* The deaths: the same without the warps, with `BF_TEST_HURT="h_e5ae25fd,500,20;h_15c9e925,500,26.6;h_eaa42d3c,500,33.2"`
+  (take03's 6.6 s apart). `BF_TEST_HURT` names a level character by its brain's name since #655
+  ([chatter.md](../chatter.md)).
+* NPC Brutus: `BF_MAP=m01_a BF_DIFFICULTY=standard BF_TRIGGER_FIRE=h_ef179507,0,1 BF_TEST_HURT=m01_npc_brutus_0,10000,3`
+  (his spawn-trigger takes signal 0; `BF_CAPTURE_FRAMES=300` shows the end screen counted down).
+* `BF_VIEW_AT=58,108,-41,-139,-10` watches the colonists gather at their first points.
+* `BF_BRAIN_LOG=1`: "sets its move mode (brain+0x460) 3 -> 4", each start ("starts in approach 3 ... a route of N
+  entries", "GOAL_IDLE ... starts: a route of N entries ... at its move mode 4"), "at its route's end (1.88 m from its
+  point): its timeout counted from now", "timed out after 1 s from its walk's end", the home set ("its home the point
+  ..., 5 m across and 5 m high (max(5, 4)), the leash on") and cleared, the dormancy check's no-op, and a refusal's
+  reason (#235's goals). `BF_ROUTE_LOG=1` has the walks.
+* `BF_TEST_AI_GOALS` ([scripted-goals.md](scripted-goals.md)) pushes such goals by hand; it has no world point to
+  give, so a GOAL_ATTACK it pushes stands in approach 3 and a GOAL_IDLE is refused.
+
+### Verified (#655)
+
+(`bf_play` on m01_a at STANDARD, `BF_MUTE=1 BF_BACKGROUND=1`, 15 fps captures, the recipes above; against takes 01-05
+of todo/234-npc-squads and spec-655's measurements. Times are the trigger log's; the brain log's lines for the same
+frame can read one frame earlier.)
+
+* **The chain**: Tex on P_start at 2.13 s, the first orders at 7.80 (5.67 s on; takes 5.62-5.64): four pushes in one
+  frame, each brain+0x460 3 -> 4, three records each (the third orders one). Routes of 5-9 entries to points 12-27 m
+  off, run at 6.45-6.50 m/s (take01 6.41-6.49: the type's run). col5 crosses P_col1 at 11.33 s, 3.53 s after the
+  orders (take02 3.62, col5 too): one feral pair spawns, the other colonists' enters spawn none. The arrivals are
+  1.66-1.93 m from the point; the three GOAL_ATTACKs pop 1.0 s later at 1.26-1.57 m (take01 1.38-1.50), col5's
+  ATTACK_VARY a frame after its arrival (1.70 m); order to pop col5 4.73 s
+  (take02 4.94), col6 5.73 (9.37), colA 6.53 (6.77), col2 14.33 (8.73; see Not done). Each pop's HOME_POINT_SET: the
+  point, 5 m and 5 m (take02 5.00 / 5.00), the leash on; DORMANT_CHECK_DISABLE accepted, not refused. Second orders at
+  30.13 s; col5 on P_col2 at 35.00, 4.87 s on (take01 4.90, take02 4.57). Third orders at 50.20: IDLE routes of 60-63
+  entries, 219-227 m (take02 222 m), at the dash; the removals at 85.60, 86.13, 88.13 and 89.00 s; each "+ 150" in
+  green and its "N colonist(s) saved!" line (frames 1290-1395: "4 colonists saved!" steady once its 3 s blink is
+  over); "Save Feral colonists. (completed)"; the escort's end at 90.20, 4.07 s after the second save (takes 3.89).
+* **Deaths**: the three hits at 20.0, 26.6 and 33.2 s: a dark red "- 120" for each (-200 x 0.6), no replacement,
+  "Save Feral colonists. (failed)" in the objectives, the escort's end at 40.73 s, 7.53 s after the third death
+  (take03 7.54); the colonist left takes its IDLE to the Starport.
+* **NPC Brutus**: dead at 3.07 s, cash -6000, the level-over at 3.13; MISSION FAILED with "Brutus must survive.
+  (failed)" in red, "$-6000" beside "$7320", 0/4, Operatives Lost 0, No DNA Found: take05's end screen.
+* **The look**: from `BF_VIEW_AT` the colonists gather before the hut's brazier at their first points, as take02's do
+  (v19-v24).
+* **Repeats**: two runs of the chain, 110 of 110 frames the same.
+* **Unchanged against main** (dddb517; frames with `tools/capture_diff.py`, the logs line for line but the
+  timestamps): sdm_e34's fight (`BF_TEST_GOTO=0,0,10,10 BF_TEST_FIRE=1`, 150 of 150), e34's squad run
+  (`BF_TEST_GOTO=-103,-96,-70,-96`, 60 s: 180 of 180; no scripted goal fires), e23's F1 staging (300 of 300; the log
+  gains the "sets its move mode" lines of h_ffc20f92's push, whose ATTACK_COVER is still refused) and #428's
+  Supermutant recipe (225 of 225, its GUTTERBALL log the same). e13, e16 and e01, whose ai-triggers hold 54 IDLEs and
+  19 ATTACKs at a point, fire none in their first 60 s.
+* Unit tests (play_ai_triggers.rs): the game's numbers; HOME_POINT_SET and CLEAR on the leash; a walk's timeout
+  counted from its arrival; ATTACK_VARY failing after its arrival with the instant records following in the same
+  step, and IDLE standing on; GOAL_ATTACK firing at the brain's target within 25 degrees and the others not; the
+  goals still refused.
+
+### Not done
+
+* **The view's turn**: GOAL_ATTACK's look turns the view at the type's rate (the attack check's reason 11 until it is
+  within 25 degrees); the demo's gaze is on the target at once, as ATTACK_VARY's walks are (play_vary.rs `WalkFire`).
+  How the body runs while it looks away (shot A5 of the takes' list) wasn't filmed.
+* **GOAL_IDLE's stand**: the turn to open space and the step aside from a push aren't modelled (as in
+  [idle-vary.md](idle-vary.md)); the colonists stand as they arrive.
+* **ATTACK's line 0f79cae7** (its start's taunt, #36) isn't said.
+* **An IDLE with no point** (state 3, then 1) and **an ATTACK or ATTACK_VARY with a record object** (a target of its
+  own) are still taken as refused (#235).
+* **Dormancy** (#660): DORMANT_CHECK_DISABLE and ENABLE are accepted with nothing to switch.
+* **The run up the ramps** is faster than take02's: the removals come 35.4-38.8 s after the third orders against
+  41.0-45.6 (5.95-6.33 m/s over the routes against 5.4). The pace on slopes and round the route's corners isn't
+  tuned.
+* **col2's first walk** took 14.33 s (take02 8.73): after its target died its look ended (10.40 s), and in the hut's
+  doorway, col6 ahead of it, the walk's avoidance turned it round to the east, away from its next point, for 2.4 s,
+  until the walker found it stuck and planned a detour (12.80 s; BF_TURN_LOG, BF_ROUTE_LOG). The avoidance's, not the
+  goal's. take02's walks wandered too with live ferals, by other ways.
+* **A dead colonist's body** stays: the game's spawn-trigger lets its copy go 6.5-16.3 s after the death (spec Q6),
+  not traced.
+* **The spawn's home radii**: the takes read 100000 / 100000 on the colonists at their spawn (their triggers' -1
+  radii) where the demo gives 100 and 20 ([spawn-home.md](spawn-home.md), #659); no colonist walks home before its
+  first HOME_POINT_SET, so the escort doesn't show it.
+* **The militia** run their records too but weren't checked against the takes: marine h_fb1ecc27 walks toward its new
+  home (HOME_POINT_SET 5 at the Starport) over and over from 7.4 m off, and h_0e537e71's GOAL_ATTACK (no timeout)
+  routes end 3.2 and 6.4 m short of the point.

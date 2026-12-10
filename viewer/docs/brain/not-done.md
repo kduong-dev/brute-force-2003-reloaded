@@ -6,6 +6,10 @@
   [alert.md](alert.md) ("Not done, or a guess"): the stand-up from a crouch's timing, the first steps a frame late at
   15 fps, the overlay's look (not filmed), the squad's alert state, the scripted ALERTs of e16.
 
+* The scripted goals at a point (#655): what isn't, or is a guess, is listed on [scripted-points.md](scripted-points.md)
+  ("Not done"): the view's turn toward GOAL_ATTACK's look, IDLE's turn to open space, an IDLE with no point and an ATTACK
+  with a record object (#235), the dormancy (#660), the run up m01_a's ramps 15% fast.
+
 * EVT_HEALTH_LOW (5) for the level's characters: the game posts theirs from the damage handler (0x3e756-0x3e834,
   which skips squad brains), and what their personalities draw for it isn't in the demo. The squad's own heal is
   #329's ([squad/heal.md](../squad/heal.md)).

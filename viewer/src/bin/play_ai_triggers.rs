@@ -48,9 +48,43 @@
 //!    pushed over a pound).
 //!  - **GOAL_ATTACK_SM_GROUNDSHAKE** (116) pushed by a script (e23's h_0e6d9487) runs as the brain's own
 //!    (play_special_goals.rs `pound_start`, `pound_busy`).
-//!  - **Every other goal** of the lists (25 more ids over the campaign's 591 ai-triggers: PURSUE, SURPRISE,
-//!    IDLE at a point, ATTACK, HOME_POINT_SET, THROW_GRENADE at a point ...) isn't run by the demo: its start
-//!    is taken as refused, so the record is popped and the next one tried (logged).
+//!  - **GOAL_ATTACK** (7; start FUN_0002e490, update FUN_0002e9c0, end FUN_0002e7b0) with no record object
+//!    (#655, m01_a's escort; `attack_start`, `walk_update`): a record of the ai-trigger's (+0x88 bit 13) starts in
+//!    approach 3 (0x2e601-0x2e615), the route reset and, with a world point, a route to it (FUN_000416a0, FUN_00025730):
+//!    no route leaves it in approach 3 with nothing to walk, so it stands (no refusal). The update walks the
+//!    route at 2 m (FUN_00026d80, the point's own h_e6564e8a when over 0) **at a run, mode 3, whatever
+//!    brain+0x460 holds** (`local_e4 = 3`, 0x2ebc2), held to the pace level and slowed near the end
+//!    (FUN_0004d970(.., 3, 1, 1)); at the route's end it sets the record's +0x88 bit 1 (0x2ee8f-0x2eea7: its
+//!    timeout counted from then) and stands in approach 2 (0x2eeb1). With no record object it takes the brain's
+//!    own target (FUN_00049c60 / FUN_00049ca0, allowed by bit 13 alone): the look (brain+0x488) on it across and
+//!    the attack check at 25 degrees (FUN_00024f80 at 0x2efce) in both approaches, so it fires at a target it
+//!    holds as it runs and as it stands, and never leaves the route for one (approach 2 goes back to 1 only
+//!    without bit 13, 0x2ef40-0x2ef63). m01_a's records (t 1, h_f1ab4905): the goal ends 1 s after the arrival.
+//!  - **GOAL_ATTACK_VARY** (8; start FUN_0002c9d0, update FUN_0002d710) with no record object: the same start
+//!    (state 3, the route to the point; FUN_00041660), the route walked at mode 3 with neither of FUN_0004d970's
+//!    last two arguments (0x2e1d1: at its mode at once), the bit set at its end and state 2; there, with no
+//!    record object and a state other than 3, its next update fails (0x2d7a4-0x2d7ae): the goal pops a frame after
+//!    the arrival. No look, no fire (the attack check needs the record's object, LAB_0002de36).
+//!  - **GOAL_IDLE** (1; start 0x272f0, update FUN_000279d0, end FUN_00027460) **at a point** (`idle_start`,
+//!    `walk_update`): a route to the point, refused with none (0x27452; and with the record's bit 2 and the point's
+//!    +0x28 bit 0, which no record of the data has); state 0 walks it at 2 m (the Starport point's 1.2) **at mode 0,
+//!    brain+0x460** (0x27cd3: `Stack::locomotion`, the ai-trigger's h_f27d26c9, else the brain's init 3: a run;
+//!    m01_a's colonists' 4: the dash), at its end the bit set and a stand; states 1-4 stand there (the turn to open
+//!    space, FUN_00027540 with FUN_000337f0, and the step aside from one pushing within 1.5 m are not modelled, as
+//!    in play_idle_vary.rs). It never fires, and never ends by itself: a timeout counts from the push without
+//!    h_f1ab4905, from the arrival with it, and none never (m01_a's IDLE at the Starport lasts until the
+//!    destroyer there removes the colonist). An IDLE with no point (state 3 then 1) isn't run: taken as refused.
+//!  - **GOAL_HOME_POINT_SET** (128, start 0x36cd0; `home_set`): the record's point becomes the brain's home
+//!    (brain+0x1ec; +0x21c bits 0 and 1 cleared), both radii max(timeout, 4) when the timeout is over 0 (0x36d37-
+//!    0x36da6); then with a home the leash test FUN_00023630 on the character's place, which **always passes, the
+//!    bit having just been cleared**: bit 1 set (0x36dde), the leash on round the new home, and the EVT_RETURN_HOME
+//!    post of its other branch (0x36dee-0x36e21) never reached. **GOAL_HOME_POINT_CLEAR** (129, 0x36e40;
+//!    `home_clear`): no home, bit 0 cleared, both radii 9999999. **GOAL_DORMANT_CHECK_DISABLE** (130, FUN_00036930)
+//!    and **ENABLE** (131, 0x36960) switch the dormancy check, which the demo doesn't have (#660): accepted, nothing
+//!    to switch. All four are instant: the start returns 1, the update 2 (0x2814e0), so each pops as it starts.
+//!  - **Every other goal** of the lists (PURSUE, SURPRISE, TURN, an IDLE with no point, an ATTACK with a record
+//!    object, THROW_GRENADE at a point ...) isn't run by the demo: its start is taken as refused, so the record is
+//!    popped and the next one tried (logged).
 //!
 //! The exit event (#450): 83 of the campaign's 803 records have one (counted from the levels' ai-triggers: EVT 4 on
 //! 21, 20 on 19, 59 on 11, 15 on 8, 14 and 49 on 7; the filter h_08267484 on 68, h_fe4bc988 on 13, h_13cd5faa on 2),
@@ -64,13 +98,15 @@
 //! listener); `event` (0 on all 591); h_ee4ba31f / h_f6b6639a (false on all 591); brain+0x3c4 bit 1
 //! (h_0886701d false on 2 of the 591: the steering keeps its character stage); the hold mark the fire
 //! leaves after a push (char+0x834 bits 0 and 1, FUN_00129530 at 0x2049c7-0x2049ee: the brain stays on, so
-//! nothing changes for a character only the AI plays); brain+0x460 is kept (`Stack::locomotion`) for the
-//! goals that would ask mode 0, which none the demo runs does. The Roller isn't drawn in the hand between
+//! nothing changes for a character only the AI plays). The Roller isn't drawn in the hand between
 //! the overlay's reach and its let-go (play_grenade.rs `hold_grenade` draws the controlled character's only).
+//! The view turning toward GOAL_ATTACK's look at the type's rate (the attack check's reason 11 until it is within
+//! 25 degrees): the walk keeps its gaze on the target at once, as ATTACK_VARY's walks do (play_vary.rs `WalkFire`).
 //!
 //! Test hooks: BF_BRAIN_LOG=1 (the push and its settings, each start, refusal, use, timeout, exit test and pop,
-//! the goal under ended and started again), BF_TRIGGER_LOG=1 (the trigger's OPERATE and whom it reaches),
-//! BF_GOAL_WATCH=<s> (the goal reads ATTACK_SM_GUTTERBALL (scripted) ...), and
+//! the goal under ended and started again; a walk's route, its end and where it stopped; a home set or cleared),
+//! BF_TRIGGER_LOG=1 (the trigger's OPERATE and whom it reaches), BF_GOAL_WATCH=<s> (the goal reads
+//! ATTACK_SM_GUTTERBALL (scripted), ATTACK (scripted), IDLE (scripted) ...), and
 //! `BF_TEST_AI_GOALS=<s>,<name>,<goal>[:<timeout>][@<exit>[/<filter>][/unlock]][,<goal>...][;...]`: at s seconds the
 //! level character whose brain is named `name` (contains, any case) gets that goal list pushed as an ai-trigger with
 //! no settings of its own would push it (`BF_TRIGGER_FIRE` fires a level's own ai-trigger). `@<exit>` gives the goal
@@ -81,9 +117,10 @@
 
 use bf_viewer::bf::character::Game;
 use bf_viewer::bf::level::Level;
-use bf_viewer::bf::nav::Graph;
+use bf_viewer::bf::nav::{self, Dest, Graph};
 use bf_viewer::bf::triggers::{AiTrigger, ScriptedGoal, EVENT_FILTER_NONE};
 
+use super::goals::Move;
 use super::*;
 
 /// The hook's system: BF_TEST_AI_GOALS.
@@ -103,6 +140,33 @@ const GUTTER_TIMER: f32 = 1.0;
 /// FUN_0003abe0 counts a scripted goal's timeout down only over a frame longer than this ([0x3a4ffc],
 /// FLT_EPSILON, compared at 0x3acbb).
 const COUNTED_DT: f32 = 1.192_092_9e-7;
+/// The goals of the GOAL_ name table (0x3bcbb4) an ai-trigger's list gives that the demo runs at a point or at once
+/// (#655): GOAL_IDLE (1), GOAL_HOME_POINT_SET (128), GOAL_HOME_POINT_CLEAR (129), GOAL_DORMANT_CHECK_DISABLE (130) and
+/// GOAL_DORMANT_CHECK_ENABLE (131). GOAL_ATTACK (7) and GOAL_ATTACK_VARY (8) are play_goals.rs's.
+pub const GOAL_IDLE: i64 = 1;
+const GOAL_HOME_POINT_SET: i64 = 128;
+const GOAL_HOME_POINT_CLEAR: i64 = 129;
+const GOAL_DORMANT_CHECK_DISABLE: i64 = 130;
+const GOAL_DORMANT_CHECK_ENABLE: i64 = 131;
+/// brain+0x460, the move mode a goal that asks mode 0 gets (FUN_0004d970), as the brain's init leaves it (0x175c4:
+/// 3, the run) until an ai-trigger's h_f27d26c9 writes it (0x203949). take02 of todo/234-npc-squads reads 3 on m01_a's
+/// colonists before their first order and on the ambush ferals, whose trigger gives none.
+const LOCOMOTION_INIT: i64 = 3;
+/// The move mode GOAL_ATTACK and ATTACK_VARY ask on their way to the point (FUN_0002e9c0's `local_e4 = 3` at
+/// 0x2ebc2, 4 only in approach 1; FUN_0002d710's `local_198 = 3`, 4 only in its state 1): a run, whatever brain+0x460
+/// holds. take01's colonists ran their second orders at 6.41-6.49 m/s, the colonist type's run (6.5), not its dash.
+const ATTACK_RUN: i32 = 3;
+/// The attack check's angle (FUN_00024f80's third argument, 0x41c80000 = 25 degrees: GOAL_ATTACK's at 0x2efce,
+/// ATTACK_VARY's at 0x2e194): the target within it of the look is fired at.
+const ATTACK_ANGLE: f32 = 25.0;
+/// GOAL_HOME_POINT_SET's least radius: the record's timeout is taken with `maxss` against 0x40800000 (0x36d50,
+/// 0x36d74) for both the radius across and the height span. m01_a's t 5 gives 5 (take02 reads 5.00 / 5.00).
+const HOME_LEAST: f32 = 4.0;
+/// GOAL_HOME_POINT_CLEAR's radii (0x4b18967f into brain+0x214 and +0x218 at 0x36e63-0x36e6b).
+const HOME_CLEARED: f32 = 9_999_999.0;
+/// How far ahead along the look (m) the demo's gaze point is put for `goals::go_facing`, which turns toward a point:
+/// any distance gives the same way; the demo's (as play_goals.rs's REPOSITION_LOOK).
+const LOOK_AHEAD: f32 = 10.0;
 
 /// One goal record an ai-trigger pushed (see the module notes): its list record, the trigger that pushed it
 /// and its place in the list, where its world point is, and its state on the stack.
@@ -121,6 +185,13 @@ struct Record {
     started: bool,
     /// the time left of its timeout (+0x8c; the record's own: a restart leaves it)
     left: f32,
+    /// +0x88 bit 1: the goal machine counts its timeout (FUN_0003abe0 at 0x3ac9d-0x3acb2). The fire sets it unless the
+    /// list's record has h_f1ab4905 (`ScriptedGoal::untimed`, 0x203c83-0x203c97); GOAL_ATTACK's, ATTACK_VARY's and
+    /// IDLE's walk sets it at the route's end (`walk_update`), so such a record's timeout counts from the arrival. The
+    /// record's own: a restart leaves it
+    counting: bool,
+    /// where the walk of GOAL_ATTACK, ATTACK_VARY or IDLE to the record's point is (`Walk`); its start sets it again
+    walk: Walk,
     /// GUTTERBALL's timer (holder+0x34): None while it isn't running
     timer: Option<f32>,
     /// its exit event unlocked it (+0x88 bit 8, set from bit 9: `ScriptedGoal::unlocks`): the goal machine takes events
@@ -131,10 +202,22 @@ struct Record {
     seen: Option<(Option<f32>, bool)>,
 }
 
+/// Where a scripted goal that walks to its record's point is: GOAL_ATTACK's approach (brain+0x4e8: 3 on the route,
+/// 2 after it), ATTACK_VARY's state (the same field: 3, then 2), GOAL_IDLE's state (brain+0x5f0: 0 on the route,
+/// then 3 and 1).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Walk {
+    /// on the route to the point, or with none to walk (a start that found none: GOAL_ATTACK stands in approach 3)
+    #[default]
+    Route,
+    /// the route's end reached: the record's +0x88 bit 1 set, it stands
+    There,
+}
+
 /// A brain's scripted goals (`Goals::script`): the records the level's ai-triggers pushed on its goal stack
 /// (brain+0x41c), the bottom first, over the brain's own goals; and the AI inventory's selection that
 /// GOAL_ATTACK_SM_GUTTERBALL asks for.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug)]
 pub struct Stack {
     goals: Vec<Record>,
     /// a record covers the brain's own goals: the one running had its end called (FUN_00203830 at
@@ -144,19 +227,44 @@ pub struct Stack {
     /// a trigger popped the stack to its bottom (a `personality`, h_e4d873b1, h_ed64ffe3 with no record
     /// unlocked): the brain's own goals above its base are ended at its next step
     pop_own: bool,
-    /// brain+0x460: the move mode a goal that asks mode 0 gets (FUN_0004d970), a trigger's h_f27d26c9
+    /// brain+0x460: the move mode a goal that asks mode 0 gets (FUN_0004d970: GOAL_IDLE's walk), a trigger's
+    /// h_f27d26c9, LOCOMOTION_INIT until one gives it
     pub locomotion: i64,
     /// the inventory's current selection (inv+0x1b8 / +0x1bc: (category, index)) and the request
     /// (+0x1c0 / +0x1c4), which the character's tick makes current (FUN_0014db60)
     selected: Option<(i64, i64)>,
     request: Option<(i64, i64)>,
+    /// a push covered a record whose walk had started: its end (GOAL_ATTACK's FUN_0002e7b0, IDLE's FUN_00027460:
+    /// the route reset, FUN_0004e8f0) is the brain's next step's, which has the level's points
+    stop_route: bool,
+}
+
+impl Default for Stack {
+    /// An empty stack, brain+0x460 as the brain's init leaves it (LOCOMOTION_INIT).
+    fn default() -> Self {
+        Stack { goals: vec![], covering: false, pop_own: false, locomotion: LOCOMOTION_INIT, selected: None, request: None, stop_route: false }
+    }
 }
 
 /// What a frame of the scripted goals came to for `think`: whether the gun is up (the pound's skill motion
-/// keeps the aim as the brain's own pound does; GUTTERBALL fires nothing and stands).
-#[derive(Clone, Copy, Debug, PartialEq)]
+/// keeps the aim as the brain's own pound does; GUTTERBALL fires nothing and stands; GOAL_ATTACK with a target),
+/// the way it faces (a yaw, the demo's: None as it faces; GOAL_ATTACK's look on its target) and the hips it fires at
+/// this frame (GOAL_ATTACK's attack check passed: None holds fire).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Busy {
     pub aim: bool,
+    pub face: Option<f32>,
+    pub fire: Option<Vec3>,
+}
+
+/// The brain's target as GOAL_ATTACK takes it with no record object (FUN_00049c60 / FUN_00049ca0, `Brain::target`):
+/// where its hips are (its vtable +0x40 position, the frame's: the look runs to it, seen or not), and the hips the
+/// attack check would fire at this frame (play_brain.rs `think`'s `target`: seen, in its gun's reach, its muzzle line
+/// clear, `fire_gate`).
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Target {
+    pub at: Option<Vec3>,
+    pub fire: Option<Vec3>,
 }
 
 impl Stack {
@@ -207,11 +315,44 @@ fn goal_name(goal: i64) -> &'static str {
         GOAL_ATTACK_SM_GUTTERBALL => "GOAL_ATTACK_SM_GUTTERBALL",
         special_goals::GOAL_ATTACK_SM_GROUNDSHAKE => "GOAL_ATTACK_SM_GROUNDSHAKE",
         126 => "GOAL_ABORT_SPECIAL_USE",
-        128 => "GOAL_HOME_POINT_SET",
-        129 => "GOAL_HOME_POINT_CLEAR",
-        130 => "GOAL_DORMANT_CHECK_DISABLE",
+        GOAL_HOME_POINT_SET => "GOAL_HOME_POINT_SET",
+        GOAL_HOME_POINT_CLEAR => "GOAL_HOME_POINT_CLEAR",
+        GOAL_DORMANT_CHECK_DISABLE => "GOAL_DORMANT_CHECK_DISABLE",
+        GOAL_DORMANT_CHECK_ENABLE => "GOAL_DORMANT_CHECK_ENABLE",
         _ => "a goal",
     }
+}
+
+/// Whether the scripted goal `goal` walks to its record's point (`walk_update`): GOAL_IDLE, GOAL_ATTACK, ATTACK_VARY.
+fn walks(goal: i64) -> bool {
+    matches!(goal, GOAL_IDLE | goals::GOAL_ATTACK | goals::GOAL_ATTACK_VARY)
+}
+
+/// GOAL_HOME_POINT_SET's start (0x36cd0) on the brain's home record (brain+0x1ec, the leash `leash`): the record's
+/// point `at` becomes the home (+0x1ec; None, a point not on the level, a null one) with brain+0x21c bits 0 and 1
+/// cleared (0x36d1e, 0x36d2e); a `timeout` over 0 (the compare with 0.0 at 0x36d3d) sets both radii to
+/// max(timeout, HOME_LEAST) (0x36d4a-0x36da6); then, with a home, FUN_00023630 on the character's place (0x36dd5),
+/// which answers inside for a home record whose bit 1 is clear, as it just was: bit 1 is set (0x36dde) wherever the
+/// character stands, and the EVT_RETURN_HOME post for one outside (0x36dee-0x36e21) is never reached. So the leash
+/// holds round the new home from now on; a character outside it is the sense step's (EVT_PAST_HOME_AREA).
+pub fn home_set(leash: &mut goals::Leash, at: Option<Vec3>, timeout: f32) {
+    leash.at = at;
+    leash.on = false;
+    if timeout > 0.0 {
+        let r = timeout.max(HOME_LEAST);
+        (leash.radius, leash.height) = (r, r);
+    }
+    if at.is_some() {
+        leash.on = true;
+    }
+}
+
+/// GOAL_HOME_POINT_CLEAR's start (0x36e40) on the brain's home record (the leash `leash`): no home (+0x1ec = 0), bit 0
+/// of +0x21c cleared (bit 1 left as it was: with no home FUN_00023630 answers inside all the same), both radii
+/// HOME_CLEARED (0x36e63-0x36e6b).
+pub fn home_clear(leash: &mut goals::Leash) {
+    leash.at = None;
+    (leash.radius, leash.height) = (HOME_CLEARED, HOME_CLEARED);
 }
 
 /// Whether BF_BRAIN_LOG is set (the brains' log, which the scripted goals' lines go to).
@@ -232,8 +373,11 @@ pub fn push(u: &mut Player, ai: &AiTrigger, by: &str, level: &Level, game: &Game
     let log = log_on();
     let label = u.brain.as_ref().map_or(String::new(), |b| b.label().to_string());
     let now = u.sim_time;
-    // brain+0x460, the move mode of a goal that asks mode 0 (0x20393e-0x203949)
+    // brain+0x460, the move mode of a goal that asks mode 0 (0x20393e-0x203949): GOAL_IDLE's walk
     if ai.locomotion != 0 {
+        if log && u.goals.script.locomotion != ai.locomotion {
+            println!("t={now:.2} brain {label}: {by} sets its move mode (brain+0x460) {} -> {}", u.goals.script.locomotion, ai.locomotion);
+        }
         u.goals.script.locomotion = ai.locomotion;
     }
     // the team (0x203972-0x2039a1: the object's vtable +0x9c / +0xa0, then FUN_0004e030 drops the brain's
@@ -291,17 +435,24 @@ pub fn push(u: &mut Player, ai: &AiTrigger, by: &str, level: &Level, game: &Game
     let point = |n: u32| (n != 0).then(|| level.objects.iter().find(|o| o.name == n)).flatten().map(|o| o.transform.w_axis.truncate());
     let st = &mut u.goals.script;
     // (the record on top before the push, a scripted one that ran: its end is called, 0x2040ea, and it is
-    // started again when it comes back to the top)
+    // started again when it comes back to the top; a walk's end resets the route, at the brain's next step)
     if let Some(top) = st.goals.last_mut() {
+        if top.started && walks(top.rec.goal) {
+            st.stop_route = true;
+        }
         top.started = false;
         top.timer = None;
     }
     let mut pushed = vec![];
     for (k, r) in ai.goals.iter().enumerate().rev().filter(|(_, r)| r.goal > 0) {
         st.goals.push(Record { rec: r.clone(), by: by.to_string(), place: k as i64 + 1, point: point(r.point), started: false, left: r.timeout,
-                               timer: None, unlocked: false, seen: None });
+                               counting: !r.untimed, walk: Walk::Route, timer: None, unlocked: false, seen: None });
         pushed.push(format!("{} {}{}{}", r.goal, goal_name(r.goal), if r.timeout >= 0.0 { format!(" timeout {}{}", r.timeout,
-                    if r.untimed { " (not counted)" } else { "" }) } else { String::new() },
+                    match (r.untimed, walks(r.goal)) {
+                        (true, true) => " (counted from its walk's end)",
+                        (true, false) => " (not counted)",
+                        _ => "",
+                    }) } else { String::new() },
                     if r.point != 0 { format!(" at h_{:08x}", r.point) } else { String::new() }));
     }
     if log {
@@ -359,11 +510,20 @@ fn clear_events(u: &mut Player) {
 /// out is popped and the one under it started again. `Some` while a record holds the character this
 /// frame; `None` with none left, when the brain's own goal under them has been started again (the pound's
 /// toggle sent anew: take04). `priority` (the brain's personality's) gives the priorities its exit events read
-/// (`exit_test`).
+/// (`exit_test`); `b` is the brain (its cover fields, its home record for HOME_POINT_SET and CLEAR, its name for the
+/// log), `target` its target as GOAL_ATTACK takes it.
 #[allow(clippy::too_many_arguments)]
-pub fn run(m: &mut Player, cover: &mut cover::Cover, mut g: Option<&mut Graph>, kits: &[grenade::GrenadeKit], priority: event_filter::Priorities, label: &str,
+pub fn run(m: &mut Player, b: &mut brain::Brain, mut g: Option<&mut Graph>, kits: &[grenade::GrenadeKit], priority: event_filter::Priorities, target: Target,
            dt: f32) -> Option<Busy> {
     let log = log_on();
+    let label = b.label().to_string();
+    let label = label.as_str();
+    // (a walk a push covered: its end resets the route, FUN_0002e7b0 / FUN_00027460 at the push, the demo's now)
+    if std::mem::take(&mut m.goals.script.stop_route) {
+        if let Some(g) = g.as_deref_mut() {
+            routes::stop(m, g);
+        }
+    }
     // the inventory's update in the character's tick (FUN_0011caa0 -> FUN_0014cd10 -> FUN_0014db60): the
     // request becomes the current selection unless an item use holds the inventory (+0x1c8 bit 0, set by
     // FUN_00121170 and cleared by the use clip's events in FUN_00117660)
@@ -378,7 +538,7 @@ pub fn run(m: &mut Player, cover: &mut cover::Cover, mut g: Option<&mut Graph>, 
         if log {
             println!("t={:.2} brain {label}: its own goals popped to the base goal", m.sim_time);
         }
-        end_own(m, cover, g.as_deref_mut(), label);
+        end_own(m, &mut b.cover, g.as_deref_mut(), label);
         m.goals.fallback.pound = false;
         m.goals.redraw_attack();
     }
@@ -391,11 +551,12 @@ pub fn run(m: &mut Player, cover: &mut cover::Cover, mut g: Option<&mut Graph>, 
                 if log {
                     println!("t={:.2} brain {label}: {}'s scripted goals cover {}: its end", m.sim_time, top.by, m.goals.now_name());
                 }
-                end_own(m, cover, g.as_deref_mut(), label);
+                end_own(m, &mut b.cover, g.as_deref_mut(), label);
             }
-            if start(m, &top, kits, label) {
+            if start(m, b, &top, g.as_deref_mut(), kits, label) {
                 if let Some(r) = m.goals.script.goals.last_mut() {
                     r.started = true;
+                    r.walk = Walk::Route;
                 }
             } else {
                 // refused: popped, the next one down started (0x204163-0x2041cb)
@@ -404,13 +565,14 @@ pub fn run(m: &mut Player, cover: &mut cover::Cover, mut g: Option<&mut Graph>, 
             }
         }
         // the step's timeout and exit event (FUN_0003abe0 at 0x3ac9b-0x3ad2e), skipped once an exit event has unlocked the
-        // record (+0x88 bit 8): the timeout is counted while +0x88 bit 1 (h_f1ab4905 clears it) and not under 0, the goal
-        // ending once it is under 0; an exit event (+0x98) asks FUN_0004c970, which ends the goal as the timeout does or,
-        // with +0x88 bit 9, unlocks it (bit 8) and leaves its end to a timeout that falls in the same step
+        // record (+0x88 bit 8): the timeout is counted while +0x88 bit 1 (`Record::counting`: h_f1ab4905 clears it, a
+        // walk's end sets it) and not under 0, the goal ending once it is under 0; an exit event (+0x98) asks
+        // FUN_0004c970, which ends the goal as the timeout does or, with +0x88 bit 9, unlocks it (bit 8) and leaves its end
+        // to a timeout that falls in the same step
         let (timed_out, exit) = if top.unlocked { (false, false) } else {
             let timed_out = {
                 let Some(r) = m.goals.script.goals.last_mut() else { break };
-                if !r.rec.untimed && r.left >= 0.0 && dt > COUNTED_DT {
+                if r.counting && r.left >= 0.0 && dt > COUNTED_DT {
                     r.left -= dt;
                     r.left < 0.0
                 } else {
@@ -430,27 +592,26 @@ pub fn run(m: &mut Player, cover: &mut cover::Cover, mut g: Option<&mut Graph>, 
         if timed_out || (exit && !top.rec.unlocks) {
             if log {
                 if timed_out {
-                    println!("t={:.2} brain {label}: {} ({}) timed out after {} s: GOAL_FINISHED {} from it (no trigger listens), popped",
-                             m.sim_time, goal_name(top.rec.goal), top.by, top.rec.timeout, top.place);
+                    println!("t={:.2} brain {label}: {} ({}) timed out after {} s{}: GOAL_FINISHED {} from it (no trigger listens), popped{}",
+                             m.sim_time, goal_name(top.rec.goal), top.by, top.rec.timeout, if top.rec.untimed { " from its walk's end" } else { "" }, top.place,
+                             at_point(m, &top));
                 } else {
                     println!("t={:.2} brain {label}: {} ({}) reached its exit event {}: GOAL_FINISHED {} from it (no trigger listens), popped",
                              m.sim_time, goal_name(top.rec.goal), top.by, event_filter::name(top.rec.exit_event), top.place);
                 }
             }
-            pop(m);
+            pop(m, g.as_deref_mut());
             continue;
         }
-        match update(m, kits, label, dt) {
-            goals::Status::Running => {
-                let aim = top.rec.goal == special_goals::GOAL_ATTACK_SM_GROUNDSHAKE && !skills::holds_still(m);
-                return Some(Busy { aim });
-            }
+        let (status, busy) = update(m, g.as_deref_mut(), kits, &target, label, dt);
+        match status {
+            goals::Status::Running => return Some(busy),
             status => {
                 if log {
                     println!("t={:.2} brain {label}: {} ({}) {}: popped", m.sim_time, goal_name(top.rec.goal), top.by,
                              if status == goals::Status::Done { "done" } else { "failed" });
                 }
-                pop(m);
+                pop(m, g.as_deref_mut());
             }
         }
     }
@@ -464,14 +625,29 @@ pub fn run(m: &mut Player, cover: &mut cover::Cover, mut g: Option<&mut Graph>, 
     None
 }
 
-/// A record popped (done, failed or timed out: its end, 0x37310 for GUTTERBALL, its timer stopped); the one
-/// under it, a record, is started again when it comes back to the top (+0x88 bits 17-19).
-fn pop(m: &mut Player) {
+/// A record popped (done, failed or timed out: its end, 0x37310 for GUTTERBALL, its timer stopped; a walk's,
+/// GOAL_ATTACK's FUN_0002e7b0 and IDLE's FUN_00027460, resets the route, FUN_0004e8f0, over the level's points `g`);
+/// the one under it, a record, is started again when it comes back to the top (+0x88 bits 17-19).
+fn pop(m: &mut Player, g: Option<&mut Graph>) {
+    let walked = m.goals.script.goals.last().is_some_and(|r| r.started && walks(r.rec.goal));
     let st = &mut m.goals.script;
     st.goals.pop();
     if let Some(r) = st.goals.last_mut() {
         r.started = false;
         r.timer = None;
+    }
+    if walked {
+        if let Some(g) = g {
+            routes::stop(m, g);
+        }
+    }
+}
+
+/// For the log of a walk's timeout: how far the character stands from the record's point (across), when it has one.
+fn at_point(m: &Player, r: &Record) -> String {
+    match r.point.filter(|_| walks(r.rec.goal)) {
+        Some(p) => format!(" ({:.2} m from its point)", m.position.xz().distance(p.xz())),
+        None => String::new(),
     }
 }
 
@@ -479,8 +655,9 @@ fn pop(m: &mut Player) {
 /// goal covered: for the tests of the modules that run the stack (play_brain.rs `script_step`).
 #[cfg(test)]
 pub fn push_started(u: &mut Player, rec: ScriptedGoal) {
-    let left = rec.timeout;
-    u.goals.script.goals.push(Record { rec, by: "test".into(), place: 1, point: None, started: true, left, timer: None, unlocked: false, seen: None });
+    let (left, counting) = (rec.timeout, !rec.untimed);
+    u.goals.script.goals.push(Record { rec, by: "test".into(), place: 1, point: None, started: true, left, counting, walk: Walk::Route, timer: None,
+                                       unlocked: false, seen: None });
 }
 
 /// FUN_0004c970 for the record on top (the goal machine's test at 0x3ad0c): whether its exit event is reached, over the heap of
@@ -530,9 +707,13 @@ fn end_own(m: &mut Player, cover: &mut cover::Cover, mut g: Option<&mut Graph>, 
     m.router.stop = None;
 }
 
-/// A record's start (the goal table's +0, 0x204134): GUTTERBALL's (0x372e0) and the pound's (0x37440); any
-/// other goal the demo doesn't run is taken as refused (logged). Whether it took.
-fn start(m: &mut Player, r: &Record, kits: &[grenade::GrenadeKit], label: &str) -> bool {
+/// A record's start (the goal table's +0, 0x204134): GUTTERBALL's (0x372e0), the pound's (0x37440), GOAL_ATTACK's and
+/// ATTACK_VARY's with no record object (`attack_start`), GOAL_IDLE's at a point (`idle_start`), over the level's points
+/// `g`; and the instant ones: HOME_POINT_SET's (0x36cd0) and CLEAR's (0x36e40) on the brain `b`'s home record
+/// (`Brain::home_point_set`, `home_point_clear`), the dormancy check's two (FUN_00036930, 0x36960: the demo has no
+/// dormancy, #660, so nothing to switch). Any other goal the demo doesn't run is taken as refused (logged). Whether
+/// it took.
+fn start(m: &mut Player, b: &mut brain::Brain, r: &Record, g: Option<&mut Graph>, kits: &[grenade::GrenadeKit], label: &str) -> bool {
     let log = log_on();
     let now = m.sim_time;
     match r.rec.goal {
@@ -545,9 +726,45 @@ fn start(m: &mut Player, r: &Record, kits: &[grenade::GrenadeKit], label: &str) 
             ok
         }
         special_goals::GOAL_ATTACK_SM_GROUNDSHAKE => special_goals::pound_start(m, label),
+        goals::GOAL_ATTACK | goals::GOAL_ATTACK_VARY if r.rec.object == 0 => attack_start(m, r, g, label),
+        GOAL_IDLE if r.point.is_some() => idle_start(m, r, g, label),
+        GOAL_HOME_POINT_SET => {
+            let leash = b.home_point_set(r.rec.point, r.point, r.rec.timeout, g.as_deref());
+            if log {
+                let place = m.position.xz();
+                println!("t={now:.2} brain {label}: GOAL_HOME_POINT_SET ({}): {}", r.by, match (r.point, leash.at) {
+                    (Some(p), Some(h)) => format!("its home the point h_{:08x} ({:.1}, {:.1}, {:.1}), {} m across and {} m high{}, the leash on (0x36dde: \
+                                                   FUN_00023630 passes with bit 1 just cleared, no EVT_RETURN_HOME); it stands {:.2} m from it", r.rec.point,
+                                                  p.x, p.y, p.z, leash.radius, leash.height,
+                                                  if r.rec.timeout > 0.0 { format!(" (max({}, {HOME_LEAST}))", r.rec.timeout) } else { " (its radii kept)".into() },
+                                                  place.distance(h.xz())),
+                    _ => format!("its point h_{:08x} isn't on the level: a null home, the leash off", r.rec.point),
+                });
+            }
+            true
+        }
+        GOAL_HOME_POINT_CLEAR => {
+            b.home_point_clear();
+            if log {
+                println!("t={now:.2} brain {label}: GOAL_HOME_POINT_CLEAR ({}): no home, its radii {HOME_CLEARED} (0x36e40)", r.by);
+            }
+            true
+        }
+        GOAL_DORMANT_CHECK_DISABLE | GOAL_DORMANT_CHECK_ENABLE => {
+            if log {
+                println!("t={now:.2} brain {label}: {} ({}) starts: the dormancy check {} (brain+0x794's +0xc), which the demo doesn't have (#660): nothing \
+                          to switch", goal_name(r.rec.goal), r.by, if r.rec.goal == GOAL_DORMANT_CHECK_DISABLE { "off" } else { "on" });
+            }
+            true
+        }
         goal => {
             if log {
-                println!("t={now:.2} brain {label}: {goal} {} ({}{}) isn't run by the demo: taken as refused, popped", goal_name(goal), r.by,
+                let why = match goal {
+                    goals::GOAL_ATTACK | goals::GOAL_ATTACK_VARY => " (with a record object, a target of its own: not run by the demo, #235)",
+                    GOAL_IDLE => " (with no point: not run by the demo, #235)",
+                    _ => "",
+                };
+                println!("t={now:.2} brain {label}: {goal} {} ({}{}){why} isn't run by the demo: taken as refused, popped", goal_name(goal), r.by,
                          r.point.map_or(String::new(), |p| format!(", at ({:.1}, {:.1}, {:.1})", p.x, p.y, p.z)));
             }
             false
@@ -555,19 +772,148 @@ fn start(m: &mut Player, r: &Record, kits: &[grenade::GrenadeKit], label: &str) 
     }
 }
 
-/// One frame of the record on top: GUTTERBALL's update (0x37330) or the pound's run (0x374b0).
-fn update(m: &mut Player, kits: &[grenade::GrenadeKit], label: &str, dt: f32) -> goals::Status {
-    let Some(goal) = m.goals.script.goals.last().map(|r| r.rec.goal) else { return goals::Status::Done };
+/// GOAL_ATTACK's start (FUN_0002e490) or ATTACK_VARY's (FUN_0002c9d0) for the record `r`, one of the ai-trigger's with no
+/// record object (see the module notes): the route reset (FUN_0004e8f0), approach (or state) 3 for its +0x88 bit 13
+/// (0x2e601-0x2e615), and with a world point a route to it (FUN_000416a0 / FUN_00041660, then FUN_00025730(route, 1,
+/// 0)). With none found the route is reset again and the approach stays 3, so it stands there, never arriving (its
+/// timeout counted from the push only, `Record::counting`). Never refused. (Its call for help and ATTACK's line
+/// 0f79cae7 want a record object or aren't said by the demo, #36.)
+fn attack_start(m: &mut Player, r: &Record, g: Option<&mut Graph>, label: &str) -> bool {
+    let name = goal_name(r.rec.goal);
+    let why = match g {
+        Some(g) => {
+            routes::stop(m, g);
+            match (r.rec.point != 0).then(|| g.find(r.rec.point)).flatten() {
+                Some(p) => routes::plan(m, g, Dest::Point(p), name).err().map(|e| format!("no route to its point ({e:?})")),
+                None if r.rec.point != 0 => Some(format!("its point h_{:08x} isn't one of the level's world points", r.rec.point)),
+                None => Some("no point".to_string()),
+            }
+        }
+        None => Some("no level points".to_string()),
+    };
+    if log_on() {
+        match why {
+            None => println!("t={:.2} brain {label}: {name} ({}) starts in {} 3 (the record's +0x88 bit 13): a route of {} entries to h_{:08x}{}, {:.1} m off; \
+                              at a run (mode 3), {}", m.sim_time, r.by, if r.rec.goal == goals::GOAL_ATTACK { "approach" } else { "state" },
+                             m.router.walker.as_ref().map_or(0, |w| w.entries.len()), r.rec.point,
+                             r.point.map_or(String::new(), |p| format!(" ({:.1}, {:.1})", p.x, p.z)), r.point.map_or(0.0, |p| p.xz().distance(m.position.xz())),
+                             if r.rec.goal == goals::GOAL_ATTACK { "held to the pace level; looks at and fires at the brain's target" } else { "at once; holds fire" }),
+            Some(why) => println!("t={:.2} brain {label}: {name} ({}) starts in {} 3: {why}: it stands, never arriving", m.sim_time, r.by,
+                                  if r.rec.goal == goals::GOAL_ATTACK { "approach" } else { "state" }),
+        }
+    }
+    true
+}
+
+/// GOAL_IDLE's start (0x272f0) at the record `r`'s point: a route to it (FUN_000416a0 into brain+0x930, FUN_00025730(route,
+/// 1, 0)) and state 0; none found, refused (0x27452). (A record with h_ebbd515f, bit 2, and a point with +0x28 bit 0 is
+/// refused too: no record of the data has both.) Whether it took.
+fn idle_start(m: &mut Player, r: &Record, g: Option<&mut Graph>, label: &str) -> bool {
+    let why = match g {
+        Some(g) => match g.find(r.rec.point) {
+            Some(p) => routes::plan(m, g, Dest::Point(p), "GOAL_IDLE").err().map(|e| format!("no route to its point ({e:?})")),
+            None => Some(format!("its point h_{:08x} isn't one of the level's world points", r.rec.point)),
+        },
+        None => Some("no level points".to_string()),
+    };
+    if log_on() {
+        match &why {
+            None => println!("t={:.2} brain {label}: GOAL_IDLE ({}) starts: a route of {} entries to h_{:08x}{}, {:.1} m off, at its move mode {} (brain+0x460); \
+                              it stands there after", m.sim_time, r.by, m.router.walker.as_ref().map_or(0, |w| w.entries.len()), r.rec.point,
+                             r.point.map_or(String::new(), |p| format!(" ({:.1}, {:.1})", p.x, p.z)), r.point.map_or(0.0, |p| p.xz().distance(m.position.xz())),
+                             m.goals.script.locomotion),
+            Some(why) => println!("t={:.2} brain {label}: GOAL_IDLE ({}) refused: {why} (0x27452)", m.sim_time, r.by),
+        }
+    }
+    why.is_none()
+}
+
+/// One frame of the record on top: GUTTERBALL's update (0x37330), the pound's run (0x374b0), a walk to the record's point
+/// (`walk_update`, over the level's points `g`, `target` the brain's for GOAL_ATTACK), or an instant goal's (HOME_POINT_SET's
+/// 0x2814e0 and the generic one: done). What it came to, and what `think` makes of a frame it runs.
+fn update(m: &mut Player, g: Option<&mut Graph>, kits: &[grenade::GrenadeKit], target: &Target, label: &str, dt: f32) -> (goals::Status, Busy) {
+    let Some(goal) = m.goals.script.goals.last().map(|r| r.rec.goal) else { return (goals::Status::Done, Busy::default()) };
     match goal {
-        GOAL_ATTACK_SM_GUTTERBALL => gutter_update(m, kits, label, dt),
+        GOAL_ATTACK_SM_GUTTERBALL => (gutter_update(m, kits, label, dt), Busy::default()),
         special_goals::GOAL_ATTACK_SM_GROUNDSHAKE => {
             // The pound's run (0x374b0) asks no mode of FUN_0004d970, so the pace record keeps its level
             // (#431's `stand_unasked`; #428/#431 reviews).
             goals::stand_unasked(m);
-            if special_goals::pound_busy(m) { goals::Status::Running } else { goals::Status::Done }
+            if special_goals::pound_busy(m) {
+                (goals::Status::Running, Busy { aim: !skills::holds_still(m), ..Default::default() })
+            } else {
+                (goals::Status::Done, Busy::default())
+            }
         }
-        _ => goals::Status::Done,
+        goal if walks(goal) => walk_update(m, g, goal, target, label, dt),
+        _ => (goals::Status::Done, Busy::default()),
     }
+}
+
+/// One frame of GOAL_ATTACK (FUN_0002e9c0), ATTACK_VARY (FUN_0002d710) or IDLE (FUN_000279d0), `goal`, walking to the
+/// record's point over the level's points `g` (see the module notes). On the route: the walk at 2 m (FUN_00026d80, a
+/// point's own radius over 0 instead), ATTACK at a run held to the pace level and slowed near the end (FUN_0004d970(..,
+/// 3, 1, 1)), ATTACK_VARY at a run at once (.., 3, 0, 0), IDLE at brain+0x460 (.., 0, 1, 1); at its end the record's
+/// +0x88 bit 1 (its timeout counted from then) and a stand. After it ATTACK and IDLE stand (a mode-1 move), ATTACK_VARY
+/// fails (no record object). With no route to walk ATTACK and ATTACK_VARY stand (mode 3 asked with no direction is
+/// FUN_0004d970's stand) and IDLE asks nothing (FUN_0017c5a0 0: `stand_unasked`). GOAL_ATTACK has its look on the brain's
+/// target (`target`) across, the gun raised, and fires at it within ATTACK_ANGLE of the look (FUN_00024f80 at 0x2efce,
+/// in both approaches); the others hold fire, the gun down.
+fn walk_update(m: &mut Player, g: Option<&mut Graph>, goal: i64, target: &Target, label: &str, dt: f32) -> (goals::Status, Busy) {
+    let Some(top) = m.goals.script.goals.last().cloned() else { return (goals::Status::Done, Busy::default()) };
+    // GOAL_ATTACK's look (brain+0x488, the way to the target with its height zeroed, FUN_0001fd40) and its attack check
+    let look = target.at.filter(|_| goal == goals::GOAL_ATTACK).map(|t| Vec3::new(t.x - m.position.x, 0.0, t.z - m.position.z))
+        .filter(|l| l.length_squared() > 1e-6).map(Vec3::normalize);
+    let busy = Busy {
+        aim: look.is_some(),
+        face: look.map(|l| (-l.x).atan2(-l.z)),
+        fire: look.and_then(|l| target.fire.filter(|t| vary::within(l, m.position, *t, ATTACK_ANGLE))),
+    };
+    if top.walk == Walk::There {
+        goals::stand(m);
+        if goal == goals::GOAL_ATTACK_VARY {
+            // (state 2 with no record object: the update fails, 0x2d7a4-0x2d7ae)
+            return (goals::Status::Refused, Busy::default());
+        }
+        return (goals::Status::Running, busy);
+    }
+    let Some(g) = g.filter(|_| m.router.walker.is_some()) else {
+        if goal == GOAL_IDLE {
+            goals::stand_unasked(m);
+        } else {
+            goals::stand(m);
+        }
+        return (goals::Status::Running, busy);
+    };
+    let s = routes::step(m, g, nav::ARRIVE, nav::ARRIVE);
+    if !s.walking {
+        // (the route's end: +0x88 bit 1, then ATTACK's approach 2 (0x2ee8f-0x2eeb1), ATTACK_VARY's state 2, IDLE's stand
+        // along its facing and state 3)
+        if let Some(r) = m.goals.script.goals.last_mut() {
+            r.counting = true;
+            r.walk = Walk::There;
+        }
+        if log_on() {
+            println!("t={:.2} brain {label}: {} ({}) at its route's end{}: its timeout {} (+0x88 bit 1); it stands", m.sim_time, goal_name(goal), top.by,
+                     at_point(m, &top), if top.left >= 0.0 { format!("counted from now, {:.2} s left", top.left) } else { "none".to_string() });
+        }
+        goals::stand(m);
+        if goal == goals::GOAL_ATTACK_VARY {
+            // (no look, no fire: its stand this frame, its failure the next)
+            return (goals::Status::Running, Busy::default());
+        }
+        return (goals::Status::Running, busy);
+    }
+    let mv = match goal {
+        goals::GOAL_ATTACK_VARY => Move { mode: ATTACK_RUN, clamp: false, near: false },
+        GOAL_IDLE => Move::held(m.goals.script.locomotion as i32),
+        _ => Move::held(ATTACK_RUN),
+    };
+    match look {
+        Some(l) => goals::go_facing(m, Some(&*g), s.target, mv, Some(m.position + l * LOOK_AHEAD), true, dt),
+        None => goals::go(m, Some(&*g), s.target, mv, false, dt),
+    }
+    (goals::Status::Running, busy)
 }
 
 /// FUN_000356b0(brain, ROLLER_INDEX, ROLLER_GROUP): the Roller among the character's items (its placement's
@@ -744,17 +1090,130 @@ mod tests {
     /// A level character with a brain-less goal stack: the records as `push` lays them.
     fn record(goal: i64, timeout: f32, untimed: bool, place: i64) -> Record {
         Record { rec: ScriptedGoal { goal, timeout, untimed, ..Default::default() }, by: "test".into(), place, point: None, started: false,
-                 left: timeout, timer: None, unlocked: false, seen: None }
+                 left: timeout, counting: !untimed, walk: Walk::Route, timer: None, unlocked: false, seen: None }
     }
 
     /// The numbers of the goal (the GOAL_ table 0x3bcbb4: 115) and its item (FUN_000356b0's 4 and 3), the
-    /// timer (1.0 at 0x37414) and the step's frame floor (FLT_EPSILON at 0x3a4ffc).
+    /// timer (1.0 at 0x37414) and the step's frame floor (FLT_EPSILON at 0x3a4ffc); #655's goals and constants
+    /// (0x40800000, 0x4b18967f, 0x41c80000, brain+0x460's 3 at 0x175c4).
     #[test]
     fn the_numbers_are_the_games() {
         assert_eq!(GOAL_ATTACK_SM_GUTTERBALL, 115);
         assert_eq!((ROLLER_GROUP, ROLLER_INDEX), (3, 4));
         assert_eq!(GUTTER_TIMER, 1.0);
         assert_eq!(COUNTED_DT, f32::EPSILON);
+        assert_eq!((GOAL_IDLE, goals::GOAL_ATTACK, goals::GOAL_ATTACK_VARY), (1, 7, 8));
+        assert_eq!((GOAL_HOME_POINT_SET, GOAL_HOME_POINT_CLEAR, GOAL_DORMANT_CHECK_DISABLE, GOAL_DORMANT_CHECK_ENABLE), (128, 129, 130, 131));
+        assert_eq!(HOME_LEAST, f32::from_bits(0x4080_0000));
+        assert_eq!(HOME_CLEARED, f32::from_bits(0x4b18_967f));
+        assert_eq!(ATTACK_ANGLE, f32::from_bits(0x41c8_0000));
+        assert_eq!((ATTACK_RUN, LOCOMOTION_INIT), (3, 3));
+        assert_eq!(Stack::default().locomotion, 3, "brain+0x460 before any trigger's");
+    }
+
+    /// GOAL_HOME_POINT_SET (0x36cd0): the point the home, the radii max(t, 4) for a timeout over 0 (m01_a's 5: take02's 5.00 /
+    /// 5.00) and kept for none, the leash on round it wherever the character stands (FUN_00023630 passes with the bit just
+    /// cleared), off for a null home; HOME_POINT_CLEAR (0x36e40): no home, 9999999.
+    #[test]
+    fn home_point_set_and_clear() {
+        let mut leash = goals::Leash { on: false, at: None, radius: 100.0, height: 20.0 };
+        let p = Vec3::new(69.73, 105.2, -28.9);
+        home_set(&mut leash, Some(p), 5.0);
+        assert_eq!((leash.on, leash.at, leash.radius, leash.height), (true, Some(p), 5.0, 5.0));
+        assert!(!leash.inside(p + Vec3::new(6.0, 0.0, 0.0)), "outside the new area: the sense step's EVT_PAST_HOME_AREA, no post here");
+        home_set(&mut leash, Some(p), 1.0);
+        assert_eq!((leash.radius, leash.height), (4.0, 4.0), "e34's t 1: at least 4");
+        home_set(&mut leash, Some(p), -1.0);
+        assert_eq!((leash.radius, leash.height), (4.0, 4.0), "no timeout: the radii kept");
+        home_set(&mut leash, None, 5.0);
+        assert!(!leash.on && leash.at.is_none(), "a null home: bit 1 left clear");
+        home_clear(&mut leash);
+        assert_eq!((leash.at, leash.radius, leash.height), (None, HOME_CLEARED, HOME_CLEARED));
+        assert!(leash.inside(Vec3::splat(1e4)), "no home: inside anywhere");
+    }
+
+    /// A record with h_f1ab4905 isn't counted until its walk ends (+0x88 bit 1 set at the route's end): m01_a's GOAL_ATTACK t 1
+    /// stands on until it arrives, then lasts 1 s more (GOAL_FINISHED at the timeout); one without counts from the push.
+    #[test]
+    fn a_walks_timeout_counts_from_its_end() {
+        let mut u = Player::new(3);
+        let mut b = brain::Brain::bare(false);
+        let dt = 0.25;
+        u.goals.script.goals.push(Record { started: true, ..record(goals::GOAL_ATTACK, 1.0, true, 1) });
+        for _ in 0..8 {
+            assert!(run(&mut u, &mut b, None, &[], &default_table, Target::default(), dt).is_some(), "on its way (no route here): not counted");
+        }
+        let r = u.goals.script.goals.last_mut().unwrap();
+        (r.walk, r.counting) = (Walk::There, true);
+        for _ in 0..4 {
+            assert!(run(&mut u, &mut b, None, &[], &default_table, Target::default(), dt).is_some(), "arrived: 1 s to stand");
+        }
+        assert!(run(&mut u, &mut b, None, &[], &default_table, Target::default(), dt).is_none(), "the timeout under 0: popped");
+        // (counted from the push without h_f1ab4905)
+        let mut u = Player::new(3);
+        u.goals.script.goals.push(Record { started: true, ..record(goals::GOAL_ATTACK, 1.0, false, 1) });
+        for _ in 0..4 {
+            assert!(run(&mut u, &mut b, None, &[], &default_table, Target::default(), dt).is_some());
+        }
+        assert!(run(&mut u, &mut b, None, &[], &default_table, Target::default(), dt).is_none());
+    }
+
+    /// ATTACK_VARY at a point with no record object fails on the update after its arrival (0x2d7a4-0x2d7ae: state 2, no
+    /// object), so the records under it (HOME_POINT_SET, DORMANT_CHECK_DISABLE: instant) follow in the same step and the stack
+    /// empties; GOAL_IDLE at its point stands on.
+    #[test]
+    fn attack_vary_fails_after_its_arrival_and_idle_stands_on() {
+        let mut u = Player::new(3);
+        let mut b = brain::Brain::bare(false);
+        u.goals.script.goals.push(record(GOAL_DORMANT_CHECK_DISABLE, -1.0, false, 3));
+        u.goals.script.goals.push(record(GOAL_HOME_POINT_SET, 5.0, false, 2));
+        u.goals.script.goals.push(Record { started: true, walk: Walk::There, counting: true, ..record(goals::GOAL_ATTACK_VARY, 1.0, true, 1) });
+        assert!(run(&mut u, &mut b, None, &[], &default_table, Target::default(), 0.05).is_none(), "failed, and the two instant ones popped as they started");
+        assert!(u.goals.script.goals.is_empty());
+        let mut u = Player::new(3);
+        u.goals.script.goals.push(Record { started: true, walk: Walk::There, counting: true, ..record(GOAL_IDLE, -1.0, true, 1) });
+        for _ in 0..100 {
+            assert!(run(&mut u, &mut b, None, &[], &default_table, Target::default(), 0.5).is_some(), "no timeout: it never ends by itself");
+        }
+    }
+
+    /// GOAL_ATTACK with a target looks at it and fires at its hips when the attack check would (the look on it, so within
+    /// 25 degrees), the gun up; with none it holds fire, the gun down. ATTACK_VARY and IDLE never fire.
+    #[test]
+    fn attack_fires_at_the_brains_target_and_the_others_dont() {
+        let mut u = Player::new(3);
+        let mut b = brain::Brain::bare(false);
+        u.goals.script.goals.push(Record { started: true, walk: Walk::There, counting: true, ..record(goals::GOAL_ATTACK, 1.0, true, 1) });
+        let hips = u.position + Vec3::new(10.0, 1.0, 0.0);
+        let busy = run(&mut u, &mut b, None, &[], &default_table, Target { at: Some(hips), fire: Some(hips) }, 0.05).unwrap();
+        assert!(busy.aim && busy.fire == Some(hips));
+        assert!(busy.face.is_some_and(|f| (f - (-1.0f32).atan2(0.0)).abs() < 1e-4), "faces +x: {:?}", busy.face);
+        let busy = run(&mut u, &mut b, None, &[], &default_table, Target { at: Some(hips), fire: None }, 0.05).unwrap();
+        assert!(busy.aim && busy.fire.is_none(), "unseen: the gun up, no round");
+        let busy = run(&mut u, &mut b, None, &[], &default_table, Target::default(), 0.05).unwrap();
+        assert_eq!(busy, Busy::default());
+        let mut u = Player::new(3);
+        u.goals.script.goals.push(Record { started: true, walk: Walk::There, counting: true, ..record(GOAL_IDLE, -1.0, true, 1) });
+        let busy = run(&mut u, &mut b, None, &[], &default_table, Target { at: Some(hips), fire: Some(hips) }, 0.05).unwrap();
+        assert_eq!(busy, Busy::default(), "IDLE never calls the attack check");
+    }
+
+    /// The goals the demo runs only in part are still refused: an ATTACK with a record object (a target of its own) and an
+    /// IDLE with no point (#235); an IDLE at a point with no level points to route over is refused too (no route, 0x27452).
+    #[test]
+    fn the_rest_is_refused() {
+        let mut u = Player::new(3);
+        let mut b = brain::Brain::bare(false);
+        let mut with_object = record(goals::GOAL_ATTACK, 3.0, false, 1);
+        with_object.rec.object = 0x1234;
+        u.goals.script.goals.push(with_object);
+        u.goals.script.goals.push(record(GOAL_IDLE, 13.0, true, 1));
+        assert!(run(&mut u, &mut b, None, &[], &default_table, Target::default(), 0.05).is_none());
+        assert!(u.goals.script.goals.is_empty());
+        let mut u = Player::new(3);
+        u.goals.script.goals.push(Record { point: Some(Vec3::ZERO), rec: ScriptedGoal { goal: GOAL_IDLE, timeout: 0.1, untimed: true, point: 0x99, ..Default::default() },
+                                           ..record(GOAL_IDLE, 0.1, true, 1) });
+        assert!(run(&mut u, &mut b, None, &[], &default_table, Target::default(), 0.05).is_none(), "no route: refused");
     }
 
     /// The list goes on the stack from its last record to its first, so the first is on top (0x203b5c-
@@ -787,7 +1246,7 @@ mod tests {
         st.goals.push(Record { started: true, left: 2.5, timer: Some(0.4), ..record(44, 4.0, false, 2) });
         st.goals.push(Record { started: true, ..record(115, -1.0, false, 1) });
         assert!(st.holds());
-        pop(&mut u);
+        pop(&mut u, None);
         let r = u.goals.script.goals.last().unwrap();
         assert_eq!((r.rec.goal, r.started, r.left, r.timer), (44, false, 2.5, None));
     }

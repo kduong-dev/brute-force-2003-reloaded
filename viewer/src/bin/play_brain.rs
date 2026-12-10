@@ -511,6 +511,9 @@ pub struct Brain {
     /// FUN_00018510 takes it), and its node in the level's graph once found (`home_node`)
     home_name: u32,
     home_node: Option<u32>,
+    /// a null home (brain+0x1ec's +0 = 0): GOAL_HOME_POINT_CLEAR's (0x36e40), or a HOME_POINT_SET whose point isn't on the
+    /// level (#655, play_ai_triggers.rs). `home_node` finds none then, where it would take the copy's own point
+    home_gone: bool,
     /// brain+0x3c4 bit 11: GOAL_RETURN_HOME's start refused once (0x3466d), and refuses since
     home_refused: bool,
     /// The brain's last GOAL_RETURN_HOME ended in a walk given up at `locomotion` 1 (`goals::home`: mode 1 is the stick at 0.01, a stand,
@@ -1638,7 +1641,8 @@ impl Brain {
     /// (play_hearing.rs).
     pub fn bare(follows: bool) -> Box<Brain> {
         Box::new(Brain {
-            label: "test".into(), personality: 0, home: None, go_home: false, home_mode: 0, home_name: 0, home_node: None, home_refused: false, home_stands: false,
+            label: "test".into(), personality: 0, home: None, go_home: false, home_mode: 0, home_name: 0, home_node: None, home_gone: false, home_refused: false,
+            home_stands: false,
             leash: goals::Leash::default(), base: None, refused: vec![], follows, accuracy: 0.0, gun_bonus: 0.0, target: None, seen_about: None, posted: None,
             lost: None, attacked: None, learned: vec![], cover: cover::Cover::default(), first_known: false,
         })
@@ -1727,7 +1731,7 @@ pub fn spawned(m: &mut Player, t: &Trigger, level: &Level, ty: &CharacterType, p
     let gun_bonus = bonus.map_or(shots::ACCURACY_BONUS, |b| b as f32);
     let b = Brain {
         label, personality, home, go_home: home_point.is_some(), home_mode: home_mode(locomotion), home_name: home_at.map_or(0, |p| p.2), home_node: None,
-        home_refused: false, home_stands: false, leash, base: None, refused: vec![], follows, accuracy, gun_bonus, target: None, seen_about: None, posted: None, lost: None, attacked: None,
+        home_gone: false, home_refused: false, home_stands: false, leash, base: None, refused: vec![], follows, accuracy, gun_bonus, target: None, seen_about: None, posted: None, lost: None, attacked: None,
         learned: vec![], cover: cover::Cover::default(), first_known: false,
     };
     if log_on() {
@@ -2207,11 +2211,13 @@ fn fight_event(m: &Player, b: &Brain) -> Option<i64> {
 /// first, ahead of the early returns of the scripted goals, the follower's wingman goal and the grenade throw, because the game's
 /// message handler queues the events whatever goal runs: a goal an ai-trigger locked only keeps the goal machine from taking them
 /// (FUN_0003abe0 at 0x3b3bc-0x3b3e1), so a contact that comes after the push is in the heap its exit event reads. `priority`: the
-/// brain's personality's priorities. `Some` while a scripted goal holds the character.
+/// brain's personality's priorities; `target` the brain's target as a scripted GOAL_ATTACK takes it (#655). `Some` while a
+/// scripted goal holds the character.
+#[allow(clippy::too_many_arguments)]
 fn script_step(m: &mut Player, b: &mut Brain, mut graph: Option<&mut bf_viewer::bf::nav::Graph>, kits: &[grenade::GrenadeKit],
-               priority: event_filter::Priorities, homeward: bool, dt: f32) -> Option<ai_triggers::Busy> {
+               priority: event_filter::Priorities, homeward: bool, target: ai_triggers::Target, dt: f32) -> Option<ai_triggers::Busy> {
     note_heap(m, b, graph.as_deref_mut(), homeward);
-    ai_triggers::run(m, &mut b.cover, graph, kits, priority, &b.label, dt)
+    ai_triggers::run(m, b, graph, kits, priority, target, dt)
 }
 
 /// One frame of `m`'s brain, in place of the squad's AI or the test map NPC's (see the module
@@ -2242,17 +2248,22 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
     hide::tick(m, dt);
     // the goals a level's ai-trigger pushed (#428, play_ai_triggers.rs): over every goal of the brain's own,
     // which wait under them (the goal machine takes no event meanwhile: their +0x88 bit 13) and start again
-    // when the last is gone. GUTTERBALL stands and fires nothing; the scripted pound is the pound's. What the heap holds is
-    // noted first (`script_step`), for their exit events and the level's event-triggers, whatever goal this frame runs
+    // when the last is gone. GUTTERBALL stands and fires nothing; the scripted pound is the pound's; GOAL_ATTACK runs to
+    // its point looking at the brain's target and firing at it, IDLE and ATTACK_VARY hold fire (#655). What the heap holds
+    // is noted first (`script_step`), for their exit events and the level's event-triggers, whatever goal this frame runs
     let mut graph = graph;
     let priority = event_filter::priorities(game, b.personality);
     let homeward = goals::homeward(game, b.personality);
-    if let Some(busy) = script_step(m, &mut b, graph.as_deref_mut(), kits, &priority, homeward, dt) {
+    // (the brain's target as GOAL_ATTACK takes it with no record object, FUN_00049c60 / FUN_00049ca0: its hips this frame,
+    // and the hips the attack check may fire at)
+    let at = b.target.and_then(|w| goals::Foe::of(m, w, everyone)).map(|f| f.hips);
+    if let Some(busy) = script_step(m, &mut b, graph.as_deref_mut(), kits, &priority, homeward, ai_triggers::Target { at, fire: target }, dt) {
         let mut npc = m.npc.unwrap_or(testtools::Npc { id: 0, fight: true, face: m.yaw, follow: false });
-        npc.face = m.yaw;
+        npc.face = busy.face.unwrap_or(m.yaw);
         m.npc = Some(npc);
-        testtools::npc_ai(m, None, None, dt);
+        testtools::npc_ai(m, busy.fire, None, dt);
         m.aim = busy.aim;
+        aim(m, busy.fire, accuracy);
         m.brain = Some(b);
         return;
     }
@@ -3010,11 +3021,37 @@ impl Brain {
     /// taking it as the home with FUN_0014f7a0's pick: `OwnPoint`, kept since the spawn). The leash's
     /// home object (FUN_00023630) is that point.
     fn home_node(&mut self, m: &Player, g: &bf_viewer::bf::nav::Graph) -> Option<u32> {
+        if self.home_gone {
+            return None;
+        }
         if self.home_node.is_none() {
             self.home_node = if self.home_name != 0 { g.find(self.home_name) } else { m.router.own.point };
             self.leash.at = self.home_node.map(|p| g.nodes[p as usize].at);
         }
         self.home_node
+    }
+
+    /// GOAL_HOME_POINT_SET's start (0x36cd0, play_ai_triggers.rs `home_set`; #655): the world point `point` (its name, `at`
+    /// where it is: None for one not on the level, a null home) becomes its home (brain+0x1ec), found in the level's
+    /// graph `g` when there is one (else by `home_node` at its next step), and the leash goes on round it with the
+    /// radii max(`timeout`, 4) when the timeout is over 0, its old ones else. The walk home's mode and its refusal
+    /// (brain+0x3c4 bit 11) stay. The leash as it now is, for the log.
+    pub(super) fn home_point_set(&mut self, point: u32, at: Option<Vec3>, timeout: f32, g: Option<&bf_viewer::bf::nav::Graph>) -> goals::Leash {
+        self.home_gone = at.is_none();
+        self.home_name = if at.is_some() { point } else { 0 };
+        self.home_node = at.and(g.and_then(|g| g.find(point)));
+        let home = self.home_node.zip(g).map(|(n, g)| g.nodes[n as usize].at).or(at);
+        self.home = home;
+        ai_triggers::home_set(&mut self.leash, home, timeout);
+        self.leash
+    }
+
+    /// GOAL_HOME_POINT_CLEAR's start (0x36e40, play_ai_triggers.rs `home_clear`; #655): no home (a walk home has nowhere to
+    /// go, the leash holds anywhere: FUN_00023630 with no home), the radii 9999999.
+    pub(super) fn home_point_clear(&mut self) {
+        self.home_gone = true;
+        (self.home, self.home_name, self.home_node) = (None, 0, None);
+        ai_triggers::home_clear(&mut self.leash);
     }
 }
 
@@ -3167,12 +3204,12 @@ mod tests {
         let mut m = Player::new(3);
         let mut b = Brain::bare(false);
         ai_triggers::push_started(&mut m, ScriptedGoal { goal: 115, timeout: -1.0, exit_event: 4, filter: event_filter::FILTER_AT_LEAST, ..Default::default() });
-        assert!(script_step(&mut m, &mut b, None, &[], &seen_table, false, dt).is_some(), "it knows nobody: the heap's front is the base goal's 1, under 18");
-        assert!(script_step(&mut m, &mut b, None, &[], &seen_table, false, dt).is_some(), "and the next frame");
+        assert!(script_step(&mut m, &mut b, None, &[], &seen_table, false, ai_triggers::Target::default(), dt).is_some(), "it knows nobody: the heap's front is the base goal's 1, under 18");
+        assert!(script_step(&mut m, &mut b, None, &[], &seen_table, false, ai_triggers::Target::default(), dt).is_some(), "and the next frame");
         assert!(m.sensor.told(Who::Squad(1), Vec3::ZERO), "a contact comes after the push");
-        assert!(script_step(&mut m, &mut b, None, &[], &seen_table, false, dt).is_some(), "told of, its lines not seen clear: no EVT_ENEMY_SEEN queued");
+        assert!(script_step(&mut m, &mut b, None, &[], &seen_table, false, ai_triggers::Target::default(), dt).is_some(), "told of, its lines not seen clear: no EVT_ENEMY_SEEN queued");
         b.seen_about = Some(Who::Squad(1));
-        assert!(script_step(&mut m, &mut b, None, &[], &seen_table, false, dt).is_none(), "the pick's EVT_ENEMY_SEEN, 18, is in the heap: the exit is reached and the goal ends");
+        assert!(script_step(&mut m, &mut b, None, &[], &seen_table, false, ai_triggers::Target::default(), dt).is_none(), "the pick's EVT_ENEMY_SEEN, 18, is in the heap: the exit is reached and the goal ends");
         assert!(m.goals.script.name().is_none(), "its record is popped");
     }
 

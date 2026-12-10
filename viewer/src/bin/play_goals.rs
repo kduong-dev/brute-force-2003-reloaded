@@ -575,6 +575,10 @@ fn scripted_name(n: &'static str) -> &'static str {
     match n {
         "GOAL_ATTACK_SM_GUTTERBALL" => "ATTACK_SM_GUTTERBALL (scripted)",
         "GOAL_ATTACK_SM_GROUNDSHAKE" => "ATTACK_SM_GROUNDSHAKE (scripted)",
+        // (#655: the walks to a record's point; the instant goals pop as they start and never show)
+        "GOAL_ATTACK" => "ATTACK (scripted)",
+        "GOAL_ATTACK_VARY" => "ATTACK_VARY (scripted)",
+        "GOAL_IDLE" => "IDLE (scripted)",
         _ => "a scripted goal",
     }
 }

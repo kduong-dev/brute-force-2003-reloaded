@@ -7,7 +7,8 @@ The ai-trigger (h_e035e1e6: `src/bf/triggers.rs` `AiTrigger`, `src/bin/play_trig
 it hands a list of goals to the brains of the characters it names, over whatever they were doing. 591 in
 the campaign (none in the tutorial or the multiplayer maps). What the brain does with the list (the goal
 stack, GOAL_ATTACK_SM_GUTTERBALL, the pound started again from under it) is
-[brain/scripted-goals.md](../brain/scripted-goals.md)'s. Read from default.xbe (the rows are in
+[brain/scripted-goals.md](../brain/scripted-goals.md)'s; the goals that walk to a world point or move the home (#655,
+m01_a's escort) are [brain/scripted-points.md](../brain/scripted-points.md)'s. Read from default.xbe (the rows are in
 [code-map/levels-and-triggers.md](../code-map/levels-and-triggers.md) and [code-map/ai.md](../code-map/ai.md))
 and todo/132-mutants/answers-374.md §1.3.
 
@@ -67,9 +68,10 @@ and todo/132-mutants/answers-374.md §1.3.
   plate's occupants would settle it. The demo's detector tests its upright cylinder (BODY_RADIUS 0.4) at the
   character's place, which doesn't move during a pound, so the demo can't come back in that way: a standing
   Supermutant fires a plate once (see "What the demo does").
-* **The other scripted goals of e23** (none of which the demo runs, [brain/scripted-goals.md](../brain/scripted-goals.md)):
-  three ai-triggers (h_14b415d9, h_16bce081, h_fbdf45b4) on SPAWNED from three spawn-triggers' copies (two
-  Ugly types), a grenade volley: GOAL_IDLE 0.1 s at a point (uncounted), GOAL_TURN to a point, then
+* **The other scripted goals of e23** (the demo runs only the volleys' first record, since #655,
+  [brain/scripted-goals.md](../brain/scripted-goals.md)): three ai-triggers (h_14b415d9, h_16bce081, h_fbdf45b4) on
+  SPAWNED from three spawn-triggers' copies (two Ugly types), a grenade volley: GOAL_IDLE 0.1 s at a point (counted
+  from its arrival, h_f1ab4905: [brain/scripted-points.md](../brain/scripted-points.md)), GOAL_TURN to a point, then
   GOAL_THROW_GRENADE at four world points, 4 s each; h_ffc20f92 (TIMER_PULSE, three spawn copies, both pops,
   locomotion 4): ATTACK_COVER; h_e9d12498 (ENTER_DETECTOR): SURPRISE at a point; h_eb529976 (DESTROYED):
   IDLE at a point with exit-event 4 then ATTACK, but it names no object, so it reaches nobody. **h_0e6d9487
@@ -80,6 +82,22 @@ and todo/132-mutants/answers-374.md §1.3.
   demo doesn't make (the level's characters are its spawn copies and the squad), so the push reaches no one
   ("h_f33d1fdf isn't in the world: no goals") and the opening shows no pound.
 * **m03_b**: h_13509634 gives GUTTERBALL (timeout 0.1) to the mutant h_11e151d4 (its five Rollers).
+
+### m01_a's (the colonist escort, #655)
+
+* **The colonists' orders**: each of the four Feral colonists (spawn-triggers h_0bef7cc6, h_10e62d7c, h_19e11dea,
+  h_fd858849) has three ai-triggers of its own, locomotion 4 (brain+0x460: the dash for GOAL_IDLE's walk). The first
+  (router h_0a26b17a, on the FINISHED of the line Tex's squad plate h_ff3ce667 starts, 5.6 s on) and the second (squad
+  plate detector_plate269) push [GOAL_ATTACK (h_10e62d7c's: GOAL_ATTACK_VARY), timeout 1, h_f1ab4905, at a world point;
+  HOME_POINT_SET, timeout 5, at the same point; DORMANT_CHECK_DISABLE]; the third (squad plate detector_plate270, and
+  again at the escort's end, router h_eff468f2) GOAL_IDLE with no timeout at the Starport's point h_1c912179. Between
+  them the colonist plates detector_plate261 and h_e930d5d6 (filtered on the colonist type h_1c993909) enable the next
+  squad plate and spawn a feral pair.
+* **The rest**: the ambush ferals' h_f511ba2e and h_e8124c51 (GOAL_IDLE 0.1 s at a point, on P_start); the militia's
+  h_1fbbd017 and h_fbdf45b4 (DORMANT_CHECK_DISABLE as the level starts), h_f31b1deb (GOAL_ATTACK, HOME_POINT_SET and
+  DORMANT_CHECK_DISABLE at the Starport) and h_fa1c2d7d (HOME_POINT_SET 5 there), each fired twice; h_1fcef4f5 gives one
+  character team 0. What the brains do with them, and the chain against the takes:
+  [brain/scripted-points.md](../brain/scripted-points.md).
 
 ### What the demo does
 
@@ -92,8 +110,9 @@ and todo/132-mutants/answers-374.md §1.3.
   world is skipped (logged). The update (`ai_update`) empties the objects of an h_074c8d0d trigger until its
   FIRST_UPDATE, the objects it listed no longer heard.
 * `play_ai_triggers.rs` `push`: the settings (the team, the pops, the queues emptied, a squad type's command
-  mode, brain+0x460 kept) and the list on the brain's stack, the first record on top: the brain's next step
-  starts it ([brain/scripted-goals.md](../brain/scripted-goals.md)).
+  mode, brain+0x460: GOAL_IDLE's walk's mode since #655) and the list on the brain's stack, the first record on top:
+  the brain's next step starts it ([brain/scripted-goals.md](../brain/scripted-goals.md),
+  [brain/scripted-points.md](../brain/scripted-points.md)).
 
 ### Test hooks
 
@@ -118,6 +137,8 @@ against take04 and the comparisons with main's exe are [brain/scripted-goals.md]
 * e23's opening (`BF_TEST_WARP` without `BF_TEST_GOTO`, the startup script playing): "a script sends USER_SIGNAL1 to
   trigger_ai275 (ai)" at 1.93 s, its list to h_f33d1fdf, "isn't in the world: no goals".
 * Levels whose ai-triggers' goals the demo doesn't run: e40 has none fire in its first 60 s; no other level was run.
+* m01_a's escort end to end (#655): the orders, the plates, the saves, three deaths and NPC Brutus's against takes
+  01-05 of todo/234-npc-squads: [brain/scripted-points.md](../brain/scripted-points.md) "Verified".
   The ai-triggers that change a team (`alignment`): e34's h_f2bee9ed (its two hounds' spawn copies, team 2 to 1, then
   GOAL_HOUND_ATTACK, on a timer's pulse) and m01_a's h_1fcef4f5 (one character to team 0); the others name characters
   of the team they give. Not run.
@@ -125,7 +146,8 @@ against take04 and the comparisons with main's exe are [brain/scripted-goals.md]
 ### Not done
 
 * The goals of the lists the demo doesn't run, and the fire's GOAL_FINISHED and hold mark:
-  [brain/scripted-goals.md](../brain/scripted-goals.md), "Not done". The exit events are tested since #450 (the filters of
+  [brain/scripted-goals.md](../brain/scripted-goals.md), "Not done" (and #655's goals' own:
+  [brain/scripted-points.md](../brain/scripted-points.md)). The exit events are tested since #450 (the filters of
   the level's event-triggers too: [brain/event-filters.md](../brain/event-filters.md)); none of the lists the demo runs has one.
 * A detector tests the demo's upright cylinder (BODY_RADIUS) at the character's place, not its type's capsule
   (`cylinder-extents`: the Supermutant's 0.5 m) moving with its clips, so take04's re-entries at the plate's edge
