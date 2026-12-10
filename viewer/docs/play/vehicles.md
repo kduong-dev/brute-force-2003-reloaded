@@ -1845,8 +1845,9 @@ hummer puts the rider out alive. Once the ride is over, the body is a normal one
   and walking back into the cloud of a gas grenade, or hit by another blast, is hurt as normal. **The product owner's decision (#649's
   review): only the hummer's own blast spares them.** When something else wrecks the hummer, a missile rack's say, that blast
   still catches the player put out (it is not spared; the parked body is safe from it only while the ride runs). The spared
-  rider is the parked body of a ride that `control` ended by the wreck, or one still running in that hummer when its blast starts (a
-  kill that runs after `control` in the frame, #557's crash: `ctl.riding()`). Everyone else in the 8 m is hurt as
+  rider is the parked body of a ride that `control` ended by the wreck, or one still running in that hummer when its blast starts
+  (`ctl.riding()`: only a guard, for a kill that comes after `control` in the frame; #557's crash runs before `control`, so it is
+  not one). Everyone else in the 8 m is hurt as
   before (the squad, the enemies).
 * **Verified** (sdm_e10, 100 frames; the on-foot runs against `bf_play_5b20d0c.exe`, main): `BF_TEST_GOTO=47.2,-27.8,47.2,-27.8
   BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_0 BF_TEST_VEHICLE_DAMAGE=3.0,500,10 BF_VEHICLE_LOG=1 BF_COMBAT_LOG=1`: the ride ends at 3.00,
@@ -1904,7 +1905,8 @@ knock of the frame, `Car::bump`, and says its velocity, its hull box, its cargo 
 `velocity_at`, `body_box`, `skipped`, `whole`; `Driving::cars` and `bumps`), `play_scenery.rs` (`Scenery::rammable` lists the
 intact breakable objects a body can break and `Scenery::ram` is the damage message of a shot or a blast for one), `arena.rs`
 (`Arena::breakable_boxes`: the box of each breakable object's own collision) and `play.rs` (the module and its plugin); the
-wreck (`play_vehicle_wreck.rs`) is not touched. Read from default.xbe (rows in
+wreck (`play_vehicle_wreck.rs`) has three comments corrected (its `ctl.riding()` guard is no longer a crash that comes after `control`) and no
+code touched. Read from default.xbe (rows in
 the [code map](../code-map/README.md): damage-and-combat.md's `FUN_002232d0`, `FUN_00156e50`, `FUN_00157260`, `FUN_0015af20`,
 `FUN_00156300`, `0x125600`, `FUN_0021ade0`, `FUN_0022c4d0` and `FUN_0004b9c0`, and characters-and-motion.md's `FUN_00115f90`,
 `FUN_00125f40`, `FUN_00127290` and `FUN_0012b740`) and from `todo/vehicles-research/leads.md` (section 4: "Impacts" is a
@@ -1975,7 +1977,7 @@ order moves (checked, below):
 * `crash` **first, before the ride's `control`**, on the knock the last frame's drive left (`Car::bump` is cleared only when the car
   is stepped again, in `drive`, after `control`). A hummer it kills is therefore seen destroyed by `control` in the same frame,
   which ends the ride (`End::Wrecked`, the body set down at a door beyond the wreck's reach), and the wreck's system (#559, after
-  `control`, which this ticket does not touch) finds that ride ended by this hummer's destruction and puts the player out of it alive,
+  `control`; this ticket changes no code of either) finds that ride ended by this hummer's destruction and puts the player out of it alive,
   sparing him the wreck's blast (#649: `EffectSpawn::spares`), as for the test hook's blow or a blast. The first build ran `crash` after
   the drive, so the wreck's system saw the hummer dead before any `control` had ended the ride and, as #559 then was, did not treat the
   body as a rider: it walked out of the wreck with the blast's ticks on it and no line (the review of this ticket). #649 has since
@@ -2177,7 +2179,13 @@ hummer is drawn black in these frames (the indoor light, as in #559's). Every nu
   the flank** (under its radius, 0.4 m: the entry-face rule covers a ball whose middle is inside the box; one outside it is met by the nearest
   point of the box, the flank when the nose has passed its middle in the frame, at no closing speed, so such a body is hit or not by where
   the frame boundaries fall: a sweep of the box along the frame's move, as `ram` does for objects, would take the contact at the nose's
-  first touch) and a hummer's slowing by what it hits.
+  first touch), **the entry-face rule's assumption** (`Frame::touch`: a ball whose middle is inside the box is taken to have been run over
+  just now, and is put out by the face the hull moves at it through, the leading one; that holds for a body the hull came onto in this frame,
+  not for one that is inside the box without having been run over: a character in the hummer's bed or on its bonnet, or one a failed
+  `set_feet` search left inside ("no clear spot: left"). Once the hull moves, such a body is taken out by the leading face and hit (once a
+  second, `HIT_GAP`) or pushed as if it had been run over. **The cheap guard, not added:** accept the entry face only if the ball entered
+  within this frame, that is if its entry time, `(its depth under the face's plane + r) / that speed`, is no more than the frame's step; a
+  ball that has been inside longer was not run over now and is left alone) and a hummer's slowing by what it hits.
 * **Found**: (1) a hull's own collision carries a body that stands within about half a metre of its flank along with the hull, at its
   speed, for the hull's length and more (main's behaviour, 2cc5404 too, not this ticket's: the tester's push3; its cause is **not traced**, the
   characters' collision in play.rs and `Arena::move_body`, which has no friction, being where to look), so a body pushed aside to within
