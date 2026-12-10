@@ -1283,9 +1283,22 @@ pub(super) fn ray_point(u: &Player) -> Vec3 {
 /// points within SIGHT_COINCIDENT of each other are in sight. (The game's ray is 0.9 of that
 /// length when either object is of class 0x18, which the code map reads as the live grenades and
 /// mines, FUN_00043f00's scan and 0x147430's and 0x22de10's cases, so not a character; the #197
-/// answer's "turrets or vehicles" was a guess.)
+/// answer's "turrets or vehicles" was a guess.) The ray to the driver of the player's hummer passes
+/// the hummer (`world_clear`, #558).
 pub(super) fn line_of_sight(a: Vec3, b: Vec3) -> bool {
-    a.distance(b) <= SIGHT_COINCIDENT || roller::clear(a, b)
+    a.distance(b) <= SIGHT_COINCIDENT || world_clear(a, b)
+}
+
+/// The world's part of the sight ray and of the muzzle corridor from `a` to `b` (`roller::clear`), with
+/// the collision of the hummer the player drives and of its cargo left out when either end is inside its
+/// hull (play_vehicle_ai.rs `passes`, `clear_past`): the game's ray has the objects of both its ends on
+/// its exclusion list (FUN_0004cfd0 puts the pair there, FUN_000df0a0 skips them), and the driver's end,
+/// seen in his seat (#558, play.rs `sight_list`), is his hummer. The demo's own: the game has no vehicle.
+fn world_clear(a: Vec3, b: Vec3) -> bool {
+    match super::vehicle_ai::passes(a, b) {
+        Some(own) => super::vehicle_ai::clear_past(a, b, &own),
+        None => roller::clear(a, b),
+    }
 }
 
 /// What the frame's look at one hostile came to for the muzzle line (`Sensor::lines`).
@@ -1400,14 +1413,15 @@ fn muzzle_line(gun: &Gun, shooter: usize, target: usize, sight: &[Seen], both: b
 /// hinters left out, as the flags have it) nor a third character, any body in `sight` but the
 /// shooter and the target (the mask has the character bit clear, unlike the head-to-head ray's
 /// 0x415a1018): each the cylinder the demo's shots hit (`ray_cylinder`). Projectiles aren't
-/// met either (kind 0x40 is in the flags), as the demo has no solid ones.
+/// met either (kind 0x40 is in the flags), as the demo has no solid ones. A corridor to the
+/// driver of the player's hummer passes the hummer, as the sight ray does (`world_clear`, #558).
 fn corridor(from: Vec3, to: Vec3, shooter: usize, target: usize, sight: &[Seen]) -> bool {
     let line = to - from;
     let len = line.length();
     if len < SIGHT_COINCIDENT {
         return true;
     }
-    if !roller::clear(from, to) {
+    if !world_clear(from, to) {
         return false;
     }
     let dir = line / len;

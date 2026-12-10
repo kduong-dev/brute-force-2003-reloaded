@@ -2955,6 +2955,16 @@ impl Arena {
         self.ray_tri_where(origin, dir, max, |t| t.terrain).map(|(t, _)| t)
     }
 
+    /// How far along a ray the first thing `ray_shot` would meet is, within `max`, with the
+    /// triangles of the placed objects `objects` (`Tri::object`) left out too: the blockers out, as
+    /// the sight ray's filter has them (play_roller.rs `clear`), and the objects of the ray's ends.
+    /// The AI's sight ray and muzzle corridor to the driver of the player's hummer (#558, bf_play's
+    /// play_vehicle_ai.rs) pass that hummer and its cargo, as the game's pair ray has the objects of
+    /// both its ends on its exclusion list (FUN_0004cfd0 puts them there, FUN_000df0a0 skips them).
+    pub fn ray_shot_past(&self, origin: Vec3, dir: Vec3, max: f32, objects: &[u32]) -> Option<f32> {
+        self.ray_tri_where(origin, dir, max, |t| !t.blocker && !t.object.is_some_and(|o| objects.contains(&o))).map(|(t, _)| t)
+    }
+
     /// What a shot's ray meets first within `max` (`ShotHit`), as a weapon's world query takes
     /// the world: the filter a bolt's sweep (FUN_00225440) and an instant ray (FUN_00230040,
     /// FUN_00230400) cast with (vtable 0x394848) leaves out every body kind but the PID_ list's 0,

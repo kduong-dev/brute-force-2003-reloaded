@@ -661,7 +661,7 @@ The second round (the review's and the tester's findings) on its own build, the 
 * **Guessed**: every number in the table (invented), and the model itself (a box's inertia, a box of balls for the
   body: the bonnet's slope and the bumpers aren't followed); that crates and barrels stop it; that what stands in the
   bed rides in it (cargo) and that the body rides along beside the hummer.
-* **Not done**: hitting characters and breaking what it hits (Vehicles 5, done: #557, [below](#vehicles-5-impacts-557)), the AI (6), damage and the wreck (7, done: #559, [below](#vehicles-7-a-hummers-damage-and-death-559)), the
+* **Not done**: hitting characters and breaking what it hits (Vehicles 5, done: #557, [below](#vehicles-5-impacts-557)), the AI (6, done: #558, [below](#vehicles-6-the-ai-and-a-driven-hummer-558)), damage and the wreck (7, done: #559, [below](#vehicles-7-a-hummers-damage-and-death-559)), the
   camera (4: the view only turns with it), the chopper (#562: its engine is the loop the hummer's now plays, [below](#vehicles-sound-the-hummers-engine-skids-knocks-and-doors-639)); the ground's material doesn't change
   the grip (the hummer's sounds are #639's, below); a liquid (sdm_e10's pond) is nothing to it (not tried); a driven hummer doesn't open what opens for a character
   (the body rides along but doesn't walk; not tried since), so sdm_e10's garage door has to be opened by someone walking
@@ -2187,7 +2187,7 @@ hummer is drawn black in these frames (the indoor light, as in #559's). Every nu
   3 m and not 14, nothing measured), `ENTRY_SPEED` (the closing speed a face needs to count as the one a body was run over through) and the
   shove's 3 m/s.
 * **Not done**: knock-down or a stagger for a survivor (the game has none for the squad either, #471: it is set down beside the
-  hull and goes on), the AI getting out of the way or shooting at the hummer (Vehicles 6), two hummers hitting each other (a hummer
+  hull and goes on), the AI getting out of the way or shooting at the hummer (Vehicles 6, done: #558, [below](#vehicles-6-the-ai-and-a-driven-hummer-558)), two hummers hitting each other (a hummer
   isn't rammed by another and the hull doesn't test the other's), the squad riding along (Vehicles 9), turrets (a turret isn't
   rammed: its take-over, AI and wreck are its own tickets), objects that move (a hummer's cargo, one the map editor or a hook has
   moved: the box taken at the start of the map would be where they were, so `ram` leaves out any `Arena::breakable_place` knows, and it
@@ -2218,6 +2218,218 @@ hummer is drawn black in these frames (the indoor light, as in #559's). Every nu
   tuned to leave it clear of the hull for that long; the dead aren't hit again). (6) An object the test map's tool puts down has no
   collision for the hummer or a character (not this ticket's). (7) A kill's launch is by the hull's velocity at the touch, which for a
   hummer turning is more than its speed at its middle.
+
+### Vehicles 6: the AI and a driven hummer (#558)
+
+**The game has no drivable hummer and no AI rule about one, so every rule here is the demo's own; what it is built from is the
+game's machinery for characters, used as it is.** Enemies see the driver of the player's hummer in his seat and shoot at him
+through the hummer, whose hit points take the shots (the driver takes nothing: #649); hostile brains hear its engine; whoever is
+in its path when it comes on fast dives out of it, and a friend in its way steps aside first. The design calls the ticket left
+open are under "What is the demo's own", each the simplest that reuses what was there.
+
+`src/bin/play_vehicle_ai.rs` is all of it (`plugin`: one system, `watch`, in the ride's schedule `VehicleUpdate`). It reaches the
+rest through small edits: `play.rs` (the module and its plugin; `sight_list` sees the driver at his seat; the AI's shots pass the
+parked body; `squad_ai` runs to a step aside's spot over the follow), `play_brain.rs` (`world_clear` under `line_of_sight` and
+`corridor`: a ray to the seat passes the hummer), `arena.rs` (`Arena::ray_shot_past`), `play_hearing.rs` (a noise's own point,
+`Noise::at`, and `engine`), `play_bolts.rs` (`units_met`) and `play_missile.rs` (the launch's and the flight's lists of bodies),
+which pass the parked body, `play_vehicle_camera.rs` (`own_objects` shared), `play_vehicle_impacts.rs` (`run_over` named for the
+order) and `play_vehicles.rs` (`leave_map` clears this module's state; PARKED's notes). Read from default.xbe (rows in the
+[code map](../code-map/README.md): ai.md's `FUN_0004cfd0`, `FUN_0001aeb0`, `FUN_0004d230`, `FUN_00043f00` and `0x40af0`,
+other.md's `FUN_000df0a0`, damage-and-combat.md's `FUN_002232d0`) and from `todo/vehicles-research/leads.md` (§2.7: no contact
+kind for a vehicle, and no goal drives, follows or avoids one). No footage was recorded: there is nothing of it in the game to film.
+
+#### What the real game does
+
+Nothing of this. The hummer (`fv_hummer`, h_f624d98a) is a placed object that no code moves, and the AI has no rule about a vehicle:
+a brain's contact map holds characters (kind 1), the live grenades (kind 4, the class-0x18 objects), turrets (kind 5) and the target
+pick's entries (kind 6) (FUN_00039880's callers: [brain/sight-and-contacts.md](../brain/sight-and-contacts.md), "Turret contacts,
+kind 5"). What the demo borrows is the game's, unchanged:
+
+* the pair table's ray between two characters has the objects of both its ends on its exclusion list (FUN_0004cfd0), which the
+  world's ray query skips (FUN_000df0a0): a character's own body never hides it from the other;
+* the movement noise: a moving character posts EVT_SOUND_QUIET_UNIDENTIFIED (52) every 0.5 s (FUN_0001aeb0), and the hearing rule
+  (FUN_0004d230) takes it to the hostile listeners within its radius x 50 / their hearing, which turn to it (GOAL_INVESTIGATE_GUARD:
+  [brain/hearing.md](../brain/hearing.md));
+* the AI's one "get away from this": a live grenade within 10 m (7 m for one's own or a friend's) with a clear line posts
+  EVT_GRENADE_NEAR (8) (FUN_00043f00), whose personality entry draws GOAL_DIVE (0x40af0: a dive toward a clear direction by the
+  feelers, which sets the STUN, KNOCKDOWN, DODGE and DIVE cooldowns to 7 s);
+* a hit on an object goes down its take-damage (FUN_002232d0) by the object type's factor for the damage type: the hummer's 100 hit
+  points and its factors (EXPLOSION x10, SONIC x5, BLADED x0.25, BIOREACTIVE, GAS and PSYCHIC 0, the rest 1: Vehicles 7).
+
+#### What is the demo's own
+
+* **The driver is the contact, not a contact kind of its own** (the ticket's two choices). The body parked in the ride (play_vehicles.rs
+  `parks`: hidden beside the hummer since #554, and no target) is seen at the driver's seat inside the hummer (`seat_of`) and is a
+  target there (play.rs `sight_list`): `SEAT_SIDE` 0.5 of the way from the hull's middle line to the driver's side (the model's -x,
+  play_vehicles.rs `Side::Driver`, itself a guess), at the doors' centre along it (`Vehicle::door_z`), hips 1.15 m (`SEAT_HIPS`),
+  head 1.8 m (`SEAT_HEAD`) and feet 0.7 m (`SEAT_FLOOR`) over the model's origin; invented, the model having no seat. Every rule
+  about a kind-1 contact works on him unchanged, keyed by his `Who`: the scan, the identification, the sight ray, the muzzle
+  corridor, the attack check, the target pick, the squad's broadcast, the forgetting. A kind of its own for the hummer, as #540's
+  turrets are kind 5 (play_turret_contacts.rs), would have needed a second copy of the scan, the pick and the attack goals. When he
+  gets out, PARKED is cleared at once (play_vehicles.rs `leave`) and so is the seat, and the same contact goes on with the body where
+  it stands. A rider of #561, whom the product owner has ruled isn't safe from fire, would be a seat of its own, seen in the same way:
+  nothing here takes the driver for the only one who can be.
+* **The rays to him pass the hummer** (`passes`, `clear_past`; play_brain.rs `world_clear` under `line_of_sight` and `corridor`, and so
+  the cover's flank test and ATTACK_VARY's line, which call them): a ray with an end inside the hull (the seat is) leaves out the
+  hummer and its cargo (play_vehicle_camera.rs `own_objects`, what the ride's camera leaves out), as the game's pair ray leaves out
+  the objects of its ends; `Arena::ray_shot_past` is `ray_shot`'s filter with the blockers out, as `roller::clear` has it, less those
+  objects. The AI sees him through the hummer, as through its windows.
+* **The shots meet the hummer** (the ticket's simple rule: its body shields him). An AI aims at the contact's hips, the seat, and the
+  shot's own ray (`shots::hit_normal`, which passes no object) meets the hull first; the hit is a breakable object's, as a shot at a
+  barrel's (play_scenery.rs `hit_scenery`: the roll x the shooter's factors x the falloff, then the hummer's factor for the damage
+  type), and the driver takes nothing (#649, `vehicles::safe_inside`). No shot, bolt or missile meets the parked body on its way
+  (play.rs's AI shots, play_bolts.rs `units_met`, play_missile.rs's launch and flight): it is in the hummer.
+* **The engine is heard** (`watch`, play_hearing.rs `engine`). While the ride's hummer moves at 0.3 m/s or more (`ENGINE_MOVING`, the
+  impacts' creep, invented), the driver posts the movement noise's event, EVT_SOUND_QUIET_UNIDENTIFIED (52), every 0.5 s
+  (`ENGINE_EVERY`: FUN_0001aeb0's timer, counted down while it moves and started at the ride's first frame), from the seat (`Noise::at`:
+  the body is parked beside the hummer), at 15 + 3 x the speed metres (`ENGINE_BASE`, `ENGINE_PER_SPEED`, invented: 15 at a crawl, a
+  dash's footstep, the loudest movement noise the game has; 60 at the top speed of 15 m/s, a rifle's round, the Saryl-45's
+  `noise-factor`). The hearing rule delivers it as any other: the hostile brains within the radius x 50 / their hearing, which turn
+  to it. The horn isn't heard (#645: a ticket of its own).
+* **Out of its way** (`watch`, `threat`, `reacts`), modelled on EVT_GRENADE_NEAR -> GOAL_DIVE. Each frame, for each hummer awake and
+  whole (`Car::whole`) and each AI character that reacts (not the controlled one, the dead, those out of the world, the parked body,
+  a test map dummy or a frozen character, nor one held by a script, a scripted walk or a test hook), its way through the hull's frame
+  at the hull's velocity and turn now (`Car::velocity_at`) against the hull's box grown by a body's radius (0.4 m) and 0.3 m
+  (`PATH_SLACK`) across the ground (`Threat`): when it comes in (the hull is due), how fast the hull comes on there, and the way out,
+  across the path's middle line on the body's own side (within 0.1 m of the line, `ON_LINE`, away from the way the turn sweeps the
+  hull's part there, or to the path's right with no turn):
+  * **the dive**, enemy or friend: the hull due within 1.0 s (`DIVE_AHEAD`, fitted to the dive: Tex's grenade dive, `BF_TEST_DIVE=1.5`
+    on sdm_e10, moves him 0.06 m in its first 0.13 s, 2.1 m by 0.47 s, half the hull's width and a body's radius, and 5.7 m in all, so
+    one asked a second ahead is clear of a hummer that keeps its speed with about half a second to spare) at 3 m/s or more
+    (`DIVE_SPEED`, the speed from which a run-in hurts, Vehicles 5's `HURT_SPEED`): `Player::dive_from`, the grenade's dive (GOAL_DIVE's
+    start in play.rs `step_player`, whose DODGE cooldown play_squad_hit.rs `dived` sets), across the path, to the other side when the
+    way out has no room 2.5 m out (`DIVE_ROOM`, `Arena::clear`); not asked again while it dives;
+  * **the step aside**, a friend of the player's side: the hull due within 2.5 s (`STEP_AHEAD`) at 0.3 m/s or more (`STEP_SPEED`): a
+    run (play.rs `squad_ai`, over the follow: `aside`) to a spot 1 m (`STEP_CLEAR`) beyond the hull's sweep on its own side if that
+    has room; else on the far side if that has room and the run across it at 4.06 m/s (`CROSS_SPEED`: Flint's run, the slowest of the
+    squad's four, Tex 4.80, Brutus 4.54, Hawk 5.02) is done before the hull is due; else no step (a dive, if it comes on fast). The spot
+    is held once the hull no longer comes at it, until the friend is within 0.3 m of it (the lane step's `LANE_STOP`), dives or stops
+    reacting, for 2.5 s at most: without the hold a friend stopped on the edge of the path's slack, a body's radius off the flank. The
+    follow is what takes the spot: a squad member in FOLLOW or WINGMAN (play_orders.rs `think`), a test map NPC that follows, a level
+    character whose brain follows (play_brain.rs); one in GUARD or MOVE_OUT, or an NPC that fights without following, only dives.
+    **Enemies only dive**: their goals walk them (play_goals.rs), which this doesn't drive.
+
+  Whatever doesn't get out of the way is hit as before (Vehicles 5). The game's GOAL_DIVE also sets a DIVE cooldown of 7 s (0x40af0),
+  which the demo's dive has never kept (the grenade's either): a body still in the way when its dive ends dives again.
+
+#### Where it runs
+
+One system, `watch`, in the ride's schedule (`VehicleUpdate`) after the impacts' `run_over` and before the view's `place_view`: the
+hummers are where this frame's drive has put them. What it decides is read in the next frame's `Update` (the seat by the sight list,
+the dive by the step, the step aside by the follow, the noise by the hearing's delivery at the end of `update_player`), when the
+hummers are still where it saw them. It keeps the seat and the steps aside in statics (`SEAT`, `ASIDE`), as play_vehicles.rs keeps
+PARKED, so that the `Update` chain reads them with no resource of this module's and no system added to `Update`; a map's end clears
+them (`leave_map`). `BF_SCHEDULE_DUMP=1` on sdm_e10 against main's 082e13d: every schedule's systems in the same order but
+`VehicleUpdate`'s, which gains `vehicle_ai::watch` at 8, after `run_over` (7), with `vehicle_wreck::wreck`, `place_view`, the HUD's
+`update`, `vehicle_sound::hum` and `vehicle_horn::sound` one later each (9 to 13); `Update`'s 318 lines in the same order. The one
+ordering edit is `watch`'s own `.after(run_over).before(place_view)` (`run_over` made `pub(super)` for it), so #650's `flood`, which
+adds a system to the same schedule, meets no other change there.
+
+#### Test hooks
+
+None of its own: an enemy or a friend in the way (`BF_TEST_NPC=<s>,<type>,<enemy|friend>,fight[+follow],x,z`, `--test`), a match's
+bots (`BF_MATCH`), a level character put by a hummer and made blind (`BF_TEST_PUT`, `BF_TEST_VISION`), the hummer put down and driven
+(`BF_TEST_MOVE_OBJECT`, `BF_TEST_VEHICLE_ENTER`, `BF_TEST_DRIVE`). `BF_VEHICLE_LOG=1` adds a line for each:
+
+* "t S: the AI sees <who> in <hummer>'s seat: hips at [..], head at [..]; its rays to him pass objects [..] (#558)", and "t S: <who>
+  is out of the hummer: the AI sees him where he stands (#558)";
+* "t S: <hummer>'s engine at V m/s: EVT_SOUND_QUIET_UNIDENTIFIED at R m from the seat (#558)";
+* "t S: <hummer> bears down on <who> at V m/s: due in T s, O m off the path's middle line, C m to go to be clear; asked to dive toward
+  [..]" ("diving already"; "(the nearer side has no room)"), once as it starts;
+* "t S: <hummer> comes at <who> at V m/s: due in T s; its spot beside the path [..], where the follow (play.rs squad_ai) runs (#558)"
+  (or "no spot beside its path to step aside to (no room on its side, no time to cross)"), once as it starts.
+
+The rest is in the existing logs: `BF_COMBAT_LOG`'s "  dive: <who> away from [..]" (the dive's start) and the shots,
+`BF_SCENERY_LOG`'s "breakable N (h_e48c8f5d) takes A x F (type T) from <who> -> H hp" for each hit on the hummer, `BF_SIGHT_LOG` the
+contacts, `BF_HEARING_LOG` and `BF_ALARM_LOG` the noise heard and the goal it draws.
+
+#### Verified
+
+Recipes with `BF_MUTE=1 BF_BACKGROUND=1`, `BF_CAPTURE` at 15 fps (frame N is at about (N + 1) / 15 s), the frames looked at. On sdm_e10
+with `--test` unless said: the hummer `fv_hummer_0` put at (20.2, -23) (`BF_TEST_MOVE_OBJECT=fv_hummer_0,0,20.2,-23,99.6`: its front
+to +z, 5 degrees off), the body parked on its spot (`BF_TEST_GOTO=14,-26,14,-26 BF_TEST_GO_AT=100`), `BF_TEST_VEHICLE_ENTER=1.0`,
+`BF_VEHICLE_LOG=1 BF_COMBAT_LOG=1`. Every recipe below but e16's was run again on the final build, with the same frames (0 differ in
+each of the 14).
+
+* **An enemy sees the driver and shoots the hummer** (`BF_TEST_NPC="0.5,brutus,enemy,fight,18,-9" BF_SCENERY_LOG=1 BF_SIGHT_LOG=1
+  BF_TEST_FREECAM="0.3,20,34,-16,0,-89"`, 120 frames): "the AI sees tex in fv_hummer_0's seat: hips at [21.09, 18.08, -22.66], head
+  at [21.09, 18.73, -22.66]; its rays to him pass objects [131]" at 1.00; Brutus, who had seen nobody while tex stood on foot (0.60:
+  "sees no hostile in its gun's reach"), identifies him 15.1 m off and makes him a contact at 1.07, and from 4.00 his rounds land on the hummer: "breakable 82
+  (h_e48c8f5d) takes 6.16 x 0.25 (type 2) from brutus (NPC 1) -> 98.46 hp", BLADED x0.25 by the hummer's factor, six hits by 8.53
+  (4.00, 4.40, 5.07, then 7.73, 8.13, 8.53: his bursts) to 89.90 hit points, the HUD's hummer bar going down with them; tex stays at
+  115 of 115. Frames 60, 66 and 118 (from above): a tracer from Brutus to the hummer and the hit's sparks on it. (Put at (32, -14)
+  first, Brutus had the concrete strip's wall at x 24 between him and the hummer and saw nobody, as he should.)
+* **A match's bots** (`BF_NO_SQUAD=1 BF_MATCH=10,-,1`, the hummer put at (-22, 112) facing the bots' start points 1 to 3
+  (`BF_TEST_MOVE_OBJECT=fv_hummer_0,0,-22,112,-85.4`), the body on (-26, 113), `BF_TEST_VEHICLE_ENTER=0.1`, `BF_SCENERY_LOG=1
+  BF_SIGHT_LOG=1`, 120 frames): the bots have seen tex on foot from their start (contacts 13.8 to 19.6 m off at 0.00) and go on with
+  him as the driver: Flint's rounds take 24.68 and 26.01 x 1 (BALLISTIC), Hawk's 5.50 to 7.18 x 1, Brutus's 6.13 to 6.64 x 0.25
+  (BLADED), 100 to 0 hit points from 1.73 to 5.87 in 15 hits, "destroyed by hawk (NPC 4)"; the player is put out at 115 of 115,
+  spared its blast, "tex is out of the hummer: the AI sees him where he stands" in the same frame, and the bots go on shooting him on
+  foot ("hawk (NPC 4) shoots tex (11.0 m)").
+* **Hearing, and a level character's fight** (e16, its own characters and no `--test`: `BF_MAP=e16 BF_TEST_PUT="10.5,h_e44934fe,147.8,-45"
+  BF_TEST_VISION=h_e44934fe,1 BF_TEST_VEHICLE_ENTER=11.0,fv_hummer_0 BF_TEST_DRIVE="11.5,0.15,0" BF_HEARING_LOG=1 BF_ALARM_LOG=1
+  BF_SCENERY_LOG=1`, 270 frames, entered after the intro's cutscene, which ends at 10.27): the level character h_e44934fe, put 20 m from
+  the hummer and made blind so that it can only hear, hears the engine's second noise, "its hummer's engine at 2.49 m/s (15 + 3 x the
+  speed): EVT_SOUND_QUIET_UNIDENTIFIED (52) R 22.47 from (145.8, 13.2, -25.8): heard by h_e44934fe 19.4 m (within 22.5)" at 12.53 (the
+  first, 19.8 m at 12.00, reached nobody), draws GOAL_INVESTIGATE_GUARD at 12.60 and turns toward the noise's point in 0.8 s; each later
+  noise, every 0.5 s, finds it facing that way already ("refused, it needs no turn"). e16's own h_f54905fc, 7.6 m from the seat, sees
+  the driver and fights him (its calls for help, EVT_ALARM_CLOSE_RANGE): its A10 Bioreactive's rounds meet the hummer (their decals lie
+  on its hull, "decal ... lies on breakable 739") and leave its hit points at 100 (no hit logged: the hummer's factor for that weapon's
+  damage is 0); the engine's noises reach it too and are dropped behind its fight (a one-shot 52 at 9 under its queue's 18, as the
+  game's queue does). This run was made on the final build only.
+* **Dives** (the throttle full from 1.5 s, `BF_TEST_DRIVE="1.5,1,0"`, `BF_TEST_FREECAM="0.3,31,19.5,-4,90,-12"` from the side, 80 to 90
+  frames, Brutus 20 m and more ahead, `BF_TEST_NPC="0.5,brutus,enemy,<fight|frozen>,x,z"`): at (21.0, -3.0) "bears down on brutus (NPC 1)
+  at 9.02 m/s: due in 0.94 s, 0.92 m off the path's middle line, 1.20 m to go to be clear; asked to dive toward [-1.00, 0.00, 0.09]" at
+  2.93 and "dive: brutus away from [22.0, 17.1, -3.1]"; frames 43 to 55: he dives back from the path and the hummer passes between him
+  and the camera. At (20.0, -3.0): 1.92 m off, his own side; at (22.0, -3.0): on the line, to the path's right; at (23.0, -3.0): 1.07 m
+  off, toward +x; at (21.5, 6.0): 11.08 m/s, 1.50 m off; at (20.9, -12.0): 5.46 m/s, 0.25 m off. None of the six is touched (no hit or
+  push line). At (19.0, -3.0), 2.95 m off the line, beyond the grown box: no dive, and the hull passes him. A frozen Brutus at (21.0,
+  -3.0) is run over (Vehicles 5): "runs into brutus (NPC 1) at 12.25 m/s ... health 105.0 -> 0.0", thrown.
+* **A follower steps aside** (a crawl, `BF_TEST_DRIVE="1.5,0.15,0"`, about 2 m/s; `BF_TEST_NPC="0.5,hawk,friend,fight+follow,x,z"`,
+  `BF_GAIT_LOG=1`, from above, 165 frames): at (21.5, -12) "comes at hawk (NPC 1) at 2.02 m/s: due in 2.46 s; its spot beside the path
+  [24.26, 16.88, -12.34]" at 3.47; she rises from her idle crouch, walks out to x 23.2 by 4.9 s (2.5 m off the path's middle line, out
+  of the grown box) and stands while the hull passes her, its flank about 0.4 m off, from 6.5 to 7 s; then she follows on behind it.
+  At (20.0, -12): the step at 2.27 to the left, x 16.4 by 3.4 s; the follow then takes her back toward the leader, whose body rides
+  beside the hummer, and the hull comes at her again at 4.47 ("due in 1.32 s"): a second step, to x 15.9 to 16.6, where she stands
+  2.7 m off its flank as it passes. Neither is pushed or hit.
+* **The squad** (`BF_START=10`, the squad's start beside the hummer's tail, `BF_TEST_VEHICLE_ENTER=1.5 BF_TEST_DRIVE="2.5,-0.3,0"`, the
+  hummer reversing, `BF_TEST_FREECAM="0.3,19,36,-28,0,-89"`, 100 frames): "comes at brutus at 0.37 m/s: due in 1.89 s; its spot beside
+  the path [22.92, 16.88, -27.65]" and "comes at hawk ... due in 0.00 s" at 2.60. Brutus, 1.5 m behind the tail, runs from 2.93 to
+  (22.87, -27.55) by 4.0 s and stands there as the hull goes by 1.4 m off his side; Hawk, kneeling 0.4 m behind it, gets up from the
+  crouch (to 3.47) and is pushed aside unhurt by the hull meanwhile (six pushes at 0.34 to 1.37 m/s, Vehicles 5's), then runs and
+  side-runs out to (16.58, -28.05). Frames 36 to 90: the two go to either side and the hummer backs between them.
+* **Out at once** (as the first recipe with `BF_TEST_VEHICLE_LEAVE=6.0`, 180 frames): "tex is out of the hummer: the AI sees him where he
+  stands" at 6.00; Brutus keeps him as a contact (no forget line), raises his gun again at 7.13 and hits tex on foot from 7.93 ("hit tex
+  for 6.8 -> 108.2 hp"), his next burst after 5.07 as in the first recipe, where it came at 7.73.
+* **Repeats** (#240): the dive, the squad and the bots recipes run twice on the same build: 0, 0 and 1 of 80, 100 and 120 frames differ;
+  the bots' one is frame 100, one pixel by one level (the hummer's wreck burning, a bot firing), and two more runs of it with
+  `BF_STATE_LOG=1 BF_STATE_ALL=1` gave the same frames as each other and as the second, their `state` lines the same but for entity ids
+  and `lights.order` (bevy sorts the point lights by entity: the residual [testtools/captures.md](../testtools/captures.md) describes).
+* **No change where no hummer is driven at anyone** (main's 082e13d against this build, the frames compared): on foot with an enemy
+  fighting (sdm_e10, Brutus at (18, -9), 120 frames), a kill on foot (`BF_TEST_FIRE=hip` at a dummy, 100), the turret contacts (#540:
+  the flat map, a hostile Human turret fought by a friendly Hawk, 200), sdm_e34 standing and running (75, 90), the squad's follow
+  (`BF_START=10`, Tex running off, 120), a ride with nobody near (full throttle, then a turn, 90) and getting in and out (75): 0 frames
+  differ in each.
+* **Unit tests** (`cargo test --bin bf_play`): the threat (due when the grown box meets the body, the way out on each side, none for a
+  body beside or behind the path, over the roof or from a hull that stands, the turn's side on the line, the world's way out of a
+  hummer turned round), the engine's radius, the seat inside the hull on the driver's side, the hull's box turning with the hummer, and
+  (play_hearing.rs) an engine heard from the seat and not from the body's hips, by a hostile listener and not a friend.
+
+#### Guessed, not done, found
+
+* **Guessed** (every one invented, above): the seat (`SEAT_SIDE`, `SEAT_HIPS`, `SEAT_HEAD`, `SEAT_FLOOR`, and the driver's side
+  itself), `INSIDE_SLACK`, the engine's numbers (`ENGINE_MOVING`, `ENGINE_BASE`, `ENGINE_PER_SPEED`), `DIVE_SPEED`, `STEP_AHEAD`,
+  `STEP_SPEED`, `PATH_SLACK`, `STEP_CLEAR`, `ON_LINE`, `DIVE_ROOM`; `DIVE_AHEAD` is fitted to the dive's own run and `CROSS_SPEED` is
+  Flint's run, measured, but where each is used is the demo's call. That the hummer hides nothing from the AI's eyes (its windows)
+  while its body takes the shots is the ticket's rule.
+* **Not done**: the DIVE cooldown of 7 s (above); an enemy stepping aside (it only dives); a friend in GUARD or MOVE_OUT, or an NPC
+  that fights without following, stepping aside (they only dive); a turret taking the driver as its target (play_turret_ai.rs leaves the
+  parked body alone, as since #554: a turret neither sees nor fires at a driven hummer); the horn heard (#645); the AI driving, and
+  the squad riding (#561); a hummer rolling with nobody in it posts no noise (the engine is the driver's), though it makes bodies dive.
+* **Found**: (1) a follower's leader is the player, whose body rides beside the hummer, so a follower's step aside can end with the
+  follow taking it back into the path, and it steps aside again (the follower at (20, -12): twice); (2) a friend kneeling in the path
+  is slow to move off (the crouch's getting up, about 0.9 s), so a hummer already on it pushes it first (the squad's Hawk: six unhurt
+  pushes); (3) in the bots' recipe the bots knew tex on foot before he got in; a first sighting in the seat is the first recipe's.
 
 ### The Move To ray aboard (#630)
 

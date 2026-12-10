@@ -457,7 +457,7 @@ fn ram(mut impacts: ResMut<Impacts>, driving: Res<Driving>, ctl: Res<VehicleCont
 /// ragdoll, `death_shoves`: the hit's small push on the root and the game's up-kick). A body is set only where `Arena::clear` says it
 /// stands; a spot with none leaves it where it is (the collision's own push has it). Its `prev_xz` goes with it. BF_VEHICLE_LOG logs each.
 #[allow(clippy::too_many_arguments)]
-fn run_over(mut impacts: ResMut<Impacts>, driving: Res<Driving>, ctl: Res<VehicleControl>, time: Res<Time>, mut player: ResMut<Player>,
+pub(super) fn run_over(mut impacts: ResMut<Impacts>, driving: Res<Driving>, ctl: Res<VehicleControl>, time: Res<Time>, mut player: ResMut<Player>,
             mut squad: ResMut<Squad>, game: Res<GameData>, difficulty: Res<super::damage::Difficulty>) {
     let dt = frame_dt(&time);
     let Some(arena) = world::arena() else { return };
