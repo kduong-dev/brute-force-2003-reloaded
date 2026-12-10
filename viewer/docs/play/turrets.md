@@ -317,7 +317,8 @@ over the turret with the clock stopped (take33), as anywhere.
 * what the squad does meanwhile;
 * a body the follow camera had faded (the cover rule, `step_alpha`) when the player takes the
   turret keeps that alpha while it is left: the forced cut skips `step_alpha` (play_camera.rs
-  `update`). e05's Hawk isn't faded at the console (the demo's camera doesn't meet that wall), nor is
+  `update`). It shows again only from the frame after the session ends (the flag lags a frame, Turrets 2), since no body is faded while the turret's view is the
+  picture (#648, Turrets 2). e05's Hawk isn't faded at the console (the demo's camera doesn't meet that wall), nor is
   Tex at m09_b's first console (opaque before the take-over and after the A, Turrets 9), so a faded body being left
   has no case yet.
 
@@ -336,8 +337,8 @@ ones that come to matter are to read the slot's view (`TurretControl::slot_view`
 * the depth fade of the characters between the camera and the one it follows (play_camera.rs
   `body_alpha`, FUN_00116340; play_stealth.rs draws them by it): it measures from the body's
   camera, cut every frame at the body. The game's turret view fades nobody (#424: FUN_00116340 gives 1
-  unless the camera's target is a character, and a turret isn't one); the demo still fades by the body's
-  camera, a follow-up.
+  unless the camera's target is a character, and a turret isn't one), and the demo's doesn't either since #648: no
+  character is faded while a session runs (Turrets 2).
 
 **Order.** `control` (the end, then the triggers' take-overs, then the HUD and the body's camera)
 and `place_view` run in play_turrets.rs's `TurretUpdate`, after `pay_rewards` (since #477 with the
@@ -460,6 +461,20 @@ BF_TEST_GO_AT=99 BF_TEST_USE=2.0,0.6 BF_TURRET_LOG=1`.
 * `cargo test` runs two checks:
   * `aim_frame_looks_along_the_direction`: FUN_0001d0c0's frame is bevy's `looking_to`'s;
   * `e05_rest_view`: 0x22a610's pose at rest is within 5 mm of rest_pose.md's eye.
+
+* **No depth fade under the turret's view** (#648). A turret's camera is a follow camera whose target isn't a character, so
+  FUN_00116340 gives 1 and the game fades nobody there (the body's own cover fade is the body's view's: [camera.md](../camera.md),
+  "Only through a follow camera"). `play_stealth.rs` `fade_bodies` passes `body_alpha` a false `follow_view` while
+  `turret_control::connected()`. **The flag lags the picture by a frame**: `fade_bodies` runs in `Update`, before
+  `TurretUpdate` (`control` sets `connected()`, `place_view` writes the view), so the first turret frame is still faded (the
+  take-over's cut frame) and the first on-foot frame after the session is still solid (the tester's m03_b run: the take-over
+  at frame 45, the exit at frame 76). Moving `fade_bodies` after the turret schedules would close it; not done (#648's scope).
+  Verified (`BF_MUTE=1 BF_BACKGROUND=1`, 90 frames, main's 5682563 against this build): e05
+  `BF_MAP=e05 BF_CHARACTER=hawk BF_TEST_NO_HOSTILES=1 BF_TEST_GOTO=43.96,-59.89,44.96,-60.24,48.5 BF_TEST_GO_AT=99
+  BF_TEST_FULL_SQUAD=1 BF_TEST_TURRET_TAKE=2.0,h_e6c32f56 BF_TEST_WARP="3.0,brutus,41.47,-58.64,,51.5;3.1,..."` (the warp
+  repeated every 0.1 s to 6.9 s, so Brutus hangs 2.5 m ahead of the turret's eye, which sits 4 m above the platform, between
+  the body's camera and the body). Main shows him all but invisible in the turret's picture (frames 60, 80); this build shows
+  him solid. The frames are the same until he arrives (frame 46 is the first that differs).
 
 ### Turrets 3: aiming and firing a taken turret (#477)
 

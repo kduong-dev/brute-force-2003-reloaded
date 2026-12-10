@@ -726,7 +726,8 @@ fn clear_the_doors(v: &Vehicle, settled: Mat4, wreck: &[[Vec3; 3]], game: &Game,
 ///     hummer (`Scenery::killer`, as `break_scenery` hands its effects), the hummer's own record excepted.
 ///  2. The rider, if the ride that `control` just ended was ended by this hummer's destruction (`VehicleControl::ended`: `End::Wrecked` in
 ///     this hummer; not a hand-over, a turret or the body's death the same frame), or the ride is still running in this hummer
-///     (`VehicleControl::riding`: a kill that runs after `control`, #557's crash; `control` puts the body out the next frame): spared the blast of step 1 (`EffectSpawn::spares`, #649)
+///     (`VehicleControl::riding`: only a guard, for a kill that comes after `control` in the frame, which none does now: #557's crash runs
+///     before `control`; `control` would put the body out the next frame): spared the blast of step 1 (`EffectSpawn::spares`, #649)
 ///     and not hurt otherwise. The body stays where `control` set it down: nothing knocks it back.
 ///  3. The swap, the frame after the blast (the fireball is drawn with the wreck): the hummer's model despawned, its collision taken out of the arena, its record taken off the scenery's list
 ///     (`Scenery::take_off`) and marked gone (`Arena::set_gone`: what hangs on it goes), the wreck's model spawned where the hummer
@@ -761,9 +762,10 @@ fn wreck(mut commands: Commands, mut states: Query<&mut Wrecks>, mut scenery: Re
             let (_, rotation, origin) = pose.to_scale_rotation_translation();
             let killer = scenery.killer(b);
             // the rider: the ride `control` ended this frame was ended by this hummer's destruction (a hand-over to a squad member, a turret
-            // taken or the body's death the same frame ended it as those, and puts no one out), or the ride still runs in this hummer: a
-            // kill that comes after `control` in the frame (#557's crash, a hit from a hook that runs later) blasts with the ride not yet
-            // ended, and `control` puts the body out next frame; the body is the parked one either way (`player`)
+            // taken or the body's death the same frame ended it as those, and puts no one out), or the ride still runs in this hummer: only a
+            // guard now, for a kill that comes after `control` in the frame (a hit from a hook that runs later; #557's crash runs before
+            // `control`, so it is not one), which blasts with the ride not yet ended, and `control` would put the body out next frame; the
+            // body is the parked one either way (`player`)
             let rider = ctl.ended().is_some_and(|(v, why)| why == End::Wrecked && v.object as u32 == hum.object)
                 || ctl.riding().is_some_and(|v| v.object as u32 == hum.object);
             spawns.0.push(EffectSpawn { origin, rotation, source: Some(b), owner: killer, spares: rider.then(|| player.who()), ..EffectSpawn::new(explosion_type(), centre) });
@@ -773,8 +775,9 @@ fn wreck(mut commands: Commands, mut states: Query<&mut Wrecks>, mut scenery: Re
                          if rider { ", with the player in it" } else { "" });
             }
             // (the rider is put out alive, #649: the driver takes no damage inside the hummer, and the blast above leaves the body `control`
-            // has just set down alone, so it takes no hurt of its own either: #559 hurt it 15 here). For a ride still running (a kill after
-            // `control`) the line prints a frame before `control` puts the body out; the body is parked, and safe, until then)
+            // has just set down alone, so it takes no hurt of its own either: #559 hurt it 15 here). For a ride still running (the guard
+            // above: a kill after `control`, which none is now) the line prints a frame before `control` puts the body out; the body is
+            // parked, and safe, until then)
             if rider && log {
                 println!("t {now:.2}: the player is put out of {name}: health {:.1} of {:.1}, spared its blast", player.health, player.max_health);
             }

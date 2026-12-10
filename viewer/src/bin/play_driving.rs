@@ -36,8 +36,9 @@
 //!  - **The body's contacts** (`Car::find_contacts`): balls of `POINT_RADIUS` at most `POINT_SPACING` apart over the
 //!    surface of the hull's box from `BODY_FLOOR` up, against the same faces (the blockers too, as a character meets them,
 //!    and never the hummer's own collision, `Arena::faces_near_except`). Crates and barrels are static objects in the game
-//!    (type 2, as the hummer): it stops at them as at a wall (Vehicles 5 adds breaking them). A ball found in a face is
-//!    pushed out of it at `PUSH_SPEED` at most, so no overlap launches the hummer.
+//!    (type 2, as the hummer): it stops at them as at a wall, unless it is fast enough to break them first (a breakable
+//!    object it is about to run into is hit before this frame's move, play_vehicle_impacts.rs, #557). A ball found in a
+//!    face is pushed out of it at `PUSH_SPEED` at most, so no overlap launches the hummer.
 //!  - **Cargo** (`Car::board`): what stands inside its hull at its first drive (a barrel or fuel cans in the bed, on sdm_m03
 //!    and mp8) is left out of its contacts and carried, moved with it where it stood in it: the level's objects alone (what
 //!    the map editor put down there is left out of its contacts and left where it is).
@@ -596,6 +597,10 @@ pub(super) struct Car {
     knocks: Vec<Knock>,
     squeal: Squeal,
     last: Controls,
+    /// the strongest impact its body made in the last frame stepped (`Car::note`), for what a wall costs it (#557,
+    /// play_vehicle_impacts.rs): its own record, where `knocks` is the sound's, taken by `Driving::hear`. Cleared when the car is
+    /// stepped again (`advance`) or taken (`Driving::bumps`).
+    bump: Option<Knock>,
 }
 
 /// A placed object a hummer carries (`Car::board`): its level object, its placement in the hummer's frame (the hummer's
@@ -626,7 +631,7 @@ impl Car {
         Car { object: v.object as u32, name: v.name, radius: rig.radius * scale.y, rolling: rig.rolling * scale.y, rig, scale, axle, com, points, lo, hi,
               wheelbase: rear - front, lock: full_lock(front, rear, TURN_CIRCLE), inv_inertia: inertia.recip(), reach, x: at + q * com, q,
               v: Vec3::ZERO, w: Vec3::ZERO, steer: 0.0, wheels, still: 0.0, asleep: false, touching: 0, written: place, skip: vec![v.object as u32],
-              cargo: vec![], knocks: vec![], squeal: Squeal::default(), last: Controls::default() }
+              cargo: vec![], knocks: vec![], squeal: Squeal::default(), last: Controls::default(), bump: None }
     }
 
     /// Its cargo, at its first drive (`drive`): what stands wholly inside the box of its hull (`hull`, in its model's frame)
@@ -703,6 +708,36 @@ impl Car {
         self.v.dot(self.q * Vec3::NEG_Z)
     }
 
+    /// Its velocity (the world's, of its centre of mass): what a thing it runs into is closed on at (#557,
+    /// play_vehicle_impacts.rs).
+    pub fn velocity(&self) -> Vec3 {
+        self.v
+    }
+
+    /// The velocity of its body at the world's point `p`: its velocity and its turn's, `w` x the arm from the centre of mass.
+    pub fn velocity_at(&self, p: Vec3) -> Vec3 {
+        self.v + self.w.cross(p - self.x)
+    }
+
+    /// The box of its body in its own frame (scaled: the hull's, from `BODY_FLOOR` up): the shape the world meets, whose balls
+    /// (`points`) cover its surface. With `place` it is where the box stands (play_vehicle_impacts.rs tests what it runs into
+    /// against it).
+    pub fn body_box(&self) -> (Vec3, Vec3) {
+        (self.lo, self.hi)
+    }
+
+    /// The placed objects its body and wheels don't meet: its own and its cargo's (`Car::board`).
+    pub fn skipped(&self) -> &[u32] {
+        &self.skip
+    }
+
+    /// Whether its record is intact in `arena`: not destroyed, broken or taken out of the world (`Arena::is_dead`, `is_broken`,
+    /// `is_gone`), or it has no record. One that isn't is driven no more (`drive`), and the impact systems leave it out too: a
+    /// hummer a crash or a blast has just killed doesn't hit anything that frame (play_vehicle_impacts.rs, #557).
+    pub(super) fn whole(&self, arena: &world::Arena) -> bool {
+        arena.breakable(self.object as usize).is_none_or(|b| !arena.is_dead(b) && !arena.is_broken(b) && !arena.is_gone(b))
+    }
+
     /// How hard gravity pulls it along its front over the ground under its wheels (m/s^2, its front downhill positive): the
     /// game's 18 m/s^2 by the slope, along its heading, of the plane of its wheels' ground normals' mean; none with no wheel
     /// on the ground. The body's own pitch on its springs (braking, a launch) isn't in it.
@@ -720,6 +755,7 @@ impl Car {
     pub fn advance(&mut self, dt: f32, c: Controls, faces: &[Face]) {
         self.squeal = Squeal::default();
         self.last = c;
+        self.bump = None;
         let n = ((dt / MAX_STEP) - 1e-3).ceil().max(1.0) as u32;
         let h = dt / n as f32;
         for _ in 0..n {
@@ -814,8 +850,12 @@ impl Car {
         self.contact_velocities(&contacts, h);
     }
 
-    /// Keeps `knock` for the sound if it is the strongest of its kind (body or tyre) since the last `Driving::hear`.
+    /// Keeps `knock` for the sound if it is the strongest of its kind (body or tyre) since the last `Driving::hear`, and, a body's, as the
+    /// frame's `bump` if it is the strongest of the frame's.
     fn note(&mut self, knock: Knock) {
+        if !knock.tyre && self.bump.is_none_or(|b| b.speed < knock.speed) {
+            self.bump = Some(knock);
+        }
         match self.knocks.iter_mut().find(|k| k.tyre == knock.tyre) {
             Some(k) if k.speed >= knock.speed => {}
             Some(k) => *k = knock,
@@ -1161,6 +1201,19 @@ pub(super) struct Driving {
 }
 
 impl Driving {
+    /// The map's driven hummers (a read: play_vehicle_impacts.rs, #557).
+    pub(super) fn cars(&self) -> &[Car] {
+        &self.cars
+    }
+
+    /// The strongest impact each hummer's body made in the last frame it was stepped (`Car::bump`: the ball that closed on a
+    /// face fastest, faster than `IMPACT_MIN`), by its level object, taken: what a hard knock costs it (play_vehicle_impacts.rs,
+    /// #557). It is read at the start of the next frame's ride, before `control` (`advance` clears a car's bump only when the
+    /// car is stepped again, in `drive`, after it). The sound's own read is `hear`'s.
+    pub(super) fn bumps(&mut self) -> Vec<(u32, Knock)> {
+        self.cars.iter_mut().filter_map(|c| c.bump.take().map(|k| (c.object, k))).collect()
+    }
+
     /// What the sound hears of each hummer since the last call (#639, play_vehicle_sound.rs): its place and speeds, what was pushed
     /// at its last step, the impacts (taken: the next call gives only the new ones) and the tyres' work in that step.
     pub(super) fn hear(&mut self) -> Vec<Heard> {
@@ -1215,7 +1268,7 @@ fn set_rolling(objects: Vec<u32>) {
 /// A drawn wheel's node, or a drawn half-axle's (`pose_wheels`): the hummer's level object, which wheel (`Rig::axle`'s
 /// order) and whether it is the half of the axles on that wheel's side.
 #[derive(Component, Clone, Copy, Debug)]
-struct WheelNode {
+pub(super) struct WheelNode {
     object: u32,
     wheel: usize,
     axle: bool,
@@ -1258,7 +1311,7 @@ fn controls(pad: &mut Pad, now: f32, keys: &ButtonInput<KeyCode>, pads: &Query<&
 /// one under the world's floor (`OUT_OF_WORLD`: fallen out of the level, or deleted by the editor). The hummers still rolling
 /// are noted for the use prompt (`ROLLING`). BF_VEHICLE_LOG logs each step.
 #[allow(clippy::too_many_arguments)]
-fn drive(mut driving: ResMut<Driving>, ctl: Res<VehicleControl>, time: Res<Time>, player: Res<Player>, mut pad: ResMut<Pad>,
+pub(super) fn drive(mut driving: ResMut<Driving>, ctl: Res<VehicleControl>, time: Res<Time>, player: Res<Player>, mut pad: ResMut<Pad>,
          keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, menu: Res<super::squad_menu::SquadMenu>, map: Res<MapLevel>,
          roots: Query<(Entity, &LevelObject)>, mut transforms: Query<&mut Transform>, mut scenery: ResMut<super::scenery::Scenery>) {
     let dt = frame_dt(&time);
@@ -1277,7 +1330,7 @@ fn drive(mut driving: ResMut<Driving>, ctl: Res<VehicleControl>, time: Res<Time>
     // (a hummer destroyed, broken or taken out of the world is driven no more: it stays where it is, as its collision does,
     // `Arena::move_object`)
     driving.cars.retain(|c| {
-        let whole = arena.breakable(c.object as usize).is_none_or(|b| !arena.is_dead(b) && !arena.is_broken(b) && !arena.is_gone(b));
+        let whole = c.whole(&arena);
         if !whole && log {
             println!("t {now:.2}: {} is wrecked: it is driven no more", vehicles::name_of(c.name));
         }
@@ -1419,7 +1472,7 @@ fn step_log(car: &Car, c: Controls, now: f32, faces: usize) {
 /// it was. Each frame after, the nodes are put where `Car::wheel_pose` and `Car::axle_pose` have them. A root made again (the
 /// map editor's) is cut again; a hummer driven again on the same root isn't (`Driving::drawn`).
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
-fn pose_wheels(mut commands: Commands, mut driving: ResMut<Driving>, roots: Query<(Entity, &LevelObject, &Children)>,
+pub(super) fn pose_wheels(mut commands: Commands, mut driving: ResMut<Driving>, roots: Query<(Entity, &LevelObject, &Children)>,
                parts: Query<(&Mesh3d, &Transform, Option<&MeshMaterial3d<LevelMaterial>>), Without<WheelNode>>, mut meshes: ResMut<Assets<Mesh>>,
                mut vis: Query<&mut Visibility>, mut nodes: Query<(&WheelNode, &mut Transform)>) {
     let Driving { cars, drawn, .. } = &mut *driving;

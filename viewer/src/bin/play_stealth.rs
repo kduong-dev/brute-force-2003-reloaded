@@ -408,10 +408,12 @@ fn prepare_bodies(mut commands: Commands, time: Res<Time>, player: Res<Player>, 
 fn fade_bodies(mut commands: Commands, player: Res<Player>, squad: Res<Squad>, children: Query<&Children>, parents: Query<&ChildOf>,
                parts: Query<&MeshMaterial3d<StandardMaterial>, (Without<WarmCopy>, Without<DepthCopy>, Without<first_person::ShadowCopy>)>,
                mut copies: Query<(&DepthCopy, &mut Visibility)>, mut materials: ResMut<Assets<StandardMaterial>>,
-               mut images: ResMut<Assets<Image>>, mut faded: ResMut<Faded>, cutscenes: Res<script::Cutscenes>) {
+               mut images: ResMut<Assets<Image>>, mut faded: ResMut<Faded>, cutscenes: Res<script::Cutscenes>, ride: Res<vehicles::VehicleControl>) {
     let log = std::env::var("BF_SKILL_LOG").is_ok();
-    // (a cutscene's camera is the picture: no follow camera, so no body fades by it, `camera::body_alpha`)
-    let follow_view = !cutscenes.camera_shown(player.sim_time);
+    // (a cutscene's camera is the picture: no follow camera, so no body fades by it, `camera::body_alpha`; nor does a turret's view
+    // or the hummer ride's, follow cameras whose target is no character: FUN_00116340, #648)
+    let follow_view = !cutscenes.camera_shown(player.sim_time) && !turret_control::connected()
+        && !(vehicles::parks(&player) && super::vehicle_camera::picture_shown(&ride));
     let Faded { own, made, foreign, textures, prepared, .. } = &mut *faded;
     // which bodies' depth copies are drawn this frame, and which are partly or wholly gone
     let mut depth_on: Vec<Entity> = prepared.iter().filter(|(_, &left)| left > 0.0).map(|(&root, _)| root).collect();
