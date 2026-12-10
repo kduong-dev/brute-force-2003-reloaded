@@ -200,10 +200,16 @@ dropship (its drawn hull up to 2 m outside it) and m08_b's tree, object 326 (its
   A turret's view is the same (#648): its camera is a follow camera (kind 1) on the turret, which isn't a
   character, so the target test gives 1 and the game fades nobody there; so does the hummer ride's view
   (demo-own: a follow camera on the hummer). `follow_view` is false while `turret_control::connected()` (a
-  turret session runs, its view the picture) and while the ride's view is the picture (`vehicles::parks` and
-  `vehicle_camera::picture_shown`: `Chase::picture`, so not on the ride's first frames, which blend in from the
-  body's follow camera and fade as on foot); `fade_bodies` passes it.
-  Not modelled: the free camera and the map editor's flight still fade as the follow camera does (the demo's
+  turret session runs) and while `vehicles::parks` and `vehicle_camera::picture_shown` (the ride is placed and its
+  blend in from the body's view is over, or was a cut; the ride's own state, so the frame a script camera hands back
+  is solid at once, and a free camera or the editor's flight over a ride or a turret fades nothing either);
+  `fade_bodies` passes it. During the ride's first 0.6 s the picture is the body's follow camera blending in and the
+  fade is as on foot. **The flag lags the picture by a frame**, at the turret's take-over and its end and at the
+  ride's cut-in and the blend's end: `fade_bodies` runs in `Update`, before `TurretUpdate` and `VehicleUpdate` place
+  their views, so the first turret frame is still faded and the first on-foot frame after it is solid
+  (m03_b: take-over frame 45, exit frame 76, ride cut-in frame 14, blend end frame 22). Not closed: it would move
+  a schedule.
+  Not modelled: on foot, the free camera and the map editor's flight fade as the follow camera does (the demo's
   own views, no game camera to copy).
 
 ## First person (#268, #465, demo-own)
@@ -317,7 +323,7 @@ frames: `BF_MAP=e34 BF_TEST_GOTO=-103,-96,-70,-96`, `BF_MAP=sdm_e34 BF_TEST_GOTO
 test map (`--test BF_TEST_FULL_SQUAD=1 BF_TEST_GOTO=0,0,0,-30`, Brutus between the camera and the leader), 240
 frames each.
 
-**#648** (no depth fade under a turret's or the hummer ride's view; BF_CAPTURE, `BF_MUTE=1 BF_BACKGROUND=1`, main 64b36de against this build): a squad mate in the turret's picture (e05) and in the ride's (sdm_e10) is faded on main and solid now: the recipes are in [play/turrets.md](play/turrets.md) (Turrets 2) and [play/vehicles.md](play/vehicles.md) (Vehicles 4). The follow camera is unchanged, 0 differing frames: the fade recipe (`--test BF_TEST_FULL_SQUAD=1 BF_TEST_GOTO=0,0,0,0 BF_TEST_WARP="0.5,brutus,0,2.2;0.5,flint,1.0,2.6"`, 90 frames), `BF_MAP=e34 BF_TEST_GOTO=-103,-96,-70,-96` (240), `BF_MAP=sdm_e34 BF_TEST_GOTO=-44.4,15.5,-44.4,16.3` (240) and the e34 opening cutscene (330).
+**#648** (no depth fade under a turret's or the hummer ride's view; BF_CAPTURE, `BF_MUTE=1 BF_BACKGROUND=1`, main 5682563 against this build): a squad mate in the turret's picture (e05) and in the ride's (sdm_e10) is faded on main and solid now: the recipes are in [play/turrets.md](play/turrets.md) (Turrets 2) and [play/vehicles.md](play/vehicles.md) (Vehicles 4). The follow camera is unchanged, 0 differing frames: the fade recipe (`--test BF_TEST_FULL_SQUAD=1 BF_TEST_GOTO=0,0,0,0 BF_TEST_WARP="0.5,brutus,0,2.2;0.5,flint,1.0,2.6"`, 90 frames), `BF_MAP=e34 BF_TEST_GOTO=-103,-96,-70,-96` (240), `BF_MAP=sdm_e34 BF_TEST_GOTO=-44.4,15.5,-44.4,16.3` (240) and the e34 opening cutscene (330). The ride's cutscene end (m08_b, `BF_SCRIPT=m08_b_boss_cam,2.5 BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_0 BF_TEST_FULL_SQUAD=1`, the body stood by the hummer, 270 frames; the script's hand-back at 16.73 s): a temporary print of the flag per frame showed `follow_view` false on t = 16.800, the first frame after the script camera, where the first build (reading `Chase::picture`, written by the last frame's `place_view`) gave it true for that frame; the print is not in the build.
 
 The unit tests (`cargo test --bin bf_play camera`) check the convex test (with a triangle 1.5 cm
 past the wedge's tip meeting it and one 9.5 cm past not, #275), the wedge's steps against

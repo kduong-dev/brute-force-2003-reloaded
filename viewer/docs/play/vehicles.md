@@ -256,6 +256,14 @@ and #109 in) with this branch merged in; "main's build" below is `bf_main/bf_pla
 * **Tests and build**: `cargo build --bins` with no warnings; `cargo test`: the library 152 passed (1 ignored) and `bf_play` 942 (1 ignored), 16 of them the hummer's
   (the prompt's range, the ring, the exit spots' order and their sides, a crowded spot passed over, a turned hummer's, a blocked side handing over, the sticks' swing, the ends' order, the hooks' parsing).
 
+* **The depth fade** (#648; `BF_MUTE=1 BF_BACKGROUND=1`, 75 frames, main's 5682563 against this build): sdm_e10 `BF_TEST_GOTO=47.2,-27.8,60,-27.8
+  BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_FULL_SQUAD=1 BF_ROUTE_LOG=1 BF_TEST_WARP="1.5,brutus,44.4,-29.8,,18.5;1.6,..."`
+  (the warp repeated every 0.1 s to 4.4 s: Brutus beside the body's camera, in the ride's picture right of the hummer). Main shows
+  the hummer's black body through his legs and chest (he is faded); this build shows him solid. The first frame that differs is 23,
+  the first after the blend. Across a cutscene (m08_b, `BF_SCRIPT=m08_b_boss_cam,2.5 BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_0
+  BF_TEST_FULL_SQUAD=1`, 270 frames, the script's hand-back at 16.73 s): no fade on the first frame after the hand-back (a temporary
+  print of `follow_view`; the picture shows no mate there, one is too far from the body's camera to be faded: [camera.md](../camera.md)).
+
 #### Guessed, not done, found
 
 * **Guessed**: the driver's side (left); every number in "What is the demo's own"; that a hidden body is out of what anyone sees (the ticket's choice; the AI's memory of it is the brain's); the camera; which end is the front (read from the demo's own frames, above).
@@ -827,6 +835,14 @@ round the hull last.
 | `DUCK_IN`, `DUCK_OUT` | 0.1 s, 0.35 s (`LAG`) | the boom's duck under a ceiling: its lags deeper and back up |
 | `CLEAR_SLACK` | 0.001 m | a point this far inside the collision's grown box is still clear of it (on a face) |
 
+**No depth fade under the ride's view** (#648). The ride's view is a follow camera on the hummer, which isn't a character, so
+it is treated as the turret's is (FUN_00116340 gives 1 for a follow camera whose target isn't a character; [camera.md](../camera.md)):
+`fade_bodies` passes `body_alpha` a false `follow_view` while `vehicles::parks` and `vehicle_camera::picture_shown` (the ride's own
+state: placed, its 0.6 s blend in from the body's view over or a cut, not ending; during the blend the fade is as on foot). It does not
+read `Chase::picture` (what `place_view` wrote to the camera last frame), which was false on the first frame after a script camera
+handed back and let the fade through for it. Demo-own, as the ride's view is. The flag lags the picture by a frame at the cut-in and
+at the blend's end (`fade_bodies` runs in `Update`, before `VehicleUpdate`: [camera.md](../camera.md)).
+
 #### The HUD in a vehicle
 
 * **The body's HUD stays** (the bars, the radar and the portraits, the weapon panel: the body can still be hurt,
@@ -1036,16 +1052,6 @@ Round 3 (the review's and the tester's findings, main's 566a643 merged in), the 
   test's 0.4 m floor behind its head (the open-ground recipe's frames 260 to 284: yaw 0, the hummer behind the
   body; `BF_TEST_GO_AT` doesn't lift the hold, #554's found). The hummer is still drawn dark out in the open
   (#555's).
-
-* **No depth fade under the ride's view** (#648). The ride's view is a follow camera on the hummer, which isn't a character, so
-  it is treated as the turret's is (FUN_00116340 gives 1 for a follow camera whose target isn't a character; [camera.md](../camera.md)):
-  `fade_bodies` passes `body_alpha` a false `follow_view` while `vehicles::parks` and `vehicle_camera::picture_shown` (`Chase::picture`:
-  not on the first 0.6 s, which blend in from the body's view and fade as on foot). Demo-own, as the ride's view is. Verified
-  (`BF_MUTE=1 BF_BACKGROUND=1`, 75 frames, main's 64b36de against this build): sdm_e10 `BF_TEST_GOTO=47.2,-27.8,60,-27.8
-  BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_FULL_SQUAD=1 BF_ROUTE_LOG=1 BF_TEST_WARP="1.5,brutus,44.4,-29.8,,18.5;1.6,..."`
-  (the warp repeated every 0.1 s to 4.4 s: Brutus beside the body's camera, in the ride's picture right of the hummer). Main shows
-  the hummer's black body through his legs and chest (he is faded); this build shows him solid. The first frame that differs is 23,
-  as the blend ends (1.0 s + 0.6 s at 15 fps = frame 24).
 
 ### Vehicles sound: the hummer's engine, skids, knocks and doors (#639)
 

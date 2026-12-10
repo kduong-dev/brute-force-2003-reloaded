@@ -573,12 +573,16 @@ pub(super) fn ridden_objects(ctl: &VehicleControl) -> &[u32] {
     ctl.session.as_ref().filter(|s| !s.ending && s.chase.placed && s.chase.picture).map_or(&[], |s| &s.chase.own)
 }
 
-/// Whether the ride's view is the picture (`Chase::picture`), and no longer ending: the follow camera whose target is the hummer, not
-/// a character. The game's FUN_00116340 fades a body by a follow camera only when its target (+0x148) is a character, so under this
-/// view no squad body fades by the depth (#648: play_camera.rs `body_alpha`'s `follow_view` is false, play_stealth.rs `fade_bodies`).
-/// Not true on the first frames, which blend in from the body's view (that is the body's follow camera, fading as on foot).
+/// Whether the ride's view is the one in the picture as far as the ride goes: it has been placed, its blend in from the body's view is over
+/// (or was a cut: `Chase::from` is None) and the ride is not ending. The follow camera whose target is the hummer, not a character: the
+/// game's FUN_00116340 fades a body by a follow camera only when its target (+0x148) is a character, so under this view no squad body fades
+/// by the depth (#648: play_camera.rs `body_alpha`'s `follow_view` is false, play_stealth.rs `fade_bodies`). It reads the ride's own state,
+/// not `Chase::picture` (what `place_view` wrote to the camera last frame): `fade_bodies` reads the cutscene live, so on the first
+/// frame after a script camera hands back the fade is off again at once, and a free camera or the editor's flight over a ride fades
+/// nothing, as over a turret. Not true on the first frames, which blend in from the body's view (the body's follow camera, fading as on
+/// foot). Read in Update, before `place_view` runs in VehicleUpdate: it lags the picture by a frame, at the cut-in and at the blend's end.
 pub(super) fn picture_shown(ctl: &VehicleControl) -> bool {
-    ctl.session.as_ref().is_some_and(|s| !s.ending && s.chase.placed && s.chase.picture)
+    ctl.session.as_ref().is_some_and(|s| !s.ending && s.chase.placed && s.chase.from.is_none())
 }
 
 /// The look-around after a frame of `dt` s: the right stick `stick` (as the pad reads it, `Pad::look`: right and down positive, so up
