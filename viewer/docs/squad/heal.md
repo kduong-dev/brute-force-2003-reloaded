@@ -56,7 +56,9 @@ squad's medkits by itself, and the Squad Command menu's **Medkit** orders one to
   maximum; 0x146f40), the medkit sound h_1538baad and the "healed" line at its 0a6e8f79 (0.17 s), the medkit let go
   at its 19f8311b (0.77 s; it falls and stays on the ground), the overlay over at 1.03 s, when the pending bit
   clears. A start during a use (a second post) re-arms it: the second use waits for the first overlay's end and the
-  lock (take14: 10 -> 90 -> 170 of 200, Medkit 4 -> 2).
+  lock (take14: 10 -> 90 -> 170 of 200, Medkit 4 -> 2). If the first heal filled the member, the re-armed use waits,
+  refused as not hurt, for its next damage, as the menu's armed one does (the use step has no limit: code; seen in
+  the demo when a dodge held the draw back, "How it was checked").
 * **The menu's Medkit** (FUN_000c1280 at 0xc156f: `FUN_00024540(brain, 20, 2, ...)`). Refused before it ends
   anything while a goal of class 0x20 runs (a dodge, a dive). Else the running goal is ended and GOAL_HEAL started at
   once, with no health threshold and no order line. Taken, the use is armed, and at full health it **stays armed**,
@@ -139,6 +141,7 @@ stepped) its end, so a heal logged 0.2 s after its use lands in the use's third 
 | F sound and line | `BF_CHARACTER=tex BF_TEST_SQUAD_HP="brutus,20,2" BF_TEST_HEALED=1 BF_SOUND_LOG=1 BF_CHATTER_LOG=1` | h_1538baad once at the heal (2.33, at Brutus: gain 0.57 at his distance), his healed line at 2.40 |
 | G the medkit | the A3 and B2 captures | in the hand from the reach event, let go at 0.8 s, falls and stays on the ground |
 | I none where none should come | `BF_TEST_SQUAD_HP="tex,23,2;hawk,39,2" BF_TEST_HURT="flint,200,2"` | the controlled Tex at 20% and Hawk at 60%: no post; Flint dead: nothing |
+| A hit under half: the reaction first | `BF_TEST_INV=Medkit:3,Medkit60:0 BF_TEST_HURT="hawk,40:by=tex,2" BF_HEAL_LOG=3` | 65 -> 25 at 2.00: EVT_DAMAGED_BY_PC's dodge (2.07-3.53) first; EVT_HEALTH_LOW, posted at 2.13, waits through it (class 0x20), drawn at 3.60, use 3.67, heal 3.87. The poll's next post (3.73, before the heal) re-armed the record: refused as not hurt from 4.80, it waits for her next damage |
 | Death during a use | `BF_TEST_SQUAD_HP="hawk,20,2" BF_TEST_HURT="hawk,30,2.25"` | use 2.20 (Medkit 3 -> 2), killed at 2.27: the use cut, no heal |
 | Hand-overs | `"hawk,20,2"` with `BF_TEST_COMMAND="2.2:hawk:0.1"` (after the heal), `"1.65:hawk:0.1"` (between the use and the heal); the player's own medkit (`BF_TEST_HEALTH=60 BF_TEST_MEDKIT=1.5 BF_TEST_ITEM=Medkit`) with `"0.95:hawk:0.1"` | the use plays on under its new owner: Hawk's heal at 2.40 under the player, let go under the player; Tex's own heal at 1.73 under the AI; a member let go clears its pending bit at its first AI frame |
 
