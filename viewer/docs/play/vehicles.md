@@ -173,7 +173,9 @@ view for a frame, as the first build did.
   doesn't offer it ("no clear ground at either door or round it to come out on" since #635, under `BF_VEHICLE_LOG`), and so is a flooded one (#650: "the hummer is flooded: its engine is dead for good"
   with its placement named; without one the hook's nearest-hummer pick leaves it out: "no usable hummer anywhere on this map"); an entry that doesn't read is skipped with a warning.
 * `BF_TEST_VEHICLE_LEAVE=<s>[;<s>...]`: presses A at those times (under `BF_VEHICLE_LOG` one with no ride running says "the player isn't in a vehicle:
-  nothing", and one during a cutscene "A pressed during a cutscene: nothing"). `BF_TEST_VB=36,<s>` is the same press by its button.
+  nothing", and one during a cutscene "A pressed during a cutscene: nothing"). `BF_TEST_VB=36,<s>` is the same press by its button
+  (the button: under the test tools' free camera or the map editor's flight it is held, Space being the camera's up, and only this
+  hook presses, #680).
 * `BF_VEHICLE_LOG=1`: once the arena is up and the clock has run, each hummer on the map (its name, place, facing,
   hull and what each side's exit is: the first spot `ground_at` accepts, or "blocked"); at each ride's start the
   vehicle, the body and where it parks, its health and weapon, the view's turn and the room the wall test
@@ -2986,7 +2988,8 @@ All of it, **invented**:
 #### Test hooks
 
 * **`BF_TEST_VEHICLE_RIGHT=<s>[;<s>...]`** (new, play_vehicle_righting.rs): presses Y at those sim times, each once; nothing under a cutscene (spent, logged), as
-  the button. `BF_TEST_VB=10,<s>` is the same press by its button. It rights the ridden hummer when the righting is offered and does nothing otherwise
+  the button. `BF_TEST_VB=10,<s>` is the same press by its button (the button: under the test tools'
+  free camera or the map editor's flight it is held, Q being the camera's down, and only this hook presses, #680). It rights the ridden hummer when the righting is offered and does nothing otherwise
   (`BF_VEHICLE_LOG` says why: "nothing, the hummer is on its wheels", "... is still moving", "... is flooded: its engine is dead for good", "... is being righted already",
   "... the player isn't at the wheel of a hummer that drives"); a press that finds no room for the hummer upright is refused ("no landing within 1 m of where it lies
   has room for it upright: it stays as it is; the message line says "No room to flip it upright."").
