@@ -523,7 +523,8 @@ enum Under {
 /// the view points at. **The demo's own rule: the game has no vehicle and no footage shows an order from one.** Empty on foot and
 /// whenever the ride's view isn't the picture (`update_reticle`): the same calls as before. Nor does the ray meet a body in the
 /// player's hummer (#561, play_vehicle_riders.rs `aboard`: the riders in their seats and the driver's body parked beside it after a
-/// hand-over to a rider, all hidden): nothing is drawn there to point at.
+/// hand-over to a rider): the driver's body is hidden, and the riders, drawn in their seats since #668, ride in the hull the ray
+/// passes, as part of the ride (the crosshair's ray from the ride's view would meet the bed's two whenever it looks down over them).
 fn under_ray(from: Vec3, dir: Vec3, range: f32, squad: &Squad, own: &[u32]) -> Option<(f32, Under)> {
     // (the flat floor's, with or without the test tools' scenery, #185: no level objects, but the
     // turrets the editor placed there, which its arena holds by object: #538)

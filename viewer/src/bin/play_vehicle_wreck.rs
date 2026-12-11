@@ -686,10 +686,13 @@ struct Near {
 /// teleport turn the camera to the body's facing: #559's review, round 3). Its parts' bodies in a liquid are forgotten (play_liquids.rs
 /// `put_down`, #650): a character set down on the water beside a wrecked hummer's wreck is not drawn there from where it stood through the
 /// surface, which splashed at the midpoint (the review of #650). A righted hummer's landing sets down who it lands on the same way
-/// (#635, play_vehicle_righting.rs `clear_the_landing`).
+/// (#635, play_vehicle_righting.rs `clear_the_landing`). One lying limp, thrown out of a hummer (#668), is moved with its ragdoll
+/// (play_vehicle_seated.rs `moved`): its place is its ragdoll's root, which would put it back under the hull the next frame.
 pub(super) fn set_down(m: &mut Player, to: Vec3) {
     let (yaw, cam_yaw, cut) = (m.yaw, m.cam_yaw, m.rig.cut);
+    let from = m.position + Vec3::Y * (GROUND + m.height);
     super::testtools::teleport(m, to, yaw);
+    super::vehicle_seated::moved(m, to - from);
     super::liquids::put_down(m);
     m.cam_yaw = cam_yaw;
     m.rig.cut = cut;

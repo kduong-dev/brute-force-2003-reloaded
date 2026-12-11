@@ -5877,8 +5877,9 @@ fn spawn_unit(commands: &mut Commands, p: &mut Player, game: &mut Game, assets: 
     let set = ty.as_ref().and_then(|t| game.motion_sets.get(&t.motion_set));
     let (ready_pc, ready_npc) = set.map_or((READY_FALLBACK, READY_FALLBACK), |s| (s.pc_ready, s.npc_ready));
     info!("{}: sight {} m, field of view {} deg; ready times pc {ready_pc:?}, npc {ready_npc:?}", p.name, p.sensor.vision, p.sensor.fov);
-    // how it is drawn in a hummer's passenger's seat (#668, play_vehicle_seated.rs): by its motion set's name and its legs
-    let seated = vehicle_seated::Body::new(&model, game, clips.loco.idle, clips.slots[0].crouch_idle, set.map(|s| s.name));
+    // how it is drawn in a hummer's passenger's seat (#668, play_vehicle_seated.rs): by its motion set's name, its legs and (where it
+    // sits in the cab) the animation set its clips come from
+    let seated = vehicle_seated::Body::new(&model, game, clips.loco.idle, clips.slots[0].crouch_idle, set.map(|s| s.name), set.map(|s| s.anim_set));
     p.loaded = Some(Loaded { index, kind: p.kind, flesh, root, joints, model, clips, aim_chain, arm_chain, mirror_arm, holsters, reach, feet, lift, weapon_dropped: false, crouch_lift, foot_rest, foot_range, footstep_type, jump_sound,
                                   ready_pc, ready_npc, weapons, switch_clips, reload_clips, use_clips, face_clips, throw_clips, place_clips, alert_clips, throw_hand, skill_clips, pose_clips, eat_clips, special_clips, blade_clips, motions, seated });
     // (Kingman starts with the gun in hand in its own side's hand, and his arms exchanged for a
@@ -6476,8 +6477,10 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             continue;
         }
         // (#668) lying limp, thrown out of a hummer that rolled over (play_vehicle_seated.rs): no AI and no step, its ragdoll has the
-        // body (the bodies' loop below), its clock kept with the game's
+        // body (the bodies' loop below), its clock kept with the game's; held in place, so no dodge or dive is asked of it meanwhile
+        // (play_squad_hit.rs `hit`, play_vehicle_ai.rs `reacts`: the review of #668)
         if vehicle_seated::lying(m) {
+            (m.held_in_place, m.dodge_request) = (true, None);
             m.sim_time += dt;
             continue;
         }
@@ -9805,7 +9808,10 @@ fn update_weapons(
         // release_weapon's dead path (FUN_00117660 at 0x118a64) leaves the dead's rounds in the
         // gun (#17, play_weapon_pickups.rs). FUN_0014dfd0 starts its vanish timer: 20 s outside a
         // mission, 300 s in one for a squad member's (#278, `weapon_pickups::death_vanish`)
-        if p.dead && !l.weapon_dropped {
+        // (not yet from one dead in a hummer's seat, #668: the ride's schedule sets its body down at a door after this system,
+        // play_vehicle_riders.rs `seat`, and its guns go from its hands there in the next frame, with the body; dropped in the seat
+        // they lay in the bed and hung in the air once the hummer drove off. The demo's own: the game has no riding)
+        if p.dead && !l.weapon_dropped && !vehicle_riders::rides(p) {
             l.weapon_dropped = true;
             for (i, w) in l.weapons.iter().enumerate() {
                 if visibility.get(w.entity).is_ok_and(|v| *v == Visibility::Hidden) {

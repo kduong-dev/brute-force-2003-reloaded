@@ -762,6 +762,28 @@ impl Ragdoll {
         self.posed.get(i).map(|m| m.w_axis.truncate())
     }
 
+    /// Bone `i`'s frame now (world): what a thrown rider's hit parts are posed by while it lies (#668, play_damage.rs `bone_frame`).
+    pub fn bone_frame(&self, i: usize) -> Option<Mat4> {
+        self.posed.get(i).copied()
+    }
+
+    /// Moves the whole ragdoll `by` (m, world) as it is: its pieces' places (and the movement check's references with them), their
+    /// speeds and turns kept, the contacts of the last step dropped, the bones posed again. For a rider lying limp, thrown out of a
+    /// hummer, that a righted hummer's landing or a wreck's doors set down beyond the hull (#668, play_vehicle_seated.rs `moved`): its
+    /// place follows its ragdoll's root, so the ragdoll is what is moved. The model's frame at death stays: the root bones are drawn
+    /// under it, moved with the pieces (`pose`, `local_pose`). The flat floor's fallback height moves with it.
+    pub fn shift(&mut self, by: Vec3) {
+        for b in &mut self.bodies {
+            b.x += by;
+            b.x0 += by;
+            b.short.0 += by;
+            b.long.0 += by;
+        }
+        self.floor += by.y;
+        self.contacts.clear();
+        self.pose();
+    }
+
     /// The root body's place now (the character node's, char+0x500): where the corpse is
     /// (0x1271a0 writes it into the character's node each step), which the death camera, the
     /// blood pool and the memory chip go by.

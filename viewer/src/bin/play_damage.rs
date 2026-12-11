@@ -285,7 +285,7 @@ pub fn struck_bone(u: &Player, game: &Game, from: Vec3, dir: Vec3, met: f32) -> 
         return Some(Struck { bone, found: Found::Surface });
     }
     let root = model_root(u);
-    let place = |i: usize| u.last_world.get(i).map(|w| root.transform_point3(w.w_axis.truncate()));
+    let place = |i: usize| bone_frame(u, root, i).map(|w| w.w_axis.truncate());
     let way: Vec<Vec3> = (0..=CHORD_STEPS).map(|k| contact + dir * (2.0 * BODY_RADIUS * k as f32 / CHORD_STEPS as f32)).collect();
     nearest_part(bones, &l.model, &place, &way).map(|bone| Struck { bone, found: Found::Nearest })
 }
@@ -331,16 +331,28 @@ pub(super) fn model_root(u: &Player) -> Mat4 {
         .unwrap_or_else(|| Mat4::from_rotation_translation(Quat::from_rotation_y(u.yaw), u.position + Vec3::Y * (u.height + u.lift_now)))
 }
 
+/// Where bone `i` of `u` is drawn (its frame in the world), its model's root drawn at `root` (`model_root`): the root's x the bone's
+/// posed model frame (play.rs's `last_world`); while `u` lies limp, thrown out of a hummer (#668, play_vehicle_seated.rs `lying`),
+/// its ragdoll's, which is what is drawn then (`last_world` keeps the pose it was thrown in: the review of #668 found a blade's sweep,
+/// a blast and a liquid meeting it at that phantom pose). None for a bone it hasn't.
+fn bone_frame(u: &Player, root: Mat4, i: usize) -> Option<Mat4> {
+    match super::vehicle_seated::lying_bone(u, i) {
+        Some(frame) => Some(frame),
+        None => Some(root * *u.last_world.get(i)?),
+    }
+}
+
 /// `u`'s hit parts as drawn, standing: each part's bone, its Damage, the frame that puts its
-/// surface (`Character::part_collision`, in the bone's frame) in the world (the root's x the
-/// bone's posed model frame, play.rs's `last_world`), and the surface.
+/// surface (`Character::part_collision`, in the bone's frame) in the world (`bone_frame`: the
+/// root's x the bone's posed model frame, play.rs's `last_world`; a thrown body's ragdoll's while
+/// it lies, #668), and the surface.
 fn posed_parts<'a>(u: &'a Player, game: &'a Game) -> Vec<(u32, f32, Mat4, &'a [[Vec3; 3]])> {
     let Some(l) = u.loaded.as_ref() else { return vec![] };
     let root = model_root(u);
     hit_bones(game, u).iter().filter_map(|b| {
         let i = l.model.bones.iter().position(|&x| x == b.bone)?;
         let surface = l.model.part_collision.get(i).filter(|s| !s.is_empty())?;
-        Some((b.bone, b.damage, root * *u.last_world.get(i)?, surface.as_slice()))
+        Some((b.bone, b.damage, bone_frame(u, root, i)?, surface.as_slice()))
     }).collect()
 }
 
@@ -394,7 +406,7 @@ pub fn part_bodies(u: &Player, game: &Game) -> Vec<PartBody> {
     hit_bones(game, u).iter().filter_map(|b| {
         let i = l.model.bones.iter().position(|&x| x == b.bone)?;
         let surface = l.model.part_collision.get(i).filter(|s| !s.is_empty())?;
-        let frame = root * *u.last_world.get(i)?;
+        let frame = bone_frame(u, root, i)?;
         let low = surface.iter().flat_map(|t| t.iter()).map(|&p| frame.transform_point3(p)).min_by(|a, b| a.y.total_cmp(&b.y))?;
         let node = frame.w_axis.truncate();
         let (centre, radius) = l.model.part_spheres.get(i).copied().flatten().map_or((node, -1.0), |(c, r)| (frame.transform_point3(c), r));

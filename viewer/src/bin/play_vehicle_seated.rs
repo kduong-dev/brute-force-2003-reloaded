@@ -15,7 +15,9 @@
 //!  - **The seats** (play_vehicle_ai.rs `seat_local`): the cab's two face the hummer's front, a chair's height over the cab's floor; the
 //!    front passenger's is `FRONT_IN` further in from the door than the driver's mirror (a broad seated rider reached through the door);
 //!    the bed's two are on its side boxes, facing the middle line, troop-truck style, the feet on the bed's floor between the boxes. A
-//!    kneeler kneels on the floor: in the cab under the seat, in the bed `BED_KNEEL_SIDE` from the middle line, facing the front.
+//!    kneeler kneels on the floor: in the cab under the seat, in the bed `BED_KNEEL_SIDE` from the middle line, facing the front. Brutus
+//!    and the Ferals (the `brutus` clips, whose idle hunches the snout far ahead of the hips) sit `CAB_FIT` lower and further back in the
+//!    cab, a fit: at the seat's own place the snout came out through the windshield and the gun on Brutus's back through the roof.
 //!  - **The pose** (`pose`, in play.rs `step_player` after the face): the rider's own idle as play.rs picks it, with the gun down (the calm
 //!    idle's arms: the ready idle aims the two bed riders' guns at each other across the bed, leads.md §5), and each leg bent by a
 //!    two-bone IK (play_reach.rs `two_bone`, the hands' reach's) so its ankle is `FEET_AHEAD` ahead of its hip, half `SPLAY` out to its
@@ -29,19 +31,26 @@
 //!    aimed at the seat meet its body, play.rs `ray_body`), the kneel's point for a kneeler, and its heading the way it faces.
 //!  - **Where it is seen and struck**: the AI aims at its posed pelvis and head (`points`, play_vehicle_ai.rs `watch`), and a shot
 //!    that meets it finds its part on the body as drawn (play_damage.rs `model_root`, `root` here: `struck_bone` and the head's node,
-//!    play_reticle.rs `head_point`).
+//!    play_reticle.rs `head_point`). A hit starts no stun or knock-down in a seat (play_enemies.rs `damaged`: the clip would throw the
+//!    body about with its pelvis pinned to the seat), as a mate's dodge isn't played there, and a friendly NPC's own motions are dropped
+//!    as it boards (`boarded`).
 //!  - **Getting in and out stay instant** (#561): the first seated step starts the pose with no blend from what it was doing
 //!    (`boarded`); a body out of its seat stands at its door spot at once (play_vehicle_riders.rs `get_out`), its seat forgotten, drawn
 //!    in that frame in the pose its last step drew before its legs were bent (`stand_up`: its idle). One dead in its seat still falls
-//!    at a door, from its feet (#561: its ragdoll built there from that pose).
+//!    at a door, from its feet (#561: its ragdoll built there from that pose), and its guns leave its hands there, the frame after
+//!    (play.rs `update_weapons`).
 //!  - **Overturned** (`overturned`): once the hummer's up is `THROWN_TILT` degrees or more from the world's (the product owner's "past
 //!    about 90 degrees": #635's flip, a roll), every rider is **thrown out** (play_vehicle_riders.rs `seat`): set down at its door spot as
 //!    a ride's end sets it down, it goes limp there (`Thrown`: a ragdoll, play_ragdoll.rs, started at the hummer's speed at its seat and
 //!    `THROW_OUT` away from the hull) for `DOWN_TIME`, then gets up where it lies over `GET_UP_TIME` (its lying pose blended into its
 //!    idle: the demo's knock-down before #471 did this). Meanwhile it doesn't think, step, meet others or stand on a floor, isn't a
-//!    target, a shot passes it (play.rs `ray_body`), and its controls are off (play_script.rs `blocks_input`); dead meanwhile, its ragdoll
-//!    goes on as the corpse's. Nobody boards an overturned hummer (play_vehicle_riders.rs `board`). The controlled character thrown out of
-//!    a passenger's seat ends the ride for everyone (play_vehicles.rs `control`'s `End::Body` for a rider put out of its seat).
+//!    target, a shot passes it (play.rs `ray_body`), and its controls are off (play_script.rs `blocks_input`); no hit starts a reaction,
+//!    no hummer runs it over and nothing asks it to dodge or dive (play_vehicle_impacts.rs `run_over`, play_vehicle_ai.rs `reacts`, play.rs
+//!    `update_player`); a blast or a blade finds its parts on its ragdoll (`lying_bone`, play_damage.rs), and a wreck or a righting that
+//!    sets it down beyond the hull moves its ragdoll with it (`moved`). Dead meanwhile, its ragdoll goes on as the corpse's; dead while it
+//!    gets up, its ragdoll is built from the pose drawn. Nobody boards an overturned hummer (play_vehicle_riders.rs `board`). The
+//!    controlled character thrown out of a passenger's seat ends the ride for everyone (play_vehicles.rs `control`'s `End::Body` for a
+//!    rider put out of its seat).
 //!
 //! **Where it runs.** No system of its own (a system added to a schedule can reorder its others: docs/testtools/captures.md). The rider's
 //! posture is made in play.rs `spawn_unit` (`Body::new`); the step's hooks are play.rs `step_player`'s (`before_step` at its start,
@@ -96,6 +105,20 @@ const THROW_OUT: f32 = 1.5;
 const DOWN_TIME: f32 = 1.5;
 const GET_UP_TIME: f32 = 0.45;
 
+/// Where a sitter whose idle doesn't fit the cab sits there instead of the seat's own place (m, in the hummer's frame: `x` in toward its
+/// middle line, `y` down, `z` back toward its rear), by the animation set its clips come from (`MotionSet::anim_set`): `brutus`, the
+/// clips of Brutus's set and of every Feral's (ms_feral_colonist plays them: the Feral Colonist, the Outcast and the two shamans,
+/// docs/character-types.md). That idle hunches forward, the snout well ahead of the hips: at the front passenger's seat's own place
+/// Brutus's snout came out through the foot of the windshield and the tip of the gun on his back through the roof (the review of #668:
+/// the tester's pixel diff from seven views outside the hull), and a Feral Colonist's snout through the windshield's foot by a few pixels.
+/// **A fit, the demo's own** (no seat in the game: the module notes): 0.08 m down and 0.12 back. Measured by the same diff, twelve views
+/// outside the hull (the tester's seven, close ones over the windshield and the roof, the door and the windshield's foot over the hood)
+/// against main's capture with the rider hidden (#561), Brutus alone in the cab: the gun's tip clears the roof from 0.04 m down (0.02
+/// left 1-15 pixels a view); the snout clears the windshield at 0.04 down and 0.10 back, at 0.06 / 0.05 and 0.10 / 0.05, not at
+/// 0.04 / 0.05, 0.06 / 0 or 0.10 / 0 (10-1221 pixels). 0.08 / 0.12 keeps 0.04 m beyond the first and about 0.07 beyond the second;
+/// nothing needed moving in from the door (`FRONT_IN` already does).
+const CAB_FIT: [(&str, Vec3); 1] = [("brutus", Vec3::new(0.0, 0.08, 0.12))];
+
 /// How a character is drawn in a hummer's seat (see the module notes), made with its model (`Body::new`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Posture {
@@ -118,23 +141,25 @@ pub(super) struct Leg {
 }
 
 /// How a model is drawn in a seat (`Loaded::seated`): its posture, its pelvis bone (`Bip01 Pelvis`: what a sitter's root is placed by
-/// and the AI aims at as its hips, `points`) and its head bone (`Bip01 Head`, where it has one: the AI's head point).
+/// and the AI aims at as its hips, `points`), its head bone (`Bip01 Head`, where it has one: the AI's head point) and its sitter's
+/// fit in the cab (`CAB_FIT`, zero for most).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Body {
     pub(super) posture: Posture,
     pelvis: usize,
     head: Option<usize>,
+    cab_fit: Vec3,
 }
 
 impl Body {
     /// How `model` is drawn in a seat (see the module notes): hidden for a type whose motion set (`set`, its name) is one of
     /// `HIDDEN_SETS`, or with no `Bip01 Pelvis`; kneeling for one with digitigrade legs (a `HorseLink`) and a crouch idle (`crouch`, its
     /// first stance's: play.rs `SlotClips::crouch_idle`), hidden with none; sat for one with both Biped legs, each leg's sole measured on
-    /// the standing idle (`idle`: the ankle's height over the idle's lowest skinned vertex, play.rs `lowest_vertex`, within `SOLE_RANGE`);
-    /// hidden for anything else.
-    pub(super) fn new(model: &Character, game: &Game, idle: Option<usize>, crouch: Option<usize>, set: Option<u32>) -> Body {
+    /// the standing idle (`idle`: the ankle's height over the idle's lowest skinned vertex, play.rs `lowest_vertex`, within `SOLE_RANGE`),
+    /// with its fit in the cab by its animation set (`anim`, `CAB_FIT`); hidden for anything else.
+    pub(super) fn new(model: &Character, game: &Game, idle: Option<usize>, crouch: Option<usize>, set: Option<u32>, anim: Option<u32>) -> Body {
         let bone = |name: &str| model.bones.iter().position(|&b| b == h(name));
-        let hidden = Body { posture: Posture::Hidden, pelvis: 0, head: None };
+        let hidden = Body { posture: Posture::Hidden, pelvis: 0, head: None, cab_fit: Vec3::ZERO };
         let Some(pelvis) = bone("Bip01 Pelvis") else { return hidden };
         let head = bone("Bip01 Head");
         let hidden = Body { pelvis, head, ..hidden };
@@ -152,7 +177,19 @@ impl Body {
             let sole = world.get(foot).map(|w| w.w_axis.y - lowest).filter(|s| (SOLE_RANGE.0..=SOLE_RANGE.1).contains(s)).unwrap_or(SOLE_FALLBACK);
             Leg { thigh, calf, foot, sole }
         };
-        Body { posture: Posture::Sit([leg(left), leg(right)]), ..hidden }
+        let cab_fit = anim.and_then(|a| CAB_FIT.iter().find(|&&(n, _)| h(n) == a)).map_or(Vec3::ZERO, |&(_, f)| f);
+        Body { posture: Posture::Sit([leg(left), leg(right)]), cab_fit, ..hidden }
+    }
+}
+
+/// Where sitter `body`'s hips go in `seat`, from the seat's own (`vehicle_ai::seat_local`), in the hummer's frame: its `CAB_FIT` in a cab
+/// seat (in toward the middle line, down, back toward the rear), nothing in the bed's.
+fn fitted(body: &Body, seat: Seat) -> Vec3 {
+    let f = body.cab_fit;
+    match seat {
+        Seat::Front => Vec3::new(-f.x, -f.y, f.z),
+        Seat::Driver => Vec3::new(f.x, -f.y, f.z),
+        Seat::BackLeft | Seat::BackRight => Vec3::ZERO,
     }
 }
 
@@ -199,11 +236,14 @@ pub(super) fn seated(p: &Player) -> bool {
 }
 
 /// A rider just boarded (play_vehicle_riders.rs `board`): its clips dropped so its first seated step starts its idle or kneel at full
-/// weight, no blend from the run it got in from (getting in is instant, #561), and nothing it was doing goes on.
+/// weight, no blend from the run it got in from (getting in is instant, #561), and nothing it was doing goes on: a friendly NPC's own
+/// motions too (play_enemies.rs `stop`: a stun or knock-down playing or due, a dodge; the review of #668 found a hit's stun played on
+/// the seated body, its pelvis pinned to the seat, a bed rider flat out through the side).
 pub(super) fn boarded(m: &mut Player) {
     m.layers.clear();
     m.action = Action::None;
     m.gait = Gait::Idle;
+    super::enemies::stop(m);
 }
 
 /// How `m` is drawn in a seat, for BF_VEHICLE_LOG's boarding line (play_vehicle_riders.rs `board`).
@@ -242,7 +282,7 @@ fn facing(seat: Seat) -> Quat {
 pub(super) fn pose(p: &mut Player, l: &Loaded, pose: &mut [(Quat, Vec3)]) {
     if let (Some(s), Posture::Sit(legs)) = (p.seated.as_mut(), l.seated.posture) {
         s.standing = Some(pose.to_vec());
-        bend(&l.model, l.seated.pelvis, &legs, over_floor(s.seat), pose);
+        bend(&l.model, l.seated.pelvis, &legs, over_floor(s.seat) + fitted(&l.seated, s.seat).y, pose);
     }
 }
 
@@ -299,7 +339,7 @@ pub(super) fn place(m: &mut Player, v: &Vehicle, seat: Seat, place: Mat4) -> Opt
         let at = place.transform_point3(vehicle_ai::kneel_local(seat, v.hull.lo, v.hull.hi, v.door_z));
         (Mat4::from_rotation_translation(turn, at + turn * Vec3::Y * (m.lift_now - GROUND)), at, turn)
     } else {
-        let hips = place.transform_point3(vehicle_ai::seat_local(seat, v.hull.lo, v.hull.hi, v.door_z).hips);
+        let hips = place.transform_point3(vehicle_ai::seat_local(seat, v.hull.lo, v.hull.hi, v.door_z).hips + fitted(&l.seated, seat));
         let r = (turn * facing(seat)).normalize();
         let pelvis = m.last_world.get(l.seated.pelvis)?.w_axis.truncate();
         (Mat4::from_rotation_translation(r, hips - r * pelvis), hips + Vec3::Y * GROUND, r)
@@ -399,16 +439,40 @@ pub(super) fn ragdoll(u: &Player) -> Option<&ragdoll::Ragdoll> {
     u.thrown_out.as_ref().and_then(|t| t.ragdoll.as_ref())
 }
 
+/// Bone `i`'s frame in the world as drawn while `u` lies limp (`lying`): its ragdoll's. What a blade's sweep, a blast and a liquid meet
+/// of it (play_damage.rs `bone_frame`: its hit parts), as the crosshair's head reads its head (`ragdoll`). None for anyone else.
+pub(super) fn lying_bone(u: &Player, i: usize) -> Option<Mat4> {
+    ragdoll(u).filter(|_| lying(u)).and_then(|r| r.bone_frame(i))
+}
+
+/// `u`, lying limp, has been set down `by` (m, world) from where it lay, out of a hummer that landed on it or of a wreck's doors
+/// (play_vehicle_wreck.rs `set_down`, #635's righting and the wreck): its ragdoll moved with it, as it is, so the move holds (its place
+/// is its ragdoll's root each frame, `tumble`: the review of #668 found its place alone moved, put back under the hull the next frame,
+/// where it would get up). Nothing for anyone else.
+pub(super) fn moved(u: &mut Player, by: Vec3) {
+    if !lying(u) {
+        return;
+    }
+    let Some(t) = u.thrown_out.as_mut() else { return };
+    match t.ragdoll.as_mut() {
+        Some(r) => r.shift(by),
+        // (thrown this frame: its ragdoll is built at the next update where the throw set it down, `Thrown::frame`)
+        None => t.frame = Mat4::from_translation(by) * t.frame,
+    }
+}
+
 /// `u` died thrown (play.rs `update_player`'s bodies' loop, `l` its model, `game` the data): it is a corpse now. Lying limp, its
-/// ragdoll goes on as the corpse's, its body a thing's (the level's blockers let a corpse through, #298); dead before its ragdoll was
-/// built (in the frame it was thrown), the corpse's is built where `throw` set it down, sat on the ground at its push, its root put
-/// there; getting up, None: the corpse's is built as any death's, from the pose drawn.
+/// ragdoll goes on as the corpse's, its body a thing's (the level's blockers let a corpse through, #298), and the thud it has made is
+/// the corpse's (`Player::thud`: the review of #668 heard a second); dead before its ragdoll was built (in the frame it was thrown),
+/// the corpse's is built where `throw` set it down, sat on the ground at its push, its root put there; getting up, None: the corpse's
+/// is built as any death's, from the pose drawn (`tumble` keeps `Player::last_world` the blend's).
 pub(super) fn corpse(u: &mut Player, l: &Loaded, game: &Game, transforms: &mut Query<&mut Transform>) -> Option<ragdoll::Ragdoll> {
     let t = u.thrown_out.take()?;
     if t.lying.is_some() {
         return None;
     }
     if let Some(r) = t.ragdoll {
+        u.thud |= t.thud;
         return Some(r.as_body(world::Body::Thing));
     }
     if u.last_world.is_empty() {
@@ -426,7 +490,8 @@ pub(super) fn corpse(u: &mut Player, l: &Loaded, game: &Game, transforms: &mut Q
 /// built the first time (from `Player::last_world` in the frame `throw` set it down in, its body the living's kind for the level's
 /// blockers, `world::Mover::body`), stepped and drawn while it lies, its place (`Player::position`) kept over where its root lies, its thud
 /// sounded once; at `DOWN_TIME` it stands up there (its clips dropped, its lying pose kept under its new place), and over `GET_UP_TIME`
-/// its joints, which its step has written again, are blended from that pose into the step's; then it is done.
+/// its joints, which its step has written again, are blended from that pose into the step's, `Player::last_world` kept the blend's (a
+/// death meanwhile builds its ragdoll from the pose drawn, `corpse`); then it is done.
 pub(super) fn tumble(u: &mut Player, l: &Loaded, game: &Game, dt: f32, transforms: &mut Query<&mut Transform>, land: &[u32]) {
     let Some(mut t) = u.thrown_out.take() else { return };
     let frame = |u: &Player| Mat4::from_rotation_translation(Quat::from_rotation_y(u.yaw), u.position + Vec3::Y * (u.height + u.lift_now));
@@ -473,19 +538,25 @@ pub(super) fn tumble(u: &mut Player, l: &Loaded, game: &Game, dt: f32, transform
                     (tr.translation, tr.rotation) = (at, q);
                 }
                 super::apply_pose(l, &lying, transforms);
+                u.last_world = l.model.world(&lying);
                 t.lying = Some(lying);
             }
         }
         Some(lying) => {
             let w = ((t.time - DOWN_TIME) / GET_UP_TIME).clamp(0.0, 1.0);
             let w = w * w * (3.0 - 2.0 * w);
-            for (e, (q0, t0)) in l.joints.iter().zip(lying) {
+            // (the pose drawn, kept as its `last_world`: what a death meanwhile builds its ragdoll from, `corpse`; the step's own
+            // standing pose popped the body upright for a frame: the review of #668)
+            let mut drawn = lying.clone();
+            for (i, (e, (q0, t0))) in l.joints.iter().zip(lying).enumerate() {
                 if let Ok(mut tr) = transforms.get_mut(*e) {
                     let q1 = if q0.dot(tr.rotation) < 0.0 { -tr.rotation } else { tr.rotation };
                     tr.rotation = q0.slerp(q1, w);
                     tr.translation = t0.lerp(tr.translation, w);
+                    drawn[i] = (tr.rotation, tr.translation);
                 }
             }
+            u.last_world = l.model.world(&drawn);
             if t.time >= DOWN_TIME + GET_UP_TIME {
                 return;
             }
@@ -576,6 +647,18 @@ mod tests {
         }
         let pitched = Mat4::from_rotation_translation(Quat::from_rotation_x(1.6), Vec3::ZERO);
         assert!(overturned(pitched), "on its nose");
+    }
+
+    /// The clips of Brutus's animation set (`brutus`: his and every Feral's, `CAB_FIT`) sit 0.08 m lower and 0.12 further back in the
+    /// cab, along the hummer (its rear +z), neither in nor out; in the bed where the seat is. Everyone else sits on the seat's own place.
+    #[test]
+    fn brutus_clips_sit_lower_and_further_back_in_the_cab() {
+        assert_eq!(CAB_FIT[0].0, "brutus");
+        let fit = Body { posture: Posture::Hidden, pelvis: 0, head: None, cab_fit: CAB_FIT[0].1 };
+        assert!(fitted(&fit, Seat::Front).abs_diff_eq(Vec3::new(0.0, -0.08, 0.12), 1e-6), "{}", fitted(&fit, Seat::Front));
+        assert_eq!((fitted(&fit, Seat::BackLeft), fitted(&fit, Seat::BackRight)), (Vec3::ZERO, Vec3::ZERO));
+        let plain = Body { cab_fit: Vec3::ZERO, ..fit };
+        assert_eq!(fitted(&plain, Seat::Front), Vec3::ZERO);
     }
 
     /// The product owner's list rides hidden by its motion sets' names: the hunter lord, the hounds and the Shadoon (the names' hashes are

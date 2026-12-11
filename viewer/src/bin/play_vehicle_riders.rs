@@ -38,8 +38,9 @@
 //!  - **They heal in their seats** (the product owner's decision, 2026-12-11): #329's heal runs for a rider, and for the AI driver at
 //!    the wheel, as on foot (play_heal.rs `frame`, called before the seat's hold in `update_player`: the low-health poll, the mode's
 //!    heal goal, the medkit's use from the squad's store), so one under half its health uses a medkit where it sits, its clip played on
-//!    the hidden body, its sound and its "healed" line heard. Only the used medkit isn't dropped (play_pickups.rs `let_go`): it would
-//!    fall inside the hull, or beside it from the driver's hidden body, and lie on where the hummer drives off.
+//!    its body (drawn sat there since #668: the use clip's arms over the seated legs; hidden before, and for the hunter lord, the hounds
+//!    and the Shadoon), its sound and its "healed" line heard. Only the used medkit isn't dropped (play_pickups.rs `let_go`): it would
+//!    fall into the hull, or beside it from the driver's hidden body, and lie on where the hummer drives off.
 //!  - **Not safe from fire** (the product owner's call: only the driver is, #649): the AI sees each one at its seat as it sees the driver
 //!    (play_vehicle_ai.rs `seat_of`, play.rs `sight_list`) and its rays to it pass the hummer; unlike the driver's, the AI's shots aimed
 //!    at a rider pass the hummer and its cargo too (an instant ray, play.rs `step_player`, and a bolt's sweeps, play_bolts.rs), so they
@@ -391,8 +392,7 @@ fn get_out(v: &Vehicle, m: &mut Player, others: &[Vec3], wrecked: bool, beside: 
             super::testtools::teleport(m, e.feet, e.yaw);
             m.cam_yaw = e.look;
             // (a spot round the hummer, #635's last resort where neither door has one: the player's leave line says it the same way)
-            format!("at {:.2} {} {} side", e.feet, if e.round { "round the hummer, on its" } else { "on the" },
-                    if e.side == super::vehicles::Side::Driver { "driver's" } else { "passenger's" })
+            format!("at {:.2} {} {}", e.feet, if e.round { "round the hummer, on its" } else { "on the" }, e.side_words())
         }
         None => {
             let yaw = m.yaw;

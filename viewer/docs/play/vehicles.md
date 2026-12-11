@@ -3359,7 +3359,8 @@ names a sit, a seat, a ride, a chair or a bench, and no overlay does), and the h
 `play_vehicle_seated.rs`, which has **no plugin and no system** (a system added to a schedule can reorder the others,
 [testtools/captures.md](../testtools/captures.md)). It is called from:
 * play.rs `spawn_unit`: `Body::new`, each model's posture (`Loaded::seated`): sat for the Biped's legs (`Bip01 L/R Thigh`, `Calf`,
-  `Foot`), kneeling for the digitigrade (a `HorseLink`) with a crouch idle, hidden for `HIDDEN_SETS` (by the motion set's name) and the rest.
+  `Foot`), kneeling for the digitigrade (a `HorseLink`) with a crouch idle, hidden for `HIDDEN_SETS` (by the motion set's name) and the rest;
+  and a sitter's fit in the cab by the animation set its clips come from (`CAB_FIT`: `brutus`, Brutus and the Ferals).
 * play.rs `step_player`: `before_step` at its start (`Player::seated` for this step; no jump, dodge, dive or move; a kneeler crouched at
   once), the gun kept down (`upper_aim` off: the calm idle's arms) and a kneeler's kneel the ready script's (`calm_crouch` off), and
   `pose` after the face (the legs bent by play_reach.rs `two_bone` onto the seat's floor, the pose before it kept for the getting out).
@@ -3372,9 +3373,15 @@ names a sit, a seat, a ride, a chair or a bench, and no overlay does), and the h
 * play_damage.rs `model_root` and play_reticle.rs `head_point`: a shot finds the part on the body as drawn (`root`).
 * play_vehicles.rs `hidden`: a rider is shown once seated (`shown`), under any camera.
 * play.rs `update_player`: one thrown out lies limp (`lying`: no step, no AI, out of `collide`, the floor, the sight list's targets,
-  `ray_body`; play_script.rs `blocks_input`), its ragdoll stepped in the bodies' loop (`tumble`) and taken on as its corpse's if it dies
-  meanwhile (`corpse`). play_ragdoll.rs gives it `floor_at_root`, `as_body` and `set_body` (the living body's kind for the level's
-  blockers while it lies).
+  `ray_body`; play_script.rs `blocks_input`, and its BF_SCRIPT_LOG reasons), its ragdoll stepped in the bodies' loop (`tumble`) and taken
+  on as its corpse's if it dies meanwhile (`corpse`); no dodge or dive asked of it there. play_ragdoll.rs gives it `floor_at_root`,
+  `as_body` and `set_body` (the living body's kind for the level's blockers while it lies), `bone_frame` and `shift`.
+* play_enemies.rs `damaged`: a hit on one in a seat or lying starts no stun or knock-down (the record and the relayed events stand);
+  `stop`, from `boarded`, drops a friendly NPC's own motions as it boards.
+* play.rs `update_weapons`: a dead rider's guns are let go once it is out of its seat (`vehicle_riders::rides`), at its door the frame after.
+* play_damage.rs `bone_frame` (`posed_parts`, `part_bodies`, `struck_bone`): a lying body's parts where its ragdoll lies (`lying_bone`).
+* play_vehicle_wreck.rs `set_down` (the wreck's `clear_the_doors`, the righting's `clear_the_landing`): a lying body set down beyond the
+  hull takes its ragdoll with it (`moved`). play_vehicle_impacts.rs `run_over` and play_vehicle_ai.rs `reacts` pass a lying body by.
 
 #### Test hooks
 
@@ -3384,13 +3391,17 @@ None of its own: Vehicles 9's (`BF_TEST_VEHICLE_ENTER`, `BF_TEST_DRIVE`, `BF_TES
 * the boarding line ends "drawn sat from its next step (#668)", "drawn kneeling from its next step (#668)" or "hidden (its model isn't
   drawn seated, #668)";
 * "t S: <who> gets out of <hummer>'s <seat> seat: the hummer rolled over: thrown out (#668); at [..] on the <side> side, limp at V m/s
-  ([..]); health H of M";
+  ([..]); health H of M". A side is its door's: on a hummer past its side (on its roof) the door faces where the other one did upright,
+  and the line says so, "on the driver's side (the hummer past its side: where its passenger's door faced upright)" (the player's leave
+  line too, and a rider's way out at a ride's end);
 * "t S: nobody boards <hummer> with the player: it lies on its side or its roof, and its riders would be thrown out (#668)";
 * a mate down after a throw "stays out of <hummer>: held, frozen, in the air, using something or thrown out of a hummer";
 * the controlled rider thrown out: the leave line's "the controlled character was put out of its seat last frame (a script took hold
   of it, it left the world, or the hummer rolled over and threw it out: #668)".
 `BF_RAGDOLL_LOG` logs a thrown body's ragdoll as it is built ("ragdoll: N bones, ... Death { velocity: .. }") and, if it dies lying, its
-frames as the corpse's.
+frames as the corpse's. `BF_ENEMY_LOG`: a hit on a friendly NPC in a seat or lying whose personality draws a reaction ends "(no reaction:
+in a hummer's seat)" or "(no reaction: lying limp, thrown out of a hummer)"; `BF_COMBAT_LOG`'s line for a mate says "held in place (lying
+limp, thrown out of a hummer)".
 
 #### Verified
 
@@ -3460,9 +3471,54 @@ the frames were looked at, the sheets named are in the developer's scratchpad (`
   `the_hidden_sets_are_the_product_owners` (play_vehicle_seated.rs) and #561's `the_riders_sit_inside_the_hull` with the side boxes,
   `FRONT_IN` and the kneel's points (play_vehicle_ai.rs).
 
+The review's round (2026-12-11, the build with main's aab4b05 merged; the same base recipe, sheets in `t668dev/`):
+* **Brutus in the cab** (`CAB_FIT`). Brutus alone in the front passenger's seat (`BF_TEST_ORDER="flint,guard@0.5;hawk,guard@0.5"`,
+  `BF_NO_HUD=1`), twelve free-camera views outside the hull from 2.2 s, 0.5 s each (the tester's seven: over the cab, high in front,
+  high outside the passenger's door, high outside the driver's, low in front, over the cab from behind, the left front quarter; then close
+  over the windshield and the roof, outside the passenger's door, at the roof's edge over it, and grazing the windshield's foot over the
+  hood), 125 frames, each view's middle three frames diffed against main's capture with the same hooks (the rider hidden there), a pixel
+  differing where a channel is off by more than 24 (the tester's method). At the seat's own place 5 to 2283 pixels differ in eleven of the
+  twelve (his snout through the windshield's foot and its pillar, the tip of the gun on his back through the roof: `sweep_sw_0.png`);
+  with the fit none in any (`sweep_sw_fit.png`), nor in any of 210 frames of five views held 3 s each (the windshield, the roof, its edge,
+  over the cab, the windshield's foot: the idle's whole cycle). The sweep behind the values (in, down, back, m): the gun's tip clears the
+  roof from 0.04 down (0.02 leaves 1 to 15 pixels a view at 0.10 and 0.15 back); the snout clears at 0.04 / 0.10, 0.06 / 0.05, 0.10 / 0.05,
+  0.10 / 0.15, not at 0.04 / 0.05 (10 to 177), 0.06 / 0 (626 to 1221) or 0.10 / 0 (46 to 123). A Feral Colonist in his place
+  (`BF_TEST_HURT="hawk,500,0.3;flint,500,0.3;brutus,500,0.3" BF_TEST_NPC="0.5,feral colonist@sdm_feral,friend,dummy,17.6,-21.8"`) came
+  through the windshield's foot by 4 to 24 pixels in eleven views unfitted, none fitted (nor over the 3 s holds); a Feral Outcast none.
+  From inside the cab (`brutus_fit_inside.png`) he sits lower and further back, his snout clear of the windshield.
+* **A friendly NPC hit in its seat** (`BF_TEST_HURT="flint,500,0.3;brutus,500,0.3" BF_TEST_NPC="0.5,shrike soldier@e34,friend,dummy,17.2,-26.5;0.5,confed marine,friend,dummy,16.5,-28.5"
+  BF_TEST_NPC_HP="1.0,1,400;1.0,2,400" BF_TEST_EFFECT="3.0,h_ece33110,20.2,-24.8" BF_ENEMY_LOG=1`, 100 frames,
+  `BF_TEST_FREECAM=2.0,15.8,21.2,-24.7,-90,-38`, `react_bed5.png`): Hawk boards the cab, the campaign Shrike and the marine the bed. The
+  Supermutant's pound in the bed reaches them through play.rs `hurt`, as a shot does, with an attacker on the record; a dummy knows no
+  enemy, so the Shrike's `default` personality draws KNOCKDOWN 1 : STUN 1. "Shrike Soldier: 3.3 damage, no enemy known:
+  EVT_DAMAGED_NO_ENEMIES -> EVT_USER2", then "(no reaction: in a hummer's seat)"; main's aab4b05 "KNOCKDOWN plays clip 24 slot 2" at 2.80
+  on its hidden body. Frames 40 to 80 show the Shrike kneeling and the marine sat through the blast. Put out of the wreck at 6.47
+  (the pound kills the hummer, 150 frames: `react_bed4`), the Shrike's next hit draws its knock-down on foot, as before. The marine's
+  personality has no EVT_USER2 entry: nothing on either build. An enemy set to fight shot the driver through the hull until the hummer
+  died (#649's rule) and never a rider, so a blast was used.
+* **A dead rider's guns** (`BF_TEST_HURT="flint,500,3.0" BF_TEST_DRIVE="4.0,0.6,0" BF_PICKUP_LOG=1`,
+  `BF_TEST_FREECAM=2.2,14.5,17.6,-24.5,-90,-3`, 150 frames, `guns.png`, `guns_zoom.png`): "flint dies and lets go of L-Shot-50 (6
+  rounds) at [22.94, 18.08, -22.94]" and the LZR-10 at [22.61, 17.72, -22.56], by her body at its door spot [22.64, 16.88, -22.79]. The
+  round's first build let them go in her seat, where they hung 1.7 m up once the hummer drove off (main lets them go there too, at
+  [19.84, 18.86, -24.44], and none is seen); frames 90 to 148, the hummer gone, show her body and the guns on the ground, nothing in the
+  air.
+* **Thrown onto the roof** (`BF_TEST_VEHICLE_ROLL="2.5,180" BF_TEST_HURT="hawk,500,3.2;flint,500,4.2" BF_SOUND_LOG=1`,
+  `BF_TEST_FREECAM=2.0,13.0,18.3,-22.6,-90,-12`, 100 frames, `roll180_die.png`, `roll180_die_zoom.png`): the throw lines say "on the
+  driver's side (the hummer past its side: where its passenger's door faced upright)"; the three landing thuds (f171dd0e) at 2.80 and
+  none more for Hawk, killed lying at 3.20; Flint, killed at 4.20 halfway up, falls from the pose drawn (frames 63 and 64 the same
+  crouch, none upright), her fall's thud at 4.60.
+* **A wreck or a righting while they lie** (`BF_TEST_VEHICLE_ROLL="2.5,90"` with `BF_TEST_VEHICLE_DAMAGE="3.0,500,10"`, 90 frames,
+  `wreck_lying.png`; with `BF_TEST_VEHICLE_RIGHT=3.2` instead, 100 frames, `right_lying.png`; from above): nobody lay where the wreck's
+  doors or the righted hull would stand ("flint stands 2.00 m from its collision: clear of it: left where it stands"), so `moved` wasn't
+  reached; they get up beside the wreck and the hummer.
+* **A heal in a seat** (the recipe above from the driver's seat, `BF_TEST_FREECAM=2.5,21.0,18.85,-22.5,90,-18`, 90 frames,
+  `heal_seat.png`): Hawk is healed 20 to 65 at 3.47; frames 48 to 61 her use clip brings the medkit to her lap over her bent legs, 64
+  back to the idle, gun down.
+
 #### Guessed, not done, found
 
-* **Guessed** (each says so in its comment): the throw's tilt (`THROWN_TILT` 80 degrees, the product owner's "past about 90" taken short
+* **Guessed** (each says so in its comment): Brutus's and the Ferals' place in the cab (`CAB_FIT`, 0.08 m down and 0.12 back: a fit by
+  the pixel diffs above, the margins about 0.04 and 0.07 m); the throw's tilt (`THROWN_TILT` 80 degrees, the product owner's "past about 90" taken short
   so a hummer at rest on its side throws every time), its push (`THROW_OUT` 1.5 m/s), the time down (`DOWN_TIME` 1.5 s; the get-up's 0.45
   s is the knock-down's before #471), how far over the box a bed rider sits (`ON_BOX` 0.1 m), where a kneeler kneels in the bed
   (`BED_KNEEL_SIDE` 0.4 m), the range an ankle's measured height is kept in (`SOLE_RANGE`). A thrown rider's ragdoll starts at its door

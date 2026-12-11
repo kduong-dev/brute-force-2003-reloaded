@@ -457,11 +457,12 @@ fn threat(hull: &HullBox, hull_at: impl Fn(Vec3) -> Vec3, feet: Vec3) -> Option<
 }
 
 /// Whether `m` gets out of a hummer's way (see the module notes): an AI character alive and in the world, not the body parked in the ride
-/// nor a rider in its seat (#561: play_vehicle_riders.rs `aboard`), not a test map dummy (an NPC not set to fight, as the grenade's dive
+/// nor a rider in its seat (#561: play_vehicle_riders.rs `aboard`) nor one lying limp, thrown out of a hummer (#668:
+/// play_vehicle_seated.rs `lying`, its ragdoll has its body), not a test map dummy (an NPC not set to fight, as the grenade's dive
 /// leaves them, play_grenade.rs) nor a frozen one, and not held by a script, a scripted walk or a test hook.
 fn reacts(m: &Player) -> bool {
     !m.dead && !m.absent && !m.controlled && !m.stand_in && !m.held && m.script_walk.is_empty() && !m.test_hold && !m.held_in_place
-        && !m.enemy.frozen && m.npc.is_none_or(|n| n.fight) && !vehicle_riders::aboard(m)
+        && !m.enemy.frozen && m.npc.is_none_or(|n| n.fight) && !vehicle_riders::aboard(m) && !super::vehicle_seated::lying(m)
 }
 
 /// Whether a body can stand with its feet at `feet` (`Arena::clear`, an AI's body: the hinters hold it).

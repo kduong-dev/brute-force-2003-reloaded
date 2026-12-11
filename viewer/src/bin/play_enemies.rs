@@ -550,6 +550,19 @@ pub fn mt_name(mt: i64) -> &'static str {
     MOTION_TYPES.get(mt as usize).copied().unwrap_or("?")
 }
 
+/// Everything of `u`'s own motions stops at once: a drive (a dodge or dive among them), the motion playing (a stun or knock-down
+/// among them) and a damage event due or waiting; the cooldowns and the record run on. For one that has just boarded a hummer's seat
+/// (#668, play_vehicle_seated.rs `boarded`): its body is drawn sat there, its pelvis on the seat, and a clip that moves or throws the
+/// body would be drawn through the hull, so nothing it was playing goes on in the seat, and `damaged` starts nothing there.
+/// **The demo's own** (the game has no riding).
+pub fn stop(u: &mut Player) {
+    u.enemy.drive = None;
+    u.enemy.motion = None;
+    u.enemy.pending = None;
+    u.enemy.queued.clear();
+    u.enemy.velocity = Vec3::ZERO;
+}
+
 /// A drive (the test hook): start motion type `mt` toward `goal` (or in place). A motion that
 /// plays once (a reaction's, a dodge) plays through and ends.
 pub fn drive(u: &mut Player, mt: i64, goal: Option<Vec2>, ready: bool) {
@@ -577,6 +590,8 @@ pub fn drive(u: &mut Player, mt: i64, goal: Option<Vec2>, ready: bool) {
 ///     +0x14) has a null attacker hasn't been read, so the demo keeps its reaction, as before;
 ///  4. REACTION_DELAY s later the brain takes the event (`step`): the entry's draw
 ///     (`take_event`); STUN or KNOCKDOWN starts then, NOOP does nothing.
+/// One in a hummer's seat, or lying limp thrown out of one (#668, a friendly NPC riding along: play_vehicle_seated.rs), keeps the
+/// record and relays the events, but nothing comes due: **the demo's own**, its seat holds the body drawn sat there.
 /// A frozen brain gets nothing (mode 6), nor does the character a player controls (#200): passing a
 /// player's control to a character (FUN_0008a720) sets its char+0x834 bit 3 (0x129430), and
 /// FUN_00129530 then switches its player controller on and its brain off (the brain's vtable +0x10,
@@ -656,6 +671,16 @@ pub fn damaged(u: &mut Player, game: &Game, amount: f32, way: Vec3, null_attacke
         }
         (EVT_USER2, user2)
     };
+    // (#668) one in a hummer's seat, or lying limp thrown out of one, starts no stun or knock-down: its seat holds it and its body is
+    // drawn sat there (a clip that throws the body would be pinned by the pelvis to the seat, through the hull), or its ragdoll has its
+    // body (play_vehicle_seated.rs). The record and the events' relays above stand, as on foot. **The demo's own**: the game has no
+    // riding, and a squad mate's dodge in a seat is never played either (play_squad_hit.rs, `held_in_place`)
+    if super::vehicle_riders::aboard(u) || super::vehicle_seated::lying(u) {
+        if log && entry.is_some() {
+            println!("  (no reaction: {})", if super::vehicle_seated::lying(u) { "lying limp, thrown out of a hummer" } else { "in a hummer's seat" });
+        }
+        return;
+    }
     let Some(entry) = entry else { return };
     let back = Vec2::new(way.x, way.z);
     let face = (back.length() > 1e-3).then(|| back.x.atan2(back.y));

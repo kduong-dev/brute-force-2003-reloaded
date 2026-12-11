@@ -738,7 +738,8 @@ pub(super) fn step(cs: &mut Cutscenes, tr: &mut Triggers, player: &mut Player, s
             if cs.log && cs.controls_off != Some(off) {
                 let why = [(in_cutscene(), "the cutscene bit"), (player.held, "held"), (player.absent, "not in the world"),
                            (super::turret_control::connected(), "on a turret"), (super::vehicles::parks(player), "in a vehicle"),
-                           (super::vehicle_riders::rides(player), "riding in a vehicle")]
+                           (super::vehicle_riders::rides(player), "riding in a vehicle"),
+                           (super::vehicle_seated::lying(player), "lying limp, thrown out of a vehicle")]
                     .iter().filter(|w| w.0).map(|w| w.1).collect::<Vec<_>>().join(", ");
                 println!("t {:.2}: the player's controls {}", cs.clock, if off { format!("off ({why})") } else { "back".to_string() });
             }

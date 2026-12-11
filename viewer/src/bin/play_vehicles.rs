@@ -346,8 +346,9 @@ impl Side {
 /// (-sin, -cos)), the camera's heading (`look`: from the spot toward the door's point on the hull, so the picture the body's camera
 /// cuts to has the hummer and its prompt in it and the camera sits on the open side, not jammed against the hull behind a body that
 /// faces away from it: **the demo's own**), the side it is on, whether it is one of the spots round the hummer (`round`, #635: the
-/// last resort where neither door has one) and how many spots were tried up to it: at each door (`tried`, the driver's first) and
-/// round the hummer (`around`), the passes that found none before it (`Exit::after_failed`) counted whole.
+/// last resort where neither door has one), how many spots were tried up to it: at each door (`tried`, the driver's first) and
+/// round the hummer (`around`), the passes that found none before it (`Exit::after_failed`) counted whole; and whether the hummer lies
+/// past its side (`flipped`: `Footprint::driver` +1, on its roof), its doors facing across the ground the other way round from upright.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Exit {
     pub feet: Vec3,
@@ -357,6 +358,7 @@ pub(super) struct Exit {
     pub round: bool,
     pub tried: [usize; 2],
     pub around: usize,
+    pub flipped: bool,
 }
 
 impl Exit {
@@ -367,6 +369,18 @@ impl Exit {
         self.tried = self.tried.map(|t| t + doors * SPOTS.len());
         self.around += rounds * ring;
         self
+    }
+
+    /// The side's words for the log ("driver's side"): a side is its door's, which on a hummer past its side faces where the other door
+    /// faced upright, so the log says so there (the test of #668: a body thrown out of a hummer on its roof, logged "on the driver's side",
+    /// lay on the side the passenger's door had faced).
+    pub(super) fn side_words(&self) -> String {
+        let other = if self.side == Side::Driver { Side::Passenger } else { Side::Driver };
+        if self.flipped {
+            format!("{} side (the hummer past its side: where its {} door faced upright)", self.side.name(), other.name())
+        } else {
+            format!("{} side", self.side.name())
+        }
     }
 }
 
@@ -937,7 +951,8 @@ impl Footprint {
             self.frame.transform_vector3(Vec3::new(self.sign(spot.side), 0.0, 0.0))
         };
         let to_door = Vec3::new(spot.door.x - spot.at.x, 0.0, spot.door.z - spot.at.y);
-        Exit { feet: Vec3::new(spot.at.x, y, spot.at.y), yaw: heading_yaw(out), look: heading_yaw(to_door), side: spot.side, round: spot.round, tried, around }
+        Exit { feet: Vec3::new(spot.at.x, y, spot.at.y), yaw: heading_yaw(out), look: heading_yaw(to_door), side: spot.side, round: spot.round, tried, around,
+               flipped: self.driver > 0.0 }
     }
 }
 
@@ -1399,7 +1414,8 @@ pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::
                 // (#561: a rider with no spot at either door comes out where the driver's body stands, beside the hummer: where it is, which
                 // isn't always where it was last parked, `feet_of`)
                 let beside = feet_of(&player, &squad, s.driver, s.parked);
-                let exit = exit.or_else(|| rider.then(|| Exit { feet: beside, yaw: player.yaw, look: player.cam_yaw, side: Side::Driver, round: false, tried: [SPOTS.len(); 2], around: 0 }));
+                let exit = exit.or_else(|| rider.then(|| Exit { feet: beside, yaw: player.yaw, look: player.cam_yaw, side: Side::Driver, round: false, tried: [SPOTS.len(); 2], around: 0,
+                                                                     flipped: false }));
                 // (#561: `End::Body` with the same character controlled as last frame and another at the wheel: a controlled rider that the
                 // seats' system put out of its seat last frame, play_vehicle_riders.rs `seat`)
                 let put_out = why == End::Body && !handed && !at_wheel;
@@ -1632,8 +1648,8 @@ fn leave(s: &mut Session, exit: Option<Exit>, player: &mut Player, why: End, put
             });
             // (a spot round the hummer, #635: neither door had one)
             let (whose, around) = if e.round { ("round the hummer, on its", format!(", {} round it", e.around)) } else { ("on the", String::new()) };
-            format!("the body comes out {whose} {} side at {:.2} facing {:.1} degrees ({} spots tried on the driver's side, {} on the passenger's{around}), from {from}{wet}",
-                    e.side.name(), e.feet, e.yaw.to_degrees(), e.tried[0], e.tried[1])
+            format!("the body comes out {whose} {} at {:.2} facing {:.1} degrees ({} spots tried on the driver's side, {} on the passenger's{around}), from {from}{wet}",
+                    e.side_words(), e.feet, e.yaw.to_degrees(), e.tried[0], e.tried[1])
         });
         println!("t {now:.2}: the player leaves {} (h_{:08x}) after {:.2} s: {how}; {spot}; health {:.1} of {:.1}, weapon {}", name_of(s.vehicle.name), s.vehicle.name,
                  now - s.since, player.health, player.max_health, player.weapon);
