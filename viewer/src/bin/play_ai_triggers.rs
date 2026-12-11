@@ -285,13 +285,21 @@ pub struct Stack {
     /// the stuck handling's GOAL_ATTACK_GUARD runs over the record on top (FUN_00042620, play_goals.rs `stuck_guard`): the
     /// record waits under it and starts again when it is over (`run`)
     guarded: bool,
+    /// the stuck handling's GOAL_ATTACK_GUARDs a push covered, the lowest first (`cover_guard`: FUN_00203830 puts its list on
+    /// top of the guard's record, 0x2040ea): for each, how many records lie under it and its time left, not counted while it
+    /// is covered (FUN_0003abe0 counts the top record's alone). When the records over one are all popped it is on top again
+    /// and runs the rest of its time (`run`, `goals::guard_resume`)
+    covered_guards: Vec<(usize, f32)>,
+    /// a push covered the guard while it ran over a record (`cover_guard`): the guard's end, what the brain's own goals took up
+    /// under it ended (`end_own`), is the brain's next step's, which has the level's points
+    guard_end: bool,
 }
 
 impl Default for Stack {
     /// An empty stack, brain+0x460 as the brain's init leaves it (LOCOMOTION_INIT).
     fn default() -> Self {
         Stack { goals: vec![], covering: false, pop_own: false, locomotion: LOCOMOTION_INIT, selected: None, request: None, stop_route: false,
-                guarded: false }
+                guarded: false, covered_guards: vec![], guard_end: false }
     }
 }
 
@@ -502,6 +510,10 @@ pub fn push(u: &mut Player, ai: &AiTrigger, by: &str, level: &Level, game: &Game
         }
         pop_to_bottom(u);
     }
+    // (the stuck handling's ATTACK_GUARD on top: the list goes over it, `cover_guard`)
+    if ai.goals.iter().any(|r| r.goal > 0) {
+        cover_guard(u, by, &label);
+    }
     // the list, from its last record to its first (0x203b5c-0x203d7e): the first ends on top
     let point = |n: u32| (n != 0).then(|| level.objects.iter().find(|o| o.name == n)).flatten().map(|o| o.transform.w_axis.truncate());
     let st = &mut u.goals.script;
@@ -535,15 +547,41 @@ pub fn push(u: &mut Player, ai: &AiTrigger, by: &str, level: &Level, game: &Game
     }
 }
 
+/// A push of `by`'s list (`label` the brain) while the stuck handling's GOAL_ATTACK_GUARD runs on top of `u`'s goal stack
+/// (FUN_00042620's push, play_goals.rs `stuck_guard`), over its scripted records or its own goals: FUN_00203830 puts the list
+/// on top of the guard's record and starts the new top at once, the guard's end called (0x2040ea), so the guard waits under
+/// the list, its time not counted, and runs the rest of it once the list's records are all popped (`run`). Before #655's
+/// third review the push's records waited for the guard's time to run out.
+fn cover_guard(u: &mut Player, by: &str, label: &str) {
+    if !goals::stuck_guarding(u) {
+        return;
+    }
+    let left = goals::guard_cover(u);
+    let now = u.sim_time;
+    let st = &mut u.goals.script;
+    st.covered_guards.push((st.goals.len(), left));
+    // (over a record, the brain's own goals ran the guard: their end is the next step's, `run`)
+    st.guard_end |= std::mem::take(&mut st.guarded);
+    if log_on() {
+        println!("t={now:.2} brain {label}: {by}'s list goes over the stuck handling's GOAL_ATTACK_GUARD ({left:.2} s left): its end (0x2040ea); \
+                  it waits under the list, its time not counted, to run the rest after it");
+    }
+}
+
 /// FUN_00039f00 (and FUN_00039980 with no record unlocked): the goal stack popped to its bottom. The
 /// scripted records go, and the brain's own goals above its base are ended at its next step (`run`: the
 /// pound's 116 among them, whose end does nothing; the attack goal is drawn again when the fight asks).
+/// The stuck handling's ATTACK_GUARD goes with them at once, running or covered by a push (`cover_guard`), so that a list
+/// the same trigger pushes after the pop doesn't cover it.
 fn pop_to_bottom(u: &mut Player) {
+    goals::guard_popped(u);
     let st = &mut u.goals.script;
     st.goals.clear();
     st.pop_own = true;
     st.covering = false;
     st.guarded = false;
+    st.covered_guards.clear();
+    st.guard_end = false;
 }
 
 /// FUN_00039980 (h_ed64ffe3's, 0x203b28): the goal stack popped from the top while it holds two records or more, each record's
@@ -552,9 +590,19 @@ fn pop_to_bottom(u: &mut Player) {
 /// to begin with. With none unlocked it ends as FUN_00039f00 does (`pop_to_bottom`: the brain's own goals above its base
 /// go too). Unlike a pop that ends a goal (`pop`), it marks no record to be started again. The goal of the record it stopped
 /// at, None when it popped to the bottom.
+///
+/// The stuck handling's ATTACK_GUARD is a record like the rest (FUN_00024540 sets no bit 8 on it): running on top, it is popped
+/// first, so a record under it its exit event unlocked is what stays, and `run` ends what the brain's own goals took up under
+/// the guard and starts the record again at the next step, as after a guard's time (the game marks it for no new start, its
+/// end called at the guard's push: the demo's); a guard a push covered (`cover_guard`) goes as the pops reach it.
 fn pop_unlocked(u: &mut Player) -> Option<i64> {
+    goals::guard_popped(u);
     let st = &mut u.goals.script;
-    while let Some(top) = st.goals.last_mut() {
+    loop {
+        while st.covered_guards.last().is_some_and(|&(below, _)| below >= st.goals.len()) {
+            st.covered_guards.pop();
+        }
+        let Some(top) = st.goals.last_mut() else { break };
         if top.unlocked {
             top.unlocked = false;
             return Some(top.rec.goal);
@@ -563,6 +611,8 @@ fn pop_unlocked(u: &mut Player) -> Option<i64> {
     }
     st.pop_own = true;
     st.covering = false;
+    st.guarded = false;
+    st.guard_end = false;
     None
 }
 
@@ -648,12 +698,44 @@ pub fn run(m: &mut Player, b: &mut brain::Brain, mut g: Option<&mut Graph>, kits
         }
         if std::mem::take(&mut m.goals.script.guarded) {
             if log {
-                println!("t={:.2} brain {label}: the stuck handling's GOAL_ATTACK_GUARD is over: the scripted goal under it starts again", m.sim_time);
+                println!("t={:.2} brain {label}: the stuck handling's GOAL_ATTACK_GUARD is over: what its own goals took up under it ends, \
+                          the scripted goal on top starts again", m.sim_time);
             }
             end_own(m, &mut b.cover, g.as_deref_mut(), label);
         }
     }
+    // (a push's list over the guard that ran over a record, `cover_guard`: the guard's end, 0x2040ea)
+    if std::mem::take(&mut m.goals.script.guard_end) {
+        if log {
+            println!("t={:.2} brain {label}: the stuck handling's GOAL_ATTACK_GUARD under the list: what its own goals took up under it ends", m.sim_time);
+        }
+        end_own(m, &mut b.cover, g.as_deref_mut(), label);
+    }
     loop {
+        // a guard a push covered (`cover_guard`), on top again once the records over it are all popped: started again (the pop's
+        // +0x88 bits 17-19, FUN_000377b0) with the time it had left (`goals::guard_resume`), its start's call for help posted
+        // again (0x31943, as at its push: `goals::stuck_guard`), over the record under it, which waits as under any guard, or
+        // over the brain's own goals
+        if let Some(&(below, left)) = m.goals.script.covered_guards.last() {
+            if m.goals.script.goals.len() <= below {
+                m.goals.script.covered_guards.pop();
+                goals::guard_resume(m, left);
+                if log {
+                    println!("t={:.2} brain {label}: the stuck handling's GOAL_ATTACK_GUARD is on top again: it starts again, {left:.2} s left", m.sim_time);
+                }
+                if let Some(t) = b.target() {
+                    alarm::call(m, t, "GOAL_ATTACK_GUARD's start again (the stuck handling's guard on top once more)", label);
+                }
+                match m.goals.script.goals.last_mut() {
+                    Some(r) => {
+                        (r.started, r.timer, r.investigate) = (false, None, None);
+                        m.goals.script.guarded = true;
+                        return None;
+                    }
+                    None => break,
+                }
+            }
+        }
         let Some(top) = m.goals.script.goals.last().cloned() else { break };
         if !top.started {
             // the goal it covers ends first (0x2040ea-0x204110): the brain's own the first time a record covers them
@@ -1471,6 +1553,73 @@ mod tests {
         goals::set_stuck_guard(&mut u, 0.0);
         assert!(run(&mut u, &mut b, Some(&mut g), &[], &default_table, Target::default(), 0.05).is_some(), "the guard over: it starts again");
         assert!(u.router.walking() && u.goals.script.goals.last().is_some_and(|r| r.started && !r.counting));
+    }
+
+    /// A push while the stuck handling's ATTACK_GUARD runs (#655's third review): FUN_00203830 puts the list on top of the guard's
+    /// record and starts its first record at once (0x2040ea), so the list runs at the brain's next step while the guard's time
+    /// waits under it, uncounted; when the list is popped the guard runs the rest of its time over the record under it, which
+    /// starts again after it. Over the brain's own goals alone it comes back the same way, the stack empty. FUN_00039980
+    /// (h_ed64ffe3's pop) pops a running guard before it tests the record under it, and a covered one as its pops reach it;
+    /// FUN_00039f00 takes a covered one with the rest.
+    #[test]
+    fn a_push_over_the_stuck_guard() {
+        let mut b = brain::Brain::bare(false);
+        let dt = 0.25;
+        // (an ATTACK with no timeout and no level points: it starts again with no route and stands)
+        let under = || Record { started: true, walk: Walk::There, ..record(goals::GOAL_ATTACK, -1.0, false, 1) };
+        let step = |u: &mut Player, b: &mut brain::Brain| run(u, b, None, &[], &default_table, Target::default(), dt);
+        let mut u = Player::new(3);
+        u.goals.script.goals.push(under());
+        goals::set_stuck_guard(&mut u, 6.0);
+        assert!(step(&mut u, &mut b).is_none(), "the guard runs over the record");
+        // (the brain's own goals count the guard's time: 2 s of it gone)
+        goals::set_stuck_guard(&mut u, 4.0);
+        cover_guard(&mut u, "test", "test");
+        u.goals.script.goals.push(record(goals::GOAL_ATTACK, 1.0, false, 1));
+        assert!(!goals::stuck_guarding(&u), "covered: no guard runs");
+        for _ in 0..4 {
+            assert!(step(&mut u, &mut b).is_some(), "the list runs at once, the guard under it");
+        }
+        assert!(u.goals.script.goals.len() == 2 && u.goals.script.goals.last().is_some_and(|r| r.started && r.left < 0.01));
+        assert!(step(&mut u, &mut b).is_none(), "its 1 s out: popped, the guard on top again");
+        assert_eq!(goals::stuck_guard_left(&u), 4.0, "with the time it had left");
+        assert!(u.goals.script.goals.len() == 1 && u.goals.script.goals.last().is_some_and(|r| !r.started), "the record waits under it");
+        assert!(step(&mut u, &mut b).is_none(), "the guard runs");
+        goals::set_stuck_guard(&mut u, 0.0);
+        assert!(step(&mut u, &mut b).is_some(), "the guard over: the record starts again");
+        assert!(u.goals.script.goals.last().is_some_and(|r| r.started));
+        // over the brain's own goals: the list runs, then the guard again, the stack empty
+        let mut u = Player::new(3);
+        goals::set_stuck_guard(&mut u, 3.0);
+        cover_guard(&mut u, "test", "test");
+        u.goals.script.goals.push(record(goals::GOAL_ATTACK, 0.5, false, 1));
+        assert!(step(&mut u, &mut b).is_some() && step(&mut u, &mut b).is_some());
+        assert!(step(&mut u, &mut b).is_none() && u.goals.script.goals.is_empty());
+        assert_eq!(goals::stuck_guard_left(&u), 3.0, "the guard back over the brain's own goals");
+        // h_ed64ffe3's pop: a running guard goes first, the unlocked record under it stays and starts again
+        let mut u = Player::new(3);
+        u.goals.script.goals.push(Record { unlocked: true, ..under() });
+        goals::set_stuck_guard(&mut u, 6.0);
+        assert!(step(&mut u, &mut b).is_none());
+        assert_eq!(pop_unlocked(&mut u), Some(goals::GOAL_ATTACK));
+        assert!(!goals::stuck_guarding(&u) && u.goals.script.goals.last().is_some_and(|r| !r.unlocked));
+        assert!(step(&mut u, &mut b).is_some(), "the record starts again");
+        // ... and a covered one as the pops reach it
+        let mut u = Player::new(3);
+        u.goals.script.goals.push(Record { unlocked: true, ..under() });
+        goals::set_stuck_guard(&mut u, 6.0);
+        cover_guard(&mut u, "test", "test");
+        u.goals.script.goals.push(record(goals::GOAL_ATTACK, 1.0, false, 1));
+        assert_eq!(pop_unlocked(&mut u), Some(goals::GOAL_ATTACK));
+        assert!(u.goals.script.goals.len() == 1 && u.goals.script.covered_guards.is_empty());
+        assert!(step(&mut u, &mut b).is_some() && !goals::stuck_guarding(&u), "no guard comes back");
+        // h_e4d873b1's pop to the bottom takes a covered one with the rest
+        let mut u = Player::new(3);
+        goals::set_stuck_guard(&mut u, 6.0);
+        cover_guard(&mut u, "test", "test");
+        u.goals.script.goals.push(record(goals::GOAL_ATTACK, 1.0, false, 1));
+        pop_to_bottom(&mut u);
+        assert!(u.goals.script.covered_guards.is_empty() && !goals::stuck_guarding(&u));
     }
 
     /// The brain's target as `think` hands it: standing at `at` (its own point the level point `point`, its hips 1 m up), the

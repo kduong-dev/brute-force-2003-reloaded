@@ -170,12 +170,21 @@ spec-655 §1-§8 has the chain with the takes' times. In short:
     next `routes::step` finds no route, which is the walk's arrival (FUN_00026d80 returning 0): `counting` set, the
     record stands. e13's IDLEs (timeout 0.01 with h_f1ab4905) end so a step later, wherever the walk stopped;
   * a detour whose search finds nothing, for a brain out of the squad whose target was seen in the last second: the
-    stuck handling's GOAL_ATTACK_GUARD for 6 s (FUN_00042620, `goals::stuck_guard`). An ai-trigger's record doesn't
-    refuse it (no +0x88 bit 14; IDLE's class has no bit 5, 655-code-answers §5.2), so `run` lets the brain's own goals
-    run the guard (it stands, turned to its target, and fires) while the record waits under it, its timeout not
-    counted; when the guard is over, what the brain's own goals took up meanwhile is ended (`end_own`) and the record
-    starts again, its route planned anew (`Stack::guarded`). A pop to the bottom (h_e4d873b1, a personality) takes the
-    guard with the rest (`goals::guard_popped`). Before #655's round 2 the record stood on with no route, never counted;
+    stuck handling's GOAL_ATTACK_GUARD for 6 s (FUN_00042620, `goals::stuck_guard`: pushed by FUN_00024540 in its mode
+    2, `push 2` at 0x42663, the goal on top ended and the guard started at once, and +0x88 bit 1 set on the guard's own
+    record, 0x42672-0x42697, so its 6 s count from the push). An ai-trigger's record doesn't refuse it (no +0x88 bit 14;
+    IDLE's class has no bit 5, 655-code-answers §5.2), so `run` lets the brain's own goals run the guard (it stands,
+    turned to its target, and fires) while the record waits under it, its timeout not counted; when the guard is over,
+    what the brain's own goals took up meanwhile is ended (`end_own`) and the record starts again, its route planned
+    anew (`Stack::guarded`; before #655's round 2 the record stood on with no route, never counted). A push while the
+    guard runs (`cover_guard`) puts its list over the guard's record and starts it at once, as FUN_00203830 does
+    (0x2040ea, the guard's end called: `end_own`); the guard's time waits under the list, uncounted, and when the list's
+    records are all popped the guard is on top again and runs the rest of it (`Stack::covered_guards`,
+    `goals::guard_resume`, its call for help posted again), over the record under it or the brain's own goals (before
+    the third review the push's records waited for the guard's time to run out). A pop to the bottom (h_e4d873b1, a
+    personality) takes the guard with the rest, running or covered (`goals::guard_popped`); h_ed64ffe3's pop
+    (FUN_00039980) pops a running guard first, as it has no +0x88 bit 8, so an unlocked record under it stays and starts
+    again, and a covered one as its pops reach it;
   * the third stuck in a row at the same own point puts the character on the route's current point (FUN_000425b0), and
     the walk goes on from there.
 * **e05's Red Hands** run as the game's: the exit test of their IDLEs is never reached (BF_BRAIN_LOG: "front 100,
@@ -234,6 +243,10 @@ spec-655 §1-§8 has the chain with the takes' times. In short:
   12.1,hawk,146.6,66.5"` (one string) puts the three back at the start before they spawn, so the two run their IDLEs
   with Tex alone in sight. `BF_ROUTE_LOG` names every hound "Fire Hound"; the brain log's lines name the brain.
   (`BF_NO_SQUAD` plays e13 as an arena: no plate fires, no hound spawns.)
+* take08's fire-team (e13; h_f2939c4e's IDLE of 0.01 s with h_f1ab4905, locomotion 3, on the Red Hand leader):
+  `BF_MAP=e13 BF_TEST_GOTO=-46.7,-142.4,-63.7,-154.4 BF_TEST_HEALTH=5000 BF_TRIGGER_LOG=1 BF_BRAIN_LOG=1
+  BF_GOAL_WATCH=0.5 BF_CAPTURE_FRAMES=450`: Tex walks west through squad plate h_10c1e3c9, which spawns the leader
+  h_0c096eb4 and the follower h_f7f51b44 (spec-656 §1).
 * A GOAL_ATTACK's chase: `BF_TEST_REACH=<brain name>,<m>` ([hide.md](hide.md)) shortens a standing militia's or
   colonist's gun so a target beyond it is chased; BF_BRAIN_LOG has "goes after it (approach 1, 0x2eb20)", the approach's
   route and "the scripted approach stops ... (approach 2)", or the 93 post and "fails". Give it a reach over the
@@ -380,6 +393,24 @@ After the hound's turn at a stand (the recipes above; `BF_MISSILE_LOG=1` added t
   Hounds are on the neutral team and never aim), e23's F1 staging 300 of 300, #428's Supermutant 225 of 225, the logs
   line for line. Unit tests: all 1213 of `cargo test --bin bf_play` pass.
 
+After the third review (a push while the stuck guard runs, the pops under it; the recipes above):
+
+* **A push over the stuck guard** (`a_push_over_the_stuck_guard`): with the guard over a record and 4 of its 6 s left,
+  a push's ATTACK of 1 s starts at the brain's next step and runs its 1 s, no guard running; when it pops the guard is
+  on top again with its 4 s and the record under it waits, to start again when the guard is over; over the brain's own
+  goals alone the guard comes back with its time, the stack empty. h_ed64ffe3's pop takes a running guard first and
+  keeps the unlocked record under it, which starts again, and takes a covered guard as its pops reach it; h_e4d873b1's
+  takes a covered one with the rest. All 1214 of `cargo test --bin bf_play` pass.
+* **take08's fire-team** (the recipe above, 30 s): Tex crosses h_10c1e3c9 at 3.20 s (take08 v3.3); the leader spawns
+  at 3.27 s (take08 v5.72) and h_f2939c4e pushes its IDLE: a route of 2 entries to h_18eea10a, 4.7 m off, at move
+  mode 3; at its route's end at 5.93 s, 1.98 m from the point, popped at 6.00 s: 2.73 s after the push, where take08's
+  GOAL_FINISHED came 3.34 s after it (spec-656 §2). The goal's timing is the game's; where the walk stops isn't (Not
+  done).
+* **The chain and e13's two hounds by Tex**: their logs line for line the same as the build before this review (no
+  guard came up in either).
+* **Unchanged against main** (aab4b05, the same four runs): sdm_e34 150 of 150 frames, e34 180 of 180, e23's F1 staging
+  300 of 300, #428's Supermutant 225 of 225, the logs line for line.
+
 ### Not done
 
 * **The view's turn**: GOAL_ATTACK's look turns the view at the type's rate (the attack check's reason 11 until it is
@@ -436,12 +467,25 @@ After the hound's turn at a stand (the recipes above; `BF_MISSILE_LOG=1` added t
   type's rate (type+0x2d0) and leaves it alone within 10 degrees of its view: not measured, and no take shows a hound
   turning at a stand. The bipeds' stands keep the demo's own turn (the feet take up the aim's residual beyond the
   spine's share), not FUN_00119fa0's follow ([not-done.md](not-done.md)).
-* **e13's IDLE walks**: the hounds walk them at the walk's pace (pace level 2 of the 4 asked, about 2 m/s), are held at
-  corners whose next leg is blocked, drift and stick short of their points, as the hound's body turn makes it circle
-  ([hide.md](hide.md)); so a walk of 3 entries or more lasts 20-46 s, planned again by the detours, where
-  655-code-answers §5.2 reads 2-4 s, and the two by Tex end 7 and 15 m from their points. The walker's and the
-  drive's, a follow-up. No take shows e13.
+* **e13's IDLE walks** (the walker's and the drive's: a follow-up ticket): the hounds walk them at the walk's pace (pace
+  level 2 of the 4 asked, about 2 m/s), are held at corners whose next leg is blocked, drift and stick short of their
+  points, as the hound's body turn makes it circle ([hide.md](hide.md)); so a walk of 3 entries or more lasts 20-46 s,
+  planned again by the detours, and the two by Tex end 7 and 15 m from their points. The game's are over in seconds:
+  655-code-answers §5.2 reads 2-4 s, and take08 (e13, todo/234-npc-squads) has one. h_f2939c4e (an IDLE of 0.01 s
+  with h_f1ab4905 at a point 4.7 m from the spawn, locomotion 3, on the Red Hand fire-team's leader) fires at clk
+  140775 (raw/take08.events.log); his squad-trigger hears his GOAL_FINISHED (signal 23) at clk 144116, 3.34 s on, the
+  walk over within 0.09 m of the point (spec-656 §2), and at clk 144842, the first row that tracks him
+  (raw/take08.rows.csv), rh_lead1 is in his own goal 2, IDLE_VARY: the game's IDLE was over within 4.07 s of the push.
+* **IDLE's arrival** stops 2 m short (the walker's arrival at 2 m: 1.98 m in take08's staging, popped 1.87 m off),
+  where take08's leader walked to within 0.09 m of its point (spec-656 §2). IDLE's update hands FUN_00026d80 a radius
+  of 2.0 too (0x27bf1-0x27c07), and h_18eea10a's own radius (h_e6564e8a) is -1, so the game's arrival is at 2 m as
+  well; what carries its walker on to the point after it wasn't traced (a question for the analyst). (After the pop the
+  staging's leader drew GOAL_RETURN_HOME from IDLE_VARY, 12.9 m back to its spawn's point, where take08's drifted 8.7 m
+  the other way in IDLE_VARY over v14-33, spec-656 §3: IDLE_VARY's draws, not the scripted goal's.)
 * **The stuck handling's ATTACK_GUARD over a record** came up in no recipe (no detour's search came back empty in e13,
-  e05, m01_a or e16): only the unit test runs it. Under it the brain's own goals run (`think`'s guard); whether the
-  game's guard over a scripted record leaves anything else of the record's running wasn't traced past 655-code-answers
-  §5.2.
+  e05, m01_a or e16), nor a push or a pop while it runs: only the unit tests run them
+  (`idle_walk_and_the_stuck_handling`, `a_push_over_the_stuck_guard`). Under it the brain's own goals run (`think`'s
+  guard); whether the game's guard over a scripted record leaves anything else of the record's running wasn't traced
+  past 655-code-answers §5.2. When FUN_00039980 pops a running guard and stops at the unlocked record under it, the
+  game marks that record for no new start (its end was called at the guard's push); the demo starts it again, as
+  after the guard's time.

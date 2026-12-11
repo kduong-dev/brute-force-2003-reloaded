@@ -1741,11 +1741,17 @@ fn pursue_walk(m: &mut Player, g: Option<&mut Graph>, foe: &Foe, leash: &Leash, 
 /// FUN_00042620(GUARD_SEEN, GUARD_TIME) from the stuck handling (play_routes.rs `stuck`, after a
 /// detour that found nothing): for a brain out of the squad (brain+0x3c4 bit 8 clear: not a
 /// follower) whose target's contact was seen now or within GUARD_SEEN s, GOAL_ATTACK_GUARD (14) is
-/// pushed at priority 2 for GUARD_TIME s (FUN_00024540) and the goal it ran is done (+0x88 bit 1):
-/// it stands and fires meanwhile (ATTACK_GUARD's update with no route, FUN_00031b40), its attack
-/// goal started again after. True when pushed (the caller drops the route with the goal). Not while
-/// GOAL_ALERT or GOAL_HIDE runs (#389, #453): the game would push it over them and mark them done, whose aftermath (the event
-/// consumed or drawn again) isn't traced; the demo re-routes their walks (the caller's `reroute`), so no guard outlives them
+/// pushed with a timeout of GUARD_TIME s by FUN_00024540 in its mode 2 (`push 2` at 0x42663: the
+/// goal on top ended and the new record started at once, a refusal popped), and the pushed guard's
+/// record gets +0x88 bit 1 (0x42672-0x42697: FUN_00024540 builds it without, so its timeout is
+/// counted from the push); the stuck clock brain+0x94c goes to -(GUARD_TIME + 5) (0x42699), which
+/// FUN_000426b0 sets back to 0 at its next step with no route walked (the route list empty or the
+/// pace level under 2: the demo's walker clock goes with the dropped route). It stands and fires meanwhile (ATTACK_GUARD's
+/// update with no route, FUN_00031b40), its attack goal started again after. True when pushed (the
+/// caller drops the route with the goal). Not while
+/// GOAL_ALERT or GOAL_HIDE runs (#389, #453): the game would push it over them, their end called (mode 2), and start them
+/// again after it, whose aftermath (the event consumed or drawn again) isn't traced; the demo re-routes their walks (the
+/// caller's `reroute`), so no guard outlives them
 /// into the fight after. Over an ai-trigger's walking record too (#655: a scripted record has no +0x88 bit 14 to refuse the
 /// push, nor IDLE's class bit 5; todo/234-npc-squads/655-code-answers.md §5.2): play_ai_triggers.rs `run` lets the guard run its
 /// time over the record and starts the record again after it.
@@ -1761,8 +1767,9 @@ pub fn stuck_guard(m: &mut Player) -> bool {
     m.goals.guard = GUARD_TIME;
     m.goals.approach = Approach::Start;
     m.goals.called = false;
-    // (the goal it ran is done, its event popped with it: a REPOSITION or PURSUE ends for good, #547; it hasn't a
-    // target while one runs, so this is the attack goal's)
+    // (the goal it ran ends: FUN_00024540's mode 2 calls its end. A REPOSITION or PURSUE set aside under the attack goal
+    // ends for good with its event here, the demo's since #547; it hasn't a target while one runs, so the goal is the
+    // attack goal)
     m.goals.end_chase();
     m.router.stop = None;
     if log_on() {
@@ -1802,10 +1809,35 @@ pub fn set_stuck_guard(m: &mut Player, s: f32) {
     m.goals.guard = s;
 }
 
-/// The stuck handling's ATTACK_GUARD taken off the goal stack with every goal over the base (FUN_00039f00's pop to the bottom,
-/// an ai-trigger's h_e4d873b1 or personality: play_ai_triggers.rs `run`, #655): no time left, nothing to start again.
+/// The time the stuck handling's ATTACK_GUARD on `m` has left (0 with none running), for the same tests.
+#[cfg(test)]
+pub fn stuck_guard_left(m: &Player) -> f32 {
+    m.goals.guard
+}
+
+/// The stuck handling's ATTACK_GUARD taken off the goal stack (FUN_00039f00's pop to the bottom, an ai-trigger's h_e4d873b1 or
+/// personality, and FUN_00039980's pop, h_ed64ffe3's, which takes it first: play_ai_triggers.rs `pop_to_bottom`,
+/// `pop_unlocked`, `run`, #655): no time left, nothing to start again.
 pub fn guard_popped(m: &mut Player) {
     m.goals.guard = 0.0;
+}
+
+/// The stuck handling's ATTACK_GUARD covered by an ai-trigger's push (FUN_00203830 puts the list on top of the guard's record,
+/// 0x2040ea: play_ai_triggers.rs `cover_guard`, #655): its time left, which waits uncounted under the list (FUN_0003abe0
+/// counts the top record's alone); no guard runs meanwhile.
+pub fn guard_cover(m: &mut Player) -> f32 {
+    std::mem::take(&mut m.goals.guard)
+}
+
+/// The stuck handling's ATTACK_GUARD on top of the goal stack again with `left` s of its time (#655): the list a push put over
+/// it (`guard_cover`) is all popped, so it is started again (the pop's +0x88 bits 17-19, FUN_000377b0) and its timeout counted
+/// on from where the push left it. As at its push (`stuck_guard`) the attack goal under it starts afresh after it; its start's
+/// call for help (0x31943) is the caller's, which has the brain (play_ai_triggers.rs `run`).
+pub fn guard_resume(m: &mut Player, left: f32) {
+    m.goals.guard = left;
+    m.goals.approach = Approach::Start;
+    m.goals.called = false;
+    m.router.stop = None;
 }
 
 /// ATTACK_GUARD's time for a frame of `dt` s (`stuck_guard`): true while it stands guard.
