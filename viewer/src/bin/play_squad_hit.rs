@@ -210,7 +210,8 @@ pub fn character_behind(by: Option<Who>) -> Option<Who> {
 /// (`Action::Dodge`); the DODGE cooldown starts with it. The controlled character, a test map NPC, an
 /// enemy and one with a brain take no part (the first has no brain on, the enemies' hits are
 /// play_enemies.rs `damaged`); nor does a member the demo's AI isn't stepping (`Player::held_in_place`: a
-/// cutscene's hold, a test hook's), whose dodge nothing would play; a hit with no attacker (a fall, a
+/// cutscene's hold, a test hook's, a hummer's seat, #561, or lying limp thrown out of one, #668), whose dodge
+/// nothing would play; a hit with no attacker (a fall, a
 /// liquid, a grenade thrown by no one: `character_behind`; a turret's bolt or ray, `Hit::attacker`) posts
 /// none of these events.
 pub fn hit(u: &mut Player, game: &Game, cause: &chatter::Cause) {
@@ -220,8 +221,11 @@ pub fn hit(u: &mut Player, game: &Game, cause: &chatter::Cause) {
     let log = std::env::var("BF_COMBAT_LOG").is_ok();
     if u.held_in_place {
         if log {
-            // (#561: held in a hummer's seat, play_vehicle_riders.rs, or by a script or a test hook: the log says which)
-            let by = if super::vehicle_riders::aboard(u) { "in a hummer's seat" } else { "a script's or a test hook's" };
+            // (#561: held in a hummer's seat, play_vehicle_riders.rs, lying limp thrown out of one, #668, play_vehicle_seated.rs, or by a
+            // script or a test hook: the log says which)
+            let by = if super::vehicle_riders::aboard(u) { "in a hummer's seat" }
+                else if super::vehicle_seated::lying(u) { "lying limp, thrown out of a hummer" }
+                else { "a script's or a test hook's" };
             println!("t={:.2} hit reaction {}: held in place ({by}): no goal runs, nothing", u.sim_time, unit_name(u));
         }
         return;

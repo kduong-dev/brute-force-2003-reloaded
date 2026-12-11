@@ -1778,6 +1778,8 @@ mod vehicle_righting;
 mod vehicle_ai;
 #[path = "play_vehicle_riders.rs"]
 mod vehicle_riders;
+#[path = "play_vehicle_seated.rs"]
+mod vehicle_seated;
 use bf_viewer::arena as world;
 
 /// The map's level (drawn at startup), if playing on one.
@@ -3163,6 +3165,9 @@ struct Loaded {
     /// its type's MOTION table resolved to its clips (#129, play_enemies.rs): an enemy's gait,
     /// reactions and the test hook's motions
     motions: enemies::Motions,
+    /// how it is drawn in a hummer's passenger's seat (#668, play_vehicle_seated.rs `Body::new`): sat (its Biped legs bent),
+    /// kneeling (the Shrikes' digitigrade legs) or hidden (the product owner's list, and a model with neither leg)
+    seated: vehicle_seated::Body,
 }
 
 /// A shot for the effects system: from the muzzle along `dir`, `dist` metres to a hit (or range).
@@ -3455,6 +3460,11 @@ struct Player {
     /// (#484: a death in the view left the corpse's arms beside its head); what is placed on the
     /// drawn body reads `first_person::drawn_world`
     last_world: Vec<Mat4>,
+    /// drawn in a hummer's passenger's seat (#668, play_vehicle_seated.rs): its seat, set at each step while it rides there, and where
+    /// the seat put its model's root
+    seated: Option<vehicle_seated::Seated>,
+    /// thrown out of a hummer that rolled over (#668, play_vehicle_seated.rs `Thrown`): limp a moment, then getting up
+    thrown_out: Option<vehicle_seated::Thrown>,
     /// its radar-contact (the character's +0x7a, `character::H_RADAR_CONTACT`): 1,
     /// RCONTACT_ALIGNMENT, for everyone (the squad's set-up, FUN_0008b300 at 0x8b3ef; every
     /// character in e34 read 1 live in #141). The crosshair turns yellow on a 2 or a 4
@@ -3858,7 +3868,7 @@ impl Player {
             height: 0.0, vy: 0.0, air_velocity: Vec3::ZERO, last_velocity: Vec3::ZERO, facial: Default::default(), sim_time: 0.0,
             move_input: Vec2::ZERO, sprint: false, walk: false, aim: false, jump_pressed: false, jump_buffer: 0.0, dodge_pressed: false,
             next_surface: false, fire: false, switch_pressed: false, twist: 0.0,
-            weapon: 0, weapon_dirty: true, holding: true, switching: None, stow: StowPlaces::default(), second: None, ammo: vec![], regen: vec![], reloading: None, grenades: vec![], medkits: 0, others: vec![], stocked: false, item: None, item_use: false, using: None, item_in_hand: false, item_used: false, item_let_go: false, use_face: false, vision_assist: false, medkit_kind: 0, use_stack: Item::Medkit, test_medkit_used: false, throw_held: false, charge: 0.0, meter_after: (0.0, 0.0), place_latch: false, throwing: None, ai_throw: false, pending_release: None, thrown: vec![], select: None, asks: vec![], replay: HashMap::new(), voice: None, voice_priority: 0, speaking: 0.0, health: 100.0, max_health: 100.0, bio: 0.0, stamina: 100.0, max_stamina: 100.0, skill: Default::default(), powers: Default::default(), dead: false, vaporised: false, vaporise: None, ragdoll: None, shoves: vec![], death_push: Vec3::ZERO, killer: None, last_world: vec![], radar_contact: 1, crouch_wanted: false, still_time: 0.0, kneel_jitter: 0.0, face_yaw: None, dodge_request: None, dodge_side: None, dive_from: None, idle_pause: 0, idle_left: 0.0, blood: vec![], thud: false, body_at: None, dead_for: 0.0, dna_done: false, prev_xz: Vec2::ZERO, sliding: 0.0, slide_amount: 0.0, slide_active: false, slide_vel: Vec3::ZERO, slide_yaw: 0.0, fall_from: 0.0, was_air: false, face: None, face_drop: 0.0, slide_on: false, slide_fx: None, pool_done: false, ai_delay: 0.0, ai_burst: false, ai_phase: 0.0, reload_pressed: false, use_held: false, reload_wanted: false, hud_list: 0.0, show_help: false, switch_sound_in: -1.0, cooldown: 0.0, aim_hold: 0.0, muzzle_off: 0.0, aim_weight: 0.0, mirror: 0.0, hand: 0.0, reach: Default::default(), aim_residual: 0.0, aim_turned: 0.0, recoil: 0.0, flash: 0.0, lift_now: 0.0,
+            weapon: 0, weapon_dirty: true, holding: true, switching: None, stow: StowPlaces::default(), second: None, ammo: vec![], regen: vec![], reloading: None, grenades: vec![], medkits: 0, others: vec![], stocked: false, item: None, item_use: false, using: None, item_in_hand: false, item_used: false, item_let_go: false, use_face: false, vision_assist: false, medkit_kind: 0, use_stack: Item::Medkit, test_medkit_used: false, throw_held: false, charge: 0.0, meter_after: (0.0, 0.0), place_latch: false, throwing: None, ai_throw: false, pending_release: None, thrown: vec![], select: None, asks: vec![], replay: HashMap::new(), voice: None, voice_priority: 0, speaking: 0.0, health: 100.0, max_health: 100.0, bio: 0.0, stamina: 100.0, max_stamina: 100.0, skill: Default::default(), powers: Default::default(), dead: false, vaporised: false, vaporise: None, ragdoll: None, shoves: vec![], death_push: Vec3::ZERO, killer: None, last_world: vec![], seated: None, thrown_out: None, radar_contact: 1, crouch_wanted: false, still_time: 0.0, kneel_jitter: 0.0, face_yaw: None, dodge_request: None, dodge_side: None, dive_from: None, idle_pause: 0, idle_left: 0.0, blood: vec![], thud: false, body_at: None, dead_for: 0.0, dna_done: false, prev_xz: Vec2::ZERO, sliding: 0.0, slide_amount: 0.0, slide_active: false, slide_vel: Vec3::ZERO, slide_yaw: 0.0, fall_from: 0.0, was_air: false, face: None, face_drop: 0.0, slide_on: false, slide_fx: None, pool_done: false, ai_delay: 0.0, ai_burst: false, ai_phase: 0.0, reload_pressed: false, use_held: false, reload_wanted: false, hud_list: 0.0, show_help: false, switch_sound_in: -1.0, cooldown: 0.0, aim_hold: 0.0, muzzle_off: 0.0, aim_weight: 0.0, mirror: 0.0, hand: 0.0, reach: Default::default(), aim_residual: 0.0, aim_turned: 0.0, recoil: 0.0, flash: 0.0, lift_now: 0.0,
             spin: 0.0, spin_angle: 0.0, shots: vec![], launches: vec![], pending_hits: vec![], shots_fired: 0, fire_state: Default::default(),
             surface: usize::MAX, foot_prev: [1.0; 2], sound_queue: vec![], rng: 0x1234_5678, step_mute: 0.0,
             cam_yaw: 0.0, cam_pitch: 0.0, rig: Default::default(), head_height: 2.0,
@@ -4401,12 +4411,15 @@ fn sight_list<'a>(units: impl Iterator<Item = &'a Player>) -> Vec<Seen> {
             hips: seat.map_or_else(|| missile::root_point(u), |s| s.hips),
             head: seat.map_or_else(|| brain::ray_point(u), |s| s.head),
             feet: seat.map_or_else(|| u.position + Vec3::Y * (GROUND + u.height), |s| s.feet),
-            solid: !u.dead && !u.absent && seat.is_none(),
+            // (nor one lying limp, thrown out of a hummer, #668: play_vehicle_seated.rs `lying`, a moment before it gets up)
+            solid: !u.dead && !u.absent && seat.is_none() && !vehicle_seated::lying(u),
             quick: brain::quick(u),
             raising: u.fire_state.raising(),
             // (the player's body parked in a hummer, #554, is hidden and no target where it stands; the driver in his seat is one,
-            // #558: play_vehicles.rs, play_vehicle_ai.rs; and each rider in its seat, #561, none before the AI has its seat)
-            target: !u.dead && !u.test_hold && !u.absent && u.npc.is_none_or(|n| n.fight) && (seat.is_some() || !vehicle_riders::aboard(u)),
+            // #558: play_vehicles.rs, play_vehicle_ai.rs; and each rider in its seat, #561, none before the AI has its seat; nor one
+            // lying limp, thrown out of a hummer, #668)
+            target: !u.dead && !u.test_hold && !u.absent && u.npc.is_none_or(|n| n.fight) && (seat.is_some() || !vehicle_riders::aboard(u))
+                && !vehicle_seated::lying(u),
             alive: !u.dead && !u.absent,
             visibility: skills::visibility(u),
             stealth: brain::stealth(u),
@@ -5870,8 +5883,11 @@ fn spawn_unit(commands: &mut Commands, p: &mut Player, game: &mut Game, assets: 
     let set = ty.as_ref().and_then(|t| game.motion_sets.get(&t.motion_set));
     let (ready_pc, ready_npc) = set.map_or((READY_FALLBACK, READY_FALLBACK), |s| (s.pc_ready, s.npc_ready));
     info!("{}: sight {} m, field of view {} deg; ready times pc {ready_pc:?}, npc {ready_npc:?}", p.name, p.sensor.vision, p.sensor.fov);
+    // how it is drawn in a hummer's passenger's seat (#668, play_vehicle_seated.rs): by its motion set's name, its legs and (where it
+    // sits in the cab) the animation set its clips come from
+    let seated = vehicle_seated::Body::new(&model, game, clips.loco.idle, clips.slots[0].crouch_idle, set.map(|s| s.name), set.map(|s| s.anim_set));
     p.loaded = Some(Loaded { index, kind: p.kind, flesh, root, joints, model, clips, aim_chain, arm_chain, mirror_arm, holsters, reach, feet, lift, weapon_dropped: false, crouch_lift, foot_rest, foot_range, footstep_type, jump_sound,
-                                  ready_pc, ready_npc, weapons, switch_clips, reload_clips, use_clips, face_clips, throw_clips, place_clips, alert_clips, throw_hand, skill_clips, pose_clips, eat_clips, special_clips, blade_clips, motions });
+                                  ready_pc, ready_npc, weapons, switch_clips, reload_clips, use_clips, face_clips, throw_clips, place_clips, alert_clips, throw_hand, skill_clips, pose_clips, eat_clips, special_clips, blade_clips, motions, seated });
     // (Kingman starts with the gun in hand in its own side's hand, and his arms exchanged for a
     // left-side one, with no reach and no ramp: #410)
     if let Some(l) = p.loaded.take() {
@@ -6383,8 +6399,12 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     heal::off_update(&mut player, dt);
     // take the loaded character out so the step can borrow it and mutate the player freely (one
     // out of the world yet, `Player::absent`, steps too: its step runs the game's clock, and no
-    // input reaches it, play_script.rs `blocks_input`)
-    if !player.dead {
+    // input reaches it, play_script.rs `blocks_input`). One lying limp, thrown out of a hummer that
+    // rolled over (#668, play_vehicle_seated.rs), doesn't: its ragdoll has the body (the bodies'
+    // loop below), and its clock runs on
+    if vehicle_seated::lying(&player) {
+        player.sim_time += dt;
+    } else if !player.dead {
         if let Some(l) = player.loaded.take() {
             // (#337) a script's 105 walk: the route walk the AI update gives a brain in mode 7, its move set
             // before the step (`read_input` zeroed the controls: play_script.rs `held_step`)
@@ -6439,7 +6459,7 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         // the world goes on from where it stood; a body in the world is only posed where it is, at dt 0, so one placed or
         // moved meanwhile shows in its pose (play_editor_freeze.rs)
         if frozen {
-            if !m.dead && !m.absent {
+            if !m.dead && !m.absent && !vehicle_seated::lying(m) {
                 if let Some(l) = m.loaded.take() {
                     step_player(m, &l, &game.0, kits, dt, &mut transforms);
                     m.loaded = Some(l);
@@ -6467,6 +6487,14 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         // one out of the world yet, waiting for its spawn-trigger (#222): no AI and no step, its
         // clock kept with the game's (control may pass to it once it's come)
         if m.absent {
+            m.sim_time += dt;
+            continue;
+        }
+        // (#668) lying limp, thrown out of a hummer that rolled over (play_vehicle_seated.rs): no AI and no step, its ragdoll has the
+        // body (the bodies' loop below), its clock kept with the game's; held in place, so no dodge or dive is asked of it meanwhile
+        // (play_squad_hit.rs `hit`, play_vehicle_ai.rs `reacts`: the review of #668)
+        if vehicle_seated::lying(m) {
+            (m.held_in_place, m.dodge_request) = (true, None);
             m.sim_time += dt;
             continue;
         }
@@ -6840,6 +6868,11 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         let frame = Mat4::from_rotation_translation(Quat::from_rotation_y(u.yaw), u.position + Vec3::Y * (u.height + u.lift_now));
         let floor = u.position.y + GROUND;
         if u.dead {
+            // (one that died thrown out of a hummer, #668, lying limp: its ragdoll goes on as the corpse's, or is built where it was thrown
+            // down, play_vehicle_seated.rs `corpse`)
+            if u.ragdoll.is_none() && !u.vaporised {
+                u.ragdoll = vehicle_seated::corpse(u, &l, &game.0, &mut transforms);
+            }
             // (a vaporised body is never built: `Player::vaporised`; nor one still in a hummer's seat, #561: it is set down at a door in the
             // ride's schedule, play_vehicle_riders.rs, and built there the next frame)
             if u.ragdoll.is_none() && !u.vaporised && !u.last_world.is_empty() && !vehicle_riders::rides(u) {
@@ -6875,14 +6908,18 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
                 apply_pose(&l, &r.local_pose(), &mut transforms);
                 body_thud(r, &mut u.thud, &mut u.body_at, &surface_land, &mut u.sound_queue, &mut u.rng);
             }
+        } else {
+            // (#668) a rider thrown out of a hummer that rolled over, alive: limp, then getting up (play_vehicle_seated.rs `tumble`)
+            vehicle_seated::tumble(u, &l, &game.0, dt, &mut transforms, &surface_land);
         }
         u.loaded = Some(l);
     }
     // (a rider in a hummer's seat, #561, is left out of the bodies that meet, stand on a floor and are placed here: its seat holds it,
-    // play_vehicle_riders.rs `seat`, the controlled character too after a hand-over to a rider)
-    let player_first = !player.dead && !vehicle_riders::rides(&player);
+    // play_vehicle_riders.rs `seat`, the controlled character too after a hand-over to a rider; and so is one lying limp, thrown out of
+    // a hummer, #668: its ragdoll has it, play_vehicle_seated.rs `lying`)
+    let player_first = !player.dead && !vehicle_riders::rides(&player) && !vehicle_seated::lying(&player);
     let mut units: Vec<&mut Player> = std::iter::once(&mut *player).chain(squad.0.iter_mut())
-        .filter(|u| !u.dead && !vehicle_riders::rides(u)).collect();
+        .filter(|u| !u.dead && !vehicle_riders::rides(u) && !vehicle_seated::lying(u)).collect();
     collide(&mut units, player_first);
     // on the map: stand on the floor under the feet (terrain, or an object's floor within a
     // step; the game's collision surfaces, floors up to 65 degrees), fall off ledges, slide down
@@ -7675,8 +7712,13 @@ fn take_hit(u: &mut Player, game: &Game, amount: f32, cause: chatter::Cause, pus
 }
 
 /// Distance along a ray to a standing character (an upright cylinder of BODY_RADIUS from the
-/// ground to BODY_HEIGHT), if hit within `max`.
+/// ground to BODY_HEIGHT), if hit within `max`. None for one lying limp, thrown out of a hummer
+/// that rolled over (#668, play_vehicle_seated.rs `lying`): it isn't standing there, and the
+/// demo's own rule, a moment before it gets up, is that a shot passes it.
 fn ray_body(origin: Vec3, dir: Vec3, u: &Player, max: f32) -> Option<f32> {
+    if vehicle_seated::lying(u) {
+        return None;
+    }
     ray_cylinder(origin, dir, u.position + Vec3::Y * (GROUND + u.height), max)
 }
 
@@ -7890,6 +7932,9 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     if p.brain.is_some() {
         idle_pick::tick(p, dt);
     }
+    // (a rider drawn in a hummer's seat, #668, play_vehicle_seated.rs: its seat for this step, nothing that moves it, a kneeler
+    // crouched at once)
+    vehicle_seated::before_step(p, l);
     // (the heading the step starts from, for BF_HEADING_LOG)
     let yaw_was = p.yaw;
     // a special use under way (#145, play_special_use.rs): its frame, and while it runs the input is
@@ -8380,7 +8425,8 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     // (and while a skill holds the gun raised: FUN_00123ea0 every frame of Flint's targeting, and
     // the ready timer's 4 s after the off, `skills::gun_raised`; the camera comes in with it,
     // play_camera.rs)
-    let upper_aim = p.aim || (p.aim_hold > 0.0 && armed) || (armed && skills::gun_raised(p)) || (armed && p.fp_ready);
+    // (never for a rider drawn in a hummer's seat, #668: the calm idle's arms, the gun down, play_vehicle_seated.rs `seated`)
+    let upper_aim = !vehicle_seated::seated(p) && (p.aim || (p.aim_hold > 0.0 && armed) || (armed && skills::gun_raised(p)) || (armed && p.fp_ready));
     // (the first-person view's body, #465, keeps to the aim as it moves, unless a cutscene holds or walks it)
     let fp_moves = p.fp_body.is_some() && !p.held && p.script_walk.is_empty();
     let mut twist_goal = 0.0;
@@ -8561,7 +8607,8 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     // (a level enemy crouched with its gun down, GOAL_IDLE_VARY's PAUSE_CROUCH, plays the crouch MOTION's own script: the ready-script
     // `rp_crouch_idle` plays only while the ready timer char+0x7dc runs, whose raising `upper_aim` is here, FUN_0011a440; #620. Not a
     // follower: the Confed marines' squad kneel stays main's `rp_crouch_idle` until there is footage of the game's, `idle_pick::calm_crouch`)
-    let calm_crouch = !upper_aim && idle_pick::calm_crouch(p);
+    // (a rider kneeling in a hummer's seat, #668, plays the ready script's kneel whoever it is: the product owner's `Sc_w1_rp_crouch_idle`)
+    let calm_crouch = !upper_aim && !vehicle_seated::seated(p) && idle_pick::calm_crouch(p);
     let (action_clip, once) = match p.action {
         Action::None => (if sliding { slide_clip } else { None }, false),
         Action::Dodge { left } => (if left { c.loco.dodge_left } else { c.loco.dodge_right }, true),
@@ -8903,6 +8950,9 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     // body's layers, overlays and aim (play_faces.rs, #255): the game's body clips never move
     // them ----
     faces::step(p, l, game, dt, &mut pose);
+    // ---- a rider drawn in a hummer's seat (#668, play_vehicle_seated.rs): its legs bent onto the seat's floor, over everything above.
+    // Its root is placed by its seat after the drive (play_vehicle_riders.rs `seat`), over the one written below ----
+    vehicle_seated::pose(p, l, &mut pose);
 
     // ---- move: root motion on the ground, ballistic in the air ----
     let facing = Quat::from_rotation_y(p.yaw);
@@ -9777,7 +9827,10 @@ fn update_weapons(
         // release_weapon's dead path (FUN_00117660 at 0x118a64) leaves the dead's rounds in the
         // gun (#17, play_weapon_pickups.rs). FUN_0014dfd0 starts its vanish timer: 20 s outside a
         // mission, 300 s in one for a squad member's (#278, `weapon_pickups::death_vanish`)
-        if p.dead && !l.weapon_dropped {
+        // (not yet from one dead in a hummer's seat, #668: the ride's schedule sets its body down at a door after this system,
+        // play_vehicle_riders.rs `seat`, and its guns go from its hands there in the next frame, with the body; dropped in the seat
+        // they lay in the bed and hung in the air once the hummer drove off. The demo's own: the game has no riding)
+        if p.dead && !l.weapon_dropped && !vehicle_riders::rides(p) {
             l.weapon_dropped = true;
             for (i, w) in l.weapons.iter().enumerate() {
                 if visibility.get(w.entity).is_ok_and(|v| *v == Visibility::Hidden) {
