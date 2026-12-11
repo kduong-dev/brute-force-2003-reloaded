@@ -1621,12 +1621,13 @@ pub(super) fn drive(mut driving: ResMut<Driving>, ctl: Res<VehicleControl>, time
 }
 
 /// Which of the driver's controls are held this frame (`controls`; `Blocks::held`). A held control pushes nothing, and a hummer
-/// pushed by nothing is left to its handbrake: it rolls to a stop and holds.
+/// pushed by nothing coasts to a stop (`COAST`) and then holds, as when the player lets go.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Held {
     /// none: the pad, the keys and BF_TEST_DRIVE
     None,
-    /// the player's own, the pad and the keys, not the hook (the test tools' free camera, the map editor's flight)
+    /// the player's own, the pad and the keys (BF_TEST_LSTICK and BF_TEST_RT with them: they push through the pad, `Pad::drive`),
+    /// not BF_TEST_DRIVE (the test tools' free camera, the map editor's flight)
     Player,
     /// all of them, the hook too (a cutscene, the Squad Command menu)
     All,
@@ -1635,10 +1636,12 @@ pub(super) enum Held {
 /// What holds the driver's controls (`Held`), as the player's on foot are held (play.rs `read_input`'s cutscene test,
 /// play_testtools.rs `gate_input`, the first-person view's `blocked` in play.rs): a cutscene has the world and the Squad Command
 /// menu's cursor has the controls (its own), so nothing reaches the hummer; the test tools' free camera (`Tools::freecam`) or the map
-/// editor's flight between its modes (`Editor::flying`) has the keys and the stick (#680: W / A / S / D and the stick flew the free
-/// camera and drove the hummer at once), so the pad and the keys don't, but BF_TEST_DRIVE does, as the test hooks that act as input
-/// drive the character on foot under the free camera (`gate_input`; the recipes that drive the hummer seen from a free camera's top
-/// view). The demo's own: the game has no vehicle to drive, nor these tools.
+/// editor's flight between its modes (`Editor::flying`) has the keys (#680: W / A / S / D flew the free camera and drove the hummer at
+/// once, and the pad's stick drove it, though it doesn't fly the camera), so the pad and the keys don't reach the hummer, but
+/// BF_TEST_DRIVE does, as the test hooks that act as input drive the character on foot under the free camera (`gate_input`; the
+/// recipes that drive the hummer seen from a free camera's top view). The ride's buttons follow the same test (play_vehicles.rs
+/// `control`, `Blocks::flying`): Space (A, VB 36, getting out) and Q (Y, VB 10, the righting) are the free camera's up and down.
+/// The demo's own: the game has no vehicle to drive, nor these tools.
 #[derive(bevy::ecs::system::SystemParam)]
 pub(super) struct Blocks<'w> {
     menu: Res<'w, super::squad_menu::SquadMenu>,
@@ -1647,11 +1650,16 @@ pub(super) struct Blocks<'w> {
 }
 
 impl Blocks<'_> {
+    /// Whether the test tools' free camera or the map editor's flight has the keys this frame (`Held::Player`; see `Blocks`).
+    pub(super) fn flying(&self) -> bool {
+        self.tools.freecam.is_some() || self.editor.flying()
+    }
+
     /// Which of the driver's controls are held this frame (see `Blocks`).
     fn held(&self) -> Held {
         if script::in_cutscene() || self.menu.up() {
             Held::All
-        } else if self.tools.freecam.is_some() || self.editor.flying() {
+        } else if self.flying() {
             Held::Player
         } else {
             Held::None

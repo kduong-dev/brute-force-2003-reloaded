@@ -1295,16 +1295,24 @@ fn feet_of(player: &Player, squad: &Squad, who: Who, or: Vec3) -> Vec3 {
 pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::Triggers>>, mut player: ResMut<Player>, mut squad: ResMut<Squad>,
            cutscenes: Res<script::Cutscenes>, mut usables: Option<ResMut<super::usables::Usables>>, mut vis: Query<&mut Visibility>,
            mut noted: Local<Option<(u32, bool)>>, mut panel: ResMut<UsePanel>, mut righting: ResMut<super::vehicle_righting::Righting>,
-           mut transforms: Query<&mut Transform>, mut last: Local<Option<Who>>) {
+           mut transforms: Query<&mut Transform>, mut last: Local<Option<Who>>, blocks: super::driving::Blocks) {
     let now = player.sim_time;
     // (#561: whether the controlled character is another than at the last frame's pass: a hand-over, play.rs `squad_control`, earlier in the frame)
     let was = last.replace(player.who());
     let handed = was.is_some_and(|w| w != player.who());
     let body = player.loaded.as_ref().map(|l| l.root);
     let cutscene = script::in_cutscene();
-    let a_down = tr.as_ref().is_some_and(|t| t.button(VB_A));
+    // (the buttons are the player's: under the test tools' free camera or the map editor's flight their keys are the camera's, Space up
+    // and Q down, so A and Y count for nothing, as the driving's pad and keys, #680, `driving::Blocks`; the hooks still press)
+    let flying = blocks.flying();
+    let a_held = tr.as_ref().is_some_and(|t| t.button(VB_A));
+    let a_down = !flying && a_held;
+    let riding = ctl.session.is_some();
     let hooks = ctl.hooks.get_or_insert_with(Hooks::from_env);
     let (log, walled) = (hooks.log, hooks.walled);
+    if flying && a_held && riding && log {
+        println!("t {now:.2}: A under the free camera or the editor's flight: nothing (its key is the camera's)");
+    }
     // the hooks that are due, each once
     let enter_due = hooks.enters.get(hooks.entered).filter(|e| now >= e.0 - HOOK_SLACK).map(|e| e.1);
     hooks.entered += enter_due.is_some() as usize;
@@ -1472,7 +1480,7 @@ pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::
     // driver's seat; on foot Y is the body's own, and a character riding in another seat, #561's, rights nothing), or BF_TEST_VEHICLE_RIGHT's
     // press; what it asks is play_driving.rs `drive`'s to do, after this, which offers it at the wheel alone too
     let at_wheel = ctl.session.as_ref().is_some_and(|s| !s.ending) && parks(&player);
-    let y_down = at_wheel && tr.as_ref().is_some_and(|t| t.button(super::vehicle_righting::VB_Y));
+    let y_down = at_wheel && !flying && tr.as_ref().is_some_and(|t| t.button(super::vehicle_righting::VB_Y));
     righting.press(now, y_down, cutscene, log);
     // the take-overs asked for: the prompt's hold, then the hook's
     let rides: Vec<u32> = usables.as_mut().map(|u| u.take_rides()).unwrap_or_default();
