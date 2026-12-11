@@ -323,8 +323,15 @@ pub fn pace_near(m: &mut Player, g: &Graph) {
 /// stands): FUN_00058590 by the distance across to it, as FUN_0004d840 takes it to a route's end
 /// (`pace_near`).
 pub fn pace_to(m: &mut Player, end: Vec3) {
-    let (walk, run) = pace_distances(m);
     let off = m.position.xz().distance(end.xz());
+    pace_left(m, off);
+}
+
+/// `pace_to` by the way left, `off` m, instead of the straight distance to its end: a squad mate's
+/// way round a hummer's hull to its door (#678, play_vehicle_boarding.rs), which is longer than the
+/// line through the hull.
+pub fn pace_left(m: &mut Player, off: f32) {
+    let (walk, run) = pace_distances(m);
     let was = (m.router.asked, m.router.cap);
     if let Some(why) = end_pace(&mut m.router, off, walk, run) {
         log_pace(m, why, was, off);

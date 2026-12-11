@@ -506,7 +506,8 @@ pub(super) fn seat(ctl: Res<VehicleControl>, driving: Res<super::driving::Drivin
     let ride = ctl.riding();
     if ride.is_some() || super::vehicle_boarding::any() {
         let speed = ride.and_then(|v| driving.speed_of(v.object as u32)).unwrap_or(0.0);
-        super::vehicle_boarding::frame(ride, speed, ctl.parked(), &mut player, &mut squad, &mut bodies, log);
+        let righted = ride.is_some_and(|v| driving.flipping(v.object as u32));
+        super::vehicle_boarding::frame(ride, speed, righted, ctl.parked(), &mut player, &mut squad, &mut bodies, log);
     }
     let list = riders();
     let now = player.sim_time;
