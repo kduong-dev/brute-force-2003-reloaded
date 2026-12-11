@@ -799,11 +799,13 @@ impl Ragdoll {
     }
 
     /// The floor under `p` (world height): the level's, else the flat fallback; on a map that ends at
-    /// the map editor's ground the void's far down where nothing is under it (#674,
-    /// play_editor_edge.rs `void_under`: a body thrown over the edge, or dead in the fall there, made
-    /// its thud in the air at the floor it died over).
+    /// the map editor's ground, or whose ground has a hole cut in it (#692), the void's far down where
+    /// nothing is under it in the void (past the edge, over a hole, or deep under the ground: #674,
+    /// play_editor_edge.rs `void_below`; a body thrown over the edge, or dead in the fall there, made its
+    /// thud in the air at the floor it died over).
     fn floor_under(&self, p: Vec3) -> f32 {
-        world::arena().and_then(|a| a.floor_below(p.x, p.z, p.y + 0.5, self.body).map(|f| f.0).or_else(|| super::editor_edge::void_under(&a)))
+        let top = p.y + 0.5;
+        world::arena().and_then(|a| a.floor_below(p.x, p.z, top, self.body).map(|f| f.0).or_else(|| super::editor_edge::void_below(&a, p.x, p.z, top)))
             .unwrap_or(self.floor)
     }
 

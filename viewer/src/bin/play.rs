@@ -2285,12 +2285,14 @@ fn test_goto() -> Option<Vec<f32>> {
 }
 
 /// The floor's height at (x, z) no higher than `top` for `body`: the map's terrain or an object's
-/// floor, else the flat test floor; past the edge of a map that ends at its ground (#674, a map the
-/// editor's CREATE LEVEL made) none but the void's far down, so what goes over it falls
-/// (play_editor_edge.rs VOID_FLOOR). A blocker's top is a character's floor alone: a grenade, a
-/// pickup, a casing or a decal comes down on what's under it (`world::Body`, #298).
+/// floor, else the flat test floor; on a map with the void in it, one that ends at its ground (#674, a
+/// map the editor's CREATE LEVEL made) or whose editor's ground has a hole cut in it (#692), the void's
+/// far down where nothing is under `top` in the void (past the edge, over a hole, or deep under the
+/// ground where what fell through a hole drifted), so what goes over the edge or into a hole falls
+/// (play_editor_edge.rs VOID_FLOOR, `void_below`). A blocker's top is a character's floor alone: a
+/// grenade, a pickup, a casing or a decal comes down on what's under it (`world::Body`, #298).
 fn floor_y(x: f32, z: f32, top: f32, body: world::Body) -> f32 {
-    world::arena().and_then(|a| a.floor_below(x, z, top, body).map(|f| f.0).or_else(|| editor_edge::void_at(&a, x, z))).unwrap_or(GROUND)
+    world::arena().and_then(|a| a.floor_below(x, z, top, body).map(|f| f.0).or_else(|| editor_edge::void_below(&a, x, z, top))).unwrap_or(GROUND)
 }
 
 /// The height a character put at (x, z) stands at, its floor looked for from `top` (`floor_y`). On
@@ -7003,12 +7005,15 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             let steered = !(player_first && i == 0) && !air && !u.slide_active;
             let probe = steered && u.slide_amount <= 0.0 && !here.is_some_and(|f| world::Arena::slides(f.2));
             let moved = Vec2::new(u.position.x, u.position.z) - u.prev_xz;
-            let off = steered && here.is_none();
+            // (#692) one standing where a hole was cut in the map editor's ground, with no floor where it stood, falls through
+            // it: none of the holds below keeps it over nothing (play_editor_edge.rs `falls_through`)
+            let through = steered && here.is_none() && editor_edge::falls_through(&a, u);
+            let off = steered && here.is_none() && !through;
             // nor into a liquid that burns it (#1, play_liquids.rs `steps_into_burning`: the
             // game's routes have no world point in one), unless it's in one already
-            let burns = steered && moved.length() > 1e-4 && moved.length() < 1.0
+            let burns = steered && !through && moved.length() > 1e-4 && moved.length() < 1.0
                 && liquids::steps_into_burning(&a, u.prev_xz, feet, Vec2::new(u.position.x, u.position.z));
-            let drop = !off && !burns && probe && moved.length() > 1e-4 && moved.length() < 1.0 && ledge_ahead(&a, u.prev_xz, moved.normalize(), feet);
+            let drop = !off && !through && !burns && probe && moved.length() > 1e-4 && moved.length() < 1.0 && ledge_ahead(&a, u.prev_xz, moved.normalize(), feet);
             // (#674) one found standing past the edge of a map that ends at its ground, beyond the ledge grace where it stood
             // too (a squad put in formation before a map file's ground came), is put on the ground inside it: the hold below
             // would keep it standing on nothing (play_editor_edge.rs `put_on_ground`)

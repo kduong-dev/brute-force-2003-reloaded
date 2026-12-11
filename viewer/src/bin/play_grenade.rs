@@ -829,9 +829,13 @@ fn fly_grenades(
                                                         by: (g.thrower < OTHER).then_some(Who::Squad(g.thrower)) });
             // the Energy's damage comes with its bolts (play_energy.rs)
             if super::energy::releases_bolts(kit) {
-                // (from where it went off past the edge of a map that ends at its ground, as its blast: `blast`, #674)
-                let past = world::arena().is_some_and(|a| a.past_edge(at.x, at.z));
-                let floor = if past { at.y } else { floor_y(at.x, at.z, at.y + 0.5, world::Body::Thing) };
+                // (from where it went off with nothing under it on a map with the void in it, past the edge
+                // of a map that ends at its ground, over a hole in the editor's ground or under that ground,
+                // as its blast: `blast`, #674, #692)
+                let floor = match world::arena().filter(|a| a.has_void()) {
+                    Some(a) => a.floor_below(at.x, at.z, at.y + 0.5, world::Body::Thing).map_or(at.y, |f| f.0),
+                    None => floor_y(at.x, at.z, at.y + 0.5, world::Body::Thing),
+                };
                 bolts.0.push((g.kind, Vec3::new(at.x, floor, at.z), g.thrower));
                 continue;
             }
@@ -1135,9 +1139,10 @@ fn blast(commands: &mut Commands, game: &mut Game, ale: Option<&mut bf_viewer::a
          materials: &mut Assets<StandardMaterial>, kit: &GrenadeKit, at: Vec3, p: &mut Player, delayed: &mut DelayedBlastParts) -> f32 {
     // (where it is, when a level has no floor under it: a grenade over a rock's face too steep to
     // be a floor found none, and its blast went to the flat floor's height, -1.05 m: a Roller on
-    // e34's rock, #79. So too past the edge of a map that ends at its ground, #674: one that rolled
-    // off it goes off in the air there, not on the void's floor far down)
-    let floor = match world::arena().filter(|a| !a.is_flat() || a.past_edge(at.x, at.z)) {
+    // e34's rock, #79. So too on a map with the void in it, past the edge of a map that ends at its
+    // ground, #674, or over a hole in the editor's ground or under that ground, #692: one that rolled
+    // off it, or into the hole, goes off in the air there, not on the void's floor far down)
+    let floor = match world::arena().filter(|a| !a.is_flat() || a.has_void()) {
         Some(a) => a.floor_below(at.x, at.z, at.y + 0.5, world::Body::Thing).map_or(at.y, |f| f.0),
         None => floor_y(at.x, at.z, at.y + 0.5, world::Body::Thing),
     };

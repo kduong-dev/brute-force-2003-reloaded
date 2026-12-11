@@ -505,8 +505,9 @@ fn nearest_part(bones: &[HitBone], model: &Character, place: &dyn Fn(usize) -> O
 }
 
 /// Where along a ray (origin `o`, direction `d`; t in d's units) it first meets one of `tris`,
-/// either side, within `max` (Moller-Trumbore).
-fn ray_triangles(tris: &[[Vec3; 3]], o: Vec3, d: Vec3, max: f32) -> Option<f32> {
+/// either side, within `max` (Moller-Trumbore). The map editor's ground tool's too, over a hole
+/// (#692, play_editor_ground.rs `hole_hit`).
+pub(super) fn ray_triangles(tris: &[[Vec3; 3]], o: Vec3, d: Vec3, max: f32) -> Option<f32> {
     tris.iter().filter_map(|&[a, b, c]| {
         let (e1, e2) = (b - a, c - a);
         let p = d.cross(e2);

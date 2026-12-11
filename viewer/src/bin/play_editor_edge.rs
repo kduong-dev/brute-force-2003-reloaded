@@ -41,15 +41,31 @@
 //!    is (no ragdoll, its model hidden: `take_out_fallen_body`, `Player::vaporised`): the game's -500 m
 //!    isn't a dead character's (FUN_00157c40 leaves one out), and the ragdoll slows down in a long fall
 //!    (play_ragdoll.rs), so a body took minutes to reach it. Until then its floor past the edge is the
-//!    void's (`void_under`, play_ragdoll.rs `floor_under`), so it makes no thud in the air.
+//!    void's (`void_below`, play_ragdoll.rs `floor_under`), so it makes no thud in the air.
 //!  - **The hummer** can't be put on such a map: the editor places none (#662), and play_vehicles.rs's
 //!    come from a level's placements. Its own out-of-world rule is play_driving.rs's (`OUT_OF_WORLD`).
 //!  - **No systems**: what's here is called from the systems that move each thing, so the schedule is
 //!    the one it was without the module (a system added to `Update` can move unrelated ones: play.rs
 //!    `BARE_FLOOR`, testtools/captures.md).
+//!  - **Holes** (#692, the map editor's Cut brush, play_editor_ground.rs): a hole in the ground is the
+//!    void as past the edge is, on any map with the editor's ground (a created map's or TEST LEVEL's):
+//!    nothing is under it (`Arena::over_void`: past the edge, or over a hole), so every rule here holds
+//!    there too. What walks or is thrown into one falls and dies DEATH_DEPTH down (under the floor, or
+//!    under where its fall began if that was lower: a hole in a pit's floor, `death_line`); the AI stops
+//!    at its rim, the player's ledge grace holds at it; one the AI steers standing where a hole is cut
+//!    falls through it (`falls_through`: no hold keeps it over nothing); a place the squad is put at
+//!    over one (F5's spot, a formation's, the respawn) is brought onto the ground beside it
+//!    (`onto_ground`: the middle of the nearest cell INSET clear of every hole); what falls through is
+//!    taken out as past the edge. Deep under the ground is the void too (`void_below`, play.rs
+//!    `floor_y`'s fallback on such a map, from UNDER_GROUND under the ground's top): a grenade, pickup,
+//!    gun or body that fell in and drifted under the rim falls on (the rim has no side to stop it),
+//!    where the flat floor's height had put it back up on the ground; a thing only a little into the
+//!    ground comes up onto it as on any map; a falling character is held over the hole (`void_at`), as
+//!    its death goes by it.
 //!
 //! Test hook: BF_EDGE_LOG=1 prints a line for each thing the edge deals with: a character put on the
-//! ground from past it, one dead under it, a body, grenade, pickup or gun taken out.
+//! ground from past it (or a place brought from over a hole, #692), one dead under it (or through a
+//! hole), a body, grenade, pickup or gun taken out.
 
 use super::*;
 
@@ -82,32 +98,72 @@ pub(super) const VOID_FLOOR: f32 = 2.0 * driving::OUT_OF_WORLD;
 /// the ground; no more than half the ground's width.
 const INSET: f32 = 1.0;
 
-/// The floor's height at (x, z) past the edge of `a`, a map that ends at its ground: VOID_FLOOR. None
-/// on the ground, and anywhere on any other map. Where play.rs `floor_y` and the ground loop find no
-/// floor.
+/// The floor's height at (x, z) past the edge of `a`, a map that ends at its ground, or over a hole in
+/// its ground (#692, any map with the editor's ground: `Arena::over_void`): VOID_FLOOR. None on the
+/// ground, and anywhere on any other map. Where the ground loop finds no floor under a character
+/// (play.rs `update_player`): one falling through a hole whose move takes it under the ground round
+/// it finds none there and is held over the hole, falling on (its death goes by `Arena::over_void`).
 pub(super) fn void_at(a: &world::Arena, x: f32, z: f32) -> Option<f32> {
-    a.past_edge(x, z).then_some(VOID_FLOOR)
+    a.over_void(x, z).then_some(VOID_FLOOR)
 }
 
-/// The floor under any point of `a`, a map that ends at its ground, that has nothing else under it
-/// (past the edge, or under the ground): VOID_FLOOR. None on any other map. A ragdoll's, where the
-/// arena has no floor under a point (play_ragdoll.rs `floor_under`): its own fallback is the floor its
-/// character died over, so a body thrown over the edge, or dead in the fall there (`settle_body`),
-/// came down on it in the air (its thud, `Ragdoll::landed`).
-pub(super) fn void_under(a: &world::Arena) -> Option<f32> {
-    a.edge().map(|_| VOID_FLOOR)
+/// How far under the ground's top (m) a thing may look for its floor from and still be only a little
+/// into the ground, put back up on it as on any map; from deeper, on a map with the void in it, it's
+/// under the ground, in the void (`void_below`, #692). **The demo's choice, a guess** between the two
+/// cases measured on the flat test map with a hole cut in its ground: the test map's grid drops its
+/// tallest pickup (474v1 in BF_PICKUP_LOG, at rest with its origin 1.00 m over its lowest point) from
+/// 0.3 m with that point 0.7 m into the floor, so a corner looks for its floor (play_pickups.rs
+/// `rigid_step`, 0.5 m over it) from 0.2 m under the floor's top, and comes up onto it as on main; a
+/// Frag thrown across a 10 m hole from 2.14 m up at 25.6 m/s goes under its far rim from 0.7 to 1.2 m
+/// under the ground's top (the frame before, which its floor is looked for from; its arc at 9.81 m/s^2).
+pub(super) const UNDER_GROUND: f32 = 0.5;
+
+/// Whether a point is in the void: on a map with the void in it (`has_void`), over it (`over_void`:
+/// past the edge, or over a hole), or looking for its floor from `top` more than UNDER_GROUND under the
+/// ground's top there (`ground`: the terrain's, or the floor's plane round the ground; none over the
+/// void): what fell through a hole and drifted under its rim, which has no side to stop it.
+fn in_void(has_void: bool, over_void: bool, ground: Option<f32>, top: f32) -> bool {
+    has_void && (over_void || ground.is_some_and(|g| top < g - UNDER_GROUND))
 }
 
-/// Where feet at (x, z) past the edge of the current map, if it ends at its ground, are brought onto
-/// it: the nearest point INSET inside the edge (or the ground's middle, for a ground narrower than
-/// twice that), standing on what's there for `body` (play.rs `stand_y`: the ground's terrain, or a
-/// floor on it). None on the ground, or on any other map.
+/// The floor under (x, z) of `a` for a point looking for it from `top` that found none there, on a map
+/// with the void in it (`Arena::has_void`: one that ends at its ground, #674, or whose ground has a
+/// hole, #692): VOID_FLOOR in the void (`in_void`: past the edge, over a hole, or deep under the
+/// ground, where what fell through a hole has drifted). None elsewhere and on any other map, so a thing
+/// a little into the ground comes up onto it as before. The fallback of play.rs `floor_y` (a grenade's,
+/// a loose pickup's or gun's, a decal's: play_grenade.rs `fly_grenades`, play_pickups.rs `rigid_step`,
+/// play_fx.rs; one thrown across a hole that went under the far rim had the flat floor's GROUND there,
+/// over it, and was put back up on the ground, and a body dead 20 m down in a hole that drifted under
+/// the rim had its blood laid on the ground beside the hole, #692) and of a ragdoll's (play_ragdoll.rs
+/// `floor_under`: its own fallback is the floor its character died over, so a body thrown over the
+/// edge, or dead in the fall there, `settle_body`, came down on it in the air, its thud,
+/// `Ragdoll::landed`). Not every point under the ground, so the test map's tall pickup dropped 0.7 m
+/// into the floor (UNDER_GROUND) comes up onto it on a map with a hole as on any other: with VOID_FLOOR
+/// under the ground wherever, a build of #692's sank it into the floor, its top at the floor's.
+pub(super) fn void_below(a: &world::Arena, x: f32, z: f32, top: f32) -> Option<f32> {
+    in_void(a.has_void(), a.over_void(x, z), a.ground(x, z), top).then_some(VOID_FLOOR)
+}
+
+/// Where feet at (x, z) over the void of the current map (`Arena::over_void`) are brought onto the ground:
+/// past the edge of a map that ends at its ground, the nearest point INSET inside the edge (or the
+/// ground's middle, for a ground narrower than twice that); over a hole in the ground (#692), or brought
+/// by the edge to a place within INSET of one, the middle of the nearest cell INSET clear of every hole
+/// and the edge (`Arena::nearest_clear`). Standing on what's there for `body` (play.rs `stand_y`: the
+/// ground's terrain, or a floor on it). None on the ground, on any other map, or with nowhere clear (a
+/// ground cut away whole).
 pub(super) fn onto_ground(at: Vec2, body: world::Body) -> Option<Vec3> {
-    let (lo, hi) = world::arena().filter(|a| a.past_edge(at.x, at.y)).and_then(|a| a.edge())?;
-    let inset = Vec2::splat(INSET).min((hi - lo) * 0.5);
-    let xz = at.clamp(lo + inset, hi - inset);
+    let a = world::arena().filter(|a| a.over_void(at.x, at.y))?;
+    let mut xz = at;
+    if let Some((lo, hi)) = a.edge().filter(|_| a.past_edge(at.x, at.y)) {
+        let inset = Vec2::splat(INSET).min((hi - lo) * 0.5);
+        xz = at.clamp(lo + inset, hi - inset);
+    }
+    if a.holes() > 0 && !a.clear_of_void(xz, INSET) {
+        xz = a.nearest_clear(xz, INSET)?;
+    }
     let to = Vec3::new(xz.x, stand_y(xz.x, xz.y, GROUND + STEP_UP, body), xz.y);
-    log(None, &format!("({:.2}, {:.2}) is past the edge: brought onto the ground at {to:.2}", at.x, at.y));
+    let what = if a.past_edge(at.x, at.y) { "past the edge" } else { "over a hole" };
+    log(None, &format!("({:.2}, {:.2}) is {what}: brought onto the ground at {to:.2}", at.x, at.y));
     Some(to)
 }
 
@@ -117,7 +173,8 @@ pub(super) fn onto_ground(at: Vec2, body: world::Body) -> Option<Vec3> {
 /// `Arena::floor_around`): a squad put in formation round the floor's middle before a map file's
 /// ground came, which the ground loop's hold (play.rs `update_player`) would keep standing on nothing.
 /// One nearer the edge (control taken from it as it stood at the edge in the grace) is held there,
-/// as at any ledge. Whether it was put on the ground.
+/// as at any ledge. Whether it was put on the ground. Not over a hole (#692): one standing where a
+/// hole is cut falls through it (`falls_through`).
 pub(super) fn put_on_ground(a: &world::Arena, u: &mut Player) -> bool {
     let Some((lo, hi)) = a.edge() else { return false };
     let grace = Vec2::splat(LEDGE_GRACE * BODY_RADIUS);
@@ -136,8 +193,37 @@ pub(super) fn put_on_ground(a: &world::Arena, u: &mut Player) -> bool {
     true
 }
 
+/// Whether `u`, one the AI steers with no floor under its move, stood over a hole in the map editor's
+/// ground (#692, `Arena::over_hole`) with no floor under where it stood, nor within the ledge's grace
+/// (play.rs LEDGE_GRACE x BODY_RADIUS, 0.32 m: `Arena::floor_around`; a floor no higher than a step
+/// over its feet, as the ground loop looks for one): the ground was cut from under it. It falls
+/// through, as everything does (the ticket: the NPCs fall through a hole), so the ground loop's holds
+/// (play.rs `update_player`: no floor under it, a drop ahead) don't keep it standing on nothing: it
+/// walks off a ledge there onto the void's floor (`void_at`). One that walks up to a hole stood on the
+/// ground, so it's held at the rim as at any drop. False on a ground with no holes.
+pub(super) fn falls_through(a: &world::Arena, u: &Player) -> bool {
+    let (x, z) = (u.prev_xz.x, u.prev_xz.y);
+    if !a.over_hole(x, z) {
+        return false;
+    }
+    let (top, who) = (u.position.y + GROUND + u.height.max(0.0) + STEP_UP, world::Mover::of(u.controlled));
+    a.floor_at(x, z, top, who).is_none() && a.floor_around(x, z, LEDGE_GRACE * BODY_RADIUS, f32::MIN, top, who).is_none()
+}
+
+/// The height under which `u`, over the void (`Arena::over_void`), is dead from its fall: DEATH_DEPTH
+/// under the floor's height (#674), or under where its fall began (`Player::fall_from`: where it walked
+/// off, jumped or was thrown from) if that was lower: a hole cut in the floor of a pit up to 25 m deep
+/// (#692, play_editor_ground.rs DEPTH_RANGE) is under the floor's line already, and one that stepped
+/// into it died there at once. The demo's rule. Past the edge it's #674's line: the editor holds the
+/// ground's edge at the floor's height, so a fall over it begins there or higher (lower only off the
+/// slope of an edge cell, by the few metres a walkable slope drops across one).
+fn death_line(u: &Player) -> f32 {
+    GROUND.min(u.fall_from) - DEATH_DEPTH
+}
+
 /// Whether `u`, a living character on the map `a`, went over the edge of a map that ends at its
-/// ground and died DEATH_DEPTH under the floor: from a fall with no landing (`Cause::fall`,
+/// ground, or into a hole in its ground (#692, `Arena::over_void`), and died there (`death_line`:
+/// DEATH_DEPTH under the floor): from a fall with no landing (`Cause::fall`,
 /// `enemies::lethal`: its hit points and a stamina shield's), and through the invincibility switch
 /// too (`invincible::deliberately`: out of the world, nothing holds it, play_invincible.rs). No blood:
 /// nothing hit it. Its place is put where its body is (`settle_body`), and the body falls on (the
@@ -146,7 +232,7 @@ pub(super) fn put_on_ground(a: &world::Arena, u: &mut Player) -> bool {
 /// asked again each frame it's down there.
 pub(super) fn fell_to_death(a: &world::Arena, u: &mut Player, game: &Game) -> bool {
     let feet = u.position.y + GROUND + u.height.max(0.0);
-    if feet >= GROUND - DEATH_DEPTH || !a.past_edge(u.position.x, u.position.z) {
+    if feet >= death_line(u) || !a.over_void(u.position.x, u.position.z) {
         return false;
     }
     let at = Vec3::new(u.position.x, feet, u.position.z);
@@ -157,12 +243,15 @@ pub(super) fn fell_to_death(a: &world::Arena, u: &mut Player, game: &Game) -> bo
         return false;
     }
     settle_body(u);
-    log(Some(u.sim_time), &format!("{} fell past the edge to {at:.2}, {DEATH_DEPTH} m under the floor: dead", unit_name(u)));
+    let what = if a.past_edge(at.x, at.z) { "past the edge" } else { "through a hole" };
+    let under = if u.fall_from < GROUND { "where its fall began" } else { "the floor" };
+    log(Some(u.sim_time), &format!("{} fell {what} to {at:.2}, {DEATH_DEPTH} m under {under}: dead", unit_name(u)));
     true
 }
 
-/// Puts the place of `u`, a character dead past the edge of a map that ends at its ground, where its
-/// body went down: falling there its place's height was the void floor's (VOID_FLOOR, 1000 m down),
+/// Puts the place of `u`, a character dead past the edge of a map that ends at its ground or over a hole
+/// in its ground (#692, `Arena::over_void`), where its body went down: falling there its place's
+/// height was the void floor's (VOID_FLOOR, 1000 m down),
 /// its height over that floor apart (play.rs `update_player`: an airborne character's), and a dead
 /// one's place stays as it died, so through the death camera's 4 s the hand-over (play_orders.rs
 /// `hand_over`), the squad's sounds (play.rs `play_sounds`) and the chatter's gates (play_chatter.rs)
@@ -171,48 +260,51 @@ pub(super) fn fell_to_death(a: &world::Arena, u: &mut Player, game: &Game) -> bo
 /// each frame for one killed in the fall there by anything else (play.rs's bodies). Nothing for a body
 /// on the ground, or on any other map.
 pub(super) fn settle_body(u: &mut Player) {
-    if !u.dead || u.height <= 0.0 || !world::arena().is_some_and(|a| a.past_edge(u.position.x, u.position.z)) {
+    if !u.dead || u.height <= 0.0 || !world::arena().is_some_and(|a| a.over_void(u.position.x, u.position.z)) {
         return;
     }
     u.position.y += u.height;
     u.height = 0.0;
 }
 
-/// Whether `u` is dead from a fall past the edge of a map that ends at its ground: dead, its place
-/// past the edge and its feet DEATH_DEPTH or more under the floor's height (`fell_to_death`'s death;
-/// its place is its body's by then, `settle_body`). Its death makes no splash (play_fx.rs `spawn_fx`,
+/// Whether `u` is dead from a fall past the edge of a map that ends at its ground, or through a hole in
+/// its ground (#692): dead, its place over the void (`Arena::over_void`) and its feet under its death
+/// line (`death_line`: DEATH_DEPTH under the floor's height; `fell_to_death`'s death; its place is its
+/// body's by then, `settle_body`). Its death makes no splash (play_fx.rs `spawn_fx`,
 /// as a death by a liquid makes none): nothing hit it ("no blood", #674), and nothing is under it for
 /// the splash's splats. Before `settle_body` the splash was there too, 1000 m down at the place's
 /// height, out of sight; settled, it showed in the death camera for about 0.4 s (#674's review). A
 /// death from a hit in the fall's first 20 m makes the hit's blood as anywhere.
 pub(super) fn died_falling(u: &Player) -> bool {
     let feet = u.position.y + GROUND + u.height.max(0.0);
-    u.dead && feet < GROUND - DEATH_DEPTH && world::arena().is_some_and(|a| a.past_edge(u.position.x, u.position.z))
+    u.dead && feet < death_line(u) && world::arena().is_some_and(|a| a.over_void(u.position.x, u.position.z))
 }
 
-/// Whether a thing at `at` has fallen out of the world on the current map, if it ends at its ground:
-/// under OUT_OF_WORLD (the game's -500 m, 0x3a5524: FUN_00157c40 refuses an object under it), which
-/// on such a map only what went over the edge gets to (the ground goes 25 m under the floor at most,
-/// play_editor_ground.rs DEPTH_RANGE), wherever it has drifted. What a grenade, a loose pickup or a
-/// gun is taken out at. False on any other map.
+/// Whether a thing at `at` has fallen out of the world on the current map, if it ends at its ground or
+/// its ground has a hole (#692, `Arena::has_void`): under OUT_OF_WORLD (the game's -500 m, 0x3a5524:
+/// FUN_00157c40 refuses an object under it), which on such a map only what went over the edge or
+/// through a hole gets to (the ground goes 25 m under the floor at most, play_editor_ground.rs
+/// DEPTH_RANGE), wherever it has drifted. What a grenade, a loose pickup or a gun is taken out at.
+/// False on any other map.
 pub(super) fn fallen_out(at: Vec3) -> bool {
-    at.y < driving::OUT_OF_WORLD && world::arena().is_some_and(|a| a.edge().is_some())
+    at.y < driving::OUT_OF_WORLD && world::arena().is_some_and(|a| a.has_void())
 }
 
-/// Takes `u`'s body out of the world if the current map ends at its ground and its ragdoll's root is
-/// BODY_DEPTH under the floor, which on such a map only a body that went over the edge gets to (as
-/// `fallen_out`): as a vaporised one is (`Player::vaporised`: no ragdoll, none made again, its model
-/// hidden, ragdoll::hide_vaporised; as the game's FUN_001252b0 takes a body out). Each frame for each
-/// dead one with a ragdoll (play.rs `update_player`); `now` is the latest of the squad's clocks, for
-/// the log (a dead one's own stopped at its death).
+/// Takes `u`'s body out of the world if the current map ends at its ground or its ground has a hole
+/// (#692, `Arena::has_void`) and its ragdoll's root is BODY_DEPTH under the floor, which on such a map
+/// only a body that went over the edge or through a hole gets to (as `fallen_out`): as a vaporised one
+/// is (`Player::vaporised`: no ragdoll, none made again, its model hidden, ragdoll::hide_vaporised; as
+/// the game's FUN_001252b0 takes a body out). Each frame for each dead one with a ragdoll (play.rs
+/// `update_player`); `now` is the latest of the squad's clocks, for the log (a dead one's own stopped
+/// at its death).
 pub(super) fn take_out_fallen_body(u: &mut Player, now: f32) {
     let Some(at) = u.ragdoll.as_ref().map(|r| r.root()) else { return };
-    if at.y >= GROUND - BODY_DEPTH || !world::arena().is_some_and(|a| a.edge().is_some()) {
-        return;
-    }
+    let Some(a) = world::arena().filter(|a| at.y < GROUND - BODY_DEPTH && a.has_void()) else { return };
     u.ragdoll = None;
     u.vaporised = true;
-    log(Some(now), &format!("{}'s body fell past the edge to {at:.2}, {BODY_DEPTH} m under the floor: taken out", unit_name(u)));
+    // (by where it is now: one that fell through a hole may have drifted under the ground round it)
+    let what = if a.past_edge(at.x, at.z) || a.holes() == 0 { "past the edge" } else { "through a hole" };
+    log(Some(now), &format!("{}'s body fell {what} to {at:.2}, {BODY_DEPTH} m under the floor: taken out", unit_name(u)));
 }
 
 /// BF_EDGE_LOG=1: a line for what the edge dealt with, at `t` (s: the clock of the one it's about, or
@@ -222,6 +314,35 @@ pub(super) fn log(t: Option<f32>, what: &str) {
         match t {
             Some(t) => println!("t {t:.2}: edge: {what}"),
             None => println!("edge: {what}"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// #692: under the ground is the void only deep down (`in_void`, UNDER_GROUND). On the flat test
+    /// map with a hole (its ground's top at GROUND): over the hole it's the void from any height; the
+    /// test map's tall pickup, its corner 0.7 m into the floor, looks for its floor from 0.2 m under the
+    /// top and comes up onto it; a Frag under the far rim (from 0.7 m under) and a body 20 m down are in
+    /// the void. On a map with no void (main's flat floor, a level) nothing is, however deep.
+    #[test]
+    fn deep_under_the_ground_is_the_void() {
+        let top = |under: f32| GROUND - under;
+        assert!(in_void(true, true, None, 5.0));
+        assert!(in_void(true, true, None, top(30.0)));
+        assert!(!in_void(true, false, Some(GROUND), top(0.7) + 0.5));
+        assert!(!in_void(true, false, Some(GROUND), GROUND + 0.5));
+        assert!(!in_void(true, false, Some(GROUND), top(UNDER_GROUND)));
+        assert!(in_void(true, false, Some(GROUND), top(0.7)));
+        assert!(in_void(true, false, Some(GROUND), top(1.2)));
+        assert!(in_void(true, false, Some(GROUND), top(20.0) + 0.5));
+        // (the rim of a raised ground: measured from its own top, not the floor's height)
+        assert!(!in_void(true, false, Some(GROUND + 3.0), GROUND + 3.0 - 0.2));
+        assert!(in_void(true, false, Some(GROUND + 3.0), GROUND + 2.0));
+        for t in [GROUND + 0.5, top(0.7), top(20.0)] {
+            assert!(!in_void(false, false, Some(GROUND), t) && !in_void(false, true, None, t));
         }
     }
 }

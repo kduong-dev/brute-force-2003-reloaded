@@ -45,6 +45,12 @@
 //!    file's pool is held to what the editor makes (`check`), and one whose liquid the list hasn't is
 //!    taken off once the list is in (play_editor_ground.rs `Ground::drop_pools`: it would keep every
 //!    pool out of the arena, `draw_pools`).
+//!  - **Holes** (#692, the ground tool's Cut brush): a pool needs a bottom. None is poured over a cell
+//!    cut out of the ground, a change of a pool's size or shape that would put it over one is undone,
+//!    each saying how many cells are in the way (`bottomless`); Cut leaves the cells under a pool alone,
+//!    and a map file's pool over a hole is left out. The ticket left the rule to the developer: the
+//!    pool's volume (`volume`) is a box of liquid with no ground under its bed there, which nothing
+//!    holds in.
 //!
 //! Its splashes, rings and sounds are played from the test map's libraries (play_testmap.rs's
 //! archives), as a level's are from its own: every liquid of the list has all of its own there
@@ -195,6 +201,13 @@ impl Pool {
         self.inside_by(p) >= by
     }
 
+    /// Whether it's over any of the square from `lo` to `hi` (x, z: a cell of the ground, #692), more
+    /// than touching it: the square's point nearest its middle is in it (nearest by the ellipse's own
+    /// measure too, which stretches x and z apart, so the test is exact for both shapes).
+    pub(super) fn over_cell(&self, lo: Vec2, hi: Vec2) -> bool {
+        self.inside_by(((self.lo + self.hi) * 0.5).clamp(lo, hi)) > 0.0
+    }
+
     /// Its bed's height (m): its depth under its surface.
     pub(super) fn bed(&self) -> f32 {
         self.surface - self.depth
@@ -216,6 +229,33 @@ impl Pool {
     pub(super) fn shape_words(&self) -> String {
         let size = self.hi - self.lo;
         format!("{}{:.1} x {:.1} m, surface {:+.2}, {:.2} m deep", if self.round { "round " } else { "" }, size.x, size.y, self.surface - GROUND, self.depth)
+    }
+}
+
+/// Why `pool` can't be on `shape`, if it can't (#692): a pool needs a bottom, so none is over a cell cut
+/// out of the ground (`Pool::over_cell`). The rule the product owner's ticket left to the editor:
+/// pouring over a hole is refused, a pool's change that would put it over one is undone (both saying
+/// this), Cut leaves the cells under a pool alone (play_editor_ground.rs `cut_brush`), and a map file's
+/// pool over a hole is left out (play_editor_maps.rs). In words, for the status bar.
+pub(super) fn bottomless(shape: &Shape, pool: &Pool) -> Option<String> {
+    let grid = shape.grid;
+    let (n, s) = (grid.cells as isize, grid.spacing);
+    let cell = |v: f32, o: f32| ((v - o) / s).floor() as isize;
+    let (i0, i1) = (cell(pool.lo.x, grid.origin.x).max(0), cell(pool.hi.x, grid.origin.x).min(n - 1));
+    let (j0, j1) = (cell(pool.lo.y, grid.origin.y).max(0), cell(pool.hi.y, grid.origin.y).min(n - 1));
+    let mut under = 0;
+    for j in j0..=j1 {
+        for i in i0..=i1 {
+            let lo = grid.origin + Vec2::new(i as f32, j as f32) * s;
+            if shape.hole(i as usize, j as usize) && pool.over_cell(lo, lo + Vec2::splat(s)) {
+                under += 1;
+            }
+        }
+    }
+    match under {
+        0 => None,
+        1 => Some("A pool needs a bottom: a cell under it is cut out (Fill it first)".into()),
+        k => Some(format!("A pool needs a bottom: {k} cells under it are cut out (Fill them first)")),
     }
 }
 
