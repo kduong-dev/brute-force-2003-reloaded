@@ -437,8 +437,9 @@ fn list_entries(g: &Graph, w: &[Entry]) -> String {
     }).collect::<Vec<_>>().join(" ")
 }
 
-/// The world's ray as the route code asks it (play_nav.rs `clear`, FUN_0004ce30).
-fn ray(a: Vec3, b: Vec3, max: f32) -> bool {
+/// The world's ray as the route code asks it (play_nav.rs `clear`, FUN_0004ce30); play_vehicle_boarding.rs's look for a point near a
+/// hummer's door too (#678).
+pub(super) fn ray(a: Vec3, b: Vec3, max: f32) -> bool {
     let arena = world::arena();
     super::nav::clear(arena.as_deref(), a, b, max)
 }

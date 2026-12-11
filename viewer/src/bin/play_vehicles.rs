@@ -333,8 +333,8 @@ pub(super) enum Side {
 }
 
 impl Side {
-    /// The side's words for the log.
-    fn name(self) -> &'static str {
+    /// The side's words for the log (play_vehicle_boarding.rs's too: the door a mate runs to, #678).
+    pub(super) fn name(self) -> &'static str {
         match self {
             Side::Driver => "driver's",
             Side::Passenger => "passenger's",
@@ -748,6 +748,24 @@ impl Vehicle {
             ground_in(&a, self.object as u32, s, floor).filter(|&y| !crowded(others, s.at, y)).map(|y| Vec3::new(s.at.x, y, s.at.y))
         }));
         out
+    }
+
+    /// The spot beside `side`'s door that a squad mate on its way to get in runs to (#678, play_vehicle_boarding.rs), the hummer where it is
+    /// now: the first of that side's spots with dry ground (`ground_at`) that no one of `others` (their hips) stands on (`crowded`), as the
+    /// exit search takes them for a body coming out (`door_spot_with`); its feet. None where the side has none: that door isn't free.
+    pub fn door_spot(&self, side: Side, others: &[Vec3]) -> Option<Vec3> {
+        let a = world::arena()?;
+        let dry = self.ground(&a, Floor::Dry);
+        self.door_spot_with(self.place(), side, |s| dry(s).filter(|&y| !crowded(others, s.at, y)))
+    }
+
+    /// The first of `side`'s spots at `place` (`Footprint::spots` beyond the hull's side along the doors' centre, nearest the door first:
+    /// `SPOTS`, the exit's own) that `ground` accepts, its feet on the floor `ground` gives; None where it accepts none.
+    fn door_spot_with(&self, place: Mat4, side: Side, ground: impl Fn(&Spot) -> Option<f32>) -> Option<Vec3> {
+        let f = self.footprint(place);
+        // (in a binding: the spots' iterator borrows `f`, which a tail expression would outlive)
+        let spot = f.spots(side, f.boxed(self.hull), f.door_z).find_map(|s| ground(&s).map(|y| Vec3::new(s.at.x, y, s.at.y)));
+        spot
     }
 
     /// What each side's exit is on the arena as it is (the driver's first), for the log: the first door's spot `ground_at` accepts on
@@ -1818,6 +1836,31 @@ mod tests {
         let e = v.exit_with(p, |_: &Spot| { n += 1; (n == 2).then_some(16.9) }).expect("the second spot");
         assert_eq!((e.side, e.tried), (Side::Driver, [2, 0]));
         assert!((e.feet.z - (-31.5 - 0.42 + ALONG)).abs() < 1e-4, "{}", e.feet);
+    }
+
+    /// A mate on its way to get in (#678, play_vehicle_boarding.rs) runs to a door's own spot, the exit's first on that side: 0.7 m beyond
+    /// the driver's side or the passenger's, abreast of the doors; a refused spot hands it the next one along the same side, and a side
+    /// with none has no free door (the other side's still has).
+    #[test]
+    fn a_door_spot_is_the_exits_on_its_side() {
+        let v = hummer();
+        let p = v.place();
+        let all = |_: &Spot| Some(16.9);
+        let d = v.door_spot_with(p, Side::Driver, all).expect("the driver's door");
+        assert!((d - Vec3::new(47.6 + LO.x - OUT, 16.9, -31.5 - 0.42)).length() < 1e-4, "{d}");
+        let q = v.door_spot_with(p, Side::Passenger, all).expect("the passenger's door");
+        assert!((q - Vec3::new(47.6 + HI.x + OUT, 16.9, -31.5 - 0.42)).length() < 1e-4, "{q}");
+        // (the nearest spot refused: the next along the same side)
+        let n = std::cell::Cell::new(0);
+        let d = v.door_spot_with(p, Side::Driver, |_: &Spot| {
+            n.set(n.get() + 1);
+            (n.get() == 2).then_some(16.9)
+        }).expect("the second spot");
+        assert!((d.z - (-31.5 - 0.42 + ALONG)).abs() < 1e-4 && d.x < 47.6, "{d}");
+        // (no ground on the driver's side: no free door there, the passenger's is)
+        let right = |s: &Spot| (s.at.x > 47.6).then_some(16.9);
+        assert!(v.door_spot_with(p, Side::Driver, right).is_none());
+        assert!(v.door_spot_with(p, Side::Passenger, right).is_some());
     }
 
     /// A hummer standing in a pond has no dry spot at either door, and the driver is put out on the water (#650): the same spots are tried with

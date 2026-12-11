@@ -1794,6 +1794,8 @@ mod vehicle_riders;
 mod vehicle_seated;
 #[path = "play_vehicle_gunners.rs"]
 mod vehicle_gunners;
+#[path = "play_vehicle_boarding.rs"]
+mod vehicle_boarding;
 #[path = "play_vehicle_damage.rs"]
 mod vehicle_damage;
 use bf_viewer::arena as world;
