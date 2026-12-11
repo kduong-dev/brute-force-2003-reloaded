@@ -721,9 +721,12 @@ fn set_capture(windows: &mut Query<&mut Window, With<PrimaryWindow>>, capture: b
 /// changed (play_editor_select.rs `start_map`: here, not a system of its own, which moved
 /// `OnEnter(Playing)`'s order); no ground
 /// (play_editor_ground.rs `start_map`, #194, the same way) nor paint drawn (play_editor_paint.rs
-/// `start_map`, #195); the world not frozen (play_editor_freeze.rs `start_map`, #192); the pointer cross made (the tools' messages show on the editor's screen's status bar,
-/// play_editor_screen.rs). Starting in edit mode (`--edit`, or a level switch while editing): the
-/// squad leaves at once, the edit camera behind and above the start.
+/// `start_map`, #195); the world not frozen (play_editor_freeze.rs `start_map`, #192); the map's own
+/// lighting (play_editor_lighting.rs `start_map`, #704, the same way: by the map's count in the
+/// session, `testtools::reset`'s, which this runs after); the pointer cross made (the tools' messages
+/// show on the editor's screen's status bar, play_editor_screen.rs). Starting in edit mode (`--edit`,
+/// or a level switch while editing): the squad leaves at once, the edit camera behind and above the
+/// start.
 #[allow(clippy::too_many_arguments)]
 fn start_map(mut commands: Commands, mode: Res<State<EditorMode>>, mut editor: ResMut<Editor>, mut placements: ResMut<Placements>,
              mut tools: ResMut<Tools>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, mut hits: ResMut<AiHits>,
@@ -733,7 +736,8 @@ fn start_map(mut commands: Commands, mode: Res<State<EditorMode>>, mut editor: R
                                                                                         ResMut<super::editor_ground::Ground>, ResMut<super::editor_paint::Painter>,
                                                                                         ResMut<super::editor_pools::Pourer>,
                                                                                         ResMut<super::editor_select::LevelEdits>),
-             mut freeze: ResMut<super::editor_freeze::Freeze>) {
+             (mut freeze, mut lighting, session): (ResMut<super::editor_freeze::Freeze>, ResMut<super::editor_lighting::MapLight>,
+                                                   Res<super::testtools::Session>)) {
     *placements = Placements::default();
     // (the guns the editor gave the squad's slots and the NPC tool's choice are a map's, as its roster is)
     *guns = default();
@@ -744,6 +748,9 @@ fn start_map(mut commands: Commands, mode: Res<State<EditorMode>>, mut editor: R
     super::editor_pools::start_map(&mut pourer);
     // (#192: every map starts with the world running, play_editor_freeze.rs)
     super::editor_freeze::start_map(&mut freeze);
+    // (#704: the map's own lighting, before a map file's load sets its own later in the frame; a new
+    // session counts its maps from 1 again, so the count alone didn't start its first map)
+    super::editor_lighting::start_map(&mut lighting, session.maps);
     let mark = commands.spawn((PointerMark, Visibility::Hidden,
                                Node { position_type: PositionType::Absolute, width: Val::Px(0.0), height: Val::Px(0.0), ..default() })).id();
     for (left, top, width, height) in [(-MARK_HALF, -MARK_THICK * 0.5, MARK_HALF * 2.0, MARK_THICK), (-MARK_THICK * 0.5, -MARK_HALF, MARK_THICK, MARK_HALF * 2.0)] {

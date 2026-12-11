@@ -26,9 +26,12 @@
 //!    (the next of `SUN_COLOURS`), and back to the sky menu. A row picked and then changed keeps its
 //!    row's name and is marked edited ("Now: Night, edited"): the note says what the values are. A
 //!    step goes to a multiple of itself (`step`, `turn`: from 141 deg, a turn up gives 180 and a turn
-//!    down then 150). A level's lighting is read once a session, one read at a time (a second click on
-//!    the level being read waits for that read); a value changed while a level is read is lost when the
-//!    level's lighting comes in (a row picked meanwhile lets the read go).
+//!    down then 150). A level's lighting is read once and kept for the run, one read at a time (a
+//!    second click on the level being read waits for that read); a value changed while a level is read
+//!    is lost when the level's lighting comes in (a row picked meanwhile lets the read go, and so does
+//!    the next map).
+//!  - **Each map starts at its own lighting** (`start_map`, from play_editor.rs `start_map` as the map
+//!    starts): a level switch, a restart, and a new session's first map, which counts from 1 again.
 //!  - **What it lights** (`map_lighting`): bevy's directional lights, a colour and a way each (never
 //!    their illuminance: the Vengar view puts the level's out by it, play_vengar.rs `vision_lights`),
 //!    which of them casts the characters' shadow (`shadow_slot`: the sun, whenever the map has a
@@ -439,14 +442,15 @@ fn pair_at(v: &Value, key: &str) -> Result<PairLight, String> {
 
 /// Level `zone`'s lighting as its row gives it (`from_lights`): its level file's directional lights
 /// and object ambient (level.rs `lighting_of`), each light's type by `known` (the running game's
-/// light types and enable-specular: common's and the map's level's, `Game::light_types`) or else by
-/// the level's own objecttypes (`light_types_of`: e05's and e40's h_157b3160, e06's and the m05
-/// zones' h_e8d6efe4 are theirs; no type is defined two ways in the game's archives, checked over
-/// every objecttypes-*.xml, so the order doesn't matter). Its archive is unpacked as far as its level
-/// file (`Archive::open_until`), which comes before the models (objects-*.ipn and .ivd) in every
-/// level's archive, within its first 1.9 MB (m07_c's; the archives unpack to 6 to 20 MB); and again as
-/// far as its objecttypes, which come after the models (1.1 to 10.3 MB in), only where a
-/// light-object's type isn't one `known` has (the zones above).
+/// light types and enable-specular, `Game::light_types`: common's and the map's level's, or on the
+/// test map every TEST_LEVELS archive's) or else by the level's own objecttypes (`light_types_of`: a
+/// level's archive can define light types of its own; no type is defined two ways in the game's
+/// archives, checked over every objecttypes-*.xml, so the order doesn't matter). Its archive is
+/// unpacked as far as its level file (`Archive::open_until`), which comes before the models
+/// (objects-*.ipn and .ivd) in every level's archive, within its first 1.9 MB (m07_c's; the archives
+/// unpack to 6 to 20 MB); and again as far as its objecttypes, which come after the models (1.1 to
+/// 10.3 MB in), only where one of its light-objects' types isn't one `known` has. Any light-object's
+/// counts, a point light's too: a type `known` doesn't have might be a directional one.
 fn read_level(schemas: &SchemaSet, dir: &Path, zone: &str, known: &HashMap<u32, (i64, bool)>) -> Result<MapLighting, String> {
     let path = dir.join(format!("{zone}.tgz"));
     let member = |name: &str| -> bxml::R<Option<bxml::Element>> {
@@ -499,8 +503,9 @@ struct MadeLight(usize);
 /// as wanted from then on), the lighting the light buffers and the terrain were last set to
 /// (`applied`), the light buffers that hold the map's level's pairs (by their id) and how many level
 /// materials there were when they were last looked for, the terrain layers' materials with their own
-/// colour and bump light, a level's lighting being read; and the session's: the level list's levels
-/// (but the test map) and each level's lighting once read.
+/// colour and bump light, a level's lighting being read (`start_map` starts them anew with each map);
+/// and the run's, kept from map to map and from one session to the next (a level's data doesn't
+/// change): the level list's levels (but the test map) and each level's lighting once read.
 #[derive(Resource, Default)]
 pub(super) struct MapLight {
     map: usize,
@@ -536,7 +541,9 @@ impl MapLight {
         self.reading = None;
     }
 
-    /// A new map (`maps`): its own lighting, nothing set on it or kept.
+    /// A new map (`maps`): its own lighting, nothing set on it or kept, none of the last map's light
+    /// buffers or terrain held, and a level's lighting being read let go (it was asked on the last
+    /// map: its thread's answer goes nowhere).
     fn start(&mut self, maps: usize) {
         self.map = maps;
         self.setting = None;
@@ -548,6 +555,17 @@ impl MapLight {
         self.terrain.clear();
         self.reading = None;
     }
+}
+
+/// A map starts (play_editor.rs `start_map`, in `OnEnter(AppState::Playing)` after testtools.rs
+/// `reset` has counted it in `Session::maps`): its lighting is its own (`MapLight::start`), before a
+/// map file's load can set one on it later in the frame (play_editor_maps.rs `load_start`, in
+/// `MapsUpdate`; `LightingUpdate` comes after). Started here, as the map starts, and not by the count
+/// alone: a new session (the main menu's EDITOR, play_editor.rs `open_from_menu`) counts its maps from
+/// 1 again, so the count didn't tell its first map from the last session's, whose lighting (and a level
+/// read asked there) carried into it (#704's third review).
+pub(super) fn start_map(ml: &mut MapLight, maps: usize) {
+    ml.start(maps);
 }
 
 /// How an edit changes a value: a step down, a step up, or to a value.
@@ -713,14 +731,16 @@ struct Lights<'w, 's> {
     buffers: ResMut<'w, Assets<ShaderStorageBuffer>>,
 }
 
-/// The map lighting each frame (see the module's notes): a new map's own lighting; the page's row and
-/// button and the hooks made into edits and done in turn; a level's lighting read, once in; the map's
-/// lights set as its lighting wants them (`set_lights`) and, on a level, its light buffers and
-/// terrain (`set_level`, not while the Vengar view is on); and the page's list, pick, note and
-/// buttons, while it's open.
+/// The map lighting each frame (see the module's notes): the page's row and button and the hooks made
+/// into edits and done in turn; a level's lighting read, once in; the map's lights set as its lighting
+/// wants them (`set_lights`) and, on a level, its light buffers and terrain (`set_level`, not while the
+/// Vengar view is on); and the page's list, pick, note and buttons, while it's open. A map's own
+/// lighting is set as it starts (`start_map`).
 fn map_lighting(mut ml: ResMut<MapLight>, mut tools: ResMut<Tools>, mut seam: ResMut<ToolLists>, mut status: ResMut<UsePanel>, input: Input,
                 mut lights: Lights) {
     let maps = input.session.maps;
+    // (`start_map` has started this map already, and a map file's load keeps to it, `MapLight::load`:
+    // this is for a count that moved on without them)
     if ml.map != maps {
         ml.start(maps);
     }
@@ -1358,6 +1378,32 @@ pub(crate) mod tests {
         assert_eq!(ml.file(1), None);
         ml.load(None, 1);
         assert_eq!(ml.file(1), None);
+    }
+
+    /// #704's third review: a new session (the main menu's EDITOR) counts its maps from 1 again, so its
+    /// first map has the last session's number. Started as it starts (`start_map`), it's at its own
+    /// lighting whatever that map had (Night set, a member kept, the buffers set, a level being read),
+    /// and a map file's lighting loaded on it after is kept.
+    #[test]
+    fn each_map_starts_at_its_own_lighting() {
+        let mut ml = MapLight::default();
+        start_map(&mut ml, 1);
+        let own = own_of(None);
+        let game = Game::empty(SchemaSet::default());
+        let mut say = Say { time: 0.0, log: false, said: None };
+        edit_lighting(Op::Night, &mut ml, &own, &game, &mut say);
+        ml.kept = sample().kept;
+        (ml.touched, ml.applied, ml.scanned) = (true, ml.setting.clone(), 3);
+        let (_tx, rx) = std::sync::mpsc::channel();
+        ml.reading = Some(LevelRead { zone: "m14_a".into(), map: 1, rx: Mutex::new(rx) });
+        assert!(ml.file(1).is_some_and(|f| f.setting.is_some_and(|s| s.from == NIGHT)));
+        // the next session's first map
+        start_map(&mut ml, 1);
+        assert_eq!(ml.file(1), None);
+        assert!(ml.setting.is_none() && ml.kept.is_empty() && !ml.touched && ml.applied.is_none() && ml.scanned == 0 && ml.reading.is_none());
+        // LOAD LEVEL's file, loaded on it in the same frame (after the start)
+        ml.load(Some(sample()), 1);
+        assert_eq!(ml.file(1), Some(sample()));
     }
 
     /// The characters' shadow: a level that gives it to its brighter light gives it to its fill where

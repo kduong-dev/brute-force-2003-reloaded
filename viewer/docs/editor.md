@@ -1977,12 +1977,15 @@ level_scene.rs `spawn_lighting`).
   Level 5 Battle of Bulgar"). A level's row copies its outdoor pair's two slots and its object ambient, read
   from its level file (`read_level`): its archive is unpacked as far as `levels-<zone>.xmb`, which comes
   before the models (`objects-<zone>.ipn` and `.ivd`) in every level's archive, within its first 1.9 MB; and
-  as far as `objecttypes-<zone>.xmb`, after the models (1.1 to 10.3 MB in), only for a level that defines
-  its own light types (e05, e06, e40, the m05 zones). On a thread, in the frame it's asked in a capture; once
-  a session, and one read at a time: a second click on the level being read waits for that read ("as m14_a
-  (still reading its level file...)"), and a value changed while it's read is lost when the level's lighting
-  comes in (a row picked meanwhile lets the read go). `as sdm_e34`. A slot the level has no light in is black
-  (mp3 has no fill, mp2 no outdoor pair at all). The pick is the row the lighting came from.
+  as far as `objecttypes-<zone>.xmb`, after the models (1.1 to 10.3 MB in), only when one of its light
+  objects, a point light's too, has a type the running game doesn't know (`Game::light_types`: common's and
+  the map's level's, or on the test map every TEST_LEVELS archive's), so one its own archive defines: a type
+  not known might be a directional one. On a thread, in the frame it's asked in a capture; once, kept for the
+  run (a level's data doesn't change), and one read at a time: a second click on the level being read waits
+  for that read ("as m14_a (still reading its level file...)"), and a value changed while it's read is lost
+  when the level's lighting comes in (a row picked meanwhile lets the read go, and so does the next map).
+  `as sdm_e34`. A slot the level has no light in is black (mp3 has no fill, mp2 no outdoor pair at all). The
+  pick is the row the lighting came from.
 * **Night** (`night`, the demo's preset from the levels' own lights): the sun is e34's moon (h_011d2ada, the
   second light of its outdoor pair: 0.20 0.27 0.49, from 44 degrees up; e34's slot 0 is its dusk-red "key") at
   half its brightness (`NIGHT_SHARE` 0.5: see "Verified"), the fill m14_a's tunnel fill (h_03a7075e, the fill
@@ -2047,8 +2050,17 @@ level_scene.rs `spawn_lighting`).
   One the page couldn't have set (a brightness past 1, a colour past 1, a member missing) is left out with a
   line ("the lighting: its sun's brightness 1.5 isn't from 0 to 1 (left out)"), the map lit as its own, and
   kept as #699's fog is: written back while the map has no lighting of its own. A brightness past 1 by no more
-  than 1/10000 (`READ_SLACK`: an earlier build of #704 wrote mp7's 1.0000082) is read as 1. A new map starts
-  with its own lighting (`Session::maps`): IMPORT LEVEL's map has its level's, CREATE LEVEL's the test map's.
+  than 1/10000 (`READ_SLACK`: an earlier build of #704 wrote mp7's 1.0000082) is read as 1.
+* **Each map starts at its own lighting**, as it starts: play_editor.rs `start_map` (`OnEnter(Playing)`, after
+  testtools.rs `reset` has counted the map in `Session::maps`) calls play_editor_lighting.rs `start_map`, which
+  lets go of what the last map set and kept (its file's members too), its light buffers and terrain, and a
+  level's lighting still being read for it. That's before a map file's load can set the file's lighting later
+  in the frame (play_editor_maps.rs `load_start`, in `MapsUpdate`; the lighting's `LightingUpdate` comes after).
+  IMPORT LEVEL's map has its level's lighting, CREATE LEVEL's the test map's, and a level switch (the level
+  tool's, BF_TEST_LEVEL) or a restart starts the map at its own too. It's started as the map starts, not by its
+  count alone: a new session (the main menu's EDITOR, play_editor.rs `open_from_menu`) counts its maps from 1
+  again, and before #704's third review its first map kept the last session's lighting (EDITOR, Night, the
+  main menu, EDITOR: the new map opened at Night and Ctrl+S wrote `"lighting": {"from": "night"}` into it).
 * **Not done**: the fill's colour and way, and the ambient's colour, are set by the rows alone; the terrain
   isn't lit by the light tool's lamps (#181); a level's surfaces lit from inside keep the level's indoor pair
   (#705).
@@ -4343,3 +4355,40 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
       them; `a_level_light_over_1_is_held_to_1`, `kept_members_stay_whatever_is_picked` and
       `the_shadow_goes_to_the_sun`) and play_editor_maps.rs's `the_lighting_is_saved_and_one_not_read_is_kept`.
       `cargo build --bins`: no errors or warnings.
+  * **Round 3** (the review's: a new EDITOR session's first map kept the last session's lighting; the slot-5
+    build, against round 2's build and main's f04b2e4; frames looked at):
+    * **Two sessions from the front end**, driven by `BF_MENU_PRESS`, `BF_TEST_BACK=90` (back to the editor's
+      menu after 90 map frames) and `BF_MENU_FRAMES=1400`, 80 frames (the first session's 0 to 29, the second's
+      30 to 79), with no lighting hook (a hook runs again on the second session's first map). The first session
+      loads a map at Night from LOAD LEVEL, the second starts from the main menu's EDITOR. The maps, in each run's
+      own maps folder: "A night 704" (the flat map at Night with three lamps), "B lit 704"
+      (sdm_e34 as m14_a), "C night e34" (sdm_e34 at Night) and "D own e34" (sdm_e34, with no `lighting`):
+      * TEST LEVEL after "A night 704" (`BF_MENU_PRESS="a@0.5;down@1.0;down@1.5;a@2.5;down@3.5;a@4.5;a@5.5;
+        b@20;b@21;a@22;down@23;down@23.5;down@24;a@25"`, with `BF_EDITOR_SAVE=1.5`): round 2's build opened the
+        test map at Night (frames 30 to 79 dark) and its Ctrl+S wrote `"from": "night"` into "test map 1"; this
+        one opens it at its own light and writes no `lighting`. Frames 0 to 29 are the same in the two builds.
+      * LOAD LEVEL "B lit 704" after "A night 704" (`...;a@5.5;b@20;b@22;a@24;down@26;a@28;down@30;a@32`, with
+        `BF_EDITOR_SAVE=1.5`): the file's lighting stays ("now as m14_a: 2 light buffers, 4 terrain layers" at
+        0.00; sdm_e34 lit lilac), and its Ctrl+S keeps `"from": "level:m14_a"`. Round 2's build first put the
+        carried Night in sdm_e34's light buffers ("Night put in 2 more light buffers"), then the file's lighting
+        over it (both at 0.00): the frames are the same in the two builds.
+      * IMPORT LEVEL after "C night e34" (`...;a@5.5;b@20;b@22;a@24;down@26;down@27;a@28;a@30`: sdm_e40, the
+        list's first): round 2's build put the carried Night in sdm_e40's two light buffers and left the rest
+        at its own (the water dark beside the lit shore: frames 30 to 79 differ from main's within x 0-605, y
+        67-473); this one's frames 30 to 79 are main's.
+      * LOAD LEVEL "D own e34" after "C night e34" (run B's presses; in this build's first run the A on EDITOR
+        was lost as the main menu came in and the run ended on OPTIONS, so it was run again with them 3 s apart,
+        `...;a@5.5;b@20;b@23;a@26;down@29;a@31;down@33;a@35`): frames 30 to 79 are main's. Round 2's build put
+        the carried Night in the light buffers and then the map's own, and gives the same frames.
+      * The second session's Ctrl+S (TEST LEVEL's, above) writes a file of its own, "test map 1", in both
+        builds, and "A night 704" keeps what the first session saved: play_editor_maps.rs `forget` lets the
+        last session's map file go as the front end opens (the review asked whether its `seen` kept it).
+    * **Nothing else changed** (`tools/capture_diff.py frames` against main's f04b2e4, the same hooks): round 2's
+      14 and a level switch in a test session (`--test BF_MAP=flat BF_TEST_LEVEL=1,sdm_e34`, 75 frames): 0
+      frames differ in each. With Night set on the flat map before the switch (`BF_EDITOR_LIGHTING=0.2,night`),
+      frames 3 to 15 differ (the flat map at Night) and sdm_e34's, 16 to 74, are main's.
+    * `cargo test`: 183 in the library (2 more ignored) and 1284 in the bin (1 more ignored), with
+      `each_map_starts_at_its_own_lighting` (Night, a kept member, the buffers set and a level being read on map
+      1; started again as map 1, it's at its own with nothing held, and a map file's lighting loaded after is
+      kept). A read let go as the next map starts isn't seen in a capture, which waits for a read in the frame
+      it's asked: the test holds one. `cargo build --bins`: no errors or warnings.
