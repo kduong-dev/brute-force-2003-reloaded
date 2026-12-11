@@ -12,7 +12,7 @@
 //!    `BOTTOM_ROWS`), glass as that frame is (`hud::TB_ALPHA`), with the health bar's red fill (`hud::HEALTH_FILL`) at the
 //!    characters' 1.66 units a hit point (`hud::BAR_PER_HP`; `BAR_FULL` at most), its label "Hummer" beside it in the hint lines'
 //!    look. It reads the hummer's hit points as the shots and the blasts leave them (play_scenery.rs `Scenery::hit_points`: the
-//!    hummer is a breakable object, 100 hit points, and a round's BALLISTIC, LASER or PARTICLE damage x0.25 since #677, the demo's own:
+//!    hummer is a breakable object, 100 hit points, and a round's BALLISTIC, LASER or PARTICLE damage x0.25 since #677 (not a blast's), the demo's own:
 //!    play_vehicle_wreck.rs `damage_factor`; the game's x1), full being the more of its type's hit
 //!    points and what it had as the ride started (`RideHud::full`: BF_SCENERY_HP may give it more). It stands centred over the
 //!    leave line, `BAR_GAP` above it.

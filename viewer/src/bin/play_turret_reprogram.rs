@@ -208,7 +208,7 @@ pub(super) fn can_hurt(scenery: &super::scenery::Scenery, t: &Turret) -> bool {
 pub(super) fn self_destruct(scenery: &mut super::scenery::Scenery, campaign: &mut flags::Campaign, game: &Game, player: &Player, t: &mut Turret) -> Option<f32> {
     let b = t.breakable?;
     let amount = scenery.hit_points(b)? * SELF_DESTRUCT_FACTOR;
-    scenery.hurt_now(game, b, amount, DTYPE_NORMAL, player.sim_time);
+    scenery.hurt_now(game, b, amount, DTYPE_NORMAL, false, player.sim_time);
     if world::arena().is_some_and(|a| a.is_dead(b)) {
         turrets::die(t, None, campaign, game, player);
     }

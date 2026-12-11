@@ -164,6 +164,9 @@ pub struct ObjectHit {
     /// FUN_002278e0 into the hit's +0x34), a bolt's or a pass-through ray's (bolt+0x48 through
     /// FUN_00224510, the hit's +0x34); None for a turret's bolt (play_bolts.rs `Strike::attacker`)
     pub by: Option<Who>,
+    /// whether it is a gun's round (a bolt's or a ray's: play_vehicle_wreck.rs `damage_factor`, #677), not a missile's direct
+    /// strike (an explosive's, as its blast; the demo's call)
+    pub round: bool,
 }
 
 /// This frame's direct hits on breakable objects (`ObjectHit`).
@@ -240,7 +243,8 @@ struct Breakable {
 #[derive(Component)]
 pub struct LateBreakable(pub u32);
 
-/// A shot on its way to a breakable object: lands after `delay` s, dealt by `by` (`ObjectHit::by`).
+/// A shot on its way to a breakable object: lands after `delay` s, dealt by `by` (`ObjectHit::by`); `round` whether it is a gun's
+/// round (`ObjectHit::round`; a hitscan shot is).
 struct PendingHit {
     delay: f32,
     target: usize,
@@ -248,6 +252,7 @@ struct PendingHit {
     damage_type: i64,
     push: Push,
     by: Option<Who>,
+    round: bool,
 }
 
 /// One part of a debris model: its placement in the model, the middle of its meshes (part
@@ -320,9 +325,9 @@ impl Scenery {
     /// §2.4, take40), so this one doesn't wait. It dies, breaks and keeps no killer as `damage` has it:
     /// the break's debris is let go by the dead-object queue at the next frame's start, as for any other
     /// kill.
-    pub(super) fn hurt_now(&mut self, game: &Game, b: usize, amount: f32, damage_type: i64, now: f32) {
+    pub(super) fn hurt_now(&mut self, game: &Game, b: usize, amount: f32, damage_type: i64, round: bool, now: f32) {
         let Some(at) = self.list.get(b).map(|x| x.place.translation) else { return };
-        damage(self, game, b, amount, damage_type, Push { at, dir: Vec3::ZERO }, None, now);
+        damage(self, game, b, amount, damage_type, round, Push { at, dir: Vec3::ZERO }, None, now);
     }
 
     /// The breakable objects a moving thing can break by running into them (#557, play_vehicle_impacts.rs): the intact
@@ -341,7 +346,7 @@ impl Scenery {
     /// doesn't kill it leaves it standing, as a shot does.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn ram(&mut self, game: &Game, b: usize, amount: f32, damage_type: i64, at: Vec3, dir: Vec3, by: Option<Who>, now: f32) {
-        damage(self, game, b, amount, damage_type, Push { at, dir }, by, now);
+        damage(self, game, b, amount, damage_type, false, Push { at, dir }, by, now);
     }
 
     /// A damage area at work this frame (play_effects.rs `area_damage`, #373), for what the
@@ -369,7 +374,7 @@ impl Scenery {
     /// killed by the area's owner.
     pub(super) fn deal_area_hits(&mut self, game: &Game, hits: AreaHits, now: f32) {
         for (i, value, kind, push, by) in hits.0 {
-            damage(self, game, i, value, kind, push, by, now);
+            damage(self, game, i, value, kind, false, push, by, now);
         }
     }
 }
@@ -809,7 +814,7 @@ fn hit_scenery(time: Res<Time>, mut scenery: ResMut<Scenery>, mut player: ResMut
                 if log {
                     println!("t {now:.2}: test hit on breakable {i} (h_{:08x}), {:.1} m away", s.list[i].name, at.xz().distance(player.position.xz()));
                 }
-                damage(s, &game.0, i, TEST_HIT_DAMAGE, TEST_HIT_TYPE, Push { at: at + Vec3::Y * 0.5, dir }, test_hit_by(), now);
+                damage(s, &game.0, i, TEST_HIT_DAMAGE, TEST_HIT_TYPE, true, Push { at: at + Vec3::Y * 0.5, dir }, test_hit_by(), now);
             }
         }
     }
@@ -831,7 +836,7 @@ fn hit_scenery(time: Res<Time>, mut scenery: ResMut<Scenery>, mut player: ResMut
                 let amount = (lo + (hi - lo) * u.random(1000) as f32 / 1000.0) * super::skills::roll_factor(u) * super::powerups::roll_factor(u)
                     * shot.falloff_at(t);
                 let push = Push { at: shot.origin + shot.dir * t, dir: shot.dir };
-                s.hits.push(PendingHit { delay: shot.delay(t), target: b, amount, damage_type: shot.damage_type, push, by: Some(u.who()) });
+                s.hits.push(PendingHit { delay: shot.delay(t), target: b, amount, damage_type: shot.damage_type, push, by: Some(u.who()), round: true });
             }
         }
     }
@@ -839,7 +844,7 @@ fn hit_scenery(time: Res<Time>, mut scenery: ResMut<Scenery>, mut player: ResMut
     for h in direct {
         if matches!(s.list.get(h.target).map(|b| &b.state), Some(State::Intact)) {
             s.hits.push(PendingHit { delay: 0.0, target: h.target, amount: h.amount, damage_type: h.damage_type, push: Push { at: h.at, dir: h.dir },
-                                     by: h.by });
+                                     by: h.by, round: h.round });
         }
     }
     // ... or on the box of one put down without collision (`LateBreakable`)
@@ -854,19 +859,19 @@ fn hit_scenery(time: Res<Time>, mut scenery: ResMut<Scenery>, mut player: ResMut
             let amount = (lo + (hi - lo) * u.random(1000) as f32 / 1000.0) * super::skills::roll_factor(u) * super::powerups::roll_factor(u)
                 * shot.falloff_at(t);
             let push = Push { at: shot.origin + shot.dir * t, dir: shot.dir };
-            s.hits.push(PendingHit { delay: shot.delay(t), target: b, amount, damage_type: shot.damage_type, push, by: Some(u.who()) });
+            s.hits.push(PendingHit { delay: shot.delay(t), target: b, amount, damage_type: shot.damage_type, push, by: Some(u.who()), round: true });
         }
     }
     let mut due = vec![];
     s.hits.retain_mut(|h| {
         h.delay -= dt;
         if h.delay <= 0.0 {
-            due.push((h.target, h.amount, h.damage_type, h.push, h.by));
+            due.push((h.target, h.amount, h.damage_type, h.push, h.by, h.round));
         }
         h.delay > 0.0
     });
-    for (b, amount, kind, push, by) in due {
-        damage(s, &game.0, b, amount, kind, push, by, now);
+    for (b, amount, kind, push, by, round) in due {
+        damage(s, &game.0, b, amount, kind, round, push, by, now);
     }
     // ... to the objects' centres
     for (at, radius, max, kind, label, flat, by) in landed {
@@ -882,7 +887,7 @@ fn hit_scenery(time: Res<Time>, mut scenery: ResMut<Scenery>, mut player: ResMut
             let dir = (o - at).normalize_or(Vec3::Y);
             // (a missile's blast object deals its share flat, play_missile.rs)
             let amount = if flat { max } else { max * (1.0 - d / radius) };
-            damage(s, &game.0, i, amount, kind, Push { at, dir }, by, now);
+            damage(s, &game.0, i, amount, kind, false, Push { at, dir }, by, now);
         }
     }
 }
@@ -893,16 +898,17 @@ fn by_name(by: Option<Who>, game: &Game) -> String {
 }
 
 /// Damage `amount` of `damage_type` to breakable `i` (times its type's factor, play_vehicle_wreck.rs
-/// `damage_factor`: the type's own, but the hummer's BALLISTIC, LASER and PARTICLE x0.25, the demo's, #677), dealt by
+/// `damage_factor`: the type's own, but the hummer's BALLISTIC, LASER and PARTICLE x0.25 from a `round`,
+/// a gun's shot, bolt or ray or the test hit, not a blast or an area: the demo's, #677), dealt by
 /// `by` (the record's attacker as a character): it breaks at 0 hitpoints, hit as `push` says, and
 /// keeps `by` as its killer (`Breakable::killer`).
 #[allow(clippy::too_many_arguments)]
-fn damage(s: &mut Scenery, game: &Game, i: usize, amount: f32, damage_type: i64, push: Push, by: Option<Who>, now: f32) {
+fn damage(s: &mut Scenery, game: &Game, i: usize, amount: f32, damage_type: i64, round: bool, push: Push, by: Option<Who>, now: f32) {
     let Some(b) = s.list.get_mut(i) else { return };
     if !matches!(b.state, State::Intact) {
         return;
     }
-    let factor = super::vehicle_wreck::damage_factor(game, b.kind, damage_type);
+    let factor = super::vehicle_wreck::damage_factor(game, b.kind, damage_type, round);
     let value = amount * factor;
     if value <= 0.0 {
         return;
@@ -1213,13 +1219,13 @@ mod tests {
         let mut s = Scenery { list: vec![object(true, false), object(false, false), object(true, true)], ..default() };
         for i in 0..3 {
             // (no type for kind 0: the factor is 1 for every damage type)
-            damage(&mut s, &game, i, 4.0, 1, push, Some(Who::Squad(1)), 0.0);
+            damage(&mut s, &game, i, 4.0, 1, true, push, Some(Who::Squad(1)), 0.0);
             assert_eq!(s.killer(i), None, "breakable {i} still stands");
-            damage(&mut s, &game, i, 8.0, 1, push, Some(Who::Squad(3)), 0.1);
+            damage(&mut s, &game, i, 8.0, 1, true, push, Some(Who::Squad(3)), 0.1);
             assert_eq!(s.killer(i), Some(Who::Squad(3)), "breakable {i}'s killing hit");
             let hp = s.list[i].hp;
-            damage(&mut s, &game, i, 50.0, 1, push, Some(Who::Squad(0)), 0.2);
-            damage(&mut s, &game, i, 50.0, 1, push, None, 0.3);
+            damage(&mut s, &game, i, 50.0, 1, true, push, Some(Who::Squad(0)), 0.2);
+            damage(&mut s, &game, i, 50.0, 1, true, push, None, 0.3);
             assert_eq!(s.killer(i), Some(Who::Squad(3)), "breakable {i} hit when dead");
             assert_eq!(s.list[i].hp, hp, "breakable {i} takes nothing when dead");
         }
