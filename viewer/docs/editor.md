@@ -40,6 +40,20 @@ on their own map:
   bar. Saved, its file says `"bare": true` ("The file", below), so loading it again (LOAD LEVEL,
   the level tool's Load, `BF_TEST_MAP_FILE`) makes the floor bare again; the music menu can still
   give it music, which the file keeps as any map's.
+  **A name** (#690, the product owner's ask): CREATE LEVEL's third row, **Name**, optional and
+  empty at first, is typed on LOAD LEVEL's rename keyboard ([menu.md](menu.md), "EDITOR"). A name
+  given is the map's own from its first frame (`MapFiles::name_new_map`, set by the menu's `apply`
+  after `maps` has made the new map nameless, `MapsSet`): the status bar says "A new map, "Castle":
+  a 64 m ground of sdm_e40 ground", the level tool (L) says "now: flat (the map "Castle")" and its
+  Save button "Save as "Castle" (Ctrl+S)", and Ctrl+S writes `Castle.json`
+  ("Saving and loading a map") without a question. A name a save would ask about (another saved
+  map's in any case, or one whose file holds another map or a file that isn't a map file: #188's
+  Save as rule) is refused on the menu, in red over the keyboard, as the rename refuses one (the
+  simpler of the ticket's two ways: nothing waits for the first save), and checked again as A makes
+  the map (one taken since, a saved map renamed to it say, opens the keyboard on it, refused), so
+  the first Ctrl+S has no question to ask; a file put there after the map is made is still asked
+  about, as any is. With no name the map is nameless until its first save, `test map <n>`, as before. The name
+  is the one map's: back from the editor, CREATE LEVEL's Name row is empty again.
 * **LOAD LEVEL**: a saved map of the maps folder, on its level, loaded on the session's first map
   as `BF_TEST_MAP_FILE` loads one (`MapFiles::load_on_first_map`; "Saving and loading a map"). The
   menu also deletes a saved map (after asking) and renames one, the file kept byte for byte but its
@@ -1630,7 +1644,8 @@ folder.
 
 * **Saving**: Ctrl+S in edit mode saves under the map's own name (the one it was loaded under or last saved
   as: the level tool's "now:" line reads `now: flat (the map "flat test")`; a map a level switch starts, or
-  the first of a new session from the front end's EDITOR, has none), else `<level> <n>` (`test map <n>` on the
+  the first of a new session from the front end's EDITOR, has none, but one CREATE LEVEL named, #690:
+  "From the front end"), else `<level> <n>` (`test map <n>` on the
   flat floor) with the first n no saved map has. The level tool's (L) second button, `Save as "<name>"`, saves
   under what's typed in its search box (the box filters the list as well; the button keeps the name), else as
   Ctrl+S does, and says `(Ctrl+S)` after the name when it's Ctrl+S's (#188's review: Ctrl+S had taken the
@@ -1857,7 +1872,7 @@ map began.
 |---|---|
 | `--edit` (command line) | the test session starts in edit mode (in place of `--test`) |
 | `BF_MENU_SCREEN=editor BF_MENU_GO=1` | the front end's EDITOR chosen, then its menu's TEST LEVEL (#309): LOADING, then the editor on the test map ([menu.md](menu.md); with the keys, `BF_MENU_PRESS="a@0.5;down@1.0;down@1.5;a@2.5;down@3.5;down@4.0;down@4.5;a@5.5"`: EDITOR is the main menu's third entry since #310, TEST LEVEL its menu's fourth since #309) |
-| `BF_MENU_SCREEN=editor_menu\|editor_create\|editor_load\|editor_delete\|editor_rename\|editor_import`, `BF_MENU_PICK=<n>` | the editor's menu (#309) and its screens: its entry n, CREATE LEVEL on ground n (0 the checker), LOAD LEVEL on saved map n (its delete question up; its rename open), IMPORT LEVEL on level n ([menu.md](menu.md), the hooks); `BF_MENU_PRESS`'s `y`, `n`, `delete`, `erase`, `done` and `type=<text>` drive its question and rename |
+| `BF_MENU_SCREEN=editor_menu\|editor_create\|editor_name\|editor_load\|editor_delete\|editor_rename\|editor_import`, `BF_MENU_PICK=<n>` | the editor's menu (#309) and its screens: its entry n, CREATE LEVEL on ground n (0 the checker; `editor_name` with its Name row's keyboard open, #690), LOAD LEVEL on saved map n (its delete question up; its rename open), IMPORT LEVEL on level n ([menu.md](menu.md), the hooks); `BF_MENU_PRESS`'s `y`, `n`, `delete`, `erase`, `done` and `type=<text>` drive its question, its rename and CREATE LEVEL's name |
 | `BF_TEST_EDIT=<s>[,<x>,<y>,<z>,<yaw>,<pitch>][;...]` | F5 in play: edit mode, the edit camera put there (else where it last was, else where the camera is) |
 | `BF_TEST_PLAY=<s>[,start][;...]` | F5 in edit mode: play from the pointer; `start`: Shift+F5, from the map's start |
 | `BF_TEST_POINTER=<s>,<x>,<y>` | the edit mode's pointer at that place of the window (0..1 across and down from the top left), as if the mouse were there |

@@ -43,7 +43,8 @@
 //!    into the player's folder, as it never touches the player's settings (#506). A map is `<name>.json`
 //!    (`file_name`).
 //!  - **Saving** (Ctrl+S in edit mode, the level tool's Save as button, BF_EDITOR_SAVE): the map as it's
-//!    made. Ctrl+S saves under the map's own name (the one it was loaded or last saved under), else
+//!    made. Ctrl+S saves under the map's own name (the one it was loaded or last saved under, or CREATE
+//!    LEVEL gave it: #690, `MapFiles::name_new_map`), else
 //!    `<level> <n>` (`MapFiles::save_name`); the Save as button under the name typed in the level tool's
 //!    search box, else as Ctrl+S (#188's review). The map's own file (the one it was loaded from or last
 //!    saved to, `MapFiles::own`) is written over without a word; any other file there is asked about
@@ -1232,7 +1233,8 @@ impl MapFiles {
         self.stamp
     }
 
-    /// The map's name: the file it was loaded from or last saved to.
+    /// The map's name: its file's (the one it was loaded from or last saved to), or the one CREATE LEVEL
+    /// gave it (#690).
     pub(super) fn name(&self) -> Option<&str> {
         self.name.as_deref()
     }
@@ -1252,6 +1254,15 @@ impl MapFiles {
     /// loaded on the session's first map, its level, as BF_TEST_MAP_FILE's is (`start_file`).
     pub(super) fn load_on_first_map(&mut self, file: MapFile, path: PathBuf, problems: Vec<String>) {
         self.pending = Some(Pending::new(file, path, problems, 0));
+    }
+
+    /// The front end's CREATE LEVEL with a name given (#690, play_editor_menu.rs `apply`, on the new map's
+    /// first frame): `name` (`clean_name`'s, one the menu checked no save would ask about) is the map's
+    /// own, as a load or a save names it: Ctrl+S saves under it (`save_name`), the level tool shows it.
+    /// It has no file of its own yet (`own`), so a file there by then is asked about as any is.
+    pub(super) fn name_new_map(&mut self, name: String) {
+        self.name = Some(name);
+        self.own = None;
     }
 
     /// The map file a load puts on the next map to start, if one waits for it (the level tool's Load: not
@@ -1416,6 +1427,11 @@ fn short(why: &str) -> String {
 #[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct MapsUpdate;
 
+/// `maps`'s place in `MapsUpdate`: the front end's CREATE LEVEL names its new map after it
+/// (play_editor_menu.rs `apply`, #690), as its new map's reset makes the map nameless.
+#[derive(SystemSet, Clone, Debug, PartialEq, Eq, Hash)]
+pub(super) struct MapsSet;
+
 /// The maps' state and systems, in `MapsUpdate` each frame of a test session: `maps`, then the level
 /// objects' changes a load asked for; a save's answer keys early in `Update` (`answer_keys`); `forget` as
 /// the front end opens. Added after play_editor_ground.rs's (its schedule is put after that one's).
@@ -1423,7 +1439,8 @@ pub fn plugin(app: &mut App) {
     app.init_schedule(MapsUpdate);
     app.world_mut().resource_mut::<MainScheduleOrder>().insert_after(super::editor_ground::GroundUpdate, MapsUpdate);
     app.init_resource::<MapFiles>()
-        .add_systems(MapsUpdate, (maps.run_if(super::testtools::active), super::editor_select::load_edits_system().run_if(super::testtools::active)).chain())
+        .add_systems(MapsUpdate, (maps.run_if(super::testtools::active).in_set(MapsSet),
+                                  super::editor_select::load_edits_system().run_if(super::testtools::active)).chain())
         .add_systems(Update, answer_keys.after(super::testtools::press_keys).before(super::testtools::before_input).run_if(super::testtools::active))
         .add_systems(OnEnter(AppState::Menu), forget);
 }
@@ -1510,7 +1527,8 @@ struct Reading<'w, 's> {
 /// The maps each frame of a test session: on a new map the folder listed again (and BF_TEST_MAP_FILE's
 /// problem shown); a save asked for (Ctrl+S in edit mode, the level menu's Save as, BF_EDITOR_SAVE)
 /// made; a load asked for (the level menu's saved map, BF_EDITOR_LOAD) read and its level switched to;
-/// and a load under way taken a stage on (see the module's notes).
+/// and a load under way taken a stage on (see the module's notes). The front end's CREATE LEVEL names its
+/// map after it (`MapsSet`, #690), so the new map's reset here doesn't undo the name.
 fn maps(mut files: ResMut<MapFiles>, input: Input, mut making: Making, reading: Reading) {
     let files = &mut *files;
     let log = std::env::var("BF_TOOLS_LOG").is_ok();
