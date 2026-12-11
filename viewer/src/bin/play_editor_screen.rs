@@ -177,6 +177,10 @@ pub(super) struct ToolList {
     /// the tool reads the list's keys itself (Up / Down, Page Up / Down): the screen leaves them to
     /// it (the selection's, #187, whose arrows move the thing selected)
     pub(super) own_keys: bool,
+    /// the status bar's name for the list and its hints, where they aren't the tool's own (the Sky
+    /// tool's fog view, #699: "Fog" and its keys); dropped when another list is published in its place
+    /// (`rows_of`, `rows_anew`)
+    pub(super) status: Option<(String, String)>,
     /// the row asked for, and the button pressed: the tool takes them (`take`)
     want: Option<Ask>,
     press: Option<usize>,
@@ -191,6 +195,9 @@ impl ToolList {
     /// count (`n`): a list is made once and only grows (a scan coming in).
     pub(super) fn rows_of(&mut self, source: &str, n: usize, make: impl FnOnce() -> Vec<ListRow>) {
         if self.source != source || self.rows.len() != n || self.stamp == 0 {
+            if self.source != source {
+                self.status = None;
+            }
             self.rows = make();
             self.source = source.to_string();
             self.stamp = STAMPS.fetch_add(1, Ordering::Relaxed);
@@ -201,6 +208,9 @@ impl ToolList {
     /// editor's selection's, #187: a thing moved, deleted or put back). The view keeps its search,
     /// folds and scroll (`View::refresh`).
     pub(super) fn rows_anew(&mut self, source: &str, rows: Vec<ListRow>) {
+        if self.source != source {
+            self.status = None;
+        }
         self.rows = rows;
         self.source = source.to_string();
         self.stamp = STAMPS.fetch_add(1, Ordering::Relaxed);
@@ -2359,7 +2369,11 @@ fn screen_view(mut commands: Commands, time: Res<Time>, tools: Res<Tools>, edito
         }
         (None, Panel::None) => "Edit mode".to_string(),
         (None, p) => {
-            let name = super::editor::TOOLS.iter().find(|t| t.panel == p).map_or(String::new(), |t| super::testtools::title(t.name));
+            // (the list's own name where it has one: the Sky tool's fog view's, #699)
+            let name = match &list.status {
+                Some((name, _)) => name.clone(),
+                None => super::editor::TOOLS.iter().find(|t| t.panel == p).map_or(String::new(), |t| super::testtools::title(t.name)),
+            };
             match list.pick.and_then(|i| list.rows.get(i)) {
                 Some(r) if r.category.is_empty() => format!("{name}: {}", r.label),
                 Some(r) => format!("{name}: {} ({})", r.label, r.category),
@@ -2382,9 +2396,10 @@ fn screen_view(mut commands: Commands, time: Res<Time>, tools: Res<Tools>, edito
     let (what_w, what_colour) = if tile.is_some() { (third * 2.0 - 100.0, rgba(TEXT)) } else { (third + 40.0, rgba(TEXT_ON)) };
     write(&mut ui.texts, n.status[0], &fit(&what, &fonts::BODY12, what_w), MARGIN, y, what_colour, Across::Left);
     write(&mut ui.texts, n.status[1], &ground, third + 60.0, y, rgba(TEXT), Across::Left);
-    let (right, colour) = match &status.message {
-        Some((m, _)) => (m.clone(), rgba(BRIGHT)),
-        None => (hints(panel).to_string(), rgba(GREY)),
+    let (right, colour) = match (&status.message, &list.status) {
+        (Some((m, _)), _) => (m.clone(), rgba(BRIGHT)),
+        (None, Some((_, own))) => (own.clone(), rgba(GREY)),
+        (None, None) => (hints(panel).to_string(), rgba(GREY)),
     };
     write(&mut ui.texts, n.status[2], &fit(&right, &fonts::BODY12, status_room(size.x)), size.x - MARGIN, y, colour, Across::Right);
     // the pictures of the lines past the window, asked for after the shown ones' (#521): a page more
