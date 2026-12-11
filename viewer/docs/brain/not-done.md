@@ -6,6 +6,10 @@
   [alert.md](alert.md) ("Not done, or a guess"): the stand-up from a crouch's timing, the first steps a frame late at
   15 fps, the overlay's look (not filmed), the squad's alert state, the scripted ALERTs of e16.
 
+* The scripted goals at a point (#655): what isn't, or is a guess, is listed on [scripted-points.md](scripted-points.md)
+  ("Not done"): the view's turn toward GOAL_ATTACK's look, IDLE's turn to open space, an IDLE with no point and an ATTACK
+  with a record object (#235), the dormancy (#660), the run up m01_a's ramps 15% fast.
+
 * EVT_HEALTH_LOW (5) for the level's characters: the game posts theirs from the damage handler (0x3e756-0x3e834,
   which skips squad brains), and what their personalities draw for it isn't in the demo. The squad's own heal is
   #329's ([squad/heal.md](../squad/heal.md)).
@@ -26,7 +30,8 @@
   (struck out: GOAL_TURN, 112, h_fee60d0c's answer to 48 and 52; GOAL_FOLLOW_HOLD_BACK, 132, h_e9b4c523's, the squad's follow
   personality's parent; GOAL_PURSUE, 10, the grenade's EVT_USER0), the route's first point as the game's route code picks it
   (take05 / take10's Ugly turned south, the demo's north), the idle gap of 0.10-0.24 s before CLOSE's first step, the standing
-  enemy's body following its view (FUN_00119fa0), the push stage and the corridor stand of GOAL_TURN (FUN_00033b00), the
+  enemy's body following its view (FUN_00119fa0; a body with no arm chain, the hounds', turns its feet to its aim since
+  #655), the push stage and the corridor stand of GOAL_TURN (FUN_00033b00), the
   controlled character as a listener (the squad's own brains would get the noises), and the squad AI's shots naming its target
   to a friend (its target isn't a brain's here). (Done in #444: a brain's walk backs up after a turn with FUN_001195c0's pick,
   and every enemy's body follows its move at the game's step, 288-720 degrees a second: [hearing.md](hearing.md) "CLOSE".) (ATTACK_VARY's strafes, crouches and dodges and

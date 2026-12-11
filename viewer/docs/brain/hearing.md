@@ -198,7 +198,8 @@ order (the demo's list, for the in-place change), BF_TEST_* stagings for the tak
   0.10, 0.16, 0.24 s before the BACKSTEP; part of take09's is the log clock standing still); the game's view holds still
   in it. The demo's CLOSE walks from the frame after the turn, and its view turns toward CLOSE's direction during the
   frames the walk stands. (Code question Q2 of #444's spec: the brain is idle one to three AI frames while CLOSE plans.)
-* **The body when it stands** (FUN_00119fa0's follow of the view) is not modelled for the enemies: the demo's Ugly that
+* **The body when it stands** (FUN_00119fa0's follow of the view) is not modelled for the enemies (but for a body with no
+  arm chain, the hounds', which turns its feet to its aim standing since #655: play.rs `stand_aim_yaw`): the demo's Ugly that
   stops keeps its last facing, where the game's body goes on toward its view (take09 shot 2's idle gap: the body 151.9 ->
   133.9 over 0.27 s while the aim held at 128.3 -> 114.1).
 * **take09 shot 2's geometry meets a boulder in the demo's feelers** (the Ugly at (-72.12, 46.15), the way west) that the

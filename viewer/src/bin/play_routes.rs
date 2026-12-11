@@ -965,7 +965,7 @@ fn blocker(m: &mut Player, mates: &[Mate], g: &mut Graph, dt: f32) {
 ///  - else the detour (`detour`, FUN_00042280), and when its search finds nothing, for a brain out
 ///    of the squad (brain+0x3c4 bit 8 clear: the level's enemies, #336) whose target was seen in
 ///    the last second, GOAL_ATTACK_GUARD pushed for 6 s (FUN_00042620, play_goals.rs
-///    `stuck_guard`: its goal done, the route with it), else the re-route (`reroute`,
+///    `stuck_guard`: the goal it ran ended, the route with it), else the re-route (`reroute`,
 ///    FUN_00042490). A character walking a cutscene's 105 (brain mode 7, `Player::script_walk`)
 ///    never takes the guard: the push is a goal, and mode 7's goal goes on (#337); the game's re-route
 ///    follows. Where the detour finds nothing for one, the demo's stopgap (play_script_walk.rs

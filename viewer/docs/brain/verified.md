@@ -13,6 +13,10 @@ e23_vary's (24.33 s), and the regressions against main (the schedule identical; 
 diverging after the Red Hand patrol's start; the tutorial's and e34's walking enemies at another stride phase; e05's turret stage 0.8 s
 later; the e05 guard h_1a3ca3dd, a `locomotion 1` spawn off its home, standing on its pedestal as on main).
 
+m01_a's escort, the scripted goals at a point and the home they move (#655), are verified on [scripted-points.md](scripted-points.md)
+("Verified (#655)"): the chain from P_start to the saves against takes 01-02, three deaths against take03, NPC Brutus's against
+take05, and the regressions against main.
+
 GOAL_HIDE, GOAL_HIDE_SLOPPY and the event 93 (#453) are verified on [hide.md](hide.md) ("Verified"): the ticket's e13 repro,
 the staged posts on e34, and the regressions against main. No footage of the game's hide exists yet.
 

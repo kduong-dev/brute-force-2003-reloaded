@@ -809,7 +809,9 @@ pub struct ScriptedGoal {
     /// h_ebbd515f: the record's +0x88 bit 2 (0x203cc4; its reader not traced). True on 4 of the 803
     pub bit2: bool,
     /// h_f1ab4905: the record's +0x88 bit 1 is cleared (0x203c83-0x203c97), so the step doesn't count
-    /// its timeout. True on 170 (the 0.1 s and 0.01 s IDLEs at a point among them)
+    /// its timeout. True on 170 (the 0.1 s and 0.01 s IDLEs at a point among them). GOAL_ATTACK's,
+    /// ATTACK_VARY's and IDLE's walk to a point sets the bit at the route's end (0x2ee8f-0x2eea7 and
+    /// FUN_000279d0's state 0), so theirs is counted from the arrival (#655, play_ai_triggers.rs)
     pub untimed: bool,
     /// h_142eee21: the record's +0x88 bit 9 (0x203c9d-0x203caa): its exit event unlocks the goal (bit 8:
     /// events may interrupt it, FUN_00039980 stops at it) instead of ending it. True on 12
