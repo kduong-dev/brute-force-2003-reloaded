@@ -184,7 +184,9 @@ pub struct Arena {
     /// level object index -> its breakable index
     breakable_of: HashMap<usize, u32>,
     /// the flat test floor's ground: a plane at this height under every point, terrain (an
-    /// arena made for the flat floor when the test tools put scenery on it, `Arena::flat`)
+    /// arena made for the flat floor when the test tools put scenery on it, `Arena::flat`); not
+    /// where the map editor's ground is (`flat_at`), nor anywhere on a map that ends at its ground
+    /// (`plane`, #674)
     flat: Option<f32>,
     /// the bodies numbered so far (`Tri::body`); the flat floor's ground is body FLAT_BODY
     bodies: u32,
@@ -218,6 +220,12 @@ pub struct Arena {
     /// the map editor's ground on the flat test floor (#194, `GroundGrid`), with its first triangle
     /// and its body: the flat floor's plane isn't under it (`flat_at`)
     ground: Option<(GroundGrid, u32, u32)>,
+    /// whether the map ends where the map editor's ground does (#674): a map made with the editor's
+    /// CREATE LEVEL (bf_play's bare floor, #309) is its ground and nothing round it, so the flat
+    /// floor's plane is nowhere (`plane`): past the ground's edge nothing is met, stood on or come
+    /// down on, and what goes over it falls (`edge`, `past_edge`). Set by `set_ground`, and only
+    /// with a ground
+    ends_at_ground: bool,
     /// the map editor's pools on the flat test floor (#186, `PoolVolume`): the place of the first
     /// one's liquid in `liquids` (theirs are the last) and their bodies, one each
     pools: Option<(u32, Vec<u32>)>,
@@ -1451,7 +1459,7 @@ impl Arena {
     pub fn flat(ground: f32) -> Arena {
         Arena { cells: HashMap::new(), tris: vec![], starts: vec![], doors: vec![], liquids: vec![], broken: vec![], dead: vec![], gone: vec![],
                 breakable_of: HashMap::new(), flat: Some(ground), bodies: 0, spans: vec![], solid_shell: vec![], has_objects: false, next_object: 0,
-                detached: vec![], moves: AtomicBool::new(false), moving: RwLock::new(vec![]), ground: None, pools: None }
+                detached: vec![], moves: AtomicBool::new(false), moving: RwLock::new(vec![]), ground: None, ends_at_ground: false, pools: None }
     }
 
     /// Whether this is the flat test floor's arena (`Arena::flat`): what the flat floor has of its
@@ -1470,7 +1478,7 @@ impl Arena {
                 spans: self.spans.clone(), solid_shell: self.solid_shell.clone(), has_objects: self.has_objects, next_object: self.next_object,
                 detached: flags(&self.detached),
                 moves: AtomicBool::new(self.moves.load(Ordering::Relaxed)), moving: RwLock::new(moving), ground: self.ground,
-                pools: self.pools.clone() }
+                ends_at_ground: self.ends_at_ground, pools: self.pools.clone() }
     }
 
     /// Puts the map editor's ground into the current map's arena (#194): `grid` with its `heights`
@@ -1478,17 +1486,21 @@ impl Arena {
     /// floor's alone: with no arena, one of its flat ground at `flat` is made first (as `place`
     /// makes one); a map's own arena is left as it is (None: its terrain isn't the editor's), and
     /// so is no arena when there's no ground to put in. The shared arena is read-only, so a copy
-    /// takes its place (as `place`'s).
-    pub fn set_ground(grid: Option<(GroundGrid, &[f32])>, flat: f32) -> Option<Arc<Arena>> {
+    /// takes its place (as `place`'s). With `ends` (a map made with the editor's CREATE LEVEL, #674)
+    /// the map ends at the ground's edge, the flat floor's plane gone (`ends_at_ground`); with no
+    /// ground the plane is whole again whatever `ends` says.
+    pub fn set_ground(grid: Option<(GroundGrid, &[f32])>, flat: f32, ends: bool) -> Option<Arc<Arena>> {
         let mut slot = ARENA.write().unwrap_or_else(|e| e.into_inner());
         if slot.as_deref().is_some_and(|a| !a.is_flat()) || (slot.is_none() && grid.is_none()) {
             return None;
         }
         let a = slot.as_deref().map_or_else(|| Arena::flat(flat), Arena::duplicate).without_ground();
-        let a = Arc::new(match grid {
+        let mut a = match grid {
             Some((grid, heights)) => a.with_ground(grid, heights),
             None => a,
-        });
+        };
+        a.ends_at_ground = ends && a.ground.is_some();
+        let a = Arc::new(a);
         *slot = Some(a.clone());
         Some(a)
     }
@@ -1646,10 +1658,30 @@ impl Arena {
         self.ground.map(|g| g.0)
     }
 
-    /// The flat test floor's plane at (x, z) (its height), if the arena is the flat floor's and the
-    /// map editor's ground (#194) isn't there.
+    /// The flat test floor's plane at (x, z) (its height), if the arena is the flat floor's, its
+    /// plane goes on past the map editor's ground (`plane`) and the ground (#194) isn't there.
     fn flat_at(&self, x: f32, z: f32) -> Option<f32> {
-        self.flat.filter(|_| !self.ground.is_some_and(|(g, ..)| g.covers(x, z)))
+        self.plane().filter(|_| !self.ground.is_some_and(|(g, ..)| g.covers(x, z)))
+    }
+
+    /// The flat test floor's plane's height, if the arena is the flat floor's and has its plane: none
+    /// on a map that ends at the map editor's ground (`ends_at_ground`, #674), where the plane is
+    /// neither drawn (bf_play's play_editor_ground.rs `draw_ground`) nor met.
+    fn plane(&self) -> Option<f32> {
+        self.flat.filter(|_| !self.ends_at_ground)
+    }
+
+    /// Where a map that ends at the map editor's ground (#674, `ends_at_ground`) ends: its ground's
+    /// least and greatest (x, z) (`GroundGrid::bounds`). None on any other map, whose floor's plane
+    /// or level collision goes on.
+    pub fn edge(&self) -> Option<(Vec2, Vec2)> {
+        self.ground.filter(|_| self.ends_at_ground).map(|(g, ..)| g.bounds())
+    }
+
+    /// Whether (x, z) is past the edge of a map that ends at its ground (`edge`): outside the ground
+    /// seen from above, where nothing is under it. False on any other map, and on the edge itself.
+    pub fn past_edge(&self, x: f32, z: f32) -> bool {
+        self.edge().is_some_and(|(lo, hi)| x < lo.x || x > hi.x || z < lo.y || z > hi.y)
     }
 
     /// The flat floor's plane at height `g` round the box `lo`..`hi` (seen from above), as faces
@@ -3077,8 +3109,9 @@ impl Arena {
             ShotHit { t, normal: if n.dot(dir) > 0.0 { -n } else { n }, material: tri.material & MATERIAL_ID, terrain: tri.terrain, body: tri.body,
                       breakable: tri.piece.filter(|p| !p.1).map(|p| p.0 as usize) }
         }).collect();
-        // (the flat floor's ground, met from above, but where the map editor's ground is: #194)
-        if let Some(g) = self.flat.filter(|_| dir.y < -1e-4) {
+        // (the flat floor's ground, met from above, but where the map editor's ground is: #194; none
+        // on a map that ends at its ground, #674: `plane`)
+        if let Some(g) = self.plane().filter(|_| dir.y < -1e-4) {
             let d = (g - origin.y) / dir.y;
             let at = origin + dir * d;
             if d > 1e-3 && d <= max && self.flat_at(at.x, at.z).is_some() {
@@ -3128,7 +3161,7 @@ impl Arena {
         let Some(&first) = points.first() else { return vec![] };
         let (lo, hi) = points.iter().fold((first, first), |(lo, hi), &p| (lo.min(p), hi.max(p)));
         let mut out = vec![];
-        if let Some(g) = self.flat.filter(|&g| lo.y <= g) {
+        if let Some(g) = self.plane().filter(|&g| lo.y <= g) {
             for ground in self.flat_faces(g, lo, hi, false) {
                 if convex_meet(points, &ground) {
                     out.push(ground);
@@ -3196,7 +3229,7 @@ impl Arena {
     pub fn faces_near_except(&self, lo: Vec3, hi: Vec3, body: Body, own: &[u32]) -> Vec<Face> {
         let remains: Vec<(u32, bool)> = own.iter().filter_map(|o| self.breakable_of.get(&(*o as usize)).map(|&b| (b, true))).collect();
         let mut out = vec![];
-        if let Some(g) = self.flat.filter(|&g| lo.y <= g) {
+        if let Some(g) = self.plane().filter(|&g| lo.y <= g) {
             out.extend(self.flat_faces(g, lo, hi, true).into_iter().map(|v| Face { v, n: Vec3::Y, two_sided: false, blocker: false, material: 0 }));
         }
         let (c0, c1) = (cell(lo.x, lo.z), cell(hi.x, hi.z));
@@ -3300,7 +3333,7 @@ impl Arena {
     fn ray_tri_where(&self, origin: Vec3, dir: Vec3, max: f32, keep: impl Fn(&Tri) -> bool) -> Option<(f32, Option<Tri>)> {
         let mut best = max;
         let mut hit = None;
-        if let Some(g) = self.flat.filter(|_| dir.y < -1e-4) {
+        if let Some(g) = self.plane().filter(|_| dir.y < -1e-4) {
             let d = (g - origin.y) / dir.y;
             let at = origin + dir * d;
             if d > 1e-3 && d < best && self.flat_at(at.x, at.z).is_some() {
@@ -4471,6 +4504,36 @@ mod tests {
         let away = (Vec3::new(10.0, -1.0, 10.0), Vec3::new(11.0, 1.0, 12.0));
         assert_eq!(a.flat_faces(0.0, away.0, away.1, true), Arena::flat(0.0).flat_faces(0.0, away.0, away.1, true));
         assert!(a.faces_near(lo, hi, Body::Thing).iter().filter(|f| f.v.iter().all(|v| v.y == 0.0)).all(|f| f.n == Vec3::Y));
+    }
+
+    /// #674: on a map that ends at the editor's ground (`ends_at_ground`) the ground is the floor as
+    /// before, and past its edge there's nothing: no floor for a character or a thing, no terrain, no
+    /// ray's hit, none of the plane's faces for the camera's wedge or a ragdoll. The edge is the
+    /// ground's (`edge`, `past_edge`: not on the edge itself). Without the flag the plane goes on
+    /// round the ground as before.
+    #[test]
+    fn a_map_that_ends_at_its_ground_has_nothing_past_it() {
+        let (mut a, grid, _) = arena_with_ground(|_, _| 0.0);
+        assert_eq!(a.edge(), None);
+        assert!(!a.past_edge(6.0, 0.0));
+        assert_eq!(a.floor_below(6.0, 0.0, 5.0, Body::Character).map(|f| f.0), Some(0.0));
+        a.ends_at_ground = true;
+        assert_eq!(a.edge(), Some(grid.bounds()));
+        assert!(a.past_edge(6.0, 0.0) && a.past_edge(0.0, -4.5));
+        assert!(!a.past_edge(0.0, 0.0) && !a.past_edge(4.0, 4.0) && !a.past_edge(-4.0, 1.0));
+        assert_eq!(a.floor_below(0.0, 0.0, 5.0, Body::Character).map(|f| f.0), Some(0.0));
+        assert!(a.floor_below(6.0, 0.0, 5.0, Body::Character).is_none());
+        assert!(a.floor_below(6.0, 0.0, 5.0, Body::Thing).is_none());
+        assert_eq!(a.ground(6.0, 0.0), None);
+        assert!(a.ray(Vec3::new(6.0, 10.0, 0.0), Vec3::NEG_Y, 50.0).is_none());
+        assert!(a.ray_shot(Vec3::new(6.0, 10.0, 0.0), Vec3::NEG_Y, 50.0, None).is_none());
+        assert!(a.ray_shot_all(Vec3::new(6.0, 10.0, 0.0), Vec3::NEG_Y, 50.0).is_empty());
+        assert!((a.ray(Vec3::new(1.0, 10.0, 0.0), Vec3::NEG_Y, 50.0).unwrap() - 10.0).abs() < 1e-4);
+        let (lo, hi) = (Vec3::new(5.0, -1.0, -1.0), Vec3::new(6.0, 1.0, 1.0));
+        assert!(a.faces_near(lo, hi, Body::Thing).is_empty());
+        assert!(a.hull_triangles_except_all(&[lo, hi, Vec3::new(5.0, 1.0, 1.0), Vec3::new(6.0, -1.0, -1.0)], &[]).is_empty());
+        // (a copy keeps it, as every change to the shared arena makes one: `duplicate`)
+        assert!(a.duplicate().past_edge(6.0, 0.0));
     }
 
     /// #194: on the editor's ground a body walks up a 30-degree slope and is held at the foot of a

@@ -1840,7 +1840,11 @@ pub(super) fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
     let (origin, dir) = crosshair(&player, &tools);
     for Spawn { kind, team, fight, follow, frozen, at, placed, again, gun } in spawns {
         let ground = match at {
-            Some((p, from, _)) => Some(Vec3::new(p.x, floor_y(p.x, p.y, from.unwrap_or(player.position.y + GROUND + 50.0), world::Body::Character), p.y)),
+            // (#674) a place past the edge of a map that ends at its ground (an NPC put down before the ground was made
+            // smaller, made again from its map file) on the ground inside it, not in the void (play_editor_edge.rs)
+            Some((p, from, _)) => Some(super::editor_edge::onto_ground(p, world::Body::Character).unwrap_or_else(|| {
+                Vec3::new(p.x, floor_y(p.x, p.y, from.unwrap_or(player.position.y + GROUND + 50.0), world::Body::Character), p.y)
+            })),
             None => ground_point(origin, dir),
         };
         let Some(ground) = ground else {

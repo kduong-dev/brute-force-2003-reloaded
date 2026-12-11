@@ -1058,8 +1058,10 @@ fn squad_around(start: usize, origin: Option<(Vec3, f32)>, deathmatch: bool, spa
 /// way it faces; None: the flat floor's origin, facing -z): half the formation's spacing round a
 /// place (a map's start, the map editor's play from here), its whole spacing round the flat
 /// floor's origin; on the floor (under `origin`'s height + 1 m; on the map editor's ground on its
-/// terrain or over it, `stand_y`, #194) and out of the walls there. `squad_around`'s, and the test
-/// map's squad menu's for a member it adds (#302, play_testsquad.rs).
+/// terrain or over it, `stand_y`, #194) and out of the walls there; a place past the edge of a map
+/// that ends at its ground on the ground inside it (#674, play_editor_edge.rs `onto_ground`: a 16 m
+/// ground's edge is in the formation's back rank). `squad_around`'s, and the test map's squad
+/// menu's for a member it adds (#302, play_testsquad.rs).
 fn place_in_formation(m: &mut Player, origin: Option<(Vec3, f32)>, place: usize) {
     let f = FORMATION[place % FORMATION.len()];
     let top = origin.map_or(GROUND, |(at, _)| at.y + 1.0);
@@ -1067,6 +1069,9 @@ fn place_in_formation(m: &mut Player, origin: Option<(Vec3, f32)>, place: usize)
         Some((at, yaw)) => Vec3::new(at.x, 0.0, at.z) + Quat::from_rotation_y(yaw) * Vec3::new(f.x * 0.5, 0.0, f.y * 0.5),
         None => Vec3::new(f.x, 0.0, f.y),
     };
+    if let Some(on) = editor_edge::onto_ground(m.position.xz(), world::Body::Character) {
+        m.position = Vec3::new(on.x, 0.0, on.z);
+    }
     if let Some(a) = world::arena() {
         let feet = stand_y(m.position.x, m.position.z, top, world::Body::Character);
         let q = a.push_out(Vec2::new(m.position.x, m.position.z), BODY_RADIUS, feet, feet + BODY_HEIGHT, STEP_UP, world::Body::Character);
@@ -1533,6 +1538,8 @@ mod editor_freeze;
 mod editor_select;
 #[path = "play_editor_ground.rs"]
 mod editor_ground;
+#[path = "play_editor_edge.rs"]
+mod editor_edge;
 #[path = "play_editor_paint.rs"]
 mod editor_paint;
 #[path = "play_editor_pools.rs"]
@@ -2276,10 +2283,12 @@ fn test_goto() -> Option<Vec<f32>> {
 }
 
 /// The floor's height at (x, z) no higher than `top` for `body`: the map's terrain or an object's
-/// floor, else the flat test floor. A blocker's top is a character's floor alone: a grenade, a
+/// floor, else the flat test floor; past the edge of a map that ends at its ground (#674, a map the
+/// editor's CREATE LEVEL made) none but the void's far down, so what goes over it falls
+/// (play_editor_edge.rs VOID_FLOOR). A blocker's top is a character's floor alone: a grenade, a
 /// pickup, a casing or a decal comes down on what's under it (`world::Body`, #298).
 fn floor_y(x: f32, z: f32, top: f32, body: world::Body) -> f32 {
-    world::arena().and_then(|a| a.floor_below(x, z, top, body)).map_or(GROUND, |f| f.0)
+    world::arena().and_then(|a| a.floor_below(x, z, top, body).map(|f| f.0).or_else(|| editor_edge::void_at(&a, x, z))).unwrap_or(GROUND)
 }
 
 /// The height a character put at (x, z) stands at, its floor looked for from `top` (`floor_y`). On
@@ -3442,7 +3451,9 @@ struct Player {
     /// 0x1257a7, so FUN_00115d50 skips FUN_000dfff0) and no shoves, the game takes the body out
     /// at once (FUN_001252b0: its removal timer -99, a squad member out of the world) and the
     /// demo hides it (`ragdoll::hide_vaporised`). The vaporise's effect, the carrier blast that
-    /// chains and the bio build-up are #147's (#419 for the build-up)
+    /// chains and the bio build-up are #147's (#419 for the build-up). Set too for a body that fell
+    /// far past the edge of a map that ends at its ground (#674, play_editor_edge.rs
+    /// `take_out_fallen_body`): taken out the same way, its ragdoll dropped
     vaporised: bool,
     /// the bioreactive death's vaporise, for play_bio.rs to take (#147): where the body was, who
     /// killed it and its max HP (the blast's owner and its factor), set with `vaporised`
@@ -6867,6 +6878,8 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     }
     // bodies: the dead fall limp (the game's ragdoll, play_ragdoll.rs). Nothing living does: the game
     // never knocks one of the squad down (#471, play_squad_hit.rs)
+    // (the hooks' clock, for the edge's log: a dead one's own stopped at its death, #674)
+    let now = player.sim_time;
     for u in std::iter::once(&mut *player).chain(squad.0.iter_mut()) {
         let Some(l) = u.loaded.take() else { continue };
         let surface_land = game.0.surfaces.get(u.surface).map(|s| s.jump_land.clone()).unwrap_or_default();
@@ -6915,6 +6928,8 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
                 apply_pose(&l, &r.local_pose(), &mut transforms);
                 body_thud(r, &mut u.thud, &mut u.body_at, &surface_land, &mut u.sound_queue, &mut u.rng);
             }
+            // (#674) a body fallen far past the edge of a map that ends at its ground: taken out (play_editor_edge.rs)
+            editor_edge::take_out_fallen_body(u, now);
         } else {
             // (#668) a rider thrown out of a hummer that rolled over, alive: limp, then getting up (play_vehicle_seated.rs `tumble`)
             vehicle_seated::tumble(u, &l, &game.0, dt, &mut transforms, &surface_land);
@@ -6933,6 +6948,11 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     // slide surfaces as the game does, and don't walk off the map
     if let Some(a) = world::arena() {
         for (i, u) in units.iter_mut().enumerate() {
+            // (#674) one gone over the edge of a map that ends at its ground dies DEATH_DEPTH under the floor
+            // (play_editor_edge.rs); its body falls on
+            if editor_edge::fell_to_death(&a, u, &game.0) {
+                continue;
+            }
             let air = u.action.airborne();
             // (where they stood: a step into a rock goes back there, below)
             let y0 = u.position.y;
@@ -6964,6 +6984,12 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             let burns = steered && moved.length() > 1e-4 && moved.length() < 1.0
                 && liquids::steps_into_burning(&a, u.prev_xz, feet, Vec2::new(u.position.x, u.position.z));
             let drop = !off && !burns && probe && moved.length() > 1e-4 && moved.length() < 1.0 && ledge_ahead(&a, u.prev_xz, moved.normalize(), feet);
+            // (#674) one found standing past the edge of a map that ends at its ground, beyond the ledge grace where it stood
+            // too (a squad put in formation before a map file's ground came), is put on the ground inside it: the hold below
+            // would keep it standing on nothing (play_editor_edge.rs `put_on_ground`)
+            if off && editor_edge::put_on_ground(&a, u) {
+                continue;
+            }
             if off || burns || drop {
                 // a drop is a wall to slide along, as a real wall is (`walls`: the game's sweep leaves
                 // a body pressed into one moving along it, FUN_00153810): only the part of the move
@@ -7005,8 +7031,11 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
                 a.flank_below(u.position.x, u.position.z, top, who).filter(|f| floor.is_none_or(|g| f.0 > g.0 + STEP_UP))
             };
             let slope = if floor.is_none() { a.slope_below(u.position.x, u.position.z, top) } else { None };
+            // (past the edge of a map that ends at its ground, #674, none of them: the void's floor far down, so they walk off
+            // a ledge there, or fall on, play_editor_edge.rs VOID_FLOOR)
+            let void = || editor_edge::void_at(&a, u.position.x, u.position.z).map(|g| (g, Vec3::Y, 0, false));
             let Some((g, n, material, steep)) = flank.map(|(g, n)| (g, n, 0, true)).or(floor.map(|(g, n, m)| (g, n, m, false)))
-                .or(slope.map(|(g, n)| (g, n, 0, true))) else {
+                .or(slope.map(|(g, n)| (g, n, 0, true))).or_else(void) else {
                 held_log(u, "no floor, face or flank under it: the edge of the map, or a hole (#292)");
                 u.position.x = u.prev_xz.x;
                 u.position.z = u.prev_xz.y;
