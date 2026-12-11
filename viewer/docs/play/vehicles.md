@@ -470,8 +470,16 @@ only looked at, or a ride only got in and out of, is pixel for pixel as it was (
 **The controls** (`controls`, `Pad::drive`): the throttle is the pad's right trigger, W or `BF_TEST_DRIVE` over 0 (the
 largest of them); the brake (at a stop, reverse) the left trigger, S or the hook under 0; the steering the left
 stick across (through the pad's tracked dead zone, FUN_001f29c0 / FUN_001f3400, as the turret's sticks), D minus A
-and the hook's, summed and held to -1..1. Nothing is read under a cutscene or while the Squad Command menu is up
-(the hummer is still driven then, with nothing pressed: it rolls to a stop and holds). A (Space) gets out (#554):
+and the hook's, summed and held to -1..1. Nothing is read under a cutscene or while the Squad Command menu is up, and
+**under the test tools' free camera or the map editor's flight the pad and the keys aren't** (#680, `Blocks`, `Held`, as the
+player's controls on foot are held; before it W / A / S / D flew the free camera and drove the hummer at once, and the pad's stick,
+which doesn't fly the camera, drove it too). `BF_TEST_LSTICK` and `BF_TEST_RT` push through the pad, so they are held with it;
+`BF_TEST_DRIVE` still drives under the free camera, as the hooks that act as input drive the body on foot under it (the recipes
+below that watch a drive from a free camera's top view). The hummer is still driven then, with nothing pressed: it coasts to a
+stop (`COAST`) and holds; the free camera turned off, it drives again. **The ride's buttons are held the same way**: Space is the
+free camera's up and Q its down, so under it (or the flight) A doesn't get out and Y doesn't right the hummer (`control`,
+`Blocks::flying`; "A under the free camera or the editor's flight: nothing" under `BF_VEHICLE_LOG`); `BF_TEST_VEHICLE_LEAVE` and
+`BF_TEST_VEHICLE_RIGHT` still press. A (Space) gets out (#554):
 the handbrake then holds it. The view swings round it (the right stick and the mouse) and follows it: #555 added the
 hummer's turn since the last frame to the view's; since Vehicles 4 the view hangs behind the hummer's heading with a
 lag, its pitch following the slope, and the swing springs back
@@ -520,6 +528,22 @@ Recipes on sdm_e10 (`BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none`, `BF_CAPTURE` a
 (1.464, 0.572, -2.145), (-1.447, 0.572, 2.004), (1.477, 0.572, 2.006)] (radius 0.571, rolling 0.641), wheelbase 4.15 m,
 full lock 36.3 degrees for a 12 m circle; springs 63165 N/m (rest length 0.378 m, travel 0.2 up and 0.25 down), dampers
 5655 N s/m; 236 body balls".
+* **The free camera holds the keys** (#680; the hummer at (20.2, -23), `BF_TEST_MOVE_OBJECT=fv_hummer_0,0,20.2,-23,99.6
+  BF_TEST_GOTO=14,-26,14,-26`, `--test`, against main's `bf_main/bf_play_cb8377d.exe`): W pressed every frame by `BF_TEST_KEYS` from
+  4.0 to 7.0 under `BF_TEST_FREECAM="3.5,20,30,-40,0,-30"` (off at 8.0) and again from 8.5 to 10.0, 165 frames. The free camera flies
+  forward as on main; the hummer is not driven under it (no "is driven" line) and is first driven at 8.60, with the free camera off,
+  where main drives it from 4.13 under the free camera and has it 27 m on by 8.0 (frames 124 and 140: back on the hummer where it
+  stood; main's past the aircraft). `BF_TEST_DRIVE` under the free camera (`"1.5,0.5,0;2.3,-1,0;4.0,0.5,0"`, `BF_TEST_FREECAM` 4.0 to
+  7.0, 150 frames) drives as on main: the same log, 0 of 150 frames differ. Vehicles 4's drive without the free camera: 0 of 180
+  frames differ, the state lines in entity ids alone. The map editor's flight can't be reached in a ride (opening the editor ends it:
+  Vehicles 2); `Blocks` holds the keys there by the same test.
+* **A and Y under the free camera** (#680's second round, the same hummer, `--test`, the buttons pressed by `BF_TEST_VB`, as Space and Q
+  press them: `BF_TEST_KEYS` presses a key in the frame's update, after the buttons are read, so it can't press a button): A
+  (`BF_TEST_VB="36,3.0;36,5.0"`, free camera 2.0 to 4.0, 90 frames): "A under the free camera or the editor's flight: nothing" at 3.13,
+  and the player gets out at 5.13; main's gets out at 3.13. Y on a hummer rolled onto its roof (`BF_TEST_VEHICLE_ROLL="2.0,180"
+  BF_TEST_VB="10,4.0;10,6.5"`, free camera 3.0 to 5.0, 135 frames): nothing at 4.13, righted at 6.60; main's righted at 4.13. The
+  hooks under the free camera (`BF_TEST_VEHICLE_RIGHT=4.0 BF_TEST_VEHICLE_LEAVE=7.0`, free camera 3.0 to 9.0, 150 frames): righted at
+  4.00 and out at 7.00, as on main, 0 of 150 frames differ.
 * **sdm_e10's hummer is parked in a garage**, nose to a 1 m partition, its back to a roller door (door h_fd12266b, one of
   e10's 8-part doors, at x 56) that opens for a character walking toward it from inside (`BF_DOOR_LOG`: "door h_fd12266b
   opens ... by h_027608c9" at t 1.60 as Tex walks from the hummer toward it; standing by the hummer he doesn't open it).
