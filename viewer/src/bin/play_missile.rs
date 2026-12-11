@@ -1201,7 +1201,7 @@ fn go_off(commands: &mut Commands, game: &mut Game, ale: Option<&mut bf_viewer::
     // dies, #492)
     if let Some(target) = bl.breakable {
         let roll = damage_roll(&def, state.random()) * shooter_skill(player, squad, bl.owner) * shooter_power(player, squad, bl.owner);
-        hits.0.push(super::scenery::ObjectHit { target, amount: roll, damage_type: def.damage_type, at: bl.at, dir: bl.dir, by: Some(bl.owner) });
+        hits.0.push(super::scenery::ObjectHit { target, amount: roll, damage_type: def.damage_type, at: bl.at, dir: bl.dir, by: Some(bl.owner), round: false });
         if log {
             println!("t {now:.2}: missile {} direct hit: breakable {target} takes a roll of {roll:.1}", bl.id);
         }

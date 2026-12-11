@@ -20,8 +20,10 @@
 //! look like it's ruined, plus a burst of flame on the vehicle". Every number says where it came from.
 //!  - **The damage** is the object's own (the hit points and factors above, `Scenery`: grenades,
 //!    shots, areas and the hook below all go through `damage`, which logs each hit under
-//!    BF_SCENERY_LOG with its factor), but for two factors: **BALLISTIC and LASER x0.25**, the demo's own (#677, the product
-//!    owner's decisions of 2026-12-11; the game's type lists neither, so x1): `HUMMER_ROUNDS`, `damage_factor`.
+//!    BF_SCENERY_LOG with its factor), but for a gun's rounds: **BALLISTIC, LASER and PARTICLE x0.25 from a round** (a shot, a bolt,
+//!    a ray, the test hit or this module's hook; not a blast or an effect's area, so the Energy grenade's PARTICLE blast stays x1), the
+//!    demo's own (#677, the product owner's decisions of 2026-12-11; the game's type lists none of them, so x1): `HUMMER_ROUNDS`,
+//!    `damage_factor`.
 //!  - **The blast** (`explosion`): the effect type is put together from the game's own pieces, a type
 //!    of its own that the demo registers (`explosion`): the unused `exp-hummer-master` and
 //!    `exp-hummer-add` for what is seen, and the sound, damage area and camera shake of the Shrike
@@ -91,7 +93,7 @@
 //!
 //! Test hooks: `BF_TEST_VEHICLE_DAMAGE=<s>,<amount>[,<damage type>[,<hummer>]][;...]` deals `amount` of
 //! the damage type (the numbers of the DTYPE_ enum: 1 BALLISTIC, the default, 2 BLADED, 3
-//! BIOREACTIVE, 4 GAS, 5 FLAME, 7 SONIC, 8 LASER, 9 PSYCHIC, 10 EXPLOSION) at sim time `s` to the hummer the
+//! BIOREACTIVE, 4 GAS, 5 FLAME, 6 PARTICLE, 7 SONIC, 8 LASER, 9 PSYCHIC, 10 EXPLOSION) at sim time `s` to the hummer the
 //! player is riding, else the one named (`fv_hummer_0`, hashed, or `h_` and eight hex digits; a name that doesn't read is said
 //! and its entry left out), else the nearest one to the body that still stands, as the object's own damage takes it (its factor
 //! and hit points are logged: **printed always, with or without BF_VEHICLE_LOG**, as the other test hooks' lines are).
@@ -125,20 +127,27 @@ const DTYPE_BALLISTIC: i64 = 1;
 /// The DTYPE_ enum's LASER (default.xbe 0x3bd9d0: 8), the damage type of the laser guns' rounds (Tex's sdm_e10 rifle, the Confed
 /// LZRs: #559's rifle run logged "x 1 (type 8)").
 const DTYPE_LASER: i64 = 8;
+/// The DTYPE_ enum's PARTICLE (default.xbe 0x3bd9d0: 6), the damage type of the particle guns' rounds (the Saryl-45's, on Particle
+/// Ammo, h_fc0d262e) and of the Energy grenade's blast (h_f7d6b42e, radius 9), which `damage_factor` leaves at the type's x1: it is a
+/// blast, not a round.
+const DTYPE_PARTICLE: i64 = 6;
 
-/// **The demo's own value, not the game's** (#677, the product owner's decisions of 2026-12-11: BALLISTIC first, LASER added the same
-/// day): the hummer takes BALLISTIC and LASER damage x0.25, a quarter of what a gun's round deals. The game's `fv_hummer` lists no factor
-/// for either, so it takes rounds x1 (objecttypes, above), which let a squad's and the bots' guns shoot a hummer to pieces in a few
-/// seconds. `damage_factor` puts this in place of the type's 1; the type's other factors (EXPLOSION x10, BLADED x0.25, SONIC x5, the
-/// zeros, and 1 for the rest: PARTICLE, POWERBLADE, FLAME, NORMAL) stay the game's.
+/// **The demo's own value, not the game's** (#677, the product owner's decisions of 2026-12-11: BALLISTIC first, then LASER and
+/// PARTICLE added the same day, and rounds alone): the hummer takes a round's BALLISTIC, LASER and PARTICLE damage x0.25, a quarter of
+/// what a gun's round deals. The game's `fv_hummer` lists no factor for any of them, so it takes rounds x1 (objecttypes, above), which let
+/// a squad's and the bots' guns shoot a hummer to pieces in a few seconds. `damage_factor` puts this in place of the type's 1 for a
+/// round only: a blast or an effect's area of those types (the Energy grenade's PARTICLE blast) takes the type's x1, as every other
+/// blast takes the game's factor. The type's other factors (EXPLOSION x10, BLADED x0.25, SONIC x5, the zeros, and 1 for the rest:
+/// POWERBLADE, FLAME, NORMAL) stay the game's.
 pub(super) const HUMMER_ROUNDS: f32 = 0.25;
 
 /// The factor an object of type `kind` takes damage of `damage_type` by: its type's own (`ObjectType::factor`, the combat target's
 /// h_142be76f list that FUN_002232d0 multiplies a hit's value by; 1 for a type that isn't loaded or doesn't list it), except the
-/// hummer's BALLISTIC and LASER, which are the demo's `HUMMER_ROUNDS` (#677). Every hit on a breakable object (play_scenery.rs `damage`)
-/// and the hook's log (`strike`) read it.
-pub(super) fn damage_factor(game: &Game, kind: u32, damage_type: i64) -> f32 {
-    if kind == HUMMER && (damage_type == DTYPE_BALLISTIC || damage_type == DTYPE_LASER) {
+/// hummer's BALLISTIC, LASER and PARTICLE from a `round` (a shot, a bolt, a ray, the test hit, BF_TEST_VEHICLE_DAMAGE: play_scenery.rs
+/// says which), which are the demo's `HUMMER_ROUNDS` (#677); a blast, an effect's area, a missile's direct strike or a crash is not a
+/// round. Every hit on a breakable object (play_scenery.rs `damage`) and the hook's log (`strike`) read it.
+pub(super) fn damage_factor(game: &Game, kind: u32, damage_type: i64, round: bool) -> f32 {
+    if round && kind == HUMMER && matches!(damage_type, DTYPE_BALLISTIC | DTYPE_LASER | DTYPE_PARTICLE) {
         return HUMMER_ROUNDS;
     }
     game.object_types.get(&kind).map_or(1.0, |t| t.factor(damage_type))
@@ -668,9 +677,10 @@ fn strike(mut states: Query<&mut Wrecks>, mut scenery: ResMut<Scenery>, game: Re
             println!("t {now:.2}: BF_TEST_VEHICLE_DAMAGE: {} is destroyed already: nothing", vehicles::name_of(name));
             continue;
         }
-        let factor = damage_factor(&game.0, HUMMER, s.damage_type);
+        // (the hook's damage is a round's: #677's x0.25 applies to its BALLISTIC, LASER and PARTICLE)
+        let factor = damage_factor(&game.0, HUMMER, s.damage_type, true);
         let before = scenery.hit_points(b).unwrap_or(0.0);
-        scenery.hurt_now(&game.0, b, s.amount, s.damage_type, now);
+        scenery.hurt_now(&game.0, b, s.amount, s.damage_type, true, now);
         let after = scenery.hit_points(b).unwrap_or(0.0);
         println!("t {now:.2}: BF_TEST_VEHICLE_DAMAGE: {:.2} of type {} to {} (object {object}) x {factor} = {:.2}: {before:.2} -> {:.2} hit points{}",
                  s.amount, s.damage_type, vehicles::name_of(name), s.amount * factor, after.max(0.0), if arena.is_dead(b) { ", destroyed" } else { "" });
@@ -903,26 +913,39 @@ pub(super) fn wreck(mut commands: Commands, mut states: Query<&mut Wrecks>, mut 
 mod tests {
     use super::*;
 
-    /// #677: the hummer takes BALLISTIC and LASER x0.25 (the demo's), and every other type by the data's list (sdm_e10's `fv_hummer`:
-    /// 3, 4, 9 x0, 2 x0.25, 7 x5, 10 x10, the rest 1: PARTICLE 6 and POWERBLADE 11 among them); another type, a barrel's, takes BALLISTIC
-    /// and LASER by its own list.
+    /// #677: the hummer takes BALLISTIC, LASER and PARTICLE x0.25 (the demo's), and every other type by the data's list (sdm_e10's
+    /// `fv_hummer`: 3, 4, 9 x0, 2 x0.25, 7 x5, 10 x10, the rest 1: POWERBLADE 11 among them); another type, a barrel's, takes BALLISTIC,
+    /// LASER and PARTICLE by its own list.
     #[test]
-    fn the_hummer_takes_a_quarter_of_ballistic_and_laser_and_the_rest_by_its_type() {
+    fn the_hummer_takes_a_quarter_of_rounds_and_the_rest_by_its_type() {
+        // (`true`: a round's hit; `false`: a blast's or an area's)
         let mut game = Game::empty(bf_viewer::bf::bxml::SchemaSet::default());
         let factors = vec![(3, 0.0), (4, 0.0), (9, 0.0), (2, 0.25), (7, 5.0), (10, 10.0)];
         game.object_types.insert(HUMMER, bf_viewer::bf::character::ObjectType { hitpoints: 100.0, factors: factors.clone(), ..default() });
         let barrel = 0xE04E_5A0E;
         game.object_types.insert(barrel, bf_viewer::bf::character::ObjectType { hitpoints: 1.0, factors: factors.clone(), ..default() });
-        assert_eq!(damage_factor(&game, HUMMER, DTYPE_BALLISTIC), 0.25);
-        assert_eq!(damage_factor(&game, HUMMER, DTYPE_LASER), 0.25);
-        assert_eq!(damage_factor(&game, barrel, DTYPE_BALLISTIC), 1.0, "only the hummer's");
-        assert_eq!(damage_factor(&game, barrel, DTYPE_LASER), 1.0, "only the hummer's");
-        for (kind, f) in factors.iter().copied().chain([(0, 1.0), (5, 1.0), (6, 1.0), (11, 1.0)]) {
-            assert_eq!(damage_factor(&game, HUMMER, kind), f, "type {kind} as the data has it");
+        assert_eq!(damage_factor(&game, HUMMER, DTYPE_BALLISTIC, true), 0.25);
+        assert_eq!(damage_factor(&game, HUMMER, DTYPE_LASER, true), 0.25);
+        assert_eq!(damage_factor(&game, barrel, DTYPE_BALLISTIC, true), 1.0, "only the hummer's");
+        assert_eq!(damage_factor(&game, barrel, DTYPE_LASER, true), 1.0, "only the hummer's");
+        assert_eq!(damage_factor(&game, HUMMER, DTYPE_PARTICLE, true), 0.25);
+        assert_eq!(damage_factor(&game, barrel, DTYPE_PARTICLE, true), 1.0, "only the hummer's");
+        // (SONIC 7 stays the data's x5 in the list, POWERBLADE 11 its 1)
+        for (kind, f) in factors.iter().copied().chain([(0, 1.0), (5, 1.0), (11, 1.0)]) {
+            assert_eq!(damage_factor(&game, HUMMER, kind, true), f, "type {kind} as the data has it");
         }
-        // (and with no type loaded, BALLISTIC and LASER are still the demo's quarter)
+        assert_eq!(damage_factor(&game, HUMMER, 7, true), 5.0, "SONIC stays the game's");
+        // (a blast or an effect's area is not a round: the Energy grenade's PARTICLE blast, h_f7d6b42e, takes the type's x1, and so do
+        // BALLISTIC and LASER areas; the data's factors still apply to blasts)
+        for kind in [DTYPE_BALLISTIC, DTYPE_LASER, DTYPE_PARTICLE] {
+            assert_eq!(damage_factor(&game, HUMMER, kind, false), 1.0, "a type-{kind} blast");
+        }
+        assert_eq!(damage_factor(&game, HUMMER, 10, false), 10.0, "EXPLOSION, a blast");
+        // (and with no type loaded, the three are still the demo's quarter)
         let none = Game::empty(bf_viewer::bf::bxml::SchemaSet::default());
-        assert_eq!((damage_factor(&none, HUMMER, DTYPE_BALLISTIC), damage_factor(&none, HUMMER, DTYPE_LASER)), (0.25, 0.25));
+        for kind in [DTYPE_BALLISTIC, DTYPE_LASER, DTYPE_PARTICLE] {
+            assert_eq!(damage_factor(&none, HUMMER, kind, true), 0.25, "type {kind}");
+        }
     }
 
     /// The effect type's numbers are the grav rider's record (h_0e8aaf9c in m09_a's objecttypes: 25, Type 10, push 1, 0 s, 1 s, 8 m,

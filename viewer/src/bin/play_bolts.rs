@@ -641,7 +641,7 @@ pub(super) fn deal(commands: &mut Commands, game: &mut Game, ale: Option<&mut bf
                 world_hit(commands, game, ale, images, materials, &hit, at, chance, listener, player, Some((record, material)));
             }
             if let Some(target) = breakable {
-                objects.0.push(super::scenery::ObjectHit { target, amount: record, damage_type: s.damage_type, at, dir, by: k.attacker() });
+                objects.0.push(super::scenery::ObjectHit { target, amount: record, damage_type: s.damage_type, at, dir, by: k.attacker(), round: true });
             }
             format!("hits the world ({}{}, material {material})", if terrain { "the terrain" } else { "an object" },
                     breakable.map_or(String::new(), |b| format!(", breakable {b}")))
