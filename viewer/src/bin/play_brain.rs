@@ -66,7 +66,8 @@
 //!    about it, whose personality entry draws an attack goal: GOAL_DEBUG1 for `default`'s line, ATTACK_GUARD /
 //!    ATTACK_COVER for the others): it faces the target and fires at it while it's seen and
 //!    within the gun's reach (play.rs `ai_fire`), the gun raised; unseen, it faces the target's
-//!    last place (the turn toward a known contact, FUN_0002f960). It fires only with a clear
+//!    last place (the demo's turn toward a known contact, `Sensor::toward`: FUN_0002f960, once
+//!    named here, is ATTACK_COVER's flank test). It fires only with a clear
 //!    **muzzle corridor** (#244, the pair table's second bit, FUN_00057360 through FUN_00057570:
 //!    from its gun's muzzle to the target's head node, else to its hips; the terrain, the placed
 //!    objects' collision and a *third character* in it block, the blockers, hinters and
@@ -1082,8 +1083,9 @@ impl Sensor {
     }
 
     /// Where it turns to with nothing to fire at (`glance`, `think`'s follower): the last place
-    /// of the nearest contact seen within the last LOST_SIGHT s from `eye` (the brain's turn
-    /// toward a known contact, FUN_0002f960, while the target lives: EVT_TGT_LOST_SIGHT gives it
+    /// of the nearest contact seen within the last LOST_SIGHT s from `eye` (the demo's turn
+    /// toward a known contact, no function of the game's cited for it: FUN_0002f960, once named
+    /// here, is ATTACK_COVER's flank test; while the target lives: EVT_TGT_LOST_SIGHT gives it
     /// up after LOST_SIGHT, FUN_0002e330). One shot from behind, or gone behind cover a moment,
     /// is faced so.
     pub fn toward(&self, eye: Vec3) -> Option<Vec3> {
@@ -1456,13 +1458,19 @@ fn shot_blocked_for(m: &Player, who: Who, sight: &[Seen]) -> bool {
 /// (`Sensor::line_clear`) it fires at nothing and turns to the target instead, with the gun up
 /// (`hold_up`: the check raises it, FUN_00123ea0 at 0x2509c, before it reads the bit). Returns
 /// the `(target, toward)` the AI's step takes; the squad broadcast and the logs keep the unfiltered
-/// `seen`, as the target pick (FUN_0004a860) knows nothing of the bit.
-pub fn fire_gate(m: &mut Player, seen: Option<(usize, f32)>, target: Option<Vec3>, toward: Option<Vec3>, sight: &[Seen]) -> (Option<Vec3>, Option<Vec3>) {
+/// `seen`, as the target pick (FUN_0004a860) knows nothing of the bit. `raise`: whether the gun goes
+/// up for the blocked line; false while a scripted goal whose update runs no attack check is on top
+/// (play_ai_triggers.rs `Stack::checks_no_attack`, #655), which still has the target filtered, so a
+/// goal that takes over when that record pops in the same step never fires down a blocked line.
+pub fn fire_gate(m: &mut Player, seen: Option<(usize, f32)>, target: Option<Vec3>, toward: Option<Vec3>, sight: &[Seen],
+                 raise: bool) -> (Option<Vec3>, Option<Vec3>) {
     let (Some((i, _)), Some(at)) = (seen, target) else { return (target, toward) };
     if m.sensor.line_clear(sight[i].who) {
         return (target, toward);
     }
-    super::hold_up(m);
+    if raise {
+        super::hold_up(m);
+    }
     (None, Some(at))
 }
 
@@ -3508,11 +3516,11 @@ mod tests {
         let mut m = Player::new(0);
         m.sensor.remember(who, sight[1].hips);
         let (seen, hips) = (Some((1, 10.0)), Some(sight[1].hips));
-        assert_eq!(fire_gate(&mut m, seen, hips, None, &sight), (hips, None), "a clear line fires");
+        assert_eq!(fire_gate(&mut m, seen, hips, None, &sight, true), (hips, None), "a clear line fires");
         m.sensor.contacts[0].line = false;
-        assert_eq!(fire_gate(&mut m, seen, hips, None, &sight), (None, hips), "a blocked line turns to it");
-        assert_eq!(fire_gate(&mut m, None, None, None, &sight), (None, None), "no target, no change");
-        assert_eq!(fire_gate(&mut m, seen, None, hips, &sight), (None, hips), "a target the skill's hold took away stays so");
+        assert_eq!(fire_gate(&mut m, seen, hips, None, &sight, true), (None, hips), "a blocked line turns to it");
+        assert_eq!(fire_gate(&mut m, None, None, None, &sight, true), (None, None), "no target, no change");
+        assert_eq!(fire_gate(&mut m, seen, None, hips, &sight, true), (None, hips), "a target the skill's hold took away stays so");
     }
 
     /// FUN_00054f90 (#389): under 15 m apart (3D, strictly) at once; beyond, once the stealth less half the seconds

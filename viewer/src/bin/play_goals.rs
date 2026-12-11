@@ -317,9 +317,9 @@ enum Pursuit {
 
 impl Goals {
     /// The goal it runs now, for the log and the watch: ATTACK_GUARD, PURSUE, the attack goal, a
-    /// walk home, the patrol.
+    /// walk home, the patrol. (The stuck handling's ATTACK_GUARD over a scripted record is on top of it: #655)
     fn now(&self) -> &'static str {
-        if let Some(n) = self.script.name() {
+        if let Some(n) = self.script.name().filter(|_| self.guard <= 0.0) {
             scripted_name(n)
         } else {
             self.now_name()
@@ -550,9 +550,10 @@ impl Goals {
     /// GOAL_ALERT or GOAL_HIDE, a call's INVESTIGATE or INVESTIGATE_GUARD (11 and 13, which a call
     /// runs only over what it outranks: USER9's 99 over the fight), the throw, a walk home, the
     /// fallback or the pound, a dodge or a hit reaction, the Molotov run, nor in REPOSITION, PURSUE
-    /// or a calm goal (the order `now_name` reads them in: the first that runs is the one on top).
+    /// or a calm goal (the order `now_name` reads them in: the first that runs is the one on top). The stuck handling's
+    /// ATTACK_GUARD pushed over a scripted record is on top of it (#655, play_ai_triggers.rs `run`).
     pub fn loses_sight(&self, turret_goal: bool) -> bool {
-        if self.script.name().is_some() || self.alert.name().is_some() || self.hide.name().is_some() || self.alarm.name().is_some()
+        if (self.script.name().is_some() && self.guard <= 0.0) || self.alert.name().is_some() || self.hide.name().is_some() || self.alarm.name().is_some()
             || self.throw.running() || self.toward || self.fallback.pound || self.pushed.over().is_some() || self.fallback.walk.is_some() {
             return false;
         }
@@ -1745,7 +1746,9 @@ fn pursue_walk(m: &mut Player, g: Option<&mut Graph>, foe: &Foe, leash: &Leash, 
 /// goal started again after. True when pushed (the caller drops the route with the goal). Not while
 /// GOAL_ALERT or GOAL_HIDE runs (#389, #453): the game would push it over them and mark them done, whose aftermath (the event
 /// consumed or drawn again) isn't traced; the demo re-routes their walks (the caller's `reroute`), so no guard outlives them
-/// into the fight after.
+/// into the fight after. Over an ai-trigger's walking record too (#655: a scripted record has no +0x88 bit 14 to refuse the
+/// push, nor IDLE's class bit 5; todo/234-npc-squads/655-code-answers.md §5.2): play_ai_triggers.rs `run` lets the guard run its
+/// time over the record and starts the record again after it.
 pub fn stuck_guard(m: &mut Player) -> bool {
     if !m.brain.as_ref().is_some_and(|b| !b.follows()) || alert::running(m) || hide::running(m) {
         return false;
@@ -1784,6 +1787,25 @@ pub fn held(u: &Player) -> Option<f32> {
 /// The goal `held` speaks of, for the log: GOAL_HIDE when it holds at least as high as ALERT does, else GOAL_ALERT.
 pub fn held_name(u: &Player) -> &'static str {
     if hide::holds(u).is_some_and(|h| alert::holds(u).is_none_or(|a| h >= a)) { "GOAL_HIDE" } else { "GOAL_ALERT" }
+}
+
+/// Whether the stuck handling's GOAL_ATTACK_GUARD (`stuck_guard`, FUN_00042620) runs on `m` now: over the brain's own goals, or
+/// over an ai-trigger's record, which waits under it and starts again after it (#655, play_ai_triggers.rs `run`).
+pub fn stuck_guarding(m: &Player) -> bool {
+    m.goals.guard > 0.0
+}
+
+/// The stuck handling's ATTACK_GUARD put on `m` with `s` s left, as `stuck_guard` leaves it: for the tests of the modules it
+/// runs over (play_ai_triggers.rs).
+#[cfg(test)]
+pub fn set_stuck_guard(m: &mut Player, s: f32) {
+    m.goals.guard = s;
+}
+
+/// The stuck handling's ATTACK_GUARD taken off the goal stack with every goal over the base (FUN_00039f00's pop to the bottom,
+/// an ai-trigger's h_e4d873b1 or personality: play_ai_triggers.rs `run`, #655): no time left, nothing to start again.
+pub fn guard_popped(m: &mut Player) {
+    m.goals.guard = 0.0;
 }
 
 /// ATTACK_GUARD's time for a frame of `dt` s (`stuck_guard`): true while it stands guard.

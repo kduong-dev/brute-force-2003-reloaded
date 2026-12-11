@@ -40,8 +40,8 @@ against takes 01-05 of todo/234-npc-squads (the NPC squads epic, #234).
   (0x2edc0). Only approach 2's own test, the target beyond the stand-off, is skipped for bit 13 (0x2ef40-0x2ef63): a
   target between the stand-off and the gun's reach is fired at from the point. It matters for the records that stand
   on at their point, with no timeout: m01_a's h_f31b1deb (the militia at the Starport), m14_a's h_05086d10 and
-  h_f27e7175, m14_b's h_ec768203, h_081217a0, h_01152736, h_1a1c768c, h_16bce081 and h_fbdf45b4. A t 0 or t 1 order
-  (m01_a's colonists, most of m14's) ends 0-1 s after its arrival.
+  h_f27e7175, m14_b's h_ec768203, h_081217a0, h_01152736 and h_1a1c768c (its h_16bce081 and h_fbdf45b4 name no
+  character). A t 0 or t 1 order (m01_a's colonists, most of m14's) ends 0-1 s after its arrival.
 * **GOAL_ATTACK_VARY at a point** (start FUN_0002c9d0, update FUN_0002d710), no record object: the same start (state 3,
   FUN_00041660's route); the route walked at mode 3 at once (0x2e1d1: neither of FUN_0004d970's last two arguments),
   bit 1 at its end and state 2, where an update with no record object fails (0x2d7a4-0x2d7ae): it pops one update
@@ -146,13 +146,39 @@ spec-655 §1-§8 has the chain with the takes' times. In short:
   target and the record fails, as the brain's own GOAL_ATTACK does (play_hide.rs, #453).
 * **No gun up where the game runs no attack check**: play.rs's sense step raises a brain's gun when its target is in
   sight but the shot is blocked (`brain::fire_gate`, the stand-in for the attack check's refusal 4). While a scripted
-  IDLE, ATTACK_VARY, INVESTIGATE or ALERT is on top (`Stack::checks_no_attack`) that step is skipped, as their updates
-  never call FUN_00024f80: the gun stays down, and the record's `Busy` (none) neither turns nor fires.
+  IDLE, ATTACK_VARY, INVESTIGATE or ALERT is on top (`Stack::checks_no_attack`) the gate raises nothing, as their
+  updates never call FUN_00024f80: the gun stays down, and the record's `Busy` (none) neither turns nor fires. The gate
+  still filters the target by its muzzle line, so a goal that takes over when the record pops in the same step never
+  fires down a blocked line (the review's N1). The stuck handling's ATTACK_GUARD over such a record runs the check, so
+  the gate raises the gun under it (`goals::stuck_guarding`).
+* **The stop point** (brain+0x1b4, `Router::stop`, which the pace goes by first: `routes::pace_near`): the AI update
+  zeroes it every step before the goals run (FUN_0001afe0 at 0x1b2c5-0x1b2d1), and a goal that wants it sets it again
+  in its own update. `run` clears it at the top of each step while a record is on the stack, so a GOAL_ATTACK chase cut
+  short by a timeout, a pop or a push leaves none behind for the walks after it (the review's B1). The brain's own
+  goals keep theirs as before (the fallback's straight walk sets its own once and relies on it).
+* **The stuck handling on a scripted walk** (FUN_000426b0, play_routes.rs `stuck`, from the AI update in every mode:
+  2 s without getting nearer the current route point):
+  * the detour (FUN_00042280) with the current or the next entry the route's last marks the route done: `walk_update`'s
+    next `routes::step` finds no route, which is the walk's arrival (FUN_00026d80 returning 0): `counting` set, the
+    record stands. e13's IDLEs (timeout 0.01 with h_f1ab4905) end so a step later, wherever the walk stopped;
+  * a detour whose search finds nothing, for a brain out of the squad whose target was seen in the last second: the
+    stuck handling's GOAL_ATTACK_GUARD for 6 s (FUN_00042620, `goals::stuck_guard`). An ai-trigger's record doesn't
+    refuse it (no +0x88 bit 14; IDLE's class has no bit 5, 655-code-answers §5.2), so `run` lets the brain's own goals
+    run the guard (it stands, turned to its target, and fires) while the record waits under it, its timeout not
+    counted; when the guard is over, what the brain's own goals took up meanwhile is ended (`end_own`) and the record
+    starts again, its route planned anew (`Stack::guarded`). A pop to the bottom (h_e4d873b1, a personality) takes the
+    guard with the rest (`goals::guard_popped`). Before #655's round 2 the record stood on with no route, never counted;
+  * the third stuck in a row at the same own point puts the character on the route's current point (FUN_000425b0), and
+    the walk goes on from there.
 * **e05's Red Hands** run as the game's: the exit test of their IDLEs is never reached (BF_BRAIN_LOG: "front 100,
   exit's none: not reached"), so once at their points they stand there for good, a target held, not turned to, not
-  fired at. A hit ends nothing; the look-around clip that plays after it is #620's cautious idle (char+0x578, set
-  while the brain's alert state is up: "The idle clips" in [idle-vary.md](idle-vary.md)), which moves the head and
-  arms, not the character's facing.
+  fired at. A hit ends nothing and raises nothing. The gun that comes up and sweeps left and right about 80 s into the
+  recipe below is #620's cautious idle, the look-around clip (`cautious-idle`, clip 28, 5.3 s): the brain's alert state
+  went to 1 when the Red Hand identified Tex at 74 s, which sets the cautious timer char+0x578 to 20 every step
+  (FUN_00047730, from the AI update before the goal machine, whatever the goal), and the idle pick (0x116ea0) takes the
+  look-around when the general idle's clip ends ("The idle clips" in [idle-vary.md](idle-vary.md)). It comes at 80.00 s
+  with or without the hit at 80.07 s, so the hit only looked like its cause. It moves the head and arms, not the
+  character's facing.
 * **GOAL_INVESTIGATE at a point** (`investigate_start`, `investigate_update`): play_alarm.rs's start and update for the
   calls' INVESTIGATE (`alarm::scripted_start`, `scripted_update`), with the record's point as its subject and the
   brain's home area (`Brain::leash`) as its leash: GUARD's turn (`guard_turn`) under 80 m, else CLOSE's run at mode 3
@@ -167,7 +193,8 @@ spec-655 §1-§8 has the chain with the takes' times. In short:
 * A push over a record whose walk had started resets the route at the brain's next step (`Stack::stop_route`); a
   popped walk's end resets it too (FUN_0002e7b0, FUN_00027460).
 * `BF_GOAL_WATCH` reads "ATTACK (scripted)", "ATTACK_VARY (scripted)", "IDLE (scripted)" and "INVESTIGATE (scripted)"
-  (play_goals.rs); ALERT pops in the frame it starts, so it never shows.
+  (play_goals.rs); ALERT pops in the frame it starts, so it never shows. The stuck handling's guard over a record reads
+  "ATTACK_GUARD (stuck)".
 
 ### Test hooks
 
@@ -192,6 +219,13 @@ spec-655 §1-§8 has the chain with the takes' times. In short:
   h_01dce2ec,ENTER_DETECTOR,1;h_190c01e3,ENTER_DETECTOR,1;h_ec9e91c9,ENTER_DETECTOR,1;h_fe90f0e5,ENTER_DETECTOR,1;
   h_f1c49310,ENTER_DETECTOR,1"` (one string, no spaces): the spawns, whose SPAWNED fires h_e1157cc7's [ALERT at
   h_e3b363d4, ATTACK t 1] on h_fe2a914f at 1.00 s.
+* e13's hounds (IDLEs of 0.01 s with h_f1ab4905 at a point, locomotion 4): `BF_MAP=e13 BF_TEST_GOTO=37.3,25.6,37.3,25.6
+  BF_TEST_HEALTH=5000 BF_TRIGGER_LOG=1 BF_BRAIN_LOG=1 BF_GOAL_WATCH=1 BF_ROUTE_LOG=1 BF_CAPTURE_FRAMES=900`: the squad's
+  walk to Tex crosses the plates that spawn them (Brutus's h_fb9429d2 at 12.00 s spawns the two by Tex, h_f7798c6b's
+  and h_ec70ddd1's). The squad kills those two within 2 s; `"BF_TEST_WARP=12.1,brutus,144.5,66.7;12.1,flint,146.2,64.3;
+  12.1,hawk,146.6,66.5"` (one string) puts the three back at the start before they spawn, so the two run their IDLEs
+  with Tex alone in sight. `BF_ROUTE_LOG` names every hound "Fire Hound"; the brain log's lines name the brain.
+  (`BF_NO_SQUAD` plays e13 as an arena: no plate fires, no hound spawns.)
 * A GOAL_ATTACK's chase: `BF_TEST_REACH=<brain name>,<m>` ([hide.md](hide.md)) shortens a standing militia's or
   colonist's gun so a target beyond it is chased; BF_BRAIN_LOG has "goes after it (approach 1, 0x2eb20)", the approach's
   route and "the scripted approach stops ... (approach 2)", or the 93 post and "fails". Give it a reach over the
@@ -278,6 +312,39 @@ After the review (the branch merged with main aab4b05; the recipes above):
 * **Unchanged against main** (aab4b05, the same four runs as above): sdm_e34 150 of 150 frames, e34 180 of 180, e23's
   F1 staging 300 of 300, #428's Supermutant 225 of 225, the logs line for line.
 
+After the second review (the stop point, the gate's filter, m14_b's list, and 655-code-answers §5; the recipes above):
+
+* **The stop point**: `attack_goes_after_a_target_beyond_its_reach` times a chase out in the middle of its walk: the
+  record pops, its route stopped, and `Router::stop` is empty after it.
+* **The stuck handling on a scripted walk** (`idle_walk_and_the_stuck_handling`): a detour that ends the route is the
+  IDLE's arrival, counted at once and popped a step later; under the stuck handling's ATTACK_GUARD the record waits 10
+  steps (not started, not counted, its 0.01 s left) while `run` hands the brain its own goals, and walks again when the
+  guard is over.
+* **e13's hounds** (the first recipe of "e13's hounds" above, 60 s): their IDLEs carry h_f1ab4905, so the 0.01 s counts
+  from the walk's end, not from the push; that is why they last. Seven routes end by the detour ("its next entry is
+  the last: the route is done"), each IDLE counted then and popped a step later: the walks of 2 entries at their first
+  stuck (h_fd04caba 2.87 to 6.60 s, h_e60d9b00 4.33 to 8.40, h_02690ea3 4.80 to 8.60, h_1ffee182 12.73 to 17.20), the
+  longer ones after the detours have planned them again (26 in the run: h_ef0aab96's 3 entries 3.33 to 23.47 s,
+  h_f29d44b7's 5 entries 14.87 to 60.73; h_fb9a7421's 6 dead at 40.73 before their end); 4 warps (FUN_000425b0), no
+  ATTACK_GUARD. The log is the same line for line before and after the guard's change, but the route searches'
+  microseconds: no detour's search came back empty, so the guard never ran over a record.
+* **e13's two hounds by Tex** (the second recipe, 40 s): h_f7798c6b's h_0df080ae and h_ec70ddd1's h_16f9d114 spawn at
+  12.13 s, identify Tex and walk their IDLEs (2 entries, 9.2 and 11.1 m) at the walk's pace; each is held at its first
+  corner (its next leg blocked) and drifts on, stuck after 2 s without getting nearer, and the detour ends the routes
+  at 16.00 and 15.93 s, 6.94 and 15.38 m from their points: both popped a step later (3.9 s after the spawn) and their
+  attack goal started on Tex (a route of 3 entries; inside the stop: they stand and fire). On main both IDLEs are
+  refused at 12.13 s and the two attack at once. With the squad (the first recipe) both die on their walks at 13.87 and
+  14.87 s, on main at 13.87 and 15.87. They don't turn to Tex once their walks are over, so they never fire at him (Not
+  done).
+* **e05**: the gun that comes up about 80 s in is the cautious idle's look-around (BF_IDLE_LOG: "t=80.00 Red Hand: the
+  idle pick takes cautious-idle (the look-around) (clip 28 (5.3 s)", the cautious timer at 19.9 s), at the same frame
+  with the hit at 80.07 s and without it (the two captures alike from 80 s to the end, but for the blood); no "raises
+  the gun" line after the push (BF_SHOT_LOG). The hit recipe's 270 frames are the same before and after this round.
+* **The chase, the chain and e16**: their logs line for line the same as the first round's build (the chain's removals
+  at 85.60-89.00 s, the chase's two pursuits as above, e16's ALERT and ATTACK).
+* **Unchanged against main** (aab4b05, the four runs): 150 of 150, 180 of 180, 300 of 300 and 225 of 225 frames the
+  same, the logs line for line. Unit tests: all 1213 of `cargo test --bin bf_play` pass.
+
 ### Not done
 
 * **The view's turn**: GOAL_ATTACK's look turns the view at the type's rate (the attack check's reason 11 until it is
@@ -330,3 +397,21 @@ After the review (the branch merged with main aab4b05; the recipes above):
 * **The militia** run their records too but weren't checked against the takes: marine h_fb1ecc27 walks toward its new
   home (HOME_POINT_SET 5 at the Starport) over and over from 7.4 m off, and h_0e537e71's GOAL_ATTACK (no timeout)
   routes end 3.2 and 6.4 m short of the point.
+* **A standing enemy's turn to its target**: a brain's stand turns the body to its aim only until the gun is up
+  (play.rs `stand_aim_yaw`: while `aim_weight` is under 0.5, two frames at TURN_RATE, about 69 degrees), then by the
+  aim's residual beyond the spine's share, which the hound's body never gives (its turn stops dead: likely no
+  `arm_chain` in its model, not checked). The game's standing body follows its view (FUN_00119fa0), which the demo
+  doesn't model for enemies (its row in [code-map/characters-and-motion.md](../code-map/characters-and-motion.md)). e13's
+  two hounds by Tex end their IDLE walks 153 and 166 degrees off him, turn 69 degrees and stop (the watch: facing -63
+  and 29 from 16.27 s on), Tex outside their 60-degree field of view: he stays their target, but they never fire (alert
+  2 to 1 at 17.07 s). On main their IDLEs were refused and they spawned 19 degrees off him, which the first frame
+  turns. A follow-up for the standing body's follow, not #655's.
+* **e13's IDLE walks**: the hounds walk them at the walk's pace (pace level 2 of the 4 asked, about 2 m/s), are held at
+  corners whose next leg is blocked, drift and stick short of their points, as the hound's body turn makes it circle
+  ([hide.md](hide.md)); so a walk of 3 entries or more lasts 20-46 s, planned again by the detours, where
+  655-code-answers §5.2 reads 2-4 s, and the two by Tex end 7 and 15 m from their points. The walker's and the
+  drive's, a follow-up. No take shows e13.
+* **The stuck handling's ATTACK_GUARD over a record** came up in no recipe (no detour's search came back empty in e13,
+  e05, m01_a or e16): only the unit test runs it. Under it the brain's own goals run (`think`'s guard); whether the
+  game's guard over a scripted record leaves anything else of the record's running wasn't traced past 655-code-answers
+  §5.2.

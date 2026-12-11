@@ -282,12 +282,16 @@ pub struct Stack {
     /// a push covered a record whose walk had started: its end (GOAL_ATTACK's FUN_0002e7b0, IDLE's FUN_00027460:
     /// the route reset, FUN_0004e8f0) is the brain's next step's, which has the level's points
     stop_route: bool,
+    /// the stuck handling's GOAL_ATTACK_GUARD runs over the record on top (FUN_00042620, play_goals.rs `stuck_guard`): the
+    /// record waits under it and starts again when it is over (`run`)
+    guarded: bool,
 }
 
 impl Default for Stack {
     /// An empty stack, brain+0x460 as the brain's init leaves it (LOCOMOTION_INIT).
     fn default() -> Self {
-        Stack { goals: vec![], covering: false, pop_own: false, locomotion: LOCOMOTION_INIT, selected: None, request: None, stop_route: false }
+        Stack { goals: vec![], covering: false, pop_own: false, locomotion: LOCOMOTION_INIT, selected: None, request: None, stop_route: false,
+                guarded: false }
     }
 }
 
@@ -327,8 +331,10 @@ impl Stack {
     /// Whether the record on top is a goal whose update never runs the attack check (FUN_00024f80, called only from goal updates:
     /// GOAL_ATTACK's at 0x2efce, but not IDLE's FUN_000279d0, INVESTIGATE_CLOSE's 0x32b90, ATTACK_VARY's with no record object,
     /// which needs one at LAB_0002de36, nor ALERT's with none, which returns before 0x2c0c7; todo/234-npc-squads/655-code-answers.md
-    /// §1b), so nothing raises its gun (FUN_00123ea0 at 0x2509c, inside the check): play.rs's sense step skips the check's stand-in,
-    /// `brain::fire_gate`, for it (#655: e05's Red Hands raised their guns on their IDLE runs).
+    /// §1b), so nothing raises its gun (FUN_00123ea0 at 0x2509c, inside the check): play.rs's sense step has the check's stand-in,
+    /// `brain::fire_gate`, raise nothing for it, the target filtered by its muzzle line all the same (#655: e05's Red Hands raised
+    /// their guns on their IDLE runs). Not while the stuck handling's ATTACK_GUARD runs over the record (play.rs reads
+    /// `goals::stuck_guarding` for that).
     pub fn checks_no_attack(&self) -> bool {
         self.goals.last().is_some_and(|r| matches!(r.rec.goal, GOAL_IDLE | goals::GOAL_ATTACK_VARY | alarm::GOAL_INVESTIGATE | alert::GOAL_ALERT))
     }
@@ -537,6 +543,7 @@ fn pop_to_bottom(u: &mut Player) {
     st.goals.clear();
     st.pop_own = true;
     st.covering = false;
+    st.guarded = false;
 }
 
 /// FUN_00039980 (h_ed64ffe3's, 0x203b28): the goal stack popped from the top while it holds two records or more, each record's
@@ -585,6 +592,13 @@ pub fn run(m: &mut Player, b: &mut brain::Brain, mut g: Option<&mut Graph>, kits
     let log = log_on();
     let label = b.label().to_string();
     let label = label.as_str();
+    // (the stop point the pace goes by, brain+0x1b4..0x1bc, zeroed by the AI update every step before the goals run,
+    // FUN_0001afe0 at 0x1b2c5-0x1b2d1: a scripted GOAL_ATTACK's chase sets it again each frame it walks
+    // (`goals::scripted_approach`), so one cut short by a timeout, a pop or a push leaves none behind for the walks
+    // after it. Only while a scripted record is on the stack: the brain's own goals keep theirs as before)
+    if !m.goals.script.goals.is_empty() {
+        m.router.stop = None;
+    }
     // (a walk a push covered: its end resets the route, FUN_0002e7b0 / FUN_00027460 at the push, the demo's now)
     if std::mem::take(&mut m.goals.script.stop_route) {
         if let Some(g) = g.as_deref_mut() {
@@ -608,6 +622,36 @@ pub fn run(m: &mut Player, b: &mut brain::Brain, mut g: Option<&mut Graph>, kits
         end_own(m, &mut b.cover, g.as_deref_mut(), label);
         m.goals.fallback.pound = false;
         m.goals.redraw_attack();
+        // (the stuck handling's ATTACK_GUARD among them, a record over the base like the rest: #655)
+        goals::guard_popped(m);
+    }
+    // the stuck handling's GOAL_ATTACK_GUARD pushed over the record on top (FUN_00042620, from FUN_000426b0 when the detour's
+    // search finds nothing and the target was seen within the last second: play_routes.rs `stuck`, play_goals.rs `stuck_guard`;
+    // a scripted record has no +0x88 bit 14 to refuse it, nor IDLE's class bit 5: todo/234-npc-squads/655-code-answers.md
+    // §5.2): its 6 s run over the record as the brain's own guard does (play_brain.rs `think`: it stands turned to its target
+    // and fires), and the record waits under it, its timeout not counted (only the top record's is, FUN_0003abe0) and its exit
+    // event not read. When the guard is over the record starts again (+0x88 bits 17-19, as `pop` leaves the one under a popped
+    // record: its walk planned anew, its timeout counted as before), what the brain's own goals took up under the guard ended
+    // first, as at the push (`end_own`)
+    if !m.goals.script.goals.is_empty() {
+        if goals::stuck_guarding(m) {
+            if !std::mem::replace(&mut m.goals.script.guarded, true) {
+                if let Some(r) = m.goals.script.goals.last_mut() {
+                    (r.started, r.timer, r.investigate) = (false, None, None);
+                    if log {
+                        println!("t={:.2} brain {label}: the stuck handling's GOAL_ATTACK_GUARD (FUN_00042620) runs over {} ({}): it waits under it, to \
+                                  start again after", m.sim_time, goal_name(r.rec.goal), r.by);
+                    }
+                }
+            }
+            return None;
+        }
+        if std::mem::take(&mut m.goals.script.guarded) {
+            if log {
+                println!("t={:.2} brain {label}: the stuck handling's GOAL_ATTACK_GUARD is over: the scripted goal under it starts again", m.sim_time);
+            }
+            end_own(m, &mut b.cover, g.as_deref_mut(), label);
+        }
     }
     loop {
         let Some(top) = m.goals.script.goals.last().cloned() else { break };
@@ -683,6 +727,7 @@ pub fn run(m: &mut Player, b: &mut brain::Brain, mut g: Option<&mut Graph>, kits
         }
     }
     // none left: the goal they covered is started again (FUN_000377b0's pop, its bits 17-19)
+    m.goals.script.guarded = false;
     if std::mem::take(&mut m.goals.script.covering) {
         if log {
             println!("t={:.2} brain {label}: no scripted goal left: {} starts again", m.sim_time, m.goals.now_name());
@@ -1384,6 +1429,50 @@ mod tests {
         }
     }
 
+    /// e13's IDLE walks (a timeout of 0.01 with h_f1ab4905, 655-code-answers §5.2) and the stuck handling (FUN_000426b0): a detour
+    /// that ends the route (FUN_00042280, route+0x20: its next entry the last) is IDLE's arrival at its next update (FUN_00026d80
+    /// returns 0), so +0x88 bit 1 is set and the 0.01 s runs out a step later; the stuck handling's ATTACK_GUARD pushed over the
+    /// walk (FUN_00042620) has the brain's own goals run its time, the record waiting under it uncounted, and the record starts
+    /// again after it, its route planned anew.
+    #[test]
+    fn idle_walk_and_the_stuck_handling() {
+        use bf_viewer::bf::level::WorldPoint;
+        let point = |name: u32, x: f32, links: &[u32]| WorldPoint { name, kind: 0xF95A_FB93, at: Vec3::new(x, 0.0, 0.0), flags: 0xffff_4000, radius: -1.0,
+                                                                   links: links.to_vec(), state: nav::VALID, cover: None };
+        let mut g = Graph::new(&[point(1, 0.0, &[2]), point(2, 10.0, &[1, 3]), point(3, 20.0, &[2])]);
+        let mut b = brain::Brain::bare(false);
+        let idle = || Record { point: Some(Vec3::new(20.0, 0.0, 0.0)), rec: ScriptedGoal { goal: GOAL_IDLE, timeout: 0.01, untimed: true, point: 3, ..Default::default() },
+                               ..record(GOAL_IDLE, 0.01, true, 1) };
+        let fresh = || {
+            let mut u = Player::new(3);
+            u.position = Vec3::new(0.5, 0.0, 0.0);
+            u.router.own.point = Some(0);
+            u.goals.script.goals.push(idle());
+            u
+        };
+        let mut u = fresh();
+        assert!(run(&mut u, &mut b, Some(&mut g), &[], &default_table, Target::default(), 0.05).is_some());
+        assert!(u.router.walking() && u.goals.script.goals.last().is_some_and(|r| !r.counting), "on its way: not counted");
+        // the detour stuck short of the entry before the last: the route done, the walk over
+        u.router.walker.as_mut().unwrap().done = true;
+        assert!(run(&mut u, &mut b, Some(&mut g), &[], &default_table, Target::default(), 0.05).is_some(), "it stands");
+        assert!(u.goals.script.goals.last().is_some_and(|r| r.counting && r.walk == Walk::There), "+0x88 bit 1: counted from now");
+        assert!(run(&mut u, &mut b, Some(&mut g), &[], &default_table, Target::default(), 0.05).is_none(), "0.01 s out: popped");
+        assert!(u.goals.script.goals.is_empty());
+        // the stuck handling's ATTACK_GUARD over the walk (`routes::stuck` drops the route with the push)
+        let mut u = fresh();
+        run(&mut u, &mut b, Some(&mut g), &[], &default_table, Target::default(), 0.05).unwrap();
+        goals::set_stuck_guard(&mut u, 6.0);
+        u.router.drop_route(&mut g);
+        for _ in 0..10 {
+            assert!(run(&mut u, &mut b, Some(&mut g), &[], &default_table, Target::default(), 0.05).is_none(), "the guard runs: the brain's own goals");
+        }
+        assert!(u.goals.script.goals.last().is_some_and(|r| !r.started && !r.counting && r.left == 0.01), "waiting under it, uncounted");
+        goals::set_stuck_guard(&mut u, 0.0);
+        assert!(run(&mut u, &mut b, Some(&mut g), &[], &default_table, Target::default(), 0.05).is_some(), "the guard over: it starts again");
+        assert!(u.router.walking() && u.goals.script.goals.last().is_some_and(|r| r.started && !r.counting));
+    }
+
     /// The brain's target as `think` hands it: standing at `at` (its own point the level point `point`, its hips 1 m up), the
     /// attack check passing when `fire`, the stand-off 10 m and the near bound 2 m (the stop 8 m short of it).
     fn target_at(at: Vec3, point: Option<u32>, fire: bool) -> Target {
@@ -1465,6 +1554,20 @@ mod tests {
             assert_eq!(run(&mut u, &mut b, Some(&mut g), &[], &default_table, Target::default(), 0.05), Some(Busy::default()));
         }
         assert_eq!(walk(&u), Some(Walk::There));
+        // a timeout in the middle of a chase: the record pops, and the chase's stop point goes with it (the AI update
+        // zeroes brain+0x1b4 every step, 0x1b2c5-0x1b2d1), so the walks after it pace by their own routes
+        let mut u = Player::new(3);
+        u.position = Vec3::new(0.5, 0.0, 0.0);
+        u.router.own.point = Some(0);
+        hide::set_test_reach(&mut u, Some(15.0));
+        u.goals.script.goals.push(attack());
+        run(&mut u, &mut b, Some(&mut g), &[], &default_table, far, 0.05).unwrap();
+        assert_eq!(walk(&u), Some(Walk::Chase));
+        assert!(u.router.stop.is_some(), "the chase paces by its stop point");
+        u.goals.script.goals.last_mut().unwrap().left = 0.01;
+        assert!(run(&mut u, &mut b, Some(&mut g), &[], &default_table, far, 0.05).is_none(), "timed out and popped");
+        assert!(u.goals.script.goals.is_empty() && !u.router.walking());
+        assert_eq!(u.router.stop, None, "no stop point left behind");
     }
 
     /// GOAL_INVESTIGATE at a point with no record object (e05's, #655): 80 m off or more GUARD's start has no turn for it (no event
