@@ -1542,6 +1542,19 @@ impl Arena {
         a
     }
 
+    /// This arena with its map editor's ground's `holes` cut (#692: a flag a cell, `j cells + i`, as
+    /// `set_ground` takes them, `cut_cells` over the whole ground), not put in as the current map's:
+    /// for the demo's tests of what a hole does with `ending_at_ground`'s arena (bf_play's
+    /// play_editor_edge.rs: where one dead under the ground beside a hole is brought back onto it).
+    /// Nothing with no ground.
+    pub fn with_holes(mut self, holes: &[bool]) -> Arena {
+        if let Some((grid, ..)) = self.ground {
+            let n = grid.cells as usize;
+            self.cut_cells(holes, (0, 0), (n, n));
+        }
+        self
+    }
+
     /// This arena with the map editor's ground `grid` of `heights` added (`set_ground`): its
     /// triangles cell by cell (`GroundGrid::cell_tris`), terrain of GROUND_MATERIAL, one body.
     fn with_ground(mut self, grid: GroundGrid, heights: &[f32]) -> Arena {

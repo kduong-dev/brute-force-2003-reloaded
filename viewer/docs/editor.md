@@ -1291,10 +1291,16 @@ the game's.
     one standing where a hole is cut falls through it (`falls_through`). A place the squad is put at over a
     hole (F5's, a formation's, the test map's respawn, an NPC from a map file, and where the squad stands as
     a map file's ground comes: its start was made before the ground, `squad_off_holes`) is brought onto the
-    ground beside it (`onto_ground`: the middle of the nearest cell 1 m clear of every hole). A hummer (#662)
+    ground beside it (`onto_ground`: the middle of the nearest cell 1 m clear of every hole). The test map's
+    respawn of one dead deep under the ground round a hole (its fall took it under the rim) is brought up
+    onto the ground over where it died, 1 m clear of the hole (`out_of_void`, by where its feet were):
+    before, its floor looked for from there was the void's, and it came back 1000 m down and stayed there
+    (#692's test: Tex dead under the far rim at (-0.50, -14.76), and the driver of a hummer driven into a
+    hole). A hummer (#662)
     driven into a hole goes down with all it carries, as off the edge ("The edge of a created map" below: its
     origin in the void, `gone_over`, `down_with`, `place_thrown`, `in_void`); they die 20 m under the floor,
-    not 20 m under the seat each frame's ride puts them in (`death_line`, `let_go`).
+    not 20 m under the seat each frame's ride puts them in (`death_line`), and one it lets go of on its feet
+    in the air (a Move To, the driver's body dead first) falls from where it got out (`let_go`).
   * **The last hole filled**: when the ground loses its last hole (filled, undone, a ground with none in its
     place) what's deep under it with nothing under it is taken out at once (`seal`, `buried`): a loose
     pickup or gun, a grenade, a body, and a character still falling there (dead from its fall, its body
@@ -1326,8 +1332,12 @@ the game's.
   * **Not done**: a thing placed with the pointer over a hole goes where a click on nothing puts it (the
     ground under the camera), and one a hook puts at x, z over a hole onto the void's floor (1000 m down),
     as past a created map's edge; the selection's Drop (End) over a hole seats a thing at the floor's height
-    (`terrain_y`'s fallback). The hummer driven into a hole (#662: the editor places none). Caves and
-    tunnels (#652) and overhangs of the ground itself are another ticket's.
+    (`terrain_y`'s fallback). The ground changed under what falls through a hole (#692's review, left for a
+    follow-up): the last hole filled or undone while a hummer falls in it leaves the driver's hidden body and
+    the riders held under the ground (the seal takes out no rider, `take_out_buried`, and the ride goes on);
+    the whole ground taken away (Remove ground) while something falls through a hole leaves it under the
+    flat floor with no void under it (`buried` asks for the ground). Caves and tunnels (#652) and overhangs
+    of the ground itself are another ticket's.
 * **The ground** (`Shape`: bf_viewer's arena.rs `GroundGrid`, its corner, spacing and cells, its heights, and
   its holes, #692: a flag a cell, `cells^2`, cell (i, j) at `j cells + i`):
   a square grid of heights centred on the map's middle, flat at the floor's height to start. The first stroke
@@ -1501,8 +1511,15 @@ edge or over a hole, `Arena::has_void` a map with either.
   (`place_thrown`). Those it carries die at the floor's line whatever their `fall_from` (#692's death line under
   where a fall began, `death_line`): a seat's and the ride's teleport each frame (`testtools::teleport`, a standing
   start) set it at the seat, so the line went down with the hummer and they died 520 m down as the ride ended
-  (#692's review). One it lets go of in the void, a rider put out in the air or the driver's body left where it
-  was parked, keeps that line (`let_go`). Before, the driver's body stayed on the last ground the hummer was over and every rider was set
+  (#692's review). One it lets go of in the void, a rider put out in the air (thrown, or on its feet: a Move To
+  while it falls, the driver's body dead first, the ride's end) or the driver's body left where it was parked or
+  set down at the end (a controlled rider comes out where that body is), keeps that line, and one on its feet is
+  set falling where it got out, from rest (`let_go`: JUMP_FALL over the void's floor, as off a ledge). Before
+  #692's review the teleport left it standing there: over the void the ground loop's walk-off began its fall
+  where it stood (it died 20 m under that); one the AI steers deep under the ground beside a hole (its spot
+  0.7 m past the side of a hummer in a narrow hole) was held there by the AI's hold (no floor under it) and
+  lived on under the ground, and one past the edge was put back on the ground (`put_on_ground`) and lived
+  (main's #662 too: a Move To mid-fall). Before, the driver's body stayed on the last ground the hummer was over and every rider was set
   down there: the ride went on until the hummer left the world 500 m down (play_driving.rs `OUT_OF_WORLD`, #555,
   `End::Gone`), and they all got out at the edge alive. The empty hummer still falls on to -500 m, where it's driven
   no more. A level's hummers are as they were: no level ends at its ground.
@@ -2319,7 +2336,7 @@ map began.
 | `BF_EDITOR_DRAG=<s>,<x0>,<y0>,<x1>,<y1>[,<secs>[,shift]][;...]` | the left button pressed at (x0, y0) (0..1 across and down the window, as `BF_TEST_POINTER`), the pointer taken to (x1, y1) over `secs` s (0.5 by default, eased) and let go; `shift`: Shift held, up and down. With nothing under the press it lets go of the selection, as a click on nothing does, and says so ("BF_EDITOR_DRAG: nothing under the pointer at its start"). With the Ground tool open (#186) it's the ground tool's button and pointer instead (play_editor_ground.rs `ground_tool`): a stroke along it, a pool of the picked liquid dragged out from its start to its end (its outline drawn as it goes), or with no move and `0` s a click (a pool picked, or "No pool there") |
 | `BF_EDITOR_GROUND=<s>,<word>[,<values>][;...]` | the ground tool's edits (#194, edit mode on the flat test map; "The ground", above), each as its button or the mouse does it: `new[,<size m>[,<spacing m>]]`, `remove`, `brush,<raise\|lower\|smooth\|flatten\|set\|cut\|fill>` (`cut` and `fill`: #692, "Cut and Fill" above; `stroke` and `hold` cut or fill with them), `radius,<m\|+\|->`, `strength,<m/s\|+\|->`, `falloff,<0..1\|next>`, `height,<m over the floor\|+\|->`, `size,<m\|next>`, `spacing,<m\|next>`, `stroke,<x0>,<z0>,<x1>,<z1>[,<secs>]` (the brush held and taken from (x0, z0) to (x1, z1) over `secs` s, 1 by default), `hold[,<x>,<z>][,<secs>]` (held there, or at the pointer), `undo[,<n>]`, `redo[,<n>]`; and the paint's (#195, "Painting the ground" above): `paint,<texture>` (a texture row picked, once the list is in: `<level>:<n>`, the level's n-th from 0, its ground 0; `<level>:h_<texture or material>`; `h_<...>` alone, the first level's with it) and `erase` (Erase picked); and the pools' (#186, "Pools" above): `liquid,<liquid>` (a liquid row picked, once the list is in: `<n>`, the list's n-th from 0; `h_<type>`; a kind's words, `lava`, `ocean water`, the first of that kind; `<level>:<kind>`, the first of that kind the level places, `sdm_e13:lava`), `pour,<x0>,<z0>,<x1>,<z1>` (a pool of the picked liquid marked out from (x0, z0) to (x1, z1), as a drag does), `pick,<x>,<z>` (the pool there picked, as a click; none there: none), `surface,<m over the floor\|+\|->`, `depth,<m\|+\|->`, `width,<m\|+\|->`, `length,<m\|+\|->` (the picked pool's; `depth` with none picked the next one's), `round[,<0\|1>]` (the picked pool's shape, or the next one's; flipped with no value), `dig` (Dig its basin) and `drain` (Remove pool). `strength` sets the strength of what's picked (sculpting's m/s, painting's share a second), and `stroke` and `hold` sculpt or paint as it says. A stroke, a pour, a dig, an undo or a redo waits for the stroke under way to end. Without the tool open they still act |
 | `BF_GROUND_LOG=1` | the ground's work: each frame of a stroke, the brush and the vertices it moved ("Raise at [0.00, -1.05, 0.00]: 9025 vertices from (81, 81) to (175, 175)"; #692's the cells it cut out or put back, "Cut at [8.00, -1.05, 6.00]: 208 cells from (40, 36) to (55, 51)") and what the arena and the drawing took ("arena 0.15 ms, 16 pieces drawn again, 0.38 ms in all"; with holes changed, "the holes of cells (40, 36) to (55, 51)" before it), a ground made anew ("64 pieces, 89.6 ms"), and each thing `reseat` kept on it ("placed thing 1 kept on the ground: +0.266 m") or couldn't; the paint's frames (#195: "paint layer 2 at [0.00, -1.05, 0.00]: 36481 vertices from (33, 33) to (223, 223)") and what its drawing made and took ("paint changed: 216 pieces drawn again (288 drawn), 3.20 ms", "paint made anew: ..."); the pools' arena and drawing (#186: "pools: 8 (in the arena): arena 2.51 ms, 7 surfaces, 2.54 ms in all", "pools: 8 (drawn): ...") |
-| `BF_EDGE_LOG=1` | the edge of a created map's work (#674, "The edge of a created map" above), and a hole's (#692: "over a hole", "fell through a hole"; "Cut and Fill" above): a place past it brought onto the ground ("edge: (0.00, -20.00) is past the edge: brought onto the ground at [0.00, -1.05, -7.00]"; "edge: (-0.56, -12.76) is over a hole: brought onto the ground at [-0.75, -1.05, -15.25]"), one the AI steers put back on it ("t 0.53: edge: hawk stood past the edge at (20.00, -0.00), -1.05 m, with nothing under it: put on the ground at [7.00, -1.05, -0.00]"), a death under it ("t 3.73: edge: tex fell past the edge to [-0.55, -22.21, -16.76], 20 m under the floor: dead"), a body taken out ("t 8.00: edge: tex's body fell past the edge to [-1.03, -101.60, -24.79], 100 m under the floor: taken out"; its clock the latest of the squad's, a dead one's own stopping at its death), a grenade ("t 12.53: edge: Frag fell out of the world at [-0.31, -503.08, -286.99]: taken out") and a loose pickup or gun ("t 13.80: edge: loose body 447v1 fell out of the world at [-0.23, -500.71, -17.11]: taken out"); and a hole's own (#692): a squad member over one as a map file's ground comes ("t 0.00: edge: tex stood over a hole as the map file's ground came: put on the ground at [2.25, -1.05, -0.25]"), the ground's last hole gone ("t 3.20: edge: the ground's last hole is gone: what fell through is taken out") and what it took out ("t 2.73: edge: hawk was down at [6.49, -11.29, 6.00] under the ground as its last hole went: taken out", "edge: loose body 124v3 was under the ground at [8.00, -12.50, 8.50] as its last hole went: taken out", a grenade's "Frag was under the ground as its last hole went at [..]: taken out") |
+| `BF_EDGE_LOG=1` | the edge of a created map's work (#674, "The edge of a created map" above), and a hole's (#692: "over a hole", "fell through a hole"; "Cut and Fill" above): a place past it brought onto the ground ("edge: (0.00, -20.00) is past the edge: brought onto the ground at [0.00, -1.05, -7.00]"; "edge: (-0.56, -12.76) is over a hole: brought onto the ground at [-0.75, -1.05, -15.25]"; a respawn from deep under the ground round a hole, by where its feet were: "edge: [-0.50, -22.21, -14.76] is under the ground round a hole: brought onto the ground at [-0.75, -1.05, -15.25]"), one the AI steers put back on it ("t 0.53: edge: hawk stood past the edge at (20.00, -0.00), -1.05 m, with nothing under it: put on the ground at [7.00, -1.05, -0.00]"), a death under it ("t 3.73: edge: tex fell past the edge to [-0.55, -22.21, -16.76], 20 m under the floor: dead"), a body taken out ("t 8.00: edge: tex's body fell past the edge to [-1.03, -101.60, -24.79], 100 m under the floor: taken out"; its clock the latest of the squad's, a dead one's own stopping at its death), a grenade ("t 12.53: edge: Frag fell out of the world at [-0.31, -503.08, -286.99]: taken out") and a loose pickup or gun ("t 13.80: edge: loose body 447v1 fell out of the world at [-0.23, -500.71, -17.11]: taken out"); and a hole's own (#692): a squad member over one as a map file's ground comes ("t 0.00: edge: tex stood over a hole as the map file's ground came: put on the ground at [2.25, -1.05, -0.25]"), the ground's last hole gone ("t 3.20: edge: the ground's last hole is gone: what fell through is taken out") and what it took out ("t 2.73: edge: hawk was down at [6.49, -11.29, 6.00] under the ground as its last hole went: taken out", "edge: loose body 124v3 was under the ground at [8.00, -12.50, 8.50] as its last hole went: taken out", a grenade's "Frag was under the ground as its last hole went at [..]: taken out") |
 | `BF_EDITOR_LIGHT=<s>,<word>[,<values>][;...]` | the light tool's edits (#189, "Lights" above), each as its row, its button or a click does it: `row,<n>` (its list's n-th row from 0, as the browser shows it unsearched: the palette's 25, then the level's lamps), `colour,<r>,<g>,<b>` (the next light's, 0 to 1 each), `intensity,<x>` (0.1 to 2), `range,<m>` (2 to 80), `height,<m>` (over the ground, 0 to 20), `place[,<x>,<z>[,<height>]]` (a light placed: at the pointer as a click, or over the floor under x, z, the tool's height or that many m up) and `lamps,<x>,<z>,<radius>` (a light placed where each of the level's lit lamps within `radius` m of x, z across is, with its colour and range at intensity 1: with `BF_NO_LAMPS=1`, which puts the level's own out, a placed light against a level light of the same values). In edit mode and in play, the tool open or not |
 | `BF_EDITOR_FOG=<s>,<word>[,<values>][;...]` | the map's fog (#699, "The fog" above), each as the fog view's row or button does it: `on`, `off`, `toggle`; `own` (the map's own again); `as,<level>` (that level's whole fog from its data: its zone, or a word of its title); `colour,<r>,<g>,<b>` (0 to 1 each, or 0 to 255 when one is over 1, as a level's `<color>`); `palette,<n\|name>` (a colour preset: its place from 0, the quick picks first (0 Grey, 1 Dark), then 2 Grey-blue, then the nine of the levels' groups; or its name, any case, else the first with the word in its name: `palette,grey` is Grey, `palette,dark` Dark); `sky` (the colour of the chosen sky's level's fog); `red\|green\|blue,<+\|->`; `start\|end,<m\|+\|->` (a value is taken as it is, 0 to 2000 m, the other moved to the next step past it if it must be; `+` and `-` the buttons' steps); `view[,off]` (edit mode: the Sky tool opened on the fog view, or turned back to the skies). In edit mode and in play, the view open or not |
 | `BF_EDITOR_SAVE=<s>[,<name>][;...]` | the map saved to a map file (#188, "Saving and loading a map" above): under that name (as the level tool's Save as button does with the name typed), else as Ctrl+S does, under the map's own (the one it was loaded under or last saved as), else `<level> <n>`; over a file that isn't the map's own (another map's, one of the same name too, or a file that isn't a map file) only once its question is answered yes: `BF_TEST_KEYS=<s>,y` (or `n`) answers it as the keyboard does, and with the level tool open `BF_EDITOR_OPTION=<s>,0` (or `1`) as its buttons do. In edit mode and in play (the camera is saved in edit mode only). A run that leaves the player's folders alone (every hooked run) saves only into `BF_MAPS_DIR`; without it: "Map not saved: no maps folder ..." |
@@ -4013,7 +4030,11 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     difference of the two builds' last frames is the ring of rim cells alone.
   * **The far rim** (the hole map, `--test BF_TEST_GOTO=0,-3,0,-30`, 75 frames): "t 2.87: edge: tex fell through a
     hole to [-0.50, -22.21, -14.76], 20 m under the floor: dead" (held at the far rim's side under the ground,
-    "t 3.13 ... [-0.47, -30.21, -14.00]").
+    "t 3.13 ... [-0.47, -30.21, -14.00]"). His respawn 4 s on (120 frames, `BF_TOOLS_LOG=1`): "edge: [-0.50,
+    -22.21, -14.76] is under the ground round a hole: brought onto the ground at [-0.75, -1.05, -15.25]", "t 6.93:
+    tex died alone: respawned after 4 s at [-0.75, -1.05, -15.25]"; frames 100 to 119 have him standing on the
+    ground past the far rim and running on. The second review's build respawned him at [-0.50, -1000.00,
+    -14.76], where he stayed (the tester's find).
   * **The last hole** (`--edit BF_MAP=flat BF_EDGE_LOG=1 BF_PICKUP_LOG=1 BF_TEST_FREECAM=0.2,8,6,16,0,-30
     BF_TEST_PLACE=0.5,medkit,8,8.5,0,0 BF_EDITOR_GROUND="0.3,new,32;1.5,brush,cut;1.5,falloff,0;1.5,radius,4;1.6,hold,8,6,0.2;3.0,undo"`,
     100 frames): "t 3.20: edge: the ground's last hole is gone: what fell through is taken out", "loose body
@@ -4029,22 +4050,52 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     brutus fell through a hole to [3.37, -21.47, -33.18], 20 m under the floor: dead", Flint and Hawk at 7.27 s,
     Tex, the driver's body gone down beside it, at 7.47 s ([0.01, -22.02, -36.11]), "the player leaves vehicle:0
     ... the body is dead"; the follow view goes down into the hole with it (frames 90 to 112), then the death
-    camera and the test map's respawn on the ground. The same drive off a created map's edge with no hole: 0
+    camera, and the test map's respawn: "edge: [0.01, -22.02, -36.11] is under the ground round a hole: brought
+    onto the ground at [0.01, -1.05, -36.11]", "t 11.53: tex died alone: respawned after 4 s at [0.01, -1.05,
+    -36.11]" (frames 172 to 299: Tex on the floor facing the hole; the second review's build put him at -1000 m).
+    The same drive off a created map's edge with no hole: 0
     of 300 frames differ from main's (f04b2e4), the four deaths the same (8.53 to 8.80 s), the riders' lines
     but for their words ("gone over the edge or into a hole (#662 on #674, #692)").
-  * Nothing else changed (`tools/capture_diff.py frames` against main's f04b2e4, with #662 and #699): the
+  * **Let go of on its feet** (the second review: the hummer recipe with `BF_TOOLS_LOG=1`, 200 frames):
+    * A Move To as it falls into the 10 m hole (`BF_TEST_ORDER=all,move,0,0@6.2`): "t 6.33: brutus gets out of
+      vehicle:0's front passenger's seat: ordered to Move To; beside its seat in the air, [2.43, -3.81, -21.74]",
+      Flint and Hawk at [-2.42, -1.77, -20.76] and [2.43, -1.77, -20.77], all three falling in the jump's fall
+      from there (frames 95 to 99); "t 7.73: edge: brutus fell through a hole to [2.43, -21.45, -21.74], 20 m
+      under the floor: dead", Flint and Hawk at 7.80 s (-21.13). The second review's build: "20 m under where
+      its fall began", at -24.97 and -22.93.
+    * The same into a 4 m hole (x -2..2; the spots beside the seats 0.42 m past its side rims, under the
+      ground): the same lines and deaths. The second review's build left all three alive under the ground,
+      held there, and at the death camera's end control passed to one of them down there (frame 199).
+    * The driver's body dead first (`BF_TEST_DIE=6.55`, the 4 m hole): "t 6.60: the player leaves vehicle:0
+      ... the body is dead", each rider out "with the player (Dead) beside its seat in the air" ([2.43, -7.20,
+      -24.51], [-2.42, -4.94, -24.44], [2.43, -4.94, -24.45]: under the ground past the rims) and dead "20 m
+      under the floor" at 7.93 and 8.07 s (-21.64, -22.58). At 6.2 s the hummer was still shallow and they got
+      out at door spots on the rims, alive, as on any ground.
+    * Off a created map's edge (the order at 7.4 s), against main's f04b2e4: main put all three back "on the
+      ground at [2.43, -1.05, -31.00]" at 7.60 s ("stood past the edge ... with nothing under it"), alive
+      (#662's own); this build's fell and died 20 m under the floor at 9.00 and 9.07 s (-21.82, -22.04).
+    * A hand-over to a rider, then its death in its seat (`BF_TEST_COMMAND=5.7:brutus BF_TEST_DIE=6.55`, the
+      4 m hole): "t 6.40: the player takes brutus in the front passenger's seat ... tex at the wheel", at 6.60 s
+      Brutus "comes out on the driver's side at [-0.01, -6.13, -19.01]", where Tex's body is in the air
+      (`feet_of` counts its height: without it the spot was the void's floor), "tex (the AI at the wheel)
+      gets out where his body stands, at [-0.01, -6.13, -19.01]" and "t 8.00: edge: tex fell through a hole to
+      [-0.02, -22.13, -19.01], 20 m under the floor: dead"; before his body was let go there (`control`), "20 m
+      under where its fall began", at -27.29, and the line said -1000.00.
+  * Nothing else changed (`tools/capture_diff.py frames` against main's f04b2e4, with #662 and #699, run again
+    on the second review's fixes): the
     recipes above (flat, sdm_e34, the ground's, its save and load, #674's run off and Frag), the hummer off the
     edge and sdm_e10's hummer driven (`BF_TEST_GOTO=47.2,-27.8,60,-27.8 BF_TEST_GO_AT=100
     BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_DRIVE=1.5,1,0`, 90): 0 frames differ in each, the edge's lines the same.
   * Not run: a rider dying in its seat (the hummer noses over first and throws them out, as off the edge;
     `a_body_the_hummer_carries_dies_under_the_floor` has the line, its `fall_from` set as the ride's teleport
     sets it each frame), and a Frag at a lowered pit's far rim (`deep_under_the_ground_is_the_void` has it).
-  * `cargo test`: 185 in the library (183 run, 2 ignored; arena.rs `a_hole_in_the_ground_is_nothing`) and 1285
-    in the bin (1284 run, 1 ignored; play_editor_ground.rs `cut_and_fill_take_whole_cells`,
+  * `cargo test`: 185 in the library (183 run, 2 ignored; arena.rs `a_hole_in_the_ground_is_nothing`) and 1287
+    in the bin (1286 run, 1 ignored; play_editor_ground.rs `cut_and_fill_take_whole_cells`,
     `fill_puts_the_slope_back`, `the_brushes_leave_a_hole_alone`, `holes_are_undone_and_redone`,
     `what_is_over_a_hole_stays_there`, `a_pool_keeps_its_bottom`, `a_hole_is_not_drawn`,
     `the_pointer_finds_a_hole`; play_editor_maps.rs `a_grounds_holes_round_trip`; play_editor_edge.rs
-    `deep_under_the_ground_is_the_void`, `a_body_the_hummer_carries_dies_under_the_floor`). `cargo build
+    `deep_under_the_ground_is_the_void`, `a_body_the_hummer_carries_dies_under_the_floor`,
+    `a_rider_let_go_under_the_ground_falls`, `one_dead_under_the_ground_comes_back_on_it`). `cargo build
     --bins`: no errors or warnings.
 * **Effects that stay** (#691, "Effects that stay" above; `BF_MUTE=1 BF_BACKGROUND=1 BF_TOOLS_LOG=1 BF_MAPS_DIR=<a
   scratch folder>`, the slot-1 build, 15 fps captures, frames looked at):

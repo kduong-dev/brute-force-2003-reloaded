@@ -71,7 +71,10 @@
     rule for the test map, not the game's, where a lone death ends the mission): with nobody to
     hand over to (no living squad member in the world, no hand-over under way), RESPAWN_TIME (4
     s, the death camera's time to its hand-over) after the death it comes back where it stood
-    when it died, facing its way, a fresh one of its type (the menu's own-slot change: its body
+    when it died (dead in the void, past a created map's edge, in a hole in the map editor's ground or
+    deep under that ground round one, on the ground beside it: play_editor_edge.rs `out_of_void`,
+    editor.md "The edge of a created map" and "Cut and Fill"; #674, #692),
+    facing its way, a fresh one of its type (the menu's own-slot change: its body
     taken away, its view, the hooks' clock and the squad's inventory kept; the guns, blood and
     memory chip it left stay), and "Respawned" shows. The dead character's own clock stops, so
     the wait counts the hooks' clock on: hooks due during it or after run on time. On the

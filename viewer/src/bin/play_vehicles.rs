@@ -1350,11 +1350,14 @@ fn crowd(squad: &Squad) -> Vec<Vec3> {
     squad.0.iter().flat_map(super::vehicle_riders::takes_up).collect()
 }
 
-/// Where `who`'s feet are now (its hips `GROUND` under them), the player or one of the squad's list; `or` if it is in neither. Where
-/// the ride's driver really stands (#561): `Session::parked` is where `ride_along` last put his body, and play.rs `update_player` may
-/// have moved it since (out of a rock, apart from another body).
+/// Where `who`'s feet are now (its hips `GROUND` under them, and its height over its floor: one in the air), the player or one of the
+/// squad's list; `or` if it is in neither. Where the ride's driver really stands (#561): `Session::parked` is where `ride_along` last
+/// put his body, and play.rs `update_player` may have moved it since (out of a rock, apart from another body). Beside a hummer gone
+/// over the edge or into a hole (#662, #692) the ground loop has his body falling, its place on the void's floor 1000 m down and its
+/// height over it (a walk-off: play_editor_edge.rs VOID_FLOOR), so its height counts: a controlled rider set down where it stands was
+/// put on the void's floor.
 fn feet_of(player: &Player, squad: &Squad, who: Who, or: Vec3) -> Vec3 {
-    std::iter::once(player).chain(squad.0.iter()).find(|m| m.who() == who).map_or(or, |m| m.position + Vec3::Y * GROUND)
+    std::iter::once(player).chain(squad.0.iter()).find(|m| m.who() == who).map_or(or, |m| m.position + Vec3::Y * (GROUND + m.height.max(0.0)))
 }
 
 /// The ride's frame: its end first (a ride left last frame finishes now), then the righting's button (#635: Y at the wheel, or its hook, asks
@@ -1524,8 +1527,8 @@ pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::
                         }
                         if log {
                             // (where he stands, and how far that is from where he was last parked: a body put on a rock's top is taken off it,
-                            // play.rs `out_of_rocks`)
-                            let at = d.position + Vec3::Y * GROUND;
+                            // play.rs `out_of_rocks`; in the air beside a hummer gone over the edge or into a hole, where his body is, `feet_of`)
+                            let at = d.position + Vec3::Y * (GROUND + d.height.max(0.0));
                             let off = at.distance(s.parked);
                             let moved = if off > 0.05 { format!(", {off:.2} m from where it was last parked ({:.2})", s.parked) } else { String::new() };
                             // (the player was at the wheel until this frame's hand-over to a mate on foot: no AI drove)
@@ -1534,6 +1537,12 @@ pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::
                             } else {
                                 println!("t {now:.2}: {} (the AI at the wheel) gets out where his body stands, at {at:.2}{moved}", unit_name(d));
                             }
+                        }
+                        // (#692: his body left where it was parked, in the air beside a hummer gone over the edge or into a hole, as `leave`
+                        // leaves the controlled one's: its fall began where the hummer's did, play_editor_edge.rs `let_go`; the ground
+                        // loop's walk-off had begun it where the ride last put it)
+                        if let Some(a) = world::arena() {
+                            super::editor_edge::let_go(&a, d);
                         }
                     }
                 }
@@ -1706,9 +1715,11 @@ fn leave(s: &mut Session, exit: Option<Exit>, player: &mut Player, why: End, put
         if player.dead {
             camera::dead_moved(player);
         }
-    } else if let Some(a) = world::arena() {
-        // (#692: left where it was parked, in the air beside a hummer gone over the edge or into a hole, its fall began where the
-        // hummer's did: it dies under the floor as the hummer's riders, play_editor_edge.rs `let_go`)
+    }
+    // (#692: left where it was parked, in the air beside a hummer gone over the edge or into a hole, or set down there, a controlled
+    // rider where the driver's body is: its fall began where the hummer's did, and on its feet it falls from there, dying under the
+    // floor as the hummer's riders, play_editor_edge.rs `let_go`. The ground loop's walk-off had begun it where it was set down)
+    if let Some(a) = world::arena() {
         super::editor_edge::let_go(&a, player);
     }
     player.use_held = false;

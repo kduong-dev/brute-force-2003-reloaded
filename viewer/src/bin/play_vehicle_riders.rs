@@ -92,7 +92,8 @@
 //!    over the edge (`seat`, `fell_to_death`), and one that gets out there for any reason, dead or alive (the player's death at the
 //!    wheel ends the ride for everyone), comes out beside its seat in the air (`in_the_air`), not where the driver's body stands: no door
 //!    spot has ground, and the driver's body goes down with the hummer too (play_vehicles.rs `ride_along`). A dead one's body goes on at
-//!    the hummer's speed at its seat; a living one falls from there and dies as anyone does.
+//!    the hummer's speed at its seat; a living one falls from there and dies as anyone does (#692: play_editor_edge.rs `let_go` sets
+//!    one on its feet falling where it got out, its death line the floor's; the same into a hole in the map editor's ground).
 //!
 //! **Where it runs.** The boarding and the getting out are called from play_vehicles.rs `control` (the start and the end of a ride, in
 //! the ride's schedule `VehicleUpdate`), so the wreck's systems after it find the riders out; the seats are kept by `seat`, after the
@@ -433,7 +434,9 @@ pub(super) fn place_root(m: &Player, transforms: &mut Query<&mut Transform>) {
 /// where the frame's step left it, in the seat, and nothing else places a dead body's (the first build drew a body a frame late, by the
 /// controlled character's clock, which stands while it is dead: the riders put out at its death stayed hidden for the death camera's
 /// 4 s). One out of the world or vaporised stays undrawn. Where it came out, for the log. The caller then stands a body drawn seated up
-/// there (#668, play_vehicle_seated.rs `stand_up`: its seat forgotten, its idle drawn) or throws it (`throw`).
+/// there (#668, play_vehicle_seated.rs `stand_up`: its seat forgotten, its idle drawn) or throws it (`throw`), and lets go of it in the
+/// void (#692, play_editor_edge.rs `let_go`: one on its feet in the air falls from there, and the fall of each began where the hummer's
+/// did), after the throw, which sets the body down where the teleport put it.
 #[allow(clippy::too_many_arguments)]
 fn get_out(v: &Vehicle, seat: Seat, m: &mut Player, others: &[Vec3], wrecked: bool, beside: Vec3, bodies: &mut Query<&mut Visibility>,
            transforms: &mut Query<&mut Transform>) -> String {
@@ -449,12 +452,8 @@ fn get_out(v: &Vehicle, seat: Seat, m: &mut Player, others: &[Vec3], wrecked: bo
             let yaw = m.yaw;
             match in_the_air(v, seat) {
                 Some(feet) => {
+                    // (#692: the caller lets go of it there once it's thrown or stood up, `let_go`)
                     super::testtools::teleport(m, feet, yaw);
-                    // (#692: its fall began where the hummer's did, not in the air it is put out in: it dies under the floor as the hummer's
-                    // other riders, play_editor_edge.rs `let_go`)
-                    if let Some(a) = world::arena() {
-                        super::editor_edge::let_go(&a, m);
-                    }
                     format!("beside its seat in the air, {feet:.2}: the hummer has gone over the edge or into a hole (#662 on #674, #692)")
                 }
                 None => {
@@ -503,6 +502,11 @@ pub(super) fn all_out(v: &Vehicle, why: End, beside: Vec3, parked: Option<Vec3>,
         let Some((m, _)) = unit_mut(player, squad, who) else { continue };
         let at = get_out(v, seat, m, &near, why == End::Wrecked, beside, bodies, transforms);
         super::vehicle_seated::stand_up(m, transforms);
+        // (#692: in the air beside a hummer gone over the edge or into a hole, on its feet: it falls from there, play_editor_edge.rs
+        // `let_go`; the driver's body dead first was #692's review's case)
+        if let Some(a) = world::arena() {
+            super::editor_edge::let_go(&a, m);
+        }
         if log {
             println!("t {now:.2}: {} gets out of {}'s {} seat with the player ({why:?}) {at}; health {:.1} of {:.1}", unit_name(m),
                      super::vehicles::name_of(v.name), seat.name(), m.health, m.max_health);
@@ -634,6 +638,12 @@ pub(super) fn seat(ctl: Res<VehicleControl>, driving: Res<super::driving::Drivin
                 super::vehicle_seated::throw(m, car.map_or(Vec3::ZERO, |c| c.velocity_at(from)), out, &mut transforms);
             } else {
                 super::vehicle_seated::stand_up(m, &mut transforms);
+            }
+            // (#692: in the air beside a hummer gone over the edge or into a hole, its fall began where the hummer's did, and one on its
+            // feet falls from there, play_editor_edge.rs `let_go`: a Move To mid-fall was #692's review's case. After the throw, which
+            // sets a limp body down where the teleport put it)
+            if let Some(a) = over.as_ref() {
+                super::editor_edge::let_go(a, m);
             }
             if log {
                 let thrown = super::vehicle_seated::thrown_at(m).map_or(String::new(), |t| format!(", limp at {:.2} m/s ({t:.2})", t.length()));

@@ -56,7 +56,9 @@
 //!    rolls over (#668) lies limp with its place going down with its body while it falls past the
 //!    edge, doesn't get up, and dies DEATH_DEPTH under the floor as anyone else (`place_thrown`). Those
 //!    it carries die at the floor's line (`death_line`: their seat's and their ride's teleport each
-//!    frame doesn't count as where their fall began), and so do those it lets go of there (`let_go`).
+//!    frame doesn't count as where their fall began), and so do those it lets go of there (`let_go`):
+//!    one that gets out on its feet in the air (a Move To, the driver's body dead first, the ride's end)
+//!    falls from where it got out, as one off a ledge, where the AI's holds kept it standing.
 //!  - **No systems**: what's here is called from the systems that move each thing, so the schedule is
 //!    the one it was without the module (a system added to `Update` can move unrelated ones: play.rs
 //!    `BARE_FLOOR`, testtools/captures.md).
@@ -69,7 +71,8 @@
 //!    steers standing where a hole is cut falls through it (`falls_through`: no hold keeps it over
 //!    nothing); a place the squad is put at over one (F5's spot, a formation's, the respawn, and
 //!    where it stands when a map file's ground comes, `squad_off_holes`) is brought onto the ground
-//!    beside it (`onto_ground`: the middle of the nearest cell INSET clear of every hole); a hummer
+//!    beside it (`onto_ground`: the middle of the nearest cell INSET clear of every hole), and the
+//!    respawn of one dead deep under the ground round one is brought up onto it (`out_of_void`); a hummer
 //!    driven into one goes down as over the edge, with all it carries (`gone_over`, `down_with`,
 //!    `place_thrown`: in the void, `in_void`); what falls through is taken out as past the edge. On
 //!    a ground with a hole, deep under the ground is the void too (more than UNDER_GROUND under its
@@ -83,8 +86,9 @@
 //!    its guns and with no splash (`take_out_buried`). A ground with no hole is as #674 made it.
 //!
 //! Test hook: BF_EDGE_LOG=1 prints a line for each thing the edge deals with: a character put on the
-//! ground from past it (or a place brought from over a hole, #692), one dead under it (or through a
-//! hole), a body, grenade, pickup or gun taken out, the ground's last hole gone.
+//! ground from past it (or a place brought from over a hole, or from under the ground round one,
+//! #692), one dead under it (or through a hole), a body, grenade, pickup or gun taken out, the
+//! ground's last hole gone.
 
 use super::*;
 
@@ -240,15 +244,24 @@ pub(super) fn buried(a: &world::Arena, at: Vec3) -> bool {
         && a.floor_below(at.x, at.z, at.y + 0.5, world::Body::Thing).is_none()
 }
 
-/// Where feet at (x, z) over the void of the current map (`Arena::over_void`) are brought onto the ground:
-/// past the edge of a map that ends at its ground, the nearest point INSET inside the edge (or the
-/// ground's middle, for a ground narrower than twice that); over a hole in the ground (#692), or brought
-/// by the edge to a place within INSET of one, the middle of the nearest cell INSET clear of every hole
-/// and the edge (`Arena::nearest_clear`). Standing on what's there for `body` (play.rs `stand_y`: the
-/// ground's terrain, or a floor on it). None on the ground, on any other map, or with nowhere clear (a
-/// ground cut away whole).
+/// Where feet at (x, z) over the void of the current map (`Arena::over_void`) are brought onto the ground
+/// (`ground_spot`), standing on what's there for `body` (play.rs `stand_y`: the ground's terrain, or a
+/// floor on it). None on the ground, on any other map, or with nowhere clear (a ground cut away whole).
 pub(super) fn onto_ground(at: Vec2, body: world::Body) -> Option<Vec3> {
     let a = world::arena().filter(|a| a.over_void(at.x, at.y))?;
+    let xz = ground_spot(&a, at)?;
+    let to = Vec3::new(xz.x, stand_y(xz.x, xz.y, GROUND + STEP_UP, body), xz.y);
+    let what = if a.past_edge(at.x, at.y) { "past the edge" } else { "over a hole" };
+    log(None, &format!("({:.2}, {:.2}) is {what}: brought onto the ground at {to:.2}", at.x, at.y));
+    Some(to)
+}
+
+/// The place (x, z) on the ground of `a` that a place at `at` in its void is brought to (`onto_ground`,
+/// `out_of_void`): past the edge of a map that ends at its ground, the nearest point INSET inside the edge
+/// (or the ground's middle, for a ground narrower than twice that); then on a ground with a hole (#692),
+/// where that is within INSET of a hole or the edge, the middle of the nearest cell INSET clear of every
+/// hole and the edge (`Arena::nearest_clear`). Anywhere else, `at` as it is. None with nowhere clear.
+fn ground_spot(a: &world::Arena, at: Vec2) -> Option<Vec2> {
     let mut xz = at;
     if let Some((lo, hi)) = a.edge().filter(|_| a.past_edge(at.x, at.y)) {
         let inset = Vec2::splat(INSET).min((hi - lo) * 0.5);
@@ -257,9 +270,34 @@ pub(super) fn onto_ground(at: Vec2, body: world::Body) -> Option<Vec3> {
     if a.holes() > 0 && !a.clear_of_void(xz, INSET) {
         xz = a.nearest_clear(xz, INSET)?;
     }
+    Some(xz)
+}
+
+/// Where on the ground of `a` (x, z) a character whose feet were at `feet`, in the void (`in_void`), is
+/// brought back to (`ground_spot`): over the void (past the edge, over a hole) as `onto_ground` brings it,
+/// and on a ground with a hole (#692) from deep under the ground too, where a fall through a hole took it
+/// under the rim. None where it isn't in the void, and with nowhere clear.
+fn back_on_ground(a: &world::Arena, feet: Vec3) -> Option<Vec2> {
+    in_void(a, feet.x, feet.z, feet.y).then(|| ground_spot(a, feet.xz())).flatten()
+}
+
+/// Where a character that died with its feet at `feet` in the void of the current map (`in_void`) comes
+/// back: the test map's respawn (play_testsquad.rs `fresh`). Over the void as `onto_ground` brings it; deep
+/// under a ground with a hole (#692), where a fall through a hole took it under the rim, over where it
+/// died on the ground's top (`back_on_ground`: INSET clear of the hole), standing on what's there for
+/// `body` (play.rs `stand_y`). Before, one dead there looked for its floor from where it died, under the
+/// ground, and found the void's (`void_below`, VOID_FLOOR): it came back 1000 m down and stayed there
+/// (#692's test: Tex dead under the far rim of a hole at (-0.50, -14.76) came back at -1000 m, and so did
+/// the driver of a hummer driven into a hole). None where it isn't in the void, on any other map, and with
+/// nowhere clear.
+pub(super) fn out_of_void(feet: Vec3, body: world::Body) -> Option<Vec3> {
+    let a = world::arena().filter(|a| in_void(a, feet.x, feet.z, feet.y))?;
+    if a.over_void(feet.x, feet.z) {
+        return onto_ground(feet.xz(), body);
+    }
+    let xz = back_on_ground(&a, feet)?;
     let to = Vec3::new(xz.x, stand_y(xz.x, xz.y, GROUND + STEP_UP, body), xz.y);
-    let what = if a.past_edge(at.x, at.y) { "past the edge" } else { "over a hole" };
-    log(None, &format!("({:.2}, {:.2}) is {what}: brought onto the ground at {to:.2}", at.x, at.y));
+    log(None, &format!("{feet:.2} is under the ground round a hole: brought onto the ground at {to:.2}"));
     Some(to)
 }
 
@@ -440,21 +478,44 @@ pub(super) fn down_with(a: &world::Arena, place: Mat4, spot: Vec3) -> Option<Vec
     Some(if in_void(a, spot.x, spot.z, spot.y) { spot } else { Vec3::new(place.w_axis.x, spot.y, place.w_axis.z) })
 }
 
-/// Where the fall of `u`, let go of in the void by the hummer that carried it there (#662 on #674, #692),
-/// began: a rider put out beside its seat in the air (play_vehicle_riders.rs `get_out`, `in_the_air`),
-/// or the driver's body left where it was parked beside the hummer as the ride ends (play_vehicles.rs
-/// `leave`). The ride's teleport set it where it put the body, in the air (`testtools::teleport`, a
-/// standing start), and the ground loop where the body went on falling from it (play.rs: off a ledge);
-/// its fall began where the hummer's did, as while the hummer carried it (`death_line`): at the floor's
-/// height or over it. So it dies DEATH_DEPTH under the floor as the rest of the hummer's load, and its
-/// death makes no splash (`died_falling`), not 20 m under the place it was let go at, already down in
-/// the hole (#692's review of #662). Nothing for one not in the void, which stands or lands where it
-/// was put.
+/// Lets go of `u` in the void, where the hummer that carried it there (#662 on #674, #692) put it as it
+/// got out: a rider put out beside its seat in the air (play_vehicle_riders.rs `get_out`, `in_the_air`;
+/// `seat` and `all_out` call this once it's thrown or stood up), or the driver's body as the ride ends,
+/// left where it was parked beside the hummer or set down at the spot the end gives (play_vehicles.rs
+/// `leave`: a controlled rider comes out where the driver's body is; `control` for the body of a driver
+/// the player handed over from, at the wheel still). Its fall began where the hummer's
+/// did, as while the hummer carried it (`death_line`): at the floor's height or over it, not where the
+/// ride's teleport put it (`testtools::teleport`, a standing start, sets where a fall began there). So it
+/// dies DEATH_DEPTH under the floor as the rest of the hummer's load, its death making no splash
+/// (`died_falling`). One left on its feet, living, is set falling there, from rest: in the air (JUMP_FALL)
+/// over the void's floor (VOID_FLOOR, its height over that floor), as the ground loop sets one walking off
+/// a ledge (play.rs `update_player`) but with that line kept, its place the same (`vehicle_riders::
+/// place_root` draws it where it got out). Standing, as the teleport left it (#692's review of #662): the
+/// walk-off over a hole began its fall where it stood, so it died 20 m under that, not under the floor
+/// (#692's test: Brutus, let go of 2.8 m under the ground, dead at -24.97 m; by that rule one let go of
+/// 20 m down would die 40 m under the floor); one the AI steers deep under the ground beside a hole,
+/// which has no floor or face under it, was held there each frame by the ground loop's hold (no floor
+/// under it) and lived on under the ground; and one the AI steers past the edge was put back on the
+/// ground (`put_on_ground`) and lived. In the air, none of the AI's holds keeps it (play.rs: they're for
+/// one on its feet), and the void's floor under it (`void_at`, `void_under_rim`) keeps it falling. A
+/// dead one, one thrown limp (play_vehicle_seated.rs `throw`: its ragdoll carries its place,
+/// `place_thrown`), one out of the world and one already in the air keep their place, with the line.
+/// Nothing for one not in the void, which stands or lands where it was put.
 pub(super) fn let_go(a: &world::Arena, u: &mut Player) {
     let feet = u.position.y + GROUND + u.height.max(0.0);
-    if in_void(a, u.position.x, u.position.z, feet) {
-        u.fall_from = u.fall_from.max(GROUND);
+    if !in_void(a, u.position.x, u.position.z, feet) {
+        return;
     }
+    u.fall_from = u.fall_from.max(GROUND);
+    if u.dead || u.absent || u.thrown_out.is_some() || u.action.airborne() {
+        return;
+    }
+    u.action = Action::JumpFall;
+    u.vy = 0.0;
+    u.air_velocity = Vec3::ZERO;
+    u.height = feet - VOID_FLOOR;
+    u.position.y = VOID_FLOOR - GROUND;
+    u.was_air = true;
 }
 
 /// Puts the place of `u`, a character dead in the void (`in_void`: past the edge of a map that ends at
@@ -664,9 +725,11 @@ mod tests {
     /// down with it and was never met: they died 520 m down as the ride ended. Carried (`death_line`:
     /// `vehicle_riders::aboard`), the line is the floor's: frame by frame down past the edge, `fall_from`
     /// set as the teleport sets it, the body is over the line until its feet are DEATH_DEPTH under the
-    /// floor. Let go of in the void (`let_go`: a rider put out beside its seat in the air) it dies there
-    /// too (`fell_to_death`), not DEATH_DEPTH under where it was put; on a pit's floor, on the ground, let
-    /// go keeps where the teleport began its fall (no drop counted from the floor's height on landing).
+    /// floor. Let go of in the void (`let_go`: a rider put out beside its seat in the air) it falls from
+    /// where it was put, in the air over the void's floor, its place the same, and dies DEATH_DEPTH under
+    /// the floor (`fell_to_death`), not under where it was put; on a pit's floor, on the ground, let go
+    /// keeps where the teleport began its fall (no drop counted from the floor's height on landing) and
+    /// stands. A dead one keeps its place.
     #[test]
     fn a_body_the_hummer_carries_dies_under_the_floor() {
         let game = Game::empty(SchemaSet::default());
@@ -685,20 +748,95 @@ mod tests {
             assert!(feet.y >= line(u.fall_from, false), "the line under the teleport's spot is never met");
             assert_eq!(feet.y < line(u.fall_from, true), feet.y < GROUND - DEATH_DEPTH, "carried at {feet}");
         }
-        // (let go 10 m down: alive; put 20.5 m down by a teleport, alive by its line; let go there, dead, no blood)
+        // (let go 10 m down: falling from rest over the void's floor, its place where it was put, alive; put 20.5 m down by a
+        // teleport, alive by its line; let go there, dead, no blood, its place where its body is)
         let mut v = Player::new(3);
-        testtools::teleport(&mut v, Vec3::new(12.0, GROUND - 10.0, 0.0), 0.0);
+        let place = |u: &Player| u.position + Vec3::Y * (GROUND + u.height);
+        let spot = Vec3::new(12.0, GROUND - 10.0, 0.0);
+        testtools::teleport(&mut v, spot, 0.0);
         let_go(&a, &mut v);
+        assert!(matches!(v.action, Action::JumpFall) && v.was_air && v.vy == 0.0 && v.air_velocity == Vec3::ZERO);
+        assert!(place(&v).distance(spot) < 1e-3 && (v.position.y + GROUND - VOID_FLOOR).abs() < 1e-3 && v.height > 0.0, "{}", place(&v));
         assert!(v.fall_from == GROUND && !fell_to_death(&a, &mut v, &game) && !v.dead);
-        testtools::teleport(&mut v, Vec3::new(12.0, GROUND - DEATH_DEPTH - 0.5, 0.0), 0.0);
+        let spot = Vec3::new(12.0, GROUND - DEATH_DEPTH - 0.5, 0.0);
+        testtools::teleport(&mut v, spot, 0.0);
         assert!(!fell_to_death(&a, &mut v, &game) && !v.dead);
         let_go(&a, &mut v);
+        // (its place where its body is: `settle_body` asks the current map's arena, none here, so its height is left over the
+        // void's floor)
         assert!(fell_to_death(&a, &mut v, &game) && v.dead && v.blood.is_empty());
-        // (on the pit's floor: on the ground, kept)
+        assert!(place(&v).distance(spot) < 1e-3);
+        // (dead, let go again: its place kept)
+        let before = (v.position, v.height);
+        let_go(&a, &mut v);
+        assert_eq!((v.position, v.height), before);
+        // (on the pit's floor: on the ground, kept, standing)
         let mut w = Player::new(3);
         testtools::teleport(&mut w, Vec3::new(0.5, GROUND - 12.0, 0.5), 0.0);
         let_go(&a, &mut w);
-        assert_eq!(w.fall_from, GROUND - 12.0);
+        assert!(w.fall_from == GROUND - 12.0 && matches!(w.action, Action::None) && w.height == 0.0);
+    }
+
+    /// #692's review of #662: a rider the hummer lets go of on its feet deep under the ground beside a hole (its
+    /// spot out beside its seat past the hole's rim, as the hummer went in: a Move To, or the driver's body dead
+    /// first) is set falling (`let_go`), so nothing holds it there: in the air, the ground loop's hold for one the
+    /// AI steers (no floor under it) isn't asked, and its floor is the void's (`void_under_rim`, as for one whose
+    /// fall took it under the rim). Before, it stood there under the ground, held each frame, for good.
+    #[test]
+    fn a_rider_let_go_under_the_ground_falls() {
+        let a = hole_map();
+        let mut u = Player::new(3);
+        let spot = Vec3::new(2.4, GROUND - 1.5, 0.0);
+        assert!(!a.over_void(spot.x, spot.z) && in_void(&a, spot.x, spot.z, spot.y));
+        testtools::teleport(&mut u, spot, 0.0);
+        let_go(&a, &mut u);
+        assert!(u.action.airborne() && u.fall_from == GROUND && (u.position.y + GROUND + u.height - spot.y).abs() < 1e-3);
+        assert_eq!(void_under_rim(&a, u.action.airborne(), u.position.y + GROUND), Some(VOID_FLOOR));
+        // (a little into the ground: not the void, it stands and comes up onto the ground as anywhere)
+        let mut w = Player::new(3);
+        testtools::teleport(&mut w, Vec3::new(2.4, GROUND - 0.3, 0.0), 0.0);
+        let_go(&a, &mut w);
+        assert!(!w.action.airborne() && w.fall_from == GROUND - 0.3);
+    }
+
+    /// edge_map's 16 m ground with a 4 m hole in its middle (#692): x and z from -2 to 2.
+    fn hole_map() -> world::Arena {
+        let grid = GroundGrid { origin: Vec2::splat(-8.0), spacing: 1.0, cells: 16 };
+        let n = grid.cells as usize;
+        let holes: Vec<bool> = (0..n * n).map(|k| (6..10).contains(&(k % n)) && (6..10).contains(&(k / n))).collect();
+        world::Arena::ending_at_ground(grid, &vec![GROUND; grid.side().pow(2)], GROUND).with_holes(&holes)
+    }
+
+    /// #692's test of the test map's respawn (play_testsquad.rs `fresh`): one dead deep under the ground round a hole
+    /// (its fall took it under the far rim) is in the void (`in_void`), its floor looked for from where it died the
+    /// void's (`void_below`: it came back 1000 m down and stayed there), and it is brought back onto the ground
+    /// (`back_on_ground`, `out_of_void`): over where it died when that is INSET clear of the hole, else the nearest
+    /// place that is. One over the hole or past the edge as `onto_ground` brings it. One on the ground, or a little
+    /// into it, isn't brought (play_testsquad.rs stands it on its floor there), nor one under a ground with no hole
+    /// (#674's: its floor there is the flat floor's height, its ground's).
+    #[test]
+    fn one_dead_under_the_ground_comes_back_on_it() {
+        let a = hole_map();
+        assert_eq!(a.holes(), 16);
+        let down = GROUND - DEATH_DEPTH - 1.0;
+        // (under the far rim, 0.5 m past it: brought INSET clear of the hole, near it, on the ground)
+        let rim = Vec3::new(0.0, down, 2.5);
+        assert!(in_void(&a, rim.x, rim.z, rim.y) && !a.over_void(rim.x, rim.z));
+        assert_eq!(void_below(&a, rim.x, rim.z, rim.y + STEP_UP), Some(VOID_FLOOR));
+        let to = back_on_ground(&a, rim).expect("brought onto the ground");
+        assert!(a.clear_of_void(to, INSET) && a.ground(to.x, to.y) == Some(GROUND) && to.distance(rim.xz()) < 1.5, "{to}");
+        // (far from the hole: over where it died)
+        let far = Vec3::new(5.0, down, -5.0);
+        assert_eq!(back_on_ground(&a, far), Some(far.xz()));
+        // (over the hole, and past the edge: as onto_ground brings them)
+        let over = back_on_ground(&a, Vec3::new(0.5, down, 0.5)).expect("brought out of the hole");
+        assert!(a.clear_of_void(over, INSET) && a.ground(over.x, over.y) == Some(GROUND), "{over}");
+        assert_eq!(back_on_ground(&a, Vec3::new(12.0, down, 0.0)), Some(Vec2::new(7.0, 0.0)));
+        // (on the ground, and a little into it: not brought)
+        assert_eq!(back_on_ground(&a, Vec3::new(5.0, GROUND, -5.0)), None);
+        assert_eq!(back_on_ground(&a, Vec3::new(5.0, GROUND - 0.3, -5.0)), None);
+        // (no hole: under the ground isn't the void)
+        assert_eq!(back_on_ground(&edge_map(), far), None);
     }
 
     /// #692: under a ground with a hole, the floor of a point that found none is the void only deep down
