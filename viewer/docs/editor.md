@@ -1270,16 +1270,19 @@ demo's, each invented value marked a guess.
   `DEATH_DEPTH` under the floor's height (20 m, **a guess**: #674's example, about 1.5 s into the fall at
   18 m/s^2; `fell_to_death`): a fall's death (`Cause::fall`, all its hit points and a stamina shield's),
   through the squad's invincibility too (`invincible::deliberately`: out of the world nothing holds it), with
-  no blood. The controlled character's death is any other: the death camera (its pivot stays where it died,
+  no blood and no death splash (play_fx.rs `spawn_fx`, `died_falling`: nothing hit it, and nothing is under
+  it for the splats). The controlled character's death is any other: the death camera (its pivot stays where it died,
   so the body falls out of its view), the hand-over to the next living member 4 s on, or with nobody left
   the test map's respawn 4 s on, brought onto the ground (below). A falling character's place has the void
   floor's height, its height over it kept apart, as in any fall (play.rs: an airborne character's place is
   its floor's, -999 m here): at its death its place is put where its body went down (`settle_body`, and
   each frame for one killed in the fall there by anything else), so the death camera's 4 s and what goes
   by places after (the squad's sounds, the chatter's gates) have it there; a kill the hit refuses (play.rs
-  `take_hit`: a cutscene has the world) isn't a death, and it falls on. The hand-over
-  measures where the two bodies are (play_orders.rs `body_at`, FUN_0005cc20's 50 m), so a switch to the
-  next member after a fall, or during one, is the near case's: the followers follow the one taken.
+  `take_hit`: a cutscene has the world) isn't a death, and it falls on. The hand-over (FUN_0005cc20's
+  50 m) measures a living character where its body is, in the air too, and a dead one at its place
+  (play_orders.rs `body_at`): one dead in the fall here has its height in its place already, and on a level
+  a dead one's height stays as it died, so its place is where main measured it. A switch to the next member
+  after a fall here, or during one, is the near case's: the followers follow the one taken.
 * **The AI** doesn't walk off: past the edge there's no floor under its move and its drop probe meets
   nothing, so the demo's stand-ins for its routes hold it at the edge as at any drop
   ([nav/ledge-stop.md](nav/ledge-stop.md): no floor under it, `ledge_ahead`, #539's slide along it). A
@@ -3431,7 +3434,10 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     falling on. The first build took bodies out at -500 m too, and none had gone a minute on
     (`BF_RAGDOLL_LOG`: Tex's root at -342 m 58 s after his death, falling at 1.6 m/s): hence `BODY_DEPTH`.
     No thud at a death in the fall (`BF_SOUND_LOG=1`, the 16 m map: Tex's death cry at 3.73 s and no land
-    sound).
+    sound). No death splash either (`--test`, the 64 m map, `BF_TEST_GOTO=0,-26,0,-60`, 75 frames, against
+    the build before `died_falling`): the red burst that showed over the void in the death camera there,
+    frames 52 to 57 (once `settle_body` put the place where the body went down, the splash came with it), is
+    gone; frames 52 to 58 are the only ones that differ (58 by 6 pixels).
   * A body thrown over the edge (`--test`, the 16 m map, `BF_TEST_GOTO=0,-4,0,-30 BF_TEST_DIE=1.2
     BF_SOUND_LOG=1`, 75 frames): Tex dies running at the edge, his body tumbles over it and falls out of view
     by frame 36. No land sound; the first build made the thud at 2.00 s in the air past the edge ("sound
@@ -3467,9 +3473,17 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     the checker plane round it, which a TEST LEVEL map keeps): 0 frames differ in each. (The first round's
     TEST LEVEL recipe, `--edit ... BF_TEST_PLAY=1.5 BF_TEST_GOTO=0,0,0,-30`, left Tex standing still, 160
     frames in the tester's run, so it never crossed the edge: replaced by this one.)
+  * A hand-over after a death in the air on a level (the tester's: `BF_MAP=sdm_e34 BF_TEST_FULL_SQUAD=1
+    BF_TEST_GOTO=0,8,0,7.9 BF_TEST_FALL=70 BF_TEST_DIE=1.0 BF_ORDER_LOG=1 BF_FOLLOW_LOG=1`, 200 frames with
+    `BF_CAPTURE_EVERY=5`): 0 frames differ from main's, and the order and follow lines are main's. The build
+    that measured the dead from where they died in the air ("the hand-over from tex to brutus is 68.0 m: over
+    50 m", Flint sent to MOVE_OUT to (14.2, 39.8, 8.9): Tex's height frozen at his death 33.4 m up) differed
+    in 24 of the 40 frames from frame 80, in the tester's run of it. The edge's hand-over recipes above give
+    the same lines as before.
   * `cargo test`: 182 in the library (180 run, 2 ignored; arena.rs
     `a_map_that_ends_at_its_ground_has_nothing_past_it`: no floor, terrain, ray or face past the edge, the
-    ground's floor inside it, `edge` and `past_edge`, kept by `duplicate`) and 1229 in the bin (1228 run, 1
-    ignored; play_orders.rs `the_hand_over_measures_where_the_bodies_are`: a leader falling 20 m under the
-    floor, 20.6 m from the one taken, is the near case, and 72.8 m off the far case). `cargo build --bins`:
-    no errors or warnings.
+    ground's floor inside it, `edge` and `past_edge`, kept by `duplicate`) and 1230 in the bin (1229 run, 1
+    ignored; play_orders.rs `the_hand_over_measures_where_the_bodies_are`: a living leader falling 20 m under
+    the floor, 20.6 m from the one taken, is the near case, and 72.8 m off the far case;
+    `a_dead_leader_is_measured_from_its_place`: one dead 33.4 m up, 40 m from the one taken, the near case,
+    and 60 m off the far case, its follower sent to its place). `cargo build --bins`: no errors or warnings.

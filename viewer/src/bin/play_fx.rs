@@ -1356,8 +1356,10 @@ fn spawn_fx(
         }
         // the moment they die: blood splashed round where they fall, a spray and splats on the
         // ground (DEATH_SPLATS, within DEATH_SPLAT_REACH m); not for a death by a liquid (#146's
-        // take01: none as Brutus dies in the lava)
-        if u.dead_for == 0.0 && !burned && !riding {
+        // take01: none as Brutus dies in the lava), nor for one in a fall past the edge of a map
+        // made with the map editor's CREATE LEVEL (#674, play_editor_edge.rs `died_falling`: nothing
+        // hit it, and nothing is under it for the splats)
+        if u.dead_for == 0.0 && !burned && !riding && !super::editor_edge::died_falling(u) {
             let at = u.position + Vec3::Y * (GROUND + DEATH_SPRAY_UP);
             let sp = state.random();
             for e in blood {

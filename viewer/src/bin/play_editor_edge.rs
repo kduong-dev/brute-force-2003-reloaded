@@ -17,7 +17,8 @@
 //!    as from any other kill: the death camera, the hand-over to the next member, the test map's
 //!    respawn (play_testsquad.rs `fresh`, brought onto the ground). A falling character's place has the
 //!    void floor's height (its height over it apart, as in any fall): a dead one's is put where its body
-//!    is (`settle_body`), and the hand-over measures where the bodies are (play_orders.rs `body_at`).
+//!    is (`settle_body`), and the hand-over measures a living one where its body is and a dead one at its
+//!    place (play_orders.rs `body_at`). Its death makes no blood and no death splash (`died_falling`).
 //!  - **The AI** doesn't walk off: past the edge there's no floor under it and nothing for its drop
 //!    probe to meet, so the demo's stand-ins for its routes hold it there (play.rs: no floor under it;
 //!    `ledge_ahead`, and #539's `ledge_slide` along the edge; nav/ledge-stop.md). One the AI steers
@@ -175,6 +176,18 @@ pub(super) fn settle_body(u: &mut Player) {
     }
     u.position.y += u.height;
     u.height = 0.0;
+}
+
+/// Whether `u` is dead from a fall past the edge of a map that ends at its ground: dead, its place
+/// past the edge and its feet DEATH_DEPTH or more under the floor's height (`fell_to_death`'s death;
+/// its place is its body's by then, `settle_body`). Its death makes no splash (play_fx.rs `spawn_fx`,
+/// as a death by a liquid makes none): nothing hit it ("no blood", #674), and nothing is under it for
+/// the splash's splats. Before `settle_body` the splash was there too, 1000 m down at the place's
+/// height, out of sight; settled, it showed in the death camera for about 0.4 s (#674's review). A
+/// death from a hit in the fall's first 20 m makes the hit's blood as anywhere.
+pub(super) fn died_falling(u: &Player) -> bool {
+    let feet = u.position.y + GROUND + u.height.max(0.0);
+    u.dead && feet < GROUND - DEATH_DEPTH && world::arena().is_some_and(|a| a.past_edge(u.position.x, u.position.z))
 }
 
 /// Whether a thing at `at` has fallen out of the world on the current map, if it ends at its ground:

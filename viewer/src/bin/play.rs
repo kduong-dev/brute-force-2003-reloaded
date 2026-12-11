@@ -6879,8 +6879,9 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     // bodies: the dead fall limp (the game's ragdoll, play_ragdoll.rs). Nothing living does: the game
     // never knocks one of the squad down (#471, play_squad_hit.rs)
     // (the latest of the squad's clocks, for the edge's log: a dead one's own stops at its death, the controlled
-    // character's too while the hand-over is waited for, #674)
-    let now = squad.0.iter().map(|m| m.sim_time).fold(player.sim_time, f32::max);
+    // character's too while the hand-over is waited for, #674. Its own name: `now`, the controlled character's
+    // clock, goes on to the fall damage's log line below)
+    let edge_clock = squad.0.iter().map(|m| m.sim_time).fold(player.sim_time, f32::max);
     for u in std::iter::once(&mut *player).chain(squad.0.iter_mut()) {
         let Some(l) = u.loaded.take() else { continue };
         let surface_land = game.0.surfaces.get(u.surface).map(|s| s.jump_land.clone()).unwrap_or_default();
@@ -6933,7 +6934,7 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
                 body_thud(r, &mut u.thud, &mut u.body_at, &surface_land, &mut u.sound_queue, &mut u.rng);
             }
             // (#674) a body fallen far past the edge of a map that ends at its ground: taken out (play_editor_edge.rs)
-            editor_edge::take_out_fallen_body(u, now);
+            editor_edge::take_out_fallen_body(u, edge_clock);
         } else {
             // (#668) a rider thrown out of a hummer that rolled over, alive: limp, then getting up (play_vehicle_seated.rs `tumble`)
             vehicle_seated::tumble(u, &l, &game.0, dt, &mut transforms, &surface_land);
