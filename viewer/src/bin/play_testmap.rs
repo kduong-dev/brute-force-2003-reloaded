@@ -230,6 +230,8 @@ pub fn plugin(app: &mut App) {
     super::editor_lights::plugin(app);
     // (#691: its schedule goes after the lights')
     super::editor_effects::plugin(app);
+    // (#699: its schedule goes before the map files')
+    super::editor_fog::plugin(app);
     // (#704: its schedule goes after the staying effects')
     super::editor_lighting::plugin(app);
     super::gun_choice::plugin(app);

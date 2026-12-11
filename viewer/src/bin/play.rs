@@ -1550,6 +1550,8 @@ mod editor_maps;
 mod editor_lights;
 #[path = "play_editor_effects.rs"]
 mod editor_effects;
+#[path = "play_editor_fog.rs"]
+mod editor_fog;
 #[path = "play_editor_lighting.rs"]
 mod editor_lighting;
 #[path = "play_gun_choice.rs"]
@@ -4899,12 +4901,12 @@ const FLOOR_FILL_FROM: Vec3 = Vec3::new(-3.0, 2.0, 3.0);
 const FLOOR_AMBIENT: [f32; 3] = [0.2, 0.22, 0.26];
 
 /// The flat test floor: checkered ground, pillars (none on a bare floor, #309: `bare_floor`), camera
-/// and lights (BF_MAP=flat).
+/// (with the floor's own fog, play_editor_fog.rs TEST_FOG, which the map editor can change: #699) and
+/// lights (BF_MAP=flat).
 fn test_floor(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mut Assets<StandardMaterial>,
               images: &mut Assets<Image>) {
     commands.spawn((MainCamera, Camera3d::default(), Transform::from_xyz(0.0, 1.0, 4.0).looking_at(Vec3::ZERO, Vec3::Y),
-                    bf_viewer::level_scene::console_look(),
-                    DistanceFog { color: Color::srgb(0.47, 0.55, 0.66), falloff: FogFalloff::Linear { start: 25.0, end: 90.0 }, ..default() }));
+                    bf_viewer::level_scene::console_look(), editor_fog::TEST_FOG.distance_fog()));
     // a key and a fill light in the levels' manner (see level_scene::spawn_lighting), each marked for the
     // map editor's map lighting (#704)
     commands.spawn((

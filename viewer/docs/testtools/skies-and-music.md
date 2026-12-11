@@ -15,6 +15,22 @@
     the map's sun, fill and ambient, the map's own, Night, Day or a level's, saved with the map. A
     sky pick doesn't change the lighting, nor the lighting the sky: a night map wants a dark sky too
     (e01's, m14_a's). See [editor.md](../editor.md), "Map lighting".
+* **The fog** (#699, `play_editor_fog.rs`; [editor.md](../editor.md), "The fog"): in edit mode the sky
+  menu's button **Fog...** turns its list to the map's fog, and Esc, Backspace or its Back button turns
+  it back. Its rows: this map's own; the colours (the chosen sky's level's fog colour, the quick picks
+  Grey and Dark, e05's #627588 and mp6's #040302, the test map's grey-blue, nine of the levels' fog
+  colours), each setting the colour alone; then every level's whole
+  fog (colour, start and end: "as level X"), read from each level file on a thread the first time
+  the view opens. Its buttons: the fog on or off, red, green and blue 4/255 down and up, the start
+  and the end a step nearer and farther (0 to 2000 m). The sky menu's note has the fog's line ("fog:
+  #788ca8, 25 to 90 m (this map's own)"). The fog is the map's: each map starts with its own (a
+  level's from its data, the flat floor's grey-blue from 25 to 90 m), the map file saves the one set
+  (its `fog`), and the camera's fog follows it live, in edit mode and in play. A sky picked leaves
+  the fog alone, and the fog leaves the sky's layers alone; but a fog set on the map (not its own)
+  lays a band of its colour over the horizon, fading out by 10 degrees up, so the far ground meets
+  the sky without a line (under Dark, sdm_e34's beige foot goes black). Hook:
+  `BF_EDITOR_FOG=<s>,<word>[,<values>]` (in play too; [editor.md](../editor.md), "The fog" and
+  "Test hooks").
 * **Music**: the list is every level of the game's list whose `data/sounds/<level>.xwb` has
   tracks (its first 16 KB read for the names; mp2, mp3, mp6 and splash_screen are empty
   stubs). A pick decodes the bank and reads that level's sound bank for the tracks' Types on a

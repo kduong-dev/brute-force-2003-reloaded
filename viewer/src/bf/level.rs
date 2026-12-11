@@ -775,6 +775,16 @@ fn floats(e: Option<&Element>) -> Vec<f32> {
     e.and_then(|e| e.text.as_ref()).map(|t| t.floats()).unwrap_or_default()
 }
 
+/// A level file's fog element (`fog` h_1a467f02, which the game's level loader FUN_00198760 reads into
+/// its level record's +0x64): its `<color>` (0-255) made 0-1, its start-distance and end-distance (m;
+/// 50 and 200 where one is missing, the demo's: every level file has both). None without three colour
+/// values. `Level::fog`, and `Level::fog_of` for a level file alone.
+fn fog_element(f: &Element) -> Option<([f32; 3], f32, f32)> {
+    let c = floats(f.child(h("color")));
+    let d = |n: &str| f.attr(h(n)).and_then(|v| v.as_f32());
+    (c.len() >= 3).then(|| ([c[0] / 255.0, c[1] / 255.0, c[2] / 255.0], d("start-distance").unwrap_or(50.0), d("end-distance").unwrap_or(200.0)))
+}
+
 /// The sky object's `angular-speed` (h_18180282, name recovered by hashing): radians per second
 /// about x, y and z (the parser FUN_0018b5e0 keeps it at the object record's +0x1c).
 const H_ANGULAR_SPEED: u32 = 0x1818_0282;
@@ -1052,6 +1062,13 @@ impl Level {
         root.walk().into_iter().find(|e| e.name == h("sky")).and_then(|s| s.child(h("object"))).map_or(0, |o| hash(o, h("mesh-name")))
     }
 
+    /// The fog a level file sets (`fog_element` of its h_1a467f02), to list the levels' fogs without
+    /// loading them: the map editor's fog presets (bf_play's play_editor_fog.rs, #699). The same values
+    /// `load` gives `Level::fog`.
+    pub fn fog_of(root: &Element) -> Option<([f32; 3], f32, f32)> {
+        root.walk().into_iter().find(|e| e.name == H_FOG).and_then(fog_element)
+    }
+
     /// The terrain mesh's geosets of a level file's `<Terrain>` element `t` (`<Terrain mesh-name>`:
     /// the ground, then the layers its masks blend over it), their vertices on the level's own grid:
     /// what `load` draws and collides, and the map editor's paint lists (bf/grounds.rs, #195). Err
@@ -1145,11 +1162,7 @@ impl Level {
         }
         let (sky, sky_at, background, sky_spin) = Self::sky_of(game, &all);
         // fog and ambient
-        let fog = all.iter().find(|e| e.name == H_FOG).and_then(|f| {
-            let c = floats(f.child(h("color")));
-            let d = |n: &str| f.attr(h(n)).and_then(|v| v.as_f32());
-            (c.len() >= 3).then(|| ([c[0] / 255.0, c[1] / 255.0, c[2] / 255.0], d("start-distance").unwrap_or(50.0), d("end-distance").unwrap_or(200.0)))
-        });
+        let fog = all.iter().find(|e| e.name == H_FOG).and_then(|f| fog_element(f));
         let ambient = object_ambient_in(&all);
         let cameras = all.iter().filter(|e| e.name == h("camera-object"))
             .filter_map(|c| transform(&floats(c.child(h("transform"))))).collect();

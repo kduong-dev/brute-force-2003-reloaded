@@ -451,7 +451,8 @@ pub fn plugin(app: &mut App) {
         .add_systems(OnExit(AppState::Switching), end_switch);
 }
 
-/// Backspace with the music menu's track list open goes back to the banks (#398), and is not the
+/// Backspace with the music menu's track list open goes back to the banks (#398), or with the Sky
+/// tool's fog view open back to the skies (#699, `Tools::submenu`), and is not the
 /// demo's own use of the key, leaving the session for the front end (play.rs `back_to_menu`, which
 /// reads it later in the frame): the press is taken off the input, as the end menu takes its
 /// presses (play_endmenu.rs `clear_presses`), and `world_menus` is told. It runs after
@@ -595,14 +596,17 @@ enum Pick {
 /// play_editor_maps.rs): one picked, Enter or the Load button loads it (`MapFiles::ask_load`), and
 /// its Save as button saves the map under the name typed in its search box (`MapFiles::ask_save`;
 /// Ctrl+S saves under the map's own). While a save asks whether to replace another map's file
-/// (`MapFiles::asking`), the two buttons answer it (`MapFiles::answer`).
+/// (`MapFiles::asking`), the two buttons answer it (`MapFiles::answer`). The sky menu's button, Fog...,
+/// turns its list to the map's fog (#699, play_editor_fog.rs `FogTool`): while that shows, the screen's
+/// requests are passed on to it, and Esc or Backspace turns it back.
 #[allow(clippy::too_many_arguments)]
 fn world_menus(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
                scroll: Res<AccumulatedMouseScroll>, mut tools: ResMut<Tools>, mut world: ResMut<World>, mut lists: ResMut<Lists>,
                script: Res<Script>, current: Res<CurrentMap>, game: Res<GameData>, mut status: ResMut<UsePanel>,
                mut next: ResMut<NextState<AppState>>, mut clear: ResMut<ClearColor>, skies: Query<Entity, With<SkyLayer>>,
                music: Query<Entity, With<super::LevelMusic>>, mut seam: ResMut<super::editor_screen::ToolLists>,
-               (mut files, screen): (ResMut<super::editor_maps::MapFiles>, Res<super::editor_screen::EditorScreen>)) {
+               (mut files, screen, mut fog, map_fog): (ResMut<super::editor_maps::MapFiles>, Res<super::editor_screen::EditorScreen>,
+                                                       ResMut<super::editor_fog::FogTool>, Res<super::editor_fog::MapFog>)) {
     // (a plain reference, so the track lists and the picks can be borrowed side by side)
     let world = &mut *world;
     // the scan's lists, once in
@@ -727,10 +731,22 @@ fn world_menus(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
         p @ (Panel::Sky | Panel::Music | Panel::Levels) => seam.of(p).take(),
         _ => (None, None),
     };
+    // (the Sky tool's fog view, #699: while it shows, its requests are play_editor_fog.rs's, passed on,
+    // and Esc or Backspace turns it back to the skies)
+    let fog_view = tools.edit && tools.panel == Panel::Sky && fog.view;
+    let (want, press) = if fog_view {
+        fog.asked = (want, press);
+        if back {
+            fog.view = false;
+        }
+        (None, None)
+    } else {
+        (want, press)
+    };
     let row = |n: usize| want.map(|a| a.row()).filter(|&i| i < n);
     let clicked = |n: usize| matches!(want, Some(super::editor_screen::Ask::Click(i)) if i < n);
     match tools.panel {
-        Panel::Sky => {
+        Panel::Sky if !fog_view => {
             let n = lists.skies.len() + 2;
             if let Some(i) = row(n) {
                 world.sky_pick = i;
@@ -739,8 +755,11 @@ fn world_menus(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
             if take || clicked(n) {
                 sky = Some(pick_of(world.sky_pick, &lists.skies));
             }
-            // (the screen's button: the map lighting's page, #704, play_editor_lighting.rs)
+            // (its buttons: the fog view, #699; the map lighting's page, #704, play_editor_lighting.rs)
             if press == Some(0) {
+                fog.view = true;
+            }
+            if press == Some(1) {
                 tools.panel = Panel::Lighting;
             }
         }
@@ -1014,11 +1033,14 @@ fn world_menus(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
             }
         }
     }
-    // (Esc closes the menu unless a track list is open: it only goes back, `camera_tool`)
-    tools.submenu = tools.panel == Panel::Music && world.tracks.is_some();
-    if tools.edit {
+    // (Esc closes the menu unless a track list is open, or the sky's fog view, #699: it only goes back,
+    // `camera_tool`)
+    let fog_view = tools.edit && tools.panel == Panel::Sky && fog.view;
+    tools.submenu = (tools.panel == Panel::Music && world.tracks.is_some()) || fog_view;
+    // (the fog view is published by play_editor_fog.rs)
+    if tools.edit && !fog_view {
         let name = files.save_name(screen.search(Panel::Levels, "levels"), &current.0);
-        publish(&mut seam, tools.panel, world, &lists, &current.0, (&files, &name));
+        publish(&mut seam, tools.panel, world, &lists, &current.0, (&files, &name, &map_fog.words()));
     }
     // a switch: the map goes (end_play), the next loads (start_switch)
     if let Some(i) = switch {
@@ -1036,11 +1058,12 @@ fn world_menus(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
 /// frame in edit mode: its rows (the levels under the level list's groups, the test map and the
 /// menus' own rows first under no heading; a bank with its tracks' names to search by; a bank's track
 /// list by place, with each track's role and length; the saved maps after the levels, #188, each with
-/// its level, made anew when the folder's listing changes), its pick, its buttons (the sky menu's map
-/// lighting, #704; the music menu's Shift+Enter, Left and Right, its track list's back; the level menu's
-/// load and save, the name it saves under, `name`) and what's shown or playing now.
+/// its level, made anew when the folder's listing changes), its pick, its buttons (the music menu's
+/// Shift+Enter, Left and Right, its track list's back; the level menu's load and save, the name it
+/// saves under, `name`; the sky menu's fog view, #699, and map lighting, #704) and what's shown or
+/// playing now (the sky menu's the map's fog too, `fog`: play_editor_fog.rs `MapFog::words`).
 fn publish(seam: &mut super::editor_screen::ToolLists, panel: Panel, world: &mut World, lists: &Lists, map: &str,
-           (files, name): (&super::editor_maps::MapFiles, &str)) {
+           (files, name, fog): (&super::editor_maps::MapFiles, &str, &str)) {
     use super::editor_screen::{ListRow, ToolButton};
     use super::thumbs::{Icon, Thumb};
     // (each row's icon, #521: a level's the level icon, but a sky's or a bank's, the icon of what
@@ -1062,7 +1085,8 @@ fn publish(seam: &mut super::editor_screen::ToolLists, panel: Panel, world: &mut
             tool.partial = !lists.scanned;
             let loading = world.sky_loading.as_ref().map_or(String::new(), |l| format!("   (loading {})", l.0));
             let listing = if lists.scanned { "" } else { "\n(listing the levels' skies...)" };
-            tool.show(vec![button(super::editor_lighting::OPEN_BUTTON.into())], format!("now: {}{loading}{listing}", world.sky));
+            tool.show(vec![button("Fog...".into()), button(super::editor_lighting::OPEN_BUTTON.into())],
+                      format!("now: {}{loading}\nfog: {fog}{listing}", world.sky));
         }
         Panel::Music => {
             let tool = seam.of(Panel::Music);

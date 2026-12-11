@@ -354,8 +354,8 @@ pub(super) struct Tools {
     /// the free camera's speed (m/s; FLY_SPEED at first, the editor's wheel changes it)
     pub(super) speed: f32,
     /// a menu's list within a list is open (the music menu's tracks of one bank, play_testworld.rs
-    /// #398): Esc goes back to the menu instead of closing it, and Backspace, the demo's leave
-    /// key, goes back too (`testworld::hold_back`)
+    /// #398; the Sky tool's fog view, play_editor_fog.rs #699): Esc goes back to the menu instead of
+    /// closing it, and Backspace, the demo's leave key, goes back too (`testworld::hold_back`)
     pub(super) submenu: bool,
 }
 
@@ -748,6 +748,9 @@ pub(super) enum Hook {
     /// the map editor's map lighting (#704, play_editor_lighting.rs): an edit by its word and its values
     /// as BF_EDITOR_LIGHTING gives them (`editor_lighting::Op::read` reads them)
     EditorLighting(String, Vec<String>),
+    /// the map's fog (#699, play_editor_fog.rs): an edit by its word and its values as BF_EDITOR_FOG
+    /// gives them (`editor_fog::Op::read` reads them)
+    EditorFog(String, Vec<String>),
     /// the map saved to a map file (#188, play_editor_maps.rs), under this name (None: the map's own
     /// name, the one it was loaded or last saved under, else the next free one)
     MapSave(Option<String>),
@@ -912,6 +915,9 @@ impl std::fmt::Debug for FreeCam {
 ///  - The map editor's map lighting (play_editor_lighting.rs, #704; in edit mode and in play):
 ///    BF_EDITOR_LIGHTING=<s>,<word>[,<values>][;...] (open, row, own, night, day, level, sun, fill,
 ///    ambient, colour, turn, height; their values in that module's notes).
+///  - The map's fog (play_editor_fog.rs, #699; in edit mode and in play): BF_EDITOR_FOG=<s>,<word>
+///    [,<values>][;...] (on, off, toggle, own, as, colour, palette, sky, red, green, blue, start, end,
+///    view; their values in that module's notes).
 ///  - The map editor's map files (play_editor_maps.rs, #188; in edit mode and in play):
 ///    BF_EDITOR_SAVE=<s>[,<name>][;...] (the map saved, as the level tool's Save does: under that name,
 ///    else the map's own) and BF_EDITOR_LOAD=<s>,<name or path> (a saved map, or a file, loaded as the
@@ -1317,6 +1323,10 @@ fn read_hooks(map: usize) -> Vec<(f32, Hook)> {
     // the map editor's map lighting (#704, play_editor_lighting.rs): an edit's word and its values
     for e in entries("BF_EDITOR_LIGHTING") {
         add(num(&e, 0), e.get(1).filter(|w| !w.is_empty()).map(|w| Hook::EditorLighting(w.to_ascii_lowercase(), e[2..].to_vec())));
+    }
+    // the map's fog (#699, play_editor_fog.rs): an edit's word and its values
+    for e in entries("BF_EDITOR_FOG") {
+        add(num(&e, 0), e.get(1).filter(|w| !w.is_empty()).map(|w| Hook::EditorFog(w.to_ascii_lowercase(), e[2..].to_vec())));
     }
     // the map editor's map files (#188, play_editor_maps.rs): a name (a path may hold commas: put back)
     for e in entries("BF_EDITOR_SAVE") {
