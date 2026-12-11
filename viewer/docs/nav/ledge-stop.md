@@ -183,6 +183,14 @@ point of it nearest the target first, until the share falls to the limit (the be
 improving until then), so the rule fires after the 2-11 s of the review's model (above) where it
 fired after 2 s; and nothing in the runs reaches one.
 
+**The edge of a created map (#674).** A map made with the map editor's CREATE LEVEL ends at its
+ground's edge, with nothing past it ([editor.md](../editor.md), "The edge of a created map"): the
+stop's holds keep the AI on it as at any drop (no floor under the step past the edge, `ledge_ahead`
+meeting nothing there, the slide along it). A follower whose leader ran off stands at the edge
+running in place, and an enemy chasing stops there (`BF_AI_STOP_LOG`: "a drop ahead", "no floor
+under it"). One found standing past the edge (a squad put in formation before a map file's ground
+came) is put on the ground inside it rather than held there (play_editor_edge.rs `put_on_ground`).
+
 ## The AI sweep's e05_A0 stall (#563): the same ramp, #539's cause, now fixed
 
 #563 was split from #454 (2026-12-08) for the AI sweep's e05_A0 case, a Filthy Mutant at about

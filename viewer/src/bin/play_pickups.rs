@@ -299,6 +299,11 @@ struct Pickup {
 struct Pickups {
     list: Vec<Pickup>,
     ready: bool,
+    /// the loose bodies (pickups, used medkits, dropped guns) `physics` found fallen out of the world
+    /// past the edge of a map that ends at its ground this frame (#674, play_editor_edge.rs
+    /// `fallen_out`), for `take_pickups` to take out: `physics` has no commands, and given some it
+    /// would put a sync point of its own in the chain (testtools/captures.md)
+    fallen: Vec<Entity>,
 }
 
 /// The used medkit's model (the carried type's archetype): parts and their offsets.
@@ -583,6 +588,11 @@ fn take_pickups(mut commands: Commands, time: Res<Time>, game: Res<GameData>, mu
                 mut events: ResMut<super::triggers::TriggerEvents>, mut found: ResMut<DnaFound>, live: Query<(), With<Placed>>) {
     let dt = frame_dt(&time);
     let mut gone: Vec<Entity> = vec![];
+    // (#674) what fell out of the world past the edge of a map that ends at its ground (`physics`): out of it for good
+    for e in std::mem::take(&mut pickups.fallen) {
+        commands.entity(e).try_despawn();
+        pickups.list.retain(|p| p.entity != e);
+    }
     // (one taken off the map otherwise, the map editor's delete, #187: no longer there to take)
     pickups.list.retain(|p| live.contains(p.entity));
     feed.tick(dt);
@@ -821,8 +831,9 @@ fn let_go(commands: &mut Commands, player: &mut Player, used: &mut UsedMedkit, j
                                      lift: DROP_RADIUS, moving: true, rest: None, corners: used.corners.clone(), quiet: 0.0, jitter: next_jitter() });
     used.dropped.push(e);
     if used.dropped.len() > DROPS_KEPT {
+        // (one may be gone already: fallen past the edge of a map that ends at its ground, #674, `Pickups::fallen`)
         let old = used.dropped.remove(0);
-        commands.entity(old).despawn();
+        commands.entity(old).try_despawn();
     }
     if std::env::var("BF_PICKUP_LOG").is_ok() {
         println!("t={:.2} the used medkit is let go at {hand:.2}", player.sim_time);
@@ -1118,6 +1129,8 @@ fn physics(time: Res<Time>, player: Res<Player>, squad: Res<Squad>, mut blasts: 
             struck.insert(e, (dir, at - centre));
         }
     }
+    // (the map's collision, for the edge of a map that ends at its ground: #674)
+    let arena = world::arena();
     for (e, mut b, mut tr, vis) in &mut bodies {
         if *vis == Visibility::Hidden {
             continue;
@@ -1147,6 +1160,13 @@ fn physics(time: Res<Time>, player: Res<Player>, squad: Res<Squad>, mut blasts: 
                 b.quiet = 0.0;
             }
         }
+        // (#674) one lying past the edge of a map that ends at its ground (put down before the ground was made smaller, or
+        // come to rest with its middle over the edge): nothing holds it up, so it falls (play_editor_edge.rs)
+        if !b.moving && arena.as_ref().is_some_and(|a| a.past_edge(at.x, at.z)) {
+            b.moving = true;
+            b.rest = None;
+            b.quiet = 0.0;
+        }
         if !b.moving {
             // coming to rest: turning into its lying pose, not snapping to it
             if let Some(rest) = b.rest {
@@ -1161,6 +1181,14 @@ fn physics(time: Res<Time>, player: Res<Player>, squad: Res<Squad>, mut blasts: 
             continue;
         }
         let touching = rigid_step(&mut b, &mut tr, dt);
+        // (#674) fallen out of the world past the edge of a map that ends at its ground: taken out (`take_pickups`)
+        if super::editor_edge::fallen_out(tr.translation) {
+            if !pickups.fallen.contains(&e) {
+                super::editor_edge::log(Some(player.sim_time), &format!("loose body {e} fell out of the world at {:.2}: taken out", tr.translation));
+                pickups.fallen.push(e);
+            }
+            continue;
+        }
         b.quiet = if touching && b.velocity.length() < RIGID_STILL && b.spin.length() < RIGID_STILL_SPIN { b.quiet + dt } else { 0.0 };
         // balanced on a point or an edge isn't resting: it falls the way it leans
         if b.quiet >= RIGID_QUIET {

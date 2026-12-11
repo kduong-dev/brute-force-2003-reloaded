@@ -1801,8 +1801,10 @@ fn draw_ground(mut commands: Commands, mut ground: ResMut<Ground>, floor: Option
     let started = Instant::now();
     let log = std::env::var("BF_GROUND_LOG").is_ok();
     if g.remade {
-        // (its collision; none on a level's arena, which `set_ground` leaves alone)
-        let put = world::Arena::set_ground(g.shape.as_ref().map(|s| (s.grid, &s.heights[..])), GROUND).is_some();
+        // (its collision; none on a level's arena, which `set_ground` leaves alone. On a map made with CREATE LEVEL, a bare
+        // floor, the map ends at the ground's edge, the floor's plane gone: #674, play_editor_edge.rs)
+        let bare = super::bare_floor();
+        let put = world::Arena::set_ground(g.shape.as_ref().map(|s| (s.grid, &s.heights[..])), GROUND, bare).is_some();
         for (e, ..) in g.chunks.drain(..) {
             commands.entity(e).despawn();
         }
@@ -1815,7 +1817,7 @@ fn draw_ground(mut commands: Commands, mut ground: ResMut<Ground>, floor: Option
             }
         }
         if let Some(floor) = floor.as_ref() {
-            if let Ok((mut m, _)) = parts.get_mut(floor.plane) {
+            if let Ok((mut m, mut v)) = parts.get_mut(floor.plane) {
                 match g.shape.as_ref() {
                     Some(s) => {
                         g.plane_mesh.get_or_insert_with(|| m.0.clone());
@@ -1826,6 +1828,12 @@ fn draw_ground(mut commands: Commands, mut ground: ResMut<Ground>, floor: Option
                             m.0 = own;
                         }
                     }
+                }
+                // (none of it drawn round a map that ends at its ground, #674: nothing is past the edge; the whole plane again
+                // with no ground)
+                let want = if bare && g.shape.is_some() { Visibility::Hidden } else { Visibility::Inherited };
+                if *v != want {
+                    *v = want;
                 }
             }
             // (a pillar the ground covers is hidden, as `pillars` leaves it out of what stops things)

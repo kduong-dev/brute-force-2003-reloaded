@@ -555,12 +555,16 @@ struct Change {
 /// the new one's boom), the help panel, the test hooks' marks and the squad's shared inventory
 /// (its grenades refilled to the start's as its body is made, as at a respawn: play_inventory.rs
 /// `stock`). The rest starts afresh: full health, its type's guns, no power-ups; `spawn_player`
-/// makes its body.
+/// makes its body. One that fell past the edge of a map that ends at its ground comes back on the
+/// ground inside it (#674, play_editor_edge.rs `onto_ground`), not in the void where it died.
 pub(super) fn fresh(c: usize, kind: u32, old: &Player, controlled: bool) -> Player {
     let mut p = Player::new(c);
     p.kind = kind;
-    let feet = floor_y(old.position.x, old.position.z, old.position.y + GROUND + STEP_UP, world::Body::Character);
-    p.position = Vec3::new(old.position.x, feet - GROUND, old.position.z);
+    let at = super::editor_edge::onto_ground(old.position.xz(), world::Body::Character).unwrap_or_else(|| {
+        Vec3::new(old.position.x, floor_y(old.position.x, old.position.z, old.position.y + GROUND + STEP_UP, world::Body::Character), old.position.z)
+    });
+    let feet = at.y;
+    p.position = Vec3::new(at.x, feet - GROUND, at.z);
     p.prev_xz = p.position.xz();
     p.fall_from = feet;
     p.yaw = old.yaw;

@@ -816,6 +816,9 @@ pub(super) fn fresh_squad(leader: usize, spot: Option<(Vec3, f32)>, deathmatch: 
     let spawns = spawns.unwrap_or(&none);
     let (mut p, mut members) = match spot {
         Some((at, yaw)) => {
+            // (#674) a spot past the edge of a map that ends at its ground (the edit camera flown out over the void, which F5
+            // plays from) brought onto the ground inside it, the leader and the formation round it (play_editor_edge.rs)
+            let at = super::editor_edge::onto_ground(at.xz(), world::Body::Player).unwrap_or(at);
             let mut p = super::player_at(leader, at, yaw);
             if let Some(s) = spawns.of(leader) {
                 s.dress(&mut p);

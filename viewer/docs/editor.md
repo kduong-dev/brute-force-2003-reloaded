@@ -30,8 +30,10 @@ on their own map:
   owner's call in #309's review: none of TEST LEVEL's pillars, weapon rack, pickups and music), with
   a flat ground of the size chosen in its middle (the ground tool's sizes, 16 to 192 m, 0.5 m
   apart, 1 m at 192), laid whole with one of the ground tool's level textures or left the checker
-  ("The ground", "Painting the ground"). The floor's 200 m checker plane stays around it, ground to
-  stand on past its edges, and the start is the test map's, the map's middle on the ground
+  ("The ground", "Painting the ground"). The map ends at the ground's edge, a drop with nothing
+  round it (#674, "The edge of a created map", below; until then the floor's 200 m checker plane
+  stayed round it, ground to stand on past its edges), and the start is the test map's, the map's
+  middle on the ground
   (Shift+F5 plays from there; there's no start point of the map's own to move yet). The ground goes
   in on the map's first frame as a map file's does (`Ground::load`, after `start_map` has made the
   ground anew: no undo step), with "A new map: a 128 m ground of sdm_e40 layer 1" on the status
@@ -1176,8 +1178,9 @@ the game's.
 * **Collision**: the ground is terrain in the flat floor's arena (`Arena::set_ground`: one body, two triangles
   a cell, split and wound as the drawing's; `Arena::shape_ground` makes again in place the triangles of the
   cells a stroke changed, each frame). The arena's flat ground (`Arena::flat`) isn't under it: its floor,
-  rays and faces answer only outside the grid (`flat_at`, `flat_faces`), and the pillars the ground covers stop
-  nothing (play.rs `pillars`). So a body walks it as a level's terrain: a step up of 0.5 m at most
+  rays and faces answer only outside the grid (`flat_at`, `flat_faces`), and on a map made with CREATE LEVEL
+  nowhere (#674: the map ends at the ground's edge, "The edge of a created map" below), and the pillars the
+  ground covers stop nothing (play.rs `pillars`). So a body walks it as a level's terrain: a step up of 0.5 m at most
   (`STEP_UP`), up a slope less steep than 65 degrees (the game's ground limit, `FLOOR_NORMAL`, 0x30c440), held
   by a steeper one as by a wall, and down off it; its world material is the floor's (0, no slide flag: the
   levels' 50-degree slide of slide-flagged terrain doesn't start on it). Shots, bolts, missiles, the
@@ -1205,7 +1208,8 @@ the game's.
   (seen from above, the same 2 m squares, the pattern running on across the seam), lit by the floor's lights
   through its normals (from the heights either side of each vertex) and in their shadows; the floor's plane
   is drawn with a hole where the ground is (play.rs `FloorParts`: four rectangles round it, the plane's own
-  mesh back when there's no ground), and the pillars it covers are hidden. In pieces 32 cells a side (`CHUNK`),
+  mesh back when there's no ground), not at all round a ground on a map made with CREATE LEVEL (#674, below),
+  and the pillars it covers are hidden. In pieces 32 cells a side (`CHUNK`),
   so a stroke makes again only the pieces it changed. Its paint is drawn over it ("Painting the ground", below), the
   layers following the heights a stroke changes.
 * **Its data**: `Shape` (its grid, heights and layers of paint) is plain data, the map's (it goes with a level
@@ -1237,6 +1241,100 @@ the game's.
   Making a ground of 256 cells anew takes 90 ms once (64 pieces); one of 128 cells 22 ms. At the limit the
   worst case, the whole 64 m ground under the brush, keeps about 100 frames a second; a finer or bigger ground
   is refused rather than slowed ("128 m at 0.25 m is 512 cells a side: 256 at most").
+
+## The edge of a created map (#674)
+
+A map made with CREATE LEVEL ends at its ground's edge: past it there's nothing, and what goes over it falls
+(`src/bin/play_editor_edge.rs`). The product owner's choice in #674: a drop at the edge, not an invisible wall
+or a dark floor round it. Demo tooling: the game has no editor, and its levels have no edge of their own (their
+terrain runs on behind the mountains, [maps/holes.md](maps/holes.md)), so the rules and the depths are the
+demo's, each invented value marked a guess.
+
+* **Where**: the flat test map with a bare floor (#309, play.rs `bare_floor`: CREATE LEVEL, a map file saved
+  from one, a level switch onto one) and a ground. Its arena ends at the ground (bf_viewer's arena.rs
+  `Arena::set_ground`'s `ends`, `ends_at_ground`; `Arena::edge`, `Arena::past_edge`): the flat floor's plane
+  is nowhere (`plane`), so past the edge there's no floor to stand or come down on, no ray meets anything
+  there (shots, the crosshair, the camera's wall test, decals) and no face holds a ragdoll; the ground is the
+  floor as before. The plane isn't drawn either (`draw_ground` hides the floor's plane, `FloorParts`, while
+  a bare map has a ground): with no sky, from above the ground alone on black, and at eye level the ground
+  ends with the dark beyond it. With a sky picked (the sky tool, `BF_TEST_SKY`, a map file's `sky`), the void
+  shows the lower half of the sky's dome, a flat band of one colour (sdm_e34's tan, mp1's blue, sdm_e13's
+  orange) under its horizon at eye level and all round the ground from above, which reads as a floor or a sea
+  past the edge: the product owner's choice (2026-12-11) is to leave it so, not to draw black under the
+  ground. The ground tool's Remove ground on a bare map gives the whole plane back, drawn and stood
+  on, as before #674 (the edge needs a ground). TEST LEVEL with a ground (the plane round it), the plain test
+  map (`BF_MAP=flat`) and the levels are as they were.
+* **Characters** (play.rs `update_player`'s ground loop): one that walks, runs or is thrown over the edge
+  falls, after the 0.32 m a ledge gives (`floor_around`): `floor_y` and the ground loop find the void's floor
+  past it (`VOID_FLOOR`, -1000 m, the demo's), so it walks off a ledge (JUMP_FALL) as off any other. It dies
+  `DEATH_DEPTH` under the floor's height (20 m, **a guess**: #674's example, about 1.5 s into the fall at
+  18 m/s^2; `fell_to_death`): a fall's death (`Cause::fall`, all its hit points and a stamina shield's),
+  through the squad's invincibility too (`invincible::deliberately`: out of the world nothing holds it), with
+  no blood and no death splash (play_fx.rs `spawn_fx`, `died_falling`: nothing hit it, and nothing is under
+  it for the splats). The controlled character's death is any other: the death camera (its pivot stays where it died,
+  so the body falls out of its view), the hand-over to the next living member 4 s on, or with nobody left
+  the test map's respawn 4 s on, brought onto the ground (below). A falling character's place has the void
+  floor's height, its height over it kept apart, as in any fall (play.rs: an airborne character's place is
+  its floor's, -999 m here): at its death its place is put where its body went down (`settle_body`, and
+  each frame for one killed in the fall there by anything else), so the death camera's 4 s and what goes
+  by places after (the squad's sounds, the chatter's gates) have it there; a kill the hit refuses (play.rs
+  `take_hit`: a cutscene has the world) isn't a death, and it falls on. The hand-over (FUN_0005cc20's
+  50 m) measures a living character where its body is, in the air too, and a dead one at its place
+  (play_orders.rs `body_at`): one dead in the fall here has its height in its place already, and on a level
+  a dead one's height stays as it died, so its place is where main measured it. A switch to the next member
+  after a fall here, or during one, is the near case's: the followers follow the one taken.
+* **The AI** doesn't walk off: past the edge there's no floor under its move and its drop probe meets
+  nothing, so the demo's stand-ins for its routes hold it at the edge as at any drop
+  ([nav/ledge-stop.md](nav/ledge-stop.md): no floor under it, `ledge_ahead`, #539's slide along it). A
+  follower whose leader went over stands at the edge running in place; an enemy chasing stops there.
+* **Brought onto the ground** (`onto_ground`: the nearest point `INSET` inside the edge, 1 m, the demo's;
+  the ground's middle for one narrower than 2 m): F5's spot with the edit camera's pointer out over the void
+  (play_editor.rs `fresh_squad`), each formation place round it (play.rs `place_in_formation`: a 16 m
+  ground's edge is in the back rank of a formation round the floor's middle), the test map's respawn
+  (play_testsquad.rs `fresh`: not into the void it died in), an NPC made from a map file at a place past the
+  edge (play_testtools.rs: one put down before the ground was made smaller), and one the AI steers found
+  standing past the edge with nothing under it (`put_on_ground`: a squad placed before a map file's ground
+  came; in edit mode too, where it moves the NPC's body and not its placement, so the file keeps the old
+  place and its load brings it on again). Not one within the 0.32 m a ledge holds a body up (play.rs
+  `LEDGE_GRACE`): the player can stand that far out, and a member control was taken from there is held there
+  as at any ledge (`--test`, the 16 m squad map, `BF_TEST_GOTO=0,-6,0,-8.25 BF_TEST_SELECT=0,4`: "tex AI stop
+  (no floor under it) at (-0.07, -8.12) ... held", then on along the edge after Brutus).
+* **Things**: a thrown grenade falls on past the edge (its fuse counts from its first contact, so one that
+  meets nothing never goes off; one that goes off in the air there blasts where it is, not on the void's
+  floor: play_grenade.rs `blast`, and the Energy's bolts), and so does a loose pickup, a dropped gun or a
+  used medkit (play_pickups.rs `physics`); one lying at rest past the edge (put down before the ground was
+  made smaller, then F5) is set moving and falls.
+* **Taken out**: a grenade, a loose pickup or a gun under `OUT_OF_WORLD` (-500 m, the game's 0x3a5524:
+  FUN_00157c40 refuses an object under it; about 10 s of fall) goes (`fallen_out`: the grenade with no
+  blast, play_grenade.rs `fly_grenades`; a pickup or gun despawned by `take_pickups`, `Pickups::fallen`, as
+  `physics` has no commands). A body sooner: once its ragdoll's root is `BODY_DEPTH` under the floor (100 m,
+  **a guess**; about 4 s after a death 20 m down) it's taken out as a vaporised body is
+  (`take_out_fallen_body`, `Player::vaporised`: no ragdoll, the model hidden). Each goes by its depth alone,
+  wherever it has drifted: on a created map only what went over the edge gets that deep (the ground's pits
+  are 25 m deep at most). The game's -500 m isn't a body's (FUN_00157c40 leaves a dead character out, whose
+  vanish timer takes it, FUN_00115d50), and the demo's ragdoll slows down in a long fall: a body took
+  minutes to get there (at -340 m a minute after its death). Until then a body's floor past the edge is the
+  void's (`void_under`, play_ragdoll.rs `floor_under`; its own fallback was the floor it died over), so one
+  killed on the ground and thrown over the edge makes no thud in the air.
+* **The hummer** (blocked, #662): the editor can't put one on a created map (its objects have no vehicles;
+  play_vehicles.rs's come from a level's placements), so the acceptance's hummer driven off the edge can't
+  be tried until #662 places one. Its own -500 m rule is play_driving.rs's (`OUT_OF_WORLD`, #555).
+* **Saving and loading**: nothing new in the file: a map's `"bare": true` and its ground make the edge ("The
+  file", below), so a reload has the same one.
+* **The schedule**: no systems of its own. The edge's rules are called from the systems that move each thing
+  (a system added to `Update` can move unrelated ones, [testtools/captures.md](testtools/captures.md)), so
+  every other map's frames are as before ("Verified").
+* **Not done**: the void's look has nothing of the game's to match (black, or the sky's lower half: "Where",
+  above). A placed object, breakable or piece of scenery left past the edge by a smaller ground hangs there
+  (only loose pickups and guns fall). A follower held at the edge runs in place (#539's hold, as at any
+  drop). While a living character falls past the edge (the second and a half to its death) its place's
+  height is the void floor's, and what goes by places has it 1000 m off: a follower's log has its leader
+  999 m off (`BF_FOLLOW_LOG`: "its leader beyond d0; its leader 999.0 m off"); the squad's and the NPCs'
+  sounds, which go by the distance between a member's place and the player's (play.rs `play_sounds`), are
+  at their quietest (the distance factor's 0.15) while either of them is the one falling; and the chatter's
+  gate (play_chatter.rs `distance`) refuses a line whose block is cut beyond 45 m, steps one stepped beyond
+  15 m a priority down, and starts a speaker's voice at its quietest. From its death its place is its body's
+  (`settle_body`, above).
 
 ## Painting the ground (#195)
 
@@ -1724,7 +1822,7 @@ loaded and saved again is the same file to the byte, but for its name.
 | `version` | 1. A later ticket that adds a section or a member an older demo can pass over (and keeps) keeps the version; one that changes what a member means raises it, and an older demo refuses that file, saying so (#188's review). None: an older file's, read as this one |
 | `name` | the map's name: the level tool's row |
 | `level` | the level it's made on, a zone of the level list (`flat` for the test map) |
-| `bare` | `true` on a map the front end's CREATE LEVEL made (#309): the flat test floor bare, without the test map's pillars, weapon rack, pickups and music (play.rs `bare_floor`). Written only then, after `level`, and read only with `level` `flat`; anything but true or false is a problem, left out. None: false, the test map as it is |
+| `bare` | `true` on a map the front end's CREATE LEVEL made (#309): the flat test floor bare, without the test map's pillars, weapon rack, pickups and music (play.rs `bare_floor`), and with a ground the map ends at its edge (#674, "The edge of a created map" above). Written only then, after `level`, and read only with `level` `flat`; anything but true or false is a problem, left out. None: false, the test map as it is |
 | `camera` | the edit camera: `at`, `yaw`, `pitch` (rad). None: the editor's own place for it |
 | `sky`, `music` | the picks, as `BF_TEST_SKY` and `BF_TEST_MUSIC` name them. None: the map's own |
 | `squad` | `types`: the four slots' character types (null: empty), `guns`: the guns given them (null: the type's own), in the roster's order (Brutus, Flint, Hawk, Tex's places) |
@@ -1780,6 +1878,7 @@ map began.
 | `BF_EDITOR_DRAG=<s>,<x0>,<y0>,<x1>,<y1>[,<secs>[,shift]][;...]` | the left button pressed at (x0, y0) (0..1 across and down the window, as `BF_TEST_POINTER`), the pointer taken to (x1, y1) over `secs` s (0.5 by default, eased) and let go; `shift`: Shift held, up and down. With nothing under the press it lets go of the selection, as a click on nothing does, and says so ("BF_EDITOR_DRAG: nothing under the pointer at its start"). With the Ground tool open (#186) it's the ground tool's button and pointer instead (play_editor_ground.rs `ground_tool`): a stroke along it, a pool of the picked liquid dragged out from its start to its end (its outline drawn as it goes), or with no move and `0` s a click (a pool picked, or "No pool there") |
 | `BF_EDITOR_GROUND=<s>,<word>[,<values>][;...]` | the ground tool's edits (#194, edit mode on the flat test map; "The ground", above), each as its button or the mouse does it: `new[,<size m>[,<spacing m>]]`, `remove`, `brush,<raise\|lower\|smooth\|flatten\|set>`, `radius,<m\|+\|->`, `strength,<m/s\|+\|->`, `falloff,<0..1\|next>`, `height,<m over the floor\|+\|->`, `size,<m\|next>`, `spacing,<m\|next>`, `stroke,<x0>,<z0>,<x1>,<z1>[,<secs>]` (the brush held and taken from (x0, z0) to (x1, z1) over `secs` s, 1 by default), `hold[,<x>,<z>][,<secs>]` (held there, or at the pointer), `undo[,<n>]`, `redo[,<n>]`; and the paint's (#195, "Painting the ground" above): `paint,<texture>` (a texture row picked, once the list is in: `<level>:<n>`, the level's n-th from 0, its ground 0; `<level>:h_<texture or material>`; `h_<...>` alone, the first level's with it) and `erase` (Erase picked); and the pools' (#186, "Pools" above): `liquid,<liquid>` (a liquid row picked, once the list is in: `<n>`, the list's n-th from 0; `h_<type>`; a kind's words, `lava`, `ocean water`, the first of that kind; `<level>:<kind>`, the first of that kind the level places, `sdm_e13:lava`), `pour,<x0>,<z0>,<x1>,<z1>` (a pool of the picked liquid marked out from (x0, z0) to (x1, z1), as a drag does), `pick,<x>,<z>` (the pool there picked, as a click; none there: none), `surface,<m over the floor\|+\|->`, `depth,<m\|+\|->`, `width,<m\|+\|->`, `length,<m\|+\|->` (the picked pool's; `depth` with none picked the next one's), `round[,<0\|1>]` (the picked pool's shape, or the next one's; flipped with no value), `dig` (Dig its basin) and `drain` (Remove pool). `strength` sets the strength of what's picked (sculpting's m/s, painting's share a second), and `stroke` and `hold` sculpt or paint as it says. A stroke, a pour, a dig, an undo or a redo waits for the stroke under way to end. Without the tool open they still act |
 | `BF_GROUND_LOG=1` | the ground's work: each frame of a stroke, the brush and the vertices it moved ("Raise at [0.00, -1.05, 0.00]: 9025 vertices from (81, 81) to (175, 175)") and what the arena and the drawing took ("arena 0.15 ms, 16 pieces drawn again, 0.38 ms in all"), a ground made anew ("64 pieces, 89.6 ms"), and each thing `reseat` kept on it ("placed thing 1 kept on the ground: +0.266 m") or couldn't; the paint's frames (#195: "paint layer 2 at [0.00, -1.05, 0.00]: 36481 vertices from (33, 33) to (223, 223)") and what its drawing made and took ("paint changed: 216 pieces drawn again (288 drawn), 3.20 ms", "paint made anew: ..."); the pools' arena and drawing (#186: "pools: 8 (in the arena): arena 2.51 ms, 7 surfaces, 2.54 ms in all", "pools: 8 (drawn): ...") |
+| `BF_EDGE_LOG=1` | the edge of a created map's work (#674, "The edge of a created map" above): a place past it brought onto the ground ("edge: (0.00, -20.00) is past the edge: brought onto the ground at [0.00, -1.05, -7.00]"), one the AI steers put back on it ("t 0.53: edge: hawk stood past the edge at (20.00, -0.00), -1.05 m, with nothing under it: put on the ground at [7.00, -1.05, -0.00]"), a death under it ("t 3.73: edge: tex fell past the edge to [-0.55, -22.21, -16.76], 20 m under the floor: dead"), a body taken out ("t 8.00: edge: tex's body fell past the edge to [-1.03, -101.60, -24.79], 100 m under the floor: taken out"; its clock the latest of the squad's, a dead one's own stopping at its death), a grenade ("t 12.53: edge: Frag fell out of the world at [-0.31, -503.08, -286.99]: taken out") and a loose pickup or gun ("t 13.80: edge: loose body 447v1 fell out of the world at [-0.23, -500.71, -17.11]: taken out") |
 | `BF_EDITOR_LIGHT=<s>,<word>[,<values>][;...]` | the light tool's edits (#189, "Lights" above), each as its row, its button or a click does it: `row,<n>` (its list's n-th row from 0, as the browser shows it unsearched: the palette's 25, then the level's lamps), `colour,<r>,<g>,<b>` (the next light's, 0 to 1 each), `intensity,<x>` (0.1 to 2), `range,<m>` (2 to 80), `height,<m>` (over the ground, 0 to 20), `place[,<x>,<z>[,<height>]]` (a light placed: at the pointer as a click, or over the floor under x, z, the tool's height or that many m up) and `lamps,<x>,<z>,<radius>` (a light placed where each of the level's lit lamps within `radius` m of x, z across is, with its colour and range at intensity 1: with `BF_NO_LAMPS=1`, which puts the level's own out, a placed light against a level light of the same values). In edit mode and in play, the tool open or not |
 | `BF_EDITOR_SAVE=<s>[,<name>][;...]` | the map saved to a map file (#188, "Saving and loading a map" above): under that name (as the level tool's Save as button does with the name typed), else as Ctrl+S does, under the map's own (the one it was loaded under or last saved as), else `<level> <n>`; over a file that isn't the map's own (another map's, one of the same name too, or a file that isn't a map file) only once its question is answered yes: `BF_TEST_KEYS=<s>,y` (or `n`) answers it as the keyboard does, and with the level tool open `BF_EDITOR_OPTION=<s>,0` (or `1`) as its buttons do. In edit mode and in play (the camera is saved in edit mode only). A run that leaves the player's folders alone (every hooked run) saves only into `BF_MAPS_DIR`; without it: "Map not saved: no maps folder ..." |
 | `BF_EDITOR_LOAD=<s>,<name or path>[;...]` | a map file loaded (#188), as a saved map's row and the Load button do: a saved map by its name (as it is, else any case), else a file at that path, else `<name>.json` in the folder; its level switched to, then what it holds made. In edit mode and in play |
@@ -3303,3 +3402,88 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     --bins`: no errors or warnings.
 * **Not done** (#189): a placed light's values can't be edited after it's placed; the wheel's steps were
   checked through the buttons that share them, not with a wheel.
+* **The edge of a created map** (#674, "The edge of a created map" above; `BF_MUTE=1 BF_BACKGROUND=1
+  BF_EDGE_LOG=1`, `BF_MAPS_DIR` a scratch folder, the slot-1 build against its base, main's d3afc41, frames
+  looked at). The maps: CREATE LEVEL's 64 m ground on sdm_e40's texture
+  (`BF_MENU_PRESS="a@0.5;down@1.0;down@1.5;a@2.5;a@3.5;a@6.5"`, saved with `BF_EDITOR_SAVE` as "Edge
+  sixtyfour"), its 16 m one (`...;a@3.5;left@4.5;left@5.0;a@6.5`, "Edge sixteen") and that one with Brutus,
+  Flint and Hawk in the squad's slots ("Edge sixteen squad"), each started with `BF_TEST_MAP_FILE`.
+  * At eye level (`--test`, the 64 m map, `BF_TEST_GOTO=0,-20,0,-20`, 40 frames): the base build's checker
+    plane runs on past the ground to the horizon; the new one's ground ends 12 m ahead, black beyond. From
+    above (`--edit BF_TEST_FREECAM=0.5,0,70,62,0,-52`, 30 frames): the base's 200 m plane round the ground,
+    the new one's ground alone.
+  * Running off (`--test`, the 64 m map, `BF_TEST_GOTO=0,-26,0,-60`, 180 frames): "tex walks off a ledge",
+    the follow camera going down with him, "t 3.53: edge: tex fell past the edge to [-0.51, -22.21, -43.32],
+    20 m under the floor: dead", the death camera on the empty dark, "Respawned" 4 s on at the edge (brought
+    onto the ground 1 m in) and the hook running him off again; his two dropped guns "fell out of the world"
+    at -500 m about 10 s after his death.
+  * The squad (`--test`, the 16 m squad map, `BF_TEST_GOTO=0,0,0,-30 BF_ORDER_LOG=1 BF_FOLLOW_LOG=1`, 900
+    frames with `BF_CAPTURE_EVERY=15`; 135 frames with `BF_VIEW_AT=0,4,-9,0,-72`, looking down past the edge):
+    Tex dies at 3.73 s, control goes to Brutus at 7.67 s, whom the hook runs off in turn (dead at 9.40 s),
+    then Flint (15.00 s), then Hawk (20.67 s), who, alone, respawns on the ground 1 m in ("(-0.55, -17.06) is
+    past the edge: brought onto the ground at [-0.55, -1.05, -7.00]"). Each hand-over is the near case, with
+    no "order:" line: Flint and Hawk follow the one taken ("t 7.67: flint: follow state 0 -> 4 (within d2 of
+    a leader who isn't running; its leader 4.1 m off)"). The first build measured the hand-over from the
+    places, Tex's at the void floor's height: "the hand-over from tex to brutus is 999.0 m: over 50 m", Flint
+    and Hawk sent to MOVE_OUT to (-0.6, -999, -16.8), held at the edge, then GUARD, and the far case's lines
+    (`BF_CHATTER_LOG`: "flint ed05c0d7 (hand-over, moving out) ... 999 m", none in the new build). With a
+    switch during the fall (`BF_TEST_SELECT=0,2.4`, 150 frames) control goes to Brutus at 2.87 s while Tex
+    falls, and Flint and Hawk follow Brutus. Each body falls on and is taken out 100 m down about 4.2 s after
+    its death ("t 8.00: edge: tex's body fell past the edge to [-1.03, -101.60, -24.79], 100 m under the
+    floor: taken out"): looking down, Tex's falling speck is there to frame 118 and gone from 119, his guns
+    falling on. The first build took bodies out at -500 m too, and none had gone a minute on
+    (`BF_RAGDOLL_LOG`: Tex's root at -342 m 58 s after his death, falling at 1.6 m/s): hence `BODY_DEPTH`.
+    No thud at a death in the fall (`BF_SOUND_LOG=1`, the 16 m map: Tex's death cry at 3.73 s and no land
+    sound). No death splash either (`--test`, the 64 m map, `BF_TEST_GOTO=0,-26,0,-60`, 75 frames, against
+    the build before `died_falling`): the red burst that showed over the void in the death camera there,
+    frames 52 to 57 (once `settle_body` put the place where the body went down, the splash came with it), is
+    gone; frames 52 to 58 are the only ones that differ (58 by 6 pixels).
+  * A body thrown over the edge (`--test`, the 16 m map, `BF_TEST_GOTO=0,-4,0,-30 BF_TEST_DIE=1.2
+    BF_SOUND_LOG=1`, 75 frames): Tex dies running at the edge, his body tumbles over it and falls out of view
+    by frame 36. No land sound; the first build made the thud at 2.00 s in the air past the edge ("sound
+    f171dd0e vol 0.90", the ragdoll's floor the ground's height there), with the same frames (0 differ).
+  * A grenade (`--test`, the 64 m map, `BF_TEST_GOTO=0,-24,0,-24 BF_TEST_THROW=1.0 BF_GRENADE_LOG=1`, 200
+    frames): the Frag thrown 8 m from the edge at 25.6 m/s goes over it, meets nothing, so never goes off, and
+    "t 12.53: edge: Frag fell out of the world at [-0.31, -503.08, -286.99]: taken out".
+  * The AI (`--test`, the 64 m map, `BF_TEST_GOTO=0,-22,0,-60
+    BF_TEST_NPC="0.3,hawk,friend,dummy+follow,-3,-12;0.3,shrike hound,enemy,fight,3,-6"
+    BF_EDITOR_INVINCIBLE=0,on BF_AI_STOP_LOG=1 BF_VIEW_AT=7,2.5,-23,35,-14`, 150 frames): Tex runs off; Hawk
+    following him and the Shrike Hound chasing him stop at the edge ("hawk AI stop (a drop ahead)" 104 times,
+    the hound's 10 and "no floor under it" 3), Hawk running in place there.
+  * Where the squad is put (`--edit`, the 16 m map, `BF_TEST_FREECAM=0.5,0,6,-20,0,-10 BF_TEST_PLAY=1.5`): F5
+    with the pointer out over the void plays from the ground ("(0.00, -20.00) is past the edge: brought onto
+    the ground at [0.00, -1.05, -7.00]", "tex leads at [0.00, -1.05, -7.00]"), and the formation's places past
+    the edge are brought on too. A ground made smaller in edit mode (`--edit`, the 64 m map,
+    `BF_TEST_NPC="0.5,hawk,friend,dummy,20,0" BF_TEST_PLACE="0.6,medkit,20,4" BF_EDITOR_GROUND="1.0,new,16"`):
+    Hawk put on the ground ("hawk stood past the edge at (20.00, -0.00) ... put on the ground at [7.00, -1.05,
+    -0.00]"); saved ("Edge shrunk") and loaded (`--test`): the NPC made at (7, 0), the medkit put at the
+    void's floor by the load and taken out at once (t 0.07). With F5 after the edit (`BF_TEST_PLAY=1.5,start`)
+    the medkit lying past the new edge falls from -0.9 m and is taken out at 11.2 s.
+  * Saving and loading: the 64 m map made from the menu and the same map from its file (`--edit
+    BF_TEST_FREECAM=1.0,0,30,48,0,-40 BF_TEST_HELP=0`): the frames above the status bar identical.
+  * With a sky (`--test`, the 64 m map, `BF_TEST_SKY=0.3,sdm_e34`; at eye level `BF_TEST_GOTO=0,-20,0,-20`,
+    60 frames, and from above `BF_TEST_FREECAM=0.5,0,70,62,0,-52`, 45): under the sky's mountains the void
+    is a flat tan band to the bottom of the view past the ground's edge, and from above the ground sits on
+    that tan all round ("Where", above; the product owner's choice to leave it).
+  * Nothing else changed (`tools/capture_diff.py frames` against the base build, the same hooks):
+    `BF_MAP=flat BF_TEST_GOTO=0,0,0,-30 BF_TEST_THROW=2.0` (90 frames), `BF_MAP=sdm_e34
+    BF_TEST_GOTO=20,40,30,10 BF_TEST_THROW=2.0` (90) and TEST LEVEL with a ground, saved as a map file
+    (`--edit BF_EDITOR_GROUND="0.5,new,32" BF_EDITOR_SAVE="1.5,Test ground"`, 40 frames) and loaded with
+    `--test` (`BF_TEST_GOTO=4.5,0,4.5,-34`, 120 frames: Tex runs past the 32 m ground's edge at z -16 onto
+    the checker plane round it, which a TEST LEVEL map keeps): 0 frames differ in each. (The first round's
+    TEST LEVEL recipe, `--edit ... BF_TEST_PLAY=1.5 BF_TEST_GOTO=0,0,0,-30`, left Tex standing still, 160
+    frames in the tester's run, so it never crossed the edge: replaced by this one.)
+  * A hand-over after a death in the air on a level (the tester's: `BF_MAP=sdm_e34 BF_TEST_FULL_SQUAD=1
+    BF_TEST_GOTO=0,8,0,7.9 BF_TEST_FALL=70 BF_TEST_DIE=1.0 BF_ORDER_LOG=1 BF_FOLLOW_LOG=1`, 200 frames with
+    `BF_CAPTURE_EVERY=5`): 0 frames differ from main's, and the order and follow lines are main's. The build
+    that measured the dead from where they died in the air ("the hand-over from tex to brutus is 68.0 m: over
+    50 m", Flint sent to MOVE_OUT to (14.2, 39.8, 8.9): Tex's height frozen at his death 33.4 m up) differed
+    in 24 of the 40 frames from frame 80, in the tester's run of it. The edge's hand-over recipes above give
+    the same lines as before.
+  * `cargo test`: 182 in the library (180 run, 2 ignored; arena.rs
+    `a_map_that_ends_at_its_ground_has_nothing_past_it`: no floor, terrain, ray or face past the edge, the
+    ground's floor inside it, `edge` and `past_edge`, kept by `duplicate`) and 1230 in the bin (1229 run, 1
+    ignored; play_orders.rs `the_hand_over_measures_where_the_bodies_are`: a living leader falling 20 m under
+    the floor, 20.6 m from the one taken, is the near case, and 72.8 m off the far case;
+    `a_dead_leader_is_measured_from_its_place`: one dead 33.4 m up, 40 m from the one taken, the near case,
+    and 60 m off the far case, its follower sent to its place). `cargo build --bins`: no errors or warnings.

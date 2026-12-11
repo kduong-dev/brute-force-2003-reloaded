@@ -757,6 +757,13 @@ fn fly_grenades(
     let cutscene = super::script::in_cutscene();
     for (e, mut g, mut tr, roller) in &mut grenades {
         let Some(kit) = kits.0.get(g.kind) else { continue };
+        // (#674) one fallen out of the world past the edge of a map that ends at its ground: taken out, with no blast
+        // (play_editor_edge.rs `fallen_out`)
+        if super::editor_edge::fallen_out(tr.translation) {
+            super::editor_edge::log(Some(p.sim_time), &format!("{} fell out of the world at {:.2}: taken out", kit.def.label, tr.translation));
+            commands.entity(e).despawn();
+            continue;
+        }
         if detonate {
             g.fuse = 0.0;
             g.landed = true;
@@ -822,7 +829,10 @@ fn fly_grenades(
                                                         by: (g.thrower < OTHER).then_some(Who::Squad(g.thrower)) });
             // the Energy's damage comes with its bolts (play_energy.rs)
             if super::energy::releases_bolts(kit) {
-                bolts.0.push((g.kind, Vec3::new(at.x, floor_y(at.x, at.z, at.y + 0.5, world::Body::Thing), at.z), g.thrower));
+                // (from where it went off past the edge of a map that ends at its ground, as its blast: `blast`, #674)
+                let past = world::arena().is_some_and(|a| a.past_edge(at.x, at.z));
+                let floor = if past { at.y } else { floor_y(at.x, at.z, at.y + 0.5, world::Body::Thing) };
+                bolts.0.push((g.kind, Vec3::new(at.x, floor, at.z), g.thrower));
                 continue;
             }
             // the Sonic's comes with its ring (play_sonic.rs)
@@ -1125,8 +1135,9 @@ fn blast(commands: &mut Commands, game: &mut Game, ale: Option<&mut bf_viewer::a
          materials: &mut Assets<StandardMaterial>, kit: &GrenadeKit, at: Vec3, p: &mut Player, delayed: &mut DelayedBlastParts) -> f32 {
     // (where it is, when a level has no floor under it: a grenade over a rock's face too steep to
     // be a floor found none, and its blast went to the flat floor's height, -1.05 m: a Roller on
-    // e34's rock, #79)
-    let floor = match world::arena().filter(|a| !a.is_flat()) {
+    // e34's rock, #79. So too past the edge of a map that ends at its ground, #674: one that rolled
+    // off it goes off in the air there, not on the void's floor far down)
+    let floor = match world::arena().filter(|a| !a.is_flat() || a.past_edge(at.x, at.z)) {
         Some(a) => a.floor_below(at.x, at.z, at.y + 0.5, world::Body::Thing).map_or(at.y, |f| f.0),
         None => floor_y(at.x, at.z, at.y + 0.5, world::Body::Thing),
     };
