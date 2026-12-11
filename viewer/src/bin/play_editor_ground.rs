@@ -302,11 +302,6 @@ impl Shape {
             .any(|(a, b)| a < n && b < n && !self.holes[b * n + a])
     }
 
-    /// Whether any cell is cut out (#692).
-    pub(super) fn holed(&self) -> bool {
-        self.holes.contains(&true)
-    }
-
     /// Whether (x, z) is over a cell cut out (#692), where none of the ground is.
     pub(super) fn over_hole(&self, x: f32, z: f32) -> bool {
         self.grid.cell_at(x, z).is_some_and(|(i, j)| self.hole(i, j))
@@ -582,9 +577,11 @@ pub(super) struct Ground {
     /// the ground as the arena, the drawing and what stands on it last had it (`draw_ground` settles
     /// it): what `reseat` measures a change from
     settled: Option<Shape>,
-    /// the vertices changed since (`settled` has the rest), or the whole ground made anew
+    /// the vertices changed since (`settled` has the rest), or the whole ground made anew, and whether
+    /// that's a map file's (`load`: #692, the squad over its holes is brought off them, `draw_ground`)
     dirty: Option<Span>,
     remade: bool,
+    loaded: bool,
     /// the cells whose holes changed since (#692: a box of cells; `settled` has the rest)
     holed: Option<Span>,
     /// the vertices whose paint changed since the drawing last had it and in which layers (`Painted`),
@@ -629,7 +626,8 @@ pub(super) struct Ground {
 
 impl Default for Ground {
     fn default() -> Self {
-        Ground { shape: None, settled: None, dirty: None, remade: false, holed: None, painted: None, relayered: false, mode: Mode::Sculpt, paint: START_PAINT,
+        Ground { shape: None, settled: None, dirty: None, remade: false, loaded: false, holed: None, painted: None, relayered: false, mode: Mode::Sculpt,
+                 paint: START_PAINT,
                  brush: Brush::Raise, radius: START_RADIUS, strength: START_STRENGTH, falloff: START_FALLOFF, height: START_HEIGHT, size: START_SIZE,
                  spacing: START_SPACING, stroke: None, queue: VecDeque::new(), at: None, chunks: vec![], plane_mesh: None, pools: vec![], pool: None,
                  drag: None, round: false, depth: super::editor_pools::START_DEPTH, hook_drag: None }
@@ -675,7 +673,7 @@ impl Ground {
     /// starts. No pool picked, nothing under way.
     pub(super) fn load(&mut self, shape: Option<Shape>, pools: Vec<Pool>) {
         self.shape = shape;
-        self.remade = true;
+        (self.remade, self.loaded) = (true, true);
         self.pools = pools;
         (self.pool, self.stroke, self.drag) = (None, None, None);
     }
@@ -873,7 +871,7 @@ impl Ground {
             }
             _ => self.settled = self.shape.clone(),
         }
-        (self.dirty, self.remade, self.holed, self.painted, self.relayered) = (None, false, None, None, false);
+        (self.dirty, self.remade, self.loaded, self.holed, self.painted, self.relayered) = (None, false, false, None, None, false);
     }
 }
 
@@ -1202,14 +1200,16 @@ fn ground_tool(mut ground: ResMut<Ground>, mut sel: ResMut<Selection>, mut tools
 /// Where the ray from `origin` along unit `dir` meets the ground within PICK_RANGE: the arena's
 /// terrain (the editor's ground, and the floor's plane round it), else the floor's plane at GROUND;
 /// or a hole of `shape` before them (#692, `hole_hit`: the arena's rays go through one), so the brush
-/// is where the pointer is over a hole too, and Fill puts it back there.
+/// is where the pointer is over a hole too, and Fill puts it back there. Looked for only while the
+/// arena has a hole (its count, `Arena::holes`, not the grid's cells each pointer frame): the arena's
+/// ray goes through none until it has.
 fn ground_hit(origin: Vec3, dir: Vec3, shape: Option<&Shape>) -> Option<Vec3> {
-    let t = match world::arena() {
-        Some(a) => a.ray_terrain(origin, dir, PICK_RANGE),
-        None if dir.y < -1e-4 => Some((GROUND - origin.y) / dir.y).filter(|t| *t > 0.0 && *t <= PICK_RANGE),
-        None => None,
+    let (t, holes) = match world::arena() {
+        Some(a) => (a.ray_terrain(origin, dir, PICK_RANGE), a.holes() > 0),
+        None if dir.y < -1e-4 => (Some((GROUND - origin.y) / dir.y).filter(|t| *t > 0.0 && *t <= PICK_RANGE), false),
+        None => (None, false),
     };
-    let t = shape.and_then(|s| hole_hit(s, origin, dir, t.unwrap_or(PICK_RANGE))).or(t)?;
+    let t = shape.filter(|_| holes).and_then(|s| hole_hit(s, origin, dir, t.unwrap_or(PICK_RANGE))).or(t)?;
     Some(origin + dir * t)
 }
 
@@ -1217,11 +1217,8 @@ fn ground_hit(origin: Vec3, dir: Vec3, shape: Option<&Shape>) -> Option<Vec3> {
 /// (#692): the triangles its cell had (`GroundGrid::cell_tris`: a hole keeps its heights), from
 /// either side (play_damage.rs `ray_triangles`). The cells under the ray are walked in its order seen
 /// from above from where it comes over the grid, a step along x or z to the next cell's side at a
-/// time, so the first met is the nearest. None with no holes.
+/// time, so the first met is the nearest. None with no holes on its way.
 fn hole_hit(shape: &Shape, origin: Vec3, dir: Vec3, max: f32) -> Option<f32> {
-    if !shape.holed() {
-        return None;
-    }
     let grid = shape.grid;
     let (n, s) = (grid.cells as i64, grid.spacing);
     // (the stretch of the ray over the grid's square, seen from above)
@@ -1386,8 +1383,9 @@ fn publish(g: &Ground, sel: &Selection, seam: &mut ToolLists, floor: bool, lists
                 1 => ", 1 texture".into(),
                 k => format!(", {k} textures"),
             };
-            // (#692)
-            let painted = match s.holes.iter().filter(|&&h| h).count() {
+            // (#692: the arena's count, which `Arena::cut_ground` keeps as the holes change, not one of the grid's cells each
+            // frame; the ground's own on the flat floor, the only map the tool works on, from the frame its holes reach it)
+            let painted = match world::arena().map_or(0, |a| a.holes()) {
                 0 => painted,
                 k => format!("{painted}, {k} cut out"),
             };
@@ -1855,8 +1853,6 @@ fn brush(shape: &mut Shape, at: Vec2, rule: &Rule) -> Option<Span> {
     }
     // (Smooth reads the heights as they were before this frame: its result doesn't hang on the order)
     let was = (rule.brush == Brush::Smooth).then(|| shape.heights.clone());
-    // (#692: which vertices are on the ground, with any hole; the vertex (i, j) at j side + i)
-    let ground: Option<Vec<bool>> = shape.holed().then(|| (0..side * side).map(|k| shape.on_ground(k % side, k / side)).collect());
     let (lo, hi) = (GROUND + DEPTH_RANGE.0, GROUND + DEPTH_RANGE.1);
     let mut span: Option<Span> = None;
     for j in j0..=j1 {
@@ -1864,7 +1860,8 @@ fn brush(shape: &mut Shape, at: Vec2, rule: &Rule) -> Option<Span> {
             let p = grid.point(i, j, 0.0);
             let w = weight(Vec2::new(p.x, p.z).distance(at), rule.radius, rule.falloff);
             let k = j * side + i;
-            if w <= 0.0 || ground.as_ref().is_some_and(|on| !on[k]) {
+            // (#692: a vertex on the ground alone, its own cells looked at; on a ground with no hole every one is)
+            if w <= 0.0 || !shape.on_ground(i, j) {
                 continue;
             }
             let h = shape.heights[k];
@@ -1875,13 +1872,14 @@ fn brush(shape: &mut Shape, at: Vec2, rule: &Rule) -> Option<Span> {
                 Brush::Lower => h - most,
                 Brush::Smooth => {
                     let v = was.as_ref().expect("Smooth's heights");
-                    match ground.as_ref() {
-                        None => toward((v[k - 1] + v[k + 1] + v[k - side] + v[k + side]) * 0.25),
-                        // (by its neighbours on the ground; none, it stays)
-                        Some(on) => {
-                            let (sum, count) = [k - 1, k + 1, k - side, k + side].into_iter().filter(|&q| on[q]).fold((0.0, 0), |(s, c), q| (s + v[q], c + 1));
-                            if count == 0 { h } else { toward(sum / count as f32) }
-                        }
+                    // (by its neighbours on the ground, #692; none, it stays. All four on a ground with no hole, summed in the
+                    // order they were before it had holes)
+                    let near = [(i - 1, j, k - 1), (i + 1, j, k + 1), (i, j - 1, k - side), (i, j + 1, k + side)];
+                    if near.iter().all(|&(a, b, _)| shape.on_ground(a, b)) {
+                        toward((v[k - 1] + v[k + 1] + v[k - side] + v[k + side]) * 0.25)
+                    } else {
+                        let (sum, count) = near.into_iter().filter(|&(a, b, _)| shape.on_ground(a, b)).fold((0.0, 0), |(s, c), (_, _, q)| (s + v[q], c + 1));
+                        if count == 0 { h } else { toward(sum / count as f32) }
                     }
                 }
                 Brush::Flatten | Brush::Set => toward(rule.goal),
@@ -1923,13 +1921,13 @@ fn paint(shape: &mut Shape, at: Vec2, rule: &PaintRule) -> Option<Painted> {
     if i0 > i1 || j0 > j1 || shape.paint.is_empty() {
         return None;
     }
-    let holed = shape.holed();
     let (mut span, mut layers): (Option<Span>, u64) = (None, 0);
     for j in j0..=j1 {
         for i in i0..=i1 {
             let p = grid.point(i, j, 0.0);
             let w = weight(Vec2::new(p.x, p.z).distance(at), rule.radius, rule.falloff) * rule.amount;
-            if w <= 0.0 || (holed && !shape.on_ground(i, j)) {
+            // (#692: its own cells looked at; on a ground with no hole every vertex is on it)
+            if w <= 0.0 || !shape.on_ground(i, j) {
                 continue;
             }
             let k = j * side + i;
@@ -2154,22 +2152,37 @@ fn floor_uv(x: f32, z: f32) -> [f32; 2] {
     [x / FLOOR_SIZE + 0.5, z / FLOOR_SIZE + 0.5]
 }
 
-/// Piece `c`'s mesh data from `shape`: its vertices' places (the world's), their normals (the slope
-/// between the heights either side of each, the floor's height past the edge) and their texture
-/// coordinates (`floor_uv`), and its box (for the view's culling).
+/// Piece `c`'s mesh data from `shape`: its vertices' places (the world's), their normals and their
+/// texture coordinates (`floor_uv`), and its box (for the view's culling). A normal is the slope along x
+/// and along z between the heights either side of its vertex (the floor's height past the edge); at a
+/// hole's rim (#692) the slope to the side still on the ground alone (`Shape::on_ground`), from the
+/// vertex itself: a vertex of cut cells alone keeps a cut's leftover height, which drew a sculpted
+/// rim's slope across the hole as a bevel (#692's review). Neither side on it, none. A piece with no
+/// hole round it is as before.
 pub(super) fn chunk_attributes(shape: &Shape, c: (usize, usize)) -> (Vec<[f32; 3]>, Vec<[f32; 3]>, Vec<[f32; 2]>, Aabb) {
     let grid = &shape.grid;
     let (side, n) = (grid.side(), grid.cells as usize);
     let ((i0, j0), (i1, j1)) = chunk_span(grid, c);
     let h = |i: isize, j: isize| if i < 0 || j < 0 || i > n as isize || j > n as isize { GROUND } else { shape.heights[j as usize * side + i as usize] };
+    // (a vertex to slope to: past the edge, or on the ground; with no hole among the cells round the piece's vertices and their
+    // neighbours, every one)
+    let holed = (j0.saturating_sub(2)..(j1 + 2).min(n)).any(|j| (i0.saturating_sub(2)..(i1 + 2).min(n)).any(|i| shape.holes[j * n + i]));
+    let on = |i: isize, j: isize| !holed || i < 0 || j < 0 || i > n as isize || j > n as isize || shape.on_ground(i as usize, j as usize);
+    let slope = |(ia, ja): (isize, isize), (ib, jb): (isize, isize), here: f32| match (on(ia, ja), on(ib, jb)) {
+        (true, true) => (h(ib, jb) - h(ia, ja)) / (2.0 * grid.spacing),
+        (false, true) => (h(ib, jb) - here) / grid.spacing,
+        (true, false) => (here - h(ia, ja)) / grid.spacing,
+        (false, false) => 0.0,
+    };
     let (mut pos, mut nor, mut uv) = (vec![], vec![], vec![]);
     let (mut lo, mut hi) = (Vec3::MAX, Vec3::MIN);
     for j in j0..=j1 {
         for i in i0..=i1 {
-            let p = grid.point(i, j, shape.heights[j * side + i]);
+            let here = shape.heights[j * side + i];
+            let p = grid.point(i, j, here);
             let (ii, jj) = (i as isize, j as isize);
-            let dx = (h(ii + 1, jj) - h(ii - 1, jj)) / (2.0 * grid.spacing);
-            let dz = (h(ii, jj + 1) - h(ii, jj - 1)) / (2.0 * grid.spacing);
+            let dx = slope((ii - 1, jj), (ii + 1, jj), here);
+            let dz = slope((ii, jj - 1), (ii, jj + 1), here);
             pos.push(p.to_array());
             nor.push(Vec3::new(-dx, 1.0, -dz).normalize().to_array());
             uv.push(floor_uv(p.x, p.z));
@@ -2242,9 +2255,13 @@ fn holed_plane(grid: &GroundGrid) -> Mesh {
 /// or the cells round the vertices a stroke or an undo changed made again (`Arena::shape_ground`, and
 /// the pieces they're in), and the cells whose holes changed taken out of what's met or put back
 /// (#692, `Arena::cut_ground`; their pieces' triangles made again). Then settled (`Ground::settle`).
+/// A map file's ground made anew with holes brings the squad standing over one onto the ground beside it
+/// (#692, play_editor_edge.rs `squad_off_holes`), and the arena's last hole gone (filled, undone, a
+/// ground with none in its place) has what fell through taken out (`seal`).
 #[allow(clippy::too_many_arguments)]
 fn draw_ground(mut commands: Commands, mut ground: ResMut<Ground>, floor: Option<Res<FloorParts>>, mut meshes: ResMut<Assets<Mesh>>,
-               mut parts: Query<(&mut Mesh3d, &mut Visibility)>, places: Query<&Transform>, mut boxes: Query<&mut Aabb>, player: Res<Player>) {
+               mut parts: Query<(&mut Mesh3d, &mut Visibility)>, places: Query<&Transform>, mut boxes: Query<&mut Aabb>, mut player: ResMut<Player>,
+               mut squad: ResMut<Squad>) {
     let g = &mut *ground;
     // (the paint alone changed: its drawing has it, `settle` says so)
     if !g.changed() {
@@ -2255,11 +2272,17 @@ fn draw_ground(mut commands: Commands, mut ground: ResMut<Ground>, floor: Option
     }
     let started = Instant::now();
     let log = std::env::var("BF_GROUND_LOG").is_ok();
+    // (#692: the arena's holes before, for its last one's going, below)
+    let holes_before = world::arena().map_or(0, |a| a.holes());
     if g.remade {
         // (its collision; none on a level's arena, which `set_ground` leaves alone. On a map made with CREATE LEVEL, a bare
         // floor, the map ends at the ground's edge, the floor's plane gone: #674, play_editor_edge.rs)
         let bare = super::bare_floor();
         let put = world::Arena::set_ground(g.shape.as_ref().map(|s| (s.grid, &s.heights[..], &s.holes[..])), GROUND, bare).is_some();
+        // (#692) a map file's: the squad stood where the map's start put it before this ground came, some of it over its holes
+        if put && g.loaded {
+            super::editor_edge::squad_off_holes(&mut player, &mut squad);
+        }
         for (e, ..) in g.chunks.drain(..) {
             commands.entity(e).despawn();
         }
@@ -2343,6 +2366,10 @@ fn draw_ground(mut commands: Commands, mut ground: ResMut<Ground>, floor: Option
             println!("t {:.2}: ground: vertices {lo:?} to {hi:?}{cut}: arena {arena:.2} ms, {made} pieces drawn again, {:.2} ms in all", player.sim_time,
                      started.elapsed().as_secs_f32() * 1000.0);
         }
+    }
+    // (#692) the arena's last hole gone: what fell through it is taken out (play_editor_edge.rs `seal`)
+    if holes_before > 0 && world::arena().is_some_and(|a| a.holes() == 0) {
+        super::editor_edge::seal(player.sim_time);
     }
     g.settle();
 }
@@ -2530,7 +2557,7 @@ mod tests {
         assert!(done.heights.is_none() && kept.is_empty() && s.heights.iter().all(|&h| h == GROUND));
         assert!(cut_brush(&mut s, at, &cut_rule(false), &[], &mut kept).cells.is_none());
         let back = cut_brush(&mut s, at, &cut_rule(true), &[], &mut kept);
-        assert!(!s.holed() && back.count == done.count && back.cells == done.cells);
+        assert!(!s.holes.contains(&true) && back.count == done.count && back.cells == done.cells);
         assert!(s.heights.iter().all(|&h| h == GROUND));
         let small = CutRule { radius: 0.1, falloff: 1.0, fill: false };
         cut_brush(&mut s, Vec2::new(0.05, 0.05), &small, &[], &mut kept);
@@ -2561,7 +2588,7 @@ mod tests {
         }
         let rim = s.heights.clone();
         let done = cut_brush(&mut s, Vec2::ZERO, &CutRule { radius: 3.0, falloff: 0.0, fill: true }, &[], &mut kept);
-        assert!(!s.holed() && done.heights.is_some());
+        assert!(!s.holes.contains(&true) && done.heights.is_some());
         let worst = off.iter().map(|&k| (s.heights[k] - plane(k)).abs()).fold(0.0, f32::max);
         assert!(worst < 1e-4, "{worst}");
         assert!((0..side * side).filter(|k| !off.contains(k)).all(|k| s.heights[k] == rim[k]));

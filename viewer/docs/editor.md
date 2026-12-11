@@ -1211,18 +1211,29 @@ the game's.
     character that walks, runs or is thrown into a hole past the 0.32 m a ledge holds it (the player stands
     at the rim within it), a grenade, a loose pickup, a dropped gun or a body falls through it; a character
     dies 20 m under the floor, or under where its fall began if that was lower (a hole in a pit's floor);
-    a body is taken out 100 m down, a grenade, pickup or gun at -500 m. Deep under the ground round a hole
-    is the void too (play.rs `floor_y`'s fallback on a map with a hole, `void_below`: a floor looked for
-    from more than `UNDER_GROUND`, 0.5 m, under the ground's top; the demo's choice): a grenade thrown
-    across a hole that goes under its far rim falls on, and a body dead 20 m down that drifted under the
-    rim lays no blood on the ground beside the hole, where the flat floor's height had put them back up on
-    it. A thing only a little into the ground comes up onto it as on any map: the test map's tall pickup,
-    dropped with its lowest point 0.7 m into the floor (with the void under the ground wherever, a build of
-    this ticket's sank it into the floor on a map with a hole, "Verified" below). The AI stops at a rim as at
-    any drop (`ledge_ahead`, [nav/ledge-stop.md](nav/ledge-stop.md));
+    a body is taken out 100 m down, a grenade, pickup or gun at -500 m. On a ground with a hole, deep under
+    the ground is the void too (a floor looked for from more than `UNDER_GROUND`, 0.5 m, under the ground's
+    top; the demo's choice): the rim has no side (the product owner's hollow cut), so a grenade thrown
+    across a hole that goes under its far rim falls on (play.rs `floor_y`'s fallback, `void_below`), a body
+    dead 20 m down that drifted under the rim lays no blood on the ground beside the hole and falls on (a
+    ragdoll's, `void_under`), where the flat floor's height had put them back up on it, and a character
+    falling in a hole whose move takes it under the far rim falls on there and dies 20 m down as over the
+    hole (`void_under_rim`, `in_void`; held at the rim's side before, it died 30 or 44 m down). A thing only
+    a little into the ground comes up onto the ground's top there: on the flat floor as on any map (the test
+    map's tall pickup, dropped with its lowest point 0.7 m into the floor: with the void under the ground
+    wherever, a build of this ticket's sank it into the floor, "Verified" below), and in a lowered pit onto
+    the pit's floor, not up to the flat floor's height. A ground with no hole is as #674 made it ("The edge of
+    a created map" below: under the ground the flat floor's height, a ragdoll's the void on a created map).
+    The AI stops at a rim as at any drop (`ledge_ahead`, [nav/ledge-stop.md](nav/ledge-stop.md));
     one standing where a hole is cut falls through it (`falls_through`). A place the squad is put at over a
-    hole (F5's, a formation's, the test map's respawn, an NPC from a map file) is brought onto the ground
-    beside it (`onto_ground`: the middle of the nearest cell 1 m clear of every hole).
+    hole (F5's, a formation's, the test map's respawn, an NPC from a map file, and where the squad stands as
+    a map file's ground comes: its start was made before the ground, `squad_off_holes`) is brought onto the
+    ground beside it (`onto_ground`: the middle of the nearest cell 1 m clear of every hole).
+  * **The last hole filled**: when the ground loses its last hole (filled, undone, a ground with none in its
+    place) what's deep under it with nothing under it is taken out at once (`seal`, `buried`): a loose
+    pickup or gun, a grenade, a body, and a character still falling there (dead from its fall, its body
+    gone with it). With no hole left nothing would end its fall: the flat floor's height put a medkit
+    that fell through back up beside the filled hole, on its side.
   * **What's placed over a hole stays where it is** (the product owner's rule, 2026-12-11): a cut, a fill,
     their undo and redo, and sculpting round a hole move, drop or reseat no placed thing: a piece of
     scenery (an arch or an overhang across a hole stands), a breakable, a turret, a light, a placed gun, the
