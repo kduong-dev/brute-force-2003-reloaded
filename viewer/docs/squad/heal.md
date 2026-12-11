@@ -96,7 +96,9 @@ squad's medkits by itself, and the Squad Command menu's **Medkit** orders one to
   its place) and asks for the healed line, holds the medkit in the hand and lets it go.
 * **In a hummer's seat** (#561, the product owner's decision, 2026-12-11; [riding.md](riding.md)): a member riding in the player's
   hummer heals as on foot. Its `heal::frame` runs before the seat holds its body still (play.rs `update_player`), the use plays
-  on its hidden body, and the heal, the sound and the healed line come at the clip's same events. The used medkit isn't let go
+  on its body (drawn sat in its seat since #668, [riding.md](riding.md#sitting-in-the-seats-668): the use clip's arms over the
+  seated legs; hidden before, and still for the hunter lord, the hounds and the Shadoon), and the heal, the sound and the healed
+  line come at the clip's same events. The used medkit isn't let go
   for anyone aboard (play_pickups.rs `let_go`, `vehicle_riders::aboard`): the drop would land inside the hull and stay where the
   hummer was. `BF_HEAL_LOG` says "the clip's 19f8311b: in a hummer's seat, the used medkit isn't dropped".
 * The draw's rank uses play_squad_hit.rs's `floor` (a queued event that doesn't rank above it waits, logged once).

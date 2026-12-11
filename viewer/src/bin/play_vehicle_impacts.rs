@@ -453,7 +453,8 @@ fn ram(mut impacts: ResMut<Impacts>, driving: Res<Driving>, ctl: Res<VehicleCont
 }
 
 /// The characters the hummers' hulls run into, after the drive has moved them (see the module notes). For each hummer moving and whole
-/// (`Car::whole`) and each character of the world, alive and present, but not the body parked in the ride nor a rider (#561): where the character's balls
+/// (`Car::whole`) and each character of the world, alive and present, but not the body parked in the ride nor a rider (#561) nor one
+/// lying limp, thrown out of a hummer (#668): where the character's balls
 /// meet the hull's box and how fast the hull closes on it there (`contact`: the hull's velocity at the touch along the way out, less
 /// what the character's own `last_velocity` takes it away at) says what happens: nothing under `NUDGE_SPEED`; the body put out of the
 /// hull and slid aside, unhurt, under `HURT_SPEED` (and for `HIT_GAP` s after a hit that left it alive); and from `HURT_SPEED` the hit,
@@ -479,9 +480,11 @@ pub(super) fn run_over(mut impacts: ResMut<Impacts>, driving: Res<Driving>, ctl:
         // leaves the driver at the wheel)
         let driver = ctl.riding().filter(|v| v.object as u32 == car.object).and(ctl.driver())
             .and_then(|d| std::iter::once(&*player).chain(squad.0.iter()).find(|m| m.who() == d).map(|m| (d, m.team)));
-        // (nor anyone in its seats, #561: the riders ride inside the hull, play_vehicle_riders.rs)
+        // (nor anyone in its seats, #561: the riders ride inside the hull, play_vehicle_riders.rs; nor one lying limp, thrown out of a
+        // hummer, #668: its ragdoll has its body, whose place this would move for a frame, and the hull passes it as it passes the dead
+        // and a shot passes it, play_vehicle_seated.rs `lying`. The demo's own)
         for m in std::iter::once(&mut *player).chain(squad.0.iter_mut()) {
-            if m.dead || m.absent || super::vehicle_riders::aboard(m) {
+            if m.dead || m.absent || super::vehicle_riders::aboard(m) || super::vehicle_seated::lying(m) {
                 continue;
             }
             let feet = Vec3::new(m.position.x, m.position.y + GROUND + m.height, m.position.z);

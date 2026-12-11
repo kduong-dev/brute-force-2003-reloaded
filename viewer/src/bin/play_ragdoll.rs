@@ -369,7 +369,10 @@ pub fn request(queue: &mut Vec<Shove>, s: Shove) {
 }
 
 /// How a ragdoll starts: a death (the game's: the character's velocity, `START_IMPULSE`). The only
-/// way: nothing alive becomes a ragdoll (#471; the demo's old knock-down is gone).
+/// way the game has: nothing alive becomes a ragdoll (#471; the demo's old knock-down is gone). The
+/// demo's one exception, its own, is a rider thrown out of a hummer that rolls over (#668,
+/// play_vehicle_seated.rs `tumble`): started as a death is, at the velocity it was thrown with,
+/// limp for a moment, then up again.
 #[derive(Clone, Copy, Debug)]
 pub enum Start {
     Death { velocity: Vec3 },
@@ -759,6 +762,28 @@ impl Ragdoll {
         self.posed.get(i).map(|m| m.w_axis.truncate())
     }
 
+    /// Bone `i`'s frame now (world): what a thrown rider's hit parts are posed by while it lies (#668, play_damage.rs `bone_frame`).
+    pub fn bone_frame(&self, i: usize) -> Option<Mat4> {
+        self.posed.get(i).copied()
+    }
+
+    /// Moves the whole ragdoll `by` (m, world) as it is: its pieces' places (and the movement check's references with them), their
+    /// speeds and turns kept, the contacts of the last step dropped, the bones posed again. For a rider lying limp, thrown out of a
+    /// hummer, that a righted hummer's landing or a wreck's doors set down beyond the hull (#668, play_vehicle_seated.rs `moved`): its
+    /// place follows its ragdoll's root, so the ragdoll is what is moved. The model's frame at death stays: the root bones are drawn
+    /// under it, moved with the pieces (`pose`, `local_pose`). The flat floor's fallback height moves with it.
+    pub fn shift(&mut self, by: Vec3) {
+        for b in &mut self.bodies {
+            b.x += by;
+            b.x0 += by;
+            b.short.0 += by;
+            b.long.0 += by;
+        }
+        self.floor += by.y;
+        self.contacts.clear();
+        self.pose();
+    }
+
     /// The root body's place now (the character node's, char+0x500): where the corpse is
     /// (0x1271a0 writes it into the character's node each step), which the death camera, the
     /// blood pool and the memory chip go by.
@@ -776,6 +801,26 @@ impl Ragdoll {
     /// The floor under `p` (world height): the level's, else the flat fallback.
     fn floor_under(&self, p: Vec3) -> f32 {
         world::arena().and_then(|a| a.floor_below(p.x, p.z, p.y + 0.5, self.body)).map_or(self.floor, |f| f.0)
+    }
+
+    /// The floor under the root (world height, `floor_under`): where a rider thrown out of a hummer stands up (#668,
+    /// play_vehicle_seated.rs `tumble`).
+    pub fn floor_at_root(&self) -> f32 {
+        self.floor_under(self.root())
+    }
+
+    /// This ragdoll with its level queries made for `body`'s kind (#298): a living body's (`world::Mover::body`) for a rider thrown
+    /// out of a hummer (#668, play_vehicle_seated.rs), which the level's blockers hold as they hold it on its feet, so it gets up on the
+    /// side of them it fell on; a thing's again (the build's) once it is a corpse.
+    pub fn as_body(mut self, body: world::Body) -> Self {
+        self.body = body;
+        self
+    }
+
+    /// `as_body` in place: a thrown rider's kind follows control passing to or from it while it lies (a player's body isn't held by
+    /// the hinters, an AI's is).
+    pub fn set_body(&mut self, body: world::Body) {
+        self.body = body;
     }
 
     /// The root core's velocity (char+0x500's body: the node's ball, the first part of the first

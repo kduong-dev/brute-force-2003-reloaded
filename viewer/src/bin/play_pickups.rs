@@ -800,8 +800,9 @@ fn heal(u: &mut Player, game: &bf_viewer::bf::character::Game, medkit_kind: u32)
 /// The used medkit leaves the hand at the clip's let-go event (19f8311b): it falls forward of the
 /// character, bounces and stays (`physics`). Not from a character in a hummer's seat (**the demo's own**, #561,
 /// play_vehicle_riders.rs `aboard`: a rider that heals in its seat, the driver at the wheel): the medkit goes from
-/// the hand (`hold_medkit`) and none is dropped, where one would fall from a hidden hand inside the hull, or beside
-/// the hummer from the driver's hidden body, and lie on where the hummer drives off.
+/// the hand (`hold_medkit`) and none is dropped, where one would fall from a rider's hand into the hull (drawn sat
+/// there since #668), or beside the hummer from the driver's hidden body, and lie on where the hummer drives off (a
+/// dead rider's guns did, until #668's review: play.rs `update_weapons`).
 fn let_go(commands: &mut Commands, player: &mut Player, used: &mut UsedMedkit, joints: &Query<&GlobalTransform>) {
     if super::vehicle_riders::aboard(player) {
         if std::env::var("BF_PICKUP_LOG").is_ok() || (!player.controlled && std::env::var("BF_HEAL_LOG").is_ok_and(|v| v != "0")) {
