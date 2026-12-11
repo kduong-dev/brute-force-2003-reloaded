@@ -23,7 +23,7 @@
 //!    its scale and its turn, the plane its level's vertices' uv fits); no bump map (spawn_level lights
 //!    one only over a baked light map, which the editor's ground hasn't).
 //!  - **The blend** (`draw_paint`): each layer of paint is a mesh over the ground's cells that have its
-//!    paint at a corner, in the ground's pieces (play_editor_ground.rs CHUNK), each vertex's alpha its
+//!    paint at a corner (not one cut out, #692), in the ground's pieces (play_editor_ground.rs CHUNK), each vertex's alpha its
 //!    weight, blended over the floor's checker and the layers before it in their order as a level's
 //!    layers are over its ground (their masks in the vertex alpha: pixel shader 0x1a's blend), with a
 //!    depth-test bias of LAYER_BIAS a layer and sorted before every other see-through thing
@@ -422,7 +422,8 @@ type Vertices = (Vec<[f32; 3]>, Vec<[f32; 3]>, Vec<[f32; 2]>, Aabb);
 
 /// Layer `k`'s paint over piece `c` of `shape`'s ground (None where it has none there): each vertex's
 /// colour (white, the layer's weight its alpha) and the triangles of the piece's cells with paint at a
-/// corner, split as the ground's (play_editor_ground.rs `chunk_indices`).
+/// corner, split as the ground's (play_editor_ground.rs `chunk_indices`); none over a cell cut out
+/// (#692: a hole shows no paint).
 fn paint_of(shape: &Shape, k: usize, c: (usize, usize)) -> Option<(Vec<[f32; 4]>, Vec<u32>)> {
     let grid = &shape.grid;
     let side = grid.side();
@@ -434,7 +435,7 @@ fn paint_of(shape: &Shape, k: usize, c: (usize, usize)) -> Option<(Vec<[f32; 4]>
     let mut idx = vec![];
     for j in j0..j1 {
         for i in i0..i1 {
-            if at(i, j) > 0.0 || at(i + 1, j) > 0.0 || at(i, j + 1) > 0.0 || at(i + 1, j + 1) > 0.0 {
+            if (at(i, j) > 0.0 || at(i + 1, j) > 0.0 || at(i, j + 1) > 0.0 || at(i + 1, j + 1) > 0.0) && !shape.hole(i, j) {
                 idx.extend([v(i, j), v(i, j + 1), v(i + 1, j), v(i + 1, j), v(i, j + 1), v(i + 1, j + 1)]);
             }
         }
@@ -566,7 +567,7 @@ mod tests {
         let grid = GroundGrid { origin: Vec2::splat(-4.0), spacing: 1.0, cells: 8 };
         let side = grid.side();
         let weights = (0..side * side).map(|k| paint(k % side, k / side)).collect();
-        Shape { grid, heights: vec![GROUND; side * side], paint: vec![Layer { key: PaintKey { zone: "e34".into(), material: 1 }, weights }] }
+        Shape { grid, heights: vec![GROUND; side * side], paint: vec![Layer { key: PaintKey { zone: "e34".into(), material: 1 }, weights }], holes: vec![false; 64] }
     }
 
     /// A layer's mesh covers the cells with its paint at a corner and no other, LAYER_LIFT over the
@@ -588,6 +589,14 @@ mod tests {
         assert!((tex[k][0] - (-1.0 * 0.125 + 0.25)).abs() < 1e-6 && (tex[k][1] - 0.125).abs() < 1e-6);
         assert!((aabb.center.y - (GROUND + LAYER_LIFT)).abs() < 1e-6);
         assert!(paint_of(&painted(|_, _| 0.0), 0, (0, 0)).is_none());
+        // (#692: a cell cut out shows none of it; all four cut, none at all)
+        let mut s = painted(|i, j| if (i, j) == (3, 3) { 0.5 } else { 0.0 });
+        s.holes[2 * 8 + 2] = true;
+        assert_eq!(paint_of(&s, 0, (0, 0)).expect("its paint").1.len(), 3 * 6);
+        for (i, j) in [(3, 2), (2, 3), (3, 3)] {
+            s.holes[j * 8 + i] = true;
+        }
+        assert!(paint_of(&s, 0, (0, 0)).is_none());
     }
 
     /// The hooks' words find a texture by its level and place, or by its hash; nothing before the list.

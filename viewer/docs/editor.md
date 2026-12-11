@@ -1229,11 +1229,13 @@ the game's.
 * **The tool**: B, the toolbar's last entry "Ground" (`BF_EDITOR_TOOL=<s>,ground`). Edit mode's only (in play
   B is the medkit's) and the flat test map's only (`BF_MAP=flat`, `--edit` or `--test`): on a level its note
   says "The ground tool works on the flat test map only" and a stroke does nothing, a level's terrain isn't
-  the editor's. Its rows are the brushes, under "Sculpt": Raise, Lower, Smooth, Flatten, Set height; then the
+  the editor's. Its rows are the brushes, under "Sculpt": Raise, Lower, Smooth, Flatten, Set height, and Cut
+  and Fill (#692, "Cut and Fill" below); then the
   levels' liquids, under "Liquids" (#186, "Pools" below); then Erase, under "Paint", and every level's ground
   textures under their levels (#195, "Painting the ground" below). Its notes:
-  the brush ("Raise: radius 10.0 m, 8.00 m/s, falloff 100%") and the ground ("Ground 64 m at 0.5 m (128 cells
-  a side)", or the one a stroke will make). Thirteen buttons: Undo (Ctrl+Z) and Redo (Ctrl+Y), lit when
+  the brush ("Raise: radius 10.0 m, falloff 100%, 8.00 m/s"; "Cut: radius 4.0 m, falloff 0%", no strength)
+  and the ground ("Ground 64 m at 0.5 m (128 cells a side)", "Ground 32 m at 0.5 m (64 cells a side, 208 cut
+  out)" with holes in it, or the one a stroke will make). Thirteen buttons: Undo (Ctrl+Z) and Redo (Ctrl+Y), lit when
   there's a step to take; Radius - / + (x1.25, 0.5-24 m); Strength - / + (x1.5, 0.25-8 m/s); the falloff, a
   whole row, in turn none, 25, 50, 75 and 100% of the radius ("Falloff: the outer 50% of the radius"); Set
   height - / + (0.5 m a step, lit with Set height picked); the next ground's Size (16, 32, 64, 128, 192 m) and
@@ -1245,8 +1247,99 @@ the game's.
   of the radius from the rim, then easing to nothing at the rim (a half cosine). Raise and Lower move it up and
   down at the strength (m/s); Smooth toward the mean of its four neighbours, Flatten toward the height under
   the brush's middle where the stroke began, Set height toward the set height over the floor (2 m at first),
-  each at most the strength. The ground stays within 25 m under and 50 m over the floor (`DEPTH_RANGE`).
-* **The ground** (`Shape`: bf_viewer's arena.rs `GroundGrid`, its corner, spacing and cells, and its heights):
+  each at most the strength. The ground stays within 25 m under and 50 m over the floor (`DEPTH_RANGE`). They
+  leave a hole's vertices alone (#692: a vertex that's a corner of cut cells only, `Shape::on_ground`), and
+  Smooth evens a vertex by its neighbours still on the ground; its rim's vertices move as any.
+* **Cut and Fill** (#692, `cut_brush`; demo tooling, the game's terrain has no holes of its own): the left
+  button held, each frame every cell under the brush is taken out of the ground (Cut) or put back (Fill),
+  whole cells, in or out. A cell is under it where the brush's weight at its middle is half or more (the
+  sculpting brushes' half cosine, `weight`), inside the inner ring these two draw at the radius less half the
+  falloff's share of it, and so is the cell under the brush's middle, so the smallest brush takes one; the
+  strength isn't theirs. A step a stroke, in the one history: "Cut: 3 frames, 208 cells taken out", "Filled: 3
+  frames, 112 cells put back", "Undid the cut", "Redid the filling" (`Change::Holes`: the cells' flags before
+  and after, with the heights Fill gave).
+  * **A hole is nothing**: not drawn, from above or below (its cells have no triangles, `chunk_indices`), not
+    painted, and with no surface (`Arena::cut_ground` takes its cells' triangles out of what's met;
+    `GroundGrid::height_at` gives none there): nothing stands on it, comes down on it or meets it, shots and
+    the camera go through. Its cells keep their heights, so the brush and its rings over a hole sit where
+    the ground was (`hole_hit`: the pointer meets a hole's cell, so Fill can be aimed at one).
+  * **The rim** is a plain edge: the cells round the hole are drawn and met as they were, on the same
+    vertices, so it has no crack and no stretched triangle; no lip and no side face (the ground is a sheet
+    with no thickness; its back faces are culled, so from under the ground it's nothing). Whole cells make
+    it stepped, the spacing's steps (0.5 m at first).
+  * **What's under a hole** on TEST LEVEL as on a created map: the void, as past a created map's edge (the
+    floor's plane is drawn and met only round the ground, "The look" below): black, or with a sky picked the
+    sky dome's lower half, one flat colour (sdm_e34's tan; the product owner's #674 choice for the edge).
+  * **What falls in** (src/bin/play_editor_edge.rs, the edge's rules, "The edge of a created map" below): a
+    character that walks, runs or is thrown into a hole past the 0.32 m a ledge holds it (the player stands
+    at the rim within it), a grenade, a loose pickup, a dropped gun or a body falls through it; a character
+    dies 20 m under the floor, or under where its fall began if that was lower (a hole in a pit's floor);
+    a body is taken out 100 m down, a grenade, pickup or gun at -500 m. On a ground with a hole, deep under
+    the ground is the void too (a floor looked for from more than `UNDER_GROUND`, 0.5 m, under the ground's
+    top; the demo's choice): the rim has no side (the product owner's hollow cut), so a grenade thrown
+    across a hole that goes under its far rim falls on (play.rs `floor_y`'s fallback, `void_below`), a body
+    dead 20 m down that drifted under the rim lays no blood on the ground beside the hole and falls on (a
+    ragdoll's, `void_under`), where the flat floor's height had put them back up on it, and a character
+    falling in a hole whose move takes it under the far rim falls on there and dies 20 m down as over the
+    hole (`void_under_rim`, `in_void`; held at the rim's side before, it died 30 or 44 m down). A thing only
+    a little into the ground comes up onto the ground's top there: on the flat floor as on any map (the test
+    map's tall pickup, dropped with its lowest point 0.7 m into the floor: with the void under the ground
+    wherever, a build of this ticket's sank it into the floor, "Verified" below), and in a lowered pit onto
+    the pit's floor, not up to the flat floor's height. A ground with no hole is as #674 made it ("The edge of
+    a created map" below: under the ground the flat floor's height, a ragdoll's the void on a created map).
+    The AI stops at a rim as at any drop (`ledge_ahead`, [nav/ledge-stop.md](nav/ledge-stop.md));
+    one standing where a hole is cut falls through it (`falls_through`). A place the squad is put at over a
+    hole (F5's, a formation's, the test map's respawn, an NPC from a map file, and where the squad stands as
+    a map file's ground comes: its start was made before the ground, `squad_off_holes`) is brought onto the
+    ground beside it (`onto_ground`: the middle of the nearest cell 1 m clear of every hole). The test map's
+    respawn of one dead deep under the ground round a hole (its fall took it under the rim) is brought up
+    onto the ground over where it died, 1 m clear of the hole (`out_of_void`, by where its feet were):
+    before, its floor looked for from there was the void's, and it came back 1000 m down and stayed there
+    (#692's test: Tex dead under the far rim at (-0.50, -14.76), and the driver of a hummer driven into a
+    hole). A hummer (#662)
+    driven into a hole goes down with all it carries, as off the edge ("The edge of a created map" below: its
+    origin in the void, `gone_over`, `down_with`, `place_thrown`, `in_void`); they die 20 m under the floor,
+    not 20 m under the seat each frame's ride puts them in (`death_line`), and one it lets go of on its feet
+    in the air (a Move To, the driver's body dead first) falls from where it got out (`let_go`).
+  * **The last hole filled**: when the ground loses its last hole (filled, undone, a ground with none in its
+    place) what's deep under it with nothing under it is taken out at once (`seal`, `buried`): a loose
+    pickup or gun, a grenade, a body, and a character still falling there (dead from its fall, its body
+    gone with it, and its guns in its hands: `take_out_buried`; its death makes no splash, `died_falling`).
+    With no hole left nothing would end its fall: the flat floor's height put a medkit that fell through
+    back up beside the filled hole, on its side, and the first fix's Hawk, killed under the ground, left his
+    two guns and the death's blood splats on the ground over where he had fallen in.
+  * **What's placed over a hole stays where it is** (the product owner's rule, 2026-12-11): a cut, a fill,
+    their undo and redo, and sculpting round a hole move, drop or reseat no placed thing: a piece of
+    scenery (an arch or an overhang across a hole stands), a breakable, a turret, a light, a placed gun, the
+    level's own objects stay where they were, in the air over the hole if that's where it leaves them
+    (`Ground::lifts` gives nothing a lift over a cell whose hole changed, nor over a hole). What moves by
+    itself falls in once the world runs, as anywhere with nothing under it: an NPC, a loose pickup (a
+    placed medkit, the test map's pickups), a dropped gun, a grenade. The world runs in edit mode too
+    unless it's frozen (F7, "The freeze" above), so with it running those fall as the hole is cut. As for any
+    sculpting, a piece lifted more than 5 cm over the ground (`AIR_MIN_HEIGHT`, "What stands on it" below)
+    is kept still when the ground under it is sculpted.
+  * **Fill** puts a cell back at its heights; a vertex it puts back on the ground that was on none (a
+    corner of cut cells only, whose height is a cut's leftover and the brushes didn't move) is given the
+    ground's round it (`fill_heights`: along x and z the line between the nearest vertices still on the
+    ground either side, blended by how near each is, then evened 8 times, `FILL_PASSES`): exact on a plane,
+    so a hole filled in a slope comes back as the slope (`fill_puts_the_slope_back`), and close on a curved
+    hill (the check below: the filled patch the hill as it was to a pixel's shift of its checker).
+  * **Pools**: a pool needs a bottom. Cut leaves a cell under a pool alone and says how many it kept ("Cut:
+    nothing taken out, 16 cells under a pool kept (a pool needs a bottom)"); a pool isn't poured over a hole,
+    nor made wider, longer or round over one ("A pool needs a bottom: 2 cells under it are cut out (Fill them
+    first)", the change not made; `editor_pools::bottomless`, `Pool::over_cell`); a map file's pool over a
+    hole is left out (and kept, "Kept" below).
+  * **Not done**: a thing placed with the pointer over a hole goes where a click on nothing puts it (the
+    ground under the camera), and one a hook puts at x, z over a hole onto the void's floor (1000 m down),
+    as past a created map's edge; the selection's Drop (End) over a hole seats a thing at the floor's height
+    (`terrain_y`'s fallback). The ground changed under what falls through a hole (#692's review, left for a
+    follow-up): the last hole filled or undone while a hummer falls in it leaves the driver's hidden body and
+    the riders held under the ground (the seal takes out no rider, `take_out_buried`, and the ride goes on);
+    the whole ground taken away (Remove ground) while something falls through a hole leaves it under the
+    flat floor with no void under it (`buried` asks for the ground). Caves and tunnels (#652) and overhangs
+    of the ground itself are another ticket's.
+* **The ground** (`Shape`: bf_viewer's arena.rs `GroundGrid`, its corner, spacing and cells, its heights, and
+  its holes, #692: a flag a cell, `cells^2`, cell (i, j) at `j cells + i`):
   a square grid of heights centred on the map's middle, flat at the floor's height to start. The first stroke
   makes it (64 m at 0.5 m, 128 cells a side, unless Size and Spacing chose another), New ground makes another
   of the chosen size and spacing in place of the last, Remove ground takes it away. At most 256 cells a side
@@ -1266,9 +1359,11 @@ the game's.
   and faces as they meet a level's terrain. A grenade bounces off its side: it looked for its floor under its
   own height, which a slope steeper than its flight rises over within one step, and flew on inside the hill;
   a step from over the terrain to under it is now met where it crosses (play_grenade.rs `into_terrain`,
-  [grenades/throwing-and-placing.md](grenades/throwing-and-placing.md)).
+  [grenades/throwing-and-placing.md](grenades/throwing-and-placing.md)). A cell cut out (#692) has none of
+  this: `Arena::cut_ground` takes its two triangles out of the arena's index of what's met (`set_ground` too,
+  for a ground made or loaded with holes), and a Cut or Fill frame changes only its cells' entries.
 * **Undo** (the selection's history, #187: `Step::Ground`): a stroke is one step when it ends (the heights it
-  changed, before and after), and so is a ground made, made anew or removed; Ctrl+Z and Ctrl+Y (with the ground
+  changed, before and after; a Cut or Fill stroke's cells, #692), and so is a ground made, made anew or removed; Ctrl+Z and Ctrl+Y (with the ground
   tool open, the selection, or none), the buttons and the hooks undo and redo them among the selection's
   steps, in its one history of 100. An undo or redo asked for during a stroke waits for its end. "Undid the
   sculpting (undo 5 / redo 1)".
@@ -1281,7 +1376,10 @@ the game's.
   under its origin, where the selection's Drop (End) seats it: a big piece across a slope that changes
   unevenly under it sinks into the side that rose more and floats over the side that rose less (sdm_e34's
   14 m silo at the edge of a 3 m hill's top, "Verified": its far side about 2 m over the hill's side, where a
-  character run at it is held at its edge). Seating a piece by the lowest ground under it isn't done.
+  character run at it is held at its edge). Seating a piece by the lowest ground under it isn't done. What's
+  put more than 5 cm over the ground (`AIR_MIN_HEIGHT`, play_testtools.rs: the listing's `air`) hangs, and the
+  ground sculpted under it keeps it still. Nothing over a hole is moved, whatever the brush (#692, the product
+  owner's rule: "Cut and Fill" above; `Ground::lifts` gives it none).
 * **The look** (`draw_ground`): in the flat floor's checkered material, its texture laid on as the floor's
   (seen from above, the same 2 m squares, the pattern running on across the seam), lit by the floor's lights
   through its normals (from the heights either side of each vertex) and in their shadows; the floor's plane
@@ -1289,11 +1387,14 @@ the game's.
   mesh back when there's no ground), not at all round a ground on a map made with CREATE LEVEL (#674, below),
   and the pillars it covers are hidden. In pieces 32 cells a side (`CHUNK`),
   so a stroke makes again only the pieces it changed. Its paint is drawn over it ("Painting the ground", below), the
-  layers following the heights a stroke changes.
-* **Its data**: `Shape` (its grid, heights and layers of paint) is plain data, the map's (it goes with a level
+  layers following the heights a stroke changes. A cell cut out (#692) has no triangle in its piece nor in its
+  paint's (`chunk_indices`, play_editor_paint.rs `paint_of`), so through a hole there's what's under the
+  ground: nothing ("Cut and Fill" above).
+* **Its data**: `Shape` (its grid, heights, layers of paint and holes) is plain data, the map's (it goes with a level
   switch); the brush, what the list's pick does and the next ground's size and spacing are the session's. A map
   file saves and loads it (#188, "Saving and loading a map", below), held as it loads to what the editor makes
-  (`check`): 1 to 256 cells a side, on the floor, `(cells + 1)^2` heights in the editor's range; a grid of no cells
+  (`check`): 1 to 256 cells a side, on the floor, `(cells + 1)^2` heights in the editor's range, a hole's flag a
+  cell (#692); a grid of no cells
   has no surface (`GroundGrid::height_at` and `Arena::reshape_ground` pass one by: they panicked on one, #194's
   review), and the brush and the drawing don't take one.
 * **Its schedule**: `GroundUpdate`, after the selection's `SelectUpdate` and before `PostUpdate` (outside
@@ -1326,7 +1427,9 @@ A map made with CREATE LEVEL ends at its ground's edge: past it there's nothing,
 (`src/bin/play_editor_edge.rs`). The product owner's choice in #674: a drop at the edge, not an invisible wall
 or a dark floor round it. Demo tooling: the game has no editor, and its levels have no edge of their own (their
 terrain runs on behind the mountains, [maps/holes.md](maps/holes.md)), so the rules and the depths are the
-demo's, each invented value marked a guess.
+demo's, each invented value marked a guess. The same rules hold in a hole the ground tool's Cut brush takes out
+of the ground, on any map with the editor's ground (#692, "Cut and Fill" above): `Arena::over_void` is past the
+edge or over a hole, `Arena::has_void` a map with either.
 
 * **Where**: the flat test map with a bare floor (#309, play.rs `bare_floor`: CREATE LEVEL, a map file saved
   from one, a level switch onto one) and a ground. Its arena ends at the ground (bf_viewer's arena.rs
@@ -1395,7 +1498,8 @@ demo's, each invented value marked a guess.
   void's (`void_under`, play_ragdoll.rs `floor_under`; its own fallback was the floor it died over), so one
   killed on the ground and thrown over the edge makes no thud in the air.
 * **The hummer** (#662, the object tool's "Vehicles" above, which puts one on a created map): driven off the edge it
-  falls, and **its riders with it**. Gone over the edge (`gone_over`: its origin past it) it takes everyone in it
+  falls, and **its riders with it**; into a hole in the ground too (#692). Gone over the edge (`gone_over`: its origin
+  in the void, past the edge or over a hole, `in_void`) it takes everyone in it
   down (`down_with`): the riders in their seats, who die there `DEATH_DEPTH` under the floor as anyone gone over the
   edge (play_vehicle_riders.rs `seat`, `fell_to_death`), and the driver's hidden body, put beside it in the air
   each frame (play_vehicles.rs `ride_along`), which the ground loop kills there, ending the ride (`End::Dead`): the
@@ -1404,7 +1508,18 @@ demo's, each invented value marked a guess.
   at the hummer's speed at its seat. A rider the hummer throws out as it noses over or rolls (#668: 80 degrees or
   more) lies limp falling with its place at its body, doesn't get up on the void's floor (play_ragdoll.rs
   `floor_at_root` is `VOID_FLOOR` there: the product owner's note on #674), and dies `DEATH_DEPTH` under the floor
-  (`place_thrown`). Before, the driver's body stayed on the last ground the hummer was over and every rider was set
+  (`place_thrown`). Those it carries die at the floor's line whatever their `fall_from` (#692's death line under
+  where a fall began, `death_line`): a seat's and the ride's teleport each frame (`testtools::teleport`, a standing
+  start) set it at the seat, so the line went down with the hummer and they died 520 m down as the ride ended
+  (#692's review). One it lets go of in the void, a rider put out in the air (thrown, or on its feet: a Move To
+  while it falls, the driver's body dead first, the ride's end) or the driver's body left where it was parked or
+  set down at the end (a controlled rider comes out where that body is), keeps that line, and one on its feet is
+  set falling where it got out, from rest (`let_go`: JUMP_FALL over the void's floor, as off a ledge). Before
+  #692's review the teleport left it standing there: over the void the ground loop's walk-off began its fall
+  where it stood (it died 20 m under that); one the AI steers deep under the ground beside a hole (its spot
+  0.7 m past the side of a hummer in a narrow hole) was held there by the AI's hold (no floor under it) and
+  lived on under the ground, and one past the edge was put back on the ground (`put_on_ground`) and lived
+  (main's #662 too: a Move To mid-fall). Before, the driver's body stayed on the last ground the hummer was over and every rider was set
   down there: the ride went on until the hummer left the world 500 m down (play_driving.rs `OUT_OF_WORLD`, #555,
   `End::Gone`), and they all got out at the edge alive. The empty hummer still falls on to -500 m, where it's driven
   no more. A level's hummers are as they were: no level ends at its ground.
@@ -1437,7 +1552,8 @@ the list, the brush and the limits are the demo's.
   list that has terrain, a heading each ("e34  Ripe for Plunder"), its terrain's textures under it: its ground
   first, then its layers in their order, each by its colour texture's name (h_fc7b2b42), the layer it is
   there ("ground", "layer 3") and its picture, the texture itself (its 128-texel level in the grid, made
-  small for the list; `Thumb::Made`). 139 textures from 50 levels, 145 rows with the brushes and Erase. The
+  small for the list; `Thumb::Made`). 139 textures from 50 levels, 145 rows with the brushes and Erase (147
+  since #692's Cut and Fill, which put the rows after the brushes two further down). The
   search finds a texture by its name, its material's hash or its level. The pick is what the left button
   does: a brush sculpts, Erase erases, a texture paints ("Paint: e34 h_1b752b97 (layer 3, a repeat every
   15.4 m)"). The notes: "Paint e34 h_1b752b97: radius 4.0 m, falloff 50%, 1.00 a second", the ground with
@@ -1462,7 +1578,9 @@ the list, the brush and the limits are the demo's.
   vertex within the radius, the ground's edge included, takes more of the texture at the brush's weight (the
   strength a second at the full weight, up to all of it) and loses as much of each texture painted after it,
   so what's painted shows over what was; those before it keep theirs. Erase takes as much off every texture,
-  back to the floor's checker.
+  back to the floor's checker. A hole's vertices (#692: a corner of cut cells only) aren't painted or erased,
+  and a cell cut out shows no paint, so a stroke across a hole paints up to its rim; Fill puts its cells back
+  with the paint their corners had.
 * **The layers** (`Layer`): each texture painted is a layer of the ground, a weight at each vertex (0 to 1), in
   the order first painted, as a level's terrain is its ground and its layers in their file's order, each
   blended over the ones before by its mask. A stroke with a new texture adds a layer on top; one a stroke
@@ -1553,7 +1671,11 @@ are the demo's.
   across its rim stay at the surface's height. With no ground yet one is made first (a step of its own). A pool
   stays a spacing in from the ground's edge; it's 0.5 m a side at least (`MIN_SIDE`) and 192 m at most; 32 pools
   at most (`MAX_POOLS`: each is a volume in the arena and a mesh a pass). A click (a drag under 0.5 m) picks
-  the pool whose surface is under the pointer (the last drawn, on top), or none.
+  the pool whose surface is under the pointer (the last drawn, on top), or none. **A pool needs a bottom**
+  (#692, the demo's rule): none is poured over a cell the Cut brush took out, nor made wider, longer or round
+  over one ("A pool needs a bottom: a cell under it is cut out (Fill it first)": play_editor_pools.rs
+  `bottomless`, a cell under it where the pool's outline takes in the cell's point nearest its middle,
+  `Pool::over_cell`), and Cut leaves the cells under a pool alone ("Cut and Fill" above).
 * **The picked pool** (its outline drawn in the selection's yellow over its surface, its corners' drop to its
   bed): thirteen buttons, Undo and Redo; Surface - / + (0.25 m a step, over the bed it has: its depth goes with
   it); Depth - / + (0.25 m a step, 0.25-25 m: its bed under the surface it has; with none picked, the next dug
@@ -2119,7 +2241,7 @@ folder.
   - the level's own objects the selection moved, turned or deleted (#187, play_editor_select.rs `LevelEdits`):
     each by its place in the level's objects, with its type and name to check it by, and its pose now or
     deleted;
-  - the ground, its paint and its pools (#194, #195, #186; the flat test map's);
+  - the ground, its paint, its holes and its pools (#194, #195, #692, #186; the flat test map's);
   - the sky and the music picked on the map (the sky and music tools, play_testworld.rs `World::picked`), in
     the words of the hooks that pick them (`BF_TEST_SKY`: `none`, `map`, a level; `BF_TEST_MUSIC`: `off`,
     `map`, a level, `bank:<name>`, `track:<level>:<n>`); with none picked, nothing: the map's own;
@@ -2185,8 +2307,10 @@ folder.
   from 0 nearer than its end, an end up to 2000 m; #699) is left out; a
   ground the editor couldn't have made (play_editor_ground.rs `check`: 1 to 256 cells a side, a spacing of the
   Spacing button's 0.25, 0.5, 1 or 2 m, on the floor, `(cells + 1)^2` heights in the editor's range, at most 8
-  layers, no texture twice, weights 0 to 1) or a pool it couldn't (play_editor_pools.rs `check`, each pool
-  named by its own place in the list) is left out; a paint layer or pool whose zone isn't a level of the list
+  layers, no texture twice, weights 0 to 1; #692: its hole runs on its grid, "its hole run 2 (2, 0, 3) isn't on
+  its grid of 4 cells a side") or a pool it couldn't (play_editor_pools.rs `check`, each pool
+  named by its own place in the list; #692: one over a hole, "pool 2: A pool needs a bottom: a cell under it is
+  cut out (Fill it first) (left out)") is left out; a paint layer or pool whose zone isn't a level of the list
   is left out; a paint layer whose texture the list hasn't (a stale key) is kept and not drawn
   (`Painter::unknown`); a pool whose liquid the list hasn't is taken off (`Ground::drop_pools`: the arena's
   pools would wait for it); a file made on a level has no ground or pools to load (they're the flat test
@@ -2292,7 +2416,7 @@ loaded and saved again is the same file to the byte, but for its name.
 | `placed` | the placed things: `id` (the thing's number, from 1), `kind`, what it is (below), then `at` (an object's lowest point, a piece's origin, an NPC's feet), `yaw` and `air` (put in the air: it falls, or hangs where it was put) |
 | `lights` | the lights (#189, "Lights" above): `id` (numbered as the placed things are: a number is one thing's or one light's; a light whose number another entry has is numbered after the file's highest), `colour` (red, green, blue, 0 to 1 each), `intensity` (0.1 to 2; none: 1), `range` (m, 2 to 80), then `at` (its middle), `yaw` and `air` (none: true). One the light tool couldn't have made is skipped and kept, as are those past the first 128 |
 | `level_objects` | the level's objects changed: `index` (its place in the level's objects, `BF_EDITOR_EDIT`'s `level:<i>`), `type` and `name` (it's loaded only if the level's object there is of that type and name), then `at` and `rotation` (x, y, z, w: its root's pose), or `deleted: true` |
-| `ground` | the editor's ground (none: none): `origin` (x, z: its least corner), `spacing` (m), `cells` (a side), `heights` (`cells + 1` rows of `cells + 1`, the world's heights, each row along x, the rows along z), `paint` (its layers in the order they're drawn: `level` and `material`, the texture's, and `weights`, rows as the heights', 0 to 1) |
+| `ground` | the editor's ground (none: none): `origin` (x, z: its least corner), `spacing` (m), `cells` (a side), `heights` (`cells + 1` rows of `cells + 1`, the world's heights, each row along x, the rows along z), `paint` (its layers in the order they're drawn: `level` and `material`, the texture's, and `weights`, rows as the heights', 0 to 1), then, only with any, `holes` (#692, the cells the Cut brush took out: runs along x, `[i, j, n]` for n cells from cell (i, j), cell (0, 0) the one at `origin`; `"holes": [[29, 4, 6], [27, 5, 10]]`). None: no holes, as a file from before #692 has it, so a ground with none is written as before and an older file loads unchanged. An older demo passes the member over (a member of an entry it reads isn't kept, as #629's `gun` before it): it loads the ground whole, its holes the ground at the heights they were cut at, and its save has none. A run off the grid, or not three whole numbers, leaves the ground out (kept, "Kept" above) |
 | `pools` | the ground's pools: `level` and `liquid` (the liquid type's level and name), `lo` and `hi` (x, z: its box's corners), `round` (the ellipse in the box), `surface` (its height, the world's) and `depth` (m, to its bed) |
 
 A placed thing is one of:
@@ -2340,9 +2464,9 @@ map began.
 | `BF_EDITOR_THUMBS=<s>,<folder>[,<category>]` | the open tool's rows as the search leaves them (only the categories whose name has `<category>` in it, any case), once its list is in, rendered into the folder (#521): `<nnnn>_<label>.png` each, 128 px, and `index.txt` naming what each shows ("0000_h_0513f18c.png  scenery sdm_e40 h_0513f18c", "0082_Vengar_aura__unused_effect_vengar_.png  icon Aura"). A line when the last is written: how long it took, how many were rendered, came from the disk cache, were icons or couldn't be made or had nothing to draw (`missing`: the cross's picture in their place), the cache's size (its PNGs) and the frames' thumbnail work on the main thread (the worst, and how many went over 4 ms and over 8; #522). Edit mode's: in play it waits |
 | `BF_EDITOR_EDIT=<s>,<edit>[,<values>][;...]` | the selection's edits (#187), each as its key or button does: `select,<what>` (`placed:<n>`, `npc:<n>`, `level:<i>` (its place in the level's objects), a level object's name (`fv_hummer_0`, or as its hash `h_xxxxxxxx`; with none of that name, the first object of that type), `pointer` (what's under the pointer, as a click) or `none`), `move,<dx>,<dz>[,<dy>]` (m, the world's axes), `moveto,<x>,<z>[,<height above the ground>]`, `nudge,<left\|right\|away\|back\|up\|down>[,fast]`, `drop` (End), `turn,<deg>` (counter-clockwise from above), `turnto,<deg>`, `copy`, `paste[,<x>,<z>]` (else at the pointer), `duplicate`, `delete`, `undo[,<n>]`, `redo[,<n>]`, `snap,<grid m\|off\|next>[,<angle deg\|off\|next>]`, `look`, `weapon,<weapon\|own>` (the NPC selected given that gun, a label in any case or a hash as `BF_TEST_WEAPON` names one, or its type's own again; a step of the history, #629) and `weapons[,off]` (its gun list opens, or closes) |
 | `BF_EDITOR_DRAG=<s>,<x0>,<y0>,<x1>,<y1>[,<secs>[,shift]][;...]` | the left button pressed at (x0, y0) (0..1 across and down the window, as `BF_TEST_POINTER`), the pointer taken to (x1, y1) over `secs` s (0.5 by default, eased) and let go; `shift`: Shift held, up and down. With nothing under the press it lets go of the selection, as a click on nothing does, and says so ("BF_EDITOR_DRAG: nothing under the pointer at its start"). With the Ground tool open (#186) it's the ground tool's button and pointer instead (play_editor_ground.rs `ground_tool`): a stroke along it, a pool of the picked liquid dragged out from its start to its end (its outline drawn as it goes), or with no move and `0` s a click (a pool picked, or "No pool there") |
-| `BF_EDITOR_GROUND=<s>,<word>[,<values>][;...]` | the ground tool's edits (#194, edit mode on the flat test map; "The ground", above), each as its button or the mouse does it: `new[,<size m>[,<spacing m>]]`, `remove`, `brush,<raise\|lower\|smooth\|flatten\|set>`, `radius,<m\|+\|->`, `strength,<m/s\|+\|->`, `falloff,<0..1\|next>`, `height,<m over the floor\|+\|->`, `size,<m\|next>`, `spacing,<m\|next>`, `stroke,<x0>,<z0>,<x1>,<z1>[,<secs>]` (the brush held and taken from (x0, z0) to (x1, z1) over `secs` s, 1 by default), `hold[,<x>,<z>][,<secs>]` (held there, or at the pointer), `undo[,<n>]`, `redo[,<n>]`; and the paint's (#195, "Painting the ground" above): `paint,<texture>` (a texture row picked, once the list is in: `<level>:<n>`, the level's n-th from 0, its ground 0; `<level>:h_<texture or material>`; `h_<...>` alone, the first level's with it) and `erase` (Erase picked); and the pools' (#186, "Pools" above): `liquid,<liquid>` (a liquid row picked, once the list is in: `<n>`, the list's n-th from 0; `h_<type>`; a kind's words, `lava`, `ocean water`, the first of that kind; `<level>:<kind>`, the first of that kind the level places, `sdm_e13:lava`), `pour,<x0>,<z0>,<x1>,<z1>` (a pool of the picked liquid marked out from (x0, z0) to (x1, z1), as a drag does), `pick,<x>,<z>` (the pool there picked, as a click; none there: none), `surface,<m over the floor\|+\|->`, `depth,<m\|+\|->`, `width,<m\|+\|->`, `length,<m\|+\|->` (the picked pool's; `depth` with none picked the next one's), `round[,<0\|1>]` (the picked pool's shape, or the next one's; flipped with no value), `dig` (Dig its basin) and `drain` (Remove pool). `strength` sets the strength of what's picked (sculpting's m/s, painting's share a second), and `stroke` and `hold` sculpt or paint as it says. A stroke, a pour, a dig, an undo or a redo waits for the stroke under way to end. Without the tool open they still act |
-| `BF_GROUND_LOG=1` | the ground's work: each frame of a stroke, the brush and the vertices it moved ("Raise at [0.00, -1.05, 0.00]: 9025 vertices from (81, 81) to (175, 175)") and what the arena and the drawing took ("arena 0.15 ms, 16 pieces drawn again, 0.38 ms in all"), a ground made anew ("64 pieces, 89.6 ms"), and each thing `reseat` kept on it ("placed thing 1 kept on the ground: +0.266 m") or couldn't; the paint's frames (#195: "paint layer 2 at [0.00, -1.05, 0.00]: 36481 vertices from (33, 33) to (223, 223)") and what its drawing made and took ("paint changed: 216 pieces drawn again (288 drawn), 3.20 ms", "paint made anew: ..."); the pools' arena and drawing (#186: "pools: 8 (in the arena): arena 2.51 ms, 7 surfaces, 2.54 ms in all", "pools: 8 (drawn): ...") |
-| `BF_EDGE_LOG=1` | the edge of a created map's work (#674, "The edge of a created map" above): a place past it brought onto the ground ("edge: (0.00, -20.00) is past the edge: brought onto the ground at [0.00, -1.05, -7.00]"), one the AI steers put back on it ("t 0.53: edge: hawk stood past the edge at (20.00, -0.00), -1.05 m, with nothing under it: put on the ground at [7.00, -1.05, -0.00]"), a death under it ("t 3.73: edge: tex fell past the edge to [-0.55, -22.21, -16.76], 20 m under the floor: dead"), a body taken out ("t 8.00: edge: tex's body fell past the edge to [-1.03, -101.60, -24.79], 100 m under the floor: taken out"; its clock the latest of the squad's, a dead one's own stopping at its death), a grenade ("t 12.53: edge: Frag fell out of the world at [-0.31, -503.08, -286.99]: taken out") and a loose pickup or gun ("t 13.80: edge: loose body 447v1 fell out of the world at [-0.23, -500.71, -17.11]: taken out") |
+| `BF_EDITOR_GROUND=<s>,<word>[,<values>][;...]` | the ground tool's edits (#194, edit mode on the flat test map; "The ground", above), each as its button or the mouse does it: `new[,<size m>[,<spacing m>]]`, `remove`, `brush,<raise\|lower\|smooth\|flatten\|set\|cut\|fill>` (`cut` and `fill`: #692, "Cut and Fill" above; `stroke` and `hold` cut or fill with them), `radius,<m\|+\|->`, `strength,<m/s\|+\|->`, `falloff,<0..1\|next>`, `height,<m over the floor\|+\|->`, `size,<m\|next>`, `spacing,<m\|next>`, `stroke,<x0>,<z0>,<x1>,<z1>[,<secs>]` (the brush held and taken from (x0, z0) to (x1, z1) over `secs` s, 1 by default), `hold[,<x>,<z>][,<secs>]` (held there, or at the pointer), `undo[,<n>]`, `redo[,<n>]`; and the paint's (#195, "Painting the ground" above): `paint,<texture>` (a texture row picked, once the list is in: `<level>:<n>`, the level's n-th from 0, its ground 0; `<level>:h_<texture or material>`; `h_<...>` alone, the first level's with it) and `erase` (Erase picked); and the pools' (#186, "Pools" above): `liquid,<liquid>` (a liquid row picked, once the list is in: `<n>`, the list's n-th from 0; `h_<type>`; a kind's words, `lava`, `ocean water`, the first of that kind; `<level>:<kind>`, the first of that kind the level places, `sdm_e13:lava`), `pour,<x0>,<z0>,<x1>,<z1>` (a pool of the picked liquid marked out from (x0, z0) to (x1, z1), as a drag does), `pick,<x>,<z>` (the pool there picked, as a click; none there: none), `surface,<m over the floor\|+\|->`, `depth,<m\|+\|->`, `width,<m\|+\|->`, `length,<m\|+\|->` (the picked pool's; `depth` with none picked the next one's), `round[,<0\|1>]` (the picked pool's shape, or the next one's; flipped with no value), `dig` (Dig its basin) and `drain` (Remove pool). `strength` sets the strength of what's picked (sculpting's m/s, painting's share a second), and `stroke` and `hold` sculpt or paint as it says. A stroke, a pour, a dig, an undo or a redo waits for the stroke under way to end. Without the tool open they still act |
+| `BF_GROUND_LOG=1` | the ground's work: each frame of a stroke, the brush and the vertices it moved ("Raise at [0.00, -1.05, 0.00]: 9025 vertices from (81, 81) to (175, 175)"; #692's the cells it cut out or put back, "Cut at [8.00, -1.05, 6.00]: 208 cells from (40, 36) to (55, 51)") and what the arena and the drawing took ("arena 0.15 ms, 16 pieces drawn again, 0.38 ms in all"; with holes changed, "the holes of cells (40, 36) to (55, 51)" before it), a ground made anew ("64 pieces, 89.6 ms"), and each thing `reseat` kept on it ("placed thing 1 kept on the ground: +0.266 m") or couldn't; the paint's frames (#195: "paint layer 2 at [0.00, -1.05, 0.00]: 36481 vertices from (33, 33) to (223, 223)") and what its drawing made and took ("paint changed: 216 pieces drawn again (288 drawn), 3.20 ms", "paint made anew: ..."); the pools' arena and drawing (#186: "pools: 8 (in the arena): arena 2.51 ms, 7 surfaces, 2.54 ms in all", "pools: 8 (drawn): ...") |
+| `BF_EDGE_LOG=1` | the edge of a created map's work (#674, "The edge of a created map" above), and a hole's (#692: "over a hole", "fell through a hole"; "Cut and Fill" above): a place past it brought onto the ground ("edge: (0.00, -20.00) is past the edge: brought onto the ground at [0.00, -1.05, -7.00]"; "edge: (-0.56, -12.76) is over a hole: brought onto the ground at [-0.75, -1.05, -15.25]"; a respawn from deep under the ground round a hole, by where its feet were: "edge: [-0.50, -22.21, -14.76] is under the ground round a hole: brought onto the ground at [-0.75, -1.05, -15.25]"), one the AI steers put back on it ("t 0.53: edge: hawk stood past the edge at (20.00, -0.00), -1.05 m, with nothing under it: put on the ground at [7.00, -1.05, -0.00]"), a death under it ("t 3.73: edge: tex fell past the edge to [-0.55, -22.21, -16.76], 20 m under the floor: dead"), a body taken out ("t 8.00: edge: tex's body fell past the edge to [-1.03, -101.60, -24.79], 100 m under the floor: taken out"; its clock the latest of the squad's, a dead one's own stopping at its death), a grenade ("t 12.53: edge: Frag fell out of the world at [-0.31, -503.08, -286.99]: taken out") and a loose pickup or gun ("t 13.80: edge: loose body 447v1 fell out of the world at [-0.23, -500.71, -17.11]: taken out"); and a hole's own (#692): a squad member over one as a map file's ground comes ("t 0.00: edge: tex stood over a hole as the map file's ground came: put on the ground at [2.25, -1.05, -0.25]"), the ground's last hole gone ("t 3.20: edge: the ground's last hole is gone: what fell through is taken out") and what it took out ("t 2.73: edge: hawk was down at [6.49, -11.29, 6.00] under the ground as its last hole went: taken out", "edge: loose body 124v3 was under the ground at [8.00, -12.50, 8.50] as its last hole went: taken out", a grenade's "Frag was under the ground as its last hole went at [..]: taken out") |
 | `BF_EDITOR_LIGHT=<s>,<word>[,<values>][;...]` | the light tool's edits (#189, "Lights" above), each as its row, its button or a click does it: `row,<n>` (its list's n-th row from 0, as the browser shows it unsearched: the palette's 25, then the level's lamps), `colour,<r>,<g>,<b>` (the next light's, 0 to 1 each), `intensity,<x>` (0.1 to 2), `range,<m>` (2 to 80), `height,<m>` (over the ground, 0 to 20), `place[,<x>,<z>[,<height>]]` (a light placed: at the pointer as a click, or over the floor under x, z, the tool's height or that many m up) and `lamps,<x>,<z>,<radius>` (a light placed where each of the level's lit lamps within `radius` m of x, z across is, with its colour and range at intensity 1: with `BF_NO_LAMPS=1`, which puts the level's own out, a placed light against a level light of the same values). In edit mode and in play, the tool open or not |
 | `BF_EDITOR_LIGHTING=<s>,<word>[,<values>][;...]` | the map's lighting (#704, "Map lighting" above), each as its row or its button does it: `open` (its page, the sky tool's: edit mode's; in play a line says so), `row,<n>` (its list's n-th row from 0: 0 the map's own, 1 Night, 2 Day, then the levels), `own`, `night`, `day`, `level,<zone or title>` (a level's lighting, as its row: `level,sdm_e34`, `level,bulgar`), `sun,<b>`, `fill,<b>`, `ambient,<b>` (a brightness, 0 to 1), `colour,<r>,<g>,<b>` (the sun's colour, as a hue: its brightness stays), `turn,<deg>` (where the sun is round the map, from +z toward +x) and `height,<deg>` (how high, -85 to 85). In edit mode and in play, the page open or not; `BF_TOOLS_LOG` prints each edit and what it lit ("t 0.20: map lighting: edit Night", "map lighting: now Night: 2 light buffers, 4 terrain layers", "now this map's own, edited: ...", "map lighting: the characters' shadow now cast by the sun (slot 0)") |
 | `BF_EDITOR_FOG=<s>,<word>[,<values>][;...]` | the map's fog (#699, "The fog" above), each as the fog view's row or button does it: `on`, `off`, `toggle`; `own` (the map's own again); `as,<level>` (that level's whole fog from its data: its zone, or a word of its title); `colour,<r>,<g>,<b>` (0 to 1 each, or 0 to 255 when one is over 1, as a level's `<color>`); `palette,<n\|name>` (a colour preset: its place from 0, the quick picks first (0 Grey, 1 Dark), then 2 Grey-blue, then the nine of the levels' groups; or its name, any case, else the first with the word in its name: `palette,grey` is Grey, `palette,dark` Dark); `sky` (the colour of the chosen sky's level's fog); `red\|green\|blue,<+\|->`; `start\|end,<m\|+\|->` (a value is taken as it is, 0 to 2000 m, the other moved to the next step past it if it must be; `+` and `-` the buttons' steps); `view[,off]` (edit mode: the Sky tool opened on the fog view, or turned back to the skies). In edit mode and in play, the view open or not |
@@ -3954,6 +4078,156 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     the floor, 20.6 m from the one taken, is the near case, and 72.8 m off the far case;
     `a_dead_leader_is_measured_from_its_place`: one dead 33.4 m up, 40 m from the one taken, the near case,
     and 60 m off the far case, its follower sent to its place). `cargo build --bins`: no errors or warnings.
+* **Cut and Fill** (#692, "Cut and Fill" above; `BF_MUTE=1 BF_BACKGROUND=1`, `BF_MAPS_DIR` a scratch folder,
+  the slot-1 build against its base, main's b3da792, and the last regression round against main's 17a42f6,
+  frames looked at). The map: TEST LEVEL's 32 m ground with a hole cut at (0, -9), radius 5, no falloff
+  (`--edit BF_MAP=flat BF_GROUND_LOG=1 BF_TEST_HELP=0 BF_TEST_FREECAM=0.3,0,24,12,0,-55
+  BF_EDITOR_GROUND="0.5,new,32;0.6,brush,cut;0.6,falloff,0;0.6,radius,5;0.7,hold,0,-9,0.2"
+  BF_EDITOR_SAVE=1.6,holeflat`, 130 frames: "Cut at [0.00, -1.05, -9.00]: 316 cells from (22, 4) to (41, 23)",
+  "Cut: 3 frames, 316 cells taken out (undo 2 / redo 0)"), and the same file with `"bare": true` (a created
+  map with the hole), each started with `BF_TEST_MAP_FILE`.
+  * From above: the hole black, its rim stepped by the half-metre cells and clean; the rack's floating guns
+    over it stay, the grid's pickups over it fall in as it's cut (the world runs in edit mode); "pointer: no
+    ground" over it. With a sky (`BF_TEST_SKY=0.3,sdm_e34`, from above and at eye level with `--test
+    BF_TEST_GOTO=0,2,0,2`, 50 frames each) the hole is the sky dome's tan.
+  * Running in (`--test BF_TEST_GOTO=0,4,0,-30 BF_EDGE_LOG=1`, 240 frames): Tex runs off the near rim, the
+    follow camera going down with him: "t 3.73: edge: tex fell through a hole to [-0.56, -22.21, -12.76], 20 m
+    under the floor: dead"; respawned beside it ("(-0.56, -12.76) is over a hole: brought onto the ground at
+    [-0.75, -1.05, -15.25]"); the ten grid pickups over the hole taken out at -504 m at 10.20 s, his two dropped
+    guns at -500 m at 13.87 s. On the created map (130 frames) the same fall, the respawn at [-2.25, -1.05,
+    -14.75], and the hook runs him on off the far edge ("t 9.60: edge: tex fell past the edge").
+  * The ledge's grace at the rim (the created map, the near rim at z -4; `BF_TEST_GOTO=0,0,0,-4.25` and
+    `0,0,0,-4.45`, 75 frames): sent 0.25 m past the rim Tex stands at it; sent 0.45 m past it he walks off
+    and falls through ("t 3.27: edge: tex fell through a hole to [0.61, -22.21, -11.11]").
+  * A grenade (`BF_TEST_GOTO=0,13,0,13 BF_TEST_THROW=1.0 BF_GRENADE_LOG=1`, 200 frames): the Frag thrown 17 m
+    from the near rim at 25.6 m/s crosses the hole, goes under the far rim and falls on, with no blast: "t
+    12.53: edge: Frag fell out of the world at [-0.31, -503.08, -249.99]: taken out". The first build put it
+    back up on the ground there (the flat floor's GROUND under the rim: "Frag down 1.00 s after leaving the
+    hand, 28.3 m from the thrower", its blast at z -20.29), and laid Tex's blood on the ground beside the hole
+    (the run in's frames 115-125, at his respawn): hence `void_below`. The second, with the void under the
+    ground wherever on a map with a hole, sank the test map's tall pickup (474v1, at rest at [3.50, -0.05,
+    -14.82] at 0.27 s on main) into the floor, its top at the floor's and never at rest (the run in's frames
+    0-45 differed in its box alone): hence `UNDER_GROUND`. The final build rests it as main does; its run
+    in is the first build's but for frames 115-125 (no blood) and the second's but for frames 0-45.
+  * The product owner's rule (`--edit BF_MAP=flat BF_GROUND_LOG=1 BF_EDGE_LOG=1 BF_TEST_FREECAM=0.2,8,8,19,0,-32`,
+    100 frames): at 0.5 s a 32 m ground, a rock 3.5 m high (`BF_TEST_SCENERY_PLACE=0.5,sdm_e34:27,8.5,6,0`), a
+    supply crate, a Human turret (e05), a medkit, an LZR-10, a light 2 m up and Hawk (a dummy), then a hole cut
+    under them at 3.3 s ("Cut at [8.00, -1.05, 6.00]: 208 cells from (40, 36) to (55, 51)"): the rock, the crate,
+    the turret, the light and the placed gun stay exactly where they were, the rock standing over the hole
+    (frames 45-99, zoomed); Hawk falls through ("t 4.40: edge: hawk fell through a hole to [6.48, -22.21, 6.00],
+    20 m under the floor: dead") and so does the medkit; no "kept on the ground" line.
+  * The AI (`--test`, the hole map, `BF_TEST_GOTO=0,4,0,-30
+    BF_TEST_NPC="0.3,hawk,friend,dummy+follow,-3,8;0.3,shrike hound,enemy,fight,3,10" BF_EDITOR_INVINCIBLE=0,on
+    BF_AI_STOP_LOG=1 BF_VIEW_AT=10,3,2,55,-18`, 150 frames): Tex runs in; Hawk following him and the Shrike
+    Hound chasing him stop at the near rim ("hawk AI stop (a drop ahead)" 104 times and "no floor under it" 8,
+    the hound's "a drop ahead" 25), held there from frame 50 to the end.
+  * Fill and undo (`--edit BF_MAP=flat BF_TEST_FREECAM=0.2,0,14,4,0,-50
+    BF_EDITOR_GROUND="0.3,new,32;0.4,brush,raise;0.4,radius,8;0.4,strength,2;0.5,hold,0,-9,1.0;1.8,paint,e34:3;1.8,radius,5;1.9,stroke,-6,-9,6,-9,0.8;3.0,brush,cut;3.0,radius,3;3.0,falloff,0;3.1,hold,2.5,-9,0.2;4.0,brush,fill;4.0,radius,4;4.1,hold,2.5,-9,0.2;5.0,undo;5.8,redo;6.5,undo,2"`,
+    115 frames): a hill raised and painted, a hole cut in its side ("Cut: 3 frames, 112 cells taken out (undo 4 /
+    redo 0)"), filled ("Filled: 3 frames, 112 cells put back (undo 5 / redo 0)"), "Undid the filling", "Redid
+    the filling", then "Undid the filling" and "Undid the cut (undo 3 / redo 2)": frame 110 against frame 44
+    (the painted hill before the cut) differs at the rack's turning guns and the grid's pickups alone, not on
+    the hill; the filled hill against the hill before the cut, a mean of 1.0 over the hole's box (391 pixels
+    over 24: the checker's lines a pixel off).
+  * Painting and sculpting over a hole (the hole map, `--edit BF_TEST_FREECAM=0.2,0,24,12,0,-55
+    BF_EDITOR_GROUND="0.5,paint,e34:3;0.5,radius,4;0.6,stroke,-10,-9,10,-9,1.0;2.0,brush,raise;2.0,radius,6;2.0,strength,2;2.1,hold,0,-9,0.6;3.2,brush,fill;3.2,radius,6;3.2,falloff,0;3.3,hold,0,-9,0.2"`,
+    75 frames): the stroke across the hole paints the ground either side and nothing in it (faint from that
+    height: up to 8 levels against the frame before, none inside the hole); Raise over it lifts its rim
+    ("Sculpted: 9 frames, the ground there now +0.00 to +0.46 m"), and Fill puts its 316 cells back on the
+    raised ground (the pointer's ground at its middle -0.70, 0.35 m up).
+  * Saving and loading: the hole map made and saved (above) and loaded in the same view (`--edit
+    BF_TEST_MAP_FILE=...`): from frame 38 the frames above the status bar are the same (before it the made
+    map's pickups over the hole fall from the cut at 0.8 s, the loaded one's from the start). Main's build
+    loads the file without its hole.
+  * Nothing else changed (`tools/capture_diff.py frames` against main's b3da792, and the final build again
+    against 17a42f6, the same hooks): `BF_MAP=flat BF_TEST_GOTO=0,0,0,-30 BF_TEST_THROW=2.0` (90 frames),
+    `BF_MAP=sdm_e34 BF_TEST_GOTO=20,40,30,10 BF_TEST_THROW=2.0` (90), a ground raised, painted, a lava pool
+    poured, smoothed, undone and redone (`--edit`, 120), TEST LEVEL's ground saved (`--edit
+    BF_EDITOR_GROUND="0.5,new,32;0.6,brush,raise;0.7,hold,4,-8,0.5" BF_EDITOR_SAVE="1.5,Test ground"`, 40; the
+    two builds' files the same byte for byte) and loaded (`--test BF_TEST_GOTO=4.5,0,4.5,-34`, 120), and #674's
+    16 m created map run off (`--test BF_TEST_GOTO=0,-6,0,-60`, 180; the edge's lines the same) and a Frag
+    thrown off it (`BF_TEST_GOTO=0,-8,0,-8 BF_TEST_THROW=1.0`, 200; "t 12.53: edge: Frag fell out of the world
+    at [-0.31, -503.07, -270.99]: taken out" in both): 0 frames differ in each.
+  * The review's round (the first build's results after each): **the squad at a map file's start** (a file with
+    2 m holes at the leader's start (0, 0) and the formation's places (-3, -6.5) and (3.5, -8); `--test
+    BF_TEST_FULL_SQUAD=1 BF_EDGE_LOG=1`, no `BF_TEST_GOTO`, 75 frames): "t 0.00: edge: tex stood over a hole as
+    the map file's ground came: put on the ground at [2.25, -1.05, -0.25]", Brutus and Flint the same, the squad
+    standing beside the holes in frames 3 to 74, on TEST LEVEL's ground and on a created map (all three fell
+    through, "dead" at 1.53 s).
+  * **The rim's shading** (`--edit BF_MAP=flat BF_TEST_FREECAM=0.2,0,6,6,0,-35
+    BF_EDITOR_GROUND="0.3,new,32;0.4,brush,cut;0.4,falloff,0;0.4,radius,1.5;0.5,hold,0,-6,0.2;1.0,brush,set;1.0,height,3;1.0,radius,5;1.0,falloff,0.5;1.0,strength,6;1.1,hold,0,-6,1.5"`,
+    75 frames: a 32-cell hole, then the ground round it set 3 m up): its rim cells are shaded as the plateau
+    round them (a dark band on the far rim and a light one on the near, a bevel down into the hole); the
+    difference of the two builds' last frames is the ring of rim cells alone.
+  * **The far rim** (the hole map, `--test BF_TEST_GOTO=0,-3,0,-30`, 75 frames): "t 2.87: edge: tex fell through a
+    hole to [-0.50, -22.21, -14.76], 20 m under the floor: dead" (held at the far rim's side under the ground,
+    "t 3.13 ... [-0.47, -30.21, -14.00]"). His respawn 4 s on (120 frames, `BF_TOOLS_LOG=1`): "edge: [-0.50,
+    -22.21, -14.76] is under the ground round a hole: brought onto the ground at [-0.75, -1.05, -15.25]", "t 6.93:
+    tex died alone: respawned after 4 s at [-0.75, -1.05, -15.25]"; frames 100 to 119 have him standing on the
+    ground past the far rim and running on. The second review's build respawned him at [-0.50, -1000.00,
+    -14.76], where he stayed (the tester's find).
+  * **The last hole** (`--edit BF_MAP=flat BF_EDGE_LOG=1 BF_PICKUP_LOG=1 BF_TEST_FREECAM=0.2,8,6,16,0,-30
+    BF_TEST_PLACE=0.5,medkit,8,8.5,0,0 BF_EDITOR_GROUND="0.3,new,32;1.5,brush,cut;1.5,falloff,0;1.5,radius,4;1.6,hold,8,6,0.2;3.0,undo"`,
+    100 frames): "t 3.20: edge: the ground's last hole is gone: what fell through is taken out", "loose body
+    124v3 was under the ground at [8.00, -12.50, 8.50] as its last hole went: taken out" (it came to rest at
+    [10.27, -1.00, 9.09], on its side beside the filled hole). With Hawk (`BF_TEST_NPC=0.5,hawk,friend,dummy,6.5,6`)
+    falling in too and the undo at 2.6 s: "hawk was down at [6.49, -11.29, 6.00] under the ground as its last
+    hole went: taken out", the editor's bar "(1 gone, 1 dead)", and the ground clean in frames 41 to 99 (the
+    first fix left his two guns and his death's splats on it).
+  * **The hummer** (#662): a 64 m TEST LEVEL ground with a 10 by 12 m hole over x -5..5, z -28..-16 (`--test
+    BF_TEST_FULL_SQUAD=1 BF_TEST_PLACE=0.5,hummer,0,-4,0 BF_TEST_VEHICLE_ENTER=1.5,vehicle:0 BF_TEST_DRIVE=4.0,1,0
+    BF_EDGE_LOG=1 BF_VEHICLE_LOG=1`, 300 frames): Brutus, Flint and Hawk board at 1.53 s; driven into the hole the
+    hummer noses over at 6.73 s and throws them out "beside its seat in the air" 7 to 9 m down; "t 7.20: edge:
+    brutus fell through a hole to [3.37, -21.47, -33.18], 20 m under the floor: dead", Flint and Hawk at 7.27 s,
+    Tex, the driver's body gone down beside it, at 7.47 s ([0.01, -22.02, -36.11]), "the player leaves vehicle:0
+    ... the body is dead"; the follow view goes down into the hole with it (frames 90 to 112), then the death
+    camera, and the test map's respawn: "edge: [0.01, -22.02, -36.11] is under the ground round a hole: brought
+    onto the ground at [0.01, -1.05, -36.11]", "t 11.53: tex died alone: respawned after 4 s at [0.01, -1.05,
+    -36.11]" (frames 172 to 299: Tex on the floor facing the hole; the second review's build put him at -1000 m).
+    The same drive off a created map's edge with no hole: 0
+    of 300 frames differ from main's (f04b2e4), the four deaths the same (8.53 to 8.80 s), the riders' lines
+    but for their words ("gone over the edge or into a hole (#662 on #674, #692)").
+  * **Let go of on its feet** (the second review: the hummer recipe with `BF_TOOLS_LOG=1`, 200 frames):
+    * A Move To as it falls into the 10 m hole (`BF_TEST_ORDER=all,move,0,0@6.2`): "t 6.33: brutus gets out of
+      vehicle:0's front passenger's seat: ordered to Move To; beside its seat in the air, [2.43, -3.81, -21.74]",
+      Flint and Hawk at [-2.42, -1.77, -20.76] and [2.43, -1.77, -20.77], all three falling in the jump's fall
+      from there (frames 95 to 99); "t 7.73: edge: brutus fell through a hole to [2.43, -21.45, -21.74], 20 m
+      under the floor: dead", Flint and Hawk at 7.80 s (-21.13). The second review's build: "20 m under where
+      its fall began", at -24.97 and -22.93.
+    * The same into a 4 m hole (x -2..2; the spots beside the seats 0.42 m past its side rims, under the
+      ground): the same lines and deaths. The second review's build left all three alive under the ground,
+      held there, and at the death camera's end control passed to one of them down there (frame 199).
+    * The driver's body dead first (`BF_TEST_DIE=6.55`, the 4 m hole): "t 6.60: the player leaves vehicle:0
+      ... the body is dead", each rider out "with the player (Dead) beside its seat in the air" ([2.43, -7.20,
+      -24.51], [-2.42, -4.94, -24.44], [2.43, -4.94, -24.45]: under the ground past the rims) and dead "20 m
+      under the floor" at 7.93 and 8.07 s (-21.64, -22.58). At 6.2 s the hummer was still shallow and they got
+      out at door spots on the rims, alive, as on any ground.
+    * Off a created map's edge (the order at 7.4 s), against main's f04b2e4: main put all three back "on the
+      ground at [2.43, -1.05, -31.00]" at 7.60 s ("stood past the edge ... with nothing under it"), alive
+      (#662's own); this build's fell and died 20 m under the floor at 9.00 and 9.07 s (-21.82, -22.04).
+    * A hand-over to a rider, then its death in its seat (`BF_TEST_COMMAND=5.7:brutus BF_TEST_DIE=6.55`, the
+      4 m hole): "t 6.40: the player takes brutus in the front passenger's seat ... tex at the wheel", at 6.60 s
+      Brutus "comes out on the driver's side at [-0.01, -6.13, -19.01]", where Tex's body is in the air
+      (`feet_of` counts its height: without it the spot was the void's floor), "tex (the AI at the wheel)
+      gets out where his body stands, at [-0.01, -6.13, -19.01]" and "t 8.00: edge: tex fell through a hole to
+      [-0.02, -22.13, -19.01], 20 m under the floor: dead"; before his body was let go there (`control`), "20 m
+      under where its fall began", at -27.29, and the line said -1000.00.
+  * Nothing else changed (`tools/capture_diff.py frames` against main's f04b2e4, with #662 and #699, run again
+    on the second review's fixes): the
+    recipes above (flat, sdm_e34, the ground's, its save and load, #674's run off and Frag), the hummer off the
+    edge and sdm_e10's hummer driven (`BF_TEST_GOTO=47.2,-27.8,60,-27.8 BF_TEST_GO_AT=100
+    BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_DRIVE=1.5,1,0`, 90): 0 frames differ in each, the edge's lines the same.
+  * Not run: a rider dying in its seat (the hummer noses over first and throws them out, as off the edge;
+    `a_body_the_hummer_carries_dies_under_the_floor` has the line, its `fall_from` set as the ride's teleport
+    sets it each frame), and a Frag at a lowered pit's far rim (`deep_under_the_ground_is_the_void` has it).
+  * `cargo test`: 185 in the library (183 run, 2 ignored; arena.rs `a_hole_in_the_ground_is_nothing`) and 1287
+    in the bin (1286 run, 1 ignored; play_editor_ground.rs `cut_and_fill_take_whole_cells`,
+    `fill_puts_the_slope_back`, `the_brushes_leave_a_hole_alone`, `holes_are_undone_and_redone`,
+    `what_is_over_a_hole_stays_there`, `a_pool_keeps_its_bottom`, `a_hole_is_not_drawn`,
+    `the_pointer_finds_a_hole`; play_editor_maps.rs `a_grounds_holes_round_trip`; play_editor_edge.rs
+    `deep_under_the_ground_is_the_void`, `a_body_the_hummer_carries_dies_under_the_floor`,
+    `a_rider_let_go_under_the_ground_falls`, `one_dead_under_the_ground_comes_back_on_it`). `cargo build
+    --bins`: no errors or warnings.
 * **Effects that stay** (#691, "Effects that stay" above; `BF_MUTE=1 BF_BACKGROUND=1 BF_TOOLS_LOG=1 BF_MAPS_DIR=<a
   scratch folder>`, the slot-1 build, 15 fps captures, frames looked at):
   * The loop (`--edit BF_MAP=flat BF_TEST_FREECAM=0.3,0,6,4,0,-25 BF_TEST_STAYS=0.4,stays

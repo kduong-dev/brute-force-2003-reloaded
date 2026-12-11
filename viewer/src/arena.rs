@@ -220,6 +220,13 @@ pub struct Arena {
     /// the map editor's ground on the flat test floor (#194, `GroundGrid`), with its first triangle
     /// and its body: the flat floor's plane isn't under it (`flat_at`)
     ground: Option<(GroundGrid, u32, u32)>,
+    /// the cells of the map editor's ground cut out of it (#692, bf_play's Cut brush): a flag a cell,
+    /// cell (i, j) at `j cells + i` (`cells^2` of them with a ground, none without), and how many are
+    /// set. A hole's two triangles stay in `tris` at their places (`reshape_ground` finds a cell's
+    /// there) but are out of the cells' index (`cells`), so no query meets them: nothing stands on,
+    /// comes down on or is shot at a hole, and nothing is under it (`over_hole`, `over_void`)
+    ground_holes: Vec<bool>,
+    holes: u32,
     /// whether the map ends where the map editor's ground does (#674): a map made with the editor's
     /// CREATE LEVEL (bf_play's bare floor, #309) is its ground and nothing round it, so the flat
     /// floor's plane is nowhere (`plane`): past the ground's edge nothing is met, stood on or come
@@ -317,19 +324,32 @@ impl GroundGrid {
         [[p(i, j), p(i, j + 1), p(i + 1, j)], [p(i + 1, j), p(i, j + 1), p(i + 1, j + 1)]]
     }
 
-    /// The ground's height at (x, z) by `heights`, on the plane of the triangle under it
-    /// (`cell_tris`'s), if (x, z) is on the grid: what its collision gives there. None on a grid of
-    /// no cells, which has no surface (the editor never makes one and #188's map file loader refuses
-    /// one, bf_play's play_editor_ground.rs `check`; the cell's place below took one away from none).
-    pub fn height_at(&self, heights: &[f32], x: f32, z: f32) -> Option<f32> {
+    /// The cell (x, z) is in, if it's on the grid (its edge too): its floor along each axis, the last
+    /// cell's on the far edge. None on a grid of no cells.
+    pub fn cell_at(&self, x: f32, z: f32) -> Option<(usize, usize)> {
         let (lo, hi) = self.bounds();
         if self.cells == 0 || x < lo.x || x > hi.x || z < lo.y || z > hi.y {
             return None;
         }
         let n = self.cells as usize;
+        let (fx, fz) = ((x - self.origin.x) / self.spacing, (z - self.origin.y) / self.spacing);
+        Some(((fx.floor() as usize).min(n - 1), (fz.floor() as usize).min(n - 1)))
+    }
+
+    /// The ground's height at (x, z) by `heights`, on the plane of the triangle under it
+    /// (`cell_tris`'s), if (x, z) is on the grid: what its collision gives there. None on a grid of
+    /// no cells, which has no surface (the editor never makes one and #188's map file loader refuses
+    /// one, bf_play's play_editor_ground.rs `check`; the cell's place below took one away from none),
+    /// and over a hole (#692: `holes`, a flag a cell, `j cells + i`, its cell one; an empty list, no
+    /// holes), which has none either (`Arena::over_hole`).
+    pub fn height_at(&self, heights: &[f32], holes: &[bool], x: f32, z: f32) -> Option<f32> {
+        let (i, j) = self.cell_at(x, z)?;
+        let n = self.cells as usize;
+        if holes.get(j * n + i).copied().unwrap_or(false) {
+            return None;
+        }
         let fx = (x - self.origin.x) / self.spacing;
         let fz = (z - self.origin.y) / self.spacing;
-        let (i, j) = ((fx.floor() as usize).min(n - 1), (fz.floor() as usize).min(n - 1));
         let (u, v) = (fx - i as f32, fz - j as f32);
         let s = self.side();
         let h = |i: usize, j: usize| heights[j * s + i];
@@ -1459,7 +1479,8 @@ impl Arena {
     pub fn flat(ground: f32) -> Arena {
         Arena { cells: HashMap::new(), tris: vec![], starts: vec![], doors: vec![], liquids: vec![], broken: vec![], dead: vec![], gone: vec![],
                 breakable_of: HashMap::new(), flat: Some(ground), bodies: 0, spans: vec![], solid_shell: vec![], has_objects: false, next_object: 0,
-                detached: vec![], moves: AtomicBool::new(false), moving: RwLock::new(vec![]), ground: None, ends_at_ground: false, pools: None }
+                detached: vec![], moves: AtomicBool::new(false), moving: RwLock::new(vec![]), ground: None, ground_holes: vec![], holes: 0, ends_at_ground: false,
+                pools: None }
     }
 
     /// Whether this is the flat test floor's arena (`Arena::flat`): what the flat floor has of its
@@ -1478,7 +1499,7 @@ impl Arena {
                 spans: self.spans.clone(), solid_shell: self.solid_shell.clone(), has_objects: self.has_objects, next_object: self.next_object,
                 detached: flags(&self.detached),
                 moves: AtomicBool::new(self.moves.load(Ordering::Relaxed)), moving: RwLock::new(moving), ground: self.ground,
-                ends_at_ground: self.ends_at_ground, pools: self.pools.clone() }
+                ground_holes: self.ground_holes.clone(), holes: self.holes, ends_at_ground: self.ends_at_ground, pools: self.pools.clone() }
     }
 
     /// Puts the map editor's ground into the current map's arena (#194): `grid` with its `heights`
@@ -1488,15 +1509,20 @@ impl Arena {
     /// so is no arena when there's no ground to put in. The shared arena is read-only, so a copy
     /// takes its place (as `place`'s). With `ends` (a map made with the editor's CREATE LEVEL, #674)
     /// the map ends at the ground's edge, the flat floor's plane gone (`ends_at_ground`); with no
-    /// ground the plane is whole again whatever `ends` says.
-    pub fn set_ground(grid: Option<(GroundGrid, &[f32])>, flat: f32, ends: bool) -> Option<Arc<Arena>> {
+    /// ground the plane is whole again whatever `ends` says. The ground's holes (#692) come with it:
+    /// a flag a cell (`ground_holes`), or none.
+    pub fn set_ground(grid: Option<(GroundGrid, &[f32], &[bool])>, flat: f32, ends: bool) -> Option<Arc<Arena>> {
         let mut slot = ARENA.write().unwrap_or_else(|e| e.into_inner());
         if slot.as_deref().is_some_and(|a| !a.is_flat()) || (slot.is_none() && grid.is_none()) {
             return None;
         }
         let a = slot.as_deref().map_or_else(|| Arena::flat(flat), Arena::duplicate).without_ground();
         let mut a = match grid {
-            Some((grid, heights)) => a.with_ground(grid, heights),
+            Some((grid, heights, holes)) => {
+                let mut a = a.with_ground(grid, heights);
+                a.cut_cells(holes, (0, 0), (grid.cells as usize, grid.cells as usize));
+                a
+            }
             None => a,
         };
         a.ends_at_ground = ends && a.ground.is_some();
@@ -1516,6 +1542,19 @@ impl Arena {
         a
     }
 
+    /// This arena with its map editor's ground's `holes` cut (#692: a flag a cell, `j cells + i`, as
+    /// `set_ground` takes them, `cut_cells` over the whole ground), not put in as the current map's:
+    /// for the demo's tests of what a hole does with `ending_at_ground`'s arena (bf_play's
+    /// play_editor_edge.rs: where one dead under the ground beside a hole is brought back onto it).
+    /// Nothing with no ground.
+    pub fn with_holes(mut self, holes: &[bool]) -> Arena {
+        if let Some((grid, ..)) = self.ground {
+            let n = grid.cells as usize;
+            self.cut_cells(holes, (0, 0), (n, n));
+        }
+        self
+    }
+
     /// This arena with the map editor's ground `grid` of `heights` added (`set_ground`): its
     /// triangles cell by cell (`GroundGrid::cell_tris`), terrain of GROUND_MATERIAL, one body.
     fn with_ground(mut self, grid: GroundGrid, heights: &[f32]) -> Arena {
@@ -1531,15 +1570,81 @@ impl Arena {
         debug_assert_eq!(self.tris.len() - first, 2 * (grid.cells as usize).pow(2));
         self.new_body(first);
         self.ground = Some((grid, first as u32, self.bodies - 1));
+        // (no holes yet: every cell's triangles are in the index; `cut_cells` takes the holes' out)
+        (self.ground_holes, self.holes) = (vec![false; (grid.cells as usize).pow(2)], 0);
         self
     }
 
-    /// This arena without the map editor's ground (`set_ground`): its body emptied (`empty_body`).
+    /// This arena without the map editor's ground (`set_ground`): its body emptied (`empty_body`),
+    /// its holes with it (#692).
     fn without_ground(mut self) -> Arena {
         if let Some((_, _, body)) = self.ground.take() {
             self.empty_body(body);
         }
+        (self.ground_holes, self.holes) = (vec![], 0);
         self
+    }
+
+    /// The map editor's ground's holes (#692) as `holes` has them (a flag a cell, `j cells + i`; none,
+    /// or a list of another length: no holes) over its cells from `lo` to `hi` (i, j, both in): each
+    /// cell whose flag changes has its two triangles taken out of the cells' index (a hole) or put back
+    /// in it (`unindex`, `index`), so no query meets a hole's. Nothing with no ground.
+    fn cut_cells(&mut self, holes: &[bool], lo: (usize, usize), hi: (usize, usize)) {
+        let Some((grid, first, _)) = self.ground.filter(|g| g.0.cells > 0) else { return };
+        let n = grid.cells as usize;
+        let want = |k: usize| holes.len() == n * n && holes[k];
+        for j in lo.1..=hi.1.min(n - 1) {
+            for i in lo.0..=hi.0.min(n - 1) {
+                let k = j * n + i;
+                let cut = want(k);
+                if self.ground_holes[k] == cut {
+                    continue;
+                }
+                self.ground_holes[k] = cut;
+                self.holes = if cut { self.holes + 1 } else { self.holes - 1 };
+                for t in [first as usize + 2 * k, first as usize + 2 * k + 1] {
+                    if cut { self.unindex(t) } else { self.index(t) }
+                }
+            }
+        }
+    }
+
+    /// The cells of the index (`cells`) triangle `t` is in: those its box seen from above meets, as
+    /// `add` puts it in them.
+    fn index_cells(&self, t: usize) -> impl Iterator<Item = (i32, i32)> {
+        let v = self.tris[t].v;
+        let (lo, hi) = (v[0].min(v[1]).min(v[2]), v[0].max(v[1]).max(v[2]));
+        let (c0, c1) = (cell(lo.x, lo.z), cell(hi.x, hi.z));
+        (c0.0..=c1.0).flat_map(move |x| (c0.1..=c1.1).map(move |z| (x, z)))
+    }
+
+    /// Triangle `t` taken out of the cells' index (`cut_cells`, #692): it stays in `tris`, met by no
+    /// query. Each cell's list is in the triangles' order (`add` pushes them in turn, `empty_body`
+    /// keeps the order), so it's found by halving.
+    fn unindex(&mut self, t: usize) {
+        let keys: Vec<(i32, i32)> = self.index_cells(t).collect();
+        for c in keys {
+            if let Some(list) = self.cells.get_mut(&c) {
+                if let Ok(p) = list.binary_search(&(t as u32)) {
+                    list.remove(p);
+                }
+                if list.is_empty() {
+                    self.cells.remove(&c);
+                }
+            }
+        }
+    }
+
+    /// Triangle `t` put back in the cells' index (`cut_cells`, #692), in its place in each cell's list
+    /// (the triangles' order), so the lists are as `add` made them.
+    fn index(&mut self, t: usize) {
+        let keys: Vec<(i32, i32)> = self.index_cells(t).collect();
+        for c in keys {
+            let list = self.cells.entry(c).or_default();
+            if let Err(p) = list.binary_search(&(t as u32)) {
+                list.insert(p, t as u32);
+            }
+        }
     }
 
     /// Body `body`'s triangles taken out of the list and the cells, the ones after them moved down (the
@@ -1664,9 +1769,125 @@ impl Arena {
         }
     }
 
+    /// The map editor's ground's holes changed over its cells from `lo` to `hi` (i, j; #692, bf_play's
+    /// Cut and Fill brushes): `holes` (a flag a cell, `j cells + i`) taken there (`cut_cells`). In place
+    /// when nothing else holds the shared arena, else in a copy that takes its place, as
+    /// `shape_ground`. False with no ground.
+    pub fn cut_ground(holes: &[bool], lo: (usize, usize), hi: (usize, usize)) -> bool {
+        let mut slot = ARENA.write().unwrap_or_else(|e| e.into_inner());
+        let Some(shared) = slot.as_mut().filter(|a| a.ground.is_some()) else { return false };
+        match Arc::get_mut(shared) {
+            Some(a) => a.cut_cells(holes, lo, hi),
+            None => {
+                let mut a = shared.duplicate();
+                a.cut_cells(holes, lo, hi);
+                *shared = Arc::new(a);
+            }
+        }
+        true
+    }
+
     /// The map editor's ground (#194), if the arena has one.
     pub fn ground_grid(&self) -> Option<GroundGrid> {
         self.ground.map(|g| g.0)
+    }
+
+    /// How many of the map editor's ground's cells are holes (#692).
+    pub fn holes(&self) -> usize {
+        self.holes as usize
+    }
+
+    /// Whether (x, z) is over a hole in the map editor's ground (#692: a cell cut out, `ground_holes`),
+    /// where nothing is: the cell it's in (`GroundGrid::cell_at`) is one.
+    pub fn over_hole(&self, x: f32, z: f32) -> bool {
+        self.holes > 0 && self.ground.and_then(|(g, ..)| g.cell_at(x, z)).is_some_and(|(i, j)| self.hole(i as isize, j as isize))
+    }
+
+    /// Whether cell (i, j) of the map editor's ground is a hole (#692); not one off the grid.
+    fn hole(&self, i: isize, j: isize) -> bool {
+        let n = self.ground.map_or(0, |g| g.0.cells as isize);
+        i >= 0 && j >= 0 && i < n && j < n && self.ground_holes[(j * n + i) as usize]
+    }
+
+    /// Whether nothing is under (x, z): past the edge of a map that ends at its ground (#674,
+    /// `past_edge`), or over a hole in its ground (#692, `over_hole`, on any map with the editor's
+    /// ground). What falls there falls on (bf_play's play_editor_edge.rs).
+    pub fn over_void(&self, x: f32, z: f32) -> bool {
+        self.past_edge(x, z) || self.over_hole(x, z)
+    }
+
+    /// Whether the map has anywhere with nothing under it (`over_void`): it ends at its ground (#674,
+    /// `edge`), or its ground has a hole (#692). Where bf_play's play_editor_edge.rs takes what has
+    /// fallen far enough out of the world.
+    pub fn has_void(&self) -> bool {
+        self.edge().is_some() || self.holes > 0
+    }
+
+    /// Whether a place at (x, z) `inset` m or more from the void (`over_void`) is clear of it (#692):
+    /// no hole of the map editor's ground within `inset` of it (a hole's cell, its square seen from
+    /// above) and, on a map that ends at its ground, that far in from its edge. What bf_play's
+    /// play_editor_edge.rs `onto_ground` brings a character onto.
+    pub fn clear_of_void(&self, at: Vec2, inset: f32) -> bool {
+        let Some((grid, ..)) = self.ground else { return true };
+        if self.ends_at_ground {
+            let (lo, hi) = grid.bounds();
+            if (at - lo).min_element() < inset || (hi - at).min_element() < inset {
+                return false;
+            }
+        }
+        if self.holes == 0 {
+            return true;
+        }
+        let s = grid.spacing;
+        let (fi, fj) = ((at.x - grid.origin.x) / s, (at.y - grid.origin.y) / s);
+        let r = inset / s;
+        for j in (fj - r).floor() as isize - 1..=(fj + r).floor() as isize + 1 {
+            for i in (fi - r).floor() as isize - 1..=(fi + r).floor() as isize + 1 {
+                if !self.hole(i, j) {
+                    continue;
+                }
+                let lo = grid.origin + Vec2::new(i as f32, j as f32) * s;
+                if at.clamp(lo, lo + Vec2::splat(s)).distance(at) < inset {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    /// The middle of the cell of the map editor's ground nearest `at` that is clear of the void by
+    /// `inset` (`clear_of_void`, #692): searched outward from the cell `at` is in (or the grid's
+    /// nearest), a ring of cells at a time, until a ring can't hold one nearer than the best found.
+    /// None with no ground, or none clear (a ground cut away whole).
+    pub fn nearest_clear(&self, at: Vec2, inset: f32) -> Option<Vec2> {
+        let (grid, ..) = self.ground?;
+        let n = grid.cells as isize;
+        if n == 0 {
+            return None;
+        }
+        let s = grid.spacing;
+        let at_cell = |x: f32, o: f32| (((x - o) / s).floor() as isize).clamp(0, n - 1);
+        let (ci, cj) = (at_cell(at.x, grid.origin.x), at_cell(at.y, grid.origin.y));
+        let mut best: Option<(f32, Vec2)> = None;
+        for k in 0..n {
+            if best.is_some_and(|(d, _)| (k as f32 - 1.0) * s > d) {
+                break;
+            }
+            for j in (cj - k).max(0)..=(cj + k).min(n - 1) {
+                for i in (ci - k).max(0)..=(ci + k).min(n - 1) {
+                    // (the ring k cells out only)
+                    if (i - ci).abs().max((j - cj).abs()) != k {
+                        continue;
+                    }
+                    let mid = grid.origin + Vec2::new(i as f32 + 0.5, j as f32 + 0.5) * s;
+                    let d = mid.distance(at);
+                    if best.is_none_or(|(b, _)| d < b) && !self.hole(i, j) && self.clear_of_void(mid, inset) {
+                        best = Some((d, mid));
+                    }
+                }
+            }
+        }
+        best.map(|b| b.1)
     }
 
     /// The flat test floor's plane at (x, z) (its height), if the arena is the flat floor's, its
@@ -4564,7 +4785,7 @@ mod tests {
         assert_eq!(a.ground(6.0, 0.0), Some(0.0));
         for (x, z) in [(0.3, -0.7), (1.1, 0.4), (-2.2, 1.3)] {
             let floor = a.floor_below(x, z, 5.0, Body::Character).unwrap().0;
-            assert!((floor - grid.height_at(&heights, x, z).unwrap()).abs() < 1e-4, "{x}, {z}: {floor}");
+            assert!((floor - grid.height_at(&heights, &[], x, z).unwrap()).abs() < 1e-4, "{x}, {z}: {floor}");
         }
         let down = a.ray(Vec3::new(0.0, 10.0, 0.0), Vec3::NEG_Y, 50.0).unwrap();
         assert!((down - 12.0).abs() < 1e-3, "{down}");
@@ -4626,11 +4847,11 @@ mod tests {
     fn the_editors_ground_holds_a_body_by_its_slopes() {
         let ramp = |deg: f32| move |x: f32, _z: f32| ((x + 2.0).max(0.0) * deg.to_radians().tan()).min(3.0);
         let (gentle, grid, heights) = arena_with_ground(ramp(30.0));
-        let height = |x: f32| grid.height_at(&heights, x, 0.0).unwrap();
+        let height = |x: f32| grid.height_at(&heights, &[], x, 0.0).unwrap();
         let up = walk_up(&gentle, &height, -3.0, 20);
         assert!(up.abs() < 1e-3, "{up}");
         let (mut steep, grid, mut heights) = arena_with_ground(ramp(70.0));
-        let height = |x: f32| grid.height_at(&heights, x, 0.0).unwrap();
+        let height = |x: f32| grid.height_at(&heights, &[], x, 0.0).unwrap();
         let held = walk_up(&steep, &height, -3.5, 20);
         assert!(held < -2.0 + 0.2 && held > -2.0 - 0.5, "{held}");
         // (sculpted flat: the triangles made again where they are)
@@ -4692,13 +4913,53 @@ mod tests {
         assert_eq!((floor(&b, 0.2), floor(&b, 10.2)), (Some(2.0), Some(0.0)));
     }
 
+    /// #692: a cell of the editor's ground cut out is nothing: no floor for a character or a thing, no
+    /// terrain, no ray's or shot's hit, no faces (the flat floor's plane isn't under the ground, so
+    /// nothing is under a hole); round it all is as it was. Over it is the void (`over_void`,
+    /// `has_void`, not `past_edge`), and a place is brought clear of it (`clear_of_void`,
+    /// `nearest_clear`). A copy keeps the holes; put back, the cells are met again and the index is
+    /// as `add` made it. `GroundGrid::height_at` has no height over a hole.
+    #[test]
+    fn a_hole_in_the_ground_is_nothing() {
+        let (mut a, grid, heights) = arena_with_ground(|_, _| 0.0);
+        let index = a.cells.clone();
+        let n = grid.cells as usize;
+        // (cells 7 and 8 along x and z: x and z from -0.5 to 0.5)
+        let mut holes = vec![false; n * n];
+        for (i, j) in [(7, 7), (8, 7), (7, 8), (8, 8)] {
+            holes[j * n + i] = true;
+        }
+        a.cut_cells(&holes, (0, 0), (n - 1, n - 1));
+        assert_eq!(a.holes(), 4);
+        assert!(a.over_hole(0.0, 0.0) && a.over_hole(-0.4, 0.4) && !a.over_hole(0.6, 0.0) && !a.over_hole(6.0, 0.0));
+        assert!(a.over_void(0.0, 0.0) && a.has_void() && !a.past_edge(0.0, 0.0) && !a.over_void(0.6, 0.0));
+        assert!(a.floor_below(0.0, 0.0, 5.0, Body::Character).is_none() && a.floor_below(0.2, -0.3, 5.0, Body::Thing).is_none());
+        assert_eq!(a.ground(0.0, 0.0), None);
+        assert!(a.ray(Vec3::new(0.1, 10.0, 0.1), Vec3::NEG_Y, 50.0).is_none());
+        assert!(a.ray_shot_all(Vec3::new(0.1, 10.0, 0.1), Vec3::NEG_Y, 50.0).is_empty());
+        assert!(a.faces_near(Vec3::new(-0.4, -1.0, -0.4), Vec3::new(0.4, 1.0, 0.4), Body::Thing).is_empty());
+        assert_eq!(grid.height_at(&heights, &holes, 0.0, 0.0), None);
+        assert_eq!(grid.height_at(&heights, &holes, 0.7, 0.0), Some(0.0));
+        assert_eq!(a.floor_below(0.7, 0.0, 5.0, Body::Character).map(|f| f.0), Some(0.0));
+        assert!((a.ray(Vec3::new(0.7, 10.0, 0.0), Vec3::NEG_Y, 50.0).unwrap() - 10.0).abs() < 1e-4);
+        assert_eq!(a.floor_below(6.0, 0.0, 5.0, Body::Character).map(|f| f.0), Some(0.0));
+        assert!(!a.clear_of_void(Vec2::ZERO, 1.0) && !a.clear_of_void(Vec2::new(1.2, 0.0), 1.0) && a.clear_of_void(Vec2::new(1.6, 0.0), 1.0));
+        let to = a.nearest_clear(Vec2::new(0.1, 0.0), 1.0).expect("somewhere clear");
+        assert!(a.clear_of_void(to, 1.0) && to.distance(Vec2::new(0.1, 0.0)) < 1.8, "{to}");
+        assert!(a.duplicate().over_hole(0.0, 0.0) && a.duplicate().holes() == 4);
+        a.cut_cells(&vec![false; n * n], (7, 7), (8, 8));
+        assert_eq!(a.holes(), 0);
+        assert!(a.cells == index && !a.has_void());
+        assert_eq!(a.floor_below(0.0, 0.0, 5.0, Body::Character).map(|f| f.0), Some(0.0));
+    }
+
     /// #194's review: a grid of no cells (the editor makes none; #188's loader refuses one) has no
     /// surface: `height_at` gives none (its cell's place was taken one away from none, a panic), the
     /// arena keeps the flat floor's plane there and its reshaping passes it by.
     #[test]
     fn a_ground_of_no_cells_has_no_surface() {
         let grid = GroundGrid { origin: Vec2::ZERO, spacing: 0.5, cells: 0 };
-        assert_eq!(grid.height_at(&[1.0], 0.0, 0.0), None);
+        assert_eq!(grid.height_at(&[1.0], &[], 0.0, 0.0), None);
         let mut a = Arena::flat(0.0).with_ground(grid, &[1.0]);
         a.reshape_ground(&[2.0], (0, 0), (0, 0));
         assert_eq!((a.ground(0.0, 0.0), a.ground(3.0, 3.0)), (Some(0.0), Some(0.0)));

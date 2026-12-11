@@ -556,11 +556,15 @@ struct Change {
 /// (its grenades refilled to the start's as its body is made, as at a respawn: play_inventory.rs
 /// `stock`). The rest starts afresh: full health, its type's guns, no power-ups; `spawn_player`
 /// makes its body. One that fell past the edge of a map that ends at its ground comes back on the
-/// ground inside it (#674, play_editor_edge.rs `onto_ground`), not in the void where it died.
+/// ground inside it (#674), not in the void where it died, and so does one that fell into a hole in
+/// the map editor's ground (#692), over it or deep under the ground round it, where its fall took it
+/// under the rim (play_editor_edge.rs `out_of_void`, by where its feet were: its floor looked for
+/// from there was the void's, 1000 m down, where it came back and stayed).
 pub(super) fn fresh(c: usize, kind: u32, old: &Player, controlled: bool) -> Player {
     let mut p = Player::new(c);
     p.kind = kind;
-    let at = super::editor_edge::onto_ground(old.position.xz(), world::Body::Character).unwrap_or_else(|| {
+    let died = old.position + Vec3::Y * (GROUND + old.height.max(0.0));
+    let at = super::editor_edge::out_of_void(died, world::Body::Character).unwrap_or_else(|| {
         Vec3::new(old.position.x, floor_y(old.position.x, old.position.z, old.position.y + GROUND + STEP_UP, world::Body::Character), old.position.z)
     });
     let feet = at.y;

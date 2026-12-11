@@ -2298,12 +2298,14 @@ fn test_goto() -> Option<Vec<f32>> {
 }
 
 /// The floor's height at (x, z) no higher than `top` for `body`: the map's terrain or an object's
-/// floor, else the flat test floor; past the edge of a map that ends at its ground (#674, a map the
-/// editor's CREATE LEVEL made) none but the void's far down, so what goes over it falls
-/// (play_editor_edge.rs VOID_FLOOR). A blocker's top is a character's floor alone: a grenade, a
-/// pickup, a casing or a decal comes down on what's under it (`world::Body`, #298).
+/// floor, else the flat test floor; where nothing is under `top`, the void's far down over the void
+/// (past the edge of a map that ends at its ground, #674, a map the editor's CREATE LEVEL made, or over
+/// a hole cut in the editor's ground, #692), and on a ground with a hole deep under it too (where what
+/// fell through one drifted; a little under it, the ground's top), so what goes over the edge or into
+/// a hole falls (play_editor_edge.rs VOID_FLOOR, `void_below`). A blocker's top is a character's floor
+/// alone: a grenade, a pickup, a casing or a decal comes down on what's under it (`world::Body`, #298).
 fn floor_y(x: f32, z: f32, top: f32, body: world::Body) -> f32 {
-    world::arena().and_then(|a| a.floor_below(x, z, top, body).map(|f| f.0).or_else(|| editor_edge::void_at(&a, x, z))).unwrap_or(GROUND)
+    world::arena().and_then(|a| a.floor_below(x, z, top, body).map(|f| f.0).or_else(|| editor_edge::void_below(&a, x, z, top))).unwrap_or(GROUND)
 }
 
 /// The height a character put at (x, z) stands at, its floor looked for from `top` (`floor_y`). On
@@ -6402,7 +6404,8 @@ fn land_player_shot(m: &mut Player, h: &PendingHit, game: &Game, difficulty: &da
 
 #[allow(clippy::too_many_arguments)]
 fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, game: Res<GameData>,
-                 mut transforms: Query<&mut Transform>, mut heading: Local<Option<f32>>, mut saw: Local<HashMap<Who, bool>>, test: Option<Res<testmap::TestMap>>,
+                 mut transforms: Query<&mut Transform>, (mut heading, mut seals): (Local<Option<f32>>, Local<u32>), mut saw: Local<HashMap<Who, bool>>,
+                 test: Option<Res<testmap::TestMap>>,
                  kits: Option<Res<grenade::GrenadeKits>>, mut mines: ResMut<sentry::MineTargets>, mut ai_hits: ResMut<AiHits>,
                  difficulty: Res<damage::Difficulty>, reticle: Res<reticle::Reticle>, map: Res<MapLevel>, mut nav: ResMut<nav::Nav>,
                  turret_list: Res<turret_contacts::TurretList>) {
@@ -6928,6 +6931,15 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     // character's too while the hand-over is waited for, #674. Its own name: `now`, the controlled character's
     // clock, goes on to the fall damage's log line below)
     let edge_clock = squad.0.iter().map(|m| m.sim_time).fold(player.sim_time, f32::max);
+    // (#692) the map editor's ground has lost its last hole: one still falling where it fell through, or its body, is taken out, not
+    // put back up on the ground with nothing to end its fall (play_editor_edge.rs `seal`, `take_out_buried`)
+    if editor_edge::sealed(&mut seals) {
+        if let Some(a) = world::arena() {
+            for u in std::iter::once(&mut *player).chain(squad.0.iter_mut()) {
+                editor_edge::take_out_buried(&a, u, &game.0, edge_clock);
+            }
+        }
+    }
     for u in std::iter::once(&mut *player).chain(squad.0.iter_mut()) {
         let Some(l) = u.loaded.take() else { continue };
         let surface_land = game.0.surfaces.get(u.surface).map(|s| s.jump_land.clone()).unwrap_or_default();
@@ -7029,12 +7041,15 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             let steered = !(player_first && i == 0) && !air && !u.slide_active;
             let probe = steered && u.slide_amount <= 0.0 && !here.is_some_and(|f| world::Arena::slides(f.2));
             let moved = Vec2::new(u.position.x, u.position.z) - u.prev_xz;
-            let off = steered && here.is_none();
+            // (#692) one standing where a hole was cut in the map editor's ground, with no floor where it stood, falls through
+            // it: none of the holds below keeps it over nothing (play_editor_edge.rs `falls_through`)
+            let through = steered && here.is_none() && editor_edge::falls_through(&a, u);
+            let off = steered && here.is_none() && !through;
             // nor into a liquid that burns it (#1, play_liquids.rs `steps_into_burning`: the
             // game's routes have no world point in one), unless it's in one already
-            let burns = steered && moved.length() > 1e-4 && moved.length() < 1.0
+            let burns = steered && !through && moved.length() > 1e-4 && moved.length() < 1.0
                 && liquids::steps_into_burning(&a, u.prev_xz, feet, Vec2::new(u.position.x, u.position.z));
-            let drop = !off && !burns && probe && moved.length() > 1e-4 && moved.length() < 1.0 && ledge_ahead(&a, u.prev_xz, moved.normalize(), feet);
+            let drop = !off && !through && !burns && probe && moved.length() > 1e-4 && moved.length() < 1.0 && ledge_ahead(&a, u.prev_xz, moved.normalize(), feet);
             // (#674) one found standing past the edge of a map that ends at its ground, beyond the ledge grace where it stood
             // too (a squad put in formation before a map file's ground came), is put on the ground inside it: the hold below
             // would keep it standing on nothing (play_editor_edge.rs `put_on_ground`)
@@ -7082,9 +7097,11 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
                 a.flank_below(u.position.x, u.position.z, top, who).filter(|f| floor.is_none_or(|g| f.0 > g.0 + STEP_UP))
             };
             let slope = if floor.is_none() { a.slope_below(u.position.x, u.position.z, top) } else { None };
-            // (past the edge of a map that ends at its ground, #674, none of them: the void's floor far down, so they walk off
-            // a ledge there, or fall on, play_editor_edge.rs VOID_FLOOR)
-            let void = || editor_edge::void_at(&a, u.position.x, u.position.z).map(|g| (g, Vec3::Y, 0, false));
+            // (past the edge of a map that ends at its ground, #674, or over a hole in its ground, #692, none of them: the void's floor
+            // far down, so they walk off a ledge there, or fall on, play_editor_edge.rs VOID_FLOOR; and one falling in a hole that its
+            // move takes under the ground round it, below the rim, falls on there, `void_under_rim`)
+            let void = || editor_edge::void_at(&a, u.position.x, u.position.z).or_else(|| editor_edge::void_under_rim(&a, air, y0 + GROUND))
+                .map(|g| (g, Vec3::Y, 0, false));
             let Some((g, n, material, steep)) = flank.map(|(g, n)| (g, n, 0, true)).or(floor.map(|(g, n, m)| (g, n, m, false)))
                 .or(slope.map(|(g, n)| (g, n, 0, true))).or_else(void) else {
                 held_log(u, "no floor, face or flank under it: the edge of the map, or a hole (#292)");

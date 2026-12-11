@@ -191,6 +191,13 @@ running in place, and an enemy chasing stops there (`BF_AI_STOP_LOG`: "a drop ah
 under it"). One found standing past the edge (a squad put in formation before a map file's ground
 came) is put on the ground inside it rather than held there (play_editor_edge.rs `put_on_ground`).
 
+**A hole cut in the editor's ground (#692).** The Cut brush takes cells out of the ground
+([editor.md](../editor.md), "Cut and Fill"): the same holds keep the AI at a hole's rim (a follower
+whose leader ran in, 104 "a drop ahead" stops and 8 "no floor under it" in the check, and an enemy
+chasing, 25). One standing where a hole is cut, with no floor under where it stood nor within the
+ledge's grace, isn't held: it falls through (play_editor_edge.rs `falls_through`, the ground loop's
+`through`), as the ticket has the NPCs fall through a hole.
+
 ## The AI sweep's e05_A0 stall (#563): the same ramp, #539's cause, now fixed
 
 #563 was split from #454 (2026-12-08) for the AI sweep's e05_A0 case, a Filthy Mutant at about

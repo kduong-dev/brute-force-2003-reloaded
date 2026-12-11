@@ -30,5 +30,7 @@
       the player off most of them.
     * Not the map editor's: a map made with its CREATE LEVEL ends at its ground's edge, and there a
       character does fall (#674, the demo's own rule: dead 20 m down, a body taken out 100 m down,
-      a grenade, pickup or gun at -500 m; [editor.md](../editor.md), "The edge of a created map").
-      The put-back above is the levels' and the test map's alone.
+      a grenade, pickup or gun at -500 m; [editor.md](../editor.md), "The edge of a created map"), and
+      so it does through a hole its Cut brush takes out of the ground, on any map with the editor's
+      ground (#692, [editor.md](../editor.md), "Cut and Fill"). The put-back above is the levels' and
+      the test map's plane's alone.

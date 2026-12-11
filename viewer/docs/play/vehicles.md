@@ -4344,7 +4344,13 @@ demo's own, as for a level's (the sections above).
   collision triangles), the engine and door sounds (play_vehicle_sound.rs) and the horn (play_vehicle_horn.rs).
 * **Off a created map's edge** it falls and takes its riders with it ([editor.md](../editor.md), "The edge of a created map"): they
   die 20 m under the floor as anyone gone over the edge, the driver too, whose hidden body goes down beside it
-  (play_editor_edge.rs `down_with`).
+  (play_editor_edge.rs `down_with`). **Into a hole** the ground tool's Cut brush made (#692, [editor.md](../editor.md), "Cut and
+  Fill") the same (`gone_over`: its origin in the void, `in_void`). Those it carries die at the floor's line whatever their
+  `fall_from` (`death_line`: their seat's and the ride's teleport each frame would have taken the line down with the hummer), and
+  so do those it lets go of in the void (`let_go`): one that gets out on its feet there (a Move To while it falls, the driver's
+  body dead first, the ride's end; a controlled rider where the driver's body is, `feet_of` counting that body's height over the
+  void's floor) falls from where it got out, as off a ledge. Before, it stood where it was put: the AI's holds kept one under the
+  ground beside a hole there for good, and put one past the edge back on the ground alive (#662's own, on main).
 
 #### Hooks
 

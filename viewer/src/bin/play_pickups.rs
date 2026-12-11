@@ -301,7 +301,8 @@ struct Pickups {
     ready: bool,
     /// the loose bodies (pickups, used medkits, dropped guns) `physics` found fallen out of the world
     /// past the edge of a map that ends at its ground this frame (#674, play_editor_edge.rs
-    /// `fallen_out`), for `take_pickups` to take out: `physics` has no commands, and given some it
+    /// `fallen_out`), or under the editor's ground where they fell through a hole as its last hole went
+    /// (#692, `buried`), for `take_pickups` to take out: `physics` has no commands, and given some it
     /// would put a sync point of its own in the chain (testtools/captures.md)
     fallen: Vec<Entity>,
 }
@@ -1101,7 +1102,8 @@ fn rigid_step(b: &mut Body, tr: &mut Transform, dt: f32) -> bool {
 /// character's walk moves none of them (the module notes: the game has no kick, #356).
 #[allow(clippy::too_many_arguments)]
 fn physics(time: Res<Time>, player: Res<Player>, squad: Res<Squad>, mut blasts: ResMut<Blasts>, mut pickups: ResMut<Pickups>,
-           mut bodies: Query<(Entity, &mut Body, &mut Transform, &Visibility), Without<Held>>, swept: Res<super::bolts::Sweeps>) {
+           mut bodies: Query<(Entity, &mut Body, &mut Transform, &Visibility), Without<Held>>, swept: Res<super::bolts::Sweeps>,
+           mut seals: Local<u32>) {
     let dt = frame_dt(&time);
     if dt <= 0.0 {
         return;
@@ -1131,11 +1133,22 @@ fn physics(time: Res<Time>, player: Res<Player>, squad: Res<Squad>, mut blasts: 
     }
     // (the map's collision, for the edge of a map that ends at its ground: #674)
     let arena = world::arena();
+    // (#692) the map editor's ground has lost its last hole since the last frame: what fell through it goes (below)
+    let sealed = super::editor_edge::sealed(&mut seals);
     for (e, mut b, mut tr, vis) in &mut bodies {
         if *vis == Visibility::Hidden {
             continue;
         }
         let at = tr.translation;
+        // (#692) one down where it fell through a hole in the editor's ground when its last hole went: taken out (`take_pickups`),
+        // not put back up on the ground by the flat floor's height, with no hole left (play_editor_edge.rs `buried`)
+        if sealed && arena.as_ref().is_some_and(|a| super::editor_edge::buried(a, at)) {
+            if !pickups.fallen.contains(&e) {
+                super::editor_edge::log(Some(player.sim_time), &format!("loose body {e} was under the ground at {at:.2} as its last hole went: taken out"));
+                pickups.fallen.push(e);
+            }
+            continue;
+        }
         // a fixed per-body jitter for spins
         let j = b.jitter;
         // shot: knocked along the shot, and turned by where it was hit
@@ -1161,8 +1174,9 @@ fn physics(time: Res<Time>, player: Res<Player>, squad: Res<Squad>, mut blasts: 
             }
         }
         // (#674) one lying past the edge of a map that ends at its ground (put down before the ground was made smaller, or
-        // come to rest with its middle over the edge): nothing holds it up, so it falls (play_editor_edge.rs)
-        if !b.moving && arena.as_ref().is_some_and(|a| a.past_edge(at.x, at.z)) {
+        // come to rest with its middle over the edge), or over a hole cut in the editor's ground under it (#692): nothing
+        // holds it up, so it falls (play_editor_edge.rs)
+        if !b.moving && arena.as_ref().is_some_and(|a| a.over_void(at.x, at.z)) {
             b.moving = true;
             b.rest = None;
             b.quiet = 0.0;

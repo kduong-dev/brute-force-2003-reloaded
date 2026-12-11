@@ -774,8 +774,10 @@ impl MapFile {
                 file.kept.pools.extend(pools[n..].iter().cloned());
                 break;
             }
-            // (each named by its own place in the list: #188's review)
-            match read_pool(v).and_then(|p| super::editor_pools::check(&p).map(|_| p)) {
+            // (each named by its own place in the list: #188's review; none over a hole in the file's ground, #692: a pool
+            // needs a bottom, play_editor_pools.rs `bottomless`)
+            let bottom = |p: &Pool| file.ground.as_ref().and_then(|g| super::editor_pools::bottomless(g, p)).map_or(Ok(()), Err);
+            match read_pool(v).and_then(|p| super::editor_pools::check(&p).map(|_| p)).and_then(|p| bottom(&p).map(|_| p)) {
                 Ok(p) => file.pools.push(p),
                 Err(why) => {
                     problems.push(format!("pool {}: {why} (left out)", n + 1));
@@ -801,11 +803,12 @@ fn level_edit_json(e: &LevelEdit) -> Value {
     Value::object(m)
 }
 
-/// The ground as the file writes it: its grid (origin, spacing, cells), its heights by rows and each
-/// layer of paint (its texture's level and material, and its weights by rows).
+/// The ground as the file writes it: its grid (origin, spacing, cells), its heights by rows, each
+/// layer of paint (its texture's level and material, and its weights by rows) and its holes (#692:
+/// `hole_runs`, only with any, so a ground with none is written as before).
 fn ground_json(g: &Shape) -> Value {
     let side = g.grid.side();
-    Value::object(vec![
+    let mut members = vec![
         ("origin", vec2(g.grid.origin)),
         ("spacing", Value::f32(g.grid.spacing)),
         ("cells", Value::uint(g.grid.cells as u64)),
@@ -815,7 +818,55 @@ fn ground_json(g: &Shape) -> Value {
             ("material", hash(l.key.material)),
             ("weights", rows(&l.weights, side)),
         ])).collect())),
-    ])
+    ];
+    let runs = hole_runs(g);
+    if !runs.is_empty() {
+        let run = |(i, j, n): (usize, usize, usize)| Value::Array([i, j, n].map(|x| Value::uint(x as u64)).to_vec());
+        members.push(("holes", Value::Array(runs.into_iter().map(run).collect())));
+    }
+    Value::object(members)
+}
+
+/// A ground's holes (#692) as the file writes them: each row's runs of cells cut out along x, `(i, j,
+/// n)` for n cells from cell (i, j), the rows in turn. A hole a few cells across is a few runs, where
+/// a flag a cell would be the grid's 65,536 at MAX_CELLS.
+fn hole_runs(g: &Shape) -> Vec<(usize, usize, usize)> {
+    let n = g.grid.cells as usize;
+    let mut out = vec![];
+    for j in 0..n {
+        let row = &g.holes[j * n..(j + 1) * n];
+        let mut i = 0;
+        while i < n {
+            let run = row[i..].iter().take_while(|&&h| h).count();
+            if run > 0 {
+                out.push((i, j, run));
+            }
+            i += run.max(1);
+        }
+    }
+    out
+}
+
+/// A ground's holes read (#692: `hole_runs`' runs, none if the member is missing or null, as a file
+/// from before #692 has it) for a grid of `cells` cells a side, a flag a cell; or why not: a run that
+/// isn't three whole numbers, or one off the grid.
+fn read_holes(g: &Value, cells: usize) -> Result<Vec<bool>, String> {
+    let mut holes = vec![false; cells * cells];
+    let runs = match g.get("holes") {
+        None | Some(Value::Null) => return Ok(holes),
+        Some(v) => v.items().ok_or("its holes aren't a list of runs")?,
+    };
+    for (k, run) in runs.iter().enumerate() {
+        let r: Option<Vec<u32>> = run.items().filter(|a| a.len() == 3).and_then(|a| a.iter().map(Value::as_u32).collect());
+        let Some([i, j, n]) = r.map(|r| [r[0] as usize, r[1] as usize, r[2] as usize]) else {
+            return Err(format!("its hole run {} isn't three whole numbers (a cell's i and j, and how many cells along x)", k + 1));
+        };
+        if n == 0 || j >= cells || i + n > cells {
+            return Err(format!("its hole run {} ({i}, {j}, {n}) isn't on its grid of {cells} cells a side", k + 1));
+        }
+        holes[j * cells + i..j * cells + i + n].fill(true);
+    }
+    Ok(holes)
 }
 
 /// A pool as the file writes it: its liquid's level and type, its box, its shape, surface and depth.
@@ -968,7 +1019,7 @@ fn read_ground(g: &Value) -> Result<Shape, String> {
                              material: hash_at(l, "material").map_err(|w| format!("paint layer {}: {w}", k + 1))? };
         paint.push(Layer { key, weights: rows_at(l, "weights", side).map_err(|w| format!("paint layer {}: {w}", k + 1))? });
     }
-    let shape = Shape { grid, heights, paint };
+    let shape = Shape { grid, heights, paint, holes: read_holes(g, cells as usize)? };
     super::editor_ground::check(&shape)?;
     Ok(shape)
 }
@@ -2310,7 +2361,8 @@ mod tests {
                 LevelEdit { index: 3, kind: 0xe04e_5a0e, name: 0x0000_0042, pose: Some((Vec3::new(1.5, 0.25, -9.0), Quat::from_rotation_y(0.7))) },
                 LevelEdit { index: 9, kind: 0xfbdc_d828, name: 0x0000_0043, pose: None },
             ],
-            ground: Some(Shape { grid, heights, paint: vec![Layer { key: PaintKey { zone: "sdm_e34".into(), material: 0x0c0f_fee0 }, weights }] }),
+            ground: Some(Shape { grid, heights, paint: vec![Layer { key: PaintKey { zone: "sdm_e34".into(), material: 0x0c0f_fee0 }, weights }],
+                                 holes: vec![false; 16] }),
             pools: vec![Pool { key: LiquidKey { zone: "sdm_e13".into(), name: 0x0001_0203 }, lo: Vec2::new(-1.5, -1.0), hi: Vec2::new(1.25, 2.0),
                                round: true, surface: GROUND - 0.25, depth: 1.5 }],
             kept: Kept::default(),
@@ -2464,6 +2516,38 @@ mod tests {
         map.pools[0].depth = 0.0;
         let (back, problems) = MapFile::from_json(&map.to_json()).expect("read");
         assert!(back.pools.is_empty() && problems[0].contains("deep"), "{problems:?}");
+    }
+
+    /// #692: a ground's holes are written as runs along x and read back to the bit; a ground with none
+    /// is written as before (no member) and a file with none read with none; a run off the grid, or
+    /// not three whole numbers, leaves the ground out (kept); a pool over a hole is left out (kept),
+    /// saying a pool needs a bottom.
+    #[test]
+    fn a_grounds_holes_round_trip() {
+        assert!(!sample().to_json().contains("\"holes\""));
+        let mut map = sample();
+        // (cells (0, 0), (2, 0) and (3, 0) cut out, the row the sample's round pool keeps off)
+        for k in [0, 2, 3] {
+            map.ground.as_mut().unwrap().holes[k] = true;
+        }
+        let text = map.to_json();
+        assert!(text.contains("\"holes\": [\n      [0, 0, 1],\n      [2, 0, 2]\n    ]"), "{text}");
+        let (back, problems) = MapFile::from_json(&text).expect("read back");
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(back, map);
+        assert_eq!(back.to_json(), text);
+        for (from, to) in [("[2, 0, 2]", "[2, 0, 3]"), ("[2, 0, 2]", "[2, 4, 1]"), ("[2, 0, 2]", "[2, 0, 0]"), ("[2, 0, 2]", "[2, 0]"), ("[2, 0, 2]", "[2, -1, 1]")] {
+            let (back, problems) = MapFile::from_json(&text.replace(from, to)).expect("read");
+            assert!(back.ground.is_none() && back.kept.ground.is_some(), "{to}");
+            assert!(problems.len() == 1 && problems[0].contains("hole run 2"), "{to}: {problems:?}");
+        }
+        // (a pool over cell (3, 0): left out, the rest read)
+        let mut over = map.clone();
+        over.pools.push(Pool { lo: Vec2::new(1.2, -1.8), hi: Vec2::new(1.8, -1.2), round: false, ..map.pools[0].clone() });
+        let (back, problems) = MapFile::from_json(&over.to_json()).expect("read");
+        assert_eq!(back.pools, map.pools);
+        assert!(problems.len() == 1 && problems[0].contains("pool 2") && problems[0].contains("needs a bottom"), "{problems:?}");
+        assert_eq!(back.kept.pools.len(), 1);
     }
 
     /// Each pool is named by its own place in the file's list (#188's review: the third was called
