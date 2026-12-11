@@ -15,7 +15,9 @@
 //!    the edge falls (the floor past it is VOID_FLOOR, far down: it walks off a ledge, JUMP_FALL, as
 //!    off any other), and dies DEATH_DEPTH under the floor (`fell_to_death`). The controlled one dies
 //!    as from any other kill: the death camera, the hand-over to the next member, the test map's
-//!    respawn (play_testsquad.rs `fresh`, brought onto the ground).
+//!    respawn (play_testsquad.rs `fresh`, brought onto the ground). A falling character's place has the
+//!    void floor's height (its height over it apart, as in any fall): a dead one's is put where its body
+//!    is (`settle_body`), and the hand-over measures where the bodies are (play_orders.rs `body_at`).
 //!  - **The AI** doesn't walk off: past the edge there's no floor under it and nothing for its drop
 //!    probe to meet, so the demo's stand-ins for its routes hold it there (play.rs: no floor under it;
 //!    `ledge_ahead`, and #539's `ledge_slide` along the edge; nav/ledge-stop.md). One the AI steers
@@ -30,15 +32,17 @@
 //!    (play_pickups.rs `physics`), and an NPC made again from a map file there is put on the ground
 //!    inside the edge (play_testtools.rs, as the squad is).
 //!  - **What's taken out**: a grenade, or a loose pickup or gun under OUT_OF_WORLD (-500 m: the
-//!    game's 0x3a5524, under which a game object's update refuses it, FUN_00157c40) past the edge is
-//!    taken out of the world (`fallen_out`): a grenade with no blast (play_grenade.rs `fly_grenades`),
-//!    a pickup or gun despawned (play_pickups.rs `physics`, then `take_pickups`). A thrown grenade falls
-//!    on unarmed: its fuse counts from its first contact. A body goes sooner, BODY_DEPTH under the
-//!    floor, as a vaporised one is (no ragdoll, its model hidden: `take_out_fallen_body`,
-//!    `Player::vaporised`): the game's -500 m isn't a dead character's (FUN_00157c40 leaves one out),
-//!    and the ragdoll slows down in a long fall (play_ragdoll.rs), so a body took minutes to reach it.
-//!  - **The hummer** can't be put on such a map: the editor places none, and play_vehicles.rs's come
-//!    from a level's placements. Its own out-of-world rule is play_driving.rs's (`OUT_OF_WORLD`).
+//!    game's 0x3a5524, under which a game object's update refuses it, FUN_00157c40) is taken out of
+//!    the world (`fallen_out`; on such a map only what went over the edge gets that deep, wherever it
+//!    drifted): a grenade with no blast (play_grenade.rs `fly_grenades`), a pickup or gun despawned
+//!    (play_pickups.rs `physics`, then `take_pickups`). A thrown grenade falls on unarmed: its fuse
+//!    counts from its first contact. A body goes sooner, BODY_DEPTH under the floor, as a vaporised one
+//!    is (no ragdoll, its model hidden: `take_out_fallen_body`, `Player::vaporised`): the game's -500 m
+//!    isn't a dead character's (FUN_00157c40 leaves one out), and the ragdoll slows down in a long fall
+//!    (play_ragdoll.rs), so a body took minutes to reach it. Until then its floor past the edge is the
+//!    void's (`void_under`, play_ragdoll.rs `floor_under`), so it makes no thud in the air.
+//!  - **The hummer** can't be put on such a map: the editor places none (#662), and play_vehicles.rs's
+//!    come from a level's placements. Its own out-of-world rule is play_driving.rs's (`OUT_OF_WORLD`).
 //!  - **No systems**: what's here is called from the systems that move each thing, so the schedule is
 //!    the one it was without the module (a system added to `Update` can move unrelated ones: play.rs
 //!    `BARE_FLOOR`, testtools/captures.md).
@@ -56,8 +60,9 @@ use super::*;
 /// DEPTH_RANGE), but that one is on the ground, and this is past its edge alone.
 pub(super) const DEATH_DEPTH: f32 = 20.0;
 
-/// How far (m) under the floor's height (play.rs GROUND) a body past the edge is taken out
-/// (`take_out_fallen_body`): **a guess**, the demo's own, deep enough that its fall is seen and the
+/// How far (m) under the floor's height (play.rs GROUND) a body on a map that ends at its ground is
+/// taken out (`take_out_fallen_body`; only one that went over the edge gets there, the ground's pits
+/// being 25 m deep at most): **a guess**, the demo's own, deep enough that its fall is seen and the
 /// body is far down when it goes (the death camera stays where the character died, play_camera.rs
 /// `update_dead`, so the dead one's own view has lost it by then). Not OUT_OF_WORLD: the game's
 /// -500 m leaves a dead character out (FUN_00157c40 takes a body out by its vanish timer instead,
@@ -81,6 +86,15 @@ const INSET: f32 = 1.0;
 /// floor.
 pub(super) fn void_at(a: &world::Arena, x: f32, z: f32) -> Option<f32> {
     a.past_edge(x, z).then_some(VOID_FLOOR)
+}
+
+/// The floor under any point of `a`, a map that ends at its ground, that has nothing else under it
+/// (past the edge, or under the ground): VOID_FLOOR. None on any other map. A ragdoll's, where the
+/// arena has no floor under a point (play_ragdoll.rs `floor_under`): its own fallback is the floor its
+/// character died over, so a body thrown over the edge, or dead in the fall there (`settle_body`),
+/// came down on it in the air (its thud, `Ragdoll::landed`).
+pub(super) fn void_under(a: &world::Arena) -> Option<f32> {
+    a.edge().map(|_| VOID_FLOOR)
 }
 
 /// Where feet at (x, z) past the edge of the current map, if it ends at its ground, are brought onto
@@ -122,11 +136,13 @@ pub(super) fn put_on_ground(a: &world::Arena, u: &mut Player) -> bool {
 }
 
 /// Whether `u`, a living character on the map `a`, went over the edge of a map that ends at its
-/// ground and is DEATH_DEPTH under the floor: if so it dies there, from a fall with no landing
-/// (`Cause::fall`, `enemies::lethal`: its hit points and a stamina shield's), and through the
-/// invincibility switch too (`invincible::deliberately`: out of the world, nothing holds it, play_invincible.rs). No
-/// blood: nothing hit it. Its body falls on (the ragdoll keeps its fall, play.rs `death_velocity`)
-/// until `take_out_fallen_body` takes it.
+/// ground and died DEATH_DEPTH under the floor: from a fall with no landing (`Cause::fall`,
+/// `enemies::lethal`: its hit points and a stamina shield's), and through the invincibility switch
+/// too (`invincible::deliberately`: out of the world, nothing holds it, play_invincible.rs). No blood:
+/// nothing hit it. Its place is put where its body is (`settle_body`), and the body falls on (the
+/// ragdoll keeps its fall, play.rs `death_velocity`) until `take_out_fallen_body` takes it. Not when
+/// the hit refuses the kill (play.rs `take_hit`: a cutscene has the world): it falls on, the kill
+/// asked again each frame it's down there.
 pub(super) fn fell_to_death(a: &world::Arena, u: &mut Player, game: &Game) -> bool {
     let feet = u.position.y + GROUND + u.height.max(0.0);
     if feet >= GROUND - DEATH_DEPTH || !a.past_edge(u.position.x, u.position.z) {
@@ -136,27 +152,49 @@ pub(super) fn fell_to_death(a: &world::Arena, u: &mut Player, game: &Game) -> bo
     let (bled, all) = (u.blood.len(), enemies::lethal(u));
     invincible::deliberately(|| hurt(u, game, all, chatter::Cause::fall(FALL_DAMAGE_TYPE), Vec3::ZERO, at, -1));
     u.blood.truncate(bled);
-    log(Some(u.sim_time), &format!("{} fell past the edge to {at:.2}, {DEATH_DEPTH} m under the floor: {}", unit_name(u),
-                             if u.dead { "dead" } else { "not killed" }));
+    if !u.dead {
+        return false;
+    }
+    settle_body(u);
+    log(Some(u.sim_time), &format!("{} fell past the edge to {at:.2}, {DEATH_DEPTH} m under the floor: dead", unit_name(u)));
     true
 }
 
-/// Whether a thing at `at` has fallen out of the world past the edge of the current map, if it ends
-/// at its ground: past the edge and under OUT_OF_WORLD (the game's -500 m, 0x3a5524: FUN_00157c40
-/// refuses an object under it). What a grenade, a loose pickup or a gun is taken out at.
-pub(super) fn fallen_out(at: Vec3) -> bool {
-    at.y < driving::OUT_OF_WORLD && world::arena().is_some_and(|a| a.past_edge(at.x, at.z))
+/// Puts the place of `u`, a character dead past the edge of a map that ends at its ground, where its
+/// body went down: falling there its place's height was the void floor's (VOID_FLOOR, 1000 m down),
+/// its height over that floor apart (play.rs `update_player`: an airborne character's), and a dead
+/// one's place stays as it died, so through the death camera's 4 s the hand-over (play_orders.rs
+/// `hand_over`), the squad's sounds (play.rs `play_sounds`) and the chatter's gates (play_chatter.rs)
+/// had it 1000 m down. Its height goes into its place's (0 after): where it's drawn and where its
+/// ragdoll starts stay the same (play.rs `update_player`'s bodies). At the death (`fell_to_death`), and
+/// each frame for one killed in the fall there by anything else (play.rs's bodies). Nothing for a body
+/// on the ground, or on any other map.
+pub(super) fn settle_body(u: &mut Player) {
+    if !u.dead || u.height <= 0.0 || !world::arena().is_some_and(|a| a.past_edge(u.position.x, u.position.z)) {
+        return;
+    }
+    u.position.y += u.height;
+    u.height = 0.0;
 }
 
-/// Takes `u`'s body out of the world if its ragdoll's root is past the edge of the current map, if
-/// it ends at its ground, and BODY_DEPTH under the floor: as a vaporised one is (`Player::vaporised`:
-/// no ragdoll, none made again, its model hidden, ragdoll::hide_vaporised; as the game's
-/// FUN_001252b0 takes a body out). Each frame for each dead one with a ragdoll (play.rs
-/// `update_player`); `now` is the controlled character's clock, for the log (a dead one's own
-/// stopped at its death).
+/// Whether a thing at `at` has fallen out of the world on the current map, if it ends at its ground:
+/// under OUT_OF_WORLD (the game's -500 m, 0x3a5524: FUN_00157c40 refuses an object under it), which
+/// on such a map only what went over the edge gets to (the ground goes 25 m under the floor at most,
+/// play_editor_ground.rs DEPTH_RANGE), wherever it has drifted. What a grenade, a loose pickup or a
+/// gun is taken out at. False on any other map.
+pub(super) fn fallen_out(at: Vec3) -> bool {
+    at.y < driving::OUT_OF_WORLD && world::arena().is_some_and(|a| a.edge().is_some())
+}
+
+/// Takes `u`'s body out of the world if the current map ends at its ground and its ragdoll's root is
+/// BODY_DEPTH under the floor, which on such a map only a body that went over the edge gets to (as
+/// `fallen_out`): as a vaporised one is (`Player::vaporised`: no ragdoll, none made again, its model
+/// hidden, ragdoll::hide_vaporised; as the game's FUN_001252b0 takes a body out). Each frame for each
+/// dead one with a ragdoll (play.rs `update_player`); `now` is the latest of the squad's clocks, for
+/// the log (a dead one's own stopped at its death).
 pub(super) fn take_out_fallen_body(u: &mut Player, now: f32) {
     let Some(at) = u.ragdoll.as_ref().map(|r| r.root()) else { return };
-    if at.y >= GROUND - BODY_DEPTH || !world::arena().is_some_and(|a| a.past_edge(at.x, at.z)) {
+    if at.y >= GROUND - BODY_DEPTH || !world::arena().is_some_and(|a| a.edge().is_some()) {
         return;
     }
     u.ragdoll = None;
@@ -164,8 +202,8 @@ pub(super) fn take_out_fallen_body(u: &mut Player, now: f32) {
     log(Some(now), &format!("{}'s body fell past the edge to {at:.2}, {BODY_DEPTH} m under the floor: taken out", unit_name(u)));
 }
 
-/// BF_EDGE_LOG=1: a line for what the edge dealt with, at `t` (s, the controlled character's clock),
-/// if it's known.
+/// BF_EDGE_LOG=1: a line for what the edge dealt with, at `t` (s: the clock of the one it's about, or
+/// for a body the latest of the squad's, `take_out_fallen_body`), if it's known.
 pub(super) fn log(t: Option<f32>, what: &str) {
     if std::env::var("BF_EDGE_LOG").is_ok() {
         match t {

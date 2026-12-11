@@ -614,14 +614,15 @@ pub struct HandedOver {
 /// of `old`'s world point (char+0x24c), else MOVE_OUT to it. Then they all follow the one taken (FUN_0005cbc0): the demo's AI follows the controlled
 /// character anyway. Which members it re-ordered, for the lines (the one left says by its mode,
 /// the members it re-ordered answer: play_chatter.rs `hand_over`). The world point is the one
-/// left's own (play_routes.rs `Router::own_at`, #335), its place without one.
+/// left's own (play_routes.rs `Router::own_at`, #335), its place without one. The characters'
+/// places are where their bodies are (`body_at`), as the game's nodes are.
 pub fn hand_over(old: &mut Player, squad: &mut [Player], new: usize) -> HandedOver {
     let Some(taken) = squad.get(new) else { return HandedOver::default() };
-    let apart = old.position.distance(taken.position);
+    let apart = body_at(old).distance(body_at(taken));
     if apart <= HAND_OVER_FAR {
         return HandedOver::default();
     }
-    let (now, at) = (old.sim_time, old.router.own_at.unwrap_or(old.position));
+    let (now, at) = (old.sim_time, old.router.own_at.unwrap_or_else(|| body_at(old)));
     if log_level() > 0 {
         println!("t={now:.2} order: the hand-over from {} to {} is {apart:.1} m: over {HAND_OVER_FAR} m, {} stands its ground", unit_name(old),
                  unit_name(taken), unit_name(old));
@@ -641,6 +642,16 @@ pub fn hand_over(old: &mut Player, squad: &mut [Player], new: usize) -> HandedOv
         }
     }
     out
+}
+
+/// Where `u`'s body is, for the hand-over (`hand_over`): its place raised by its height in the air.
+/// An airborne character's place has the height of the floor under it and its height over that
+/// floor apart (play.rs `update_player`), which past the edge of a map made with the map editor's
+/// CREATE LEVEL is the void's, 1000 m down (#674, play_editor_edge.rs VOID_FLOOR): measured from
+/// its place, a leader falling there was always the far case's 999 m away. The same as its place
+/// on its feet.
+fn body_at(u: &Player) -> Vec3 {
+    u.position + Vec3::Y * u.height.max(0.0)
 }
 
 /// The one control has gone to (`u`, the controlled character now): its goals popped
@@ -1120,5 +1131,26 @@ mod tests {
         assert_eq!(turret_personality(&u, &game), None, "a dummy that follows: no goal");
         u.kind = both;
         assert_eq!(turret_personality(&u, &game), None, "whatever its type");
+    }
+
+    /// The hand-over measures where the two bodies are (`body_at`, #674): a leader falling past the
+    /// edge of a map made with CREATE LEVEL has its place at the void floor's height (1000 m down,
+    /// play_editor_edge.rs VOID_FLOOR), its height over it apart. 20 m under the floor and 20.6 m
+    /// from the one taken, that's the near case, which re-orders no one (measured from its place it
+    /// was 999 m: the far case's GUARD and MOVE_OUT to the void). 72.8 m off it's the far case.
+    #[test]
+    fn the_hand_over_measures_where_the_bodies_are() {
+        let mut old = Player::new(2);
+        old.position = Vec3::new(0.0, editor_edge::VOID_FLOOR - GROUND, -10.0);
+        // (its feet 20 m under the floor's height, GROUND)
+        old.height = (GROUND - 20.0) - old.position.y - GROUND;
+        let mut squad = vec![Player::new(0)];
+        squad[0].position = Vec3::new(0.0, 0.0, -5.0);
+        let near = hand_over(&mut old, &mut squad, 0);
+        assert!(!near.far && near.held.is_empty() && near.moved.is_empty(), "20.6 m between the bodies: the near case");
+        assert_eq!(old.command.mode, Mode::Follow, "the one left keeps its mode");
+        squad[0].position = Vec3::new(0.0, 0.0, 60.0);
+        assert!(hand_over(&mut old, &mut squad, 0).far, "72.8 m between the bodies: the far case");
+        assert_eq!(old.command.mode, Mode::Guard, "the one left stands its ground");
     }
 }

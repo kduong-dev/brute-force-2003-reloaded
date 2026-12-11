@@ -6878,11 +6878,15 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     }
     // bodies: the dead fall limp (the game's ragdoll, play_ragdoll.rs). Nothing living does: the game
     // never knocks one of the squad down (#471, play_squad_hit.rs)
-    // (the hooks' clock, for the edge's log: a dead one's own stopped at its death, #674)
-    let now = player.sim_time;
+    // (the latest of the squad's clocks, for the edge's log: a dead one's own stops at its death, the controlled
+    // character's too while the hand-over is waited for, #674)
+    let now = squad.0.iter().map(|m| m.sim_time).fold(player.sim_time, f32::max);
     for u in std::iter::once(&mut *player).chain(squad.0.iter_mut()) {
         let Some(l) = u.loaded.take() else { continue };
         let surface_land = game.0.surfaces.get(u.surface).map(|s| s.jump_land.clone()).unwrap_or_default();
+        // (#674) one killed in a fall past the edge of a map that ends at its ground: its place where its body is, not at the
+        // void's floor 1000 m down (play_editor_edge.rs `settle_body`)
+        editor_edge::settle_body(u);
         // (the model is drawn raised by its sole lift: the ragdoll starts where it's drawn; where
         // the level has no collision, its floor is the feet's)
         let frame = Mat4::from_rotation_translation(Quat::from_rotation_y(u.yaw), u.position + Vec3::Y * (u.height + u.lift_now));
