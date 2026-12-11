@@ -23,25 +23,33 @@
 //!    (`read_level`). Its buttons (`buttons`): the sun's, the fill's and the ambient's brightness a
 //!    step down and up, the sun turned (TURN_STEP) and raised or lowered (HEIGHT_STEP), its colour
 //!    (the next of `SUN_COLOURS`), and back to the sky menu. A row picked and then changed keeps its
-//!    row's name ("Night", changed): the note says what the values are.
+//!    row's name and is marked edited ("Now: Night, edited"): the note says what the values are. A
+//!    step goes to a multiple of itself (`step`, `turn`: from 141 deg, Sun turn + gives 180 and Sun turn
+//!    - then 150). A level's lighting is read once a session, one read at a time (a second click on the
+//!    level being read waits for that read); a value changed while a level is read is lost when the
+//!    level's lighting comes in (a row picked meanwhile lets the read go).
 //!  - **What it lights** (`map_lighting`): bevy's directional lights, a colour and a way each (never
 //!    their illuminance: the Vengar view puts the level's out by it, play_vengar.rs `vision_lights`),
-//!    and the ambient light. On the test map those are `test_floor`'s key and fill (`FloorLight`);
-//!    on a level, `spawn_lighting`'s two lights of its outdoor pair by their slot (a slot the level
-//!    has no light in gets one of the demo's, `MadeLight`). They light the characters, the placed
-//!    scenery and objects, the test map's floor and the editor's ground, as the level's own pair and
-//!    ambient do; the light tool's lamps add on top (play_editor_lights.rs). On a level also: the
-//!    light buffers made from its lights take the new pair as their outdoor pair (level_scene.rs
-//!    `outdoor_pair_into`), so lamps.wgsl's `indoor_swap` still finds bevy's lights and lights the
-//!    surfaces the level lights from inside by its own indoor pair; and the terrain, drawn by its
-//!    baked light alone (level_scene.rs `spawn_level`), is scaled by how much the ground's light
-//!    changes (`terrain_factor`), its bump map lit by the new sun (`TerrainBump`).
+//!    which of them casts the characters' shadow (`shadow_slot`: the sun, whenever the map has a
+//!    lighting of its own; the level's choice with its own) and the ambient light. On the test map
+//!    those are `test_floor`'s key and fill (`FloorLight`); on a level, `spawn_lighting`'s two lights
+//!    of its outdoor pair by their slot (a slot the level has no light in gets one of the demo's,
+//!    `MadeLight`). They light the characters, the placed scenery and objects, the test map's floor
+//!    and the editor's ground, as the level's own pair and ambient do; the light tool's lamps add on
+//!    top (play_editor_lights.rs). On a level also: the light buffers made from its lights take the
+//!    new pair as their outdoor pair (level_scene.rs `outdoor_pair_into`), so lamps.wgsl's
+//!    `indoor_swap` still finds bevy's lights and lights the surfaces the level lights from inside by
+//!    its own indoor pair; and the terrain, drawn by its baked light alone (level_scene.rs
+//!    `spawn_level`), is scaled by how much the ground's light changes (`terrain_factor`), its bump
+//!    map lit by the new sun (`TerrainBump`). Those wait while the Vengar view is on (its lights are
+//!    out and its terrain is drawn by copies of the layers, play_vengar.rs `vision_terrain`).
 //!  - **What it leaves**: the indoor pair (#705), the lava's key colour (BF_LavaMaterial's v0, taken
 //!    as the level loads), the sky (the sky tool's) and the fog (#699). A level with no directional
 //!    light at all (none of the level list's) keeps the made-up sun `spawn_lighting` gives it.
 //!  - **Saved** with the map (play_editor_maps.rs, a member of its own, `lighting`, where the map has a
-//!    lighting of its own: `lighting_json`, `read_lighting`); a file without one, an older demo's,
-//!    lights the map as its own, and a member this demo doesn't know (#705's) is kept and written back.
+//!    lighting of its own: `FileLighting`, `lighting_json`, `read_lighting`); a file without one, an
+//!    older demo's, lights the map as its own, and a member this demo doesn't know (#705's) is kept and
+//!    written back whatever row is picked after (the map's own too: `MapLight::file`).
 //!    A new map (`Session::maps`) starts with its own lighting: an imported level's is the level's.
 //!
 //! Test hooks: BF_EDITOR_LIGHTING=<s>,<word>[,<values>][;...] (`Op::read`): `open` (the page, in
@@ -65,7 +73,7 @@ use bf_viewer::bf::bxml::{self, SchemaSet};
 use bf_viewer::bf::character::light_types_of;
 use bf_viewer::bf::level::{file_slots, lighting_of, Level, LevelLight};
 use bf_viewer::json::Value;
-use bf_viewer::level_scene::{light_buffer, outdoor_pair_into, pairs_of, touch_materials, LevelMaterial, TerrainBump};
+use bf_viewer::level_scene::{light_buffer, outdoor_pair_into, pairs_of, shadow_light, touch_materials, LevelMaterial, TerrainBump};
 
 use super::*;
 use super::editor::EditorMode;
@@ -82,19 +90,29 @@ pub(super) const KEY_WORDS: &str = "Y: the sky";
 pub(super) const HOST: Panel = Panel::Sky;
 pub(super) const OPEN_BUTTON: &str = "Map lighting: sun, fill, ambient";
 /// A brightness's least and most (the sun's, the fill's and the ambient's: a factor on its colour).
-/// The levels' own are within it (each light-object's colour, 0-1 a channel, x its strength, at most
-/// 1, decompiled/xml levels-*.xml; the object ambients up to splash_screen's 1.0).
+/// The levels' own are within it but for a hair, held to it as they're taken (`PairLight::of`,
+/// `Ambient::of`): of the outdoor pairs' slots, a light-object's colour (0-1 a channel) x its strength
+/// (its transform's third column's length) comes to 1.0000082 on mp7's key h_e7c392fd and 1.0000007
+/// on m09_a's and m09_x's (white at a column a little over 1), at most 0.988 on every other level
+/// (sdm_m03's and sdm_e34's keys); the object ambients reach splash_screen's 1.0 (decompiled/xml
+/// levels-*.xml).
 const BRIGHTNESS: (f32, f32) = (0.0, 1.0);
+/// How far past BRIGHTNESS's most a map file's brightness may be and still be read (as the most): an
+/// earlier build of #704 wrote the levels' own as they were (mp7's 1.0000082). The demo's.
+const READ_SLACK: f32 = 1e-4;
 /// The buttons' steps: the sun's and the fill's brightness, the ambient's (finer: the levels' are
-/// 0 to 0.36 but splash_screen's), the sun's turn and its height (degrees). The demo's.
+/// 0 to 0.36 but splash_screen's), the sun's turn and its height (degrees). A step goes to a multiple
+/// of itself (`step`, `turn`), so a level's own value is left by its first. The demo's.
 const LIGHT_STEP: f32 = 0.05;
 const AMBIENT_STEP: f32 = 0.02;
 const TURN_STEP: f32 = 30.0;
 const HEIGHT_STEP: f32 = 10.0;
-/// How low and how high the sun may be (degrees from level): short of straight up and down, where
-/// its way round would be lost. The levels' own reach -82 (m07_c's key, from below) and 47 (sdm_e40's);
-/// a fill from below (m14_a's, sdm_m07's key) is past -85 and is kept as the level has it unless
-/// turned. The demo's.
+/// How low and how high the Sun lower and Sun higher buttons put the sun (degrees from level): short
+/// of straight up and down, where its way round would be lost. The levels' keys (their outdoor slot 0)
+/// are from 2.9 (m05_y's) to 47.2 (sdm_e40's) up but sdm_m07's, from below at -89.4, which is kept as
+/// the level has it (turned too) until it's raised or lowered; their fills (slot 1) reach -82.8
+/// (m07_c's), -81.1 (m14_a's, m14_b's, m14_d's) and 78.6 (sdm_m07's). decompiled/xml levels-*.xml.
+/// The demo's.
 const HEIGHTS: (f32, f32) = (-85.0, 85.0);
 /// The least a channel of a set light's colour is (sRGB 0-1): lamps.wgsl's `indoor_swap` lights the
 /// indoor pair only while one of bevy's lights it takes for the outdoor pair is lit (the Vengar view's
@@ -125,7 +143,9 @@ const NIGHT_AMBIENT: [f32; 3] = [0.054902, 0.05098, 0.047059];
 
 /// The sun colours the Sun colour button steps through: the levels' outdoor keys' colours
 /// (h_f08eb2f3 of the light-object in their outdoor pair's slot 0, decompiled/xml levels-*.xml; e34's
-/// moon its slot 1), a hue each (taken over its brightest channel, `split`). The names are the demo's.
+/// moon and m14_c's violet are their slot 1: m14_c's slot 0, h_eec4a26b, is a dim blue, and its violet
+/// h_e7c392fd the brighter, which casts its characters' shadow), a hue each (taken over its brightest
+/// channel, `split`). The names are the demo's.
 const SUN_COLOURS: [(&str, [f32; 3], &str); 12] = [
     ("white", [1.0, 1.0, 1.0], "m09_a, mp7, the tutorial"),
     ("cool white", [0.819608, 0.913725, 0.988235], "sdm_e34"),
@@ -136,7 +156,7 @@ const SUN_COLOURS: [(&str, [f32; 3], &str); 12] = [
     ("dusk red", [0.580392, 0.337255, 0.294118], "e34's key"),
     ("olive", [0.607843, 0.647059, 0.360784], "m01_a, m05_b"),
     ("lilac", [0.921569, 0.886275, 0.956863], "m14_a, m14_b"),
-    ("violet", [0.784314, 0.501961, 0.87451], "m14_c"),
+    ("violet", [0.784314, 0.501961, 0.87451], "m14_c's slot 1"),
     ("sky blue", [0.360784, 0.490196, 0.796078], "m02_a"),
     ("moon blue", [0.203922, 0.266667, 0.486275], "e34's h_011d2ada"),
 ];
@@ -150,13 +170,18 @@ const LEVEL: &str = "level:";
 /// The list's rows before the levels': this map's own, Night, Day.
 const PRESET_ROWS: usize = 3;
 /// The members of a map file's `lighting` this demo reads (`read_lighting`); any other is kept.
-const MEMBERS: [&str; 4] = ["from", "sun", "fill", "ambient"];
+const MEMBERS: [&str; 5] = ["from", "sun", "fill", "ambient", "edited"];
 
 /// A colour (0-1 a channel) as its hue (the colour over its brightest channel; white for black) and
 /// that brightest channel.
 fn split(c: [f32; 3]) -> ([f32; 3], f32) {
     let top = c.iter().copied().fold(0.0, f32::max);
     if top <= 0.0 { ([1.0; 3], 0.0) } else { (c.map(|x| (x / top).clamp(0.0, 1.0)), top) }
+}
+
+/// A brightness held to BRIGHTNESS (a level's own a hair over 1: see there).
+fn within(b: f32) -> f32 {
+    b.clamp(BRIGHTNESS.0, BRIGHTNESS.1)
 }
 
 /// A colour (0-1 a channel) as 8 bits a channel, rounded: its hex in the note.
@@ -180,10 +205,11 @@ pub(super) struct PairLight {
 }
 
 impl PairLight {
-    /// The light of colour `colour` (sRGB 0-1, a level light's colour x its strength) toward `toward`.
+    /// The light of colour `colour` (sRGB 0-1, a level light's colour x its strength) toward `toward`,
+    /// its brightness held to BRIGHTNESS (mp7's key is 1.0000082).
     fn of(colour: [f32; 3], toward: Vec3) -> PairLight {
         let (hue, brightness) = split(colour);
-        PairLight { hue, brightness, toward: toward.normalize_or(Vec3::Y) }
+        PairLight { hue, brightness: within(brightness), toward: toward.normalize_or(Vec3::Y) }
     }
 
     /// An empty slot's: black, from straight up.
@@ -201,12 +227,13 @@ impl PairLight {
         self.toward.normalize_or(Vec3::Y)
     }
 
-    /// Where it is round the map (degrees from +z toward +x, 0-360) and how high (degrees from level).
+    /// Where it is round the map: degrees from +z toward +x, 0-360.
     fn bearing(&self) -> f32 {
         let t = self.way();
         t.x.atan2(t.z).to_degrees().rem_euclid(360.0)
     }
 
+    /// How high it is: degrees from level, up positive (-90 straight below, 90 straight above).
     fn height(&self) -> f32 {
         self.way().y.clamp(-1.0, 1.0).asin().to_degrees()
     }
@@ -220,10 +247,11 @@ pub(super) struct Ambient {
 }
 
 impl Ambient {
-    /// The ambient of colour `colour` (sRGB 0-1, a level's object ambient).
+    /// The ambient of colour `colour` (sRGB 0-1, a level's object ambient), its brightness held to
+    /// BRIGHTNESS.
     fn of(colour: [f32; 3]) -> Ambient {
         let (hue, brightness) = split(colour);
-        Ambient { hue, brightness }
+        Ambient { hue, brightness: within(brightness) }
     }
 
     /// Its colour: its hue x its brightness.
@@ -234,15 +262,14 @@ impl Ambient {
 
 /// A map's lighting of its own (see the module's notes): what it came from (`OWN`, `NIGHT`, `DAY`, or
 /// LEVEL and a zone; another word, a later demo's, is shown as it is), its sun (slot 0), its fill
-/// (slot 1) and its ambient, and the members of a map file's `lighting` this demo doesn't read, kept
-/// for its save (#705's).
+/// (slot 1) and its ambient, and whether a value was changed since (`edited`: the note says so).
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct MapLighting {
     from: String,
     sun: PairLight,
     fill: PairLight,
     ambient: Ambient,
-    kept: Vec<(String, Value)>,
+    edited: bool,
 }
 
 impl MapLighting {
@@ -252,28 +279,38 @@ impl MapLighting {
     }
 }
 
+/// A map file's `lighting` (play_editor_maps.rs `MapFile`): the map's lighting where it has one of its
+/// own (None: its own) and the members of it this demo doesn't read (#705's), kept for its save
+/// whatever the map's lighting is (`MapLight::kept`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct FileLighting {
+    pub(super) setting: Option<MapLighting>,
+    pub(super) kept: Vec<(String, Value)>,
+}
+
 /// The Night preset (the demo's, its values the levels': NIGHT_SUN at NIGHT_SHARE, NIGHT_FILL,
 /// NIGHT_AMBIENT).
 fn night() -> MapLighting {
     let mut sun = PairLight::of(NIGHT_SUN.0, NIGHT_SUN.1);
     sun.brightness *= NIGHT_SHARE;
-    MapLighting { from: NIGHT.into(), sun, fill: PairLight::of(NIGHT_FILL.0, NIGHT_FILL.1), ambient: Ambient::of(NIGHT_AMBIENT), kept: vec![] }
+    MapLighting { from: NIGHT.into(), sun, fill: PairLight::of(NIGHT_FILL.0, NIGHT_FILL.1), ambient: Ambient::of(NIGHT_AMBIENT), edited: false }
 }
 
 /// The Day preset: the flat test map's own key, fill and ambient (play.rs `test_floor`: FLOOR_KEY
 /// shining from FLOOR_KEY_FROM at the origin, FLOOR_FILL from FLOOR_FILL_FROM, FLOOR_AMBIENT).
 fn day() -> MapLighting {
     MapLighting { from: DAY.into(), sun: PairLight::of(FLOOR_KEY, FLOOR_KEY_FROM), fill: PairLight::of(FLOOR_FILL, FLOOR_FILL_FROM),
-                  ambient: Ambient::of(FLOOR_AMBIENT), kept: vec![] }
+                  ambient: Ambient::of(FLOOR_AMBIENT), edited: false }
 }
 
 /// A level's lighting from its directional lights (in its file's order) and its object ambient: its
 /// outdoor pair's slot 0 the sun, slot 1 the fill (`file_slots`, FUN_000dcc10's rule; an empty slot
-/// black), each at its colour x its strength toward minus its `dir`.
+/// black), each at its colour x its strength toward minus its `dir` (`PairLight::of`: held to
+/// BRIGHTNESS).
 fn from_lights(lights: &[LevelLight], ambient: [f32; 3], from: String) -> MapLighting {
     let [sun, fill] = file_slots(lights, false);
     let pair = |l: Option<&LevelLight>| l.map_or(PairLight::none(), |l| PairLight::of(l.lit_color(), -l.dir));
-    MapLighting { from, sun: pair(sun), fill: pair(fill), ambient: Ambient::of(ambient), kept: vec![] }
+    MapLighting { from, sun: pair(sun), fill: pair(fill), ambient: Ambient::of(ambient), edited: false }
 }
 
 /// The map's own lighting as a setting: its level's (`from_lights`), the test map's (`day`).
@@ -294,6 +331,12 @@ fn from_words(from: &str) -> String {
     }
 }
 
+/// What a lighting reads as in the note and the log: its `from`'s words, and "edited" once a value
+/// was changed (the tester's note on #704: "this map's own" after Ambient + said nothing of it).
+fn lighting_words(l: &MapLighting) -> String {
+    if l.edited { format!("{}, edited", from_words(&l.from)) } else { from_words(&l.from) }
+}
+
 /// The name of the palette's colour (`SUN_COLOURS`) that `hue` is, if it's one.
 fn colour_name(hue: [f32; 3]) -> Option<&'static str> {
     SUN_COLOURS.iter().find(|c| split(c.1).0.iter().zip(hue).all(|(a, b)| (a - b).abs() < 1e-3)).map(|c| c.0)
@@ -302,33 +345,52 @@ fn colour_name(hue: [f32; 3]) -> Option<&'static str> {
 // ---------------------------------------------------------------------------------------------
 // The map file's member
 
-/// A map's lighting as its map file's `lighting` (play_editor_maps.rs `MapFile::to_json`): `from`, then
-/// the sun and the fill (`colour`: the hue, `brightness`, `toward`) and the ambient (`colour`,
-/// `brightness`), then the members kept, as they were.
-pub(super) fn lighting_json(l: &MapLighting) -> Value {
+/// A map file's `lighting` (play_editor_maps.rs `MapFile::to_json`): `from` (the map's own, `OWN`,
+/// where it has no lighting of its own), then its lighting's sun and fill (`colour`: the hue,
+/// `brightness`, `toward`), its ambient (`colour`, `brightness`) and `edited` where it was, then the
+/// members kept, as they were.
+pub(super) fn lighting_json(f: &FileLighting) -> Value {
     let colour = |c: [f32; 3]| Value::Array(c.iter().map(|&x| Value::f32(x)).collect());
     let pair = |p: &PairLight| Value::object(vec![("colour", colour(p.hue)), ("brightness", Value::f32(p.brightness)),
                                                   ("toward", Value::Array(p.toward.to_array().iter().map(|&x| Value::f32(x)).collect()))]);
-    let mut members = vec![("from".to_string(), Value::text(l.from.clone())), ("sun".into(), pair(&l.sun)), ("fill".into(), pair(&l.fill)),
-                           ("ambient".into(), Value::object(vec![("colour", colour(l.ambient.hue)), ("brightness", Value::f32(l.ambient.brightness))]))];
-    members.extend(l.kept.iter().cloned());
+    let from = f.setting.as_ref().map_or(OWN, |l| l.from.as_str());
+    let mut members = vec![("from".to_string(), Value::text(from.to_string()))];
+    if let Some(l) = &f.setting {
+        members.extend([("sun".to_string(), pair(&l.sun)), ("fill".into(), pair(&l.fill)),
+                        ("ambient".into(), Value::object(vec![("colour", colour(l.ambient.hue)), ("brightness", Value::f32(l.ambient.brightness))]))]);
+        if l.edited {
+            members.push(("edited".into(), Value::Bool(true)));
+        }
+    }
+    members.extend(f.kept.iter().cloned());
     Value::Object(members)
 }
 
 /// A map file's `lighting` read back (play_editor_maps.rs `MapFile::from_json`), or why it isn't one
-/// the page could have set: each colour three numbers from 0 to 1, each brightness within BRIGHTNESS,
-/// each way three numbers not all 0. A missing `from` reads as the map's own; members it doesn't know
-/// are kept.
-pub(super) fn read_lighting(v: &Value) -> Result<MapLighting, String> {
+/// the page could have set: each colour three numbers from 0 to 1, each brightness within BRIGHTNESS
+/// (or past its most by no more than READ_SLACK, read as the most), each way three numbers not all 0.
+/// A missing `from` reads as the map's own, and the map's own with no sun, fill or ambient is its own
+/// lighting (a file that keeps members alone); `edited`, a true or false, is false where it's missing;
+/// members it doesn't know are kept.
+pub(super) fn read_lighting(v: &Value) -> Result<FileLighting, String> {
     let members = v.members().ok_or("it isn't an object")?;
     let from = match v.get("from") {
         None | Some(Value::Null) => OWN.to_string(),
         Some(f) => f.as_str().ok_or("its from isn't a text")?.to_string(),
     };
+    let kept = members.iter().filter(|(k, _)| !MEMBERS.contains(&k.as_str())).cloned().collect();
+    let has = |key: &str| v.get(key).is_some_and(|x| !x.is_null());
+    if from == OWN && !has("sun") && !has("fill") && !has("ambient") {
+        return Ok(FileLighting { setting: None, kept });
+    }
     let ambient = want(v, "ambient")?;
     let ambient = Ambient { hue: colour_at(ambient, "ambient")?, brightness: brightness_at(ambient, "ambient")? };
-    let kept = members.iter().filter(|(k, _)| !MEMBERS.contains(&k.as_str())).cloned().collect();
-    Ok(MapLighting { from, sun: pair_at(v, "sun")?, fill: pair_at(v, "fill")?, ambient, kept })
+    let edited = match v.get("edited") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(b)) => *b,
+        Some(_) => return Err("its edited isn't a true or false".into()),
+    };
+    Ok(FileLighting { setting: Some(MapLighting { from, sun: pair_at(v, "sun")?, fill: pair_at(v, "fill")?, ambient, edited }), kept })
 }
 
 /// Member `key` of `v`, not null.
@@ -347,13 +409,14 @@ fn colour_at(v: &Value, what: &str) -> Result<[f32; 3], String> {
         .ok_or_else(|| format!("its {what}'s colour isn't three numbers from 0 to 1"))
 }
 
-/// `v`'s `brightness`: a number within BRIGHTNESS.
+/// `v`'s `brightness`: a number within BRIGHTNESS, or past its most by no more than READ_SLACK (read
+/// as the most).
 fn brightness_at(v: &Value, what: &str) -> Result<f32, String> {
     let b = v.get("brightness").and_then(Value::as_f32).ok_or_else(|| format!("its {what}'s brightness isn't a number"))?;
-    if !(BRIGHTNESS.0..=BRIGHTNESS.1).contains(&b) {
+    if !(BRIGHTNESS.0..=BRIGHTNESS.1 + READ_SLACK).contains(&b) {
         return Err(format!("its {what}'s brightness {b} isn't from {} to {}", BRIGHTNESS.0, BRIGHTNESS.1));
     }
-    Ok(b)
+    Ok(within(b))
 }
 
 /// `v`'s member `key` as a light of the pair: its colour, brightness and way.
@@ -376,16 +439,29 @@ fn pair_at(v: &Value, key: &str) -> Result<PairLight, String> {
 /// light types and enable-specular: common's and the map's level's, `Game::light_types`) or else by
 /// the level's own objecttypes (`light_types_of`: e05's and e40's h_157b3160, e06's and the m05
 /// zones' h_e8d6efe4 are theirs; no type is defined two ways in the game's archives, checked over
-/// every objecttypes-*.xml, so the order doesn't matter). Only those two members of its archive are
-/// read (`Archive::open_until`; the level file comes before the objecttypes in every one checked:
-/// m14_a, sdm_e34, e34, mp2), not its models.
+/// every objecttypes-*.xml, so the order doesn't matter). Its archive is unpacked as far as its level
+/// file (`Archive::open_until`), which comes before the models (objects-*.ipn and .ivd) in every
+/// level's archive, within its first 1.9 MB (m07_c's; the archives unpack to 6 to 20 MB); and again as
+/// far as its objecttypes, which come after the models (1.1 to 10.3 MB in), only where a
+/// light-object's type isn't one `known` has (the zones above).
 fn read_level(schemas: &SchemaSet, dir: &Path, zone: &str, known: &HashMap<u32, (i64, bool)>) -> Result<MapLighting, String> {
-    let (levels, types) = (format!("levels-{zone}.xmb"), format!("objecttypes-{zone}.xmb"));
-    let ar = Archive::open_until(&dir.join(format!("{zone}.tgz")), |n| n == levels || n == types, 2)?;
-    let parse = |n: &str| ar.get(n).map(|d| bxml::parse(d, schemas).map_err(|e| format!("{n}: {e}"))).transpose();
-    let root = parse(&levels)?.ok_or_else(|| format!("{zone}.tgz has no {levels}"))?;
-    let own = parse(&types)?.map(|r| light_types_of(&r)).unwrap_or_default();
-    let (lights, ambient) = lighting_of(&root, |k| known.get(&k).copied().or_else(|| own.iter().find(|t| t.0 == k).map(|t| (t.1, t.2))));
+    let path = dir.join(format!("{zone}.tgz"));
+    let member = |name: &str| -> bxml::R<Option<bxml::Element>> {
+        let ar = Archive::open_until(&path, |n| n == name, 1)?;
+        ar.get(name).map(|d| bxml::parse(d, schemas).map_err(|e| format!("{name}: {e}"))).transpose()
+    };
+    let levels = format!("levels-{zone}.xmb");
+    let root = member(&levels)?.ok_or_else(|| format!("{zone}.tgz has no {levels}"))?;
+    let unknown = std::cell::Cell::new(false);
+    let (mut lights, mut ambient) = lighting_of(&root, |k| {
+        let t = known.get(&k).copied();
+        unknown.set(unknown.get() || t.is_none());
+        t
+    });
+    if unknown.get() {
+        let own = member(&format!("objecttypes-{zone}.xmb"))?.map(|r| light_types_of(&r)).unwrap_or_default();
+        (lights, ambient) = lighting_of(&root, |k| known.get(&k).copied().or_else(|| own.iter().find(|t| t.0 == k).map(|t| (t.1, t.2))));
+    }
     Ok(from_lights(&lights, ambient, format!("{LEVEL}{zone}")))
 }
 
@@ -415,16 +491,18 @@ pub(super) enum FloorLight {
 struct MadeLight(usize);
 
 /// The map lighting's state: the map it's for (`Session::maps`) and its lighting there (None: its own),
-/// whether the map's lights were ever set on it (`touched`: it keeps them as wanted from then on), the
-/// lighting the light buffers and the terrain were last set to (`applied`), the light buffers that
-/// hold the map's level's pairs (by their id) and how many level materials there were when they were
-/// last looked for, the terrain layers' materials with their own colour and bump light, a level's
-/// lighting being read; and the session's: the level list's levels (but the test map) and each level's
-/// lighting once read.
+/// the members of its map file's `lighting` this demo doesn't read (#705's: kept whatever row is
+/// picked, and written back), whether the map's lights were ever set on it (`touched`: it keeps them
+/// as wanted from then on), the lighting the light buffers and the terrain were last set to
+/// (`applied`), the light buffers that hold the map's level's pairs (by their id) and how many level
+/// materials there were when they were last looked for, the terrain layers' materials with their own
+/// colour and bump light, a level's lighting being read; and the session's: the level list's levels
+/// (but the test map) and each level's lighting once read.
 #[derive(Resource, Default)]
 pub(super) struct MapLight {
     map: usize,
     setting: Option<MapLighting>,
+    kept: Vec<(String, Value)>,
     touched: bool,
     applied: Option<MapLighting>,
     buffers: Vec<AssetId<ShaderStorageBuffer>>,
@@ -436,26 +514,30 @@ pub(super) struct MapLight {
 }
 
 impl MapLight {
-    /// The map's lighting where it has one of its own (what a save writes, play_editor_maps.rs
-    /// `gather`), on map `maps`; None, its own.
-    pub(super) fn setting(&self, maps: usize) -> Option<&MapLighting> {
-        self.setting.as_ref().filter(|_| self.map == maps)
+    /// What a save of map `maps` writes as its `lighting` (play_editor_maps.rs `gather`): its lighting
+    /// where it has one of its own, and the members kept; None where it has neither (its own lighting
+    /// and nothing kept: no member).
+    pub(super) fn file(&self, maps: usize) -> Option<FileLighting> {
+        let f = FileLighting { setting: self.setting.clone(), kept: self.kept.clone() };
+        (self.map == maps && f != FileLighting::default()).then_some(f)
     }
 
     /// A map file's lighting, set on map `maps` (play_editor_maps.rs `load_start`, on the map its file
     /// loaded): None (an older file's) leaves the map its own. A level being read is let go.
-    pub(super) fn load(&mut self, lighting: Option<MapLighting>, maps: usize) {
+    pub(super) fn load(&mut self, lighting: Option<FileLighting>, maps: usize) {
         if self.map != maps {
             self.start(maps);
         }
-        self.setting = lighting;
+        let f = lighting.unwrap_or_default();
+        (self.setting, self.kept) = (f.setting, f.kept);
         self.reading = None;
     }
 
-    /// A new map (`maps`): its own lighting, nothing set on it.
+    /// A new map (`maps`): its own lighting, nothing set on it or kept.
     fn start(&mut self, maps: usize) {
         self.map = maps;
         self.setting = None;
+        self.kept.clear();
         self.touched = false;
         self.applied = None;
         self.buffers.clear();
@@ -542,7 +624,9 @@ fn buttons() -> Vec<(ToolButton, Op)> {
          b("Sun colour", Op::NextColour), b("Back to the sky", Op::Back)]
 }
 
-/// `now` a `step` down or up (to a multiple of the step), or to a value, within `span`.
+/// `now` a `step` down or up, or to a value, within `span`. A step goes to the multiple of `by` nearest
+/// `now` plus or minus it, so a value between multiples (a level's own) isn't come back to: 0.87 up
+/// and down by 0.05 is 0.90 and 0.85. The demo's, as the light tool's steps are.
 fn step(now: f32, a: Amount, by: f32, span: (f32, f32)) -> f32 {
     let round = |x: f32| (x / by).round() * by;
     match a {
@@ -552,7 +636,8 @@ fn step(now: f32, a: Amount, by: f32, span: (f32, f32)) -> f32 {
     }
 }
 
-/// The sun's bearing `now` turned a TURN_STEP (to a multiple of it) or to a value, 0-360.
+/// The sun's bearing `now` turned a TURN_STEP or to a value, 0-360. A turn goes to a multiple of the
+/// step, as `step` does: from 141, Sun turn + gives 180 and Sun turn - then 150.
 fn turn(now: f32, a: Amount) -> f32 {
     let round = |x: f32| (x / TURN_STEP).round() * TURN_STEP;
     match a {
@@ -598,7 +683,8 @@ pub fn plugin(app: &mut App) {
 }
 
 /// What the page reads: the hooks, the mode, the clock, the map's level, its name, the session's count
-/// of maps and the game (the level list, the light types, the schemas).
+/// of maps, the game (the level list, the light types, the schemas) and the Vengar view (whether it's
+/// on).
 #[derive(SystemParam)]
 struct Input<'w> {
     script: Res<'w, Script>,
@@ -608,6 +694,7 @@ struct Input<'w> {
     current: Res<'w, CurrentMap>,
     session: Res<'w, Session>,
     game: Res<'w, GameData>,
+    vengar: Option<Res<'w, super::vengar::VengarView>>,
 }
 
 /// What it lights: bevy's directional lights (with what marks the map's), the ambient light, the
@@ -626,7 +713,8 @@ struct Lights<'w, 's> {
 /// The map lighting each frame (see the module's notes): a new map's own lighting; the page's row and
 /// button and the hooks made into edits and done in turn; a level's lighting read, once in; the map's
 /// lights set as its lighting wants them (`set_lights`) and, on a level, its light buffers and
-/// terrain (`set_level`); and the page's list, pick, note and buttons, while it's open.
+/// terrain (`set_level`, not while the Vengar view is on); and the page's list, pick, note and
+/// buttons, while it's open.
 fn map_lighting(mut ml: ResMut<MapLight>, mut tools: ResMut<Tools>, mut seam: ResMut<ToolLists>, mut status: ResMut<UsePanel>, input: Input,
                 mut lights: Lights) {
     let maps = input.session.maps;
@@ -638,12 +726,16 @@ fn map_lighting(mut ml: ResMut<MapLight>, mut tools: ResMut<Tools>, mut seam: Re
     }
     let mut say = Say { time: input.player.sim_time, log: std::env::var("BF_TOOLS_LOG").is_ok(), said: None };
     let edit = *input.mode.get() == EditorMode::Edit;
+    let open = edit && tools.panel == Panel::Lighting;
     let level = input.map.0.as_ref();
     let own = own_of(level);
-    // the edits: the page's row and button (while it's open), and the hooks
+    let vision = input.vengar.as_ref().is_some_and(|v| v.on());
+    // the edits: the page's row and button, and the hooks. The page's are taken every frame, as the
+    // light tool's are (play_editor_lights.rs), and done while it's open: one the screen had from the
+    // frame the page closed isn't kept for its next opening.
     let mut ops: Vec<Op> = vec![];
-    if tools.panel == Panel::Lighting {
-        let (want, press) = seam.of(Panel::Lighting).take();
+    let (want, press) = seam.of(Panel::Lighting).take();
+    if open {
         ops.extend(want.map(|a| Op::Row(a.row())));
         ops.extend(press.and_then(|b| buttons().into_iter().nth(b)).map(|b| b.1));
     }
@@ -681,14 +773,21 @@ fn map_lighting(mut ml: ResMut<MapLight>, mut tools: ResMut<Tools>, mut seam: Re
             }
         }
     }
-    // the map's lights, then a level's light buffers and terrain
+    // the map's lights, then a level's light buffers and terrain (once the Vengar view is off: its
+    // terrain is drawn by copies of the layers meanwhile, play_vengar.rs `vision_terrain`, and its
+    // lights are out)
     if ml.setting.is_some() {
         ml.touched = true;
     }
-    if ml.touched {
-        set_lights(ml.setting.as_ref(), level, &mut lights);
+    if ml.touched && set_lights(ml.setting.as_ref(), level, vision, &mut lights) > 0 && say.log {
+        let by = match shadow_slot(ml.setting.as_ref(), level) {
+            Some(0) => "the sun (slot 0)",
+            Some(_) => "the fill (slot 1)",
+            None => "no light",
+        };
+        println!("t {:.2}: map lighting: the characters' shadow now cast by {by}", say.time);
     }
-    if ml.applied != ml.setting || (ml.setting.is_some() && lights.materials.len() != ml.scanned) {
+    if !vision && (ml.applied != ml.setting || (ml.setting.is_some() && lights.materials.len() != ml.scanned)) {
         let (buffers, terrain) = match level {
             Some(l) => set_level(&mut ml, l, &own, &mut lights),
             // (the test map has no level's buffers or terrain to look for)
@@ -698,7 +797,7 @@ fn map_lighting(mut ml: ResMut<MapLight>, mut tools: ResMut<Tools>, mut seam: Re
             }
         };
         if say.log {
-            let what = ml.setting.as_ref().map_or(from_words(OWN), |s| from_words(&s.from));
+            let what = ml.setting.as_ref().map_or(from_words(OWN), lighting_words);
             if ml.applied != ml.setting {
                 println!("t {:.2}: map lighting: now {what}: {buffers} light buffers, {terrain} terrain layers", say.time);
             } else if buffers > 0 {
@@ -710,6 +809,7 @@ fn map_lighting(mut ml: ResMut<MapLight>, mut tools: ResMut<Tools>, mut seam: Re
     }
     // the page
     if edit && tools.panel == Panel::Lighting {
+        // (`open` was before the edits: Back to the sky closes it)
         let list = seam.of(Panel::Lighting);
         let zone = input.current.0.as_str();
         let levels = &ml.levels;
@@ -723,7 +823,11 @@ fn map_lighting(mut ml: ResMut<MapLight>, mut tools: ResMut<Tools>, mut seam: Re
 }
 
 /// Does an edit to the map's lighting (see `Op`) and says what it did. A value changed on the map's
-/// own lighting starts from it (`own`); a level's lighting not read yet is read (`read_level`).
+/// own lighting starts from it (`own`), and marks the lighting edited; a level's lighting not read yet
+/// is read (`read_level`), once: a second click on the level being read waits for that read. A value
+/// changed while a level is read is lost when the level's lighting comes in (`map_lighting`); a row
+/// picked meanwhile lets the read go. The members kept from the map's file (`MapLight::kept`) stay
+/// whatever is picked.
 fn edit_lighting(op: Op, ml: &mut MapLight, own: &MapLighting, game: &Game, say: &mut Say) {
     let set = |ml: &mut MapLight, l: MapLighting, say: &mut Say| {
         say.say(format!("Map lighting: {}", from_words(&l.from)));
@@ -758,6 +862,8 @@ fn edit_lighting(op: Op, ml: &mut MapLight, own: &MapLighting, game: &Game, say:
             };
             match ml.read.get(&zone).cloned() {
                 Some(l) => set(ml, l, say),
+                // (already being read: that read's lighting comes in)
+                None if ml.reading.as_ref().is_some_and(|r| r.zone == zone) => say.say(format!("Map lighting: as {zone} (still reading its level file...)")),
                 None => {
                     say.say(format!("Map lighting: as {zone} (reading its level file...)"));
                     start_read(ml, &zone, game);
@@ -799,6 +905,7 @@ fn edit_lighting(op: Op, ml: &mut MapLight, own: &MapLighting, game: &Game, say:
                 }
                 _ => return,
             };
+            s.edited = true;
             say.say(format!("Map lighting: {what}"));
         }
     }
@@ -840,16 +947,40 @@ fn aimed(toward: Vec3) -> Transform {
     Transform::default().looking_to((-toward).normalize_or(Vec3::NEG_Y), Vec3::Y)
 }
 
+/// Which slot's light casts the characters' shadow (0 the sun, 1 the fill; None, neither): with a
+/// lighting of the map's own (`setting`), the sun, the key; with its own, the level's choice
+/// (`caster_slot`) or the test map's, its key (play.rs `test_floor`). The game's lights cast none
+/// (level_scene.rs `shadow_light`): a level that gives the shadow to its brighter fill (m14_c's slot
+/// 1, mp6's from 70 degrees below) would keep it on its fill at Night or as another level, its
+/// characters' shadows thrown up off the ground.
+fn shadow_slot(setting: Option<&MapLighting>, level: Option<&Level>) -> Option<usize> {
+    match (setting, level) {
+        (None, Some(l)) => caster_slot(&l.pair(false), l.slots(false)),
+        _ => Some(0),
+    }
+}
+
+/// The slot (of `slots`, `Level::slots`) of the light of a level's outdoor pair (`pair`, `Level::pair`)
+/// that `spawn_lighting` lets cast the characters' shadow (`shadow_light`); None where it's in neither.
+fn caster_slot(pair: &[&LevelLight], slots: [Option<&LevelLight>; 2]) -> Option<usize> {
+    let caster = shadow_light(pair).map(|i| pair[i]);
+    (0..2).find(|&k| matches!((slots[k], caster), (Some(a), Some(b)) if std::ptr::eq(a, b)))
+}
+
 /// The map's lights as its lighting (`setting`; None, its own) wants them: each light of the pair (the
-/// test map's key and fill, a level's by its slot, `Level::slots`, or one the lighting made) its colour
-/// and its way, where they aren't already (a light the Vengar view put back at its off as it was is set
-/// again); the ambient's colour. A level's slot with no light gets one (`MadeLight`: the sun casts the
-/// characters' shadow where the level has no outdoor light to), and those go when the map's own comes
-/// back, every light as `spawn_lighting` or `test_floor` made it.
-fn set_lights(setting: Option<&MapLighting>, level: Option<&Level>, lights: &mut Lights) {
+/// test map's key and fill, a level's by its slot, `Level::slots`, or one the lighting made) its colour,
+/// its way and whether it casts the characters' shadow (`shadow_slot`), where they aren't already (a
+/// light the Vengar view put back at its off as it was is set again); the ambient's colour. While the
+/// view is on (`vision`) a light's shadow is left as the view has it (off, the light out) and no light
+/// is made (the view would keep it out: it puts back each light as it found it). A level's slot with no
+/// light gets one (`MadeLight`), and those go when the map's own comes back, every light as
+/// `spawn_lighting` or `test_floor` made it. How many lights' shadows it turned on or off (for the log).
+fn set_lights(setting: Option<&MapLighting>, level: Option<&Level>, vision: bool, lights: &mut Lights) -> usize {
+    let mut turned = 0;
     let slots = level.map(|l| l.slots(false));
     let named = |k: usize| slots.and_then(|s| s[k]).map(|l| format!("outdoor light h_{:08x}", l.name));
     let names = [named(0), named(1)];
+    let shadow = shadow_slot(setting, level);
     let wanted = |k: usize| -> (Color, Transform) {
         match (setting, slots) {
             (Some(s), _) => {
@@ -891,14 +1022,17 @@ fn set_lights(setting: Option<&MapLighting>, level: Option<&Level>, lights: &mut
         if *at != place {
             *at = place;
         }
+        if !vision && light.shadows_enabled != (shadow == Some(k)) {
+            light.shadows_enabled = shadow == Some(k);
+            turned += 1;
+        }
     }
     // (a level's slot with no light of its own: one made for it)
-    if let (Some(_), Some(l)) = (setting, level) {
+    if let (Some(_), Some(_), false) = (setting, level, vision) {
         for k in (0..2).filter(|&k| !found[k]) {
             let (color, place) = wanted(k);
-            let shadows = k == 0 && l.pair(false).is_empty();
-            lights.commands.spawn((DirectionalLight { illuminance: std::f32::consts::PI, color, shadows_enabled: shadows, ..default() }, place,
-                                   MadeLight(k), Name::new(format!("map lighting {}", if k == 0 { "sun" } else { "fill" }))));
+            lights.commands.spawn((DirectionalLight { illuminance: std::f32::consts::PI, color, shadows_enabled: shadow == Some(k), ..default() },
+                                   place, MadeLight(k), Name::new(format!("map lighting {}", if k == 0 { "sun" } else { "fill" }))));
         }
     }
     let [r, g, b] = match (setting, level) {
@@ -910,6 +1044,7 @@ fn set_lights(setting: Option<&MapLighting>, level: Option<&Level>, lights: &mut
     if let Some(ambient) = lights.ambient.as_mut().filter(|a| a.color != colour) {
         ambient.color = colour;
     }
+    turned
 }
 
 /// How much the ground's light changes from the level's own lighting (`own`) to `new`, a factor a
@@ -1046,13 +1181,13 @@ fn note(l: &MapLighting, reading: Option<&str>) -> String {
     note_lines(l, reading).map(|s| super::editor_screen::note_line(&s)).join("\n")
 }
 
-/// The note's three lines: what the lighting came from (and a level being read), then the sun (its
-/// colour, brightness, where it is and how high), then the fill and the ambient (their colour and
-/// brightness).
+/// The note's three lines: what the lighting came from, edited or not (`lighting_words`), and a level
+/// being read, then the sun (its colour, brightness, where it is and how high), then the fill and the
+/// ambient (their colour and brightness).
 fn note_lines(l: &MapLighting, reading: Option<&str>) -> [String; 3] {
     let from = match reading {
-        Some(z) => format!("Now: {} (reading {z}...)", from_words(&l.from)),
-        None => format!("Now: {}; the lamps add on top", from_words(&l.from)),
+        Some(z) => format!("Now: {} (reading {z}...)", lighting_words(l)),
+        None => format!("Now: {}; the lamps add on top", lighting_words(l)),
     };
     let sun = format!("Sun {} x{:.2}, from {:.0} deg, {:.0} deg up", colour_name(l.sun.hue).map_or_else(|| hex(l.sun.hue), str::to_string),
                       l.sun.brightness, l.sun.bearing(), l.sun.height());
@@ -1064,40 +1199,74 @@ fn note_lines(l: &MapLighting, reading: Option<&str>) -> [String; 3] {
 pub(crate) mod tests {
     use super::*;
 
-    /// A lighting with every member set and numbers that don't round-trip through f64 text written
-    /// short, and a member this demo doesn't read (#705's): play_editor_maps.rs's map file takes it as
-    /// its `lighting`.
-    pub(crate) fn sample() -> MapLighting {
-        MapLighting {
-            from: format!("{LEVEL}sdm_e34"),
-            sun: PairLight { hue: [0.830_085, 0.925_101, 1.0], brightness: 0.1 + 0.2, toward: Vec3::new(-0.33, 0.7, 1.0 / 3.0) },
-            fill: PairLight { hue: [1.0 / 3.0, 0.5, 1.0], brightness: 0.0, toward: Vec3::new(0.0, -1.0, 1e-7) },
-            ambient: Ambient { hue: [1.0, 0.928_571_4, 0.857_142_9], brightness: 0.054_902 },
+    /// A map file's lighting with every member set, numbers that don't round-trip through f64 text
+    /// written short, and a member this demo doesn't read (#705's): play_editor_maps.rs's map file takes
+    /// it as its `lighting`.
+    pub(crate) fn sample() -> FileLighting {
+        FileLighting {
+            setting: Some(MapLighting {
+                from: format!("{LEVEL}sdm_e34"),
+                sun: PairLight { hue: [0.830_085, 0.925_101, 1.0], brightness: 0.1 + 0.2, toward: Vec3::new(-0.33, 0.7, 1.0 / 3.0) },
+                fill: PairLight { hue: [1.0 / 3.0, 0.5, 1.0], brightness: 0.0, toward: Vec3::new(0.0, -1.0, 1e-7) },
+                ambient: Ambient { hue: [1.0, 0.928_571_4, 0.857_142_9], brightness: 0.054_902 },
+                edited: true,
+            }),
             kept: vec![("indoor".into(), Value::object(vec![("note", Value::text("#705's")), ("brightness", Value::f32(0.25))]))],
         }
     }
 
     /// A lighting written as a map file's member and read back is the same, to the bit, its unknown
-    /// member kept after its own; a member missing, a brightness past 1, a colour past 1 or a way of
-    /// no length is refused, saying what; a missing `from` is the map's own.
+    /// member kept after its own; the map's own with a kept member alone is written as `from` and that
+    /// member and read back as its own; a member missing, a brightness past 1 (but a hair past it, read
+    /// as 1), a colour past 1, a way of no length or an `edited` that isn't a true or false is refused,
+    /// saying what; a missing `from` is the map's own, a missing `edited` false.
     #[test]
     fn a_lighting_round_trips_and_bad_ones_are_refused() {
-        let l = sample();
-        let text = bf_viewer::json::write(&lighting_json(&l));
-        let back = read_lighting(&bf_viewer::json::parse(&text).expect("json")).expect("read back");
-        assert_eq!(back, l);
-        assert_eq!(bf_viewer::json::write(&lighting_json(&back)), text);
+        let round = |l: &FileLighting| {
+            let text = bf_viewer::json::write(&lighting_json(l));
+            let back = read_lighting(&bf_viewer::json::parse(&text).expect("json")).expect("read back");
+            assert_eq!(&back, l);
+            assert_eq!(bf_viewer::json::write(&lighting_json(&back)), text);
+            text
+        };
+        round(&sample());
+        round(&FileLighting { setting: Some(MapLighting { edited: false, ..sample().setting.expect("set") }), kept: vec![] });
+        let text = round(&FileLighting { setting: None, ..sample() });
+        assert!(!text.contains("sun") && text.contains("own") && text.contains("indoor"), "{text}");
         let read = |s: &str| read_lighting(&bf_viewer::json::parse(s).expect("json"));
         let pair = r#"{ "colour": [1, 1, 1], "brightness": 0.5, "toward": [0, 1, 0] }"#;
         let ambient = r#"{ "colour": [1, 1, 1], "brightness": 0.1 }"#;
         let whole = |sun: &str, fill: &str, ambient: &str| format!(r#"{{ "sun": {sun}, "fill": {fill}, "ambient": {ambient} }}"#);
-        assert_eq!(read(&whole(pair, pair, ambient)).expect("good").from, OWN);
+        let good = read(&whole(pair, pair, ambient)).expect("good").setting.expect("set");
+        assert!(good.from == OWN && !good.edited);
         assert!(read(&format!(r#"{{ "sun": {pair}, "ambient": {ambient} }}"#)).unwrap_err().contains("fill"));
+        assert!(read(r#"{ "from": "night", "x": 1 }"#).unwrap_err().contains("ambient"));
         assert!(read(&whole(&pair.replace("0.5", "1.5"), pair, ambient)).unwrap_err().contains("sun's brightness 1.5"));
+        assert!(read(&whole(&pair.replace("0.5", "1.001"), pair, ambient)).unwrap_err().contains("sun's brightness 1.001"));
+        assert_eq!(read(&whole(&pair.replace("0.5", "1.0000082"), pair, ambient)).expect("a hair over").setting.expect("set").sun.brightness, 1.0);
         assert!(read(&whole(pair, &pair.replace("[1, 1, 1]", "[1, 2, 1]"), ambient)).unwrap_err().contains("fill's colour"));
         assert!(read(&whole(pair, &pair.replace("[0, 1, 0]", "[0, 0, 0]"), ambient)).unwrap_err().contains("no way"));
         assert!(read(&whole(pair, pair, &ambient.replace("0.1", "-0.1"))).unwrap_err().contains("ambient's brightness"));
+        let edited = whole(pair, pair, ambient);
+        let edited = format!("{}, \"edited\": 1 }}", edited.trim_end().trim_end_matches('}'));
+        assert!(read(&edited).unwrap_err().contains("edited"), "{edited}");
         assert!(read("[1, 2]").is_err());
+    }
+
+    /// A level light a hair brighter than 1 (mp7's key h_e7c392fd: white at a strength of 1.0000082) is
+    /// taken at 1, so a lighting started from mp7's own (Ambient -) is saved and loaded back as it was
+    /// (#704's review: its load refused the 1.0000082 it had written).
+    #[test]
+    fn a_level_light_over_1_is_held_to_1() {
+        let key = LevelLight { kind: 0, name: 0xe7c3_92fd, color: [1.0; 3], dir: -Vec3::new(0.1, 0.7, 0.2).normalize(), strength: 1.000_008_2,
+                               indoor: false, outdoor: true, specular: true };
+        assert!(key.lit_color()[0] > 1.0);
+        let mut l = from_lights(&[key], [1.000_01, 0.5, 0.5], "level:mp7".into());
+        assert_eq!((l.sun.brightness, l.sun.hue, l.ambient.brightness), (1.0, [1.0; 3], 1.0));
+        l.ambient.brightness = step(l.ambient.brightness, Amount::Less, AMBIENT_STEP, BRIGHTNESS);
+        let f = FileLighting { setting: Some(l), kept: vec![] };
+        let back = read_lighting(&bf_viewer::json::parse(&bf_viewer::json::write(&lighting_json(&f))).expect("json")).expect("read back");
+        assert_eq!(back, f);
     }
 
     /// The presets: Day is the test map's own lighting (its key and fill shine from where test_floor
@@ -1154,11 +1323,60 @@ pub(crate) mod tests {
         edit_lighting(Op::NextColour, &mut ml, &own, &game, &mut say);
         assert_eq!(colour_name(ml.setting.as_ref().expect("set").sun.hue), Some(SUN_COLOURS[1].0));
         assert_eq!(ml.setting.as_ref().expect("set").from, OWN);
+        // (a value changed: the note says the map's own is edited; a row picked again isn't)
+        assert!(ml.setting.as_ref().expect("set").edited);
+        assert_eq!(note_lines(ml.setting.as_ref().expect("set"), None)[0], "Now: this map's own, edited; the lamps add on top");
         edit_lighting(Op::Row(1), &mut ml, &own, &game, &mut say);
         assert_eq!(ml.setting, Some(night()));
+        assert_eq!(note_lines(&night(), None)[0], "Now: Night; the lamps add on top");
         edit_lighting(Op::Row(0), &mut ml, &own, &game, &mut say);
         assert_eq!(ml.setting, None);
         assert_eq!(say.said.as_deref(), Some("Map lighting: this map's own"));
+        // (each step to a multiple of itself: a level's own value isn't come back to)
+        assert_eq!(turn(turn(141.0, Amount::More), Amount::Less), 150.0);
+        assert!((step(step(0.87, Amount::More, LIGHT_STEP, BRIGHTNESS), Amount::Less, LIGHT_STEP, BRIGHTNESS) - 0.85).abs() < 1e-6);
+    }
+
+    /// The members a map file's `lighting` has that this demo doesn't read (#705's) stay whatever row is
+    /// picked or value changed, the map's own too (written then as `from` and those members); a new map
+    /// has none, and a map's are no other map's.
+    #[test]
+    fn kept_members_stay_whatever_is_picked() {
+        let mut ml = MapLight::default();
+        ml.load(Some(sample()), 0);
+        let own = own_of(None);
+        let game = Game::empty(SchemaSet::default());
+        let mut say = Say { time: 0.0, log: false, said: None };
+        for op in [Op::Night, Op::Day, Op::Row(1), Op::Sun(Amount::More), Op::Row(0), Op::Ambient(Amount::Less), Op::Own] {
+            edit_lighting(op.clone(), &mut ml, &own, &game, &mut say);
+            assert_eq!(ml.file(0).expect("written").kept, sample().kept, "{op:?}");
+        }
+        assert_eq!(ml.file(0), Some(FileLighting { setting: None, kept: sample().kept }));
+        assert_eq!(ml.file(1), None);
+        ml.load(None, 1);
+        assert_eq!(ml.file(1), None);
+    }
+
+    /// The characters' shadow: a level that gives it to its brighter light gives it to its fill where
+    /// that's the brighter (m14_c: its slot 0 a dim blue, its slot 1 a violet), to its key otherwise,
+    /// to neither without an outdoor pair (mp2); a lighting of the map's own gives it to the sun, as the
+    /// test map's own does (its key).
+    #[test]
+    fn the_shadow_goes_to_the_sun() {
+        let light = |name: u32, color: [f32; 3], to: Vec3, specular: bool| LevelLight {
+            kind: 0, name, color, dir: -to.normalize(), strength: 1.0, indoor: false, outdoor: true, specular,
+        };
+        let m14_c = [light(1, [0.075, 0.086, 0.329], Vec3::new(0.3, 0.6, 0.2), true), light(2, [0.784, 0.502, 0.875], Vec3::new(-0.2, 0.35, 0.5), false)];
+        let pair: Vec<&LevelLight> = m14_c.iter().take(2).collect();
+        let slots = file_slots(&m14_c, false);
+        assert_eq!(slots.map(|l| l.map(|l| l.name)), [Some(1), Some(2)]);
+        assert_eq!(caster_slot(&pair, slots), Some(1));
+        let usual = [light(1, [0.2; 3], Vec3::X, false), light(2, [0.9; 3], Vec3::Y, true)];
+        let pair: Vec<&LevelLight> = usual.iter().take(2).collect();
+        assert_eq!(caster_slot(&pair, file_slots(&usual, false)), Some(0));
+        assert_eq!(caster_slot(&[], [None, None]), None);
+        assert_eq!(shadow_slot(Some(&night()), None), Some(0));
+        assert_eq!(shadow_slot(None, None), Some(0));
     }
 
     /// The terrain's factor: 1 for the level's own lighting, under 1 a channel for a darker one, held
@@ -1189,15 +1407,19 @@ pub(crate) mod tests {
         assert!(words("sun", &["bright"]).is_empty() && words("level", &[]).is_empty() && words("glow", &["1"]).is_empty());
     }
 
-    /// The note's lines at their longest (a level's lighting being read, a colour by its hex, a turn of
-    /// three figures from below) keep to the panel's width, so its three lines stay three; the buttons
-    /// fit the screen's room for them.
+    /// The note's lines at their longest (a level's lighting, edited, while another is read, a colour by
+    /// its hex, a turn of three figures from below) keep to the panel's width, so its three lines stay
+    /// three; the buttons fit the screen's room for them.
     #[test]
     fn the_note_and_the_buttons_fit() {
         let l = MapLighting { from: format!("{LEVEL}sdm_e40"), sun: PairLight { hue: [0.123, 0.456, 1.0], brightness: 0.95, toward: toward_of(275.0, -85.0) },
-                              ..sample() };
+                              ..sample().setting.expect("set") };
+        assert!(l.edited);
         let named = MapLighting { sun: PairLight { hue: split(SUN_COLOURS[3].1).0, ..l.sun }, ..l.clone() };
-        for line in note_lines(&l, Some("sdm_m07")).iter().chain(&note_lines(&l, None)).chain(&note_lines(&named, None)) {
+        let own = MapLighting { from: OWN.into(), ..l.clone() };
+        let lines = [note_lines(&l, Some("sdm_m07")), note_lines(&l, None), note_lines(&named, None), note_lines(&own, Some("tutorial")),
+                     note_lines(&own, None)];
+        for line in lines.iter().flatten() {
             assert_eq!(&super::super::editor_screen::note_line(line), line);
         }
         // (the panel's note has three lines and room for 13 buttons, two to a row: play_editor_screen.rs

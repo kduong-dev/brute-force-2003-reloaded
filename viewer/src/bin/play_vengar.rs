@@ -351,7 +351,7 @@ fn charge(mut commands: Commands, mut player: ResMut<Player>, mut squad: ResMut<
 /// on sets it, char+0x644 and the controller's +0xd8, 0x13c032 / 0x13c03b), and the view's colour
 /// fade (the view's +0xec object, FUN_000c6980).
 #[derive(Resource, Default)]
-struct VengarView {
+pub(super) struct VengarView {
     /// the view's vision mode: 2 Vengar's, 1 the OrgSen's (`vision::mode`), 0 none
     mode: u8,
     /// a mode that isn't 0: the vision lights, the keyed terrain and the heat figures' camera
@@ -362,6 +362,16 @@ struct VengarView {
     viewer: Option<Who>,
     /// the heat material's time, s: the game's runs from the start (`scroll`)
     clock: f32,
+}
+
+impl VengarView {
+    /// Whether the view is on this frame (a vision mode that isn't 0): the level's directional lights
+    /// out and its terrain drawn by copies of its layers (`vision_lights`, `vision_terrain`). The map
+    /// lighting (play_editor_lighting.rs, #704) leaves the lights' shadows and the terrain alone
+    /// meanwhile.
+    pub(super) fn on(&self) -> bool {
+        self.on
+    }
 }
 
 /// The camera that draws the heat figures over the main camera's picture (its child): the

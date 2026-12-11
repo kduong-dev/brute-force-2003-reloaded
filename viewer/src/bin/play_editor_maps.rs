@@ -12,8 +12,9 @@
 //!    intensity and range, its place and turn and whether it hangs); the level's own objects the
 //!    selection moved or deleted (play_editor_select.rs `LevelEdits`); the ground, its paint and its
 //!    pools (#194, #195, #186, the test map's); the sky and the music picked (play_testworld.rs
-//!    `World::picked`); the map's lighting where it has its own (#704, play_editor_lighting.rs: a member
-//!    of its own, `lighting`; a file without one, an older demo's, lights the map as before); the squad's
+//!    `World::picked`); the map's lighting where it has its own, and the members of it this demo doesn't
+//!    read (#704, play_editor_lighting.rs: a member of its own, `lighting`; a file without one, an older
+//!    demo's, lights the map as before); the squad's
 //!    slots and their guns (play_testsquad.rs `Roster`,
 //!    play_gun_choice.rs `Guns::squad`); the edit camera; and whether the test map's floor is bare
 //!    (#309, `bare`: a map the front end's CREATE LEVEL made, without the test map's rack, pickups,
@@ -160,8 +161,9 @@ const RESERVED: [&str; 4] = ["CON", "PRN", "AUX", "NUL"];
 /// map, play.rs `bare_floor`; the test map's alone), the edit camera, the sky and music picked (their
 /// hooks' words: play_testworld.rs `World::picked`; None, the map's own), the squad, what the tools
 /// placed (the lights among them, #189: the file has them in a section of their own), the level's
-/// objects changed, the ground and the pools; the map's lighting (#704, play_editor_lighting.rs: None,
-/// the map's own); and what this demo didn't load of it (`Kept`).
+/// objects changed, the ground and the pools; the map's lighting and the members of it this demo
+/// doesn't read (#704, play_editor_lighting.rs `FileLighting`: None, the map's own and nothing kept);
+/// and what this demo didn't load of it (`Kept`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct MapFile {
     pub(super) version: u32,
@@ -171,7 +173,7 @@ pub(super) struct MapFile {
     pub(super) camera: Option<FileCamera>,
     pub(super) sky: Option<String>,
     pub(super) music: Option<String>,
-    pub(super) lighting: Option<super::editor_lighting::MapLighting>,
+    pub(super) lighting: Option<super::editor_lighting::FileLighting>,
     pub(super) squad: Option<FileSquad>,
     pub(super) placed: Vec<FilePlacement>,
     pub(super) level_objects: Vec<LevelEdit>,
@@ -1815,7 +1817,7 @@ fn gather(name: &str, kept: &Kept, input: &Input, making: &Making, reading: &Rea
         camera: making.tools.freecam.filter(|_| edit).map(|c| FileCamera { at: c.pos, yaw: c.yaw, pitch: c.pitch }),
         sky: sky.map(str::to_string),
         music: music.map(str::to_string),
-        lighting: making.lighting.setting(input.session.maps).cloned(),
+        lighting: making.lighting.file(input.session.maps),
         squad: Some(FileSquad { types: reading.roster.0, guns: making.guns.squad }),
         placed,
         level_objects,

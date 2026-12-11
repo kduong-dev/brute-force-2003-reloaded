@@ -1492,11 +1492,11 @@ const SKY_SORT: f32 = -2.0e6;
 /// outdoor pair lights characters (LU_OUTDOOR) and the scenery placed outdoors; the scenery
 /// placed indoors takes the indoor pair in its own shader (`Lamps::indoor`). The game's lights
 /// cast no shadow; here the brightest of the pair (by its colour's luma) casts the characters'
-/// (`luma`). A level with no directional light at all gets a made-up sun; one with no outdoor
-/// pair (mp2: both its lights are indoor) none.
+/// (`shadow_light`). A level with no directional light at all gets a made-up sun; one with no
+/// outdoor pair (mp2: both its lights are indoor) none.
 pub fn spawn_lighting(commands: &mut Commands, level: &Level) {
     let pair = level.pair(false);
-    let shadow = pair.iter().enumerate().max_by(|a, b| luma(a.1.lit_color()).total_cmp(&luma(b.1.lit_color()))).map(|(i, _)| i);
+    let shadow = shadow_light(&pair);
     for (i, l) in pair.iter().enumerate() {
         let [r, g, b] = l.lit_color();
         let at = Transform::default().looking_to(l.dir.normalize_or(Vec3::NEG_Y), Vec3::Y);
@@ -1515,10 +1515,17 @@ pub fn spawn_lighting(commands: &mut Commands, level: &Level) {
     // (the point lights are the level materials' own: see `LevelMaterial`)
 }
 
-/// Which light casts the characters' shadows (`spawn_lighting`): the brightest of the outdoor
-/// pair, by this luma of its colour (Rec. 601, as the game's glare measures a picture's,
-/// FUN_000e5f60). The game's own lights cast none (FUN_000dcc10 hands the shaders a direction and
-/// a colour, nothing else): the demo keeps one for the characters, a choice.
+/// Which light of a level's outdoor pair (`Level::pair`) casts the characters' shadows, by its
+/// index (`spawn_lighting`; bf_play's map lighting gives it back with the level's own lighting,
+/// #704): the brightest, by `luma` of its colour (the last of equals). The game's own lights cast
+/// none (FUN_000dcc10 hands the shaders a direction and a colour, nothing else): the demo keeps
+/// one for the characters, a choice.
+pub fn shadow_light(pair: &[&LevelLight]) -> Option<usize> {
+    pair.iter().enumerate().max_by(|a, b| luma(a.1.lit_color()).total_cmp(&luma(b.1.lit_color()))).map(|(i, _)| i)
+}
+
+/// A colour's luma (Rec. 601, as the game's glare measures a picture's, FUN_000e5f60): how
+/// `shadow_light` weighs the pair's lights.
 fn luma(c: [f32; 3]) -> f32 {
     0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]
 }
