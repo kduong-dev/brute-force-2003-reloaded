@@ -3594,9 +3594,11 @@ red half the time (`0xb71d0`).
 
 * **The stages** (`Stage::of`): the share is the hummer's hit points (`Scenery::hit_points`: shots, blasts, crashes and the hooks all
   go through the object's own damage, Vehicles 7) over its full, the more of its type's and what it had at the map's start (100 on every
-  map). A stage starts when the share is **at or under** its threshold, as the bar's blink does: `LIGHT_SMOKE_AT` 0.5, `BLACK_SMOKE_AT`
-  0.25 (the bar widget's own, so the black smoke comes with the red blink) and `FIRE_AT` 0.10, all **invented**. They are the hummer
-  object's, ridden or not: a parked hummer that has been shot smokes too.
+  map). The ride HUD's bar takes its full by the same rule as the ride starts, so the two can differ only under `BF_SCENERY_HP`, for a
+  hummer given more than its type's 100 and hit before the ride: the stages then go by the map's start and the bar by the ride's, and
+  the bar's red blink need not come with the black smoke. A stage starts when the share is **at or under** its threshold, as the bar's
+  blink does: `LIGHT_SMOKE_AT` 0.5, `BLACK_SMOKE_AT` 0.25 (the bar widget's own, so the black smoke comes with the red blink) and
+  `FIRE_AT` 0.10, all **invented**. They are the hummer object's, ridden or not: a parked hummer that has been shot smokes too.
   * **Stage 1, light smoke**: `smoke_light` (h_1833ec64: a thin pale plume, cards 0.5 to 1.6 m); the ridden hummer's engine misfires
     every 4 to 8 s (`MISFIRE_GAP_LIGHT`).
   * **Stage 2, black smoke and sparks**: `breakup_autocan_smoke` (h_e2f46e7b, the human turret's wreck slot's smoke, which the game never
@@ -3611,7 +3613,9 @@ red half the time (`0xb71d0`).
     volume set each frame by its distance from the listener (the game's rolloff, `FUN_00314e64`). The misfires go on.
   * **The death** is Vehicles 7's blast, wreck and fire. The frame the hummer dies, a frame before the swap, **its stage effects die
     down** (no new particles; those out live their lives, as a hardpoint effect's going does, #308), its sparks and misfires stop and
-    **the fire loop fades out** over 0.3 s. A hummer broken or taken away does the same.
+    **the fire loop fades out** over 0.3 s. A hummer broken, or taken away by a destroyer trigger, does the same. **The map editor's
+    deletion doesn't**: it puts the hummer 1000 m under where it is and hides it, without taking it away (editor.md), and the cues
+    follow it there, as a deleted sconce's flame burns on under the map (Not done, below).
 * **Where on the hummer** (`BONNET`, 0, 1.62, -1.90 in its own frame): the middle of the top of the bonnet's geoset
   (`BF_PART_DUMP=f624d98a`). The stage effects stand there upright, turned to the hummer's heading, and follow it each frame. The
   smoke's particles stay where they were born, so a moving hummer trails its smoke; **the fire's and its light's ride on the effect**
@@ -3742,10 +3746,13 @@ developer's scratchpad (`t663dev/`), not the repo.
   black: it is the effect's own colour, drawn as the demo draws every ALE card. The sparks are `wmat_metal2`'s own size, small at the
   chase view's 10 m.
 * **Not done**: a hummer the map editor copies or the test map's tool puts down has no cues (the hummers are found once, at the map's
-  first frame, as Vehicles 7's wrecks are); the stage effects are compiled when a hummer first reaches a stage, not warmed up at the
-  map's start (that would change an undamaged hummer's state log, #240); an overturned hummer's effects stay at the bonnet's point in
-  its frame (under the hull); out of the ticket: a hummer burning down by itself, a damaged model, the chopper's cues (#562), the AI's
-  reaction (#558), the riders' lines (#561), the character's bar (#142), a warning beep.
+  first frame, as Vehicles 7's wrecks are); a damaged hummer the map editor deletes keeps its cues 1000 m under the map until an undo
+  brings it back or the map ends (its smoke, fire and bursts go on there and its zaps and fire loop are out of earshot, past their 30
+  and 50 m: the deletion moves the object, play_editor_select.rs `delete`, rather than taking it away as a destroyer trigger does);
+  the stage effects are compiled when a hummer first reaches a stage, not warmed up at the map's start (that would change an undamaged
+  hummer's state log, #240); an overturned hummer's effects stay at the bonnet's point in its frame (under the hull); out of the
+  ticket: a hummer burning down by itself, a damaged model, the chopper's cues (#562), the AI's reaction (#558), the riders' lines
+  (#561), the character's bar (#142), a warning beep.
 * **Found**: `BF_TEST_VEHICLE_DAMAGE`'s strike runs before the take-over, so an unnamed entry due on the frame a ride starts goes to the
   nearest hummer to the body (mp8's first run hit `fv_hummer_3` while the player got into `fv_hummer_2`); with the HUD off the bar's log
   line still gives the bar's units ("the bar 41.5 of 166.0 units") though no bar is drawn (Vehicles 4's line).

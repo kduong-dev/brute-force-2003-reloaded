@@ -14,11 +14,14 @@
 //! thresholds and pairings, the bonnet's point, the intervals and the misfire. **Every effect and sound is the game's own**: the effects
 //! are common's library's, the sounds the levels' libraries'.
 //!  - **The stages** (`Stage::of`): the share is the hummer's hit points (`Scenery::hit_points`: the shots, the blasts, the crashes and the
-//!    hooks all go through the object's own damage) over its full, the full being its type's hit points or what it had when the map
-//!    started, whichever is more (the ride HUD's `RideHud::full`, play_vehicle_hud.rs: 100 on every map). A stage starts when the share
-//!    is **at or under** its threshold, as the bar widget's blink does (FUN_000b76c0): `LIGHT_SMOKE_AT` 0.5, `BLACK_SMOKE_AT` 0.25 (the
-//!    widget's own threshold, FUN_000b6cc0's +0x68), `FIRE_AT` 0.10, all **invented**. The cues are the hummer object's: a parked hummer
-//!    that has been shot smokes too.
+//!    hooks all go through the object's own damage) over its full (`Hummer::full`), the full being its type's hit points or what it had
+//!    when the map started, whichever is more: the ride HUD's rule (`RideHud::full`, play_vehicle_hud.rs), 100 on every map. The two are
+//!    taken at different times, `Hummer::full` at the map's first frame and `RideHud::full` as the ride starts, so they can differ only
+//!    under BF_SCENERY_HP, for a hummer given more than its type's 100 and hit before the ride: the stages then go by its full at the
+//!    map's start and the bar by its full at the ride's, and the bar's red blink need not come with the black smoke. A stage starts when
+//!    the share is **at or under** its threshold, as the bar widget's blink does (FUN_000b76c0): `LIGHT_SMOKE_AT` 0.5, `BLACK_SMOKE_AT`
+//!    0.25 (the widget's own threshold, FUN_000b6cc0's +0x68), `FIRE_AT` 0.10, all **invented**. The cues are the hummer object's: a
+//!    parked hummer that has been shot smokes too.
 //!     - stage 1, **light smoke**: `smoke_light` (h_1833ec64: a thin pale plume, cards 0.5 to 1.6 m, about 6 a second, life 8.5-13 s);
 //!       the engine of a ridden one misfires now and then (`MISFIRE_GAP_LIGHT`).
 //!     - stage 2, **black smoke and sparks**: `breakup_autocan_smoke` (h_e2f46e7b: a dark column, cards 1.05 to 3.71 m, the human
@@ -32,7 +35,10 @@
 //!       falloff 10 / 50 m: far enough to be heard from the ride's chase view, which the trash fire's own loop h_1bd97595, 3 / 10 m, is not).
 //!     - at death, #559's blast, wreck and burn (play_vehicle_wreck.rs): **the stage effects die down** (no new particles: those out live
 //!       their lives, as a hardpoint effect's going does, #308) **and the fire loop stops**, the frame the hummer dies, a frame before the
-//!       swap. A hummer broken or taken away (a destroyer trigger, the map editor's deletion) does the same.
+//!       swap. A hummer broken, or taken away by a destroyer trigger (`Arena::set_gone`), does the same. **The map editor's deletion
+//!       doesn't**: it parks the hummer `PARK_DEPTH` (1000 m) under its place and hides it (play_editor_select.rs `delete`, `move_level`)
+//!       without taking it away, and `cue` follows its moved place (`Arena::moving_place`), so a deleted damaged hummer keeps its cues
+//!       under the map until an undo brings it back or the map ends (Not done, below).
 //!  - **Where on the hummer** (`BONNET`): the middle of the top of the bonnet's geoset, in the hummer's own frame, its front -z
 //!    (`BF_PART_DUMP=f624d98a` on sdm_e10). The stage effects stand there upright, turned to the hummer's heading (`heading`), and follow
 //!    it each frame; their particles are the effects' own: the smoke's stay where they were born, so a moving hummer trails its smoke,
@@ -55,8 +61,10 @@
 //!    play_vehicle_sound.rs) and at the map's end, which takes every entity the map made (play.rs `end_play`). The effects and the
 //!    sparks don't stop for a quiet world.
 //!  - **Not done**: a hummer the map editor copies or the test map's object tool puts down has no cues (the hummers are found once, at
-//!    the map's first frame, as #559's wrecks are); the stage effects are compiled when a hummer first reaches a stage, not warmed up at
-//!    the map's start as #559's blast is (compiling them there would change an undamaged hummer's state log: #240).
+//!    the map's first frame, as #559's wrecks are); a damaged hummer the map editor deletes keeps its cues 1000 m under the map (its
+//!    effects and bursts go on there, its zaps and fire loop out of earshot: past their 30 and 50 m) until an undo or the map's end,
+//!    as the deletion parks it rather than taking it away (above); the stage effects are compiled when a hummer first reaches a stage,
+//!    not warmed up at the map's start as #559's blast is (compiling them there would change an undamaged hummer's state log: #240).
 //!
 //! Where it runs: one system (`cue`) in the ride's schedule (`vehicles::VehicleUpdate`), after the wreck's (`vehicle_wreck::wreck`) and
 //! the view (play_vehicle_camera.rs `place_view`: the hummer has been driven this frame, and the listener is the ride's eye) and before
@@ -174,8 +182,9 @@ const FIRE_LIGHT: Look = Look { effect: 0xFE12_AB97, name: "light_campfire", car
 /// up to 67.7 degrees off its +y at 4.8 m/s, life 0.5-0.7 s; `spark.tga` added, white-gold to orange), the spark half of a metal
 /// hit. **The product owner's choice** (2026-12-11), over `breakup_autocan`'s blue arcs, from a capture of both.
 const SPARKS: u32 = 0x0A03_6F4D;
-/// The user parameter the stage effects and the sparks run at: 1, the effect types' own on 5501 of the data's 5645 (h_0c88c46c;
-/// #559's blast and burn too), and a metal hit's at a kill (FUN_0022cd80: `hit_sp`, play.rs), its strongest.
+/// The user parameter the stage effects and the sparks run at: 1, **the demo's own choice** (invented, as the docs' list says: the game
+/// never starts these effects at a damaged hummer, so it gives them no user parameter there). 1 is the effect types' own on 5501 of the
+/// data's 5645 (h_0c88c46c; #559's blast and burn too), and a metal hit's at a kill (FUN_0022cd80: `hit_sp`, play.rs), its strongest.
 const STAGE_USER: f32 = 1.0;
 
 /// The zap with each burst: h_0a631667 (0.48 s; its entry's falloff 5, max distance 30, in memory), in the libraries of e05, e16, e40,
