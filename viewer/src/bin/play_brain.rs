@@ -1119,13 +1119,17 @@ impl Sensor {
     /// FUN_0004d140: the position record to the target's) eye to hips too (`AI_EYE`): only the
     /// ray's ends are the game's.
     /// Then the world's ray between the two characters' points (`line_of_sight`: `ray_point` each
-    /// end, #244). The gun's range plays no part.
+    /// end, #244). The gun's range plays no part. A rider in a passenger's seat of the player's
+    /// hummer has no field of view (play_vehicle_riders.rs `rides`, #679): it sees all round, its
+    /// upper body turning to what it fires at (play_vehicle_gunners.rs). **The demo's own**: the
+    /// game has no vehicle the squad rides.
     pub fn scan(&self, m: &Player, me: usize, sight: &[Seen]) -> Vec<(usize, f32)> {
         let eye = m.position + Vec3::Y * (GROUND + m.height + AI_EYE);
         let facing = Vec3::new(-m.yaw.sin(), 0.0, -m.yaw.cos());
         let look = m.ai_target.map(|t| t - eye).filter(|v| v.length_squared() > 1e-6).map_or(facing, |v| v.normalize());
         let reach = self.reach(ai_range(m));
         let from = ray_point(m);
+        let all_round = super::vehicle_riders::rides(m);
         let mut seen = vec![];
         for (i, s) in sight.iter().enumerate() {
             if i == me || !s.target || !damage::hostile(s.team, m.team) {
@@ -1136,7 +1140,7 @@ impl Sensor {
                 continue;
             }
             let to = (s.hips - eye) / d.max(1e-3);
-            if self.fov > 0.0 && look.dot(to).clamp(-1.0, 1.0).acos().to_degrees() > self.fov {
+            if self.fov > 0.0 && !all_round && look.dot(to).clamp(-1.0, 1.0).acos().to_degrees() > self.fov {
                 continue;
             }
             if line_of_sight(from, s.head) {
@@ -1429,7 +1433,9 @@ fn muzzle_line(gun: &Gun, shooter: usize, target: usize, sight: &[Seen], both: b
 /// 0x415a1018): each the cylinder the demo's shots hit (`ray_cylinder`). Projectiles aren't
 /// met either (kind 0x40 is in the flags), as the demo has no solid ones. A corridor to the
 /// driver of the player's hummer passes the hummer, as the sight ray does (`world_clear`, #558).
-fn corridor(from: Vec3, to: Vec3, shooter: usize, target: usize, sight: &[Seen]) -> bool {
+/// The hummer's cab passenger asks it from where its gun would be once leant out of its window
+/// (#679, play_vehicle_gunners.rs `out_line`): anyone else in the way keeps it sat.
+pub(super) fn corridor(from: Vec3, to: Vec3, shooter: usize, target: usize, sight: &[Seen]) -> bool {
     let line = to - from;
     let len = line.length();
     if len < SIGHT_COINCIDENT {
@@ -3145,15 +3151,18 @@ fn goal_name(g: Option<i64>) -> &'static str {
 /// (play.rs `update_player`), after the test hooks' input. With a gun that has a scope its aim is
 /// the scope's first level, as the other hooks' aim (play.rs `scope_input`, which ran before this
 /// and made the aim whether the character is in the scope); `scoped` says the hook went in, so it
-/// comes out once no hostile is left in sight, as the aim it held fell before the levels.
+/// comes out once no hostile is left in sight, as the aim it held fell before the levels. The
+/// player in a hummer's passenger's seat takes it too (#679, play_vehicle_gunners.rs `gunner`),
+/// its look past the hummer it rides (`ride_past`: from the front seat it starts inside the cab).
 fn aim_hostile(mut player: ResMut<Player>, squad: Res<Squad>, mut scoped: Local<bool>) {
     let Some(from) = std::env::var("BF_TEST_AIM_HOSTILE").ok().and_then(|v| v.parse::<f32>().ok()) else { return };
     let player = &mut *player;
-    if player.sim_time < from || player.dead || player.absent || script::blocks_input(player) {
+    if player.sim_time < from || player.dead || player.absent || (script::blocks_input(player) && !super::vehicle_gunners::gunner(player)) {
         return;
     }
     let eye = player.position + Vec3::Y * (GROUND + player.height + AI_EYE);
-    let clear = |p: Vec3| eye.distance(p) < AIM_HELPER_REACH && ray_hit(eye, (p - eye).normalize_or_zero(), eye.distance(p) - 0.3).is_none();
+    let own = super::vehicle_gunners::ride_past(player);
+    let clear = |p: Vec3| eye.distance(p) < AIM_HELPER_REACH && ray_hit_past(eye, (p - eye).normalize_or_zero(), eye.distance(p) - 0.3, &own).is_none();
     let Some(chest) = squad.0.iter().filter(|u| !u.dead && !u.absent && damage::hostile(player.team, u.team) && u.loaded.is_some())
         .filter_map(|u| [AI_AIM_HEIGHT, AI_EYE].map(|h| u.position + Vec3::Y * (GROUND + u.height + h)).into_iter().find(|&p| clear(p)))
         .min_by(|a, b| eye.distance(*a).total_cmp(&eye.distance(*b))) else {

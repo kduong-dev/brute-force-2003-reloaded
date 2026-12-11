@@ -2133,8 +2133,9 @@ fn update_hud_widgets(
                 // grenade throw's charge, release and motion: todo/119 take01 has the Therm Sweeper's
                 // box x 294.7-346.7, y 172.0-210.7 on every frame of three full-charge Frag throws.
                 // (and none while the body is parked in a hummer, #554: its gun is off and the picture is the ride's, play_vehicles.rs; nor
-                // while it rides in a passenger's seat, #561)
-                show(&mut vis, !l.weapons.is_empty() && !player.dead && player.holding && !super::vehicle_riders::aboard(&player));
+                // while it rides in a passenger's seat, #561, unless it aims and fires from it with its own view, #679:
+                // play_vehicle_gunners.rs `chase_view`)
+                show(&mut vis, !l.weapons.is_empty() && !player.dead && player.holding && !super::vehicle_gunners::chase_view(&player));
                 // in the scope: in the middle of the screen, the same size
                 let s = player.scope;
                 let size = CROSSHAIR_SIZE;

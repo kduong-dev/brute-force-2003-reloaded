@@ -1785,6 +1785,8 @@ mod vehicle_ai;
 mod vehicle_riders;
 #[path = "play_vehicle_seated.rs"]
 mod vehicle_seated;
+#[path = "play_vehicle_gunners.rs"]
+mod vehicle_gunners;
 #[path = "play_vehicle_damage.rs"]
 mod vehicle_damage;
 use bf_viewer::arena as world;
@@ -3269,10 +3271,11 @@ struct Shot {
     /// fired from the holder's scoped eye (`origin` the eye: the weapon's +0x225 bit 1), where an
     /// instant ray's beam starts off to the side (`beam_line`, FUN_002312e0)
     scoped: bool,
-    /// an AI's shot aimed at a rider in the player's hummer (#561, play_vehicle_ai.rs `shot_passes`):
-    /// it passes that hummer and its cargo, an instant ray at the shot (`step_player`) and a bolt on
-    /// each of its sweeps (play_bolts.rs `fly_bolts`), so it meets the rider in its seat. The demo's
-    /// own: the game has no riders
+    /// an AI's shot aimed at a rider in the player's hummer (#561, play_vehicle_ai.rs `shot_passes`),
+    /// so it meets the rider in its seat, or a rider's own shot from its seat (#679,
+    /// play_vehicle_gunners.rs `past`), so a graze off the hull's edge goes on: it passes that hummer
+    /// and its cargo, an instant ray at the shot (`step_player`) and a bolt on each of its sweeps
+    /// (play_bolts.rs `fly_bolts`). The demo's own: the game has no riders
     past_ride: bool,
 }
 
@@ -4762,10 +4765,12 @@ fn fov_at(zoom: f32) -> f32 {
 
 /// FUN_00124840: how many levels `p`'s scope has: none without a gun in hand, with one whose zoom
 /// (its data +0x16c, h_efce7f77) isn't above 0, or with a gun in the second hand (Tex's
-/// berserk); else its skill's count for 1 (+0x28: one, or two for Flint's skill).
+/// berserk); else its skill's count for 1 (+0x28: one, or two for Flint's skill). None either for
+/// the player in a hummer's front passenger's seat (#679, the demo's own: play_vehicle_gunners.rs
+/// `scopes`).
 fn scope_levels(p: &Player) -> u8 {
     let zoom = p.loaded.as_ref().and_then(|l| l.weapons.get(p.weapon)).map_or(0.0, |w| w.def.zoom);
-    if zoom <= 0.0 || p.second.is_some() {
+    if zoom <= 0.0 || p.second.is_some() || !vehicle_gunners::scopes(p) {
         return 0;
     }
     skills::scope_levels(p, 1).clamp(0, u8::MAX as i64) as u8
@@ -5950,8 +5955,14 @@ fn read_input(
         // (the mouse's capture isn't a control: Escape frees it here too, #256, and a click
         // takes it again by the same rule as in play; no pause menu opens here, the cutscene bit
         // is set, #40)
-        mouse_capture(&mut windows, &keys, &mouse, player.sim_time);
+        let captured = mouse_capture(&mut windows, &keys, &mouse, player.sim_time);
         script::held_step(&mut player);
+        // (#679) the player in a hummer's passenger's seat looks, aims, fires, switches and reloads from it, the rest still off
+        // (play_vehicle_gunners.rs `read`)
+        if vehicle_gunners::gunner(&player) {
+            let px = std::mem::take(&mut test_look.0);
+            vehicle_gunners::read(&mut player, &keys, &mouse, &motion, captured, &settings, px, &tools);
+        }
         return;
     }
     // (1-4, the d-pad, are play_squad_menu.rs's: a tap hands control to that squad member, after
@@ -6419,6 +6430,9 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
                 let walkers = routes::mates(&player, &squad.0);
                 script_walk::step(&mut player, nav.graph.as_mut(), &walkers, dt);
             }
+            // (#679) in a hummer's passenger's seat its trigger is held off while its gun's line meets the hummer or another body in it
+            // (play_vehicle_gunners.rs `gate`)
+            vehicle_gunners::gate(&mut player, reticle.point);
             step_player(&mut player, &l, &game.0, kits, dt, &mut transforms);
             move_log(&player, &l, dt);
             player.loaded = Some(l);
@@ -6579,14 +6593,15 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         let lead = m.follow.leader.and_then(|w| leads.iter().find(|l| l.who == w)).unwrap_or(&leads[0]);
         if vehicle_riders::aboard(m) {
             // (#561, play_vehicle_riders.rs) in the player's hummer: the driver at the wheel after a hand-over to a rider, or a rider
-            // in its seat. No goal of the AI runs on it, nothing moves, turns or fires it (a rider's seat is where play_vehicle_riders.rs
+            // in its seat. No goal of the AI runs on it, nothing moves or turns it (a rider's seat is where play_vehicle_riders.rs
             // `seat` puts it after the drive), a dodge asked of it is never played, and its follow is let go (its route dropped and its
-            // cover point given up: the follow starts again from its hold once it is out). The demo's own
+            // cover point given up: the follow starts again from its hold once it is out). The demo's own. A rider drawn in its seat
+            // fires at what it sees along a clear line from its gun (#679, play_vehicle_gunners.rs `think`); the driver doesn't
             (m.held_in_place, m.dodge_request) = (true, None);
             m.router.avoid.stand();
             follow::let_go(m, nav.graph.as_mut());
             brain::held(m);
-            vehicle_riders::still(m);
+            vehicle_gunners::think(m, slot + 1, &sight, target, toward, dt);
         } else if m.held || !m.script_walk.is_empty() {
             // (a script moves it, not its steering: no view of its own, #363; nor does a dodge asked of one whose
             // dodge is played wait for the release, #471: an enemy's or an NPC's request is as main left it)
@@ -6708,6 +6723,8 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         }
     }
     let mut shots = std::mem::take(&mut player.shots);
+    // (fired from a hummer's passenger's seat, it strikes no one in the hummer: #679, play_vehicle_gunners.rs `spares`)
+    let spared = vehicle_gunners::spares(Some(shooter));
     for shot in shots.iter_mut() {
         // a Sentry on the line stops the shot, unless a teammate is in the way before it
         let mine = if shot.swept() { None } else { mines.first_on(shot.origin, shot.dir, shot.dist) };
@@ -6716,7 +6733,7 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             shot.hit = true;
         }
         let hit = if shot.swept() { None } else {
-            squad.0.iter().enumerate().filter(|(_, m)| !m.dead && !m.absent)
+            squad.0.iter().enumerate().filter(|(_, m)| !m.dead && !m.absent && !spared(m))
                 .filter_map(|(i, m)| ray_body(shot.origin, shot.dir, m, shot.dist).map(|t| (i, t)))
                 .min_by(|a, b| a.1.total_cmp(&b.1))
         };
@@ -6775,10 +6792,13 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             continue;
         }
         let mut shots = std::mem::take(&mut squad.0[k].shots);
+        // (one fired from a hummer's passenger's seat strikes no one in the hummer: #679, play_vehicle_gunners.rs `spares`)
+        let spared = vehicle_gunners::spares(Some(squad.0[k].who()));
         for shot in shots.iter_mut() {
             let ((lo, hi), ammo, damage_type) = (shot_rolls(shot), shot.ammo, shot.damage_type);
             let hit = if shot.swept() { None } else {
-                std::iter::once(&*player).chain(squad.0.iter()).enumerate().filter(|&(i, u)| i != k + 1 && !u.dead && !u.absent && !vehicles::parks(u))
+                std::iter::once(&*player).chain(squad.0.iter()).enumerate()
+                    .filter(|&(i, u)| i != k + 1 && !u.dead && !u.absent && !vehicles::parks(u) && !spared(u))
                     .filter_map(|(i, u)| ray_body(shot.origin, shot.dir, u, shot.dist).map(|t| (i, t, u.character, u.position)))
                     .min_by(|a, b| a.1.total_cmp(&b.1))
             };
@@ -7981,8 +8001,9 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     // (the step's own turns of the body, to the stick, the aim, a settle heading, a slide or a throw: none for a body
     // its drive turned this frame, which is its move's, FUN_001195c0's target taken by the step at 0x11d7fb, and
     // which nothing else turns while the character moves (`enemies::State::steered`, #444: a gun-up enemy's body was
-    // pulled to its aim here at 9 rad/s and back to its move by the drive, ran crabwise and shook)
-    let steered = p.enemy.steered;
+    // pulled to its aim here at 9 rad/s and back to its move by the drive, ran crabwise and shook); nor for one in a hummer's seat, which
+    // its seat turns (#679: its aim turns its upper body, play_vehicle_seated.rs)
+    let steered = p.enemy.steered || vehicle_seated::seated(p);
     let turn_to = |yaw: &mut f32, want: f32, rate: f32| {
         if !steered {
             *yaw = wrap_angle(*yaw + wrap_angle(want - *yaw).clamp(-rate * dt, rate * dt));
@@ -8344,7 +8365,12 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     // node is `position`, the target's its hips (the vtable +0x40 point) before the accuracy miss,
     // `ai_hips`)
     let node = p.ai_target.map(|t| p.ai_hips.unwrap_or(t));
-    let held = node.zip(l.weapons.get(p.weapon)).is_some_and(|(t, w)| missile::lob_holds(&w.def, game, p.position, t));
+    let held = node.zip(l.weapons.get(p.weapon)).is_some_and(|(t, w)| missile::lob_holds(&w.def, game, p.position, t))
+        // (#679) and a seated rider's while its upper body turns round to its aim (the AI's target, the lock's point or the
+        // crosshair's line 80 m out, the aim's own end with nothing met below), so a target switch's first rounds don't leave the
+        // side of its gun (play_vehicle_seated.rs `turning`)
+        || (vehicle_seated::seated(p)
+            && vehicle_seated::turning(p, p.ai_target.or(p.lock_aim).unwrap_or_else(|| { let (cam, ray) = aim_ray(p); cam + ray * 80.0 }), dt));
     // (a press is kept for each gun only while the raise runs, play_shots.rs `pull`)
     let pulled = p.fire_state.pull(p.fire && !held, can_fire);
     if pulled.contains(&true) {
@@ -8432,8 +8458,15 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     // (and while a skill holds the gun raised: FUN_00123ea0 every frame of Flint's targeting, and
     // the ready timer's 4 s after the off, `skills::gun_raised`; the camera comes in with it,
     // play_camera.rs)
-    // (never for a rider drawn in a hummer's seat, #668: the calm idle's arms, the gun down, play_vehicle_seated.rs `seated`)
-    let upper_aim = !vehicle_seated::seated(p) && (p.aim || (p.aim_hold > 0.0 && armed) || (armed && skills::gun_raised(p)) || (armed && p.fp_ready));
+    // (a rider drawn in a hummer's seat, #668, keeps the calm idle's arms, the gun down, play_vehicle_seated.rs `seated`, unless it aims
+    // or has just fired from it, #679: an AI rider at its target, the player's aim; never by a skill's raise or the first-person view)
+    let upper_aim = if vehicle_seated::seated(p) {
+        armed && (p.aim || p.aim_hold > 0.0)
+    } else {
+        p.aim || (p.aim_hold > 0.0 && armed) || (armed && skills::gun_raised(p)) || (armed && p.fp_ready)
+    };
+    // (#679) a front passenger leans out of its window while it aims, and sits back in after (play_vehicle_seated.rs `lean_step`)
+    vehicle_seated::lean_step(p, upper_aim, dt);
     // (the first-person view's body, #465, keeps to the aim as it moves, unless a cutscene holds or walks it)
     let fp_moves = p.fp_body.is_some() && !p.held && p.script_walk.is_empty();
     let mut twist_goal = 0.0;
@@ -8871,15 +8904,26 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
         Some((w, (hb, r, t))) if p.aim_weight > 0.01 && !l.arm_chain.is_empty() => {
             let (cam, ray) = aim_ray(p);
             // (the AI aims at its target itself, see `ai_fire`; the controlled character at the
-            // crosshair's lock, `lock_aim`, else at what the crosshair is on)
-            let mut hit = p.ai_target.or(p.lock_aim).unwrap_or_else(|| cam + ray * ray_hit(cam, ray, 150.0).unwrap_or(80.0));
+            // crosshair's lock, `lock_aim`, else at what the crosshair is on: past the hummer it
+            // rides in a passenger's seat, #679, play_vehicle_gunners.rs `ride_past`)
+            let own = vehicle_gunners::ride_past(p);
+            let mut hit = p.ai_target.or(p.lock_aim).unwrap_or_else(|| cam + ray * ray_hit_past(cam, ray, 150.0, &own).unwrap_or(80.0));
             let heading = Vec3::new(-p.cam_yaw.sin(), 0.0, -p.cam_yaw.cos());
             let reach = (hit - p.position).dot(heading);
             if reach < MIN_AIM_REACH {
                 hit += heading * (MIN_AIM_REACH - reach);
             }
-            let root = Transform::from_translation(p.position + Vec3::Y * p.height).with_rotation(Quat::from_rotation_y(p.yaw));
-            let target = root.compute_matrix().inverse().transform_point3(hit);
+            // (a rider drawn in a hummer's seat aims from where its seat draws it, #679: play_vehicle_seated.rs `root`)
+            let root = vehicle_seated::root(p).unwrap_or_else(|| {
+                Transform::from_translation(p.position + Vec3::Y * p.height).with_rotation(Quat::from_rotation_y(p.yaw)).compute_matrix()
+            });
+            // (#679) a seated rider's upper body turns round to a new target at a rate, not in one frame (play_vehicle_seated.rs
+            // `ease_aim`: the target turned back toward where its aim was by what is left of the turn)
+            let target = vehicle_seated::ease_aim(p, root.inverse().transform_point3(hit), dt);
+            // (#679) a bed rider's hips take part of the turn to the target, the spine the rest, and its seat sets how far the spine
+            // may turn (play_vehicle_seated.rs `turn_hips`, `aim_limits`; on foot the aim's own 1.9 and 0.8 radians)
+            vehicle_seated::turn_hips(p, l, &mut pose, target, p.aim_weight);
+            let (yaw_reach, pitch_reach) = vehicle_seated::aim_limits(p);
             let yaw_of = |d: Vec3| (-d.x).atan2(-d.z);
             let pitch_of = |d: Vec3| d.y.clamp(-1.0, 1.0).asin();
             // turning the spine also moves the muzzle, so correct twice (the second pass is small)
@@ -8890,7 +8934,7 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
                 let barrel = world[hb].transform_vector3(r * w.fire_dir).normalize();
                 let want = (target - muzzle).normalize();
                 let weight = if pass == 0 { p.aim_weight } else { p.aim_weight.powi(4) };
-                let full = wrap_angle(yaw_of(want) - yaw_of(barrel)).clamp(-1.9, 1.9);
+                let full = wrap_angle(yaw_of(want) - yaw_of(barrel)).clamp(-yaw_reach, yaw_reach);
                 if pass == 0 {
                     p.aim_residual = full;
                 }
@@ -8902,15 +8946,20 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
                 // (none in the first-person body view, #465: the spine bent over the pitch took the eyes, which ride it,
                 // 0.2-0.4 m forward and down looking down, away from the legs; the view turns its arms and gun about the
                 // eyes to the pitch instead, play_first_person.rs `raise`, #482)
-                let dpitch = if p.fp_body.is_some() { 0.0 } else { (pitch_of(want) - pitch_of(barrel)).clamp(-0.8, 0.8) * weight };
+                let dpitch = if p.fp_body.is_some() { 0.0 } else { (pitch_of(want) - pitch_of(barrel)).clamp(-pitch_reach, pitch_reach) * weight };
                 locomotion::turn(&l.model, &mut pose, &l.arm_chain, right, dpitch);
             }
         }
         _ => {
             (p.aim_residual, p.aim_turned) = (0.0, 0.0);
+            // (#679: a seated rider's turn to its aim starts afresh on its next aim, play_vehicle_seated.rs `aim_off`)
+            vehicle_seated::aim_off(p);
             locomotion::twist(&l.model, &mut pose, &l.aim_chain, p.twist)
         }
     }
+    // (#679) a front passenger leaning out of its window tips its spine out through it, its arms, gun and head kept on the aim
+    // (play_vehicle_seated.rs `lean_pose`)
+    vehicle_seated::lean_pose(p, l, &mut pose);
     // the head turned to what a script's 113 has it look at (play_script_body.rs: the head's aim
     // controller, the neck and head), over the body's own aim, under the face
     script_body::apply_look(p, l, game, &mut pose, dt);
@@ -9136,7 +9185,9 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
                       p.second.and_then(|s| l.weapons.get(s.weapon).and_then(|w| w.second_hand.map(|m| (s.weapon, w, m))))];
         for (side, mount) in mounts.into_iter().enumerate() {
             let Some((index, w, (hb, r, t))) = mount else { continue };
-            let root = Transform::from_translation(p.position + Vec3::Y * (p.height + p.lift_now)).with_rotation(facing).compute_matrix();
+            // (a rider drawn in a hummer's seat fires from where its seat draws it, #679: play_vehicle_seated.rs `root`)
+            let root = vehicle_seated::root(p)
+                .unwrap_or_else(|| Transform::from_translation(p.position + Vec3::Y * (p.height + p.lift_now)).with_rotation(facing).compute_matrix());
             let hand = root * world[hb];
             let barrel = hand.transform_vector3(r * w.fire_dir).normalize();
             let (cam, ray) = aim_ray(p);
@@ -9151,7 +9202,9 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
             // the reticle gave, char+0x804), or what the crosshair is on. Every gun is steered so:
             // the demo's choice, as FUN_0022e5b0 leaves a weapon whose data +0x170 is set alone
             // (which weapons have it isn't traced)
-            let target = p.ai_target.or(p.lock_aim).unwrap_or_else(|| cam + ray * ray_hit(cam, ray, range + 10.0).unwrap_or(range));
+            // (past the hummer it rides in a passenger's seat, #679, play_vehicle_gunners.rs `ride_past`)
+            let own = vehicle_gunners::ride_past(p);
+            let target = p.ai_target.or(p.lock_aim).unwrap_or_else(|| cam + ray * ray_hit_past(cam, ray, range + 10.0, &own).unwrap_or(range));
             // (and in the first-person view, from the raised hand's muzzle, or from the eye when the target, or a
             // body, is nearer than the muzzle: play_first_person.rs `shot_origin`)
             let origin = if scoped {
@@ -9159,6 +9212,11 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
             } else {
                 first_person::shot_origin(p, hand.transform_point3(r * w.muzzle.point + t), cam, ray, target)
             };
+            // (#679) from a hummer's passenger's seat, a shot whose line meets the hummer or a body in it is held as it leaves, a
+            // burst's next round after the aim's own check let the first go (play_vehicle_gunners.rs `holds_shot`)
+            if vehicle_gunners::holds_shot(p, origin, target) {
+                continue;
+            }
             let mut dir = if scoped && p.lock_aim.is_none() { ray } else { (target - origin).normalize_or_zero() };
             if dir.dot(ray) < 0.3 || dir == Vec3::ZERO {
                 dir = if upper_aim { ray } else { barrel };
@@ -9195,7 +9253,9 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
                 }
                 // (an AI's shot aimed at a rider in the player's hummer passes the hummer and its cargo, #561: the
                 // riders are not safe from fire, only the driver is; `ai_hips` is the seat's hips the AI aimed at)
-                let past = p.ai_target.and(p.ai_hips).and_then(vehicle_ai::shot_passes);
+                // (and a rider's own shot passes the hummer it rides, a graze off its hull's edge from a line `holds_shot` let go,
+                // #679: play_vehicle_gunners.rs `past`)
+                let past = p.ai_target.and(p.ai_hips).and_then(vehicle_ai::shot_passes).or_else(|| vehicle_gunners::past(p));
                 let hit = match &past {
                     Some(objects) => shots::hit_normal_past(origin, dir, range, objects),
                     None => shots::hit_normal(origin, dir, range),
@@ -9714,8 +9774,9 @@ fn follow_camera(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     }
     // (a body parked in a hummer, #554, leaves the camera to the ride's view: play_vehicle_camera.rs `place_view` writes it after this system,
     // and what reads it in the next Update chain, the reticle and the Squad Command menu's Move To cursor, reads that view, a frame behind;
-    // so does one riding in a passenger's seat after a hand-over, #561)
-    if vehicle_riders::aboard(&player) {
+    // so does one riding hidden in a passenger's seat after a hand-over, #561. One drawn in its seat looks, aims and fires from it with its
+    // own view, #679: play_vehicle_gunners.rs `chase_view`)
+    if vehicle_gunners::chase_view(&player) {
         return;
     }
     // (a ride just left blends its last view into this one, #556)

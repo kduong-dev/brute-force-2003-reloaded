@@ -184,12 +184,21 @@ fn event_name(ev: i64) -> String {
     }
 }
 
+/// Whether an AI squad member's command mode holds its fire (#318): the attack check's
+/// allow_combat test (FUN_00024f80, 0x250c5) refuses without it. False for anyone else. `gate`'s
+/// test; the hummer's cab passenger asks it too, as it leans out of its window only for a shot it
+/// may take (#679, play_vehicle_gunners.rs `think_front`).
+pub fn holds_fire(u: &Player) -> bool {
+    u.in_squad() && u.brain.is_none() && !u.command.may_fire()
+}
+
 /// The attack check's allow_combat test (FUN_00024f80, 0x250c5) on an AI squad member's `target`
 /// (a hostile's chest it would fire at) and `toward` (where it turns with nothing to fire at):
-/// without allow_combat it fires at nothing and turns to the target instead, the gun up (the check
-/// raises it, FUN_00123ea0 at 0x2509c, before refusing). Anyone else's pass as they are.
+/// without allow_combat (`holds_fire`) it fires at nothing and turns to the target instead, the gun
+/// up (the check raises it, FUN_00123ea0 at 0x2509c, before refusing). Anyone else's pass as they
+/// are.
 pub fn gate(u: &Player, target: Option<Vec3>, toward: Option<Vec3>) -> (Option<Vec3>, Option<Vec3>) {
-    if u.in_squad() && u.brain.is_none() && !u.command.may_fire() {
+    if holds_fire(u) {
         (None, target.or(toward))
     } else {
         (target, toward)

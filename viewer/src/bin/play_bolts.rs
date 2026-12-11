@@ -439,11 +439,14 @@ fn ray_aabb_both(origin: Vec3, dir: Vec3, lo: Vec3, hi: Vec3) -> Option<(f32, f3
 /// The dead and the Sentries are met with the normal straight back along the line: the demo's (no bolt
 /// bounces off them: none has the character count, and a Sentry a cutter's blade meets goes off).
 /// The body parked in the player's hummer isn't met: it is in the hummer, whose hull is (#558,
-/// play_vehicle_ai.rs).
+/// play_vehicle_ai.rs). Nor is anyone in the hummer by a bolt a rider fired from its seat (#679,
+/// play_vehicle_gunners.rs `spares`: the demo's own).
 pub(super) fn units_met(from: Vec3, dir: Vec3, len: f32, owner: Option<Who>, skip: Option<Struck>, units: &[&Player],
                         mines: &super::sentry::MineTargets) -> Vec<Met> {
     let mut out = vec![];
-    for u in units.iter().filter(|u| Some(u.who()) != owner && !u.absent && skip != Some(Struck::Unit(u.who())) && !super::vehicles::parks(u)) {
+    let spared = super::vehicle_gunners::spares(owner);
+    for u in units.iter().filter(|u| Some(u.who()) != owner && !u.absent && skip != Some(Struck::Unit(u.who())) && !super::vehicles::parks(u)
+        && !spared(u)) {
         let id = Struck::Unit(u.who());
         if u.dead {
             if let Some((t, _)) = u.ragdoll.as_ref().and_then(|r| r.first_hit(from, dir, len)).filter(|&(t, _)| t <= len) {
@@ -464,7 +467,8 @@ pub(super) fn units_met(from: Vec3, dir: Vec3, len: f32, owner: Option<Who>, ski
 
 /// What a bolt's sweep meets first (see the module notes): from `from` along `dir` within `len`
 /// m, the world (`world_met`, past the placed objects `past`: none but for a bolt an AI aimed at a
-/// rider in the player's hummer, #561) and the characters and Sentries (`units_met`), but `skip`,
+/// rider in the player's hummer, #561, or one a rider fired from its seat, #679: the hummer and its
+/// cargo, `Shot::past_ride`) and the characters and Sentries (`units_met`), but `skip`,
 /// the thing it last passed through. A turret's instant ray finds what it strikes the same way
 /// (play_turret_ray.rs: the same world query, FUN_000ddd10, the weapons' filter).
 #[allow(clippy::too_many_arguments)]
@@ -515,7 +519,8 @@ fn fly_bolts(mut commands: Commands, time: Res<Time>, mut player: ResMut<Player>
             let dir = b.dir;
             // (what it last passed through is left out of this sweep only)
             let skip = b.skip.take();
-            // (a bolt an AI aimed at a rider in the player's hummer passes the hummer and its cargo, as they are now, #561)
+            // (a bolt an AI aimed at a rider in the player's hummer passes the hummer and its cargo, as they are now, #561; so does
+            // one a rider fired from its seat, #679: play_vehicle_gunners.rs `past`)
             let past = if b.shot.past_ride { super::vehicle_ai::ride_objects() } else { vec![] };
             let met = {
                 let units: Vec<&Player> = std::iter::once(&*player).chain(squad.0.iter()).collect();
