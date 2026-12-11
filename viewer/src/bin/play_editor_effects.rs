@@ -1,9 +1,9 @@
 //! The map editor's effects that stay (#691, of the map creation epic #190): an effect of the object
 //! tool's put with its Once / Stays toggle on Stays (play_testtools.rs `Tools::effect_stays`: J or the
 //! tool's fifth button with an effect picked, BF_TEST_STAYS) is a placement, which runs on where it's
-//! put and starts again as it ends, in edit mode and in play, and is saved with the map. Demo tooling:
-//! the game has no editor. How the effect runs and starts again is the game's effect object's
-//! (viewer/docs/code-map/effects-ale.md).
+//! put and starts again as its emitters end, in edit mode and in play, and is saved with the map. Demo
+//! tooling: the game has no editor. How a run is made is the game's effect object's
+//! (viewer/docs/code-map/effects-ale.md); when it starts again is the PO's (below).
 //!
 //!  - **What it is** (`Staying`, on the placement's root): one of the object tool's effects, by its
 //!    entry's kind (play_editor.rs `Thing::Object`): an effect type with damage areas (`Kind::Effect`),
@@ -25,29 +25,42 @@
 //!    is the root, started in the next frame's `Update`): the areas hurt as any effect's do (#373's
 //!    rule, `area_damage`), from where the root is, and the sounds play as a Once start's (2D, by the
 //!    distance: #617 is to place them).
-//!  - **Starting again** (`runs`): when every ALE effect of the run has made all it will
-//!    (`AleEffect::emitting_done`) and none of its particles is left, it starts again: the run's effects
-//!    and its light taken away, a new run made, its sounds, areas and shakes from their start. That is the
-//!    effect object's own rule for a type with h_0d5e990b: its tick finds all eight ALE slots empty
-//!    (0x21bc34) and, the type restarting, calls FUN_0021c500 (0x21bc4d -> 0x21b9bb), which makes the
-//!    slots again (FUN_00219fc0), restarts the light (FUN_0021d040) and sets the age to 0, so the sounds
-//!    (FUN_0021abe0) and the damage areas (FUN_0021ade0) keyed on it come again. Stays runs every effect
-//!    as one of such a type (the demo's: the levels' 31 types with the flag are ambient ones whose
-//!    emitters never end). One whose emitter never ends (a fire, x_sconce_flame, the firehound's body)
-//!    never starts again: it runs on, as a level's placed fire does. The light effect isn't one of the
-//!    slots (the object's +0xec), so it isn't waited for. A run waiting for its creation-time holds the
-//!    restart, as its slot does. The type's max-life would end a run too (the tick's life test,
-//!    0x21b8e0); every type the menu has lives 1e8 s or more, so it isn't counted. MIN_CYCLE keeps an
-//!    effect that shows nothing from starting again every frame (the demo's).
+//!  - **Starting again** (`runs`), the PO's continuous loop (2026-12-11): when every ALE effect of the
+//!    run has made all it will (`AleEffect::emitting_done`), and so has every effect its particles carry
+//!    (a Molotov's fire_short flames, each on a particle of its fire_short_master, by their
+//!    `AleEffect::root`), it starts again: a new run made, its light started over, its sounds, areas and
+//!    shakes from their start. The last run's effects stay at the root (`Staying::old`) while their
+//!    particles live out their lives, the new run coming in under them, and each goes once the last of
+//!    its particles, its carried effects' too, has. The game's effect object waits for those particles:
+//!    for a type with h_0d5e990b its tick restarts it only when all eight ALE slots are empty (0x21bc34;
+//!    a slot is emptied when its effect answers "finished", its particles out: FUN_0021a850 at
+//!    0x21aafd), then calls FUN_0021c500 (0x21bc4d -> 0x21b9bb), which makes the slots again
+//!    (FUN_00219fc0), restarts the light (FUN_0021d040) and sets the age to 0, so the sounds
+//!    (FUN_0021abe0) and the damage areas (FUN_0021ade0) keyed on it come again. No level's placed effect
+//!    is seen to restart so (the levels' 31 types with the flag are ambient ones whose emitters never
+//!    end). Waiting so, a staying fire showed nothing for a while before each start (#691's first build,
+//!    which waited for the particles: fire_short dark for 2.1 s of its 13.4 s, the gas main for 0.6 s of
+//!    its 11.9 s); starting as the emitters end is the PO's choice, so a fire burns on. One whose run lives on
+//!    (`Compiled::lives_on`: an emitter that never ends, a fire, x_sconce_flame, the firehound's body; or
+//!    a particle that lives past ENDLESS_LIFESPAN, tornado_master's, which carries its tornado for good:
+//!    `AleEffect::staying`) never starts again: it runs on, as a level's placed fire does. The light
+//!    effect isn't one of the slots (the object's +0xec), so it isn't waited for. A run waiting for its
+//!    creation-time holds the restart, as its slot does. The type's max-life would end a run too (the
+//!    tick's life test, 0x21b8e0); every type the menu has lives 1e8 s or more, so it isn't counted.
+//!    MIN_CYCLE keeps an effect that shows nothing from starting again every frame (the demo's).
 //!  - **Its marker** (`Marker`): a small ball, unlit, in edit mode only (an effect has no model), by
 //!    which the selection picks it (play_editor_select.rs, #187: `Class::Hung`, as a breakable: on the
 //!    ground or hanging where it's put; moved, turned, copied, pasted, deleted and undone as any placed
 //!    thing). Its runs aren't its children: they're kept at its root each frame (`runs`), and when the
 //!    root goes (a delete, the undo of its placing, the map's end) they're taken away at once with every
-//!    particle (`TakenAway`: the effect object's destructor, FUN_0021a4d0), its areas and shakes with them
+//!    particle, the last runs' and those their carried effects left among them (`TakenAway`: the effect
+//!    object's destructor, FUN_0021a4d0), its areas, shakes and sounds still waiting with them
 //!    (`EffectsAtWork::follow_holders`).
-//!  - **How many**: no cap of its own (the demo's): each run's particles come out of the effects' shared
-//!    budgets (ale_fx.rs MAX_PARTICLES, MAX_PLACED_PARTICLES), so many fires on a map thin each other.
+//!  - **How many**: no cap of its own (the demo's): its particles, and those of the effects they carry,
+//!    come out of the budget the levels' placed effects have (ale_fx.rs MAX_PLACED_PARTICLES,
+//!    `AleEffect::staying`), never the fight's, so many fires on a map thin each other and the level's
+//!    own placed effects, never gunfire or a hit. A run's particles overlap the next runs' for as long
+//!    as they live.
 //!  - **Saved** with the map (play_editor_maps.rs): the object words `effect` (an effect type, by its
 //!    hash) and `ale_effect` (an ALE effect, by its name's hash); the file's version stays 1, and an
 //!    older demo skips such an entry and keeps it.
@@ -77,11 +90,12 @@ const MARKER_RADIUS: f32 = 0.2;
 /// at first). The demo's.
 const MARKER_COLOUR: Color = Color::srgb(1.0, 0.45, 0.1);
 /// The least time (s, the effects' clock) a run lasts before its effect starts again: the demo's guard,
-/// so that an effect whose run ends at once (one that shows nothing, its particles all cut by the
-/// budget) doesn't start again, with its sounds, every frame. The game's has none (its tick restarts a
-/// flagged type the tick its slots are empty, 0x21bc34). Under every run the menu's effects make, whose
-/// emitters last 0.3 s and more and their particles longer (the runs measured with BF_TOOLS_LOG: pshield's
-/// 1.20 s, the shortest, exp-gascan's 1.73 s, the Molotov cloud's 3.00 s, the gas main's 11.87 s).
+/// so that an effect whose emitters end at once (one with nothing to make) doesn't start again, with its
+/// sounds and areas, every frame. The game's has none (its tick restarts a flagged type the tick its
+/// slots are empty, 0x21bc34). A short blast's emitters end before it (pshield's rate at 0.29 s,
+/// exp-gascan's at 0.39 s: `Pair::last_emit`), so those start again at it, every 0.53 s at 15 fps (the
+/// first frame past it; pshield's runs measured with BF_TOOLS_LOG); the rest run longer (the Molotov
+/// cloud's 3.00 s, fire_short's 10.07 s, the gas main's 10.27 s, measured so).
 const MIN_CYCLE: f32 = 0.5;
 /// The user parameter a staying effect's later runs are at: the effect object's +0xb8, which its restart
 /// (FUN_0021c500) copies into the parameter the ALE effects are read at, +0xbc (0x21c556), after it has
@@ -90,14 +104,18 @@ const MIN_CYCLE: f32 = 0.5;
 /// set-up from the type leaves it (its h_0c88c46c, clamped, goes to +0xbc alone: FUN_0021c380 at
 /// 0x21a1fc); only a level placement's copy changes it (its h_eec9dd8d: 0x21a6b3, 0x21c0ac), and a
 /// staying effect has none. So the first run is at the type's parameter and every later one at 1 (three
-/// of the menu's 44 types have 0: the Orbital Beam's h_ff8e79d6, h_e11f7a1c, h_05194eca; Vengar's aura
-/// too). The light effect isn't one of the eight slots FUN_0021c330 hands it to: it reads +0xbc as it
-/// starts (FUN_0021d040 at 0x21d0f1), which the restart does before it sets +0xbc, so its second run is
-/// at the type's parameter too and the third on at this.
+/// of the menu's 44 types have 0: the Orbital Beam's h_ff8e79d6 and m09_b's ion beam h_05194eca, both
+/// exp_ionbeam, and m02_a's crystal breakup h_e11f7a1c, breakup_crystal_med; Vengar's aura too). The
+/// light effect isn't one of the eight slots FUN_0021c330 hands it to: it reads +0xbc as it starts
+/// (FUN_0021d040 at 0x21d0f1), which the restart does before it sets +0xbc, so its second run is at the
+/// type's parameter too and the third on at this.
 const RESTART_USER: f32 = 1.0;
 /// The step of a run's random seed from one run to the next (the golden ratio's 32 bits, the demo's), so
-/// each run of an effect differs, as the game's from its one generator; the first run's is a Once start's
-/// at the same place (play_effects.rs `start_effects`).
+/// each run of an effect differs, as the game's from its one generator. The first run's ALE effects get
+/// the seeds a Once start at the same place gives them (play_effects.rs `start_effects`: by the place
+/// and the entry's count) only while none of the type's entries before them is left out (one at or past
+/// the type's max-life, one the library lacks: a Once start counts those, a run doesn't); its light's
+/// seed is its own.
 const RUN_SEED: u32 = 0x9E37_79B9;
 
 /// One effect to place with Stays this frame (`Requests`): the object tool's entry (its label and kind),
@@ -116,19 +134,27 @@ pub(super) struct Requests(pub(super) Vec<Request>);
 
 /// A staying effect's root (see the module's notes): what it is (the object tool's entry's kind and
 /// label), the run under way (its ALE effects, and its light effect apart: the tick doesn't wait for
-/// it), how many runs have started, and its run's age (s, the effects' clock: `frame_dt`, which the map
-/// editor's freeze holds at 0).
+/// it), the last runs' ALE effects whose particles are still out (`old`), whether the run under way
+/// lives on, how many runs have started, and its run's age (s, the effects' clock: `frame_dt`, which the
+/// map editor's freeze holds at 0).
 #[derive(Component)]
 pub(super) struct Staying {
     kind: Kind,
     label: String,
     effects: Vec<Entity>,
     light: Option<Entity>,
+    /// the last runs' ALE effects, done emitting, kept at the root while a particle of theirs (or of an
+    /// effect they carried: `AleParticle::root`) is out, so a delete takes those particles at once; each
+    /// goes (despawned, its particles all gone) once none is
+    old: Vec<Entity>,
+    /// the run under way lives on (`Compiled::lives_on`, one of its ALE effects): it never starts again
+    lives_on: bool,
     started: u32,
     age: f32,
 }
 
-/// One ALE effect (or the light effect) of a staying effect's run: the root it's kept at.
+/// One ALE effect (or the light effect) of a staying effect's run, or of a last run still kept
+/// (`Staying::old`): the root it's kept at, and taken away with.
 #[derive(Component)]
 struct Run(Entity);
 
@@ -189,7 +215,7 @@ fn make(mut commands: Commands, mut requests: ResMut<Requests>, mut asks: ResMut
         };
         let place = Transform::from_translation(at).with_rotation(Quat::from_rotation_y(yaw));
         let root = commands.spawn((Name::new(format!("placed {label} (stays)")), place, Visibility::default(), PlacedId(number),
-                                   Staying { kind, label: label.clone(), effects: vec![], light: None, started: 0, age: 0.0 })).id();
+                                   Staying { kind, label: label.clone(), effects: vec![], light: None, old: vec![], lives_on: false, started: 0, age: 0.0 })).id();
         // (sitting on the point the effect is at, so on the ground it isn't half in it)
         commands.spawn((Name::new("effect marker"), Marker, Mesh3d(mesh.clone()), MeshMaterial3d(look.clone()), NotShadowCaster,
                         Transform::from_translation(Vec3::Y * MARKER_RADIUS), if tools.edit { Visibility::Inherited } else { Visibility::Hidden }, ChildOf(root)));
@@ -217,23 +243,26 @@ struct Maker<'w, 's> {
     spawns: ResMut<'w, EffectSpawns>,
 }
 
-/// The staying effects' runs each frame (see the module's notes): each run kept at its root (its
-/// transform and its world one written, as ale_fx.rs `follow_camera` keeps an effect, so it emits from
-/// where the root is this frame), and taken away with its particles once its root is gone; their areas
-/// and shakes put where their roots are (`EffectsAtWork::follow_holders`); a new root's first run
-/// started, and a run that has ended (every ALE effect done, `AleEffect::emitting_done`, with no
-/// particle left, MIN_CYCLE s at least) started again (`start_run`).
+/// The staying effects' runs each frame (see the module's notes): each run, and each last run's effects
+/// still kept, at its root (its transform and its world one written, as ale_fx.rs `follow_camera` keeps
+/// an effect, so it emits from where the root is this frame), and taken away with every particle once
+/// its root is gone; their areas, shakes and waiting sounds put where their roots are
+/// (`EffectsAtWork::follow_holders`); the last runs' effects whose particles have all gone despawned; a
+/// new root's first run started, and a run that has made all it will (every ALE effect done,
+/// `AleEffect::emitting_done`, and every effect its particles carry, MIN_CYCLE s at least, and not one
+/// that lives on) started again (`start_run`).
 #[allow(clippy::type_complexity)]
 fn runs(time: Res<Time>, player: Res<Player>, mut roots: Query<(Entity, &Transform, &PlacedId, &mut Staying)>,
-        mut made: Query<(Entity, &Run, Option<&AleEffect>, &mut Transform, &mut GlobalTransform), Without<Staying>>, particles: Query<&AleParticle>,
-        mut work: ResMut<EffectsAtWork>, mut maker: Maker) {
+        mut made: Query<(Entity, &Run, Option<&AleEffect>, &mut Transform, &mut GlobalTransform), Without<Staying>>,
+        carried: Query<&AleEffect, Without<Run>>, particles: Query<&AleParticle>, mut work: ResMut<EffectsAtWork>, mut maker: Maker) {
     for (e, run, _, mut at, mut global) in &mut made {
         match roots.get(run.0) {
             Ok((_, root, ..)) => {
                 *at = Transform { translation: root.translation, rotation: root.rotation, scale: Vec3::ONE };
                 *global = GlobalTransform::from(*at);
             }
-            // (the effect object's destructor takes its slots' effects at once, their particles too)
+            // (the effect object's destructor takes its slots' effects at once, their particles too, and
+            // the last runs' kept here go with them)
             Err(_) => {
                 maker.commands.entity(e).try_insert(TakenAway);
             }
@@ -245,20 +274,31 @@ fn runs(time: Res<Time>, player: Res<Player>, mut roots: Query<(Entity, &Transfo
     }
     let dt = frame_dt(&time);
     let log = std::env::var("BF_TOOLS_LOG").is_ok();
-    // the runs that have made all they will (their particles may be out yet): the roots whose runs may
-    // have ended, and the effects with a particle out, looked for only then
-    let emitted = |s: &Staying| !s.effects.is_empty() && s.age >= MIN_CYCLE
-        && s.effects.iter().all(|&e| made.get(e).map_or(true, |m| m.2.is_none_or(AleEffect::emitting_done)));
-    let mut out: Option<HashSet<Entity>> = None;
+    // the last runs' effects that still have a particle out (theirs, or one an effect they carried left),
+    // looked for among the particles only while some are kept
+    let kept: HashSet<Entity> = roots.iter().flat_map(|r| r.3.old.iter().copied()).collect();
+    let out: HashSet<Entity> = if kept.is_empty() { HashSet::new() } else { particles.iter().map(AleParticle::root).filter(|r| kept.contains(r)).collect() };
+    // the effects carried by a run's particles that are still emitting, by the top of their chain: looked
+    // for once a root's own effects are done
+    let mut busy: Option<HashSet<Entity>> = None;
     for (root, place, id, mut s) in &mut roots {
         s.age += dt;
+        let commands = &mut maker.commands;
+        s.old.retain(|e| {
+            let left = out.contains(e);
+            if !left {
+                commands.entity(*e).try_despawn();
+            }
+            left
+        });
         let first = s.started == 0;
         if !first {
-            if !emitted(&s) {
+            if s.lives_on || s.effects.is_empty() || s.age < MIN_CYCLE
+                || !s.effects.iter().all(|&e| made.get(e).map_or(true, |m| m.2.is_none_or(AleEffect::emitting_done))) {
                 continue;
             }
-            let out = out.get_or_insert_with(|| particles.iter().map(AleParticle::source).collect());
-            if s.effects.iter().any(|e| out.contains(e)) {
+            let busy = busy.get_or_insert_with(|| carried.iter().filter(|c| !c.emitting_done()).filter_map(AleEffect::root).collect());
+            if s.effects.iter().any(|e| busy.contains(e)) {
                 continue;
             }
         }
@@ -271,14 +311,17 @@ fn runs(time: Res<Time>, player: Res<Player>, mut roots: Query<(Entity, &Transfo
     }
 }
 
-/// Starts a run of staying effect `s` at `place` (its root `root`): the last run's effects and light
-/// taken away (`TakenAway`; their particles are all gone but for the light's), then a run made as the
-/// module's notes say, its sounds, areas and shakes asked of `start_effects` (`EffectSpawn::holder`).
-/// What it made, in words, for the log: an effect type's run ends with its user parameter, and an effect
-/// run at another (one held out at 0, the light's on a second run) has its own after its name.
+/// Starts a run of staying effect `s` at `place` (its root `root`): the last run's ALE effects kept
+/// (`Staying::old`) while their particles live out their lives, its light taken away (`TakenAway`, as
+/// the game's restart starts its one light effect over, FUN_0021d040), then a run made as the module's
+/// notes say, its sounds, areas and shakes asked of `start_effects` (`EffectSpawn::holder`). What it
+/// made, in words, for the log: an effect type's run ends with its user parameter, and an effect run at
+/// another (one held out at 0, the light's on a second run) has its own after its name.
 fn start_run(m: &mut Maker, root: Entity, place: Transform, s: &mut Staying) -> String {
-    for e in s.effects.drain(..).chain(s.light.take()) {
-        m.commands.entity(e).try_insert(TakenAway);
+    let last = std::mem::take(&mut s.effects);
+    s.old.extend(last);
+    if let Some(light) = s.light.take() {
+        m.commands.entity(light).try_insert(TakenAway);
     }
     s.started += 1;
     s.age = 0.0;
@@ -339,9 +382,11 @@ fn start_run(m: &mut Maker, root: Entity, place: Transform, s: &mut Staying) -> 
     }
     let mut names = vec![];
     let other = |u: f32| if run_user.is_some_and(|r| r != u) { format!(" (at {u:.2})") } else { String::new() };
+    s.lives_on = plan.iter().any(|p| p.2.lives_on());
     for (k, (effect, start, c, user, endless)) in plan.into_iter().enumerate() {
-        names.push(format!("{}{}{}", c.name, if endless { " (no end)" } else { "" }, other(user)));
-        let mut run = AleEffect::once(c, user, seed ^ k as u32);
+        names.push(format!("{}{}{}", c.name, if c.lives_on() { " (no end)" } else { "" }, other(user)));
+        // (its particles in the placed effects' budget: see `AleEffect::staying`)
+        let mut run = AleEffect::once(c, user, seed ^ k as u32).staying();
         if endless {
             run = run.with_lod_sphere(bounds);
         }
@@ -355,7 +400,7 @@ fn start_run(m: &mut Maker, root: Entity, place: Transform, s: &mut Staying) -> 
     }
     if let Some((effect, c, user, endless)) = light {
         names.push(format!("light {}{}", c.name, other(user)));
-        let mut run = AleEffect::once(c, user, seed ^ RUN_SEED);
+        let mut run = AleEffect::once(c, user, seed ^ RUN_SEED).staying();
         if endless {
             run = run.with_lod_sphere(bounds);
         }

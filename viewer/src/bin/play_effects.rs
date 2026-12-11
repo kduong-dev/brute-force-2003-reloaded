@@ -239,10 +239,10 @@ pub struct EffectSpawn {
     pub rules: Rules,
     /// the map editor's staying effect that holds it (#691, play_editor_effects.rs: the placement's
     /// root), which makes its ALE effects and its light itself: here only its sounds, its push to the
-    /// loose bodies, its damage areas and its shakes are started. Those areas and shakes are its own:
-    /// each takes the holder's place as it's moved (`EffectsAtWork::follow_holders`), goes with the
-    /// holder, and a start again (the effect object's restart, FUN_0021c500, its age 0) takes the
-    /// last start's away first. None for every other spawn
+    /// loose bodies, its damage areas and its shakes are started. Those areas and shakes, and its
+    /// sounds still waiting for their delay, are its own: each takes the holder's place as it's moved
+    /// (`EffectsAtWork::follow_holders`), goes with the holder, and a start again (the effect object's
+    /// restart, FUN_0021c500, its age 0) takes the last start's away first. None for every other spawn
     pub holder: Option<Entity>,
 }
 
@@ -448,8 +448,9 @@ pub(super) struct EffectsAtWork {
     areas: Vec<Area>,
     /// the shakes running, one per `<shake>` record
     shakes: Vec<ShakeRun>,
-    /// effect sounds waiting for their delay: (s left, id, where)
-    sounds: Vec<(f32, u32, Vec3)>,
+    /// effect sounds waiting for their delay: (s left, id, where, the staying effect that holds it:
+    /// `EffectSpawn::holder`, #691)
+    sounds: Vec<(f32, u32, Vec3, Option<Entity>)>,
     /// BF_TEST_EFFECT's entries started so far
     test_fired: usize,
     /// the sim time the shake last reported to BF_SHAKE_LOG (negative: not yet)
@@ -457,13 +458,16 @@ pub(super) struct EffectsAtWork {
 }
 
 impl EffectsAtWork {
-    /// The areas and shakes a staying effect holds (`EffectSpawn::holder`, #691) put where their holder
-    /// is now (`place`: its root's place, None once it's gone), and those of a holder that's gone taken
-    /// off: the selection's move takes a placed fire's burning with it, and its delete, an undo of its
-    /// placing or the map's end stop it (the game's areas run only while their effect object has an
-    /// ALE slot filled, 0x21bc52, and the destructor takes the slots, FUN_0021a4d0). Run each frame by
-    /// play_editor_effects.rs, after the frame's `area_damage`: an area that's moved burns from its new
-    /// place from the next frame.
+    /// The areas, shakes and waiting sounds a staying effect holds (`EffectSpawn::holder`, #691) put
+    /// where their holder is now (`place`: its root's place, None once it's gone), and those of a holder
+    /// that's gone taken off: the selection's move takes a placed fire's burning with it, and its delete,
+    /// an undo of its placing or the map's end stop it (the game's areas run only while their effect
+    /// object has an ALE slot filled, 0x21bc52, and the destructor takes the slots, FUN_0021a4d0). A
+    /// sound still waiting for its delay goes too: the object's tick plays a sound as its age passes
+    /// the sound's delay (FUN_0021abe0), from where the object is then, and a destroyed object has no
+    /// tick (the destructor stops the sounds it has started, FUN_0021c700 with AL 0; the demo's play
+    /// on to their end). Run each frame by play_editor_effects.rs, after the frame's `area_damage` and
+    /// `start_effects`: an area that's moved burns from its new place from the next frame.
     pub(super) fn follow_holders(&mut self, place: impl Fn(Entity) -> Option<Vec3>) {
         self.areas.retain_mut(|a| match a.holder.map(&place) {
             None => true,
@@ -477,6 +481,14 @@ impl EffectsAtWork {
             None => true,
             Some(Some(at)) => {
                 s.at = at;
+                true
+            }
+            Some(None) => false,
+        });
+        self.sounds.retain_mut(|(_, _, at, holder)| match holder.map(&place) {
+            None => true,
+            Some(Some(now)) => {
+                *at = now;
                 true
             }
             Some(None) => false,
@@ -635,7 +647,7 @@ fn start_effects(mut commands: Commands, time: Res<Time>, mut spawns: ResMut<Eff
                  mut player: ResMut<Player>, mut loose: ResMut<super::pickups::Blasts>) {
     let dt = frame_dt(&time);
     let p = &mut *player;
-    work.sounds.retain_mut(|(left, id, at)| {
+    work.sounds.retain_mut(|(left, id, at, _)| {
         *left -= dt;
         if *left <= 0.0 {
             // heard from the turret's view while the player runs one (play_turret_control.rs
@@ -675,11 +687,13 @@ fn start_effects(mut commands: Commands, time: Res<Time>, mut spawns: ResMut<Eff
         // the longest of its ALE effects (the effect object's life, the notes), for the log
         let mut runs = 0.0f32;
         let listed = fx.effects.iter().filter(|&&e| e != 0).count();
-        // (a staying effect's start, #691: its holder makes the ALE effects and the light, and its areas and
-        // shakes of the last start go, as the effect object starting over sets its age to 0, FUN_0021c500)
+        // (a staying effect's start, #691: its holder makes the ALE effects and the light, and its areas,
+        // shakes and sounds still waiting of the last start go, as the effect object starting over sets
+        // its age to 0, FUN_0021c500, and they run on it: FUN_0021ade0, FUN_0021abe0)
         if let Some(holder) = s.holder {
             work.areas.retain(|a| a.holder != Some(holder));
             work.shakes.retain(|r| r.holder != Some(holder));
+            work.sounds.retain(|w| w.3 != Some(holder));
         }
         if s.look {
             if let Some(ale) = ale.as_deref_mut().filter(|_| s.holder.is_none()) {
@@ -720,7 +734,7 @@ fn start_effects(mut commands: Commands, time: Res<Time>, mut spawns: ResMut<Eff
                 }
             }
             for &(id, delay, _, _) in &fx.sounds {
-                work.sounds.push((delay, id, s.at));
+                work.sounds.push((delay, id, s.at, s.holder));
             }
         }
         for dmg in &fx.damage {
@@ -830,7 +844,7 @@ fn start_body_effects(mut commands: Commands, mut requests: ResMut<BodyRequests>
                             Name::new(format!("{what} on {who}"))));
         }
         for &(id, delay, _, _) in &fx.sounds {
-            work.sounds.push((delay, id, at.translation));
+            work.sounds.push((delay, id, at.translation, None));
         }
         if log_damage() || log_body() {
             println!("t {:.2}: {what} (h_{:08x}) put on {who} at {:.2}: ALE effects {:?}, {} sounds, user parameter {}, bounds {:?}", player.sim_time, r.kind,
@@ -1078,6 +1092,21 @@ mod tests {
         for kind in [0, 3] {
             assert_eq!(falloff(&AreaDamage { falloff: kind, ..linear }, 2.6, 6.9), 2.6);
         }
+    }
+
+    /// A staying effect's sound still waiting for its delay moves with its holder and goes with it
+    /// (#691's review: h_007aa97d's sound at 2 s played after its placement was deleted); one nothing
+    /// holds is left alone.
+    #[test]
+    fn a_waiting_sound_follows_its_holder() {
+        let (kept, gone) = (Entity::from_raw(7), Entity::from_raw(8));
+        let mut work = EffectsAtWork {
+            sounds: vec![(1.5, 1, Vec3::ZERO, Some(kept)), (1.5, 2, Vec3::ZERO, Some(gone)), (0.5, 3, Vec3::X, None)],
+            ..default()
+        };
+        work.follow_holders(|h| (h == kept).then_some(Vec3::new(4.0, 0.0, -2.0)));
+        let left: Vec<(u32, Vec3)> = work.sounds.iter().map(|s| (s.1, s.2)).collect();
+        assert_eq!(left, vec![(1, Vec3::new(4.0, 0.0, -2.0)), (3, Vec3::X)]);
     }
 
     /// A clock waits, then counts the age: the frame it stops waiting counts the part past the

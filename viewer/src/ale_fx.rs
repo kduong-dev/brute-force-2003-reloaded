@@ -492,11 +492,14 @@ const AIR_RATE: f32 = 4.0;
 const UPRIGHT_WIDTH: f32 = 0.5;
 /// Materials per appearance: its colour and alpha at this many points of a particle's life.
 const STEPS: usize = 12;
-/// Particles alive at once, over all effects but the level's placed ones.
+/// Particles alive at once, over all effects but the level's placed ones and the map editor's
+/// staying ones.
 const MAX_PARTICLES: usize = 3000;
-/// Particles alive at once, over the level's placed effects (`Compiled::placed`), a budget of
-/// their own so they never crowd out a fight's: m01_a's 65 (its torches, sconces and braziers)
-/// keep about 2000 alive, the tutorial's 29 about 300 (bf_play, BF_MUTE / BF_BACKGROUND, 40 s).
+/// Particles alive at once, over the level's placed effects (`Compiled::placed`) and the map
+/// editor's effects that stay (`AleEffect::stays`, #691), a budget of their own so they never
+/// crowd out a fight's: m01_a's 65 (its torches, sconces and braziers) keep about 2000 alive, the
+/// tutorial's 29 about 300 (bf_play, BF_MUTE / BF_BACKGROUND, 40 s). A map's staying fires and its
+/// level's own placed effects share it, so many of them thin each other.
 const MAX_PLACED_PARTICLES: usize = 4000;
 
 /// One emitter and the appearance its particles take.
@@ -553,6 +556,36 @@ impl Pair {
     fn bare(emitter: Node, app: Node, attached: bool) -> Pair {
         Pair { emitter, app, steps: vec![], fps: 0.0, frame: FrameMode::Play, facing: 1, fade: false, blur: false, turned: false, blended: false,
                shape: 5, attached, rise: None, beam: None, light: false, fields: vec![], child: None, ring: false }
+    }
+
+    /// The emitter's time (s) by which a run made with `AleEffect::once` has made every particle of this pair it will: its
+    /// lifespan (LIFESPAN), or sooner the time its Frequency curve (RATE) is down to 0 for good, when every variant of it
+    /// ends on keys at 0 and doesn't repeat (flags 0x30, `Curve::at`; each variant's own time, so the user parameter's blend
+    /// of two can't outlast it), with no EmitCount key (BURST) after it. The initial count comes at the start alone. Read off
+    /// the data: the gas main's jet and smoke (exp_gasmain.emt, exp-gasmain-smoke.emt) stop at 10.17 s and 10.22 s of their
+    /// 11 s, exp-gascan's at 0.39 s of 1.2 s, the Molotov's at 0.21-0.44 s of 0.3-0.5 s; fire_short's rates repeat, so it
+    /// makes particles to its 10 s end.
+    fn last_emit(&self) -> f32 {
+        use crate::bf::ale::Value;
+        let lifespan = self.emitter.float(LIFESPAN).unwrap_or(1.0).max(0.01);
+        // (a curve's variants: (sparam, its value without keys, flags, keys (t, v)))
+        let variants = |p: u32| match self.emitter.params.get(&p) {
+            Some(Value::Curve(c)) => c.0.as_slice(),
+            _ => &[],
+        };
+        let repeats = |flags: u16, keys: &[(f32, f32)]| flags & 0x30 != 0 && keys.last().is_some_and(|k| k.0 > 1e-4);
+        // the rate: down to 0 at the key after its last one above 0, if no key after that is above 0 again
+        let rate = variants(RATE).iter().map(|(_, value, flags, keys)| match keys.iter().rposition(|k| k.1 > 0.0) {
+            _ if keys.is_empty() => if *value > 0.0 { f32::INFINITY } else { 0.0 },
+            _ if repeats(*flags, keys) => f32::INFINITY,
+            Some(i) => keys.get(i + 1).map_or(f32::INFINITY, |k| k.0),
+            None => 0.0,
+        }).fold(0.0, f32::max);
+        // the emit-count keys, each added as the emitter's time passes it (`game_count`)
+        let counts = variants(BURST).iter().map(|(_, _, flags, keys)| {
+            if repeats(*flags, keys) { f32::INFINITY } else { keys.iter().filter(|k| k.1 > 0.0).map(|k| k.0).fold(0.0, f32::max) }
+        }).fold(0.0, f32::max);
+        lifespan.min(rate.max(counts))
     }
 }
 
@@ -729,6 +762,25 @@ impl Compiled {
     pub fn endless(&self) -> bool {
         self.pairs.iter().any(|p| p.emitter.float(LIFESPAN).unwrap_or(1.0) > ENDLESS_LIFESPAN)
     }
+
+    /// Whether a run of it never ends by itself: one of its emitters never finishes (`endless`), or
+    /// one of its particles lives past ENDLESS_LIFESPAN (its emitter's LIFE at the start of its run
+    /// or at its end, for the user parameter 0 or 1). The effect object's slot that holds it never
+    /// empties then: a slot is emptied when its effect's appearances have finished, their particles
+    /// out (FUN_0021a850 at 0x21aafd, 0x2abcd0's mask 4), so its tick never finds every slot empty
+    /// (0x21bc34). The particle lives over every effect library (779 emitters, by the threshold
+    /// emitters are read by) fall well either side of it: 763 at 20 s or less, 12 from 21.6 s to
+    /// 30.2 s (fsmoke, xbirds, the godrays), and past it shrike_engines_ribbon's 234 s,
+    /// light_firehound's 1e6 s and the tornado_master pair's 1e9 s (its one particle, which carries a
+    /// tornado: `AleEffect::staying`). A map editor's staying effect whose run lives on never starts
+    /// again (play_editor_effects.rs, #691): it isn't waited on, as an endless emitter isn't.
+    pub fn lives_on(&self) -> bool {
+        self.endless() || self.pairs.iter().any(|p| {
+            let end = p.emitter.float(LIFESPAN).unwrap_or(1.0).min(ENDLESS_LIFESPAN);
+            [(0.0, 0.0), (0.0, end), (1.0, 0.0), (1.0, end)].iter()
+                .any(|&(sp, t)| p.emitter.curve(LIFE, sp, t).unwrap_or(1.0) > ENDLESS_LIFESPAN)
+        })
+    }
 }
 
 /// The quads and the effects compiled so far (by name hash).
@@ -797,6 +849,11 @@ pub struct AleEffect {
     /// keep every pair's particles in the effect's frame, as an attached emitter's are (`Pair::attached`), whatever its
     /// emitters' h_e2999ffd says: `carried`
     pub carried: bool,
+    /// a run of one of the map editor's staying effects, or an effect one of its particles carries (`staying`)
+    pub stays: bool,
+    /// for an effect a particle carries (an effect appearance's), the effect at the top of the chain of carriers it came from,
+    /// handed down to its particles (`AleParticle::root`); None for an effect nothing carries
+    root: Option<Entity>,
 }
 
 /// One batch of an emitter's new particles in a frame (`emit`): the demo's one a render frame,
@@ -827,8 +884,8 @@ struct Batch {
 }
 
 /// One particle an effect made (`emit`), drawn and moved by `animate` until its life is over. Public for
-/// `source` only: the map editor's staying effects wait for a run's last particle (play_editor_effects.rs,
-/// #691).
+/// `root` only: the map editor's staying effects keep a run's effects until its last particle has gone
+/// (play_editor_effects.rs, #691).
 #[derive(Component)]
 pub struct AleParticle {
     fx: Arc<Compiled>,
@@ -871,6 +928,13 @@ pub struct AleParticle {
     /// the effect that made it, and the order it was born in (beam ribbons join particles so)
     source: Entity,
     seq: u64,
+    /// the effect at the top of the chain of carriers it came from (`AleEffect::root`): `source` for a particle of an
+    /// effect nothing carries. It outlives the carrier, whose effect goes with it (its child): a carried fire's last
+    /// flames live out their lives after the particle that carried it has died, and `take_away` finds them by this
+    root: Entity,
+    /// counted in the placed effects' budget (MAX_PLACED_PARTICLES), not the fight's (MAX_PARTICLES): its effect
+    /// compiled so (`Compiled::placed`) or one of the map editor's staying runs (`AleEffect::stays`)
+    placed: bool,
     /// its own random numbers, for its turbulence fields (CLASS_TURBULENCE)
     rng: u32,
     /// the time since its turbulence fields last pulled it: they pull once a game frame
@@ -879,10 +943,11 @@ pub struct AleParticle {
 }
 
 impl AleParticle {
-    /// The effect that made it (`AleEffect`'s entity). A particle is alive while it's there: `animate`
-    /// despawns it the frame its age reaches its life.
-    pub fn source(&self) -> Entity {
-        self.source
+    /// The effect at the top of the chain of carriers it came from (`root`): the effect that made it, unless a
+    /// particle carried that effect. A particle is alive while it's there: `animate` despawns it the frame its
+    /// age reaches its life.
+    pub fn root(&self) -> Entity {
+        self.root
     }
 }
 
@@ -890,6 +955,8 @@ impl AleParticle {
 #[derive(Component)]
 struct BeamStrip {
     source: Entity,
+    /// its effect's carrying chain's top (`AleParticle::root`), by which `take_away` finds it too
+    root: Entity,
     pair: usize,
     fx: Arc<Compiled>,
     mesh: Handle<Mesh>,
@@ -901,8 +968,9 @@ struct BeamStrip {
 #[derive(Resource, Default)]
 struct Seq(u64);
 
-/// Particles alive now: the level's placed effects' and every other effect's, each under its own
-/// cap (MAX_PLACED_PARTICLES, MAX_PARTICLES). Counted afresh each frame from the particles that
+/// Particles alive now: the level's placed effects' with the map editor's staying ones
+/// (`AleParticle::placed`), and every other effect's, each under its own cap
+/// (MAX_PLACED_PARTICLES, MAX_PARTICLES). Counted afresh each frame from the particles that
 /// are there (`emit`): a map's end despawns them all at once, which a running tally kept by
 /// `animate` didn't see, so the next map started with the last one's count (m01_a played a
 /// second time drew half its torches, a third time none).
@@ -913,12 +981,13 @@ struct Count {
 }
 
 impl Count {
-    /// Whether an effect compiled so (`Compiled::placed`) has room for one more.
+    /// Whether the placed effects' budget (`placed`: an effect compiled so, `Compiled::placed`, or
+    /// staying, `AleEffect::stays`), or else the fight's, has room for one more.
     fn room(&self, placed: bool) -> bool {
         if placed { self.placed < MAX_PLACED_PARTICLES } else { self.others < MAX_PARTICLES }
     }
 
-    /// One more alive, of an effect compiled so.
+    /// One more alive, in the placed effects' budget or the fight's (`placed`, as in `room`).
     fn add(&mut self, placed: bool) {
         if placed { self.placed += 1 } else { self.others += 1 }
     }
@@ -1096,8 +1165,11 @@ pub struct StartAfter(pub f32);
 pub struct TakenAway;
 
 /// Despawns the effects marked `TakenAway` and every particle and ribbon they made, and the
-/// effects carried by those particles (an effect appearance's) with theirs. Runs first, so a
-/// taken effect makes no more particles this frame.
+/// effects carried by those particles (an effect appearance's) with theirs, the particles a carried
+/// effect left when its carrier died among them (found by their `AleParticle::root`: a Molotov's
+/// carried fire_short flames, 2 s lives, outlive their carriers, so a staying Molotov deleted just
+/// after it started again left the last run's low flames for 0.6 s, #691). Runs first, so a taken
+/// effect makes no more particles this frame.
 fn take_away(mut commands: Commands, taken: Query<Entity, With<TakenAway>>, particles: Query<(Entity, &AleParticle)>,
              strips: Query<(Entity, &BeamStrip)>, children: Query<&Children>) {
     if taken.is_empty() {
@@ -1105,19 +1177,19 @@ fn take_away(mut commands: Commands, taken: Query<Entity, With<TakenAway>>, part
     }
     let mut gone: HashSet<Entity> = taken.iter().collect();
     // (a particle that carries an effect of its own: that effect goes with it, and so does what
-    // it made)
+    // it made, by its carrier while it lives and by its root once it has died)
     for (e, p) in &particles {
-        if gone.contains(&p.source) {
+        if gone.contains(&p.source) || gone.contains(&p.root) {
             gone.extend(children.iter_descendants(e));
         }
     }
     for (e, p) in &particles {
-        if gone.contains(&p.source) {
+        if gone.contains(&p.source) || gone.contains(&p.root) {
             commands.entity(e).try_despawn();
         }
     }
     for (e, s) in &strips {
-        if gone.contains(&s.source) {
+        if gone.contains(&s.source) || gone.contains(&s.root) {
             commands.entity(e).try_despawn();
         }
     }
@@ -1455,7 +1527,29 @@ impl AleEffect {
     pub fn new(fx: Arc<Compiled>, sp: f32, seed: u32) -> Self {
         let n = fx.pairs.len();
         AleEffect { fx, active: true, sp, once: false, placed: false, prev: None, strips: vec![None; n], t: 0.0, acc: vec![0.0; n], started: false, rng: seed | 1,
-                    hide_flat: false, lod_sphere: None, lod: 1.0, last: vec![0.0; n], ticks: 0, beam_width: 1.0, no_rings: false, carried: false }
+                    hide_flat: false, lod_sphere: None, lod: 1.0, last: vec![0.0; n], ticks: 0, beam_width: 1.0, no_rings: false, carried: false,
+                    stays: false, root: None }
+    }
+
+    /// As a run of one of the map editor's staying effects (`stays`, play_editor_effects.rs, #691), which hands it down to
+    /// the effects its particles carry. Two things follow:
+    ///  - its particles count in the placed effects' budget (MAX_PLACED_PARTICLES), not the fight's (MAX_PARTICLES), so a map's
+    ///    fires never crowd out gunfire and hits: an effect type's run has the rules of a Once start of it (`load_recorded_facing`,
+    ///    checked against the triggers' and the hits' takes), which loading it as a level's placed effect (`load_placed`: the
+    ///    game's spawn shapes, the turbulence) would change for effects no capture has shown so;
+    ///  - a particle of it that lives past ENDLESS_LIFESPAN carries its effect all its life, not only for that effect's
+    ///    `Compiled::duration`: tornado_master's one particle (1e9 s) carries its tornado, whose emitters never end, for good,
+    ///    as the game's effect object keeps it (its slot never empties, `Compiled::lives_on`). Cut at the tornado's 5.8 s, its
+    ///    staying copy went out and started again every 5.8 s.
+    pub fn staying(mut self) -> Self {
+        self.stays = true;
+        self
+    }
+
+    /// The effect at the top of the chain of carriers it came from, for an effect a particle carries (`root`); None for one
+    /// nothing carries, which is its own particles' root.
+    pub fn root(&self) -> Option<Entity> {
+        self.root
     }
 
     /// With every pair's particles carried in the effect's frame (`carried`): born where an attached emitter's are and moving with the
@@ -1497,17 +1591,19 @@ impl AleEffect {
         AleEffect { once: true, ..Self::new(fx, sp, seed) }
     }
 
-    /// Whether a run made with `once` has made every particle it will: each emitter's time is past its
-    /// lifespan, where `emit` stops it (a counted or beam emitter's last batch comes in the game frame
-    /// that reaches its lifespan: a GAME_FRAME more for every emitter). Its particles may still be alive.
-    /// False for a run that loops (`new`), for one waiting to start (`StartAfter`: its time doesn't run
-    /// while it's inactive) and, in practice, for one with an emitter that never finishes
-    /// (`ENDLESS_LIFESPAN` and more). The map editor's staying effects start again once every run of
-    /// theirs is done so and has no particle left (play_editor_effects.rs, #691): the effect object's
-    /// test that all its ALE slots are empty (0x21bc34; a slot is emptied when its effect answers
-    /// "finished", FUN_0021a850 at 0x21aafd).
+    /// Whether a run made with `once` has made every particle it will: each emitter's time is past the
+    /// last it makes one, its lifespan, where `emit` stops it, or sooner the end of its rate
+    /// (`Pair::last_emit`; a counted or beam emitter's last batch comes in the game frame that reaches
+    /// it: a GAME_FRAME more for every emitter). Its particles may still be alive. False for a run that
+    /// loops (`new`), for one waiting to start (`StartAfter`: its time doesn't run while it's inactive)
+    /// and, in practice, for one with an emitter that never finishes and whose rate doesn't end
+    /// (`ENDLESS_LIFESPAN` and more). The map editor's staying effects start again once every effect
+    /// of their run, and every effect its particles carry, is done so, their particles left to live out
+    /// their lives (play_editor_effects.rs, #691: the PO's continuous loop, where the game's effect
+    /// object waits for all its ALE slots to be empty, 0x21bc34, a slot emptied when its effect answers
+    /// "finished", its particles out: FUN_0021a850 at 0x21aafd).
     pub fn emitting_done(&self) -> bool {
-        self.once && self.fx.pairs.iter().all(|p| self.t >= p.emitter.float(LIFESPAN).unwrap_or(1.0).max(0.01) + GAME_FRAME)
+        self.once && self.fx.pairs.iter().all(|p| self.t >= p.last_emit() + GAME_FRAME)
     }
 
     fn random(&mut self) -> f32 {
@@ -1837,10 +1933,12 @@ fn emit(mut commands: Commands, time: Res<Time>, fixed: Option<Res<AleClock>>, a
     // the particles there now, by budget (see Count)
     let mut count = Count::default();
     for p in &alive {
-        count.add(p.fx.placed);
+        count.add(p.placed);
     }
     for (fx_entity, mut fx, mut at, local, parent) in &mut effects {
         let owner = fx_entity;
+        // (the top of its carrying chain, handed to its particles and to the effects they carry)
+        let root = fx.root.unwrap_or(fx_entity);
         // a new effect's world placement, set now (transforms propagate after this runs): one
         // without a parent is where its own transform says (a blast starts on the frame it goes
         // off), one with a parent at its own transform from the parent's last placement (a
@@ -1893,6 +1991,8 @@ fn emit(mut commands: Commands, time: Res<Time>, fixed: Option<Res<AleClock>>, a
         let fresh = !fx.started;
         fx.started = true;
         let compiled = fx.fx.clone();
+        // the budget its particles count in (see Count, `AleEffect::staying`)
+        let budget = compiled.placed || fx.stays;
         // a counted effect's game frames this render frame: those its time reaches (GAME_FRAME)
         let mut ticks = vec![];
         if compiled.counted {
@@ -1993,13 +2093,13 @@ fn emit(mut commands: Commands, time: Res<Time>, fixed: Option<Res<AleClock>>, a
                     // being rebuilt in the world every frame)
                     fx.strips[i] = Some(commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(material.clone()), NotShadowCaster,
                         bevy::render::view::NoFrustumCulling, Transform::default(), Visibility::default(),
-                        BeamStrip { source: owner, pair: i, fx: compiled.clone(), mesh, age: 0.0, width: fx.beam_width })).id());
+                        BeamStrip { source: owner, root, pair: i, fx: compiled.clone(), mesh, age: 0.0, width: fx.beam_width })).id());
                 }
                 if n > 0 && std::env::var("BF_ALE_LOG").is_ok() {
                     println!("{} pair {i}: t {:.3} dt {dt:.4} emits {n} (alive {}) at {:.2}", compiled.name, b.born, count.others + count.placed, place.translation);
                 }
                 for j in 0..n {
-                    if !count.room(compiled.placed) {
+                    if !count.room(budget) {
                         break;
                     }
                     // spread over the batch: the emitter's own animated offset and the effect's
@@ -2072,8 +2172,12 @@ fn emit(mut commands: Commands, time: Res<Time>, fixed: Option<Res<AleClock>>, a
                     let life = em.curve(LIFE, sp, t).unwrap_or(1.0).max(0.02);
                     // a particle carrying an effect lives no longer than that effect runs once
                     // (stun_grenade_master's 7.49 s particles carry 0.8 s bolts): it would carry an
-                    // effect with nothing left to draw
-                    let life = pair.child.as_ref().map_or(life, |c| life.min(c.duration()));
+                    // effect with nothing left to draw. But a staying run's that lives past
+                    // ENDLESS_LIFESPAN, which carries its effect for good (`AleEffect::staying`)
+                    let life = match &pair.child {
+                        Some(c) if !(fx.stays && life > ENDLESS_LIFESPAN) => life.min(c.duration()),
+                        _ => life,
+                    };
                     // its particle space (`AleParticle::space`): the effect's turn as it's born
                     // and its appearance transform's turn at the effect's time then
                     let space = rot * euler(pair.app.transform(TRANSFORM, b.born)[1]);
@@ -2090,7 +2194,7 @@ fn emit(mut commands: Commands, time: Res<Time>, fixed: Option<Res<AleClock>>, a
                             continue;
                         }
                     }
-                    count.add(compiled.placed);
+                    count.add(budget);
                     // attached (or the whole effect carried, `AleEffect::carried`): kept in the
                     // effect's frame (offset and turn without the effect's own)
                     let (owner, local, vel, space) = if pair.attached || fx.carried {
@@ -2130,7 +2234,7 @@ fn emit(mut commands: Commands, time: Res<Time>, fixed: Option<Res<AleClock>>, a
                     }
                     let particle = AleParticle { fx: compiled.clone(), pair: i, lod: fx.lod, age, life, vel, sp, born: b.born, step: usize::MAX, level: FADE_STEPS,
                                                  space, axis, side, pose: Affine3A::ZERO, owner, local, turn: place.rotation, source: owner.unwrap_or(fx_entity),
-                                                 seq: seq.0, rng: (fx.rng ^ (seq.0 as u32).wrapping_mul(0x85EB_CA6B)) | 1, since: 0.0 };
+                                                 seq: seq.0, root, placed: budget, rng: (fx.rng ^ (seq.0 as u32).wrapping_mul(0x85EB_CA6B)) | 1, since: 0.0 };
                     let at = Transform::from_translation(spawn).with_scale(Vec3::splat(0.001));
                     if let Some(child) = &pair.child {
                         // an effect appearance: the particle carries its effect, turned to face
@@ -2143,7 +2247,9 @@ fn emit(mut commands: Commands, time: Res<Time>, fixed: Option<Res<AleClock>>, a
                         let carrier = commands.spawn((Transform::from_translation(at.translation).with_rotation(Quat::from_rotation_arc(Vec3::Z, flat)),
                                                       Visibility::default(), particle)).id();
                         let seed = fx.rng ^ (seq.0 as u32).wrapping_mul(0x9E37_79B9);
-                        commands.spawn((Transform::default(), Visibility::default(), AleEffect::once(child.clone(), sp, seed), ChildOf(carrier)));
+                        // (its particles answer to the top of the chain, and a staying run's carry on its budget)
+                        let ridden = AleEffect { stays: fx.stays, root: Some(root), ..AleEffect::once(child.clone(), sp, seed) };
+                        commands.spawn((Transform::default(), Visibility::default(), ridden, ChildOf(carrier)));
                     } else if pair.beam.is_some() {
                         // drawn by the ribbon, not as a quad
                         commands.spawn((at, particle));
@@ -2588,6 +2694,34 @@ pub fn spawn_placed_effects(commands: &mut Commands, game: &mut Game, level: &cr
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A pair's last particle (#691's continuous loop, `Pair::last_emit`), on the rate curves the data has:
+    /// exp_gasmain.emt's falls to 0 at 10.17 s of its 11 s; fire_short.emt's repeats (flags 0x10), so it runs
+    /// its 10 s; a rate that ends above 0, or none at all with a value, its lifespan; no rate and an emit-count
+    /// key at 0.3 s, then.
+    #[test]
+    fn an_emitter_is_done_when_its_rate_ends_for_good() {
+        use crate::bf::ale::{Curve, Value};
+        let pair = |span: f32, rate: Value, counts: Option<Value>| {
+            let mut params = HashMap::from([(LIFESPAN, Value::Float(span)), (RATE, rate)]);
+            if let Some(c) = counts {
+                params.insert(BURST, c);
+            }
+            Pair::bare(Node { class: 0, name: "test".into(), params }, Node { class: 0, name: "app".into(), params: HashMap::new() }, false)
+        };
+        let jet = vec![(0.2108, 0.0), (0.4523, 19.19), (9.9786, 19.70), (10.1658, 0.0)];
+        assert!((pair(11.0, Value::Curve(Curve(vec![(0.0, 100.0, 205, jet.clone())])), None).last_emit() - 10.1658).abs() < 1e-4);
+        let fire = vec![(0.1854, 14.93), (8.9033, 11.82), (9.4434, 0.0)];
+        assert_eq!(pair(10.0, Value::Curve(Curve(vec![(0.0, 100.0, 16, fire)])), None).last_emit(), 10.0);
+        let on = vec![(0.1, 0.0), (0.2, 5.0)];
+        assert_eq!(pair(3.0, Value::Curve(Curve(vec![(0.0, 100.0, 4, on)])), None).last_emit(), 3.0);
+        assert_eq!(pair(3.0, Value::Curve(Curve(vec![(0.0, 40.0, 4, vec![])])), None).last_emit(), 3.0);
+        // (two variants: the later end holds for the blend of both)
+        let two = Value::Curve(Curve(vec![(0.0, 100.0, 4, jet), (1.0, 100.0, 4, vec![(0.1, 3.0), (2.5, 0.0)])]));
+        assert!((pair(11.0, two, None).last_emit() - 10.1658).abs() < 1e-4);
+        let count = Value::Curve(Curve(vec![(0.0, 0.0, 4, vec![(0.0, 27.0), (0.3, 38.0)])]));
+        assert!((pair(1.0, Value::Curve(Curve(vec![(0.0, 0.0, 4, vec![])])), Some(count)).last_emit() - 0.3).abs() < 1e-6);
+    }
 
     /// GeneralApp_AngleFadeOut (#287): whole seen square or up to 20 degrees off edge-on, nothing
     /// within 5, either side of the quad; between, the shader's squared ramp.

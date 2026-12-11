@@ -76,13 +76,19 @@
     h_01a7a984 is the one missing. The types' own names aren't recovered, so a row is its first ALE effect's
     name and its first area: the damage type (the DTYPE_ table), the amount a second, the range, how many
     more areas ("boss_mutant_molotov (flame 78/s 7 m)", "exp_ionbeam (laser 300/s 5 m +1)"); its detail how
-    long that area burns ("1 s", "no end" for the firehound's). No model: a ring marks the spot, as for an
+    long that area burns ("1 s", "no end" for the firehound's). Two types can share a label: the 44 make
+    41 (exp-chopper-master's two, h_0e8aaf9c and h_ff51bc30; exp-gas-smoke's three, h_02b37a16, h_0e2865cd
+    and h_fbb764a6), and those rows have the type's hash after the label, as any label two of the menu's
+    rows share does ("exp-gas-smoke (explosion 80/s 3 m) h_fbb764a6"), so a hook reaches each one by its
+    hash (`BF_TEST_PLACE=<s>,h_fbb764a6,<x>,<z>`: a hook's word picks the row whose label it is, in any
+    case, else the first whose label contains it). No model: a ring marks the spot, as for an
     ALE effect. With **Once** a click starts the type there as `BF_TEST_EFFECT` does: its ALE effects, light,
     sounds, shakes and damage areas, which hurt ([effects.md](../effects.md), "Damage areas"). With **Stays**
     it's placed. `BF_TEST_PLACE=<s>,boss_mutant_molotov,<x>,<z>` starts or places one.
   * **Once or Stays** (#691): how the tool puts the three effect groups' entries, its choice from then on.
     **Once**, at first on each map, is as each group's bullet says. **Stays** puts the picked effect down as
-    a placement that runs where it's put and starts again as it ends, in edit mode and in play: the map
+    a placement that runs where it's put and starts again as its emitters end (the last run's particles
+    living out their lives under the new one: the PO's continuous loop), in edit mode and in play: the map
     editor's selection picks it by its orange marker, moves, turns, copies, deletes and undoes it, and a map
     file saves it ([../editor.md](../editor.md), "Effects that stay"). J while an effect row is picked (the
     NPC tool's J isn't read then), the panel's fifth button ("Once (J)" / "Stays (J)", lit for Stays) or, in
@@ -110,9 +116,13 @@
     estimate of 105 s: taken as one that never ends)" and "plays ... for 3.00 s" (checked with
     `BF_TEST_EFFECT`: the flame's column is gone about 1.5 s after the cut, the tornados' dust fades out
     about 5 s after it). With Once they aren't placements and don't stay. With **Stays** (#691) one is a
-    placement the selection can delete, so nothing is cut: one whose emitter never ends runs on
-    (`tornado`, `powerup`), the others start again as they end, `singeflame` after its whole run (its
-    emitter isn't one that never ends, ale_fx.rs `Compiled::endless`; the 105 s is its estimate).
+    placement the selection can delete, so nothing is cut: one that lives on runs on, never started
+    again (ale_fx.rs `Compiled::lives_on`): an emitter that never ends (`tornado`, `powerup`), or a
+    particle that lives past 100 s (`tornado_master` and `tornado_master_40`, whose one 1e9 s particle
+    carries its tornado for good, as the game's effect object keeps it: cut to the tornado's 5.8 s, as
+    a Once start cuts it, it went out and came again every 5.8 s). The others start again as their
+    emitters end, `singeflame` after its 100 s emitter (it isn't one that never ends,
+    `Compiled::endless`; the 105 s is its estimate).
     Nothing in the game plays them, so how each was to look is the demo's ALE runtime's reading:
     some are fragments (a `-master` that spawns its `-add`, a `-trail`). `BF_TEST_PLACER=<s>,tornado` picks one,
     `BF_TEST_PLACE=<s>,tornado,<x>,<z>` plays it there, and `BF_TEST_EFFECT=<s>,tornado,<x>,<z>`

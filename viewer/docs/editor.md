@@ -112,7 +112,7 @@ What the session is, whichever opened it:
 | with the selection open | drag: move (Shift as it starts: up and down); arrows, Page Up / Down: a step across, up, down; End: onto the floor under it; R / Shift+R and the wheel: turn (Shift + wheel: up and down); Delete; G / Shift+G: the grid / angle snap; F: look at it; Ctrl+C, Ctrl+D (with it open), Ctrl+V, Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z (open or no menu open): copy, duplicate, paste, undo, redo ("The selection", below). With Ctrl held no tool's key opens its tool, and Ctrl flies down only once held 0.25 s with none of those letters |
 | with the light tool open | a click in the world: a light placed, the tool's height over where the pointer meets the ground; the wheel over the world: the next light's range, Shift + the wheel: its height; Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z: undo, redo ("Lights", below) |
 | with the ground tool open | the left button held in the world: the brush sculpts where the pointer meets the ground, a cyan ring showing it (with a texture or Erase picked, #195: paints or erases there; with a liquid picked, #186: a drag marks a pool out and pours it, a click picks the pool under the pointer); the wheel over the world: the brush's radius, Shift + the wheel: its strength (sculpting's or painting's; nothing with a liquid picked); Up / Down: the pick (a brush, a liquid, Erase, a texture); Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z: undo, redo ("The ground", "Painting the ground", "Pools", below) |
-| J / ; / ' / Delete | on the NPC under the pointer: team, fight or dummy, follow the leader or stay (#364: the apostrophe; a follower stands in edit mode, whose stand-in leads nobody, and follows again once play starts), remove (Shift+Delete: all). With a turret picked in the object menu J is the next turret's team instead (#538, "Turrets", below) and leaves the NPC alone |
+| J / ; / ' / Delete | on the NPC under the pointer: team, fight or dummy, follow the leader or stay (#364: the apostrophe; a follower stands in edit mode, whose stand-in leads nobody, and follows again once play starts), remove (Shift+Delete: all). With a turret picked in the object menu J is the next turret's team instead (#538, "Turrets", below), and with an effect picked it switches the effects between Once and Stays (#691, "Effects that stay", below); either way it leaves the NPC alone |
 | Home | put back the pickups taken in play (the test map's grid and the ones the object tool put down, each where it was; `BF_TEST_RESET_PICKUPS`, [testtools.md](testtools.md) "Putting pickups back") |
 | Ctrl+S | save the map to a map file (#188, "Saving and loading a map", below): under the map's own name (the one it was loaded under or last saved as), else `<level> <n>`; the level tool's Save as button saves under the name typed in its search box, and its Load button loads. With Ctrl held S doesn't fly back |
 | Y / N | while a save asks `Replace the saved map "castle"? Y/N` (its file isn't the map's own and holds another map, of any name, or another file: #188's review): Y writes over it, N saves nothing; the level tool's two buttons answer it too. Meanwhile they open no tool (otherwise the sky's and the NPCs') |
@@ -1637,10 +1637,11 @@ names, the pictures and the markers are the demo's; how a light lights is the le
 ## Effects that stay (#691)
 
 `src/bin/play_editor_effects.rs`, with the object tool's switch in `src/bin/play_testtools.rs`. An effect of
-the object tool can be put down as a placement that runs where it's put and starts again as it ends, in edit
-mode and in play, and is saved with the map. Demo tooling (the game has no editor): the switch, its key, the
-marker and the labels are the demo's; how an effect runs and starts again is the game's effect object's
-([effects.md](effects.md), "The effect object's life").
+the object tool can be put down as a placement that runs where it's put and starts again as its emitters end,
+in edit mode and in play, and is saved with the map. Demo tooling (the game has no editor): the switch, its
+key, the marker and the labels are the demo's; how a run is made is the game's effect object's
+([effects.md](effects.md), "The effect object's life"), and when it starts again is the product owner's
+("How it runs", below).
 
 * **Once or Stays**: the tool's choice for the effects it puts next, its three effect groups' alike:
   "effects with damage areas (fires, clouds, blasts)" (below), "effects (unspawned types)" (#397) and "ALE
@@ -1665,8 +1666,12 @@ marker and the labels are the demo's; how an effect runs and starts again is the
   the damage type (the DTYPE_ table, 0x3bd9d4), the amount a second, the range, and how many more areas
   ("boss_mutant_molotov (flame 78/s 7 m)", "exp_ionbeam (laser 300/s 5 m +1)"); its detail at the row's right
   how long that area burns ("1 s", "0.5 s", "no end" for the firehound's 1e8 s); its picture the effects' icon.
-  Once, a click starts the type where it's put as `BF_TEST_EFFECT` does: its ALE effects, light, sounds,
-  shakes and damage areas, which hurt ([effects.md](effects.md)).
+  Five types share two labels, so the 44 make 41: exp-chopper-master's two (h_0e8aaf9c, h_ff51bc30) and
+  exp-gas-smoke's three (h_02b37a16, h_0e2865cd, h_fbb764a6). Each of those rows has its type's hash after the
+  label, as any two rows of a name have ("exp-gas-smoke (explosion 80/s 3 m) h_fbb764a6"), and a hook names
+  one by that hash (`BF_TEST_PLACE=1,h_fbb764a6,0,-8`: a hook's word finds the row whose label is it, else the
+  first that contains it). Once, a click starts the type where it's put as `BF_TEST_EFFECT` does: its ALE
+  effects, light, sounds, shakes and damage areas, which hurt ([effects.md](effects.md)).
 * **A placement**: put where the pointer meets the ground, or in the free camera hung `air` m along the ray
   (as breakable scenery hangs), turned as the copy is (a ring marks the spot, as for an effect played once).
   An effect for a body is placed at the spot too: neither of the two needs a body (the body is only where it
@@ -1677,20 +1682,33 @@ marker and the labels are the demo's; how an effect runs and starts again is the
 * **How it runs**: each run is what the effect object makes as it's made: the type's ALE effects, each from its
   creation-time, by the game's count, shapes and facing, its light effect, its sounds, its push on the loose
   bodies, its damage areas and its shakes (`play_effects.rs` starts the last four, from where the placement
-  is: `EffectSpawn::holder`). When every ALE effect of the run has made all it will and the last of its
-  particles is gone, the run starts again from the start: its sounds again, its areas again. That is the
-  game's effect object's own rule for a type that restarts (h_0d5e990b): its tick finds its eight ALE slots
-  empty and calls FUN_0021c500, which makes them again, starts the light again and sets its age to 0
-  (0x21bc34, 0x21bc4d -> 0x21b9bb); Stays runs every effect as such a type. An effect whose emitter never ends
-  (the firehound's body, and the ALE effects of that kind) never starts again: it runs on. With
-  `BF_TOOLS_LOG`: "t 3.60: effects: placement 2 boss_mutant_molotov (flame 78/s 7 m) starts again, after
-  3.00 s (run 2): boss_mutant_molotov, light light_hound_fire, at user parameter 1.00". The runs measured:
-  pshield's 1.20 s, exp-gascan's 1.73 s, the Molotov cloud's 3.00 s, the gas main's 11.87 s. A run that shows
-  nothing still lasts 0.5 s at least (the demo's guard). The first run is at the type's user parameter, the
+  is: `EffectSpawn::holder`). **It loops on with no gap** (the product owner's choice, 2026-12-11): the run
+  starts again as soon as every ALE effect of it has made all it will (`AleEffect::emitting_done`: each
+  emitter past its life, or past the end of its rate for good, `Pair::last_emit`) and so has every effect its
+  particles carry (the Molotov's fire_short flames, each riding a particle of its fire_short_master:
+  `AleEffect::root`). The new run comes in with its light started over and its sounds, areas and shakes from
+  their start, while the last run's particles live out their lives around it, so a fire burns on. The game's
+  effect object, for a type that restarts (h_0d5e990b), waits longer: its tick starts the type again only
+  once its eight ALE slots are empty, each slot emptied when its effect answers "finished" with its
+  particles out (FUN_0021a850 at 0x21aafd), then calls FUN_0021c500, which makes them again, starts the light
+  again and sets its age to 0 (0x21bc34, 0x21bc4d -> 0x21b9bb). No level's placed effect is seen to restart
+  so (the levels' 31 types with the flag are ambient ones whose emitters never end), and #691's first build,
+  which waited so, left a staying fire dark before each start (fire_short for 2.1 s of its 13.4 s, the gas
+  main for 0.6 s of its 11.9 s). A run that lives on never starts again (`Compiled::lives_on`): one with an
+  emitter that never ends (the firehound's body, the Vengar aura, ferix_fire, the `tornado` and `powerup` ALE
+  effects) or a particle that lives past 100 s (`tornado_master` and `tornado_master_40`, whose particle
+  carries its tornado for good); it runs on, as a level's placed fire does. With `BF_TOOLS_LOG`: "t 3.60:
+  effects: placement 2 boss_mutant_molotov (flame 78/s 7 m) starts again, after 3.00 s (run 2):
+  boss_mutant_molotov, light light_hound_fire, at user parameter 1.00", and "(no end)" after an effect that
+  lives on. The runs measured: pshield and exp-gascan every 0.53 s (short blasts, their emitters done at 0.29
+  s and 0.39 s: a run lasts 0.5 s at least, the demo's guard, the first frame past it at 15 fps), splash_med
+  every 0.67 s, the Air Strike's blast (h_007aa97d) every 2.40 s (its effects start at 2 s), the Molotov cloud
+  every 3.00 s, fire_short every 10.07 s, the gas main every 10.27 s. The first run is at the type's user parameter, the
   later ones at 1, as the game's restart sets it (play_editor_effects.rs `RESTART_USER`; its light at the
   type's on the second run too, and an ALE effect the triggers' copies hold at 0, `held_out`, at 0: the log
   gives such an effect's own after its name, "(at 0.00)"). Only three of the 44 types have 0 for their own
-  (the Orbital Beam's h_ff8e79d6, h_e11f7a1c, h_05194eca), none of them with a light.
+  (the Orbital Beam's h_ff8e79d6 and m09_b's ion beam h_05194eca, both exp_ionbeam, and m02_a's crystal
+  breakup h_e11f7a1c, breakup_crystal_med), none of them with a light.
 * **It hurts**: the areas are any effect's ([effects.md](effects.md), "Damage areas", #373's rule): a placed
   fire or cloud hurts whoever is in it while its area burns in each run, the squad, the NPCs and the
   breakables, and keeps on doing so while it stays. Tex standing in a staying Molotov cloud took 2.59 a tick
@@ -1700,20 +1718,29 @@ marker and the labels are the demo's; how an effect runs and starts again is the
   edit mode only (an effect has no model); play shows the effect alone. The selection (#187) picks it by its
   marker and moves, nudges, drops (End), turns, copies, pastes, duplicates, deletes, undoes and redoes it as a
   placed breakable (`Class::Hung`: on the ground it keeps to the ground, in the air it hangs). Its effects,
-  areas and shakes go where it goes, the effects kept at it each frame; a delete (or the undo of its placing)
-  takes its effects away at once with every particle, as the game's destructor does (FUN_0021a4d0), and an
-  undo makes it again from its first run.
+  areas, shakes and the sounds still waiting for their delay go where it goes, the effects kept at it each
+  frame; a delete (or the undo of its placing) takes its effects away at once with every particle, the last
+  runs' still fading and those their carried effects left (a Molotov's low fire_short flames), as the game's
+  destructor does (FUN_0021a4d0), and drops its areas, shakes and waiting sounds; an undo makes it again from
+  its first run.
 * **In play and back** (F5): it runs on through both switches, as every placed thing stays (its marker hidden
   in play).
-* **How many**: no cap of its own; its particles come out of the effects' shared budgets, so many fires on a
-  map thin each other.
+* **How many**: no cap of its own; its particles, and those of the effects they carry, come out of the budget
+  the levels' placed effects share (ale_fx.rs `MAX_PLACED_PARTICLES`, `AleEffect::staying`), never the fight's
+  (`MAX_PARTICLES`), so many fires on a map thin each other and the level's own placed effects, never gunfire
+  or a hit. Each run is still made by a Once start's rules (its count, shapes and facing), only counted apart.
+  A run's particles overlap the next run's while they live.
 * **Saved** with the map (#188): an `object` entry of the word `effect` (an effect type, by its hash) or
   `ale_effect` (an ALE effect, by its name's hash), its place, turn and whether it hangs ("The file", below);
   a load makes it again, from its first run. The file's version stays 1: a demo before #691 skips the entry
   ("an object of a kind this demo doesn't know ("effect")") and keeps it.
 * **Its sounds**: each run's, after their delays, as every effect's are played: at the grenades' blast volume by
   the distance (play_effects.rs `blast_volume`), not placed. #617 (open) is to play an effect's sounds at its
-  place by their library distances; a staying effect's will follow it, as it goes through the same queue.
+  place by their library distances; a staying effect's will follow it, as it goes through the same queue. A
+  sound still waiting for its delay goes with the placement when it's moved and is dropped when it's deleted
+  or its next run starts (play_effects.rs `EffectsAtWork::follow_holders`: the Air Strike's blast deleted 1 s
+  after its start plays no boom at 2 s). One already playing plays to its end: the game's destructor stops it
+  (FUN_0021c700 with 0), the demo doesn't.
 * **Not done**: the effect's own settings (its user parameter, its time; #691's out of scope); a level's own
   effect objects through IMPORT LEVEL, and triggers (#523).
 
@@ -1961,7 +1988,7 @@ map began.
 | `BF_TEST_PLAY=<s>[,start][;...]` | F5 in edit mode: play from the pointer; `start`: Shift+F5, from the map's start |
 | `BF_TEST_POINTER=<s>,<x>,<y>` | the edit mode's pointer at that place of the window (0..1 across and down from the top left), as if the mouse were there |
 | `BF_TEST_FREECAM=<s>,<x>,<y>,<z>,<yaw>,<pitch>` | in edit mode: the edit camera put there (without a pose: nothing) |
-| `BF_TEST_STAYS=<s>[,stays\|once][;...]` | how the object tool puts its effects from then (#691, "Effects that stay" above): `stays` (or `on`, `1`) each a placement that starts again as it ends, `once` (or `off`, `0`) as they always were, or with no second word the other of the two (J with an effect picked, or the tool's fifth button). Once at first on each map; in edit mode and in play. Then `BF_TEST_PLACE` puts one as for any object |
+| `BF_TEST_STAYS=<s>[,stays\|once][;...]` | how the object tool puts its effects from then (#691, "Effects that stay" above): `stays` (or `on`, `1`) each a placement that starts again as its emitters end, `once` (or `off`, `0`) as they always were, or with no second word the other of the two (J with an effect picked, or the tool's fifth button). Once at first on each map; in edit mode and in play. Then `BF_TEST_PLACE` puts one as for any object |
 | `BF_TEST_FLY=...`, `BF_TEST_HELP`, `BF_TEST_TOOL_CLOSE` | fly the edit camera; H (the editor's help); Esc (a menu closes) |
 | `BF_EDITOR_INVINCIBLE=<s>[,on\|off\|1\|0\|toggle][;...]` | the squad's invincibility switch (#618, demo-own; `=1` alone is "flip at 1 s", not "on"; "Invincibility" above): set, or flipped with no second word, at `s`; in edit mode and in play. `0,on` is invincible from the start. The status line says "Squad invincible: on", `BF_COMBAT_LOG` / `BF_TOOLS_LOG` print it |
 | `BF_EDITOR_FREEZE=<s>[,on\|off\|1\|0\|toggle][;...]` | the world's freeze (#192, demo-own; `=1` alone is "flip at 1 s", not "on"; "The freeze" above): set, or flipped with no second word, at `s` on the hooks' clock; in edit mode and in play. `0,on` freezes from the start (in play behind the level's start fade: black under the badge until the switch). The hooks the game's own modules read (`BF_TEST_GOTO`, `BF_TEST_THROW`, `BF_TEST_DRIVE` ...) stay on the sim time and wait out the freeze ("The hooks' clock" above). The status line says "World frozen   (F7: unfreeze)" / "World unfrozen", `BF_TOOLS_LOG` prints each switch with the voices it paused or resumed and the time held ("t 6.33: map editor: the world runs again (0 voices resumed; 3.07 s held so far)") |
@@ -1987,7 +2014,7 @@ map began.
 | `BF_THUMB_DIR=<folder>` (`none`) | the thumbnails' disk cache in that folder (its `v1-<stamp>` folder made in it), in any run; `none`: no disk cache. Unset, a test run (`BF_SETTINGS` set counts) has none and any other run the user's (`%LOCALAPPDATA%\BruteForceReloaded\thumbs`) |
 | `BF_THUMB_LOG=1` | the thumbnails' work: the cache's folder, each model built (how long from the request, how much of it the main thread's, prepared and imported, and a worker's, how many meshes and points), each picture rendered (in how many frames), read back (how many frames after, and whether blank) or loaded from the cache (or its mark of nothing to draw), each scenery archive read, held and let go, the icons drawn, and any frame whose thumbnail work took over 4 ms (how long, how many jobs it started, how long the whole frame took, and the run's worst frame with how many were over 4 ms and over 8) |
 | `BF_THUMB_FAIL=<archive>[,<archive>...]` | those scenery archives' reads fail (any case), to try a piece whose archive can't be read: its rows show the cross, and a `BF_EDITOR_THUMBS` dump still ends |
-| `BF_TOOLS_LOG=1` | each switch (who leaves and comes, where, the edit camera) with every placement and where it is now, each placement as it's added and as it changes; each turret made from a placement (#538: its type, team, hit points, object and breakable numbers, collision and wreck, "Turrets" above; `BF_TURRET_LOG` too); each `BF_EDITOR_*` step and what it did ("t 2.53: editor screen: row 5 of 140 shown: Confed Marine (m01_a)", "button 0 (Team: enemy (J)) pressed", "pickups folded", "a click on the gallery's pictures: nothing there"); the selection's edits and what each did with the history's depth ("t 2.07: selection: Moved Radiation barrel: 11.00, -1.05, 18.00 turned 0 deg (undo 5 / redo 0)"), the steps it takes from the tools ("selection: step 2: placing 2 (object Supply crate ...)") and its rows' count by category each time what's on the map changes ("selection: 226 rows: level: breakables 38, level: scenery and objects 188"); the ground tool's edits and messages (#194: "t 2.13: ground: Sculpted: 23 frames, the ground there now +0.00 to +12.27 m (undo 2 / redo 0)"; #195: "ground: Paint: e34 h_1b752b97 (layer 3, a repeat every 15.4 m)", "ground: Painted: 75 frames, 1 texture on the ground (undo 2 / redo 0)"), the ground textures' list as it comes in (#195: each texture, "ground texture 126: e34:3 material h_100ab313 texture h_1b752b97 (layer 3), a repeat every 15.38 m, u [0.0650, 0.0021, 0.1595] v [0.0032, 0.0667, -0.0714], its plane misses by 0.984"), each archive read for them ("ground textures: e34 read in 0.07 s (8.4 MB of textures)") and each texture's look made; the pools' (#186): the liquids' list as it comes in, each with its type and what of its effects and sounds the test map has ("liquid 4: sdm_e13 h_17f999f3 lava (2 placed; also ["e13"]): material h_e46b0c7e texture h_18d2f627, model height 5.47, damage [50.0, 50.0, 30.0], effects [...] (4 of 4 in the test map's), sounds [...] (4 of 4 playable)"), each liquid's look made ("liquids: sdm_e13 h_17f999f3's look made in 2.4 ms: 1 pass, lava's class"), each pool's edit ("ground: Pool 1 poured: lava of sdm_e13, 6.0 x 6.0 m, surface +0.00, 1.50 m deep, its basin dug (undo 2 / redo 0)"); the light tool's edits and messages and each light made (#189: "t 0.27: lights: edit Row(8)", "lights: Orange: Next light: #d86d2d, 15 m, 2.50 m up", "lights: light 1 #d86d2d, 15 m made at [9.00, 1.45, 12.00] (hangs)"; a light refused past the cap is a line without it); the effects that stay (#691): the object tool's switch ("t 0.40: object tool: effects stay"), each one placed ("t 0.60: effects: placed 2 boss_mutant_molotov (flame 78/s 7 m) (Effect(438658370)) at [-4.00, -1.05, -12.00] turned 0 deg: it stays") and each run started ("t 3.60: effects: placement 2 boss_mutant_molotov (flame 78/s 7 m) starts again, after 3.00 s (run 2): boss_mutant_molotov, light light_hound_fire"). Without it the lists' arrivals are still a line each: "test tools: ground textures of 50 levels, 139 textures, listed in 0.9 s", "test tools: liquids of 36 levels, 83 liquid types, 15 to pour, listed in 0.7 s"; a map file's load as it goes (#188: "t 0.00: map file: "flat test": its ground, camera, sky, music and squad", "t 0.00: map file: "flat test": 8 placed things asked for, 0 level objects"; what it made and its problems are printed without it) |
+| `BF_TOOLS_LOG=1` | each switch (who leaves and comes, where, the edit camera) with every placement and where it is now, each placement as it's added and as it changes; each turret made from a placement (#538: its type, team, hit points, object and breakable numbers, collision and wreck, "Turrets" above; `BF_TURRET_LOG` too); each `BF_EDITOR_*` step and what it did ("t 2.53: editor screen: row 5 of 140 shown: Confed Marine (m01_a)", "button 0 (Team: enemy (J)) pressed", "pickups folded", "a click on the gallery's pictures: nothing there"); the selection's edits and what each did with the history's depth ("t 2.07: selection: Moved Radiation barrel: 11.00, -1.05, 18.00 turned 0 deg (undo 5 / redo 0)"), the steps it takes from the tools ("selection: step 2: placing 2 (object Supply crate ...)") and its rows' count by category each time what's on the map changes ("selection: 226 rows: level: breakables 38, level: scenery and objects 188"); the ground tool's edits and messages (#194: "t 2.13: ground: Sculpted: 23 frames, the ground there now +0.00 to +12.27 m (undo 2 / redo 0)"; #195: "ground: Paint: e34 h_1b752b97 (layer 3, a repeat every 15.4 m)", "ground: Painted: 75 frames, 1 texture on the ground (undo 2 / redo 0)"), the ground textures' list as it comes in (#195: each texture, "ground texture 126: e34:3 material h_100ab313 texture h_1b752b97 (layer 3), a repeat every 15.38 m, u [0.0650, 0.0021, 0.1595] v [0.0032, 0.0667, -0.0714], its plane misses by 0.984"), each archive read for them ("ground textures: e34 read in 0.07 s (8.4 MB of textures)") and each texture's look made; the pools' (#186): the liquids' list as it comes in, each with its type and what of its effects and sounds the test map has ("liquid 4: sdm_e13 h_17f999f3 lava (2 placed; also ["e13"]): material h_e46b0c7e texture h_18d2f627, model height 5.47, damage [50.0, 50.0, 30.0], effects [...] (4 of 4 in the test map's), sounds [...] (4 of 4 playable)"), each liquid's look made ("liquids: sdm_e13 h_17f999f3's look made in 2.4 ms: 1 pass, lava's class"), each pool's edit ("ground: Pool 1 poured: lava of sdm_e13, 6.0 x 6.0 m, surface +0.00, 1.50 m deep, its basin dug (undo 2 / redo 0)"); the light tool's edits and messages and each light made (#189: "t 0.27: lights: edit Row(8)", "lights: Orange: Next light: #d86d2d, 15 m, 2.50 m up", "lights: light 1 #d86d2d, 15 m made at [9.00, 1.45, 12.00] (hangs)"; a light refused past the cap is a line without it); the effects that stay (#691): the object tool's switch ("t 0.40: object tool: effects stay"), each one placed ("t 0.60: effects: placed 2 boss_mutant_molotov (flame 78/s 7 m) (Effect(438658370)) at [-4.00, -1.05, -12.00] turned 0 deg: it stays") and each run started ("t 3.60: effects: placement 2 boss_mutant_molotov (flame 78/s 7 m) starts again, after 3.00 s (run 2): boss_mutant_molotov, light light_hound_fire"; "(no end)" after an effect that lives on). Without it the lists' arrivals are still a line each: "test tools: ground textures of 50 levels, 139 textures, listed in 0.9 s", "test tools: liquids of 36 levels, 83 liquid types, 15 to pour, listed in 0.7 s"; a map file's load as it goes (#188: "t 0.00: map file: "flat test": its ground, camera, sky, music and squad", "t 0.00: map file: "flat test": 8 placed things asked for, 0 level objects"; what it made and its problems are printed without it) |
 
 The `BF_EDITOR_*` hooks are edit mode's: in play each is ignored with a line, but `BF_EDITOR_INVINCIBLE`,
 `BF_EDITOR_FREEZE` (#192), `BF_EDITOR_SAVE` and `BF_EDITOR_LOAD` (#188) and `BF_EDITOR_LIGHT` (#189), which work in play too. So a recipe that plays (`BF_TEST_PLAY`) times its edits before the play: an edit due
@@ -3592,7 +3619,8 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
   * The loop (`--edit BF_MAP=flat BF_TEST_FREECAM=0.3,0,6,4,0,-25 BF_TEST_STAYS=0.4,stays
     BF_TEST_PLACE="0.5,exp_gasmain,-8,-12,0;0.5,boss_mutant_molotov,-4,-12,0;0.5,exp-gascan,0,-12,0;0.5,pshield,4,-12,0;0.5,firehound_bdy,8,-12,0"
     BF_TEST_PLAY=12,start BF_TEST_EDIT=20`, 400 frames, 26.7 s): "test tools: 43 effect types with damage
-    areas". Each starts again as its run ends, at a steady period: the gas main every 11.87 s (3 runs), the
+    areas". On this first build, which waited for the last run's particles (the review round's loop is
+    below), each starts again as its run ends, at a steady period: the gas main every 11.87 s (3 runs), the
     Molotov cloud every 3.00 s (10 runs, its light light_hound_fire with each), exp-gascan every 1.73 s (16),
     pshield every 1.20 s (23); the firehound's body ("(no end)") runs on from its one start. In play (12.13 to
     20.07 s) the effects run on with no markers; back in edit mode the markers are back. A lower camera (120
@@ -3620,7 +3648,8 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     know ("effect")" (and "ale_effect") for the six, "skipped", keeps them, and its save writes them back
     beside a medkit it placed (id 7); this build loads that file: "7 of 7 placed things made".
   * The other groups (`BF_TEST_PLACE` with `singeflame`, `tornado`, `splash_med`, `powerup` and the Vengar aura,
-    all with Stays, 300 frames): `splash_med` starts again every 1.40 s; `tornado`, `powerup` and the Vengar
+    all with Stays, 300 frames): `splash_med` starts again every 1.40 s (the first build: 0.67 s in the
+    review round); `tornado`, `powerup` and the Vengar
     aura are "(no end)" and run on; `singeflame` burns on through the 20 s (its long run, uncut); the flame's
     column and the tornado's dust are seen.
   * The tool's screen (`--edit BF_MAP=flat BF_TEST_HELP=0 BF_TEST_POINTER=0.2,0.6,0.6
@@ -3658,3 +3687,37 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     `an_effect_is_put_once_or_stays`: the fifth button's two faces, a file's effect type as the effects
     group's or one with damage areas, an effect that doesn't drop, and each line of the note at its longest
     within the panel). `cargo build --bins`: no errors or warnings.
+  * The review round (the product owner's continuous loop, the carried effects' particles, the waiting
+    sounds, the placed budget, `tornado_master`; the slot-3 build, against the first build's and main's):
+    * No gap across a restart (`--edit BF_MAP=flat BF_TEST_FREECAM=0.3,0,5,2,0,-20 BF_TEST_STAYS=0.4,stays
+      BF_TEST_PLACE="0.5,fire_short,-6,-12,0;0.5,exp_gasmain,6,-12,0"`, 240 frames, every frame around the
+      restarts looked at, this build and the first): fire_short starts again every 10.07 s and the gas main
+      every 10.27 s (13.40 s and 11.87 s on the first build), each flame seen in every frame across its
+      restart, its glow over the ground never down to the bare ground's; on the first build fire_short showed
+      the bare ground for 2.1 s before each start and the gas main for 0.6 s.
+    * The loop (the gas main, the Molotov cloud, the Vengar aura, pshield, fire_short and ferix_fire at z -12,
+      `BF_TEST_PLAY=22,start BF_TEST_EDIT=46`, 780 frames, every 15th): pshield every 0.53 s, the Molotov
+      cloud every 3.00 s (11 runs by 30.6 s, light_hound_fire with each), fire_short every 10.07 s, the gas
+      main every 10.27 s, the Vengar aura and ferix_fire "(no end)", all running on into play and back. The
+      other groups (`exp-gascan`, `splash_med`, `singeflame`, `tornado`, `powerup`, the Vengar aura and the
+      firehound's body, 300 frames): exp-gascan every 0.53 s, splash_med every 0.67 s, singeflame one run in
+      the 20 s, the other four "(no end)".
+    * A delete takes it all (two Molotov clouds, one hung 2 m up, each deleted just after the restart at 3.60
+      s: `BF_EDITOR_EDIT="3.67,select,placed:1;3.73,delete;3.87,select,placed:2;3.93,delete"`, 80 frames,
+      every frame): each cloud is gone in the frame of its delete (3.80 s and 4.00 s), with the last run's
+      low fire_short flames, and the ground is bare after; the first build left those flames to about 4.33 s.
+    * A waiting sound goes with it (`BF_SOUND_LOG=1`, the Air Strike's blast h_007aa97d with Stays, its boom
+      at 2 s: `BF_TEST_PLACE="0.5,exp-air-add,0,-12,0" BF_EDITOR_EDIT="1.0,select,placed:1;1.5,delete"`, 75
+      frames): no boom after the delete (1.60 s); the first build plays it at 2.60 s after the same delete,
+      and this build with no delete plays it at 2.60 s and 5.00 s, the blast starting again every 2.40 s.
+    * `tornado_master` with Stays (`--test`, 600 frames, every 15th): one start, "(no end)", its dust column
+      and debris seen at every second to 39 s; the first build started it again every 5.80 s (its carrier
+      particle cut to its tornado's length).
+    * Once is as it was (the Once recipe above, against main's b3da792): 0 of 105 frames differ, the 12 timed
+      log lines main's. It hurts (the recipe above): 7 runs, 3.00 s apart, each area a frame after its run's
+      start, 2.59 a tick at 1.19 m, 90 ticks, 1000 -> 767.0, as on the first build.
+    * `cargo test`: 183 in the library (181 run, 2 ignored; ale_fx.rs
+      `an_emitter_is_done_when_its_rate_ends_for_good`: the gas main's jet done at 10.17 s of its 11 s,
+      fire_short's repeating rate at its 10 s lifespan, an emitter of counts alone at its last count) and 1241
+      in the bin (1240 run, 1 ignored; play_effects.rs `a_waiting_sound_follows_its_holder`: kept at its
+      holder as it moves, dropped as it goes). `cargo build --bins`: no errors or warnings.

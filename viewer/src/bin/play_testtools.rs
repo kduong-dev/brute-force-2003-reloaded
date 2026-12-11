@@ -92,6 +92,7 @@
 //!      `<Damage>` record, the levels' fires, clouds and blasts (44 in the levels' and common's object
 //!      types). A click or Enter starts the picked one once where the crosshair meets the world, as
 //!      BF_TEST_EFFECT starts one: its ALE effects, light, sounds, shakes and damage areas, which hurt.
+//!      A label two types share has each one's hash after it (`damage_label`), by which a hook names it.
 //!    - ALE effects nothing starts (play_testfx.rs `UNUSED_ALE`, #397): the 139 effects of the
 //!      effect library that no object type, trigger, script or the XBE names, in a group of their
 //!      own. A click or Enter plays the picked one once where the crosshair meets the world (a ring
@@ -100,7 +101,8 @@
 //!      button, BF_TEST_STAYS) sets how the effects are put from then. Once (at first) is as above;
 //!      Stays places the effect where the crosshair meets the world (in the air in the free camera,
 //!      where it hangs; an effect for a body too, at the spot), a placement that runs on and starts
-//!      again as it ends (play_editor_effects.rs), saved with the map.
+//!      again as its emitters end, the last run's particles living out their lives
+//!      (play_editor_effects.rs), saved with the map.
 //!  - P: the scenery menu (play_testscenery.rs, #185): any level's buildings and static scenery,
 //!    with the object menu's see-through copy, turn and air placement, drawn as its level draws
 //!    it and joining the map's collision.
@@ -321,7 +323,7 @@ pub(super) struct Tools {
     /// how the object menu's effects are put (#691; J, the menu's fifth button, BF_TEST_STAYS): false,
     /// Once (at first, as they always were: an effect for a body on the controlled character, the
     /// others started once where they're put); true, Stays (each a placement that runs on where it's
-    /// put and starts again as it ends, play_editor_effects.rs)
+    /// put and starts again as its emitters end, play_editor_effects.rs)
     pub(super) effect_stays: bool,
     /// the object menu is open with an entry picked whose fifth button J works (set by `object_tool`
     /// each frame): a turret's (its team, #538) or an effect's (Once / Stays, #691). J is that button's
@@ -540,7 +542,11 @@ const NO_END: f32 = 1e6;
 /// aren't recovered; "effect h_xxxxxxxx" if none is in the library), then its first damage area's type
 /// (DAMAGE_WORDS), amount a second (FUN_0021ade0 deals amount x dt a frame) and range, and how many more
 /// areas it has: "boss_mutant_molotov (flame 78/s 7 m)", "exp_ionbeam (laser 300/s 5 m +1)". No comma or
-/// semicolon, which the hooks split on.
+/// semicolon, which the hooks split on. Types can share one (the 44 make 41: exp-chopper-master's two,
+/// h_0e8aaf9c and h_ff51bc30, and exp-gas-smoke's three, h_02b37a16, h_0e2865cd and h_fbb764a6), and
+/// `catalogue` puts each such type's hash after it, as it does for any label two entries share
+/// ("exp-gas-smoke (explosion 80/s 3 m) h_fbb764a6"), so a hook reaches each one by its hash
+/// (BF_TEST_PLACE=1,h_fbb764a6,0,-8: `find_entry` takes a label that contains the word).
 fn damage_label(game: &Game, kind: u32, def: &bf_viewer::bf::character::EffectType) -> String {
     let name = def.effects.iter().find_map(|e| game.effects.effects.get(e)).map_or_else(|| format!("effect h_{kind:08x}"), |e| e.name.clone());
     let Some(d) = def.damage.first() else { return name };
@@ -820,7 +826,7 @@ impl std::fmt::Debug for FreeCam {
 ///    ENEMY_TEAM, as the level placements', `friend` is the squad's own side).
 ///  - BF_TEST_STAYS=<s>[,stays|once][;...]: how the object menu's effects are put from then (#691: J in
 ///    the menu with an effect picked, or its fifth button): `stays` (or `on`) each a placement that runs on
-///    where it's put and starts again as it ends (play_editor_effects.rs), `once` (or `off`) as they
+///    where it's put and starts again as its emitters end (play_editor_effects.rs), `once` (or `off`) as they
 ///    always were, or the other of the two with no second word. Once at first, on each map.
 ///  - BF_TEST_AIR=<s>,<m>: the free camera's air distance (Shift + the wheel).
 ///  - BF_TEST_SCENERY_MENU=<s>: the scenery menu opens (P in edit mode, `\` in play, play_testscenery.rs).
