@@ -9,12 +9,14 @@
 //! they may be parts of other effects (a `-master` that spawns its `-add`) or left over.
 //!
 //! The object menu lists them in a group of their own (play_testtools.rs `catalogue`,
-//! `Kind::Ale`), and an entry plays the effect where the crosshair meets the world: an
-//! `EffectSpawn` for an effect that isn't an effect type, which `start_effects` (play_effects.rs)
-//! looks up as an ALE effect and plays once, with the rules the effects triggers make are played
-//! with (`AleAssets::load_recorded_facing`). `BF_TEST_EFFECT=<s>,<name>,<x>,<z>` does the same
-//! without the menu. Not checked against the game: nothing in it plays them, so how they were to
-//! look is the demo's ALE runtime's reading, and some are fragments.
+//! `Kind::Ale`), and an entry plays the effect where the crosshair meets the world. With the
+//! menu's Once (at first) that is an `EffectSpawn` for an effect that isn't an effect type, which
+//! `start_effects` (play_effects.rs) looks up as an ALE effect and plays once, with the rules the
+//! effects triggers make are played with (`AleAssets::load_recorded_facing`);
+//! `BF_TEST_EFFECT=<s>,<name>,<x>,<z>` does the same without the menu. With Stays (#691: J, or
+//! BF_TEST_STAYS) it is a placement that runs on, starting again as its emitters end, and is saved
+//! with the map (play_editor_effects.rs). Not checked against the game: nothing in it plays them,
+//! so how they were to look is the demo's ALE runtime's reading, and some are fragments.
 
 /// An unused ALE effect: its name in the effect library and the hash of it (`h(name)`, the key the
 /// library and an effect type's alchemy entry use).

@@ -1548,6 +1548,8 @@ mod editor_pools;
 mod editor_maps;
 #[path = "play_editor_lights.rs"]
 mod editor_lights;
+#[path = "play_editor_effects.rs"]
+mod editor_effects;
 #[path = "play_gun_choice.rs"]
 mod gun_choice;
 #[path = "play_thumbs.rs"]
