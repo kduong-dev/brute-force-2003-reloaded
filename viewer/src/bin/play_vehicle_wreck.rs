@@ -277,7 +277,7 @@ struct Roll {
 /// in `OnEnter(Playing)` to start it over would reorder that schedule's other systems (captures.md, "When a build's capture
 /// moves by a frame").
 #[derive(Component, Default)]
-struct Wrecks {
+pub(super) struct Wrecks {
     /// the map's hummers, found once the level and its arena are up (`prepare`)
     hummers: Option<Vec<Hummer>>,
     model: Model,
@@ -745,7 +745,7 @@ fn clear_the_doors(v: &Vehicle, settled: Mat4, wreck: &[[Vec3; 3]], game: &Game,
 ///     stands), anyone its doors would stand on set down beyond them (`clear_the_doors`), its collision put in
 ///     (`Arena::place`) at that pose, the fire started on it (`burn`) and a log line. A hummer whose wreck can't be had stays as it is, and burns.
 #[allow(clippy::too_many_arguments)]
-fn wreck(mut commands: Commands, mut states: Query<&mut Wrecks>, mut scenery: ResMut<Scenery>, game: Res<GameData>, map: Res<MapLevel>, mut player: ResMut<Player>,
+pub(super) fn wreck(mut commands: Commands, mut states: Query<&mut Wrecks>, mut scenery: ResMut<Scenery>, game: Res<GameData>, map: Res<MapLevel>, mut player: ResMut<Player>,
          mut squad: ResMut<Squad>, ctl: Res<VehicleControl>, usables: Option<Res<super::usables::Usables>>,
          mut spawns: ResMut<EffectSpawns>, mut level_materials: ResMut<Assets<LevelMaterial>>, roots: Query<(Entity, &LevelObject)>,
          driving: Res<super::driving::Driving>) {

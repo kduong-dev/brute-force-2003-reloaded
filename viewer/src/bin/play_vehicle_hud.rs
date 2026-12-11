@@ -32,9 +32,19 @@
 //!  - **With the HUD off** for the level (`hud::HudOff`: `BF_NO_HUD` or the HUD setting) the bar and its label aren't made and the
 //!    leave line is, as the turret's HUD makes its controls line and not its rings (#478's rule, the PO's: the hint lines and the
 //!    prompts stay with the HUD off).
+//!  - **The flash and the blink** (#663): the bar does what the game's bar widget does (FUN_000b6cc0, the health and stamina bars'
+//!    class; the stamina bar has it since #120, play_hud.rs `StaminaBar`). A change of the hit points brightens the fill toward white,
+//!    1.0 on a fall and 0.5 on a rise (FUN_000b7850: `hud::BRIGHTEN_FALL`, `hud::BRIGHTEN_RISE`), fading 0.5 a second
+//!    (FUN_000b75a0: `hud::BRIGHTEN_FADE`), the fill drawn mixed toward white in sRGB (FUN_000b73d0: its own copy of the fill's texels,
+//!    `hud::brightened`), so a hit's flash is gone in 2 s; at or under the widget's own threshold, 0.25 of the full (FUN_000b6cc0's +0x68:
+//!    `hud::LOW_HEALTH`, 25 of the hummer's 100), the frame blinks red, 1 s red and 1 s glass, starting red (FUN_000b76c0's wave:
+//!    `hud::low_blink_step`; the draw 0xb71d0's red, `hud::low_red`). The game's health bar tints its half of the two-bar frame; the
+//!    hummer's frame is one bar's, so all of it. The game ties neither to a vehicle (it has no vehicle HUD): taking the widget's
+//!    rules for the hummer's bar is the product owner's call (2026-12-10).
 //!
-//! Test hooks: BF_VEHICLE_LOG logs the HUD made (the bar's full and its place) and each change of the hummer's hit points it shows;
-//! BF_TEST_HIT with BF_TEST_HIT_NEAR and BF_TEST_HIT_ANY (play_scenery.rs: 50 ballistic a hit on the breakable nearest a point) and
+//! Test hooks: BF_VEHICLE_LOG logs the HUD made (the bar's full and its place), each change of the hummer's hit points it shows with
+//! the flash it starts, the flash's end and each turn of the blink; BF_TEST_HIT with BF_TEST_HIT_NEAR and BF_TEST_HIT_ANY
+//! (play_scenery.rs: 50 ballistic a hit on the breakable nearest a point), BF_TEST_VEHICLE_DAMAGE (play_vehicle_wreck.rs) and
 //! BF_SCENERY_HP hurt the hummer for the bar.
 
 use super::briefing::FontAtlas;
@@ -70,17 +80,55 @@ const LABEL_DROP: f32 = 1.0;
 const BAR_FULL: f32 = 249.0;
 
 /// The HUD of a ride (`Session::hud`, play_vehicles.rs): its root once made, the fade's alpha (the turret widget's: -1 made, 0 at
-/// its first update) and the hummer's full hit points (`full`) and the ones last shown (the log's).
+/// its first update) and the hummer's full hit points (`full`) and the ones last shown (the log's); the bar widget's state (#663:
+/// the value its flash compares with, the flash and the blink, `update`) and what it draws them with (`make`).
 pub(super) struct RideHud {
     root: Option<Entity>,
     alpha: f32,
     full: f32,
     shown: Option<f32>,
+    /// the widget's value (+0x34: the hit points) as last set (None until the first frame, which sets it with no flash, as a bar
+    /// made for a character starts: play_hud.rs `StaminaBar`)
+    value: Option<f32>,
+    /// the flash (the widget's +0x4c brighten, 0-1) and the brighten the fill's image was last made with
+    brighten: f32,
+    drawn: f32,
+    /// the blink's wave (+0x40) and its way (+0x44), and whether the frame was red at the last frame (the log's)
+    blink: f32,
+    blink_dir: f32,
+    red: bool,
+    /// the fill's own image, remade as the flash fades, and the fill texture's texels it is made from (none with the HUD off)
+    fill: Option<Handle<Image>>,
+    texels: Vec<u8>,
+    /// the frame's pieces, each with its glass image and its red copy (the blink's)
+    frames: Vec<(Entity, Handle<Image>, Handle<Image>)>,
 }
 
 impl Default for RideHud {
     fn default() -> Self {
-        RideHud { root: None, alpha: -1.0, full: 0.0, shown: None }
+        RideHud { root: None, alpha: -1.0, full: 0.0, shown: None, value: None, brighten: 0.0, drawn: 0.0, blink: 0.0, blink_dir: -1.0, red: false,
+                  fill: None, texels: vec![], frames: vec![] }
+    }
+}
+
+impl RideHud {
+    /// One frame (`dt` s) of the bar widget for the hummer's hit points `hp` (#663, see the module notes): a change of them brightens
+    /// the fill (FUN_000b7850: `hud::BRIGHTEN_FALL` on a fall, `hud::BRIGHTEN_RISE` on a rise; none at the first frame), the brighten
+    /// fades (FUN_000b75a0: `hud::BRIGHTEN_FADE` a second) and the blink runs while they are at or under `hud::LOW_HEALTH` of the full
+    /// (FUN_000b76c0, `hud::low_blink_step`). Returns the flash a change started, if one did.
+    fn step(&mut self, hp: Option<f32>, dt: f32) -> Option<f32> {
+        let mut flashed = None;
+        if let Some(h) = hp {
+            if let Some(v) = self.value.filter(|&v| v != h) {
+                self.brighten = if h > v { hud::BRIGHTEN_RISE } else { hud::BRIGHTEN_FALL };
+                flashed = Some(self.brighten);
+            }
+            self.value = Some(h);
+        }
+        self.brighten = (self.brighten - dt * hud::BRIGHTEN_FADE).max(0.0);
+        let low = self.value.is_some_and(|v| v <= hud::LOW_HEALTH * self.full);
+        hud::low_blink_step(&mut self.blink, &mut self.blink_dir, low, dt);
+        flashed
     }
 }
 
@@ -158,8 +206,10 @@ fn layout(full: f32, label_w: f32, line_top: f32) -> Layout {
 }
 
 /// A piece of the one-bar frame (`TOP_ROWS` over `BOTTOM_ROWS`, columns `cols`) from the tutorial's bar picture (`w` x `h`, its
-/// texels `px` stored upside down, as the game's textures are), the health channel cleared (`hud::TB_EMPTY`) for the live bar.
-fn bar_piece(w: u32, h: u32, px: &[u8], (x0, x1): (u32, u32)) -> Image {
+/// texels `px` stored upside down, as the game's textures are), the health channel cleared (`hud::TB_EMPTY`) for the live bar;
+/// `red`: the low blink's copy of it (#663), every texel but the channel's inside in the blink's red (`hud::low_red`), as the
+/// stamina frame's lower half is tinted (play_hud.rs `tutorial_piece`).
+fn bar_piece(w: u32, h: u32, px: &[u8], (x0, x1): (u32, u32), red: bool) -> Image {
     let (rows, cols) = (hud::TB_BAR_ROWS[0], hud::TB_BAR_COLS);
     let mut out = vec![];
     for y in (TOP_ROWS.0..TOP_ROWS.1).chain(BOTTOM_ROWS.0..BOTTOM_ROWS.1) {
@@ -169,7 +219,8 @@ fn bar_piece(w: u32, h: u32, px: &[u8], (x0, x1): (u32, u32)) -> Image {
                 continue;
             }
             let i = (((h - 1 - y) * w + x) * 4) as usize;
-            out.extend_from_slice(&px[i..i + 4]);
+            let p = [px[i], px[i + 1], px[i + 2], px[i + 3]];
+            out.extend_from_slice(&if red { hud::low_red(p) } else { p });
         }
     }
     let high = (TOP_ROWS.1 - TOP_ROWS.0) + (BOTTOM_ROWS.1 - BOTTOM_ROWS.0);
@@ -180,13 +231,14 @@ fn bar_piece(w: u32, h: u32, px: &[u8], (x0, x1): (u32, u32)) -> Image {
 
 /// The ride's HUD each frame (see the module notes): made at the ride's first frame (`make`; the bar not with the HUD off for the
 /// level, `off`), removed when it ends (also on the frame it is left: the body's HUD is the HUD again); the fade stepped, each node
-/// tinted by it, the bar's fill set to the hummer's hit points, the leave line alone or beside the righting's (`Lines`, #635), and the
-/// whole hidden while the Squad Command menu, the map editor's edit mode or a turret's HUD is up.
+/// tinted by it, the bar's fill set to the hummer's hit points and drawn with its flash, its frame red while the blink is (#663,
+/// `RideHud::step`), the leave line alone or beside the righting's (`Lines`, #635), and the whole hidden while the Squad Command menu,
+/// the map editor's edit mode or a turret's HUD is up.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn update(mut commands: Commands, mut ctl: ResMut<VehicleControl>, mut game: ResMut<GameData>, mut images: ResMut<Assets<Image>>,
           mut cache: ResMut<HudImages>, font: Option<Res<FontAtlas>>, menu: Res<super::squad_menu::SquadMenu>, hidden: Res<HudHidden>,
           time: Res<Time>, player: Res<Player>, scenery: Res<super::scenery::Scenery>, off: Res<hud::HudOff>,
-          mut roots: Query<(Entity, &mut Visibility), With<VehicleHudRoot>>, mut parts: Query<(&Part, &mut ImageNode, &mut Node)>,
+          mut roots: Query<(Entity, &mut Visibility), With<VehicleHudRoot>>, mut parts: Query<(Entity, &Part, &mut ImageNode, &mut Node)>,
           righting: Res<super::vehicle_righting::Righting>, mut lines: Query<(&Lines, &mut Visibility), Without<VehicleHudRoot>>) {
     let Some(s) = ctl.session.as_mut().filter(|s| !s.ending) else {
         for (e, _) in &roots {
@@ -201,7 +253,7 @@ fn update(mut commands: Commands, mut ctl: ResMut<VehicleControl>, mut game: Res
         let Some(font) = font else { return };
         let ty = game.0.shootable(HUMMER).map_or(0.0, |t| t.hitpoints);
         hud.full = ty.max(hp.unwrap_or(0.0));
-        hud.root = Some(make(&mut commands, &mut game.0, &mut images, &mut cache, &font.0, hud.full, hp.is_some() && !off.0));
+        make(&mut commands, &mut game.0, &mut images, &mut cache, &font.0, hud, hp.is_some() && !off.0);
         if log {
             let l = layout(hud.full, hints::text_line(LABEL).1, line_top(&game.0));
             let bar = if off.0 { "no bar (the HUD is off)".to_string() } else { format!("the bar {:.1} units at {:.1}, the frame at {:.1}", l.length, l.bar, l.frame) };
@@ -213,24 +265,61 @@ fn update(mut commands: Commands, mut ctl: ResMut<VehicleControl>, mut game: Res
                      hp.map_or("none".to_string(), |h| format!("{h:.1}")), hud.full);
         }
     }
-    hud.alpha = faded(hud.alpha, frame_dt(&time));
+    let dt = frame_dt(&time);
+    hud.alpha = faded(hud.alpha, dt);
     let lv = level(hud.alpha);
     // the bar: the hummer's share of its full hit points (`hud::BAR_MIN` at least above none, as the body's)
     let full_len = layout(hud.full, 0.0, 0.0).length;
     let fill = hp.map_or(0.0, |h| if h > 0.0 { (full_len * h / hud.full.max(1.0)).clamp(hud::BAR_MIN, full_len) } else { 0.0 });
+    // the widget's flash and blink (#663), said only where there is a bar to show them (none with the HUD off)
+    let flashed = hud.step(hp, dt);
+    let drawn = hud.fill.is_some();
+    let name = vehicles::name_of(s.vehicle.name);
     if log && hp != hud.shown {
         if hud.shown.is_some() {
-            println!("t {:.2}: {} HUD: health {} of {:.1}, the bar {fill:.1} of {full_len:.1} units", player.sim_time, vehicles::name_of(s.vehicle.name),
+            let flash = match flashed.filter(|_| drawn) {
+                Some(b) => format!(", its fill flashed to {b:.1} toward white (a {}: FUN_000b7850), fading {} a second", if b == hud::BRIGHTEN_FALL { "fall" } else { "rise" },
+                                   hud::BRIGHTEN_FADE),
+                None => String::new(),
+            };
+            println!("t {:.2}: {name} HUD: health {} of {:.1}, the bar {fill:.1} of {full_len:.1} units{flash}", player.sim_time,
                      hp.map_or("none".to_string(), |h| format!("{h:.1}")), hud.full);
         }
         hud.shown = hp;
     }
-    for (part, mut image, mut node) in &mut parts {
+    // the fill's image remade mixed toward white by the flash (in sRGB, as the stamina bar's: play_hud.rs `update_stamina_bar`), and
+    // once more when it is all gone
+    if hud.brighten != hud.drawn && ((hud.brighten - hud.drawn).abs() > 1e-3 || hud.brighten == 0.0) {
+        if log && drawn && hud.brighten == 0.0 {
+            println!("t {:.2}: {name} HUD: the fill's flash has faded", player.sim_time);
+        }
+        hud.drawn = hud.brighten;
+        if let Some(data) = hud.fill.as_ref().and_then(|f| images.get_mut(f)).and_then(|i| i.data.as_mut()) {
+            hud::brightened(data, &hud.texels, hud.brighten);
+        }
+    }
+    let red = hud.blink < 0.0;
+    if log && drawn && red != hud.red {
+        println!("t {:.2}: {name} HUD: the bar's frame {} (the low blink: health {} of {:.1}, {} at or under {} of it)", player.sim_time,
+                 if red { "turns red" } else { "is glass again" }, hp.map_or("none".to_string(), |h| format!("{h:.1}")), hud.full,
+                 if hud.value.is_some_and(|v| v <= hud::LOW_HEALTH * hud.full) { "still" } else { "no longer" }, hud::LOW_HEALTH);
+    }
+    hud.red = red;
+    for (e, part, mut image, mut node) in &mut parts {
         let want = match *part {
             Part::Cell { colour, shadow } => if shadow { colour.with_alpha(super::turret_hud::shadow_alpha(lv)) } else {
                 colour.with_alpha(colour.alpha() * super::hud_fade::drawn_level(lv))
             },
-            Part::Frame => Color::srgba(1.0, 1.0, 1.0, hud::TB_ALPHA * super::hud_fade::drawn_level(lv)),
+            Part::Frame => {
+                // (the glass piece or its red copy, as the blink is)
+                if let Some((_, glass, tinted)) = hud.frames.iter().find(|f| f.0 == e) {
+                    let want = if red { tinted } else { glass };
+                    if image.image != *want {
+                        image.image = want.clone();
+                    }
+                }
+                Color::srgba(1.0, 1.0, 1.0, hud::TB_ALPHA * super::hud_fade::drawn_level(lv))
+            }
             Part::Fill => {
                 let w = Val::Percent(fill / SCREEN.x * 100.0);
                 if node.width != w {
@@ -265,10 +354,13 @@ fn line_top(game: &Game) -> f32 {
     (super::turret_hud::safe_bottom(game.hud_safe[1]) - super::turret_hud::LINE_HEIGHT).trunc()
 }
 
-/// The ride's HUD made (see the module notes), at alpha 0 until `update` tints it: the root (a `hud::HudRoot`, the screen's 4:3 box
-/// in it), the leave line, for a hummer with hit points with the HUD on (`bar`) its label, frame and fill, and last the leave line
-/// and the righting's side by side, hidden until the righting is offered (`Lines`, #635).
-fn make(commands: &mut Commands, game: &mut Game, images: &mut Assets<Image>, cache: &mut HudImages, font: &Handle<Image>, full: f32, bar: bool) -> Entity {
+/// The ride's HUD made (see the module notes) into `ride` (its root, and what the bar's flash and blink are drawn with, #663), at
+/// alpha 0 until `update` tints it: the root (a `hud::HudRoot`, the screen's 4:3 box in it), the leave line, for a hummer with hit
+/// points with the HUD on (`bar`) its label, frame (each piece with its red copy) and fill (on an image of its own, a copy of the
+/// health fill's texels, so its flash leaves the body's bar alone), and last the leave line and the righting's side by side, hidden
+/// until the righting is offered (`Lines`, #635).
+fn make(commands: &mut Commands, game: &mut Game, images: &mut Assets<Image>, cache: &mut HudImages, font: &Handle<Image>, ride: &mut RideHud, bar: bool) {
+    let full = ride.full;
     let icons = hints::icon_atlas(game, images, cache);
     let root = commands.spawn((hud::HudRoot, VehicleHudRoot, Name::new("vehicle HUD"), GlobalZIndex(super::turret_hud::HUD_Z),
                                Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0),
@@ -289,13 +381,26 @@ fn make(commands: &mut Commands, game: &mut Game, images: &mut Assets<Image>, ca
             let high = piece(TOP_ROWS) + piece(BOTTOM_ROWS);
             let mut x = l.frame.x;
             for (cols, wide) in [(hud::TB_LEFT, piece(hud::TB_LEFT)), (hud::TB_MIDDLE, l.middle), (hud::TB_RIGHT, piece(hud::TB_RIGHT))] {
-                let image = images.add(bar_piece(w, h, &px, cols));
-                commands.spawn((ImageNode::new(image).with_color(Color::NONE), hud::at(x, l.frame.y, wide, high), Part::Frame, ChildOf(screen)));
+                let image = images.add(bar_piece(w, h, &px, cols, false));
+                let tinted = images.add(bar_piece(w, h, &px, cols, true));
+                let e = commands.spawn((ImageNode::new(image.clone()).with_color(Color::NONE), hud::at(x, l.frame.y, wide, high), Part::Frame, ChildOf(screen))).id();
+                ride.frames.push((e, image, tinted));
                 x += wide;
             }
         }
         let (x0, y0, x1, y1) = hud::BAR_FILL_RECT;
-        let red = hud::texture(game, images, cache, hud::HEALTH_FILL).unwrap_or_default();
+        // (the fill's own image, the health fill's texels as the HUD's cached one has them, `hud::texture`)
+        let red = match game.texture_rgba(hud::HEALTH_FILL) {
+            Some((w, h, px)) => {
+                let image = images.add(Image::new(bevy::render::render_resource::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+                                                  bevy::render::render_resource::TextureDimension::D2, px.clone(),
+                                                  bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb, bevy::asset::RenderAssetUsages::default()));
+                ride.fill = Some(image.clone());
+                ride.texels = px;
+                image
+            }
+            None => hud::texture(game, images, cache, hud::HEALTH_FILL).unwrap_or_default(),
+        };
         commands.spawn((ImageNode { rect: Some(Rect::new(x0, y0, x1, y1)), ..hud::flipped(red).with_color(Color::NONE) }, hud::at(l.bar.x, l.bar.y, l.length, l.high),
                         Part::Fill, ChildOf(screen)));
     }
@@ -305,7 +410,7 @@ fn make(commands: &mut Commands, game: &mut Game, images: &mut Assets<Image>, ca
     let (x1, x2, top) = paired(w1, w2, game.hud_safe[1]);
     spawn_cells(commands, screen, leave, Vec2::new(x1, top), icons.as_ref(), font, Some(Lines::Paired));
     spawn_cells(commands, screen, right, Vec2::new(x2, top), icons.as_ref(), font, Some(Lines::Paired));
-    root
+    ride.root = Some(root);
 }
 
 /// Where the leave line (`w1` units wide) and the righting's (`w2`) stand side by side (#635): the turret's two lines' places
@@ -366,6 +471,54 @@ mod tests {
         assert_eq!((l.bar.y, l.high), (l.frame.y + 10.0, 6.0));
         // (a hummer given 1000 hit points keeps the game's longest bar)
         assert_eq!(layout(1000.0, 50.0, 414.0).length, BAR_FULL);
+    }
+
+    /// The bar widget's flash and blink on the hummer's bar (#663): none at the first frame; a fall flashes 1.0 and a rise 0.5, fading
+    /// 0.5 a second, so a hit's is gone in 2 s; at or under 25 of 100 the frame blinks, red at once, then 1 s red and 1 s glass; back
+    /// above it, glass at once.
+    #[test]
+    fn the_bar_flashes_on_a_hit_and_blinks_when_low() {
+        let dt = 1.0 / 15.0;
+        let mut r = RideHud { full: 100.0, ..default() };
+        assert_eq!(r.step(Some(100.0), dt), None);
+        assert_eq!(r.brighten, 0.0);
+        assert_eq!(r.step(Some(50.0), dt), Some(hud::BRIGHTEN_FALL));
+        assert!((r.brighten - (1.0 - dt * 0.5)).abs() < 1e-6, "{}", r.brighten);
+        // (gone 2 s after the hit: 30 frames at 15 a second, the hit's own among them)
+        for _ in 0..28 {
+            r.step(Some(50.0), dt);
+        }
+        assert!(r.brighten > 0.0 && r.brighten < 0.05, "{}", r.brighten);
+        r.step(Some(50.0), dt);
+        assert!(r.brighten < 1e-5, "{}", r.brighten);
+        assert!(r.blink >= 0.0, "50 of 100 doesn't blink");
+        assert_eq!(r.step(Some(60.0), dt), Some(hud::BRIGHTEN_RISE));
+        // (25 of 100: red at once, then runs of about 15 frames each way)
+        r.step(Some(25.0), dt);
+        assert!(r.blink < 0.0);
+        let reds: Vec<bool> = (0..75).map(|_| {
+            r.step(Some(25.0), dt);
+            r.blink < 0.0
+        }).collect();
+        let mut runs = vec![];
+        let mut n = 1;
+        for w in reds.windows(2) {
+            if w[0] == w[1] {
+                n += 1;
+            } else {
+                runs.push((w[0], n));
+                n = 1;
+            }
+        }
+        // (the first red run counted from the second red frame)
+        assert!(runs.len() >= 4, "{runs:?}");
+        assert!(runs[0].0 && (13..=15).contains(&runs[0].1), "{runs:?}");
+        for &(_, n) in &runs[1..] {
+            assert!((14..=16).contains(&n), "{runs:?}");
+        }
+        // (above it: glass at once)
+        r.step(Some(26.0), dt);
+        assert!(r.blink >= 0.0);
     }
 
     /// The leave line and the righting's stand as the turret's two lines do (#635): the pair centred with 25 units between, on the leave

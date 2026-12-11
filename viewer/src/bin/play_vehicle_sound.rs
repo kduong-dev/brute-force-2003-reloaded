@@ -32,7 +32,8 @@
 //!    over the top speed, or `REV_ON_SPOT` of the pedal on the spot) followed with a lag (`REV_LAG`), its volume the entry's
 //!    x (`VOLUME_FLOOR` + the rest x the rev or the pedal), by the entry's distances (30 / 125) from the listener. It fades in
 //!    and out (`FADE_IN`, `FADE_OUT`). Only e16, e34 and e40 define it, so the other hummer maps read it from another level's
-//!    libraries (`borrow`, `Game::load_sounds_from`).
+//!    libraries (`borrow`, `Game::load_sounds_from`). A damaged hummer's engine misfires (#663, play_vehicle_damage.rs `Misfire`): its
+//!    volume and playback speed take the misfire's dip while one runs.
 //!  - **The skid is the demo's own rule**: the slide sound every world material has, h_0ef0b208 (0.75 s, a quiet high scrape that
 //!    swells), played again at the wheel that works its grip hardest (`Squeal`: a hard turn or a hard stop, `squeal_level`) every
 //!    `SKID_REPEAT` while it does, louder with the work, at a random pitch as the knock's, and **none for `CRASH_QUIET` after a body
@@ -372,8 +373,8 @@ fn material_name(id: i64) -> &'static str {
 }
 
 /// How loud a sound is heard `d` m from the listener by its library entry's distances (the rolloff, `distance_gain`; a 2D entry, min
-/// distance -1, at full): the engine's own volume's distance share.
-fn heard_at(d: f32, entry: Option<bf_viewer::bf::audio::SoundParams>) -> f32 {
+/// distance -1, at full): the engine's own volume's distance share, and a burning hummer's fire loop's (play_vehicle_damage.rs, #663).
+pub(super) fn heard_at(d: f32, entry: Option<bf_viewer::bf::audio::SoundParams>) -> f32 {
     entry.map_or(1.0, |e| if e.min_distance >= 0.0 { triggers::sounds::distance_gain(d, e.min_distance, e.max_distance) } else { 1.0 })
 }
 
@@ -383,7 +384,7 @@ fn heard_at(d: f32, entry: Option<bf_viewer::bf::audio::SoundParams>) -> f32 {
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(super) fn hum(mut commands: Commands, time: Res<Time>, ctl: Res<VehicleControl>, mut driving: ResMut<driving::Driving>, mut hum: ResMut<Hum>,
                   mut player: ResMut<Player>, game: Res<GameData>, mut cache: ResMut<SoundCache>, mut sources: ResMut<Assets<AudioSource>>,
-                  settings: Res<Settings>, mode: Res<State<editor::EditorMode>>,
+                  settings: Res<Settings>, mode: Res<State<editor::EditorMode>>, misfire: Res<super::vehicle_damage::Misfire>,
                   mut voices: Query<&mut sound_classes::Voice, With<EngineVoice>>, sinks: Query<&AudioSink, With<EngineVoice>>) {
     let dt = frame_dt(&time);
     let now = player.sim_time;
@@ -469,9 +470,11 @@ pub(super) fn hum(mut commands: Commands, time: Res<Time>, ctl: Res<VehicleContr
                 e.rev = follow(e.rev, target, dt);
                 e.age += dt;
             }
-            let speed = playback_speed(e.rev);
+            // (a damaged hummer's misfire dips it, play_vehicle_damage.rs `Misfire`, #663: none is 1 and 0 octaves, which leave both as they were)
+            let (dip_volume, dip_octaves) = misfire.on(object);
+            let speed = playback_speed(e.rev) * 2f32.powf(dip_octaves);
             let volume = engine_volume(entry.map_or(1.0, |p| p.volume), e.rev, push);
-            e.own = volume * gain * (e.age / FADE_IN).min(1.0);
+            e.own = volume * gain * (e.age / FADE_IN).min(1.0) * dip_volume;
             if let Some(voice) = e.voice {
                 if let Ok(mut vo) = voices.get_mut(voice) {
                     vo.own = e.own;
@@ -482,8 +485,9 @@ pub(super) fn hum(mut commands: Commands, time: Res<Time>, ctl: Res<VehicleContr
             }
             if log && now - e.logged >= LOG_EVERY {
                 e.logged = now;
+                let dipped = if dip_volume < 1.0 { format!(", a misfire's dip x {dip_volume:.2} {dip_octaves:+.2} oct") } else { String::new() };
                 println!("t={now:6.2} sound {ENGINE:08x} the hummer's engine: speed {forward:5.2} m/s, throttle {:.2} brake {:.2}: rev {:.2}, playback speed {speed:.3} ({:+.2} oct), volume {:.2} \
-                          (the entry's {:.2} at the rev, x {gain:.2} at {:.1} m from the listener, fade {:.2}) [{}]",
+                          (the entry's {:.2} at the rev, x {gain:.2} at {:.1} m from the listener, fade {:.2}{dipped}) [{}]",
                          controls.throttle, controls.brake, e.rev, speed.log2(), e.own, volume, listener.distance(origin), (e.age / FADE_IN).min(1.0),
                          sound_classes::describe(mix, sound_classes::voice_class(&game.0.sounds, ENGINE), e.own));
             }
