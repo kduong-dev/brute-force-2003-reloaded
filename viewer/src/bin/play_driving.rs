@@ -1409,14 +1409,15 @@ pub fn plugin(app: &mut App) {
 }
 
 /// What the player pushes while driving (`Controls`): the pad's left stick across (its tracker's dead zone: `Pad::drive`)
-/// and D / A steer, its right trigger and W the throttle, its left trigger and S the brake, and BF_TEST_DRIVE's entry; none
-/// under a cutscene or while the Squad Command menu is up (its own controls).
-fn controls(pad: &mut Pad, now: f32, keys: &ButtonInput<KeyCode>, pads: &Query<&Gamepad>, hook: (f32, f32), blocked: bool) -> Controls {
-    if blocked {
+/// and D / A steer, its right trigger and W the throttle, its left trigger and S the brake, and BF_TEST_DRIVE's entry; as `held`
+/// says (`Blocks::held`): nothing under a cutscene or the Squad Command menu, the hook alone under the test tools' free camera or the
+/// map editor's flight.
+fn controls(pad: &mut Pad, now: f32, keys: &ButtonInput<KeyCode>, pads: &Query<&Gamepad>, hook: (f32, f32), held: Held) -> Controls {
+    if held == Held::All {
         return Controls { driver: true, ..default() };
     }
-    let (stick, rt, lt) = pad.drive(now, pads);
-    let key = |k: KeyCode| if keys.pressed(k) { 1.0 } else { 0.0 };
+    let (stick, rt, lt) = if held == Held::Player { (Vec2::ZERO, 0.0, 0.0) } else { pad.drive(now, pads) };
+    let key = |k: KeyCode| if held == Held::None && keys.pressed(k) { 1.0 } else { 0.0 };
     Controls {
         throttle: rt.max(key(KeyCode::KeyW)).max(hook.0.max(0.0)),
         brake: lt.max(key(KeyCode::KeyS)).max((-hook.0).max(0.0)),
@@ -1444,7 +1445,7 @@ fn controls(pad: &mut Pad, now: f32, keys: &ButtonInput<KeyCode>, pads: &Query<&
 /// BF_VEHICLE_LOG logs each step.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn drive(mut driving: ResMut<Driving>, ctl: Res<VehicleControl>, time: Res<Time>, mut player: ResMut<Player>, mut pad: ResMut<Pad>,
-         keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, menu: Res<super::squad_menu::SquadMenu>, map: Res<MapLevel>,
+         keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, blocks: Blocks, map: Res<MapLevel>,
          roots: Query<(Entity, &LevelObject)>, mut transforms: Query<&mut Transform>, mut scenery: ResMut<super::scenery::Scenery>,
          mut righting: ResMut<super::vehicle_righting::Righting>, mut landing: Landing) {
     let dt = frame_dt(&time);
@@ -1489,7 +1490,7 @@ pub(super) fn drive(mut driving: ResMut<Driving>, ctl: Res<VehicleControl>, time
     // wheel asks (play_vehicle_riders.rs `ai_driver_controls`, #665's hook: for now the handbrake, the hummer held stopped)
     let at_wheel = vehicles::parks(&player);
     let pushed = ride.as_ref().map(|v| super::vehicle_liquid::engine(v.object as u32, if at_wheel {
-        controls(&mut pad, now, &keys, &pads, hook, script::in_cutscene() || menu.up())
+        controls(&mut pad, now, &keys, &pads, hook, blocks.held())
     } else {
         super::vehicle_riders::ai_driver_controls(v)
     }));
@@ -1616,6 +1617,45 @@ pub(super) fn drive(mut driving: ResMut<Driving>, ctl: Res<VehicleControl>, time
         let seen = super::vehicle_righting::Seen { overturned: super::vehicle_righting::overturned(v.place()), calm: car.is_none_or(|k| k.calm()),
                                                    flooded: super::vehicle_liquid::flooded(object), flipping: car.is_some_and(|k| k.flipping()) };
         righting.watch(now, dt, seen, v.name, log);
+    }
+}
+
+/// Which of the driver's controls are held this frame (`controls`; `Blocks::held`). A held control pushes nothing, and a hummer
+/// pushed by nothing is left to its handbrake: it rolls to a stop and holds.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Held {
+    /// none: the pad, the keys and BF_TEST_DRIVE
+    None,
+    /// the player's own, the pad and the keys, not the hook (the test tools' free camera, the map editor's flight)
+    Player,
+    /// all of them, the hook too (a cutscene, the Squad Command menu)
+    All,
+}
+
+/// What holds the driver's controls (`Held`), as the player's on foot are held (play.rs `read_input`'s cutscene test,
+/// play_testtools.rs `gate_input`, the first-person view's `blocked` in play.rs): a cutscene has the world and the Squad Command
+/// menu's cursor has the controls (its own), so nothing reaches the hummer; the test tools' free camera (`Tools::freecam`) or the map
+/// editor's flight between its modes (`Editor::flying`) has the keys and the stick (#680: W / A / S / D and the stick flew the free
+/// camera and drove the hummer at once), so the pad and the keys don't, but BF_TEST_DRIVE does, as the test hooks that act as input
+/// drive the character on foot under the free camera (`gate_input`; the recipes that drive the hummer seen from a free camera's top
+/// view). The demo's own: the game has no vehicle to drive, nor these tools.
+#[derive(bevy::ecs::system::SystemParam)]
+pub(super) struct Blocks<'w> {
+    menu: Res<'w, super::squad_menu::SquadMenu>,
+    tools: Res<'w, super::testtools::Tools>,
+    editor: Res<'w, super::editor::Editor>,
+}
+
+impl Blocks<'_> {
+    /// Which of the driver's controls are held this frame (see `Blocks`).
+    fn held(&self) -> Held {
+        if script::in_cutscene() || self.menu.up() {
+            Held::All
+        } else if self.tools.freecam.is_some() || self.editor.flying() {
+            Held::Player
+        } else {
+            Held::None
+        }
     }
 }
 
