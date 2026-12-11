@@ -20,7 +20,8 @@
 //! look like it's ruined, plus a burst of flame on the vehicle". Every number says where it came from.
 //!  - **The damage** is the object's own (the hit points and factors above, `Scenery`: grenades,
 //!    shots, areas and the hook below all go through `damage`, which logs each hit under
-//!    BF_SCENERY_LOG with its factor); nothing here changes it.
+//!    BF_SCENERY_LOG with its factor), but for one factor: **BALLISTIC x0.25**, the demo's own (#677, the product owner's
+//!    decision of 2026-12-11; the game's type lists none for it, so x1): `HUMMER_BALLISTIC`, `damage_factor`.
 //!  - **The blast** (`explosion`): the effect type is put together from the game's own pieces, a type
 //!    of its own that the demo registers (`explosion`): the unused `exp-hummer-master` and
 //!    `exp-hummer-add` for what is seen, and the sound, damage area and camera shake of the Shrike
@@ -117,6 +118,27 @@ use bf_viewer::level_scene::{indoor_lit, indoor_material, object_parts, spawn_ob
 /// objecttypes' `<base name="h_fc0ef12e" object-type="2">` with 40 hit points, no factors and no
 /// debris, in e01, e10, e16, e23, e34, m03_b, mp6, sdm_e01, sdm_e10, sdm_e34 and sdm_m03.
 pub(super) const WRECK: u32 = 0xFC0E_F12E;
+
+/// The DTYPE_ enum's BALLISTIC (default.xbe 0x3bd9d0: 1), the damage type of the guns' rounds and of the test hit (play_scenery.rs
+/// `TEST_HIT_TYPE`).
+const DTYPE_BALLISTIC: i64 = 1;
+
+/// **The demo's own value, not the game's** (#677, the product owner's decision of 2026-12-11): the hummer takes BALLISTIC damage x0.25,
+/// a quarter of what a round deals. The game's `fv_hummer` lists no factor for BALLISTIC, so it takes rounds x1 (objecttypes, above),
+/// which let a squad's rifles shoot a hummer to pieces in a few seconds. `damage_factor` puts this in place of the type's 1; the
+/// type's other factors (EXPLOSION x10, BLADED x0.25, SONIC x5, the zeros) stay the game's.
+pub(super) const HUMMER_BALLISTIC: f32 = 0.25;
+
+/// The factor an object of type `kind` takes damage of `damage_type` by: its type's own (`ObjectType::factor`, the combat target's
+/// h_142be76f list that FUN_002232d0 multiplies a hit's value by; 1 for a type that isn't loaded or doesn't list it), except the
+/// hummer's BALLISTIC, which is the demo's `HUMMER_BALLISTIC` (#677). Every hit on a breakable object (play_scenery.rs `damage`) and
+/// the hook's log (`strike`) read it.
+pub(super) fn damage_factor(game: &Game, kind: u32, damage_type: i64) -> f32 {
+    if kind == HUMMER && damage_type == DTYPE_BALLISTIC {
+        return HUMMER_BALLISTIC;
+    }
+    game.object_types.get(&kind).map_or(1.0, |t| t.factor(damage_type))
+}
 
 /// The archive the wreck is read from for a map whose own has none (m03_c, m08_a, m08_b, mp8): mp6's,
 /// the smallest that has the type (4.9 MB; the others 6.7-10.5 MB). The demo's choice.
@@ -642,7 +664,7 @@ fn strike(mut states: Query<&mut Wrecks>, mut scenery: ResMut<Scenery>, game: Re
             println!("t {now:.2}: BF_TEST_VEHICLE_DAMAGE: {} is destroyed already: nothing", vehicles::name_of(name));
             continue;
         }
-        let factor = game.0.object_types.get(&HUMMER).map_or(1.0, |t| t.factor(s.damage_type));
+        let factor = damage_factor(&game.0, HUMMER, s.damage_type);
         let before = scenery.hit_points(b).unwrap_or(0.0);
         scenery.hurt_now(&game.0, b, s.amount, s.damage_type, now);
         let after = scenery.hit_points(b).unwrap_or(0.0);
@@ -876,6 +898,24 @@ pub(super) fn wreck(mut commands: Commands, mut states: Query<&mut Wrecks>, mut 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// #677: the hummer takes BALLISTIC x0.25 (the demo's), and every other type by the data's list (sdm_e10's `fv_hummer`: 3, 4, 9 x0,
+    /// 2 x0.25, 7 x5, 10 x10, the rest 1); another type, a barrel's, takes BALLISTIC by its own list.
+    #[test]
+    fn the_hummer_takes_a_quarter_of_ballistic_and_the_rest_by_its_type() {
+        let mut game = Game::empty(bf_viewer::bf::bxml::SchemaSet::default());
+        let factors = vec![(3, 0.0), (4, 0.0), (9, 0.0), (2, 0.25), (7, 5.0), (10, 10.0)];
+        game.object_types.insert(HUMMER, bf_viewer::bf::character::ObjectType { hitpoints: 100.0, factors: factors.clone(), ..default() });
+        let barrel = 0xE04E_5A0E;
+        game.object_types.insert(barrel, bf_viewer::bf::character::ObjectType { hitpoints: 1.0, factors: factors.clone(), ..default() });
+        assert_eq!(damage_factor(&game, HUMMER, DTYPE_BALLISTIC), 0.25);
+        assert_eq!(damage_factor(&game, barrel, DTYPE_BALLISTIC), 1.0, "only the hummer's");
+        for (kind, f) in factors.iter().copied().chain([(0, 1.0), (5, 1.0)]) {
+            assert_eq!(damage_factor(&game, HUMMER, kind), f, "type {kind} as the data has it");
+        }
+        // (and with no type loaded, BALLISTIC is still the demo's quarter)
+        assert_eq!(damage_factor(&Game::empty(bf_viewer::bf::bxml::SchemaSet::default()), HUMMER, DTYPE_BALLISTIC), 0.25);
+    }
 
     /// The effect type's numbers are the grav rider's record (h_0e8aaf9c in m09_a's objecttypes: 25, Type 10, push 1, 0 s, 1 s, 8 m,
     /// falloff 0; the shake's 0 s, 1 s, 8 m, falloff 0, 0.2 to 0.2; the sound h_065168c9 of 2.4613 s) and its ALE effects are the unused
