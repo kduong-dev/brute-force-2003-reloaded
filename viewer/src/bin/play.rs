@@ -5663,6 +5663,11 @@ fn spawn_unit(commands: &mut Commands, p: &mut Player, game: &mut Game, assets: 
     }
     info!("{label} weapons: {:?}", weapons.iter().map(|w| format!("{} (class {}, stance w{}) held by bone {}", w.def.label, w.def.weapon_type,
         w.stance + 1, w.in_hand.map(|(b, ..)| format!("{:08x}", model_bones[b])).unwrap_or("-".into()))).collect::<Vec<_>>());
+    // (a gun in a hand no spine bone carries, the hounds' on the head: standing, its feet turn to the aim all along,
+    // `stand_aim_yaw`, #655)
+    if arm_chain.is_empty() && weapons.iter().any(|w| w.in_hand.is_some()) {
+        info!("{label}: no spine bone carries its trigger hand: standing, its feet turn to its aim (stand_aim_yaw)");
+    }
     for (k, set) in clips.slots.iter().enumerate() {
         info!("{label} slot {} clips: carry {:?} / ready {:?}", k + 1, set.carry, set.rp);
     }
@@ -6243,8 +6248,16 @@ fn stick_view(p: &Player) -> Option<avoid::View> {
 /// yaw) until the gun is up, then wherever the gun is actually aimed. Looking down, the crosshair
 /// lands near the character and the gun's direction drifts from the camera heading as the view
 /// turns; the spine keeps only a small share (AIM_SPINE_YAW) and the feet turn for the rest.
-fn stand_aim_yaw(p: &Player, camera_goal: f32) -> f32 {
-    if p.aim_weight < 0.5 {
+///
+/// `spine`: a spine bone carries the gun's hand (`Loaded::arm_chain` not empty). A body with none
+/// (the hounds': their TRIGGER_HAND hardpoint is the head bone, and the spine under it carries the
+/// front legs too) has no residual for the feet to take up once the gun is up, so its feet keep
+/// turning to the camera heading: the game's standing body follows its view (FUN_00119fa0, for an
+/// AI at the type's turn rate outside a 10-degree dead zone; here at TURN_RATE, as the rise's turn
+/// is). Before #655 such a body stopped turning once the gun was up, about 70 degrees into the
+/// turn: e13's Fire Hounds stood off their target and never fired.
+fn stand_aim_yaw(p: &Player, camera_goal: f32, spine: bool) -> f32 {
+    if p.aim_weight < 0.5 || !spine {
         return wrap_angle(camera_goal);
     }
     let excess = p.aim_residual - p.aim_residual.clamp(-AIM_SPINE_YAW, AIM_SPINE_YAW);
@@ -8410,7 +8423,8 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
             }
         } else if p.aim {
             if !moving {
-                let goal = stand_aim_yaw(p, aim_yaw - off);
+                // (a body with no spine bone under its gun's hand turns its feet to the aim all along: #655)
+                let goal = stand_aim_yaw(p, aim_yaw - off, !l.arm_chain.is_empty());
                 turn_to(&mut p.yaw, goal, TURN_RATE);
                 Gait::Idle
             } else if let Some(side) = side_step(wrap_angle(dir_yaw - aim_yaw), sides, armed) {
@@ -8456,7 +8470,7 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
             // (the first-person view's body, #465/#468, stays turned to the aim standing as it does moving, the gun carried
             // or raised: its eyes are its head's, and a body left at the heading it stopped at has its shoulder in the picture)
             if upper_aim || fp_moves {
-                let goal = stand_aim_yaw(p, aim_yaw - off);
+                let goal = stand_aim_yaw(p, aim_yaw - off, !l.arm_chain.is_empty());
                 turn_to(&mut p.yaw, goal, TURN_RATE);
             } else if let Some(f) = settle_heading(p) {
                 turn_to(&mut p.yaw, f, TURN_RATE * 0.35);      // squadmates settle facing the leader's way

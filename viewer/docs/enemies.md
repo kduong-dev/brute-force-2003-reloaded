@@ -269,6 +269,19 @@ game's AI aims a gun that lobs (the campaign hounds: the deathmatch and squad-de
 are player types, which get no raise, and fire straight). The attack clips
 (`Sc_w1_gas_attack_1`, `_2`) aren't played.
 
+**How a hound turns to its target at a stand** (#655): its gun is in its head. The Fire Hound's
+TRIGGER_HAND hardpoint is the head bone (h_f6e2e9f1), and the lowest bone on each side, which the
+demo takes for a foot, is a front paw that hangs from the whole spine: no spine bone carries the gun
+without carrying a foot, so its `arm_chain` is empty (the four's have 4 bones each), and the load
+says so ("no spine bone carries its trigger hand"). With no spine to twist, its feet take up all
+of the turn to its aim: standing, they turn to it at TURN_RATE all along (play.rs `stand_aim_yaw`),
+as the game's standing body follows its view (FUN_00119fa0, for an AI at the type's turn rate
+outside a 10-degree dead zone: not modelled). Before #655 its feet stopped once the gun was up, about
+70 degrees into the turn, so a hound that came to a stand well off its target stood there and never
+fired: e13's two start hounds after their scripted walks
+([brain/scripted-points.md](brain/scripted-points.md), "Verified"). The four and the biped enemies,
+whose arm chains aren't empty, turn as before.
+
 ## Test hooks
 
 * `BF_TEST_NPC=<s>,<character>,<team>,<dummy|fight|frozen>[,<x>,<z>[,<y>[,<bearing>]]]`: the
@@ -361,6 +374,17 @@ L-Shot at an NPC 5 m off, at the takes' place and light.
   BF_ENEMY_LOG=1`): the dm Heavy's 40 stamina takes the first L-Shot hit's 37.4 whole (no blood,
   no decal), refills at 4 a second, and the next hits take what's left from the hit points. With
   the instant kill on, one hit of 95 (its 55 HP and 40 stamina) kills it.
+* **A hound's turn at a stand** (#655; `--test BF_TEST_GOTO=4.5,20,24.5,-5 BF_TEST_HEALTH=5000
+  "BF_TEST_NPC=0.5,fire hound@e13,enemy,fight,4.5,-5" BF_MISSILE_LOG=1 BF_COMBAT_LOG=1
+  BF_VIEW_AT=14,14,32,0,-35`, 150 frames): Tex runs from in front of the Fire Hound to 90 degrees
+  off its side (24.5, -5), and it turns after him and fires six Breath Attacks, the last three
+  hitting him at his stop (7.07, 9.00, 10.67 s). Main's build (aab4b05) fires twice (1.33 and
+  3.07 s), both missing him as he runs, and no more: its feet stopped once its gun was up, and he
+  left its sight. The Shrike Hound (`shrike hound@m09_a`) the same: six gas balls whose bursts
+  all reach him (the last three within 0.8 m), against two. With Tex standing in front of it
+  (#83's recipe, `BF_TEST_GOTO=4.5,20,4.5,19.5`), the Fire Hound's nine launches come at main's
+  times, the muzzle 0.01 m over (its feet follow the aim on, a fraction of a degree), 67 of 75
+  frames differing by a mean of 0.013.
 * **No regressions** (main's build, 0681343, against this one, frame by frame): the autopilot on
   sdm_e34 (293 of 300 frames the same: the first frames, which differ between two runs of one
   build too) and `BF_TEST_KILL=3` on the test map (118 of 120, a few pixels; the same combat log

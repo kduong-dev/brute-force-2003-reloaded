@@ -151,6 +151,14 @@ spec-655 §1-§8 has the chain with the takes' times. In short:
   still filters the target by its muzzle line, so a goal that takes over when the record pops in the same step never
   fires down a blocked line (the review's N1). The stuck handling's ATTACK_GUARD over such a record runs the check, so
   the gate raises the gun under it (`goals::stuck_guarding`).
+* **A hound's turn at a stand**: a standing brain turns its body to its aim (play.rs `stand_aim_yaw`) while the gun
+  comes up, then only by the aim's residual beyond the spine's share (`AIM_SPINE_YAW`), the feet taking up the twist.
+  A hound has no spine bone under its gun (`Loaded::arm_chain` empty: its TRIGGER_HAND hardpoint is the head bone,
+  and the spine carries the front paws, which the demo takes for its feet), so it had no residual and its turn stopped
+  about 70 degrees in: a hound standing well off its target (e13's after their scripted walks, or one whose target
+  ran round it) stayed off it and stopped firing. Its feet now turn to the aim all along, at TURN_RATE, as the game's
+  standing body follows its view (FUN_00119fa0). The four and the bipeds, whose arm chains aren't empty, turn as
+  before ([enemies.md](../enemies.md)).
 * **The stop point** (brain+0x1b4, `Router::stop`, which the pace goes by first: `routes::pace_near`): the AI update
   zeroes it every step before the goals run (FUN_0001afe0 at 0x1b2c5-0x1b2d1), and a goal that wants it sets it again
   in its own update. `run` clears it at the top of each step while a record is on the stack, so a GOAL_ATTACK chase cut
@@ -334,8 +342,8 @@ After the second review (the stop point, the gate's filter, m14_b's list, and 65
   at 16.00 and 15.93 s, 6.94 and 15.38 m from their points: both popped a step later (3.9 s after the spawn) and their
   attack goal started on Tex (a route of 3 entries; inside the stop: they stand and fire). On main both IDLEs are
   refused at 12.13 s and the two attack at once. With the squad (the first recipe) both die on their walks at 13.87 and
-  14.87 s, on main at 13.87 and 15.87. They don't turn to Tex once their walks are over, so they never fire at him (Not
-  done).
+  14.87 s, on main at 13.87 and 15.87. That build's hounds stopped their turn to Tex about 70 degrees in once their
+  walks were over, so they never fired at him: the hound's turn at a stand (below) mends it.
 * **e05**: the gun that comes up about 80 s in is the cautious idle's look-around (BF_IDLE_LOG: "t=80.00 Red Hand: the
   idle pick takes cautious-idle (the look-around) (clip 28 (5.3 s)", the cautious timer at 19.9 s), at the same frame
   with the hit at 80.07 s and without it (the two captures alike from 80 s to the end, but for the blood); no "raises
@@ -344,6 +352,33 @@ After the second review (the stop point, the gate's filter, m14_b's list, and 65
   at 85.60-89.00 s, the chase's two pursuits as above, e16's ALERT and ATTACK).
 * **Unchanged against main** (aab4b05, the four runs): 150 of 150, 180 of 180, 300 of 300 and 225 of 225 frames the
   same, the logs line for line. Unit tests: all 1213 of `cargo test --bin bf_play` pass.
+
+After the hound's turn at a stand (the recipes above; `BF_MISSILE_LOG=1` added to e13's second):
+
+* **The hound has no arm chain** (the load's chains, a log since taken out): the Fire Hound's aim chain is the 7 bones
+  from the head h_f6e2e9f1 down, its TRIGGER_HAND hardpoint is the head bone itself, and its lowest bones on each side
+  (h_057841d8 and h_0fb0fa10, the front paws) hang from the whole spine: `arm_chain` is empty. Brutus's, Flint's,
+  Hawk's and Tex's have 4 bones each (h_f3ca3e73, h_1c23050f, h_072a54b5, h_eff86f3a), the hand on h_0fb0fa10. The
+  load's "no spine bone carries its trigger hand" comes for e13's nine Fire Hounds and e34's two Shrike Hounds, for no
+  other character in the runs below.
+* **e13's two hounds by Tex** (the second recipe, `BF_VIEW_AT=37.3,31,18,180,-12`): their IDLEs pop at 16.00 and
+  16.07 s as before; from 17.00 s the watch has them facing 22 and -68 (Tex at 21 and -68 from them), alert 2
+  throughout, and they launch 14 Breath Attacks from 16.73 s, about every 1.7 s each, until the squad, back from the
+  start, kills them at 26.27 and 29.13 s; the frames have the fireballs coming in at Tex from 17 s on. The second
+  review's build: facing -63 and 29 from 16.27 s, alert 2 to 1 at 17.07 s, one launch in all (29.80 s, the squad
+  back), killed at 26.40 and 30.47 s, nothing coming at Tex in the frames. Main (aab4b05): 18 launches from 12.73 s
+  from their spawn points (their IDLEs refused), killed at 26.53 and 27.73 s.
+* **e13 with the squad** (the first recipe, 60 s): the routes the detour ends at 6.60, 8.40, 8.60, 17.20 and 23.47 s
+  as before; the fights go otherwise where a hound now turns at a stand (the brain log's deaths: h_0df080ae 13.93 s
+  against 13.80, h_16f9d114 15.33 against 14.80, h_f29d44b7 60.13 against 60.87, and h_fb9a7421 alive at 60 s, dead
+  at 40.73 before): 8 routes ended by the detour, 33 detours, 3 warps, no ATTACK_GUARD.
+* **A hound with no scripted goal** (the test map's NPC: [enemies.md](../enemies.md), "Verified"): a Fire Hound whose
+  target runs 90 degrees round it fires six times where main's fires twice and loses him; standing in front of it,
+  the same nine launches as main's.
+* **The chase, the chain, e05's hit and e16**: their logs line for line the same as the second review's build.
+* **Unchanged against main** (aab4b05, the same four runs): sdm_e34 150 of 150 frames, e34 180 of 180 (its two Shrike
+  Hounds are on the neutral team and never aim), e23's F1 staging 300 of 300, #428's Supermutant 225 of 225, the logs
+  line for line. Unit tests: all 1213 of `cargo test --bin bf_play` pass.
 
 ### Not done
 
@@ -397,15 +432,10 @@ After the second review (the stop point, the gate's filter, m14_b's list, and 65
 * **The militia** run their records too but weren't checked against the takes: marine h_fb1ecc27 walks toward its new
   home (HOME_POINT_SET 5 at the Starport) over and over from 7.4 m off, and h_0e537e71's GOAL_ATTACK (no timeout)
   routes end 3.2 and 6.4 m short of the point.
-* **A standing enemy's turn to its target**: a brain's stand turns the body to its aim only until the gun is up
-  (play.rs `stand_aim_yaw`: while `aim_weight` is under 0.5, two frames at TURN_RATE, about 69 degrees), then by the
-  aim's residual beyond the spine's share, which the hound's body never gives (its turn stops dead: likely no
-  `arm_chain` in its model, not checked). The game's standing body follows its view (FUN_00119fa0), which the demo
-  doesn't model for enemies (its row in [code-map/characters-and-motion.md](../code-map/characters-and-motion.md)). e13's
-  two hounds by Tex end their IDLE walks 153 and 166 degrees off him, turn 69 degrees and stop (the watch: facing -63
-  and 29 from 16.27 s on), Tex outside their 60-degree field of view: he stays their target, but they never fire (alert
-  2 to 1 at 17.07 s). On main their IDLEs were refused and they spawned 19 degrees off him, which the first frame
-  turns. A follow-up for the standing body's follow, not #655's.
+* **The hound's standing turn** goes at TURN_RATE (9 rad/s) with no dead zone, where FUN_00119fa0 turns an AI at its
+  type's rate (type+0x2d0) and leaves it alone within 10 degrees of its view: not measured, and no take shows a hound
+  turning at a stand. The bipeds' stands keep the demo's own turn (the feet take up the aim's residual beyond the
+  spine's share), not FUN_00119fa0's follow ([not-done.md](not-done.md)).
 * **e13's IDLE walks**: the hounds walk them at the walk's pace (pace level 2 of the 4 asked, about 2 m/s), are held at
   corners whose next leg is blocked, drift and stick short of their points, as the hound's body turn makes it circle
   ([hide.md](hide.md)); so a walk of 3 entries or more lasts 20-46 s, planned again by the detours, where
