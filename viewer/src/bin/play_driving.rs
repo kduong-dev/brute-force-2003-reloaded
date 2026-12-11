@@ -1360,6 +1360,33 @@ impl Driving {
     pub(super) fn flipping(&self, object: u32) -> bool {
         self.cars.iter().any(|c| c.object == object && c.flipping())
     }
+
+    /// A hummer the map editor put down in the air (#662, play_placed_vehicles.rs: it falls, the product owner's choice): made drivable at
+    /// once, as at a first drive (`first_drive`: its collision movable, its car where it was put, still), with nothing taken aboard, so
+    /// `drive` steps it with nobody driving and its physics takes it down to the ground, where it comes to rest (`settle`) as a hummer
+    /// left rolling does. Nothing for one without wheels (`Vehicle::rig`) or with a car already. BF_VEHICLE_LOG (`log`) logs it.
+    pub(super) fn drop_in(&mut self, v: &Vehicle, arena: &world::Arena, now: f32, log: bool) {
+        let Some(rig) = v.rig.clone() else { return };
+        if !self.cars.iter().any(|c| c.object == v.object as u32) {
+            first_drive(self, v, rig, arena, None, now, log);
+        }
+    }
+}
+
+/// The model roots a hummer can be drawn under, by its arena object: a level's (`LevelObject`, its number its place in the level's
+/// objects) or one the map editor put down (#662, play_placed_vehicles.rs: `InArena`, its number the arena's next past the level's).
+/// What `drive` and `pose_wheels` move and cut, and the wreck's (play_vehicle_wreck.rs) take away.
+pub(super) type Roots<'w, 's, D = ()> =
+    Query<'w, 's, (Entity, Option<&'static LevelObject>, Option<&'static super::editor::InArena>, D), Or<(With<LevelObject>, With<super::editor::InArena>)>>;
+
+/// Whether a root of `Roots` (its `LevelObject` and `InArena`) draws arena object `object`.
+pub(super) fn draws(level: Option<&LevelObject>, placed: Option<&super::editor::InArena>, object: u32) -> bool {
+    level.is_some_and(|l| l.0 == object) || placed.is_some_and(|p| p.object == object)
+}
+
+/// The root of `Roots` that draws arena object `object`, if one does.
+pub(super) fn root_of(roots: &Roots, object: u32) -> Option<Entity> {
+    roots.iter().find(|(_, l, p, _)| draws(*l, *p, object)).map(|(e, ..)| e)
 }
 
 /// Leaving the map (play.rs `end_play`): its hummers' bodies go with it.
@@ -1446,7 +1473,7 @@ fn controls(pad: &mut Pad, now: f32, keys: &ButtonInput<KeyCode>, pads: &Query<&
 #[allow(clippy::too_many_arguments)]
 pub(super) fn drive(mut driving: ResMut<Driving>, ctl: Res<VehicleControl>, time: Res<Time>, mut player: ResMut<Player>, mut pad: ResMut<Pad>,
          keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, blocks: Blocks, map: Res<MapLevel>,
-         roots: Query<(Entity, &LevelObject)>, mut transforms: Query<&mut Transform>, mut scenery: ResMut<super::scenery::Scenery>,
+         roots: Roots, mut transforms: Query<&mut Transform>, mut scenery: ResMut<super::scenery::Scenery>,
          mut righting: ResMut<super::vehicle_righting::Righting>, mut landing: Landing) {
     let dt = frame_dt(&time);
     if dt <= 0.0 {
@@ -1565,7 +1592,7 @@ pub(super) fn drive(mut driving: ResMut<Driving>, ctl: Res<VehicleControl>, time
         let faces = arena.faces_near_except(lo, hi, world::Body::Player, &car.skip);
         let flipping = car.flipping();
         car.advance(dt, c, &faces);
-        let root = roots.iter().find(|(_, o)| o.0 == car.object).map(|(e, _)| e);
+        let root = root_of(&roots, car.object);
         let place = car.place();
         super::moving::move_placed(&arena, car.object, place, root, &mut transforms, &mut scenery);
         car.written = place.compute_matrix();
@@ -1597,7 +1624,7 @@ pub(super) fn drive(mut driving: ResMut<Driving>, ctl: Res<VehicleControl>, time
                 return false;
             }
             let to = Transform::from_matrix(carrier * k.rel);
-            let root = roots.iter().find(|(_, o)| o.0 == k.object).map(|(e, _)| e);
+            let root = root_of(&roots, k.object);
             super::moving::move_placed(&arena, k.object, to, root, &mut transforms, &mut scenery);
             k.written = to.compute_matrix();
             true
@@ -1748,12 +1775,12 @@ fn step_log(car: &Car, c: Controls, now: f32, faces: usize) {
 /// it was. Each frame after, the nodes are put where `Car::wheel_pose` and `Car::axle_pose` have them. A root made again (the
 /// map editor's) is cut again; a hummer driven again on the same root isn't (`Driving::drawn`).
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
-pub(super) fn pose_wheels(mut commands: Commands, mut driving: ResMut<Driving>, roots: Query<(Entity, &LevelObject, &Children)>,
+pub(super) fn pose_wheels(mut commands: Commands, mut driving: ResMut<Driving>, roots: Roots<&Children>,
                parts: Query<(&Mesh3d, &Transform, Option<&MeshMaterial3d<LevelMaterial>>), Without<WheelNode>>, mut meshes: ResMut<Assets<Mesh>>,
                mut vis: Query<&mut Visibility>, mut nodes: Query<(&WheelNode, &mut Transform)>) {
     let Driving { cars, drawn, .. } = &mut *driving;
     for car in cars.iter() {
-        let Some((root, _, children)) = roots.iter().find(|(_, o, _)| o.0 == car.object) else { continue };
+        let Some((root, _, _, children)) = roots.iter().find(|(_, l, p, _)| draws(*l, *p, car.object)) else { continue };
         if drawn.contains(&(car.object, root)) {
             continue;
         }

@@ -42,8 +42,19 @@
 //!    isn't a dead character's (FUN_00157c40 leaves one out), and the ragdoll slows down in a long fall
 //!    (play_ragdoll.rs), so a body took minutes to reach it. Until then its floor past the edge is the
 //!    void's (`void_under`, play_ragdoll.rs `floor_under`), so it makes no thud in the air.
-//!  - **The hummer** can't be put on such a map: the editor places none (#662), and play_vehicles.rs's
-//!    come from a level's placements. Its own out-of-world rule is play_driving.rs's (`OUT_OF_WORLD`).
+//!  - **The hummer** the map editor puts down (#662, play_placed_vehicles.rs) falls past the edge as
+//!    the rest: its wheels and body meet the faces round it, and past the edge there's no floor's
+//!    plane among them (arena.rs `faces_near_except`). Gone over the edge (`gone_over`: its origin
+//!    past it), it takes everyone in it down with it (`down_with`): the riders in their seats, who
+//!    die there DEATH_DEPTH under the floor (play_vehicle_riders.rs `seat`), and the driver's hidden
+//!    body, put beside it in the air each frame (play_vehicles.rs `ride_along`), which play.rs's
+//!    ground loop kills there as anyone gone over the edge, ending the ride (`End::Dead`); a rider
+//!    getting out comes out beside its seat in the air (play_vehicle_riders.rs `get_out`). Before,
+//!    the driver's body stayed on the last ground the hummer was over and every rider was set down
+//!    there, alive, once the hummer left the world 500 m down (play_driving.rs `OUT_OF_WORLD`,
+//!    play_vehicles.rs `End::Gone`), which the empty hummer still does. A rider it throws out as it
+//!    rolls over (#668) lies limp with its place going down with its body while it falls past the
+//!    edge, doesn't get up, and dies DEATH_DEPTH under the floor as anyone else (`place_thrown`).
 //!  - **No systems**: what's here is called from the systems that move each thing, so the schedule is
 //!    the one it was without the module (a system added to `Update` can move unrelated ones: play.rs
 //!    `BARE_FLOOR`, testtools/captures.md).
@@ -161,6 +172,50 @@ pub(super) fn fell_to_death(a: &world::Arena, u: &mut Player, game: &Game) -> bo
     true
 }
 
+/// Puts the place of `u`, a rider thrown out of a hummer and lying limp (#668, play_vehicle_seated.rs
+/// `tumble`), where its ragdoll lies on the map `a`: over its ragdoll's `root`, on `floor`, the
+/// ragdoll's floor under it (play_ragdoll.rs `floor_at_root`), where it gets up. On a map that ends at
+/// its ground, past the edge with nothing under it (that floor is the void's, `void_under`), its place
+/// goes down with its body instead, at the root's height, its height over it none: on the void's floor
+/// 1000 m down it stood up there and died at once (#662's note on #674). DEATH_DEPTH under the floor
+/// it dies as anyone gone over the edge does (`fell_to_death`), and its ragdoll goes on as its corpse's
+/// (play_vehicle_seated.rs `corpse`) until `take_out_fallen_body` takes it. Whether it is falling
+/// there: it doesn't get up while it is.
+pub(super) fn place_thrown(a: Option<&world::Arena>, u: &mut Player, root: Vec3, floor: f32, game: &Game) -> bool {
+    let falling = floor <= VOID_FLOOR && a.is_some_and(|a| a.past_edge(root.x, root.z));
+    u.position = Vec3::new(root.x, if falling { root.y } else { floor } - GROUND, root.z);
+    u.prev_xz = root.xz();
+    if let Some(a) = a.filter(|_| falling) {
+        u.height = 0.0;
+        fell_to_death(a, u, game);
+    }
+    falling
+}
+
+/// Whether the hummer placed at `place` has gone over the edge of `a`, a map that ends at its ground
+/// (#662's check of #674's "the hummer driven off it falls, and its riders with it"): its origin is
+/// past the edge. False on any other map.
+pub(super) fn gone_over(a: &world::Arena, place: Mat4) -> bool {
+    a.past_edge(place.w_axis.x, place.w_axis.z)
+}
+
+/// Where a body that goes down with the hummer placed at `place`, gone over the edge of `a`
+/// (`gone_over`), is put: the driver's hidden body each frame the hummer moves (play_vehicles.rs
+/// `ride_along`), and a rider that gets out of it where neither door has ground
+/// (play_vehicle_riders.rs `get_out`). At `spot` (beside the hummer, in the air) where that is past
+/// the edge too, else over the hummer's origin at `spot`'s height, so its feet are past the edge
+/// whichever way the hummer went over, and it dies DEATH_DEPTH under the floor as anyone gone over
+/// the edge does (`fell_to_death`). Before, the driver's body stayed on the last ground the hummer
+/// was over, and every rider was set down there: the ride went on to OUT_OF_WORLD, 500 m down, and
+/// they all got out alive at the edge. None where the hummer hasn't gone over the edge, and on any
+/// other map: there a body with no ground beside the hummer stays where it was.
+pub(super) fn down_with(a: &world::Arena, place: Mat4, spot: Vec3) -> Option<Vec3> {
+    if !gone_over(a, place) {
+        return None;
+    }
+    Some(if a.past_edge(spot.x, spot.z) { spot } else { Vec3::new(place.w_axis.x, spot.y, place.w_axis.z) })
+}
+
 /// Puts the place of `u`, a character dead past the edge of a map that ends at its ground, where its
 /// body went down: falling there its place's height was the void floor's (VOID_FLOOR, 1000 m down),
 /// its height over that floor apart (play.rs `update_player`: an airborne character's), and a dead
@@ -223,5 +278,89 @@ pub(super) fn log(t: Option<f32>, what: &str) {
             Some(t) => println!("t {t:.2}: edge: {what}"),
             None => println!("edge: {what}"),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bf_viewer::arena::GroundGrid;
+    use bf_viewer::bf::bxml::SchemaSet;
+
+    /// A 16 m ground at the floor's height, as CREATE LEVEL makes one, on a map that ends at it
+    /// (`Arena::ending_at_ground`), not put in as the current map's: -8..8 m along x and z.
+    fn edge_map() -> world::Arena {
+        let grid = GroundGrid { origin: Vec2::splat(-8.0), spacing: 1.0, cells: 16 };
+        world::Arena::ending_at_ground(grid, &vec![GROUND; grid.side().pow(2)], GROUND)
+    }
+
+    /// #662's note on #674: a rider thrown out of a hummer lies limp with its place over its
+    /// ragdoll's root (`place_thrown`, play_vehicle_seated.rs `tumble`). Over the ground, and past the
+    /// edge on something, it lies on the floor under it and gets up there; past the edge with nothing
+    /// under it (the floor the void's) its place goes down with its body, alive, and it doesn't get
+    /// up; DEATH_DEPTH under the floor it dies as anyone gone over the edge does (`fell_to_death`: its
+    /// hit points all taken, no blood), its place where its body is (what `died_falling` reads: no
+    /// death splash). On a map with no edge nothing changes.
+    #[test]
+    fn a_rider_thrown_over_the_edge_falls_and_dies() {
+        let (a, game) = (edge_map(), Game::empty(SchemaSet::default()));
+        let mut u = Player::new(3);
+        let place = |u: &Player| u.position + Vec3::Y * GROUND;
+        // (on the ground, and past the edge on something 2 m up: on the floor under it, alive)
+        assert!(!place_thrown(Some(&a), &mut u, Vec3::new(1.0, GROUND + 0.2, 2.0), GROUND, &game));
+        assert!(!u.dead && place(&u).distance(Vec3::new(1.0, GROUND, 2.0)) < 1e-5 && u.prev_xz == Vec2::new(1.0, 2.0));
+        assert!(!place_thrown(Some(&a), &mut u, Vec3::new(12.0, 2.2, 0.0), 2.0, &game));
+        assert!(!u.dead && place(&u).distance(Vec3::new(12.0, 2.0, 0.0)) < 1e-5);
+        // (past the edge over nothing, 5 m under the floor: falling, alive, its place at its body)
+        u.height = 0.4;
+        let root = Vec3::new(12.0, GROUND - 5.0, 0.0);
+        assert!(place_thrown(Some(&a), &mut u, root, VOID_FLOOR, &game));
+        assert!(!u.dead && place(&u).distance(root) < 1e-5 && u.height == 0.0);
+        // (DEATH_DEPTH under it: dead there, its place at its body, no blood)
+        let root = Vec3::new(12.0, GROUND - DEATH_DEPTH - 0.5, 0.0);
+        assert!(place_thrown(Some(&a), &mut u, root, VOID_FLOOR, &game));
+        assert!(u.dead && u.health <= 0.0 && u.blood.is_empty() && place(&u).distance(root) < 1e-4);
+        assert!(place(&u).y < GROUND - DEATH_DEPTH && a.past_edge(u.position.x, u.position.z));
+        // (a map with no edge, or none: the floor under it as before, however deep the root)
+        let mut v = Player::new(3);
+        let flat = world::Arena::flat(GROUND);
+        for a in [Some(&flat), None] {
+            assert!(!place_thrown(a, &mut v, root, VOID_FLOOR, &game));
+            assert!(!v.dead && (place(&v).y - VOID_FLOOR).abs() < 1e-3);
+        }
+    }
+
+    /// #674's "the hummer driven off it falls, and its riders with it", with #662's hummer: over the
+    /// ground (its origin on it, a side over the edge) nothing goes down with it (`down_with` None);
+    /// gone over the edge, a body beside it is put at its spot past the edge, else over the
+    /// hummer's origin, and dies DEATH_DEPTH under the floor as anyone gone over the edge
+    /// (`fell_to_death`), not before. On a map with no edge, never.
+    #[test]
+    fn a_hummer_gone_over_the_edge_takes_its_riders_down() {
+        let (a, game) = (edge_map(), Game::empty(SchemaSet::default()));
+        let at = |x: f32, y: f32, z: f32| Mat4::from_translation(Vec3::new(x, y, z));
+        // (its origin on the ground at 7.5 m, its side 1.7 m out past the edge at 8 m)
+        assert!(!gone_over(&a, at(7.5, GROUND, 0.0)));
+        assert_eq!(down_with(&a, at(7.5, GROUND, 0.0), Vec3::new(9.2, GROUND, 0.0)), None);
+        // (gone over: a spot past the edge kept; one over the ground taken over the origin, x and z,
+        // at the spot's height)
+        let place = at(10.0, GROUND - 3.0, 0.0);
+        assert!(gone_over(&a, place));
+        assert_eq!(down_with(&a, place, Vec3::new(12.0, GROUND - 3.0, 1.0)), Some(Vec3::new(12.0, GROUND - 3.0, 1.0)));
+        assert_eq!(down_with(&a, place, Vec3::new(7.0, GROUND - 2.0, 1.0)), Some(Vec3::new(10.0, GROUND - 2.0, 0.0)));
+        // (a body there: alive above DEATH_DEPTH, dead under it, with no blood)
+        let mut u = Player::new(4);
+        let put = |u: &mut Player, feet: Vec3| {
+            u.position = feet - Vec3::Y * GROUND;
+            u.height = 0.0;
+        };
+        put(&mut u, down_with(&a, place, Vec3::new(7.0, GROUND - 3.0, 1.0)).unwrap());
+        assert!(!fell_to_death(&a, &mut u, &game) && !u.dead);
+        let deep = at(11.0, GROUND - DEATH_DEPTH - 0.5, 0.0);
+        put(&mut u, down_with(&a, deep, Vec3::new(13.0, GROUND - DEATH_DEPTH - 0.5, 0.0)).unwrap());
+        assert!(fell_to_death(&a, &mut u, &game) && u.dead && u.health <= 0.0 && u.blood.is_empty());
+        // (no edge: nothing goes down with it, however deep)
+        assert!(!gone_over(&world::Arena::flat(GROUND), deep));
+        assert_eq!(down_with(&world::Arena::flat(GROUND), deep, Vec3::ZERO), None);
     }
 }

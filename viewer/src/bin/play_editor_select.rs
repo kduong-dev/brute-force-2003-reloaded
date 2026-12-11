@@ -63,6 +63,15 @@
 //!    is alive no more while it's away (`turret_away`: its AI, lock and take-over leave it). A level's
 //!    turret is copied as the object tool's of its type (with its stand: "Human turret on its stand";
 //!    m03_b's two, of a type the tool has on no stand, can't be).
+//!  - **Hummers** (#662): one the object tool put down (play_placed_vehicles.rs) moves and turns as a
+//!    placed turret does, its collision and blocker with it (`InArena`); the drive takes it up where it
+//!    is put (play_driving.rs `drive`) and its prompt reads its place from the arena. Deleted, its usable
+//!    comes off the list (`Usables::remove_vehicle`), its records are gone and its collision out, and its
+//!    undo has the object tool make it again (a new `vehicle:<n>` name). A level's hummer moves and
+//!    deletes as before (#554) and is copied as the object tool's hummer (its "vehicles" group), not as
+//!    the scenery tool's static piece, so a paste is drivable; it's listed as "Hummer" under "level:
+//!    vehicles" with the entry's thumbnail. A hummer's duplicate goes its own length further than the
+//!    rest's (`Things::clearance`), so the two collisions aren't one inside the other.
 //!  - **Turning**: R turns it a step to the left (counter-clockwise seen from above), Shift+R to the
 //!    right, the wheel over the world a step a notch (Shift + the wheel: up and down); a step is the
 //!    angle snap's, else TURN_STEP (15 degrees), about the vertical through its origin.
@@ -146,6 +155,7 @@ use super::*;
 use super::editor::{EditorMode, InArena, Now, PlacedId, Placement, Placements, Thing};
 use super::editor_screen::{ListRow, ToolButton, ToolLists};
 use super::placed_turrets::StandUnder;
+use super::vehicles::HUMMER;
 use super::testtools::{crosshair, ground_point, Catalogue, FreeCam, Hook, Kind, Panel, Script, Tools, AIR_MIN_HEIGHT, HANG_MARK, MARK_RING,
                        MESSAGE_TIME, PICK_RANGE, TURN_STEP};
 
@@ -464,15 +474,15 @@ enum Class {
     /// one put at the ground (AIR_MIN_HEIGHT or less up, the tool's 0 m) rides it, and moved across it
     /// goes up a step as a placed thing on the ground does
     Light,
-    /// what has its collision in the arena (a level object; a placed piece of scenery, turret or
-    /// stand): it keeps its height over the floor under it, which is never its own (its faces are left
+    /// what has its collision in the arena (a level object; a placed piece of scenery, turret, stand or
+    /// hummer): it keeps its height over the floor under it, which is never its own (its faces are left
     /// out, a turret's stand's with them: `Arena::floor_below_except`, `Things::own`)
     Solid,
 }
 
 /// How placed thing `thing` keeps to the ground (`Class`): an NPC; a pickup, a gun or a grenade
 /// loose; a breakable or an effect that stays (#691) hung; a light (#189) a light; a piece of
-/// scenery, a turret or a stand solid. A copy's too (Ctrl+D seats one so).
+/// scenery, a turret, a stand or a hummer (#662) solid. A copy's too (Ctrl+D seats one so).
 fn class_of(thing: &Thing) -> Class {
     match thing {
         Thing::Npc { .. } => Class::Npc,
@@ -1105,6 +1115,19 @@ impl Things<'_, '_> {
         }
     }
 
+    /// How much further than DUPLICATE_OFFSET the duplicate of `key` goes (m): a hummer's (#662, a level's or a placed one) longest
+    /// side seen from above, its collision's box (`Vehicle::hull`: 5.85 m on the real one), so the copy is clear of it whichever way
+    /// it's turned (a metre away the two collisions were one inside the other, and the one driven climbed onto the other). Nothing
+    /// for anything else, as before. **The demo's own** (the game has no editor).
+    fn clearance(&self, key: Key) -> f32 {
+        let object = match key {
+            Key::Level(i) => Some(i),
+            Key::Placed(_) => self.root(key).and_then(|e| self.in_arena.get(e).ok()).map(|c| c.object),
+        };
+        object.and_then(|o| self.usables.as_ref()?.vehicles().find(|v| v.object as u32 == o).map(|v| (v.hull.hi - v.hull.lo).xz().max_element()))
+            .unwrap_or(0.0)
+    }
+
     /// The NPC that placed thing `id` is (its place in `Squad`).
     fn npc(&self, id: u32) -> Option<usize> {
         let Some(Thing::Npc { id: n, .. }) = self.listing(id).map(|p| &p.thing) else { return None };
@@ -1577,9 +1600,14 @@ impl Things<'_, '_> {
                 if let (Ok(t), Some(u)) = (self.turrets.get(e), self.usables.as_mut()) {
                     u.remove_turret(t.name);
                 }
-                // (the root and a turret's stands: each one's record off the scenery's list, a turret's and a
-                // stand's gone (#623), and its collision out of the arena (its undo puts new ones in, #622))
-                let gone = matches!(thing, Thing::Object { kind: Kind::Turret(_) | Kind::Stand(_) | Kind::OnStand(_), .. });
+                // (a hummer's usable, by its arena number, #662: its undo makes a new one)
+                if let (Thing::Object { kind: Kind::Vehicle(_), .. }, Ok(c), Some(u)) = (thing, self.in_arena.get(e), self.usables.as_mut()) {
+                    u.remove_vehicle(c.object as usize);
+                }
+                // (the root and a turret's stands: each one's record off the scenery's list, a turret's, a
+                // stand's and a hummer's gone (#623, #662), and its collision out of the arena (its undo puts new
+                // ones in, #622))
+                let gone = matches!(thing, Thing::Object { kind: Kind::Turret(_) | Kind::Stand(_) | Kind::OnStand(_) | Kind::Vehicle(_), .. });
                 let arena = world::arena();
                 for r in std::iter::once(e).chain(self.stands_of(e)) {
                     if let Some(b) = self.scenery.index_of(r) {
@@ -1625,7 +1653,8 @@ impl Things<'_, '_> {
 
     /// What a copy of it is (`Clip`) and where its original's lowest point is (a piece's origin): a
     /// placed thing's from its listing; a level object's pickup, gun or breakable as the object tool's
-    /// entry of its type, if it has one, from its foot (`Things::base`), and a turret the same way (#623:
+    /// entry of its type, if it has one, from its foot (`Things::base`), a hummer as the object tool's
+    /// (#662: drivable, ahead of the scenery tool's static piece of it), and a turret the same way (#623:
     /// the object tool's "Human turret on its stand" for one on a stand, `level_stand`, with the
     /// turret's team); a level object that is static scenery (#622: `testscenery::is_piece`, not a door)
     /// as the scenery tool's piece of its level and type, from its origin, turned as it is about the
@@ -1645,6 +1674,7 @@ impl Things<'_, '_> {
                     t if t == h("weapon-object") => Kind::Weapon(p.kind),
                     t if t == H_TURRET_OBJECT && self.level_stand(i).is_some() => Kind::OnStand(p.kind),
                     t if t == H_TURRET_OBJECT => Kind::Turret(p.kind),
+                    _ if p.kind == HUMMER => Kind::Vehicle(p.kind),
                     _ => Kind::Breakable(p.kind),
                 };
                 // (a turret's team, the level's: its placement's item-alignment, #475)
@@ -1673,13 +1703,17 @@ impl Things<'_, '_> {
     }
 }
 
-/// A level object's type in words: its item's or weapon's name, else its type's display name
+/// A level object's type in words: the object tool's name for a vehicle of its type ("Hummer", #662:
+/// the hummer's display name, h_f29aa5e9, has no string, and `Game::weapons` holds its entry too,
+/// named by its hash, `h_f624d98a`, as weapon.rs `parse_weapons` reads every objecttypes entry; the
+/// selection had shown that), else its item's or weapon's name, else its type's display name
 /// (`ObjectType::display`: e34's "console"), else the object tool's name for a breakable of its type
 /// ("Supply crate", play_testtools.rs `object_label`), else its type's hash (most of the scenery has
 /// no name).
 fn level_label(game: &Game, catalogue: &Catalogue, p: &Placed) -> String {
     let display = || game.object_types.get(&p.kind).map(|t| t.display).filter(|d| *d != 0).and_then(|d| game.strings.get(&d).cloned());
-    game.items.get(&p.kind).map(|i| i.label.clone()).filter(|l| !l.is_empty())
+    super::testtools::object_label(catalogue, Kind::Vehicle(p.kind))
+        .or_else(|| game.items.get(&p.kind).map(|i| i.label.clone()).filter(|l| !l.is_empty()))
         .or_else(|| game.weapons.get(&p.kind).map(|w| w.label.clone()).filter(|l| !l.is_empty()))
         .or_else(display)
         .or_else(|| super::testtools::object_label(catalogue, Kind::Breakable(p.kind)))
@@ -1687,13 +1721,15 @@ fn level_label(game: &Game, catalogue: &Catalogue, p: &Placed) -> String {
 }
 
 /// A level object's category in the panel's list, by its element and type: a breakable is one that
-/// breaks (`Game::breakable`: a debris list; most of the scenery has hit points and stays whole).
+/// breaks (`Game::breakable`: a debris list; most of the scenery has hit points and stays whole); a
+/// hummer is a vehicle (#662, the object tool's group).
 fn level_category(game: &Game, p: &Placed) -> &'static str {
     match p.tag {
         t if t == h("inventory-object") => "level: pickups",
         t if t == h("weapon-object") => "level: weapons",
         H_TURRET_OBJECT => "level: turrets",
         H_LIQUID_OBJECT => "level: liquids",
+        _ if p.kind == HUMMER => "level: vehicles",
         _ if game.breakable(p.kind).is_some() => "level: breakables",
         _ => "level: scenery and objects",
     }
@@ -1729,12 +1765,13 @@ fn placed_thumb(thing: &Thing, catalogue: &Catalogue, pieces: &super::testscener
     }
 }
 
-/// A level object's row picture: a pickup's, a gun's or a breakable's as the object tool's entry of
-/// its type has it, if one does; none for the rest (their models are the level's).
+/// A level object's row picture: a pickup's, a gun's, a breakable's or a hummer's (#662) as the object
+/// tool's entry of its type has it, if one does; none for the rest (their models are the level's).
 fn level_thumb(p: &Placed, catalogue: &Catalogue) -> super::thumbs::Thumb {
     let kind = match p.tag {
         t if t == h("inventory-object") => Kind::Pickup(p.kind),
         t if t == h("weapon-object") => Kind::Weapon(p.kind),
+        _ if p.kind == HUMMER => Kind::Vehicle(p.kind),
         _ => Kind::Breakable(p.kind),
     };
     super::testtools::placed_object_thumb(catalogue, kind)
@@ -2303,7 +2340,10 @@ fn edit(op: Op, k: Key, sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
             // (seated on the floor under it as a thing of the copy's kind is, `class_of`: a level
             // object's copy is a placed breakable or a loose object, which the original's top holds)
             let yaw = cx.view_yaw();
-            let mut at = at + axis(Vec3::new(yaw.cos(), 0.0, -yaw.sin())) * DUPLICATE_OFFSET.max(snap.grid());
+            // (a hummer's its own length further, in the grid's steps, so the two don't overlap: `Things::clearance`, #662)
+            let step = DUPLICATE_OFFSET.max(snap.grid());
+            let step = step * (1.0 + (things.clearance(k) / step).ceil());
+            let mut at = at + axis(Vec3::new(yaw.cos(), 0.0, -yaw.sin())) * step;
             let class = class_of(&clip.thing);
             if !clip.air {
                 at.y = ground_of(class, reach(class, false, true), &[], at.x, at.z, at.y);

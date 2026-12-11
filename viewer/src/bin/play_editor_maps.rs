@@ -259,11 +259,14 @@ pub(super) enum ObjectKind {
     TurretOnStand,
     Effect,
     AleEffect,
+    /// the hummer (#662, the object tool's "vehicles" group): `"object": "vehicle"`, its type's key. A word an older demo doesn't
+    /// know: it passes over the entry and keeps it (`Kept`), so the version stays 1
+    Vehicle,
 }
 
-/// Each object kind's word in the file (`effect` and `ale_effect` since #691: the version stays 1, and a
-/// demo before it skips such an entry and keeps it, `Kept`).
-const OBJECT_WORDS: [(ObjectKind, &str); 9] = [
+/// Each object kind's word in the file (`effect` and `ale_effect` since #691, `vehicle` since #662: the
+/// version stays 1, and a demo before them skips such an entry and keeps it, `Kept`).
+const OBJECT_WORDS: [(ObjectKind, &str); 10] = [
     (ObjectKind::Pickup, "pickup"),
     (ObjectKind::Weapon, "weapon"),
     (ObjectKind::Grenade, "grenade"),
@@ -273,6 +276,7 @@ const OBJECT_WORDS: [(ObjectKind, &str); 9] = [
     (ObjectKind::TurretOnStand, "turret_on_stand"),
     (ObjectKind::Effect, "effect"),
     (ObjectKind::AleEffect, "ale_effect"),
+    (ObjectKind::Vehicle, "vehicle"),
 ];
 
 impl ObjectKind {
@@ -300,6 +304,7 @@ impl ObjectKind {
             Kind::OnStand(k) => (ObjectKind::TurretOnStand, k),
             Kind::Body(k) | Kind::Effect(k) => (ObjectKind::Effect, k),
             Kind::Ale(k) => (ObjectKind::AleEffect, k),
+            Kind::Vehicle(k) => (ObjectKind::Vehicle, k),
         })
     }
 
@@ -317,6 +322,7 @@ impl ObjectKind {
             ObjectKind::TurretOnStand => Kind::OnStand(key),
             ObjectKind::Effect => super::testtools::effect_type_kind(key),
             ObjectKind::AleEffect => Kind::Ale(key),
+            ObjectKind::Vehicle => Kind::Vehicle(key),
         })
     }
 }
@@ -2290,6 +2296,27 @@ mod tests {
             let FileThing::Object { what, key, .. } = p.thing else { panic!("{p:?}") };
             assert_eq!(what.kind(key, &kits), Some(kind));
         }
+    }
+
+    /// #662: a hummer the object tool put down is written `"object": "vehicle"` with its type's key, and read back the same, in or out
+    /// of the air (it falls from there); the object tool's kind goes to the word and back. An older demo, which doesn't know the word,
+    /// passes over the entry and keeps it (`unknown_kinds_are_reported_and_skipped`), so the version stays 1.
+    #[test]
+    fn a_hummer_round_trips_as_a_vehicle() {
+        let hummer = super::super::vehicles::HUMMER;
+        let placed = |id, air| FilePlacement { id, thing: FileThing::Object { what: ObjectKind::Vehicle, key: hummer, team: None, label: "Hummer".into() },
+                                               at: Vec3::new(0.0, -1.05 + if air { 6.0 } else { 0.0 }, -8.0), yaw: 0.25, air };
+        let map = MapFile { version: VERSION, level: "flat".into(), placed: vec![placed(1, false), placed(2, true)], ..default() };
+        let text = map.to_json();
+        assert!(text.contains("\"object\": \"vehicle\"") && text.contains("\"type\": \"h_f624d98a\""), "{text}");
+        let (back, problems) = MapFile::from_json(&text).expect("read back");
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(back, map);
+        assert_eq!(back.to_json(), text);
+        assert_eq!(ObjectKind::of(Kind::Vehicle(hummer), None), Some((ObjectKind::Vehicle, hummer)));
+        assert_eq!(ObjectKind::Vehicle.kind(hummer, &super::super::grenade::GrenadeKits::default()), Some(Kind::Vehicle(hummer)));
+        assert_eq!((ObjectKind::named("vehicle"), ObjectKind::Vehicle.word()), (Some(ObjectKind::Vehicle), "vehicle"));
+        assert_eq!(VERSION, 1);
     }
 
     /// What a reader doesn't know is passed over without a problem, and kept: a member, a section (a

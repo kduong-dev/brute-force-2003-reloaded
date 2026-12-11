@@ -4304,3 +4304,92 @@ findings, below):
   these recipes put it. (3) The chase camera never shows a mate following on foot behind the hummer, so a follow behind a ride can only
   be checked in the log. (4) From the garage the route is 55 to 72 m for 27 m in a straight line: the garage's way out is round the
   back.
+
+### Vehicles: a hummer the map editor puts down (#662)
+
+The map editor's object tool has a group "vehicles" with the hummer; one put down with it is the drivable hummer a level places,
+with everything the sections above give a level's: the prompt, the ride, the exits, the sounds, the hit points and damage stages, the
+death and the wreck, the riders. The editor's side (placing, the selection, the map file) is [editor.md](../editor.md), "Vehicles";
+the tool's row is [testtools/objects.md](../testtools/objects.md). **Demo tooling**: the game has no editor, and its 25 hummers are
+all level placements (`fv_hummer`, h_f624d98a).
+
+#### What the real game does
+
+A level's placement of the hummer is a `game-object` of type h_f624d98a with a `<blocker physics-id="4" object-instance=..>` at its
+transform: the archetype's blocker surface (h_01fcdabb, 112 triangles, which FUN_0023f960 reads into the archetype record's +0x28, at
+0x23f988), a wall characters meet and shots don't (PID_BLOCKER). Every one of the levels' 2573 `<blocker object-instance>` entries
+sits at its owner's transform, so a hummer put down anywhere gets its blocker there. The rest of what makes it drivable is the
+demo's own, as for a level's (the sections above).
+
+#### What the demo does
+
+* **Made as a level's** (`play_placed_vehicles.rs` `late_vehicles`, in the frame it's put down): `Vehicle::made` measures it as
+  `Vehicle::of` measures a level's (hull, doors, wreck); its collision and blocker go into the arena under one object number past the
+  level's (`Arena::place_vehicle`), its 100 hit points and damage factors into the scenery's list (`Scenery::add_turret`, which takes
+  any shootable type), and its usable into `Usables` (`Usable::of_vehicle`). Its name is `vehicle:<n>` (`name_of`: the hash of that
+  string, n from 0 in the order made on the map), what the hooks and logs call it; play_vehicles.rs `name_of` prints it so.
+* **Drawn by the level's light** (the product owner's choice): its geosets as level materials (`level_scene::object_parts`), each lit
+  by the pair the light usage LU_GEOSET picks (`LIGHT_USAGE`, what 21 of the 25 level placements have; 3 are LU_INDOOR, sdm_e10's in
+  its garage among them); its wreck too (play_vehicle_wreck.rs). On the flat floor and a created map, which have no level lights, it's
+  dark, as the scenery tool's pieces are there.
+* **In the air it falls** (the product owner's choice): `Driving::drop_in` makes its car at once and the drive's physics brings it
+  down to rest (put 5 m up: down in 0.7 s at 12 m/s, one bounce, at rest 2 s after it was put).
+* **Its sounds**: where the map's level places no hummer, the first one put down borrows the engine, the door, the horn, the zap and
+  the fire loop from other levels' libraries as `load_map` does for a level that has one (`borrow_sounds`), on a thread, merged when
+  it ends (at once in a run made to repeat). On sdm_e34: the engine from e34's libraries (`1f936150 engine read from e34's
+  libraries`), the fire loop from e01's, the door, horn and zap its own.
+* **The modules that keep a list of the map's hummers** take it as they take a level's: the damage cues (play_vehicle_damage.rs:
+  "hummer damage: vehicle:0 (object 0), put down by the map editor, is one of the map's hummers"), the wreck
+  (play_vehicle_wreck.rs, whose wreck is built from the loaded types, the map's own else the default level's: 25 meshes, 284
+  collision triangles), the engine and door sounds (play_vehicle_sound.rs) and the horn (play_vehicle_horn.rs).
+* **Off a created map's edge** it falls and takes its riders with it ([editor.md](../editor.md), "The edge of a created map"): they
+  die 20 m under the floor as anyone gone over the edge, the driver too, whose hidden body goes down beside it
+  (play_editor_edge.rs `down_with`).
+
+#### Hooks
+
+`BF_TEST_PLACE=<s>,hummer,<x>,<z>[,<yaw>[,<height>]]` puts one down (in edit mode or in play; with a height, in the air);
+`BF_TEST_VEHICLE_ENTER=<s>,vehicle:<n>`, `BF_TEST_VEHICLE_DAMAGE=<s>,<amount>,<type>,vehicle:<n>` and `BF_TEST_VEHICLE_ROLL` name it;
+`BF_TOOLS_LOG=1` or `BF_VEHICLE_LOG=1` print each one made; `BF_SOUND_LOG=1` what's borrowed for it and from where.
+
+#### Verified
+
+(`BF_MUTE=1 BF_BACKGROUND=1`, `BF_MAPS_DIR` a scratch folder, frames looked at.)
+* **The group** (`--edit BF_EDITOR_TOOL=1,objects BF_EDITOR_SEARCH=1.5,hummer`): "4 of 273 rows match" (the three
+  `exp-hummer-*` ALE effects and "Hummer" under "vehicles", with its thumbnail).
+* **Put down and driven on the flat floor** (`--edit BF_TEST_PLACE=3.0,hummer,0,-8,0 BF_TEST_PLAY=4.0,start
+  BF_TEST_VEHICLE_ENTER=5.5,vehicle:0 BF_TEST_DRIVE=6.5,1,0 BF_TEST_VEHICLE_LEAVE=9.5 BF_VEHICLE_LOG=1 BF_TOOLS_LOG=1`, 180 frames):
+  the placed line above; the ride, the "Hummer" bar, a drive to z -38, the exit on the driver's side, "comes to rest", the prompt
+  "Hold [X] to drive the hummer." again after.
+* **On sdm_e34** (`--edit BF_MAP=sdm_e34 BF_TEST_PLACE=1.0,hummer,-35,46.9,90`, played, entered, driven, the horn, `BF_SOUND_LOG=1`,
+  165 frames): it landed on a dome's roof (41.78 m: a place's floor is found from 50 m over the controlled character down), lit by
+  the level; the sounds borrowed and played (the engine's loop, the horn's press and stop, the door, the zap, the fire loop); driven
+  off the dome it took the crash's damage stages 1 to 3 and was destroyed at 7.80 s with the player in it, who was thrown out; its
+  wreck swapped in.
+* **An air drop, its damage and its wreck** (`--edit BF_TEST_PLACE=1.0,hummer,0,-8,0,5 BF_TEST_PLAY=3.0,start
+  BF_TEST_VEHICLE_DAMAGE="4.5,3,10,vehicle:0;6.0,10,10,vehicle:0"`, 165 frames): it fell 5 m in 0.7 s and came to rest at -1.03;
+  "3.00 of type 10 to vehicle:0 (object 0) x 10 = 30.00: 100.00 -> 70.00 hit points", then "70.00 -> 0.00 hit points, destroyed",
+  its blast, "vehicle:0 is swapped for its wreck ... 284 collision triangles as arena object 1; the fire starts", the placement
+  `Gone`; frames 91 to 164 show the blast, the wreck and its smoke.
+* **Its blocker** (`--test`, Tex run at its side, `BF_MOVE_LOG=frame`): on the flat floor a placed hummer turned 85.4 degrees at
+  (20, 0) (`BF_TEST_PLACE=0.5,hummer,20,0,85.4 BF_TEST_GOTO=20,7.51,20,-8.49 BF_TEST_GO_AT=1.5`) held him 2.12 m from its middle,
+  sliding along to 2.02 m at x -1.10 from it; sdm_e10's `fv_hummer_0`, the same turn, the same run relative to it
+  (`BF_TEST_GOTO=47.6,-24,47.6,-40`), 2.11 m, sliding to 2.02 m at x -1.10: the same.
+* **The mates** (`--edit BF_TEST_FULL_SQUAD=1 BF_TEST_PLACE=1.0,hummer,0,-8,0 BF_TEST_PLAY=2.0,start BF_TEST_WARP="2.5,flint,0,30"
+  BF_TEST_VEHICLE_ENTER=3.5,vehicle:0`, 270 frames, on #678's build): Hawk and Brutus boarded at once (#561); Flint, 35 m off,
+  ran to the passenger's door round the hull and got into the back right seat after 37.6 m in 6.1 s (#678); seen seated.
+* **Off a created map's edge**: a 64 m CREATE LEVEL map with the hummer at its middle and the four in the squad
+  (`BF_TEST_MAP_FILE`, `--test BF_TEST_VEHICLE_ENTER=1.5,vehicle:0 BF_TEST_DRIVE=4.0,1,0 BF_EDGE_LOG=1`, 300 frames): Brutus, Flint
+  and Hawk boarded; driven off, the hummer nosed over in the fall and threw them out ("beside its seat in the air ... the hummer has
+  gone over the edge", limp at 27.8 to 29.7 m/s); "edge: brutus fell past the edge to [2.88, -23.12, -54.82], 20 m under the floor:
+  dead" and Flint and Hawk the same at 8.87 s, Tex at 9.07 s ("the player leaves vehicle:0 ... the body is dead"); the test map's
+  respawn on the ground 4 s on; the bodies taken out 100 m down. Before the change the same drive left Tex at the edge, alive, the
+  ride ending at 16.93 s as the hummer left the world 500 m down ("the body stays where it is parked, at [-1.72, -1.05, -31.91]").
+* **No regression on the levels' hummers**: sdm_e10's drive (`BF_TEST_GOTO=47.2,-27.8,60,-27.8 BF_TEST_GO_AT=100
+  BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_DRIVE="1.5,1,0"`, 90 frames): 0 of 90 pictures differ from the base build's (main 9a0224a);
+  #554's move (`--edit BF_MAP=sdm_e10 BF_EDITOR_EDIT="0.5,select,fv_hummer_0;1.0,moveto,57.6,-31.5" BF_TEST_PLAY=2.0,start`, 100
+  frames): 22 differ, frames 9 to 30, the selection panel alone ("Hummer" under "level: vehicles" with its thumbnail, against
+  "h_f624d98a" under "level: scenery and objects"); from play on, none.
+* **Not run**: a rider that dies in its seat 20 m down (every drive off the edge nosed the hummer over first, which throws them out;
+  the unit test `a_hummer_gone_over_the_edge_takes_its_riders_down` has the rule); a hand-over to a rider while the hummer falls; a
+  placed hummer in a liquid (#650's flooding takes any hummer in `Usables`).
