@@ -1682,7 +1682,7 @@ key, the marker and the labels are the demo's; how a run is made is the game's e
 * **How it runs**: each run is what the effect object makes as it's made: the type's ALE effects, each from its
   creation-time, by the game's count, shapes and facing, its light effect, its sounds, its push on the loose
   bodies, its damage areas and its shakes (`play_effects.rs` starts the last four, from where the placement
-  is: `EffectSpawn::holder`). **It loops on with no gap** (the product owner's choice, 2026-12-11): the run
+  is: `EffectSpawn::holder`). **Long effects loop on with no gap** (the product owner's choice, 2026-12-11): the run
   starts again as soon as every ALE effect of it has made all it will (`AleEffect::emitting_done`: each
   emitter past its life, or past the end of its rate for good, `Pair::last_emit`) and so has every effect its
   particles carry (the Molotov's fire_short flames, each riding a particle of its fire_short_master:
@@ -1692,7 +1692,11 @@ key, the marker and the labels are the demo's; how a run is made is the game's e
   delay (play_effects.rs `EffectsAtWork::holds`: the game's tick runs those on the effect's age while an ALE
   slot is filled, 0x21bc98, 0x21bca7, and its own restart comes later; starting at the emitters' end cut
   breakup_outridebase's area, from 2 s to 3 s, before it burned). The new run comes in with its light started over and its sounds, areas and shakes from
-  their start, while the last run's particles live out their lives around it, so a fire burns on. The game's
+  their start, while the last run's particles live out their lives around it, so a fire burns on. **Two runs
+  at most are out at once** (the product owner's cap, 2026-12-11): a run starts while the last one's
+  particles fade, but the one after it waits till those, its carried effects' too, are all gone
+  (`Staying::old` holds one run at most), so an effect whose smoke outlives its run builds up no thicker
+  than two runs' (with the 2 s loop alone the review counted some eight of x_spore's runs out at once). The game's
   effect object, for a type that restarts (h_0d5e990b), waits longer: its tick starts the type again only
   once its eight ALE slots are empty, each slot emptied when its effect answers "finished" with its
   particles out (FUN_0021a850 at 0x21aafd), then calls FUN_0021c500, which makes them again, starts the light
@@ -1705,12 +1709,14 @@ key, the marker and the labels are the demo's; how a run is made is the game's e
   whose particle carries its tornado for good); it runs on, as a level's placed fire does. With `BF_TOOLS_LOG`: "t 3.60:
   effects: placement 2 boss_mutant_molotov (flame 78/s 7 m) starts again, after 3.00 s (run 2):
   boss_mutant_molotov, light light_hound_fire, at user parameter 1.00", and "(no end)" after an effect that
-  lives on. The runs measured: pshield, exp-gascan, splash_med and x_spore every 2.00 s (short blasts, their
-  emitters done well before it: pshield's at 0.29 s, exp-gascan's at 0.39 s; at the first guard, 0.5 s, they
-  started again every 0.53 s and splash_med every 0.67 s), the Air Strike's blast (h_007aa97d) every 2.40 s
-  (its effects start at 2 s), the pylon flash (h_e51fcf57) every 2.53 s (its shake), exp_hbomb and the Orbital
-  Beam every 3.00 s and breakup_outridebase every 3.07 s (their areas from 2 s to 3 s), the Molotov cloud
-  every 3.00 s, fire_short every 10.07 s, the gas main every 10.27 s. The first run is at the type's user parameter, the
+  lives on. The runs measured: pshield, exp-gascan and splash_med every 2.00 s (short blasts, their emitters
+  done well before it: pshield's at 0.29 s, exp-gascan's at 0.39 s; at the first guard, 0.5 s, they started
+  again every 0.53 s and splash_med every 0.67 s), the pylon flash (h_e51fcf57) every 2.53 s (its shake),
+  exp_hbomb and the Orbital Beam every 3.00 s (their second areas, from 2 s to 3 s), fire_short every 10.07 s,
+  the gas main every 10.27 s. Where a run's particles outlive the next run's start, the two-run cap sets the
+  pace, in pairs: the Air Strike's blast (h_007aa97d, its effects from 2 s) 2.40 s and 2.73 s apart in turn,
+  breakup_outridebase 3.07 s and 3.33 s (its area from 2 s to 3 s), the Molotov cloud 3.00 s and 4.07 s,
+  x_spore 2.00 s and 14.60 s (its smoke thinning between, never gone). The first run is at the type's user parameter, the
   later ones at 1, as the game's restart sets it (play_editor_effects.rs `RESTART_USER`; its light at the
   type's on the second run too, and an ALE effect the triggers' copies hold at 0, `held_out`, at 0: the log
   gives such an effect's own after its name, "(at 0.00)"). Only three of the 44 types have 0 for their own
@@ -1719,7 +1725,8 @@ key, the marker and the labels are the demo's; how a run is made is the game's e
 * **It hurts**: the areas are any effect's ([effects.md](effects.md), "Damage areas", #373's rule): a placed
   fire or cloud hurts whoever is in it while its area burns in each run, the squad, the NPCs and the
   breakables, and keeps on doing so while it stays. Tex standing in a staying Molotov cloud took 2.59 a tick
-  (78 x 1/15 x 0.830 x his 0.6 step, 1.19 m from it) for 1 s of every 3 s run, and 20 m from a staying
+  (78 x 1/15 x 0.830 x his 0.6 step, 1.19 m from it) for 1 s of every run (the runs 3.00 s and 4.07 s apart
+  in turn, two out at once at most), and 20 m from a staying
   breakup_outridebase 7.5 HP a run, its area's whole second from 2 s to 3 s each time (the run waits for it,
   "How it runs" above). The firehound's body's area
   (5 FLAME, 1 m, no end) reaches nobody from a placement on the ground: a character's hips are 1.19 m up.
@@ -1738,7 +1745,7 @@ key, the marker and the labels are the demo's; how a run is made is the game's e
   the levels' placed effects share (ale_fx.rs `MAX_PLACED_PARTICLES`, `AleEffect::staying`), never the fight's
   (`MAX_PARTICLES`), so many fires on a map thin each other and the level's own placed effects, never gunfire
   or a hit. Each run is still made by a Once start's rules (its count, shapes and facing), only counted apart.
-  A run's particles overlap the next run's while they live.
+  A run's particles overlap the next run's while they live, two runs at most ("How it runs").
 * **Saved** with the map (#188): an `object` entry of the word `effect` (an effect type, by its hash) or
   `ale_effect` (an ALE effect, by its name's hash), its place, turn and whether it hangs ("The file", below);
   a load makes it again, from its first run. The file's version stays 1: a demo before #691 skips the entry
@@ -3756,3 +3763,18 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     * `cargo test`: 183 in the library (181 run, 2 ignored) and 1242 in the bin (1241 run, 1 ignored;
       play_effects.rs `a_holder_is_held_while_its_last_start_runs`: held by its own area, shake or waiting
       sound, not by another holder's or an unheld one). `cargo build --bins`: no errors or warnings.
+  * The product owner's two-run cap (`Staying::old`, one earlier run at most; the slot-2 build, the same
+    recipes as above):
+    * x_spore and breakup_outridebase (the overlap recipe, 330 frames, every 15th): x_spore starts again
+      2.00 s, then 14.60 s, then 2.00 s after; at 20 s its smoke is the puffs of its last two runs, about a
+      blast's, where the round above's build showed one cloud over half the view; between the pairs it thins
+      but is never gone. breakup_outridebase runs 3.07 s and 3.33 s apart in turn.
+    * The others: pshield, exp-gascan and splash_med every 2.00 s; the pylon flash every 2.53 s; exp_hbomb and
+      the Orbital Beam every 3.00 s; fire_short every 10.07 s and the gas main every 10.27 s, their glow
+      over the ground frame for frame the round above's (no dark frame); the Air Strike's blast 2.40 s and
+      2.73 s apart in turn, the Molotov cloud 3.00 s and 4.07 s.
+    * They hurt every run: Tex 20 m from breakup_outridebase 7.5 HP from each (7 of 7); in the Molotov cloud
+      38.8 HP from each run he stood in (5 of 5), 1000 -> 805.8 by 20 s.
+    * Once against main's b3da792: 0 of 105 frames differ, the 12 timed log lines main's. `cargo test`: 183
+      in the library (181 run, 2 ignored) and 1242 in the bin (1241 run, 1 ignored). `cargo build --bins`:
+      no errors or warnings.

@@ -224,7 +224,9 @@ carry (a Molotov's fire_short flames), a new run is made, its light started over
 shakes asked of `start_effects` again (2 s at least between two starts, the product owner's least gap,
 2026-12-11, so a short blast doesn't replay its sound and damage every half second: `MIN_CYCLE`). The last run's particles live
 out their lives under the new run's, its effects kept at the placement until they have (so a delete still
-takes them at once). The game's own restart waits for the slots to empty, their particles out (a slot is
+takes them at once), and the run after waits till they have: two runs out at once at most, the product
+owner's cap (2026-12-11), so an effect whose smoke outlives its run builds up no thicker than two runs'. The
+game's own restart waits for the slots to empty, their particles out (a slot is
 emptied when its effect answers "finished", FUN_0021a850 at 0x21aafd), which no placed level effect is seen
 to reach (the flagged types' emitters never end); waiting so, #691's first build left a staying fire dark
 before each start (fire_short for 2.1 s of its 13.4 s, the gas main for 0.6 s of its 11.9 s). A run that lives on (`Compiled::lives_on`: an emitter that never ends, or a particle carrying an
@@ -485,7 +487,10 @@ In the review round, with the product owner's continuous loop: fire_short starts
 gas main every 10.27 s, each flame seen in every frame across its restart (the first build, which waited for
 the particles, showed the bare ground for 2.1 s and 0.6 s); two Molotov clouds deleted just after a restart go
 in the frame of the delete with the last run's carried fire_short flames; and the Air Strike's blast deleted
-before its boom's 2 s delay plays no boom.
+before its boom's 2 s delay plays no boom. With the product owner's 2 s least gap and two-run cap the
+short blasts start again every 2.00 s, breakup_outridebase's area hurts in every run (7.5 HP to Tex at 20
+m, each run), and the Molotov cloud's runs come 3.00 s and 4.07 s apart in turn, each hurting as before
+(38.8 HP).
 
 ## Not done
 
@@ -495,7 +500,8 @@ before its boom's 2 s delay plays no boom.
   checked again against #85's takes.
 * The effect object's end with its last ALE effect (above), and an effect's own `max-life`. (The map
   editor's staying effects, #691, start their next run once their emitters have ended and their areas and
-  shakes have run their length, 2 s apart at least: the product owner's loop.) An endless effect type started once (`BF_TEST_EFFECT`, the object tool's Once) has its look end
+  shakes have run their length, 2 s apart at least and two runs out at once at most: the product owner's
+  loop.) An endless effect type started once (`BF_TEST_EFFECT`, the object tool's Once) has its look end
   after `Compiled::duration` (`AleExpire`: an endless emitter counted as 3 s, and its particles' life) but its
   areas run on: the firehound's body's 5 FLAME within 1 m for 1e8 s stays where it was started, unseen (the
   game's would stop with its last slot, which never empties: the object, and its area, would stay too, seen).

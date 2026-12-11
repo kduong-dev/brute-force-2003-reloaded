@@ -31,7 +31,11 @@
 //!    `AleEffect::root`), it starts again: a new run made, its light started over, its sounds, areas and
 //!    shakes from their start. The last run's effects stay at the root (`Staying::old`) while their
 //!    particles live out their lives, the new run coming in under them, and each goes once the last of
-//!    its particles, its carried effects' too, has. The game's effect object waits for those particles:
+//!    its particles, its carried effects' too, has. Two runs are out at once at most, the PO's cap
+//!    (2026-12-11, on #691): a run starts while the last one's particles fade, but the one after it waits
+//!    till they've all gone, so an effect whose smoke outlives its run (x_spore's) builds up no thicker
+//!    than two runs' (with the 2 s loop alone, the review counted some eight of x_spore's). The game's
+//!    effect object waits for those particles:
 //!    for a type with h_0d5e990b its tick restarts it only when all eight ALE slots are empty (0x21bc34;
 //!    a slot is emptied when its effect answers "finished", its particles out: FUN_0021a850 at
 //!    0x21aafd), then calls FUN_0021c500 (0x21bc4d -> 0x21b9bb), which makes the slots again
@@ -65,8 +69,8 @@
 //!  - **How many**: no cap of its own (the demo's): its particles, and those of the effects they carry,
 //!    come out of the budget the levels' placed effects have (ale_fx.rs MAX_PLACED_PARTICLES,
 //!    `AleEffect::staying`), never the fight's, so many fires on a map thin each other and the level's
-//!    own placed effects, never gunfire or a hit. A run's particles overlap the next runs' for as long
-//!    as they live.
+//!    own placed effects, never gunfire or a hit. A run's particles overlap the next run's for as long
+//!    as they live, two runs at most (above).
 //!  - **Saved** with the map (play_editor_maps.rs): the object words `effect` (an effect type, by its
 //!    hash) and `ale_effect` (an ALE effect, by its name's hash); the file's version stays 1, and an
 //!    older demo skips such an entry and keeps it.
@@ -101,10 +105,10 @@ const MARKER_COLOUR: Color = Color::srgb(1.0, 0.45, 0.1);
 /// tick restarts a flagged type the tick its slots are empty, 0x21bc34). A short blast's emitters end
 /// well before it (pshield's rate at 0.29 s, exp-gascan's at 0.39 s: `Pair::last_emit`), so those start
 /// again at it (at 0.5 s, the demo's first guard, they did so every 0.53 s); the rest keep their own
-/// period, as long as their emitters, or their areas and shakes (`EffectsAtWork::holds`), take (the Air
-/// Strike's blast 2.40 s, the Molotov cloud's 3.00 s, fire_short's 10.07 s, the gas main's 10.27 s,
-/// measured with BF_TOOLS_LOG). It also keeps an effect with nothing to make from starting again every
-/// frame.
+/// period, as long as their emitters, or their areas and shakes (`EffectsAtWork::holds`), take, or the run
+/// before the last, two runs out at most (the Molotov cloud's 3.00 s and 4.07 s in turn, exp_hbomb's
+/// 3.00 s, fire_short's 10.07 s, the gas main's 10.27 s, measured with BF_TOOLS_LOG). It also keeps an
+/// effect with nothing to make from starting again every frame.
 const MIN_CYCLE: f32 = 2.0;
 /// The user parameter a staying effect's later runs are at: the effect object's +0xb8, which its restart
 /// (FUN_0021c500) copies into the parameter the ALE effects are read at, +0xbc (0x21c556), after it has
@@ -152,9 +156,10 @@ pub(super) struct Staying {
     label: String,
     effects: Vec<Entity>,
     light: Option<Entity>,
-    /// the last runs' ALE effects, done emitting, kept at the root while a particle of theirs (or of an
+    /// the last run's ALE effects, done emitting, kept at the root while a particle of theirs (or of an
     /// effect they carried: `AleParticle::root`) is out, so a delete takes those particles at once; each
-    /// goes (despawned, its particles all gone) once none is
+    /// goes (despawned, its particles all gone) once none is. One run's at most: the next start waits
+    /// till it's empty (the PO's cap of two runs out at once, 2026-12-11, on #691)
     old: Vec<Entity>,
     /// the run under way lives on (`Compiled::lives_on`, one of its ALE effects): it never starts again
     lives_on: bool,
@@ -256,11 +261,11 @@ struct Maker<'w, 's> {
 /// still kept, at its root (its transform and its world one written, as ale_fx.rs `follow_camera` keeps
 /// an effect, so it emits from where the root is this frame), and taken away with every particle once
 /// its root is gone; their areas, shakes and waiting sounds put where their roots are
-/// (`EffectsAtWork::follow_holders`); the last runs' effects whose particles have all gone despawned; a
+/// (`EffectsAtWork::follow_holders`); the last run's effects whose particles have all gone despawned; a
 /// new root's first run started, and a run that has made all it will (every ALE effect done,
 /// `AleEffect::emitting_done`, and every effect its particles carry, MIN_CYCLE s at least, its areas,
-/// shakes and waiting sounds done, `EffectsAtWork::holds`, and not one that lives on) started again
-/// (`start_run`).
+/// shakes and waiting sounds done, `EffectsAtWork::holds`, the run before it gone, `Staying::old`, and
+/// not one that lives on) started again (`start_run`).
 #[allow(clippy::type_complexity)]
 fn runs(time: Res<Time>, player: Res<Player>, mut roots: Query<(Entity, &Transform, &PlacedId, &mut Staying)>,
         mut made: Query<(Entity, &Run, Option<&AleEffect>, &mut Transform, &mut GlobalTransform), Without<Staying>>,
@@ -303,8 +308,9 @@ fn runs(time: Res<Time>, player: Res<Player>, mut roots: Query<(Entity, &Transfo
         });
         let first = s.started == 0;
         if !first {
-            // (and not while an area or a shake of its last start runs, or a sound of it waits: `holds`)
-            if s.lives_on || s.effects.is_empty() || s.age < MIN_CYCLE || work.holds(root)
+            // (and not while an area or a shake of its last start runs, or a sound of it waits: `holds`; nor
+            // while the run before the last has a particle out: two runs out at once at most, the PO's cap)
+            if s.lives_on || s.effects.is_empty() || s.age < MIN_CYCLE || !s.old.is_empty() || work.holds(root)
                 || !s.effects.iter().all(|&e| made.get(e).map_or(true, |m| m.2.is_none_or(AleEffect::emitting_done))) {
                 continue;
             }

@@ -88,7 +88,8 @@
   * **Once or Stays** (#691): how the tool puts the three effect groups' entries, its choice from then on.
     **Once**, at first on each map, is as each group's bullet says. **Stays** puts the picked effect down as
     a placement that runs where it's put and starts again as its emitters end (the last run's particles
-    living out their lives under the new one: the PO's continuous loop), in edit mode and in play: the map
+    living out their lives under the new one: the PO's continuous loop, two runs out at once at most), in
+    edit mode and in play: the map
     editor's selection picks it by its orange marker, moves, turns, copies, deletes and undoes it, and a map
     file saves it ([../editor.md](../editor.md), "Effects that stay"). J while an effect row is picked (the
     NPC tool's J isn't read then), the panel's fifth button ("Once (J)" / "Stays (J)", lit for Stays) or, in
