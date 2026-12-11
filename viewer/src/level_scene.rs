@@ -862,6 +862,42 @@ pub fn lamp_move(buffer: &mut ShaderStorageBuffer, lamp: usize, at: Vec3) {
     }
 }
 
+/// `pair` as `light_buffer` lays out its outdoor pair (its second pair, bytes 64-128): each light
+/// the way toward it (w 1) and its colour as `spawn_lighting` gives bevy's (sRGB 0-1, x its
+/// strength), in linear terms, at most two, an empty slot zeroed. With a level's own pair
+/// (`Level::pair`, toward = -`dir`, `LevelLight::lit_color`) the bytes `light_buffer` wrote.
+fn outdoor_pair_bytes(pair: &[(Vec3, [f32; 3])]) -> Vec<u8> {
+    let linear = |c: f32| Color::srgb(c, c, c).to_linear().red;
+    let mut bytes = Vec::with_capacity(LIGHTS_HEADER / 2);
+    let floats = |b: &mut Vec<u8>, v: [f32; 4]| v.iter().for_each(|f| b.extend(f.to_le_bytes()));
+    for k in 0..2 {
+        floats(&mut bytes, pair.get(k).map_or([0.0; 4], |(to, _)| [to.x, to.y, to.z, 1.0]));
+    }
+    for k in 0..2 {
+        floats(&mut bytes, pair.get(k).map_or([0.0; 4], |(_, c)| { let [r, g, b] = c.map(linear); [r, g, b, 0.0] }));
+    }
+    bytes
+}
+
+/// A light buffer's pairs (`light_buffer`'s first 128 bytes: the indoor pair, then the outdoor
+/// one): None for a buffer too short to have them. Two buffers made from one level's lights have
+/// the same; bf_play's map lighting finds the buffers it puts its pair in so (#704).
+pub fn pairs_of(buffer: &ShaderStorageBuffer) -> Option<&[u8]> {
+    buffer.data.as_ref().and_then(|d| d.get(..LIGHTS_HEADER))
+}
+
+/// Puts `pair` in `buffer` as its outdoor pair (`outdoor_pair_bytes`). What bf_play's map lighting
+/// does as it changes bevy's directional lights (#704), so the indoor materials still find them
+/// (lamps.wgsl `outdoor_light`) and swap them for the indoor pair; and, with the level's own pair,
+/// how it puts the bytes back as `light_buffer` made them. The materials' bind groups hold the
+/// buffer as it was prepared, so they're touched after (`touch_materials`).
+pub fn outdoor_pair_into(buffer: &mut ShaderStorageBuffer, pair: &[(Vec3, [f32; 3])]) {
+    let bytes = outdoor_pair_bytes(pair);
+    if let Some(d) = buffer.data.as_mut().and_then(|d| d.get_mut(LIGHTS_HEADER / 2..LIGHTS_HEADER)) {
+        d.copy_from_slice(&bytes);
+    }
+}
+
 /// Marks every level material changed, so their bind groups are made again from the light
 /// buffer as it stands (a changed `ShaderStorageBuffer` is sent to the GPU on its own, but the
 /// bind groups made before keep the old buffer: with a lamp put out in the buffer alone, the
@@ -1456,11 +1492,11 @@ const SKY_SORT: f32 = -2.0e6;
 /// outdoor pair lights characters (LU_OUTDOOR) and the scenery placed outdoors; the scenery
 /// placed indoors takes the indoor pair in its own shader (`Lamps::indoor`). The game's lights
 /// cast no shadow; here the brightest of the pair (by its colour's luma) casts the characters'
-/// (`luma`). A level with no directional light at all gets a made-up sun; one with no outdoor
-/// pair (mp2: both its lights are indoor) none.
+/// (`shadow_light`). A level with no directional light at all gets a made-up sun; one with no
+/// outdoor pair (mp2: both its lights are indoor) none.
 pub fn spawn_lighting(commands: &mut Commands, level: &Level) {
     let pair = level.pair(false);
-    let shadow = pair.iter().enumerate().max_by(|a, b| luma(a.1.lit_color()).total_cmp(&luma(b.1.lit_color()))).map(|(i, _)| i);
+    let shadow = shadow_light(&pair);
     for (i, l) in pair.iter().enumerate() {
         let [r, g, b] = l.lit_color();
         let at = Transform::default().looking_to(l.dir.normalize_or(Vec3::NEG_Y), Vec3::Y);
@@ -1479,10 +1515,17 @@ pub fn spawn_lighting(commands: &mut Commands, level: &Level) {
     // (the point lights are the level materials' own: see `LevelMaterial`)
 }
 
-/// Which light casts the characters' shadows (`spawn_lighting`): the brightest of the outdoor
-/// pair, by this luma of its colour (Rec. 601, as the game's glare measures a picture's,
-/// FUN_000e5f60). The game's own lights cast none (FUN_000dcc10 hands the shaders a direction and
-/// a colour, nothing else): the demo keeps one for the characters, a choice.
+/// Which light of a level's outdoor pair (`Level::pair`) casts the characters' shadows, by its
+/// index (`spawn_lighting`; bf_play's map lighting gives it back with the level's own lighting,
+/// #704): the brightest, by `luma` of its colour (the last of equals). The game's own lights cast
+/// none (FUN_000dcc10 hands the shaders a direction and a colour, nothing else): the demo keeps
+/// one for the characters, a choice.
+pub fn shadow_light(pair: &[&LevelLight]) -> Option<usize> {
+    pair.iter().enumerate().max_by(|a, b| luma(a.1.lit_color()).total_cmp(&luma(b.1.lit_color()))).map(|(i, _)| i)
+}
+
+/// A colour's luma (Rec. 601, as the game's glare measures a picture's, FUN_000e5f60): how
+/// `shadow_light` weighs the pair's lights.
 fn luma(c: [f32; 3]) -> f32 {
     0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2]
 }
@@ -2481,6 +2524,31 @@ mod tests {
         let mut buffer = ShaderStorageBuffer::new(&bytes, RenderAssetUsages::default());
         lamp_move(&mut buffer, 3, Vec3::ONE);
         assert_eq!(buffer.data.as_deref(), Some(&bytes[..]));
+    }
+
+    /// #704: an outdoor pair put in a light buffer takes its bytes 64-128 and only those: each light
+    /// the way toward it with w 1, then each colour in linear terms (w 0), a missing second light
+    /// zeroed; the indoor pair and the lamps stay as they were, and `pairs_of` reads both pairs.
+    #[test]
+    fn an_outdoor_pair_takes_only_its_bytes() {
+        let mut bytes = vec![0u8; LIGHTS_HEADER + 2 * LAMP_SIZE];
+        for (i, b) in bytes.iter_mut().enumerate() {
+            *b = (i % 250) as u8 + 1;
+        }
+        let mut buffer = ShaderStorageBuffer::new(&bytes, RenderAssetUsages::default());
+        let pair = [(Vec3::new(0.0, 0.6, 0.8), [1.0, 0.5, 0.0])];
+        outdoor_pair_into(&mut buffer, &pair);
+        let data = buffer.data.clone().expect("data");
+        assert_eq!(data[..LIGHTS_HEADER / 2], bytes[..LIGHTS_HEADER / 2]);
+        assert_eq!(data[LIGHTS_HEADER..], bytes[LIGHTS_HEADER..]);
+        let float = |k: usize| f32::from_le_bytes(data[LIGHTS_HEADER / 2 + 4 * k..LIGHTS_HEADER / 2 + 4 * k + 4].try_into().expect("4 bytes"));
+        assert_eq!([float(0), float(1), float(2), float(3)], [0.0, 0.6, 0.8, 1.0]);
+        assert_eq!([float(4), float(5), float(6), float(7)], [0.0; 4]);
+        assert_eq!(float(8), 1.0);
+        assert!((float(9) - Color::srgb(0.5, 0.5, 0.5).to_linear().red).abs() < 1e-7 && float(10) == 0.0 && float(11) == 0.0);
+        assert_eq!([float(12), float(13), float(14), float(15)], [0.0; 4]);
+        assert_eq!(pairs_of(&buffer).map(|p| p[LIGHTS_HEADER / 2..].to_vec()), Some(outdoor_pair_bytes(&pair)));
+        assert_eq!(pairs_of(&buffer).map(|p| p[..LIGHTS_HEADER / 2].to_vec()), Some(bytes[..LIGHTS_HEADER / 2].to_vec()));
     }
 
     /// #272: a lamp's share of its colour is 1 - (d / range)^2 (pixel shader 0x37's first

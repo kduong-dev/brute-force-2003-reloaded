@@ -540,6 +540,55 @@ impl LevelLight {
     }
 }
 
+/// A light-object's colour (h_f08eb2f3; white without one) and its pairs (h_e02aba1c the indoor,
+/// h_1f416687 the outdoor), as `Level::load` reads every light-object's.
+fn light_record(e: &Element) -> ([f32; 3], bool, bool) {
+    let c = floats(e.child(H_LIGHT_COLOR));
+    let color = if c.len() >= 3 { [c[0], c[1], c[2]] } else { [1.0; 3] };
+    let flag = |k: u32| e.attr(k).and_then(|v| v.as_i64()).is_some_and(|v| v != 0);
+    (color, flag(H_LIGHT_INDOOR), flag(H_LIGHT_OUTDOOR))
+}
+
+/// A directional light-object of type `kind` named `name` (its `light_record`), where `placed` puts
+/// it: the way it shines and how strongly from its transform's third column (`LevelLight::dir`,
+/// `strength`); `specular`, its type's enable-specular.
+fn directional(kind: u32, name: u32, (color, indoor, outdoor): ([f32; 3], bool, bool), placed: Mat4, specular: bool) -> LevelLight {
+    LevelLight {
+        kind, name, color, indoor, outdoor, specular,
+        dir: -placed.z_axis.truncate().normalize_or_zero(),
+        strength: placed.z_axis.truncate().length(),
+    }
+}
+
+/// A level file's directional lights, in the file's order, read as `Level::load` reads them, by
+/// `types` (a light type's `light-type` and enable-specular: `Game::light_types`,
+/// `Game::light_specular`), and its object ambient (`object_ambient_in`), without the rest of the
+/// level: bf_play's map lighting copies a level's outdoor pair and ambient so (#704, its "as level"
+/// presets). Only the lights placed by their own transform: every one of the game's 161
+/// directional placements is (their `<parent>` is of type 0, decompiled/xml levels-*.xml); one hung
+/// on a `<parent>` link is passed over here.
+pub fn lighting_of(root: &Element, types: impl Fn(u32) -> Option<(i64, bool)>) -> (Vec<LevelLight>, [f32; 3]) {
+    let all = root.walk();
+    let lights = all.iter().filter(|e| e.name == h("light-object")).filter_map(|e| {
+        let kind = hash(e, H_TYPE);
+        let (light_type, specular) = types(kind)?;
+        let hung = e.child(H_PARENT).and_then(|p| p.attr(h("Type")).and_then(|v| v.as_i64())).is_some_and(|t| t == PARENT_OBJECT || t == PARENT_HARDPOINT);
+        if light_type != LT_DIRECTIONAL || hung {
+            return None;
+        }
+        let placed = transform(&floats(e.child(h("transform"))))?;
+        Some(directional(kind, hash(e, h("name")), light_record(e), placed, specular))
+    }).collect();
+    (lights, object_ambient_in(&all))
+}
+
+/// A level's object ambient (`<object-ambient>`, the first of the file's walk; a grey of 0.15 without
+/// one): `Level::ambient`.
+fn object_ambient_in(all: &[&Element]) -> [f32; 3] {
+    let a = floats(all.iter().find(|e| e.name == h("object-ambient")).copied());
+    if a.len() >= 3 { [a[0], a[1], a[2]] } else { [0.15; 3] }
+}
+
 /// A point light: a light-object whose type's `light-type` is LT_POINT (h_ea460e64, h_e81ba579,
 /// h_087ae059, h_09020c30, h_f1557cc8, h_ff66877a: 1290 + 959 placements). Its place, colour
 /// (0-1), the distance it reaches (`range`, m) and its `falloff` (an enum: 3 or 4 on every one;
@@ -1114,8 +1163,7 @@ impl Level {
         let (sky, sky_at, background, sky_spin) = Self::sky_of(game, &all);
         // fog and ambient
         let fog = all.iter().find(|e| e.name == H_FOG).and_then(|f| fog_element(f));
-        let a = floats(all.iter().find(|e| e.name == h("object-ambient")).copied());
-        let ambient = if a.len() >= 3 { [a[0], a[1], a[2]] } else { [0.15; 3] };
+        let ambient = object_ambient_in(&all);
         let cameras = all.iter().filter(|e| e.name == h("camera-object"))
             .filter_map(|c| transform(&floats(c.child(h("transform"))))).collect();
         // the cameras by name with their FOV, and the path-objects with their keys (#222)
@@ -1158,10 +1206,8 @@ impl Level {
                 other_lights.push(other(LINK_GONE));
                 continue;
             }
-            let c = floats(e.child(H_LIGHT_COLOR));
-            let color = if c.len() >= 3 { [c[0], c[1], c[2]] } else { [1.0; 3] };
-            let flag = |k: u32| e.attr(k).and_then(|v| v.as_i64()).is_some_and(|v| v != 0);
-            let (indoor, outdoor) = (flag(H_LIGHT_INDOOR), flag(H_LIGHT_OUTDOOR));
+            let record = light_record(e);
+            let (color, indoor, outdoor) = record;
             // where it sits: on a `<parent Type="1">` its parent's transform times the link's
             // offset (the `<parent>`'s own `<transform>`), else its own (PARENT_OBJECT)
             let parent = e.child(H_PARENT).filter(|p| p.attr(h("Type")).and_then(|v| v.as_i64()) == Some(PARENT_OBJECT))
@@ -1180,12 +1226,7 @@ impl Level {
                 },
             };
             match game.light_types.get(&kind).copied() {
-                Some(LT_DIRECTIONAL) => lights.push(LevelLight {
-                    kind, name, color, indoor, outdoor,
-                    specular: game.light_specular.contains(&kind),
-                    dir: -placed.z_axis.truncate().normalize_or_zero(),
-                    strength: placed.z_axis.truncate().length(),
-                }),
+                Some(LT_DIRECTIONAL) => lights.push(directional(kind, name, record, placed, game.light_specular.contains(&kind))),
                 Some(LT_POINT) => {
                     let num = |n: &str| e.attr(h(n)).and_then(|v| v.as_f32().or(v.as_i64().map(|i| i as f32)));
                     // the placed object it hangs on, by either kind of link: the light-object's

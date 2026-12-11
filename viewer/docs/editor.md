@@ -1608,7 +1608,9 @@ are the demo's.
 play I is the objectives screen's and the Squad Command menu's) places point lights that light what's round them
 as a level's lamps light their level. Demo tooling (the game has no editor): the keys, the steps, the palette's
 names, the pictures and the markers are the demo's; how a light lights is the level lamps' rule
-([levels/point-lights.md](levels/point-lights.md)).
+([levels/point-lights.md](levels/point-lights.md)). Its lights add to the map's sun, fill and ambient, which the
+map lighting (#704, "Map lighting" below) can take down to a night or a tunnel's dark, so a lantern lights
+only what's round it.
 
 * **Its list**: the levels' lamp colours (`PALETTE`, 25 rows under "the levels' lamp colours"): the colours of the
   levels' own point lamps that light something (the 1,844 point light-objects the levels place by themselves
@@ -1943,12 +1945,132 @@ levels' own. It's in the Sky tool, not a tool of its own: the toolbar has no roo
   their `enable`, true on every level but splash_screen. No height fog or fog volumes, no fog a trigger
   changes (#523).
 
+## Map lighting (#704)
+
+`src/bin/play_editor_lighting.rs`. A map's sun, fill and ambient, set per map and saved with it, so a made map
+can be night, or dark where the light tool's lanterns don't reach, as The Anvil's tunnels are (m14_a). Part 1
+of 2: #705 gives a piece its own indoor light (a Shade brush), and the map file's `lighting` keeps a member
+for it. Demo tooling (the game has no editor): the page, the presets' names, the steps and the palette are the
+demo's; what the lights are and how they light is the game's ([levels/](levels/README.md), the light objects;
+level_scene.rs `spawn_lighting`).
+
+* **What it sets**: the map's outdoor pair and its ambient. The game lights a surface texture x (ambient +
+  slot 0's colour x N.L + slot 1's colour x N.L) in gamma terms (vertex program 0x19, `0x3cf840`), its two
+  slots filled from the pair by FUN_000dcc10 (`Level::slots`): slot 0 the light whose type has
+  enable-specular, a level's key (the **sun** here), slot 1 the other, its **fill**. Each is a colour (a hue,
+  its brightest channel 1), a **brightness** (0 to 1: a level light's colour x its strength,
+  `LevelLight::lit_color`, comes to its brightest channel; a level's a hair over 1 is taken as 1, `BRIGHTNESS`:
+  mp7's key is white at a strength of 1.0000082, m09_a's and m09_x's at 1.0000007) and the way toward it; the
+  **ambient** is a colour and a brightness (the object ambient, `Level::ambient`; the static meshes' c14,
+  `0xda19b`).
+* **Where**: a page of the sky tool (Y), not a tool of its own: the toolbar has no room for a twelfth entry
+  at 640 px (play_editor_screen.rs `MIN_ENTRY_PAD`). The sky menu's second button, `Map lighting: sun, fill,
+  ambient` (after #699's `Fog...`), opens it (`BF_EDITOR_OPTION=<s>,1` with the sky menu open); its title is
+  `MAP LIGHTING   (Y: the sky / Esc: close)`, the toolbar keeps the sky's entry lit (`shown_as`), Y or `Back
+  to the sky` goes back to the sky menu's list of skies (not the fog view, which play_editor_fog.rs turns off
+  once another page is open) and Esc closes it. Edit mode's, as the tools' pages are (F5 closes it); its hook
+  sets the lighting in play too. The page's row and button clicks are taken every frame and done while it's
+  open, as the light tool's are: a click from the frame the page closed isn't kept for its next opening.
+* **Its rows**: `This map's own (<zone>)` (the level's pair and ambient as it loaded; the test map's key, fill
+  and ambient, play.rs `test_floor`), `Night`, `Day (the test map's)` (the test map's own lighting, on any
+  map), then every level of the level list under its group, as the sky menu lists them ("sdm_e34  SDM
+  Level 5 Battle of Bulgar"). A level's row copies its outdoor pair's two slots and its object ambient, read
+  from its level file (`read_level`): its archive is unpacked as far as `levels-<zone>.xmb`, which comes
+  before the models (`objects-<zone>.ipn` and `.ivd`) in every level's archive, within its first 1.9 MB; and
+  as far as `objecttypes-<zone>.xmb`, after the models (1.1 to 10.3 MB in), only when one of its light
+  objects, a point light's too, has a type the running game doesn't know (`Game::light_types`: common's and
+  the map's level's, or on the test map every TEST_LEVELS archive's), so one its own archive defines: a type
+  not known might be a directional one. On a thread, in the frame it's asked in a capture; once, kept for the
+  run (a level's data doesn't change), and one read at a time: a second click on the level being read waits
+  for that read ("as m14_a (still reading its level file...)"), and a value changed while it's read is lost
+  when the level's lighting comes in (a row picked meanwhile lets the read go, and so does the next map).
+  `as sdm_e34`. A slot the level has no light in is black (mp3 has no fill, mp2 no outdoor pair at all). The
+  pick is the row the lighting came from.
+* **Night** (`night`, the demo's preset from the levels' own lights): the sun is e34's moon (h_011d2ada, the
+  second light of its outdoor pair: 0.20 0.27 0.49, from 44 degrees up; e34's slot 0 is its dusk-red "key") at
+  half its brightness (`NIGHT_SHARE` 0.5: see "Verified"), the fill m14_a's tunnel fill (h_03a7075e, the fill
+  of its indoor pair: 0.05 0.07 0.11, from below), the ambient e34's object ambient (0.05 0.05 0.05).
+* **Its buttons**: `Sun -` / `Sun +` and `Fill -` / `Fill +` (0.05 a step), `Ambient -` / `Ambient +` (0.02),
+  `Sun turn -` / `Sun turn +` (30 degrees round), `Sun lower` / `Sun higher` (10 degrees, -85 to 85), `Sun
+  colour` (the next of `SUN_COLOURS`: the levels' outdoor keys' colours, white (m09_a, mp7, the tutorial),
+  cool white (sdm_e34), warm white (e13), pale yellow (m08_a), amber (m04_a), orange (sdm_m07), dusk red
+  (e34's key), olive (m01_a), lilac (m14_a), violet (m14_c's slot 1: its slot 0, h_eec4a26b, is a dim blue),
+  sky blue (m02_a), moon blue (e34's moon)) and `Back to the sky`. A step goes to a multiple of itself (`step`,
+  `turn`, as the light tool's do), so a level's own value isn't come back to: from 141 degrees `Sun turn +`
+  gives 180 and `Sun turn -` then 150; a brightness of 0.87 goes to 0.90, then 0.85. A change made to the
+  map's own lighting starts from it; a row picked and then changed keeps its row's name, marked edited. Its
+  note: `Now: Night; the lamps add on top` (`Now: Night, edited; ...` once a value is changed; the map file
+  keeps that, `edited`), then the sun (`Sun moon blue x0.24, from 186 deg, 44 deg up`: its colour's name or
+  hex, its brightness, where it is round the map, from +z toward +x, and how high) and the fill and ambient
+  (`Fill #80adff x0.11, ambient #ffeddb x0.05`).
+* **What it lights** (`map_lighting`, its own schedule `LightingUpdate` after #691's staying effects', which
+  come after the lights'): bevy's directional lights, their colour and way (never their illuminance, by which
+  the Vengar view puts the level's out: play_vengar.rs `vision_lights`; a light that view puts back as it was is
+  set again), which of them casts the characters' shadow, and the ambient light. On the test map those are
+  `test_floor`'s key and fill (`FloorLight`); on a level, `spawn_lighting`'s two lights of its outdoor pair by
+  their slot, and a light of the demo's for a slot it has none in (`MadeLight`). So the characters, the placed
+  scenery and objects (#662's hummer too, drawn on a level by the level's light buffer), the test map's floor,
+  the editor's ground and its paint take it, and the light tool's lamps add on top.
+  - **The characters' shadow** (`shadow_slot`): the game's lights cast none, and the demo gives one light of
+    the pair the characters' shadow (level_scene.rs `shadow_light`: the brighter by its colour's luma). With a
+    lighting of the map's own the sun casts it, whichever the level gave it to: m14_c and mp6 give it to their
+    fill (slot 1, the brighter there; mp6's from 70 degrees below), which Night or Day would have left casting
+    it. The map's own again gives it back to the level's choice (the test map's, its key). `BF_TOOLS_LOG`:
+    "map lighting: the characters' shadow now cast by the sun (slot 0)".
+  - **The Vengar view**: while it's on (play_vengar.rs `VengarView::on`: the level's lights out, its terrain
+    drawn by copies of the layers), the lights' shadows are left as it has them (off), no light is made for an
+    empty slot, and the light buffers and the terrain below wait for it to go off. The terrain's layers are
+    taken as they're drawn, so taken during the view they would be its copies, and the ground would keep its
+    own light once the view went off (#704's review).
+
+  On a level also:
+  - the light buffers made from its lights (their pairs `light_buffer`'s: the level's own, the scenery tool's
+    pieces', looked for again as level materials come) take the new pair as their outdoor pair
+    (level_scene.rs `outdoor_pair_into`), so lamps.wgsl's `indoor_swap` still finds bevy's lights and lights
+    the surfaces the level lights from inside by its own indoor pair. A light at 0 is kept at 1/10000 a
+    channel (`DARKEST`): `indoor_swap` lights the indoor pair only while an outdoor light it matches is lit;
+  - the terrain, which the demo draws by its baked light alone (`spawn_level`: that light holds the level's own
+    pair), is scaled by how much the light on a level surface facing up changes (`terrain_factor`: ambient +
+    each light's colour x the up of its way, the new over the level's own, a channel each, at most 2; the
+    game's terrain takes its own ambient, slot 1 and, through its bump map, slot 0: `0x3d8bf8`), and a layer
+    with a bump map takes the sun as its light (`TerrainBump`). A demo's approximation: the game lights each
+    terrain vertex by its own normal.
+  
+  The map's own lighting picked again puts every one back as it was (the same lights, buffers and materials
+  as the level made them).
+* **What it leaves**: the indoor pair (the surfaces a level lights from inside keep their own: #705's), the
+  lava's key colour (BF_LavaMaterial's v0, taken as the level loads), the sky (the sky menu's: a map keeps
+  the sky it has under Night, and e01's there is a night one with its moon) and the fog (#699: the test map's
+  pale blue haze keeps its horizon light at Night). A level with no directional light at all, none of the
+  level list's, keeps the made-up sun `spawn_lighting` gives it.
+* **Saved** with the map (#188's file): a member of its own, `lighting` ("The file", below), where the map has a
+  lighting of its own, or members of it this demo doesn't read (#705's: they're the file's, kept whatever row
+  is picked after, the map's own too, `FileLighting`, `MapLight::file`); a map at its own with nothing kept
+  writes none. A file without one, an older demo's, lights the map as its own (the same frames as before #704).
+  One the page couldn't have set (a brightness past 1, a colour past 1, a member missing) is left out with a
+  line ("the lighting: its sun's brightness 1.5 isn't from 0 to 1 (left out)"), the map lit as its own, and
+  kept as #699's fog is: written back while the map has no lighting of its own. A brightness past 1 by no more
+  than 1/10000 (`READ_SLACK`: an earlier build of #704 wrote mp7's 1.0000082) is read as 1.
+* **Each map starts at its own lighting**, as it starts: play_editor.rs `start_map` (`OnEnter(Playing)`, after
+  testtools.rs `reset` has counted the map in `Session::maps`) calls play_editor_lighting.rs `start_map`, which
+  lets go of what the last map set and kept (its file's members too), its light buffers and terrain, and a
+  level's lighting still being read for it. That's before a map file's load can set the file's lighting later
+  in the frame (play_editor_maps.rs `load_start`, in `MapsUpdate`; the lighting's `LightingUpdate` comes after).
+  IMPORT LEVEL's map has its level's lighting, CREATE LEVEL's the test map's, and a level switch (the level
+  tool's, BF_TEST_LEVEL) or a restart starts the map at its own too. It's started as the map starts, not by its
+  count alone: a new session (the main menu's EDITOR, play_editor.rs `open_from_menu`) counts its maps from 1
+  again, and before #704's third review its first map kept the last session's lighting (EDITOR, Night, the
+  main menu, EDITOR: the new map opened at Night and Ctrl+S wrote `"lighting": {"from": "night"}` into it).
+* **Not done**: the fill's colour and way, and the ambient's colour, are set by the rows alone; the terrain
+  isn't lit by the light tool's lamps (#181); a level's surfaces lit from inside keep the level's indoor pair
+  (#705).
+
 ## Saving and loading a map (#188)
 
 `src/bin/play_editor_maps.rs`. The demo's own map file: what the editor made on a level or on the flat test
 map, saved as JSON in a folder of the player's and loaded back as it was. Not a game format: the game has no
 editor and no map files (its levels are its archives), so no default.xbe function is behind it. The shared
-machinery for the later tickets: what they add to a map (#189's lights, the first, #532's scripts, #652's
+machinery for the later tickets: what they add to a map (#189's lights, the first, #704's lighting, #532's scripts, #652's
 tunnels) is a section of its own in the file ("The file", below), and #309's editor menu loads from the same
 folder.
 
@@ -2123,6 +2245,13 @@ loaded and saved again is the same file to the byte, but for its name.
   "sky": "sdm_e13",
   "music": "sdm_e13",
   "fog": { "on": true, "colour": [0.003921569, 0.015686275, 0.09411765], "start": 100, "end": 700 },
+  "lighting": {
+    "from": "night",
+    "sun": { "colour": [0.41935533, 0.5483873, 1], "brightness": 0.2431375,
+             "toward": [-0.07384054, 0.69779164, -0.7124846] },
+    "fill": { "colour": [0.5, 0.6785728, 1], "brightness": 0.109804, "toward": [0.61856425, -0.52181417, -0.5874422] },
+    "ambient": { "colour": [1, 0.92856365, 0.8571455], "brightness": 0.054902 }
+  },
   "squad": {
     "types": ["h_f1da9590", "h_023e2095", "h_1639d89c", "h_fc310d72"],
     "guns": [null, null, null, null]
@@ -2158,6 +2287,7 @@ loaded and saved again is the same file to the byte, but for its name.
 | `camera` | the edit camera: `at`, `yaw`, `pitch` (rad). None: the editor's own place for it |
 | `sky`, `music` | the picks, as `BF_TEST_SKY` and `BF_TEST_MUSIC` name them. None: the map's own |
 | `fog` | the fog set on the map (#699, "The fog" above): `on` (none: true), `colour` (red, green, blue, 0 to 1 each, sRGB), `start` and `end` (m from the camera, 0 to 2000, the start nearer). Written after `music`, only when a fog is set. None (an older file's too): the map's own, a level's or the test map's grey-blue from 25 to 90 m. One the fog view couldn't have made is a problem, left out and kept |
+| `lighting` | the map's lighting (#704, "Map lighting" above), written after `fog` where the map has one of its own or members of it this demo doesn't read: `from` (the row it came from, `own`, `night`, `day` or `level:<zone>`, kept when its values are changed after; none: `own`), `sun` and `fill` (`colour`: the hue, red, green, blue, 0 to 1 each; `brightness`, 0 to 1; `toward`: the way toward the light, x, y, z, not all 0, used normalised), `ambient` (`colour`, `brightness`) and `edited` (`true` where a value was changed after the row was picked; none: false). `own` with no `sun`, `fill` or `ambient` is the map's own lighting, written so when the file has members of it this demo doesn't know and nothing else. A brightness past 1 by no more than 1/10000 (an earlier build's mp7 key, 1.0000082) is read as 1. One the page couldn't have set (a value out of its range, a member missing) is a problem, left out (the map lit as its own) and kept: written back while the map has no lighting of its own. A member it doesn't know (#705's) is kept whatever row is picked after and written back after its own. None: the map's own lighting (every file before #704) |
 | `squad` | `types`: the four slots' character types (null: empty), `guns`: the guns given them (null: the type's own), in the roster's order (Brutus, Flint, Hawk, Tex's places) |
 | `placed` | the placed things: `id` (the thing's number, from 1), `kind`, what it is (below), then `at` (an object's lowest point, a piece's origin, an NPC's feet), `yaw` and `air` (put in the air: it falls, or hangs where it was put) |
 | `lights` | the lights (#189, "Lights" above): `id` (numbered as the placed things are: a number is one thing's or one light's; a light whose number another entry has is numbered after the file's highest), `colour` (red, green, blue, 0 to 1 each), `intensity` (0.1 to 2; none: 1), `range` (m, 2 to 80), then `at` (its middle), `yaw` and `air` (none: true). One the light tool couldn't have made is skipped and kept, as are those past the first 128 |
@@ -2175,7 +2305,7 @@ A placed thing is one of:
 
 A reader passes over members and sections it doesn't know, so a later ticket's section (`scripts`, `tunnels`
 ...; #189's `lights` the first) is a new member at the top that an older demo leaves alone and writes back after
-its own ("Kept", above): `lights` came in at version 1, and so did #699's `fog`. A missing optional member is its default (`fight` true, `follow` and `frozen` false, no
+its own ("Kept", above): `lights` came in at version 1, and so did #699's `fog` and #704's `lighting`. A missing optional member is its default (`fight` true, `follow` and `frozen` false, no
 team, no placement, no gun). The reader and writer are the crate's own, src/json.rs (no JSON library: a float
 written and read back is the same f32 to the bit, a number keeps its text, an object its members' order).
 
@@ -2214,6 +2344,7 @@ map began.
 | `BF_GROUND_LOG=1` | the ground's work: each frame of a stroke, the brush and the vertices it moved ("Raise at [0.00, -1.05, 0.00]: 9025 vertices from (81, 81) to (175, 175)") and what the arena and the drawing took ("arena 0.15 ms, 16 pieces drawn again, 0.38 ms in all"), a ground made anew ("64 pieces, 89.6 ms"), and each thing `reseat` kept on it ("placed thing 1 kept on the ground: +0.266 m") or couldn't; the paint's frames (#195: "paint layer 2 at [0.00, -1.05, 0.00]: 36481 vertices from (33, 33) to (223, 223)") and what its drawing made and took ("paint changed: 216 pieces drawn again (288 drawn), 3.20 ms", "paint made anew: ..."); the pools' arena and drawing (#186: "pools: 8 (in the arena): arena 2.51 ms, 7 surfaces, 2.54 ms in all", "pools: 8 (drawn): ...") |
 | `BF_EDGE_LOG=1` | the edge of a created map's work (#674, "The edge of a created map" above): a place past it brought onto the ground ("edge: (0.00, -20.00) is past the edge: brought onto the ground at [0.00, -1.05, -7.00]"), one the AI steers put back on it ("t 0.53: edge: hawk stood past the edge at (20.00, -0.00), -1.05 m, with nothing under it: put on the ground at [7.00, -1.05, -0.00]"), a death under it ("t 3.73: edge: tex fell past the edge to [-0.55, -22.21, -16.76], 20 m under the floor: dead"), a body taken out ("t 8.00: edge: tex's body fell past the edge to [-1.03, -101.60, -24.79], 100 m under the floor: taken out"; its clock the latest of the squad's, a dead one's own stopping at its death), a grenade ("t 12.53: edge: Frag fell out of the world at [-0.31, -503.08, -286.99]: taken out") and a loose pickup or gun ("t 13.80: edge: loose body 447v1 fell out of the world at [-0.23, -500.71, -17.11]: taken out") |
 | `BF_EDITOR_LIGHT=<s>,<word>[,<values>][;...]` | the light tool's edits (#189, "Lights" above), each as its row, its button or a click does it: `row,<n>` (its list's n-th row from 0, as the browser shows it unsearched: the palette's 25, then the level's lamps), `colour,<r>,<g>,<b>` (the next light's, 0 to 1 each), `intensity,<x>` (0.1 to 2), `range,<m>` (2 to 80), `height,<m>` (over the ground, 0 to 20), `place[,<x>,<z>[,<height>]]` (a light placed: at the pointer as a click, or over the floor under x, z, the tool's height or that many m up) and `lamps,<x>,<z>,<radius>` (a light placed where each of the level's lit lamps within `radius` m of x, z across is, with its colour and range at intensity 1: with `BF_NO_LAMPS=1`, which puts the level's own out, a placed light against a level light of the same values). In edit mode and in play, the tool open or not |
+| `BF_EDITOR_LIGHTING=<s>,<word>[,<values>][;...]` | the map's lighting (#704, "Map lighting" above), each as its row or its button does it: `open` (its page, the sky tool's: edit mode's; in play a line says so), `row,<n>` (its list's n-th row from 0: 0 the map's own, 1 Night, 2 Day, then the levels), `own`, `night`, `day`, `level,<zone or title>` (a level's lighting, as its row: `level,sdm_e34`, `level,bulgar`), `sun,<b>`, `fill,<b>`, `ambient,<b>` (a brightness, 0 to 1), `colour,<r>,<g>,<b>` (the sun's colour, as a hue: its brightness stays), `turn,<deg>` (where the sun is round the map, from +z toward +x) and `height,<deg>` (how high, -85 to 85). In edit mode and in play, the page open or not; `BF_TOOLS_LOG` prints each edit and what it lit ("t 0.20: map lighting: edit Night", "map lighting: now Night: 2 light buffers, 4 terrain layers", "now this map's own, edited: ...", "map lighting: the characters' shadow now cast by the sun (slot 0)") |
 | `BF_EDITOR_FOG=<s>,<word>[,<values>][;...]` | the map's fog (#699, "The fog" above), each as the fog view's row or button does it: `on`, `off`, `toggle`; `own` (the map's own again); `as,<level>` (that level's whole fog from its data: its zone, or a word of its title); `colour,<r>,<g>,<b>` (0 to 1 each, or 0 to 255 when one is over 1, as a level's `<color>`); `palette,<n\|name>` (a colour preset: its place from 0, the quick picks first (0 Grey, 1 Dark), then 2 Grey-blue, then the nine of the levels' groups; or its name, any case, else the first with the word in its name: `palette,grey` is Grey, `palette,dark` Dark); `sky` (the colour of the chosen sky's level's fog); `red\|green\|blue,<+\|->`; `start\|end,<m\|+\|->` (a value is taken as it is, 0 to 2000 m, the other moved to the next step past it if it must be; `+` and `-` the buttons' steps); `view[,off]` (edit mode: the Sky tool opened on the fog view, or turned back to the skies). In edit mode and in play, the view open or not |
 | `BF_EDITOR_SAVE=<s>[,<name>][;...]` | the map saved to a map file (#188, "Saving and loading a map" above): under that name (as the level tool's Save as button does with the name typed), else as Ctrl+S does, under the map's own (the one it was loaded under or last saved as), else `<level> <n>`; over a file that isn't the map's own (another map's, one of the same name too, or a file that isn't a map file) only once its question is answered yes: `BF_TEST_KEYS=<s>,y` (or `n`) answers it as the keyboard does, and with the level tool open `BF_EDITOR_OPTION=<s>,0` (or `1`) as its buttons do. In edit mode and in play (the camera is saved in edit mode only). A run that leaves the player's folders alone (every hooked run) saves only into `BF_MAPS_DIR`; without it: "Map not saved: no maps folder ..." |
 | `BF_EDITOR_LOAD=<s>,<name or path>[;...]` | a map file loaded (#188), as a saved map's row and the Load button do: a saved map by its name (as it is, else any case), else a file at that path, else `<name>.json` in the folder; its level switched to, then what it holds made. In edit mode and in play |
@@ -2222,11 +2353,11 @@ map began.
 | `BF_THUMB_DIR=<folder>` (`none`) | the thumbnails' disk cache in that folder (its `v1-<stamp>` folder made in it), in any run; `none`: no disk cache. Unset, a test run (`BF_SETTINGS` set counts) has none and any other run the user's (`%LOCALAPPDATA%\BruteForceReloaded\thumbs`) |
 | `BF_THUMB_LOG=1` | the thumbnails' work: the cache's folder, each model built (how long from the request, how much of it the main thread's, prepared and imported, and a worker's, how many meshes and points), each picture rendered (in how many frames), read back (how many frames after, and whether blank) or loaded from the cache (or its mark of nothing to draw), each scenery archive read, held and let go, the icons drawn, and any frame whose thumbnail work took over 4 ms (how long, how many jobs it started, how long the whole frame took, and the run's worst frame with how many were over 4 ms and over 8) |
 | `BF_THUMB_FAIL=<archive>[,<archive>...]` | those scenery archives' reads fail (any case), to try a piece whose archive can't be read: its rows show the cross, and a `BF_EDITOR_THUMBS` dump still ends |
-| `BF_TOOLS_LOG=1` | each switch (who leaves and comes, where, the edit camera) with every placement and where it is now, each placement as it's added and as it changes; each turret made from a placement (#538: its type, team, hit points, object and breakable numbers, collision and wreck, "Turrets" above; `BF_TURRET_LOG` too); each hummer made from one (#662: its name, type, place, hit points, object and breakable numbers, collision and blocker, the light usage it's drawn by, "Vehicles" above; `BF_VEHICLE_LOG` too); each `BF_EDITOR_*` step and what it did ("t 2.53: editor screen: row 5 of 140 shown: Confed Marine (m01_a)", "button 0 (Team: enemy (J)) pressed", "pickups folded", "a click on the gallery's pictures: nothing there"); the selection's edits and what each did with the history's depth ("t 2.07: selection: Moved Radiation barrel: 11.00, -1.05, 18.00 turned 0 deg (undo 5 / redo 0)"), the steps it takes from the tools ("selection: step 2: placing 2 (object Supply crate ...)") and its rows' count by category each time what's on the map changes ("selection: 226 rows: level: breakables 38, level: scenery and objects 188"); the ground tool's edits and messages (#194: "t 2.13: ground: Sculpted: 23 frames, the ground there now +0.00 to +12.27 m (undo 2 / redo 0)"; #195: "ground: Paint: e34 h_1b752b97 (layer 3, a repeat every 15.4 m)", "ground: Painted: 75 frames, 1 texture on the ground (undo 2 / redo 0)"), the ground textures' list as it comes in (#195: each texture, "ground texture 126: e34:3 material h_100ab313 texture h_1b752b97 (layer 3), a repeat every 15.38 m, u [0.0650, 0.0021, 0.1595] v [0.0032, 0.0667, -0.0714], its plane misses by 0.984"), each archive read for them ("ground textures: e34 read in 0.07 s (8.4 MB of textures)") and each texture's look made; the pools' (#186): the liquids' list as it comes in, each with its type and what of its effects and sounds the test map has ("liquid 4: sdm_e13 h_17f999f3 lava (2 placed; also ["e13"]): material h_e46b0c7e texture h_18d2f627, model height 5.47, damage [50.0, 50.0, 30.0], effects [...] (4 of 4 in the test map's), sounds [...] (4 of 4 playable)"), each liquid's look made ("liquids: sdm_e13 h_17f999f3's look made in 2.4 ms: 1 pass, lava's class"), each pool's edit ("ground: Pool 1 poured: lava of sdm_e13, 6.0 x 6.0 m, surface +0.00, 1.50 m deep, its basin dug (undo 2 / redo 0)"); the light tool's edits and messages and each light made (#189: "t 0.27: lights: edit Row(8)", "lights: Orange: Next light: #d86d2d, 15 m, 2.50 m up", "lights: light 1 #d86d2d, 15 m made at [9.00, 1.45, 12.00] (hangs)"; a light refused past the cap is a line without it); the effects that stay (#691): the object tool's switch ("t 0.40: object tool: effects stay"), each one placed ("t 0.60: effects: placed 2 boss_mutant_molotov (flame 78/s 7 m) (Effect(438658370)) at [-4.00, -1.05, -12.00] turned 0 deg: it stays") and each run started ("t 3.60: effects: placement 2 boss_mutant_molotov (flame 78/s 7 m) starts again, after 3.00 s (run 2): boss_mutant_molotov, light light_hound_fire"; "(no end)" after an effect that lives on); the fog's edits and messages, each change of the camera's fog and of the band over the horizon (#699: "t 0.00: fog: edit Level("m14_c")", "t 0.00: fog: Fog as m14_c: #010418, 100 to 700 m", "t 0.00: fog: the camera's fog is now #010418, 100 to 700 m", "t 0.00: fog: the band over the horizon shows: #010418, to 10 degrees up, 735 m out", "t 6.13: fog: the band over the horizon is #627588 now", "t 9.13: fog: the band over the horizon is hidden"; a fog turned off: "the camera's fog is now off (a fog that never reaches)"). Without it the lists' arrivals are still a line each (the fog view's: "test tools: fogs of 53 levels, 53 with a fog, listed in 1.2 s"): "test tools: ground textures of 50 levels, 139 textures, listed in 0.9 s", "test tools: liquids of 36 levels, 83 liquid types, 15 to pour, listed in 0.7 s"; a map file's load as it goes (#188: "t 0.00: map file: "flat test": its ground, camera, fog, sky, music and squad", "t 0.00: map file: "flat test": 8 placed things asked for, 0 level objects"; what it made and its problems are printed without it) |
+| `BF_TOOLS_LOG=1` | each switch (who leaves and comes, where, the edit camera) with every placement and where it is now, each placement as it's added and as it changes; each turret made from a placement (#538: its type, team, hit points, object and breakable numbers, collision and wreck, "Turrets" above; `BF_TURRET_LOG` too); each hummer made from one (#662: its name, type, place, hit points, object and breakable numbers, collision and blocker, the light usage it's drawn by, "Vehicles" above; `BF_VEHICLE_LOG` too); each `BF_EDITOR_*` step and what it did ("t 2.53: editor screen: row 5 of 140 shown: Confed Marine (m01_a)", "button 0 (Team: enemy (J)) pressed", "pickups folded", "a click on the gallery's pictures: nothing there"); the selection's edits and what each did with the history's depth ("t 2.07: selection: Moved Radiation barrel: 11.00, -1.05, 18.00 turned 0 deg (undo 5 / redo 0)"), the steps it takes from the tools ("selection: step 2: placing 2 (object Supply crate ...)") and its rows' count by category each time what's on the map changes ("selection: 226 rows: level: breakables 38, level: scenery and objects 188"); the ground tool's edits and messages (#194: "t 2.13: ground: Sculpted: 23 frames, the ground there now +0.00 to +12.27 m (undo 2 / redo 0)"; #195: "ground: Paint: e34 h_1b752b97 (layer 3, a repeat every 15.4 m)", "ground: Painted: 75 frames, 1 texture on the ground (undo 2 / redo 0)"), the ground textures' list as it comes in (#195: each texture, "ground texture 126: e34:3 material h_100ab313 texture h_1b752b97 (layer 3), a repeat every 15.38 m, u [0.0650, 0.0021, 0.1595] v [0.0032, 0.0667, -0.0714], its plane misses by 0.984"), each archive read for them ("ground textures: e34 read in 0.07 s (8.4 MB of textures)") and each texture's look made; the pools' (#186): the liquids' list as it comes in, each with its type and what of its effects and sounds the test map has ("liquid 4: sdm_e13 h_17f999f3 lava (2 placed; also ["e13"]): material h_e46b0c7e texture h_18d2f627, model height 5.47, damage [50.0, 50.0, 30.0], effects [...] (4 of 4 in the test map's), sounds [...] (4 of 4 playable)"), each liquid's look made ("liquids: sdm_e13 h_17f999f3's look made in 2.4 ms: 1 pass, lava's class"), each pool's edit ("ground: Pool 1 poured: lava of sdm_e13, 6.0 x 6.0 m, surface +0.00, 1.50 m deep, its basin dug (undo 2 / redo 0)"); the light tool's edits and messages and each light made (#189: "t 0.27: lights: edit Row(8)", "lights: Orange: Next light: #d86d2d, 15 m, 2.50 m up", "lights: light 1 #d86d2d, 15 m made at [9.00, 1.45, 12.00] (hangs)"; a light refused past the cap is a line without it); the effects that stay (#691): the object tool's switch ("t 0.40: object tool: effects stay"), each one placed ("t 0.60: effects: placed 2 boss_mutant_molotov (flame 78/s 7 m) (Effect(438658370)) at [-4.00, -1.05, -12.00] turned 0 deg: it stays") and each run started ("t 3.60: effects: placement 2 boss_mutant_molotov (flame 78/s 7 m) starts again, after 3.00 s (run 2): boss_mutant_molotov, light light_hound_fire"; "(no end)" after an effect that lives on); the fog's edits and messages, each change of the camera's fog and of the band over the horizon (#699: "t 0.00: fog: edit Level("m14_c")", "t 0.00: fog: Fog as m14_c: #010418, 100 to 700 m", "t 0.00: fog: the camera's fog is now #010418, 100 to 700 m", "t 0.00: fog: the band over the horizon shows: #010418, to 10 degrees up, 735 m out", "t 6.13: fog: the band over the horizon is #627588 now", "t 9.13: fog: the band over the horizon is hidden"; a fog turned off: "the camera's fog is now off (a fog that never reaches)"). Without it the lists' arrivals are still a line each (the fog view's: "test tools: fogs of 53 levels, 53 with a fog, listed in 1.2 s"): "test tools: ground textures of 50 levels, 139 textures, listed in 0.9 s", "test tools: liquids of 36 levels, 83 liquid types, 15 to pour, listed in 0.7 s"; a map file's load as it goes (#188: "t 0.00: map file: "flat test": its ground, camera, fog, lighting, sky, music and squad", "t 0.00: map file: "flat test": 8 placed things asked for, 0 level objects"; what it made and its problems are printed without it) |
 
 The `BF_EDITOR_*` hooks are edit mode's: in play each is ignored with a line, but `BF_EDITOR_INVINCIBLE`,
-`BF_EDITOR_FREEZE` (#192), `BF_EDITOR_SAVE` and `BF_EDITOR_LOAD` (#188), `BF_EDITOR_LIGHT` (#189) and
-`BF_EDITOR_FOG` (#699; but its `view`), which work in play too. So a recipe that plays (`BF_TEST_PLAY`) times its edits before the play: an edit due
+`BF_EDITOR_FREEZE` (#192), `BF_EDITOR_SAVE` and `BF_EDITOR_LOAD` (#188), `BF_EDITOR_LIGHT` (#189),
+`BF_EDITOR_FOG` (#699; but its `view`) and `BF_EDITOR_LIGHTING` (#704; but its `open`), which work in play too. So a recipe that plays (`BF_TEST_PLAY`) times its edits before the play: an edit due
 after it is ignored ("test tools: EditorEdit("delete", []) ignored: the selection is edit mode's"; a recheck of
 #624's sconce run that played at 1.5 s never deleted it). `BF_TEST_KEYS`
 ([testtools/test-hooks.md](testtools/test-hooks.md)) presses the keys the screen reads after the
@@ -4099,3 +4230,165 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     play_placed_vehicles.rs's three, play_editor_edge.rs `a_rider_thrown_over_the_edge_falls_and_dies` and
     `a_hummer_gone_over_the_edge_takes_its_riders_down`, arena.rs `a_placed_vehicle_has_its_blocker`). `cargo build --bins`:
     no errors or warnings.
+
+* **Map lighting** (#704, "Map lighting" above), captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1 BF_TOOLS_LOG=1`, the
+  maps folder a scratch one, the slot-5 build), frames looked at. No footage: the game has no editor, so the
+  checks are the levels' own lighting and m14_a's tunnel.
+  * **The page** (`--edit BF_MAP=m14_a BF_EDITOR_TOOL=0.5,sky BF_EDITOR_OPTION="1.0,1;2.5,1;3.0,11"
+    BF_EDITOR_ROW=2.0,1`, 60 frames; run as `1.0,0` in round 1, before #699's `Fog...` took the sky menu's first
+    button): the sky menu's last button `Map lighting: sun, fill, ambient` opens the
+    page, titled `MAP LIGHTING   (Y: the sky / Esc: close)` with the toolbar's Sky entry lit; 56 rows (`This
+    map's own (m14_a)`, `Night`, `Day (the test map's)`, the 53 levels under the level list's groups), its own
+    row picked and its note `Now: this map's own; the lamps add on top`, `Sun lilac x0.87, from 23 deg, 33 deg
+    up`, `Fill #ff33ec x0.47, ambient #b158ff x0.20` (m14_a's outdoor pair and object ambient), the 12 buttons
+    and the hint "a row: that lighting   buttons: sun, fill, ambient"; Night's row darkens the scene ("now
+    Night: 2 light buffers, 2 terrain layers"), Sun + makes the moon x0.30 and Back to the sky shows the sky
+    menu again, the map still at Night. On the test map (`--edit BF_EDITOR_LIGHTING=0.5,open
+    BF_TEST_KEYS="1.0,y;1.5,y;2.0,y;2.5,esc"`): Y goes from the page to the sky menu, Y again closes it, Y opens
+    it, Esc closes it; and Esc on the page closes it (`BF_TEST_KEYS=1.0,esc`: the editor's help in its place).
+  * **Night with the light tool's lanterns, against m14_a's tunnel**: the test map (`--test
+    BF_TEST_GOTO=0,-6,0,-5.5 BF_EDITOR_LIGHTING=0.1,night BF_EDITOR_LIGHT="0.1,row,9;0.1,range,6;0.1,place,-5,3;
+    0.1,place,5,3;0.1,place,0,12"`, 40 frames) goes dark blue, three Fire orange pools on the floor, Tex and the
+    rack dark: the floor outside the pools at luma 7.7 to 9.1 of 255 (frame 39), 37 in a pool. m14_a's tunnel
+    (`BF_MAP=m14_a BF_TEST_GOTO=-190,-88,-190,-88,14`, main's build, frame 39) has its walls at 1.2 to 3.7: Night
+    is a night whose ground can be seen (`NIGHT_SHARE`, the demo's choice), and the page's values go darker. At
+    `night;0.1,sun,0.1;0.1,fill,0.05;0.1,ambient,0.02` with e01's night sky (`BF_TEST_SKY=0.1,e01`, 45 frames)
+    the floor outside the pools is 2.2 to 2.6 (m14_a's tunnel's) and 25 to 32 in them: a lantern lights its pool
+    and nothing past it. The test map's pale blue fog keeps its horizon light (#699's).
+  * **A level at Night** (`--test BF_MAP=sdm_e34 BF_EDITOR_LIGHTING=0.1,night`, 45 frames): "now Night: 2 light
+    buffers, 4 terrain layers"; the hills, the grass, the squad and the drums dark, the sky its own (a day
+    sky). Edit mode to play (`--edit BF_MAP=sdm_e34 BF_EDITOR_LIGHTING=0.5,night BF_TEST_PLAY=1.5`): the play
+    from there is at Night. A scenery piece placed at the crosshair (`BF_TEST_SCENERY_PLACE=0.5,sdm_e34:4`, an
+    e34 bunker's roof built at 2.4 s) with Night set before it ("Night put in 1 more light buffers") and after
+    it (`2.2,night`: "now Night: 3 light buffers") is the same picture from frame 35 (only the message and a
+    few pixels on the roof's edge differ); the roof's underside, lit by Night's fill from below, goes from luma
+    51 to 35 and bluer, the rock round it from 61 to 3. On the test map in edit mode (`--edit
+    BF_TEST_FREECAM=0.1,0,6,14,0,-25 BF_EDITOR_GROUND=0.2,new,32 BF_TEST_PLACE="0.5,supply crate,-3,4,0"
+    BF_TEST_NPC="0.5,brutus,enemy,dummy,0,6"`) the editor's ground, the crate, the NPC and the pillars go dark
+    with the floor.
+  * **The map's own again** (`--test BF_MAP=sdm_e34 BF_EDITOR_LIGHTING="0.1,night;1.0,own"`): from frame 15 on
+    the same picture as the run without the hook (`tools/capture_diff.py frames`: only the message line
+    differs): its lights, ambient, light buffers and terrain put back as the level made them. mp2, which has
+    no outdoor pair (`--test BF_MAP=mp2`): Night makes its two lights ("now Night: 2 light buffers, 0 terrain
+    layers"), Tex dark blue in its lamp-lit tube, the walls lit from inside as before; its own again is the
+    run without the hook from frame 15 on, the two lights gone.
+  * **As a level**: the test map as sdm_e34 (`BF_EDITOR_LIGHTING=0.1,level,sdm_e34`: "as sdm_e34 (reading its
+    level file...)", read in the same frame in a capture, a bright day with sdm_e34's cool white sun); sdm_e34
+    as m14_a (`0.1,level,m14_a`: m14_a's lilac sun, its magenta fill from below and its violet ambient over
+    sdm_e34's hills). sdm_e34 as itself (`--test BF_MAP=sdm_e34 BF_EDITOR_LIGHTING=0.1,level,sdm_e34`, its
+    level file read again by level.rs `lighting_of`) is the run without the hook but the message line and 2 to
+    6 pixels a frame off by 1 of 255 (its colours split into a hue and a brightness and multiplied back).
+  * **Saved and loaded**: the test map at Night (`0.1,night;0.2,sun,0.3;0.2,turn,200`, the three lanterns,
+    `BF_EDITOR_SAVE=0.6,night704`) writes `"lighting": { "from": "night", "sun": { "colour": [0.41935533,
+    0.5483873, 1], "brightness": 0.3, "toward": [-0.24498929, 0.6977917, -0.6731025] }, ... }` after `level`;
+    loaded in a fresh session (`BF_TEST_MAP_FILE`: "now Night" at t 0.00) it draws the same picture as the map
+    it was saved from from frame 3 on (only the message line differs). sdm_e34 as m14_a saved and loaded the
+    same (`"from": "level:m14_a"`, the same picture but the message line).
+  * **An older file**: a map saved by main's build (b3da792: the three lanterns, `BF_EDITOR_SAVE=0.5,old704`, no
+    `lighting`) loaded by main's build and by this one (`BF_TEST_MAP_FILE`, 45 frames): 0 frames differ. Saved
+    again by this one (`BF_EDITOR_SAVE=1,old704b`) it's the same file but its name: no `lighting` written.
+  * **Nothing else changed** (`tools/capture_diff.py frames` against main's b3da792, the same hooks): the test
+    map (`--test BF_TEST_GOTO=0,-6,0,-5.5`, 40 frames), sdm_e34 in play (`BF_MAP=sdm_e34`, 45) and in a test
+    session (`--test BF_MAP=sdm_e34`, 45), m14_a and m01_a in play (45 each), mp2 in a test session (45), the
+    editor with the light tool open (`--edit BF_EDITOR_TOOL=0.5,lights`, 40): 0 frames differ in each.
+  * `cargo test`: 181 pass in the library (2 ignored), among them `an_outdoor_pair_takes_only_its_bytes`
+    (level_scene.rs: only the outdoor pair's 64 bytes change, laid out as `light_buffer`'s), and 1243 in the
+    bin (1 ignored), among them play_editor_lighting.rs's six (a lighting round trips through the map file to
+    the bit with a member it doesn't know kept, bad ones refused; the presets; the steps; the terrain's factor;
+    the hooks' words; the note and the buttons fit the panel) and play_editor_maps.rs's round trip with a
+    `lighting`. `cargo build --bins`: no errors or warnings.
+  * **Round 2** (the review's: a level's light a hair over 1 refused when loaded, the shadow under Night or Day,
+    a click from the frame the page closed, the ground after the Vengar view, #705's members, a level read
+    twice; the slot-5 build merged with main's 9299f40, #699's fog, then f04b2e4, #662's hummer, against main's
+    builds of them and round 1's; frames looked at):
+    * **mp7's sun** (`--edit BF_MAP=mp7 BF_EDITOR_LIGHTING=0.5,open BF_EDITOR_OPTION=1.0,5
+      BF_EDITOR_SAVE=1.5,mp7amb`: Ambient + on its own lighting, saved, then `BF_TEST_MAP_FILE`): round 1's
+      build wrote the sun's `"brightness": 1.0000082` and refused it when loaded ("the lighting: its sun's
+      brightness 1.0000082 isn't from 0 to 1 (left out)"); this one writes 1 and `"edited": true` and loads it
+      ("now this map's own, edited"), and reads round 1's file with the sun at 1 (the two loads differ in the
+      message's box alone). `level,mp7` on mp7 saved (`"from": "level:mp7"`, the sun at 1, the ambient
+      0.019608) and loaded: "now as mp7".
+    * **The shadow** (`--test BF_MAP=m14_c BF_EDITOR_LIGHTING="0.1,day;1.0,own"`, and mp6 with `night`): "the
+      characters' shadow now cast by the sun (slot 0)", then "... by the fill (slot 1)" at its own. At Day on
+      m14_c, against round 1's build, only Tex and the tube's floor to his right differ: his shadow on the floor,
+      from the sun now. Back at its own, each is the run without the hook from frame 15 on but the message. On
+      mp6 only Tex's own shading changes: its terrain is drawn by its baked light and takes no shadow.
+    * **A click from the frame the page closed** (`--edit BF_EDITOR_LIGHTING="0.5,open;2.0,open"
+      BF_EDITOR_ROW=1.0,1 BF_TEST_KEYS=1.0,esc`: Night's row clicked in the frame Esc closes the page): round 1's
+      build put the map at Night when the page opened again (2.13 s); this one doesn't.
+    * **Night during the Vengar view** (`--test BF_MAP=sdm_e34 BF_CHARACTER=brutus BF_TEST_SKILL=0.5,2.5
+      BF_EDITOR_LIGHTING=1.0,night`, the view on from 0.6 to 2.6 s, 75 frames): after the view, round 1's build
+      left the hills in their own light round a dark Brutus (frame 70 against the run without the view: a mean
+      of 30.5 of 255). This one sets Night as the view goes off ("now Night: 2 light buffers, 4 terrain layers"
+      at 2.60), and from frame 47, the view's fade done, its frames are the run without the view's but the HUD's
+      skill bar (x 270-530, y 93-101: the energy the view spent).
+    * **#705's members**: a map file at Night with an `indoor` member it doesn't read
+      (`BF_EDITOR_LIGHTING="0.5,day;0.7,own" BF_EDITOR_SAVE=1.0,kept704b`) is saved as `{ "from": "own", "indoor":
+      { ... } }` and loads again with no line. One with its sun at 1.5: "the lighting: its sun's brightness 1.5
+      isn't from 0 to 1 (left out)", and saved again it's written back as it was.
+    * **A level asked twice in a frame** (`--test BF_MAP=sdm_e34 BF_EDITOR_LIGHTING="0.5,level,m14_a;0.5,level,
+      m14_a"`): "as m14_a (reading its level file...)", "as m14_a (still reading its level file...)", one read:
+      "now as m14_a: 2 light buffers, 4 terrain layers".
+    * **Edited** (`--edit BF_EDITOR_LIGHTING="0.5,open;1.0,night" BF_EDITOR_OPTION=1.5,1`): Sun + after Night,
+      the note `Now: Night, edited; the lamps add on top` over `Sun moon blue x0.30`.
+    * **The sky menu with #699's fog** (`--edit BF_EDITOR_TOOL=0.5,sky`): its buttons `Fog...` and `Map
+      lighting: sun, fill, ambient`; the second opens the page and Back to the sky shows the list of skies
+      (`BF_EDITOR_OPTION="1.0,1;2.0,11"`). The page opened by its hook with the fog view on
+      (`BF_EDITOR_FOG=1.0,view BF_EDITOR_LIGHTING=1.5,open BF_EDITOR_OPTION=2.5,11`): its Back lands on the list
+      of skies, not the fog view. The fog view's own Back (`BF_EDITOR_FOG=1.0,view
+      BF_EDITOR_OPTION="2.0,1;3.0,1"`) lands there too, and its second button then opens the page.
+    * **#662's hummer** (`--edit BF_TEST_FREECAM=0.1,0,4,6,0,-12 BF_TEST_PLACE=0.5,hummer,0,-8,0`, 45 frames;
+      on sdm_e34 where #662's recipe puts it, `BF_TEST_FREECAM=0.1,-35,46,60,0,-15
+      BF_TEST_PLACE=1.0,hummer,-35,46.9,90`, 60): one put down goes dark at Night with the floor (on sdm_e34 with
+      the tank it stands on: it's drawn by the level's light buffer), the same picture whether Night was set
+      before it was put down or after (from the frame Night lands, only the status bar differs), and the map's
+      own again is the run without the hook, but the status bar, from the frame after.
+    * **Nothing else changed** (`tools/capture_diff.py frames` against main's 9299f40, the same hooks): round 1's
+      set (the test map, sdm_e34 in play and in a test session, m14_a and m01_a in play, mp2 in a test session,
+      the light tool open, round 1's older file), m14_c in a test session, #699's Dark fog on sdm_e34
+      (`BF_EDITOR_FOG=0.2,palette,dark`) and the Vengar view there (brutus, `BF_TEST_SKILL=0.5,2.5`, 60
+      frames): 0 frames differ in each of the 11. Merged with f04b2e4, against main's build of it: those 11 and
+      #662's hummer put down, on the flat map and on sdm_e34 (the recipes above without the lighting, 45 and 60
+      frames): 0 frames differ in each.
+    * `cargo test` (merged with f04b2e4): 183 in the library (2 more ignored) and 1283 in the bin (1 more
+      ignored): play_editor_lighting.rs's nine (round 1's six, with the slack, `edited` and the kept members in
+      them; `a_level_light_over_1_is_held_to_1`, `kept_members_stay_whatever_is_picked` and
+      `the_shadow_goes_to_the_sun`) and play_editor_maps.rs's `the_lighting_is_saved_and_one_not_read_is_kept`.
+      `cargo build --bins`: no errors or warnings.
+  * **Round 3** (the review's: a new EDITOR session's first map kept the last session's lighting; the slot-5
+    build, against round 2's build and main's f04b2e4; frames looked at):
+    * **Two sessions from the front end**, driven by `BF_MENU_PRESS`, `BF_TEST_BACK=90` (back to the editor's
+      menu after 90 map frames) and `BF_MENU_FRAMES=1400`, 80 frames (the first session's 0 to 29, the second's
+      30 to 79), with no lighting hook (a hook runs again on the second session's first map). The first session
+      loads a map at Night from LOAD LEVEL, the second starts from the main menu's EDITOR. The maps, in each run's
+      own maps folder: "A night 704" (the flat map at Night with three lamps), "B lit 704"
+      (sdm_e34 as m14_a), "C night e34" (sdm_e34 at Night) and "D own e34" (sdm_e34, with no `lighting`):
+      * TEST LEVEL after "A night 704" (`BF_MENU_PRESS="a@0.5;down@1.0;down@1.5;a@2.5;down@3.5;a@4.5;a@5.5;
+        b@20;b@21;a@22;down@23;down@23.5;down@24;a@25"`, with `BF_EDITOR_SAVE=1.5`): round 2's build opened the
+        test map at Night (frames 30 to 79 dark) and its Ctrl+S wrote `"from": "night"` into "test map 1"; this
+        one opens it at its own light and writes no `lighting`. Frames 0 to 29 are the same in the two builds.
+      * LOAD LEVEL "B lit 704" after "A night 704" (`...;a@5.5;b@20;b@22;a@24;down@26;a@28;down@30;a@32`, with
+        `BF_EDITOR_SAVE=1.5`): the file's lighting stays ("now as m14_a: 2 light buffers, 4 terrain layers" at
+        0.00; sdm_e34 lit lilac), and its Ctrl+S keeps `"from": "level:m14_a"`. Round 2's build first put the
+        carried Night in sdm_e34's light buffers ("Night put in 2 more light buffers"), then the file's lighting
+        over it (both at 0.00): the frames are the same in the two builds.
+      * IMPORT LEVEL after "C night e34" (`...;a@5.5;b@20;b@22;a@24;down@26;down@27;a@28;a@30`: sdm_e40, the
+        list's first): round 2's build put the carried Night in sdm_e40's two light buffers and left the rest
+        at its own (the water dark beside the lit shore: frames 30 to 79 differ from main's within x 0-605, y
+        67-473); this one's frames 30 to 79 are main's.
+      * LOAD LEVEL "D own e34" after "C night e34" (run B's presses; in this build's first run the A on EDITOR
+        was lost as the main menu came in and the run ended on OPTIONS, so it was run again with them 3 s apart,
+        `...;a@5.5;b@20;b@23;a@26;down@29;a@31;down@33;a@35`): frames 30 to 79 are main's. Round 2's build put
+        the carried Night in the light buffers and then the map's own, and gives the same frames.
+      * The second session's Ctrl+S (TEST LEVEL's, above) writes a file of its own, "test map 1", in both
+        builds, and "A night 704" keeps what the first session saved: play_editor_maps.rs `forget` lets the
+        last session's map file go as the front end opens (the review asked whether its `seen` kept it).
+    * **Nothing else changed** (`tools/capture_diff.py frames` against main's f04b2e4, the same hooks): round 2's
+      14 and a level switch in a test session (`--test BF_MAP=flat BF_TEST_LEVEL=1,sdm_e34`, 75 frames): 0
+      frames differ in each. With Night set on the flat map before the switch (`BF_EDITOR_LIGHTING=0.2,night`),
+      frames 3 to 15 differ (the flat map at Night) and sdm_e34's, 16 to 74, are main's.
+    * `cargo test`: 183 in the library (2 more ignored) and 1284 in the bin (1 more ignored), with
+      `each_map_starts_at_its_own_lighting` (Night, a kept member, the buffers set and a level being read on map
+      1; started again as map 1, it's at its own with nothing held, and a map file's lighting loaded after is
+      kept). A read let go as the next map starts isn't seen in a capture, which waits for a read in the frame
+      it's asked: the test holds one. `cargo build --bins`: no errors or warnings.

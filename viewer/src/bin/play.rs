@@ -1555,6 +1555,8 @@ mod editor_lights;
 mod editor_effects;
 #[path = "play_editor_fog.rs"]
 mod editor_fog;
+#[path = "play_editor_lighting.rs"]
+mod editor_lighting;
 #[path = "play_gun_choice.rs"]
 mod gun_choice;
 #[path = "play_thumbs.rs"]
@@ -4894,6 +4896,14 @@ fn aim_ray(p: &Player) -> (Vec3, Vec3) {
 /// manner): also the lava's key colour on the floor, the map editor's pools' (play_editor_pools.rs,
 /// #186), as BF_LavaMaterial takes the world's key light's (level.rs `objects_key`).
 const FLOOR_KEY: [f32; 3] = [0.85, 0.82, 0.76];
+/// The flat test floor's fill light's colour (sRGB, 0-1), where its key and its fill shine from (each
+/// looks at the origin from there) and its ambient (sRGB): `test_floor`'s, the demo's. The map editor's
+/// map lighting puts them back for "this map's own" on the test map and copies them for its Day preset
+/// (play_editor_lighting.rs, #704).
+const FLOOR_FILL: [f32; 3] = [0.2, 0.24, 0.3];
+const FLOOR_KEY_FROM: Vec3 = Vec3::new(4.0, 8.0, -5.0);
+const FLOOR_FILL_FROM: Vec3 = Vec3::new(-3.0, 2.0, 3.0);
+const FLOOR_AMBIENT: [f32; 3] = [0.2, 0.22, 0.26];
 
 /// The flat test floor: checkered ground, pillars (none on a bare floor, #309: `bare_floor`), camera
 /// (with the floor's own fog, play_editor_fog.rs TEST_FOG, which the map editor can change: #699) and
@@ -4902,16 +4912,19 @@ fn test_floor(commands: &mut Commands, meshes: &mut Assets<Mesh>, materials: &mu
               images: &mut Assets<Image>) {
     commands.spawn((MainCamera, Camera3d::default(), Transform::from_xyz(0.0, 1.0, 4.0).looking_at(Vec3::ZERO, Vec3::Y),
                     bf_viewer::level_scene::console_look(), editor_fog::TEST_FOG.distance_fog()));
-    // a key and a fill light in the levels' manner (see level_scene::spawn_lighting)
+    // a key and a fill light in the levels' manner (see level_scene::spawn_lighting), each marked for the
+    // map editor's map lighting (#704)
     commands.spawn((
         DirectionalLight { illuminance: std::f32::consts::PI, color: Color::srgb(FLOOR_KEY[0], FLOOR_KEY[1], FLOOR_KEY[2]), shadows_enabled: true, ..default() },
-        Transform::from_xyz(4.0, 8.0, -5.0).looking_at(Vec3::ZERO, Vec3::Y),
+        Transform::from_translation(FLOOR_KEY_FROM).looking_at(Vec3::ZERO, Vec3::Y),
+        editor_lighting::FloorLight::Key,
     ));
     commands.spawn((
-        DirectionalLight { illuminance: std::f32::consts::PI, color: Color::srgb(0.2, 0.24, 0.3), ..default() },
-        Transform::from_xyz(-3.0, 2.0, 3.0).looking_at(Vec3::ZERO, Vec3::Y),
+        DirectionalLight { illuminance: std::f32::consts::PI, color: Color::srgb(FLOOR_FILL[0], FLOOR_FILL[1], FLOOR_FILL[2]), ..default() },
+        Transform::from_translation(FLOOR_FILL_FROM).looking_at(Vec3::ZERO, Vec3::Y),
+        editor_lighting::FloorLight::Fill,
     ));
-    commands.insert_resource(AmbientLight { color: Color::srgb(0.2, 0.22, 0.26), brightness: 1.0, ..default() });
+    commands.insert_resource(AmbientLight { color: Color::srgb(FLOOR_AMBIENT[0], FLOOR_AMBIENT[1], FLOOR_AMBIENT[2]), brightness: 1.0, ..default() });
 
     // checkered ground so movement is easy to read
     let n = 64u32;

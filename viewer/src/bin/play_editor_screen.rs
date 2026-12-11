@@ -250,14 +250,14 @@ impl ToolLists {
     }
 
     /// The requests no tool took this frame dropped, at the end of the screen's frame (`screen_view`; a
-    /// tool that couldn't take them): all but the selection's (#187), the ground's (#194) and the
-    /// lights' (#189), which take their own later in the frame, after `Update` (play_editor_select.rs
-    /// `SelectUpdate`, `panel_ops`; play_editor_ground.rs `GroundUpdate`; play_editor_lights.rs
-    /// `LightsUpdate`). Dropped here too, the selection's row clicks and button presses never reached it
-    /// (#187's tester).
+    /// tool that couldn't take them): all but the selection's (#187), the ground's (#194), the
+    /// lights' (#189) and the map lighting's (#704), which take their own later in the frame, after
+    /// `Update` (play_editor_select.rs `SelectUpdate`, `panel_ops`; play_editor_ground.rs `GroundUpdate`;
+    /// play_editor_lights.rs `LightsUpdate`; play_editor_lighting.rs `LightingUpdate`). Dropped here too,
+    /// the selection's row clicks and button presses never reached it (#187's tester).
     pub(super) fn drop_untaken(&mut self) {
         for (panel, list) in self.0.iter_mut() {
-            if !matches!(panel, Panel::Select | Panel::Ground | Panel::Lights) {
+            if !matches!(panel, Panel::Select | Panel::Ground | Panel::Lights | Panel::Lighting) {
                 (list.want, list.press) = (None, None);
             }
         }
@@ -480,6 +480,18 @@ fn entry_word(e: Entry) -> String {
 /// The toolbar entry (`entries()`'s order) of the tool that has menu `panel`.
 fn entry_of(panel: Panel) -> Option<usize> {
     super::editor::TOOLS.iter().position(|t| t.panel == panel)
+}
+
+/// How the screen shows a panel: its name and its key's words (the browser's title, the status bar),
+/// and the tool whose toolbar entry is lit for it. A registry tool's menu is that tool's; the map
+/// lighting (#704, play_editor_lighting.rs) is a page of the sky tool's, opened by its button, with no
+/// entry of its own (the bar has no room for a twelfth tool at 640 px, `MIN_ENTRY_PAD`): its own name,
+/// with the sky tool's entry lit.
+fn shown_as(panel: Panel) -> Option<(&'static str, &'static str, Panel)> {
+    match panel {
+        Panel::Lighting => Some((super::editor_lighting::NAME, super::editor_lighting::KEY_WORDS, super::editor_lighting::HOST)),
+        p => super::editor::TOOLS.iter().find(|t| t.panel == p).map(|t| (t.name, t.key_name, t.panel)),
+    }
 }
 
 /// An entry's key and what it's for: the hover's tip. The right group's (Invincible, Freeze, Play,
@@ -2010,6 +2022,7 @@ fn hints(panel: Panel) -> &'static str {
         Panel::Select => "drag: move (Shift: up / down)   R: turn   Del: delete   Esc: close",
         Panel::Ground => "hold: sculpt   drag: pour   wheel: radius   Shift+wheel: strength   Esc: close",
         Panel::Lights => "click: place   wheel: range   Shift+wheel: height   Esc: close",
+        Panel::Lighting => "a row: that lighting   buttons: sun, fill, ambient   Esc: close",
         Panel::None => "click: select   right button: look   WASD: fly   F5: play   H: help",
     }
 }
@@ -2136,7 +2149,7 @@ fn screen_view(mut commands: Commands, time: Res<Time>, tools: Res<Tools>, edito
             continue;
         }
         let open = match e {
-            Entry::Tool(i) => super::editor::TOOLS[*i].panel == panel && panel != Panel::None,
+            Entry::Tool(i) => shown_as(panel).is_some_and(|s| s.2 == super::editor::TOOLS[*i].panel) && panel != Panel::None,
             Entry::Help => shown == Shown::Help,
             Entry::Invincible => super::invincible::on(),
             Entry::Freeze => super::editor_freeze::on(),
@@ -2168,10 +2181,7 @@ fn screen_view(mut commands: Commands, time: Res<Time>, tools: Res<Tools>, edito
     place(&mut ui.nodes, n.body, b.as_ref().map(|b| b.body));
     place(&mut ui.nodes, n.footer, b.as_ref().map(|b| b.footer));
     let title = match (shown, panel) {
-        (Shown::Tool, p) => {
-            let t = super::editor::TOOLS.iter().find(|t| t.panel == p);
-            t.map_or(String::new(), |t| format!("{}   ({} / Esc: close)", t.name.to_uppercase(), t.key_name))
-        }
+        (Shown::Tool, p) => shown_as(p).map_or(String::new(), |(name, key, _)| format!("{}   ({key} / Esc: close)", name.to_uppercase())),
         (Shown::Help, _) => "EDIT MODE   (F5: play from here)".into(),
         _ => String::new(),
     };
@@ -2369,10 +2379,11 @@ fn screen_view(mut commands: Commands, time: Res<Time>, tools: Res<Tools>, edito
         }
         (None, Panel::None) => "Edit mode".to_string(),
         (None, p) => {
-            // (the list's own name where it has one: the Sky tool's fog view's, #699)
+            // (the list's own name where it has one: the Sky tool's fog view's, #699; else the panel's,
+            // the map lighting's page's its own, #704: `shown_as`)
             let name = match &list.status {
                 Some((name, _)) => name.clone(),
-                None => super::editor::TOOLS.iter().find(|t| t.panel == p).map_or(String::new(), |t| super::testtools::title(t.name)),
+                None => shown_as(p).map_or(String::new(), |s| super::testtools::title(s.0)),
             };
             match list.pick.and_then(|i| list.rows.get(i)) {
                 Some(r) if r.category.is_empty() => format!("{name}: {}", r.label),
@@ -2425,7 +2436,7 @@ fn screen_view(mut commands: Commands, time: Res<Time>, tools: Res<Tools>, edito
                 let items: Vec<(String, Thumb)> = v.order.iter().map(|&i| &list.rows[i])
                     .filter(|r| want.as_ref().is_none_or(|c| r.category.to_lowercase().contains(c.as_str())))
                     .enumerate().map(|(k, r)| (format!("{k:04}_{}", super::thumbs::slug(&r.label)), r.thumb.clone())).collect();
-                let tool = super::editor::TOOLS.iter().find(|t| t.panel == p).map_or("?", |t| t.name);
+                let tool = shown_as(p).map_or("?", |s| s.0);
                 let what = format!("the {tool} tool's rows{}", category.map_or(String::new(), |c| format!(" in {c}")));
                 ui.thumbs.dump(items, std::path::PathBuf::from(dir), what);
             }
@@ -2868,12 +2879,12 @@ mod tests {
         assert!(cut.ends_with("...") && r.measure(&cut) <= 150.0, "{cut}");
     }
 
-    /// Each tool's hints, and those with none open, fit the status bar at 1280 x 720 whole (#187's
-    /// first ones were cut).
+    /// Each tool's hints, the map lighting's (#704) and those with none open, fit the status bar at 1280 x
+    /// 720 whole (#187's first ones were cut).
     #[test]
     fn the_hints_fit() {
         let room = status_room(1280.0);
-        let long: Vec<(Panel, f32)> = super::super::editor::TOOLS.iter().map(|t| t.panel).chain([Panel::None])
+        let long: Vec<(Panel, f32)> = super::super::editor::TOOLS.iter().map(|t| t.panel).chain([Panel::Lighting, Panel::None])
             .map(|p| (p, fonts::BODY12.measure(hints(p)))).filter(|(_, w)| *w > room).collect();
         assert!(long.is_empty(), "{long:?} px, of {room}");
     }

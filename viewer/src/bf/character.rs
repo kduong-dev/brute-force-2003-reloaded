@@ -591,6 +591,20 @@ pub const LT_POINT: i64 = 1;
 pub const LT_SPOT: i64 = 2;
 pub const LT_DIRECTIONAL: i64 = 3;
 
+/// The light types an objecttypes file defines (`<light><h_e275fb80 light-type=K ..><base name=T
+/// object-type=4/>`): each one's name, `light-type` and whether it has enable-specular
+/// (H_ENABLE_SPECULAR), in the file's order. What an archive's load adds to `Game::light_types` and
+/// `Game::light_specular`, and what bf_play's map lighting reads of a level it hasn't loaded (#704,
+/// with `level::lighting_of`).
+pub fn light_types_of(root: &Element) -> Vec<(u32, i64, bool)> {
+    root.children_named(h("light")).flat_map(|l| l.children.iter()).filter_map(|t| {
+        let name = hash_of(t.child(h("base")).and_then(|b| b.attr(h("name"))));
+        let kind = t.attr(h("light-type")).and_then(|v| v.ints().first().copied())?;
+        let specular = t.attr(H_ENABLE_SPECULAR).and_then(|v| v.as_i64()).is_some_and(|v| v != 0);
+        (name != 0 && name != h("")).then_some((name, kind, specular))
+    }).collect()
+}
+
 /// An object type (objecttypes `<h_e275fb80>` entries), as far as breaking it goes:
 ///
 ///   <h_e275fb80 mesh-name ..><base name=T object-type=2 archetype-type=7/>
@@ -2577,17 +2591,13 @@ impl Game {
                     });
                 }
             }
-            // light types: <light><h_e275fb80 light-type=K ..><base name=T object-type=4/>
-            // (see `light_types`; the first archive's wins, as for the other types)
-            for t in root.children_named(h("light")).flat_map(|l| l.children.iter()) {
-                let name = hash_of(t.child(h("base")).and_then(|b| b.attr(h("name"))));
-                if let (true, Some(kind)) = (name != 0 && name != h(""), t.attr(h("light-type")).and_then(|v| v.ints().first().copied())) {
-                    if let std::collections::hash_map::Entry::Vacant(e) = self.light_types.entry(name) {
-                        e.insert(kind);
-                        // (`light_specular`)
-                        if t.attr(H_ENABLE_SPECULAR).and_then(|v| v.as_i64()).is_some_and(|v| v != 0) {
-                            self.light_specular.insert(name);
-                        }
+            // light types (see `light_types`; the first archive's wins, as for the other types)
+            for (name, kind, specular) in light_types_of(&root) {
+                if let std::collections::hash_map::Entry::Vacant(e) = self.light_types.entry(name) {
+                    e.insert(kind);
+                    // (`light_specular`)
+                    if specular {
+                        self.light_specular.insert(name);
                     }
                 }
             }

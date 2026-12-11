@@ -546,8 +546,9 @@ fn find_level(lists: &Lists, name: &str) -> Option<usize> {
     find_entry(&lists.levels, name)
 }
 
-/// `find_level`'s rule on a list of levels (`level_list`'s, as the menus' is).
-fn find_entry(levels: &[Entry], name: &str) -> Option<usize> {
+/// `find_level`'s rule on a list of levels (`level_list`'s, as the menus' is; the map lighting's
+/// "as level" hook's too, #704).
+pub(super) fn find_entry(levels: &[Entry], name: &str) -> Option<usize> {
     let n = name.trim().to_ascii_lowercase();
     let n = if n == "test" { "flat".to_string() } else { n };
     levels.iter().position(|e| e.zone == n).or_else(|| levels.iter().position(|e| e.title.to_ascii_lowercase().contains(&n)))
@@ -754,9 +755,12 @@ fn world_menus(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
             if take || clicked(n) {
                 sky = Some(pick_of(world.sky_pick, &lists.skies));
             }
-            // (its button: the fog view, #699)
+            // (its buttons: the fog view, #699; the map lighting's page, #704, play_editor_lighting.rs)
             if press == Some(0) {
                 fog.view = true;
+            }
+            if press == Some(1) {
+                tools.panel = Panel::Lighting;
             }
         }
         // a bank's track list: Up / Down pick, Enter or a click plays the track alone, Esc or Backspace
@@ -1056,8 +1060,8 @@ fn world_menus(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
 /// list by place, with each track's role and length; the saved maps after the levels, #188, each with
 /// its level, made anew when the folder's listing changes), its pick, its buttons (the music menu's
 /// Shift+Enter, Left and Right, its track list's back; the level menu's load and save, the name it
-/// saves under, `name`; the sky menu's fog view, #699) and what's shown or playing now (the sky menu's
-/// the map's fog too, `fog`: play_editor_fog.rs `MapFog::words`).
+/// saves under, `name`; the sky menu's fog view, #699, and map lighting, #704) and what's shown or
+/// playing now (the sky menu's the map's fog too, `fog`: play_editor_fog.rs `MapFog::words`).
 fn publish(seam: &mut super::editor_screen::ToolLists, panel: Panel, world: &mut World, lists: &Lists, map: &str,
            (files, name, fog): (&super::editor_maps::MapFiles, &str, &str)) {
     use super::editor_screen::{ListRow, ToolButton};
@@ -1081,7 +1085,8 @@ fn publish(seam: &mut super::editor_screen::ToolLists, panel: Panel, world: &mut
             tool.partial = !lists.scanned;
             let loading = world.sky_loading.as_ref().map_or(String::new(), |l| format!("   (loading {})", l.0));
             let listing = if lists.scanned { "" } else { "\n(listing the levels' skies...)" };
-            tool.show(vec![button("Fog...".into())], format!("now: {}{loading}\nfog: {fog}{listing}", world.sky));
+            tool.show(vec![button("Fog...".into()), button(super::editor_lighting::OPEN_BUTTON.into())],
+                      format!("now: {}{loading}\nfog: {fog}{listing}", world.sky));
         }
         Panel::Music => {
             let tool = seam.of(Panel::Music);
