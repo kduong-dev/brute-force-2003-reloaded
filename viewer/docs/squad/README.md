@@ -13,7 +13,7 @@ Squad movement and deaths follow the game's own data and the captures:
 * [Squad commands: the command modes (#318)](command-modes.md)
 * [The Squad Command menu (#319)](squad-command-menu.md)
 * [AI squad members heal themselves (#329)](heal.md)
-* [Riding in the hummer (#561): invented, the game has no riding; sitting in the seats, and thrown out of an overturned hummer (#668); shooting from the seats, the cab's passenger leaning out of its window, and the player aiming from a rider's seat (#679)](riding.md)
+* [Riding in the hummer (#561): invented, the game has no riding; sitting in the seats, and thrown out of an overturned hummer (#668); shooting from the seats, the cab's passenger leaning out of its window for a clear shot, and the player aiming from a rider's seat (#679)](riding.md)
 * [Liquids that burn (#1)](liquids-that-burn.md)
 * [Hits and deaths; a hit's dodge by command mode, never a knock-down (#471)](hits-and-deaths.md)
 * [Memory chip (#43)](memory-chip.md)

@@ -18,8 +18,10 @@
 //!    kneeler kneels on the floor: in the cab under the seat, in the bed `BED_KNEEL_SIDE` from the middle line, facing the front. Brutus
 //!    and the Ferals (the `brutus` clips, whose idle hunches the snout far ahead of the hips) sit `CAB_FIT` lower and further back in the
 //!    cab, a fit: at the seat's own place the snout came out through the windshield and the gun on Brutus's back through the roof.
-//!  - **The pose** (`pose`, in play.rs `step_player` after the face): the rider's own idle as play.rs picks it, with the gun down (the calm
-//!    idle's arms: the ready idle aims the two bed riders' guns at each other across the bed, leads.md §5), and each leg bent by a
+//!  - **The pose** (`pose`, in play.rs `step_player` after the face): the rider's own idle as play.rs picks it, with the gun down while
+//!    it doesn't aim (the calm idle's arms: the ready idle aims the two bed riders' guns at each other across the bed, leads.md §5; since
+//!    #679 a rider aims at what it fires at, its gun up and its upper body turned to it, `turn_hips` and `aim_limits` in the bed, and the
+//!    front passenger leans out of its window, `lean_step`, `lean_pose`: play_vehicle_gunners.rs), and each leg bent by a
 //!    two-bone IK (play_reach.rs `two_bone`, the hands' reach's) so its ankle is `FEET_AHEAD` ahead of its hip, half `SPLAY` out to its
 //!    side, at the seat's floor plus the ankle's height over the sole in the standing idle (`Leg::sole`), the knee bent up and forward,
 //!    the foot kept as the pose turned it (flat, as it stands). A kneeler plays its kneel (`before_step`: crouched at once, no
@@ -54,10 +56,12 @@
 //!
 //! **Where it runs.** No system of its own (a system added to a schedule can reorder its others: docs/testtools/captures.md). The rider's
 //! posture is made in play.rs `spawn_unit` (`Body::new`); the step's hooks are play.rs `step_player`'s (`before_step` at its start,
-//! the calm idle, `pose` after the face); the root is placed and the overturn read by play_vehicle_riders.rs `seat` (`place`,
+//! the calm idle, `lean_step` after its `upper_aim`, `turn_hips` and `aim_limits` in the aim, `lean_pose` after it, `pose` after the
+//! face); the root is placed and the overturn read by play_vehicle_riders.rs `seat` (`place`,
 //! `overturned`, `throw`), and a body out of its seat is stood up by it, by `all_out` and by play_vehicles.rs `control` (`stand_up`);
 //! a thrown body is stepped by play.rs `update_player`'s bodies' loop (`tumble`, `corpse`) and held out of the rest there (`lying`).
-//! play_vehicle_ai.rs `watch` reads `points`, play_damage.rs `model_root` reads `root`, play_vehicles.rs `hidden` reads `shown`.
+//! play_vehicle_ai.rs `watch` reads `points`, play_damage.rs `model_root` reads `root`, play_vehicles.rs `hidden` reads `shown`, and
+//! play_vehicle_gunners.rs reads `leans`, `out_of_window` and `out_hold` (#679).
 //!
 //! **Hooks.** None of its own: play_vehicle_riders.rs's (BF_TEST_VEHICLE_ENTER, BF_TEST_DRIVE, BF_TEST_ORDER, BF_TEST_NPC, BF_TEST_KILL),
 //! BF_TEST_VEHICLE_ROLL (play_vehicle_wreck.rs: the ridden hummer onto its side, 90, or its roof, 180) for the throw, and BF_TEST_FREECAM
@@ -138,10 +142,16 @@ const LEAN_TILT: f32 = 55.0;
 /// Where a leaning front passenger's ankles go (`pose`): this far ahead of its hips (m), as it faces the window (#679): **the demo's own**,
 /// under its hips, so its knees stay inside the door.
 const LEAN_FEET: f32 = 0.1;
+/// How far up its tipped spine a front passenger leant out of its window has its shoulders (m, from its hips), and how far from them its
+/// gun's muzzle reaches toward its target (#679, `out_of_window`): **the demo's own**, fits to the muzzle BF_VEHICLE_LOG gave of Hawk
+/// fully leant out on the drive-by (6.07 s), [2.24, 1.81, -0.41] in the hummer, her target's hips at [8.23, 0.65, -0.70] (6.9 m from her
+/// shoulders, out to the side and 1.2 m below them): these put it at [2.23, 1.73, -0.45].
+const OUT_SPINE: f32 = 0.45;
+const OUT_REACH: f32 = 0.75;
 
 /// The share of the turn to its target a bed rider's hips take as it aims (#679, `turn_hips`), the spine taking the rest (play.rs
-/// `step_player`'s aim), and the most they take (degrees): **the demo's own**, so a seated body turns to a target behind it (the product
-/// owner's "the upper body turns to the target and the legs stay seated", #679) without the whole of it in the spine.
+/// `step_player`'s aim), and the most they take (degrees): **the demo's own**, so a seated body turns to a target behind it (the
+/// ticket's "The upper body turns to the target, and the legs stay seated", #679) without the whole of it in the spine.
 const HIPS_SHARE: f32 = 1.0 / 3.0;
 const HIPS_MAX: f32 = 60.0;
 /// How far (degrees) a bed rider's target may go round behind it before the turn takes the other way round (`turn_hips`): a target
@@ -153,6 +163,16 @@ const BED_TWIST: f32 = 2.2;
 /// The aim's own reach on foot (radians: the yaw over the spine, the pitch): play.rs `step_player`'s.
 const AIM_YAW: f32 = 1.9;
 const AIM_PITCH: f32 = 0.8;
+/// How fast (radians a second) a seated rider's upper body, its hips and spine, turns round to a new aim (#679, `ease_aim`): the rate the
+/// demo turns a standing body to its aim (play.rs `TURN_RATE`, 9), so a target switch from one side of the bed to the other, about 150
+/// degrees, turns over about 0.3 s, four or five frames at the captures' 15 a second. **The demo's own**: a seated body has no feet to
+/// take the turn, and the first build turned it in one frame (the tester's all-round fight: Flint's upper body went 100 to 150 degrees
+/// round between two frames as her target changed, 4.53 to 4.60 s).
+const AIM_TURN_RATE: f32 = super::TURN_RATE;
+/// How far (degrees) a seated rider's upper body may be from its aim once its step's turn is done for its trigger to be let go
+/// (`turning`): **the demo's own**, a guess, a few degrees, so the rounds of a gun still swinging round to a new target don't leave from
+/// its side, while one that follows a target crossing it as the hummer drives by (the step's whole turn) fires on.
+const ON_AIM: f32 = 5.0;
 
 /// How a character is drawn in a hummer's seat (see the module notes), made with its model (`Body::new`).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -245,9 +265,15 @@ pub(super) struct Seated {
     standing: Option<Vec<(Quat, Vec3)>>,
     /// how far a front passenger has leant out of its window, 0 sat to 1 out (#679, `lean_step`)
     lean: f32,
+    /// how long (s) the AI's front passenger stays leant out after its line out of the window was last clear (#679,
+    /// play_vehicle_gunners.rs `think_front`, `out_hold`)
+    hold: f32,
     /// which way round a bed rider's hips last turned to its target, -1 or 1 (0 not yet): kept while the target is behind it
     /// (`turn_hips`, `ROUND_FROM`)
     round: f32,
+    /// the yaw its upper body's aim has turned round to (#679, `ease_aim`: radians from its model's front, a bed rider's the way round
+    /// it turns, `way_round`): None until it aims, and again once its aim is off (`aim_off`)
+    aim_yaw: Option<f32>,
 }
 
 /// The step of rider `p` begins (play.rs `step_player`, before anything reads its input): `Player::seated` set while it rides in a
@@ -256,13 +282,15 @@ pub(super) struct Seated {
 /// cut: play_vehicle_riders.rs `still`, play_script.rs `blocks_input`): no jump, dodge or dive; a sitter stands as far as the step is
 /// concerned (no action, its legs bent after the step), a kneeler is crouched at once, its kneel's clip played without the
 /// stand-to-crouch (getting in is instant, #561). Nor does it sprint or walk (#679: a rider the player controls aims and fires from its
-/// seat, its moves off), and a front passenger's lean and a bed rider's way round are kept for the same seat (`lean_step`, `turn_hips`).
+/// seat, its moves off), and a front passenger's lean and hold out of its window, a bed rider's way round and the turn of its aim are kept
+/// for the same seat (`lean_step`, `out_hold`, `turn_hips`, `ease_aim`).
 pub(super) fn before_step(p: &mut Player, l: &Loaded) {
     let seat = super::vehicle_riders::riding_in(p).filter(|_| l.seated.posture != Posture::Hidden && !p.dead);
     let kneels = l.seated.posture == Posture::Kneel;
     let was = |seat: Seat| p.seated.as_ref().filter(|s| s.seat == seat);
     p.seated = seat.map(|seat| Seated { seat, kneels, root: was(seat).and_then(|s| s.root), standing: None, lean: was(seat).map_or(0.0, |s| s.lean),
-                                        round: was(seat).map_or(0.0, |s| s.round) });
+                                        hold: was(seat).map_or(0.0, |s| s.hold), round: was(seat).map_or(0.0, |s| s.round),
+                                        aim_yaw: was(seat).and_then(|s| s.aim_yaw) });
     if p.seated.is_none() {
         return;
     }
@@ -285,17 +313,16 @@ pub(super) fn seated(p: &Player) -> bool {
 /// it aims (`aims`: its gun raised to a target or the player's aim), back in over the same `LEAN_TIME` once it doesn't. Nothing for any
 /// other seat. BF_VEHICLE_LOG says as it starts to lean out and once it is sat back in.
 pub(super) fn lean_step(p: &mut Player, aims: bool, dt: f32) {
-    let now = p.sim_time;
-    let name = unit_name(p);
     let Some(s) = p.seated.as_mut().filter(|s| s.seat == Seat::Front && !s.kneels) else { return };
     let was = s.lean;
     let step = dt / LEAN_TIME;
     s.lean = (s.lean + if aims { step } else { -step }).clamp(0.0, 1.0);
+    let lean = s.lean;
     if std::env::var("BF_VEHICLE_LOG").is_ok() {
-        if was == 0.0 && s.lean > 0.0 {
-            println!("t {now:.2}: {name} leans out of the front passenger's window to aim (#679, over {LEAN_TIME} s)");
-        } else if was > 0.0 && s.lean == 0.0 {
-            println!("t {now:.2}: {name} is sat back in the front passenger's seat (#679)");
+        if was == 0.0 && lean > 0.0 {
+            println!("t {:.2}: {} leans out of the front passenger's window to aim (#679, over {LEAN_TIME} s)", p.sim_time, unit_name(p));
+        } else if was > 0.0 && lean == 0.0 {
+            println!("t {:.2}: {} is sat back in the front passenger's seat (#679)", p.sim_time, unit_name(p));
         }
     }
 }
@@ -304,6 +331,36 @@ pub(super) fn lean_step(p: &mut Player, aims: bool, dt: f32) {
 fn leant(p: &Player) -> f32 {
     let w = p.seated.as_ref().map_or(0.0, |s| s.lean);
     w * w * (3.0 - 2.0 * w)
+}
+
+/// Whether `p` leans out of its window to aim (`lean_step`): drawn sat (not kneeling) in the front passenger's seat (#679).
+pub(super) fn leans(p: &Player) -> bool {
+    p.seated.as_ref().is_some_and(|s| s.seat == Seat::Front && !s.kneels)
+}
+
+/// Where the front passenger's gun's muzzle would be once it has leant out of its window to fire at `at` (#679, play_vehicle_gunners.rs
+/// `think_front`: the AI leans out only when the line from there is clear), all in the hummer's frame: its seat's `hips`
+/// (play_vehicle_ai.rs `seat_local`) moved out and up by the lean (`LEAN_OUT`, `LEAN_RISE`), its shoulders `OUT_SPINE` up its spine tipped
+/// `LEAN_TILT` out of the window (`lean_pose`), and the muzzle `OUT_REACH` from them toward `at`: outside the cab's side and over the
+/// window's sill for any target within the window's reach (play_vehicle_gunners.rs `LEAN_ARC`).
+pub(super) fn out_of_window(hips: Vec3, at: Vec3) -> Vec3 {
+    let tilt = LEAN_TILT.to_radians();
+    let shoulders = hips + Vec3::new(LEAN_OUT + OUT_SPINE * tilt.sin(), LEAN_RISE + OUT_SPINE * tilt.cos(), 0.0);
+    shoulders + (at - shoulders).normalize_or_zero() * OUT_REACH
+}
+
+/// How long (s) the AI's front passenger stays leant out of its window after its line out was last clear (#679, play_vehicle_gunners.rs
+/// `think_front`): 0 for anyone else, and once it has run out.
+pub(super) fn out_hold(p: &Player) -> f32 {
+    p.seated.as_ref().map_or(0.0, |s| s.hold)
+}
+
+/// Sets `p`'s `out_hold` to `s` seconds (play_vehicle_gunners.rs `think_front`: its `LEAN_HOLD` while its line out is clear, counted down
+/// after). Nothing for one not drawn in a seat.
+pub(super) fn set_out_hold(p: &mut Player, s: f32) {
+    if let Some(seated) = p.seated.as_mut() {
+        seated.hold = s;
+    }
 }
 
 /// The front passenger's lean in its pose (#679, play.rs `step_player` after the aim): its spine's lowest bone (the arm chain's first,
@@ -366,6 +423,59 @@ fn way_round(rel: f32, round: f32) -> (f32, f32) {
     }
 }
 
+/// The aim's target `target` (in the model's frame: play.rs `step_player`'s aim, before the hips' turn and the spine's) as far round as
+/// seated rider `p`'s upper body has turned to it (#679): the target's yaw from the model's front (a bed rider's the way round it turns,
+/// `way_round`, which this keeps) eased from the yaw it had turned to (`Seated::aim_yaw`) by at most `AIM_TURN_RATE` x `dt`, and the
+/// target turned about the model's upright by what is left of the turn, its distance and height kept. So the hips (`turn_hips`) and the
+/// spine (the aim's passes) turn round to a new target over a few frames. The target as it is for anyone not seated, and on its aim's
+/// first frame (the aim's weight eases that in).
+pub(super) fn ease_aim(p: &mut Player, target: Vec3, dt: f32) -> Vec3 {
+    let Some(s) = p.seated.as_mut() else { return target };
+    if target.xz().length_squared() < 1e-4 {
+        return target;
+    }
+    let bed = matches!(s.seat, Seat::BackLeft | Seat::BackRight);
+    let yaw = (-target.x).atan2(-target.z);
+    let rel = if bed {
+        let (rel, round) = way_round(yaw, s.round);
+        s.round = round;
+        rel
+    } else {
+        yaw
+    };
+    let step = AIM_TURN_RATE * dt;
+    let eased = s.aim_yaw.map_or(rel, |was| if bed { was + (rel - was).clamp(-step, step) } else {
+        super::wrap_angle(was + super::wrap_angle(rel - was).clamp(-step, step))
+    });
+    s.aim_yaw = Some(eased);
+    Quat::from_rotation_y(eased - rel) * target
+}
+
+/// Whether seated rider `p`'s upper body is still turning round to its aim at `at` (in the world; play.rs `step_player`, before the
+/// trigger's pull, its step `dt` s): the yaw it had turned to at its last step (`Seated::aim_yaw`, `ease_aim`) further from `at`'s, in
+/// its model's frame as last placed (`root`), than this step's turn (`AIM_TURN_RATE` x `dt`) and `ON_AIM` together. Its trigger waits
+/// meanwhile, so the first rounds after a target switch don't leave the side of a gun still on its way round (#679). False for anyone
+/// not seated, and for one not aiming yet (its aim starts on its target).
+pub(super) fn turning(p: &Player, at: Vec3, dt: f32) -> bool {
+    let Some(s) = p.seated.as_ref() else { return false };
+    let (Some(yaw), Some(root)) = (s.aim_yaw, s.root) else { return false };
+    let t = root.inverse().transform_point3(at);
+    if t.xz().length_squared() < 1e-4 {
+        return false;
+    }
+    let rel = (-t.x).atan2(-t.z);
+    let off = if matches!(s.seat, Seat::BackLeft | Seat::BackRight) { way_round(rel, s.round).0 - yaw } else { super::wrap_angle(rel - yaw) };
+    off.abs() > AIM_TURN_RATE * dt + ON_AIM.to_radians()
+}
+
+/// Seated rider `p`'s aim is off (play.rs `step_player`: its weight down, or no gun to aim with): the yaw its upper body had turned to is
+/// let go (`ease_aim`), so its next aim starts on its target, the aim's weight easing it in.
+pub(super) fn aim_off(p: &mut Player) {
+    if let Some(s) = p.seated.as_mut() {
+        s.aim_yaw = None;
+    }
+}
+
 /// How far the aim may turn rider `p`'s spine (radians: its yaw, its pitch; play.rs `step_player`): a bed rider's yaw `BED_TWIST`; the
 /// aim's own otherwise (`AIM_YAW`, `AIM_PITCH`), the pitch the aim's own for everyone.
 pub(super) fn aim_limits(p: &Player) -> (f32, f32) {
@@ -377,14 +487,18 @@ pub(super) fn aim_limits(p: &Player) -> (f32, f32) {
 }
 
 /// A rider just boarded (play_vehicle_riders.rs `board`): its clips dropped so its first seated step starts its idle or kneel at full
-/// weight, no blend from the run it got in from (getting in is instant, #561), and nothing it was doing goes on: a friendly NPC's own
-/// motions too (play_enemies.rs `stop`: a stun or knock-down playing or due, a dodge; the review of #668 found a hit's stun played on
-/// the seated body, its pelvis pinned to the seat, a bed rider flat out through the side).
+/// weight, no blend from the run it got in from (getting in is instant, #561), and nothing it was doing goes on, its gun's hold up after
+/// a shot (#679) and a friendly NPC's own motions too (play_enemies.rs `stop`: a stun or knock-down playing or due, a dodge; the review
+/// of #668 found a hit's stun played on the seated body, its pelvis pinned to the seat, a bed rider flat out through the side).
 pub(super) fn boarded(m: &mut Player) {
     m.layers.clear();
     m.action = Action::None;
     m.gait = Gait::Idle;
     super::enemies::stop(m);
+    // (#679) nor the hold of its gun up after a shot fired on foot (play.rs `step_player`'s `aim_hold`, 0.7 s): it raised a seated
+    // rider's gun before its fire was asked, and leant the front passenger out of its window at an enemy it had no line to (a second
+    // run of #561's "shot at in a seat": Hawk's shot at 1.40, the boarding at 1.53, her lean out at 1.60 for one frame)
+    m.aim_hold = 0.0;
 }
 
 /// How `m` is drawn in a seat, for BF_VEHICLE_LOG's boarding line (play_vehicle_riders.rs `board`).
@@ -825,11 +939,12 @@ mod tests {
 
     /// A rider in `seat`, sat (not kneeling), leant out by `lean` (#679).
     fn sat(seat: Seat, lean: f32) -> Seated {
-        Seated { seat, kneels: false, root: None, standing: None, lean, round: 0.0 }
+        Seated { seat, kneels: false, root: None, standing: None, lean, hold: 0.0, round: 0.0, aim_yaw: None }
     }
 
     /// A bed rider's turn to a target behind it (#679, `ROUND_FROM` 150 degrees): it takes the target's own side while the target is within
-    /// 150 degrees of its front, and past that keeps the way round it last turned, going on beyond straight behind rather than swinging back.
+    /// 150 degrees of its front, and past that keeps the way round it last turned, going on beyond straight behind rather than swinging
+    /// back.
     #[test]
     fn a_target_behind_a_bed_rider_keeps_its_way_round() {
         let tau = std::f32::consts::TAU;
@@ -877,5 +992,70 @@ mod tests {
         let mut kneeler = Player { seated: Some(Seated { kneels: true, ..sat(Seat::Front, 0.0) }), ..Player::new(1) };
         lean_step(&mut kneeler, true, LEAN_TIME);
         assert_eq!(leant(&kneeler), 0.0);
+    }
+
+    /// Where the front passenger's gun would be once leant out of its window (#679, `out_of_window`, what the AI's line out is tested
+    /// from): its shoulders through the window's opening (past the cab's walls, 1.34 to 1.38 m from the middle line, between the sill
+    /// 1.74 m up and the top 2.26), and the muzzle `OUT_REACH` from them toward the target, outside the cab, for a target straight out of
+    /// the window, 79 degrees round toward the front or the back, 5 m up or 1 m down. Only a front passenger that sits leans (`leans`).
+    #[test]
+    fn the_front_passengers_gun_is_out_of_its_window_once_leant() {
+        let hips = Vec3::new(0.77, 1.15, -0.42);
+        let tilt = LEAN_TILT.to_radians();
+        let shoulders = hips + Vec3::new(LEAN_OUT + OUT_SPINE * tilt.sin(), LEAN_RISE + OUT_SPINE * tilt.cos(), 0.0);
+        assert!(shoulders.x > 1.38 && shoulders.y > 1.74 && shoulders.y < 2.26, "{shoulders}");
+        for (deg, up) in [(0.0f32, 0.0), (79.0, 0.0), (-79.0, 0.0), (0.0, 5.0), (79.0, 5.0), (-79.0, 5.0), (0.0, -1.0)] {
+            let at = hips + Vec3::new(deg.to_radians().cos(), 0.0, -deg.to_radians().sin()) * 10.0 + Vec3::Y * up;
+            let gun = out_of_window(hips, at);
+            assert!(gun.x > 1.38, "{deg} degrees round, {up} m up: {gun}");
+            assert!(((gun - shoulders).length() - OUT_REACH).abs() < 1e-5);
+            assert!((gun - shoulders).normalize().dot((at - shoulders).normalize()) > 0.9999, "toward the target");
+        }
+        assert!(leans(&Player { seated: Some(sat(Seat::Front, 0.0)), ..Player::new(1) }));
+        assert!(!leans(&Player { seated: Some(sat(Seat::BackLeft, 0.0)), ..Player::new(1) }));
+        assert!(!leans(&Player { seated: Some(Seated { kneels: true, ..sat(Seat::Front, 0.0) }), ..Player::new(1) }));
+        assert!(!leans(&Player::new(1)));
+    }
+
+    /// A seated rider's aim turns round to a new target at `AIM_TURN_RATE` (#679, `ease_aim`, `turning`): its first aim starts on its
+    /// target; a switch from one side of a bed rider to the other (150 degrees, the way round through its front) turns over five steps
+    /// at the captures' 15 a second, never more than the rate's turn in one, the target's distance and height kept, and its trigger waits
+    /// (`turning`) until the step's turn brings it within `ON_AIM`. A front passenger's turns the short way across its back (the yaw
+    /// wraps). The aim's end lets the turn go (`aim_off`); nothing for one not seated.
+    #[test]
+    fn a_seated_riders_aim_turns_round_at_its_rate() {
+        let dt = 1.0 / 15.0;
+        let at = |deg: f32| Vec3::new(-deg.to_radians().sin(), 0.3, -deg.to_radians().cos()) * 8.0;
+        let yaw = |t: Vec3| (-t.x).atan2(-t.z);
+        let mut p = Player { seated: Some(Seated { root: Some(Mat4::IDENTITY), ..sat(Seat::BackLeft, 0.0) }), ..Player::new(1) };
+        assert!((ease_aim(&mut p, at(75.0), dt) - at(75.0)).length() < 1e-4, "the first aim starts on its target");
+        assert!(!turning(&p, at(75.0), dt));
+        assert!(turning(&p, at(-75.0), dt), "the switch: its trigger waits");
+        let mut was = 75f32.to_radians();
+        let mut steps = 0;
+        while (was - (-75f32).to_radians()).abs() > 1e-4 {
+            let eased = ease_aim(&mut p, at(-75.0), dt);
+            assert!((eased.length() - at(-75.0).length()).abs() < 1e-3 && (eased.y - at(-75.0).y).abs() < 1e-4, "its distance and height");
+            let now = yaw(eased);
+            assert!((now - was).abs() <= AIM_TURN_RATE * dt + 1e-4, "step {steps}: {now} from {was}");
+            (was, steps) = (now, steps + 1);
+            if steps == 3 {
+                assert!(turning(&p, at(-75.0), dt), "47 degrees left after three steps");
+            }
+            if steps == 4 {
+                assert!(!turning(&p, at(-75.0), dt), "13 degrees left after four: the next step's turn brings it on");
+            }
+            assert!(steps < 10);
+        }
+        assert_eq!(steps, 5);
+        aim_off(&mut p);
+        assert!(!turning(&p, at(75.0), dt));
+        assert!((ease_aim(&mut p, at(75.0), dt) - at(75.0)).length() < 1e-4, "after the aim's end, the next starts on its target");
+        let mut front = Player { seated: Some(Seated { root: Some(Mat4::IDENTITY), ..sat(Seat::Front, 1.0) }), ..Player::new(1) };
+        ease_aim(&mut front, at(170.0), dt);
+        assert!((ease_aim(&mut front, at(-170.0), dt) - at(-170.0)).length() < 1e-3, "20 degrees across its back in one step");
+        let mut walker = Player::new(1);
+        assert_eq!(ease_aim(&mut walker, at(30.0), dt), at(30.0));
+        assert!(!turning(&walker, at(-120.0), dt));
     }
 }

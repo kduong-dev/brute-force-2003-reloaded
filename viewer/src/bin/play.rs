@@ -3271,10 +3271,11 @@ struct Shot {
     /// fired from the holder's scoped eye (`origin` the eye: the weapon's +0x225 bit 1), where an
     /// instant ray's beam starts off to the side (`beam_line`, FUN_002312e0)
     scoped: bool,
-    /// an AI's shot aimed at a rider in the player's hummer (#561, play_vehicle_ai.rs `shot_passes`):
-    /// it passes that hummer and its cargo, an instant ray at the shot (`step_player`) and a bolt on
-    /// each of its sweeps (play_bolts.rs `fly_bolts`), so it meets the rider in its seat. The demo's
-    /// own: the game has no riders
+    /// an AI's shot aimed at a rider in the player's hummer (#561, play_vehicle_ai.rs `shot_passes`),
+    /// so it meets the rider in its seat, or a rider's own shot from its seat (#679,
+    /// play_vehicle_gunners.rs `past`), so a graze off the hull's edge goes on: it passes that hummer
+    /// and its cargo, an instant ray at the shot (`step_player`) and a bolt on each of its sweeps
+    /// (play_bolts.rs `fly_bolts`). The demo's own: the game has no riders
     past_ride: bool,
 }
 
@@ -6722,6 +6723,8 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         }
     }
     let mut shots = std::mem::take(&mut player.shots);
+    // (fired from a hummer's passenger's seat, it strikes no one in the hummer: #679, play_vehicle_gunners.rs `spares`)
+    let spared = vehicle_gunners::spares(Some(shooter));
     for shot in shots.iter_mut() {
         // a Sentry on the line stops the shot, unless a teammate is in the way before it
         let mine = if shot.swept() { None } else { mines.first_on(shot.origin, shot.dir, shot.dist) };
@@ -6729,9 +6732,8 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             shot.dist = t;
             shot.hit = true;
         }
-        // (fired from a hummer's passenger's seat, it strikes no one in the hummer: #679, play_vehicle_gunners.rs `spares`)
         let hit = if shot.swept() { None } else {
-            squad.0.iter().enumerate().filter(|(_, m)| !m.dead && !m.absent && !vehicle_gunners::spares(Some(shooter), m))
+            squad.0.iter().enumerate().filter(|(_, m)| !m.dead && !m.absent && !spared(m))
                 .filter_map(|(i, m)| ray_body(shot.origin, shot.dir, m, shot.dist).map(|t| (i, t)))
                 .min_by(|a, b| a.1.total_cmp(&b.1))
         };
@@ -6791,12 +6793,12 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         }
         let mut shots = std::mem::take(&mut squad.0[k].shots);
         // (one fired from a hummer's passenger's seat strikes no one in the hummer: #679, play_vehicle_gunners.rs `spares`)
-        let by = Some(squad.0[k].who());
+        let spared = vehicle_gunners::spares(Some(squad.0[k].who()));
         for shot in shots.iter_mut() {
             let ((lo, hi), ammo, damage_type) = (shot_rolls(shot), shot.ammo, shot.damage_type);
             let hit = if shot.swept() { None } else {
                 std::iter::once(&*player).chain(squad.0.iter()).enumerate()
-                    .filter(|&(i, u)| i != k + 1 && !u.dead && !u.absent && !vehicles::parks(u) && !vehicle_gunners::spares(by, u))
+                    .filter(|&(i, u)| i != k + 1 && !u.dead && !u.absent && !vehicles::parks(u) && !spared(u))
                     .filter_map(|(i, u)| ray_body(shot.origin, shot.dir, u, shot.dist).map(|t| (i, t, u.character, u.position)))
                     .min_by(|a, b| a.1.total_cmp(&b.1))
             };
@@ -8363,7 +8365,12 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     // node is `position`, the target's its hips (the vtable +0x40 point) before the accuracy miss,
     // `ai_hips`)
     let node = p.ai_target.map(|t| p.ai_hips.unwrap_or(t));
-    let held = node.zip(l.weapons.get(p.weapon)).is_some_and(|(t, w)| missile::lob_holds(&w.def, game, p.position, t));
+    let held = node.zip(l.weapons.get(p.weapon)).is_some_and(|(t, w)| missile::lob_holds(&w.def, game, p.position, t))
+        // (#679) and a seated rider's while its upper body turns round to its aim (the AI's target, the lock's point or the
+        // crosshair's line 80 m out, the aim's own end with nothing met below), so a target switch's first rounds don't leave the
+        // side of its gun (play_vehicle_seated.rs `turning`)
+        || (vehicle_seated::seated(p)
+            && vehicle_seated::turning(p, p.ai_target.or(p.lock_aim).unwrap_or_else(|| { let (cam, ray) = aim_ray(p); cam + ray * 80.0 }), dt));
     // (a press is kept for each gun only while the raise runs, play_shots.rs `pull`)
     let pulled = p.fire_state.pull(p.fire && !held, can_fire);
     if pulled.contains(&true) {
@@ -8910,7 +8917,9 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
             let root = vehicle_seated::root(p).unwrap_or_else(|| {
                 Transform::from_translation(p.position + Vec3::Y * p.height).with_rotation(Quat::from_rotation_y(p.yaw)).compute_matrix()
             });
-            let target = root.inverse().transform_point3(hit);
+            // (#679) a seated rider's upper body turns round to a new target at a rate, not in one frame (play_vehicle_seated.rs
+            // `ease_aim`: the target turned back toward where its aim was by what is left of the turn)
+            let target = vehicle_seated::ease_aim(p, root.inverse().transform_point3(hit), dt);
             // (#679) a bed rider's hips take part of the turn to the target, the spine the rest, and its seat sets how far the spine
             // may turn (play_vehicle_seated.rs `turn_hips`, `aim_limits`; on foot the aim's own 1.9 and 0.8 radians)
             vehicle_seated::turn_hips(p, l, &mut pose, target, p.aim_weight);
@@ -8943,6 +8952,8 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
         }
         _ => {
             (p.aim_residual, p.aim_turned) = (0.0, 0.0);
+            // (#679: a seated rider's turn to its aim starts afresh on its next aim, play_vehicle_seated.rs `aim_off`)
+            vehicle_seated::aim_off(p);
             locomotion::twist(&l.model, &mut pose, &l.aim_chain, p.twist)
         }
     }

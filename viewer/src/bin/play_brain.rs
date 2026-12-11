@@ -1433,7 +1433,9 @@ fn muzzle_line(gun: &Gun, shooter: usize, target: usize, sight: &[Seen], both: b
 /// 0x415a1018): each the cylinder the demo's shots hit (`ray_cylinder`). Projectiles aren't
 /// met either (kind 0x40 is in the flags), as the demo has no solid ones. A corridor to the
 /// driver of the player's hummer passes the hummer, as the sight ray does (`world_clear`, #558).
-fn corridor(from: Vec3, to: Vec3, shooter: usize, target: usize, sight: &[Seen]) -> bool {
+/// The hummer's cab passenger asks it from where its gun would be once leant out of its window
+/// (#679, play_vehicle_gunners.rs `out_line`): anyone else in the way keeps it sat.
+pub(super) fn corridor(from: Vec3, to: Vec3, shooter: usize, target: usize, sight: &[Seen]) -> bool {
     let line = to - from;
     let len = line.length();
     if len < SIGHT_COINCIDENT {

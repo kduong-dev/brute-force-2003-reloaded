@@ -319,8 +319,9 @@ fn at_a_rider(list: &[(Who, Seat, SeatPoints)], aim: Vec3) -> bool {
     list.iter().any(|(_, seat, p)| *seat != Seat::Driver && p.ends(aim, aim))
 }
 
-/// The placed objects a shot aimed at a rider passes (`shot_passes`) while a ride runs, none on foot: what the sweeps of a bolt fired at a
-/// rider leave out (play_bolts.rs, `Shot::past_ride`), the ride's hummer and its cargo as they are when it sweeps.
+/// The placed objects a shot aimed at a rider passes (`shot_passes`) while a ride runs, none on foot, and so does a rider's own shot from
+/// its seat (#679, play_vehicle_gunners.rs `past`, `ride_past`): what the sweeps of a bolt fired at a rider, or by one, leave out
+/// (play_bolts.rs, `Shot::past_ride`), the ride's hummer and its cargo as they are when it sweeps.
 pub(super) fn ride_objects() -> Vec<u32> {
     SEATS.lock().ok().and_then(|s| s.as_ref().map(|s| s.own.clone())).unwrap_or_default()
 }

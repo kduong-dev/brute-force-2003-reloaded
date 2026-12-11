@@ -31,8 +31,9 @@
 //!    the cab's passenger in a chair facing the front, the bed's two on its side boxes facing each other, a Shrike kneeling on the
 //!    floor, each model turned with the whole hummer), under any camera; the hunter lord, the hounds and the Shadoon ride hidden, as
 //!    everyone did before #668 (standing, the pelvis at the seat's hips, hidden under a cutscene's camera too, unlike the driver's body,
-//!    which stands beside the hummer: `vehicles::hidden`). Their AI runs no goal that moves or fires them (play.rs `update_player`: no
-//!    move, no fire, no dodge; the follow let go, its route dropped and its cover point given up: `follow::let_go`), they meet nobody
+//!    which stands beside the hummer: `vehicles::hidden`). Their AI runs no goal that moves them (play.rs `update_player`: no move, no
+//!    dodge; the follow let go, its route dropped and its cover point given up: `follow::let_go`; one drawn in its seat fires from it
+//!    since #679, play_vehicle_gunners.rs `think`), they meet nobody
 //!    (play.rs `collide`), stand on no floor, are run over by no hummer and dive or step out of the way of none (play_vehicle_impacts.rs,
 //!    play_vehicle_ai.rs `reacts`).
 //!  - **They heal in their seats** (the product owner's decision, 2026-12-11): #329's heal runs for a rider, and for the AI driver at
@@ -47,8 +48,9 @@
 //!    meet the rider's body there (play.rs `ray_body`). Blasts, gas and liquids reach it where it sits, as anyone where it stands. It
 //!    leaves no blood decal and no death splash there (play_fx.rs `spawn_fx`): they would hang where the hummer had been.
 //!  - **The hand-over to a rider** (play.rs `squad_control`): the ride goes on, the player in that seat; the view stays the chase camera
-//!    (play_vehicle_camera.rs), the controls stay off but for A and the d-pad (play_script.rs `blocks_input`), and the character left
-//!    behind stays where it was: the driver at the wheel (parked beside the hummer, safe), a rider in its seat. Only the driver's seat
+//!    (play_vehicle_camera.rs) and the controls off but for A and the d-pad (play_script.rs `blocks_input`) for one riding hidden; since
+//!    #679 one drawn in its seat aims and fires under its own follow camera (play_vehicle_gunners.rs `gunner`, `read`); the character
+//!    left behind stays where it was: the driver at the wheel (parked beside the hummer, safe), a rider in its seat. Only the driver's seat
 //!    drives: with the driver no player's, his AI holds the hummer stopped (`ai_driver_controls`, the handbrake), **#665's hook** for an
 //!    AI that drives; nor does the horn sound (play_vehicle_horn.rs). A hand-over to a character on foot ends the ride for everyone
 //!    (play_vehicles.rs `End::Body`).
@@ -172,9 +174,11 @@ pub fn aboard(p: &Player) -> bool {
     super::vehicles::parks(p) || rides(p)
 }
 
-/// Leaving the map (play_vehicles.rs `leave_map`): no one rides into the next one.
+/// Leaving the map (play_vehicles.rs `leave_map`): no one rides into the next one, and the riders' fire log starts afresh
+/// (play_vehicle_gunners.rs `forget`).
 pub(super) fn forget() {
     set_riders(vec![]);
+    super::vehicle_gunners::forget();
 }
 
 /// What the AI at the wheel asks of the hummer while the player rides in another seat (play_driving.rs `drive`): **#665's hook** for
@@ -317,9 +321,10 @@ fn sit(m: &mut Player, feet: Vec3, yaw: f32) {
     m.cam_yaw = cam_yaw;
 }
 
-/// What an AI character in a seat asks of its body this frame (play.rs `update_player`, for the driver at the wheel and every rider):
-/// nothing. Its move, its fire, its aim and target, a jump, a dodge, a dive, a kneel, an item, a weapon switch or reload are all none, as
-/// a script's hold leaves a body (play_script.rs `held_step`, without the script's own aim).
+/// What an AI character in a seat asks of its body this frame before its fire (play_vehicle_gunners.rs `think`, from play.rs
+/// `update_player` for the driver at the wheel and every rider): nothing. Its move, its fire, its aim and target, a jump, a dodge, a dive,
+/// a kneel, an item, a weapon switch or reload are all none, as a script's hold leaves a body (play_script.rs `held_step`, without the
+/// script's own aim); `think` then gives a rider drawn in its seat its aim, its target and its fire (#679).
 pub(super) fn still(m: &mut Player) {
     (m.jump_pressed, m.dodge_pressed, m.switch_pressed, m.reload_pressed) = (false, false, false, false);
     (m.item_use, m.next_surface, m.fire, m.aim, m.throw_held, m.sprint) = (false, false, false, false, false, false);
@@ -411,7 +416,8 @@ fn get_out(v: &Vehicle, m: &mut Player, others: &[Vec3], wrecked: bool, beside: 
 /// The ride in hummer `v` ends (play_vehicles.rs `control`, after the player has been set down: `why`): every rider still in its seat gets
 /// out (`get_out`), in the order they boarded, beyond the wreck's reach for a destroyed hummer; `beside` is where the driver's body stands
 /// (its feet), for one with no spot, and `parked` the driver's parked spot where it counts as taken (`taken`: unless the driver is the
-/// one `control` has just set down at a door). The list is cleared. The controlled character, if it rode, has been set down by `control`
+/// one `control` has just set down at a door). The list is cleared, and the riders' fire log with it (play_vehicle_gunners.rs `forget`).
+/// The controlled character, if it rode, has been set down by `control`
 /// already, and isn't in a seat any more; dead or alive it takes up its spot (`takes_up`).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn all_out(v: &Vehicle, why: End, beside: Vec3, parked: Option<Vec3>, player: &mut Player, squad: &mut Squad,
@@ -435,6 +441,7 @@ pub(super) fn all_out(v: &Vehicle, why: End, beside: Vec3, parked: Option<Vec3>,
         }
     }
     set_riders(vec![]);
+    super::vehicle_gunners::forget();
 }
 
 /// The plugin: the seats kept after the drive (`seat`), in the ride's schedule.
