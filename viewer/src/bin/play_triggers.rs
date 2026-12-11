@@ -1337,6 +1337,14 @@ pub(super) fn run(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Trigge
 /// BF_PLACED_FX_VARIANTS=1, runs them at the game's here too.
 const RUN_AT_USER: [&str; 1] = ["teleport_base"];
 
+/// Whether an effect object's ALE effect `e` is held to user parameter 0 and to the finite run it was
+/// checked with, not run at its object's (`RUN_AT_USER`'s notes): it varies with the user parameter, it
+/// isn't one of RUN_AT_USER, and BF_PLACED_FX_VARIANTS isn't set. The triggers' copies' rule
+/// (`spawn_copy`), and the map editor's staying effects' (play_editor_effects.rs, #691).
+pub(super) fn held_out(e: &bf_viewer::ale_fx::Compiled) -> bool {
+    e.varies_with_user() && std::env::var(bf_viewer::ale_fx::PLACED_VARIANTS).is_err() && !RUN_AT_USER.contains(&e.name.as_str())
+}
+
 /// A life (s) at or past this is none, for the trigger log's sake (the copy's `AleExpire` takes
 /// the life as it is). The demo's own cut: the levels write an effect object's `lifetime` as
 /// 3.402823e+38, a hair under FLT_MAX as an f32 (e13's and sdm_e13's), and a few effect types'
@@ -1571,7 +1579,6 @@ fn spawn_copy(commands: &mut Commands, tr: &mut Triggers, player: &mut Player, s
             // 0x21a1ca / 0x21c000): its tick ends it past that (0x21b7a0)
             let life = placement.and_then(|p| p.lifetime).unwrap_or(max_life);
             let distance = placement.and_then(|p| p.distance).unwrap_or(def.distance);
-            let variants = std::env::var(bf_viewer::ale_fx::PLACED_VARIANTS).is_ok();
             // what each ALE effect runs as: (its name hash, its creation-time, compiled, the user
             // parameter, whether it never ends)
             let mut plan = vec![];
@@ -1587,7 +1594,7 @@ fn spawn_copy(commands: &mut Commands, tr: &mut Triggers, player: &mut Player, s
                 let Some(e) = ale.load_recorded_facing(game, &mut fx.1, &mut fx.2, effect) else { continue };
                 // (an effect with variants by the user parameter keeps the 0.0 these copies were always
                 // run at, and the rules and life they were checked with, unless it's in `RUN_AT_USER`)
-                let held = e.varies_with_user() && !variants && !RUN_AT_USER.contains(&e.name.as_str());
+                let held = held_out(&e);
                 // one that never ends (the farcast pad, a fire, a campfire, a cloud) is a placed
                 // effect object's kind, and runs as the placed ones do (`load_placed`: the game's
                 // spawn for its emitters' shapes, none of its particles riding on it)

@@ -5,7 +5,8 @@
 //!
 //!  - **What a map file holds** (`MapFile`; the format is in viewer/docs/editor.md, "Saving and
 //!    loading a map"): the level it's made on; what the tools placed (play_editor.rs `Placements`:
-//!    objects, scenery, NPCs, each with its number, its place and turn and whether it hangs or drops;
+//!    objects, an effect that stays among them (#691, play_editor_effects.rs: the object words `effect`
+//!    and `ale_effect`), scenery, NPCs, each with its number, its place and turn and whether it hangs or drops;
 //!    an NPC's number, type, team, behaviour, level placement and gun; a turret's team); the lights
 //!    (#189, play_editor_lights.rs: a section of their own, `lights`, each light's number, colour,
 //!    intensity and range, its place and turn and whether it hangs); the level's own objects the
@@ -243,8 +244,10 @@ pub(super) enum FileThing {
     Light(Lamp),
 }
 
-/// The object tool's kinds that are placed (play_testtools.rs `Kind`: an effect is put on a body or
-/// played, never placed), as the file names them.
+/// The object tool's kinds that are placed (play_testtools.rs `Kind`), as the file names them: an
+/// effect only as one that stays (#691, play_editor_effects.rs; one played once, or put on a body, is
+/// never a placement): an effect type (`Effect`: one with damage areas, or one the effects group puts on
+/// a body, by its type's hash) or an ALE effect (`AleEffect`, by its name's hash).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ObjectKind {
     Pickup,
@@ -254,10 +257,13 @@ pub(super) enum ObjectKind {
     Turret,
     Stand,
     TurretOnStand,
+    Effect,
+    AleEffect,
 }
 
-/// Each object kind's word in the file.
-const OBJECT_WORDS: [(ObjectKind, &str); 7] = [
+/// Each object kind's word in the file (`effect` and `ale_effect` since #691: the version stays 1, and a
+/// demo before it skips such an entry and keeps it, `Kept`).
+const OBJECT_WORDS: [(ObjectKind, &str); 9] = [
     (ObjectKind::Pickup, "pickup"),
     (ObjectKind::Weapon, "weapon"),
     (ObjectKind::Grenade, "grenade"),
@@ -265,6 +271,8 @@ const OBJECT_WORDS: [(ObjectKind, &str); 7] = [
     (ObjectKind::Turret, "turret"),
     (ObjectKind::Stand, "stand"),
     (ObjectKind::TurretOnStand, "turret_on_stand"),
+    (ObjectKind::Effect, "effect"),
+    (ObjectKind::AleEffect, "ale_effect"),
 ];
 
 impl ObjectKind {
@@ -279,7 +287,8 @@ impl ObjectKind {
     }
 
     /// An object tool's kind as the file has it: its kind and key (a grenade's: its type's name,
-    /// `GrenadeKit::def`), None for one never placed (an effect) or a grenade not in `kits`.
+    /// `GrenadeKit::def`; an effect's: its type's hash, an ALE effect's its name's: #691, a placed
+    /// effect is one that stays), None for a grenade not in `kits`.
     fn of(kind: Kind, kits: Option<&super::grenade::GrenadeKits>) -> Option<(ObjectKind, u32)> {
         Some(match kind {
             Kind::Pickup(k) => (ObjectKind::Pickup, k),
@@ -289,11 +298,14 @@ impl ObjectKind {
             Kind::Turret(k) => (ObjectKind::Turret, k),
             Kind::Stand(k) => (ObjectKind::Stand, k),
             Kind::OnStand(k) => (ObjectKind::TurretOnStand, k),
-            Kind::Body(_) | Kind::Ale(_) => return None,
+            Kind::Body(k) | Kind::Effect(k) => (ObjectKind::Effect, k),
+            Kind::Ale(k) => (ObjectKind::AleEffect, k),
         })
     }
 
-    /// The object tool's kind for this kind and key, None for a grenade type not in `kits`.
+    /// The object tool's kind for this kind and key, None for a grenade type not in `kits`. An effect
+    /// type is the effects group's (`Kind::Body`) if that group has it, else one with damage areas
+    /// (play_testtools.rs `effect_type_kind`).
     fn kind(self, key: u32, kits: &super::grenade::GrenadeKits) -> Option<Kind> {
         Some(match self {
             ObjectKind::Pickup => Kind::Pickup(key),
@@ -303,6 +315,8 @@ impl ObjectKind {
             ObjectKind::Turret => Kind::Turret(key),
             ObjectKind::Stand => Kind::Stand(key),
             ObjectKind::TurretOnStand => Kind::OnStand(key),
+            ObjectKind::Effect => super::testtools::effect_type_kind(key),
+            ObjectKind::AleEffect => Kind::Ale(key),
         })
     }
 }
@@ -1740,6 +1754,8 @@ fn gather(name: &str, kept: &Kept, input: &Input, making: &Making, reading: &Rea
         let thing = match &p.thing {
             Thing::Object { label, kind, team } => match ObjectKind::of(*kind, kits) {
                 Some((what, key)) => FileThing::Object { what, key, team: *team, label: label.trim().to_string() },
+                // (a grenade whose type the map's grenade list hasn't: every other kind has its word, an
+                // effect since #691)
                 None => {
                     println!("map file: placed thing {} ({label}) isn't saved: its kind {kind:?} has no word in the file", p.id);
                     continue;
@@ -2249,6 +2265,31 @@ mod tests {
         // (and written again, the same text)
         assert_eq!(back.to_json(), text);
         assert!(text.starts_with("{\n  \"format\": \"bf_play map\",\n  \"version\": 1,\n  \"name\": \"My \\\"first\\\" map\",\n  \"level\": \"flat\",\n"), "{text}");
+    }
+
+    /// An effect that stays (#691) is saved by its word and its key and read back as the object tool's
+    /// kind it was: an effect type with damage areas, one the effects group puts on a body (its own kind
+    /// again, though the two share the word), an ALE effect; in the air or on the ground, turned.
+    #[test]
+    fn effects_that_stay_round_trip() {
+        let kits = super::super::grenade::GrenadeKits::default();
+        let molotov = 0x1a25_6542;
+        let kinds = [Kind::Effect(molotov), Kind::Body(super::super::effects::PSHIELD_TYPE), Kind::Ale(0x0f8e_2c11)];
+        let placed: Vec<FilePlacement> = kinds.iter().enumerate().map(|(i, &kind)| {
+            let (what, key) = ObjectKind::of(kind, Some(&kits)).expect("an effect has its word");
+            FilePlacement { id: i as u32 + 1, thing: FileThing::Object { what, key, team: None, label: format!("effect {i}") },
+                            at: Vec3::new(i as f32, 2.25, -1.0 / 3.0), yaw: 0.5 * i as f32, air: i == 1 }
+        }).collect();
+        let map = MapFile { placed, ..sample() };
+        let text = map.to_json();
+        assert!(text.contains("\"object\": \"effect\"") && text.contains("\"object\": \"ale_effect\""), "{text}");
+        let (back, problems) = MapFile::from_json(&text).expect("read back");
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(back, map);
+        for (p, &kind) in back.placed.iter().zip(&kinds) {
+            let FileThing::Object { what, key, .. } = p.thing else { panic!("{p:?}") };
+            assert_eq!(what.kind(key, &kits), Some(kind));
+        }
     }
 
     /// What a reader doesn't know is passed over without a problem, and kept: a member, a section (a

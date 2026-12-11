@@ -96,7 +96,15 @@ Who asks now:
   the explosion, #200). No squad kit has one; the Molotov's
   does, so `BF_TEST_INV=Molotov:5 BF_TEST_GRENADE_TYPE=Molotov BF_TEST_THROW=2.0,0.5` throws one
   whose cloud then burns (the kit and the AI that throws it are #78's);
-* **`BF_TEST_EFFECT`**, below.
+* **`BF_TEST_EFFECT`**, below;
+* **the object tool** (#691, [testtools/objects.md](testtools/objects.md)): its group "effects with damage
+  areas (fires, clouds, blasts)", every effect type of the loaded data with a Damage record, one started where
+  it's put as the hook starts it (Once);
+* **the map editor's effects that stay** (#691, play_editor_effects.rs; [editor.md](editor.md), "Effects that
+  stay"): each run of a staying effect asks for its type's sounds, push, damage areas and shakes with
+  `EffectSpawn::holder` set to the placement, which makes the ALE effects and the light itself. The areas and
+  shakes of a holder are kept at its place as it's moved (`EffectsAtWork::follow_holders`), go when it goes,
+  and a run's start takes the last run's away first, as the effect object's restart sets its age to 0.
 
 Not asked yet, each a line (an `EffectSpawn::new(kind, at).without_look()` where the look is
 already made): the blasts of bullet-type 2 weapons (play_missile.rs: h_17dca7d1 on m02, m04, m05_d,
@@ -193,6 +201,24 @@ particles is cut short there. The demo runs each record its whole length, as the
 barrels' always did, and says when it matters: with `BF_DAMAGE_LOG` an effect that starts with
 a record longer than its ALE effects logs it. The cloud's h_e49f4396 runs 5.77 s and the pound's
 h_18058148 10.93 s (`Compiled::duration`, an estimate), both well past their records.
+
+**Starting again** (#691; the tick 0x21b7a0 read for it). With all eight slots empty (0x21bc34) the tick
+doesn't end the object at once: it jumps to the end test at 0x21b9bb (0x21bc4d), the same one its life's end
+(age past max-life, 0x21b8e0) and a finished user-parameter ramp reach. There a type whose byte +0x24 is set
+(its `h_0d5e990b`; 31 types of the levels', ambient ones whose emitters never end) is started again:
+FUN_0021c500 makes the slots again (FUN_00219fc0, the same make as at the start: each ALE effect from its
+creation-time), starts the light effect again (FUN_0021d040, the object's +0xec, not a slot), sets the age to
+0 (so the sounds, FUN_0021abe0, and the damage areas, FUN_0021ade0, keyed on it come again), and sets the user
+parameter from +0xb8 (0x21c556: 1, as the constructor FUN_0021a310 sets it, unless a level placement's copy
+gave it its own), which the next tick hands to the new slots (FUN_0021c330); a type without the byte is taken
+away (the tick returns 0). With a slot still filled the tick works through the type's lists: the sounds, the
+damage areas (only when the list isn't empty, 0x21bc98) and the shakes (0x21bca7). The map editor's effects
+that stay ([editor.md](editor.md), "Effects that stay") run every effect as one of such a type: each run's ALE
+effects (`AleEffect::once`) and light are made at the placement, and once every one has made all it will
+(`AleEffect::emitting_done`: past each emitter's lifespan) and the last of their particles is gone, the run is
+taken away and a new one made, its sounds, push, areas and shakes asked of `start_effects` again (0.5 s at
+least a run: the demo's guard). A run whose emitter never ends never starts again. The areas of a staying
+effect last their own length in each run, as the demo's always do.
 
 ## Effects on a body (#397)
 
@@ -432,13 +458,28 @@ effect type's Damage and shake records read from the data's attributes (`bf/char
 effect's name ("Shield hit effect (pshield)"), a repeat in one frame counting once, and an effect
 that never ends being cut to three seconds.
 
+**#691** (the map editor's effects that stay; [editor.md](editor.md), "Verified", has every run): a staying
+Molotov cloud (`--test BF_MAP=flat BF_COMBAT_LOG=1 BF_DAMAGE_LOG=1 BF_TOOLS_LOG=1 BF_TEST_HEALTH=1000
+BF_TEST_STAYS=0.3,stays BF_TEST_PLACE="0.5,boss_mutant_molotov,0,-12,0" BF_TEST_GOTO=0,0,0,-12`, 300 frames)
+starts again every 3.00 s, its area from each start (a frame after the run's ALE effect), and hurts Tex
+standing in it as `BF_TEST_EFFECT`'s cloud does: 2.59 a tick at 1.19 m (share 0.830, x0.60 the step), 38.8
+a run, 1000 -> 767.0 over six runs. The effects started once are as they were: the object tool's Once and
+`BF_TEST_EFFECT` (`BF_TEST_PLACE="1.0,tornado,0,-8,0;1.5,pshield,0,0;2.0,splash_med,3,-6,0"
+BF_TEST_EFFECT=2.5,h_1a256542,-3,-8`, 105 frames) give main's frames (0 of 105 differ) and its 12 timed log
+lines, and sdm_e34's barrel (`BF_TEST_GOTO=-53.96,24.6,-45,30 BF_TEST_HIT=2.0`, 150 frames) main's frames.
+
 ## Not done
 
 * The rumble lists (FUN_0021b410): no pad vibration.
 * The checked rules' spawn (the breaking scenery) moved to the game's (`Rules`): the barrel's
   effect at the object's origin, its chain's frames before it, the characters to their root nodes,
   checked again against #85's takes.
-* The effect object's end with its last ALE effect (above), and an effect's own `max-life`.
+* The effect object's end with its last ALE effect (above), and an effect's own `max-life`. (The map
+  editor's staying effects, #691, do end their run with its last ALE effect, but their areas run their own
+  length.) An endless effect type started once (`BF_TEST_EFFECT`, the object tool's Once) has its look end
+  after `Compiled::duration` (`AleExpire`: an endless emitter counted as 3 s, and its particles' life) but its
+  areas run on: the firehound's body's 5 FLAME within 1 m for 1e8 s stays where it was started, unseen (the
+  game's would stop with its last slot, which never empties: the object, and its area, would stay too, seen).
 * The other spawn paths listed under "Starting one": missiles, triggers, placed effect objects.
 * The game's shake reaches every character's camera in range; here the controlled character's.
 * What the demo's NPCs do about a cloud (they stand in it: nothing flees fire), and any knock-down

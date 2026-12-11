@@ -88,10 +88,19 @@
 //!      run continuously here it is the demo's). A click or Enter puts one on the controlled
 //!      character, wherever the crosshair is (play_effects.rs `BodyRequests`: it rides the
 //!      character's hips and goes with it), and again takes it off.
+//!    - Effects with damage areas (DAMAGE_GROUP, #691): every effect type of the loaded data with a
+//!      `<Damage>` record, the levels' fires, clouds and blasts (44 in the levels' and common's object
+//!      types). A click or Enter starts the picked one once where the crosshair meets the world, as
+//!      BF_TEST_EFFECT starts one: its ALE effects, light, sounds, shakes and damage areas, which hurt.
 //!    - ALE effects nothing starts (play_testfx.rs `UNUSED_ALE`, #397): the 139 effects of the
 //!      effect library that no object type, trigger, script or the XBE names, in a group of their
 //!      own. A click or Enter plays the picked one once where the crosshair meets the world (a ring
 //!      marks the place), turned as the wheel has turned the copy.
+//!    - Once or Stays (#691): J in the menu with an effect of the three groups picked (or its fifth
+//!      button, BF_TEST_STAYS) sets how the effects are put from then. Once (at first) is as above;
+//!      Stays places the effect where the crosshair meets the world (in the air in the free camera,
+//!      where it hangs; an effect for a body too, at the spot), a placement that runs on and starts
+//!      again as it ends (play_editor_effects.rs), saved with the map.
 //!  - P: the scenery menu (play_testscenery.rs, #185): any level's buildings and static scenery,
 //!    with the object menu's see-through copy, turn and air placement, drawn as its level draws
 //!    it and joining the map's collision.
@@ -309,9 +318,15 @@ pub(super) struct Tools {
     /// the team the next turret put down takes (#538: ENEMY_TEAM, the level placements', or 0, the
     /// squad's own side; J, the menu's button, BF_TEST_PLACE's team)
     turret_team: u8,
-    /// the object menu is open with a turret picked (set by `object_tool` each frame): J is the next
-    /// turret's team then, and the NPC under the crosshair keeps its own (`npc_tool`)
-    turret_pick: bool,
+    /// how the object menu's effects are put (#691; J, the menu's fifth button, BF_TEST_STAYS): false,
+    /// Once (at first, as they always were: an effect for a body on the controlled character, the
+    /// others started once where they're put); true, Stays (each a placement that runs on where it's
+    /// put and starts again as it ends, play_editor_effects.rs)
+    pub(super) effect_stays: bool,
+    /// the object menu is open with an entry picked whose fifth button J works (set by `object_tool`
+    /// each frame): a turret's (its team, #538) or an effect's (Once / Stays, #691). J is that button's
+    /// then, and the NPC under the crosshair keeps its own team (`npc_tool`)
+    j_pick: bool,
     /// the see-through copy and the entry it shows
     ghost: Option<(Entity, usize)>,
     /// how far along the crosshair (m) the free camera puts an object in the air (AIR_DISTANCE
@@ -416,13 +431,18 @@ pub(super) enum Kind {
     /// breakable scenery (a `Game::breakable` key, see BREAKABLES)
     Breakable(u32),
     /// an effect type nothing spawns, put on a body here (an `effect_type_defs` key, #397: vengar
-    /// and pshield, see EFFECTS): it goes on the controlled character (play_effects.rs
-    /// `BodyRequests`) wherever the crosshair is, and again takes it off
+    /// and pshield, see EFFECTS): Once, it goes on the controlled character (play_effects.rs
+    /// `BodyRequests`) wherever the crosshair is, and again takes it off; Stays (#691), it's placed
+    /// where it's put, as `Effect` is
     Body(u32),
     /// an ALE effect nothing in the game starts, by its name's hash (play_testfx.rs `UNUSED_ALE`,
-    /// #397): played once where it's put (an `EffectSpawn` that `start_effects` looks up as an ALE
-    /// effect)
+    /// #397): Once, played once where it's put (an `EffectSpawn` that `start_effects` looks up as an
+    /// ALE effect); Stays (#691), placed there (play_editor_effects.rs)
     Ale(u32),
+    /// an effect type with damage areas (an `effect_type_defs` key with a `<Damage>` record, #691: see
+    /// DAMAGE_GROUP): Once, started where it's put as BF_TEST_EFFECT starts one (an `EffectSpawn`: its
+    /// ALE effects, light, sounds, damage areas and shakes); Stays, placed there (play_editor_effects.rs)
+    Effect(u32),
     /// a turret type (a `Game::turret_types` key, see TURRETS, #538): it is put as a level's turret
     /// is (play_placed_turrets.rs), on the side `Tools::turret_team` says, and hangs where it's put
     Turret(u32),
@@ -441,6 +461,19 @@ impl Kind {
     fn is_turret(self) -> bool {
         matches!(self, Kind::Turret(_) | Kind::OnStand(_))
     }
+
+    /// Whether it is an effect (`Body`, `Ale`, `Effect`), put Once or Stays as the tool's J and fifth
+    /// button set (#691): with Stays a placement of play_editor_effects.rs's, not an object of
+    /// `place`'s.
+    pub(super) fn is_effect(self) -> bool {
+        matches!(self, Kind::Body(_) | Kind::Ale(_) | Kind::Effect(_))
+    }
+}
+
+/// The object tool's kind for an effect type a map file names (#691, play_editor_maps.rs's `effect`):
+/// one of the effects group's (EFFECTS: Vengar's aura, pshield) is a `Body`, any other an `Effect`.
+pub(super) fn effect_type_kind(key: u32) -> Kind {
+    if EFFECTS.iter().any(|e| e.1 == key) { Kind::Body(key) } else { Kind::Effect(key) }
 }
 
 /// The breakable scenery the object menu has: sdm_e34's three kinds (play_scenery.rs' notes),
@@ -488,6 +521,42 @@ const EFFECTS: [(&str, u32); 2] = [
 const EFFECTS_GROUP: &str = "effects (unspawned types)";
 /// The group of the ALE effects nothing starts (play_testfx.rs): played where they're put.
 const ALE_GROUP: &str = "ALE effects (unused in the game)";
+/// The group of the effect types with damage areas (#691, the product owner's call): every effect type
+/// of the loaded data with a `<Damage>` record (`EffectType::damage`; 44 in the levels' and common's
+/// object types), the fires, clouds and blasts the game starts where a barrel, a gas main, a rack or a
+/// tank goes up, where the Molotov Mutant's cloud burns, and on the firehound's body. Each is labelled
+/// by `damage_label`, and its row's detail is its first area's time (`damage_detail`). Before the ALE
+/// group, so a hook's word that both have finds the type (`find_entry`).
+const DAMAGE_GROUP: &str = "effects with damage areas (fires, clouds, blasts)";
+/// The damage types' words for the labels (#691), lower case: the DTYPE_ name table at 0x3bd9d4 (its
+/// parser FUN_001849f0; viewer/docs/code-map/damage-and-combat.md), by `AreaDamage::damage_type`.
+const DAMAGE_WORDS: [&str; 12] = ["normal", "ballistic", "bladed", "bioreactive", "gas", "flame", "particle", "sonic", "laser", "psychic", "explosion",
+                                  "powerblade"];
+/// An area's time (s) at or past which the row's detail says it has no end (`damage_detail`): the
+/// firehound's body's 1e8 s, where the others' are 0.1-3 s. The demo's cut.
+const NO_END: f32 = 1e6;
+
+/// An effect type's label in DAMAGE_GROUP (#691): its first ALE effect's name (the types' own names
+/// aren't recovered; "effect h_xxxxxxxx" if none is in the library), then its first damage area's type
+/// (DAMAGE_WORDS), amount a second (FUN_0021ade0 deals amount x dt a frame) and range, and how many more
+/// areas it has: "boss_mutant_molotov (flame 78/s 7 m)", "exp_ionbeam (laser 300/s 5 m +1)". No comma or
+/// semicolon, which the hooks split on.
+fn damage_label(game: &Game, kind: u32, def: &bf_viewer::bf::character::EffectType) -> String {
+    let name = def.effects.iter().find_map(|e| game.effects.effects.get(e)).map_or_else(|| format!("effect h_{kind:08x}"), |e| e.name.clone());
+    let Some(d) = def.damage.first() else { return name };
+    let word = usize::try_from(d.damage_type).ok().and_then(|i| DAMAGE_WORDS.get(i)).copied().unwrap_or("damage");
+    let more = if def.damage.len() > 1 { format!(" +{}", def.damage.len() - 1) } else { String::new() };
+    format!("{name} ({word} {}/s {} m{more})", d.amount, d.range).replace([',', ';'], " ")
+}
+
+/// The detail of an effect type's row in DAMAGE_GROUP (#691, the editor's browser shows it at the row's
+/// right): how long its first area burns, from when if it waits ("1 s", "0.5 s from 1 s"), or "no end"
+/// (NO_END and more).
+fn damage_detail(def: &bf_viewer::bf::character::EffectType) -> String {
+    let Some(d) = def.damage.first() else { return String::new() };
+    let time = if d.duration >= NO_END { "no end".to_string() } else { format!("{} s", d.duration) };
+    if d.delay > 0.0 { format!("{time} from {} s", d.delay) } else { time }
+}
 
 /// One entry of the object menu: its name, its group's name, what it places, its model, the
 /// pose it's put in (`rest`, before its turn) and how far its origin sits above the ground in
@@ -577,6 +646,9 @@ pub(super) enum Hook {
     /// `at`: x, z, yaw and a height above the ground (in the air, to drop); `team`: the team the
     /// turrets put down from now take (`Tools::turret_team`, #538), as the NPC hooks name one
     Place { object: Option<String>, at: Option<(Vec2, f32, f32)>, team: Option<u8> },
+    /// how the object tool puts its effects (`Tools::effect_stays`, #691; J or its fifth button with an
+    /// effect picked): Stays (Some(true)), Once (Some(false)), or the other of the two (None)
+    Stays(Option<bool>),
     /// the free camera's air distance (m)
     Air(f32),
     /// P: the scenery menu (play_testscenery.rs)
@@ -746,6 +818,10 @@ impl std::fmt::Debug for FreeCam {
 ///    hang). `team` (`friend`, `enemy`, `neutral` or 0-9, as BF_TEST_NPC names one) sets the team the
 ///    turrets put down from then take (#538: J in the object menu with a turret picked; at first
 ///    ENEMY_TEAM, as the level placements', `friend` is the squad's own side).
+///  - BF_TEST_STAYS=<s>[,stays|once][;...]: how the object menu's effects are put from then (#691: J in
+///    the menu with an effect picked, or its fifth button): `stays` (or `on`) each a placement that runs on
+///    where it's put and starts again as it ends (play_editor_effects.rs), `once` (or `off`) as they
+///    always were, or the other of the two with no second word. Once at first, on each map.
 ///  - BF_TEST_AIR=<s>,<m>: the free camera's air distance (Shift + the wheel).
 ///  - BF_TEST_SCENERY_MENU=<s>: the scenery menu opens (P in edit mode, `\` in play, play_testscenery.rs).
 ///    BF_TEST_SCENERY=<s>,<level>:<piece>[,<yaw>]: the menu opened with that level's piece picked (its type or
@@ -1080,6 +1156,19 @@ fn read_hooks(map: usize) -> Vec<(f32, Hook)> {
             team
         });
         add(num(&e, 0), Some(Hook::Place { object: e.get(1).cloned(), at, team }));
+    }
+    // (#691: `stays` / `on`, `once` / `off`, or nothing to flip it)
+    for e in entries("BF_TEST_STAYS") {
+        let set = match e.get(1).map(|x| x.to_ascii_lowercase()).as_deref() {
+            None | Some("") | Some("toggle") => Some(None),
+            Some("stays" | "on" | "1") => Some(Some(true)),
+            Some("once" | "off" | "0") => Some(Some(false)),
+            Some(x) => {
+                println!("test tools: BF_TEST_STAYS: {x}? (stays, once, or nothing to flip it)");
+                None
+            }
+        };
+        add(num(&e, 0), set.map(Hook::Stays));
     }
     for e in entries("BF_TEST_AIR") {
         add(num(&e, 0), num(&e, 1).map(Hook::Air));
@@ -1644,11 +1733,12 @@ fn npc_keys(keys: &ButtonInput<KeyCode>) -> Vec<Hook> {
 }
 
 /// The NPC keys outside the menu as `npc_tool` acts on them: `npc_keys`, but J is left to the
-/// object tool's next-turret team while the object menu has a turret picked (`Tools::turret_pick`,
-/// #538), so the same key doesn't also switch the team of the NPC under the crosshair.
-fn npc_keys_outside_menu(keys: &ButtonInput<KeyCode>, turret_pick: bool) -> Vec<Hook> {
+/// object tool's fifth button while the object menu has an entry picked that has one (`Tools::j_pick`:
+/// a turret's team, #538; an effect's Once / Stays, #691), so the same key doesn't also switch the team
+/// of the NPC under the crosshair.
+fn npc_keys_outside_menu(keys: &ButtonInput<KeyCode>, j_pick: bool) -> Vec<Hook> {
     let mut acts = npc_keys(keys);
-    if turret_pick {
+    if j_pick {
         acts.retain(|a| !matches!(a, Hook::Team(..)));
     }
     acts
@@ -1788,9 +1878,9 @@ pub(super) fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
                                 at: None, placed: None, again: None, gun: guns.npc });
         }
     } else {
-        // (J is the next turret's team while the object menu has a turret picked, #538: not the NPC under
-        // the crosshair's then)
-        acts.extend(npc_keys_outside_menu(&keys, tools.turret_pick));
+        // (J is the next turret's team while the object menu has a turret picked, #538, and Once / Stays
+        // with an effect picked, #691: not the NPC under the crosshair's then)
+        acts.extend(npc_keys_outside_menu(&keys, tools.j_pick));
     }
     // (not with the gun list open: Delete there would take the NPC under the pointer off the map)
     if keys.just_pressed(KeyCode::Delete) && !gun_list && matches!(tools.panel, Panel::None | Panel::Npcs) {
@@ -2150,6 +2240,16 @@ fn catalogue(game: &Game, kits: &grenade::GrenadeKits) -> Vec<Entry> {
             println!("test tools: no {label} (h_{kind:08x}) in the loaded data");
         }
     }
+    // the effect types with damage areas (#691): every one of the loaded data, by label then type (the
+    // map's order of them is another in every process)
+    let mut hurting: Vec<(String, u32)> = game.effect_type_defs.iter().filter(|(_, d)| !d.damage.is_empty())
+        .map(|(&kind, d)| (damage_label(game, kind, d), kind)).collect();
+    hurting.sort();
+    println!("test tools: {} effect types with damage areas", hurting.len());
+    for (label, kind) in hurting {
+        out.push(Entry { label, group: DAMAGE_GROUP, kind: Kind::Effect(kind), lift: 0.0, rest: Quat::IDENTITY,
+                         model: WeaponModel { parts: vec![], hardpoints: Default::default() } });
+    }
     // the ALE effects nothing starts (play_testfx.rs): the ones the effect library of the loaded
     // data has, each under its own name (no model either)
     for (name, hash) in super::testfx::UNUSED_ALE {
@@ -2186,12 +2286,13 @@ pub(super) fn object_model<'a>(list: &'a Catalogue, group: &str, key: u32) -> Op
 }
 
 /// The picture an object entry's row shows in the editor's browser (play_thumbs.rs, #521): its model's
-/// thumbnail, or an icon for an effect (a body's, an ALE effect's: they have no model).
+/// thumbnail, or an icon for an effect (a body's, an ALE effect's, one with damage areas, #691: they have
+/// no model).
 fn object_thumb(e: &Entry) -> super::thumbs::Thumb {
     use super::thumbs::{Icon, Thumb};
     match e.kind {
         Kind::Body(_) => Thumb::Icon(Icon::Aura),
-        Kind::Ale(_) => Thumb::Icon(Icon::Effect),
+        Kind::Ale(_) | Kind::Effect(_) => Thumb::Icon(Icon::Effect),
         k => Thumb::Object { group: e.group, key: kind_key(k) },
     }
 }
@@ -2265,10 +2366,11 @@ impl Spot {
 /// Whether entry kind `k` drops when put in the air (the loose ones: pickups, weapons and
 /// grenades fall under play_pickups.rs's loose-body physics); breakable scenery hangs where it's
 /// put, as a level's scenery never moves (the ticket's choice, #116); an effect for a body goes
-/// on the character, and an ALE effect plays where it's put (#397); a turret hangs too (#538: a level's
+/// on the character, and an ALE effect plays where it's put (#397), as an effect with damage areas does,
+/// and with Stays each hangs where it's put (#691); a turret hangs too (#538: a level's
 /// turret is fixed where it was placed, one hangs from a doorway's head on m14_a), and so does its stand (#614).
 fn drops(k: Kind) -> bool {
-    !matches!(k, Kind::Breakable(_) | Kind::Body(_) | Kind::Ale(_) | Kind::Turret(_) | Kind::Stand(_) | Kind::OnStand(_))
+    !matches!(k, Kind::Breakable(_) | Kind::Body(_) | Kind::Ale(_) | Kind::Effect(_) | Kind::Turret(_) | Kind::Stand(_) | Kind::OnStand(_))
 }
 
 /// Where the crosshair puts an object. Following the character: on the ground under it. In the
@@ -2351,8 +2453,9 @@ fn place(commands: &mut Commands, game: &mut Game, assets: &mut ModelAssets, pla
             }
             return;
         }
-        // (an effect isn't put as an object: `object_tool` asks play_effects.rs for it)
-        Kind::Body(_) | Kind::Ale(_) => {}
+        // (an effect isn't put as an object: `object_tool` asks play_effects.rs for it, or with Stays
+        // play_editor_effects.rs, #691)
+        Kind::Body(_) | Kind::Ale(_) | Kind::Effect(_) => {}
     }
     spawn_parts(commands, game, assets, &e.model.parts, matches!(e.kind, Kind::Turret(_)), root, false);
 }
@@ -2361,7 +2464,7 @@ fn place(commands: &mut Commands, game: &mut Game, assets: &mut ModelAssets, pla
 /// grenade's place in `GrenadeKits`.
 fn kind_key(k: Kind) -> u32 {
     match k {
-        Kind::Pickup(k) | Kind::Weapon(k) | Kind::Breakable(k) | Kind::Body(k) | Kind::Ale(k) | Kind::Turret(k) | Kind::Stand(k) => k,
+        Kind::Pickup(k) | Kind::Weapon(k) | Kind::Breakable(k) | Kind::Body(k) | Kind::Ale(k) | Kind::Effect(k) | Kind::Turret(k) | Kind::Stand(k) => k,
         // (the pair's key is its base's, which no other entry of the turrets group has)
         Kind::OnStand(_) => STAND.1,
         Kind::Grenade(k) => k as u32,
@@ -2393,7 +2496,8 @@ pub(super) fn copy_button(press: usize, yaw: &mut f32, air: &mut f32) {
 /// see-through copy at the crosshair, the wheel's turn, a click placing; and the placing hooks.
 /// In edit mode its list, pick and the copy's options are the editor's screen's too
 /// (play_editor_screen.rs `ToolLists`): a row clicked there is the pick, whose copy follows the
-/// pointer, and a click in the world places it.
+/// pointer, and a click in the world places it. An effect put with Stays (#691, `Tools::effect_stays`)
+/// is asked of play_editor_effects.rs (`Requests`), which makes it, and the selection's asks for one too.
 #[allow(clippy::too_many_arguments)]
 fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
                scroll: Res<AccumulatedMouseScroll>, mut tools: ResMut<Tools>, player: Res<Player>, mut game: ResMut<GameData>,
@@ -2401,10 +2505,13 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
                (mut ghosts, mut gizmos): (Query<(&mut Transform, &mut Visibility), With<Ghost>>, Gizmos),
                mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>,
                mut bindposes: ResMut<Assets<SkinnedMeshInverseBindposes>>,
-               (mut placements, mut shelf, mut bodies, mut effects, mut seam, mut asks): (ResMut<super::editor::Placements>, ResMut<super::testpickups::Shelf>,
-                                                                                           ResMut<super::effects::BodyRequests>, ResMut<super::effects::EffectSpawns>,
-                                                                                           ResMut<super::editor_screen::ToolLists>,
-                                                                                           ResMut<super::editor_select::Asks>)) {
+               (mut placements, mut shelf, mut bodies, mut effects, mut seam, mut asks, mut stays): (ResMut<super::editor::Placements>,
+                                                                                                    ResMut<super::testpickups::Shelf>,
+                                                                                                    ResMut<super::effects::BodyRequests>,
+                                                                                                    ResMut<super::effects::EffectSpawns>,
+                                                                                                    ResMut<super::editor_screen::ToolLists>,
+                                                                                                    ResMut<super::editor_select::Asks>,
+                                                                                                    ResMut<super::editor_effects::Requests>)) {
     if list.0.is_empty() {
         let Some(kits) = kits else { return };
         list.0 = catalogue(&game.0, &kits);
@@ -2416,10 +2523,14 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
     if let Some(i) = want.map(|a| a.row()).filter(|&i| i < n) {
         tools.object = i;
     }
+    let log = std::env::var("BF_TOOLS_LOG").is_ok();
     if let Some(k) = press {
-        // (a turret pick has a fifth button, its team: #538)
-        if k == TEAM_BUTTON && list.0.get(tools.object).is_some_and(|e| e.kind.is_turret()) {
+        // (a turret pick has a fifth button, its team: #538; an effect's, Once / Stays: #691)
+        let picked = list.0.get(tools.object).map(|e| e.kind);
+        if k == FIFTH_BUTTON && picked.is_some_and(Kind::is_turret) {
             tools.turret_team = other_side(tools.turret_team);
+        } else if k == FIFTH_BUTTON && picked.is_some_and(Kind::is_effect) {
+            set_stays(&mut tools, None, player.sim_time, log);
         } else {
             let (mut yaw, mut air) = (tools.yaw, tools.air);
             copy_button(k, &mut yaw, &mut air);
@@ -2427,14 +2538,14 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
         }
     }
     let mut assets = ModelAssets { meshes: &mut meshes, materials: &mut materials, images: &mut images, bindposes: &mut bindposes };
-    let log = std::env::var("BF_TOOLS_LOG").is_ok();
     let mut click = false;
     // (what to put: the entry, where, turned how, the team a turret takes, and the number the selection
     // gave it, #187)
     let mut direct: Vec<(usize, Spot, f32, u8, Option<u32>)> = vec![];
     // the selection's asks (#187, play_editor_select.rs): objects to make again (an undo, a redo) or
-    // anew (a paste), each the entry of its kind put as it was listed
-    for r in asks.take(|t| matches!(t, super::editor::Thing::Object { .. })) {
+    // anew (a paste), each the entry of its kind put as it was listed (a staying effect's are
+    // play_editor_effects.rs's, #691)
+    for r in asks.take(|t| matches!(t, super::editor::Thing::Object { kind, .. } if !kind.is_effect())) {
         let super::editor::Thing::Object { kind, team, label } = &r.thing else { continue };
         match list.0.iter().position(|e| e.kind == *kind) {
             Some(i) => {
@@ -2448,6 +2559,7 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
     for hook in &script.now {
         match hook {
             Hook::Air(m) => tools.air = m.clamp(AIR_RANGE.0, AIR_RANGE.1),
+            Hook::Stays(to) => set_stays(&mut tools, *to, player.sim_time, log),
             Hook::Placer { object, yaw } => match find_entry(&list.0, object) {
                 Some(i) => {
                     tools.panel = Panel::Objects;
@@ -2502,41 +2614,53 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
         } else if scroll.delta.y != 0.0 {
             tools.yaw = wrap_angle(tools.yaw + TURN_STEP * scroll.delta.y.signum());
         }
-        // J: the next turret's team, while a turret is picked (#538; `npc_tool` leaves the NPC under the
-        // crosshair alone then)
+        // J: the next turret's team, while a turret is picked (#538), or Once / Stays while an effect is
+        // (#691; `npc_tool` leaves the NPC under the crosshair alone then)
         if keys.just_pressed(KeyCode::KeyJ) && list.0[tools.object].kind.is_turret() {
             tools.turret_team = other_side(tools.turret_team);
+        } else if keys.just_pressed(KeyCode::KeyJ) && list.0[tools.object].kind.is_effect() {
+            set_stays(&mut tools, None, player.sim_time, log);
         }
         click |= keys.just_pressed(KeyCode::Enter) || tools.click;
     }
-    tools.turret_pick = open && list.0.get(tools.object).is_some_and(|e| e.kind.is_turret());
+    tools.j_pick = open && list.0.get(tools.object).is_some_and(|e| e.kind.is_turret() || e.kind.is_effect());
     let (origin, dir) = crosshair(&player, &tools);
     let spot = spot_at(origin, dir, tools.freecam.is_some(), tools.air);
     if click && n > 0 {
-        // (an effect for a body goes on the controlled character wherever the crosshair is)
-        let on_body = matches!(list.0[tools.object].kind, Kind::Body(_));
+        // (an effect for a body goes on the controlled character wherever the crosshair is, Once; with
+        // Stays it's placed where it's put, #691)
+        let on_body = matches!(list.0[tools.object].kind, Kind::Body(_)) && !tools.effect_stays;
         match spot.or(on_body.then_some(Spot::Ground(Vec3::ZERO))) {
             Some(at) => direct.push((tools.object, at, tools.yaw, tools.turret_team, None)),
             None => status.message = Some(("Nothing under the crosshair".into(), MESSAGE_TIME)),
         }
     }
     for (i, at, yaw, team, id) in direct {
+        let kind = list.0[i].kind;
+        // an effect with Stays (#691): a placement that runs on where it's put, made by
+        // play_editor_effects.rs this frame (an effect for a body too: at the spot, not on the character)
+        if kind.is_effect() && tools.effect_stays {
+            stays.0.push(super::editor_effects::Request { label: list.0[i].label.clone(), kind, spot: at, yaw });
+            continue;
+        }
         // an effect for a body: on the controlled character (play_effects.rs says what it did: on, or
         // off if it was on already)
-        if let Kind::Body(kind) = list.0[i].kind {
+        if let Kind::Body(kind) = kind {
             bodies.0.push(super::effects::BodyRequest { kind, who: player.who() });
             if log {
                 println!("t {:.2}: effect {} (h_{kind:08x}) asked for on {}", player.sim_time, list.0[i].label, unit_name(&player));
             }
             continue;
         }
-        // an ALE effect nothing in the game starts: played once where it's put, turned as the copy is
-        // (play_effects.rs `start_effects` plays an effect that isn't an effect type as an ALE effect)
-        if let Kind::Ale(hash) = list.0[i].kind {
+        // an ALE effect nothing in the game starts, or an effect type with damage areas (#691): started
+        // once where it's put, turned as the copy is (play_effects.rs `start_effects` plays an effect that
+        // isn't an effect type as an ALE effect, and starts a type with all it has, as BF_TEST_EFFECT does)
+        if let Kind::Ale(hash) | Kind::Effect(hash) = kind {
             effects.0.push(super::effects::EffectSpawn { rotation: Quat::from_rotation_y(yaw), ..super::effects::EffectSpawn::new(hash, at.at()) });
             status.message = Some((format!("Started {}", list.0[i].label), MESSAGE_TIME));
             if log {
-                println!("t {:.2}: ALE effect {} (h_{hash:08x}) started at {:.2} turned {:.0} deg", player.sim_time, list.0[i].label, at.at(), yaw.to_degrees());
+                let what = if matches!(kind, Kind::Ale(_)) { "ALE effect" } else { "effect" };
+                println!("t {:.2}: {what} {} (h_{hash:08x}) started at {:.2} turned {:.0} deg", player.sim_time, list.0[i].label, at.at(), yaw.to_degrees());
             }
             continue;
         }
@@ -2588,8 +2712,10 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
         // in the air: where it will land (a line down, a ring), or a ring at its foot where it
         // will hang
         let flat = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
-        // (an effect for a body goes on the character: nothing is marked at the crosshair)
-        if let (Some(Spot::Air { at, below }), false) = (spot, matches!(list.0[i].kind, Kind::Body(_))) {
+        // (an effect for a body goes on the character, Once: nothing is marked at the crosshair; with
+        // Stays it's placed there, #691)
+        let on_body = matches!(list.0[i].kind, Kind::Body(_)) && !tools.effect_stays;
+        if let (Some(Spot::Air { at, below }), false) = (spot, on_body) {
             if drops(list.0[i].kind) {
                 gizmos.line(at, below, DROP_MARK);
                 gizmos.circle(Isometry3d::new(below + Vec3::Y * 0.02, flat), MARK_RING, DROP_MARK);
@@ -2597,8 +2723,8 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
                 gizmos.circle(Isometry3d::new(at, flat), MARK_RING, HANG_MARK);
             }
         }
-        // an ALE effect has no model: a ring on the ground where it will play
-        if let (Some(Spot::Ground(p)), Kind::Ale(_)) = (spot, list.0[i].kind) {
+        // an effect has no model: a ring on the ground where it will play, or stay (#691)
+        if let (Some(Spot::Ground(p)), true) = (spot, list.0[i].kind.is_effect() && !on_body) {
             gizmos.circle(Isometry3d::new(p + Vec3::Y * 0.02, flat), MARK_RING, DROP_MARK);
         }
     }
@@ -2606,23 +2732,34 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
     if tools.edit && open && n > 0 {
         let tool = seam.of(Panel::Objects);
         // (a pickup with no name is labelled by its hash after a space: `catalogue`)
+        // (an effect type with damage areas has its first area's time as its detail, #691)
+        let detail = |k: Kind| match k {
+            Kind::Effect(t) => game.0.effect_type_defs.get(&t).map(damage_detail).unwrap_or_default(),
+            _ => String::new(),
+        };
         tool.rows_of("objects", n, || list.0.iter().map(|e| super::editor_screen::ListRow {
-            label: e.label.trim().to_string(), category: e.group.to_string(), detail: String::new(), keys: format!("h_{:08x}", kind_key(e.kind)),
+            label: e.label.trim().to_string(), category: e.group.to_string(), detail: detail(e.kind), keys: format!("h_{:08x}", kind_key(e.kind)),
             thumb: object_thumb(e),
         }).collect());
         tool.pick = Some(tools.object);
         let at = aim_word(&tools);
         let how = match list.0[tools.object].kind {
+            // (an effect with Stays, #691: a placement, hung in the air in the free camera)
+            k if k.is_effect() && tools.effect_stays => stays_how(matches!(spot, Some(Spot::Air { .. })).then_some(tools.air), at),
             Kind::Body(_) => "a click: on the controlled character, again off".to_string(),
             Kind::Ale(_) => format!("a click: played once at {at}"),
+            Kind::Effect(_) => format!("a click: started once at {at}"),
             k if tools.freecam.is_some() => format!("a click: placed {:.1} m along {at} ({})", tools.air, if drops(k) { "drops" } else { "hangs" }),
             _ => format!("a click: placed on the ground at {at}"),
         };
-        // (a turret has a fifth button, its team: #538)
+        // (a turret has a fifth button, its team: #538; an effect too, Once / Stays: #691)
         let (mut buttons, mut team) = (copy_buttons(), String::new());
         if list.0[tools.object].kind.is_turret() {
             buttons.push(super::editor_screen::ToolButton { text: format!("Team: {} (J)", side(tools.turret_team)), on: false });
             team = format!("\nteam: {}", team_note(tools.turret_team));
+        } else if list.0[tools.object].kind.is_effect() {
+            buttons.push(stays_button(tools.effect_stays));
+            team = format!("\n{}", stays_note(tools.effect_stays));
         }
         // (#614: the pair is the demo's own pairing, said on the first line: the note keeps three lines)
         let note = if matches!(list.0[tools.object].kind, Kind::OnStand(_)) { " - the demo's own pairing" } else { "" };
@@ -2630,9 +2767,39 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
     }
 }
 
-/// The turret team button's place among the object tool's buttons (#538): the fifth, after
-/// `copy_buttons`' four.
-const TEAM_BUTTON: usize = 4;
+/// The fifth button's place among the object tool's buttons, after `copy_buttons`' four: a turret's team
+/// (#538), an effect's Once / Stays (#691).
+const FIFTH_BUTTON: usize = 4;
+
+/// The object tool's fifth button with an effect picked (#691): "Once (J)", or "Stays (J)" lit.
+fn stays_button(stays: bool) -> super::editor_screen::ToolButton {
+    super::editor_screen::ToolButton { text: format!("{} (J)", if stays { "Stays" } else { "Once" }), on: stays }
+}
+
+/// What Once and Stays mean, for the object tool's note (#691): its last line, kept to one.
+fn stays_note(stays: bool) -> &'static str {
+    if stays { "stays: starts again as it ends (J: once)" } else { "once: as it always was (J: stays)" }
+}
+
+/// The object tool's note's second line for an effect put with Stays (#691): a click places it `air` m
+/// along the ray `at` names, where it hangs (the free camera's spot in the air), else on the ground
+/// there: a breakable's words. That it stays is the third line's (`stays_note`), so this one fits the
+/// panel at the most air and the longer word ("a click: placed 40.0 m along the crosshair (hangs)").
+fn stays_how(air: Option<f32>, at: &str) -> String {
+    match air {
+        Some(m) => format!("a click: placed {m:.1} m along {at} (hangs)"),
+        None => format!("a click: placed on the ground at {at}"),
+    }
+}
+
+/// Sets how the object tool's effects are put (`Tools::effect_stays`, #691: J, the fifth button,
+/// BF_TEST_STAYS): to `to`, or the other of the two (None). BF_TOOLS_LOG says so.
+fn set_stays(tools: &mut Tools, to: Option<bool>, now: f32, log: bool) {
+    tools.effect_stays = to.unwrap_or(!tools.effect_stays);
+    if log {
+        println!("t {now:.2}: object tool: effects {}", if tools.effect_stays { "stay" } else { "play once" });
+    }
+}
 
 /// The other side for a turret's team (#538): the squad's own (0) for ENEMY_TEAM, ENEMY_TEAM for any other,
 /// as J switches the NPC menu's.
@@ -2810,20 +2977,29 @@ pub(super) fn show_panel(tools: Res<Tools>, list: Res<Catalogue>, npcs: Res<NpcL
             }
             s += &format!("Up / Down pick   Page Up / Down group   wheel turn ({:.0} deg)\n", tools.yaw.to_degrees());
             let at = aim_word(&tools);
-            s += &if matches!(list.0.get(tools.object).map(|e| e.kind), Some(Kind::Body(_))) {
+            let picked = list.0.get(tools.object).map(|e| e.kind);
+            s += &if picked.is_some_and(Kind::is_effect) && tools.effect_stays {
+                // (an effect with Stays, #691: a placement where the ring is, in the air in the free camera)
+                format!("click / Enter: place it at {at}: it STAYS,\nstarting again as it ends{}", if tools.freecam.is_some() { " (hangs in the air)" } else { "" })
+            } else if matches!(picked, Some(Kind::Body(_))) {
                 // (an effect for a body: on the controlled character, wherever the crosshair is)
                 "click / Enter: put it ON THE CONTROLLED CHARACTER;\nagain: take it off (types nothing spawns: the demo's use)".to_string()
-            } else if matches!(list.0.get(tools.object).map(|e| e.kind), Some(Kind::Ale(_))) {
+            } else if matches!(picked, Some(Kind::Ale(_))) {
                 // (an ALE effect: played once where the ring is, turned as the wheel turns it)
                 format!("click / Enter: play it once at {at} (unused in the game)")
+            } else if matches!(picked, Some(Kind::Effect(_))) {
+                // (an effect type with damage areas, #691: started once where the ring is, hurting there)
+                format!("click / Enter: start it once at {at} (its damage areas hurt)")
             } else if tools.freecam.is_some() {
                 format!("click / Enter: place IN THE AIR, {:.1} m along {at}\n(Shift + wheel); loose ones drop, scenery hangs", tools.air)
             } else {
                 format!("click / Enter: place on the ground at {at}")
             };
-            // (a turret's team: J, #538)
-            if list.0.get(tools.object).is_some_and(|e| e.kind.is_turret()) {
+            // (a turret's team: J, #538; an effect's Once / Stays, #691)
+            if picked.is_some_and(Kind::is_turret) {
                 s += &format!("\nJ team: {}", team_note(tools.turret_team));
+            } else if picked.is_some_and(Kind::is_effect) {
+                s += &format!("\nJ: {}", if tools.effect_stays { "STAYS (J again: once)" } else { "ONCE (J: stays, a placement)" });
             }
         }
         Panel::Sky | Panel::Music | Panel::Levels => {
@@ -3018,13 +3194,32 @@ mod tests {
     /// placements' (hostile) team is the squad's own and back, and the note says what each means.
     #[test]
     fn a_turret_has_a_team_button_and_two_sides() {
-        assert_eq!(copy_buttons().len(), TEAM_BUTTON);
+        assert_eq!(copy_buttons().len(), FIFTH_BUTTON);
         assert_eq!((other_side(ENEMY_TEAM), other_side(0)), (0, ENEMY_TEAM));
         assert_eq!(other_side(other_side(ENEMY_TEAM)), ENEMY_TEAM);
         assert!(team_note(ENEMY_TEAM).starts_with("enemy") && team_note(0).starts_with("friend"));
         assert_eq!(team_note(3), "team 3");
         // (BF_TEST_PLACE's seventh value is read as BF_TEST_NPC's team word is)
         assert_eq!((team_of("friend"), team_of("Enemy"), team_of("1"), team_of("10"), team_of("foe")), (Some(0), Some(ENEMY_TEAM), Some(1), None, None));
+    }
+
+    /// An effect is put Once or Stays (#691): the three effect kinds have the fifth button, which says
+    /// which (lit for Stays); a map file's effect type is the effects group's if it has it; and each line
+    /// of the note at its longest (the most air, the crosshair's word) keeps to the panel's width, so the
+    /// note stays three lines.
+    #[test]
+    fn an_effect_is_put_once_or_stays() {
+        assert!(Kind::Effect(1).is_effect() && Kind::Body(1).is_effect() && Kind::Ale(1).is_effect());
+        assert!(!Kind::Breakable(1).is_effect() && !Kind::Turret(1).is_effect() && !Kind::Effect(1).is_turret());
+        assert_eq!((stays_button(false).text, stays_button(true).text), ("Once (J)".to_string(), "Stays (J)".to_string()));
+        assert!(stays_button(true).on && !stays_button(false).on);
+        assert_eq!(effect_type_kind(EFFECTS[1].1), Kind::Body(EFFECTS[1].1));
+        assert_eq!(effect_type_kind(0x1a25_6542), Kind::Effect(0x1a25_6542));
+        assert!(!drops(Kind::Effect(1)));
+        for l in [stays_note(true).to_string(), stays_note(false).to_string(), stays_how(Some(AIR_RANGE.1), "the crosshair"),
+                  stays_how(None, "the crosshair"), "a click: started once at the crosshair".to_string()] {
+            assert_eq!(super::super::editor_screen::note_line(&l), l);
+        }
     }
 
     /// J is the next turret's team while the object menu has one picked (#538): the NPC keys leave

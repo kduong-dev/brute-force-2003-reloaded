@@ -228,6 +228,8 @@ pub fn plugin(app: &mut App) {
     super::editor_maps::plugin(app);
     // (its schedule goes after the map files')
     super::editor_lights::plugin(app);
+    // (#691: its schedule goes after the lights')
+    super::editor_effects::plugin(app);
     super::gun_choice::plugin(app);
     super::thumbs::plugin(app);
     super::npc_ghost::plugin(app);

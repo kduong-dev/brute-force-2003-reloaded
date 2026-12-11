@@ -237,13 +237,21 @@ pub struct EffectSpawn {
     pub user: f32,
     /// the rules it starts by (`Rules`)
     pub rules: Rules,
+    /// the map editor's staying effect that holds it (#691, play_editor_effects.rs: the placement's
+    /// root), which makes its ALE effects and its light itself: here only its sounds, its push to the
+    /// loose bodies, its damage areas and its shakes are started. Those areas and shakes are its own:
+    /// each takes the holder's place as it's moved (`EffectsAtWork::follow_holders`), goes with the
+    /// holder, and a start again (the effect object's restart, FUN_0021c500, its age 0) takes the
+    /// last start's away first. None for every other spawn
+    pub holder: Option<Entity>,
 }
 
 impl EffectSpawn {
     /// Effect type `kind` started at `at` with all it has: its look, its sounds, its damage areas
     /// and its shakes, unturned, from no breakable object, by the game's rules.
     pub fn new(kind: u32, at: Vec3) -> Self {
-        EffectSpawn { kind, at, origin: at, rotation: Quat::IDENTITY, source: None, look: true, owner: None, spares_owner: false, spares: None, user: 0.0, rules: Rules::Game }
+        EffectSpawn { kind, at, origin: at, rotation: Quat::IDENTITY, source: None, look: true, owner: None, spares_owner: false, spares: None, user: 0.0, rules: Rules::Game,
+                      holder: None }
     }
 
     /// Effect type `kind` started by a skill's spawner (FUN_0013e410 -> FUN_0013e600,
@@ -401,6 +409,8 @@ struct Area {
     victims: Vec<(Who, f32, f32, f32)>,
     /// it has given the controlled character the red screen tint (once an area: `AREA_TINT_RATE`)
     tinted: bool,
+    /// the staying effect that holds it (`EffectSpawn::holder`, #691): `at` and `origin` are its place
+    holder: Option<Entity>,
 }
 
 /// A shake at work: one `<shake>` record of an effect started.
@@ -416,6 +426,8 @@ struct ShakeRun {
     clock: Clock,
     /// the rules it started by (`Rules`): the point of the character it measures to
     rules: Rules,
+    /// the staying effect that holds it (`EffectSpawn::holder`, #691): `at` is its place
+    holder: Option<Entity>,
 }
 
 /// The point of `u` an effect's damage area or shake measures to (FUN_0021ade0's target vtable
@@ -431,7 +443,7 @@ fn reach_point(u: &Player, rules: Rules) -> Vec3 {
 
 /// The effects at work: their damage areas, their shakes and their sounds waiting for their delay.
 #[derive(Resource, Default)]
-struct EffectsAtWork {
+pub(super) struct EffectsAtWork {
     /// the damage areas running, one per `<Damage>` record of each effect started
     areas: Vec<Area>,
     /// the shakes running, one per `<shake>` record
@@ -442,6 +454,34 @@ struct EffectsAtWork {
     test_fired: usize,
     /// the sim time the shake last reported to BF_SHAKE_LOG (negative: not yet)
     shake_logged: f32,
+}
+
+impl EffectsAtWork {
+    /// The areas and shakes a staying effect holds (`EffectSpawn::holder`, #691) put where their holder
+    /// is now (`place`: its root's place, None once it's gone), and those of a holder that's gone taken
+    /// off: the selection's move takes a placed fire's burning with it, and its delete, an undo of its
+    /// placing or the map's end stop it (the game's areas run only while their effect object has an
+    /// ALE slot filled, 0x21bc52, and the destructor takes the slots, FUN_0021a4d0). Run each frame by
+    /// play_editor_effects.rs, after the frame's `area_damage`: an area that's moved burns from its new
+    /// place from the next frame.
+    pub(super) fn follow_holders(&mut self, place: impl Fn(Entity) -> Option<Vec3>) {
+        self.areas.retain_mut(|a| match a.holder.map(&place) {
+            None => true,
+            Some(Some(at)) => {
+                (a.at, a.origin) = (at, at);
+                true
+            }
+            Some(None) => false,
+        });
+        self.shakes.retain_mut(|s| match s.holder.map(&place) {
+            None => true,
+            Some(Some(at)) => {
+                s.at = at;
+                true
+            }
+            Some(None) => false,
+        });
+    }
 }
 
 /// The effects systems on a frame: they run among the scenery's (play_scenery.rs `SceneryStep`),
@@ -585,7 +625,10 @@ fn ale_runs(duration: f32) -> f32 {
 /// area that has a push (not when the caller plays its own look), and its damage areas and
 /// shakes set going on the effect's clock. A request for a hash that isn't an effect type is looked
 /// up as an ALE effect (#397: the unused ones the object menu lists, `BF_TEST_EFFECT=<s>,<name>,..`)
-/// and played once where it's asked for, with the rules the triggers' effects have.
+/// and played once where it's asked for, with the rules the triggers' effects have. A request with a
+/// holder (`EffectSpawn::holder`: a staying effect of the map editor's starting, or starting again,
+/// #691) has its ALE effects and light made by the holder: here its sounds, its push, and its areas
+/// and shakes in place of those of its last start.
 #[allow(clippy::too_many_arguments)]
 fn start_effects(mut commands: Commands, time: Res<Time>, mut spawns: ResMut<EffectSpawns>, mut work: ResMut<EffectsAtWork>, mut game: ResMut<GameData>,
                  mut ale: Option<ResMut<bf_viewer::ale_fx::AleAssets>>, (mut images, mut materials): (ResMut<Assets<Image>>, ResMut<Assets<StandardMaterial>>),
@@ -632,8 +675,14 @@ fn start_effects(mut commands: Commands, time: Res<Time>, mut spawns: ResMut<Eff
         // the longest of its ALE effects (the effect object's life, the notes), for the log
         let mut runs = 0.0f32;
         let listed = fx.effects.iter().filter(|&&e| e != 0).count();
+        // (a staying effect's start, #691: its holder makes the ALE effects and the light, and its areas and
+        // shakes of the last start go, as the effect object starting over sets its age to 0, FUN_0021c500)
+        if let Some(holder) = s.holder {
+            work.areas.retain(|a| a.holder != Some(holder));
+            work.shakes.retain(|r| r.holder != Some(holder));
+        }
         if s.look {
-            if let Some(ale) = ale.as_deref_mut() {
+            if let Some(ale) = ale.as_deref_mut().filter(|_| s.holder.is_none()) {
                 // (each with its creation-time, `EffectType::starts`: the object makes an entry's effect
                 // at once only when it is 0, the others when its age reaches it, FUN_00219fc0 as
                 // ale_fx.rs `StartAfter` has it: the Air Strike's six shell effects at 2 s, its
@@ -676,7 +725,7 @@ fn start_effects(mut commands: Commands, time: Res<Time>, mut spawns: ResMut<Eff
         }
         for dmg in &fx.damage {
             work.areas.push(Area { effect: s.kind, source: s.source, at: s.at, origin: s.origin, owner: s.owner, spares_owner: s.spares_owner, spares: s.spares, rules: s.rules, damage: *dmg,
-                                   clock: Clock { wait: s.wait() + dmg.delay, age: 0.0 }, victims: vec![], tinted: false });
+                                   clock: Clock { wait: s.wait() + dmg.delay, age: 0.0 }, victims: vec![], tinted: false, holder: s.holder });
             // loose bodies about (pickups, earlier debris) are thrown by it: the push its damage
             // message carries (h_ed582b3c) is what throws a body, so an area with none (the acid's
             // and gas clouds', push 0) leaves them lying. The barrels' and the rack's are all 2 or
@@ -686,10 +735,14 @@ fn start_effects(mut commands: Commands, time: Res<Time>, mut spawns: ResMut<Eff
             }
         }
         for sh in &fx.shakes {
-            work.shakes.push(ShakeRun { effect: s.kind, at: s.at, shake: *sh, clock: Clock { wait: s.wait(), age: 0.0 }, rules: s.rules });
+            work.shakes.push(ShakeRun { effect: s.kind, at: s.at, shake: *sh, clock: Clock { wait: s.wait(), age: 0.0 }, rules: s.rules, holder: s.holder });
         }
         if log {
-            let look = if s.look { format!("ALE effects run {runs:.2} s, {} sounds", fx.sounds.len()) } else { "the caller plays its look".to_string() };
+            let look = match (s.look, s.holder) {
+                (true, Some(_)) => format!("ALE effects run by the map editor's placement (it stays), {} sounds", fx.sounds.len()),
+                (true, None) => format!("ALE effects run {runs:.2} s, {} sounds", fx.sounds.len()),
+                (false, _) => "the caller plays its look".to_string(),
+            };
             // (a skill's: its owner, its user parameter, the game's rules)
             let owned = s.owner.map_or(String::new(), |w| format!(", owner {}", who_name(w, &game.0)));
             let rules = match s.rules {

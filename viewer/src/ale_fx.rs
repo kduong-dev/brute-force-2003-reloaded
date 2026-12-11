@@ -826,8 +826,11 @@ struct Batch {
     ages: f32,
 }
 
+/// One particle an effect made (`emit`), drawn and moved by `animate` until its life is over. Public for
+/// `source` only: the map editor's staying effects wait for a run's last particle (play_editor_effects.rs,
+/// #691).
 #[derive(Component)]
-struct AleParticle {
+pub struct AleParticle {
     fx: Arc<Compiled>,
     pair: usize,
     /// its effect's distance LOD when it was born (APP_LOD)
@@ -873,6 +876,14 @@ struct AleParticle {
     /// the time since its turbulence fields last pulled it: they pull once a game frame
     /// (GAME_FRAME), as the game updates its effects
     since: f32,
+}
+
+impl AleParticle {
+    /// The effect that made it (`AleEffect`'s entity). A particle is alive while it's there: `animate`
+    /// despawns it the frame its age reaches its life.
+    pub fn source(&self) -> Entity {
+        self.source
+    }
 }
 
 /// A beam ribbon: the live particles of one beam pair of one effect, joined.
@@ -1484,6 +1495,19 @@ impl AleEffect {
     /// Run the effect once (a hit, a shot's tracer): each emitter for its lifespan.
     pub fn once(fx: Arc<Compiled>, sp: f32, seed: u32) -> Self {
         AleEffect { once: true, ..Self::new(fx, sp, seed) }
+    }
+
+    /// Whether a run made with `once` has made every particle it will: each emitter's time is past its
+    /// lifespan, where `emit` stops it (a counted or beam emitter's last batch comes in the game frame
+    /// that reaches its lifespan: a GAME_FRAME more for every emitter). Its particles may still be alive.
+    /// False for a run that loops (`new`), for one waiting to start (`StartAfter`: its time doesn't run
+    /// while it's inactive) and, in practice, for one with an emitter that never finishes
+    /// (`ENDLESS_LIFESPAN` and more). The map editor's staying effects start again once every run of
+    /// theirs is done so and has no particle left (play_editor_effects.rs, #691): the effect object's
+    /// test that all its ALE slots are empty (0x21bc34; a slot is emptied when its effect answers
+    /// "finished", FUN_0021a850 at 0x21aafd).
+    pub fn emitting_done(&self) -> bool {
+        self.once && self.fx.pairs.iter().all(|p| self.t >= p.emitter.float(LIFESPAN).unwrap_or(1.0).max(0.01) + GAME_FRAME)
     }
 
     fn random(&mut self) -> f32 {

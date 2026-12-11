@@ -450,7 +450,8 @@ enum Class {
     /// a loose object (a pickup, a gun, a grenade; the level's too): lies on the floor under it, or
     /// falls from where it's put in the air
     Loose,
-    /// a placed breakable (its box isn't the arena's): on the floor under it, or hanging where it's put
+    /// a placed breakable (its box isn't the arena's), or an effect that stays (#691,
+    /// play_editor_effects.rs: it has no box at all): on the floor under it, or hanging where it's put
     Hung,
     /// a placed light (#189, play_editor_lights.rs): it hangs where it's put, as a breakable in the air
     /// does, but moved across (a drag, a step, a move to a place, a copy beside it) it keeps its height
@@ -470,13 +471,13 @@ enum Class {
 }
 
 /// How placed thing `thing` keeps to the ground (`Class`): an NPC; a pickup, a gun or a grenade
-/// loose; a breakable hung; a light (#189) a light; a piece of scenery, a turret or a stand solid. A
-/// copy's too (Ctrl+D seats one so).
+/// loose; a breakable or an effect that stays (#691) hung; a light (#189) a light; a piece of
+/// scenery, a turret or a stand solid. A copy's too (Ctrl+D seats one so).
 fn class_of(thing: &Thing) -> Class {
     match thing {
         Thing::Npc { .. } => Class::Npc,
         Thing::Object { kind: Kind::Pickup(_) | Kind::Weapon(_) | Kind::Grenade(_), .. } => Class::Loose,
-        Thing::Object { kind: Kind::Breakable(_), .. } => Class::Hung,
+        Thing::Object { kind: Kind::Breakable(_) | Kind::Body(_) | Kind::Ale(_) | Kind::Effect(_), .. } => Class::Hung,
         Thing::Light(_) => Class::Light,
         _ => Class::Solid,
     }
