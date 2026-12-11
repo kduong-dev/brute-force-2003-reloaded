@@ -450,7 +450,12 @@ fn get_out(v: &Vehicle, seat: Seat, m: &mut Player, others: &[Vec3], wrecked: bo
             match in_the_air(v, seat) {
                 Some(feet) => {
                     super::testtools::teleport(m, feet, yaw);
-                    format!("beside its seat in the air, {feet:.2}: the hummer has gone over the edge (#662 on #674)")
+                    // (#692: its fall began where the hummer's did, not in the air it is put out in: it dies under the floor as the hummer's
+                    // other riders, play_editor_edge.rs `let_go`)
+                    if let Some(a) = world::arena() {
+                        super::editor_edge::let_go(&a, m);
+                    }
+                    format!("beside its seat in the air, {feet:.2}: the hummer has gone over the edge or into a hole (#662 on #674, #692)")
                 }
                 None => {
                     super::testtools::teleport(m, beside, yaw);

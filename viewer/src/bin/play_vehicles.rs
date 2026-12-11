@@ -1706,6 +1706,10 @@ fn leave(s: &mut Session, exit: Option<Exit>, player: &mut Player, why: End, put
         if player.dead {
             camera::dead_moved(player);
         }
+    } else if let Some(a) = world::arena() {
+        // (#692: left where it was parked, in the air beside a hummer gone over the edge or into a hole, its fall began where the
+        // hummer's did: it dies under the floor as the hummer's riders, play_editor_edge.rs `let_go`)
+        super::editor_edge::let_go(&a, player);
     }
     player.use_held = false;
     // (the body's camera cuts back with its wall test, as the first-person view's does (`cut_walled`): the game's own cut has none (0x70339-0x70345), and
