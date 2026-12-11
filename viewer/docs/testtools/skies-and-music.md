@@ -10,6 +10,11 @@
   (`SkyLayer` entities) and the clear colour becomes its `<background-color>`; "none" puts the map's own clear colour back
   (the flat floor's is black). The camera's far plane goes out to 5000 m, a level's, so the flat
   floor's (Bevy's 1000 m) reaches the layers.
+  * **The map's lighting** (#704, play_editor_lighting.rs): in the map editor's screen the sky menu
+    has a button, `Map lighting: sun, fill, ambient`, that opens a page of its own (`MAP LIGHTING`):
+    the map's sun, fill and ambient, the map's own, Night, Day or a level's, saved with the map. A
+    sky pick doesn't change the lighting, nor the lighting the sky: a night map wants a dark sky too
+    (e01's, m14_a's). See [editor.md](../editor.md), "Map lighting".
 * **Music**: the list is every level of the game's list whose `data/sounds/<level>.xwb` has
   tracks (its first 16 KB read for the names; mp2, mp3, mp6 and splash_screen are empty
   stubs). A pick decodes the bank and reads that level's sound bank for the tracks' Types on a

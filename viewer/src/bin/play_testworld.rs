@@ -545,8 +545,9 @@ fn find_level(lists: &Lists, name: &str) -> Option<usize> {
     find_entry(&lists.levels, name)
 }
 
-/// `find_level`'s rule on a list of levels (`level_list`'s, as the menus' is).
-fn find_entry(levels: &[Entry], name: &str) -> Option<usize> {
+/// `find_level`'s rule on a list of levels (`level_list`'s, as the menus' is; the map lighting's
+/// "as level" hook's too, #704).
+pub(super) fn find_entry(levels: &[Entry], name: &str) -> Option<usize> {
     let n = name.trim().to_ascii_lowercase();
     let n = if n == "test" { "flat".to_string() } else { n };
     levels.iter().position(|e| e.zone == n).or_else(|| levels.iter().position(|e| e.title.to_ascii_lowercase().contains(&n)))
@@ -737,6 +738,10 @@ fn world_menus(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
             world.sky_pick = (world.sky_pick as i32 + d).rem_euclid(n as i32) as usize;
             if take || clicked(n) {
                 sky = Some(pick_of(world.sky_pick, &lists.skies));
+            }
+            // (the screen's button: the map lighting's page, #704, play_editor_lighting.rs)
+            if press == Some(0) {
+                tools.panel = Panel::Lighting;
             }
         }
         // a bank's track list: Up / Down pick, Enter or a click plays the track alone, Esc or Backspace
@@ -1031,9 +1036,9 @@ fn world_menus(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
 /// frame in edit mode: its rows (the levels under the level list's groups, the test map and the
 /// menus' own rows first under no heading; a bank with its tracks' names to search by; a bank's track
 /// list by place, with each track's role and length; the saved maps after the levels, #188, each with
-/// its level, made anew when the folder's listing changes), its pick, its buttons (the music menu's
-/// Shift+Enter, Left and Right, its track list's back; the level menu's load and save, the name it
-/// saves under, `name`) and what's shown or playing now.
+/// its level, made anew when the folder's listing changes), its pick, its buttons (the sky menu's map
+/// lighting, #704; the music menu's Shift+Enter, Left and Right, its track list's back; the level menu's
+/// load and save, the name it saves under, `name`) and what's shown or playing now.
 fn publish(seam: &mut super::editor_screen::ToolLists, panel: Panel, world: &mut World, lists: &Lists, map: &str,
            (files, name): (&super::editor_maps::MapFiles, &str)) {
     use super::editor_screen::{ListRow, ToolButton};
@@ -1057,7 +1062,7 @@ fn publish(seam: &mut super::editor_screen::ToolLists, panel: Panel, world: &mut
             tool.partial = !lists.scanned;
             let loading = world.sky_loading.as_ref().map_or(String::new(), |l| format!("   (loading {})", l.0));
             let listing = if lists.scanned { "" } else { "\n(listing the levels' skies...)" };
-            tool.show(vec![], format!("now: {}{loading}{listing}", world.sky));
+            tool.show(vec![button(super::editor_lighting::OPEN_BUTTON.into())], format!("now: {}{loading}{listing}", world.sky));
         }
         Panel::Music => {
             let tool = seam.of(Panel::Music);

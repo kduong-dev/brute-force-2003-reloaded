@@ -11,7 +11,9 @@
 //!    intensity and range, its place and turn and whether it hangs); the level's own objects the
 //!    selection moved or deleted (play_editor_select.rs `LevelEdits`); the ground, its paint and its
 //!    pools (#194, #195, #186, the test map's); the sky and the music picked (play_testworld.rs
-//!    `World::picked`); the squad's slots and their guns (play_testsquad.rs `Roster`,
+//!    `World::picked`); the map's lighting where it has its own (#704, play_editor_lighting.rs: a member
+//!    of its own, `lighting`; a file without one, an older demo's, lights the map as before); the squad's
+//!    slots and their guns (play_testsquad.rs `Roster`,
 //!    play_gun_choice.rs `Guns::squad`); the edit camera; and whether the test map's floor is bare
 //!    (#309, `bare`: a map the front end's CREATE LEVEL made, without the test map's rack, pickups,
 //!    pillars and music, play.rs `bare_floor`). The editor's scripting (#532) and tunnel
@@ -106,8 +108,8 @@ pub(super) const VERSION: u32 = 1;
 /// The level menu's group of the saved maps, after the levels (play_testworld.rs).
 pub(super) const SAVED_GROUP: &str = "saved maps";
 /// The top-level members this demo reads (`MapFile::from_json`); any other is kept (`Kept::members`).
-const MEMBERS: [&str; 14] = ["format", "version", "name", "level", "bare", "camera", "sky", "music", "squad", "placed", "lights", "level_objects", "ground",
-                               "pools"];
+const MEMBERS: [&str; 15] = ["format", "version", "name", "level", "bare", "camera", "sky", "music", "squad", "placed", "lights", "level_objects", "ground",
+                               "pools", "lighting"];
 /// The longest map name (characters): a longer one is cut where it's typed, named by a hook or read
 /// (`clean_name`); a line of the status bar cuts it shorter where it must (play_editor_screen.rs
 /// `fit`). The demo's.
@@ -157,7 +159,8 @@ const RESERVED: [&str; 4] = ["CON", "PRN", "AUX", "NUL"];
 /// map, play.rs `bare_floor`; the test map's alone), the edit camera, the sky and music picked (their
 /// hooks' words: play_testworld.rs `World::picked`; None, the map's own), the squad, what the tools
 /// placed (the lights among them, #189: the file has them in a section of their own), the level's
-/// objects changed, the ground and the pools; and what this demo didn't load of it (`Kept`).
+/// objects changed, the ground and the pools; the map's lighting (#704, play_editor_lighting.rs: None,
+/// the map's own); and what this demo didn't load of it (`Kept`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct MapFile {
     pub(super) version: u32,
@@ -167,6 +170,7 @@ pub(super) struct MapFile {
     pub(super) camera: Option<FileCamera>,
     pub(super) sky: Option<String>,
     pub(super) music: Option<String>,
+    pub(super) lighting: Option<super::editor_lighting::MapLighting>,
     pub(super) squad: Option<FileSquad>,
     pub(super) placed: Vec<FilePlacement>,
     pub(super) level_objects: Vec<LevelEdit>,
@@ -455,9 +459,10 @@ impl MapFile {
     /// The file's text (the module's notes; the format in viewer/docs/editor.md, "Saving and loading a
     /// map"): `format`, `version`, `name` and `level` first (the folder's listing reads them, `peek`),
     /// `bare` where the floor is (#309; a map whose floor isn't has none, as before it), then the
-    /// camera, the sky, the music, the squad, the placed things, the lights (#189), the level's
-    /// objects, the ground and the pools, each list's kept entries after its own (`Kept`), the kept
-    /// ground where there is none, and last the members this demo doesn't know, as they were.
+    /// camera, the sky, the music, the map's lighting where it has its own (#704), the squad, the placed
+    /// things, the lights (#189), the level's objects, the ground and the pools, each list's kept entries
+    /// after its own (`Kept`), the kept ground where there is none, and last the members this demo
+    /// doesn't know, as they were.
     pub(super) fn to_json(&self) -> String {
         let mut top: Vec<(&str, Value)> = vec![
             ("format", Value::text(FORMAT)),
@@ -476,6 +481,9 @@ impl MapFile {
         }
         if let Some(m) = &self.music {
             top.push(("music", Value::text(m.clone())));
+        }
+        if let Some(l) = &self.lighting {
+            top.push(("lighting", super::editor_lighting::lighting_json(l)));
         }
         if let Some(s) = self.squad {
             let keys = |k: &[Option<u32>; SQUAD]| Value::Array(k.iter().map(|k| k.map_or(Value::Null, hash)).collect());
@@ -556,6 +564,13 @@ impl MapFile {
                     Some(s) => *slot = Some(s.to_string()),
                     None => problems.push(format!("the {key}: it isn't a string (left out)")),
                 },
+            }
+        }
+        // the map's lighting (#704): one the editor couldn't have set is left out, and the map has its own
+        if let Some(v) = top.get("lighting").filter(|v| !v.is_null()) {
+            match super::editor_lighting::read_lighting(v) {
+                Ok(l) => file.lighting = Some(l),
+                Err(why) => problems.push(format!("the lighting: {why} (left out)")),
             }
         }
         if let Some(s) = top.get("squad").filter(|s| !s.is_null()) {
@@ -1507,6 +1522,8 @@ struct Making<'w> {
     script: ResMut<'w, Script>,
     status: ResMut<'w, UsePanel>,
     typing: ResMut<'w, super::editor_screen::Typing>,
+    /// the map's lighting (#704): what a save writes, and what a load sets
+    lighting: ResMut<'w, super::editor_lighting::MapLight>,
 }
 
 /// What `maps` reads to save a map and check a loaded one: the menus' picks (the sky, the music), the
@@ -1782,6 +1799,7 @@ fn gather(name: &str, kept: &Kept, input: &Input, making: &Making, reading: &Rea
         camera: making.tools.freecam.filter(|_| edit).map(|c| FileCamera { at: c.pos, yaw: c.yaw, pitch: c.pitch }),
         sky: sky.map(str::to_string),
         music: music.map(str::to_string),
+        lighting: making.lighting.setting(input.session.maps).cloned(),
         squad: Some(FileSquad { types: reading.roster.0, guns: making.guns.squad }),
         placed,
         level_objects,
@@ -1838,7 +1856,7 @@ fn start_load(files: &mut MapFiles, path: &Path, input: &Input) -> Result<(Strin
 /// review); the edit camera put where it was; the sky, the music and each squad slot that differs asked
 /// of their hooks (due next frame), each checked first as its hook checks it (play_testworld.rs
 /// `pick_problem`, a type with its model) so one that can't be is counted among the load's problems, and
-/// each slot's gun given. What's left out is kept (`Kept`).
+/// each slot's gun given; the map's lighting set (#704). What's left out is kept (`Kept`).
 fn load_start(p: &mut Pending, edit: bool, input: &Input, making: &mut Making, reading: &Reading) {
     let game = &input.game.0;
     p.started = super::editor_freeze::hooks_clock(&input.player);
@@ -1916,6 +1934,9 @@ fn load_start(p: &mut Pending, edit: bool, input: &Input, making: &mut Making, r
     if !hooks.is_empty() {
         making.script.insert(super::editor_freeze::hooks_clock(&input.player), hooks);
     }
+    // the map's lighting (#704): the file's, made this frame (play_editor_lighting.rs runs after the
+    // maps); a file without one, an older one's, leaves the map's own
+    making.lighting.load(f.lighting.clone(), input.session.maps);
     making.status.message = Some((format!("Loading map \"{}\"", f.name), MESSAGE_TIME));
 }
 
@@ -2212,6 +2233,7 @@ mod tests {
             camera: Some(FileCamera { at: Vec3::new(0.1, 12.345_679, -7.0), yaw: -0.0, pitch: -0.785_398_2 }),
             sky: Some("sdm_e34".into()),
             music: Some("track:sdm_e34:2".into()),
+            lighting: Some(super::super::editor_lighting::tests::sample()),
             squad: Some(FileSquad { types: [Some(0x1234_abcd), None, Some(7), Some(0xffff_ffff)], guns: [None, Some(0xfa9e_169d), None, None] }),
             placed: vec![
                 FilePlacement { id: 1, thing: FileThing::Object { what: ObjectKind::Turret, key: 0x13e0_90b2, team: Some(1), label: "Human turret (e05)".into() },
