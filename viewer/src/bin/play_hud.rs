@@ -483,6 +483,13 @@ fn frame_stretch(max_health: f32) -> f32 {
 /// inside stays as it is.
 const LOW_GREEN: f32 = 0.15;
 
+/// A frame texel in the low blink's red (see LOW_GREEN): its luminance in red, `LOW_GREEN` of it in green, no blue, its own alpha.
+/// The stamina frame's lower half (`tutorial_piece`) and the hummer bar's frame (play_vehicle_hud.rs, #663) are tinted so.
+pub(super) fn low_red(p: [u8; 4]) -> [u8; 4] {
+    let l = 0.299 * p[0] as f32 + 0.587 * p[1] as f32 + 0.114 * p[2] as f32;
+    [l.round() as u8, (l * LOW_GREEN).round() as u8, 0, p[3]]
+}
+
 /// One piece of the tutorial picture, its columns (upright, all its rows TB_ROWS), the bars
 /// emptied; `red`: the low-stamina blink's copy of it, its lower half (from TB_LOWER) in red
 /// (LOW_GREEN), the stamina channel's inside kept. (The halves are one image, not two nodes: two
@@ -496,8 +503,7 @@ fn tutorial_piece(w: u32, h: u32, px: &[u8], (x0, x1): (u32, u32), red: bool) ->
         let i = (((h - 1 - y) * w + x) * 4) as usize;
         let p = [px[i], px[i + 1], px[i + 2], px[i + 3]];
         if red && y >= TB_LOWER {
-            let l = 0.299 * p[0] as f32 + 0.587 * p[1] as f32 + 0.114 * p[2] as f32;
-            return [l.round() as u8, (l * LOW_GREEN).round() as u8, 0, p[3]];
+            return low_red(p);
         }
         p
     };
@@ -724,10 +730,11 @@ const ENERGY_FILL: u32 = 0xE11C_7D04;
 /// FUN_000b7bf0; #35 spec 5.2-5.4). The fill brightens toward white when the value changes:
 /// set to 0.5 on a rise (+0xb8) and 1.0 on a fall (+0xbc) by FUN_000b7850, fading by 0.5 a
 /// second (FUN_000b75a0). So it's white while a skill drains it and pale while it refills (take01
-/// `f163`, `f1124`), and pale fades to teal in 1 s once full (take25 11.53-12.48 s).
-const BRIGHTEN_RISE: f32 = 0.5;
-const BRIGHTEN_FALL: f32 = 1.0;
-const BRIGHTEN_FADE: f32 = 0.5;
+/// `f163`, `f1124`), and pale fades to teal in 1 s once full (take25 11.53-12.48 s). The hummer's
+/// bar takes them too (play_vehicle_hud.rs, #663).
+pub(super) const BRIGHTEN_RISE: f32 = 0.5;
+pub(super) const BRIGHTEN_FALL: f32 = 1.0;
+pub(super) const BRIGHTEN_FADE: f32 = 0.5;
 /// The bar's shown value (the trail's end) follows the value up at +0x70 8 and down at +0x74 12
 /// bar units a second (FUN_000b75a0), 12 x 1.66 = 19.9 screen units a second for everyone (take03
 /// after the poke: 19.7 a second), after a delay of +0x64 / +0x60 (0 for stamina: FUN_000b7bf0;
@@ -740,7 +747,41 @@ const TRAIL_DOWN: f32 = 12.0;
 /// while it's below 0 (the draw at 0xb71d0). So 1.0 s red, 1.0 s normal, starting red, stopping at
 /// once above 15% (take02, take03, take07, take11, take17: red 0.98-1.08 s, gaps 1.00-1.07 s).
 const LOW_STAMINA: f32 = 0.15;
-const BLINK_SPAN: f32 = 1.0;
+pub(super) const BLINK_SPAN: f32 = 1.0;
+/// The bar widget's own low threshold, the base class's +0x68: 0.25 of the max (FUN_000b6cc0 stores
+/// 0x3e800000 there; the stamina subclass puts `LOW_STAMINA` over it). The game's health bar blinks
+/// under it; the demo's health bar doesn't yet (#142), the hummer's bar does (play_vehicle_hud.rs,
+/// #663).
+pub(super) const LOW_HEALTH: f32 = 0.25;
+
+/// One frame (`dt` s) of the bar widget's low blink (FUN_000b76c0, see LOW_STAMINA): while the value
+/// is low (`low`: at most the threshold's share of the max) the wave `blink` runs at 1 a second
+/// toward its way `dir` (-1 down, 1 up), turning at -/+ half of `BLINK_SPAN`; above it the wave is
+/// 0, heading down. The frame is red while the wave is below 0.
+pub(super) fn low_blink_step(blink: &mut f32, dir: &mut f32, low: bool, dt: f32) {
+    let half = BLINK_SPAN * 0.5;
+    if !low {
+        *blink = 0.0;
+        *dir = -1.0;
+    } else {
+        *blink += dt * *dir;
+        if *blink <= -half || *blink >= half {
+            *dir = -*dir;
+            *blink = blink.clamp(-half, half);
+        }
+    }
+}
+
+/// A fill's texels `texels` mixed toward white by `b` (0-1) in sRGB into `out` (the same length),
+/// alpha kept: the brighten's draw (FUN_000b73d0, see `update_stamina_bar`).
+pub(super) fn brightened(out: &mut [u8], texels: &[u8], b: f32) {
+    for (o, i) in out.chunks_exact_mut(4).zip(texels.chunks_exact(4)) {
+        for c in 0..3 {
+            o[c] = (i[c] as f32 + (255.0 - i[c] as f32) * b).round() as u8;
+        }
+        o[3] = i[3];
+    }
+}
 /// The bars' "full" flash (#15): a power-up the character can't take (its item set's "can take",
 /// 0x148d40: HEALTH POWER at full health, STAMINA POWER at full stamina) starts the flash of the
 /// bar it would fill, on the HUD of the player whose character it is (0x6ef00), through 0x146900:
@@ -1666,17 +1707,9 @@ fn update_stamina_bar(time: Res<Time>, player: Res<Player>, mut bar: ResMut<Stam
         } else if bar.shown > bar.value {
             bar.shown = (bar.shown - dt * TRAIL_DOWN).max(bar.value);
         }
-        let half = BLINK_SPAN * 0.5;
-        if bar.value > LOW_STAMINA * max {
-            bar.blink = 0.0;
-            bar.blink_dir = -1.0;
-        } else {
-            bar.blink += dt * bar.blink_dir;
-            if bar.blink <= -half || bar.blink >= half {
-                bar.blink_dir = -bar.blink_dir;
-                bar.blink = bar.blink.clamp(-half, half);
-            }
-        }
+        let low = bar.value <= LOW_STAMINA * max;
+        let bar = &mut *bar;
+        low_blink_step(&mut bar.blink, &mut bar.blink_dir, low, dt);
         // the label: full while on, then the hold, then the fade; full while a skill's own hold
         // of the name runs (the widget's timer, `Skill::name_hold`: the Orbital Beam's press sets
         // it to 0.2, FUN_0013e910, and it never goes on), then the fade at once
@@ -1702,14 +1735,7 @@ fn update_stamina_bar(time: Res<Time>, player: Res<Player>, mut bar: ResMut<Stam
         if let Some(data) = images.get_mut(&gen.stamina_fill).and_then(|i| i.data.as_mut()) {
             match flashed {
                 Some(f) if f.len() == data.len() => data.copy_from_slice(&f),
-                _ => {
-                    for (o, i) in data.chunks_exact_mut(4).zip(gen.stamina_texels.chunks_exact(4)) {
-                        for c in 0..3 {
-                            o[c] = (i[c] as f32 + (255.0 - i[c] as f32) * b).round() as u8;
-                        }
-                        o[3] = i[3];
-                    }
-                }
+                _ => brightened(data, &gen.stamina_texels, b),
             }
         }
     }

@@ -863,6 +863,12 @@ The 0.5 s blend back to the body's camera (`blend_back`) after A, or after a wre
 * **The HUD off** (`hud::HudOff`: `BF_NO_HUD` or the HUD setting off): no bar; the leave line stays, as the
   turret's controls line and the hint lines do (#478's rule: what tells the player how to get out isn't the HUD).
   Round 1 drew the bar regardless.
+* **The flash and the blink** (#663, the product owner's call of 2026-12-10: the bar widget's rules, which the character bars
+  follow, on the hummer's): a hit flashes the fill toward white, 1.0 on a fall and 0.5 on a rise of its hit points, fading 0.5 a
+  second (`FUN_000b7850`, `FUN_000b75a0`, `FUN_000b73d0`; the bar's first frame doesn't flash); at or under a quarter of its full
+  (`FUN_000b6cc0`'s +0x68) its frame blinks red and glass, about a second each (`FUN_000b76c0`'s wave, `0xb71d0`'s red as the
+  demo's character frames have it). With the HUD off neither shows. See
+  [a damaged hummer shows it](#vehicles-a-damaged-hummer-shows-it-663).
 * **The fade**: both fade in over 1 s as the turret's controls widget does (0xca980); hidden while the Squad Command
   menu or its Move To cursor is up, in the map editor's edit mode and under a turret's HUD; the letterbox fades it
   with the rest of the HUD. The ride's end removes it; back on foot the HUD is as before.
@@ -3550,3 +3556,203 @@ regression pairs above, the cab's sweep and the hit parts' run again or first on
   "the body stays where it is parked, at [..]" with the AI driver's parked spot (play_vehicles.rs `leave` prints `Session::parked` for
   any ride's end with no exit spot, #561's put-out rider's too), not where the throw set the rider down (`sheet_roll180hand.png`'s run:
   "at [22.62, 16.88, -22.79]", Brutus thrown to [17.71, 16.88, -23.57]).
+
+### Vehicles: a damaged hummer shows it (#663)
+
+A hummer losing hit points shows it before it dies: light smoke from its bonnet at half its hit points, black smoke and bursts of
+sparks with a zap at a quarter, a fire on the bonnet with its crackle at a tenth, and the engine of the one the player rides misfires.
+The ridden hummer's bar flashes on every hit and its frame blinks red at a quarter. **The stages are the demo's own, invented** (the
+game has none: below); **every effect and sound is the game's own**. The product owner's decisions on the ticket: the stages, their
+look and the bar's flash and blink (2026-12-10), and the orange `wmat_metal2` sparks for the bursts rather than `breakup_autocan`'s
+blue arcs (2026-12-11). The leads are `todo/drafts/hummer-damage-cues.md` and the ticket; no footage exists or can (the game shows
+nothing to film).
+
+`src/bin/play_vehicle_damage.rs` is most of it. It reaches the rest through small edits: `ale_fx.rs` (`AleEffect::carried`,
+`with_carried`: an effect whose particles ride on it), `play_hud.rs` (the bar widget's rules shared: `LOW_HEALTH`, `low_blink_step`,
+`brightened`, `low_red`, and the brighten and blink constants made visible to the module beside it), `play_vehicle_hud.rs` (the flash
+and the blink), `play_vehicle_sound.rs` (`hum` applies the misfire's dip; `heard_at` shared), `play_vehicle_wreck.rs` (`wreck` and its
+`Wrecks` visible to the ordering) and `play.rs` (the module, its plugin, `borrow` at a hummer map's load). Read from default.xbe (rows in
+the [code map](../code-map/README.md): hud.md's bar widget rows `FUN_000b6cc0`, `0xb71d0`, `FUN_000b73d0`, `FUN_000b75a0`,
+`FUN_000b76c0`, `FUN_000b7850`; damage-and-combat.md's `FUN_002232d0`, `FUN_00156e50`; effects-ale.md's `0x219950`, `FUN_0015b000`;
+ai.md's `0x116180`, `FUN_0001ab90`; weapons-and-projectiles.md's `0x22a450`; other.md's `FUN_001fe3d0`; levels-and-triggers.md's
+`0x18e7a0`; sound.md's `FUN_00314e64`).
+
+#### What the real game does
+
+Nothing like it. No object shows its damage before it dies: take-damage (`FUN_002232d0`) posts CBT_DAMAGED and lowers the hit points,
+a game object's handler (`FUN_00156e50`) answers CBT_DAMAGED with the trigger event DAMAGED (`FUN_001fe3d0`), its push and the cash, and
+a turret's (`0x22a450`) hands it on the same way; nothing on the path reads the share of hit points left. The game's only steps by a
+share of health are a character's brain's (EVT_HEALTH_PCT_75, _50 and _25, `0x116180`) and the squad's EVT_HEALTH_LOW at 50
+(`FUN_0001ab90`). The hummer's type (`fv_hummer`, 100 hit points) has empty attached-effect slots and an empty debris list, no damaged
+mesh or texture, and no engine or exhaust point (its four hardpoints are a row across the rear bed); the data has no sputter, alarm or
+warning sound. The bar widget the hummer's bar copies (Vehicles 4) has the rules the bar now follows: a fall of its value brightens its
+fill to 1.0 and a rise to 0.5 (`FUN_000b7850`), which fades 0.5 a second (`FUN_000b75a0`) as the fill is mixed toward white
+(`FUN_000b73d0`), and at or under a quarter of its most (`FUN_000b6cc0`'s +0x68, 0.25) a triangle wave (`FUN_000b76c0`) tints its frame
+red half the time (`0xb71d0`).
+
+#### What is the demo's own
+
+* **The stages** (`Stage::of`): the share is the hummer's hit points (`Scenery::hit_points`: shots, blasts, crashes and the hooks all
+  go through the object's own damage, Vehicles 7) over its full, the more of its type's and what it had at the map's start (100 on every
+  map). The ride HUD's bar takes its full by the same rule as the ride starts, so the two can differ only under `BF_SCENERY_HP`, for a
+  hummer given more than its type's 100 and hit before the ride: the stages then go by the map's start and the bar by the ride's, and
+  the bar's red blink need not come with the black smoke. A stage starts when the share is **at or under** its threshold, as the bar's
+  blink does: `LIGHT_SMOKE_AT` 0.5, `BLACK_SMOKE_AT` 0.25 (the bar widget's own, so the black smoke comes with the red blink) and
+  `FIRE_AT` 0.10, all **invented**. They are the hummer object's, ridden or not: a parked hummer that has been shot smokes too.
+  * **Stage 1, light smoke**: `smoke_light` (h_1833ec64: a thin pale plume, cards 0.5 to 1.6 m); the ridden hummer's engine misfires
+    every 4 to 8 s (`MISFIRE_GAP_LIGHT`).
+  * **Stage 2, black smoke and sparks**: `breakup_autocan_smoke` (h_e2f46e7b, the human turret's wreck slot's smoke, which the game never
+    starts as it is `is-static`, `FUN_0015b000`: cards 1.05 to 3.71 m, grey 0.45 at its birth darkening to 0.11, at most half opaque)
+    in place of the light smoke; **a burst of `wmat_metal2`'s orange sparks** (h_0a036f4d, the spark half of a metal hit: the product
+    owner's choice of 2026-12-11) as the stage starts and then every 1.5 to 4 s (`BURST_GAP`), at a random point of the bonnet's top
+    (82% of them, by its area) or of the grille (`burst_point`), each with **the zap** h_0a631667 at the point (the game's console and
+    big lamppost breakups play it); the misfires every 1 to 3 s (`MISFIRE_GAP_HEAVY`).
+  * **Stage 3, fire**: `trashfire_outside` (h_edc1ab42, the outdoor trash fires' flames) and its light `light_campfire` (h_fe12ab97)
+    under the black smoke, and **the fire loop** `obj_casp_chopperburn` (h_f5c6b0a2: e01's downed chopper's burn, 2.35 s, falloff 10 and
+    50 m, so it is heard from the ride's chase view, which the trash fire's own loop, 3 and 10 m, is not), fading in over 0.3 s, its
+    volume set each frame by its distance from the listener (the game's rolloff, `FUN_00314e64`). The misfires go on.
+  * **The death** is Vehicles 7's blast, wreck and fire. The frame the hummer dies, a frame before the swap, **its stage effects die
+    down** (no new particles; those out live their lives, as a hardpoint effect's going does, #308), its sparks and misfires stop and
+    **the fire loop fades out** over 0.3 s. A hummer broken, or taken away by a destroyer trigger, does the same. **The map editor's
+    deletion doesn't**: it puts the hummer 1000 m under where it is and hides it, without taking it away (editor.md), and the cues
+    follow it there, as a deleted sconce's flame burns on under the map (Not done, below).
+* **Where on the hummer** (`BONNET`, 0, 1.62, -1.90 in its own frame): the middle of the top of the bonnet's geoset
+  (`BF_PART_DUMP=f624d98a`). The stage effects stand there upright, turned to the hummer's heading, and follow it each frame. The
+  smoke's particles stay where they were born, so a moving hummer trails its smoke; **the fire's and its light's ride on the effect**
+  (`AleEffect::with_carried`: the trash fire's emitter says its particles are not attached, h_e2999ffd false, which left in the world
+  laid its 0.8-1.6 s flames 12 to 24 m behind a hummer at its top speed), so the fire stays on the bonnet. A hummer on its roof keeps the
+  point in its own frame, under the hull near the ground: its flames show between the front wheels.
+* **The misfire** (`Misfire`): the data has no sputter, so the cue is #639's engine voice dipping: at once to 0.3 of its volume and a
+  quarter of an octave down (`MISFIRE_VOLUME`, `MISFIRE_OCTAVES`), back in a straight line over 0.1 to 0.3 s (`MISFIRE_LENGTH`). Only
+  while the player rides the hummer and its engine runs (not flooded, not in a quiet world).
+* **Under a liquid** (#650): while the bonnet's point is in a liquid (`Arena::liquid_inside`) the stage effects die down, no sparks
+  burst and the fire loop stops; they start again when it comes out. A flooded hummer (a hub under) whose bonnet is over the surface
+  goes on smoking and burning; its engine is dead, so it misfires no more.
+* **The bar** (play_vehicle_hud.rs `RideHud::step`, while the player rides it): a hit flashes the fill toward white, 1.0, and a rise of
+  its hit points 0.5, fading 0.5 a second (gone 2 s after a hit; the bar's first frame doesn't flash); at or under a quarter of its full
+  the frame blinks red and glass, about a second each (`hud::low_blink_step`, the character bars' wave; the red copy of each frame piece
+  is made with the bar, `hud::low_red`, the demo's character frames' tint by luminance). With the HUD off there is no bar, so neither
+  shows; the effects and the sounds are the same. The body's bars are not touched.
+* **The random** for the gaps, the burst points and the effects' seeds is each hummer's own (`Hummer::random`, the game's LCG step from
+  its placement's name), not the shots' `GameRandom`, so a hummer's cues move no shot's damage roll or effect and `BF_STATE_LOG`'s `rnd`
+  stays what the shots make it (#639's precedent).
+* **Sounds borrowed** (`borrow`, at a hummer map's load, through `Game::load_sounds_from`, noted in `Game::borrowed_sounds`): the zap is
+  in mp8's and e16's libraries, not the other hummer maps', so it is read from mp8 (else e16); the fire loop is in e01's library alone,
+  streamed, read from e01 with its language bank. On sdm_e10 the two take 143 to 149 ms of the map's load on this machine.
+* **Quiet**: the sounds stop for a quiet world (a cutscene that has it, the map editor's edit mode, the player's death: the engine's
+  rule) and at the map's end, which takes every entity the map made; the effects and the sparks don't stop for a quiet world.
+
+#### Where it runs
+
+One system, `cue`, in the ride's schedule (`VehicleUpdate`), after `vehicle_wreck::wreck` and `vehicle_camera::place_view` (the hummer
+has been driven, the listener is the ride's eye) and before `vehicle_sound::hum` (which reads the misfire's dip). The three orderings
+need none of the others' commands, so they are `*_ignore_deferred` and add no sync point. No system is added to `Update`. The per-map
+state is a component on its own entity, made at the map's first frame (play.rs `end_play` takes it with the map, as Vehicles 7's
+`Wrecks`). `BF_SCHEDULE_DUMP` against main: only `VehicleUpdate` differs: `cue` sits between `vehicle_hud::update` and `hum`, and `hum`,
+unordered with `vehicle_hud::update` and `vehicle_horn::sound`, now runs after them (main ran it first).
+
+#### Test hooks
+
+None of its own: Vehicles 7's `BF_TEST_VEHICLE_DAMAGE` (name the hummer in each entry when the ride starts on the same frame: the hook's
+strike runs before the take-over, so an unnamed first strike goes to the nearest hummer, not the one being got into) and the ride's
+hooks. `BF_VEHICLE_LOG`:
+* the map's start: "hummer damage: N hummers with hit points on this map (light smoke at or under 0.5, black smoke and sparks at 0.25,
+  fire at 0.1 of their full)";
+* each stage: "t S: fv_hummer_0 (object 131) is at stage 2 (black smoke and sparks): 25.0 of 100.0 hit points (0.25 of its full):
+  breakup_autocan_smoke (h_e2f46e7b) starts at the bonnet's point [..]; smoke_light dies down";
+* each burst: "t S: fv_hummer_0's sparks (wmat_metal2, h_0a036f4d) burst from the bonnet's top at [..], with the zap 0a631667 (read
+  from mp8's libraries); the next in 3.09 s";
+* the bonnet in a liquid: "... is under a liquid's surface: its stage effects die down, no sparks, no fire loop" (and "out of");
+* the death: "t S: fv_hummer_0 is destroyed at stage 3 (fire): its stage effects die down (breakup_autocan_smoke, trashfire_outside,
+  light_campfire), its sparks and misfires stop";
+* the bar's: "... its fill flashed to 1.0 toward white (a fall: FUN_000b7850), fading 0.5 a second", "the fill's flash has faded",
+  "the bar's frame turns red (the low blink: ...)" and "is glass again".
+
+`BF_SOUND_LOG`: the borrowed sounds and where they came from, and the time they took; each zap as a world sound; "sound f5c6b0a2 looping
+(the fire loop of fv_hummer_0), read from e01's libraries", its volume about every 0.5 s and "stops (..., destroyed; fading out over
+0.3 s)"; "the hummer's engine misfires (fv_hummer_0, stage 3 (fire)): 0.24 s, down to 0.3 of its volume and 0.25 oct at once, back by
+its end; the next in 2.31 s", and the engine's own line ends ", a misfire's dip x 0.53 -0.17 oct" while one dips.
+
+#### Verified
+
+Recipes with `BF_MUTE=1 BF_BACKGROUND=1` (but the sound check), `BF_CAPTURE` at 15 fps (frame N is at about (N + 1) / 15 s),
+`BF_VEHICLE_LOG=1`, the stages' damage `BF_TEST_VEHICLE_DAMAGE="1.0,50;3.0,25;5.0,15;8.0,500,10"` unless said, the branch with main's
+98190f4 merged in, against `bf_main/bf_play_98190f4.exe` (main) where a comparison is said. The run folders' sheets and logs are in the
+developer's scratchpad (`t663dev/`), not the repo.
+* **Parked, in sdm_e10's garage** (`BF_MAP=sdm_e10 BF_TEST_GOTO=47.2,-22,47.2,-23`, 135 frames): stage 1 at 1.00, stage 2 at 3.00
+  with the first burst ("the next in 3.09 s") and the light smoke dying down, stage 3 at 5.00, a burst at 6.13, the die-down at 8.00
+  and the swap at 8.07, as Vehicles 7's. Frames 36 to 54 the pale plume rising off the bonnet, 63 to 72 the darker, thicker column,
+  81 to 117 the flames on the bonnet's front lighting the garage's walls and floor gold under the column, 126 the blast
+  (`sheet_parked_final.png`). The sparks at 9.5 m in the dark garage are a flash and a few small orange sparks rising and scattering
+  (frames 43 to 48 of the first build's run, x3 crops: `sheet_parked_c.png`). Its log is main's line for line plus the seven of this ticket. **Two runs, 0 of
+  135 differ** (`capture_diff.py frames`).
+* **The ride** (sdm_e10's open ground, Vehicles 4's drive: `BF_TEST_MOVE_OBJECT=fv_hummer_0,0,20.2,-23,99.6
+  BF_TEST_GOTO=14,-26,14,-26 BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_DRIVE="1.5,1,0;3.5,0.5,-1;9.0,-1,0;11.5,0,0"`, 165
+  frames): turning left at 7.6 m/s the smoke trails behind and outside the turn at the bonnet's height (frames 66 to 92) and the
+  flames stand on the bonnet's front (78 to 92), lighting the hummer's roof and the tower beside it. The bar: no flash at 1.00, the
+  bar's first frame; the fill white at 3.00 (frame 45) and the frame red (45 to 55), glass at 4.00 (60 to 70), the flash gone at 4.93
+  (29 frames); white again at 5.00, red from 5.07 (76 to 92) (`sheet_ride_a.png`, `sheet_ride_b.png`). At 6.20 a crash at 7.2 m/s (13.2
+  NORMAL, #557) takes the last 10 hit points: the die-down, the player out and the swap at 6.27.
+* **The fire on a moving hummer, a whole turn** (Vehicles 4's full-lock circle: `BF_TEST_MOVE_OBJECT=fv_hummer_0,0,22.34,10,94.6
+  BF_TEST_GOTO=14,10,14,10 BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_DRIVE="1.5,0.4,-1"`, 150 frames): the flames stay on
+  the bonnet for the 3 s from 5.00 to the death at 8.00 at 6 m/s round the circle (frames 82 to 117), the tower lit gold as the hummer
+  passes it; the frame red at 3.00, glass at 4.00, red at 5.07, glass at 6.13 and red at 7.20 (about a second each: 15 or 16 frames);
+  the flashes gone at 4.93 and 6.93. Destroyed with the player aboard at 8.00: the die-down that frame, the player out, the swap at 8.07
+  (`sheet_circle_a.png`).
+* **The HUD off** (the circle with `BF_NO_HUD=1 BF_SOUND_LOG=1`, 135 frames): "no bar (the HUD is off)", no flash or blink lines, no
+  bar in frames 40 to 110 (the leave line stays, Vehicles 4's rule); the smoke, the flames, the zaps, the fire loop and the misfires as
+  with the HUD (`sheet_nohud.png`).
+* **Outdoors-lit, another map** (mp8's `fv_hummer_2` under its shed: `BF_MAP=mp8 BF_TEST_GO_AT=100 BF_TEST_GOTO=0,0,0,0
+  BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_2 BF_TEST_RSTICK="1.2,1,0,0.75"`, each damage entry naming `fv_hummer_2`, 135 frames): the zap is
+  mp8's own (no "read from"); in the daylight the light smoke is a pale wisp (frames 48 to 52), the black smoke a mid-grey column to the
+  shed's roof (64 to 116) and the flames show over the bonnet from behind the cab (80 to 116) (`sheet_mp8.png`, `sheet_mp8_b.png`).
+* **Sound** (sound on, `BF_SETTINGS=none BF_SOUND_LOG=1`, the circle without the death and with `BF_TEST_LEVEL=7.0,sdm_e10` under
+  `--test`, `BF_CAPTURE_EVERY` so no frame is kept): "sound 0a631667: the damaged hummer's zap read from mp8's libraries (the map's own
+  lack it)", the same for the fire loop from e01, "2 read in 143 ms"; the zaps at 3.07 and 6.20, 0.76 and 0.73 at 12 m from the chase
+  view's eye; the fire loop from 5.00, 0.22 in its first frame, 1.00 from 5.53 at 12.4 m (the rolloff's first stretch, 10 to 18 m, is
+  flat); a misfire at 5.53 (0.24 s; the HUD-off run, with the same draws, has the next at 7.87, 0.20 s, and the engine at 7.93 "volume
+  0.33 ... a misfire's dip x 0.53 -0.17 oct"). At about 7.2 the map's end takes the state and the voices (no line of the first map's after it) and the second sdm_e10 starts its own ("hummer damage:
+  1 hummers ..." again, the borrow again in 149 ms). The loop's stop at a death is the HUD-off run's "t= 8.00 sound f5c6b0a2 stops (the
+  fire loop of fv_hummer_0, destroyed; fading out over 0.3 s)". What the voices sound like was not judged (no one listened).
+* **A burning hummer in the pond, then on its roof** (#650's pond ride: `BF_TEST_MOVE_OBJECT=fv_hummer_0,0,20.2,-23,99.6
+  BF_TEST_GOTO=14,-26,14,-26 BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_DRIVE="1.5,1,0;4.0,1,-1;6.0,1,0;8.0,-1,0;11.0,0,0"`,
+  the damage to stage 3 without the death, `BF_TEST_VEHICLE_ROLL=10.0,180 BF_SOUND_LOG=1`, 210 frames): it floods at 6.80 and the
+  misfires stop (the last at 5.53, the next due at 7.84 never comes); its bonnet's point stays about 1 m over the surface (15.22), so the
+  smoke and the flames go on as it rests in the water (frames 110 to 146). Rolled onto its roof at 10.00 the point is 0.1 m over the
+  surface (a burst at y 15.32), so they still go on, the flames showing between the front wheels (150 to 209: `sheet_flood.png`,
+  `sheet_flood_b.png`). **The bonnet under a liquid was not shown in the game**: no hummer map has a liquid deep enough where a hummer
+  can be (sdm_e10's pond is 0.6 to 0.7 m deep under a resting hummer; mp8, m08_b and e16 have none; sdm_m03's, at (29.3, 78.9), can't be
+  reached by the hooks: moved over it the hummer keeps its placement's 26 m and the ride is refused, no ground at its doors).
+* **No change where nothing is damaged**, `BF_STATE_LOG=1` against main, `capture_diff.py state`, every field the same but the entity
+  ids: Vehicles 4's open-ground drive with its leave (270 frames; a crash at 6.20 takes it to 86.8: the bar flashes, nothing else), the
+  pond ride (300), the garage's reverse into its wall (225), mp8's ramp (150; its crashes take it to 52.2, just over the first stage),
+  Vehicles 7's one-hit kill of the parked hummer (120: whole to destroyed, no stage, no line of this ticket's but the map's first),
+  m08_b's ride with its riders (120) and the drive with the horn and `BF_SOUND_LOG` (195). Their logs: main's lines plus "hummer
+  damage: ..." and the bar's flash lines on a hit; the sound log adds the three borrow lines, and at 10.60 the horn's fade line comes
+  before the engine's in the frame (the order above), the values the same. Vehicles 4's in and out in the garage (60 frames, the bar
+  shown on its own copy of the fill's image): **0 of 60 differ** from main's frames (`capture_diff.py frames`).
+* **Tests**: `cargo test`: the library's 179 (2 ignored) and the demo's 1226 (1 ignored) pass, among them play_vehicle_damage.rs's
+  `the_effects_are_the_games_by_name`, `the_stages_start_at_or_under_their_thresholds`, `the_draws_are_the_hummers_own_and_in_range`,
+  `a_misfire_dips_at_once_and_comes_back`, `the_effects_stand_upright_at_the_hummers_heading`, and play_vehicle_hud.rs's
+  `the_bar_flashes_on_a_hit_and_blinks_when_low`. `cargo build --bins`: no errors, no warnings.
+
+#### Guessed, not done, found
+
+* **Invented or guessed** (each says so in its comment): the three thresholds and what each stage shows (the product owner's), the
+  bonnet's point and the burst points' rectangles (from the part dump), the gaps (`BURST_GAP` 1.5 to 4 s, the misfires' 4 to 8 and 1
+  to 3 s), the misfire's depth and length (0.3, a quarter octave, 0.1 to 0.3 s: by ear, untested), the loop's fades (0.3 s), the
+  effects' user parameter (1.0), and the choice of the zap and of the chopper's burn as the fire's loop. Carrying the fire's particles
+  is the demo's choice for a moving bonnet (the trash fire's emitter leaves its own in the world). The black smoke reads dark grey, not
+  black: it is the effect's own colour, drawn as the demo draws every ALE card. The sparks are `wmat_metal2`'s own size, small at the
+  chase view's 10 m.
+* **Not done**: a hummer the map editor copies or the test map's tool puts down has no cues (the hummers are found once, at the map's
+  first frame, as Vehicles 7's wrecks are); a damaged hummer the map editor deletes keeps its cues 1000 m under the map until an undo
+  brings it back or the map ends (its smoke, fire and bursts go on there and its zaps and fire loop are out of earshot, past their 30
+  and 50 m: the deletion moves the object, play_editor_select.rs `delete`, rather than taking it away as a destroyer trigger does);
+  the stage effects are compiled when a hummer first reaches a stage, not warmed up at the map's start (that would change an undamaged
+  hummer's state log, #240); an overturned hummer's effects stay at the bonnet's point in its frame (under the hull); out of the
+  ticket: a hummer burning down by itself, a damaged model, the chopper's cues (#562), the AI's reaction (#558), the riders' lines
+  (#561), the character's bar (#142), a warning beep.
+* **Found**: `BF_TEST_VEHICLE_DAMAGE`'s strike runs before the take-over, so an unnamed entry due on the frame a ride starts goes to the
+  nearest hummer to the body (mp8's first run hit `fv_hummer_3` while the player got into `fv_hummer_2`); with the HUD off the bar's log
+  line still gives the bar's units ("the bar 41.5 of 166.0 units") though no bar is drawn (Vehicles 4's line).

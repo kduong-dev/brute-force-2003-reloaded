@@ -794,6 +794,9 @@ pub struct AleEffect {
     pub beam_width: f32,
     /// leave out its pairs that draw white-ring.tga (`Pair::ring`): `without_rings`
     pub no_rings: bool,
+    /// keep every pair's particles in the effect's frame, as an attached emitter's are (`Pair::attached`), whatever its
+    /// emitters' h_e2999ffd says: `carried`
+    pub carried: bool,
 }
 
 /// One batch of an emitter's new particles in a frame (`emit`): the demo's one a render frame,
@@ -1441,7 +1444,17 @@ impl AleEffect {
     pub fn new(fx: Arc<Compiled>, sp: f32, seed: u32) -> Self {
         let n = fx.pairs.len();
         AleEffect { fx, active: true, sp, once: false, placed: false, prev: None, strips: vec![None; n], t: 0.0, acc: vec![0.0; n], started: false, rng: seed | 1,
-                    hide_flat: false, lod_sphere: None, lod: 1.0, last: vec![0.0; n], ticks: 0, beam_width: 1.0, no_rings: false }
+                    hide_flat: false, lod_sphere: None, lod: 1.0, last: vec![0.0; n], ticks: 0, beam_width: 1.0, no_rings: false, carried: false }
+    }
+
+    /// With every pair's particles carried in the effect's frame (`carried`): born where an attached emitter's are and moving with the
+    /// effect as it moves and turns, left in the world from its last place if it goes (`animate`), whatever the emitters' h_e2999ffd
+    /// (ATTACHED) says. For an effect that rides on something that moves and is meant to stay on it, which its data doesn't say: a
+    /// damaged hummer's fire on its bonnet (`trashfire_outside`, whose emitter says false, and its light; play_vehicle_damage.rs, #663),
+    /// whose flames, 0.8-1.6 s lives, would otherwise trail 12-24 m behind a hummer at its top speed.
+    pub fn with_carried(mut self) -> Self {
+        self.carried = true;
+        self
     }
 
     /// Without its rings (`no_rings`): the pairs whose appearance draws white-ring.tga (`Pair::ring`) make nothing, so the effect's other
@@ -2054,9 +2067,9 @@ fn emit(mut commands: Commands, time: Res<Time>, fixed: Option<Res<AleClock>>, a
                         }
                     }
                     count.add(compiled.placed);
-                    // attached: kept in the effect's frame (offset and turn without the
-                    // effect's own)
-                    let (owner, local, vel, space) = if pair.attached {
+                    // attached (or the whole effect carried, `AleEffect::carried`): kept in the
+                    // effect's frame (offset and turn without the effect's own)
+                    let (owner, local, vel, space) = if pair.attached || fx.carried {
                         let inv = place.rotation.inverse();
                         (Some(owner), inv * (origin - place.translation) + inv * frame * local, inv * vel, inv * space)
                     } else {

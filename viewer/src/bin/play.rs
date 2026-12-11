@@ -407,10 +407,12 @@ pub fn load_map(game: &mut Game, map: &str) -> Option<Level> {
                 collision_check(game, &l, map);
                 std::process::exit(0);
             }
-            // a map with a hummer: the engine and door sounds its libraries lack are read from other levels' (#639), and the horn's (#645)
+            // a map with a hummer: the engine and door sounds its libraries lack are read from other levels' (#639), the horn's (#645),
+            // and a damaged hummer's zap and fire loop (#663)
             if l.objects.iter().any(|o| o.kind == vehicles::HUMMER) {
                 vehicle_sound::borrow(game);
                 vehicle_horn::borrow(game);
+                vehicle_damage::borrow(game);
             }
             let a = world::Arena::install(game, &l);
             a.settle_pickups(game, &mut l);
@@ -1445,6 +1447,9 @@ fn main() {
         .add_plugins(vehicle_ai::plugin)
         // (the squad mates riding along, #561: in the ride's schedule too, after the drive)
         .add_plugins(vehicle_riders::plugin)
+        // (a damaged hummer's smoke, sparks, fire and misfires, #663: in the ride's schedule too, after the wreck and the view; last, so
+        // the others' systems are added as they were)
+        .add_plugins(vehicle_damage::plugin)
         .init_resource::<UsePanel>()
         .init_resource::<AiHits>()
         .init_resource::<GameRandom>()
@@ -1780,6 +1785,8 @@ mod vehicle_ai;
 mod vehicle_riders;
 #[path = "play_vehicle_seated.rs"]
 mod vehicle_seated;
+#[path = "play_vehicle_damage.rs"]
+mod vehicle_damage;
 use bf_viewer::arena as world;
 
 /// The map's level (drawn at startup), if playing on one.
@@ -10151,9 +10158,10 @@ impl Shot {
 /// voice's pick, one draw a round (FUN_00076310: play_weapon_voice.rs, #566). It replaces a
 /// seed from the muzzle's place, which saturated to 0 wherever x 977 + z 131 was negative (every
 /// shot at e34's gate: one sound, one roll, one burst). Shots draw from this one and nothing
-/// else does: the chatter keeps a copy of its own (play_chatter.rs `Lcg`) and so does the
+/// else does: the chatter keeps a copy of its own (play_chatter.rs `Lcg`) and so do the
 /// hummer's sound (play_vehicle_sound.rs `Hum::random`, a value of this type that is not the
-/// resource), so a line's roll or a squeal's pitch moves no shot's damage, effect or hit sound.
+/// resource) and each damaged hummer's cues (play_vehicle_damage.rs `Hummer::random`, #663), so a
+/// line's roll, a squeal's pitch or a burst of sparks moves no shot's damage, effect or hit sound.
 #[derive(Resource, Default)]
 struct GameRandom(u32);
 
