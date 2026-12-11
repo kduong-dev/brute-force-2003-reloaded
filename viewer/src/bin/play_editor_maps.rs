@@ -12,7 +12,8 @@
 //!    intensity and range, its place and turn and whether it hangs); the level's own objects the
 //!    selection moved or deleted (play_editor_select.rs `LevelEdits`); the ground, its paint and its
 //!    pools (#194, #195, #186, the test map's); the sky and the music picked (play_testworld.rs
-//!    `World::picked`); the squad's slots and their guns (play_testsquad.rs `Roster`,
+//!    `World::picked`); the fog set on the map (#699, play_editor_fog.rs `MapFog::set`: none, the map's
+//!    own); the squad's slots and their guns (play_testsquad.rs `Roster`,
 //!    play_gun_choice.rs `Guns::squad`); the edit camera; and whether the test map's floor is bare
 //!    (#309, `bare`: a map the front end's CREATE LEVEL made, without the test map's rack, pickups,
 //!    pillars and music, play.rs `bare_floor`). The editor's scripting (#532) and tunnel
@@ -33,7 +34,8 @@
 //!    takes no new thing, saying so, `no_number`, and a save never writes a number a load skips); a
 //!    light whose number another entry has numbered after the file's highest (#189's review: a demo
 //!    before #189 can give a thing it places a light's number, `MapFile::from_json`);
-//!    places within MAX_REACH of the map's middle (one past it is put at its edge); a ground and pools
+//!    places within MAX_REACH of the map's middle (one past it is put at its edge); a fog the fog view
+//!    could have made (play_editor_fog.rs `check`); a ground and pools
 //!    the editor could have made (play_editor_ground.rs and play_editor_pools.rs `check`), whose paint
 //!    and liquids are of the level list's levels (a zone names an archive to read: one that isn't a
 //!    level could name a file anywhere, `load_start`); a name without control characters (`clean_name`).
@@ -61,11 +63,11 @@
 //!    `Hook::Level`, the level tool's own switch; at the start the session's map is the file's level),
 //!    then on its map, a frame at a time (`Stage`): its numbers kept for its things (`keep_numbers`: one a
 //!    thing on the map has already, a hook's at the map's first frame, is given a new one), the ground and
-//!    the pools put in place, the camera, and the sky, the music and the squad's slots asked of their
-//!    hooks, its guns given; the frame after, with the ground in the arena, the placed things asked of
-//!    their tools as the selection's undo asks (`Asks::remake`, each under its number, an NPC under its
-//!    NPC number) and the level's objects
-//!    moved and deleted (play_editor_select.rs `load_edits`); then, once they're made (or a tool gave up
+//!    the pools put in place, the camera, the fog (a file without one: the map's own), and the sky, the
+//!    music and the squad's slots asked of their hooks, its guns given; the frame after, with the ground
+//!    in the arena, the placed things asked of their tools as the selection's undo asks (`Asks::remake`,
+//!    each under its number, an NPC under its NPC number) and the level's objects moved and deleted
+//!    (play_editor_select.rs `load_edits`); then, once they're made (or a tool gave up
 //!    on them), the lists are in and the sky and the music it asked for are up, what couldn't be made (a
 //!    piece, a pool's liquid or a paint's texture the lists haven't) is reported, on the status bar and
 //!    line by line on the console. Nothing loaded is a step of the undo: the loaded map is where it
@@ -107,8 +109,8 @@ pub(super) const VERSION: u32 = 1;
 /// The level menu's group of the saved maps, after the levels (play_testworld.rs).
 pub(super) const SAVED_GROUP: &str = "saved maps";
 /// The top-level members this demo reads (`MapFile::from_json`); any other is kept (`Kept::members`).
-const MEMBERS: [&str; 14] = ["format", "version", "name", "level", "bare", "camera", "sky", "music", "squad", "placed", "lights", "level_objects", "ground",
-                               "pools"];
+const MEMBERS: [&str; 15] = ["format", "version", "name", "level", "bare", "camera", "sky", "music", "squad", "placed", "lights", "level_objects", "ground",
+                               "pools", "fog"];
 /// The longest map name (characters): a longer one is cut where it's typed, named by a hook or read
 /// (`clean_name`); a line of the status bar cuts it shorter where it must (play_editor_screen.rs
 /// `fit`). The demo's.
@@ -156,7 +158,8 @@ const RESERVED: [&str; 4] = ["CON", "PRN", "AUX", "NUL"];
 /// A map file's contents (see the module's notes), as read or to be written: the version it was
 /// written as, its name, the level, whether the test map's floor is bare (#309: CREATE LEVEL's empty
 /// map, play.rs `bare_floor`; the test map's alone), the edit camera, the sky and music picked (their
-/// hooks' words: play_testworld.rs `World::picked`; None, the map's own), the squad, what the tools
+/// hooks' words: play_testworld.rs `World::picked`; None, the map's own), the fog set (#699: None, the
+/// map's own), the squad, what the tools
 /// placed (the lights among them, #189: the file has them in a section of their own), the level's
 /// objects changed, the ground and the pools; and what this demo didn't load of it (`Kept`).
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -168,6 +171,7 @@ pub(super) struct MapFile {
     pub(super) camera: Option<FileCamera>,
     pub(super) sky: Option<String>,
     pub(super) music: Option<String>,
+    pub(super) fog: Option<super::editor_fog::Fog>,
     pub(super) squad: Option<FileSquad>,
     pub(super) placed: Vec<FilePlacement>,
     pub(super) level_objects: Vec<LevelEdit>,
@@ -181,8 +185,8 @@ pub(super) struct MapFile {
 /// lights, nor what it couldn't make on this data): the top-level members it doesn't know, in the file's
 /// order; the entries of its lists it skipped (one it couldn't read; one it couldn't make: a type the
 /// loaded data hasn't, a piece whose archive couldn't be loaded, a level object that isn't there, a light
-/// past the most a map takes; one past a list's cap; a pool of a liquid the list hasn't); and its ground,
-/// if that was left out (written back while
+/// past the most a map takes; one past a list's cap; a pool of a liquid the list hasn't); and its ground
+/// and its fog (#699), if they were left out (each written back while
 /// the map has none of its own). A skipped entry is written back from what was read of it (`Value`s
 /// keep their numbers' text, json.rs); one the load read whole and couldn't make, from its reading
 /// (`placement_json`): members of an entry this demo doesn't know aren't kept.
@@ -194,12 +198,14 @@ pub(super) struct Kept {
     pub(super) level_objects: Vec<Value>,
     pub(super) ground: Option<Value>,
     pub(super) pools: Vec<Value>,
+    pub(super) fog: Option<Value>,
 }
 
 impl Kept {
     /// How many entries and sections it holds.
     fn len(&self) -> usize {
         self.members.len() + self.placed.len() + self.lights.len() + self.level_objects.len() + self.ground.is_some() as usize + self.pools.len()
+            + self.fog.is_some() as usize
     }
 }
 
@@ -469,7 +475,8 @@ impl MapFile {
     /// The file's text (the module's notes; the format in viewer/docs/editor.md, "Saving and loading a
     /// map"): `format`, `version`, `name` and `level` first (the folder's listing reads them, `peek`),
     /// `bare` where the floor is (#309; a map whose floor isn't has none, as before it), then the
-    /// camera, the sky, the music, the squad, the placed things, the lights (#189), the level's
+    /// camera, the sky, the music, the fog (#699; the kept one where none is set), the squad, the placed
+    /// things, the lights (#189), the level's
     /// objects, the ground and the pools, each list's kept entries after its own (`Kept`), the kept
     /// ground where there is none, and last the members this demo doesn't know, as they were.
     pub(super) fn to_json(&self) -> String {
@@ -490,6 +497,9 @@ impl MapFile {
         }
         if let Some(m) = &self.music {
             top.push(("music", Value::text(m.clone())));
+        }
+        if let Some(f) = self.fog.as_ref().map(super::editor_fog::to_json).or_else(|| self.kept.fog.clone()) {
+            top.push(("fog", f));
         }
         if let Some(s) = self.squad {
             let keys = |k: &[Option<u32>; SQUAD]| Value::Array(k.iter().map(|k| k.map_or(Value::Null, hash)).collect());
@@ -570,6 +580,16 @@ impl MapFile {
                     Some(s) => *slot = Some(s.to_string()),
                     None => problems.push(format!("the {key}: it isn't a string (left out)")),
                 },
+            }
+        }
+        // the fog set on the map (#699): one the fog view couldn't have made is left out, and kept
+        if let Some(v) = top.get("fog").filter(|v| !v.is_null()) {
+            match super::editor_fog::from_json(v) {
+                Ok(f) => file.fog = Some(f),
+                Err(why) => {
+                    problems.push(format!("the fog: {why} (left out)"));
+                    file.kept.fog = Some(v.clone());
+                }
             }
         }
         if let Some(s) = top.get("squad").filter(|s| !s.is_null()) {
@@ -1507,8 +1527,9 @@ struct Input<'w> {
 /// What a map is made of, as `maps` saves it and a load puts it back: the placed things, the
 /// selection (a load's things aren't its steps) and its asks of the tools, the level's objects'
 /// changes, the ground and its pools, the guns given, the tools (the edit camera), the hooks (the
-/// sky, the music, the squad's slots and a level switch are theirs), the status bar, and the search
-/// box's hold on the keyboard (a save's question takes it back, for its Y and N).
+/// sky, the music, the squad's slots and a level switch are theirs), the status bar, the search
+/// box's hold on the keyboard (a save's question takes it back, for its Y and N), and the map's fog
+/// (#699).
 #[derive(SystemParam)]
 struct Making<'w> {
     placements: ResMut<'w, Placements>,
@@ -1521,6 +1542,7 @@ struct Making<'w> {
     script: ResMut<'w, Script>,
     status: ResMut<'w, UsePanel>,
     typing: ResMut<'w, super::editor_screen::Typing>,
+    fog: ResMut<'w, super::editor_fog::MapFog>,
 }
 
 /// What `maps` reads to save a map and check a loaded one: the menus' picks (the sky, the music), the
@@ -1698,7 +1720,7 @@ fn maps(mut files: ResMut<MapFiles>, input: Input, mut making: Making, reading: 
             load_start(p, edit, &input, &mut making, &reading);
             p.stage = Stage::Things;
             if log {
-                println!("t {now:.2}: map file: \"{}\": its ground, camera, sky, music and squad", p.file.name);
+                println!("t {now:.2}: map file: \"{}\": its ground, camera, fog, sky, music and squad", p.file.name);
             }
         }
         Stage::Things => {
@@ -1744,7 +1766,8 @@ fn save_map(files: &MapFiles, name: &str, path: &Path, input: &Input, making: &M
 }
 
 /// The map as it's made now (see `MapFile`): its things where they were put, whatever play did to them;
-/// the level's objects moved (each root's pose now) and deleted; the camera in edit mode; and what its
+/// the level's objects moved (each root's pose now) and deleted; the camera in edit mode; the fog set on
+/// it (#699); and what its
 /// file had that wasn't loaded (`kept`), but a skipped entry whose number a placed thing (or NPC) has
 /// now, or whose level object the map has changed: that one is the map's now.
 fn gather(name: &str, kept: &Kept, input: &Input, making: &Making, reading: &Reading) -> MapFile {
@@ -1798,6 +1821,7 @@ fn gather(name: &str, kept: &Kept, input: &Input, making: &Making, reading: &Rea
         camera: making.tools.freecam.filter(|_| edit).map(|c| FileCamera { at: c.pos, yaw: c.yaw, pitch: c.pitch }),
         sky: sky.map(str::to_string),
         music: music.map(str::to_string),
+        fog: making.fog.set(),
         squad: Some(FileSquad { types: reading.roster.0, guns: making.guns.squad }),
         placed,
         level_objects,
@@ -1851,7 +1875,7 @@ fn start_load(files: &mut MapFiles, path: &Path, input: &Input) -> Result<(Strin
 /// already given new ones (`keep_numbers`); the ground and its pools put in (`Ground::load`; the test map's alone: a level's arena has no editor ground), each paint
 /// layer and pool of a level of the list (a zone names the archive its textures or liquid are read from,
 /// play_editor_paint.rs: one that isn't a level could name a file anywhere, a UNC path among them; #188's
-/// review); the edit camera put where it was; the sky, the music and each squad slot that differs asked
+/// review); the edit camera put where it was; the fog set (#699); the sky, the music and each squad slot that differs asked
 /// of their hooks (due next frame), each checked first as its hook checks it (play_testworld.rs
 /// `pick_problem`, a type with its model) so one that can't be is counted among the load's problems, and
 /// each slot's gun given. What's left out is kept (`Kept`).
@@ -1894,6 +1918,11 @@ fn load_start(p: &mut Pending, edit: bool, input: &Input, making: &mut Making, r
     }
     if let Some(c) = f.camera.filter(|_| edit) {
         making.tools.freecam = Some(FreeCam { pos: c.at, yaw: c.yaw, pitch: c.pitch });
+    }
+    // the fog set on the map (#699: on the camera the next frame, play_editor_fog.rs); a file without one,
+    // an older one among them, leaves the map's own (the new map has nothing set)
+    if let Some(fog) = f.fog {
+        making.fog.load(fog);
     }
     let mut hooks = vec![];
     for (word, music) in [(&f.sky, false), (&f.music, true)] {
@@ -2228,6 +2257,7 @@ mod tests {
             camera: Some(FileCamera { at: Vec3::new(0.1, 12.345_679, -7.0), yaw: -0.0, pitch: -0.785_398_2 }),
             sky: Some("sdm_e34".into()),
             music: Some("track:sdm_e34:2".into()),
+            fog: Some(super::super::editor_fog::Fog { on: true, colour: [0.1, 1.0 / 3.0, 4.0 / 255.0], start: 25.0, end: 700.0 }),
             squad: Some(FileSquad { types: [Some(0x1234_abcd), None, Some(7), Some(0xffff_ffff)], guns: [None, Some(0xfa9e_169d), None, None] }),
             placed: vec![
                 FilePlacement { id: 1, thing: FileThing::Object { what: ObjectKind::Turret, key: 0x13e0_90b2, team: Some(1), label: "Human turret (e05)".into() },
@@ -2844,6 +2874,33 @@ mod tests {
         assert!(!MapFile::from_json(&level).expect("read").0.bare, "a level's floor isn't the test map's");
         let (odd, problems) = MapFile::from_json(&text.replace("\"bare\": true", "\"bare\": \"yes\"")).expect("read");
         assert!(!odd.bare && problems.iter().any(|p| p.contains("bare")), "{problems:?}");
+    }
+
+    /// The fog set on the map (#699) is written after the music and read back (`a_map_round_trips` has
+    /// one); a map with none set (its own) has no `fog`, nor has an older file, which reads with none
+    /// set; a fog the fog view couldn't have made is left out, saying so, and kept: written back while
+    /// the map has none set, and not once it has one.
+    #[test]
+    fn the_fog_is_saved_and_an_older_file_has_none() {
+        use super::super::editor_fog::Fog;
+        let text = sample().to_json();
+        assert!(text.contains("\"music\": \"track:sdm_e34:2\",\n  \"fog\": {"), "{text}");
+        let none = MapFile { fog: None, ..sample() };
+        assert!(!none.to_json().contains("\"fog\""));
+        let older = r#"{ "format": "bf_play map", "version": 1, "name": "older", "level": "flat", "placed": [] }"#;
+        let (read, problems) = MapFile::from_json(older).expect("read");
+        assert!(read.fog.is_none() && read.kept.fog.is_none() && problems.is_empty(), "{problems:?}");
+        let off = MapFile { fog: Some(Fog { on: false, colour: [0.47, 0.55, 0.66], start: 0.0, end: 2000.0 }), ..sample() };
+        assert_eq!(MapFile::from_json(&off.to_json()).expect("read").0.fog, off.fog);
+        let far = text.replacen("\"end\": 700", "\"end\": 9000", 1);
+        assert_ne!(far, text);
+        let (read, problems) = MapFile::from_json(&far).expect("read");
+        assert!(read.fog.is_none() && problems.len() == 1 && problems[0].starts_with("the fog: "), "{problems:?}");
+        assert!(read.kept.fog.is_some() && read.kept.members.is_empty());
+        assert!(read.to_json().contains("\"end\": 9000"), "kept, written back");
+        let set = MapFile { fog: Some(super::super::editor_fog::TEST_FOG), ..read };
+        let again = set.to_json();
+        assert!(!again.contains("9000") && again.matches("\"fog\"").count() == 1, "{again}");
     }
 
     /// The maps' state with no folder, no maps and nothing asked: what a test starts from.
