@@ -172,7 +172,7 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   opened by, each screen's choices as they were (the size and ground, the saved map, the level).
   * **CREATE LEVEL**: SELECT CAMPAIGN's panel (game-options `h_e61ae053`) and its A and B legends,
     the typed title, the line "An empty map, with a ground of this size and texture in its
-    middle." and two rows drawn as OPTIONS' rows are (PROFILE OPTIONS' grid and styles: the label
+    middle." and three rows drawn as OPTIONS' rows are (PROFILE OPTIONS' grid and styles: the label
     right-aligned in its box, the value between the spinner's arrows on the selected row): **Map
     size**, the ground tool's sizes (16, 32, 64, 128 and 192 m a side, 64 first: [editor.md](editor.md),
     "The ground"), and **Ground**, the test floor's checker or one of the ground tool's 139 ground
@@ -180,10 +180,25 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     opens, in about a second: meanwhile the row says "Listing...", A and a step of the ground are
     refused (the error sound) with the Select legend grey, and the ground chosen is kept for when
     the list is in: #309's review found a key pressed then put it back on the checker), each named
-    `<level>:<n>` as `BF_EDITOR_GROUND`'s `paint` names it, its picture beside four lines (the size
-    and spacing, the level's title, its layer and repeat, the texture's hash). Left and right step
-    the selected row's value round its choices (the change sound), LB / RB (Q / E) a level's textures
-    at a time. A makes an empty map (the product owner's call in #309's review): the flat test
+    `<level>:<n>` as `BF_EDITOR_GROUND`'s `paint` names it, and (#690, the product owner's ask)
+    **Name**, the map's name, optional: "(optional)" with none, no spinner arrows, and while it's
+    selected the keys line says "Optional. A: type the map's name; with none, Ctrl+S names it". Under
+    the rows, the texture's picture beside four lines (the size and spacing, the level's title, its
+    layer and repeat, the texture's hash; since #690 a row's pitch, 30, lower than #309's, under the
+    Name row). Left and right step the size's and the ground's value round its choices (the change
+    sound; on the Name row the error sound), LB / RB (Q / E) a level's textures at a time. A (or a
+    click) on the Name row opens LOAD LEVEL's rename screen for it (ENTER NAME's keyboard, below,
+    the same keys, characters and 40-character limit, the line "A name for the new map, or none: its
+    first save names it then." over it, the name given so far to edit): DONE (Enter, START) takes it
+    back to CREATE LEVEL on the Name row, B or Esc goes back with the name as it was. A name a save
+    of the new map would ask about is refused in red over the keyboard, with the error sound, as the
+    rename refuses one: another saved map's ("Another saved map is called "Fort"", any case), or one
+    whose file holds another map or isn't a map file ("notes.json is there, and isn't a map file").
+    Refusing it on the menu is the simpler of the ticket's two ways (the other, a Y/N at the first
+    save, has a question wait in the session), and it leaves the first Ctrl+S nothing to ask. A run
+    with no maps folder takes any name (its save will say there's no folder). Emptied, the map has
+    no name, as before #690. Back from the editor, the Name row is empty again: the name was that
+    map's. A on the other rows makes an empty map (the product owner's call in #309's review): the flat test
     floor bare, without TEST LEVEL's pillars, weapon rack, pickups and music (play.rs `bare_floor`;
     the log says "test map: a bare floor (#309): no rack, no pickups, no pillars, no music"), with a
     flat ground of that size in its middle, its points 0.5 m apart (1 m at 192 m: the ground's 256
@@ -194,7 +209,11 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     (Shift+F5 plays from there; the editor has no start point of its own to move). The music menu
     can still pick music for it. It's a map like the test map's otherwise: Ctrl+S saves it as
     `test map <n>`, the file saying `"bare": true` ([editor.md](editor.md), "The file"), so LOAD
-    LEVEL, `BF_TEST_MAP_FILE` and the level tool's Load open it bare again.
+    LEVEL, `BF_TEST_MAP_FILE` and the level tool's Load open it bare again. Named (#690), the name is
+    the map's own from its first frame: the status bar says "A new map, "Castle": a 64 m ground of
+    sdm_e40 ground", the level tool "now: flat (the map "Castle")" and "Save as "Castle" (Ctrl+S)",
+    and Ctrl+S writes `Castle.json` without a question ([editor.md](editor.md), "From the front
+    end").
   * **LOAD LEVEL**: the maps folder's saved maps (#188, [editor.md](editor.md) "Saving and loading a
     map": the level tool's list, by name in any case: a file's top-level `name`, else its file name,
     never a `name` within it, a light's or a placed thing's, which #188's listing had taken when the
@@ -608,7 +627,7 @@ set, or with `BF_NO_MENU=1` (`BF_MENU_PRESS` without `BF_MAP` shows it, with `BF
 Test hooks: `BF_MENU_SHOT=<file.png>` saves the menu and quits;
 `BF_MENU_SCREEN=title|main|multiplayer|setup|teams|members|dm|sdm|loading|editor|options` (or the
 campaign path's `campaign|profile|slot|name|difficulty|join`, or the map editor's menu's
-`editor_menu|editor_create|editor_load|editor_delete|editor_rename|editor_import`) with
+`editor_menu|editor_create|editor_name|editor_load|editor_delete|editor_rename|editor_import`) with
 `BF_MENU_PICK=<n>` picks the screen and entry:
 `main`, the main menu: 0 CAMPAIGN, 1 MULTIPLAYER, 2 EDITOR, 3 OPTIONS, 4 CREDITS (**#310 moved
 these**: it was 1 DEATHMATCH, 2 SQUAD DEATHMATCH, 3 EDITOR, 4 OPTIONS, 5 CREDITS); `multiplayer`,
@@ -621,7 +640,7 @@ deathmatch arenas / the squad deathmatch maps (as before #310), the pick being t
 `editor_menu` on its entry n (0 CREATE LEVEL, 1 LOAD LEVEL, 2 IMPORT LEVEL, 3 TEST LEVEL),
 `editor_create` CREATE LEVEL on ground n (0 the checker, n the list's n-th texture, 1 without a
 pick; the list is in about a second after the screen opens: a shot at `BF_MENU_SHOT_FRAME=600`
-shows it), `editor_load` LOAD LEVEL on the maps folder's map n (`BF_MAPS_DIR`'s), `editor_delete`
+shows it), `editor_name` the same with its Name row's keyboard open (#690), `editor_load` LOAD LEVEL on the maps folder's map n (`BF_MAPS_DIR`'s), `editor_delete`
 the same with its delete question up and `editor_rename` with the map's rename open, `editor_import`
 IMPORT LEVEL on level n; each with the main menu's selection on EDITOR for the way back;
 `BF_MENU_SHOT_FRAME=<n>` takes the shot at frame n (screenshots step a fixed 1/60 s a frame, to
@@ -769,6 +788,40 @@ of nine files (eight saved maps, one of them on a level the list hasn't, `zz_now
   path there and back (400 menu frames) identical.
 * **Not checked**: real keys, pad and mouse (`BF_MENU_PRESS` fills the same `Asked` they do; the
   product owner tries them by hand); the sounds heard (`BF_MUTE`; `BF_SOUND_LOG` lists them).
+
+CREATE LEVEL's Name (#690) was checked that way, `BF_MAPS_DIR` on scratch folders, the frames looked at.
+`BF_MENU_PRESS`'s `type=`, `erase` and `done` type the name as they type the rename's:
+
+```sh
+# CREATE LEVEL named: down twice to Name, A, "fort" refused (the folder has Fort.json), rubbed out,
+# "Castle" taken, up to Map size, A; in the editor the level tool (L) at 3 s, Ctrl+S at 7 s
+BF_MENU_PRESS="a@0.5;down@1.0;down@1.5;a@2.5;a@3.5;down@4.5;down@5.0;a@5.5;type=fort@6.5;done@7.0;erase@8.0;erase@8.3;erase@8.6;erase@8.9;type=Castle@9.5;done@10.5;up@11.5;up@12.0;a@13.0" \
+  BF_TEST_KEYS="3,l;7,ctrl;7,s" BF_CAPTURE=cap BF_CAPTURE_FRAMES=150 BF_MENU_FRAMES=700 BF_MUTE=1 BF_BACKGROUND=1 \
+  BF_MAPS_DIR=<a scratch folder> cargo run --bin bf_play
+```
+
+* **The menu**: the Name row under Ground with "(optional)", no arrows, the Name row's keys line;
+  A on it opened ENTER NAME with "A name for the new map, or none: its first save names it then.",
+  DONE selected; "fort" refused in red ("Another saved map is called "Fort"", the error sound), the
+  name left to edit; "Castle" taken back to CREATE LEVEL on the Name row ("Castle" in its value).
+  `b` on the keyboard with "abc" typed went back with "(optional)" still there; the d-pad (`up`
+  twice from DONE) and A typed "QQ" from the keyboard's keys.
+* **The map**: "A new map, "Castle": a 64 m ground of sdm_e40 ground" on the status bar, the level
+  tool's "now: flat (the map "Castle")" and "Save as "Castle" (Ctrl+S)"; Ctrl+S logged `map file:
+  saved "Castle" ...` and wrote `Castle.json` (its `name` "Castle", `bare` true) with no question.
+* **No name, as before**: the recipe "CREATE LEVEL at 128 m" above with `BF_TEST_KEYS="5,ctrl;5,s"`
+  on this build and main's (6c4e296): every map frame identical (`capture_diff.py frames`), both saved
+  `test map 1.json`, byte for byte the same; the menu frames that differ are CREATE LEVEL's (the
+  third row, the picture and lines a row lower), apart from LOADING's length, which varies run to run.
+* **The other screens unchanged** against main's: `BF_MENU_SCREEN` shots of `editor_menu` 0,
+  `editor_load` 1, `editor_delete` 1 and `editor_rename` 1 identical; `editor_menu` 2, `editor_load`
+  0 and `editor_import` 3 differ only in the picked row's echo, as two of main's own shots do; LOAD
+  LEVEL's rename typed through `BF_MENU_PRESS` (Y, two erases, "Keep", DONE, Y, "x", B) gave the same
+  frames but the folder line (the scratch folders' names) and the same renamed file.
+* Unit tests: `a_new_maps_name_is_refused_where_its_save_would_ask`, `b_goes_up_the_editor_menu`,
+  `the_lines_fit_their_boxes` (the Name row's words, the rows clear of the lines and picture).
+* Not run: the mouse (a click on the Name row opens it, as A: `BF_BACKGROUND` drops its events), a
+  real keyboard and pad, and START as DONE there.
 
 The LOADING cover (#311), checked on the first level of a session with `BF_CAPTURE_EARLY=1`
 (captures from the map's first frame): `BF_MAP=mp1 BF_CAPTURE=<dir> BF_CAPTURE_FRAMES=90` before

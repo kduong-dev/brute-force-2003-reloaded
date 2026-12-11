@@ -13,16 +13,22 @@
 //!    `open_from_menu`); leaving the editor (Backspace twice) comes back here, on the entry it was opened
 //!    from (`back_to`).
 //!  - **CREATE LEVEL** (`Page::Create`): a new, empty map, its ground's size and the texture it's laid
-//!    with chosen first: SELECT CAMPAIGN's panel (h_e61ae053) with two rows drawn as PROFILE OPTIONS'
+//!    with chosen first: SELECT CAMPAIGN's panel (h_e61ae053) with three rows drawn as PROFILE OPTIONS'
 //!    (labels right-aligned, values between the spinner's arrows on the selected row:
-//!    play_settings_menu.rs), MAP SIZE (the ground tool's sizes, play_editor_ground.rs SIZES, 64 m first)
-//!    and GROUND (the test floor's checker, then every level's ground textures as the ground tool lists
-//!    them, read in the front end: `Grounds`), the texture's picture and words under them. A builds it:
+//!    play_settings_menu.rs), MAP SIZE (the ground tool's sizes, play_editor_ground.rs SIZES, 64 m first),
+//!    GROUND (the test floor's checker, then every level's ground textures as the ground tool lists
+//!    them, read in the front end: `Grounds`) and NAME (#690, optional: none at first; A on it opens the
+//!    rename's keyboard, `Page::Name`), the texture's picture and words under them. A on another row builds it:
 //!    the test floor bare (play.rs `bare_floor`, the product owner's call: no weapon rack, pickups,
 //!    pillars or music), with a flat ground of that size laid whole with that texture in its middle
 //!    (`Start::Create`, put in as a map file's ground is: `Ground::load`). The floor's plane stays round
 //!    it, to stand on past its edge; the squad starts where the test map's does, at the map's middle,
-//!    on the ground. A save of it keeps the floor bare (play_editor_maps.rs, the file's `bare`).
+//!    on the ground. A save of it keeps the floor bare (play_editor_maps.rs, the file's `bare`). A name
+//!    given is the map's own from its first frame (`MapFiles::name_new_map`): Ctrl+S saves under it.
+//!  - **Name** (`Page::Name`, #690): the rename's screen and keys for the new map's name (empty: none, and
+//!    the first save names it `<level> <n>` as before). DONE takes it back to CREATE LEVEL; a name a saved
+//!    map has, or whose file holds another map or another file, is refused there as the rename refuses
+//!    one (`clash`), so the first Ctrl+S asks nothing.
 //!  - **LOAD LEVEL** (`Page::Load`): the saved maps of the maps folder (#188, play_editor_maps.rs `folder`,
 //!    `list`), by name, in SELECT CAMPAIGN's listbox (six rows, scrolling, its arrows dim with nothing
 //!    more that way); the map picked's level and file under it. A loads it (its level behind LOADING, then
@@ -46,16 +52,17 @@
 //!
 //! Keys: as the other front-end screens (arrows / WASD / d-pad, Enter / Space / A, Esc / Backspace / B),
 //! and X (Delete) and Y (Y) on LOAD LEVEL, LB / RB (Q / E) a level of ground textures at a time on
-//! CREATE LEVEL; on the rename screen the letter keys type (a key held types once), Backspace takes a
+//! CREATE LEVEL; on the rename and name screens the letter keys type (a key held types once), Backspace takes a
 //! letter off, Enter takes the name, Esc goes back. The mouse points at and clicks the entries, IMPORT
 //! LEVEL's rows, the list's arrows, the spinner's arrows, the keyboard's keys and the legends; LOAD
 //! LEVEL's rows are picked by a click, not by pointing (its Delete and Rename act on the row picked, and
 //! the pointer crosses the rows on its way to their legends: #309's review), a click on the row picked
 //! loading it (`row_point`); the wheel scrolls the lists.
 //!
-//! Test hooks (play_menu.rs): BF_MENU_SCREEN=editor_menu | editor_create | editor_load | editor_import
-//! | editor_rename | editor_delete with BF_MENU_PICK=<n> (the entry; the ground; the saved map; the
-//! level); BF_MENU_PRESS's keys `y`, `n`, `delete`, `erase`, `done` and `type=<text>`; BF_MAPS_DIR names
+//! Test hooks (play_menu.rs): BF_MENU_SCREEN=editor_menu | editor_create | editor_name | editor_load |
+//! editor_import | editor_rename | editor_delete with BF_MENU_PICK=<n> (the entry; the ground; the saved
+//! map; the level); BF_MENU_PRESS's keys `y`, `n`, `delete`, `erase`, `done` and `type=<text>` (the rename's
+//! and the new map's name's); BF_MAPS_DIR names
 //! the maps folder (a test run has none without it, so it never touches the player's maps).
 
 use std::collections::HashMap;
@@ -154,13 +161,18 @@ const CONTROL_X: f32 = 300.0;
 const CONTROL_SIZE: Vec2 = Vec2::new(180.0, 20.0);
 const PITCH: f32 = 30.0;
 const ARROW_SIZE: f32 = 32.0;
-/// CREATE LEVEL's rows' labels, the demo's.
-const CREATE_ROWS: [&str; 2] = ["Map size", "Ground"];
+/// CREATE LEVEL's rows' labels, the demo's (the name's since #690).
+const CREATE_ROWS: [&str; 3] = ["Map size", "Ground", "Name"];
+/// CREATE LEVEL's rows' places in CREATE_ROWS: the size, the ground and the name (#690).
+const SIZE_ROW: usize = 0;
+const GROUND_ROW: usize = 1;
+const NAME_ROW: usize = 2;
 /// The ground texture's picture on CREATE LEVEL (bf/grounds.rs PICTURE_PX, 128, at its own size), under
 /// the value column, and the lines about the choice to its left (from x 80, 230 wide, 20 apart): the
-/// demo's.
-const PICTURE_AT: Vec2 = Vec2::new(326.0, 196.0);
-const INFO_AT: Vec2 = Vec2::new(80.0, 200.0);
+/// demo's. A PITCH lower since #690 than #309's 196 and 200, under the Name row at 190; the picture ends
+/// at 354, over the keys line (DETAIL_AT, 381).
+const PICTURE_AT: Vec2 = Vec2::new(326.0, 226.0);
+const INFO_AT: Vec2 = Vec2::new(80.0, 230.0);
 const INFO_SIZE: Vec2 = Vec2::new(236.0, 20.0);
 /// The ground row's first value: no texture, the test floor's checker as the ground tool's New ground
 /// makes it.
@@ -181,11 +193,18 @@ const SHOWN: usize = 6;
 const CREATE_ABOUT: &str = "An empty map, with a ground of this size and texture in its middle.";
 const IMPORT_ABOUT: &str = "One of the game's levels to build on, with all its things and scripts.";
 const CREATE_KEYS: &str = "LB / RB: a level's ground textures at a time";
+/// CREATE LEVEL's Name row (#690), the demo's: its value with no name given (the row is optional), the
+/// keys line while it's selected (DETAIL_AT, in place of CREATE_KEYS), and the name screen's line
+/// (ABOUT_AT) over the keyboard.
+const NO_NAME: &str = "(optional)";
+const NAME_KEYS: &str = "Optional. A: type the map's name; with none, Ctrl+S names it";
+const NAME_ABOUT: &str = "A name for the new map, or none: its first save names it then.";
 const NO_FOLDER: &str = "No maps folder in this run: BF_MAPS_DIR names one.";
 const SAVE_FIRST: &str = "Save a map in the editor (Ctrl+S, or the level tool's Save as) first.";
 
 /// The editor menu's screens (play_menu.rs `Screen::Editor`): the menu itself, CREATE LEVEL's choices,
-/// LOAD LEVEL's saved maps, IMPORT LEVEL's levels, and a saved map's new name.
+/// LOAD LEVEL's saved maps, IMPORT LEVEL's levels, a saved map's new name, and the new map's name
+/// (CREATE LEVEL's Name row, #690).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(super) enum Page {
     #[default]
@@ -194,6 +213,7 @@ pub(super) enum Page {
     Load,
     Import,
     Rename,
+    Name,
 }
 
 /// Where the player is in the editor's menu (play_menu.rs `Menu::editor`): the entry, each screen's
@@ -207,19 +227,21 @@ pub(super) struct State {
     rename: Rename,
 }
 
-/// CREATE LEVEL's choices: the row selected (0 the size, 1 the ground), the size (a place in SIZES) and
-/// the ground (0 the checker, n the ground textures' n-th: `Grounds::rows`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// CREATE LEVEL's choices: the row selected (SIZE_ROW, GROUND_ROW, NAME_ROW), the size (a place in
+/// SIZES), the ground (0 the checker, n the ground textures' n-th: `Grounds::rows`) and the map's name
+/// (#690: `clean_name`'s, none where a save would have asked, `clash`; empty: none).
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct Create {
     row: usize,
     size: usize,
     ground: usize,
+    name: String,
 }
 
 impl Default for Create {
-    /// The ground tool's first size (64 m) and the first texture of the list.
+    /// The ground tool's first size (64 m), the first texture of the list, no name.
     fn default() -> Self {
-        Create { row: 0, size: START_SIZE, ground: 1 }
+        Create { row: SIZE_ROW, size: START_SIZE, ground: 1, name: String::new() }
     }
 }
 
@@ -280,8 +302,9 @@ struct Note {
     refused: bool,
 }
 
-/// The rename's state: the map being renamed, the name as edited, the keyboard's key selected (its index
-/// in the data) and its EXTRA set, and why the last name was refused.
+/// The rename's state, and the new map's name's (`Page::Name`, #690: no map being renamed): the map being
+/// renamed, the name as edited, the keyboard's key selected (its index in the data) and its EXTRA set, and
+/// why the last name was refused.
 #[derive(Clone, Debug, Default)]
 struct Rename {
     old: Option<Saved>,
@@ -405,8 +428,9 @@ pub(super) struct Then(Start);
 /// See `Then`.
 pub(super) enum Start {
     /// CREATE LEVEL: a flat ground `size` m a side at `spacing`, laid whole with `paint` (None: the
-    /// checker), on the bare test floor (play.rs `bare_floor`), and how the choice is said
-    Create { size: f32, spacing: f32, paint: Option<PaintKey>, words: String },
+    /// checker), on the bare test floor (play.rs `bare_floor`), how the choice is said, and the map's
+    /// name (#690; None: nameless until its first save)
+    Create { size: f32, spacing: f32, paint: Option<PaintKey>, words: String, name: Option<String> },
     /// LOAD LEVEL: the map file read from `path`, with what was passed over in it
     Load { file: MapFile, path: PathBuf, problems: Vec<String> },
 }
@@ -519,9 +543,10 @@ impl EditorParams<'_, '_> {
     }
 }
 
-/// Whether `page` types (the rename): its letter keys are its own, not the menu's moves and choices.
+/// Whether `page` types (the rename, the new map's name): its letter keys are its own, not the menu's
+/// moves and choices.
 pub(super) fn typing(page: Page) -> bool {
-    page == Page::Rename
+    matches!(page, Page::Rename | Page::Name)
 }
 
 /// EDITOR's place on the main menu (every lookup of it goes through here, so they agree).
@@ -538,24 +563,27 @@ pub(super) fn open(menu: &mut Menu) {
 
 /// Back from the map editor (play_menu.rs `open_menu`, a `Return` from a session opened here): the menu
 /// on the entry it was opened from, the main menu's selection on EDITOR for its Back, the screens'
-/// choices as they were (`old`: the menu before the session; none, the first entry).
+/// choices as they were (`old`: the menu before the session; none, the first entry), but CREATE LEVEL's
+/// name (#690: the map it named was made, and may be saved under it now; the next starts nameless).
 pub(super) fn back_to(menu: &mut Menu, old: Option<&State>) {
     let mut state = old.cloned().unwrap_or_default();
     state.load.asking = false;
     state.load.note = None;
     state.rename = Rename::default();
+    state.create.name.clear();
     menu.editor = state;
     menu.screen = Screen::Editor(Page::Menu);
     menu.main = main_entry();
 }
 
 /// The screen B goes back to from `page` (play_menu.rs `b_target`): the main menu from the menu, the menu
-/// from its screens, LOAD LEVEL from the rename.
+/// from its screens, LOAD LEVEL from the rename, CREATE LEVEL from the new map's name.
 pub(super) fn b_target(page: Page) -> Screen {
     match page {
         Page::Menu => Screen::Main,
         Page::Create | Page::Load | Page::Import => Screen::Editor(Page::Menu),
         Page::Rename => Screen::Editor(Page::Load),
+        Page::Name => Screen::Editor(Page::Create),
     }
 }
 
@@ -833,7 +861,12 @@ pub(super) fn build(commands: &mut Commands, screen: Entity, cm: &CampaignMenus,
         }
         Page::Rename => {
             let Some(menu) = menu_of(campaign::M_NAME) else { return };
-            build_rename(commands, screen, cm, assets, menu, &state.rename);
+            let old = state.rename.old.as_ref().map_or(String::new(), |m| cut(&m.name, ASK_MOST));
+            build_rename(commands, screen, cm, assets, menu, &state.rename, &format!("A new name for the saved map \"{old}\""));
+        }
+        Page::Name => {
+            let Some(menu) = menu_of(campaign::M_NAME) else { return };
+            build_rename(commands, screen, cm, assets, menu, &state.rename, NAME_ABOUT);
         }
     }
 }
@@ -868,10 +901,10 @@ fn build_menu(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, asset
     }
 }
 
-/// The words of CREATE LEVEL's rows' values: the size, and the ground (the checker, a texture by its
-/// level's archive and its place there, `zone:n` as BF_EDITOR_GROUND's `paint` names it, or the list still
-/// coming).
-fn create_values(c: &Create, grounds: Option<&Grounds>) -> [String; 2] {
+/// The words of CREATE LEVEL's rows' values: the size, the ground (the checker, a texture by its level's
+/// archive and its place there, `zone:n` as BF_EDITOR_GROUND's `paint` names it, or the list still
+/// coming), and the name (NO_NAME with none: #690).
+fn create_values(c: &Create, grounds: Option<&Grounds>) -> [String; 3] {
     let size = SIZES[c.size.min(SIZES.len() - 1)];
     let ground = match grounds {
         Some(g) if g.scanned => match g.row(c.ground.min(g.count() - 1)) {
@@ -880,7 +913,8 @@ fn create_values(c: &Create, grounds: Option<&Grounds>) -> [String; 2] {
         },
         _ => "Listing...".to_string(),
     };
-    [format!("{size:.0} x {size:.0} m"), ground]
+    let name = if c.name.is_empty() { NO_NAME.to_string() } else { c.name.clone() };
+    [format!("{size:.0} x {size:.0} m"), ground, name]
 }
 
 /// A layer of a level's terrain in words (play_editor_paint.rs `layer_word`): its ground, or its place over it.
@@ -889,9 +923,10 @@ fn layer_word(layer: usize) -> String {
 }
 
 /// CREATE LEVEL (`Page::Create`, see the module notes): SELECT CAMPAIGN's panel and legends A (grey while
-/// the textures are listing: A can't build yet) and B, the typed title, the description, the two rows
-/// (each a mouse target, the selected one's arrows too), the texture's picture and the lines about the
-/// choice, and the keys line.
+/// the textures are listing: A can't build yet) and B, the typed title, the description, the three rows
+/// (each a mouse target, the selected spinner's arrows too: the Name row has none, its value the name
+/// typed, as wide as the value box), the texture's picture and the lines about the choice, and the keys
+/// line (the Name row's own while it's selected, #690).
 #[allow(clippy::too_many_arguments)]
 fn build_create(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, assets: &Assets2, menu: &GameMenu, c: &Create, data: Option<&EditorMenus>,
                 grounds: Option<&Grounds>) {
@@ -902,17 +937,18 @@ fn build_create(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, ass
     for (k, (name, words)) in CREATE_ROWS.iter().zip(create_values(c, grounds)).enumerate() {
         let y = LABEL_AT.y + k as f32 * PITCH;
         let on = k == c.row;
-        let enabled = !(k == 1 && listing);
+        let enabled = !(k == GROUND_ROW && listing);
+        let spinner = k != NAME_ROW;
         let tint = |s: &MenuStyle| colour(if !enabled { s.disabled } else if on { s.selected.or(s.color) } else { s.color });
         let (l, _) = campaign::line_in(commands, screen, name, Vec2::new(LABEL_AT.x, y), LABEL_SIZE, fonts::record_of(&label), tint(&label),
                                        Some(Color::BLACK), label.align);
         let record = fonts::record_of(&value);
-        let shown = fit(record, &words, CONTROL_SIZE.x - 2.0 * ARROW_SIZE);
+        let shown = fit(record, &words, if spinner { CONTROL_SIZE.x - 2.0 * ARROW_SIZE } else { CONTROL_SIZE.x });
         let (v, _) = campaign::line_in(commands, screen, &shown, Vec2::new(CONTROL_X, y), CONTROL_SIZE, record, tint(&value), Some(Color::BLACK), (2, 2));
         commands.entity(l).insert(FadeIn);
         commands.entity(v).insert(FadeIn);
         target(commands, screen, Vec2::new(LABEL_AT.x, y), Vec2::new(CONTROL_X + CONTROL_SIZE.x - LABEL_AT.x, LABEL_SIZE.y), Target::Field(k));
-        if on && enabled {
+        if on && enabled && spinner {
             // the spinner's arrows at the value box's ends (texture-1 at its own 32 x 32, the right one
             // mirrored), as the OPTIONS screen draws its selected spinner's
             if let Some((image, _)) = cm.images.get(&value.textures[0]) {
@@ -946,8 +982,9 @@ fn build_create(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, ass
         let at = INFO_AT + Vec2::new(0.0, k as f32 * INFO_SIZE.y);
         about(commands, screen, cm, &fit(record, line, INFO_SIZE.x), at, INFO_SIZE, None);
     }
-    about(commands, screen, cm, CREATE_KEYS, DETAIL_AT, DETAIL_SIZE, None);
-    data_legend(commands, screen, cm, assets, menu, I_LEGEND_A, Ask::Select, !listing);
+    about(commands, screen, cm, if c.row == NAME_ROW { NAME_KEYS } else { CREATE_KEYS }, DETAIL_AT, DETAIL_SIZE, None);
+    // (A on the Name row opens its keyboard, the list in or not)
+    data_legend(commands, screen, cm, assets, menu, I_LEGEND_A, Ask::Select, !listing || c.row == NAME_ROW);
     data_legend(commands, screen, cm, assets, menu, I_LEGEND_B, Ask::Back, true);
 }
 
@@ -1072,16 +1109,15 @@ fn build_import(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, ass
     data_legend(commands, screen, cm, assets, menu, I_LEGEND_B, Ask::Back, true);
 }
 
-/// The rename (`Page::Rename`, see the module notes): ENTER NAME's panel, typed title, keyboard (the name
-/// as edited, not standing selected: a key adds to it) and legends, the line saying whose name it is, or
-/// (in red) why the last one was refused (one line, cut with `...` where it's longer); each key a mouse
-/// target.
-fn build_rename(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, assets: &Assets2, menu: &GameMenu, r: &Rename) {
+/// The rename (`Page::Rename`, see the module notes) and the new map's name (`Page::Name`, #690): ENTER
+/// NAME's panel, typed title, keyboard (the name as edited, not standing selected: a key adds to it) and
+/// legends, the line `line` saying whose name it is, or (in red) why the last one was refused (one line,
+/// cut with `...` where it's longer); each key a mouse target.
+fn build_rename(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, assets: &Assets2, menu: &GameMenu, r: &Rename, line: &str) {
     frame(commands, screen, cm, assets, menu, None);
-    let old = r.old.as_ref().map_or(String::new(), |m| cut(&m.name, ASK_MOST));
     match &r.refusal {
         Some(why) => about(commands, screen, cm, &fit(fonts::record_of(&style(cm, STYLE_ABOUT)), why, ABOUT_SIZE.x), ABOUT_AT, ABOUT_SIZE, Some(REFUSED)),
-        None => about(commands, screen, cm, &format!("A new name for the saved map \"{old}\""), ABOUT_AT, ABOUT_SIZE, None),
+        None => about(commands, screen, cm, line, ABOUT_AT, ABOUT_SIZE, None),
     }
     campaign::keyboard(commands, screen, cm, &assets.strings, menu, &r.name, false, r.key, r.extra);
     if let Some((item, kb)) = keyboard_of(menu) {
@@ -1106,7 +1142,8 @@ fn keyboard_of(menu: &GameMenu) -> Option<(&MenuItem, &Keyboard)> {
 
 /// The mouse on one of the menu's targets (play_menu.rs `input`, for a press or, the cursor moved, a
 /// hover): pointing picks an entry, an IMPORT LEVEL row, a key or a CREATE LEVEL row; clicking does that
-/// and selects it, or steps a list or a spinner by its arrow, or asks what a legend says; LOAD LEVEL's
+/// and selects it (a click on the Name row opens its keyboard), or steps a list or a spinner by its
+/// arrow, or asks what a legend says; LOAD LEVEL's
 /// rows go by clicks alone (`row_point`). Made into the frame's asks (`asked`) where a key would do the
 /// same. The menu is changed only when something is (it's built again when it is); a pick moved on LOAD
 /// LEVEL takes the note about the last one away.
@@ -1146,12 +1183,19 @@ pub(super) fn point(commands: &mut Commands, menu: &mut ResMut<Menu>, sfx: &Sfx,
             Ask::Delete => asked.delete = true,
             Ask::Rename => asked.y = true,
         },
-        Target::Key(k) if page == Page::Rename => {
+        Target::Key(k) if typing(page) => {
             if k != menu.editor.rename.key {
                 menu.editor.rename.key = k;
                 moved = true;
             }
             asked.select |= click;
+        }
+        // (a click on the Name row opens its keyboard, as A there does: #690)
+        Target::Field(NAME_ROW) if click && page == Page::Create => {
+            if menu.editor.create.row != NAME_ROW {
+                menu.editor.create.row = NAME_ROW;
+            }
+            asked.select = true;
         }
         Target::Field(row) if page == Page::Create && row != menu.editor.create.row => {
             menu.editor.create.row = row;
@@ -1193,7 +1237,7 @@ pub(super) fn input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx
         Page::Create => create_input(commands, menu, asked, sfx, next, p),
         Page::Load => load_input(commands, menu, asked, sfx, next, p),
         Page::Import => import_input(commands, menu, asked, sfx, next, p),
-        Page::Rename => rename_input(commands, menu, asked, sfx, p, strings),
+        Page::Rename | Page::Name => rename_input(commands, menu, asked, sfx, p, strings),
     }
 }
 
@@ -1258,10 +1302,11 @@ fn step_list(commands: &mut Commands, sfx: &Sfx, list: &mut List, n: usize, show
 }
 
 /// CREATE LEVEL: up and down the rows, left and right the row's value (round its choices, the change
-/// sound), LB and RB the ground a level's textures at a time, A builds the map on the bare test floor
-/// (play.rs `bare_floor`; the error sound while the list of textures is still coming), B back to the
-/// menu. The ground chosen is held within the list once it's in, not before (#309's review: a key
-/// pressed while it was listing had put it back on the checker).
+/// sound; the Name row has none to step, the error sound), LB and RB the ground a level's textures at a
+/// time, A on the Name row opens its keyboard (`start_name`, #690), A on another builds the map on the
+/// bare test floor (play.rs `bare_floor`; the error sound while the list of textures is still coming),
+/// named if a name was given, B back to the menu. The ground chosen is held within the list once it's
+/// in, not before (#309's review: a key pressed while it was listing had put it back on the checker).
 fn create_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, next: &mut NextState<super::super::AppState>, p: &EditorParams) {
     let grounds: &Grounds = &p.grounds;
     let listed = grounds.scanned;
@@ -1276,10 +1321,10 @@ fn create_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &S
     } else if asked.left || asked.right {
         let d: isize = if asked.left { -1 } else { 1 };
         let step = |v: usize, n: usize| (v as isize + d).rem_euclid(n.max(1) as isize) as usize;
-        if c.row == 0 {
+        if c.row == SIZE_ROW {
             c.size = step(c.size, SIZES.len());
             play(commands, sfx, SND_CHANGE);
-        } else if listed {
+        } else if c.row == GROUND_ROW && listed {
             c.ground = step(c.ground, choices);
             play(commands, sfx, SND_CHANGE);
         } else {
@@ -1287,12 +1332,15 @@ fn create_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &S
         }
     } else if asked.tab_prev || asked.tab_next {
         if listed {
-            c.row = 1;
+            c.row = GROUND_ROW;
             c.ground = grounds.level_step(c.ground, if asked.tab_prev { -1 } else { 1 });
             play(commands, sfx, SND_CHANGE);
         } else {
             play(commands, sfx, SND_ERROR);
         }
+    } else if asked.select && c.row == NAME_ROW {
+        start_name(menu, p.cm.as_deref());
+        play(commands, sfx, SND_SELECT);
     } else if asked.select {
         if !listed {
             play(commands, sfx, SND_ERROR);
@@ -1306,9 +1354,11 @@ fn create_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &S
             Some(r) => format!("a {size:.0} m ground of {} {}", r.key.zone, layer_word(r.layer)),
             None => format!("a {size:.0} m ground"),
         };
-        println!("editor menu: CREATE LEVEL: the test map with {words} ({spacing} m apart)");
+        let name = Some(c.name.clone()).filter(|n| !n.is_empty());
+        let named = name.as_ref().map_or(String::new(), |n| format!(", named \"{n}\""));
+        println!("editor menu: CREATE LEVEL: the test map with {words} ({spacing} m apart){named}");
         play(commands, sfx, SND_SELECT);
-        commands.insert_resource(Then(Start::Create { size, spacing, paint, words }));
+        commands.insert_resource(Then(Start::Create { size, spacing, paint, words, name }));
         super::super::set_bare_floor(true);
         super::start_loading(commands, menu, next, super::super::editor::TEST_LEVEL, false, true);
     } else if asked.back {
@@ -1405,10 +1455,21 @@ fn load_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx
 /// The rename of saved map `m` opens: its name to edit, the keyboard's DONE selected (as ENTER NAME
 /// opens on it), no refusal.
 fn start_rename(menu: &mut Menu, m: Saved, cm: Option<&CampaignMenus>) {
-    let key = cm.and_then(|cm| cm.menus.menus.get(&campaign::M_NAME)).and_then(keyboard_of)
-        .and_then(|(_, kb)| kb.keys.iter().position(|k| k.label == campaign::KEY_DONE)).unwrap_or(0);
-    menu.editor.rename = Rename { name: m.name.clone(), old: Some(m), key, extra: false, refusal: None };
+    menu.editor.rename = Rename { name: m.name.clone(), old: Some(m), key: done_key(cm), extra: false, refusal: None };
     menu.screen = Screen::Editor(Page::Rename);
+}
+
+/// ENTER NAME's DONE key (its index in the keyboard's data; 0 without one), which its keyboard opens on.
+fn done_key(cm: Option<&CampaignMenus>) -> usize {
+    cm.and_then(|cm| cm.menus.menus.get(&campaign::M_NAME)).and_then(keyboard_of)
+        .and_then(|(_, kb)| kb.keys.iter().position(|k| k.label == campaign::KEY_DONE)).unwrap_or(0)
+}
+
+/// The new map's name opens (CREATE LEVEL's Name row, #690): the rename's keyboard on the name given so
+/// far (none at first), DONE selected, no refusal.
+fn start_name(menu: &mut Menu, cm: Option<&CampaignMenus>) {
+    menu.editor.rename = Rename { name: menu.editor.create.name.clone(), old: None, key: done_key(cm), extra: false, refusal: None };
+    menu.screen = Screen::Editor(Page::Name);
 }
 
 /// IMPORT LEVEL: up and down the list, A opens the editor on the level picked (through LOADING), B back
@@ -1437,9 +1498,12 @@ fn import_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &S
 /// The rename: the d-pad over the keys (round at the edges, as ENTER NAME's), A types the key selected
 /// (BACK takes a letter off, EXTRA ALPHA switches the set, SPACE adds a space, DONE takes the name), the
 /// keyboard's letters type, Backspace takes one off, Enter takes the name, B (Esc) back to the list with
-/// the map as it was. A name is RENAME_MOST characters at most (the error sound for more).
+/// the map as it was. A name is RENAME_MOST characters at most (the error sound for more). The new map's
+/// name (`Page::Name`, #690) is typed the same way: B goes back to CREATE LEVEL with the name as it was,
+/// DONE takes it there (`finish_name`).
 fn rename_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, p: &EditorParams, strings: &HashMap<u32, String>) {
     let Some((_, kb)) = p.cm.as_deref().and_then(|cm| cm.menus.menus.get(&campaign::M_NAME)).and_then(keyboard_of) else { return };
+    let Screen::Editor(page) = menu.screen else { return };
     let r = &mut menu.editor.rename;
     if let Some(k) = campaign::key_step(kb, r.key, asked) {
         r.key = k;
@@ -1447,7 +1511,7 @@ fn rename_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &S
         return;
     }
     if asked.back {
-        menu.screen = Screen::Editor(Page::Load);
+        menu.screen = b_target(page);
         return;
     }
     let mut add = String::new();
@@ -1478,8 +1542,42 @@ fn rename_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &S
         let n = add.chars().count();
         r.name.extend(add.chars().take(room));
         play(commands, sfx, if room >= n { SND_SELECT } else { SND_ERROR });
+    } else if done && page == Page::Name {
+        finish_name(commands, menu, sfx);
     } else if done {
         finish_rename(commands, menu, sfx);
+    }
+}
+
+/// DONE on the new map's name (#690): the name (`clean_name`'s) taken back to CREATE LEVEL, on its Name
+/// row; none if it's empty. A name a save of the new map would ask about (`clash`: another saved map's,
+/// in any case, or one whose file holds another map or another file) is refused in red with the name
+/// left to edit, as the rename refuses one, so the map's first Ctrl+S writes without a question. With no
+/// maps folder (a test run without BF_MAPS_DIR) there's nothing to meet: taken, as the save will say.
+fn finish_name(commands: &mut Commands, menu: &mut Menu, sfx: &Sfx) {
+    let r = &mut menu.editor.rename;
+    let dir = editor_maps::folder();
+    let name = editor_maps::clean_name(&r.name);
+    let free = match dir.as_deref() {
+        Some(dir) if !name.is_empty() => clash(dir, &editor_maps::list(Some(dir)), &name, None).map(|_| ()),
+        _ => Ok(()),
+    };
+    match free {
+        Ok(()) => {
+            match name.as_str() {
+                "" => println!("editor menu: CREATE LEVEL: no name for the new map"),
+                n => println!("editor menu: CREATE LEVEL: the new map's name \"{n}\""),
+            }
+            menu.editor.create.name = name;
+            menu.editor.create.row = NAME_ROW;
+            menu.screen = Screen::Editor(Page::Create);
+            play(commands, sfx, SND_SELECT);
+        }
+        Err(why) => {
+            println!("editor menu: CREATE LEVEL: the name \"{name}\" refused: {why}");
+            r.refusal = Some(why);
+            play(commands, sfx, SND_ERROR);
+        }
     }
 }
 
@@ -1563,16 +1661,8 @@ fn rename_map(dir: &Path, maps: &[Saved], old: &Saved, typed: &str) -> Result<Re
     if !in_folder(dir, &old.path) {
         return Err(format!("{} isn't a file of the maps folder", file_word(&old.path)));
     }
-    if let Some(other) = maps.iter().find(|m| m.path != old.path && m.name.to_lowercase() == name.to_lowercase()) {
-        return Err(format!("Another saved map is called \"{}\"", cut(&other.name, ASK_MOST)));
-    }
     let own = std::fs::canonicalize(&old.path).map_err(|e| format!("{} can't be found: {e}", file_word(&old.path)))?;
-    let (path, there) = editor_maps::target(dir, &name, Some(&own));
-    match there {
-        There::Free => {}
-        There::Map(n) => return Err(format!("{} holds the saved map \"{}\"", file_word(&path), cut(&n, ASK_MOST))),
-        There::Other => return Err(format!("{} is there, and isn't a map file", file_word(&path))),
-    }
+    let path = clash(dir, maps, &name, Some((&old.path, &own)))?;
     let named = with_name(&read_text(&old.path)?, &name).map_err(|why| format!("{} {why}", file_word(&old.path)))?;
     let Some(text) = named else {
         let listed = editor_maps::stem_of(&path);
@@ -1587,6 +1677,24 @@ fn rename_map(dir: &Path, maps: &[Saved], old: &Saved, typed: &str) -> Result<Re
     super::super::settings::write_atomically(&to, &text).map_err(|e| format!("{} can't be written: {e}", file_word(&to)))?;
     let left = if in_place { None } else { std::fs::remove_file(&old.path).err().map(|e| e.to_string()) };
     Ok(Renamed::Done { name, path: to, left })
+}
+
+/// Whether a map of the maps folder `dir` (its listing `maps`) can take the name `name` (`clean_name`'s,
+/// not empty) without a save's question (#188's Save as rule): refused, saying why, where another saved
+/// map has it (any case, whatever its file) or where its file (`editor_maps::target`) holds another map
+/// or a file that isn't a map file; else the file it would be saved to. `own` is the map's own file as
+/// listed and as the system has it (`canonicalize`), which it may keep: the rename's (`rename_map`); None
+/// for the new map (#690, `finish_name`), which has none.
+fn clash(dir: &Path, maps: &[Saved], name: &str, own: Option<(&Path, &Path)>) -> Result<PathBuf, String> {
+    if let Some(other) = maps.iter().find(|m| own.is_none_or(|o| m.path != o.0) && m.name.to_lowercase() == name.to_lowercase()) {
+        return Err(format!("Another saved map is called \"{}\"", cut(&other.name, ASK_MOST)));
+    }
+    let (path, there) = editor_maps::target(dir, name, own.map(|o| o.1));
+    match there {
+        There::Free => Ok(path),
+        There::Map(n) => Err(format!("{} holds the saved map \"{}\"", file_word(&path), cut(&n, ASK_MOST))),
+        There::Other => Err(format!("{} is there, and isn't a map file", file_word(&path))),
+    }
 }
 
 /// A map file's text, as it is (editor_maps::MAX_FILE_BYTES at most, UTF-8), or why it can't be read.
@@ -1632,13 +1740,15 @@ fn delete_map(dir: &Path, map: &Saved) -> Result<(), String> {
 
 /// A choice of the menu made in the session it opened (`Then`), on its first frame: CREATE LEVEL's ground
 /// put in as a map file's is (`Ground::load`: drawn and in the arena the frame after; not an undo step)
-/// on the bare floor (set before the map started: `create_input`), with a line on the status bar; LOAD LEVEL's file to be loaded on the map (`MapFiles::load_on_first_map`,
-/// as BF_TEST_MAP_FILE's is). In play_editor_maps.rs's MapsUpdate, after the map's start has made its
-/// state anew (play_editor.rs `start_map`).
+/// on the bare floor (set before the map started: `create_input`), its name (#690) the map's own
+/// (`MapFiles::name_new_map`: Ctrl+S saves under it), with a line on the status bar naming it; LOAD
+/// LEVEL's file to be loaded on the map (`MapFiles::load_on_first_map`, as BF_TEST_MAP_FILE's is). In
+/// play_editor_maps.rs's MapsUpdate, after the map's start has made its state anew (play_editor.rs
+/// `start_map`) and after `maps`, whose new map leaves the maps' state nameless (`plugin`).
 fn apply(world: &mut World) {
     let Some(Then(start)) = world.remove_resource::<Then>() else { return };
     match start {
-        Start::Create { size, spacing, paint, words } => {
+        Start::Create { size, spacing, paint, words, name } => {
             let shape = created_ground(size, spacing, paint);
             if let Err(why) = super::super::editor_ground::check(&shape) {
                 eprintln!("editor menu: CREATE LEVEL's ground isn't one the editor could make: {why}");
@@ -1646,23 +1756,35 @@ fn apply(world: &mut World) {
             }
             world.resource_mut::<Ground>().load(Some(shape), vec![]);
             println!("editor menu: the new map's ground: {words}");
-            world.resource_mut::<super::super::UsePanel>().message = Some((format!("A new map: {words}"), super::super::testtools::MESSAGE_TIME * 2.0));
+            let line = match name {
+                Some(n) => {
+                    println!("editor menu: the new map's name: \"{n}\"");
+                    let line = format!("A new map, \"{}\": {words}", cut(&n, ASK_MOST));
+                    world.resource_mut::<MapFiles>().name_new_map(n);
+                    line
+                }
+                None => format!("A new map: {words}"),
+            };
+            world.resource_mut::<super::super::UsePanel>().message = Some((line, super::super::testtools::MESSAGE_TIME * 2.0));
         }
         Start::Load { file, path, problems } => world.resource_mut::<MapFiles>().load_on_first_map(file, path, problems),
     }
 }
 
 /// The menu's state and systems besides the front end's (play_menu.rs `plugin`): the ground textures'
-/// list, and a choice's making in the session it opens (`apply`).
+/// list, and a choice's making in the session it opens (`apply`: after play_editor_maps.rs `maps`, MapsSet, which
+/// on the new map's first frame makes the map nameless, so a created map's name, #690, stays).
 pub(super) fn plugin(app: &mut App) {
     app.init_resource::<Grounds>()
-        .add_systems(super::super::editor_maps::MapsUpdate, apply.run_if(resource_exists::<Then>).run_if(super::super::testtools::active));
+        .add_systems(super::super::editor_maps::MapsUpdate,
+                     apply.after(super::super::editor_maps::MapsSet).run_if(resource_exists::<Then>).run_if(super::super::testtools::active));
 }
 
 /// BF_MENU_SCREEN's editor screens (play_menu.rs `shot`): `editor_menu` (the menu on entry `pick`),
-/// `editor_create` (on ground choice `pick`: 0 the checker), `editor_load` (the maps folder's map
-/// `pick`), `editor_delete` (its delete question), `editor_rename` (its rename), `editor_import` (level
-/// `pick`); the main menu's selection on EDITOR for the way back.
+/// `editor_create` (on ground choice `pick`: 0 the checker), `editor_name` (the same, its Name row's
+/// keyboard open: #690), `editor_load` (the maps folder's map `pick`), `editor_delete` (its delete
+/// question), `editor_rename` (its rename), `editor_import` (level `pick`); the main menu's selection on
+/// EDITOR for the way back.
 pub(super) fn for_shot(menu: &mut Menu, which: &str, pick: Option<usize>, cm: Option<&CampaignMenus>, data: Option<&EditorMenus>) {
     menu.main = main_entry();
     match which {
@@ -1670,10 +1792,14 @@ pub(super) fn for_shot(menu: &mut Menu, which: &str, pick: Option<usize>, cm: Op
             menu.editor.entry = pick.unwrap_or(0).min(ENTRIES.len() - 1);
             menu.screen = Screen::Editor(Page::Menu);
         }
-        "editor_create" => {
+        "editor_create" | "editor_name" => {
             menu.editor.entry = CREATE;
             menu.editor.create.ground = pick.unwrap_or(1);
             menu.screen = Screen::Editor(Page::Create);
+            if which == "editor_name" {
+                menu.editor.create.row = NAME_ROW;
+                start_name(menu, cm);
+            }
         }
         "editor_load" | "editor_delete" | "editor_rename" => {
             menu.editor.entry = LOAD;
@@ -1749,10 +1875,10 @@ mod tests {
     /// the entries' words in the buttons' (body 14: CAMPAIGN TYPE's buttons, 200 wide).
     #[test]
     fn the_lines_fit_their_boxes() {
-        for line in [CREATE_ABOUT, IMPORT_ABOUT, NO_FOLDER] {
+        for line in [CREATE_ABOUT, IMPORT_ABOUT, NO_FOLDER, NAME_ABOUT] {
             assert!(fonts::BODY12.measure(line) <= ABOUT_SIZE.x, "{line}: {}", fonts::BODY12.measure(line));
         }
-        for line in [CREATE_KEYS, SAVE_FIRST] {
+        for line in [CREATE_KEYS, SAVE_FIRST, NAME_KEYS] {
             assert!(fonts::BODY12.measure(line) <= DETAIL_SIZE.x, "{line}: {}", fonts::BODY12.measure(line));
         }
         for e in &ENTRIES {
@@ -1761,6 +1887,15 @@ mod tests {
         // (a value between the spinner's arrows: the longest size, and a texture's)
         assert!(fonts::BODY14.measure("192 x 192 m") <= CONTROL_SIZE.x - 2.0 * ARROW_SIZE);
         assert!(fonts::BODY14.measure("sdm_e10:12") <= CONTROL_SIZE.x - 2.0 * ARROW_SIZE);
+        // (the Name row's labels and its empty value, which has no arrows: #690)
+        for label in CREATE_ROWS {
+            assert!(fonts::BODY14.measure(label) <= LABEL_SIZE.x, "{label}");
+        }
+        assert!(fonts::BODY14.measure(NO_NAME) <= CONTROL_SIZE.x);
+        // (the lines about the choice and the picture under the Name row, the picture over the keys line)
+        assert!(INFO_AT.y >= LABEL_AT.y + NAME_ROW as f32 * PITCH + LABEL_SIZE.y);
+        assert!(PICTURE_AT.y >= LABEL_AT.y + NAME_ROW as f32 * PITCH + LABEL_SIZE.y);
+        assert!(PICTURE_AT.y + PICTURE_PX as f32 <= DETAIL_AT.y);
     }
 
     /// A created ground's spacing is the ground tool's first (0.5 m) but where that would pass MAX_CELLS
@@ -1799,17 +1934,19 @@ mod tests {
         assert_eq!((l.pick, l.first), (0, 0));
     }
 
-    /// B from the editor's screens: the rename to LOAD LEVEL, its screens to the menu, the menu to the
-    /// main menu; the rename types (the menu's letter keys aren't its moves there), the others don't.
+    /// B from the editor's screens: the rename to LOAD LEVEL, the new map's name to CREATE LEVEL (#690), its
+    /// screens to the menu, the menu to the main menu; the rename and the name type (the menu's letter keys
+    /// aren't its moves there), the others don't.
     #[test]
     fn b_goes_up_the_editor_menu() {
         assert_eq!(b_target(Page::Rename), Screen::Editor(Page::Load));
+        assert_eq!(b_target(Page::Name), Screen::Editor(Page::Create));
         for p in [Page::Create, Page::Load, Page::Import] {
             assert_eq!(b_target(p), Screen::Editor(Page::Menu));
         }
         assert_eq!(b_target(Page::Menu), Screen::Main);
-        assert!(typing(Page::Rename));
-        assert!(!typing(Page::Load) && !typing(Page::Menu));
+        assert!(typing(Page::Rename) && typing(Page::Name));
+        assert!(!typing(Page::Load) && !typing(Page::Menu) && !typing(Page::Create));
         assert!(MAIN[main_entry()].0 == EDITOR);
     }
 
@@ -1906,6 +2043,26 @@ mod tests {
         assert!(rename_map(&dir, &maps, &castle, "notes").unwrap_err().contains("isn't a map file"), "a file that isn't a map file");
         assert!(rename_map(&dir, &maps, &castle, "café").unwrap_err().contains("holds the saved map"), "another map's file");
         assert_eq!(std::fs::read_to_string(dir.join("Castle.json")).expect("read"), map_text("Castle"), "the file as it was");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The new map's name (#690) is refused where its first save would ask (another saved map's name in
+    /// any case, whatever its file; a file that holds another map or isn't a map file), as the rename's is,
+    /// and taken otherwise, with the file it saves to; nothing in the folder changes.
+    #[test]
+    fn a_new_maps_name_is_refused_where_its_save_would_ask() {
+        let dir = scratch("newname");
+        std::fs::write(dir.join("Fort.json"), map_text("Fort")).expect("write");
+        std::fs::write(dir.join("moat_old.json"), map_text("Moat")).expect("write");
+        std::fs::write(dir.join("notes.json"), "{ \"what\": \"not a map\" }").expect("write");
+        std::fs::write(dir.join("caf_.json"), map_text("caf?")).expect("write");
+        let maps = editor_maps::list(Some(&dir));
+        assert!(clash(&dir, &maps, "FORT", None).unwrap_err().contains("Another saved map is called \"Fort\""), "any case");
+        assert!(clash(&dir, &maps, "Moat", None).unwrap_err().contains("Another saved map"), "in a file of another name");
+        assert!(clash(&dir, &maps, "notes", None).unwrap_err().contains("isn't a map file"));
+        assert!(clash(&dir, &maps, "café", None).unwrap_err().contains("holds the saved map"));
+        assert_eq!(clash(&dir, &maps, "Castle", None), Ok(dir.join("Castle.json")));
+        assert_eq!(editor_maps::list(Some(&dir)), maps, "the folder as it was");
         let _ = std::fs::remove_dir_all(&dir);
     }
 

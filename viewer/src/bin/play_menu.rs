@@ -30,7 +30,7 @@
 //! the title quits), the pad's START is START (JOIN CAMPAIGN); on OPTIONS also R / the pad's X
 //! (reset the tab) and Q / E, LB / RB (the tabs), a held direction repeating there; on the editor's
 //! LOAD LEVEL Delete / the pad's X (delete; R isn't, the product owner's call) and Y / the pad's Y
-//! (rename), its question's Y and N, and the rename's typing (play_editor_menu.rs); the mouse picks and clicks (the main menu, the
+//! (rename), its question's Y and N, and the rename's and CREATE LEVEL's name's typing (play_editor_menu.rs); the mouse picks and clicks (the main menu, the
 //! MULTIPLAYER submenu, OPTIONS and the editor's menu, not the campaign path), and its wheel scrolls
 //! the editor's lists.
 //!
@@ -2208,7 +2208,8 @@ fn animate(mut commands: Commands, time: Res<Time>, clock: Res<Clock>, assets: O
 /// DEATHMATCH, 1 SQUAD DEATHMATCH; `dm` and `sdm`, SELECT MISSION: the map; `editor`: the main
 /// menu on EDITOR; `options`, the settings: the tab, 0 AUDIO .. 4 LANGUAGE, a tab without rows
 /// giving the first with; the map editor's menu's (#309, play_editor_menu.rs `for_shot`):
-/// `editor_menu` its entry, `editor_create` its ground choice (0 the checker), `editor_load`,
+/// `editor_menu` its entry, `editor_create` its ground choice (0 the checker), `editor_name` the same
+/// with its Name row's keyboard open (#690), `editor_load`,
 /// `editor_delete` (the question up) and `editor_rename` the saved map, `editor_import` the level).
 /// BF_MENU_GO plays the selected map (on `multiplayer`: the picked mode's first), or, on EDITOR,
 /// opens the map editor on the test map (the editor menu's TEST LEVEL).
