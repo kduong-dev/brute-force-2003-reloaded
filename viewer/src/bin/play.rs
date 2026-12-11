@@ -6600,7 +6600,9 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             m.router.avoid.near = routes::near(m, &mates);
         }
         if let (true, true, Some(g)) = (free, routes::walks_routes(m), nav.graph.as_mut()) {
-            routes::ai_update(m, &mates, g, dt);
+            // (#678: for a mate on its way to a door of the player's hummer, with the points under the hull avoided, so the stuck
+            // handling's detour and re-route don't send it under; play_vehicle_boarding.rs `kept_off_hull`)
+            vehicle_boarding::kept_off_hull(m, g, |m, g| routes::ai_update(m, &mates, g, dt));
         }
         // (its follow's leader: the formation's, else the controlled character, `leads[0]`)
         let lead = m.follow.leader.and_then(|w| leads.iter().find(|l| l.who == w)).unwrap_or(&leads[0]);

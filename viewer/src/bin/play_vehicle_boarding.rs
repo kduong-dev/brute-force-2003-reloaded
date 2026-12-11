@@ -22,24 +22,27 @@
 //!    foot as before, its route dropped and its follow started again from its hold (`back_to_follow`). Between the two, those on their
 //!    way go on and nobody new sets off, so a crawl at the edge doesn't start and stop them by turns. Both **guesses**. While the
 //!    hummer is being righted (#635) nobody sets off and nobody gets in: they wait until it is on its wheels.
-//!  - **Which door and which seat** (`pick`, `seat_on`): a seat on the door's own side (`seat_side`: the back left on the driver's,
-//!    the front passenger's and the back right on the passenger's), so nobody climbs across the bed. Of the two doors that have a spot
-//!    and a free seat on their side that nobody else on the way runs for, the nearer across the ground, the driver's on a tie; the
-//!    first such seat in #561's order. A door's spot is the first of the exit's own spots on that side with dry ground that nobody
-//!    stands on (`Vehicle::door_spot`: the spots a body getting out is set down on, nearest the door first); the others there are
-//!    everyone in the world but the riders and the mate itself (those on their way too, so the spot is measured against the same
-//!    bodies on the frame a mate sets off and after), and the driver's parked spot (`vehicle_riders::taken`). The door and the seat
-//!    are kept on the way; the spot is measured again each frame where the hummer is
-//!    now, and where the side has no spot or no free seat left the mate turns to the other door, if that has both.
+//!  - **Which door and which seat** (`pick`, `keep`, `seat_on`, `across`): a seat on the door's own side (`seat_side`: the back left
+//!    on the driver's, the front passenger's and the back right on the passenger's), so nobody climbs across the bed. Of the two doors
+//!    that have a spot and a free seat on their side that nobody else on the way runs for, the nearer across the ground, the driver's
+//!    on a tie; the first such seat in #561's order. Only where no door has both, a seat whose own door has no spot to stand at is taken
+//!    through the other door, and the mate pops across the bed into it (the lead's ruling, the third round: a hummer with one side
+//!    against a wall). A door's spot is the first of the exit's own spots on that side with dry ground that nobody stands on
+//!    (`Vehicle::door_spot`: the spots a body getting out is set down on, nearest the door first); the others there are everyone in the
+//!    world but the riders and the mate itself (those on their way too, so the spot is measured against the same bodies on the frame a
+//!    mate sets off and after), and the driver's parked spot (`vehicle_riders::taken`). The door and the seat are kept on the way; the
+//!    spots are measured again each frame where the hummer is now, and `keep` turns the mate to the other door where its own has no
+//!    spot or no seat it may take there left.
 //!  - **The run** (`walk`, from play_orders.rs `think` in place of the follow): within `ROUND_WITHIN` of the spot, its height near, it
 //!    runs round the hull (`round_way`: the shortest way to the spot that keeps `KEEP_OFF` off the hull's box, by points `ROUND_OFF`
-//!    beyond its corners, each leg open to a body in the world). The level's world points don't know where the hummer was left: the
-//!    first build's straight run clipped its front corner and fell back on a route by a point under it (tester, 2026-12-11). Farther
-//!    off, or where the world shuts the way round from where it stands, a route over the world points to the spot (`Dest::Beside`:
-//!    FUN_00059d40's temporary goal at the spot, linked to a valid point in sight of it, FUN_0004c2e0, or else the nearest one,
-//!    FUN_000ab260), with the points under the hummer left out (`plan_route`), planned again when the spot moves `REPLAN` from where it
-//!    was planned to; walked with the routes' own step (FUN_00026d80 at 2 m, `AT_DOOR` at its end) and the AI update's catch-up,
-//!    detour and stuck handling (play_routes.rs `ai_update`). Without a route (none found, or the test map's floor) straight at the
+//!    beyond its corners, each leg open to a body in the world at its hips and just over what it can step onto, `leg_open`). The
+//!    level's world points don't know where the hummer was left: the first build's straight run clipped its front corner and fell back
+//!    on a route by a point under it (tester, 2026-12-11). Farther off, or where the world shuts the way round from where it stands, a
+//!    route over the world points to the spot (`Dest::Beside`: FUN_00059d40's temporary goal at the spot, linked to a valid point in
+//!    sight of it, FUN_0004c2e0, or else the nearest one, FUN_000ab260), with the points under the hummer left out (`plan_route`),
+//!    planned again when the spot moves `REPLAN` from where it was planned to; walked with the routes' own step (FUN_00026d80 at 2 m,
+//!    `AT_DOOR` at its end) and the AI update's catch-up, detour and stuck handling (play_routes.rs `ai_update`, the points under the
+//!    hummer avoided for its searches too: `kept_off_hull`). Without a route (none found, or the test map's floor) straight at the
 //!    spot. Run as MOVE_OUT runs its route (`dash_to`: the dash, slowed near the end by FUN_0004d840, but not while the hummer moves,
 //!    `MOVING`, or it never closes on a crawl; the avoidance's steering; firing at what the attack check lets it, as on a Move To).
 //!  - **Getting in** (`frame`): within `AT_DOOR` of its spot, by #561's tests (`vehicle_riders::out_of_reach`: the door's height, a
@@ -47,14 +50,15 @@
 //!    placed in the seat, drawn there sitting from its next step, #668). No walk through the door and no fade, as #561's.
 //!  - **Giving up**: the ride ends (the player out, a hand-over to someone on foot, the hummer wrecked or gone), the hummer lies on its
 //!    side or roof (#668's `overturned`), it drives off (`DRIVES_OFF`), the mate's order changes (Stand Ground, Move To), it dies, a
-//!    script or a hook takes it, the player takes it over, no door with a spot has a free seat on its side, or it runs `STALL_TIME` s
+//!    script or a hook takes it, the player takes it over, no seat is left or neither door has a spot, or it runs `STALL_TIME` s
 //!    without coming `STALL_PROGRESS` m nearer by the way it goes (`progress`). The last two wait `RETRY_AFTER` s before it may set off
 //!    again. One in a follow mode goes back to its follow.
 //!
 //! **Where it runs.** No system of its own (a new system can reorder the schedule's others: docs/testtools/captures.md): `frame` from
 //! play_vehicle_riders.rs `seat` (the ride's schedule `VehicleUpdate`, after the drive, so one who gets in is kept in its seat in the
-//! same frame), `walk` from play_orders.rs `think` (play.rs `update_player`, `Update`). Who is on the way where, and the hummer as
-//! `walk` needs it, is a static (`STATE`), as play_vehicle_riders.rs keeps `RIDERS`.
+//! same frame), `walk` from play_orders.rs `think` (play.rs `update_player`, `Update`), and `kept_off_hull` round the routes' AI update
+//! in play.rs `update_player`. Who is on the way where, and the hummer as `walk` needs it, is a static (`STATE`), as
+//! play_vehicle_riders.rs keeps `RIDERS`.
 //!
 //! **Hooks.** None of its own: BF_TEST_WARP puts a mate far off, BF_TEST_ORDER sets its mode (`guard` keeps it), BF_TEST_VEHICLE_ENTER
 //! starts the ride, BF_TEST_DRIVE drives off, BF_TEST_VEHICLE_ROLL and BF_TEST_VEHICLE_RIGHT stage a righting. BF_VEHICLE_LOG logs who
@@ -149,9 +153,10 @@ impl Way {
     }
 }
 
-/// A mate on its way to a door of the player's hummer (`STATE`): who, which door and which seat on its side (`seat_on`), that door's
-/// spot (its feet, where the hummer is now: `frame` measures it again each frame), when it set off and how far it was from the spot
-/// then (across), how far it has run since (across, from where it was at its last `walk`), the nearest it has come by each way it went
+/// A mate on its way to a door of the player's hummer (`STATE`): who, which door and which seat (`pick`, `keep`: one on the door's side,
+/// or one across the bed whose own door has no spot), that door's spot (its feet, where the hummer is now: `frame` measures it again each
+/// frame), when it set off and how far it was from the spot then (across), how far it has run since (across, from where it was at its
+/// last `walk`), the nearest it has come by each way it went
 /// (`Way`, by its index) and how long its run has gone without coming nearer (`STALL_TIME`), the way it went last frame, where its route
 /// was planned to (the hips over the spot, None before its first route and while it goes round the hull) and whether one was found,
 /// the corners its way round the hull went by at its last log, and whether its follow has been let go (`walk`'s first frame).
@@ -249,6 +254,26 @@ fn seat_on(side: Side, want: Option<Seat>, open: &[Seat]) -> Option<Seat> {
     want.filter(|s| open.contains(s) && seat_side(*s) == side).or_else(|| open.iter().copied().find(|&s| seat_side(s) == side))
 }
 
+/// `side`'s door's spot of `spots` (the driver's, then the passenger's; None for a door with none).
+fn spot_of(spots: [Option<Vec3>; 2], side: Side) -> Option<Vec3> {
+    spots[if side == Side::Driver { 0 } else { 1 }]
+}
+
+/// The seat across the bed a mate at `side`'s door may take of `open`, the doors' spots `spots` as they are: one on the other side
+/// whose own door has no spot to stand at (`seat_on` there: `want` first), so it is taken through this door and popped across the bed.
+/// None while the other door has a spot: a seat is taken by its own door wherever it can be. **The lead's ruling** (#678's third round,
+/// 2026-12-11): with the hummer's right side against a wall, a mate whose only free seat was on that side gave up every 10 s and never
+/// got in; the seat's side is kept wherever its door has a spot, and the pop across the bed is accepted in this case alone.
+fn across(side: Side, want: Option<Seat>, open: &[Seat], spots: [Option<Vec3>; 2]) -> Option<Seat> {
+    let far = other(side);
+    if spot_of(spots, far).is_some() { None } else { seat_on(far, want, open) }
+}
+
+/// Whether a mate at `side`'s door takes `seat` across the bed (`across`): the seat on the other side.
+fn crosses_bed(side: Side, seat: Seat) -> bool {
+    seat_side(seat) != side
+}
+
 /// The nearer door to `from` (hips) of the doors' spots `spots` (the driver's, the passenger's: their feet, None for a door with none),
 /// across the ground; the driver's on a tie. None where neither has one.
 fn nearer(from: Vec3, spots: [Option<Vec3>; 2]) -> Option<(Side, Vec3)> {
@@ -263,11 +288,25 @@ fn nearer(from: Vec3, spots: [Option<Vec3>; 2]) -> Option<(Side, Vec3)> {
 
 /// The door a mate whose hips are at `from` sets off for, its spot and the seat it takes there: of the doors with a spot (`spots`, the
 /// driver's then the passenger's, None for one with none) and a seat of `open` on their side, the nearer (`nearer`: across the ground,
-/// the driver's on a tie), and its side's seat (`seat_on`). None where no door has both.
+/// the driver's on a tie), and its side's seat (`seat_on`); where no door has both, the door with a spot and a seat across the bed whose
+/// own door has none (`across`). None where no seat is open or neither door has a spot.
 fn pick(from: Vec3, spots: [Option<Vec3>; 2], open: &[Seat]) -> Option<(Side, Vec3, Seat)> {
-    let has = |side: Side| open.iter().any(|&s| seat_side(s) == side);
-    let (side, spot) = nearer(from, [spots[0].filter(|_| has(Side::Driver)), spots[1].filter(|_| has(Side::Passenger))])?;
-    Some((side, spot, seat_on(side, None, open)?))
+    let by = |seat: &dyn Fn(Side) -> Option<Seat>| {
+        let (side, spot) = nearer(from, [Side::Driver, Side::Passenger].map(|d| spot_of(spots, d).filter(|_| seat(d).is_some())))?;
+        Some((side, spot, seat(side)?))
+    };
+    by(&|d| seat_on(d, None, open)).or_else(|| by(&|d| across(d, None, open, spots)))
+}
+
+/// The door and seat a mate on its way keeps or turns to, the doors' spots `spots` and the free seats `open` as they are now (`side`
+/// and `seat` its door and seat so far): its door with a seat on that side, its own first; else the other door with one on its side
+/// (its own first there too); else a seat across the bed whose own door has no spot (`across`), by its door first, its own seat first.
+/// So a mate that took a seat across the bed takes one on its door's side once one is free, and turns to its seat's own door once that
+/// has a spot again. None where no seat is open or neither door has a spot.
+fn keep(side: Side, seat: Seat, spots: [Option<Vec3>; 2], open: &[Seat]) -> Option<(Side, Vec3, Seat)> {
+    let doors = [side, other(side)];
+    doors.into_iter().find_map(|d| Some((d, spot_of(spots, d)?, seat_on(d, Some(seat), open)?)))
+        .or_else(|| doors.into_iter().find_map(|d| Some((d, spot_of(spots, d)?, across(d, Some(seat), open, spots)?))))
 }
 
 /// Whether a mate whose hips are at `at` is at the door whose spot (its feet) is `spot`: within `AT_DOOR` across the ground.
@@ -367,8 +406,10 @@ pub(super) fn frame(v: Option<&Vehicle>, speed: f32, righting: bool, parked: Opt
     let now = player.sim_time;
     let Ok(mut st) = STATE.lock() else { return };
     st.banned.retain(|&(_, until)| until > now);
+    // (the hummer's name for the log: once the ride is over, the one it was, kept from the frame before)
+    let last = st.hummer.map(|h| h.name);
     st.hummer = v.map(|v| Hummer { name: v.name, ground: v.ground_box(v.place()), object: v.object as u32, speed });
-    let name = || v.map_or("the hummer".to_string(), |v| super::vehicles::name_of(v.name));
+    let name = || v.map(|v| v.name).or(last).map_or("the hummer".to_string(), super::vehicles::name_of);
     // (the ride: none, or one nobody gets into now; driven off, the rest are told why they don't come, below)
     let off = match v {
         None => Some(("the ride is over".to_string(), true)),
@@ -461,36 +502,38 @@ pub(super) fn frame(v: Option<&Vehicle>, speed: f32, righting: bool, parked: Opt
             }
             continue;
         }
-        // (its door while that has a spot and a free seat on its side, its own seat first; else the other door, if that has both. The
-        // seats the others on their way run for, kept so far or still to come, aren't free to it)
+        // (its door and seat as `keep` has them, the doors' spots measured where the hummer is now. The seats the others on their way
+        // run for, kept so far or still to come, aren't free to it)
         let held: Vec<Seat> = kept.iter().chain(&comers[k + 1..]).map(|o| o.seat).collect();
         let open: Vec<Seat> = free_seats().into_iter().filter(|s| !held.contains(s)).collect();
         let near = others(c.who);
-        let (spot_here, seat_here) = (v.door_spot(c.side, &near), seat_on(c.side, Some(c.seat), &open));
-        let door = spot_here.zip(seat_here).map(|(s, seat)| (c.side, s, seat)).or_else(|| {
-            let o = other(c.side);
-            v.door_spot(o, &near).zip(seat_on(o, None, &open)).map(|(s, seat)| (o, s, seat))
-        });
-        let Some((side, spot, seat)) = door else {
+        let spots = [Side::Driver, Side::Passenger].map(|s| v.door_spot(s, &near));
+        let Some((side, spot, seat)) = keep(c.side, c.seat, spots, &open) else {
             back_to_follow(m);
             st.banned.push((c.who, now + RETRY_AFTER));
             if log {
-                let why = if open.is_empty() { "no seat left" } else { "no door with a free seat on its side has a spot to stand at" };
+                let why = if open.is_empty() { "no seat left" } else { "neither door has a spot to stand at" };
                 println!("t {now:.2}: {} stops coming to {}: {why}{}; it may set off again in {RETRY_AFTER} s (#678)", unit_name(m), name(), then(m, false));
             }
             continue;
         };
         if side != c.side {
             if log {
-                let why = if spot_here.is_none() { "has no spot left to stand at" } else { "has no free seat left on its side" };
-                println!("t {now:.2}: {} turns to {}'s {} door ({}) for the {} seat: the {} door {why} (#678)", unit_name(m), name(), side.name(), hand(side),
-                         seat.name(), c.side.name());
+                let why = if spot_of(spots, c.side).is_none() {
+                    format!("the {} door has no spot left to stand at", c.side.name())
+                } else if seat == c.seat {
+                    format!("the {} seat's own door has a spot to stand at again", seat.name())
+                } else {
+                    format!("the {} door has no free seat left on its side", c.side.name())
+                };
+                println!("t {now:.2}: {} turns to {}'s {} door ({}) for the {} seat{}: {why} (#678)", unit_name(m), name(), side.name(), hand(side), seat.name(),
+                         if crosses_bed(side, seat) { ", across the bed" } else { "" });
             }
             // (a new door: its progress measured afresh)
             (c.best, c.stalled, c.planned) = ([f32::MAX; 3], 0.0, None);
         }
         (c.side, c.spot, c.seat) = (side, spot, seat);
-        if righting ||!(at_door(m.position, spot) && free(m) && out_of_reach(v, place, m).is_none()) {
+        if righting || !(at_door(m.position, spot) && free(m) && out_of_reach(v, place, m).is_none()) {
             kept.push(c);
             continue;
         }
@@ -498,16 +541,16 @@ pub(super) fn frame(v: Option<&Vehicle>, speed: f32, righting: bool, parked: Opt
         if log {
             let points = seat_points(seat, place, v.hull.lo, v.hull.hi, v.door_z);
             let ran = c.ran + c.last.map_or(0.0, |l| m.position.xz().distance(l.xz()));
-            println!("t {now:.2}: {} (a mate) boards {} at its {} door into the {} seat, {:.2} m from the door's spot, after running {ran:.1} m in {:.1} s \
+            println!("t {now:.2}: {} (a mate) boards {} at its {} door into the {} seat{}, {:.2} m from the door's spot, after running {ran:.1} m in {:.1} s \
                       (it set off {:.1} m from the spot): at {:.2}, {}; health {:.1} of {:.1}, mode {} (#678)", unit_name(m), name(), side.name(), seat.name(),
-                     m.position.xz().distance(spot.xz()), now - c.since, c.from, points.hips + Vec3::Y * GROUND, super::vehicle_seated::drawn_as(m), m.health,
-                     m.max_health, m.command.mode.name());
+                     if crosses_bed(side, seat) { " across the bed" } else { "" }, m.position.xz().distance(spot.xz()), now - c.since, c.from,
+                     points.hips + Vec3::Y * GROUND, super::vehicle_seated::drawn_as(m), m.health, m.max_health, m.command.mode.name());
         }
         get_in(m, v, place, seat, bodies);
         add_rider(m.who(), seat);
     }
     st.coming = kept;
-    // (who sets off: the hummer stopped or crawling, a door with a spot and a free seat on its side for each)
+    // (who sets off: the hummer stopped or crawling, a door with a spot and a free seat for each: `pick`)
     ready.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
     for (hull, _, i) in ready {
         let m = &squad.0[i];
@@ -524,20 +567,21 @@ pub(super) fn frame(v: Option<&Vehicle>, speed: f32, righting: bool, parked: Opt
         let Some((side, spot, seat)) = pick(m.position, [Side::Driver, Side::Passenger].map(|s| v.door_spot(s, &near)), &open) else {
             st.banned.push((who, now + RETRY_AFTER));
             if log {
-                let text = || format!("t {now:.2}: {} doesn't come to {}: no door with a free seat on its side has a spot to stand at; it may try again in \
-                                       {RETRY_AFTER} s (#678)", unit_name(m), name());
+                let text = || format!("t {now:.2}: {} doesn't come to {}: neither door has a spot to stand at; it may try again in {RETRY_AFTER} s (#678)",
+                                      unit_name(m), name());
                 say(&mut st, who, "door", text);
             }
             continue;
         };
-        let across = m.position.xz().distance(spot.xz());
+        let off = m.position.xz().distance(spot.xz());
         if log {
-            println!("t {now:.2}: {} runs to {}'s {} door ({}) for the {} seat, {across:.1} m off ({hull:.1} m from the hull), the hummer at {speed:.2} m/s; \
+            let bed = if crosses_bed(side, seat) { format!(", across the bed (the {} door has no spot to stand at)", other(side).name()) } else { String::new() };
+            println!("t {now:.2}: {} runs to {}'s {} door ({}) for the {} seat{bed}, {off:.1} m off ({hull:.1} m from the hull), the hummer at {speed:.2} m/s; \
                       {} seat{} free, mode {} (#678)", unit_name(m), name(), side.name(), hand(side), seat.name(), open.len(), if open.len() == 1 { "" } else { "s" },
                      m.command.mode.name());
         }
         st.said.retain(|(w, _)| *w != who);
-        st.coming.push(Coming { who, side, seat, spot, since: now, from: across, ran: 0.0, last: None, best: [f32::MAX; 3], stalled: 0.0, way: None,
+        st.coming.push(Coming { who, side, seat, spot, since: now, from: off, ran: 0.0, last: None, best: [f32::MAX; 3], stalled: 0.0, way: None,
                                 planned: None, routed: false, corners: None, started: false });
     }
 }
@@ -670,20 +714,46 @@ fn straight(m: &Player, at: Vec3) -> Option<Vec3> {
 /// approach on sdm_e10 went by h_fc8a34a9 (20.4, -24.0), under the hull, and round the tail. Whether a route was found (`routes::plan`,
 /// logged under BF_ROUTE_LOG).
 fn plan_route(m: &mut Player, g: &mut Graph, at: Vec3, ground: Option<Ground>) -> bool {
-    let own = m.router.own.point;
     let hidden = |p: Vec3| ground.is_some_and(|h| under(&h, p, at.y));
     let point = g.visible_near_where(at, &routes::ray, |i| !hidden(g.nodes[i as usize].at))
         .or_else(|| g.nearest_valid_where(at, |i| !hidden(g.nodes[i as usize].at)));
-    let marked: Vec<u32> = g.nodes.iter().enumerate().filter(|(i, n)| Some(*i as u32) != own && n.state & nav::AVOID == 0 && hidden(n.at))
+    let marked = ground.map(|h| mark_under(g, &h, at.y, m.router.own.point)).unwrap_or_default();
+    let found = point.is_some_and(|point| routes::plan(m, g, Dest::Beside { at, point }, "to the hummer's door (#678)").is_ok());
+    unmark(g, &marked);
+    found
+}
+
+/// Marks the world points of `g` under the hummer `h` (`under`, its door's spot's hips at the height `y`) avoided, `nav::AVOID`, for a
+/// search: all but `own` (the mate's own point, where the search starts) and those avoided already. The points it marked, for `unmark`.
+fn mark_under(g: &mut Graph, h: &Ground, y: f32, own: Option<u32>) -> Vec<u32> {
+    let marked: Vec<u32> = g.nodes.iter().enumerate().filter(|(i, n)| Some(*i as u32) != own && n.state & nav::AVOID == 0 && under(h, n.at, y))
         .map(|(i, _)| i as u32).collect();
     for &i in &marked {
         g.nodes[i as usize].state |= nav::AVOID;
     }
-    let found = point.is_some_and(|point| routes::plan(m, g, Dest::Beside { at, point }, "to the hummer's door (#678)").is_ok());
-    for &i in &marked {
+    marked
+}
+
+/// Takes `mark_under`'s marks off again.
+fn unmark(g: &mut Graph, marked: &[u32]) {
+    for &i in marked {
         g.nodes[i as usize].state &= !nav::AVOID;
     }
-    found
+}
+
+/// The routes' AI update `update` for `m` (play.rs `update_player`: play_routes.rs `ai_update`), with the world points under the hummer
+/// avoided (`mark_under`, as `plan_route` marks them) while `m` is on its way to a door of it: the stuck handling's detour and re-route
+/// (play_routes.rs `detour` and `reroute`, FUN_00042280 and FUN_00042490) plan to the door's spot again, and their searches must not go
+/// under the hull either (the review of #678's second round). Anyone else's update runs as it is, nothing marked.
+pub(super) fn kept_off_hull(m: &mut Player, g: &mut Graph, update: impl FnOnce(&mut Player, &mut Graph)) {
+    let who = m.who();
+    let hull = STATE.lock().ok().and_then(|s| {
+        let c = s.coming.iter().find(|c| c.who == who)?;
+        Some((s.hummer?.ground, (c.spot - Vec3::Y * GROUND).y))
+    });
+    let marked = hull.map(|(h, y)| mark_under(g, &h, y, m.router.own.point)).unwrap_or_default();
+    update(m, g);
+    unmark(g, &marked);
 }
 
 /// Whether a world point at `p` is under the hummer `h` for a way to its door: inside its box and `KEEP_OFF` round it across the ground,
@@ -809,11 +879,19 @@ fn shortest(pts: &[Vec2; 6], keep: &[f32; 6], half: Vec2, known: &[[Option<bool>
     (k == 0).then_some(path)
 }
 
+/// How far over the feet (m) the low rays of a leg round the hummer go (`leg_open`): **the demo's own**, the highest ledge a body steps
+/// onto (`STEP_UP`, 0.5 m) and 0.05 m over it, so what a body can't step onto stops the leg. The review of #678's second round: at the
+/// hips alone (1.05 m up) a crate 0.5 to 0.8 m high passed. The routes' own corridor tests go between the world points, near the ground.
+const LEG_LOW: f32 = STEP_UP + 0.05;
+
 /// Whether a body can run the leg `a`..`b` (its hips) of a way round the hummer: the world's ray `clear` clear down the middle and along
 /// both sides a body's radius out (`nav::corridor_blocked`, FUN_000410a0, at `BODY_RADIUS` where the routes take 0.8 m: the spots stand
-/// only 0.7 m off the hull, and the way keeps the box off itself).
+/// only 0.7 m off the hull, and the way keeps the box off itself), at the hips and again `LEG_LOW` over the feet.
 fn leg_open(a: Vec3, b: Vec3, clear: nav::Clear) -> bool {
-    clear(a, b, a.distance(b) + 0.1) && !nav::corridor_blocked(a, b, BODY_RADIUS, clear)
+    [0.0, GROUND + LEG_LOW].into_iter().all(|up| {
+        let (a, b) = (a + Vec3::Y * up, b + Vec3::Y * up);
+        clear(a, b, a.distance(b) + 0.1) && !nav::corridor_blocked(a, b, BODY_RADIUS, clear)
+    })
 }
 
 /// The world's ray from `a` to `b`, at most `max` m long, with the placed object `object`'s own collision passed (play.rs `ray_hit_past`,
@@ -856,7 +934,7 @@ mod tests {
     /// The tester's two mates (2026-12-11): one at the passenger's door was put in the back left seat, across the bed. A seat goes with
     /// its door's side: the back left the driver's, the front passenger's and the back right the passenger's; a mate takes the first free
     /// one on its door's side, keeps its own while it is free, and runs to the door on the side of the seats that are left, the nearer
-    /// where both sides have one.
+    /// where both sides have one. Where the seat's own door has no spot it goes in by the other (the next test).
     #[test]
     fn a_mate_takes_a_seat_on_its_doors_side() {
         assert_eq!(Seat::PASSENGERS.map(seat_side), [Side::Passenger, Side::Driver, Side::Passenger]);
@@ -871,8 +949,43 @@ mod tests {
         assert_eq!(pick(near_right, [left, right], &all), Some((Side::Passenger, right.unwrap(), Seat::Front)));
         assert_eq!(pick(near_right, [left, right], &[Seat::BackLeft]), Some((Side::Driver, left.unwrap(), Seat::BackLeft)),
                    "the seat left is on the far side: its door, the far one");
-        assert_eq!(pick(near_right, [left, None], &[Seat::BackRight]), None, "the seat's door has no spot");
+        assert_eq!(pick(near_right, [left, None], &[Seat::BackRight]), Some((Side::Driver, left.unwrap(), Seat::BackRight)),
+                   "the seat's own door has no spot: in by the other, across the bed");
         assert_eq!(pick(near_right, [left, right], &[]), None);
+    }
+
+    /// The lead's ruling on the tester's walls (#678's third round): with one side of the hummer against a wall, a seat on that side is
+    /// taken through the other door, across the bed, and only then. The hummer's right side walled with the back right the seat left
+    /// (Flint from (22, 7)); its left side walled with the back left and the back right free (Brutus and Flint from the front): Brutus
+    /// takes the back right on its own side, and Flint the back left through the same door. A seat whose door has a spot is never taken
+    /// across; on the way a mate across the bed takes a seat on its door's side once one is free, turns to its seat's own door once that
+    /// has a spot again, and one whose door loses its spot turns to the other, keeping its seat across the bed.
+    #[test]
+    fn a_seat_whose_door_is_walled_is_taken_across_the_bed() {
+        let (left, right) = (Vec3::new(-2.4, 16.9, 0.0), Vec3::new(2.4, 16.9, 0.0));
+        let from = Vec3::new(5.0, 18.0, 30.0);
+        assert_eq!(pick(from, [Some(left), None], &[Seat::BackRight]), Some((Side::Driver, left, Seat::BackRight)), "the right side walled");
+        assert_eq!(pick(from, [None, Some(right)], &[Seat::BackLeft, Seat::BackRight]), Some((Side::Passenger, right, Seat::BackRight)),
+                   "the left side walled: its own side's seat first");
+        assert_eq!(pick(from, [None, Some(right)], &[Seat::BackLeft]), Some((Side::Passenger, right, Seat::BackLeft)), "then the far one");
+        assert_eq!(pick(from, [Some(left), Some(right)], &[Seat::BackLeft]), Some((Side::Driver, left, Seat::BackLeft)),
+                   "both doors open: the seat's own, though the other is nearer");
+        assert_eq!(across(Side::Passenger, None, &[Seat::BackLeft], [Some(left), Some(right)]), None, "its own door has a spot");
+        assert_eq!(pick(from, [None, None], &[Seat::BackLeft]), None, "neither door has a spot");
+        assert!(crosses_bed(Side::Passenger, Seat::BackLeft) && !crosses_bed(Side::Passenger, Seat::BackRight));
+        // (on the way)
+        let walled = [None, Some(right)];
+        assert_eq!(keep(Side::Passenger, Seat::BackLeft, walled, &[Seat::BackLeft]), Some((Side::Passenger, right, Seat::BackLeft)), "kept");
+        assert_eq!(keep(Side::Passenger, Seat::BackLeft, walled, &[Seat::BackLeft, Seat::BackRight]), Some((Side::Passenger, right, Seat::BackRight)),
+                   "a seat on its door's side free: that one");
+        assert_eq!(keep(Side::Passenger, Seat::BackLeft, [Some(left), Some(right)], &[Seat::BackLeft]), Some((Side::Driver, left, Seat::BackLeft)),
+                   "its seat's own door has a spot again: there");
+        assert_eq!(keep(Side::Driver, Seat::BackLeft, walled, &[Seat::BackLeft]), Some((Side::Passenger, right, Seat::BackLeft)),
+                   "its door lost its spot: the other, across the bed");
+        assert_eq!(keep(Side::Driver, Seat::BackLeft, [Some(left), Some(right)], &[Seat::BackLeft, Seat::BackRight]),
+                   Some((Side::Driver, left, Seat::BackLeft)), "its own door and seat");
+        assert_eq!(keep(Side::Driver, Seat::BackLeft, [None, None], &[Seat::BackLeft]), None);
+        assert_eq!(keep(Side::Driver, Seat::BackLeft, [Some(left), Some(right)], &[]), None);
     }
 
     /// A mate is at its door within `AT_DOOR` of the spot across the ground, its hips over the spot's feet.
@@ -972,6 +1085,25 @@ mod tests {
         assert!(!crosses(Vec2::new(3.0, 0.0), Vec2::new(1.0, 0.0), half), "ending on it");
         assert!(crosses(Vec2::new(3.0, 0.0), Vec2::new(0.5, 0.0), half), "ending inside it");
         assert!(!crosses(Vec2::new(-3.0, 5.0), Vec2::new(3.0, 5.0), half));
+    }
+
+    /// A leg round the hummer is shut by what a body can't step onto, not only by what stands at its hips (the review of #678's second
+    /// round: at the hips alone a crate 0.5 to 0.8 m high passed): a 0.7 m crate across it shuts it, a 0.3 m kerb a body steps onto
+    /// doesn't, a rail at the hips does, and nothing over the head.
+    #[test]
+    fn a_crate_a_body_cant_step_onto_shuts_a_leg() {
+        let feet = 16.9;
+        let (a, b) = (Vec3::new(-5.0, feet - GROUND, 0.0), Vec3::new(5.0, feet - GROUND, 0.0));
+        // (a block across the leg's middle, 1 m deep and 4 m wide, from `low` to `high` over the feet)
+        let block = |low: f32, high: f32| {
+            move |p: Vec3, q: Vec3, _: f32| !((low..=high).contains(&((p.y + q.y) * 0.5 - feet)) && crosses(p.xz(), q.xz(), Vec2::new(0.5, 2.0)))
+        };
+        assert!(leg_open(a, b, &open));
+        assert!(!leg_open(a, b, &block(0.0, 0.7)), "a crate 0.7 m high");
+        assert!(leg_open(a, b, &block(0.0, 0.3)), "a kerb it steps onto");
+        assert!(!leg_open(a, b, &block(0.9, 1.2)), "a rail at the hips");
+        assert!(leg_open(a, b, &block(2.0, 3.0)), "over its head");
+        assert!(LEG_LOW > STEP_UP && LEG_LOW < -GROUND, "between what it steps onto and its hips");
     }
 
     /// A world point inside the hummer's box and `KEEP_OFF` round it, at its height, is under it; one beside it, or on a bridge over it,

@@ -26,7 +26,8 @@
 //!    NPC is a character on the driver's team that isn't one of the squad's own: a test map NPC, a level character, one that joined
 //!    the squad. Nearest first (by slot order on a tie): the front passenger's seat, then the back left, then the back right.
 //!    **Since #678 the mates left out come afterwards** (play_vehicle_boarding.rs): while the hummer is stopped or crawling, a mate in
-//!    FOLLOW or WINGMAN who isn't aboard runs to the nearer free door and gets in there, into the next free seat in the same order.
+//!    FOLLOW or WINGMAN who isn't aboard runs to a door with a free seat on its side, the nearer of two, round the hull for its last
+//!    12 m, and gets in there, into that seat (across the bed only where the seat's own door has no spot to stand at).
 //!  - **How they get in**: at once, in that frame, as the driver does (no walk to the door, no fade). A mate that came to a door gets in
 //!    the same way (`get_in`) once it is within a metre of the door's spot.
 //!  - **Inside** (`seat`): placed at their seat every frame after the drive (`driving::pose_wheels`), their place the seat's hips
@@ -171,8 +172,8 @@ pub(super) fn add_rider(who: Who, seat: Seat) {
     }
 }
 
-/// The passengers' seats no one rides in (`RIDERS`), in the order they are filled (`Seat::PASSENGERS`): the first is the next one a mate
-/// gets into at a door (#678, play_vehicle_boarding.rs).
+/// The passengers' seats no one rides in (`RIDERS`), in the order they are filled (`Seat::PASSENGERS`): what a mate coming to a door
+/// chooses from, the first of them on the door's side (#678, play_vehicle_boarding.rs `pick`).
 pub(super) fn free_seats() -> Vec<Seat> {
     seats_left(&riders())
 }
@@ -671,10 +672,11 @@ mod tests {
         assert_eq!(Seat::PASSENGERS, [Seat::Front, Seat::BackLeft, Seat::BackRight]);
     }
 
-    /// A mate that gets in at a door after the ride started (#678) takes the first seat left in the same order (`seats_left`): with the
-    /// cab's taken, the back left; with only the back left taken, the cab's; none with all three taken. Pure: the riders' list is given.
+    /// The seats left free after the ride started (`seats_left`, what #678's mates coming to a door choose from: play_vehicle_boarding.rs
+    /// takes the first of them on the door's side) keep #561's order: with the cab's taken, the back left and the back right; with only
+    /// the back left taken, the cab's and the back right; none with all three taken. Pure: the riders' list is given.
     #[test]
-    fn a_late_mate_takes_the_next_seat_in_order() {
+    fn the_seats_left_keep_their_order() {
         let (a, b, c) = (Player::new(21).who(), Player::new(22).who(), Player::new(23).who());
         assert_eq!(seats_left(&[]), Seat::PASSENGERS.to_vec());
         assert_eq!(seats_left(&[(a, Seat::Front)]), vec![Seat::BackLeft, Seat::BackRight]);
