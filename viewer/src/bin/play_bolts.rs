@@ -439,11 +439,13 @@ fn ray_aabb_both(origin: Vec3, dir: Vec3, lo: Vec3, hi: Vec3) -> Option<(f32, f3
 /// The dead and the Sentries are met with the normal straight back along the line: the demo's (no bolt
 /// bounces off them: none has the character count, and a Sentry a cutter's blade meets goes off).
 /// The body parked in the player's hummer isn't met: it is in the hummer, whose hull is (#558,
-/// play_vehicle_ai.rs).
+/// play_vehicle_ai.rs). Nor is anyone in the hummer by a bolt a rider fired from its seat (#679,
+/// play_vehicle_gunners.rs `spares`: the demo's own).
 pub(super) fn units_met(from: Vec3, dir: Vec3, len: f32, owner: Option<Who>, skip: Option<Struck>, units: &[&Player],
                         mines: &super::sentry::MineTargets) -> Vec<Met> {
     let mut out = vec![];
-    for u in units.iter().filter(|u| Some(u.who()) != owner && !u.absent && skip != Some(Struck::Unit(u.who())) && !super::vehicles::parks(u)) {
+    for u in units.iter().filter(|u| Some(u.who()) != owner && !u.absent && skip != Some(Struck::Unit(u.who())) && !super::vehicles::parks(u)
+        && !super::vehicle_gunners::spares(owner, u)) {
         let id = Struck::Unit(u.who());
         if u.dead {
             if let Some((t, _)) = u.ragdoll.as_ref().and_then(|r| r.first_hit(from, dir, len)).filter(|&(t, _)| t <= len) {

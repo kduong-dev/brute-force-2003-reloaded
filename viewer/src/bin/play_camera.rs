@@ -493,8 +493,13 @@ fn boom_of(game: &Game, p: &Player) -> (f32, Vec3) {
 
 /// The pivot the character wants (0x128280): its x, z; its feet's height (char+0x438) + its head's
 /// height (char+0x48c), x CROUCH_PIVOT kneeling or going down to it (the motion state 6 or 7, or 6
-/// queued: take07's pivot goes down with the crouch's transition and up with the stand's).
+/// queued: take07's pivot goes down with the crouch's transition and up with the stand's). The
+/// player in a hummer's front passenger's seat has the demo's own over the cab's roof (#679,
+/// play_vehicle_gunners.rs `pivot`), its seat's being inside the cab.
 fn wanted_pivot(p: &Player) -> Vec3 {
+    if let Some(at) = super::vehicle_gunners::pivot(p) {
+        return at;
+    }
     pivot_with(p, if crouched(p) { CROUCH_PIVOT } else { 1.0 })
 }
 

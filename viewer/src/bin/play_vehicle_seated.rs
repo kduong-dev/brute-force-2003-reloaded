@@ -119,6 +119,41 @@ const GET_UP_TIME: f32 = 0.45;
 /// nothing needed moving in from the door (`FRONT_IN` already does).
 const CAB_FIT: [(&str, Vec3); 1] = [("brutus", Vec3::new(0.0, 0.08, 0.12))];
 
+/// How long (s) the front passenger takes to lean out of its window as it aims, and to sit back in as it stops (#679, `lean_step`):
+/// **the demo's own**, a guess (no seat in the game, play_vehicle_gunners.rs's notes): about a quick turn of the body.
+const LEAN_TIME: f32 = 0.35;
+/// How far the front passenger's hips go as it leans out (m, in the hummer's frame, at the full lean): out toward its door (+x) and up off
+/// the seat, so it kneels up on the seat facing the window with its feet still on the floor (`LEAN_FEET`). **The demo's own** (#679), a
+/// fit to the hull: the seat's hips are 0.77 m from the middle line, the door's plane and the cab's collision walls 1.36 (the part dump,
+/// todo/668-seated-riders/leads.md §3; bf_level's BF_ROUTE_PROBE across the cab at 1.8 to 2.2 m up met them at 1.34 and 1.38), the
+/// window's sill 1.74 m up and its top 2.26: so the hips (1.12 m out, 1.6 up) and knees stay inside the door, and with the tip
+/// (`LEAN_TILT`) the torso crosses the door's plane over the sill and the shoulders and head are out through the window's opening.
+const LEAN_OUT: f32 = 0.35;
+const LEAN_RISE: f32 = 0.45;
+/// How far the leaning front passenger tips its spine out of the window (degrees, about its lowest spine bone, toward the way it faces:
+/// the window), after its aim has turned the gun onto the target, its arms and head turned back by as much so they keep the aim's line
+/// (`lean_pose`). **The demo's own** (#679), a guess: the neck about 0.5 m up the spine goes 0.4 m out, so the shoulders come out past the
+/// door's plane and the gun's muzzle is clear of the cab (play_vehicle_gunners.rs `fires` holds its fire until it is).
+const LEAN_TILT: f32 = 55.0;
+/// Where a leaning front passenger's ankles go (`pose`): this far ahead of its hips (m), as it faces the window (#679): **the demo's own**,
+/// under its hips, so its knees stay inside the door.
+const LEAN_FEET: f32 = 0.1;
+
+/// The share of the turn to its target a bed rider's hips take as it aims (#679, `turn_hips`), the spine taking the rest (play.rs
+/// `step_player`'s aim), and the most they take (degrees): **the demo's own**, so a seated body turns to a target behind it (the product
+/// owner's "the upper body turns to the target and the legs stay seated", #679) without the whole of it in the spine.
+const HIPS_SHARE: f32 = 1.0 / 3.0;
+const HIPS_MAX: f32 = 60.0;
+/// How far (degrees) a bed rider's target may go round behind it before the turn takes the other way round (`turn_hips`): a target
+/// straight behind would swing the body from one side to the other every frame it crossed the line. **The demo's own.**
+const ROUND_FROM: f32 = 150.0;
+/// How far (radians) the aim may turn a seated rider's spine (`aim_limits`): a bed rider's 2.2, with its hips' `HIPS_MAX` 3.25 (186
+/// degrees: a target straight behind it, troop-truck style, #679); everyone else's the aim's 1.9 (play.rs `step_player`).
+const BED_TWIST: f32 = 2.2;
+/// The aim's own reach on foot (radians: the yaw over the spine, the pitch): play.rs `step_player`'s.
+const AIM_YAW: f32 = 1.9;
+const AIM_PITCH: f32 = 0.8;
+
 /// How a character is drawn in a hummer's seat (see the module notes), made with its model (`Body::new`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Posture {
@@ -141,13 +176,15 @@ pub(super) struct Leg {
 }
 
 /// How a model is drawn in a seat (`Loaded::seated`): its posture, its pelvis bone (`Bip01 Pelvis`: what a sitter's root is placed by
-/// and the AI aims at as its hips, `points`), its head bone (`Bip01 Head`, where it has one: the AI's head point) and its sitter's
-/// fit in the cab (`CAB_FIT`, zero for most).
+/// and the AI aims at as its hips, `points`), its head bone (`Bip01 Head`, where it has one: the AI's head point), its clavicles
+/// (`Bip01 L/R Clavicle`, where it has them: the arms a front passenger's lean turns back onto the aim, `lean_pose`, #679) and its
+/// sitter's fit in the cab (`CAB_FIT`, zero for most).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Body {
     pub(super) posture: Posture,
     pelvis: usize,
     head: Option<usize>,
+    clavicles: [Option<usize>; 2],
     cab_fit: Vec3,
 }
 
@@ -159,10 +196,10 @@ impl Body {
     /// with its fit in the cab by its animation set (`anim`, `CAB_FIT`); hidden for anything else.
     pub(super) fn new(model: &Character, game: &Game, idle: Option<usize>, crouch: Option<usize>, set: Option<u32>, anim: Option<u32>) -> Body {
         let bone = |name: &str| model.bones.iter().position(|&b| b == h(name));
-        let hidden = Body { posture: Posture::Hidden, pelvis: 0, head: None, cab_fit: Vec3::ZERO };
+        let hidden = Body { posture: Posture::Hidden, pelvis: 0, head: None, clavicles: [None; 2], cab_fit: Vec3::ZERO };
         let Some(pelvis) = bone("Bip01 Pelvis") else { return hidden };
         let head = bone("Bip01 Head");
-        let hidden = Body { pelvis, head, ..hidden };
+        let hidden = Body { pelvis, head, clavicles: [bone("Bip01 L Clavicle"), bone("Bip01 R Clavicle")], ..hidden };
         if set.is_some_and(|s| HIDDEN_SETS.iter().any(|&n| h(n) == s)) {
             return hidden;
         }
@@ -206,6 +243,11 @@ pub(super) struct Seated {
     /// a sitter's pose as its last step drew it before its legs were bent (local, `pose`): its idle, what it stands in at its door
     /// the frame it gets out (`stand_up`)
     standing: Option<Vec<(Quat, Vec3)>>,
+    /// how far a front passenger has leant out of its window, 0 sat to 1 out (#679, `lean_step`)
+    lean: f32,
+    /// which way round a bed rider's hips last turned to its target, -1 or 1 (0 not yet): kept while the target is behind it
+    /// (`turn_hips`, `ROUND_FROM`)
+    round: f32,
 }
 
 /// The step of rider `p` begins (play.rs `step_player`, before anything reads its input): `Player::seated` set while it rides in a
@@ -213,26 +255,125 @@ pub(super) struct Seated {
 /// last frame's `place` for the same seat, else cleared. A seated body does nothing that moves it (its AI's goals are off, its controls
 /// cut: play_vehicle_riders.rs `still`, play_script.rs `blocks_input`): no jump, dodge or dive; a sitter stands as far as the step is
 /// concerned (no action, its legs bent after the step), a kneeler is crouched at once, its kneel's clip played without the
-/// stand-to-crouch (getting in is instant, #561).
+/// stand-to-crouch (getting in is instant, #561). Nor does it sprint or walk (#679: a rider the player controls aims and fires from its
+/// seat, its moves off), and a front passenger's lean and a bed rider's way round are kept for the same seat (`lean_step`, `turn_hips`).
 pub(super) fn before_step(p: &mut Player, l: &Loaded) {
     let seat = super::vehicle_riders::riding_in(p).filter(|_| l.seated.posture != Posture::Hidden && !p.dead);
     let kneels = l.seated.posture == Posture::Kneel;
-    let root = |seat: Seat| p.seated.as_ref().filter(|s| s.seat == seat).and_then(|s| s.root);
-    p.seated = seat.map(|seat| Seated { seat, kneels, root: root(seat), standing: None });
+    let was = |seat: Seat| p.seated.as_ref().filter(|s| s.seat == seat);
+    p.seated = seat.map(|seat| Seated { seat, kneels, root: was(seat).and_then(|s| s.root), standing: None, lean: was(seat).map_or(0.0, |s| s.lean),
+                                        round: was(seat).map_or(0.0, |s| s.round) });
     if p.seated.is_none() {
         return;
     }
     (p.jump_pressed, p.dodge_pressed, p.jump_buffer, p.dive_from) = (false, false, 0.0, None);
     p.move_input = Vec2::ZERO;
+    (p.sprint, p.walk) = (false, false);
     p.crouch_wanted = kneels;
     p.action = if kneels { Action::Crouched } else { Action::None };
 }
 
-/// Whether `p` is drawn seated this step (`before_step`): what keeps its gun down (play.rs `step_player`'s `upper_aim`: the calm idle's
-/// arms, leads.md §5) and its kneel the ready script's (`rp_crouch_idle`, not a level character's calm crouch: the product owner's
-/// "the game's kneel", `Sc_w1_rp_crouch_idle`).
+/// Whether `p` is drawn seated this step (`before_step`): what keeps its gun down unless it aims or has just fired (play.rs
+/// `step_player`'s `upper_aim`: the calm idle's arms, leads.md §5; since #679 a rider aims at what it fires at, play_vehicle_gunners.rs),
+/// keeps its body where its seat turns it (the step's own turns are off) and its kneel the ready script's (`rp_crouch_idle`, not a level
+/// character's calm crouch: the product owner's "the game's kneel", `Sc_w1_rp_crouch_idle`).
 pub(super) fn seated(p: &Player) -> bool {
     p.seated.is_some()
+}
+
+/// The front passenger's lean out of its window for a step of `dt` s (#679, play.rs `step_player` after its `upper_aim`): toward out while
+/// it aims (`aims`: its gun raised to a target or the player's aim), back in over the same `LEAN_TIME` once it doesn't. Nothing for any
+/// other seat. BF_VEHICLE_LOG says as it starts to lean out and once it is sat back in.
+pub(super) fn lean_step(p: &mut Player, aims: bool, dt: f32) {
+    let now = p.sim_time;
+    let name = unit_name(p);
+    let Some(s) = p.seated.as_mut().filter(|s| s.seat == Seat::Front && !s.kneels) else { return };
+    let was = s.lean;
+    let step = dt / LEAN_TIME;
+    s.lean = (s.lean + if aims { step } else { -step }).clamp(0.0, 1.0);
+    if std::env::var("BF_VEHICLE_LOG").is_ok() {
+        if was == 0.0 && s.lean > 0.0 {
+            println!("t {now:.2}: {name} leans out of the front passenger's window to aim (#679, over {LEAN_TIME} s)");
+        } else if was > 0.0 && s.lean == 0.0 {
+            println!("t {now:.2}: {name} is sat back in the front passenger's seat (#679)");
+        }
+    }
+}
+
+/// How far `p` has leant out of the front passenger's window (`lean_step`), eased (a smooth step): 0 sat, 1 out; 0 for anyone else.
+fn leant(p: &Player) -> f32 {
+    let w = p.seated.as_ref().map_or(0.0, |s| s.lean);
+    w * w * (3.0 - 2.0 * w)
+}
+
+/// The front passenger's lean in its pose (#679, play.rs `step_player` after the aim): its spine's lowest bone (the arm chain's first,
+/// `Loaded::arm_chain`) tipped `LEAN_TILT` toward the way it faces (the window, as `place` swivels it) by how far it has leant, and its
+/// arms (each from its clavicle, `Body::clavicles`) and its head turned back by as much about the same axis; a model without them, the
+/// bone its arms hang from (the chain's last). So its shoulders, arms, gun and head go out through the window, the gun still on the aim's
+/// line and the head looking where it did, and what hangs on its back tips out with its spine (Hawk's rifle, stowed on `Bip01 Spine2`).
+/// (Tipped before the aim, the first build's, the aim's pitch took the tip back out to bring the gun level: the passenger sat upright in
+/// the window.)
+pub(super) fn lean_pose(p: &Player, l: &Loaded, pose: &mut [(Quat, Vec3)]) {
+    let w = leant(p);
+    let Some(&spine) = l.arm_chain.first().filter(|_| w > 0.0) else { return };
+    let tilt = LEAN_TILT.to_radians() * w;
+    locomotion::turn(&l.model, pose, &[spine], Vec3::X, -tilt);
+    let back: Vec<usize> = match (l.seated.clavicles, l.seated.head) {
+        ([Some(left), Some(right)], Some(head)) => vec![left, right, head],
+        _ => l.arm_chain.last().copied().into_iter().collect(),
+    };
+    for bone in back {
+        locomotion::turn(&l.model, pose, &[bone], Vec3::X, tilt);
+    }
+}
+
+/// A bed rider's hips turned toward the aim's target (#679, play.rs `step_player`'s aim, before its passes): `toward`, in the model's
+/// frame, `weight` the aim's (`Player::aim_weight`). They take `HIPS_SHARE` of the turn to it, at most `HIPS_MAX`, the way round kept
+/// past `ROUND_FROM` behind (`Seated::round`); its thighs are turned back by as much, so its legs keep their turn and the bend after
+/// (`pose`) puts its feet on the bed's floor ahead of it as before. Nothing for a kneeler (its kneel's legs hang from its pelvis) or the
+/// cab's seats (their targets are ahead of them or out of the window). Returns the hips' turn (radians, for the log).
+pub(super) fn turn_hips(p: &mut Player, l: &Loaded, pose: &mut [(Quat, Vec3)], toward: Vec3, weight: f32) -> f32 {
+    let (Some(s), Posture::Sit(legs)) = (p.seated.as_mut(), l.seated.posture) else { return 0.0 };
+    if !matches!(s.seat, Seat::BackLeft | Seat::BackRight) {
+        return 0.0;
+    }
+    let Some(pelvis) = l.model.world(pose).get(l.seated.pelvis).map(|w| w.w_axis.truncate()) else { return 0.0 };
+    let d = toward - pelvis;
+    if d.xz().length_squared() < 1e-4 {
+        return 0.0;
+    }
+    let (rel, round) = way_round((-d.x).atan2(-d.z), s.round);
+    s.round = round;
+    let angle = (rel * HIPS_SHARE).clamp(-HIPS_MAX.to_radians(), HIPS_MAX.to_radians()) * weight;
+    locomotion::turn(&l.model, pose, &[l.seated.pelvis], Vec3::Y, angle);
+    for leg in legs {
+        locomotion::turn(&l.model, pose, &[leg.thigh], Vec3::Y, -angle);
+    }
+    angle
+}
+
+/// A bed rider's turn to its target (`turn_hips`): `rel`, the target's yaw from its front (radians, -pi to pi), taken the way round it
+/// last turned (`round`, -1 or 1; 0 for none yet) while the target is more than `ROUND_FROM` behind it on the other side (so past
+/// straight behind it the turn goes on round, beyond pi, rather than swinging back), and the way round from now on.
+fn way_round(rel: f32, round: f32) -> (f32, f32) {
+    let behind = ROUND_FROM.to_radians();
+    if rel.abs() > behind && round != 0.0 && rel.signum() != round {
+        (rel + std::f32::consts::TAU * round, round)
+    } else if rel.abs() > 1e-4 {
+        (rel, rel.signum())
+    } else {
+        (rel, round)
+    }
+}
+
+/// How far the aim may turn rider `p`'s spine (radians: its yaw, its pitch; play.rs `step_player`): a bed rider's yaw `BED_TWIST`; the
+/// aim's own otherwise (`AIM_YAW`, `AIM_PITCH`), the pitch the aim's own for everyone.
+pub(super) fn aim_limits(p: &Player) -> (f32, f32) {
+    let yaw = match p.seated.as_ref().map(|s| s.seat) {
+        Some(Seat::BackLeft | Seat::BackRight) => BED_TWIST,
+        _ => AIM_YAW,
+    };
+    (yaw, AIM_PITCH)
 }
 
 /// A rider just boarded (play_vehicle_riders.rs `board`): its clips dropped so its first seated step starts its idle or kneel at full
@@ -278,11 +419,17 @@ fn facing(seat: Seat) -> Quat {
 
 /// The seated pose (play.rs `step_player`, after the layers, the overlays, the aim and the face, before the joints are written): a
 /// sitter's legs bent onto its seat's floor (`bend`, `over_floor`), the pose before the bend kept for its getting out (`stand_up`).
-/// Nothing for a kneeler (its clip kneels) or one not seated.
+/// A front passenger leaning out of its window (#679, `leant`) has its hips `LEAN_RISE` higher over the floor (`place`) and its feet
+/// drawn back from `FEET_AHEAD` to `LEAN_FEET` ahead of them, its knees bent toward the way it faces (its hip to ankle line near upright,
+/// the knee's pull up would find no side). Nothing for a kneeler (its clip kneels) or one not seated.
 pub(super) fn pose(p: &mut Player, l: &Loaded, pose: &mut [(Quat, Vec3)]) {
+    let w = leant(p);
     if let (Some(s), Posture::Sit(legs)) = (p.seated.as_mut(), l.seated.posture) {
         s.standing = Some(pose.to_vec());
-        bend(&l.model, l.seated.pelvis, &legs, over_floor(s.seat) + fitted(&l.seated, s.seat).y, pose);
+        let drop = over_floor(s.seat) + fitted(&l.seated, s.seat).y + LEAN_RISE * w;
+        let ahead = vehicle_ai::FEET_AHEAD + (LEAN_FEET - vehicle_ai::FEET_AHEAD) * w;
+        let knee = if w > 0.0 { (Vec3::Y * (1.0 - w) + Vec3::NEG_Z * w).normalize() } else { Vec3::Y };
+        bend(&l.model, l.seated.pelvis, &legs, drop, ahead, knee, pose);
     }
 }
 
@@ -300,18 +447,19 @@ pub(super) fn stand_up(m: &mut Player, transforms: &mut Query<&mut Transform>) {
 }
 
 /// Bends `legs` in `pose` (the model's frame: up +y, forward -z) so each ankle is on a floor `drop` m under the pelvis bone's joint
-/// (`pelvis`), at its sole's height over it (`Leg::sole`), `FEET_AHEAD` ahead of its hip joint and `SPLAY / 2` out to its side: the
-/// leads' chair (leads.md §5). The thigh and the calf are turned by play_reach.rs `two_bone`, the knee bent toward the model's up (so up
-/// and forward); the foot keeps the turn the pose gave it in the model's frame (flat, as it stands), not its calf's.
-fn bend(model: &Character, pelvis: usize, legs: &[Leg; 2], drop: f32, pose: &mut [(Quat, Vec3)]) {
+/// (`pelvis`), at its sole's height over it (`Leg::sole`), `ahead` m ahead of its hip joint (`FEET_AHEAD` in a seat) and `SPLAY / 2` out
+/// to its side: the leads' chair (leads.md §5). The thigh and the calf are turned by play_reach.rs `two_bone`, the knee bent toward
+/// `knee` (the model's up in a seat, so up and forward); the foot keeps the turn the pose gave it in the model's frame (flat, as it
+/// stands), not its calf's.
+fn bend(model: &Character, pelvis: usize, legs: &[Leg; 2], drop: f32, ahead: f32, knee: Vec3, pose: &mut [(Quat, Vec3)]) {
     let world = model.world(pose);
     let Some(floor) = world.get(pelvis).map(|w| w.w_axis.y - drop) else { return };
     for (leg, side) in legs.iter().zip([-1.0f32, 1.0]) {
         let world = model.world(pose);
         let (Some(hip), Some(foot)) = (world.get(leg.thigh), world.get(leg.foot)) else { continue };
         let (hip, flat) = (hip.w_axis.truncate(), foot.to_scale_rotation_translation().1);
-        let ankle = Vec3::new(hip.x + side * SPLAY * 0.5, floor + leg.sole, hip.z - vehicle_ai::FEET_AHEAD);
-        reach::two_bone(model, pose, Bones { clavicle: pelvis, upper: leg.thigh, fore: leg.calf, hand: leg.foot }, ankle, Vec3::Y);
+        let ankle = Vec3::new(hip.x + side * SPLAY * 0.5, floor + leg.sole, hip.z - ahead);
+        reach::two_bone(model, pose, Bones { clavicle: pelvis, upper: leg.thigh, fore: leg.calf, hand: leg.foot }, ankle, knee);
         reach::set_world_rot(model, pose, leg.foot, flat);
     }
 }
@@ -330,17 +478,22 @@ pub(super) struct Spot {
 /// (`Player::last_world`, this frame's step) on the seat's hips point (play_vehicle_ai.rs `seat_local`), a kneeler's floor on the kneel's
 /// point (`kneel_local`: its root `GROUND` less its lift over it, along the hummer's up). Its feet: under the seat's hips (`GROUND`,
 /// straight down, as #561's `body_feet`), or the kneel's point. Its heading: the way it faces, across the ground. `Player::seated`'s
-/// root is set. None for one not drawn seated in that seat (hidden, or its boarding frame: #561's place stands).
+/// root is set. None for one not drawn seated in that seat (hidden, or its boarding frame: #561's place stands). A front passenger
+/// leaning out of its window (#679, `leant`) has its hips `LEAN_OUT` toward its door and `LEAN_RISE` up, and is swivelled to face the
+/// window (the hummer's +x), by how far it has leant.
 pub(super) fn place(m: &mut Player, v: &Vehicle, seat: Seat, place: Mat4) -> Option<Spot> {
     let kneels = m.seated.as_ref().filter(|s| s.seat == seat)?.kneels;
+    let w = leant(m);
     let l = m.loaded.as_ref()?;
     let turn = place.to_scale_rotation_translation().1;
     let (root, feet, faces) = if kneels {
         let at = place.transform_point3(vehicle_ai::kneel_local(seat, v.hull.lo, v.hull.hi, v.door_z));
         (Mat4::from_rotation_translation(turn, at + turn * Vec3::Y * (m.lift_now - GROUND)), at, turn)
     } else {
-        let hips = place.transform_point3(vehicle_ai::seat_local(seat, v.hull.lo, v.hull.hi, v.door_z).hips + fitted(&l.seated, seat));
-        let r = (turn * facing(seat)).normalize();
+        let out = Vec3::new(LEAN_OUT, LEAN_RISE, 0.0) * w;
+        let hips = place.transform_point3(vehicle_ai::seat_local(seat, v.hull.lo, v.hull.hi, v.door_z).hips + fitted(&l.seated, seat) + out);
+        let swivel = Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2 * w);
+        let r = (turn * facing(seat) * swivel).normalize();
         let pelvis = m.last_world.get(l.seated.pelvis)?.w_axis.truncate();
         (Mat4::from_rotation_translation(r, hips - r * pelvis), hips + Vec3::Y * GROUND, r)
     };
@@ -596,7 +749,7 @@ mod tests {
         let before = model.world(&pose);
         let drop = over_floor(Seat::Front);
         assert!((drop - 0.457).abs() < 1e-3, "{drop}");
-        bend(&model, 0, &legs, drop, &mut pose);
+        bend(&model, 0, &legs, drop, vehicle_ai::FEET_AHEAD, Vec3::Y, &mut pose);
         let world = model.world(&pose);
         let at = |i: usize| world[i].w_axis.truncate();
         for (leg, side) in legs.iter().zip([-1.0f32, 1.0]) {
@@ -619,7 +772,7 @@ mod tests {
         let drop = over_floor(Seat::BackLeft);
         assert!((drop - 0.461).abs() < 1e-3, "{drop}");
         assert_eq!(over_floor(Seat::BackRight), drop);
-        bend(&model, 0, &legs, drop, &mut pose);
+        bend(&model, 0, &legs, drop, vehicle_ai::FEET_AHEAD, Vec3::Y, &mut pose);
         let world = model.world(&pose);
         assert!((world[3].w_axis.y - (-drop + 0.08)).abs() < 1e-3 && (world[6].w_axis.y - (-drop + 0.08)).abs() < 1e-3);
     }
@@ -654,7 +807,7 @@ mod tests {
     #[test]
     fn brutus_clips_sit_lower_and_further_back_in_the_cab() {
         assert_eq!(CAB_FIT[0].0, "brutus");
-        let fit = Body { posture: Posture::Hidden, pelvis: 0, head: None, cab_fit: CAB_FIT[0].1 };
+        let fit = Body { posture: Posture::Hidden, pelvis: 0, head: None, clavicles: [None; 2], cab_fit: CAB_FIT[0].1 };
         assert!(fitted(&fit, Seat::Front).abs_diff_eq(Vec3::new(0.0, -0.08, 0.12), 1e-6), "{}", fitted(&fit, Seat::Front));
         assert_eq!((fitted(&fit, Seat::BackLeft), fitted(&fit, Seat::BackRight)), (Vec3::ZERO, Vec3::ZERO));
         let plain = Body { cab_fit: Vec3::ZERO, ..fit };
@@ -668,5 +821,61 @@ mod tests {
     fn the_hidden_sets_are_the_product_owners() {
         let hashes: Vec<u32> = HIDDEN_SETS.iter().map(|n| h(n)).collect();
         assert_eq!(hashes, vec![0x12c18328, 0xffe47d97, 0x0e5d21d3, 0x115268fc]);
+    }
+
+    /// A rider in `seat`, sat (not kneeling), leant out by `lean` (#679).
+    fn sat(seat: Seat, lean: f32) -> Seated {
+        Seated { seat, kneels: false, root: None, standing: None, lean, round: 0.0 }
+    }
+
+    /// A bed rider's turn to a target behind it (#679, `ROUND_FROM` 150 degrees): it takes the target's own side while the target is within
+    /// 150 degrees of its front, and past that keeps the way round it last turned, going on beyond straight behind rather than swinging back.
+    #[test]
+    fn a_target_behind_a_bed_rider_keeps_its_way_round() {
+        let tau = std::f32::consts::TAU;
+        assert_eq!(way_round(0.5, 0.0), (0.5, 1.0), "its first turn sets the way round");
+        assert_eq!(way_round(-0.5, 1.0), (-0.5, -1.0), "ahead of it, the target's own side");
+        assert_eq!(way_round(2.5, -1.0), (2.5, 1.0), "143 degrees round: still the target's side");
+        let (rel, round) = way_round(2.9, -1.0);
+        assert!((rel - (2.9 - tau)).abs() < 1e-6 && round == -1.0, "166 degrees round on the other side: on round ({rel}, {round})");
+        let (rel, round) = way_round(-2.9, 1.0);
+        assert!((rel - (tau - 2.9)).abs() < 1e-6 && round == 1.0, "({rel}, {round})");
+        assert_eq!(way_round(2.9, 1.0), (2.9, 1.0), "behind it on the side it turned to");
+    }
+
+    /// The aim's reach in a seat (#679): a bed rider's spine turns `BED_TWIST` (with its hips' 60 degrees a target straight behind it is in
+    /// reach), the front passenger's and anyone's on foot the aim's own; the pitch is the aim's own for everyone.
+    #[test]
+    fn a_bed_rider_turns_further_than_one_on_foot() {
+        let at = |seat: Option<Seat>| Player { seated: seat.map(|s| sat(s, 0.0)), ..Player::new(1) };
+        assert_eq!(aim_limits(&at(Some(Seat::BackLeft))), (BED_TWIST, AIM_PITCH));
+        assert_eq!(aim_limits(&at(Some(Seat::BackRight))), (BED_TWIST, AIM_PITCH));
+        assert_eq!(aim_limits(&at(Some(Seat::Front))), (AIM_YAW, AIM_PITCH));
+        assert_eq!(aim_limits(&at(None)), (AIM_YAW, AIM_PITCH));
+        assert!(BED_TWIST + HIPS_MAX.to_radians() > std::f32::consts::PI, "a target straight behind is in reach");
+    }
+
+    /// The front passenger leans out over `LEAN_TIME` while it aims and sits back in over as long once it doesn't (#679, `lean_step`),
+    /// eased (`leant`); a bed rider and a kneeler never lean.
+    #[test]
+    fn the_front_passenger_leans_out_to_aim_and_back_in_after() {
+        let mut p = Player { seated: Some(sat(Seat::Front, 0.0)), ..Player::new(1) };
+        let dt = LEAN_TIME / 4.0;
+        lean_step(&mut p, true, dt);
+        assert!((leant(&p) - 0.15625).abs() < 1e-5, "a quarter of the way, eased: {}", leant(&p));
+        for _ in 0..5 {
+            lean_step(&mut p, true, dt);
+        }
+        assert_eq!(leant(&p), 1.0, "out, and no further");
+        for _ in 0..4 {
+            lean_step(&mut p, false, dt);
+        }
+        assert!(leant(&p).abs() < 1e-6, "back in after as long: {}", leant(&p));
+        let mut bed = Player { seated: Some(sat(Seat::BackRight, 0.0)), ..Player::new(1) };
+        lean_step(&mut bed, true, LEAN_TIME);
+        assert_eq!(leant(&bed), 0.0);
+        let mut kneeler = Player { seated: Some(Seated { kneels: true, ..sat(Seat::Front, 0.0) }), ..Player::new(1) };
+        lean_step(&mut kneeler, true, LEAN_TIME);
+        assert_eq!(leant(&kneeler), 0.0);
     }
 }

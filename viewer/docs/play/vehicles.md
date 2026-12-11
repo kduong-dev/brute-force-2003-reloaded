@@ -3208,14 +3208,15 @@ runs, the hooks and what was checked.
 * **The wheel**: play_driving.rs `drive` takes the pad's and the hooks' pedals only while the player is the driver (`vehicles::parks`);
   otherwise `ai_driver_controls`, which holds the hummer stopped on the handbrake: **#665's hook** for an AI that drives.
 * **Elsewhere**, each asking `vehicle_riders::aboard` (the driver or a rider) or `rides` (a rider):
-  * play.rs: the squad's loop holds a rider (no move, fire or dodge, the follow let go: `follow::let_go`, `still`) and leaves it out of
-    `collide`, the floor and the root's placing; no ragdoll is built in a seat, and where one is built the body's root is written from
-    the ragdoll's own frame (`update_player`: a body set down dead is drawn where its ragdoll falls, not where its root was left); the
-    heal's frame runs before the hold, so a rider heals in its seat; `sight_list` lists a rider by its seat (#558's `seat_of`,
-    now every seat's); `step_player` gives an AI's instant shot aimed at a rider's seat (`vehicle_ai::shot_passes`, on the aim's hips)
-    its world distance past the hummer and its cargo (`shots::hit_normal_past`, `Arena::ray_normal_past`) and marks a bolt to pass them
-    (`Shot::past_ride`; play_bolts.rs `sweep` through `Arena::ray_shot_hit_past`), so the shot meets the rider's body (`ray_body`);
-    `follow_camera` leaves the main camera to the ride's view in any seat.
+  * play.rs: the squad's loop holds a rider (no move or dodge, the follow let go: `follow::let_go`, `still`; no fire until #679, whose
+    `vehicle_gunners::think` fires from the seat) and leaves it out of `collide`, the floor and the root's placing; no ragdoll is built in
+    a seat, and where one is built the body's root is written from the ragdoll's own frame (`update_player`: a body set down dead is drawn
+    where its ragdoll falls, not where its root was left); the heal's frame runs before the hold, so a rider heals in its seat;
+    `sight_list` lists a rider by its seat (#558's `seat_of`, now every seat's); `step_player` gives an AI's instant shot aimed at a
+    rider's seat (`vehicle_ai::shot_passes`, on the aim's hips) its world distance past the hummer and its cargo (`shots::hit_normal_past`,
+    `Arena::ray_normal_past`) and marks a bolt to pass them (`Shot::past_ride`; play_bolts.rs `sweep` through `Arena::ray_shot_hit_past`),
+    so the shot meets the rider's body (`ray_body`); `follow_camera` leaves the main camera to the ride's view in any seat (since #679 not
+    for the player aiming from a passenger's seat: `vehicle_gunners::chase_view`).
   * play_vehicles.rs: `Session::driver` (who is at the wheel, whoever the player is) and `driver()`; `hidden` hides a rider under a
     cutscene's camera too; a hand-over ends the ride only for a character on foot (`End::Body`); `control` draws the AI driver's body
     again where it stands when the ride ends (`feet_of`: not always where it was last parked), tells a hand-over from a controlled rider
@@ -3229,8 +3230,11 @@ runs, the hooks and what was checked.
   * play_pickups.rs `let_go`: a medkit used aboard isn't dropped ([squad/heal.md](../squad/heal.md)).
   * play_squad_hit.rs `hit`: a rider's hit reaction is held, logged as "in a hummer's seat".
   * play_reticle.rs `under_ray`: the crosshair's ray passes the hidden bodies aboard.
-  * play_script.rs `blocks_input`: the controls are off in any seat (A and the d-pad are the ride's and the menu's).
-  * play_hud.rs (the crosshair), play_itembox.rs, play_dof.rs, play_reticle.rs, play_stealth.rs: as for the driver, in any seat.
+  * play_script.rs `blocks_input`: the controls are off in any seat (A and the d-pad are the ride's and the menu's; since #679 the look,
+    aim, fire, switch and reload of the player drawn in a passenger's seat are read, `vehicle_gunners::read`).
+  * play_hud.rs (the crosshair), play_itembox.rs, play_dof.rs, play_reticle.rs, play_stealth.rs: as for the driver, in any seat (since
+    #679 the crosshair, the depth of field, the reticle's ray and the stealth fade are the follow camera's for the player aiming from a
+    passenger's seat with its own view, `vehicle_gunners::chase_view`; the item box stays off).
   * play_fx.rs `spawn_fx`: no blood decal and no death splash for a rider in a seat (the first build left a red smear on the hummer's
     tail from the hits on a front passenger, where a decal would hang once the hummer drove on). A rider only (`rides`): the driver's
     parked body is as main left it.
@@ -3409,8 +3413,8 @@ rest (the roof, the side, the passenger's seat and shot at in a seat, above) wer
 
 * **Invented, every rule** ([squad/riding.md](../squad/riding.md)): the seats' places (from the hull's box, play_vehicle_ai.rs `BED_*`),
   12 m, who boards, at once and hidden, the hand-over's view, the AI driver holding the hummer, the exits.
-* **Not done**: an AI driver (#665); the riders shooting out; a walk to the door, a fade or a sitting pose (the pose: #668, the next
-  section); a passenger's own view; enemies riding.
+* **Not done**: an AI driver (#665); a walk to the door, a fade or a sitting pose (the pose: #668, the next section); enemies riding.
+  The riders shooting out and a passenger's own view are #679's ("The riders shoot", below).
 * **Not run**: a rider in a liquid that burns or in gas; a cutscene with riders (hidden by the rule); a map change mid-ride (`forget`
   clears the list); m08_b's and mp8's hummers with riders; a hummer that leaves the world with riders; a script taking a rider (so the
   leave line's "put out of its seat last frame" and that it stays out afterwards are from the code alone); the AI driver at the wheel
@@ -3465,8 +3469,9 @@ names a sit, a seat, a ride, a chair or a bench, and no overlay does), and the h
   `Foot`), kneeling for the digitigrade (a `HorseLink`) with a crouch idle, hidden for `HIDDEN_SETS` (by the motion set's name) and the rest;
   and a sitter's fit in the cab by the animation set its clips come from (`CAB_FIT`: `brutus`, Brutus and the Ferals).
 * play.rs `step_player`: `before_step` at its start (`Player::seated` for this step; no jump, dodge, dive or move; a kneeler crouched at
-  once), the gun kept down (`upper_aim` off: the calm idle's arms) and a kneeler's kneel the ready script's (`calm_crouch` off), and
-  `pose` after the face (the legs bent by play_reach.rs `two_bone` onto the seat's floor, the pose before it kept for the getting out).
+  once), the gun kept down (`upper_aim` off: the calm idle's arms; up while it aims since #679) and a kneeler's kneel the ready script's
+  (`calm_crouch` off), and `pose` after the face (the legs bent by play_reach.rs `two_bone` onto the seat's floor, the pose before it kept
+  for the getting out).
 * play_vehicle_riders.rs `seat` (the ride's schedule, after the drive): `place` puts the root of each rider drawn seated (the hummer's
   whole turn, the posed pelvis bone on the seat's hips, or a kneeler's floor on its kneel's point; `seat_local`, `kneel_local` in
   play_vehicle_ai.rs) and it is shown; `overturned` throws everyone out (`throw`), and a body otherwise out of its seat is stood up
@@ -3639,9 +3644,9 @@ regression pairs above, the cab's sweep and the hit parts' run again or first on
   spot, sat on the ground, not in its seat: the hull's collision faces outward, so a body let go inside it would fall through its floor and
   get up inside the hull's footprint.
 * **Not done**: a pose for the hunter lord, the hounds and the Shadoon (hidden, the product owner's call); the cab's windows seen through
-  (the product owner's call: they stay opaque, so the cab's passenger is drawn but not seen from outside the cab); a clip to get in or
-  out; a fall out of the hummer as it turns over (the throw is at the frame it passes 80 degrees, from the door spots); the riders
-  shooting out; two kneelers side by side in the bed (two Shrikes) were not staged: their kneels are 0.8 m apart and each reaches 0.49 m
+  (the product owner's call: they stay opaque, so the cab's passenger is drawn but not seen from outside the cab); a clip to get in or out;
+  a fall out of the hummer as it turns over (the throw is at the frame it passes 80 degrees, from the door spots); the riders shooting out
+  (#679's, below); two kneelers side by side in the bed (two Shrikes) were not staged: their kneels are 0.8 m apart and each reaches 0.49 m
   to its right (leads.md §5), so they may touch.
 * **Not run**: a script's own cutscene with riders (the test's camera is the same rule, `camera_shown`); m08_b's and mp8's hummers; a
   follower or Kingman riding (Biped: sat, from the leads' renders only); riders in a liquid that rises over the bed; a rider getting
@@ -3854,3 +3859,150 @@ developer's scratchpad (`t663dev/`), not the repo.
 * **Found**: `BF_TEST_VEHICLE_DAMAGE`'s strike runs before the take-over, so an unnamed entry due on the frame a ride starts goes to the
   nearest hummer to the body (mp8's first run hit `fv_hummer_3` while the player got into `fv_hummer_2`); with the HUD off the bar's log
   line still gives the bar's units ("the bar 41.5 of 166.0 units") though no bar is drawn (Vehicles 4's line).
+
+### Vehicles: the riders shoot (#679)
+
+#561 put the mates in the hummer's seats and #668 drew them sat there, their guns down. Since #679 they fight from them: the two in
+the bed all round, the cab's passenger leaning out of its window for drive-bys, and the rider the player is handed over to with the
+usual aim and fire, from its seat. The driver doesn't fire (the roof gun is #560). **The demo's own, invented** (the product owner's
+design of 2026-12-11 on the ticket; every value is a guess, labelled so in its comment). The rules and why each was chosen are on
+[squad/riding.md, "Shooting from the seats"](../squad/riding.md#shooting-from-the-seats-679); this section is where it runs, the hooks
+and what was checked.
+
+#### What the real game does
+
+Nothing like it: the game has no vehicle the squad rides (Vehicles 9), so neither default.xbe nor the data says how a rider would fire,
+and no footage can show it. What the demo takes from the game is the characters' own: their AI's sight and fire (the sensor's target,
+the skill's hold, the muzzle corridor, the Squad Command modes, `ai_fire`'s bursts), their guns, the crosshair and its lock, and the
+aim's bones. No default.xbe function is newly relied on, so there is no code-map row.
+
+#### Where it runs
+
+`play_vehicle_gunners.rs` (the rules) and `play_vehicle_seated.rs` (the lean and the bed's turn), neither with a plugin or a system (a
+system added to a schedule can reorder the others, [testtools/captures.md](../testtools/captures.md)). They are called from:
+* play.rs `update_player`: `think` for each AI rider, in place of #561's `still` (the sensor's target and the AI's gates as on foot, then
+  the cab passenger's reach, `window_reach`, measured from its seat, not from its leaning body; the line from its muzzle, `fires`; then
+  `ai_fire`, or the gun up on the target and held); `gate` for the player in a seat, before its step; the hitscan's bodies leave out
+  everyone aboard with a rider who fires (`spares`).
+* play.rs `step_player`: a seated body turns its own yaw and aims its upper body (`upper_aim` on while it aims), the cab's passenger
+  leans (`lean_step`; `lean_pose` after the aim's bones), the bed's hips turn (`turn_hips`) within the seat's limits (`aim_limits`); the
+  aim's rays pass the hummer it rides (`ride_past`, `ray_hit_past`); a shot whose line meets the hummer or someone aboard is held as it
+  leaves (`holds_shot`), and one let go passes the hummer (`past`).
+* play.rs `read_input`: the gunner's controls (`read`) while its seat holds the rest (play_script.rs `blocks_input`); `scope_levels`: no
+  scope in the cab's seat (`scopes`); `follow_camera`: the follow camera is the gunner's picture (`chase_view`, the ride's chase, is the
+  driver's alone).
+* play_camera.rs `wanted_pivot`: the cab passenger's view pivots over the roof (`pivot`).
+* play_vehicle_camera.rs `place_view`: under a gunner's view the ride's chase goes on unseen, isn't the listener and is kept for no
+  hand-back.
+* play_vehicle_ai.rs `watch`: keeps the hummer's frame as its seats were placed (`RideFrame`, `ride_frame`) and who sits where
+  (`seated`).
+* play_vehicle_riders.rs `seat`: the gunner's body is shown or hidden by its own follow camera (hidden in the scope), no longer shown
+  every frame.
+* play_brain.rs `Sensor::scan`: a rider sees all round; `aim_hostile` (`BF_TEST_AIM_HOSTILE`) takes the gunner, its look past the
+  hummer.
+* play_bolts.rs `units_met`: a bolt a rider fires passes everyone aboard (`spares`).
+* play_hud.rs, play_dof.rs, play_stealth.rs, play_reticle.rs: for a gunner the item box, the depth of field and the stealth fade are its
+  follow camera's, and the reticle's ray passes the hummer (`chase_view`, `gunner`, `ride_past`).
+
+#### Test hooks
+
+None of its own: Vehicles 9's (`BF_TEST_VEHICLE_ENTER`, `BF_TEST_DRIVE`, `BF_TEST_COMMAND` for a hand-over to a rider, `BF_TEST_ORDER`,
+`BF_TEST_NPC` for enemies), `BF_TEST_SQUAD_HP` (hit points for the mates, so a fight lasts), `BF_TEST_FREECAM`, and for the player in a
+seat `BF_TEST_AIM_HOSTILE` (the camera onto the nearest hostile, aimed and fired at; a scope's first level from the bed),
+`BF_TEST_TRIGGER`, `BF_TEST_AIM`, `BF_TEST_SWITCH`. `BF_VEHICLE_LOG`, each line as it changes, not every frame
+([testtools/test-hooks.md](../testtools/test-hooks.md)):
+* "t S: brutus in the back left seat fires at Npc(1, ..), 12.2 m off, its muzzle at [-0.01, 2.08, 2.01] in the hummer (#679)", with
+  "(its target's line is blocked: the nearest it has a clear line to)" when it took another. The muzzle is in the hummer's frame, +x the
+  passenger's side: the cab passenger's goes past the cab's side (x 1.38) as it leans;
+* "... holds its fire: <why>, its gun up at [..], its muzzle at [..] in the hummer (#679)": "the line from its gun meets the hummer it
+  rides", "... meets the world (the ground, a wall or an object)", "... passes another body in the hummer", "out of the front passenger's
+  window's reach", "the AI's own gates hold it (its muzzle corridor, its orders or its skill)";
+* "... has nothing to fire at: its gun goes down (#679)";
+* "t S: <who>'s shot from [..] is held: its line meets the hummer or a body in it (#679)";
+* "t S: hawk leans out of the front passenger's window to aim (#679, over 0.35 s)", "t S: hawk is sat back in the front passenger's seat
+  (#679)";
+* the player: "... (the player) fires (#679)", "... (the player) holds the trigger: held off, <why> (#679)".
+
+`BF_COMBAT_LOG` gives each hit ("flint -> Shrike Soldier (NPC 1): roll ..."), `BF_SCENERY_LOG` each strike on the hull ("breakable 82
+(h_e48c8f5d) takes .. from <who>").
+
+#### Verified
+
+Vehicles 9's base: `BF_MUTE=1 BF_BACKGROUND=1`, `BF_CAPTURE` at 15 fps (frame N at about (N + 1) / 15 s), sdm_e10 with `--test`,
+`BF_START=10`, `BF_TEST_MOVE_OBJECT=fv_hummer_0,0,20.2,-23,99.6` (the hummer's front toward the world's +z, its passenger's side toward
+-x), `BF_TEST_VEHICLE_ENTER=1.5` (Tex drives, Hawk in front, Brutus back left, Flint back right), and `BF_VEHICLE_LOG=1 BF_ENEMY_LOG=1
+BF_COMBAT_LOG=1 BF_SCENERY_LOG=1`; unless said, `BF_TEST_SQUAD_HP="hawk,400/400,1.0;brutus,400/400,1.0;flint,400/400,1.0"` and enemy
+Shrikes (`shrike soldier,enemy,fight`) from `BF_TEST_NPC` at 18 m up (without a height they stand on the ship's top). The frames were
+looked at; the sheets named are in the developer's scratchpad (`t679dev/`), not the repo. All on the final build.
+* **All round, stopped** (Shrikes at 2.5 s at (12,-28), behind on the passenger's side, (20,-37), straight behind, and (8,-14), ahead on
+  the passenger's side; `BF_TEST_FREECAM="2.0,27,23,-31,136,-25"`, behind on the driver's side, 150 frames, `ra_back_g_sheet.png`,
+  `ra_back_g_zoom.png`): Brutus hits the one straight behind 11 times, turned round on his box (frames 44, 102, 110: his shots go out
+  behind the hummer); Flint hits all three (5); Hawk leans out at 2.60 (back in at 7.13, out again at 9.73) and hits the two on her
+  side 9 times. Brutus holds twice because his line "meets the hummer it rides" (the cab ahead of him) and once because it "passes
+  another body in the hummer", and once fires at the nearest with a clear line instead of his target. The hull is struck 7 times, all
+  by the Shrike ahead (`BF_SCENERY_LOG`).
+* **The lean, close up** (one Shrike at (10,-22), on the passenger's side; `BF_TEST_FREECAM="2.0,16.7,19.2,-21.0,-54,-6"` beside the
+  hummer, 120 frames, `rl3_f_sheet.png`): frames 46 to 110, Hawk out of the passenger's window to her waist, her pistol out past the door,
+  Flint firing over the bed's side behind her; she hits it 8 times, Flint 3, and she is sat back at 7.87 (frame 118: nobody at the
+  window).
+* **A drive-by** (Shrikes at 2.5 s at (13,-10) and (13,0), ahead on the passenger's side; `BF_TEST_DRIVE="3.0,0.35,0;9.0,0,0"`: the
+  hummer drives on along +z past them, 5.6 m/s from 6.8 s, stopping at 11.0): the chase view (180 frames, `rd1_sheet.png`,
+  `rd1_zoom.png`) shows Hawk leaning out of the right-hand window from behind, firing; a camera beside the road
+  (`BF_TEST_FREECAM="2.0,15.0,19.3,-5.0,-30.5,-6"`, `BF_NO_HUD=1`, 150 frames, `rd2_sheet.png`, `rd2_zoom.png`) shows her out of the
+  window with her pistol as the hummer passes (frames 82 to 102). She hits the first 7 times from 3.27 to 6.87 (the hummer at 1.1 to 5.6
+  m/s) and the second 7 times from 7.87 (at 5.6 m/s, beside it at 8.1) to 11.47; Flint hits them 5 times, Brutus twice. The holds
+  include "meets the hummer it rides" (Brutus twice, Flint and Hawk once) and "passes another body in the hummer" (Brutus three times).
+* **#561's "shot at in a seat"** (no hit points given, no Shrikes; `BF_TEST_NPC="0.5,brutus,enemy,fight,18,-9"`, an enemy Brutus on the
+  ship's top 6 m up, about 79 degrees round from the passenger's side, at the edge of Hawk's reach; 180 frames; the same with
+  `BF_TEST_FREECAM="2.0,16.7,19.2,-21.0,-54,-6" BF_NO_HUD=1`, 90 frames, `r_seat_side_sheet.png`): Brutus hits him 16 times from his box;
+  Hawk leans out at 1.60 and stays out, her gun on him (frames 34 to 88), holding her fire ("meets the world": the ship's curve hides his
+  hips from her), until he kills her at 11.27.
+* **The player in each seat** (a hand-over at 3.0 s, `BF_TEST_COMMAND="3.0:<who>:0.1"`; `BF_TEST_AIM_HOSTILE=3.4`, `BF_TEST_CROUCH_KEY=5.0`,
+  `BF_TEST_SWITCH=6.5`; a Shrike at 3.2, 5.0 and 7.0 s; `BF_TEST_SQUAD_HP` for Tex too; 165 frames, the HUD on): as Hawk in front
+  (Shrikes at (10,-22), (11,-18), (10,-24); `pg_front_sheet.png`, `pg_front_cross.png`, `pg_front_late.png`) "(the player) fires", her
+  view over the roof on the passenger's side with the crosshair on each Shrike; she leans out to aim (already out at the hand-over, as
+  the AI leant her at 3.33; again at 5.20 and 7.20) and sits back after (5.13, 6.60, 9.20); her one shot from inside the cab as the lean
+  starts at 5.20 is held; she hits each, at 4.07, 5.53 and 8.13 (the last with the LZR-23 after the switch); as Flint in the back
+  right (Shrikes at (10,-24), (14,-33), (20,-37); `pg_flint_sheet.png`, `pg_flint_scope.png`) she hits at 3.73, 5.40 through her
+  rifle's scope (her own body hidden in it) and 8.00 with the LZR-10; as Brutus in the back left (Shrikes at (20,-37), (16,-35),
+  (10,-24); `pg_brutus_g_sheet.png`) he turns on his box and hits at 3.87, 5.33 and 7.60, the last with the Bower. In each the crouch key
+  does nothing and the body stays in its seat.
+* **Nobody aboard is hit from inside**: in every run above no rider's round hits the driver or another rider (no "<mate> -> <mate>"
+  line in `BF_COMBAT_LOG`), and the hull is struck only by enemies, and in #561's recipe by Hawk's shot at 1.40, on foot before the
+  boarding at 1.53 (main's run has the same line). A rider's shots pass its own hummer by design (`past`), so the hull's log can't show
+  one of theirs either way: what keeps them from firing through the cab is the line test, whose holds the log shows ("meets the hummer
+  it rides", "passes another body in the hummer", a shot held).
+* **Against main** (d3afc41, `tools/capture_diff.py frames`): on foot (120 frames), a ride alone with the mates in GUARD
+  (`BF_TEST_ORDER="all,guard@0.5" BF_TEST_DRIVE="2.5,1,0;5.0,0.5,1" BF_TEST_VEHICLE_LEAVE=7.5`, 135), #668's drive with riders (150) and
+  its seats from outside (60), #558's enemy shooting the driver with the mates in GUARD (120), and the same enemy against the squad on
+  foot (180): 0 frames differ. #561's hand-overs (`BF_TEST_COMMAND="4.0:hawk;6.5:brutus;9.0:tex"`, its drive and leave, 240 frames): frames
+  69 to 144 differ, from the hand-over to Hawk to the one back to Tex, the rider's own view in place of the chase; 145 to 239 are the
+  same (`hand_new_sheet.png`, `hand_old_sheet.png`). #561's "shot at in a seat": from frame 23, the riders firing back.
+* `cargo build --bins` with no warnings; `cargo test`: 179 library tests and 1232 of bf_play passed, among them the cab passenger's reach
+  (`the_front_passenger_fires_out_of_its_window`), the segments' distance the bodies aboard are tested with, the bed's turn behind and
+  past an aim on foot's, and the lean out and back in.
+* **Corrected during the checks**: (1) the player in the cab's seat with a scoped gun (Hawk's Foley 356 Tact) went into the scope, whose
+  eye was inside the cab, and every scoped shot left from there and was held: no scope in the cab's seat (`scopes`). (2) Flint scoped in
+  the bed saw her own neck and collar: `seat` showed a rider's body every frame, over the follow camera's hiding it in the scope; a
+  gunner's is left to its camera. (3) In #561's "shot at in a seat" Hawk's gun went up and down every other frame: her reach was
+  measured from her body, which the lean moves out, and the enemy at its edge came and went with it; it is measured from her seat
+  (`window_reach`), and she stays out.
+
+#### Guessed, not done, found
+
+* **Invented or guessed** (each says so in its comment): the cab passenger's reach (`LEAN_ARC` 80 degrees), the lean (`LEAN_TIME` 0.35 s,
+  `LEAN_OUT` 0.35 m, `LEAN_RISE` 0.45 m, `LEAN_TILT` 55 degrees, `LEAN_FEET` 0.1 m), the bed's turn (`HIPS_SHARE` a third, `HIPS_MAX` 60
+  degrees, `BED_TWIST` 2.2 radians, `ROUND_FROM` 150 degrees), a body's thickness to a line of fire (`BODY_RADIUS` 0.3 m), the player's
+  line ending `LINE_SHORT` 0.3 m short of the crosshair's point, and the cab passenger's view's pivot (`PIVOT_OUT` 0.5 m, `PIVOT_OVER`
+  0.6 m).
+* **Not done**: the roof gun (#560); grenades from a seat; a scope in the cab's seat; an AI driver (#665); enemies riding. A held shot
+  has spent its round (it is held after the gun fired). The gunner's view keeps #561's cut every frame: no ease and no wall test.
+* **Not run**: missiles, Rails, bolts and launched grenades fired from a seat. The line test holds them as any gun's, but only the
+  instant shots are given both `spares` (no one aboard struck) and `past` (the hummer passed), and the bolts `spares`; a missile's or a
+  Rail's would meet whatever its own code meets. Also not run: a friendly Shrike kneeling in the bed, firing; the cab passenger with a
+  gun in each hand; a hand-over to a rider while a righting turns the hummer.
+* **Found**: (1) in #561's "shot at in a seat" Hawk leans out for the whole fight and is killed at 11.27, where on main, sat in the cab,
+  she is hit on her forearm and calves and has 11.2 hit points left at 12.8 s: the lean's rule is to lean while it aims, and her line to
+  the enemy on the ship's top never clears. (2) Without a height, `BF_TEST_NPC` puts an enemy on sdm_e10's ship's top. (3) The player as
+  the cab's passenger, sat back after the last kill (frames 138 to 164), still sees her head and chest at the bottom right of the view
+  over the roof: not traced.

@@ -23,7 +23,9 @@
   toward the hostile while it aims (the walk follows the camera). It runs after the other input
   hooks (its fire wins over `BF_TEST_TRIGGER`'s) and after the free camera's input gate. With a
   gun that has a scope it aims through the scope's first level, as the other hooks' aim does
-  (play.md, The scope), and leaves the scope it went into once no hostile is in sight.
+  (play.md, The scope), and leaves the scope it went into once no hostile is in sight. The player
+  in a hummer's passenger's seat takes it too (#679: its look passes the hummer it rides, and no
+  scope in the cab's seat; [play/vehicles.md](../play/vehicles.md#vehicles-the-riders-shoot-679)).
 * `BF_GOAL_WATCH=<s>` (#336): every s seconds a row for each level character with a brain
   (not following) and each test map NPC set to fight: its goal (ATTACK_FALLBACK and MOVE_BACK
   since #383, GOAL_ALERT's state since #389), where it is and its facing (degrees, the demo's yaw), its own point, its route's

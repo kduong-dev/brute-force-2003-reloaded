@@ -203,6 +203,30 @@ struct Seats {
     /// the placed objects a ray to any of them leaves out: the hummer's and what stood inside its hull at the ride's start
     /// (play_vehicle_camera.rs `own_objects`, the cargo play_driving.rs carries)
     own: Vec<u32>,
+    /// where the hummer was when they were placed (`RideFrame`): what play_vehicle_gunners.rs measures its riders' fire by (#679)
+    frame: RideFrame,
+}
+
+/// The ride's hummer as `watch` last placed its seats: its model's frame to the world (`Vehicle::place`), its hull's box `lo..hi` and its
+/// doors' centre along it (`door_z`), the frame `seat_local` is in. Read by play_vehicle_gunners.rs (#679: the cab passenger's arc, its
+/// view's pivot over the roof) through `ride_frame`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct RideFrame {
+    pub place: Mat4,
+    pub lo: Vec3,
+    pub hi: Vec3,
+    pub door_z: f32,
+}
+
+/// The ride's hummer as its seats were last placed (`Seats::frame`), while a ride runs; None on foot.
+pub(super) fn ride_frame() -> Option<RideFrame> {
+    SEATS.lock().ok()?.as_ref().map(|s| s.frame)
+}
+
+/// Who sits in the player's hummer and where the AI sees each one (`Seats::list`: the driver first, his seat's points; each rider's
+/// posed points), while a ride runs; empty on foot. What play_vehicle_gunners.rs keeps a rider's fire clear of (#679).
+pub(super) fn seated() -> Vec<(Who, Seat, SeatPoints)> {
+    SEATS.lock().ok().and_then(|s| s.as_ref().map(|s| s.list.clone())).unwrap_or_default()
 }
 
 /// Where the AI sees the driver (`seat_of`, play.rs `sight_list`, play_follow.rs `Lead::of`): his hips (the contact's point: the aim,
@@ -601,7 +625,7 @@ pub(super) fn watch(mut ai: ResMut<VehicleAi>, driving: Res<Driving>, ctl: Res<V
                 }
             }
             seat = Some(points);
-            set_seats(Some(Seats { list, own }));
+            set_seats(Some(Seats { list, own, frame: RideFrame { place, lo: v.hull.lo, hi: v.hull.hi, door_z: v.door_z } }));
         }
         None => {
             if ai.ride.take().is_some() && log {
@@ -1001,7 +1025,8 @@ mod tests {
         let spot = Vec3::new(0.0, -500.0, 3.0);
         let points = SeatPoints { hips: Vec3::new(0.0, -500.0, 0.0), head: Vec3::new(0.0, -499.35, 0.0), feet: Vec3::new(0.0, -500.45, 0.0) };
         app.insert_resource(VehicleAi { ride: Some((82, vec![82])), engine: 0.25, asked: vec![(82, who, false)], steps: vec![(who, spot, 1.0)] });
-        set_seats(Some(Seats { list: vec![(who, Seat::Driver, points)], own: vec![82] }));
+        let frame = RideFrame { place: Mat4::from_translation(Vec3::new(0.0, -500.0, 0.0)), lo: Vec3::ZERO, hi: Vec3::ONE, door_z: 0.0 };
+        set_seats(Some(Seats { list: vec![(who, Seat::Driver, points)], own: vec![82], frame }));
         set_aside(vec![(who, spot)]);
         app.update();
         assert!(app.world().resource::<VehicleAi>().ride.is_some(), "kept while the map is played");

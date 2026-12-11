@@ -355,8 +355,10 @@ pub fn update(time: Res<Time>, player: Res<Player>, reticle: Res<reticle::Reticl
     // character, and FUN_000702a0 skips the whole block for such a camera (0x71335: [esp+0x28]
     // holds the target only when it's a character, 0x702d9-0x702f4; je 0x71839), so neither the
     // scope's nor the body's low health blurs it. The demo's hummer view (#554, play_vehicles.rs) is
-    // a camera on a game object likewise, and is left unblurred the same way (from any seat, #561)
-    let turret = super::turret_control::connected() || super::vehicle_riders::aboard(&player);
+    // a camera on a game object likewise, and is left unblurred the same way (from any seat, #561;
+    // not for the player aiming from a passenger's seat with its own follow camera, #679:
+    // play_vehicle_gunners.rs `chase_view`)
+    let turret = super::turret_control::connected() || super::vehicle_gunners::chase_view(&player);
     // a vision mode (Brutus's Vengar view, the OrgSen's: modes 2 and 1) draws no depth of field: in
     // FUN_000e81e0 0xe877f `test ebx, ebx / jne 0xe8830` skips the composite at 0xe87ca for any
     // mode but 0, and the two modes' own branches (0xe8830-0xe8984, glare at 0xe8917; 0xe8987-0xe8ad6)
