@@ -1966,12 +1966,11 @@ level_scene.rs `spawn_lighting`).
 * **Where**: a page of the sky tool (Y), not a tool of its own: the toolbar has no room for a twelfth entry
   at 640 px (play_editor_screen.rs `MIN_ENTRY_PAD`). The sky menu's second button, `Map lighting: sun, fill,
   ambient` (after #699's `Fog...`), opens it (`BF_EDITOR_OPTION=<s>,1` with the sky menu open); its title is
-  `MAP LIGHTING   (Y: the sky / Esc: close)`, the toolbar keeps the sky's entry lit (`shown_as`), Y goes back
-  to the sky menu and Esc closes it. Back to the sky, or Y, lands on the sky menu's list of skies, not the
-  fog view: the fog view goes with the sky tool (play_editor_fog.rs turns it off once another page is open).
-  Edit mode's, as the tools' pages are (F5 closes it); its hook sets the lighting in play too. The page's row
-  and button clicks are taken every frame and done while it's open, as the light tool's are: a click from the
-  frame the page closed isn't kept for its next opening.
+  `MAP LIGHTING   (Y: the sky / Esc: close)`, the toolbar keeps the sky's entry lit (`shown_as`), Y or `Back
+  to the sky` goes back to the sky menu's list of skies (not the fog view, which play_editor_fog.rs turns off
+  once another page is open) and Esc closes it. Edit mode's, as the tools' pages are (F5 closes it); its hook
+  sets the lighting in play too. The page's row and button clicks are taken every frame and done while it's
+  open, as the light tool's are: a click from the frame the page closed isn't kept for its next opening.
 * **Its rows**: `This map's own (<zone>)` (the level's pair and ambient as it loaded; the test map's key, fill
   and ambient, play.rs `test_floor`), `Night`, `Day (the test map's)` (the test map's own lighting, on any
   map), then every level of the level list under its group, as the sky menu lists them ("sdm_e34  SDM
@@ -2007,8 +2006,8 @@ level_scene.rs `spawn_lighting`).
   set again), which of them casts the characters' shadow, and the ambient light. On the test map those are
   `test_floor`'s key and fill (`FloorLight`); on a level, `spawn_lighting`'s two lights of its outdoor pair by
   their slot, and a light of the demo's for a slot it has none in (`MadeLight`). So the characters, the placed
-  scenery and objects, the test map's floor, the editor's ground and its paint take it, and the light tool's
-  lamps add on top.
+  scenery and objects (#662's hummer too, drawn on a level by the level's light buffer), the test map's floor,
+  the editor's ground and its paint take it, and the light tool's lamps add on top.
   - **The characters' shadow** (`shadow_slot`): the game's lights cast none, and the demo gives one light of
     the pair the characters' shadow (level_scene.rs `shadow_light`: the brighter by its colour's luma). With a
     lighting of the map's own the sun casts it, whichever the level gave it to: m14_c and mp6 give it to their
@@ -4288,8 +4287,8 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     `lighting`. `cargo build --bins`: no errors or warnings.
   * **Round 2** (the review's: a level's light a hair over 1 refused when loaded, the shadow under Night or Day,
     a click from the frame the page closed, the ground after the Vengar view, #705's members, a level read
-    twice; the slot-5 build merged with main's 9299f40, #699's fog, against main's build of it and round 1's;
-    frames looked at):
+    twice; the slot-5 build merged with main's 9299f40, #699's fog, then f04b2e4, #662's hummer, against main's
+    builds of them and round 1's; frames looked at):
     * **mp7's sun** (`--edit BF_MAP=mp7 BF_EDITOR_LIGHTING=0.5,open BF_EDITOR_OPTION=1.0,5
       BF_EDITOR_SAVE=1.5,mp7amb`: Ambient + on its own lighting, saved, then `BF_TEST_MAP_FILE`): round 1's
       build wrote the sun's `"brightness": 1.0000082` and refused it when loaded ("the lighting: its sun's
@@ -4326,13 +4325,21 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
       (`BF_EDITOR_FOG=1.0,view BF_EDITOR_LIGHTING=1.5,open BF_EDITOR_OPTION=2.5,11`): its Back lands on the list
       of skies, not the fog view. The fog view's own Back (`BF_EDITOR_FOG=1.0,view
       BF_EDITOR_OPTION="2.0,1;3.0,1"`) lands there too, and its second button then opens the page.
+    * **#662's hummer** (`--edit BF_TEST_FREECAM=0.1,0,4,6,0,-12 BF_TEST_PLACE=0.5,hummer,0,-8,0`, 45 frames;
+      on sdm_e34 where #662's recipe puts it, `BF_TEST_FREECAM=0.1,-35,46,60,0,-15
+      BF_TEST_PLACE=1.0,hummer,-35,46.9,90`, 60): one put down goes dark at Night with the floor (on sdm_e34 with
+      the tank it stands on: it's drawn by the level's light buffer), the same picture whether Night was set
+      before it was put down or after (from the frame Night lands, only the status bar differs), and the map's
+      own again is the run without the hook, but the status bar, from the frame after.
     * **Nothing else changed** (`tools/capture_diff.py frames` against main's 9299f40, the same hooks): round 1's
       set (the test map, sdm_e34 in play and in a test session, m14_a and m01_a in play, mp2 in a test session,
       the light tool open, round 1's older file), m14_c in a test session, #699's Dark fog on sdm_e34
       (`BF_EDITOR_FOG=0.2,palette,dark`) and the Vengar view there (brutus, `BF_TEST_SKILL=0.5,2.5`, 60
-      frames): 0 frames differ in each of the 11.
-    * `cargo test`: 182 in the library (2 more ignored) and 1276 in the bin (1 more ignored):
-      play_editor_lighting.rs's nine (round 1's six, with the slack, `edited` and the kept members in them;
-      `a_level_light_over_1_is_held_to_1`, `kept_members_stay_whatever_is_picked` and
+      frames): 0 frames differ in each of the 11. Merged with f04b2e4, against main's build of it: those 11 and
+      #662's hummer put down, on the flat map and on sdm_e34 (the recipes above without the lighting, 45 and 60
+      frames): 0 frames differ in each.
+    * `cargo test` (merged with f04b2e4): 183 in the library (2 more ignored) and 1283 in the bin (1 more
+      ignored): play_editor_lighting.rs's nine (round 1's six, with the slack, `edited` and the kept members in
+      them; `a_level_light_over_1_is_held_to_1`, `kept_members_stay_whatever_is_picked` and
       `the_shadow_goes_to_the_sun`) and play_editor_maps.rs's `the_lighting_is_saved_and_one_not_read_is_kept`.
       `cargo build --bins`: no errors or warnings.
