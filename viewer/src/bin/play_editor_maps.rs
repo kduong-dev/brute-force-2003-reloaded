@@ -12,7 +12,9 @@
 //!    selection moved or deleted (play_editor_select.rs `LevelEdits`); the ground, its paint and its
 //!    pools (#194, #195, #186, the test map's); the sky and the music picked (play_testworld.rs
 //!    `World::picked`); the squad's slots and their guns (play_testsquad.rs `Roster`,
-//!    play_gun_choice.rs `Guns::squad`); and the edit camera. The editor's scripting (#532) and tunnel
+//!    play_gun_choice.rs `Guns::squad`); the edit camera; and whether the test map's floor is bare
+//!    (#309, `bare`: a map the front end's CREATE LEVEL made, without the test map's rack, pickups,
+//!    pillars and music, play.rs `bare_floor`). The editor's scripting (#532) and tunnel
 //!    pieces (#652) are later tickets': each a section of its own.
 //!  - **Versioned and open**: `format` says it's a map file, `version` which (VERSION). A later ticket
 //!    that adds a section leaves the version; one that changes what a member means raises it, and this
@@ -103,7 +105,8 @@ pub(super) const VERSION: u32 = 1;
 /// The level menu's group of the saved maps, after the levels (play_testworld.rs).
 pub(super) const SAVED_GROUP: &str = "saved maps";
 /// The top-level members this demo reads (`MapFile::from_json`); any other is kept (`Kept::members`).
-const MEMBERS: [&str; 13] = ["format", "version", "name", "level", "camera", "sky", "music", "squad", "placed", "lights", "level_objects", "ground", "pools"];
+const MEMBERS: [&str; 14] = ["format", "version", "name", "level", "bare", "camera", "sky", "music", "squad", "placed", "lights", "level_objects", "ground",
+                               "pools"];
 /// The longest map name (characters): a longer one is cut where it's typed, named by a hook or read
 /// (`clean_name`); a line of the status bar cuts it shorter where it must (play_editor_screen.rs
 /// `fit`). The demo's.
@@ -115,7 +118,7 @@ const MAX_STEM: usize = 60;
 /// cells a side with 8 layers of paint (play_editor_ground.rs MAX_CELLS, MAX_LAYERS), is about 6 MB of
 /// text, and MAX_PLACED things and MAX_LEVEL_EDITS changes about 3 MB more. The demo's (64 MB before
 /// #188's review).
-const MAX_FILE_BYTES: u64 = 16 << 20;
+pub(super) const MAX_FILE_BYTES: u64 = 16 << 20;
 /// The most entries of a file's list of placed things that are read (the rest skipped and kept): the
 /// tester's file of 1000 crates loads (#188's review). The demo's.
 const MAX_PLACED: usize = 4096;
@@ -149,15 +152,17 @@ const RESERVED: [&str; 4] = ["CON", "PRN", "AUX", "NUL"];
 // The file: what it holds, written and read
 
 /// A map file's contents (see the module's notes), as read or to be written: the version it was
-/// written as, its name, the level, the edit camera, the sky and music picked (their hooks' words:
-/// play_testworld.rs `World::picked`; None, the map's own), the squad, what the tools placed (the
-/// lights among them, #189: the file has them in a section of their own), the level's objects changed,
-/// the ground and the pools; and what this demo didn't load of it (`Kept`).
+/// written as, its name, the level, whether the test map's floor is bare (#309: CREATE LEVEL's empty
+/// map, play.rs `bare_floor`; the test map's alone), the edit camera, the sky and music picked (their
+/// hooks' words: play_testworld.rs `World::picked`; None, the map's own), the squad, what the tools
+/// placed (the lights among them, #189: the file has them in a section of their own), the level's
+/// objects changed, the ground and the pools; and what this demo didn't load of it (`Kept`).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct MapFile {
     pub(super) version: u32,
     pub(super) name: String,
     pub(super) level: String,
+    pub(super) bare: bool,
     pub(super) camera: Option<FileCamera>,
     pub(super) sky: Option<String>,
     pub(super) music: Option<String>,
@@ -448,7 +453,8 @@ pub(super) fn clean_name(name: &str) -> String {
 impl MapFile {
     /// The file's text (the module's notes; the format in viewer/docs/editor.md, "Saving and loading a
     /// map"): `format`, `version`, `name` and `level` first (the folder's listing reads them, `peek`),
-    /// then the camera, the sky, the music, the squad, the placed things, the lights (#189), the level's
+    /// `bare` where the floor is (#309; a map whose floor isn't has none, as before it), then the
+    /// camera, the sky, the music, the squad, the placed things, the lights (#189), the level's
     /// objects, the ground and the pools, each list's kept entries after its own (`Kept`), the kept
     /// ground where there is none, and last the members this demo doesn't know, as they were.
     pub(super) fn to_json(&self) -> String {
@@ -458,6 +464,9 @@ impl MapFile {
             ("name", Value::text(self.name.clone())),
             ("level", Value::text(self.level.clone())),
         ];
+        if self.bare {
+            top.push(("bare", Value::Bool(true)));
+        }
         if let Some(c) = self.camera {
             top.push(("camera", Value::object(vec![("at", vec3(c.at)), ("yaw", Value::f32(c.yaw)), ("pitch", Value::f32(c.pitch))])));
         }
@@ -516,6 +525,14 @@ impl MapFile {
         let name = clean_name(top.get("name").and_then(Value::as_str).unwrap_or(""));
         let mut file = MapFile { version, name, level, ..default() };
         let mut problems = vec![];
+        // (a bare floor is the test map's: a level has none of the test map's things to leave out)
+        match top.get("bare") {
+            None | Some(Value::Null) => {}
+            Some(v) => match v.as_bool() {
+                Some(b) => file.bare = b && file.level == "flat",
+                None => problems.push("its bare floor: it isn't true or false (left out)".into()),
+            },
+        }
         // (the members it doesn't know: a later ticket's sections, kept as they are)
         file.kept.members = members.iter().filter(|(k, _)| !MEMBERS.contains(&k.as_str())).cloned().collect();
         if let Some(c) = top.get("camera").filter(|c| !c.is_null()) {
@@ -936,8 +953,9 @@ fn shown(path: &Path) -> String {
     clean_name(&path.file_name().map_or_else(|| path.display().to_string(), |n| n.to_string_lossy().into_owned()))
 }
 
-/// A file's stem as a map's name (`clean_name`): what a map file with no name is called.
-fn stem_of(path: &Path) -> String {
+/// A file's stem as a map's name (`clean_name`): what a map file with no name is called (the front
+/// end's rename of one goes by it too, play_editor_menu.rs `rename_map`).
+pub(super) fn stem_of(path: &Path) -> String {
     path.file_stem().map_or(String::new(), |s| clean_name(&s.to_string_lossy()))
 }
 
@@ -952,7 +970,7 @@ fn stem_of(path: &Path) -> String {
 ///
 /// Test hook: BF_MAPS_DIR=<folder> (made when the first map is saved). BF_TOOLS_LOG says which folder,
 /// or why none.
-fn folder() -> Option<PathBuf> {
+pub(super) fn folder() -> Option<PathBuf> {
     let env = Env::current();
     let dir = folder_of(std::env::var_os("BF_MAPS_DIR"), &env);
     if std::env::var("BF_TOOLS_LOG").is_ok() {
@@ -1002,7 +1020,7 @@ fn reserved(stem: &str) -> bool {
 
 /// What a save's file holds now (`target`).
 #[derive(Clone, Debug, PartialEq)]
-enum There {
+pub(super) enum There {
     /// nothing, or the map's own file (the one it was loaded from or last saved to, `MapFiles::own`),
     /// which Ctrl+S on a loaded or saved map writes over
     Free,
@@ -1020,7 +1038,7 @@ enum There {
 /// names that make one file name had, `café` and `caf?`, `Mine` and `mine` on Windows). A file of no name
 /// is named by its stem as the folder has it (`canonicalize`'s: on Windows `Plain.json` opens
 /// `plain.json`).
-fn target(dir: &Path, name: &str, own: Option<&Path>) -> (PathBuf, There) {
+pub(super) fn target(dir: &Path, name: &str, own: Option<&Path>) -> (PathBuf, There) {
     let path = dir.join(file_name(name));
     // (a path that can't be looked at isn't there to `exists`: the write says why)
     if !path.exists() {
@@ -1078,35 +1096,63 @@ fn cut(text: &str, n: usize) -> String {
 pub(super) struct Saved {
     pub(super) name: String,
     pub(super) level: String,
-    path: PathBuf,
+    pub(super) path: PathBuf,
 }
 
-/// The first string member `key` in `text` (the start of a file, `peek`): its value, if it's a string.
-fn string_member(text: &str, key: &str) -> Option<String> {
-    let pattern = format!("\"{key}\"");
-    let mut from = 0;
-    while let Some(i) = text[from..].find(&pattern) {
-        let after = from + i + pattern.len();
-        let rest = text[after..].trim_start();
-        if let Some(rest) = rest.strip_prefix(':') {
-            let rest = rest.trim_start();
-            if !rest.starts_with('"') {
-                return None;
-            }
-            // (the string up to its closing quote, an escaped one not being it)
-            let mut escaped = false;
-            for (k, b) in rest.bytes().enumerate().skip(1) {
-                match b {
-                    b'\\' if !escaped => escaped = true,
-                    b'"' if !escaped => return json::parse(&rest[..=k]).ok()?.as_str().map(str::to_string),
-                    _ => escaped = false,
+/// Where the top-level object's first member `key` is in `text`: its value's place (its quotes
+/// included), if that's a string. The members of the objects and lists inside it are passed over, as
+/// strings are (their `"` and `\` escapes); a key written with escapes is read as JSON reads it. On a
+/// file's start too (`peek`, PEEK_BYTES): what's past its end isn't looked at. The folder's listing
+/// reads a map's format, name and level by it (#309's review: a name inside a section had named a
+/// file with none of its own), and the front end's rename puts a new name there (play_editor_menu.rs
+/// `with_name`).
+pub(super) fn top_string_span(text: &str, key: &str) -> Option<std::ops::Range<usize>> {
+    let b = text.as_bytes();
+    let (mut i, mut depth) = (0, 0usize);
+    // (at the top level: whether the next string is a key, and whether the last key was `key`)
+    let (mut key_next, mut found) = (false, false);
+    while i < b.len() {
+        match b[i] {
+            b'"' => {
+                let start = i;
+                i += 1;
+                while i < b.len() && b[i] != b'"' {
+                    i += if b[i] == b'\\' { 2 } else { 1 };
                 }
+                let end = (i + 1).min(b.len());
+                if depth == 1 {
+                    if found {
+                        return Some(start..end);
+                    }
+                    if key_next {
+                        key_next = false;
+                        found = json::parse(&text[start..end]).ok().is_some_and(|k| k.as_str() == Some(key));
+                    }
+                }
+                i = end;
+                continue;
             }
-            return None;
+            // (the member's value isn't a string)
+            c if found && depth == 1 && c != b':' && !c.is_ascii_whitespace() => return None,
+            b'{' => {
+                depth += 1;
+                key_next = depth == 1;
+            }
+            b'[' => depth += 1,
+            b'}' | b']' => depth = depth.saturating_sub(1),
+            b',' if depth == 1 => key_next = true,
+            _ => {}
         }
-        from = after;
+        i += 1;
     }
     None
+}
+
+/// The top-level member `key`'s value in `text` (the start of a file, `peek`), if it's a string that
+/// reads (`top_string_span`; JSON's escapes).
+fn string_member(text: &str, key: &str) -> Option<String> {
+    let span = top_string_span(text, key)?;
+    json::parse(&text[span]).ok()?.as_str().map(str::to_string)
 }
 
 /// A map file's name (`clean_name`'s; none if it has none) and level (cleaned too: the level tool's row
@@ -1128,7 +1174,7 @@ fn head_of(path: &Path) -> Option<(String, String)> {
 
 /// The folder's maps (`.json` files that are map files, `head_of`), by name (any case); none without a
 /// folder or with none there yet.
-fn list(dir: Option<&Path>) -> Vec<Saved> {
+pub(super) fn list(dir: Option<&Path>) -> Vec<Saved> {
     let Some(entries) = dir.and_then(|d| std::fs::read_dir(d).ok()) else { return vec![] };
     let mut out: Vec<Saved> = entries.filter_map(|e| e.ok()).map(|e| e.path())
         .filter(|p| p.is_file() && p.extension().is_some_and(|x| x.eq_ignore_ascii_case("json")))
@@ -1200,6 +1246,19 @@ impl MapFiles {
     /// in its search box (`save_name`).
     pub(super) fn ask_save(&mut self) {
         self.want_save = true;
+    }
+
+    /// The front end's LOAD LEVEL (#309, play_editor_menu.rs): `file`, read from `path` with `problems`,
+    /// loaded on the session's first map, its level, as BF_TEST_MAP_FILE's is (`start_file`).
+    pub(super) fn load_on_first_map(&mut self, file: MapFile, path: PathBuf, problems: Vec<String>) {
+        self.pending = Some(Pending::new(file, path, problems, 0));
+    }
+
+    /// The map file a load puts on the next map to start, if one waits for it (the level tool's Load: not
+    /// on a map yet): whether that map's floor is bare goes by it (#309, play.rs `bare_floor`, set as the
+    /// level switch begins: play_testworld.rs `start_switch`).
+    pub(super) fn coming(&self) -> Option<&MapFile> {
+        self.pending.as_ref().filter(|p| p.on.is_none()).map(|p| &p.file)
     }
 
     /// The question a save waiting for an answer asks (`Replace::question`), if one is: the level menu
@@ -1312,6 +1371,7 @@ pub(super) fn requested() -> bool {
 /// file waiting for that map (BF_MAP is passed over). One that can't be read, isn't a map file, or is
 /// made on a level the game's list hasn't (play_testworld.rs `level_list`) is reported (on the console
 /// now, on the status bar once the map is up) and `map` stays as it was (BF_MAP's, else the test map's).
+/// The first map's floor is bare if the file says so (#309, play.rs `bare_floor`).
 ///
 /// Test hook: BF_TEST_MAP_FILE=<path>.
 pub(super) fn start_file(game: &Game, map: &mut String) -> Option<MapFiles> {
@@ -1324,6 +1384,7 @@ pub(super) fn start_file(game: &Game, map: &mut String) -> Option<MapFiles> {
             }
             println!("map file: {} (\"{}\") to be loaded on {}", path.display(), file.name, file.level);
             map.clone_from(&file.level);
+            super::set_bare_floor(file.bare);
             files.pending = Some(Pending::new(file, path, problems, 0));
         }
         Ok((file, _)) => {
@@ -1699,6 +1760,7 @@ fn gather(name: &str, kept: &Kept, input: &Input, making: &Making, reading: &Rea
         version: VERSION,
         name: name.to_string(),
         level: input.current.0.clone(),
+        bare: input.current.0 == "flat" && super::bare_floor(),
         camera: making.tools.freecam.filter(|_| edit).map(|c| FileCamera { at: c.pos, yaw: c.yaw, pitch: c.pitch }),
         sky: sky.map(str::to_string),
         music: music.map(str::to_string),
@@ -2128,6 +2190,7 @@ mod tests {
             version: VERSION,
             name: "My \"first\" map".into(),
             level: "flat".into(),
+            bare: false,
             camera: Some(FileCamera { at: Vec3::new(0.1, 12.345_679, -7.0), yaw: -0.0, pitch: -0.785_398_2 }),
             sky: Some("sdm_e34".into()),
             music: Some("track:sdm_e34:2".into()),
@@ -2598,7 +2661,7 @@ mod tests {
         let saved = list(Some(dir.as_path()));
         let names: Vec<&str> = saved.iter().map(|m| m.name.as_str()).collect();
         assert!(names.contains(&"broken") && names.contains(&"My \"first\" map"), "{names:?}");
-        assert_eq!(string_member("\"name\": \"\\é\"", "name"), None);
+        assert_eq!(string_member("{ \"name\": \"\\é\" }", "name"), None);
     }
 
     /// A name makes a file name every system holds; a device's name gets a `_`.
@@ -2685,6 +2748,43 @@ mod tests {
         assert_eq!(peek("{ \"format\": \"other\", \"level\": \"e05\" }"), None);
         assert_eq!(peek("{ \"level\": \"e05\" }"), None);
         assert_eq!(string_member("{ \"name\" : \"a\\\\\" }", "name"), Some("a\\".into()));
+    }
+
+    /// The listing reads the top level's members alone (#309's review: a file with no name of its own
+    /// but a placed thing's was listed by that one, and the front end's rename of it changed nothing
+    /// to see): a member inside a section is passed over, as is a value that isn't a string; a key
+    /// written with escapes is read as JSON reads it; a file's start cut in a string reads nothing.
+    #[test]
+    fn the_listing_reads_the_top_level() {
+        let nested = "{ \"format\": \"bf_play map\", \"placed\": [{ \"name\": \"inner\" }], \"x\": { \"name\": \"deeper\" }, \"level\": \"flat\" }";
+        assert_eq!(peek(nested), Some((None, "flat".into())), "no name of its own: named by its file");
+        assert_eq!(peek("{ \"x\": { \"format\": \"bf_play map\" }, \"level\": \"flat\" }"), None, "a format inside a section");
+        let text = "{ \"format\": \"bf_play map\", \"placed\": [{ \"name\": \"inner\" }],\n  \"name\" : \"Cas\\\"tle\", \"level\": \"flat\" }";
+        let span = top_string_span(text, "name").expect("a name");
+        assert_eq!(&text[span], "\"Cas\\\"tle\"");
+        assert_eq!(top_string_span("{ \"name\": null, \"level\": \"name\" }", "name"), None, "a name that isn't a string; a value \"name\" isn't a key");
+        assert_eq!(top_string_span("{ \"name\": { \"name\": \"x\" } }", "name"), None, "an object isn't a string");
+        let escaped = "{ \"na\\u006de\": \"x\" }";
+        assert_eq!(top_string_span(escaped, "name").map(|s| &escaped[s]), Some("\"x\""));
+        assert_eq!(string_member("{ \"format\": \"bf_play map\", \"name\": \"cut he", "name"), None, "cut in its string");
+        assert_eq!(top_string_span("\"name\": \"x\"", "name"), None, "no object");
+    }
+
+    /// A bare floor (#309: CREATE LEVEL's empty map) is written as `"bare": true` after the level and read
+    /// back; a map whose floor isn't has no such member (its text as before #309). Only the test map's
+    /// floor is bare, and a value that isn't true or false is passed over, saying so.
+    #[test]
+    fn a_bare_floor_is_kept_in_the_file() {
+        assert!(!sample().to_json().contains("\"bare\""));
+        let text = MapFile { bare: true, ..sample() }.to_json();
+        assert!(text.contains("\"level\": \"flat\",\n  \"bare\": true,"), "{text}");
+        let (read, problems) = MapFile::from_json(&text).expect("read");
+        assert!(read.bare && problems.is_empty() && read.kept.members.is_empty(), "{problems:?}");
+        assert_eq!(read, MapFile { bare: true, ..MapFile::from_json(&sample().to_json()).expect("read").0 });
+        let level = text.replace("\"level\": \"flat\"", "\"level\": \"e05\"");
+        assert!(!MapFile::from_json(&level).expect("read").0.bare, "a level's floor isn't the test map's");
+        let (odd, problems) = MapFile::from_json(&text.replace("\"bare\": true", "\"bare\": \"yes\"")).expect("read");
+        assert!(!odd.bare && problems.iter().any(|p| p.contains("bare")), "{problems:?}");
     }
 
     /// The maps' state with no folder, no maps and nothing asked: what a test starts from.

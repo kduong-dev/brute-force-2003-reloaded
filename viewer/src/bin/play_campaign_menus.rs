@@ -69,8 +69,8 @@ use super::{play, Asked, Clock, Menu, Screen, Sfx, ECHO_COLOR, ECHO_PULSE, ECHO_
 /// SELECT DIFFICULTY and JOIN CAMPAIGN (see the module notes).
 pub(super) const M_TYPE: u32 = 0xF972_8897;
 const M_PROFILE: u32 = 0x1476_1942;
-const M_SLOT: u32 = 0xE61A_E053;
-const M_NAME: u32 = 0xE37B_5C35;
+pub(super) const M_SLOT: u32 = 0xE61A_E053;
+pub(super) const M_NAME: u32 = 0xE37B_5C35;
 const M_DIFFICULTY: u32 = 0x1A68_84C5;
 const M_JOIN: u32 = 0x0130_D4E8;
 /// JOIN CAMPAIGN's quadrant menus: a controller choosing its character (h_ebad668d), ready
@@ -102,15 +102,15 @@ const S_NEW_PROFILE: u32 = 0xE9FD_23E1;
 const S_NEW_CAMPAIGN: u32 = 0xEBB4_1E5C;
 const S_CAMP: u32 = 0xEEDA_A81E;
 /// The keyboard's special keys' labels: BACK, EXTRA ALPHA, SPACE, DONE.
-const KEY_BACK: u32 = 0x0451_5786;
-const KEY_EXTRA: u32 = 0xFC72_6615;
-const KEY_SPACE: u32 = 0xE978_2CC5;
-const KEY_DONE: u32 = 0x043D_9074;
+pub(super) const KEY_BACK: u32 = 0x0451_5786;
+pub(super) const KEY_EXTRA: u32 = 0xFC72_6615;
+pub(super) const KEY_SPACE: u32 = 0xE978_2CC5;
+pub(super) const KEY_DONE: u32 = 0x043D_9074;
 /// The animations the items name (game-options): the select-anim echoing the selected item.
-const ANIM_ECHO: u32 = 0xE150_EAD3;
+pub(super) const ANIM_ECHO: u32 = 0xE150_EAD3;
 /// The color-anim fading an item in, and the translation-anims sliding one in (the first with
 /// its sound, h_e8ace091).
-const ANIM_FADE: u32 = 0x1749_4BB2;
+pub(super) const ANIM_FADE: u32 = 0x1749_4BB2;
 pub(super) const ANIM_SLIDE: [u32; 2] = [0xE202_7FA6, 0xF87F_B560];
 /// The typed titles' style (h_189b1ae9, its h_f78a2264: 0.125 s a letter).
 pub(super) const STYLE_TYPED: u32 = 0x189B_1AE9;
@@ -307,7 +307,7 @@ pub(super) fn string(strings: &HashMap<u32, String>, id: u32) -> String {
 
 /// The first word of a key's label (its character; "EXTRA" of "EXTRA ALPHA"), or the EXTRA set's
 /// (the label's second word) when that's on and the key has one.
-fn key_word(strings: &HashMap<u32, String>, label: u32, extra: bool) -> String {
+pub(super) fn key_word(strings: &HashMap<u32, String>, label: u32, extra: bool) -> String {
     let s = string(strings, label);
     let mut words = s.split_whitespace();
     let first = words.next().unwrap_or_default().to_string();
@@ -422,7 +422,7 @@ fn type_on(t: f32, letters: usize, back: bool, done: &mut usize) -> (usize, usiz
 
 /// A picture on `screen` at a place and size, flipped as the game's pictures are stored (bottom
 /// row first), in a tint.
-fn picture(commands: &mut Commands, screen: Entity, image: &Handle<Image>, at: Vec2, size: Vec2, tint: Color, flip_x: bool, flip_y: bool) -> Entity {
+pub(super) fn picture(commands: &mut Commands, screen: Entity, image: &Handle<Image>, at: Vec2, size: Vec2, tint: Color, flip_x: bool, flip_y: bool) -> Entity {
     commands.spawn((super::super::hud::at(at.x, at.y, size.x, size.y), ImageNode { flip_x, flip_y, ..ImageNode::new(image.clone()) }.with_color(tint),
                     ChildOf(screen))).id()
 }
@@ -468,9 +468,18 @@ pub(super) fn pictures(commands: &mut Commands, screen: Entity, cm: &CampaignMen
 #[allow(clippy::too_many_arguments)]
 pub(super) fn legend(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, origin: Vec2, item: &MenuItem,
                      button: u32, label: u32, enabled: bool) {
+    let letter = string(strings, button).chars().next().unwrap_or(' ');
+    legend_word(commands, screen, cm, origin, item, letter, &string(strings, label), enabled);
+}
+
+/// A legend item (see `legend`) with its button's letter (the icon font's: A, B, C for X, D for Y) and
+/// a word of the caller's: the map editor's menu's own (play_editor_menu.rs, #309: "Delete", "Rename",
+/// the message box's "Yes" and "No").
+#[allow(clippy::too_many_arguments)]
+pub(super) fn legend_word(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, origin: Vec2, item: &MenuItem, letter: char, word: &str,
+                          enabled: bool) {
     let style = cm.menus.styles.get(&item.style).cloned().unwrap_or_default();
     let corner = origin + item.at;
-    let letter = string(strings, button).chars().next().unwrap_or(' ');
     let grey = style.disabled.map(rgba).unwrap_or(Color::srgb(0.4, 0.4, 0.4));
     if let Some((node, mut image)) = cm.images.get(&ICON12_ATLAS).and_then(|(i, _)| legend_icon(i.clone(), corner, letter)) {
         if !enabled {
@@ -479,7 +488,7 @@ pub(super) fn legend(commands: &mut Commands, screen: Entity, cm: &CampaignMenus
         commands.spawn((node, image, ChildOf(screen)));
     }
     let colour = if enabled { style.color.map_or(Color::WHITE, rgba) } else { grey };
-    commands.spawn((record_text(&string(strings, label), corner.x + LEGEND_WORD_IN, corner.y, &fonts::BODY12, vec![colour], style.edge.map(rgba), Across::Left),
+    commands.spawn((record_text(word, corner.x + LEGEND_WORD_IN, corner.y, &fonts::BODY12, vec![colour], style.edge.map(rgba), Across::Left),
                     ChildOf(screen)));
 }
 
@@ -529,6 +538,13 @@ pub(super) fn texts(commands: &mut Commands, screen: Entity, cm: &CampaignMenus,
 /// descriptions not selected, hidden).
 pub(super) fn buttons(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, menu: &GameMenu, pick: usize,
                       now: f32) -> Vec<u32> {
+    buttons_worded(commands, screen, cm, menu, pick, now, &|id| string(strings, id))
+}
+
+/// `buttons`, each button's words given by `word` from its text's id: the map editor's menu's own
+/// (play_editor_menu.rs, #309: CREATE LEVEL .. TEST LEVEL, which the string table hasn't).
+pub(super) fn buttons_worded(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, menu: &GameMenu, pick: usize, now: f32,
+                             word: &dyn Fn(u32) -> String) -> Vec<u32> {
     let mut hidden = vec![];
     let all: Vec<&MenuItem> = menu.items.iter().filter(|i| matches!(i.kind, ItemKind::Button { .. })).collect();
     for (k, item) in all.iter().enumerate() {
@@ -539,7 +555,7 @@ pub(super) fn buttons(commands: &mut Commands, screen: Entity, cm: &CampaignMenu
         let style = cm.menus.styles.get(&item.style).cloned().unwrap_or_default();
         let record = fonts::record_of(&style);
         let colour = if k == pick { style.selected.or(style.color) } else { style.color }.map_or(Color::WHITE, rgba);
-        let word = string(strings, *text);
+        let word = word(*text);
         let (e, centre) = line_in(commands, screen, &word, menu.at + item.at, item.size, record, colour, style.edge.map(rgba), style.align);
         if item.anims.iter().any(|a| ANIM_SLIDE.contains(a)) {
             let home = centre.y - record.height() * 0.5;
@@ -590,7 +606,7 @@ fn list(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, menu: &Game
 /// The keyboard's slots: each key's box (its first slot's place to its last's), the slots centred
 /// in the item's width and in its height under the name field (a fit: take01's first key at
 /// (105.3, 168)).
-fn key_boxes(kb: &Keyboard, corner: Vec2, size: Vec2) -> Vec<(Vec2, Vec2)> {
+pub(super) fn key_boxes(kb: &Keyboard, corner: Vec2, size: Vec2) -> Vec<(Vec2, Vec2)> {
     let across = kb.across.max(1);
     let left = corner.x + (size.x - across as f32 * kb.slot) * 0.5;
     let top = corner.y + kb.field + (size.y - kb.field - kb.rows as f32 * kb.slot) * 0.5;
@@ -604,31 +620,41 @@ fn key_boxes(kb: &Keyboard, corner: Vec2, size: Vec2) -> Vec<(Vec2, Vec2)> {
 /// ENTER NAME's keyboard (see the module notes): the name in its field (in the style's selected
 /// colour with a black shadow, take01's at 20.6 s), each key's picture (texture-1 one slot wide;
 /// a wider one texture-2's end, texture-3 stretched, texture-2 mirrored) and word, the selected
-/// key's lit and its word pulsing.
-fn keyboard(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, menu: &GameMenu, path: &Path) {
+/// key's lit and its word pulsing. `name` stands selected while `fresh` (its box under it), `key` is
+/// the key selected (its index in the data) and `extra` the EXTRA set on: the path's (`Path`), or the
+/// map editor menu's rename (play_editor_menu.rs, #309), whose names can be wider than the field: one
+/// is drawn smaller to fit it.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn keyboard(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, menu: &GameMenu, name: &str,
+                       fresh: bool, key: usize, extra: bool) {
     for item in &menu.items {
         let ItemKind::Keyboard(kb) = &item.kind else { continue };
         let style = cm.menus.styles.get(&item.style).cloned().unwrap_or_default();
         let corner = menu.at + item.at;
         let record: &'static Record = fonts::record_of(&style);
         // the name, centred at the top in the field's height, over its box while it's the default
-        let width = record.measure(&path.name);
+        let width = record.measure(name);
         let top = corner.y + ((kb.field - record.height()) * 0.5).floor();
         let left = (corner.x + (item.size.x - width) * 0.5).floor();
-        if path.fresh && !path.name.is_empty() {
+        if fresh && !name.is_empty() {
             commands.spawn((super::super::hud::at(left, top, width, record.height()), BackgroundColor(FIELD_BOX), ChildOf(screen)));
         }
         let selected = style.selected.map_or(Color::WHITE, rgba);
-        commands.spawn((record_text(&path.name, corner.x + item.size.x * 0.5, top, record, vec![selected], Some(Color::BLACK), Across::Centre),
-                        ChildOf(screen)));
+        let shown = commands.spawn((record_text(name, corner.x + item.size.x * 0.5, top, record, vec![selected], Some(Color::BLACK), Across::Centre),
+                                    ChildOf(screen))).id();
+        if width > item.size.x {
+            // (a name wider than the field, smaller to fit it: the campaign's names have 12 letters at most)
+            let k = item.size.x / width;
+            commands.entity(shown).entry::<RecordText>().and_modify(move |mut r| r.scale = k);
+        }
         let lit = style.edge.map_or(Color::WHITE, rgba);
         let dim = style.fill.map_or(Color::srgb(0.4, 0.4, 0.4), rgba);
         let normal = style.color.map_or(Color::WHITE, rgba);
         let tex = |k: usize| cm.images.get(&style.textures[k]);
-        for (k, (key, (at, size))) in kb.keys.iter().zip(key_boxes(kb, corner, item.size)).enumerate() {
-            let on = k == path.key;
+        for (k, (one, (at, size))) in kb.keys.iter().zip(key_boxes(kb, corner, item.size)).enumerate() {
+            let on = k == key;
             let tint = if on { lit } else { dim };
-            if key.width <= 1 {
+            if one.width <= 1 {
                 if let Some((image, _)) = tex(0) {
                     picture(commands, screen, image, at, size, tint, false, true);
                 }
@@ -638,7 +664,7 @@ fn keyboard(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings
                 picture(commands, screen, middle, at + Vec2::new(cap, 0.0), Vec2::new(size.x - 2.0 * cap, size.y), tint, false, true);
                 picture(commands, screen, end, at + Vec2::new(size.x - cap, 0.0), Vec2::new(cap, size.y), tint, true, true);
             }
-            let word = key_word(strings, key.label, path.extra);
+            let word = key_word(strings, one.label, extra);
             let (e, _) = line_in(commands, screen, &word, at, size, &HEADING24, normal, None, (2, 2));
             if on {
                 commands.entity(e).insert(Pulse);
@@ -729,7 +755,7 @@ pub fn build(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, string
     match step {
         Step::Profile => list(commands, screen, cm, menu, &profile_rows(strings), path.profile, now),
         Step::Slot => list(commands, screen, cm, menu, &slot_rows(strings), path.slot, now),
-        Step::Name => keyboard(commands, screen, cm, strings, menu, path),
+        Step::Name => keyboard(commands, screen, cm, strings, menu, &path.name, path.fresh, path.key, path.extra),
         Step::Join => quadrants(commands, screen, cm, strings, path),
         _ => {}
     }
@@ -918,24 +944,9 @@ fn name_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx
     if kb.keys.is_empty() {
         return;
     }
-    let across = kb.across.max(1);
     let path = &mut menu.path;
-    let at = |slot: u32| kb.keys.iter().position(|k| (k.slot..k.slot + k.width).contains(&slot));
     let key = &kb.keys[path.key.min(kb.keys.len() - 1)];
-    let (row, col) = (key.slot / across, key.slot % across);
-    let rows = kb.rows.max(1);
-    let to = if asked.left {
-        at(row * across + (col + across - 1) % across)
-    } else if asked.right {
-        at(row * across + (col + key.width) % across)
-    } else if asked.up {
-        at(((row + rows - 1) % rows) * across + col)
-    } else if asked.down {
-        at(((row + 1) % rows) * across + col)
-    } else {
-        None
-    };
-    if let Some(k) = to {
+    if let Some(k) = key_step(&kb, path.key, asked) {
         path.key = k;
         play(commands, sfx, SND_MOVE);
         return;
@@ -988,6 +999,28 @@ fn name_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx
                 play(commands, sfx, SND_ERROR);
             }
         }
+    }
+}
+
+/// The key the d-pad moves to from key `key` (its index in the data) on keyboard `kb`: along its row or
+/// column, round at the edges, a wide key taking its first slot's column (ENTER NAME's, `name_input`;
+/// the map editor menu's rename, play_editor_menu.rs). None without a direction asked, or no keys.
+pub(super) fn key_step(kb: &Keyboard, key: usize, asked: &Asked) -> Option<usize> {
+    let key = kb.keys.get(key.min(kb.keys.len().checked_sub(1)?))?;
+    let across = kb.across.max(1);
+    let at = |slot: u32| kb.keys.iter().position(|k| (k.slot..k.slot + k.width).contains(&slot));
+    let (row, col) = (key.slot / across, key.slot % across);
+    let rows = kb.rows.max(1);
+    if asked.left {
+        at(row * across + (col + across - 1) % across)
+    } else if asked.right {
+        at(row * across + (col + key.width) % across)
+    } else if asked.up {
+        at(((row + rows - 1) % rows) * across + col)
+    } else if asked.down {
+        at(((row + 1) % rows) * across + col)
+    } else {
+        None
     }
 }
 

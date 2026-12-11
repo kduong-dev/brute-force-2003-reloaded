@@ -132,7 +132,7 @@ const PICTURES: [Picture; 40] = [
     Picture { hash: 0xFB53_F8EB, library: SPLASH, name: "kingmen.tga", page: 0, about: "Kingman in his grey suit, the Kingman Posse's boss (the name is misspelt: less sure)" },
     Picture { hash: 0xE0E3_68D2, library: SPLASH, name: "terrorist.tga", page: 0, about: "a black-armoured trooper: the Terrorist" },
     Picture { hash: 0xE1A1_9B31, library: SPLASH, name: "subversive.tga", page: 0, about: "another black-armoured trooper: the Subversive" },
-    Picture { hash: 0xE373_0562, library: SPLASH, name: "mutant1.tga", page: 0, about: "a pink bare-chested mutant" },
+    Picture { hash: 0xE373_0562, library: SPLASH, name: "mutant1.tga", page: 0, about: "a pink mutant with dark hair: the Ugly Mutant (#667)" },
     Picture { hash: 0xEF8B_9F92, library: SPLASH, name: "mutant2.tga", page: 0, about: "a big bare-chested mutant in white shorts: El Mutante" },
     Picture { hash: 0xF890_957C, library: SPLASH, name: "supermutant.tga", page: 0, about: "the Supermutant, tan with a green belt" },
     Picture { hash: 0x10B1_E538, library: SPLASH, name: "feral_meancast.tga", page: 0, about: "a hunched blue-scaled feral with a red crest and tail: Feral Meancast" },

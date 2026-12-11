@@ -46,8 +46,10 @@
 //! rule; the AI block is the open difference, below).
 //!
 //! **Squads and seats.** The slot is a property of the type (above), but the demo's own squads
-//! seat a character per squad: the Filthy Mutant is at the left of the Mutant Horde (slot 4) and at
-//! the bottom of the Kingman Posse (slot 3). A `Squad` lists four `Seat`s (a class, the slot it
+//! seat a character per squad: the Supermutant is at the right of both the Mutant Horde and the
+//! Kingman Posse (slot 2), his own type in the Horde and a type of his own in the Posse; a seat may
+//! also give a slot other than the home one (none of the three squads does since #667 made the
+//! Posse's mutant the Ugly, at the bottom in both). A `Squad` lists four `Seat`s (a class, the slot it
 //! takes there, and why). A class has one home squad, `Class::library`: its own key's type is that
 //! squad's member. In another squad the same character is a type of its own with the squad's
 //! library and the seat's slot (`Class::apply_seated`, the key `<class key>@<library>`: the game
@@ -825,9 +827,12 @@ pub const MOLOTOV: Class = Class {
     ],
 };
 
-/// The Ugly Mutant, the Mutant Horde's big one: e23's campaign type (55 hp, on the bigger
-/// ms_mutant model), with hit points 75 (rule: Brutus's tier, the Supermutant's model), home slot
-/// 3, Brutus's place at the bottom (rule), the data's mutant face with its black box cleared,
+/// The Ugly Mutant, the Mutant Horde's big one (his home) and the Kingman Posse's mutant (#667: the
+/// haired one of its group picture): e23's campaign type (55 hp; his own mesh h_0544f25a, dark hair
+/// and a pink torso with a shoulder strap, on the motion archetype ms_mutant, the Supermutant's motion
+/// set, whose mesh h_eb502ca9 is another), with hit points 75 (rule: Brutus's tier, the heavier
+/// mutant on the Supermutant's motion set), home slot 3, Brutus's place at the bottom (rule), the
+/// data's mutant face with its black box cleared,
 /// `MUTANT_UGLY_FACE` (the demo's own derived image, #401), the Foley 356 Tact with 25 11mm Ammo
 /// (guess: demo-own, the product owner's request of 2026-11-09, in place of the base's Confed LZR-10) and
 /// 2 of the grenade item h_fd437c4d (real: an item of its own, stack-limit 999, whose pickup is
@@ -851,7 +856,7 @@ pub const UGLY: Class = Class {
     why: &[
         ("name", Origin::Guess, "mp_mutant_ugly h_0ca8ee04: the demo's"),
         ("gun", Origin::Guess, "the Foley 356 Tact h_e93533d1 and 25 11mm Ammo h_12302d03, in place of the base type's Confed LZR-10: demo-own, the product owner's request of 2026-11-09"),
-        ("hitpoints", Origin::Rule, "75: Brutus's tier; the bigger ms_mutant model, the Supermutant's"),
+        ("hitpoints", Origin::Rule, "75: Brutus's tier; the heavier mutant, on the Supermutant's motion set ms_mutant (his own mesh h_0544f25a)"),
         ("face", Origin::Guess, "the demo's own derived portrait: face_mutant.tga h_fc5f519f, the data's one mutant face, in its own colours but with its opaque black box cleared and the whole art fitted inside the slot (`mutant_face`, made when the texture is asked for)"),
         ("skill", Origin::Guess, "the corpse eater, CSKILL_CORPSE_EATER 16, cost 3, recovery 1.5, max-stamina 100: demo-own, the product owner's design (#210), given to this class too (2026-11-09), as he shares the mutants' motion set and so the eat clips. The cost and recovery are m03's Filthy Mutants' (objecttypes-m03_a.xml's h_1662a599); the class's own base type, e23's copy, has skill-set 0, and the game's eating is an AI set piece the level's script plays"),
         ("speeds", Origin::Guess, "the campaign type's 0 / 2.3 / 5 / 7 kept, as the Supermutant's"),
@@ -859,10 +864,10 @@ pub const UGLY: Class = Class {
     ],
 };
 
-/// The Filthy Mutant, the Mutant Horde's common one (his home) and the Kingman Posse's mutant: e23's
-/// campaign type (55 hp; m03's copies carry the corpse-eater skill, #210), with hit points 70
-/// (rule: the standard tier, the ferals' 70 - 75), home slot 4, Hawk's place at the left (rule: the
-/// lightest model, ms_mutant2), the demo's own derived mutant face `MUTANT_FILTHY_FACE` (#401), the Jax-iP with
+/// The Filthy Mutant, the Mutant Horde's common one (his home; the bald one, mesh h_18f5f8dc as the
+/// Molotov's, not the Kingman Posse's mutant since #667): e23's campaign type (55 hp; m03's copies
+/// carry the corpse-eater skill, #210), with hit points 70 (rule: the standard tier, the ferals'
+/// 70 - 75), home slot 4, Hawk's place at the left (rule: the lightest, on the motion set ms_mutant2), the demo's own derived mutant face `MUTANT_FILTHY_FACE` (#401), the Jax-iP with
 /// 100 Sonic Ammo (guess: demo-own, the product owner's request of 2026-11-09, in place of the base's Confed LZR-10) and 2 Gas
 /// grenades (real), speeds kept (guess). The corpse eater, CSKILL_CORPSE_EATER 16 (`CORPSE_EATER_DEMO`,
 /// demo-own: the product owner's design, #210; e23's copy has skill-set 0), cost 3, recovery 1.5.
@@ -957,14 +962,15 @@ pub const TERRORIST_CELL: Squad = Squad {
 /// The real Kingman Posse: the name is the string table's (h_0f3ad7a9, between "Ferguson Platoon"
 /// and "Seer Coven", the six squad names kept alphabetically), the roster the cut squad's group
 /// picture h_19f9d1f0 of the front end's `splash_screen` library: a black-armoured trooper with a
-/// rifle, the Supermutant, a crouching pink mutant (`mutant1.tga`'s, taken as the Filthy Mutant: a
-/// guess) and Kingman in his grey suit. The trooper is the Subversive (the product owner, #400:
+/// rifle, the Supermutant, a crouching pink mutant with dark hair (`mutant1.tga`'s: the Ugly Mutant,
+/// #667, matched by its look, the only haired mutant model h_0544f25a; the Filthy and Molotov share
+/// the bald h_18f5f8dc) and Kingman in his grey suit. The trooper is the Subversive (the product owner, #400:
 /// both cut select pictures, `terrorist.tga` and `subversive.tga`, show black-armoured troopers
 /// that look alike in the group picture, so which one it is stays a guess). **The data
 /// has no seats for it** (no `<squad>` entry, no mp types, no library): Kingman at the top follows
 /// the real squads' boss-at-slot-1 rule, the rest are the demo's own, the product owner's. Its
 /// members are types of their own in this library, `<class key>@kingman_posse`, whose slot, skull
-/// and footsteps follow the seat (the Filthy Mutant is at slot 4 in the Mutant Horde, 3 here).
+/// and footsteps follow the seat (each of the four is at the slot of his home squad here too).
 pub const KINGMAN_POSSE: Squad = Squad {
     name: "Kingman Posse",
     name_id: Some(0x0F3A_D7A9),
@@ -973,7 +979,7 @@ pub const KINGMAN_POSSE: Squad = Squad {
     members: [
         Seat { class: &KINGMAN, slot: 1, origin: Origin::Rule, why: "the boss at the top, Tex's place: the real squads' boss-at-slot-1 rule (the data has no seats for the Posse)" },
         Seat { class: &SUPERMUTANT, slot: 2, origin: Origin::Guess, why: "the right, Flint's place: demo-own, the product owner's seat for the picture's Supermutant" },
-        Seat { class: &FILTHY, slot: 3, origin: Origin::Guess, why: "the bottom, Brutus's place: demo-own; the picture's crouching mutant is mutant1.tga's pink bare-chested one, taken as the Filthy Mutant (a guess)" },
+        Seat { class: &UGLY, slot: 3, origin: Origin::Guess, why: "the bottom, Brutus's place: demo-own; the picture's crouching mutant is mutant1.tga's pink one with dark hair, matched by its look to the Ugly Mutant, the only haired mutant model (h_0544f25a; the Filthy and Molotov share the bald h_18f5f8dc): the product owner's choice (#667; #394 had taken him for the Filthy)" },
         Seat { class: &SUBVERSIVE, slot: 4, origin: Origin::Guess, why: "the left, Hawk's place: demo-own; the picture's black-armoured trooper is the Subversive (the product owner's reading, #400; #394 took him for the Terrorist: both cut troopers look alike in the picture, so the label is a guess)" },
     ],
 };
@@ -1397,11 +1403,16 @@ mod tests {
         assert_eq!(MUTANT_HORDE.type_key(&MUTANT_HORDE.members[0]), MOLOTOV.type_key());
         assert_eq!(MUTANT_HORDE.type_key(&MUTANT_HORDE.members[1]), SUPERMUTANT.type_key());
         assert_eq!(MUTANT_HORDE.type_key(&MUTANT_HORDE.members[3]), FILTHY.type_key());
-        // the Filthy Mutant seated at the bottom of the Posse (slot 3, his home is the left, 4): his own slot's skull and footsteps there
-        let filthy = &KINGMAN_POSSE.members[2];
-        assert_eq!((KINGMAN_POSSE.type_name(filthy), filthy.slot, FILTHY.slot), ("mp_mutant_filthy@kingman_posse".to_string(), 3, 4));
-        let there = FILTHY.apply_seated(&base, "kingman_posse", filthy.slot);
-        assert_eq!((there.footstep_type, there.skull, there.portrait), (3, h("skull_brutus.tga"), h(MUTANT_FILTHY_FACE)));
+        // the Ugly Mutant seated at the bottom of the Posse (#667; slot 3, his home's too): a type of its own, Brutus's skull and footsteps
+        let ugly = &KINGMAN_POSSE.members[2];
+        assert_eq!((KINGMAN_POSSE.type_name(ugly), ugly.slot, UGLY.slot), ("mp_mutant_ugly@kingman_posse".to_string(), 3, 3));
+        let there = UGLY.apply_seated(&base, "kingman_posse", ugly.slot);
+        assert_eq!((there.footstep_type, there.skull, there.portrait, there.hitpoints), (3, h("skull_brutus.tga"), h(MUTANT_UGLY_FACE), 75.0));
+        assert!(member_of(h("mp_mutant_filthy@kingman_posse")).is_none());
+        // a seat at a slot other than the home one takes that slot's skull and footsteps (no squad does now:
+        // the Filthy Mutant, home the left, 4, seated at the bottom as the Posse had him before #667)
+        let moved = FILTHY.apply_seated(&base, "kingman_posse", 3);
+        assert_eq!((moved.footstep_type, moved.skull, moved.portrait), (3, h("skull_brutus.tga"), h(MUTANT_FILTHY_FACE)));
         assert_eq!(TERRORIST_CELL.type_key(&TERRORIST_CELL.members[1]), TERRORIST.type_key());
         assert_eq!(TERRORIST_CELL.type_key(&TERRORIST_CELL.members[3]), SUBVERSIVE.type_key());
         // the Subversive seated at the left of the Posse is a type of its own, at the slot of his home squad
@@ -1557,7 +1568,8 @@ mod tests {
         }
         assert!(FILTHY.why.iter().any(|w| w.0 == "face" && w.2.contains("h_1ac02ad3")));
         assert!(MOLOTOV.why.iter().any(|w| w.0 == "face" && w.2.contains("h_fe8edd48")));
-        // the Supermutant's face is still the data's own, and the Posse's mutant is the Filthy's
+        // the Supermutant's face is still the data's own, and the Posse's mutant is the Ugly's (#667)
+        assert!(KINGMAN_POSSE.members[2].class.face == Some(MUTANT_UGLY_FACE));
         assert_eq!(SUPERMUTANT.face, Some("face_supermutant.tga"));
     }
 
@@ -1626,8 +1638,8 @@ mod tests {
     fn the_three_squads_are_the_product_owners_rosters_and_seats() {
         let roster = |s: &Squad| s.members.iter().map(|m| (m.class.key, m.slot, m.class.hitpoints)).collect::<Vec<_>>();
         assert_eq!(roster(&TERRORIST_CELL), vec![("mp_edward_kingman", 1, 95.0), ("mp_terrorist", 2, 50.0), ("mp_red_hand", 3, 55.0), ("mp_subversive_marine", 4, 70.0)]);
-        // the Posse's picture: Kingman top, the Supermutant right, the Filthy Mutant bottom, the Subversive left
-        assert_eq!(roster(&KINGMAN_POSSE), vec![("mp_edward_kingman", 1, 95.0), ("mp_supermutant", 2, 95.0), ("mp_mutant_filthy", 3, 70.0), ("mp_subversive_marine", 4, 70.0)]);
+        // the Posse's picture: Kingman top, the Supermutant right, the haired Ugly Mutant bottom (#667), the Subversive left
+        assert_eq!(roster(&KINGMAN_POSSE), vec![("mp_edward_kingman", 1, 95.0), ("mp_supermutant", 2, 95.0), ("mp_mutant_ugly", 3, 75.0), ("mp_subversive_marine", 4, 70.0)]);
         // the Horde's ring (#401, the owner's): the Molotov Mutant top, the Supermutant right, the Ugly bottom, the Filthy left
         assert_eq!(roster(&MUTANT_HORDE), vec![("mp_mutant_molotov", 1, 55.0), ("mp_supermutant", 2, 95.0), ("mp_mutant_ugly", 3, 75.0), ("mp_mutant_filthy", 4, 70.0)]);
         assert_eq!(MUTANT_HORDE.members.map(|m| m.origin), [Origin::Guess, Origin::Guess, Origin::Rule, Origin::Rule]);
@@ -1660,7 +1672,7 @@ mod tests {
         // the Posse's Kingman at the top follows the real squads' rule (the data has no seats for it), the rest are demo-own
         assert_eq!(KINGMAN_POSSE.members.map(|m| m.origin), [Origin::Rule, Origin::Guess, Origin::Guess, Origin::Guess]);
         assert!(KINGMAN_POSSE.members[0].why.contains("boss-at-slot-1") && KINGMAN_POSSE.members[0].why.contains("no seats"));
-        assert!(KINGMAN_POSSE.members[2].why.contains("mutant1.tga") && KINGMAN_POSSE.members[2].why.contains("guess"));
+        assert!(KINGMAN_POSSE.members[2].why.contains("mutant1.tga") && KINGMAN_POSSE.members[2].why.contains("Ugly") && KINGMAN_POSSE.members[2].why.contains("h_0544f25a"));
     }
 
     #[test]

@@ -293,7 +293,8 @@ pub(super) fn pickup_types(game: &bf_viewer::bf::character::Game) -> Vec<(u32, S
 }
 
 /// The rack of every weapon and the row of every pickup, on the flat floor only (the test tools
-/// can switch to a level, play_testworld.rs). The controls panel starts as the Help Line setting says
+/// can switch to a level, play_testworld.rs), and not on a bare one (#309, play.rs `bare_floor`: a map
+/// the front end's CREATE LEVEL made is empty). The controls panel starts as the Help Line setting says
 /// (`Settings::help_line`, #510: hidden by default; H toggles it).
 #[allow(clippy::too_many_arguments)]
 fn spawn_test_map(mut commands: Commands, mut game: ResMut<GameData>, mut player: ResMut<Player>, current: Res<CurrentMap>, mut rack: ResMut<Rack>,
@@ -305,6 +306,10 @@ fn spawn_test_map(mut commands: Commands, mut game: ResMut<GameData>, mut player
     // (a new map's shelf of pickups starts empty, whatever the map: the object tool fills it)
     shelf.clear();
     if current.0 != "flat" {
+        return;
+    }
+    if super::bare_floor() {
+        println!("test map: a bare floor (#309): no rack, no pickups, no pillars, no music");
         return;
     }
     let mut assets = ModelAssets { meshes: &mut meshes, materials: &mut materials, images: &mut images, bindposes: &mut bindposes };
