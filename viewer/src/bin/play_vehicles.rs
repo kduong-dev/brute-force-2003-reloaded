@@ -145,8 +145,9 @@ pub(super) const DOOR_UP: f32 = 1.2;
 /// edge, in common/game-options-en.xml), the demo's here too; the HUD's "get out" line shows its glyph (play_vehicle_hud.rs).
 pub(super) const VB_A: i64 = 36;
 /// How far the body's spots are beyond the hull's side, nearest first (m): the body's radius and 0.3 m
-/// to spare. **The demo's own.**
-const OUT: f32 = BODY_RADIUS + 0.3;
+/// to spare. **The demo's own.** A rider getting out of a hummer gone over the edge of a map that ends at its ground comes out this
+/// far beyond its seat's side, in the air (play_vehicle_riders.rs `get_out`, #662).
+pub(super) const OUT: f32 = BODY_RADIUS + 0.3;
 /// The second row of spots, 0.5 m further out. **The demo's own.**
 const OUT_FAR: f32 = OUT + 0.5;
 /// How far apart the spots are along the side (m): **the demo's own**.
@@ -384,15 +385,17 @@ impl Exit {
     }
 }
 
-/// A hummer on the map: where the level puts it, the box round its collision and where its doors are along it.
-/// What the prompt, the ride and the exit measure from.
+/// A hummer on the map: where the level (or the map editor, #662) puts it, the box round its collision and where its doors are
+/// along it. What the prompt, the ride and the exit measure from.
 #[derive(Clone, Debug)]
 pub(super) struct Vehicle {
-    /// the placement's name (what the level and the hooks call it: `fv_hummer_0`, hashed)
+    /// the placement's name (what the level and the hooks call it: `fv_hummer_0`, hashed); `vehicle:<n>` for the map editor's
+    /// `n`th one (play_placed_vehicles.rs `name_of`)
     pub name: u32,
-    /// its place in `Level::objects`: the arena's object number (`Tri::object`), what its collision is by
+    /// the arena's object number (`Tri::object`), what its collision is by: a level's its place in `Level::objects`, the map
+    /// editor's one past them (`Arena::place_vehicle`)
     pub object: usize,
-    /// its transform as the level places it; where it is now is `place`
+    /// its transform as the level places it, or as the map editor put it down; where it is now is `place`
     pub rest: Mat4,
     /// the box round its collision (`Hull`)
     pub hull: Hull,
@@ -423,7 +426,13 @@ impl Vehicle {
     /// `fv_tire`, `fv_wheel` and axle ones (`Rig::of`); `wreck` is the box round its wreck's collision (`Vehicle::wreck`, the same for
     /// every hummer: `vehicle_wreck::footprint`). None for a placement whose model can't be loaded.
     fn of(object: usize, o: &Placement, game: &Game, wreck: Option<Hull>) -> Option<Vehicle> {
-        let arch = o.archetype?;
+        Vehicle::made(o.name, object, o.archetype?, o.transform, game, wreck)
+    }
+
+    /// The hummer of archetype `arch` named `name` whose collision is the arena's object `object`, placed at `rest`, measured as `of`
+    /// measures a level's: what a level's placement gives `of`, and what the map editor's object tool gives for one it puts down (#662,
+    /// play_placed_vehicles.rs: its name `vehicle:<n>`, its object number the arena's next). None for a model that can't be loaded.
+    pub(super) fn made(name: u32, object: usize, arch: u32, rest: Mat4, game: &Game, wreck: Option<Hull>) -> Option<Vehicle> {
         let mut body: Vec<Vec3> = vec![];
         let mut doors: Vec<Vec3> = vec![];
         let mut solid: Vec<Vec3> = vec![];
@@ -452,7 +461,7 @@ impl Vehicle {
         let drawn = model.unwrap_or(hull);
         let door_z = Hull::of(doors).map_or((hull.lo.z + hull.hi.z) * 0.5, |d| (d.lo.z + d.hi.z) * 0.5);
         let rig = super::driving::Rig::of(&tyres, &rims, &axles);
-        Some(Vehicle { name: o.name, object, rest: o.transform, hull, drawn, door_z, rig, wreck })
+        Some(Vehicle { name, object, rest, hull, drawn, door_z, rig, wreck })
     }
 
     /// Where it is now: the arena's place for it if it is movable and has been moved (BF_TEST_MOVE_OBJECT, #553, and the map
@@ -1116,10 +1125,18 @@ pub(super) fn of_level(level: &Level, game: &Game) -> Vec<Vehicle> {
 }
 
 /// A hummer's name for the logs (play_driving.rs's too): `fv_hummer_<n>` where the placement's name is one of the editor's (the
-/// level names them by the hash of that text), else `h_` and its hash.
+/// level names them by the hash of that text), `vehicle:<n>` for one the map editor put down (#662, play_placed_vehicles.rs
+/// `name_of`), else `h_` and its hash. The names are hashed once (`KNOWN_NAMES` of each).
 pub(super) fn name_of(name: u32) -> String {
-    (0..64).map(|n| format!("fv_hummer_{n}")).find(|t| bf_viewer::bf::hash::h(t) == name).unwrap_or_else(|| format!("h_{name:08x}"))
+    static NAMES: std::sync::OnceLock<std::collections::HashMap<u32, String>> = std::sync::OnceLock::new();
+    let names = NAMES.get_or_init(|| (0..KNOWN_NAMES).map(|n| format!("fv_hummer_{n}")).chain((0..KNOWN_NAMES).map(|n| format!("vehicle:{n}")))
+        .map(|t| (bf_viewer::bf::hash::h(&t), t)).collect());
+    names.get(&name).cloned().unwrap_or_else(|| format!("h_{name:08x}"))
 }
+
+/// How many of each kind of hummer name `name_of` knows: `fv_hummer_0` to `fv_hummer_63` (a level has 8 at most, m08_a) and
+/// `vehicle:0` to `vehicle:63` (the map editor's, #662). The demo's bound, for the logs alone: past it a name is its hash.
+const KNOWN_NAMES: usize = 64;
 
 /// The player's ride in a hummer (`VehicleControl`): the vehicle, the body parked, the view (play_vehicle_camera.rs) and the HUD
 /// (play_vehicle_hud.rs).
@@ -1637,8 +1654,10 @@ fn enter(ctl: &mut VehicleControl, v: Vehicle, player: &mut Player, squad: &mut 
 /// The parked body rides along with the hummer (#555): each frame the hummer has moved (driven, or by the map editor), the body is put
 /// where it stood beside it when it got in (`Session::beside`, in the hummer's frame), on the floor there and facing as it did to the
 /// hummer, if a body can stand there (`ground_at`, the line from the hull's nearest point at the door's height); else on the spot it
-/// would come out on (`Vehicle::exit`); and where neither has ground it stays where it was last put. Put down as a ride's end sets it
-/// down (`testtools::teleport`: a standing start), hidden still. So the squad follows it, the triggers and the radar have it where the
+/// would come out on (`Vehicle::exit`); where neither has ground, with the hummer gone over the edge of a map that ends at its ground
+/// (#662 on #674), beside it in the air, going down with it (play_editor_edge.rs `down_with`: play.rs's ground loop finds no floor
+/// there and kills it DEATH_DEPTH under the floor, `fell_to_death`, which ends the ride, `End::Dead`); and else it stays where it was
+/// last put. Put down as a ride's end sets it down (`testtools::teleport`: a standing start), hidden still. So the squad follows it, the triggers and the radar have it where the
 /// hummer is, and a hand-over (`End::Body`) leaves it beside the hummer, not where it got in (#555's check: switching to Flint left
 /// Tex 19 m behind the hummer, and switching back put him there). **The demo's own**; a hummer that isn't moved leaves the body where it
 /// parked (#554's rides).
@@ -1655,7 +1674,10 @@ fn ride_along(s: &mut Session, player: &mut Player) {
     let at = Vec2::new(spot.x, spot.z);
     let (door, _) = f.nearest(spot);
     let feet = ground_at(&a, s.vehicle.object as u32, &Spot { at, door, level: f.levels(at), side: Side::Driver, round: false }).map(|y| Vec3::new(spot.x, y, spot.z))
-        .or_else(|| s.vehicle.exit().map(|e| e.feet));
+        .or_else(|| s.vehicle.exit().map(|e| e.feet))
+        // (#662 on #674: a hummer gone over the edge of a map that ends at its ground takes the body down with it, beside it in the air,
+        // where it dies DEATH_DEPTH under the floor as anyone gone over the edge: play_editor_edge.rs `down_with`)
+        .or_else(|| super::editor_edge::down_with(&a, place, spot));
     if let Some(feet) = feet {
         let yaw = super::turrets::wrap(heading_yaw(place.transform_vector3(Vec3::NEG_Z)) + s.turn);
         super::testtools::teleport(player, feet, yaw);

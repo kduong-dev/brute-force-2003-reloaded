@@ -1531,6 +1531,17 @@ impl Arena {
         Some(a)
     }
 
+    /// The arena `set_ground` makes for a map made with CREATE LEVEL (#674: the flat test floor at
+    /// `flat` with the map editor's ground `grid` of `heights` in it, ending at the ground's edge),
+    /// not put in as the current map's. For the demo's tests of what the edge does (bf_play's
+    /// play_editor_edge.rs: a rider thrown out of a hummer over it, #662), which a shared arena put
+    /// in would leak into the tests running beside them.
+    pub fn ending_at_ground(grid: GroundGrid, heights: &[f32], flat: f32) -> Arena {
+        let mut a = Arena::flat(flat).with_ground(grid, heights);
+        a.ends_at_ground = true;
+        a
+    }
+
     /// This arena with the map editor's ground `grid` of `heights` added (`set_ground`): its
     /// triangles cell by cell (`GroundGrid::cell_tris`), terrain of GROUND_MATERIAL, one body.
     fn with_ground(mut self, grid: GroundGrid, heights: &[f32]) -> Arena {
@@ -2006,6 +2017,47 @@ impl Arena {
             }
             self.new_body(first);
         }
+        self
+    }
+
+    /// Puts a hummer the map editor placed (#662) into the current map's arena as a level has its own
+    /// (`Arena::new`): its collision `tris` placed by `at` as `place_turret` puts a turret's (no wreck: the
+    /// hummer's type has no debris list), and its blocker `blocker` (the archetype's blocker surface,
+    /// `Game::archetype_blocker`, in its own frame) at the same transform, as every level places one
+    /// with each of its placements (a `<blocker physics-id="4" object-instance=..>`, PID_BLOCKER, at its
+    /// owner's transform): a wall characters meet and shots don't (`Tri::blocker`), belonging to the same
+    /// object number and breakable `number`, so `movable`, `move_object` and `take_out` take it along
+    /// with the collision. The object number is given back with the arena; a copy takes the shared
+    /// arena's place, as `place` does; on the flat test floor an arena of its ground at `ground` is made
+    /// first.
+    pub fn place_vehicle(tris: &[([Vec3; 3], u8)], blocker: &[([Vec3; 3], u8)], at: Mat4, ground: f32, number: usize) -> (Arc<Arena>, u32) {
+        let mut slot = ARENA.write().unwrap_or_else(|e| e.into_inner());
+        let a = slot.as_deref().map_or_else(|| Arena::flat(ground), Arena::duplicate);
+        let object = a.next_object;
+        let a = Arc::new(a.with_turret(tris, &[], at, object, number).with_blocker(blocker, at, object, number));
+        *slot = Some(a.clone());
+        (a, object)
+    }
+
+    /// This arena with a placed object's blocker added (`place_vehicle`): one body, `tris` placed by
+    /// `at`, each a blocker (`Tri::blocker`, not a hinter) of object `object` and breakable `number`,
+    /// as `Arena::new` takes a level's blocker that names its owner. None (an archetype without one):
+    /// nothing added.
+    fn with_blocker(mut self, tris: &[([Vec3; 3], u8)], at: Mat4, object: u32, number: usize) -> Arena {
+        if tris.is_empty() {
+            return self;
+        }
+        let first = self.tris.len();
+        for (t, m) in tris {
+            self.add(t.map(|v| at.transform_point3(v)), false, None, *m);
+        }
+        for t in &mut self.tris[first..] {
+            t.piece = Some((number as u32, false));
+            t.object = Some(object);
+            t.blocker = true;
+        }
+        self.has_objects |= self.tris.len() > first;
+        self.new_body(first);
         self
     }
 
@@ -4044,6 +4096,37 @@ mod tests {
         let b = a.duplicate().with_turret(&base, &[], Mat4::from_translation(Vec3::new(-10.0, 0.0, 0.0)), 8, 5);
         assert!(b.is_broken(3) && !b.is_broken(5));
         assert_eq!((b.breakable(7), b.breakable(8), b.broken.len()), (Some(3), Some(5), 6));
+    }
+
+    /// #662: a hummer the map editor puts down (`place_vehicle`: `with_turret` with no wreck, then
+    /// `with_blocker`) has its blocker as a level's has it: a wall the characters meet that the shots
+    /// pass (a 3 m box round the 2 m one), of the same object and breakable, so moving the object moves
+    /// both and taking it out takes both. An archetype without a blocker adds no body.
+    #[test]
+    fn a_placed_vehicle_has_its_blocker() {
+        let boxed = |lo: Vec3, hi: Vec3| -> Vec<([Vec3; 3], u8)> { box_tris(lo, hi).into_iter().map(|t| (t, 0)).collect() };
+        let solid = boxed(Vec3::new(-1.0, 0.0, -1.0), Vec3::new(1.0, 2.0, 1.0));
+        let blocker = boxed(Vec3::new(-1.5, 0.0, -1.5), Vec3::new(1.5, 3.0, 1.5));
+        let at = Mat4::from_translation(Vec3::new(10.0, 0.0, 0.0));
+        let a = Arena::flat(0.0).with_turret(&solid, &[], at, 7, 2).with_blocker(&blocker, at, 7, 2);
+        assert_eq!((a.breakable(7), a.next_object), (Some(2), 8));
+        assert!(a.tris.iter().filter(|t| t.blocker).all(|t| t.object == Some(7) && t.piece == Some((2, false)) && !t.hinter));
+        assert_eq!(a.tris.iter().filter(|t| t.blocker).count(), blocker.len());
+        // (a shot meets the collision's face at x = 9, not the blocker's at 8.5; a body is held 0.4 m short of the blocker)
+        let hit = a.ray_shot(Vec3::new(5.0, 1.0, 0.0), Vec3::X, 10.0, None).expect("the collision is met");
+        assert!((hit.t - 4.0).abs() < 1e-3 && hit.breakable == Some(2), "{}", hit.t);
+        let held = go(&a, Vec2::new(5.0, 0.1), Vec2::new(10.0, 0.1));
+        assert!((held.x - 8.1).abs() < 0.01, "{held:?}");
+        // (moved 10 m along x, the blocker with it; taken out, both gone)
+        assert_eq!(a.movable(7, at), Ok(()));
+        assert!(a.move_object(7, Mat4::from_translation(Vec3::new(20.0, 0.0, 0.0))));
+        assert!(go(&a, Vec2::new(5.0, 0.1), Vec2::new(10.0, 0.1)).distance(Vec2::new(10.0, 0.1)) < 1e-4);
+        assert!((go(&a, Vec2::new(15.0, 0.1), Vec2::new(20.0, 0.1)).x - 18.1).abs() < 0.01);
+        assert!(a.take_out(7));
+        assert!(go(&a, Vec2::new(15.0, 0.1), Vec2::new(20.0, 0.1)).distance(Vec2::new(20.0, 0.1)) < 1e-4);
+        // (no blocker: no body more than the collision's)
+        let plain = Arena::flat(0.0).with_turret(&solid, &[], at, 7, 2);
+        assert_eq!(plain.with_blocker(&[], at, 7, 2).spans.len(), 1);
     }
 
     /// #538's review: a placed turret's use check (`Usable::sees`) casts `ray_past_object` from its

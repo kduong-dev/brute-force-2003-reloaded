@@ -64,7 +64,7 @@ use super::*;
 /// and a level within 2 dB of its loudest (-14.7 dBFS rms) from 0.00 to 0.55 s, then a decay to nothing; peak -6.7 dBFS. Its library entry
 /// is `sfx`, falloff 15, max distance 60 and no volume attribute (the reader's 1.0), the same in e16's, m08_b's and sdm_e34's libraries (the
 /// last's is sounds-sdm_e34.xml:518). e16 plays it looped as its base alarm. todo/645-hummer-horn/leads.md §1.
-const HORN: u32 = 0xF52F_B5CD;
+pub(super) const HORN: u32 = 0xF52F_B5CD;
 /// The levels the horn is read from where the map's libraries lack it (every hummer map but e16 and m08_b), in the order they're tried: the
 /// least a read costs first, as play_vehicle_sound.rs `ENGINE_DONORS` orders them (the level's archive, which `Archive::open` unpacks whole, plus
 /// its language bank): sdm_e34 7.5 MB (6.7 + 0.8), m08_b 14.3 (8.5 + 5.9), e16 16.3 (9.5 + 6.8). sdm_e34 has it, so it is the only one read.
@@ -264,7 +264,8 @@ fn leave_map(mut horn: ResMut<Horn>) {
 
 /// Reads into `game` the horn, which the map's libraries lack (#645): alarm_1 from sdm_e34, m08_b or e16 (`Game::load_sounds_from`: what the map's own
 /// libraries have is left alone, so e16 and m08_b read nothing). Called at a map's load, on the load's thread, where the map has a hummer (play.rs
-/// `load_map`, after play_vehicle_sound.rs `borrow`). Returns what it found and where from; BF_SOUND_LOG says so.
+/// `load_map`, after play_vehicle_sound.rs `borrow`), and with the first hummer the map editor puts down on a map that has none (#662,
+/// play_placed_vehicles.rs `borrow_sounds`). Returns what it found and where from; BF_SOUND_LOG says so.
 pub fn borrow(game: &mut Game) -> Vec<(u32, String)> {
     let found = game.load_sounds_from(&data_dir(), &HORN_DONORS, LANG, &[HORN]);
     if std::env::var("BF_SOUND_LOG").is_ok() {

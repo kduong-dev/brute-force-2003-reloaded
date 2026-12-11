@@ -77,8 +77,12 @@
 //!    box, so the box (`Vehicle::near_wreck`) is just the first test, and a character beside the wreck that its collision doesn't
 //!    touch stays where it is. The move keeps the character's facing and, for the controlled body, its camera's yaw (`set_down`: the
 //!    teleport it is made with would turn the view to the body's facing); each one's new place counts for those that come after it.
-//!  - **Not done**: a hummer put down by the test map's object tool (`LateBreakable`: no arena
-//!    collision) is not swapped, its cargo (the barrels and cans on sdm_m03's and mp8's beds) is left where it was
+//!  - **A hummer the map editor puts down** (#662, play_placed_vehicles.rs) is one of the map's hummers from the frame it is made
+//!    (`placed_hummers`, from the list of usables): it blasts, burns and is swapped as a level's is, its wreck lit by its light-usage
+//!    (`placed_vehicles::LIGHT_USAGE`), on a map with no level (the flat floor, CREATE LEVEL's maps) by no lights (`lamps_of(None)`).
+//!    Its root is found by its arena number (`driving::Roots`: `InArena`, where a level's has `LevelObject`) and goes with the swap,
+//!    and the editor's listing of it then says it is gone (play_editor.rs `track`); a map file still saves it where it was put.
+//!  - **Not done**: a hummer's cargo (the barrels and cans on sdm_m03's and mp8's beds) is left where it was
 //!    and set off by the blast if it explodes, a wreck is not itself damaged or destroyed again, no fire
 //!    is kept on it past the burn effects' own lengths (`fire_short` about 12 s, `fsmoke` about 16 s,
 //!    their compiled estimates), and a hummer that is taken away (a destroyer-trigger, the editor's deletion) is not swapped, only
@@ -94,7 +98,7 @@
 //! Test hooks: `BF_TEST_VEHICLE_DAMAGE=<s>,<amount>[,<damage type>[,<hummer>]][;...]` deals `amount` of
 //! the damage type (the numbers of the DTYPE_ enum: 1 BALLISTIC, the default, 2 BLADED, 3
 //! BIOREACTIVE, 4 GAS, 5 FLAME, 6 PARTICLE, 7 SONIC, 8 LASER, 9 PSYCHIC, 10 EXPLOSION) at sim time `s` to the hummer the
-//! player is riding, else the one named (`fv_hummer_0`, hashed, or `h_` and eight hex digits; a name that doesn't read is said
+//! player is riding, else the one named (`fv_hummer_0`, or `vehicle:0` for one the map editor put down, hashed, or `h_` and eight hex digits; a name that doesn't read is said
 //! and its entry left out), else the nearest one to the body that still stands, as the object's own damage takes it (its factor
 //! and hit points are logged: **printed always, with or without BF_VEHICLE_LOG**, as the other test hooks' lines are).
 //! `BF_TEST_VEHICLE_ROLL=<s>,<degrees>[,<hummer>][;...]` turns a hummer (the same ways to name it) about its length through the middle of its
@@ -107,14 +111,17 @@ use std::sync::mpsc::Receiver;
 use std::sync::Mutex;
 use std::time::Instant;
 
+use super::driving::{draws, Roots};
 use super::effects::{EffectSpawn, EffectSpawns};
 use super::scenery::Scenery;
+use super::usables::Usables;
 use super::vehicles::{self, End, Hull, Vehicle, VehicleControl, VehicleUpdate, HUMMER};
 use super::*;
 use bf_viewer::bf::character::{AreaDamage, EffectShake, EffectType};
 use bf_viewer::bf::hash::h;
 use bf_viewer::bf::level::Level;
-use bf_viewer::level_scene::{indoor_lit, indoor_material, object_parts, spawn_object_parts, Lamps, LevelLamps, LevelMaterial, LevelObject, ObjectPart};
+use bevy::render::storage::ShaderStorageBuffer;
+use bf_viewer::level_scene::{indoor_lit, indoor_material, lamps_of, object_parts, spawn_object_parts, Lamps, LevelLamps, LevelMaterial, ObjectPart};
 
 /// The burnt wreck's object type, h_fc0ef12e (its archetype has the same key: BF_PART_DUMP=fc0ef12e):
 /// objecttypes' `<base name="h_fc0ef12e" object-type="2">` with 40 hit points, no factors and no
@@ -258,12 +265,48 @@ enum Stage {
     Wrecked,
 }
 
-/// A hummer of the map: its level object, its placement's name, its breakable's number and what it has done.
+/// A hummer of the map: its arena object (its place in `Level::objects` for a level's; past them for one the map editor put down, #662),
+/// its name, its breakable's number, where it was placed (its level placement's transform, or where the editor put it), its centre in
+/// its own frame (its archetype's `<h_e99750a9>`: where its effects play), its light-usage (what its wreck is lit by) and what it has
+/// done.
 struct Hummer {
     object: u32,
     name: u32,
     breakable: usize,
+    rest: Mat4,
+    centre: Vec3,
+    light_usage: u8,
     stage: Stage,
+}
+
+/// The level's hummers that have hit points (every placement of type `HUMMER` with a breakable number), in its order: their records
+/// from their placements, whole.
+fn level_hummers(level: &Level, arena: &world::Arena, game: &Game) -> Vec<Hummer> {
+    level.objects.iter().enumerate().filter(|(_, o)| o.kind == HUMMER).filter_map(|(i, o)| arena.breakable(i).map(|b| Hummer {
+        object: i as u32, name: o.name, breakable: b, rest: o.transform, centre: o.archetype.and_then(|a| game.archetype_centre(a)).unwrap_or(Vec3::ZERO),
+        light_usage: o.light_usage, stage: Stage::Whole,
+    })).collect()
+}
+
+/// The hummers the map editor put down (#662, play_placed_vehicles.rs) that `known` doesn't have yet: the map's usable hummers
+/// (`Usables::vehicles`) past those, each with a breakable number, whole; drawn by `placed_vehicles::LIGHT_USAGE` and centred on the
+/// hummer's archetype's centre.
+fn placed_hummers(usables: &Usables, known: &[Hummer], arena: &world::Arena, game: &Game) -> Vec<Hummer> {
+    let centre = game.object_meshes.get(&HUMMER).and_then(|&a| game.archetype_centre(a)).unwrap_or(Vec3::ZERO);
+    usables.vehicles().filter(|v| !known.iter().any(|k| k.object == v.object as u32)).filter_map(|v| arena.breakable(v.object).map(|b| Hummer {
+        object: v.object as u32, name: v.name, breakable: b, rest: v.rest, centre, light_usage: super::placed_vehicles::LIGHT_USAGE, stage: Stage::Whole,
+    })).collect()
+}
+
+/// Every hummer of the map that has hit points, as a hook looks for one (`roll`, `strike`): the level's (`level_hummers`), then those
+/// the map editor put down (`placed_hummers`).
+fn all_hummers(level: Option<&Level>, usables: Option<&Usables>, arena: &world::Arena, game: &Game) -> Vec<Hummer> {
+    let mut out = level.map_or(vec![], |l| level_hummers(l, arena, game));
+    if let Some(u) = usables {
+        let placed = placed_hummers(u, &out, arena, game);
+        out.extend(placed);
+    }
+    out
 }
 
 /// The wreck as it is drawn and collided, built once a map (`prepare`): its drawn parts and its collision triangles (the
@@ -313,8 +356,12 @@ struct Roll {
 /// moves by a frame").
 #[derive(Component, Default)]
 pub(super) struct Wrecks {
-    /// the map's hummers, found once the level and its arena are up (`prepare`)
+    /// the map's hummers, found once its arena and scenery are up (`prepare`), and those the map editor puts down after (#662)
     hummers: Option<Vec<Hummer>>,
+    /// the death effect and the burn are registered and warmed up (with the map's first hummer)
+    effects: bool,
+    /// the lights a map with no level draws the wreck by (`lamps_of(None)`, made once a map: the flat floor's and CREATE LEVEL's maps, #662)
+    no_lights: Option<Lamps>,
     model: Model,
     /// the materials `object_parts` made, by id (its cache), and their indoor-lit copies
     cache: HashMap<u32, Handle<LevelMaterial>>,
@@ -455,51 +502,75 @@ pub(super) fn footprint(game: &Game) -> Option<Hull> {
     hull_of(&bf_viewer::arena::physics_tris(game, arch).into_iter().map(|(t, _, m)| (t, m)).collect::<Vec<_>>())
 }
 
-/// The map's hummers, its wreck's model and the effects' render pipelines, once the level, its arena and the scenery's list are up:
-/// finds the hummers (every placement of type `HUMMER` that has hit points), then builds the wreck's model from the map's
-/// own types if it has the wreck's (`Model::Ready`), else starts reading `WRECK_ARCHIVE` on a thread (`Model::Loading`) and
-/// builds it when it arrives (`Model::Failed` if it can't be had, said once). The death effect's ALE effects and the burn's are
-/// compiled and drawn once far below the ground (`ale_fx::warm_up`) so their pipelines are ready when a hummer blows,
-/// as the barrels' are (play_scenery.rs `prepare_debris`).
+/// The map's hummers, its wreck's model and the effects' render pipelines, once its arena and the scenery's list are up (and on a level,
+/// its lights): finds the level's hummers (every placement of type `HUMMER` that has hit points), and each frame after those the map
+/// editor puts down (#662, `placed_hummers`); with the first, builds the wreck's model from the map's own types if it has the wreck's
+/// (`Model::Ready`), else starts reading `WRECK_ARCHIVE` on a thread (`Model::Loading`) and builds it when it arrives (`Model::Failed`
+/// if it can't be had, said once). The death effect's ALE effects and the burn's are compiled and drawn once far below the ground
+/// (`ale_fx::warm_up`) so their pipelines are ready when a hummer blows, as the barrels' are (play_scenery.rs `prepare_debris`). The
+/// wreck is lit by the level's lights, or on a map with no level (the flat floor, CREATE LEVEL's) by none (`lamps_of(None)`).
 #[allow(clippy::too_many_arguments)]
 fn prepare(mut commands: Commands, mut states: Query<&mut Wrecks>, scenery: Res<Scenery>, mut game: ResMut<GameData>, map: Res<MapLevel>,
            lamps: Option<Res<LevelLamps>>, mut meshes: ResMut<Assets<Mesh>>, mut level_materials: ResMut<Assets<LevelMaterial>>, mut images: ResMut<Assets<Image>>,
-           mut ale: Option<ResMut<bf_viewer::ale_fx::AleAssets>>, mut materials: ResMut<Assets<StandardMaterial>>, player: Res<Player>) {
+           mut ale: Option<ResMut<bf_viewer::ale_fx::AleAssets>>, mut materials: ResMut<Assets<StandardMaterial>>, player: Res<Player>,
+           usables: Option<Res<Usables>>, mut buffers: ResMut<Assets<ShaderStorageBuffer>>) {
     // (the map's state: made at its first frame, the commands applied before `wreck` runs)
     let Ok(mut wrecks) = states.single_mut() else {
         commands.spawn((Wrecks::default(), Name::new("hummer wrecks")));
         return;
     };
-    let (Some(level), Some(arena), Some(lamps)) = (map.0.as_ref(), world::arena(), lamps) else { return };
+    let level = map.0.as_ref();
+    let Some(arena) = world::arena() else { return };
+    // (a level's lights; `LevelLamps` is left from the last level played on a map with no level, which takes none)
+    let lamps = match level {
+        Some(_) => match lamps {
+            Some(l) => Some(l),
+            None => return,
+        },
+        None => None,
+    };
     if !scenery.is_ready() {
         return;
     }
     let log = std::env::var("BF_VEHICLE_LOG").is_ok();
     let w = &mut *wrecks;
     if w.hummers.is_none() {
-        let found: Vec<Hummer> = level.objects.iter().enumerate().filter(|(_, o)| o.kind == HUMMER)
-            .filter_map(|(i, o)| arena.breakable(i).map(|b| Hummer { object: i as u32, name: o.name, breakable: b, stage: Stage::Whole })).collect();
-        if log {
+        let found = level.map_or(vec![], |l| level_hummers(l, &arena, &game.0));
+        if log && level.is_some() {
             println!("wrecks: {} hummers with hit points on this map", found.len());
         }
-        if !found.is_empty() {
-            // the death effect and the burn, and what warms them up
-            game.0.effect_type_defs.entry(explosion_type()).or_insert_with(explosion);
-            game.0.effect_type_defs.entry(burn_type()).or_insert_with(burn);
-            if let Some(ale) = ale.as_deref_mut() {
-                for &e in explosion().effects.iter().chain(&burn().effects) {
-                    if let Some(c) = ale.load_recorded_facing(&mut game.0, &mut images, &mut materials, e) {
-                        bf_viewer::ale_fx::warm_up(&mut commands, ale, &c);
-                    }
-                }
-            }
-        }
         w.hummers = Some(found);
+    }
+    // (those the map editor has put down since, #662)
+    if let (Some(hummers), Some(u)) = (w.hummers.as_mut(), usables.as_deref()) {
+        for hum in placed_hummers(u, hummers, &arena, &game.0) {
+            if log {
+                println!("t {:.2}: wrecks: {} (object {}, breakable {}), put down by the map editor, is one of the map's hummers", player.sim_time,
+                         vehicles::name_of(hum.name), hum.object, hum.breakable);
+            }
+            hummers.push(hum);
+        }
     }
     if w.hummers.as_ref().is_none_or(|h| h.is_empty()) {
         return;
     }
-    let lamps = Lamps { lamps: lamps.0.clone(), ..default() };
+    if !w.effects {
+        w.effects = true;
+        // the death effect and the burn, and what warms them up
+        game.0.effect_type_defs.entry(explosion_type()).or_insert_with(explosion);
+        game.0.effect_type_defs.entry(burn_type()).or_insert_with(burn);
+        if let Some(ale) = ale.as_deref_mut() {
+            for &e in explosion().effects.iter().chain(&burn().effects) {
+                if let Some(c) = ale.load_recorded_facing(&mut game.0, &mut images, &mut materials, e) {
+                    bf_viewer::ale_fx::warm_up(&mut commands, ale, &c);
+                }
+            }
+        }
+    }
+    let lamps = match lamps {
+        Some(l) => Lamps { lamps: l.0.clone(), ..default() },
+        None => w.no_lights.get_or_insert_with(|| lamps_of(None, &mut buffers)).clone(),
+    };
     match &mut w.model {
         Model::Unasked => {
             match wreck_archetype(&game.0) {
@@ -579,21 +650,15 @@ fn build(game: &mut Game, arch: u32, meshes: &mut Assets<Mesh>, materials: &mut 
     Built { parts, collision, archive }
 }
 
-/// The hummers of the map that have hit points, as `prepare` finds them: (the place in `Level::objects`, the placement's name, the
-/// breakable's number).
-fn hummers_of(level: &Level, arena: &world::Arena) -> Vec<(u32, u32, usize)> {
-    level.objects.iter().enumerate().filter(|(_, o)| o.kind == HUMMER).filter_map(|(i, o)| arena.breakable(i).map(|b| (i as u32, o.name, b))).collect()
-}
-
-/// The hummer a hook's entry is for: the one it names (`named`, a placement's name), else the one the player is riding, else the
-/// nearest to the body (`body`, its hips) that still stands.
-fn pick<'a>(hummers: &'a [(u32, u32, usize)], named: Option<u32>, ctl: &VehicleControl, arena: &world::Arena, level: &Level, body: Vec3) -> Option<&'a (u32, u32, usize)> {
-    let place = |object: u32| arena.moving_place(object).unwrap_or(level.objects[object as usize].transform).w_axis.truncate();
+/// The hummer a hook's entry is for: the one it names (`named`, a placement's name: `fv_hummer_0`, or `vehicle:0` for one the map
+/// editor put down), else the one the player is riding, else the nearest to the body (`body`, its hips) that still stands.
+fn pick<'a>(hummers: &'a [Hummer], named: Option<u32>, ctl: &VehicleControl, arena: &world::Arena, body: Vec3) -> Option<&'a Hummer> {
+    let place = |x: &Hummer| arena.moving_place(x.object).unwrap_or(x.rest).w_axis.truncate();
     match (named, ctl.riding()) {
-        (Some(n), _) => hummers.iter().find(|x| x.1 == n),
-        (None, Some(r)) => hummers.iter().find(|x| x.0 == r.object as u32),
-        (None, None) => hummers.iter().filter(|x| !arena.is_dead(x.2) && !arena.is_gone(x.2)).min_by(|a, b| {
-            let d = |x: &(u32, u32, usize)| Vec2::new(place(x.0).x - body.x, place(x.0).z - body.z).length();
+        (Some(n), _) => hummers.iter().find(|x| x.name == n),
+        (None, Some(r)) => hummers.iter().find(|x| x.object == r.object as u32),
+        (None, None) => hummers.iter().filter(|x| !arena.is_dead(x.breakable) && !arena.is_gone(x.breakable)).min_by(|a, b| {
+            let d = |x: &Hummer| Vec2::new(place(x).x - body.x, place(x).z - body.z).length();
             d(a).total_cmp(&d(b))
         }),
     }
@@ -619,19 +684,19 @@ fn rolled(pose: Mat4, hull: Hull, degrees: f32) -> Mat4 {
 /// destroyed already, or none on the map, is said and the entry spent.
 #[allow(clippy::too_many_arguments)]
 fn roll(mut states: Query<&mut Wrecks>, mut scenery: ResMut<Scenery>, player: Res<Player>, ctl: Res<VehicleControl>, map: Res<MapLevel>,
-        usables: Option<Res<super::usables::Usables>>, roots: Query<(Entity, &LevelObject)>, mut transforms: Query<&mut Transform>) {
+        usables: Option<Res<Usables>>, roots: Roots, mut transforms: Query<&mut Transform>, game: Res<GameData>) {
     let Ok(mut wrecks) = states.single_mut() else { return };
     let w = &mut *wrecks;
     let rolls = w.rolls.get_or_insert_with(|| parse_rolls(&std::env::var("BF_TEST_VEHICLE_ROLL").unwrap_or_default()));
-    let (Some(level), Some(arena), Some(usables)) = (map.0.as_ref(), world::arena(), usables) else { return };
+    let (Some(arena), Some(usables)) = (world::arena(), usables) else { return };
     if !scenery.is_ready() {
         return;
     }
     let now = player.sim_time;
     while let Some(r) = rolls.get(w.rolled).filter(|r| now >= r.at - 1e-3).cloned() {
         w.rolled += 1;
-        let hummers = hummers_of(level, &arena);
-        let Some(&(object, name, b)) = pick(&hummers, r.hummer, &ctl, &arena, level, player.position) else {
+        let hummers = all_hummers(map.0.as_ref(), Some(&usables), &arena, &game.0);
+        let Some(&Hummer { object, name, breakable: b, rest, .. }) = pick(&hummers, r.hummer, &ctl, &arena, player.position) else {
             println!("t {now:.2}: BF_TEST_VEHICLE_ROLL: no hummer to turn on this map");
             continue;
         };
@@ -639,14 +704,13 @@ fn roll(mut states: Query<&mut Wrecks>, mut scenery: ResMut<Scenery>, player: Re
             println!("t {now:.2}: BF_TEST_VEHICLE_ROLL: {} is destroyed already: nothing", vehicles::name_of(name));
             continue;
         }
-        let o = &level.objects[object as usize];
-        let (Some(v), Ok(())) = (usables.vehicle(name), arena.movable(object, o.transform)) else {
+        let (Some(v), Ok(())) = (usables.vehicle(name), arena.movable(object, rest)) else {
             println!("t {now:.2}: BF_TEST_VEHICLE_ROLL: {} has no collision to turn: nothing", vehicles::name_of(name));
             continue;
         };
-        let from = arena.moving_place(object).unwrap_or(o.transform);
+        let from = arena.moving_place(object).unwrap_or(rest);
         let to = rolled(from, v.hull, r.degrees);
-        let root = roots.iter().find(|(_, lo)| lo.0 == object).map(|(e, _)| e);
+        let root = super::driving::root_of(&roots, object);
         super::moving::move_placed(&arena, object, Transform::from_matrix(to), root, &mut transforms, &mut scenery);
         println!("t {now:.2}: BF_TEST_VEHICLE_ROLL: {} turned {:.0} degrees about its length: {:.2} to {:.2}", vehicles::name_of(name), r.degrees,
                  from.w_axis.truncate(), to.w_axis.truncate());
@@ -657,19 +721,21 @@ fn roll(mut states: Query<&mut Wrecks>, mut scenery: ResMut<Scenery>, player: Re
 /// object's own damage (`Scenery::hurt_now`: its factor for the type, its hit points, its death), dealt by nobody. Runs
 /// before the ride's `control`, so a ride the hit ends is ended in the same frame. A hummer that is already dead, or none on
 /// the map, is said and the entry spent.
-fn strike(mut states: Query<&mut Wrecks>, mut scenery: ResMut<Scenery>, game: Res<GameData>, player: Res<Player>, ctl: Res<VehicleControl>, map: Res<MapLevel>) {
+#[allow(clippy::too_many_arguments)]
+fn strike(mut states: Query<&mut Wrecks>, mut scenery: ResMut<Scenery>, game: Res<GameData>, player: Res<Player>, ctl: Res<VehicleControl>, map: Res<MapLevel>,
+          usables: Option<Res<Usables>>) {
     let Ok(mut wrecks) = states.single_mut() else { return };
     let w = &mut *wrecks;
     let strikes = w.strikes.get_or_insert_with(|| parse_strikes(&std::env::var("BF_TEST_VEHICLE_DAMAGE").unwrap_or_default()));
-    let (Some(level), Some(arena)) = (map.0.as_ref(), world::arena()) else { return };
+    let Some(arena) = world::arena() else { return };
     if !scenery.is_ready() {
         return;
     }
     let now = player.sim_time;
     while let Some(s) = strikes.get(w.struck).filter(|s| now >= s.at - 1e-3).cloned() {
         w.struck += 1;
-        let hummers = hummers_of(level, &arena);
-        let Some(&(object, name, b)) = pick(&hummers, s.hummer, &ctl, &arena, level, player.position) else {
+        let hummers = all_hummers(map.0.as_ref(), usables.as_deref(), &arena, &game.0);
+        let Some(&Hummer { object, name, breakable: b, .. }) = pick(&hummers, s.hummer, &ctl, &arena, player.position) else {
             println!("t {now:.2}: BF_TEST_VEHICLE_DAMAGE: no hummer to hit on this map");
             continue;
         };
@@ -784,11 +850,10 @@ fn clear_the_doors(v: &Vehicle, settled: Mat4, wreck: &[[Vec3; 3]], game: &Game,
 ///     stands), anyone its doors would stand on set down beyond them (`clear_the_doors`), its collision put in
 ///     (`Arena::place`) at that pose, the fire started on it (`burn`) and a log line. A hummer whose wreck can't be had stays as it is, and burns.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn wreck(mut commands: Commands, mut states: Query<&mut Wrecks>, mut scenery: ResMut<Scenery>, game: Res<GameData>, map: Res<MapLevel>, mut player: ResMut<Player>,
-                    mut squad: ResMut<Squad>, ctl: Res<VehicleControl>, usables: Option<Res<super::usables::Usables>>,
-                    mut spawns: ResMut<EffectSpawns>, mut level_materials: ResMut<Assets<LevelMaterial>>, roots: Query<(Entity, &LevelObject)>,
+pub(super) fn wreck(mut commands: Commands, mut states: Query<&mut Wrecks>, mut scenery: ResMut<Scenery>, game: Res<GameData>, mut player: ResMut<Player>,
+                    mut squad: ResMut<Squad>, ctl: Res<VehicleControl>, usables: Option<Res<Usables>>,
+                    mut spawns: ResMut<EffectSpawns>, mut level_materials: ResMut<Assets<LevelMaterial>>, roots: Roots,
                     driving: Res<super::driving::Driving>) {
-    let Some(level) = map.0.as_ref() else { return };
     let Ok(mut wrecks) = states.single_mut() else { return };
     let w = &mut *wrecks;
     let (Some(hummers), model) = (w.hummers.as_mut(), &w.model) else { return };
@@ -801,11 +866,10 @@ pub(super) fn wreck(mut commands: Commands, mut states: Query<&mut Wrecks>, mut 
         if !arena.is_dead(b) || arena.is_broken(b) || arena.is_gone(b) {
             continue;
         }
-        let o = &level.objects[hum.object as usize];
-        let pose = arena.moving_place(hum.object).unwrap_or(o.transform);
+        let pose = arena.moving_place(hum.object).unwrap_or(hum.rest);
         let name = vehicles::name_of(hum.name);
         // (the hummer's centre, in its own frame: where its effects play)
-        let local_centre = o.archetype.and_then(|a| game.0.archetype_centre(a)).unwrap_or(Vec3::ZERO);
+        let local_centre = hum.centre;
         if hum.stage == Stage::Whole {
             hum.stage = Stage::Blasted;
             let centre = pose.transform_point3(local_centre);
@@ -865,8 +929,8 @@ pub(super) fn wreck(mut commands: Commands, mut states: Query<&mut Wrecks>, mut 
         };
         hum.stage = Stage::Wrecked;
         // its model away, its record off the scenery's list, its collision out of the arena, what hangs on it gone
-        for (e, lo) in &roots {
-            if lo.0 == hum.object {
+        for (e, l, p, _) in &roots {
+            if draws(l, p, hum.object) {
                 commands.entity(e).despawn();
             }
         }
@@ -883,9 +947,9 @@ pub(super) fn wreck(mut commands: Commands, mut states: Query<&mut Wrecks>, mut 
         let cleared = nearby.iter().filter(|n| n.to.is_some()).count();
         let root = commands.spawn((Transform::from_matrix(settled), Visibility::default(), HummerWreck,
                                    Name::new(format!("{name} wreck")))).id();
-        let indoor = &mut w.indoor;
+        let (indoor, light_usage) = (&mut w.indoor, hum.light_usage);
         spawn_object_parts(&mut commands, &built.parts, root, |p| {
-            if indoor_lit(o.light_usage, p.indoor) { indoor_material(&mut level_materials, indoor, &p.material) } else { p.material.clone() }
+            if indoor_lit(light_usage, p.indoor) { indoor_material(&mut level_materials, indoor, &p.material) } else { p.material.clone() }
         });
         let (placed, number) = if built.collision.is_empty() { (None, None) } else {
             let (a, n) = world::Arena::place(&built.collision, settled, settled.w_axis.y);

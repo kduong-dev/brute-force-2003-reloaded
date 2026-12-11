@@ -49,7 +49,7 @@
 //!    - Outside the menu J switches the team of the NPC under the crosshair, ; its behaviour,
 //!      ' whether it follows, Delete removes it; Shift+Delete removes every NPC.
 //!  - O: the object menu, a list of every pickup type, every hand weapon (the rack's list),
-//!    each grenade type, the breakable scenery and the four turret types. Up / Down picks (Page Up / Down jumps a
+//!    each grenade type, the breakable scenery, the four turret types and the hummer. Up / Down picks (Page Up / Down jumps a
 //!    group); a see-through copy follows the crosshair on the ground; the wheel turns it 15
 //!    degrees a notch; a click (or Enter) puts one there, and the menu stays open for more. O or
 //!    Esc closes it. In the free camera the copy hangs in the air on the crosshair's ray
@@ -82,6 +82,11 @@
 //!      stays) and the "turrets" group "Human turret on its stand": the base and e05's turret at one spot,
 //!      one placement (the demo's own convenience: the levels place them as two objects), the turret's
 //!      team as any turret's. play_placed_turrets.rs makes both.
+//!    - The hummer (VEHICLES, #662), in a "vehicles" group: the drivable hummer a level places
+//!      (play_placed_vehicles.rs: drawn as a level draws its own and lit by the level, its collision
+//!      and blocker, its 100 hit points, the prompt, the ride, the exits, its sounds, its death and its
+//!      wreck), named `vehicle:<n>` in hooks and logs. Put in the air it falls to the ground under the
+//!      car physics (the PO's choice).
 //!    - Effects for a body (EFFECTS, #397): two effect types of common's objecttypes that nothing in
 //!      the game spawns, the Vengar aura (unused in the game) and `pshield` (an unspawned duplicate
 //!      of the shields' hit-effect: the game plays its effect as a 0.3 s burst at a shield hit, so
@@ -352,8 +357,8 @@ pub(super) struct Tools {
     /// the free camera's speed (m/s; FLY_SPEED at first, the editor's wheel changes it)
     pub(super) speed: f32,
     /// a menu's list within a list is open (the music menu's tracks of one bank, play_testworld.rs
-    /// #398): Esc goes back to the menu instead of closing it, and Backspace, the demo's leave
-    /// key, goes back too (`testworld::hold_back`)
+    /// #398; the Sky tool's fog view, play_editor_fog.rs #699): Esc goes back to the menu instead of
+    /// closing it, and Backspace, the demo's leave key, goes back too (`testworld::hold_back`)
     pub(super) submenu: bool,
 }
 
@@ -455,6 +460,10 @@ pub(super) enum Kind {
     /// e05's human turret (the type) on its base, the demo's own pairing (#614): a turret as `Turret`
     /// puts it and, at the same transform, a `Stand`, as the levels place the two; one placement
     OnStand(u32),
+    /// a vehicle type (the hummer, `vehicles::HUMMER`, see VEHICLES, #662): the drivable hummer a level
+    /// places, made one by play_placed_vehicles.rs (`LateVehicle`) and drawn as a level draws its own;
+    /// put in the air, it falls
+    Vehicle(u32),
 }
 
 impl Kind {
@@ -506,6 +515,14 @@ const STAND: (&str, u32) = ("Turret stand (the levels' base)", bf_viewer::bf::tu
 /// The pair's label, in the "turrets" group (#614): e05's human turret (`TURRETS[0]`) on `STAND`, at
 /// one transform as e05 places them. The ticket's name for it.
 const ON_STAND: &str = "Human turret on its stand";
+
+/// The vehicles the object menu has (#662): the hummer, the one vehicle the demo drives (play_vehicles.rs; the
+/// type `fv_hummer` and its model come with mp8, one of the test session's data levels, play_testmap.rs
+/// `TEST_LEVELS`), with the name the demo gives it (the type's display name, h_f29aa5e9, has no string). The
+/// data's other vehicle types are set pieces or static (#662's leads): not here.
+const VEHICLES: [(&str, u32); 1] = [("Hummer", super::vehicles::HUMMER)];
+/// The vehicles group's name in the menu.
+const VEHICLES_GROUP: &str = "vehicles";
 
 /// The object menu's effects group (#397): the two effect types of common's objecttypes that nothing
 /// in the game spawns (the cut-content catalogue, 3.1), each put on the controlled character's body
@@ -743,6 +760,9 @@ pub(super) enum Hook {
     /// the map editor's light tool (#189, play_editor_lights.rs): an edit by its word and its values as
     /// BF_EDITOR_LIGHT gives them (`editor_lights::Op::read` reads them)
     EditorLight(String, Vec<String>),
+    /// the map's fog (#699, play_editor_fog.rs): an edit by its word and its values as BF_EDITOR_FOG
+    /// gives them (`editor_fog::Op::read` reads them)
+    EditorFog(String, Vec<String>),
     /// the map saved to a map file (#188, play_editor_maps.rs), under this name (None: the map's own
     /// name, the one it was loaded or last saved under, else the next free one)
     MapSave(Option<String>),
@@ -904,6 +924,9 @@ impl std::fmt::Debug for FreeCam {
 ///  - The map editor's light tool (play_editor_lights.rs, #189; in edit mode and in play):
 ///    BF_EDITOR_LIGHT=<s>,<word>[,<values>][;...] (row, colour, intensity, range, height, place, lamps;
 ///    their values in that module's notes).
+///  - The map's fog (play_editor_fog.rs, #699; in edit mode and in play): BF_EDITOR_FOG=<s>,<word>
+///    [,<values>][;...] (on, off, toggle, own, as, colour, palette, sky, red, green, blue, start, end,
+///    view; their values in that module's notes).
 ///  - The map editor's map files (play_editor_maps.rs, #188; in edit mode and in play):
 ///    BF_EDITOR_SAVE=<s>[,<name>][;...] (the map saved, as the level tool's Save does: under that name,
 ///    else the map's own) and BF_EDITOR_LOAD=<s>,<name or path> (a saved map, or a file, loaded as the
@@ -1305,6 +1328,10 @@ fn read_hooks(map: usize) -> Vec<(f32, Hook)> {
     // the map editor's light tool (#189, play_editor_lights.rs): an edit's word and its values
     for e in entries("BF_EDITOR_LIGHT") {
         add(num(&e, 0), e.get(1).filter(|w| !w.is_empty()).map(|w| Hook::EditorLight(w.to_ascii_lowercase(), e[2..].to_vec())));
+    }
+    // the map's fog (#699, play_editor_fog.rs): an edit's word and its values
+    for e in entries("BF_EDITOR_FOG") {
+        add(num(&e, 0), e.get(1).filter(|w| !w.is_empty()).map(|w| Hook::EditorFog(w.to_ascii_lowercase(), e[2..].to_vec())));
     }
     // the map editor's map files (#188, play_editor_maps.rs): a name (a path may hold commas: put back)
     for e in entries("BF_EDITOR_SAVE") {
@@ -2264,6 +2291,16 @@ fn catalogue(game: &Game, kits: &grenade::GrenadeKits) -> Vec<Entry> {
                              model: WeaponModel { parts: vec![], hardpoints: Default::default() } });
         }
     }
+    // the vehicles (#662): the hummer, a type with hit points and its model as a level's placement draws it, its lowest vertex (its
+    // tyres') on the ground, as a level's stands on its wheels. Last, so every entry before keeps its place in the list
+    for (label, kind) in VEHICLES {
+        let model = game.shootable(kind).and(game.object_meshes.get(&kind)).and_then(|&a| WeaponModel::load(game, a).ok());
+        match model {
+            Some(model) => out.push(Entry { label: label.into(), group: VEHICLES_GROUP, kind: Kind::Vehicle(kind), lift: lift(&model, Quat::IDENTITY),
+                                            rest: Quat::IDENTITY, model }),
+            None => println!("test tools: no {label} (h_{kind:08x}) in the loaded data"),
+        }
+    }
     // (two of a name - the placed and the carried Medkit, two Bio Ammo - by their hash too)
     let labels: Vec<String> = out.iter().map(|e| e.label.clone()).collect();
     for e in out.iter_mut() {
@@ -2375,6 +2412,8 @@ impl Spot {
 /// on the character, and an ALE effect plays where it's put (#397), as an effect with damage areas does,
 /// and with Stays each hangs where it's put (#691); a turret hangs too (#538: a level's
 /// turret is fixed where it was placed, one hangs from a doorway's head on m14_a), and so does its stand (#614).
+/// A hummer drops (#662, the PO's choice: it falls to the ground under play_driving.rs's car physics, as a
+/// driven one does off a ledge).
 fn drops(k: Kind) -> bool {
     !matches!(k, Kind::Breakable(_) | Kind::Body(_) | Kind::Ale(_) | Kind::Effect(_) | Kind::Turret(_) | Kind::Stand(_) | Kind::OnStand(_))
 }
@@ -2399,7 +2438,8 @@ pub(super) fn spot_at(origin: Vec3, dir: Vec3, freecam: bool, air: f32) -> Optio
 /// pickup is also put on the `shelf`, so Home can put it back where it was if it's taken. A turret
 /// (#538) takes the team `turret_team` (`Tools::turret_team`) and is made one by play_placed_turrets.rs
 /// in the same frame (`LateTurret`; the first one on the flat floor a frame later); the listing keeps
-/// its team. `id`: the number it's listed under (a new one's from `Placements::reserve`; #187: one the
+/// its team. A hummer (#662) is drawn and made drivable by play_placed_vehicles.rs (`LateVehicle`), as a
+/// level's is. `id`: the number it's listed under (a new one's from `Placements::reserve`; #187: one the
 /// selection makes again keeps its own, play_editor_select.rs; #188: a map file's its own).
 #[allow(clippy::too_many_arguments)]
 fn place(commands: &mut Commands, game: &mut Game, assets: &mut ModelAssets, placements: &mut super::editor::Placements,
@@ -2459,6 +2499,12 @@ fn place(commands: &mut Commands, game: &mut Game, assets: &mut ModelAssets, pla
             }
             return;
         }
+        // (#662: play_placed_vehicles.rs draws it as a level draws its hummer, lit by the level, and makes
+        // it drivable; in the air it falls under the car physics)
+        Kind::Vehicle(kind) => {
+            commands.entity(root).insert(super::placed_vehicles::LateVehicle { kind, air });
+            return;
+        }
         // (an effect isn't put as an object: `object_tool` asks play_effects.rs for it, or with Stays
         // play_editor_effects.rs, #691)
         Kind::Body(_) | Kind::Ale(_) | Kind::Effect(_) => {}
@@ -2466,11 +2512,12 @@ fn place(commands: &mut Commands, game: &mut Game, assets: &mut ModelAssets, pla
     spawn_parts(commands, game, assets, &e.model.parts, matches!(e.kind, Kind::Turret(_)), root, false);
 }
 
-/// An object entry's key: its type's, weapon's, effect's, ALE effect's or turret's hash, or a
+/// An object entry's key: its type's, weapon's, effect's, ALE effect's, turret's or vehicle's hash, or a
 /// grenade's place in `GrenadeKits`.
 fn kind_key(k: Kind) -> u32 {
     match k {
-        Kind::Pickup(k) | Kind::Weapon(k) | Kind::Breakable(k) | Kind::Body(k) | Kind::Ale(k) | Kind::Effect(k) | Kind::Turret(k) | Kind::Stand(k) => k,
+        Kind::Pickup(k) | Kind::Weapon(k) | Kind::Breakable(k) | Kind::Body(k) | Kind::Ale(k) | Kind::Effect(k) | Kind::Turret(k)
+        | Kind::Stand(k) | Kind::Vehicle(k) => k,
         // (the pair's key is its base's, which no other entry of the turrets group has)
         Kind::OnStand(_) => STAND.1,
         Kind::Grenade(k) => k as u32,
@@ -3194,6 +3241,23 @@ mod tests {
         // (and the pair's turret is the first of the group, e05's)
         assert_eq!(TURRETS[0].1, 0x13E0_90B2);
         assert_eq!(STAND.1, 0x1B0B_40EC);
+    }
+
+    /// #662: the hummer is an entry a hook can ask for by its whole label (`find_entry` takes an exact
+    /// label first, so the ALE effects named `exp-hummer-*` don't take the word), in a group of its own;
+    /// it drops when put in the air (the PO's choice) and its key is its type's.
+    #[test]
+    fn the_hummer_is_an_entry_of_its_own_that_drops() {
+        let (label, kind) = VEHICLES[0];
+        assert!(!label.contains(',') && !label.contains(';'));
+        assert_eq!(kind, super::super::vehicles::HUMMER);
+        assert!(drops(Kind::Vehicle(kind)) && !Kind::Vehicle(kind).is_turret());
+        assert_eq!(kind_key(Kind::Vehicle(kind)), kind);
+        assert!(![TURRETS_GROUP, ALE_GROUP].contains(&VEHICLES_GROUP));
+        let model = || WeaponModel { parts: vec![], hardpoints: Default::default() };
+        let entry = |label: &str, kind| Entry { label: label.into(), group: VEHICLES_GROUP, kind, lift: 0.0, rest: Quat::IDENTITY, model: model() };
+        let list = [entry("exp-hummer-add", Kind::Ale(1)), entry(label, Kind::Vehicle(kind))];
+        assert_eq!(find_entry(&list, "hummer"), Some(1));
     }
 
     /// A turret's team button is the fifth, after the copy's four; the other side of the level

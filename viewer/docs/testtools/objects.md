@@ -128,10 +128,21 @@
     some are fragments (a `-master` that spawns its `-add`, a `-trail`). `BF_TEST_PLACER=<s>,tornado` picks one,
     `BF_TEST_PLACE=<s>,tornado,<x>,<z>` plays it there, and `BF_TEST_EFFECT=<s>,tornado,<x>,<z>`
     plays it without the menu.
+  * **vehicles** (#662): the group "vehicles", after the ALE effects (the list's last, so every entry
+    before it keeps its place), one entry, "Hummer" (`fv_hummer`, h_f624d98a, 100 hp), with the model's
+    thumbnail. One put down is the drivable hummer a level places (`play_placed_vehicles.rs`): drawn as a
+    level draws its hummer, its hit points, its collision and its blocker in the arena, the use prompt
+    "Hold [X] to drive the hummer.", the ride, the sounds, the damage cues, the death and the wreck; its
+    name is `vehicle:<n>` (`BF_TEST_VEHICLE_ENTER=<s>,vehicle:0`). Its tyres go on the ground where it is
+    put; put in the air it falls (the product owner's choice). The editor's selection moves, turns, copies,
+    duplicates and deletes it, and a map file saves it (`"object": "vehicle"`): [../editor.md](../editor.md),
+    "Vehicles", and [../play/vehicles.md](../play/vehicles.md), "A hummer the map editor puts down".
 * **In the air** (the free camera): a pickup gets play_pickups.rs's `DropIn` (it falls from
   where it's put, turned as the copy showed, and tumbles to rest as the grid's do), a weapon or
   a grenade `Thrown` from rest (the loose-body physics a dead character's gun uses; it settles
   on whatever face it lands on, not on its side). Breakable scenery hangs where it's put: a
   level's scenery never moves, and its box (shots, the crosshair) and its blast are where it
   hangs; its debris falls from there. An effect put with Stays hangs there too (#691), its areas
-  measured from there. The follow camera keeps the ground placement.
+  measured from there. A hummer (#662) falls: its car is made at once (play_driving.rs
+  `Driving::drop_in`) and the drive's physics takes it down to the ground and lets it come to rest
+  there. The follow camera keeps the ground placement.
