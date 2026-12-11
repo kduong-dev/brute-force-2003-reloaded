@@ -42,12 +42,18 @@
 //!    which waited for the particles: fire_short dark for 2.1 s of its 13.4 s, the gas main for 0.6 s of
 //!    its 11.9 s); starting as the emitters end is the PO's choice, so a fire burns on. One whose run lives on
 //!    (`Compiled::lives_on`: an emitter that never ends, a fire, x_sconce_flame, the firehound's body; or
-//!    a particle that lives past ENDLESS_LIFESPAN, tornado_master's, which carries its tornado for good:
-//!    `AleEffect::staying`) never starts again: it runs on, as a level's placed fire does. The light
+//!    a particle carrying an effect that lives past ENDLESS_LIFESPAN, tornado_master's, which carries its
+//!    tornado for good: `AleEffect::staying`) never starts again: it runs on, as a level's placed fire does. The light
 //!    effect isn't one of the slots (the object's +0xec), so it isn't waited for. A run waiting for its
 //!    creation-time holds the restart, as its slot does. The type's max-life would end a run too (the
 //!    tick's life test, 0x21b8e0); every type the menu has lives 1e8 s or more, so it isn't counted.
-//!    MIN_CYCLE keeps an effect that shows nothing from starting again every frame (the demo's).
+//!    Two starts are MIN_CYCLE (2 s) apart at least, the PO's least gap, so a short blast doesn't
+//!    replay its sound and damage every half second. Nor does a run start again while an area or a shake
+//!    of the last start runs, or a sound of it waits for its delay (play_effects.rs
+//!    `EffectsAtWork::holds`): the game's tick runs those on the age while a slot is filled, and starts
+//!    again only once every slot is empty, so a start's areas get their time; starting at the emitters'
+//!    end cut them (breakup_outridebase's area, from 2 s to 3 s, never burned). So a staying effect hurts
+//!    and shakes every run as one started once does.
 //!  - **Its marker** (`Marker`): a small ball, unlit, in edit mode only (an effect has no model), by
 //!    which the selection picks it (play_editor_select.rs, #187: `Class::Hung`, as a breakable: on the
 //!    ground or hanging where it's put; moved, turned, copied, pasted, deleted and undone as any placed
@@ -89,14 +95,17 @@ const MARKER_RADIUS: f32 = 0.2;
 /// The marker's colour, unlit: a flame's orange, apart from the lights' bulbs (their light's hue, white
 /// at first). The demo's.
 const MARKER_COLOUR: Color = Color::srgb(1.0, 0.45, 0.1);
-/// The least time (s, the effects' clock) a run lasts before its effect starts again: the demo's guard,
-/// so that an effect whose emitters end at once (one with nothing to make) doesn't start again, with its
-/// sounds and areas, every frame. The game's has none (its tick restarts a flagged type the tick its
-/// slots are empty, 0x21bc34). A short blast's emitters end before it (pshield's rate at 0.29 s,
-/// exp-gascan's at 0.39 s: `Pair::last_emit`), so those start again at it, every 0.53 s at 15 fps (the
-/// first frame past it; pshield's runs measured with BF_TOOLS_LOG); the rest run longer (the Molotov
-/// cloud's 3.00 s, fire_short's 10.07 s, the gas main's 10.27 s, measured so).
-const MIN_CYCLE: f32 = 0.5;
+/// The least time (s, the effects' clock) between a staying effect's starts: the product owner's
+/// decision (2026-12-11, on #691: a minimum gap of about 2 s, so a short blast doesn't replay its sound
+/// and damage every half second, while the long effects loop on with no gap). The game's has none (its
+/// tick restarts a flagged type the tick its slots are empty, 0x21bc34). A short blast's emitters end
+/// well before it (pshield's rate at 0.29 s, exp-gascan's at 0.39 s: `Pair::last_emit`), so those start
+/// again at it (at 0.5 s, the demo's first guard, they did so every 0.53 s); the rest keep their own
+/// period, as long as their emitters, or their areas and shakes (`EffectsAtWork::holds`), take (the Air
+/// Strike's blast 2.40 s, the Molotov cloud's 3.00 s, fire_short's 10.07 s, the gas main's 10.27 s,
+/// measured with BF_TOOLS_LOG). It also keeps an effect with nothing to make from starting again every
+/// frame.
+const MIN_CYCLE: f32 = 2.0;
 /// The user parameter a staying effect's later runs are at: the effect object's +0xb8, which its restart
 /// (FUN_0021c500) copies into the parameter the ALE effects are read at, +0xbc (0x21c556), after it has
 /// made the new run's ALE effects; the next tick hands it to them (FUN_0021c330 at 0x21b9f8, as it differs
@@ -249,8 +258,9 @@ struct Maker<'w, 's> {
 /// its root is gone; their areas, shakes and waiting sounds put where their roots are
 /// (`EffectsAtWork::follow_holders`); the last runs' effects whose particles have all gone despawned; a
 /// new root's first run started, and a run that has made all it will (every ALE effect done,
-/// `AleEffect::emitting_done`, and every effect its particles carry, MIN_CYCLE s at least, and not one
-/// that lives on) started again (`start_run`).
+/// `AleEffect::emitting_done`, and every effect its particles carry, MIN_CYCLE s at least, its areas,
+/// shakes and waiting sounds done, `EffectsAtWork::holds`, and not one that lives on) started again
+/// (`start_run`).
 #[allow(clippy::type_complexity)]
 fn runs(time: Res<Time>, player: Res<Player>, mut roots: Query<(Entity, &Transform, &PlacedId, &mut Staying)>,
         mut made: Query<(Entity, &Run, Option<&AleEffect>, &mut Transform, &mut GlobalTransform), Without<Staying>>,
@@ -293,11 +303,12 @@ fn runs(time: Res<Time>, player: Res<Player>, mut roots: Query<(Entity, &Transfo
         });
         let first = s.started == 0;
         if !first {
-            if s.lives_on || s.effects.is_empty() || s.age < MIN_CYCLE
+            // (and not while an area or a shake of its last start runs, or a sound of it waits: `holds`)
+            if s.lives_on || s.effects.is_empty() || s.age < MIN_CYCLE || work.holds(root)
                 || !s.effects.iter().all(|&e| made.get(e).map_or(true, |m| m.2.is_none_or(AleEffect::emitting_done))) {
                 continue;
             }
-            let busy = busy.get_or_insert_with(|| carried.iter().filter(|c| !c.emitting_done()).filter_map(AleEffect::root).collect());
+            let busy = busy.get_or_insert_with(|| carried.iter().filter_map(|c| c.root().filter(|_| !c.emitting_done())).collect());
             if s.effects.iter().any(|e| busy.contains(e)) {
                 continue;
             }

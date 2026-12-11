@@ -242,7 +242,8 @@ pub struct EffectSpawn {
     /// loose bodies, its damage areas and its shakes are started. Those areas and shakes, and its
     /// sounds still waiting for their delay, are its own: each takes the holder's place as it's moved
     /// (`EffectsAtWork::follow_holders`), goes with the holder, and a start again (the effect object's
-    /// restart, FUN_0021c500, its age 0) takes the last start's away first. None for every other spawn
+    /// restart, FUN_0021c500, its age 0) takes the last start's away first (none is left by then: the
+    /// holder waits for them, `EffectsAtWork::holds`). None for every other spawn
     pub holder: Option<Entity>,
 }
 
@@ -493,6 +494,21 @@ impl EffectsAtWork {
             }
             Some(None) => false,
         });
+    }
+
+    /// Whether staying effect `holder` (#691) still has an area or a shake of its last start that
+    /// hasn't run its length (waiting for its delay, or at work), or a sound of it waiting for its
+    /// delay: play_editor_effects.rs `runs` holds its next start till none is left. The game's tick
+    /// runs a start's sounds (FUN_0021abe0), areas (FUN_0021ade0, 0x21bc98) and shakes (FUN_0021b220,
+    /// 0x21bca7) on the object's age while one of its ALE slots is filled, and starts a type again
+    /// only once every slot is empty (0x21bc34), its particles out. The demo starts a staying effect
+    /// again sooner, as its emitters end (the PO's loop), which cut what ran past that:
+    /// breakup_outridebase's area (h_1e853bff: 25/s over 40 m from 2 s to 3 s) never burned, being
+    /// started over at 2 s, and exp_hbomb's and the Orbital Beam's second areas (from 2 s to 3 s) and
+    /// the pylon flash's shake (h_e51fcf57) were cut too. So it waits for them as well.
+    pub(super) fn holds(&self, holder: Entity) -> bool {
+        self.areas.iter().any(|a| a.holder == Some(holder)) || self.shakes.iter().any(|s| s.holder == Some(holder))
+            || self.sounds.iter().any(|s| s.3 == Some(holder))
     }
 }
 
@@ -1107,6 +1123,29 @@ mod tests {
         work.follow_holders(|h| (h == kept).then_some(Vec3::new(4.0, 0.0, -2.0)));
         let left: Vec<(u32, Vec3)> = work.sounds.iter().map(|s| (s.1, s.2)).collect();
         assert_eq!(left, vec![(1, Vec3::new(4.0, 0.0, -2.0)), (3, Vec3::X)]);
+    }
+
+    /// A staying effect's next start is held while an area or a shake of its last start hasn't run its
+    /// length, waiting or at work, or a sound of it waits (#691's review: breakup_outridebase's area, from
+    /// 2 s to 3 s, was cut by a start at 2 s); another holder's, and those nothing holds, don't hold it.
+    #[test]
+    fn a_holder_is_held_while_its_last_start_runs() {
+        let (fire, other) = (Entity::from_raw(7), Entity::from_raw(8));
+        let area = |holder| Area { effect: 0, source: None, at: Vec3::ZERO, origin: Vec3::ZERO, owner: None, spares_owner: false, spares: None,
+                                   rules: Rules::Game, damage: cloud(), clock: Clock { wait: 2.0, age: 0.0 }, victims: vec![], tinted: false, holder };
+        let shake = |holder| ShakeRun { effect: 0, at: Vec3::ZERO, clock: Clock { wait: 0.0, age: 0.5 }, rules: Rules::Game, holder,
+                                        shake: EffectShake { start: 0.0, duration: 1.0, range: 10.0, falloff: 1, from: 1.0, to: 0.0 } };
+        let mut work = EffectsAtWork { areas: vec![area(Some(other)), area(None)], shakes: vec![shake(None)], sounds: vec![(1.0, 1, Vec3::ZERO, None)],
+                                       ..default() };
+        assert!(!work.holds(fire));
+        work.areas.push(area(Some(fire)));
+        assert!(work.holds(fire));
+        work.areas.pop();
+        work.shakes.push(shake(Some(fire)));
+        assert!(work.holds(fire));
+        work.shakes.pop();
+        work.sounds.push((1.0, 2, Vec3::ZERO, Some(fire)));
+        assert!(work.holds(fire) && work.holds(other));
     }
 
     /// A clock waits, then counts the age: the frame it stops waiting counts the part past the

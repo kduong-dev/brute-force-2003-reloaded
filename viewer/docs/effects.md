@@ -221,14 +221,18 @@ again sooner, **the product owner's choice** (2026-12-11, a continuous loop): ea
 (`AleEffect::emitting_done`: each emitter past its lifespan, or past the end of its rate for good,
 `Pair::last_emit`: the gas main's jet stops at 10.17 s of its 11 s), and so has every effect their particles
 carry (a Molotov's fire_short flames), a new run is made, its light started over and its sounds, push, areas and
-shakes asked of `start_effects` again (0.5 s at least a run: the demo's guard). The last run's particles live
+shakes asked of `start_effects` again (2 s at least between two starts, the product owner's least gap,
+2026-12-11, so a short blast doesn't replay its sound and damage every half second: `MIN_CYCLE`). The last run's particles live
 out their lives under the new run's, its effects kept at the placement until they have (so a delete still
 takes them at once). The game's own restart waits for the slots to empty, their particles out (a slot is
 emptied when its effect answers "finished", FUN_0021a850 at 0x21aafd), which no placed level effect is seen
 to reach (the flagged types' emitters never end); waiting so, #691's first build left a staying fire dark
-before each start (fire_short for 2.1 s of its 13.4 s, the gas main for 0.6 s of its 11.9 s). A run that lives on (`Compiled::lives_on`: an emitter that never ends, or a particle that
-lives past 100 s) never starts again. The areas of a staying effect last their own length in each run, as the
-demo's always do.
+before each start (fire_short for 2.1 s of its 13.4 s, the gas main for 0.6 s of its 11.9 s). A run that lives on (`Compiled::lives_on`: an emitter that never ends, or a particle carrying an
+effect that lives past 100 s) never starts again. The areas and shakes of a staying effect last their own
+length in each run, as the demo's always do: the next run waits for them, and for its sounds still waiting
+(`EffectsAtWork::holds`; the game's tick runs them on the age while a slot is filled, 0x21bc98, 0x21bca7,
+and its own restart, after the slots, comes later), so a run's areas hurt in full (breakup_outridebase's,
+from 2 s to 3 s, was cut by a start at 2 s before).
 
 ## Effects on a body (#397)
 
@@ -490,8 +494,8 @@ before its boom's 2 s delay plays no boom.
   effect at the object's origin, its chain's frames before it, the characters to their root nodes,
   checked again against #85's takes.
 * The effect object's end with its last ALE effect (above), and an effect's own `max-life`. (The map
-  editor's staying effects, #691, start their next run as their emitters end, the product owner's loop, but
-  their areas run their own length.) An endless effect type started once (`BF_TEST_EFFECT`, the object tool's Once) has its look end
+  editor's staying effects, #691, start their next run once their emitters have ended and their areas and
+  shakes have run their length, 2 s apart at least: the product owner's loop.) An endless effect type started once (`BF_TEST_EFFECT`, the object tool's Once) has its look end
   after `Compiled::duration` (`AleExpire`: an endless emitter counted as 3 s, and its particles' life) but its
   areas run on: the firehound's body's 5 FLAME within 1 m for 1e8 s stays where it was started, unseen (the
   game's would stop with its last slot, which never empties: the object, and its area, would stay too, seen).

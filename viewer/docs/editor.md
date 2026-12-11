@@ -1686,7 +1686,12 @@ key, the marker and the labels are the demo's; how a run is made is the game's e
   starts again as soon as every ALE effect of it has made all it will (`AleEffect::emitting_done`: each
   emitter past its life, or past the end of its rate for good, `Pair::last_emit`) and so has every effect its
   particles carry (the Molotov's fire_short flames, each riding a particle of its fire_short_master:
-  `AleEffect::root`). The new run comes in with its light started over and its sounds, areas and shakes from
+  `AleEffect::root`), but 2 s at least after its last start (`MIN_CYCLE`: the product owner's least gap,
+  2026-12-11, so a short blast doesn't replay its sound and damage every half second; the long effects keep
+  their own period), and not while an area or a shake of the last start runs or a sound of it waits for its
+  delay (play_effects.rs `EffectsAtWork::holds`: the game's tick runs those on the effect's age while an ALE
+  slot is filled, 0x21bc98, 0x21bca7, and its own restart comes later; starting at the emitters' end cut
+  breakup_outridebase's area, from 2 s to 3 s, before it burned). The new run comes in with its light started over and its sounds, areas and shakes from
   their start, while the last run's particles live out their lives around it, so a fire burns on. The game's
   effect object, for a type that restarts (h_0d5e990b), waits longer: its tick starts the type again only
   once its eight ALE slots are empty, each slot emptied when its effect answers "finished" with its
@@ -1696,13 +1701,15 @@ key, the marker and the labels are the demo's; how a run is made is the game's e
   which waited so, left a staying fire dark before each start (fire_short for 2.1 s of its 13.4 s, the gas
   main for 0.6 s of its 11.9 s). A run that lives on never starts again (`Compiled::lives_on`): one with an
   emitter that never ends (the firehound's body, the Vengar aura, ferix_fire, the `tornado` and `powerup` ALE
-  effects) or a particle that lives past 100 s (`tornado_master` and `tornado_master_40`, whose particle
-  carries its tornado for good); it runs on, as a level's placed fire does. With `BF_TOOLS_LOG`: "t 3.60:
+  effects) or a particle carrying an effect that lives past 100 s (`tornado_master` and `tornado_master_40`,
+  whose particle carries its tornado for good); it runs on, as a level's placed fire does. With `BF_TOOLS_LOG`: "t 3.60:
   effects: placement 2 boss_mutant_molotov (flame 78/s 7 m) starts again, after 3.00 s (run 2):
   boss_mutant_molotov, light light_hound_fire, at user parameter 1.00", and "(no end)" after an effect that
-  lives on. The runs measured: pshield and exp-gascan every 0.53 s (short blasts, their emitters done at 0.29
-  s and 0.39 s: a run lasts 0.5 s at least, the demo's guard, the first frame past it at 15 fps), splash_med
-  every 0.67 s, the Air Strike's blast (h_007aa97d) every 2.40 s (its effects start at 2 s), the Molotov cloud
+  lives on. The runs measured: pshield, exp-gascan, splash_med and x_spore every 2.00 s (short blasts, their
+  emitters done well before it: pshield's at 0.29 s, exp-gascan's at 0.39 s; at the first guard, 0.5 s, they
+  started again every 0.53 s and splash_med every 0.67 s), the Air Strike's blast (h_007aa97d) every 2.40 s
+  (its effects start at 2 s), the pylon flash (h_e51fcf57) every 2.53 s (its shake), exp_hbomb and the Orbital
+  Beam every 3.00 s and breakup_outridebase every 3.07 s (their areas from 2 s to 3 s), the Molotov cloud
   every 3.00 s, fire_short every 10.07 s, the gas main every 10.27 s. The first run is at the type's user parameter, the
   later ones at 1, as the game's restart sets it (play_editor_effects.rs `RESTART_USER`; its light at the
   type's on the second run too, and an ALE effect the triggers' copies hold at 0, `held_out`, at 0: the log
@@ -1712,7 +1719,9 @@ key, the marker and the labels are the demo's; how a run is made is the game's e
 * **It hurts**: the areas are any effect's ([effects.md](effects.md), "Damage areas", #373's rule): a placed
   fire or cloud hurts whoever is in it while its area burns in each run, the squad, the NPCs and the
   breakables, and keeps on doing so while it stays. Tex standing in a staying Molotov cloud took 2.59 a tick
-  (78 x 1/15 x 0.830 x his 0.6 step, 1.19 m from it) for 1 s of every 3 s run. The firehound's body's area
+  (78 x 1/15 x 0.830 x his 0.6 step, 1.19 m from it) for 1 s of every 3 s run, and 20 m from a staying
+  breakup_outridebase 7.5 HP a run, its area's whole second from 2 s to 3 s each time (the run waits for it,
+  "How it runs" above). The firehound's body's area
   (5 FLAME, 1 m, no end) reaches nobody from a placement on the ground: a character's hips are 1.19 m up.
 * **Its marker**: an orange ball of 0.2 m, unlit, casting no shadow, sitting on the point the effect is at, in
   edit mode only (an effect has no model); play shows the effect alone. The selection (#187) picks it by its
@@ -3696,12 +3705,13 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
       restart, its glow over the ground never down to the bare ground's; on the first build fire_short showed
       the bare ground for 2.1 s before each start and the gas main for 0.6 s.
     * The loop (the gas main, the Molotov cloud, the Vengar aura, pshield, fire_short and ferix_fire at z -12,
-      `BF_TEST_PLAY=22,start BF_TEST_EDIT=46`, 780 frames, every 15th): pshield every 0.53 s, the Molotov
+      `BF_TEST_PLAY=22,start BF_TEST_EDIT=46`, 780 frames, every 15th; at the 0.5 s guard, before the
+      product owner's 2 s, below): pshield every 0.53 s, the Molotov
       cloud every 3.00 s (11 runs by 30.6 s, light_hound_fire with each), fire_short every 10.07 s, the gas
       main every 10.27 s, the Vengar aura and ferix_fire "(no end)", all running on into play and back. The
       other groups (`exp-gascan`, `splash_med`, `singeflame`, `tornado`, `powerup`, the Vengar aura and the
-      firehound's body, 300 frames): exp-gascan every 0.53 s, splash_med every 0.67 s, singeflame one run in
-      the 20 s, the other four "(no end)".
+      firehound's body, 300 frames): exp-gascan every 0.53 s, splash_med every 0.67 s (at the 0.5 s guard,
+      before the product owner's 2 s, below), singeflame one run in the 20 s, the other four "(no end)".
     * A delete takes it all (two Molotov clouds, one hung 2 m up, each deleted just after the restart at 3.60
       s: `BF_EDITOR_EDIT="3.67,select,placed:1;3.73,delete;3.87,select,placed:2;3.93,delete"`, 80 frames,
       every frame): each cloud is gone in the frame of its delete (3.80 s and 4.00 s), with the last run's
@@ -3721,3 +3731,28 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
       fire_short's repeating rate at its 10 s lifespan, an emitter of counts alone at its last count) and 1241
       in the bin (1240 run, 1 ignored; play_effects.rs `a_waiting_sound_follows_its_holder`: kept at its
       holder as it moves, dropped as it goes). `cargo build --bins`: no errors or warnings.
+  * The second review round (the product owner's 2 s least gap, `MIN_CYCLE`; a run held while its last
+    start's areas, shakes and waiting sounds run, `EffectsAtWork::holds`; the slot-2 build):
+    * The short blasts (the other groups' recipe above with pshield too, 300 frames, every 15th): pshield,
+      exp-gascan and splash_med each start again every 2.00 s (10 times each); singeflame one run, the other
+      four "(no end)", as before.
+    * Their areas in full (`--test BF_MAP=flat BF_COMBAT_LOG=1 BF_DAMAGE_LOG=1 BF_TEST_HEALTH=1000
+      BF_TEST_STAYS=0.3,stays BF_TEST_PLACE="0.5,breakup_outridebase,0,-20,0;0.5,exp_hbomb,30,-20,0;0.5,exp_ionbeam
+      (laser 300/s 5 m +1),-30,-20,0;0.5,breakup_pylon_flash,0,-45,0" BF_TEST_GOTO=0,0,0,0`, 330 frames):
+      exp_hbomb and the Orbital Beam start again every 3.00 s, breakup_outridebase every 3.07 s, the pylon
+      flash every 2.53 s; each run's area runs its length ("area h_1e72e858 over (30 x 1 s ...)", "area
+      h_ff8e79d6 over (15 x 1 s ...)"), and Tex, 20 m from breakup_outridebase, is hurt by every run of it
+      for its whole second, 7.5 HP each (7 of 7). The round above's build (1340aa51), the same hooks with
+      breakup_outridebase alone (150 frames): it started again every 1.93 s, before its area's 2 s, which
+      never burned (not one hit).
+    * No gap across a restart (the recipe of the round above): fire_short every 10.07 s, the gas main every
+      10.27 s, the flames in every frame; the glow over the ground the same, frame by frame, as the round
+      above's (its least 7.1 and 15.7). Once against main's b3da792: 0 of 105 frames differ, the 12 timed
+      log lines main's.
+    * Runs that overlap (`--edit BF_TEST_HELP=0 BF_TEST_FREECAM=0.3,0,4,2,0,-8`, x_spore and
+      breakup_outridebase with Stays, 330 frames): x_spore starts again every 2.00 s, and as its smoke
+      outlives a run, several runs' smoke is out at once: at 20 s the cloud is far thicker than the first
+      run's at 2 s. A look for the product owner to judge.
+    * `cargo test`: 183 in the library (181 run, 2 ignored) and 1242 in the bin (1241 run, 1 ignored;
+      play_effects.rs `a_holder_is_held_while_its_last_start_runs`: held by its own area, shake or waiting
+      sound, not by another holder's or an unheld one). `cargo build --bins`: no errors or warnings.

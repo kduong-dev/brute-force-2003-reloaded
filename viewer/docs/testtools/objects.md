@@ -118,7 +118,7 @@
     about 5 s after it). With Once they aren't placements and don't stay. With **Stays** (#691) one is a
     placement the selection can delete, so nothing is cut: one that lives on runs on, never started
     again (ale_fx.rs `Compiled::lives_on`): an emitter that never ends (`tornado`, `powerup`), or a
-    particle that lives past 100 s (`tornado_master` and `tornado_master_40`, whose one 1e9 s particle
+    particle carrying an effect that lives past 100 s (`tornado_master` and `tornado_master_40`, whose one 1e9 s particle
     carries its tornado for good, as the game's effect object keeps it: cut to the tornado's 5.8 s, as
     a Once start cuts it, it went out and came again every 5.8 s). The others start again as their
     emitters end, `singeflame` after its 100 s emitter (it isn't one that never ends,

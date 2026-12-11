@@ -764,18 +764,22 @@ impl Compiled {
     }
 
     /// Whether a run of it never ends by itself: one of its emitters never finishes (`endless`), or
-    /// one of its particles lives past ENDLESS_LIFESPAN (its emitter's LIFE at the start of its run
-    /// or at its end, for the user parameter 0 or 1). The effect object's slot that holds it never
-    /// empties then: a slot is emptied when its effect's appearances have finished, their particles
-    /// out (FUN_0021a850 at 0x21aafd, 0x2abcd0's mask 4), so its tick never finds every slot empty
-    /// (0x21bc34). The particle lives over every effect library (779 emitters, by the threshold
-    /// emitters are read by) fall well either side of it: 763 at 20 s or less, 12 from 21.6 s to
-    /// 30.2 s (fsmoke, xbirds, the godrays), and past it shrike_engines_ribbon's 234 s,
-    /// light_firehound's 1e6 s and the tornado_master pair's 1e9 s (its one particle, which carries a
-    /// tornado: `AleEffect::staying`). A map editor's staying effect whose run lives on never starts
-    /// again (play_editor_effects.rs, #691): it isn't waited on, as an endless emitter isn't.
+    /// one of its particles that carries an effect (an effect appearance's, `Pair::child`) lives past
+    /// ENDLESS_LIFESPAN (its emitter's LIFE at the start of its run or at its end, for the user
+    /// parameter 0 or 1). The effect object's slot that holds it never empties then: a slot is
+    /// emptied when its effect's appearances have finished, their particles out (FUN_0021a850 at
+    /// 0x21aafd, 0x2abcd0's mask 4), so its tick never finds every slot empty (0x21bc34). The
+    /// particle lives over every effect library (779 emitters, by the threshold emitters are read by)
+    /// fall well either side of it: 763 at 20 s or less, 12 from 21.6 s to 30.2 s (fsmoke, xbirds,
+    /// the godrays), and past it shrike_engines_ribbon's 234 s, light_firehound's 1e6 s and the
+    /// tornado_master pair's 1e9 s (its one particle, which carries a tornado for good:
+    /// `AleEffect::staying`). A map editor's staying effect whose run lives on never starts again
+    /// (play_editor_effects.rs, #691): it isn't waited on, as an endless emitter isn't. A long life
+    /// that carries nothing (shrike_engines_ribbon's) isn't counted (#691's review): such a run starts
+    /// again as its emitters end, as the others do, rather than never and going dark once those
+    /// particles have died.
     pub fn lives_on(&self) -> bool {
-        self.endless() || self.pairs.iter().any(|p| {
+        self.endless() || self.pairs.iter().filter(|p| p.child.is_some()).any(|p| {
             let end = p.emitter.float(LIFESPAN).unwrap_or(1.0).min(ENDLESS_LIFESPAN);
             [(0.0, 0.0), (0.0, end), (1.0, 0.0), (1.0, end)].iter()
                 .any(|&(sp, t)| p.emitter.curve(LIFE, sp, t).unwrap_or(1.0) > ENDLESS_LIFESPAN)
