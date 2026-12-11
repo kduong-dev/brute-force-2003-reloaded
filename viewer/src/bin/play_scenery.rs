@@ -892,16 +892,17 @@ fn by_name(by: Option<Who>, game: &Game) -> String {
     by.map_or_else(|| "nobody".to_string(), |w| who_name(w, game))
 }
 
-/// Damage `amount` of `damage_type` to breakable `i` (times its type's factor), dealt by `by` (the
-/// record's attacker as a character): it breaks at 0 hitpoints, hit as `push` says, and keeps `by`
-/// as its killer (`Breakable::killer`).
+/// Damage `amount` of `damage_type` to breakable `i` (times its type's factor, play_vehicle_wreck.rs
+/// `damage_factor`: the type's own, but the hummer's BALLISTIC and LASER x0.25, the demo's, #677), dealt by
+/// `by` (the record's attacker as a character): it breaks at 0 hitpoints, hit as `push` says, and
+/// keeps `by` as its killer (`Breakable::killer`).
 #[allow(clippy::too_many_arguments)]
 fn damage(s: &mut Scenery, game: &Game, i: usize, amount: f32, damage_type: i64, push: Push, by: Option<Who>, now: f32) {
     let Some(b) = s.list.get_mut(i) else { return };
     if !matches!(b.state, State::Intact) {
         return;
     }
-    let factor = game.object_types.get(&b.kind).map_or(1.0, |t| t.factor(damage_type));
+    let factor = super::vehicle_wreck::damage_factor(game, b.kind, damage_type);
     let value = amount * factor;
     if value <= 0.0 {
         return;
