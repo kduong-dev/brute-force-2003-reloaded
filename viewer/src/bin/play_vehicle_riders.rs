@@ -87,6 +87,12 @@
 //!    there for a while, then up (play_vehicle_seated.rs `throw`). The controlled character thrown out of a passenger's seat ends the ride
 //!    (play_vehicles.rs `End::Body`). Nobody boards an overturned hummer (`board`). So a righting (offered from 45 degrees) turns riders
 //!    only from a tilt short of 80.
+//!  - **Over the edge** (#662 on #674, a map made with CREATE LEVEL, the demo's own as the edge is): a hummer gone over the edge
+//!    (play_editor_edge.rs `gone_over`) takes its riders down with it. Each dies in its seat DEATH_DEPTH under the floor, as anyone gone
+//!    over the edge (`seat`, `fell_to_death`), and one that gets out there for any reason, dead or alive (the player's death at the
+//!    wheel ends the ride for everyone), comes out beside its seat in the air (`in_the_air`), not where the driver's body stands: no door
+//!    spot has ground, and the driver's body goes down with the hummer too (play_vehicles.rs `ride_along`). A dead one's body goes on at
+//!    the hummer's speed at its seat; a living one falls from there and dies as anyone does.
 //!
 //! **Where it runs.** The boarding and the getting out are called from play_vehicles.rs `control` (the start and the end of a ride, in
 //! the ride's schedule `VehicleUpdate`), so the wreck's systems after it find the riders out; the seats are kept by `seat`, after the
@@ -420,13 +426,16 @@ pub(super) fn place_root(m: &Player, transforms: &mut Query<&mut Transform>) {
 /// Sets rider `m` down out of hummer `v` (`all_out`, `seat`): at the spot `Vehicle::exit_wrecked` gives for a destroyed hummer, else the
 /// one `Vehicle::exit_among` gives (the driver's side first, then since #635 the spots round the hummer, a flooded hummer's last pass among
 /// them; measured level with the world for a tilted hummer), passing over the spots `others`
-/// take up; where none has ground, at `beside` (where the driver's body stands, beside the hummer). Facing out, its parts' bodies in a
+/// take up; where none has ground, at `beside` (where the driver's body stands, beside the hummer), or with the hummer gone over the
+/// edge of a map that ends at its ground (#662 on #674) beside its `seat` in the air (`in_the_air`), to fall from there and die
+/// DEATH_DEPTH under the floor as anyone gone over the edge (play_editor_edge.rs `fell_to_death`). Facing out, its parts' bodies in a
 /// liquid forgotten (play_liquids.rs `put_down`), its root placed there (`place_root`) and its body drawn again, both at once: the root is
 /// where the frame's step left it, in the seat, and nothing else places a dead body's (the first build drew a body a frame late, by the
 /// controlled character's clock, which stands while it is dead: the riders put out at its death stayed hidden for the death camera's
 /// 4 s). One out of the world or vaporised stays undrawn. Where it came out, for the log. The caller then stands a body drawn seated up
 /// there (#668, play_vehicle_seated.rs `stand_up`: its seat forgotten, its idle drawn) or throws it (`throw`).
-fn get_out(v: &Vehicle, m: &mut Player, others: &[Vec3], wrecked: bool, beside: Vec3, bodies: &mut Query<&mut Visibility>,
+#[allow(clippy::too_many_arguments)]
+fn get_out(v: &Vehicle, seat: Seat, m: &mut Player, others: &[Vec3], wrecked: bool, beside: Vec3, bodies: &mut Query<&mut Visibility>,
            transforms: &mut Query<&mut Transform>) -> String {
     let exit = if wrecked { v.exit_wrecked(others) } else { v.exit_among(others) };
     let at = match exit {
@@ -438,8 +447,16 @@ fn get_out(v: &Vehicle, m: &mut Player, others: &[Vec3], wrecked: bool, beside: 
         }
         None => {
             let yaw = m.yaw;
-            super::testtools::teleport(m, beside, yaw);
-            format!("where the driver's body stands, {beside:.2} (no door spot has ground)")
+            match in_the_air(v, seat) {
+                Some(feet) => {
+                    super::testtools::teleport(m, feet, yaw);
+                    format!("beside its seat in the air, {feet:.2}: the hummer has gone over the edge (#662 on #674)")
+                }
+                None => {
+                    super::testtools::teleport(m, beside, yaw);
+                    format!("where the driver's body stands, {beside:.2} (no door spot has ground)")
+                }
+            }
         }
     };
     liquids::put_down(m);
@@ -448,6 +465,18 @@ fn get_out(v: &Vehicle, m: &mut Player, others: &[Vec3], wrecked: bool, beside: 
         *vis = Visibility::Inherited;
     }
     at
+}
+
+/// Where a rider in `seat` of hummer `v` gets out with no door spot with ground, the hummer gone over the edge of a map that ends at its
+/// ground (#662 on #674, play_editor_edge.rs `gone_over`): its seat's feet taken out beyond the hull's side on the seat's side, as far
+/// as the nearest door spot is (play_vehicles.rs `OUT`), in the air, past the edge (`down_with`). None anywhere else, where it comes out
+/// where the driver's body stands (`get_out`).
+fn in_the_air(v: &Vehicle, seat: Seat) -> Option<Vec3> {
+    let place = v.place();
+    let l = super::vehicle_ai::seat_local(seat, v.hull.lo, v.hull.hi, v.door_z).feet;
+    let side = if l.x < (v.hull.lo.x + v.hull.hi.x) * 0.5 { v.hull.lo.x - super::vehicles::OUT } else { v.hull.hi.x + super::vehicles::OUT };
+    let spot = place.transform_point3(Vec3::new(side, l.y, l.z));
+    world::arena().and_then(|a| super::editor_edge::down_with(&a, place, spot))
 }
 
 /// The ride in hummer `v` ends (play_vehicles.rs `control`, after the player has been set down: `why`): every rider still in its seat gets
@@ -467,7 +496,7 @@ pub(super) fn all_out(v: &Vehicle, why: End, beside: Vec3, parked: Option<Vec3>,
     for (who, seat) in list {
         let near = others(player, squad, who, parked.map(taken));
         let Some((m, _)) = unit_mut(player, squad, who) else { continue };
-        let at = get_out(v, m, &near, why == End::Wrecked, beside, bodies, transforms);
+        let at = get_out(v, seat, m, &near, why == End::Wrecked, beside, bodies, transforms);
         super::vehicle_seated::stand_up(m, transforms);
         if log {
             println!("t {now:.2}: {} gets out of {}'s {} seat with the player ({why:?}) {at}; health {:.1} of {:.1}", unit_name(m),
@@ -497,10 +526,13 @@ pub fn plugin(app: &mut App) {
 /// that sets its posed body in the seat, turned with the hummer, and shown; else at `body_feet` (the pelvis at the seat's hips, facing
 /// the front: `place_root`), hidden. A Move To to the AI driver is logged, once (#665). BF_VEHICLE_LOG logs each one who gets out and why
 /// (with a thrown one's push), and each hand-over from one seat to another (`in_seat`: the controlled character's seat last frame).
+/// In a hummer gone over the edge of a map that ends at its ground (#662 on #674, play_editor_edge.rs `gone_over`) a rider dies in its
+/// seat DEATH_DEPTH under the floor, as anyone gone over the edge (`fell_to_death`: play.rs's ground loop, which does it for the rest,
+/// leaves the riders out), and gets out dead beside its seat in the air (`get_out`), its body going on at the hummer's speed there.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn seat(ctl: Res<VehicleControl>, driving: Res<super::driving::Driving>, mut player: ResMut<Player>, mut squad: ResMut<Squad>,
                    mut bodies: Query<&mut Visibility>, mut transforms: Query<&mut Transform>, mut told: Local<Option<Vec3>>,
-                   mut in_seat: Local<Option<(Who, Seat)>>) {
+                   mut in_seat: Local<Option<(Who, Seat)>>, game: Res<GameData>) {
     let log = std::env::var("BF_VEHICLE_LOG").is_ok();
     // (#678: the mates on their way to the hummer, and those at a door getting in, before the seats are kept, so one in this frame is kept
     // with the others: play_vehicle_boarding.rs; nothing while no ride runs and no one is on its way)
@@ -560,6 +592,8 @@ pub(super) fn seat(ctl: Res<VehicleControl>, driving: Res<super::driving::Drivin
     // (#668: rolled past `THROWN_TILT`, the hummer throws its riders out, at its own speed at each one's seat: play_vehicle_seated.rs)
     let overturned = super::vehicle_seated::overturned(place);
     let car = driving.cars().iter().find(|c| c.object == v.object as u32);
+    // (#662 on #674: the hummer gone over the edge of a map that ends at its ground, its riders die in it DEATH_DEPTH under the floor)
+    let over = world::arena().filter(|a| super::editor_edge::gone_over(a, place));
     for (who, seat) in list {
         let controlled = player.who() == who;
         let Some((m, _)) = unit_mut(&mut player, &mut squad, who) else {
@@ -569,6 +603,7 @@ pub(super) fn seat(ctl: Res<VehicleControl>, driving: Res<super::driving::Drivin
             }
             continue;
         };
+        let fell = over.as_ref().is_some_and(|a| !m.dead && !m.absent && super::editor_edge::fell_to_death(a, m, &game.0));
         let why = if m.dead { Some("dead") }
             else if m.absent { Some("taken out of the world") }
             else if m.held || !m.script_walk.is_empty() { Some("a script takes hold of it") }
@@ -583,7 +618,12 @@ pub(super) fn seat(ctl: Res<VehicleControl>, driving: Res<super::driving::Drivin
             let Some((m, _)) = unit_mut(&mut player, &mut squad, who) else { continue };
             // (where its body is in the seat as the hummer is now, for the throw's speed)
             let from = super::vehicle_ai::seat_points(seat, place, v.hull.lo, v.hull.hi, v.door_z).hips;
-            let at = get_out(&v, m, &near, false, beside, &mut bodies, &mut transforms);
+            let at = get_out(&v, seat, m, &near, false, beside, &mut bodies, &mut transforms);
+            // (dead in the fall past the edge: its ragdoll, built next frame, goes on at the hummer's speed at its seat, play.rs
+            // `death_velocity`, not from a standstill beside the falling hummer)
+            if fell {
+                m.last_velocity = car.map_or(Vec3::ZERO, |c| c.velocity_at(from));
+            }
             if overturned && !m.dead && !m.absent {
                 let out = m.position - place.w_axis.truncate();
                 super::vehicle_seated::throw(m, car.map_or(Vec3::ZERO, |c| c.velocity_at(from)), out, &mut transforms);

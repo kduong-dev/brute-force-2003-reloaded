@@ -1455,6 +1455,9 @@ fn main() {
         // (a damaged hummer's smoke, sparks, fire and misfires, #663: in the ride's schedule too, after the wreck and the view; last, so
         // the others' systems are added as they were)
         .add_plugins(vehicle_damage::plugin)
+        // (the hummers the map editor puts down, #662: a schedule of its own just before the ride's, so the others' schedules and systems
+        // keep their order; last)
+        .add_plugins(placed_vehicles::plugin)
         .init_resource::<UsePanel>()
         .init_resource::<AiHits>()
         .init_resource::<GameRandom>()
@@ -1802,6 +1805,8 @@ mod vehicle_gunners;
 mod vehicle_boarding;
 #[path = "play_vehicle_damage.rs"]
 mod vehicle_damage;
+#[path = "play_placed_vehicles.rs"]
+mod placed_vehicles;
 use bf_viewer::arena as world;
 
 /// The map's level (drawn at startup), if playing on one.
