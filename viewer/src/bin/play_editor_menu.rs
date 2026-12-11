@@ -21,14 +21,15 @@
 //!    rename's keyboard, `Page::Name`), the texture's picture and words under them. A on another row builds it:
 //!    the test floor bare (play.rs `bare_floor`, the product owner's call: no weapon rack, pickups,
 //!    pillars or music), with a flat ground of that size laid whole with that texture in its middle
-//!    (`Start::Create`, put in as a map file's ground is: `Ground::load`). The floor's plane stays round
-//!    it, to stand on past its edge; the squad starts where the test map's does, at the map's middle,
-//!    on the ground. A save of it keeps the floor bare (play_editor_maps.rs, the file's `bare`). A name
+//!    (`Start::Create`, put in as a map file's ground is: `Ground::load`). The map ends at the ground's
+//!    edge, a drop with nothing round it (#674, play_editor_edge.rs); the squad starts where the test
+//!    map's does, at the map's middle, on the ground. A save of it keeps the floor bare (play_editor_maps.rs, the file's `bare`). A name
 //!    given is the map's own from its first frame (`MapFiles::name_new_map`): Ctrl+S saves under it.
 //!  - **Name** (`Page::Name`, #690): the rename's screen and keys for the new map's name (empty: none, and
 //!    the first save names it `<level> <n>` as before). DONE takes it back to CREATE LEVEL; a name a saved
 //!    map has, or whose file holds another map or another file, is refused there as the rename refuses
-//!    one (`clash`), so the first Ctrl+S asks nothing.
+//!    one (`clash`), and checked again as A builds the map (`name_free`: a taken one opens the keyboard
+//!    on it, refused), so the first Ctrl+S asks nothing.
 //!  - **LOAD LEVEL** (`Page::Load`): the saved maps of the maps folder (#188, play_editor_maps.rs `folder`,
 //!    `list`), by name, in SELECT CAMPAIGN's listbox (six rows, scrolling, its arrows dim with nothing
 //!    more that way); the map picked's level and file under it. A loads it (its level behind LOADING, then
@@ -1305,7 +1306,8 @@ fn step_list(commands: &mut Commands, sfx: &Sfx, list: &mut List, n: usize, show
 /// sound; the Name row has none to step, the error sound), LB and RB the ground a level's textures at a
 /// time, A on the Name row opens its keyboard (`start_name`, #690), A on another builds the map on the
 /// bare test floor (play.rs `bare_floor`; the error sound while the list of textures is still coming),
-/// named if a name was given, B back to the menu. The ground chosen is held within the list once it's
+/// named if a name was given (checked again, `name_free`: one taken since opens its keyboard, refused),
+/// B back to the menu. The ground chosen is held within the list once it's
 /// in, not before (#309's review: a key pressed while it was listing had put it back on the checker).
 fn create_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, next: &mut NextState<super::super::AppState>, p: &EditorParams) {
     let grounds: &Grounds = &p.grounds;
@@ -1355,6 +1357,15 @@ fn create_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &S
             None => format!("a {size:.0} m ground"),
         };
         let name = Some(c.name.clone()).filter(|n| !n.is_empty());
+        // (the name checked again: the maps folder may have changed since DONE took it, a saved map
+        // renamed to it on LOAD LEVEL say; refused, its keyboard opens on it, saying why in red)
+        if let Some(Err(why)) = name.as_deref().map(name_free) {
+            println!("editor menu: CREATE LEVEL: the name \"{}\" refused: {why}", c.name);
+            start_name(menu, p.cm.as_deref());
+            menu.editor.rename.refusal = Some(why);
+            play(commands, sfx, SND_ERROR);
+            return;
+        }
         let named = name.as_ref().map_or(String::new(), |n| format!(", named \"{n}\""));
         println!("editor menu: CREATE LEVEL: the test map with {words} ({spacing} m apart){named}");
         play(commands, sfx, SND_SELECT);
@@ -1556,12 +1567,8 @@ fn rename_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &S
 /// maps folder (a test run without BF_MAPS_DIR) there's nothing to meet: taken, as the save will say.
 fn finish_name(commands: &mut Commands, menu: &mut Menu, sfx: &Sfx) {
     let r = &mut menu.editor.rename;
-    let dir = editor_maps::folder();
     let name = editor_maps::clean_name(&r.name);
-    let free = match dir.as_deref() {
-        Some(dir) if !name.is_empty() => clash(dir, &editor_maps::list(Some(dir)), &name, None).map(|_| ()),
-        _ => Ok(()),
-    };
+    let free = if name.is_empty() { Ok(()) } else { name_free(&name) };
     match free {
         Ok(()) => {
             match name.as_str() {
@@ -1578,6 +1585,16 @@ fn finish_name(commands: &mut Commands, menu: &mut Menu, sfx: &Sfx) {
             r.refusal = Some(why);
             play(commands, sfx, SND_ERROR);
         }
+    }
+}
+
+/// Whether the new map can take `name` (#690, not empty) without its first save asking: `clash` on the
+/// maps folder as it is now (`editor_maps::folder`, listed anew). With no maps folder, nothing to meet.
+/// Asked at DONE (`finish_name`) and again as A builds the map (`create_input`).
+fn name_free(name: &str) -> Result<(), String> {
+    match editor_maps::folder() {
+        Some(dir) => clash(&dir, &editor_maps::list(Some(&dir)), name, None).map(|_| ()),
+        None => Ok(()),
     }
 }
 

@@ -49,9 +49,10 @@ on their own map:
   ("Saving and loading a map") without a question. A name a save would ask about (another saved
   map's in any case, or one whose file holds another map or a file that isn't a map file: #188's
   Save as rule) is refused on the menu, in red over the keyboard, as the rename refuses one (the
-  simpler of the ticket's two ways: nothing waits for the first save), so the first Ctrl+S has no
-  question to ask; a file put there between the menu and that save is still asked about, as any
-  is. With no name the map is nameless until its first save, `test map <n>`, as before. The name
+  simpler of the ticket's two ways: nothing waits for the first save), and checked again as A makes
+  the map (one taken since, a saved map renamed to it say, opens the keyboard on it, refused), so
+  the first Ctrl+S has no question to ask; a file put there after the map is made is still asked
+  about, as any is. With no name the map is nameless until its first save, `test map <n>`, as before. The name
   is the one map's: back from the editor, CREATE LEVEL's Name row is empty again.
 * **LOAD LEVEL**: a saved map of the maps folder, on its level, loaded on the session's first map
   as `BF_TEST_MAP_FILE` loads one (`MapFiles::load_on_first_map`; "Saving and loading a map"). The

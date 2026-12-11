@@ -2413,13 +2413,14 @@ mod tests {
     }
 
     /// The map editor's menu (#309): its screens a step forward from it and back to it, the rename a step
-    /// back to LOAD LEVEL, the menu a step back to the main menu; and back from a session (the front end
-    /// opened afresh on the menu) B is a step back.
+    /// back to LOAD LEVEL, CREATE LEVEL's name (#690) a step forward from it and back to it, the menu a step
+    /// back to the main menu; and back from a session (the front end opened afresh on the menu) B is a step
+    /// back.
     #[test]
     fn the_editor_menu_steps_back_up_its_tree() {
         use editor_menu::Page;
         walk(None, &[(Screen::Title, false), (Screen::Main, false), (Screen::Editor(Page::Menu), false), (Screen::Editor(Page::Create), false),
-                     (Screen::Editor(Page::Menu), true), (Screen::Editor(Page::Load), false), (Screen::Editor(Page::Rename), false),
+                     (Screen::Editor(Page::Name), false), (Screen::Editor(Page::Create), true), (Screen::Editor(Page::Menu), true), (Screen::Editor(Page::Load), false), (Screen::Editor(Page::Rename), false),
                      (Screen::Editor(Page::Load), true), (Screen::Editor(Page::Menu), true), (Screen::Editor(Page::Import), false),
                      (Screen::Editor(Page::Menu), true), (Screen::Main, true)]);
         walk(None, &[(Screen::Editor(Page::Menu), false), (Screen::Main, true), (Screen::Editor(Page::Menu), false)]);

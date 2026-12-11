@@ -195,7 +195,10 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     rename refuses one: another saved map's ("Another saved map is called "Fort"", any case), or one
     whose file holds another map or isn't a map file ("notes.json is there, and isn't a map file").
     Refusing it on the menu is the simpler of the ticket's two ways (the other, a Y/N at the first
-    save, has a question wait in the session), and it leaves the first Ctrl+S nothing to ask. A run
+    save, has a question wait in the session), and it leaves the first Ctrl+S nothing to ask. The
+    name is checked again as A makes the map, so one taken since DONE (CREATE LEVEL "Fort2", B, LOAD
+    LEVEL renames Fort to Fort2, back to CREATE LEVEL, A) is refused too: the keyboard opens on it with
+    the refusal in red and the error sound, and no map is made. A run
     with no maps folder takes any name (its save will say there's no folder). Emptied, the map has
     no name, as before #690. Back from the editor, the Name row is empty again: the name was that
     map's. A on the other rows makes an empty map (the product owner's call in #309's review): the flat test
@@ -204,8 +207,9 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     flat ground of that size in its middle, its points 0.5 m apart (1 m at 192 m: the ground's 256
     cells a side), laid whole with the texture (nothing with the checker), as the ground tool's New
     ground and a paint over all of it would make it; the status bar says "A new map: a 128 m ground
-    of sdm_e10 ground". The floor's 200 m checker plane is kept around the ground, so there's ground
-    to stand on past its edges, and the start is the test map's: the map's middle, on the ground
+    of sdm_e10 ground". The map ends at the ground's edge, a drop with nothing round it (#674,
+    [editor.md](editor.md) "The edge of a created map"; #309 had kept the floor's 200 m checker plane
+    round it), and the start is the test map's: the map's middle, on the ground
     (Shift+F5 plays from there; the editor has no start point of its own to move). The music menu
     can still pick music for it. It's a map like the test map's otherwise: Ctrl+S saves it as
     `test map <n>`, the file saying `"bare": true` ([editor.md](editor.md), "The file"), so LOAD
@@ -805,7 +809,11 @@ BF_MENU_PRESS="a@0.5;down@1.0;down@1.5;a@2.5;a@3.5;down@4.5;down@5.0;a@5.5;type=
   DONE selected; "fort" refused in red ("Another saved map is called "Fort"", the error sound), the
   name left to edit; "Castle" taken back to CREATE LEVEL on the Name row ("Castle" in its value).
   `b` on the keyboard with "abc" typed went back with "(optional)" still there; the d-pad (`up`
-  twice from DONE) and A typed "QQ" from the keyboard's keys.
+  twice from DONE) and A typed "QQ" from the keyboard's keys. The name checked again as A makes the
+  map (`BF_MENU_PRESS="a@0.5;down@1.0;down@1.5;a@2.5;a@3.5;down@4.5;down@5.0;a@5.5;type=Fort2@6.5;
+  done@7.5;b@8.5;down@9.5;a@10.5;y@11.5;type=2@12.5;done@13.5;b@14.5;up@15.5;a@16.5;a@17.5"`, a folder
+  of Fort.json): "Fort2" taken, Fort renamed "Fort2" on LOAD LEVEL, then A on CREATE LEVEL opened the
+  keyboard on "Fort2" with "Another saved map is called "Fort2"" in red, and no map was made.
 * **The map**: "A new map, "Castle": a 64 m ground of sdm_e40 ground" on the status bar, the level
   tool's "now: flat (the map "Castle")" and "Save as "Castle" (Ctrl+S)"; Ctrl+S logged `map file:
   saved "Castle" ...` and wrote `Castle.json` (its `name` "Castle", `bare` true) with no question.
