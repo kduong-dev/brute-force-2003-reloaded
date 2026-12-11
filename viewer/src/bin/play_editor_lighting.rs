@@ -13,10 +13,11 @@
 //!    `LevelLight::lit_color`) and the way toward it; the ambient a colour and a brightness (the
 //!    object ambient, `Level::ambient`: the static meshes' c14, 0xda19b).
 //!  - **The page** (`Panel::Lighting`, play_testtools.rs): a page of the sky tool's (Y), opened by its
-//!    button (`OPEN_BUTTON`, play_testworld.rs `publish`); Y goes back to the sky menu and Esc closes
-//!    it, and the toolbar keeps the sky tool's entry lit (it has no room for a twelfth tool at 640 px:
-//!    play_editor_screen.rs `shown_as`). Edit mode's, as the tools' pages are; the hooks set the
-//!    lighting in play too. Its rows: this map's own (`own_of`: the level's pair and ambient as it
+//!    second button (`OPEN_BUTTON`, after #699's Fog...: play_testworld.rs `publish`); Y goes back to the
+//!    sky menu's list of skies and Esc closes it (the fog view, play_editor_fog.rs, goes off once the
+//!    page is open), and the toolbar keeps the sky tool's entry lit (it has no room for a twelfth tool
+//!    at 640 px: play_editor_screen.rs `shown_as`). Edit mode's, as the tools' pages are; the hooks set
+//!    the lighting in play too. Its rows: this map's own (`own_of`: the level's pair and ambient as it
 //!    loaded, the test map's key, fill and ambient, play.rs `test_floor`), Night (`night`), Day (the test
 //!    map's own, `day`) and every level of the level list (play_testworld.rs `level_list`): a level's row
 //!    copies its outdoor pair's two slots and its object ambient, read from its level file
@@ -24,9 +25,9 @@
 //!    step down and up, the sun turned (TURN_STEP) and raised or lowered (HEIGHT_STEP), its colour
 //!    (the next of `SUN_COLOURS`), and back to the sky menu. A row picked and then changed keeps its
 //!    row's name and is marked edited ("Now: Night, edited"): the note says what the values are. A
-//!    step goes to a multiple of itself (`step`, `turn`: from 141 deg, Sun turn + gives 180 and Sun turn
-//!    - then 150). A level's lighting is read once a session, one read at a time (a second click on the
-//!    level being read waits for that read); a value changed while a level is read is lost when the
+//!    step goes to a multiple of itself (`step`, `turn`: from 141 deg, a turn up gives 180 and a turn
+//!    down then 150). A level's lighting is read once a session, one read at a time (a second click on
+//!    the level being read waits for that read); a value changed while a level is read is lost when the
 //!    level's lighting comes in (a row picked meanwhile lets the read go).
 //!  - **What it lights** (`map_lighting`): bevy's directional lights, a colour and a way each (never
 //!    their illuminance: the Vengar view puts the level's out by it, play_vengar.rs `vision_lights`),
@@ -49,8 +50,10 @@
 //!  - **Saved** with the map (play_editor_maps.rs, a member of its own, `lighting`, where the map has a
 //!    lighting of its own: `FileLighting`, `lighting_json`, `read_lighting`); a file without one, an
 //!    older demo's, lights the map as its own, and a member this demo doesn't know (#705's) is kept and
-//!    written back whatever row is picked after (the map's own too: `MapLight::file`).
-//!    A new map (`Session::maps`) starts with its own lighting: an imported level's is the level's.
+//!    written back whatever row is picked after (the map's own too: `MapLight::file`). One the page
+//!    couldn't have set is left out and kept by the map file, as #699's fog is (play_editor_maps.rs
+//!    `Kept`). A new map (`Session::maps`) starts with its own lighting: an imported level's is the
+//!    level's.
 //!
 //! Test hooks: BF_EDITOR_LIGHTING=<s>,<word>[,<values>][;...] (`Op::read`): `open` (the page, in
 //! edit mode), `row,<n>` (the list's n-th row from 0, as a click), `own`, `night`, `day`,

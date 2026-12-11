@@ -10,9 +10,10 @@
   (`SkyLayer` entities) and the clear colour becomes its `<background-color>`; "none" puts the map's own clear colour back
   (the flat floor's is black). The camera's far plane goes out to 5000 m, a level's, so the flat
   floor's (Bevy's 1000 m) reaches the layers.
-  * **The map's lighting** (#704, play_editor_lighting.rs): in the map editor's screen the sky menu
-    has a button, `Map lighting: sun, fill, ambient`, that opens a page of its own (`MAP LIGHTING`):
-    the map's sun, fill and ambient, the map's own, Night, Day or a level's, saved with the map. A
+  * **The map's lighting** (#704, play_editor_lighting.rs): in the map editor's screen the sky menu's
+    second button, `Map lighting: sun, fill, ambient` (after the fog's `Fog...`, below), opens a page of
+    its own (`MAP LIGHTING`): the map's sun, fill and ambient, the map's own, Night, Day or a level's,
+    saved with the map. Its Back to the sky, or Y, comes back to the list of skies, not the fog view. A
     sky pick doesn't change the lighting, nor the lighting the sky: a night map wants a dark sky too
     (e01's, m14_a's). See [editor.md](../editor.md), "Map lighting".
 * **The fog** (#699, `play_editor_fog.rs`; [editor.md](../editor.md), "The fog"): in edit mode the sky

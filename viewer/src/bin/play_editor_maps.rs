@@ -1743,7 +1743,7 @@ fn maps(mut files: ResMut<MapFiles>, input: Input, mut making: Making, reading: 
             load_start(p, edit, &input, &mut making, &reading);
             p.stage = Stage::Things;
             if log {
-                println!("t {now:.2}: map file: \"{}\": its ground, camera, fog, sky, music and squad", p.file.name);
+                println!("t {now:.2}: map file: \"{}\": its ground, camera, fog, lighting, sky, music and squad", p.file.name);
             }
         }
         Stage::Things => {
