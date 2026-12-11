@@ -3280,7 +3280,8 @@ and the merge with #635; where the review round changed what one shows, it says 
   (his follow states logged from 5.07 to 11.07, his leader 9.6 to 18 m off). Frames 83 to 193: no rider drawn in or on the hummer. At 13.00 the
   player comes out on the driver's side (8 spots tried there), Hawk and Brutus on the passenger's; frame 194 (that frame) showed nobody,
   frame 195 the three beside the hummer (since the review round the riders are drawn in the end's frame, at the doors, and the player's
-  body the next: the passenger's-seat recipe below, rerun).
+  body the next: the passenger's-seat recipe below, rerun). Since #678 Flint runs to the hummer's door at 5.53 instead of following,
+  until the drive sends him back to his follow: [its section](#vehicles-the-mates-out-of-reach-come-to-the-hummer-678).
 * **Hand-overs in the ride** (`BF_TEST_VEHICLE_ENTER=1.5 BF_TEST_COMMAND="4.0:hawk;6.5:brutus;9.0:tex"
   BF_TEST_DRIVE="5.5,1,0;8.0,0,0;10.5,1,0;12.0,0,0" BF_TEST_VEHICLE_LEAVE=15.0`, 240 frames): the three mates board at 1.53; at 4.67 "the
   player takes hawk in the front passenger's seat, from the driver's seat: the ride goes on, tex at the wheel holding the hummer stopped",
@@ -4059,3 +4060,247 @@ frames in the two-sided drive-by and the all-round fight, and the log lines quot
 * **Found**: (1) Without a height, `BF_TEST_NPC` puts an enemy on sdm_e10's ship's top. (2) The head and chest at the bottom right of
   the cab player's view over the roof (`pg_front_j_sheet.png`, frames 118 to 158) are the bed rider on the passenger's side (Flint;
   Hawk on m08_a), not the player's own body (the tester's finding).
+
+### Vehicles: the mates out of reach come to the hummer (#678)
+
+#561 takes the mates near the hummer as the player gets in; until #678 those left out followed the player's body, which rides beside
+the hummer. Now they come to it: while a ride runs and a seat is free, a mate in FOLLOW or WINGMAN that isn't aboard runs to a free
+door of the hummer, on a route and round its hull for the last 12 m, and gets in there, into a free seat on that door's side, while the
+hummer is stopped or crawling; only where a seat's own door has no spot to stand at (the hummer parked against a wall) does a mate take
+it through the other door, across the bed. If it drives off first, they follow on foot as before; a mate on Stand Ground or Move To
+stays where its order puts it. **The demo's own, invented** (the product owner's request on the ticket, 2026-12-11; every value is a
+guess, labelled so in its comment). The rules and why each was chosen are on [squad/riding.md, "Coming to the hummer"](../squad/riding.md#coming-to-the-hummer-678);
+this section is where it runs, the hooks and what was checked.
+
+#### What the real game does
+
+Nothing like it: the game's AI never rides anything (Vehicles 9), so no function says how a mate would come to a vehicle, and no
+footage can show it. What the demo takes from the game is the run: MOVE_OUT's (FUN_00045fa0's dash, slowed near the route's end by
+FUN_0004d840) on the AI's routes (#335), to a temporary goal at the door's spot (FUN_00059d40, searched to by FUN_0005a440:
+`Dest::Beside`) linked to a valid world point in sight of it (FUN_0004c2e0) or else the nearest valid one (FUN_000ab260), the points
+under the hummer kept out of the search by the points' avoid bit (FUN_00059000 never expands a point with +0x28 bit 3, which
+FUN_00041870 sets for one step on the point of a friend in the way), and kept out the same way of the stuck handling's searches, its
+detour and re-route (FUN_00042280, FUN_00042490), which plan to the same spot again. The way round the hull near the door is the
+demo's own, a shortest path round the hull's box whose legs are tested by the routes' corridor test (FUN_000410a0, two rays either
+side through the world's ray, FUN_0004ce30's query) at a body's half-width, at the hips and again just over the highest ledge a body
+steps onto. Their rows in [code-map/ai.md](../code-map/ai.md) list the users; no other default.xbe function is relied on.
+
+#### Where it runs
+
+`play_vehicle_boarding.rs`, with no plugin and no system of its own (a system added to a schedule can reorder the others,
+[testtools/captures.md](../testtools/captures.md)); who is on the way where, and the hummer as `walk` needs it, is a static (`STATE`),
+as play_vehicle_riders.rs keeps `RIDERS`. It is called from:
+* play_vehicle_riders.rs `seat` (the ride's schedule `VehicleUpdate`, after the drive): `frame`, while a ride runs or anyone is on the
+  way, with the hummer's speed (play_driving.rs `Driving::speed_of`), whether it is being righted (`Driving::flipping`, #635) and the
+  driver's parked spot. It keeps the hummer for `walk` (its footprint, `Vehicle::ground_box`; its object; its speed), sends back those
+  who may no longer come (`back_to_follow`: the follow started again from its hold, and in FOLLOW or WINGMAN with no script's walk
+  the route dropped at the next AI update, as an order does), measures each one's door spot and seat where the hummer is now
+  (`keep`: its own door with a free seat on its side, its own seat first, else the other door with one; only where neither has, a seat
+  whose own door has no spot, taken through the door that has one, `across`), puts in those at their door (`get_in`, `add_rider`; not
+  while the hummer is being righted), then sends off the mates that may come, nearest the hull first, each to a door with a spot and a
+  free seat on its side, the nearer of two (`pick`, `seat_on`), or where no door has both, to the one with a spot for a seat across the
+  bed (`across`). A frame with nobody on the way and nobody who may set off returns before any spot is measured. One that gets in is in
+  its seat in that frame, before `seat` places the riders.
+* play_orders.rs `think` (play.rs `update_player`, `Update`): `walk` for a mate on its way, in FOLLOW and WINGMAN, in place of the
+  follow and after the heal, the special use, the Toggle Ability and the turret's fight, as the follow comes after them. Its first
+  frame lets the follow go (`follow::let_go`). Within `ROUND_WITHIN` of the spot and `HEIGHT` of its height, round the hull
+  (`round_way`: Dijkstra over the mate, the spot and four points `ROUND_OFF` beyond the corners of the box, legs that keep `KEEP_OFF`
+  off it, `crosses`, and that a body can run in the world, `leg_open` through `clear_past`, play.rs `ray_hit_past` with the hummer's
+  own collision passed, at the hips and `LEG_LOW` over the feet); else a route (`plan_route`: `routes::plan` with `Dest::Beside` to a
+  point `Graph::visible_near_where` or `Graph::nearest_valid_where` find that isn't under the hummer, `under`, those points marked
+  `nav::AVOID` for the search, `mark_under`, and cleared after, `unmark`; planned again when the spot has moved `REPLAN`), walked by
+  the routes' step (`routes::step`, the last entry at `AT_DOOR`);
+  else straight at the spot. It runs by `dash_to`, MOVE_OUT's run, with the end's pace by the way left (`routes::pace_near` on the
+  route, `routes::pace_left`, new, by the way's length round the hull, `routes::pace_to` straight) and none while the hummer moves
+  (`MOVING`). Its progress is measured by the way it goes (`progress`, each way's own mark).
+* play.rs `update_player` (`Update`): the routes' AI update (`routes::ai_update`) runs inside `kept_off_hull`, which for a mate on its
+  way marks the world points under the hummer `nav::AVOID` round it (`mark_under`, `unmark`), so the stuck handling's detour and
+  re-route (play_routes.rs `detour` and `reroute`), which plan to the door's spot again, don't go under the hull either; anyone
+  else's update runs as it was.
+* play_vehicles.rs: `Vehicle::door_spot`, the first of the exit's own spots on a side (`Footprint::spots`, the `SPOTS` a body getting
+  out is set down on, nearest the door first) with dry ground that nobody takes up; `Vehicle::ground_box` and `Ground`, the hull's
+  footprint across the ground (its middle, the way its driver's door faces, its front, its half-size) that the way round is measured in.
+* bf/nav.rs: `Graph::visible_near_where` and `Graph::nearest_valid_where`, FUN_0004c2e0's and FUN_000ab260's picks among the points a
+  filter takes (`visible_near` and `nearest_valid` are them with none).
+* play_vehicle_riders.rs: `board`'s getting in is `get_in`, shared with the boarding module; `BOARD_RANGE`, `free`, `mate`,
+  `out_of_reach`, `add_rider`, `free_seats` and `Seat` are the boarding module's too; `forget` (the map's end) clears its state.
+
+#### Test hooks
+
+None of its own: `BF_TEST_WARP` puts a mate far off (with its height, `1.0,flint,50,-27.8,,20` on sdm_e10: without one the floor
+search can find a roof, and the first staging put Flint on the garage's, 28 m up), `BF_TEST_ORDER` sets its mode (`guard` keeps it,
+`follow` lets it come), `BF_TEST_VEHICLE_ENTER` starts the ride, `BF_TEST_DRIVE` drives off, `BF_TEST_VEHICLE_ROLL` and
+`BF_TEST_VEHICLE_RIGHT` stage a righting, `BF_TEST_VEHICLE_LEAVE` ends the ride. `BF_VEHICLE_LOG` lines
+([testtools/test-hooks.md](../testtools/test-hooks.md)), each as it happens, a reason for not coming once as it changes:
+* "t S: flint runs to fv_hummer_0's passenger's door (its right) for the back right seat, 31.8 m off (27.5 m from the hull), the hummer
+  at 0.00 m/s; 1 seat free, mode FOLLOW (#678)", or for a seat taken through the other door "... runs to fv_hummer_0's driver's door
+  (its left) for the back right seat, across the bed (the passenger's door has no spot to stand at), 29.5 m off ...";
+* "t S: flint's route to the hummer's passenger's door's spot (17.8, -22.4): 13 entries, 55.1 m to run (#678)", or "... none found: it
+  runs straight at it";
+* "t S: flint runs round fv_hummer_0's hull to its passenger's door's spot (17.8, -22.4), by its front right corner: 11.8 m to run,
+  11.6 m across (#678)", again as the corners it goes by change ("... by its back left, then back right corners", "... straight
+  there"), and "t S: <who> has no open way round the hull to the hummer's <side> door's spot, D m off: on a route (#678)";
+* "t S: flint (a mate) boards fv_hummer_0 at its passenger's door into the back right seat, 0.96 m from the door's spot, after running
+  51.9 m in 11.7 s (it set off 31.8 m from the spot): at [..], drawn sat from its next step (#668); health 90.0 of 90.0, mode FOLLOW
+  (#678)": the metres run are its run's own, step by step; "... at its driver's door into the back right seat across the bed, ..." for
+  a seat taken through the other door;
+* "t S: <who> turns to <hummer>'s driver's door (its left) for the back left seat: the passenger's door has no spot left to stand at
+  (#678)", or "...: the passenger's door has no free seat left on its side", or, for one that took a seat across the bed, "...: the
+  back left seat's own door has a spot to stand at again"; ", across the bed" follows the seat where it is taken through the other
+  door;
+* "t S: flint stops coming to fv_hummer_0: the hummer drives off at 3.00 m/s (they give up over 3 m/s); back to its follow, 23.1 m from
+  the passenger's door's spot (#678)", or "the ride is over", "the hummer can no longer be driven", "the hummer lies on its side or its
+  roof (#668)"; for one mate "... stops coming to <hummer>: <why><then> (#678)", where why is "the player takes it over", "ordered to
+  MOVE_OUT (only FOLLOW and WINGMAN come)", "dead", "taken out of the world", "a script takes hold of it", "held by a test hook",
+  "frozen", "thrown out of a hummer", "no seat left" or "neither door has a spot to stand at" (these two with "it may set off again
+  in 10 s"), and then what it does: "; back to its follow", "; on to its Move To point", "; it stands its ground", "; the player has
+  it now", "; the script has it now", "; the hook holds it", or nothing for a dead one;
+* "t S: <who> gives up its way to the hummer's <side> door: 5 s without coming 0.25 m nearer (on a route, D m to run), D m off; back
+  to its follow, and it may set off again in 10 s (#678)" ("round the hull", "straight at it" for the other ways);
+* "t S: flint doesn't come to fv_hummer_0: <why> (#678)": "in GUARD (only FOLLOW and WINGMAN come)", "the hummer moves at 3.00 m/s
+  (they set off under 1.8 m/s)", "the hummer is being righted (#635): it waits until the hummer is on its wheels", "dead", "not in the
+  world", "held, frozen, in the air, using something or thrown out of a hummer", "it waits before it tries again (it may set off at
+  S s)", "no seat left", "the free seats are taken by those on their way" or "neither door has a spot to stand at; it may try again in
+  10 s".
+
+`BF_ROUTE_LOG` gives the route's search and walk ("<who>: route (to the hummer's door (#678)) from ..."), `BF_FOLLOW_LOG` the follow let
+go ("no longer follows") and taken up again, `BF_ORDER_LOG` the orders.
+
+#### Verified
+
+Vehicles 9's base: `BF_MUTE=1 BF_BACKGROUND=1`, `BF_CAPTURE` at 15 fps (frame N at about (N + 1) / 15 s), sdm_e10 with `--test`,
+`BF_START=10`, `BF_TEST_MOVE_OBJECT=fv_hummer_0,0,20.2,-23,99.6` (its front toward +z, the driver's side toward +x: the chase camera
+looks north, the driver's side on the left of the picture), `BF_TEST_VEHICLE_ENTER=1.5` (Hawk boards the cab's passenger's seat and
+Brutus the back left; the mate warped away at 1.0 is left out, and the seat left is the back right, on the passenger's side) and
+`BF_VEHICLE_LOG=1`. The frames were looked at; the sheets are in the developer's scratchpad (`t678dev/`), not the repo. The walls on
+the third round's final build, the rest on the second's and again on the third's where it says so (the review's and the tester's
+findings, below):
+* **The walls** (the tester's, the third round: the hummer 1.4 m nearer the low concrete wall east of it,
+  `BF_TEST_MOVE_OBJECT=fv_hummer_0,0,21.6,-23,<yaw>`, 240 frames). Turned round (yaw 279.6), its passenger's side is against the wall,
+  its passenger's door has no spot, and the seat left, the back right, is on that side: Flint from (22, 7)
+  (`BF_TEST_WARP="1.0,flint,22,7,,20"`), who in the second round's build logged "doesn't come ...: no door with a free seat on its
+  side has a spot to stand at" every 10 s and never got in, runs to the driver's door for the back right seat, across the bed (29.5 m
+  off, a route of 6 entries), round the hull straight there from 5.87, and is in at 7.87, 6.3 s after setting off, 0.94 m from the
+  spot. Frames 108 to 118: he comes down the hummer's left side, is hidden as he gets in at 117 and sits in the back right seat from
+  118. The other way round (yaw 99.6, its driver's side against the wall; Flint at (32, -2), Brutus at (33, -3), two seats free):
+  Brutus to the passenger's door for the back right, by its front right corner from 3.80, in at 5.93 after 4.4 s; Flint, whose seat
+  is the back left on the walled side, to the passenger's door too, across the bed (the driver's door has no spot), by the same
+  corner from 4.00, in at 6.67 after 5.1 s. Frames 50 to 102: they come round the front right corner; Brutus is hidden at 88 and sat
+  in the back right from 90; Flint waits by the right side, is hidden at 99 and sat in the back left from 102. Each is in within the
+  8 s the lead asked for. The wall shut no leg of the way round in these runs (each mate went round the open side), so a leg the
+  world shuts is still checked only in the unit tests.
+* **Again on the third round's build** (its legs cast at two heights, its detour and re-route kept off the hull): the front approach
+  (Flint in at 6.00), both front doors (Brutus 5.87, Flint 6.27), the garage (Brutus 13.40), two mates (Flint 7.87, Hawk 13.60), the
+  crawl at 1.73 m/s (6.07), the righting (Brutus 8.20, Flint 10.47, Hawk 11.47) and #561's one out of range (12.73): the second
+  round's times. The ride ended with Flint on his way from the garage (`BF_TEST_VEHICLE_LEAVE=6.0`, 240 frames): "t 6.00: flint stops
+  coming to fv_hummer_0: the ride is over; back to its follow, 21.0 m from the passenger's door's spot" (the second round's build
+  said "the hummer").
+* **The front approach** (the tester's failure, `BF_TEST_WARP="1.0,<who>,32,-2,,20"`, 300 frames: in the first build all three, bound
+  for the nearer driver's door, lost their straight run 11.3 to 11.5 m off where its corridor met the hull's front left corner, went
+  round the front, down the passenger's side and round the tail by a point under the hull, pressed against the tailgate and gave up;
+  Flint was in after 24.6 s, Hawk and Brutus not in 22 s). The one seat free is the back right, on the passenger's side, so each now
+  runs to the passenger's door (24.7 to 24.8 m off, a route of 5 entries, 26 m), round the hull by its front right corner from 3.93 to
+  4.00 (12 m to run), straight to the spot from 5.20 to 5.27, and in at 6.00, 6.27 and 6.07: 4.5, 4.7 and 4.5 s after setting off.
+  Flint's frames 66 to 92: he comes in from ahead of the hummer, runs down its right side from 78, is hidden as he gets in at 89 and
+  is sat in the back right from 92. The driver's door from the front is the next recipe.
+* **Both front doors** (`BF_TEST_WARP="1.0,flint,32,-2,,20;1.0,brutus,33,-3,,20"`, 300 frames, two seats free): Brutus to the driver's
+  door for the back left seat, the tester's way, by its front left corner (11.8 m to run at 3.80), in at 5.87 after 4.3 s; Flint to the
+  passenger's door for the back right by its front right corner, in at 6.27 after 4.7 s. Frames 56 to 95: they come from ahead of the
+  hummer, Brutus down its left side between it and the low wall, Flint down its right; Brutus sat in the back left from 88, Flint in
+  the back right from 94. No lap round the hull.
+* **From the garage** (`BF_TEST_WARP="1.0,brutus,50,-27.8,,20"`, 450 frames; the tester's Brutus took 33 s): a route of 13 entries,
+  55.0 m, round the hull from 11.20 by its front right corner, in at 13.40 after 11.9 s. Flint the same way: in at 13.27 after 11.7 s.
+* **Two mates** (the tester's: Flint at (22, 7), Hawk in the garage, `BF_TEST_WARP="1.0,flint,22,7,,20;1.0,hawk,50,-27.8,,20"`, 450
+  frames; before, Flint at the passenger's door was put in the back left seat): Flint to the passenger's door for the back right, in at
+  7.87; Hawk to the driver's door for the back left, round the hull by its front left corner from 11.33, in at 13.60 after 12.1 s. Each
+  seat on its door's side.
+* **The crawl** (the review's and the tester's: `BF_TEST_DRIVE="3.0,0.12,0"`, Flint from (30, -45), 300 frames): round the hull by its
+  back right corner from 3.87, in at 6.07 at the passenger's door with the hummer at 1.73 m/s, 0.92 m from the spot. In the 1.8 to
+  3 m/s band where the first build never closed (`BF_TEST_DRIVE="2.0,0.17,0"`, Flint from (16.4, -45.9), 300 frames): the hummer at
+  2.18 m/s at 3.60, 2.39 at 4.13 and 2.54 at 5.87; Flint round its back right corner from 3.27, straight from 4.27, in at 5.87, 0.88 m
+  from the spot. Frames 72 to 88: he runs up the right side of the moving hummer and is sat in the back right from 88. With
+  `BF_TEST_DRIVE="3.0,0.2,0"` the hummer passes 3 m/s at 6.73 with Flint 1.1 m from the spot, and he gives up: the rule.
+* **The righting** (the tester's: Flint at (22, 7), `BF_TEST_VEHICLE_ROLL="4.0,90" BF_TEST_VEHICLE_RIGHT=7.0`, 300 frames; before,
+  the three set off at 7.20 mid-turn and Hawk was in at 7.27): Flint stops coming at 4.00 (on its side), Hawk and Brutus are thrown out
+  on the driver's side; the righting runs 7.00 to 8.13 and nobody sets off or gets in ("doesn't come ...: the hummer is being righted"
+  at 7.20). At 8.13 all three set off: Brutus to the driver's door for the back left (0.4 m off; in at 8.20, the next frame), Hawk, the
+  driver's side's seat taken, to the passenger's door for the front passenger's seat by its back left, then back right corners (12.0 m
+  to run for 5.2 m across; in at 11.47), Flint to the passenger's door for the back right (in at 10.47). Frames 104 to 121: the hummer
+  turns upright with Brutus and Hawk by its left side; 122: Brutus hidden as he gets in; from 123 sat in the back left; Hawk round the
+  tail in 140 to 150; Flint sat in the back right by 163, Hawk in the cab's passenger's seat by 172.
+* **Stand Ground** (`BF_TEST_ORDER="flint,guard@1.2;flint,follow@6.0" BF_ORDER_LOG=1`, Flint at (22, 7), 210 frames): he stays in
+  GUARD; back in FOLLOW he sets off at 6.13 and is in at 11.73, the first round's time.
+* **Move To on the way** (the tester's: `BF_TEST_ORDER="flint,move,30,-10@4.0;flint,follow@8.0"`, 240 frames): "flint stops coming to
+  fv_hummer_0: ordered to MOVE_OUT (only FOLLOW and WINGMAN come); on to its Move To point" at 4.13 (the first round said "back to its
+  follow"); back in FOLLOW he sets off at 8.13 and is in at 12.20.
+* **Driven off before he arrives** (Flint in the garage, `BF_TEST_DRIVE="3.0,0.5,0;6.0,0,0"`, 270 frames): he stops coming at 3.60
+  ("the hummer drives off at 3.00 m/s ...; back to its follow, 23.1 m from the passenger's door's spot"), sets off again at 8.87 with
+  the hummer coasting at 1.65 m/s, goes round its hull from 9.27 and is in at 11.47.
+* **#561's "one out of range"** (its recipe above, 225 frames): Flint, back in FOLLOW at 5.0, runs to the passenger's door at 5.53
+  (22.0 m off); the drive at 7.0 sends him back to his follow at 7.60; with the hummer slowing he sets off again at 10.27 (1.73 m/s,
+  12.5 m off), goes round its back right corner from 10.60 and is in at 12.73, before the player gets out at 13.00 (the first round's
+  build had him run straight from 12.80 and not in by then). Against main (b3da792): 91 of the 225 frames differ, the first 88, from
+  his turn toward the hummer on.
+* **Against main** (b3da792, `tools/capture_diff.py frames`, on the third round's final build): #561's boarding within 12 m with a
+  drive and the end (135 frames), its hand-overs (240), a ride alone with the mates in GUARD (135), a Move To on foot (120), #679's
+  all-round fight stopped (150), #561's Move To out of a seat (150), and the tester's slow drive past two soldiers firing from the
+  seats in two stagings (180 each) and a drive with a turn and the end (240): 0 frames differ in each. In none of them is a mate in
+  FOLLOW or WINGMAN out of the hummer during a ride, so nobody sets off for it.
+* `cargo build --bins` with no warnings; `cargo test`: 180 library tests and 1251 of bf_play passed, among them the way round the hull
+  (`the_way_to_a_door_goes_round_the_hulls_corners`, `a_way_the_world_shuts_goes_round_the_other_end`,
+  `a_leg_crosses_the_box_only_through_it`, `a_crate_a_body_cant_step_onto_shuts_a_leg`), the points under it
+  (`a_point_under_the_hull_is_left_out`), the seat's side (`a_mate_takes_a_seat_on_its_doors_side`) and a walled side's seat taken
+  across the bed (`a_seat_whose_door_is_walled_is_taken_across_the_bed`), the footprint (`the_hummers_ground_is_its_boxs_footprint`),
+  the script's walk kept (`a_scripts_walk_begun_this_frame_goes_on`) and the first round's speeds, nearer door, door's reach, stall,
+  door spots and seat order (`the_seats_left_keep_their_order`).
+* **The second round** (the review and the tester, 2026-12-11): (1) the straight run near the door is gone: its 0.4 m corridor clipped
+  the hull's front corner from the front, and the route it fell back on went by h_fc8a34a9, under the hull, and round the tail; near the
+  door the mate goes round the hull's box (`round_way`), and the route leaves the points under the hummer out (`plan_route`). (2) The
+  seat is on the door's side (`seat_side`, `seat_on`, `pick`). (3) No end slow-down while the hummer moves (`MOVING`): FUN_0004d840's
+  brought the mate to about 1.8 m/s within 2.7 m of the spot, so it never closed on a crawl between 1.8 and 3 m/s. (4) `back_to_follow`
+  drops the route (`Router::stale`) only in FOLLOW or WINGMAN with no script's walk: a 105's walk begun that frame had its route reset
+  and ended at its next step. (5) The stall is measured by the way it goes: the route left on a route (`Walker::remaining`), the way's
+  length round the hull, the distance across straight; a new door measures afresh. (6) Nobody gets in or sets off while the hummer is
+  being righted. (7) The log says what a mate that stops coming does next ("on to its Move To point" where it said "back to its
+  follow"), and the metres a boarding mate ran are its run's own. (8) `speed_of`'s note (all of its velocity) and this page's
+  name for the exit's spots (`Footprint::spots`, `SPOTS`). (9) A frame with nobody on the way or ready measures nothing; the hummer's name is made
+  only for the log; a mate with no door to run to waits `RETRY_AFTER` as one that gave up does. (10) Found in these checks: the
+  bodies a door's spot is measured against left out those on their way from the frame after a mate set off, so at the righting's
+  end Brutus, sent for the spot 0.4 m from him because Hawk stood on the one before it, was sent the next frame, Hawk now on his
+  way, to Hawk's, 2.8 m off beyond the driver's parked spot, and was in only at 9.60; those on their way count now, and he is in
+  at 8.20.
+* **The third round** (the review and the tester, 2026-12-11): (1) with the hummer's side against a wall, a mate whose only free seat
+  was on that side logged "no door with a free seat on its side has a spot to stand at" every 10 s and never got in; the door's side
+  is still kept, and only where no door on a seat's own side has a spot does a mate take it through the other door, across the bed
+  (`across`, in `pick` and `keep`; the lead's ruling). (2) The legs round the hull are cast at the hips and again `LEG_LOW` over the
+  feet: at the hips alone a crate 0.5 to 0.8 m high passed. (3) The stuck handling's detour and re-route (play_routes.rs) planned
+  without `plan_route`'s marks and could take a mate under the hull: `kept_off_hull` marks the points round the AI update. (4) The
+  log names the hummer once the ride is over ("the hummer" before). (5) squad/riding.md (#561's getting in as main has it, #678's
+  rule in its own table), play/README.md and play_vehicle_riders.rs's note still gave the first round's rules.
+
+#### Guessed, not done, found
+
+* **Invented or guessed** (each says so in its comment): the speeds (`COME_UNDER` 1.8 m/s, the squad's walk; `DRIVES_OFF` 3 m/s,
+  `HURT_SPEED`; `MOVING` 0.3 m/s, `NUDGE_SPEED`), how near the door a mate gets in (`AT_DOOR` 1 m), when the route is planned again
+  (`REPLAN` 1 m), where a mate with nothing left to go round stops (`STAND_AT` 0.3 m), where it leaves its route to go round the hull
+  (`ROUND_WITHIN` 12 m), how far the way keeps off the hull (`KEEP_OFF` 0.6 m) and where its corner points stand (`ROUND_OFF` 0.8 m),
+  the legs' half-width (0.4 m) and their low rays' height (`LEG_LOW`, 0.55 m over the feet: `STEP_UP` and 0.05 m), the stall
+  (`STALL_PROGRESS` 0.25 m in `STALL_TIME` 5 s) and the wait after it (`RETRY_AFTER` 10 s).
+  Also the demo's choices: any mate in a follow mode that isn't aboard comes, not only one past 12 m (one #561 left out for the door's
+  height or its line comes too, and one a script took out once the script lets it go: the product owner's choice, 2026-12-11); the door
+  is the nearer one with a seat on its side, in a straight line, not along the way; a seat whose own door has no spot is taken through
+  the other door, across the bed, and only then (the lead's ruling, 2026-12-11); a friendly NPC doesn't come; the player in a
+  passenger's seat after a hand-over counts as a ride, the AI driver holding the hummer stopped.
+* **Not done**: a walk through the door or a boarding clip (a mate at its door pops into its seat, as #561's); a mate chasing a hummer
+  faster than a jog; a friendly NPC coming to a door; the AI driver waiting for those on their way (#665); a spot kept for each of two
+  mates bound for the same door (each takes the first spot nobody stands on, the other's body counted where it is, and gets in as it
+  arrives).
+* **Not run**: a hand-over to a mate on its way; the hummer wrecked while a mate comes; a leg of the way round that the world shuts
+  (in the unit tests only: at the walls above each mate went round the open side); the stuck handling's detour or re-route for a mate
+  on its way, with the hull's points marked (`kept_off_hull`: no run got a mate stuck); the stall's give-up and retry on a map where
+  the way is really shut; the test map with no world points; WINGMAN; a mate turning to the other door.
+* **Found**: (1) `BF_TEST_WARP` without a height can put a mate on a roof, and at (22, -60) on sdm_e10 even with one it put Flint at
+  y -1, under the ground, where he stood (a staging to avoid). (2) The world point h_fc8a34a9 (20.4, -24.0) is under the hummer where
+  these recipes put it. (3) The chase camera never shows a mate following on foot behind the hummer, so a follow behind a ride can only
+  be checked in the log. (4) From the garage the route is 55 to 72 m for 27 m in a straight line: the garage's way out is round the
+  back.

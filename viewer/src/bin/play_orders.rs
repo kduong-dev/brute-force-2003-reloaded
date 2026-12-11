@@ -215,7 +215,8 @@ pub fn gate(u: &Player, target: Option<Vec3>, toward: Option<Vec3>) -> (Option<V
 /// EVT_TURRET's GOAL_ATTACK_GUARD runs on a hostile turret (#540, play_turret_contacts.rs: its 18.5
 /// over the mode's goals; Move To's personality has no entry), that alone: a test map NPC that
 /// follows (`follow::npc_follows`) runs it only when it is set to fight, by the personality
-/// `turret_personality` names (#619); a dummy never fires. `graph`: the level's
+/// `turret_personality` names (#619); a dummy never fires. In FOLLOW and WINGMAN, a mate on its way to a door of the player's hummer
+/// runs there in place of the follow (#678, play_vehicle_boarding.rs `walk`). `graph`: the level's
 /// world points, which the follow and Move To walk routes over (play_routes.rs, #335).
 #[allow(clippy::too_many_arguments)]
 pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[follow::Mate], slot: usize, heading: f32, dt: f32, target: Option<Vec3>,
@@ -245,6 +246,10 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
         Mode::Guard => guard(m, dt, target, toward),
         Mode::MoveOut => move_out(m, dt, target, toward, graph),
         _ => {
+            // (#678: a mate on its way to a door of the player's hummer runs there in place of its follow, play_vehicle_boarding.rs)
+            if vehicle_boarding::walk(m, dt, target, toward, graph.as_deref_mut()) {
+                return;
+            }
             let pauses = pauses(m, game);
             squad_ai(m, leader, lead, mates, slot, heading, dt, target, toward, &pauses, graph);
         }
@@ -456,6 +461,20 @@ fn move_out(m: &mut Player, dt: f32, target: Option<Vec3>, toward: Option<Vec3>,
         routes::Way::Stand => None,
         routes::Way::Go { target, .. } => Some(target),
     };
+    // (its pace near its way's end: FUN_0004d840 on the route, `pace_near`; the straight walk's end without one, `pace_to`)
+    let g = graph.as_deref();
+    dash_to(m, to, |m| match (g, point) {
+        (Some(g), _) => routes::pace_near(m, g),
+        (None, Some(p)) => routes::pace_to(m, p),
+        _ => {}
+    }, dt, target, toward);
+}
+
+/// MOVE_OUT's run (`move_out`, FUN_00045fa0) toward `to` (the steering target: its route's, or the point on the test map's straight walk;
+/// None stands), firing at `target` and turning to `toward` as `gate` left them. `near` is the pace near its way's end (FUN_0004d840:
+/// `routes::pace_near` on a route, `routes::pace_to` on a straight walk), run only while it has a way to go. Since #678 a squad mate's run to
+/// a door of the player's hummer is the same run (play_vehicle_boarding.rs `walk`).
+pub(super) fn dash_to(m: &mut Player, to: Option<Vec3>, near: impl FnOnce(&mut Player), dt: f32, target: Option<Vec3>, toward: Option<Vec3>) {
     m.jump_pressed = false;
     m.dodge_pressed = false;
     m.dodge_request = None;
@@ -474,10 +493,8 @@ fn move_out(m: &mut Player, dt: f32, target: Option<Vec3>, toward: Option<Vec3>,
     // the lower of the move asked and the level
     let dir = to.map(|t| avoid::steer(m, t).0);
     m.router.asked = MOVE_OUT_MODE;
-    match (graph.as_deref(), point, dir.is_some()) {
-        (Some(g), _, true) => routes::pace_near(m, g),
-        (None, Some(p), true) => routes::pace_to(m, p),
-        _ => {}
+    if dir.is_some() {
+        near(m);
     }
     let asked = m.router.asked;
     let size = avoid::move_size(asked.min(m.router.cap));
