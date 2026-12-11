@@ -221,7 +221,8 @@ and #109 in) with this branch merged in; "main's build" below is `bf_main/bf_pla
     the prompt and ring show (frame 45), the hold gets in at t 3.40 and the hook at 5.0 says "a ride runs already".
 * **The ends** (sdm_e10 `BF_TEST_GOTO=47.2,-27.8,60,-27.8 BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0` plus): `BF_TEST_HIT=2.0,2.4
   BF_TEST_HIT_ANY=1 BF_TEST_HIT_NEAR=47.6,-31.5` destroys the hummer at t 2.40 and the body comes out on the driver's side as for A, the destroyed hummer left
-  standing (until #559: it is swapped for its wreck now) and no prompt for it after; `BF_TEST_DIE=2.0` ends the ride at t 2.00 with the body dead where it was parked;
+  standing (until #559: it is swapped for its wreck now) and no prompt for it after (since #677 the two hits take 12.5 each and leave it at 75: destroy it with
+  `BF_TEST_VEHICLE_DAMAGE="2.4,500,10"` instead, [below](#rounds-take-a-quarter-677)); `BF_TEST_DIE=2.0` ends the ride at t 2.00 with the body dead where it was parked;
   on m08_b (`BF_TEST_GOTO=58.8,152.5,63.8,152.5 BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_0 BF_TEST_COMMAND=2.0:flint`) a hand-over to Flint through the
   menu ends the ride at t 2.67 ("the controlled character is another"), the camera on Flint, Tex left parked (the log's health 90 of 90 is Flint's, the
   controlled character's now). With
@@ -1540,8 +1541,8 @@ was recorded for the shot list's A3 and A6.
 * **The damage** is the object's own (above), taken through `Scenery::damage` like every breakable's: grenades, shots,
   damage areas and the hook all land there, and under `BF_SCENERY_LOG` each hit says "takes <amount> x <factor> (type T)
   from <who> -> <hp> hp". Nothing in this ticket changes it; the hit points and factors are read from the type. A hummer
-  at 0 is `State::Dead` as before and is what the rest waits for. **One factor is the demo's since #677**: BALLISTIC x0.25
-  ([below](#bullets-take-a-quarter-677)).
+  at 0 is `State::Dead` as before and is what the rest waits for. **Two factors are the demo's since #677**: BALLISTIC
+  and LASER x0.25 ([below](#rounds-take-a-quarter-677)).
 * **The blast** (`explosion`): one effect type the demo registers (named `fv_hummer_explosion`; the game has none),
   put together from the game's pieces and started at the hummer's centre (its archetype's `<h_e99750a9>` point, as the
   scenery has it) by the rules a spawned effect has (play_effects.rs, #492: its owner is whoever killed the hummer, so a
@@ -1660,11 +1661,11 @@ hooks' variables are set.
 #### Test hooks
 
 * `BF_TEST_VEHICLE_DAMAGE=<s>,<amount>[,<damage type>[,<hummer>]][;...]`: at that sim time `amount` of the damage type
-  (the game's numbers: 1 BALLISTIC, the default, 2 BLADED, 3 BIOREACTIVE, 4 GAS, 5 FLAME, 7 SONIC, 9 PSYCHIC, 10
+  (the game's numbers: 1 BALLISTIC, the default, 2 BLADED, 3 BIOREACTIVE, 4 GAS, 5 FLAME, 7 SONIC, 8 LASER, 9 PSYCHIC, 10
   EXPLOSION) goes to the hummer the player rides, else the placement named (`fv_hummer_0`, hashed, or `h_` and eight hex
   digits), else the nearest one to the body that still stands, dealt by nobody, through the object's own damage: its
-  factor for the type applies and its 100 hit points fall (`500,10` kills it; `500,9` does nothing; BALLISTIC, the default, is x0.25
-  since #677). Entries go in time
+  factor for the type applies and its 100 hit points fall (`500,10` kills it; `500,9` does nothing; BALLISTIC, the default, and LASER
+  are x0.25 since #677). Entries go in time
   order. One that doesn't read, **a name included** (`h_zz`: neither a placement's name nor `h_` and eight hex digits, which
   the first build took for "the nearest hummer"), is left out with a warning on stderr; a hummer already destroyed, or none on
   the map, is said and the entry spent. The hook's own line, "t S: BF_TEST_VEHICLE_DAMAGE: 500.00 of type 10 to <hummer>
@@ -1785,7 +1786,8 @@ the final build's logs.
   (`BF_TEST_GOTO=47.2,-16,47.2,-17`, 130 frames, no pitch) the Frag 2.3 m away takes 46.70 x 10, destroyed at 4.27, swapped at 4.33 (the log
   only: the camera faces the wall).
 * **The rifle** (`BF_TEST_GO_AT=100 BF_TEST_FIRE=1` from (47.2, -22), 150 frames): 18 hits ("takes 4.94 x 1 (type 8) from tex ->
-  95.06 hp" at 1.27, then 5.54, 6.03 ..., the last 4.90) kill it at 8.33, the swap at 8.40.
+  95.06 hp" at 1.27, then 5.54, 6.03 ..., the last 4.90) kill it at 8.33, the swap at 8.40. (Since #677 each round is x 0.25: the gun's 50 rounds
+  leave it at 25.0 hit points; a kill on foot is the grenade's, above, or `BF_TEST_VEHICLE_DAMAGE=1.0,600`, [below](#rounds-take-a-quarter-677).)
 * **The factors**, through the hook on sdm_e10 (`"0.5,20,3;1.0,20,4;1.5,20,9;2.0,20,2;2.5,2,7;3.0,5,10;3.5,10,1;4.0,20,1,
   fv_hummer_9;4.5,200,5"`): 20 of Type 3, 4 and 9 do nothing (x 0, 100.00 stays); 20 of Type 2 is 5.00 (x 0.25, 95.00); 2 of
   Type 7 is 10.00 (x 5, 85.00); 5 of Type 10 is 50.00 (x 10, 35.00); 10 of Type 1 is 10.00 (25.00); the name that isn't on the
@@ -1859,28 +1861,35 @@ the final build's logs.
   over its head, none at all) and two the vehicles' (`a_destroyed_hummers_exit_clears_its_wrecks_doors` and
   `near_wreck_is_the_wrecks_box_grown_by_a_body`).
 
-#### Bullets take a quarter (#677)
+#### Rounds take a quarter (#677)
 
-**The demo's own value, not the game's** (the product owner's decision of 2026-12-11): the hummer takes **BALLISTIC (Type 1)
-x0.25**. The game's `fv_hummer` lists no factor for BALLISTIC, so the game's hummer takes a round's full value (x1), and the demo's
-squads and enemies (who shoot at a driven hummer since #558) shot one to pieces in a few seconds. Every other factor stays the
-data's: EXPLOSION x10 (a grenade, a barrel's or a missile rack's blast, the wreck's own area), BLADED x0.25, SONIC x5, BIOREACTIVE,
-GAS and PSYCHIC x0, NORMAL (a crash, #557) and the rest x1. Only the hummer's type (h_f624d98a): a barrel, a crate, a turret and
-the burnt wreck take rounds by their own lists, as before.
+**The demo's own value, not the game's** (the product owner's decisions of 2026-12-11: BALLISTIC first, LASER added the same day):
+the hummer takes **BALLISTIC (Type 1) and LASER (Type 8) x0.25**, the guns' rounds (the bullet guns' and the laser guns': Tex's
+sdm_e10 Confed LZR-23 is LASER). The game's `fv_hummer` lists no factor for either, so the game's hummer takes a round's full value
+(x1), and the demo's squads and enemies (who shoot at a driven hummer since #558) shot one to pieces in a few seconds. Every other
+factor stays the data's: EXPLOSION x10 (a grenade, a barrel's or a missile rack's blast, the wreck's own area), BLADED x0.25, SONIC
+x5, BIOREACTIVE, GAS and PSYCHIC x0, NORMAL (a crash, #557), PARTICLE, POWERBLADE, FLAME and the rest x1. Only the hummer's type
+(h_f624d98a): a barrel, a crate, a turret and the burnt wreck take rounds by their own lists, as before.
 
-Where: `play_vehicle_wreck.rs` `damage_factor` (`HUMMER_BALLISTIC`), which `play_scenery.rs` `damage` reads for every hit on a
-breakable object (shots, the hook `BF_TEST_HIT`, blasts, areas, crashes, `Scenery::hurt_now`) in place of the type's own factor, and
-`BF_TEST_VEHICLE_DAMAGE`'s line. So `BF_SCENERY_LOG`'s line for a round on the hummer says "takes 9.37 x 0.25 (type 1)", the hook's
-"50.00 of type 1 to fv_hummer_0 (object 131) x 0.25 = 12.50". `BF_SCENERY_LOG`'s map dump ("breakable N: ... factors [...]") still
-lists the type's factors as the data has them. #663's stages and the ride's bar go by the share of hit points left, so they come at
-the same shares; it takes four times the rounds to reach them. **The recipes above and below that hurt the hummer with ballistic
-amounts** (`BF_TEST_HIT`'s 50, `BF_TEST_VEHICLE_DAMAGE` without a type) were measured before #677: on a build with it each such hit
-takes a quarter of what they say (`BF_TEST_HIT`'s 50 takes 12.5, not 50), and #663's stage recipe reaches its stages with
-`"1.0,200;3.0,100;5.0,60;8.0,500,10"`.
+Where: `play_vehicle_wreck.rs` `damage_factor` (`HUMMER_ROUNDS`, `DTYPE_BALLISTIC`, `DTYPE_LASER`), which `play_scenery.rs` `damage`
+reads for every hit on a breakable object (shots, the hook `BF_TEST_HIT`, blasts, areas, crashes, `Scenery::hurt_now`) in place of
+the type's own factor, and `BF_TEST_VEHICLE_DAMAGE`'s line. So `BF_SCENERY_LOG`'s line for a round on the hummer says "takes 4.94 x
+0.25 (type 8)" or "x 0.25 (type 1)", the hook's "50.00 of type 1 to fv_hummer_0 (object 131) x 0.25 = 12.50". `BF_SCENERY_LOG`'s map
+dump ("breakable N: ... factors [...]") still lists the type's factors as the data has them. #663's stages and the ride's bar go by
+the share of hit points left, so they come at the same shares; it takes four times the rounds to reach them. **The recipes above and
+below that hurt the hummer with rounds** (`BF_TEST_HIT`'s 50, `BF_TEST_VEHICLE_DAMAGE` without a type or with type 8, a gun) were
+measured before #677: on a build with it each such hit takes a quarter of what they say (`BF_TEST_HIT`'s 50 takes 12.5, not 50); the
+ones that destroyed the hummer say inline what destroys it now (EXPLOSION, `,10`, or four times the amount), and #663's stage recipe
+reaches its stages with `"1.0,200;3.0,100;5.0,60;8.0,500,10"`.
 
-A unit test holds it (`the_hummer_takes_a_quarter_of_ballistic_and_the_rest_by_its_type`). Verified on sdm_e10 with
-`BF_MUTE=1 BF_BACKGROUND=1`, `BF_CAPTURE` at 15 fps, `BF_VEHICLE_LOG=1 BF_SCENERY_LOG=1`, against main's
-`bf_main/bf_play_cb8377d.exe` run beside it, the frames looked at:
+A unit test holds it (`the_hummer_takes_a_quarter_of_ballistic_and_laser_and_the_rest_by_its_type`: 1 and 8 x0.25 on the hummer and
+x1 on a barrel, 6 and 11 x1, the rest as the data's list). Verified on sdm_e10 with `BF_MUTE=1 BF_BACKGROUND=1`, `BF_CAPTURE` at 15
+fps, `BF_VEHICLE_LOG=1 BF_SCENERY_LOG=1`, against main's `bf_main/bf_play_cb8377d.exe` run beside it, the frames looked at (the
+BALLISTIC runs on the first build, BALLISTIC alone; the rifle's on the final one):
+* **Tex's own rifle** (the Confed LZR-23, LASER: `BF_TEST_GOTO=47.2,-22,47.2,-23 BF_TEST_GO_AT=100 BF_TEST_FIRE=1`, 600 frames): "takes
+  4.94 x 0.25 (type 8) from tex -> 98.76 hp" at 1.27, the same rolls as main's; light smoke at 15.53 (49.5), black smoke at 21.80
+  (25.0) with the gun's 50th and last round (frame 340: "0" rounds left, the plume over the hummer), where main's 18 rounds kill it at
+  8.33.
 * **The hook's hits on a ridden hummer** (`BF_TEST_MOVE_OBJECT=fv_hummer_0,0,20.2,-23,99.6 BF_TEST_GOTO=14,-26,14,-26
   BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_HIT=2.0,4.0,6.0 BF_TEST_HIT_ANY=1 BF_TEST_HIT_NEAR=20.2,-23`, 120 frames):
   "takes 50.00 x 0.25 (type 1)" each, 100 to 87.5, 75.0 and 62.5, the bar 166 to 145.2, 124.5 and 103.8 units with its flash
@@ -1888,7 +1897,6 @@ A unit test holds it (`the_hummer_takes_a_quarter_of_ballistic_and_the_rest_by_i
 * **Rounds** (Tex with `BF_TEST_WEAPON="Bower 20"`, a BALLISTIC gun, `BF_TEST_GOTO=47.2,-22,47.2,-23 BF_TEST_GO_AT=100
   BF_TEST_FIRE=1`, 300 frames): each pellet x 0.25 (the same rolls as main's, 10.82 to 13.67), 33 hits from 1.13 to the death at 9.27,
   the stages at 6.20 (32.9: one volley took it from 51.0 past 0.5), 7.20 (23.3) and 8.27 (7.9); main's 9 hits kill it at 3.13.
-  Tex's own sdm_e10 gun is LASER (type 8: #559's rifle run, "x 1 (type 8)"), which #677 doesn't touch.
 * **A match's bots shooting the driven hummer** (#558's recipe: `BF_NO_SQUAD=1 BF_MATCH=10,-,1
   BF_TEST_MOVE_OBJECT=fv_hummer_0,0,-22,112,-85.4 BF_TEST_GOTO=-26,113,-26,113 BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=0.1`, 300
   frames): Flint's 24.68 x 0.25, Hawk's x 0.25, Brutus's BLADED x 0.25 as before; 45 hits (Hawk 21, Brutus 18, Flint 6) and
@@ -3243,7 +3251,8 @@ and the merge with #635; where the review round changed what one shows, it says 
   with the game's clock held at 3.60: "hawk gets out of fv_hummer_0's front passenger's seat: ordered to Move To; at [22.64, 16.88,
   -22.79] on the driver's side; health 65.0 of 65.0, on to [23.91, 17.76, 26.53]"; BF_TEST_ORDER's to Brutus at 6.07, out at 6.13, on to
   (14, -4). Frames 67 to 149: Hawk runs off ahead along the hummer's left, then Brutus.
-* **The hummer's death** (`BF_COMBAT_LOG=1 BF_TEST_VEHICLE_ENTER=1.5 BF_TEST_VEHICLE_DAMAGE="4.0,150"`, 120 frames): at 4.00 the player
+* **The hummer's death** (`BF_COMBAT_LOG=1 BF_TEST_VEHICLE_ENTER=1.5 BF_TEST_VEHICLE_DAMAGE="4.0,150"`, 120 frames; since #677 the 150
+  BALLISTIC takes 37.5 and doesn't destroy it: `"4.0,150,10"` or `"4.0,600"` does): at 4.00 the player
   is put out on the driver's side, spared the blast; Hawk and Brutus on the driver's side and Flint on the passenger's, beyond the wreck's
   reach (`exit_wrecked`), and the blast (25 EXPLOSION a second for 1 s, 3.0 to 3.5 m off) takes 15 steps of 1.67 from each: Hawk 65 to 40,
   Brutus 105 to 80, Flint 90 to 65. Frames 60 and 61: the blast, the riders at the doors.
@@ -3515,7 +3524,7 @@ the frames were looked at, the sheets named are in the developer's scratchpad (`
   105), the controlled character's (`BF_TEST_DIE=2`, 120), #635's righting alone (`BF_TEST_VEHICLE_ROLL="2.0,180"
   BF_TEST_VEHICLE_RIGHT=4.5 BF_TEST_VEHICLE_LEAVE=8.0`, 150), a hand-over and orders on foot (120), an enemy fighting the squad on foot
   (150), a hummer on its side alone (`BF_TEST_VEHICLE_ROLL="2.5,90" BF_TEST_VEHICLE_LEAVE=5.0`, 120) and a hummer destroyed under the
-  driver (`BF_TEST_VEHICLE_DAMAGE="4.0,150"`, 120). The same ten against main's bb5c346 (the first build) and aab4b05 (the review's
+  driver (`BF_TEST_VEHICLE_DAMAGE="4.0,150"`, 120; since #677 `"4.0,600"` or `"4.0,150,10"`: 150 BALLISTIC no longer destroys it). The same ten against main's bb5c346 (the first build) and aab4b05 (the review's
   fixes before that merge): 0 in each, but for one picture of the last against aab4b05 (frame 96, one pixel off by one level), which a
   second run of the same build differed from the first by as well, and matched main: one run's, not the change's.
 * `cargo test` (the final build, main's 34d5ad3 merged): 179 library tests and 1220 of bf_play pass, among them
@@ -3721,7 +3730,7 @@ its end; the next in 2.31 s", and the engine's own line ends ", a misfire's dip 
 
 Recipes with `BF_MUTE=1 BF_BACKGROUND=1` (but the sound check), `BF_CAPTURE` at 15 fps (frame N is at about (N + 1) / 15 s),
 `BF_VEHICLE_LOG=1`, the stages' damage `BF_TEST_VEHICLE_DAMAGE="1.0,50;3.0,25;5.0,15;8.0,500,10"` unless said (since #677's
-BALLISTIC x0.25, `"1.0,200;3.0,100;5.0,60;8.0,500,10"` reaches the same hit points: [above](#bullets-take-a-quarter-677)), the branch with main's
+BALLISTIC and LASER x0.25, `"1.0,200;3.0,100;5.0,60;8.0,500,10"` reaches the same hit points: [above](#rounds-take-a-quarter-677)), the branch with main's
 98190f4 merged in, against `bf_main/bf_play_98190f4.exe` (main) where a comparison is said. The run folders' sheets and logs are in the
 developer's scratchpad (`t663dev/`), not the repo.
 * **Parked, in sdm_e10's garage** (`BF_MAP=sdm_e10 BF_TEST_GOTO=47.2,-22,47.2,-23`, 135 frames): stage 1 at 1.00, stage 2 at 3.00

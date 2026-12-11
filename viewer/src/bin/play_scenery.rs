@@ -893,7 +893,7 @@ fn by_name(by: Option<Who>, game: &Game) -> String {
 }
 
 /// Damage `amount` of `damage_type` to breakable `i` (times its type's factor, play_vehicle_wreck.rs
-/// `damage_factor`: the type's own, but the hummer's BALLISTIC x0.25, the demo's, #677), dealt by
+/// `damage_factor`: the type's own, but the hummer's BALLISTIC and LASER x0.25, the demo's, #677), dealt by
 /// `by` (the record's attacker as a character): it breaks at 0 hitpoints, hit as `push` says, and
 /// keeps `by` as its killer (`Breakable::killer`).
 #[allow(clippy::too_many_arguments)]
