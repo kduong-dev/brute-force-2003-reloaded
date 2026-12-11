@@ -1774,18 +1774,45 @@ levels' own. It's in the Sky tool, not a tool of its own: the toolbar has no roo
   LEVEL map starts with it); the flat test map's (TEST LEVEL's, CREATE LEVEL's) is the demo's grey-blue from 25
   to 90 m (`TEST_FOG`, sRGB 0.47 0.55 0.66: play.rs `test_floor`'s since the demo's first version). A fog is on
   or off, a colour, and where it starts and ends (m from the camera): clear up to its start, the colour alone
-  from its end. Off, the camera has none, as a level without one. Each new map starts with its own, nothing set:
-  a level switch, a map file's load (whose file then sets its own), a new session from the front end.
+  from its end. Off, it's a fog that never reaches (its colour see-through, from a million metres: `OFF_START`),
+  not the camera's fog taken away: bevy's pipelines are keyed on the camera having a fog (bevy_pbr 0.16.1
+  `MeshPipelineKey::DISTANCE_FOG`), so taking it off, or putting it back, built every material's pipeline
+  again, and on a live run (pipelines built on worker threads) the world went black for about 0.4 s, then
+  showed its sky alone (round 1's m14_c, frames 46 to 69). Each new map starts with its own, nothing set: a
+  level switch, a map file's load (whose file then sets its own), a new session from the front end.
 * **Live, in edit mode and in play**: the main camera's `DistanceFog` is the map's fog (one camera for both
   modes), so whatever reads the fog follows: bevy's fog in every material that takes it (the levels', the
   ground's, the characters', the liquids'), and play_fx.rs `fog_at`, which fades the game's decals by the fog at
   them. The camera is written only when its fog isn't the map's, so a map with nothing set keeps the fog `setup`
   gave it, to the bit (its frames are main's), and it sees at least as far as the fog ends (the flat floor's
   camera has bevy's 1000 m: a fog to 1500 m takes it to 1500; never in).
+* **Over the horizon** (`FogBand`; the product owner's ask of 2026-12-11, demo-own): the sky has no fog (a
+  level's sky layers are drawn without it, as the game draws them, each level's fog colour made for its own
+  sky), so a fog set on the map met a level's bright sky in a hard line (Dark's black ground under sdm_e34's
+  beige band). With a fog set on the map that's on and isn't its own (`MapFog::band`), a band of the fog's
+  colour lies round the camera: the colour alone up to 3 degrees over the horizon (`BAND_SOLID`), fading
+  out (a smoothstep) to 10 degrees up (`BAND_TOP`), both guesses set by eye on sdm_e34's sky, whose own
+  background colour shows under its panorama from the floor's edge to 3.3 degrees up (the edit camera 4 m
+  over the flat floor); solid to half a degree or 1.5 (fading to 8, 10 or 12) left a brown line under Dark,
+  a pale one under Grey, where that background meets the panorama. It sits 1.05 x the fog's
+  end out (`BAND_PAST_END`), where the ground under it is all fog already, so it lies over the far ground
+  without changing it, and is hidden by everything nearer (its depth test). A level's solid sky layers write
+  their depth, so it stays inside the nearest one over the horizon (`band_reach`, at 0.9 of its nearest
+  vertex's distance): measured from the level files' skies, only mp2's ring (1660 m) and e01's / sdm_e01's dome
+  (2512 m) are near enough for a fog's end to pass them; the others are 8.9 km out or farther, or flat tops high
+  over the horizon (sdm_e34's, 24 degrees up). It's drawn unlit and unfogged with the level materials'
+  pipeline, sorted after the sky's layers and before the terrain's (`BAND_SORT`). The map's own fog never has
+  one (the levels' frames are as before), nor a fog that's off; on the flat test map, whose sky is black, it
+  fades the fog's colour into the black. `BF_TOOLS_LOG` prints "the band over the horizon shows: #040302, to 10
+  degrees up, 94 m out", "is #627588 now" and "is hidden". On a live run its first appearance waits for its
+  pipeline (built on a worker thread, a few frames); nothing else waits. Where a solid sky layer keeps it
+  nearer than the fog's end (a fog ending past 1.5 km on mp2, 2.3 km on e01 or sdm_e01), the ground between
+  the band and the fog's end, not all fog yet, is covered in the fog's colour under the horizon: not done.
 * **The fog view**: the Sky tool's (Y) button **Fog...** turns its browser to the fog; Esc, Backspace or the
   view's **Back (Esc)** turns it back to the skies (Esc doesn't close the tool meanwhile, as in the music tool's
   track list). The Sky tool's note has the fog's line under the sky's ("fog: #788ca8, 25 to 90 m (this map's
-  own)"). The browser's title and the status bar's hints stay the Sky tool's.
+  own)"). The browser's title stays the Sky tool's; the status bar says "Fog" and the row picked, with the
+  view's hints ("a row: take it   Esc: the skies": `STATUS`, play_editor_screen.rs `ToolList::status`).
   - **Its list**: **this map's own** (its own again; its detail where it starts and ends); under "colours",
     **the sky's level's** (the fog colour of the level whose sky is chosen: the sky tool's pick, else on a level
     the level's own; "no sky" on the flat floor with none picked), the quick picks **Grey** and **Dark** (the
@@ -1798,13 +1825,12 @@ levels' own. It's in the Sky tool, not a tool of its own: the toolbar has no roo
     A colour's row sets the colour alone.
     - **Grey** is e05's `#627588` (98 117 136): of the levels' fog colours of middle lightness (CIE L* 30 to
       70) the least coloured (L* 48, chroma 13; the next are sdm_e34's `#4d7582`, chroma 15.5, and sdm_e40's
-      `#627491`, 18). It stands for the group of e05 and sdm_e40 too, which the palette had as Steel blue
-      (`#627491`, 9 of 255 bluer).
+      `#627491`, 18). It stands for the group of e05 and sdm_e40 too.
     - **Dark** is mp6's `#040302` (4 3 2): the darkest of the levels' fog colours (L* 0.9) and nearly neutral
       (chroma 0.5); the night levels m14 (`#010418`, L* 1.4) and m09 (`#02071e`, 2.3) come next, navy (Night
       blue). The far ground goes to near-black: on the flat test map, whose sky is black, it meets the sky
-      without a seam; under a level's sky (the sky tool's pick) the sky stays bright behind it (sdm_e34's: a
-      beige band over the black ground), as the fog draws on the ground and the props, not on the sky.
+      without a seam; under a level's sky (the sky tool's pick) the band over the horizon (below) takes the
+      sky's foot to the same black, fading into the sky above it.
     - Picked by measuring every level's `<color>` (sRGB to CIE L*a*b*, D65 white); the names are the product
       owner's.
 
@@ -2122,7 +2148,7 @@ map began.
 | `BF_THUMB_DIR=<folder>` (`none`) | the thumbnails' disk cache in that folder (its `v1-<stamp>` folder made in it), in any run; `none`: no disk cache. Unset, a test run (`BF_SETTINGS` set counts) has none and any other run the user's (`%LOCALAPPDATA%\BruteForceReloaded\thumbs`) |
 | `BF_THUMB_LOG=1` | the thumbnails' work: the cache's folder, each model built (how long from the request, how much of it the main thread's, prepared and imported, and a worker's, how many meshes and points), each picture rendered (in how many frames), read back (how many frames after, and whether blank) or loaded from the cache (or its mark of nothing to draw), each scenery archive read, held and let go, the icons drawn, and any frame whose thumbnail work took over 4 ms (how long, how many jobs it started, how long the whole frame took, and the run's worst frame with how many were over 4 ms and over 8) |
 | `BF_THUMB_FAIL=<archive>[,<archive>...]` | those scenery archives' reads fail (any case), to try a piece whose archive can't be read: its rows show the cross, and a `BF_EDITOR_THUMBS` dump still ends |
-| `BF_TOOLS_LOG=1` | each switch (who leaves and comes, where, the edit camera) with every placement and where it is now, each placement as it's added and as it changes; each turret made from a placement (#538: its type, team, hit points, object and breakable numbers, collision and wreck, "Turrets" above; `BF_TURRET_LOG` too); each `BF_EDITOR_*` step and what it did ("t 2.53: editor screen: row 5 of 140 shown: Confed Marine (m01_a)", "button 0 (Team: enemy (J)) pressed", "pickups folded", "a click on the gallery's pictures: nothing there"); the selection's edits and what each did with the history's depth ("t 2.07: selection: Moved Radiation barrel: 11.00, -1.05, 18.00 turned 0 deg (undo 5 / redo 0)"), the steps it takes from the tools ("selection: step 2: placing 2 (object Supply crate ...)") and its rows' count by category each time what's on the map changes ("selection: 226 rows: level: breakables 38, level: scenery and objects 188"); the ground tool's edits and messages (#194: "t 2.13: ground: Sculpted: 23 frames, the ground there now +0.00 to +12.27 m (undo 2 / redo 0)"; #195: "ground: Paint: e34 h_1b752b97 (layer 3, a repeat every 15.4 m)", "ground: Painted: 75 frames, 1 texture on the ground (undo 2 / redo 0)"), the ground textures' list as it comes in (#195: each texture, "ground texture 126: e34:3 material h_100ab313 texture h_1b752b97 (layer 3), a repeat every 15.38 m, u [0.0650, 0.0021, 0.1595] v [0.0032, 0.0667, -0.0714], its plane misses by 0.984"), each archive read for them ("ground textures: e34 read in 0.07 s (8.4 MB of textures)") and each texture's look made; the pools' (#186): the liquids' list as it comes in, each with its type and what of its effects and sounds the test map has ("liquid 4: sdm_e13 h_17f999f3 lava (2 placed; also ["e13"]): material h_e46b0c7e texture h_18d2f627, model height 5.47, damage [50.0, 50.0, 30.0], effects [...] (4 of 4 in the test map's), sounds [...] (4 of 4 playable)"), each liquid's look made ("liquids: sdm_e13 h_17f999f3's look made in 2.4 ms: 1 pass, lava's class"), each pool's edit ("ground: Pool 1 poured: lava of sdm_e13, 6.0 x 6.0 m, surface +0.00, 1.50 m deep, its basin dug (undo 2 / redo 0)"); the light tool's edits and messages and each light made (#189: "t 0.27: lights: edit Row(8)", "lights: Orange: Next light: #d86d2d, 15 m, 2.50 m up", "lights: light 1 #d86d2d, 15 m made at [9.00, 1.45, 12.00] (hangs)"; a light refused past the cap is a line without it); the effects that stay (#691): the object tool's switch ("t 0.40: object tool: effects stay"), each one placed ("t 0.60: effects: placed 2 boss_mutant_molotov (flame 78/s 7 m) (Effect(438658370)) at [-4.00, -1.05, -12.00] turned 0 deg: it stays") and each run started ("t 3.60: effects: placement 2 boss_mutant_molotov (flame 78/s 7 m) starts again, after 3.00 s (run 2): boss_mutant_molotov, light light_hound_fire"; "(no end)" after an effect that lives on); the fog's edits and messages and each change of the camera's fog (#699: "t 0.00: fog: edit Level("m14_c")", "t 0.00: fog: Fog as m14_c: #010418, 100 to 700 m", "t 0.00: fog: the camera's fog is now #010418, 100 to 700 m"). Without it the lists' arrivals are still a line each (the fog view's: "test tools: fogs of 53 levels, 53 with a fog, listed in 1.2 s"): "test tools: ground textures of 50 levels, 139 textures, listed in 0.9 s", "test tools: liquids of 36 levels, 83 liquid types, 15 to pour, listed in 0.7 s"; a map file's load as it goes (#188: "t 0.00: map file: "flat test": its ground, camera, fog, sky, music and squad", "t 0.00: map file: "flat test": 8 placed things asked for, 0 level objects"; what it made and its problems are printed without it) |
+| `BF_TOOLS_LOG=1` | each switch (who leaves and comes, where, the edit camera) with every placement and where it is now, each placement as it's added and as it changes; each turret made from a placement (#538: its type, team, hit points, object and breakable numbers, collision and wreck, "Turrets" above; `BF_TURRET_LOG` too); each `BF_EDITOR_*` step and what it did ("t 2.53: editor screen: row 5 of 140 shown: Confed Marine (m01_a)", "button 0 (Team: enemy (J)) pressed", "pickups folded", "a click on the gallery's pictures: nothing there"); the selection's edits and what each did with the history's depth ("t 2.07: selection: Moved Radiation barrel: 11.00, -1.05, 18.00 turned 0 deg (undo 5 / redo 0)"), the steps it takes from the tools ("selection: step 2: placing 2 (object Supply crate ...)") and its rows' count by category each time what's on the map changes ("selection: 226 rows: level: breakables 38, level: scenery and objects 188"); the ground tool's edits and messages (#194: "t 2.13: ground: Sculpted: 23 frames, the ground there now +0.00 to +12.27 m (undo 2 / redo 0)"; #195: "ground: Paint: e34 h_1b752b97 (layer 3, a repeat every 15.4 m)", "ground: Painted: 75 frames, 1 texture on the ground (undo 2 / redo 0)"), the ground textures' list as it comes in (#195: each texture, "ground texture 126: e34:3 material h_100ab313 texture h_1b752b97 (layer 3), a repeat every 15.38 m, u [0.0650, 0.0021, 0.1595] v [0.0032, 0.0667, -0.0714], its plane misses by 0.984"), each archive read for them ("ground textures: e34 read in 0.07 s (8.4 MB of textures)") and each texture's look made; the pools' (#186): the liquids' list as it comes in, each with its type and what of its effects and sounds the test map has ("liquid 4: sdm_e13 h_17f999f3 lava (2 placed; also ["e13"]): material h_e46b0c7e texture h_18d2f627, model height 5.47, damage [50.0, 50.0, 30.0], effects [...] (4 of 4 in the test map's), sounds [...] (4 of 4 playable)"), each liquid's look made ("liquids: sdm_e13 h_17f999f3's look made in 2.4 ms: 1 pass, lava's class"), each pool's edit ("ground: Pool 1 poured: lava of sdm_e13, 6.0 x 6.0 m, surface +0.00, 1.50 m deep, its basin dug (undo 2 / redo 0)"); the light tool's edits and messages and each light made (#189: "t 0.27: lights: edit Row(8)", "lights: Orange: Next light: #d86d2d, 15 m, 2.50 m up", "lights: light 1 #d86d2d, 15 m made at [9.00, 1.45, 12.00] (hangs)"; a light refused past the cap is a line without it); the effects that stay (#691): the object tool's switch ("t 0.40: object tool: effects stay"), each one placed ("t 0.60: effects: placed 2 boss_mutant_molotov (flame 78/s 7 m) (Effect(438658370)) at [-4.00, -1.05, -12.00] turned 0 deg: it stays") and each run started ("t 3.60: effects: placement 2 boss_mutant_molotov (flame 78/s 7 m) starts again, after 3.00 s (run 2): boss_mutant_molotov, light light_hound_fire"; "(no end)" after an effect that lives on); the fog's edits and messages, each change of the camera's fog and of the band over the horizon (#699: "t 0.00: fog: edit Level("m14_c")", "t 0.00: fog: Fog as m14_c: #010418, 100 to 700 m", "t 0.00: fog: the camera's fog is now #010418, 100 to 700 m", "t 0.00: fog: the band over the horizon shows: #010418, to 10 degrees up, 735 m out", "t 6.13: fog: the band over the horizon is #627588 now", "t 9.13: fog: the band over the horizon is hidden"; a fog turned off: "the camera's fog is now off (a fog that never reaches)"). Without it the lists' arrivals are still a line each (the fog view's: "test tools: fogs of 53 levels, 53 with a fog, listed in 1.2 s"): "test tools: ground textures of 50 levels, 139 textures, listed in 0.9 s", "test tools: liquids of 36 levels, 83 liquid types, 15 to pour, listed in 0.7 s"; a map file's load as it goes (#188: "t 0.00: map file: "flat test": its ground, camera, fog, sky, music and squad", "t 0.00: map file: "flat test": 8 placed things asked for, 0 level objects"; what it made and its problems are printed without it) |
 
 The `BF_EDITOR_*` hooks are edit mode's: in play each is ignored with a line, but `BF_EDITOR_INVINCIBLE`,
 `BF_EDITOR_FREEZE` (#192), `BF_EDITOR_SAVE` and `BF_EDITOR_LOAD` (#188), `BF_EDITOR_LIGHT` (#189) and
@@ -3909,8 +3935,9 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     45 frames, frame 40 beside the test map's own): "Fog Grey: #627588, 25 to 90 m", the floor's distance a
     plain grey, a shade darker and less blue than the test map's own; "Fog Dark: #040302, 25 to 90 m", the
     floor going to near-black by 90 m and meeting the black over the horizon without a seam. With a level's sky
-    chosen (`BF_TEST_SKY=0.2,sdm_e34` and Dark) the ground still goes black but the sky stays bright behind it:
-    sdm_e34's beige background band over the black horizon (the fog isn't drawn on the sky). In the view
+    chosen (`BF_TEST_SKY=0.2,sdm_e34` and Dark) the ground still went black but the sky stayed bright behind it:
+    sdm_e34's beige background band over the black horizon (the fog isn't drawn on the sky; round 2's band
+    over the horizon, below, is for this). In the view
     (`--edit BF_MAP=flat BF_TEST_FREECAM=0.2,0,6,30,0,-10 BF_EDITOR_FOG=0.5,view BF_EDITOR_ROW="2,2;7,3"`, 150
     frames) the rows Grey "#627588, e05's" and Dark "#040302, mp6's" under the sky's level's, each taken in turn
     ("Fog: #627588, 25 to 90 m", then "Fog: #040302, 25 to 90 m"): the distance grey, then black.
@@ -3922,6 +3949,51 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     and by name) and play_editor_maps.rs's
     `the_fog_is_saved_and_an_older_file_has_none`; `a_map_round_trips` has a fog now. `cargo build --bins`: no
     errors or warnings.
+  * **Round 2** (the review's: Off blanked the world on a live run, and the product owner's band over the
+    horizon; the slot-4 build rebased on main's 9a0224a, against main's build of it; frames looked at):
+    * **Off keeps the camera's fog** (`BF_DETERMINISTIC=0`, pipelines built on worker threads as a live run
+      builds them; `BF_EDITOR_FOG="3,off;6,on;9,off;11,on"`, 180 frames, each frame's mean and share of near-black
+      pixels over the view's middle): m14_c in edit mode and in play and the flat map in edit mode, no frame
+      black or showing the sky alone at any toggle, where round 1's build went black on m14_c at frame 46 and
+      showed its sky alone to 69. On the flat map the far floor clears and fogs again in the frame each toggle
+      lands (the mean 84.1 to 80.4 and back); m14_c starts in a tunnel nearer than its fog's 100 m, where the
+      toggles change nothing on screen (the play run's first nine dark frames are the start's fade-in). A map
+      file saved on m14_c with its fog off (`BF_EDITOR_FOG=0.5,off BF_EDITOR_SAVE="1,M14 off"`: its `fog` `{ "on":
+      false, "colour": [0.003921569, 0.015686275, 0.09411765], "start": 100, "end": 700 }`, m14_c's own distances,
+      not the never-reaching ones the camera is given) and loaded at the
+      start (`BF_TEST_MAP_FILE`: "the camera's fog is now off (a fog that never reaches)" at its first frame), then
+      on at 4 s, off at 7, on at 9: no blank frame either.
+    * **The band over the horizon**, frame 40 against round 1's build with the same hooks: Dark under sdm_e34's
+      sky on the flat map, in play (`--test BF_TEST_GOTO=0,0,0,-40 BF_EDITOR_FOG=0,palette,dark
+      BF_TEST_SKY=0.2,sdm_e34`) and from the edit camera 4 m up (`--edit BF_TEST_FREECAM=0.2,0,4,30,0,-4`): the
+      beige band from the floor's edge to 3.3 degrees up is gone, the black running from the ground up into the
+      panorama's foot and out by 10 degrees, no line where they meet; Grey the same in grey, a haze over the
+      panorama's foot. Grey on the flat map with no sky (black): the hard line between the grey floor and the
+      black is a grey band fading up into it. On sdm_e34 itself with Dark, 80 m up over its edge
+      (`BF_TEST_FREECAM=0.2,3.7,80,37.8,0,-12`): the void past the map, beige before (the sky's background), is
+      black, fading into the panorama. e05 in play with Dark: its horizon and the sky's foot darkened (the smoke
+      over the arch, not in round 1's frame, is main's since #691: e05 in play matches main's build). With
+      nothing set (the sky picked, the map's own fog) there's no band: against main, the frames match but the
+      two where the sky's thread comes in, 2 frames apart (a thread's timing, testtools/captures.md).
+    * **Live** (`BF_DETERMINISTIC=0`, the flat map under sdm_e34's sky, `BF_EDITOR_FOG="3,palette,dark;6,palette,
+      grey;9,own;11,palette,dark"`): the frame Dark lands (46) the ground goes dark with the beige still over
+      it, the band showing the frame after (its pipeline built); Grey, the map's own (the band hidden) and Dark
+      again each show in the frame they land; no frame blank.
+    * **Tuned by eye** (a hook for it in a build not kept): solid to 0.5 or 1.5 degrees, fading to 8, 10 or 12,
+      left a brown line under Dark and a pale one under Grey where sdm_e34's background meets its panorama;
+      solid to 3, fading to 10, left none.
+    * **The status bar** (`--edit BF_MAP=flat BF_EDITOR_FOG="0.5,view;4,view,off"`): "Fog: this map's own" with
+      "a row: take it   Esc: the skies" while the view shows, "Sky: ..." again once it's turned back.
+    * **The start's farther step at the far end** (`BF_EDITOR_FOG="0.5,end,2000;0.7,start,1500;0.9,start,+;1.1,
+      end,+"`): "The fog starts as far as it can", then "The fog ends as far as it can".
+    * **Nothing else changed** (`tools/capture_diff.py frames` against main's build, the same hooks): round 1's
+      set (`--test` on flat, sdm_e34 and m14_c, `--edit` on flat, e05 without a test session, the older 192 m
+      file loaded) and e05 in play: 0 frames differ in each.
+    * `cargo test`: 181 in the library (2 more ignored) and 1266 in the bin (1 more ignored): play_editor_fog.rs's
+      nine (round 1's six, `a_fog_that_is_off_never_reaches`, `the_band_is_for_a_fog_set_that_isnt_the_maps_own`
+      and `the_band_fades_over_the_horizon`). `cargo build --bins`: no errors or warnings.
   * Not checked by a capture: a new session from the front end starting with its map's own fog again (the
     session's hooks run again on its first map, so a recipe can't set one in the first session alone); the
-    decals' fade (`fog_at` reads the camera's fog each frame, as before).
+    decals' fade (`fog_at` reads the camera's fog each frame, as before); the band under the skies of levels
+    other than sdm_e34 and e05, and where a solid sky layer keeps it short of the fog's end (mp2, e01 and
+    sdm_e01 with a fog ending past 1.5 or 2.3 km).

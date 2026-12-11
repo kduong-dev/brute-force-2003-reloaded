@@ -21,8 +21,10 @@
   #788ca8, 25 to 90 m (this map's own)"). The fog is the map's: each map starts with its own (a
   level's from its data, the flat floor's grey-blue from 25 to 90 m), the map file saves the one set
   (its `fog`), and the camera's fog follows it live, in edit mode and in play. A sky picked leaves
-  the fog alone, and the fog leaves the sky alone: under Dark a level's sky stays bright behind the
-  black ground. Hook: `BF_EDITOR_FOG=<s>,<word>[,<values>]` (in play too; [editor.md](../editor.md),
+  the fog alone, and the fog leaves the sky's layers alone; but a fog set on the map (not its own)
+  lays a band of its colour over the horizon, fading out by 10 degrees up, so the far ground meets
+  the sky without a line (under Dark, sdm_e34's beige foot goes black). Hook:
+  `BF_EDITOR_FOG=<s>,<word>[,<values>]` (in play too; [editor.md](../editor.md), "The fog" and
   "Test hooks").
 * **Music**: the list is every level of the game's list whose `data/sounds/<level>.xwb` has
   tracks (its first 16 KB read for the names; mp2, mp3, mp6 and splash_screen are empty

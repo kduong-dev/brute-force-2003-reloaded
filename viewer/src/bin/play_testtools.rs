@@ -352,8 +352,8 @@ pub(super) struct Tools {
     /// the free camera's speed (m/s; FLY_SPEED at first, the editor's wheel changes it)
     pub(super) speed: f32,
     /// a menu's list within a list is open (the music menu's tracks of one bank, play_testworld.rs
-    /// #398): Esc goes back to the menu instead of closing it, and Backspace, the demo's leave
-    /// key, goes back too (`testworld::hold_back`)
+    /// #398; the Sky tool's fog view, play_editor_fog.rs #699): Esc goes back to the menu instead of
+    /// closing it, and Backspace, the demo's leave key, goes back too (`testworld::hold_back`)
     pub(super) submenu: bool,
 }
 

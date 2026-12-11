@@ -451,7 +451,8 @@ pub fn plugin(app: &mut App) {
         .add_systems(OnExit(AppState::Switching), end_switch);
 }
 
-/// Backspace with the music menu's track list open goes back to the banks (#398), and is not the
+/// Backspace with the music menu's track list open goes back to the banks (#398), or with the Sky
+/// tool's fog view open back to the skies (#699, `Tools::submenu`), and is not the
 /// demo's own use of the key, leaving the session for the front end (play.rs `back_to_menu`, which
 /// reads it later in the frame): the press is taken off the input, as the end menu takes its
 /// presses (play_endmenu.rs `clear_presses`), and `world_menus` is told. It runs after

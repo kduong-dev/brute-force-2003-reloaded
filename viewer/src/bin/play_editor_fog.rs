@@ -8,8 +8,10 @@
 //!    `setup` gives its camera; the flat test floor's TEST_FOG, grey-blue from 25 to 90 m, `test_floor`),
 //!    and the one set on the map (`MapFog::set`: by the fog view, BF_EDITOR_FOG or a map file), which
 //!    takes its place. A fog is on or off, a colour, and where it starts and ends (`Fog`): bevy's linear
-//!    `DistanceFog` on the main camera, as a level's is drawn. Off, the camera has none, as a level
-//!    without a fog. Each map starts with its own (a level switch, IMPORT LEVEL, CREATE LEVEL, TEST
+//!    `DistanceFog` on the main camera, as a level's is drawn. Off, it is one that never reaches (its
+//!    colour see-through, from OFF_START): taking the camera's `DistanceFog` off would change every
+//!    material's pipeline (bevy's view key has the fog in it), and while they compile again the world
+//!    isn't drawn. Each map starts with its own (a level switch, IMPORT LEVEL, CREATE LEVEL, TEST
 //!    LEVEL): nothing is set.
 //!  - **Live** (`apply_fog`): the camera's `DistanceFog` follows the map's fog in edit mode and in play
 //!    (one camera for both), so everything that reads the fog follows it: bevy's fog in every material
@@ -17,6 +19,13 @@
 //!    which fades the game's decals by the fog at them. The camera is written only when its fog isn't
 //!    the map's (a map with nothing set keeps the fog `setup` gave it, untouched), and it sees at least as
 //!    far as the fog ends (a flat floor's camera has bevy's 1000 m).
+//!  - **Over the horizon** (`FogBand`, `band`): the sky isn't fogged (a level's sky layers have no fog,
+//!    as the game draws them), so a fog set on the map that isn't its own (Dark under a level's bright
+//!    sky) meets the sky in a hard line. A band of the fog's colour, round the camera just past where the
+//!    fog ends, covers the ground's edge and the sky's lowest few degrees, fading out upward (BAND_SOLID,
+//!    BAND_TOP: guesses set by eye), so the two meet without a line. The product owner's request; the
+//!    game has no such band. Only for a fog set on the map that is on and isn't its own (`MapFog::band`):
+//!    the levels with their own fog are drawn as before.
 //!  - **The fog view** (`FogTool`, edit mode's): the Sky tool's button "Fog..." (play_testworld.rs
 //!    `publish`) turns its browser to the fog's list and buttons; Esc, Backspace or its Back button turns
 //!    it back to the skies (play_testworld.rs `world_menus`, which passes the Sky tool's requests on here
@@ -44,8 +53,8 @@
 //! or 0-255 when one is over 1); `palette,<n|name>` (a colour preset: its place from 0, Grey and Dark
 //! first, or its name: `palette,grey`, `palette,dark`);
 //! `sky` (the chosen sky's level's colour); `red|green|blue,<+|->`; `start|end,<m|+|->`; `view[,off]` (the
-//! Sky tool opened on the fog view, edit mode's). In edit mode and in play. BF_TOOLS_LOG prints each edit
-//! and each change of the camera's fog.
+//! Sky tool opened on the fog view, edit mode's). In edit mode and in play. BF_TOOLS_LOG prints each edit,
+//! each change of the camera's fog and each of the band over the horizon.
 
 use std::collections::HashMap;
 use std::sync::{mpsc::Receiver, Mutex};
@@ -54,9 +63,14 @@ use bevy::app::MainScheduleOrder;
 use bevy::asset::RenderAssetUsages;
 use bevy::ecs::schedule::ScheduleLabel;
 use bevy::ecs::system::SystemParam;
+use bevy::pbr::NotShadowCaster;
+use bevy::render::mesh::{Indices, PrimitiveTopology, VertexAttributeValues};
+use bevy::render::storage::ShaderStorageBuffer;
+use bevy::render::view::NoFrustumCulling;
 use bf_viewer::bf::bxml::SchemaSet;
 use bf_viewer::bf::level::Level;
 use bf_viewer::json::Value;
+use bf_viewer::level_scene::{lamps_of, LevelMaterial, SkyLayer, TERRAIN_LAYER_SORT};
 
 use super::*;
 use super::editor_screen::{Ask, ListRow, ToolButton, ToolLists};
@@ -80,6 +94,16 @@ const MAX_DISTANCE: f32 = DISTANCES[DISTANCES.len() - 1];
 /// How far the Red, Green and Blue buttons move their channel (of 255, as the levels' `<color>`
 /// writes it): 64 steps from none to all. The demo's.
 const CHANNEL_STEP: i32 = 4;
+/// Where a fog that's off starts on the camera (m; `Fog::distance_fog`): far past anything drawn (a
+/// level's camera sees 5000 m, the fog's farthest end is MAX_DISTANCE). Off is a fog that never
+/// reaches, not the camera's `DistanceFog` taken away: bevy keys every mesh's pipeline on the view
+/// having one (bevy_pbr 0.16.1 render/mesh.rs, `Has<DistanceFog>` into `MeshPipelineKey::DISTANCE_FOG`),
+/// so taking it off or putting it back built every material's pipeline again, and with them built on
+/// worker threads (a live run, `BF_DETERMINISTIC=0`) the world went black for about 0.4 s, then showed
+/// its sky alone (#699's tester: m14_c, frames 46 to 69).
+const OFF_START: f32 = 1.0e6;
+/// Where a fog that's off ends (m): past OFF_START, so the share stays 0 short of it.
+const OFF_END: f32 = 2.0e6;
 /// The fog view's heading of the colour rows.
 const COLOURS: &str = "colours";
 /// The colour rows' quick picks, first under the chosen sky's level's (the product owner's ask of
@@ -118,6 +142,34 @@ const SWATCH_GROUND: [f32; 3] = [108.0, 114.0, 112.0];
 /// The small swatch's frame (sRGB 0-255), so a dark fog shows on the browser's dark background. The
 /// demo's.
 const SWATCH_FRAME: [f32; 3] = [120.0, 124.0, 130.0];
+/// How high over the horizon the band (`FogBand`) is the fog's colour alone (degrees up from the
+/// camera's level). A guess, set by eye on sdm_e34's sky over the flat map, whose background colour
+/// shows under its panorama from the floor's edge to 3.3 degrees up (from the edit camera 4 m over the
+/// floor): solid to 3 degrees, the band covers it all but a sliver it mostly covers too. Tried against
+/// 0.5 and 1.5 (to 8, 10 and 12 degrees), which left a brown line under Dark and a pale one under Grey
+/// where the background meets the panorama.
+const BAND_SOLID: f32 = 3.0;
+/// How high it reaches (degrees up), fading from BAND_SOLID (`band_alpha`): a guess set by eye with
+/// BAND_SOLID, over the panorama's foot.
+const BAND_TOP: f32 = 10.0;
+/// The band's rows that fade it, from BAND_SOLID to BAND_TOP (its alpha is the vertices', in straight
+/// lines between them). The demo's.
+const BAND_FADE_ROWS: usize = 8;
+/// The band's columns round the camera. The demo's: at 64, a side strays from the circle by 0.12 % of
+/// its distance.
+const BAND_COLUMNS: usize = 64;
+/// How far out the band sits, past the fog's end (x its end distance; `band_reach`): where the ground
+/// under it is all fog already. The demo's.
+const BAND_PAST_END: f32 = 1.05;
+/// How far in from the nearest solid sky layer over the horizon the band sits (x its distance;
+/// `band_reach`): within the sides between the layer's vertices (a ring of 12 sides comes in to 0.966
+/// of its vertices' distance). The demo's.
+const BAND_SKY_MARGIN: f32 = 0.9;
+/// The band's place among the see-through things (its material's `depth_bias`, which bevy adds to the
+/// distance it sorts them by; its depth test unbiased, as the sky's: `Lamps::layer_bias`): after the
+/// sky's layers (level_scene.rs SKY_SORT, -2e6 and 10 more a layer) and before the terrain's layers
+/// (TERRAIN_LAYER_SORT, -1e6) and everything else, so it lies over the sky and under all the world's.
+const BAND_SORT: f32 = TERRAIN_LAYER_SORT - 1.0e5;
 
 /// A fog as the demo draws it (bevy's linear `DistanceFog`, as a level's is drawn): whether it's on, its
 /// colour (sRGB, 0-1 a channel) and where it starts and ends (m from the camera).
@@ -139,10 +191,18 @@ impl Fog {
         Fog { on: true, colour, start, end }
     }
 
-    /// The camera's component for it (on or not), as play.rs `setup` makes a level's: linear, from
-    /// `start` to `end`, bevy's defaults for the rest (no light scattering).
+    /// The camera's component for it, as play.rs `setup` makes a level's: on, linear from `start` to
+    /// `end`, bevy's defaults for the rest (no light scattering). Off, a fog that never reaches: its
+    /// colour's alpha 0 and its distances OFF_START and OFF_END, so it lays nothing anywhere (bevy's
+    /// `linear_fog` mixes by the alpha times the share, play_fx.rs `fog_at` gives the share 0), and the
+    /// camera keeps a `DistanceFog` (see OFF_START).
     pub(super) fn distance_fog(&self) -> DistanceFog {
-        DistanceFog { color: Color::srgb(self.colour[0], self.colour[1], self.colour[2]), falloff: FogFalloff::Linear { start: self.start, end: self.end }, ..default() }
+        let [r, g, b] = self.colour;
+        if self.on {
+            DistanceFog { color: Color::srgb(r, g, b), falloff: FogFalloff::Linear { start: self.start, end: self.end }, ..default() }
+        } else {
+            DistanceFog { color: Color::srgba(r, g, b, 0.0), falloff: FogFalloff::Linear { start: OFF_START, end: OFF_END }, ..default() }
+        }
     }
 
     /// Whether the camera's `f` is this fog's (`distance_fog`, to the bit).
@@ -258,7 +318,26 @@ impl MapFog {
         let fog = self.now().map_or("none".to_string(), |f| f.words());
         if self.set.is_some() { fog } else { format!("{fog} (this map's own)") }
     }
+
+    /// The fog the band over the horizon is drawn for (`FogBand`): one set on the map, on, and not its
+    /// own. None for the map's own fog, which a level's data made for its own sky (and the test floor's
+    /// has none): the frames of a map with nothing set stay as they were.
+    fn band(&self) -> Option<Fog> {
+        self.set.filter(|f| f.on && Some(*f) != self.own)
+    }
 }
+
+/// The band of the fog's colour over the horizon (the product owner's ask of 2026-12-11, #699): with a
+/// fog set on the map (`MapFog::band`), the foot of the sky is that colour, fading out over it, so the
+/// far ground, fogged to the colour, meets the sky without a seam (Dark's black ground under sdm_e34's
+/// sky met its beige background in a hard line). The demo's own: the game draws its sky without fog,
+/// each level's fog colour chosen for its own sky. A piece of a sphere round the camera (`band_mesh`:
+/// from straight down to BAND_TOP over the horizon), BAND_PAST_END past the fog's end (`band_reach`),
+/// drawn in the fog's colour unlit and unfogged, blended by its vertices' alpha (`band_alpha`), after
+/// the sky's layers and before everything else see-through (BAND_SORT), and behind every solid thing
+/// nearer than it (its depth test): where it lies over the ground, the ground is all fog already.
+#[derive(Component)]
+struct FogBand;
 
 /// What a row of the fog view's list gives when it's taken.
 #[derive(Clone, Debug, PartialEq)]
@@ -286,9 +365,14 @@ type Scan = (Vec<(String, Option<LevelFog>)>, f32);
 /// The fog view's state (edit mode's; see the module's notes): whether it shows (the Sky tool's), its
 /// pick, the Sky tool's requests play_testworld.rs passed on while it shows, its rows and what they were
 /// made from, and the session's levels' fogs (read once: `scan`, or a level alone as a hook or a row
-/// needs it), and the swatches made (by colour).
+/// needs it), and the swatches made (by colour); and the band over the horizon's mesh and material (made
+/// once a session, `band`), the colour its material has and whether it shows.
 #[derive(Resource, Default)]
 pub(super) struct FogTool {
+    band_mesh: Option<Handle<Mesh>>,
+    band_material: Option<Handle<LevelMaterial>>,
+    band_colour: Option<[f32; 3]>,
+    band_shown: bool,
     pub(super) view: bool,
     pick: usize,
     /// the Sky tool's row asked for and button pressed this frame, while the view shows
@@ -414,25 +498,28 @@ fn step_distance(now: f32, up: bool) -> Option<f32> {
 }
 
 /// The fog's start moved (`a`), its end taken along past it where the start would reach it; Err: why it
-/// can't (at its nearest or farthest).
+/// can't (at its nearest or farthest: a step farther with the end at the farthest and the start a step
+/// short of it, where it already is, is one it can't take).
 fn move_start(f: &mut Fog, a: Amount) -> Result<(), String> {
+    const FARTHEST: &str = "The fog starts as far as it can";
     let start = match a {
-        Amount::More => step_distance(f.start, true).ok_or("The fog starts as far as it can")?,
+        Amount::More => step_distance(f.start, true).ok_or(FARTHEST)?,
         Amount::Less => step_distance(f.start, false).ok_or("The fog starts at the camera already")?,
         Amount::To(v) => v.clamp(0.0, MAX_DISTANCE),
     };
-    if start >= f.end - 1e-3 {
+    let (start, end) = if start < f.end - 1e-3 {
+        (start, f.end)
+    } else {
         match step_distance(start, true) {
-            Some(end) => f.end = end,
+            Some(end) => (start, end),
             // (at the farthest: the start a step short of it)
-            None => {
-                f.end = MAX_DISTANCE;
-                f.start = step_distance(MAX_DISTANCE, false).unwrap_or(0.0);
-                return Ok(());
-            }
+            None => (step_distance(MAX_DISTANCE, false).unwrap_or(0.0), MAX_DISTANCE),
         }
+    };
+    if matches!(a, Amount::More) && (start, end) == (f.start, f.end) {
+        return Err(FARTHEST.into());
     }
-    f.start = start;
+    (f.start, f.end) = (start, end);
     Ok(())
 }
 
@@ -568,7 +655,8 @@ struct Input<'w> {
 }
 
 /// What it changes: the tools (the Sky tool opened on the view), the screen's lists, the status bar, the
-/// swatches' images, and the camera's fog and its reach.
+/// swatches' images, the camera's fog and its reach (and its place, the band's centre), and the band over
+/// the horizon (its mesh, material and lights' buffer, made once; the sky's layers it keeps inside).
 #[derive(SystemParam)]
 struct Making<'w, 's> {
     commands: Commands<'w, 's>,
@@ -576,13 +664,19 @@ struct Making<'w, 's> {
     seam: ResMut<'w, ToolLists>,
     status: ResMut<'w, UsePanel>,
     images: ResMut<'w, Assets<Image>>,
-    cameras: Query<'w, 's, (Entity, Option<&'static mut DistanceFog>, &'static mut Projection), With<MainCamera>>,
+    cameras: Query<'w, 's, (Entity, Option<&'static mut DistanceFog>, &'static mut Projection, &'static Transform), With<MainCamera>>,
+    meshes: ResMut<'w, Assets<Mesh>>,
+    materials: ResMut<'w, Assets<LevelMaterial>>,
+    buffers: ResMut<'w, Assets<ShaderStorageBuffer>>,
+    bands: Query<'w, 's, (&'static mut Transform, &'static mut Visibility), (With<FogBand>, Without<MainCamera>)>,
+    skies: Query<'w, 's, (&'static Mesh3d, &'static MeshMaterial3d<LevelMaterial>, &'static GlobalTransform), With<SkyLayer>>,
 }
 
 /// The fog each frame of a test session (see the module's notes): a new map's own fog (nothing set, the
 /// view turned back); the levels' scan taken in; the hooks, and with the view showing its row and button
 /// and Enter, made into edits and done in turn; the view turned back with the Sky tool closed or out of
-/// edit mode; the view's list, pick, buttons and note; and the camera's fog made the map's.
+/// edit mode; the view's list, pick, buttons and note; the camera's fog made the map's; and the band over
+/// the horizon (`band`).
 fn fog_tool(mut fog: ResMut<MapFog>, mut tool: ResMut<FogTool>, input: Input, mut making: Making) {
     let (fog, t) = (&mut *fog, &mut *tool);
     let log = std::env::var("BF_TOOLS_LOG").is_ok();
@@ -601,8 +695,9 @@ fn fog_tool(mut fog: ResMut<MapFog>, mut tool: ResMut<FogTool>, input: Input, mu
         t.asked = (None, None);
         t.made_from.clear();
     }
-    // the levels' scan, once in
-    let got = t.scan.as_ref().and_then(|r| r.lock().ok().and_then(|r| r.try_recv().ok()));
+    // the levels' scan, once in (a thread that ended without its list gives none, so the view's list
+    // doesn't wait on it for ever: play_editor_paint.rs `poll`)
+    let got = t.scan.as_ref().and_then(|r| super::editor_paint::poll(r, || (vec![], 0.0)));
     if let Some((found, secs)) = got {
         let n = found.iter().filter(|f| f.1.is_some()).count();
         println!("test tools: fogs of {} levels, {n} with a fog, listed in {secs:.1} s", found.len());
@@ -667,6 +762,7 @@ fn fog_tool(mut fog: ResMut<MapFog>, mut tool: ResMut<FogTool>, input: Input, mu
         publish(fog, t, &input, &mut making);
     }
     apply_fog(fog, &mut making, log, now);
+    band(fog, t, &mut making, log, now);
 }
 
 /// The chosen sky's level (play_testworld.rs `World::picked`: a level's sky picked, else on a level the
@@ -832,9 +928,13 @@ fn rows(fog: &MapFog, t: &mut FogTool, input: &Input, images: &mut Assets<Image>
     out
 }
 
+/// The status bar's name and hints while the fog view shows (play_editor_screen.rs `ToolList::status`, in
+/// place of the Sky tool's "Sky" and "a row: show that sky"). The demo's words.
+const STATUS: (&str, &str) = ("Fog", "a row: take it   Esc: the skies");
+
 /// The view on the editor's screen (play_editor_screen.rs `ToolLists`, the Sky tool's list), each frame it
 /// shows: its rows (made again when what they show changes: the levels' list in, the sky chosen, the
-/// map's own fog), its pick, its buttons and its note (the fog now).
+/// map's own fog), its pick, its buttons, its note (the fog now) and the status bar's words (STATUS).
 fn publish(fog: &MapFog, t: &mut FogTool, input: &Input, making: &mut Making) {
     let sky = sky_level(input);
     let key = format!("{:?} {sky:?} {:?} {}", fog.own, sky.as_ref().map(|z| t.levels.get(z).copied()), t.listed);
@@ -851,22 +951,22 @@ fn publish(fog: &MapFog, t: &mut FogTool, input: &Input, making: &mut Making) {
     t.pick = t.pick.min(t.rows.len().saturating_sub(1));
     list.pick = Some(t.pick);
     list.partial = !t.listed;
+    list.status = Some((STATUS.0.to_string(), STATUS.1.to_string()));
     let listing = if t.listed { "" } else { "\n(listing the levels' fogs...)" };
     let note = format!("fog: {}\na level: its whole fog; a colour: the colour{listing}", fog.words());
     list.show(buttons(fog.now()).into_iter().map(|b| b.0).collect(), note);
 }
 
-/// The camera's fog made the map's (`MapFog::now`): put on, changed or taken off, only where it isn't the
-/// map's already (a map with nothing set keeps the fog `setup` gave its camera); the camera's reach out to
-/// the fog's end where that's farther (never in). BF_TOOLS_LOG prints each change.
+/// The camera's fog made the map's (`MapFog::now`): its `DistanceFog` changed in place where it isn't the
+/// map's already (a map with nothing set keeps the fog `setup` gave its camera), never taken off (a fog
+/// that's off is one that never reaches: OFF_START), and put on only on a camera without one (a map
+/// whose own fog is none, then one set on it: none of the game's levels is without one); the camera's
+/// reach out to the fog's end where that's farther (never in; not for a fog that's off). BF_TOOLS_LOG
+/// prints each change.
 fn apply_fog(fog: &MapFog, making: &mut Making, log: bool, now: f32) {
-    let want = fog.now().filter(|f| f.on);
-    for (e, have, mut projection) in &mut making.cameras {
+    let want = fog.now();
+    for (e, have, mut projection, _) in &mut making.cameras {
         let changed = match (want, have) {
-            (None, Some(_)) => {
-                making.commands.entity(e).remove::<DistanceFog>();
-                true
-            }
             (Some(f), None) => {
                 making.commands.entity(e).insert(f.distance_fog());
                 true
@@ -878,7 +978,7 @@ fn apply_fog(fog: &MapFog, making: &mut Making, log: bool, now: f32) {
             _ => false,
         };
         // (read first: the projection is written, and marked changed, only when it must reach farther)
-        if let (Some(f), Projection::Perspective(p)) = (want, &*projection) {
+        if let (Some(f), Projection::Perspective(p)) = (want.filter(|f| f.on), &*projection) {
             if p.far < f.end {
                 if let Projection::Perspective(p) = projection.as_mut() {
                     p.far = f.end;
@@ -886,24 +986,191 @@ fn apply_fog(fog: &MapFog, making: &mut Making, log: bool, now: f32) {
             }
         }
         if changed && log {
-            println!("t {now:.2}: fog: the camera's fog is now {}", want.map_or("none".to_string(), |f| f.words()));
+            let words = match want {
+                Some(f) if f.on => f.words(),
+                Some(_) => "off (a fog that never reaches)".to_string(),
+                None => "none".to_string(),
+            };
+            println!("t {now:.2}: fog: the camera's fog is now {words}");
         }
     }
+}
+
+/// The band's alpha at `up` degrees over the camera's level (`FogBand`): 1 up to BAND_SOLID (and all the
+/// way down), fading smoothly (a smoothstep) to 0 at BAND_TOP.
+fn band_alpha(up: f32) -> f32 {
+    let x = ((up - BAND_SOLID) / (BAND_TOP - BAND_SOLID)).clamp(0.0, 1.0);
+    1.0 - x * x * (3.0 - 2.0 * x)
+}
+
+/// The band's mesh (`FogBand`): a piece of a sphere of radius 1 round its centre, from straight down to
+/// BAND_TOP over the level, BAND_COLUMNS round, its rows (degrees up) closer together where it fades
+/// (BAND_FADE_ROWS from BAND_SOLID to BAND_TOP), each vertex white with the band's alpha there
+/// (`band_alpha`: the material's colour is the fog's) and its normal toward the centre. Kept in the main
+/// world too (as level_scene.rs keeps the sky's meshes): the one mesh serves each map's band.
+fn band_mesh() -> Mesh {
+    let mut rows: Vec<f32> = vec![-90.0, -60.0, -30.0, -10.0, -3.0, 0.0, BAND_SOLID];
+    rows.extend((1..=BAND_FADE_ROWS).map(|k| BAND_SOLID + (BAND_TOP - BAND_SOLID) * k as f32 / BAND_FADE_ROWS as f32));
+    let (mut at, mut normals, mut colours, mut indices) = (vec![], vec![], vec![], vec![]);
+    for &up in &rows {
+        let (sin, cos) = up.to_radians().sin_cos();
+        for c in 0..=BAND_COLUMNS {
+            let (s, k) = (c as f32 / BAND_COLUMNS as f32 * std::f32::consts::TAU).sin_cos();
+            let p = Vec3::new(cos * k, sin, cos * s);
+            at.push(p.to_array());
+            normals.push((-p).to_array());
+            colours.push([1.0, 1.0, 1.0, band_alpha(up)]);
+        }
+    }
+    let across = (BAND_COLUMNS + 1) as u32;
+    for r in 0..rows.len() as u32 - 1 {
+        for c in 0..BAND_COLUMNS as u32 {
+            let (a, b) = (r * across + c, (r + 1) * across + c);
+            indices.extend([a, b, a + 1, a + 1, b, b + 1]);
+        }
+    }
+    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
+        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, at)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
+        .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, colours)
+        .with_inserted_indices(Indices::U32(indices))
+}
+
+/// The band's material (`FogBand`): the level materials' kind (level_scene.rs `LevelMaterial`, as the
+/// sky's layers are drawn: no new pipeline kind), colour `c`, unlit and unfogged, blended, both sides,
+/// sorted by BAND_SORT with its depth test unbiased (`Lamps::layer_bias` 0, which the sort's bias would
+/// otherwise set), and lit by no lamps.
+fn band_material(c: [f32; 3], buffers: &mut Assets<ShaderStorageBuffer>) -> LevelMaterial {
+    LevelMaterial {
+        base: StandardMaterial { base_color: Color::srgb(c[0], c[1], c[2]), unlit: true, fog_enabled: false, alpha_mode: AlphaMode::Blend,
+                                 double_sided: true, cull_mode: None, depth_bias: BAND_SORT, ..default() },
+        extension: bf_viewer::level_scene::Lamps { layer_bias: Some(0), ..lamps_of(None, buffers) },
+    }
+}
+
+/// How far from the camera at `eye` the band sits (m; `FogBand`): BAND_PAST_END past the fog's `end`,
+/// where the ground it lies over is all fog already; but within the nearest solid (opaque) sky layer
+/// over the horizon, at BAND_SKY_MARGIN of that layer's nearest vertex up to BAND_TOP and a little
+/// over, as a solid layer writes its depth and would hide the band behind it. (The see-through layers
+/// write none: the band is drawn over them wherever it lies.) Over the game's levels' skies (their level
+/// files' sky meshes, measured from each sky's centre) the solid ones nearest over the horizon are mp2's
+/// ring at 1660 m and e01's (and sdm_e01's) dome at 2512 m; the others are 8.9 km away or farther, or
+/// are flat tops high over the horizon (sdm_e34's, 24 degrees up), so the band sits past the fog's end
+/// but under those two with a fog ending beyond them.
+fn band_reach(end: f32, eye: Vec3, making: &Making) -> f32 {
+    let over = (BAND_TOP + 2.0).to_radians().tan();
+    let mut near = f32::INFINITY;
+    for (mesh, material, at) in &making.skies {
+        if making.materials.get(&material.0).is_none_or(|m| m.base.alpha_mode != AlphaMode::Opaque) {
+            continue;
+        }
+        let Some(VertexAttributeValues::Float32x3(points)) = making.meshes.get(&mesh.0).and_then(|m| m.attribute(Mesh::ATTRIBUTE_POSITION)) else { continue };
+        for p in points {
+            let d = at.transform_point(Vec3::from(*p)) - eye;
+            if d.y <= Vec2::new(d.x, d.z).length() * over {
+                near = near.min(d.length());
+            }
+        }
+    }
+    (end * BAND_PAST_END).min(near * BAND_SKY_MARGIN)
+}
+
+/// The band over the horizon each frame (`FogBand`): while the map's fog is one set on it that isn't its
+/// own (`MapFog::band`), round the camera at `band_reach`, in the fog's colour; hidden otherwise. Its mesh
+/// and material are made the first time it's wanted in the session, the entity the first time on a map
+/// (a map's end takes it with the map's other things: play.rs `end_play`). BF_TOOLS_LOG prints it shown,
+/// recoloured and hidden.
+fn band(fog: &MapFog, t: &mut FogTool, making: &mut Making, log: bool, now: f32) {
+    let eye = making.cameras.iter().next().map(|c| c.3.translation);
+    let (Some(f), Some(eye)) = (fog.band(), eye) else {
+        for (_, mut seen) in &mut making.bands {
+            if *seen != Visibility::Hidden {
+                *seen = Visibility::Hidden;
+            }
+        }
+        if t.band_shown && log {
+            println!("t {now:.2}: fog: the band over the horizon is hidden");
+        }
+        t.band_shown = false;
+        return;
+    };
+    let reach = band_reach(f.end, eye, making);
+    // (the material made once a session, its colour set when the fog's changes)
+    let material = match &t.band_material {
+        Some(m) => m.clone(),
+        None => {
+            let m = band_material(f.colour, &mut making.buffers);
+            let handle = making.materials.add(m);
+            t.band_material = Some(handle.clone());
+            t.band_colour = Some(f.colour);
+            handle
+        }
+    };
+    if t.band_colour != Some(f.colour) {
+        if let Some(m) = making.materials.get_mut(&material) {
+            m.base.base_color = Color::srgb(f.colour[0], f.colour[1], f.colour[2]);
+        }
+        t.band_colour = Some(f.colour);
+        if t.band_shown && log {
+            println!("t {now:.2}: fog: the band over the horizon is {} now", hex(f.colour));
+        }
+    }
+    let place = Transform::from_translation(eye).with_scale(Vec3::splat(reach));
+    if making.bands.is_empty() {
+        let mesh = t.band_mesh.get_or_insert_with(|| making.meshes.add(band_mesh())).clone();
+        making.commands.spawn((FogBand, Mesh3d(mesh), MeshMaterial3d(material), place, Visibility::Visible, NotShadowCaster, NoFrustumCulling));
+    }
+    for (mut tr, mut seen) in &mut making.bands {
+        if *tr != place {
+            *tr = place;
+        }
+        if *seen != Visibility::Visible {
+            *seen = Visibility::Visible;
+        }
+    }
+    if !t.band_shown && log {
+        println!("t {now:.2}: fog: the band over the horizon shows: {}, to {BAND_TOP} degrees up, {} m out", hex(f.colour), metres(reach.round()));
+    }
+    t.band_shown = true;
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    /// The flat test floor's camera keeps the fog play.rs `test_floor` gave it before #699, to the bit,
+    /// so a map with nothing set draws main's frames; a fog a step off it isn't taken for it.
     #[test]
     fn the_test_floors_fog_is_the_one_it_had() {
-        // play.rs test_floor's camera before #699, to the bit: the map with nothing set keeps it
         let before = DistanceFog { color: Color::srgb(0.47, 0.55, 0.66), falloff: FogFalloff::Linear { start: 25.0, end: 90.0 }, ..default() };
         assert!(TEST_FOG.drawn_as(&before));
         assert!(!Fog { end: 91.0, ..TEST_FOG }.drawn_as(&before));
         assert!(!Fog { colour: [0.47, 0.55, 0.67], ..TEST_FOG }.drawn_as(&before));
     }
 
+    /// A fog that's off is still a `DistanceFog` on the camera (taking it off built every pipeline
+    /// again: OFF_START), one that lays nothing anywhere: its alpha 0, and its share 0 out past where
+    /// anything is drawn, by bevy's linear formula and by play_fx.rs `fog_at`'s. It isn't taken for the
+    /// same fog on, nor the other way round.
+    #[test]
+    fn a_fog_that_is_off_never_reaches() {
+        let off = Fog { on: false, ..TEST_FOG };
+        let d = off.distance_fog();
+        assert_eq!(d.color.alpha(), 0.0);
+        let FogFalloff::Linear { start, end } = d.falloff else { panic!("not linear") };
+        for at in [0.0, 90.0, 2000.0, 5000.0, 47918.0] {
+            // (bevy_pbr fog.wgsl linear_fog: alpha x (1 - clamp((end - d) / (end - start), 0, 1)))
+            assert_eq!(1.0 - ((end - at) / (end - start)).clamp(0.0, 1.0), 0.0, "bevy's share at {at} m");
+            // (play_fx.rs fog_at)
+            assert_eq!(((at - start) / (end - start)).clamp(0.0, 1.0), 0.0, "fog_at's share at {at} m");
+        }
+        assert!(off.drawn_as(&d) && !TEST_FOG.drawn_as(&d) && !off.drawn_as(&TEST_FOG.distance_fog()));
+        assert_eq!(TEST_FOG.distance_fog().color.alpha(), 1.0);
+    }
+
+    /// The start and the end keep their order as either moves (the other taken along), a level's own
+    /// distance between two steps goes to the next, and a step past the nearest or the farthest is
+    /// refused with a line saying so, the start's farther step at the far end too.
     #[test]
     fn the_start_stays_nearer_than_the_end() {
         let mut f = Fog { start: 80.0, end: 90.0, ..TEST_FOG };
@@ -917,9 +1184,11 @@ mod tests {
         move_start(&mut f, Amount::Less).unwrap();
         assert_eq!(f.start, 0.0);
         assert!(move_start(&mut f, Amount::Less).is_err(), "nothing nearer than the camera");
-        let mut f = Fog { start: 1500.0, end: 2000.0, ..TEST_FOG };
-        assert!(move_end(&mut f, Amount::More).is_err());
+        let mut f = Fog { start: 1200.0, end: 1500.0, ..TEST_FOG };
         move_start(&mut f, Amount::More).unwrap();
+        assert_eq!((f.start, f.end), (1500.0, 2000.0), "the end taken to the farthest");
+        assert_eq!(move_end(&mut f, Amount::More), Err("The fog ends as far as it can".to_string()));
+        assert_eq!(move_start(&mut f, Amount::More), Err("The fog starts as far as it can".to_string()));
         assert_eq!((f.start, f.end), (1500.0, 2000.0), "the start stays a step short of the farthest end");
         let mut f = TEST_FOG;
         move_end(&mut f, Amount::To(500.0)).unwrap();
@@ -933,6 +1202,8 @@ mod tests {
         assert!(check(&f).is_ok());
     }
 
+    /// The Red, Green and Blue buttons step a channel by CHANNEL_STEP of 255, on the 255 steps a level's
+    /// colour is written in, and stop at 0 and 255.
     #[test]
     fn the_channels_step_in_255ths() {
         assert_eq!(step_channel(60.0 / 255.0, true), 64.0 / 255.0);
@@ -942,6 +1213,8 @@ mod tests {
         assert_eq!(step_channel(0.47, false), 116.0 / 255.0);
     }
 
+    /// A map file's fog comes back as it was written, off too; `on` missing reads as on; a colour,
+    /// distances or `on` the editor couldn't have written are refused.
     #[test]
     fn a_fog_round_trips_and_a_bad_one_is_refused() {
         let f = Fog { on: false, colour: [1.0 / 255.0, 4.0 / 255.0, 24.0 / 255.0], start: 100.0, end: 700.0 };
@@ -959,6 +1232,8 @@ mod tests {
         assert!(read(r#"[1, 2, 3]"#).is_err());
     }
 
+    /// BF_EDITOR_FOG's words and values (`Op::read`), and the colour presets by place and by name
+    /// (`palette_named`): the quick picks Grey and Dark first, then Grey-blue, then the nine groups.
     #[test]
     fn the_hooks_words() {
         let a = |s: &[&str]| s.iter().map(|x| x.to_string()).collect::<Vec<_>>();
@@ -983,12 +1258,58 @@ mod tests {
         assert!(palette_named("12").is_none() && palette_named("plaid").is_none());
     }
 
+    /// The distance steps run from the camera out to 2 km and past 1000 m, in order, and hold every
+    /// level's own start and end (m14_c's 700 m the farthest).
     #[test]
     fn the_steps_reach_from_the_camera_to_2_km() {
         assert_eq!(DISTANCES[0], 0.0);
         assert!(DISTANCES.windows(2).all(|w| w[0] < w[1]));
         assert!(DISTANCES.contains(&1000.0) && MAX_DISTANCE >= 1000.0);
-        // (every level's own start and end is within them: m14_c's 700 m the farthest)
         assert!(check(&Fog { start: 100.0, end: 700.0, ..TEST_FOG }).is_ok());
+    }
+
+    /// The band over the horizon is drawn for a fog set on the map that's on and isn't the map's own,
+    /// and for nothing else: the map's own fog, one set to the same values, one that's off.
+    #[test]
+    fn the_band_is_for_a_fog_set_that_isnt_the_maps_own() {
+        let grey = Fog { colour: rgb_of([98, 117, 136]), ..TEST_FOG };
+        let mut fog = MapFog::default();
+        fog.set_own(Some(TEST_FOG));
+        assert_eq!(fog.band(), None, "the map's own");
+        fog.load(grey);
+        assert_eq!(fog.band(), Some(grey));
+        fog.load(TEST_FOG);
+        assert_eq!(fog.band(), None, "set to the map's own values");
+        fog.load(Fog { on: false, ..grey });
+        assert_eq!(fog.band(), None, "off");
+        let mut none = MapFog::default();
+        none.load(grey);
+        assert_eq!(none.band(), Some(grey), "a map with no fog of its own");
+    }
+
+    /// The band is the fog's colour alone up to BAND_SOLID (and below the horizon), fades out smoothly
+    /// to BAND_TOP and no higher; its mesh is a piece of the unit sphere, each row's vertices with that
+    /// row's alpha, from straight down to BAND_TOP.
+    #[test]
+    fn the_band_fades_over_the_horizon() {
+        assert_eq!(band_alpha(-90.0), 1.0);
+        assert_eq!(band_alpha(0.0), 1.0);
+        assert_eq!(band_alpha(BAND_SOLID), 1.0);
+        assert_eq!(band_alpha(BAND_TOP), 0.0);
+        assert_eq!(band_alpha(30.0), 0.0);
+        let steps: Vec<f32> = (0..=40).map(|k| band_alpha(BAND_SOLID + (BAND_TOP - BAND_SOLID) * k as f32 / 40.0)).collect();
+        assert!(steps.windows(2).all(|w| w[1] < w[0]), "{steps:?}");
+        let mesh = band_mesh();
+        let Some(VertexAttributeValues::Float32x3(at)) = mesh.attribute(Mesh::ATTRIBUTE_POSITION) else { panic!("no positions") };
+        let Some(VertexAttributeValues::Float32x4(colours)) = mesh.attribute(Mesh::ATTRIBUTE_COLOR) else { panic!("no colours") };
+        let rows = 7 + BAND_FADE_ROWS;
+        assert_eq!(at.len(), rows * (BAND_COLUMNS + 1));
+        assert_eq!(mesh.indices().map(|i| i.len()), Some((rows - 1) * BAND_COLUMNS * 6));
+        assert!(at.iter().all(|p| (Vec3::from(*p).length() - 1.0).abs() < 1e-5));
+        let top = BAND_TOP.to_radians().sin();
+        assert!(at.iter().all(|p| p[1] >= -1.0 - 1e-6 && p[1] <= top + 1e-6));
+        for (p, c) in at.iter().zip(colours) {
+            assert!((c[3] - band_alpha(p[1].clamp(-1.0, 1.0).asin().to_degrees())).abs() < 1e-3, "{p:?} {c:?}");
+        }
     }
 }
