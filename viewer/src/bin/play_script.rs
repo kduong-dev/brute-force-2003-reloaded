@@ -208,10 +208,11 @@ pub fn set_cutscene(on: bool) {
 /// which FUN_00129530 applies as its player's control and its brain off: play_turret_control.rs,
 /// #476), and while it is parked in a hummer (play_vehicles.rs, #554: the demo's own, as the turret's
 /// take-over is the pattern) or rides in one of its passengers' seats (#561, play_vehicle_riders.rs `aboard`: A gets out and the
-/// d-pad hands over, the rest is off). A walk left over once the script has let it go doesn't: its release clears both bits
+/// d-pad hands over, the rest is off), or lies limp, thrown out of a hummer that rolled over (#668, play_vehicle_seated.rs `lying`:
+/// the demo's own, until it gets up). A walk left over once the script has let it go doesn't: its release clears both bits
 /// (FUN_00174e70, FUN_001294c0).
 pub fn blocks_input(p: &Player) -> bool {
-    blocks_orders(p) || super::vehicle_riders::aboard(p)
+    blocks_orders(p) || super::vehicle_riders::aboard(p) || super::vehicle_seated::lying(p)
 }
 
 /// `blocks_input` but for a body parked in a hummer: what keeps the Squad Command menu and the hand-over off the d-pad

@@ -14,8 +14,9 @@
 //! **So every rule here is the demo's own, invented** (the product owner's decisions of 2026-12-10 on the ticket, and the rest the
 //! simplest that fits the follow, the hand-over and the Squad Command menu; viewer/docs/squad/riding.md has the same list):
 //!  - **The seats** (`Seat`): the driver front left (#558's seat, play_vehicle_ai.rs `seat_points`: the body parked beside the hummer,
-//!    play_vehicles.rs `parks`), one passenger front right in the cab (the driver's seat mirrored), and two in the back, on the bed's
-//!    floor. Four, the whole squad. Where each is: `seat_points`.
+//!    play_vehicles.rs `parks`), one passenger front right in the cab (the driver's seat mirrored, 0.1 m further in since #668), and
+//!    two in the back, on the bed's side boxes over the wheel wells, facing each other (#668: on the bed's floor before). Four, the
+//!    whole squad. Where each is: `seat_points`.
 //!  - **Who boards** (`board`), at the moment the player gets in (play_vehicles.rs `enter`: the prompt's hold or the hook): the squad's
 //!    mates first, then for each seat still free and each of the mates who is dead a friendly NPC. Each one alive and in the world,
 //!    not held by a script, a scripted walk or a test hook, not frozen or in the air, within `BOARD_RANGE` across the ground of the
@@ -25,12 +26,15 @@
 //!    NPC is a character on the driver's team that isn't one of the squad's own: a test map NPC, a level character, one that joined
 //!    the squad. Nearest first (by slot order on a tie): the front passenger's seat, then the back left, then the back right.
 //!  - **How they get in**: at once, in that frame, as the driver does (no walk to the door, no fade).
-//!  - **Inside** (`seat`): placed at their seat every frame after the drive (`driving::pose_wheels`), the pelvis at the seat's hips
-//!    (`body_feet`: the body stands, the demo having no sitting pose, so a shot at the seat strikes it where it aims), facing the
-//!    hummer's front, and hidden, under a cutscene's camera too (unlike the driver's body, which stands beside the hummer: `vehicles::hidden`). Their AI
-//!    runs no goal that moves or fires them (play.rs `update_player`: no move, no fire, no dodge; the follow let go, its route dropped
-//!    and its cover point given up: `follow::let_go`), they meet nobody (play.rs `collide`), stand on no floor, are run over by no
-//!    hummer and dive or step out of the way of none (play_vehicle_impacts.rs, play_vehicle_ai.rs `reacts`).
+//!  - **Inside** (`seat`): placed at their seat every frame after the drive (`driving::pose_wheels`), their place the seat's hips
+//!    (`body_feet`, so a shot aimed at the seat strikes the body there), and **drawn there sitting** since #668 (play_vehicle_seated.rs:
+//!    the cab's passenger in a chair facing the front, the bed's two on its side boxes facing each other, a Shrike kneeling on the
+//!    floor, each model turned with the whole hummer), under any camera; the hunter lord, the hounds and the Shadoon ride hidden, as
+//!    everyone did before #668 (standing, the pelvis at the seat's hips, hidden under a cutscene's camera too, unlike the driver's body,
+//!    which stands beside the hummer: `vehicles::hidden`). Their AI runs no goal that moves or fires them (play.rs `update_player`: no
+//!    move, no fire, no dodge; the follow let go, its route dropped and its cover point given up: `follow::let_go`), they meet nobody
+//!    (play.rs `collide`), stand on no floor, are run over by no hummer and dive or step out of the way of none (play_vehicle_impacts.rs,
+//!    play_vehicle_ai.rs `reacts`).
 //!  - **They heal in their seats** (the product owner's decision, 2026-12-11): #329's heal runs for a rider, and for the AI driver at
 //!    the wheel, as on foot (play_heal.rs `frame`, called before the seat's hold in `update_player`: the low-health poll, the mode's
 //!    heal goal, the medkit's use from the squad's store), so one under half its health uses a medkit where it sits, its clip played on
@@ -70,6 +74,11 @@
 //!    `drive`, play_vehicles.rs `control`): with the player in a passenger's seat the line isn't shown and Y does nothing. The riders
 //!    keep their seats through the turn: the landing's guard passes everyone aboard (play_vehicle_righting.rs `clear_the_landing`),
 //!    who sit inside the hull's box and would each be taken for stood on.
+//!  - **Overturned** (#668, the product owner's): once the hummer leans 80 degrees or more from upright (on its side, its roof or its
+//!    nose: play_vehicle_seated.rs `overturned`), every rider is **thrown out** (`seat`): set down at its door spot as above and limp
+//!    there for a while, then up (play_vehicle_seated.rs `throw`). The controlled character thrown out of a passenger's seat ends the ride
+//!    (play_vehicles.rs `End::Body`). Nobody boards an overturned hummer (`board`). So a righting (offered from 45 degrees) turns riders
+//!    only from a tilt short of 80.
 //!
 //! **Where it runs.** The boarding and the getting out are called from play_vehicles.rs `control` (the start and the end of a ride, in
 //! the ride's schedule `VehicleUpdate`), so the wreck's systems after it find the riders out; the seats are kept by `seat`, after the
@@ -78,9 +87,10 @@
 //!
 //! **Hooks.** None of its own: BF_TEST_VEHICLE_ENTER, BF_TEST_DRIVE, BF_TEST_VEHICLE_LEAVE, BF_TEST_COMMAND (a tap: the hand-over; the
 //! menu's Move To; BF_TEST_SELECT is cut aboard), BF_TEST_ORDER (an order; `all,guard` keeps every mate out), BF_TEST_VEHICLE_DAMAGE (the
-//! hummer's death), BF_TEST_NPC (a friend or an enemy) and BF_TEST_KILL (a dead mate). BF_VEHICLE_LOG logs who boards and who stays
-//! out and why, who gets out, where and why, and the seats the AI sees; BF_FOLLOW_LOG the follow let go and started again.
-//! docs/play/vehicles.md, "Vehicles 9", has the recipes.
+//! hummer's death), BF_TEST_VEHICLE_ROLL (an overturn, #668), BF_TEST_NPC (a friend or an enemy) and BF_TEST_KILL (a dead mate).
+//! BF_VEHICLE_LOG logs who boards and who stays out and why (and how each is drawn, #668), who gets out, where and why, and the seats
+//! the AI sees; BF_FOLLOW_LOG the follow let go and started again. docs/play/vehicles.md, "Vehicles 9" and "The riders sit in the
+//! hummer (#668)", has the recipes.
 
 use std::sync::Mutex;
 
@@ -104,9 +114,9 @@ pub(super) enum Seat {
     Driver,
     /// the front passenger's, front right
     Front,
-    /// the back's left one, on the bed's floor
+    /// the back's left one, on the bed's left side box, facing the right one (#668; on the bed's floor before)
     BackLeft,
-    /// the back's right one
+    /// the back's right one, on the right side box
     BackRight,
 }
 
@@ -150,6 +160,11 @@ pub fn rides(p: &Player) -> bool {
     RIDERS.lock().is_ok_and(|r| r.iter().any(|(w, _)| *w == p.who()))
 }
 
+/// The passenger's seat `p` rides in (`RIDERS`), if it rides: what its step draws it in (#668, play_vehicle_seated.rs `before_step`).
+pub(super) fn riding_in(p: &Player) -> Option<Seat> {
+    RIDERS.lock().ok()?.iter().find(|(w, _)| *w == p.who()).map(|&(_, s)| s)
+}
+
 /// Whether `p` is in the player's hummer at all: its driver (the body parked beside it, `vehicles::parks`) or a rider (`rides`). What
 /// cuts a body's controls, hides its crosshair and item box, and hands the view to the ride's camera, whichever seat the player is in.
 pub fn aboard(p: &Player) -> bool {
@@ -170,14 +185,15 @@ pub(super) fn ai_driver_controls(_v: &Vehicle) -> Controls {
 
 /// Whether `m` may get into a hummer this frame, whoever it is: alive and in the world, not held by a script, a scripted walk or a test
 /// hook, not the map editor's stand-in, not frozen, not in the air, not using something (a special use's clip, `Player::special`: the
-/// player's own take-over refuses the same, play_vehicles.rs `enter`), and not in a seat already.
+/// player's own take-over refuses the same, play_vehicles.rs `enter`), not in a seat already, and not down or getting up, thrown out of
+/// a hummer (#668, play_vehicle_seated.rs `Thrown`).
 fn free(m: &Player) -> bool {
     !m.dead && !m.absent && !m.held && m.script_walk.is_empty() && !m.test_hold && !m.stand_in && !m.enemy.frozen && !m.action.airborne()
-        && m.special.is_none() && !aboard(m)
+        && m.special.is_none() && !aboard(m) && m.thrown_out.is_none()
 }
 
 /// Why a character that isn't `free` stays out, for the log (`board`).
-const NOT_FREE: &str = "held, frozen, in the air or using something";
+const NOT_FREE: &str = "held, frozen, in the air, using something or thrown out of a hummer";
 
 /// Whether `m` is one of the squad's own members (the four, or on the test map whatever stands in their slots), not a level character
 /// that joined it (`Player::joined`, which boards as a friendly NPC does) nor an NPC.
@@ -202,13 +218,23 @@ fn out_of_reach(v: &Vehicle, place: Mat4, m: &Player) -> Option<String> {
 
 /// The mates and friendly NPCs who get into hummer `v` with the player, the driver `driver` (play_vehicles.rs `enter`, the ride's first
 /// frame; see the module notes): into the front passenger's seat, then the back's, nearest first; then a friendly NPC for each seat
-/// still free and each of the squad's mates who is dead. Each is placed in its seat at once, hidden (`seat` keeps it there), and the
-/// list set (`RIDERS`). BF_VEHICLE_LOG says who boards and who stays out, and why: each of the squad's mates, and the friendly NPCs when a
-/// dead mate leaves a seat to them.
+/// still free and each of the squad's mates who is dead. Each is placed in its seat at once, hidden for that frame (its step ran before
+/// the boarding: drawn seated from the next, play_vehicle_seated.rs, and `seat` keeps it there), and the list set (`RIDERS`). Nobody
+/// boards a hummer that lies overturned (#668: its riders would be thrown out at once). BF_VEHICLE_LOG says who boards, how it is drawn
+/// and who stays out, and why: each of the squad's mates, and the friendly NPCs when a dead mate leaves a seat to them.
 pub(super) fn board(v: &Vehicle, driver: &Player, squad: &mut Squad, bodies: &mut Query<&mut Visibility>, log: bool) {
     let place = v.place();
     let now = driver.sim_time;
     let name = super::vehicles::name_of(v.name);
+    // (#668: nobody boards a hummer on its side or its roof, whose riders are thrown out, play_vehicle_seated.rs `overturned`; the player
+    // may get in to right it, #635)
+    if super::vehicle_seated::overturned(place) {
+        if log {
+            println!("t {now:.2}: nobody boards {name} with the player: it lies on its side or its roof, and its riders would be thrown out (#668)");
+        }
+        set_riders(vec![]);
+        return;
+    }
     let near = |m: &Player| v.approach(place, m.position).1;
     // the mates who may: in a follow mode, free, in reach
     let mut mates: Vec<(f32, usize)> = vec![];
@@ -254,10 +280,13 @@ pub(super) fn board(v: &Vehicle, driver: &Player, squad: &mut Squad, bodies: &mu
         let m = &mut squad.0[i];
         let points = super::vehicle_ai::seat_points(seat, place, v.hull.lo, v.hull.hi, v.door_z);
         if log {
-            println!("t {now:.2}: {} ({what}) boards {name} into the {} seat, {:.1} m from the hull: at {:.2}, hidden; health {:.1} of {:.1}, mode {}",
-                     unit_name(m), seat.name(), near(m), body_feet(&points), m.health, m.max_health, m.command.mode.name());
+            println!("t {now:.2}: {} ({what}) boards {name} into the {} seat, {:.1} m from the hull: at {:.2}, {}; health {:.1} of {:.1}, mode {}",
+                     unit_name(m), seat.name(), near(m), body_feet(&points), super::vehicle_seated::drawn_as(m), m.health, m.max_health,
+                     m.command.mode.name());
         }
         sit(m, body_feet(&points), heading);
+        // (#668: drawn in its seat from its first seated step, the next frame's, with no blend from what it was doing; hidden till then)
+        super::vehicle_seated::boarded(m);
         if let Some(Ok(mut vis)) = m.loaded.as_ref().map(|l| bodies.get_mut(l.root)) {
             *vis = Visibility::Hidden;
         }
@@ -269,9 +298,12 @@ pub(super) fn board(v: &Vehicle, driver: &Player, squad: &mut Squad, bodies: &mu
 /// Where a rider's body has its feet in a seat whose points are `points` (`board`, `seat`): its pelvis (the node, `Player::position`, 1.05 m
 /// over the feet: play.rs `GROUND`) at the seat's hips, so its head comes near the seat's head (a standing body's is about 0.7 m over its
 /// pelvis, the seat's 0.65 over its hips) and a shot aimed at the seat's hips or head strikes the body's hips or head (play.rs `ray_body`,
-/// play_damage.rs `struck_bone`), as it would on foot. **The demo's own**: it has no sitting pose, so the body stands, its legs through the
-/// seat into the floor, hidden. Set on the seat's floor instead (the first build), an enemy's blade aimed at the hips struck the standing
-/// body's calf, x0.5 (sdm_e10, BF_COMBAT_LOG's "Bip01 L Calf 0.5 (nearest)"), so a rider took half of what a body on foot takes.
+/// play_damage.rs `struck_bone`), as it would on foot. **The demo's own.** #561 had no sitting pose, so the body stood there, its legs
+/// through the seat into the floor, hidden; set on the seat's floor instead (its first build), an enemy's blade aimed at the hips struck
+/// the standing body's calf, x0.5 (sdm_e10, BF_COMBAT_LOG's "Bip01 L Calf 0.5 (nearest)"), so a rider took half of what a body on foot
+/// takes. Since #668 this is still a sitter's place (`Player::position`, `GROUND` over these feet), while its model is drawn sat with its
+/// posed pelvis on the hips (play_vehicle_seated.rs `place`), and the AI aims at the posed bones (play_vehicle_seated.rs `points`); a
+/// rider drawn hidden, and every rider in the frame it boards in, stands here as before.
 fn body_feet(points: &super::vehicle_ai::SeatPoints) -> Vec3 {
     points.hips + Vec3::Y * GROUND
 }
@@ -301,12 +333,14 @@ pub(super) fn still(m: &mut Player) {
 /// root and hit parts (`Ragdoll::hit_points`: the head, the trunk and the limbs, so a spot under any of them is passed over), or where it
 /// stands until its ragdoll is built (the frame it died in, or was set down at a door: `get_out`); nothing for one out of the world or
 /// vaporised, which leave no body. **The demo's own** (#561's review: with the dead left out, a rider dead in its seat was put out at
-/// the driver's door and the player, or the next rider, was then set down on its body).
+/// the driver's door and the player, or the next rider, was then set down on its body). One lying limp, thrown out of a hummer that
+/// rolled over (#668, play_vehicle_seated.rs), takes up where it lies as the dead do.
 pub(super) fn takes_up(m: &Player) -> Vec<Vec3> {
     if m.absent || (m.dead && m.vaporised) {
         return vec![];
     }
-    match m.ragdoll.as_ref().filter(|_| m.dead) {
+    let limp = super::vehicle_seated::ragdoll(m).filter(|_| super::vehicle_seated::lying(m));
+    match m.ragdoll.as_ref().filter(|_| m.dead).or(limp) {
         Some(r) => std::iter::once(r.root()).chain(r.hit_points()).collect(),
         None => vec![m.position],
     }
@@ -347,7 +381,8 @@ pub(super) fn place_root(m: &Player, transforms: &mut Query<&mut Transform>) {
 /// liquid forgotten (play_liquids.rs `put_down`), its root placed there (`place_root`) and its body drawn again, both at once: the root is
 /// where the frame's step left it, in the seat, and nothing else places a dead body's (the first build drew a body a frame late, by the
 /// controlled character's clock, which stands while it is dead: the riders put out at its death stayed hidden for the death camera's
-/// 4 s). One out of the world or vaporised stays undrawn. Where it came out, for the log.
+/// 4 s). One out of the world or vaporised stays undrawn. Where it came out, for the log. The caller then stands a body drawn seated up
+/// there (#668, play_vehicle_seated.rs `stand_up`: its seat forgotten, its idle drawn) or throws it (`throw`).
 fn get_out(v: &Vehicle, m: &mut Player, others: &[Vec3], wrecked: bool, beside: Vec3, bodies: &mut Query<&mut Visibility>,
            transforms: &mut Query<&mut Transform>) -> String {
     let exit = if wrecked { v.exit_wrecked(others) } else { v.exit_among(others) };
@@ -390,6 +425,7 @@ pub(super) fn all_out(v: &Vehicle, why: End, beside: Vec3, parked: Option<Vec3>,
         let near = others(player, squad, who, parked.map(taken));
         let Some((m, _)) = unit_mut(player, squad, who) else { continue };
         let at = get_out(v, m, &near, why == End::Wrecked, beside, bodies, transforms);
+        super::vehicle_seated::stand_up(m, transforms);
         if log {
             println!("t {now:.2}: {} gets out of {}'s {} seat with the player ({why:?}) {at}; health {:.1} of {:.1}", unit_name(m),
                      super::vehicles::name_of(v.name), seat.name(), m.health, m.max_health);
@@ -408,14 +444,17 @@ pub fn plugin(app: &mut App) {
 }
 
 /// The riders' frame, after the drive (see the module notes): each one who gets out now does (dead, out of the world, taken by a
-/// script's hold or walk, or, not the controlled one, ordered to MOVE_OUT), set down at a door spot (`get_out`); the rest are put in their
-/// seats where the hummer is now (`body_feet`: the pelvis at the seat's hips, facing its front), their bodies hidden and their roots
-/// placed (`place_root`: play.rs `update_player` leaves the riders out of its placing, as of `collide` and the floor). A Move To to the AI
-/// driver is logged, once (#665). BF_VEHICLE_LOG logs each one who gets out and why, and each hand-over from one seat to another
-/// (`in_seat`: the controlled character's seat last frame).
+/// script's hold or walk, thrown out of an overturned hummer, #668, or, not the controlled one, ordered to MOVE_OUT), set down at a door
+/// spot (`get_out`; a thrown one goes limp there, play_vehicle_seated.rs `throw`, pushed at the hummer's speed at its seat, `driving`'s
+/// `Car::velocity_at`); the rest are put in their seats where the hummer is now and their roots placed (play.rs `update_player` leaves
+/// the riders out of its placing, as of `collide` and the floor): one drawn seated (#668, play_vehicle_seated.rs `place`) at the root
+/// that sets its posed body in the seat, turned with the hummer, and shown; else at `body_feet` (the pelvis at the seat's hips, facing
+/// the front: `place_root`), hidden. A Move To to the AI driver is logged, once (#665). BF_VEHICLE_LOG logs each one who gets out and why
+/// (with a thrown one's push), and each hand-over from one seat to another (`in_seat`: the controlled character's seat last frame).
 #[allow(clippy::too_many_arguments)]
-pub(super) fn seat(ctl: Res<VehicleControl>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, mut bodies: Query<&mut Visibility>,
-                   mut transforms: Query<&mut Transform>, mut told: Local<Option<Vec3>>, mut in_seat: Local<Option<(Who, Seat)>>) {
+pub(super) fn seat(ctl: Res<VehicleControl>, driving: Res<super::driving::Driving>, mut player: ResMut<Player>, mut squad: ResMut<Squad>,
+                   mut bodies: Query<&mut Visibility>, mut transforms: Query<&mut Transform>, mut told: Local<Option<Vec3>>,
+                   mut in_seat: Local<Option<(Who, Seat)>>) {
     let list = riders();
     let log = std::env::var("BF_VEHICLE_LOG").is_ok();
     let now = player.sim_time;
@@ -464,6 +503,9 @@ pub(super) fn seat(ctl: Res<VehicleControl>, mut player: ResMut<Player>, mut squ
     let name = super::vehicles::name_of(v.name);
     // (the spot the driver's hidden body was last put on counts as taken beside where it stands: `taken`)
     let parked = ctl.parked().map(taken);
+    // (#668: rolled past `THROWN_TILT`, the hummer throws its riders out, at its own speed at each one's seat: play_vehicle_seated.rs)
+    let overturned = super::vehicle_seated::overturned(place);
+    let car = driving.cars().iter().find(|c| c.object == v.object as u32);
     for (who, seat) in list {
         let controlled = player.who() == who;
         let Some((m, _)) = unit_mut(&mut player, &mut squad, who) else {
@@ -476,6 +518,7 @@ pub(super) fn seat(ctl: Res<VehicleControl>, mut player: ResMut<Player>, mut squ
         let why = if m.dead { Some("dead") }
             else if m.absent { Some("taken out of the world") }
             else if m.held || !m.script_walk.is_empty() { Some("a script takes hold of it") }
+            else if overturned { Some("the hummer rolled over: thrown out (#668)") }
             else if !controlled && m.command.mode == Mode::MoveOut { Some("ordered to Move To") }
             else { None };
         if let Some(why) = why {
@@ -484,21 +527,45 @@ pub(super) fn seat(ctl: Res<VehicleControl>, mut player: ResMut<Player>, mut squ
             }
             let near = others(&player, &squad, who, parked);
             let Some((m, _)) = unit_mut(&mut player, &mut squad, who) else { continue };
+            // (where its body is in the seat as the hummer is now, for the throw's speed)
+            let from = super::vehicle_ai::seat_points(seat, place, v.hull.lo, v.hull.hi, v.door_z).hips;
             let at = get_out(&v, m, &near, false, beside, &mut bodies, &mut transforms);
+            if overturned && !m.dead && !m.absent {
+                let out = m.position - place.w_axis.truncate();
+                super::vehicle_seated::throw(m, car.map_or(Vec3::ZERO, |c| c.velocity_at(from)), out, &mut transforms);
+            } else {
+                super::vehicle_seated::stand_up(m, &mut transforms);
+            }
             if log {
-                println!("t {now:.2}: {} gets out of {name}'s {} seat: {why}; {at}; health {:.1} of {:.1}{}", unit_name(m), seat.name(), m.health, m.max_health,
-                         m.command.point.filter(|_| m.command.mode == Mode::MoveOut).map_or(String::new(), |p| format!(", on to {p:.2}")));
+                let thrown = super::vehicle_seated::thrown_at(m).map_or(String::new(), |t| format!(", limp at {:.2} m/s ({t:.2})", t.length()));
+                println!("t {now:.2}: {} gets out of {name}'s {} seat: {why}; {at}{thrown}; health {:.1} of {:.1}{}", unit_name(m), seat.name(), m.health,
+                         m.max_health, m.command.point.filter(|_| m.command.mode == Mode::MoveOut).map_or(String::new(), |p| format!(", on to {p:.2}")));
             }
             continue;
         }
         let points = super::vehicle_ai::seat_points(seat, place, v.hull.lo, v.hull.hi, v.door_z);
-        sit(m, body_feet(&points), heading);
+        // (#668: drawn in its seat, its root turned with the hummer and placed by its posed pelvis, play_vehicle_seated.rs `place`; else,
+        // hidden, or the frame it boarded in, #561's place: standing, the pelvis at the seat's hips, facing the front)
+        let (feet, yaw, root) = match super::vehicle_seated::place(m, &v, seat, place) {
+            Some(spot) => (spot.feet, spot.yaw, Some(spot.root)),
+            None => (body_feet(&points), heading, None),
+        };
+        sit(m, feet, yaw);
+        let want = if root.is_some() { Visibility::Inherited } else { Visibility::Hidden };
         if let Some(Ok(mut vis)) = m.loaded.as_ref().map(|l| bodies.get_mut(l.root)) {
-            if *vis != Visibility::Hidden {
-                *vis = Visibility::Hidden;
+            if *vis != want {
+                *vis = want;
             }
         }
-        place_root(m, &mut transforms);
+        match root {
+            Some(root) => {
+                if let Some(Ok(mut tr)) = m.loaded.as_ref().map(|l| transforms.get_mut(l.root)) {
+                    let (_, turn, at) = root.to_scale_rotation_translation();
+                    (tr.translation, tr.rotation) = (at, turn);
+                }
+            }
+            None => place_root(m, &mut transforms),
+        }
     }
 }
 

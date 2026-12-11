@@ -323,9 +323,12 @@ impl Part {
 
 /// Where `u`'s model is drawn: its root's frame (play.rs: the position, raised by the height and
 /// the soles' lift, turned by the yaw). The Power Blade's sweeps and look place the hand by it
-/// (play_power_blade.rs).
+/// (play_power_blade.rs). A rider drawn in a hummer's seat (#668) is drawn where its seat put its
+/// root, turned with the hummer (play_vehicle_seated.rs `root`), so a shot finds its part on the
+/// seated body.
 pub(super) fn model_root(u: &Player) -> Mat4 {
-    Mat4::from_rotation_translation(Quat::from_rotation_y(u.yaw), u.position + Vec3::Y * (u.height + u.lift_now))
+    super::vehicle_seated::root(u)
+        .unwrap_or_else(|| Mat4::from_rotation_translation(Quat::from_rotation_y(u.yaw), u.position + Vec3::Y * (u.height + u.lift_now)))
 }
 
 /// `u`'s hit parts as drawn, standing: each part's bone, its Damage, the frame that puts its

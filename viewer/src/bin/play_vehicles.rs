@@ -240,10 +240,11 @@ pub fn safe_inside(p: &Player) -> bool {
 
 /// Whether the parked body `p` is kept out of the picture: it is hidden (the ride's camera has nothing to show it for) except
 /// while a cutscene's camera is the picture (`cutscene_camera`: `Cutscenes::camera_shown`), where the body stands where it was
-/// left, as everyone else does. A rider (#561, play_vehicle_riders.rs `rides`) is hidden whatever the camera: it sits inside the hull,
-/// not beside it. The demo's own choice.
+/// left, as everyone else does. A rider (#561, play_vehicle_riders.rs `rides`) is drawn in its seat whatever the camera once its seat
+/// has placed it seated (#668, play_vehicle_seated.rs `shown`), and hidden until then, or for good where its model isn't drawn seated
+/// (the hunter lord, the hounds, the Shadoon). The demo's own choice.
 pub fn hidden(p: &Player, cutscene_camera: bool) -> bool {
-    (parks(p) && !cutscene_camera) || super::vehicle_riders::rides(p)
+    (parks(p) && !cutscene_camera) || (super::vehicle_riders::rides(p) && !super::vehicle_seated::shown(p))
 }
 
 /// The parked body set (`enter`) or cleared (a ride's end, `leave_map`).
@@ -1407,6 +1408,8 @@ pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::
                 // drawn from the death's frame, play_deathcam.rs, and stood in the seat for that frame)
                 if rider {
                     super::vehicle_riders::place_root(&player, &mut transforms);
+                    // (#668: drawn standing there in this frame, not sat in the air at the door; dead, it falls from its feet)
+                    super::vehicle_seated::stand_up(&mut player, &mut transforms);
                 }
                 // (#561: the riders get out with the player, before the wreck's blast and swap after this system find them in their seats. The
                 // driver's body stands where `leave` has left it; the spot it was parked on counts as taken unless it is the one just set down
@@ -1610,7 +1613,8 @@ fn leave(s: &mut Session, exit: Option<Exit>, player: &mut Player, why: End, put
     set_parked(None);
     if log {
         let how = match why {
-            End::Body if put_out => "the controlled character was put out of its seat last frame (a script took hold of it, or it left the world)".to_string(),
+            End::Body if put_out => "the controlled character was put out of its seat last frame (a script took hold of it, it left the world, \
+                                     or the hummer rolled over and threw it out: #668)".to_string(),
             End::Body => "the controlled character is another".to_string(),
             End::Gone => "the hummer has left the world".to_string(),
             End::Taken => "a turret was taken over".to_string(),

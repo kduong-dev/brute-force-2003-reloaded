@@ -1,0 +1,589 @@
+//! Vehicles (#668, under the vehicles epic #552): the riders sit in the hummer where they can be seen. #561 put the squad's mates and a
+//! friendly NPC in the hummer's three passengers' seats, standing and hidden; this draws them there, sat or kneeling, and throws them out
+//! when the hummer rolls over.
+//!
+//! **What the real game does: nothing like it.** Its AI never rides anything (play_vehicle_riders.rs's notes), and no motion set has a
+//! sitting MOTION or clip: none of the 109 `ms_*.xml` files' MOTION scripts names a sit, a seat, a ride, a chair or a bench
+//! (todo/668-seated-riders/leads.md §1-§2). The hummer has no seat either: its cab is an empty box, its bed a floor between two side boxes
+//! over the wheel wells (leads.md §3). **So every rule here is the demo's own**: the product owner's decisions of 2026-12-10 on the ticket,
+//! and the pose the leads built for them (leads.md §5):
+//!  - **Who is drawn how** (`Posture`, made with the model: play.rs `spawn_unit`): a character with the Biped's plantigrade legs (`Bip01
+//!    L/R Thigh`, `Calf` and `Foot`: the squad's four, the Confed marines, Kingman, a follower) **sits**; one with the digitigrade legs (a
+//!    `Bip01 L/R HorseLink` bone, the Shrikes': the seated pose's two-bone bend doesn't fit a third segment) **kneels** in the game's own
+//!    kneel, its crouch idle (`Sc_w1_rp_crouch_idle`); the hunter lord, the hounds and the Shadoon (`HIDDEN_SETS`, by their motion sets),
+//!    and any model with neither leg, **stay hidden** (#561's state).
+//!  - **The seats** (play_vehicle_ai.rs `seat_local`): the cab's two face the hummer's front, a chair's height over the cab's floor; the
+//!    front passenger's is `FRONT_IN` further in from the door than the driver's mirror (a broad seated rider reached through the door);
+//!    the bed's two are on its side boxes, facing the middle line, troop-truck style, the feet on the bed's floor between the boxes. A
+//!    kneeler kneels on the floor: in the cab under the seat, in the bed `BED_KNEEL_SIDE` from the middle line, facing the front.
+//!  - **The pose** (`pose`, in play.rs `step_player` after the face): the rider's own idle as play.rs picks it, with the gun down (the calm
+//!    idle's arms: the ready idle aims the two bed riders' guns at each other across the bed, leads.md §5), and each leg bent by a
+//!    two-bone IK (play_reach.rs `two_bone`, the hands' reach's) so its ankle is `FEET_AHEAD` ahead of its hip, half `SPLAY` out to its
+//!    side, at the seat's floor plus the ankle's height over the sole in the standing idle (`Leg::sole`), the knee bent up and forward,
+//!    the foot kept as the pose turned it (flat, as it stands). A kneeler plays its kneel (`before_step`: crouched at once, no
+//!    stand-to-crouch), lifted by its own clip's lift as a kneel on foot is (play.rs `clip_lift`).
+//!  - **The root** (`place`, from play_vehicle_riders.rs `seat` after the drive): the model takes the hummer's whole turn
+//!    (`Vehicle::place`), not only its heading, so a seated body pitches and rolls with it over bumps and turns: a sitter's root is put so
+//!    its posed pelvis bone is on the seat's hips point, turned to face the seat's way; a kneeler's so its floor (play.rs `GROUND` less
+//!    the lift) is on the kneel's point. Its place (`Player::position`) is the seat's hips for a sitter, as #561 had it (so the shots
+//!    aimed at the seat meet its body, play.rs `ray_body`), the kneel's point for a kneeler, and its heading the way it faces.
+//!  - **Where it is seen and struck**: the AI aims at its posed pelvis and head (`points`, play_vehicle_ai.rs `watch`), and a shot
+//!    that meets it finds its part on the body as drawn (play_damage.rs `model_root`, `root` here: `struck_bone` and the head's node,
+//!    play_reticle.rs `head_point`).
+//!  - **Getting in and out stay instant** (#561): the first seated step starts the pose with no blend from what it was doing
+//!    (`boarded`); a body out of its seat stands at its door spot at once (play_vehicle_riders.rs `get_out`), its seat forgotten, drawn
+//!    in that frame in the pose its last step drew before its legs were bent (`stand_up`: its idle). One dead in its seat still falls
+//!    at a door, from its feet (#561: its ragdoll built there from that pose).
+//!  - **Overturned** (`overturned`): once the hummer's up is `THROWN_TILT` degrees or more from the world's (the product owner's "past
+//!    about 90 degrees": #635's flip, a roll), every rider is **thrown out** (play_vehicle_riders.rs `seat`): set down at its door spot as
+//!    a ride's end sets it down, it goes limp there (`Thrown`: a ragdoll, play_ragdoll.rs, started at the hummer's speed at its seat and
+//!    `THROW_OUT` away from the hull) for `DOWN_TIME`, then gets up where it lies over `GET_UP_TIME` (its lying pose blended into its
+//!    idle: the demo's knock-down before #471 did this). Meanwhile it doesn't think, step, meet others or stand on a floor, isn't a
+//!    target, a shot passes it (play.rs `ray_body`), and its controls are off (play_script.rs `blocks_input`); dead meanwhile, its ragdoll
+//!    goes on as the corpse's. Nobody boards an overturned hummer (play_vehicle_riders.rs `board`). The controlled character thrown out of
+//!    a passenger's seat ends the ride for everyone (play_vehicles.rs `control`'s `End::Body` for a rider put out of its seat).
+//!
+//! **Where it runs.** No system of its own (a system added to a schedule can reorder its others: docs/testtools/captures.md). The rider's
+//! posture is made in play.rs `spawn_unit` (`Body::new`); the step's hooks are play.rs `step_player`'s (`before_step` at its start,
+//! the calm idle, `pose` after the face); the root is placed and the overturn read by play_vehicle_riders.rs `seat` (`place`,
+//! `overturned`, `throw`), and a body out of its seat is stood up by it, by `all_out` and by play_vehicles.rs `control` (`stand_up`);
+//! a thrown body is stepped by play.rs `update_player`'s bodies' loop (`tumble`, `corpse`) and held out of the rest there (`lying`).
+//! play_vehicle_ai.rs `watch` reads `points`, play_damage.rs `model_root` reads `root`, play_vehicles.rs `hidden` reads `shown`.
+//!
+//! **Hooks.** None of its own: play_vehicle_riders.rs's (BF_TEST_VEHICLE_ENTER, BF_TEST_DRIVE, BF_TEST_ORDER, BF_TEST_NPC, BF_TEST_KILL),
+//! BF_TEST_VEHICLE_ROLL (play_vehicle_wreck.rs: the ridden hummer onto its side, 90, or its roof, 180) for the throw, and BF_TEST_FREECAM
+//! (play_testtools.rs) for a look at the seats from outside the ride's camera. BF_VEHICLE_LOG says how each rider is drawn as it boards
+//! and who is thrown out, where and how fast; BF_RAGDOLL_LOG logs a thrown body's ragdoll as a corpse's. docs/play/vehicles.md, "The
+//! riders sit in the hummer (#668)", has the recipes and what they showed; docs/squad/riding.md the rules.
+
+use bf_viewer::bf::hash::h;
+
+use super::reach::{self, Bones};
+use super::vehicle_ai::{self, SeatPoints};
+use super::vehicle_riders::Seat;
+use super::vehicles::Vehicle;
+use super::*;
+
+/// The motion sets (`MotionSet::name`, the `<motion-sequence name>`) whose characters ride hidden, as #561 left every rider: **the
+/// product owner's decision** (#668, 2026-12-10) for the hunter lord (digitigrade, with no kneel clip: leads.md §6), the hounds (a
+/// quadruped, which the skeleton alone would seat: its 25 bones have Biped-named legs, 0.32 / 0.27 m) and the Shadoon (127 bones, no
+/// Biped legs; its head's set too).
+const HIDDEN_SETS: [&str; 4] = ["hunter_lord", "hound", "shadoon", "shadoon_head"];
+
+/// How far apart a sitter's ankles are set across its hips (m; each `SPLAY / 2` out from its own hip joint): **the leads' figure**, the
+/// standing idle's splay (leads.md §5, `sitpose.py`'s `splay`).
+const SPLAY: f32 = 0.12;
+
+/// The ankle's height over the sole when a model's standing idle gives none that makes sense (its lowest vertex isn't near its feet):
+/// **the leads' fallback** (`sitpose.py`'s `sole_drop`), and the range a measured one is kept in (`SOLE_RANGE`).
+const SOLE_FALLBACK: f32 = 0.08;
+/// The range (m) a measured ankle height over the sole is kept in: the squad's are 0.08-0.13 (leads.md §5's renders); outside it the
+/// model's lowest vertex isn't a sole (a robe's hem, a tail) and `SOLE_FALLBACK` is taken. **The demo's own** bounds.
+const SOLE_RANGE: (f32, f32) = (0.02, 0.25);
+
+/// How far (degrees) the hummer's up has to lean from the world's for its riders to be thrown out (`overturned`): **the product owner's
+/// "past about 90 degrees"** (#668, 2026-12-10), taken 10 short of it so a hummer at rest on its side (its up level with the ground,
+/// within a few degrees either way as its hull settles) throws them every time, where 90 itself would leave it to the settle.
+/// #635's own overturn (play_vehicle_righting.rs `OVERTURNED`, the line for Y) is at 45.
+const THROWN_TILT: f32 = 80.0;
+
+/// How fast (m/s) a rider is thrown away from the hull, over the hummer's own speed at its seat (`throw`): **the demo's own**, a guess
+/// (nothing in the game throws a character), enough to topple it outward rather than fold it up where it stands.
+const THROW_OUT: f32 = 1.5;
+/// How long (s) a thrown rider lies limp before it gets up, and how long its getting up takes (its lying pose blended into its idle,
+/// smoothstep): **the demo's own**. The get-up's 0.45 s is the demo's knock-down's before #471 (`GET_UP_TIME`, commit ccf44339's parent);
+/// its lying time (0.7 s there, for a hit) is doubled for a fall out of a hummer, a guess.
+const DOWN_TIME: f32 = 1.5;
+const GET_UP_TIME: f32 = 0.45;
+
+/// How a character is drawn in a hummer's seat (see the module notes), made with its model (`Body::new`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Posture {
+    /// sat on the seat, its Biped legs bent onto the seat's floor (`pose`)
+    Sit([Leg; 2]),
+    /// kneeling on the floor, its crouch idle played (`before_step`)
+    Kneel,
+    /// not drawn: standing in the seat, hidden (#561's state)
+    Hidden,
+}
+
+/// One of a sitter's legs: its bones, thigh to foot (`Bip01 L/R Thigh`, `Calf`, `Foot`; the thigh's joint is the hip, the foot's the
+/// ankle), and how high its ankle is over its sole in the standing idle (`sole`, m: where the ankle goes over the seat's floor).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Leg {
+    thigh: usize,
+    calf: usize,
+    foot: usize,
+    sole: f32,
+}
+
+/// How a model is drawn in a seat (`Loaded::seated`): its posture, its pelvis bone (`Bip01 Pelvis`: what a sitter's root is placed by
+/// and the AI aims at as its hips, `points`) and its head bone (`Bip01 Head`, where it has one: the AI's head point).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Body {
+    pub(super) posture: Posture,
+    pelvis: usize,
+    head: Option<usize>,
+}
+
+impl Body {
+    /// How `model` is drawn in a seat (see the module notes): hidden for a type whose motion set (`set`, its name) is one of
+    /// `HIDDEN_SETS`, or with no `Bip01 Pelvis`; kneeling for one with digitigrade legs (a `HorseLink`) and a crouch idle (`crouch`, its
+    /// first stance's: play.rs `SlotClips::crouch_idle`), hidden with none; sat for one with both Biped legs, each leg's sole measured on
+    /// the standing idle (`idle`: the ankle's height over the idle's lowest skinned vertex, play.rs `lowest_vertex`, within `SOLE_RANGE`);
+    /// hidden for anything else.
+    pub(super) fn new(model: &Character, game: &Game, idle: Option<usize>, crouch: Option<usize>, set: Option<u32>) -> Body {
+        let bone = |name: &str| model.bones.iter().position(|&b| b == h(name));
+        let hidden = Body { posture: Posture::Hidden, pelvis: 0, head: None };
+        let Some(pelvis) = bone("Bip01 Pelvis") else { return hidden };
+        let head = bone("Bip01 Head");
+        let hidden = Body { pelvis, head, ..hidden };
+        if set.is_some_and(|s| HIDDEN_SETS.iter().any(|&n| h(n) == s)) {
+            return hidden;
+        }
+        if bone("Bip01 L HorseLink").is_some() || bone("Bip01 R HorseLink").is_some() {
+            return if crouch.is_some() { Body { posture: Posture::Kneel, ..hidden } } else { hidden };
+        }
+        let side = |s: &str| Some((bone(&format!("Bip01 {s} Thigh"))?, bone(&format!("Bip01 {s} Calf"))?, bone(&format!("Bip01 {s} Foot"))?));
+        let (Some(left), Some(right)) = (side("L"), side("R")) else { return hidden };
+        let world = model.world(&idle.map_or_else(|| model.bind_local(), |c| model.pose(game, c, 0.0, None, 0.0)));
+        let lowest = super::lowest_vertex(model, &world);
+        let leg = |(thigh, calf, foot): (usize, usize, usize)| {
+            let sole = world.get(foot).map(|w| w.w_axis.y - lowest).filter(|s| (SOLE_RANGE.0..=SOLE_RANGE.1).contains(s)).unwrap_or(SOLE_FALLBACK);
+            Leg { thigh, calf, foot, sole }
+        };
+        Body { posture: Posture::Sit([leg(left), leg(right)]), ..hidden }
+    }
+}
+
+/// A rider drawn in its seat (`Player::seated`): set at each of its steps while it rides and its model can be drawn there
+/// (`before_step`), its root placed after the drive (`place`).
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Seated {
+    seat: Seat,
+    /// it kneels (`Posture::Kneel`), not sits
+    kneels: bool,
+    /// where its model's root is drawn (the world's), as `place` last put it: None until a seated step has posed it (the frame it
+    /// boards in, whose step ran before the boarding, is still drawn as #561's: hidden)
+    root: Option<Mat4>,
+    /// a sitter's pose as its last step drew it before its legs were bent (local, `pose`): its idle, what it stands in at its door
+    /// the frame it gets out (`stand_up`)
+    standing: Option<Vec<(Quat, Vec3)>>,
+}
+
+/// The step of rider `p` begins (play.rs `step_player`, before anything reads its input): `Player::seated` set while it rides in a
+/// passenger's seat (play_vehicle_riders.rs `riding_in`) and its model is drawn there (not `Posture::Hidden`), its root kept from the
+/// last frame's `place` for the same seat, else cleared. A seated body does nothing that moves it (its AI's goals are off, its controls
+/// cut: play_vehicle_riders.rs `still`, play_script.rs `blocks_input`): no jump, dodge or dive; a sitter stands as far as the step is
+/// concerned (no action, its legs bent after the step), a kneeler is crouched at once, its kneel's clip played without the
+/// stand-to-crouch (getting in is instant, #561).
+pub(super) fn before_step(p: &mut Player, l: &Loaded) {
+    let seat = super::vehicle_riders::riding_in(p).filter(|_| l.seated.posture != Posture::Hidden && !p.dead);
+    let kneels = l.seated.posture == Posture::Kneel;
+    let root = |seat: Seat| p.seated.as_ref().filter(|s| s.seat == seat).and_then(|s| s.root);
+    p.seated = seat.map(|seat| Seated { seat, kneels, root: root(seat), standing: None });
+    if p.seated.is_none() {
+        return;
+    }
+    (p.jump_pressed, p.dodge_pressed, p.jump_buffer, p.dive_from) = (false, false, 0.0, None);
+    p.move_input = Vec2::ZERO;
+    p.crouch_wanted = kneels;
+    p.action = if kneels { Action::Crouched } else { Action::None };
+}
+
+/// Whether `p` is drawn seated this step (`before_step`): what keeps its gun down (play.rs `step_player`'s `upper_aim`: the calm idle's
+/// arms, leads.md §5) and its kneel the ready script's (`rp_crouch_idle`, not a level character's calm crouch: the product owner's
+/// "the game's kneel", `Sc_w1_rp_crouch_idle`).
+pub(super) fn seated(p: &Player) -> bool {
+    p.seated.is_some()
+}
+
+/// A rider just boarded (play_vehicle_riders.rs `board`): its clips dropped so its first seated step starts its idle or kneel at full
+/// weight, no blend from the run it got in from (getting in is instant, #561), and nothing it was doing goes on.
+pub(super) fn boarded(m: &mut Player) {
+    m.layers.clear();
+    m.action = Action::None;
+    m.gait = Gait::Idle;
+}
+
+/// How `m` is drawn in a seat, for BF_VEHICLE_LOG's boarding line (play_vehicle_riders.rs `board`).
+pub(super) fn drawn_as(m: &Player) -> &'static str {
+    match m.loaded.as_ref().map(|l| l.seated.posture) {
+        Some(Posture::Sit(_)) => "drawn sat from its next step (#668)",
+        Some(Posture::Kneel) => "drawn kneeling from its next step (#668)",
+        _ => "hidden (its model isn't drawn seated, #668)",
+    }
+}
+
+/// How far a sitter's pelvis is over the floor its feet are on, in `seat` (m): the cab's seat's hips over the cab's floor (0.457, a
+/// chair's height: play_vehicle_ai.rs `SEAT_HIPS` - `SEAT_FLOOR`), the bed's over the bed's floor (0.461, on the side boxes:
+/// `BED_HIPS`).
+fn over_floor(seat: Seat) -> f32 {
+    match seat {
+        Seat::Driver | Seat::Front => vehicle_ai::SEAT_HIPS - vehicle_ai::SEAT_FLOOR,
+        Seat::BackLeft | Seat::BackRight => vehicle_ai::BED_HIPS,
+    }
+}
+
+/// The turn of a sitter's model in the hummer's frame for `seat`: the cab's face the hummer's front (its -z, the model's own forward),
+/// the bed's left one turned to face +x (the middle line, from its side box at -x) and the right one -x (the product owner's troop-truck
+/// seats, #668).
+fn facing(seat: Seat) -> Quat {
+    match seat {
+        Seat::Driver | Seat::Front => Quat::IDENTITY,
+        Seat::BackLeft => Quat::from_rotation_y(-std::f32::consts::FRAC_PI_2),
+        Seat::BackRight => Quat::from_rotation_y(std::f32::consts::FRAC_PI_2),
+    }
+}
+
+/// The seated pose (play.rs `step_player`, after the layers, the overlays, the aim and the face, before the joints are written): a
+/// sitter's legs bent onto its seat's floor (`bend`, `over_floor`), the pose before the bend kept for its getting out (`stand_up`).
+/// Nothing for a kneeler (its clip kneels) or one not seated.
+pub(super) fn pose(p: &mut Player, l: &Loaded, pose: &mut [(Quat, Vec3)]) {
+    if let (Some(s), Posture::Sit(legs)) = (p.seated.as_mut(), l.seated.posture) {
+        s.standing = Some(pose.to_vec());
+        bend(&l.model, l.seated.pelvis, &legs, over_floor(s.seat), pose);
+    }
+}
+
+/// Rider `m` is out of its seat, set down at its door (play_vehicle_riders.rs `seat` and `all_out`, after `get_out`; play_vehicles.rs
+/// `control` for the controlled one), not thrown (`throw`): its seat forgotten, and a sitter is drawn standing there at once, in the pose
+/// its last step drew before its legs were bent (`Seated::standing`, its idle): its joints written and its `Player::last_world` made from
+/// it. So the frame it gets out in shows it on its feet at the door (the first build drew it sat in the air there for that frame, its
+/// root a standing body's), and one dead in its seat falls from its feet there, its ragdoll built from that pose, as #561's did. A
+/// kneeler kneels there for that frame and gets up in its next step.
+pub(super) fn stand_up(m: &mut Player, transforms: &mut Query<&mut Transform>) {
+    let Some(standing) = m.seated.take().and_then(|s| s.standing) else { return };
+    let Some(l) = m.loaded.as_ref() else { return };
+    m.last_world = l.model.world(&standing);
+    super::apply_pose(l, &standing, transforms);
+}
+
+/// Bends `legs` in `pose` (the model's frame: up +y, forward -z) so each ankle is on a floor `drop` m under the pelvis bone's joint
+/// (`pelvis`), at its sole's height over it (`Leg::sole`), `FEET_AHEAD` ahead of its hip joint and `SPLAY / 2` out to its side: the
+/// leads' chair (leads.md §5). The thigh and the calf are turned by play_reach.rs `two_bone`, the knee bent toward the model's up (so up
+/// and forward); the foot keeps the turn the pose gave it in the model's frame (flat, as it stands), not its calf's.
+fn bend(model: &Character, pelvis: usize, legs: &[Leg; 2], drop: f32, pose: &mut [(Quat, Vec3)]) {
+    let world = model.world(pose);
+    let Some(floor) = world.get(pelvis).map(|w| w.w_axis.y - drop) else { return };
+    for (leg, side) in legs.iter().zip([-1.0f32, 1.0]) {
+        let world = model.world(pose);
+        let (Some(hip), Some(foot)) = (world.get(leg.thigh), world.get(leg.foot)) else { continue };
+        let (hip, flat) = (hip.w_axis.truncate(), foot.to_scale_rotation_translation().1);
+        let ankle = Vec3::new(hip.x + side * SPLAY * 0.5, floor + leg.sole, hip.z - vehicle_ai::FEET_AHEAD);
+        reach::two_bone(model, pose, Bones { clavicle: pelvis, upper: leg.thigh, fore: leg.calf, hand: leg.foot }, ankle, Vec3::Y);
+        reach::set_world_rot(model, pose, leg.foot, flat);
+    }
+}
+
+/// Where a seated rider is put (`place`): its model's root (the world's), its feet (`Player::position` is `GROUND` over them) and its
+/// heading.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Spot {
+    pub root: Mat4,
+    pub feet: Vec3,
+    pub yaw: f32,
+}
+
+/// Puts rider `m`, drawn seated in `seat` of hummer `v` placed at `place` (play_vehicle_riders.rs `seat`, after the drive), where the
+/// hummer is now: the model turned with the whole hummer (its pitch and roll too) and the seat's way, a sitter's posed pelvis bone
+/// (`Player::last_world`, this frame's step) on the seat's hips point (play_vehicle_ai.rs `seat_local`), a kneeler's floor on the kneel's
+/// point (`kneel_local`: its root `GROUND` less its lift over it, along the hummer's up). Its feet: under the seat's hips (`GROUND`,
+/// straight down, as #561's `body_feet`), or the kneel's point. Its heading: the way it faces, across the ground. `Player::seated`'s
+/// root is set. None for one not drawn seated in that seat (hidden, or its boarding frame: #561's place stands).
+pub(super) fn place(m: &mut Player, v: &Vehicle, seat: Seat, place: Mat4) -> Option<Spot> {
+    let kneels = m.seated.as_ref().filter(|s| s.seat == seat)?.kneels;
+    let l = m.loaded.as_ref()?;
+    let turn = place.to_scale_rotation_translation().1;
+    let (root, feet, faces) = if kneels {
+        let at = place.transform_point3(vehicle_ai::kneel_local(seat, v.hull.lo, v.hull.hi, v.door_z));
+        (Mat4::from_rotation_translation(turn, at + turn * Vec3::Y * (m.lift_now - GROUND)), at, turn)
+    } else {
+        let hips = place.transform_point3(vehicle_ai::seat_local(seat, v.hull.lo, v.hull.hi, v.door_z).hips);
+        let r = (turn * facing(seat)).normalize();
+        let pelvis = m.last_world.get(l.seated.pelvis)?.w_axis.truncate();
+        (Mat4::from_rotation_translation(r, hips - r * pelvis), hips + Vec3::Y * GROUND, r)
+    };
+    if let Some(s) = m.seated.as_mut() {
+        s.root = Some(root);
+    }
+    Some(Spot { root, feet, yaw: super::vehicles::heading_yaw(faces * Vec3::NEG_Z) })
+}
+
+/// Where `u`'s model is drawn while it sits in a seat (`Seated::root`, `place`): play_damage.rs `model_root` takes it over the standing
+/// frame, so a shot finds its part on the body as drawn (`struck_bone`'s surfaces and nearest part), and the head's node is where it is
+/// drawn (play_reticle.rs `head_point`). None for anyone else.
+pub(super) fn root(u: &Player) -> Option<Mat4> {
+    u.seated.as_ref().and_then(|s| s.root)
+}
+
+/// Whether `p` is drawn in its seat (placed seated at least once: `place`): what keeps a rider's body shown (play_vehicles.rs `hidden`,
+/// play_vehicle_riders.rs `seat`), under a cutscene's camera too.
+pub(super) fn shown(p: &Player) -> bool {
+    root(p).is_some()
+}
+
+/// The points the AI sees rider `m` at (play_vehicle_ai.rs `watch`): where it is drawn seated, its posed pelvis bone (the hips) and its
+/// head bone (the head; the seat's own where the model has none), and its feet (a kneeler's floor, under its root; a sitter's the
+/// seat's, `fallback`); `fallback`, the seat's own points (`seat_points`), for one not drawn seated. The seat's head is 0.65 m over its
+/// hips, the posed head bone 0.59-0.80 (leads.md §5): the rays' slack round the points the AI aims at (play_vehicle_ai.rs `SEAT_END`) is
+/// 0.10 m, so the posed bones are what its shots are aimed at.
+pub(super) fn points(m: &Player, fallback: SeatPoints) -> SeatPoints {
+    let (Some(s), Some(root), Some(l)) = (m.seated.as_ref(), root(m), m.loaded.as_ref()) else { return fallback };
+    let at = |i: usize| m.last_world.get(i).map(|w| root.transform_point3(w.w_axis.truncate()));
+    let Some(hips) = at(l.seated.pelvis) else { return fallback };
+    let head = l.seated.head.and_then(at).unwrap_or(fallback.head);
+    let feet = if s.kneels { root.transform_point3(Vec3::Y * (GROUND - m.lift_now)) } else { fallback.feet };
+    SeatPoints { hips, head, feet }
+}
+
+/// Whether a hummer placed at `place` has rolled over far enough to throw its riders out (`THROWN_TILT`, the product owner's "past about
+/// 90 degrees"): its up's height in the world under the tilt's cosine.
+pub(super) fn overturned(place: Mat4) -> bool {
+    place.transform_vector3(Vec3::Y).normalize_or_zero().y < THROWN_TILT.to_radians().cos()
+}
+
+/// A rider thrown out of an overturned hummer (`Player::thrown_out`, see the module notes): limp at the spot it was set down on, then
+/// getting up where it lies.
+pub(super) struct Thrown {
+    /// the push it was thrown with (the world's, m/s): its ragdoll's start (`ragdoll::Start::Death`'s velocity)
+    velocity: Vec3,
+    /// its limp body, built at the next update after the throw (`tumble`), and the frame it is built in (its model's root, `throw`'s)
+    ragdoll: Option<ragdoll::Ragdoll>,
+    frame: Mat4,
+    /// seconds since the ragdoll was built
+    time: f32,
+    /// whether its thud on the ground has sounded (play.rs `body_thud`)
+    thud: bool,
+    /// the pose it lay in as it began to get up (local, its root bone moved under where it now stands); None while it lies limp
+    lying: Option<Vec<(Quat, Vec3)>>,
+}
+
+/// Rider `m`, just set down at its door spot out of an overturned hummer (play_vehicle_riders.rs `seat`, `get_out`), is thrown: at
+/// `velocity` (the hummer's own at its seat, play_driving.rs `Car::velocity_at`) and `THROW_OUT` along `out` (across the ground, away from
+/// the hull). It is drawn from now in the pose its last step drew (seated), set down on the ground there: its root at its heading, its
+/// lowest skinned vertex in that pose (play.rs `lowest_vertex`: a sitter's soles, a kneeler's knee) on the spot's ground, so a sitter
+/// lands sitting rather than in the air at a standing body's height (the first build's: its chair a standing body's 0.6 m up for the two
+/// frames before its ragdoll fell). Its ragdoll is built there at the next update (`tumble`). Nothing it was doing goes on.
+pub(super) fn throw(m: &mut Player, velocity: Vec3, out: Vec3, transforms: &mut Query<&mut Transform>) {
+    let out = Vec3::new(out.x, 0.0, out.z).normalize_or_zero();
+    let ground = m.position + Vec3::Y * GROUND;
+    let lowest = m.loaded.as_ref().map_or(f32::MAX, |l| super::lowest_vertex(&l.model, &m.last_world));
+    let up = if lowest == f32::MAX { m.height + m.lift_now - GROUND } else { -lowest };
+    let frame = Mat4::from_rotation_translation(Quat::from_rotation_y(m.yaw), ground + Vec3::Y * up);
+    if let Some(Ok(mut tr)) = m.loaded.as_ref().map(|l| transforms.get_mut(l.root)) {
+        let (_, q, at) = frame.to_scale_rotation_translation();
+        (tr.translation, tr.rotation) = (at, q);
+    }
+    m.thrown_out = Some(Thrown { velocity: velocity + out * THROW_OUT, ragdoll: None, frame, time: 0.0, thud: false, lying: None });
+    m.seated = None;
+    m.action = Action::None;
+    m.crouch_wanted = false;
+}
+
+/// The push `m` was thrown with, for the log (`throw`).
+pub(super) fn thrown_at(m: &Player) -> Option<Vec3> {
+    m.thrown_out.as_ref().map(|t| t.velocity)
+}
+
+/// Whether `u` lies limp, thrown out of a hummer (`Thrown`, before it gets up), alive: play.rs keeps it out of the step, the AI, the
+/// bodies that meet and stand on a floor, and the sight list's targets; a shot passes it (`ray_body`); its controls are off
+/// (play_script.rs `blocks_input`). One dead is a corpse (`corpse`), as any dead body.
+pub(super) fn lying(u: &Player) -> bool {
+    !u.dead && u.thrown_out.as_ref().is_some_and(|t| t.lying.is_none())
+}
+
+/// A thrown body's ragdoll, while it has one: where its head is (play_reticle.rs `head_point`) and what takes up the ground
+/// (play_vehicle_riders.rs `takes_up`).
+pub(super) fn ragdoll(u: &Player) -> Option<&ragdoll::Ragdoll> {
+    u.thrown_out.as_ref().and_then(|t| t.ragdoll.as_ref())
+}
+
+/// `u` died thrown (play.rs `update_player`'s bodies' loop, `l` its model, `game` the data): it is a corpse now. Lying limp, its
+/// ragdoll goes on as the corpse's, its body a thing's (the level's blockers let a corpse through, #298); dead before its ragdoll was
+/// built (in the frame it was thrown), the corpse's is built where `throw` set it down, sat on the ground at its push, its root put
+/// there; getting up, None: the corpse's is built as any death's, from the pose drawn.
+pub(super) fn corpse(u: &mut Player, l: &Loaded, game: &Game, transforms: &mut Query<&mut Transform>) -> Option<ragdoll::Ragdoll> {
+    let t = u.thrown_out.take()?;
+    if t.lying.is_some() {
+        return None;
+    }
+    if let Some(r) = t.ragdoll {
+        return Some(r.as_body(world::Body::Thing));
+    }
+    if u.last_world.is_empty() {
+        return None;
+    }
+    if let Ok(mut tr) = transforms.get_mut(l.root) {
+        let (_, q, at) = t.frame.to_scale_rotation_translation();
+        (tr.translation, tr.rotation) = (at, q);
+    }
+    let start = ragdoll::Start::Death { velocity: t.velocity };
+    Some(ragdoll::Ragdoll::new(&l.model, &u.last_world, t.frame, &ragdoll::parts(game, u), start, u.position.y + GROUND))
+}
+
+/// A thrown body's frame (play.rs `update_player`'s bodies' loop, after the steps; `land` is its surface's landing sounds): its ragdoll
+/// built the first time (from `Player::last_world` in the frame `throw` set it down in, its body the living's kind for the level's
+/// blockers, `world::Mover::body`), stepped and drawn while it lies, its place (`Player::position`) kept over where its root lies, its thud
+/// sounded once; at `DOWN_TIME` it stands up there (its clips dropped, its lying pose kept under its new place), and over `GET_UP_TIME`
+/// its joints, which its step has written again, are blended from that pose into the step's; then it is done.
+pub(super) fn tumble(u: &mut Player, l: &Loaded, game: &Game, dt: f32, transforms: &mut Query<&mut Transform>, land: &[u32]) {
+    let Some(mut t) = u.thrown_out.take() else { return };
+    let frame = |u: &Player| Mat4::from_rotation_translation(Quat::from_rotation_y(u.yaw), u.position + Vec3::Y * (u.height + u.lift_now));
+    if t.ragdoll.is_none() {
+        if u.last_world.is_empty() {
+            return;
+        }
+        if let Ok(mut tr) = transforms.get_mut(l.root) {
+            let (_, q, at) = t.frame.to_scale_rotation_translation();
+            (tr.translation, tr.rotation) = (at, q);
+        }
+        let start = ragdoll::Start::Death { velocity: t.velocity };
+        t.ragdoll = Some(ragdoll::Ragdoll::new(&l.model, &u.last_world, t.frame, &ragdoll::parts(game, u), start, u.position.y + GROUND)
+            .as_body(world::Mover::of(u.controlled).body()));
+    }
+    let Some(r) = t.ragdoll.as_mut() else { return };
+    t.time += dt;
+    match t.lying.as_ref() {
+        None => {
+            // (control may pass to or from it while it lies: the blockers' kind follows)
+            r.set_body(world::Mover::of(u.controlled).body());
+            r.step(dt);
+            super::apply_pose(l, &r.local_pose(), transforms);
+            let mut at = None;
+            super::body_thud(r, &mut t.thud, &mut at, land, &mut u.sound_queue, &mut u.rng);
+            let root = r.root();
+            u.position = Vec3::new(root.x, r.floor_at_root() - GROUND, root.z);
+            u.prev_xz = root.xz();
+            if t.time >= DOWN_TIME {
+                // up where it lies: its lying pose under the standing frame it is now at (the yaw it was set down facing)
+                (u.height, u.vy, u.air_velocity, u.last_velocity) = (0.0, 0.0, Vec3::ZERO, Vec3::ZERO);
+                u.layers.clear();
+                (u.action, u.gait) = (Action::None, Gait::Idle);
+                u.lift_now = l.lift;
+                let mut lying = r.local_pose();
+                let now = frame(u);
+                if let Some(b) = l.model.parent.iter().position(|p| p.is_none()).filter(|&b| b < lying.len()) {
+                    let m = now.inverse() * t.frame * Mat4::from_rotation_translation(lying[b].0, lying[b].1);
+                    let (_, q, at) = m.to_scale_rotation_translation();
+                    lying[b] = (q.normalize(), at);
+                }
+                if let Ok(mut tr) = transforms.get_mut(l.root) {
+                    let (_, q, at) = now.to_scale_rotation_translation();
+                    (tr.translation, tr.rotation) = (at, q);
+                }
+                super::apply_pose(l, &lying, transforms);
+                t.lying = Some(lying);
+            }
+        }
+        Some(lying) => {
+            let w = ((t.time - DOWN_TIME) / GET_UP_TIME).clamp(0.0, 1.0);
+            let w = w * w * (3.0 - 2.0 * w);
+            for (e, (q0, t0)) in l.joints.iter().zip(lying) {
+                if let Ok(mut tr) = transforms.get_mut(*e) {
+                    let q1 = if q0.dot(tr.rotation) < 0.0 { -tr.rotation } else { tr.rotation };
+                    tr.rotation = q0.slerp(q1, w);
+                    tr.translation = t0.lerp(tr.translation, w);
+                }
+            }
+            if t.time >= DOWN_TIME + GET_UP_TIME {
+                return;
+            }
+        }
+    }
+    u.thrown_out = Some(t);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A test leg model, in the model's frame (up +y, forward -z): the pelvis (0) at the origin, each leg's thigh (1, 4) 0.1 m to its
+    /// side and 0.05 down, its calf (2, 5) 0.45 under the thigh, its foot (3, 6) 0.42 under the calf, standing straight.
+    fn legs() -> (Character, [Leg; 2], Vec<(Quat, Vec3)>) {
+        let n = 7;
+        let model = Character {
+            bones: (0..n as u32).collect(), parent: vec![None, Some(0), Some(1), Some(2), Some(0), Some(4), Some(5)],
+            bind_rows: vec![Mat3::IDENTITY; n], bind_pos: vec![Vec3::ZERO; n], parent_point: vec![Vec3::ZERO; n],
+            child_point: vec![Vec3::ZERO; n], inverse_bind: vec![Mat4::IDENTITY; n], geosets: vec![], anims: vec![], face_anims: vec![],
+            default_face: None, face: None, hardpoints: Default::default(), part_collision: vec![vec![]; n], part_mass_centre: vec![None; n],
+            part_spheres: vec![None; n], bounds: None,
+        };
+        let legs = [Leg { thigh: 1, calf: 2, foot: 3, sole: 0.08 }, Leg { thigh: 4, calf: 5, foot: 6, sole: 0.08 }];
+        let pose = [Vec3::ZERO, Vec3::new(-0.1, -0.05, 0.0), Vec3::new(0.0, -0.45, 0.0), Vec3::new(0.0, -0.42, 0.0),
+                    Vec3::new(0.1, -0.05, 0.0), Vec3::new(0.0, -0.45, 0.0), Vec3::new(0.0, -0.42, 0.0)]
+            .map(|t| (Quat::IDENTITY, t)).to_vec();
+        (model, legs, pose)
+    }
+
+    /// The chair (leads.md §5): each ankle `FEET_AHEAD` ahead of its hip, `SPLAY / 2` out, at its sole's height over a floor the cab's
+    /// seat's 0.457 m under the pelvis; the knee up and ahead of both, the thigh near level; the foot as flat as it stood; the pelvis and
+    /// the hips where they were.
+    #[test]
+    fn a_sitter_puts_its_feet_on_the_floor_ahead() {
+        let (model, legs, mut pose) = legs();
+        let before = model.world(&pose);
+        let drop = over_floor(Seat::Front);
+        assert!((drop - 0.457).abs() < 1e-3, "{drop}");
+        bend(&model, 0, &legs, drop, &mut pose);
+        let world = model.world(&pose);
+        let at = |i: usize| world[i].w_axis.truncate();
+        for (leg, side) in legs.iter().zip([-1.0f32, 1.0]) {
+            let (hip, knee, ankle) = (at(leg.thigh), at(leg.calf), at(leg.foot));
+            assert!(hip.abs_diff_eq(before[leg.thigh].w_axis.truncate(), 1e-5), "the hip stays: {hip}");
+            let want = Vec3::new(hip.x + side * SPLAY * 0.5, -drop + leg.sole, hip.z - vehicle_ai::FEET_AHEAD);
+            assert!(ankle.abs_diff_eq(want, 1e-3), "the ankle at {ankle}, wanted {want}");
+            assert!(knee.y > ankle.y && knee.z < hip.z && knee.y > hip.y - 0.2, "the knee up and ahead: {knee}");
+            assert!((knee - hip).length() > 0.449 && (ankle - knee).length() > 0.419, "the bones keep their lengths");
+            let foot = world[leg.foot].to_scale_rotation_translation().1;
+            assert!(foot.angle_between(Quat::IDENTITY) < 1e-3, "the foot stays flat: {foot}");
+        }
+        assert!(at(0).abs_diff_eq(Vec3::ZERO, 1e-6));
+    }
+
+    /// The bed's side box: the pelvis 0.461 m over the bed's floor, the same chair a little higher; the ankles go down with it.
+    #[test]
+    fn the_bed_seat_is_a_chair_on_the_box() {
+        let (model, legs, mut pose) = legs();
+        let drop = over_floor(Seat::BackLeft);
+        assert!((drop - 0.461).abs() < 1e-3, "{drop}");
+        assert_eq!(over_floor(Seat::BackRight), drop);
+        bend(&model, 0, &legs, drop, &mut pose);
+        let world = model.world(&pose);
+        assert!((world[3].w_axis.y - (-drop + 0.08)).abs() < 1e-3 && (world[6].w_axis.y - (-drop + 0.08)).abs() < 1e-3);
+    }
+
+    /// The cab's riders face the hummer's front (the model's -z); the bed's left one faces +x, the right one -x: each toward the middle
+    /// line from its side box (play_vehicle_ai.rs `seat_local`: the left box at -x).
+    #[test]
+    fn the_bed_riders_face_each_other() {
+        let forward = |s: Seat| facing(s) * Vec3::NEG_Z;
+        assert!(forward(Seat::Front).abs_diff_eq(Vec3::NEG_Z, 1e-6) && forward(Seat::Driver).abs_diff_eq(Vec3::NEG_Z, 1e-6));
+        assert!(forward(Seat::BackLeft).abs_diff_eq(Vec3::X, 1e-6), "{}", forward(Seat::BackLeft));
+        assert!(forward(Seat::BackRight).abs_diff_eq(Vec3::NEG_X, 1e-6), "{}", forward(Seat::BackRight));
+    }
+
+    /// The riders are thrown out once the hummer's up leans `THROWN_TILT` (80 degrees) from the world's: on its side or its roof, not
+    /// over a bump or a slope, nor tilted as far as #635's line for Y (45 degrees).
+    #[test]
+    fn a_hummer_on_its_side_throws_its_riders() {
+        let rolled = |deg: f32| Mat4::from_rotation_translation(Quat::from_rotation_z(deg.to_radians()), Vec3::new(20.0, 16.9, -23.0));
+        for deg in [0.0, 20.0, 45.0, 60.0, 79.0] {
+            assert!(!overturned(rolled(deg)) && !overturned(rolled(-deg)), "{deg}");
+        }
+        for deg in [81.0, 90.0, 120.0, 180.0] {
+            assert!(overturned(rolled(deg)) && overturned(rolled(-deg)), "{deg}");
+        }
+        let pitched = Mat4::from_rotation_translation(Quat::from_rotation_x(1.6), Vec3::ZERO);
+        assert!(overturned(pitched), "on its nose");
+    }
+
+    /// The product owner's list rides hidden by its motion sets' names: the hunter lord, the hounds and the Shadoon (the names' hashes are
+    /// the sets' `<motion-sequence name>`s, read from the data: hunter_lord 12c18328, hound ffe47d97, shadoon 0e5d21d3, shadoon_head
+    /// 115268fc).
+    #[test]
+    fn the_hidden_sets_are_the_product_owners() {
+        let hashes: Vec<u32> = HIDDEN_SETS.iter().map(|n| h(n)).collect();
+        assert_eq!(hashes, vec![0x12c18328, 0xffe47d97, 0x0e5d21d3, 0x115268fc]);
+    }
+}

@@ -369,7 +369,10 @@ pub fn request(queue: &mut Vec<Shove>, s: Shove) {
 }
 
 /// How a ragdoll starts: a death (the game's: the character's velocity, `START_IMPULSE`). The only
-/// way: nothing alive becomes a ragdoll (#471; the demo's old knock-down is gone).
+/// way the game has: nothing alive becomes a ragdoll (#471; the demo's old knock-down is gone). The
+/// demo's one exception, its own, is a rider thrown out of a hummer that rolls over (#668,
+/// play_vehicle_seated.rs `tumble`): started as a death is, at the velocity it was thrown with,
+/// limp for a moment, then up again.
 #[derive(Clone, Copy, Debug)]
 pub enum Start {
     Death { velocity: Vec3 },
@@ -776,6 +779,26 @@ impl Ragdoll {
     /// The floor under `p` (world height): the level's, else the flat fallback.
     fn floor_under(&self, p: Vec3) -> f32 {
         world::arena().and_then(|a| a.floor_below(p.x, p.z, p.y + 0.5, self.body)).map_or(self.floor, |f| f.0)
+    }
+
+    /// The floor under the root (world height, `floor_under`): where a rider thrown out of a hummer stands up (#668,
+    /// play_vehicle_seated.rs `tumble`).
+    pub fn floor_at_root(&self) -> f32 {
+        self.floor_under(self.root())
+    }
+
+    /// This ragdoll with its level queries made for `body`'s kind (#298): a living body's (`world::Mover::body`) for a rider thrown
+    /// out of a hummer (#668, play_vehicle_seated.rs), which the level's blockers hold as they hold it on its feet, so it gets up on the
+    /// side of them it fell on; a thing's again (the build's) once it is a corpse.
+    pub fn as_body(mut self, body: world::Body) -> Self {
+        self.body = body;
+        self
+    }
+
+    /// `as_body` in place: a thrown rider's kind follows control passing to or from it while it lies (a player's body isn't held by
+    /// the hinters, an AI's is).
+    pub fn set_body(&mut self, body: world::Body) {
+        self.body = body;
     }
 
     /// The root core's velocity (char+0x500's body: the node's ball, the first part of the first
