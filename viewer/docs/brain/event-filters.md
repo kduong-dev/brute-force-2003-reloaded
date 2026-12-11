@@ -325,6 +325,7 @@ BF_MAP=e16 BF_CHARACTER=hawk BF_NO_SQUAD=1 BF_TEST_HEALTH=99999 BF_TEST_GOTO=-11
   early exits (above) aren't modelled either.
 * **The relays come a frame late** and in the order the demo's modules ran, not the game's message order.
 * **An unlocked scripted goal** isn't replaced by the events the goal machine takes over it (see above); no level's script
-  reaches it, as none of its 12 records is a goal the demo runs.
+  reaches it: of its 12 records the only one the demo runs since #655, e16's h_f87e6064 (GOAL_IDLE at a cover point, no
+  timeout, exit event 4), is on a trigger nothing fires (no signal of its own, named by no other trigger).
 * **Footage.** e23's trigger and the exits have none: the code settles the rule. A take with Tex firing near the three copies,
   logging brain+0x44 and the timer, would confirm the five seconds.

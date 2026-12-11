@@ -78,6 +78,13 @@
 //!    again (a contact's own point as it has moved to meanwhile: `update`), and its update (0x32b90) walks the route at
 //!    2 m at **mode 3, a run**, done at its end, never planned again. INVESTIGATE_GUARD (13) alone, where USER9 and the
 //!    guards' death noise send it, is the turn.
+//!  - **The scripted INVESTIGATE** (#655; `scripted_start`, `scripted_update`, run by play_ai_triggers.rs): a trigger's
+//!    goal record with a point and no object (e05's six, m14_a's h_e17f409e: the campaign's all) takes the same start and
+//!    update, its point the record's +0x14, its subject that point. Its point is a level point, so the leash test
+//!    and GUARD's turn apply as for an event's; GUARD's turn is never set up 80 m or more off (FUN_000125b0 at
+//!    0x34205, with no event to copy), so a far point goes straight to CLOSE's run (todo/234-npc-squads
+//!    655-code-answers.md §1c). The trigger's stack pops it at the run's end; CLOSE's end (0x32b60) resets the route
+//!    there and at an erase.
 //!  - **Not modelled**: the look left and right (CT_LOOK_LEFT / RIGHT, GUARD's update states 0 and 1, which its start
 //!    never leaves the state at: not reached as read), the bark
 //!    e4e3a0db the alarm's case plays, the quick goal h_17b8a295's cautious idle (its 4 s of perception are #389's), the
@@ -609,6 +616,13 @@ pub fn hear(r: &mut Player, event: i64, subject: Subject, from: Who) {
 #[cfg(test)]
 pub fn waiting(r: &Player) -> Vec<(i64, Subject)> {
     r.goals.alarm.inbox.iter().map(|c| (c.event, c.subject)).collect()
+}
+
+/// The calls `m`'s brain made and `deliver` hasn't taken yet: each event, how far it reaches and what it is about (the tests of
+/// play_ai_triggers.rs: a scripted GOAL_ALERT's start, #655).
+#[cfg(test)]
+pub fn posted(m: &Player) -> Vec<(i64, f32, Subject)> {
+    m.goals.alarm.out.iter().map(|p| (p.event, p.radius, p.subject)).collect()
 }
 
 /// A character's death (play.rs `take_hit`): EVT_FRIEND_DEATH_NOISE at 15 m with its killer as the contact, when a
@@ -1165,6 +1179,42 @@ fn update(m: &mut Player, g: &mut Graph, goal: &mut Goal, everyone: &[follow::Le
     }
     goals::go(m, Some(g), s.target, Move::held(CLOSE_MODE), false, dt);
     goals::Status::Running
+}
+
+/// GOAL_INVESTIGATE pushed by a level's ai-trigger (#655, play_ai_triggers.rs): a record with a world point and no object, run
+/// from the brain's goal stack rather than drawn from the calls' queue. The same goal as an event's (`Goal`), with no event:
+/// its point is the record's +0x14 (FUN_000329f0 reads it as the object slot), and nothing outranks or erases it while it runs
+/// (the goal machine takes no event over a record with +0x88 bit 13, 0x3b3bc-0x3b3e1).
+#[derive(Clone, Debug)]
+pub struct Scripted(Goal);
+
+impl Scripted {
+    /// What it is doing, for the log: turning first (GUARD's start found a way to turn to) or running to the point (CLOSE).
+    pub fn doing(&self) -> &'static str {
+        match self.0.phase {
+            Phase::Turn => "turns toward the way to the point first",
+            Phase::Close => "runs to the point",
+        }
+    }
+}
+
+/// GOAL_INVESTIGATE's start (0x32890) for a level's ai-trigger record whose world point is `point` (a node of `g`; #655): the
+/// start of an event's goal (`start`) with that point in the object slot. Refused when the point lies outside the brain's home
+/// area `leash` (FUN_00023630 at 0x328c4); then GUARD's start (0x33ea0, `guard_turn`), whose turn a point 80 m off or more never
+/// gets, as a scripted record has no event copy for the seen contact it would turn to (FUN_000125b0 gives 0 for a record with
+/// bit 13 and +0x19 clear, 0x34205; todo/234-npc-squads/655-code-answers.md §1c); else CLOSE's start (0x32aa0), a route to the
+/// point, none refusing it. The goal, or why it refuses. (The priority isn't one: no event drew it.)
+pub fn scripted_start(m: &mut Player, g: &mut Graph, leash: &goals::Leash, point: u32, label: &str) -> Result<Scripted, String> {
+    let subject = Subject::Point(point);
+    let s = start(m, Some(g), leash, GOAL_INVESTIGATE, subject, &[], label)?;
+    Ok(Scripted(Goal { id: GOAL_INVESTIGATE, priority: 0.0, subject, point: s.point, way: s.way, ahead: s.ahead, phase: s.phase, time: 0.0 }))
+}
+
+/// One frame of a scripted GOAL_INVESTIGATE (`update`): the turn when it has one, then CLOSE's run to the point at mode 3
+/// (holder+0x5f8, which the start sets to 3 at 0x32890 and CLOSE's update hands FUN_0004d970 at 0x32c54), done at the route's
+/// end (0x32b90 returns 2 there).
+pub fn scripted_update(m: &mut Player, g: &mut Graph, goal: &mut Scripted, label: &str, dt: f32) -> goals::Status {
+    update(m, g, &mut goal.0, &[], label, dt)
 }
 
 /// A scripted goal (play_ai_triggers.rs) takes the brain over: the goal and its queue go (the goal table's end,

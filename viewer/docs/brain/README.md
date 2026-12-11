@@ -11,7 +11,9 @@ the pursuit (#336), the cover (#384, "Cover" below), the fallback from a target 
 them (#385, #405: EVT_SHOT_AT's dodge, the hit reactions), the grenade throw (#386, "The AI's grenade
 throw" below), the goals that send a skill's toggle (#374: GOAL_ATTACK_MOLOTOV and
 GOAL_ATTACK_SM_GROUNDSHAKE, [NPC skills](../skills/npc-skills.md)), the goals a level's ai-triggers push
-over the brain's own (#428: e23's Supermutant bowling its Rollers, "Scripted goals" below), the calls for
+over the brain's own (#428: e23's Supermutant bowling its Rollers, "Scripted goals" below) and the ones that walk to a
+world point or move the home (#655: m01_a's escort, GOAL_ATTACK, ATTACK_VARY and IDLE at a point, HOME_POINT_SET and
+CLEAR, "Scripted goals at a point" below), the calls for
 help an attack goal's start or a death makes to the friends within 15 m and the goals they draw (#388,
 "Calling for help" below), the contact identified and the alert state that follows it, with the pace ramp's fast
 settings it gives, and GOAL_ALERT, the alert personality's run to an alert point and its alarms (#389, #434: "GOAL_ALERT"
@@ -61,6 +63,7 @@ spawn with; the marines' mode isn't read yet.
 * [Hearing (#387)](hearing.md)
 * [GOAL_HIDE, GOAL_HIDE_SLOPPY and event 93: an unreachable target (#453)](hide.md)
 * [Scripted goals: an ai-trigger's list on the brain (#428)](scripted-goals.md)
+* [Scripted goals at a point: m01_a's escort (#655)](scripted-points.md)
 * [Event-trigger filters and scripted-goal exits (#450)](event-filters.md)
 * [GOAL_IDLE_VARY: a calm enemy's pauses, look-arounds, crouches and walks (#620)](idle-vary.md)
 * [Held by a script](held-by-a-script.md)

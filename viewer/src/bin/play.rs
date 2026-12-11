@@ -4211,8 +4211,9 @@ fn squad_ai(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[follo
     // map's enemy NPCs (play_testtools.rs) are the only targets. (Nor while their skill says hold
     // fire: `update_player` leaves the target out then)
     // a known enemy it doesn't see (it shot from behind, or went behind cover): turned to its last
-    // place with the gun up (`toward`: the brain's turn toward a known contact, FUN_0002f960), so
-    // its field of view finds it
+    // place with the gun up (`toward`: the demo's turn toward a known contact, no function of the
+    // game's cited for it: FUN_0002f960, once named here, is ATTACK_COVER's flank test, the code
+    // map's ai.md), so its field of view finds it
     let turned = target.is_none() && toward.is_some_and(|p| face_toward(m, p));
     m.aim = target.is_some() || cautious || turned;
     ai_fire(m, target, dt);
@@ -5675,6 +5676,11 @@ fn spawn_unit(commands: &mut Commands, p: &mut Player, game: &mut Game, assets: 
     }
     info!("{label} weapons: {:?}", weapons.iter().map(|w| format!("{} (class {}, stance w{}) held by bone {}", w.def.label, w.def.weapon_type,
         w.stance + 1, w.in_hand.map(|(b, ..)| format!("{:08x}", model_bones[b])).unwrap_or("-".into()))).collect::<Vec<_>>());
+    // (a gun in a hand no spine bone carries, the hounds' on the head: standing, its feet turn to the aim all along,
+    // `stand_aim_yaw`, #655)
+    if arm_chain.is_empty() && weapons.iter().any(|w| w.in_hand.is_some()) {
+        info!("{label}: no spine bone carries its trigger hand: standing, its feet turn to its aim (stand_aim_yaw)");
+    }
     for (k, set) in clips.slots.iter().enumerate() {
         info!("{label} slot {} clips: carry {:?} / ready {:?}", k + 1, set.carry, set.rp);
     }
@@ -6258,8 +6264,16 @@ fn stick_view(p: &Player) -> Option<avoid::View> {
 /// yaw) until the gun is up, then wherever the gun is actually aimed. Looking down, the crosshair
 /// lands near the character and the gun's direction drifts from the camera heading as the view
 /// turns; the spine keeps only a small share (AIM_SPINE_YAW) and the feet turn for the rest.
-fn stand_aim_yaw(p: &Player, camera_goal: f32) -> f32 {
-    if p.aim_weight < 0.5 {
+///
+/// `spine`: a spine bone carries the gun's hand (`Loaded::arm_chain` not empty). A body with none
+/// (the hounds': their TRIGGER_HAND hardpoint is the head bone, and the spine under it carries the
+/// front legs too) has no residual for the feet to take up once the gun is up, so its feet keep
+/// turning to the camera heading: the game's standing body follows its view (FUN_00119fa0, for an
+/// AI at the type's turn rate outside a 10-degree dead zone; here at TURN_RATE, as the rise's turn
+/// is). Before #655 such a body stopped turning once the gun was up, about 70 degrees into the
+/// turn: e13's Fire Hounds stood off their target and never fired.
+fn stand_aim_yaw(p: &Player, camera_goal: f32, spine: bool) -> f32 {
+    if p.aim_weight < 0.5 || !spine {
         return wrap_angle(camera_goal);
     }
     let excess = p.aim_residual - p.aim_residual.clamp(-AIM_SPINE_YAW, AIM_SPINE_YAW);
@@ -6510,8 +6524,12 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         let target = target.filter(|_| !skills::holds_fire(m));
         // the attack check's next refusal, reason 4 (FUN_00024f80 at 0x250a1, after the gun is
         // raised): the muzzle corridor to the target is blocked, so it turns to it and holds fire
-        // (play_brain.rs `fire_gate`, #244)
-        let (target, toward) = brain::fire_gate(m, seen, target, toward, &sight);
+        // (play_brain.rs `fire_gate`, #244); a scripted goal whose update runs no attack check raises no
+        // gun (an ai-trigger's IDLE, INVESTIGATE ...: play_ai_triggers.rs `Stack::checks_no_attack`,
+        // #655), the target filtered all the same for a goal that takes over if it pops this step; the
+        // stuck handling's ATTACK_GUARD over such a record runs the check (play_goals.rs `stuck_guarding`)
+        let raise = goals::stuck_guarding(m) || !m.goals.script.checks_no_attack();
+        let (target, toward) = brain::fire_gate(m, seen, target, toward, &sight, raise);
         // (#318) an AI squad member's command mode (play_orders.rs): the events posted to it through
         // its mode's personality (a grant of combat), its grant's clock; and without allow_combat
         // the attack check refuses (FUN_00024f80 at 0x250c5): it turns to the target, gun up, and
@@ -8451,7 +8469,8 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
             }
         } else if p.aim {
             if !moving {
-                let goal = stand_aim_yaw(p, aim_yaw - off);
+                // (a body with no spine bone under its gun's hand turns its feet to the aim all along: #655)
+                let goal = stand_aim_yaw(p, aim_yaw - off, !l.arm_chain.is_empty());
                 turn_to(&mut p.yaw, goal, TURN_RATE);
                 Gait::Idle
             } else if let Some(side) = side_step(wrap_angle(dir_yaw - aim_yaw), sides, armed) {
@@ -8497,7 +8516,7 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
             // (the first-person view's body, #465/#468, stays turned to the aim standing as it does moving, the gun carried
             // or raised: its eyes are its head's, and a body left at the heading it stopped at has its shoulder in the picture)
             if upper_aim || fp_moves {
-                let goal = stand_aim_yaw(p, aim_yaw - off);
+                let goal = stand_aim_yaw(p, aim_yaw - off, !l.arm_chain.is_empty());
                 turn_to(&mut p.yaw, goal, TURN_RATE);
             } else if let Some(f) = settle_heading(p) {
                 turn_to(&mut p.yaw, f, TURN_RATE * 0.35);      // squadmates settle facing the leader's way

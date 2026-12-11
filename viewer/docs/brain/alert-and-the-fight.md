@@ -12,7 +12,8 @@ are both clear and posts EVT_ENEMY_SEEN about it, which draws the attack goal; i
   shot's own: the MK-ASLT's 75 m) and **its muzzle corridor to the target is clear** ("The muzzle
   corridor" above), in the AI's bursts (play.rs `ai_fire`); with the corridor blocked it faces the
   target, gun up, and holds fire; unseen, it faces the target's last place, the gun raised (the
-  turn toward a known contact, FUN_0002f960);
+  demo's turn toward a known contact: FUN_0002f960, once cited here, is ATTACK_COVER's flank
+  test, [the code map's row](../code-map/ai.md));
 * **a friend in the line of fire** holds it, since #244. The head-to-head sight ray leaves
   characters out (the pair table's query, FUN_00057730, skips the object types in its mask
   0x415a1018, characters (type 3) among them), but the muzzle corridor the attack check reads

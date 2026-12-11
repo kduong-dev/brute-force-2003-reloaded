@@ -1865,13 +1865,16 @@ fn tag_label(tag: u32, ctx: &Ctx) -> String {
 /// (a name or 0-3: a friendly hit, EVT_DAMAGED_BY_PC), the victim itself (its own grenade: nothing),
 /// `foe` (the first living test map NPC, `BF_TEST_NPC`: a hostile's hit), or `npc<n>` (the NPC with
 /// that number). The attacker's own side is the hit's `friendly` flag (a squad character's: yes, a
-/// test map NPC's: no).
+/// test map NPC's: no). A `character` that names no squad character names a level character by its
+/// brain's name (BF_BRAIN_LOG's, a spawn copy's: `h_e5ae25fd`, any case; #655), the way BF_TEST_PUT
+/// does: m01_a's colonists and NPC Brutus, killed as the takes' trainer `hit` killed them.
 fn test_hurt(mut player: ResMut<Player>, mut squad: ResMut<Squad>, game: Res<GameData>, mut done: Local<Vec<(usize, u32)>>) {
     let Ok(v) = std::env::var("BF_TEST_HURT") else { return };
     let t = player.sim_time;
     for (n, entry) in v.split(';').enumerate() {
         let mut it = entry.split(',').map(str::trim);
-        let who = it.next().and_then(|c| c.parse::<usize>().ok().or_else(|| CHARACTERS.iter().position(|x| x.eq_ignore_ascii_case(c))));
+        let name = it.next().unwrap_or("");
+        let who = name.parse::<usize>().ok().or_else(|| CHARACTERS.iter().position(|x| x.eq_ignore_ascii_case(name)));
         // (the amount, then its flags after a colon each: `fall`, `by=<who>`)
         let mut parts = it.next().unwrap_or("").split(':');
         let amount = parts.next().and_then(|a| a.parse::<f32>().ok());
@@ -1884,7 +1887,7 @@ fn test_hurt(mut player: ResMut<Player>, mut squad: ResMut<Squad>, game: Res<Gam
                 None => {}
             }
         }
-        let (Some(c), Some(amount)) = (who, amount) else { continue };
+        let Some(amount) = amount.filter(|_| who.is_some() || !name.is_empty()) else { continue };
         for at in it.filter_map(|x| x.parse::<f32>().ok()) {
             if t < at || done.contains(&(n, at.to_bits())) {
                 continue;
@@ -1905,8 +1908,19 @@ fn test_hurt(mut player: ResMut<Player>, mut squad: ResMut<Squad>, game: Res<Gam
                 Some((a, friendly)) => Cause { by: Some(a), friendly, ..cause },
                 None => cause,
             };
-            let u = if player.character == c && player.in_squad() { Some(&mut *player) } else { squad.0.iter_mut().find(|m| m.character == c && m.in_squad()) };
+            let u = match who {
+                Some(c) if player.character == c && player.in_squad() => Some(&mut *player),
+                Some(c) => squad.0.iter_mut().find(|m| m.character == c && m.in_squad()),
+                // (a level character by its brain's name, #655)
+                None => squad.0.iter_mut().find(|m| m.brain.as_ref().is_some_and(|b| b.label().eq_ignore_ascii_case(name))),
+            };
+            if who.is_none() && u.as_ref().is_none_or(|u| u.dead) {
+                println!("t={t:6.2} BF_TEST_HURT: no living squad member or level character named {name}");
+            }
             if let Some(u) = u.filter(|u| !u.dead) {
+                if who.is_none() {
+                    println!("t={t:6.2} BF_TEST_HURT hits the level character {name} for {amount} ({:.0} hp before)", u.health);
+                }
                 if std::env::var("BF_CHATTER_LOG").is_ok() {
                     println!("t={t:6.2} chatter: BF_TEST_HURT hits {} for {amount}{}{}", unit_name(u), if cause.landing { " (a fall's)" } else { "" },
                              cause.by.map_or(String::new(), |b| format!(" by {b:?}")));

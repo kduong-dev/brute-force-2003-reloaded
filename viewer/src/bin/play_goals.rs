@@ -317,9 +317,9 @@ enum Pursuit {
 
 impl Goals {
     /// The goal it runs now, for the log and the watch: ATTACK_GUARD, PURSUE, the attack goal, a
-    /// walk home, the patrol.
+    /// walk home, the patrol. (The stuck handling's ATTACK_GUARD over a scripted record is on top of it: #655)
     fn now(&self) -> &'static str {
-        if let Some(n) = self.script.name() {
+        if let Some(n) = self.script.name().filter(|_| self.guard <= 0.0) {
             scripted_name(n)
         } else {
             self.now_name()
@@ -550,9 +550,10 @@ impl Goals {
     /// GOAL_ALERT or GOAL_HIDE, a call's INVESTIGATE or INVESTIGATE_GUARD (11 and 13, which a call
     /// runs only over what it outranks: USER9's 99 over the fight), the throw, a walk home, the
     /// fallback or the pound, a dodge or a hit reaction, the Molotov run, nor in REPOSITION, PURSUE
-    /// or a calm goal (the order `now_name` reads them in: the first that runs is the one on top).
+    /// or a calm goal (the order `now_name` reads them in: the first that runs is the one on top). The stuck handling's
+    /// ATTACK_GUARD pushed over a scripted record is on top of it (#655, play_ai_triggers.rs `run`).
     pub fn loses_sight(&self, turret_goal: bool) -> bool {
-        if self.script.name().is_some() || self.alert.name().is_some() || self.hide.name().is_some() || self.alarm.name().is_some()
+        if (self.script.name().is_some() && self.guard <= 0.0) || self.alert.name().is_some() || self.hide.name().is_some() || self.alarm.name().is_some()
             || self.throw.running() || self.toward || self.fallback.pound || self.pushed.over().is_some() || self.fallback.walk.is_some() {
             return false;
         }
@@ -575,6 +576,12 @@ fn scripted_name(n: &'static str) -> &'static str {
     match n {
         "GOAL_ATTACK_SM_GUTTERBALL" => "ATTACK_SM_GUTTERBALL (scripted)",
         "GOAL_ATTACK_SM_GROUNDSHAKE" => "ATTACK_SM_GROUNDSHAKE (scripted)",
+        // (#655: the walks to a record's point and INVESTIGATE's run to it; the instant goals and ALERT with no record object
+        // pop in the frame they start and never show)
+        "GOAL_ATTACK" => "ATTACK (scripted)",
+        "GOAL_ATTACK_VARY" => "ATTACK_VARY (scripted)",
+        "GOAL_IDLE" => "IDLE (scripted)",
+        "GOAL_INVESTIGATE" => "INVESTIGATE (scripted)",
         _ => "a scripted goal",
     }
 }
@@ -1596,6 +1603,92 @@ fn approach_route(m: &mut Player, g: Option<&mut Graph>, foe: &Foe, label: &str)
     }
 }
 
+/// FUN_00023ee0 for the brain's target: whether an approach may go to it, its contact's unreachable mark (+0x80 bit 6,
+/// FUN_0002e800's) not running (the character's +0x59c is 0 for a level character). `fight`'s own test, for the
+/// scripted GOAL_ATTACK's update top (play_ai_triggers.rs, #655).
+pub fn approachable(m: &Player) -> bool {
+    m.goals.unreachable <= 0.0
+}
+
+/// The target marked unreachable for UNREACHABLE s, as a route over the budget marks it (0x2f061), for the tests of the
+/// scripted GOAL_ATTACK (play_ai_triggers.rs, #655).
+#[cfg(test)]
+pub fn mark_unreachable(m: &mut Player) {
+    m.goals.unreachable = UNREACHABLE;
+}
+
+/// What a frame of a scripted GOAL_ATTACK's approach 1 came to (`scripted_approach`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Chase {
+    /// it walks its route toward the target, holding fire; `ended` the route's end this frame (the record's +0x88 bit 1,
+    /// 0x2f106, the caller's)
+    Walks { ended: bool },
+    /// within its stop of the target: the route reset and approach 2 (0x2ed8d-0x2ed9a), so it stands, looks and may fire
+    There,
+    /// no route to the target (none found, or one over the budget: the target marked unreachable): the update fails
+    /// (0x2f084 / 0x2f0a4)
+    Failed,
+}
+
+/// A scripted GOAL_ATTACK's step to approach 1 at its update's top (0x2eb20-0x2eb47, #655): the re-plan timer and flags
+/// cleared (+0x34c, +0x354, +0x350's bits), so its first frame plans a route at once (`scripted_approach`); and the
+/// unreachable mark's clock (`fight` ticks it for the brain's own goal), which the scripted one ticks over each of its
+/// frames.
+pub fn chase_begin(m: &mut Player) {
+    m.goals.replan = 0.0;
+}
+
+/// The unreachable mark's clock for a frame `dt` of a scripted GOAL_ATTACK (the contact's +0x84, which `fight` ticks for
+/// the brain's own attack goal; the two never run in the same frame).
+pub fn tick_unreachable(m: &mut Player, dt: f32) {
+    m.goals.unreachable = (m.goals.unreachable - dt).max(0.0);
+}
+
+/// One frame of approach 1 (FUN_0002e9c0's loop, 0x2ebd0-0x2f120) for a GOAL_ATTACK an ai-trigger pushed (#655,
+/// play_ai_triggers.rs `walk_update`), sent after the brain's target `foe` by the update's top once that is beyond the
+/// held gun's reach: `fight`'s approach for the brain's own goal, over the level's points `g`. Its stop is (`near` + 3 x
+/// `standoff`) / 4 short of the target (0x2ebe7-0x2ec21; FUN_00023da0's and FUN_00023e40's); beyond it the walk plans a
+/// budgeted route to the target when the 4 s timer has run out or the route is over (0x2f02e-0x2f058, `approach_route`;
+/// none, or one over the budget, marks the target unreachable 2 s, 0x2f061), fails with no route (0x2f084 / 0x2f0a4),
+/// and walks it at 2 m (FUN_00026d80 at 0x2f0b9) at the dash beyond the stand-off and a run inside it (0x2f012-0x2f022),
+/// held to the pace level and slowed near its stop point (brain+0x1b4), holding fire (0x2f0f6: past the attack check).
+/// Within the stop the route is reset and the approach is 2. Unlike the brain's own approach, a route's end doesn't
+/// start the goal again (the record stays on its stack): it sets the record's +0x88 bit 1 and clears the stop point
+/// (0x2f101-0x2f120), and the next frame plans again, as `fight`'s does after its restart.
+pub fn scripted_approach(m: &mut Player, g: &mut Graph, foe: &Foe, standoff: f32, near: f32, label: &str, dt: f32) -> Chase {
+    let d = foe.at.distance(m.position);
+    let stop = stop_short(standoff, near);
+    if d <= stop {
+        if log_on() {
+            println!("t={:.2} brain {label}: the scripted approach stops {d:.1} m from its target (under {stop:.2} m): stands and fires (approach 2)",
+                     m.sim_time);
+        }
+        routes::stop(m, g);
+        m.router.stop = None;
+        return Chase::There;
+    }
+    let mode = if standoff < d { DASH } else { RUN };
+    m.goals.replan -= dt;
+    if (m.goals.replan <= 0.0 || !m.router.walking()) && !approach_route(m, Some(&mut *g), foe, label) {
+        m.goals.unreachable = UNREACHABLE;
+    }
+    if !m.router.walking() {
+        if log_on() {
+            println!("t={:.2} brain {label}: the scripted approach has no route to its target: the goal fails (0x2f084)", m.sim_time);
+        }
+        m.router.stop = None;
+        return Chase::Failed;
+    }
+    let to = foe.at - m.position;
+    m.router.stop = Some(foe.at - to.normalize_or_zero() * stop);
+    let s = routes::step(m, g, nav::ARRIVE, nav::ARRIVE);
+    if !s.walking {
+        m.router.stop = None;
+    }
+    go(m, Some(&*g), s.target, Move::held(mode), true, dt);
+    Chase::Walks { ended: !s.walking }
+}
+
 /// GOAL_PURSUE's start (0x2c630) for `m` after `foe`: refused when the target lies outside the
 /// home leash (FUN_00023630, `Leash::inside`) or has no route to its place (FUN_0011dfa0's: its own
 /// point; FUN_00041660 into brain+0x930); else started (FUN_00025730(route, 1, 1), the state 2).
@@ -1648,12 +1741,20 @@ fn pursue_walk(m: &mut Player, g: Option<&mut Graph>, foe: &Foe, leash: &Leash, 
 /// FUN_00042620(GUARD_SEEN, GUARD_TIME) from the stuck handling (play_routes.rs `stuck`, after a
 /// detour that found nothing): for a brain out of the squad (brain+0x3c4 bit 8 clear: not a
 /// follower) whose target's contact was seen now or within GUARD_SEEN s, GOAL_ATTACK_GUARD (14) is
-/// pushed at priority 2 for GUARD_TIME s (FUN_00024540) and the goal it ran is done (+0x88 bit 1):
-/// it stands and fires meanwhile (ATTACK_GUARD's update with no route, FUN_00031b40), its attack
-/// goal started again after. True when pushed (the caller drops the route with the goal). Not while
-/// GOAL_ALERT or GOAL_HIDE runs (#389, #453): the game would push it over them and mark them done, whose aftermath (the event
-/// consumed or drawn again) isn't traced; the demo re-routes their walks (the caller's `reroute`), so no guard outlives them
-/// into the fight after.
+/// pushed with a timeout of GUARD_TIME s by FUN_00024540 in its mode 2 (`push 2` at 0x42663: the
+/// goal on top ended and the new record started at once, a refusal popped), and the pushed guard's
+/// record gets +0x88 bit 1 (0x42672-0x42697: FUN_00024540 builds it without, so its timeout is
+/// counted from the push); the stuck clock brain+0x94c goes to -(GUARD_TIME + 5) (0x42699), which
+/// FUN_000426b0 sets back to 0 at its next step with no route walked (the route list empty or the
+/// pace level under 2: the demo's walker clock goes with the dropped route). It stands and fires meanwhile (ATTACK_GUARD's
+/// update with no route, FUN_00031b40), its attack goal started again after. True when pushed (the
+/// caller drops the route with the goal). Not while
+/// GOAL_ALERT or GOAL_HIDE runs (#389, #453): the game would push it over them, their end called (mode 2), and start them
+/// again after it, whose aftermath (the event consumed or drawn again) isn't traced; the demo re-routes their walks (the
+/// caller's `reroute`), so no guard outlives them
+/// into the fight after. Over an ai-trigger's walking record too (#655: a scripted record has no +0x88 bit 14 to refuse the
+/// push, nor IDLE's class bit 5; todo/234-npc-squads/655-code-answers.md §5.2): play_ai_triggers.rs `run` lets the guard run its
+/// time over the record and starts the record again after it.
 pub fn stuck_guard(m: &mut Player) -> bool {
     if !m.brain.as_ref().is_some_and(|b| !b.follows()) || alert::running(m) || hide::running(m) {
         return false;
@@ -1666,8 +1767,9 @@ pub fn stuck_guard(m: &mut Player) -> bool {
     m.goals.guard = GUARD_TIME;
     m.goals.approach = Approach::Start;
     m.goals.called = false;
-    // (the goal it ran is done, its event popped with it: a REPOSITION or PURSUE ends for good, #547; it hasn't a
-    // target while one runs, so this is the attack goal's)
+    // (the goal it ran ends: FUN_00024540's mode 2 calls its end. A REPOSITION or PURSUE set aside under the attack goal
+    // ends for good with its event here, the demo's since #547; it hasn't a target while one runs, so the goal is the
+    // attack goal)
     m.goals.end_chase();
     m.router.stop = None;
     if log_on() {
@@ -1692,6 +1794,50 @@ pub fn held(u: &Player) -> Option<f32> {
 /// The goal `held` speaks of, for the log: GOAL_HIDE when it holds at least as high as ALERT does, else GOAL_ALERT.
 pub fn held_name(u: &Player) -> &'static str {
     if hide::holds(u).is_some_and(|h| alert::holds(u).is_none_or(|a| h >= a)) { "GOAL_HIDE" } else { "GOAL_ALERT" }
+}
+
+/// Whether the stuck handling's GOAL_ATTACK_GUARD (`stuck_guard`, FUN_00042620) runs on `m` now: over the brain's own goals, or
+/// over an ai-trigger's record, which waits under it and starts again after it (#655, play_ai_triggers.rs `run`).
+pub fn stuck_guarding(m: &Player) -> bool {
+    m.goals.guard > 0.0
+}
+
+/// The stuck handling's ATTACK_GUARD put on `m` with `s` s left, as `stuck_guard` leaves it: for the tests of the modules it
+/// runs over (play_ai_triggers.rs).
+#[cfg(test)]
+pub fn set_stuck_guard(m: &mut Player, s: f32) {
+    m.goals.guard = s;
+}
+
+/// The time the stuck handling's ATTACK_GUARD on `m` has left (0 with none running), for the same tests.
+#[cfg(test)]
+pub fn stuck_guard_left(m: &Player) -> f32 {
+    m.goals.guard
+}
+
+/// The stuck handling's ATTACK_GUARD taken off the goal stack (FUN_00039f00's pop to the bottom, an ai-trigger's h_e4d873b1 or
+/// personality, and FUN_00039980's pop, h_ed64ffe3's, which takes it first: play_ai_triggers.rs `pop_to_bottom`,
+/// `pop_unlocked`, `run`, #655): no time left, nothing to start again.
+pub fn guard_popped(m: &mut Player) {
+    m.goals.guard = 0.0;
+}
+
+/// The stuck handling's ATTACK_GUARD covered by an ai-trigger's push (FUN_00203830 puts the list on top of the guard's record,
+/// 0x2040ea: play_ai_triggers.rs `cover_guard`, #655): its time left, which waits uncounted under the list (FUN_0003abe0
+/// counts the top record's alone); no guard runs meanwhile.
+pub fn guard_cover(m: &mut Player) -> f32 {
+    std::mem::take(&mut m.goals.guard)
+}
+
+/// The stuck handling's ATTACK_GUARD on top of the goal stack again with `left` s of its time (#655): the list a push put over
+/// it (`guard_cover`) is all popped, so it is started again (the pop's +0x88 bits 17-19, FUN_000377b0) and its timeout counted
+/// on from where the push left it. As at its push (`stuck_guard`) the attack goal under it starts afresh after it; its start's
+/// call for help (0x31943) is the caller's, which has the brain (play_ai_triggers.rs `run`).
+pub fn guard_resume(m: &mut Player, left: f32) {
+    m.goals.guard = left;
+    m.goals.approach = Approach::Start;
+    m.goals.called = false;
+    m.router.stop = None;
 }
 
 /// ATTACK_GUARD's time for a frame of `dt` s (`stuck_guard`): true while it stands guard.

@@ -203,6 +203,13 @@ pub fn test_reach(m: &Player) -> Option<f32> {
     m.goals.hide.reach
 }
 
+/// BF_TEST_REACH's edit for the tests of other modules: `reach` m for `m`'s held gun in FUN_00023d00's test (`test_reach`), None for
+/// the gun's own (play_ai_triggers.rs's scripted GOAL_ATTACK, #655).
+#[cfg(test)]
+pub fn set_test_reach(m: &mut Player, reach: Option<f32>) {
+    m.goals.hide.reach = reach;
+}
+
 /// BF_TEST_REACH=<name>,<m>[;...]: every frame, the level character whose brain is named `name` (contains, any case, as BF_BRAIN_LOG
 /// names it; `h_` and the hash, or "Fire Hound") takes `m` metres for its held gun's reach in FUN_00023d00's test (`test_reach`).
 /// Logged once each. Run at the start of play.rs `update_player` beside play_hearing.rs `test_hooks` (a function, not a system of its

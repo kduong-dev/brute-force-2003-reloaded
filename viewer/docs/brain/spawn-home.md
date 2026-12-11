@@ -23,7 +23,11 @@ FUN_002096e0 -> FUN_00018510):
 * **Its home area**: the trigger's h_f63b86a2 across and h_062fbaf0 high round the home
   (brain+0x214 / +0x218: each at least 7 when both are given, else 100 and 20), on from the spawn
   for a copy without a home-point and once home for one with (since #336: "Its goals on
-  routes").
+  routes"). m01_a's colonists, whose triggers give -1, read 100000 / 100000 in the takes
+  (todo/234-npc-squads spec-655 §3): the "else" is #659's, unchanged here.
+* **Moved by a level's ai-trigger** (#655): GOAL_HOME_POINT_SET makes the record's world point the home, the
+  radii max(timeout, 4) when it has a timeout, and puts the leash on round it wherever the character stands;
+  GOAL_HOME_POINT_CLEAR leaves no home ([scripted-points.md](scripted-points.md)).
 
 The tutorial's: the opening's wall sentry, TUTORIAL_terrorist_5, walks 10.5 m west along the
 walkway to wpoint1493 as the level starts (its trigger at FIRST_UPDATE); the base's patroller,
