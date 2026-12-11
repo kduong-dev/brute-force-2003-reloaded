@@ -333,8 +333,8 @@ pub(super) enum Side {
 }
 
 impl Side {
-    /// The side's words for the log.
-    fn name(self) -> &'static str {
+    /// The side's words for the log (play_vehicle_boarding.rs's too: the door a mate runs to, #678).
+    pub(super) fn name(self) -> &'static str {
         match self {
             Side::Driver => "driver's",
             Side::Passenger => "passenger's",
@@ -750,6 +750,39 @@ impl Vehicle {
         out
     }
 
+    /// The spot beside `side`'s door that a squad mate on its way to get in runs to (#678, play_vehicle_boarding.rs), the hummer where it is
+    /// now: the first of that side's spots with dry ground (`ground_at`) that no one of `others` (their hips) stands on (`crowded`), as the
+    /// exit search takes them for a body coming out (`door_spot_with`); its feet. None where the side has none: that door isn't free.
+    pub fn door_spot(&self, side: Side, others: &[Vec3]) -> Option<Vec3> {
+        let a = world::arena()?;
+        let dry = self.ground(&a, Floor::Dry);
+        self.door_spot_with(self.place(), side, |s| dry(s).filter(|&y| !crowded(others, s.at, y)))
+    }
+
+    /// The first of `side`'s spots at `place` (`Footprint::spots` beyond the hull's side along the doors' centre, nearest the door first:
+    /// `SPOTS`, the exit's own) that `ground` accepts, its feet on the floor `ground` gives; None where it accepts none.
+    fn door_spot_with(&self, place: Mat4, side: Side, ground: impl Fn(&Spot) -> Option<f32>) -> Option<Vec3> {
+        let f = self.footprint(place);
+        // (in a binding: the spots' iterator borrows `f`, which a tail expression would outlive)
+        let spot = f.spots(side, f.boxed(self.hull), f.door_z).find_map(|s| ground(&s).map(|y| Vec3::new(s.at.x, y, s.at.y)));
+        spot
+    }
+
+    /// The hummer at `place` across the ground (`Ground`, #678: what play_vehicle_boarding.rs takes a squad mate round to its door): the
+    /// footprint of its box as its exit spots are laid out round it (`Footprint`, level with the world since #635).
+    pub fn ground_box(&self, place: Mat4) -> Ground {
+        let f = self.footprint(place);
+        let at = |x: f32, z: f32| {
+            let p = f.frame.transform_point3(Vec3::new(x, 0.0, z));
+            Vec2::new(p.x, p.z)
+        };
+        let (lo, hi) = (f.hull.lo, f.hull.hi);
+        let (corner, across, along) = (at(lo.x, lo.z), at(hi.x, lo.z), at(lo.x, hi.z));
+        let (across, along) = (across - corner, along - corner);
+        Ground { middle: corner + (across + along) * 0.5, out: across.normalize_or_zero() * f.driver, ahead: -along.normalize_or_zero(),
+                 half: Vec2::new(across.length(), along.length()) * 0.5 }
+    }
+
     /// What each side's exit is on the arena as it is (the driver's first), for the log: the first door's spot `ground_at` accepts on
     /// each side (its feet), None for a side with none.
     fn survey(&self) -> [Option<Vec3>; 2] {
@@ -967,6 +1000,31 @@ pub(super) struct Spot {
     pub level: [f32; 2],
     pub side: Side,
     pub round: bool,
+}
+
+/// A hummer across the ground (`Vehicle::ground_box`, #678): the footprint of its box as its exit spots are laid out round it
+/// (`Footprint`), as its middle (x, z), the unit way across it that its driver's door faces (`out`), the unit way along it toward its
+/// front (`ahead`, its -z) and half its width and half its length (m). What play_vehicle_boarding.rs takes a squad mate round to a door;
+/// **the demo's own** measure, as the exit's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Ground {
+    pub middle: Vec2,
+    pub out: Vec2,
+    pub ahead: Vec2,
+    pub half: Vec2,
+}
+
+impl Ground {
+    /// `p` (x, z) measured from the footprint's middle: how far toward the driver's side (x) and toward the front (y).
+    pub fn local(&self, p: Vec2) -> Vec2 {
+        let d = p - self.middle;
+        Vec2::new(d.dot(self.out), d.dot(self.ahead))
+    }
+
+    /// The point (x, z) that is `l` from the middle in the measure `local` gives.
+    pub fn world(&self, l: Vec2) -> Vec2 {
+        self.middle + self.out * l.x + self.ahead * l.y
+    }
 }
 
 /// How strict the floor under an exit spot is (`ground_in`): the three passes a ride's end tries in turn, each one only where the one
@@ -1818,6 +1876,53 @@ mod tests {
         let e = v.exit_with(p, |_: &Spot| { n += 1; (n == 2).then_some(16.9) }).expect("the second spot");
         assert_eq!((e.side, e.tried), (Side::Driver, [2, 0]));
         assert!((e.feet.z - (-31.5 - 0.42 + ALONG)).abs() < 1e-4, "{}", e.feet);
+    }
+
+    /// A mate on its way to get in (#678, play_vehicle_boarding.rs) runs to a door's own spot, the exit's first on that side: 0.7 m beyond
+    /// the driver's side or the passenger's, abreast of the doors; a refused spot hands it the next one along the same side, and a side
+    /// with none has no free door (the other side's still has).
+    #[test]
+    fn a_door_spot_is_the_exits_on_its_side() {
+        let v = hummer();
+        let p = v.place();
+        let all = |_: &Spot| Some(16.9);
+        let d = v.door_spot_with(p, Side::Driver, all).expect("the driver's door");
+        assert!((d - Vec3::new(47.6 + LO.x - OUT, 16.9, -31.5 - 0.42)).length() < 1e-4, "{d}");
+        let q = v.door_spot_with(p, Side::Passenger, all).expect("the passenger's door");
+        assert!((q - Vec3::new(47.6 + HI.x + OUT, 16.9, -31.5 - 0.42)).length() < 1e-4, "{q}");
+        // (the nearest spot refused: the next along the same side)
+        let n = std::cell::Cell::new(0);
+        let d = v.door_spot_with(p, Side::Driver, |_: &Spot| {
+            n.set(n.get() + 1);
+            (n.get() == 2).then_some(16.9)
+        }).expect("the second spot");
+        assert!((d.z - (-31.5 - 0.42 + ALONG)).abs() < 1e-4 && d.x < 47.6, "{d}");
+        // (no ground on the driver's side: no free door there, the passenger's is)
+        let right = |s: &Spot| (s.at.x > 47.6).then_some(16.9);
+        assert!(v.door_spot_with(p, Side::Driver, right).is_none());
+        assert!(v.door_spot_with(p, Side::Passenger, right).is_some());
+    }
+
+    /// The hummer's footprint across the ground (#678, `ground_box`): its middle the box's, half its width and length, the driver's door
+    /// facing its -x and its front its -z; turned 90 degrees, the same turned. Each door's own spot lies `OUT` beyond its side, abreast of
+    /// the doors, in that measure.
+    #[test]
+    fn the_hummers_ground_is_its_boxs_footprint() {
+        for v in [hummer(), turned()] {
+            let g = v.ground_box(v.place());
+            let mid = v.place().transform_point3((LO + HI) * 0.5);
+            assert!((g.middle - mid.xz()).length() < 1e-4, "{} {}", g.middle, mid);
+            assert!((g.half - Vec2::new(HI.x - LO.x, HI.z - LO.z) * 0.5).length() < 1e-4, "{}", g.half);
+            assert!((g.out - v.place().transform_vector3(Vec3::NEG_X).xz()).length() < 1e-4, "{}", g.out);
+            assert!((g.ahead - v.place().transform_vector3(Vec3::NEG_Z).xz()).length() < 1e-4, "{}", g.ahead);
+            let all = |_: &Spot| Some(16.9);
+            let d = g.local(v.door_spot_with(v.place(), Side::Driver, all).expect("the driver's").xz());
+            let q = g.local(v.door_spot_with(v.place(), Side::Passenger, all).expect("the passenger's").xz());
+            let door = (LO.z + HI.z) * 0.5 - (-0.42);
+            assert!((d - Vec2::new(g.half.x + OUT, door)).length() < 1e-4, "{d}");
+            assert!((q - Vec2::new(-g.half.x - OUT, door)).length() < 1e-4, "{q}");
+            assert!((g.world(d) - v.door_spot_with(v.place(), Side::Driver, all).expect("the driver's").xz()).length() < 1e-4);
+        }
     }
 
     /// A hummer standing in a pond has no dry spot at either door, and the driver is put out on the water (#650): the same spots are tried with

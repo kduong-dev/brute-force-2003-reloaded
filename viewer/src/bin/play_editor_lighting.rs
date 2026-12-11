@@ -580,19 +580,20 @@ impl Say {
     }
 }
 
-/// The lighting's schedule: after the lights' (`LightsUpdate`, after the map files', whose load sets a
-/// file's lighting in the frame it's put on its map, `MapLight::load`) and before `PostUpdate`, outside
-/// `Update` for the same reason as theirs (a system added there moves the order of unrelated ones:
-/// play_editor_select.rs `SelectUpdate`). The screen keeps the page's row and button past `Update`
-/// (play_editor_screen.rs `ToolLists::drop_untaken`).
+/// The lighting's schedule: after the staying effects' (play_editor_effects.rs `StaysUpdate`, #691,
+/// after the lights' and the map files', whose load sets a file's lighting in the frame it's put on its
+/// map, `MapLight::load`) and before `PostUpdate`, outside `Update` for the same reason as theirs (a
+/// system added there moves the order of unrelated ones: play_editor_select.rs `SelectUpdate`). The
+/// screen keeps the page's row and button past `Update` (play_editor_screen.rs
+/// `ToolLists::drop_untaken`).
 #[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct LightingUpdate;
 
 /// The map lighting's state and system, in `LightingUpdate` each frame of a test session. Added after
-/// play_editor_lights.rs's (its schedule is put after that one's).
+/// play_editor_effects.rs's (its schedule is put after that one's).
 pub fn plugin(app: &mut App) {
     app.init_schedule(LightingUpdate);
-    app.world_mut().resource_mut::<MainScheduleOrder>().insert_after(super::editor_lights::LightsUpdate, LightingUpdate);
+    app.world_mut().resource_mut::<MainScheduleOrder>().insert_after(super::editor_effects::StaysUpdate, LightingUpdate);
     app.init_resource::<MapLight>().add_systems(LightingUpdate, map_lighting.run_if(super::testtools::active));
 }
 

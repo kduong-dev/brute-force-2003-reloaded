@@ -455,10 +455,16 @@ impl Graph {
     /// pick for a character beyond its point. (Until #336 the patrol points were candidates too: a
     /// patroller standing by its chain could get one, a point with no links, and no route from it.)
     pub fn nearest_valid(&self, at: Vec3) -> Option<u32> {
+        self.nearest_valid_where(at, |_| true)
+    }
+
+    /// `nearest_valid` among the points `keep` takes: bf_play's play_vehicle_boarding.rs (#678)
+    /// leaves out the points under a hummer, which a squad mate running to its door can't reach.
+    pub fn nearest_valid_where(&self, at: Vec3, keep: impl Fn(u32) -> bool) -> Option<u32> {
         let mut best = (None, f32::MAX);
         for (i, n) in self.nodes.iter().enumerate() {
             let d = n.at.distance_squared(at);
-            if n.state & VALID != 0 && listed(n.kind) && d < best.1 {
+            if n.state & VALID != 0 && listed(n.kind) && d < best.1 && keep(i as u32) {
                 best = (Some(i as u32), d);
             }
         }
@@ -473,8 +479,13 @@ impl Graph {
     /// (FUN_0004ce30, `clear`, the distance + VISIBLE_SLACK at most) is the one. GOAL_PATROL's start
     /// (0x2b33e) asks it at the chain's current patrol point for its first leg.
     pub fn visible_near(&self, at: Vec3, clear: Clear) -> Option<u32> {
+        self.visible_near_where(at, clear, |_| true)
+    }
+
+    /// `visible_near` among the points `keep` takes (`nearest_valid_where`'s, #678).
+    pub fn visible_near_where(&self, at: Vec3, clear: Clear, keep: impl Fn(u32) -> bool) -> Option<u32> {
         let mut near: Vec<(u32, f32)> = self.nodes.iter().enumerate()
-            .filter(|(_, n)| n.state & VALID != 0 && listed(n.kind) && n.at.distance_squared(at) <= VISIBLE_NEAR * VISIBLE_NEAR)
+            .filter(|(i, n)| n.state & VALID != 0 && listed(n.kind) && n.at.distance_squared(at) <= VISIBLE_NEAR * VISIBLE_NEAR && keep(*i as u32))
             .map(|(i, n)| (i as u32, n.at.distance(at))).collect();
         near.sort_by(|a, b| a.1.total_cmp(&b.1));
         near.into_iter().find(|&(i, d)| clear(at, self.nodes[i as usize].at, d + VISIBLE_SLACK)).map(|(i, _)| i)
