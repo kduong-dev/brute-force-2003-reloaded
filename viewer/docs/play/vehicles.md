@@ -3459,19 +3459,23 @@ the frames were looked at, the sheets named are in the developer's scratchpad (`
 * **Repeats** (#240): the dead-in-her-seat recipe twice on the final build, 0 of 105 frames differ; the driving recipe on the two
   builds before it (they differ in the throw's set-down and `stand_up`, neither of which a ride with no end reaches), 0 of 150; the
   overturn's on the build before the final one and on the final one, 0 of 105.
-* **No change without riders** (main's bb5c346, `bf_main/bf_play_bb5c346.exe`, against the final build, `python tools/capture_diff.py
-  frames`): 0 pictures differ in each of ten pairs: the squad on foot (120 frames), a ride alone (the mates in GUARD, 135), an enemy
-  shooting the driver (#558's, the mates in GUARD, 120), a mate's death on foot (`BF_TEST_HURT="hawk,500,1.0"`, 105), the controlled
-  character's (`BF_TEST_DIE=2`, 120), #635's righting alone (`BF_TEST_VEHICLE_ROLL="2.0,180" BF_TEST_VEHICLE_RIGHT=4.5
-  BF_TEST_VEHICLE_LEAVE=8.0`, 150), a hand-over and orders on foot (120), an enemy fighting the squad on foot (150), a hummer on its side
-  alone (`BF_TEST_VEHICLE_ROLL="2.5,90" BF_TEST_VEHICLE_LEAVE=5.0`, 120) and a hummer destroyed under the driver
-  (`BF_TEST_VEHICLE_DAMAGE="4.0,150"`, 120).
-* `cargo test`: 179 library tests and 1194 of bf_play pass, among them `a_sitter_puts_its_feet_on_the_floor_ahead`,
-  `the_bed_seat_is_a_chair_on_the_box`, `the_bed_riders_face_each_other`, `a_hummer_on_its_side_throws_its_riders`,
-  `the_hidden_sets_are_the_product_owners` (play_vehicle_seated.rs) and #561's `the_riders_sit_inside_the_hull` with the side boxes,
-  `FRONT_IN` and the kneel's points (play_vehicle_ai.rs).
+* **No change without riders** (main's 34d5ad3, `bf_main/bf_play_34d5ad3.exe`, against the final build, with it merged, `python
+  tools/capture_diff.py frames`): 0 pictures differ in each of ten pairs: the squad on foot (120 frames), a ride alone (the mates in
+  GUARD, 135), an enemy shooting the driver (#558's, the mates in GUARD, 120), a mate's death on foot (`BF_TEST_HURT="hawk,500,1.0"`,
+  105), the controlled character's (`BF_TEST_DIE=2`, 120), #635's righting alone (`BF_TEST_VEHICLE_ROLL="2.0,180"
+  BF_TEST_VEHICLE_RIGHT=4.5 BF_TEST_VEHICLE_LEAVE=8.0`, 150), a hand-over and orders on foot (120), an enemy fighting the squad on foot
+  (150), a hummer on its side alone (`BF_TEST_VEHICLE_ROLL="2.5,90" BF_TEST_VEHICLE_LEAVE=5.0`, 120) and a hummer destroyed under the
+  driver (`BF_TEST_VEHICLE_DAMAGE="4.0,150"`, 120). The same ten against main's bb5c346 (the first build) and aab4b05 (the review's
+  fixes before that merge): 0 in each, but for one picture of the last against aab4b05 (frame 96, one pixel off by one level), which a
+  second run of the same build differed from the first by as well, and matched main: one run's, not the change's.
+* `cargo test` (the final build, main's 34d5ad3 merged): 179 library tests and 1220 of bf_play pass, among them
+  `a_sitter_puts_its_feet_on_the_floor_ahead`, `the_bed_seat_is_a_chair_on_the_box`, `the_bed_riders_face_each_other`,
+  `a_hummer_on_its_side_throws_its_riders`, `the_hidden_sets_are_the_product_owners`, the review's
+  `brutus_clips_sit_lower_and_further_back_in_the_cab` (play_vehicle_seated.rs) and #561's `the_riders_sit_inside_the_hull` with the
+  side boxes, `FRONT_IN` and the kneel's points (play_vehicle_ai.rs).
 
-The review's round (2026-12-11, the build with main's aab4b05 merged; the same base recipe, sheets in `t668dev/`):
+The review's round (2026-12-11; the same base recipe, sheets in `t668dev/`), run on the build with main's aab4b05 merged; the
+regression pairs above, the cab's sweep and the hit parts' run again or first on the final one, main's 34d5ad3 merged as well:
 * **Brutus in the cab** (`CAB_FIT`). Brutus alone in the front passenger's seat (`BF_TEST_ORDER="flint,guard@0.5;hawk,guard@0.5"`,
   `BF_NO_HUD=1`), twelve free-camera views outside the hull from 2.2 s, 0.5 s each (the tester's seven: over the cab, high in front,
   high outside the passenger's door, high outside the driver's, low in front, over the cab from behind, the left front quarter; then close
@@ -3485,7 +3489,9 @@ The review's round (2026-12-11, the build with main's aab4b05 merged; the same b
   0.10 / 0.15, not at 0.04 / 0.05 (10 to 177), 0.06 / 0 (626 to 1221) or 0.10 / 0 (46 to 123). A Feral Colonist in his place
   (`BF_TEST_HURT="hawk,500,0.3;flint,500,0.3;brutus,500,0.3" BF_TEST_NPC="0.5,feral colonist@sdm_feral,friend,dummy,17.6,-21.8"`) came
   through the windshield's foot by 4 to 24 pixels in eleven views unfitted, none fitted (nor over the 3 s holds); a Feral Outcast none.
-  From inside the cab (`brutus_fit_inside.png`) he sits lower and further back, his snout clear of the windshield.
+  From inside the cab (`brutus_fit_inside.png`) he sits lower and further back, his snout clear of the windshield. On the final
+  build, against main's 34d5ad3: none in the twelve views (`sweep_sw_fit2.png`), and from inside he is drawn sat
+  (`brutus_fit_inside_merged.png`).
 * **A friendly NPC hit in its seat** (`BF_TEST_HURT="flint,500,0.3;brutus,500,0.3" BF_TEST_NPC="0.5,shrike soldier@e34,friend,dummy,17.2,-26.5;0.5,confed marine,friend,dummy,16.5,-28.5"
   BF_TEST_NPC_HP="1.0,1,400;1.0,2,400" BF_TEST_EFFECT="3.0,h_ece33110,20.2,-24.8" BF_ENEMY_LOG=1`, 100 frames,
   `BF_TEST_FREECAM=2.0,15.8,21.2,-24.7,-90,-38`, `react_bed5.png`): Hawk boards the cab, the campaign Shrike and the marine the bed. The
@@ -3511,19 +3517,24 @@ The review's round (2026-12-11, the build with main's aab4b05 merged; the same b
   `wreck_lying.png`; with `BF_TEST_VEHICLE_RIGHT=3.2` instead, 100 frames, `right_lying.png`; from above): nobody lay where the wreck's
   doors or the righted hull would stand ("flint stands 2.00 m from its collision: clear of it: left where it stands"), so `moved` wasn't
   reached; they get up beside the wreck and the hummer.
+* **A lying body's hit parts** (the final build; `BF_TEST_VEHICLE_ROLL="2.5,90" BF_HIT_PARTS=1 BF_NO_HUD=1`,
+  `BF_TEST_FREECAM=2.4,18.6,20.0,-22.0,0,-89` over Flint's spot, 72 frames, `parts_lying.png`, `parts_lying_zoom.png`): the parts a
+  blade's sweep, a blast and a liquid meet (`BF_HIT_PARTS`' outlines, play_damage.rs `posed_parts`) lie on her body as drawn from her
+  fall (frame 40) through her lying (44 to 60) to her get-up (62 to 71), the head's over her hair, the legs' over her boots, with no
+  second set where her sitting pose was.
 * **A heal in a seat** (the recipe above from the driver's seat, `BF_TEST_FREECAM=2.5,21.0,18.85,-22.5,90,-18`, 90 frames,
   `heal_seat.png`): Hawk is healed 20 to 65 at 3.47; frames 48 to 61 her use clip brings the medkit to her lap over her bent legs, 64
   back to the idle, gun down.
 
 #### Guessed, not done, found
 
-* **Guessed** (each says so in its comment): Brutus's and the Ferals' place in the cab (`CAB_FIT`, 0.08 m down and 0.12 back: a fit by
-  the pixel diffs above, the margins about 0.04 and 0.07 m); the throw's tilt (`THROWN_TILT` 80 degrees, the product owner's "past about 90" taken short
-  so a hummer at rest on its side throws every time), its push (`THROW_OUT` 1.5 m/s), the time down (`DOWN_TIME` 1.5 s; the get-up's 0.45
-  s is the knock-down's before #471), how far over the box a bed rider sits (`ON_BOX` 0.1 m), where a kneeler kneels in the bed
-  (`BED_KNEEL_SIDE` 0.4 m), the range an ankle's measured height is kept in (`SOLE_RANGE`). A thrown rider's ragdoll starts at its door
-  spot, sat on the ground, not in its seat: the hull's collision faces outward, so a body let go inside it would fall through its floor
-  and get up inside the hull's footprint.
+* **Guessed** (each says so in its comment): Brutus's and the Ferals' place in the cab (`CAB_FIT`, 0.08 m down and 0.12 back: a fit by the
+  pixel diffs above, the margins about 0.04 and 0.07 m); the throw's tilt (`THROWN_TILT` 80 degrees, the product owner's "past about 90"
+  taken short so a hummer at rest on its side throws every time), its push (`THROW_OUT` 1.5 m/s), the time down (`DOWN_TIME` 1.5 s; the
+  get-up's 0.45 s is the knock-down's before #471), how far over the box a bed rider sits (`ON_BOX` 0.1 m), where a kneeler kneels in the
+  bed (`BED_KNEEL_SIDE` 0.4 m), the range an ankle's measured height is kept in (`SOLE_RANGE`). A thrown rider's ragdoll starts at its door
+  spot, sat on the ground, not in its seat: the hull's collision faces outward, so a body let go inside it would fall through its floor and
+  get up inside the hull's footprint.
 * **Not done**: a pose for the hunter lord, the hounds and the Shadoon (hidden, the product owner's call); the cab's windows seen through
   (the product owner's call: they stay opaque, so the cab's passenger is drawn but not seen from outside the cab); a clip to get in or
   out; a fall out of the hummer as it turns over (the throw is at the frame it passes 80 degrees, from the door spots); the riders
@@ -3531,7 +3542,9 @@ The review's round (2026-12-11, the build with main's aab4b05 merged; the same b
   to its right (leads.md §5), so they may touch.
 * **Not run**: a script's own cutscene with riders (the test's camera is the same rule, `camera_shown`); m08_b's and mp8's hummers; a
   follower or Kingman riding (Biped: sat, from the leads' renders only); riders in a liquid that rises over the bed; a rider getting
-  out during a righting's turn.
+  out during a righting's turn. From the review's round, in the code only: a lying body asked to dodge or dive or under a hummer's
+  wheels, the script log's `lying`, and `moved` (a wreck's doors or a righting's landing over a lying body: nobody lay in their way in
+  the two runs above).
 * **Found**: (1) "the AI sees <who> in ...'s <seat> seat" is printed once, at the boarding, so it gives the seat's own points; from the
   next frame the AI aims at the posed bones (`points`), which no line prints. (2) The leave line of a controlled rider thrown out says
   "the body stays where it is parked, at [..]" with the AI driver's parked spot (play_vehicles.rs `leave` prints `Session::parked` for
