@@ -54,14 +54,17 @@
 //!  - **The random** for the intervals, the points and the effects' seeds is the hummer's own (`Hummer::random`: the game's LCG step
 //!    from the placement's name), not the shots' `GameRandom`: a hummer's cues move no shot's damage roll, effect seed or hit sound, and
 //!    `BF_STATE_LOG`'s `rnd` stays what the shots make it (#639's precedent).
-//!  - **Sounds borrowed** (`borrow`, at a hummer map's load): the zap is in e16's and mp8's libraries, not the other hummer maps', so it is
+//!  - **Sounds borrowed** (`borrow`, at a hummer map's load, and with the first hummer the map editor puts down on a map without one,
+//!    #662): the zap is in e16's and mp8's libraries, not the other hummer maps', so it is
 //!    read from mp8 (5.5 MB, the cheapest) or e16; the fire loop is in e01's library alone, streamed, read from e01 with its language
 //!    bank. Both go through `Game::load_sounds_from`, which notes them in `Game::borrowed_sounds`.
 //!  - The sounds stop for a quiet world (a cutscene that has it, the map editor's edit mode, the player's death: the engine's rule,
 //!    play_vehicle_sound.rs) and at the map's end, which takes every entity the map made (play.rs `end_play`). The effects and the
 //!    sparks don't stop for a quiet world.
-//!  - **Not done**: a hummer the map editor copies or the test map's object tool puts down has no cues (the hummers are found once, at
-//!    the map's first frame, as #559's wrecks are); a damaged hummer the map editor deletes keeps its cues 1000 m under the map (its
+//!  - **A hummer the map editor puts down** (#662, play_placed_vehicles.rs; a level's copied and pasted is one) has its cues as a level's
+//!    has: it joins the map's hummers the frame it is made (from the list of usables, past those known). Its deletion takes it away
+//!    (`Arena::set_gone`: its cues stop as a destroyer trigger's taking does), unlike a level hummer's, which is parked.
+//!  - **Not done**: a damaged level hummer the map editor deletes keeps its cues 1000 m under the map (its
 //!    effects and bursts go on there, its zaps and fire loop out of earshot: past their 30 and 50 m) until an undo or the map's end,
 //!    as the deletion parks it rather than taking it away (above); the stage effects are compiled when a hummer first reaches a stage,
 //!    not warmed up at the map's start as #559's blast is (compiling them there would change an undamaged hummer's state log: #240).
@@ -190,10 +193,10 @@ const STAGE_USER: f32 = 1.0;
 /// The zap with each burst: h_0a631667 (0.48 s; its entry's falloff 5, max distance 30, in memory), in the libraries of e05, e16, e40,
 /// m01_a, mp8 and sdm_e34, of the hummer maps only e16's and mp8's. The game plays it at the console's breakup (h_e8142f0d) and the big
 /// lamppost's (h_19d4ad75).
-const ZAP: u32 = 0x0A63_1667;
+pub(super) const ZAP: u32 = 0x0A63_1667;
 /// The fire's loop: `obj_casp_chopperburn` (h_f5c6b0a2: 2.35 s; its entry's falloff 10, max distance 50, no volume given: 1), streamed,
 /// in e01's library alone, where a looping sound-trigger (h_1268aada) plays it at the downed chopper out to 40 m.
-const FIRE_LOOP: u32 = 0xF5C6_B0A2;
+pub(super) const FIRE_LOOP: u32 = 0xF5C6_B0A2;
 /// The levels the zap is read from where the map's libraries lack it, in the order they're tried, by what a read costs (the archive
 /// plus the language bank): mp8 5.5 MB (5.4 + 0.05), e16 16.3 (9.5 + 6.8).
 const ZAP_DONORS: [&str; 2] = ["mp8", "e16"];
@@ -283,10 +286,13 @@ struct Fading {
 
 /// One hummer of the map and its cues (see the module notes).
 struct Hummer {
-    /// its place in `Level::objects`, its placement's name and its breakable's number
+    /// its arena object (its place in `Level::objects`; past them for one the map editor put down, #662), its placement's name and its
+    /// breakable's number
     object: u32,
     name: u32,
     breakable: usize,
+    /// where it was placed (its level placement's transform, or where the map editor put it): where its cues are while it hasn't moved
+    rest: Mat4,
     /// its full hit points: its type's or what it had at the map's first frame, the more
     full: f32,
     /// the stage it shows
@@ -309,9 +315,10 @@ struct Hummer {
 }
 
 impl Hummer {
-    /// A hummer of level object `object`, its placement named `name`, breakable `breakable`, of `full` hit points: whole, nothing running.
-    fn new(object: u32, name: u32, breakable: usize, full: f32) -> Hummer {
-        Hummer { object, name, breakable, full, stage: Stage::Whole, running: vec![], burst_in: 0.0, misfire_in: 0.0, dip: None, fire: None,
+    /// A hummer of arena object `object`, its placement named `name`, breakable `breakable`, placed at `rest`, of `full` hit points: whole,
+    /// nothing running.
+    fn new(object: u32, name: u32, breakable: usize, rest: Mat4, full: f32) -> Hummer {
+        Hummer { object, name, breakable, rest, full, stage: Stage::Whole, running: vec![], burst_in: 0.0, misfire_in: 0.0, dip: None, fire: None,
                  random: GameRandom(name), over: false, drowned: false }
     }
 }
@@ -321,7 +328,8 @@ impl Hummer {
 /// new one, as #559's `Wrecks` does (a system in `OnEnter(Playing)` would reorder that schedule's other systems).
 #[derive(Component, Default)]
 struct Damages {
-    /// the map's hummers with hit points, found once the level, its arena and the scenery's list are up
+    /// the map's hummers with hit points, found once its arena and the scenery's list are up, and those the map editor puts down after
+    /// (#662)
     hummers: Option<Vec<Hummer>>,
     fading: Vec<Fading>,
 }
@@ -347,8 +355,9 @@ pub fn plugin(app: &mut App) {
 
 /// Reads into `game` the sounds the stages need that the map's libraries lack (`Game::load_sounds_from`: what the map's own libraries
 /// have is left alone): the zap from mp8 or e16 (`ZAP_DONORS`), the fire loop from e01 (`FIRE_LOOP_DONORS`). Called at a hummer map's
-/// load, on the load's thread, beside #639's (play.rs `load_map`). Returns what it found and where from; BF_SOUND_LOG says so, and
-/// how long the reads took.
+/// load, on the load's thread, beside #639's (play.rs `load_map`), and with the first hummer the map editor puts down on a map that has
+/// none (#662, play_placed_vehicles.rs `borrow_sounds`). Returns what it found and where from; BF_SOUND_LOG says so, and how long the
+/// reads took.
 pub fn borrow(game: &mut Game) -> Vec<(u32, String)> {
     let t = Instant::now();
     let mut found = game.load_sounds_from(&data_dir(), &ZAP_DONORS, LANG, &[ZAP]);
@@ -434,7 +443,8 @@ fn stop_loop(fading: &mut Vec<Fading>, fire: FireLoop, now: f32, log: bool, name
 /// and for one that has died (or broken, or been taken away) everything died down and stopped, once.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn cue(mut commands: Commands, mut states: Query<&mut Damages>, scenery: Res<Scenery>, mut game: ResMut<GameData>, map: Res<MapLevel>,
-       time: Res<Time>, mut player: ResMut<Player>, ctl: Res<VehicleControl>, mode: Res<State<editor::EditorMode>>,
+       time: Res<Time>, mut player: ResMut<Player>, (ctl, usables): (Res<VehicleControl>, Option<Res<super::usables::Usables>>),
+       mode: Res<State<editor::EditorMode>>,
        (mut ale, mut images, mut materials): (Option<ResMut<AleAssets>>, ResMut<Assets<Image>>, ResMut<Assets<StandardMaterial>>),
        (mut cache, mut sources): (ResMut<SoundCache>, ResMut<Assets<AudioSource>>), mut misfire: ResMut<Misfire>,
        mut effects: Query<(&mut AleEffect, &mut Transform, &mut GlobalTransform), With<StageEffect>>,
@@ -446,7 +456,7 @@ fn cue(mut commands: Commands, mut states: Query<&mut Damages>, scenery: Res<Sce
         misfire.set_if_neq(Misfire::default());
         return;
     };
-    let (Some(level), Some(arena)) = (map.0.as_ref(), world::arena()) else {
+    let Some(arena) = world::arena() else {
         misfire.set_if_neq(Misfire::default());
         return;
     };
@@ -458,15 +468,27 @@ fn cue(mut commands: Commands, mut states: Query<&mut Damages>, scenery: Res<Sce
     let dt = frame_dt(&time);
     let now = player.sim_time;
     let Damages { hummers, fading } = &mut *damages;
+    let ty = game.0.shootable(HUMMER).map_or(0.0, |t| t.hitpoints);
     if hummers.is_none() {
-        let ty = game.0.shootable(HUMMER).map_or(0.0, |t| t.hitpoints);
-        let found: Vec<Hummer> = level.objects.iter().enumerate().filter(|(_, o)| o.kind == HUMMER)
-            .filter_map(|(i, o)| arena.breakable(i).map(|b| Hummer::new(i as u32, o.name, b, ty.max(scenery.hit_points(b).unwrap_or(0.0))))).collect();
-        if vlog {
+        let found: Vec<Hummer> = map.0.as_ref().map_or(vec![], |level| level.objects.iter().enumerate().filter(|(_, o)| o.kind == HUMMER)
+            .filter_map(|(i, o)| arena.breakable(i).map(|b| Hummer::new(i as u32, o.name, b, o.transform, ty.max(scenery.hit_points(b).unwrap_or(0.0))))).collect());
+        if vlog && map.0.is_some() {
             println!("hummer damage: {} hummers with hit points on this map (light smoke at or under {LIGHT_SMOKE_AT}, black smoke and sparks at {BLACK_SMOKE_AT}, fire at {FIRE_AT} of their full)",
                      found.len());
         }
         *hummers = Some(found);
+    }
+    // (those the map editor has put down since, #662: the map's usable hummers past those known, each with hit points)
+    if let (Some(known), Some(u)) = (hummers.as_mut(), usables.as_deref()) {
+        let new: Vec<Hummer> = u.vehicles().filter(|v| !known.iter().any(|k| k.object == v.object as u32))
+            .filter_map(|v| arena.breakable(v.object).map(|b| Hummer::new(v.object as u32, v.name, b, v.rest, ty.max(scenery.hit_points(b).unwrap_or(0.0))))).collect();
+        for hum in new {
+            if vlog {
+                println!("t {:.2}: hummer damage: {} (object {}), put down by the map editor, is one of the map's hummers", player.sim_time,
+                         vehicles::name_of(hum.name), hum.object);
+            }
+            known.push(hum);
+        }
     }
     // the fire loops stopped fade out as the clock runs
     for f in fading.iter_mut() {
@@ -509,7 +531,7 @@ fn cue(mut commands: Commands, mut states: Query<&mut Damages>, scenery: Res<Sce
         }
         let Some(hp) = scenery.hit_points(b) else { continue };
         let stage = Stage::of(hp, hum.full);
-        let pose = arena.moving_place(hum.object).unwrap_or(level.objects[hum.object as usize].transform);
+        let pose = arena.moving_place(hum.object).unwrap_or(hum.rest);
         let bonnet = pose.transform_point3(BONNET);
         let place = Transform::from_translation(bonnet).with_rotation(heading(pose));
         // (a liquid over the bonnet's point: #650)

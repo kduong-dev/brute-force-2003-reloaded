@@ -50,7 +50,9 @@
 //!    no hummer runs it over and nothing asks it to dodge or dive (play_vehicle_impacts.rs `run_over`, play_vehicle_ai.rs `reacts`, play.rs
 //!    `update_player`); a blast or a blade finds its parts on its ragdoll (`lying_bone`, play_damage.rs), and a wreck or a righting that
 //!    sets it down beyond the hull moves its ragdoll with it (`moved`). Dead meanwhile, its ragdoll goes on as the corpse's; dead while it
-//!    gets up, its ragdoll is built from the pose drawn. Nobody boards an overturned hummer (play_vehicle_riders.rs `board`). The
+//!    gets up, its ragdoll is built from the pose drawn. Thrown past the edge of a map made with CREATE LEVEL (#674; a hummer the map
+//!    editor put down, #662), over nothing, its place goes down with its body, it doesn't get up, and it dies under the floor as anyone
+//!    gone over the edge (play_editor_edge.rs `place_thrown`). Nobody boards an overturned hummer (play_vehicle_riders.rs `board`). The
 //!    controlled character thrown out of a passenger's seat ends the ride for everyone (play_vehicles.rs `control`'s `End::Body` for a
 //!    rider put out of its seat).
 //!
@@ -755,8 +757,9 @@ pub(super) fn corpse(u: &mut Player, l: &Loaded, game: &Game, transforms: &mut Q
 
 /// A thrown body's frame (play.rs `update_player`'s bodies' loop, after the steps; `land` is its surface's landing sounds): its ragdoll
 /// built the first time (from `Player::last_world` in the frame `throw` set it down in, its body the living's kind for the level's
-/// blockers, `world::Mover::body`), stepped and drawn while it lies, its place (`Player::position`) kept over where its root lies, its thud
-/// sounded once; at `DOWN_TIME` it stands up there (its clips dropped, its lying pose kept under its new place), and over `GET_UP_TIME`
+/// blockers, `world::Mover::body`), stepped and drawn while it lies, its place (`Player::position`) kept over where its root lies (past the
+/// edge of a map that ends at its ground, over nothing, going down with it: it doesn't get up there, and dies DEATH_DEPTH under the floor,
+/// play_editor_edge.rs `place_thrown`), its thud sounded once; at `DOWN_TIME` it stands up there (its clips dropped, its lying pose kept under its new place), and over `GET_UP_TIME`
 /// its joints, which its step has written again, are blended from that pose into the step's, `Player::last_world` kept the blend's (a
 /// death meanwhile builds its ragdoll from the pose drawn, `corpse`); then it is done.
 pub(super) fn tumble(u: &mut Player, l: &Loaded, game: &Game, dt: f32, transforms: &mut Query<&mut Transform>, land: &[u32]) {
@@ -784,10 +787,11 @@ pub(super) fn tumble(u: &mut Player, l: &Loaded, game: &Game, dt: f32, transform
             super::apply_pose(l, &r.local_pose(), transforms);
             let mut at = None;
             super::body_thud(r, &mut t.thud, &mut at, land, &mut u.sound_queue, &mut u.rng);
-            let root = r.root();
-            u.position = Vec3::new(root.x, r.floor_at_root() - GROUND, root.z);
-            u.prev_xz = root.xz();
-            if t.time >= DOWN_TIME {
+            // (its place over its root, on the floor under it; past the edge of a map that ends at its ground, over nothing, going
+            // down with its body instead, not getting up, and dead DEATH_DEPTH under the floor as anyone gone over the edge, its
+            // ragdoll going on as the corpse's: #662's note on #674, play_editor_edge.rs `place_thrown`)
+            let falling = super::editor_edge::place_thrown(world::arena().as_deref(), u, r.root(), r.floor_at_root(), game);
+            if t.time >= DOWN_TIME && !falling {
                 // up where it lies: its lying pose under the standing frame it is now at (the yaw it was set down facing)
                 (u.height, u.vy, u.air_velocity, u.last_velocity) = (0.0, 0.0, Vec3::ZERO, Vec3::ZERO);
                 u.layers.clear();

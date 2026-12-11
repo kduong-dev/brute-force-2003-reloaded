@@ -161,6 +161,12 @@ pub(crate) const H_PHYSICS_FILE: u32 = 0x104D_B1CD;
 pub(crate) const H_PHYSICS: u32 = 0xF3F0_67AD;
 const H_PHYSICS_OFFSET: u32 = 0xE9E4_4859;
 pub const H_PHYSICS_NAME: u32 = 0x051A_C63E;
+/// An archetype's blocker surface, `<h_01fcdabb h_051ac63e=N>` beside its collision surface (the
+/// name not recovered): the `<archetype>` element's child handler FUN_0023f960 reads it into the
+/// archetype record's +0x28 (0x23f988), next to the collision surface's +0x24. Every level's
+/// `<blocker physics-id="4" object-instance=..>` (PID_BLOCKER) names its owner archetype's, at its
+/// owner's transform (#662's leads: all 2573 of them).
+const H_BLOCKER: u32 = 0x01FC_DABB;
 
 fn hash_of(v: Option<&Value>) -> u32 {
     v.and_then(|v| v.as_hash()).unwrap_or(0)
@@ -3272,6 +3278,14 @@ impl Game {
     pub fn archetype_physics(&self, archetype: u32) -> Option<u32> {
         let (a, _) = self.archetype(archetype)?;
         a.child(H_PHYSICS).map(|p| hash_of(p.attr(H_PHYSICS_NAME))).filter(|&n| n != 0 && n != h("") && self.physics.contains_key(&n))
+    }
+
+    /// The blocker surface an archetype names (`<h_01fcdabb h_051ac63e=N>`, `H_BLOCKER`), if any and
+    /// loaded: what a level's blocker for one of its placements is made of (the hummer's h_0dbfdbbc,
+    /// #662: bf_play puts it in the arena for a hummer the map editor places, as a level has it).
+    pub fn archetype_blocker(&self, archetype: u32) -> Option<u32> {
+        let (a, _) = self.archetype(archetype)?;
+        a.child(H_BLOCKER).map(|p| hash_of(p.attr(H_PHYSICS_NAME))).filter(|&n| n != 0 && n != h("") && self.physics.contains_key(&n))
     }
 
     /// A float channel's frames (sampled, one f32 per frame), e.g. a door leaf's travel.

@@ -866,6 +866,54 @@ types the levels define, each with the model's thumbnail in the list and the gri
   (a level switch starts the next map without it; its number, `placed:<n>`, starts again at 0 with each play of a
   map).
 
+## Vehicles (#662)
+
+The object tool's group "vehicles", the list's last (after the ALE effects, so every entry before it keeps its place;
+`src/bin/play_testtools.rs` `VEHICLES`, `src/bin/play_placed_vehicles.rs`): one row, "Hummer" (`fv_hummer`,
+h_f624d98a), with the model's thumbnail in the list and the grid ("4 of 273 rows match" `hummer`: the three
+`exp-hummer-*` ALE effects and this one). One put down is the drivable hummer a level places. The game's side of
+the hummer is [play/vehicles.md](play/vehicles.md) ("A hummer the map editor puts down" has the rest); here is what
+the editor does. Demo tooling: the game's hummers are all a level's placements, and the game has no editor.
+
+* **Placing one**: the click (Enter, `BF_TEST_PLACE=<s>,hummer,<x>,<z>[,<yaw>[,<height>]]`) puts it down turned as the
+  wheel or the Turn buttons have set it, its tyres (its lowest vertex) on the ground the pointer's ray meets. In the
+  free camera it goes `air` m along the ray, in the air, and **falls** (the product owner's choice, 2026-12-10): its
+  car is made at once (play_driving.rs `Driving::drop_in`) and the drive's physics takes it down and lets it come to
+  rest (put 5 m up on the flat floor: down in 0.7 s, one bounce, at rest 2 s after it was put). In the frame it's put down,
+  `play_placed_vehicles.rs` makes it what a level's hummer is at the map's load: its `Vehicle` record (measured as a
+  level's), its type's 100 hit points and damage factors, its collision (476 triangles) and **its blocker** (the
+  archetype's h_01fcdabb surface, 112 triangles, which FUN_0023f960 reads into the archetype's +0x28; every level puts
+  one at each hummer's transform) in the arena under one object number past the level's (`Arena::place_vehicle`), and
+  its usable with the prompt "Hold [X] to drive the hummer.".
+* **Drawn as a level draws its hummer, lit by the level** (the product owner's choice): its geosets are level
+  materials with the light usage LU_GEOSET, what 21 of the levels' 25 hummer placements have. On the flat floor and
+  a created map, which have no level lights, it's lit by none, as the scenery tool's pieces are there (dark).
+* **Its name** is `vehicle:<n>` (from 0, in the order made on the map, again from 0 on each map), what the hooks and
+  the logs call it, as a level's are `fv_hummer_<n>`: `BF_TEST_VEHICLE_ENTER=<s>,vehicle:0`,
+  `BF_TEST_VEHICLE_DAMAGE=<s>,<amount>,<type>,vehicle:0`, `BF_TEST_VEHICLE_ROLL`. A paste, a duplicate and an undone
+  deletion are new hummers, with the next n.
+* **In play** it is a level's hummer in everything, as nothing reads it as a placed one: the prompt, the ride and the
+  exits, the HUD's bar, the ride's camera, the engine and door sounds and the horn (on a map whose level has no
+  hummer the first one put down borrows the sounds from the levels that have them: on sdm_e34 the engine from e34's
+  libraries and the fire loop from e01's, read on a thread, at once in a run made to repeat), the damage stages
+  (smoke, sparks, fire), the death and its blast, the wreck swapped in, the run-over, the AI's look at the driver,
+  the mates boarding (#561) and those out of reach running to it (#678), the righting and the overturn's throw
+  (#635, #668). Its blocker holds a character off its side as a level hummer's does. On a map made with CREATE
+  LEVEL it can be driven off the edge, and its riders go down with it ("The edge of a created map", below).
+* **The selection** moves, turns, copies, pastes, duplicates and deletes it, its placing one of the undo steps
+  ("The selection", "Hummers"); a level's hummer copied pastes as this entry.
+* **Saving and loading**: `"object": "vehicle"`, its type, and its place and turn as it was put: a hummer driven off
+  is saved where it was put, as play moves no placement ("The file", below). Loaded, it's made again, drivable.
+* `BF_TOOLS_LOG` (or `BF_VEHICLE_LOG`) prints each one made: "placed hummer h_0a7fafcc (vehicle:0): type h_f624d98a,
+  model h_f624d98a, at [0.00, -1.05, -8.00], 100 hp, object 0, breakable 0, collision 476 triangles, blocker 112
+  triangles; drawn by light-usage 3 with 22 parts" (with "in the air (it falls)" after the place for one put there).
+* **Kept**: the scenery tool's static hummer pieces (its levels' `fv_hummer` scenery) stay as they were, pieces that
+  can't be driven (the product owner's choice).
+* **Not done** (#662's out of scope): the chopper (#562) and the other vehicle types (set pieces, or static and in
+  the scenery tool already), bots driving it (#558), the mounted gun (#560), doors that open for it (#634), the light
+  of a moved or driven hummer (#633), the editor's things in its bed as cargo, what play did to it saved with the map,
+  blockers for the object tool's other placed objects.
+
 ## The selection (#187)
 
 V in edit mode (`src/bin/play_editor_select.rs`, part 3 of the editor UX epic #519, after #520's screen):
@@ -1132,10 +1180,25 @@ editor, so the keys, the look and the steps are the demo's.
   The floor a turret keeps its height over is the one under its stand's foot, with neither one's faces
   (`Things::own`), so a pair goes down off a roof's edge as a level object does, and a move doesn't bring it back
   up more than a step: e05's moved 8 m west leaves the roof and ends 5.5 m lower (34.21, 45.46, -58.90).
+* **Hummers** (#662, "Vehicles" above): one the object tool put down moves and turns as a placed turret does, its
+  collision and blocker with it (`InArena`); the drive takes it up where it's put (play_driving.rs `drive`, "moved
+  by another") and its prompt reads its place from the arena. Deleted, its usable comes off the list
+  (`Usables::remove_vehicle`), its record is gone and its collision out; the undo has the object tool make it again
+  (a new `vehicle:<n>`). A level's hummer moves and deletes as before (#554) and is **copied as the object tool's
+  hummer**, not as the scenery tool's static piece, so its paste is drivable. It's listed as "Hummer" under "level:
+  vehicles" with the entry's thumbnail (before, "h_f624d98a" under "level: scenery and objects": the hummer's type is
+  one of the levels' `h_e275fb80` entries, which `Game::weapons` reads as guns, so the label came from there). A
+  hummer's duplicate goes its own length further than another thing's (`Things::clearance`: its hull's longest side
+  seen from above, so the two collisions aren't one inside the other: 7 m on sdm_e10, where the first build's 1 m
+  copy sat in the original and the driven one climbed onto it). A paste at a place (`BF_EDITOR_EDIT`'s `paste,<x>,<z>`)
+  finds its floor as any paste does, from 50 m over the controlled character down, so on sdm_e10 (57.6, -31.5) it's
+  the garage's roof (27.7 m), where it can be driven off.
 * **What can't be edited yet** (`Things::locked`): it's selected, listed and looked at, its notes' last line
   says why, and an edit does nothing but say so. An object that broke isn't moved (it stays where it broke;
   a liquid is since #625, above). A hummer (#554) is moved, turned and deleted, its prompt with it (its reach
-  and ring are measured from where it is now, [play/vehicles.md](play/vehicles.md)).
+  and ring are measured from where it is now, [play/vehicles.md](play/vehicles.md)), and since #662 copied as the
+  drivable one ("Hummers", above). A placed one destroyed reads `Gone` once its wreck is swapped in ("placement 1
+  object Hummer ... : Gone"), so it's not edited: its wreck isn't a placement.
   A dead NPC is deleted and copied (as a live one) but not moved; an undone deletion is a new thing, not the
   one deleted (above). The liquid pools (#186) are the ground tool's, picked and changed there ("Pools" below):
   the selection can't select or move them yet (#641). A placed light (#189) is picked by its bulb and edited as
@@ -1331,9 +1394,20 @@ demo's, each invented value marked a guess.
   minutes to get there (at -340 m a minute after its death). Until then a body's floor past the edge is the
   void's (`void_under`, play_ragdoll.rs `floor_under`; its own fallback was the floor it died over), so one
   killed on the ground and thrown over the edge makes no thud in the air.
-* **The hummer** (blocked, #662): the editor can't put one on a created map (its objects have no vehicles;
-  play_vehicles.rs's come from a level's placements), so the acceptance's hummer driven off the edge can't
-  be tried until #662 places one. Its own -500 m rule is play_driving.rs's (`OUT_OF_WORLD`, #555).
+* **The hummer** (#662, the object tool's "Vehicles" above, which puts one on a created map): driven off the edge it
+  falls, and **its riders with it**. Gone over the edge (`gone_over`: its origin past it) it takes everyone in it
+  down (`down_with`): the riders in their seats, who die there `DEATH_DEPTH` under the floor as anyone gone over the
+  edge (play_vehicle_riders.rs `seat`, `fell_to_death`), and the driver's hidden body, put beside it in the air
+  each frame (play_vehicles.rs `ride_along`), which the ground loop kills there, ending the ride (`End::Dead`): the
+  death camera, and with nobody left the test map's respawn on the ground 4 s on. A rider getting out there, dead or
+  alive, comes out beside its seat in the air (play_vehicle_riders.rs `get_out`, `in_the_air`), a dead one going on
+  at the hummer's speed at its seat. A rider the hummer throws out as it noses over or rolls (#668: 80 degrees or
+  more) lies limp falling with its place at its body, doesn't get up on the void's floor (play_ragdoll.rs
+  `floor_at_root` is `VOID_FLOOR` there: the product owner's note on #674), and dies `DEATH_DEPTH` under the floor
+  (`place_thrown`). Before, the driver's body stayed on the last ground the hummer was over and every rider was set
+  down there: the ride went on until the hummer left the world 500 m down (play_driving.rs `OUT_OF_WORLD`, #555,
+  `End::Gone`), and they all got out at the edge alive. The empty hummer still falls on to -500 m, where it's driven
+  no more. A level's hummers are as they were: no level ends at its ground.
 * **Saving and loading**: nothing new in the file: a map's `"bare": true` and its ground make the edge ("The
   file", below), so a reload has the same one.
 * **The schedule**: no systems of its own. The edge's rules are called from the systems that move each thing
@@ -2214,7 +2288,7 @@ A placed thing is one of:
 
 | `kind` | Members |
 |---|---|
-| `object` | `object` (`pickup`, `weapon`, `grenade`, `breakable`, `turret`, `stand` or `turret_on_stand`; since #691 `effect` and `ale_effect`, an effect that stays: "Effects that stay" above), `type` (its type; a grenade's, its type's name, not its place in the map's list; an `effect`'s its effect type, made again as the effects group's entry if that group has it, else as the damage group's; an `ale_effect`'s its ALE effect's name hash), `team` (a turret's), `label` (the object tool's row, for a reader: not read back) |
+| `object` | `object` (`pickup`, `weapon`, `grenade`, `breakable`, `turret`, `stand` or `turret_on_stand`; since #691 `effect` and `ale_effect`, an effect that stays: "Effects that stay" above; since #662 `vehicle`, the drivable hummer, `"type": "h_f624d98a"`, saved where it was put whatever play did to it: "Vehicles" above), `type` (its type; a grenade's, its type's name, not its place in the map's list; an `effect`'s its effect type, made again as the effects group's entry if that group has it, else as the damage group's; an `ale_effect`'s its ALE effect's name hash), `team` (a turret's), `label` (the object tool's row, for a reader: not read back) |
 | `scenery` | `level` (the level whose piece it is), `type` (the piece's type) and `archetype` |
 | `npc` | `number` (its NPC number), `type` (its character type), `team`, `fight` (false: a dummy), `follow`, `frozen`, and if it has them `placement` (the level placement it came from) and `gun` (the gun the editor gave it) |
 
@@ -2268,7 +2342,7 @@ map began.
 | `BF_THUMB_DIR=<folder>` (`none`) | the thumbnails' disk cache in that folder (its `v1-<stamp>` folder made in it), in any run; `none`: no disk cache. Unset, a test run (`BF_SETTINGS` set counts) has none and any other run the user's (`%LOCALAPPDATA%\BruteForceReloaded\thumbs`) |
 | `BF_THUMB_LOG=1` | the thumbnails' work: the cache's folder, each model built (how long from the request, how much of it the main thread's, prepared and imported, and a worker's, how many meshes and points), each picture rendered (in how many frames), read back (how many frames after, and whether blank) or loaded from the cache (or its mark of nothing to draw), each scenery archive read, held and let go, the icons drawn, and any frame whose thumbnail work took over 4 ms (how long, how many jobs it started, how long the whole frame took, and the run's worst frame with how many were over 4 ms and over 8) |
 | `BF_THUMB_FAIL=<archive>[,<archive>...]` | those scenery archives' reads fail (any case), to try a piece whose archive can't be read: its rows show the cross, and a `BF_EDITOR_THUMBS` dump still ends |
-| `BF_TOOLS_LOG=1` | each switch (who leaves and comes, where, the edit camera) with every placement and where it is now, each placement as it's added and as it changes; each turret made from a placement (#538: its type, team, hit points, object and breakable numbers, collision and wreck, "Turrets" above; `BF_TURRET_LOG` too); each `BF_EDITOR_*` step and what it did ("t 2.53: editor screen: row 5 of 140 shown: Confed Marine (m01_a)", "button 0 (Team: enemy (J)) pressed", "pickups folded", "a click on the gallery's pictures: nothing there"); the selection's edits and what each did with the history's depth ("t 2.07: selection: Moved Radiation barrel: 11.00, -1.05, 18.00 turned 0 deg (undo 5 / redo 0)"), the steps it takes from the tools ("selection: step 2: placing 2 (object Supply crate ...)") and its rows' count by category each time what's on the map changes ("selection: 226 rows: level: breakables 38, level: scenery and objects 188"); the ground tool's edits and messages (#194: "t 2.13: ground: Sculpted: 23 frames, the ground there now +0.00 to +12.27 m (undo 2 / redo 0)"; #195: "ground: Paint: e34 h_1b752b97 (layer 3, a repeat every 15.4 m)", "ground: Painted: 75 frames, 1 texture on the ground (undo 2 / redo 0)"), the ground textures' list as it comes in (#195: each texture, "ground texture 126: e34:3 material h_100ab313 texture h_1b752b97 (layer 3), a repeat every 15.38 m, u [0.0650, 0.0021, 0.1595] v [0.0032, 0.0667, -0.0714], its plane misses by 0.984"), each archive read for them ("ground textures: e34 read in 0.07 s (8.4 MB of textures)") and each texture's look made; the pools' (#186): the liquids' list as it comes in, each with its type and what of its effects and sounds the test map has ("liquid 4: sdm_e13 h_17f999f3 lava (2 placed; also ["e13"]): material h_e46b0c7e texture h_18d2f627, model height 5.47, damage [50.0, 50.0, 30.0], effects [...] (4 of 4 in the test map's), sounds [...] (4 of 4 playable)"), each liquid's look made ("liquids: sdm_e13 h_17f999f3's look made in 2.4 ms: 1 pass, lava's class"), each pool's edit ("ground: Pool 1 poured: lava of sdm_e13, 6.0 x 6.0 m, surface +0.00, 1.50 m deep, its basin dug (undo 2 / redo 0)"); the light tool's edits and messages and each light made (#189: "t 0.27: lights: edit Row(8)", "lights: Orange: Next light: #d86d2d, 15 m, 2.50 m up", "lights: light 1 #d86d2d, 15 m made at [9.00, 1.45, 12.00] (hangs)"; a light refused past the cap is a line without it); the effects that stay (#691): the object tool's switch ("t 0.40: object tool: effects stay"), each one placed ("t 0.60: effects: placed 2 boss_mutant_molotov (flame 78/s 7 m) (Effect(438658370)) at [-4.00, -1.05, -12.00] turned 0 deg: it stays") and each run started ("t 3.60: effects: placement 2 boss_mutant_molotov (flame 78/s 7 m) starts again, after 3.00 s (run 2): boss_mutant_molotov, light light_hound_fire"; "(no end)" after an effect that lives on); the fog's edits and messages, each change of the camera's fog and of the band over the horizon (#699: "t 0.00: fog: edit Level("m14_c")", "t 0.00: fog: Fog as m14_c: #010418, 100 to 700 m", "t 0.00: fog: the camera's fog is now #010418, 100 to 700 m", "t 0.00: fog: the band over the horizon shows: #010418, to 10 degrees up, 735 m out", "t 6.13: fog: the band over the horizon is #627588 now", "t 9.13: fog: the band over the horizon is hidden"; a fog turned off: "the camera's fog is now off (a fog that never reaches)"). Without it the lists' arrivals are still a line each (the fog view's: "test tools: fogs of 53 levels, 53 with a fog, listed in 1.2 s"): "test tools: ground textures of 50 levels, 139 textures, listed in 0.9 s", "test tools: liquids of 36 levels, 83 liquid types, 15 to pour, listed in 0.7 s"; a map file's load as it goes (#188: "t 0.00: map file: "flat test": its ground, camera, fog, lighting, sky, music and squad", "t 0.00: map file: "flat test": 8 placed things asked for, 0 level objects"; what it made and its problems are printed without it) |
+| `BF_TOOLS_LOG=1` | each switch (who leaves and comes, where, the edit camera) with every placement and where it is now, each placement as it's added and as it changes; each turret made from a placement (#538: its type, team, hit points, object and breakable numbers, collision and wreck, "Turrets" above; `BF_TURRET_LOG` too); each hummer made from one (#662: its name, type, place, hit points, object and breakable numbers, collision and blocker, the light usage it's drawn by, "Vehicles" above; `BF_VEHICLE_LOG` too); each `BF_EDITOR_*` step and what it did ("t 2.53: editor screen: row 5 of 140 shown: Confed Marine (m01_a)", "button 0 (Team: enemy (J)) pressed", "pickups folded", "a click on the gallery's pictures: nothing there"); the selection's edits and what each did with the history's depth ("t 2.07: selection: Moved Radiation barrel: 11.00, -1.05, 18.00 turned 0 deg (undo 5 / redo 0)"), the steps it takes from the tools ("selection: step 2: placing 2 (object Supply crate ...)") and its rows' count by category each time what's on the map changes ("selection: 226 rows: level: breakables 38, level: scenery and objects 188"); the ground tool's edits and messages (#194: "t 2.13: ground: Sculpted: 23 frames, the ground there now +0.00 to +12.27 m (undo 2 / redo 0)"; #195: "ground: Paint: e34 h_1b752b97 (layer 3, a repeat every 15.4 m)", "ground: Painted: 75 frames, 1 texture on the ground (undo 2 / redo 0)"), the ground textures' list as it comes in (#195: each texture, "ground texture 126: e34:3 material h_100ab313 texture h_1b752b97 (layer 3), a repeat every 15.38 m, u [0.0650, 0.0021, 0.1595] v [0.0032, 0.0667, -0.0714], its plane misses by 0.984"), each archive read for them ("ground textures: e34 read in 0.07 s (8.4 MB of textures)") and each texture's look made; the pools' (#186): the liquids' list as it comes in, each with its type and what of its effects and sounds the test map has ("liquid 4: sdm_e13 h_17f999f3 lava (2 placed; also ["e13"]): material h_e46b0c7e texture h_18d2f627, model height 5.47, damage [50.0, 50.0, 30.0], effects [...] (4 of 4 in the test map's), sounds [...] (4 of 4 playable)"), each liquid's look made ("liquids: sdm_e13 h_17f999f3's look made in 2.4 ms: 1 pass, lava's class"), each pool's edit ("ground: Pool 1 poured: lava of sdm_e13, 6.0 x 6.0 m, surface +0.00, 1.50 m deep, its basin dug (undo 2 / redo 0)"); the light tool's edits and messages and each light made (#189: "t 0.27: lights: edit Row(8)", "lights: Orange: Next light: #d86d2d, 15 m, 2.50 m up", "lights: light 1 #d86d2d, 15 m made at [9.00, 1.45, 12.00] (hangs)"; a light refused past the cap is a line without it); the effects that stay (#691): the object tool's switch ("t 0.40: object tool: effects stay"), each one placed ("t 0.60: effects: placed 2 boss_mutant_molotov (flame 78/s 7 m) (Effect(438658370)) at [-4.00, -1.05, -12.00] turned 0 deg: it stays") and each run started ("t 3.60: effects: placement 2 boss_mutant_molotov (flame 78/s 7 m) starts again, after 3.00 s (run 2): boss_mutant_molotov, light light_hound_fire"; "(no end)" after an effect that lives on); the fog's edits and messages, each change of the camera's fog and of the band over the horizon (#699: "t 0.00: fog: edit Level("m14_c")", "t 0.00: fog: Fog as m14_c: #010418, 100 to 700 m", "t 0.00: fog: the camera's fog is now #010418, 100 to 700 m", "t 0.00: fog: the band over the horizon shows: #010418, to 10 degrees up, 735 m out", "t 6.13: fog: the band over the horizon is #627588 now", "t 9.13: fog: the band over the horizon is hidden"; a fog turned off: "the camera's fog is now off (a fog that never reaches)"). Without it the lists' arrivals are still a line each (the fog view's: "test tools: fogs of 53 levels, 53 with a fog, listed in 1.2 s"): "test tools: ground textures of 50 levels, 139 textures, listed in 0.9 s", "test tools: liquids of 36 levels, 83 liquid types, 15 to pour, listed in 0.7 s"; a map file's load as it goes (#188: "t 0.00: map file: "flat test": its ground, camera, fog, lighting, sky, music and squad", "t 0.00: map file: "flat test": 8 placed things asked for, 0 level objects"; what it made and its problems are printed without it) |
 
 The `BF_EDITOR_*` hooks are edit mode's: in play each is ignored with a line, but `BF_EDITOR_INVINCIBLE`,
 `BF_EDITOR_FREEZE` (#192), `BF_EDITOR_SAVE` and `BF_EDITOR_LOAD` (#188), `BF_EDITOR_LIGHT` (#189),
@@ -4117,6 +4191,34 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     decals' fade (`fog_at` reads the camera's fog each frame, as before); the band under the skies of levels
     other than sdm_e34 and e05, and where a solid sky layer keeps it short of the fog's end (mp2, e01 and
     sdm_e01 with a fog ending past 1.5 or 2.3 km).
+* **Vehicles** (#662, "Vehicles" above; `BF_MUTE=1 BF_BACKGROUND=1 BF_TOOLS_LOG=1 BF_VEHICLE_LOG=1 BF_MAPS_DIR=<a scratch
+  folder>`, the slot-3 build, frames looked at). What play does with it (the ride, the sounds, the damage and the wreck, the
+  blocker, the mates, the edge) is on [play/vehicles.md](play/vehicles.md), "A hummer the map editor puts down"; here, the
+  editor's side.
+  * Move, turn, delete, undo (`--edit BF_TEST_PLACE=1.0,hummer,0,-8,0
+    BF_EDITOR_EDIT="1.5,select,placed:1;2.0,moveto,6,-8;2.5,turn,90;3.0,delete;3.5,undo" BF_TEST_PLAY=4.5,start
+    BF_TEST_VEHICLE_ENTER=8.5,vehicle:1 BF_TEST_DRIVE=9.5,1,0`, 180 frames): "Moved Hummer: 6.00, -1.05, -8.00 turned 0 deg",
+    "Turned Hummer: ... turned 90 deg", "placement 1 taken off the map" ("Nothing placed" on the bar, the hummer gone),
+    "Undid the deletion": made again as `vehicle:1` at (6, -8) turned 90, which Tex got into ("the hummer's front is yaw 90.0")
+    and drove.
+  * Copy, paste, duplicate (`--edit BF_MAP=sdm_e10 BF_EDITOR_EDIT="0.5,select,fv_hummer_0;0.8,copy;1.0,paste,57.6,-31.5;1.6,duplicate"
+    BF_TEST_PLAY=2.5,start BF_TEST_VEHICLE_ENTER=3.5,vehicle:1 BF_TEST_DRIVE=4.5,0.6,0`): "Selected Hummer (level object 131,
+    h_e48c8f5d)", the rows "level: vehicles 1"; "Pasted object Hummer (Vehicle(4129610122))" at [57.60, 27.70, -31.50] (the
+    garage's roof: a paste's floor is found from 50 m over the controlled character); "Duplicated Hummer" at [50.60, 27.96,
+    -31.50], 7 m off, as `vehicle:1`, driven off the roof. The first build put the duplicate 1 m off, inside the first, and the
+    driven one climbed onto it: hence `Things::clearance`.
+  * Saved and loaded: run A (`--edit BF_TEST_PLACE=1.0,hummer,3,-8,45 BF_TEST_PLAY=2.0,start BF_TEST_VEHICLE_ENTER=3.0,vehicle:0
+    BF_TEST_DRIVE=3.5,1,0 BF_EDITOR_SAVE=6.5,t662a`, 120 frames) drove it off and saved in play: `"object": "vehicle"`, `"type":
+    "h_f624d98a"`, `"at": [3, -1.05, -8]`, `"yaw": 0.7853982`, where it was put. Run B (`BF_TEST_MAP_FILE=<t662a.json>
+    BF_EDITOR_SAVE=2.0,t662b BF_TEST_VEHICLE_ENTER=3.0,vehicle:0 BF_TEST_DRIVE=3.5,1,0`): "1 of 1 placed things made", the hummer
+    entered ("the hummer's front is yaw 45.0") and driven, and t662b.json the same as t662a.json but for the name. Run C (`--edit`,
+    a hummer put at (-6, -8), then `BF_EDITOR_LOAD=2.0,t662a`): "Loaded map "t662a"", the one hummer at (3, -8) turned 45, the
+    first gone with the map it was put on.
+  * `cargo test` on main 9a0224a: 182 library tests and 1263 of the demo's pass, the new ones among them
+    (`a_hummer_round_trips_as_a_vehicle`, play_testtools.rs `the_hummer_is_an_entry_of_its_own_that_drops`,
+    play_placed_vehicles.rs's three, play_editor_edge.rs `a_rider_thrown_over_the_edge_falls_and_dies` and
+    `a_hummer_gone_over_the_edge_takes_its_riders_down`, arena.rs `a_placed_vehicle_has_its_blocker`). `cargo build --bins`:
+    no errors or warnings.
 
 * **Map lighting** (#704, "Map lighting" above), captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1 BF_TOOLS_LOG=1`, the
   maps folder a scratch one, the slot-5 build), frames looked at. No footage: the game has no editor, so the

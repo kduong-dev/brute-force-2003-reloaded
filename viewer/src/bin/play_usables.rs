@@ -356,14 +356,28 @@ impl Usables {
         Usables { log: std::env::var("BF_DOOR_LOG").is_ok(), ..default() }
     }
 
-    /// The usable `x` joins the list (a turret the map editor placed, `Usable::of_turret`, #538);
-    /// BF_DOOR_LOG lists it. A level's list is made by `new`; the flat floor has none until a turret
-    /// is put on it (`placed_turrets::late_turrets` makes an `empty` one).
+    /// The usable `x` joins the list (a turret the map editor placed, `Usable::of_turret`, #538; a hummer it placed,
+    /// `Usable::of_vehicle`, #662); BF_DOOR_LOG lists it. A level's list is made by `new`; the flat floor has none until a turret
+    /// or a hummer is put on it (`placed_turrets::late_turrets` and `placed_vehicles::late_vehicles` make an `empty` one).
     pub(super) fn add(&mut self, x: Usable) {
         if self.log {
-            println!("usable h_{:08x} ({:?}): a placed turret, use point at {:.1}", x.name, x.label, x.reach);
+            let what = if x.vehicle.is_some() { "a placed hummer" } else { "a placed turret" };
+            println!("usable h_{:08x} ({:?}): {what}, use point at {:.1}", x.name, x.label, x.reach);
         }
         self.list.push(x);
+    }
+
+    /// The usable of the hummer the map editor placed whose collision is the arena's object `object` (`Vehicle::object`) taken off
+    /// the list (#662: the editor's selection deleted it; its undo has the object tool make a new one, with a usable of its own, as
+    /// `remove_turret` has a turret's). The tracker's target and hold start afresh, as the places in the list after it have moved. A
+    /// level's hummer is never taken off: its deletion parks it under the map (play_editor_select.rs `delete`).
+    pub(super) fn remove_vehicle(&mut self, object: usize) {
+        let had = self.list.len();
+        self.list.retain(|u| u.vehicle.as_ref().is_none_or(|v| v.object != object));
+        if self.list.len() < had {
+            self.target = None;
+            self.held = 0.0;
+        }
     }
 
     /// The use point of the turret the map editor placed as `name` (`Turret::name`) moved by `by` with
@@ -402,7 +416,7 @@ impl Usables {
         std::mem::take(&mut self.rides)
     }
 
-    /// The map's hummers, in the level's order (#554).
+    /// The map's hummers, in the level's order (#554), then those the map editor put down, in the order they were made (#662).
     pub(super) fn vehicles(&self) -> impl Iterator<Item = &vehicles::Vehicle> {
         self.list.iter().filter_map(|u| u.vehicle.as_ref())
     }

@@ -65,13 +65,13 @@ use super::*;
 /// name's hash, h_fba42722; 4.01 s, mono, 22050 Hz, streamed; its entry's falloff 30, max distance (h_fd40e332) 125 and volume 0.9),
 /// the data's one craft-engine loop: e16's escape chopper, e34's flyby and e40's dropship play it (todo/drafts/hummer-sound.md).
 /// Defined in the libraries of e16, e34 and e40 only.
-const ENGINE: u32 = 0x1F93_6150;
+pub(super) const ENGINE: u32 = 0x1F93_6150;
 /// The tyres' squeal: h_0ef0b208, every world material's `slide` sound (0.75 s, a quiet high scrape that swells from -37 to
 /// -27 dB, rms -31 dBFS, centroid 2.7 kHz; entry falloff 5, max distance 20, volume 1), in every library's memory bank.
 const SKID: u32 = 0x0EF0_B208;
 /// The door: h_1edc357e = h("metal_door_1") (0.93 s, a heavy clunk; entry 10 / 25 / 1, streamed), in the libraries of e10, m08_a, m08_b,
 /// mp8, sdm_e10, sdm_m03 and others; not m03_c's or e16's.
-const DOOR: u32 = 0x1EDC_357E;
+pub(super) const DOOR: u32 = 0x1EDC_357E;
 /// The levels the engine is read from where the map's libraries lack it, in the order they're tried: the least a read costs first.
 /// A read unpacks the level's whole archive (`Archive::open` walks the gzip stream) and takes its language bank, so the order is by
 /// their sum (the files' sizes): e34 13.2 MB (10.4 + 2.8), e40 15.0 (11.4 + 3.6), e16 16.3 (9.5 + 6.8).
@@ -225,9 +225,9 @@ pub fn leave_map(hum: &mut Hum) {
 
 /// Reads into `game` the sounds the hummer needs that the map's libraries lack (#639): the engine loop from e34, e40 or e16, the door
 /// from mp8, sdm_m03, sdm_e10 or e10 (`Game::load_sounds_from`: what the map's own libraries have is left alone). Called at a map's
-/// load, on the load's thread, where the map has a hummer (play.rs `load_map`): a hummer comes from the level's objects (the map editor
-/// moves, copies and deletes them but adds no hummer to a map that has none), so a map without one has no later look. Returns what it
-/// found and where from; BF_SOUND_LOG says so.
+/// load, on the load's thread, where the map has a hummer (play.rs `load_map`), and with the first hummer the map editor puts down on
+/// a map that has none (#662, play_placed_vehicles.rs `borrow_sounds`: on a thread of its own, into a game that holds what the map has
+/// of the hummer's sounds, merged into the map's when it ends). Returns what it found and where from; BF_SOUND_LOG says so.
 pub fn borrow(game: &mut Game) -> Vec<(u32, String)> {
     let mut found = game.load_sounds_from(&data_dir(), &ENGINE_DONORS, LANG, &[ENGINE]);
     found.extend(game.load_sounds_from(&data_dir(), &DOOR_DONORS, LANG, &[DOOR]));
