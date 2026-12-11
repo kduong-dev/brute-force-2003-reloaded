@@ -749,9 +749,9 @@ fn clear_the_doors(v: &Vehicle, settled: Mat4, wreck: &[[Vec3; 3]], game: &Game,
 ///     (`Arena::place`) at that pose, the fire started on it (`burn`) and a log line. A hummer whose wreck can't be had stays as it is, and burns.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn wreck(mut commands: Commands, mut states: Query<&mut Wrecks>, mut scenery: ResMut<Scenery>, game: Res<GameData>, map: Res<MapLevel>, mut player: ResMut<Player>,
-         mut squad: ResMut<Squad>, ctl: Res<VehicleControl>, usables: Option<Res<super::usables::Usables>>,
-         mut spawns: ResMut<EffectSpawns>, mut level_materials: ResMut<Assets<LevelMaterial>>, roots: Query<(Entity, &LevelObject)>,
-         driving: Res<super::driving::Driving>) {
+                    mut squad: ResMut<Squad>, ctl: Res<VehicleControl>, usables: Option<Res<super::usables::Usables>>,
+                    mut spawns: ResMut<EffectSpawns>, mut level_materials: ResMut<Assets<LevelMaterial>>, roots: Query<(Entity, &LevelObject)>,
+                    driving: Res<super::driving::Driving>) {
     let Some(level) = map.0.as_ref() else { return };
     let Ok(mut wrecks) = states.single_mut() else { return };
     let w = &mut *wrecks;

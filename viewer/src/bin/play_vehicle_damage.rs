@@ -325,11 +325,14 @@ struct StageEffect;
 #[derive(Component)]
 struct FireVoice;
 
-/// The cues' system, in the ride's schedule (see the module notes), and the misfire's resource.
+/// The cues' system, in the ride's schedule (see the module notes), and the misfire's resource. Its three orderings need none of the
+/// others' commands applied (the wreck's death is the arena's, the view's listener a static, the dip a resource written in place), so
+/// they add no sync point (`*_ignore_deferred`, as `flood`'s after `hum`).
 pub fn plugin(app: &mut App) {
     app.init_resource::<Misfire>().add_systems(
         VehicleUpdate,
-        cue.after(super::vehicle_wreck::wreck).after(super::vehicle_camera::place_view).before(super::vehicle_sound::hum).run_if(in_state(AppState::Playing)),
+        cue.after_ignore_deferred(super::vehicle_wreck::wreck).after_ignore_deferred(super::vehicle_camera::place_view)
+            .before_ignore_deferred(super::vehicle_sound::hum).run_if(in_state(AppState::Playing)),
     );
 }
 
@@ -427,13 +430,19 @@ fn cue(mut commands: Commands, mut states: Query<&mut Damages>, scenery: Res<Sce
        (mut cache, mut sources): (ResMut<SoundCache>, ResMut<Assets<AudioSource>>), mut misfire: ResMut<Misfire>,
        mut effects: Query<(&mut AleEffect, &mut Transform, &mut GlobalTransform), With<StageEffect>>,
        mut voices: Query<&mut sound_classes::Voice, With<FireVoice>>) {
-    // (the map's state: made at its first frame, the commands applied before the next)
+    // (the map's state: made at its first frame, the commands applied before the next; until the hummers are found, no dip is left
+    // from the map before, which the map's end doesn't take: it is a resource)
     let Ok(mut damages) = states.single_mut() else {
         commands.spawn((Damages::default(), Name::new("hummer damage")));
+        misfire.set_if_neq(Misfire::default());
         return;
     };
-    let (Some(level), Some(arena)) = (map.0.as_ref(), world::arena()) else { return };
+    let (Some(level), Some(arena)) = (map.0.as_ref(), world::arena()) else {
+        misfire.set_if_neq(Misfire::default());
+        return;
+    };
     if !scenery.is_ready() {
+        misfire.set_if_neq(Misfire::default());
         return;
     }
     let (vlog, slog, mute) = (std::env::var("BF_VEHICLE_LOG").is_ok(), std::env::var("BF_SOUND_LOG").is_ok(), std::env::var("BF_MUTE").is_ok());
@@ -643,9 +652,7 @@ fn cue(mut commands: Commands, mut states: Query<&mut Damages>, scenery: Res<Sce
             }
         }
     }
-    if *misfire != dip {
-        *misfire = dip;
-    }
+    misfire.set_if_neq(dip);
 }
 
 #[cfg(test)]
