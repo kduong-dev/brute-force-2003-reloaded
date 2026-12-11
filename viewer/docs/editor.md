@@ -1250,6 +1250,35 @@ the game's.
   each at most the strength. The ground stays within 25 m under and 50 m over the floor (`DEPTH_RANGE`). They
   leave a hole's vertices alone (#692: a vertex that's a corner of cut cells only, `Shape::on_ground`), and
   Smooth evens a vertex by its neighbours still on the ground; its rim's vertices move as any.
+* **The brush's measure** (#716, `brush_distance`; the demo's rule): "within the radius" is measured from the
+  point where the pointer meets the ground, at its height, to each vertex (for Cut and Fill each cell's
+  middle, at the mean of its corners' heights). Every brush, the paint and Cut and Fill measure alike, and
+  the rings are drawn where the measure reaches the radius and the inner ring's share of it (`rim`), so they
+  outline what will be taken.
+  * **On flat ground and gentle slopes** (up to 45 degrees, `PLAN_GRADE`) it's the distance seen from above,
+    as before #716: the brush is a plan circle and the ring that circle laid on the ground, to the bit (the
+    regressions below: 0 frames differ from main). The line is drawn at 45 degrees because a plan circle there
+    already reaches 1.41 radii down the slope, and the editor's usual hills stay under it (an 8 m Raise at
+    2 m/s for a second is 38 degrees at its steepest).
+  * **Aimed at a steep face** (65 degrees or more, `SPHERE_ANGLE`: the steepest a body walks up, the game's
+    0x30c440) it's the straight-line distance: the brush is a sphere, and the ring is where the sphere meets
+    the face, a circle on it of the radius. Before, a plan circle a few metres across covered a sliver of a
+    wall across and the wall's whole height, so the ring was a tall thin ellipse down it and Cut took that
+    stripe; now Cut, Raise or paint aimed at a wall take the area round the aim. Between 45 and 65 degrees
+    it's a squashed sphere (`sqrt(plan^2 + w rise^2)`, `w` 0 to 1 by the angle).
+  * **How steep** is the steeper of the ground under the brush's middle (its slope over a cell either side,
+    `sphere_share`) and the line from the middle to the point. So aimed at the flat at a wall's foot or on
+    its top, the flat part is measured from above and the wall's part as the sphere: the ring is a half
+    circle on the flat and an arc up (or down) the wall, and Cut doesn't take the wall's whole column.
+  * **Never more than before**: the measure is never less than the plan distance, so a brush takes nothing
+    outside its old plan circle, only less of a steep face.
+  * **Cut still takes whole cells**, top to bottom (a volume ground is #714): on a wall a cell is a facet as
+    tall as the wall rises over its width (a 10 m wall over two half-metre cells: 5 m facets), so the hole is
+    the facets whose middles are in the sphere, and goes past the ring where they do.
+  * **Sculpting a tall feature changes a little**: held at the top of a hill growing past the 45-degree line,
+    the flanks whose line from the top is steeper than 45 degrees are reached less than the plan circle
+    reached them, so they rise a little less (a 4 m Raise held 3 s at 4 m/s: the same 12.27 m top, the foot
+    slightly narrower; at most a mean of 1.2 levels between the frames).
 * **Cut and Fill** (#692, `cut_brush`; demo tooling, the game's terrain has no holes of its own): the left
   button held, each frame every cell under the brush is taken out of the ground (Cut) or put back (Fill),
   whole cells, in or out. A cell is under it where the brush's weight at its middle is half or more (the
@@ -4228,6 +4257,40 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     `deep_under_the_ground_is_the_void`, `a_body_the_hummer_carries_dies_under_the_floor`,
     `a_rider_let_go_under_the_ground_falls`, `one_dead_under_the_ground_comes_back_on_it`). `cargo build
     --bins`: no errors or warnings.
+* **The brush's measure** (#716, "The brush's measure" above; `BF_MUTE=1 BF_BACKGROUND=1`, `BF_MAPS_DIR` a
+  scratch folder, the build against main's 829b89d, frames looked at):
+  * The maps: a 10 m cliff (`--edit BF_MAP=flat BF_EDITOR_GROUND="0.3,new,32;0.4,brush,set;0.4,height,10;0.4,radius,8;0.4,falloff,0.5;0.4,strength,8;0.5,hold,0,-8,3"`
+    then `BF_EDITOR_SAVE`, its face near upright, 10 m over a cell or two) and a 70-degree slope (`brush,raise`,
+    radius 8, falloff 0.75, strength 5, `hold,0,-8,2`), both made with main's build and loaded in both
+    (`BF_TEST_MAP_FILE`), so the ground is the same.
+  * **The cliff's Cut** from the side (`--edit BF_EDITOR_TOOL=0.2,ground BF_TEST_FREECAM=0.2,20,5,-8,90,-5
+    BF_TEST_POINTER=0.2,0.5,0.5 BF_EDITOR_GROUND="0.3,brush,cut;0.3,radius,3;0.3,falloff,0;1.6,hold,0.3"`, 50
+    frames): main's ring is a tall band from the floor to the top and its Cut a slot as tall ("114 cells");
+    this build's ring is a circle 6 m across on the face round the pointer and the Cut "18 cells", the facets
+    whose middles are in it (the face's cells are metres tall, so the hole reaches past the ring up and
+    down: Cut takes whole cells). On the 70-degree slope: main's ring a long ellipse from the foot to
+    near the top and "116 cells"; this build's a circle on the face and a round hole, "42 cells". Paint there
+    (`paint,e34:3`, radius 3, falloff 0.5, `hold,1.0`): main paints the long ellipse, this build a round patch
+    inside its round ring and round inner ring. Aimed at the floor at the cliff's foot (pointer 0.5, 0.75) the
+    ring is a half circle on the floor and an arc up the face ("56 cells", main's 116); aimed on its top from
+    above (`BF_TEST_FREECAM=0.2,18,14,-8,90,-25`) a half circle on the top and an arc down the face (62, main's 116).
+  * **Nothing else changed** (`tools/capture_diff.py frames` against main's build, the same hooks, 0 frames
+    differ in each, the ground's log lines the same but the milliseconds): Cut, a Fill stroke at the pointer (beside
+    the hole: nothing filled), undo and redo on flat ground (`BF_MAP=flat`, the tool open, the ring at the pointer, 70 frames); Raise, Lower,
+    Smooth, Flatten, Set height, paint, Erase and a Raise at the pointer on a gentle hill (28 degrees at most,
+    90); #692's hill recipe (an 8 m Raise, paint, a Cut in its side, Fill, undo, redo, the ring at the pointer
+    on the hill, 115); #692's hole map: painting across it, Raise over it and Fill at the pointer ("228
+    cells put back", 75), and Tex running into it (`--test BF_TEST_GOTO=0,4,0,-30`, 180: "tex fell through a
+    hole ... dead" at 3.73 s in both); the cliff map loaded in play (`--test`, 60); `BF_MAP=sdm_e34
+    BF_TEST_GOTO=20,40,30,10 BF_TEST_THROW=2.0` (90). A map saved by both builds (a hole and a Raise) is the
+    same byte for byte.
+  * A tall Raise (radius 4, 4 m/s, held 3 s at the top: 12.27 m in both): 53 of 75 frames differ, at most a
+    mean of 1.2: the flanks steeper than 45 degrees from the top rise a little less, its foot a little narrower.
+  * `cargo test`: 186 in the library (184 run, 2 ignored) and 1301 in the bin (1300 run, 1 ignored;
+    play_editor_ground.rs `the_brush_measures_a_wall_in_3d`, `a_cut_on_a_wall_takes_what_is_round_it`,
+    `the_ring_is_where_the_sphere_meets_the_ground`; `fill_puts_the_slope_back` and
+    `the_brushes_leave_a_hole_alone` aim where the hole was cut, not at the leftovers they put in it).
+    `cargo build --bins`: no errors or warnings.
 * **Effects that stay** (#691, "Effects that stay" above; `BF_MUTE=1 BF_BACKGROUND=1 BF_TOOLS_LOG=1 BF_MAPS_DIR=<a
   scratch folder>`, the slot-1 build, 15 fps captures, frames looked at):
   * The loop (`--edit BF_MAP=flat BF_TEST_FREECAM=0.3,0,6,4,0,-25 BF_TEST_STAYS=0.4,stays
