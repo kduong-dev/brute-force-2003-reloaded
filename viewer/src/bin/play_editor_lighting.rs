@@ -367,12 +367,17 @@ fn own_of(level: Option<&Level>) -> MapLighting {
     }
 }
 
-/// The map's own indoor light as a setting (#705): its level's indoor pair and object ambient
-/// (`pair_lighting`); the test map, which has none, lights its indoor surfaces as its outdoor ones
-/// (`outdoor`: its lighting now), so its own is that (`OUTDOORS`).
+/// The map's own indoor light as a setting (#705): its level's indoor pair (`pair_lighting`) and the
+/// ambient the view has now (`outdoor`: the map's lighting now, its own or a row's), as its indoor
+/// surfaces are drawn while the indoor light is the map's own (the level's light buffers hold no
+/// indoor ambient then, `set_level`: the game's indoor and outdoor surfaces share the view's one
+/// ambient, c14), so the page's note says what is drawn and a value changed starts from it (#705's
+/// review: it showed the level's object ambient, which the view has only while the map's lighting is
+/// its own). The test map, which has no indoor pair, lights its indoor surfaces as its outdoor ones, so
+/// its own is its lighting now (`OUTDOORS`).
 fn own_indoor_of(level: Option<&Level>, outdoor: &MapLighting) -> MapLighting {
     match level {
-        Some(l) => pair_lighting(&l.lights, l.ambient, OWN.into(), true),
+        Some(l) => MapLighting { ambient: outdoor.ambient, ..pair_lighting(&l.lights, l.ambient, OWN.into(), true) },
         None => MapLighting { from: OUTDOORS.into(), edited: false, ..outdoor.clone() },
     }
 }
@@ -657,10 +662,16 @@ impl MapLight {
     }
 
     /// The indoor light (`indoor`) or the map's lighting waits for level `zone`'s lighting, not read yet:
-    /// for the read of it under way if there is one (true: the other light asked for it first), and no
-    /// longer for another level's; false where it needs a read of its own (`start_read`).
+    /// for the read of it under way if there is one (true: this light asked for it before, a second
+    /// click on its row, or the other light did), and no longer for another level's; false where it
+    /// needs a read of its own (`start_read`). The zone's own read keeps this light's wait while the
+    /// others' are let go: let go first, a second ask dropped the read it waited for and started
+    /// another (#705's review).
     fn wait_for(&mut self, zone: &str, indoor: bool) -> bool {
-        self.stop_waiting(indoor);
+        for r in self.reading.iter_mut().filter(|r| r.zone != zone) {
+            r.want(indoor, false);
+        }
+        self.reading.retain(|r| r.outdoor || r.indoor);
         match self.reading.iter_mut().find(|r| r.zone == zone) {
             Some(r) => {
                 r.want(indoor, true);
@@ -1865,6 +1876,39 @@ pub(crate) mod tests {
         tx.send(Ok((lit("level:e01"), lit("e01's indoors")))).expect("sent");
         take_reads(&mut ml, 2, &mut say);
         assert!(ml.reading.is_empty() && ml.setting.as_ref().is_some_and(|l| l.from == NIGHT) && ml.read.contains_key("e01"));
+    }
+
+    /// #705's review: a light asking again for the level it waits for (a second click on its row, or the
+    /// hook's word again) waits for the read under way, "still reading", where it started a second read
+    /// and dropped the first's answer, never kept; the other light's ask for it waits for the same read,
+    /// and the one answer lights both.
+    #[test]
+    fn a_second_ask_waits_for_the_read_under_way() {
+        let mut game = Game::empty(SchemaSet::default());
+        game.campaign.push(bf_viewer::bf::character::CampaignLevel { file: "m14_a".into(), zones: vec!["m14_a".into()], name: 0, description: 0,
+                                                                     preview: 0, planet: 0, kind: 0, players: (0, 0), id: 0, movies: vec![] });
+        let mut ml = MapLight::default();
+        start_map(&mut ml, 1);
+        ml.levels = level_list(&game).into_iter().filter(|e| e.zone != "flat").collect();
+        let own = own_of(None);
+        let inside = own_indoor_of(None, &own);
+        // (the map's lighting's first ask: its read as `start_read` leaves it, without the thread)
+        let (tx, rx) = std::sync::mpsc::channel();
+        ml.reading.push(LevelRead { zone: "m14_a".into(), map: 1, outdoor: true, indoor: false, rx: Mutex::new(rx) });
+        let mut say = Say { time: 0.0, log: false, said: None };
+        for op in [Op::Level("m14_a".into()), Op::Row(PRESET_ROWS), Op::Indoor(Box::new(Op::Level("m14_a".into()))),
+                   Op::Indoor(Box::new(Op::Row(INDOOR_PRESET_ROWS)))] {
+            edit_lighting(op.clone(), &mut ml, &own, &inside, &game, &mut say);
+            assert_eq!(ml.reading.len(), 1, "{op:?}");
+            assert!(say.said.as_ref().is_some_and(|s| s.ends_with("as m14_a (still reading its level file...)")), "{op:?}: {:?}", say.said);
+        }
+        assert_eq!((ml.reading_for(false), ml.reading_for(true)), (Some("m14_a"), Some("m14_a")));
+        let lit = |from: &str| MapLighting { from: from.into(), ..day() };
+        tx.send(Ok((lit("level:m14_a"), lit("m14_a's indoors")))).expect("the first read still waited for");
+        take_reads(&mut ml, 1, &mut say);
+        assert_eq!((ml.setting.as_ref().map(|l| l.from.as_str()), ml.indoor.as_ref().map(|l| l.from.as_str())),
+                   (Some("level:m14_a"), Some("m14_a's indoors")));
+        assert!(ml.reading.is_empty() && ml.read.contains_key("m14_a"));
     }
 
     /// The note's lines at their longest (a level's lighting, edited, while another is read, a colour by

@@ -2343,26 +2343,37 @@ the demo's; which pair lights a surface, what the pairs are, and how the ground 
   h_0aa037c8 (0.15 0.06 0.03, toward -0.73 0.62 0.27); its object ambient 0.141 0.071 0.204, and its
   lanterns' lamps (h_ea460e64: 0.94 0.32 0.05, 9 m).
 * **As its level** (what everything is placed with): a scenery piece by the light-usage its level gives its
-  type most (bf/pieces.rs `Piece::light_usage`, counted over the type's game-objects in its level file) and
-  its geosets' own flags, so a piece of m14_a's tunnel is lit indoors where m14_a lights it so
-  (play_testscenery.rs, `indoor_lit`); 72 of the LU_GEOSET placements are of a type whose placements are
-  mostly lit otherwise, and 322 placements in all differ from their type's most (the switch has no "by its
-  geosets" of its own). An object of the object tool's (a pickup, a gun, a breakable, a turret, the hummer)
-  by the outdoor pair, as before. A copy of a level's own object (Ctrl+C, Ctrl+V) takes that object's own
-  light-usage (`LightUse::of_usage`: LU_INDOOR indoor, LU_OUTDOOR and none outdoor, LU_GEOSET as its level).
+  type most (bf/pieces.rs `Piece::light_usage`, counted over the type's game-objects in its level file; a
+  tie, which 20 of the levels' types have, goes to the higher value, LU_GEOSET each time: the demo's choice),
+  and where that's LU_GEOSET by its geosets' own flags, so a piece of m14_a's tunnel is lit indoors where
+  m14_a lights it so (play_testscenery.rs, `indoor_lit`). An object of the object tool's as the tool draws it,
+  as before: the hummer by its geosets' flags (LU_GEOSET, play_placed_vehicles.rs `LIGHT_USAGE`), a pickup, a
+  gun, a breakable and a turret by the outdoor pair. A copy of a level's own object (Ctrl+C, Ctrl+V) takes
+  that object's own light-usage where it's LU_INDOOR (indoor) or LU_OUTDOOR or none (outdoor:
+  `LightUse::of_usage`); one that's LU_GEOSET is pasted as its level, its type's most common light-usage and
+  not its own: 72 of the levels' LU_GEOSET placements are of a type mostly lit otherwise (m14_b's h_fdc73242:
+  27 LU_OUTDOOR, 3 LU_GEOSET), and a copy of one is lit as its type mostly is (322 placements in all differ
+  from their type's most); a level object pasted as the object tool's thing is lit as the tool lights it. The
+  switch has no light of a placement's own geosets beside its type's (a follow-up).
 * **Indoor and Outdoor** (the selection's switch, "Its light" in "The selection" above; `relight`): every part
   of the thing by the map's indoor pair, or every part by its outdoor pair, as LU_INDOOR and LU_OUTDOOR light a
   level's. A part drawn by a level material takes its indoor or outdoor copy (`Lamps::indoor`, made once a
   map); one drawn by bevy's standard material (the object tool's models, which the outdoor pair lights) is
   drawn indoors by a level material made from it, with the map's light buffer (a level's lamps of the indoor
-  pair light it then, as they light the level's indoor surfaces), and outdoors as it was. Parts made later (a
-  hummer's, a wreck's, a breakable's) are switched as they come; back to as its level, each part takes its own
-  material again (`OwnLook`).
+  pair light it then, as they light the level's indoor surfaces), and outdoors as it was; back to as its
+  level, each part takes its own material again (`OwnLook`). Parts made under the thing later are switched as
+  they come: a hummer's wheels cut at its first drive (play_driving.rs `pose_wheels`, which gives them their
+  part's `OwnLook`), and a turret's stand, a root of its own (`StandUnder`), with it. What a switched thing
+  leaves when it's destroyed, under roots of its own, keeps the light it had (play_editor_indoor.rs `LitAs`):
+  a hummer's wreck (play_vehicle_wreck.rs `wreck`) and a breakable's or a turret's debris and remains
+  (play_scenery.rs `break_scenery`); nothing selects them, so they keep it.
 * **The map's indoor light** (the map lighting page's `Indoor light...`; `BF_EDITOR_LIGHTING=<s>,indoor`): a
   key (slot 0), a fill and an ambient, set as the outdoor ones are, on a page of its own (`Outdoor light...`
   goes back). Its rows: `This map's own (<zone>'s indoor pair)` (a level's indoor pair, `file_slots` of its
-  indoor lights, and its object ambient; the test map has none, so its own is `This map's own (its outdoor
-  light)`: an indoor surface there is lit as an outdoor one, as before #705), `Dark (the lamps alone)` (`dark`:
+  indoor lights, and the ambient the map's lighting gives the view now, which the indoor surfaces take while
+  the indoor light is the map's own: the level's object ambient while the map's lighting is its own, Night's
+  at Night; a value changed starts from those; the test map has no indoor pair, so its own is `This map's own
+  (its outdoor light)`: an indoor surface there is lit as an outdoor one, as before #705), `Dark (the lamps alone)` (`dark`:
   no pair, Night's ambient, so the light tool's lanterns light it) and every level's indoor pair with its object
   ambient (read with its lighting, `read_level`). Its buttons are the outdoor page's, `Key` for `Sun`. Its note:
   `Indoor: as m14_a; on the indoor parts`, then the key and the fill and ambient as the outdoor page's. On a
@@ -4992,7 +5003,7 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     BF_EDITOR_LIGHTING="0.3,indoor,dark;6.0,indoor,level,m14_a" BF_EDITOR_EDIT="1.5,select,placed:1;2.5,light,
     indoor;3.5,light,outdoor;4.5,light,indoor;5.5,light,level;6.5,light,indoor"`, 115 frames): the crate lit
     indoors under Dark is black but for Night's faint ambient (frames 45 and 75), outdoors and as its level it's
-    as before (frames 30, 60 and 88: the object tool's things are lit by the outdoor pair), and indoors under
+    as before (frames 30, 60 and 88: the object tool's things but the hummer are lit by the outdoor pair), and indoors under
     m14_a's indoor light it's dark purple (frames 105 and 114: m14_a's dim key and fill, its violet ambient).
   * **A copy of a level's piece** (`--edit BF_MAP=m14_a BF_TEST_FREECAM=0.1,-200,50,-50,0,-28
     BF_EDITOR_EDIT="0.5,select,h_13e5383c;1.0,copy;1.5,paste,-200,-90;4.0,light;5.0,light"`, 90 frames, and the
@@ -5044,3 +5055,47 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     `each_light_takes_the_level_it_asked_for` (play_editor_lighting.rs), and play_editor_maps.rs's round trip
     with a piece lit indoors, a turret lit outdoors, the ground's shade and the indoor light. `cargo build
     --bins`: no errors or warnings.
+  * **Round 2** (#705's review; main's 2909fad, #693, merged in; this build against round 1's, the same hooks,
+    frames looked at). The red key below is `BF_EDITOR_LIGHTING="0.5,indoor,level,m14_a;0.6,indoor,key,1;
+    0.7,indoor,colour,1,0.1,0.1;0.8,indoor,turn,90;0.9,indoor,height,30"` (m14_a's indoor pair, its key made
+    bright red and turned to the camera's side), and the things are switched indoor (`BF_EDITOR_EDIT="1.5,
+    select,placed:1;1.7,light,indoor;..."`) before play from the map's start (`BF_TEST_PLAY=3.0,start`).
+    * **A second ask for the level being read** (`--edit BF_DETERMINISTIC=0 BF_EDITOR_LIGHTING="6.0,level,m14_a;
+      6.1,level,m14_a"`, 120 frames, the read on its thread as outside a capture): round 1's build answered the
+      second with "as m14_a (reading its level file...)", a second read, the first's answer dropped; this one
+      with "as m14_a (still reading its level file...)", and the one read lights it at 6.27 ("now as m14_a"),
+      as main's build did before #705. `a_second_ask_waits_for_the_read_under_way`: each light asking twice,
+      one read, the one answer lighting both.
+    * **This map's own indoor light under Night** (`--edit BF_MAP=m14_a BF_TEST_FREECAM=0.1,-213,11,-101,58,-6
+      BF_EDITOR_LIGHTING="6.0,night;7.0,indoor;8.5,indoor,key,0.10980397"`, 150 frames: the key set to the
+      value it has): the note's `Fill #ff6536 x0.15, ambient #ffeddb x0.05` (Night's, which the tunnel is drawn
+      with; round 1's build said `ambient #b158ff x0.20`, m14_a's object ambient, frame 120), and the edit
+      changes nothing drawn (x 320-1280, y 30-700: mean RGB 19.0 6.2 4.6 at frames 120 and 140, 0.00 apart;
+      round 1's build went to 19.4 6.3 6.8, 0.88 apart, its indoor surfaces then taking the object ambient).
+    * **A hummer's wheels** (`--edit BF_TEST_PLACE=1.0,hummer,0,-8,0`, the red key, `BF_EDITOR_EDIT=...;
+      11.0,select,placed:1;12.0,light,level` `BF_TEST_VEHICLE_ENTER=4.0,vehicle:0 BF_TEST_DRIVE="4.5,0.5,0;5.5,
+      0,0" BF_TEST_EDIT=8.0,12,2.5,-5,90,-8`, 240 frames): driven, its wheels cut red ("its drawn wheels cut
+      from 3 of its model's parts, its axles from 1"); switched back to as its level, round 1's build left the
+      cut wheels red (frame 200) where this one draws them as the rest (x 1050-1180, y 440-500: mean RGB 67.1
+      43.3 41.3 in round 1's, 54.8 54.9 50.3 in this one's, its wheel grey again).
+    * **A crate's pieces and a hummer's wreck** (the hummer at (0, -8) and a supply crate at (4, -3), the red
+      key, `BF_TEST_FREECAM=3.5,12,2.5,-5,90,-8 BF_TEST_HIT=6.0 BF_TEST_HIT_NEAR=4,-3
+      BF_TEST_VEHICLE_DAMAGE=8.0,500,10,vehicle:0 BF_SCENERY_LOG=1`, 200 frames): frames 0 to 89 are the same
+      in both builds; the crate's pieces (h_0b774f8a, a compound) fly red (frame 95: x 348-661, y 387-594,
+      mean RGB 90.5 76.5 75.5 against round 1's 84.1 85.1 80.5, their own cardboard) and the wreck is red
+      (frames 120 on; frame 140, x 641-1012, y 328-483: 79.7 45.9 38.2 against 69.8 58.8 47.7, round 1's
+      drawn by its own materials).
+    * **A turret on its stand and a missile rack** (`--edit BF_TEST_PLACE="1.0,Human turret on its stand,0,-8,0;
+      1.0,missile rack,5,-2,0"`, the red key, the same camera, `BF_TEST_HIT=6.0,6.3,...,9.3
+      BF_TEST_HIT_NEAR=0,-8`, 200 frames): the stand is red with its turret from the switch on (frame 80, x
+      746-872, y 273-480: mean RGB 84.0 25.9 30.0; round 1's build left it grey, 53.6 51.7 50.6); the turret
+      breaks at 6.33 (its pieces h_fd65ed4e, its wreck h_fe4ae5f9, object-type 2, a remains) and the rack at 6.67
+      (its missiles h_07e0ef05 and its base h_f77cc3a0, a remains): the turret's wreck on the stand and the
+      rack's base stay red (frame 190: 44.9 4.1 7.7 and 65.4 25.0 25.4; round 1's 27.1 26.0 25.6 and 57.4 58.3
+      55.1).
+    * **Nothing else changed** against main's 2909fad (the cases of round 1's list above, the same hooks): 0
+      frames differ in each but the three m14_a pieces on the test map, where frames 35 to 42 differ as the
+      pieces' archive comes in at another time; two runs of main's own build on that case differ more (11
+      frames, from 31).
+    * `cargo test`: 185 in the library (2 ignored) and 1306 in the bin (1 ignored, #693's two among them), with
+      `a_second_ask_waits_for_the_read_under_way`. `cargo build --bins`: no errors or warnings.

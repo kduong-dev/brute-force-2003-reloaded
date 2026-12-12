@@ -80,13 +80,16 @@ pub struct Piece {
     /// the light-usage (h_1eb6a442 on the `<game-object>`, level.rs `Placement::light_usage`: the
     /// LU_ table 0x3bf954) the level gives it most often, which the wrapper material's draw 0x9f3c0
     /// reads to pick a pair for its parts (FUN_000dcc10): 1 indoor, 2 outdoor, 3 by its geosets, 0
-    /// none (the outdoor pair). A tie goes to the higher value. How the map editor's scenery menu
-    /// lights the piece "as its level" (#705)
+    /// none (the outdoor pair). A tie goes to the higher value (`most_used`: the demo's choice). How
+    /// the map editor's scenery menu lights the piece "as its level" (#705)
     pub light_usage: u8,
 }
 
 /// The light-usage a type is placed with most often (`Piece::light_usage`) of the tally `counts`
-/// (each light-usage value's count): a tie goes to the higher value.
+/// (each light-usage value's count): a tie goes to the higher value. The tie-break is the demo's
+/// choice, nothing in the game picks one (the game lights each placement by its own): 20 of the
+/// levels' types tie in their level (decompiled/xml levels-*.xml, counted for #705's review), each
+/// between LU_GEOSET (3) and another value, so each takes its geosets' own flags.
 fn most_used(counts: &HashMap<u8, u32>) -> u8 {
     counts.iter().max_by_key(|(&lu, &n)| (n, lu)).map_or(0, |(&lu, _)| lu)
 }
