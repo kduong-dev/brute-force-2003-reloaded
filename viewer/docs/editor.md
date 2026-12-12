@@ -1327,6 +1327,17 @@ the game's.
       fills less near that rim than main's on its first frame (the slope there takes in the raised rim) and
       the rest on the next as it's held (a 3 m hole, a 6 m Raise at 2 m/s held 3 s over it, Fill aimed at
       (2.75, 0) over the hole: 16 then 30 cells, main's 46 at once).
+    * **A Fill dragged** (#716's seventh round, `cut_brush`'s `began`): the heights Fill gives the cells it
+      puts back (`fill_heights`) are a surface across the hole from its rim, and the brush's middle is on
+      them as it goes. Dragged back along a Cut's path on a wall's face it rode up the face on them, 2 to
+      4 m over where the Cut's middle had been, and left the floor's cells at the foot out of its sphere
+      (the tester's runs on the 10 m test cliff, a Cut and a Fill dragged along x 7 from z -12 to -4: 13 of
+      102 cells left with 2 m, 8 dragged slower, 5 of 191 with 3 m, 1 with a 2 m Cut and a 3 m Fill; main's
+      put back all). So a Fill begun over a hole keeps the ground as its stroke began, and takes a cell its
+      measure reaches on either, that ground (from its height under the middle) or the ground now: it
+      reaches what a Fill begun there would, and still what the cells it put back bring in reach (the
+      raised rim's second frame above). Its ring is the further of the two each way. Never past the plan
+      circle.
   * **Past a ridge** Cut reaches further than its ring shows: the ring's spoke stops where the measure
     first comes to the radius, but past a ridge the line's slope eases again and the ground there can be in
     reach (a Cut of 4 m aimed at the floor 1.5 m from a 5 m ridge one vertex wide takes 42 cells past it, out
@@ -4833,12 +4844,27 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     (-24, 3.5, -16) level for the face over the mouth, then at 13 s over the hill; `BF_EDITOR_SAVE` before
     and after for the cells taken): the counts in "Aimed at the rock" above, the frames looked at (the
     ring the arc over the mouth on the flank, the holes either side of the tunnel from above).
-  * `cargo test`: 187 in the library (185 run, 2 ignored) and 1342 in the bin (1341 run, 1 ignored;
+  * **A dragged Fill** (the seventh round, the tester's recipes on its maps: a Cut stroke then a Fill stroke
+    along the same path, `BF_EDITOR_GROUND="0.3,brush,cut;0.3,radius,2;0.3,falloff,0;1.6,stroke,7,-12,7,-4,1.0;3.0,brush,fill;3.0,radius,2;3.1,stroke,7,-12,7,-4,1.0"`
+    on the 10 m cliff from the side, and the like; the holes counted in maps saved before the Cut and after
+    the Fill): along x 7 with 2 m, 2 m slower (1.5 s), 3 m, and a 2 m Cut with a 3 m Fill, every cell put
+    back (102, 102, 191 and 102; the build before left 13, 8, 5 and 1); along the foot, the top, the
+    70-degree slope and down the face, and three Cut and Fill drags with the mouse (`BF_EDITOR_DRAG`), every
+    cell back and the same totals as the build before. The other Fill recipes the same counts as the build
+    before, frame by frame: #692's rim map 112, 28, 89 and 19; the steep raised rim 36 and 26; the raised
+    rims held (37 then 63, 90 and 22, 36, 36, 35 and 62); the two holes 6 (4 aimed at the upper), the
+    other hole left as it was; the nine held Cut and Fill recipes (16, 56, 60, 39, 12, 6, 26, 169, 18), each Fill all of
+    its Cut. The ring while the Fill is dragged is the further of the two measures each way, a notch where
+    they cross.
+  * `cargo test`: 187 in the library (185 run, 2 ignored) and 1343 in the bin (1342 run, 1 ignored;
     play_editor_ground.rs `the_brush_measures_a_wall_in_3d`, `a_cut_on_a_wall_takes_what_is_round_it`,
     `a_heights_brush_on_a_wall_measures_in_plan` (Raise, paint and Shade on the test cliff the same as on
     flat ground), `the_ring_is_where_the_sphere_meets_the_ground`, `a_hole_measures_as_the_ground_was`,
     `a_fill_held_over_a_wall_keeps_its_footprint`, `a_cut_held_beside_a_wall_keeps_to_its_sphere`,
-    `fill_from_a_steep_rim_takes_its_plan_circle`, `a_cut_aimed_at_the_rock_measures_from_the_top`; #714's
+    `fill_from_a_steep_rim_takes_its_plan_circle`, `a_cut_aimed_at_the_rock_measures_from_the_top`,
+    `a_fill_dragged_over_a_cut_puts_it_all_back` (a Cut and a Fill dragged up the test cliff's face by its
+    foot, on its top by its edge, 2 and 3 m: all put back; from the ground now alone 8 of 84, 2 of 116 and
+    5 of 94 left); #714's
     `the_brushes_leave_the_rock_alone` with its Cut aimed on the ground; #692's Cut and Fill tests aimed at the leftovers they put
     in the hole, as the pointer and the hooks aim). `cargo build --bins`: no errors or warnings.
 * **Effects that stay** (#691, "Effects that stay" above; `BF_MUTE=1 BF_BACKGROUND=1 BF_TOOLS_LOG=1 BF_MAPS_DIR=<a
