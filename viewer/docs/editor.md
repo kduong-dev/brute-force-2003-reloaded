@@ -1322,15 +1322,23 @@ the game's.
     sculpting brush's or the paint's measure reaches no vertex on the ground, it measures the four corners
     of the cell under its middle in plan instead, as Cut always takes that cell, and moves or paints that
     facet; the facet's outline is drawn in the rings' stead (lifted off it along its normal), so what's
-    shown is what changes. Only then: the second build measured those corners in plan always, and a brush
+    shown is what changes. Only then: the third build measured those corners in plan always, and a brush
     that reaches vertices by its sphere gave them the plan weight where their neighbours had the sphere's,
     a one-cell tooth (a 6 m Raise, falloff 50%, held 1 s at 2 m/s on a wall 10 m over one cell: its corners
     +2.00 m, the vertices a cell beside them +0.97 at the top and +0.10 at the foot;
     `a_big_brush_on_a_wall_has_no_tooth`). The paint goes by the same rule: its corners at the plan weight
-    were as far outside its ring. A small brush held on a face is the facet until the facet's corners have
-    moved into its sphere; then the sphere again, its ring with it, and a corner at the sphere's rim moves
-    at its weight there (a 1.25 m Raise held 0.5 s at 1 m/s: the facet's corners +0.13 where the second
-    build's took +0.53).
+    were as far outside its ring. **Held**, a stroke keeps the facet it moved while its middle stays over
+    that cell at the same radius (`Stroke::facet`; the radius changed or the middle on another cell, it's
+    measured again): the fourth build let it go as soon as a raised corner came into the sphere, and
+    from there that corner alone moved, at its weight by the sphere's rim, so a small brush stalled (a
+    1.25 m Raise held 0.5 s at 1 m/s on the cliff: +0.13 m where the third build's reached +0.53; the 4 m
+    brush held 3 s on a 10 m wall over a 4 m grid: +1.24 where it reached +5.22, #716's fourth review).
+    The vertices it looks for are those the brush changes: the sculpting brushes never move the grid's
+    edge, so a vertex there doesn't count (a 1.25 m Raise by a face that reaches the ground's edge moved
+    nothing). **The limit** is all or nothing: a brush just big enough to reach a facet's corners by its
+    sphere measures them by it, at the weight they have by its rim, and moves them a fraction of a smaller
+    brush's (a 1.5 m Raise with falloff 50% on the cliff about 17%, where a 1.25 m one moves them at the
+    full strength).
   * **Cut still takes whole cells**, top to bottom (a volume ground is #714): on a wall a cell is a facet as
     tall as the wall rises over its width (a 10 m wall over two half-metre cells: 5 m facets), so the hole is
     the facets whose middles are in the sphere, and goes past the ring where they do.
@@ -4536,12 +4544,13 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     with no capture, 25 s, a timer round the two `ring` calls for this measurement only): the rings 0.74 ms a
     frame (median; 95% 1.24), about 19,000 heights; the whole frame 5.7 ms median against main's 5.2 to 5.8 in
     runs on the same busy machine.
-  * `cargo test`: 186 in the library (184 run, 2 ignored) and 1309 in the bin (1308 run, 1 ignored, with
+  * `cargo test`: 186 in the library (184 run, 2 ignored) and 1311 in the bin (1310 run, 1 ignored, with
     #693's; play_editor_ground.rs `the_brush_measures_a_wall_in_3d`, `a_cut_on_a_wall_takes_what_is_round_it`,
     `the_ring_is_where_the_sphere_meets_the_ground`, `a_hole_measures_as_the_ground_was`,
     `a_cut_held_beside_a_wall_keeps_to_its_sphere`, `fill_from_a_steep_rim_takes_its_plan_circle`,
     `a_small_brush_on_a_wall_moves_its_facet`, `a_big_brush_on_a_wall_has_no_tooth` (it fails with the third
-    build's rule: +2.00 at a corner, +0.10 beside it), `a_fill_held_over_a_wall_keeps_its_footprint`; #692's
+    build's rule: +2.00 at a corner, +0.10 beside it), `a_fill_held_over_a_wall_keeps_its_footprint`,
+    `a_small_brush_held_on_a_wall_keeps_its_facet`, `the_facet_looks_at_the_vertices_the_brush_changes`; #692's
     `fill_puts_the_slope_back` and `the_brushes_leave_a_hole_alone` as they were, aimed at the leftovers they
     put in the hole as the pointer and the hooks aim). `cargo build --bins`: no errors or warnings.
 * **Effects that stay** (#691, "Effects that stay" above; `BF_MUTE=1 BF_BACKGROUND=1 BF_TOOLS_LOG=1 BF_MAPS_DIR=<a
