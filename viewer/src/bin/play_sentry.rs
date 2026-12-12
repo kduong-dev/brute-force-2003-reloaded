@@ -15,11 +15,13 @@
 //!    stops it there (no blast this check); anyone else within it is a target. It goes off when
 //!    there's a target and no friend within the radius. The radius is the item's h_0a811e94
 //!    (3 m, every Sentry), the test 0x146cb0 a 3D sphere round the mine's node.
-//!  - characters whose type handles mines and that know of this one only count standing on it
-//!    (filter 0x147430, `WISE_REACH`): a type whose `<combat-skill>` hazard list holds 3 (Tex's
-//!    alone; `SkillData::hazards`), for any mine but its own squad's (his skill's +0x94,
-//!    0x13d8f0, says no for a mine whose owner is in his squad; every other skill's, 0x280040,
-//!    yes);
+//!  - characters whose type can disarm only count standing on it (filter 0x147430,
+//!    `WISE_REACH`): a type whose `<combat-skill>` list of special actions
+//!    holds 3, SA_DISARM (Tex's alone; `SkillData::hazards`), for any mine but its own squad's
+//!    (his skill's +0x94, 0x13d8f0, says no for a mine whose owner is in his squad; every other
+//!    skill's, 0x280040, yes);
+//!  - a character whose special use has this mine (char+0x640: Tex disarming it) is a friend
+//!    (FUN_00146e00's slot 4, 0x1474f0): it can't go off while he's at it;
 //!  - it has 1 hitpoint: a shot that strikes it sets it off.
 //!
 //! The level's own mines (#228): an item object of a Sentry type with h_1cb7d5f2 (the tutorial's
@@ -28,10 +30,29 @@
 //! `item-alignment` (+0x1c0: 1, the enemies'), owned by nobody. So it goes off for the squad's
 //! Confed marines within its 3 m, but Tex, who handles mines, only sets it off stepping on it:
 //! take09 has him 0.84 m from the first for 8 s (71-79 s) before the disarm. Going off it sends
-//! DESTROYED to the triggers that listen to it (0x149520 at 0x1496fc: the tutorial's calculator471
-//! counts the three, which ends the mine lesson). e16, e34 and e40 lay such mines too, of the
-//! Sentry h_f73de83d (14, 6 and 7): armed since `load_kits` makes their kit from the level's
-//! item spawns (#82); before, there was no kit for them there and they were left out.
+//! DESTROYED to the triggers that listen to it (0x149520 at 0x1496fc: the tutorial's
+//! calculator471 counts them, and at three its target disables the lesson's plate158 and clears
+//! "Move closer to a mine."; it doesn't end the lesson, and a disarm sends no DESTROYED, so
+//! disarms never count). e10 lays six of the tutorial's Sentry h_e5f1f063, and e16, e34 and e40
+//! such mines of the Sentry h_f73de83d (14, 6 and 7): armed since `load_kits` makes their kit
+//! from the level's item spawns (#82); before, there was no kit for them there and they were
+//! left out. 36 in all (todo/145-tex-disarm answers §1.4). Each is dropped straight down onto
+//! the floor at its placement's x, z (`fly_grenades`' floor), so its node is its placement's: the
+//! game's may settle downhill on a slope (todo/145-tex-disarm answers Q3 and Q6 fit the takes'
+//! set-off and walks with each tutorial mine ~0.3 m downhill of its placement: not modelled).
+//!
+//! **The disarm** (#145, play_special_use.rs): every armed Sentry is Tex's special-use object
+//! (the per-frame 0x147620 writes +0x79 = 6 RACT_SPECIAL_USE, +0x110 = 3 SA_DISARM, +0x114 = 5.0
+//! and the low bit +0x71 bit 6 on a level's at its first armed frame, whatever its placement
+//! says; the on-placed FUN_00147570 the same with 2.0 on one a character sets down: `Mine::time`).
+//! The use tracker offers it (play_usables.rs), measured to its node (its model h_075885e5 has
+//! no use point or button). At the countdown's end (0x122800 -> the item's +0x138, 0x14a3e0)
+//! FUN_0014a170 disarms it (unarmed, RACT 2: a pickup), its type's use sound plays at it
+//! (FUN_00158140 -> FUN_00157fe0: h_e2bdaee8 on the tutorial's and e10's h_e5f1f063, none on
+//! e16's, e34's and e40's h_f73de83d) and USE_OBJECT goes to its listeners (`disarm`); the
+//! walk-over takes it from the
+//! next frame (FUN_0011c170: +1 Sentry, the pickup sound h_e4097f62, PICKUP_OBJECT, "Sentry":
+//! `take_disarmed`). No DESTROYED.
 //!
 //! The demo has no enemies in the deathmatch: the squad is one team, so its mines only go off for
 //! a test hook's hostile (BF_TEST_HOSTILE), the test map's enemy NPCs (play_testtools.rs) or a
@@ -39,9 +60,8 @@
 //! walking or running over it or standing beside it, nor by Flint stepping onto it (0.16 m); an
 //! enemy brought up a slope set it off at 2.51 m across / 0.63 m above the mine's feet, not at
 //! 2.61 / 0.67; gone <= 0.1 s after; a shot sets it off.
-//! Not done: disarming an enemy's mine (the tutorial's "Hold [X] to disarm": 0x14a410 state 6,
-//! FUN_00121860; #145), the AI's avoidance of it (hazard kind 3 at +0x110, 2 m then 5 m at
-//! +0x114), one blast setting off another (needs blasts to hurt objects).
+//! Not done: the AI's avoidance of it, one blast setting off another (needs blasts to hurt
+//! objects).
 
 use super::*;
 use super::grenade::{Grenade, GrenadeKits};
@@ -57,11 +77,11 @@ const CHECK_EVERY: f32 = 0.15;
 const CHECK_JITTER: f32 = 0.1;
 /// The trigger radius if a definition hasn't h_0a811e94 (every Sentry has 3).
 const DEFAULT_RADIUS: f32 = 3.0;
-/// Characters whose type handles mines (character type byte +0x297, hazard kind 3) and whose
-/// brain knows of this mine (brain vfunc +0x94(3, mine)) count only standing on it: within
-/// WISE_REACH m across (0.09 = 0.3^2 at 0x3a52f0) and WISE_DY m up or down (+-1.5 at 0x3a4fb4,
-/// 0x3a52f4) - filter 0x147430. Which characters have the flag isn't read from the data yet:
-/// only BF_TEST_HOSTILE's `wise` makes one so.
+/// Characters whose type can disarm (the type's byte +0x294 + 3, SA_DISARM, which the filter reads
+/// directly as +0x297) and whose skill's +0x94(3, mine) agrees count only standing on it: within
+/// WISE_REACH m across (0.09 = 0.3^2 at 0x3a52f0) between the two nodes and WISE_DY m up or down
+/// (+-1.5 at 0x3a4fb4, 0x3a52f4) - filter 0x147430 (`handles_mine`, from the type's
+/// `<combat-skill>` list: Tex; BF_TEST_HOSTILE's `wise` makes a hostile one too).
 const WISE_REACH: f32 = 0.3;
 const WISE_DY: f32 = 1.5;
 /// BF_TEST_HOSTILE's defaults: from 5 m out, step in to the mine at 0.25 m/s, after waiting
@@ -72,12 +92,52 @@ const RIG_TO: f32 = 0.0;
 const RIG_SPEED: f32 = 0.25;
 const RIG_WAIT: f32 = 1.0;
 
-/// A Sentry that's down (placed): its check timer (+0x1d0) and its owner's team when it was
-/// set down (+0x1c0, written by 0x147570).
+/// A Sentry that's down (placed) and armed: its check timer (+0x1d0), its owner's team when it
+/// was set down (+0x1c0, written by 0x147570), and what its disarm needs (#145): its name and the
+/// time (+0x114).
 #[derive(Component)]
 pub(super) struct Mine {
     check: f32,
     team: u8,
+    /// its placement's name, what its listeners and the level's triggers call it (the tutorial's
+    /// h_0f4c4c41, h_064b7cd7, h_1d422d6d); 0 for one a character set down
+    name: u32,
+    /// its disarm's time (+0x114, s): LEVEL_TIME for a level's, PLACED_TIME for one a character
+    /// set down
+    time: f32,
+}
+
+/// An armed level mine's disarm time (s): the per-frame 0x147620 writes +0x114 = 5.0 at its first
+/// armed frame (0x147664-0x1476a4, with +0x79 6, +0x110 3 and +0x71 bit 6), whatever its
+/// placement's h_ed287bc6 says (todo/145-tex-disarm answers Q1): " (Moderate)", take20's prompt.
+const LEVEL_TIME: f32 = 5.0;
+/// A mine a character set down: its disarm time (s), written by the on-placed FUN_00147570
+/// (0x1475ce-0x14760e, the rest as 0x147620's): " (Easy)". Unfilmed.
+const PLACED_TIME: f32 = 2.0;
+
+/// A disarmed Sentry (#145: FUN_0014a170 cleared its armed bit, +0x1bc bit 1, and set its
+/// reticule-action to 2, a pickup): lying where the mine was, of the grenade kit `kind`, under its
+/// placement's name `name` (0 for one a character set down), till the walk-over takes it
+/// (`take_disarmed`).
+#[derive(Component)]
+pub(super) struct Disarmed {
+    kind: usize,
+    name: u32,
+}
+
+/// The kind of request the disarm's use sound is (`WorldSound::kind`): none, as FUN_00157fe0 plays
+/// it through FUN_0017c020 at once, with no request (play_vehicle_sound.rs's KIND_NONE).
+const KIND_NONE: u8 = 0;
+
+/// The special-use object an armed mine is (#145: `special_use::Object::mine`) for the use tracker
+/// (play_usables.rs `target`): mine `m`, grenade `g` of the kits `kits`, entity `e` with its
+/// transform `tr`. Its point is its node (the grenade's translation; FUN_0015a500 and FUN_0015a480
+/// on a model without h_ee389721 or h_10f81d34), the squad's own when a squad member set it down
+/// (its owner, +0x1e4, in his squad: Tex's +0x94 refuses it), its label its type's display name
+/// ("Sentry"). None for one going off this frame (its fuse out or set off).
+pub(super) fn object(e: Entity, g: &Grenade, m: &Mine, tr: &Transform, kits: &GrenadeKits) -> Option<super::special_use::Object> {
+    let kit = kits.0.get(g.kind).filter(|_| g.landed && g.fuse > 0.0 && !g.set_off)?;
+    Some(super::special_use::Object::mine(e, m.name, tr.translation, m.time, g.thrower < SQUAD, &kit.def.display))
 }
 
 /// The Sentries that are down, for the shots (1 hitpoint): each one's entity and bounding
@@ -141,9 +201,10 @@ pub(super) struct TestRig {
 const MODEL_REACH: f32 = 1.0;
 
 /// The level's own mines (see the module notes) once they're made (`place_mines`): each one's
-/// entity and its placement's name, for its DESTROYED when it goes off (`mines_gone`).
+/// entity and its placement's name, for its DESTROYED when it goes off (`mines_gone`); a disarmed
+/// one is taken off (`disarm`, #145).
 #[derive(Resource, Default)]
-struct PlacedMines {
+pub(super) struct PlacedMines {
     made: bool,
     /// made this frame: their entities may not be in the world's queries yet
     fresh: bool,
@@ -202,7 +263,7 @@ fn place_mines(mut commands: Commands, map: Res<MapLevel>, kits: Option<Res<Gren
         commands.entity(e).insert(Grenade::placed(kind, kit.def.fuse.max(0.0), player.sim_time));
         let at = o.transform.w_axis.truncate();
         if kit.def.function_type == PROXIMITY_EXPLOSIVE {
-            commands.entity(e).insert(Mine { check: 0.0, team });
+            commands.entity(e).insert(Mine { check: 0.0, team, name: o.name, time: LEVEL_TIME });
         }
         mines.list.push((e, o.name));
         // the level's model of it: by its name, else (unnamed) the nearest of its type
@@ -296,20 +357,19 @@ fn body_point(u: &Player) -> Vec3 {
     u.position + Vec3::Y * (u.height + GROUND + BODY_CENTRE)
 }
 
-/// The hazard kind of mines (the object's +0x110 a Sentry sets at 0x147690; the type's byte
-/// +0x294 + 3 the filter 0x147430 reads).
-const HAZARD_MINES: i64 = 3;
 /// The skill whose +0x94 lets its own squad's mines count as usual: CSKILL 3, Tex's Berserker
 /// (0x13d8f0; every other skill's is the default 0x280040).
 const SKILL_BERSERKER: i64 = 3;
 
 /// The filter 0x147430's question for character `u` and a mine set down by squad slot `thrower`
 /// (OTHER: by nobody, a level's own): it counts only standing on the mine (WISE_REACH) when its
-/// type handles mines (`SkillData::hazards` holds HAZARD_MINES: Tex) and its skill doesn't let the
-/// mine pass as its own squad's (Tex's Berserker, 0x13d8f0: a mine whose owner is in his squad).
+/// type can disarm (the type's byte +0x294 + 3, SA_DISARM, which the filter reads directly: its
+/// `<combat-skill>` list of special actions, `SkillData::hazards`, holds 3: Tex) and its skill
+/// doesn't let the mine pass as its own squad's (Tex's Berserker, 0x13d8f0: a mine whose owner is
+/// in his squad).
 fn handles_mine(u: &Player, game: &Game, thrower: usize) -> bool {
     let Some(skill) = game.character_type(u.kind).and_then(|t| t.skill.as_ref()) else { return false };
-    if !skill.hazards.contains(&HAZARD_MINES) {
+    if !skill.hazards.contains(&super::special_use::SA_DISARM) {
         return false;
     }
     let own_squads = thrower < SQUAD && u.in_squad();
@@ -329,14 +389,27 @@ fn friend(u: &Player, thrower: usize, team: u8) -> bool {
     (u.team == team && team != SELF_HOSTILE_TEAM) || (u.character == thrower && u.in_squad())
 }
 
+/// Whether `u`'s special use has the mine `e` (char+0x640, #145: Tex disarming it, from his use's
+/// start to its countdown's end or its cancel).
+fn disarming(u: &Player, e: Entity) -> bool {
+    u.special.as_ref().is_some_and(|s| s.linked() && s.object.item.is_some_and(|i| i.0 == e))
+}
+
 /// The game's check (0x146e00) for a mine at `at` with trigger `radius`, set down by character
 /// `thrower` on team `team`: true if any character not its friend is within the radius and no
-/// friend is - the first friend found within it ends the check. `wise` characters count only
-/// standing on it (WISE_REACH).
-fn check(at: Vec3, radius: f32, thrower: usize, team: u8, units: &[&Player], wise: impl Fn(&Player) -> bool) -> bool {
+/// friend is - the first friend found within it ends the check. A character whose special use has
+/// the mine (`using`: Tex disarming it) is a friend first (the slot 4 test 0x1474f0, #145); the
+/// other `wise` characters count only standing on it (WISE_REACH).
+fn check(at: Vec3, radius: f32, thrower: usize, team: u8, units: &[&Player], wise: impl Fn(&Player) -> bool, using: impl Fn(&Player) -> bool) -> bool {
     let mut found = false;
     for u in units.iter().filter(|u| !u.dead) {
         let p = body_point(u);
+        if using(u) {
+            if p.distance_squared(at) < radius * radius {
+                return false;
+            }
+            continue;
+        }
         if wise(u) {
             let d = p - at;
             if d.y.abs() >= WISE_DY || Vec2::new(d.x, d.z).length() >= WISE_REACH {
@@ -397,10 +470,11 @@ pub(super) fn trip(mut commands: Commands, time: Res<Time>, player: Res<Player>,
             }
             continue;
         }
-        // placed: the owner's team kept with it (0x147570 writes it at +0x1c0)
+        // placed: the owner's team kept with it (0x147570 writes it at +0x1c0), and its disarm's
+        // time (+0x114, 2.0 from the same handler; #145)
         let Some(mut m) = mine else {
             let team = units.iter().find(|u| u.character == g.thrower).map_or(0, |u| u.team);
-            commands.entity(e).insert(Mine { check: 0.0, team });
+            commands.entity(e).insert(Mine { check: 0.0, team, name: 0, time: PLACED_TIME });
             continue;
         };
         m.check += dt;
@@ -413,7 +487,7 @@ pub(super) fn trip(mut commands: Commands, time: Res<Time>, player: Res<Player>,
         let at = tr.translation;
         let thrower = g.thrower;
         let go = check(at, radius, thrower, m.team, &units,
-                       |u| (hostile_wise == Some(u.character) && u.team != 0) || handles_mine(u, &game.0, thrower));
+                       |u| (hostile_wise == Some(u.character) && u.team != 0) || handles_mine(u, &game.0, thrower), |u| disarming(u, e));
         if log {
             // the nearest target and friend (3D to the body point, and across)
             let nearest = |friends: bool| units.iter().filter(|u| !u.dead && friend(u, g.thrower, m.team) == friends)
@@ -443,6 +517,105 @@ pub(super) fn publish_targets(kits: Option<Res<GrenadeKits>>, mut targets: ResMu
         .filter_map(|(e, g, tr)| kits.0.get(g.kind).filter(|k| k.def.function_type == PROXIMITY_EXPLOSIVE)
             .map(|k| (e, tr.transform_point(k.bounds.0), k.bounds.1)))
         .collect();
+}
+
+/// The mines whose disarm ended this frame (#145: `Player::disarmed`, which play_special_use.rs
+/// `step` fills at the countdown's end; the item's +0x138, 0x14a3e0): FUN_0014a170 makes each a
+/// pickup (its armed bit cleared and reticule-action 2: its `Grenade` and `Mine` taken off,
+/// `Disarmed` put on, and out of the level's list, so no DESTROYED goes for it), and FUN_00158140
+/// has FUN_00157fe0 play its type's use sound at its node (`WeaponDef::use_sound`, through
+/// FUN_0017c020: h_e2bdaee8 on the tutorial's and e10's, none on e16's, e34's and e40's) before the
+/// USE_OBJECT the use sends itself (play_special_use.rs `send`). A use whose mine went meanwhile
+/// (set off or shot) is ended (`special_use::lost`). In `special_use::SpecialUpdate`, after the
+/// characters' step; BF_SENTRY_LOG logs each disarm.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn disarm(mut commands: Commands, mut player: ResMut<Player>, mut squad: ResMut<Squad>, kits: Option<Res<GrenadeKits>>,
+                     mut placed: ResMut<PlacedMines>, mines: Query<(&Grenade, &Mine, &Transform)>) {
+    let log = std::env::var("BF_SENTRY_LOG").is_ok();
+    let now = player.sim_time;
+    let mut done = vec![];
+    for u in std::iter::once(&mut *player).chain(squad.0.iter_mut()) {
+        // (the target gone: 0x11aa06 ends the countdown when +0x640 is gone, `special_use::lost`)
+        if u.special.as_ref().is_some_and(|s| s.linked() && s.object.item.is_some_and(|i| !mines.contains(i.0))) {
+            super::special_use::lost(u);
+        }
+        if !u.disarmed.is_empty() {
+            let who = unit_name(u);
+            done.extend(std::mem::take(&mut u.disarmed).into_iter().map(|e| (e, who.clone())));
+        }
+    }
+    let mut sounds = vec![];
+    for (e, who) in done {
+        let Ok((g, m, tr)) = mines.get(e) else { continue };
+        commands.entity(e).remove::<(Grenade, Mine)>().insert(Disarmed { kind: g.kind, name: m.name });
+        placed.list.retain(|&(x, _)| x != e);
+        let sound = kits.as_ref().and_then(|k| k.0.get(g.kind)).map_or(0, |k| k.def.use_sound);
+        if sound != 0 {
+            sounds.push(WorldSound { id: sound, at: Some(tr.translation), volume: None, pitch: 0.0, kind: KIND_NONE, gait: 0.0 });
+        }
+        if log {
+            println!("t {now:.2}: {who} disarms the mine {e} h_{:08x} at {:.2}: a pickup now, its use sound {}", m.name, tr.translation,
+                     if sound != 0 { format!("h_{sound:08x}") } else { "none".to_string() });
+        }
+    }
+    player.world_sounds.extend(sounds);
+}
+
+/// The walk-over of the disarmed mines (#145: FUN_0011c540's scan and FUN_0011c170's item path, as
+/// play_item_pickups.rs `take_items` has them; todo/145-tex-disarm answers Q7): the controlled
+/// character first, then each living squad member in reach (`powerups::in_reach`; Tex, who stops
+/// within 1.0 m of it, always is) puts its pickup-amount (1) into the squad's stack of its kind
+/// (FUN_0014ce90, held to the type's stack-limit, 10; the squad's one pool lives on the player),
+/// its pickup sound plays at him (FUN_0014a490 -> FUN_00146190: h_e4097f62), PICKUP_OBJECT goes from
+/// it (0x11c4ea: on the tutorial router446 has it show "Use Sentry Bombs to mine an area."), the
+/// line "Sentry" (its type's display name, FUN_0011c6a0) and it's gone (FUN_000db3e0). With the
+/// stack full nothing goes in: the controlled character is told "Sentry (full)" in red and it
+/// stays. Run before `disarm` in `SpecialUpdate`, so a mine is taken the frame after its disarm
+/// (take20: the end clip at 89.99 s, the pickup sound at 90.05, "Sentry" at 90.12).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn take_disarmed(mut commands: Commands, mut player: ResMut<Player>, mut squad: ResMut<Squad>, kits: Option<Res<GrenadeKits>>,
+                            mut feed: ResMut<pickups::PickupFeed>, mut events: ResMut<triggers::TriggerEvents>, lying: Query<(Entity, &Disarmed, &Transform)>) {
+    let Some(kits) = kits else { return };
+    let log = std::env::var("BF_SENTRY_LOG").is_ok();
+    for (e, d, tr) in &lying {
+        let Some(kit) = kits.0.get(d.kind) else { continue };
+        let at = tr.translation;
+        for k in 0..=squad.0.len() {
+            let u = if k == 0 { &*player } else { &squad.0[k - 1] };
+            if u.dead || u.absent || !u.in_squad() || u.loaded.is_none() || !powerups::in_reach(u.position, at) {
+                continue;
+            }
+            // (the pool is stocked once its counts are one a kit: play_inventory.rs `stock`)
+            if player.grenades.len() != kits.0.len() {
+                break;
+            }
+            // (FUN_0014bfe0's clamp, play_item_pickups.rs `fit`)
+            let added = kit.def.pickup_amount.max(1).min(kit.def.stack_limit - player.grenades[d.kind]).max(0);
+            player.grenades[d.kind] += added;
+            let have = player.grenades[d.kind];
+            let u = if k == 0 { &mut *player } else { &mut squad.0[k - 1] };
+            if added == 0 {
+                // (FUN_0011c6a0 with AL clear: the player's own character alone, each frame)
+                if k == 0 {
+                    feed.add(kit.def.display.clone(), 0);
+                }
+                continue;
+            }
+            if kit.def.pickup_sound != 0 {
+                u.sound_queue.push((kit.def.pickup_sound, 1.0));
+            }
+            if d.name != 0 {
+                events.0.push(triggers::ObjectEvent { from: d.name, signal: bf_viewer::bf::triggers::sig::PICKUP_OBJECT, subject: u.trigger_name, data: -1 });
+            }
+            feed.add(kit.def.display.clone(), added);
+            commands.entity(e).despawn();
+            if log {
+                println!("t {:.2}: {} takes the disarmed mine {e} h_{:08x} at {at:.2}: {added}x {}, the stack now {have}", u.sim_time, unit_name(u), d.name,
+                         kit.def.display);
+            }
+            break;
+        }
+    }
 }
 
 /// The test hooks (see `reset`): the hostile and the friend held where they're put round the
