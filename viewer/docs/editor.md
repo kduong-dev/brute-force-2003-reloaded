@@ -1316,29 +1316,37 @@ the game's.
     3.75 m from the aim, where the ring's spoke stops at 1.38 m). The ring would need more than one line to show that; not done.
   * **Never more than before**: the measure is never less than the plan distance, so a brush takes nothing
     outside its old plan circle, only less of a steep face.
-  * **The facet under the aim** (#716's second and third reviews, `facet_under`): on a wall a cell is a
-    facet metres tall, and a brush smaller than it reaches no vertex by the sphere (Raise or paint of 1.25 m
-    half way up the 10 m cliff, or a 4 m Raise on its 2 m grid, did nothing and made no step). So where a
-    sculpting brush's or the paint's measure reaches no vertex on the ground, it measures the four corners
-    of the cell under its middle in plan instead, as Cut always takes that cell, and moves or paints that
-    facet; the facet's outline is drawn in the rings' stead (lifted off it along its normal), so what's
-    shown is what changes. Only then: the third build measured those corners in plan always, and a brush
-    that reaches vertices by its sphere gave them the plan weight where their neighbours had the sphere's,
-    a one-cell tooth (a 6 m Raise, falloff 50%, held 1 s at 2 m/s on a wall 10 m over one cell: its corners
-    +2.00 m, the vertices a cell beside them +0.97 at the top and +0.10 at the foot;
-    `a_big_brush_on_a_wall_has_no_tooth`). The paint goes by the same rule: its corners at the plan weight
-    were as far outside its ring. **Held**, a stroke keeps the facet it moved while its middle stays over
-    that cell at the same radius (`Stroke::facet`; the radius changed or the middle on another cell, it's
-    measured again): the fourth build let it go as soon as a raised corner came into the sphere, and
-    from there that corner alone moved, at its weight by the sphere's rim, so a small brush stalled (a
-    1.25 m Raise held 0.5 s at 1 m/s on the cliff: +0.13 m where the third build's reached +0.53; the 4 m
-    brush held 3 s on a 10 m wall over a 4 m grid: +1.24 where it reached +5.22, #716's fourth review).
-    The vertices it looks for are those the brush changes: the sculpting brushes never move the grid's
-    edge, so a vertex there doesn't count (a 1.25 m Raise by a face that reaches the ground's edge moved
-    nothing). **The limit** is all or nothing: a brush just big enough to reach a facet's corners by its
-    sphere measures them by it, at the weight they have by its rim, and moves them a fraction of a smaller
-    brush's (a 1.5 m Raise with falloff 50% on the cliff about 17%, where a 1.25 m one moves them at the
-    full strength).
+  * **The facets' reach** (#716's reviews, `vertex_reach`): on a wall a cell is a facet metres tall, and
+    measured to the vertices alone a brush smaller than the facet reached none (Raise or paint of 1.25 m
+    half way up the 10 m cliff, or a 4 m Raise on its 2 m grid, did nothing and made no step). So the
+    sculpting brushes and the paint measure a vertex as near as the nearest point of its own cells on the
+    ground (their triangles), where that's nearer than the vertex, and never nearer than in plan: a vertex
+    moves where the brush meets a facet it's a corner of, at the weight of how far in it meets it. On a
+    wall that's the facet under the middle (its corners at their plan distance) and the facets beside it
+    along the face as far as the brush reaches, none above or below it that the sphere doesn't reach.
+    Where the sphere's measure is the plan distance (flat ground, slopes to 45 degrees) it's that, to the
+    bit, and the cells aren't looked at. **Why one measure**: the builds before it switched between the
+    facet and the sphere, and each switch had an edge. The second build had no facet (the small brush
+    dead); the third measured the facet's corners in plan always, and where the sphere reached the
+    vertices beside them they stood a one-cell tooth out of the face (a 6 m Raise, falloff 50%, held 1 s at
+    2 m/s on a wall 10 m over one cell: its corners +2.00 m, a cell beside them +0.97 at the top and +0.10
+    at the foot); the fourth took the facet only where the sphere reached no vertex, so a small brush held
+    stalled once a raised corner came into the sphere (+0.13 m where the third reached +0.53; the 4 m
+    brush held 3 s on a 10 m wall over a 4 m grid +1.24 where it reached +5.22), an aim that put a corner
+    just inside the sphere's rim moved it at a few percent from the first frame (the tester's sweep down
+    the cliff's facet: 6 of 17 Raise aims and 7 of 17 Lower ones moved 0.00 to 0.40 m against 0.53), a
+    brush under half the facet's height grew a tooth (a 4 m Raise on the sheer wall: +1.07 at the facet's
+    top and foot, nothing beside), and a vertex on the grid's edge, which the sculpting brushes never
+    move, turned the facet off (a 1.25 m Raise by a face along the edge moved nothing). Here the facet's
+    reach and the sphere's are the one measure, so none of those has an edge to fall off.
+    **The rings** go by the same measure, a point on the ring as near as the cell it's on, so they go
+    round the facets whose corners move (a 1.25 m brush half way up the cliff: round its facet row, 2.5 m
+    tall, as wide as the brush), not the sphere's circle inside them. **Its cost**: on a steep face the
+    brush moves vertices up to a facet past the sphere's circle (at the weight its rim has there: little
+    with a soft falloff, all of it with a hard one), and the paint, blended between vertices across a
+    cell, fades over the facets round what the ring outlines, a facet past it. A big brush on a sheer
+    wall moves the face's top and foot along the face by their plan distance, as main did along it, and
+    the top behind them by the sphere.
   * **Cut still takes whole cells**, top to bottom (a volume ground is #714): on a wall a cell is a facet as
     tall as the wall rises over its width (a 10 m wall over two half-metre cells: 5 m facets), so the hole is
     the facets whose middles are in the sphere, and goes past the ring where they do.
@@ -4540,6 +4548,47 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
       0.5, 0.25 and 2 m, Tex into a hole, the cliff in play, sdm_e34: 0 frames differ; the gentle hill, #692's
       hole map and the saved map as above); #693's 1024 m ground at 4 m (a 24 m Raise at 4 m/s, Cut, paint and
       Fill at the pointer, 70 frames): 0 frames differ, the edits' lines the same.
+  * **The fifth build** (the fourth review round and the tester's on the fourth build; `vertex_reach`, "The
+    facets' reach" above, in the fourth's facet's stead; against main's 2909fad and the third build, the
+    tester's recipes on the 10 m cliff with a Raise or Lower of 1.25 m, falloff 50%, 1 m/s, from the side,
+    `BF_TEST_FREECAM=0.2,13,4,-8.13,90,-3`):
+    * held 0.5 s at fixed aims down the cliff's facet from x 6.05 to 7.95 (`hold,<x>,-8.13,0.5`), and at 17
+      aims of the pointer down it (`BF_TEST_POINTER` 0.300 to 0.700 of the screen's height, each held 0.5 s
+      and undone): every aim, Raise and Lower, moves the facet's corners 0.53 m, as main's and the third
+      build's (the fourth build: 6 of the 17 Raise aims and 7 of the Lower 0.00 to 0.40); 8 to 20 vertices a
+      frame where main's moved 16 to 18 and the third build's 4.
+    * a Raise held 4 s with the pointer at (6.85, -8.13): the facet's corners +0.20 and +0.60 m at 0.1 and
+      0.5 s as main's and the third build's (the fourth's stalled at +0.13), +1.07 and +2.1 at 1 and 2 s, and at
+      4 s, the pointer gone up the raised face to x 7.48, +2.9 and +2.2 at the top and +4.07 at the foot
+      (main's +3.1 and +3.4, +4.07; the third's +1.2, +4.07); 14 or 15 vertices a frame (main's 20 to 25, the
+      third's 4).
+    * the reviewer's sheer wall, a 4 m and a 6 m Raise, falloff 50%, held 1 s at 2 m/s at its middle: main's
+      every vertex +2.00 from z -9.5 to -7.0; the third build's +2.00 at the face's top and foot only at
+      z -8.5 and -8.0, the tooth (+0.09 to 0.11 beside it at 4 m); this one's +2.00 at the top and foot along
+      all of it, smooth along the face, the top behind it +0.06 to 0.10 (4 m) and +0.8 to 0.99 (6 m) by the
+      sphere, the floor before it untouched.
+    * the small brushes, vertices changed (main's, the third build's): Raise of 1.25 m half way up the cliff
+      14 (20, 4), its corners +0.53; paint of 1.25 m there 10 to 13 (20, 4); on the 2 m grid a 4 m Raise 9
+      (13, 4) and a 6 m one 28 (28, 10); paint and Raise of 1.25 m on the sheer wall 10 (18, 4), the Raise's
+      corners +1.00 as main's and the third's.
+    * the rings: a 1.25 m brush half way up the cliff goes round its facet row, 2.5 m tall, where the paint
+      goes; its paint fades a little past it over the next facets.
+    * the larger brushes take more of a face than the builds before, the facets the sphere meets above and
+      below the middle's: a 3 m Raise, falloff 50%, at the cliff's pointer moves 45 vertices, 30 of them by
+      more than half the most (main's 116 and 64, the earlier builds' 18), its ring from the face's foot to
+      its top 6 m wide; Smooth there 49 (115, 18), paint 45 (115, 18); on the 70-degree slope Raise, Lower,
+      Smooth and paint 75 to 77, Flatten 85, Set 93 (main's 113 to 130, the earlier builds' 46 to 59).
+    * Cut and Fill as the fourth build (they don't measure the cells): the Cut recipes above the same counts
+      (foot 100, top 88, face 18, the drag 104 then 3 to 8 a frame, the 70-degree slope 42; on the cliff from
+      the side, obliquely and higher 16 to 62 against main's 111 to 116), their frames the fourth's but for the
+      ring before the Cut is picked; the tester's Fill recipes and the steep rim's the same counts as main's
+      (19, 28, 89, 112, 37 and 63, 36, 36, 35 and 62; 36 and 26). The regressions as the fourth build's
+      against main's: flat ground's brushes, Cut, Fill, undo and redo at 0.5, 0.25 and 2 m, Tex into a hole,
+      the cliff in play, sdm_e34: 0 frames differ; the gentle hill 35 of 120 a mean of 0.0073 at most, #692's
+      hole map 47 of 80 at 0.0034, the saved map 32 of 50 at 0.102.
+    * the cost on a steep face (a 24 m brush's rings at the pointer on the cliff's face, `BF_FRAME_TIME_LOG=1`,
+      no capture, 25 s, two runs each): the main thread 4.4 and 4.1 ms a frame (median) against main's 3.5 and
+      4.8, the whole frame 5.1 and 4.9 against 4.7 and 6.2, within the busy machine's spread.
   * **The rings' cost** (a 64 m ground at 0.25 m, the 24 m brush's rings at the pointer, `BF_FRAME_TIME_LOG=1`
     with no capture, 25 s, a timer round the two `ring` calls for this measurement only): the rings 0.74 ms a
     frame (median; 95% 1.24), about 19,000 heights; the whole frame 5.7 ms median against main's 5.2 to 5.8 in
@@ -4548,9 +4597,10 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     #693's; play_editor_ground.rs `the_brush_measures_a_wall_in_3d`, `a_cut_on_a_wall_takes_what_is_round_it`,
     `the_ring_is_where_the_sphere_meets_the_ground`, `a_hole_measures_as_the_ground_was`,
     `a_cut_held_beside_a_wall_keeps_to_its_sphere`, `fill_from_a_steep_rim_takes_its_plan_circle`,
-    `a_small_brush_on_a_wall_moves_its_facet`, `a_big_brush_on_a_wall_has_no_tooth` (it fails with the third
-    build's rule: +2.00 at a corner, +0.10 beside it), `a_fill_held_over_a_wall_keeps_its_footprint`,
-    `a_small_brush_held_on_a_wall_keeps_its_facet`, `the_facet_looks_at_the_vertices_the_brush_changes`; #692's
+    `a_small_brush_on_a_wall_moves_its_facet`, `a_small_brush_held_anywhere_on_a_wall_keeps_going` (20 aims
+    across the test cliff's face, 8 frames each), `a_small_brush_by_the_edge_moves_its_facet`,
+    `a_brush_on_a_sheer_wall_has_no_tooth` (4 and 6 m; the 6 m one fails with the third build's rule: +2.00
+    at a corner, +0.10 beside it), `a_fill_held_over_a_wall_keeps_its_footprint`; #692's
     `fill_puts_the_slope_back` and `the_brushes_leave_a_hole_alone` as they were, aimed at the leftovers they
     put in the hole as the pointer and the hooks aim). `cargo build --bins`: no errors or warnings.
 * **Effects that stay** (#691, "Effects that stay" above; `BF_MUTE=1 BF_BACKGROUND=1 BF_TOOLS_LOG=1 BF_MAPS_DIR=<a
