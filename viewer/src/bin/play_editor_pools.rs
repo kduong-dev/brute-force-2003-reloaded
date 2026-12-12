@@ -87,10 +87,12 @@ use super::thumbs::{picture_image, shrink, Thumb, SMALL_PX, THUMB_PX};
 /// A pool's least side (m): a drag shorter than this either way is a click, which picks the pool under
 /// the pointer; and the least the Width and Length buttons leave. The demo's.
 pub(super) const MIN_SIDE: f32 = 0.5;
-/// The Width and Length buttons' step (m: the pool grows or shrinks by it, half on each side) and the
-/// most a side: the biggest ground's (play_editor_ground.rs SIZES). The demo's.
+/// The Width and Length buttons' step (m: the pool grows or shrinks by it, half on each side). The demo's.
 pub(super) const SIDE_STEP: f32 = 1.0;
-pub(super) const MAX_SIDE: f32 = 192.0;
+/// The most a pool's side may be (m: the Width and Length buttons stop there, and `check` leaves a map
+/// file's pool past it out): the biggest ground's (play_editor_ground.rs SIZES' last: 1024 m since #693,
+/// 192 m before). The demo's.
+pub(super) const MAX_SIDE: f32 = super::editor_ground::SIZES[super::editor_ground::SIZES.len() - 1];
 /// The Surface buttons' step (m). The demo's.
 pub(super) const SURFACE_STEP: f32 = 0.25;
 /// A dug pool's depth (m, from its surface to its bed) at the start, the Depth buttons' step, and the

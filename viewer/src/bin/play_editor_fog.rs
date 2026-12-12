@@ -41,9 +41,15 @@
 //!  - **Saved** with the map (play_editor_maps.rs, the file's `fog`: `to_json`, `from_json`): the fog set
 //!    on the map, none where nothing is (the map's own); an older file has none and loads with the map's
 //!    own (the test floor's 25-90 m). A file's fog the editor couldn't have made (`check`) is left out.
-//!  - **#693's hook** (bigger created maps, whose fog is to end farther with the ground's size): that
-//!    automatic fog is the map's own (`MapFog::set_own`), and a fog set on the map takes its place, so the
-//!    product owner's setting wins over the automatic distance (`MapFog::now`).
+//!  - **A big ground's fog** (#693, the product owner's decision of 2026-12-11: on a created map the
+//!    fog's end grows with the ground's size so the whole map can be seen; today's sizes keep today's
+//!    fog): on the flat test map the map's own fog follows the editor's ground (`ground_fog`): TEST_FOG
+//!    with none or one up to 192 m, and for a bigger one TEST_FOG's colour to the first of DISTANCES past
+//!    the ground's diagonal, so from anywhere on it all of it is nearer than the fog's end, from TEST_FOG's
+//!    share of that (25 of 90, down to a step: 512 m, 200 to 800 m; 1024 m, 400 to 1500 m). It is the map's own
+//!    (`MapFog::set_own`): a fog set on the map takes its place (`MapFog::now`), so the player's setting
+//!    wins over it, and it isn't saved. The camera reaches out to its end even with a fog set off
+//!    (`apply_fog`), so a big ground's far side is drawn.
 //!  - **Its own schedule** (`FogUpdate`, before the map files' `MapsUpdate`): a system added to `Update`
 //!    moves the order of unrelated ones there (play_editor_select.rs `SelectUpdate`), and a new map's
 //!    reset here comes before a map file's load sets its fog.
@@ -79,8 +85,13 @@ use super::thumbs::{picture_image, Icon, Thumb, SMALL_PX, THUMB_PX};
 
 /// The flat test floor's own fog (play.rs `test_floor`; the map's fog while nothing is set on it):
 /// grey-blue, sRGB 0.47 0.55 0.66, from 25 to 90 m. The demo's own since its first version (the game has
-/// no test map); an older map file, with no fog of its own, loads with it.
+/// no test map); an older map file, with no fog of its own, loads with it. A ground of the map editor's
+/// bigger than TEST_FOG_UP_TO gives the test map a farther one (#693, `ground_fog`).
 pub(super) const TEST_FOG: Fog = Fog { on: true, colour: [0.47, 0.55, 0.66], start: 25.0, end: 90.0 };
+/// The biggest ground (m a side, play_editor_ground.rs SIZES) whose flat test map keeps TEST_FOG (#693,
+/// `ground_fog`): the sizes before #693, up to 192 m, keep the fog they had (the product owner's
+/// decision of 2026-12-11: "today's sizes keep today's fog").
+const TEST_FOG_UP_TO: f32 = 192.0;
 
 /// The distances the fog view's Start and End buttons step through (m), from the camera to 2 km,
 /// closer together near: the levels' own starts are 1 to 100 m and their ends 70 to 700 m
@@ -184,6 +195,25 @@ pub(super) struct Fog {
 /// A level's fog as its level file sets it (`Level::fog`, `Level::fog_of`): its colour (0-1), start and
 /// end (m).
 type LevelFog = ([f32; 3], f32, f32);
+
+/// The flat test map's own fog with the map editor's ground `size` m a side on it (None: no ground; #693,
+/// the product owner's decision of 2026-12-11: "on a created map, the fog's end grows with the ground's
+/// size so the whole map can be seen; today's sizes keep today's fog"): TEST_FOG with none, or one up to
+/// TEST_FOG_UP_TO; past it, TEST_FOG's colour, ending at the first of DISTANCES at or past the ground's
+/// diagonal (size x sqrt 2, the farthest one point of the ground is from another: from anywhere on it,
+/// the whole ground is nearer than the fog's end, so none of it is fog alone) and starting at the last
+/// of DISTANCES at or under TEST_FOG's share of its end (25 of 90: as near the eye as clear, as the test
+/// map's own), so the view's buttons step on from it. 256 m: 100 to 400 m; 384 m: 150 to 600; 512 m: 200
+/// to 800; 768 m: 300 to 1200; 1024 m: 400 to 1500, within MAX_DISTANCE (a fog set from it is one a map
+/// file can keep, `check`). The rule and the steps are the demo's.
+pub(super) fn ground_fog(size: Option<f32>) -> Fog {
+    let Some(size) = size.filter(|&s| s > TEST_FOG_UP_TO) else { return TEST_FOG };
+    let diagonal = size * std::f32::consts::SQRT_2;
+    let end = DISTANCES.iter().copied().find(|&d| d >= diagonal).unwrap_or(MAX_DISTANCE);
+    let near = end * TEST_FOG.start / TEST_FOG.end;
+    let start = DISTANCES.iter().copied().rev().find(|&d| d <= near).unwrap_or(0.0);
+    Fog { start, end, ..TEST_FOG }
+}
 
 impl Fog {
     /// A level's fog, on.
@@ -641,7 +671,8 @@ fn swatch(c: [f32; 3], size: u32) -> Vec<u8> {
 
 /// What the fog's system reads: the keys, the hooks, the clock (the controlled character's, the
 /// stand-in's in edit mode), the map's level and name, the session's count of maps, the game's data (the
-/// levels' list and their files) and the sky chosen (play_testworld.rs `World::picked`).
+/// levels' list and their files), the sky chosen (play_testworld.rs `World::picked`) and the map
+/// editor's ground (#693: its size, `ground_fog`).
 #[derive(SystemParam)]
 struct Input<'w> {
     keys: Res<'w, ButtonInput<KeyCode>>,
@@ -652,6 +683,7 @@ struct Input<'w> {
     session: Res<'w, Session>,
     game: Res<'w, GameData>,
     world: Res<'w, super::testworld::World>,
+    ground: Res<'w, super::editor_ground::Ground>,
 }
 
 /// What it changes: the tools (the Sky tool opened on the view), the screen's lists, the status bar, the
@@ -694,6 +726,17 @@ fn fog_tool(mut fog: ResMut<MapFog>, mut tool: ResMut<FogTool>, input: Input, mu
         t.pick = 0;
         t.asked = (None, None);
         t.made_from.clear();
+    }
+    // (#693) the flat test map's own fog for the size of the ground on it (`ground_fog`: TEST_FOG up to
+    // 192 m): the map's own, so a fog set on the map keeps its place
+    if input.map.0.is_none() {
+        let own = Some(ground_fog(input.ground.shape().map(|s| s.grid.spacing * s.grid.cells as f32)));
+        if fog.own != own {
+            if log {
+                println!("t {now:.2}: fog: the map's own fog is now {} (its ground's size)", own.map_or(String::new(), |f| f.words()));
+            }
+            fog.set_own(own);
+        }
     }
     // the levels' scan, once in (a thread that ended without its list gives none, so the view's list
     // doesn't wait on it for ever: play_editor_paint.rs `poll`)
@@ -961,10 +1004,13 @@ fn publish(fog: &MapFog, t: &mut FogTool, input: &Input, making: &mut Making) {
 /// map's already (a map with nothing set keeps the fog `setup` gave its camera), never taken off (a fog
 /// that's off is one that never reaches: OFF_START), and put on only on a camera without one (a map
 /// whose own fog is none, then one set on it: none of the game's levels is without one); the camera's
-/// reach out to the fog's end where that's farther (never in; not for a fog that's off). BF_TOOLS_LOG
-/// prints each change.
+/// reach out to the fog's end where that's farther (never in; not for a fog that's off), and to the map's
+/// own fog's end (#693: a big ground's, `ground_fog`, past its far corners, so they're drawn with a fog
+/// set off or nearer too; a level's camera sees 5000 m, past every level's own). BF_TOOLS_LOG prints each
+/// change.
 fn apply_fog(fog: &MapFog, making: &mut Making, log: bool, now: f32) {
     let want = fog.now();
+    let reach = [want, fog.own].into_iter().flatten().filter(|f| f.on).map(|f| f.end).fold(0.0, f32::max);
     for (e, have, mut projection, _) in &mut making.cameras {
         let changed = match (want, have) {
             (Some(f), None) => {
@@ -978,10 +1024,10 @@ fn apply_fog(fog: &MapFog, making: &mut Making, log: bool, now: f32) {
             _ => false,
         };
         // (read first: the projection is written, and marked changed, only when it must reach farther)
-        if let (Some(f), Projection::Perspective(p)) = (want.filter(|f| f.on), &*projection) {
-            if p.far < f.end {
+        if let Projection::Perspective(p) = &*projection {
+            if p.far < reach {
                 if let Projection::Perspective(p) = projection.as_mut() {
-                    p.far = f.end;
+                    p.far = reach;
                 }
             }
         }
@@ -1266,6 +1312,24 @@ mod tests {
         assert!(DISTANCES.windows(2).all(|w| w[0] < w[1]));
         assert!(DISTANCES.contains(&1000.0) && MAX_DISTANCE >= 1000.0);
         assert!(check(&Fog { start: 100.0, end: 700.0, ..TEST_FOG }).is_ok());
+    }
+
+    /// #693: the test map's own fog with the editor's ground on it: TEST_FOG with none and up to 192 m (to
+    /// the bit: today's frames), and past that the test map's colour ending at a step of DISTANCES past the
+    /// ground's diagonal and starting at one about TEST_FOG's share of it, a fog a map file can keep.
+    #[test]
+    fn a_big_grounds_fog_ends_past_its_far_corners() {
+        assert_eq!(ground_fog(None), TEST_FOG);
+        for size in [16.0, 64.0, 128.0, 192.0] {
+            assert_eq!(ground_fog(Some(size)), TEST_FOG, "{size} m");
+        }
+        let got: Vec<(f32, f32)> = [256.0, 384.0, 512.0, 768.0, 1024.0].iter().map(|&s| ground_fog(Some(s))).map(|f| (f.start, f.end)).collect();
+        assert_eq!(got, [(100.0, 400.0), (150.0, 600.0), (200.0, 800.0), (300.0, 1200.0), (400.0, 1500.0)]);
+        for size in [256.0, 384.0, 512.0, 768.0, 1024.0] {
+            let f = ground_fog(Some(size));
+            assert!(f.end >= size * std::f32::consts::SQRT_2 && f.on && f.colour == TEST_FOG.colour, "{size} m");
+            assert!(DISTANCES.contains(&f.start) && DISTANCES.contains(&f.end) && check(&f).is_ok(), "{size} m");
+        }
     }
 
     /// The band over the horizon is drawn for a fog set on the map that's on and isn't the map's own,
