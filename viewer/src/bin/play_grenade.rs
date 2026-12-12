@@ -861,8 +861,8 @@ fn fly_grenades(
         let floor = floor_y(pos.x, pos.z, tr.translation.y, world::Body::Thing) + radius;
         let mut hit = false;
         // (a step into the terrain's side, which the floor under its height doesn't find: #194's
-        // sculpted ground, `into_terrain`)
-        let side = into_terrain(tr.translation, pos, radius);
+        // sculpted ground, `into_terrain`; a cave's wall or ceiling, #714's volume ground, `into_rock`)
+        let side = into_terrain(tr.translation, pos, radius).or_else(|| into_rock(tr.translation, pos, radius));
         if let Some((at, _)) = side {
             pos = at;
         }
@@ -1129,6 +1129,28 @@ fn into_terrain(from: Vec3, to: Vec3, radius: f32) -> Option<(Vec3, Vec3)> {
     // (a step from over the terrain to under it crosses it: with no face met on the way, to
     // rounding, it flies on as before)
     let (t, n) = a.ray_normal(from, dir, len + radius)?;
+    Some((from + dir * t + n * radius, n))
+}
+
+/// Where a grenade's step from `from` to `to` (its middle, `radius` its ball's) met a face of the map
+/// editor's volume ground from the air's side (#714, `Arena::ray_rock`: a wall, a ceiling, an
+/// overhang's underside or a floor), and that face's normal: the grenade put its radius off it, to
+/// bounce as off `into_terrain`'s slope (on a level face the floor's rule). In a cave `into_terrain`
+/// finds nothing (the terrain's top is the rock's over it), the floor's check looks for a floor under
+/// the grenade's height alone and the walls' push (`Arena::push_out`) leaves out ceilings and floors,
+/// so a grenade thrown up in one went on into the rock over it, and one that came down a chamber's
+/// wall rolled on into its bowl's rising side (#714's check: its blast 0.9 m into the rock). None
+/// with no volume ground (`Arena::has_volume`: a map with none pays nothing more), and where the step
+/// meets none of it. The demo's own, as `into_terrain`.
+fn into_rock(from: Vec3, to: Vec3, radius: f32) -> Option<(Vec3, Vec3)> {
+    let a = world::arena().filter(|a| a.has_volume())?;
+    let step = to - from;
+    let len = step.length();
+    if len < 1e-6 {
+        return None;
+    }
+    let dir = step / len;
+    let (t, n) = a.ray_rock(from, dir, len + radius)?;
     Some((from + dir * t + n * radius, n))
 }
 
