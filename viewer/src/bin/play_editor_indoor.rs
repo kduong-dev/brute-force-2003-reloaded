@@ -18,8 +18,11 @@
 //!    mostly something else.
 //!  - **As its level** (`LightUse::Level`, what a thing is placed with): a piece of scenery by the
 //!    light-usage its level gives its type most (bf/pieces.rs `Piece::light_usage`), and where that's
-//!    LU_GEOSET by its geosets' own flags (play_testscenery.rs); an object of the object tool's as the
-//!    tool draws it, as before #705: the hummer by its geosets' flags (LU_GEOSET,
+//!    LU_GEOSET by its geosets' own flags (play_testscenery.rs). That's new with #705: the demo lit
+//!    every placed piece by the outdoor pair before, so a map file made on a game level before it loads
+//!    with its pieces of indoor types lit by the level's indoor pair (the product owner kept that look
+//!    in #705's review), and saves again as it was (play_editor_maps.rs `FileThing`). An object of the
+//!    object tool's as the tool draws it, as before #705: the hummer by its geosets' flags (LU_GEOSET,
 //!    play_placed_vehicles.rs LIGHT_USAGE, its wreck too), the rest (a pickup, a gun, a breakable, a
 //!    turret) by the outdoor pair. A copy of a level's own object (the selection's copy and paste) takes
 //!    that object's own light-usage where it's LU_INDOOR (indoor) or LU_OUTDOOR or none (outdoor:

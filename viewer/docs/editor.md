@@ -1690,7 +1690,7 @@ the list, the brush and the limits are the demo's.
   vertex within the radius, the ground's edge included, takes more of the texture at the brush's weight (the
   strength a second at the full weight, up to all of it) and loses as much of each texture painted after it,
   so what's painted shows over what was; those before it keep theirs. Erase takes as much off every texture,
-  back to the floor's checker. A hole's vertices (#692: a corner of cut cells only) aren't painted or erased,
+  and off the shade (#705, "Indoor light and the shade" below), back to the floor's checker. A hole's vertices (#692: a corner of cut cells only) aren't painted or erased,
   and a cell cut out shows no paint, so a stroke across a hole paints up to its rim; Fill puts its cells back
   with the paint their corners had.
 * **The layers** (`Layer`): each texture painted is a layer of the ground, a weight at each vertex (0 to 1), in
@@ -2243,8 +2243,9 @@ level_scene.rs `spawn_lighting`).
   pick is the row the lighting came from.
 * **Night** (`night`, the demo's preset from the levels' own lights): the sun is e34's moon (h_011d2ada, the
   second light of its outdoor pair: 0.20 0.27 0.49, from 44 degrees up; e34's slot 0 is its dusk-red "key") at
-  half its brightness (`NIGHT_SHARE` 0.5: see "Verified"), the fill m14_a's tunnel fill (h_03a7075e, the fill
-  of its indoor pair: 0.05 0.07 0.11, from below), the ambient e34's object ambient (0.05 0.05 0.05).
+  half its brightness (`NIGHT_SHARE` 0.5: see "Verified"), the fill m14_a's tunnel key (h_03a7075e, the key
+  of its indoor pair, which the indoor light's page shows as `Key` on m14_a: 0.05 0.07 0.11, from below), the
+  ambient e34's object ambient (0.05 0.05 0.05).
 * **Its buttons**: `Sun -` / `Sun +` and `Fill -` / `Fill +` (0.05 a step), `Ambient -` / `Ambient +` (0.02),
   `Sun turn -` / `Sun turn +` (30 degrees round), `Sun lower` / `Sun higher` (10 degrees, -85 to 85), `Sun
   colour` (the next of `SUN_COLOURS`: the levels' outdoor keys' colours, white (m09_a, mp7, the tutorial),
@@ -2339,16 +2340,18 @@ the demo's; which pair lights a surface, what the pairs are, and how the ground 
   `0x3cf840`). Of the levels' 23,670 placed game-objects 22,418 are LU_GEOSET, 428 LU_OUTDOOR, 345 LU_INDOOR
   and 479 have none (decompiled/xml levels-*.xml). m14_a: 96 of its placed parts lit indoors (`BF_LIGHT_LOG`
   as it loads: "96 placed parts lit by the indoor pair"), its tunnels among them, by its indoor pair: the key
-  h_03a7075e (slot 0, its enable-specular light: 0.05 0.07 0.11, toward 0.62 -0.52 -0.59) and the fill
-  h_0aa037c8 (0.15 0.06 0.03, toward -0.73 0.62 0.27); its object ambient 0.141 0.071 0.204, and its
-  lanterns' lamps (h_ea460e64: 0.94 0.32 0.05, 9 m).
+  h_03a7075e (slot 0: both its indoor lights are enable-specular, so `file_slots` puts the file's second,
+  this one, first; 0.05 0.07 0.11, toward 0.62 -0.52 -0.59) and the fill h_0aa037c8 (0.15 0.06 0.03, toward
+  -0.73 0.62 0.27); its object ambient 0.141 0.071 0.204, and its lanterns' lamps (h_ea460e64: 0.94 0.32 0.05,
+  9 m).
 * **As its level** (what everything is placed with): a scenery piece by the light-usage its level gives its
   type most (bf/pieces.rs `Piece::light_usage`, counted over the type's game-objects in its level file; a
   tie, which 20 of the levels' types have, goes to the higher value, LU_GEOSET each time: the demo's choice),
   and where that's LU_GEOSET by its geosets' own flags, so a piece of m14_a's tunnel is lit indoors where
-  m14_a lights it so (play_testscenery.rs, `indoor_lit`). An object of the object tool's as the tool draws it,
-  as before: the hummer by its geosets' flags (LU_GEOSET, play_placed_vehicles.rs `LIGHT_USAGE`), a pickup, a
-  gun, a breakable and a turret by the outdoor pair. A copy of a level's own object (Ctrl+C, Ctrl+V) takes
+  m14_a lights it so (play_testscenery.rs, `indoor_lit`). That's new with #705: the demo lit every placed
+  piece by the outdoor pair before (see "Saved" below for a map made then). An object of the object tool's as
+  the tool draws it, as before: the hummer by its geosets' flags (LU_GEOSET, play_placed_vehicles.rs
+  `LIGHT_USAGE`), a pickup, a gun, a breakable and a turret by the outdoor pair. A copy of a level's own object (Ctrl+C, Ctrl+V) takes
   that object's own light-usage where it's LU_INDOOR (indoor) or LU_OUTDOOR or none (outdoor:
   `LightUse::of_usage`); one that's LU_GEOSET is pasted as its level, its type's most common light-usage and
   not its own: 72 of the levels' LU_GEOSET placements are of a type mostly lit otherwise (m14_b's h_fdc73242:
@@ -2375,7 +2378,9 @@ the demo's; which pair lights a surface, what the pairs are, and how the ground 
   at Night; a value changed starts from those; the test map has no indoor pair, so its own is `This map's own
   (its outdoor light)`: an indoor surface there is lit as an outdoor one, as before #705), `Dark (the lamps alone)` (`dark`:
   no pair, Night's ambient, so the light tool's lanterns light it) and every level's indoor pair with its object
-  ambient (read with its lighting, `read_level`). Its buttons are the outdoor page's, `Key` for `Sun`. Its note:
+  ambient (read with its lighting, `read_level`). Its buttons are the outdoor page's, `Key` for `Sun`: both name
+  a pair's slot 0, a level's key, which outdoors is its sun (on m14_a the indoor `Key` is h_03a7075e, the light
+  Night borrows for its `Fill`). Its note:
   `Indoor: as m14_a; on the indoor parts`, then the key and the fill and ambient as the outdoor page's. On a
   level it goes in the level's light buffers as their indoor pair and indoor ambient (`set_level`,
   level_scene.rs `indoor_pair_into`), the map's own putting back the level's; on the test map in the one buffer
@@ -2395,19 +2400,32 @@ the demo's; which pair lights a surface, what the pairs are, and how the ground 
   ground's paint of no texture (`shade_key`), kept after the textures and drawn over them all: black, unlit,
   with the fog over it, blended at 1 - (1 - shade)^2.2 (`shade_alpha`), so what's under it is left at its
   light x (1 - shade)^2.2, the baked light of 1 - shade as `spawn_level` draws one. Its brush adds it as a
-  texture's brush adds paint (the strength a second at the full weight) and leaves the textures alone, a
-  texture's brush leaves it alone, Erase takes it off with them; it isn't one of the 8 textures. A stroke is
-  a step ("Shaded: 15 frames, 0 textures and shade on the ground"; Erase's "Erased: ..."). Whatever lights
-  the ground under it is darkened alike, the light tool's lamps too (the game's terrain takes no lamp): paint
-  less shade where a lantern's light falls.
+  texture's brush adds paint (the strength a second at the full weight), but at a vertex no more than the
+  most weight the stroke's brush has had there (`stroke_paint`), so the brush's falloff is the shade's edge,
+  fading out as a level's baked shadow does (the product owner's choice in #705's review: shade added up to
+  all of it, as paint is, filled the radius to its rim and left a hard step one cell wide on the ground's
+  grid); a stroke along a path, or the brush held nearer, shades more, and a falloff of 0 leaves a hard edge.
+  It leaves the textures alone, a texture's brush leaves it alone, and Erase takes it off with them, on
+  purpose: Erase is back to the floor ("Erase: the paint and the shade taken off, back to the floor"; a brush
+  that takes off the shade alone is a follow-up). It isn't one of the 8 textures. A stroke is a step ("Shaded: 15 frames, 0 textures and shade on the ground"; Erase's
+  "Erased: ..."). Whatever lights the ground under it is darkened alike, the light tool's lamps too: the lamps
+  are added inside the ground's and the paint's own materials (lamps.wgsl), and the shade is drawn over them,
+  unlit. The game's terrain takes no lamp, so paint less shade where a lantern's light falls; keeping the lamps
+  over the shade would take the shade into those materials, before their lamps (a follow-up).
 * **Characters** take the outdoor pair wherever they stand, as on the demo's levels
   ([levels/known-gaps.md](levels/known-gaps.md): the game gives one the indoor pair on ground flagged indoor,
   changing pair at most every 0.8 s; not in this ticket).
 * **Saved** with the map ("The file" below): an object's or a piece's `"light": "indoor"` or `"outdoor"` (none
   for as its level), the ground's `shade` (its weights by rows, where any is painted) and the lighting's
-  `indoor`. A file without them, every one before #705, loads as it did.
+  `indoor`. A file without them, every one before #705, loads with every thing as its level, no shade and the
+  map's own indoor light, and saves again with the same members. On the test map it looks as it did; on a game
+  level (m14_a, sdm_e34) its pieces of indoor types are now lit by the level's indoor pair, where the demo lit
+  every placed piece by the outdoor pair before (m14_a's tunnel pieces darker): the product owner kept that new
+  look (#705's review).
 * **Not done** (out of scope): shadows the scenery casts; a lantern that brings its own lamp and flame (the
-  light tool's lights stand in).
+  light tool's lights stand in); the lamps' light kept over shaded ground, and a brush that takes off the shade
+  alone ("The Shade" above); a placement's own LU_GEOSET, its geosets' light where its type's most is another
+  ("As its level" above).
 
 ## Saving and loading a map (#188)
 
@@ -4987,9 +5005,10 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     "level:m14_a", "key": { "colour": [0.5, 0.6785727, 1], "brightness": 0.10980397, "toward": [0.61856425,
     -0.52181417, -0.5874422] }, "fill": { "colour": [1, 0.39473894, 0.21052879], "brightness": 0.14901997, ... },
     "ambient": { "colour": [0.6923039, 0.34615195, 1], "brightness": 0.203922 } }` in its `lighting` (m14_a's
-    key, the enable-specular h_03a7075e, its fill h_0aa037c8 and its object ambient); loaded in a fresh session
-    without the hooks ("now as m14_a, indoors as m14_a" at 0.00) it draws the saving run's frames 2 to 151 but
-    the message line (frames 0 and 1: the hooks' lighting came at 0.20).
+    key h_03a7075e, slot 0 as the file's second of its two enable-specular indoor lights, its fill h_0aa037c8
+    and its object ambient); loaded in a fresh session without the hooks ("now as m14_a, indoors as m14_a" at
+    0.00) it draws the saving run's frames 2 to 151 but the message line (frames 0 and 1: the hooks' lighting
+    came at 0.20).
   * **The switch** on that map (`--edit BF_TEST_MAP_FILE=<the saved file> BF_TEST_FREECAM=5.0,-190,11,-80,180,-5
     BF_EDITOR_EDIT="5.5,select,placed:6;6.5,light,outdoor;7.5,light,indoor;8.5,light,level;9.5,light,outdoor;
     10.5,undo" BF_EDITOR_SAVE=10.0,t705switch`, 172 frames): "m14_a h_f25ad02d now lit outdoor (undo 1 / redo
@@ -5099,3 +5118,39 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
       frames, from 31).
     * `cargo test`: 185 in the library (2 ignored) and 1306 in the bin (1 ignored, #693's two among them), with
       `a_second_ask_waits_for_the_read_under_way`. `cargo build --bins`: no errors or warnings.
+  * **Round 2's additions** (the product owner's two calls on round 1's build and the tester's other notes; this
+    build against the one above, `BF_TOOLS_LOG=1`, frames looked at):
+    * **The shade's edge** (the tester's recipe: `--edit BF_TEST_FREECAM=0.1,0,16,20,0,-50 BF_TEST_KEYS=0.5,h
+      BF_EDITOR_GROUND="0.2,new,32;0.3,paint,sdm_e34:2;0.35,radius,3;0.36,strength,8;0.4,hold,-6,8,1.5;2.2,shade;
+      2.3,hold,6,8,1.5;4.4,erase;4.6,shade"`, 75 frames: sdm_e34's ground held at (-6, 8) and the shade at (6, 8),
+      1.5 s each, radius 3 m, strength 8, falloff 50%): the build above leaves the shade black to the brush's
+      rim, its edge a step one cell wide along the grid's stairs (frame 63, the row y 420: luma 52 to 0 within 8
+      pixels); this one's fades out over the falloff's 1.5 m, as a level's baked shadow does (luma 73 to 10 from
+      x 740 to 772 and 3 to 89 from 892 to 932, a cell about 30 pixels wide there). The texture beside it is as
+      it was. `the_shade_keeps_the_brushs_soft_edge`.
+    * **A stroke's shade** (round 1's two strokes: `BF_TEST_FREECAM=0.1,0,14,18,0,-45 BF_EDITOR_GROUND="0.2,new,
+      32;0.5,shade;0.6,strength,8;0.7,stroke,-12,0,12,0,1;2.0,stroke,-12,-6,12,-6,0.5"`, 50 frames): with the
+      shade capped at each frame's own weight the half-second stroke, its brush 3.2 m on from one frame to the
+      next, came out beaded along its middle (frame 49, the row y 205: luma 42, 41, 35, 39, 36, 41 at each
+      frame's spot, 80 pixels apart, 29 to 34 between); capped at the most weight the stroke's brush has had at a
+      vertex (`stroke_paint`), its middle is the build above's to the pixel along that row (60 down to 29 and up
+      to 46, smooth) and its sides fade out as the held brush's.
+      `a_shade_stroke_shades_up_to_the_most_its_brush_had`.
+    * **The rows' words**: "Erase: the paint and the shade taken off, back to the floor" (picked at 4.4) and
+      "Shade: the ground darkened, as by a level's baked light" (at 2.2 and 4.6), which the status line shows
+      whole (the build above's Shade words were cut off there, "... (Erase tak...").
+    * **An older file on a level** (the tester's three, saved by main's 829b89d: the test map's, sdm_e34's at
+      Night and m14_a's), loaded by round 1's build: on m14_a the pasted h_13e5383c goes from mean RGB 12.4
+      11.4 19.3 in main's build to 6.6 7.1 13.7, the level's indoor pair, and on sdm_e34 the m14_a piece takes
+      e34's own indoor pair; on the test map it's main's picture (35 pixels 1 of 255 apart). The product owner
+      kept that. Loaded by this
+      build and saved again (`BF_EDITOR_SAVE=3.5,<name>_c`), each is the file it was but its name (and sdm_e34's
+      camera, which the free camera had moved), and round 1's build's re-save but the name.
+    * **Nothing else changed** against main's 2909fad (`tools/capture_diff.py frames`, the same hooks): the test
+      map (`--test BF_TEST_GOTO=0,-6,0,-5.5`, 40 frames), sdm_e34 in a test session and at Night (45 each), the
+      editor with the light tool open (40) and m14_a's tunnel with its five free-camera views (155): 0 frames
+      differ in each. A ground painted with sdm_e34's texture and partly erased (the recipe above to 0.4, then
+      `2.2,erase;2.3,hold,-5,8,0.5`, 60 frames): frames 34 to 42 differ, in the status line alone (x 894-1095, y
+      701-718: Erase's words), the ground the same.
+    * `cargo test`: 185 in the library (2 ignored) and 1308 in the bin (1 ignored), with the two above. `cargo
+      build --bins`: no errors or warnings.

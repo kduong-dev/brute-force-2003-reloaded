@@ -1,9 +1,9 @@
 //! The map editor's Shade brush (#705, with the pieces' indoor light, play_editor_indoor.rs): the
 //! ground tool's Shade row paints darkness on the editor's ground, from none to full shade, where a
-//! tunnel or a room over it keeps the sun off; Erase takes it off with the textures' paint. The
-//! editor's stand-in for a level's baked terrain light. Demo tooling, not the game (which has no
-//! editor): the brush, the row and the file's member are the demo's; what the shade does to the ground
-//! is the game's baked light's.
+//! tunnel or a room over it keeps the sun off; Erase takes it off with the textures' paint (on
+//! purpose: Erase is back to the floor). The editor's stand-in for a level's baked terrain light. Demo
+//! tooling, not the game (which has no editor): the brush, the row and the file's member are the
+//! demo's; what the shade does to the ground is the game's baked light's.
 //!
 //!  - **What the game does**: a level's terrain is drawn by its baked light map alone (level.rs
 //!    `Level::baked_light`, H_BAKED_LIGHT): each vertex's texture x its light in the console's gamma
@@ -20,15 +20,24 @@
 //!    level's texture, kept after the textures' layers, so it's drawn over them all (play_editor_paint.rs
 //!    `draw_paint`, its look `shade_material`). Its weight at a vertex is the shade there, 0 to 1: the
 //!    Shade row's brush adds it as a texture's brush adds paint (the paint's strength a second at the
-//!    brush's full weight) and leaves the textures alone, a texture's brush leaves it alone, and Erase
-//!    takes it off as it takes off the textures. It's no texture of the MAX_LAYERS (8) the ground takes.
+//!    brush's full weight), but at a vertex no more than the most weight the stroke's brush has had
+//!    there (play_editor_ground.rs `stroke_paint`), so the brush's falloff is the shade's edge, soft as
+//!    a level's baked light (the product owner's, in #705's review: shade added up to all of it, as
+//!    paint is, filled the radius to its rim and left a hard step one cell wide on the ground's grid);
+//!    a stroke along a path, or a brush held nearer, shades more. It leaves the textures alone, a texture's brush leaves it alone, and Erase takes it off as
+//!    it takes off the textures (Erase is back to the floor; no brush takes off the shade alone, a
+//!    follow-up if one's wanted). It's no texture of the MAX_LAYERS (8) the ground takes.
 //!  - **The look** (`shade_alpha`): black, blended over the ground at 1 - (1 - shade)^2.2, so what's
 //!    under it is darkened to its light x (1 - shade)^2.2 in linear terms: the baked light of (1 -
 //!    shade), as spawn_level draws one. Whatever lights the ground under it is darkened alike, the light
-//!    tool's lamps too (the game's terrain takes no lamp: paint less shade where a lamp's light falls).
-//!    The fog comes over it as over the ground.
+//!    tool's lamps too: they're added inside the ground's and the paint's own materials (bf_viewer's
+//!    lamps.wgsl), under the shade, which is drawn over them unlit. The game's terrain takes no lamp,
+//!    so paint less shade where a lamp's light falls; keeping the lamps over the shade would take the
+//!    shade into those materials, before their lamps, and isn't done (a follow-up). The fog comes over
+//!    it as over the ground.
 //!  - **Saved** with the ground (play_editor_maps.rs `ground_json`: a member of its own, `shade`, its
-//!    weights by rows, where the ground has any), so an older map file, which has none, loads as it was.
+//!    weights by rows, where the ground has any), so an older map file, which has none, loads with no
+//!    shade.
 //!
 //! Test hooks: BF_EDITOR_GROUND's `shade` (the Shade row picked; `stroke`, `hold` and `strength` then
 //! paint it as they paint a texture) and `erase` (play_editor_ground.rs).

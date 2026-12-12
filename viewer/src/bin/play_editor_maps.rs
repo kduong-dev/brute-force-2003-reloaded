@@ -256,7 +256,10 @@ pub(super) struct FilePlacement {
 /// (its number, type, team, behaviour, level placement and gun), or a light (#189: its colour,
 /// intensity and range; the file's `lights`). An object or piece also has its light (#705: as its
 /// level, indoor or outdoor; play_editor_indoor.rs `LightUse`), written only when it isn't "as its
-/// level", so an older file reads as before.
+/// level", so a file from before #705, which has none, reads every one as its level and saves again as
+/// it was. As its level is now as the level lights the type (`Piece::light_usage`), so on a game level
+/// such a file's pieces of an indoor type take the level's indoor pair where the demo before #705 lit
+/// them all by the outdoor pair: the product owner kept the new look (#705's review).
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum FileThing {
     Object { what: ObjectKind, key: u32, team: Option<u8>, label: String, light: LightUse },
@@ -946,7 +949,7 @@ fn placement_json(p: &FilePlacement) -> Value {
 }
 
 /// An object's or piece's light (#705) as the file writes it: `"light": "indoor"` or `"outdoor"`, and
-/// nothing for "as its level" (the default, and what a file from before #705 means).
+/// nothing for "as its level" (the default, and what a file from before #705 means: see `FileThing`).
 fn light_json(m: &mut Vec<(&str, Value)>, light: LightUse) {
     if light != LightUse::Level {
         m.push(("light", Value::text(light.word())));

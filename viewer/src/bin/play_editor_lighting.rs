@@ -157,8 +157,10 @@ const NIGHT_SUN: ([f32; 3], Vec3) = ([0.203922, 0.266667, 0.486275], Vec3::new(-
 /// tunnel walls are 1 to 4 (BF_MAP=m14_a); the page's buttons reach that (sun 0.1, fill 0.05,
 /// ambient 0.02: 2 to 3). viewer/docs/editor.md, "Verified", has the runs.
 const NIGHT_SHARE: f32 = 0.5;
-/// Night's fill: m14_a's h_03a7075e, the fill of its indoor pair (the light its tunnels take, from
-/// below: decompiled/xml/m14_a/levels-m14_a.xml).
+/// Night's fill: m14_a's h_03a7075e, the key of its indoor pair (the light its tunnels take, from
+/// below: decompiled/xml/m14_a/levels-m14_a.xml), borrowed for the fill's slot. Its key by `file_slots`:
+/// both of m14_a's indoor lights are enable-specular, so the file's second, this one, takes slot 0; the
+/// indoor page's `Key` row is it on m14_a (#705).
 const NIGHT_FILL: ([f32; 3], Vec3) = ([0.054902, 0.07451, 0.109804], Vec3::new(0.618564, -0.521814, -0.587442));
 /// Night's ambient: e34's object ambient (its `<object-ambient>`).
 const NIGHT_AMBIENT: [f32; 3] = [0.054902, 0.05098, 0.047059];
@@ -1602,9 +1604,9 @@ pub(crate) mod tests {
     }
 
     /// The presets: Day is the test map's own lighting (its key and fill shine from where test_floor
-    /// puts them, at their colours); Night is the levels' moon at its share, m14_a's tunnel fill and
-    /// e34's ambient; a level's lighting puts its enable-specular light in the sun's slot whichever the
-    /// file lists first, an empty slot black.
+    /// puts them, at their colours); Night is the levels' moon at its share, m14_a's tunnel key as its
+    /// fill and e34's ambient; a level's lighting puts its enable-specular light in the sun's slot
+    /// whichever the file lists first, an empty slot black.
     #[test]
     fn the_presets() {
         let d = day();
