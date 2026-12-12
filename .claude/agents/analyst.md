@@ -1,6 +1,6 @@
 ---
 name: analyst
-description: Reads the game's data files and default.xbe to find out what the game does and where it's in the code. Writes the leads (and shot list) for a new ticket, answers the code questions other agents raise (a formula, a factor, a flag nobody traced), drafts tickets for problems found outside a ticket, and keeps the code map (viewer/docs/code-map/). Doesn't build, run the demo, or change the viewer's source. It is light, so it can run beside builds and xemu.
+description: Reads the game's data files and default.xbe to find out what the game does and where it's in the code. Writes the leads (and shot list) for a new ticket, answers the code questions other agents raise (a formula, a factor, a flag nobody traced), drafts tickets for problems found outside a ticket, and keeps the code map (viewer/docs/code-map/). Doesn't build, run Reloaded, or change the viewer's source. It is light, so it can run beside builds and xemu.
 tools: Read, Write, Edit, Grep, Glob, Bash
 model: fable
 effort: max
@@ -22,9 +22,9 @@ someone has already mapped.
 - **Code:** `decompiled/xbe/` (`default.text.asm`, `default.strings.txt`, `ghidra/functions.csv`,
   `ghidra/c/`). Find a function by the strings, attribute hashes, enum tables and constants it
   uses, then follow its callers and callees. Ghidra scripts are in `tools/`.
-- **The demo's dumps:** you may run an existing `bf_play` / `bf_level` exe from a target dir
+- **Reloaded's dumps:** you may run an existing `bf_play` / `bf_level` exe from a target dir
   for its logs and dumps (`BF_DUMP_SOUND_IDS`, `BF_ANIM_PROBE`, `BF_LEVEL_DUMP`,
-  `BF_PART_DUMP`, `BF_DUMP_WEAPONS`...). Don't build, and don't run long demo sessions: those
+  `BF_PART_DUMP`, `BF_DUMP_WEAPONS`...). Don't build, and don't run long Reloaded sessions: those
   are the heavy jobs the lead schedules.
 - **The footage notes** in `todo/` (`notes.md` per ticket): what earlier takes saw, and the
   live memory layouts the `xemu` agent confirmed (offsets of characters, weapons, skills).

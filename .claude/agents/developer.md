@@ -1,6 +1,6 @@
 ---
 name: developer
-description: Implements a GitHub ticket in the Brute Force viewer/demo, from the game data, verified with in-game captures. Use for feature work and bug fixes on a ticket.
+description: Implements a GitHub ticket in Brute Force Reloaded (the viewer and the game), from the game data, verified with in-game captures. Use for feature work and bug fixes on a ticket.
 tools: Read, Edit, Write, Grep, Glob, Bash
 model: sonnet
 effort: max

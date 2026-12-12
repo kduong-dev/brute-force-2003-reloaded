@@ -1,16 +1,22 @@
-# Brute Force (Xbox, 2003) reloaded
+# Brute Force Reloaded
 
-A reimplementation of Brute Force built on the original game's files. It has Python format
-tools at the root and a Rust/Bevy viewer and playable demo in `viewer/`. Tickets are GitHub
+A reimplementation of Brute Force (Xbox, 2003) built on the original game's files. It has Python
+format tools at the root and a Rust/Bevy viewer and Reloaded itself in `viewer/`. Tickets are GitHub
 issues on `kduong-dev/brute-force-2003-reloaded`.
+
+**Naming.** The project is **Brute Force Reloaded** ("Reloaded" for short), and its releases are
+**alpha** (0.x versions). Don't call it "the demo" in new tickets, reports, docs or comments. Where
+the code docs said "the demo's" for a value we chose rather than took from the game, write
+"Reloaded's own" (or "our own"). Older text and the `bf_play` binary still say demo; renaming
+them is tracked separately.
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `viewer/` | Rust + Bevy 0.16 crate: `bf_play` (the demo), `bf_level`, `bf_viewer`, `glb_viewer`. `viewer/docs/` is the reference for how everything works (the row below) |
+| `viewer/` | Rust + Bevy 0.16 crate: `bf_play` (Brute Force Reloaded), `bf_level`, `bf_viewer`, `glb_viewer`. `viewer/docs/` is the reference for how everything works (the row below) |
 | `viewer/src/bf/` | format readers: BXML (`bxml.rs`), levels, characters, textures, sounds |
-| `viewer/src/bin/play*.rs` | the demo, one module per feature (`play_hud`, `play_pickups`, `play_grenade`, `play_text`, ...) |
+| `viewer/src/bin/play*.rs` | the game, one module per feature (`play_hud`, `play_pickups`, `play_grenade`, `play_text`, ...) |
 | `viewer/docs/` | One page per area, indexed by `viewer/docs/README.md`. The big areas are folders: `play/`, `code-map/`, `maps/`, `skills/`, `nav/`, `levels/`, `testtools/`, `grenades/`, `squad/`, `brain/`, `triggers/`, `pickups/`, each a `README.md` (intro and an index of the files) and one file per section (`viewer/docs/play/radar.md`, `viewer/docs/code-map/ai.md`). The old `play.md` ... names are short pointer pages that list where each section went |
 | `Brute Force/`, `decompiled/`, `todo/` | game data, extracted data and reference captures. **Git-ignored. Never commit them or copy them anywhere** |
 | `tools/` | Python tools, run from the root (`python tools/xmb_tool.py`): `xmb_tool.py` (BXML decoder), `xbe_tool.py`, `xwb_tool.py` (music banks), `tex_tool.py` (textures), `ale_tool.py` (ALE effects), `fn.py` (decompiled functions), `xbe_peek.py` (`default.xbe` values), `char_render.py`, `build_decompiled.py`; the Ghidra scripts (the Ghidra install and its projects are ignored). The root `README.md` lists them all |
@@ -34,13 +40,13 @@ issues on `kduong-dev/brute-force-2003-reloaded`.
   tables only, `viewer/Cargo.toml`). Agents that share a target dir queue on its lock.
 - Builds go through sccache (machine-wide `~/.cargo/config.toml`, cache on `D:\sccache`), so a
   new worktree's build reuses the compiled dependencies. Leave it on.
-- **xemu runs at above-normal priority**, so builds and demo runs don't make the game stutter
+- **xemu runs at above-normal priority**, so builds and Reloaded's runs don't make the game stutter
   (which spoils footage): the `xemu` agent raises its own xemu process when it starts it.
 - **While an xemu session is recording, run at most one build** at a time; queue the others.
 
 ## Verifying in the game (required for any visible change)
 
-The demo has environment-variable test hooks; each is listed on its area's page in `viewer/docs/` (in a folder, the file of its section). The ones
+Reloaded has environment-variable test hooks; each is listed on its area's page in `viewer/docs/` (in a folder, the file of its section). The ones
 used most:
 
 ```sh
@@ -54,9 +60,9 @@ BF_MAP=sdm_e34 BF_TEST_GOTO=x,z,x2,z2[,height] BF_CAPTURE=<dir> BF_CAPTURE_FRAME
   compare runs with `python tools/capture_diff.py frames <a> <b>` (or `state` on two
   `BF_STATE_LOG` logs) and treat any difference as real. What still varies, and why an older
   build's capture differs, is in `viewer/docs/testtools/captures.md`. Give every run a bounded
-  length (`BF_CAPTURE_FRAMES`, or a hard kill) and a `BF_MAP`: without a map the demo sits in
+  length (`BF_CAPTURE_FRAMES`, or a hard kill) and a `BF_MAP`: without a map it sits in
   the front end, on screen, until it is killed.
-- **The user may be at the PC.** Agents run the demo with `BF_MUTE=1` and `BF_BACKGROUND=1`
+- **The user may be at the PC.** Agents run Reloaded with `BF_MUTE=1` and `BF_BACKGROUND=1`
   (no gamepad, the window opens without focus; from #163), unless the check is about sound or
   input. Drive it with the `BF_TEST_*` hooks, not live play.
 - **Leave the PO's settings file alone.** A run with `BF_CAPTURE`, `BF_BACKGROUND` or a
@@ -84,7 +90,7 @@ The agent roles are in `.claude/agents/`:
 - `analyst`: reads the game data and default.xbe. It writes a ticket's leads (and the shot
   list when footage is needed) into `todo/<ticket>-<slug>/`, answers the code questions the
   others can't settle, drafts tickets for what they found out of scope, and keeps
-  the code map (`viewer/docs/code-map/`). It doesn't build or run the demo.
+  the code map (`viewer/docs/code-map/`). It doesn't build or run Reloaded.
 - `xemu`: plays the original game in xemu and records footage for a ticket, as many takes as
   it needs, into `todo/<ticket>-<slug>/` with a `notes.md`. It may stage shots in a modified
   copy of the game (on D:, never the originals). It runs xemu with its own settings and hard
@@ -92,7 +98,7 @@ The agent roles are in `.claude/agents/`:
   window on the left monitor, and may run while the user is at the PC.
 - `tester`: owns "what the real game does". Before a ticket it measures the footage into a
   spec, `todo/<ticket>-<slug>/spec.md` (or writes a shot list for `xemu`); after, it compares
-  the demo with the footage and checks for regressions. Read-only on the source.
+  Reloaded with the footage and checks for regressions. Read-only on the source.
 - `developer`: implements a ticket in its own worktree, from the spec, the footage and the
   game data.
 - `reviewer`: reviews the code (a branch, a pull request or a diff), read-only.
@@ -125,14 +131,14 @@ filing those, or files them with the `triage` label for the user to accept or cl
    shot list goes back to `xemu` (step 2); its code questions go to `analyst`.
 4. **Build.** `developer` implements it in its own worktree (`isolation: "worktree"`, with
    `CARGO_TARGET_DIR` and `BF_DATA_DIR` set as above), given the spec and the footage folder.
-5. **Check.** `reviewer` and `tester` run in parallel on the result: the code, and the demo
+5. **Check.** `reviewer` and `tester` run in parallel on the result: the code, and Reloaded
    against the footage.
 6. Send the findings back to the same developer (SendMessage) until the reviewer approves and
    the tester passes it. A code question nobody can settle goes to `analyst` meanwhile.
    **The bar for passing:** the fundamental mechanics match the takes and the visuals look
-   right, with no regressions. Exact effect measurements, items the demo can't show yet
+   right, with no regressions. Exact effect measurements, items Reloaded can't show yet
    (missing enemies, knockdown, ...) and anything that needs shared systems become follow-up
-   tickets, not more rounds. When writing the spec, mark acceptance items the demo can't
+   tickets, not more rounds. When writing the spec, mark acceptance items Reloaded can't
    reach yet as blocked. Split new shared machinery into its own ticket that goes first.
 7. The lead summarises the result for the user. On their yes: merge to `main`, push, and the
    commit's `Closes #N` closes the ticket. Then delete its worktree and branch and
