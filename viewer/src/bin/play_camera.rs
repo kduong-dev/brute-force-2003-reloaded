@@ -981,16 +981,28 @@ const EYE_ROOM: f32 = 0.15;
 
 /// The follow camera's eye `at` held EYE_ROOM under the rock of the map editor's volume ground over it
 /// (#714: play_editor_volume.rs `ceiling_over`, looked for from `from`, the character's middle, or the
-/// eye's height where that's lower). Under a cave's ceiling near the head (a jump in a low tunnel, held
-/// under it, play.rs `under_rock`) the wedge's floor (WEDGE_FLOOR behind the pivot, up by the boom's
-/// elevation) and the pivot's head height put the eye in the rock, which showed the void behind its
-/// faces; so did a cut's frame (no wall test: "Play from here" in a tunnel) and the frames its distance
-/// eases in from the whole boom. An eye whose ray starts in the rock (beside a tunnel, not under it)
-/// meets no face and stays where it is. Anywhere else (no volume ground, no face over it) as it was.
+/// eye's height where that's lower), where EYE_ROOM over the eye is in the rock (`Arena::in_rock`).
+/// Under a cave's ceiling near the head (a jump in a low tunnel, held under it, play.rs `under_rock`)
+/// the wedge's floor (WEDGE_FLOOR behind the pivot, up by the boom's elevation) and the pivot's head
+/// height put the eye in the rock, which showed the void behind its faces; so did a cut's frame (no wall
+/// test: "Play from here" in a tunnel) and the frames its distance eases in from the whole boom. An eye
+/// with the air over it is left where it is: the ray is at the eye's place from the character's height,
+/// which there can be under a cave the eye is over (in the cave or in the rock under it: a character at
+/// a hill's foot, the eye behind him over the hill a tunnel goes through), and it met that cave's
+/// ceiling, which pulled the eye down into the cave (#714's second review). Anywhere else (no volume
+/// ground, no face over it) as it was.
 fn under_rock(at: Vec3, from: f32) -> Vec3 {
-    let Some(a) = world::arena() else { return at };
+    world::arena().map_or(at, |a| held_under(&a, at, from))
+}
+
+/// `under_rock` in arena `a`: the world's, or a test's (play_editor_volume.rs
+/// `the_eye_is_held_under_the_rock_alone`).
+pub(super) fn held_under(a: &world::Arena, at: Vec3, from: f32) -> Vec3 {
+    if !a.in_rock(at + Vec3::Y * EYE_ROOM) {
+        return at;
+    }
     let from = from.min(at.y);
-    match super::editor_volume::ceiling_over(&a, at.xz(), 0.0, from, at.y + EYE_ROOM - from) {
+    match super::editor_volume::ceiling_over(a, at.xz(), 0.0, from, at.y + EYE_ROOM - from) {
         Some(c) => Vec3::new(at.x, at.y.min(c - EYE_ROOM), at.z),
         None => at,
     }

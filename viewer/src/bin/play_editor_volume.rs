@@ -1134,4 +1134,55 @@ mod tests {
         let (_, none) = faces_and_arena(&hill(6.0, 5.0));
         assert_eq!(ceiling_over(&none, Vec2::ZERO, 0.4, GROUND + 1.0, 10.0), None, "no volume ground");
     }
+
+    /// #714's second review: a squad mate's formation place round a leader in a tunnel (play.rs
+    /// `into_cave`) is brought into the tunnel from the rock's cells and from the hill past them; round
+    /// a leader on the hill over the tunnel or at its foot, or with no rock, a place on the hill stays.
+    #[test]
+    fn a_place_round_a_leader_in_a_cave_is_in_it() {
+        let mut s = hill(6.0, 5.0);
+        let y = GROUND + 1.6;
+        carve(&mut s, Vec3::new(-8.0, y, 0.0), Vec3::new(8.0, y, 0.0), 1.5, 40);
+        let (_, a) = faces_and_arena(&s);
+        let floor = a.floor_below(0.0, 0.0, y, world::Body::Character).expect("the tunnel's floor").0;
+        let (at, top) = (Vec3::new(0.0, floor, 0.0), floor + 1.0);
+        // (where the rock's cells end off the axis, and a place on the hill past them, one in them)
+        let far = (1..40).map(|k| k as f32 * 0.25).find(|z| !a.over_volume(0.0, *z)).expect("the rock's cells end");
+        let (hillside, inner) = (far + 0.5, (far - 0.25).min(2.25));
+        assert!(hillside < 5.0 && inner > 1.75, "{far}");
+        let air = |q: Vec3| a.over_volume(q.x, q.z) && [top, top + STEP_UP].iter().any(|&h| !a.in_rock(Vec3::new(q.x, h, q.z)));
+        for z in [hillside, inner] {
+            let q = super::super::into_cave(&a, Vec3::new(0.0, 0.0, z), at, top);
+            assert!(q.z < z - 0.5 && air(q), "{z}: {q}");
+        }
+        let stays = |a: &world::Arena, at: Vec3, z: f32| super::super::into_cave(a, Vec3::new(0.0, 0.0, z), at, at.y + 1.0) == Vec3::new(0.0, 0.0, z);
+        let on_top = Vec3::new(0.0, a.ground(0.0, 0.0).unwrap(), 0.0);
+        assert!(stays(&a, on_top, hillside) && stays(&a, on_top, inner), "the leader on the hill");
+        let foot = Vec3::new(0.0, GROUND, -7.6);
+        assert!(!a.over_volume(foot.x, foot.z) && stays(&a, foot, -hillside), "the leader at its foot");
+        let (_, none) = faces_and_arena(&hill(6.0, 5.0));
+        assert!(stays(&none, at, hillside), "no rock");
+    }
+
+    /// #714's second review: the follow camera's eye (play_camera.rs `held_under`) is held under a
+    /// cave's ceiling where EYE_ROOM over it is in the rock (in the rock over a tunnel, or just under its
+    /// ceiling), and left alone in the air: in the tunnel under its ceiling, and over the hill, where the
+    /// ray from the character's height under it meets the tunnel's ceiling first.
+    #[test]
+    fn the_eye_is_held_under_the_rock_alone() {
+        let mut s = hill(6.0, 5.0);
+        let y = GROUND + 1.6;
+        carve(&mut s, Vec3::new(-8.0, y, 0.0), Vec3::new(8.0, y, 0.0), 1.5, 40);
+        let (_, a) = faces_and_arena(&s);
+        let from = GROUND + 1.0;
+        let ceiling = ceiling_over(&a, Vec2::ZERO, 0.0, from, 10.0).expect("the tunnel's ceiling");
+        let held = |h: f32| super::super::camera::held_under(&a, Vec3::new(0.0, h, 0.0), from).y;
+        for h in [ceiling + 0.2, ceiling - 0.05] {
+            assert!(held(h) < ceiling - 0.05 && held(h) > ceiling - 0.5, "{h}: {}", held(h));
+        }
+        assert_eq!(held(ceiling - 1.0), ceiling - 1.0, "in the tunnel");
+        let over = a.ground(0.0, 0.0).unwrap() + 0.5;
+        assert!(over > ceiling + 2.0);
+        assert_eq!(held(over), over, "over the hill");
+    }
 }

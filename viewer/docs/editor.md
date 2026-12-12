@@ -1245,12 +1245,12 @@ the game's.
   (#195, "Painting the ground" below). Its notes:
   the brush ("Raise: radius 10.0 m, falloff 100%, 8.00 m/s"; "Cut: radius 4.0 m, falloff 0%", no strength)
   and the ground ("Ground 64 m at 0.5 m (128 cells a side)", "Ground 32 m at 0.5 m (64 cells a side, 208 cut
-  out)" with holes in it, or the one a stroke will make). Thirteen buttons: Undo (Ctrl+Z) and Redo (Ctrl+Y), lit when
-  there's a step to take; Radius - / + (x1.25, 0.5-24 m; Carve and Fill rock 0.5-12 m, #714); Strength - / + (x1.5, 0.25-8 m/s); the falloff, a
-  whole row, in turn none, 25, 50, 75 and 100% of the radius ("Falloff: the outer 50% of the radius"); Set
-  height - / + (0.5 m a step, lit with Set height picked); the next ground's Size (16, 32, 64, 128, 192 m,
-  and since #693 256, 384, 512, 768 and 1024 m) and Spacing (0.25, 0.5, 1, 2 m, and 4 m since #693); New
-  ground; Remove ground.
+  out)" with holes in it, or the one a stroke will make). Thirteen buttons: Undo (Ctrl+Z) and Redo (Ctrl+Y),
+  lit when there's a step to take; Radius - / + (x1.25, 0.5-24 m; Carve and Fill rock 0.5-12 m, #714);
+  Strength - / + (x1.5, 0.25-8 m/s); the falloff, a whole row, in turn none, 25, 50, 75 and 100% of the radius
+  ("Falloff: the outer 50% of the radius"); Set height - / + (0.5 m a step, lit with Set height picked); the
+  next ground's Size (16, 32, 64, 128, 192 m, and since #693 256, 384, 512, 768 and 1024 m) and Spacing (0.25,
+  0.5, 1, 2 m, and 4 m since #693); New ground; Remove ground.
 * **Sculpting**: the left button held in the world sculpts where the pointer meets the ground, every frame
   it's held; a cyan ring on the ground shows the brush there, a fainter one where its falloff starts. The wheel
   over the world sets the radius, Shift + the wheel the strength. Each frame every vertex within the radius
@@ -1528,9 +1528,9 @@ the game's.
     So 512 m is a big zone's terrain (e40's, m08's), 768 m m07_a's length, and 1024 m past every level's (m09_b's
     and m09_c's 842 m the biggest); the game's 4 m cells are e13's and m07_c's. Its own grids run to 336 cells a
     side (m05_a) and 384 along one (m07_a), past the editor's 256.
-  * **Not done**: the brush's radius stays 0.5 to 24 m (`RADIUS_RANGE`; the rock's brushes 12 m, #714): at 4 m a brush under 2 m moves one
-    vertex or none, and shaping a 1024 m ground takes many strokes (a radius that grows with the spacing is
-    a follow-up). The pointer meets the ground within 300 m of the camera (play_testtools.rs `PICK_RANGE`):
+  * **Not done**: the brush's radius stays 0.5 to 24 m (`RADIUS_RANGE`; the rock's brushes 12 m, #714): at 4 m
+    a brush under 2 m moves one vertex or none, and shaping a 1024 m ground takes many strokes (a radius that
+    grows with the spacing is a follow-up). The pointer meets the ground within 300 m of the camera (play_testtools.rs `PICK_RANGE`):
     the far side of a big ground says "pointer: no ground" until the camera flies nearer (the edit camera up to
     96 m/s, `SPEED_RANGE`). The paint is a weight a vertex, so on a 4 m ground a painted edge blends over 4 m.
     Pool Width + can take a pool past the ground's edge, as before #693.
@@ -1749,12 +1749,21 @@ choices below.
     under it where that's higher (`Arena::slope_below`, which leaves out a ceiling: a tunnel's curved side by its
     floor, which it slides down as on the heights' steep face); else on the rock's top. Where its height is in the
     rock but STEP_UP (0.5 m) over it is in the air, the same from there. A squad mate's place round a leader in a
-    tunnel is half its formation's spot off him (`place_in_formation`), which can be in the tunnel's wall: with its
-    height and STEP_UP over it both in the rock and the leader's place not, it's brought toward him to the first of
-    eight points on the way that's in the air (`into_cave`), stood there and pushed out of the wall. Without these a
-    place in the wall stood on the rock's top: #714's review found Flint on the hill over a 1.9 m tunnel (y 6.95)
-    after F5 in its middle at x -6 and 0, his place 1.75 m to the side; now on the tunnel's side by its floor (y
-    -0.41) and the squad all in the tunnel.
+    tunnel is half its formation's spot off him (`place_in_formation`), which can be in the tunnel's wall or past
+    the rock's cells, in the hill the tunnel goes through (the cells taken round the recipe's 1.9 m tunnel end 3.5
+    m from its axis, its 3 m chamber's 5 m from its middle): with its height and STEP_UP over it both buried and the
+    leader's place not, it's brought toward him to the first of eight points on the way that isn't (`into_cave`),
+    stood there and pushed out of the wall. Buried is in the rock (`in_rock`) over its cells, and, with the leader
+    in a cave (over the rock's cells and under its top there), under the terrain's top (`Arena::ground`) past them;
+    with the leader in the open (at a hill's foot, on its top) a place past the rock's cells stands on the hill as
+    on the heights, and a map without rock places its squad as before. Without these a place in the wall stood on
+    the rock's top: #714's review found Flint on the hill over a 1.9 m tunnel (y 6.95) after F5 in its middle at x
+    -6 and 0, facing along it, his place 1.75 m to the side; now on the tunnel's side by its floor (y -0.41) and
+    the squad all in the tunnel. Its second review found the rock's cells alone not enough: facing across the
+    tunnel (yaw 0) F5 put Flint 4 m to the side, past the cells, on the hill (-4.25, 6.95, -20.25) and Hawk 5.75 m
+    (-6.80, 6.95, -22.00); in the chamber Hawk the same, and the squad menu's Flint and Hawk put back round the
+    leader there too. Now they're in the tunnel by its floor (Flint -5.24, -0.41, -17.40; Hawk -6.16, -0.41,
+    -17.40), Hawk in the chamber (-0.30, 0.05, -18.30).
   * **A jump under the rock** (play.rs `under_rock`): a body's rise in the air stops under the rock over it, its
     top (the head's height, or BODY_HEIGHT, and HEAD_ROOM over it: 0.1 m, a guess) under the lowest face a ray up
     meets at its axis and four points round it at its radius (`editor_volume::ceiling_over`, from the body's middle).
@@ -1778,11 +1787,14 @@ choices below.
     side.
   * **The camera**: the follow camera's wall test meets the faces as the ground's, so in a tunnel it stays inside,
     behind the leader. Its eye is held EYE_ROOM (0.15 m: over the 0.1 m near plane) under the rock over it
-    (play_camera.rs `under_rock`: a ray up from the body's middle height under the eye, which a ray from inside
-    the rock wouldn't meet), on every path, the cut frames' too: a jump under a low ceiling raises the pivot (the
-    head) toward it and the eye with it, which took the eye into the rock before. The editor's flight from the edit
-    camera to the follow camera at F5 (play_editor.rs, 0.75 s, a straight line) can pass through the rock: two
-    frames of the void on the way into the recipe's low tunnel (as through any hill on the way).
+    (play_camera.rs `under_rock`: a ray up from the body's middle height under the eye), on every path, the cut
+    frames' too, where EYE_ROOM over the eye is in the rock (`Arena::in_rock`): a jump under a low ceiling raises
+    the pivot (the head) toward it and the eye with it, which took the eye into the rock before. An eye in the air
+    is left alone: under an eye over a hill the ray can start under a tunnel in it (in the rock under it or in it:
+    a character at the hill's foot, the eye behind him over the hill) and meet its ceiling, which pulled the eye
+    down into the tunnel (#714's second review; `the_eye_is_held_under_the_rock_alone`). The editor's flight
+    from the edit camera to the follow camera at F5 (play_editor.rs, 0.75 s, a straight line) can pass through
+    the rock: two frames of the void on the way into the recipe's low tunnel (as through any hill on the way).
 * **Undo**: a stroke is a step (above); New ground and Remove ground take the rock with the ground (`Change::Remade`).
 * **Its schedule**: no systems of its own. `draw_ground` settles the rock after the ground (`editor_volume::settle`:
   the cells it took in the arena, the chunks' faces drawn and put in the arena). A frame with more than 48 chunks
@@ -5456,3 +5468,35 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     * `cargo test`: 184 in the library (2 more ignored) and 1316 in the bin (1 more ignored), with
       `the_seam_is_the_heights_edge_in_a_cliff`, `the_ceiling_over_a_body` and `the_rock_brushes_go_to_12_m`.
       `cargo build --bins`: no errors or warnings.
+  * **#714's second review** (the third build, with main's 981d907, #145 and #705, merged in; the same hooks,
+    frames looked at):
+    * **The squad played from inside, facing across the tunnel** (the reviewer's: `BF_TEST_FULL_SQUAD=1
+      BF_TOOLS_LOG=1 BF_MOVE_LOG=1 BF_TEST_FREECAM=11.3,-6,1,-16,0,-89 BF_TEST_PLAY=11.5`, 260 frames): "play from
+      [-6.00, -1.02, -16.25] facing 0 deg"; the build before these fixes (the merge alone) put flint at [-4.25,
+      6.95, -20.25] and hawk at [-6.80, 6.95, -22.00], on the hill; this one flint at [-5.24, -0.41, -17.40] and
+      hawk at [-6.16, -0.41, -17.40], the four in the tunnel (177 to 259). From the chamber
+      (`BF_TEST_FREECAM=11.3,0,1,-16,0,-89`): hawk at [-0.80, 6.95, -22.02] before, [-0.30, 0.05, -18.30] now, the
+      four in the chamber. The squad menu there (the first recipe and `BF_TEST_SQUAD_SLOT=13,flint,empty;
+      13,hawk,empty;14,flint,flint;14.5,hawk,hawk`): "squad slot 2 (Flint's place): Flint (h_023e2095) at [-4.26,
+      6.95, -20.25]" before, at [-5.25, -0.41, -17.40] now; Hawk at [-6.16, -0.41, -17.40] (it was [-6.80, 6.95,
+      -22.00]). The cells the recipe's carves took (`BF_GROUND_LOG`'s): z -19.5 to -12.5 for the tunnel, 3.5 m each
+      side of its axis, -21 to -11 for the chamber.
+    * **Facing along it** (the first review's, yaw 90 at x -6, 0 and -11): the same places as before and 0 frames
+      differ against the merge alone.
+    * **The camera**: no capture shows the eye over a hill pulled into a tunnel under it; the one tried (the low
+      tunnel, Tex standing in its mouth facing out, the camera pitched down 1 rad) kept the eye 0.4 m off the
+      pivot (the wall test met the hill behind him). `the_eye_is_held_under_the_rock_alone` has it: an eye 0.5 m
+      over a hill with a tunnel through it, the ray from 1 m over the floor in the tunnel, held at the tunnel's
+      ceiling less EYE_ROOM (1.9) without the fix, where it was with it.
+    * **The first review's runs** (the edit views, play through the tunnel and back, the wall, the low tunnel,
+      the grenade, play from inside at x -6, 0 and -11, the mesa, the save, the two jumps): 0 frames differ against
+      the merge alone; the merge alone against the second build, 0 but the edit views' ground panel in 167 frames
+      (5 to 171, x 23-291, y 108-402: #705's Shade row in its list). No "taken out of a rock" in any.
+    * **Nothing else changed** (`tools/capture_diff.py frames` against main's 981d907): the runs of the first
+      review's "Nothing else changed", and #705's Shade on a 32 m ground (`BF_EDITOR_GROUND=0.5,new,32;0.6,shade;
+      0.6,radius,6;0.6,strength,1;0.7,hold,0,-9,1.0;1.9,stroke,-8,-6,8,-12,0.8;3.0,erase;3.0,radius,3;
+      3.1,hold,0,-9,0.3;4.0,undo;4.8,redo`, 110 frames): 0 frames differ in each but the panel, its Caves heading
+      and two rows (55 of 60).
+    * `cargo test`: 185 in the library (2 more ignored) and 1332 in the bin (1 more ignored), with
+      `a_place_round_a_leader_in_a_cave_is_in_it` and `the_eye_is_held_under_the_rock_alone` (both fail with the
+      fixes taken out). `cargo build --bins`: no errors or warnings.

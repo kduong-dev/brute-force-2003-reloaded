@@ -1060,9 +1060,10 @@ fn squad_around(start: usize, origin: Option<(Vec3, f32)>, deathmatch: bool, spa
 /// floor's origin; on the floor (under `origin`'s height + 1 m; on the map editor's ground on its
 /// terrain or over it, `stand_y`, #194) and out of the walls there; a place past the edge of a map
 /// that ends at its ground on the ground inside it (#674, play_editor_edge.rs `onto_ground`: a 16 m
-/// ground's edge is in the formation's back rank); one in the rock of the map editor's volume ground
-/// round a leader in a cave brought toward him into it (#714, `into_cave`). `squad_around`'s, and the
-/// test map's squad menu's for a member it adds (#302, play_testsquad.rs).
+/// ground's edge is in the formation's back rank); one in the rock of the map editor's volume ground,
+/// or round a leader in a cave in the hill past the rock's cells, brought toward him into his cave
+/// (#714, `into_cave`). `squad_around`'s, and the test map's squad menu's for a member it adds (#302,
+/// play_testsquad.rs).
 fn place_in_formation(m: &mut Player, origin: Option<(Vec3, f32)>, place: usize) {
     let f = FORMATION[place % FORMATION.len()];
     let top = origin.map_or(GROUND, |(at, _)| at.y + 1.0);
@@ -1073,7 +1074,7 @@ fn place_in_formation(m: &mut Player, origin: Option<(Vec3, f32)>, place: usize)
     if let Some(on) = editor_edge::onto_ground(m.position.xz(), world::Body::Character) {
         m.position = Vec3::new(on.x, 0.0, on.z);
     }
-    // (#714: a place in the rock round a leader in a cave, in his cave)
+    // (#714: a place in the rock, or round a leader in a cave in the hill past it, in his cave)
     if let (Some(a), Some((at, _))) = (world::arena(), origin) {
         m.position = into_cave(&a, m.position, at, top);
     }
@@ -2356,14 +2357,29 @@ fn stand_y(x: f32, z: f32, top: f32, body: world::Body) -> f32 {
 }
 
 /// Place `p` (its x and z) round a leader at `at`, its floor looked for from `top`, brought into the
-/// leader's cave where it's in the rock of the map editor's volume ground (#714, play_editor_volume.rs):
-/// with `top` and STEP_UP over it both in the rock (`Arena::in_rock`) and the leader's own place not,
-/// the first of eight points from it to the leader that's in the air (the leader's own at the last).
-/// Where it was, `stand_y` stood it on the rock's top: a mate's place in a tunnel's wall, on the hill
-/// over the tunnel (#714's review). Anywhere else unchanged (off the volume's cells nothing is in its
-/// rock), so a map without it places its squad as before.
+/// leader's cave where it's buried in the map editor's volume ground or the hill round it (#714,
+/// play_editor_volume.rs): with `top` and STEP_UP over it both buried at `p` and not at the leader's own
+/// place, the first of eight points from it to the leader that isn't (the leader's own at the last).
+/// Buried is in the rock over a cell the rock took (`Arena::in_rock`), and, with the leader in a cave
+/// (over a cell the rock took and `top` under the rock's top there, `Arena::ground`), under the
+/// terrain's top over a cell it didn't: a formation's place can be past the rock's cells, in the hill a
+/// tunnel goes through (the cells taken round the recipe's 1.9 m tunnel end 3.5 m from its axis, BAND).
+/// Where it was, `stand_y` stood it on the hill: a mate's place in a tunnel's wall on the rock's top
+/// (#714's review: Flint 1.75 m to the side of a leader in its middle, y 6.95), then, the rock alone
+/// asked, a place past its cells on the hill's (the second review: the leader facing across the tunnel,
+/// Flint 4 m and Hawk 5.75 m to the side on the hill's top, y 6.95; a 3 m chamber's Hawk and the squad
+/// menu's members alike). With the leader in the open, or no volume ground (no cell taken), the hill
+/// isn't asked: a map without rock places its squad as before, and so does a leader at a hill's foot.
 fn into_cave(a: &world::Arena, p: Vec3, at: Vec3, top: f32) -> Vec3 {
-    let buried = |q: Vec2| [top, top + STEP_UP].iter().all(|y| a.in_rock(Vec3::new(q.x, *y, q.y)));
+    // (the leader in a cave: over the rock's cells, its top over his `top` there)
+    let cave = a.over_volume(at.x, at.z) && a.ground(at.x, at.z).is_some_and(|g| top < g);
+    let buried = |q: Vec2| {
+        let rock = a.over_volume(q.x, q.y);
+        [top, top + STEP_UP].iter().all(|&y| match rock {
+            true => a.in_rock(Vec3::new(q.x, y, q.y)),
+            false => cave && a.ground(q.x, q.y).is_some_and(|g| y < g),
+        })
+    };
     let (from, to) = (p.xz(), at.xz());
     if !buried(from) || buried(to) {
         return p;
