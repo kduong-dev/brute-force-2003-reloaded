@@ -233,7 +233,7 @@ fn make(mut commands: Commands, mut requests: ResMut<Requests>, mut asks: ResMut
         // (sitting on the point the effect is at, so on the ground it isn't half in it)
         commands.spawn((Name::new("effect marker"), Marker, Mesh3d(mesh.clone()), MeshMaterial3d(look.clone()), NotShadowCaster,
                         Transform::from_translation(Vec3::Y * MARKER_RADIUS), if tools.edit { Visibility::Inherited } else { Visibility::Hidden }, ChildOf(root)));
-        placements.add_as(number, Thing::Object { label: label.clone(), kind, team: None }, at, yaw, air, Some(root));
+        placements.add_as(number, Thing::Object { label: label.clone(), kind, team: None, light: super::editor_indoor::LightUse::Level }, at, yaw, air, Some(root));
         // (the selection says what its undo or paste did: play_editor_select.rs)
         if id.is_none() {
             status.message = Some((format!("Placed {label} (stays)"), MESSAGE_TIME));

@@ -847,13 +847,14 @@ fn clear_the_doors(v: &Vehicle, settled: Mat4, wreck: &[[Vec3; 3]], game: &Game,
 ///     (#635) the frame its turn ends (`Driving::flipping`: its turn plays out to where it lands, play_driving.rs `drive`): the hummer's model despawned, its collision taken out of the arena, its record taken off the scenery's list
 ///     (`Scenery::take_off`) and marked gone (`Arena::set_gone`: what hangs on it goes), the wreck's model spawned where the hummer
 ///     is (`Arena::moving_place`, else where the level puts it) dropped to rest on the floor (`settle`, from the wreck's lowest points as it
-///     stands), anyone its doors would stand on set down beyond them (`clear_the_doors`), its collision put in
+///     stands; lit as the hummer was, its light-usage's, or the map editor's switch's where it was switched indoors or outdoors, #705:
+///     play_editor_indoor.rs `LitAs`), anyone its doors would stand on set down beyond them (`clear_the_doors`), its collision put in
 ///     (`Arena::place`) at that pose, the fire started on it (`burn`) and a log line. A hummer whose wreck can't be had stays as it is, and burns.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn wreck(mut commands: Commands, mut states: Query<&mut Wrecks>, mut scenery: ResMut<Scenery>, game: Res<GameData>, mut player: ResMut<Player>,
                     mut squad: ResMut<Squad>, ctl: Res<VehicleControl>, usables: Option<Res<Usables>>,
                     mut spawns: ResMut<EffectSpawns>, mut level_materials: ResMut<Assets<LevelMaterial>>, roots: Roots,
-                    driving: Res<super::driving::Driving>) {
+                    driving: Res<super::driving::Driving>, switched: Option<Res<super::editor_indoor::Indoor>>) {
     let Ok(mut wrecks) = states.single_mut() else { return };
     let w = &mut *wrecks;
     let (Some(hummers), model) = (w.hummers.as_mut(), &w.model) else { return };
@@ -928,6 +929,8 @@ pub(super) fn wreck(mut commands: Commands, mut states: Query<&mut Wrecks>, mut 
             _ => continue,
         };
         hum.stage = Stage::Wrecked;
+        // (the light the map editor's switch gave the hummer, #705: its wreck keeps it, play_editor_indoor.rs `LitAs`)
+        let lit = switched.as_ref().and_then(|s| roots.iter().filter(|(_, l, p, _)| draws(*l, *p, hum.object)).find_map(|(e, ..)| s.light_of(e)));
         // its model away, its record off the scenery's list, its collision out of the arena, what hangs on it gone
         for (e, l, p, _) in &roots {
             if draws(l, p, hum.object) {
@@ -947,6 +950,9 @@ pub(super) fn wreck(mut commands: Commands, mut states: Query<&mut Wrecks>, mut 
         let cleared = nearby.iter().filter(|n| n.to.is_some()).count();
         let root = commands.spawn((Transform::from_matrix(settled), Visibility::default(), HummerWreck,
                                    Name::new(format!("{name} wreck")))).id();
+        if let Some(l) = lit {
+            commands.entity(root).insert(super::editor_indoor::LitAs(l));
+        }
         let (indoor, light_usage) = (&mut w.indoor, hum.light_usage);
         spawn_object_parts(&mut commands, &built.parts, root, |p| {
             if indoor_lit(light_usage, p.indoor) { indoor_material(&mut level_materials, indoor, &p.material) } else { p.material.clone() }

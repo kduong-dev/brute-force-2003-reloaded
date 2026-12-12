@@ -984,9 +984,10 @@ fn release_dead(s: &mut Scenery, log: bool, now: f32) {
 /// delay first), and the object gone once it's done (see the module notes); an `at_once` one (a
 /// turret) spawns every entry due in the one call and goes in it once the countdown is out
 /// (FUN_0015af20). An effect entry is handed to play_effects.rs (`EffectSpawn`), which starts it
-/// later this frame, before the damage areas are at work.
+/// later this frame, before the damage areas are at work. The debris and remains of one the map
+/// editor's switch lit indoors or outdoors keep that light (#705, play_editor_indoor.rs `LitAs`).
 pub(super) fn break_scenery(mut commands: Commands, time: Res<Time>, mut scenery: ResMut<Scenery>, player: Res<Player>, game: Res<GameData>,
-                            mut spawns: ResMut<super::effects::EffectSpawns>) {
+                            mut spawns: ResMut<super::effects::EffectSpawns>, switched: Option<Res<super::editor_indoor::Indoor>>) {
     let dt = frame_dt(&time);
     let s = &mut *scenery;
     let log = std::env::var("BF_SCENERY_LOG").is_ok();
@@ -1011,6 +1012,8 @@ pub(super) fn break_scenery(mut commands: Commands, time: Res<Time>, mut scenery
         };
         let (place, centre, push, explosive, name) = (s.list[i].place, s.list[i].centre, s.list[i].push, s.list[i].explosive, s.list[i].name);
         let killer = s.list[i].killer;
+        // (a placed one's light, the map editor's switch's: its debris and remains keep it)
+        let lit = s.list[i].entity.and_then(|e| switched.as_ref().and_then(|w| w.light_of(e))).map(super::editor_indoor::LitAs);
         for d in due {
             let kind = game.0.object_types.get(&d.kind).map_or(-1, |k| k.object_type);
             if log {
@@ -1060,6 +1063,9 @@ pub(super) fn break_scenery(mut commands: Commands, time: Res<Time>, mut scenery
                         let spin = Vec3::new(r(6) - 0.5, r(7) - 0.5, r(8) - 0.5) * 2.0 * DEBRIS_SPIN;
                         let e = commands.spawn((at, Visibility::default(), Name::new(format!("debris h_{:08x}", d.kind)),
                                                 super::pickups::Thrown { velocity, spin }, DebrisPiece { left: DEBRIS_LIFE, scale: at.scale })).id();
+                        if let Some(l) = lit {
+                            commands.entity(e).insert(l);
+                        }
                         for (mesh, mat) in &part.meshes {
                             commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(mat.clone()), Transform::default(), ChildOf(e)));
                         }
@@ -1069,6 +1075,9 @@ pub(super) fn break_scenery(mut commands: Commands, time: Res<Time>, mut scenery
                     // left behind where it stood (its collision is the arena's already)
                     let Some(model) = s.models.get(&d.kind) else { continue };
                     let e = commands.spawn((place, Visibility::default(), Name::new(format!("remains h_{:08x}", d.kind)))).id();
+                    if let Some(l) = lit {
+                        commands.entity(e).insert(l);
+                    }
                     for part in model {
                         for (mesh, mat) in &part.meshes {
                             commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(mat.clone()), NotShadowCaster,

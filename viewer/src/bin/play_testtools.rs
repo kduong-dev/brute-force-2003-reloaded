@@ -2460,8 +2460,8 @@ fn place(commands: &mut Commands, game: &mut Game, assets: &mut ModelAssets, pla
     let (pose, name) = (placed_at(e, spot.at(), yaw), format!("placed {}", e.label));
     let root = commands.spawn((pose, Visibility::default(), Name::new(name.clone()))).id();
     let team = e.kind.is_turret().then_some(turret_team);
-    placements.add_as(id, super::editor::Thing::Object { label: e.label.clone(), kind: e.kind, team }, spot.at(), yaw, matches!(spot, Spot::Air { .. }),
-                      Some(root));
+    placements.add_as(id, super::editor::Thing::Object { label: e.label.clone(), kind: e.kind, team, light: super::editor_indoor::LightUse::Level }, spot.at(),
+                      yaw, matches!(spot, Spot::Air { .. }), Some(root));
     commands.entity(root).insert(super::editor::PlacedId(id));
     let air = matches!(spot, Spot::Air { .. });
     let fall = || super::pickups::Thrown { velocity: Vec3::ZERO, spin: Vec3::ZERO };
@@ -2607,16 +2607,19 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
     // (what to put: the entry, where, turned how, the team a turret takes, and the number the selection
     // gave it, #187)
     let mut direct: Vec<(usize, Spot, f32, u8, Option<u32>)> = vec![];
+    // (#705: the light each one made again had, its listing's once it's placed)
+    let mut relit: Vec<(u32, super::editor_indoor::LightUse)> = vec![];
     // the selection's asks (#187, play_editor_select.rs): objects to make again (an undo, a redo) or
     // anew (a paste), each the entry of its kind put as it was listed (a staying effect's are
     // play_editor_effects.rs's, #691)
     for r in asks.take(|t| matches!(t, super::editor::Thing::Object { kind, .. } if !kind.is_effect())) {
-        let super::editor::Thing::Object { kind, team, label } = &r.thing else { continue };
+        let super::editor::Thing::Object { kind, team, label, light } = &r.thing else { continue };
         match list.0.iter().position(|e| e.kind == *kind) {
             Some(i) => {
                 let below = Vec3::new(r.at.x, floor_y(r.at.x, r.at.z, r.at.y + AIR_MIN_HEIGHT, world::Body::Character), r.at.z);
                 let spot = if r.air && r.at.y - below.y >= AIR_MIN_HEIGHT { Spot::Air { at: r.at, below } } else { Spot::Ground(r.at) };
                 direct.push((i, spot, r.yaw, team.unwrap_or(ENEMY_TEAM), Some(r.id)));
+                relit.push((r.id, *light));
             }
             None => println!("test tools: no object {label} to make again"),
         }
@@ -2738,6 +2741,9 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
             continue;
         };
         place(&mut commands, &mut game.0, &mut assets, &mut placements, &mut shelf, &list.0, i, at, yaw, team, number);
+        if let Some(&(_, light)) = relit.iter().find(|r| Some(r.0) == id) {
+            placements.set_light(number, light);
+        }
         // (the selection says what its undo or paste did: play_editor_select.rs)
         if id.is_none() {
             status.message = Some((format!("Placed {}", list.0[i].label), MESSAGE_TIME));
