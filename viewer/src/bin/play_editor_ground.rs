@@ -73,8 +73,10 @@
 //!    plan circle if its stroke began aimed on the ground (decided once, on its first frame). Their rings
 //!    are where the measure reaches the radius (`rim`), so they outline what's taken (not past a ridge,
 //!    where the line's slope eases again: the brush reaches there and the ring stops at the ridge); off a
-//!    steep face they're lifted along its normal. Cut still takes whole cells, top to bottom: on a wall a
-//!    cell is a facet as tall as the wall is over its width, so the hole is the facets whose middles are
+//!    steep face they're lifted along its normal. Where the pointer meets the rock of a cave (#714) they
+//!    measure from the heights' top over or under it (`measured_from`). Cut still takes whole cells, top
+//!    to bottom, of the heights alone, and leaves the rock's cells whole (#714, `Shape::taken`): on a wall
+//!    a cell is a facet as tall as the wall is over its width, so the hole is the facets whose middles are
 //!    in the sphere. The sculpting brushes, paint and Shade measure in plan, as before #716 (the product
 //!    owner's choice after #716's fifth round: measured in 3D on a steep face their ring popped as the
 //!    pointer moved, a drag left a serrated top edge and a fin a cell wide on a wall's top, a small brush's
@@ -587,9 +589,9 @@ enum Was {
 /// A stroke under way: what it changes as it was when it began, what it does (the pick as it began:
 /// sculpting, a texture painted, the paint erased), the vertices it has changed, Flatten's height (the
 /// ground's under the brush's middle as it began), what drives it, and how many frames it has had; a
-/// Cut or Fill stroke's (#692) cells it has changed, and the cells under a pool Cut left alone; a
-/// Fill stroke's footprint (#716's third review, `reach_of`): whether its first frame was aimed over a
-/// hole; a Shade stroke's (#705's review) most weight its brush has had at each vertex (`stroke_paint`;
+/// Cut or Fill stroke's (#692) cells it has changed, the cells under a pool Cut left alone, and whether
+/// its first frame was aimed over a hole (#716's third review: set for both, Fill's footprint by it,
+/// `reach_of`; Cut's measure doesn't read it); a Shade stroke's (#705's review) most weight its brush has had at each vertex (`stroke_paint`;
 /// none until it shades).
 struct Stroke {
     was: Was,
@@ -1316,7 +1318,9 @@ fn ground_tool(mut ground: ResMut<Ground>, mut sel: ResMut<Selection>, mut tools
                 // (#692: Cut or Fill, as the stroke began; the cells it changed, and the heights Fill gave)
                 Mode::Sculpt if matches!(s.was, Was::Holes { .. }) => {
                     let fill = matches!(s.was, Was::Holes { fill: true, .. });
-                    // (#716: Fill's footprint as its first frame was aimed, `reach_of`)
+                    // (#716: from the heights' top where the pointer is on the rock, `measured_from`; Fill's
+                    // footprint as its first frame was aimed, `reach_of`)
+                    let at = measured_from(shape, at);
                     let from_hole = *s.fill_from_hole.get_or_insert_with(|| shape.over_hole(at.x, at.z));
                     let done = cut_brush(shape, at, &CutRule { radius: g.radius, falloff, fill }, from_hole, &g.pools, &mut s.kept);
                     if let Some(cells) = done.cells {
@@ -1412,7 +1416,8 @@ fn ground_tool(mut ground: ResMut<Ground>, mut sel: ResMut<Selection>, mut tools
     // and Shade's the plan circle; Cut's and Fill's where their measure reaches them, #716, `rim`: on a
     // steep face where the sphere meets it); Cut's and Fill's inner one where the brush's weight is half,
     // inside which they take whole cells (#692, `cut_brush`)
-    // (#716: Fill's by its stroke's first frame while one is under way)
+    // (#716: Fill's by its stroke's first frame while one is under way; Cut's and Fill's from the heights'
+    // top where the pointer is on the rock, `measured_from`)
     if let Some(at) = g.at.filter(|_| floor && (open || g.stroke.is_some())) {
         let shape = g.shape.as_ref();
         let kind = match (&g.mode, g.brush) {
@@ -1421,6 +1426,10 @@ fn ground_tool(mut ground: ResMut<Ground>, mut sel: ResMut<Selection>, mut tools
                 from_hole: g.stroke.as_ref().and_then(|s| s.fill_from_hole).unwrap_or_else(|| shape.is_some_and(|s| s.over_hole(at.x, at.z))),
             }),
             _ => None,
+        };
+        let at = match shape.filter(|_| kind.is_some()) {
+            Some(s) => measured_from(s, at),
+            None => at,
         };
         ring(&mut gizmos, at, g.radius, shape, kind, RING);
         let share = if g.mode == Mode::Sculpt && g.brush.holes() { FALLOFFS[g.falloff] * 0.5 } else { FALLOFFS[g.falloff] };
@@ -2145,6 +2154,29 @@ fn steepness(grade: f32) -> f32 {
     ((grade.atan() - PLAN_ANGLE) / (SPHERE_ANGLE - PLAN_ANGLE)).clamp(0.0, 1.0)
 }
 
+/// How far (m) the pointer's point can be off the heights' surface under it and still count as on it
+/// (#716 with #714's caves, `measured_from`). The demo's: the arena's ray and `height_of` meet the same
+/// triangles (`GroundGrid::cell_tris`'s), so on the heights they agree to float error, far under it; a
+/// point on the rock's mesh (a cave's floor, wall or roof, a lump) is off by as much as the cave is deep
+/// (0.24 m to 8 m in #716's runs in #714's tunnel).
+const ROCK_GAP: f32 = 0.01;
+
+/// Where Cut and Fill measure from with the brush at `at` (#716 with #714's caves, `reach_of`, `rim`,
+/// `cut_brush`): `at` itself, or, where the pointer met the volume ground's rock rather than the heights
+/// (more than ROCK_GAP off them), the heights' top over or under it (`height_of`). Their measure reads
+/// the heights alone: from a point inside a deep cave all of them were out of reach, so Cut took nothing
+/// and its ring shrank to a point inside the rock; from a shallow cave's floor it could reach the hill's
+/// top beside it. From the top, the ring is on the surface and Cut takes what it outlines there; the
+/// rock's own cells stay whole either way (#714, `Shape::taken`, `cut_brush`). The coordinator's call on
+/// #716's merge of #714: the demo's rule, the game's ground has neither caves nor holes.
+fn measured_from(shape: &Shape, at: Vec3) -> Vec3 {
+    let top = height_of(Some(shape), at.x, at.z);
+    if shape.volume.is_empty() || (at.y - top).abs() <= ROCK_GAP {
+        return at;
+    }
+    Vec3::new(at.x, top, at.z)
+}
+
 /// Whether the brush's middle at `at` is on the ground, not over a hole (#716's review): `sphere_share`
 /// leaves a side over a hole out only from there.
 fn on_ground_at(shape: &Shape, at: Vec3) -> bool {
@@ -2169,7 +2201,8 @@ struct Reach {
 }
 
 impl Reach {
-    /// The plan circle's measure, as before #716 (no ground to measure on).
+    /// The plan circle's measure, as before #716: a Fill begun aimed on the ground (`reach_of`), and a
+    /// ring with no ground to measure on (`ring`).
     const PLAN: Reach = Reach { share: 0.0, line: false };
 }
 
@@ -2594,9 +2627,12 @@ const RIM_HALVINGS: usize = 12;
 /// there, `height_of`, by `r`, `reach_of`'s at `at`) first comes to `radius`.
 /// On flat or gentle ground that's `radius` itself, to the bit (the plan circle of before); on a steep
 /// face less, so the ring is where the brush's sphere meets the ground. Walked out in steps a fraction
-/// of a cell (RIM_STEP), then halved down to the crossing.
+/// of a cell (RIM_STEP), then halved down to the crossing. The plan circle's measure (`Reach::PLAN`: a
+/// Fill begun on the ground) is the radius at once, the same to the bit as the walk's end (#716's
+/// review: a 24 m brush's two rings on a 0.25 m grid walk about 19,000 heights a frame, which Cut's and
+/// a Fill's begun over a hole still do; editor.md's frame-time table).
 fn rim(at: Vec3, dir: Vec2, radius: f32, shape: Option<&Shape>, r: Reach) -> f32 {
-    let Some(s) = shape else { return radius };
+    let Some(s) = shape.filter(|_| r.share > 0.0 || r.line) else { return radius };
     let steps = ((radius / (s.grid.spacing * RIM_STEP)).ceil() as usize).max(1);
     let measure = |d: f32| {
         let (x, z) = (at.x + d * dir.x, at.z + d * dir.y);
@@ -2624,10 +2660,10 @@ fn rim(at: Vec3, dir: Vec2, radius: f32, shape: Option<&Shape>, r: Reach) -> f32
 
 /// A ring of `radius` m round `at` on the ground, in `color`. The sculpting brushes', paint's and
 /// Shade's (`kind` None): the plan circle, RING_LIFT over the ground (`height_of`), as before #716.
-/// Cut's and Fill's (`kind`): where their measure from `at` is `radius` (#716, `rim`, `reach_of`: on
-/// flat or gentle ground the plan circle, on a steep face where its sphere meets the face; Fill's aimed
-/// on the ground the plan circle), RING_LIFT over the ground, off a face steeper than PLAN_GRADE along
-/// its normal (straight up, the line would lie in it).
+/// Cut's and Fill's (`kind`; `at` on the heights, `measured_from`): where their measure from `at` is
+/// `radius` (#716, `rim`, `reach_of`: on flat or gentle ground the plan circle, on a steep face where its
+/// sphere meets the face; Fill's aimed on the ground the plan circle), RING_LIFT over the ground, off a
+/// face steeper than PLAN_GRADE along its normal (straight up, the line would lie in it).
 fn ring(gizmos: &mut Gizmos, at: Vec3, radius: f32, shape: Option<&Shape>, kind: Option<Footprint>, color: Color) {
     let Some(kind) = kind else {
         let points = (0..=RING_SEGMENTS).map(|k| {
@@ -3178,7 +3214,7 @@ mod tests {
         assert!((0..side * side).filter(|k| !off.contains(k)).all(|k| s.heights[k] == rim[k]));
     }
 
-    /// #716: the brushes' measure is the plan distance on gentle ground, to the bit; the straight-line
+    /// #716: Cut's and Fill's measure is the plan distance on gentle ground, to the bit; the straight-line
     /// one aimed at a steep face (or to a point up or down a wall); never less than the plan distance;
     /// and up or down a slope from the flat its reach falls as the slope steepens (no bulge).
     #[test]
@@ -3257,7 +3293,11 @@ mod tests {
         (s.paint, flat.paint) = (layers(&s), layers(&flat));
         for layer in [0, 1] {
             let rule = PaintRule { layer: Some(layer), radius: 3.0, amount: 0.5, falloff: 0.5 };
-            assert_eq!(paint(&mut s, aim, &rule), paint(&mut flat, aim, &rule));
+            assert_eq!(paint(&mut s, aim, &rule).expect("painted"), paint(&mut flat, aim, &rule).expect("painted"));
+            // (#716's review: the aim's vertex took the stroke's amount, so it painted, and so did the
+            // floor and the top 2.5 m off in plan)
+            assert_eq!(s.paint[layer].weights[at(1.0)], 0.5, "layer {layer}");
+            assert!(s.paint[layer].weights[at(-1.5)] > 0.0 && s.paint[layer].weights[at(3.5)] > 0.0, "layer {layer}");
         }
         assert!(s.paint.iter().zip(&flat.paint).all(|(a, b)| a.weights == b.weights));
     }
@@ -3853,6 +3893,46 @@ mod tests {
         // the rock's)
         let done = cut_on(&mut s, Vec2::new(0.1, 0.1), &CutRule { radius: 0.3, falloff: 0.0, fill: false }, &[], &mut kept);
         assert!(!s.hole(i, j) && done.count == 0, "Cut leaves the rock's cell whole");
+    }
+
+    /// #716 with #714's caves (`measured_from`): Cut aimed at a cave's floor inside a plateau measures from
+    /// the plateau's top over it, so it takes the top's cells round the aim, its plan circle, and leaves
+    /// the rock's whole; from the floor itself the top, 7.5 m up, was out of reach of a 5 m Cut and it
+    /// took nothing.
+    /// On the heights, and on a ground with no rock, the pointer's point is kept as it is.
+    #[test]
+    fn a_cut_aimed_at_the_rock_measures_from_the_top() {
+        let mut s = Shape::flat(32.0, 0.5);
+        let side = s.grid.side();
+        for k in 0..side * side {
+            let p = s.grid.point(k % side, k / side, 0.0);
+            if p.x.abs() <= 6.0 && p.z.abs() <= 6.0 {
+                s.heights[k] = GROUND + 8.0;
+            }
+        }
+        let floor = Vec3::new(0.1, GROUND + 0.5, 0.1);
+        assert_eq!(measured_from(&s, floor), floor, "no rock: the point as it is");
+        let rule = super::super::editor_volume::Rule { fill: false, radius: 1.0, amount: 0.5, falloff: 0.5 };
+        let was = s.volume.snapshot();
+        for _ in 0..4 {
+            super::super::editor_volume::brush(&mut s, &was, Vec3::new(0.0, GROUND + 1.0, 0.0), &rule);
+        }
+        let (i, j) = s.grid.cell_at(0.1, 0.1).unwrap();
+        assert!(s.taken(i, j), "the cave's cell is the rock's");
+        let top = Vec3::new(0.1, GROUND + 8.0, 0.1);
+        assert_eq!(measured_from(&s, floor), top);
+        assert_eq!(measured_from(&s, on(&s, Vec2::new(3.3, -2.1))), on(&s, Vec2::new(3.3, -2.1)), "on the heights: as it is");
+        let cut = CutRule { radius: 5.0, falloff: 0.0, fill: false };
+        let mut from_floor = s.clone();
+        assert_eq!(cut_brush(&mut from_floor, floor, &cut, false, &[], &mut Default::default()).count, 0);
+        let aim = measured_from(&s, floor);
+        let done = cut_brush(&mut s, aim, &cut, false, &[], &mut Default::default());
+        let n = s.grid.cells as usize;
+        let mid = |c: usize| s.grid.origin + Vec2::new((c % n) as f32 + 0.5, (c / n) as f32 + 0.5) * 0.5;
+        let holes: Vec<usize> = (0..n * n).filter(|&c| s.holes[c]).collect();
+        // (the plan circle's cells on the top, but the rock's: the cave's columns, 5 m across)
+        let circle: Vec<usize> = (0..n * n).filter(|&c| mid(c).distance(top.xz()) < 5.0 && !from_floor.taken(c % n, c / n)).collect();
+        assert!(done.count > 150 && holes == circle, "{} of {}", done.count, circle.len());
     }
 
     /// #714, the PO's cap: Carve and Fill rock go to 12 m (ROCK_RADIUS), the heights brushes to 24 m; a
