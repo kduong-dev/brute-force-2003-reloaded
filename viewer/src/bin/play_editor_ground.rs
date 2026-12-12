@@ -41,9 +41,11 @@
 //!    The same for every brush, paint and Cut and Fill, but over a hole (`reach_of`, #716's review: a
 //!    hole keeps the heights the ground had when it was cut, which sculpting round it leaves behind):
 //!    the sculpting brushes and paint use the line's slope only aimed on the ground, Cut always (from a
-//!    held Cut's second frame its middle is over its own hole), Fill never, and aimed on the ground Fill
-//!    is the plan circle. The corners of the cell under the middle are measured in plan (`under_aim`),
-//!    so a brush smaller than a wall's facet still moves and paints it. The rings are
+//!    held Cut's second frame its middle is over its own hole), Fill never, and Fill is the plan circle
+//!    if its stroke began aimed on the ground (decided once, on its first frame). A sculpting brush or
+//!    paint whose measure reaches no vertex on the ground measures the corners of the cell under its
+//!    middle in plan (`facet_under`), so a brush smaller than a wall's facet still moves and paints it,
+//!    and the facet is drawn in its ring's stead. The rings are
 //!    where it reaches the radius (`rim`), so they outline what's taken (not past a ridge, where the
 //!    line's slope eases again: the brush reaches there and the ring stops at the ridge); off a steep
 //!    face they're lifted along its normal.
@@ -490,7 +492,9 @@ enum Was {
 /// A stroke under way: what it changes as it was when it began, what it does (the pick as it began:
 /// sculpting, a texture painted, the paint erased), the vertices it has changed, Flatten's height (the
 /// ground's under the brush's middle as it began), what drives it, and how many frames it has had; a
-/// Cut or Fill stroke's (#692) cells it has changed, and the cells under a pool Cut left alone.
+/// Cut or Fill stroke's (#692) cells it has changed, and the cells under a pool Cut left alone; a
+/// Fill stroke's footprint (#716's third review, `reach_of`): whether its first frame was aimed over a
+/// hole.
 struct Stroke {
     was: Was,
     mode: Mode,
@@ -500,6 +504,7 @@ struct Stroke {
     frames: u32,
     cells: Option<Span>,
     kept: std::collections::HashSet<usize>,
+    fill_from_hole: Option<bool>,
 }
 
 /// A change of the tool's settings by a step (a button, the wheel) or to a value (a hook).
@@ -1150,7 +1155,9 @@ fn ground_tool(mut ground: ResMut<Ground>, mut sel: ResMut<Selection>, mut tools
                 // (#692: Cut or Fill, as the stroke began; the cells it changed, and the heights Fill gave)
                 Mode::Sculpt if matches!(s.was, Was::Holes { .. }) => {
                     let fill = matches!(s.was, Was::Holes { fill: true, .. });
-                    let done = cut_brush(shape, at, &CutRule { radius: g.radius, falloff, fill }, &g.pools, &mut s.kept);
+                    // (#716: Fill's footprint as its first frame was aimed, `reach_of`)
+                    let from_hole = *s.fill_from_hole.get_or_insert_with(|| shape.over_hole(at.x, at.z));
+                    let done = cut_brush(shape, at, &CutRule { radius: g.radius, falloff, fill }, from_hole, &g.pools, &mut s.kept);
                     if let Some(cells) = done.cells {
                         g.holed = Some(join(g.holed, cells));
                         s.cells = Some(join(s.cells, cells));
@@ -1232,13 +1239,23 @@ fn ground_tool(mut ground: ResMut<Ground>, mut sel: ResMut<Selection>, mut tools
     // the rings: the brush's and its falloff's inner one, on the ground where its measure reaches them
     // (#716, `rim`: on a steep face where its sphere meets it); Cut's and Fill's inner one where the
     // brush's weight is half, inside which they take whole cells (#692, `cut_brush`)
+    // (#716: Fill's by its stroke's first frame while one is under way; a sculpting brush's or the
+    // paint's that reaches no vertex by its measure, the facet under its middle it moves instead,
+    // `facet_under`)
     if let Some(at) = g.at.filter(|_| floor && (open || g.stroke.is_some())) {
+        let shape = g.shape.as_ref();
         let kind = match (&g.mode, g.brush) {
             (Mode::Sculpt, Brush::Cut) => Footprint::Cut,
-            (Mode::Sculpt, Brush::Fill) => Footprint::Fill,
+            (Mode::Sculpt, Brush::Fill) => Footprint::Fill {
+                from_hole: g.stroke.as_ref().and_then(|s| s.fill_from_hole).unwrap_or_else(|| shape.is_some_and(|s| s.over_hole(at.x, at.z))),
+            },
             _ => Footprint::Ground,
         };
-        ring(&mut gizmos, at, g.radius, g.shape.as_ref(), kind, RING);
+        let facet = shape.filter(|_| kind == Footprint::Ground).and_then(|s| Some((s, facet_under(s, at, g.radius, reach_of(s, at, kind))?)));
+        if let Some((s, cell)) = facet {
+            return draw_facet(&mut gizmos, s, cell, RING);
+        }
+        ring(&mut gizmos, at, g.radius, shape, kind, RING);
         let share = if g.mode == Mode::Sculpt && g.brush.holes() { FALLOFFS[g.falloff] * 0.5 } else { FALLOFFS[g.falloff] };
         let inner = g.radius * (1.0 - share);
         if inner > 0.05 && inner < g.radius - 0.05 {
@@ -1791,7 +1808,7 @@ fn start_stroke(g: &mut Ground, sel: &mut Selection, by: Driver, floor: bool, sa
         }
         Mode::Pool(_) => return,
     };
-    g.stroke = Some(Stroke { was, mode: g.mode.clone(), span: None, level: None, by, frames: 0, cells: None, kept: Default::default() });
+    g.stroke = Some(Stroke { was, mode: g.mode.clone(), span: None, level: None, by, frames: 0, cells: None, kept: Default::default(), fill_from_hole: None });
 }
 
 /// The stroke under way ends: the vertices it changed, before and after, a step (none if it changed
@@ -1911,7 +1928,9 @@ fn on_ground_at(shape: &Shape, at: Vec3) -> bool {
 enum Footprint {
     Ground,
     Cut,
-    Fill,
+    /// Fill, and whether its stroke began aimed over a hole (#716's third review: decided once, on the
+    /// stroke's first frame, `Stroke::fill_from_hole`).
+    Fill { from_hole: bool },
 }
 
 /// What a brush measures by from its middle (#716, `brush_distance`): how much of a sphere it is there
@@ -1941,18 +1960,21 @@ impl Reach {
 ///  - **Cut**: the line's slope always. Held still or dragged, from its second frame its middle is over
 ///    the hole its first frame cut; without the line a Cut held at a wall's foot or top took the wall's
 ///    whole column from there, the ticket's bug. Its cost: aimed into an older hole whose rim was raised
-///    since, it measures down from the rim's height to the leftovers and takes little (aim at the rim);
-///  - **Fill**: its cells are holes, their heights leftovers, so never the line's slope. Aimed on the
-///    ground the plan circle (a Fill from a steep raised rim measured the leftovers below it as a sphere
-///    and stalled); aimed over a hole as much of a sphere as the leftovers' slope, so a wall's own hole
-///    fills as the wall's sphere.
+///    or lowered since, it measures from the rim's height to the leftovers and takes little (aim at the
+///    rim);
+///  - **Fill**: its cells are holes, their heights leftovers, so never the line's slope. Begun aimed on
+///    the ground the plan circle (a Fill from a steep raised rim measured the leftovers below it as a
+///    sphere and stalled); begun over a hole as much of a sphere as the slope under its middle, so a
+///    wall's own hole fills as the wall's sphere. Decided as the stroke begins, not each frame: a Fill
+///    held over a wall's hole puts back the cells under its middle, its middle is on the ground from its
+///    second frame, and it took the plan circle's column of the wall from there, its ring jumping.
 fn reach_of(shape: &Shape, at: Vec3, kind: Footprint) -> Reach {
     let on = on_ground_at(shape, at);
     match kind {
         Footprint::Ground => Reach { share: sphere_share(shape, at), line: on, over_holes: false },
         Footprint::Cut => Reach { share: sphere_share(shape, at), line: true, over_holes: true },
-        Footprint::Fill if on => Reach::PLAN,
-        Footprint::Fill => Reach { share: sphere_share(shape, at), line: false, over_holes: false },
+        Footprint::Fill { from_hole: false } => Reach::PLAN,
+        Footprint::Fill { from_hole: true } => Reach { share: sphere_share(shape, at), line: false, over_holes: false },
     }
 }
 
@@ -2006,12 +2028,53 @@ fn brush_distance(plan: f32, rise: f32, share: f32, line: bool) -> f32 {
     (plan * plan + w * rise * rise).sqrt()
 }
 
-/// Whether vertex (i, j) of `grid` is a corner of the cell under `at` (x, z) (#716's second review):
-/// the sculpting brushes and paint measure those in plan, as Cut always takes the cell under its middle,
-/// so a brush smaller than the facet it's aimed at still moves and paints it (on a 10 m wall over two
-/// half-metre cells the nearest vertex is 1.6 m from the aim, and a brush of 1.25 m did nothing).
-fn under_aim(grid: &GroundGrid, at: Vec2, i: usize, j: usize) -> bool {
-    grid.cell_at(at.x, at.y).is_some_and(|(a, b)| (i == a || i == a + 1) && (j == b || j == b + 1))
+/// The cell under `at` whose corners the sculpting brushes and paint of `radius` measure in plan (#716's
+/// second and third reviews): only when their measure `r` (`reach_of`) reaches no vertex on the ground
+/// and the plan distance reaches a corner of that cell on it. A brush smaller than the facet it's aimed
+/// at then still moves and paints that facet, as Cut always takes the cell under its middle (on a 10 m
+/// wall over two half-metre cells the nearest vertex is 1.6 m from the aim, and a brush of 1.25 m did
+/// nothing). Not otherwise: given to a brush that reaches vertices by its sphere, the facet's corners
+/// took the plan weight, metres from the aim up and down a wall, and a 6 m Raise held on a sheer wall grew
+/// a one-cell tooth (+2.00 m at those corners, +0.43 and +1.08 beside them). Paint goes by the same
+/// rule: its corners at the plan weight were as far outside the ring. The vertices looked at are those
+/// within `radius` seen from above (the brush's measure is never less); on flat or gentle ground the
+/// measure is the plan distance, so the fallback never acts where a plan circle would differ.
+fn facet_under(shape: &Shape, at: Vec3, radius: f32, r: Reach) -> Option<(usize, usize)> {
+    let grid = shape.grid;
+    let (a, b) = grid.cell_at(at.x, at.z)?;
+    let side = grid.side();
+    let plan = |i: usize, j: usize| {
+        let p = grid.point(i, j, 0.0);
+        Vec2::new(p.x, p.z).distance(at.xz())
+    };
+    let on = |i: usize, j: usize| shape.on_ground(i, j);
+    let reached = |i: usize, j: usize| {
+        let d = plan(i, j);
+        d < radius && on(i, j) && brush_distance(d, shape.heights[j * side + i] - at.y, r.share, r.line) < radius
+    };
+    // (the cell's corners first, the nearest vertices: a brush that reaches one is its sphere, and the
+    // box isn't walked)
+    let cell = corners(a, b);
+    if !cell.iter().any(|&(i, j)| on(i, j) && plan(i, j) < radius) || cell.iter().any(|&(i, j)| reached(i, j)) {
+        return None;
+    }
+    let n = grid.cells as usize;
+    let index = |x: f32| x / grid.spacing;
+    let reach = index(radius);
+    let range = |f: f32| ((f - reach).floor().max(0.0) as usize, (f + reach).ceil().clamp(0.0, n as f32) as usize);
+    let ((i0, i1), (j0, j1)) = (range(index(at.x - grid.origin.x)), range(index(at.z - grid.origin.y)));
+    let any = (j0..=j1).any(|j| (i0..=i1).any(|i| reached(i, j)));
+    (!any).then_some((a, b))
+}
+
+/// The four corners (vertices) of cell (a, b): (a, b), (a + 1, b), (a, b + 1), (a + 1, b + 1).
+fn corners(a: usize, b: usize) -> [(usize, usize); 4] {
+    [(a, b), (a + 1, b), (a, b + 1), (a + 1, b + 1)]
+}
+
+/// Whether vertex (i, j) is a corner of `cell` (`facet_under`'s), if there's one.
+fn corner_of(cell: Option<(usize, usize)>, i: usize, j: usize) -> bool {
+    cell.is_some_and(|(a, b)| (i == a || i == a + 1) && (j == b || j == b + 1))
 }
 
 /// The brush's weight `d` m from its middle (see the module's notes; `brush_distance` measures `d`): 1 out to
@@ -2035,6 +2098,7 @@ fn weight(d: f32, radius: f32, falloff: f32) -> f32 {
 /// if any. Cut and Fill move none (`cut_brush`).
 fn brush(shape: &mut Shape, at: Vec3, rule: &Rule) -> Option<Span> {
     let r = reach_of(shape, at, Footprint::Ground);
+    let facet = facet_under(shape, at, rule.radius, r);
     let (at, at_y) = (at.xz(), at.y);
     let grid = shape.grid;
     let (n, side) = (grid.cells as usize, grid.side());
@@ -2055,9 +2119,9 @@ fn brush(shape: &mut Shape, at: Vec3, rule: &Rule) -> Option<Span> {
             let p = grid.point(i, j, 0.0);
             let k = j * side + i;
             // (#716: measured in 3D on a steep face, `brush_distance`; the corners of the cell under the
-            // middle in plan, `under_aim`)
+            // middle in plan where that reaches no vertex, `facet_under`)
             let plan = Vec2::new(p.x, p.z).distance(at);
-            let d = if under_aim(&grid, at, i, j) { plan } else { brush_distance(plan, shape.heights[k] - at_y, r.share, r.line) };
+            let d = if corner_of(facet, i, j) { plan } else { brush_distance(plan, shape.heights[k] - at_y, r.share, r.line) };
             let w = weight(d, rule.radius, rule.falloff);
             // (#692: a vertex on the ground alone, its own cells looked at; on a ground with no hole every one is)
             if w <= 0.0 || !shape.on_ground(i, j) {
@@ -2112,6 +2176,7 @@ struct PaintRule {
 /// vertices it changed and the layers it changed, if any.
 fn paint(shape: &mut Shape, at: Vec3, rule: &PaintRule) -> Option<Painted> {
     let r = reach_of(shape, at, Footprint::Ground);
+    let facet = facet_under(shape, at, rule.radius, r);
     let (at, at_y) = (at.xz(), at.y);
     let grid = shape.grid;
     let (n, side) = (grid.cells as usize, grid.side());
@@ -2129,9 +2194,9 @@ fn paint(shape: &mut Shape, at: Vec3, rule: &PaintRule) -> Option<Painted> {
             let p = grid.point(i, j, 0.0);
             let k = j * side + i;
             // (#716: measured in 3D on a steep face, `brush_distance`; the corners of the cell under the
-            // middle in plan, `under_aim`)
+            // middle in plan where that reaches no vertex, `facet_under`)
             let plan = Vec2::new(p.x, p.z).distance(at);
-            let d = if under_aim(&grid, at, i, j) { plan } else { brush_distance(plan, shape.heights[k] - at_y, r.share, r.line) };
+            let d = if corner_of(facet, i, j) { plan } else { brush_distance(plan, shape.heights[k] - at_y, r.share, r.line) };
             let w = weight(d, rule.radius, rule.falloff) * rule.amount;
             // (#692: its own cells looked at; on a ground with no hole every vertex is on it)
             if w <= 0.0 || !shape.on_ground(i, j) {
@@ -2182,9 +2247,10 @@ struct CutDone {
 /// and so is the cell under its middle, so the smallest brush takes one. Cut leaves a cell under one
 /// of `pools` alone (a pool needs a bottom, `Pool::over_cell`) and puts it in `kept` (a cell's
 /// number, `j cells + i`); Fill gives the vertices it puts back on the ground that were on none the
-/// ground's heights round them (`fill_heights`).
-fn cut_brush(shape: &mut Shape, at: Vec3, rule: &CutRule, pools: &[Pool], kept: &mut std::collections::HashSet<usize>) -> CutDone {
-    let r = reach_of(shape, at, if rule.fill { Footprint::Fill } else { Footprint::Cut });
+/// ground's heights round them (`fill_heights`). `from_hole`: Fill's stroke began aimed over a hole
+/// (#716, `reach_of`; Cut's is unused).
+fn cut_brush(shape: &mut Shape, at: Vec3, rule: &CutRule, from_hole: bool, pools: &[Pool], kept: &mut std::collections::HashSet<usize>) -> CutDone {
+    let r = reach_of(shape, at, if rule.fill { Footprint::Fill { from_hole } } else { Footprint::Cut });
     let (at, at_y) = (at.xz(), at.y);
     let mut done = CutDone { cells: None, count: 0, heights: None };
     let grid = shape.grid;
@@ -2400,6 +2466,20 @@ fn ring(gizmos: &mut Gizmos, at: Vec3, radius: f32, shape: Option<&Shape>, kind:
         }
     });
     gizmos.linestrip(points, color);
+}
+
+/// The outline of `cell` of `shape` in `color` (#716's third review): the facet a sculpting brush or
+/// the paint moves in its ring's stead where its measure reaches no vertex (`facet_under`), its four
+/// sides straight between its corners (a cell's sides are its triangles' edges), RING_LIFT off it, along
+/// its normal where it's steeper than PLAN_GRADE (as `ring`'s).
+fn draw_facet(gizmos: &mut Gizmos, shape: &Shape, cell: (usize, usize), color: Color) {
+    let grid = shape.grid;
+    let side = grid.side();
+    let [a, b, c, d] = corners(cell.0, cell.1).map(|(i, j)| grid.point(i, j, shape.heights[j * side + i]));
+    // (the cell's slope along x and z, by its corners)
+    let slope = Vec2::new((b.y + d.y) - (a.y + c.y), (c.y + d.y) - (a.y + b.y)) / (2.0 * grid.spacing);
+    let lift = if slope.length() <= PLAN_GRADE { Vec3::Y * RING_LIFT } else { Vec3::new(-slope.x, 1.0, -slope.y).normalize() * RING_LIFT };
+    gizmos.linestrip([a, b, d, c, a].map(|p| p + lift), color);
 }
 
 /// The drawn pieces of a grid (see CHUNK): each one's place, in pieces from its least corner.
@@ -2699,7 +2779,8 @@ mod tests {
     }
     fn cut_on(s: &mut Shape, at: Vec2, rule: &CutRule, pools: &[Pool], kept: &mut std::collections::HashSet<usize>) -> CutDone {
         let p = on(s, at);
-        cut_brush(s, p, rule, pools, kept)
+        let from_hole = s.over_hole(at.x, at.y);
+        cut_brush(s, p, rule, from_hole, pools, kept)
     }
 
     /// A rule of `brush` 2 m round, moving the ground `strength` m a frame at its full weight, with no
@@ -2967,7 +3048,7 @@ mod tests {
         assert!(mids.iter().all(|m| (m.x - 1.0).abs() == 0.25), "{mids:?}");
         // (the plan circle took the floor and the top too, from x -2 to 4)
         let mut plan = Shape::flat(32.0, 0.5);
-        let done = cut_brush(&mut plan, Vec3::new(1.0, GROUND, 0.0), &rule, &[], &mut std::collections::HashSet::new());
+        let done = cut_brush(&mut plan, Vec3::new(1.0, GROUND, 0.0), &rule, false, &[], &mut std::collections::HashSet::new());
         assert!(done.count > 2 * mids.len());
         let mut s = cliff();
         let span = brush_on(&mut s, Vec2::new(1.0, 0.0), &Rule { brush: Brush::Raise, radius: 3.0, strength: 0.1, falloff: 0.0, goal: 0.0 }).unwrap();
@@ -3040,7 +3121,7 @@ mod tests {
         let first = cut_on(&mut c, Vec2::new(1.0, 0.0), &rule(false), &[], &mut new()).count;
         let at = on(&c, Vec2::new(1.0, 0.4));
         assert!(c.over_hole(at.x, at.z) && sphere_share(&c, at) == 1.0);
-        let second = cut_brush(&mut c, at, &rule(false), &[], &mut new()).count;
+        let second = cut_brush(&mut c, at, &rule(false), false, &[], &mut new()).count;
         assert!(first > 0 && second < first, "{first} {second}");
     }
 
@@ -3059,6 +3140,66 @@ mod tests {
         s.paint = vec![Layer { key: key(1), weights: vec![0.0; side * side] }];
         assert!(paint_on(&mut s, Vec2::new(1.25, 0.25), &PaintRule { layer: Some(0), radius: 1.25, amount: 1.0, falloff: 0.0 }).is_some());
         assert_eq!(s.paint[0].weights.iter().filter(|w| **w > 0.0).count(), 4);
+        // (the fallback acts: the ring is the facet, `facet_under`)
+        let at = on(&s, Vec2::new(1.25, 0.25));
+        assert_eq!(facet_under(&s, at, 1.25, reach_of(&s, at, Footprint::Ground)), Some((34, 32)));
+    }
+
+    /// #716's third review: a brush that reaches vertices by its sphere measures the facet under its
+    /// middle as it does the rest, so a big Raise held on a wall rises smoothly round the aim (the second
+    /// build gave the facet's corners the plan weight: a one-cell tooth, here +2.00 m at a corner against
+    /// +0.10 a cell beside it; the reviewer's model +2.00 against +0.43 and +1.08).
+    #[test]
+    fn a_big_brush_on_a_wall_has_no_tooth() {
+        // (a sheer wall: 10 m over the one cell from x 0.5 to 1)
+        let mut s = Shape::flat(32.0, 0.5);
+        let side = s.grid.side();
+        for k in 0..side * side {
+            let x = s.grid.point(k % side, k / side, 0.0).x;
+            s.heights[k] = GROUND + if x >= 1.0 { 10.0 } else { 0.0 };
+        }
+        let was = s.heights.clone();
+        let aim = Vec2::new(0.75, 0.25);
+        let at = on(&s, aim);
+        assert_eq!(facet_under(&s, at, 6.0, reach_of(&s, at, Footprint::Ground)), None);
+        let raise = Rule { brush: Brush::Raise, radius: 6.0, strength: 2.0 / 15.0, falloff: 0.5, goal: 0.0 };
+        for _ in 0..15 {
+            brush_on(&mut s, aim, &raise);
+        }
+        let rise = |i: usize, j: usize| s.heights[j * side + i] - was[j * side + i];
+        // (the facet's corners, (33, 32) to (34, 33), against the vertices a cell either side along z)
+        for i in [33, 34] {
+            for (j, beside) in [(32, 31), (33, 34)] {
+                assert!((rise(i, j) - rise(i, beside)).abs() < 0.3, "{i} {j}: {} beside {}", rise(i, j), rise(i, beside));
+            }
+        }
+    }
+
+    /// #716's third review: a Fill's footprint is decided on its stroke's first frame. Held over a
+    /// wall's own hole it fills as the wall's sphere from its second frame too, with its middle on the
+    /// ground it put back; taken again each frame, the plan circle's column took a second hole higher up
+    /// the face from there.
+    #[test]
+    fn a_fill_held_over_a_wall_keeps_its_footprint() {
+        let mut s = cliff();
+        let (low, high) = (Vec2::new(0.25, 0.0), Vec2::new(1.75, 0.0));
+        let small = CutRule { radius: 1.0, falloff: 0.0, fill: false };
+        let new = std::collections::HashSet::new;
+        let cut_low = cut_on(&mut s, low, &small, &[], &mut new()).count;
+        let cut_high = cut_on(&mut s, high, &small, &[], &mut new()).count;
+        assert!(cut_low > 0 && cut_high > 0);
+        let fill = CutRule { radius: 3.0, falloff: 0.0, fill: true };
+        let held = |from_second: Option<bool>| {
+            let mut t = s.clone();
+            let at = on(&t, low);
+            let first = cut_brush(&mut t, at, &fill, true, &[], &mut new()).count;
+            let at = on(&t, low);
+            let second = cut_brush(&mut t, at, &fill, from_second.unwrap_or(true), &[], &mut new()).count;
+            (first, second)
+        };
+        assert_eq!(held(None), (cut_low, 0));
+        // (decided again on the second frame, the middle on the ground: the plan circle takes the high hole)
+        assert_eq!(held(Some(false)), (cut_low, cut_high));
     }
 
     /// #716's second review: a Cut held at a wall's foot or on its top, or dragged along its foot, takes
@@ -3104,7 +3245,7 @@ mod tests {
             assert!(aim.y > GROUND + 5.0 && !s.over_hole(aim.x, aim.z));
             let done = cut_on(&mut s, Vec2::new(x, 0.0), &CutRule { radius: 3.0, falloff: 0.0, fill: true }, &[], &mut std::collections::HashSet::new());
             assert_eq!(done.count, back, "{x}");
-            let r = reach_of(&s, aim, Footprint::Fill);
+            let r = reach_of(&s, aim, Footprint::Fill { from_hole: false });
             assert_eq!(rim(aim, -Vec2::X, 3.0, Some(&s), r), 3.0);
         }
     }

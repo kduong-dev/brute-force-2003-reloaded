@@ -1292,30 +1292,45 @@ the game's.
       frame cut, and without the line a Cut held at a wall's foot or on its top took the wall's whole column
       from there (the second build: 90 cells then 22 more on the face, the ticket's bug back;
       `a_cut_held_beside_a_wall_keeps_to_its_sphere`). **Its cost**: aimed into an older hole whose rim was
-      raised since, Cut measures down from the rim's height under the aim to the leftovers and the rim
-      round it, and takes little or nothing there (a Cut of 4 m into a 3 m hole whose rim a 6 m Raise lifted:
+      raised or lowered since, Cut measures from the rim's height under the aim to the leftovers and the
+      rim round it, and takes little or nothing there (a Cut of 4 m into a 3 m hole whose rim a 6 m Raise lifted:
       none, where main's took 96 more): aim it at the rim to widen the hole. (Moving a hole's leftovers
       with the sculpting round it would mend that; not done.)
-    * **Fill** never uses it (its cells are holes): aimed on the ground it's the plan circle, its ring too,
+    * **Fill** never uses it (its cells are holes), and its footprint is decided as its stroke begins
+      (#716's third review): a Fill held over a wall's own hole puts back the cells under its middle, which
+      is on the ground from its second frame, and taken again each frame it went to the plan circle there,
+      its ring jumping and a second hole higher up the wall put back with the first (the third build: 6
+      cells, then 4 more 7.5 m up; now 6, `a_fill_held_over_a_wall_keeps_its_footprint`). Begun aimed on
+      the ground it's the plan circle, its ring too,
       so a Fill from a steep raised rim puts back what main's did at once (a rim a 6 m Raise at 4 m/s lifted
       12 m in 3 s: 36 cells aimed at (3.25, 0), 26 at (3.75, 0); the second build put back 2, 2 and then
-      nothing, `fill_from_a_steep_rim_takes_its_plan_circle`); aimed over a hole it's as much of a sphere as
+      nothing, `fill_from_a_steep_rim_takes_its_plan_circle`); begun over a hole it's as much of a sphere as
       the slope there, so a wall's own hole fills as the wall's sphere, and a hole whose rim was raised since
       fills less near that rim than main's on its first frame (the slope there takes in the raised rim)
       and the rest on the next as it's held (the reviewer's model: 16 then 35 cells where main's took 51 at
-      once).
+      once; with the footprint kept from the first frame the same: a 3 m hole, a 6 m Raise at 2 m/s held 3 s
+      over it, Fill aimed at (2.75, 0) over the hole, 16 then 30 cells, main's 46 at once).
   * **Past a ridge** the brush reaches further than its ring shows: the ring's spoke stops where the measure
     first comes to the radius, but past a ridge the line's slope eases again and the ground there can be in
     reach (a Cut of 4 m aimed at the floor 1.5 m from a 5 m ridge one vertex wide takes 42 cells past it, out to
     3.75 m from the aim, where the ring's spoke stops at 1.38 m). The ring would need more than one line to show that; not done.
   * **Never more than before**: the measure is never less than the plan distance, so a brush takes nothing
     outside its old plan circle, only less of a steep face.
-  * **The facet under the aim** (#716's second review, `under_aim`): the sculpting brushes and paint measure
-    the four corners of the cell under the brush's middle in plan, as Cut always takes that cell. On a wall
-    a cell is a facet metres tall, and a brush smaller than it reached no vertex by the sphere (Raise or paint
-    of 1.25 m half way up the 10 m cliff, or a 4 m Raise on its 2 m grid, did nothing and made no step), so
-    now it moves or paints that facet's corners. The ring still shows the sphere's circle on the face, inside
-    the facet whose corners move: what moves is the facet under it.
+  * **The facet under the aim** (#716's second and third reviews, `facet_under`): on a wall a cell is a
+    facet metres tall, and a brush smaller than it reaches no vertex by the sphere (Raise or paint of 1.25 m
+    half way up the 10 m cliff, or a 4 m Raise on its 2 m grid, did nothing and made no step). So where a
+    sculpting brush's or the paint's measure reaches no vertex on the ground, it measures the four corners
+    of the cell under its middle in plan instead, as Cut always takes that cell, and moves or paints that
+    facet; the facet's outline is drawn in the rings' stead (lifted off it along its normal), so what's
+    shown is what changes. Only then: the second build measured those corners in plan always, and a brush
+    that reaches vertices by its sphere gave them the plan weight where their neighbours had the sphere's,
+    a one-cell tooth (a 6 m Raise, falloff 50%, held 1 s at 2 m/s on a wall 10 m over one cell: its corners
+    +2.00 m, the vertices a cell beside them +0.97 at the top and +0.10 at the foot;
+    `a_big_brush_on_a_wall_has_no_tooth`). The paint goes by the same rule: its corners at the plan weight
+    were as far outside its ring. A small brush held on a face is the facet until the facet's corners have
+    moved into its sphere; then the sphere again, its ring with it, and a corner at the sphere's rim moves
+    at its weight there (a 1.25 m Raise held 0.5 s at 1 m/s: the facet's corners +0.13 where the second
+    build's took +0.53).
   * **Cut still takes whole cells**, top to bottom (a volume ground is #714): on a wall a cell is a facet as
     tall as the wall rises over its width (a 10 m wall over two half-metre cells: 5 m facets), so the hole is
     the facets whose middles are in the sphere, and goes past the ring where they do.
@@ -1494,7 +1509,6 @@ the game's.
   | 128 m at 0.5 m, stroke | 9,025 vertices, 16 pieces | 5.0 / 7.7 ms (922 frames in 5 s) | 0.15 / 0.37 ms (max 0.46 / 0.95) |
   | 64 m at 0.25 m (256 cells), idle | - | 5.2 / 6.4 ms | - |
   | 64 m at 0.25 m, stroke | 36,481 vertices, 49 pieces | 9.7 / 12.0 ms (510 frames in 5 s) | 0.7 / 1.4 ms (max 1.1 / 2.2) |
-  | 64 m at 0.25 m, the 24 m brush's rings (#716) | 65 spokes of 192 and 96 steps (about 19,000 heights) | 5.7 / 10.8 ms (2,317 frames in 25 s, with other work on the machine) | the rings 0.74 / 1.24 ms |
 
   Making a ground of 256 cells anew takes 90 ms once (64 pieces); one of 128 cells 22 ms. At the limit the
   worst case, the whole 64 m ground under the brush, keeps about 100 frames a second; a finer or bigger ground
@@ -1517,6 +1531,7 @@ the game's.
   | 512 m at 2 m, stroke | 529 vertices, 4 pieces | 4.1 / 5.7 ms (996 frames) | 0.01 / 0.10 ms (max 0.05 / 0.30) |
   | 1024 m at 4 m, idle | - | 4.0 / 5.0 ms | - |
   | 1024 m at 4 m, stroke | 121 vertices, 4 pieces | 5.0 / 6.6 ms (869 frames) | 0.00 / 0.10 ms (max 0.03 / 0.27) |
+  | 64 m at 0.25 m, the 24 m brush's rings at the pointer (#716's run, not #693's: VSync on, other work on the machine, a timer round the two `ring` calls) | 65 spokes of 192 and 96 steps (about 19,000 heights) | 5.7 / 10.8 ms (2,317 frames in 25 s) | the rings 0.74 / 1.24 ms |
 
   The ground's own work goes by the vertices under the brush, so a stroke at 256 m and up is the cheapest of
   all; the whole frame's medians there (4 to 5 ms) are within what the idle frames vary by from run to run on
@@ -4493,15 +4508,40 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
       map: 47 of 80 a mean of 0.0034 at most, a few pixels of the Cut ring's notch where it crosses the
       raised rim, the edits' lines all the same; a map saved after a Cut, a Raise and paint: 34 of 50 a mean
       of 0.118 at most and 5 paint weights apart (the Raise's bump passes 45 degrees), as with the second build.
+  * **The fourth build** (the third review round; merged with #693, against main's 2909fad, the third build
+    and this one with the same hooks):
+    * the reviewer's sheer wall (the 10 m cliff's face at z -8 made sheer, 10 m over the cell from x 7 to
+      7.5), a 6 m Raise, falloff 50%, held 1 s at 2 m/s at its middle (`hold,7.25,-8.13,1.0`): main's every
+      vertex near +2.00; the third build's facet corners +2.00 with the vertices a cell beside them +0.97 at
+      the top and +0.10 at the foot (the tooth); this one's corners +0.48 and +0.49 with +0.45 and +0.47 beside
+      them at the top, +0.40 and +0.44 at the foot. On the 10 m cliff itself (10 m over four cells) the
+      same brush has no tooth in either: the facet corners within 0.1 m of the third build's (+1.78 and
+      +1.71 against +1.83 and +1.79 at the top, +2.00 at the foot in both), 167 vertices in both.
+    * the small brushes: Raise of 1.25 m half way up the cliff 4 vertices (main's 20), paint of 1.25 m 4
+      (20), both with the facet drawn round the cell under the pointer in the rings' stead (the paint a
+      stripe 0.5 m wide inside it); on the 2 m grid Raise of 4 m 4 vertices (13), the facet drawn, and of
+      6 m 10 (28), its sphere's ring. The 1.25 m Raise moves the facet's corners the first two frames, then
+      its sphere reaches one and it moves at its weight there (+0.13 where the third build's were +0.53).
+    * the two-hole Fill (Cut of 1 m at the cliff's foot, (7.75, -8), and 7.5 m up it, (6.25, -8), then Fill of
+      3 m held at the foot's): main's 12 and 12 cut, 24 put back at once (its plan circle over both); the
+      third build's 6 and 4 cut, 6 put back then the 4 up the wall on its second frame; this one's 6 and
+      nothing more, its ring the sphere's arc through the stroke.
+    * the Cut recipes above (foot, top, face, drag, the 70-degree slope, the steep rim's Fill): the same frames
+      and counts as the third build's; the tester's Fill recipes: the same counts as main's in every one;
+      the regressions: as the third build's against main's (flat ground's brushes, Cut, Fill, undo and redo at
+      0.5, 0.25 and 2 m, Tex into a hole, the cliff in play, sdm_e34: 0 frames differ; the gentle hill, #692's
+      hole map and the saved map as above); #693's 1024 m ground at 4 m (a 24 m Raise at 4 m/s, Cut, paint and
+      Fill at the pointer, 70 frames): 0 frames differ, the edits' lines the same.
   * **The rings' cost** (a 64 m ground at 0.25 m, the 24 m brush's rings at the pointer, `BF_FRAME_TIME_LOG=1`
     with no capture, 25 s, a timer round the two `ring` calls for this measurement only): the rings 0.74 ms a
     frame (median; 95% 1.24), about 19,000 heights; the whole frame 5.7 ms median against main's 5.2 to 5.8 in
     runs on the same busy machine.
-  * `cargo test`: 186 in the library (184 run, 2 ignored) and 1305 in the bin (1304 run, 1 ignored;
-    play_editor_ground.rs `the_brush_measures_a_wall_in_3d`, `a_cut_on_a_wall_takes_what_is_round_it`,
+  * `cargo test`: 186 in the library (184 run, 2 ignored) and 1309 in the bin (1308 run, 1 ignored, with
+    #693's; play_editor_ground.rs `the_brush_measures_a_wall_in_3d`, `a_cut_on_a_wall_takes_what_is_round_it`,
     `the_ring_is_where_the_sphere_meets_the_ground`, `a_hole_measures_as_the_ground_was`,
     `a_cut_held_beside_a_wall_keeps_to_its_sphere`, `fill_from_a_steep_rim_takes_its_plan_circle`,
-    `a_small_brush_on_a_wall_moves_its_facet`; #692's
+    `a_small_brush_on_a_wall_moves_its_facet`, `a_big_brush_on_a_wall_has_no_tooth` (it fails with the third
+    build's rule: +2.00 at a corner, +0.10 beside it), `a_fill_held_over_a_wall_keeps_its_footprint`; #692's
     `fill_puts_the_slope_back` and `the_brushes_leave_a_hole_alone` as they were, aimed at the leftovers they
     put in the hole as the pointer and the hooks aim). `cargo build --bins`: no errors or warnings.
 * **Effects that stay** (#691, "Effects that stay" above; `BF_MUTE=1 BF_BACKGROUND=1 BF_TOOLS_LOG=1 BF_MAPS_DIR=<a
