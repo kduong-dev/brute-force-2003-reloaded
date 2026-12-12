@@ -38,8 +38,12 @@
 //!    plan circle covers from the wall's foot to its top. Between, a squashed sphere, by the ground's
 //!    slope under the middle (`sphere_share`) or the line's to the point, the steeper: aimed at the
 //!    flat at a wall's foot or top the plan circle over the flat and the sphere up or down the wall.
-//!    The same for every brush, paint and Cut and Fill. The rings are where it reaches the radius
-//!    (`rim`), so they outline what's taken; off a steep face they're lifted along its normal.
+//!    The same for every brush, paint and Cut and Fill. Over a hole (the middle, or Fill's cells) the
+//!    line's slope isn't used, nor a side over a hole for the ground's (#716's review): a hole keeps
+//!    the heights the ground had when it was cut, which sculpting round it leaves behind. The rings are
+//!    where it reaches the radius (`rim`), so they outline what's taken (not past a ridge, where the
+//!    line's slope eases again: the brush reaches there and the ring stops at the ridge); off a steep
+//!    face they're lifted along its normal.
 //!    Cut still takes whole cells, top to bottom: on a wall a cell is a facet as tall as the wall is
 //!    over its width, so the hole is the facets whose middles are in the sphere.
 //!  - **Cut and Fill** (#692, `cut_brush`): each frame the left button is held, every cell under the
@@ -1838,10 +1842,13 @@ struct Rule {
 
 /// The steepest grade (rise over run, 1: 45 degrees) at which the brushes measure in plan alone, as
 /// they did before #716 (`brush_distance`, `sphere_share`): the ground under the brush's middle, and
-/// the line from there to a point. So on flat ground and on a hill no steeper than this (the
-/// editor's hills raised with an 8 m brush at 2 m/s for a second are 38 degrees at most) nothing
-/// changes, to the bit. The demo's choice: the grade at which a plan circle already reaches 1.41
-/// times its radius down the slope.
+/// the line from there to a point. So on flat ground and on a hill no steeper than this nothing
+/// changes, to the bit (an 8 m Raise at 2 m/s held a second makes a hill of 38 degrees at most).
+/// Steeper ground is common: the first brush (4 m, falloff 50%, 2 m/s) held at one place passes 45
+/// degrees after about 0.65 s and is at 58.5 after a second (#716's review), and from there a stroke
+/// on its flanks measures partly in 3D. The product owner's call (#716): sculpting keeps the 3D
+/// measure on steep ground. The demo's choice of 45: the grade at which a plan circle already reaches
+/// 1.41 times its radius down the slope.
 const PLAN_GRADE: f32 = 1.0;
 /// The angles (rad) over which the brushes' measure goes from plan to a sphere (#716): from 45
 /// degrees (PLAN_GRADE's) to 65, the steepest a body walks up (arena.rs FLOOR_NORMAL, 0x30c440, the
@@ -1860,20 +1867,40 @@ fn steepness(grade: f32) -> f32 {
     ((grade.atan() - PLAN_ANGLE) / (SPHERE_ANGLE - PLAN_ANGLE)).clamp(0.0, 1.0)
 }
 
+/// Whether the brush's middle at `at` is on the ground, not over a hole (#716's review): the line term
+/// of `brush_distance` is measured only from there.
+fn on_ground_at(shape: &Shape, at: Vec3) -> bool {
+    !shape.over_hole(at.x, at.z)
+}
+
 /// How much of a sphere the brush is at `at` (#716, `brush_distance`): by how steep the ground is
 /// under its middle (`steepness`), the heights a cell either side of it along x and z (`height_of`,
-/// a hole's leftovers too), so on a steep face it's the face's slope, not one triangle's.
+/// a hole's leftovers too), so on a steep face it's the face's slope, not one triangle's. Aimed on the
+/// ground, a side over a hole is left out (#716's review: its leftovers are the ground as it was cut,
+/// and sculpting round it since makes a cliff of nothing there): the slope from the middle to the other
+/// side, or none along that axis; aimed over a hole, the leftovers alone, the ground as it was.
 fn sphere_share(shape: &Shape, at: Vec3) -> f32 {
     let e = shape.grid.spacing;
-    let h = |x: f32, z: f32| height_of(Some(shape), x, z);
-    let slope = Vec2::new(h(at.x + e, at.z) - h(at.x - e, at.z), h(at.x, at.z + e) - h(at.x, at.z - e)) / (2.0 * e);
+    let on = on_ground_at(shape, at);
+    let h = |x: f32, z: f32| (!on || !shape.over_hole(x, z)).then(|| height_of(Some(shape), x, z));
+    let axis = |up: Option<f32>, down: Option<f32>| match (up, down) {
+        (Some(u), Some(d)) => (u - d) / (2.0 * e),
+        (Some(u), None) => (u - at.y) / e,
+        (None, Some(d)) => (at.y - d) / e,
+        (None, None) => 0.0,
+    };
+    let slope = Vec2::new(axis(h(at.x + e, at.z), h(at.x - e, at.z)), axis(h(at.x, at.z + e), h(at.x, at.z - e)));
     steepness(slope.length())
 }
 
 /// How far the brush reaches to a point `plan` m from its middle seen from above and `rise` m over or
 /// under it (#716): `sqrt(plan^2 + w rise^2)`, a squashed sphere, where `w` is the more of `share` (how
-/// steep the ground under its middle is, `sphere_share`) and how steep the line to the point is
-/// (`steepness`). So:
+/// steep the ground under its middle is, `sphere_share`) and, with `line`, how steep the line to the
+/// point is (`steepness`). `line` is false where either end is over a hole (#716's review, `on_ground`):
+/// a hole's heights are what the ground was when it was cut, which sculpting round it leaves behind, so
+/// the line from or to them says nothing of the ground's slope now (a Raise aimed over a hole stalled on
+/// its own rim, a Fill there left cells out); `share`, from the leftovers, still makes a wall's own hole
+/// a sphere's. So:
 ///  - on flat ground and on a hill no steeper than PLAN_GRADE the plan distance, to the bit, as before;
 ///  - aimed at a face steeper than SPHERE_ANGLE, the straight-line distance: a sphere, so the brush takes
 ///    and the ring outlines the area round the aim on the face, not a stripe the plan circle's height
@@ -1882,9 +1909,13 @@ fn sphere_share(shape: &Shape, at: Vec3) -> f32 {
 ///    straight-line one up or down the wall, so the plan circle's column of the wall isn't taken.
 ///
 /// Never less than the plan distance: a brush takes nothing outside its plan circle.
-fn brush_distance(plan: f32, rise: f32, share: f32) -> f32 {
+fn brush_distance(plan: f32, rise: f32, share: f32, line: bool) -> f32 {
     let rise = rise.abs();
-    let w = share.max(if plan > 0.0 { steepness(rise / plan) } else if rise > 0.0 { 1.0 } else { 0.0 });
+    let w = if !line {
+        share
+    } else {
+        share.max(if plan > 0.0 { steepness(rise / plan) } else if rise > 0.0 { 1.0 } else { 0.0 })
+    };
     if w <= 0.0 || rise == 0.0 {
         return plan;
     }
@@ -1904,13 +1935,14 @@ fn weight(d: f32, radius: f32, falloff: f32) -> f32 {
     }
 }
 
-/// A frame of the brush `rule` at `at` (x, z) on `shape` (see the module's notes): every vertex within
+/// A frame of the brush `rule` at `at` on `shape` (see the module's notes; where the pointer meets the
+/// ground, its height too, from which `brush_distance` measures, #716): every vertex within
 /// its radius but the edge's moved by its rule at its weight, within DEPTH_RANGE of the floor; not one
 /// off the ground (#692: a corner of holes alone, `Shape::on_ground`), and Smooth evens one by its
 /// neighbours on the ground (the others' heights are a cut's leftovers). The box of vertices it moved,
 /// if any. Cut and Fill move none (`cut_brush`).
 fn brush(shape: &mut Shape, at: Vec3, rule: &Rule) -> Option<Span> {
-    let share = sphere_share(shape, at);
+    let (share, line) = (sphere_share(shape, at), on_ground_at(shape, at));
     let (at, at_y) = (at.xz(), at.y);
     let grid = shape.grid;
     let (n, side) = (grid.cells as usize, grid.side());
@@ -1931,7 +1963,7 @@ fn brush(shape: &mut Shape, at: Vec3, rule: &Rule) -> Option<Span> {
             let p = grid.point(i, j, 0.0);
             let k = j * side + i;
             // (#716: measured in 3D on a steep face, `brush_distance`)
-            let w = weight(brush_distance(Vec2::new(p.x, p.z).distance(at), shape.heights[k] - at_y, share), rule.radius, rule.falloff);
+            let w = weight(brush_distance(Vec2::new(p.x, p.z).distance(at), shape.heights[k] - at_y, share, line), rule.radius, rule.falloff);
             // (#692: a vertex on the ground alone, its own cells looked at; on a ground with no hole every one is)
             if w <= 0.0 || !shape.on_ground(i, j) {
                 continue;
@@ -1976,14 +2008,15 @@ struct PaintRule {
     falloff: f32,
 }
 
-/// A frame of the paint brush `rule` at `at` (x, z) on `shape` (see the module's notes): every vertex
+/// A frame of the paint brush `rule` at `at` on `shape` (see the module's notes; where the pointer
+/// meets the ground, its height too, from which `brush_distance` measures, #716): every vertex
 /// within its radius, the edge's too, takes `amount` at its weight (`weight`) more of the layer it
 /// paints, all of it at most, and as much less of each layer after that one, none at least, so what's
 /// painted shows over what was (the layers are blended in their order); Erase takes as much off every
 /// layer. Not a vertex off the ground (#692: a corner of holes alone, `Shape::on_ground`). The box of
 /// vertices it changed and the layers it changed, if any.
 fn paint(shape: &mut Shape, at: Vec3, rule: &PaintRule) -> Option<Painted> {
-    let share = sphere_share(shape, at);
+    let (share, line) = (sphere_share(shape, at), on_ground_at(shape, at));
     let (at, at_y) = (at.xz(), at.y);
     let grid = shape.grid;
     let (n, side) = (grid.cells as usize, grid.side());
@@ -2001,7 +2034,7 @@ fn paint(shape: &mut Shape, at: Vec3, rule: &PaintRule) -> Option<Painted> {
             let p = grid.point(i, j, 0.0);
             let k = j * side + i;
             // (#716: measured in 3D on a steep face, `brush_distance`)
-            let w = weight(brush_distance(Vec2::new(p.x, p.z).distance(at), shape.heights[k] - at_y, share), rule.radius, rule.falloff) * rule.amount;
+            let w = weight(brush_distance(Vec2::new(p.x, p.z).distance(at), shape.heights[k] - at_y, share, line), rule.radius, rule.falloff) * rule.amount;
             // (#692: its own cells looked at; on a ground with no hole every vertex is on it)
             if w <= 0.0 || !shape.on_ground(i, j) {
                 continue;
@@ -2044,7 +2077,8 @@ struct CutDone {
     heights: Option<Span>,
 }
 
-/// A frame of Cut or Fill `rule` at `at` (x, z) on `shape` (#692, see the module's notes): every cell
+/// A frame of Cut or Fill `rule` at `at` on `shape` (#692, see the module's notes; where the pointer
+/// meets the ground, its height too, from which `brush_distance` measures, #716): every cell
 /// under the brush, whole, cut out (Cut) or put back (Fill). A cell is under it where the brush's
 /// weight at its middle is half or more (`weight`: within the radius less half its falloff's share),
 /// and so is the cell under its middle, so the smallest brush takes one. Cut leaves a cell under one
@@ -2052,7 +2086,7 @@ struct CutDone {
 /// number, `j cells + i`); Fill gives the vertices it puts back on the ground that were on none the
 /// ground's heights round them (`fill_heights`).
 fn cut_brush(shape: &mut Shape, at: Vec3, rule: &CutRule, pools: &[Pool], kept: &mut std::collections::HashSet<usize>) -> CutDone {
-    let share = sphere_share(shape, at);
+    let (share, line) = (sphere_share(shape, at), on_ground_at(shape, at));
     let (at, at_y) = (at.xz(), at.y);
     let mut done = CutDone { cells: None, count: 0, heights: None };
     let grid = shape.grid;
@@ -2077,10 +2111,11 @@ fn cut_brush(shape: &mut Shape, at: Vec3, rule: &CutRule, pools: &[Pool], kept: 
                 continue;
             }
             let mid = grid.origin + Vec2::new(i as f32 + 0.5, j as f32 + 0.5) * s;
-            // (#716: the middle at its height, the mean of its corners', measured in 3D on a steep face, `brush_distance`)
+            // (#716: the middle at its height, the mean of its corners', measured in 3D on a steep face,
+            // `brush_distance`; Fill's cells are holes, their heights leftovers: no line to them)
             let h = |a: usize, b: usize| shape.heights[b * side + a];
             let rise = (h(i, j) + h(i + 1, j) + h(i, j + 1) + h(i + 1, j + 1)) * 0.25 - at_y;
-            if weight(brush_distance(mid.distance(at), rise, share), rule.radius, rule.falloff) < 0.5 && middle != Some((i, j)) {
+            if weight(brush_distance(mid.distance(at), rise, share, line && !rule.fill), rule.radius, rule.falloff) < 0.5 && middle != Some((i, j)) {
                 continue;
             }
             if !rule.fill && pools.iter().any(|p| p.over_cell(mid - Vec2::splat(s * 0.5), mid + Vec2::splat(s * 0.5))) {
@@ -2203,23 +2238,26 @@ fn fill_heights(shape: &mut Shape, fresh: &[usize]) -> Option<Span> {
     done.iter().fold(None, |span, &k| Some(join(span, ((k % side, k / side), (k % side, k / side)))))
 }
 
-/// How many steps a ring's spoke is walked in at most (`rim`, #716), each at most RIM_STEP of the
-/// ground's spacing (192 half cells: the biggest brush, 24 m, on the finest grid, 0.25 m), and how
-/// many halvings then find where it crosses. The demo's: half-cell steps find a wall a cell wide, and
-/// 12 halvings put the crossing within a tenth of a millimetre.
-const RIM_STEPS: usize = 192;
+/// A ring's spoke's step (`rim`, #716), a share of the ground's spacing, and how many halvings then
+/// find where it crosses. The demo's: half-cell steps find a wall a cell wide (the steps a spoke are
+/// its radius over them: 192 for the biggest brush, RADIUS_RANGE's 24 m, on the finest grid, 0.25 m),
+/// and 12 halvings put the crossing within a tenth of a millimetre.
 const RIM_STEP: f32 = 0.5;
 const RIM_HALVINGS: usize = 12;
 
 /// How far out from `at` (m, seen from above) along the plan direction `dir` (unit) a ring of `radius`
 /// lies on the ground (#716): where the brush's measure (`brush_distance`, from `at` to the ground
-/// there, `height_of`, as much a sphere as `share`, `sphere_share`'s at `at`) first comes to `radius`.
+/// there, `height_of`, as much a sphere as `share`, `sphere_share`'s at `at`; the line term if `line`, the
+/// middle on the ground, and the point too, `on_ground_at`) first comes to `radius`.
 /// On flat or gentle ground that's `radius` itself, to the bit (the plan circle of before); on a steep
 /// face less, so the ring is where the brush's sphere meets the ground. Walked out in steps a fraction of a cell (RIM_STEP), then halved down to the crossing.
-fn rim(at: Vec3, dir: Vec2, radius: f32, shape: Option<&Shape>, share: f32) -> f32 {
+fn rim(at: Vec3, dir: Vec2, radius: f32, shape: Option<&Shape>, share: f32, line: bool) -> f32 {
     let Some(s) = shape else { return radius };
-    let steps = ((radius / (s.grid.spacing * RIM_STEP)).ceil() as usize).clamp(1, RIM_STEPS);
-    let measure = |d: f32| brush_distance(d, height_of(shape, at.x + d * dir.x, at.z + d * dir.y) - at.y, share);
+    let steps = ((radius / (s.grid.spacing * RIM_STEP)).ceil() as usize).max(1);
+    let measure = |d: f32| {
+        let (x, z) = (at.x + d * dir.x, at.z + d * dir.y);
+        brush_distance(d, height_of(shape, x, z) - at.y, share, line && !s.over_hole(x, z))
+    };
     let mut last = 0.0;
     for k in 1..=steps {
         let d = radius * (k as f32 / steps as f32);
@@ -2245,10 +2283,10 @@ fn rim(at: Vec3, dir: Vec2, radius: f32, shape: Option<&Shape>, share: f32) -> f
 /// meets the face), RING_LIFT over the ground (`height_of`), off a face steeper than PLAN_GRADE along
 /// its normal (straight up, the line would lie in it).
 fn ring(gizmos: &mut Gizmos, at: Vec3, radius: f32, shape: Option<&Shape>, color: Color) {
-    let share = shape.map_or(0.0, |s| sphere_share(s, at));
+    let (share, line) = shape.map_or((0.0, true), |s| (sphere_share(s, at), on_ground_at(s, at)));
     let points = (0..=RING_SEGMENTS).map(|k| {
         let a = k as f32 / RING_SEGMENTS as f32 * std::f32::consts::TAU;
-        let d = rim(at, Vec2::new(a.cos(), a.sin()), radius, shape, share);
+        let d = rim(at, Vec2::new(a.cos(), a.sin()), radius, shape, share, line);
         let (x, z) = (at.x + d * a.cos(), at.z + d * a.sin());
         let y = height_of(shape, x, z);
         // (the face's slope by the heights either side, a tenth of a cell off)
@@ -2734,17 +2772,15 @@ mod tests {
             s.heights[k] = plane(k);
         }
         let mut kept = std::collections::HashSet::new();
-        let at = on(&s, Vec2::ZERO);
-        cut_brush(&mut s, at, &CutRule { radius: 3.0, falloff: 0.0, fill: false }, &[], &mut kept);
+        cut_on(&mut s, Vec2::ZERO, &CutRule { radius: 3.0, falloff: 0.0, fill: false }, &[], &mut kept);
         let off: Vec<usize> = (0..side * side).filter(|&k| !s.on_ground(k % side, k / side)).collect();
         assert!(off.len() > 80, "{}", off.len());
-        // (leftovers off the slope, which Fill doesn't keep; #716: a few centimetres, as the hole's cells
-        // are where the brush measures from, and from them in 3D on a steep face: 20 m took none back)
         for &k in &off {
-            s.heights[k] += 0.05;
+            s.heights[k] = GROUND + 20.0;
         }
         let rim = s.heights.clone();
-        let done = cut_brush(&mut s, at, &CutRule { radius: 3.0, falloff: 0.0, fill: true }, &[], &mut kept);
+        // (#716: aimed over the hole, at its leftovers, as the pointer and the hooks put it)
+        let done = cut_on(&mut s, Vec2::ZERO, &CutRule { radius: 3.0, falloff: 0.0, fill: true }, &[], &mut kept);
         assert!(!s.holes.contains(&true) && done.heights.is_some());
         let worst = off.iter().map(|&k| (s.heights[k] - plane(k)).abs()).fold(0.0, f32::max);
         assert!(worst < 1e-4, "{worst}");
@@ -2757,22 +2793,22 @@ mod tests {
     #[test]
     fn the_brush_measures_a_wall_in_3d() {
         for (plan, rise) in [(3.0f32, 0.0f32), (3.0, 2.9), (3.0, -3.0), (0.0, 0.0), (1.7, 1.0)] {
-            assert_eq!(brush_distance(plan, rise, 0.0).to_bits(), plan.to_bits(), "{plan} {rise}");
+            assert_eq!(brush_distance(plan, rise, 0.0, true).to_bits(), plan.to_bits(), "{plan} {rise}");
         }
         assert_eq!(steepness(1.0), 0.0);
         assert_eq!(steepness(SPHERE_ANGLE.tan() + 1e-4), 1.0);
-        assert_eq!(brush_distance(0.0, 4.0, 0.0), 4.0);
-        assert_eq!(brush_distance(3.0, 0.0, 1.0), 3.0);
-        assert!((brush_distance(3.0, 2.0, 1.0) - 13f32.sqrt()).abs() < 1e-6);
+        assert_eq!(brush_distance(0.0, 4.0, 0.0, true), 4.0);
+        assert_eq!(brush_distance(3.0, 0.0, 1.0, true), 3.0);
+        assert!((brush_distance(3.0, 2.0, 1.0, true) - 13f32.sqrt()).abs() < 1e-6);
         let mut last = 1.0 / std::f32::consts::FRAC_PI_4.cos();
         for deg in 46..=89 {
             let a = (deg as f32).to_radians();
-            let d = brush_distance(a.cos(), a.sin(), 0.0);
+            let d = brush_distance(a.cos(), a.sin(), 0.0, true);
             let reach = 1.0 / d;
             assert!(reach <= last + 1e-6 && reach >= 1.0 - 1e-6 && d >= a.cos(), "{deg}: {reach}");
             last = reach;
         }
-        assert!((brush_distance(70f32.to_radians().cos(), 70f32.to_radians().sin(), 0.0) - 1.0).abs() < 1e-6);
+        assert!((brush_distance(70f32.to_radians().cos(), 70f32.to_radians().sin(), 0.0, true) - 1.0).abs() < 1e-6);
     }
 
     /// A ground with a 10 m face rising along x from x 0 to 2 (79 degrees), flat on either side.
@@ -2820,18 +2856,66 @@ mod tests {
         let flat = Shape::flat(32.0, 0.5);
         for a in 0..16 {
             let a = a as f32 * 0.4;
-            assert_eq!(rim(Vec3::new(0.3, GROUND, -1.0), Vec2::new(a.cos(), a.sin()), 3.7, Some(&flat), 0.0), 3.7);
+            assert_eq!(rim(Vec3::new(0.3, GROUND, -1.0), Vec2::new(a.cos(), a.sin()), 3.7, Some(&flat), 0.0, true), 3.7);
         }
         let s = cliff();
         let at = Vec3::new(1.0, GROUND + 5.0, 0.0);
         let share = sphere_share(&s, at);
         assert_eq!(share, 1.0);
-        assert_eq!(rim(at, Vec2::Y, 3.0, Some(&s), share), 3.0);
+        assert_eq!(rim(at, Vec2::Y, 3.0, Some(&s), share, true), 3.0);
         for dir in [Vec2::X, -Vec2::X] {
-            let d = rim(at, dir, 3.0, Some(&s), share);
+            let d = rim(at, dir, 3.0, Some(&s), share, true);
             // (the face rises 5 m a metre: the sphere meets it 3 m along it, 0.59 m off in plan)
             assert!((d - 3.0 / 26f32.sqrt()).abs() < 0.01, "{dir}: {d}");
         }
+    }
+
+    /// #716's review: a hole's heights are what the ground was as it was cut, so sculpting round it after
+    /// leaves them behind; measured from or to them the brushes reach as before #716. Raise held over a
+    /// hole lifts its rim as on flat ground, Fill aimed over it or at its raised rim takes back what main
+    /// took (all of it from the middle; from the rim, its plan circle's), and a Cut on a wall's own hole
+    /// still measures as the wall's sphere.
+    #[test]
+    fn a_hole_measures_as_the_ground_was() {
+        let rule = |fill| CutRule { radius: 3.0, falloff: 0.0, fill };
+        let new = || std::collections::HashSet::new();
+        for (rise, aim, back) in [(6.0, Vec2::ZERO, 112), (6.0, Vec2::new(3.25, 0.0), 36), (2.0, Vec2::new(3.25, 0.0), 36)] {
+            let mut s = Shape::flat(32.0, 0.5);
+            assert_eq!(cut_on(&mut s, Vec2::ZERO, &rule(false), &[], &mut new()).count, 112);
+            // (the ground round it raised `rise` m, an 8 m hill's falloff, its leftovers kept)
+            let side = s.grid.side();
+            for k in 0..side * side {
+                let (i, j) = (k % side, k / side);
+                if s.on_ground(i, j) {
+                    let p = s.grid.point(i, j, 0.0);
+                    s.heights[k] = GROUND + rise * weight(Vec2::new(p.x, p.z).length(), 8.0, 0.5);
+                }
+            }
+            assert_eq!(cut_on(&mut s, aim, &rule(true), &[], &mut new()).count, back, "{rise} {aim}");
+        }
+        // (Raise over the hole: its rim 3 to 3.5 m out rises as on flat ground, here a second at 2 m/s
+        // in 60 frames)
+        let mut s = Shape::flat(32.0, 0.5);
+        cut_on(&mut s, Vec2::ZERO, &rule(false), &[], &mut new());
+        let mut flat = Shape::flat(32.0, 0.5);
+        let raise = Rule { brush: Brush::Raise, radius: 6.0, strength: 2.0 / 60.0, falloff: 0.5, goal: 0.0 };
+        for _ in 0..60 {
+            brush_on(&mut s, Vec2::ZERO, &raise);
+            brush_on(&mut flat, Vec2::ZERO, &raise);
+        }
+        let side = s.grid.side();
+        let rim: Vec<usize> = (0..side * side).filter(|&k| {
+            let p = s.grid.point(k % side, k / side, 0.0);
+            s.on_ground(k % side, k / side) && (2.9..3.4).contains(&Vec2::new(p.x, p.z).length())
+        }).collect();
+        assert!(!rim.is_empty() && rim.iter().all(|&k| s.heights[k] == flat.heights[k]));
+        // (a wall's own hole: a second frame of Cut aimed over it measures as the wall's sphere)
+        let mut c = cliff();
+        let first = cut_on(&mut c, Vec2::new(1.0, 0.0), &rule(false), &[], &mut new()).count;
+        let at = on(&c, Vec2::new(1.0, 0.4));
+        assert!(c.over_hole(at.x, at.z) && sphere_share(&c, at) == 1.0);
+        let second = cut_brush(&mut c, at, &rule(false), &[], &mut new()).count;
+        assert!(first > 0 && second < first, "{first} {second}");
     }
 
     /// #692: the brushes leave a hole's vertices alone (those on no cell left) and sculpt its rim's;
@@ -2851,8 +2935,8 @@ mod tests {
         for &k in &off {
             s.heights[k] = GROUND + 10.0;
         }
-        // (#716: aimed at the floor's height, where the hole was cut, not at the leftovers this test puts in it)
-        let at = Vec3::new(0.0, GROUND, 0.0);
+        // (#716: aimed over the hole, at its leftovers, as the pointer and the hooks put it)
+        let at = on(&s, Vec2::ZERO);
         brush(&mut s, at, &Rule { brush: Brush::Smooth, radius: 3.0, strength: 100.0, falloff: 0.0, goal: 0.0 });
         assert!(rim.iter().all(|&k| s.heights[k] == GROUND) && off.iter().all(|&k| s.heights[k] == GROUND + 10.0));
         brush(&mut s, at, &Rule { brush: Brush::Raise, radius: 3.0, strength: 0.5, falloff: 0.0, goal: 0.0 });
