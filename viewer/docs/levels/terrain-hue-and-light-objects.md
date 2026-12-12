@@ -54,7 +54,12 @@
     outdoor pair is put out then, and on a level with no outdoor pair the indoor pair is lit only
     while bevy has no directional light at all. A level with no outdoor pair (mp2: both its
     lights are indoor) lights its outdoor objects and its characters with the ambient alone, as
-    the game's code does; one with no directional light at all gets a made-up sun.
+    the game's code does; one with no directional light at all gets a made-up sun. The map
+    editor's indoor light (#705, [editor.md](../editor.md) "Indoor light and the shade") writes a
+    map's own indoor pair into the same buffers (`indoor_pair_into`), and an indoor ambient after
+    the pairs (`INDOOR_AMBIENT_AT`, w 1 where it's set), which `indoor_swap` puts in the map
+    ambient's place on the indoor surfaces: the demo's, the game's two pairs sharing the view's
+    ambient (c14). With none set the buffers are as the level made them.
   * **Strength.** The shaders take N.L against the light matrix's third column as it is, not
     normalised (vertex program 0x19's `max(0, n . c16)`): a hand-made transform whose column
     is short lights less. 34 of the 161 directional placements are off unit length by over

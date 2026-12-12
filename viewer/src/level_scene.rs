@@ -862,13 +862,14 @@ pub fn lamp_move(buffer: &mut ShaderStorageBuffer, lamp: usize, at: Vec3) {
     }
 }
 
-/// `pair` as `light_buffer` lays out its outdoor pair (its second pair, bytes 64-128): each light
-/// the way toward it (w 1) and its colour as `spawn_lighting` gives bevy's (sRGB 0-1, x its
-/// strength), in linear terms, at most two, an empty slot zeroed. With a level's own pair
-/// (`Level::pair`, toward = -`dir`, `LevelLight::lit_color`) the bytes `light_buffer` wrote.
-fn outdoor_pair_bytes(pair: &[(Vec3, [f32; 3])]) -> Vec<u8> {
+/// `pair` as `light_buffer` lays out a pair (PAIR_BYTES: the indoor pair at 0, the outdoor one at
+/// OUTDOOR_PAIR_AT): each light the way toward it (w 1) and its colour as `spawn_lighting` gives
+/// bevy's (sRGB 0-1, x its strength), in linear terms, at most two, an empty slot zeroed. With a
+/// level's own pair (`Level::pair`, toward = -`dir`, `LevelLight::lit_color`) the bytes
+/// `light_buffer` wrote.
+fn pair_bytes(pair: &[(Vec3, [f32; 3])]) -> Vec<u8> {
     let linear = |c: f32| Color::srgb(c, c, c).to_linear().red;
-    let mut bytes = Vec::with_capacity(LIGHTS_HEADER / 2);
+    let mut bytes = Vec::with_capacity(PAIR_BYTES);
     let floats = |b: &mut Vec<u8>, v: [f32; 4]| v.iter().for_each(|f| b.extend(f.to_le_bytes()));
     for k in 0..2 {
         floats(&mut bytes, pair.get(k).map_or([0.0; 4], |(to, _)| [to.x, to.y, to.z, 1.0]));
@@ -879,22 +880,41 @@ fn outdoor_pair_bytes(pair: &[(Vec3, [f32; 3])]) -> Vec<u8> {
     bytes
 }
 
-/// A light buffer's pairs (`light_buffer`'s first 128 bytes: the indoor pair, then the outdoor
-/// one): None for a buffer too short to have them. Two buffers made from one level's lights have
-/// the same; bf_play's map lighting finds the buffers it puts its pair in so (#704).
+/// A light buffer's pairs and indoor ambient (`light_buffer`'s first LIGHTS_HEADER bytes: the
+/// indoor pair, the outdoor one, the indoor ambient): None for a buffer too short to have them.
+/// Two buffers made from one level's lights have the same; bf_play's map lighting finds the
+/// buffers it puts its pairs in so (#704, #705).
 pub fn pairs_of(buffer: &ShaderStorageBuffer) -> Option<&[u8]> {
     buffer.data.as_ref().and_then(|d| d.get(..LIGHTS_HEADER))
 }
 
-/// Puts `pair` in `buffer` as its outdoor pair (`outdoor_pair_bytes`). What bf_play's map lighting
-/// does as it changes bevy's directional lights (#704), so the indoor materials still find them
-/// (lamps.wgsl `outdoor_light`) and swap them for the indoor pair; and, with the level's own pair,
-/// how it puts the bytes back as `light_buffer` made them. The materials' bind groups hold the
-/// buffer as it was prepared, so they're touched after (`touch_materials`).
+/// Puts `pair` in `buffer` as its outdoor pair (`pair_bytes`). What bf_play's map lighting does as
+/// it changes bevy's directional lights (#704), so the indoor materials still find them (lamps.wgsl
+/// `outdoor_light`) and swap them for the indoor pair; and, with the level's own pair, how it puts
+/// the bytes back as `light_buffer` made them. The materials' bind groups hold the buffer as it was
+/// prepared, so they're touched after (`touch_materials`).
 pub fn outdoor_pair_into(buffer: &mut ShaderStorageBuffer, pair: &[(Vec3, [f32; 3])]) {
-    let bytes = outdoor_pair_bytes(pair);
-    if let Some(d) = buffer.data.as_mut().and_then(|d| d.get_mut(LIGHTS_HEADER / 2..LIGHTS_HEADER)) {
+    let bytes = pair_bytes(pair);
+    if let Some(d) = buffer.data.as_mut().and_then(|d| d.get_mut(OUTDOOR_PAIR_AT..OUTDOOR_PAIR_AT + PAIR_BYTES)) {
         d.copy_from_slice(&bytes);
+    }
+}
+
+/// Puts `pair` in `buffer` as its indoor pair (`pair_bytes`) and `ambient` as its indoor ambient
+/// (the linear colour bevy's `AmbientLight` would take for that sRGB colour at a brightness of 1, w
+/// 1; None zeroes it: the indoor surfaces take the map's ambient, as the game's do). What bf_play's
+/// map editor does with a map's indoor light (#705): the indoor surfaces (`indoor_lit`) swap the
+/// outdoor pair for it (lamps.wgsl `indoor_swap`). With the level's own pair and None, the bytes
+/// `light_buffer` wrote. Touch the materials after (`touch_materials`).
+pub fn indoor_pair_into(buffer: &mut ShaderStorageBuffer, pair: &[(Vec3, [f32; 3])], ambient: Option<[f32; 3]>) {
+    let mut bytes = pair_bytes(pair);
+    let floats = |b: &mut Vec<u8>, v: [f32; 4]| v.iter().for_each(|f| b.extend(f.to_le_bytes()));
+    floats(&mut bytes, ambient.map_or([0.0; 4], |c| { let l = Color::srgb(c[0], c[1], c[2]).to_linear(); [l.red, l.green, l.blue, 1.0] }));
+    if let Some(d) = buffer.data.as_mut().and_then(|d| d.get_mut(..PAIR_BYTES)) {
+        d.copy_from_slice(&bytes[..PAIR_BYTES]);
+    }
+    if let Some(d) = buffer.data.as_mut().and_then(|d| d.get_mut(INDOOR_AMBIENT_AT..LIGHTS_HEADER)) {
+        d.copy_from_slice(&bytes[PAIR_BYTES..]);
     }
 }
 
@@ -916,15 +936,25 @@ pub fn lamps_of(level: Option<&Level>, buffers: &mut Assets<ShaderStorageBuffer>
     Lamps { lamps: buffers.add(buffer), ..default() }
 }
 
-/// A light buffer with no lights in it (`light_buffer`'s layout: its pairs empty, one lamp that
-/// reaches nowhere, as a buffer can't be empty).
-fn no_lights() -> ShaderStorageBuffer {
+/// A light buffer with no lights in it (`light_buffer`'s layout: its pairs and indoor ambient
+/// empty, one lamp that reaches nowhere, as a buffer can't be empty). bf_play's map editor gives
+/// the flat test map's placed scenery one it keeps the floor's lights in (#705).
+pub fn no_lights() -> ShaderStorageBuffer {
     ShaderStorageBuffer::new(&[0u8; LIGHTS_HEADER + LAMP_SIZE], RenderAssetUsages::default())
 }
 
-/// `light_buffer`'s pairs (lamps.wgsl `Pairs`): each pair's two directions and two colours, a
-/// vec4 each: 128 bytes.
-const LIGHTS_HEADER: usize = 128;
+/// A pair in `light_buffer` (lamps.wgsl `Pairs`): its two directions and two colours, a vec4
+/// each: 64 bytes.
+const PAIR_BYTES: usize = 64;
+/// Where the outdoor pair starts in `light_buffer` (after the indoor pair).
+const OUTDOOR_PAIR_AT: usize = PAIR_BYTES;
+/// Where the indoor ambient starts in `light_buffer` (after the two pairs): a vec4, the linear
+/// colour with w 1 where bf_play's map editor set one (#705), zero otherwise. The game has none:
+/// its indoor and outdoor surfaces share the view's ambient (c14, set once in FUN_000d9f00 at
+/// 0xda19b, which vertex program 0x19 at 0x3cf840 adds to both pairs' light).
+const INDOOR_AMBIENT_AT: usize = 2 * PAIR_BYTES;
+/// `light_buffer`'s header (lamps.wgsl `Pairs`): the two pairs and the indoor ambient, 144 bytes.
+const LIGHTS_HEADER: usize = INDOOR_AMBIENT_AT + 16;
 /// A lamp in `light_buffer` (lamps.wgsl `Lamp`): its place and range, its linear colour and
 /// falloff kind, its pairs and padding: 48 bytes.
 const LAMP_SIZE: usize = 48;
@@ -938,9 +968,10 @@ const LAMP_OUTDOOR: u32 = 4;
 /// when there's one) then its linear colour (bevy's conversion of the sRGB colour
 /// `spawn_lighting` gives it). The outdoor pair are bevy's directional lights: an indoor material
 /// finds them by both (a vision light may come from the same way) and swaps them for the indoor
-/// pair (lamps.wgsl `indoor_swap`). Then per lamp its place, range, linear colour, falloff kind
-/// and pairs (`LAMP_INDOOR`, `LAMP_OUTDOOR`); one lamp that reaches nowhere when there are none
-/// (or BF_NO_LAMPS).
+/// pair (lamps.wgsl `indoor_swap`). Then the indoor ambient, zero (the level's surfaces share its
+/// ambient: INDOOR_AMBIENT_AT). Then per lamp its place, range, linear colour, falloff kind and
+/// pairs (`LAMP_INDOOR`, `LAMP_OUTDOOR`); one lamp that reaches nowhere when there are none (or
+/// BF_NO_LAMPS).
 pub fn light_buffer(level: &Level) -> ShaderStorageBuffer {
     let linear = |c: f32| Color::srgb(c, c, c).to_linear().red;
     let mut bytes: Vec<u8> = Vec::with_capacity(LIGHTS_HEADER + LAMP_SIZE * level.lamps.len().max(1));
@@ -955,6 +986,7 @@ pub fn light_buffer(level: &Level) -> ShaderStorageBuffer {
             floats(&mut bytes, &colour(pair.get(k)));
         }
     }
+    bytes.resize(LIGHTS_HEADER, 0);
     let mut n = 0;
     for l in level.lamps.iter().filter(|_| std::env::var("BF_NO_LAMPS").is_err()) {
         let [r, g, b] = l.color.map(linear);
@@ -2528,7 +2560,8 @@ mod tests {
 
     /// #704: an outdoor pair put in a light buffer takes its bytes 64-128 and only those: each light
     /// the way toward it with w 1, then each colour in linear terms (w 0), a missing second light
-    /// zeroed; the indoor pair and the lamps stay as they were, and `pairs_of` reads both pairs.
+    /// zeroed; the indoor pair, the indoor ambient and the lamps stay as they were, and `pairs_of`
+    /// reads both pairs and the ambient.
     #[test]
     fn an_outdoor_pair_takes_only_its_bytes() {
         let mut bytes = vec![0u8; LIGHTS_HEADER + 2 * LAMP_SIZE];
@@ -2539,16 +2572,44 @@ mod tests {
         let pair = [(Vec3::new(0.0, 0.6, 0.8), [1.0, 0.5, 0.0])];
         outdoor_pair_into(&mut buffer, &pair);
         let data = buffer.data.clone().expect("data");
-        assert_eq!(data[..LIGHTS_HEADER / 2], bytes[..LIGHTS_HEADER / 2]);
-        assert_eq!(data[LIGHTS_HEADER..], bytes[LIGHTS_HEADER..]);
-        let float = |k: usize| f32::from_le_bytes(data[LIGHTS_HEADER / 2 + 4 * k..LIGHTS_HEADER / 2 + 4 * k + 4].try_into().expect("4 bytes"));
+        assert_eq!(data[..OUTDOOR_PAIR_AT], bytes[..OUTDOOR_PAIR_AT]);
+        assert_eq!(data[OUTDOOR_PAIR_AT + PAIR_BYTES..], bytes[OUTDOOR_PAIR_AT + PAIR_BYTES..]);
+        let float = |k: usize| f32::from_le_bytes(data[OUTDOOR_PAIR_AT + 4 * k..OUTDOOR_PAIR_AT + 4 * k + 4].try_into().expect("4 bytes"));
         assert_eq!([float(0), float(1), float(2), float(3)], [0.0, 0.6, 0.8, 1.0]);
         assert_eq!([float(4), float(5), float(6), float(7)], [0.0; 4]);
         assert_eq!(float(8), 1.0);
         assert!((float(9) - Color::srgb(0.5, 0.5, 0.5).to_linear().red).abs() < 1e-7 && float(10) == 0.0 && float(11) == 0.0);
         assert_eq!([float(12), float(13), float(14), float(15)], [0.0; 4]);
-        assert_eq!(pairs_of(&buffer).map(|p| p[LIGHTS_HEADER / 2..].to_vec()), Some(outdoor_pair_bytes(&pair)));
-        assert_eq!(pairs_of(&buffer).map(|p| p[..LIGHTS_HEADER / 2].to_vec()), Some(bytes[..LIGHTS_HEADER / 2].to_vec()));
+        assert_eq!(pairs_of(&buffer).map(|p| p[OUTDOOR_PAIR_AT..OUTDOOR_PAIR_AT + PAIR_BYTES].to_vec()), Some(pair_bytes(&pair)));
+        assert_eq!(pairs_of(&buffer).map(|p| p[..OUTDOOR_PAIR_AT].to_vec()), Some(bytes[..OUTDOOR_PAIR_AT].to_vec()));
+        assert_eq!(pairs_of(&buffer).map(<[u8]>::len), Some(LIGHTS_HEADER));
+    }
+
+    /// #705: an indoor pair put in a light buffer takes its bytes 0-64 and its ambient the indoor
+    /// ambient's 128-144 (the linear colour, w 1; None zeroes it), and only those: the outdoor pair
+    /// and the lamps stay as they were. The lamps start after the 144-byte header, as lamps.wgsl's
+    /// `LevelLights` reads them (a 16-byte aligned array after `Pairs`).
+    #[test]
+    fn an_indoor_pair_takes_only_its_bytes() {
+        let mut bytes = vec![0u8; LIGHTS_HEADER + 2 * LAMP_SIZE];
+        for (i, b) in bytes.iter_mut().enumerate() {
+            *b = (i % 250) as u8 + 1;
+        }
+        let mut buffer = ShaderStorageBuffer::new(&bytes, RenderAssetUsages::default());
+        let pair = [(Vec3::new(0.0, 0.6, 0.8), [1.0, 0.5, 0.0]), (Vec3::Y, [0.2, 0.2, 0.2])];
+        indoor_pair_into(&mut buffer, &pair, Some([0.5, 0.0, 1.0]));
+        let data = buffer.data.clone().expect("data");
+        assert_eq!(data[..PAIR_BYTES], pair_bytes(&pair)[..]);
+        assert_eq!(data[OUTDOOR_PAIR_AT..INDOOR_AMBIENT_AT], bytes[OUTDOOR_PAIR_AT..INDOOR_AMBIENT_AT]);
+        assert_eq!(data[LIGHTS_HEADER..], bytes[LIGHTS_HEADER..]);
+        let float = |k: usize| f32::from_le_bytes(data[INDOOR_AMBIENT_AT + 4 * k..INDOOR_AMBIENT_AT + 4 * k + 4].try_into().expect("4 bytes"));
+        assert!((float(0) - Color::srgb(0.5, 0.5, 0.5).to_linear().red).abs() < 1e-7);
+        assert_eq!([float(1), float(2), float(3)], [0.0, 1.0, 1.0]);
+        indoor_pair_into(&mut buffer, &[], None);
+        let data = buffer.data.clone().expect("data");
+        assert!(data[..PAIR_BYTES].iter().chain(&data[INDOOR_AMBIENT_AT..LIGHTS_HEADER]).all(|&b| b == 0));
+        assert_eq!(LIGHTS_HEADER % 16, 0);
+        assert_eq!(no_lights().data.map(|d| d.len()), Some(LIGHTS_HEADER + LAMP_SIZE));
     }
 
     /// #272: a lamp's share of its colour is 1 - (d / range)^2 (pixel shader 0x37's first

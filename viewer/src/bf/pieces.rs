@@ -77,6 +77,21 @@ pub struct Piece {
     /// its archetype is common's (two types, see the module's notes): built from common.tgz,
     /// not from the level's archive
     pub common: bool,
+    /// the light-usage (h_1eb6a442 on the `<game-object>`, level.rs `Placement::light_usage`: the
+    /// LU_ table 0x3bf954) the level gives it most often, which the wrapper material's draw 0x9f3c0
+    /// reads to pick a pair for its parts (FUN_000dcc10): 1 indoor, 2 outdoor, 3 by its geosets, 0
+    /// none (the outdoor pair). A tie goes to the higher value (`most_used`: the demo's choice). How
+    /// the map editor's scenery menu lights the piece "as its level" (#705)
+    pub light_usage: u8,
+}
+
+/// The light-usage a type is placed with most often (`Piece::light_usage`) of the tally `counts`
+/// (each light-usage value's count): a tie goes to the higher value. The tie-break is the demo's
+/// choice, nothing in the game picks one (the game lights each placement by its own): 20 of the
+/// levels' types tie in their level (decompiled/xml levels-*.xml, counted for #705's review), each
+/// between LU_GEOSET (3) and another value, so each takes its geosets' own flags.
+fn most_used(counts: &HashMap<u8, u32>) -> u8 {
+    counts.iter().max_by_key(|(&lu, &n)| (n, lu)).map_or(0, |(&lu, _)| lu)
 }
 
 /// An objecttypes entry as the scan reads it: its `<base object-type>`, mesh archetype and
@@ -197,11 +212,14 @@ fn scan_archive(schemas: &SchemaSet, data_dir: &Path, archive: &str, common: &Li
     }
     let archetypes: HashMap<u32, &Element> = objects.iter().flat_map(archetypes_of).collect();
     let find = |a: u32| common.archetypes.get(&a).or_else(|| archetypes.get(&a).copied());
-    // how many of each type the level places
+    // how many of each type the level places, and with which light-usage
     let mut placed: HashMap<u32, u32> = HashMap::new();
+    let mut usage: HashMap<u32, HashMap<u8, u32>> = HashMap::new();
     for e in level.walk().into_iter().filter(|e| e.name == h("game-object")) {
         if let Some(k) = e.attr(H_TYPE).and_then(|v| v.as_hash()) {
             *placed.entry(k).or_default() += 1;
+            let lu = e.attr(h("light-usage")).and_then(|v| v.as_i64()).map_or(0, |v| v.clamp(0, 255) as u8);
+            *usage.entry(k).or_default().entry(lu).or_default() += 1;
         }
     }
     let mut out = vec![];
@@ -216,7 +234,7 @@ fn scan_archive(schemas: &SchemaSet, data_dir: &Path, archive: &str, common: &Li
             continue;
         }
         out.push(Piece { kind, archetype: t.mesh, placed: count, parts: s.parts, size: s.size, solid: s.solid,
-                         common: common.archetypes.contains_key(&t.mesh) });
+                         common: common.archetypes.contains_key(&t.mesh), light_usage: usage.get(&kind).map_or(0, most_used) });
     }
     out.sort_by(|a, b| b.size.total_cmp(&a.size).then(a.kind.cmp(&b.kind)));
     Ok(out)

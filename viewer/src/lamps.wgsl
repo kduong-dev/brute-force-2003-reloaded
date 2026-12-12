@@ -45,12 +45,15 @@ struct Lamp {
 
 // The level's pairs (level_scene::light_buffer): the way toward each of the indoor pair's two
 // lights (w 1 when the slot holds one) and its linear colour, then the same for the outdoor pair,
-// which are bevy's directional lights (level_scene::spawn_lighting)
+// which are bevy's directional lights (level_scene::spawn_lighting); then the indoor ambient, the
+// map editor's (#705: its linear colour, w 1 where one is set; the game's indoor surfaces share the
+// map's ambient, level_scene::INDOOR_AMBIENT_AT)
 struct Pairs {
     indoor_dir: array<vec4<f32>, 2>,
     indoor_color: array<vec4<f32>, 2>,
     outdoor_dir: array<vec4<f32>, 2>,
     outdoor_color: array<vec4<f32>, 2>,
+    indoor_ambient: vec4<f32>,
 }
 
 struct LevelLights {
@@ -107,7 +110,10 @@ fn outdoor_light(to: vec3<f32>, color: vec3<f32>) -> bool {
 // 0x9f3c0 reads), not both. In the Vengar view, whose vision pair takes both pairs' place
 // (FUN_000dcc10's second argument), nothing is swapped: the outdoor pair is put out then, and on a
 // level with no outdoor pair (mp2, whose indoor pair lights its indoor surfaces otherwise) bevy's
-// only directional lights are the vision pair's.
+// only directional lights are the vision pair's. Where the map editor set an indoor ambient
+// (`indoor_ambient`, #705) the surface's ambient is swapped for it too, while the indoor pair is lit,
+// by bevy's own ambient term (bevy_pbr's ambient_light: the diffuse and specular BRDF approximations
+// x the colour x the diffuse occlusion).
 fn indoor_swap(in: PbrInput) -> vec3<f32> {
     // (the lighting input apply_pbr_lighting builds, for the base layer)
     let NdotV = max(dot(in.N, in.V), 0.0001);
@@ -157,6 +163,14 @@ fn indoor_swap(in: PbrInput) -> vec3<f32> {
         let diffuse = input.diffuse_color * lighting::Fd_Burley(&input, &derived);
         let specular = lighting::specular(&input, &derived, 1.0);
         light += (diffuse + specular) * derived.NdotL * level_lights.pairs.indoor_color[k].rgb * PI;
+    }
+    let ambient = level_lights.pairs.indoor_ambient;
+    if lit && ambient.w != 0.0 {
+        let diffuse_ambient = lighting::EnvBRDFApprox(input.diffuse_color, lighting::F_AB(1.0, NdotV));
+        let specular_ambient = lighting::EnvBRDFApprox(input.F0_, input.F_ab);
+        let specular_occlusion = saturate(dot(input.F0_, vec3(50.0 * 0.33)));
+        light += (diffuse_ambient + specular_ambient * specular_occlusion)
+            * (ambient.rgb - view_bindings::lights.ambient_color.rgb) * in.diffuse_occlusion;
     }
     return light * view_bindings::view.exposure;
 }

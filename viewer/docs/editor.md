@@ -949,11 +949,12 @@ editor, so the keys, the look and the steps are the demo's.
   turned how and how high ("9.00, -1.05, 20.00  0 deg  on the ground", "1.50 m up"; a level object's height
   is its foot's over the floor under it); and the snap and the undo's depth ("grid 0.5 m  angle 15 deg   undo
   63 / redo 0"), or why it can't move; an NPC's first line also names the gun in its hand ("NPC 1 (Shrike
-  Soldier), MK-ASLT", #629). Thirteen buttons: Undo, Redo, Copy, Paste, Duplicate, Delete, Turn -15
+  Soldier), MK-ASLT", #629). Fourteen buttons: Undo, Redo, Copy, Paste, Duplicate, Delete, Turn -15
   and +15 (the angle snap's step when it's on), To the ground, Look at it, Grid and Angle, each in turn
-  through `GRIDS` (off, 0.25, 0.5, 1, 2, 4 m) and `ANGLES` (off, 5, 15, 45, 90 degrees), and "Give a
+  through `GRIDS` (off, 0.25, 0.5, 1, 2, 4 m) and `ANGLES` (off, 5, 15, 45, 90 degrees), "Give a
   weapon..." (below; always there, so the list under the buttons keeps one size, and it says so when what's
-  selected is no NPC). The screen keeps a
+  selected is no NPC) and `Light (M)` (#705, "Its light" below: `Light: indoor (M)`, lit, while what's
+  selected is switched; the name line adds ", indoor light"). The screen keeps a
   row's click and a button's press for the selection until it takes them, after `Update`
   (`ToolLists::drop_untaken`, `panel_ops`): it drops every other tool's untaken requests at the end of its
   frame, and the first round's last build dropped the selection's too, so its buttons and rows did nothing
@@ -1055,9 +1056,16 @@ editor, so the keys, the look and the steps are the demo's.
     hidden (`weapon_fx`) and fired unseen. No take shows either. The NPC tool's see-through copy holds the
     gun the tool has chosen (`play_npc_ghost.rs`: it's made again when the choice changes), in that gun's
     class's stance.
+* **Its light** (#705, `src/bin/play_editor_indoor.rs`; "Indoor light and the shade" below): M, the
+  `Light (M)` button or `BF_EDITOR_EDIT=<s>,light[,<level|indoor|outdoor>]` switches the selected piece of
+  scenery or object through as its level, indoor and outdoor, or to the one named ("Supply crate now lit
+  indoor (undo 3 / redo 0)"; "... is lit indoor already"). A step of the history, undone and redone as a gun
+  given is. A level's own object isn't switched ("it's lit as its level lights it (a copy of it can be
+  switched)"), nor an NPC, a light or an effect ("has no light of its own to switch"). The light goes with
+  the thing: a copy, a paste and an undone deletion keep it, and the map file saves it.
 * **Undo and redo** (Ctrl+Z, Ctrl+Y or Ctrl+Shift+Z, the panel's buttons): the last 100 steps (`History`).
   A step is a move or a turn, a deletion, a placing (a tool's click, a paste, a duplicate), a gun given to an
-  NPC (#629) and an NPC taken
+  NPC (#629), a piece's light switched (#705) and an NPC taken
   off by the NPC tool's Delete or `BF_TEST_NPC_REMOVE`. A placed thing deleted is made again by its tool from
   its listing under the number it had, so the steps before and after still find it. It's made anew, as its
   tool's click makes one: an NPC deleted dead comes back alive, a breakable deleted damaged comes back whole
@@ -1232,8 +1240,9 @@ the game's.
   says "The ground tool works on the flat test map only" and a stroke does nothing, a level's terrain isn't
   the editor's. Its rows are the brushes, under "Sculpt": Raise, Lower, Smooth, Flatten, Set height, and Cut
   and Fill (#692, "Cut and Fill" below); then the
-  levels' liquids, under "Liquids" (#186, "Pools" below); then Erase, under "Paint", and every level's ground
-  textures under their levels (#195, "Painting the ground" below). Its notes:
+  levels' liquids, under "Liquids" (#186, "Pools" below); then Erase and Shade (#705, "Indoor light and the
+  shade" below), under "Paint", and every level's ground textures under their levels (#195, "Painting the
+  ground" below). Its notes:
   the brush ("Raise: radius 10.0 m, falloff 100%, 8.00 m/s"; "Cut: radius 4.0 m, falloff 0%", no strength)
   and the ground ("Ground 64 m at 0.5 m (128 cells a side)", "Ground 32 m at 0.5 m (64 cells a side, 208 cut
   out)" with holes in it, or the one a stroke will make). Thirteen buttons: Undo (Ctrl+Z) and Redo (Ctrl+Y), lit when
@@ -1753,18 +1762,20 @@ the brush and the layers in `src/bin/play_editor_ground.rs`, the levels' texture
 the game has no editor. The textures, how each is laid on, and how layers blend are the game's levels';
 the list, the brush and the limits are the demo's.
 
-* **The rows**: after the brushes, Erase under "Paint" ("back to the floor"), then every level of the game's
+* **The rows**: after the brushes, Erase under "Paint" ("back to the floor") and Shade ("darker, the baked
+  light": #705, "Indoor light and the shade" below), then every level of the game's
   list that has terrain, a heading each ("e34  Ripe for Plunder"), its terrain's textures under it: its ground
   first, then its layers in their order, each by its colour texture's name (h_fc7b2b42), the layer it is
   there ("ground", "layer 3") and its picture, the texture itself (its 128-texel level in the grid, made
   small for the list; `Thumb::Made`). 139 textures from 50 levels, 145 rows with the brushes and Erase (147
-  since #692's Cut and Fill, which put the rows after the brushes two further down). The
+  since #692's Cut and Fill, which put the rows after the brushes two further down, and 148 since #705's
+  Shade, one more before the textures). The
   search finds a texture by its name, its material's hash or its level. The pick is what the left button
   does: a brush sculpts, Erase erases, a texture paints ("Paint: e34 h_1b752b97 (layer 3, a repeat every
   15.4 m)"). The notes: "Paint e34 h_1b752b97: radius 4.0 m, falloff 50%, 1.00 a second", the ground with
   how many textures are on it ("Ground 64 m at 0.5 m (128 cells a side), 3 textures"), and what's under way
-  ("listing every level's ground textures...", "loading e34's textures..."). With a texture or Erase picked,
-  eleven buttons: Set height's two are sculpting's alone, and Strength - / + set the paint's strength (x1.5,
+  ("listing every level's ground textures...", "loading e34's textures..."). With a texture, Erase or Shade
+  picked, eleven buttons: Set height's two are sculpting's alone, and Strength - / + set the paint's strength (x1.5,
   0.1-8 a second, 1 at first); radius and falloff are the brush's, shared with sculpting.
 * **The list** (`grounds::scan_all`): read the first time it's wanted (the tool opened, a hook's texture, a
   layer to draw), once a session, from every level's archive on up to 8 threads: each level's `<Terrain>`
@@ -1778,12 +1789,12 @@ the list, the brush and the limits are the demo's.
   held at a time (the last read, as the scenery tool holds its pieces'); each texture's look is made once a
   session (0.6-2.3 ms). Under `BF_CAPTURE` the list and the archive are read in the frame that wants them, so
   a capture of the paint repeats.
-* **Painting** (`paint`): the left button held in the world paints where the pointer meets the ground, every
+* **Painting** (`stroke_paint`): the left button held in the world paints where the pointer meets the ground, every
   frame (the cyan rings show the brush, as for sculpting; with no ground yet a stroke makes one first). Every
   vertex within the radius, the ground's edge included, takes more of the texture at the brush's weight (the
   strength a second at the full weight, up to all of it) and loses as much of each texture painted after it,
   so what's painted shows over what was; those before it keep theirs. Erase takes as much off every texture,
-  back to the floor's checker. A hole's vertices (#692: a corner of cut cells only) aren't painted or erased,
+  and off the shade (#705, "Indoor light and the shade" below), back to the floor's checker. A hole's vertices (#692: a corner of cut cells only) aren't painted or erased,
   and a cell cut out shows no paint, so a stroke across a hole paints up to its rim; Fill puts its cells back
   with the paint their corners had.
 * **The layers** (`Layer`): each texture painted is a layer of the ground, a weight at each vertex (0 to 1), in
@@ -2294,8 +2305,8 @@ levels' own. It's in the Sky tool, not a tool of its own: the toolbar has no roo
 
 `src/bin/play_editor_lighting.rs`. A map's sun, fill and ambient, set per map and saved with it, so a made map
 can be night, or dark where the light tool's lanterns don't reach, as The Anvil's tunnels are (m14_a). Part 1
-of 2: #705 gives a piece its own indoor light (a Shade brush), and the map file's `lighting` keeps a member
-for it. Demo tooling (the game has no editor): the page, the presets' names, the steps and the palette are the
+of 2: #705 ("Indoor light and the shade" below) gives a placed piece its own light, the map an indoor light
+(this page's `Indoor light...`) and the ground a Shade brush. Demo tooling (the game has no editor): the page, the presets' names, the steps and the palette are the
 demo's; what the lights are and how they light is the game's ([levels/](levels/README.md), the light objects;
 level_scene.rs `spawn_lighting`).
 
@@ -2326,15 +2337,19 @@ level_scene.rs `spawn_lighting`).
   objects, a point light's too, has a type the running game doesn't know (`Game::light_types`: common's and
   the map's level's, or on the test map every TEST_LEVELS archive's), so one its own archive defines: a type
   not known might be a directional one. On a thread, in the frame it's asked in a capture; once, kept for the
-  run (a level's data doesn't change), and one read at a time: a second click on the level being read waits
-  for that read ("as m14_a (still reading its level file...)"), and a value changed while it's read is lost
-  when the level's lighting comes in (a row picked meanwhile lets the read go, and so does the next map).
+  run (a level's data doesn't change), and one read a level at a time: a second click on the level being read
+  waits for that read ("as m14_a (still reading its level file...)"), as does the indoor light (#705) asking
+  for the level the map's lighting waits for, each taking its own light of it ("Map lighting and indoor
+  light: as m14_a"); a value changed while it's read is lost when the level's lighting comes in (a row or
+  another level picked meanwhile lets that light's wait go, the other light's going on; the next map lets
+  them all go).
   `as sdm_e34`. A slot the level has no light in is black (mp3 has no fill, mp2 no outdoor pair at all). The
   pick is the row the lighting came from.
 * **Night** (`night`, the demo's preset from the levels' own lights): the sun is e34's moon (h_011d2ada, the
   second light of its outdoor pair: 0.20 0.27 0.49, from 44 degrees up; e34's slot 0 is its dusk-red "key") at
-  half its brightness (`NIGHT_SHARE` 0.5: see "Verified"), the fill m14_a's tunnel fill (h_03a7075e, the fill
-  of its indoor pair: 0.05 0.07 0.11, from below), the ambient e34's object ambient (0.05 0.05 0.05).
+  half its brightness (`NIGHT_SHARE` 0.5: see "Verified"), the fill m14_a's tunnel key (h_03a7075e, the key
+  of its indoor pair, which the indoor light's page shows as `Key` on m14_a: 0.05 0.07 0.11, from below), the
+  ambient e34's object ambient (0.05 0.05 0.05).
 * **Its buttons**: `Sun -` / `Sun +` and `Fill -` / `Fill +` (0.05 a step), `Ambient -` / `Ambient +` (0.02),
   `Sun turn -` / `Sun turn +` (30 degrees round), `Sun lower` / `Sun higher` (10 degrees, -85 to 85), `Sun
   colour` (the next of `SUN_COLOURS`: the levels' outdoor keys' colours, white (m09_a, mp7, the tutorial),
@@ -2383,13 +2398,15 @@ level_scene.rs `spawn_lighting`).
   
   The map's own lighting picked again puts every one back as it was (the same lights, buffers and materials
   as the level made them).
-* **What it leaves**: the indoor pair (the surfaces a level lights from inside keep their own: #705's), the
+* **What it leaves**: the indoor pair (the surfaces a level lights from inside keep their own; the page's
+  indoor light, #705, sets it: "Indoor light and the shade" below), the
   lava's key colour (BF_LavaMaterial's v0, taken as the level loads), the sky (the sky menu's: a map keeps
   the sky it has under Night, and e01's there is a night one with its moon) and the fog (#699: the test map's
   pale blue haze keeps its horizon light at Night). A level with no directional light at all, none of the
   level list's, keeps the made-up sun `spawn_lighting` gives it.
 * **Saved** with the map (#188's file): a member of its own, `lighting` ("The file", below), where the map has a
-  lighting of its own, or members of it this demo doesn't read (#705's: they're the file's, kept whatever row
+  lighting or an indoor light (#705) of its own, or members of it this demo doesn't read (a later demo's:
+  they're the file's, kept whatever row
   is picked after, the map's own too, `FileLighting`, `MapLight::file`); a map at its own with nothing kept
   writes none. A file without one, an older demo's, lights the map as its own (the same frames as before #704).
   One the page couldn't have set (a brightness past 1, a colour past 1, a member missing) is left out with a
@@ -2407,8 +2424,112 @@ level_scene.rs `spawn_lighting`).
   again, and before #704's third review its first map kept the last session's lighting (EDITOR, Night, the
   main menu, EDITOR: the new map opened at Night and Ctrl+S wrote `"lighting": {"from": "night"}` into it).
 * **Not done**: the fill's colour and way, and the ambient's colour, are set by the rows alone; the terrain
-  isn't lit by the light tool's lamps (#181); a level's surfaces lit from inside keep the level's indoor pair
-  (#705).
+  isn't lit by the light tool's lamps (#181). The indoor pair is #705's indoor light (below).
+
+## Indoor light and the shade (#705)
+
+`src/bin/play_editor_indoor.rs` (a placed piece's light), the map lighting's indoor light
+(`src/bin/play_editor_lighting.rs`) and `src/bin/play_editor_shade.rs` (the ground's Shade). Part 2 of #704's
+map lighting: a made map's tunnels and rooms lit as a level lights its own from inside, The Anvil's tunnels
+(m14_a) the model. Demo tooling (the game has no editor): the switch, the page, the brush and their words are
+the demo's; which pair lights a surface, what the pairs are, and how the ground is darkened are the game's.
+
+* **What the game does**: each placed object has a light-usage (its game-object's h_1eb6a442; the names
+  LU_NONE, LU_INDOOR, LU_OUTDOOR and LU_GEOSET at `0x3bf954` for 0 to 3). The wrapper material's draw
+  (`0x9f3c0`, the object's +0x44 read at `0x9f3ff`-`0x9f42f`) has FUN_000dcc10 put the pair it names in the
+  vertex program's light slots (c16-c19): the level's indoor pair (its lights flagged h_e02aba1c) for
+  LU_INDOOR, the outdoor pair (h_1f416687) for LU_OUTDOOR, each geoset's own flag (h_f89cd77d) for LU_GEOSET;
+  LU_NONE puts none and keeps the last object's (the demo: the outdoor pair, `level_scene::indoor_lit`). Both
+  pairs add to the one ambient the view sets (c14, FUN_000d9f00 at `0xda19b`; vertex program 0x19 at
+  `0x3cf840`). Of the levels' 23,670 placed game-objects 22,418 are LU_GEOSET, 428 LU_OUTDOOR, 345 LU_INDOOR
+  and 479 have none (decompiled/xml levels-*.xml). m14_a: 96 of its placed parts lit indoors (`BF_LIGHT_LOG`
+  as it loads: "96 placed parts lit by the indoor pair"), its tunnels among them, by its indoor pair: the key
+  h_03a7075e (slot 0: both its indoor lights are enable-specular, so `file_slots` puts the file's second,
+  this one, first; 0.05 0.07 0.11, toward 0.62 -0.52 -0.59) and the fill h_0aa037c8 (0.15 0.06 0.03, toward
+  -0.73 0.62 0.27); its object ambient 0.141 0.071 0.204, and its lanterns' lamps (h_ea460e64: 0.94 0.32 0.05,
+  9 m).
+* **As its level** (what everything is placed with): a scenery piece by the light-usage its level gives its
+  type most (bf/pieces.rs `Piece::light_usage`, counted over the type's game-objects in its level file; a
+  tie, which 20 of the levels' types have, goes to the higher value, LU_GEOSET each time: the demo's choice),
+  and where that's LU_GEOSET by its geosets' own flags, so a piece of m14_a's tunnel is lit indoors where
+  m14_a lights it so (play_testscenery.rs, `indoor_lit`). That's new with #705: the demo lit every placed
+  piece by the outdoor pair before (see "Saved" below for a map made then). An object of the object tool's as
+  the tool draws it, as before: the hummer by its geosets' flags (LU_GEOSET, play_placed_vehicles.rs
+  `LIGHT_USAGE`), a pickup, a gun, a breakable and a turret by the outdoor pair. A copy of a level's own object (Ctrl+C, Ctrl+V) takes
+  that object's own light-usage where it's LU_INDOOR (indoor) or LU_OUTDOOR or none (outdoor:
+  `LightUse::of_usage`); one that's LU_GEOSET is pasted as its level, its type's most common light-usage and
+  not its own: 72 of the levels' LU_GEOSET placements are of a type mostly lit otherwise (m14_b's h_fdc73242:
+  27 LU_OUTDOOR, 3 LU_GEOSET), and a copy of one is lit as its type mostly is (322 placements in all differ
+  from their type's most); a level object pasted as the object tool's thing is lit as the tool lights it. The
+  switch has no light of a placement's own geosets beside its type's (a follow-up).
+* **Indoor and Outdoor** (the selection's switch, "Its light" in "The selection" above; `relight`): every part
+  of the thing by the map's indoor pair, or every part by its outdoor pair, as LU_INDOOR and LU_OUTDOOR light a
+  level's. A part drawn by a level material takes its indoor or outdoor copy (`Lamps::indoor`, made once a
+  map); one drawn by bevy's standard material (the object tool's models, which the outdoor pair lights) is
+  drawn indoors by a level material made from it, with the map's light buffer (a level's lamps of the indoor
+  pair light it then, as they light the level's indoor surfaces), and outdoors as it was; back to as its
+  level, each part takes its own material again (`OwnLook`). Parts made under the thing later are switched as
+  they come: a hummer's wheels cut at its first drive (play_driving.rs `pose_wheels`, which gives them their
+  part's `OwnLook`), and a turret's stand, a root of its own (`StandUnder`), with it. What a switched thing
+  leaves when it's destroyed, under roots of its own, keeps the light it had (play_editor_indoor.rs `LitAs`):
+  a hummer's wreck (play_vehicle_wreck.rs `wreck`) and a breakable's or a turret's debris and remains
+  (play_scenery.rs `break_scenery`); nothing selects them, so they keep it.
+* **The map's indoor light** (the map lighting page's `Indoor light...`; `BF_EDITOR_LIGHTING=<s>,indoor`): a
+  key (slot 0), a fill and an ambient, set as the outdoor ones are, on a page of its own (`Outdoor light...`
+  goes back). Its rows: `This map's own (<zone>'s indoor pair)` (a level's indoor pair, `file_slots` of its
+  indoor lights, and the ambient the map's lighting gives the view now, which the indoor surfaces take while
+  the indoor light is the map's own: the level's object ambient while the map's lighting is its own, Night's
+  at Night; a value changed starts from those; the test map has no indoor pair, so its own is `This map's own
+  (its outdoor light)`: an indoor surface there is lit as an outdoor one, as before #705), `Dark (the lamps alone)` (`dark`:
+  no pair, Night's ambient, so the light tool's lanterns light it) and every level's indoor pair with its object
+  ambient (read with its lighting, `read_level`). Its buttons are the outdoor page's, `Key` for `Sun`: both name
+  a pair's slot 0, a level's key, which outdoors is its sun (on m14_a the indoor `Key` is h_03a7075e, the light
+  Night borrows for its `Fill`). Its note:
+  `Indoor: as m14_a; on the indoor parts`, then the key and the fill and ambient as the outdoor page's. On a
+  level it goes in the level's light buffers as their indoor pair and indoor ambient (`set_level`,
+  level_scene.rs `indoor_pair_into`), the map's own putting back the level's; on the test map in the one buffer
+  its placed scenery shares (play_editor_indoor.rs `Indoor::flat_lamps`, `flat_lights`: the floor's key and
+  fill as its outdoor pair, by which lamps.wgsl's `indoor_swap` knows bevy's lights, and the indoor light; with
+  none set, its pairs empty). The ambient is the demo's: the game's indoor and outdoor surfaces share the
+  view's, so a level row's is its object ambient and with the map's own the indoor surfaces take the map's;
+  set, an indoor surface takes it in the map's ambient's place (lamps.wgsl: bevy's ambient term, its diffuse
+  and specular approximations x the colour x the occlusion, `indoor_ambient` in the light buffer).
+* **The Shade** (the ground tool's `Shade` row; `BF_EDITOR_GROUND=<s>,shade`, then `stroke` and `hold` as a
+  texture's): darkness painted on the ground, from none to full shade, where a tunnel or a room over it keeps
+  the light off: the editor's equivalent of a level's baked terrain light. The game draws its terrain by its
+  baked light map alone (level.rs `Level::baked_light`; its pass, vertex program 0x38 at `0x3d8bf8`, takes no
+  point light), the demo as the texture x the light to the power 2.2 (`spawn_level`), and the levels' maps go
+  from 0 to 255, many down to 0 (the 1st percentile 10 to 60 of 255, the 95th 230 to 255, over the levels'
+  terrain-light blocks), so full shade, black, is within the game's own range. The shade is a layer of the
+  ground's paint of no texture (`shade_key`), kept after the textures and drawn over them all: black, unlit,
+  with the fog over it, blended at 1 - (1 - shade)^2.2 (`shade_alpha`), so what's under it is left at its
+  light x (1 - shade)^2.2, the baked light of 1 - shade as `spawn_level` draws one. Its brush adds it as a
+  texture's brush adds paint (the strength a second at the full weight), but at a vertex no more than the
+  most weight the stroke's brush has had there (`stroke_paint`), so the brush's falloff is the shade's edge,
+  fading out as a level's baked shadow does (the product owner's choice in #705's review: shade added up to
+  all of it, as paint is, filled the radius to its rim and left a hard step one cell wide on the ground's
+  grid); a stroke along a path, or the brush held nearer, shades more, and a falloff of 0 leaves a hard edge.
+  It leaves the textures alone, a texture's brush leaves it alone, and Erase takes it off with them, on
+  purpose: Erase is back to the floor ("Erase: the paint and the shade taken off, back to the floor"; a brush
+  that takes off the shade alone is a follow-up). It isn't one of the 8 textures. A stroke is a step ("Shaded: 15 frames, 0 textures and shade on the ground"; Erase's
+  "Erased: ..."). Whatever lights the ground under it is darkened alike, the light tool's lamps too: the lamps
+  are added inside the ground's and the paint's own materials (lamps.wgsl), and the shade is drawn over them,
+  unlit. The game's terrain takes no lamp, so paint less shade where a lantern's light falls; keeping the lamps
+  over the shade would take the shade into those materials, before their lamps (a follow-up).
+* **Characters** take the outdoor pair wherever they stand, as on the demo's levels
+  ([levels/known-gaps.md](levels/known-gaps.md): the game gives one the indoor pair on ground flagged indoor,
+  changing pair at most every 0.8 s; not in this ticket).
+* **Saved** with the map ("The file" below): an object's or a piece's `"light": "indoor"` or `"outdoor"` (none
+  for as its level), the ground's `shade` (its weights by rows, where any is painted) and the lighting's
+  `indoor`. A file without them, every one before #705, loads with every thing as its level, no shade and the
+  map's own indoor light, and saves again with the same members. On the test map it looks as it did; on a game
+  level (m14_a, sdm_e34) its pieces of indoor types are now lit by the level's indoor pair, where the demo lit
+  every placed piece by the outdoor pair before (m14_a's tunnel pieces darker): the product owner kept that new
+  look (#705's review).
+* **Not done** (out of scope): shadows the scenery casts; a lantern that brings its own lamp and flame (the
+  light tool's lights stand in); the lamps' light kept over shaded ground, and a brush that takes off the shade
+  alone ("The Shade" above); a placement's own LU_GEOSET, its geosets' light where its type's most is another
+  ("As its level" above).
 
 ## Saving and loading a map (#188)
 
@@ -2597,7 +2718,10 @@ loaded and saved again is the same file to the byte, but for its name.
     "sun": { "colour": [0.41935533, 0.5483873, 1], "brightness": 0.2431375,
              "toward": [-0.07384054, 0.69779164, -0.7124846] },
     "fill": { "colour": [0.5, 0.6785728, 1], "brightness": 0.109804, "toward": [0.61856425, -0.52181417, -0.5874422] },
-    "ambient": { "colour": [1, 0.92856365, 0.8571455], "brightness": 0.054902 }
+    "ambient": { "colour": [1, 0.92856365, 0.8571455], "brightness": 0.054902 },
+    "indoor": { "from": "dark", "key": { "colour": [1, 1, 1], "brightness": 0, "toward": [0, 1, 0] },
+                "fill": { "colour": [1, 1, 1], "brightness": 0, "toward": [0, 1, 0] },
+                "ambient": { "colour": [1, 0.92856365, 0.8571455], "brightness": 0.054902 } }
   },
   "squad": {
     "types": ["h_f1da9590", "h_023e2095", "h_1639d89c", "h_fc310d72"],
@@ -2607,7 +2731,7 @@ loaded and saved again is the same file to the byte, but for its name.
     { "id": 2, "kind": "npc", "number": 2, "type": "h_1639d89c", "team": 1, "fight": false, "follow": false,
       "frozen": true, "at": [-46, 29.26, 36], "yaw": 1.9198623, "air": false },
     { "id": 3, "kind": "object", "object": "breakable", "type": "h_09a6856d", "label": "Supply crate",
-      "at": [-45, 29.17, 31], "yaw": 0, "air": false }
+      "light": "indoor", "at": [-45, 29.17, 31], "yaw": 0, "air": false }
   ],
   "lights": [
     { "id": 4, "colour": [0.847059, 0.427451, 0.176471], "intensity": 1, "range": 15,
@@ -2634,25 +2758,26 @@ loaded and saved again is the same file to the byte, but for its name.
 | `camera` | the edit camera: `at`, `yaw`, `pitch` (rad). None: the editor's own place for it |
 | `sky`, `music` | the picks, as `BF_TEST_SKY` and `BF_TEST_MUSIC` name them. None: the map's own |
 | `fog` | the fog set on the map (#699, "The fog" above): `on` (none: true), `colour` (red, green, blue, 0 to 1 each, sRGB), `start` and `end` (m from the camera, 0 to 2000, the start nearer). Written after `music`, only when a fog is set. None (an older file's too): the map's own, a level's or the test map's grey-blue from 25 to 90 m. One the fog view couldn't have made is a problem, left out and kept |
-| `lighting` | the map's lighting (#704, "Map lighting" above), written after `fog` where the map has one of its own or members of it this demo doesn't read: `from` (the row it came from, `own`, `night`, `day` or `level:<zone>`, kept when its values are changed after; none: `own`), `sun` and `fill` (`colour`: the hue, red, green, blue, 0 to 1 each; `brightness`, 0 to 1; `toward`: the way toward the light, x, y, z, not all 0, used normalised), `ambient` (`colour`, `brightness`) and `edited` (`true` where a value was changed after the row was picked; none: false). `own` with no `sun`, `fill` or `ambient` is the map's own lighting, written so when the file has members of it this demo doesn't know and nothing else. A brightness past 1 by no more than 1/10000 (an earlier build's mp7 key, 1.0000082) is read as 1. One the page couldn't have set (a value out of its range, a member missing) is a problem, left out (the map lit as its own) and kept: written back while the map has no lighting of its own. A member it doesn't know (#705's) is kept whatever row is picked after and written back after its own. None: the map's own lighting (every file before #704) |
+| `lighting` | the map's lighting (#704, "Map lighting" above), written after `fog` where the map has one of its own or members of it this demo doesn't read: `from` (the row it came from, `own`, `night`, `day` or `level:<zone>`, kept when its values are changed after; none: `own`), `sun` and `fill` (`colour`: the hue, red, green, blue, 0 to 1 each; `brightness`, 0 to 1; `toward`: the way toward the light, x, y, z, not all 0, used normalised), `ambient` (`colour`, `brightness`) and `edited` (`true` where a value was changed after the row was picked; none: false). `own` with no `sun`, `fill` or `ambient` is the map's own lighting, written so when the file has members of it this demo doesn't know and nothing else. A brightness past 1 by no more than 1/10000 (an earlier build's mp7 key, 1.0000082) is read as 1. One the page couldn't have set (a value out of its range, a member missing) is a problem, left out (the map lit as its own) and kept: written back while the map has no lighting of its own. Then `indoor` (#705, "Indoor light and the shade" above), where the map has an indoor light of its own: its `from` (`own`, `outdoors` (the test map's own, its outdoor light), `dark` or `level:<zone>`), `key` (slot 0, as `sun`), `fill`, `ambient` and `edited`; one the page couldn't have set is a problem as the rest. A member it doesn't know (a later demo's) is kept whatever row is picked after and written back after its own. None: the map's own lighting (every file before #704) and indoor light (before #705) |
 | `squad` | `types`: the four slots' character types (null: empty), `guns`: the guns given them (null: the type's own), in the roster's order (Brutus, Flint, Hawk, Tex's places) |
 | `placed` | the placed things: `id` (the thing's number, from 1), `kind`, what it is (below), then `at` (an object's lowest point, a piece's origin, an NPC's feet), `yaw` and `air` (put in the air: it falls, or hangs where it was put) |
 | `lights` | the lights (#189, "Lights" above): `id` (numbered as the placed things are: a number is one thing's or one light's; a light whose number another entry has is numbered after the file's highest), `colour` (red, green, blue, 0 to 1 each), `intensity` (0.1 to 2; none: 1), `range` (m, 2 to 80), then `at` (its middle), `yaw` and `air` (none: true). One the light tool couldn't have made is skipped and kept, as are those past the first 128 |
 | `level_objects` | the level's objects changed: `index` (its place in the level's objects, `BF_EDITOR_EDIT`'s `level:<i>`), `type` and `name` (it's loaded only if the level's object there is of that type and name), then `at` and `rotation` (x, y, z, w: its root's pose), or `deleted: true` |
-| `ground` | the editor's ground (none: none): `origin` (x, z: its least corner), `spacing` (m), `cells` (a side), `heights` (`cells + 1` rows of `cells + 1`, the world's heights, each row along x, the rows along z), `paint` (its layers in the order they're drawn: `level` and `material`, the texture's, and `weights`, rows as the heights', 0 to 1), then, only with any, `holes` (#692, the cells the Cut brush took out: runs along x, `[i, j, n]` for n cells from cell (i, j), cell (0, 0) the one at `origin`; `"holes": [[29, 4, 6], [27, 5, 10]]`). None: no holes, as a file from before #692 has it, so a ground with none is written as before and an older file loads unchanged. An older demo passes the member over (a member of an entry it reads isn't kept, as #629's `gun` before it): it loads the ground whole, its holes the ground at the heights they were cut at, and its save has none. A run off the grid, or not three whole numbers, leaves the ground out (kept, "Kept" above) |
+| `ground` | the editor's ground (none: none): `origin` (x, z: its least corner), `spacing` (m), `cells` (a side), `heights` (`cells + 1` rows of `cells + 1`, the world's heights, each row along x, the rows along z), `paint` (its layers in the order they're drawn: `level` and `material`, the texture's, and `weights`, rows as the heights', 0 to 1), then, only with any, `shade` (#705, the Shade brush's: `weights`, rows as the heights', 0 to 1; a paint layer of the level `shade` is refused, the name being the shade's; none, no shade, as every file before #705) and `holes` (#692, the cells the Cut brush took out: runs along x, `[i, j, n]` for n cells from cell (i, j), cell (0, 0) the one at `origin`; `"holes": [[29, 4, 6], [27, 5, 10]]`). None: no holes, as a file from before #692 has it, so a ground with none is written as before and an older file loads unchanged. An older demo passes the member over (a member of an entry it reads isn't kept, as #629's `gun` before it): it loads the ground whole, its holes the ground at the heights they were cut at, and its save has none. A run off the grid, or not three whole numbers, leaves the ground out (kept, "Kept" above) |
 | `pools` | the ground's pools: `level` and `liquid` (the liquid type's level and name), `lo` and `hi` (x, z: its box's corners), `round` (the ellipse in the box), `surface` (its height, the world's) and `depth` (m, to its bed) |
 
 A placed thing is one of:
 
 | `kind` | Members |
 |---|---|
-| `object` | `object` (`pickup`, `weapon`, `grenade`, `breakable`, `turret`, `stand` or `turret_on_stand`; since #691 `effect` and `ale_effect`, an effect that stays: "Effects that stay" above; since #662 `vehicle`, the drivable hummer, `"type": "h_f624d98a"`, saved where it was put whatever play did to it: "Vehicles" above), `type` (its type; a grenade's, its type's name, not its place in the map's list; an `effect`'s its effect type, made again as the effects group's entry if that group has it, else as the damage group's; an `ale_effect`'s its ALE effect's name hash), `team` (a turret's), `label` (the object tool's row, for a reader: not read back) |
-| `scenery` | `level` (the level whose piece it is), `type` (the piece's type) and `archetype` |
+| `object` | `object` (`pickup`, `weapon`, `grenade`, `breakable`, `turret`, `stand` or `turret_on_stand`; since #691 `effect` and `ale_effect`, an effect that stays: "Effects that stay" above; since #662 `vehicle`, the drivable hummer, `"type": "h_f624d98a"`, saved where it was put whatever play did to it: "Vehicles" above), `type` (its type; a grenade's, its type's name, not its place in the map's list; an `effect`'s its effect type, made again as the effects group's entry if that group has it, else as the damage group's; an `ale_effect`'s its ALE effect's name hash), `team` (a turret's), `label` (the object tool's row, for a reader: not read back), `light` (#705: `indoor` or `outdoor`, the selection's switch; none, as its level; another word is a problem, the entry skipped and kept) |
+| `scenery` | `level` (the level whose piece it is), `type` (the piece's type) and `archetype`, `light` (#705, as an object's) |
 | `npc` | `number` (its NPC number), `type` (its character type), `team`, `fight` (false: a dummy), `follow`, `frozen`, and if it has them `placement` (the level placement it came from) and `gun` (the gun the editor gave it) |
 
 A reader passes over members and sections it doesn't know, so a later ticket's section (`scripts`, `tunnels`
 ...; #189's `lights` the first) is a new member at the top that an older demo leaves alone and writes back after
-its own ("Kept", above): `lights` came in at version 1, and so did #699's `fog` and #704's `lighting`. A missing optional member is its default (`fight` true, `follow` and `frozen` false, no
+its own ("Kept", above): `lights` came in at version 1, and so did #699's `fog`, #704's `lighting` and #705's
+`light`, `shade` and `indoor`. A missing optional member is its default (`fight` true, `follow` and `frozen` false, no
 team, no placement, no gun). The reader and writer are the crate's own, src/json.rs (no JSON library: a float
 written and read back is the same f32 to the bit, a number keeps its text, an object its members' order).
 
@@ -2685,13 +2810,13 @@ map began.
 | `BF_EDITOR_CLICK=<s>,<x>,<y>` | a left click at that pixel, on whatever of the screen is there (an entry, a heading, a row, the scroll bar, a button, the search box), the pointer left there. On the world it does nothing but say so (`BF_TEST_PLACE` and the tools' hooks are the world's clicks) |
 | `BF_EDITOR_GRID=<s>[,on\|off]` | a click on the count line's Grid (`on`, or `grid`) or List (`off`, or `list`) of the open tool (#521); with nothing after the time, on the one not shown. The change sound when it changes the view |
 | `BF_EDITOR_THUMBS=<s>,<folder>[,<category>]` | the open tool's rows as the search leaves them (only the categories whose name has `<category>` in it, any case), once its list is in, rendered into the folder (#521): `<nnnn>_<label>.png` each, 128 px, and `index.txt` naming what each shows ("0000_h_0513f18c.png  scenery sdm_e40 h_0513f18c", "0082_Vengar_aura__unused_effect_vengar_.png  icon Aura"). A line when the last is written: how long it took, how many were rendered, came from the disk cache, were icons or couldn't be made or had nothing to draw (`missing`: the cross's picture in their place), the cache's size (its PNGs) and the frames' thumbnail work on the main thread (the worst, and how many went over 4 ms and over 8; #522). Edit mode's: in play it waits |
-| `BF_EDITOR_EDIT=<s>,<edit>[,<values>][;...]` | the selection's edits (#187), each as its key or button does: `select,<what>` (`placed:<n>`, `npc:<n>`, `level:<i>` (its place in the level's objects), a level object's name (`fv_hummer_0`, or as its hash `h_xxxxxxxx`; with none of that name, the first object of that type), `pointer` (what's under the pointer, as a click) or `none`), `move,<dx>,<dz>[,<dy>]` (m, the world's axes), `moveto,<x>,<z>[,<height above the ground>]`, `nudge,<left\|right\|away\|back\|up\|down>[,fast]`, `drop` (End), `turn,<deg>` (counter-clockwise from above), `turnto,<deg>`, `copy`, `paste[,<x>,<z>]` (else at the pointer), `duplicate`, `delete`, `undo[,<n>]`, `redo[,<n>]`, `snap,<grid m\|off\|next>[,<angle deg\|off\|next>]`, `look`, `weapon,<weapon\|own>` (the NPC selected given that gun, a label in any case or a hash as `BF_TEST_WEAPON` names one, or its type's own again; a step of the history, #629) and `weapons[,off]` (its gun list opens, or closes) |
+| `BF_EDITOR_EDIT=<s>,<edit>[,<values>][;...]` | the selection's edits (#187), each as its key or button does: `select,<what>` (`placed:<n>`, `npc:<n>`, `level:<i>` (its place in the level's objects), a level object's name (`fv_hummer_0`, or as its hash `h_xxxxxxxx`; with none of that name, the first object of that type), `pointer` (what's under the pointer, as a click) or `none`), `move,<dx>,<dz>[,<dy>]` (m, the world's axes), `moveto,<x>,<z>[,<height above the ground>]`, `nudge,<left\|right\|away\|back\|up\|down>[,fast]`, `drop` (End), `turn,<deg>` (counter-clockwise from above), `turnto,<deg>`, `copy`, `paste[,<x>,<z>]` (else at the pointer), `duplicate`, `delete`, `undo[,<n>]`, `redo[,<n>]`, `snap,<grid m\|off\|next>[,<angle deg\|off\|next>]`, `look`, `weapon,<weapon\|own>` (the NPC selected given that gun, a label in any case or a hash as `BF_TEST_WEAPON` names one, or its type's own again; a step of the history, #629) `weapons[,off]` (its gun list opens, or closes) and `light[,<level\|indoor\|outdoor>]` (the selected piece's or object's light switched to the one named, or the next, as M does; a step of the history, #705: "Indoor light and the shade" above) |
 | `BF_EDITOR_DRAG=<s>,<x0>,<y0>,<x1>,<y1>[,<secs>[,shift]][;...]` | the left button pressed at (x0, y0) (0..1 across and down the window, as `BF_TEST_POINTER`), the pointer taken to (x1, y1) over `secs` s (0.5 by default, eased) and let go; `shift`: Shift held, up and down. With nothing under the press it lets go of the selection, as a click on nothing does, and says so ("BF_EDITOR_DRAG: nothing under the pointer at its start"). With the Ground tool open (#186) it's the ground tool's button and pointer instead (play_editor_ground.rs `ground_tool`): a stroke along it, a pool of the picked liquid dragged out from its start to its end (its outline drawn as it goes), or with no move and `0` s a click (a pool picked, or "No pool there") |
-| `BF_EDITOR_GROUND=<s>,<word>[,<values>][;...]` | the ground tool's edits (#194, edit mode on the flat test map; "The ground", above), each as its button or the mouse does it: `new[,<size m>[,<spacing m>]]`, `remove`, `brush,<raise\|lower\|smooth\|flatten\|set\|cut\|fill>` (`cut` and `fill`: #692, "Cut and Fill" above; `stroke` and `hold` cut or fill with them), `radius,<m\|+\|->`, `strength,<m/s\|+\|->`, `falloff,<0..1\|next>`, `height,<m over the floor\|+\|->`, `size,<m\|next>`, `spacing,<m\|next>`, `stroke,<x0>,<z0>,<x1>,<z1>[,<secs>]` (the brush held and taken from (x0, z0) to (x1, z1) over `secs` s, 1 by default), `hold[,<x>,<z>][,<secs>]` (held there, or at the pointer), `undo[,<n>]`, `redo[,<n>]`; and the paint's (#195, "Painting the ground" above): `paint,<texture>` (a texture row picked, once the list is in: `<level>:<n>`, the level's n-th from 0, its ground 0; `<level>:h_<texture or material>`; `h_<...>` alone, the first level's with it) and `erase` (Erase picked); and the pools' (#186, "Pools" above): `liquid,<liquid>` (a liquid row picked, once the list is in: `<n>`, the list's n-th from 0; `h_<type>`; a kind's words, `lava`, `ocean water`, the first of that kind; `<level>:<kind>`, the first of that kind the level places, `sdm_e13:lava`), `pour,<x0>,<z0>,<x1>,<z1>` (a pool of the picked liquid marked out from (x0, z0) to (x1, z1), as a drag does), `pick,<x>,<z>` (the pool there picked, as a click; none there: none), `surface,<m over the floor\|+\|->`, `depth,<m\|+\|->`, `width,<m\|+\|->`, `length,<m\|+\|->` (the picked pool's; `depth` with none picked the next one's), `round[,<0\|1>]` (the picked pool's shape, or the next one's; flipped with no value), `dig` (Dig its basin) and `drain` (Remove pool). `strength` sets the strength of what's picked (sculpting's m/s, painting's share a second), and `stroke` and `hold` sculpt or paint as it says. A stroke, a pour, a dig, an undo or a redo waits for the stroke under way to end. Without the tool open they still act |
+| `BF_EDITOR_GROUND=<s>,<word>[,<values>][;...]` | the ground tool's edits (#194, edit mode on the flat test map; "The ground", above), each as its button or the mouse does it: `new[,<size m>[,<spacing m>]]`, `remove`, `brush,<raise\|lower\|smooth\|flatten\|set\|cut\|fill>` (`cut` and `fill`: #692, "Cut and Fill" above; `stroke` and `hold` cut or fill with them), `radius,<m\|+\|->`, `strength,<m/s\|+\|->`, `falloff,<0..1\|next>`, `height,<m over the floor\|+\|->`, `size,<m\|next>`, `spacing,<m\|next>`, `stroke,<x0>,<z0>,<x1>,<z1>[,<secs>]` (the brush held and taken from (x0, z0) to (x1, z1) over `secs` s, 1 by default), `hold[,<x>,<z>][,<secs>]` (held there, or at the pointer), `undo[,<n>]`, `redo[,<n>]`; and the paint's (#195, "Painting the ground" above): `paint,<texture>` (a texture row picked, once the list is in: `<level>:<n>`, the level's n-th from 0, its ground 0; `<level>:h_<texture or material>`; `h_<...>` alone, the first level's with it), `erase` (Erase picked) and `shade` (Shade picked, #705: "Indoor light and the shade" above; `stroke` and `hold` shade then); and the pools' (#186, "Pools" above): `liquid,<liquid>` (a liquid row picked, once the list is in: `<n>`, the list's n-th from 0; `h_<type>`; a kind's words, `lava`, `ocean water`, the first of that kind; `<level>:<kind>`, the first of that kind the level places, `sdm_e13:lava`), `pour,<x0>,<z0>,<x1>,<z1>` (a pool of the picked liquid marked out from (x0, z0) to (x1, z1), as a drag does), `pick,<x>,<z>` (the pool there picked, as a click; none there: none), `surface,<m over the floor\|+\|->`, `depth,<m\|+\|->`, `width,<m\|+\|->`, `length,<m\|+\|->` (the picked pool's; `depth` with none picked the next one's), `round[,<0\|1>]` (the picked pool's shape, or the next one's; flipped with no value), `dig` (Dig its basin) and `drain` (Remove pool). `strength` sets the strength of what's picked (sculpting's m/s, painting's share a second), and `stroke` and `hold` sculpt or paint as it says. A stroke, a pour, a dig, an undo or a redo waits for the stroke under way to end. Without the tool open they still act |
 | `BF_GROUND_LOG=1` | the ground's work: each frame of a stroke, the brush and the vertices it moved ("Raise at [0.00, -1.05, 0.00]: 9025 vertices from (81, 81) to (175, 175)"; #692's the cells it cut out or put back, "Cut at [8.00, -1.05, 6.00]: 208 cells from (40, 36) to (55, 51)") and what the arena and the drawing took ("arena 0.15 ms, 16 pieces drawn again, 0.38 ms in all"; with holes changed, "the holes of cells (40, 36) to (55, 51)" before it), a ground made anew ("64 pieces, 89.6 ms"), and each thing `reseat` kept on it ("placed thing 1 kept on the ground: +0.266 m") or couldn't; the paint's frames (#195: "paint layer 2 at [0.00, -1.05, 0.00]: 36481 vertices from (33, 33) to (223, 223)") and what its drawing made and took ("paint changed: 216 pieces drawn again (288 drawn), 3.20 ms", "paint made anew: ..."); the pools' arena and drawing (#186: "pools: 8 (in the arena): arena 2.51 ms, 7 surfaces, 2.54 ms in all", "pools: 8 (drawn): ...") |
 | `BF_EDGE_LOG=1` | the edge of a created map's work (#674, "The edge of a created map" above), and a hole's (#692: "over a hole", "fell through a hole"; "Cut and Fill" above): a place past it brought onto the ground ("edge: (0.00, -20.00) is past the edge: brought onto the ground at [0.00, -1.05, -7.00]"; "edge: (-0.56, -12.76) is over a hole: brought onto the ground at [-0.75, -1.05, -15.25]"; a respawn from deep under the ground round a hole, by where its feet were: "edge: [-0.50, -22.21, -14.76] is under the ground round a hole: brought onto the ground at [-0.75, -1.05, -15.25]"), one the AI steers put back on it ("t 0.53: edge: hawk stood past the edge at (20.00, -0.00), -1.05 m, with nothing under it: put on the ground at [7.00, -1.05, -0.00]"), a death under it ("t 3.73: edge: tex fell past the edge to [-0.55, -22.21, -16.76], 20 m under the floor: dead"), a body taken out ("t 8.00: edge: tex's body fell past the edge to [-1.03, -101.60, -24.79], 100 m under the floor: taken out"; its clock the latest of the squad's, a dead one's own stopping at its death), a grenade ("t 12.53: edge: Frag fell out of the world at [-0.31, -503.08, -286.99]: taken out") and a loose pickup or gun ("t 13.80: edge: loose body 447v1 fell out of the world at [-0.23, -500.71, -17.11]: taken out"); and a hole's own (#692): a squad member over one as a map file's ground comes ("t 0.00: edge: tex stood over a hole as the map file's ground came: put on the ground at [2.25, -1.05, -0.25]"), the ground's last hole gone ("t 3.20: edge: the ground's last hole is gone: what fell through is taken out") and what it took out ("t 2.73: edge: hawk was down at [6.49, -11.29, 6.00] under the ground as its last hole went: taken out", "edge: loose body 124v3 was under the ground at [8.00, -12.50, 8.50] as its last hole went: taken out", a grenade's "Frag was under the ground as its last hole went at [..]: taken out") |
 | `BF_EDITOR_LIGHT=<s>,<word>[,<values>][;...]` | the light tool's edits (#189, "Lights" above), each as its row, its button or a click does it: `row,<n>` (its list's n-th row from 0, as the browser shows it unsearched: the palette's 25, then the level's lamps), `colour,<r>,<g>,<b>` (the next light's, 0 to 1 each), `intensity,<x>` (0.1 to 2), `range,<m>` (2 to 80), `height,<m>` (over the ground, 0 to 20), `place[,<x>,<z>[,<height>]]` (a light placed: at the pointer as a click, or over the floor under x, z, the tool's height or that many m up) and `lamps,<x>,<z>,<radius>` (a light placed where each of the level's lit lamps within `radius` m of x, z across is, with its colour and range at intensity 1: with `BF_NO_LAMPS=1`, which puts the level's own out, a placed light against a level light of the same values). In edit mode and in play, the tool open or not |
-| `BF_EDITOR_LIGHTING=<s>,<word>[,<values>][;...]` | the map's lighting (#704, "Map lighting" above), each as its row or its button does it: `open` (its page, the sky tool's: edit mode's; in play a line says so), `row,<n>` (its list's n-th row from 0: 0 the map's own, 1 Night, 2 Day, then the levels), `own`, `night`, `day`, `level,<zone or title>` (a level's lighting, as its row: `level,sdm_e34`, `level,bulgar`), `sun,<b>`, `fill,<b>`, `ambient,<b>` (a brightness, 0 to 1), `colour,<r>,<g>,<b>` (the sun's colour, as a hue: its brightness stays), `turn,<deg>` (where the sun is round the map, from +z toward +x) and `height,<deg>` (how high, -85 to 85). In edit mode and in play, the page open or not; `BF_TOOLS_LOG` prints each edit and what it lit ("t 0.20: map lighting: edit Night", "map lighting: now Night: 2 light buffers, 4 terrain layers", "now this map's own, edited: ...", "map lighting: the characters' shadow now cast by the sun (slot 0)") |
+| `BF_EDITOR_LIGHTING=<s>,<word>[,<values>][;...]` | the map's lighting (#704, "Map lighting" above), each as its row or its button does it: `open` (its page, the sky tool's: edit mode's; in play a line says so), `row,<n>` (its list's n-th row from 0: 0 the map's own, 1 Night, 2 Day, then the levels), `own`, `night`, `day`, `level,<zone or title>` (a level's lighting, as its row: `level,sdm_e34`, `level,bulgar`), `sun,<b>`, `fill,<b>`, `ambient,<b>` (a brightness, 0 to 1), `colour,<r>,<g>,<b>` (the sun's colour, as a hue: its brightness stays), `turn,<deg>` (where the sun is round the map, from +z toward +x) and `height,<deg>` (how high, -85 to 85); `indoor,<word>[,<values>]` the same to the map's indoor light (#705, "Indoor light and the shade" above: `row` (0 its own, 1 Dark, then the levels), `own`, `dark`, `level`, `key` or `sun`, `fill`, `ambient`, `colour`, `turn`, `height`), `indoor` alone its page and `outdoor` the outdoor light's. In edit mode and in play, the page open or not; `BF_TOOLS_LOG` prints each edit and what it lit ("t 0.20: map lighting: edit Night", "map lighting: now Night: 2 light buffers, 4 terrain layers", "now this map's own, edited: ...", "map lighting: the characters' shadow now cast by the sun (slot 0)") |
 | `BF_EDITOR_FOG=<s>,<word>[,<values>][;...]` | the map's fog (#699, "The fog" above), each as the fog view's row or button does it: `on`, `off`, `toggle`; `own` (the map's own again); `as,<level>` (that level's whole fog from its data: its zone, or a word of its title); `colour,<r>,<g>,<b>` (0 to 1 each, or 0 to 255 when one is over 1, as a level's `<color>`); `palette,<n\|name>` (a colour preset: its place from 0, the quick picks first (0 Grey, 1 Dark), then 2 Grey-blue, then the nine of the levels' groups; or its name, any case, else the first with the word in its name: `palette,grey` is Grey, `palette,dark` Dark); `sky` (the colour of the chosen sky's level's fog); `red\|green\|blue,<+\|->`; `start\|end,<m\|+\|->` (a value is taken as it is, 0 to 2000 m, the other moved to the next step past it if it must be; `+` and `-` the buttons' steps); `view[,off]` (edit mode: the Sky tool opened on the fog view, or turned back to the skies). In edit mode and in play, the view open or not |
 | `BF_EDITOR_SAVE=<s>[,<name>][;...]` | the map saved to a map file (#188, "Saving and loading a map" above): under that name (as the level tool's Save as button does with the name typed), else as Ctrl+S does, under the map's own (the one it was loaded under or last saved as), else `<level> <n>`; over a file that isn't the map's own (another map's, one of the same name too, or a file that isn't a map file) only once its question is answered yes: `BF_TEST_KEYS=<s>,y` (or `n`) answers it as the keyboard does, and with the level tool open `BF_EDITOR_OPTION=<s>,0` (or `1`) as its buttons do. In edit mode and in play (the camera is saved in edit mode only). A run that leaves the player's folders alone (every hooked run) saves only into `BF_MAPS_DIR`; without it: "Map not saved: no maps folder ..." |
 | `BF_EDITOR_LOAD=<s>,<name or path>[;...]` | a map file loaded (#188), as a saved map's row and the Load button do: a saved map by its name (as it is, else any case), else a file at that path, else `<name>.json` in the folder; its level switched to, then what it holds made. In edit mode and in play |
@@ -4589,12 +4714,19 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     * the cost on a steep face (a 24 m brush's rings at the pointer on the cliff's face, `BF_FRAME_TIME_LOG=1`,
       no capture, 25 s, two runs each): the main thread 4.4 and 4.1 ms a frame (median) against main's 3.5 and
       4.8, the whole frame 5.1 and 4.9 against 4.7 and 6.2, within the busy machine's spread.
+    * merged with main's 981d907 (#705's Shade, which paints by `stroke_paint` and so measures as paint does),
+      against it: the regressions above the same (0 frames differ but for the gentle hill, #692's hole map and
+      the saved map, as above), a Shade stroke, held, erased, on flat ground 0 frames differ; a 3 m Shade,
+      falloff 50%, held 1 s at the pointer on the 70-degree slope shades 75 vertices, 43 by more than half
+      (main's 113 and 64), on the cliff 45 and 31 (115 and 63), a 1.25 m one on the cliff 10 and 8 (20 and 13),
+      each shaded to 1.00 at its middle and soft to its ring as main's.
   * **The rings' cost** (a 64 m ground at 0.25 m, the 24 m brush's rings at the pointer, `BF_FRAME_TIME_LOG=1`
     with no capture, 25 s, a timer round the two `ring` calls for this measurement only): the rings 0.74 ms a
     frame (median; 95% 1.24), about 19,000 heights; the whole frame 5.7 ms median against main's 5.2 to 5.8 in
     runs on the same busy machine.
-  * `cargo test`: 186 in the library (184 run, 2 ignored) and 1311 in the bin (1310 run, 1 ignored, with
-    #693's; play_editor_ground.rs `the_brush_measures_a_wall_in_3d`, `a_cut_on_a_wall_takes_what_is_round_it`,
+  * `cargo test` (merged with main's 981d907, #705's Shade and #145's): 187 in the library (185 run, 2
+    ignored) and 1325 in the bin (1324 run, 1 ignored, with #693's and #705's, whose shade tests measure
+    flat ground and keep their numbers; play_editor_ground.rs `the_brush_measures_a_wall_in_3d`, `a_cut_on_a_wall_takes_what_is_round_it`,
     `the_ring_is_where_the_sphere_meets_the_ground`, `a_hole_measures_as_the_ground_was`,
     `a_cut_held_beside_a_wall_keeps_to_its_sphere`, `fill_from_a_steep_rim_takes_its_plan_circle`,
     `a_small_brush_on_a_wall_moves_its_facet`, `a_small_brush_held_anywhere_on_a_wall_keeps_going` (20 aims
@@ -5041,6 +5173,7 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
       1; started again as map 1, it's at its own with nothing held, and a map file's lighting loaded after is
       kept). A read let go as the next map starts isn't seen in a capture, which waits for a read in the frame
       it's asked: the test holds one. `cargo build --bins`: no errors or warnings.
+
 * **Big grounds** (#693, "Big grounds" above; `BF_MUTE=1 BF_BACKGROUND=1 BF_TOOLS_LOG=1 BF_GROUND_LOG=1`, `BF_MAPS_DIR`
   a scratch folder, the slot-4 build against main's 829b89d, frames looked at):
   * **CREATE LEVEL at 1024 m** (`BF_MENU_PRESS="a@0.5;down@1.0;down@1.5;a@2.5;a@3.5;right@4.5;right@4.8;right@5.1;
@@ -5104,3 +5237,183 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     512 and 1024 m; the 200 m plane's own round 16 and 192 m), `a_big_grounds_fog_ends_past_its_far_corners`,
     `a_created_ground_is_one_the_editor_could_make` and `the_lines_fit_their_boxes` ("1024 x 1024 m" between the
     spinner's arrows). `cargo build --bins`: no errors or warnings.
+
+* **Indoor light and the shade** (#705, "Indoor light and the shade" above), captures at 15 fps (`BF_MUTE=1
+  BF_BACKGROUND=1 BF_TOOLS_LOG=1`, the maps folder a scratch one, the slot-3 build), frames looked at. No
+  footage: the game has no editor, so the check is m14_a's own tunnel.
+  * **A tunnel of m14_a's pieces against m14_a's own.** m14_a's tunnel round (-190, -88) (`--test BF_MAP=m14_a
+    BF_TEST_GOTO=-190,-88,-190,-88,14 BF_TEST_FREECAM="5.0,-190,11.28,-83.886,0,-12;6.0,-213,11,-101,58,-6;
+    7.0,-183,15.5,-88,-121,3;8.0,-194,11,-88,51.3,-8.9;9.0,-190,11,-80,180,-5" BF_TEST_FREECAM_OFF="5.9;6.9;7.9;8.9"`,
+    152 frames: five views, frames 87, 102, 117, 132 and 150; the hooks' clock runs through the capture's
+    warm-up, so poses before 4.6 s are gone by its first frame), and a made map with the same views: the bare
+    test map with m14_a's upright tunnel pieces where m14_a has them (h_13e5383c, lit indoors by its type, its
+    22 parts; h_0b6a4834, h_f25ad02d twice and h_07943504, LU_GEOSET; hung in the air, turned by their yaw),
+    a light of the light tool's at each of the five lanterns' lamps (h_ea460e64: 0.941177 0.321569 0.047059,
+    9 m), m14_a's lighting and indoor light and its fog (`BF_TEST_MAP_FILE=<the file>
+    BF_EDITOR_LIGHTING="0.1,level,m14_a;0.1,indoor,level,m14_a" BF_EDITOR_FOG=0.1,as,m14_a` and the same free
+    camera). The lanterns' bodies (h_fdc73242) and h_fe003325 aren't in the scenery list, so the load skips them
+    (kept in the file), and m14_a's tilted tunnel (h_e27ba0e9, 111 degrees off upright) can't be placed by a
+    turn: those, its terrain and its floor are what the made map lacks. Where only the pieces show, the pixels
+    are m14_a's: the wall of h_13e5383c in the second view (x 1050-1270, y 100-450: mean RGB 17.5 6.8 6.0 in
+    both, mean difference 0.0; y 500-700: 29.0 7.6 6.1, 0.1) and the ring of h_f25ad02d in the fifth (x
+    800-1100, y 300-600: 20.9 5.0 4.4 in both, 0.0; x 700-860, y 150-300: 0.6); its lower left, where m14_a's
+    lantern and floor are, 4.8. Main's build (829b89d) on the same file and hooks, which has no indoor light
+    (`indoor` refused with a line), lights those parts by m14_a's outdoor pair: lilac and grey, the floor and
+    the pipes plain (the wall 28.4 17.1 23.3, its lower part 41.8 28.7 34.9).
+  * **The read.** The two lighting hooks in one frame first gave "now this map's own, indoors as m14_a": the
+    indoor light's ask for the level being read took the read from the map's lighting. Now one read serves both
+    ("Map lighting and indoor light: as m14_a", "now as m14_a, indoors as m14_a": `take_reads`,
+    `each_light_takes_the_level_it_asked_for`).
+  * **Saved and loaded.** The made map saved (`BF_EDITOR_SAVE=9.5,t705tunnel_saved`) writes `"indoor": { "from":
+    "level:m14_a", "key": { "colour": [0.5, 0.6785727, 1], "brightness": 0.10980397, "toward": [0.61856425,
+    -0.52181417, -0.5874422] }, "fill": { "colour": [1, 0.39473894, 0.21052879], "brightness": 0.14901997, ... },
+    "ambient": { "colour": [0.6923039, 0.34615195, 1], "brightness": 0.203922 } }` in its `lighting` (m14_a's
+    key h_03a7075e, slot 0 as the file's second of its two enable-specular indoor lights, its fill h_0aa037c8
+    and its object ambient); loaded in a fresh session without the hooks ("now as m14_a, indoors as m14_a" at
+    0.00) it draws the saving run's frames 2 to 151 but the message line (frames 0 and 1: the hooks' lighting
+    came at 0.20).
+  * **The switch** on that map (`--edit BF_TEST_MAP_FILE=<the saved file> BF_TEST_FREECAM=5.0,-190,11,-80,180,-5
+    BF_EDITOR_EDIT="5.5,select,placed:6;6.5,light,outdoor;7.5,light,indoor;8.5,light,level;9.5,light,outdoor;
+    10.5,undo" BF_EDITOR_SAVE=10.0,t705switch`, 172 frames): "m14_a h_f25ad02d now lit outdoor (undo 1 / redo
+    0)", the selection's line `m14_a h_f25ad02d, outdoor light` and its button `Light: outdoor (M)`. The ring (x
+    420-1280, y 40-700) is the same picture as its level and indoors (frames 95, 125 and 140: mean RGB 26.2 6.3
+    3.8, 0.00 apart: its parts are all flagged indoor) and goes lilac and grey down its frame's right side
+    outdoors (frames 110 and 155: 26.6 6.5 4.3, 0.81 from them); the undo ("Undid the light (undo 3 / redo 1)")
+    puts it back (frame 170, 0.00). The file saved at 10.0 has `"light": "outdoor"` on that piece and no `light`
+    on the others.
+  * **An object** (`--edit BF_TEST_FREECAM=0.1,0,3,10,0,-12 BF_TEST_PLACE="0.5,supply crate,0,4,0"
+    BF_EDITOR_LIGHTING="0.3,indoor,dark;6.0,indoor,level,m14_a" BF_EDITOR_EDIT="1.5,select,placed:1;2.5,light,
+    indoor;3.5,light,outdoor;4.5,light,indoor;5.5,light,level;6.5,light,indoor"`, 115 frames): the crate lit
+    indoors under Dark is black but for Night's faint ambient (frames 45 and 75), outdoors and as its level it's
+    as before (frames 30, 60 and 88: the object tool's things but the hummer are lit by the outdoor pair), and indoors under
+    m14_a's indoor light it's dark purple (frames 105 and 114: m14_a's dim key and fill, its violet ambient).
+  * **A copy of a level's piece** (`--edit BF_MAP=m14_a BF_TEST_FREECAM=0.1,-200,50,-50,0,-28
+    BF_EDITOR_EDIT="0.5,select,h_13e5383c;1.0,copy;1.5,paste,-200,-90;4.0,light;5.0,light"`, 90 frames, and the
+    same on main's build): m14_a's own h_13e5383c (LU_INDOOR) pasted on its tunnel's roof, "Pasted scenery m14_a
+    h_13e5383c (archetype h_13e5383c, indoor)", is dark as the level's tunnel is (x 340-600, y 230-460: mean RGB
+    35.2 34.8 37.0, frame 55) where main's build draws it lilac and grey (42.3 41.3 44.4, 7.0 apart); switched
+    outdoors it's main's picture (frame 70, 0.02 apart), and as its level it's as indoors (frame 85: its type's
+    LU_INDOOR). An LU_GEOSET piece copied (h_0b6a4834: `2.5,select,h_0b6a4834;3.0,copy;3.5,paste,-196,-94`) is
+    pasted as its level ("Pasted scenery m14_a h_0b6a4834 (archetype h_0b6a4834)"): its geosets' own flags.
+  * **The Shade** (`--edit BF_TEST_FREECAM=0.1,0,14,18,0,-45 BF_EDITOR_GROUND="0.2,new,32;0.5,shade;0.6,strength,8;
+    0.7,stroke,-12,0,12,0,1;2.0,stroke,-12,-6,12,-6,0.5;3.5,erase;3.6,strength,8;3.7,stroke,-14,0,-2,0,1"
+    BF_EDITOR_SAVE=5.5,t705shade`, 100 frames): "Shade: the ground darkened, as a level's baked light darkens it
+    (Erase takes it off)", then "Shaded: 15 frames, 0 textures and shade on the ground (undo 2 / redo 0)": a
+    black band along z 0 with soft edges (x 340-560, y 240-300: mean RGB 86.6 89.0 83.7 before, 14.9 16.9 19.0
+    after the stroke, 10.1 12.3 15.2 with the half-second stroke beside it); Erase's stroke over its left half
+    ("Erased: 15 frames, ...") takes it off there (85.2 87.6 82.4, 1.3 from the bare ground) and leaves the
+    second stroke's. The file has `"shade": { "weights": [...] }` (65 rows of 65) in its `ground`; loaded in a
+    fresh session (`BF_TEST_MAP_FILE`, 40 frames) its last frame is the saving run's last but the message line
+    and the test map's spinning pickups far off (x 485-787, y 40-240).
+  * **The page** (`--edit BF_MAP=m14_a BF_EDITOR_LIGHTING="0.5,open;1.0,indoor;2.0,indoor,row,1;2.5,indoor,key,
+    0.3"`, 45 frames): the indoor light's page, 55 rows (`This map's own (m14_a's indoor pair)`, `Dark (the lamps
+    alone)`, the levels), the note `Indoor: this map's own; on the indoor parts`, `Key #80adff x0.11, from 134
+    deg, -31 deg up`, `Fill #ff6536 x0.15, ambient #b158ff x0.20` (m14_a's), the Key buttons and `Outdoor
+    light...`; Dark's row ("Indoor light: Dark", "now this map's own, indoors Dark: 2 light buffers, 0 terrain
+    layers"): `Key white x0.00 ...`, `Fill #ffffff x0.00, ambient #ffeddb x0.05`; the key to 0.3 ("Indoor light:
+    key x0.30"): `Indoor: Dark, edited`.
+  * **An older file** (saved by main's 829b89d: a ground of 32 m painted with sdm_e34's ground, a supply crate and
+    m14_a's h_13e5383c, LU_INDOOR, on the test map) loaded by main's build and by this one (`--edit
+    BF_TEST_MAP_FILE=<it> BF_TEST_FREECAM=0.1,0,10,16,0,-30`, 60 frames): once the piece is in, about 70 pixels
+    a frame of the piece differ by 1 of 255 (frames 20 to 59: 2,805 pixels, none by more: the piece is drawn by
+    the indoor variant now, and with no indoor light set it adds nothing) and a spot of 10 to 20 pixels by the
+    rack differs, as it does between two runs of main's build, where the piece's archive comes in at a
+    different time (0.93 s and 0.67 s; this build 0.27 s, frames 4 to 13). Saved again by this build
+    (`BF_EDITOR_SAVE=3.5,old705b`) it's the same file but its name: no `light`, `shade` or `indoor` written.
+  * **Nothing else changed** (`tools/capture_diff.py frames` against main's 829b89d, the same hooks): the test
+    map (`--test BF_TEST_GOTO=0,-6,0,-5.5`, 40 frames), sdm_e34 in a test session and in play (45 each), mp2 and
+    the tutorial in a test session (45 each), m01_a in play (45), m14_a in play (`BF_TEST_GOTO=-190,-88`, 40) and
+    in a test session with the tunnel's free camera (155), the editor with the light tool open (`--edit
+    BF_EDITOR_TOOL=0.5,lights`, 40), #704's lighting on the levels (`--test` with `BF_EDITOR_LIGHTING`: sdm_e34
+    and mp2 at Night; m14_a at Night then its own, `0.1,night;1.5,own`; m14_a as sdm_e34, `0.1,level,sdm_e34`;
+    45 each): 0 frames differ in each. Three m14_a pieces placed on the test map (`--test
+    BF_TEST_GOTO=0,-6,0,-6 BF_TEST_SCENERY_PLACE="0.5,m14_a:12,0,6,0,0;0.5,m14_a:39,-6,8,1,0;0.5,m14_a:0,8,14,0,0"`,
+    60 frames): frames 32 to 42 differ, as the pieces' archive came in later in this run ("Loading the scenery
+    of m14_a" where main's shows "Placed m14_a h_0b6a4834" at frame 40), and frames 43 to 59 are main's.
+  * `cargo test`: 185 in the library (2 ignored), with `an_indoor_pair_takes_only_its_bytes` (level_scene.rs),
+    and 1303 in the bin (1 ignored), with `the_switch_and_its_words` and `a_material_is_copied_once_for_each_light`
+    (play_editor_indoor.rs), `the_shade_darkens_as_baked_light_does` (play_editor_shade.rs),
+    `the_shade_is_a_layer_of_its_own` (play_editor_ground.rs), `the_indoor_light` and
+    `each_light_takes_the_level_it_asked_for` (play_editor_lighting.rs), and play_editor_maps.rs's round trip
+    with a piece lit indoors, a turret lit outdoors, the ground's shade and the indoor light. `cargo build
+    --bins`: no errors or warnings.
+  * **Round 2** (#705's review; main's 2909fad, #693, merged in; this build against round 1's, the same hooks,
+    frames looked at). The red key below is `BF_EDITOR_LIGHTING="0.5,indoor,level,m14_a;0.6,indoor,key,1;
+    0.7,indoor,colour,1,0.1,0.1;0.8,indoor,turn,90;0.9,indoor,height,30"` (m14_a's indoor pair, its key made
+    bright red and turned to the camera's side), and the things are switched indoor (`BF_EDITOR_EDIT="1.5,
+    select,placed:1;1.7,light,indoor;..."`) before play from the map's start (`BF_TEST_PLAY=3.0,start`).
+    * **A second ask for the level being read** (`--edit BF_DETERMINISTIC=0 BF_EDITOR_LIGHTING="6.0,level,m14_a;
+      6.1,level,m14_a"`, 120 frames, the read on its thread as outside a capture): round 1's build answered the
+      second with "as m14_a (reading its level file...)", a second read, the first's answer dropped; this one
+      with "as m14_a (still reading its level file...)", and the one read lights it at 6.27 ("now as m14_a"),
+      as main's build did before #705. `a_second_ask_waits_for_the_read_under_way`: each light asking twice,
+      one read, the one answer lighting both.
+    * **This map's own indoor light under Night** (`--edit BF_MAP=m14_a BF_TEST_FREECAM=0.1,-213,11,-101,58,-6
+      BF_EDITOR_LIGHTING="6.0,night;7.0,indoor;8.5,indoor,key,0.10980397"`, 150 frames: the key set to the
+      value it has): the note's `Fill #ff6536 x0.15, ambient #ffeddb x0.05` (Night's, which the tunnel is drawn
+      with; round 1's build said `ambient #b158ff x0.20`, m14_a's object ambient, frame 120), and the edit
+      changes nothing drawn (x 320-1280, y 30-700: mean RGB 19.0 6.2 4.6 at frames 120 and 140, 0.00 apart;
+      round 1's build went to 19.4 6.3 6.8, 0.88 apart, its indoor surfaces then taking the object ambient).
+    * **A hummer's wheels** (`--edit BF_TEST_PLACE=1.0,hummer,0,-8,0`, the red key, `BF_EDITOR_EDIT=...;
+      11.0,select,placed:1;12.0,light,level` `BF_TEST_VEHICLE_ENTER=4.0,vehicle:0 BF_TEST_DRIVE="4.5,0.5,0;5.5,
+      0,0" BF_TEST_EDIT=8.0,12,2.5,-5,90,-8`, 240 frames): driven, its wheels cut red ("its drawn wheels cut
+      from 3 of its model's parts, its axles from 1"); switched back to as its level, round 1's build left the
+      cut wheels red (frame 200) where this one draws them as the rest (x 1050-1180, y 440-500: mean RGB 67.1
+      43.3 41.3 in round 1's, 54.8 54.9 50.3 in this one's, its wheel grey again).
+    * **A crate's pieces and a hummer's wreck** (the hummer at (0, -8) and a supply crate at (4, -3), the red
+      key, `BF_TEST_FREECAM=3.5,12,2.5,-5,90,-8 BF_TEST_HIT=6.0 BF_TEST_HIT_NEAR=4,-3
+      BF_TEST_VEHICLE_DAMAGE=8.0,500,10,vehicle:0 BF_SCENERY_LOG=1`, 200 frames): frames 0 to 89 are the same
+      in both builds; the crate's pieces (h_0b774f8a, a compound) fly red (frame 95: x 348-661, y 387-594,
+      mean RGB 90.5 76.5 75.5 against round 1's 84.1 85.1 80.5, their own cardboard) and the wreck is red
+      (frames 120 on; frame 140, x 641-1012, y 328-483: 79.7 45.9 38.2 against 69.8 58.8 47.7, round 1's
+      drawn by its own materials).
+    * **A turret on its stand and a missile rack** (`--edit BF_TEST_PLACE="1.0,Human turret on its stand,0,-8,0;
+      1.0,missile rack,5,-2,0"`, the red key, the same camera, `BF_TEST_HIT=6.0,6.3,...,9.3
+      BF_TEST_HIT_NEAR=0,-8`, 200 frames): the stand is red with its turret from the switch on (frame 80, x
+      746-872, y 273-480: mean RGB 84.0 25.9 30.0; round 1's build left it grey, 53.6 51.7 50.6); the turret
+      breaks at 6.33 (its pieces h_fd65ed4e, its wreck h_fe4ae5f9, object-type 2, a remains) and the rack at 6.67
+      (its missiles h_07e0ef05 and its base h_f77cc3a0, a remains): the turret's wreck on the stand and the
+      rack's base stay red (frame 190: 44.9 4.1 7.7 and 65.4 25.0 25.4; round 1's 27.1 26.0 25.6 and 57.4 58.3
+      55.1).
+    * **Nothing else changed** against main's 2909fad (the cases of round 1's list above, the same hooks): 0
+      frames differ in each but the three m14_a pieces on the test map, where frames 35 to 42 differ as the
+      pieces' archive comes in at another time; two runs of main's own build on that case differ more (11
+      frames, from 31).
+    * `cargo test`: 185 in the library (2 ignored) and 1306 in the bin (1 ignored, #693's two among them), with
+      `a_second_ask_waits_for_the_read_under_way`. `cargo build --bins`: no errors or warnings.
+  * **Round 2's additions** (the product owner's two calls on round 1's build and the tester's other notes; this
+    build against the one above, `BF_TOOLS_LOG=1`, frames looked at):
+    * **The shade's edge** (the tester's recipe: `--edit BF_TEST_FREECAM=0.1,0,16,20,0,-50 BF_TEST_KEYS=0.5,h
+      BF_EDITOR_GROUND="0.2,new,32;0.3,paint,sdm_e34:2;0.35,radius,3;0.36,strength,8;0.4,hold,-6,8,1.5;2.2,shade;
+      2.3,hold,6,8,1.5;4.4,erase;4.6,shade"`, 75 frames: sdm_e34's ground held at (-6, 8) and the shade at (6, 8),
+      1.5 s each, radius 3 m, strength 8, falloff 50%): the build above leaves the shade black to the brush's
+      rim, its edge a step one cell wide along the grid's stairs (frame 63, the row y 420: luma 52 to 0 within 8
+      pixels); this one's fades out over the falloff's 1.5 m, as a level's baked shadow does (luma 73 to 10 from
+      x 740 to 772 and 3 to 89 from 892 to 932, a cell about 30 pixels wide there). The texture beside it is as
+      it was. `the_shade_keeps_the_brushs_soft_edge`.
+    * **A stroke's shade** (round 1's two strokes: `BF_TEST_FREECAM=0.1,0,14,18,0,-45 BF_EDITOR_GROUND="0.2,new,
+      32;0.5,shade;0.6,strength,8;0.7,stroke,-12,0,12,0,1;2.0,stroke,-12,-6,12,-6,0.5"`, 50 frames): with the
+      shade capped at each frame's own weight the half-second stroke, its brush 3.2 m on from one frame to the
+      next, came out beaded along its middle (frame 49, the row y 205: luma 42, 41, 35, 39, 36, 41 at each
+      frame's spot, 80 pixels apart, 29 to 34 between); capped at the most weight the stroke's brush has had at a
+      vertex (`stroke_paint`), its middle is the build above's to the pixel along that row (60 down to 29 and up
+      to 46, smooth) and its sides fade out as the held brush's.
+      `a_shade_stroke_shades_up_to_the_most_its_brush_had`.
+    * **The rows' words**: "Erase: the paint and the shade taken off, back to the floor" (picked at 4.4) and
+      "Shade: the ground darkened, as by a level's baked light" (at 2.2 and 4.6), which the status line shows
+      whole (the build above's Shade words were cut off there, "... (Erase tak...").
+    * **An older file on a level** (the tester's three, saved by main's 829b89d: the test map's, sdm_e34's at
+      Night and m14_a's), loaded by round 1's build: on m14_a the pasted h_13e5383c goes from mean RGB 12.4
+      11.4 19.3 in main's build to 6.6 7.1 13.7, the level's indoor pair, and on sdm_e34 the m14_a piece takes
+      e34's own indoor pair; on the test map it's main's picture (35 pixels 1 of 255 apart). The product owner
+      kept that. Loaded by this
+      build and saved again (`BF_EDITOR_SAVE=3.5,<name>_c`), each is the file it was but its name (and sdm_e34's
+      camera, which the free camera had moved), and round 1's build's re-save but the name.
+    * **Nothing else changed** against main's 2909fad (`tools/capture_diff.py frames`, the same hooks): the test
+      map (`--test BF_TEST_GOTO=0,-6,0,-5.5`, 40 frames), sdm_e34 in a test session and at Night (45 each), the
+      editor with the light tool open (40) and m14_a's tunnel with its five free-camera views (155): 0 frames
+      differ in each. A ground painted with sdm_e34's texture and partly erased (the recipe above to 0.4, then
+      `2.2,erase;2.3,hold,-5,8,0.5`, 60 frames): frames 34 to 42 differ, in the status line alone (x 894-1095, y
+      701-718: Erase's words), the ground the same.
+    * `cargo test`: 185 in the library (2 ignored) and 1308 in the bin (1 ignored), with the two above. `cargo
+      build --bins`: no errors or warnings.

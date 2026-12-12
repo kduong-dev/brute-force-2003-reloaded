@@ -1,11 +1,15 @@
-//! Special uses (#145, Hawk's half; todo/145-hawk-actions spec.md, leads.md §2): the objects with
-//! reticule-action 6 (RACT_SPECIAL_USE) that a character with the object's special action uses
-//! through a countdown, and that the controlled character orders the squad member who has it to
-//! use. Hawk's System Bypass (SA_SYSTEM_BYPASS 1) is the one built; Tex's disarm (SA_DISARM 3)
-//! shares all of it but his start motion (his skill's +0x8c, 0x13d930) and the mine it ends on. Written
+//! Special uses (#145; todo/145-hawk-actions spec.md, leads.md §2, and todo/145-tex-disarm spec.md,
+//! answers.md): the objects with reticule-action 6 (RACT_SPECIAL_USE) that a character with the
+//! object's special action uses through a countdown, and that the controlled character orders the
+//! squad member who has it to use. Hawk's System Bypass (SA_SYSTEM_BYPASS 1) on the consoles, and
+//! Tex's disarm (SA_DISARM 3) on the armed Sentries (play_sentry.rs: every armed one is a 5 s disarm
+//! target, 2 s for one a character set down), which shares all of it but his start motion (his
+//! skill's +0x8c, 0x13d930: the low set on a mine), the walk's end (no use point on a mine: 1.0 m
+//! and no snap), the gun's grab (e094eb7b) and the mine it ends on (disarmed, then picked up). Written
 //! from default.xbe's code (the addresses are in the comments and in viewer/docs/code-map/) and
 //! checked against the takes (todo/145-hawk-actions: take01 her own, take02 and take13 the order,
-//! take04 and take05 the cancel, take14 a hit, take15 her death).
+//! take04 and take05 the cancel, take14 a hit, take15 her death; todo/28-tutorial take20 and take09
+//! Tex's three disarms).
 //!
 //!  - **The objects** (`bf::level::SpecialAction`): e05's console h_e2b59f15 and radar target
 //!    h_0a86839d, e13's panel h_14908485 (120 s), m08_b's panel h_1ccbf2eb; all action 1, the high
@@ -19,15 +23,24 @@
 //!    bypass." (h_f0a8fc00); from her use's start to the countdown none. The ring on the object is
 //!    the in-use blue while her own use runs, red in the orderer's view (take13). No message for a
 //!    refused hold ("Cannot use this skill", "Item in use": the code writes them, the takes never
-//!    show one: spec §1 line 1).
+//!    show one: spec §1 line 1). Who can (FUN_00121f10, FUN_00121f40) asks the member's skill too:
+//!    Tex's +0x94 (0x13d8f0) refuses a mine his own squad set down, and his +0x80 (0x13d8d0) any
+//!    disarm of an item, so nobody can order him to a mine: another member there gets the red ring
+//!    and no prompt, and so does everyone at the squad's own mine (todo/145-tex-disarm answers Q1).
 //!  - **The use** (FUN_00121860, then FUN_00120290 each frame; `SpecialUse`): X held 0.3 s, or the
 //!    order's route ended. The walk to the object's use point (the run, full tilt, until within
-//!    0.25 m), given up after 5 s or 0.9 s without moving; the turn to face the button (within 0.025
-//!    rad: BEFORE_USE_OBJECT, 18, to the object's listeners); the start clip (Hawk's skill's +0x8c,
-//!    0x13d230: MT 37 `bypass_start`, the gun stowed at its drop_weapon); at its end the countdown
-//!    (special_action_start, 0x118d51) in the loop `bypass_idle_hi` for the object's time (5 s on
-//!    three of the four); at 0 USE_OBJECT (14) to the listeners (0x122800, FUN_00158140) and the end
-//!    clip `bypass_stop`, the gun back at its grab. The object stays usable.
+//!    0.25 m; 1.0 m at an object without one, a mine), given up after 5 s or 0.9 s without moving;
+//!    put on the point only at an object with one (FUN_0015a440); the turn to face the button (within
+//!    0.025 rad: BEFORE_USE_OBJECT, 18, to the object's listeners); the start clip (the skill's +0x8c:
+//!    Hawk's 0x13d230, MT 37 `bypass_start`; Tex's 0x13d930, MT 38 `disarm_hi_start` or, as on every
+//!    armed mine, MT 39 `disarm_lo_start`; the gun stowed at its drop_weapon); at its end the
+//!    countdown (special_action_start, 0x118d51) in the loop (`bypass_idle_hi`, `disarm_lo_idle`) for
+//!    the object's time (5 s on three of the four consoles and on the level's mines); at 0 the
+//!    object's +0x138 (0x122800): a console's USE_OBJECT (14) to the listeners (FUN_00158140), a
+//!    mine's disarm first (0x14a3e0: `Player::disarmed`, play_sentry.rs `disarm`) and then its use
+//!    sound and USE_OBJECT; and the end clip (`bypass_stop`, `disarm_lo_stop`), the gun back at its
+//!    grab (Tex's e094eb7b, 0.70 s into his). A console stays usable; a disarmed mine is a pickup the
+//!    walk-over takes (play_sentry.rs `take_disarmed`: "Sentry", PICKUP_OBJECT).
 //!  - **The cancel** (FUN_00122870): X held 0.3 s while the countdown runs (the player controller's
 //!    use branch, 0x134236: while a use runs it takes X and nothing else): ABORT_SPECIAL_USE (48) and
 //!    the end clip (take04: the same `bypass_stop`, the gun back). Not before the countdown (take05),
@@ -44,11 +57,14 @@
 //!    end, the ring gone with the living test).
 //!
 //! Test hooks: the use and the order are X held (BF_TEST_USE) in front of the object as the
-//! controlled character (BF_CHARACTER, BF_TEST_GOTO); BF_SPECIAL_LOG=1 logs the use's phases, its
-//! events, the countdown, the cancel and the order's goal (=2 also each frame of the walk and the turn:
-//! the aim, how far off its point, the body and its request); BF_TRIGGER_LOG=1 shows the events reach
-//! the level's triggers (e05's turret trigger: a controlled Hawk's USE_OBJECT gives the player the
-//! turret, play_turret_control.rs, #476; an ordered Hawk's gives nobody anything).
+//! controlled character (BF_CHARACTER, BF_TEST_GOTO; Tex, the tutorial's controlled character, at its
+//! three mines); BF_SPECIAL_LOG=1 logs the use's phases, its events, the countdown, the cancel and the
+//! order's goal (=2 also each frame of the walk and the turn: the aim, how far off its point, the body
+//! and its request); BF_SENTRY_LOG=1 the mine's disarm and pickup; BF_TRIGGER_LOG=1 shows the events
+//! reach the level's triggers (e05's turret trigger: a controlled Hawk's USE_OBJECT gives the player
+//! the turret, play_turret_control.rs, #476; an ordered Hawk's gives nobody anything; on the tutorial
+//! a mine's USE_OBJECT opens its world points h_10ecb459, its PICKUP_OBJECT runs router446's "Use
+//! Sentry Bombs to mine an area.").
 
 use super::fonts::{record_text, Across, RecordText, BODY12};
 use bevy::app::MainScheduleOrder;
@@ -63,6 +79,12 @@ use bf_viewer::bf::triggers::sig;
 /// SA_SYSTEM_BYPASS (the SA_ table 0x3bec64: 0 NONE, 1 SYSTEM_BYPASS, 2 BARRIER_BASH, 3 DISARM, 4
 /// SILENT_KILL): Hawk's special use, the one the four placements ask for.
 pub const SA_SYSTEM_BYPASS: i64 = 1;
+/// SA_BARRIER_BASH (the same table): Tex's skill starts it with MT 37 (0x13d930), but no type's
+/// `<combat-skill>` list has it and no object asks for it.
+const SA_BARRIER_BASH: i64 = 2;
+/// SA_DISARM (the same table): Tex's special use (his `<combat-skill>` list "3"), the action every
+/// armed Sentry has (0x147620 and FUN_00147570 write it at +0x110; play_sentry.rs).
+pub const SA_DISARM: i64 = 3;
 /// The action words by SA_ (the table 0x400c6c: h_1672f34c "none", h_0b9b6173 "bypass", h_03033757
 /// "bash", h_e91c79bf "disarm", h_e0dbee1d "Silent Kill"): the prompt's A and the ring's label.
 const ACTION_WORDS: [(u32, &str); 5] = [(0x1672_F34C, "none"), (0x0B9B_6173, "bypass"), (0x0303_3757, "bash"), (0xE91C_79BF, "disarm"),
@@ -96,8 +118,10 @@ const WALK_BUDGET: f32 = 5.0;
 const STILL_TIME: f32 = 0.9;
 const STILL_MOVE: f32 = 0.001;
 const GAME_HZ: f32 = 30.0;
-/// The walk's arrival radius (m, across: FUN_00120b60): 0.25 at an object whose model has the use
-/// point (FUN_0015a0d0), else 1.0.
+/// The walk's arrival radius (m, across, from the character's node: FUN_00120b60): 0.25 at an object
+/// whose model has the use point h_ee389721 ([0x3a5028]), else 1.0 ([0x3a4f78]): a mine, whose model
+/// h_075885e5 has only h_ea5e02f2, so the walk, the turn and the facing all go to its node
+/// (todo/145-tex-disarm answers Q3).
 const RADIUS_POINT: f32 = 0.25;
 const RADIUS_PLAIN: f32 = 1.0;
 /// The facing test (FUN_001209c0 on FUN_001209f0): the aim's flat forward (0x10fbf0) within this of
@@ -144,14 +168,29 @@ const FOLLOW_AWAY: f32 = 4.0;
 /// ([0x3a552c]) held to BODY_EASE_LEAST ([0x3a51fc]) x char+0x7ec .. 1.0, no further than the angle:
 /// the body slows in its last degrees.
 const BODY_EASE_LEAST: f32 = 0.4;
-/// The special use's motion types (the MT_ table): 37 SPECIAL_USE_A_START (Hawk's high start), 39
-/// SPECIAL_USE_C_START (her low start), 41 SPECIAL_USE_IDLE (the loop), 40 SPECIAL_USE_END.
+/// The special use's motion types (the MT_ table): 37 SPECIAL_USE_A_START (Hawk's high start, and
+/// Tex's for a bash), 38 SPECIAL_USE_B_START (Tex's `disarm_hi_start`), 39 SPECIAL_USE_C_START (the
+/// low starts: Hawk's, Tex's `disarm_lo_start`), 41 SPECIAL_USE_IDLE (the loop, the start's
+/// next-motion), 40 SPECIAL_USE_END.
 const MT_A_START: i64 = 37;
+const MT_B_START: i64 = 38;
 const MT_C_START: i64 = 39;
 const MT_END: i64 = 40;
+/// The start variants, the first index of `Loaded::special_clips` (`clips`): the starts of MT_A_START,
+/// MT_B_START and MT_C_START, each with the loop and the end its MOTION leads to.
+const STARTS: [i64; 3] = [MT_A_START, MT_B_START, MT_C_START];
+const VARIANT_A: usize = 0;
+const VARIANT_B: usize = 1;
+const VARIANT_C: usize = 2;
 /// special_action_start, fb1a31ca (name recovered by hashing): the start clip's event at its end
-/// (`Sc_w1/w2_bypass_start` at 1.667 s), whose handler 0x118d51 sets char+0x590, the countdown on.
+/// (`Sc_w1/w2_bypass_start` at 1.667 s, `Sc_w*_disarm_lo_start` at 1.13 s), whose handler 0x118d51
+/// sets char+0x590, the countdown on.
 const EV_SPECIAL_ACTION_START: u32 = 0xFB1A_31CA;
+/// e094eb7b (name not recovered: todo/145-tex-disarm answers Q5): the end clip's gun-back grab in
+/// Tex's `Sc_w*_disarm_lo_stop` (0.70 s) and `_hi_stop` (0.63 s), where Hawk's `bypass_stop` has
+/// play.rs's EV_GRAB events. Its handler (FUN_00117660 at 0x1185c6) draws the slot the stow places'
+/// state names (inv+0x1c8 bit 1: the one in hand before the use, inferred), as the switch's grabs do.
+const EV_USE_GRAB: u32 = 0xE094_EB7B;
 /// GOAL_SPECIAL's walk (FUN_00029f90): its route walked at 2.0 m (FUN_00026d80, nav::ARRIVE) at
 /// the dash (FUN_0004d970 mode 4, held to the pace level and slowed near the route's end, as
 /// MOVE_OUT's).
@@ -183,10 +222,12 @@ const LABEL_AT: Vec2 = Vec2::new(84.0, 209.0);
 const LABEL_COLOUR: [u8; 3] = [0xC0, 0xD7, 0xFF];
 
 /// A special-use object as its user knows it (the fields FUN_00121860 and FUN_00120290 read): made by
-/// play_usables.rs from the level's placement and its model's hardpoints.
+/// play_usables.rs from the level's placement and its model's hardpoints, or from an armed Sentry
+/// (`Object::mine`, play_sentry.rs).
 #[derive(Clone, Debug)]
 pub struct Object {
-    /// its name (what its listeners and the level's triggers call it)
+    /// its name (what its listeners and the level's triggers call it; 0 for one with none, a mine a
+    /// character set down, which has no listeners)
     pub name: u32,
     /// its special action (+0x110, SA_) and time (+0x114, s), and the low variant (+0x71 bit 6)
     pub action: i64,
@@ -199,8 +240,15 @@ pub struct Object {
     pub button: Vec3,
     /// the walk's arrival radius (FUN_00120b60): RADIUS_POINT with the use point, else RADIUS_PLAIN
     pub radius: f32,
-    /// its display name ("console"): the prompt's N
+    /// the arrival puts the character on the use point (FUN_00120290 at 0x1205b5: the character's
+    /// vtable +0x48 only when FUN_0015a440 finds h_ee389721 on the object): the consoles, not a mine
+    pub snap: bool,
+    /// its display name ("console", "Sentry"): the prompt's N
     pub label: String,
+    /// an item's (object type 0x18, INVENTORY_GRENADE: an armed Sentry, play_sentry.rs): its grenade's
+    /// entity, and whether its owner (+0x1e4, the one who set it down) is in the squad. None for a
+    /// console or a panel
+    pub item: Option<(Entity, bool)>,
 }
 
 impl Object {
@@ -208,7 +256,24 @@ impl Object {
     /// (`point`, its hardpoint's if it has one) and button are given.
     pub fn new(name: u32, special: &bf_viewer::bf::level::SpecialAction, origin: Vec3, point: Option<Vec3>, button: Vec3, label: &str) -> Object {
         Object { name, action: special.action, time: special.time, low: special.low, point: point.unwrap_or(origin), button,
-                 radius: if point.is_some() { RADIUS_POINT } else { RADIUS_PLAIN }, label: label.to_string() }
+                 radius: if point.is_some() { RADIUS_POINT } else { RADIUS_PLAIN }, snap: point.is_some(), label: label.to_string(), item: None }
+    }
+
+    /// An armed Sentry as a special-use object (0x147620 for the level's, FUN_00147570 for one a
+    /// character sets down: +0x79 = 6, +0x110 = SA_DISARM, +0x114 its `time`, +0x71 bit 6 the low
+    /// variant): the grenade `entity` named `name` (its placement's; 0 for one set down) at its node
+    /// `at`, `squad` when its owner is in the squad, `label` its type's display name. Its model has no
+    /// use point or button (h_075885e5: only h_ea5e02f2), so the reach, the walk, the turn and the
+    /// facing all go to its node, at RADIUS_PLAIN and with no snap.
+    pub fn mine(entity: Entity, name: u32, at: Vec3, time: f32, squad: bool, label: &str) -> Object {
+        Object { name, action: SA_DISARM, time, low: true, point: at, button: at, radius: RADIUS_PLAIN, snap: false, label: label.to_string(),
+                 item: Some((entity, squad)) }
+    }
+
+    /// Whether `other` is this object (char+0x640's test): the same grenade for an item, else the
+    /// same name.
+    pub fn same(&self, other: &Object) -> bool {
+        self.item.map(|i| i.0) == other.item.map(|i| i.0) && self.name == other.name
     }
 }
 
@@ -221,7 +286,7 @@ enum Phase {
     Arrived,
     /// 3: facing it, BEFORE_USE_OBJECT sent: the wait and the free-to-act test before the clip
     Ready,
-    /// the start clip, seconds into it (MT 37 / 39)
+    /// the start clip, seconds into it (MT 37, 38 or 39)
     Start(f32),
     /// the loop with the countdown (MT 41), seconds into the loop
     Count(f32),
@@ -248,8 +313,8 @@ pub struct SpecialUse {
     pub total: f32,
     /// +0x590: the countdown runs
     pub counting: bool,
-    /// the start's variant (0 the high MT 37, 1 the low MT 39) and the stance its clips are of (0
-    /// w1, 1 w2: the gun in hand as the clip starts)
+    /// the start's variant (`STARTS`: 0 MT 37, 1 MT 38, 2 the low MT 39) and the stance its clips are
+    /// of (0 w1, 1 w2: the gun in hand as the clip starts)
     variant: usize,
     stance: usize,
     /// the aim's yaw (the view frame char+0x5bc, the demo's `Player::cam_yaw`), which the use turns
@@ -306,20 +371,64 @@ fn log_on() -> bool {
     std::env::var("BF_SPECIAL_LOG").is_ok()
 }
 
-/// Whether `u` has the special action `action` (FUN_00121f10): its type's byte +0x294 + action, which
-/// the type loader sets for each action of its `<combat-skill>`'s list (`SkillData::hazards`: Hawk's
-/// "1 4", Tex's "3"), and its skill's +0x94 (Hawk's 0x280040, Tex's 0x13d8f0: read as yes).
+/// Whether `u`'s type has the special action `action`: its type's byte +0x294 + action, which the
+/// type loader sets for each action of its `<combat-skill>`'s list (`SkillData::hazards`: Hawk's "1
+/// 4", Tex's "3"). FUN_00121f10 asks its skill too (`can_use`).
 pub fn has_action(u: &Player, action: i64) -> bool {
     action > 0 && u.skill.data.as_ref().is_some_and(|d| d.hazards.contains(&action))
 }
 
-/// The start clip's variant the skill's +0x8c plays for `object`, or None when it refuses (the use
-/// is then given up: FUN_00120290 at 0x120905). Hawk's (0x13d230) takes action 1 only: MT 37
-/// SPECIAL_USE_A_START, or 39 SPECIAL_USE_C_START for the low variant. Tex's (0x13d930: the bash's
-/// 37, the disarm's 38 / 39) isn't built: his half of #145.
+/// `u`'s skill-set (CSKILL_), 0 for none.
+fn skill_of(u: &Player) -> i64 {
+    u.skill.data.as_ref().map_or(0, |d| d.skill_set)
+}
+
+/// The skill's +0x94(action, object) for a skill-set `skill`: Tex's 0x13d8f0 says no to SA_DISARM on
+/// an item (object type 0x18) whose owner is in his squad (`item` Some(true)); every other skill's
+/// (0x280040) yes.
+fn skill_refuses(skill: i64, action: i64, item: Option<bool>) -> bool {
+    skill == skills::CSKILL_TEX && action == SA_DISARM && item == Some(true)
+}
+
+/// The skill's +0x80(action, object), whether its character can be ordered to it (FUN_00121f40 at
+/// 0x121fe8): Tex's 0x13d8d0 says no to SA_DISARM on any item (object type 0x18), so nobody orders
+/// him to a mine (todo/145-tex-disarm answers Q1.5); Hawk's says yes to her bypass (take02, take13).
+fn order_refused(skill: i64, action: i64, item: bool) -> bool {
+    skill == skills::CSKILL_TEX && action == SA_DISARM && item
+}
+
+/// Whether `u` can use `object` itself (FUN_00121f10): the type's byte for its action
+/// (`has_action`) and the skill's +0x94 (`skill_refuses`).
+pub fn can_use(u: &Player, object: &Object) -> bool {
+    has_action(u, object.action) && !skill_refuses(skill_of(u), object.action, object.item.map(|i| i.1))
+}
+
+/// Whether squad member `m` can be ordered to `object` (FUN_00121f40's test of each member): it can
+/// use it (`can_use`) and its skill's +0x80 agrees (`order_refused`).
+fn can_be_ordered(m: &Player, object: &Object) -> bool {
+    can_use(m, object) && !order_refused(skill_of(m), object.action, object.item.is_some())
+}
+
+/// The start variant (`STARTS`) a skill-set `skill`'s +0x8c plays for action `action` on an object
+/// with the low bit `low` (+0x71 bit 6), or None when it refuses (the use is then given up:
+/// FUN_00120290 at 0x120905). Hawk's (0x13d230) takes action 1 only: MT 37 SPECIAL_USE_A_START, or 39
+/// SPECIAL_USE_C_START with the bit. Tex's (0x13d930): action 2 MT 37; action 3 MT 38 (`disarm_hi_start`)
+/// without the bit, MT 39 (`disarm_lo_start`) with it, which every armed Sentry has (0x147620,
+/// FUN_00147570: the takes' three disarms all low, todo/145-tex-disarm spec §2.6). (Tex's 3 on an item
+/// whose time is 0 is disarmed at once with no clip, 0x13d930 and 0x13d870: no mine has a time of 0.)
+fn variant(skill: i64, action: i64, low: bool) -> Option<usize> {
+    let pick = |high: usize| if low { VARIANT_C } else { high };
+    match (skill, action) {
+        (skills::CSKILL_HAWK, SA_SYSTEM_BYPASS) => Some(pick(VARIANT_A)),
+        (skills::CSKILL_TEX, SA_BARRIER_BASH) => Some(VARIANT_A),
+        (skills::CSKILL_TEX, SA_DISARM) => Some(pick(VARIANT_B)),
+        _ => None,
+    }
+}
+
+/// The start variant `u`'s skill plays for `object` (`variant`).
 fn start_variant(u: &Player, object: &Object) -> Option<usize> {
-    let skill = u.skill.data.as_ref().map(|d| d.skill_set)?;
-    (skill == skills::CSKILL_HAWK && object.action == SA_SYSTEM_BYPASS).then_some(object.low as usize)
+    variant(skill_of(u), object.action, object.low)
 }
 
 /// The action word of SA_ `action` (the string table's, else its English).
@@ -350,19 +459,19 @@ pub enum Case {
     Nobody,
 }
 
-/// The prompt's case for the object `name` of action `action`, in view of the controlled character
-/// `player` and the rest `squad` (their order: the squad list's, FUN_00121f40 takes the first).
-pub fn case(player: &Player, squad: &[Player], name: u32, action: i64) -> Case {
-    if let Some(s) = player.special.as_ref().filter(|s| s.linked() && s.object.name == name) {
+/// The prompt's case for `object`, in view of the controlled character `player` and the rest `squad`
+/// (their order: the squad list's, FUN_00121f40 takes the first).
+pub fn case(player: &Player, squad: &[Player], object: &Object) -> Case {
+    if let Some(s) = player.special.as_ref().filter(|s| s.linked() && s.object.same(object)) {
         return Case::Using { counting: s.counting };
     }
-    if has_action(player, action) {
+    if can_use(player, object) {
         return Case::Own;
     }
-    // (the first other living member with it; one a human controls would be "Only Hawk can ...": not
-    // in a single-player demo)
-    match squad.iter().position(|m| m.in_squad() && !m.dead && !m.absent && has_action(m, action)) {
-        Some(i) if squad[i].special.as_ref().is_some_and(|s| s.linked() && s.object.name == name) => Case::InUse(i),
+    // (the first other living member who can be ordered to it; one a human controls would be "Only
+    // Hawk can ...": not in a single-player demo)
+    match squad.iter().position(|m| m.in_squad() && !m.dead && !m.absent && can_be_ordered(m, object)) {
+        Some(i) if squad[i].special.as_ref().is_some_and(|s| s.linked() && s.object.same(object)) => Case::InUse(i),
         Some(i) => Case::Order(i),
         None => Case::Nobody,
     }
@@ -413,9 +522,12 @@ pub fn start(u: &mut Player, object: Object, held: bool) {
 /// A trigger signal of `u`'s special use to its object's listeners, with `u` as the subject (FUN_001fe3d0's
 /// {signal, iD 0, the user, data -1}): queued on the character (`Player::special_events`), not on the use,
 /// so a use that ends in the frame it sends one (BEFORE_USE_OBJECT and a give-up, the skill's refusal)
-/// still sends it; `send` hands them to the triggers.
+/// still sends it; `send` hands them to the triggers. None from an object with no name (a mine a
+/// character set down): no trigger lists it.
 fn post(u: &mut Player, object: u32, signal: i64) {
-    u.special_events.push((object, signal));
+    if object != 0 {
+        u.special_events.push((object, signal));
+    }
 }
 
 /// The order (FUN_000a9710 without the action): GOAL_SPECIAL on squad member `m` (its route planned on
@@ -514,6 +626,19 @@ pub fn step(p: &mut Player, l: &Loaded, game: &Game, dt: f32) {
     let Some(mut s) = p.special.take() else { return };
     let (now, who) = (p.sim_time, if log { unit_name(p) } else { String::new() });
     let name = s.object.name;
+    // the skill's +0x9c first, each frame the use has its object (0x1202b4): a no, Tex's with his
+    // berserk on (0x13b980, true only while the skill is off), sends it to the reset branch
+    // (0x12035f): its phase and countdown zeroed and its links emptied, so the use is over in that
+    // frame, with no event (#647's rule for a pickup, play_weapon_pickups.rs `step`). Only before the
+    // clip: the skill can't come on while the use has its object (`skills::use_in_progress` drops the
+    // toggle), so this is a disarm held with the berserk already on, dropped in its first frame
+    if matches!(s.phase, Phase::Walk | Phase::Arrived | Phase::Ready) && !skills::use_runs(p) {
+        if log {
+            println!("t {now:.2}: {who}: the use of h_{name:08x} is dropped: the skill's +0x9c says no (0x13b980: the skill is on)");
+        }
+        end_goal(p, name, log);
+        return;
+    }
     let rate = turn_rate(l, game);
     // X under a player: the cancel on the frame its hold passes HOLD with the countdown on
     let was = s.x_held;
@@ -548,15 +673,19 @@ pub fn step(p: &mut Player, l: &Loaded, game: &Game, dt: f32) {
                     walk = Some(to.normalize());
                 } else {
                     // (0x120589: for use kinds 3 and 9 the character's vtable +0x48, 0x1158f0, with the
-                    // walk's last point char+0x608: the position setter FUN_001154b0 puts her on it; the
-                    // move command zeroed, FUN_0011e570. The demo keeps her height: its feet follow the
-                    // ground)
-                    (p.position.x, p.position.z) = (s.object.point.x, s.object.point.z);
-                    s.last = p.position;
+                    // walk's last point char+0x608, when the object has the use point h_ee389721
+                    // (FUN_0015a440 at 0x1205b5): the position setter FUN_001154b0 puts her on it. The
+                    // move command zeroed, FUN_0011e570, either way: at a mine Tex stops where his run
+                    // eases out. The demo keeps the height: its feet follow the ground)
+                    if s.object.snap {
+                        (p.position.x, p.position.z) = (s.object.point.x, s.object.point.z);
+                        s.last = p.position;
+                    }
                     s.phase = Phase::Arrived;
                     if log {
-                        println!("t {now:.2}: {who}: at the use point ({:.2} m off, put on it), turns to the button: the aim {:.2} rad off, the body {:.2}",
-                                 to.length(), facing_error(p, s.object.button, s.aim), facing_error(p, s.object.button, p.yaw));
+                        println!("t {now:.2}: {who}: at the use point ({:.2} m off{}), turns to the button: the aim {:.2} rad off, the body {:.2}",
+                                 to.length(), if s.object.snap { ", put on it" } else { ", no use point: stays" }, facing_error(p, s.object.button, s.aim),
+                                 facing_error(p, s.object.button, p.yaw));
                     }
                 }
             }
@@ -576,7 +705,7 @@ pub fn step(p: &mut Player, l: &Loaded, game: &Game, dt: f32) {
                         (s.variant, s.stance) = (v, stance_of(l, p.weapon));
                         s.phase = Phase::Start(0.0);
                         if log {
-                            println!("t {now:.2}: {who}: the start clip (MT {}, {:.3} s; the body {:.2} rad off the button)", if v == 1 { MT_C_START } else { MT_A_START },
+                            println!("t {now:.2}: {who}: the start clip (MT {}, {:.3} s; the body {:.2} rad off the button)", STARTS[v],
                                      clip_of(l, &s, 0).map_or(0.0, |c| c.duration), facing_error(p, s.object.button, p.yaw));
                         }
                     }
@@ -633,12 +762,18 @@ pub fn step(p: &mut Player, l: &Loaded, game: &Game, dt: f32) {
                 s.left -= dt;
                 if s.left <= 0.0 {
                     // (0x122800: the object's +0x138, FUN_00158140's USE_OBJECT with the user as the
-                    // subject; MT 40; the links cleared)
+                    // subject; MT 40; the links cleared. An item's +0x138, 0x14a3e0, first disarms an
+                    // armed one, FUN_0014a170, and then plays its type's use sound at it before the
+                    // USE_OBJECT: play_sentry.rs `disarm` takes it from `Player::disarmed`)
+                    if let Some((e, _)) = s.object.item {
+                        p.disarmed.push(e);
+                    }
                     post(p, name, sig::USE_OBJECT);
                     (s.counting, s.left) = (false, 0.0);
                     s.phase = Phase::Stop(0.0);
                     if log {
-                        println!("t {now:.2}: {who}: the countdown ends: USE_OBJECT (14) to h_{name:08x}'s listeners, the end clip");
+                        println!("t {now:.2}: {who}: the countdown ends: {}USE_OBJECT (14) to h_{name:08x}'s listeners, the end clip",
+                                 if s.object.item.is_some() { "the mine disarmed, " } else { "" });
                     }
                     end_goal(p, name, log);
                 }
@@ -647,8 +782,9 @@ pub fn step(p: &mut Player, l: &Loaded, game: &Game, dt: f32) {
         Phase::Stop(t) => {
             let d = clip_of(l, &s, 2).map_or(0.0, |c| c.duration);
             let t2 = t + dt;
-            // the grab (fa48a9af in w1's at 0.90 s, e141f815 in w2's at 1.17 s): the gun back in hand
-            if clip_of(l, &s, 2).and_then(|c| EV_GRAB.iter().find_map(|&e| c.event(e))).is_some_and(|at| t < at && at <= t2) {
+            // the grab (Hawk's fa48a9af in w1's at 0.90 s, e141f815 in w2's at 1.17 s; Tex's e094eb7b at
+            // 0.70 s in `disarm_lo_stop`, 0.63 in `_hi_stop`): the gun back in hand
+            if clip_of(l, &s, 2).and_then(|c| EV_GRAB.iter().chain([&EV_USE_GRAB]).find_map(|&e| c.event(e))).is_some_and(|at| t < at && at <= t2) {
                 p.holding = true;
                 p.weapon_dirty = true;
                 // (the weapon box lists both a moment again, the gun in hand orange: take04 8.3 s)
@@ -735,6 +871,32 @@ fn end_goal(p: &mut Player, object: u32, log: bool) {
     }
 }
 
+/// The use's object gone while the use still has it (#145: a mine set off or shot during Tex's
+/// disarm, play_sentry.rs `disarm`). In the countdown it's the code's: FUN_0011a840's tail, the
+/// countdown's own, ends it when +0x640 is gone (0x11aa06, then 0x122800 with no object whose
+/// +0x138 to call): no event, the end clip, as at a countdown's end. In the start clip, before
+/// special_action_start sets +0x590, the demo does the same, **inferred**: that the tail runs
+/// before +0x590 is set isn't established. Before the clip the use is given up as the walk's
+/// timeout gives it up (the demo's: what FUN_00120290 does there with its object gone isn't read).
+pub fn lost(p: &mut Player) {
+    let log = log_on();
+    let Some(s) = p.special.as_mut() else { return };
+    let name = s.object.name;
+    match s.phase {
+        Phase::Walk | Phase::Arrived | Phase::Ready => p.special = None,
+        Phase::Start(_) | Phase::Count(_) => {
+            (s.counting, s.left) = (false, 0.0);
+            s.phase = Phase::Stop(0.0);
+        }
+        Phase::Stop(_) => return,
+    }
+    if log {
+        println!("t {:.2}: {}: the use's object h_{name:08x} is gone: {}", p.sim_time, unit_name(p),
+                 if p.special.is_some() { "the end clip, no event" } else { "given up, no event" });
+    }
+    end_goal(p, name, log);
+}
+
 /// The way `p` turns during its use (play.rs `step_player`'s facing, which turns the body toward the
 /// first at most the second rad/s): from the arrival on, the body's step toward its last request
 /// (0x11d7fb: the request's rate x k, k the angle left x 2 / pi held to BODY_EASE_LEAST x char+0x7ec ..
@@ -775,19 +937,21 @@ pub fn holds(p: &Player) -> bool {
     p.special.is_some()
 }
 
-/// A special use's clips for a character of type `ty` (#145): by the variant (the start MOTIONs of
-/// motion types 37 and 39) and the stance (Sc_w1_ / Sc_w2_), the start, its next-motion (the loop,
-/// MT 41) and that loop's transition for MT 40 (the end): Hawk's `bypass_start`, `Sc_w_bypass_idle_hi`
-/// and `bypass_stop`, the low variant's `bypass_idle_lo`. Only for a type with special actions (its
-/// `<combat-skill>` list: Hawk's and Tex's), whose motion set has them.
-pub fn clips(model: &Character, game: &Game, ty: Option<&CharacterType>, feet: [usize; 2]) -> [[[Option<OverlayClip>; 3]; 2]; 2] {
+/// A special use's clips for a character of type `ty` (#145): by the variant (`STARTS`: the start
+/// MOTIONs of motion types 37, 38 and 39) and the stance (Sc_w1_ / Sc_w2_), the start, its next-motion
+/// (the loop, MT 41) and that loop's transition for MT 40 (the end): Hawk's `bypass_start`,
+/// `Sc_w_bypass_idle_hi` and `bypass_stop` (37), the low variant's `bypass_idle_lo` (39); Tex's
+/// `disarm_hi_start`, `Sc_w_disarm_hi_idle`, `disarm_hi_stop` (38) and the low set's `disarm_lo_*`
+/// (39). Only for a type with special actions (its `<combat-skill>` list: Hawk's and Tex's), whose
+/// motion set has them.
+pub fn clips(model: &Character, game: &Game, ty: Option<&CharacterType>, feet: [usize; 2]) -> [[[Option<OverlayClip>; 3]; 2]; 3] {
     let none = || [[None, None, None], [None, None, None]];
     let Some(ms) = ty.filter(|t| t.skill.as_ref().is_some_and(|s| !s.hazards.is_empty())).and_then(|t| game.motion_sets.get(&t.motion_set)) else {
-        return [none(), none()];
+        return [none(), none(), none()];
     };
     let has = |c: u32| model.anims.iter().any(|a| a.name == c);
     let by_name = |n: u32| ms.motions.iter().find(|m| m.name == n && n != 0);
-    [MT_A_START, MT_C_START].map(|mt| {
+    STARTS.map(|mt| {
         let start = ms.motions.iter().find(|m| m.motion_type == mt);
         let idle = start.and_then(|m| by_name(m.next));
         let end = idle.and_then(|m| m.transitions.iter().find(|t| t.0 == MT_END)).and_then(|t| by_name(t.1));
@@ -835,7 +999,7 @@ pub fn think(m: &mut Player, dt: f32, graph: Option<&mut Graph>) -> bool {
     };
     if there {
         // (the route's end: FUN_00121f10, then the object's +0x140, FUN_00121860)
-        if has_action(m, goal.object.action) {
+        if can_use(m, &goal.object) {
             if log {
                 println!("t {:.2}: {}: GOAL_SPECIAL's route ends ({:.1} m from the use point)", m.sim_time, unit_name(m), dist);
             }
@@ -1038,12 +1202,13 @@ fn ring_hud(mut commands: Commands, player: Res<Player>, squad: Res<Squad>, mut 
 #[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct SpecialUpdate;
 
-/// The use's events to the triggers and the countdown ring, after the characters' step (in
-/// `SpecialUpdate`).
+/// The use's events to the triggers, the mines' disarms and their pickups (play_sentry.rs: a disarmed
+/// mine is taken from the frame after its disarm, as the takes' pickup comes 0.05 s after the end clip,
+/// take20 89.99 / 90.05 s) and the countdown ring, after the characters' step (in `SpecialUpdate`).
 pub fn plugin(app: &mut App) {
     app.init_schedule(SpecialUpdate);
     app.world_mut().resource_mut::<MainScheduleOrder>().insert_after(Update, SpecialUpdate);
-    app.add_systems(SpecialUpdate, (send, ring_hud).chain().run_if(in_state(AppState::Playing)));
+    app.add_systems(SpecialUpdate, (send, super::sentry::take_disarmed, super::sentry::disarm, ring_hud).chain().run_if(in_state(AppState::Playing)));
 }
 
 #[cfg(test)]
@@ -1067,5 +1232,42 @@ mod tests {
         let none = HashMap::new();
         let text = "to %s %s.".replacen("%s", &action_word(SA_SYSTEM_BYPASS, &none), 1).replacen("%s", &difficulty_word(5.0, &none), 1);
         assert_eq!(text, "to bypass  (Moderate).");
+    }
+
+    /// Tex's prompt at a level's mine (5 s, take20 73.3 s: "Hold [X] to disarm  (Moderate).") and at one
+    /// a character set down (2 s, FUN_00147570: " (Easy)").
+    #[test]
+    fn the_disarm_prompt_goes_by_the_mines_time() {
+        let none = HashMap::new();
+        let text = |time: f32| "to %s %s.".replacen("%s", &action_word(SA_DISARM, &none), 1).replacen("%s", &difficulty_word(time, &none), 1);
+        assert_eq!(text(5.0), "to disarm  (Moderate).");
+        assert_eq!(text(2.0), "to disarm  (Easy).");
+    }
+
+    /// The skills' +0x8c starts (0x13d230, 0x13d930): Hawk's bypass high or low, Tex's disarm MT 38 high
+    /// and MT 39 low (every mine), his bash MT 37; nothing else.
+    #[test]
+    fn the_start_goes_by_the_skill_and_the_low_bit() {
+        assert_eq!(variant(skills::CSKILL_HAWK, SA_SYSTEM_BYPASS, false), Some(VARIANT_A));
+        assert_eq!(variant(skills::CSKILL_HAWK, SA_SYSTEM_BYPASS, true), Some(VARIANT_C));
+        assert_eq!(variant(skills::CSKILL_TEX, SA_DISARM, false), Some(VARIANT_B));
+        assert_eq!(variant(skills::CSKILL_TEX, SA_DISARM, true), Some(VARIANT_C));
+        assert_eq!(variant(skills::CSKILL_TEX, SA_BARRIER_BASH, true), Some(VARIANT_A));
+        assert_eq!(variant(skills::CSKILL_HAWK, SA_DISARM, true), None);
+        assert_eq!(variant(skills::CSKILL_TEX, SA_SYSTEM_BYPASS, false), None);
+        assert_eq!(STARTS[VARIANT_B], 38);
+    }
+
+    /// Tex's +0x94 (0x13d8f0) refuses only his squad's own mine; his +0x80 (0x13d8d0) any item's
+    /// disarm, so nobody orders him to one; Hawk's bypass is ordered (take02, take13).
+    #[test]
+    fn tex_is_never_ordered_to_a_mine() {
+        assert!(skill_refuses(skills::CSKILL_TEX, SA_DISARM, Some(true)));
+        assert!(!skill_refuses(skills::CSKILL_TEX, SA_DISARM, Some(false)));
+        assert!(!skill_refuses(skills::CSKILL_TEX, SA_DISARM, None));
+        assert!(!skill_refuses(skills::CSKILL_HAWK, SA_SYSTEM_BYPASS, None));
+        assert!(order_refused(skills::CSKILL_TEX, SA_DISARM, true));
+        assert!(!order_refused(skills::CSKILL_TEX, SA_DISARM, false));
+        assert!(!order_refused(skills::CSKILL_HAWK, SA_SYSTEM_BYPASS, false));
     }
 }

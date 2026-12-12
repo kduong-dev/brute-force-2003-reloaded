@@ -13,13 +13,16 @@
   object, the game's a character from the dead one's (see "Not done").
 * **USE_OBJECT**: a wall panel used (play_usables.rs): its signal h_eaf8a35b and data h_f1660a0d
   (0x163060), or a console used (#262): the game object's own use, {USE_OBJECT, iD 0, data -1}
-  (FUN_00158140); the user as the subject either way. See "Usable objects".
+  (FUN_00158140); or a Sentry mine disarmed at the end of Tex's countdown (#145: its +0x138, 0x14a3e0,
+  then FUN_00158140; on the tutorial its two waypoints set their world points valid); the user as the
+  subject either way. See "Usable objects".
 * **PICKUP_OBJECT**: a placed pickup taken (play_pickups.rs): since #228 the tutorial's DNA
   canister h_ef649b0f, whose PICKUP_OBJECT starts timer467 (4 s) and then Bratton's line
   ([pickups.md](../pickups/dna-canisters.md), "DNA canisters"); since #17 a lying gun taken by the swap or walked
   over (the tutorial's L-Shot-50: the sniper hint); since #278 a spawn-trigger's pickup copy, to
-  the timer its relay bound to it ("Subject relays"). The Sentry mines are armed instead (their
-  disarm, #145, would take them). {iD 0, the taker as the subject, data -1}, as FUN_0011c170 posts
+  the timer its relay bound to it ("Subject relays"); since #145 a disarmed Sentry walked over (the
+  tutorial's: router446 to "Use Sentry Bombs to mine an area.", its input, timer436 and plate84;
+  [skills/special-actions.md](../skills/special-actions.md)). {iD 0, the taker as the subject, data -1}, as FUN_0011c170 posts
   it (0x11c3b7-0x11c3db) and the grab_weapon event.
 * **AI events** (RESERVE_4EVT, 17): a character's EVT_ events (its health under 75, 50 and 25
   percent of its most; since #450 the events its brain's handler relays (all it takes but a deathmatch's and a dormant brain's

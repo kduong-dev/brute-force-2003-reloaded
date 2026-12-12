@@ -86,6 +86,12 @@
 //!    RACT 6 cases, `special_use::case`), and the completed hold starts the controlled character's
 //!    use or orders the squad member who has the action to it, instead of sending an event. While
 //!    the controlled character's use has the object, the target stays on it whatever the aim.
+//!  - **Armed mines** (#145, play_sentry.rs `object`): every armed Sentry is a special-use object
+//!    (Tex's disarm, SA_DISARM) and a candidate too, measured to its node (its model has no use
+//!    point or button: from any side, `mine_in_front`, `mine_seen`), against the usables by how far
+//!    in front. Its target id is its grenade entity's bits, as a lying gun's; the hold starts Tex's
+//!    disarm ("Hold [X] to disarm  (Moderate)."); for anyone else, or at the squad's own mine,
+//!    nobody can (Tex is never ordered to one): no prompt, the ring red.
 //!
 //! Test hooks: BF_TEST_USE=<s>[,<hold s>][;<s>[,<hold s>]...] holds use (E) from each time for its
 //! hold, a second without one (play.rs); BF_DOOR_LOG=1 lists the panels and consoles with their
@@ -93,6 +99,7 @@
 //! an object's reticule-action; BF_TRIGGER_LOG=1 shows the USE_OBJECT and what it reaches.
 
 use super::*;
+use super::grenade::{Grenade, GrenadeKits};
 use super::weapon_pickups::{HEIGHT, HOLD, KEEP, REACH};
 use bf_viewer::bf::level::{Button, Level};
 use bf_viewer::bf::weapon::WeaponModel;
@@ -347,6 +354,9 @@ pub(super) struct Usables {
     takes: Vec<u32>,
     /// the hummers the holds completed on since last taken (`take_rides`), by the placement's name (#554)
     rides: Vec<u32>,
+    /// the armed mine that is the target (#145: its grenade entity and its special-use object,
+    /// play_sentry.rs `object`), for the hold (`activate`); last frame's is the one kept at KEEP
+    mine: Option<(Entity, special_use::Object)>,
 }
 
 impl Usables {
@@ -486,6 +496,29 @@ pub fn plugin(app: &mut App) {
         .add_systems(Update, activate.after(super::weapon_pickups::use_target).before(update_player).run_if(in_state(AppState::Playing)));
 }
 
+/// Whether an armed mine whose special-use object is `o` is in reach and in front of the character at
+/// `at` with the aim heading `look`, and how far in front (#145: FUN_000bf2f0 on a mine, whose model
+/// h_075885e5 has no use point or button, so everything is measured to its node, `o.point`): within
+/// HEIGHT up or down and REACH across (the target it has at KEEP of its distance, `held`), from any
+/// side (FUN_000bf1e0's facing test needs both hardpoints), the flat way to it within 60 degrees of
+/// the aim's flat heading (the dot at least FRONT; no looser dot for the target it has:
+/// todo/145-tex-disarm answers Q4), without the sight line (`mine_seen`).
+fn mine_in_front(o: &special_use::Object, at: Vec3, look: Vec2, held: bool) -> Option<f32> {
+    let to = Vec2::new(o.point.x - at.x, o.point.z - at.z);
+    if (o.point.y - at.y).abs() > HEIGHT || to.length() * if held { KEEP } else { 1.0 } > REACH {
+        return None;
+    }
+    let dot = if to.length() > 1e-4 { to.normalize().dot(look) } else { 1.0 };
+    (dot >= FRONT).then_some(dot)
+}
+
+/// Whether the line from a mine's node `point` to the character at `at` is clear (FUN_000de330 from
+/// FUN_0015a500's point, as `Usable::sees`): the level's collision alone.
+fn mine_seen(point: Vec3, at: Vec3) -> bool {
+    let to = at - point;
+    ray_hit(point, to.normalize_or_zero(), to.length()).is_none()
+}
+
 /// Each frame after `doors` (which clears the prompt): the property triggers' OPERATEs since last
 /// frame taken (an object whose reticule-action they set to 0 is no longer a candidate), then the
 /// candidate most in front of the controlled character (see the module notes) is its target, with
@@ -493,10 +526,13 @@ pub fn plugin(app: &mut App) {
 /// dead, or while a gun's pickup is under way (FUN_000a9910: the character using something). A
 /// special use's object has its own prompt and ring colour (`special_use::case`, #145), and while the
 /// controlled character's own special use has it, it stays the target (take01 3.0 s: the ring on the
-/// console while she turns away from it, no prompt until the countdown's cancel line).
+/// console while she turns away from it, no prompt until the countdown's cancel line). The armed
+/// mines are special-use objects too (#145, play_sentry.rs `object`: `mine_in_front`, `mine_seen`),
+/// against the usables by how far in front (0xbf110 keeps the lowest 1 - dot; a usable wins a tie).
 #[allow(clippy::too_many_arguments)]
 fn target(usables: Option<ResMut<Usables>>, mut tr: ResMut<triggers::Triggers>, player: Res<Player>, squad: Res<Squad>, game: Res<GameData>,
-          doors: Option<Res<Doors>>, mut use_panel: ResMut<UsePanel>) {
+          doors: Option<Res<Doors>>, mut use_panel: ResMut<UsePanel>, kits: Option<Res<GrenadeKits>>,
+          mines: Query<(Entity, &Grenade, &sentry::Mine, &Transform)>) {
     let Some(mut usables) = usables else { return };
     let u = &mut *usables;
     for r in tr.take_reticules() {
@@ -510,30 +546,60 @@ fn target(usables: Option<ResMut<Usables>>, mut tr: ResMut<triggers::Triggers>, 
     }
     let offered = !player.dead && player.loaded.is_some() && !script::blocks_input(&player) && player.scope < 0.5
         && player.gun_use.as_ref().is_none_or(|g| !g.using());
-    // (the controlled character's own special use: its object, as long as the use has it, #145)
-    let using = player.special.as_ref().filter(|s| s.linked() && !player.dead).and_then(|s| u.list.iter().position(|x| x.name == s.object.name));
+    // (the controlled character's own special use: its object, as long as the use has it, #145; a
+    // mine's by its grenade)
+    let own = player.special.as_ref().filter(|s| s.linked() && !player.dead).map(|s| &s.object);
+    let using = own.filter(|o| o.item.is_none()).and_then(|o| u.list.iter().position(|x| x.name == o.name));
+    let using_mine = own.and_then(|o| o.item).map(|i| i.0);
     let (at, look) = (player.position, Vec2::new(-player.cam_yaw.sin(), -player.cam_yaw.cos()));
     let best = match using {
         Some(i) => Some((i, 1.0)),
         // (from the end clip on the tracker is free again: take04 7.900, the prompt back 0.05 s into it)
-        None if offered => u.pick(at, look, doors.as_deref(), |x| x.sees(at)),
+        None if offered && using_mine.is_none() => u.pick(at, look, doors.as_deref(), |x| x.sees(at)),
         None => None,
     };
-    if u.log && best.map(|b| b.0) != u.target {
-        match best {
-            Some((i, dot)) => println!("t {:.2}: use target {} h_{:08x} ({:?}) at {:.2}, dot {dot:.2}", player.sim_time, if u.list[i].panel { "panel" } else { "console" },
-                                       u.list[i].name, u.list[i].label, u.list[i].button),
-            None => println!("t {:.2}: no use target", player.sim_time),
+    // the armed mines (#145): the one the use has, else the one most in front
+    let held = u.mine.as_ref().map(|m| m.0);
+    let object = |(e, g, m, t): (Entity, &Grenade, &sentry::Mine, &Transform)| kits.as_deref().and_then(|k| sentry::object(e, g, m, t, k));
+    let mine = match using_mine {
+        Some(e) => mines.get(e).ok().and_then(&object).map(|o| (e, o, 1.0)),
+        None if using.is_none() && offered => mines.iter().filter_map(|q| Some((q.0, object(q)?)))
+            .filter_map(|(e, o)| Some((e, mine_in_front(&o, at, look, held == Some(e))?, o)))
+            .fold(None, |best: Option<(Entity, special_use::Object, f32)>, (e, dot, o)| {
+                if best.as_ref().is_some_and(|b| b.2 >= dot) || !mine_seen(o.point, at) { best } else { Some((e, o, dot)) }
+            }),
+        None => None,
+    };
+    let (best, mine) = match (best, mine) {
+        (Some(b), Some(m)) if m.2 > b.1 => (None, Some(m)),
+        (b, m) => (b, if b.is_some() { None } else { m }),
+    };
+    if u.log && (best.map(|b| b.0), mine.as_ref().map(|m| m.0)) != (u.target, held) {
+        match (best, mine.as_ref()) {
+            (Some((i, dot)), _) => println!("t {:.2}: use target {} h_{:08x} ({:?}) at {:.2}, dot {dot:.2}", player.sim_time,
+                                            if u.list[i].panel { "panel" } else { "console" }, u.list[i].name, u.list[i].label, u.list[i].button),
+            (None, Some((e, o, dot))) => println!("t {:.2}: use target mine {e} h_{:08x} ({:?}) at {:.2}, dot {dot:.2}", player.sim_time, o.name, o.label, o.point),
+            (None, None) => println!("t {:.2}: no use target", player.sim_time),
         }
     }
     u.target = best.map(|b| b.0);
+    u.mine = mine.as_ref().map(|m| (m.0, m.1.clone()));
+    if let Some((e, o, _)) = mine {
+        // (a mine's: by who can disarm it, FUN_000aa600's RACT 6 cases and the ring's update 0xa9bf0;
+        // the ring on its node)
+        let case = special_use::case(&player, &squad.0, &o);
+        use_panel.prompt = special_use::prompt(case, &o, &squad.0, &game.0);
+        use_panel.ring.colour = special_use::ring_colour(case);
+        use_panel.target = Some(o.button);
+        use_panel.target_id = e.to_bits();
+    }
     if let Some((i, _)) = best {
         let x = &u.list[i];
         match x.special() {
             // (a special use's: by who can do its action, FUN_000aa600's RACT 6 cases and the ring's
             // update 0xa9bf0)
             Some(o) => {
-                let case = special_use::case(&player, &squad.0, o.name, o.action);
+                let case = special_use::case(&player, &squad.0, o);
                 use_panel.prompt = special_use::prompt(case, o, &squad.0, &game.0);
                 use_panel.ring.colour = special_use::ring_colour(case);
             }
@@ -584,26 +650,43 @@ fn activate(usables: Option<ResMut<Usables>>, mut player: ResMut<Player>, mut sq
         u.held = 0.0;
     }
     u.was_down = down;
-    // (the target id is a panel's or console's place + 1; a gun's is its entity's bits)
+    // (the target id is a panel's or console's place + 1; a gun's and a mine's is its entity's bits)
     let id = use_panel.target_id;
-    let Some(i) = (id >= 1 && id <= u.list.len() as u64).then(|| id as usize - 1) else {
+    let mine = u.mine.as_ref().filter(|m| m.0.to_bits() == id).map(|m| m.1.clone());
+    let usable = (id >= 1 && id <= u.list.len() as u64).then(|| id as usize - 1);
+    if mine.is_none() && usable.is_none() {
         u.held = 0.0;
         return;
-    };
+    }
     if !u.armed {
         return;
     }
     u.held += frame_dt(&time);
     use_panel.held = u.held;
-    if u.held < u.list[i].hold {
+    if u.held < usable.map_or(HOLD, |i| u.list[i].hold) {
         return;
     }
     (u.armed, u.held, use_panel.held) = (false, 0.0, 0.0);
+    // an armed mine (#145): the disarm, as a special use's object's (Tex alone; nobody is ordered to
+    // one, `special_use::case`)
+    if let Some(o) = mine {
+        let case = special_use::case(&player, &squad.0, &o);
+        if u.log {
+            println!("t {:.2}: mine h_{:08x} ({:?}) held: {case:?}", player.sim_time, o.name, o.label);
+        }
+        match case {
+            special_use::Case::Own => special_use::start(&mut player, o, true),
+            special_use::Case::Order(k) => special_use::order(&mut player, &mut squad.0[k], o),
+            _ => {}
+        }
+        return;
+    }
+    let Some(i) = usable else { return };
     let x = &mut u.list[i];
     // a special use's object: the use or the order (FUN_000a9710 -> the object's +0x140 with the
     // action, else GOAL_SPECIAL on the member who has it; #145)
     if let Some(o) = x.special() {
-        let case = special_use::case(&player, &squad.0, o.name, o.action);
+        let case = special_use::case(&player, &squad.0, o);
         if u.log {
             println!("t {:.2}: special use h_{:08x} ({:?}) held: {case:?}", player.sim_time, x.name, x.label);
         }

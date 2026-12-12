@@ -21,14 +21,22 @@ have none and were read in the disassembly):
   up a slope (set it off with its feet 2.51 m across and 0.63 m above the mine, not at
   2.61 / 0.67; the 3 m sphere puts the point 0.81-1.01 m up). On flat ground that's 2.88 m
   across. The mine's point is its model's middle (the model is 0.14 m tall).
-* Characters whose type handles mines and that know of this one count only standing on it:
-  within 0.3 m across and 1.5 m up or down (0x147430). A type handles mines when its
-  `<combat-skill>`'s hazard list (`<h_0c437951 action>`, the type's bytes +0x294 the filter reads
-  at +0x294 + 3) holds 3, the hazard kind a Sentry gives itself (0x147690): Tex's alone
-  (`SkillData::hazards`). It knows of every mine but his own squad's: his skill's +0x94 (Tex's
-  Berserker, 0x13d8f0) says no for a mine whose owner is in his squad, every other skill's
-  (0x280040) yes. So Tex steps round the level's mines (#228) and counts as anyone for the
-  squad's own; the test hook's `wise` hostile has the rule too.
+* Characters whose type can disarm count only standing on it: within 0.3 m across between the
+  two nodes and 1.5 m up or down (0x147430). A type can disarm when its `<combat-skill>`'s list
+  of special actions (`<h_0c437951 action>`, the type's bytes +0x294 + the action; the filter
+  reads +0x297 directly) holds 3, SA_DISARM: Tex's alone (`SkillData::hazards`, a name from
+  before #145 for what is that list). **Corrected (#145):** this page called the 3 a "hazard
+  kind" a Sentry gives itself (0x147690); it is the special action, which 0x147620 writes into
+  every armed Sentry's +0x110 with its disarm (below), and 0x147430 doesn't read the mine's. The
+  rule holds for every mine but his own squad's: his skill's +0x94 (Tex's Berserker, 0x13d8f0)
+  says no for a mine whose owner is in his squad, every other skill's (0x280040) yes. So Tex
+  steps round the level's mines (#228) and counts as anyone for the squad's own; the test hook's
+  `wise` hostile has the rule too.
+* A character whose special use has the mine (char+0x640: Tex disarming it) is its friend first
+  (FUN_00146e00's slot 4, 0x1474f0, #145): it can't go off while he's at it, from his use's start
+  to his cancel, or through the frame his countdown ends (`disarming`: in that frame the demo's
+  mine waits on `Player::disarmed` for `disarm`, which runs after the check, where the game's is
+  already unarmed; so a follower within the 3 m can't set it off then either).
 * It has 1 hitpoint: a shot (anyone's) whose line passes through its model's bounding sphere
   stops there and sets it off when it arrives. The shots are tested against the mines as they're
   made (play.rs's `update_player`, before friendly fire): the first thing on the line takes the
@@ -39,7 +47,8 @@ have none and were read in the disassembly):
 * The squad is one team, so the squad's mines never go off for the squad (as recorded: Tex
   walking or running over his own, standing beside it, Flint stepping onto it at 0.16 m). A
   test hook's hostile, the test map's enemy NPCs ([testtools.md](../testtools/npcs.md)), the levels'
-  terrorists, or a shot, sets one off. Nobody can pick one back up.
+  terrorists, or a shot, sets one off. Nobody can pick one back up: Tex's disarm refuses the
+  squad's own (below).
 * **The level's own mines** (#228): an item object of a Sentry type placed with h_1cb7d5f2
   (`Placement::placed`; the tutorial's three `<h_1d1d4f05>` item spawns in the mine field, at
   (92.6, -71.8), (95.3, -82.3), (98.2, -75.8)) is set down and armed as the level loads (its
@@ -49,10 +58,37 @@ have none and were read in the disassembly):
   in its place. It goes off for the squad's Confed marines within its 3 m, but
   Tex only sets it off standing on it (above): take09 has him 0.84 m from the first for 8 s
   (71-79 s) before the disarm. Going off it sends DESTROYED to the triggers that listen to it
-  (0x149520 at 0x1496fc): the tutorial's routers 446 and 470, and calculator471, which counts the
-  three to end the mine lesson. The same rule arms e16's, e34's and e40's Sentry mines
+  (0x149520 at 0x1496fc): the tutorial's routers 446 and 470, and calculator471, which counts
+  them: at three its target disables the lesson's plate158 and clears "Move closer to a mine."
+  **Corrected (#145):** this page had it ending the mine lesson; it doesn't, and a disarm sends no
+  DESTROYED, so disarms never count. The same rule arms e16's, e34's and e40's Sentry mines
   (h_f73de83d: 14, 6 and 7) now that `load_kits` makes their kit (#82, **Thermo**); before, the
-  demo had no kit for them there and left them out. Not checked against those levels' footage.
+  demo had no kit for them there and left them out. **86 in all, on 16 levels** (#145: the
+  data's armed item spawns of a function-type 8 type, none a spawn-trigger template, and
+  `BF_SENTRY_LOG` on each of the 16, which arms all 86 at the load; todo/145-tex-disarm answers
+  §1.4 has 36 of them):
+
+  | Type | Use sound | Levels (mines) |
+  |---|---|---|
+  | h_e5f1f063 (the squad's) | h_e2bdaee8 | tutorial 3, e05 4, e10 6, m03_a 5, m03_b 5, m03_c 4, m08_b 14, m09_x 1, m14_a 7, m14_b 1 |
+  | h_f73de83d | none | e16 14, e34 6, e40 7, m09_b 1, m09_x 3, m14_c 2 |
+  | h_ecfe0d8c (its pickup-archetype h_e5f1f063) | h_e2bdaee8 | e23 3 |
+
+  Each type is its own stack (group-type 3 and h_e5f51266 1, 3 and 32), so a disarmed one goes
+  onto its own type's stack (#145's `take_disarmed`); whether the game's walk-over gives e23's
+  h_ecfe0d8c's pickup-archetype h_e5f1f063 instead isn't read. Not checked against those levels'
+  footage.
+  Each is dropped straight down onto the floor at its placement's x, z (`fly_grenades`), so its
+  node is its placement's. The takes fit each tutorial mine lying ~0.3 m downhill of its
+  placement (todo/145-tex-disarm answers Q3, Q6: the set-off at 0.3 m and the use's 1.0 m both
+  measured to such a node), as if the game's settled on the slope: not modelled (#145's
+  follow-up on the set-off distance).
+* **Tex's disarm** (#145, [skills/special-actions.md](../skills/special-actions.md) "Tex's
+  disarm"): every armed Sentry is his special-use object (0x147620: special action 3, 5 s, the
+  low clips; 2 s for one a character set down, FUN_00147570), its use ring blue, the prompt "Hold
+  [X] to disarm  (Moderate).". At his countdown's end it's disarmed (FUN_0014a170: a pickup), its
+  type's use sound plays at it and USE_OBJECT goes to its listeners; the walk-over takes it the
+  next frame (+1 Sentry, h_e4097f62, "Sentry", PICKUP_OBJECT). No DESTROYED.
 * **Its look: red tips, whoever set it down (#300).** The mine's model h_075885e5 (every Sentry
   set down: the squad's h_e5f1f063, the levels' h_f73de83d, the AI's) has a lights geoset on
   its four tips: the wrapper h_0a08f6b5 (stencil 50) round the self-lit material h_f9761b6c,
@@ -62,9 +98,10 @@ have none and were read in the disassembly):
   on average through the video's blur, up to (199, 41, 35); #80's t80_07 / t80_08, Tex's own on
   m03_a: the same). Nothing colours a mine by its team: its on-placed (FUN_00147570) and its
   updates write no effect, light or material, and no code tints a material at run time
-  (code-map.md, FUN_00201710). What does differ by who set it down is the HUD: the use ring (blue
-  on an enemy's, the disarm; red on your own, refused: FUN_00121860) and the crosshair's lock
-  (red on an enemy's only: FUN_000bf6d0), #145's. The blue Sentry the product owner saw is its
+  (code-map.md, FUN_00201710). What does differ by who set it down is the HUD: the use ring (#145:
+  blue on a level's or an enemy's, Tex's disarm; red on the squad's own, refused by his skill's
+  +0x94, and red for anyone but Tex, whom nobody can order to it) and the crosshair's lock
+  (red on an enemy's only: FUN_000bf6d0). The blue Sentry the product owner saw is its
   pickup form h_ecfe0d8c (model h_095daa18, lights h_031724e6 -> h_0ed4a3dd 0.098 0.342 0.829),
   which only sdm_e34 (five) and mp8 (two) lay, as spawn-trigger templates: the demo copies no
   grenade pickup yet (pickups.md, "Pickups from spawn-triggers"), and the level viewer draws them
@@ -111,7 +148,8 @@ nothing at the radius; the thrower 0.2 x a roll of min..max inside it).
 
 `BF_SENTRY_LOG=1` prints each check with a target within radius + 1.5 m (3D and across
 distances to the nearest target and friend, and the result), each shot that strikes a mine and
-each mine set off. Test hooks (with `BF_TEST_GOTO`):
+each mine set off; the level's mines as they're set down, each disarm and each disarmed mine
+taken (#145). Test hooks (with `BF_TEST_GOTO`):
 * `BF_TEST_HOSTILE=<character>[,<from m>,<to m>,<m/s>][,wise]`: that squadmate (brutus, flint,
   hawk, tex or 0-3) is on another team and stands still out of the squad AI. Once the first
   Sentry is down it's put `from` m (5) beyond it, on the far side from the thrower, waits 1 s,

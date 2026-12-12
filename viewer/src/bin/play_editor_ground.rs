@@ -74,7 +74,7 @@
 //!    a hole), so a piece of scenery, a breakable, a turret or a light over a hole, an arch across one,
 //!    stays in the air; what moves by itself once the world runs (an NPC, a loose object, a gun, a
 //!    grenade) falls in then, as anywhere with nothing under it.
-//!  - **Paint** (#195, `paint`): a texture row picked, each frame the left button is held every vertex
+//!  - **Paint** (#195, `stroke_paint`): a texture row picked, each frame the left button is held every vertex
 //!    within the radius, the edge's too, takes more of that texture at the brush's weight (the paint's
 //!    strength a second at the full weight, up to all of it) and as much less of each texture painted
 //!    after it, so what's painted shows over what was; Erase takes as much off every texture, back to
@@ -84,6 +84,12 @@
 //!    (play_editor_paint.rs draws them); a layer a stroke leaves with no paint is taken off. At most
 //!    MAX_LAYERS. Painting doesn't touch the heights: sculpting under paint keeps it. A hole's vertices
 //!    aren't painted (#692), and a hole shows no paint.
+//!  - **Shade** (#705, play_editor_shade.rs): the row after Erase paints darkness, the editor's baked
+//!    light, as a layer of its own kept after the textures' (`is_shade`): its brush adds shade as a
+//!    texture's adds paint, but at a vertex only up to the most weight the stroke's brush has had there
+//!    (`stroke_paint`), so its falloff is the shade's soft edge (#705's review), and leaves the textures
+//!    alone; a texture's brush leaves the shade alone, and Erase takes it off with them (Erase is back
+//!    to the floor: no brush takes off the shade alone). It isn't one of the MAX_LAYERS textures.
 //!  - **Collision**: the game's own limits, as on a level's terrain (arena.rs): a body steps up
 //!    STEP_UP (0.5 m) at most, walks up a slope less steep than 65 degrees (FLOOR_NORMAL, 0x30c440)
 //!    and is held by a steeper one as by a wall, and comes down off it; the ground has the floor's
@@ -132,8 +138,9 @@
 //! (the brush held there, or at the pointer, BF_TEST_POINTER's), `undo[,<n>]`, `redo[,<n>]`; and the
 //! paint's (#195): `paint,<texture>` (a texture row picked, once the list is in: `<level>:<n>`, the
 //! level's n-th layer from 0, its ground; `<level>:h_<texture or material>`; `h_<...>` alone, the first
-//! level's with it), `erase` (Erase picked). `strength` sets the strength of what's picked (sculpting's
-//! m/s or painting's share a second); `stroke` and `hold` sculpt or paint as it says. The pools'
+//! level's with it), `erase` (Erase picked), `shade` (Shade picked, #705). `strength` sets the strength
+//! of what's picked (sculpting's m/s or painting's share a second); `stroke` and `hold` sculpt or paint
+//! as it says. The pools'
 //! words (#186) are in play_editor_pools.rs's notes. BF_EDITOR_DRAG=<s>,<x0>,<y0>,<x1>,<y1>[,<secs>]
 //! (the selection's, play_editor_select.rs `HookDrag`) is, with the tool open, the left button and
 //! the pointer (#186): pressed at its start, held as the pointer goes to its end, let go there, so a
@@ -157,6 +164,7 @@ use super::editor::EditorMode;
 use super::editor_pools::{LiquidKey, Pool, Pourer};
 use super::editor_screen::{ListRow, ToolButton, ToolLists};
 use super::editor_select::{HookDrag, Selection};
+use super::editor_shade::{is_shade, shade_key};
 use super::testmap::TestMap;
 use super::testtools::{crosshair, Hook, Panel, Script, Tools, MESSAGE_TIME, PICK_RANGE};
 
@@ -360,8 +368,8 @@ const MAX_HALF: f32 = SIZES[SIZES.len() - 1] * 0.5;
 /// ground's, centred on the map's middle; #693: the flat floor's plane before, which a ground bigger than
 /// it now reaches past, the plane drawn on round it, `holed_plane`); `(cells + 1)^2` heights, each
 /// within DEPTH_RANGE of the floor; at most MAX_LAYERS layers of paint, no texture twice, each with a
-/// weight a vertex from 0 to 1; a hole's flag a cell (#692). A stale texture is no reason: it's kept and
-/// not drawn (`Painter::unknown`).
+/// weight a vertex from 0 to 1, and the shade's layer (#705, `is_shade`) after them if there's one; a
+/// hole's flag a cell (#692). A stale texture is no reason: it's kept and not drawn (`Painter::unknown`).
 pub(super) fn check(shape: &Shape) -> Result<(), String> {
     let g = shape.grid;
     if g.cells == 0 || g.cells > MAX_CELLS {
@@ -389,11 +397,15 @@ pub(super) fn check(shape: &Shape) -> Result<(), String> {
     if shape.holes.len() != cells {
         return Err(format!("{} cells' holes for a grid of {} cells a side ({cells})", shape.holes.len(), g.cells));
     }
-    if shape.paint.len() > MAX_LAYERS {
-        return Err(format!("{} textures painted ({MAX_LAYERS} at most)", shape.paint.len()));
+    let textures = shape.paint.iter().filter(|l| !is_shade(&l.key)).count();
+    if textures > MAX_LAYERS {
+        return Err(format!("{textures} textures painted ({MAX_LAYERS} at most)"));
+    }
+    if shape.paint.iter().position(|l| is_shade(&l.key)).is_some_and(|k| k + 1 != shape.paint.len()) {
+        return Err("its shade isn't after its textures".into());
     }
     for (k, layer) in shape.paint.iter().enumerate() {
-        let key = format!("{} h_{:08x}", layer.key.zone, layer.key.material);
+        let key = if is_shade(&layer.key) { "the shade".to_string() } else { format!("{} h_{:08x}", layer.key.zone, layer.key.material) };
         if shape.paint[..k].iter().any(|l| l.key == layer.key) {
             return Err(format!("{key} painted as two layers"));
         }
@@ -495,7 +507,8 @@ enum Was {
 /// ground's under the brush's middle as it began), what drives it, and how many frames it has had; a
 /// Cut or Fill stroke's (#692) cells it has changed, and the cells under a pool Cut left alone; a
 /// Fill stroke's footprint (#716's third review, `reach_of`): whether its first frame was aimed over a
-/// hole.
+/// hole; a Shade stroke's (#705's review) most weight its brush has had at each vertex (`stroke_paint`;
+/// none until it shades).
 struct Stroke {
     was: Was,
     mode: Mode,
@@ -506,6 +519,7 @@ struct Stroke {
     cells: Option<Span>,
     kept: std::collections::HashSet<usize>,
     fill_from_hole: Option<bool>,
+    shade_most: Vec<f32>,
 }
 
 /// A change of the tool's settings by a step (a button, the wheel) or to a value (a hook).
@@ -540,6 +554,8 @@ enum Op {
     Texture(PaintKey),
     /// Erase picked
     Erase,
+    /// Shade picked (#705, play_editor_shade.rs)
+    Shade,
     /// a liquid picked (#186): by a hook's words (`Pourer::find`, once the list is in), or a row's
     Liquid(String),
     Pour(LiquidKey),
@@ -592,6 +608,7 @@ impl Op {
             "redo" => vec![Op::Redo(count())],
             "paint" => args.first().map(|a| Op::Paint(a.trim().to_string())).into_iter().collect(),
             "erase" => vec![Op::Erase],
+            "shade" => vec![Op::Shade],
             "liquid" => (!args.is_empty()).then(|| Op::Liquid(args.join(",").trim().to_string())).into_iter().collect(),
             "pour" => match (num(0), num(1), num(2), num(3)) {
                 (Some(x0), Some(z0), Some(x1), Some(z1)) => vec![Op::Fill(Vec2::new(x0, z0), Vec2::new(x1, z1))],
@@ -612,7 +629,7 @@ impl Op {
         };
         if ops.is_empty() {
             println!("test tools: BF_EDITOR_GROUND: {word} {args:?}? (new, remove, brush, radius, strength, falloff, height, size, spacing, stroke, hold, undo, redo, paint, \
-                      erase, liquid, pour, pick, surface, depth, width, length, round, dig, drain)");
+                      erase, shade, liquid, pour, pick, surface, depth, width, length, round, dig, drain)");
         }
         ops
     }
@@ -936,7 +953,7 @@ pub(super) enum Redraw {
     Paint(Painted),
 }
 
-/// What paint changed (a frame of the paint brush, `paint`; an undo or a redo): the box of vertices,
+/// What paint changed (a frame of the paint brush, `stroke_paint`; an undo or a redo): the box of vertices,
 /// and in which layers, a bit each (layer k's `1 << k`; MAX_LAYERS of them fit).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Painted {
@@ -1193,7 +1210,13 @@ fn ground_tool(mut ground: ResMut<Ground>, mut sel: ResMut<Selection>, mut tools
                         _ => None,
                     };
                     let rule = PaintRule { layer, radius: g.radius, amount: g.paint * dt, falloff };
-                    let done = if matches!(mode, Mode::Paint(_)) && layer.is_none() { None } else { paint(shape, at, &rule) };
+                    // (#705's review: the shade's stroke keeps the most weight its brush has had at each vertex)
+                    let shading = layer.is_some_and(|l| is_shade(&shape.paint[l].key));
+                    if shading && s.shade_most.len() != shape.heights.len() {
+                        s.shade_most = vec![0.0; shape.heights.len()];
+                    }
+                    let had = shading.then_some(&mut s.shade_most[..]);
+                    let done = if matches!(mode, Mode::Paint(_)) && layer.is_none() { None } else { stroke_paint(shape, at, &rule, had) };
                     let span = done.map(|d| d.span);
                     if let Some(d) = done {
                         g.painted = Some(Painted::join(g.painted, d.span, d.layers));
@@ -1330,15 +1353,16 @@ fn hole_hit(shape: &Shape, origin: Vec3, dir: Vec3, max: f32) -> Option<f32> {
     }
 }
 
-/// The edit of the list's row `r` (`rows`' order): a brush, a liquid (once its list is in), Erase, or
-/// a texture (once its list is in).
+/// The edit of the list's row `r` (`rows`' order): a brush, a liquid (once its list is in), Erase,
+/// Shade (#705), or a texture (once its list is in).
 fn row_op(r: usize, lists: Lists) -> Option<Op> {
     let erase = FIRST_LIQUID_ROW + lists.pourer.count();
     match r {
         r if r < FIRST_LIQUID_ROW => Some(Op::Brush(BRUSHES[r].0)),
         r if r < erase => lists.pourer.key(r - FIRST_LIQUID_ROW).map(Op::Pour),
         r if r == erase => Some(Op::Erase),
-        r => lists.painter.key(r - erase - 1).map(Op::Texture),
+        r if r == erase + 1 => Some(Op::Shade),
+        r => lists.painter.key(r - erase - 2).map(Op::Texture),
     }
 }
 
@@ -1384,12 +1408,15 @@ fn options(g: &Ground, sel: &Selection) -> Vec<(ToolButton, Op)> {
 }
 
 /// The list's rows: the brushes (under "Sculpt"), once their list is in every level's liquids (under
-/// "Liquids": play_editor_pools.rs `Pourer::rows`, #186), Erase (under "Paint") and, once their list is
-/// in, every level's ground textures under their levels (play_editor_paint.rs `Painter::rows`, #195).
+/// "Liquids": play_editor_pools.rs `Pourer::rows`, #186), Erase and Shade (under "Paint", #705) and,
+/// once their list is in, every level's ground textures under their levels (play_editor_paint.rs
+/// `Painter::rows`, #195).
 fn rows(lists: Lists) -> Vec<ListRow> {
     let brushes = BRUSHES.iter().map(|b| ListRow { label: b.1.into(), category: "Sculpt".into(), detail: b.2.into(), keys: b.3.into(), ..default() });
     let erase = ListRow { label: "Erase".into(), category: "Paint".into(), detail: "back to the floor".into(), keys: "erase paint".into(), ..default() };
-    brushes.chain(lists.pourer.rows()).chain([erase]).chain(lists.painter.rows()).collect()
+    let shade = ListRow { label: "Shade".into(), category: "Paint".into(), detail: "darker, the baked light".into(), keys: "shade dark shadow light".into(),
+                          ..default() };
+    brushes.chain(lists.pourer.rows()).chain([erase, shade]).chain(lists.painter.rows()).collect()
 }
 
 /// The tool's panel: its list (`rows`), its pick (the brush, the liquid, Erase or the texture), its
@@ -1399,7 +1426,7 @@ fn publish(g: &Ground, sel: &Selection, seam: &mut ToolLists, floor: bool, lists
     let (painter, pourer) = (lists.painter, lists.pourer);
     let list = seam.of(Panel::Ground);
     let erase = FIRST_LIQUID_ROW + pourer.count();
-    let n = erase + 1 + painter.count();
+    let n = erase + 2 + painter.count();
     list.rows_of("ground", n, || rows(lists));
     // (a hook's row waits for the textures' and the liquids' lists while they come in)
     list.partial = !painter.scanned() || !pourer.scanned();
@@ -1407,7 +1434,8 @@ fn publish(g: &Ground, sel: &Selection, seam: &mut ToolLists, floor: bool, lists
         Mode::Sculpt => BRUSHES.iter().position(|b| b.0 == g.brush),
         Mode::Pool(key) => pourer.entry_of(key).map(|e| FIRST_LIQUID_ROW + e),
         Mode::Erase => Some(erase),
-        Mode::Paint(key) => painter.entry_of(key).map(|e| erase + 1 + e),
+        Mode::Paint(key) if is_shade(key) => Some(erase + 1),
+        Mode::Paint(key) => painter.entry_of(key).map(|e| erase + 2 + e),
     };
     let next = format!("{} m at {} m", SIZES[g.size], SPACINGS[g.spacing]);
     let how = format!("radius {:.1} m, falloff {:.0}%", g.radius, FALLOFFS[g.falloff] * 100.0);
@@ -1422,6 +1450,7 @@ fn publish(g: &Ground, sel: &Selection, seam: &mut ToolLists, floor: bool, lists
             n
         }
         Mode::Erase => format!("Erase: {how}, {:.2} a second", g.paint),
+        Mode::Paint(key) if is_shade(key) => format!("Shade: {how}, {:.2} a second", g.paint),
         Mode::Paint(key) => format!("Paint {} h_{:08x}: {how}, {:.2} a second", key.zone, painter.texture_of(key).unwrap_or(key.material), g.paint),
         // (each line short enough not to wrap, so the three lines hold the status too)
         Mode::Pool(key) => match g.pool.and_then(|i| g.pools.get(i).map(|p| (i, p))) {
@@ -1440,11 +1469,13 @@ fn publish(g: &Ground, sel: &Selection, seam: &mut ToolLists, floor: bool, lists
         (None, true) => format!("No ground yet: a stroke makes one {next}"),
         (Some(s), true) => {
             let now = format!("{} m at {} m", s.grid.spacing * s.grid.cells as f32, s.grid.spacing);
-            let painted = match s.paint.len() {
+            // (#705: the shade's layer is no texture)
+            let painted = match s.paint.iter().filter(|l| !is_shade(&l.key)).count() {
                 0 => String::new(),
                 1 => ", 1 texture".into(),
                 k => format!(", {k} textures"),
             };
+            let painted = if s.paint.iter().any(|l| is_shade(&l.key)) { format!("{painted}, shade") } else { painted };
             // (#692: the arena's count, which `Arena::cut_ground` keeps as the holes change, not one of the grid's cells each
             // frame; the ground's own on the flat floor, the only map the tool works on, from the frame its holes reach it)
             let painted = match world::arena().map_or(0, |a| a.holes()) {
@@ -1512,7 +1543,14 @@ fn apply(op: Op, g: &mut Ground, sel: &mut Selection, floor: bool, lists: Lists,
         }
         Op::Erase => {
             g.mode = Mode::Erase;
-            say.say("Erase: the paint taken off, back to the floor".into());
+            // (#705: the shade too, Erase being back to the floor)
+            say.say("Erase: the paint and the shade taken off, back to the floor".into());
+        }
+        Op::Shade => {
+            g.mode = Mode::Paint(shade_key());
+            // (short enough for the status line, which cuts a longer one off; Erase's own words say it
+            // takes the shade off)
+            say.say("Shade: the ground darkened, as by a level's baked light".into());
         }
         Op::Paint(words) => match painter.find(&words) {
             Some(key) => apply(Op::Texture(key), g, sel, floor, lists, say),
@@ -1764,8 +1802,9 @@ fn make(g: &mut Ground, sel: &mut Selection, say: &mut Say) {
 
 /// A stroke begins (a click in the world, a hook), on the flat test map only: with no ground yet, one
 /// is made first (a step of its own), if the brush is on it. A paint stroke of a texture the ground
-/// hasn't got yet adds its layer, with no paint, after the others (#195): refused past MAX_LAYERS.
-/// Pouring has none (#186: a hook's pool is `pour`).
+/// hasn't got yet adds its layer, with no paint, after the other textures (#195; before the shade's,
+/// #705): refused past MAX_LAYERS textures. A shade stroke adds the shade's layer last, if it's not
+/// there. Pouring has none (#186: a hook's pool is `pour`).
 fn start_stroke(g: &mut Ground, sel: &mut Selection, by: Driver, floor: bool, say: &mut Say) {
     if !floor {
         return say.say("The ground tool works on the flat test map only".into());
@@ -1793,17 +1832,25 @@ fn start_stroke(g: &mut Ground, sel: &mut Selection, by: Driver, floor: bool, sa
         Mode::Paint(key) => {
             let was = shape.paint.clone();
             if !shape.paint.iter().any(|l| l.key == *key) {
-                if shape.paint.len() >= MAX_LAYERS {
-                    return say.say(format!("{MAX_LAYERS} textures on the ground at most: erase one's paint to paint another"));
+                let layer = Layer { key: key.clone(), weights: vec![0.0; shape.heights.len()] };
+                // (#705: the shade's layer last; a texture's after the textures, before the shade's)
+                let shade = shape.paint.iter().position(|l| is_shade(&l.key));
+                if is_shade(key) {
+                    shape.paint.push(layer);
+                } else {
+                    if shape.paint.len() - usize::from(shade.is_some()) >= MAX_LAYERS {
+                        return say.say(format!("{MAX_LAYERS} textures on the ground at most: erase one's paint to paint another"));
+                    }
+                    shape.paint.insert(shade.unwrap_or(shape.paint.len()), layer);
                 }
-                shape.paint.push(Layer { key: key.clone(), weights: vec![0.0; shape.heights.len()] });
                 g.relayered = true;
             }
             Was::Layers(was)
         }
         Mode::Pool(_) => return,
     };
-    g.stroke = Some(Stroke { was, mode: g.mode.clone(), span: None, level: None, by, frames: 0, cells: None, kept: Default::default(), fill_from_hole: None });
+    g.stroke = Some(Stroke { was, mode: g.mode.clone(), span: None, level: None, by, frames: 0, cells: None, kept: Default::default(),
+                             fill_from_hole: None, shade_most: Vec::new() });
 }
 
 /// The stroke under way ends: the vertices it changed, before and after, a step (none if it changed
@@ -1829,10 +1876,16 @@ fn end_stroke(g: &mut Ground, sel: &mut Selection, say: &mut Say) {
             let (relayered, step) = paint_step(shape, &was, s.span);
             g.relayered |= relayered;
             let Some(step) = step else { return };
-            let k = shape.paint.len();
+            // (#705: the shade's layer is no texture)
+            let k = shape.paint.iter().filter(|l| !is_shade(&l.key)).count();
             sel.record_ground(step);
-            let what = if matches!(s.mode, Mode::Erase) { "Erased" } else { "Painted" };
-            say.say(format!("{what}: {} frames, {k} texture{} on the ground ({})", s.frames, if k == 1 { "" } else { "s" }, sel.depth()));
+            let what = match &s.mode {
+                Mode::Erase => "Erased",
+                Mode::Paint(key) if is_shade(key) => "Shaded",
+                _ => "Painted",
+            };
+            let shade = if shape.paint.iter().any(|l| is_shade(&l.key)) { " and shade" } else { "" };
+            say.say(format!("{what}: {} frames, {k} texture{}{shade} on the ground ({})", s.frames, if k == 1 { "" } else { "s" }, sel.depth()));
         }
         Was::Holes { holes: was, heights, fill } => {
             let kept = match s.kept.len() {
@@ -2157,14 +2210,28 @@ struct PaintRule {
     falloff: f32,
 }
 
+/// A lone frame of the paint brush (`stroke_paint` with no stroke's `had`: the tests').
+#[cfg(test)]
+fn paint(shape: &mut Shape, at: Vec3, rule: &PaintRule) -> Option<Painted> {
+    stroke_paint(shape, at, rule, None)
+}
+
 /// A frame of the paint brush `rule` at `at` on `shape` (see the module's notes; where the pointer
-/// meets the ground, its height too, from which `brush_distance` measures, #716): every vertex
-/// within its radius, the edge's too, takes `amount` at its weight (`weight`) more of the layer it
+/// meets the ground, its height too, from which `brush_distance` and `vertex_reach` measure, #716): every
+/// vertex within its radius, the edge's too, takes `amount` at its weight (`weight`) more of the layer it
 /// paints, all of it at most, and as much less of each layer after that one, none at least, so what's
 /// painted shows over what was (the layers are blended in their order); Erase takes as much off every
-/// layer. Not a vertex off the ground (#692: a corner of holes alone, `Shape::on_ground`). The box of
-/// vertices it changed and the layers it changed, if any.
-fn paint(shape: &mut Shape, at: Vec3, rule: &PaintRule) -> Option<Painted> {
+/// layer. The shade's layer (#705, last) isn't a texture's to cover: a texture's brush leaves it, and
+/// the shade's own leaves the textures (all before it). The shade's brush raises a vertex's shade only
+/// as far as the most weight the stroke's brush has had there (#705's review, the product owner's: its
+/// falloff is the shade's edge, soft as a level's baked light, where shade added up to all of it
+/// filled the radius to its rim with a step one cell wide): `had`, the stroke's, that most at each
+/// vertex so far, kept up to date here (None: this frame's weight). So the brush gone on past a vertex
+/// still adds to its shade, though this frame's weight there is less than an earlier one's (which
+/// alone would stop it: a fast stroke's shade, each frame's brush far from the last, came out beaded
+/// along it). Not a vertex off the ground (#692: a corner of holes alone, `Shape::on_ground`). The box
+/// of vertices it changed and the layers it changed, if any.
+fn stroke_paint(shape: &mut Shape, at: Vec3, rule: &PaintRule, mut had: Option<&mut [f32]>) -> Option<Painted> {
     let r = reach_of(shape, at, Footprint::Ground);
     let at3 = at;
     let at = at.xz();
@@ -2183,7 +2250,8 @@ fn paint(shape: &mut Shape, at: Vec3, rule: &PaintRule) -> Option<Painted> {
         for i in i0..=i1 {
             let k = j * side + i;
             // (#716: measured in 3D on a steep face, to the vertex or its cells, `vertex_reach`)
-            let w = weight(vertex_reach(shape, at3, r, rule.radius, i, j), rule.radius, rule.falloff) * rule.amount;
+            let most = weight(vertex_reach(shape, at3, r, rule.radius, i, j), rule.radius, rule.falloff);
+            let w = most * rule.amount;
             // (#692: its own cells looked at; on a ground with no hole every vertex is on it)
             if w <= 0.0 || !shape.on_ground(i, j) {
                 continue;
@@ -2192,8 +2260,20 @@ fn paint(shape: &mut Shape, at: Vec3, rule: &PaintRule) -> Option<Painted> {
             for (l, layer) in shape.paint.iter_mut().enumerate() {
                 let a = layer.weights[k];
                 let new = match rule.layer {
+                    // (#705's review: the shade up to the brush's weight here, or the most the stroke's
+                    // has had, none taken off)
+                    Some(t) if l == t && is_shade(&layer.key) => {
+                        let most = match had.as_deref_mut() {
+                            Some(h) => {
+                                h[k] = h[k].max(most);
+                                h[k]
+                            }
+                            None => most,
+                        };
+                        a.max((a + w).min(most))
+                    }
                     Some(t) if l == t => (a + w).min(1.0),
-                    Some(t) if l < t => continue,
+                    Some(t) if l < t || is_shade(&layer.key) => continue,
                     _ => (a - w).max(0.0),
                 };
                 if new != a {
@@ -3613,10 +3693,109 @@ mod tests {
         assert_eq!((row_op(5, lists), row_op(6, lists)), (Some(Op::Brush(Brush::Cut)), Some(Op::Brush(Brush::Fill))));
         assert_eq!(FIRST_LIQUID_ROW, 7);
         assert_eq!(row_op(FIRST_LIQUID_ROW, lists), Some(Op::Erase));
-        assert_eq!(row_op(FIRST_LIQUID_ROW + 1, lists), None);
+        // (#705: Shade after Erase, before the textures)
+        assert_eq!(row_op(FIRST_LIQUID_ROW + 1, lists), Some(Op::Shade));
+        assert_eq!(row_op(FIRST_LIQUID_ROW + 2, lists), None);
         let r = rows(lists);
-        assert_eq!(r.len(), FIRST_LIQUID_ROW + 1);
+        assert_eq!(r.len(), FIRST_LIQUID_ROW + 2);
         assert_eq!((r[BRUSHES.len()].label.as_str(), r[BRUSHES.len()].category.as_str()), ("Erase", "Paint"));
+        assert_eq!((r[BRUSHES.len() + 1].label.as_str(), r[BRUSHES.len() + 1].category.as_str()), ("Shade", "Paint"));
+        assert_eq!(Op::read("shade", &[]), [Op::Shade]);
+    }
+
+    /// #705: the shade's layer stays after the textures (a texture's layer begun later goes before it)
+    /// and isn't one of MAX_LAYERS; a texture's brush leaves it, its own brush leaves the textures, and
+    /// Erase takes it off with them; `check` holds a file's shade after its textures.
+    #[test]
+    fn the_shade_is_a_layer_of_its_own() {
+        let mut g = Ground { shape: Some(Shape::flat(16.0, 0.5)), ..default() };
+        let mut sel = Selection::default();
+        let (player, mut status) = (Player::new(3), UsePanel::default());
+        let mut say = Say { player: &player, status: &mut status, log: false };
+        let path = Driver::Path { from: Some(Vec2::ZERO), to: None, secs: 1.0, t: 0.0 };
+        g.mode = Mode::Paint(shade_key());
+        start_stroke(&mut g, &mut sel, path, true, &mut say);
+        g.stroke = None;
+        for m in 0..MAX_LAYERS as u32 {
+            g.mode = Mode::Paint(key(m));
+            start_stroke(&mut g, &mut sel, path, true, &mut say);
+            g.stroke = None;
+        }
+        let s = g.shape.as_mut().unwrap();
+        assert_eq!(s.paint.len(), MAX_LAYERS + 1);
+        assert!(is_shade(&s.paint[MAX_LAYERS].key) && s.paint[..MAX_LAYERS].iter().all(|l| !is_shade(&l.key)));
+        assert!(check(s).is_ok());
+        // (a ninth texture is refused, the shade aside)
+        g.mode = Mode::Paint(key(99));
+        start_stroke(&mut g, &mut sel, path, true, &mut say);
+        assert!(g.stroke.is_none() && say.status.message.as_ref().is_some_and(|(w, _)| w.contains("at most")));
+        let s = g.shape.as_mut().unwrap();
+        let mid = 16 * s.grid.side() + 16;
+        let rule = |layer| PaintRule { layer: Some(layer), radius: 2.0, amount: 0.5, falloff: 0.0 };
+        paint_on(s, Vec2::ZERO, &rule(MAX_LAYERS)).expect("shaded");
+        assert_eq!(s.paint[MAX_LAYERS].weights[mid], 0.5);
+        assert!(s.paint[..MAX_LAYERS].iter().all(|l| l.weights[mid] == 0.0));
+        paint_on(s, Vec2::ZERO, &rule(0)).expect("painted");
+        assert_eq!((s.paint[0].weights[mid], s.paint[MAX_LAYERS].weights[mid]), (0.5, 0.5));
+        paint_on(s, Vec2::ZERO, &PaintRule { layer: None, radius: 2.0, amount: 0.25, falloff: 0.0 }).expect("erased");
+        assert_eq!((s.paint[0].weights[mid], s.paint[MAX_LAYERS].weights[mid]), (0.25, 0.25));
+        let mut wrong = s.clone();
+        wrong.paint.swap(0, MAX_LAYERS);
+        assert!(check(&wrong).is_err());
+    }
+
+    /// #705's review (the product owner's): the shade's brush, however long it's held, leaves its
+    /// falloff as the shade's edge, each vertex shaded at most as much as the brush's weight there,
+    /// where a texture's brush fills its radius to the rim; held again where it was it adds nothing, and
+    /// nearer a vertex it shades it more. Erase still takes it off.
+    #[test]
+    fn the_shade_keeps_the_brushs_soft_edge() {
+        let mut s = Shape::flat(16.0, 0.5);
+        let n = s.heights.len();
+        s.paint = vec![Layer { key: key(0), weights: vec![0.0; n] }, Layer { key: shade_key(), weights: vec![0.0; n] }];
+        let side = s.grid.side();
+        // (the vertex at the middle, and the one 1.5 m out along x: half way down a 2 m brush's falloff
+        // of 0.5, `weight` 0.5 there)
+        let (mid, out) = (16 * side + 16, 16 * side + 19);
+        let rule = |layer| PaintRule { layer: Some(layer), radius: 2.0, amount: 10.0, falloff: 0.5 };
+        paint_on(&mut s, Vec2::ZERO, &rule(1)).expect("shaded");
+        paint_on(&mut s, Vec2::ZERO, &rule(0)).expect("painted");
+        let half = s.paint[1].weights[out];
+        assert!(s.paint[1].weights[mid] == 1.0 && (half - 0.5).abs() < 1e-6, "{half}");
+        assert_eq!((s.paint[0].weights[mid], s.paint[0].weights[out]), (1.0, 1.0));
+        assert!(paint_on(&mut s, Vec2::ZERO, &rule(1)).is_none_or(|p| p.layers & 2 == 0));
+        assert_eq!(s.paint[1].weights[out], half);
+        paint_on(&mut s, Vec2::new(1.0, 0.0), &rule(1)).expect("shaded nearer");
+        assert_eq!(s.paint[1].weights[out], 1.0);
+        paint_on(&mut s, Vec2::ZERO, &PaintRule { layer: None, radius: 2.0, amount: 0.25, falloff: 0.0 }).expect("erased");
+        assert_eq!((s.paint[0].weights[out], s.paint[1].weights[out]), (0.75, 0.75));
+    }
+
+    /// #705's review: in a stroke the shade at a vertex goes up to the most weight the stroke's brush has
+    /// had there, so the brush gone on past it still adds to it, where its frames alone stop at a frame's
+    /// weight; and no further than that most, so the stroke's edge is its brush's falloff.
+    #[test]
+    fn a_shade_stroke_shades_up_to_the_most_its_brush_had() {
+        let mut s = Shape::flat(16.0, 0.5);
+        let n = s.heights.len();
+        s.paint = vec![Layer { key: shade_key(), weights: vec![0.0; n] }];
+        let mut alone = s.clone();
+        let side = s.grid.side();
+        // (the vertex at the middle and the one 3 m out along x)
+        let (mid, edge) = (16 * side + 16, 16 * side + 22);
+        let rule = PaintRule { layer: Some(0), radius: 2.0, amount: 0.5, falloff: 0.5 };
+        let mut had = vec![0.0; n];
+        // (the brush at the middle, then held 1.5 m on: its weight 0.5 at both vertices there)
+        for x in [0.0, 1.5, 1.5, 1.5] {
+            let at = on(&s, Vec2::new(x, 0.0));
+            stroke_paint(&mut s, at, &rule, Some(&mut had));
+            paint_on(&mut alone, Vec2::new(x, 0.0), &rule);
+        }
+        let near = |a: f32, b: f32| (a - b).abs() < 1e-6;
+        let (w, a) = (&s.paint[0].weights, &alone.paint[0].weights);
+        assert!(near(w[mid], 1.0) && near(a[mid], 0.5), "{} {}", w[mid], a[mid]);
+        assert!(near(w[edge], 0.5) && w[edge] == had[edge] && near(a[edge], 0.5), "{} {}", w[edge], a[edge]);
+        assert_eq!(had[mid], 1.0);
     }
 
     /// Every size has a spacing within MAX_CELLS, and the first ground's is one; a flat ground of each at

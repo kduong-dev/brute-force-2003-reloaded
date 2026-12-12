@@ -1773,11 +1773,13 @@ fn step_log(car: &Car, c: Controls, now: f32, faces: usize) {
 /// (`WheelNode`); its axle part (every vertex in the axles' box, `Rig::in_axles`) is cut the same into four halves, one a
 /// wheel's side of its pair (`Rig::half_axle_of`), each on a node at its pivot, and what lies between the pairs is kept where
 /// it was. Each frame after, the nodes are put where `Car::wheel_pose` and `Car::axle_pose` have them. A root made again (the
-/// map editor's) is cut again; a hummer driven again on the same root isn't (`Driving::drawn`).
+/// map editor's) is cut again; a hummer driven again on the same root isn't (`Driving::drawn`). A cut piece takes its part's
+/// material and, where the map editor's light switch drew the part by another (#705, play_editor_indoor.rs `OwnLook`), the part's
+/// own, so it goes back to it with the rest when the hummer is switched back to as its level.
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 pub(super) fn pose_wheels(mut commands: Commands, mut driving: ResMut<Driving>, roots: Roots<&Children>,
-               parts: Query<(&Mesh3d, &Transform, Option<&MeshMaterial3d<LevelMaterial>>), Without<WheelNode>>, mut meshes: ResMut<Assets<Mesh>>,
-               mut vis: Query<&mut Visibility>, mut nodes: Query<(&WheelNode, &mut Transform)>) {
+               parts: Query<(&Mesh3d, &Transform, Option<&MeshMaterial3d<LevelMaterial>>, Option<&super::editor_indoor::OwnLook>), Without<WheelNode>>,
+               mut meshes: ResMut<Assets<Mesh>>, mut vis: Query<&mut Visibility>, mut nodes: Query<(&WheelNode, &mut Transform)>) {
     let Driving { cars, drawn, .. } = &mut *driving;
     for car in cars.iter() {
         let Some((root, _, _, children)) = roots.iter().find(|(_, l, p, _)| draws(*l, *p, car.object)) else { continue };
@@ -1789,7 +1791,7 @@ pub(super) fn pose_wheels(mut commands: Commands, mut driving: ResMut<Driving>, 
         let (wheels, halves) = (spawn_nodes(&mut commands, car, root, false), spawn_nodes(&mut commands, car, root, true));
         let (mut cut, mut axles) = (0, 0);
         for child in children.iter() {
-            let Ok((mesh, at, material)) = parts.get(child) else { continue };
+            let Ok((mesh, at, material, own)) = parts.get(child) else { continue };
             let Some(m) = meshes.get(&mesh.0).cloned() else { continue };
             let Some(VertexAttributeValues::Float32x3(positions)) = m.attribute(Mesh::ATTRIBUTE_POSITION) else { continue };
             let place = at.compute_matrix();
@@ -1812,6 +1814,9 @@ pub(super) fn pose_wheels(mut commands: Commands, mut driving: ResMut<Driving>, 
                 let e = commands.spawn((Mesh3d(meshes.add(part)), Transform::from_matrix(local), NotShadowCaster, ChildOf(under))).id();
                 if let Some(mat) = material {
                     commands.entity(e).insert(mat.clone());
+                }
+                if let Some(own) = own {
+                    commands.entity(e).insert(own.clone());
                 }
             };
             for i in 0..4 {

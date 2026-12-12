@@ -82,7 +82,10 @@ red drip at the hand).
   **The chain's clips follow one another**: the kneel fades in from his stance over 0.2 s, the loop and the
   stand-up begin where the clip before ended (no fade at the join), and the stand-up fades out to the stance at
   its end — a per-phase blend, where a plain `apply_overlay`'s fade both ways stood the body up for 0.2 s at
-  every clip.
+  every clip. Since #145 a fade of 0 gives the clip its whole weight from its first frame (`overlay_weight`):
+  before, a clip drawn at exactly 0 s had none and showed the stance for that frame, as Tex's disarm did at its
+  loop's and its end clip's start ([special-actions.md](special-actions.md)). Whether a feed ever drew one at 0
+  (its loop starts on the kneel's remainder; a `stand` sets the stand-up's clock to 0) wasn't checked.
 * **His own soles on the floor.** A whole-body clip's lowest point isn't a sole: a kneel's is its knee, and the
   stance's sole lift leaves a body in the air by that much (the crouch clips' own had to be kept for the same reason,
   `clip_lift`'s note: "Hawk and Flint knelt in the air"). The three eat clips' lifts are `clip_lift`'s, kept in

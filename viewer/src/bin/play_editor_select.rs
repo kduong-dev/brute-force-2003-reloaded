@@ -116,6 +116,12 @@
 //!    type's own the NPC hasn't: play_gun_choice.rs `can_give`) is said on the status bar and leaves no
 //!    listing and no step; one that waits for the NPC's weapon switch to end is made when it has. A squad
 //!    member isn't on the map in edit mode (play_editor.rs `bench`), so the squad tool gives a slot its gun.
+//!  - **Its light** (#705, play_editor_indoor.rs): a placed piece of scenery, breakable or other object
+//!    is lit as its level lights it, indoors (the map's indoor pair) or outdoors (its outdoor pair): the
+//!    panel's "Light" button or M steps it on (as its level, indoor, outdoor), BF_EDITOR_EDIT's `light`
+//!    sets it. A step (`Step::Light`), kept in its listing (`Thing`'s `light`: a copy, an undone deletion
+//!    and the map file keep it). Not a level's own object (its light is its level's: a copy of it can
+//!    be switched), an NPC, a light or an effect, which have none.
 //!  - **What can't be edited yet** (`Things::locked`): a level object that has broken; it's selected
 //!    and looked at, and an edit says why it does nothing. A dead NPC is deleted and copied (as a live
 //!    one) but not moved. A placed light (#189, play_editor_lights.rs) is picked by its bulb and edited
@@ -132,7 +138,8 @@
 //! `turn,<deg>` (counter-clockwise from above), `turnto,<deg>`, `copy`, `paste[,<x>,<z>]`, `duplicate`,
 //! `delete`, `undo[,<n>]`, `redo[,<n>]`, `snap,<grid m|off|next>[,<angle deg|off|next>]`, `look`,
 //! `weapon,<weapon|own>` (the selected NPC given that gun, a label or hash as BF_TEST_WEAPON names one,
-//! or its type's own again; #629) and `weapons[,off]` (the gun list opens, or closes).
+//! or its type's own again; #629), `weapons[,off]` (the gun list opens, or closes) and
+//! `light[,<level|indoor|outdoor>]` (#705: the selected piece's light, or the next one).
 //! BF_EDITOR_DRAG=<s>,<x0>,<y0>,<x1>,<y1>[,<secs>[,shift]]: the left button pressed at (x0, y0) (0..1
 //! across and down the window, BF_TEST_POINTER's), the pointer taken to (x1, y1) over `secs` s (0.5 by
 //! default, eased) and let go, Shift held if `shift`. BF_TOOLS_LOG prints each edit, what it did and
@@ -153,6 +160,7 @@ use bf_viewer::level_scene::{LevelObject, Placed};
 
 use super::*;
 use super::editor::{EditorMode, InArena, Now, PlacedId, Placement, Placements, Thing};
+use super::editor_indoor::LightUse;
 use super::editor_screen::{ListRow, ToolButton, ToolLists};
 use super::placed_turrets::StandUnder;
 use super::vehicles::HUMMER;
@@ -167,6 +175,9 @@ mod follow;
 /// The selection's key (the tool registry's, play_editor.rs `TOOLS`): V, the selection tool's in the
 /// common paint and layout programs (the demo's choice). Edit mode's only: in play it is the skill's.
 pub(super) const KEY: KeyCode = KeyCode::KeyV;
+/// The key that steps the selected piece's light on (#705, `Op::Light`), with the tool open: M (the
+/// demo's; in play it's the debug's next surface, play.rs `next_surface`, which edit mode doesn't read).
+const LIGHT_KEY: KeyCode = KeyCode::KeyM;
 /// The letters of the selection's Ctrl shortcuts (copy, paste, duplicate, undo, redo) and the map
 /// file's save (#188, play_editor_maps.rs: Ctrl+S): while one goes with Ctrl the edit camera doesn't fly
 /// down on Ctrl (play_testtools.rs `fly`); and with Ctrl held the tool registry's keys (V, Y among them)
@@ -349,6 +360,8 @@ enum Step {
     /// the map editor's ground sculpted, made, made anew or taken away (#194, play_editor_ground.rs
     /// `Change`)
     Ground(super::editor_ground::Change),
+    /// a placed piece's light switched (#705): the light it had and the one it was given
+    Light { key: Key, from: LightUse, to: LightUse },
 }
 
 impl Step {
@@ -362,6 +375,7 @@ impl Step {
             Step::Remove { .. } => "deletion",
             Step::Weapon { .. } => "weapon",
             Step::Ground(c) => c.word(),
+            Step::Light { .. } => "light"
         }
     }
 }
@@ -966,6 +980,8 @@ enum Op {
     Weapon(Wish),
     /// the gun list opened (true) or closed (false) for the selected NPC
     Guns(bool),
+    /// the selected piece's light (#705): that one, or the next (`LightUse::next`)
+    Light(Option<LightUse>),
 }
 
 /// The gun `Op::Weapon` gives: the type's own, a weapon by its key (a row of the gun list), or by a name
@@ -1036,10 +1052,15 @@ impl Op {
                 Op::Weapon(if ["own", "none", "default"].iter().any(|w| a.eq_ignore_ascii_case(w)) { Wish::Own } else { Wish::Name(a.to_string()) })
             }).into_iter().collect(),
             "weapons" => vec![Op::Guns(!args.first().is_some_and(|a| a.trim().eq_ignore_ascii_case("off")))],
+            "light" => match args.first().map(|a| a.trim()).filter(|a| !a.is_empty()) {
+                None => vec![Op::Light(None)],
+                Some(a) => LightUse::of_word(a).map(|l| Op::Light(Some(l))).into_iter().collect(),
+            },
             _ => vec![],
         };
         if ops.is_empty() {
-            println!("test tools: BF_EDITOR_EDIT: {word} {args:?}? (select, move, moveto, nudge, drop, turn, turnto, copy, paste, duplicate, delete, undo, redo, snap, look, weapon, weapons)");
+            println!("test tools: BF_EDITOR_EDIT: {word} {args:?}? (select, move, moveto, nudge, drop, turn, turnto, copy, paste, duplicate, delete, undo, redo, snap, look, weapon, weapons, \
+                      light)");
         }
         ops
     }
@@ -1132,6 +1153,28 @@ impl Things<'_, '_> {
     fn npc(&self, id: u32) -> Option<usize> {
         let Some(Thing::Npc { id: n, .. }) = self.listing(id).map(|p| &p.thing) else { return None };
         self.squad.0.iter().position(|m| m.npc.is_some_and(|x| x.id == *n))
+    }
+
+    /// The light of placed thing `key` (#705, play_editor_indoor.rs `LightUse`): a piece of scenery's or
+    /// an object's but an effect's (which has no model of its own to light); None for the rest and for
+    /// a level's own object.
+    fn light_of(&self, key: Key) -> Option<LightUse> {
+        let Key::Placed(id) = key else { return None };
+        match self.listing(id).map(|p| &p.thing) {
+            Some(Thing::Object { kind, .. }) if kind.is_effect() => None,
+            Some(t) => t.light(),
+            None => None,
+        }
+    }
+
+    /// Placed thing `key`'s light switched to `to` (#705): its listing's, which play_editor_indoor.rs
+    /// `relight` draws it by from the next frame. Why not, if it's gone or has none.
+    fn set_light(&mut self, key: Key, to: LightUse) -> Result<(), String> {
+        match key {
+            Key::Placed(id) if self.light_of(key).is_some() && self.placements.set_light(id, to) => Ok(()),
+            Key::Placed(id) if self.listing(id).is_none() => Err("it's gone".into()),
+            _ => Err("it has no light of its own".into()),
+        }
     }
 
     /// The gun placed thing `key` was given (#629): Some(Some(key)) a gun of a `Game::weapons` key,
@@ -1658,7 +1701,8 @@ impl Things<'_, '_> {
     /// the object tool's "Human turret on its stand" for one on a stand, `level_stand`, with the
     /// turret's team); a level object that is static scenery (#622: `testscenery::is_piece`, not a door)
     /// as the scenery tool's piece of its level and type, from its origin, turned as it is about the
-    /// vertical. Else why not: what no tool makes.
+    /// vertical. A level object's copy keeps its placement's light-usage (#705: `LightUse::of_usage`).
+    /// Else why not: what no tool makes.
     fn copy_of(&self, key: Key, catalogue: &Catalogue, game: &Game, pieces: &super::testscenery::Lists) -> Result<(Clip, Vec3), String> {
         let pose = self.pose(key).ok_or("it's gone")?;
         match key {
@@ -1679,10 +1723,13 @@ impl Things<'_, '_> {
                 };
                 // (a turret's team, the level's: its placement's item-alignment, #475)
                 let team = self.root(key).and_then(|e| self.turrets.get(e).ok()).and_then(|t| u8::try_from(t.team).ok());
+                // (#705: its light, its placement's light-usage)
+                let placement = self.map.0.as_ref().and_then(|l| l.objects.get(i as usize));
+                let light = LightUse::of_usage(placement.map_or(0, |o| o.light_usage));
                 let t = pose.translation;
                 if let Some(label) = super::testtools::object_label(catalogue, kind) {
                     let at = Vec3::new(t.x, self.base(key, &pose), t.z);
-                    return Ok((Clip { thing: Thing::Object { label, kind, team }, yaw: yaw_of(&pose), air: false, height: 0.0 }, at));
+                    return Ok((Clip { thing: Thing::Object { label, kind, team, light }, yaw: yaw_of(&pose), air: false, height: 0.0 }, at));
                 }
                 // (a turret on a stand of a type the object tool pairs with none: m03_b's two, h_fb6e2a46;
                 // the tool's "Human turret on its stand" is e05's type, #614)
@@ -1692,9 +1739,9 @@ impl Things<'_, '_> {
                 // (static scenery: the scenery tool's piece, which it makes from its level's archive)
                 let zone = self.current.as_ref().map_or(String::new(), |m| m.0.clone());
                 let door = self.doors.as_ref().is_some_and(|d| d.list.iter().any(|s| s.door.object == i));
-                let archetype = self.map.0.as_ref().and_then(|l| l.objects.get(i as usize)).and_then(|o| o.archetype);
+                let archetype = placement.and_then(|o| o.archetype);
                 match archetype.filter(|_| !door && super::testscenery::is_piece(pieces, game, &zone, p.tag, p.kind)) {
-                    Some(archetype) => Ok((Clip { thing: Thing::Scenery { zone, kind: p.kind, archetype }, yaw: yaw_of(&pose), air: false, height: 0.0 }, t)),
+                    Some(archetype) => Ok((Clip { thing: Thing::Scenery { zone, kind: p.kind, archetype, light }, yaw: yaw_of(&pose), air: false, height: 0.0 }, t)),
                     None => Err(format!("no tool makes a {} (the object tool's are pickups, guns and breakables, the scenery tool's static scenery)",
                                         level_label(game, catalogue, &p))),
                 }
@@ -1988,7 +2035,7 @@ fn panel_ops(sel: &mut Selection, seam: &mut ToolLists) {
 /// The keys' edits (none while the editor's screen's search box types: it holds them back then):
 /// with the tool open or none, Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z (with the ground tool's open too: its
 /// steps are this history's, #194) and Ctrl+V; with it open, Ctrl+C,
-/// Ctrl+D, the arrows, Page Up / Down, End, R, Delete, G, F and the wheel over the world (the screen
+/// Ctrl+D, the arrows, Page Up / Down, End, R, Delete, G, F, M (#705) and the wheel over the world (the screen
 /// takes it over a panel); none of those with the gun list open (`gun_list`, #629: the list's keys are
 /// the browser's, and Enter there is `gun_choice::choose`'s).
 fn keys_ops(sel: &mut Selection, input: &Inputs, tools: &Tools, gun_list: bool) {
@@ -2024,6 +2071,7 @@ fn keys_ops(sel: &mut Selection, input: &Inputs, tools: &Tools, gun_list: bool) 
     add(KeyCode::Delete, Op::Delete);
     add(KeyCode::KeyG, if shift { Op::Snap(None, Some(None)) } else { Op::Snap(Some(None), None) });
     add(KeyCode::KeyF, Op::Look);
+    add(LIGHT_KEY, Op::Light(None));
     let wheel = input.scroll.delta.y;
     if wheel != 0.0 && sel.picked.is_some() && sel.drag.is_none() {
         sel.queue.push_back(if shift { Op::Nudge(Vec3::Y * wheel.signum(), false) } else { Op::TurnStep(wheel.signum()) });
@@ -2082,14 +2130,16 @@ fn let_go(sel: &mut Selection, things: &mut Things) {
 /// The edit of option button `b` (`buttons`' order).
 fn button_op(b: usize) -> Option<Op> {
     [Op::Undo(1), Op::Redo(1), Op::Copy, Op::Paste(None), Op::Duplicate, Op::Delete, Op::TurnStep(-1.0), Op::TurnStep(1.0), Op::Drop, Op::Look,
-     Op::Snap(Some(None), None), Op::Snap(None, Some(None)), Op::Guns(true)].get(b).cloned()
+     Op::Snap(Some(None), None), Op::Snap(None, Some(None)), Op::Guns(true), Op::Light(None)].get(b).cloned()
 }
 
 /// The option buttons (play_editor_screen.rs `ToolButton`), each naming its key: undo and redo (lit
 /// while there's a step to take), copy, paste (lit with something copied), duplicate, delete, a turn
-/// a step either way, onto the ground, look at it, the grid and the angle (lit while on), and the gun
-/// list of an NPC selected (#629: its button is always there, so the list below it stays the same size).
-fn buttons(sel: &Selection) -> Vec<ToolButton> {
+/// a step either way, onto the ground, look at it, the grid and the angle (lit while on), the gun
+/// list of an NPC selected (#629: its button is always there, so the list below it stays the same size),
+/// and the selected piece's light (#705: `light`, None with no piece selected; lit while it's indoor or
+/// outdoor).
+fn buttons(sel: &Selection, light: Option<LightUse>) -> Vec<ToolButton> {
     let b = |text: String, on: bool| ToolButton { text, on };
     let step = sel.snap.turn().to_degrees();
     let grid = if sel.snap.grid > 0 { format!("Grid: {} m (G)", sel.snap.grid()) } else { "Grid: off (G)".into() };
@@ -2099,7 +2149,8 @@ fn buttons(sel: &Selection) -> Vec<ToolButton> {
          b("Duplicate (Ctrl+D)".into(), false), b("Delete (Del)".into(), false),
          b(format!("Turn -{step:.0} (Shift+R)"), false), b(format!("Turn +{step:.0} (R)"), false),
          b("To the ground (End)".into(), false), b("Look at it (F)".into(), false),
-         b(grid, sel.snap.grid > 0), b(angle, sel.snap.angle > 0), b("Give a weapon...".into(), false)]
+         b(grid, sel.snap.grid > 0), b(angle, sel.snap.angle > 0), b("Give a weapon...".into(), false),
+         b(light.map_or_else(|| "Light (M)".to_string(), |l| format!("Light: {} (M)", l.word())), light.is_some_and(|l| l != LightUse::Level))]
 }
 
 /// The thing under the pointer's ray (from `origin` along unit `dir`), nearest first: a selectable
@@ -2405,6 +2456,25 @@ fn edit(op: Op, k: Key, sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
                 Err(why) => cx.say(format!("Can't give {name} a weapon: {why}")),
             }
         }
+        // its light (#705): a step, as a gun given is
+        Op::Light(want) => {
+            let was = match (k, things.light_of(k)) {
+                (Key::Placed(_), Some(l)) => l,
+                (Key::Level(_), _) => return cx.say(format!("{name} is the level's own: it's lit as its level lights it (a copy of it can be switched)")),
+                _ => return cx.say(format!("{name} has no light of its own to switch (a piece of scenery or an object has)")),
+            };
+            let to = want.unwrap_or_else(|| was.next());
+            if to == was {
+                return cx.say(format!("{name} is lit {} already", to.words()));
+            }
+            match things.set_light(k, to) {
+                Ok(()) => {
+                    sel.history.push(Step::Light { key: k, from: was, to });
+                    cx.say(format!("{name} now lit {} ({})", to.words(), sel.history.depth()));
+                }
+                Err(why) => cx.say(format!("Can't switch {name}'s light: {why}")),
+            }
+        }
         _ => {}
     }
 }
@@ -2456,6 +2526,7 @@ fn undo(sel: &mut Selection, things: &mut Things, game: &Game) -> Option<Undone>
         Step::Add { key, record } => (things.delete(*key).map(|(r, _, _)| *record = r), None),
         Step::Weapon { key, from, .. } => (things.give(*key, *from, game), Some(*key)),
         Step::Ground(change) => (things.ground.apply(change, false), None),
+        Step::Light { key, from, .. } => (things.set_light(*key, *from), Some(*key)),
     };
     if let (Step::Add { key, .. }, Ok(())) = (step, &done) {
         if sel.picked == Some(*key) {
@@ -2486,6 +2557,7 @@ fn redo(sel: &mut Selection, things: &mut Things, game: &Game) -> Option<Undone>
         },
         Step::Weapon { key, to, .. } => (things.give(*key, *to, game), Some(*key)),
         Step::Ground(change) => (things.ground.apply(change, true), None),
+        Step::Light { key, to, .. } => (things.set_light(*key, *to), Some(*key)),
     };
     if let (Step::Remove { key, .. }, Ok(())) = (step, &done) {
         if sel.picked == Some(*key) {
@@ -2742,16 +2814,18 @@ fn publish(sel: &mut Selection, things: &Things, game: &Game, (catalogue, pieces
             };
             let place = format!("{:.2}, {:.2}, {:.2}  {:.0} deg  {air}", t.x, t.y, t.z, degrees(things.yaw(k, &pose)));
             let last = things.locked(k).map_or_else(|| edits(&sel.snap, &sel.history), |why| format!("can't move: {why}"));
-            // (an NPC's name line says the gun it holds, #629)
-            let name = match things.held_gun(k) {
-                Some(g) => format!("{}, {g}", name_of(k, things, game, catalogue)),
-                None => name_of(k, things, game, catalogue),
+            // (an NPC's name line says the gun it holds, #629; a piece's its light where it isn't its level's, #705)
+            let name = match (things.held_gun(k), things.light_of(k)) {
+                (Some(g), _) => format!("{}, {g}", name_of(k, things, game, catalogue)),
+                (None, Some(l)) if l != LightUse::Level => format!("{}, {} light", name_of(k, things, game, catalogue), l.word()),
+                _ => name_of(k, things, game, catalogue),
             };
             [name, place, last]
         }
         None => [NOTHING[0].to_string(), NOTHING[1].to_string(), edits(&sel.snap, &sel.history)],
     };
-    tool.show(buttons(sel), lines.map(|l| super::editor_screen::note_line(&l)).join("\n"));
+    let light = sel.picked.and_then(|k| things.light_of(k));
+    tool.show(buttons(sel, light), lines.map(|l| super::editor_screen::note_line(&l)).join("\n"));
 }
 
 /// The panel's notes with nothing selected, its first two lines (the third is `edits`): each fits
@@ -2942,7 +3016,7 @@ mod tests {
     #[test]
     fn each_tool_takes_its_own_asks() {
         let npc = Thing::Npc { id: 1, kind: 2, team: 0, fight: false, follow: false, frozen: false, placement: None, weapon: None };
-        let piece = Thing::Scenery { zone: "e34".into(), kind: 3, archetype: 4 };
+        let piece = Thing::Scenery { zone: "e34".into(), kind: 3, archetype: 4, light: LightUse::Indoor };
         let mut asks = Asks::default();
         assert!(asks.empty());
         for (id, thing) in [(1, npc), (2, piece)] {
@@ -2957,8 +3031,8 @@ mod tests {
     /// The buttons and their edits line up, one each.
     #[test]
     fn every_button_has_its_edit() {
-        let b = buttons(&Selection::default());
-        assert_eq!(b.len(), 13);
+        let b = buttons(&Selection::default(), None);
+        assert_eq!(b.len(), 14);
         for (k, button) in b.iter().enumerate() {
             assert!(button_op(k).is_some(), "{}", button.text);
         }
@@ -2966,6 +3040,15 @@ mod tests {
         assert_eq!(button_op(6), Some(Op::TurnStep(-1.0)));
         assert_eq!(button_op(12), Some(Op::Guns(true)));
         assert!(b[12].text.starts_with("Give a weapon"));
+        // (#705: the light's, lit while a piece's isn't its level's)
+        assert_eq!(button_op(13), Some(Op::Light(None)));
+        assert_eq!((b[13].text.as_str(), b[13].on), ("Light (M)", false));
+        let lit = buttons(&Selection::default(), Some(LightUse::Indoor));
+        assert_eq!((lit[13].text.as_str(), lit[13].on), ("Light: indoor (M)", true));
+        assert!(!buttons(&Selection::default(), Some(LightUse::Level))[13].on);
+        assert_eq!(Op::read("light", &[]), [Op::Light(None)]);
+        assert_eq!(Op::read("light", &["Outdoor".to_string()]), [Op::Light(Some(LightUse::Outdoor))]);
+        assert!(Op::read("light", &["sideways".to_string()]).is_empty());
         assert!(b[6].text.starts_with("Turn -") && b[7].text.starts_with("Turn +"));
     }
 

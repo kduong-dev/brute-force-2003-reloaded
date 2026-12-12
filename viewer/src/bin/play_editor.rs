@@ -74,6 +74,7 @@
 //! placements) and each placement's change.
 
 use super::*;
+use super::editor_indoor::LightUse;
 use super::testmap::TestMap;
 use super::testtools::{aim_word, crosshair, ground_point, FreeCam, Hook, Panel, Script, Tools};
 
@@ -279,12 +280,13 @@ pub(super) struct EditText(pub(super) String);
 #[derive(Clone, Debug)]
 pub(super) enum Thing {
     /// an object menu entry (play_testtools.rs): its label (the menu's, with its hash where two
-    /// read the same), what it places and, for a turret (#538), the team it was put on (`Turret::team`:
-    /// 1 hostile to the squad, 0 its own side)
-    Object { label: String, kind: super::testtools::Kind, team: Option<u8> },
+    /// read the same), what it places, for a turret (#538) the team it was put on (`Turret::team`:
+    /// 1 hostile to the squad, 0 its own side), and its light (#705, play_editor_indoor.rs `LightUse`:
+    /// as its level, indoor or outdoor)
+    Object { label: String, kind: super::testtools::Kind, team: Option<u8>, light: LightUse },
     /// a level's static scenery (play_testscenery.rs): the level it's listed under, its object
-    /// type and the archetype it's built from
-    Scenery { zone: String, kind: u32, archetype: u32 },
+    /// type, the archetype it's built from and its light (#705)
+    Scenery { zone: String, kind: u32, archetype: u32, light: LightUse },
     /// an NPC (play_testtools.rs): its number (`Npc::id`), character type, team and behaviour
     /// (fight, else a dummy; `frozen`: a dummy with its brain off; `follow`: it follows the
     /// controlled character, #364), the level placement it was spawned from (its weapons and
@@ -294,6 +296,16 @@ pub(super) enum Thing {
     Npc { id: u32, kind: u32, team: u8, fight: bool, follow: bool, frozen: bool, placement: Option<u32>, weapon: Option<u32> },
     /// a point light (play_editor_lights.rs, #189): its colour, intensity and range
     Light(super::editor_lights::Lamp),
+}
+
+impl Thing {
+    /// Its light (#705): an object's or a piece's switch; None for an NPC or a light, which have none.
+    pub(super) fn light(&self) -> Option<LightUse> {
+        match self {
+            Thing::Object { light, .. } | Thing::Scenery { light, .. } => Some(*light),
+            _ => None,
+        }
+    }
 }
 
 /// Where a placed thing is now (`track`): on the map; dead (an NPC's body); or gone (taken,
@@ -444,6 +456,19 @@ impl Placements {
         }
     }
 
+    /// A placed piece's light switched (#705, the selection's: play_editor_indoor.rs `LightUse`): its
+    /// listing keeps it, and `relight` draws it so from the next frame. Whether it's a thing with a light
+    /// of its own (an object or a piece of scenery; not an NPC or a light).
+    pub(super) fn set_light(&mut self, id: u32, to: LightUse) -> bool {
+        match self.list.iter_mut().find(|p| p.id == id).map(|p| &mut p.thing) {
+            Some(Thing::Object { light, .. } | Thing::Scenery { light, .. }) => {
+                *light = to;
+                true
+            }
+            _ => false,
+        }
+    }
+
     /// An NPC taken off the map (Delete, the hooks): struck off the list.
     pub(super) fn remove_npc(&mut self, npc: u32) {
         self.list.retain(|p| !matches!(p.thing, Thing::Npc { id, .. } if id == npc));
@@ -482,11 +507,17 @@ impl Placements {
     }
 }
 
+/// A piece's light in a placed thing's words (#705): nothing as its level, else ", indoor" or ", outdoor".
+fn light_words(light: LightUse) -> String {
+    if light == LightUse::Level { String::new() } else { format!(", {}", light.words()) }
+}
+
 /// A placed thing in words, for the logs (and the selection's, #187).
 pub(super) fn describe(thing: &Thing) -> String {
     match thing {
-        Thing::Object { label, kind, team } => format!("object {label} ({kind:?}{})", team.map_or(String::new(), |t| format!(", team {t}"))),
-        Thing::Scenery { zone, kind, archetype } => format!("scenery {zone} h_{kind:08x} (archetype h_{archetype:08x})"),
+        Thing::Object { label, kind, team, light } => format!("object {label} ({kind:?}{}{})", team.map_or(String::new(), |t| format!(", team {t}")),
+                                                             light_words(*light)),
+        Thing::Scenery { zone, kind, archetype, light } => format!("scenery {zone} h_{kind:08x} (archetype h_{archetype:08x}{})", light_words(*light)),
         Thing::Npc { id, kind, team, fight, follow, frozen, placement, weapon } => {
             let how = if *fight { "fight" } else if *frozen { "frozen" } else { "dummy" };
             let follows = if *follow { ", follow" } else { "" };
@@ -1129,8 +1160,8 @@ pub(super) fn placed_of(scenery: u32, objects: u32, npcs: u32, lights: u32) -> P
             p.add_as(id, thing(k), Vec3::ZERO, 0.0, false, None);
         }
     };
-    add(scenery, &|_| Thing::Scenery { zone: "sdm_e34".into(), kind: 1, archetype: 2 });
-    add(objects, &|_| Thing::Object { label: "Supply crate".into(), kind: super::testtools::Kind::Breakable(0x09a6_856d), team: None });
+    add(scenery, &|_| Thing::Scenery { zone: "sdm_e34".into(), kind: 1, archetype: 2, light: LightUse::Level });
+    add(objects, &|_| Thing::Object { label: "Supply crate".into(), kind: super::testtools::Kind::Breakable(0x09a6_856d), team: None, light: LightUse::Level });
     add(npcs, &|k| Thing::Npc { id: k + 1, kind: 3, team: 1, fight: false, follow: false, frozen: false, placement: None, weapon: None });
     add(lights, &|_| Thing::Light(lamp));
     p

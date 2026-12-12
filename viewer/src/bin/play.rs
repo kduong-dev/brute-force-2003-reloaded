@@ -1557,6 +1557,10 @@ mod editor_effects;
 mod editor_fog;
 #[path = "play_editor_lighting.rs"]
 mod editor_lighting;
+#[path = "play_editor_indoor.rs"]
+mod editor_indoor;
+#[path = "play_editor_shade.rs"]
+mod editor_shade;
 #[path = "play_gun_choice.rs"]
 mod gun_choice;
 #[path = "play_thumbs.rs"]
@@ -3186,11 +3190,12 @@ struct Loaded {
     /// at) and MT 40 `eat_stop` (the stand-up). The whole body's, played by play_corpse_eater.rs's
     /// `CorpseEater` through `SkillKind::feeding`
     eat_clips: [Option<OverlayClip>; 3],
-    /// a special use's clips (#145, play_special_use.rs `clips`): by the start's variant (MT 37 the
-    /// high, MT 39 the low) and the stance (w1, w2), the start, the loop (its next-motion, MT 41) and
-    /// the end (the loop's transition for MT 40): Hawk's `bypass_start`, `bypass_idle_hi` /
-    /// `bypass_idle_lo` and `bypass_stop`. Empty for a type without special actions
-    special_clips: [[[Option<OverlayClip>; 3]; 2]; 2],
+    /// a special use's clips (#145, play_special_use.rs `clips`): by the start's variant (MT 37 and
+    /// 38 the high, MT 39 the low) and the stance (w1, w2), the start, the loop (its next-motion, MT
+    /// 41) and the end (the loop's transition for MT 40): Hawk's `bypass_start`, `bypass_idle_hi` /
+    /// `bypass_idle_lo` and `bypass_stop`; Tex's `disarm_hi_*` (38) and `disarm_lo_*` (39). Empty for a
+    /// type without special actions
+    special_clips: [[[Option<OverlayClip>; 3]; 2]; 3],
     /// its type's OMT_MELEE_ATTACK_A overlay (#145, play_power_blade.rs `Clips`): Hawk's
     /// `Sc_w1/w2_silent_kill`, the Power Blade's swing, with the weapon it strikes with and its blend.
     /// Empty for a type without one
@@ -3820,6 +3825,10 @@ struct Player {
     /// play_special_use.rs `post`; `send` hands them to the triggers after the step): on the character, so
     /// a use that ends in the frame it sends one still sends it
     special_events: Vec<(u32, i64)>,
+    /// the armed Sentries whose disarm its special use ended this frame (#145: the item's +0x138,
+    /// 0x14a3e0, play_special_use.rs `step`), by their grenade entity; play_sentry.rs `disarm` takes
+    /// them after the step
+    disarmed: Vec<Entity>,
     /// a Power Blade swing under way (#145, play_power_blade.rs `Swing`: the OMT_MELEE_ATTACK_A
     /// overlay `silent_kill` and its events: the blade in the hand holder, its place state, the melee
     /// bit char+0x77c and the sweep timer char+0x774), from the use to the clip's end
@@ -3936,6 +3945,7 @@ impl Player {
             special: None,
             special_goal: None,
             special_events: vec![],
+            disarmed: vec![],
             blade: None,
         }
     }
@@ -5480,13 +5490,18 @@ fn apply_overlay(pose: &mut [(Quat, Vec3)], model: &Character, game: &Game, c: &
 }
 
 /// The weight `apply_overlay_blend` lays an overlay's clip over the body at `t`: faded in over the
-/// first `blend.0` seconds, out over the last `blend.1` (0: not at all, the clip plays to its end),
-/// its last millisecond left to the pose under it. The corpse eater's lift takes the same weight
-/// (#210: a body lifted by the clip's own soles under a half-blended pose had its feet through the
-/// floor at each of the chain's fades).
+/// first `blend.0` seconds, out over the last `blend.1` (0: not at all, the clip whole from its first
+/// frame, or played to its end), its last millisecond left to the pose under it. The corpse eater's
+/// lift takes the same weight (#210: a body lifted by the clip's own soles under a half-blended pose
+/// had its feet through the floor at each of the chain's fades). (#145: a fade-in of 0 used to give
+/// the clip's first frame no weight, so a chain's clip that starts at 0, the special use's loop and end
+/// clip, stood the body up in its stance for that frame: Tex up off his kneel for a frame at both, run
+/// D's 6.73 and 11.80 s.)
 fn overlay_weight(c: &OverlayClip, t: f32, blend: (f32, f32)) -> f32 {
     let t = t.min(c.duration - 1e-3);
-    (t / blend.0.max(1e-3)).min(if blend.1 > 0.0 { (c.duration - t) / blend.1 } else { 1.0 }).clamp(0.0, 1.0)
+    let into = if blend.0 > 0.0 { t / blend.0 } else { 1.0 };
+    let out = if blend.1 > 0.0 { (c.duration - t) / blend.1 } else { 1.0 };
+    into.min(out).clamp(0.0, 1.0)
 }
 
 /// `apply_overlay` with the clip blending in over `blend.0` seconds and out over `blend.1` (0: not before
@@ -5876,8 +5891,8 @@ fn spawn_unit(commands: &mut Commands, p: &mut Player, game: &mut Game, assets: 
         let lifts: Vec<Option<(f32, f32)>> = eat_clips.iter().map(|c| c.as_ref().and_then(|c| span(c))).collect();
         info!("{label}: the corpse eater's clips' lifts {lifts:?} (his stance's {lift:.3} m)");
     }
-    // a special use's clips (#145: Hawk's bypass, the low variant's kneel) and their lifts, as the
-    // corpse eater's: each its clip's lowest point over its length, the loop's as a loop's
+    // a special use's clips (#145: Hawk's bypass, Tex's disarm, the low variants' kneel) and their
+    // lifts, as the corpse eater's: each its clip's lowest point over its length, the loop's as a loop's
     let special_clips = special_use::clips(&model, game, ty.as_ref(), feet);
     for c in special_clips.iter().flatten() {
         for (i, c) in c.iter().enumerate() {
@@ -5888,7 +5903,7 @@ fn spawn_unit(commands: &mut Commands, p: &mut Player, game: &mut Game, assets: 
     }
     if special_clips.iter().flatten().flatten().any(|c| c.is_some()) {
         let durations: Vec<Option<f32>> = special_clips.iter().flatten().flatten().map(|c| c.as_ref().map(|c| c.duration)).collect();
-        info!("{label}: special use clips (high w1, w2, low w1, w2: start, loop, end) {durations:?}");
+        info!("{label}: special use clips (MT 37 w1, w2, MT 38 w1, w2, MT 39 w1, w2: start, loop, end) {durations:?}");
     }
     // the Power Blade's swing (#145): its type's OMT_MELEE_ATTACK_A overlay
     let blade_clips = power_blade::clips(&model, game, ty.as_ref(), feet);
@@ -10864,6 +10879,20 @@ mod tests {
             let demo = JUMP_TAKE_OFF * t - 0.5 * GRAVITY * t * t;
             assert!((demo - GRAVITY * dt * dt - y).abs() < 1e-4, "step {n}: the game's {y}, the demo's {demo}");
         }
+    }
+
+    /// #145: an overlay with no fade-in is whole from its first frame (the special use's loop and end
+    /// clip, the corpse eater's: each starts where the clip before ended), one with a fade-in starts
+    /// from nothing, and the fade-out leaves the last millisecond to the pose under it.
+    #[test]
+    fn an_overlay_without_a_fade_in_is_whole_from_its_first_frame() {
+        let c = OverlayClip { clip: 0, duration: 1.2, events: vec![], mask: vec![], upper: vec![], whole: vec![] };
+        assert_eq!(overlay_weight(&c, 0.0, (0.0, 0.0)), 1.0);
+        assert_eq!(overlay_weight(&c, 0.0, (0.0, FADE)), 1.0);
+        assert_eq!(overlay_weight(&c, 0.0, (FADE, 0.0)), 0.0);
+        assert!((overlay_weight(&c, FADE / 2.0, (FADE, 0.0)) - 0.5).abs() < 1e-5);
+        assert_eq!(overlay_weight(&c, 1.2, (0.0, 0.0)), 1.0);
+        assert!(overlay_weight(&c, 1.2, (0.0, FADE)) < 0.01);
     }
 
     /// #5 (FUN_00179250): a liquid sound's entry (min 5 m, max 15 m, volume 0.5) heard at its own
