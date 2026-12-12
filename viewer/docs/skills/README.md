@@ -53,7 +53,7 @@ and stamina", "HUD", "AI" and, for Brutus's view, "Effects / ALE") and the data,
 * [Tex's Berserker (#121)](texs-berserker.md)
 * [Brutus's Spirit of Vengar (#122)](brutuss-spirit-of-vengar.md)
 * [Hawk's Stealth (#123)](hawks-stealth.md)
-* [Hawk's special actions: the System Bypass and the Power Blade (#145)](special-actions.md)
+* [Hawk's special actions and Tex's disarm: the System Bypass, the Power Blade and the Sentry's disarm (#145)](special-actions.md)
 * [Flint's Advanced Targeting (#124)](flints-advanced-targeting.md)
 * [Other characters' skills: the effect skills and the Orbital Beam (#200), and the demo-own skills of the test map's classes: Kingman's Berserker, his mirrored left arm, his left-hip holster and his swap (#407, #409)](other-characters-skills.md)
 * [The Air Strike: the Militia's special skill (#203)](air-strike.md)

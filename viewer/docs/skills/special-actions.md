@@ -1,12 +1,14 @@
 *Part of [skills/](README.md).*
 
-## Hawk's special actions: the System Bypass and the Power Blade (#145)
+## Hawk's special actions and Tex's disarm (#145)
 
 Besides her Stealth, Hawk has two actions of her own: the **System Bypass**, a special use of a
 console or panel (a placement with reticule-action 6, RACT_SPECIAL_USE) that she works through a
 countdown, herself or on an order; and the **Power Blade**, a melee item she swings with LT from the
-item box's last entry. `src/bin/play_special_use.rs` is the special use, built once so Tex's disarm
-(SA_DISARM) can take the same path; `src/bin/play_power_blade.rs` the blade. Around them: the
+item box's last entry. Tex has one: the **disarm** (special action 3, SA_DISARM) of an armed Sentry
+mine, the same special use with the mine as its object. `src/bin/play_special_use.rs` is the special
+use; `src/bin/play_power_blade.rs` the blade; `src/bin/play_sentry.rs` makes each armed mine a use
+object and the disarmed one a pickup. Around them: the
 objects' special fields (`bf/level.rs` `SpecialAction`), the use tracker (`play_usables.rs`), the
 prompts (`play_hints.rs` `Prompt::Special`), the order (`play_orders.rs`, `play_routes.rs`), the
 events to the triggers (`bf/triggers.rs`: BEFORE_USE_OBJECT 18, ABORT_SPECIAL_USE 48), the item box
@@ -14,12 +16,14 @@ events to the triggers (`bf/triggers.rs`: BEFORE_USE_OBJECT 18, ABORT_SPECIAL_US
 `Hit::melee`, `arena.rs` `ray_melee`) and the stealth drain (`play_skills.rs` `Stealth`).
 Everything comes from default.xbe (the addresses are in the code's comments and in
 [code-map/](../code-map/README.md): characters-and-motion, damage-and-combat, ai, hud, levels-and-triggers,
-skills-and-stamina, effects-ale) and the data, checked against the 18 takes in
-`todo/145-hawk-actions/` (`spec.md`, `leads.md`, `notes.md`).
+skills-and-stamina, effects-ale, weapons-and-projectiles, other) and the data, checked against the 18
+takes in `todo/145-hawk-actions/` (`spec.md`, `leads.md`, `notes.md`), and Tex's against the
+tutorial's take20, take21 and take09 (`todo/28-tutorial/`) with `todo/145-tex-disarm/` (`spec.md`,
+`answers.md`).
 
 | Key | |
 |---|---|
-| X held 0.3 s | at a special-use object: use it (the controlled character with its action), or order the first other living squad member who has it; during her own countdown: cancel it |
+| X held 0.3 s | at a special-use object (a console, a panel, an armed mine): use it (the controlled character with its action), or order the first other living squad member who has it (never Tex to a mine); during the own countdown: cancel it |
 | Tab (B) | steps the item box: PwrBld is its last entry, after the last stack (`B x5` from the Sonic grenade in the takes) |
 | G (LT) | with PwrBld selected: one swing a press (a held key swings once) |
 
@@ -99,7 +103,74 @@ skills-and-stamina, effects-ale) and the data, checked against the 18 takes in
   (play_special_use.rs), a schedule of their own right after `Update`: added to `Update`, any new
   system reorders the others there (bevy sorts the graph anew), which moved main's chatter hit
   reactions a tick in the tester's fight scene; in their own schedule `Update` keeps main's order,
-  frame for frame (`BF_SCHEDULE_DUMP`, [testtools/captures.md](../testtools/captures.md)).
+  frame for frame (`BF_SCHEDULE_DUMP`, [testtools/captures.md](../testtools/captures.md)). Tex's
+  disarm adds two there, chained after `send`: `play_sentry.rs` `take_disarmed` and `disarm` (below).
+* **The clips' joins.** The start clip fades in from the stance over the MOTION's 0.2 s; the loop
+  and the end clip start where the clip before ended, with no fade (`posed`), and take their whole
+  weight from their first frame (`overlay_weight`). Before Tex's half a fade of 0 gave a clip none
+  at exactly 0 s, so the body showed its stance for that one frame at the loop's and the end clip's
+  start: hardly seen on Hawk at her console, Tex up off his kneel for a frame at both.
+
+### Tex's disarm
+
+* **The objects** (`play_sentry.rs` `object`, `special_use::Object::mine`): every armed Sentry. The
+  Sentry set's per-frame 0x147620 writes an armed one's +0x79 = 6 (RACT_SPECIAL_USE), +0x110 = 3
+  (SA_DISARM), +0x114 = 5.0 and the low bit (+0x71 bit 6) at its first armed frame, whatever its
+  placement's h_0b8f1337, h_ed287bc6 and h_0c3eae3f say: the levels' 86, on 16 levels, are 5 s
+  disarms, " (Moderate)" (the list is in [grenades/sentry.md](../grenades/sentry.md); answers §1.4
+  has 36 of them). The on-placed FUN_00147570 writes the same with 2.0 s,
+  " (Easy)", on one a character sets down (`PLACED_TIME`); the levels' never run it (their placement
+  handler 0x14a0a0 calls the set's +0x10, a `ret 4`). Not one still flying, nor one set off. The
+  Sentry's model h_075885e5 has no use point or button: everything is measured to its node.
+* **Who** (FUN_00121f10 and Tex's skill, vtable 0x39d058): Tex alone has action 3 (his
+  `<combat-skill>` "3"). His +0x94 (0x13d8f0) refuses a mine whose owner is in his squad, one the squad
+  set down: a red ring and no prompt. His +0x80 (0x13d8d0) refuses any item's disarm on an order, so
+  FUN_00121f40 never finds him for a mine: another member controlled sees a red ring and no prompt,
+  never "order Tex to disarm" (todo/145-tex-disarm answers Q1.5).
+* **The prompt** (the use tracker FUN_000bf2f0 and 0xbf110: `play_usables.rs` `target`,
+  `mine_in_front`, `mine_seen`): the mines are candidates beside the panels and consoles. The node
+  within 1.7 m up or down of the character's and 2.5 m across (x 0.7 for the current target, so it's
+  kept to 3.57 m), the aim's flat heading against the flat way to it at least 0.5 (no looser dot for
+  the current one), and a clear line from the mine to the character; the best dot wins, a usable on a
+  tie. "Hold [X] to disarm  (Moderate)." with the blue ring on the mine (take20 73.2-83.4 s); nothing
+  from the use's start to the countdown; "Hold [X] to cancel disarm." through it.
+* **The use** is the bypass's (above), with the mine's node as its point and its button, the walk's
+  radius 1.0 m (FUN_00120b60: no h_ee389721 on the model), at a run, and no snap at the arrival
+  (FUN_0015a440: only an object with h_ee389721 puts its user on its point): he stops where his run
+  eases out. The start is Tex's skill's +0x8c (0x13d930): MT 39 `disarm_lo_start` (1.167 s) on the
+  low bit, which every armed mine has (MT 38's `disarm_hi_*` otherwise: no mine plays them). The gun
+  is stowed at its drop_weapon (0.40 s: the two-gun weapon box), the countdown runs from its
+  special_action_start (1.13 s) in `Sc_w_disarm_lo_idle` (1.367 s, looped), and the end clip
+  `disarm_lo_stop` (1.2 s) gives the gun back at its e094eb7b (0.70 s: 0x1185c6 in FUN_00117660 draws
+  the slot that was in hand again; the event's name isn't recovered). The cancel is the bypass's.
+* **The end** (0x122800 -> the mine's +0x138, 0x14a3e0): FUN_0014a170 disarms it (the armed bit off,
+  RACT 2: a pickup lying there), then FUN_00158140 plays its type's use sound at it (h_153f90c9,
+  through FUN_00157fe0, played at once: h_e2bdaee8 on the Sentry types h_e5f1f063 and h_ecfe0d8c,
+  none on h_f73de83d) and sends USE_OBJECT (14) to its listeners. No DESTROYED. The use's step
+  queues the mine on `Player::disarmed`; `play_sentry.rs` `disarm` makes it a lying Sentry
+  (`Disarmed`) and drops it from the level's placed mines.
+* **The pickup** (FUN_0011c170's walk-over, `take_disarmed`): he stands within its 1.34 m, so it's
+  taken the frame after: its pickup-amount (1) onto the squad's Sentry stack (stack-limit 10), the
+  pickup sound h_e4097f62, "Sentry" in the pickup feed, PICKUP_OBJECT (15) to its listeners, and it's
+  gone. The item box has it as "Sentry", NEW with no count at 1 (take20 111-123 s). A full stack takes
+  none: "Sentry (full)" in red for the player, and it stays.
+* **On the tutorial** (the three mines' listeners): the USE_OBJECT sets the two waypoints h_16ce3926
+  and h_1fc909b0's world points valid; the PICKUP_OBJECT goes through router446 to "Use Sentry Bombs
+  to mine an area." (h_ed9ec476), the input h_e0635994, trigger_timer436 (10 s, then the clear
+  message h_f2ab339d) and plate84. calculator471 (router470) counts DESTROYED only: disarms don't
+  count toward disabling plate158 and clearing "Move closer to a mine." (answers Q7).
+* **While he's at it** the mine can't go off: the user of a mine is its friend (FUN_00146e00's
+  slot 4, 0x1474f0; [grenades/sentry.md](../grenades/sentry.md)), from his use's start through the
+  frame his countdown ends (`play_sentry.rs` `disarming`: in that frame the mine waits on
+  `Player::disarmed` for `disarm`, where the game's is already unarmed). If it goes anyway (a shot,
+  `special_use::lost`): in the countdown, the end clip and no event (FUN_0011a840's tail, 0x11aa06:
+  no object for 0x122800 to call); in the start clip the same, inferred (below); before it, the use
+  is given up.
+* **His berserk**: his skill's +0x9c (0x13b980) says no while it's on, and the use update's first test
+  then drops the use (0x1202b4 -> 0x12035f; #647's rule for a weapon pickup, [the-toggle.md](the-toggle.md)):
+  a disarm held in berserk ends in its first frame. The berserk can't come on during one
+  (`skills::use_in_progress`).
+* **Nobody else** disarms: the AI has no goal that does, and nobody can order it.
 
 ### The Power Blade
 
@@ -211,6 +282,13 @@ within ~10 ms) and their hits exactly, which confirms the timer: take08 and take
   and the order's goal. `=2` also prints each frame of the walk and the turn: the aim, how far it is
   off its point, its rate, the body's yaw and the body's request.
 * `BF_TEST_USE=<s>,<hold s>[;...]` (play_usables.rs) holds X: the use, the order and the cancel.
+* `BF_DOOR_LOG=1` (play_usables.rs) prints the use tracker's target as it changes, a mine's too
+  ("use target mine <entity> h_<name> ("Sentry") at ..., dot ..."), and what each hold did.
+* `BF_SENTRY_LOG=1` (play_sentry.rs): the level's mines as they're set down, each disarm (with its
+  use sound) and each disarmed mine taken (who, how many, the stack after), beside the mines'
+  checks ([grenades/sentry.md](../grenades/sentry.md)).
+* `BF_TEST_SKILL=<s>` toggles the controlled character's skill: Tex's berserk on, his disarm is
+  dropped in its first frame.
 * `BF_TEST_ITEM=PwrBld` selects the blade in the item box (as for any item).
 * `BF_TEST_ITEM_USE=<s>[,<s>...]` presses LT for a frame at each time;
   `BF_TEST_ITEM_INPUT="<s>:lt:<hold s>"` holds it ([play/item-box-and-item-list.md](../play/item-box-and-item-list.md)).
@@ -331,6 +409,79 @@ within ~10 ms) and their hits exactly, which confirms the timer: take08 and take
 
   The round before, the fight's every chatter hit reaction came a game frame late (the schedule,
   above).
+* **Tex's disarm** (take20, take21, take09; scratchpad t145dev). The spec's run D: `BF_MAP=tutorial
+  BF_TEST_GOTO=92.61,-68.8,92.61,-71.52 BF_TEST_WALK=1 BF_TEST_GO_AT=1.0 BF_TEST_USE=5.0,8.0
+  BF_SENTRY_LOG=1 BF_SPECIAL_LOG=1 BF_TRIGGER_LOG=1 BF_DOOR_LOG=1 BF_SOUND_LOG=1`, 375 frames (a
+  capture's frame n is the log's (n + 1) / 15 s):
+  * mine h_0f4c4c41 the use target at 1.40 s (dot 1.00), "Hold [X] to disarm  (Moderate)." and the
+    blue ring on it, as take20 82.9 s;
+  * the use at 5.33; Tex stood 0.88 m off its node, inside the 1.0 m: no run, at the point at once
+    ("no use point: stays"), BEFORE_USE_OBJECT to its four listeners;
+  * the start clip (MT 39) at 5.60, the gun stowed at 6.00 with both guns in the weapon box, the
+    countdown at 6.73 with the ring, its `disarm` label and "Hold [X] to cancel disarm.";
+  * the end at 11.87: USE_OBJECT (the two waypoints' points set valid) and h_e2bdaee8 at the mine;
+    taken at 11.93: 1 Sentry (the stack 1), PICKUP_OBJECT through router446 ("Use Sentry Bombs to
+    mine an area." drawn from 12.27, timer436 started; its pulse at 21.93 runs h_f2ab339d and the
+    line is gone from 22.00), "Sentry" under him, h_e4097f62; the gun back
+    at 12.60 (0.733 s into the end clip) and free at 13.07. No DESTROYED;
+  * side by side with take20 82.9-92.0 s (aligned on the start clip): the poses through the kneel,
+    the countdown and the stand-up, the weapon box at the stow and the gun's return, the ring and
+    the lines, the target ring's zoom-out at the end. The take's stand-up starts about 0.1 s later,
+    within its video's lag;
+  * from the press: the clip 0.60 s (the takes 0.62-0.83), the ring 1.73 s (1.91-2.15), the end
+    6.87 s (7.16-7.31): the takes' Tex ran first (below, "Where a mine lies").
+* From 1.48 m (`BF_TEST_GOTO=92.61,-68.8,92.61,-70.9 BF_TEST_GOTO_LOOK_UNTIL=4.0`): the run, 0.20
+  s, to 0.90 m off; the clip at 5.60 and the end at 11.87 as from 0.88 m (the use's 0.25 s wait
+  covers the run). Keep `BF_TEST_GOTO_LOOK_UNTIL`: the run leaves him a few centimetres from the
+  goto's goal, and without it the goto turns the camera to the goal again once the use lets go, by
+  then behind him: the view turns 180° at 12.00 s (round 2, t145dev lookE.png; the timings are the
+  same either way).
+* The cancel and a retry (`BF_TEST_USE="5.0,0.6;9.0,0.6;14.0,0.6"`): the cancel at 9.40 with
+  ABORT_SPECIAL_USE to the listeners, the gun back 10.07 and free 10.53, the mine left armed; the
+  retry's countdown at 15.73 and its end at 20.87, a full 5 s, and the pickup. A carried hold
+  (`BF_TEST_USE=5.0,12.0`): no cancel, the end at 11.87.
+* The item box after the disarm (`BF_TEST_NEXT_GRENADE=14.0,16.0,18.0`): Frag 3, Gas NEW 2,
+  Sentry NEW with no count, Frag 3, as take20 111-123 s. With one carried (`BF_TEST_INV=Sentry:1`)
+  the disarm makes the stack 2 and the box shows "2"; with ten (`BF_TEST_INV=Sentry:10`) "Sentry
+  (full)" in red under him from 12.07, no PICKUP_OBJECT, and the disarmed mine stays (unfilmed).
+* His berserk (`BF_TEST_SKILL=3.0`, on at 3.67 s): the hold at 5.33 starts the use and it's dropped
+  at 5.40, "the skill's +0x9c says no".
+* e34 and e40, the Sentry h_f73de83d (`BF_CHARACTER=tex BF_TEST_NO_HOSTILES=1
+  BF_TEST_WALK=1 BF_TEST_GO_AT=1.0 BF_TEST_USE=4.0,8.0`; e34 `BF_TEST_GOTO=-21.45,73.9,-21.45,71.9`
+  with `BF_TRIGGER_FIRE=trigger_letterbox204,USER2,0.1`, e40 `BF_TEST_GOTO=19.42,28.6,19.42,26.6`):
+  the prompt, the countdown from 5.73, the end at 10.87 with no use sound, the Sentry taken at 10.93
+  (the stack 1) with h_e4097f62.
+* A follower within the 3 m at the countdown's end (the review's case, round 2): e40 as above with
+  `BF_TEST_USE=3.8,8.0 BF_TEST_WARP=6.0,brutus,21.42,26.12 BF_TEST_ORDER=brutus,move,21.42,26.12@6.2
+  BF_SENTRY_LOG=1 BF_SPECIAL_LOG=1 BF_ORDER_LOG=1`, 180 frames: Brutus stands 2 m east of the mine
+  from 6.27 s, and the countdown ends at 10.67, a frame the mine checks on. The round-1 build (145a)
+  let the mine go off there ("goes off" at 10.67, the blast drawn at 10.73 and Tex's damage tint at
+  10.93, no Sentry taken); this one says "stays", disarms it at 10.67 and takes it at 10.73 (`disarming`
+  keeps its user a friend through the end frame; unit test `sentry::tests`). Without the warp
+  Brutus starts 140 m off and never comes near: on the round-1 build the presses 3.8-4.13 (the end
+  at 10.67-10.93) set nothing off.
+* The squad's own (spec D18): on m03_a (`BF_NO_SQUAD=1 BF_TEST_GOTO=-185.7,-39.1,-185.7,-30
+  BF_TEST_STRAFE=0,-1 BF_TEST_GO_AT=1.8 BF_TEST_WALK=1 BF_TEST_GRENADE_TYPE=Sentry
+  BF_TEST_THROW=1.0,0.1 BF_TEST_USE=3.0,0.6`) the mine Tex set down is his target with a red ring
+  and no prompt, and the hold does nothing ("held: Nobody"); Brutus on e34 with the squad at the
+  one he set down (`BF_CHARACTER=brutus`, the same hooks at (-52.76, 31.02)): the same, no order.
+* **Regressions** (`tools/capture_diff.py frames` against main 829b89d, `bf_main/bf_play_829b89d.exe`;
+  the logs compared line by line):
+  * Hawk's bypass on e05 (the recipe above, 200 frames) and Tex ordering her (210): 3 frames differ in
+    each, the loop's first, a loop wrap that fell on 0 s and the end clip's first, where main drew
+    her stance for a frame (hands on her hips) and this branch her clip (the clips' joins, above).
+    The logs are the same;
+  * the blade at the air on e34 (120), the Sentry's trigger distance on the test map (120, the
+    `BF_TEST_HOSTILE=flint,4,0,0.5` run of grenades/sentry.md; its log the same but for the mine's
+    entity id, 125v6 here, 123v6 on main) and the tutorial's panels (150): 0;
+  * the spec's runs A and B on the tutorial (240 each, walking onto mine 1 and past it): 26 and 23
+    frames differ, all the disarm's prompt and blue ring from 2.5 m across (take20 143.8 s has it), the
+    set-off the same (12.73 s at 0.04 m across) and the same logs;
+  * round 2 (main 2909fad merged in, the end-frame fix), against main 2909fad
+    (`bf_main/bf_play_2909fad.exe`): the bypass and the order the same 3 frames each (the first 84 and
+    118), the blade 0, the logs the same; run D 0 of 375 against round 1's build with the same log
+    (the fix touches only the end frame's check), and 354 of 375 against main from frame 21, the
+    disarm's prompt at 1.40 s on (main has no disarm).
 
 ### Fits and guesses
 
@@ -351,6 +502,16 @@ within ~10 ms) and their hits exactly, which confirms the timer: take08 and take
   frames seven to a sweep, as the console's frames count, where f32 1/30 alone would count eight (the
   sweep timer, above). The console's pace, 1001/30000 s a frame, is inferred, not measured: the takes
   ran at xemu's pace.
+* The disarmed mine is taken the frame after its disarm: the demo's walk-overs look every frame, the
+  game's squad scan every 0.133 s (FUN_0011c540), so 0 to 0.133 s after. take20 has the pickup sound
+  0.05 s after the end clip's row and the "Sentry" line in the ring's next video frame; the demo has
+  a frame between the ring's last and the line's first, and plays the use sound a frame after the end
+  and the pickup sound a frame after that (each queued for the next frame's sounds).
+* A mine gone before the start clip (`special_use::lost`) gives the use up, as the walk's timeout
+  does: what FUN_00120290 does there with its object gone isn't read. In the countdown it's the
+  code's (FUN_0011a840's tail, the countdown's own). In the start clip the demo does the same as in
+  the countdown (the end clip, no event), **inferred**: that the tail runs before special_action_start
+  sets +0x590 isn't established.
 
 ### Not in, and what differs
 
@@ -391,3 +552,20 @@ within ~10 ms) and their hits exactly, which confirms the timer: take08 and take
   killed names the controlled character as its attacker, as take17's blade kill does; the blade's
   own kills haven't been checked for it.)
 * The AI swinging the blade (no goal uses it), and a breakable object struck by a cast.
+* **Where a mine lies** (a follow-up, with the set-off distance, spec D11): the demo's lies at its
+  placement's x, z (dropped straight down, grenades/sentry.md). The takes fit each tutorial mine's node
+  ~0.3 m downhill of its placement (answers Q3, Q6), as if the game's settled on the slope. So in
+  run D (above) Tex stands 0.88 m from the node, inside its 1.0 m, and doesn't run, where take20's
+  Tex ran from 1.05 m of the placement; and the press-to-end is 6.87 s against the takes' 7.16-7.31 s.
+* **The time from the arrival to the start clip**: 0.07-0.20 s in the demo, 0.13-0.30 s in the takes,
+  whose Tex arrived with his aim still turning to the mine (the demo's goto brings it there head on).
+  The clip then runs as the takes'.
+* Blocked: the mine's damage when it goes off (spec D13, #112); the direction markers (#153) and the
+  health bar's flash (#142) on that hit (D14).
+* Unfilmed, built from the code: Tex's cancel (shot list S1), the squad's own mine (S3), and another
+  member at a level mine (red ring, no prompt). A level mine goes off for the others within its 3 m,
+  so they never have it inside the prompt's 2.5 m: Brutus put 2.28 m from e40's h_038b8697
+  (`BF_CHARACTER=brutus BF_TEST_NO_HOSTILES=1 BF_TEST_GOTO=19.42,32.0,19.42,32.0
+  BF_TEST_WARP=3.0,me,19.42,28.4,0`) set it off in the next frame, before the tracker had it. So the
+  order's refusal (Tex's +0x80) is the unit test's (`tex_is_never_ordered_to_a_mine`); the red ring
+  with no prompt for another member was seen at the squad's own mine (above).

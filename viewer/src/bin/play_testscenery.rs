@@ -17,7 +17,10 @@
 //!  - Loading: a picked piece is built from its own archive, read on a thread
 //!    (`Game::load_scenery`: its objects, materials and textures), and drawn as its level draws
 //!    its objects (level_scene.rs `object_parts`: its materials, cut-outs, glows, grass), lit by
-//!    the map's lights and lamps, casting no shadow.
+//!    the map's lights and lamps, casting no shadow; each part by the pair its level lights it by
+//!    (#705: the light-usage its level gives the type most, `Piece::light_usage`, and its geosets'
+//!    flags, `indoor_lit`), the map's indoor pair or its outdoor pair; the map editor's selection can
+//!    have the whole piece lit indoors or outdoors (play_editor_indoor.rs).
 //!  - Collision: its parts' collision surfaces (arena.rs `physics_tris`) join the map's
 //!    (`Arena::place`; the first solid one gives the flat test floor an arena of its ground): the
 //!    squad walks on and around it, shots, grenades, missiles and the crosshair meet it. A piece
@@ -41,7 +44,8 @@ use std::time::Instant;
 use super::*;
 use super::testtools::{crosshair, spot_at, Hook, Panel, Script, Spot, Tools};
 use bf_viewer::bf::pieces::Piece;
-use bf_viewer::level_scene::{Lamps, LevelMaterial, ObjectPart};
+use bf_viewer::level_scene::{indoor_lit, indoor_material, Lamps, LevelMaterial, ObjectPart};
+use super::editor_indoor::LightUse;
 
 /// How many pieces built but not placed are kept (their meshes, materials and collision), the
 /// least recently picked dropped first: what browsing holds beyond the one archive (the demo's).
@@ -117,21 +121,26 @@ enum Where {
     At(Vec2, f32),
 }
 
-/// A placement waiting for its piece to be built: the entry, where, its turn (rad), and the number
-/// the map editor's selection gave it (#187: one it makes again keeps its own, a paste takes the one
-/// it reserved; None: the next).
+/// A placement waiting for its piece to be built: the entry, where, its turn (rad), the number the map
+/// editor's selection gave it (#187: one it makes again keeps its own, a paste takes the one it
+/// reserved; None: the next), and its light (#705, play_editor_indoor.rs: what it was made with, as
+/// its level for a new one).
 struct Pending {
     entry: usize,
     at: Where,
     yaw: f32,
     id: Option<u32>,
+    light: LightUse,
 }
 
 /// The menu on this map (`start_map` makes it anew): the entry picked and its turn, the
 /// see-through copy, the hooks waiting for the list, the selection's pieces to make waiting for it
 /// (#187), the placements waiting for their piece, the archive loading and the one held, the archives
 /// that couldn't be loaded (not asked for again on this map: #185's review), the pieces built, the
-/// map's lamps, a clock for the pieces' use, and how many pieces have been placed (the log's).
+/// map's lamps (a level's lights, or the flat test map's floor lights and indoor light, #705:
+/// play_editor_indoor.rs `Indoor::flat_lamps`) and the indoor copies of the materials made from them
+/// (#705: a part its level lights by its indoor pair, `level_scene::indoor_material`), a clock for the
+/// pieces' use, and how many pieces have been placed (the log's).
 #[derive(Resource, Default)]
 struct Menu {
     pick: usize,
@@ -146,6 +155,7 @@ struct Menu {
     held: Option<Held>,
     built: Vec<Built>,
     lamps: Option<Lamps>,
+    indoor: HashMap<AssetId<LevelMaterial>, Handle<LevelMaterial>>,
     clock: u64,
     placed: u32,
 }
@@ -285,7 +295,8 @@ fn size_word(p: &Piece) -> String {
 fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut placements: ResMut<super::editor::Placements>,
                 scroll: Res<AccumulatedMouseScroll>, mut tools: ResMut<Tools>, player: Res<Player>, game: Res<GameData>, map: Res<MapLevel>,
                 script: Res<Script>, mut status: ResMut<UsePanel>,
-                (mut lists, mut menu, mut text, mut seam): (ResMut<Lists>, ResMut<Menu>, ResMut<SceneryText>, ResMut<super::editor_screen::ToolLists>),
+                (mut lists, mut menu, mut text, mut seam, mut indoor): (ResMut<Lists>, ResMut<Menu>, ResMut<SceneryText>, ResMut<super::editor_screen::ToolLists>,
+                                                                         ResMut<super::editor_indoor::Indoor>),
                 (mut ghosts, mut gizmos): (Query<(&mut Transform, &mut Visibility), With<SceneryGhost>>, Gizmos),
                 placed: Query<&PlacedScenery>, mut assets: SceneAssets, mut asks: ResMut<super::editor_select::Asks>) {
     let log = std::env::var("BF_TOOLS_LOG").is_ok();
@@ -384,19 +395,19 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
                 None => continue,
             };
             match (at, spot) {
-                (Some((xz, yaw, up)), _) => menu.pending.push(Pending { entry, at: Where::At(xz, up), yaw, id: None }),
+                (Some((xz, yaw, up)), _) => menu.pending.push(Pending { entry, at: Where::At(xz, up), yaw, id: None, light: LightUse::Level }),
                 (None, Some(s)) => {
                     if p.is_some() {
                         menu.pick = entry;
                     }
-                    menu.pending.push(Pending { entry, at: Where::Spot(s), yaw: menu.yaw, id: None });
+                    menu.pending.push(Pending { entry, at: Where::Spot(s), yaw: menu.yaw, id: None, light: LightUse::Level });
                 }
                 (None, None) => status.message = Some(("Nothing under the crosshair".into(), super::testtools::MESSAGE_TIME)),
             }
         }
         // (the selection's: each piece by its level and type, put where its listing has it)
         for r in std::mem::take(&mut menu.remakes) {
-            let super::editor::Thing::Scenery { zone, kind, .. } = &r.thing else { continue };
+            let super::editor::Thing::Scenery { zone, kind, light, .. } = &r.thing else { continue };
             // (one given up on is told back, `Asks::unmade`: a map file's load counts it done, #188's
             // review)
             let Some(entry) = find_piece(&lists, &format!("{zone}:h_{kind:08x}")) else {
@@ -413,7 +424,7 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
             }
             let below = Vec3::new(r.at.x, floor_y(r.at.x, r.at.z, r.at.y + super::testtools::AIR_MIN_HEIGHT, world::Body::Character), r.at.z);
             let at = if r.air && r.at.y - below.y >= super::testtools::AIR_MIN_HEIGHT { Spot::Air { at: r.at, below } } else { Spot::Ground(r.at) };
-            menu.pending.push(Pending { entry, at: Where::Spot(at), yaw: r.yaw, id: Some(r.id) });
+            menu.pending.push(Pending { entry, at: Where::Spot(at), yaw: r.yaw, id: Some(r.id), light: *light });
         }
     }
     // the open menu's keys
@@ -441,7 +452,7 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
         }
         if keys.just_pressed(KeyCode::Enter) || tools.click {
             match spot {
-                Some(s) => menu.pending.push(Pending { entry: menu.pick, at: Where::Spot(s), yaw: menu.yaw, id: None }),
+                Some(s) => menu.pending.push(Pending { entry: menu.pick, at: Where::Spot(s), yaw: menu.yaw, id: None, light: LightUse::Level }),
                 None => status.message = Some(("Nothing under the crosshair".into(), super::testtools::MESSAGE_TIME)),
             }
         }
@@ -488,7 +499,11 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
         }
         if menu.held.as_ref().is_some_and(|h| h.archive == archive) {
             let t = Instant::now();
-            let lamps = menu.lamps.get_or_insert_with(|| bf_viewer::level_scene::lamps_of(map.0.as_ref(), &mut assets.buffers)).clone();
+            // (#705: on the flat test map, the buffer that keeps its floor lights and indoor light)
+            let lamps = menu.lamps.get_or_insert_with(|| match map.0.as_ref() {
+                Some(l) => bf_viewer::level_scene::lamps_of(Some(l), &mut assets.buffers),
+                None => indoor.flat_lamps(&mut assets.buffers),
+            }).clone();
             let held = menu.held.as_mut().expect("held");
             let parts = bf_viewer::level_scene::object_parts(&mut held.game, piece.archetype, &mut assets.meshes, &mut assets.materials,
                                                              &mut assets.images, &lamps, &mut held.cache);
@@ -569,11 +584,16 @@ fn scenery_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, mut pla
         let place = Transform::from_translation(at.at()).with_rotation(Quat::from_rotation_y(p.yaw));
         let root = commands.spawn((place, Visibility::default(), PlacedScenery { zone: zone.clone(), kind: piece.kind },
                                    Name::new(format!("scenery {zone} h_{:08x}", piece.kind)))).id();
-        let thing = super::editor::Thing::Scenery { zone: zone.clone(), kind: piece.kind, archetype: piece.archetype };
+        let thing = super::editor::Thing::Scenery { zone: zone.clone(), kind: piece.kind, archetype: piece.archetype, light: p.light };
         placements.add_as(id, thing, at.at(), p.yaw, matches!(at, Spot::Air { .. }), Some(root));
         commands.entity(root).insert(super::editor::PlacedId(id));
         let built = &mut menu.built[b];
-        bf_viewer::level_scene::spawn_object_parts(&mut commands, &built.parts, root, |part| part.material.clone());
+        // (as its level lights it, #705: each part by the pair its level's light-usage for the type picks, `indoor_lit`; the
+        // selection's Indoor and Outdoor are play_editor_indoor.rs `relight`'s)
+        let cache = &mut menu.indoor;
+        bf_viewer::level_scene::spawn_object_parts(&mut commands, &built.parts, root, |part| {
+            if indoor_lit(piece.light_usage, part.indoor) { indoor_material(&mut assets.materials, cache, &part.material) } else { part.material.clone() }
+        });
         // its collision into the map's (a piece with none leaves the arena as it is), under an object
         // number of its own that the map editor's selection moves and deletes it by (#622, `InArena`)
         let t = Instant::now();

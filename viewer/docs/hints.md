@@ -330,9 +330,9 @@ game's data (`--ignored`), the empty rows it leans on.
   controller's +0x50, 0x1332a0, which the weapon pickups and the consoles use, #17, #262; the panel's
   0.5 is left as it was: the object's use, +0x140 = 0x1581f0, calls its +0x138 at once for a
   reticule-action 1, so the push-button motion isn't what fires it, and the 0.5 s between take11's
-  press and its sound beyond the 0.3 s hold isn't explained.) The prompt is the game's glyph line (above); the other targets' prompts (FUN_000aa600's
-  disarm cases, the mines' ring: #145) and the switch hint ("[Y] switch to %s.", still
-  play_hud.rs's text with Q) aren't.
+  press and its sound beyond the 0.3 s hold isn't explained.) The prompt is the game's glyph line (above), and so are the disarm's (FUN_000aa600's RACT 6
+  cases on a mine, with its ring: #145, [skills/special-actions.md](skills/special-actions.md)); the switch hint ("[Y]
+  switch to %s.", still play_hud.rs's text with Q) isn't.
 * The other hints of the tutorial (the grenade plate, the mines, the sniper rifle) need the
   pickups and plates of later steps to fire on their own (#228); fired directly they draw.
 

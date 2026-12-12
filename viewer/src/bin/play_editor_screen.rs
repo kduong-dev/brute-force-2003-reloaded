@@ -332,9 +332,9 @@ const NOTE_LINES: usize = 3;
 const BUTTONS_A_ROW: usize = 2;
 const BUTTON_H: f32 = 20.0;
 const GAP: f32 = 4.0;
-/// The most option buttons a tool has (the selection's thirteen: its twelve, #187, and the gun list's
-/// "Give a weapon...", #629).
-const MAX_BUTTONS: usize = 13;
+/// The most option buttons a tool has (the selection's fourteen: its twelve, #187, the gun list's
+/// "Give a weapon...", #629, and the piece's light, #705).
+const MAX_BUTTONS: usize = 14;
 /// The scroll bar's width (px; the demo's: the game's listboxes have only arrows).
 const BAR_W: f32 = 6.0;
 /// The shortest the scroll bar's thumb gets (px; the demo's).

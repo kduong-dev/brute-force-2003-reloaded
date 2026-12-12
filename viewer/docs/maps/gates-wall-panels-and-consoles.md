@@ -39,6 +39,9 @@
     within 60 degrees of the aim (the dot with the aim's heading at least 0.5), and the line from
     the use point to the character is clear (FUN_000de330, the object itself in its skip list;
     `Usable::sees`); the one most in front wins, and a lying gun more in front takes the frame.
+    Since #145 an armed Sentry is a candidate too, Tex's disarm ([skills/special-actions.md](../skills/special-actions.md)):
+    from any side (its model has neither hardpoint), measured to its node, against the usables by
+    the same dot.
     The use point is 1.03 m in front of e34's console h_09da26aa's origin, so the prompt shows from
     about 3 m off, as take01 has it (3.2 m from the origin at 1.70 s, none at 3.9 m). The consoles
     take X held 0.3 s (the player controller's hold, which every target in the code has: a 0.2 s

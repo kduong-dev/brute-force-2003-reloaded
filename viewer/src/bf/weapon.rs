@@ -55,6 +55,10 @@ const H_ICON_WIDTH: u32 = 0xE2BC_2C81;
 const H_ICON_HEIGHT: u32 = 0xF711_89BB;
 /// object base: the display name, a string id (h_1dd3a49d: `WeaponDef::display`)
 const H_DISPLAY_NAME: u32 = 0x1DD3_A49D;
+/// object base: the use sound (h_153f90c9, name not recovered; FUN_00157fe0 plays it at the object
+/// when a use ends: `WeaponDef::use_sound`). The Sentry's (h_e5f1f063, objecttypes-tutorial.xml)
+/// is h_e2bdaee8, its disarm's (#145)
+const H_USE_SOUND: u32 = 0x153F_90C9;
 /// weapon: the magazine prop's archetype (h_0bfde1e8, name not recovered: `WeaponDef::magazine`)
 const H_MAGAZINE: u32 = 0x0BFD_E1E8;
 const H_RELOAD_SOUND: u32 = 0x0CBF_5B9C;
@@ -185,6 +189,9 @@ pub struct WeaponDef {
     pub muzzles: Vec<u32>,
     /// weapon handling sound (picked up / drawn)
     pub pickup_sound: u32,
+    /// the object's use sound (H_USE_SOUND, 0 if none): FUN_00158140 has FUN_00157fe0 play it at the
+    /// object as a use ends, the Sentry's h_e2bdaee8 at its disarm's end (#145)
+    pub use_sound: u32,
     /// HUD icon texture (0 if none)
     pub icon: u32,
     /// the HUD icon's size (HUD units: H_ICON_WIDTH x H_ICON_HEIGHT; [0, 0] where the data has
@@ -254,6 +261,9 @@ pub struct WeaponDef {
     pub use_type: i64,
     /// items: how many fit in the inventory (stack-limit: 10 for the squad's grenades)
     pub stack_limit: i64,
+    /// items: pickup-amount, how many one lying in the world gives the walk-over (FUN_0014ce90's
+    /// multiplier, the type's +0x190): 1 on every Sentry type, whose disarmed mine is one (#145)
+    pub pickup_amount: i64,
     /// the effect type attached to the object (h_18b6ab72's first slot; 0 if none)
     pub attached_effect: u32,
     /// items: a proximity mine's trigger radius (H_PROXIMITY_RADIUS; 0 if none). On the Roller
@@ -501,6 +511,7 @@ pub fn parse_weapons(root: &Element, strings: &HashMap<u32, String>) -> Vec<Weap
                 None => vec![MUZZLE],
             },
             pickup_sound: find(h("pickup-sound")).and_then(|v| v.as_hash()).unwrap_or(0),
+            use_sound: find(H_USE_SOUND).and_then(|v| v.as_hash()).filter(|&x| x != h("")).unwrap_or(0),
             icon: find(H_HUD_ICON).and_then(|v| v.as_hash()).unwrap_or(0),
             icon_size: all.iter().find(|e| e.attr(H_HUD_ICON).is_some())
                 .map_or([0.0; 2], |e| [f32_of(Some(e), H_ICON_WIDTH, 0.0), f32_of(Some(e), H_ICON_HEIGHT, 0.0)]),
@@ -531,6 +542,7 @@ pub fn parse_weapons(root: &Element, strings: &HashMap<u32, String>) -> Vec<Weap
             item_index: find(0xE5F5_1266).and_then(|v| v.ints().first().copied()).unwrap_or(0),
             use_type: find(H_USE_TYPE).and_then(|v| v.ints().first().copied()).unwrap_or(0),
             stack_limit: find(h("stack-limit")).and_then(|v| v.ints().first().copied()).unwrap_or(0),
+            pickup_amount: find(h("pickup-amount")).and_then(|v| v.ints().first().copied()).unwrap_or(0),
             attached_effect: all.iter().find(|e| e.name == H_ATTACHED_EFFECTS)
                 .and_then(|a| a.children.first()).and_then(|e| e.attr(h("effect-name"))).and_then(|v| v.as_hash())
                 .filter(|&x| x != h("")).unwrap_or(0),
