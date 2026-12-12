@@ -1557,6 +1557,10 @@ mod editor_effects;
 mod editor_fog;
 #[path = "play_editor_lighting.rs"]
 mod editor_lighting;
+#[path = "play_editor_indoor.rs"]
+mod editor_indoor;
+#[path = "play_editor_shade.rs"]
+mod editor_shade;
 #[path = "play_gun_choice.rs"]
 mod gun_choice;
 #[path = "play_thumbs.rs"]

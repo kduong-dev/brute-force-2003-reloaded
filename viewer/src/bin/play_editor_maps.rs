@@ -7,13 +7,18 @@
 //!    loading a map"): the level it's made on; what the tools placed (play_editor.rs `Placements`:
 //!    objects, an effect that stays among them (#691, play_editor_effects.rs: the object words `effect`
 //!    and `ale_effect`), scenery, NPCs, each with its number, its place and turn and whether it hangs or drops;
-//!    an NPC's number, type, team, behaviour, level placement and gun; a turret's team); the lights
+//!    an NPC's number, type, team, behaviour, level placement and gun; a turret's team; an object's or
+//!    piece's light, `"light": "indoor"` or `"outdoor"`, left out for "as its level", #705,
+//!    play_editor_indoor.rs); the lights
 //!    (#189, play_editor_lights.rs: a section of their own, `lights`, each light's number, colour,
 //!    intensity and range, its place and turn and whether it hangs); the level's own objects the
-//!    selection moved or deleted (play_editor_select.rs `LevelEdits`); the ground, its paint and its
+//!    selection moved or deleted (play_editor_select.rs `LevelEdits`); the ground, its paint, its shade
+//!    (#705, play_editor_shade.rs: the ground's `shade`, a weight a point like a paint's, left out when
+//!    nothing is shaded) and its
 //!    pools (#194, #195, #186, the test map's); the sky and the music picked (play_testworld.rs
 //!    `World::picked`); the fog set on the map (#699, play_editor_fog.rs `MapFog::set`: none, the map's
-//!    own); the map's lighting where it has its own, and the members of it this demo doesn't read (#704,
+//!    own); the map's lighting where it has its own, its indoor light too (#705), and the members of it
+//!    this demo doesn't read (#704,
 //!    play_editor_lighting.rs: a member of its own, `lighting`; a file without one, an older demo's,
 //!    lights the map as before); the squad's slots and their guns (play_testsquad.rs `Roster`,
 //!    play_gun_choice.rs `Guns::squad`); the edit camera; and whether the test map's floor is bare
@@ -94,7 +99,9 @@ use bf_viewer::level_scene::{LevelObject, Placed as LevelPlaced};
 use super::*;
 use super::editor::{EditorMode, Placements, Thing, MAX_ID};
 use super::editor_ground::{Ground, Layer, PaintKey, Shape};
+use super::editor_indoor::LightUse;
 use super::editor_paint::Painter;
+use super::editor_shade::{is_shade, shade_key};
 use super::editor_lights::Lamp;
 use super::editor_pools::{LiquidKey, Pool, Pourer};
 use super::editor_select::{Asks, LevelEdit, LevelEdits, Remake, Selection};
@@ -247,11 +254,13 @@ pub(super) struct FilePlacement {
 /// the map's grenade list): an object of the object tool's (its kind, key, a turret's team, and the
 /// menu's label, for a reader), a level's piece of scenery (its level, type and archetype), an NPC
 /// (its number, type, team, behaviour, level placement and gun), or a light (#189: its colour,
-/// intensity and range; the file's `lights`).
+/// intensity and range; the file's `lights`). An object or piece also has its light (#705: as its
+/// level, indoor or outdoor; play_editor_indoor.rs `LightUse`), written only when it isn't "as its
+/// level", so an older file reads as before.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum FileThing {
-    Object { what: ObjectKind, key: u32, team: Option<u8>, label: String },
-    Scenery { zone: String, kind: u32, archetype: u32 },
+    Object { what: ObjectKind, key: u32, team: Option<u8>, label: String, light: LightUse },
+    Scenery { zone: String, kind: u32, archetype: u32, light: LightUse },
     Npc { number: u32, kind: u32, team: u8, fight: bool, follow: bool, frozen: bool, placement: Option<u32>, gun: Option<u32> },
     Light(Lamp),
 }
@@ -804,8 +813,9 @@ fn level_edit_json(e: &LevelEdit) -> Value {
 }
 
 /// The ground as the file writes it: its grid (origin, spacing, cells), its heights by rows, each
-/// layer of paint (its texture's level and material, and its weights by rows) and its holes (#692:
-/// `hole_runs`, only with any, so a ground with none is written as before).
+/// layer of paint (its texture's level and material, and its weights by rows), its shade (#705, its
+/// weights by rows, only with any: play_editor_shade.rs) and its holes (#692: `hole_runs`, only with
+/// any, so a ground with none is written as before).
 fn ground_json(g: &Shape) -> Value {
     let side = g.grid.side();
     let mut members = vec![
@@ -813,12 +823,15 @@ fn ground_json(g: &Shape) -> Value {
         ("spacing", Value::f32(g.grid.spacing)),
         ("cells", Value::uint(g.grid.cells as u64)),
         ("heights", rows(&g.heights, side)),
-        ("paint", Value::Array(g.paint.iter().map(|l| Value::object(vec![
+        ("paint", Value::Array(g.paint.iter().filter(|l| !is_shade(&l.key)).map(|l| Value::object(vec![
             ("level", Value::text(l.key.zone.clone())),
             ("material", hash(l.key.material)),
             ("weights", rows(&l.weights, side)),
         ])).collect())),
     ];
+    if let Some(shade) = g.paint.iter().find(|l| is_shade(&l.key)) {
+        members.push(("shade", Value::object(vec![("weights", rows(&shade.weights, side))])));
+    }
     let runs = hole_runs(g);
     if !runs.is_empty() {
         let run = |(i, j, n): (usize, usize, usize)| Value::Array([i, j, n].map(|x| Value::uint(x as u64)).to_vec());
@@ -888,7 +901,7 @@ fn pool_json(p: &Pool) -> Value {
 fn placement_json(p: &FilePlacement) -> Value {
     let mut m: Vec<(&str, Value)> = vec![("id", Value::uint(p.id as u64))];
     match &p.thing {
-        FileThing::Object { what, key, team, label } => {
+        FileThing::Object { what, key, team, label, light } => {
             m.push(("kind", Value::text("object")));
             m.push(("object", Value::text(what.word())));
             m.push(("type", hash(*key)));
@@ -896,12 +909,14 @@ fn placement_json(p: &FilePlacement) -> Value {
                 m.push(("team", Value::uint(*t as u64)));
             }
             m.push(("label", Value::text(label.clone())));
+            light_json(&mut m, *light);
         }
-        FileThing::Scenery { zone, kind, archetype } => {
+        FileThing::Scenery { zone, kind, archetype, light } => {
             m.push(("kind", Value::text("scenery")));
             m.push(("level", Value::text(zone.clone())));
             m.push(("type", hash(*kind)));
             m.push(("archetype", hash(*archetype)));
+            light_json(&mut m, *light);
         }
         FileThing::Npc { number, kind, team, fight, follow, frozen, placement, gun } => {
             m.push(("kind", Value::text("npc")));
@@ -930,6 +945,22 @@ fn placement_json(p: &FilePlacement) -> Value {
     Value::object(m)
 }
 
+/// An object's or piece's light (#705) as the file writes it: `"light": "indoor"` or `"outdoor"`, and
+/// nothing for "as its level" (the default, and what a file from before #705 means).
+fn light_json(m: &mut Vec<(&str, Value)>, light: LightUse) {
+    if light != LightUse::Level {
+        m.push(("light", Value::text(light.word())));
+    }
+}
+
+/// Member `light` (`light_json`) read: "as its level" if it's missing, or why it can't be.
+fn light_at(v: &Value) -> Result<LightUse, String> {
+    match v.get("light") {
+        None | Some(Value::Null) => Ok(LightUse::Level),
+        Some(l) => l.as_str().and_then(LightUse::of_word).ok_or_else(|| "its light isn't \"level\", \"indoor\" or \"outdoor\"".to_string()),
+    }
+}
+
 /// A placed thing read (`placement_json`), or why it can't be: its number and an NPC's number from 1 to
 /// MAX_ID (`id_at`).
 fn read_placement(v: &Value) -> Result<FilePlacement, String> {
@@ -943,9 +974,15 @@ fn read_placement(v: &Value) -> Result<FilePlacement, String> {
                 None | Some(Value::Null) => None,
                 Some(t) => Some(t.as_u32().and_then(|t| u8::try_from(t).ok()).ok_or("its team isn't 0 to 255")?),
             };
-            FileThing::Object { what, key: hash_at(v, "type")?, team, label: v.get("label").and_then(Value::as_str).unwrap_or("").to_string() }
+            let label = v.get("label").and_then(Value::as_str).unwrap_or("").to_string();
+            FileThing::Object { what, key: hash_at(v, "type")?, team, label, light: light_at(v)? }
         }
-        "scenery" => FileThing::Scenery { zone: text_at(v, "level")?.to_ascii_lowercase(), kind: hash_at(v, "type")?, archetype: hash_at(v, "archetype")? },
+        "scenery" => FileThing::Scenery {
+            zone: text_at(v, "level")?.to_ascii_lowercase(),
+            kind: hash_at(v, "type")?,
+            archetype: hash_at(v, "archetype")?,
+            light: light_at(v)?,
+        },
         "npc" => FileThing::Npc {
             number: id_at(v, "number", "NPC number")?,
             kind: hash_at(v, "type")?,
@@ -1017,7 +1054,15 @@ fn read_ground(g: &Value) -> Result<Shape, String> {
     for (k, l) in g.get("paint").and_then(Value::items).unwrap_or(&[]).iter().enumerate() {
         let key = PaintKey { zone: text_at(l, "level").map_err(|w| format!("paint layer {}: {w}", k + 1))?.to_ascii_lowercase(),
                              material: hash_at(l, "material").map_err(|w| format!("paint layer {}: {w}", k + 1))? };
+        // (the shade is the ground's `shade`, not a texture of a level of its name)
+        if is_shade(&key) {
+            return Err(format!("paint layer {}: \"{}\" isn't a level", k + 1, key.zone));
+        }
         paint.push(Layer { key, weights: rows_at(l, "weights", side).map_err(|w| format!("paint layer {}: {w}", k + 1))? });
+    }
+    // (#705: the shade's layer, after the textures')
+    if let Some(shade) = g.get("shade").filter(|v| !v.is_null()) {
+        paint.push(Layer { key: shade_key(), weights: rows_at(shade, "weights", side).map_err(|w| format!("the ground's shade: {w}"))? });
     }
     let shape = Shape { grid, heights, paint, holes: read_holes(g, cells as usize)? };
     super::editor_ground::check(&shape)?;
@@ -1855,8 +1900,8 @@ fn gather(name: &str, kept: &Kept, input: &Input, making: &Making, reading: &Rea
     let mut placed = vec![];
     for p in &making.placements.list {
         let thing = match &p.thing {
-            Thing::Object { label, kind, team } => match ObjectKind::of(*kind, kits) {
-                Some((what, key)) => FileThing::Object { what, key, team: *team, label: label.trim().to_string() },
+            Thing::Object { label, kind, team, light } => match ObjectKind::of(*kind, kits) {
+                Some((what, key)) => FileThing::Object { what, key, team: *team, label: label.trim().to_string(), light: *light },
                 // (a grenade whose type the map's grenade list hasn't: every other kind has its word, an
                 // effect since #691)
                 None => {
@@ -1864,7 +1909,9 @@ fn gather(name: &str, kept: &Kept, input: &Input, making: &Making, reading: &Rea
                     continue;
                 }
             },
-            Thing::Scenery { zone, kind, archetype } => FileThing::Scenery { zone: zone.clone(), kind: *kind, archetype: *archetype },
+            Thing::Scenery { zone, kind, archetype, light } => {
+                FileThing::Scenery { zone: zone.clone(), kind: *kind, archetype: *archetype, light: *light }
+            }
             &Thing::Npc { id, kind, team, fight, follow, frozen, placement, weapon } => {
                 FileThing::Npc { number: id, kind, team, fight, follow, frozen, placement, gun: weapon }
             }
@@ -1927,7 +1974,10 @@ fn summary(f: &MapFile) -> String {
         s += &format!(", {} changed", count(f.level_objects.len(), "level object", "level objects"));
     }
     if let Some(g) = &f.ground {
-        s += &format!(", a ground of {} cells a side with {}", g.grid.cells, count(g.paint.len(), "texture", "textures"));
+        s += &format!(", a ground of {} cells a side with {}", g.grid.cells, count(g.paint.iter().filter(|l| !is_shade(&l.key)).count(), "texture", "textures"));
+        if g.paint.iter().any(|l| is_shade(&l.key)) {
+            s += " and shade";
+        }
     }
     if !f.pools.is_empty() {
         s += &format!(", {}", count(f.pools.len(), "pool", "pools"));
@@ -1972,7 +2022,8 @@ fn load_start(p: &mut Pending, edit: bool, input: &Input, making: &mut Making, r
             let mut ground = f.ground.clone();
             if let Some(g) = ground.as_mut() {
                 g.paint.retain(|l| {
-                    let known = levels.contains(&l.key.zone);
+                    // (#705: the shade's layer is no level's)
+                    let known = is_shade(&l.key) || levels.contains(&l.key.zone);
                     if !known {
                         p.problems.push(format!("the ground's paint of {} h_{:08x}: {} isn't a level of the list (left out)", l.key.zone, l.key.material, l.key.zone));
                     }
@@ -2157,18 +2208,19 @@ fn load_things(p: &mut Pending, kits: &super::grenade::GrenadeKits, input: &Inpu
     let mut remakes = vec![];
     for e in &p.file.placed {
         let made = match &e.thing {
-            FileThing::Object { what, key, team, .. } => match what.kind(*key, kits) {
+            FileThing::Object { what, key, team, light, .. } => match what.kind(*key, kits) {
                 Some(kind) => match object_label(&reading.catalogue, kind) {
-                    Some(label) => Ok((Thing::Object { label: label.clone(), kind, team: *team }, label, None)),
+                    Some(label) => Ok((Thing::Object { label: label.clone(), kind, team: *team, light: *light }, label, None)),
                     None => Err(format!("no {} h_{key:08x} in the object tool's list", what.word())),
                 },
                 None => Err(format!("no grenade type h_{key:08x} in the loaded data")),
             },
-            FileThing::Scenery { zone, kind, archetype } => {
+            FileThing::Scenery { zone, kind, archetype, light } => {
                 if reading.pieces.scanned() && !reading.pieces.has(zone, *kind) {
                     Err(format!("no piece {zone}:h_{kind:08x} in the scenery list"))
                 } else {
-                    Ok((Thing::Scenery { zone: zone.clone(), kind: *kind, archetype: *archetype }, format!("{zone}:h_{kind:08x}"), Some((zone.clone(), *kind))))
+                    let thing = Thing::Scenery { zone: zone.clone(), kind: *kind, archetype: *archetype, light: *light };
+                    Ok((thing, format!("{zone}:h_{kind:08x}"), Some((zone.clone(), *kind))))
                 }
             }
             &FileThing::Npc { number, kind, team, fight, follow, frozen, mut placement, mut gun } => {
@@ -2233,7 +2285,8 @@ fn load_done(p: &mut Pending, input: &Input, making: &mut Making, reading: &Read
     }
     let unmakeable = |piece: &Option<(String, u32)>| piece.as_ref().is_some_and(|(z, k)| reading.pieces.scanned() && !reading.pieces.has(z, *k));
     let things = p.asked.iter().all(|(id, _, piece)| making.placements.get(*id).is_some() || unmakeable(piece) || p.unmade.iter().any(|u| u.0 == *id));
-    let painted = making.ground.shape().is_some_and(|s| !s.paint.is_empty());
+    // (#705: the shade's layer waits for no list)
+    let painted = making.ground.shape().is_some_and(|s| s.paint.iter().any(|l| !is_shade(&l.key)));
     let lists = (!painted || reading.painter.scanned()) && (making.ground.pools().is_empty() || reading.pourer.scanned());
     let (sky, music) = reading.world.loading();
     let hooks = !making.script.due_by(p.started) && !(p.wait_sky && sky) && !(p.wait_music && music);
@@ -2243,7 +2296,7 @@ fn load_done(p: &mut Pending, input: &Input, making: &mut Making, reading: &Read
     }
     if reading.painter.scanned() {
         for l in making.ground.shape().map_or(&[][..], |s| &s.paint[..]) {
-            if reading.painter.entry_of(&l.key).is_none() {
+            if !is_shade(&l.key) && reading.painter.entry_of(&l.key).is_none() {
                 p.problems.push(format!("the ground's paint of {} h_{:08x}: no such texture in the list (kept, not drawn)", l.key.zone, l.key.material));
             }
         }
@@ -2333,6 +2386,8 @@ mod tests {
         let side = grid.side();
         let heights: Vec<f32> = (0..side * side).map(|i| GROUND + (i as f32 * 0.1).sin() / 3.0).collect();
         let weights: Vec<f32> = (0..side * side).map(|i| (i % 3) as f32 / 3.0).collect();
+        // (#705's shade, a layer of its own after the textures: the file's `shade`)
+        let shade: Vec<f32> = (0..side * side).map(|i| (i * 7 % 5) as f32 / 4.0).collect();
         MapFile {
             version: VERSION,
             name: "My \"first\" map".into(),
@@ -2345,11 +2400,12 @@ mod tests {
             lighting: Some(super::super::editor_lighting::tests::sample()),
             squad: Some(FileSquad { types: [Some(0x1234_abcd), None, Some(7), Some(0xffff_ffff)], guns: [None, Some(0xfa9e_169d), None, None] }),
             placed: vec![
-                FilePlacement { id: 1, thing: FileThing::Object { what: ObjectKind::Turret, key: 0x13e0_90b2, team: Some(1), label: "Human turret (e05)".into() },
+                FilePlacement { id: 1, thing: FileThing::Object { what: ObjectKind::Turret, key: 0x13e0_90b2, team: Some(1), label: "Human turret (e05)".into(),
+                                                                light: LightUse::Outdoor },
                                 at: Vec3::new(3.0, -1.05, 4.5), yaw: 1.0 / 3.0, air: false },
-                FilePlacement { id: 2, thing: FileThing::Object { what: ObjectKind::Grenade, key: 0x0000_0001, team: None, label: String::new() },
+                FilePlacement { id: 2, thing: FileThing::Object { what: ObjectKind::Grenade, key: 0x0000_0001, team: None, label: String::new(), light: LightUse::Level },
                                 at: Vec3::new(1e-7, 2.5, -3.25), yaw: 0.0, air: true },
-                FilePlacement { id: 4, thing: FileThing::Scenery { zone: "sdm_e34".into(), kind: 0xdead_beef, archetype: 0x0bad_f00d },
+                FilePlacement { id: 4, thing: FileThing::Scenery { zone: "sdm_e34".into(), kind: 0xdead_beef, archetype: 0x0bad_f00d, light: LightUse::Indoor },
                                 at: Vec3::new(-10.0, -1.05, 10.0), yaw: std::f32::consts::PI, air: false },
                 FilePlacement { id: 5, thing: FileThing::Npc { number: 3, kind: 0x5555_aaaa, team: 1, fight: false, follow: true, frozen: true,
                                                                placement: Some(0x0102_0304), gun: Some(0x0a0b_0c0d) },
@@ -2361,7 +2417,8 @@ mod tests {
                 LevelEdit { index: 3, kind: 0xe04e_5a0e, name: 0x0000_0042, pose: Some((Vec3::new(1.5, 0.25, -9.0), Quat::from_rotation_y(0.7))) },
                 LevelEdit { index: 9, kind: 0xfbdc_d828, name: 0x0000_0043, pose: None },
             ],
-            ground: Some(Shape { grid, heights, paint: vec![Layer { key: PaintKey { zone: "sdm_e34".into(), material: 0x0c0f_fee0 }, weights }],
+            ground: Some(Shape { grid, heights, paint: vec![Layer { key: PaintKey { zone: "sdm_e34".into(), material: 0x0c0f_fee0 }, weights },
+                                                           Layer { key: shade_key(), weights: shade }],
                                  holes: vec![false; 16] }),
             pools: vec![Pool { key: LiquidKey { zone: "sdm_e13".into(), name: 0x0001_0203 }, lo: Vec2::new(-1.5, -1.0), hi: Vec2::new(1.25, 2.0),
                                round: true, surface: GROUND - 0.25, depth: 1.5 }],
@@ -2393,7 +2450,7 @@ mod tests {
         let kinds = [Kind::Effect(molotov), Kind::Body(super::super::effects::PSHIELD_TYPE), Kind::Ale(0x0f8e_2c11)];
         let placed: Vec<FilePlacement> = kinds.iter().enumerate().map(|(i, &kind)| {
             let (what, key) = ObjectKind::of(kind, Some(&kits)).expect("an effect has its word");
-            FilePlacement { id: i as u32 + 1, thing: FileThing::Object { what, key, team: None, label: format!("effect {i}") },
+            FilePlacement { id: i as u32 + 1, thing: FileThing::Object { what, key, team: None, label: format!("effect {i}"), light: LightUse::Level },
                             at: Vec3::new(i as f32, 2.25, -1.0 / 3.0), yaw: 0.5 * i as f32, air: i == 1 }
         }).collect();
         let map = MapFile { placed, ..sample() };
@@ -2414,7 +2471,8 @@ mod tests {
     #[test]
     fn a_hummer_round_trips_as_a_vehicle() {
         let hummer = super::super::vehicles::HUMMER;
-        let placed = |id, air| FilePlacement { id, thing: FileThing::Object { what: ObjectKind::Vehicle, key: hummer, team: None, label: "Hummer".into() },
+        let placed = |id, air| FilePlacement { id, thing: FileThing::Object { what: ObjectKind::Vehicle, key: hummer, team: None, label: "Hummer".into(),
+                                                                                    light: LightUse::Level },
                                                at: Vec3::new(0.0, -1.05 + if air { 6.0 } else { 0.0 }, -8.0), yaw: 0.25, air };
         let map = MapFile { version: VERSION, level: "flat".into(), placed: vec![placed(1, false), placed(2, true)], ..default() };
         let text = map.to_json();
@@ -2613,7 +2671,7 @@ mod tests {
         assert!(problems.is_empty() && map.placed.len() == 4, "{problems:?}");
         // the map before the load: a medkit (thing 2) and an NPC (thing 3, NPC 1) placed by hooks
         let (mut placements, mut tools) = (Placements::default(), Tools::default());
-        placements.add_as(2, Thing::Object { label: "Medkit".into(), kind: Kind::Pickup(0xf512_3ace), team: None }, Vec3::ZERO, 0.0, false, None);
+        placements.add_as(2, Thing::Object { label: "Medkit".into(), kind: Kind::Pickup(0xf512_3ace), team: None, light: LightUse::Level }, Vec3::ZERO, 0.0, false, None);
         tools.reserve_npcs_up_to(1);
         let npc = Thing::Npc { id: 1, kind: 1, team: 1, fight: false, follow: false, frozen: false, placement: None, weapon: None };
         placements.add_as(3, npc, Vec3::ONE, 0.0, false, None);
@@ -2645,7 +2703,7 @@ mod tests {
         // the map before the load: a medkit (1) and an NPC (2, NPC 1) placed by hooks
         let mut placements = Placements::default();
         let mut tools = Tools::default();
-        placements.add_as(1, Thing::Object { label: "Medkit".into(), kind: Kind::Pickup(0xf512_3ace), team: None }, Vec3::ZERO, 0.0, false, None);
+        placements.add_as(1, Thing::Object { label: "Medkit".into(), kind: Kind::Pickup(0xf512_3ace), team: None, light: LightUse::Level }, Vec3::ZERO, 0.0, false, None);
         tools.reserve_npcs_up_to(1);
         let npc = Thing::Npc { id: 1, kind: 1, team: 1, fight: false, follow: false, frozen: false, placement: None, weapon: None };
         placements.add_as(2, npc, Vec3::ONE, 0.0, false, None);

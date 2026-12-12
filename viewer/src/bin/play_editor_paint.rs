@@ -31,6 +31,9 @@
 //!    ground; casting no shadow, as the terrain's don't. Only what changed is made again: a stroke's
 //!    paint, the colours and triangles of the layers it changed over the pieces round it; a sculpting
 //!    stroke's heights, every layer's pieces round it (a piece's vertices worked out once for all).
+//!  - **The shade** (#705, play_editor_shade.rs): the shade's layer is drawn as the textures' are, last,
+//!    its look black and unlit (`shade_material`, made at once: no archive's), each vertex's alpha its
+//!    `shade_alpha`.
 //!
 //! Test hooks: BF_EDITOR_GROUND's `paint` and `erase` (play_editor_ground.rs). BF_TOOLS_LOG prints the
 //! list's arrival and each archive read; BF_GROUND_LOG what the paint's drawing made and took (ms).
@@ -50,6 +53,7 @@ use bf_viewer::level_scene::{Lamps, LevelMaterial, TERRAIN_LAYER_SORT};
 use super::*;
 use super::editor_ground::{chunk_attributes, chunk_span, chunks_of, Ground, Mode, PaintKey, Painted, Redraw, Shape, CHUNK};
 use super::editor_screen::ListRow;
+use super::editor_shade::{is_shade, shade_alpha, shade_key, shade_material};
 use super::testtools::{Panel, Tools, MESSAGE_TIME};
 use super::thumbs::{picture_image, shrink, Thumb, SMALL_PX, THUMB_PX};
 
@@ -221,6 +225,8 @@ impl Painter {
     /// loading, or why it can't be drawn.
     pub(super) fn status(&self, mode: &Mode) -> Option<String> {
         let key = match mode {
+            // (#705: the shade's look is no texture's, made at once)
+            Mode::Paint(k) if is_shade(k) => return None,
             Mode::Paint(k) => Some(k),
             _ => None,
         };
@@ -287,6 +293,13 @@ pub(super) fn textures(mut painter: ResMut<Painter>, ground: Res<Ground>, pourer
     let det = super::determinism::on();
     let (wanted, hooked) = ground.wanted();
     let liquids = ground.wanted_liquids();
+    // the shade's look (#705, play_editor_shade.rs): no archive's, made the first time it's wanted
+    let shade = shade_key();
+    if wanted.contains(&&shade) && !p.looks.contains_key(&shade) {
+        let lamps = p.lamps.get_or_insert_with(|| bf_viewer::level_scene::lamps_of(None, &mut assets.buffers)).clone();
+        p.looks.insert(shade, Look { material: shade_material(&lamps), uv: [[0.0; 3]; 2], orders: HashMap::new() });
+    }
+    let wanted: Vec<&PaintKey> = wanted.into_iter().filter(|k| !is_shade(k)).collect();
     // the scan, the first time the list is wanted (in a repeating run, in this frame)
     if !p.scanned && p.scan.is_none() && (tools.panel == Panel::Ground || hooked || !wanted.is_empty() || !liquids.is_empty() || ground.waits_for_liquids()) {
         let (tx, rx) = std::sync::mpsc::channel();
@@ -421,14 +434,16 @@ fn look(game: &mut Game, images: &mut Assets<Image>, materials: &mut Assets<Leve
 type Vertices = (Vec<[f32; 3]>, Vec<[f32; 3]>, Vec<[f32; 2]>, Aabb);
 
 /// Layer `k`'s paint over piece `c` of `shape`'s ground (None where it has none there): each vertex's
-/// colour (white, the layer's weight its alpha) and the triangles of the piece's cells with paint at a
-/// corner, split as the ground's (play_editor_ground.rs `chunk_indices`); none over a cell cut out
-/// (#692: a hole shows no paint).
+/// colour (white, the layer's weight its alpha; the shade's layer, #705, its `shade_alpha`) and the
+/// triangles of the piece's cells with paint at a corner, split as the ground's (play_editor_ground.rs
+/// `chunk_indices`); none over a cell cut out (#692: a hole shows no paint).
 fn paint_of(shape: &Shape, k: usize, c: (usize, usize)) -> Option<(Vec<[f32; 4]>, Vec<u32>)> {
     let grid = &shape.grid;
     let side = grid.side();
     let ((i0, j0), (i1, j1)) = chunk_span(grid, c);
-    let w = &shape.paint.get(k)?.weights;
+    let layer = shape.paint.get(k)?;
+    let alpha: fn(f32) -> f32 = if is_shade(&layer.key) { shade_alpha } else { |w| w };
+    let w = &layer.weights;
     let at = |i: usize, j: usize| w[j * side + i];
     let row = i1 - i0 + 1;
     let v = |i: usize, j: usize| ((j - j0) * row + (i - i0)) as u32;
@@ -443,7 +458,7 @@ fn paint_of(shape: &Shape, k: usize, c: (usize, usize)) -> Option<(Vec<[f32; 4]>
     if idx.is_empty() {
         return None;
     }
-    let colors = (j0..=j1).flat_map(|j| (i0..=i1).map(move |i| [1.0, 1.0, 1.0, at(i, j)])).collect();
+    let colors = (j0..=j1).flat_map(|j| (i0..=i1).map(move |i| [1.0, 1.0, 1.0, alpha(at(i, j))])).collect();
     Some((colors, idx))
 }
 
