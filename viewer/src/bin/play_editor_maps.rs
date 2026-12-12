@@ -1067,7 +1067,8 @@ fn read_ground(g: &Value) -> Result<Shape, String> {
     if let Some(shade) = g.get("shade").filter(|v| !v.is_null()) {
         paint.push(Layer { key: shade_key(), weights: rows_at(shade, "weights", side).map_err(|w| format!("the ground's shade: {w}"))? });
     }
-    let shape = Shape { grid, heights, paint, holes: read_holes(g, cells as usize)? };
+    // (no volume ground's rock: the file has none yet, #714, #653's part 6)
+    let shape = Shape { grid, heights, paint, holes: read_holes(g, cells as usize)?, volume: default() };
     super::editor_ground::check(&shape)?;
     Ok(shape)
 }
@@ -1788,9 +1789,17 @@ fn maps(mut files: ResMut<MapFiles>, input: Input, mut making: Making, reading: 
                 files.name = Some(name.clone());
                 files.own = std::fs::canonicalize(&path).ok();
                 files.refresh();
+                // (#714: the file has the heights, not the volume ground's rock yet, #653's part 6: said
+                // on the status bar, so a cave isn't lost unseen)
+                let caves = if making.ground.shape().is_some_and(|s| !s.volume.is_empty()) {
+                    println!("map file: \"{name}\" saved without its caves: the file has no rock yet (#653's part 6)");
+                    " (its caves aren't saved yet)"
+                } else {
+                    ""
+                };
                 match &replaced {
-                    Some(r) => format!("Saved map \"{name}\" in place of {}", r.what(MAX_ASKED)),
-                    None => format!("Saved map \"{name}\""),
+                    Some(r) => format!("Saved map \"{name}\" in place of {}{caves}", r.what(MAX_ASKED)),
+                    None => format!("Saved map \"{name}\"{caves}"),
                 }
             }
             Err(why) => not_saved(files, &name, &why),
@@ -2422,7 +2431,7 @@ mod tests {
             ],
             ground: Some(Shape { grid, heights, paint: vec![Layer { key: PaintKey { zone: "sdm_e34".into(), material: 0x0c0f_fee0 }, weights },
                                                            Layer { key: shade_key(), weights: shade }],
-                                 holes: vec![false; 16] }),
+                                 holes: vec![false; 16], volume: default() }),
             pools: vec![Pool { key: LiquidKey { zone: "sdm_e13".into(), name: 0x0001_0203 }, lo: Vec2::new(-1.5, -1.0), hi: Vec2::new(1.25, 2.0),
                                round: true, surface: GROUND - 0.25, depth: 1.5 }],
             kept: Kept::default(),

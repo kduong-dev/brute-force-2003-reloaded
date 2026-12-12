@@ -5,7 +5,7 @@
 //!
 //!  - **The tool** (`KEY`, B; play_editor.rs `TOOLS`, last on the toolbar; edit mode's only, and the
 //!    flat test map's: a level's terrain isn't the editor's). Its list's rows say what the left button
-//!    does (`Mode`): the brushes (`Brush`, under "Sculpt"), Erase (under "Paint") and every level's
+//!    does (`Mode`): the brushes (`Brush`, under "Sculpt" and "Caves"), Erase (under "Paint") and every level's
 //!    ground textures (under their levels, #195). Its buttons: the undo and the redo, the brush's
 //!    radius, strength and falloff, Set height's height (sculpting), the next ground's size and
 //!    spacing, a new ground and none. The left button held in the world sculpts or paints where the
@@ -28,7 +28,14 @@
 //!    middle where the stroke began, Set height toward the set height over the floor, each at most the
 //!    strength. The ground stays within DEPTH_RANGE of the floor. They leave a hole's vertices alone
 //!    (#692: those on no cell left, `Shape::on_ground`); Smooth evens a vertex by its neighbours on the
-//!    ground.
+//!    ground. They leave the corners of the volume ground's cells alone too (#714, `Shape::frozen`: its
+//!    rock is reshaped by Carve and Fill rock there).
+//!  - **Caves** (#714, play_editor_volume.rs, under "Caves" in the list): Carve and Fill rock dig the
+//!    ground's rock as a volume, a ball of the brush's radius where the pointer meets the ground or the
+//!    rock (its strength how fast, m/s; its falloff how round the blend), so a hill can have a tunnel
+//!    and a chamber in it with rock over them. The volume takes over the cells round what they change
+//!    (`Shape::taken`): drawn and met as its own faces there, the heights' triangles not, the two
+//!    meeting on the cells' sides. A ball marks the brush in place of the rings.
 //!  - **Cut and Fill** (#692, `cut_brush`): each frame the left button is held, every cell under the
 //!    brush, whole cells in or out, is taken out of the ground (Cut) or put back (Fill): a cell is under
 //!    it where the brush's weight at its middle is half or more (`weight`: inside the inner ring these
@@ -45,7 +52,8 @@
 //!    cut's leftover) is given the ground's round it (`fill_heights`: along x and z the lines between
 //!    the ground's vertices either side of it, blended, then evened), so a hole filled in a slope comes
 //!    back as the slope across it. Cut leaves a cell under a pool alone (a pool needs a bottom:
-//!    `Pool::over_cell`) and says how many it kept. **What's placed over a hole stays where it is**
+//!    `Pool::over_cell`) and says how many it kept, and a cell of the volume ground's (#714: its rock
+//!    has no hole). **What's placed over a hole stays where it is**
 //!    (the product owner's rule): a cut, a fill, their undo and redo move, drop or reseat no placed
 //!    thing, whatever it is (`Ground::lifts` gives none a lift over a cell whose hole changed, nor over
 //!    a hole), so a piece of scenery, a breakable, a turret or a light over a hole, an arch across one,
@@ -108,11 +116,14 @@
 //!
 //! Test hooks (play_testtools.rs `read_hooks`, timed on the controlled character's clock, which the
 //! edit mode's stand-in carries on; edit mode only): BF_EDITOR_GROUND=<s>,<word>[,<values>][;...]
-//! (`Op::read`): `new[,<size m>[,<spacing m>]]`, `remove`, `brush,<raise|lower|smooth|flatten|set|cut|fill>`,
+//! (`Op::read`): `new[,<size m>[,<spacing m>]]`, `remove`, `brush,<raise|lower|smooth|flatten|set|cut|fill|carve|rock>`,
 //! `radius,<m|+|->`, `strength,<m/s|+|->`, `falloff,<0..1|next>`, `height,<m over the floor|+|->`,
 //! `size,<m|next>`, `spacing,<m|next>`, `stroke,<x0>,<z0>,<x1>,<z1>[,<secs>]` (the brush taken from
 //! (x0, z0) to (x1, z1) over `secs` s, 1 by default, as a held button takes it), `hold[,<x>,<z>][,<secs>]`
-//! (the brush held there, or at the pointer, BF_TEST_POINTER's), `undo[,<n>]`, `redo[,<n>]`; and the
+//! (the brush held there, or at the pointer, BF_TEST_POINTER's), the rock's (#714)
+//! `carve,<x>,<y>,<z>,<radius>,<strength>[,<secs>]` (Carve picked at that radius and strength and held
+//! at that point in the world) or `carve,<x0>,<y0>,<z0>,<x1>,<y1>,<z1>,<radius>,<strength>[,<secs>]`
+//! (taken along the line), and `rock,...` the same for Fill rock, `undo[,<n>]`, `redo[,<n>]`; and the
 //! paint's (#195): `paint,<texture>` (a texture row picked, once the list is in: `<level>:<n>`, the
 //! level's n-th layer from 0, its ground; `<level>:h_<texture or material>`; `h_<...>` alone, the first
 //! level's with it), `erase` (Erase picked), `shade` (Shade picked, #705). `strength` sets the strength
@@ -183,6 +194,13 @@ pub(super) const START_SPACING: usize = 1;
 const START_RADIUS: f32 = 4.0;
 const RADIUS_STEP: f32 = 1.25;
 const RADIUS_RANGE: (f32, f32) = (0.5, 24.0);
+/// Carve's and Fill rock's largest radius (m, #714): the PO's choice, for the frame time. A 24 m ball held
+/// (RADIUS_RANGE's top) took 33 to 61 ms a frame at the 95th percentile and up to 40 to 95 ms, its rock
+/// settled with every step of the hold (#714's runs, BF_FRAME_TIME_LOG: the arena's part of the settling
+/// grows with the ball's surface); a 12 m one 15 to 22 ms and up to 20 to 36 (viewer/docs/editor.md "Caves:
+/// the volume ground", its cost). The heights brushes, Cut, Fill and the paint keep RADIUS_RANGE. A larger
+/// radius carried over from them shows and acts as this (`radius_of`).
+const ROCK_RADIUS: f32 = 12.0;
 /// The brush's strength (m/s at its full weight: how fast Raise and Lower move the ground, and the
 /// most Smooth, Flatten and Set height move it): at the start, a step's factor, and its range. The
 /// demo's.
@@ -226,7 +244,8 @@ const PAINT_RANGE: (f32, f32) = (0.1, 8.0);
 const FIRST_LIQUID_ROW: usize = BRUSHES.len();
 
 /// A brush (the tool's list's rows, in `BRUSHES`' order): the five that move the heights (`brush`), then
-/// Cut and Fill (#692), which take cells out of the ground and put them back (`cut_brush`).
+/// Cut and Fill (#692), which take cells out of the ground and put them back (`cut_brush`), then Carve
+/// and Fill rock (#714), which dig the volume ground's rock and put it back (play_editor_volume.rs).
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(super) enum Brush {
     #[default]
@@ -237,6 +256,8 @@ pub(super) enum Brush {
     Set,
     Cut,
     Fill,
+    Carve,
+    Rock,
 }
 
 impl Brush {
@@ -244,11 +265,33 @@ impl Brush {
     fn holes(self) -> bool {
         matches!(self, Brush::Cut | Brush::Fill)
     }
+
+    /// Whether it carves the volume ground's rock or fills it (#714) rather than moving heights.
+    fn rock(self) -> bool {
+        matches!(self, Brush::Carve | Brush::Rock)
+    }
+}
+
+/// The radius range of what's picked: RADIUS_RANGE, its top ROCK_RADIUS for Carve and Fill rock (#714,
+/// the PO's cap). The buttons, the wheel and the hooks' `radius` step or set the radius within it.
+fn radius_range(g: &Ground) -> (f32, f32) {
+    match g.mode == Mode::Sculpt && g.brush.rock() {
+        true => (RADIUS_RANGE.0, ROCK_RADIUS),
+        false => RADIUS_RANGE,
+    }
+}
+
+/// The radius of what's picked, shown (the panel's note, the ball) and used: the tool's, held to its
+/// range (`radius_range`): a radius over 12 m kept from a heights brush is 12 m for Carve and Fill rock
+/// (#714), and the heights brush picked again has it back if it wasn't changed meanwhile.
+fn radius_of(g: &Ground) -> f32 {
+    g.radius.min(radius_range(g).1)
 }
 
 /// The brushes as the list has them: each with its row's name, its detail and the hook's word. Cut and
-/// Fill last (#692), so the rows before them keep their places.
-const BRUSHES: [(Brush, &str, &str, &str); 7] = [
+/// Fill after the five (#692), then Carve and Fill rock (#714, under "Caves": `rows`), so the rows before
+/// them keep their places.
+const BRUSHES: [(Brush, &str, &str, &str); 9] = [
     (Brush::Raise, "Raise", "up", "raise"),
     (Brush::Lower, "Lower", "down", "lower"),
     (Brush::Smooth, "Smooth", "evens it", "smooth"),
@@ -256,6 +299,8 @@ const BRUSHES: [(Brush, &str, &str, &str); 7] = [
     (Brush::Set, "Set height", "to the set height", "set"),
     (Brush::Cut, "Cut", "a hole through it", "cut"),
     (Brush::Fill, "Fill", "the hole put back", "fill"),
+    (Brush::Carve, "Carve", "a cave into the rock", "carve"),
+    (Brush::Rock, "Fill rock", "the rock put back, or more", "rock"),
 ];
 
 /// What the left button does, the list's pick: sculpt with `Ground::brush`, paint a ground texture or
@@ -295,22 +340,54 @@ pub(super) struct Layer {
 /// (`check`): 1 to MAX_CELLS cells a side (the arena's `height_at` and `reshape_ground` pass a grid of
 /// none by, the brush and the drawing don't), `(cells + 1)^2` heights and as many weights in each
 /// layer, at most MAX_LAYERS layers, a flag a cell. A layer whose texture the list hasn't (a stale key)
-/// is kept and not drawn, the level's others still are (play_editor_paint.rs `Painter::unknown`).
+/// is kept and not drawn, the level's others still are (play_editor_paint.rs `Painter::unknown`). Its
+/// volume ground's rock (#714, play_editor_volume.rs `Volume`: none until Carve or Fill rock changes it)
+/// isn't in the file yet (#653's part 6): a map file's ground has none.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Shape {
     pub(super) grid: GroundGrid,
     pub(super) heights: Vec<f32>,
     pub(super) paint: Vec<Layer>,
     pub(super) holes: Vec<bool>,
+    pub(super) volume: super::editor_volume::Volume,
 }
 
 impl Shape {
     /// A flat ground at the floor's height (GROUND), `size` m a side at `spacing`, centred on the
-    /// map's middle, with no holes.
+    /// map's middle, with no holes and no rock of its own.
     pub(super) fn flat(size: f32, spacing: f32) -> Shape {
         let cells = (size / spacing).round() as u32;
         let grid = GroundGrid { origin: Vec2::splat(-size * 0.5), spacing, cells };
-        Shape { grid, heights: vec![GROUND; grid.side() * grid.side()], paint: vec![], holes: vec![false; (cells as usize).pow(2)] }
+        Shape { grid, heights: vec![GROUND; grid.side() * grid.side()], paint: vec![], holes: vec![false; (cells as usize).pow(2)], volume: default() }
+    }
+
+    /// Whether cell (i, j) is the volume ground's (#714, play_editor_volume.rs's seam): a sample on its
+    /// square changed by Carve or Fill rock, and not a hole (#692). Its rock's faces are drawn and met
+    /// there, its heights' two triangles aren't (`shown`). Not one off the grid.
+    pub(super) fn taken(&self, i: usize, j: usize) -> bool {
+        let n = self.grid.cells as usize;
+        i < n && j < n && self.volume.edited(j * n + i) && !self.holes[j * n + i]
+    }
+
+    /// Whether cell (i, j)'s two triangles of the heights are drawn and met: neither a hole (#692) nor the
+    /// volume ground's (#714, `taken`).
+    pub(super) fn shown(&self, i: usize, j: usize) -> bool {
+        !self.hole(i, j) && !self.taken(i, j)
+    }
+
+    /// Whether vertex (i, j) is a corner of a cell the volume ground has taken (#714, `taken`): the
+    /// heights brushes leave it alone (`brush`), so the rock and the heights round it meet where they
+    /// did (play_editor_volume.rs's seam).
+    pub(super) fn frozen(&self, i: usize, j: usize) -> bool {
+        !self.volume.is_empty()
+            && [(i.wrapping_sub(1), j.wrapping_sub(1)), (i, j.wrapping_sub(1)), (i.wrapping_sub(1), j), (i, j)].into_iter().any(|(a, b)| self.taken(a, b))
+    }
+
+    /// The cells the volume ground has taken (#714, `taken`), a flag a cell (`j cells + i`), as the
+    /// arena takes them (arena.rs `take_ground`).
+    pub(super) fn taken_flags(&self) -> Vec<bool> {
+        let n = self.grid.cells as usize;
+        (0..n * n).map(|k| self.taken(k % n, k / n)).collect()
     }
 
     /// Whether cell (i, j) is cut out (#692); not one off the grid.
@@ -436,7 +513,8 @@ pub(super) fn join(a: Option<Span>, b: Span) -> Span {
 /// changed or taken away, `what` in words), with the heights its basin's dig moved (a `Heights`); or a
 /// Cut or Fill stroke's holes (#692: the flags of the box of cells `cells`, `cut`'s order, before and
 /// after; whether it filled; the heights Fill gave the vertices it put back on the ground, a `Heights`,
-/// if it gave any).
+/// if it gave any); or a Carve or Fill rock stroke's rock (#714: the volume ground's chunks it changed,
+/// before and after, play_editor_volume.rs `Chunks`; whether it filled).
 #[derive(Clone, Debug)]
 pub(super) enum Change {
     Heights { grid: GroundGrid, span: Span, before: Vec<f32>, after: Vec<f32> },
@@ -444,6 +522,7 @@ pub(super) enum Change {
     Remade { before: Option<Shape>, after: Option<Shape> },
     Pools { what: &'static str, before: Vec<Pool>, after: Vec<Pool>, dug: Option<Box<Change>> },
     Holes { grid: GroundGrid, cells: Span, before: Vec<bool>, after: Vec<bool>, fill: bool, heights: Option<Box<Change>> },
+    Rock { grid: GroundGrid, before: super::editor_volume::Chunks, after: super::editor_volume::Chunks, fill: bool },
 }
 
 impl Change {
@@ -457,26 +536,32 @@ impl Change {
             Change::Pools { what, .. } => what,
             Change::Holes { fill: false, .. } => "cut",
             Change::Holes { fill: true, .. } => "filling",
+            Change::Rock { fill: false, .. } => "carving",
+            Change::Rock { fill: true, .. } => "rock filling",
         }
     }
 }
 
 /// What drives a stroke: the left button held (the brush where the pointer meets the ground), or a
 /// hook (`Op::Stroke`): from `from` to `to` (x, z) over `secs` s, `t` s of it gone; held at `from`
-/// with no `to`, and at the pointer with neither.
+/// with no `to`, and at the pointer with neither; or a rock hook's (#714, `Op::Rock`): from `from` to
+/// `to` (points in the world, the same for one held still) over `secs` s, `t` s of it gone.
 #[derive(Clone, Copy, Debug)]
 enum Driver {
     Mouse,
     Path { from: Option<Vec2>, to: Option<Vec2>, secs: f32, t: f32 },
+    Line { from: Vec3, to: Vec3, secs: f32, t: f32 },
 }
 
 /// What a stroke changes as it was when it began (its step's before): the heights (sculpting), the
-/// layers (painting and erasing, #195), or the holes and the heights (Cut and Fill, #692: whether it
-/// fills, as the brush was when it began).
+/// layers (painting and erasing, #195), the holes and the heights (Cut and Fill, #692: whether it
+/// fills, as the brush was when it began), or the volume ground's rock (Carve and Fill rock, #714: its
+/// chunks, shared until changed, and whether it fills).
 enum Was {
     Heights(Vec<f32>),
     Layers(Vec<Layer>),
     Holes { holes: Vec<bool>, heights: Vec<f32>, fill: bool },
+    Rock { chunks: std::collections::HashMap<super::editor_volume::Key, super::editor_volume::Samples>, fill: bool },
 }
 
 /// A stroke under way: what it changes as it was when it began, what it does (the pick as it began:
@@ -522,6 +607,9 @@ enum Op {
     Spacing(Option<f32>),
     /// a hook's stroke (`Driver::Path`)
     Stroke { from: Option<Vec2>, to: Option<Vec2>, secs: f32 },
+    /// a rock hook's stroke (#714, `Driver::Line`): Carve or Fill rock picked at this radius and
+    /// strength, held at `from` or taken to `to` over `secs` s
+    Rock { fill: bool, from: Vec3, to: Vec3, radius: f32, strength: f32, secs: f32 },
     Undo(usize),
     Redo(usize),
     /// a texture picked (#195): by a hook's words (`Painter::find`, once the list is in), or a row's
@@ -579,6 +667,22 @@ impl Op {
                 (Some(x), Some(z)) => vec![Op::Stroke { from: Some(Vec2::new(x, z)), to: None, secs: num(2).unwrap_or(HOOK_SECS).max(0.0) }],
                 _ => vec![Op::Stroke { from: None, to: None, secs: num(0).unwrap_or(HOOK_SECS).max(0.0) }],
             },
+            // (#714: `<x>,<y>,<z>,<radius>,<strength>[,<secs>]` held there, or `<x0>,<y0>,<z0>,<x1>,<y1>,<z1>,<radius>,<strength>[,<secs>]`
+            // taken along the line)
+            "carve" | "rock" => {
+                let fill = word == "rock";
+                let all: Option<Vec<f32>> = args.iter().map(|x| x.trim().parse::<f32>().ok()).collect();
+                match all.as_deref() {
+                    Some(&[x, y, z, radius, strength]) | Some(&[x, y, z, radius, strength, _]) => {
+                        let from = Vec3::new(x, y, z);
+                        vec![Op::Rock { fill, from, to: from, radius, strength, secs: num(5).unwrap_or(HOOK_SECS).max(0.0) }]
+                    }
+                    Some(&[x0, y0, z0, x1, y1, z1, radius, strength]) | Some(&[x0, y0, z0, x1, y1, z1, radius, strength, _]) => {
+                        vec![Op::Rock { fill, from: Vec3::new(x0, y0, z0), to: Vec3::new(x1, y1, z1), radius, strength, secs: num(8).unwrap_or(HOOK_SECS).max(0.0) }]
+                    }
+                    _ => vec![],
+                }
+            }
             "undo" => vec![Op::Undo(count())],
             "redo" => vec![Op::Redo(count())],
             "paint" => args.first().map(|a| Op::Paint(a.trim().to_string())).into_iter().collect(),
@@ -603,8 +707,8 @@ impl Op {
             _ => vec![],
         };
         if ops.is_empty() {
-            println!("test tools: BF_EDITOR_GROUND: {word} {args:?}? (new, remove, brush, radius, strength, falloff, height, size, spacing, stroke, hold, undo, redo, paint, \
-                      erase, shade, liquid, pour, pick, surface, depth, width, length, round, dig, drain)");
+            println!("test tools: BF_EDITOR_GROUND: {word} {args:?}? (new, remove, brush, radius, strength, falloff, height, size, spacing, stroke, hold, carve, \
+                      rock, undo, redo, paint, erase, shade, liquid, pour, pick, surface, depth, width, length, round, dig, drain)");
         }
         ops
     }
@@ -664,6 +768,11 @@ pub(super) struct Ground {
     /// BF_EDITOR_DRAG's drag with the tool open (#186): the pointer it takes from its start to its end,
     /// the left button held down over it (a stroke, a pool's drag; 0 s and no move, a click)
     hook_drag: Option<HookDrag>,
+    /// the volume ground's samples changed since its drawing and arena last had them (#714, a box of
+    /// them: play_editor_volume.rs `Region`; the cells it took or gave back are in `holed`), and its
+    /// drawing
+    carved: Option<super::editor_volume::Region>,
+    rock: super::editor_volume::Drawn,
 }
 
 impl Default for Ground {
@@ -672,7 +781,7 @@ impl Default for Ground {
                  paint: START_PAINT,
                  brush: Brush::Raise, radius: START_RADIUS, strength: START_STRENGTH, falloff: START_FALLOFF, height: START_HEIGHT, size: START_SIZE,
                  spacing: START_SPACING, stroke: None, queue: VecDeque::new(), at: None, chunks: vec![], plane_mesh: None, pools: vec![], pool: None,
-                 drag: None, round: false, depth: super::editor_pools::START_DEPTH, hook_drag: None }
+                 drag: None, round: false, depth: super::editor_pools::START_DEPTH, hook_drag: None, carved: None, rock: default() }
     }
 }
 
@@ -852,6 +961,17 @@ impl Ground {
                     self.apply(h, forward)?;
                 }
             }
+            // (#714: the rock's chunks as they were or are, and the cells that takes or gives back)
+            Change::Rock { grid, before, after, .. } => {
+                let shape = self.shape.as_mut().filter(|s| s.grid == *grid).ok_or("the ground it carved isn't there")?;
+                let done = super::editor_volume::put_back(shape, if forward { after } else { before });
+                if let Some(r) = done.samples {
+                    self.carved = Some(super::editor_volume::join_region(self.carved, r));
+                }
+                if let Some(cells) = done.cells {
+                    self.touch_cells(cells);
+                }
+            }
         }
         Ok(())
     }
@@ -914,6 +1034,8 @@ impl Ground {
             _ => self.settled = self.shape.clone(),
         }
         (self.dirty, self.remade, self.loaded, self.holed, self.painted, self.relayered) = (None, false, false, None, None, false);
+        // (#714: the rock's drawing and arena have it, play_editor_volume.rs `settle`)
+        self.carved = None;
     }
 }
 
@@ -1062,7 +1184,7 @@ fn ground_tool(mut ground: ResMut<Ground>, mut sel: ResMut<Selection>, mut tools
         g.queue.push_back(if shift { Op::Strength(a) } else { Op::Radius(a) });
     }
     while let Some(op) = g.queue.front().cloned() {
-        if g.stroke.is_some() && matches!(op, Op::New(..) | Op::Remove | Op::Stroke { .. } | Op::Undo(_) | Op::Redo(_) | Op::Fill(..) | Op::Dig) {
+        if g.stroke.is_some() && matches!(op, Op::New(..) | Op::Remove | Op::Stroke { .. } | Op::Rock { .. } | Op::Undo(_) | Op::Redo(_) | Op::Fill(..) | Op::Dig) {
             break;
         }
         // (a hook's texture or liquid by its words waits for its list, and what's after it with it)
@@ -1101,6 +1223,8 @@ fn ground_tool(mut ground: ResMut<Ground>, mut sel: ResMut<Selection>, mut tools
             let xz = to.map_or(f, |to| f.lerp(to, k));
             Some(Vec3::new(xz.x, height_of(g.shape.as_ref(), xz.x, xz.y), xz.y))
         }
+        // (#714: a rock hook's point, in the world)
+        Some(Driver::Line { from, to, secs, t }) => Some(from.lerp(to, if secs > 0.0 { (t / secs).clamp(0.0, 1.0) } else { 1.0 })),
         Some(_) => pointed(),
         None if open => pointed(),
         None => None,
@@ -1145,6 +1269,28 @@ fn ground_tool(mut ground: ResMut<Ground>, mut sel: ResMut<Selection>, mut tools
         if let Some(at) = g.at.filter(|_| dt > 0.0) {
             let falloff = FALLOFFS[g.falloff];
             let (span, what) = match &s.mode {
+                // (#714: Carve or Fill rock, as the stroke began, against the rock as it began; the samples it changed, and the
+                // cells it took or gave back)
+                Mode::Sculpt if matches!(s.was, Was::Rock { .. }) => {
+                    let Was::Rock { chunks: was, fill } = &s.was else { unreachable!() };
+                    let fill = *fill;
+                    let began = std::time::Instant::now();
+                    // (its radius held to ROCK_RADIUS whatever's picked now)
+                    let radius = g.radius.min(ROCK_RADIUS);
+                    let done = super::editor_volume::brush(shape, was, at, &super::editor_volume::Rule { fill, radius, amount: g.strength * dt, falloff });
+                    if let Some(r) = done.samples {
+                        g.carved = Some(super::editor_volume::join_region(g.carved, r));
+                    }
+                    if let Some(cells) = done.cells {
+                        g.holed = Some(join(g.holed, cells));
+                    }
+                    if std::env::var("BF_GROUND_LOG").is_ok() {
+                        println!("t {:.2}: ground: {} at {:.2}: {} samples from {:?} to {:?}, cells {:?}: {:.2} ms", player.sim_time,
+                                 if fill { "Fill rock" } else { "Carve" }, at, done.count, done.samples.map(|r| r.0), done.samples.map(|r| r.1), done.cells,
+                                 began.elapsed().as_secs_f64() * 1000.0);
+                    }
+                    (None, String::new())
+                }
                 // (#692: Cut or Fill, as the stroke began; the cells it changed, and the heights Fill gave)
                 Mode::Sculpt if matches!(s.was, Was::Holes { .. }) => {
                     let fill = matches!(s.was, Was::Holes { fill: true, .. });
@@ -1163,7 +1309,7 @@ fn ground_tool(mut ground: ResMut<Ground>, mut sel: ResMut<Selection>, mut tools
                     (done.heights, "Fill's heights".to_string())
                 }
                 // (a brush picked under way of another kind than the stroke's: nothing until the next)
-                Mode::Sculpt if g.brush.holes() => (None, String::new()),
+                Mode::Sculpt if g.brush.holes() || g.brush.rock() => (None, String::new()),
                 Mode::Sculpt => {
                     let goal = match g.brush {
                         Brush::Flatten => *s.level.get_or_insert(height_of(Some(shape), at.x, at.z)),
@@ -1207,7 +1353,7 @@ fn ground_tool(mut ground: ResMut<Ground>, mut sel: ResMut<Selection>, mut tools
         }
         done = match &mut s.by {
             Driver::Mouse => !held,
-            Driver::Path { secs, t, .. } => {
+            Driver::Path { secs, t, .. } | Driver::Line { secs, t, .. } => {
                 *t += dt;
                 *t >= *secs
             }
@@ -1231,6 +1377,11 @@ fn ground_tool(mut ground: ResMut<Ground>, mut sel: ResMut<Selection>, mut tools
         if let Some(p) = g.pool.and_then(|i| g.pools.get(i)).filter(|_| open) {
             super::editor_pools::outline_picked(&mut gizmos, p);
         }
+        return;
+    }
+    // (#714) Carve's and Fill rock's ball, in place of the rings
+    if let Some(at) = g.at.filter(|_| floor && (open || g.stroke.is_some()) && g.mode == Mode::Sculpt && g.brush.rock()) {
+        super::editor_volume::mark(&mut gizmos, at, radius_of(g), RING);
         return;
     }
     // the rings: the brush's and its falloff's inner one, on the ground; Cut's and Fill's inner one where
@@ -1370,12 +1521,13 @@ fn options(g: &Ground, sel: &Selection) -> Vec<(ToolButton, Op)> {
     out
 }
 
-/// The list's rows: the brushes (under "Sculpt"), once their list is in every level's liquids (under
-/// "Liquids": play_editor_pools.rs `Pourer::rows`, #186), Erase and Shade (under "Paint", #705) and,
-/// once their list is in, every level's ground textures under their levels (play_editor_paint.rs
-/// `Painter::rows`, #195).
+/// The list's rows: the brushes (under "Sculpt"; Carve and Fill rock under "Caves", #714), once their
+/// list is in every level's liquids (under "Liquids": play_editor_pools.rs `Pourer::rows`, #186), Erase
+/// and Shade (under "Paint", #705) and, once their list is in, every level's ground textures under their
+/// levels (play_editor_paint.rs `Painter::rows`, #195).
 fn rows(lists: Lists) -> Vec<ListRow> {
-    let brushes = BRUSHES.iter().map(|b| ListRow { label: b.1.into(), category: "Sculpt".into(), detail: b.2.into(), keys: b.3.into(), ..default() });
+    let brushes = BRUSHES.iter().map(|b| ListRow { label: b.1.into(), category: if b.0.rock() { "Caves" } else { "Sculpt" }.into(), detail: b.2.into(),
+                                                   keys: b.3.into(), ..default() });
     let erase = ListRow { label: "Erase".into(), category: "Paint".into(), detail: "back to the floor".into(), keys: "erase paint".into(), ..default() };
     let shade = ListRow { label: "Shade".into(), category: "Paint".into(), detail: "darker, the baked light".into(), keys: "shade dark shadow light".into(),
                           ..default() };
@@ -1401,7 +1553,7 @@ fn publish(g: &Ground, sel: &Selection, seam: &mut ToolLists, floor: bool, lists
         Mode::Paint(key) => painter.entry_of(key).map(|e| erase + 2 + e),
     };
     let next = format!("{} m at {} m", SIZES[g.size], SPACINGS[g.spacing]);
-    let how = format!("radius {:.1} m, falloff {:.0}%", g.radius, FALLOFFS[g.falloff] * 100.0);
+    let how = format!("radius {:.1} m, falloff {:.0}%", radius_of(g), FALLOFFS[g.falloff] * 100.0);
     let mut note = match &g.mode {
         // (Cut and Fill have no strength, #692)
         Mode::Sculpt if g.brush.holes() => format!("{}: {how}", BRUSHES.iter().find(|b| b.0 == g.brush).map_or("", |b| b.1)),
@@ -1444,6 +1596,11 @@ fn publish(g: &Ground, sel: &Selection, seam: &mut ToolLists, floor: bool, lists
             let painted = match world::arena().map_or(0, |a| a.holes()) {
                 0 => painted,
                 k => format!("{painted}, {k} cut out"),
+            };
+            // (#714: the arena's count of the cells the volume ground has taken, as the holes')
+            let painted = match world::arena().map_or(0, |a| a.taken()) {
+                0 => painted,
+                k => format!("{painted}, {k} of rock"),
             };
             if now == next { format!("Ground {now} ({} cells a side{painted})", s.grid.cells) } else { format!("Ground {now}{painted}; New ground: {next}") }
         }
@@ -1502,7 +1659,11 @@ fn apply(op: Op, g: &mut Ground, sel: &mut Selection, floor: bool, lists: Lists,
         Op::Brush(b) => {
             (g.brush, g.mode) = (b, Mode::Sculpt);
             let name = BRUSHES.iter().find(|x| x.0 == b).map_or("", |x| x.1);
-            say.say(format!("Brush: {name}"));
+            // (#714: a radius kept over the rock's cap, said)
+            match radius_of(g) < g.radius {
+                true => say.say(format!("Brush: {name} (radius {:.1} m: Carve's and Fill rock's most)", radius_of(g))),
+                false => say.say(format!("Brush: {name}")),
+            }
         }
         Op::Erase => {
             g.mode = Mode::Erase;
@@ -1607,9 +1768,12 @@ fn apply(op: Op, g: &mut Ground, sel: &mut Selection, floor: bool, lists: Lists,
             say.say(format!("Paint: {} h_{:08x} ({})", key.zone, painter.texture_of(&key).unwrap_or(key.material), painter.describe(&key)));
             g.mode = Mode::Paint(key);
         }
+        // (#714: from the radius shown, within the pick's range: Carve and Fill rock to 12 m)
         Op::Radius(a) => {
-            g.radius = step(g.radius, RADIUS_STEP, a, RADIUS_RANGE);
-            say.say(format!("Brush radius {:.1} m", g.radius));
+            let range = radius_range(g);
+            g.radius = step(radius_of(g), RADIUS_STEP, a, range);
+            let most = if range.1 < RADIUS_RANGE.1 && g.radius >= range.1 { " (Carve's and Fill rock's most)" } else { "" };
+            say.say(format!("Brush radius {:.1} m{most}", g.radius));
         }
         Op::Strength(a) => match g.mode {
             Mode::Sculpt => {
@@ -1662,6 +1826,13 @@ fn apply(op: Op, g: &mut Ground, sel: &mut Selection, floor: bool, lists: Lists,
             say.say(format!("Next ground {} m at {} m: New ground makes it", SIZES[g.size], SPACINGS[g.spacing]));
         }
         Op::Stroke { from, to, secs } => start_stroke(g, sel, Driver::Path { from, to, secs, t: 0.0 }, floor, say),
+        // (#714: the brush, its radius and strength as the hook says, held to the buttons' ranges, then its stroke)
+        Op::Rock { fill, from, to, radius, strength, secs } => {
+            (g.brush, g.mode) = (if fill { Brush::Rock } else { Brush::Carve }, Mode::Sculpt);
+            g.radius = radius.clamp(RADIUS_RANGE.0, ROCK_RADIUS);
+            g.strength = strength.clamp(STRENGTH_RANGE.0, STRENGTH_RANGE.1);
+            start_stroke(g, sel, Driver::Line { from, to, secs, t: 0.0 }, floor, say);
+        }
         Op::Undo(n) => sel.ask_undo(false, n),
         Op::Redo(n) => sel.ask_undo(true, n),
     }
@@ -1779,6 +1950,7 @@ fn start_stroke(g: &mut Ground, sel: &mut Selection, by: Driver, floor: bool, sa
         let (size, at) = (SIZES[g.size], g.at.map(|a| a.xz()));
         let place = match by {
             Driver::Path { from: Some(f), .. } => Some(f),
+            Driver::Line { from, .. } => Some(from.xz()),
             _ => at,
         };
         if place.is_some_and(|p| p.x.abs() >= size * 0.5 || p.y.abs() >= size * 0.5) {
@@ -1788,6 +1960,8 @@ fn start_stroke(g: &mut Ground, sel: &mut Selection, by: Driver, floor: bool, sa
     }
     let Some(shape) = g.shape.as_mut() else { return };
     let was = match &g.mode {
+        // (#714: Carve or Fill rock, which this stroke stays)
+        Mode::Sculpt if g.brush.rock() => Was::Rock { chunks: shape.volume.snapshot(), fill: g.brush == Brush::Rock },
         // (#692: Cut or Fill, which this stroke stays)
         Mode::Sculpt if g.brush.holes() => Was::Holes { holes: shape.holes.clone(), heights: shape.heights.clone(), fill: g.brush == Brush::Fill },
         Mode::Sculpt => Was::Heights(shape.heights.clone()),
@@ -1872,6 +2046,17 @@ fn end_stroke(g: &mut Ground, sel: &mut Selection, say: &mut Say) {
             let what = if fill { format!("Filled: {} frames, {cells} put back", s.frames) } else { format!("Cut: {} frames, {cells} taken out{kept}", s.frames) };
             say.say(format!("{what} ({})", sel.depth()));
         }
+        // (#714: the rock's chunks it changed, before and after)
+        Was::Rock { chunks: was, fill } => {
+            let (before, after) = shape.volume.changes(&was);
+            if after.0.is_empty() {
+                return;
+            }
+            let (k, taken) = (after.0.len(), shape.taken_flags().iter().filter(|t| **t).count());
+            sel.record_ground(Change::Rock { grid: shape.grid, before, after, fill });
+            let what = if fill { "Filled with rock" } else { "Carved" };
+            say.say(format!("{what}: {} frames, {k} chunks of the rock changed, {taken} cells of rock ({})", s.frames, sel.depth()));
+        }
     }
 }
 
@@ -1938,8 +2123,9 @@ fn brush(shape: &mut Shape, at: Vec2, rule: &Rule) -> Option<Span> {
             let p = grid.point(i, j, 0.0);
             let w = weight(Vec2::new(p.x, p.z).distance(at), rule.radius, rule.falloff);
             let k = j * side + i;
-            // (#692: a vertex on the ground alone, its own cells looked at; on a ground with no hole every one is)
-            if w <= 0.0 || !shape.on_ground(i, j) {
+            // (#692: a vertex on the ground alone, its own cells looked at; on a ground with no hole every one is. #714:
+            // not a corner of the volume ground's cells, whose rock is its own)
+            if w <= 0.0 || !shape.on_ground(i, j) || shape.frozen(i, j) {
                 continue;
             }
             let h = shape.heights[k];
@@ -1961,7 +2147,7 @@ fn brush(shape: &mut Shape, at: Vec2, rule: &Rule) -> Option<Span> {
                     }
                 }
                 Brush::Flatten | Brush::Set => toward(rule.goal),
-                Brush::Cut | Brush::Fill => h,
+                Brush::Cut | Brush::Fill | Brush::Carve | Brush::Rock => h,
             }.clamp(lo, hi);
             if new != h {
                 shape.heights[k] = new;
@@ -2100,7 +2286,8 @@ fn cut_brush(shape: &mut Shape, at: Vec2, rule: &CutRule, pools: &[Pool], kept: 
     let mut put = vec![];
     for j in j0 as usize..=j1 as usize {
         for i in i0 as usize..=i1 as usize {
-            if shape.holes[j * n + i] != rule.fill {
+            // (#714: not a cell of the volume ground's, whose rock has no hole)
+            if shape.holes[j * n + i] != rule.fill || shape.taken(i, j) {
                 continue;
             }
             let mid = grid.origin + Vec2::new(i as f32 + 0.5, j as f32 + 0.5) * s;
@@ -2299,8 +2486,9 @@ pub(super) fn chunk_attributes(shape: &Shape, c: (usize, usize)) -> (Vec<[f32; 3
 
 /// Piece `c`'s triangles: two a cell, split and wound as its collision's (`GroundGrid::cell_tris`),
 /// so what's drawn is what's met, facing up; none for a cell cut out (#692: a hole is nothing, from
-/// above or below). A piece cut out whole has one triangle of no size, at its first vertex, which
-/// draws nothing (its index list isn't empty).
+/// above or below) or taken by the volume ground (#714: its rock's faces are drawn there,
+/// play_editor_volume.rs; `Shape::shown`). A piece cut out whole has one triangle of no size, at its
+/// first vertex, which draws nothing (its index list isn't empty).
 fn chunk_indices(shape: &Shape, c: (usize, usize)) -> Vec<u32> {
     let ((i0, j0), (i1, j1)) = chunk_span(&shape.grid, c);
     let w = i1 - i0 + 1;
@@ -2308,7 +2496,7 @@ fn chunk_indices(shape: &Shape, c: (usize, usize)) -> Vec<u32> {
     let mut out = vec![];
     for j in j0..j1 {
         for i in i0..i1 {
-            if !shape.hole(i, j) {
+            if shape.shown(i, j) {
                 out.extend([k(i, j), k(i, j + 1), k(i + 1, j), k(i + 1, j), k(i, j + 1), k(i + 1, j + 1)]);
             }
         }
@@ -2389,8 +2577,8 @@ fn draw_ground(mut commands: Commands, mut ground: ResMut<Ground>, floor: Option
                mut parts: Query<(&mut Mesh3d, &mut Visibility)>, places: Query<&Transform>, mut boxes: Query<&mut Aabb>, mut player: ResMut<Player>,
                mut squad: ResMut<Squad>) {
     let g = &mut *ground;
-    // (the paint alone changed: its drawing has it, `settle` says so)
-    if !g.changed() {
+    // (the paint alone changed: its drawing has it, `settle` says so. #714: the rock alone, below)
+    if !g.changed() && g.carved.is_none() {
         if g.painted.is_some() || g.relayered {
             g.settle();
         }
@@ -2499,6 +2687,18 @@ fn draw_ground(mut commands: Commands, mut ground: ResMut<Ground>, floor: Option
             let cut = g.holed.map_or(String::new(), |(a, b)| format!(", the holes of cells {a:?} to {b:?}"));
             println!("t {:.2}: ground: vertices {lo:?} to {hi:?}{cut}: arena {arena:.2} ms, {made} pieces drawn again, {:.2} ms in all", player.sim_time,
                      started.elapsed().as_secs_f32() * 1000.0);
+        }
+    }
+    // (#714) the volume ground's rock: its arena and drawing (made anew with the ground; else the cells it took or gave back,
+    // the cells round heights that changed under it, and the chunks round the samples a stroke or a step changed)
+    let rock = Instant::now();
+    if let Some(done) = super::editor_volume::settle(&mut commands, &mut meshes, floor.as_ref().map(|f| &f.material), &mut g.rock, g.shape.as_ref(), g.remade,
+                                                       g.holed, g.dirty, g.carved) {
+        if log {
+            let (chunks, faces) = world::arena().map_or((0, 0), |a| a.volume_counts());
+            println!("t {:.2}: ground: rock: {} chunks made again ({} faces), {} changed in the arena ({chunks} chunks, {faces} faces there): {:.2} ms \
+                      (faces {:.2}, arena {:.2})", player.sim_time, done.chunks, done.faces, done.met, rock.elapsed().as_secs_f32() * 1000.0, done.faces_ms,
+                     done.arena_ms);
         }
     }
     // (#692) the arena's last hole gone: what fell through it is taken out (play_editor_edge.rs `seal`)
@@ -2922,6 +3122,15 @@ mod tests {
         assert_eq!(Op::read("dig", &[]), [Op::Dig]);
         assert_eq!(Op::read("drain", &[]), [Op::Drain]);
         assert!(Op::read("pour", &a(&["1", "2", "3"])).is_empty() && Op::read("pick", &[]).is_empty() && Op::read("liquid", &[]).is_empty());
+        // (#714's rock)
+        assert_eq!(Op::read("brush", &a(&["carve"])), [Op::Brush(Brush::Carve)]);
+        assert_eq!(Op::read("brush", &a(&["rock"])), [Op::Brush(Brush::Rock)]);
+        let p = Vec3::new(1.0, 2.0, 3.0);
+        assert_eq!(Op::read("carve", &a(&["1", "2", "3", "1.5", "4"])), [Op::Rock { fill: false, from: p, to: p, radius: 1.5, strength: 4.0, secs: HOOK_SECS }]);
+        assert_eq!(Op::read("rock", &a(&["1", "2", "3", "1.5", "4", "2"])), [Op::Rock { fill: true, from: p, to: p, radius: 1.5, strength: 4.0, secs: 2.0 }]);
+        assert_eq!(Op::read("carve", &a(&["1", "2", "3", "4", "5", "6", "2", "8", "3"])),
+                   [Op::Rock { fill: false, from: p, to: Vec3::new(4.0, 5.0, 6.0), radius: 2.0, strength: 8.0, secs: 3.0 }]);
+        assert!(Op::read("carve", &a(&["1", "2", "3"])).is_empty() && Op::read("rock", &a(&["1", "2", "3", "4", "x"])).is_empty());
     }
 
     /// Texture `m` of e34's key.
@@ -3050,15 +3259,17 @@ mod tests {
         let (painter, pourer) = (super::super::editor_paint::Painter::default(), Pourer::default());
         let lists = Lists { painter: &painter, pourer: &pourer };
         assert_eq!(row_op(0, lists), Some(Op::Brush(Brush::Raise)));
-        // (#692: Cut and Fill after the five, before the liquids)
+        // (#692: Cut and Fill after the five; #714: Carve and Fill rock after them, under "Caves", before the liquids)
         assert_eq!((row_op(5, lists), row_op(6, lists)), (Some(Op::Brush(Brush::Cut)), Some(Op::Brush(Brush::Fill))));
-        assert_eq!(FIRST_LIQUID_ROW, 7);
+        assert_eq!((row_op(7, lists), row_op(8, lists)), (Some(Op::Brush(Brush::Carve)), Some(Op::Brush(Brush::Rock))));
+        assert_eq!(FIRST_LIQUID_ROW, 9);
         assert_eq!(row_op(FIRST_LIQUID_ROW, lists), Some(Op::Erase));
         // (#705: Shade after Erase, before the textures)
         assert_eq!(row_op(FIRST_LIQUID_ROW + 1, lists), Some(Op::Shade));
         assert_eq!(row_op(FIRST_LIQUID_ROW + 2, lists), None);
         let r = rows(lists);
         assert_eq!(r.len(), FIRST_LIQUID_ROW + 2);
+        assert_eq!((r[6].category.as_str(), r[7].category.as_str(), r[8].label.as_str()), ("Sculpt", "Caves", "Fill rock"));
         assert_eq!((r[BRUSHES.len()].label.as_str(), r[BRUSHES.len()].category.as_str()), ("Erase", "Paint"));
         assert_eq!((r[BRUSHES.len() + 1].label.as_str(), r[BRUSHES.len() + 1].category.as_str()), ("Shade", "Paint"));
         assert_eq!(Op::read("shade", &[]), [Op::Shade]);
@@ -3156,6 +3367,59 @@ mod tests {
         assert!(near(w[mid], 1.0) && near(a[mid], 0.5), "{} {}", w[mid], a[mid]);
         assert!(near(w[edge], 0.5) && w[edge] == had[edge] && near(a[edge], 0.5), "{} {}", w[edge], a[edge]);
         assert_eq!(had[mid], 1.0);
+    }
+
+    /// #714: the heights brushes leave the corners of the volume ground's cells alone, and Cut leaves
+    /// its cells whole; elsewhere they work as before.
+    #[test]
+    fn the_brushes_leave_the_rock_alone() {
+        let mut s = Shape::flat(16.0, 0.5);
+        let rule = super::super::editor_volume::Rule { fill: false, radius: 1.0, amount: 0.5, falloff: 0.5 };
+        let was = s.volume.snapshot();
+        for _ in 0..4 {
+            super::super::editor_volume::brush(&mut s, &was, Vec3::new(0.0, GROUND, 0.0), &rule);
+        }
+        let (i, j) = s.grid.cell_at(0.1, 0.1).unwrap();
+        assert!(s.taken(i, j) && s.frozen(i, j) && !s.shown(i, j));
+        let side = s.grid.side();
+        let before = s.heights.clone();
+        brush(&mut s, Vec2::ZERO, &Rule { brush: Brush::Raise, radius: 6.0, strength: 1.0, falloff: 0.0, goal: 0.0 });
+        assert_eq!(s.heights[j * side + i], before[j * side + i], "a taken cell's corner");
+        let (fi, fj) = s.grid.cell_at(5.6, 0.1).unwrap();
+        assert!(!s.frozen(fi, fj) && s.heights[fj * side + fi] > before[fj * side + fi], "out of the rock it raised");
+        let mut kept = std::collections::HashSet::new();
+        cut_brush(&mut s, Vec2::new(0.1, 0.1), &CutRule { radius: 0.3, falloff: 0.0, fill: false }, &[], &mut kept);
+        assert!(!s.hole(i, j), "Cut leaves the rock's cell whole");
+    }
+
+    /// #714, the PO's cap: Carve and Fill rock go to 12 m (ROCK_RADIUS), the heights brushes to 24 m; a
+    /// larger radius kept from a heights brush shows and acts as 12 m for the rock's, the buttons step from
+    /// that, and the hooks' radius is held to it.
+    #[test]
+    fn the_rock_brushes_go_to_12_m() {
+        let (painter, pourer) = (super::super::editor_paint::Painter::default(), Pourer::default());
+        let lists = Lists { painter: &painter, pourer: &pourer };
+        let (player, mut status, mut sel) = (Player::new(0), UsePanel::default(), Selection::default());
+        let mut say = Say { player: &player, status: &mut status, log: false };
+        let mut g = Ground::default();
+        apply(Op::Radius(Amount::To(30.0)), &mut g, &mut sel, true, lists, &mut say);
+        assert_eq!((g.radius, radius_of(&g)), (24.0, 24.0), "Raise's own range");
+        apply(Op::Brush(Brush::Carve), &mut g, &mut sel, true, lists, &mut say);
+        assert_eq!((g.radius, radius_of(&g)), (24.0, ROCK_RADIUS), "kept, shown as 12 m");
+        assert!(say.status.message.as_ref().is_some_and(|m| m.0.contains("12.0 m")), "{:?}", say.status.message);
+        apply(Op::Radius(Amount::More), &mut g, &mut sel, true, lists, &mut say);
+        assert_eq!(g.radius, ROCK_RADIUS);
+        apply(Op::Radius(Amount::Less), &mut g, &mut sel, true, lists, &mut say);
+        assert_eq!(g.radius, ROCK_RADIUS / RADIUS_STEP, "a step down from the 12 m shown");
+        apply(Op::Brush(Brush::Raise), &mut g, &mut sel, true, lists, &mut say);
+        assert_eq!(radius_of(&g), ROCK_RADIUS / RADIUS_STEP);
+        apply(Op::Brush(Brush::Rock), &mut g, &mut sel, true, lists, &mut say);
+        apply(Op::Radius(Amount::To(20.0)), &mut g, &mut sel, true, lists, &mut say);
+        assert_eq!(g.radius, ROCK_RADIUS);
+        g.brush = Brush::Raise;
+        let (p, q) = (Vec3::ZERO, Vec3::X);
+        apply(Op::Rock { fill: false, from: p, to: q, radius: 20.0, strength: 2.0, secs: 1.0 }, &mut g, &mut sel, false, lists, &mut say);
+        assert_eq!((g.brush, g.radius), (Brush::Carve, ROCK_RADIUS), "the hook's stroke");
     }
 
     /// Every size has a spacing within MAX_CELLS, and the first ground's is one; a flat ground of each at
