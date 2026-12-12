@@ -34,7 +34,9 @@ have none and were read in the disassembly):
   `wise` hostile has the rule too.
 * A character whose special use has the mine (char+0x640: Tex disarming it) is its friend first
   (FUN_00146e00's slot 4, 0x1474f0, #145): it can't go off while he's at it, from his use's start
-  to its countdown's end or his cancel.
+  to his cancel, or through the frame his countdown ends (`disarming`: in that frame the demo's
+  mine waits on `Player::disarmed` for `disarm`, which runs after the check, where the game's is
+  already unarmed; so a follower within the 3 m can't set it off then either).
 * It has 1 hitpoint: a shot (anyone's) whose line passes through its model's bounding sphere
   stops there and sets it off when it arrives. The shots are tested against the mines as they're
   made (play.rs's `update_player`, before friendly fire): the first thing on the line takes the
@@ -61,9 +63,21 @@ have none and were read in the disassembly):
   **Corrected (#145):** this page had it ending the mine lesson; it doesn't, and a disarm sends no
   DESTROYED, so disarms never count. The same rule arms e16's, e34's and e40's Sentry mines
   (h_f73de83d: 14, 6 and 7) now that `load_kits` makes their kit (#82, **Thermo**); before, the
-  demo had no kit for them there and left them out. e10 lays six of the tutorial's h_e5f1f063:
-  36 in all (todo/145-tex-disarm answers §1.4; #145's probes of e10 and e16 had 6 and 14 armed
-  at the load). Not checked against those levels' footage.
+  demo had no kit for them there and left them out. **86 in all, on 16 levels** (#145: the
+  data's armed item spawns of a function-type 8 type, none a spawn-trigger template, and
+  `BF_SENTRY_LOG` on each of the 16, which arms all 86 at the load; todo/145-tex-disarm answers
+  §1.4 has 36 of them):
+
+  | Type | Use sound | Levels (mines) |
+  |---|---|---|
+  | h_e5f1f063 (the squad's) | h_e2bdaee8 | tutorial 3, e05 4, e10 6, m03_a 5, m03_b 5, m03_c 4, m08_b 14, m09_x 1, m14_a 7, m14_b 1 |
+  | h_f73de83d | none | e16 14, e34 6, e40 7, m09_b 1, m09_x 3, m14_c 2 |
+  | h_ecfe0d8c (its pickup-archetype h_e5f1f063) | h_e2bdaee8 | e23 3 |
+
+  Each type is its own stack (group-type 3 and h_e5f51266 1, 3 and 32), so a disarmed one goes
+  onto its own type's stack (#145's `take_disarmed`); whether the game's walk-over gives e23's
+  h_ecfe0d8c's pickup-archetype h_e5f1f063 instead isn't read. Not checked against those levels'
+  footage.
   Each is dropped straight down onto the floor at its placement's x, z (`fly_grenades`), so its
   node is its placement's. The takes fit each tutorial mine lying ~0.3 m downhill of its
   placement (todo/145-tex-disarm answers Q3, Q6: the set-off at 0.3 m and the use's 1.0 m both

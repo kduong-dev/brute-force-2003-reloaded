@@ -872,9 +872,11 @@ fn end_goal(p: &mut Player, object: u32, log: bool) {
 }
 
 /// The use's object gone while the use still has it (#145: a mine set off or shot during Tex's
-/// disarm, play_sentry.rs `disarm`): FUN_0011a840's tail ends the countdown when +0x640 is gone
-/// (0x11aa06, then 0x122800, with no object whose +0x138 to call): no event, and from the start clip
-/// on the end clip, as at a countdown's end. Before the clip the use is given up as the walk's
+/// disarm, play_sentry.rs `disarm`). In the countdown it's the code's: FUN_0011a840's tail, the
+/// countdown's own, ends it when +0x640 is gone (0x11aa06, then 0x122800 with no object whose
+/// +0x138 to call): no event, the end clip, as at a countdown's end. In the start clip, before
+/// special_action_start sets +0x590, the demo does the same, **inferred**: that the tail runs
+/// before +0x590 is set isn't established. Before the clip the use is given up as the walk's
 /// timeout gives it up (the demo's: what FUN_00120290 does there with its object gone isn't read).
 pub fn lost(p: &mut Player) {
     let log = log_on();

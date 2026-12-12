@@ -33,13 +33,18 @@
 //! DESTROYED to the triggers that listen to it (0x149520 at 0x1496fc: the tutorial's
 //! calculator471 counts them, and at three its target disables the lesson's plate158 and clears
 //! "Move closer to a mine."; it doesn't end the lesson, and a disarm sends no DESTROYED, so
-//! disarms never count). e10 lays six of the tutorial's Sentry h_e5f1f063, and e16, e34 and e40
-//! such mines of the Sentry h_f73de83d (14, 6 and 7): armed since `load_kits` makes their kit
-//! from the level's item spawns (#82); before, there was no kit for them there and they were
-//! left out. 36 in all (todo/145-tex-disarm answers §1.4). Each is dropped straight down onto
-//! the floor at its placement's x, z (`fly_grenades`' floor), so its node is its placement's: the
-//! game's may settle downhill on a slope (todo/145-tex-disarm answers Q3 and Q6 fit the takes'
-//! set-off and walks with each tutorial mine ~0.3 m downhill of its placement: not modelled).
+//! disarms never count). The levels lay 86 such mines on 16 levels, none a spawn-trigger template,
+//! and the demo arms all 86 at the load (#145: the data's armed item spawns of a function-type 8
+//! type, and `BF_SENTRY_LOG` on each of the 16; todo/145-tex-disarm answers §1.4 lists 36 of
+//! them): the squad's Sentry h_e5f1f063 on the tutorial (3), e05 (4), e10 (6), m03_a (5), m03_b
+//! (5), m03_c (4), m08_b (14), m09_x (1), m14_a (7) and m14_b (1); the Sentry h_f73de83d on e16
+//! (14), e34 (6), e40 (7), m09_b (1), m09_x (3) and m14_c (2); e23's h_ecfe0d8c (3). `load_kits`
+//! makes a kit for each type (m14_c's from its squad's own Sentries; e16's, e34's and e40's from
+//! the level's item spawns since #82, m09_b's, m09_x's and e23's by type since #317: before,
+//! those had no kit there and were left out). Each is dropped straight down onto the floor
+//! at its placement's x, z (`fly_grenades`' floor), so its node is its placement's: the game's
+//! may settle downhill on a slope (todo/145-tex-disarm answers Q3 and Q6 fit the takes' set-off
+//! and walks with each tutorial mine ~0.3 m downhill of its placement: not modelled).
 //!
 //! **The disarm** (#145, play_special_use.rs): every armed Sentry is Tex's special-use object
 //! (the per-frame 0x147620 writes +0x79 = 6 RACT_SPECIAL_USE, +0x110 = 3 SA_DISARM, +0x114 = 5.0
@@ -48,10 +53,9 @@
 //! The use tracker offers it (play_usables.rs), measured to its node (its model h_075885e5 has
 //! no use point or button). At the countdown's end (0x122800 -> the item's +0x138, 0x14a3e0)
 //! FUN_0014a170 disarms it (unarmed, RACT 2: a pickup), its type's use sound plays at it
-//! (FUN_00158140 -> FUN_00157fe0: h_e2bdaee8 on the tutorial's and e10's h_e5f1f063, none on
-//! e16's, e34's and e40's h_f73de83d) and USE_OBJECT goes to its listeners (`disarm`); the
-//! walk-over takes it from the
-//! next frame (FUN_0011c170: +1 Sentry, the pickup sound h_e4097f62, PICKUP_OBJECT, "Sentry":
+//! (FUN_00158140 -> FUN_00157fe0: h_e2bdaee8 on h_e5f1f063 and h_ecfe0d8c, none on h_f73de83d)
+//! and USE_OBJECT goes to its listeners (`disarm`); the walk-over takes it from the next frame
+//! (FUN_0011c170: +1 Sentry, the pickup sound h_e4097f62, PICKUP_OBJECT, "Sentry":
 //! `take_disarmed`). No DESTROYED.
 //!
 //! The demo has no enemies in the deathmatch: the squad is one team, so its mines only go off for
@@ -389,17 +393,21 @@ fn friend(u: &Player, thrower: usize, team: u8) -> bool {
     (u.team == team && team != SELF_HOSTILE_TEAM) || (u.character == thrower && u.in_squad())
 }
 
-/// Whether `u`'s special use has the mine `e` (char+0x640, #145: Tex disarming it, from his use's
-/// start to its countdown's end or its cancel).
+/// Whether `u` is the user of the mine `e` (#145: its char+0x640, the friend test of FUN_00146e00's
+/// slot 4, 0x1474f0): Tex disarming it, from his use's start to his cancel or his countdown's end,
+/// and through the frame the countdown ends. In that frame his use is in its end clip, with no
+/// link, and the mine waits on `Player::disarmed` for `disarm`, after `trip`; the game's is
+/// unarmed by then (0x122800 -> 0x14a3e0 -> FUN_0014a170 at once) and checks no more, so it
+/// can't go off for a follower then either.
 fn disarming(u: &Player, e: Entity) -> bool {
-    u.special.as_ref().is_some_and(|s| s.linked() && s.object.item.is_some_and(|i| i.0 == e))
+    u.disarmed.contains(&e) || u.special.as_ref().is_some_and(|s| s.linked() && s.object.item.is_some_and(|i| i.0 == e))
 }
 
 /// The game's check (0x146e00) for a mine at `at` with trigger `radius`, set down by character
 /// `thrower` on team `team`: true if any character not its friend is within the radius and no
-/// friend is - the first friend found within it ends the check. A character whose special use has
-/// the mine (`using`: Tex disarming it) is a friend first (the slot 4 test 0x1474f0, #145); the
-/// other `wise` characters count only standing on it (WISE_REACH).
+/// friend is - the first friend found within it ends the check. The mine's user (`using`:
+/// `disarming`, Tex at it) is a friend first (the slot 4 test 0x1474f0, #145); the other `wise`
+/// characters count only standing on it (WISE_REACH).
 fn check(at: Vec3, radius: f32, thrower: usize, team: u8, units: &[&Player], wise: impl Fn(&Player) -> bool, using: impl Fn(&Player) -> bool) -> bool {
     let mut found = false;
     for u in units.iter().filter(|u| !u.dead) {
@@ -524,7 +532,7 @@ pub(super) fn publish_targets(kits: Option<Res<GrenadeKits>>, mut targets: ResMu
 /// pickup (its armed bit cleared and reticule-action 2: its `Grenade` and `Mine` taken off,
 /// `Disarmed` put on, and out of the level's list, so no DESTROYED goes for it), and FUN_00158140
 /// has FUN_00157fe0 play its type's use sound at its node (`WeaponDef::use_sound`, through
-/// FUN_0017c020: h_e2bdaee8 on the tutorial's and e10's, none on e16's, e34's and e40's) before the
+/// FUN_0017c020: h_e2bdaee8 on h_e5f1f063 and h_ecfe0d8c, none on h_f73de83d) before the
 /// USE_OBJECT the use sends itself (play_special_use.rs `send`). A use whose mine went meanwhile
 /// (set off or shot) is ended (`special_use::lost`). In `special_use::SpecialUpdate`, after the
 /// characters' step; BF_SENTRY_LOG logs each disarm.
@@ -704,5 +712,37 @@ fn test_rig(mut player: ResMut<Player>, mut squad: ResMut<Squad>, kits: Option<R
             player.aim = false;
             player.fire = true;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// #145 (the review's case): the user of a mine is its friend (FUN_00146e00's slot 4, 0x1474f0)
+    /// from his use's start, and still in the frame his countdown ends, when the step has left his
+    /// use in its end clip (no link: here no use at all) and queued the mine on `Player::disarmed`
+    /// for `disarm`, which runs after `trip`: a follower within the 3 m doesn't set it off then.
+    /// With nobody at it, or at another mine, the follower does.
+    #[test]
+    fn a_mine_stays_quiet_for_its_disarmer_through_the_end_frame() {
+        let (mine, other) = (Entity::from_raw(7), Entity::from_raw(8));
+        // a level's mine (owned by nobody, the enemies' team 1) at the origin; Tex 0.9 m off its
+        // node, a follower 2 m off on the other side
+        let feet = -GROUND - BODY_CENTRE;
+        let mut tex = Player::new(1);
+        tex.position = Vec3::new(0.0, feet, 0.9);
+        let mut follower = Player::new(0);
+        follower.position = Vec3::new(0.0, feet, -2.0);
+        let goes = |tex: &Player, e: Entity| check(Vec3::ZERO, DEFAULT_RADIUS, OTHER, 1, &[tex, &follower], |_| false, |u| disarming(u, e));
+        assert!(goes(&tex, mine), "nobody at it");
+        special_use::start(&mut tex, special_use::Object::mine(mine, 0, Vec3::ZERO, LEVEL_TIME, false, "Sentry"), true);
+        assert!(!goes(&tex, mine), "his use has it");
+        assert!(goes(&tex, other), "another mine");
+        tex.special = None;
+        tex.disarmed.push(mine);
+        assert!(!goes(&tex, mine), "the end frame, before `disarm` takes it");
+        tex.disarmed.clear();
+        assert!(goes(&tex, mine), "the link alone, as before the fix");
     }
 }

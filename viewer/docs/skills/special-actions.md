@@ -116,8 +116,9 @@ tutorial's take20, take21 and take09 (`todo/28-tutorial/`) with `todo/145-tex-di
 * **The objects** (`play_sentry.rs` `object`, `special_use::Object::mine`): every armed Sentry. The
   Sentry set's per-frame 0x147620 writes an armed one's +0x79 = 6 (RACT_SPECIAL_USE), +0x110 = 3
   (SA_DISARM), +0x114 = 5.0 and the low bit (+0x71 bit 6) at its first armed frame, whatever its
-  placement's h_0b8f1337, h_ed287bc6 and h_0c3eae3f say: the levels' 36 (tutorial 3, e10 6, e16 14,
-  e34 6, e40 7) are 5 s disarms, " (Moderate)". The on-placed FUN_00147570 writes the same with 2.0 s,
+  placement's h_0b8f1337, h_ed287bc6 and h_0c3eae3f say: the levels' 86, on 16 levels, are 5 s
+  disarms, " (Moderate)" (the list is in [grenades/sentry.md](../grenades/sentry.md); answers §1.4
+  has 36 of them). The on-placed FUN_00147570 writes the same with 2.0 s,
   " (Easy)", on one a character sets down (`PLACED_TIME`); the levels' never run it (their placement
   handler 0x14a0a0 calls the set's +0x10, a `ret 4`). Not one still flying, nor one set off. The
   Sentry's model h_075885e5 has no use point or button: everything is measured to its node.
@@ -144,9 +145,8 @@ tutorial's take20, take21 and take09 (`todo/28-tutorial/`) with `todo/145-tex-di
   the slot that was in hand again; the event's name isn't recovered). The cancel is the bypass's.
 * **The end** (0x122800 -> the mine's +0x138, 0x14a3e0): FUN_0014a170 disarms it (the armed bit off,
   RACT 2: a pickup lying there), then FUN_00158140 plays its type's use sound at it (h_153f90c9,
-  through FUN_00157fe0, played at once: the Sentry h_e5f1f063 of the tutorial's and e10's mines has
-  h_e2bdaee8, e16's, e34's and e40's h_f73de83d none) and sends USE_OBJECT (14) to its listeners. No
-  DESTROYED. The use's step
+  through FUN_00157fe0, played at once: h_e2bdaee8 on the Sentry types h_e5f1f063 and h_ecfe0d8c,
+  none on h_f73de83d) and sends USE_OBJECT (14) to its listeners. No DESTROYED. The use's step
   queues the mine on `Player::disarmed`; `play_sentry.rs` `disarm` makes it a lying Sentry
   (`Disarmed`) and drops it from the level's placed mines.
 * **The pickup** (FUN_0011c170's walk-over, `take_disarmed`): he stands within its 1.34 m, so it's
@@ -159,10 +159,13 @@ tutorial's take20, take21 and take09 (`todo/28-tutorial/`) with `todo/145-tex-di
   to mine an area." (h_ed9ec476), the input h_e0635994, trigger_timer436 (10 s, then the clear
   message h_f2ab339d) and plate84. calculator471 (router470) counts DESTROYED only: disarms don't
   count toward disabling plate158 and clearing "Move closer to a mine." (answers Q7).
-* **While he's at it** the mine can't go off: a character whose use has it is its friend
-  (FUN_00146e00's slot 4, 0x1474f0; [grenades/sentry.md](../grenades/sentry.md)). If it goes anyway
-  (a shot, `special_use::lost`): from the start clip on, the end clip and no event (FUN_0011a840's
-  tail, 0x11aa06: no object for 0x122800 to call); before it, the use is given up.
+* **While he's at it** the mine can't go off: the user of a mine is its friend (FUN_00146e00's
+  slot 4, 0x1474f0; [grenades/sentry.md](../grenades/sentry.md)), from his use's start through the
+  frame his countdown ends (`play_sentry.rs` `disarming`: in that frame the mine waits on
+  `Player::disarmed` for `disarm`, where the game's is already unarmed). If it goes anyway (a shot,
+  `special_use::lost`): in the countdown, the end clip and no event (FUN_0011a840's tail, 0x11aa06:
+  no object for 0x122800 to call); in the start clip the same, inferred (below); before it, the use
+  is given up.
 * **His berserk**: his skill's +0x9c (0x13b980) says no while it's on, and the use update's first test
   then drops the use (0x1202b4 -> 0x12035f; #647's rule for a weapon pickup, [the-toggle.md](the-toggle.md)):
   a disarm held in berserk ends in its first frame. The berserk can't come on during one
@@ -427,8 +430,12 @@ within ~10 ms) and their hits exactly, which confirms the timer: take08 and take
     within its video's lag;
   * from the press: the clip 0.60 s (the takes 0.62-0.83), the ring 1.73 s (1.91-2.15), the end
     6.87 s (7.16-7.31): the takes' Tex ran first (below, "Where a mine lies").
-* From 1.48 m (`BF_TEST_GOTO=92.61,-68.8,92.61,-70.9`): the run, 0.20 s, to 0.90 m off; the clip
-  at 5.60 and the end at 11.87 as from 0.88 m (the use's 0.25 s wait covers the run).
+* From 1.48 m (`BF_TEST_GOTO=92.61,-68.8,92.61,-70.9 BF_TEST_GOTO_LOOK_UNTIL=4.0`): the run, 0.20
+  s, to 0.90 m off; the clip at 5.60 and the end at 11.87 as from 0.88 m (the use's 0.25 s wait
+  covers the run). Keep `BF_TEST_GOTO_LOOK_UNTIL`: the run leaves him a few centimetres from the
+  goto's goal, and without it the goto turns the camera to the goal again once the use lets go, by
+  then behind him: the view turns 180° at 12.00 s (round 2, t145dev lookE.png; the timings are the
+  same either way).
 * The cancel and a retry (`BF_TEST_USE="5.0,0.6;9.0,0.6;14.0,0.6"`): the cancel at 9.40 with
   ABORT_SPECIAL_USE to the listeners, the gun back 10.07 and free 10.53, the mine left armed; the
   retry's countdown at 15.73 and its end at 20.87, a full 5 s, and the pickup. A carried hold
@@ -444,6 +451,15 @@ within ~10 ms) and their hits exactly, which confirms the timer: take08 and take
   with `BF_TRIGGER_FIRE=trigger_letterbox204,USER2,0.1`, e40 `BF_TEST_GOTO=19.42,28.6,19.42,26.6`):
   the prompt, the countdown from 5.73, the end at 10.87 with no use sound, the Sentry taken at 10.93
   (the stack 1) with h_e4097f62.
+* A follower within the 3 m at the countdown's end (the review's case, round 2): e40 as above with
+  `BF_TEST_USE=3.8,8.0 BF_TEST_WARP=6.0,brutus,21.42,26.12 BF_TEST_ORDER=brutus,move,21.42,26.12@6.2
+  BF_SENTRY_LOG=1 BF_SPECIAL_LOG=1 BF_ORDER_LOG=1`, 180 frames: Brutus stands 2 m east of the mine
+  from 6.27 s, and the countdown ends at 10.67, a frame the mine checks on. The round-1 build (145a)
+  let the mine go off there ("goes off" at 10.67, the blast drawn at 10.73 and Tex's damage tint at
+  10.93, no Sentry taken); this one says "stays", disarms it at 10.67 and takes it at 10.73 (`disarming`
+  keeps its user a friend through the end frame; unit test `sentry::tests`). Without the warp
+  Brutus starts 140 m off and never comes near: on the round-1 build the presses 3.8-4.13 (the end
+  at 10.67-10.93) set nothing off.
 * The squad's own (spec D18): on m03_a (`BF_NO_SQUAD=1 BF_TEST_GOTO=-185.7,-39.1,-185.7,-30
   BF_TEST_STRAFE=0,-1 BF_TEST_GO_AT=1.8 BF_TEST_WALK=1 BF_TEST_GRENADE_TYPE=Sentry
   BF_TEST_THROW=1.0,0.1 BF_TEST_USE=3.0,0.6`) the mine Tex set down is his target with a red ring
@@ -460,7 +476,12 @@ within ~10 ms) and their hits exactly, which confirms the timer: take08 and take
     entity id, 125v6 here, 123v6 on main) and the tutorial's panels (150): 0;
   * the spec's runs A and B on the tutorial (240 each, walking onto mine 1 and past it): 26 and 23
     frames differ, all the disarm's prompt and blue ring from 2.5 m across (take20 143.8 s has it), the
-    set-off the same (12.73 s at 0.04 m across) and the same logs.
+    set-off the same (12.73 s at 0.04 m across) and the same logs;
+  * round 2 (main 2909fad merged in, the end-frame fix), against main 2909fad
+    (`bf_main/bf_play_2909fad.exe`): the bypass and the order the same 3 frames each (the first 84 and
+    118), the blade 0, the logs the same; run D 0 of 375 against round 1's build with the same log
+    (the fix touches only the end frame's check), and 354 of 375 against main from frame 21, the
+    disarm's prompt at 1.40 s on (main has no disarm).
 
 ### Fits and guesses
 
@@ -487,8 +508,10 @@ within ~10 ms) and their hits exactly, which confirms the timer: take08 and take
   a frame between the ring's last and the line's first, and plays the use sound a frame after the end
   and the pickup sound a frame after that (each queued for the next frame's sounds).
 * A mine gone before the start clip (`special_use::lost`) gives the use up, as the walk's timeout
-  does: what FUN_00120290 does there with its object gone isn't read. From the clip on it's the code's
-  (FUN_0011a840's tail).
+  does: what FUN_00120290 does there with its object gone isn't read. In the countdown it's the
+  code's (FUN_0011a840's tail, the countdown's own). In the start clip the demo does the same as in
+  the countdown (the end clip, no event), **inferred**: that the tail runs before special_action_start
+  sets +0x590 isn't established.
 
 ### Not in, and what differs
 
