@@ -910,6 +910,10 @@ pub fn update(p: &mut Player, game: &Game, dt: f32, eye: Option<Eye>) -> (Vec3, 
     // (scoped from the first-person view, the scope's own pivot: the follow camera's, `third` blended toward the
     // scope's by its progress, which the leash and the dead zone follow as in the third person)
     let scope = (p.scope > 0.0 && p.holding).then(|| (p.scope, third.lerp(missile::root_point(p) + Vec3::Y * SCOPE_PIVOT, p.scope)));
+    // (#714) in the third person, the eye is held under the rock of the map editor's volume ground, its ceiling looked for
+    // from the character's middle (`under_rock`): on a cut's frame too
+    let mid = eye.is_none().then(|| p.position.y + GROUND + p.height.max(0.0) + super::BODY_HEIGHT * 0.5);
+    let held = |at: Vec3| mid.map_or(at, |m| under_rock(at, m));
     let rig = &mut p.rig;
     rig.wanted = wanted;
     if rig.cut || far {
@@ -927,10 +931,10 @@ pub fn update(p: &mut Player, game: &Game, dt: f32, eye: Option<Eye>) -> (Vec3, 
                 let (room, wall) = wall_test(rig.pivot, turn * rig.dir, wanted, None);
                 let target = room.min(wanted).max(0.0);
                 (rig.distance, rig.target, rig.wall) = (target, target, wall);
-                (rig.at, rig.turn) = (rig.pivot + turn * rig.dir * target, turn);
+                (rig.at, rig.turn) = (held(rig.pivot + turn * rig.dir * target), turn);
                 return drawn(p);
             }
-            (rig.at, rig.turn) = (place, turn);
+            (rig.at, rig.turn) = (held(place), turn);
             return drawn(p);
         }
     }
@@ -965,9 +969,31 @@ pub fn update(p: &mut Player, game: &Game, dt: f32, eye: Option<Eye>) -> (Vec3, 
     let t = if target < rig.distance { EASE_OUT * EASE_IN } else { EASE_OUT };
     (rig.distance, rig.speed) = if dt <= t { ease(rig.distance, rig.speed, target, t, dt) } else { (target, 0.0) };
     (rig.target, rig.wall) = (target, wall);
-    (rig.at, rig.turn) = (rig.pivot + back * rig.distance, turn);
+    (rig.at, rig.turn) = (held(rig.pivot + back * rig.distance), turn);
     log(p);
     drawn(p)
+}
+
+/// How far under the rock of the map editor's volume ground the follow camera's eye is held (m, #714,
+/// `under_rock`): its near plane (NEAR, 0.1 m out, about 0.05 m up and down from its middle) kept out
+/// of a cave's ceiling at pitches up to about 45 degrees. The demo's: the game has no caves.
+const EYE_ROOM: f32 = 0.15;
+
+/// The follow camera's eye `at` held EYE_ROOM under the rock of the map editor's volume ground over it
+/// (#714: play_editor_volume.rs `ceiling_over`, looked for from `from`, the character's middle, or the
+/// eye's height where that's lower). Under a cave's ceiling near the head (a jump in a low tunnel, held
+/// under it, play.rs `under_rock`) the wedge's floor (WEDGE_FLOOR behind the pivot, up by the boom's
+/// elevation) and the pivot's head height put the eye in the rock, which showed the void behind its
+/// faces; so did a cut's frame (no wall test: "Play from here" in a tunnel) and the frames its distance
+/// eases in from the whole boom. An eye whose ray starts in the rock (beside a tunnel, not under it)
+/// meets no face and stays where it is. Anywhere else (no volume ground, no face over it) as it was.
+fn under_rock(at: Vec3, from: f32) -> Vec3 {
+    let Some(a) = world::arena() else { return at };
+    let from = from.min(at.y);
+    match super::editor_volume::ceiling_over(&a, at.xz(), 0.0, from, at.y + EYE_ROOM - from) {
+        Some(c) => Vec3::new(at.x, at.y.min(c - EYE_ROOM), at.z),
+        None => at,
+    }
 }
 
 /// The follow camera of a dead character (#249): FUN_000702a0 at 0x70411 with the death camera's

@@ -154,11 +154,18 @@ fn deep(ground: f32, top: f32) -> bool {
 /// `deep` at (x, z) of `a` for a point looking for its floor from `top`, if the map editor's ground is
 /// there (its terrain's top, `Arena::ground`). Over the cells its volume ground has taken (#714,
 /// `Arena::over_volume`, play_editor_volume.rs) the terrain's top is the rock's over any cave under it,
-/// so there it's deep in the rock: more than UNDER_GROUND into it (`Arena::in_rock` UNDER_GROUND over
-/// `top`); a cave's air under a hill isn't the void, on a ground with a hole as on any other.
+/// so there it's deep in the rock: in it, and UNDER_GROUND over it in it still (`Arena::in_rock`). A
+/// cave's air under a hill isn't the void, on a ground with a hole as on any other, nor is a point in
+/// it under its ceiling by however little: #714's first build asked only UNDER_GROUND over the point,
+/// so an Energy grenade going off within that under a ceiling was in the void and let its bolts go
+/// at its own height (play_grenade.rs `fly_grenades`), not on the floor.
 fn deep_at(a: &world::Arena, x: f32, z: f32, top: f32) -> Option<bool> {
     let ground = a.ground(x, z)?;
-    Some(if a.over_volume(x, z) { a.in_rock(Vec3::new(x, top + UNDER_GROUND, z)) } else { deep(ground, top) })
+    Some(if a.over_volume(x, z) {
+        a.in_rock(Vec3::new(x, top, z)) && a.in_rock(Vec3::new(x, top + UNDER_GROUND, z))
+    } else {
+        deep(ground, top)
+    })
 }
 
 /// The floor under a point looking for it from `top` that found none there, under the ground of a map
@@ -173,14 +180,20 @@ fn under_ground(ground: f32, top: f32) -> f32 {
 
 /// `under_ground` at (x, z) of `a`, if the map editor's ground is there. Over the cells its volume
 /// ground has taken (#714, `deep_at`): VOID_FLOOR deep in its rock, else the rock's top a little over
-/// `top` (the floor UNDER_GROUND over it: a cave's floor a thing is a little under), not the hill's
-/// over the cave.
+/// `top` (the floor UNDER_GROUND over it, a cave's floor a thing is a little under, or the rock's face
+/// too steep to stand on there where that's higher, `Arena::slope_below`, which leaves out a ceiling:
+/// a tunnel's curved side by its floor), not the hill's over the cave. The hill's, the terrain's top,
+/// only with neither under it (a face so steep it's a wall).
 fn under_terrain(a: &world::Arena, x: f32, z: f32, top: f32) -> Option<f32> {
     let ground = a.ground(x, z)?;
     if !a.over_volume(x, z) {
         return Some(under_ground(ground, top));
     }
-    Some(if deep_at(a, x, z, top)? { VOID_FLOOR } else { a.floor_below(x, z, top + UNDER_GROUND, world::Body::Thing).map_or(ground, |f| f.0) })
+    if deep_at(a, x, z, top)? {
+        return Some(VOID_FLOOR);
+    }
+    let over = top + UNDER_GROUND;
+    Some([a.floor_below(x, z, over, world::Body::Thing), a.slope_below(x, z, over)].into_iter().flatten().map(|f| f.0).reduce(f32::max).unwrap_or(ground))
 }
 
 /// The floor under (x, z) of `a` for a point looking for it from `top` that found none there: over the

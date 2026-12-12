@@ -8,11 +8,12 @@
 //!    ground, from under its lowest height to over its highest (DEPTH_RANGE and MARGIN layers each
 //!    way), STEP apart or the ground's spacing if finer (0.25 m on a 0.25 m ground), so a sample
 //!    column stands on every one of the ground's vertices and the seam below is exact. A sample's
-//!    value is rock over 0 and air at 0 or under, about how far it is into the rock (m, held to REACH
-//!    cells either way). Where no brush has been a sample follows the heights (`follows`): how far the
-//!    ground's top is over it, so the rock is the ground's until it's carved. What the brushes changed
-//!    is kept in chunks of SIDE^3 samples (`Samples`; NaN where a sample follows the heights), only
-//!    those a brush has been in.
+//!    value is rock over 0 and air at 0 or under, about how far it is into the rock (m). Where no
+//!    brush has been a sample follows the heights: how far the ground's top is over it (`under_top`),
+//!    so the rock is the ground's until it's carved; whole as the faces take it (`chunk_faces`), held
+//!    within REACH steps either way as the brushes take it and keep what they make (`follows`). What
+//!    the brushes changed is kept in chunks of SIDE^3 samples (`Samples`; NaN where a sample follows
+//!    the heights), only those a brush has been in.
 //!  - **Carve and Fill rock** (`brush`, play_editor_ground.rs's two brushes under "Caves"): a ball of
 //!    the brush's radius round where it is (on the ground or the rock under the pointer, or a hook's
 //!    point), each frame it's held: Carve takes the ball out of the rock (the rock's values as the
@@ -79,9 +80,10 @@ use super::editor_ground::{join, Shape, Span, DEPTH_RANGE};
 /// How far apart the volume's samples are at most (m): 0.5, or the ground's spacing where that's finer
 /// (`Grid::of`). Half a metre is STEP_UP's step, a tunnel of 3 m six samples across and a body's 0.4 m
 /// radius about one; a chunk of SIDE cubes is then 4 m a side, a brush's frame a few of them. A sample
-/// column stands on each of the ground's vertices (its spacing is 0.25, 0.5, 1 or 2 m, each a whole
-/// number of steps), which the seam needs (see the module's notes). The demo's choice: 0.25 m would be
-/// eight times the samples and faces for what a character can't tell apart.
+/// column stands on each of the ground's vertices (its spacing is 0.25, 0.5, 1, 2 or 4 m, SPACINGS, each
+/// a whole number of steps: on a 1 to 4 m ground 2 to 8 steps a cell, #693's bigger grounds), which the
+/// seam needs (see the module's notes). The demo's choice: 0.25 m would be eight times the samples and
+/// faces for what a character can't tell apart.
 pub(super) const STEP: f32 = 0.5;
 
 /// A chunk's side in cubes (and in samples it keeps, `Samples`): 8, 4 m at STEP. The demo's: what a
@@ -96,12 +98,29 @@ const SAMPLES: usize = SIDE * SIDE * SIDE;
 /// sample on the grid's outer layers or columns, `brush`), and the rock is closed all round. The demo's.
 const MARGIN: usize = 2;
 
-/// How far (in steps) a sample's value reaches into the rock or the air: values are held within that
-/// (`follows`, `brush`). 4: the samples' gradient, which lights the rock, is taken over a step each way
-/// at the surface's corners (play_editor_cubes.rs), so the heights' value at a slope's side samples is
-/// whole up to about 70 degrees; and deep rock carves through in REACH steps over the strength
-/// (a second at the start's 2 m/s). The demo's.
+/// How far (in steps) a sample's value reaches into the rock or the air as the brushes take it: they
+/// take an unchanged sample's within that (`follows`) and keep theirs within it (`brush`). 4: deep rock
+/// carves through in REACH steps over the strength (a second at the start's 2 m/s), and the samples'
+/// gradient, which lights the rock, is taken over a step each way at the surface's corners
+/// (play_editor_cubes.rs), so a changed sample's value is whole there up to about 70 degrees. The
+/// faces take an unchanged sample's whole (`under_top`, #714's review): held, the heights' value on a
+/// hillside steeper than 76 degrees (2 m in a step) was held between two sample columns, and the seam
+/// and the faces there were off the heights' edge, by up to half a step on a tall cliff (a sample 2 m
+/// into the rock beside one far over it: the crossing half way between them, not by the first). The
+/// demo's.
 const REACH: f32 = 4.0;
+
+/// How far (in steps) outside the brush's ball and its blend a sample is changed (`brush`): 2, so the
+/// samples a step either way of the new surface's corners, which its gradient (the lighting) is taken
+/// from, are the ball's, and none further. Further out the ball's distance would only stand in for the
+/// rock's own value: before #714's review the brush changed every sample the ball and its blend came
+/// within REACH of (deep rock, held at REACH, took the ball's distance), which took cells and the
+/// side-laid look out to 2 m round them; and on a steep hillside such a sample beside an unchanged one in
+/// the air (the heights' value, straight down, more than the distance across) moves the face between them
+/// off the hillside, by up to 12 cm across at 85 degrees. BAND makes that band about half as many faces
+/// wide; nearest the mouth they move as much as before (viewer/docs/editor.md "Caves: the volume ground",
+/// its limits). The demo's.
+const BAND: f32 = 2.0;
 
 /// The least change (m) a brush's frame makes to a sample that's kept (`brush`): less is none, so the
 /// samples it only grazes don't take a cell over. The demo's.
@@ -335,11 +354,19 @@ fn column_height(shape: &Shape, grid: &Grid, a: i32, c: i32) -> f32 {
     shape.grid.height_at(&shape.heights, &[], p.x, p.z).unwrap_or(GROUND)
 }
 
-/// Sample `g`'s value where no brush has changed it (see the module's notes): how far the ground's top
-/// `h` over its column is over it, held within REACH steps. A changed one's is its chunk's (`Samples`).
+/// Sample `g`'s value where no brush has changed it, as the faces take it (`chunk_faces`; see the
+/// module's notes): how far the ground's top `h` over its column is over it (m), whole, so between two
+/// such samples the faces cross a cube's edge on the heights' own straight line there, at any slope
+/// (the seam), and their gradient is the heights' slope. A changed one's is its chunk's (`Samples`).
+fn under_top(grid: &Grid, g: [i32; 3], h: f32) -> f32 {
+    h - grid.at(g).y
+}
+
+/// Sample `g`'s value where no brush has changed it as the brushes take it (`brush`): `under_top` held
+/// within REACH steps, so deep rock carves through in that many steps over the strength.
 fn follows(grid: &Grid, g: [i32; 3], h: f32) -> f32 {
     let reach = REACH * grid.step;
-    (h - grid.at(g).y).clamp(-reach, reach)
+    under_top(grid, g, h).clamp(-reach, reach)
 }
 
 /// The least of `a` and `b`, blended over `k` where they're within it of each other (a polynomial
@@ -371,7 +398,7 @@ pub(super) struct Done {
 }
 
 /// A frame of Carve or Fill rock `rule` at `at` on `shape`'s rock (see the module's notes): each sample
-/// within the ball's radius, its blend and REACH of it, but the grid's outer layers and columns, moved
+/// within the ball's radius, its blend and BAND steps of it, but the grid's outer layers and columns, moved
 /// toward the rock as the stroke began (`was`, its chunks then: `Volume::snapshot`) without the ball
 /// (Carve) or with it (Fill rock), blended, by `amount` at most, and never back: a value goes down
 /// (Carve) or up (Fill rock) alone. One it moves by KEEP or more is kept. Then the cells round what it
@@ -388,9 +415,9 @@ pub(super) fn brush(shape: &mut Shape, was: &HashMap<Key, Samples>, at: Vec3, ru
         return done;
     }
     let grid = Grid::of(&shape.grid);
-    let reach = REACH * grid.step;
+    let (reach, band) = (REACH * grid.step, BAND * grid.step);
     let k = SMOOTH * rule.radius * rule.falloff;
-    let far = rule.radius + reach + k;
+    let far = rule.radius + band + k;
     let f = (at - grid.origin) / grid.step;
     let lo = [f.x, f.y, f.z].map(|v| (v - far / grid.step).floor() as i32);
     let hi = [f.x, f.y, f.z].map(|v| (v + far / grid.step).ceil() as i32);
@@ -419,10 +446,10 @@ pub(super) fn brush(shape: &mut Shape, was: &HashMap<Key, Samples>, at: Vec3, ru
                 for b in base[1].max(lo[1])..=(base[1] + side - 1).min(hi[1]) {
                     let g = [a, b, c];
                     let p = grid.at(g);
-                    // (past the blend, the ball is further from a sample than the rock's value reaches: it
-                    // changes nothing there, filling or carving)
+                    // (past the blend and BAND steps, the ball is too far from a sample for it to be at the
+                    // new surface's corners or in their gradient: it's left as it is, filling or carving)
                     let ball = p.distance(at) - rule.radius;
-                    if ball - k > reach {
+                    if ball - k > band {
                         continue;
                     }
                     let i = ((b - base[1]) as usize * SIDE + (c - base[2]) as usize) * SIDE + (a - base[0]) as usize;
@@ -541,7 +568,7 @@ pub(super) fn chunk_faces(shape: &Shape, grid: &Grid, key: Key) -> Vec<RockFace>
                 let at = Block::index(dims, [rx, ry, rz]);
                 match near[n].map(|s| s[l]).filter(|v| !v.is_nan()) {
                     Some(v) => (values[at], changed[at]) = (v, true),
-                    None => values[at] = follows(grid, g, h),
+                    None => values[at] = under_top(grid, g, h),
                 }
             }
         }
@@ -799,6 +826,23 @@ pub(super) fn mark(gizmos: &mut Gizmos, at: Vec3, radius: f32, color: Color) {
     gizmos.sphere(bevy::math::Isometry3d::from_translation(at), radius, color);
 }
 
+/// The lowest face of the rock over a body standing at `at` (x, z) with `radius` (#714): straight up
+/// from `from` (a height in the cave's air, the body's middle), at its axis and at four points round
+/// it, the first face each ray meets from the air's side within `reach` (`Arena::ray_rock`: a cave's
+/// ceiling, an overhang's underside; a ray starting in the rock meets none), the lowest of them. What a
+/// body's rise stops under (play.rs `under_rock`) and the follow camera's eye is held under
+/// (play_camera.rs). None with no volume ground or no face met: the heights and the levels have no
+/// ceiling the rise is held by, as before.
+pub(super) fn ceiling_over(a: &world::Arena, at: Vec2, radius: f32, from: f32, reach: f32) -> Option<f32> {
+    if !a.has_volume() || reach <= 0.0 {
+        return None;
+    }
+    let round = [Vec2::ZERO, Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y];
+    let points = if radius > 0.0 { &round[..] } else { &round[..1] };
+    points.iter().filter_map(|d| a.ray_rock(Vec3::new(at.x + d.x * radius, from, at.y + d.y * radius), Vec3::Y, reach).map(|(t, _)| from + t))
+        .reduce(f32::min)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -869,14 +913,11 @@ mod tests {
         assert!(s.frozen(i, j) && s.frozen(i + 1, j + 1));
     }
 
-    /// The rock's faces close round it with the heights' cells round them: every edge of the volume's
-    /// faces is another of its faces' (run the other way), or on the side of a taken cell beside one
-    /// that isn't, where it lies on that cell's edge of the heights (the seam).
-    #[test]
-    fn the_seam_is_the_heights_edge() {
-        let mut s = hill(4.0, 4.0);
-        carve(&mut s, Vec3::new(-7.0, GROUND + 1.2, 0.0), Vec3::new(1.0, GROUND + 1.2, 0.0), 1.2, 24);
-        let (faces, _) = faces_and_arena(&s);
+    /// The open edges of `shape`'s rock (an edge of its faces no other face of it has, run the other way):
+    /// each is on the side of a taken cell beside one that isn't, along x or z, with its ends on the
+    /// heights' edge there (the seam: asserted); how many.
+    fn seam(shape: &Shape) -> usize {
+        let (faces, _) = faces_and_arena(shape);
         assert!(faces.len() > 200);
         let key = |p: Vec3| p.to_array().map(f32::to_bits);
         let mut edges: HashMap<([u32; 3], [u32; 3]), i32> = HashMap::new();
@@ -895,16 +936,35 @@ mod tests {
             // (an open edge: on a side of a taken cell, along x or z, at the heights' edge there)
             let (a, b) = (Vec3::from_array(a.map(f32::from_bits)), Vec3::from_array(b.map(f32::from_bits)));
             let mid = (a + b) * 0.5;
-            let on_x = ((mid.x - s.grid.origin.x) / s.grid.spacing).fract().abs() < 1e-3 || ((mid.x - s.grid.origin.x) / s.grid.spacing).fract().abs() > 1.0 - 1e-3;
-            let on_z = ((mid.z - s.grid.origin.y) / s.grid.spacing).fract().abs() < 1e-3 || ((mid.z - s.grid.origin.y) / s.grid.spacing).fract().abs() > 1.0 - 1e-3;
-            assert!(on_x || on_z, "an open edge inside a cell: {a} {b}");
+            let on = |v: f32, o: f32| ((v - o) / shape.grid.spacing).fract().abs() < 1e-3 || ((v - o) / shape.grid.spacing).fract().abs() > 1.0 - 1e-3;
+            assert!(on(mid.x, shape.grid.origin.x) || on(mid.z, shape.grid.origin.y), "an open edge inside a cell: {a} {b}");
             for p in [a, b] {
-                let h = s.grid.height_at(&s.heights, &[], p.x, p.z).unwrap();
+                let h = shape.grid.height_at(&shape.heights, &[], p.x, p.z).unwrap();
                 assert!((p.y - h).abs() < 1e-3, "an open edge off the heights' edge: {p} (the heights {h})");
             }
             seam += 1;
         }
-        assert!(seam > 10, "the volume meets the heights somewhere");
+        seam
+    }
+
+    /// The rock's faces close round it with the heights' cells round them: every edge of the volume's
+    /// faces is another of its faces' (run the other way), or on the side of a taken cell beside one
+    /// that isn't, where it lies on that cell's edge of the heights (the seam).
+    #[test]
+    fn the_seam_is_the_heights_edge() {
+        let mut s = hill(4.0, 4.0);
+        carve(&mut s, Vec3::new(-7.0, GROUND + 1.2, 0.0), Vec3::new(1.0, GROUND + 1.2, 0.0), 1.2, 24);
+        assert!(seam(&s) > 10, "the volume meets the heights somewhere");
+    }
+
+    /// The same in a hillside steeper than 76 degrees (an 80-degree one, 12 m over 2 m: 3 m a step),
+    /// where an unchanged sample's value held within REACH as the faces took it put the seam off the
+    /// heights' edge (#714's review: the faces take it whole, `under_top`).
+    #[test]
+    fn the_seam_is_the_heights_edge_in_a_cliff() {
+        let mut s = hill(12.0, 4.0);
+        carve(&mut s, Vec3::new(-7.0, GROUND + 1.2, 0.0), Vec3::new(1.0, GROUND + 1.2, 0.0), 1.2, 24);
+        assert!(seam(&s) > 10, "the volume meets the heights somewhere");
     }
 
     /// A tunnel carved through a hill: inside it there's a floor under a body and a ceiling over it
@@ -917,7 +977,8 @@ mod tests {
         let (_, a) = faces_and_arena(&s);
         let mid = Vec3::new(0.0, y, 0.0);
         assert!(a.over_volume(0.0, 0.0) && !a.in_rock(mid));
-        assert!(a.in_rock(Vec3::new(0.0, y, 3.0)), "the tunnel's side is rock");
+        // (0.7 m into its side: on the cells the volume took, BAND steps and the blend round the tunnel)
+        assert!(a.in_rock(Vec3::new(0.0, y, 2.2)), "the tunnel's side is rock");
         assert!(a.in_rock(Vec3::new(0.0, GROUND + 4.0, 0.0)), "rock over it");
         let floor = a.floor_below(0.0, 0.0, y, world::Body::Character).expect("a floor in the tunnel").0;
         assert!(floor < y - 1.0 && floor > GROUND - 0.5, "{floor}");
@@ -1024,5 +1085,53 @@ mod tests {
         assert!(s.volume.edited(j * s.grid.cells as usize + i) && !s.taken(i, j) && !s.shown(i, j));
         let (i2, j2) = s.grid.cell_at(-2.0, 0.0).unwrap();
         assert!(s.taken(i2, j2) && !s.shown(i2, j2));
+    }
+
+    /// On a ground with a hole (#692) a cave isn't the void (play_editor_edge.rs `in_void`, `void_below`):
+    /// a point in a tunnel's air is in the air under its ceiling by however little, one a little into its
+    /// floor has the floor over it, one over its curved side too steep to stand on that face (not the
+    /// hill's top over it), and one deep in the rock beside it is in the void. #714's review: the first
+    /// build had a point within UNDER_GROUND under the ceiling in the void, and the hill's top for one
+    /// over the curved side.
+    #[test]
+    fn a_cave_is_not_the_void() {
+        use super::super::editor_edge::{in_void, void_below, VOID_FLOOR};
+        let mut s = hill(6.0, 5.0);
+        let (i, j) = s.grid.cell_at(7.6, 7.6).unwrap();
+        s.holes[j * s.grid.cells as usize + i] = true;
+        let y = GROUND + 1.6;
+        carve(&mut s, Vec3::new(-8.0, y, 0.0), Vec3::new(8.0, y, 0.0), 1.5, 40);
+        let (_, a) = faces_and_arena(&s);
+        assert!(a.holes() > 0 && a.over_volume(0.0, 0.0));
+        let floor = a.floor_below(0.0, 0.0, y, world::Body::Thing).expect("the tunnel's floor").0;
+        let ceiling = floor + 0.1 + a.ray_rock(Vec3::new(0.0, floor + 0.1, 0.0), Vec3::Y, 20.0).expect("its ceiling").0;
+        assert!(ceiling > floor + 2.5, "{floor} {ceiling}");
+        assert!(!in_void(&a, 0.0, 0.0, ceiling - 0.2), "under the ceiling");
+        assert!(!in_void(&a, 0.0, 0.0, y));
+        let v = void_below(&a, 0.0, 0.0, floor - 0.2).expect("a little into the floor");
+        assert!((v - floor).abs() < 1e-3, "{v} {floor}");
+        let side = void_below(&a, 0.0, 1.45, y).expect("over the curved side");
+        assert!(side < y - 0.2 && side > y - 1.2, "{side} (the hill's top {})", a.ground(0.0, 1.45).unwrap());
+        assert!(in_void(&a, 0.0, 3.5, y), "deep in the rock");
+        assert_eq!(void_below(&a, 0.0, 3.5, y), Some(VOID_FLOOR));
+    }
+
+    /// What a body's rise and the follow camera's eye are held under (`ceiling_over`; play.rs `under_rock`,
+    /// #714's test of a jump in a low tunnel): in a tunnel its ceiling over the axis, a little lower round
+    /// the body (the tunnel's curve); none past the reach, and none with no volume ground.
+    #[test]
+    fn the_ceiling_over_a_body() {
+        let mut s = hill(6.0, 5.0);
+        let y = GROUND + 1.6;
+        carve(&mut s, Vec3::new(-8.0, y, 0.0), Vec3::new(8.0, y, 0.0), 1.5, 40);
+        let (_, a) = faces_and_arena(&s);
+        let floor = a.floor_below(0.0, 0.0, y, world::Body::Character).expect("the tunnel's floor").0;
+        let axis = ceiling_over(&a, Vec2::ZERO, 0.0, floor + 1.0, 10.0).expect("the tunnel's ceiling");
+        assert!((axis - (y + 1.5)).abs() < 0.1, "{axis}");
+        let round = ceiling_over(&a, Vec2::ZERO, 0.4, floor + 1.0, 10.0).expect("round the body");
+        assert!(round < axis - 0.01 && round > axis - 0.25, "{round} {axis}");
+        assert_eq!(ceiling_over(&a, Vec2::ZERO, 0.4, floor + 1.0, axis - floor - 1.5), None, "out of reach");
+        let (_, none) = faces_and_arena(&hill(6.0, 5.0));
+        assert_eq!(ceiling_over(&none, Vec2::ZERO, 0.4, GROUND + 1.0, 10.0), None, "no volume ground");
     }
 }

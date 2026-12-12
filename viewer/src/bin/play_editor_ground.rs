@@ -186,6 +186,13 @@ pub(super) const START_SPACING: usize = 1;
 const START_RADIUS: f32 = 4.0;
 const RADIUS_STEP: f32 = 1.25;
 const RADIUS_RANGE: (f32, f32) = (0.5, 24.0);
+/// Carve's and Fill rock's largest radius (m, #714): the PO's choice, for the frame time. A 24 m ball held
+/// (RADIUS_RANGE's top) took 33 to 61 ms a frame at the 95th percentile and up to 40 to 95 ms, its rock
+/// settled with every step of the hold (#714's runs, BF_FRAME_TIME_LOG: the arena's part of the settling
+/// grows with the ball's surface); a 12 m one 15 to 22 ms and up to 20 to 36 (viewer/docs/editor.md "Caves:
+/// the volume ground", its cost). The heights brushes, Cut, Fill and the paint keep RADIUS_RANGE. A larger
+/// radius carried over from them shows and acts as this (`radius_of`).
+const ROCK_RADIUS: f32 = 12.0;
 /// The brush's strength (m/s at its full weight: how fast Raise and Lower move the ground, and the
 /// most Smooth, Flatten and Set height move it): at the start, a step's factor, and its range. The
 /// demo's.
@@ -255,6 +262,22 @@ impl Brush {
     fn rock(self) -> bool {
         matches!(self, Brush::Carve | Brush::Rock)
     }
+}
+
+/// The radius range of what's picked: RADIUS_RANGE, its top ROCK_RADIUS for Carve and Fill rock (#714,
+/// the PO's cap). The buttons, the wheel and the hooks' `radius` step or set the radius within it.
+fn radius_range(g: &Ground) -> (f32, f32) {
+    match g.mode == Mode::Sculpt && g.brush.rock() {
+        true => (RADIUS_RANGE.0, ROCK_RADIUS),
+        false => RADIUS_RANGE,
+    }
+}
+
+/// The radius of what's picked, shown (the panel's note, the ball) and used: the tool's, held to its
+/// range (`radius_range`): a radius over 12 m kept from a heights brush is 12 m for Carve and Fill rock
+/// (#714), and the heights brush picked again has it back if it wasn't changed meanwhile.
+fn radius_of(g: &Ground) -> f32 {
+    g.radius.min(radius_range(g).1)
 }
 
 /// The brushes as the list has them: each with its row's name, its detail and the hook's word. Cut and
@@ -1234,7 +1257,9 @@ fn ground_tool(mut ground: ResMut<Ground>, mut sel: ResMut<Selection>, mut tools
                     let Was::Rock { chunks: was, fill } = &s.was else { unreachable!() };
                     let fill = *fill;
                     let began = std::time::Instant::now();
-                    let done = super::editor_volume::brush(shape, was, at, &super::editor_volume::Rule { fill, radius: g.radius, amount: g.strength * dt, falloff });
+                    // (its radius held to ROCK_RADIUS whatever's picked now)
+                    let radius = g.radius.min(ROCK_RADIUS);
+                    let done = super::editor_volume::brush(shape, was, at, &super::editor_volume::Rule { fill, radius, amount: g.strength * dt, falloff });
                     if let Some(r) = done.samples {
                         g.carved = Some(super::editor_volume::join_region(g.carved, r));
                     }
@@ -1332,7 +1357,7 @@ fn ground_tool(mut ground: ResMut<Ground>, mut sel: ResMut<Selection>, mut tools
     }
     // (#714) Carve's and Fill rock's ball, in place of the rings
     if let Some(at) = g.at.filter(|_| floor && (open || g.stroke.is_some()) && g.mode == Mode::Sculpt && g.brush.rock()) {
-        super::editor_volume::mark(&mut gizmos, at, g.radius, RING);
+        super::editor_volume::mark(&mut gizmos, at, radius_of(g), RING);
         return;
     }
     // the rings: the brush's and its falloff's inner one, on the ground; Cut's and Fill's inner one where
@@ -1500,7 +1525,7 @@ fn publish(g: &Ground, sel: &Selection, seam: &mut ToolLists, floor: bool, lists
         Mode::Paint(key) => painter.entry_of(key).map(|e| erase + 1 + e),
     };
     let next = format!("{} m at {} m", SIZES[g.size], SPACINGS[g.spacing]);
-    let how = format!("radius {:.1} m, falloff {:.0}%", g.radius, FALLOFFS[g.falloff] * 100.0);
+    let how = format!("radius {:.1} m, falloff {:.0}%", radius_of(g), FALLOFFS[g.falloff] * 100.0);
     let mut note = match &g.mode {
         // (Cut and Fill have no strength, #692)
         Mode::Sculpt if g.brush.holes() => format!("{}: {how}", BRUSHES.iter().find(|b| b.0 == g.brush).map_or("", |b| b.1)),
@@ -1603,7 +1628,11 @@ fn apply(op: Op, g: &mut Ground, sel: &mut Selection, floor: bool, lists: Lists,
         Op::Brush(b) => {
             (g.brush, g.mode) = (b, Mode::Sculpt);
             let name = BRUSHES.iter().find(|x| x.0 == b).map_or("", |x| x.1);
-            say.say(format!("Brush: {name}"));
+            // (#714: a radius kept over the rock's cap, said)
+            match radius_of(g) < g.radius {
+                true => say.say(format!("Brush: {name} (radius {:.1} m: Carve's and Fill rock's most)", radius_of(g))),
+                false => say.say(format!("Brush: {name}")),
+            }
         }
         Op::Erase => {
             g.mode = Mode::Erase;
@@ -1701,9 +1730,12 @@ fn apply(op: Op, g: &mut Ground, sel: &mut Selection, floor: bool, lists: Lists,
             say.say(format!("Paint: {} h_{:08x} ({})", key.zone, painter.texture_of(&key).unwrap_or(key.material), painter.describe(&key)));
             g.mode = Mode::Paint(key);
         }
+        // (#714: from the radius shown, within the pick's range: Carve and Fill rock to 12 m)
         Op::Radius(a) => {
-            g.radius = step(g.radius, RADIUS_STEP, a, RADIUS_RANGE);
-            say.say(format!("Brush radius {:.1} m", g.radius));
+            let range = radius_range(g);
+            g.radius = step(radius_of(g), RADIUS_STEP, a, range);
+            let most = if range.1 < RADIUS_RANGE.1 && g.radius >= range.1 { " (Carve's and Fill rock's most)" } else { "" };
+            say.say(format!("Brush radius {:.1} m{most}", g.radius));
         }
         Op::Strength(a) => match g.mode {
             Mode::Sculpt => {
@@ -1756,10 +1788,10 @@ fn apply(op: Op, g: &mut Ground, sel: &mut Selection, floor: bool, lists: Lists,
             say.say(format!("Next ground {} m at {} m: New ground makes it", SIZES[g.size], SPACINGS[g.spacing]));
         }
         Op::Stroke { from, to, secs } => start_stroke(g, sel, Driver::Path { from, to, secs, t: 0.0 }, floor, say),
-        // (#714: the brush, its radius and strength as the hook says, then its stroke)
+        // (#714: the brush, its radius and strength as the hook says, held to the buttons' ranges, then its stroke)
         Op::Rock { fill, from, to, radius, strength, secs } => {
             (g.brush, g.mode) = (if fill { Brush::Rock } else { Brush::Carve }, Mode::Sculpt);
-            g.radius = radius.clamp(RADIUS_RANGE.0, RADIUS_RANGE.1);
+            g.radius = radius.clamp(RADIUS_RANGE.0, ROCK_RADIUS);
             g.strength = strength.clamp(STRENGTH_RANGE.0, STRENGTH_RANGE.1);
             start_stroke(g, sel, Driver::Line { from, to, secs, t: 0.0 }, floor, say);
         }
@@ -3180,6 +3212,36 @@ mod tests {
         let mut kept = std::collections::HashSet::new();
         cut_brush(&mut s, Vec2::new(0.1, 0.1), &CutRule { radius: 0.3, falloff: 0.0, fill: false }, &[], &mut kept);
         assert!(!s.hole(i, j), "Cut leaves the rock's cell whole");
+    }
+
+    /// #714, the PO's cap: Carve and Fill rock go to 12 m (ROCK_RADIUS), the heights brushes to 24 m; a
+    /// larger radius kept from a heights brush shows and acts as 12 m for the rock's, the buttons step from
+    /// that, and the hooks' radius is held to it.
+    #[test]
+    fn the_rock_brushes_go_to_12_m() {
+        let (painter, pourer) = (super::super::editor_paint::Painter::default(), Pourer::default());
+        let lists = Lists { painter: &painter, pourer: &pourer };
+        let (player, mut status, mut sel) = (Player::new(0), UsePanel::default(), Selection::default());
+        let mut say = Say { player: &player, status: &mut status, log: false };
+        let mut g = Ground::default();
+        apply(Op::Radius(Amount::To(30.0)), &mut g, &mut sel, true, lists, &mut say);
+        assert_eq!((g.radius, radius_of(&g)), (24.0, 24.0), "Raise's own range");
+        apply(Op::Brush(Brush::Carve), &mut g, &mut sel, true, lists, &mut say);
+        assert_eq!((g.radius, radius_of(&g)), (24.0, ROCK_RADIUS), "kept, shown as 12 m");
+        assert!(say.status.message.as_ref().is_some_and(|m| m.0.contains("12.0 m")), "{:?}", say.status.message);
+        apply(Op::Radius(Amount::More), &mut g, &mut sel, true, lists, &mut say);
+        assert_eq!(g.radius, ROCK_RADIUS);
+        apply(Op::Radius(Amount::Less), &mut g, &mut sel, true, lists, &mut say);
+        assert_eq!(g.radius, ROCK_RADIUS / RADIUS_STEP, "a step down from the 12 m shown");
+        apply(Op::Brush(Brush::Raise), &mut g, &mut sel, true, lists, &mut say);
+        assert_eq!(radius_of(&g), ROCK_RADIUS / RADIUS_STEP);
+        apply(Op::Brush(Brush::Rock), &mut g, &mut sel, true, lists, &mut say);
+        apply(Op::Radius(Amount::To(20.0)), &mut g, &mut sel, true, lists, &mut say);
+        assert_eq!(g.radius, ROCK_RADIUS);
+        g.brush = Brush::Raise;
+        let (p, q) = (Vec3::ZERO, Vec3::X);
+        apply(Op::Rock { fill: false, from: p, to: q, radius: 20.0, strength: 2.0, secs: 1.0 }, &mut g, &mut sel, false, lists, &mut say);
+        assert_eq!((g.brush, g.radius), (Brush::Carve, ROCK_RADIUS), "the hook's stroke");
     }
 
     /// Every size has a spacing within MAX_CELLS, and the first ground's is one; a flat ground of each at

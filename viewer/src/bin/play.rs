@@ -1060,8 +1060,9 @@ fn squad_around(start: usize, origin: Option<(Vec3, f32)>, deathmatch: bool, spa
 /// floor's origin; on the floor (under `origin`'s height + 1 m; on the map editor's ground on its
 /// terrain or over it, `stand_y`, #194) and out of the walls there; a place past the edge of a map
 /// that ends at its ground on the ground inside it (#674, play_editor_edge.rs `onto_ground`: a 16 m
-/// ground's edge is in the formation's back rank). `squad_around`'s, and the test map's squad
-/// menu's for a member it adds (#302, play_testsquad.rs).
+/// ground's edge is in the formation's back rank); one in the rock of the map editor's volume ground
+/// round a leader in a cave brought toward him into it (#714, `into_cave`). `squad_around`'s, and the
+/// test map's squad menu's for a member it adds (#302, play_testsquad.rs).
 fn place_in_formation(m: &mut Player, origin: Option<(Vec3, f32)>, place: usize) {
     let f = FORMATION[place % FORMATION.len()];
     let top = origin.map_or(GROUND, |(at, _)| at.y + 1.0);
@@ -1071,6 +1072,10 @@ fn place_in_formation(m: &mut Player, origin: Option<(Vec3, f32)>, place: usize)
     };
     if let Some(on) = editor_edge::onto_ground(m.position.xz(), world::Body::Character) {
         m.position = Vec3::new(on.x, 0.0, on.z);
+    }
+    // (#714: a place in the rock round a leader in a cave, in his cave)
+    if let (Some(a), Some((at, _))) = (world::arena(), origin) {
+        m.position = into_cave(&a, m.position, at, top);
     }
     if let Some(a) = world::arena() {
         let feet = stand_y(m.position.x, m.position.z, top, world::Body::Character);
@@ -2323,21 +2328,70 @@ fn floor_y(x: f32, z: f32, top: f32, body: world::Body) -> f32 {
 /// `place_in_formation`) and the tools' point under the pointer (play_testtools.rs `ground_point`).
 /// Over the editor's volume ground (#714, play_editor_volume.rs) with `top` in its air, a cave's or
 /// over its rock (`Arena::in_rock`), the floor under `top` (a cave's floor, not the rock's top over
-/// it); with `top` in its rock and STEP_UP over it in the air, the floor under that (a place a little
-/// into a cave's wall by its floor: a squad mate's formation place round a leader in a tunnel, which
-/// `place_in_formation` then pushes out of the wall); with both in its rock, the terrain's top as on
-/// the heights.
+/// it), or the rock's face too steep to stand on under it where that's higher (`Arena::slope_below`,
+/// which leaves out a ceiling: a tunnel's curved side by its floor, where it stands and slides down as
+/// on the heights' steep face); with `top` in its rock and STEP_UP over it in the air, the same from
+/// there (a place a little into a cave's wall by its floor: a squad mate's formation place round a
+/// leader in a tunnel, which `place_in_formation` then pushes out of the wall). With both in its rock,
+/// or no face under the air, the terrain's top as on the heights. Before #714's review the steep face
+/// was left out: a mate's place 1.75 m to the side of a leader in a 1.9 m tunnel's middle found no
+/// floor under it and stood on the hill over the tunnel.
 fn stand_y(x: f32, z: f32, top: f32, body: world::Body) -> f32 {
     let terrain = world::arena().filter(|a| a.ground_grid().is_some_and(|g| g.covers(x, z))).and_then(|a| a.ground(x, z).map(|t| (a, t)));
     match terrain {
         Some((a, t)) => {
             let air = a.over_volume(x, z).then(|| [top, top + STEP_UP].into_iter().find(|y| !a.in_rock(Vec3::new(x, *y, z)))).flatten();
-            match air.and_then(|y| a.floor_below(x, z, y, body)) {
-                Some(f) => f.0,
+            let cave = air.and_then(|y| [a.floor_below(x, z, y, body), a.slope_below(x, z, y)].into_iter().flatten().map(|f| f.0).reduce(f32::max));
+            match cave {
+                Some(y) => y,
                 None => a.floor_below(x, z, top.max(t + STEP_UP), body).map_or(t, |f| f.0.max(t)),
             }
         }
         None => floor_y(x, z, top, body),
+    }
+}
+
+/// Place `p` (its x and z) round a leader at `at`, its floor looked for from `top`, brought into the
+/// leader's cave where it's in the rock of the map editor's volume ground (#714, play_editor_volume.rs):
+/// with `top` and STEP_UP over it both in the rock (`Arena::in_rock`) and the leader's own place not,
+/// the first of eight points from it to the leader that's in the air (the leader's own at the last).
+/// Where it was, `stand_y` stood it on the rock's top: a mate's place in a tunnel's wall, on the hill
+/// over the tunnel (#714's review). Anywhere else unchanged (off the volume's cells nothing is in its
+/// rock), so a map without it places its squad as before.
+fn into_cave(a: &world::Arena, p: Vec3, at: Vec3, top: f32) -> Vec3 {
+    let buried = |q: Vec2| [top, top + STEP_UP].iter().all(|y| a.in_rock(Vec3::new(q.x, *y, q.y)));
+    let (from, to) = (p.xz(), at.xz());
+    if !buried(from) || buried(to) {
+        return p;
+    }
+    (1..=8).map(|k| from.lerp(to, k as f32 / 8.0)).find(|q| !buried(*q)).map_or(p, |q| Vec3::new(q.x, p.y, q.y))
+}
+
+/// How far over the head's height (`Player::head_height`, the follow camera's pivot) a body's top is
+/// when a rise meets the rock of the map editor's volume ground (m, #714, `under_rock`): the hair over
+/// the head's point. **A guess**, looked at on #714's frames of Tex jumping in a 2.6 m tunnel: his head
+/// comes up to the ceiling and doesn't go into it.
+const HEAD_ROOM: f32 = 0.1;
+
+/// A body's rise in the air from height `was` (over its floor) held under the rock of the map editor's
+/// volume ground (#714): its top (the head's height, or BODY_HEIGHT where that's more, and HEAD_ROOM over
+/// it) kept under the lowest face of the rock over it (play_editor_volume.rs `ceiling_over`, at its axis
+/// and round it, looked for from its middle), and its feet no lower than its floor. Its upward speed is
+/// kept, as the game keeps it: its step sweeps the move and stops it before a face (FUN_00153810), and
+/// nothing feeds that back to the speed (FUN_0012cd10: +0x474 changes by gravity alone until a landing
+/// zeroes it; a step blocked in the air clears the fall only under -5 m/s), so a body that meets a
+/// ceiling stays under it until its speed has run out, then falls. Without this a jump in a 2.6 m tunnel
+/// put the body 0.6 m into the rock, the follow camera's pivot with it (the void on screen), and his
+/// head into a test map thing over the hill, which took him out of it 1.1 m to the side
+/// (`out_of_rocks`; #714's test). The heights and the levels have no face this meets (`ceiling_over`
+/// is None with no volume ground): a rise there is as before.
+fn under_rock(p: &Player, was: f32) -> f32 {
+    let Some(a) = world::arena() else { return p.height };
+    let (base, top) = (p.position.y + GROUND, p.head_height.max(BODY_HEIGHT) + HEAD_ROOM);
+    let mid = base + was.max(0.0) + BODY_HEIGHT * 0.5;
+    match editor_volume::ceiling_over(&a, p.position.xz(), BODY_RADIUS, mid, base + p.height + top - mid) {
+        Some(c) => p.height.min(c - top - base).max(0.0),
+        None => p.height,
     }
 }
 
@@ -9120,8 +9174,13 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
             p.height = 0.0;
         } else {
             p.position += p.air_velocity * dt;
+            let was = p.height;
             p.height += (p.vy - 0.5 * GRAVITY * dt) * dt;
             p.vy -= GRAVITY * dt;
+            // (#714) a rise held under the rock of the map editor's volume ground, its speed kept
+            if p.height > was {
+                p.height = under_rock(p, was);
+            }
         }
         if p.face.is_none() && p.height <= 0.0 && p.vy < 0.0 {
             p.height = 0.0;

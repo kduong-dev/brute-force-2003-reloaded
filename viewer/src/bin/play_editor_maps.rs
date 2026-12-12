@@ -1741,9 +1741,17 @@ fn maps(mut files: ResMut<MapFiles>, input: Input, mut making: Making, reading: 
                 files.name = Some(name.clone());
                 files.own = std::fs::canonicalize(&path).ok();
                 files.refresh();
+                // (#714: the file has the heights, not the volume ground's rock yet, #653's part 6: said
+                // on the status bar, so a cave isn't lost unseen)
+                let caves = if making.ground.shape().is_some_and(|s| !s.volume.is_empty()) {
+                    println!("map file: \"{name}\" saved without its caves: the file has no rock yet (#653's part 6)");
+                    " (its caves aren't saved yet)"
+                } else {
+                    ""
+                };
                 match &replaced {
-                    Some(r) => format!("Saved map \"{name}\" in place of {}", r.what(MAX_ASKED)),
-                    None => format!("Saved map \"{name}\""),
+                    Some(r) => format!("Saved map \"{name}\" in place of {}{caves}", r.what(MAX_ASKED)),
+                    None => format!("Saved map \"{name}\"{caves}"),
                 }
             }
             Err(why) => not_saved(files, &name, &why),
