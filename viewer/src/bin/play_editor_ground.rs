@@ -94,8 +94,11 @@
 //!    the brush, what the list's pick does and the next ground's size are the session's, the ground the
 //!    map's. A map file's ground is held to what the editor makes (`check`) and put in place of the one
 //!    there (`Ground::load`), its pools with it.
-//!  - **The limit**: MAX_CELLS (256) cells a side, so 64 m at 0.25 m, 128 m at 0.5 m or 192 m at 1 m
-//!    (viewer/docs/editor.md has the frame times measured at it).
+//!  - **The limit**: MAX_CELLS (256) cells a side, so 64 m at 0.25 m, 128 m at 0.5 m, 256 m at 1 m,
+//!    512 m at 2 m or 1024 m at 4 m, the biggest (#693; viewer/docs/editor.md has the frame times
+//!    measured at it). A ground past the flat floor's 200 m plane (256 m and up) has the plane drawn on
+//!    round it (`holed_plane`) and, on the flat test map, a fog that ends past its far corners
+//!    (play_editor_fog.rs `ground_fog`).
 //!
 //! Test hooks (play_testtools.rs `read_hooks`, timed on the controlled character's clock, which the
 //! edit mode's stand-in carries on; edit mode only): BF_EDITOR_GROUND=<s>,<word>[,<values>][;...]
@@ -122,7 +125,7 @@ use bevy::app::MainScheduleOrder;
 use bevy::ecs::schedule::ScheduleLabel;
 use bevy::ecs::system::SystemParam;
 use bevy::input::mouse::AccumulatedMouseScroll;
-use bevy::render::mesh::{Indices, PrimitiveTopology};
+use bevy::render::mesh::{Indices, MeshAabb, PrimitiveTopology};
 use bevy::render::primitives::Aabb;
 use bf_viewer::arena::GroundGrid;
 
@@ -138,15 +141,30 @@ use super::testtools::{crosshair, Hook, Panel, Script, Tools, MESSAGE_TIME, PICK
 /// it's the medkit's (play_squad_menu.rs) and the item box's Black button (play_itembox.rs, which
 /// reads nothing while the edit camera is on). The demo's choice.
 pub(super) const KEY: KeyCode = KeyCode::KeyB;
-/// The ground's sizes (m a side), the Size button's in turn: up to the flat floor's 200 m plane
-/// (play.rs FLOOR_SIZE) less a margin. The demo's.
-pub(super) const SIZES: [f32; 5] = [16.0, 32.0, 64.0, 128.0, 192.0];
+/// The ground's sizes (m a side), the Size button's in turn and CREATE LEVEL's Map size row's
+/// (play_editor_menu.rs). Up to 192 m before #693; to 1024 m since (the product owner's decision on
+/// #693, 2026-12-11), past the flat floor's 200 m plane (play.rs FLOOR_SIZE) from 256 m on, where the
+/// plane is drawn on round the ground (`holed_plane`) and the test map's fog ends farther
+/// (play_editor_fog.rs `ground_fog`). For scale, the game's levels' terrains (levels-*.xml `<Terrain
+/// width length h_e023cdc9>`: blocks of 16 cells, the cell in m) run from 128 m a side (mp1, mp6,
+/// mp7) to 842 m (m09_b, m09_c); 512 m is e13's, e16's, e40's, m01's and m08's. The demo's.
+pub(super) const SIZES: [f32; 10] = [16.0, 32.0, 64.0, 128.0, 192.0, 256.0, 384.0, 512.0, 768.0, 1024.0];
 /// How far apart its vertices are (m), the Spacing button's in turn: from a quarter metre (a step's
-/// worth of detail, STEP_UP being 0.5 m) to the arena's 2 m cell (arena.rs CELL). The demo's.
-pub(super) const SPACINGS: [f32; 4] = [0.25, 0.5, 1.0, 2.0];
+/// worth of detail, STEP_UP being 0.5 m) to the arena's 2 m cell (arena.rs CELL), and 4 m for the
+/// biggest sizes (#693, the product owner's: 768 and 1024 m within MAX_CELLS; e13's, sdm_e13's, m07_c's
+/// and sdm_m07's terrain cells are 4 m, levels-*.xml h_e023cdc9). A 4 m cell rising a step (0.5 m) is 7
+/// degrees: walked, but no step-high ledge can be shaped on it. The demo's.
+pub(super) const SPACINGS: [f32; 5] = [0.25, 0.5, 1.0, 2.0, 4.0];
 /// The most cells a side (its size over its spacing): 256, so 131,072 collision triangles and 66,049
 /// vertices drawn. A finer or bigger ground is refused. The demo's, held to by the frame time with
-/// the biggest brush over all of it (viewer/docs/editor.md, BF_FRAME_TIME_LOG).
+/// the biggest brush over all of it (viewer/docs/editor.md, BF_FRAME_TIME_LOG). Kept at 256 by #693:
+/// every size has a spacing within it (1024 m at 4 m), a stroke's cost goes by the vertices under the
+/// brush, which a coarser spacing has fewer of, and what goes by the cells (the drawn pieces, the
+/// triangles, the map file, the undo history) stays where it was. What a bigger reach adds is the arena's:
+/// a cell wider than its 2 m index cell (arena.rs CELL) is indexed in more of them, so a ground made whole
+/// takes 136 to 149 ms at 512 and 1024 m (95 to 118 ms at 64 to 256 m), and the copy of the arena a
+/// change of the pools makes 7 to 10 ms at 512 m and 22 to 39 ms at 1024 m (3 to 5 ms at 64 m; a thing
+/// placed copies it too, not timed): measured, editor.md "The ground", its cost table.
 pub(super) const MAX_CELLS: u32 = 256;
 /// The first ground's size and spacing (places in SIZES and SPACINGS): 64 m at 0.5 m, 128 cells a
 /// side. The demo's.
@@ -308,12 +326,19 @@ impl Shape {
     }
 }
 
+/// How far the biggest ground reaches from the map's middle (m, each way along x and z): half of SIZES'
+/// last, where `check` holds a map file's ground (#693; before it, the flat floor's 200 m plane, play.rs
+/// FLOOR_SIZE, which the sizes stayed on).
+const MAX_HALF: f32 = SIZES[SIZES.len() - 1] * 0.5;
+
 /// Why `shape` isn't a ground the editor could have made, if it isn't (#188: a map file's, before it's
 /// put in place, `Ground::load`): its grid 1 to MAX_CELLS cells a side, its spacing one of SPACINGS (the
-/// Spacing button's: #188's review), and on the flat floor's plane (play.rs FLOOR_SIZE, centred on the
-/// map's middle: the plane is drawn with a hole where the ground is); `(cells + 1)^2` heights, each within DEPTH_RANGE of the floor; at most
-/// MAX_LAYERS layers of paint, no texture twice, each with a weight a vertex from 0 to 1; a hole's flag
-/// a cell (#692). A stale texture is no reason: it's kept and not drawn (`Painter::unknown`).
+/// Spacing button's: #188's review), and within MAX_HALF of the map's middle each way (the biggest
+/// ground's, centred on the map's middle; #693: the flat floor's plane before, which a ground bigger than
+/// it now reaches past, the plane drawn on round it, `holed_plane`); `(cells + 1)^2` heights, each
+/// within DEPTH_RANGE of the floor; at most MAX_LAYERS layers of paint, no texture twice, each with a
+/// weight a vertex from 0 to 1; a hole's flag a cell (#692). A stale texture is no reason: it's kept and
+/// not drawn (`Painter::unknown`).
 pub(super) fn check(shape: &Shape) -> Result<(), String> {
     let g = shape.grid;
     if g.cells == 0 || g.cells > MAX_CELLS {
@@ -326,9 +351,8 @@ pub(super) fn check(shape: &Shape) -> Result<(), String> {
         return Err("its grid's place isn't a number".into());
     }
     let (lo, hi) = g.bounds();
-    let half = FLOOR_SIZE * 0.5;
-    if lo.min_element() < -half || hi.max_element() > half {
-        return Err(format!("it reaches past the floor ({:.1} to {:.1} m; the floor is {half:.0} m each way)", lo, hi));
+    if lo.min_element() < -MAX_HALF || hi.max_element() > MAX_HALF {
+        return Err(format!("it reaches too far ({:.1} to {:.1} m; the biggest ground reaches {MAX_HALF:.0} m each way)", lo, hi));
     }
     let n = g.side() * g.side();
     if shape.heights.len() != n {
@@ -2225,10 +2249,30 @@ fn chunk_mesh(shape: &Shape, c: (usize, usize)) -> (Mesh, Aabb) {
     (mesh, aabb)
 }
 
-/// The floor's plane with a hole where `grid` is: four rectangles round it, the plane's own size,
-/// facing and texture coordinates (`floor_uv`), in its frame (its entity stands at GROUND).
-fn holed_plane(grid: &GroundGrid) -> Mesh {
+/// How far the floor's plane reaches each way from the map's middle round `grid` (m, `holed_plane`): its
+/// own size's half (FLOOR_SIZE) round a ground on it (every size up to 192 m: drawn as before #693);
+/// round a ground that reaches past it (#693: 256 m and up), as far past the ground's edge as the map's
+/// own fog for the ground's size ends (play_editor_fog.rs `ground_fog`). So the checker runs on round the
+/// ground into the fog, its edge never nearer than the fog's end from anywhere on the ground, as the
+/// plain test map's edge (100 m out) is past its fog's end (90 m) from its middle; and no part of the
+/// arena's flat floor that holds a body up round the ground (arena.rs `Arena::flat`) is left undrawn. The
+/// demo's.
+fn plane_half(grid: &GroundGrid) -> f32 {
     let half = FLOOR_SIZE * 0.5;
+    let (lo, hi) = grid.bounds();
+    let reach = (-lo.min_element()).max(hi.max_element());
+    if reach <= half {
+        return half;
+    }
+    reach + super::editor_fog::ground_fog(Some(grid.spacing * grid.cells as f32)).end
+}
+
+/// The floor's plane with a hole where `grid` is: four rectangles round it, out to `plane_half` each way
+/// (the plane's own size round a ground on it, #693: farther round a bigger one), the plane's facing and
+/// texture coordinates (`floor_uv`, so its 2 m squares run on where it's bigger), in its frame (its
+/// entity stands at GROUND).
+fn holed_plane(grid: &GroundGrid) -> Mesh {
+    let half = plane_half(grid);
     let (lo, hi) = grid.bounds();
     let parts = [(-half, -half, lo.x, half), (hi.x, -half, half, half), (lo.x, -half, hi.x, lo.y), (lo.x, hi.y, hi.x, half)];
     let (mut pos, mut uv, mut idx) = (vec![], vec![], vec![]);
@@ -2251,7 +2295,8 @@ fn holed_plane(grid: &GroundGrid) -> Mesh {
 
 /// The ground's arena and drawing, when it has changed (after `reseat`, which measures from the arena
 /// as it was): made anew (its collision in the floor's arena with its holes, `Arena::set_ground`; its
-/// pieces; the floor's plane drawn with a hole there, or whole again; the pillars it covers hidden),
+/// pieces; the floor's plane drawn with a hole there, or whole again, its box for the view's culling with
+/// it, #693; the pillars it covers hidden),
 /// or the cells round the vertices a stroke or an undo changed made again (`Arena::shape_ground`, and
 /// the pieces they're in), and the cells whose holes changed taken out of what's met or put back
 /// (#692, `Arena::cut_ground`; their pieces' triangles made again). Then settled (`Ground::settle`).
@@ -2296,16 +2341,24 @@ fn draw_ground(mut commands: Commands, mut ground: ResMut<Ground>, floor: Option
         }
         if let Some(floor) = floor.as_ref() {
             if let Ok((mut m, mut v)) = parts.get_mut(floor.plane) {
-                match g.shape.as_ref() {
+                let mesh = match g.shape.as_ref() {
                     Some(s) => {
                         g.plane_mesh.get_or_insert_with(|| m.0.clone());
-                        m.0 = meshes.add(holed_plane(&s.grid));
+                        Some(meshes.add(holed_plane(&s.grid)))
                     }
-                    None => {
-                        if let Some(own) = g.plane_mesh.take() {
-                            m.0 = own;
+                    None => g.plane_mesh.take(),
+                };
+                if let Some(mesh) = mesh {
+                    // (#693) and its box with it: bevy makes an entity's box once, from its first mesh (bevy_render
+                    // 0.16.1 `calculate_bounds`), so the 200 m plane's culled the plane round a bigger ground whenever
+                    // the floor's middle was out of view (TEST LEVEL's 1024 m ground, Tex run off its edge onto black).
+                    // Up to 192 m the box is the plane's own, unchanged
+                    if let (Some(aabb), Ok(mut b)) = (meshes.get(&mesh).and_then(MeshAabb::compute_aabb), boxes.get_mut(floor.plane)) {
+                        if *b != aabb {
+                            *b = aabb;
                         }
                     }
+                    m.0 = mesh;
                 }
                 // (none of it drawn round a map that ends at its ground, #674: nothing is past the edge; the whole plane again
                 // with no ground)
@@ -2926,13 +2979,66 @@ mod tests {
         assert_eq!((r[BRUSHES.len()].label.as_str(), r[BRUSHES.len()].category.as_str()), ("Erase", "Paint"));
     }
 
-    /// Every size has a spacing within MAX_CELLS, and the first ground's is one.
+    /// Every size has a spacing within MAX_CELLS, and the first ground's is one; a flat ground of each at
+    /// its finest such spacing is one `check` takes (#693: those past the floor's 200 m plane too), the
+    /// biggest sizes at 1, 2 and 4 m the cap's own; one reaching past the biggest ground is refused.
     #[test]
     fn every_size_fits() {
         for size in SIZES {
-            assert!(SPACINGS.iter().any(|sp| size / sp <= MAX_CELLS as f32), "{size}");
+            let finest = SPACINGS.iter().copied().find(|sp| size / sp <= MAX_CELLS as f32);
+            let sp = finest.unwrap_or_else(|| panic!("{size} m has no spacing within {MAX_CELLS} cells"));
+            assert_eq!(check(&Shape::flat(size, sp)), Ok(()), "{size} m at {sp} m");
         }
         assert!(SIZES[START_SIZE] / SPACINGS[START_SPACING] <= MAX_CELLS as f32);
-        assert!(SIZES.iter().all(|s| *s < FLOOR_SIZE));
+        assert_eq!([(256.0, 1.0), (512.0, 2.0), (1024.0, 4.0)].map(|(s, sp)| Shape::flat(s, sp).grid.cells), [MAX_CELLS; 3]);
+        assert_eq!(MAX_HALF, 512.0);
+        let mut far = Shape::flat(16.0, 0.5);
+        far.grid.origin = Vec2::new(MAX_HALF - 8.0, -8.0);
+        assert!(check(&far).unwrap_err().contains("too far"));
+    }
+
+    /// The plane's area and that none of it is over `grid` (a triangle's middle on it), and that its
+    /// texture coordinates are the plane's (`floor_uv`): the sum of its triangles' areas seen from above.
+    fn plane_area(mesh: &Mesh, grid: &GroundGrid) -> f32 {
+        let (Some(VertexAttributeValues::Float32x3(pos)), Some(VertexAttributeValues::Float32x2(uv)), Some(Indices::U32(idx))) =
+            (mesh.attribute(Mesh::ATTRIBUTE_POSITION), mesh.attribute(Mesh::ATTRIBUTE_UV_0), mesh.indices()) else { panic!("its attributes") };
+        let mut area = 0.0;
+        for t in idx.chunks(3) {
+            let [a, b, c] = [0, 1, 2].map(|k| Vec3::from(pos[t[k] as usize]));
+            let n = (b - a).cross(c - a);
+            assert!(n.y > 0.0);
+            area += n.y * 0.5;
+            let mid = (a + b + c) / 3.0;
+            assert!(!grid.covers(mid.x, mid.z));
+        }
+        for (p, t) in pos.iter().zip(uv) {
+            assert_eq!(*t, floor_uv(p[0], p[2]));
+        }
+        area
+    }
+
+    /// #693: round a ground bigger than the floor's 200 m plane the plane goes on, as far past the
+    /// ground's edge as the map's own fog for its size ends (`plane_half`), on every side, none of it over
+    /// the ground, its box (`draw_ground` puts it on the plane's entity) as wide; round one on the plane
+    /// (192 m, today's biggest) it's the plane's own size, and so is its box, the 200 m plane's.
+    #[test]
+    fn the_plane_goes_on_round_a_bigger_ground() {
+        for (size, spacing) in [(256.0, 1.0), (512.0, 2.0), (1024.0, 4.0)] {
+            let s = Shape::flat(size, spacing);
+            let half = plane_half(&s.grid);
+            let fog = super::super::editor_fog::ground_fog(Some(size));
+            assert_eq!(half, size * 0.5 + fog.end, "{size} m");
+            let plane = holed_plane(&s.grid);
+            let area = plane_area(&plane, &s.grid);
+            let want = (2.0 * half).powi(2) - size * size;
+            assert!((area - want).abs() < want * 1e-5, "{size} m: {area} against {want}");
+            assert_eq!(plane.compute_aabb().map(|b| Vec3::from(b.half_extents)), Some(Vec3::new(half, 0.0, half)), "{size} m");
+        }
+        let own = Plane3d::default().mesh().size(FLOOR_SIZE, FLOOR_SIZE).build().compute_aabb();
+        for (size, spacing) in [(16.0, 0.5), (192.0, 1.0)] {
+            let s = Shape::flat(size, spacing);
+            assert_eq!(plane_half(&s.grid), FLOOR_SIZE * 0.5, "{size} m");
+            assert_eq!(holed_plane(&s.grid).compute_aabb(), own, "{size} m");
+        }
     }
 }
