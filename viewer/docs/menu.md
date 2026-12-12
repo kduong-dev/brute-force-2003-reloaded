@@ -174,8 +174,9 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     the typed title, the line "An empty map, with a ground of this size and texture in its
     middle." and three rows drawn as OPTIONS' rows are (PROFILE OPTIONS' grid and styles: the label
     right-aligned in its box, the value between the spinner's arrows on the selected row): **Map
-    size**, the ground tool's sizes (16, 32, 64, 128 and 192 m a side, 64 first: [editor.md](editor.md),
-    "The ground"), and **Ground**, the test floor's checker or one of the ground tool's 139 ground
+    size**, the ground tool's sizes (16, 32, 64, 128, 192, 256, 384, 512, 768 and 1024 m a side, 64
+    first; past 192 m since #693: [editor.md](editor.md), "The ground", "Big grounds"; the longest value,
+    "1024 x 1024 m", fits between the spinner's arrows), and **Ground**, the test floor's checker or one of the ground tool's 139 ground
     textures of 50 levels ("Painting the ground"; listed in the front end the first time the screen
     opens, in about a second: meanwhile the row says "Listing...", A and a step of the ground are
     refused (the error sound) with the Select legend grey, and the ground chosen is kept for when
@@ -204,13 +205,18 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     map's. A on the other rows makes an empty map (the product owner's call in #309's review): the flat test
     floor bare, without TEST LEVEL's pillars, weapon rack, pickups and music (play.rs `bare_floor`;
     the log says "test map: a bare floor (#309): no rack, no pickups, no pillars, no music"), with a
-    flat ground of that size in its middle, its points 0.5 m apart (1 m at 192 m: the ground's 256
-    cells a side), laid whole with the texture (nothing with the checker), as the ground tool's New
+    flat ground of that size in its middle, its points 0.5 m apart (1 m at 192 and 256 m, 2 m at 384 and
+    512 m, 4 m at 768 and 1024 m: the finest spacing within the ground's 256 cells a side, #693; the
+    line under the rows says it, "1024 m a side, its points 4 m apart"), laid whole with the texture
+    (nothing with the checker), as the ground tool's New
     ground and a paint over all of it would make it; the status bar says "A new map: a 128 m ground
     of sdm_e10 ground". The map ends at the ground's edge, a drop with nothing round it (#674,
     [editor.md](editor.md) "The edge of a created map"; #309 had kept the floor's 200 m checker plane
     round it), and the start is the test map's: the map's middle, on the ground
-    (Shift+F5 plays from there; the editor has no start point of its own to move). The music menu
+    (Shift+F5 plays from there; the editor has no start point of its own to move). On a ground past
+    192 m the map's own fog ends past the ground's far corners, so the whole map can be seen (#693,
+    the product owner's decision: 1024 m, 400 to 1500 m; [editor.md](editor.md) "A big ground's
+    fog"); up to 192 m it's the test map's 25 to 90 m as before. The music menu
     can still pick music for it. It's a map like the test map's otherwise: Ctrl+S saves it as
     `test map <n>`, the file saying `"bare": true` ([editor.md](editor.md), "The file"), so LOAD
     LEVEL, `BF_TEST_MAP_FILE` and the level tool's Load open it bare again. Named (#690), the name is
