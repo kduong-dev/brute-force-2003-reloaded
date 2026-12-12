@@ -423,7 +423,8 @@ type Vertices = (Vec<[f32; 3]>, Vec<[f32; 3]>, Vec<[f32; 2]>, Aabb);
 /// Layer `k`'s paint over piece `c` of `shape`'s ground (None where it has none there): each vertex's
 /// colour (white, the layer's weight its alpha) and the triangles of the piece's cells with paint at a
 /// corner, split as the ground's (play_editor_ground.rs `chunk_indices`); none over a cell cut out
-/// (#692: a hole shows no paint).
+/// (#692: a hole shows no paint) or taken by the volume ground (#714: its rock isn't painted yet,
+/// #653's part 3; `Shape::shown`).
 fn paint_of(shape: &Shape, k: usize, c: (usize, usize)) -> Option<(Vec<[f32; 4]>, Vec<u32>)> {
     let grid = &shape.grid;
     let side = grid.side();
@@ -435,7 +436,7 @@ fn paint_of(shape: &Shape, k: usize, c: (usize, usize)) -> Option<(Vec<[f32; 4]>
     let mut idx = vec![];
     for j in j0..j1 {
         for i in i0..i1 {
-            if (at(i, j) > 0.0 || at(i + 1, j) > 0.0 || at(i, j + 1) > 0.0 || at(i + 1, j + 1) > 0.0) && !shape.hole(i, j) {
+            if (at(i, j) > 0.0 || at(i + 1, j) > 0.0 || at(i, j + 1) > 0.0 || at(i + 1, j + 1) > 0.0) && shape.shown(i, j) {
                 idx.extend([v(i, j), v(i, j + 1), v(i + 1, j), v(i + 1, j), v(i, j + 1), v(i + 1, j + 1)]);
             }
         }
@@ -567,7 +568,8 @@ mod tests {
         let grid = GroundGrid { origin: Vec2::splat(-4.0), spacing: 1.0, cells: 8 };
         let side = grid.side();
         let weights = (0..side * side).map(|k| paint(k % side, k / side)).collect();
-        Shape { grid, heights: vec![GROUND; side * side], paint: vec![Layer { key: PaintKey { zone: "e34".into(), material: 1 }, weights }], holes: vec![false; 64] }
+        Shape { grid, heights: vec![GROUND; side * side], paint: vec![Layer { key: PaintKey { zone: "e34".into(), material: 1 }, weights }], holes: vec![false; 64],
+                volume: default() }
     }
 
     /// A layer's mesh covers the cells with its paint at a corner and no other, LAYER_LIFT over the

@@ -145,6 +145,9 @@ struct Tri {
     /// face it crosses (`Arena::ray_shot_all`, #287); and a bolt that passes through an object
     /// leaves that body out of its next sweep (FUN_00225440's +0x40)
     body: u32,
+    /// the map editor's volume ground's (#714, bf_play's play_editor_volume.rs `Arena::shape_volume`):
+    /// terrain met from its front alone, which faces the air, ceilings and overhangs among it
+    volume: bool,
 }
 
 /// What a shot's ray met in the world (`Arena::ray_shot`): how far along, the struck triangle's
@@ -227,6 +230,17 @@ pub struct Arena {
     /// comes down on or is shot at a hole, and nothing is under it (`over_hole`, `over_void`)
     ground_holes: Vec<bool>,
     holes: u32,
+    /// the cells of the map editor's ground its volume ground has taken over (#714, bf_play's
+    /// play_editor_volume.rs): a flag a cell, as `ground_holes`, and how many are set. Their two
+    /// triangles are out of the index as a hole's are (a cell's are met where it's neither a hole nor
+    /// taken, `cut_cells`, `take_cells`), but there's ground there: the volume's faces (`volume`)
+    /// draw and meet it, so it isn't the void (`over_hole` and `over_void` don't count it)
+    ground_taken: Vec<bool>,
+    taken: u32,
+    /// the volume ground's faces (#714, `shape_volume`), chunk by chunk (by the chunk's place, in
+    /// chunks of bf_play's play_editor_volume.rs): each chunk's slots in `tris` (`Slots`), a body of
+    /// their own
+    volume: HashMap<(i32, i32, i32), Slots>,
     /// whether the map ends where the map editor's ground does (#674): a map made with the editor's
     /// CREATE LEVEL (bf_play's bare floor, #309) is its ground and nothing round it, so the flat
     /// floor's plane is nowhere (`plane`): past the ground's edge nothing is met, stood on or come
@@ -236,6 +250,19 @@ pub struct Arena {
     /// the map editor's pools on the flat test floor (#186, `PoolVolume`): the place of the first
     /// one's liquid in `liquids` (theirs are the last) and their bodies, one each
     pools: Option<(u32, Vec<u32>)>,
+}
+
+/// A chunk of the map editor's volume ground (#714, bf_play's play_editor_volume.rs) in the arena's
+/// triangles (`Arena::shape_volume`): its body (its span, `Arena::spans`, the faces it has now, from
+/// `first`) and how many slots of `tris` from `first` it holds, `cap`: those past its span hold
+/// nothing (`Arena::blank`: out of the index, not terrain), room for a remesh that grows, so a
+/// stroke's frame writes a chunk's faces where they were and the other triangles keep their places.
+/// A remesh that outgrows them takes new slots at the end, and leaves the old ones blank.
+#[derive(Clone, Copy, Debug)]
+struct Slots {
+    body: u32,
+    first: u32,
+    cap: u32,
 }
 
 /// A pool of the map editor's (#186, bf_play's play_editor_pools.rs) as the arena takes it: a liquid
@@ -1384,7 +1411,7 @@ impl Arena {
         let n = if front.y < 0.0 { -front } else { front };
         let i = self.tris.len() as u32;
         self.tris.push(Tri { v, n, front, two_sided: false, duplicate: false, inner: false, floor_back: false, terrain, material, door, liquid: None, piece: None,
-                             object: None, blocker: false, hinter: false, body: self.bodies });
+                             object: None, blocker: false, hinter: false, body: self.bodies, volume: false });
         let (lo, hi) = (v[0].min(v[1]).min(v[2]), v[0].max(v[1]).max(v[2]));
         let (c0, c1) = (cell(lo.x, lo.z), cell(hi.x, hi.z));
         for x in c0.0..=c1.0 {
@@ -1479,8 +1506,8 @@ impl Arena {
     pub fn flat(ground: f32) -> Arena {
         Arena { cells: HashMap::new(), tris: vec![], starts: vec![], doors: vec![], liquids: vec![], broken: vec![], dead: vec![], gone: vec![],
                 breakable_of: HashMap::new(), flat: Some(ground), bodies: 0, spans: vec![], solid_shell: vec![], has_objects: false, next_object: 0,
-                detached: vec![], moves: AtomicBool::new(false), moving: RwLock::new(vec![]), ground: None, ground_holes: vec![], holes: 0, ends_at_ground: false,
-                pools: None }
+                detached: vec![], moves: AtomicBool::new(false), moving: RwLock::new(vec![]), ground: None, ground_holes: vec![], holes: 0, ground_taken: vec![],
+                taken: 0, volume: HashMap::new(), ends_at_ground: false, pools: None }
     }
 
     /// Whether this is the flat test floor's arena (`Arena::flat`): what the flat floor has of its
@@ -1499,7 +1526,8 @@ impl Arena {
                 spans: self.spans.clone(), solid_shell: self.solid_shell.clone(), has_objects: self.has_objects, next_object: self.next_object,
                 detached: flags(&self.detached),
                 moves: AtomicBool::new(self.moves.load(Ordering::Relaxed)), moving: RwLock::new(moving), ground: self.ground,
-                ground_holes: self.ground_holes.clone(), holes: self.holes, ends_at_ground: self.ends_at_ground, pools: self.pools.clone() }
+                ground_holes: self.ground_holes.clone(), holes: self.holes, ground_taken: self.ground_taken.clone(), taken: self.taken,
+                volume: self.volume.clone(), ends_at_ground: self.ends_at_ground, pools: self.pools.clone() }
     }
 
     /// Puts the map editor's ground into the current map's arena (#194): `grid` with its `heights`
@@ -1570,27 +1598,32 @@ impl Arena {
         debug_assert_eq!(self.tris.len() - first, 2 * (grid.cells as usize).pow(2));
         self.new_body(first);
         self.ground = Some((grid, first as u32, self.bodies - 1));
-        // (no holes yet: every cell's triangles are in the index; `cut_cells` takes the holes' out)
+        // (no holes yet: every cell's triangles are in the index; `cut_cells` takes the holes' out, and
+        // `take_cells` the cells the volume ground takes over, #714)
         (self.ground_holes, self.holes) = (vec![false; (grid.cells as usize).pow(2)], 0);
+        (self.ground_taken, self.taken) = (vec![false; (grid.cells as usize).pow(2)], 0);
         self
     }
 
     /// This arena without the map editor's ground (`set_ground`): its body emptied (`empty_body`),
-    /// its holes with it (#692).
+    /// its holes with it (#692), and its volume ground (#714, `drop_volume`) and the cells it took.
     fn without_ground(mut self) -> Arena {
+        self.drop_volume();
         if let Some((_, _, body)) = self.ground.take() {
             self.empty_body(body);
         }
         (self.ground_holes, self.holes) = (vec![], 0);
+        (self.ground_taken, self.taken) = (vec![], 0);
         self
     }
 
     /// The map editor's ground's holes (#692) as `holes` has them (a flag a cell, `j cells + i`; none,
     /// or a list of another length: no holes) over its cells from `lo` to `hi` (i, j, both in): each
     /// cell whose flag changes has its two triangles taken out of the cells' index (a hole) or put back
-    /// in it (`unindex`, `index`), so no query meets a hole's. Nothing with no ground.
+    /// in it (`unindex`, `index`), so no query meets a hole's. A cell the volume ground has taken
+    /// (#714, `take_cells`) stays out of the index either way. Nothing with no ground.
     fn cut_cells(&mut self, holes: &[bool], lo: (usize, usize), hi: (usize, usize)) {
-        let Some((grid, first, _)) = self.ground.filter(|g| g.0.cells > 0) else { return };
+        let Some((grid, ..)) = self.ground.filter(|g| g.0.cells > 0) else { return };
         let n = grid.cells as usize;
         let want = |k: usize| holes.len() == n * n && holes[k];
         for j in lo.1..=hi.1.min(n - 1) {
@@ -1600,12 +1633,54 @@ impl Arena {
                 if self.ground_holes[k] == cut {
                     continue;
                 }
+                let was = self.cell_met(k);
                 self.ground_holes[k] = cut;
                 self.holes = if cut { self.holes + 1 } else { self.holes - 1 };
-                for t in [first as usize + 2 * k, first as usize + 2 * k + 1] {
-                    if cut { self.unindex(t) } else { self.index(t) }
-                }
+                self.meet_cell(k, was);
             }
+        }
+    }
+
+    /// The cells of the map editor's ground its volume ground has taken over (#714, bf_play's
+    /// play_editor_volume.rs) as `taken` has them (a flag a cell, as `cut_cells`' holes) over its cells
+    /// from `lo` to `hi` (i, j, both in): each cell whose flag changes has its two triangles taken out
+    /// of the cells' index or put back in it, as a hole's (`cut_cells`), so the volume's faces alone
+    /// draw and meet the ground there. Nothing with no ground.
+    fn take_cells(&mut self, taken: &[bool], lo: (usize, usize), hi: (usize, usize)) {
+        let Some((grid, ..)) = self.ground.filter(|g| g.0.cells > 0) else { return };
+        let n = grid.cells as usize;
+        let want = |k: usize| taken.len() == n * n && taken[k];
+        for j in lo.1..=hi.1.min(n - 1) {
+            for i in lo.0..=hi.0.min(n - 1) {
+                let k = j * n + i;
+                let take = want(k);
+                if self.ground_taken[k] == take {
+                    continue;
+                }
+                let was = self.cell_met(k);
+                self.ground_taken[k] = take;
+                self.taken = if take { self.taken + 1 } else { self.taken - 1 };
+                self.meet_cell(k, was);
+            }
+        }
+    }
+
+    /// Whether cell `k` (`j cells + i`) of the map editor's ground has its two triangles in the cells'
+    /// index: neither a hole (#692) nor taken by the volume ground (#714).
+    fn cell_met(&self, k: usize) -> bool {
+        !self.ground_holes[k] && !self.ground_taken.get(k).copied().unwrap_or(false)
+    }
+
+    /// Cell `k`'s two triangles put in the cells' index or taken out of it as its flags now say
+    /// (`cell_met`), if that has changed from `was`.
+    fn meet_cell(&mut self, k: usize, was: bool) {
+        let Some((_, first, _)) = self.ground else { return };
+        let now = self.cell_met(k);
+        if now == was {
+            return;
+        }
+        for t in [first as usize + 2 * k, first as usize + 2 * k + 1] {
+            if now { self.index(t) } else { self.unindex(t) }
         }
     }
 
@@ -1648,8 +1723,8 @@ impl Arena {
     }
 
     /// Body `body`'s triangles taken out of the list and the cells, the ones after them moved down (the
-    /// spans of their bodies, and the map editor's ground's first triangle, `ground`); the body keeps
-    /// its number with no triangles. The map editor's ground and pools (#194, #186), which nothing else
+    /// spans of their bodies, the map editor's ground's first triangle, `ground`, and its volume
+    /// ground's slots, `volume`, #714); the body keeps its number with no triangles. The map editor's ground and pools (#194, #186), which nothing else
     /// numbers by their triangles' places.
     fn empty_body(&mut self, body: u32) {
         let (first, end) = self.spans[body as usize];
@@ -1671,6 +1746,10 @@ impl Arena {
         self.spans[body as usize] = (first, first);
         if let Some(g) = self.ground.as_mut().filter(|g| g.1 >= end) {
             g.1 -= n;
+        }
+        // (the volume ground's slots after it, #714)
+        for s in self.volume.values_mut().filter(|s| s.first >= end) {
+            s.first -= n;
         }
     }
 
@@ -1787,6 +1866,223 @@ impl Arena {
         true
     }
 
+    /// The cells of the map editor's ground its volume ground has taken over changed over its cells
+    /// from `lo` to `hi` (i, j; #714, bf_play's play_editor_volume.rs): `taken` (a flag a cell, `j cells
+    /// + i`) taken there (`take_cells`). In place when nothing else holds the shared arena, else in a
+    /// copy that takes its place, as `shape_ground`. False with no ground.
+    pub fn take_ground(taken: &[bool], lo: (usize, usize), hi: (usize, usize)) -> bool {
+        let mut slot = ARENA.write().unwrap_or_else(|e| e.into_inner());
+        let Some(shared) = slot.as_mut().filter(|a| a.ground.is_some()) else { return false };
+        match Arc::get_mut(shared) {
+            Some(a) => a.take_cells(taken, lo, hi),
+            None => {
+                let mut a = shared.duplicate();
+                a.take_cells(taken, lo, hi);
+                *shared = Arc::new(a);
+            }
+        }
+        true
+    }
+
+    /// The volume ground's chunks in `chunks` made again (#714, bf_play's play_editor_volume.rs): each
+    /// chunk's faces (by its place, in chunks) in place of the ones it had (`put_volume`), none for one
+    /// left with none. In place when nothing else holds the shared arena, else in a copy that takes its
+    /// place, as `shape_ground`. False with no ground (the volume is the ground's).
+    pub fn shape_volume(chunks: &[((i32, i32, i32), Vec<[Vec3; 3]>)]) -> bool {
+        let mut slot = ARENA.write().unwrap_or_else(|e| e.into_inner());
+        let Some(shared) = slot.as_mut().filter(|a| a.ground.is_some()) else { return false };
+        match Arc::get_mut(shared) {
+            Some(a) => chunks.iter().for_each(|(key, faces)| a.put_volume(*key, faces)),
+            None => {
+                let mut a = shared.duplicate();
+                chunks.iter().for_each(|(key, faces)| a.put_volume(*key, faces));
+                *shared = Arc::new(a);
+            }
+        }
+        true
+    }
+
+    /// This arena with the map editor's ground's cells `taken` by its volume ground and the volume's
+    /// `chunks` put in (#714: `take_cells` over the whole ground, then `put_volume`, as `take_ground`
+    /// and `shape_volume` do to the shared arena), not put in as the current map's: for the demo's
+    /// tests of the volume ground (bf_play's play_editor_volume.rs) with `ending_at_ground`'s arena.
+    /// Nothing with no ground.
+    pub fn with_volume(mut self, taken: &[bool], chunks: &[((i32, i32, i32), Vec<[Vec3; 3]>)]) -> Arena {
+        if let Some((grid, ..)) = self.ground {
+            let n = grid.cells as usize;
+            self.take_cells(taken, (0, 0), (n, n));
+            chunks.iter().for_each(|(key, faces)| self.put_volume(*key, faces));
+        }
+        self
+    }
+
+    /// A slot of the volume ground's that holds nothing (#714, `Slots`): a triangle of no size at `at`,
+    /// not terrain, out of the index, of chunk body `body`.
+    fn blank(at: Vec3, body: u32) -> Tri {
+        Tri { v: [at; 3], n: Vec3::Y, front: Vec3::Y, two_sided: false, duplicate: false, inner: false, floor_back: false, terrain: false,
+              material: GROUND_MATERIAL, door: None, liquid: None, piece: None, object: None, blocker: false, hinter: false, body, volume: true }
+    }
+
+    /// A face of the volume ground (#714) as the arena keeps it: terrain of the editor's ground's
+    /// material (GROUND_MATERIAL), met from its front alone (`Tri::volume`: its winding faces the air,
+    /// bf_play's play_editor_cubes.rs), of chunk body `body`; with `add`'s test for one of no size,
+    /// which it leaves out (None): a sliver the drawing keeps (under 1e-5 m across, whose front can't
+    /// be told) isn't met.
+    fn volume_face(v: [Vec3; 3], body: u32) -> Option<Tri> {
+        let n = (v[1] - v[0]).cross(v[2] - v[0]);
+        if n.length_squared() < 1e-10 {
+            return None;
+        }
+        let front = n.normalize();
+        let n = if front.y < 0.0 { -front } else { front };
+        Some(Tri { v, n, front, two_sided: false, duplicate: false, inner: false, floor_back: false, terrain: true, material: GROUND_MATERIAL, door: None,
+                   liquid: None, piece: None, object: None, blocker: false, hinter: false, body, volume: true })
+    }
+
+    /// The volume ground's chunk `key` with `faces` in place of the faces it had (#714, `Slots`): its
+    /// old ones out of the index; its new ones written into its slots, or with too many for them into
+    /// new slots at the end (half as many again and 16 more, so a stroke's next frames fit), its old
+    /// ones left blank; then in the index, the rest of its slots blank. A chunk new to it takes a body
+    /// of its own (not a solid one: its faces close round nothing by themselves). Each cell's list of
+    /// the index stays in the triangles' order (`index` puts a face in its place).
+    fn put_volume(&mut self, key: (i32, i32, i32), faces: &[[Vec3; 3]]) {
+        let slots = match self.volume.get(&key).copied() {
+            Some(s) => s,
+            None if faces.is_empty() => return,
+            None => {
+                let body = self.bodies;
+                self.bodies += 1;
+                let at = self.tris.len() as u32;
+                self.spans.push((at, at));
+                self.detached.push(AtomicBool::new(false));
+                self.solid_shell.push(false);
+                Slots { body, first: at, cap: 0 }
+            }
+        };
+        let (first, end) = self.spans[slots.body as usize];
+        for t in first..end {
+            self.unindex(t as usize);
+        }
+        let made: Vec<Tri> = faces.iter().filter_map(|v| Self::volume_face(*v, slots.body)).collect();
+        let at = faces.first().map_or(Vec3::ZERO, |f| f[0]);
+        let mut s = slots;
+        let n = made.len() as u32;
+        if n > s.cap {
+            // (its old slots blank, new ones at the end)
+            for t in &mut self.tris[s.first as usize..(s.first + s.cap) as usize] {
+                *t = Self::blank(at, s.body);
+            }
+            s.cap = n + n / 2 + 16;
+            s.first = self.tris.len() as u32;
+            self.tris.extend((0..s.cap).map(|_| Self::blank(at, s.body)));
+        }
+        for (k, t) in made.into_iter().enumerate() {
+            self.tris[s.first as usize + k] = t;
+        }
+        for t in &mut self.tris[(s.first + n) as usize..(s.first + s.cap) as usize] {
+            *t = Self::blank(at, s.body);
+        }
+        self.spans[s.body as usize] = (s.first, s.first + n);
+        for t in s.first..s.first + n {
+            self.index(t as usize);
+        }
+        self.volume.insert(key, s);
+    }
+
+    /// This arena without the map editor's volume ground (#714, `without_ground`): every triangle of
+    /// its (`Tri::volume`: its faces and its slots, blank or not) taken out of the list and the cells
+    /// in one pass, the others moved down in their order (the spans of their bodies, the ground's first
+    /// triangle); its chunks' bodies keep their numbers with no triangles. Nothing with none.
+    fn drop_volume(&mut self) {
+        if self.volume.is_empty() {
+            return;
+        }
+        // (how many are kept before each place, and past the last)
+        let mut before = Vec::with_capacity(self.tris.len() + 1);
+        let mut kept = 0u32;
+        for t in &self.tris {
+            before.push(kept);
+            kept += !t.volume as u32;
+        }
+        before.push(kept);
+        let gone: Vec<bool> = self.tris.iter().map(|t| t.volume).collect();
+        self.tris.retain(|t| !t.volume);
+        for list in self.cells.values_mut() {
+            list.retain(|&i| !gone[i as usize]);
+            for i in list.iter_mut() {
+                *i = before[*i as usize];
+            }
+        }
+        self.cells.retain(|_, list| !list.is_empty());
+        for s in self.spans.iter_mut() {
+            *s = (before[s.0 as usize], before[s.1 as usize]);
+        }
+        if let Some(g) = self.ground.as_mut() {
+            g.1 = before[g.1 as usize];
+        }
+        self.volume.clear();
+    }
+
+    /// Whether the arena has any of the map editor's volume ground (#714): a cell it has taken over.
+    /// What play_grenade.rs asks before its sweep against the volume's faces (`ray_rock`), so a map
+    /// with none pays nothing more.
+    pub fn has_volume(&self) -> bool {
+        self.taken > 0
+    }
+
+    /// Whether (x, z) is over a cell of the map editor's ground its volume ground has taken over (#714:
+    /// `ground_taken`), where its faces are the ground (`in_rock` tells its rock from its caves).
+    pub fn over_volume(&self, x: f32, z: f32) -> bool {
+        self.taken > 0
+            && self.ground.and_then(|(g, ..)| g.cell_at(x, z).map(|(i, j)| j * g.cells as usize + i)).is_some_and(|k| self.ground_taken[k])
+    }
+
+    /// Whether `at` is in the rock of the map editor's volume ground (#714), over a cell it has taken
+    /// (`over_volume`): the nearest of its faces straight over `at` faces up, the top of rock `at` is
+    /// under; facing down (a cave's ceiling, an overhang's underside) or none over it, `at` is in the
+    /// air. The faces are wound to face the air (bf_play's play_editor_cubes.rs) and close round the
+    /// rock, so the first one up says which side it's on. False anywhere else.
+    pub fn in_rock(&self, at: Vec3) -> bool {
+        if !self.over_volume(at.x, at.z) {
+            return false;
+        }
+        let mut best: Option<(f32, f32)> = None;
+        for &i in self.near(at.x, at.z) {
+            let t = &self.tris[i as usize];
+            if !t.volume {
+                continue;
+            }
+            if let Some(y) = Self::height_on(t, at.x, at.z).filter(|y| *y > at.y) {
+                if best.is_none_or(|(b, _)| y < b) {
+                    best = Some((y, t.front.y));
+                }
+            }
+        }
+        best.is_some_and(|(_, up)| up > 0.0)
+    }
+
+    /// How far along the ray from `origin` along unit `dir` it meets a face of the map editor's volume
+    /// ground (#714) from its front (by its winding: the air's side), within `max`, and that face's
+    /// normal (its front, facing back along the ray). A grenade's sweep in a cave (bf_play's
+    /// play_grenade.rs `into_rock`): its walls, its ceiling, an overhang's underside, which its floor's
+    /// check doesn't look for, and its floor too, which that check misses where it rises over the
+    /// grenade's height within a step (a chamber's bowl met from its middle: the check looks under that
+    /// height alone). None with no volume, and where the flat floor's plane is met first (past the
+    /// ground, where no volume is).
+    pub fn ray_rock(&self, origin: Vec3, dir: Vec3, max: f32) -> Option<(f32, Vec3)> {
+        if !self.has_volume() {
+            return None;
+        }
+        self.ray_tri_where(origin, dir, max, |t| t.volume && t.front.dot(dir) < 0.0).and_then(|(d, t)| t.map(|t| (d, t.front)))
+    }
+
+    /// The volume ground's chunks with faces in the arena and how many faces they have in all (#714),
+    /// for the log (bf_play's BF_GROUND_LOG).
+    pub fn volume_counts(&self) -> (usize, usize) {
+        let faces = |s: &Slots| (self.spans[s.body as usize].1 - self.spans[s.body as usize].0) as usize;
+        (self.volume.values().filter(|s| faces(s) > 0).count(), self.volume.values().map(faces).sum())
+    }
+
     /// The map editor's ground (#194), if the arena has one.
     pub fn ground_grid(&self) -> Option<GroundGrid> {
         self.ground.map(|g| g.0)
@@ -1795,6 +2091,11 @@ impl Arena {
     /// How many of the map editor's ground's cells are holes (#692).
     pub fn holes(&self) -> usize {
         self.holes as usize
+    }
+
+    /// How many of the map editor's ground's cells its volume ground has taken over (#714, `take_cells`).
+    pub fn taken(&self) -> usize {
+        self.taken as usize
     }
 
     /// Whether (x, z) is over a hole in the map editor's ground (#692: a cell cut out, `ground_holes`),
@@ -2550,7 +2851,9 @@ impl Arena {
         let mut best: Option<(f32, Vec3)> = None;
         for &i in self.near(x, z) {
             let t = &self.tris[i as usize];
-            if !t.terrain || t.n.y >= FLOOR_NORMAL || t.n.y < SLOPE_UPRIGHT || !self.solid(t) {
+            // (a face of the map editor's volume ground facing down, #714, an overhang's underside, is no
+            // slope: its rock is over it)
+            if !t.terrain || t.n.y >= FLOOR_NORMAL || t.n.y < SLOPE_UPRIGHT || !self.solid(t) || (t.volume && t.front.y < 0.0) {
                 continue;
             }
             if let Some(y) = Self::height_on(t, x, z).filter(|y| *y <= top) {

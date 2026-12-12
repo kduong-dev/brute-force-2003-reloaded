@@ -1541,6 +1541,10 @@ mod editor_freeze;
 mod editor_select;
 #[path = "play_editor_ground.rs"]
 mod editor_ground;
+#[path = "play_editor_volume.rs"]
+mod editor_volume;
+#[path = "play_editor_cubes.rs"]
+mod editor_cubes;
 #[path = "play_editor_edge.rs"]
 mod editor_edge;
 #[path = "play_editor_paint.rs"]
@@ -2317,10 +2321,22 @@ fn floor_y(x: f32, z: f32, top: f32, body: world::Body) -> f32 {
 /// the face and slides down it, as BF_TEST_GOTO's start on one does (#264). Elsewhere `floor_y`, as
 /// before. Where the squad starts or plays from (`player_at_start`, `player_at`,
 /// `place_in_formation`) and the tools' point under the pointer (play_testtools.rs `ground_point`).
+/// Over the editor's volume ground (#714, play_editor_volume.rs) with `top` in its air, a cave's or
+/// over its rock (`Arena::in_rock`), the floor under `top` (a cave's floor, not the rock's top over
+/// it); with `top` in its rock and STEP_UP over it in the air, the floor under that (a place a little
+/// into a cave's wall by its floor: a squad mate's formation place round a leader in a tunnel, which
+/// `place_in_formation` then pushes out of the wall); with both in its rock, the terrain's top as on
+/// the heights.
 fn stand_y(x: f32, z: f32, top: f32, body: world::Body) -> f32 {
     let terrain = world::arena().filter(|a| a.ground_grid().is_some_and(|g| g.covers(x, z))).and_then(|a| a.ground(x, z).map(|t| (a, t)));
     match terrain {
-        Some((a, t)) => a.floor_below(x, z, top.max(t + STEP_UP), body).map_or(t, |f| f.0.max(t)),
+        Some((a, t)) => {
+            let air = a.over_volume(x, z).then(|| [top, top + STEP_UP].into_iter().find(|y| !a.in_rock(Vec3::new(x, *y, z)))).flatten();
+            match air.and_then(|y| a.floor_below(x, z, y, body)) {
+                Some(f) => f.0,
+                None => a.floor_below(x, z, top.max(t + STEP_UP), body).map_or(t, |f| f.0.max(t)),
+            }
+        }
         None => floor_y(x, z, top, body),
     }
 }

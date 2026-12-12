@@ -1019,7 +1019,8 @@ fn read_ground(g: &Value) -> Result<Shape, String> {
                              material: hash_at(l, "material").map_err(|w| format!("paint layer {}: {w}", k + 1))? };
         paint.push(Layer { key, weights: rows_at(l, "weights", side).map_err(|w| format!("paint layer {}: {w}", k + 1))? });
     }
-    let shape = Shape { grid, heights, paint, holes: read_holes(g, cells as usize)? };
+    // (no volume ground's rock: the file has none yet, #714, #653's part 6)
+    let shape = Shape { grid, heights, paint, holes: read_holes(g, cells as usize)?, volume: default() };
     super::editor_ground::check(&shape)?;
     Ok(shape)
 }
@@ -2362,7 +2363,7 @@ mod tests {
                 LevelEdit { index: 9, kind: 0xfbdc_d828, name: 0x0000_0043, pose: None },
             ],
             ground: Some(Shape { grid, heights, paint: vec![Layer { key: PaintKey { zone: "sdm_e34".into(), material: 0x0c0f_fee0 }, weights }],
-                                 holes: vec![false; 16] }),
+                                 holes: vec![false; 16], volume: default() }),
             pools: vec![Pool { key: LiquidKey { zone: "sdm_e13".into(), name: 0x0001_0203 }, lo: Vec2::new(-1.5, -1.0), hi: Vec2::new(1.25, 2.0),
                                round: true, surface: GROUND - 0.25, depth: 1.5 }],
             kept: Kept::default(),
