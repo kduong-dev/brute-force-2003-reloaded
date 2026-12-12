@@ -589,8 +589,8 @@ pub(super) fn b_target(page: Page) -> Screen {
 }
 
 /// The spacing of a created ground `size` m a side: the ground tool's first (play_editor_ground.rs
-/// START_SPACING, 0.5 m) or, where that would pass MAX_CELLS cells a side (192 m), the next of its
-/// SPACINGS that doesn't (1 m).
+/// START_SPACING, 0.5 m) or, where that would pass MAX_CELLS cells a side, the next of its SPACINGS that
+/// doesn't: 1 m at 192 and 256 m, 2 m at 384 and 512 m, 4 m at 768 and 1024 m (#693).
 pub(super) fn spacing_for(size: f32) -> f32 {
     SPACINGS[START_SPACING..].iter().copied().find(|&s| (size / s).round() as u32 <= MAX_CELLS).unwrap_or(SPACINGS[SPACINGS.len() - 1])
 }
@@ -1901,8 +1901,8 @@ mod tests {
         for e in &ENTRIES {
             assert!(fonts::BODY14.measure(e.word) <= 200.0, "{}", e.word);
         }
-        // (a value between the spinner's arrows: the longest size, and a texture's)
-        assert!(fonts::BODY14.measure("192 x 192 m") <= CONTROL_SIZE.x - 2.0 * ARROW_SIZE);
+        // (a value between the spinner's arrows: the longest size (#693's 1024 m), and a texture's)
+        assert!(fonts::BODY14.measure("1024 x 1024 m") <= CONTROL_SIZE.x - 2.0 * ARROW_SIZE, "{}", fonts::BODY14.measure("1024 x 1024 m"));
         assert!(fonts::BODY14.measure("sdm_e10:12") <= CONTROL_SIZE.x - 2.0 * ARROW_SIZE);
         // (the Name row's labels and its empty value, which has no arrows: #690)
         for label in CREATE_ROWS {
@@ -1916,12 +1916,12 @@ mod tests {
     }
 
     /// A created ground's spacing is the ground tool's first (0.5 m) but where that would pass MAX_CELLS
-    /// a side (192 m: 1 m), and every size makes a ground the editor could have made, its paint over all
-    /// of it.
+    /// a side (192 and 256 m: 1 m; #693's 384 and 512 m: 2 m, 768 and 1024 m: 4 m), and every size makes a
+    /// ground the editor could have made, its paint over all of it.
     #[test]
     fn a_created_ground_is_one_the_editor_could_make() {
         let spacings: Vec<f32> = SIZES.iter().map(|&s| spacing_for(s)).collect();
-        assert_eq!(spacings, [0.5, 0.5, 0.5, 0.5, 1.0]);
+        assert_eq!(spacings, [0.5, 0.5, 0.5, 0.5, 1.0, 1.0, 2.0, 2.0, 4.0, 4.0]);
         let key = PaintKey { zone: "e34".into(), material: 0x100A_B313 };
         for &size in &SIZES {
             let shape = created_ground(size, spacing_for(size), Some(key.clone()));

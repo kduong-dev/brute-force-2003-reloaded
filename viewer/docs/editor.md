@@ -28,8 +28,9 @@ on their own map:
 
 * **CREATE LEVEL**: an empty map, the flat test floor bare (play.rs `bare_floor`, the product
   owner's call in #309's review: none of TEST LEVEL's pillars, weapon rack, pickups and music), with
-  a flat ground of the size chosen in its middle (the ground tool's sizes, 16 to 192 m, 0.5 m
-  apart, 1 m at 192), laid whole with one of the ground tool's level textures or left the checker
+  a flat ground of the size chosen in its middle (the ground tool's sizes, 16 to 1024 m, 0.5 m
+  apart, 1 m at 192 and 256, 2 m at 384 and 512, 4 m at 768 and 1024: #693), laid whole with one
+  of the ground tool's level textures or left the checker
   ("The ground", "Painting the ground"). The map ends at the ground's edge, a drop with nothing
   round it (#674, "The edge of a created map", below; until then the floor's 200 m checker plane
   stayed round it, ground to stand on past its edges), and the start is the test map's, the map's
@@ -1239,8 +1240,9 @@ the game's.
   out)" with holes in it, or the one a stroke will make). Thirteen buttons: Undo (Ctrl+Z) and Redo (Ctrl+Y), lit when
   there's a step to take; Radius - / + (x1.25, 0.5-24 m); Strength - / + (x1.5, 0.25-8 m/s); the falloff, a
   whole row, in turn none, 25, 50, 75 and 100% of the radius ("Falloff: the outer 50% of the radius"); Set
-  height - / + (0.5 m a step, lit with Set height picked); the next ground's Size (16, 32, 64, 128, 192 m) and
-  Spacing (0.25, 0.5, 1, 2 m); New ground; Remove ground.
+  height - / + (0.5 m a step, lit with Set height picked); the next ground's Size (16, 32, 64, 128, 192 m,
+  and since #693 256, 384, 512, 768 and 1024 m) and Spacing (0.25, 0.5, 1, 2 m, and 4 m since #693); New
+  ground; Remove ground.
 * **Sculpting**: the left button held in the world sculpts where the pointer meets the ground, every frame
   it's held; a cyan ring on the ground shows the brush there, a fainter one where its falloff starts. The wheel
   over the world sets the radius, Shift + the wheel the strength. Each frame every vertex within the radius
@@ -1348,8 +1350,9 @@ the game's.
   a square grid of heights centred on the map's middle, flat at the floor's height to start. The first stroke
   makes it (64 m at 0.5 m, 128 cells a side, unless Size and Spacing chose another), New ground makes another
   of the chosen size and spacing in place of the last, Remove ground takes it away. At most 256 cells a side
-  (`MAX_CELLS`): 64 m at 0.25 m, 128 m at 0.5 m, 192 m at 1 m or 2 m; Size makes the spacing coarser where the
-  new size wouldn't fit at the old one, and Spacing passes over a spacing too fine for the size. Its edge stays
+  (`MAX_CELLS`): 64 m at 0.25 m, 128 m at 0.5 m, 192 and 256 m at 1 m, 384 and 512 m at 2 m, 768 and 1024 m at
+  4 m (the biggest; #693, "Big grounds" below says why the cap stays at 256); Size makes the spacing coarser
+  where the new size wouldn't fit at the old one, and Spacing passes over a spacing too fine for the size. Its edge stays
   at the floor's height, so the two meet. It stays when play starts (F5) and goes with the map.
 * **Collision**: the ground is terrain in the flat floor's arena (`Arena::set_ground`: one body, two triangles
   a cell, split and wound as the drawing's; `Arena::shape_ground` makes again in place the triangles of the
@@ -1390,7 +1393,9 @@ the game's.
   through its normals (from the heights either side of each vertex) and in their shadows; the floor's plane
   is drawn with a hole where the ground is (play.rs `FloorParts`: four rectangles round it, the plane's own
   mesh back when there's no ground), not at all round a ground on a map made with CREATE LEVEL (#674, below),
-  and the pillars it covers are hidden. In pieces 32 cells a side (`CHUNK`),
+  and the pillars it covers are hidden. Round a ground bigger than the plane (256 m and up, #693) the plane
+  goes on past it, as far past the ground's edge as the map's own fog for its size ends (`plane_half`, "Big
+  grounds" below), so on TEST LEVEL no gap opens round it. In pieces 32 cells a side (`CHUNK`),
   so a stroke makes again only the pieces it changed. Its paint is drawn over it ("Painting the ground", below), the
   layers following the heights a stroke changes. A cell cut out (#692) has no triangle in its piece nor in its
   paint's (`chunk_indices`, play_editor_paint.rs `paint_of`), so through a hole there's what's under the
@@ -1398,8 +1403,9 @@ the game's.
 * **Its data**: `Shape` (its grid, heights, layers of paint and holes) is plain data, the map's (it goes with a level
   switch); the brush, what the list's pick does and the next ground's size and spacing are the session's. A map
   file saves and loads it (#188, "Saving and loading a map", below), held as it loads to what the editor makes
-  (`check`): 1 to 256 cells a side, on the floor, `(cells + 1)^2` heights in the editor's range, a hole's flag a
-  cell (#692); a grid of no cells
+  (`check`): 1 to 256 cells a side, a spacing of the Spacing button's, within 512 m of the map's middle each way
+  (`MAX_HALF`, the biggest ground's reach, #693; before it, on the floor's 200 m plane), `(cells + 1)^2` heights
+  in the editor's range, a hole's flag a cell (#692); a grid of no cells
   has no surface (`GroundGrid::height_at` and `Arena::reshape_ground` pass one by: they panicked on one, #194's
   review), and the brush and the drawing don't take one.
 * **Its schedule**: `GroundUpdate`, after the selection's `SelectUpdate` and before `PostUpdate` (outside
@@ -1425,6 +1431,101 @@ the game's.
   Making a ground of 256 cells anew takes 90 ms once (64 pieces); one of 128 cells 22 ms. At the limit the
   worst case, the whole 64 m ground under the brush, keeps about 100 frames a second; a finer or bigger ground
   is refused rather than slowed ("128 m at 0.25 m is 512 cells a side: 256 at most").
+
+  #693 measured it again for the bigger sizes, every row on its build, one run each with no build running
+  beside it (the same hooks, falloff 50%, the brush at strength 1 m/s, and VSync off,
+  `BF_TEST_SETTINGS=vsync=false`: with it on, the settings' default, a frame waits for the monitor, 5 ms
+  here, which floored the idle rows):
+
+  | Ground (all 256 cells a side) | Brush each frame | Frame, whole (median / 95%) | The ground's own work a frame (arena / in all) |
+  |---|---|---|---|
+  | 64 m at 0.25 m, idle | - | 4.7 / 6.3 ms | - |
+  | 64 m at 0.25 m, stroke | 36,481 vertices, 49 pieces | 8.3 / 14.1 ms (473 frames in 5 s) | 0.65 / 1.60 ms (max 1.72 / 3.35) |
+  | 128 m at 0.5 m, idle | - | 4.3 / 5.9 ms | - |
+  | 128 m at 0.5 m, stroke | 9,025 vertices, 16 pieces | 5.3 / 6.6 ms (811 frames) | 0.16 / 0.48 ms (max 0.75 / 1.09) |
+  | 256 m at 1 m, idle | - | 3.7 / 4.6 ms | - |
+  | 256 m at 1 m, stroke | 2,209 vertices, 4 pieces | 4.2 / 5.6 ms (1,006 frames) | 0.04 / 0.13 ms (max 0.12 / 0.28) |
+  | 512 m at 2 m, idle | - | 4.9 / 5.5 ms | - |
+  | 512 m at 2 m, stroke | 529 vertices, 4 pieces | 4.1 / 5.7 ms (996 frames) | 0.01 / 0.10 ms (max 0.05 / 0.30) |
+  | 1024 m at 4 m, idle | - | 4.0 / 5.0 ms | - |
+  | 1024 m at 4 m, stroke | 121 vertices, 4 pieces | 5.0 / 6.6 ms (869 frames) | 0.00 / 0.10 ms (max 0.03 / 0.27) |
+
+  The ground's own work goes by the vertices under the brush, so a stroke at 256 m and up is the cheapest of
+  all; the whole frame's medians there (4 to 5 ms) are within what the idle frames vary by from run to run on
+  this machine (3.7 to 4.9 ms; VSync on, every idle row was 5.0, the monitor's). The 64 m stroke's 95%, 14.1
+  ms, is one run's: VSync on it was 10.2 (8.3 median), and #194's 12.0. With a build running beside, the same
+  rows came out 2 to 6 ms higher and are left out. Making the ground anew and a change of the pools grow with
+  the reach, not the cells ("Big grounds" below).
+
+* **Big grounds** (#693, the product owner's ask of 2026-12-11, "extend the map sizes beyond 192 for bigger
+  maps"; demo-own, the game has no editor):
+  * **The sizes**: Size steps through 16, 32, 64, 128, 192, 256, 384, 512, 768 and 1024 m (`SIZES`), and Spacing
+    through 0.25, 0.5, 1, 2 and 4 m (`SPACINGS`; the 4 m spacing the product owner's, for the biggest). Within
+    the 256 cells a side the finest spacing a size takes is 0.25 m up to 64 m, 0.5 m at 128 m, 1 m at 192 and
+    256 m, 2 m at 384 and 512 m and 4 m at 768 and 1024 m, and any coarser one: Size makes the spacing coarser
+    where it must, and CREATE LEVEL's Map size row takes 0.5 m or, past 128 m, the finest
+    (play_editor_menu.rs `spacing_for`, [menu.md](menu.md) "EDITOR"). **The largest is 1024 m at 4 m**, 256 cells
+    a side. A 4 m cell rising a step (0.5 m) is 7 degrees: walked, but a step-high ledge can't be shaped on it.
+  * **Why the cap stays at 256 cells**: every size asked for fits within it; a stroke at the new sizes costs
+    less than at 64 m at 0.25 m, the worst case before #693 (the table above: the 24 m brush covers 36,481
+    vertices at 0.25 m, 2,209 at 1 m, 529 at 2 m and 121 at 4 m); and a raise would pass the map file's limit: a
+    256-cell ground with its 8 layers of paint is about 6 MB of map file (play_editor_maps.rs's reckoning, not
+    saved again here) and the file is 16 MB at most (`MAX_FILE_BYTES`), so 512 cells would be about 24 MB,
+    besides four times the triangles
+    (524,288), the pieces drawn (256) and the make. So the pieces needn't be made or reshaped in chunks over
+    frames: the make stays one frame, as before.
+  * **What grows with the reach**: the arena's index (arena.rs `CELL`, 2 m): a cell wider than 2 m has its two
+    triangles indexed in more of its cells (a 4 m cell's in up to 9, a 0.25 m cell's mostly in 1), so the make
+    and every copy of the arena cost more at 512 m and up: the make (64 pieces, once: New ground, the first
+    stroke, a map's load, CREATE LEVEL) 95 to 118 ms at 64, 128 and 256 m, 136 to 139 ms at 512 m and 148 to 149
+    ms at 1024 m (#194: 90 ms); a change of the pools (a pour, Width, Length, Remove pool, their undo:
+    `Arena::set_pools` copies the arena) 2.6 to 5.1 ms at 64 m at 0.25 m, 7.1 to 9.6 ms at 512 m at 2 m and 22 to 39 ms at
+    1024 m at 4 m (`BF_GROUND_LOG`'s "pools: 1 (in the arena): arena 22.23 ms"), one frame each. A thing placed
+    copies the arena too (`Arena::place`), not timed. A stroke reshapes the arena in place (0.00 to 0.04 ms a
+    frame at the new sizes).
+  * **The test map round it**: on TEST LEVEL the floor's 200 m plane goes on round a bigger ground, as far past
+    its edge as the map's own fog for the size ends (`plane_half`: 1024 m, out to 2012 m each way), so the
+    checker runs on past the ground into the fog with no gap (Tex run off a 1024 m ground's south edge goes on
+    over the plane). The plane's entity is given the new mesh's box (bevy makes an entity's box once, from its
+    first mesh: the 200 m plane's box culled the bigger plane whenever the floor's middle was out of view, and
+    the first build's Tex ran off onto black). On a created map nothing is round the ground (#674); round TEST LEVEL's the
+    arena's flat floor, which has no edge (`Arena::flat_at`), holds a body up.
+  * **The fog** grows with the ground on the flat test map, so the whole of a big map can be seen ("The fog",
+    "A big ground's fog" below: 512 m, 200 to 800 m; 1024 m, 400 to 1500 m, the camera seeing as far); up to
+    192 m it's the test map's 25 to 90 m as before.
+  * **For scale**, the game's levels' terrains (levels-*.xml `<Terrain>`: `width` and `length` in blocks of 16
+    cells, `h_e023cdc9` the cell in m):
+
+    | Terrain | Levels |
+    |---|---|
+    | 842 m, 256 cells of 3.29 m | m09_b, m09_c |
+    | 768 x 288 m, 384 x 144 cells of 2 m | m07_a, m07_b |
+    | 640 m, 128 cells of 5 m | m14_a, m14_b |
+    | 608 m, 304 cells of 2 m | m03_a, m03_b, sdm_m03 |
+    | 576 x 320 m, 2 m cells | m02_a, m02_b, m02_c |
+    | 512 m, 256 cells of 2 m | e16, e40, m01_a, m01_b, m03_c, m08_a, m08_b, sdm_e40 |
+    | 512 m, 128 cells of 4 m | e13, m07_c, sdm_e13, sdm_m07 |
+    | 512 x 256 m, 2 m cells | m04_a, m04_c |
+    | 486 m, 128 cells of 3.8 m | m09_a, m09_x |
+    | 456 m, 304 cells of 1.5 m | m05_c, m05_d |
+    | 422 m, 256 cells of 1.65 m | e06 |
+    | 420 m, 336 cells of 1.25 m | m05_a, m05_x |
+    | 256 m, 256 cells of 1 m | e01, e10, e23, sdm_e01, sdm_e10 |
+    | 256 m, 128 cells of 2 m | tutorial, e05, e34, m05_b, m05_y, mp3, sdm_e34 |
+    | 243 m, 64 cells of 3.8 m | mp2 |
+    | 192 m, 96 cells of 2 m | m14_c, m14_d, mp8 |
+    | 168 m, 112 cells of 1.5 m | mp4 |
+    | 128 m, 64 cells of 2 m | mp1, mp6, mp7, splash_screen |
+
+    So 512 m is a big zone's terrain (e40's, m08's), 768 m m07_a's length, and 1024 m past every level's (m09_b's
+    and m09_c's 842 m the biggest); the game's 4 m cells are e13's and m07_c's. Its own grids run to 336 cells a
+    side (m05_a) and 384 along one (m07_a), past the editor's 256.
+  * **Not done**: the brush's radius stays 0.5 to 24 m (`RADIUS_RANGE`): at 4 m a brush under 2 m moves one
+    vertex or none, and shaping a 1024 m ground takes many strokes (a radius that grows with the spacing is
+    a follow-up). The pointer meets the ground within 300 m of the camera (play_testtools.rs `PICK_RANGE`):
+    the far side of a big ground says "pointer: no ground" until the camera flies nearer (the edit camera up to
+    96 m/s, `SPEED_RANGE`). The paint is a weight a vertex, so on a 4 m ground a painted edge blends over 4 m.
+    Pool Width + can take a pool past the ground's edge, as before #693.
 
 ## The edge of a created map (#674)
 
@@ -1764,6 +1865,12 @@ the list, the brush and the limits are the demo's.
   second, on its own run (accepted). Painting, 65 to 90. The first build made every layer's pieces anew each frame of a
   paint stroke: painting the eighth layer took 23.0 / 27.9 ms a frame, 11.5 of it the paint's drawing.
 
+  On a 512 m ground at 2 m (#693, "Big grounds" above; the same brush and steps, eight layers painted in turn
+  at the middle, then the third of them again for 5 s), the brush covers 529 vertices a frame and the paint's
+  drawing takes 0.09 to 0.11 ms a frame (median; 95% 0.14 to 0.16 ms, at most 2.0 ms, as a layer's first
+  frame makes it), 0.10 / 0.58 ms painting the third of the eight. A build ran beside that run, so its whole
+  frames (5.2 to 6.5 ms median) aren't the table's; sculpting under the eight wasn't timed there.
+
 ## Pools (#186)
 
 The same Ground tool (B; the liquids, the pools' volumes and their drawing in `src/bin/play_editor_pools.rs`,
@@ -1798,7 +1905,8 @@ are the demo's.
   its depth (Depth's, 1.5 m at first: `START_DEPTH`, a squad member in it to the chest) under the surface, its
   banks running down at 45 degrees (`BANK_SLOPE`: walked into and out of) from a spacing in, so the cells
   across its rim stay at the surface's height. With no ground yet one is made first (a step of its own). A pool
-  stays a spacing in from the ground's edge; it's 0.5 m a side at least (`MIN_SIDE`) and 192 m at most; 32 pools
+  stays a spacing in from the ground's edge; it's 0.5 m a side at least (`MIN_SIDE`) and as long as the biggest
+  ground at most (`MAX_SIDE`: 1024 m since #693, 192 m before); 32 pools
   at most (`MAX_POOLS`: each is a volume in the arena and a mesh a pass). A click (a drag under 0.5 m) picks
   the pool whose surface is under the pointer (the last drawn, on top), or none. **A pool needs a bottom**
   (#692, the demo's rule): none is poured over a cell the Cut brush took out, nor made wider, longer or round
@@ -2099,7 +2207,8 @@ levels' own. It's in the Sky tool, not a tool of its own: the toolbar has no roo
 
 * **The map's fog** is its own until one is set on it (`MapFog`). A level's own is its level file's (an IMPORT
   LEVEL map starts with it); the flat test map's (TEST LEVEL's, CREATE LEVEL's) is the demo's grey-blue from 25
-  to 90 m (`TEST_FOG`, sRGB 0.47 0.55 0.66: play.rs `test_floor`'s since the demo's first version). A fog is on
+  to 90 m (`TEST_FOG`, sRGB 0.47 0.55 0.66: play.rs `test_floor`'s since the demo's first version), farther with a
+  ground bigger than 192 m on it ("A big ground's fog" below, #693). A fog is on
   or off, a colour, and where it starts and ends (m from the camera): clear up to its start, the colour alone
   from its end. Off, it's a fog that never reaches (its colour see-through, from a million metres: `OFF_START`),
   not the camera's fog taken away: bevy's pipelines are keyed on the camera having a fog (bevy_pbr 0.16.1
@@ -2183,10 +2292,20 @@ levels' own. It's in the Sky tool, not a tool of its own: the toolbar has no roo
   couldn't have made (a colour past 0-1, a start not nearer than its end, a distance past 2000 m: `check`) is
   left out with a line ("the fog: its start 90 m isn't nearer than its end 25 m (left out)") and kept: written
   back while the map has none set.
-* **#693's hook** (bigger created maps, whose fog is to end farther with the ground's size): that fog is the
-  map's own (`MapFog::set_own`, which each new map's reset calls with the level's or the test map's), and a fog
-  set on the map (the view, `BF_EDITOR_FOG`, a map file) takes its place, so the player's setting wins over the
-  automatic one.
+* **A big ground's fog** (#693, the product owner's decision of 2026-12-11: on a created map the fog's end
+  grows with the ground's size so the whole map can be seen; today's sizes keep today's fog): on the flat test
+  map (TEST LEVEL's and CREATE LEVEL's alike) the map's own fog follows the editor's ground (`ground_fog`):
+  `TEST_FOG`, 25 to 90 m, with no ground or one up to 192 m (`TEST_FOG_UP_TO`: those maps' frames are as
+  before), and for a bigger one the test map's grey-blue ending at the first of the view's distances past the
+  ground's diagonal (from anywhere on it, all of it is nearer than the fog's end) and starting at the last one
+  under `TEST_FOG`'s share of that (25 of 90): 256 m, 100 to 400 m; 384 m, 150 to 600; 512 m, 200 to 800; 768 m,
+  300 to 1200; 1024 m, 400 to 1500. Before #693 the 512 m ground's map had the 25 to 90 m fog, its far side
+  grey-blue from 90 m on. It's the map's own (`MapFog::set_own`), set as the ground is made, made anew or
+  taken away ("t 0.00: fog: the map's own fog is now #788ca8, 400 to 1500 m (its ground's size)" under
+  `BF_TOOLS_LOG`), so a fog set on the map (the view, `BF_EDITOR_FOG`, a map file) takes its place: the player's
+  setting wins over it, and it isn't saved. The camera reaches out to the map's own fog's end even while a fog
+  set on the map is nearer or off (`apply_fog`), so a big ground's far side is drawn (the flat floor's camera
+  sees 1000 m: 1500 m with a 1024 m ground).
 * **Its own schedule** (`FogUpdate`, after the ground's and before the map files'): a system added to `Update`
   moves the order of unrelated ones there (#187), and a new map's reset comes before a map file's load sets the
   file's fog (on the camera the frame after). While the view shows, the Sky tool (play_testworld.rs
@@ -4795,6 +4914,69 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
       1; started again as map 1, it's at its own with nothing held, and a map file's lighting loaded after is
       kept). A read let go as the next map starts isn't seen in a capture, which waits for a read in the frame
       it's asked: the test holds one. `cargo build --bins`: no errors or warnings.
+* **Big grounds** (#693, "Big grounds" above; `BF_MUTE=1 BF_BACKGROUND=1 BF_TOOLS_LOG=1 BF_GROUND_LOG=1`, `BF_MAPS_DIR`
+  a scratch folder, the slot-4 build against main's 829b89d, frames looked at):
+  * **CREATE LEVEL at 1024 m** (`BF_MENU_PRESS="a@0.5;down@1.0;down@1.5;a@2.5;a@3.5;right@4.5;right@4.8;right@5.1;
+    right@5.4;right@5.7;right@6.0;right@6.3;down@6.8;right@7.3;a@8.5" BF_MENU_FRAMES=700 BF_EDITOR_SAVE="2,Big 1024"`):
+    the Map size row steps from 64 m to "1024 x 1024 m", between its arrows, the line under the rows "1024 m a
+    side, its points 4 m apart"; "editor menu: CREATE LEVEL: the test map with a 1024 m ground of sdm_e40 layer 1
+    (4 m apart)", "t 0.00: fog: the map's own fog is now #788ca8, 400 to 1500 m (its ground's size)", saved as a
+    666 KB file. 512 m on the checker likewise (`...;right@5.7;down@6.2;left@6.7;a@8.0`): 2 m apart, 200 to 800 m,
+    465 KB. The 1024 m map from 420 m up, 248 m past its south edge (`--edit BF_TEST_MAP_FILE=<it>
+    BF_TEST_FREECAM=0.5,0,420,760,0,-32`): all of the ground, its texture near, grey-blue toward the far edge,
+    the void round it; with the fog set off (`BF_EDITOR_FOG=0.5,off`: "the camera's fog is now off") the whole
+    ground in its texture to the far edge, 1340 m off, the camera still reaching the map's own fog's 1500 m.
+  * **The ground tool at 1024 m** (`--edit BF_MAP=flat BF_EDITOR_TOOL=0.3,ground BF_EDITOR_GROUND="0.5,size,1024;
+    1.0,new"`): Size steps the spacing to 4 m with it; "Size 1024 m" and "Spacing 4 m" fit their buttons, the
+    panel's note says "Ground 1024 m at 4 m (256 cells a side)" and the status bar "New ground 1024 m at 4 m, 256
+    cells a side (undo 1 / redo 0)".
+  * **Edge to edge** (`--test`, a scratch copy of that map with Brutus, Flint and Hawk in its squad's slots,
+    `BF_TEST_WARP` putting them beside Tex 12 m inside the west edge, `BF_TEST_GOTO=-500,10,530,10 BF_EDGE_LOG=1
+    BF_ORDER_LOG=1 BF_FOLLOW_LOG=1`, 4500 frames, every 30th captured): Tex runs the 1010 m in 132 s with the
+    squad's blips round the radar's middle all the way; "t 132.27: edge: tex fell past the edge to [523.38, -22.21,
+    10.46], 20 m under the floor: dead", control to Brutus beside him (Flint "within d2 of a leader who isn't
+    running; its leader 0.8 m off" at 136.20), whom the hook runs off in turn (137.93), then Flint (143.53), then
+    Hawk (149.20), who alone respawns at the edge ("brought onto the ground at [511.00, -1.05, 10.75]"): #674's
+    sequence at the far edge. (`BF_TEST_FULL_SQUAD=1` on a map file whose squad is Tex alone gives mates that
+    `BF_TEST_WARP` doesn't move: hence the copy.)
+  * **The hummer** (the same map, `BF_TEST_PLACE=0.5,hummer,10,490,0 BF_TEST_VEHICLE_ENTER=1.5,vehicle:0
+    BF_TEST_DRIVE=4.0,1,0 BF_VEHICLE_LOG=1`, the squad warped beside it, 1500 frames): Brutus, Flint and Hawk board
+    at 1.53 s; it drives straight down the map at 15 m/s (heading 0.00 from z 490 to the edge), goes over the south
+    edge at about 72 s ("the hummer has gone over the edge or into a hole"), the four dead 20 m under the floor at
+    73.53 to 73.73 s, and Tex respawns at the edge.
+  * **A fight in the far corner** (Tex at (470, 470) with the squad, `BF_TEST_NPC="1.0,ugly mutant@e23,enemy,fight,
+    470,420" BF_COMBAT_LOG=1`, 360 frames, every 3rd): its red blip on the radar, Flint shoots it from 51 m at
+    1.53 s, Brutus at 2.27 s, dead at 3.20 s at (470, 434). The flat test map has no world points, so the squad's
+    follow and an enemy's fight walk straight ([nav/squad-on-routes.md](nav/squad-on-routes.md)): nothing
+    route-shaped is there to check past these. The radar is drawn round the controlled character (60 m, 120 m
+    at most: [play/radar.md](play/radar.md)), nothing of the map's size in it; the demo has no map screen.
+  * **TEST LEVEL with a 1024 m ground** (`--edit BF_MAP=flat BF_EDITOR_GROUND="0.5,new,1024,4;0.6,radius,24;
+    0.7,strength,8;1.0,hold,0,-30,2" BF_EDITOR_SAVE="4,Test 1024" BF_TEST_FREECAM=0.5,0,300,900,0,-20`): the checker
+    plane round it, into the fog, the hill in the middle. Loaded in play (`--test BF_TEST_GOTO=0,-490,0,-560`): Tex
+    runs off the ground's south edge onto the plane and on to z -560, the checker under him; with the first build
+    (the plane's entity keeping the 200 m plane's box) the plane was culled there and he ran on over black.
+  * **Sculpting, painting, a pool, saving and loading at 512 m** (`--edit BF_MAP=flat BF_EDITOR_GROUND="0.5,new,512,2;
+    0.6,radius,24;0.7,strength,8;1.0,hold,40,-60,1.5;3.0,paint,e34:3;3.0,radius,20;3.1,stroke,-80,40,-20,40,1.0;
+    4.5,liquid,sdm_e13:lava;4.6,pour,60,60,100,100" BF_EDITOR_SAVE="7,Big 512 work"`): "Sculpted: 23 frames, the
+    ground there now +0.00 to +12.27 m", "Painted: 15 frames, 1 texture on the ground", "Pool 1 poured: lava of
+    sdm_e13, 40.0 x 40.0 m, surface +0.00, 1.50 m deep, its basin dug", saved (676 KB); loaded
+    (`BF_TEST_MAP_FILE`), the same hill, paint and pool from the same camera; in play Tex runs from the middle into
+    the lava ("t 12.07: tex in a liquid, 1 parts: 97.00 hp, at [60.43, -1.05, 60.46]").
+  * **Today's sizes** against main's 829b89d (`tools/capture_diff.py frames`, the same hooks, 60 frames each): the
+    test map (`--test BF_MAP=flat BF_TEST_GOTO=0,0,0,-40`), a 192 m ground at 1 m sculpted, from above (`--edit
+    BF_MAP=flat BF_EDITOR_GROUND="0.5,new,192,1;0.6,radius,24;0.7,strength,8;1.0,hold,0,-30,1"
+    BF_TEST_FREECAM=0.5,0,70,120,0,-35`), a 64 m ground at 0.25 m sculpted (`"0.5,new,64,0.25;0.6,radius,8;1.0,hold,
+    0,-10,1" BF_TEST_FREECAM=0.5,0,30,40,0,-35`), CREATE LEVEL's 192 m map from the front end (menu.md's recipe,
+    `right@4.5;right@5.0`) and sdm_e34 (`--test BF_TEST_GOTO=-44.4,15.5,-44.4,16.3`): 0 frames differ in each.
+    CREATE LEVEL's LOADING screen ran 232 menu frames in this build and 269 and 238 in two runs of main's (its
+    length is the load's, on threads); every frame the two have is the same, its 60 map frames too.
+  * The frame cost: "The limit and the frame time" above.
+  * `cargo test`: 184 in the library (2 more ignored) and 1299 in the bin (1 more ignored), with
+    `every_size_fits` (each size at its finest spacing a ground `check` takes; one reaching past 512 m refused),
+    `the_plane_goes_on_round_a_bigger_ground` (the plane's area, its texture coordinates and its box round 256,
+    512 and 1024 m; the 200 m plane's own round 16 and 192 m), `a_big_grounds_fog_ends_past_its_far_corners`,
+    `a_created_ground_is_one_the_editor_could_make` and `the_lines_fit_their_boxes` ("1024 x 1024 m" between the
+    spinner's arrows). `cargo build --bins`: no errors or warnings.
 * **#714, caves: the volume ground** (`--edit BF_MAP=flat BF_MUTE=1 BF_BACKGROUND=1`, `BF_MAPS_DIR` a scratch folder;
   the hill, the tunnel and the chamber: `BF_EDITOR_GROUND="0.5,new,64,0.5;0.5,brush,set;0.5,height,8;0.5,radius,14;
   0.5,falloff,0.6;0.5,strength,8;0.6,hold,0,-16,2.5;3.5,carve,-16,0.85,-16,16,0.85,-16,1.9,8,6;
