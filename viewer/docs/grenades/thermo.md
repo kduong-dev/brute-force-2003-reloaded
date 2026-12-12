@@ -83,7 +83,8 @@ prop that goes off on its own. The leads and the takes are `todo/82-thermo-grena
   `BF_TEST_HOSTILE=hawk,4,0,1` didn't set e23's first off (no check line at all, not looked
   into).
 * Blocked: how the squad comes by one. The data has no Thermo pickup (its one placement is
-  the set-down charge above): pickups are #17's, disarming a set-down item #145. Also blocked:
+  the set-down charge above): pickups are #17's; #145's disarm is built for the armed Sentries (0x147620's), and
+  whether Tex can disarm this charge isn't read. Also blocked:
   what m09_b's mission does with the charge (its objectives and triggers, the campaign). Until
   then the squad has none but by the test hooks.
 

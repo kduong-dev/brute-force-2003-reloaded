@@ -528,5 +528,5 @@ it was 98.5 with the camera out; the sphere leaves out the bones' parts (above).
 * `cargo test`: `a_use_in_progress_drops_the_toggle_but_the_stamina_at_0` and
   `berserk_and_targeting_drop_a_use_in_progress` (play_skills.rs).
 
-Not run: a special use (Hawk's bypass, special action 1; Tex's disarm, 3, isn't built) with a toggle in it, the squad order (Toggle Ability) or an
+Not run: a special use (Hawk's bypass, special action 1; Tex's disarm, 3, built since #145) with a toggle in it, the squad order (Toggle Ability) or an
 AI goal's send during a use (the unit test covers `command`'s gate for the order's send, not the goal).

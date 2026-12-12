@@ -166,9 +166,9 @@ clip starts. A pickup whose clip can't start for another reason still waits that
 **Not done:** R during a weapon pickup still latches the demo's reload request (`reload_wanted`); the
 game's controller only zeroes its +0x4c in the use branch.
 
-**Found, not in scope:** Tex's disarm (the special action 3, #145, not built) should give up at the top of
-`special_use::step` through `skills::use_runs` once it exists: the same reset branch would drop it with his
-berserk on.
+**Done in #145:** Tex's disarm (the special action 3) gives up at the top of `special_use::step` through
+`skills::use_runs`: a disarm held with his berserk on is dropped in its first frame, the same reset branch
+([special-actions.md](special-actions.md), "His berserk").
 
 **Found, not modelled (possible game bug):** the reset branch leaves char+0x7e0 (the slot a pending pickup
 goes to) set, and FUN_00121670 returns early at 0x1216a6 while it is set, so Tex may be unable to start a
