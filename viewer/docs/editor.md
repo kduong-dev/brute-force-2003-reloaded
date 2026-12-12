@@ -1353,7 +1353,11 @@ the game's.
     tall, as wide as the brush), not the sphere's circle inside them. **Its cost**: on a steep face the
     brush moves vertices up to a facet past the sphere's circle (at the weight its rim has there: little
     with a soft falloff, all of it with a hard one), and the paint, blended between vertices across a
-    cell, fades over the facets round what the ring outlines, a facet past it. A big brush on a sheer
+    cell, fades over the facets round what the ring outlines, a facet past it. So a brush of 3 m and up
+    takes every facet the sphere meets, those above and below the middle's too (a 3 m Raise on the 10 m
+    cliff: 45 vertices, its ring from the face's foot to its top, where the earlier builds' 18 kept inside
+    the sphere): the product owner's choice (#716's fifth round), over weighting a facet's far corners by
+    how much of the facet is in the sphere, which isn't done. A big brush on a sheer
     wall moves the face's top and foot along the face by their plan distance, as main did along it, and
     the top behind them by the sphere.
   * **Cut still takes whole cells**, top to bottom (a volume ground is #714): on a wall a cell is a facet as
