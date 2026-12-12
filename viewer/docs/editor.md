@@ -1263,9 +1263,10 @@ the game's.
   Smooth evens a vertex by its neighbours still on the ground; its rim's vertices move as any.
 * **The brush's measure** (#716, `brush_distance`; the demo's rule): "within the radius" is measured from the
   point where the pointer meets the ground, at its height, to each vertex (for Cut and Fill each cell's
-  middle, at the mean of its corners' heights). Every brush, the paint and Cut and Fill measure alike, and
-  the rings are drawn where the measure reaches the radius and the inner ring's share of it (`rim`), so they
-  outline what will be taken.
+  middle, at the mean of its corners' heights). Every brush, the paint and Cut and Fill measure alike, but
+  that the sculpting brushes and the paint measure a vertex from where the brush meets its facets ("The
+  facets' reach" below), and the rings are drawn where the measure reaches the radius and the inner ring's
+  share of it (`rim`), so they outline what will be taken.
   * **On flat ground and gentle slopes** (up to 45 degrees, `PLAN_GRADE`) it's the distance seen from above,
     as before #716: the brush is a plan circle and the ring that circle laid on the ground, to the bit (the
     regressions below: 0 frames differ from main). The bar is the ground's, not the hill's: a hill or a bump
@@ -1278,15 +1279,19 @@ the game's.
     from there strokes on its flanks measure partly in 3D. The product owner's call (#716's review): sculpting
     and paint keep the 3D measure on steep ground.
   * **Aimed at a steep face** (65 degrees or more, `SPHERE_ANGLE`: the steepest a body walks up, the game's
-    0x30c440) it's the straight-line distance: the brush is a sphere, and the ring is where the sphere meets
-    the face, a circle on it of the radius. Before, a plan circle a few metres across covered a sliver of a
-    wall across and the wall's whole height, so the ring was a tall thin ellipse down it and Cut took that
-    stripe; now Cut, Raise or paint aimed at a wall take the area round the aim. Between 45 and 65 degrees
+    0x30c440) it's the straight-line distance: the brush is a sphere. Cut's ring (and a Fill's begun over a
+    hole) is where the sphere meets the face, a circle on it of the radius; the sculpting brushes' and the
+    paint's goes round the facets the sphere meets, which on a wall whose facets are metres tall reach past
+    it ("The facets' reach"). Before, a plan circle a few metres across covered a sliver of a wall across and
+    the wall's whole height, so the ring was a tall thin ellipse down it and Cut took that stripe; now Cut
+    aimed at a wall takes the area round the aim, and Raise or paint that area's facets. Between 45 and 65 degrees
     it's a squashed sphere (`sqrt(plan^2 + w rise^2)`, `w` 0 to 1 by the angle).
   * **How steep** is the steeper of the ground under the brush's middle (its slope over a cell either side,
     `sphere_share`) and the line from the middle to the point. So aimed at the flat at a wall's foot or on
-    its top, the flat part is measured from above and the wall's part as the sphere: the ring is a half
-    circle on the flat and an arc up (or down) the wall, and Cut doesn't take the wall's whole column.
+    its top, the flat part is measured from above and the wall's part as the sphere: Cut's ring is a half
+    circle on the flat and an arc up (or down) the wall, and Cut doesn't take the wall's whole column; the
+    sculpting brushes' and the paint's ring is the half circle and, up (or down) the wall, round the facets
+    the sphere meets.
   * **Over a hole** (#716's two review rounds, `reach_of`): a hole keeps the heights the ground had when it
     was cut (#692), and sculpting round it since leaves them behind, so the line to or from them says little
     of the ground now. The ground's slope under the middle (`sphere_share`) aimed on the ground leaves out a
@@ -1350,10 +1355,16 @@ the game's.
     reach and the sphere's are the one measure, so none of those has an edge to fall off.
     **The rings** go by the same measure, a point on the ring as near as the cell it's on, so they go
     round the facets whose corners move (a 1.25 m brush half way up the cliff: round its facet row, 2.5 m
-    tall, as wide as the brush), not the sphere's circle inside them. **Its cost**: on a steep face the
-    brush moves vertices up to a facet past the sphere's circle (at the weight its rim has there: little
-    with a soft falloff, all of it with a hard one), and the paint, blended between vertices across a
-    cell, fades over the facets round what the ring outlines, a facet past it. So a brush of 3 m and up
+    tall, as wide as the brush), not the sphere's circle inside them. **Its cost**: on a steep face a
+    vertex is measured from where the brush meets its facets, not from itself, so the brush moves vertices
+    up to a facet past the sphere, and at the full weight where it meets their facet inside the falloff's
+    inner ring, whatever the falloff (a 3 m Raise, falloff 50%, at (1.1, 0) on the tests' cliff moves the
+    vertex at (0.5, 0), 3.06 m away, at weight 1.0); the ring goes round those facets, so it shows them. On a
+    sheer wall that's the whole facet: a 4 m Raise aimed on the top 0.5 m back from the edge, at (1.5,
+    0.25) on a wall 10 m over the one cell from x 0.5 to 1, moves the wall's foot 10 m below at the full
+    weight, where a Cut aimed there leaves that cell (its middle 5 m down, out of the sphere;
+    `a_raise_on_a_sheer_walls_top_moves_its_facet_where_cut_leaves_it`). The paint, blended between vertices
+    across a cell, fades over the facets round what the ring outlines, a facet past it. So a brush of 3 m and up
     takes every facet the sphere meets, those above and below the middle's too (a 3 m Raise on the 10 m
     cliff: 45 vertices, its ring from the face's foot to its top, where the earlier builds' 18 kept inside
     the sphere): the product owner's choice (#716's fifth round), over weighting a facet's far corners by
@@ -4724,19 +4735,36 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
       falloff 50%, held 1 s at the pointer on the 70-degree slope shades 75 vertices, 43 by more than half
       (main's 113 and 64), on the cliff 45 and 31 (115 and 63), a 1.25 m one on the cliff 10 and 8 (20 and 13),
       each shaded to 1.00 at its middle and soft to its ring as main's.
+    * the cells' reach measured once a frame (the fifth review, `Facets`: a vertex reads its four cells, so
+      each was measured four times): the same frames and saved maps as before it in every recipe tried (a
+      1.25 m and a 3 m Raise and paint on the cliff, Smooth and Shade on the 70-degree slope, the sheer wall's
+      6 m Raise, the 2 m grid's 6 m Raise, Cut on the cliff, the flat ground's brushes, undo and redo: 0
+      frames differ, the saved maps the same byte for byte). Timed in the bin (a test run once for the
+      measurement, not kept; 20 frames' mean of the measure alone, `brush`'s distances): a 24 m brush at
+      0.25 m on a slope of 70 degrees across all of it, 37,249 vertices, 114,888 cells asked for and 29,296
+      measured, 5.5 ms a frame before and 2.9 ms now; at the sheer side of a 40 m plateau 8 m round, 12,820
+      asked and 3,332 measured, 1.0 and 0.65 ms. In the demo (`BF_FRAME_TIME_LOG=1`, no capture, 25 s, a
+      64 m ground at 0.25 m, the plateau made with a hard 8 m Raise at 30 m/s, then a 24 m Raise, falloff
+      50%, 0.01 m/s held at (8, 0) on its side): the main thread 15 to 17 ms a frame (median) against
+      main's 10 to 12 and the build before this 16 to 18, in runs alongside another agent's captures on the
+      same machine, too busy to tell the last two apart; main's brush takes the same 36,481 vertices a
+      frame (its plateau isn't the same: the hard Raise measured in 3D as its sides steepen, the ground at
+      (8, 0) is 3.4 m up in this build's, on main's floor), so the rest is the 3D measure and the rings.
   * **The rings' cost** (a 64 m ground at 0.25 m, the 24 m brush's rings at the pointer, `BF_FRAME_TIME_LOG=1`
     with no capture, 25 s, a timer round the two `ring` calls for this measurement only): the rings 0.74 ms a
     frame (median; 95% 1.24), about 19,000 heights; the whole frame 5.7 ms median against main's 5.2 to 5.8 in
     runs on the same busy machine.
   * `cargo test` (merged with main's 981d907, #705's Shade and #145's): 187 in the library (185 run, 2
-    ignored) and 1325 in the bin (1324 run, 1 ignored, with #693's and #705's, whose shade tests measure
+    ignored) and 1328 in the bin (1327 run, 1 ignored, with #693's and #705's, whose shade tests measure
     flat ground and keep their numbers; play_editor_ground.rs `the_brush_measures_a_wall_in_3d`, `a_cut_on_a_wall_takes_what_is_round_it`,
-    `the_ring_is_where_the_sphere_meets_the_ground`, `a_hole_measures_as_the_ground_was`,
+    `the_ring_outlines_what_the_brush_takes`, `a_hole_measures_as_the_ground_was`,
     `a_cut_held_beside_a_wall_keeps_to_its_sphere`, `fill_from_a_steep_rim_takes_its_plan_circle`,
     `a_small_brush_on_a_wall_moves_its_facet`, `a_small_brush_held_anywhere_on_a_wall_keeps_going` (20 aims
     across the test cliff's face, 8 frames each), `a_small_brush_by_the_edge_moves_its_facet`,
     `a_brush_on_a_sheer_wall_has_no_tooth` (4 and 6 m; the 6 m one fails with the third build's rule: +2.00
-    at a corner, +0.10 beside it), `a_fill_held_over_a_wall_keeps_its_footprint`; #692's
+    at a corner, +0.10 beside it), `a_raise_on_a_sheer_walls_top_moves_its_facet_where_cut_leaves_it`,
+    `a_vertex_past_the_sphere_moves_with_its_facet`, `a_hole_has_no_facet_to_reach`,
+    `a_fill_held_over_a_wall_keeps_its_footprint`; #692's
     `fill_puts_the_slope_back` and `the_brushes_leave_a_hole_alone` as they were, aimed at the leftovers they
     put in the hole as the pointer and the hooks aim). `cargo build --bins`: no errors or warnings.
 * **Effects that stay** (#691, "Effects that stay" above; `BF_MUTE=1 BF_BACKGROUND=1 BF_TOOLS_LOG=1 BF_MAPS_DIR=<a

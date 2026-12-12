@@ -35,7 +35,9 @@
 //!    (PLAN_GRADE) it's the distance seen from above, as before: the brush a plan circle. Aimed at a
 //!    face 65 degrees or steeper (SPHERE_ANGLE, the steepest a body walks up) it's the straight-line
 //!    distance: the brush a sphere, so on a wall it takes the area round the aim, not the stripe a
-//!    plan circle covers from the wall's foot to its top. Between, a squashed sphere, by the ground's
+//!    plan circle covers from the wall's foot to its top (Cut, and a Fill begun over a hole, the sphere
+//!    itself; the sculpting brushes and paint every facet the sphere meets, `vertex_reach` below, so on a
+//!    wall whose facets are metres tall more than the sphere: the product owner's choice). Between, a squashed sphere, by the ground's
 //!    slope under the middle (`sphere_share`) or the line's to the point, the steeper: aimed at the
 //!    flat at a wall's foot or top the plan circle over the flat and the sphere up or down the wall.
 //!    The same for every brush, paint and Cut and Fill, but over a hole (`reach_of`, #716's review: a
@@ -2089,11 +2091,15 @@ fn brush_distance(plan: f32, rise: f32, share: f32, line: bool) -> f32 {
 /// 1.25 m Raise half way up the 10 m cliff did nothing), one that reached a corner just inside its rim
 /// moved it at a few percent, and the third and fourth builds' plan-measured facet stood a one-cell tooth
 /// out of the face or stalled. Where the sphere's measure is the plan distance (flat ground and slopes to
-/// PLAN_GRADE) it's that, to the bit, and the cells aren't looked at. A cell's surface is within a cell of
-/// its corners, so on a steep face the brush moves vertices up to a facet past its ring, at the weight
-/// its rim has there (little with a soft falloff, all of it with a hard one). A vertex `radius` or more from the middle
-/// seen from above is out of reach whatever it is, and its plan distance is given.
-fn vertex_reach(shape: &Shape, at: Vec3, r: Reach, radius: f32, i: usize, j: usize) -> f32 {
+/// PLAN_GRADE) it's that, to the bit, and the cells aren't looked at. A vertex is measured from where the
+/// brush meets its facets, not from itself, so on a steep face it can be past the sphere and still move
+/// at full weight: a 3 m Raise, falloff 50%, at (1.1, 0) on the tests' cliff moves the vertex at (0.5, 0),
+/// 3.06 m away, at weight 1.0, its facet's nearest point well inside the falloff's inner ring. The ring
+/// (`rim`, by the same cells) goes round those facets, so it outlines what moves. A vertex `radius` or more
+/// from the middle seen from above is out of reach whatever it is, and its plan distance is given. With a
+/// reach that doesn't measure cells (`Reach::cells` false: Cut's and Fill's), the sphere's measure alone.
+/// `facets` holds this frame's cells' reach (`Facets`), each measured once.
+fn vertex_reach(shape: &Shape, at: Vec3, r: Reach, radius: f32, i: usize, j: usize, facets: &mut Facets) -> f32 {
     let grid = shape.grid;
     let h = shape.heights[j * grid.side() + i];
     let p = grid.point(i, j, h);
@@ -2102,12 +2108,51 @@ fn vertex_reach(shape: &Shape, at: Vec3, r: Reach, radius: f32, i: usize, j: usi
         return plan;
     }
     let sphere = brush_distance(plan, h - at.y, r.share, r.line);
+    if !r.cells {
+        return sphere;
+    }
     if sphere <= plan {
         return plan;
     }
     let cells = [(i.wrapping_sub(1), j.wrapping_sub(1)), (i, j.wrapping_sub(1)), (i.wrapping_sub(1), j), (i, j)];
-    let near = cells.into_iter().map(|(a, b)| cell_reach(shape, at, a, b)).fold(f32::INFINITY, f32::min);
+    let near = cells.into_iter().map(|(a, b)| facets.reach(shape, at, a, b)).fold(f32::INFINITY, f32::min);
     sphere.min(plan.max(near))
+}
+
+/// Each cell's `cell_reach` for one frame of a brush (#716's fifth review): a vertex reads its four
+/// cells, so measured afresh every cell was measured four times (about 116,000 a frame for a 24 m brush
+/// on a steep face at 0.25 m). Here each cell of the box round the brush's vertices is measured once, the
+/// first time a vertex asks for it (NaN: not yet); a cell outside the box (off the grid's side) is
+/// measured as asked. The frame's heights mustn't change while it's in use (`brush` measures every
+/// vertex before it moves one).
+struct Facets {
+    a0: usize,
+    b0: usize,
+    wide: usize,
+    tall: usize,
+    memo: Vec<f32>,
+}
+
+impl Facets {
+    /// For the vertices (i0..=i1, j0..=j1): the cells (i0 - 1..=i1, j0 - 1..=j1), none measured yet.
+    fn new((i0, i1): (usize, usize), (j0, j1): (usize, usize)) -> Self {
+        let (a0, b0) = (i0.saturating_sub(1), j0.saturating_sub(1));
+        let (wide, tall) = (i1 + 1 - a0, j1 + 1 - b0);
+        Facets { a0, b0, wide, tall, memo: vec![f32::NAN; wide * tall] }
+    }
+
+    /// Cell (a, b)'s `cell_reach` from `at` (the frame's middle, the same every call).
+    fn reach(&mut self, shape: &Shape, at: Vec3, a: usize, b: usize) -> f32 {
+        let (x, y) = (a.wrapping_sub(self.a0), b.wrapping_sub(self.b0));
+        if x >= self.wide || y >= self.tall {
+            return cell_reach(shape, at, a, b);
+        }
+        let k = y * self.wide + x;
+        if self.memo[k].is_nan() {
+            self.memo[k] = cell_reach(shape, at, a, b);
+        }
+        self.memo[k]
+    }
 }
 
 /// How far the surface of cell (a, b) of `shape` comes to `at` (#716's fifth round, `vertex_reach`): the
@@ -2157,7 +2202,11 @@ fn brush(shape: &mut Shape, at: Vec3, rule: &Rule) -> Option<Span> {
     // (#716: each vertex's measure first, by the heights as they were before this frame: `vertex_reach`
     // looks at its cells' corners, which the loop moves)
     let wide = i1 - i0 + 1;
-    let dists: Vec<f32> = (j0..=j1).flat_map(|j| (i0..=i1).map(move |i| (i, j))).map(|(i, j)| vertex_reach(shape, at3, r, rule.radius, i, j)).collect();
+    let mut facets = Facets::new((i0, i1), (j0, j1));
+    let dists: Vec<f32> = (j0..=j1)
+        .flat_map(|j| (i0..=i1).map(move |i| (i, j)))
+        .map(|(i, j)| vertex_reach(shape, at3, r, rule.radius, i, j, &mut facets))
+        .collect();
     // (Smooth reads the heights as they were before this frame: its result doesn't hang on the order)
     let was = (rule.brush == Brush::Smooth).then(|| shape.heights.clone());
     let (lo, hi) = (GROUND + DEPTH_RANGE.0, GROUND + DEPTH_RANGE.1);
@@ -2246,11 +2295,13 @@ fn stroke_paint(shape: &mut Shape, at: Vec3, rule: &PaintRule, mut had: Option<&
         return None;
     }
     let (mut span, mut layers): (Option<Span>, u64) = (None, 0);
+    // (paint leaves the heights alone: the cells' reach holds through the frame)
+    let mut facets = Facets::new((i0, i1), (j0, j1));
     for j in j0..=j1 {
         for i in i0..=i1 {
             let k = j * side + i;
             // (#716: measured in 3D on a steep face, to the vertex or its cells, `vertex_reach`)
-            let most = weight(vertex_reach(shape, at3, r, rule.radius, i, j), rule.radius, rule.falloff);
+            let most = weight(vertex_reach(shape, at3, r, rule.radius, i, j, &mut facets), rule.radius, rule.falloff);
             let w = most * rule.amount;
             // (#692: its own cells looked at; on a ground with no hole every vertex is on it)
             if w <= 0.0 || !shape.on_ground(i, j) {
@@ -3114,10 +3165,11 @@ mod tests {
         assert!(x(span.0 .0) >= 0.0 && x(span.1 .0) <= 2.0, "{span:?}");
     }
 
-    /// #716: a ring's spoke is the radius to the bit on flat ground and across a face, and shorter up
-    /// and down a steep one, where the brush's sphere meets it.
+    /// #716: a ring's spoke is the radius to the bit on flat ground and across a face; up and down a
+    /// steep one Cut's is shorter, where the brush's sphere meets the face, and the sculpting brushes'
+    /// and the paint's goes round the facets the sphere meets (#716's fifth round), whose corners move.
     #[test]
-    fn the_ring_is_where_the_sphere_meets_the_ground() {
+    fn the_ring_outlines_what_the_brush_takes() {
         let flat = Shape::flat(32.0, 0.5);
         for a in 0..16 {
             let a = a as f32 * 0.4;
@@ -3288,6 +3340,66 @@ mod tests {
             // (the top 1.5 m in from the face: the sphere's, less than the face)
             assert!(rise(37, 32) < 0.5 * rise(34, 32), "{radius}: the top {} the face {}", rise(37, 32), rise(34, 32));
         }
+    }
+
+    /// #716's fifth round, the product owner's choice ("The facets' reach" in editor.md): a Raise aimed on
+    /// the top of a sheer wall moves the wall's facet, its foot 10 m below at the full weight, where a Cut
+    /// aimed there doesn't take that cell (its middle is 5 m down, out of the sphere).
+    #[test]
+    fn a_raise_on_a_sheer_walls_top_moves_its_facet_where_cut_leaves_it() {
+        // (a sheer wall: 10 m over the one cell (33, 32) from x 0.5 to 1)
+        let mut s = Shape::flat(32.0, 0.5);
+        let side = s.grid.side();
+        for k in 0..side * side {
+            let x = s.grid.point(k % side, k / side, 0.0).x;
+            s.heights[k] = GROUND + if x >= 1.0 { 10.0 } else { 0.0 };
+        }
+        let aim = Vec2::new(1.5, 0.25);
+        let mut raised = s.clone();
+        brush_on(&mut raised, aim, &Rule { brush: Brush::Raise, radius: 4.0, strength: 0.1, falloff: 0.5, goal: 0.0 });
+        let foot = 32 * side + 33;
+        assert!((raised.heights[foot] - s.heights[foot] - 0.1).abs() < 1e-6, "{}", raised.heights[foot] - s.heights[foot]);
+        let mut cut = s.clone();
+        assert!(cut_on(&mut cut, aim, &CutRule { radius: 4.0, falloff: 0.0, fill: false }, &[], &mut std::collections::HashSet::new()).count > 0);
+        let n = s.grid.cells as usize;
+        assert!(!cut.holes[32 * n + 33] && cut.holes[32 * n + 35]);
+    }
+
+    /// #716's fifth review: a vertex past the sphere moves at the full weight where the brush meets its
+    /// facet inside the falloff's inner ring (a 3 m Raise, falloff 50%, at (1.1, 0) on the cliff: the
+    /// vertex at (0.5, 0), 3.06 m off in 3D).
+    #[test]
+    fn a_vertex_past_the_sphere_moves_with_its_facet() {
+        let mut s = cliff();
+        let was = s.heights.clone();
+        let at = on(&s, Vec2::new(1.1, 0.0));
+        let side = s.grid.side();
+        let k = 32 * side + 33;
+        let p = s.grid.point(33, 32, was[k]);
+        assert!((p.distance(at) - 3.06).abs() < 0.01, "{}", p.distance(at));
+        brush_on(&mut s, Vec2::new(1.1, 0.0), &Rule { brush: Brush::Raise, radius: 3.0, strength: 0.1, falloff: 0.5, goal: 0.0 });
+        assert!((s.heights[k] - was[k] - 0.1).abs() < 1e-6, "{}", s.heights[k] - was[k]);
+    }
+
+    /// #716's fifth round: a cell cut out has no surface for `vertex_reach` to meet (`cell_reach`
+    /// infinite), so a brush beside a hole in a wall measures its vertices by the facets left.
+    #[test]
+    fn a_hole_has_no_facet_to_reach() {
+        let mut s = cliff();
+        let n = s.grid.cells as usize;
+        let at = on(&s, Vec2::new(1.25, 0.25));
+        // (the face's cell under the aim, (34, 32))
+        assert!(cell_reach(&s, at, 34, 32) < 0.01);
+        let done = cut_on(&mut s, Vec2::new(1.25, 0.25), &CutRule { radius: 0.25, falloff: 0.0, fill: false }, &[], &mut std::collections::HashSet::new());
+        assert!(done.count > 0 && s.holes[32 * n + 34]);
+        assert_eq!(cell_reach(&s, at, 34, 32), f32::INFINITY);
+        assert!(cell_reach(&s, at, 34, 33).is_finite() && cell_reach(&s, at, n, 0) == f32::INFINITY);
+        // (a small Raise beside it moves what's on the ground of its facets, none of the hole's alone)
+        let was = s.heights.clone();
+        brush_on(&mut s, Vec2::new(1.25, 0.75), &Rule { brush: Brush::Raise, radius: 1.25, strength: 0.1, falloff: 0.5, goal: 0.0 });
+        let side = s.grid.side();
+        let moved: Vec<usize> = (0..side * side).filter(|&k| s.heights[k] != was[k]).collect();
+        assert!(!moved.is_empty() && moved.iter().all(|&k| s.on_ground(k % side, k / side)), "{moved:?}");
     }
 
     /// #716's third review: a Fill's footprint is decided on its stroke's first frame. Held over a
