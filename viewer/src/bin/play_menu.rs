@@ -1378,7 +1378,8 @@ fn finish_boot(world: &mut World) {
     use super::game_files::Screen as Files;
     match super::game_files::wait(world) {
         Files::Up => return,
-        Files::Boot => {
+        // (`Start`: the image named first didn't import and the files are there, the screen gone)
+        Files::Boot | Files::Start => {
             super::unlocks::reload(world);
             world.insert_resource(boot_thread());
             return;

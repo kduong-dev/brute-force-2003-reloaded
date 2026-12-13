@@ -29,7 +29,10 @@
 //! play_unlocks.rs `reload`), the screen staying up until it has read them; no restart (the product
 //! owner's choice, #763). A refused image, or a copy that stops, puts the refusal's words up with the
 //! drop line under them, and the screen takes a drop again. An image named on the command line (an
-//! .iso dropped on the exe) puts this screen up as the boot starts, importing it (`import_first`).
+//! .iso dropped on the exe) puts this screen up as the boot starts, importing it (`import_first`); when
+//! it doesn't import and the game's files are there already, the screen goes and the boot starts with
+//! them, the refusal said on the console only (`Screen::Start`, #763's review: the player isn't held on
+//! it).
 //! With BF_DATA_DIR set the screen takes no drop: that run reads the folder the hook names.
 //!
 //! No system of its own: `finish_boot` (Update, in the boot state) puts the screen up and runs it
@@ -120,6 +123,9 @@ pub enum Screen {
     Boot,
     /// the boot runs again behind the screen: `finish_boot` asks it, as at the start
     Booting,
+    /// the image named first didn't import, and the game's files are there: the screen is gone, and the
+    /// boot is to start, as with no image named
+    Start,
 }
 
 /// BF_IMPORT_SHOTS' shots (`SHOTS_HOOK`): where they go and which are to come.
@@ -328,9 +334,14 @@ fn put_up(world: &mut World, screen: Entity, trouble: Option<Trouble>, running: 
 /// in); its import, done, goes with it.
 pub fn take_down(world: &mut World) {
     if let Some(shown) = world.remove_resource::<Shown>() {
-        if let Some(Ok(panel)) = shown.panel.map(|p| world.get_entity_mut(p)) {
-            panel.despawn();
-        }
+        gone(world, shown);
+    }
+}
+
+/// The screen's panel taken off the window, and the screen's resource dropped (its import, ended, with it).
+fn gone(world: &mut World, shown: Shown) {
+    if let Some(Ok(panel)) = shown.panel.map(|p| world.get_entity_mut(p)) {
+        panel.despawn();
     }
 }
 
@@ -350,7 +361,11 @@ fn watched() -> Option<&'static str> {
 pub fn wait(world: &mut World) -> Screen {
     let Some(mut shown) = world.remove_resource::<Shown>() else { return Screen::Off };
     let screen = run(world, &mut shown);
-    world.insert_resource(shown);
+    if matches!(screen, Screen::Start) {
+        gone(world, shown);
+    } else {
+        world.insert_resource(shown);
+    }
     screen
 }
 
@@ -387,6 +402,15 @@ fn run(world: &mut World, shown: &mut Shown) -> Screen {
     let end = status.as_ref().and_then(|s| s.end.clone());
     if shown.quitting && end.is_some() {
         world.send_event(AppExit::Success);
+    }
+    // (the image named first didn't import, and the files are there: the boot starts with them, the
+    // refusal on the console only, as the import's thread said it there; #763's review)
+    if shown.trouble.is_none() && !shown.booting && !shown.quitting && matches!(end, Some(End::Failed { .. })) {
+        if let Ok(data) = game_dir::find() {
+            println!("import: {} wasn't imported; the game's files in {} are there, so Reloaded starts with them",
+                     shown.import.as_ref().map_or_else(String::new, |r| game_dir::shown(&r.source)), game_dir::shown(&data));
+            return Screen::Start;
+        }
     }
     lay_out(world, shown, status.as_ref());
     if let Some(file) = std::env::var_os(SHOT_HOOK) {

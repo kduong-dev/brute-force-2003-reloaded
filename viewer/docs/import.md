@@ -52,9 +52,16 @@ folder), the name's length, the name}, each 4-byte aligned, none across a sector
 The game partition starts at 0 in an **xiso** (the game partition alone: both images here), at
 0x18300000 in a **full image** of an original disc (XGD1, a redump), at 0xFD90000 (XGD2) or 0x2080000
 (XGD3); `Volume::open` looks at each. The walk is in name order, each table once (a broken tree that
-points back into itself ends), with bounds on a table's size (1 MiB) and the entries (2^20); a name that
-is empty, `.`, `..`, or has `/`, `\`, `:` or a control character is skipped. The PAL image's tables
-are packed, the Japan/Asia image's padded to whole sectors: both are read.
+points back into itself ends). It has bounds no disc comes near, past which the tree is broken (#763's
+review; measured on the 49 Xbox images in `D:\Emulators\Xbox\ISO\` with the analyst's lister): a table
+of 1 MiB, 65,536 entries (the most there, Silent Hill 2's, has 16,568; Brute Force's PAL disc 718), 32
+names deep (the deepest 8; Brute Force 6), a path of 512 bytes (the longest 88; Brute Force 51) and 4 MiB
+of paths in all (the most 636,600 bytes; Brute Force 18,949). `Volume::read` reads a file whole only up to
+64 MiB, and only bytes the image has. A name that no folder may have is no entry (`xdvdfs::safe_name`:
+empty, `/`, `\`, `:`, `* ? " < > |` or a control character in it, or ending in a space or a dot, so `.`
+and `..` too); the same rule holds for every name the import writes or takes away, a folder's files and
+the manifest's paths. The PAL image's tables are packed, the Japan/Asia image's padded to whole sectors:
+both are read.
 
 What isn't a plain image of the disc is refused before anything is written, in plain words
 (`import::Failure`):
@@ -64,13 +71,14 @@ What isn't a plain image of the disc is refused before anything is written, in p
 | nothing there | "There is no such file" |
 | a compressed image (CSO `CISO`, CCI `CCIM`) | "That disc image is compressed": unpack it to a plain .iso first |
 | an archive (zip, 7z, RAR, gzip) | "That is an archive, not a disc image": take the .iso out first |
-| a part of a split image (`<name>.1.iso`, `.2.iso` ...) | "That is part of a split disc image": join the parts first |
-| an image whose files run past its end | "That disc image is cut short" |
+| a part of a split image (`<name>.1.iso`, `.2.iso` ...), whether its files or its tables are in the next part | "That is part of a split disc image": join the parts first |
+| an image whose files or tables run past its end | "That disc image is cut short" |
 | no Xbox file system (a PC's ISO 9660 image, a text file) | "That isn't an Xbox disc image" |
 | an Xbox disc without `default.xbe` | "That isn't Brute Force" |
 | another game (its certificate's title id isn't 4D53001E "Brute Force") | "That isn't Brute Force": "Halo - Combat Evolved.iso is an Xbox disc image, but not Brute Force: it is Halo - Combat Evolved (title id 4D530004)." |
 | Brute Force without `data\common.tgz` | "That isn't a whole copy of the disc" |
 | a folder with no `default.xbe` (nor the `data` folder beside one) | "That isn't a copy of the Brute Force disc" |
+| the folder the import fills itself, or its `data` (a junction to it too), or an image that is a file it writes there: the player's `game\` dropped on its own screen (#763's review: the copy takes `common.tgz` away first, and would then have none to copy) | "That is the folder the files go into": drop the disc image instead, or a copy of the disc kept in another folder |
 | `game\` can't be made or written to | "Reloaded can't write its folder": move the Brute Force Reloaded folder somewhere you can write to (not under C:\Program Files) |
 | not enough room (the files plus 64 MB) | "Not enough room on the drive", with what it needs and has |
 
@@ -113,9 +121,11 @@ where the region was read when it isn't the certificate, the policy's line, and 
 
 `game\` beside the exe (play_import.rs `target`), the folder the lookup reads second; `BF_GAME_DIR`
 names another (both the import's folder and the lookup's). Never beside the exe of a cargo build's
-folder (one with `.fingerprint` and `deps` in it: `target\debug`): every later run of that build would
-read it (#762's review). That import is refused with the reason, and the screen of such a build says to
-copy the files by hand; `BF_GAME_DIR` names a folder for it. With `BF_DATA_DIR` set the screen offers no
+folder (one with `.fingerprint` and `deps` in it: `target\debug`), nor of a folder under a cargo target
+folder (cargo's `CACHEDIR.TAG` marks one) or under `.cargo` (the build slots, and main's baseline copies
+in `.cargo\target\bf_main`, which have neither): every later run of that exe would read it (#762's and
+#763's reviews, play_import.rs `cargo_build`). That import is refused with the reason, and the screen of
+such a build says to copy the files by hand; `BF_GAME_DIR` names a folder for it. With `BF_DATA_DIR` set the screen offers no
 import and takes no drop (that run reads only the folder the hook names), and `--import` still writes
 `game\`.
 
@@ -138,7 +148,9 @@ import and takes no drop (that run reads only the folder the hook names), and `-
   manifest's too), the rest copied. A whole folder copies nothing and writes nothing. An import that was
   stopped (or killed: its `.part` is overwritten) goes on with the files it hadn't finished. With another
   disc's manifest, or none, every file is copied, and the files the earlier import wrote that this disc
-  hasn't are taken away (only names the import writes: the player's own files stay).
+  hasn't are taken away (only names the import writes: the player's own files stay). A manifest with a
+  path that has a name no folder may have (`safe_name`: `data/..\..\x.tgz`) isn't Reloaded's: it isn't
+  read, so nothing is kept or taken away by it (#763's review: such a path reached out of `game\`).
 * **The repair:** a copy that is there and doesn't read (the "can't read" screen, game-files.md) is
   imported fresh when the image is dropped on that screen: every file copied again, whatever the
   manifest says (a broken file may have kept its size).
@@ -166,7 +178,9 @@ the image again to go on from where it stopped." under them.
   dropped (play_import.rs `Running`), so the files copied so far and the manifest stay, with no `.part`.
 * **An image named on the command line** (an `.iso` dropped on the exe) puts this screen up as the boot
   starts, importing it before anything is read; a run that starts a map (`BF_MAP`) imports it on the
-  console first, then plays.
+  console first, then plays. When it doesn't import (refused, or stopped) and the game's files are there
+  already, the run goes on with them, the refusal said on the console only (#763's review: a player isn't
+  held on it; play_game_files.rs `Screen::Start`); without files the screen stays, with the drop line.
 * No system of its own: `finish_boot`, already in `Update`'s boot chain, runs it, so every schedule's
   order is the one Reloaded had (`BF_SCHEDULE_DUMP`).
 
@@ -174,7 +188,7 @@ the image again to go on from where it stopped." under them.
 
 `bf_play --import <image>` runs before anything else (no window, no settings file, no game file read)
 and exits with 0 once the files are in, 1 when the image is refused or the copy stops, 2 with no image
-named:
+named. A relative path is taken from the working folder (`--import data` names that folder whole):
 
 ```
 Brute Force Reloaded 0.1.0: importing the disc's files

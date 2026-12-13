@@ -39,6 +39,7 @@
 //! folder that has no manifest (files copied by hand), or a fresh import (`plan`'s `fresh`: the game
 //! files' screen's repair of a copy that doesn't read) trusts nothing there and copies every file.
 
+use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
@@ -170,8 +171,13 @@ pub const KNOWN: [Known; 2] = [
 /// Where the disc file at `path` (its names joined by `/`, as the disc spells them) goes in the game
 /// folder, if Reloaded reads it: `default.xbe`, and the `.tgz` of `data` and `data/ml-sounds/en` and
 /// the `.xwb` of `data/sounds`, those folders alone (leads.md §2.2). The folders get Reloaded's names
-/// (game_dir.rs `DATA`, in lower case), the files keep the disc's.
+/// (game_dir.rs `DATA`, in lower case), the files keep the disc's. A path with a name in it that no
+/// folder may have (bf/xdvdfs.rs `safe_name`: `..`, a `\` ...) is none, so nothing the import writes or
+/// takes away is outside its folder (#763's review: a manifest's path is checked here too, `plan`).
 pub fn wanted(path: &str) -> Option<String> {
+    if !path.split('/').all(xdvdfs::safe_name) {
+        return None;
+    }
     let (dir, name) = path.rsplit_once('/').unwrap_or(("", path));
     let (dir, lower) = (dir.to_ascii_lowercase(), name.to_ascii_lowercase());
     let takes = match dir.as_str() {
@@ -317,8 +323,11 @@ fn split_name(path: &Path) -> bool {
 }
 
 /// Opens the source: a folder (`open_folder`), or a file, read-only, which must be an Xbox disc image
-/// (`open_image`). Nothing is written.
+/// (`open_image`). Nothing is written. A relative path is taken from the working folder, and said and
+/// kept whole (#763's review: `--import data` named no folder in its messages).
 pub fn open(source: &Path) -> Result<Disc, Failure> {
+    let whole = std::path::absolute(source).unwrap_or_else(|_| source.to_path_buf());
+    let source = whole.as_path();
     let meta = fs::metadata(source).map_err(|e| match e.kind() {
         io::ErrorKind::NotFound => Failure::NotThere(source.to_path_buf()),
         _ => Failure::CantRead(source.to_path_buf(), e.to_string()),
@@ -335,20 +344,26 @@ pub fn open(source: &Path) -> Result<Disc, Failure> {
     open_image(source.to_path_buf(), Box::new(file))
 }
 
-/// Opens an image (`reader`, named `source`): its volume (bf/xdvdfs.rs `Volume::open`) and its tree.
+/// Opens an image (`reader`, named `source`): its volume (bf/xdvdfs.rs `Volume::open`) and its tree. A
+/// tree that doesn't read is a split image's part when the name says so (its tables may be in the next
+/// part: #763's review), an image cut short when a table is past its end, else a broken file system.
 pub fn open_image(source: PathBuf, reader: Box<dyn ImageReader>) -> Result<Disc, Failure> {
     let volume = Volume::open(reader).map_err(|e| Failure::CantRead(source.clone(), e.to_string()))?;
     let Some(mut volume) = volume else {
         return Err(if split_name(&source) { Failure::Split(source) } else { Failure::NotXbox(source) });
     };
-    let tree = volume.entries().map_err(|e| Failure::CantRead(source.clone(), format!("its file system is broken ({e})")))?
+    let tree = volume.entries().map_err(|e| match e.kind() {
+        _ if split_name(&source) => Failure::Split(source.clone()),
+        io::ErrorKind::UnexpectedEof => Failure::CutShort(source.clone()),
+        _ => Failure::CantRead(source.clone(), format!("its file system is broken ({e})")),
+    })?
         .into_iter().map(|e| Item { path: e.path, dir: e.dir, size: e.size as u64, sector: e.sector }).collect();
     Ok(Disc { media: Media::Image(volume.layout), date: Some(xdvdfs::date(volume.filetime)), tree, reader: Reader::Image(volume), source })
 }
 
 /// The most files and folders a folder's walk lists (`walk`): the PAL disc has 718.
 const MAX_ITEMS: usize = 100_000;
-/// The deepest a folder's walk goes: the disc's deepest is 4 (`fx/media/Lang/English/movies`).
+/// The deepest a folder's walk goes: the disc's deepest folder is 5 down (`fx/media/Lang/English/movies`).
 const MAX_DEPTH: usize = 8;
 
 /// Opens a folder the disc was copied into: its root (where `default.xbe` is), or its `data` folder
@@ -367,7 +382,9 @@ fn open_folder(dir: &Path) -> Result<Disc, Failure> {
     Ok(Disc { source: root.clone(), media: Media::Folder, date: None, tree, reader: Reader::Folder(root) })
 }
 
-/// Lists `dir`'s files and folders into `out`, their paths under `prefix`, and its folders' in turn.
+/// Lists `dir`'s files and folders into `out`, their paths under `prefix`, and its folders' in turn. A
+/// link or junction is followed (a copy whose `data` was moved to another drive), within `MAX_DEPTH`
+/// and `MAX_ITEMS`; one into the import's own folder is refused later (`into_itself`).
 fn walk(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<Item>) -> io::Result<()> {
     if depth > MAX_DEPTH {
         return Ok(());
@@ -379,7 +396,11 @@ fn walk(dir: &Path, prefix: &str, depth: usize, out: &mut Vec<Item>) -> io::Resu
             return Ok(());
         }
         let name = e.file_name().to_string_lossy().into_owned();
-        let Ok(meta) = e.metadata() else { continue };
+        // (a name the import couldn't write, bf/xdvdfs.rs `safe_name`: not the disc's)
+        if !xdvdfs::safe_name(&name) {
+            continue;
+        }
+        let Ok(meta) = fs::metadata(e.path()) else { continue };
         let path = format!("{prefix}{name}");
         if meta.is_dir() {
             out.push(Item { path: path.clone(), dir: true, size: 0, sector: 0 });
@@ -549,10 +570,11 @@ pub fn check(disc: &mut Disc) -> Result<Report, Failure> {
     let version_bin = disc.file("version.bin").filter(|v| v.size <= 64).and_then(|v| disc.read(&v).ok())
         .map(|b| String::from_utf8_lossy(&b).trim().to_string()).filter(|t| !t.is_empty() && t.chars().all(|c| c.is_ascii_graphic() || c == ' '));
     let mut files: Vec<DiscFile> = Vec::new();
+    // (one file a name: a valid tree has no two names alike in any case)
+    let mut names = HashSet::new();
     for item in disc.tree.iter().filter(|i| !i.dir) {
         if let Some(to) = wanted(&item.path) {
-            // (one file a name: a valid tree has no two names alike in any case)
-            if !files.iter().any(|f| f.to.eq_ignore_ascii_case(&to)) {
+            if names.insert(to.to_ascii_lowercase()) {
                 files.push(DiscFile { item: item.clone(), to });
             }
         }
@@ -687,9 +709,13 @@ fn writable(target: &Path) -> Result<(), Failure> {
 /// anything is written, `common.tgz` is copied again, last (`copy` takes it away first). `fresh` trusts
 /// nothing there, as for another disc: every file is copied again (the repair of a copy that is there
 /// and doesn't read, whose broken file may have kept its size: play_game_files.rs). Refused when the
-/// drive hasn't the room or the folder can't be written to; nothing is written by the plan but a small
-/// probe file (and the folder, when it isn't there), and not even that when nothing is to do.
+/// drive hasn't the room or the folder can't be written to, and when the source is the folder itself
+/// (`into_itself`); nothing is written by the plan but a small probe file (and the folder, when it isn't
+/// there), and not even that when nothing is to do.
 pub fn plan(report: &Report, target: &Path, fresh: bool) -> Result<Plan, Failure> {
+    if into_itself(report, target) {
+        return Err(Failure::IntoItself { source: report.source.clone(), target: target.to_path_buf() });
+    }
     let old = read_manifest(target);
     let same = old.as_ref().filter(|m| !fresh && m.xbe_sha1 == report.xbe_sha1 && m.common_sha1 == report.common_sha1);
     let mut copy = Vec::new();
@@ -723,6 +749,23 @@ pub fn plan(report: &Report, target: &Path, fresh: bool) -> Result<Plan, Failure
         writable(target)?;
     }
     Ok(Plan { target: target.to_path_buf(), copy, kept, stale, need, free, complete })
+}
+
+/// Whether the import of `report`'s source into `target` would write over what it reads (#763's review:
+/// the copy takes `common.tgz` away first, and a folder imported into itself then has none to copy): a
+/// folder the disc was copied into that is `target`, or whose `data` or `common.tgz` is target's (a
+/// junction or a link to it, as the player's game folder dropped on its own screen); an image that is a
+/// file the import writes there. The paths as the system resolves them (`fs::canonicalize`), in any case.
+fn into_itself(report: &Report, target: &Path) -> bool {
+    let real = |p: &Path| fs::canonicalize(p).ok();
+    let is = |a: Option<PathBuf>, b: &Path| a.zip(real(b)).is_some_and(|(a, b)| a.as_os_str().eq_ignore_ascii_case(b.as_os_str()));
+    match report.media {
+        Media::Folder => ["", "data", KEY_PATH].iter().any(|p| is(real(&report.source.join(p)), &target.join(p))),
+        Media::Image(_) => {
+            let image = real(&report.source);
+            image.is_some() && report.files.iter().map(|f| f.to.as_str()).chain([MANIFEST]).any(|to| is(image.clone(), &target.join(to)))
+        }
+    }
 }
 
 /// Whether the file at `path` has the SHA-1 `sha1` (read whole: the key file, 4.7 MB).
@@ -984,7 +1027,9 @@ pub fn read_manifest(target: &Path) -> Option<Manifest> {
 }
 
 /// A manifest's text (`manifest_text`'s): `complete`, the two SHA-1s and the `[files]`. None when a line
-/// the import needs doesn't read (the next import then trusts nothing in the folder).
+/// the import needs doesn't read, or a file's path has a name no folder may have (bf/xdvdfs.rs
+/// `safe_name`: Reloaded never wrote it, #763's review): the next import then trusts nothing in the
+/// folder, and takes nothing away.
 pub fn parse_manifest(text: &str) -> Option<Manifest> {
     let mut m = Manifest::default();
     let mut in_files = false;
@@ -1005,6 +1050,9 @@ pub fn parse_manifest(text: &str) -> Option<Manifest> {
                     "sha1" => sha1 = unquote(v.trim()).map(|(s, _)| s),
                     _ => {}
                 }
+            }
+            if !to.split('/').all(xdvdfs::safe_name) {
+                return None;
             }
             m.files.push(Done { to, size: size?, sha1: sha1? });
             continue;
@@ -1068,6 +1116,8 @@ pub enum Failure {
     Incomplete(PathBuf),
     /// the game folder can't be made or written to
     CantWrite(PathBuf, String),
+    /// the source is the folder the import fills, or in it (`into_itself`)
+    IntoItself { source: PathBuf, target: PathBuf },
     /// the drive hasn't the room: the bytes needed and free
     NoSpace { target: PathBuf, need: u64, free: u64 },
     /// reading a file of the source failed while copying
@@ -1149,6 +1199,12 @@ impl Failure {
                 out.push(path(p));
                 out.push((Kind::Note, why.clone()));
                 out.push((Kind::Text, "Move the Brute Force Reloaded folder somewhere you can write to (not under C:\\Program Files), then try again.".into()));
+            }
+            Failure::IntoItself { source, target } => {
+                out.push((Kind::Title, "That is the folder the files go into".to_string()));
+                out.push((Kind::Text, format!("{} is where Reloaded keeps its copy of the game's files, or is in it, so importing it would write over what it \
+                    reads. Drop the Brute Force disc image (.iso) instead, or a copy of the disc kept in another folder. The folder:", name_of(source))));
+                out.push(path(target));
             }
             Failure::NoSpace { target, need, free } => {
                 out.push((Kind::Title, "Not enough room on the drive".to_string()));
@@ -1392,8 +1448,15 @@ mod tests {
         assert!(matches!(open(&at("nokey.iso", &no_key)).and_then(|mut d| check(&mut d)), Err(Failure::Incomplete(_))));
         fs::create_dir_all(s.0.join("photos")).unwrap();
         assert!(matches!(open(&s.0.join("photos")), Err(Failure::NotGameFolder(_))));
+        // (a split image's first part whose `data` table is in the next part: split, not "broken", by
+        // its name; cut short without it)
+        let mut tables_past = image(&disc(bf(7, 7), None, true, 10), false);
+        let entry = tables_past.windows(4).position(|w| w == b"data").unwrap() - 14;
+        tables_past[entry + 4..entry + 8].copy_from_slice(&past.to_le_bytes());
+        assert!(matches!(open(&at("Brute Force.3.iso", &tables_past)), Err(Failure::Split(_))));
+        assert!(matches!(open(&at("Brute Force cut.iso", &tables_past)), Err(Failure::CutShort(_))));
         // (nothing was written beside the sources but what the test wrote)
-        assert_eq!(files_under(&s.0).len(), 9);
+        assert_eq!(files_under(&s.0).len(), 11);
         assert!(!split_name(Path::new("Brute Force.iso")) && split_name(Path::new("x.2.ISO")) && !split_name(Path::new("x..iso")));
     }
 
@@ -1541,13 +1604,59 @@ mod tests {
         assert_eq!(read_manifest(&target).unwrap().common_sha1, report.common_sha1);
     }
 
-    /// The manifest reads back as it was written: paths with quotes and backslashes and a control
-    /// character, sizes, SHA-1s; a manifest without its identity, or with a broken file line, doesn't.
+    /// A folder imported into itself (the player's game folder, or its `data`, dropped on its own
+    /// screen; a junction to it) is refused before anything is written, its `common.tgz` kept (#763's
+    /// review); so is an image that is a file the import writes. A manifest's path that climbs out of the
+    /// folder is never taken away: the manifest isn't trusted (#763's review).
+    #[test]
+    fn never_out_of_its_folder() {
+        let s = scratch("itself");
+        let game = s.0.join("game");
+        let mut d = open_image("bf.iso".into(), Box::new(Cursor::new(image(&disc(bf(7, 7), Some(bf(4, 7)), true, 60), false)))).unwrap();
+        run(&mut d, &game).unwrap();
+        fs::remove_file(game.join(MANIFEST)).unwrap();
+        let before = files_under(&game);
+        for source in [game.clone(), game.join("data"), s.0.join("./game/../game")] {
+            let mut folder = open(&source).unwrap();
+            let report = check(&mut folder).unwrap();
+            let f = plan(&report, &game, false).unwrap_err();
+            assert!(matches!(&f, Failure::IntoItself { .. }) && f.refused(), "{source:?}: {f:?}");
+            assert!(f.lines()[0].1.contains("the folder the files go into"));
+        }
+        assert_eq!(files_under(&game), before, "nothing written or taken away");
+        // (an image that is a file the import writes: here named as the key)
+        let key = s.0.join("image/game/data/common.tgz");
+        fs::create_dir_all(key.parent().unwrap()).unwrap();
+        fs::write(&key, image(&disc(bf(7, 7), None, true, 61), false)).unwrap();
+        let mut img = open(&key).unwrap();
+        let report = check(&mut img).unwrap();
+        assert!(matches!(plan(&report, &s.0.join("image/game"), false), Err(Failure::IntoItself { .. })));
+        assert!(plan(&report, &s.0.join("elsewhere"), false).is_ok());
+        // (a manifest with a path out of the folder, the review's: not read, so nothing taken away)
+        let trav = s.0.join("trav/game");
+        fs::create_dir_all(&trav).unwrap();
+        let victim = s.0.join("trav/victim.tgz");
+        fs::write(&victim, b"the player's own file").unwrap();
+        let text = format!("xbe_sha1 = \"{}\"\ncommon_sha1 = \"{}\"\ncomplete = true\n\n[files]\n\"data/..\\\\..\\\\victim.tgz\" = {{ size = 21, sha1 = \"{}\" }}\n",
+                           "11".repeat(20), "22".repeat(20), "33".repeat(20));
+        fs::write(trav.join(MANIFEST), &text).unwrap();
+        assert_eq!(parse_manifest(&text), None);
+        assert_eq!(wanted("data/..\\..\\victim.tgz"), None);
+        let mut d = open_image("bf.iso".into(), Box::new(Cursor::new(image(&disc(bf(7, 7), Some(bf(4, 7)), true, 60), false)))).unwrap();
+        let (sum, _) = run(&mut d, &trav).unwrap();
+        assert_eq!((sum.copied, sum.removed), (6, 0));
+        assert_eq!(fs::read(&victim).unwrap(), b"the player's own file");
+    }
+
+    /// The manifest reads back as it was written: sizes, SHA-1s, a source path with quotes and
+    /// backslashes; a manifest without its identity, with a broken file line, or with a file's path that
+    /// has quotes, a backslash or a control character (written as TOML has them, and no folder's name
+    /// has them: bf/xdvdfs.rs `safe_name`), doesn't.
     #[test]
     fn the_manifest() {
         let mut d = open_image("C:\\Some \"quoted\" path\\bf.iso".into(), Box::new(Cursor::new(image(&disc(bf(4, 7), None, true, 50), false)))).unwrap();
         let r = check(&mut d).unwrap();
-        let done = vec![Done { to: "data/a\"b\\c\u{1}.tgz".into(), size: 12, sha1: "ab".repeat(20) }, Done { to: "default.xbe".into(), size: 3, sha1: "cd".repeat(20) }];
+        let done = vec![Done { to: "data/a b-c.tgz".into(), size: 12, sha1: "ab".repeat(20) }, Done { to: "default.xbe".into(), size: 3, sha1: "cd".repeat(20) }];
         let text = manifest_text(&r, &done, false);
         let m = parse_manifest(&text).unwrap();
         assert!(!m.complete);
@@ -1557,6 +1666,9 @@ mod tests {
         assert_eq!(unquote("\"a\\u0041\" rest"), Some(("aA".to_string(), " rest")));
         assert!(parse_manifest("complete = true\n").is_none());
         assert!(parse_manifest(&text.replace("size = 12", "size = twelve")).is_none());
+        let odd = manifest_text(&r, &[Done { to: "data/a\"b\\c\u{1}.tgz".into(), size: 12, sha1: "ab".repeat(20) }], false);
+        assert!(odd.contains(r#""data/a\"b\\c\u0001.tgz" = "#), "{odd}");
+        assert!(parse_manifest(&odd).is_none());
     }
 
     /// The sizes and the progress as the messages write them.
