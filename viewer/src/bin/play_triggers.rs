@@ -101,6 +101,12 @@
 //!    first object's spawn-trigger made (play_faces.rs `expression`, the setter 0x207115), for good:
 //!    nothing sets it back. STOP (action 4) only counts the use. An object not spawned yet gets
 //!    nothing, and the entry is counted all the same.
+//!  * mover-trigger (#747, play_mover_triggers.rs; FUN_002058c0, FUN_00205b20): a MOVE_ action
+//!    (MOVE_FORWARD ... MOVE_BACKWARD_OSCILLATE) starts it and STOP stops it; running and enabled, it
+//!    moves its first object from its start-transform toward its end over its `move-speed` (the time,
+//!    in seconds), or turns it, with its collision, and at the end stops, starts again or turns round.
+//!    OPERATE is the base's: m07_b's spinner, which has only that, never turns. m02_a's and m02_c's
+//!    bridges rise on it.
 //!  * every other class (the AI commands ...): its base actions; its own actions are counted as
 //!    used. Evaluate triggers: base only.
 //!
@@ -136,7 +142,7 @@ use bf_viewer::bf::hash::h;
 use bf_viewer::bf::level::Level;
 use bf_viewer::bf::nav::WaypointTrigger;
 use bf_viewer::bf::triggers::{self as data, act, op, operand, sig, Class, Filter, Operand, Trigger, Volume};
-use bf_viewer::level_scene::Placed;
+use bf_viewer::level_scene::{LevelObject, Placed};
 
 use super::flags::Campaign;
 use super::*;
@@ -330,6 +336,10 @@ pub(crate) mod radar;
 #[path = "play_damage_plate.rs"]
 pub(crate) mod damage_plate;
 
+/// The mover-triggers, which move or turn their first object (#747: m02's bridges).
+#[path = "play_mover_triggers.rs"]
+pub(crate) mod movers;
+
 /// An event as the game's triggers pass it (FUN_001fe660 builds one, vtable 0x3a3fb4): its
 /// signal (+4), its sender's iD (+8, what an entry's match-id answers), its subject (+0xc: who
 /// entered a detector, a spawn's copy ...; by name here, 0 none) and its data (+0x10: a
@@ -447,6 +457,9 @@ enum ClassState {
     /// expression-trigger (#326, its parser FUN_00206fe0): the expression it puts on its object's face
     /// (+0x40, an EFE_ number: `faces::EFE_NAMES`)
     Expression { expression: usize },
+    /// mover-trigger (#747, its parser FUN_002051a0): its attributes as they run, its mode (+0xa0) and
+    /// its first object (play_mover_triggers.rs)
+    Mover(Box<movers::Mover>),
 }
 
 /// Which class a trigger runs as (for `update` and `deliver`).
@@ -479,6 +492,7 @@ enum Kind {
     Property,
     Ai,
     Expression,
+    Mover,
 }
 
 /// A trigger as the game keeps it: its data (the entries' use counts are live) and +0x3d's bits:
@@ -564,8 +578,9 @@ const NPC_IDS: u32 = 20_000;
 /// The editor's names for level objects (the families the analyst's dump hashed: leads §0),
 /// for the log: trigger_spawn8, wpoint194 ... `trigger_damage` (the damage spheres: trigger_damage622,
 /// h_09c72dc7), `detector_plate` and `detector_prox` (m09_b's door switches detector_plate840,
-/// h_1aec04b1, and detector_prox814, h_0127f68e) were found by hashing for #488.
-const NAME_FAMILIES: [&str; 34] = ["trigger_spawn", "trigger_router", "trigger_timer", "trigger_letterbox", "trigger_level_over",
+/// h_1aec04b1, and detector_prox814, h_0127f68e) were found by hashing for #488; `trigger_mover` (m02_a's
+/// trigger_mover516, h_12c9d741; m02_c's trigger_mover1086, h_10ba02d3, is past the 999 hashed) for #747.
+const NAME_FAMILIES: [&str; 35] = ["trigger_spawn", "trigger_router", "trigger_timer", "trigger_letterbox", "trigger_level_over", "trigger_mover",
     "trigger_damage_plate", "trigger_damage", "detector_plate", "detector_prox", "trigger_menu", "trigger_warp", "trigger_sound", "trigger_gamevar", "trigger_calculator", "trigger_radar",
     "trigger_plate", "trigger_proximity", "trigger_anim", "trigger_script", "trigger_dialog", "trigger_event", "trigger_evaluate",
     "trigger_score", "trigger_destroyer", "wpoint", "cover_point", "patrol_point", "door_point", "save_point", "direction_point",
@@ -690,6 +705,8 @@ pub struct Triggers {
     /// play_script.rs, #392) by name: where each is now. A sound-trigger whose first object is one
     /// plays at it and its voice follows it (FUN_00205fb0: e40's dropship engines on `shrikedrop`)
     moved: HashMap<u32, Vec3>,
+    /// the mover-triggers' places in `live` (play_mover_triggers.rs: `put_movers` puts their poses)
+    movers: Vec<usize>,
 }
 
 /// A turret-trigger's OPERATE for the character the player controls (0x200f50, #476): the player
@@ -764,6 +781,11 @@ fn start(mut commands: Commands, map: Res<MapLevel>, game: Res<GameData>, spawns
             Class::Property { reticule, .. } => ClassState::Property { reticule: *reticule },
             Class::Ai(ai) => ClassState::Ai(Box::new(ai.clone())),
             Class::Expression { expression } => ClassState::Expression { expression: *expression },
+            // (its first object, FUN_001fb020: the placed object of that name, the first if two share it)
+            Class::Mover(m) => {
+                let object = t.objects.first().and_then(|&n| level.objects.iter().position(|o| o.name == n)).map(|k| (k as u32, level.objects[k].transform));
+                ClassState::Mover(Box::new(movers::Mover::new(m, object)))
+            }
             Class::Other if t.tag == H_WAYPOINT => waypoint_class(t),
             Class::Other => cutscene_class(t),
         };
@@ -777,6 +799,9 @@ fn start(mut commands: Commands, map: Res<MapLevel>, game: Res<GameData>, spawns
         }
         if t.name != 0 {
             tr.by_name.entry(t.name).or_insert(tr.live.len());
+        }
+        if matches!(state, ClassState::Mover(_)) {
+            tr.movers.push(tr.live.len());
         }
         tr.live.push(Live { t: t.clone(), enabled: t.enabled && !t.dead, dead: t.dead, die_once: t.die_after_event, disable_once: t.disable_after_event,
                             first_done: false, state });
@@ -840,6 +865,15 @@ fn start(mut commands: Commands, map: Res<MapLevel>, game: Res<GameData>, spawns
                 let deals = damage.map_or(String::new(), |d| format!(", deals {} a second of damage type {} (falloff {})", d.amount, d.damage_type, d.falloff));
                 println!("detector {} ({}) at {:.1} x axis {:.2}: {what}{deals}, filter {}{}", tr.label(l.t.name), data::class_name(l.t.tag), m.w_axis.truncate(),
                          m.x_axis.truncate(), filter_text(filter, &tr), if l.enabled { "" } else { " (disabled)" });
+            }
+            // (each mover-trigger, its object and the way it moves it: play_mover_triggers.rs)
+            if let ClassState::Mover(m) = &l.state {
+                let object = match (l.t.objects.first(), m.object) {
+                    (None, _) => "no object".to_string(),
+                    (Some(&n), Some((o, at))) => format!("{} (object {o} at {:.2})", tr.label(n), at.w_axis.truncate()),
+                    (Some(&n), None) => format!("{}, not a placed object", tr.label(n)),
+                };
+                println!("mover {}: {object}, {}{}", tr.label(l.t.name), m.describe(), if m.pending { "; its link moves it" } else { "" });
             }
         }
         for f in &tr.fires {
@@ -1072,14 +1106,16 @@ fn stands(modal: bool, stood: &mut bool, pending: bool) -> bool {
 
 /// The triggers' frame (see the module notes): the world's events (deaths, broken objects,
 /// panels, pickups, the test hook's), each trigger's update in the level file's order, then what
-/// they asked of the world.
+/// they asked of the world, the mover-triggers' poses last (`movers`: the level objects' roots, their
+/// Transforms and the scenery's records they move).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn run(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Triggers>, mut events: ResMut<TriggerEvents>, mut player: ResMut<Player>,
        mut squad: ResMut<Squad>, mut game: ResMut<GameData>, map: Res<MapLevel>, mut doors: Option<ResMut<Doors>>, spawns: Option<Res<SquadSpawns>>,
        mut fx: (Option<ResMut<bf_viewer::ale_fx::AleAssets>>, ResMut<Assets<Image>>, ResMut<Assets<StandardMaterial>>),
        mut placed: Query<(&Placed, &mut Visibility)>,
        (mut hits, mut copies, mut lamps): (ResMut<AiHits>, ResMut<pickup_spawns::PickupCopies>, ResMut<lamps::LampsOut>),
-       mut campaign: ResMut<Campaign>, mut cutscenes: ResMut<script::Cutscenes>) {
+       mut campaign: ResMut<Campaign>, mut cutscenes: ResMut<script::Cutscenes>,
+       (roots, mut transforms, mut scenery): (Query<(Entity, &LevelObject)>, Query<&mut Transform>, ResMut<super::scenery::Scenery>)) {
     let Some(level) = map.0.as_ref() else { return };
     if tr.live.is_empty() {
         events.0.clear();
@@ -1318,6 +1354,8 @@ pub(super) fn run(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Trigge
         }
         pass = script::step(&mut cutscenes, &mut tr, &mut player, &mut squad, dt, pass);
     }
+    // the mover-triggers' objects where their updates put them this frame (play_mover_triggers.rs)
+    tr.put_movers(&roots, &mut transforms, &mut scenery);
     if mission {
         std::mem::swap(&mut tr.campaign, &mut *campaign);
     }
@@ -1752,6 +1790,7 @@ impl Triggers {
             ClassState::Property { .. } => Kind::Property,
             ClassState::Ai(_) => Kind::Ai,
             ClassState::Expression { .. } => Kind::Expression,
+            ClassState::Mover(_) => Kind::Mover,
         }
     }
 
@@ -1939,6 +1978,7 @@ impl Triggers {
             Kind::Property => self.property(i, ev),
             Kind::Ai => self.ai(i, ev),
             Kind::Expression => self.expression_trigger(i, ev),
+            Kind::Mover => self.mover(i, ev),
             Kind::Other => self.other(i, ev),
         }
         self.depth -= 1;
@@ -2600,6 +2640,7 @@ impl Triggers {
             Kind::Spawn => self.spawn_update(i, dt),
             Kind::Destroyer => self.destroyer_update(i),
             Kind::Ai => self.ai_update(i),
+            Kind::Mover => self.mover_update(i, dt),
             _ => self.base_update(i),
         }
     }

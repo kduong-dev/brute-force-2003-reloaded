@@ -162,7 +162,8 @@ pub mod act {
     /// DISABLE: the base's: off, its DISABLED lost (FUN_001ff0f0)
     pub const DISABLE: i64 = 3;
     /// STOP: a sound-trigger's stop (0x206450, as STOP_SOUND), a dialog-trigger's (0x206d20, as
-    /// STOP_DIALOG), a letterbox-trigger's (the bars out over its hide-duration, 0x207480; #222)
+    /// STOP_DIALOG), a letterbox-trigger's (the bars out over its hide-duration, 0x207480; #222), a
+    /// mover-trigger's (it stands where it is, FUN_002058c0; #747)
     pub const STOP: i64 = 4;
     /// TOGGLE_ENABLE: the base's: ENABLE when off, DISABLE when on (FUN_001ff0f0)
     pub const TOGGLE_ENABLE: i64 = 5;
@@ -201,6 +202,13 @@ pub mod act {
     pub const TIMER_FULL_RESET: i64 = 28;
     /// RESET_COUNTDOWN_TIME: a timer's: reload, running on if it was
     pub const RESET_COUNTDOWN_TIME: i64 = 29;
+    /// MOVE_FORWARD: a mover-trigger's mode 0, started (its handler FUN_002058c0: +0xa0 = action
+    /// - 30, +0x98 = 1): toward its end once, then it stops. MOVE_FORWARD_LOOP (31) and
+    /// MOVE_FORWARD_OSCILLATE (32) follow it; MOVE_BACKWARD (33), _LOOP (34) and _OSCILLATE (35)
+    /// are the same three with its state turned over (#747)
+    pub const MOVE_FORWARD: i64 = 30;
+    /// MOVE_BACKWARD_OSCILLATE: the last of the mover's six (mode 5)
+    pub const MOVE_BACKWARD_OSCILLATE: i64 = 35;
     /// SPAWN_RESET: a re-armable spawn-trigger armed again (0x209ac0)
     pub const SPAWN_RESET: i64 = 36;
     /// USER_SIG1: the first of USER_SIG1-8 (37-44): the base's, USER_SIGNAL1-8 to the targets
@@ -734,6 +742,10 @@ pub enum Class {
     /// 0x204ae0, #428): OPERATE hands each of its objects' brains its goal list (FUN_00203830): see
     /// `AiTrigger`
     Ai(AiTrigger),
+    /// mover-trigger (vtable 0x396320, parser FUN_002051a0, handler FUN_002058c0, update
+    /// FUN_00205b20, #747): the MOVE_ actions move its first object along an axis or turn it,
+    /// STOP stops it: see `MoverTrigger`
+    Mover(MoverTrigger),
     /// every other class: its base actions only, until its step runs it
     Other,
 }
@@ -867,6 +879,69 @@ fn ai_trigger(e: &Element) -> AiTrigger {
         hold: flag(e, H_AI_HOLD),
         release: flag(e, H_AI_RELEASE),
         goals,
+    }
+}
+
+/// A mover-trigger's own attributes (#747), as its parser FUN_002051a0 stores them, the
+/// constructor 0x1fcc60's values where the data gives none (every field 0, the start-transform
+/// the identity at the origin). 16 in the campaign: m02_a's and m02_c's bridges (up 3 m), m04_a's
+/// four, m07_c's four (down 30 m), m14_c's two and m14_d's one; m02_b's, m02_c's second and m07_b's
+/// spinner have only OPERATE, which the handler passes to the base (nothing moves).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MoverTrigger {
+    /// `move-type` (+0x40): 0 along a world axis, 1 along the object's own axis, 2 and 3 turned
+    /// about one (FUN_00205350)
+    pub move_type: i64,
+    /// `move-axis` (+0x44): 0 x, 1 y, 2 z
+    pub axis: i64,
+    /// h_199862f8 (+0x48): the amount it moves toward (metres, or degrees for a turn; its name
+    /// isn't recovered): 3 on m02's bridges, -30 on m07_c's, 1800 on m07_b's spinner
+    pub end: f32,
+    /// `start-amount` (+0x4c): the amount it moves back toward (0 on all 16)
+    pub start: f32,
+    /// h_f4d2bb39 (+0x50), which hashes to `move-speed` (recovered for #747's draft) and is the
+    /// travel time in seconds: the update steps (end - start-amount) / it a second, a second when
+    /// it's 0 or less (FUN_00205b20). 1 on m02_a's bridge, 20 on m02_c's
+    pub time: f32,
+    /// `amount` (+0x5c): where it is between the two now (0 on all 16)
+    pub amount: f32,
+    /// `state` (+0x60): 0 moving toward the end, 1 toward the start (0 on all 16)
+    pub state: i64,
+    /// `<start-transform>` (+0x64, FUN_0003d730): the transform the amount is measured from (the
+    /// object's placement on m02's bridges; the identity at the origin where the editor left it)
+    pub start_transform: Mat4,
+    /// `part-name` (+0x94): a part of the object's model to move instead (the link FUN_00205110
+    /// looks one up unless it's the object's own name); 0 for none
+    pub part: u32,
+    /// h_e6579f99 (+0x98): running from the start (false on all 16)
+    pub running: bool,
+    /// h_e0d3580b (+0x99): a MOVE_ action takes the object's transform then as the start-transform
+    /// (FUN_002058c0; false on all 16)
+    pub takes_start: bool,
+}
+
+/// A mover-trigger's h_e6579f99 (+0x98, FUN_002051a0): running.
+const H_MOVER_RUNNING: u32 = 0xE657_9F99;
+/// A mover-trigger's h_e0d3580b (+0x99): take the object's transform as the start at a move.
+const H_MOVER_TAKES_START: u32 = 0xE0D3_580B;
+/// A mover-trigger's h_199862f8 (+0x48): the end amount.
+const H_MOVER_END: u32 = 0x1998_62F8;
+
+/// A mover-trigger element's `MoverTrigger` (FUN_002051a0; the constructor 0x1fcc60's zeros and
+/// identity where the element gives none).
+fn mover(e: &Element) -> MoverTrigger {
+    MoverTrigger {
+        move_type: int(e, h("move-type"), 0),
+        axis: int(e, h("move-axis"), 0),
+        end: float(e, H_MOVER_END, 0.0),
+        start: float(e, h("start-amount"), 0.0),
+        time: float(e, h("move-speed"), 0.0),
+        amount: float(e, h("amount"), 0.0),
+        state: int(e, h("state"), 0),
+        start_transform: super::level::transform(&floats(e.child(h("start-transform")))).unwrap_or(Mat4::IDENTITY),
+        part: name_of(e, h("part-name")),
+        running: flag(e, H_MOVER_RUNNING),
+        takes_start: flag(e, H_MOVER_TAKES_START),
     }
 }
 
@@ -1083,6 +1158,8 @@ fn class(e: &Element) -> Class {
                           time: float(e, H_PROPERTY_TIME, 0.0) }
     } else if tag == h("ai-trigger") {
         Class::Ai(ai_trigger(e))
+    } else if tag == h("mover-trigger") {
+        Class::Mover(mover(e))
     } else {
         Class::Other
     }
@@ -1147,10 +1224,10 @@ pub fn read(all: &[&Element]) -> Vec<Trigger> {
 /// unnamed classes do (leads §5).
 pub fn class_name(tag: u32) -> String {
     /// The class elements named in the data (their names hash to the tags).
-    const NAMED: [&str; 26] = ["router-trigger", "timer-trigger", "calculator-trigger", "spawn-trigger", "plate-detector", "proximity-detector",
+    const NAMED: [&str; 27] = ["router-trigger", "timer-trigger", "calculator-trigger", "spawn-trigger", "plate-detector", "proximity-detector",
         "anim-trigger", "destroyer-trigger", "sound-trigger", "dialog-trigger", "script-trigger", "letterbox-trigger", "warp-trigger",
         "radar-trigger", "menu-trigger", "gamevar-trigger", "score-trigger", "evaluate-trigger", "event-trigger", "camera-trigger",
-        "effect-trigger", "ai-trigger", "level-over-trigger", "zone-trigger", "turret-trigger", "expression-trigger"];
+        "effect-trigger", "ai-trigger", "level-over-trigger", "zone-trigger", "turret-trigger", "expression-trigger", "mover-trigger"];
     if let Some(n) = NAMED.iter().find(|n| h(n) == tag) {
         return n.trim_end_matches("-trigger").to_string();
     }
@@ -1255,6 +1332,51 @@ mod tests {
         assert_eq!((ai.goals[0].goal, ai.goals[0].timeout, ai.goals[0].point, ai.goals[0].object), (115, -1.0, 0, 0));
         assert_eq!(ai.goals[0].filter, EVENT_FILTER_NONE);
         assert!(ai.goals[1..].iter().all(|g| g.goal == 0));
+    }
+
+    /// The names the mover-trigger's parser FUN_002051a0 compares, by hash (#747): `move-speed` is
+    /// h_f4d2bb39 (recovered for the draft), the rest as the decoder shows them; m02_a's
+    /// trigger_mover516 (h_12c9d741, levels-m02_a.xml line 6821) read as the file has it: up (move-type
+    /// 0, axis 1) to 3 m in 1 s from its start-transform, the bridge's own placement; and one that
+    /// gives nothing takes the constructor 0x1fcc60's zeros and the identity.
+    #[test]
+    fn a_mover_trigger_is_read() {
+        assert_eq!(h("move-speed"), 0xF4D2_BB39);
+        assert_eq!(h("move-type"), 0x1048_FBD6);
+        assert_eq!(h("move-axis"), 0x110B_6663);
+        assert_eq!(h("state"), 0x0F80_84C9);
+        assert_eq!(h("amount"), 0xE01A_523C);
+        assert_eq!(h("start-amount"), 0xF878_1A79);
+        assert_eq!(h("part-name"), 0x10DB_0F04);
+        assert_eq!(h("start-transform"), 0x0AFC_91C1);
+        assert_eq!(h("trigger_mover516"), 0x12C9_D741);
+        let start = "0.78279 0.149721 -0.604006 -0.167766 0.985461 0.026852 0.599244 0.080313 0.796527 -46.50946 14.25171 -103.5335";
+        let e = el(h("mover-trigger"), vec![
+            (h("name"), Value::Hash(0x12C9_D741)), (h("enabled"), Value::Bool(true)), (H_DISABLE_AFTER_ENTRY, Value::Bool(false)),
+            (H_MOVER_RUNNING, Value::Bool(false)), (H_MOVER_TAKES_START, Value::Bool(false)), (h("move-type"), Value::Int(0)),
+            (h("state"), Value::Int(0)), (h("move-axis"), Value::Int(1)), (h("move-speed"), Value::Int(1)), (H_MOVER_END, Value::Int(3)),
+            (h("amount"), Value::Int(0)), (h("start-amount"), Value::Int(0)), (h("part-name"), Value::Hash(0xF346_44AD)),
+        ], vec![
+            el(H_ENTRIES, vec![], vec![el(h("base"), vec![(h("Type"), Value::Int(0)), (h("signal"), Value::Int(0)), (h("action"), Value::Int(30)),
+                                                           (h("match-id"), Value::Int(0)), (H_LIMIT, Value::Int(2147483647))], vec![])]),
+            el(H_OBJECTS, vec![(h("objects"), Value::List(vec![Value::Hash(0xF346_44AD)]))], vec![]),
+            Element { name: h("start-transform"), attrs: vec![], children: vec![],
+                      text: Some(Value::List(start.split(' ').map(|f| Value::Float(f.parse().unwrap())).collect())) },
+        ]);
+        let t = &read(&[&e])[0];
+        assert_eq!(class_name(t.tag), "mover");
+        assert_eq!(t.objects, vec![0xF346_44AD]);
+        assert_eq!((t.entries[0].signal, t.entries[0].action), (sig::ENTER_DETECTOR, act::MOVE_FORWARD));
+        let Class::Mover(m) = &t.class else { panic!("not read as a mover: {:?}", t.class) };
+        assert_eq!((m.move_type, m.axis, m.end, m.start, m.time, m.amount, m.state), (0, 1, 3.0, 0.0, 1.0, 0.0, 0));
+        assert_eq!((m.part, m.running, m.takes_start), (0xF346_44AD, false, false));
+        assert!(m.start_transform.w_axis.truncate().distance(Vec3::new(-46.50946, 14.25171, -103.5335)) < 1e-4);
+        // (the rotation read as a level <transform> is: columns are the object's axes)
+        assert!((m.start_transform.y_axis.truncate() - Vec3::new(0.149721, 0.985461, 0.080313)).length() < 1e-5);
+        let bare = el(h("mover-trigger"), vec![(h("enabled"), Value::Bool(true)), (H_DISABLE_AFTER_ENTRY, Value::Bool(false))], vec![]);
+        let Class::Mover(m) = read(&[&bare])[0].class else { panic!("not read as a mover") };
+        assert_eq!(m, MoverTrigger { move_type: 0, axis: 0, end: 0.0, start: 0.0, time: 0.0, amount: 0.0, state: 0, start_transform: Mat4::IDENTITY, part: 0,
+                                     running: false, takes_start: false });
     }
 
     /// e06's two expression-triggers as the level file has them (levels-e06.xml 13791-13806):
