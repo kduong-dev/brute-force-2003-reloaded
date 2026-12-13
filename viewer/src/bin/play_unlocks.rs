@@ -1,0 +1,492 @@
+//! The DNA unlocks (#739, of the saving epic #27; viewer/docs/pickups/dna-canisters.md, viewer/docs/saves.md):
+//! a DNA canister unlocks its character for deathmatch, for good. The game keeps the unlocks in a flag tree of
+//! the console's own, `unlocked/characters/<type>` (h_1d604469/h_f2389f68: common's
+//! default-global-gameflags.xmb, 26 bools, mp_tex, mp_flint, mp_brutus and mp_hawk true and the rest false),
+//! in the file `t:\global-gameflags`. Reloaded keeps them in the install file's `[global-gameflags]`
+//! (play_saves.rs `GlobalFlags`; the product owner's decision 1 of 2026-12-13: per install). Where an
+//! unlock counts (the deathmatch character pages, SELECT SQUAD's padlocks) is #740's.
+//!
+//! **As Reloaded starts** (`plugin`, after play_saves.rs's): the defaults from common.tgz, then the install
+//! file's unlocks over them (`Saves::load`, once: the game read `t:\global-gameflags` once, at its start,
+//! FUN_0007bef0, into the tree at session+0x64c that FUN_0007bc40 makes), into the `Unlocks` the run keeps.
+//! No file (a new install; a test run, which has no saves folder unless BF_SAVES_DIR names one) or one that
+//! can't be read: the defaults (`GlobalFlags::new`). A file that can't be read is never written by that run
+//! (play_saves.rs's rule; the game's B to its "Unable to load unlocked character progress.", h_0e57e2bf, plays
+//! on without saving), so the file's unlocks stay as they are and the run's pickups aren't kept.
+//!
+//! **At the pickup** (`Unlocks::picked`, from play_pickups.rs `take_pickups`): the walk-over's pickup
+//! (FUN_0014a490), for a character with a squad (its +0x59c) and a type whose h_0bd1ac53 (+0x1cc) isn't 0,
+//! adds that amount to the type's flag (FUN_00077e80 reads it, FUN_00077eb0 writes it as the record's type
+//! keeps it: a bool true): its `campaign-gameflag` path, in the install's tree for gameflag-database 1
+//! (FUN_00146370: the session's vt+0x214, 0x78d70, its +0x64c; database 0 is the campaign slot's tree,
+//! vt+0x210, 0x78d60). Every canister has 1, so its character is unlocked in memory at once, in the pickup's
+//! frame. The end screen's DNA line is play_endmenu.rs's (`DnaFound`), as before.
+//!
+//! **Kept at a zone's end and at a mission's end** (`Keep::save`, from play_mission.rs `frame` and
+//! play_endmenu.rs `build`): FUN_0007ba50 writes the tree to `t:\global-gameflags`, and it has two callers,
+//! the session's zone end 0x7ed30 (S.vt+0x1f4, called from the level-over trigger's next-zone path at
+//! 0x2080aa, in the frame its 0.5 s fade starts) and its mission end 0x7ec40 (S.vt+0x1f8, called at 0x106e98
+//! at the end of FUN_00106d10, a successful mission's results, as the end screen opens). Not at the pickup,
+//! not at a restart's save (0x7ede0 doesn't call it), not at a quit: **a run stopped before keeps nothing**.
+//! Both of the game's calls come after its campaign save (S.vt+0x1f0, 0x7ee90) and are made only when that
+//! wrote (0x7ece3, 0x7ed90). Reloaded has no campaign save yet (#741), so it keeps the unlocks at each: #741
+//! puts its save first and keeps them only when its own is written. The map editor's test sessions never
+//! reach either moment (play_mission.rs `editor_flow`), and their pickups unlock nothing (Reloaded's own
+//! rule, not the game's: a canister placed in the editor would otherwise unlock its character).
+//!
+//! **An unlocked character's canister is still there** (`spawns`, `Unlocks::placed`, from play_pickups.rs
+//! `find_pickups`): an item's first update (0x14a2f0, the item vtable 0x39b508's +0x6c) reads its type's
+//! flag once (it sets +0x1bc bit 0 first) and, with the session in play (vt+0x24, 0x806f0: +0x5bc bit 3),
+//! removes the item as its gameflag-action says (the INV_GFA_ names at 0x3be504: 1 SPAWN_ONLY_IF_NONZERO,
+//! gone while the flag is 0; 2 SPAWN_ONLY_IF_ZERO, gone once it isn't, every canister's; 0x14a33c-0x14a387),
+//! **but only for an item with a holder** (+0x1b0 not 0, 0x14a32f-0x14a337: an inventory's stack). The item
+//! constructor FUN_00149f10 leaves +0x1b0 0, a holder's set-item (0x14ad90, the holders' vtable +0x2c) sets
+//! it and FUN_0014ae30 clears it, and the walk-over takes only an item out of a holder (FUN_0011c170 wants
+//! +0x1b0 0). So a level's placed canister is there whatever its flag says, and taken again it shows its
+//! line again, the flag staying 1: take12 of todo/27-saving-progress/ (D2: the tutorial with the Confed
+//! Marine's unlock written 1 before the level loaded, its canister in its place, "Confed Marine DNA
+//! unlocked!" at its pickup; the unlock was a memory write, not an earlier pickup and save). The gate is for
+//! the items in a character's starting inventory (m14_a's and m14_b's Flint carries h_eb58ff31, a
+//! campaign-database action-2 item); Reloaded has no such inventories, so it removes nothing.
+//!
+//! **Test hooks** (viewer/docs/pickups/dna-canisters.md):
+//!  * `BF_FLAG_LOG=1` (play_flags.rs's too): as Reloaded starts, where the unlocks came from and the 26
+//!    values; each canister of a level as it starts (its flag, and what the gate would do with a held one);
+//!    each unlock at a pickup (`t 1.60: flag unlocked/characters/h_048b8580 false -> true (FUN_0014a490:
+//!    ...)`); each save.
+//!  * `BF_TEST_UNLOCK=<type|all>[,<type>...]`: these characters unlocked as Reloaded starts, in memory, as a
+//!    pickup would (`TEST_HOOK`).
+//!  * play_saves.rs's `BF_SAVES_DIR=<folder>` (a test run's only saves folder) and `BF_SAVE_LOG=1`.
+//!
+//! The plugin adds no system: the loads happen as the app is built, the pickup, the gate and the saves in
+//! play_pickups.rs's, play_mission.rs's and play_endmenu.rs's systems, so the schedule is the one Reloaded
+//! had without it.
+
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::{App, Res, ResMut, Resource};
+use bf_viewer::bf::character::ItemType;
+use bf_viewer::bf::gameflags::{hash_text, name_of, FlagValue, GameFlags};
+use bf_viewer::bf::hash::h;
+
+use super::saves::{GlobalFlags, Record, SaveDefaults, Saves, INSTALL};
+use super::settings::Env;
+
+/// The unlocks' folder, `unlocked/characters` (h_1d604469/h_f2389f68): default-global-gameflags' two folders,
+/// where every canister's `campaign-gameflag` path goes (the tutorial's h_1d604469/characters/h_048b8580).
+pub const CHARACTERS: [u32; 2] = [h("unlocked"), h("characters")];
+/// `gameflag-database` 1, GFLAGDB_GLOBAL (the GFLAGDB_ names at 0x3be534: CAMPAIGN 0, GLOBAL 1): the type's
+/// flag is in the install's tree (FUN_00146370 takes the session's vt+0x214, 0x78d70: its +0x64c), not the
+/// campaign slot's (vt+0x210, 0x78d60). The 16 canister types (19 placements) have it, no other type (#739's
+/// survey of the objecttypes).
+pub const GFLAGDB_GLOBAL: i64 = 1;
+/// `gameflag-action` 1, INV_GFA_SPAWN_ONLY_IF_NONZERO (the INV_GFA_ names at 0x3be504's second): the item
+/// goes at its first update while its flag is 0 (0x14a350-0x14a365). No type of the game's has it.
+pub const SPAWN_ONLY_IF_NONZERO: i64 = 1;
+/// `gameflag-action` 2, INV_GFA_SPAWN_ONLY_IF_ZERO (0x3be504's third): the item goes at its first update once
+/// its flag isn't 0 (0x14a372-0x14a387): every canister, and m14's "Tech Upgrade OrgSen!" h_eb58ff31.
+pub const SPAWN_ONLY_IF_ZERO: i64 = 2;
+/// `BF_TEST_UNLOCK=<type|all>[,<type>...]`: these characters unlocked as Reloaded starts, in memory, as a
+/// canister's pickup would (`unlocked/characters/<type>` written 1): a type by its name hash (`h_048b8580`,
+/// the Confed Marine) or its flag's name (`mp_mutant`), or `all` for the 26; between `,` or `;`. Kept by the
+/// next save in a run with a saves folder (BF_SAVES_DIR), as a pickup is.
+pub const TEST_HOOK: &str = "BF_TEST_UNLOCK";
+/// `BF_FLAG_LOG`: play_flags.rs's flag log, which says the unlocks too (the module notes). Set to anything.
+const LOG_HOOK: &str = "BF_FLAG_LOG";
+
+/// A flag's path for the logs, its names joined by `/` (`unlocked/characters/h_048b8580`): each the name
+/// `gameflags::name_of` knows, else `h_xxxxxxxx`, as play_flags.rs's log writes a path.
+fn path_name(path: &[u32]) -> String {
+    path.iter().map(|&n| name_of(n).map_or_else(|| format!("h_{n:08x}"), str::to_string)).collect::<Vec<_>>().join("/")
+}
+
+/// 0x14a2f0's gate, at the first update of an item with a holder (+0x1b0) with the session in play: whether
+/// the item stays, by its type's gameflag-action and its flag's value (None: FUN_00146370 found no record).
+/// The flag is read as a float (FUN_00077e80) against 0.0 (0x3a4f88): 1 (`SPAWN_ONLY_IF_NONZERO`) goes when
+/// it is 0, 2 (`SPAWN_ONLY_IF_ZERO`) when it isn't. No record or another action (0 REQUIRE_TO_PURCHASE: the
+/// store's, not this gate's): it stays. A level's placed item has no holder, so the gate never tests it
+/// (`Unlocks::placed`, take12): only the log asks what it would do with a held one.
+pub fn spawns(action: i64, value: Option<FlagValue>) -> bool {
+    let Some(value) = value else { return true };
+    // (the game's fcomp, then `test ah, 0x44; jp`, takes a NaN as not 0, as this does; a bool record is
+    // never one)
+    let zero = value.as_f32() == 0.0;
+    match action {
+        SPAWN_ONLY_IF_NONZERO => !zero,
+        SPAWN_ONLY_IF_ZERO => zero,
+        _ => true,
+    }
+}
+
+/// The install's unlocks for the run (a resource, `plugin`; the module notes): read once as Reloaded starts,
+/// written into by the pickups, saved from at a zone's and a mission's end.
+#[derive(Resource)]
+pub struct Unlocks {
+    /// the unlocks' tree: the install file's over the defaults (or the defaults), and this run's pickups
+    record: GlobalFlags,
+    /// common's default-global-gameflags.xmb, what the record is read over and saved against; None when it
+    /// couldn't be read (said as Reloaded starts): then nothing is unlocked, read or saved
+    defaults: Option<GameFlags>,
+    /// BF_FLAG_LOG
+    log: bool,
+}
+
+impl Unlocks {
+    /// The run's unlocks: the install file's (`Saves::load`, the only load of it this run) over `defaults`,
+    /// else the defaults; then `BF_TEST_UNLOCK`'s, and with `BF_FLAG_LOG` the 26 values listed.
+    fn new(saves: &mut Saves, defaults: Result<GameFlags, String>, env: &Env) -> Unlocks {
+        let log = env.get(LOG_HOOK).is_some();
+        let defaults = match defaults {
+            Ok(tree) => Some(tree),
+            Err(why) => {
+                eprintln!("unlocks: common's default-global-gameflags.xmb couldn't be read ({why}): no canister unlocks a character this run, and the install file's unlocks aren't read or saved");
+                None
+            }
+        };
+        let (record, from) = match &defaults {
+            None => (GlobalFlags::new(&GameFlags::default()), "nothing: the defaults couldn't be read".to_string()),
+            Some(tree) => match saves.load::<GlobalFlags>(INSTALL, tree) {
+                Ok(Some(record)) => (record, "the install file's, over common's default-global-gameflags.xmb".to_string()),
+                Ok(None) if saves.folder().is_none() => (GlobalFlags::new(tree), "the defaults (common's default-global-gameflags.xmb): the run has no saves folder".to_string()),
+                Ok(None) => (GlobalFlags::new(tree), "the defaults (common's default-global-gameflags.xmb): no install file yet".to_string()),
+                // (the store has said why, once; it never writes the file this run)
+                Err(why) => (GlobalFlags::new(tree), format!("the defaults: the install file can't be read ({why}), and this run doesn't write it")),
+            },
+        };
+        let mut unlocks = Unlocks { record, defaults, log };
+        if let Some(list) = env.get(TEST_HOOK) {
+            unlocks.test_unlocks(list);
+        }
+        if log {
+            let records = unlocks.record.flags.records(&[]);
+            println!("unlocks: {} flags, from {from}", records.len());
+            for (path, value, default) in records {
+                let default = unlocks.defaults.as_ref().and_then(|d| d.value(&path)).unwrap_or(default);
+                let note = if value == default { String::new() } else { format!(" (the default {default})") };
+                println!("unlocks:   {} = {value}{note}", path_name(&path));
+            }
+        }
+        unlocks
+    }
+
+    /// `BF_TEST_UNLOCK`'s list (`TEST_HOOK`): each character's flag written 1, as a pickup writes it.
+    fn test_unlocks(&mut self, list: &str) {
+        for part in list.split([',', ';']).map(str::trim).filter(|p| !p.is_empty()) {
+            let paths: Vec<Vec<u32>> = if part.eq_ignore_ascii_case("all") {
+                self.record.flags.records(&CHARACTERS).into_iter().map(|(path, _, _)| path).collect()
+            } else {
+                vec![[CHARACTERS.as_slice(), &[hash_text(part).unwrap_or_else(|| h(part))]].concat()]
+            };
+            for path in paths {
+                match self.record.flags.write(&path, 1.0) {
+                    Some((old, new)) if self.log => println!("unlocks: {TEST_HOOK}: {} {old} -> {new}", path_name(&path)),
+                    Some(_) => {}
+                    None => eprintln!("unlocks: {TEST_HOOK}: {part}: no flag {} in the unlocks: nothing set", path_name(&path)),
+                }
+            }
+        }
+    }
+
+    /// The value of the flag an item type's first update and pickup use (FUN_00146370): a global-database
+    /// type's, in the unlocks. None for a campaign-database type (the campaign's tree is play_flags.rs's:
+    /// no item of the levels' that Reloaded lists has one with an action or an amount, the m14 OrgSen being
+    /// a starting inventory's) or a path the unlocks haven't.
+    fn flag_of(&self, item: &ItemType) -> Option<FlagValue> {
+        (item.flag_database == GFLAGDB_GLOBAL).then(|| self.record.flags.value(&item.gameflag)).flatten()
+    }
+
+    /// 0x14a2f0's first update of a level's placed item of this type, `what` naming it for the log: it stays
+    /// whatever its flag says, since the gate (`spawns`) is for an item with a holder and a placed one has
+    /// none (the module notes; take12: the tutorial's canister there with the Confed Marine unlocked). With
+    /// BF_FLAG_LOG, a line for each item whose type has a gameflag-action: its flag, and what the gate would
+    /// do with a held one.
+    pub fn placed(&self, item: &ItemType, what: impl FnOnce() -> String) {
+        if !self.log || item.flag_action == 0 {
+            return;
+        }
+        let value = self.flag_of(item);
+        let action = match item.flag_action {
+            SPAWN_ONLY_IF_NONZERO => "SPAWN_ONLY_IF_NONZERO",
+            SPAWN_ONLY_IF_ZERO => "SPAWN_ONLY_IF_ZERO",
+            _ => "an action 0x14a2f0 doesn't test",
+        };
+        let flag = value.map_or_else(|| "no flag in the unlocks".to_string(), |v| format!("{} is {v}", path_name(&item.gameflag)));
+        let held = if spawns(item.flag_action, value) { "" } else { " (a held one would go: 0x14a2f0's gate is for an item with a holder, and a placed one has none)" };
+        println!("unlocks: the level's {} (gameflag-database {}, gameflag-action {} {action}, adds {}): {flag}: it stays{held}",
+                 what(), item.flag_database, item.flag_action, item.flag_amount);
+    }
+
+    /// FUN_0014a490's flag at a pickup of this type, by `by` (a squad's character: every taker of the walk-over),
+    /// `t` s into the level for the log: a global-database type (`GFLAGDB_GLOBAL`) whose amount (h_0bd1ac53)
+    /// isn't 0 has it added to its flag (read as a float, written as the record keeps it: FUN_00077eb0), at
+    /// once. Kept only by the next save (`Keep::save`).
+    pub fn picked(&mut self, item: &ItemType, by: &str, t: f32) {
+        if item.flag_database != GFLAGDB_GLOBAL || item.flag_amount == 0.0 {
+            return;
+        }
+        let path = &item.gameflag;
+        let written = self.record.flags.value(path).and_then(|v| self.record.flags.write(path, v.as_f32() + item.flag_amount));
+        if self.log {
+            match written {
+                Some((old, new)) => println!("t {t:.2}: flag {} {old} -> {new} (FUN_0014a490: {by} took {}, adding {})", path_name(path), item.label, item.flag_amount),
+                None => println!("t {t:.2}: flag {}: no such flag in the unlocks, nothing written (FUN_0014a490: {by} took {})", path_name(path), item.label),
+            }
+        }
+    }
+}
+
+/// What a zone's or a mission's end takes to keep the unlocks (`save`): the store and the unlocks, as one
+/// system parameter.
+#[derive(SystemParam)]
+pub struct Keep<'w> {
+    saves: ResMut<'w, Saves>,
+    unlocks: Res<'w, Unlocks>,
+}
+
+impl Keep<'_> {
+    /// FUN_0007ba50, at `why`'s moment (a zone's end, 0x7ed30; a mission's, 0x7ec40), `t` s into the level for
+    /// the log: the unlocks written into the install file (`keep`).
+    pub fn save(&mut self, why: &str, t: f32) {
+        let _ = keep(&mut self.saves, &self.unlocks, why, t);
+    }
+}
+
+/// FUN_0007ba50's write (`Keep::save`): the unlocks' `[global-gameflags]` saved into the install file
+/// (`Saves::save`: the file made when it isn't there, its other section kept), whatever changed: the game
+/// writes the whole tree at each call. Nothing without the defaults (`Unlocks::defaults`) or a saves folder
+/// (a test run); refused, and said, for a file this run couldn't read. Whether it wrote, for the tests.
+fn keep(saves: &mut Saves, unlocks: &Unlocks, why: &str, t: f32) -> Result<bool, String> {
+    let Some(defaults) = &unlocks.defaults else {
+        if unlocks.log {
+            println!("t {t:.2}: unlocks not saved at {why}: their defaults couldn't be read");
+        }
+        return Ok(false);
+    };
+    let folder = saves.folder().is_some();
+    let result = saves.save(&unlocks.record, defaults);
+    if unlocks.log {
+        match &result {
+            Ok(()) if folder => println!("t {t:.2}: unlocks saved at {why} (FUN_0007ba50): {}", unlocks.record.describe(defaults)),
+            Ok(()) => println!("t {t:.2}: unlocks not saved at {why} (FUN_0007ba50): the run has no saves folder"),
+            Err(why_not) => println!("t {t:.2}: unlocks not saved at {why} (FUN_0007ba50): {why_not}"),
+        }
+    }
+    result.map(|()| folder)
+}
+
+/// Puts the unlocks in the app (after play_saves.rs's plugin, whose `Saves` it reads with): the defaults from
+/// the data folder's common.tgz, the install file over them, BF_TEST_UNLOCK's. No system.
+pub fn plugin(app: &mut App) {
+    let defaults = SaveDefaults::unlocks(&super::data_dir());
+    let unlocks = Unlocks::new(&mut app.world_mut().resource_mut::<Saves>(), defaults, &Env::current());
+    app.insert_resource(unlocks);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bf_viewer::bf::bxml::{Element, Value as XmlValue};
+    use std::path::{Path, PathBuf};
+
+    /// The Confed Marine's type, the tutorial canister's flag's last name (h_048b8580).
+    const CONFED_MARINE: u32 = 0x048B_8580;
+
+    /// A fresh folder for a test's files, under the system's temporary one, that goes when the test ends.
+    struct Scratch(PathBuf);
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// Makes the folder (empty) for the test called `name`.
+    fn scratch(name: &str) -> Scratch {
+        let dir = std::env::temp_dir().join(format!("bf_unlocks_test_{}_{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Scratch(dir)
+    }
+
+    /// A test run's environment (a capture: no saves folder of the player's) with `vars`, and BF_SAVES_DIR at
+    /// `dir` if given.
+    fn env(dir: Option<&Path>, vars: &[(&str, &str)]) -> Env {
+        let mut all = vec![("BF_CAPTURE", "c:/caps")];
+        let text = dir.map(|d| d.to_str().unwrap().to_string());
+        if let Some(text) = &text {
+            all.push(("BF_SAVES_DIR", text.as_str()));
+        }
+        all.extend_from_slice(vars);
+        Env::of(&all, None)
+    }
+
+    /// A small unlocks tree in place of the game's: `unlocked/characters/{mp_tex true, h_048b8580 false,
+    /// mp_mutant false}`.
+    fn tree() -> GameFlags {
+        let record = |name: u32, v: bool| Element { name, attrs: vec![(h("default"), XmlValue::Bool(v)), (h("value"), XmlValue::Bool(v))], ..Default::default() };
+        let folder = |name: u32, children: Vec<Element>| Element { name, children, ..Default::default() };
+        GameFlags::from_root(&folder(h("gameflags-file"), vec![folder(CHARACTERS[0], vec![folder(CHARACTERS[1], vec![
+            record(h("mp_tex"), true), record(CONFED_MARINE, false), record(h("mp_mutant"), false),
+        ])])]))
+    }
+
+    /// The tutorial's canister type as the objecttypes have it (h_f4933c12): database 1, action 2, adds 1,
+    /// its flag the Confed Marine's.
+    fn canister() -> ItemType {
+        ItemType { label: "Alien Technology Acquired!".into(), group: bf_viewer::bf::character::IG_DNA_CANNISTER, gameflag: [CHARACTERS.as_slice(), &[CONFED_MARINE]].concat(),
+                   flag_database: GFLAGDB_GLOBAL, flag_action: SPAWN_ONLY_IF_ZERO, flag_amount: 1.0, ..Default::default() }
+    }
+
+    /// The Confed Marine's value in a run's unlocks.
+    fn confed(unlocks: &Unlocks) -> Option<FlagValue> {
+        unlocks.record.flags.value(&canister().gameflag)
+    }
+
+    /// The names hash to the folders of default-global-gameflags.xml (h_1d604469, h_f2389f68).
+    #[test]
+    fn the_folders() {
+        assert_eq!(CHARACTERS, [0x1D60_4469, 0xF238_9F68]);
+        assert_eq!(path_name(&canister().gameflag), "unlocked/characters/h_048b8580");
+    }
+
+    /// 0x14a2f0's gate for an item with a holder: action 2 goes once its flag isn't 0, action 1 while it is,
+    /// others stay, and none goes without a record.
+    #[test]
+    fn the_held_items_gate() {
+        let (on, off) = (Some(FlagValue::Bool(true)), Some(FlagValue::Bool(false)));
+        assert!(!spawns(SPAWN_ONLY_IF_ZERO, on));
+        assert!(spawns(SPAWN_ONLY_IF_ZERO, off));
+        assert!(spawns(SPAWN_ONLY_IF_NONZERO, on));
+        assert!(!spawns(SPAWN_ONLY_IF_NONZERO, off));
+        assert!(!spawns(SPAWN_ONLY_IF_ZERO, Some(FlagValue::Float(0.5))));
+        assert!(spawns(0, on) && spawns(0, off));
+        assert!(spawns(SPAWN_ONLY_IF_ZERO, None) && spawns(SPAWN_ONLY_IF_NONZERO, None));
+    }
+
+    /// A pickup unlocks in memory at once: a global type with an amount only. The level's canister is only
+    /// logged, unlocked or not (with BF_FLAG_LOG on here, so the log's lines run too).
+    #[test]
+    fn a_pickup_unlocks() {
+        let mut saves = Saves::new(&env(None, &[]));
+        let mut unlocks = Unlocks::new(&mut saves, Ok(tree()), &env(None, &[(LOG_HOOK, "1")]));
+        assert_eq!(confed(&unlocks), Some(FlagValue::Bool(false)));
+        unlocks.placed(&canister(), || "test canister".into());
+        // (a campaign type, or one with no amount, writes nothing here)
+        unlocks.picked(&ItemType { flag_database: 0, ..canister() }, "Tex", 1.0);
+        unlocks.picked(&ItemType { flag_amount: 0.0, ..canister() }, "Tex", 1.0);
+        assert_eq!(confed(&unlocks), Some(FlagValue::Bool(false)));
+        unlocks.picked(&canister(), "Tex", 1.6);
+        assert_eq!(confed(&unlocks), Some(FlagValue::Bool(true)));
+        // (a second is no change: a bool stays true)
+        unlocks.picked(&canister(), "Tex", 2.0);
+        assert_eq!(confed(&unlocks), Some(FlagValue::Bool(true)));
+        unlocks.placed(&canister(), || "test canister".into());
+        // (a path the unlocks haven't: nothing, no panic)
+        unlocks.picked(&ItemType { gameflag: [CHARACTERS.as_slice(), &[0x1234_5678]].concat(), ..canister() }, "Tex", 3.0);
+        assert_eq!(unlocks.record.flags.records(&[]).len(), 3);
+    }
+
+    /// BF_TEST_UNLOCK: by hash, by name, `all`; an unknown one sets nothing.
+    #[test]
+    fn the_test_hook() {
+        let mut saves = Saves::new(&env(None, &[]));
+        let unlocks = Unlocks::new(&mut saves, Ok(tree()), &env(None, &[(TEST_HOOK, "h_048b8580; mp_nobody")]));
+        assert_eq!(confed(&unlocks), Some(FlagValue::Bool(true)));
+        assert_eq!(unlocks.record.flags.value(&[CHARACTERS.as_slice(), &[h("mp_mutant")]].concat()), Some(FlagValue::Bool(false)));
+        let unlocks = Unlocks::new(&mut saves, Ok(tree()), &env(None, &[(TEST_HOOK, "mp_mutant")]));
+        assert_eq!(confed(&unlocks), Some(FlagValue::Bool(false)));
+        assert_eq!(unlocks.record.flags.value(&[CHARACTERS.as_slice(), &[h("mp_mutant")]].concat()), Some(FlagValue::Bool(true)));
+        let unlocks = Unlocks::new(&mut saves, Ok(tree()), &env(None, &[(TEST_HOOK, "ALL")]));
+        assert!(unlocks.record.flags.records(&[]).iter().all(|(_, v, _)| *v == FlagValue::Bool(true)));
+    }
+
+    /// Kept at a save and read back by the next run; nothing kept before one; nothing written without a
+    /// folder (a test run).
+    #[test]
+    fn kept_by_a_save_only() {
+        let dir = scratch("kept");
+        let file = dir.0.join("install.toml");
+        let mut saves = Saves::new(&env(Some(&dir.0), &[]));
+        let mut unlocks = Unlocks::new(&mut saves, Ok(tree()), &env(Some(&dir.0), &[]));
+        unlocks.picked(&canister(), "Tex", 1.6);
+        // (a run stopped here keeps nothing: the pickup wrote no file)
+        assert!(!file.exists());
+        let again = Unlocks::new(&mut Saves::new(&env(Some(&dir.0), &[])), Ok(tree()), &env(Some(&dir.0), &[]));
+        assert_eq!(confed(&again), Some(FlagValue::Bool(false)));
+        assert_eq!(keep(&mut saves, &unlocks, "the zone's end", 3.1), Ok(true));
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(text.contains("[global-gameflags]") && text.contains("unlocked.characters.h_048b8580 = true"), "{text}");
+        // (only what differs from the defaults)
+        assert!(!text.contains("mp_tex") && !text.contains("mp_mutant"), "{text}");
+        let again = Unlocks::new(&mut Saves::new(&env(Some(&dir.0), &[])), Ok(tree()), &env(Some(&dir.0), &[]));
+        assert_eq!(confed(&again), Some(FlagValue::Bool(true)));
+        // (the next save writes it again, unchanged)
+        assert_eq!(keep(&mut saves, &unlocks, "the mission's end", 14.0), Ok(true));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
+        // (no folder: nothing read, nothing written)
+        let mut none = Saves::new(&env(None, &[]));
+        let mut unlocks = Unlocks::new(&mut none, Ok(tree()), &env(None, &[]));
+        unlocks.picked(&canister(), "Tex", 1.6);
+        assert_eq!(keep(&mut none, &unlocks, "the zone's end", 3.1), Ok(false));
+    }
+
+    /// An install file that can't be read (a later build's version) gives the defaults, and the run never
+    /// writes over it, its pickups lost; the other section of the file stays at a save.
+    #[test]
+    fn an_unreadable_file_is_left_alone() {
+        let dir = scratch("unreadable");
+        let file = dir.0.join("install.toml");
+        let later = "version = 2\n\n[global-gameflags]\nunlocked.characters.mp_mutant = true\n";
+        std::fs::write(&file, later).unwrap();
+        let mut saves = Saves::new(&env(Some(&dir.0), &[]));
+        let mut unlocks = Unlocks::new(&mut saves, Ok(tree()), &env(Some(&dir.0), &[]));
+        assert_eq!(unlocks.record.flags.value(&[CHARACTERS.as_slice(), &[h("mp_mutant")]].concat()), Some(FlagValue::Bool(false)));
+        unlocks.picked(&canister(), "Tex", 1.6);
+        assert!(keep(&mut saves, &unlocks, "the zone's end", 3.1).is_err());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), later);
+        // (a file of this build's, with the last campaign in its other section: kept as the unlocks save)
+        std::fs::write(&file, "version = 1\n\n[global-data]\nlast_campaign = \"CAMP001\"\n").unwrap();
+        let mut saves = Saves::new(&env(Some(&dir.0), &[]));
+        let mut unlocks = Unlocks::new(&mut saves, Ok(tree()), &env(Some(&dir.0), &[]));
+        unlocks.picked(&canister(), "Tex", 1.6);
+        assert_eq!(keep(&mut saves, &unlocks, "the zone's end", 3.1), Ok(true));
+        let text = std::fs::read_to_string(&file).unwrap();
+        assert!(text.contains("last_campaign = \"CAMP001\"") && text.contains("unlocked.characters.h_048b8580 = true"), "{text}");
+    }
+
+    /// No defaults (common.tgz unreadable): nothing unlocked, read or saved, and the file left alone.
+    #[test]
+    fn no_defaults() {
+        let dir = scratch("no_defaults");
+        let file = dir.0.join("install.toml");
+        std::fs::write(&file, "version = 1\n\n[global-gameflags]\nunlocked.characters.h_048b8580 = true\n").unwrap();
+        let mut saves = Saves::new(&env(Some(&dir.0), &[]));
+        let mut unlocks = Unlocks::new(&mut saves, Err("no common.tgz".into()), &env(Some(&dir.0), &[]));
+        assert_eq!(confed(&unlocks), None);
+        unlocks.picked(&canister(), "Tex", 1.6);
+        unlocks.placed(&canister(), || "test canister".into());
+        assert_eq!(keep(&mut saves, &unlocks, "the zone's end", 3.1), Ok(false));
+        assert!(std::fs::read_to_string(&file).unwrap().contains("h_048b8580 = true"));
+    }
+
+    /// The game's own defaults, when its data is there (BF_DATA_DIR, else ../Brute Force/data; a folder
+    /// BF_DATA_DIR names must hold them): 26 bools under unlocked/characters, the four of the Brute Force
+    /// squad true, the Confed Marine false.
+    #[test]
+    fn the_game_defaults() {
+        let data = std::env::var_os("BF_DATA_DIR").map_or_else(|| PathBuf::from("../Brute Force/data"), PathBuf::from);
+        let tree = match SaveDefaults::unlocks(&data) {
+            Ok(tree) => tree,
+            Err(e) if std::env::var_os("BF_DATA_DIR").is_some() => panic!("the unlocks' defaults in BF_DATA_DIR: {e}"),
+            Err(_) => return,
+        };
+        let records = tree.records(&[]);
+        assert_eq!(records.len(), 26);
+        assert!(records.iter().all(|(path, v, _)| path[..2] == CHARACTERS && matches!(v, FlagValue::Bool(_))));
+        let on: Vec<u32> = records.iter().filter(|(_, v, _)| v.as_bool()).map(|(path, _, _)| path[2]).collect();
+        assert_eq!(on.len(), 4);
+        for name in ["mp_tex", "mp_flint", "mp_brutus", "mp_hawk"] {
+            assert!(on.contains(&h(name)), "{name}");
+        }
+        assert_eq!(tree.value(&canister().gameflag), Some(FlagValue::Bool(false)));
+    }
+}

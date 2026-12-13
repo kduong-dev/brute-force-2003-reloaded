@@ -52,8 +52,11 @@
 //! h_f4933c12 in the base building) is taken as a squad member comes within the walk-over's reach: its
 //! pickup sound plays, the line shows its display name ("Confed Marine DNA unlocked!", h_1dd3a49d)
 //! and it's gone for good; its PICKUP_OBJECT starts the tutorial's timer467 (4 s) and Bratton's
-//! line. What it unlocks (its gameflag-database 1: the global flags' h_1d604469/characters entry,
-//! a deathmatch character) isn't kept: the demo doesn't load the global flags.
+//! line. What it unlocks (its gameflag-database 1: the install's flag unlocked/characters/<type>,
+//! a deathmatch character) is set at once (FUN_0014a490: play_unlocks.rs `Unlocks::picked`, #739)
+//! and kept by the next zone's or mission's end; a level's canister of an unlocked character is
+//! there all the same, and taken again shows its line again (0x14a2f0's gate is for held items;
+//! take12 of todo/27-saving-progress/; `Unlocks::placed` logs it in `find_pickups`).
 //!
 //! The pickup line (FUN_000ad790, one of the HUD's three): "<n>x <name>" while more than one of
 //! the same have been taken in a row, the name alone for one (the format strings "%dx %s" at
@@ -428,14 +431,16 @@ pub fn plugin(app: &mut App) {
 /// are roots, and on their first frame the GlobalTransform isn't worked out yet), each medkit
 /// group laid out, and the used medkit's model. Not the spawn-triggers' templates (out of the
 /// world, `SpawnTemplate`) nor what's come since the map started (`LatePickup`: the triggers'
-/// copies, #278, are `late_pickups`').
+/// copies, #278, are `late_pickups`'). Each one's first update (0x14a2f0) leaves it whatever its
+/// flag says, a DNA canister of an unlocked character too: the flag gate is for an item with a
+/// holder, and a placed one has none (take12; play_unlocks.rs `Unlocks::placed`, which logs it).
 #[allow(clippy::too_many_arguments)]
 fn find_pickups(mut commands: Commands, mut game: ResMut<GameData>, mut pickups: ResMut<Pickups>, mut player: ResMut<Player>,
                 mut used: ResMut<UsedMedkit>,
                 mut placed: Query<(Entity, &Placed, &mut Transform, Has<DropIn>), (Without<bf_viewer::level_scene::SpawnTemplate>, Without<LatePickup>)>,
                 children: Query<&Children>, parts: Query<(&Transform, Option<&Mesh3d>), Without<Placed>>,
                 mut meshes: ResMut<Assets<Mesh>>, mut materials: ResMut<Assets<StandardMaterial>>, mut images: ResMut<Assets<Image>>,
-                mut bindposes: ResMut<Assets<bevy::render::mesh::skinning::SkinnedMeshInverseBindposes>>) {
+                mut bindposes: ResMut<Assets<bevy::render::mesh::skinning::SkinnedMeshInverseBindposes>>, unlocks: Res<super::unlocks::Unlocks>) {
     // (once the character is in; the map editor's stand-in, in edit mode, has no body to wait
     // for: its map's pickups drop and lie as they will meanwhile, play_editor.rs)
     if pickups.ready || (player.loaded.is_none() && !player.stand_in) {
@@ -454,6 +459,14 @@ fn find_pickups(mut commands: Commands, mut game: ResMut<GameData>, mut pickups:
             && game.0.items.get(&p.kind).is_some_and(|i| i.function == MEDKIT || i.function == FRUIT || i.group == IG_DNA_CANNISTER))
         .map(|(entity, p, t, _)| Pickup { entity, kind: p.kind, name: p.name, at: t.translation, told: false, copy: false })
         .collect();
+    // each one's first update (0x14a2f0): a placed item has no holder, so its flag's gate never
+    // takes it, an unlocked character's canister included (take12; play_unlocks.rs). BF_FLAG_LOG
+    // says each one whose type has a gameflag-action
+    for p in &pickups.list {
+        if let Some(item) = game.0.items.get(&p.kind) {
+            unlocks.placed(item, || format!("{} h_{:08x} (type h_{:08x}) at {:.2}", item.label, p.name, p.kind, p.at));
+        }
+    }
     // the level's medkits, grouped by where they're placed
     let kits: Vec<usize> = (0..pickups.list.len())
         .filter(|&i| game.0.items.get(&pickups.list[i].kind).is_some_and(|t| t.function == MEDKIT))
@@ -586,7 +599,8 @@ fn find_pickups(mut commands: Commands, mut game: ResMut<GameData>, mut pickups:
 #[allow(clippy::too_many_arguments)]
 fn take_pickups(mut commands: Commands, time: Res<Time>, game: Res<GameData>, mut pickups: ResMut<Pickups>, mut player: ResMut<Player>,
                 mut squad: ResMut<Squad>, mut status: ResMut<UsePanel>, mut feed: ResMut<PickupFeed>,
-                mut events: ResMut<super::triggers::TriggerEvents>, mut found: ResMut<DnaFound>, live: Query<(), With<Placed>>) {
+                mut events: ResMut<super::triggers::TriggerEvents>, mut found: ResMut<DnaFound>, live: Query<(), With<Placed>>,
+                (mut unlocks, test): (ResMut<super::unlocks::Unlocks>, Option<Res<super::testmap::TestMap>>)) {
     let dt = frame_dt(&time);
     let mut gone: Vec<Entity> = vec![];
     // (#674) what fell out of the world past the edge of a map that ends at its ground (`physics`): out of it for good
@@ -656,6 +670,15 @@ fn take_pickups(mut commands: Commands, time: Res<Time>, game: Res<GameData>, mu
             // back, and a spawn-trigger's copy, whose trigger's timer makes the next, #278)
             if dna {
                 found.0.push(p.kind);
+            }
+            // its flag (FUN_0014a490): a canister's character unlocked at once, kept by the next zone's
+            // or mission's end (play_unlocks.rs). Not in the map editor's session, which never reaches
+            // either (Reloaded's own rule: the editor's canisters unlock nothing)
+            let by = || unit_name(if who == 0 { &*player } else { &squad.0[who - 1] });
+            if test.is_none() {
+                unlocks.picked(item, &by(), player.sim_time);
+            } else if item.flag_database == super::unlocks::GFLAGDB_GLOBAL && item.flag_amount != 0.0 && std::env::var("BF_FLAG_LOG").is_ok() {
+                println!("t {:.2}: {} took {} in the map editor's session: nothing unlocked", player.sim_time, by(), item.label);
             }
             commands.entity(p.entity).despawn();
             gone.push(p.entity);

@@ -1313,6 +1313,8 @@ fn main() {
     // (the saves folder beside the settings file, #738: a resource for the later save tickets, no system;
     // BF_SAVE_LOG says what the folder holds)
     saves::plugin(&mut app);
+    // (the DNA unlocks, #739: the install file's, read once over common's defaults; no system)
+    unlocks::plugin(&mut app);
     background::plugin(&mut app);
     focus::plugin(&mut app);
     bf_viewer::level_scene::plugin(&mut app);
@@ -1642,6 +1644,8 @@ mod saves;
 /// without them.
 #[path = "play_game_files.rs"]
 mod game_files;
+#[path = "play_unlocks.rs"]
+mod unlocks;
 #[path = "play_focus.rs"]
 mod focus;
 #[path = "play_damage.rs"]

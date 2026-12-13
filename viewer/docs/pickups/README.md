@@ -5,7 +5,7 @@
 **Sections**
 
 * [Health pickups](health-pickups.md)
-* [DNA canisters (#228)](dna-canisters.md)
+* [DNA canisters (#228, #739): the unlock, kept per install](dna-canisters.md)
 * [Weapon pickups (#17)](weapon-pickups.md)
 * [Ammo boxes (#18)](ammo-boxes.md)
 * [Grenade packs, the "Bio Ammo" of 3 (#19)](grenade-packs.md)

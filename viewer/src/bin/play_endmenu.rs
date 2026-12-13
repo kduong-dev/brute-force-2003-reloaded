@@ -44,8 +44,10 @@
 //!
 //! As it opens (0x106ef0): the cutscene bit set; on success the mission's results saved
 //! (FUN_00106d10; the status line's "Saving...", "Saving...", "Saving Campaign...", 1 s each:
-//! take12, nothing saved here); the view cut to the level's end camera, the letterbox in at once
-//! and a 1 s fade from black (FUN_001092e0; take12: 358.42-359.40 s).
+//! take12; of what it saves Reloaded keeps only the DNA unlocks, which its end, the session's
+//! mission end 0x7ec40, writes with FUN_0007ba50: play_unlocks.rs, #739); the view cut to the
+//! level's end camera, the letterbox in at once and a 1 s fade from black (FUN_001092e0; take12:
+//! 358.42-359.40 s).
 //!
 //! Its buttons: A on Continue, Clone Squad (or Replay Mission / Chapter on a failure) goes on
 //! (FUN_00085200, play_mission.rs `go`; Clone Squad hides the menu and fades the view to black for
@@ -572,7 +574,7 @@ fn numbers(campaign: &flags::Campaign, max_score: f32) -> Numbers {
 #[allow(clippy::too_many_arguments)]
 fn build(mut commands: Commands, mode: Res<MissionMode>, mut menu: ResMut<EndMenu>, mut game: ResMut<GameData>, mut images: ResMut<Assets<Image>>,
          campaign: Res<flags::Campaign>, map: Res<MapLevel>, mut cutscenes: ResMut<script::Cutscenes>, mut fade: ResMut<Fade>,
-         mut console: ResMut<Console>, found: Res<super::super::pickups::DnaFound>) {
+         mut console: ResMut<Console>, found: Res<super::super::pickups::DnaFound>, mut unlocks: super::super::unlocks::Keep) {
     if !mode.menu_open || menu.open {
         return;
     }
@@ -716,12 +718,15 @@ fn build(mut commands: Commands, mode: Res<MissionMode>, mut menu: ResMut<EndMen
     out.presses = read_presses();
     *menu = out;
     // 0x106ef0: the cutscene bit; on success the results saved (the status line: take12's three
-    // lines); FUN_001092e0: the end camera, the letterbox in at once, a 1 s fade from black
+    // lines) and, at FUN_00106d10's end, the session's mission end (0x7ec40) keeps the DNA unlocks
+    // (FUN_0007ba50, play_unlocks.rs; the game's after its campaign save, which is #741's);
+    // FUN_001092e0: the end camera, the letterbox in at once, a 1 s fade from black
     script::set_cutscene(true);
     if success {
         for (text, secs) in [(S_SAVING, 1.0), (S_SAVING, 1.0), (S_SAVING_CAMPAIGN, 1.0)] {
             console.say(&s(game, text), secs);
         }
+        unlocks.save("the mission's end (0x7ec40, from FUN_00106d10)", mode.clock);
     }
     cutscenes.end_view(mode.end_camera);
     fade.start(1.0, false);
