@@ -3,8 +3,9 @@
 `src/bin/play_saves.rs`. The files that keep a player's progress from one run to the next: the store,
 where its files are, how they are read and written, and the records the epic's later tickets keep in
 them. **It has no screen.** The DNA unlocks save through it (#739, `src/bin/play_unlocks.rs`:
-[pickups/dna-canisters.md](pickups/dna-canisters.md)); the campaigns are #741's, the profiles #744's
-and their stats #745's. The research is in the git-ignored
+[pickups/dna-canisters.md](pickups/dna-canisters.md)), and the player profiles (#744, "Player profiles"
+below, `play_profiles.rs`); the campaigns are #741's and the profiles' stats #745's. The research is in the
+git-ignored
 `todo/27-saving-progress/leads.md`; the product owner's decisions of 2026-12-13 are in #738: the unlocks
 are per install (1), the controller options move into profiles (2: #744 moves them), the saves are text
 files beside settings.toml that hold only what differs from the defaults and a test run never reads or
@@ -286,14 +287,9 @@ profiles." ...), else Reloaded's reason: a screen shows it as it is.
   for a moment) would mark the install file, so that no save of it would write for the rest of the run:
   neither the `GlobalData` nor #739's unlocks. More of a campaign's own values go in `[campaign]` (its
   `read` and `write`).
-* **#744 (profiles)**: ENTER NAME's DONE: `create(&ProfileSave::new(name), &())` (0x7dbc0; DEFAULT's
-  options); `save` from PROFILE OPTIONS' A and the OPTIONS screen's AIMING row (its Gameplay tab:
-  Reloaded's one AIMING since #760, [settings.md](settings.md)), where the game's 0x7df10 had its two
-  callers, PROFILE OPTIONS' A (FUN_00105110) and its pause menu's AIMING (FUN_000f7960);
-  `list(Kind::Profile)` for SELECT PROFILE (the built-ins are `SaveDefaults::built_ins`, or
-  `ProfileSave::from_record` on the two files: FUN_00101a30 lists them when asked, then the made ones, then
-  "New Profile"), `delete` for its X; the last one in `GlobalData::last_profile`. The move of the five
-  options out of settings.toml is #744's.
+* **#744 (profiles)**: done, "Player profiles" below. It made `GlobalData` a resource (`saves::plugin`
+  loads it once as Reloaded starts, the defaults for none or an error), which #741 and #743 set
+  `last_campaign` in, and added `name_refusal` and `words_id` (below) for the campaign's ENTER NAME too.
 * **#745 (stats)**: a record of its own, `impl Record for ProfileStats { const KIND: Kind = Kind::Profile;
   ... }`, only saved (the profile's file is #744's `create`: a save of a profile never made is refused and
   makes nothing), whose `write` sets its sections with `SaveFile::set_section(name, lines, keep)` (`keep`
@@ -310,12 +306,144 @@ profile-id, h_fc12cf66 the built-in flag, and FUN_001a3030's option attributes; 
 Thumbstick Setup's four words). `SaveDefaults::unlocks(data_dir)` reads `global_gameflags` alone (#739's
 start).
 
+## Player profiles (#744)
+
+`src/bin/play_profiles.rs`, the store's first user: the profiles a player has, the one in force and its
+controller options. Its screens are the campaign path's (SELECT PROFILE, New Profile's ENTER NAME and
+PROFILE OPTIONS, the message box: [mission.md](mission.md) "The campaign path", `play_campaign_menus.rs`)
+and the OPTIONS screen's AIMING and Look Sensitivity rows ([settings.md](settings.md) "The profile's
+options"). It adds no system: the profiles change in the menus' own systems, so the schedules are the ones
+Reloaded had before it.
+
+* **The profiles**: DEFAULT and INVERTED, built in (`ProfileSave::built_ins`: the game's two files' ids and
+  options), and the made ones, read as Reloaded starts (`list(Kind::Profile)`, then each `load`: the game
+  enumerated its saved games once at its start, FUN_0007aa00) and kept in the `Profiles` resource; each
+  change is written through (`create`, `save`, `delete`). SELECT PROFILE lists DEFAULT, INVERTED, the made
+  ones as the store sorts them, and "New Profile" (FUN_00101a30), opening on the profile in force. A run
+  without a folder (any test run without `BF_SAVES_DIR`) makes and deletes its profiles in memory alone.
+* **The profile in force** (`Profiles::current`; its options are `Settings::profile`, which the readers
+  take): the last profile (`GlobalData::last_profile`: a built-in's name in any case, or a made one's), else
+  DEFAULT; a last profile that isn't there any more is said, and DEFAULT is in force. **The last profile is
+  saved whenever the profile in force changes**: a choice on SELECT PROFILE (FUN_000f55b0), a new profile, the
+  OPTIONS screen's swap of DEFAULT and INVERTED, and the deletion of the profile in force, which leaves
+  DEFAULT (`save_last`: the run's `GlobalData` takes it only once the save went, so a failed one is tried
+  again at the next change). That moment is Reloaded's own: the game kept and saved the last profile at JOIN CAMPAIGN's START
+  (FUN_00102210 through 0x7b5f0) and at QUICK CAMPAIGN, so a choice made in the front end and left there
+  was gone at the next start; here it holds, as the OPTIONS screen's AIMING held in settings.toml before.
+* **New Profile** (FUN_00101d30; A on its row, or Y on any row, 0xf66b0): ENTER NAME on "PLAYER" and the
+  first number no made profile has (0x7e310, `PLAYER%03d`, the names compared exactly), DONE lit. DONE
+  (FUN_00101ef0) refuses, in the game's words, an empty name, DEFAULT's or INVERTED's in any case, a name
+  whose file a made profile has, and a 31st profile (`name_refusal`, then `create`'s own checks against the
+  disk), each in the message box with A alone; or makes the profile (its file with DEFAULT's options, 0x7dbc0;
+  "Saving..." for a second), puts it in force and opens PROFILE OPTIONS on it. PROFILE OPTIONS' A saves the
+  five options (0x7df10, "Saving...") and goes on to SELECT CAMPAIGN with it chosen (FUN_000f0780); its B
+  drops the page's changes and brings SELECT PROFILE back on the new profile, which stays made (Reloaded's
+  own: no take shows that B, and the game's menu sequence would go back to ENTER NAME, whose DONE would
+  then refuse the name it has just made). At 30 made profiles New Profile shows "You have already created
+  the maximum number of player profiles." instead.
+* **Delete Profile** (X; FUN_00101e50): only a made profile's (its legend grey on the others, and X does
+  nothing there); the question's A deletes its file and its row (FUN_00101e10), the list back on the profile
+  in force, DEFAULT if it was the one deleted; B keeps it.
+* **The OPTIONS screen's AIMING and Look Sensitivity** change the profile in force under the profile's rule
+  ([settings.md](settings.md) "The profile's options"): a made profile's change saved at once with
+  "Saving..."; on a built-in, AIMING swaps DEFAULT and INVERTED (the last profile saved, silently: the game's
+  pause AIMING said "Updating player profile...", FUN_000f7960) and Look Sensitivity is refused with the error
+  sound (Reloaded's own: a built-in holds the game's options alone).
+* **settings.toml's five lines** (`aim_invert`, `look_sensitivity`, `trigger_setup`, `thumbstick_setup`,
+  `vibration`: keys until #744) are read as Reloaded starts and stay in the file until the profiles have what
+  they said. With no last profile yet, `aim_invert = true` (its last line that reads) gives INVERTED, saved as
+  the last profile, so a player who had inverted aiming keeps it; the other four are said on the console and
+  not kept (DEFAULT and INVERTED can't hold them, and a made profile has its own). The file drops the lines
+  (`settings::drop_moved`) once INVERTED is written, or when nothing needed carrying (no `aim_invert = true`,
+  or a last profile already there). A run that can't write it keeps INVERTED for itself and leaves the lines
+  for a later run (#744's review): an install file that can't be read, a write that fails, or no saves folder
+  in a run that reads the settings file (a `BF_EDITOR_*` hook alone, `BF_SAVES_DIR=none`). A test run reads
+  no settings file unless `BF_SETTINGS` names one.
+* **The name rule** (for a profile and a campaign: #741's ENTER NAME takes it too): `name_refusal(kind,
+  name, taken)` gives the game's words for a name a new save may not have (an empty one, h_06cd8112; a
+  built-in's, h_16613b37; a name whose file one of `taken` has, in any case, h_1d9bd84c; one past the limit,
+  h_f8b6c887 or h_0b883796), or None; `words_id(text)` gives a refusal's string-table id, so a screen shows
+  the run's language (the table's h_16613b37 breaks its line after "reserved", as take04's box shows it),
+  and None for Reloaded's own reasons, which a screen shows as they are.
+
+**Not done here**: the stats panel beside SELECT PROFILE's list (take01 28.5 s) is #745's; a profile list
+before the OPTIONS screen (the game's OPTIONS opened PROFILE OPTIONS from one) isn't there, so a made
+profile's Trigger Setup, Thumbstick Setup and Controller Vibration are set on New Profile's PROFILE OPTIONS
+only; the profile per pad on JOIN is #603 and #607's; the voice mask isn't kept. The list's messages ("Unable
+to load ...", "There are too many Player Profiles ...") are said on the console, not in boxes.
+
+### How #744 was checked
+
+Every run: `BF_MUTE=1 BF_BACKGROUND=1 BF_DATA_DIR=...`, `BF_SAVES_DIR` a scratch folder where saves were
+wanted, bounded by `BF_MENU_FRAMES` (a front-end capture, which takes no `BF_MAP`) or `BF_CAPTURE_FRAMES`.
+
+* **Build and tests**: `cargo build --bins` has no errors or warnings; `cargo test`: 196 library tests (2
+  ignored) and 1420 of bf_play's (1 ignored) pass, with main's #739, #762 and #769 merged in. New: `profiles::tests` (the rows, a new profile's name,
+  the last profile found, the hook over AIMING; from the review, an older file's AIMING dropped only once
+  it is kept: written, refused, no folder, the later line, a last profile there already, a failed save of
+  the last profile not taken), `saves::tests::names_refused`, the settings' moved lines kept until the
+  profiles drop them, PROFILE OPTIONS' five rows, the steps to and from SELECT PROFILE's own screens.
+* **New Profile** (take01; a fresh folder; `BF_MENU_PRESS="a@0.5;a@2.0;a@4.7;y@7.3;a@10.3;a@15.8;b@19.8"
+  BF_MENU_FRAMES=345 BF_PROFILE_LOG=1 BF_SAVE_LOG=1`): Y opens ENTER NAME on PLAYER001, DONE lit; DONE
+  writes `profiles\PLAYER001.toml` (DEFAULT's options as comments) and `install.toml` (`last_profile =
+  "PLAYER001"`) and opens PROFILE OPTIONS with "Saving..." for 16 frames (1 s at 15 a second), its title typing in a letter every
+  two frames, its rows there at once, AIMING STANDARD and "Move Right thumbstick Up to look up.", no number
+  beside the slider; A writes the profile again ("saved") and opens SELECT CAMPAIGN with "Saving..."; B
+  brings SELECT PROFILE back on PLAYER001, Delete Profile lit. Beside take01 at 16.5, 18.6 to 20.5, 23.8 and
+  28.5 s: the same screens, rows and places (the stats panel aside, #745). The game freezes 0.55 s on ENTER
+  NAME after DONE (take01 18.05 to 18.60 s: the console's save), which Reloaded doesn't.
+* **Delete Profile** (take03; a copy of that folder; `"a@0.5;a@2.0;a@4.7;x@7.3;b@9.3;x@11.3;a@13.3;x@15.3"`,
+  270 frames): X opens the box alone over the background, "Attention", the question, Accept and Back,
+  cropped beside take03 at 3.3 s: the same box and words; B: SELECT PROFILE on PLAYER001 again, the title
+  whole and the rows fading in; X, A: the file deleted, `last_profile = "DEFAULT"`, the list without it,
+  DEFAULT selected, Delete Profile grey; X on DEFAULT: nothing, no sound.
+* **The refusals** (take04; the copy again; Y, then BACK and DONE on the keyboard, A; Y, DEFAULT typed key by
+  key, DONE, A; Y, PLAYER001 typed, DONE, A: 585 frames): the three boxes with "Accept" alone, cropped beside
+  take04 at 10, 40 and 75 s: the same words and line breaks ("This name is reserved / for default
+  profiles."); each A brings SELECT PROFILE back on New Profile; the log says each refusal, and the folder
+  is as it was.
+* **The three again after merging main** (#739, #762), each frame against its run before the merge: Delete
+  Profile's and the refusals' the same (0 differ), New Profile's only where the number beside Look
+  Sensitivity's slider was (frames 145 to 227, inside (487, 217) to (505, 239) of the screen), which that
+  first run still drew; the folders hold the same files.
+* **PROFILE OPTIONS' rows** (a fresh folder: New Profile, Trigger Setup and Thumbstick Setup LEFTY and
+  Vibration OFF, A; then New Profile again, AIMING INVERTED, B): PLAYER001's file has the three, PLAYER002's
+  none, the last profile is PLAYER002 and its AIMING STANDARD in force; the descriptions follow the values
+  ("Controller vibration off.", "Move Right thumbstick Up to look down.").
+* **The limit and the scroll** (30 hand-made profiles, the last P010): SELECT PROFILE opens on P010 with
+  P005 to P010 shown; Y shows "You have already created the maximum number of player profiles.", A brings
+  the list back on New Profile, scrolled to P025 to New Profile.
+* **In play** (`BF_MAP=e34 BF_SCRIPT=off BF_PAUSE_LOG=1 BF_TEST_PAUSE="look:100@1.5"`): with `last_profile =
+  "INVERTED"` the push gives `pitch 0.400, AIMING INVERTED`, with no folder `pitch -0.400, AIMING STANDARD`.
+  The settings screen from the pause menu (`esc@3;row:settings@3.5;a@4;tab_prev@5;right@6;...`): on
+  PLAYER001, AIMING INVERTED is saved into its file with "Saving..." on the status line, and the look after
+  the close is inverted; on DEFAULT, INVERTED comes in force and is saved as the last profile, no
+  "Saving...", and a step of Look Sensitivity after it is refused with the error sound (e47668bc).
+* **An older settings file** (`BF_SETTINGS` a scratch file with `aim_invert = true`, `look_sensitivity`,
+  `trigger_setup` and `vibration` lines; e34, 45 frames, `BF_TEST_PAUSE=look:100@1.5`), three runs after the
+  review: with an empty saves folder, each of the four said as moved, the three not kept said by the
+  profiles, INVERTED in force and written as the last profile, then the file written without the four (t
+  0.00); with a folder named `install.toml` in the saves folder (the review's case: the store refuses the
+  save), and with `BF_SAVES_DIR=none`, INVERTED in force for the run and said as not kept, and the file still
+  holding the four lines. The look was inverted in all three (`pitch 0.400`).
+* **Main's frames and schedules** (no saves folder): the #226 recipe (470 frames) and #507's three (90, 215
+  and 195 frames, [menu.md](menu.md)) on this build and main's (`bf_play_19c1ae6.exe`, and after the merge
+  `bf_play_681dae0.exe`): `capture_diff.py frames` 0 differ in each. The settings log has no lines for the
+  five moved keys; the #226 log's `end screen voices (Menu)` line's time is the app's own clock, which counts
+  the boot (so are the slider recipe's sound classes' times, 0.13 s later all through against 681dae0's). `BF_SCHEDULE_DUMP=1` of both
+  (`BF_MAP=sdm_e34`, 5 frames), grouped by schedule: the same 745 lines.
+* **Not checked**: a player's run (no test marker) on the real folder; a mouse click on the boxes'
+  legends (the boxes take the pad's and the keys' A and B; a click on a SELECT PROFILE row selects it as
+  before).
+
 ## Test hooks
 
 | Hook | Does |
 |---|---|
 | `BF_SAVES_DIR=<folder>` | the saves folder, in any run (a test run too); `none`: no folder in any run. Empty is unset |
 | `BF_SAVE_LOG=1` | prints the folder (or why there is none), then each read, write, list, create, refusal and delete as it happens; and as Reloaded starts, the built-in profiles and every save the folder holds read over the game's defaults (`Saves::survey`). The survey changes nothing: it writes nothing, and leaves a stale temporary file in the folder for the next read outside it, which removes it |
+| `BF_PROFILE_LOG=1` | #744: the profiles found as Reloaded starts, the one in force and why (`profiles: 1 made: ["PLAYER001"]; in force: "PLAYER001" (id h_fa2befe5): DEFAULT's options (the last profile, "PLAYER001")`), then each choice, new profile (`made`), save (`saved ...: trigger_setup = "lefty"`), refusal (`"DEFAULT" isn't made: This name is reserved for default profiles.`), delete and swap (`AIMING INVERTED: INVERTED in force for DEFAULT`) |
+| `BF_AIM_INVERT=<0/1>` | #744: AIMING over the profile in force for the run (`true`/`false` too), held through the run's choices of a profile until a profile screen changes AIMING, never saved (the `aim_invert` setting's hook from #506 to #744) |
 
 ```
 saves: the saves folder is ...\t738dev/saves (the folder BF_SAVES_DIR names)

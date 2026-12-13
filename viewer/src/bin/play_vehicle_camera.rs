@@ -680,7 +680,7 @@ pub(super) fn place_view(mut ctl: ResMut<VehicleControl>, time: Res<Time>, playe
         let captured = windows.single().is_ok_and(|w| w.cursor_options.grab_mode != CursorGrabMode::None);
         let (stick, mouse) = pad.look(now, &keys, &buttons, &motion, captured, &pads);
         let moved = stick != Vec2::ZERO || mouse != Vec2::ZERO;
-        c.look = swung(c.look, base, stick, mouse, dt, settings.mouse_turn(), pause_menu::AimInvert(settings.aim_invert).sign());
+        c.look = swung(c.look, base, stick, mouse, dt, settings.mouse_turn(), pause_menu::AimInvert(settings.profile.aim_invert).sign());
         c.still = if moved || menu.up() { 0.0 } else { c.still + dt };
         c.look = spring_back(c.look, c.still, dt);
     }

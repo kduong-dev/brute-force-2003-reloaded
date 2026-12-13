@@ -1313,6 +1313,9 @@ fn main() {
     // (the saves folder beside the settings file, #738: a resource for the later save tickets, no system;
     // BF_SAVE_LOG says what the folder holds)
     saves::plugin(&mut app);
+    // (the player profiles, #744: the made ones from the saves folder, the last one in force with its options in
+    // the settings; no system)
+    profiles::plugin(&mut app);
     // (the DNA unlocks, #739: the install file's, read once over common's defaults; no system)
     unlocks::plugin(&mut app);
     background::plugin(&mut app);
@@ -1640,6 +1643,8 @@ mod brightness;
 mod settings;
 #[path = "play_saves.rs"]
 mod saves;
+#[path = "play_profiles.rs"]
+mod profiles;
 /// The game's files at the start (#762): the check `main` makes, and the screen a player gets
 /// without them.
 #[path = "play_game_files.rs"]
@@ -6219,11 +6224,12 @@ fn read_input(
     // the mouse turns the aim, which the follow camera's view is (the game's right stick; no
     // zoom wheel: the boom is each character's own, play_camera.rs), the pitch held to +-60 degrees
     // (FUN_0011e7c0; further down in the first-person body view, `camera::pitch_limits`, #465)
-    // (AIMING: INVERTED turns the vertical look the other way, the settings screen's GAMEPLAY choice,
-    // #510, kept in the settings, #506; the pause menu's own AIMING row, #40, went with #760)
+    // (AIMING: INVERTED turns the vertical look the other way, the profile's option in force, #744: the
+    // settings screen's GAMEPLAY choice, #510, PROFILE OPTIONS and the profile chosen; the pause menu's own
+    // AIMING row, #40, went with #760)
     player.cam_yaw -= look.x;
     let (down, up) = camera::pitch_limits(&player);
-    let aim = pause_menu::AimInvert(settings.aim_invert);
+    let aim = pause_menu::AimInvert(settings.profile.aim_invert);
     player.cam_pitch = pause_menu::pitched(player.cam_pitch, look.y, aim).clamp(down, up);
     // (BF_PAUSE_LOG's look line: the pitch, AIMING and the factors, the mouse's as the view just
     // turned by it and the pad's look factor the Look Sensitivity slider gives, which nothing turns

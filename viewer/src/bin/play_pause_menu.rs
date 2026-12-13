@@ -58,8 +58,8 @@
 //!  * **not AIMING** (#760): the game's row (`ingame-aiming` h_0e610311, its spinner h_1463ddf4 of
 //!    STANDARD and INVERTED, which FUN_000f7960 wrote into the player's profile as the menu closed
 //!    by anything but B) isn't drawn, and the rows after it take its place (`places`). Aiming is the
-//!    settings screen's GAMEPLAY row (play_settings_menu.rs `AIMING`), `Settings::aim_invert`, which
-//!    the look reads every frame (`AimInvert`, `pitched`: play.rs `read_input`), so a change made
+//!    settings screen's GAMEPLAY row (play_settings_menu.rs `AIMING`), the profile in force's
+//!    `Settings::profile.aim_invert` (#744, play_profiles.rs), which the look reads every frame (`AimInvert`, `pitched`: play.rs `read_input`), so a change made
 //!    there from this menu's SETTINGS acts at the first look after the close;
 //!  * SETTINGS (Reloaded's own, #514: the game has none) is a button in QUIT's style before QUIT, at
 //!    the k-th row's place as every row is (`places`): with RESTART CHAPTER hidden at 85 and QUIT at
@@ -740,10 +740,10 @@ fn notches(scroll: &AccumulatedMouseScroll, part: &mut f32) -> i32 {
 // ---------------------------------------------------------------------------------------------
 
 /// The AIMING choice (the player's profile's `aim-invert-enabled`, FUN_000f7960, applied to the
-/// control set by FUN_001e7a40) as the look reads it. Reloaded has no profiles (#27): the choice is
-/// `Settings::aim_invert`, kept in the settings file (#506) and set on the settings screen's GAMEPLAY
-/// tab (play_settings_menu.rs `AIMING`; this menu's own row went with #760); the readers make this
-/// from it.
+/// control set by FUN_001e7a40) as the look reads it: the profile in force's `Settings::profile.aim_invert`
+/// (#744, play_profiles.rs; a settings key from #506 to #744), set on the settings screen's GAMEPLAY tab
+/// (play_settings_menu.rs `AIMING`; this menu's own row went with #760) and on PROFILE OPTIONS; the readers
+/// make this from it.
 #[derive(Default, Clone, Copy, PartialEq, Debug)]
 pub struct AimInvert(pub bool);
 

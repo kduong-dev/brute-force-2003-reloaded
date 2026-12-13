@@ -206,13 +206,14 @@ centre, FUN_000f7420 and 0x1012e0), 25 units apart:
   drew and applied it so, with its value's text, its arrows and that rule (`apply_aim`,
   `Menu::aim_to_apply`), and all of it went with the row. **Aiming is the settings screen's**: SETTINGS,
   then the GAMEPLAY tab's AIMING row (#510, [../menu.md](../menu.md) "OPTIONS"), the same value in the
-  front end's OPTIONS. It is `Settings::aim_invert`, kept in the settings file (#506,
-  `%APPDATA%\BruteForceReloaded\settings.toml`, [settings.md](../settings.md)), which the mouse look and
+  front end's OPTIONS. It is the player profile in force's `Settings::profile.aim_invert` (#744: a made
+  profile's file keeps it, DEFAULT and INVERTED are the game's, and the row on a built-in swaps the two;
+  [saves.md](../saves.md) "Player profiles"; the settings file kept it from #506 to #744), which the mouse look and
   the turret gun read every frame (`AimInvert`, `pitched`: INVERTED turns the vertical look the other
   way, the same mouse push pitching the view up, take01 44.0 and 55.5 s; the turn isn't touched), so a
   change made there from this menu acts at the first look after the close. The `BF_AIM_INVERT=<0/1>` hook
-  starts it as that says over the file, and a hook's value isn't saved; a test run (a capture,
-  `BF_BACKGROUND`, any `BF_TEST_*` hook) has no file unless `BF_SETTINGS=<file>` names one.
+  puts AIMING over the profile in force for the run, and a hook's value isn't saved; a test run (a capture,
+  `BF_BACKGROUND`, any `BF_TEST_*` hook) has no saves folder unless `BF_SAVES_DIR=<folder>` names one.
 * **The mouse** (#760, Reloaded's own: the game's menu has none; the settings screen's is its model,
   play_settings_menu.rs `mouse`, and the product owner's request of 2026-12-13): the menu releases the
   cursor as it opens (it always did) and now reads it, where its root lays the 640 x 480 screen out over
