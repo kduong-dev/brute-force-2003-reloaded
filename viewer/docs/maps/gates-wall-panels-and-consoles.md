@@ -43,7 +43,14 @@
     from any side (its model has neither hardpoint), measured to its node, against the usables by
     the same dot.
     The use point is 1.03 m in front of e34's console h_09da26aa's origin, so the prompt shows from
-    about 3 m off, as take01 has it (3.2 m from the origin at 1.70 s, none at 3.9 m). The consoles
+    about 3 m off, as take01 has it (3.2 m from the origin at 1.70 s, none at 3.9 m). A wall panel
+    whose use point is within `PANEL_LINE_CLEARANCE` (0.25 m) of a blocker starts its sight line
+    that far in front when that first step is blocked: e01's first gate panel h_066a5235 has its use
+    point 0.16 m from the blocker of its recess, so Reloaded's own clearance starts the line past it;
+    from the west the prompt shows and the hold opens h_fdd04c6b (clip h_19dbcaa7, 4.96 s; the three
+    leaves slid 2.74 m; checked in the viewer with `BF_DOOR_LOG=1`,
+    `BF_TEST_GOTO=-56.3,67.5,-55.4,67.5,35.4 BF_TEST_USE=2.5`; the game's handling of the recess is
+    not captured). The consoles
     take X held 0.3 s (the player controller's hold, which every target in the code has: a 0.2 s
     tap does nothing, take03), once a press: the use fires at the hold's end with no animation
     (0x1581f0), and the prompt goes with it (take04: 0.43 s after the press), the chirps starting
