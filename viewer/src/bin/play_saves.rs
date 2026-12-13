@@ -1096,9 +1096,7 @@ pub struct CampaignSave {
 
 impl CampaignSave {
     /// A new campaign of this name: its tree a copy of the defaults, as 0x7e570 copies the default flags file
-    /// to a new campaign's `campaign`. (Nothing makes one yet but the tests: a new campaign's create is
-    /// #741's.)
-    #[allow(dead_code)]
+    /// to a new campaign's `campaign` (ENTER NAME's DONE makes one, #741: play_campaign_menus.rs).
     pub fn new(name: &str, defaults: &GameFlags) -> CampaignSave {
         CampaignSave { name: name.to_string(), flags: defaults.clone() }
     }
@@ -1532,9 +1530,9 @@ impl Saves {
     /// whatever it holds, a file this run couldn't read too ("A saved game by that name already exists.",
     /// h_1d9bd84c: `NAME_TAKEN`), and for one more than the game's limit (h_f8b6c887, h_0b883796: `count`);
     /// and as `save` is for a record that may not be saved, a built-in's name and an empty name (its notes).
-    /// The file holds only the record's sections. The install file isn't created: `save` makes it. (Nothing
-    /// creates yet but the tests: a new campaign is #741's, a new profile #744's.)
-    #[allow(dead_code)]
+    /// The file holds only the record's sections. The install file isn't created: `save` makes it. (ENTER
+    /// NAME's DONE creates a new campaign, #741's play_campaign_menus.rs `create_named`; a new profile is
+    /// #744's.)
     pub fn create<R: Record>(&mut self, record: &R, defaults: &R::Defaults) -> Result<(), String> {
         let result = self.write(record, defaults, true);
         if let Err(why) = &result {
@@ -1640,9 +1638,8 @@ impl Saves {
     /// Deletes a save (the game's S.vt+0x198, FUN_0007e0a0, and S.vt+0x1c8, 0x7e190: XDeleteSaveGame): its
     /// file, and the stale temporary files beside it. A file this run couldn't read may be deleted (the game's
     /// A to its message: FUN_0007bd70 deletes the file and starts from the defaults), and a new one made after
-    /// (`create`; the install file's `save`). Nothing there, or no folder, is no error. (Nothing deletes yet but the tests: SELECT
-    /// PROFILE's X and the campaigns' delete are #744's and #741's.)
-    #[allow(dead_code)]
+    /// (`create`; the install file's `save`). Nothing there, or no folder, is no error. (SELECT CAMPAIGN's X
+    /// deletes a campaign, #741's play_campaign_menus.rs; SELECT PROFILE's X is #744's.)
     pub fn delete(&mut self, kind: Kind, name: &str) -> Result<(), String> {
         let path = match self.path(kind, name) {
             Ok(path) => path,

@@ -289,9 +289,14 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     test map never reads but a multiplayer level imported would have played by.
 * **The campaign path** (#226, `play_campaign_menus.rs`): CAMPAIGN TYPE, SELECT PROFILE, SELECT
   CAMPAIGN, ENTER NAME, SELECT DIFFICULTY and JOIN CAMPAIGN, drawn from their game-options menus
-  in the game's font records with their own animations; START on JOIN CAMPAIGN starts a new
-  campaign on the tutorial at the difficulty chosen (its movies, LOADING, the zone). Each screen,
-  what it draws and what's stubbed (profiles and saves are #27): [mission.md](mission.md).
+  in the game's font records with their own animations; START on JOIN CAMPAIGN starts the campaign
+  taken at the difficulty chosen (its zone's movies, LOADING, the zone): a new one on the tutorial, a
+  saved one at the zone it resumes at. Since #741 SELECT CAMPAIGN lists the saved campaigns, opens on
+  the last one played and deletes with X (its question in the message box `h_0ec41ef2`), and ENTER
+  NAME's DONE makes the campaign's file (a refusal in the same box): [campaign.md](campaign.md)
+  "Saved campaigns", [saves.md](saves.md). Each screen, what it draws and what's stubbed (profiles
+  #744, SELECT MISSION #742, QUICK CAMPAIGN and RESUME LAST #743): [mission.md](mission.md). X reaches
+  the path on SELECT CAMPAIGN only (play_menu.rs `input`; `BF_MENU_PRESS`'s `x`).
 * **OPTIONS** (#507, Settings 2 of the settings epic #8: `play_settings_menu.rs`). The main
   menu's OPTIONS (the game's word, `h_1eb07ca1`) opens the demo's settings screen, with the select
   sound alone. Its rows read and write `Settings` ([settings.md](settings.md)): a change applies

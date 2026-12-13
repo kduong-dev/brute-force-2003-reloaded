@@ -235,7 +235,8 @@ impl Unlocks {
 }
 
 /// What a zone's or a mission's end takes to keep the unlocks (`save`): the store and the unlocks, as one
-/// system parameter.
+/// system parameter. The campaign's save, which comes first (#741, play_campaign_saves.rs), writes through
+/// its store (`saves`): a system holds one `ResMut<Saves>`.
 #[derive(SystemParam)]
 pub struct Keep<'w> {
     saves: ResMut<'w, Saves>,
@@ -244,9 +245,16 @@ pub struct Keep<'w> {
 
 impl Keep<'_> {
     /// FUN_0007ba50, at `why`'s moment (a zone's end, 0x7ed30; a mission's, 0x7ec40), `t` s into the level for
-    /// the log: the unlocks written into the install file (`keep`).
-    pub fn save(&mut self, why: &str, t: f32) {
-        let _ = keep(&mut self.saves, &self.unlocks, why, t);
+    /// the log: the unlocks written into the install file (`keep`). The game calls it only when the campaign's
+    /// save wrote (0x7ed90, 0x7ece3: the caller's test). Whether it wrote (its "Saving..." for 0.5 s comes
+    /// then, at 0x7bb17).
+    pub fn save(&mut self, why: &str, t: f32) -> bool {
+        keep(&mut self.saves, &self.unlocks, why, t).unwrap_or(false)
+    }
+
+    /// The store, for the campaign's save before the unlocks' (#741).
+    pub fn saves(&mut self) -> &mut Saves {
+        &mut self.saves
     }
 }
 

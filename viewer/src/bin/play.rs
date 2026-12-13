@@ -1324,6 +1324,8 @@ fn main() {
     saves::plugin(&mut app);
     // (the DNA unlocks, #739: the install file's, read once over common's defaults; no system)
     unlocks::plugin(&mut app);
+    // (the campaigns' saves, #741: the install file's last campaign read once, after the store; no system)
+    campaign_saves::plugin(&mut app);
     background::plugin(&mut app);
     focus::plugin(&mut app);
     bf_viewer::level_scene::plugin(&mut app);
@@ -1651,6 +1653,8 @@ mod settings;
 mod saves;
 #[path = "play_unlocks.rs"]
 mod unlocks;
+#[path = "play_campaign_saves.rs"]
+mod campaign_saves;
 #[path = "play_focus.rs"]
 mod focus;
 #[path = "play_damage.rs"]

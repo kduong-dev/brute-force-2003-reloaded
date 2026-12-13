@@ -1026,8 +1026,10 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
     }
     opts.skip_wheel();
     if page.is_none() {
-        // (the OPTIONS screen's and the editor's menu's own buttons do nothing elsewhere)
-        (asked.x, asked.tab_prev, asked.tab_next) = (false, false, false);
+        // (the OPTIONS screen's and the editor's menu's own buttons do nothing elsewhere; X is SELECT
+        // CAMPAIGN's Delete Campaign too, #741)
+        let x = asked.x && menu.screen == Screen::Campaign(campaign::Step::Slot);
+        (asked.x, asked.tab_prev, asked.tab_next) = (x, false, false);
         (asked.y, asked.n, asked.delete, asked.erase, asked.done) = (false, false, false, false, false);
         asked.typed.clear();
     }

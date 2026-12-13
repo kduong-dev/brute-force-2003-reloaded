@@ -19,7 +19,8 @@
   character's `gameflag-path` (h_f5a42d61's entries, FUN_00198b60), that entry's name (h_07f2f670:
   h_0ce3dafe "Confed Marine") then " DNA"; "No DNA Found" without one. Reloaded keeps the DNA
   canisters taken on the level and matches them the same way (`Game::option_characters`); the
-  save's dna-archetype isn't kept (#741).
+  save's dna-archetype isn't kept (FUN_00083a50 writes it at a zone's end: not done, #741's notes,
+  [../campaign.md](../campaign.md) "Not done").
 
 ### The unlock, kept per install (#739)
 
@@ -62,8 +63,9 @@ counts, the deathmatch character pages and SELECT SQUAD's padlocks, is #740).
   play_endmenu.rs `build`). It writes the whole tree each time, changed or not. Not at the pickup, not
   at a restart (0x7ede0 doesn't call it), not at a quit or a failed mission: **a run stopped before
   either keeps nothing of its pickups**. In the game both calls follow the campaign save (S.vt+0x1f0,
-  0x7ee90) and are made only when that wrote; Reloaded has no campaign save yet (#741), so it keeps the
-  unlocks at each of the two moments, and #741 puts its save first.
+  0x7ee90) and are made only when that wrote, and since #741 so are Reloaded's (`campaign_saves::zone_end`
+  and `mission_end` first, [../campaign.md](../campaign.md) "Saved campaigns"): **a run started at a map
+  (`BF_MAP`), which has no campaign of its own, keeps no unlocks**; a campaign from the front end does.
 * **The map editor's test sessions** never reach either moment (play_mission.rs `editor_flow`), and
   a canister taken there unlocks nothing (Reloaded's own rule: a canister placed in the editor would
   otherwise unlock its character).
@@ -177,6 +179,11 @@ t 14.07: unlocks saved at the mission's end (0x7ec40, from FUN_00106d10) (FUN_00
     frames the same as the run without the file (0 differ), the file not written;
   * every run above was made again on the last build (after todo/27-saving-progress's take12 settled
     the spawn rule): the same lines, times and files, and the same 0 differing frames;
+  * since #741 the two map runs above that wrote `install.toml` (the tutorial's ending, m01_a's zone's
+    end) write nothing: the campaign's save before the unlocks has nothing to write in a map's run.
+    The same moments in a campaign started from the front end write it: the tutorial's success at
+    14.07 s (`unlocked.characters.h_048b8580 = true`), then m01_a's zone's end at 3.13 s (with
+    `h_086bd9cc`) in the next run ([../campaign.md](../campaign.md) "Verified");
   * `cargo build --bins` with no warning; `cargo test`: 189 library tests and 1407 of bf_play passed,
     play_unlocks.rs's 8 among them (the held items' gate's two actions, the pickup's add, the hook, the
     save and its read back, a file that can't be read left alone, no defaults, the game's 26 defaults).

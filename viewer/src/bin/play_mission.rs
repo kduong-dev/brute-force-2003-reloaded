@@ -22,10 +22,12 @@
 //! code). The end screen is play_endmenu.rs.
 //!
 //! A level-over without h_18f66101 ends the zone instead (0x207fe0): a 0.5 s fade and the
-//! session's +0x1f4 (0x7ed30: the squad and the campaign saved, then the DNA unlocks,
-//! FUN_0007ba50, "Saving Campaign..." on the status line for 1 s; Reloaded keeps the unlocks
-//! there, play_unlocks.rs); once the fade is done its update (0x207f70) has the session play the zone's
-//! post-movies and go to the zone the last zone-trigger named (its pre-movies, LOADING, the zone).
+//! session's +0x1f4 (0x7ed30: the squad and the campaign saved, its "Saving..." for 1 s with a
+//! campaign of the run's own, then, if that wrote, the DNA unlocks, FUN_0007ba50, "Saving..." for
+//! 0.5 s, then "Saving Campaign..." for 1 s; Reloaded saves the campaign there,
+//! play_campaign_saves.rs `zone_end` (#741), and the unlocks after it, play_unlocks.rs); once the
+//! fade is done its update (0x207f70) has the session play the zone's post-movies and go to the zone
+//! the last zone-trigger named (its pre-movies, LOADING, the zone).
 //!
 //! A level's start (FUN_0007f960, the session's level start, which runs for every level load): once
 //! the level is loaded and the LOADING screen's callback taken down, it starts a 1.0 s fade from
@@ -78,9 +80,9 @@
 //! (21.00-21.98 s), after JOIN CAMPAIGN's START (35.85-36.82 "Saving...", 36.85-37.83 "Saving
 //! Campaign...", 37.87-38.38 "Saving..."), take12 as MISSION SUCCESSFUL opens (358.37-359.40,
 //! 359.43-360.45 "Saving...", 360.48-361.48 "Saving Campaign..."). Of what those saves keep,
-//! Reloaded keeps the DNA unlocks (#739, play_unlocks.rs: at the zone's end here and the
-//! mission's in play_endmenu.rs, FUN_0007ba50's two moments); the campaign itself is #741's, so
-//! otherwise the line only shows.
+//! Reloaded keeps the campaign (#741, play_campaign_saves.rs: at START, at the zone's end here and
+//! the mission's in play_endmenu.rs) and after it the DNA unlocks (#739, play_unlocks.rs,
+//! FUN_0007ba50); the profile's stats are #745's.
 //!
 //! Test hooks: BF_MISSION_LOG=1 (the mode's flags, the countdown, the fades, the end screen, what
 //! follows it); the end screen's BF_END_PRESS (play_endmenu.rs); BF_NO_FADE=1 (#266: no fade from
@@ -537,7 +539,7 @@ fn begin(mut mode: ResMut<MissionMode>, mut fade: ResMut<Fade>, mut commands: Co
 #[allow(clippy::too_many_arguments)]
 fn frame(mut commands: Commands, time: Res<Time>, mut mode: ResMut<MissionMode>, mut tr: ResMut<triggers::Triggers>, mut player: ResMut<Player>,
          mut squad: ResMut<Squad>, mut fade: ResMut<Fade>, mut console: ResMut<Console>, mut objectives: ResMut<objectives::ObjectivesMenu>,
-         game: Res<GameData>, mut next: ResMut<NextState<AppState>>, campaign: Res<flags::Campaign>, current: Res<CurrentMap>,
+         game: Res<GameData>, mut next: ResMut<NextState<AppState>>, mut campaign: ResMut<flags::Campaign>, current: Res<CurrentMap>,
          test: Option<Res<super::testmap::TestMap>>, editing: Option<Res<State<super::editor::EditorMode>>>,
          (mut cutscenes, mut unlocks): (ResMut<script::Cutscenes>, super::unlocks::Keep)) {
     if !mode.active {
@@ -578,15 +580,29 @@ fn frame(mut commands: Commands, time: Res<Time>, mut mode: ResMut<MissionMode>,
         }
     }
     if flow.zone_end && mode.zone_end.is_none() {
-        // 0x207fe0's false path: the fade, then the session's +0x1f4 (the checkpoint's save and
-        // "Saving Campaign..." for 1 s, 0x7ed30), which keeps the DNA unlocks (FUN_0007ba50,
-        // play_unlocks.rs; the game's after its campaign save, which is #741's)
+        // 0x207fe0's false path: the fade, then the session's +0x1f4 (0x7ed30): the campaign saved
+        // for the zone asked for (play_campaign_saves.rs `zone_end`, #741: with a campaign of the
+        // run's own, 0x7ee90's "Saving..." for 1 s), then, only when it wrote (0x7ed90), the DNA
+        // unlocks (FUN_0007ba50, play_unlocks.rs: "Saving..." for 0.5 s when they're written), then
+        // "Saving Campaign..." for 1 s. No take films a zone's end: the lines are the code's
         fade.start(ZONE_FADE, true);
+        let (entry, wrote) = super::campaign_saves::zone_end(&mut campaign, &game.0.missions, &game.0.default_flags, unlocks.saves(), &current.0,
+                                                             flow.next_zone.as_deref());
+        if entry {
+            console.say(&string(&game.0, S_SAVING), 1.0);
+        }
+        if wrote && unlocks.save("the zone's end (0x7ed30)", t) {
+            console.say(&string(&game.0, S_SAVING), 0.5);
+        }
         console.say(&string(&game.0, S_SAVING_CAMPAIGN), 1.0);
-        unlocks.save("the zone's end (0x7ed30)", t);
         mode.zone_end = Some(flow.next_zone.clone().unwrap_or_default());
         if log {
-            println!("t {t:.2}: mission flow: the zone's end: a {ZONE_FADE} s fade, \"Saving Campaign...\", then {}",
+            let lines = match (entry, wrote) {
+                (false, _) => "",
+                (true, false) => "\"Saving...\", ",
+                (true, true) => "\"Saving...\", the unlocks' \"Saving...\" if written, ",
+            };
+            println!("t {t:.2}: mission flow: the zone's end: a {ZONE_FADE} s fade, {lines}\"Saving Campaign...\", then {}",
                      flow.next_zone.as_deref().unwrap_or("no zone (none named)"));
         }
     }

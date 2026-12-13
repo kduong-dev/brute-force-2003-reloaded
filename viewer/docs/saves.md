@@ -3,8 +3,9 @@
 `src/bin/play_saves.rs`. The files that keep a player's progress from one run to the next: the store,
 where its files are, how they are read and written, and the records the epic's later tickets keep in
 them. **It has no screen.** The DNA unlocks save through it (#739, `src/bin/play_unlocks.rs`:
-[pickups/dna-canisters.md](pickups/dna-canisters.md)); the campaigns are #741's, the profiles #744's
-and their stats #745's. The research is in the git-ignored
+[pickups/dna-canisters.md](pickups/dna-canisters.md)), and so do the campaigns (#741,
+`src/bin/play_campaign_saves.rs` and the front end's `play_campaign_menus.rs`: [campaign.md](campaign.md)
+"Saved campaigns"); the profiles are #744's and their stats #745's. The research is in the git-ignored
 `todo/27-saving-progress/leads.md`; the product owner's decisions of 2026-12-13 are in #738: the unlocks
 are per install (1), the controller options move into profiles (2: #744 moves them), the saves are text
 files beside settings.toml that hold only what differs from the defaults and a test run never reads or
@@ -14,11 +15,11 @@ writes them (3).
 
 | The game kept | Where | Reloaded's file | Record | Its defaults | Who writes it |
 |---|---|---|---|---|---|
-| the last campaign and profile (`last-campaign` h_0e0c0922, `last-profile` h_f4ba9112) | `t:\global-data`, the console's own disk (FUN_0007b8f0 reads it; 0x7b5f0 writes it, at START on a join page, FUN_00102210, and at AUDIO PREFERENCES' A, FUN_00105170) | `saves\install.toml`, `[global-data]` | `GlobalData` | none: written when set | #741 and #743 (the last campaign), #744 (the last profile) |
+| the last campaign and profile (`last-campaign` h_0e0c0922, `last-profile` h_f4ba9112) | `t:\global-data`, the console's own disk (FUN_0007b8f0 reads it; 0x7b5f0 writes it, at START on a join page, FUN_00102210, and at AUDIO PREFERENCES' A, FUN_00105170) | `saves\install.toml`, `[global-data]` | `GlobalData` | none: written when set | #741 (done: START saves the last campaign, and the built-in profile taken as the last profile), #743 (RESUME LAST reads it), #744 (a made profile) |
 | the characters unlocked for deathmatch, `unlocked/characters/<type>` (26 bools) | `t:\global-gameflags` (FUN_0007bef0 reads it; FUN_0007ba50 writes it, at a zone's end, 0x7ed30, and a mission's, 0x7ec40) | `saves\install.toml`, `[global-gameflags]` | `GlobalFlags` | common/default-global-gameflags.xmb | #739 (done: play_unlocks.rs reads it once as Reloaded starts and saves it at a zone's and a mission's end) |
 | a profile: its name, profile-id, built-in flag and options | a saved game on U:, its `profile` file (0x7dbc0 makes it, FUN_0007a7c0 reads it, 0x7df10 writes it) | `saves\profiles\<name>.toml`, `[player-profile]` | `ProfileSave` | DEFAULT's (common/profiles/profile-default.xmb) | #744 |
 | a profile's campaign and deathmatch stats | the same saved game's `coop-playerstats` and `dm-playerstats` | the same file, sections of #745's (`[coop-playerstats]`, `[dm-playerstats]` proposed) | #745's | common/default-playerstats.xmb | #745 |
-| a campaign: its whole flag tree (progress, the zone to resume at, the squad's slots, the cash, each mission's best and objectives) | a saved game on U:, its `campaign` file (0x7e570 makes it, copying the default flags there; 0x7f2c0 writes it; FUN_0007ab60 and 0x80790 read it); beside it `campaign_type.dat` (which campaign's data it plays), `package_name.dat` (a downloaded one's) and `saveimage.xbx` (the dashboard's icon) | `saves\campaigns\<name>.toml`, `[campaign]` and `[gameflags]` | `CampaignSave` | common/default-gameflags.xmb (`Game::default_flags`) | #741 |
+| a campaign: its whole flag tree (progress, the zone to resume at, the squad's slots, the cash, each mission's best and objectives) | a saved game on U:, its `campaign` file (0x7e570 makes it, copying the default flags there; 0x7f2c0 writes it; FUN_0007ab60 and 0x80790 read it); beside it `campaign_type.dat` (which campaign's data it plays), `package_name.dat` (a downloaded one's) and `saveimage.xbx` (the dashboard's icon) | `saves\campaigns\<name>.toml`, `[campaign]` and `[gameflags]` | `CampaignSave` | common/default-gameflags.xmb (`Game::default_flags`) | #741 (done: made at ENTER NAME's DONE, saved at START, a zone's end and a mission's end, listed, read and deleted on SELECT CAMPAIGN) |
 
 The install file has a record for each of its two sections, as the game had a file and a saver for each:
 each record writes only its own section, so a ticket holding a copy of one never undoes what another saved
@@ -273,19 +274,27 @@ profiles." ...), else Reloaded's reason: a screen shows it as it is.
   `unlocks::Keep::save` (a system parameter: `ResMut<Saves>` and the unlocks) saves at a zone's end
   (play_mission.rs `frame`) and a mission's (play_endmenu.rs `build`): FUN_0007ba50's two moments, the
   whole tree each time; the first save makes the file. In the game both follow the campaign save and are
-  made only when it wrote: #741 puts its `save` first and keeps the unlocks only when that one is written.
-* **#741 (campaigns)**: New Campaign's DONE: `create(&CampaignSave::new(name, &game.default_flags), ..)`
-  (0x7e570), its error the message box; `save` at a zone's and a mission's end (0x7f2c0; refused for a
-  campaign never made); `list(Kind::Campaign)` for SELECT CAMPAIGN (its `names`, and its `messages` as
-  message boxes), `load` to resume, `delete`. The last campaign is `GlobalData::last_campaign`. **Load the
-  `GlobalData` once, as Reloaded starts, into a resource of its own** (`load::<GlobalData>(INSTALL,
-  &())`, the defaults for none or an error), set `last_campaign` there and `save` it at START (0x7b5f0;
-  #743's RESUME LAST reads it), as the game kept the record it read at its start (session+0x590,
-  FUN_0007b710) and 0x7b5f0 writes that one (0x86480 on session+0x590, 0x7b6ad). A `load` at every START
-  would read the file each time, and one read that met a passing lock (another program holding the file
-  for a moment) would mark the install file, so that no save of it would write for the rest of the run:
-  neither the `GlobalData` nor #739's unlocks. More of a campaign's own values go in `[campaign]` (its
-  `read` and `write`).
+  made only when it wrote: since #741 so are Reloaded's (`Keep::save` returns whether it wrote, for its
+  "Saving..." line; `Keep::saves` lends the store to the campaign's save before it), so **a run started at
+  a map (BF_MAP), which has no campaign of its own, keeps no unlocks**: the front end's campaigns do.
+* **#741 (campaigns), done** (`play_campaign_saves.rs`, `play_campaign_menus.rs`; [campaign.md](campaign.md)
+  "Saved campaigns", [menu.md](menu.md)): ENTER NAME's DONE `create`s the campaign
+  (`create_named(Kind::Campaign, ..)`: `CampaignSave::new(name, &default_flags)`, 0x7e570; its error, the
+  game's words, in the message box; a helper #744's profiles can take with `Kind::Profile`); SELECT
+  CAMPAIGN `list(Kind::Campaign)`s as it opens (its `names` the rows, its `messages` as message boxes,
+  each once a run: `CampaignSaves::told`), `load`s the campaign A takes (over default-gameflags) and
+  `delete`s the one X's question is accepted for; the campaign is `save`d at START (0x7ede0), a zone's
+  end (0x7ed30) and a mission's end (0x7ec40), each after the session's 0x7e9b0 set its progress and its
+  zone to resume at (refused for a campaign whose file has gone: OPEN_EXISTING). The `GlobalData` is
+  loaded once as Reloaded starts (`campaign_saves::plugin`, after `unlocks::plugin`, into the
+  `CampaignSaves` resource; the defaults for none or an error), and START sets its `last_campaign` (and
+  `last_profile`, the built-in taken) and `save`s it (0x7b5f0, from FUN_00102210), as the game kept the
+  record it read at its start (session+0x590, FUN_0007b710) and 0x7b5f0 writes that one (0x86480 on
+  session+0x590, 0x7b6ad): a `load` at every START would read the file each time, and one read that met
+  a passing lock (another program holding the file for a moment) would mark the install file, so that no
+  save of it would write for the rest of the run, neither the `GlobalData` nor #739's unlocks. A zone's
+  and a mission's end reach the store through `unlocks::Keep::saves` (one `ResMut<Saves>` a system). More
+  of a campaign's own values would go in `[campaign]` (its `read` and `write`).
 * **#744 (profiles)**: ENTER NAME's DONE: `create(&ProfileSave::new(name), &())` (0x7dbc0; DEFAULT's
   options); `save` from PROFILE OPTIONS' A and the OPTIONS screen's AIMING row (its Gameplay tab:
   Reloaded's one AIMING since #760, [settings.md](settings.md)), where the game's 0x7df10 had its two
@@ -414,3 +423,16 @@ Every run set `APPDATA` to a folder of the check's own (never the player's), `BF
   [pickups/dna-canisters.md](pickups/dna-canisters.md), "Verified": a pickup with a scratch saves folder and
   no end writes nothing; the tutorial's success writes `install.toml` at 14.07 s and m01_a's zone's end at
   3.13 s, each holding the one unlock; the next run reads it ("from the install file's").
+  Since #741 those two runs, started at the map (`BF_MAP`), write nothing: the unlocks wait on the
+  campaign's save, which a map's run hasn't; the same moments in a campaign from the front end write
+  it (#741's runs, below).
+* **#741's campaigns**: the runs are in [campaign.md](campaign.md) "Verified", each on a scratch folder
+  the run before left (`BF_SAVES_DIR`, `BF_SAVE_LOG=1`): DONE makes `campaigns\CAMP001.toml` ("0 of its
+  flags differ"), START saves it (the progress and the zone) and `install.toml`'s `[global-data]`; the
+  next run's survey and SELECT CAMPAIGN read both, the tutorial's end and m01_a's zone's end save the
+  campaign and then the unlocks, and a run resuming at m01_b saves at START the very file it read; X
+  and A delete a campaign's file; a file of a later version is the list's message box and is never
+  written, and a create of its name is refused (h_1d9bd84c). With no saves folder the front end's and
+  the tutorial's captures are main's, frame for frame. `cargo test`: 190 library tests (2 ignored) and
+  1410 of bf_play's (1 ignored), among them `campaign_saves::tests` (the default name, the level a save
+  starts at), `bf::campaign`'s days and zones, and the list window's.

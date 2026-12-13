@@ -1,0 +1,239 @@
+//! The campaigns' saves (#741, the saving epic #27's second ticket; viewer/docs/saves.md § Campaigns,
+//! viewer/docs/campaign.md, viewer/docs/mission.md): when the game writes a campaign's file, what it puts
+//! in its flags first, and the level a saved campaign starts at. The store is play_saves.rs's
+//! (`Saves`, `CampaignSave`); the front end's SELECT CAMPAIGN, ENTER NAME and START use these
+//! (play_campaign_menus.rs), and so do a zone's end (play_mission.rs) and a mission's (play_endmenu.rs).
+//!
+//! **The moments**, each the session's own function with its campaign's save (vtable +0x1f0, 0x7ee90)
+//! at its heart:
+//!  * START on JOIN CAMPAIGN: FUN_00084d50 runs the session's +0x1fc (0x7ede0, `restart`) for the level
+//!    START plays, then FUN_00102210 saves the install file's last campaign and profile (0x7b5f0,
+//!    `CampaignSaves::played`);
+//!  * a zone's end (the level-over trigger after a zone-trigger asked for the next zone, 0x207fe0 ->
+//!    +0x1f4, 0x7ed30, `zone_end`);
+//!  * a mission's end (the end screen's success, FUN_00106d10 -> +0x1f8, 0x7ec40, `mission_end`).
+//!
+//! 0x7ee90 returns false unless the mode is a campaign's and there is a flag tree; it then sets the
+//! progress and the zone to resume at in the tree (0x7e9b0, `Campaign::mark_progress`), and only with a
+//! current campaign entry (the session's +0x58c: `Campaign::save`, which a run started at a map has not)
+//! shows "Saving..." for 1 s and writes the file (FUN_0007f4b0, OPEN_EXISTING, then FUN_0007f2c0). What
+//! it returns gates the install file's save that follows at a zone's and a mission's end (FUN_0007ba50,
+//! the unlocks, #739: 0x7ed90, 0x7ece3).
+//!
+//! Not done: the session's +0xa0 and +0xa4 at a zone's end (FUN_00082920, the squad's state into the
+//! save-game slots; FUN_00082980, FUN_00083a50, FUN_00083c20: the zone's cash, its DNA and its operatives
+//! lost into the save game: #496 and later tickets), FUN_000820d0 and FUN_000823b0 (the players'
+//! character records) and the session's +0x150 at a mission's first zone (0x7ff50, the players' slots
+//! moved off the extra marines): Reloaded has one player and no records of its own for them.
+
+use bevy::prelude::*;
+use bf_viewer::bf::campaign::Campaign as Missions;
+use bf_viewer::bf::gameflags::GameFlags;
+
+use super::flags::{first_zone, Campaign, RESUME_ZONE};
+use super::saves::{CampaignSave, GlobalData, Saves, BUILT_INS, INSTALL, MAX_CAMPAIGNS};
+
+/// Puts the campaigns' saves in the app (after play_saves.rs's plugin, whose `Saves` it reads with): the
+/// install file's `GlobalData` read once as Reloaded starts (`CampaignSaves`). No system: the schedule
+/// is the one Reloaded had without it.
+pub fn plugin(app: &mut App) {
+    let last = app.world_mut().resource_mut::<Saves>().load::<GlobalData>(INSTALL, &());
+    // (none, or a file that can't be read: the defaults, as the game's T: drive starts from its own; a
+    // file that couldn't be read is never written this run, the store's rule)
+    let last = last.ok().flatten().unwrap_or_default();
+    app.insert_resource(CampaignSaves { last, told: vec![] });
+}
+
+/// The campaigns' state for the run (a resource, `plugin`): the install file's last campaign and profile,
+/// read once as Reloaded starts and saved from this copy at each START (the store's rule for the install
+/// file: a load at every START could mark it on a passing lock and block its saves for the run,
+/// saves.md), and the list's messages already shown.
+#[derive(Resource, Default)]
+pub struct CampaignSaves {
+    /// the install file's `[global-data]`: SELECT CAMPAIGN opens on its last campaign (FUN_000f1430 finds
+    /// the row whose id is the session's +0x590, which the T: drive's `global-data` fills)
+    pub last: GlobalData,
+    /// the list's messages (an unreadable save, more than the limit: `Listing::messages`) shown this run,
+    /// as message boxes over SELECT CAMPAIGN: each once a run, as the game's start queued them once
+    /// (session+0x6b8, FUN_0007aa00)
+    pub told: Vec<String>,
+}
+
+impl CampaignSaves {
+    /// START on JOIN CAMPAIGN's FUN_00102210: the campaign started becomes the install file's last campaign
+    /// (`global-data`'s `last-campaign`) and the profile its last profile (by the built-in's name, the only
+    /// profiles Reloaded has before #744), saved with 0x7b5f0 ("Saving..." for 0.5 s, the caller's status
+    /// line). Whether it wrote.
+    pub fn played(&mut self, saves: &mut Saves, campaign: Option<&str>, profile: usize) -> bool {
+        self.last.last_campaign = campaign.map(str::to_string);
+        if let Some(p) = BUILT_INS.get(profile) {
+            self.last.last_profile = Some(p.to_string());
+        }
+        saves.save(&self.last, &()).is_ok() && saves.folder().is_some()
+    }
+}
+
+/// The session's +0x19c (0x7e1f0), New Campaign's name: `word` (h_eedaa81e "CAMP") and the first number
+/// from 1, as `%03d` (the format 0x40dc5c), that no campaign in `names` has; None with the game's limit
+/// of campaigns there already (`MAX_CAMPAIGNS`: FUN_000f3d40 shows its box then). The game compares
+/// names as they are (wcscmp); Reloaded in any case, as Windows finds a file so and the store would
+/// refuse a name a file of another case has.
+pub fn default_name(names: &[String], word: &str) -> Option<String> {
+    if names.len() >= MAX_CAMPAIGNS {
+        return None;
+    }
+    (1..).map(|n| format!("{word}{n:03}")).find(|name| !names.iter().any(|t| t.eq_ignore_ascii_case(name)))
+}
+
+/// The level a saved campaign's START plays (FUN_000f4c00 for the mission SELECT MISSION gives; that
+/// screen is #742's, so here the mission is the one the save resumes in): the zone its flags name
+/// (`RESUME_ZONE`) when one of the campaign's missions has it, else the first mission's first zone (a
+/// new campaign's: FUN_000f3fb0 skips SELECT MISSION for it; and a finished one's, whose zone is 0).
+/// The level's id (`Mission::id`, the briefing's), the zone's index in it and its archive.
+pub fn start_level(missions: &Missions, flags: &GameFlags) -> Option<(u32, usize, String)> {
+    let zone = flags.value(&RESUME_ZONE).map_or(0, |v| v.as_int() as u32);
+    if let Some((m, z)) = missions.zone_by_hash(zone) {
+        let index = m.zones.iter().position(|y| y.file == z.file).unwrap_or(0);
+        return Some((m.id, index, z.file.clone()));
+    }
+    let first = missions.missions.iter().find(|m| m.id != 0 && m.day > 0)?;
+    Some((first.id, 0, first.zones.first()?.file.clone()))
+}
+
+/// The session's save, 0x7ee90, in a campaign (the callers' mode), for the level asked for
+/// (`requested`), the one just played (`previous`) and whether nothing is asked for after the last
+/// mission (`last`): nothing without a flag tree; else the progress and the zone to resume at set
+/// (`Campaign::mark_progress`, 0x7e9b0), then, with a current campaign (`Campaign::save`), its file
+/// written over its defaults (`Saves::save`: OPEN_EXISTING, so a campaign whose file has gone isn't made
+/// again). Whether there is a current campaign (the game's "Saving..." for 1 s is queued then, before
+/// the write) and whether the file was written (what 0x7ee90 returns: false in a run without a saves
+/// folder too, so nothing that follows it saves there either).
+fn save(c: &mut Campaign, missions: &Missions, defaults: &GameFlags, saves: &mut Saves, (requested, previous, last): (Option<&str>, &str, bool),
+        why: &str) -> (bool, bool) {
+    if c.flags.is_empty() {
+        return (false, false);
+    }
+    c.mark_progress(missions, requested, previous, last);
+    let Some(name) = c.save.clone() else {
+        if log_on() {
+            println!("campaign: not saved at {why}: the run has no campaign of its own (a map's run)");
+        }
+        return (false, false);
+    };
+    let result = saves.save(&CampaignSave { name: name.clone(), flags: c.flags.clone() }, defaults);
+    let wrote = result.is_ok() && saves.folder().is_some();
+    if log_on() {
+        match &result {
+            Ok(()) if wrote => println!("campaign: {name:?} saved at {why}"),
+            Ok(()) => println!("campaign: {name:?} not saved at {why}: the run has no saves folder"),
+            Err(e) => println!("campaign: {name:?} not saved at {why}: {e}"),
+        }
+    }
+    (true, wrote)
+}
+
+/// The session's +0x1fc (0x7ede0), from START's FUN_00084d50 (and the game's Replay Mission, not yet
+/// routed here): nothing for a level no mission has (its +0x6c gives none: 0x7ee0b); else, for the
+/// level started (`level`), a later zone of its mission has its extra marines put out first
+/// (FUN_00082160, `Campaign::extras_out`; its mission's first zone runs the session's +0x150 instead,
+/// the players' slots: not Reloaded's), then the campaign saved (0x7ee90, `save`). "Saving
+/// Campaign..." for 1 s follows, the caller's status line. Whether there is a current campaign, and
+/// whether the file was written.
+pub fn restart(c: &mut Campaign, missions: &Missions, defaults: &GameFlags, saves: &mut Saves, level: &str) -> (bool, bool) {
+    let mission = missions.mission_of(level);
+    if mission.is_none() {
+        return (false, false);
+    }
+    if !first_zone(mission, level) {
+        c.extras_out(missions, Some(level));
+    }
+    save(c, missions, defaults, saves, (Some(level), "", false), "START (0x7ede0, from FUN_00084d50)")
+}
+
+/// A zone's end (the session's +0x1f4, 0x7ed30; the level-over trigger runs it after a zone-trigger asked
+/// for the next zone, `next`; without one the level asked for is still this zone, `current`): the extra
+/// marines of the zone asked for put out (FUN_00082160), then the campaign saved (0x7ee90, `save`).
+/// The caller's status line: "Saving..." (1 s) with a current campaign, FUN_0007ba50's "Saving..." (0.5
+/// s) when the file was written and the unlocks were too, then "Saving Campaign..." (1 s). Whether there
+/// is a current campaign, and whether the file was written.
+pub fn zone_end(c: &mut Campaign, missions: &Missions, defaults: &GameFlags, saves: &mut Saves, current: &str, next: Option<&str>) -> (bool, bool) {
+    let requested = next.filter(|n| !n.is_empty()).unwrap_or(current);
+    c.extras_out(missions, Some(requested));
+    save(c, missions, defaults, saves, (Some(requested), current, false), "the zone's end (0x7ed30)")
+}
+
+/// A mission's end (the session's +0x1f8, 0x7ec40, from the end screen's success, FUN_00106d10): the
+/// mission played (`current`, a zone of it) becomes the level before (+0x64), and the first zone of the
+/// next mission (+0x70, 0x84b60: `Missions::next_mission`) is asked for, or after the last mission
+/// nothing (then 0x7ee90's `last`: the progress the day after The Anvil's, the zone 0); the extra marines
+/// of that zone put out (FUN_00082160), and the campaign saved (0x7ee90, `save`). Whether there is a
+/// current campaign, and whether the file was written.
+pub fn mission_end(c: &mut Campaign, missions: &Missions, defaults: &GameFlags, saves: &mut Saves, current: &str) -> (bool, bool) {
+    let next = missions.mission_of(current).and_then(|(m, _)| missions.next_mission(m)).and_then(|m| m.zones.first()).map(|z| z.file.clone());
+    c.extras_out(missions, next.as_deref());
+    save(c, missions, defaults, saves, (next.as_deref(), current, next.is_none()), "the mission's end (0x7ec40, from FUN_00106d10)")
+}
+
+/// BF_FLAG_LOG is set: the saves' lines go with the flag writes they follow.
+fn log_on() -> bool {
+    std::env::var("BF_FLAG_LOG").is_ok()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bf_viewer::bf::campaign::{Mission, Zone};
+    use bf_viewer::bf::hash::h;
+
+    /// The campaign's missions as far as the saves need them: the tutorial (day 1), Rescue Brutus (3, two
+    /// zones) and a multiplayer map (-1, no id).
+    fn missions() -> Missions {
+        let zone = |f: &str, lacks: usize| Zone { file: f.into(), unavailable: vec![1; lacks] };
+        Missions {
+            squad: vec![h("tex")],
+            extras: vec![10, 11, 12],
+            missions: vec![
+                Mission { id: h("m00"), zones: vec![zone("tutorial", 3)], day: 1, ..Mission::default() },
+                Mission { id: h("m01"), zones: vec![zone("m01_a", 3), zone("m01_b", 2)], day: 3, ..Mission::default() },
+                Mission { id: 0, zones: vec![zone("mp1", 0)], day: -1, ..Mission::default() },
+            ],
+            flags_file: "default-gameflags".into(),
+        }
+    }
+
+    /// New Campaign's name (0x7e1f0): CAMP001 with nothing saved, the first number free in any case, none
+    /// at the limit.
+    #[test]
+    fn the_default_name_is_the_first_free() {
+        assert_eq!(default_name(&[], "CAMP").as_deref(), Some("CAMP001"));
+        let names: Vec<String> = ["camp001", "QUICK001", "CAMP003"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(default_name(&names, "CAMP").as_deref(), Some("CAMP002"));
+        let full: Vec<String> = (1..=MAX_CAMPAIGNS).map(|n| format!("X{n}")).collect();
+        assert_eq!(default_name(&full, "CAMP"), None);
+    }
+
+    /// START's level (FUN_000f4c00 without SELECT MISSION): the zone the flags name, m01_b at its index;
+    /// else, for 0 or a zone no mission has, the first mission's first zone, never the multiplayer map.
+    #[test]
+    fn a_saved_campaign_starts_at_its_zone() {
+        let m = missions();
+        let mut flags = GameFlags::default();
+        assert_eq!(start_level(&m, &flags), Some((h("m00"), 0, "tutorial".into())), "no such flag: the tutorial");
+        flags = flags_with_resume(h("m01_b"));
+        assert_eq!(start_level(&m, &flags), Some((h("m01"), 1, "m01_b".into())));
+        flags = flags_with_resume(h("m09_c"));
+        assert_eq!(start_level(&m, &flags), Some((h("m00"), 0, "tutorial".into())));
+    }
+
+    /// A flag tree with the campaign's two int flags, the zone to resume at set to `zone`.
+    fn flags_with_resume(zone: u32) -> GameFlags {
+        use bf_viewer::bf::bxml::{Element, Value};
+        let int = |name: u32| Element { name, attrs: vec![(h("default"), Value::Int(0)), (h("value"), Value::Int(0))], ..Default::default() };
+        let root = Element { name: h("gameflags"), children: vec![Element {
+            name: h("campaign"), children: vec![int(RESUME_ZONE[1]), int(super::super::flags::PROGRESS[1])], ..Default::default()
+        }], ..Default::default() };
+        let mut flags = GameFlags::from_root(&root);
+        flags.write_int(&RESUME_ZONE, zone as i32);
+        flags
+    }
+}
