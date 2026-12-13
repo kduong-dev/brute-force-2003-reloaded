@@ -1229,7 +1229,7 @@ fn ground_tool(mut ground: ResMut<Ground>, mut sel: ResMut<Selection>, mut tools
     // pressed as it starts and let go at its end, as the selection takes it with its own tool open
     // (play_editor_select.rs `select`, which lets it go with this one open)
     let pressed = input.script.now.iter().filter(|_| open).fold(None, |d, h| match h {
-        Hook::EditorDrag { from, to, secs, shift } => Some(HookDrag::from_hook(*from, *to, *secs, *shift)),
+        Hook::EditorDrag { from, to, secs, shift, .. } => Some(HookDrag::from_hook(*from, *to, *secs, *shift, false)),
         _ => d,
     });
     match (pressed, g.hook_drag.as_mut()) {
