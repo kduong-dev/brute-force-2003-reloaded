@@ -71,13 +71,23 @@
 //!    notification and the saving before a screen exists. A test hook, so a run with it is a test
 //!    run. (The OPTIONS screen, #507, didn't need one that runs there: its front-end captures drive it
 //!    with play_menu.rs's `BF_MENU_PRESS`, and the log gives its changes at t 0.00.)
-//!  * the keys' own hooks: `BF_MUSIC_VOLUME`, `BF_WINDOW_MONITOR`, `BF_AIM_INVERT`, and the Video tab's
-//!    `BF_WINDOW_SIZE`, `BF_FRAME_CAP` and `BF_BRIGHTNESS` (#509) (`Key::hook`).
+//!  * the keys' own hooks: `BF_MUSIC_VOLUME`, `BF_WINDOW_MONITOR`, and the Video tab's `BF_WINDOW_SIZE`,
+//!    `BF_FRAME_CAP` and `BF_BRIGHTNESS` (#509) (`Key::hook`). `BF_AIM_INVERT` was AIMING's until #744 made
+//!    AIMING a profile's option: it is play_profiles.rs's now, over the profile in force.
+//!
+//! **The profile's options aren't keys** (#744, the product owner's decision 2 of 2026-12-13): AIMING, Look
+//! Sensitivity, Trigger Setup, Thumbstick Setup and Controller Vibration are a player profile's
+//! (play_saves.rs `ProfileOptions`, in the profile's own file), and `Settings::profile` holds the ones in
+//! force (play_profiles.rs puts them in). A file of an older build with their five keys (`MOVED`) has those
+//! lines read once for the profiles (`Moved`: AIMING INVERTED becomes the last profile, INVERTED, where there
+//! is none yet), said, and dropped: the file is due at once, so the first write leaves them out.
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 
 use bevy::prelude::*;
+
+use super::saves::ProfileOptions;
 
 /// The folder the player's file is in, under the system's settings folder (`user_folder`).
 pub const FOLDER: &str = "BruteForceReloaded";
@@ -467,9 +477,11 @@ macro_rules! key_valid {
 /// Makes `Settings` and `KEYS` from the list of settings: each entry is
 /// `name: Type = default` (the default's source in its doc comment), then optionally
 /// `, range LO..=HI` (a number, kept inside it), `, valid CHECK` (a function: `frame_cap_ok`) and
-/// `, hook "BF_NAME"`, and ends in `;`.
+/// `, hook "BF_NAME"`, and ends in `;`. After the sections, `beside { name: Type = default; }` gives
+/// the fields of `Settings` that aren't keys of the file (no `KEYS` entry: the profile's options).
 macro_rules! settings {
-    ($($section:literal { $($(#[$doc:meta])* $field:ident: $ty:ty = $default:expr $(, range $lo:literal ..= $hi:literal)? $(, valid $check:path)? $(, hook $hook:literal)?;)* })*) => {
+    ($($section:literal { $($(#[$doc:meta])* $field:ident: $ty:ty = $default:expr $(, range $lo:literal ..= $hi:literal)? $(, valid $check:path)? $(, hook $hook:literal)?;)* })*
+     beside { $($(#[$bdoc:meta])* $bfield:ident: $bty:ty = $bdefault:expr;)* }) => {
         /// Every value the player can change, in one resource: the demo's systems read it
         /// (`Res<Settings>`, `is_changed` for a change made while it runs) and the settings screens
         /// write it. Each field's doc says where its default comes from (the game's data, cited, or
@@ -477,13 +489,14 @@ macro_rules! settings {
         #[derive(Resource, Clone, PartialEq, Debug)]
         pub struct Settings {
             $($($(#[$doc])* pub $field: $ty,)*)*
+            $($(#[$bdoc])* pub $bfield: $bty,)*
         }
 
         impl Default for Settings {
             /// The defaults: the same on every machine (`Language`'s are English here; a player's run
             /// starts from the system's, `build`).
             fn default() -> Self {
-                Self { $($($field: $default,)*)* }
+                Self { $($($field: $default,)*)* $($bfield: $bdefault,)* }
             }
         }
 
@@ -595,21 +608,8 @@ settings! {
         brightness: f32 = 1.0, range 0.0..=2.0, hook "BF_BRIGHTNESS";
     }
     "gameplay" {
-        /// AIMING: INVERTED turns the vertical look the other way: the game's `aim-invert-enabled`
-        /// of the profile (profile-default.xmb h_e33245af, FUN_001a3030): false (true in
-        /// profile-inverted.xmb). Read now, every frame: the mouse's look (play.rs `read_input`)
-        /// and the turret gun's, so a change acts at the next mouse move. Written by the OPTIONS
-        /// screen's Gameplay tab (#510, at once), in the front end and from the pause menu's
-        /// SETTINGS; the pause menu's own AIMING row wrote it too until #760 took it off (the
-        /// product owner's decision of 2026-12-13). Hook `BF_AIM_INVERT`.
-        aim_invert: bool = false, hook "BF_AIM_INVERT";
-        /// Look Sensitivity, the game's slider, 0 to 1: the profile's `aim-sensitivity`
-        /// (h_097a1c2e): 0.5. The pad's look factor is this plus 0.5 (FUN_001e7a40:
-        /// `Settings::pad_look`, x0.5 to x1.5). Written by the OPTIONS screen's Gameplay tab
-        /// (#510). **Nothing moves the view by it yet**: it is the pad's (#506's decision 4: the
-        /// mouse has the next key), and the pad's play is #154's; the pause menu's log line
-        /// (`BF_PAUSE_LOG`) prints the factor it will give.
-        look_sensitivity: f32 = 0.5, range 0.0..=1.0;
+        // (AIMING, `aim_invert`, and Look Sensitivity, `look_sensitivity`, were keys here until #744:
+        // they are the profile's, `profile` below, `MOVED`)
         /// The mouse's own sensitivity, the demo's (#506's decision 4): a factor on the mouse
         /// look's 0.004 radians a pixel (`MOUSE_TURN`, `Settings::mouse_turn`), 1 for today's.
         /// Read now, every frame: the mouse look of play.rs `read_input` and the turret gun's, so
@@ -643,18 +643,8 @@ settings! {
         /// the product owner's decision 5).
         subtitles: bool = false;
     }
-    "controls" {
-        /// Trigger Setup, PROFILE OPTIONS' (h_e760c6e6): DEFAULT, the profile's `trigger-invert-enabled`
-        /// false (h_0f3499e2). Read by Settings 6 (#511) and the pad's play (#154).
-        trigger_setup: TriggerSetup = TriggerSetup::Default;
-        /// Thumbstick Setup, PROFILE OPTIONS' (h_e8e32532): DEFAULT, the profile's
-        /// `stick-invert-enabled` (h_160d7ccc) and `legacy-stick-enabled` (h_e4cd4901) both false.
-        /// Read by Settings 6 (#511) and the pad's play (#154).
-        thumbstick_setup: ThumbstickSetup = ThumbstickSetup::Default;
-        /// Controller Vibration, PROFILE OPTIONS' (h_17cb3b5a): ON, the profile's `vibration-enabled`
-        /// true (h_f189231f). Shown by Settings 6 (#511); rumble itself is #149's.
-        vibration: bool = true;
-    }
+    // ("controls": Trigger Setup, Thumbstick Setup and Controller Vibration, `trigger_setup`,
+    // `thumbstick_setup` and `vibration`, were its keys until #744: the profile's now, `profile` below)
     "language" {
         /// The language of the menus and the other texts (#506's decision 6: the Windows language,
         /// as the game took the console's, FUN_001ea2e0; English if the system's isn't one the game
@@ -665,7 +655,33 @@ settings! {
         /// its own (decision 6). Read by Settings 8 (#513).
         voice_language: Language = Language::English;
     }
+    beside {
+        /// The controller options in force: the player profile's (#744, the product owner's decision 2 of
+        /// 2026-12-13; play_saves.rs `ProfileOptions`: AIMING, Look Sensitivity, Trigger Setup, Thumbstick
+        /// Setup, Controller Vibration), **not keys of this file**: a made profile's own file keeps them,
+        /// DEFAULT's and INVERTED's are common's (profile-default.xmb, profile-inverted.xmb). DEFAULT's here;
+        /// the start puts the last profile's in (play_profiles.rs `plugin`), `BF_AIM_INVERT` over AIMING.
+        /// Read: `aim_invert`, every frame, by the mouse look (play.rs `read_input`), the turret gun's and the
+        /// vehicles' (play_vehicle_camera.rs, play_vehicle_gunners.rs), so a change acts at the next mouse
+        /// move; `look_sensitivity` by `Settings::pad_look`; the other three by nothing yet (the pad's play,
+        /// #154; rumble, #149). Written by the profile's screens through play_profiles.rs: SELECT PROFILE's
+        /// choice, PROFILE OPTIONS, and the OPTIONS screen's AIMING and Look Sensitivity rows (its Gameplay
+        /// tab, the profile's rule: play_profiles.rs `Profiles::options_changed`).
+        profile: ProfileOptions = ProfileOptions::default();
+    }
 }
+
+/// The keys this file had until #744, which are a profile's options now (`Settings::profile`; play_saves.rs
+/// `ProfileOptions` keeps them by these names): a file's line of one is kept for the profiles' start
+/// (`Moved`), said, and dropped (`read_text`).
+pub const MOVED: [&str; 5] = ["aim_invert", "look_sensitivity", "trigger_setup", "thumbstick_setup", "vibration"];
+
+/// The lines of the keys that moved to the profiles (`MOVED`) that a run's file held: each key's name and
+/// its value's text, in the file's order (a key twice: both). A resource as the app is made (`install`),
+/// taken by play_profiles.rs's start, which reads AIMING INVERTED into the last profile where there is
+/// none yet and says the rest: a built-in can't hold them, and a made profile has its own.
+#[derive(Resource, Clone, Default, Debug, PartialEq)]
+pub struct Moved(pub Vec<(&'static str, String)>);
 
 /// The mouse look's turn at a sensitivity of 1, in radians a pixel (the scope's zoom divides it
 /// further): the demo's own, there being no mouse in the game. It is what play.rs `read_input` and
@@ -696,7 +712,7 @@ impl Settings {
     /// (#154) multiplies the right stick's turn and look by it; until then only `BF_PAUSE_LOG`'s
     /// look line uses it, to show what the slider gives.
     pub fn pad_look(&self) -> f32 {
-        pad_look_factor(self.look_sensitivity)
+        pad_look_factor(self.profile.look_sensitivity)
     }
 }
 
@@ -960,9 +976,12 @@ pub(super) fn clip(line: &str) -> String {
 /// Reads the file's text into `settings`: each `key = value` line sets its key, and `sources` says
 /// which line. A line that doesn't parse or a value outside its range is a warning naming the line, in
 /// `warnings`, and the key keeps what it had; a key this build doesn't have is a warning too, and its
-/// line goes to `extra`, to be written back (`Extra`). `label` names the file in the warnings. (A
-/// `[section]` line only says where an unknown key's line belongs: a known key is found by its name.)
-fn read_text(text: &str, label: &str, settings: &mut Settings, sources: &mut [Source], warnings: &mut Vec<String>, extra: &mut Vec<Extra>) {
+/// line goes to `extra`, to be written back (`Extra`), but for a key that moved to the profiles
+/// (`MOVED`), whose value goes to `moved` and whose line is dropped. `label` names the file in the
+/// warnings. (A `[section]` line only says where an unknown key's line belongs: a known key is found by
+/// its name.)
+fn read_text(text: &str, label: &str, settings: &mut Settings, sources: &mut [Source], warnings: &mut Vec<String>, extra: &mut Vec<Extra>,
+             moved: &mut Vec<(&'static str, String)>) {
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let mut said = Said { start: warnings.len(), list: warnings, more: 0 };
     // (the section line the reading is under, and its name)
@@ -987,6 +1006,12 @@ fn read_text(text: &str, label: &str, settings: &mut Settings, sources: &mut [So
             continue;
         };
         let Some(i) = find(name) else {
+            let key = name.trim().to_ascii_lowercase().replace('-', "_");
+            if let Some(&gone) = MOVED.iter().find(|m| **m == key) {
+                moved.push((gone, value.trim().to_string()));
+                warn(&format!("`{gone}` is a player profile's option since #744, not a setting: the profiles' start reads it once, and the file drops it"));
+                continue;
+            }
             extra.push(Extra { section: section.clone(), header: header.clone(), line: raw.trim().to_string() });
             warn(&format!("no setting named `{}` in this build (a newer build's?): its line is kept as it is", name.trim()));
             continue;
@@ -1306,6 +1331,8 @@ pub struct Loaded {
     file: SettingsFile,
     /// the test hook's changes, by time
     changes: Vec<Change>,
+    /// the file's lines of the keys that moved to the profiles (`Moved`)
+    pub moved: Moved,
     /// the warnings the reading made (printed by `load`)
     pub warnings: Vec<String>,
     /// `BF_SETTINGS_LOG`'s lines for the start: where the file is, each key's value and its source
@@ -1324,8 +1351,9 @@ pub fn build(place: Place, test: Option<String>, text: Option<&str>, env: &Env) 
     let mut saved = defaults.clone();
     let mut extra = vec![];
     let mut sources = vec![Source::Default; KEYS.len()];
+    let mut moved = vec![];
     if let (Some(text), Some(path)) = (text, place.path()) {
-        read_text(text, &path.display().to_string(), &mut saved, &mut sources, &mut warnings, &mut extra);
+        read_text(text, &path.display().to_string(), &mut saved, &mut sources, &mut warnings, &mut extra, &mut moved);
     }
     // (the hooks go over the file's values and stay out of what is saved)
     let mut settings = saved.clone();
@@ -1345,8 +1373,10 @@ pub fn build(place: Place, test: Option<String>, text: Option<&str>, env: &Env) 
     let mut table = vec![format!("settings: {}", place.describe(text.is_some()))];
     table.extend(KEYS.iter().enumerate().map(|(i, k)| format!("settings: {}.{} = {} ({})", k.section, k.name, (k.get)(&settings), sources[i].describe())));
     let seen = KEYS.iter().map(|k| (k.get)(&settings)).collect();
-    let file = SettingsFile { place, defaults, saved, extra, seen, dirty: false, wrote: None, failed: None, log: env.on(LOG_HOOK) };
-    Loaded { settings, file, changes, warnings, table }
+    // (a file with the keys that moved is due at once: its first write leaves their lines out)
+    let dirty = !moved.is_empty();
+    let file = SettingsFile { place, defaults, saved, extra, seen, dirty, wrote: None, failed: None, log: env.on(LOG_HOOK) };
+    Loaded { settings, file, changes, moved: Moved(moved), warnings, table }
 }
 
 /// Finds, reads and builds the settings of a run in this environment (`load` without the printing):
@@ -1420,14 +1450,15 @@ fn tick(time: Res<Time<Real>>, mut clock: ResMut<RunClock>) {
     clock.now += (clock.step)(&time) as f64;
 }
 
-/// Puts the settings in the app: the `Settings` resource, and (when there is a file to write, or a
+/// Puts the settings in the app: the `Settings` resource, the file's lines of the keys that moved
+/// (`Moved`, for the profiles' start, which takes it out again), and (when there is a file to write, or a
 /// log to keep) the file's side with the system that watches for changes and writes them, and (when
 /// `BF_TEST_SETTINGS` has changes) the one that makes them. A run with none of these, which is every
 /// test run unless it names a file or asks for the log, adds no system at all, so its schedule is the
 /// one it had without settings.
 pub fn install(app: &mut App, loaded: Loaded) {
-    let Loaded { settings, file, changes, .. } = loaded;
-    app.insert_resource(settings);
+    let Loaded { settings, file, changes, moved, .. } = loaded;
+    app.insert_resource(settings).insert_resource(moved);
     let writes = file.place.path().is_some() || file.log;
     if writes || !changes.is_empty() {
         app.insert_resource(RunClock { now: 0.0, step: super::pause_menu::real_dt }).add_systems(First, tick.after(bevy::time::TimeSystem));
@@ -1562,7 +1593,8 @@ mod tests {
             assert!(key.name.chars().all(|c| c.is_ascii_lowercase() || c == '_'), "{}", key.name);
             assert!(key.hook.is_none_or(|h| h.starts_with("BF_")), "{}", key.name);
         }
-        assert_eq!(KEYS.len(), 23, "a key added or taken away: the docs' table and this count say so");
+        assert_eq!(KEYS.len(), 18, "a key added or taken away: the docs' table and this count say so");
+        assert!(MOVED.iter().all(|m| find(m).is_none()), "a key that moved to the profiles isn't a key");
     }
 
     /// The defaults are the ones the docs and the doc comments say (the game's data, or the demo's own).
@@ -1571,9 +1603,11 @@ mod tests {
         let s = Settings::default();
         assert_eq!((s.master, s.sound_effects, s.music, s.speech), (1.0, 1.0, 1.0, 1.0));
         assert_eq!((s.window_mode, s.resolution, s.monitor, s.vsync, s.frame_cap, s.brightness), (WindowMode::Windowed, (1280, 720), None, true, 0, 1.0));
-        assert_eq!((s.aim_invert, s.look_sensitivity, s.mouse_sensitivity), (false, 0.5, 1.0));
+        assert_eq!(s.mouse_sensitivity, 1.0);
         assert_eq!((s.first_person, s.hud, s.help_line, s.subtitles), (false, true, false, false));
-        assert_eq!((s.trigger_setup, s.thumbstick_setup, s.vibration), (TriggerSetup::Default, ThumbstickSetup::Default, true));
+        // (the profile's options in force: DEFAULT's, the game's common/profiles/profile-default.xmb)
+        let p = s.profile;
+        assert_eq!((p.aim_invert, p.look_sensitivity, p.trigger_setup, p.thumbstick_setup, p.vibration), (false, 0.5, TriggerSetup::Default, ThumbstickSetup::Default, true));
         assert_eq!((s.text_language, s.voice_language), (Language::English, Language::English));
     }
 
@@ -1588,7 +1622,8 @@ mod tests {
         assert_eq!(s.pad_look(), 1.0);
         let fast = Settings { mouse_sensitivity: 2.5, ..Settings::default() };
         assert!((fast.mouse_turn() - 0.01).abs() < 1e-7, "{}", fast.mouse_turn());
-        let (low, high) = (Settings { look_sensitivity: 0.0, ..Settings::default() }, Settings { look_sensitivity: 1.0, ..Settings::default() });
+        let looking = |look_sensitivity| Settings { profile: ProfileOptions { look_sensitivity, ..ProfileOptions::default() }, ..Settings::default() };
+        let (low, high) = (looking(0.0), looking(1.0));
         assert_eq!((low.pad_look(), high.pad_look()), (0.5, 1.5));
         // (the mouse and the pad are separate: the one never moves the other)
         assert_eq!((fast.pad_look(), low.mouse_turn().to_bits()), (1.0, 0.004f32.to_bits()));
@@ -1606,9 +1641,10 @@ mod tests {
         let changed = Settings {
             master: 0.25, sound_effects: 0.5, music: 0.05, speech: 0.0, window_mode: WindowMode::Fullscreen, resolution: (1920, 1080), monitor: Some(1),
             window_position: Some((2700, -40)),
-            vsync: false, frame_cap: 144, brightness: 1.25, aim_invert: true, look_sensitivity: 0.8, mouse_sensitivity: 2.5, first_person: true, hud: false,
-            help_line: true, subtitles: true, trigger_setup: TriggerSetup::Lefty, thumbstick_setup: ThumbstickSetup::LegacyLeft, vibration: false,
-            text_language: Language::German, voice_language: Language::Italian,
+            vsync: false, frame_cap: 144, brightness: 1.25, mouse_sensitivity: 2.5, first_person: true, hud: false,
+            help_line: true, subtitles: true, text_language: Language::German, voice_language: Language::Italian,
+            // (not a key: the file neither writes nor reads the profile's options)
+            profile: ProfileOptions::default(),
         };
         let defaults = Settings::default();
         let text = render(&changed, &defaults, &[]);
@@ -1790,18 +1826,18 @@ mod tests {
     /// whose value isn't one is a warning and leaves the file's (or the default) in place.
     #[test]
     fn a_hook_beats_the_file_and_the_file_the_default() {
-        let text = "[audio]\nmusic = 0.5\nmaster = 0.75\n[gameplay]\naim_invert = true\n";
+        let text = "[audio]\nmusic = 0.5\nmaster = 0.75\n[gameplay]\nfirst_person = true\n";
         let loaded = load_text(text, &[("BF_MUSIC_VOLUME", "0.2"), ("BF_WINDOW_MONITOR", "1")]);
         let s = &loaded.settings;
-        assert_eq!((s.music, s.master, s.aim_invert, s.monitor, s.speech), (0.2, 0.75, true, Some(1), 1.0));
+        assert_eq!((s.music, s.master, s.first_person, s.monitor, s.speech), (0.2, 0.75, true, Some(1), 1.0));
         let line = |key: &str| loaded.table.iter().find(|l| l.contains(&format!(".{key} = "))).cloned().unwrap_or_default();
         assert!(line("music").ends_with("music = 0.2 (hook BF_MUSIC_VOLUME)"), "{}", line("music"));
-        assert!(line("master").ends_with("master = 0.75 (file line 3)") && line("aim_invert").ends_with("aim_invert = true (file line 5)"));
+        assert!(line("master").ends_with("master = 0.75 (file line 3)") && line("first_person").ends_with("first_person = true (file line 5)"));
         assert!(line("speech").ends_with("speech = 1.0 (default)") && line("monitor").ends_with("monitor = 1 (hook BF_WINDOW_MONITOR)"));
         assert_eq!(loaded.table.len(), 1 + KEYS.len());
         // a hook for a setting the file doesn't mention, and the hook that isn't a number
-        let loaded = load_text("music = 0.5", &[("BF_AIM_INVERT", "1"), ("BF_MUSIC_VOLUME", "loud"), ("BF_WINDOW_MONITOR", " 0 ")]);
-        assert_eq!((loaded.settings.aim_invert, loaded.settings.music, loaded.settings.monitor), (true, 0.5, Some(0)));
+        let loaded = load_text("music = 0.5", &[("BF_BRIGHTNESS", "1.5"), ("BF_MUSIC_VOLUME", "loud"), ("BF_WINDOW_MONITOR", " 0 ")]);
+        assert_eq!((loaded.settings.brightness, loaded.settings.music, loaded.settings.monitor), (1.5, 0.5, Some(0)));
         assert_eq!(loaded.warnings.len(), 1);
         assert!(loaded.warnings[0].contains("BF_MUSIC_VOLUME=loud") && loaded.warnings[0].contains("ignored"));
         // out of range: kept inside it
@@ -1991,15 +2027,15 @@ window_position = \"-1920,40\"
     /// the file keeps its own value for a hooked key.
     #[test]
     fn a_hooks_value_is_not_saved() {
-        let loaded = load_text("music = 0.5\naim_invert = true\n", &[("BF_MUSIC_VOLUME", "0.1"), ("BF_AIM_INVERT", "0")]);
+        let loaded = load_text("music = 0.5\nframe_cap = 144\n", &[("BF_MUSIC_VOLUME", "0.1"), ("BF_FRAME_CAP", "0")]);
         let (mut now, mut file) = (loaded.settings, loaded.file);
-        assert_eq!((now.music, now.aim_invert), (0.1, false));
+        assert_eq!((now.music, now.frame_cap), (0.1, 0));
         // a change to another key: the file has it, and the hooked keys as the file had them
         now.master = 0.3;
         file.watch(&now, 1.0);
         assert!(file.dirty);
         let text = file.text();
-        assert!(text.contains("master = 0.3\n") && text.contains("music = 0.5\n") && text.contains("aim_invert = true\n"), "{text}");
+        assert!(text.contains("master = 0.3\n") && text.contains("music = 0.5\n") && text.contains("frame_cap = 144\n"), "{text}");
         // the run changes the hooked key itself: now that goes to the file
         now.music = 0.9;
         file.watch(&now, 2.0);
@@ -2008,6 +2044,27 @@ window_position = \"-1920,40\"
         file.dirty = false;
         file.watch(&now, 3.0);
         assert!(!file.dirty);
+    }
+
+    /// The five keys that moved to the profiles (#744, `MOVED`): an older build's file with them keeps its
+    /// other keys, gives their values to the profiles' start (`Moved`, in the file's order, in any spelling of
+    /// the name), says each, keeps none of their lines (not even as a later build's), and is due at once, so
+    /// its first write leaves them out; a file without them isn't due.
+    #[test]
+    fn the_keys_that_moved_to_the_profiles_are_read_once_and_dropped() {
+        let text = "[audio]\nmusic = 0.5\n[gameplay]\naim_invert = true\nLook-Sensitivity = 0.7\nhud = false\n[controls]\nvibration = false\nunknown_key = 3\n";
+        let loaded = load_text(text, &[]);
+        assert_eq!(loaded.moved, Moved(vec![("aim_invert", "true".into()), ("look_sensitivity", "0.7".into()), ("vibration", "false".into())]));
+        assert_eq!((loaded.settings.music, loaded.settings.hud, loaded.settings.profile), (0.5, false, ProfileOptions::default()));
+        let said: Vec<&String> = loaded.warnings.iter().filter(|w| w.contains("a player profile's option since #744")).collect();
+        assert_eq!(said.len(), 3, "{:?}", loaded.warnings);
+        assert!(loaded.file.dirty, "due at once");
+        let written = loaded.file.text();
+        assert!(!written.contains("aim_invert") && !written.contains("Look-Sensitivity") && !written.contains("vibration"), "{written}");
+        assert!(written.contains("\n[controls]\nunknown_key = 3\n"), "a later build's key keeps its section: {written}");
+        assert!(written.contains("music = 0.5\n") && written.contains("hud = false\n"), "{written}");
+        let plain = load_text("music = 0.5\n", &[]);
+        assert!(!plain.file.dirty && plain.moved.0.is_empty());
     }
 
     /// The write: first change at once, later ones no more than one a second apart and the last one
@@ -2086,9 +2143,9 @@ window_position = \"-1920,40\"
     #[test]
     fn the_test_hook_parses() {
         let mut warnings = vec![];
-        let got = read_changes("music=0.3@2; aim_invert=on@1.5;nonsense;master=2@3;frobnicate=1@1;speech=quiet@2; vsync = false", &mut warnings);
+        let got = read_changes("music=0.3@2; first_person=on@1.5;nonsense;master=2@3;frobnicate=1@1;speech=quiet@2; vsync = false", &mut warnings);
         let got: Vec<(f64, &str, &str)> = got.iter().map(|c| (c.at, KEYS[c.key].name, c.text.as_str())).collect();
-        assert_eq!(got, [(0.0, "vsync", "false"), (1.5, "aim_invert", "on"), (2.0, "music", "0.3"), (3.0, "master", "2")]);
+        assert_eq!(got, [(0.0, "vsync", "false"), (1.5, "first_person", "on"), (2.0, "music", "0.3"), (3.0, "master", "2")]);
         assert_eq!(warnings.len(), 4, "{warnings:?}");
         assert!(warnings[0].contains("`nonsense`") && warnings[2].contains("`frobnicate=1@1`") && warnings[3].contains("`speech=quiet@2`") && warnings[3].contains("not a number"));
         // (the change that is made inside its range is kept, with its note: the key's own check says what it does when the hook's time comes)
@@ -2106,7 +2163,7 @@ window_position = \"-1920,40\"
         struct Frame(u32);
         let dir = scratch("app");
         let path = dir.join(FILE);
-        let hook = "music=0.25@2;music=0.5@2.5;aim_invert=true@3.5";
+        let hook = "music=0.25@2;music=0.5@2.5;first_person=true@3.5";
         let e = env(&[("BF_TEST_SETTINGS", hook), ("BF_SETTINGS_LOG", "1")], None, None);
         let loaded = build(Place::Named(path.clone()), None, None, &e);
         assert!(loaded.warnings.is_empty());
@@ -2138,16 +2195,16 @@ window_position = \"-1920,40\"
         // clock is 0.5 s at frame 0, so 2.0 s at frame 3, 2.5 s at 4 and 3.5 s at 6); the toucher that
         // only read the values through `ResMut` woke it in no other
         assert_eq!(seen, &[(0, 1.0), (3, 0.25), (4, 0.5), (6, 0.5)][..]);
-        assert!(app.world().resource::<Settings>().aim_invert, "set at 3.5 s, frame 6");
+        assert!(app.world().resource::<Settings>().first_person, "set at 3.5 s, frame 6");
         // the file: the first change (2.0 s) written at once; the second (2.5 s) waits for 3.0 s; the third (3.5 s) for 4.0 s
         let music = |text: &str| text.lines().find(|l| l.starts_with("music")).map(str::to_string);
         assert_eq!(writes[2], "", "nothing before the first change");
         assert_eq!(music(&writes[3]).as_deref(), Some("music = 0.25"), "written at once, in the frame of the change");
         assert_eq!(music(&writes[4]).as_deref(), Some("music = 0.25"), "the second change, half a second later, waits");
         assert_eq!(music(&writes[5]).as_deref(), Some("music = 0.5"), "and is written when the second is up (3.0 s)");
-        assert!(!writes[5].contains("aim_invert = true"));
-        assert!(!writes[6].contains("aim_invert = true"), "the third (3.5 s) waits for 4.0 s: {}", writes[6]);
-        assert!(writes[7].contains("aim_invert = true") && writes[7].contains("music = 0.5"), "{}", writes[7]);
+        assert!(!writes[5].contains("first_person = true"));
+        assert!(!writes[6].contains("first_person = true"), "the third (3.5 s) waits for 4.0 s: {}", writes[6]);
+        assert!(writes[7].contains("first_person = true") && writes[7].contains("music = 0.5"), "{}", writes[7]);
     }
 
     /// The demo's end writes what is waiting, inside the second.

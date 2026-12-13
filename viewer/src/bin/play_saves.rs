@@ -1,8 +1,8 @@
 //! Reloaded's saves (#738, the first ticket of the saving epic #27; viewer/docs/saves.md): the files that
 //! keep a player's progress from one run to the next, as text beside the settings file. This module is the
 //! store: where the files are, how they are read and written, and the records the epic's later tickets keep
-//! in them. It has no screen, and nothing in the game saves through it yet: the unlocks are #739's, the
-//! campaigns #741's, the profiles #744's and their stats #745's.
+//! in them. It has no screen: the profiles' screens save through it (#744, play_profiles.rs); the unlocks are
+//! #739's, the campaigns #741's and the profiles' stats #745's.
 //!
 //! **The game's three stores** (todo/27-saving-progress/leads.md §1), and Reloaded's file for each, in
 //! `%APPDATA%\BruteForceReloaded\saves\` (`folder_of`; the product owner's decision 3 of 2026-12-13: beside
@@ -173,6 +173,55 @@ const NAME_TAKEN: &str = "A saved game by that name already exists.";
 /// The game's refusal of a built-in's name for a made profile or campaign (h_16613b37: 0x7dbc0, 0x7df10 and
 /// FUN_0007f4b0 compare the name with DEFAULT's and INVERTED's; XCreateSaveGame's 0x52 too).
 const RESERVED_NAME: &str = "This name is reserved for default profiles.";
+
+/// The string-table ids of the game's words above (string-table-en.xml): a screen shows a refusal in the
+/// run's language from its id (`words_id`), where the text here is the log's and the console's. The table's
+/// h_16613b37 breaks its line after "reserved", as the game's box shows it (todo/27-saving-progress take04).
+const WORDS_IDS: [(&str, u32); 8] = [
+    (EMPTY_NAME, 0x06CD_8112),
+    (NAME_TAKEN, 0x1D9B_D84C),
+    (RESERVED_NAME, 0x1661_3B37),
+    (MAX_PROFILES_MADE, 0xF8B6_C887),
+    (MAX_CAMPAIGNS_MADE, 0x0B88_3796),
+    (TOO_MANY_PROFILES, 0x12B9_D417),
+    (TOO_MANY_CAMPAIGNS, 0xE246_282D),
+    (UNREADABLE_INSTALL, 0x0E57_E2BF),
+];
+
+/// The string-table id of a refusal or a message in the game's words (`WORDS_IDS`), for a screen to show it in
+/// the run's language; None for Reloaded's own reasons (a write the system refused, ...), which a screen shows
+/// as they are.
+pub fn words_id(text: &str) -> Option<u32> {
+    WORDS_IDS.iter().find(|(words, _)| *words == text).map(|&(_, id)| id)
+}
+
+/// Why a new save of this kind may not be named `name`, in the game's words, or None: an empty or blank name
+/// (h_06cd8112), a built-in profile's (h_16613b37, `Kind::reserved`), a name whose file is one of `taken`'s
+/// (h_1d9bd84c: the names the run has of that kind, compared by their files' names in any case, `file_stem`,
+/// as the store's CREATE_NEW finds the file), or one more than the game's limit (h_f8b6c887, h_0b883796). The
+/// checks a new save's DONE makes before `Saves::create` (FUN_00101ef0 for a profile, through the game's
+/// S.vt+0x190, 0x7dbc0): `create` makes them against the disk too, and a run without a folder, where `create`
+/// writes nothing and finds nothing, makes them here against the run's own list. For a profile (#744) and a
+/// campaign (#741); the install file has no name to refuse.
+pub fn name_refusal(kind: Kind, name: &str, taken: &[String]) -> Option<&'static str> {
+    if kind == Kind::Install {
+        return None;
+    }
+    if name.trim().is_empty() {
+        return Some(EMPTY_NAME);
+    }
+    if kind.reserved(name) {
+        return Some(RESERVED_NAME);
+    }
+    let stem = file_stem(name).map(|s| s.to_lowercase());
+    if taken.iter().any(|t| file_stem(t).map(|s| s.to_lowercase()) == stem) {
+        return Some(NAME_TAKEN);
+    }
+    match kind.limit() {
+        Some((max, _, made)) if taken.len() >= max => Some(made),
+        _ => None,
+    }
+}
 
 // ---------------------------------------------------------------------------------------------
 // The kinds of save, and their files' names.
@@ -788,8 +837,11 @@ pub trait Record: Sized {
 /// PREFERENCES' A (FUN_00105170, for its volumes: settings.toml's here). It is a record of its own, apart from the unlocks' (`GlobalFlags`), as the game had a file and
 /// a saver for each: each writes only its own section, so a copy of one that a ticket holds never undoes
 /// what another saved in the other. Its volumes and two bools aren't Reloaded's (settings.toml has the
-/// volumes).
-#[derive(Clone, Debug, Default, PartialEq)]
+/// volumes). **A resource** (`plugin`): the run's one copy, read as Reloaded starts (the game kept the record
+/// it read at its start, session+0x590, FUN_0007b710, and 0x7b5f0 writes that one), which a screen changes and
+/// saves (`Saves::save`): the last profile at each choice of one (#744, play_profiles.rs), the last campaign
+/// (#741).
+#[derive(Clone, Debug, Default, PartialEq, Resource)]
 pub struct GlobalData {
     /// the last profile played, by name (`BUILT_INS`' for DEFAULT and INVERTED): the T: drive's
     /// `global-data` keeps its id (`last-profile`, h_f4ba9112, the record's +8); none at first
@@ -1011,6 +1063,21 @@ impl ProfileSave {
     /// built in, its id `profile_id`.
     pub fn new(name: &str) -> ProfileSave {
         ProfileSave { name: name.to_string(), id: profile_id(name), built_in: false, options: ProfileOptions::default() }
+    }
+
+    /// DEFAULT and INVERTED as common's two files hold them (`SaveDefaults::built_ins` reads the files; a test
+    /// holds the two to these, so the run needn't open common.tgz for them): their names (`BUILT_INS`), their
+    /// profile-ids h_0a6de845 and h_15a3164e, built in, DEFAULT's options, and INVERTED's the same but AIMING
+    /// (`aim-invert-enabled` true, the one attribute the files differ in).
+    pub fn built_ins() -> [ProfileSave; 2] {
+        let default = ProfileSave { name: BUILT_INS[0].to_string(), id: 0x0A6D_E845, built_in: true, options: ProfileOptions::default() };
+        let inverted = ProfileSave {
+            name: BUILT_INS[1].to_string(),
+            id: 0x15A3_164E,
+            built_in: true,
+            options: ProfileOptions { aim_invert: true, ..ProfileOptions::default() },
+        };
+        [default, inverted]
     }
 
     /// The profile a game's `<player-profile>` record holds (a built-in's file, common/profiles/*.xmb), named
@@ -1517,9 +1584,8 @@ impl Saves {
     /// whatever it holds, a file this run couldn't read too ("A saved game by that name already exists.",
     /// h_1d9bd84c: `NAME_TAKEN`), and for one more than the game's limit (h_f8b6c887, h_0b883796: `count`);
     /// and as `save` is for a record that may not be saved, a built-in's name and an empty name (its notes).
-    /// The file holds only the record's sections. The install file isn't created: `save` makes it. (Nothing
-    /// creates yet but the tests: a new campaign is #741's, a new profile #744's.)
-    #[allow(dead_code)]
+    /// The file holds only the record's sections. The install file isn't created: `save` makes it. A new
+    /// profile's is ENTER NAME's DONE (#744, play_profiles.rs); a new campaign's is #741's.
     pub fn create<R: Record>(&mut self, record: &R, defaults: &R::Defaults) -> Result<(), String> {
         let result = self.write(record, defaults, true);
         if let Err(why) = &result {
@@ -1539,9 +1605,9 @@ impl Saves {
     /// built-in profile's name (h_16613b37), an empty name (h_06cd8112), a file a load of this run couldn't
     /// read, or a list at its first read (never written: the module notes), a file that can't be read now (this
     /// save's own read: its reason, which the caller shows; a later save may write), a file of another save's
-    /// name (h_1d9bd84c); and a write the system refuses, which is said. (Nothing saves yet but the tests: the
-    /// save tickets #739-#745 call it at the game's moments.)
-    #[allow(dead_code)]
+    /// name (h_1d9bd84c); and a write the system refuses, which is said. The profiles save their options, and
+    /// the install file its last profile (#744, play_profiles.rs); the other save tickets call it at the game's
+    /// moments.
     pub fn save<R: Record>(&mut self, record: &R, defaults: &R::Defaults) -> Result<(), String> {
         let result = self.write(record, defaults, false);
         if let Err(why) = &result {
@@ -1626,9 +1692,8 @@ impl Saves {
     /// Deletes a save (the game's S.vt+0x198, FUN_0007e0a0, and S.vt+0x1c8, 0x7e190: XDeleteSaveGame): its
     /// file, and the stale temporary files beside it. A file this run couldn't read may be deleted (the game's
     /// A to its message: FUN_0007bd70 deletes the file and starts from the defaults), and a new one made after
-    /// (`create`; the install file's `save`). Nothing there, or no folder, is no error. (Nothing deletes yet but the tests: SELECT
-    /// PROFILE's X and the campaigns' delete are #744's and #741's.)
-    #[allow(dead_code)]
+    /// (`create`; the install file's `save`). Nothing there, or no folder, is no error. SELECT PROFILE's X
+    /// deletes a profile (#744, play_profiles.rs); the campaigns' delete is #741's.
     pub fn delete(&mut self, kind: Kind, name: &str) -> Result<(), String> {
         let path = match self.path(kind, name) {
             Ok(path) => path,
@@ -1684,14 +1749,17 @@ impl Saves {
     }
 }
 
-/// Puts the saves in the app: the `Saves` resource of this run's environment, and with BF_SAVE_LOG the
-/// survey of the folder (`Saves::survey`). No system: the schedule is the one Reloaded had without it.
+/// Puts the saves in the app: the `Saves` resource of this run's environment, with BF_SAVE_LOG the survey of
+/// the folder (`Saves::survey`), and the install file's `GlobalData`, read once (its defaults, no last profile
+/// or campaign, when there is no file or no folder, or the file can't be read: then this run never writes it,
+/// `Saves::load`). No system: the schedule is the one Reloaded had without it.
 pub fn plugin(app: &mut App) {
     let mut saves = Saves::new(&Env::current());
     if saves.log {
         saves.survey(&super::data_dir());
     }
-    app.insert_resource(saves);
+    let global = saves.load::<GlobalData>(INSTALL, &()).ok().flatten().unwrap_or_default();
+    app.insert_resource(saves).insert_resource(global);
 }
 
 #[cfg(test)]
@@ -2356,9 +2424,9 @@ mod tests {
         assert_eq!(saves.list(Kind::Campaign).names.len(), MAX_CAMPAIGNS);
     }
 
-    /// A profile's options read back as they were written, with settings.toml's keys and words; DEFAULT's are
+    /// A profile's options read back as they were written, with settings.toml's old keys and words; DEFAULT's are
     /// comments only; a hand edit's Look Sensitivity outside 0 to 1 is kept inside and said, a word that isn't
-    /// one keeps the default; and DEFAULT's options are settings.toml's defaults.
+    /// one keeps the default; and the run's options in force start as DEFAULT's (#744).
     #[test]
     fn profile_options_read_back() {
         let dir = scratch("options");
@@ -2379,8 +2447,28 @@ mod tests {
         assert_eq!(p3.options, ProfileOptions { look_sensitivity: 1.0, vibration: false, ..ProfileOptions::default() });
         assert_eq!(said(&saves, "outside 0.0 to 1.0, kept at 1.0"), 1);
         assert_eq!(said(&saves, "line 5: "), 1);
-        let s = super::super::settings::Settings::default();
-        assert_eq!(ProfileOptions::default(), ProfileOptions { aim_invert: s.aim_invert, look_sensitivity: s.look_sensitivity, trigger_setup: s.trigger_setup, thumbstick_setup: s.thumbstick_setup, vibration: s.vibration });
+        assert_eq!(super::super::settings::Settings::default().profile, ProfileOptions::default());
+    }
+
+    /// A new save's name is refused in the game's words (the profile's ENTER NAME, #744; the campaign's, #741):
+    /// an empty or blank name, a built-in's in any case, a name whose file one of the run's saves has (in any
+    /// case, `file_stem`), and one more than the limit; the install file has no name to refuse. The game's words
+    /// have their string-table ids; Reloaded's own reasons have none.
+    #[test]
+    fn names_refused() {
+        let taken: Vec<String> = vec!["PLAYER001".into(), "Tex's".into()];
+        assert_eq!(name_refusal(Kind::Profile, "", &taken), Some(EMPTY_NAME));
+        assert_eq!(name_refusal(Kind::Profile, "   ", &taken), Some(EMPTY_NAME));
+        assert_eq!(name_refusal(Kind::Profile, "default", &taken), Some(RESERVED_NAME));
+        assert_eq!(name_refusal(Kind::Campaign, " INVERTED ", &taken), Some(RESERVED_NAME));
+        assert_eq!(name_refusal(Kind::Profile, "player001", &taken), Some(NAME_TAKEN));
+        assert_eq!(name_refusal(Kind::Profile, "Tex?s", &taken), Some(NAME_TAKEN));
+        assert_eq!(name_refusal(Kind::Profile, "PLAYER002", &taken), None);
+        let full: Vec<String> = (0..MAX_PROFILES).map(|k| format!("P{k:03}")).collect();
+        assert_eq!(name_refusal(Kind::Profile, "ONE MORE", &full), Some(MAX_PROFILES_MADE));
+        assert_eq!(name_refusal(Kind::Install, "", &taken), None);
+        assert_eq!((words_id(RESERVED_NAME), words_id(EMPTY_NAME), words_id(NAME_TAKEN)), (Some(0x1661_3B37), Some(0x06CD_8112), Some(0x1D9B_D84C)));
+        assert_eq!(words_id("the disk is full"), None);
     }
 
     /// The built-in profiles of the game's files (common/profiles): DEFAULT and INVERTED, built in, their ids
@@ -2394,6 +2482,7 @@ mod tests {
         assert_eq!((inverted.name.as_str(), inverted.id, inverted.built_in), ("INVERTED", 0x15A3_164E, true));
         assert_eq!(default.options, ProfileOptions::default());
         assert_eq!(inverted.options, ProfileOptions { aim_invert: true, ..ProfileOptions::default() });
+        assert_eq!(d.built_ins, ProfileSave::built_ins(), "the run's built-ins are the files'");
         let dir = scratch("built_ins");
         let mut saves = saves_in(&dir.0);
         assert!(saves.create(default, &()).is_err() && saves.save(inverted, &()).is_err(), "never made or saved");

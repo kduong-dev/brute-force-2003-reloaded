@@ -581,7 +581,7 @@ pub(super) fn gunner(mut commands: Commands, mut ctl: ResMut<TurretControl>, mut
     let zoom = s.zoom.max(1.0);
     let x = (right.x + left.x).clamp(-1.0, 1.0).powi(3);
     let y = (right.y + left.y).clamp(-1.0, 1.0).powi(3);
-    let sign = pause_menu::AimInvert(settings.aim_invert).sign();
+    let sign = pause_menu::AimInvert(settings.profile.aim_invert).sign();
     // the turret HUD's rings follow these (0x22acbd: x^3 and y^3 x the aim-invert sign, the values the
     // wanted angles turn by, play_turret_hud.rs) and, the demo's own, the mouse's turn as a stick push
     // of the same turn rate, averaged over the last 50 ms of frames (the game has no mouse; with the
