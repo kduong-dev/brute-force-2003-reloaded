@@ -6,7 +6,8 @@
 //!  - **What a map file holds** (`MapFile`; the format is in viewer/docs/editor.md, "Saving and
 //!    loading a map"): the level it's made on; what the tools placed (play_editor.rs `Placements`:
 //!    objects, an effect that stays among them (#691, play_editor_effects.rs: the object words `effect`
-//!    and `ale_effect`), scenery, NPCs, each with its number, its place and turn and whether it hangs or drops;
+//!    and `ale_effect`), scenery, NPCs, each with its number, its place and turn and whether it hangs or drops
+//!    (and how deep a piece or an object is set into the ground, `sunk`: #769, play_editor_select.rs);
 //!    an NPC's number, type, team, behaviour, level placement and gun; a turret's team; an object's or
 //!    piece's light, `"light": "indoor"` or `"outdoor"`, left out for "as its level", #705,
 //!    play_editor_indoor.rs); the lights
@@ -239,8 +240,9 @@ pub(super) struct FileSquad {
 }
 
 /// A placed thing (play_editor.rs `Placement`): its number, what it is, where it was put (an object's
-/// lowest point, a piece's origin, an NPC's feet, a light's middle) and its turn (rad), and whether it
-/// was put in the air.
+/// lowest point, a piece's origin, an NPC's feet, a light's middle) and its turn (rad), whether it
+/// was put in the air, and how far (m) under the ground it's set (#769: the selection takes a piece or
+/// an object under it with Alt held; 0 on it, in the air and for what doesn't sink, the file's `sunk`).
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct FilePlacement {
     pub(super) id: u32,
@@ -248,6 +250,7 @@ pub(super) struct FilePlacement {
     pub(super) at: Vec3,
     pub(super) yaw: f32,
     pub(super) air: bool,
+    pub(super) sunk: f32,
 }
 
 /// What a placed thing is (play_editor.rs `Thing`, with a grenade by its type's name, not its place in
@@ -898,9 +901,10 @@ fn pool_json(p: &Pool) -> Value {
     ])
 }
 
-/// A placed thing as the file writes it: its number and kind, what it is, then where; a light (#189,
-/// in the file's `lights`) its number, colour, intensity and range, then where (no kind: its section
-/// says it).
+/// A placed thing as the file writes it: its number and kind, what it is, then where (and how deep it's
+/// set into the ground, `sunk`, only where it is: #769, so a file of nothing sunk is as before); a light
+/// (#189, in the file's `lights`) its number, colour, intensity and range, then where (no kind: its
+/// section says it).
 fn placement_json(p: &FilePlacement) -> Value {
     let mut m: Vec<(&str, Value)> = vec![("id", Value::uint(p.id as u64))];
     match &p.thing {
@@ -945,7 +949,25 @@ fn placement_json(p: &FilePlacement) -> Value {
     m.push(("at", vec3(p.at)));
     m.push(("yaw", Value::f32(p.yaw)));
     m.push(("air", Value::Bool(p.air)));
+    if p.sunk > 0.0 {
+        m.push(("sunk", Value::f32(p.sunk)));
+    }
     Value::object(m)
+}
+
+/// Member `sunk` (`placement_json`, #769): how far (m) a placed thing's lowest point is set into the
+/// ground under it, 0 if it's missing (on the ground, in the air, a file from before #769) or the thing
+/// hangs (`air`: what's in the air isn't set into the ground); else a number from 0 to MAX_REACH, or why
+/// it isn't. Its `at` is where it is, under the ground already: this says where its ground is.
+fn sunk_at(v: &Value, air: bool) -> Result<f32, String> {
+    match v.get("sunk") {
+        None | Some(Value::Null) => Ok(0.0),
+        Some(s) => {
+            let sunk = s.as_f32().filter(|d| d.is_finite() && (0.0..=MAX_REACH).contains(d))
+                .ok_or_else(|| format!("its sunk isn't a depth from 0 to {MAX_REACH} m"))?;
+            Ok(if air { 0.0 } else { sunk })
+        }
+    }
 }
 
 /// An object's or piece's light (#705) as the file writes it: `"light": "indoor"` or `"outdoor"`, and
@@ -965,7 +987,7 @@ fn light_at(v: &Value) -> Result<LightUse, String> {
 }
 
 /// A placed thing read (`placement_json`), or why it can't be: its number and an NPC's number from 1 to
-/// MAX_ID (`id_at`).
+/// MAX_ID (`id_at`), its depth in the ground from 0 to MAX_REACH (`sunk_at`, #769).
 fn read_placement(v: &Value) -> Result<FilePlacement, String> {
     let id = id_at(v, "id", "number")?;
     let kind = text_at(v, "kind")?;
@@ -998,7 +1020,9 @@ fn read_placement(v: &Value) -> Result<FilePlacement, String> {
         },
         other => return Err(format!("a thing of a kind this demo doesn't know (\"{other}\")")),
     };
-    Ok(FilePlacement { id, thing, at: vec3_at(v, "at")?, yaw: yaw_at(v)?, air: flag_at(v, "air", false)? })
+    // (read in the order they were before #769, so an entry wrong in two says the same of it)
+    let (at, yaw, air) = (vec3_at(v, "at")?, yaw_at(v)?, flag_at(v, "air", false)?);
+    Ok(FilePlacement { id, thing, at, yaw, air, sunk: sunk_at(v, air)? })
 }
 
 /// Member `yaw` as a number, 0 if it's missing.
@@ -1021,7 +1045,8 @@ fn read_light(v: &Value) -> Result<FilePlacement, String> {
     };
     let lamp = Lamp { colour: [c[0], c[1], c[2]], intensity, range: number_at(v, "range")? };
     super::editor_lights::check(&lamp)?;
-    Ok(FilePlacement { id, thing: FileThing::Light(lamp), at: vec3_at(v, "at")?, yaw: yaw_at(v)?, air: flag_at(v, "air", true)? })
+    // (a light isn't set into the ground, #769: the selection keeps it over it)
+    Ok(FilePlacement { id, thing: FileThing::Light(lamp), at: vec3_at(v, "at")?, yaw: yaw_at(v)?, air: flag_at(v, "air", true)?, sunk: 0.0 })
 }
 
 /// A level object's change read (its place in the level, type and name; moved to `at` turned
@@ -1930,7 +1955,7 @@ fn gather(name: &str, kept: &Kept, input: &Input, making: &Making, reading: &Rea
             }
             Thing::Light(l) => FileThing::Light(*l),
         };
-        placed.push(FilePlacement { id: p.id, thing, at: p.at, yaw: p.yaw, air: p.air });
+        placed.push(FilePlacement { id: p.id, thing, at: p.at, yaw: p.yaw, air: p.air, sunk: p.sunk });
     }
     // the level's objects: those deleted, and those moved (and not deleted) at their roots' poses now
     let deleted: BTreeSet<u32> = making.edits.deleted().collect();
@@ -2258,6 +2283,10 @@ fn load_things(p: &mut Pending, kits: &super::grenade::GrenadeKits, input: &Inpu
         match made {
             Ok((thing, what, piece)) => {
                 p.asked.push((e.id, what, piece));
+                // (set as deep into the ground as it was saved, #769: what sinks, as the selection's undo
+                // makes one again, `Things::remake`; an NPC's, a loose object's or a light's depth is none)
+                let sunk = if super::editor_select::sinks(&thing) { e.sunk } else { 0.0 };
+                making.placements.sink_next(e.id, sunk);
                 remakes.push(Remake { id: e.id, thing, at: e.at, yaw: e.yaw, air: e.air, same: true });
             }
             Err(why) => {
@@ -2415,16 +2444,16 @@ mod tests {
             placed: vec![
                 FilePlacement { id: 1, thing: FileThing::Object { what: ObjectKind::Turret, key: 0x13e0_90b2, team: Some(1), label: "Human turret (e05)".into(),
                                                                 light: LightUse::Outdoor },
-                                at: Vec3::new(3.0, -1.05, 4.5), yaw: 1.0 / 3.0, air: false },
+                                at: Vec3::new(3.0, -1.05, 4.5), yaw: 1.0 / 3.0, air: false, sunk: 0.0 },
                 FilePlacement { id: 2, thing: FileThing::Object { what: ObjectKind::Grenade, key: 0x0000_0001, team: None, label: String::new(), light: LightUse::Level },
-                                at: Vec3::new(1e-7, 2.5, -3.25), yaw: 0.0, air: true },
+                                at: Vec3::new(1e-7, 2.5, -3.25), yaw: 0.0, air: true, sunk: 0.0 },
                 FilePlacement { id: 4, thing: FileThing::Scenery { zone: "sdm_e34".into(), kind: 0xdead_beef, archetype: 0x0bad_f00d, light: LightUse::Indoor },
-                                at: Vec3::new(-10.0, -1.05, 10.0), yaw: std::f32::consts::PI, air: false },
+                                at: Vec3::new(-10.0, -1.05, 10.0), yaw: std::f32::consts::PI, air: false, sunk: 0.0 },
                 FilePlacement { id: 5, thing: FileThing::Npc { number: 3, kind: 0x5555_aaaa, team: 1, fight: false, follow: true, frozen: true,
                                                                placement: Some(0x0102_0304), gun: Some(0x0a0b_0c0d) },
-                                at: Vec3::new(6.0, -1.05, -6.0), yaw: -2.0, air: false },
+                                at: Vec3::new(6.0, -1.05, -6.0), yaw: -2.0, air: false, sunk: 0.0 },
                 FilePlacement { id: 6, thing: FileThing::Light(Lamp { colour: [0.941_177, 0.321_569, 0.047_059], intensity: 1.5, range: 9.0 }),
-                                at: Vec3::new(2.0, 1.45, -2.0), yaw: 0.0, air: true },
+                                at: Vec3::new(2.0, 1.45, -2.0), yaw: 0.0, air: true, sunk: 0.0 },
             ],
             level_objects: vec![
                 LevelEdit { index: 3, kind: 0xe04e_5a0e, name: 0x0000_0042, pose: Some((Vec3::new(1.5, 0.25, -9.0), Quat::from_rotation_y(0.7))) },
@@ -2464,7 +2493,7 @@ mod tests {
         let placed: Vec<FilePlacement> = kinds.iter().enumerate().map(|(i, &kind)| {
             let (what, key) = ObjectKind::of(kind, Some(&kits)).expect("an effect has its word");
             FilePlacement { id: i as u32 + 1, thing: FileThing::Object { what, key, team: None, label: format!("effect {i}"), light: LightUse::Level },
-                            at: Vec3::new(i as f32, 2.25, -1.0 / 3.0), yaw: 0.5 * i as f32, air: i == 1 }
+                            at: Vec3::new(i as f32, 2.25, -1.0 / 3.0), yaw: 0.5 * i as f32, air: i == 1, sunk: 0.0 }
         }).collect();
         let map = MapFile { placed, ..sample() };
         let text = map.to_json();
@@ -2486,7 +2515,7 @@ mod tests {
         let hummer = super::super::vehicles::HUMMER;
         let placed = |id, air| FilePlacement { id, thing: FileThing::Object { what: ObjectKind::Vehicle, key: hummer, team: None, label: "Hummer".into(),
                                                                                     light: LightUse::Level },
-                                               at: Vec3::new(0.0, -1.05 + if air { 6.0 } else { 0.0 }, -8.0), yaw: 0.25, air };
+                                               at: Vec3::new(0.0, -1.05 + if air { 6.0 } else { 0.0 }, -8.0), yaw: 0.25, air, sunk: 0.0 };
         let map = MapFile { version: VERSION, level: "flat".into(), placed: vec![placed(1, false), placed(2, true)], ..default() };
         let text = map.to_json();
         assert!(text.contains("\"object\": \"vehicle\"") && text.contains("\"type\": \"h_f624d98a\""), "{text}");
@@ -2497,6 +2526,37 @@ mod tests {
         assert_eq!(ObjectKind::of(Kind::Vehicle(hummer), None), Some((ObjectKind::Vehicle, hummer)));
         assert_eq!(ObjectKind::Vehicle.kind(hummer, &super::super::grenade::GrenadeKits::default()), Some(Kind::Vehicle(hummer)));
         assert_eq!((ObjectKind::named("vehicle"), ObjectKind::Vehicle.word()), (Some(ObjectKind::Vehicle), "vehicle"));
+        assert_eq!(VERSION, 1);
+    }
+
+    /// #769: a piece set into the ground is written with its depth (`sunk`, only where it has one: a file
+    /// of nothing sunk is as before) and read back the same, to the bit; one in the air reads none, and a
+    /// depth that isn't one (under 0, past MAX_REACH, not a number) skips its entry, saying why, and keeps
+    /// it. The version stays 1: an older build passes the member over and has the piece where its `at`
+    /// is, under the ground.
+    #[test]
+    fn a_sunk_piece_round_trips() {
+        let piece = |id, sunk: f32| FilePlacement { id, thing: FileThing::Scenery { zone: "sdm_e34".into(), kind: 0xdead_beef, archetype: 0x0bad_f00d,
+                                                                                    light: LightUse::Level },
+                                                    at: Vec3::new(1.0, -1.05 - sunk, 2.0), yaw: 0.5, air: false, sunk };
+        let map = MapFile { version: VERSION, level: "flat".into(), placed: vec![piece(1, 0.4), piece(2, 1.0 / 3.0), piece(3, 0.0)], ..default() };
+        let text = map.to_json();
+        assert_eq!(text.matches("\"sunk\"").count(), 2, "{text}");
+        let (back, problems) = MapFile::from_json(&text).expect("read back");
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(back, map);
+        assert_eq!(back.to_json(), text);
+        let entry = |extra: &str| {
+            format!(r#"{{ "format": "bf_play map", "level": "flat", "placed": [
+                {{ "id": 1, "kind": "scenery", "level": "sdm_e34", "type": "h_deadbeef", "archetype": "h_0badf00d", "at": [0, 0, 0]{extra} }} ] }}"#)
+        };
+        let (aloft, problems) = MapFile::from_json(&entry(r#", "air": true, "sunk": 0.5"#)).expect("read");
+        assert!(problems.is_empty() && aloft.placed[0].air && aloft.placed[0].sunk == 0.0, "{problems:?}");
+        for bad in [r#", "sunk": -0.5"#, r#", "sunk": 20000"#, r#", "sunk": "deep""#] {
+            let (m, problems) = MapFile::from_json(&entry(bad)).expect("read");
+            assert!(m.placed.is_empty() && problems.len() == 1 && problems[0].contains("sunk"), "{bad}: {problems:?}");
+            assert_eq!(m.kept.placed.len(), 1);
+        }
         assert_eq!(VERSION, 1);
     }
 

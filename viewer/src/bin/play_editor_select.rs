@@ -27,6 +27,18 @@
 //!    keeps its height. A loose object (a pickup, a gun, a grenade) lies down where it's let go on the
 //!    ground and falls from where it's let go in the air (play_pickups.rs `PutDown`), as the object
 //!    tool puts one (#116).
+//!  - **Under the ground** (#769, the product owner's ask: a half-buried rock, a crate set into the
+//!    floor): a placed piece of scenery, breakable, turret, stand, hummer or effect that stays
+//!    (`Things::sinks`) taken down with Alt held (Page Down, Shift + the wheel, a Shift-drag, which reads
+//!    Alt each frame) doesn't stop at the ground: it goes on by the same steps and grid, its lowest point
+//!    under the floor under it, which stays its ground. Its listing keeps how deep (`Placement::sunk`,
+//!    `Lie`), and its ground is looked for from where it would stand on it (`Things::base`), so its notes
+//!    say "-0.40 m up", moved across it keeps its depth under the ground where it goes, End stands it
+//!    on the floor it's set into, Page Down without Alt takes it no further down (nor up onto the
+//!    ground) and Page Up brings it up by the step. A copy is set as deep where it's put, an undo or a
+//!    redo puts the depth back, a map file saves it (play_editor_maps.rs `sunk`), and the map editor's
+//!    ground sculpted under it takes it along, its depth kept (`reseat`). An NPC, a loose object and a
+//!    light keep to the ground with Alt as without, and a level's object has no stop to pass.
 //!  - **The level's own objects** (`Things::move_level`) move with their collision, their blocker and
 //!    the faces shots meet (#553: `Arena::movable` at the level's placement, `Arena::move_object`),
 //!    a breakable one's record too (play_scenery.rs `Scenery::moved`; its decals follow its model,
@@ -134,16 +146,20 @@
 //! Test hooks (play_testtools.rs `read_hooks`, timed on the controlled character's clock; edit mode
 //! only, each as its key or button does): BF_EDITOR_EDIT=<s>,<edit>[,<values>][;...] (`Op::read`):
 //! `select,<placed:n|npc:n|level:i|h_name|name|pointer|none>`, `move,<dx>,<dz>[,<dy>]`,
-//! `moveto,<x>,<z>[,<height above the ground>]`, `nudge,<left|right|away|back|up|down>[,fast]`, `drop`,
+//! `moveto,<x>,<z>[,<height above the ground>]` (under 0 a placed piece or object is set that far into the
+//! ground, #769; the rest go to 0), `nudge,<left|right|away|back|up|down>[,fast][,alt]` (`alt`: Alt
+//! held, under the ground, #769), `drop`,
 //! `turn,<deg>` (counter-clockwise from above), `turnto,<deg>`, `copy`, `paste[,<x>,<z>]`, `duplicate`,
 //! `delete`, `undo[,<n>]`, `redo[,<n>]`, `snap,<grid m|off|next>[,<angle deg|off|next>]`, `look`,
 //! `weapon,<weapon|own>` (the selected NPC given that gun, a label or hash as BF_TEST_WEAPON names one,
 //! or its type's own again; #629), `weapons[,off]` (the gun list opens, or closes) and
 //! `light[,<level|indoor|outdoor>]` (#705: the selected piece's light, or the next one).
-//! BF_EDITOR_DRAG=<s>,<x0>,<y0>,<x1>,<y1>[,<secs>[,shift]]: the left button pressed at (x0, y0) (0..1
-//! across and down the window, BF_TEST_POINTER's), the pointer taken to (x1, y1) over `secs` s (0.5 by
-//! default, eased) and let go, Shift held if `shift`. BF_TOOLS_LOG prints each edit, what it did and
-//! the history's depth.
+//! BF_EDITOR_DRAG=<s>,<x0>,<y0>,<x1>,<y1>[,<secs>[,shift][,alt]]: the left button pressed at (x0, y0)
+//! (0..1 across and down the window, BF_TEST_POINTER's), the pointer taken to (x1, y1) over `secs` s (0.5
+//! by default, eased) and let go, Shift held if `shift`, Alt held all along if `alt` (#769).
+//! BF_EDITOR_WHEEL=<s>,<notches>: the wheel over the world turned that way (up more than 0) that frame,
+//! a step as a frame of the mouse's wheel is, with the keys held then (BF_TEST_KEYS' `shift` and `alt` due
+//! at the same time: #769). BF_TOOLS_LOG prints each edit, what it did and the history's depth.
 
 use std::collections::{HashSet, VecDeque};
 
@@ -223,6 +239,10 @@ const MAKE_WAIT: f32 = 30.0;
 /// How far (m) above its resting height a thing must be to be in the air: AIR_MIN_HEIGHT, the
 /// object tool's.
 const ON_GROUND: f32 = AIR_MIN_HEIGHT;
+/// How far (m) under its ground a thing's lowest point must be to be set into it (#769, `depth_under`):
+/// half a centimetre, under the last place the notes give ("-0.01 m up"), so a rounding of the floor's
+/// height isn't a depth. Reloaded's own (the game has no editor).
+const SUNK_MIN: f32 = 0.005;
 /// How far (m) under where it was a deleted level object is put, its collision with it, out of every
 /// query's way (the demo's: deeper than any level goes; `Things::delete`).
 const PARK_DEPTH: f32 = 1000.0;
@@ -340,12 +360,73 @@ impl Asks {
     }
 }
 
+/// How a placed thing lies where it's put (`Things::put`, a pose step's before and after): whether it
+/// hangs in the air, and how far (m) under its ground its lowest point is set (#769, `Placement::sunk`:
+/// Alt took it under; 0 on the ground or in the air, and for what doesn't sink, `Things::sinks`).
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+struct Lie {
+    air: bool,
+    sunk: f32,
+}
+
+impl Lie {
+    /// The words a move's message ends its place with: ", in the air", ", 0.40 m under the ground"
+    /// (#769), or none on the ground.
+    fn words(&self) -> String {
+        match (self.air, self.sunk > 0.0) {
+            (true, _) => ", in the air".into(),
+            (false, true) => format!(", {:.2} m under the ground", self.sunk),
+            (false, false) => String::new(),
+        }
+    }
+}
+
+/// How far (m) a lowest point at `base` is under `ground`: its depth set into it (#769), none within
+/// SUNK_MIN (the rounding's) or over it.
+fn depth_under(ground: f32, base: f32) -> f32 {
+    let d = ground - base;
+    if d > SUNK_MIN { d } else { 0.0 }
+}
+
+/// What a move up or down keeps a thing to (`edit`'s steps, `dragged`, `drag_lie`): its origin's least
+/// height over the ground (`Things::rest`; None, a level object's: no stop), whether it goes under the
+/// ground with Alt (`Things::sinks`, #769) and how far it's set into it now (`Things::sunk`), and whether
+/// it can hang in the air (a placed thing; a level object keeps its height over the floor).
+#[derive(Clone, Copy, Debug)]
+struct UpDown {
+    rest: Option<f32>,
+    sinks: bool,
+    sunk: f32,
+    placed: bool,
+}
+
+impl UpDown {
+    /// Where its origin goes taken up or down from `from` to `y` (on the grid already) over `ground`
+    /// (the floor it's measured against), and how it lies there. A move down stops with its origin its
+    /// least height over the ground (#187), but one that sinks with Alt held (`deep`, #769) goes on under
+    /// it by the step; one set into the ground already isn't taken further down without Alt, nor brought
+    /// up onto the ground (it stays where it is, or comes up by the step). In the air once more than
+    /// ON_GROUND over its stop (a placed one); set into the ground as far as its lowest point is under it
+    /// (`depth_under`, one that sinks).
+    fn to(&self, y: f32, from: f32, ground: f32, deep: bool) -> (f32, Lie) {
+        let to = match self.rest {
+            None => y,
+            Some(_) if self.sinks && deep => y,
+            Some(r) if self.sunk > 0.0 => y.max((ground + r).min(from)),
+            Some(r) => y.max(ground + r),
+        };
+        let air = self.placed && self.rest.is_some_and(|r| to - ground > r + ON_GROUND);
+        let sunk = if self.sinks { depth_under(ground, to - self.rest.unwrap_or(0.0)) } else { 0.0 };
+        (to, Lie { air, sunk })
+    }
+}
+
 /// An undoable step (`History`).
 #[derive(Clone)]
 enum Step {
-    /// moved or turned: its pose (the root's Transform; an NPC's feet and facing) and whether it was
-    /// in the air, before and after
-    Pose { key: Key, from: (Transform, bool), to: (Transform, bool) },
+    /// moved or turned: its pose (the root's Transform; an NPC's feet and facing) and how it lay (in
+    /// the air or not, how far under the ground: `Lie`, #769), before and after
+    Pose { key: Key, from: (Transform, Lie), to: (Transform, Lie) },
     /// put on the map (a tool's click, a paste, a duplicate): its listing while an undo has it off
     /// the map (what the redo makes it again from)
     Add { key: Key, record: Option<Placement> },
@@ -507,6 +588,14 @@ fn class_of(thing: &Thing) -> Class {
     }
 }
 
+/// Whether placed thing `thing` goes under the ground with Alt held (#769, `Things::sinks`): one that
+/// hangs or is solid (a piece of scenery, a breakable, a turret, a stand, a hummer, an effect that
+/// stays); not an NPC, a loose object or a light. A map file's load gives only these their depth
+/// (play_editor_maps.rs `load_things`).
+pub(super) fn sinks(thing: &Thing) -> bool {
+    matches!(class_of(thing), Class::Hung | Class::Solid)
+}
+
 /// The ground's height under (x, z) for a thing of `class`, the floor looked for from `base`
 /// (`Things::base`: its lowest point, an NPC's feet, a light's middle): the highest floor no higher
 /// than `reach` over that (`reach`: a step, but for a light; a character's floor for an NPC, a thing's
@@ -594,8 +683,10 @@ struct Press {
 
 /// A drag under way: what's dragged, its pose, whether it was in the air, the height the floor under
 /// it is looked for from (`Things::base`), its origin's height over the ground and its least
-/// (`Things::over`, `Things::rest`), when it started; the point grabbed (on the plane it's dragged
-/// across), up and down (`vertical`) or across; where it is now.
+/// (`Things::over`, `Things::rest`), and how far it was set into the ground (`Things::sunk`, #769), when
+/// it started; the point grabbed (on the plane it's dragged across), up and down (`vertical`) or
+/// across; where it is now, and whether Alt took it there (`deep`, #769: read each frame, so a drag let
+/// go of Alt is back at the stop).
 #[derive(Clone, Copy, Debug)]
 struct Drag {
     key: Key,
@@ -604,14 +695,23 @@ struct Drag {
     base: f32,
     over: f32,
     rest: Option<f32>,
+    sunk: f32,
     grab: Vec3,
     vertical: bool,
     now: Transform,
+    deep: bool,
 }
 
-/// BF_EDITOR_DRAG's pointer: from and to (the view's -1..1), over `secs` s, `t` s of it gone, and
-/// Shift. The selection's, and with the Ground tool open the ground tool's (#186,
-/// play_editor_ground.rs: a stroke, a pool's drag or a click).
+impl Drag {
+    /// What its move up and down keeps to (`UpDown`), as it was when it started.
+    fn up_down(&self, things: &Things) -> UpDown {
+        UpDown { rest: self.rest, sinks: things.sinks(self.key), sunk: self.sunk, placed: matches!(self.key, Key::Placed(_)) }
+    }
+}
+
+/// BF_EDITOR_DRAG's pointer: from and to (the view's -1..1), over `secs` s, `t` s of it gone, Shift,
+/// and Alt held all along (#769). The selection's, and with the Ground tool open the ground tool's
+/// (#186, play_editor_ground.rs: a stroke, a pool's drag or a click).
 #[derive(Clone, Copy, Debug)]
 pub(super) struct HookDrag {
     from: Vec2,
@@ -619,14 +719,15 @@ pub(super) struct HookDrag {
     pub(super) secs: f32,
     pub(super) t: f32,
     shift: bool,
+    alt: bool,
 }
 
 impl HookDrag {
     /// The drag a `Hook::EditorDrag` asks for: its places across and down the window (0..1, as
     /// BF_TEST_POINTER's) made the view's -1..1 (up positive), none of its time gone.
-    pub(super) fn from_hook(from: Vec2, to: Vec2, secs: f32, shift: bool) -> Self {
+    pub(super) fn from_hook(from: Vec2, to: Vec2, secs: f32, shift: bool, alt: bool) -> Self {
         let ndc = |p: Vec2| Vec2::new(p.x * 2.0 - 1.0, 1.0 - p.y * 2.0);
-        HookDrag { from: ndc(from), to: ndc(to), secs, t: 0.0, shift }
+        HookDrag { from: ndc(from), to: ndc(to), secs, t: 0.0, shift, alt }
     }
 
     /// Where its pointer is `t` s in (eased in and out, as a hand moves).
@@ -637,13 +738,20 @@ impl HookDrag {
 }
 
 /// What Ctrl+C copied: what it is, turned how, whether it hangs in the air and how high above the
-/// ground its lowest point was.
+/// ground its lowest point was (under 0: how far under it, set into it, #769).
 #[derive(Clone, Debug)]
 struct Clip {
     thing: Thing,
     yaw: f32,
     air: bool,
     height: f32,
+}
+
+impl Clip {
+    /// How far under the ground its copy is set (#769): its height's under 0, for one that doesn't hang.
+    fn sunk(&self) -> f32 {
+        if self.air { 0.0 } else { (-self.height).max(0.0) }
+    }
 }
 
 /// The selection's state (a map's but the snap: `start_map`).
@@ -849,7 +957,7 @@ fn load_edits(mut things: Things, player: Res<Player>) {
             }
             Some(_) => match e.pose {
                 Some((at, turn)) => match things.pose(key) {
-                    Some(was) => things.put(key, was, Transform { translation: at, rotation: turn, scale: was.scale }, false, false),
+                    Some(was) => things.put(key, was, Transform { translation: at, rotation: turn, scale: was.scale }, Lie::default(), false),
                     None => Err("it's gone".into()),
                 },
                 None => things.delete(key).map(|_| ()),
@@ -874,7 +982,8 @@ fn load_edits(mut things: Things, player: Res<Player>) {
 /// a stroke's frame, an undo or a redo, a ground made anew), measured from the ground the arena still
 /// has (`Ground::lifts`): each placed thing standing on it there (its base within STEP_UP of where the
 /// ground was, `Things::base`; not one hung in the air) goes up or down as much as the ground under it
-/// did. An NPC's feet are moved (`Player::position`, not a teleport, so a walk goes on), a loose object
+/// did, one set into it too (#769: its base is where it would stand, so it keeps its depth). An NPC's
+/// feet are moved (`Player::position`, not a teleport, so a walk goes on), a loose object
 /// is put down there again (`put`: `PutDown`) and a placed breakable moved with its record; the test
 /// map's own loose things (its pickup grid, play_testmap.rs) are put down there again, each taken by its
 /// lowest point while it rests (play_pickups.rs `Body::resting_base`: a tall pickup's origin is a metre
@@ -925,10 +1034,12 @@ fn reseat(mut things: Things,
             let m = &mut things.squad.0[i];
             m.position.y += d;
             m.fall_from += d;
-            things.placements.moved(id, to.translation, yaw_of(pose), false);
+            things.placements.moved(id, to.translation, yaw_of(pose), false, 0.0);
             continue;
         }
-        if let Err(why) = things.put(*key, *pose, to, false, false) {
+        // (one set into the ground keeps its depth, #769)
+        let lie = Lie { air: false, sunk: things.sunk(*key) };
+        if let Err(why) = things.put(*key, *pose, to, lie, false) {
             println!("ground: placed thing {id} not kept on the ground: {why}");
         }
     }
@@ -954,10 +1065,13 @@ enum Op {
     SelectPointer,
     /// moved by (m, the world's axes)
     Move(Vec3),
-    /// moved to x, z (on the ground, or that high above it)
+    /// moved to x, z (on the ground, or that high above it; under 0, a placed piece or object set that
+    /// far into it, #769)
     MoveTo(Vec2, Option<f32>),
-    /// a step along the view's ground (x right, z away) or up (y); Shift's bigger one if `fast`
-    Nudge(Vec3, bool),
+    /// a step along the view's ground (x right, z away) or up (y); Shift's bigger one if the first flag
+    /// (`fast`), and with Alt held if the second (`deep`, #769: down, a placed piece or object goes on
+    /// under the ground)
+    Nudge(Vec3, bool, bool),
     /// onto the ground
     Drop,
     /// turned by (rad, counter-clockwise from above), to, or a step (`Snap::turn`) either way (its sign)
@@ -1025,7 +1139,8 @@ impl Op {
             "move" => num(0).zip(num(1)).map(|(x, z)| Op::Move(Vec3::new(x, num(2).unwrap_or(0.0), z))).into_iter().collect(),
             "moveto" => num(0).zip(num(1)).map(|(x, z)| Op::MoveTo(Vec2::new(x, z), num(2))).into_iter().collect(),
             "nudge" => {
-                let fast = args.iter().any(|a| a.trim().eq_ignore_ascii_case("fast"));
+                let word = |w: &str| args.iter().any(|a| a.trim().eq_ignore_ascii_case(w));
+                let (fast, deep) = (word("fast"), word("alt"));
                 let dir = match args.first().map(|a| a.trim().to_ascii_lowercase()).as_deref() {
                     Some("left") => Some(Vec3::NEG_X),
                     Some("right") => Some(Vec3::X),
@@ -1035,7 +1150,7 @@ impl Op {
                     Some("down") => Some(Vec3::NEG_Y),
                     _ => None,
                 };
-                dir.map(|d| Op::Nudge(d, fast)).into_iter().collect()
+                dir.map(|d| Op::Nudge(d, fast, deep)).into_iter().collect()
             }
             "drop" => vec![Op::Drop],
             "turn" => num(0).map(|d| Op::Turn(d.to_radians())).into_iter().collect(),
@@ -1271,7 +1386,7 @@ impl Things<'_, '_> {
     }
 
     /// The ground's height under (x, z) for it taken `by` m up (down, under 0) from where its base was
-    /// (`base`): a step up or down (`edit`), a drag up and down (`dragged`, `drag_air`). The floor
+    /// (`base`): a step up or down (`edit`), a drag up and down (`drag_ground`). The floor
     /// looked for from where `raised` says: where its base goes, a light's from its middle where that's
     /// higher and, on its way up, with no reach.
     fn ground_raised(&self, key: Key, x: f32, z: f32, base: f32, by: f32) -> f32 {
@@ -1340,14 +1455,16 @@ impl Things<'_, '_> {
     }
 
     /// The height the floor under it is looked for from: a placed object's or piece's lowest point
-    /// (its listing's place, moved with it); a level object's (but a pickup's or a gun's) the foot of
-    /// its drawn box at `pose` (`Things::foot`; its origin if it has none drawn); else its origin (an
-    /// NPC's feet, a loose object's, which lies low; a light's middle at `pose`, its lowest point, not
-    /// its listing's, which a drag moves only as it ends: #189's review, its selection's "m up" off
-    /// by what the drag had climbed).
+    /// (its listing's place, moved with it), as far up as it's set into the ground (#769,
+    /// `Placement::sunk`: where it would stand on it, so the floor it's set into is still its ground
+    /// however deep, not the one under that or the terrain); a level object's (but a pickup's or a gun's)
+    /// the foot of its drawn box at `pose` (`Things::foot`; its origin if it has none drawn); else its
+    /// origin (an NPC's feet, a loose object's, which lies low; a light's middle at `pose`, its lowest
+    /// point, not its listing's, which a drag moves only as it ends: #189's review, its selection's "m
+    /// up" off by what the drag had climbed).
     fn base(&self, key: Key, pose: &Transform) -> f32 {
         match (self.class(key), key) {
-            (Class::Hung | Class::Solid, Key::Placed(id)) => self.listing(id).map_or(pose.translation.y, |p| p.at.y),
+            (Class::Hung | Class::Solid, Key::Placed(id)) => self.listing(id).map_or(pose.translation.y, |p| p.at.y + p.sunk),
             (Class::Solid, Key::Level(_)) => self.foot(key, pose).unwrap_or(pose.translation.y),
             _ => pose.translation.y,
         }
@@ -1358,17 +1475,41 @@ impl Things<'_, '_> {
         pose.translation.y - self.ground_here(key, pose)
     }
 
-    /// The least its origin goes over the ground (m): a placed object's or piece's lift over its
-    /// lowest point (its listing's place); 0 for an NPC (its feet), a loose object (it's seated on
-    /// the ground as it's put down, `PutDown`) and a light (its middle is its lowest point); none for a
-    /// level object, which goes into the floor if it's moved down so (End stands it on the floor again:
-    /// `Op::Drop`).
+    /// The least its origin goes over the ground (m), a move down's stop: a placed object's or piece's
+    /// lift over its lowest point (its listing's place), which Alt takes it past, under the ground
+    /// (#769: `sinks`); 0 for an NPC (its feet), a loose object (it's seated on the ground as it's put
+    /// down, `PutDown`) and a light (its middle is its lowest point); none for a level object, which
+    /// goes into the floor if it's moved down so (End stands it on the floor again: `Op::Drop`).
     fn rest(&self, key: Key, pose: &Transform) -> Option<f32> {
         match (self.class(key), key) {
             (Class::Hung | Class::Solid, Key::Placed(id)) => Some(self.listing(id).map_or(0.0, |p| (pose.translation.y - p.at.y).max(0.0))),
             (Class::Solid, Key::Level(_)) => None,
             _ => Some(0.0),
         }
+    }
+
+    /// Whether Alt takes it under the ground (#769, the product owner's: a half-buried rock, a crate set
+    /// into the floor): a placed thing that hangs or is solid (`sinks`: a piece of scenery, a breakable,
+    /// a turret, a stand, a hummer, an effect that stays), whose stop (`rest`) it passes. Not an NPC, a
+    /// loose object or a light, which keep to the ground with Alt as without, nor a level's object, which
+    /// has no stop.
+    fn sinks(&self, key: Key) -> bool {
+        matches!((self.class(key), key), (Class::Hung | Class::Solid, Key::Placed(_)))
+    }
+
+    /// How far (m) under its ground its lowest point is set (#769, its listing's `Placement::sunk`): 0
+    /// for what doesn't sink (`sinks`).
+    fn sunk(&self, key: Key) -> f32 {
+        match key {
+            Key::Placed(id) if self.sinks(key) => self.listing(id).map_or(0.0, |p| p.sunk),
+            _ => 0.0,
+        }
+    }
+
+    /// What a move up or down keeps it to at `pose` (`UpDown`): its stop, whether it sinks and how far
+    /// it's set into the ground (#769).
+    fn up_down(&self, key: Key, pose: &Transform) -> UpDown {
+        UpDown { rest: self.rest(key, pose), sinks: self.sinks(key), sunk: self.sunk(key), placed: matches!(key, Key::Placed(_)) }
     }
 
     /// The bounds of its drawn meshes (their `Aabb`s) in its root's frame, as last drawn, a turret's
@@ -1502,19 +1643,20 @@ impl Things<'_, '_> {
         Ok(())
     }
 
-    /// Puts it at `to` from `was` (in the air or not): an NPC stood there facing its way, a level object
-    /// moved with its collision (`move_level`, a turret's stand with it), a placed one's root moved with
-    /// a turret's stands (they share its pose), the collision of each with it if the arena holds it (a
-    /// piece's, a turret's, a stand's: `move_collision`, #622, #623) and a placed turret's use point
-    /// (`Usables::turret_moved`); unless it's a drag's frame (`live`), a loose object put down there
-    /// (`PutDown`: it lies there, or falls) and Home's shelf told, a placed breakable's, turret's or
-    /// stand's record (and a breakable's box) moved (`Scenery::moved`), and its listing
-    /// (`Placements::moved`) moved and turned as much as it was (an NPC's: where it stands).
-    fn put(&mut self, key: Key, was: Transform, to: Transform, air: bool, live: bool) -> Result<(), String> {
+    /// Puts it at `to` from `was` (in the air or not, set into the ground or not: `lie`): an NPC stood
+    /// there facing its way, a level object moved with its collision (`move_level`, a turret's stand with
+    /// it), a placed one's root moved with a turret's stands (they share its pose), the collision of each
+    /// with it if the arena holds it (a piece's, a turret's, a stand's: `move_collision`, #622, #623) and
+    /// a placed turret's use point (`Usables::turret_moved`); unless it's a drag's frame (`live`), a loose
+    /// object put down there (`PutDown`: it lies there, or falls) and Home's shelf told, a placed
+    /// breakable's, turret's or stand's record (and a breakable's box) moved (`Scenery::moved`), and its
+    /// listing (`Placements::moved`) moved and turned as much as it was, with how far it's under the
+    /// ground if it sinks (#769: `Things::sinks`; an NPC's: where it stands).
+    fn put(&mut self, key: Key, was: Transform, to: Transform, lie: Lie, live: bool) -> Result<(), String> {
         if let Some(why) = self.locked(key) {
             return Err(why);
         }
-        let loose = self.class(key) == Class::Loose;
+        let (loose, air) = (self.class(key) == Class::Loose, lie.air);
         let id = match key {
             Key::Level(i) => {
                 self.move_level(i, to, !live)?;
@@ -1537,7 +1679,7 @@ impl Things<'_, '_> {
                 n.face = yaw;
             }
             if !live {
-                self.placements.moved(id, to.translation, yaw, false);
+                self.placements.moved(id, to.translation, yaw, false, 0.0);
             }
             return Ok(());
         }
@@ -1579,7 +1721,8 @@ impl Things<'_, '_> {
         }
         if let Some(p) = self.listing(id) {
             let (at, yaw) = (p.at + to.translation - was.translation, wrap_angle(p.yaw + yaw_of(&to) - yaw_of(&was)));
-            self.placements.moved(id, at, yaw, air);
+            let sunk = if self.sinks(key) { lie.sunk } else { 0.0 };
+            self.placements.moved(id, at, yaw, air, sunk);
         }
         Ok(())
     }
@@ -1689,8 +1832,11 @@ impl Things<'_, '_> {
     }
 
     /// Asks its tool to make a placed thing (see `Asks`) at `at` turned `yaw`: again, under its own
-    /// number (`same`), or as a copy under the number given.
-    fn remake(&mut self, id: u32, thing: &Thing, at: Vec3, yaw: f32, air: bool, same: bool) {
+    /// number (`same`), or as a copy under the number given; set `sunk` m into the ground (#769: its
+    /// listing told first, `Placements::sink_next`, so the tool that makes it at `at`, as it makes any,
+    /// lists it so).
+    fn remake(&mut self, id: u32, thing: &Thing, at: Vec3, yaw: f32, air: bool, sunk: f32, same: bool) {
+        self.placements.sink_next(id, sunk);
         self.asks.remake.push(Remake { id, thing: thing.clone(), at, yaw, air, same });
     }
 
@@ -1708,8 +1854,9 @@ impl Things<'_, '_> {
         match key {
             Key::Placed(_) => {
                 let r = self.record(key).filter(|_| self.here(key)).ok_or("it's gone")?;
-                let height = if r.air { r.at.y - self.ground(key, r.at.x, r.at.z, r.at.y) } else { 0.0 };
-                Ok((Clip { thing: r.thing, yaw: r.yaw, air: r.air, height: height.max(0.0) }, r.at))
+                // (one set into the ground keeps its depth, under 0: #769, `Clip::sunk`)
+                let height = if r.air { (r.at.y - self.ground(key, r.at.x, r.at.z, r.at.y)).max(0.0) } else if r.sunk > 0.0 { -r.sunk } else { 0.0 };
+                Ok((Clip { thing: r.thing, yaw: r.yaw, air: r.air, height }, r.at))
             }
             Key::Level(i) => {
                 let (_, p, _) = self.level(i).ok_or("it's gone")?;
@@ -1866,7 +2013,7 @@ fn select(mut sel: ResMut<Selection>, mut tools: ResMut<Tools>, player: Res<Play
           mut things: Things, mut picking: Picking, mut gizmos: Gizmos) {
     let log = std::env::var("BF_TOOLS_LOG").is_ok();
     let sel = &mut *sel;
-    let hooks: Vec<Hook> = input.script.now.iter().filter(|h| matches!(h, Hook::EditorEdit(..) | Hook::EditorDrag { .. })).cloned().collect();
+    let hooks: Vec<Hook> = input.script.now.iter().filter(|h| matches!(h, Hook::EditorEdit(..) | Hook::EditorDrag { .. } | Hook::EditorWheel(_))).cloned().collect();
     if *input.mode.get() != EditorMode::Edit {
         for h in &hooks {
             println!("test tools: {h:?} ignored: the selection is edit mode's");
@@ -1885,13 +2032,18 @@ fn select(mut sel: ResMut<Selection>, mut tools: ResMut<Tools>, player: Res<Play
         }
         let_go(sel, &mut things);
     }
-    let mut hook_drag: Option<HookDrag> = None;
+    let (mut hook_drag, mut hook_wheel): (Option<HookDrag>, f32) = (None, 0.0);
     for hook in hooks {
         match hook {
             Hook::EditorEdit(word, args) => sel.queue.extend(Op::read(&word, &args)),
-            Hook::EditorDrag { from, to, secs, shift } => hook_drag = Some(HookDrag::from_hook(from, to, secs, shift)),
+            Hook::EditorDrag { from, to, secs, shift, alt } => hook_drag = Some(HookDrag::from_hook(from, to, secs, shift, alt)),
+            Hook::EditorWheel(n) => hook_wheel += n,
             _ => {}
         }
+    }
+    // (#769: the wheel's hook is the wheel's, taken as it is only with the tool open on a thing)
+    if hook_wheel != 0.0 && !(panel == Panel::Select && sel.picked.is_some() && sel.drag.is_none()) {
+        println!("test tools: BF_EDITOR_WHEEL ({hook_wheel}) ignored: nothing selected with the selection open");
     }
     // the panel's requests: with the gun list open (#629) its rows and Back, else the things'
     if things.guns.open == Some(Panel::Select) {
@@ -1901,7 +2053,7 @@ fn select(mut sel: ResMut<Selection>, mut tools: ResMut<Tools>, player: Res<Play
     } else {
         panel_ops(sel, &mut seam);
     }
-    keys_ops(sel, &input, &tools, things.guns.open == Some(Panel::Select));
+    keys_ops(sel, &input, &tools, things.guns.open == Some(Panel::Select), hook_wheel);
     // the pointer: a hook's drag's, else the editor's (`Tools::pointer`)
     match (hook_drag, sel.hook_drag.as_mut()) {
         (Some(d), _) => sel.hook_drag = Some(d),
@@ -1942,9 +2094,11 @@ fn select(mut sel: ResMut<Selection>, mut tools: ResMut<Tools>, player: Res<Play
         }
     }
     if let Some(d) = sel.drag {
-        let to = dragged(&d, origin, dir, sel.snap, &things);
-        if to != d.now && things.put(d.key, d.now, to, d.air, true).is_ok() {
-            sel.drag = Some(Drag { now: to, ..d });
+        // (Alt held now, or all along a hook's drag: under the ground, #769)
+        let deep = input.keys.pressed(KeyCode::AltLeft) || input.keys.pressed(KeyCode::AltRight) || sel.hook_drag.is_some_and(|h| h.alt);
+        let to = dragged(&d, origin, dir, sel.snap, deep, &things);
+        if to != d.now && things.put(d.key, d.now, to, Lie { air: d.air, sunk: d.sunk }, true).is_ok() {
+            sel.drag = Some(Drag { now: to, deep, ..d });
         }
         if sel.hook_drag.map_or(!held, |h| h.t >= h.secs) {
             end_drag(sel, &mut things, &mut cx);
@@ -2036,12 +2190,15 @@ fn panel_ops(sel: &mut Selection, seam: &mut ToolLists) {
 /// with the tool open or none, Ctrl+Z / Ctrl+Y / Ctrl+Shift+Z (with the ground tool's open too: its
 /// steps are this history's, #194) and Ctrl+V; with it open, Ctrl+C,
 /// Ctrl+D, the arrows, Page Up / Down, End, R, Delete, G, F, M (#705) and the wheel over the world (the screen
-/// takes it over a panel); none of those with the gun list open (`gun_list`, #629: the list's keys are
-/// the browser's, and Enter there is `gun_choice::choose`'s).
-fn keys_ops(sel: &mut Selection, input: &Inputs, tools: &Tools, gun_list: bool) {
+/// takes it over a panel; BF_EDITOR_WHEEL's notches, `hook_wheel`, with it); none of those with the gun
+/// list open (`gun_list`, #629: the list's keys are the browser's, and Enter there is
+/// `gun_choice::choose`'s). Alt held with a move down (Page Down, Shift and the wheel) takes a placed
+/// piece or object under the ground (#769, `Op::Nudge`).
+fn keys_ops(sel: &mut Selection, input: &Inputs, tools: &Tools, gun_list: bool, hook_wheel: f32) {
     let keys = &input.keys;
     let ctrl = keys.pressed(KeyCode::ControlLeft) || keys.pressed(KeyCode::ControlRight);
     let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
+    let alt = keys.pressed(KeyCode::AltLeft) || keys.pressed(KeyCode::AltRight);
     let open = tools.panel == Panel::Select;
     let mut add = |k: KeyCode, op: Op| {
         if keys.just_pressed(k) {
@@ -2064,7 +2221,7 @@ fn keys_ops(sel: &mut Selection, input: &Inputs, tools: &Tools, gun_list: bool) 
     }
     for (k, d) in [(KeyCode::ArrowLeft, Vec3::NEG_X), (KeyCode::ArrowRight, Vec3::X), (KeyCode::ArrowUp, Vec3::Z), (KeyCode::ArrowDown, Vec3::NEG_Z),
                    (KeyCode::PageUp, Vec3::Y), (KeyCode::PageDown, Vec3::NEG_Y)] {
-        add(k, Op::Nudge(d, shift));
+        add(k, Op::Nudge(d, shift, alt));
     }
     add(KeyCode::End, Op::Drop);
     add(KeyCode::KeyR, Op::TurnStep(if shift { -1.0 } else { 1.0 }));
@@ -2072,9 +2229,9 @@ fn keys_ops(sel: &mut Selection, input: &Inputs, tools: &Tools, gun_list: bool) 
     add(KeyCode::KeyG, if shift { Op::Snap(None, Some(None)) } else { Op::Snap(Some(None), None) });
     add(KeyCode::KeyF, Op::Look);
     add(LIGHT_KEY, Op::Light(None));
-    let wheel = input.scroll.delta.y;
+    let wheel = input.scroll.delta.y + hook_wheel;
     if wheel != 0.0 && sel.picked.is_some() && sel.drag.is_none() {
-        sel.queue.push_back(if shift { Op::Nudge(Vec3::Y * wheel.signum(), false) } else { Op::TurnStep(wheel.signum()) });
+        sel.queue.push_back(if shift { Op::Nudge(Vec3::Y * wheel.signum(), false, alt) } else { Op::TurnStep(wheel.signum()) });
     }
 }
 
@@ -2111,15 +2268,15 @@ fn tools_steps(sel: &mut Selection, things: &Things, player: &Player, log: bool)
 }
 
 /// The selection let go: nothing selected or pressed; a drag under way ends where it is (as a
-/// release does, in the air or not as `drag_air` has it).
+/// release does, in the air or not and under the ground or not as `drag_lie` has it).
 fn let_go(sel: &mut Selection, things: &mut Things) {
     if let Some(d) = sel.drag.take() {
         if let Some(e) = things.root(d.key) {
             things.commands.entity(e).remove::<super::pickups::Held>();
         }
-        let air = drag_air(&d, things);
-        if things.put(d.key, d.from, d.now, air, false).is_ok() && d.now != d.from {
-            sel.history.push(Step::Pose { key: d.key, from: (d.from, d.air), to: (d.now, air) });
+        let lie = drag_lie(&d, things);
+        if things.put(d.key, d.from, d.now, lie, false).is_ok() && d.now != d.from {
+            sel.history.push(Step::Pose { key: d.key, from: (d.from, Lie { air: d.air, sunk: d.sunk }), to: (d.now, lie) });
         }
     }
     sel.picked = None;
@@ -2286,10 +2443,16 @@ fn edit(op: Op, k: Key, sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
     let t = from.translation;
     let npc = things.class(k) == Class::Npc;
     let light = things.class(k) == Class::Light;
+    // (#769: whether it goes under the ground with Alt, and how far it's set into it now)
+    let up_down = things.up_down(k, &from);
+    let (sinks, sunk, placed) = (up_down.sinks, up_down.sunk, up_down.placed);
+    let lie = Lie { air, sunk };
     // where a move by `by` puts it: across, on the grid, at its height over the ground if it isn't in
-    // the air or is a light (an NPC always on the floor); up or down, on the grid too and not under its
-    // least height over the ground, in the air once over that (a placed one)
-    let moved = |things: &Things, by: Vec3| -> (Transform, bool) {
+    // the air or is a light (an NPC always on the floor), so one set into the ground as deep into it
+    // where it goes (#769); up or down, on the grid too and not under its least height over the ground
+    // (but with Alt, `deep`, under it for what sinks; one set into it no deeper without), in the air
+    // once over that (a placed one)
+    let moved = |things: &Things, by: Vec3, deep: bool| -> (Transform, Lie) {
         let mut to = from;
         to.translation += by;
         if by.x != 0.0 || by.z != 0.0 {
@@ -2297,70 +2460,73 @@ fn edit(op: Op, k: Key, sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
             to.translation.z = on_grid(to.translation.z, snap.grid());
         }
         // (across, the ground where it goes; up or down, under where it's taken: `raised`, a light's
-        // from its middle)
+        // from its middle; but the ground where it is for one set into it or taken into it, #769: the
+        // floor it's set into, `Things::base`, not the one under that its base is taken nearer)
         let p = to.translation;
-        let ground = if by.y == 0.0 { things.ground(k, p.x, p.z, base) } else { things.ground_raised(k, p.x, p.z, base, by.y) };
+        let set_in = sinks && (sunk > 0.0 || (deep && by.y < 0.0));
+        let ground = if by.y == 0.0 || set_in { things.ground(k, p.x, p.z, base) } else { things.ground_raised(k, p.x, p.z, base, by.y) };
         if npc {
             to.translation.y = ground;
-            return (to, false);
+            return (to, Lie::default());
         }
         if by.y == 0.0 {
             if !air || light {
                 to.translation.y = ground + over;
             }
-            return (to, air);
+            return (to, lie);
         }
-        let y = on_grid(to.translation.y, snap.grid());
-        to.translation.y = rest.map_or(y, |r| y.max(ground + r));
-        let up = matches!(k, Key::Placed(_)) && rest.is_some_and(|r| to.translation.y - ground > r + ON_GROUND);
-        (to, up)
+        let (y, lie) = up_down.to(on_grid(to.translation.y, snap.grid()), t.y, ground, deep);
+        to.translation.y = y;
+        (to, lie)
     };
     // (a move or a turn that leaves it as it was, the grid's or the angle's, isn't a step)
-    let pose_step = |sel: &mut Selection, things: &mut Things, cx: &mut Cx, to: (Transform, bool), what: &str| {
+    let pose_step = |sel: &mut Selection, things: &mut Things, cx: &mut Cx, to: (Transform, Lie), what: &str| {
         if let Some(why) = things.locked(k) {
             cx.say(format!("Can't move {name}: {why}"));
             return;
         }
-        if to.0.translation.distance(from.translation) < 1e-4 && to.0.rotation.angle_between(from.rotation) < 1e-4 && to.1 == air {
+        if to.0.translation.distance(from.translation) < 1e-4 && to.0.rotation.angle_between(from.rotation) < 1e-4 && to.1 == lie {
             cx.say(format!("{name} is there already ({})", snap.words()));
             return;
         }
         match things.put(k, from, to.0, to.1, false) {
             Ok(()) => {
-                sel.history.push(Step::Pose { key: k, from: (from, air), to });
+                sel.history.push(Step::Pose { key: k, from: (from, lie), to });
                 let p = to.0.translation;
                 let yaw = degrees(things.yaw(k, &to.0));
-                cx.say(format!("{what} {name}: {:.2}, {:.2}, {:.2} turned {yaw:.0} deg{} ({})", p.x, p.y, p.z, if to.1 { ", in the air" } else { "" },
-                               sel.history.depth()));
+                cx.say(format!("{what} {name}: {:.2}, {:.2}, {:.2} turned {yaw:.0} deg{} ({})", p.x, p.y, p.z, to.1.words(), sel.history.depth()));
             }
             Err(why) => cx.say(format!("Can't move {name}: {why}")),
         }
     };
     match op {
-        Op::Move(by) => pose_step(sel, things, cx, moved(things, by), "Moved"),
+        Op::Move(by) => pose_step(sel, things, cx, moved(things, by, false), "Moved"),
         Op::MoveTo(xz, height) => {
-            let mut to = moved(things, Vec3::new(xz.x - t.x, 0.0, xz.y - t.z));
+            let mut to = moved(things, Vec3::new(xz.x - t.x, 0.0, xz.y - t.z), false);
             if let (Some(up), false) = (height, npc) {
                 let p = to.0.translation;
                 let ground = things.ground(k, p.x, p.z, base);
-                to = (Transform { translation: Vec3::new(p.x, ground + rest.unwrap_or(0.0) + up.max(0.0), p.z), ..to.0 },
-                      matches!(k, Key::Placed(_)) && up > ON_GROUND);
+                // (under 0, what sinks goes that far into the ground, #769; the rest to it)
+                let up = if sinks { up } else { up.max(0.0) };
+                to = (Transform { translation: Vec3::new(p.x, ground + rest.unwrap_or(0.0) + up, p.z), ..to.0 },
+                      Lie { air: placed && up > ON_GROUND, sunk: if sinks { depth_under(0.0, up) } else { 0.0 } });
             }
             pose_step(sel, things, cx, to, "Moved");
         }
-        Op::Nudge(d, fast) => {
+        Op::Nudge(d, fast, deep) => {
             let size = if snap.grid > 0 { snap.grid() } else { NUDGE } * if fast { NUDGE_FAST } else { 1.0 };
             // (across the ground along the world axes nearest the view's right and its way)
             let yaw = cx.view_yaw();
             let (right, away) = (axis(Vec3::new(yaw.cos(), 0.0, -yaw.sin())), axis(Vec3::new(-yaw.sin(), 0.0, -yaw.cos())));
-            pose_step(sel, things, cx, moved(things, (right * d.x + away * d.z + Vec3::Y * d.y) * size), "Moved");
+            pose_step(sel, things, cx, moved(things, (right * d.x + away * d.z + Vec3::Y * d.y) * size, deep), "Moved");
         }
         Op::Drop => {
-            // (a level object's foot on the floor under it: its origin's height over its foot kept)
+            // (a level object's foot on the floor under it: its origin's height over its foot kept; one
+            // set into the ground stood on the floor it's set into, #769: `Things::base`)
             let lift = rest.unwrap_or(t.y - base);
             let mut to = from;
             to.translation.y = things.ground_here(k, &from) + lift;
-            pose_step(sel, things, cx, (to, false), "Dropped");
+            pose_step(sel, things, cx, (to, Lie::default()), "Dropped");
         }
         Op::Turn(_) | Op::TurnTo(_) | Op::TurnStep(_) => {
             let now = things.yaw(k, &from);
@@ -2373,7 +2539,7 @@ fn edit(op: Op, k: Key, sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
             let want = if snap.angle > 0 { on_grid(want, snap.angle()) } else { want };
             let mut to = from;
             to.rotation = (Quat::from_rotation_y(wrap_angle(want - now)) * from.rotation).normalize();
-            pose_step(sel, things, cx, (to, air), "Turned");
+            pose_step(sel, things, cx, (to, lie), "Turned");
         }
         Op::Copy | Op::Duplicate => {
             let (clip, at) = match things.copy_of(k, cx.catalogue, cx.game, cx.pieces) {
@@ -2397,7 +2563,10 @@ fn edit(op: Op, k: Key, sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
             let mut at = at + axis(Vec3::new(yaw.cos(), 0.0, -yaw.sin())) * step;
             let class = class_of(&clip.thing);
             if !clip.air {
-                at.y = ground_of(class, reach(class, false, true), &[], at.x, at.z, at.y);
+                // (one set into the ground as deep into it beside it, #769: the floor looked for from
+                // where it would stand on it, as `Things::base` does)
+                let sunk = clip.sunk();
+                at.y = ground_of(class, reach(class, false, true), &[], at.x, at.z, at.y + sunk) - sunk;
             } else if class == Class::Light {
                 // (a light's copy its height over the ground beside it, the floor looked for from its
                 // middle, #189's reviews)
@@ -2493,7 +2662,7 @@ fn paste(sel: &mut Selection, things: &mut Things, tools: &Tools, clip: &Clip, a
         return Err(why);
     }
     let Some(id) = things.placements.reserve() else { return Err(super::editor::no_number(verb, what)) };
-    things.remake(id, &clip.thing, at, clip.yaw, clip.air, false);
+    things.remake(id, &clip.thing, at, clip.yaw, clip.air, clip.sunk(), false);
     sel.expected.insert(id);
     sel.history.push(Step::Add { key: Key::Placed(id), record: None });
     sel.select_made = Some(id);
@@ -2518,7 +2687,7 @@ fn undo(sel: &mut Selection, things: &mut Things, game: &Game) -> Option<Undone>
                                          Some(*key)),
         Step::Remove { key: Key::Level(i), pose, stand, .. } => (things.restore(*i, *pose, *stand), Some(Key::Level(*i))),
         Step::Remove { key, record: Some(r), .. } => {
-            things.remake(r.id, &r.thing, r.at, r.yaw, r.air, true);
+            things.remake(r.id, &r.thing, r.at, r.yaw, r.air, r.sunk, true);
             sel.expected.insert(r.id);
             (Ok(()), Some(*key))
         }
@@ -2549,7 +2718,7 @@ fn redo(sel: &mut Selection, things: &mut Things, game: &Game) -> Option<Undone>
         Step::Remove { key, record, pose, stand } => (things.delete(*key).map(|(r, p, s)| (*record, *pose, *stand) = (r, p, s)), None),
         Step::Add { key, record } => match record.take() {
             Some(r) => {
-                things.remake(r.id, &r.thing, r.at, r.yaw, r.air, true);
+                things.remake(r.id, &r.thing, r.at, r.yaw, r.air, r.sunk, true);
                 sel.expected.insert(r.id);
                 (Ok(()), Some(*key))
             }
@@ -2599,7 +2768,7 @@ fn start_drag(sel: &mut Selection, things: &mut Things, p: Press, cx: &mut Cx) {
         things.commands.entity(e).insert(super::pickups::Held);
     }
     let (air, base, over, rest) = (things.in_air(p.key), things.base(p.key, &from), things.over(p.key, &from), things.rest(p.key, &from));
-    sel.drag = Some(Drag { key: p.key, from, air, base, over, rest, grab, vertical: p.shift, now: from });
+    sel.drag = Some(Drag { key: p.key, from, air, base, over, rest, sunk: things.sunk(p.key), grab, vertical: p.shift, now: from, deep: false });
     if cx.log {
         println!("t {:.2}: selection: drag of {:?} from {t:.2}{}", cx.player.sim_time, p.key, if p.shift { " (up and down)" } else { "" });
     }
@@ -2621,10 +2790,12 @@ fn plane_hit(origin: Vec3, dir: Vec3, at: Vec3, normal: Vec3) -> Option<Vec3> {
 /// is a light, `Class::Light`, an NPC on the floor; the floor looked for from where it was last frame,
 /// so it follows a slope or a ramp up a step at a time and goes down off a ledge, as a character
 /// walks; a light in the air's from its middle then, `reach`, so it stays under a ceiling it's
-/// hung under); up and down, by where it meets the upright plane through it (on the grid, not under
-/// its least height over the ground there, `Things::ground_raised`: a light goes up through a
-/// ceiling). Where the ray misses the plane, where it last was.
-fn dragged(d: &Drag, origin: Vec3, dir: Vec3, snap: Snap, things: &Things) -> Transform {
+/// hung under; one set into the ground as deep into it, #769); up and down, by where it meets the
+/// upright plane through it (on the grid, not under its least height over the ground there,
+/// `drag_ground`: a light goes up through a ceiling; but with Alt held, `deep`, a placed piece or object
+/// goes under it, and one set into it goes no deeper without: `UpDown`). Where the ray misses the
+/// plane, where it last was.
+fn dragged(d: &Drag, origin: Vec3, dir: Vec3, snap: Snap, deep: bool, things: &Things) -> Transform {
     let mut to = d.from;
     let t = d.from.translation;
     let npc = things.class(d.key) == Class::Npc;
@@ -2633,9 +2804,8 @@ fn dragged(d: &Drag, origin: Vec3, dir: Vec3, snap: Snap, things: &Things) -> Tr
         let normal = Vec3::new(dir.x, 0.0, dir.z).normalize_or(Vec3::Z);
         let Some(p) = plane_hit(origin, dir, d.grab, normal) else { return d.now };
         let y = on_grid(t.y + p.y - d.grab.y, snap.grid());
-        // (the floor under where it's dragged to, as a step up or down finds it: `raised`)
-        let ground = things.ground_raised(d.key, t.x, t.z, d.base, y - t.y);
-        to.translation.y = if npc { ground } else { d.rest.map_or(y, |r| y.max(ground + r)) };
+        let ground = drag_ground(d, y, deep, things);
+        to.translation.y = if npc { ground } else { d.up_down(things).to(y, t.y, ground, deep).0 };
         return to;
     }
     let Some(p) = plane_hit(origin, dir, d.grab, Vec3::Y) else { return d.now };
@@ -2656,30 +2826,43 @@ fn end_drag(sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
         things.commands.entity(e).remove::<super::pickups::Held>();
     }
     let p = d.now.translation;
-    let air = drag_air(&d, things);
+    let lie = drag_lie(&d, things);
     let name = name_of(d.key, things, cx.game, cx.catalogue);
-    match things.put(d.key, d.from, d.now, air, false) {
+    match things.put(d.key, d.from, d.now, lie, false) {
         Ok(()) if d.now != d.from => {
-            sel.history.push(Step::Pose { key: d.key, from: (d.from, d.air), to: (d.now, air) });
-            cx.say(format!("Moved {name}: {:.2}, {:.2}, {:.2}{} ({})", p.x, p.y, p.z, if air { ", in the air" } else { "" }, sel.history.depth()));
+            sel.history.push(Step::Pose { key: d.key, from: (d.from, Lie { air: d.air, sunk: d.sunk }), to: (d.now, lie) });
+            cx.say(format!("Moved {name}: {:.2}, {:.2}, {:.2}{} ({})", p.x, p.y, p.z, lie.words(), sel.history.depth()));
         }
         Ok(()) => {}
         Err(why) => cx.say(format!("Can't move {name}: {why}")),
     }
 }
 
-/// Whether a drag leaves the thing in the air where it is now: a placed one dragged up and down once
-/// it's more than ON_GROUND over its least height over the ground there (`Things::rest`, over the
-/// ground `dragged` kept it over: `Things::ground_raised`); else as it was (a drag across keeps it so,
-/// a level object is never in the air).
-fn drag_air(d: &Drag, things: &Things) -> bool {
+/// The ground a drag up and down keeps a thing over, dragged to `y` (`dragged`, `drag_lie`): the floor
+/// under where it's taken, as a step up or down finds it (`Things::ground_raised`: `raised`); but for
+/// one set into the ground, or a placed piece or object taken down with Alt (`deep`, #769), the floor
+/// it started on (`Drag::over` under it), which it's set into however deep (the one under that, which
+/// its base is taken nearer, isn't its ground).
+fn drag_ground(d: &Drag, y: f32, deep: bool, things: &Things) -> f32 {
+    let t = d.from.translation;
+    if things.sinks(d.key) && (d.sunk > 0.0 || (deep && y < t.y)) {
+        t.y - d.over
+    } else {
+        things.ground_raised(d.key, t.x, t.z, d.base, y - t.y)
+    }
+}
+
+/// How a drag leaves the thing where it is now (`Lie`): a placed one dragged up and down in the air
+/// once it's more than ON_GROUND over its least height over the ground there (`Things::rest`, over the
+/// ground `dragged` kept it over: `drag_ground`), set into the ground as far as its lowest point is
+/// under it if it sinks (#769, `UpDown`: as Alt had it, `Drag::deep`); else as it was (a drag across
+/// keeps it so, as deep into the ground where it goes; a level object is never in the air nor set
+/// into the ground).
+fn drag_lie(d: &Drag, things: &Things) -> Lie {
     let p = d.now.translation;
     match (d.vertical, d.key) {
-        (true, Key::Placed(_)) => {
-            let ground = things.ground_raised(d.key, p.x, p.z, d.base, p.y - d.from.translation.y);
-            d.rest.is_some_and(|r| p.y - ground > r + ON_GROUND)
-        }
-        _ => d.air,
+        (true, Key::Placed(_)) => d.up_down(things).to(p.y, d.from.translation.y, drag_ground(d, p.y, d.deep, things), d.deep).1,
+        _ => Lie { air: d.air, sunk: d.sunk },
     }
 }
 
@@ -2809,7 +2992,8 @@ fn publish(sel: &mut Selection, things: &Things, game: &Game, (catalogue, pieces
                     let foot = things.base(k, &pose);
                     format!("{:.2} m up", foot - things.ground(k, t.x, t.z, foot))
                 }
-                _ if things.in_air(k) => format!("{:.2} m up", things.over(k, &pose) - things.rest(k, &pose).unwrap_or(0.0)),
+                // (one set into the ground under 0, "-0.40 m up": #769)
+                _ if things.in_air(k) || things.sunk(k) > 0.0 => format!("{:.2} m up", things.over(k, &pose) - things.rest(k, &pose).unwrap_or(0.0)),
                 _ => "on the ground".into(),
             };
             let place = format!("{:.2}, {:.2}, {:.2}  {:.0} deg  {air}", t.x, t.y, t.z, degrees(things.yaw(k, &pose)));
@@ -2878,7 +3062,7 @@ mod tests {
     fn the_notes_fit() {
         let mut history = History::default();
         for _ in 0..UNDO_STEPS + 5 {
-            history.push(Step::Pose { key: Key::Placed(1), from: (Transform::IDENTITY, false), to: (Transform::IDENTITY, false) });
+            history.push(Step::Pose { key: Key::Placed(1), from: (Transform::IDENTITY, Lie::default()), to: (Transform::IDENTITY, Lie::default()) });
         }
         let mut lines: Vec<String> = NOTHING.iter().map(|l| l.to_string()).collect();
         lines.push(edits(&Snap { grid: 1, angle: ANGLES.len() - 1 }, &history));
@@ -2929,7 +3113,11 @@ mod tests {
         assert_eq!(Op::read("move", &args(&["1", "-2"])), vec![Op::Move(Vec3::new(1.0, 0.0, -2.0))]);
         assert_eq!(Op::read("move", &args(&["1", "-2", "0.5"])), vec![Op::Move(Vec3::new(1.0, 0.5, -2.0))]);
         assert_eq!(Op::read("moveto", &args(&["4", "5", "2"])), vec![Op::MoveTo(Vec2::new(4.0, 5.0), Some(2.0))]);
-        assert_eq!(Op::read("nudge", &args(&["up", "fast"])), vec![Op::Nudge(Vec3::Y, true)]);
+        assert_eq!(Op::read("moveto", &args(&["4", "5", "-0.4"])), vec![Op::MoveTo(Vec2::new(4.0, 5.0), Some(-0.4))]);
+        assert_eq!(Op::read("nudge", &args(&["up", "fast"])), vec![Op::Nudge(Vec3::Y, true, false)]);
+        // (#769: Alt held with it)
+        assert_eq!(Op::read("nudge", &args(&["down", "alt"])), vec![Op::Nudge(Vec3::NEG_Y, false, true)]);
+        assert_eq!(Op::read("nudge", &args(&["down", "fast", "ALT"])), vec![Op::Nudge(Vec3::NEG_Y, true, true)]);
         assert_eq!(Op::read("turn", &args(&["90"])), vec![Op::Turn(std::f32::consts::FRAC_PI_2)]);
         assert_eq!(Op::read("undo", &args(&["60"])), vec![Op::Undo(60)]);
         assert_eq!(Op::read("redo", &args(&[])), vec![Op::Redo(1)]);
@@ -2951,7 +3139,8 @@ mod tests {
     /// drops the steps the redo had.
     #[test]
     fn the_history_keeps_its_steps() {
-        let pose = |x: f32| Step::Pose { key: Key::Placed(1), from: (Transform::from_xyz(x, 0.0, 0.0), false), to: (Transform::from_xyz(x + 1.0, 0.0, 0.0), false) };
+        let pose = |x: f32| Step::Pose { key: Key::Placed(1), from: (Transform::from_xyz(x, 0.0, 0.0), Lie::default()),
+                                         to: (Transform::from_xyz(x + 1.0, 0.0, 0.0), Lie::default()) };
         let mut h = History::default();
         for k in 0..UNDO_STEPS + 20 {
             h.push(pose(k as f32));
@@ -2970,8 +3159,12 @@ mod tests {
     fn a_step_says_what_it_was() {
         let a = Transform::from_xyz(1.0, 0.0, 0.0);
         let turned = a.with_rotation(Quat::from_rotation_y(0.5));
-        assert_eq!(Step::Pose { key: Key::Placed(1), from: (a, false), to: (turned, false) }.word(), "turn");
-        assert_eq!(Step::Pose { key: Key::Placed(1), from: (a, false), to: (Transform::from_xyz(2.0, 0.0, 0.0), false) }.word(), "move");
+        let on = Lie::default();
+        assert_eq!(Step::Pose { key: Key::Placed(1), from: (a, on), to: (turned, on) }.word(), "turn");
+        assert_eq!(Step::Pose { key: Key::Placed(1), from: (a, on), to: (Transform::from_xyz(2.0, 0.0, 0.0), on) }.word(), "move");
+        // (#769: taken into the ground where it stood is a move)
+        let under = Transform::from_xyz(1.0, -0.4, 0.0);
+        assert_eq!(Step::Pose { key: Key::Placed(1), from: (a, on), to: (under, Lie { air: false, sunk: 0.4 }) }.word(), "move");
         assert_eq!(Step::Add { key: Key::Level(3), record: None }.word(), "placing");
         assert_eq!(Step::Remove { key: Key::Level(3), record: None, pose: a, stand: false }.word(), "deletion");
         assert_eq!(Step::Weapon { key: Key::Placed(3), from: None, to: Some(7) }.word(), "weapon");
@@ -3001,15 +3194,60 @@ mod tests {
     /// The hook's drag goes from its start to its end over its time, eased, and stays at the end.
     #[test]
     fn the_hook_drag_moves_the_pointer() {
-        let mut d = HookDrag { from: Vec2::new(-0.5, 0.0), to: Vec2::new(0.5, 0.0), secs: 1.0, t: 0.0, shift: false };
+        let mut d = HookDrag { from: Vec2::new(-0.5, 0.0), to: Vec2::new(0.5, 0.0), secs: 1.0, t: 0.0, shift: false, alt: false };
         assert_eq!(d.pointer(), d.from);
         d.t = 0.5;
         assert!(d.pointer().distance(Vec2::ZERO) < 1e-5);
         d.t = 2.0;
         assert_eq!(d.pointer(), d.to);
         // (the hook's window places, from the top left, made the view's: up positive)
-        let w = HookDrag::from_hook(Vec2::ZERO, Vec2::new(1.0, 0.75), 1.0, false);
+        let w = HookDrag::from_hook(Vec2::ZERO, Vec2::new(1.0, 0.75), 1.0, false, false);
         assert_eq!((w.from, w.to, w.t), (Vec2::new(-1.0, 1.0), Vec2::new(1.0, -0.5), 0.0));
+        // (Shift and Alt held all along it, #769)
+        let held = HookDrag::from_hook(Vec2::ZERO, Vec2::ONE, 1.0, true, true);
+        assert!(held.shift && held.alt && !w.alt);
+    }
+
+    /// #769: a move down stops where a placed piece's or object's lowest point meets the ground (its
+    /// origin `rest` over it), as before; with Alt it goes on under it, set into it as deep as its
+    /// lowest point is under it; one set into it goes no deeper without Alt, isn't popped up onto the
+    /// ground, and rises by the step, in the air once over the stop. What doesn't sink (an NPC, a loose
+    /// object, a light) stops with Alt as without; a level object has no stop either way.
+    #[test]
+    fn alt_takes_it_under_the_ground() {
+        let (ground, rest) = (10.0, 0.3);
+        let piece = UpDown { rest: Some(rest), sinks: true, sunk: 0.0, placed: true };
+        // (on the ground at 10.3: Page Down to 9.8 stops at 10.3 without Alt, goes there with it)
+        assert_eq!(piece.to(9.8, 10.3, ground, false), (10.3, Lie::default()));
+        let (y, lie) = piece.to(9.8, 10.3, ground, true);
+        assert_eq!(y, 9.8);
+        assert!(!lie.air && (lie.sunk - 0.5).abs() < 1e-5, "{lie:?}");
+        assert_eq!(lie.words(), ", 0.50 m under the ground");
+        // (up with Alt as without, in the air past the stop)
+        assert_eq!(piece.to(11.3, 10.3, ground, true), piece.to(11.3, 10.3, ground, false));
+        assert!(piece.to(11.3, 10.3, ground, false).1.air);
+        // (set 0.5 m in: no deeper without Alt, nor up onto the ground; up by the step, out and in the air)
+        let sunk = UpDown { sunk: 0.5, ..piece };
+        assert_eq!(sunk.to(9.3, 9.8, ground, false).0, 9.8);
+        assert!((sunk.to(9.3, 9.8, ground, false).1.sunk - 0.5).abs() < 1e-5);
+        assert_eq!(sunk.to(9.3, 9.8, ground, true).0, 9.3);
+        let (y, lie) = sunk.to(10.3, 9.8, ground, false);
+        assert_eq!((y, lie), (10.3, Lie::default()));
+        assert!(sunk.to(10.8, 9.8, ground, false).1.air);
+        // (an NPC's, a loose object's or a light's stop holds with Alt; a level object's none, never set in)
+        let keeps = UpDown { rest: Some(0.0), sinks: false, sunk: 0.0, placed: true };
+        assert_eq!(keeps.to(9.5, 10.0, ground, true), (10.0, Lie::default()));
+        let level = UpDown { rest: None, sinks: false, sunk: 0.0, placed: false };
+        assert_eq!(level.to(9.5, 10.0, ground, true), (9.5, Lie::default()));
+        // (a rounding of the floor's height isn't a depth; a centimetre is)
+        assert_eq!((depth_under(ground, ground - 0.001), depth_under(ground, ground + 1.0)), (0.0, 0.0));
+        assert!((depth_under(ground, ground - 0.01) - 0.01).abs() < 1e-5);
+        // (a copy keeps the depth its height gives, but one in the air)
+        let rock = Thing::Scenery { zone: "e34".into(), kind: 3, archetype: 4, light: LightUse::Level };
+        let npc = Thing::Npc { id: 1, kind: 2, team: 0, fight: false, follow: false, frozen: false, placement: None, weapon: None };
+        assert!(sinks(&rock) && !sinks(&npc));
+        let clip = |air: bool, height: f32| Clip { thing: rock.clone(), yaw: 0.0, air, height };
+        assert_eq!((clip(false, -0.4).sunk(), clip(false, 0.0).sunk(), clip(true, 2.0).sunk()), (0.4, 0.0, 0.0));
     }
 
     /// The tools take only the asks of their kind, and the rest wait.
