@@ -114,8 +114,9 @@ The message (`game_dir::Trouble::lines`, Reloaded's own words) says:
 A disc image (or a folder the disc was copied into) dropped on the screen is imported into `game\`, the
 screen showing the disc and the copy; once the files are in, the boot runs again in the same run and the
 menu comes in (no restart). A refused image puts its words up, with the drop line under them. An image
-named on the command line (an `.iso` dropped on the exe) is imported on this screen as the boot starts.
-All of it is in [import.md](import.md), "On the screen".
+named on the command line (an `.iso` dropped on the exe) is imported on this screen as the boot starts;
+when it doesn't import and the files are there already, the boot goes on with them and the refusal is
+said on the console only (#763's review). All of it is in [import.md](import.md), "On the screen".
 
 A data folder that's there but **doesn't read** (`Game::load` fails: a broken `common.tgz`) is said the
 same way, "Brute Force Reloaded can't read the game's files", with the folder and the error's words: a
