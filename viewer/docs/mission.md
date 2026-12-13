@@ -274,7 +274,10 @@ name):
 * As it opens (0x106ef0): the status line's "Saving...", "Saving...", "Saving Campaign..." on
   success; the view cut to the level's end camera, the letterbox in at once and a 1 s fade from
   black (FUN_001092e0).
-* **Its buttons**: A (or X) while it counts finishes the count; A then goes on (FUN_00085200):
+* **Its buttons**: A, X or Y while it counts finishes the count first (FUN_001091f0, then
+  FUN_001090e0 with a 1 s step: the icons still to come show at once), Y turning the page all
+  the same (0x1079a5, #761); and once every number is done the update puts the clocks at their
+  ends (0x10776a), so the presses after it go on. A then goes on (FUN_00085200):
   Continue (the zone's post-movies, the next mission's pre-movies, its first zone; take12: A at
   413.4 s, mb02 from 413.8 s), Clone Squad (the menu goes and the view fades to black for 1 s,
   take05; the demo then restarts the zone behind LOADING: the faithful reclone at the last save
@@ -284,7 +287,35 @@ name):
   CAMPAIGN. The box's "Attention" is the lavender (180, 180, 230) with no shadow (#40: the title item
   has no style, so it keeps the item constructor's colours; it was the menus' light blue). The same
   box, `Go::ReplayMission`, `ReplayChapter` and `Quit` are the in-game pause menu's
-  ([play/pause-menu.md](play/pause-menu.md), #40).
+  ([play/pause-menu.md](play/pause-menu.md), #40). While the box is up the end screen's update
+  doesn't run: a menu's update calls its controller's +0x34 (here the end screen's update 0x107720)
+  only while the menu's +0x28 bit 1 is set (0x1006f0 at 0x100746-0x100769), and in play 0xfe7d0
+  clears that bit on every menu but the one FUN_000fe630 keeps for the pad, the message box first.
+  So its clocks stand till Back (#761).
+* **Its sounds** (#761), each a 2D voice at its library entry's volume in the menus' play block
+  0x46d170 (FUN_0017e060: no class volume reaches it, so it plays under Master alone,
+  `SoundClass::Menu`), a menu voice (`MenuVoice`), from `play_endmenu.rs` `play`:
+
+  | Sound | When | The code | The takes |
+  |---|---|---|---|
+  | h_1395a95e (0.5), two 8.2 kHz beeps in 0.125 s, looping | while any number still counts (its done flags +0x54..+0x56) | the update 0x107720 at 0x1077a1: FUN_0017c170, fades none in and 0.2 s out (FUN_0017f330), FUN_0017c110 with the loop flag; stopped through that fade-out once all three are done (the sound system's +0x20 with 0, the envelope's release: 0.2 s x 48000 / 512 cut to 18 units, 0.192 s) | take12 from 358.36 s to its stop at 362.41 s ($2040 counted), take05 182.11-188.20 s ($-3000); a beat every 0.125 s; the beeps after the stop fall 230-340 dB a second, the model's 312 (60 dB over the release, linear in dB as the sound triggers' fade-out: play_sound_triggers.rs `FADE_OUT_DB`, shared) |
+  | h_064fc497 (0.5), two 8.85 kHz beeps | each award icon as it shows | FUN_001090e0 at 0x109149 | take12's two at 358.76 and 359.30 s, 0.40 and 0.95 s into the count (0.5 and 1 s less the first update's 0.1) |
+  | h_1dffc5a1 (0.85) | Y's page scroll | 0x107960 at 0x107a08 | take12's four, 0.04-0.07 s after each press (392.97, 395.09, 397.22, 399.30 s) |
+  | h_0bb21169 (0.9) | A and X, first | 0x1074c0 at 0x10750b, 0x107800 at 0x107852 | only e16's library has it: none in take12's or take05's A |
+  | h_e6b8bf54 (0.65) | A's select, whatever A does | the button item's input 0x1096f0: `menu_selection_made` once the A is taken | take12's Continue at 413.48 s, take05's Clone Squad at 223.39 s |
+  | none | B, X's and B's box, its A and B | 0x107010; the message box | take10: B at 208.73 s, the box's A at 226.43 s |
+
+  The box holds the tick as the game's holds every voice playing as it opens: the box opener
+  0xfea50 (the menu system's +0x38) gives it the request flags 0x13 (0xfea81), whose bit 4 becomes
+  the box's +0x66 bit 1, the pause's argument (0x100a90), and the pause steps each voice's pause
+  count up (FUN_001824e0): take10's tick cut at 208.84 s, 0.11 s after the B, and nothing heard
+  under it. **That Back lets it go on is the code's, not seen**: the box's close gives the pause
+  back (0x100c00) and the count steps down, so the tick goes on where it stopped; no take has a
+  Back (take10's only B that reached the screen led to Quit). Reloaded's box holds no other voice.
+  A's choices that leave the map at once (Continue, Replay Mission, Replay Chapter) take their
+  select along (play.rs `end_play`), where the game's plays 0.09 s before the level's end cuts it
+  (take12). The box's choices (B's Quit, X's Replay Mission) have no select to cut: the box's A
+  plays nothing (take10 at 226.43 s).
 
 ## The status line
 
@@ -302,6 +333,18 @@ end, a briefing, a map.
   live play and the capture's step a frame under `BF_CAPTURE`, so a capture shows 1.00 there too).
 * `BF_END_PRESS=<a|b|x|y>@<s>[;...]`: the end screen's (and its box's) buttons that long after
   it opened (real time, the capture's steps under `BF_CAPTURE`).
+* `BF_SOUND_LOG=1` ([play/sounds-and-test-hooks.md](play/sounds-and-test-hooks.md)): the end screen's sounds as they start, with
+  its time (`end screen +0.07 s: sound 1395a95e vol 0.50 (the end screen's count's tick)
+  (BF_MUTE: not played) [class menu: own 0.50 x master 1.00 = gain 0.50]`; unmuted it names the
+  voice instead, `(voice 1234v1)`; a sound the loaded libraries lack says "not in the loaded
+  libraries: silent"), and the tick's hold under the box and after Back (with its sink's state read
+  back: `voice 1234v1: its sink paused`), its release (`own` each frame, in dB), and its end with
+  the voice despawned. With the log the end screen's voices are listed as well, in every state
+  (the `Last` schedule), whenever they or their sinks' states change (`t= 12.34 end screen voices
+  (Playing): count's tick 1234v1 paused`, then `none`): how a run shows them made, held, let go and
+  gone, and none left in the next state, without hearing them. Such a run unmuted and silent: a
+  `BF_SETTINGS` file of `[audio]` `master = 0.0` (every voice's gain is then 0, so its sink is
+  made at 0 and stays there) with `BF_BACKGROUND=1`.
 * `BF_MENU_PRESS=<key>@<s>[;...]` (a, b, x, y, up, down, left, right, start): the front end's
   presses from the menu's first frame; with `BF_CAPTURE` each menu frame is `menu_NNN.png` (a
   fixed 1/15 s step a frame) and the run goes on through the briefing (`brief_NNN.png`) into the
@@ -354,6 +397,43 @@ with the takes':
   the right-hand fence (39, 45, 72) against (38, 38, 51): the level's lighting, #181's.
 * **A zone's end** (m01_a, its zone-trigger h_fd436c00 and false level-over h_ffc73ff3 fired):
   the fade, "Saving Campaign...", m01_b (zone 1 of the mission).
+* **The sounds** (#761; `BF_SOUND_LOG=1` with the log read, as no run plays them aloud, and the
+  sinks at Master 0 below): the
+  tutorial's ending (the second command, the objectives fired as pickups.md does: `h_f0cac43d,10,2.5;
+  h_065b02c7,10,2.6;h_065b02c7,10,2.7;h_065b02c7,10,2.8;h_f82e0ba6,ENTER_DETECTOR,4`): the tick
+  from +0.07 s, the objectives icon's sound at +0.53 s, Y at 6 s finishing the cash's count ($3600
+  of $5040 here, 7.1 s of counting) with its scroll and the tick released over 0.192 s, the
+  scrolls at 8 and 10 s, A's h_0bb21169 "not in the loaded libraries: silent" and its select, then
+  Continue. With the DNA canister taken first (pickups/dna-canisters.md's command) and
+  `BF_END_PRESS="a@0.7;a@3"`: the objectives icon's sound by the clock at +0.53 s, A at 0.73 s
+  finishing the count, the DNA icon's sound in the same frame, the tick released. The squad's death
+  (the third command): the tick, Y at 5 s finishing the $-3000 count, Clone Squad with its select.
+  The quit box over the count (`BF_END_PRESS="b@1;b@3;b@6;a@7"`): the tick held at 1 s, going on
+  after Back at 3 s, held again at 6 s, Quit; no sound from B or the box. e16 (`BF_MAP=e16
+  BF_TRIGGER_FIRE=h_e485be67,11,3`, its level-over: MISSION FAILED, nothing to count, so no tick):
+  X's and A's h_0bb21169 at 0.90, the page scroll, Replay Mission. Under `BF_MUTE` the frames are
+  main's (f4ed30d) to the pixel for the tutorial's ending through m01_a (2656 pictures), the DNA
+  run (2518) and the squad's death (330); the quit box's differ, as they should, in the 45 frames
+  between Back and the second box, in the summary's cash only (`$-705` where main's count ran on
+  under the box to `$-1747`). `BF_SCHEDULE_DUMP=1` gives main's order in every schedule (745
+  systems). After the review's round, merged with main 2387a00 (#643, #738): the tutorial's ending
+  again main's to the pixel (2656 pictures), and the schedule main's (745 systems: the voices' log
+  is added only under `BF_SOUND_LOG`).
+* **The sounds' voices, unmuted and silent** (#761's review): the quit box over the count, the
+  tutorial's ending and a Continue in the tick's release (`BF_END_PRESS="a@1;a@1.08"`), each without
+  `BF_MUTE`, with a `BF_SETTINGS` file of `[audio]` `master = 0.0` (checked first, muted, with
+  `BF_SOUND_PROBE=1`: every class's sink made at 0.000; in the runs every voice's line says `gain
+  0.00` and none is untagged), `BF_BACKGROUND=1`, `BF_SOUND_LOG=1` and `BF_AUDIO_LOG=1`. The box: the
+  tick's voice made at +0.07 s with its sink, playing; at the B (1 s) its sink paused, read back so
+  and listed paused; after Back (3 s) playing; at the second B (6 s) paused (`BF_AUDIO_LOG`: 6 sinks,
+  5 playing); after Quit no end screen voice in the front end (`Menu`). The ending: Y at 6 s finishes
+  the count, the tick released, its `own` 0.0454 (-20.8 dB) and 0.0041 (-41.7 dB) at 0.067 and
+  0.133 s into the release (the capture's 15 fps), the voice despawned at its end (0.2 s, past the
+  0.192) and gone from the list. The Continue at 1.13 s, 0.067 s into the release: the tick's voice
+  and the first A's select gone in the next state (`Briefing`), and none in the front end, LOADING
+  or m01_a after. A Continue's select is despawned in the frame it's made (the state changes after
+  `PreUpdate`), so it never gets a sink. How they sound is not checked here: the product owner's
+  ear, after the merge.
 * **The level's start fade** (#266; `BF_MAP=tutorial BF_CAPTURE_FPS=60 BF_CAPTURE_FRAMES=100`
   with and without `BF_NO_FADE=1`, the mean luma of each frame over the other's): the ratio is the
   line k = (frame + 1) / 60 to 0.013 (rms 0.0055; fitted 0.998 x t + 0.013, 1 at 0.989 s), frame 0
@@ -449,10 +529,17 @@ with the takes':
   resolution.
 * The DNA line names the DNA canister the squad took on the level (#228: "Confed Marine DNA" and
   its icon, as take12; [pickups.md](pickups.md), "DNA canisters"), not the save's
-  campaign/save-game/dna-archetype, which isn't kept (#27); the count's ticking and the
-  icons' sounds aren't played; the end camera is the level's first (the game picks one with its
-  random state); the mission's score isn't written to the flags; the music isn't stopped at the
-  countdown (FUN_00179e10).
+  campaign/save-game/dna-archetype, which isn't kept (#27); the end camera is the level's first
+  (the game picks one with its random state); the mission's score isn't written to the flags; the
+  music isn't stopped at the countdown (FUN_00179e10).
+* The end screen's sounds (#761): the message box doesn't pause the game and its other sounds as
+  the game's does (take10 is silent under it; only the tick is held). The count's first step is
+  the frame's, where the game's first update takes 0.1 s after the save's stall (take12's $50 in
+  its first frame), so the tick's stop and the icons come 0.1 s later in the count's time than
+  take12's. A choice that leaves the map at once cuts its select at once (the game's plays for
+  0.09 s). The pad's START doesn't work as A (the button item's mask 3). No run has played the
+  sounds aloud: the loop, the hold under the box, the release's `own` and the voices' despawn are
+  checked in the code and in the sinks at Master 0 (Verified), not by ear.
 * Fits from take01: the keyboard's slots centred in the item, the keys 4 units smaller than their
   slots, the name's lavender box (199 199 254) and the selected key's pulse (1 s; the code isn't
   traced); the quadrants' borders for their missing texture; the JOIN profile name in its normal

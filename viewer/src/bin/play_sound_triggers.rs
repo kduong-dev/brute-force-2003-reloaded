@@ -109,8 +109,10 @@ const ROLLOFF: [f32; 5] = [1.0, 0.375, 0.125, 0.0625, 0.0];
 /// the fade-out its release, x 48000 / 512) and their shape the sound chip's, not the game's
 /// code: take04's tutorial_01 stop (a 3 s fade-out) fits a fall linear in dB, about -60 dB over
 /// it (its music level at 0.25 s steps from 199.0 s: 0.65, 0.30, 0.25, 0.16, 0.09, 0.03; the
-/// tester's measure). The fade-in fits a linear rise (take09, take11).
-const FADE_OUT_DB: f32 = 60.0;
+/// tester's measure). The fade-in fits a linear rise (take09, take11). The end screen's tick is
+/// released through the same envelope (play_endmenu.rs `released`, #761), and its 0.192 s release
+/// in #28's take12 and take05 fits this too.
+pub(crate) const FADE_OUT_DB: f32 = 60.0;
 /// OT_PLATFORM (the OT_ name table at 0x3be878; OT_STATIC_GEOMETRY is `OBJECT_GAME`, 2): the
 /// other kind of object whose floor sets a character's indoor bit (FUN_0012dab0).
 const OT_PLATFORM: i64 = 26;

@@ -54,8 +54,10 @@ class's slider x Master**, heard to change in the voices already playing as a sl
 * **The menus' sounds and the movies** (`SoundClass::Menu`, `Movie`) follow **Master alone**. The
   game's menu sounds (the session's `<global-sounds>` player 0x81200, which plays the front end's
   and the pause menu's move, select, spinner and error sounds), the menu code that plays h_0bb21169
-  directly (0xfb06b, 0x10750b, 0x107852) and the menu animations' sounds (played at 0x10d151,
-  inferred) are played with the block 0x46d170 (FUN_0017e060), which sets
+  directly (0xfb06b, 0x10750b, 0x107852), the end screen's own sounds (#761: the count's tick
+  h_1395a95e, played looping at 0x1077e8; Y's page scroll h_1dffc5a1 at 0x107a08; an award icon's
+  h_064fc497 at 0x109149; [mission.md](../mission.md), "Its sounds") and the menu animations' sounds
+  (played at 0x10d151, inferred) are played with the block 0x46d170 (FUN_0017e060), which sets
   the voice's bit 5 (+0x1c): no class volume reaches them (take02: the selection blip peaks at
   0.125-0.127 with Sound FX at 0.5 and at 1.0). The front end's music player plays the default
   block (0x46d100, FUN_00103250), so the menu music is class 1, under Music (take02 47-57 s: it
@@ -67,14 +69,17 @@ class's slider x Master**, heard to change in the voices already playing as a sl
   and leaves the playback volume alone; an observer sets the volume the sink is made with, and
   `revolume` in `PostUpdate` sets every sink to `own x share` whenever they differ, so a slider moved
   in this frame is in the sinks by its end. A site that fades or moves a voice (the sound-triggers:
-  distance and fades; the Minigun's loop) writes `Voice::own` instead of the sink. Master is part of
+  distance and fades; the Minigun's loop; the end screen's tick through its release, `released`,
+  #761) writes `Voice::own` instead of the sink. Master is part of
   that product, not bevy's `GlobalVolume`, which is read when a sink is made and which
   `AudioSink::set_volume` replaces. A voice with no `Voice` is a missed site: `untagged` warns,
   once for each. The sites: `play.rs` `play_sounds` (the world's sounds by their entries' classes) and
   `spawn_music` (the picker's and `setup`'s fallback tracks: music or ambient), `play_chatter.rs`,
   `play_minigun.rs`, `play_sound_triggers.rs` `voices`, `play_menu.rs` (the menu music class 1, the
-  sounds `Menu`, the opening movies `Movie`), `play_pause_menu.rs`, `play_briefing.rs` and
-  `play_editor_screen.rs` (the map editor's screen's menu sounds, `Menu`, #520).
+  sounds `Menu`, the opening movies `Movie`), `play_pause_menu.rs`, `play_briefing.rs`,
+  `play_editor_screen.rs` (the map editor's screen's menu sounds, `Menu`, #520) and
+  `play_endmenu.rs` `play` (the end screen's tick, icons, page scroll, A's and X's press and A's
+  select, `Menu`, #761).
 * **Not clamped**: the game clamps the product to 0-1; the demo leaves a voice's own volume as it was
   (no library entry has one over 0.98, all 61 libraries; the demo's made-up ones are as before), so
   the product can't exceed it. The game cuts the product to whole percents; the demo doesn't.
@@ -94,7 +99,9 @@ class's slider x Master**, heard to change in the voices already playing as a sl
 * **Test hooks.** `BF_SOUND_LOG=1` ends each voice's line, where a site prints one, with how its gain
   was made: "[class ambient (2): own 0.85 x sound_effects 0.80 x master 0.50 = gain 0.34]" (the
   world's sounds, the chatter, the trigger voices, the Minigun's loop, the pause menu's, the front
-  end's sounds, its music and its movies, the briefing reels' sounds ("briefing sound: ...") and the
+  end's sounds, its music and its movies, the end screen's ("end screen +0.07 s: sound ...", its
+  voices listed in every state as they change: [mission.md](../mission.md), "Test hooks", #761),
+  the briefing reels' sounds ("briefing sound: ...") and the
   tracks of `setup`'s fallback mix ("music: ...", "ambience: ..."), which run under `BF_MUTE` too
   when this is set: with `BF_MUTE`, which plays none, the line is the evidence), and prints each
   change of the four sliders ("sound classes: master 0.50, ...") with the
