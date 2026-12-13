@@ -40,13 +40,14 @@
 //! **A file that is there but can't be read** (a folder in its place, no permission, another program
 //! holding it: os error 32; no `version` line, a later build's version, more than 1 MiB) is said once, in
 //! the game's words where they fit ("Unable to load unlocked character progress.", h_0e57e2bf; "Unable to
-//! load "%s".", h_1fc24bea). **If that was the run's first read of it, the run never writes it**
-//! (`Saves::unreadable`): it knows nothing of what the file holds, as settings.toml's rule has it, and as the
-//! game kept its global data (0x7b5f0, the S.vt+0x1ec save, writes `t:\global-data` only once FUN_0007b710
-//! has read it at the start: session+0x5bd bit 3). A later read that fails (a save's, or a load after a list
-//! read the file) gives its reason and marks nothing: the caller doesn't take the defaults for that save.
-//! `Saves::delete` may still remove a marked file: the game's answer A to its message is to delete the file
-//! and start from the defaults (FUN_0007bd70).
+//! load "%s".", h_1fc24bea). **When a load can't read it, or a list at the file's first read of the run,
+//! the run never writes it** (`Saves::unreadable`, `Reader`): it knows nothing of what the file holds, as
+//! settings.toml's rule has it, and as the game kept its global data (0x7b5f0, the S.vt+0x1ec save, writes
+//! `t:\global-data` only once FUN_0007b710 has read it at the start: session+0x5bd bit 3). A load's caller may
+//! play on from the defaults (the game's B: go on without saving), and that run never saves them over the
+//! file, whatever read it well before. A save's own read that fails, and a list's after the file's first,
+//! refuse that save and mark nothing. `Saves::delete` may still remove a marked file: the game's answer A to
+//! its message is to delete the file and start from the defaults (FUN_0007bd70).
 //!
 //! **Writing**: the whole file at once, through a temporary file renamed over the old one (play_settings.rs
 //! `write_atomically`), so a crash in the middle leaves the old file whole; a temporary file a crash left is
@@ -116,7 +117,9 @@ const MAX_STEM: usize = 60;
 /// The built-in profiles' names: the English of their name ids h_0a6de845 (DEFAULT) and h_15a3164e
 /// (INVERTED), the profile-ids of common's profiles/profile-default.xmb and profile-inverted.xmb
 /// (FUN_0007a400 loads the two). A made profile may not be named so, in any case (`Kind::reserved`): one
-/// isn't created or saved, and a file of one (put there by hand) isn't listed or loaded.
+/// isn't created or saved, and a file named for one (a hand-made `DEFAULT.toml`) isn't listed or loaded. A
+/// file of another name that holds one (`PLAYER003.toml` holding `name = "Default"`) is that file's save,
+/// `PLAYER003`, by the copy rule (`disk_name`).
 pub const BUILT_INS: [&str; 2] = ["DEFAULT", "INVERTED"];
 
 /// The install file's section of the T: drive's `t:\global-data` (0x40dcf4; its defaults are common's
@@ -163,8 +166,9 @@ const EMPTY_NAME: &str = "Sorry, you cannot create a saved file with an empty na
 /// file name of `x?` and `x!`, and Windows of `Bob` and `BOB`). The game's two other words for a taken name
 /// follow a CREATE_NEW that succeeded, so a player making a profile or a campaign of a taken name never meets
 /// them: "Profile name already exists." (h_fdfa4989, 0x7dcf3: the new saved game holds a `profile`) and "A
-/// campaign with this name already exists." (h_f4931d0c, 0x7e626: it holds a `campaign`; FUN_0007f4b0 reaches
-/// it only for a System Link co-op campaign, whose folder z:\syslinkcoop\ isn't a saved game).
+/// campaign with this name already exists." (h_f4931d0c, 0x7e626: the folder holds a `campaign`). Only a
+/// System Link co-op campaign's folder could: FUN_0007f4b0 gives it z:\syslinkcoop\, no saved game, and
+/// empties that first (FUN_0007f410 at 0x7f563), so the check finds a file only when the wipe failed.
 const NAME_TAKEN: &str = "A saved game by that name already exists.";
 /// The game's refusal of a built-in's name for a made profile or campaign (h_16613b37: 0x7dbc0, 0x7df10 and
 /// FUN_0007f4b0 compare the name with DEFAULT's and INVERTED's; XCreateSaveGame's 0x52 too).
@@ -1199,6 +1203,23 @@ fn file_key(kind: Kind, path: &Path) -> FileKey {
     (kind, stem_of(path).to_lowercase())
 }
 
+/// Who reads a save file (`Saves::read_doc`): it decides whether a read that fails marks the file, so that
+/// the run never writes it (`Saves::unreadable`; the module notes).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Reader {
+    /// `Saves::load`: a failure always marks the file, whatever read it well before (a list, the survey,
+    /// another record's load of the install file): its caller may play on from the defaults, and those must
+    /// never be saved over the file
+    Load,
+    /// `Saves::list` and `Saves::count`: a failure marks the file only at its first read of the run, as the
+    /// game's start read its files (FUN_0007b8f0, FUN_0007aa00); a later one gives the reason only (the file
+    /// isn't listed, and nothing of it is taken)
+    List,
+    /// a save's own read of the file it writes into: a failure refuses that save with its reason and marks
+    /// nothing, so a later save may write (the record was read well, or made new)
+    Save,
+}
+
 /// The saves of a run (a resource, `plugin`): the folder, and what the run has found and said of its files.
 /// `list`, `load`, `create`, `save` and `delete`, by kind and name; without a folder (a test run,
 /// `folder_of`) each does nothing. The later tickets call them as the game called its own: #739 its
@@ -1217,11 +1238,11 @@ pub struct Saves {
     /// whether a read removes the stale temporary files beside its file (`remove_stale_temps`): off for the
     /// survey, which changes nothing
     tidy: bool,
-    /// the files a load or a list has read this run (or tried to): a file whose first read fails is marked
-    /// `unreadable`, one whose later read fails isn't
+    /// the files read this run (or tried): a list's read that fails marks a file only when it is the first
+    /// (`Reader::List`)
     tried: HashSet<FileKey>,
-    /// the files whose first read this run failed, with what was wrong: **never written this run** (the
-    /// module notes); `delete` takes one off
+    /// the files a load couldn't read this run, or a list at their first read, with what was wrong: **never
+    /// written this run** (the module notes); `delete` takes one off
     unreadable: HashMap<FileKey, String>,
     /// every warning and report said this run, by its key (`Warnings`), with its text: each is said once
     said: HashMap<String, String>,
@@ -1282,47 +1303,51 @@ impl Saves {
         }
     }
 
-    /// Says, once a run and in the game's words, that the file at `path` can't be read (`why`); and when that
-    /// was its first read of the run (`first`), marks it: this run never writes it (`unreadable`). Gives `why`
-    /// back.
-    fn refuse(&mut self, path: &Path, kind: Kind, why: String, first: bool) -> String {
+    /// Says, once a run and in the game's words, that the file at `path` can't be read (`why`); and with
+    /// `mark` (`Reader`'s rule), marks it: this run never writes it (`unreadable`). Gives `why` back.
+    fn refuse(&mut self, path: &Path, kind: Kind, why: String, mark: bool) -> String {
         let words = Saves::unreadable_words(kind, path);
         let key = file_key(kind, path);
-        let text = if first {
+        let text = if mark {
             format!("saves: {words} {}: {why}; it is left as it is, and this run doesn't write it", path.display())
         } else {
             format!("saves: {words} {}: {why}; it is left as it is", path.display())
         };
-        // (said once a file and reason, whatever the spelling of its name: `Bob` and `BOB` are one on Windows)
-        self.say(vec![(format!("unreadable|{key:?}|{why}"), text)]);
-        if first {
+        // (said once a file, reason and outcome, whatever the spelling of its name: `Bob` and `BOB` are one
+        // on Windows)
+        self.say(vec![(format!("unreadable|{key:?}|{why}|{mark}"), text)]);
+        if mark {
             self.unreadable.insert(key, why.clone());
         }
         why
     }
 
-    /// Reads the file at `path` as a save file: None if nothing is there, the text and its warnings if it
-    /// reads, the reason if it can't be read (`refuse`). A file marked unreadable gives its reason without
-    /// another read. A load's or a list's read (`by_save` false) that is the file's first of the run and fails
-    /// marks it (the game's rule: the module notes); a save's, or a later read, gives the reason only. With
-    /// `tidy` the stale temporary files beside it go first (`remove_stale_temps`). A file of more than
-    /// `MAX_FILE` is a file that isn't Reloaded's (a save is a few kB), and reading its start would lose the
-    /// rest at the next save.
-    fn read_doc(&mut self, path: &Path, kind: Kind, by_save: bool) -> Result<Option<(SaveFile, Warnings)>, String> {
+    /// Reads the file at `path` as a save file for `reader`: None if nothing is there, the text and its
+    /// warnings if it reads, the reason if it can't be read (`refuse`), which marks the file by `Reader`'s
+    /// rule: always for a load, at the file's first read of the run for a list, never for a save's own read. A
+    /// file marked unreadable gives its reason without another read. With `tidy` the stale temporary files
+    /// beside it go first (`remove_stale_temps`). A file of more than `MAX_FILE` is a file that isn't
+    /// Reloaded's (a save is a few kB), and reading its start would lose the rest at the next save.
+    fn read_doc(&mut self, path: &Path, kind: Kind, reader: Reader) -> Result<Option<(SaveFile, Warnings)>, String> {
         let key = file_key(kind, path);
         if let Some(why) = self.unreadable.get(&key) {
             return Err(why.clone());
         }
-        let first = self.tried.insert(key) && !by_save;
+        let first = self.tried.insert(key);
+        let mark = match reader {
+            Reader::Load => true,
+            Reader::List => first,
+            Reader::Save => false,
+        };
         if self.tidy {
             remove_stale_temps(path);
         }
         if std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() > MAX_FILE as u64) {
-            return Err(self.refuse(path, kind, "more than 1 MiB: not a save file of Reloaded's".into(), first));
+            return Err(self.refuse(path, kind, "more than 1 MiB: not a save file of Reloaded's".into(), mark));
         }
         match read_file(path, "saves") {
             OnDisk::Missing => Ok(None),
-            OnDisk::Unreadable(why) => Err(self.refuse(path, kind, why, first)),
+            OnDisk::Unreadable(why) => Err(self.refuse(path, kind, why, mark)),
             OnDisk::Text(text, notes) => {
                 let mut warn = Warnings::new(path);
                 for note in notes {
@@ -1330,7 +1355,7 @@ impl Saves {
                 }
                 match SaveFile::parse(&text, &mut warn) {
                     Ok(file) => Ok(Some((file, warn))),
-                    Err(why) => Err(self.refuse(path, kind, why, first)),
+                    Err(why) => Err(self.refuse(path, kind, why, mark)),
                 }
             }
         }
@@ -1355,7 +1380,7 @@ impl Saves {
         let Some(dir) = self.dir.clone() else { return found };
         let Some(sub) = kind.folder() else {
             let path = dir.join(format!("{INSTALL}.{EXT}"));
-            match self.read_doc(&path, kind, false) {
+            match self.read_doc(&path, kind, Reader::List) {
                 Ok(Some((_, warn))) => {
                     self.say(warn.finish());
                     found.names.push(INSTALL.to_string());
@@ -1393,7 +1418,7 @@ impl Saves {
         files.sort();
         for path in files {
             let stem = stem_of(&path);
-            let file = match self.read_doc(&path, kind, false) {
+            let file = match self.read_doc(&path, kind, Reader::List) {
                 Ok(Some((file, warn))) => {
                     self.say(warn.finish());
                     file
@@ -1426,7 +1451,8 @@ impl Saves {
 
     /// The saves of a kind (`Listing`): by name (`disk_name`), sorted by name in any case (the game's order was
     /// the dashboard's enumeration, FUN_0007aa00's), every `.toml` file of its folder that reads. One that
-    /// can't be read is left out, with the game's "Unable to load" (h_1fc24bea) among the messages; one whose
+    /// can't be read is left out, with the game's "Unable to load" (h_1fc24bea) among the messages (and marked,
+    /// never written this run, if that was its first read: `Reader::List`); one whose
     /// file name no name makes (a hand-made `x!.toml`: `file_stem` would make it `x_`) and one of a built-in
     /// profile's name (a hand-made `DEFAULT.toml`, `Kind::reserved`) are left out and said once. Past the
     /// game's limit (`MAX_PROFILES`, `MAX_CAMPAIGNS`) only the first are given, with the game's words among the
@@ -1449,10 +1475,11 @@ impl Saves {
 
     /// The save of this kind (`R::KIND`) and name, read over its defaults: None if there is no such file (or
     /// no folder: a test run), or if its name is a built-in profile's (said once: `Kind::reserved`); the
-    /// reason if the file can't be read (said once, `refuse`: the caller doesn't take the defaults for it, and
-    /// if this was the file's first read the run won't write it). Its name is the file's (`disk_name`: on
-    /// Windows `bob` finds `BOB`'s file). What doesn't read in it is said once a run (`Warnings`), and a
-    /// section this build doesn't know is said and kept.
+    /// reason if the file can't be read (said once, `refuse`), and then **the run never writes that file**,
+    /// whatever read it well before (`Reader::Load`): the caller may play on from the defaults (the game's B),
+    /// and a save of them over the file is refused. Its name is the file's (`disk_name`: on Windows `bob`
+    /// finds `BOB`'s file). What doesn't read in it is said once a run (`Warnings`), and a section this build
+    /// doesn't know is said and kept.
     pub fn load<R: Record>(&mut self, name: &str, defaults: &R::Defaults) -> Result<Option<R>, String> {
         let path = match self.path(R::KIND, name) {
             Ok(path) => path,
@@ -1461,7 +1488,7 @@ impl Saves {
                 return Ok(None);
             }
         };
-        let Some((file, mut warn)) = self.read_doc(&path, R::KIND, false)? else {
+        let Some((file, mut warn)) = self.read_doc(&path, R::KIND, Reader::Load)? else {
             self.note(|| format!("saves: {}: not there", path.display()));
             return Ok(None);
         };
@@ -1506,11 +1533,11 @@ impl Saves {
     /// (#745's stats) never makes one; the install file is made when it isn't there, as the console's T: files
     /// were from their defaults at its start (FUN_00079080). Nothing without a folder (a test run: Ok).
     /// Refused, with the game's words where it has them: a record that may not be saved (`Record::check`), a
-    /// built-in profile's name (h_16613b37), an empty name (h_06cd8112), a file this run couldn't read at its
-    /// first read (never written: the module notes), a file that can't be read now (its reason: the caller
-    /// shows it and may try again), a file of another save's name (h_1d9bd84c); and a write the system refuses,
-    /// which is said. (Nothing saves yet but the tests: the save tickets #739-#745 call it at the game's
-    /// moments.)
+    /// built-in profile's name (h_16613b37), an empty name (h_06cd8112), a file a load of this run couldn't
+    /// read, or a list at its first read (never written: the module notes), a file that can't be read now (this
+    /// save's own read: its reason, which the caller shows; a later save may write), a file of another save's
+    /// name (h_1d9bd84c); and a write the system refuses, which is said. (Nothing saves yet but the tests: the
+    /// save tickets #739-#745 call it at the game's moments.)
     #[allow(dead_code)]
     pub fn save<R: Record>(&mut self, record: &R, defaults: &R::Defaults) -> Result<(), String> {
         let result = self.write(record, defaults, false);
@@ -1560,7 +1587,7 @@ impl Saves {
             if let Some(why) = self.unreadable.get(&key) {
                 return Err(format!("{} couldn't be read this run ({why}), so it is left as it is", path.display()));
             }
-            match self.read_doc(&path, kind, true) {
+            match self.read_doc(&path, kind, Reader::Save) {
                 Err(why) => return Err(format!("{} can't be read now ({why}), so it isn't written", path.display())),
                 Ok(Some((file, warn))) => {
                     self.say(warn.finish());
@@ -1577,8 +1604,8 @@ impl Saves {
         match write_atomically(&path, &file.render(kind)) {
             Ok(()) => {
                 if new {
-                    // (the run's own file now: a mark of one deleted behind its back goes, and a later read
-                    // that fails isn't its first)
+                    // (the run's own file now: a mark of one deleted behind its back goes, and a list's later
+                    // read that fails isn't its first)
                     self.unreadable.remove(&key);
                     self.tried.insert(key);
                 }
@@ -1998,8 +2025,8 @@ mod tests {
         assert_eq!(fresh.said.len(), MAX_WARNINGS + 1, "said once a run");
     }
 
-    /// A file that is there but can't be read at its first read of the run is said once in the game's words
-    /// and is never written by that run, however often it is loaded or saved (a create is refused as for any
+    /// A file that is there but a load of the run can't read is said once in the game's words and is never
+    /// written by that run, however often it is loaded or saved (a create is refused as for any
     /// file there): a folder in its place, a file of no version, of a later one, of one that isn't a number,
     /// of more than 1 MiB. A list leaves each out and gives the game's "Unable to load" for it. Deleting one
     /// (the game's A, FUN_0007bd70) is allowed, and a create after it writes.
@@ -2064,9 +2091,9 @@ mod tests {
         assert_eq!(again.last_profile.as_deref(), Some("P1"));
     }
 
-    /// A read that fails after the file's first (another program holding it as a save reads it, os error 32)
-    /// refuses that save with its reason and marks nothing: the load after it says the reason too, and once
-    /// the file is let go the save writes (Windows).
+    /// A save's own read that fails (another program holding the file as the save reads it, os error 32), and a
+    /// list's after the file's first, refuse that save with the reason and mark nothing: once the file is let
+    /// go the save writes (Windows).
     #[cfg(windows)]
     #[test]
     fn a_failed_read_in_a_save_marks_nothing() {
@@ -2081,11 +2108,58 @@ mod tests {
         let lock = std::fs::OpenOptions::new().read(true).write(true).share_mode(0).open(&path).unwrap();
         let err = saves.save(&camp, &t).unwrap_err();
         assert!(err.contains("can't be read now") && err.contains("os error 32"), "{err}");
-        assert!(saves.load::<CampaignSave>("C1", &t).unwrap_err().contains("os error 32"));
+        let listed = saves.list(Kind::Campaign);
+        assert!(listed.names.is_empty(), "{listed:?}");
+        assert_eq!(listed.messages, ["Unable to load \"C1\"."]);
         drop(lock);
         assert!(saves.unreadable.is_empty(), "{:?}", saves.unreadable);
+        assert_eq!(said(&saves, "os error 32"), 1, "said once: {:?}", saves.said);
+        assert_eq!(said(&saves, "doesn't write it"), 0, "{:?}", saves.said);
         saves.save(&camp, &t).unwrap();
         assert_eq!(saves.load::<CampaignSave>("C1", &t).unwrap().unwrap().flags.value(&[h("campaign"), h("difficulty-setting")]), Some(FlagValue::Int(4)));
+    }
+
+    /// A load that fails after the file's first read marks it all the same (R2-1): the list reads the profile
+    /// well, the load after the pick finds it held (os error 32), the caller plays on from the defaults, and
+    /// a save of them is refused after the file is let go. It is left as it was; the next run reads it.
+    /// The same for the install file, read by the `GlobalData` load and then the `GlobalFlags` one (Windows).
+    #[cfg(windows)]
+    #[test]
+    fn a_failed_load_marks_the_file_after_a_good_read() {
+        use std::os::windows::fs::OpenOptionsExt;
+        let t = tree();
+        let dir = scratch("held_at_load");
+        let mut saves = saves_in(&dir.0);
+        let mut player = ProfileSave::new("P1");
+        player.options.aim_invert = !player.options.aim_invert;
+        saves.create(&player, &()).unwrap();
+        let path = dir.0.join("profiles/P1.toml");
+        let text = std::fs::read_to_string(&path).unwrap();
+        let mut saves = saves_in(&dir.0);
+        assert_eq!(saves.list(Kind::Profile).names, ["P1"], "the list reads it well");
+        let lock = std::fs::OpenOptions::new().read(true).write(true).share_mode(0).open(&path).unwrap();
+        let err = saves.load::<ProfileSave>("P1", &()).unwrap_err();
+        assert!(err.contains("os error 32"), "{err}");
+        assert_eq!(said(&saves, "this run doesn't write it"), 1, "{:?}", saves.said);
+        drop(lock);
+        let err = saves.save(&ProfileSave::new("P1"), &()).unwrap_err();
+        assert!(err.contains("couldn't be read this run"), "{err}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), text, "the player's file is as it was");
+        assert!(saves.unreadable.contains_key(&file_key(Kind::Profile, &path)), "{:?}", saves.unreadable);
+        assert_eq!(saves_in(&dir.0).load::<ProfileSave>("P1", &()), Ok(Some(player)), "the next run reads it");
+
+        let install = dir.0.join("install.toml");
+        let mut saves = saves_in(&dir.0);
+        saves.save(&GlobalData { last_profile: Some("P1".into()), ..GlobalData::default() }, &()).unwrap();
+        let text = std::fs::read_to_string(&install).unwrap();
+        let mut saves = saves_in(&dir.0);
+        assert_eq!(saves.load::<GlobalData>(INSTALL, &()).unwrap().unwrap().last_profile.as_deref(), Some("P1"));
+        let lock = std::fs::OpenOptions::new().read(true).write(true).share_mode(0).open(&install).unwrap();
+        assert!(saves.load::<GlobalFlags>(INSTALL, &t).unwrap_err().contains("os error 32"));
+        drop(lock);
+        assert!(saves.save(&GlobalFlags::new(&t), &t).unwrap_err().contains("couldn't be read this run"));
+        assert!(saves.save(&GlobalData::default(), &()).unwrap_err().contains("couldn't be read this run"));
+        assert_eq!(std::fs::read_to_string(&install).unwrap(), text, "the install file is as it was");
     }
 
     /// A file's marks are by its name in any case, as Windows finds it: a list that can't read `camp.toml`
@@ -2214,9 +2288,11 @@ mod tests {
         assert_eq!(saves.delete(Kind::Profile, "bravo"), Ok(()));
     }
 
-    /// A made profile can't have a built-in's name in any case (the tester's finding on #738): a hand-made
-    /// `DEFAULT.toml` or a file that holds `INVERTED` is left out of the list and isn't loaded, said once a
-    /// file however often it is met, and left as it is; none is created, of a profile or a campaign.
+    /// A made profile can't have a built-in's name in any case (the tester's finding on #738): a file named for
+    /// one (a hand-made `DEFAULT.toml`, or `inverted.toml` holding `INVERTED`) is left out of the list and
+    /// isn't loaded, said once a file however often it is met, and left as it is; none is created, of a
+    /// profile or a campaign. A file of another name that holds one is that file's save by the copy rule
+    /// (`disk_name`): `PLAYER003.toml` holding `name = "Default"` is `PLAYER003`.
     #[test]
     fn a_built_in_profiles_name_is_left_out() {
         let t = tree();
@@ -2226,13 +2302,15 @@ mod tests {
         let by_hand = "version = 1\n[player-profile]\naim_invert = true\n";
         std::fs::write(profiles.join("DEFAULT.toml"), by_hand).unwrap();
         std::fs::write(profiles.join("inverted.toml"), "version = 1\n[player-profile]\nname = \"INVERTED\"\n").unwrap();
+        std::fs::write(profiles.join("PLAYER003.toml"), "version = 1\n[player-profile]\nname = \"Default\"\n").unwrap();
         let mut saves = saves_in(&dir.0);
         saves.create(&ProfileSave::new("P1"), &()).unwrap();
         for _ in 0..2 {
-            assert_eq!(saves.list(Kind::Profile), Listing { names: vec!["P1".into()], messages: vec![] });
+            assert_eq!(saves.list(Kind::Profile), Listing { names: vec!["P1".into(), "PLAYER003".into()], messages: vec![] });
         }
         assert_eq!(saves.load::<ProfileSave>("DEFAULT", &()), Ok(None));
         assert_eq!(saves.load::<ProfileSave>("Inverted", &()), Ok(None));
+        assert_eq!(saves.load::<ProfileSave>("PLAYER003", &()).unwrap().unwrap().name, "PLAYER003");
         assert_eq!(said(&saves, RESERVED_NAME), 2, "once each: {:?}", saves.said);
         assert_eq!(saves.create(&ProfileSave::new("default"), &()), Err(RESERVED_NAME.into()));
         assert_eq!(std::fs::read_to_string(profiles.join("DEFAULT.toml")).unwrap(), by_hand);

@@ -33,8 +33,10 @@ tree at the session's start): no file of the save.
 DEFAULT and INVERTED are built in (common's two profile files, FUN_0007a400): never saved (0x7df10 refuses
 them), so they have no file. A made profile may not take their names, in any case ("This name is reserved
 for default profiles.", h_16613b37), nor may a campaign (FUN_0007f4b0 refuses them too: the saved games
-share one set of names). A file of one put there by hand (`profiles\DEFAULT.toml`, or a file that holds
-`name = "INVERTED"`) is said once and left out of the list and the loads, as a file no name makes is.
+share one set of names). A file named for one, put there by hand (`profiles\DEFAULT.toml`,
+`inverted.toml`), is said once and left out of the list and the loads, as a file no name makes is. A file
+of another name that holds one is that file's save by the copy rule (a file's name is its own, [The
+folder](#the-folder)): `PLAYER003.toml` holding `name = "Default"` is listed and loaded as `PLAYER003`.
 
 ## The folder
 
@@ -154,21 +156,24 @@ keys are found in any case, `-` and `_` alike.
   number, so a kept line a save moved isn't said again).
 * **A file that is there but can't be read** is said once, in the game's words where they fit ("Unable to
   load unlocked character progress." h_0e57e2bf for the install file; "Unable to load "PLAYER001"."
-  h_1fc24bea for a profile or a campaign). **If that was the run's first read of it, this run never writes
-  it**: it knows nothing of what the file holds, as settings.toml's rule has it, and as the game kept its
-  global data (0x7b5f0 writes `t:\global-data` only once FUN_0007b710 has read it at the session's start,
-  session+0x5bd bit 3). Such a file is: a folder in its place, no permission, another program holding it
-  open with no sharing (os error 32), a file of no `version` line (not a save file), of a later version (a
-  later build may write its files another way), of a version that isn't a number, or of more than 1 MiB (a
-  save is a few kB; reading its start would lose the rest at the next save). It isn't listed: the list's
-  messages hold the game's words for it, for a screen to show as the game's message box. `load` gives the
-  reason as its error, so the caller plays on from the defaults (the game's B: go on without saving);
-  `delete` is the game's A (FUN_0007bd70 deletes the file and starts from the defaults), and a `create`
-  after it writes (the install file's `save`). The marks are by the file's name in any case (`Bob` and
-  `BOB` are one file on Windows).
-* **A read that fails later** (a save's own read of the file, another program holding it for a moment; a
-  load after a list read the file) gives its reason and marks nothing: the save is refused with it, and a
-  later save may write.
+  h_1fc24bea for a profile or a campaign). **When a load can't read it, this run never writes it**, whatever
+  read it well before (a list, the survey, the install file's other record's load), and so when a list
+  can't at the run's first read of it: the run knows nothing of what the file holds, as settings.toml's
+  rule has it, and as the game kept its global data (0x7b5f0 writes `t:\global-data` only once FUN_0007b710
+  has read it at the session's start, session+0x5bd bit 3). Such a file is: a folder in its place, no
+  permission, another program holding it open with no sharing (os error 32), a file of no `version` line
+  (not a save file), of a later version (a later build may write its files another way), of a version that
+  isn't a number, or of more than 1 MiB (a save is a few kB; reading its start would lose the rest at the
+  next save). It isn't listed: the list's messages hold the game's words for it, for a screen to show as
+  the game's message box. `load` gives the reason as its error: **a caller may play on from the defaults**
+  (the game's B: go on without saving), **and that run never saves over the file** (each `save` is
+  refused). `delete` is the game's A (FUN_0007bd70 deletes the file and starts from the defaults), and a
+  `create` after it writes (the install file's `save`). The marks are by the file's name in any case (`Bob`
+  and `BOB` are one file on Windows).
+* **A save's own read that fails, and a list's after the file's first** (another program holding it for a
+  moment), give the reason and mark nothing: the save is refused with it, the list leaves the file out with
+  its message, and a later save may write. (A load's failure marks the file whenever it comes: its caller
+  may have taken the defaults in its place.)
 * UTF-16 (Notepad's "Unicode") is read and said, and written as UTF-8 at the next save (play_settings.rs
   `read_file`).
 
@@ -182,9 +187,12 @@ Campaign never writes over a campaign of its name), and for one past the limits.
 campaign whose file isn't there is refused and makes nothing, so a record of a part of a file (#745's stats)
 never makes one; the install file is made by its first `save`, as the console's T: files were made from
 their defaults at its start (FUN_00079080). The game's two other words for a taken name, "Profile name
-already exists." (h_fdfa4989) and "A campaign with this name already exists." (h_f4931d0c), follow a
-CREATE_NEW that succeeded (the new saved game already holds its `profile` or `campaign`: only System Link's
-z:\syslinkcoop\ can), so a player making a save of a taken name never meets them, and Reloaded has none.
+already exists." (h_fdfa4989, 0x7dcf3) and "A campaign with this name already exists." (h_f4931d0c,
+0x7e626), follow a CREATE_NEW that succeeded, when the new saved game already holds its `profile` or
+`campaign`. A saved game just made holds neither; the one folder that isn't a saved game, System Link
+co-op's z:\syslinkcoop\ (FUN_0007f4b0 gives that campaign no saved game), is emptied first (FUN_0007f410 at
+0x7f563 deletes its files), so the campaign's check finds a file only when that wipe failed. A player
+making a save of a taken name never meets them, and Reloaded has none.
 
 The whole file at once, through a temporary file renamed over the old one (play_settings.rs
 `write_atomically`), so a crash in the middle leaves the old file whole; a temporary file a crashed write
@@ -196,9 +204,9 @@ lines. A record's own section is written again whole, its comments its own (one 
 
 Refused, with the game's words where it has them (each the call's error, for #741's and #744's screens to
 show): at both, a built-in profile, a built-in's name, an empty name ("Sorry, you cannot create a saved file
-with an empty name.", h_06cd8112); at a save, a file this run couldn't read at its first read, a file that
-can't be read now (its reason), a file that holds another save's name (h_1d9bd84c). A write the system
-refuses is said.
+with an empty name.", h_06cd8112); at a save, a file a load of this run couldn't read (or a list at its
+first read), a file that can't be read now (its reason), a file that holds another save's name
+(h_1d9bd84c). A write the system refuses is said.
 
 The game wrote its files in place and signed them (`<file>.sig`, XCalculateSignature: FUN_00079130 makes it,
 FUN_00079250 checks it, FUN_00079310 writes it); Reloaded's are text a player may edit, and aren't signed.
@@ -224,7 +232,7 @@ impl Saves {
     /// reads), with the game's messages for what it can't take
     pub fn list(&mut self, kind: Kind) -> Listing;
     /// one save, read over its defaults: Ok(None) if there is none (or no folder, or a built-in's name),
-    /// Err if it can't be read
+    /// Err if it can't be read, and then this run never writes that file (its saves are refused)
     pub fn load<R: Record>(&mut self, name: &str, defaults: &R::Defaults) -> Result<Option<R>, String>;
     /// a new save's file (CREATE_NEW): refused if the file is there, or one past the limit
     pub fn create<R: Record>(&mut self, record: &R, defaults: &R::Defaults) -> Result<(), String>;
@@ -256,10 +264,12 @@ profiles." ...), else Reloaded's reason: a screen shows it as it is.
 | `CampaignSave` | `Campaign` | `GameFlags`: default-gameflags | `name`, `flags` (its whole tree) |
 
 * **#739 (the unlocks)**: as Reloaded starts, `load::<GlobalFlags>(INSTALL, &global_defaults)`, or
-  `GlobalFlags::new(&global_defaults)` for none or an error; `flags.set(&[h("unlocked"), h("characters"),
-  type], FlagValue::Bool(true))` and `save` at a zone's and a mission's end (FUN_0007ba50's moments; the
-  first save makes the file). The defaults tree isn't in `Game` yet: `SaveDefaults::load(data_dir)` reads it
-  from common.tgz, or #739 adds it to `Game` beside `default_flags`.
+  `GlobalFlags::new(&global_defaults)` for none or an error. **After an error the run plays on from the
+  defaults but never saves over the file**: each `save` is refused, so that run's unlocks aren't kept and
+  the file's are. `flags.set(&[h("unlocked"), h("characters"), type], FlagValue::Bool(true))` and `save` at
+  a zone's and a mission's end (FUN_0007ba50's moments; the first save makes the file). The defaults tree
+  isn't in `Game` yet: `SaveDefaults::load(data_dir)` reads it from common.tgz, or #739 adds it to `Game`
+  beside `default_flags`.
 * **#741 (campaigns)**: New Campaign's DONE: `create(&CampaignSave::new(name, &game.default_flags), ..)`
   (0x7e570), its error the message box; `save` at a zone's and a mission's end (0x7f2c0; refused for a
   campaign never made); `list(Kind::Campaign)` for SELECT CAMPAIGN (its `names`, and its `messages` as
@@ -309,13 +319,16 @@ saves: 1 campaigns in ...\campaigns: ["CAMP001"]
 saves: read ...\campaigns\CAMP001.toml: "CAMP001": 4 of its flags differ from the defaults: campaign.h_f8ea029f = 3, campaign.difficulty-setting = 4, tex.h_03761692 = true, missions.m00.h_eaf792f4.state = 2
 ```
 
-A folder with a hand-made `profiles\DEFAULT.toml`, a `profiles\inverted.toml` holding `name = "INVERTED"` and
-a `campaigns\Default.toml`:
+A folder with a hand-made `profiles\DEFAULT.toml`, a `profiles\inverted.toml` holding `name = "INVERTED"`, a
+`profiles\PLAYER003.toml` holding `name = "Default"` (its file's name holds: the copy rule) and a
+`campaigns\Default.toml`:
 
 ```
 saves: ...\profiles\DEFAULT.toml: "This name is reserved for default profiles." A made profile can't have a built-in profile's name; it is left out
 saves: ...\profiles\inverted.toml: "This name is reserved for default profiles." A made profile can't have a built-in profile's name; it is left out
-saves: 1 profiles in ...\profiles: ["P1"]
+saves: 2 profiles in ...\profiles: ["P1", "PLAYER003"]
+saves: read ...\profiles\P1.toml: "P1" (id h_15b26b33): vibration = false
+saves: read ...\profiles\PLAYER003.toml: "PLAYER003" (id h_e8258ec9): DEFAULT's options
 saves: ...\campaigns\Default.toml: "This name is reserved for default profiles." A made campaign can't have a built-in profile's name; it is left out
 saves: 0 campaigns in ...\campaigns
 ```
@@ -326,7 +339,7 @@ Every run set `APPDATA` to a folder of the check's own (never the player's), `BF
 `BF_DATA_DIR`, and `BF_SETTINGS=none` or a capture.
 
 * **Build and tests**: `cargo build --bins` has no errors or warnings. `cargo test`: 189 library tests (2
-  ignored) and 1381 of bf_play's (1 ignored) pass; new are `saves::tests` (21) and three in `gameflags`: the
+  ignored) and 1382 of bf_play's (1 ignored) pass; new are `saves::tests` (22) and three in `gameflags`: the
   saves folder's rule in every kind of run; a test run without `BF_SAVES_DIR` (a capture, `BF_SETTINGS=none`,
   `BF_SAVES_DIR=none`) doesn't read the player's saves and its creates, saves, lists and deletes leave them as
   they were; **the game's default-gameflags tree with every one of its 504 records changed** writes a line a
@@ -343,35 +356,42 @@ Every run set `APPDATA` to a folder of the check's own (never the player's), `BF
   the game's words, never written however often they are loaded or saved, refused by a create as any file
   there is, not listed but among the list's messages, and the game's A (delete, then create) works; on
   Windows a file held open with no sharing as it is first read (os error 32) isn't written after the lock
-  goes, and the next run reads it; **a read that fails in a save** (the file held as it saves) refuses that
-  save with its reason, marks nothing, and the save after the lock goes writes; the marks are by the file's
-  name in any case (`camp.toml` listed, `CAMP` loaded and saved: one mark, one message); a save leaves no
-  temporary file, a stale one goes and a young one stays, but not in the survey (the next read removes it); a
-  write the system refuses is said; profiles made and listed by name in any case; **a create of a file
-  there** (`bravo`, on Windows `BRAVO`, `x!` beside `x?`) refused with h_1d9bd84c, **a save of a profile never
-  made** refused with nothing made; empty names, built-ins and their names refused in the game's words,
-  `CON_.toml`, a copy's name, a file no name makes left out, delete; **a hand-made `DEFAULT.toml` and a file
-  holding `INVERTED`** left out of the list and the loads, said once each, left as they are, and no create of
-  a profile or a campaign of the name; the limits (30 profiles, 32 campaigns) at a create, the "too many"
-  words among the list's messages and once on the console, and a file that can't be read taking no place; the
-  options read back with settings.toml's words, DEFAULT's as comments, a hand edit's out-of-range sensitivity
-  kept inside and said, and DEFAULT's options equal to settings.toml's defaults; the built-in profiles of the
-  game's files, never made or saved; file names (`???` is `___`), words, comments and paths. The
-  data-dependent tests fail, not skip, when `BF_DATA_DIR` names a folder without the data.
+  goes, and the next run reads it; **a load that fails after a good read** (the list reads a profile, the
+  load after it finds the file held; the install file's `GlobalData` load, then its `GlobalFlags` load held)
+  marks the file: the save of the defaults after the lock goes is refused, the file is as it was, and the
+  next run reads it; **a save's own read that fails** (the file held as it saves), and a list's after it,
+  refuse that save with the reason and mark nothing, and the save after the lock goes writes; the marks are
+  by the file's name in any case (`camp.toml` listed, `CAMP` loaded and saved: one mark, one message); a
+  save leaves no temporary file, a stale one goes and a young one stays, but not in the survey (the next
+  read removes it); a write the system refuses is said; profiles made and listed by name in any case; **a
+  create of a file there** (`bravo`, on Windows `BRAVO`, `x!` beside `x?`) refused with h_1d9bd84c, **a save
+  of a profile never made** refused with nothing made; empty names, built-ins and their names refused in
+  the game's words, `CON_.toml`, a copy's name, a file no name makes left out, delete; **a hand-made
+  `DEFAULT.toml` and an `inverted.toml` holding `INVERTED`** left out of the list and the loads, said once
+  each, left as they are, and no create of a profile or a campaign of the name, while `PLAYER003.toml`
+  holding `name = "Default"` is listed and loaded as `PLAYER003`; the limits (30 profiles, 32 campaigns) at
+  a create, the "too many" words among the list's messages and once on the console, and a file that can't
+  be read taking no place; the options read back with settings.toml's words, DEFAULT's as comments, a hand
+  edit's out-of-range sensitivity kept inside and said, and DEFAULT's options equal to settings.toml's
+  defaults; the built-in profiles of the game's files, never made or saved; file names (`???` is `___`),
+  words, comments and paths. The data-dependent tests fail, not skip, when `BF_DATA_DIR` names a folder
+  without the data.
 * **The binary reads the saves and writes nothing** (`BF_SAVES_DIR=<scratch>\saves BF_SAVE_LOG=1
   BF_MAP=sdm_e34 BF_CAPTURE=... BF_CAPTURE_FRAMES=5`, with a hand-made install file, two profiles, one of
   version 2, and a campaign): the log above; the folder's files, sizes and times are the same after the run.
-  The same with the folder of built-in names above, a stale temporary file beside `P1.toml` too: each file
-  said once and left out, and the folder (the temporary file too) the same after the run.
+  The same with the folder of built-in names above, a stale temporary file beside `P1.toml` too: each
+  file named for a built-in said once and left out, `PLAYER003` listed and read, and the folder (the
+  temporary file too) the same after the run.
 * **A capture without the hook touches nothing** (`APPDATA=<fake>` holding a settings file and the same
   saves, `BF_MAP=sdm_e34 BF_CAPTURE=... BF_CAPTURE_FRAMES=5`, with and without `BF_SAVE_LOG=1`): the log says
   `saves: no saves folder, so nothing is read or written: BF_CAPTURE is set, so this run leaves the player's
   saves alone, and BF_SAVES_DIR names no folder`, and the fake folder's files, sizes and times are the same
   after both runs.
-* **Main's frames and schedules** (#738's first round; the second changed no system): `BF_MAP=sdm_e34
-  BF_TEST_GOTO=0,0,0,-20 BF_TEST_FIRE=1 BF_CAPTURE_FRAMES=90` with main's build (`bf_play_bb9029a.exe`) and
-  this one: `capture_diff.py frames`, 0 of 90 differ. `BF_SCHEDULE_DUMP=1` of both, grouped by schedule
-  (`grep ^SCHED | sort -s -k2,2`): the same 745 lines.
+* **Main's frames and schedules** (#738's first round; the second and third changed no system):
+  `BF_MAP=sdm_e34 BF_TEST_GOTO=0,0,0,-20 BF_TEST_FIRE=1 BF_CAPTURE_FRAMES=90` with main's build
+  (`bf_play_bb9029a.exe`) and this one: `capture_diff.py frames`, 0 of 90 differ (again at the second
+  round, against `bf_play_f4ed30d.exe`). `BF_SCHEDULE_DUMP=1` of both, grouped by schedule (`grep ^SCHED |
+  sort -s -k2,2`): the same 745 lines.
 * **Not checked in the binary**: a player's run (no test marker) finding `%APPDATA%\BruteForceReloaded\saves`
   by itself; such a run takes the window's focus (no `BF_BACKGROUND`), and the rule is the unit test's
   (`the_saves_folder`).
