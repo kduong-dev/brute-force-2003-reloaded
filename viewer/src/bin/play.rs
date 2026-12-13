@@ -1316,6 +1316,9 @@ fn main() {
     // (the settings as the file, the environment and the defaults made them; the saving system when
     // there is a file to write)
     settings::install(&mut app, config);
+    // (the saves folder beside the settings file, #738: a resource for the later save tickets, no system;
+    // BF_SAVE_LOG says what the folder holds)
+    saves::plugin(&mut app);
     background::plugin(&mut app);
     focus::plugin(&mut app);
     bf_viewer::level_scene::plugin(&mut app);
@@ -1637,6 +1640,8 @@ mod video;
 mod brightness;
 #[path = "play_settings.rs"]
 mod settings;
+#[path = "play_saves.rs"]
+mod saves;
 #[path = "play_focus.rs"]
 mod focus;
 #[path = "play_damage.rs"]

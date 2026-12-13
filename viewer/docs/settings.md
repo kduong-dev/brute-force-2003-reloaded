@@ -156,12 +156,15 @@ without (checked, below).
 
 **The player's other folders** follow a wider rule, `settings::private_run`: a test run (`test_run`, the table
 above), a run with a `BF_EDITOR_*` hook (it drives the map editor), or one with `BF_SETTINGS` set to
-anything (`none` too: the agent's run above that has none of the markers) leaves them alone. Two folders
-ask it: the thumbnails' disk cache (#521, play_thumbs.rs) and the map editor's maps folder (#188,
+anything (`none` too: the agent's run above that has none of the markers) leaves them alone. Three folders
+ask it: the thumbnails' disk cache (#521, play_thumbs.rs), the map editor's maps folder (#188,
 play_editor_maps.rs `folder`: `maps` under the settings file's folder, `user_folder`, unless `BF_MAPS_DIR`
 names another; the rule was the thumbnails' own before #188's review, and the maps folder's had missed
-`BF_SETTINGS`). A map file is written as the settings file is (`write_atomically`: beside it, then renamed
-over it).
+`BF_SETTINGS`) and the saves folder (#738, play_saves.rs: `saves` under the same folder, unless
+`BF_SAVES_DIR` names another; [saves.md](saves.md)). A map file and a save file are written as the settings
+file is (`write_atomically`: beside it, then renamed over it); the saves read their files with this module's
+`read_file` too (UTF-16, the 1 MiB limit), and take its words and rules for a bad line, a later build's key and
+a file that can't be read.
 
 ## The settings
 

@@ -1174,8 +1174,9 @@ pub(super) fn file_name(name: &str) -> String {
     format!("{stem}.json")
 }
 
-/// Whether Windows keeps `stem` for a device (RESERVED, COM1-9, LPT1-9, any case).
-fn reserved(stem: &str) -> bool {
+/// Whether Windows keeps `stem` for a device (RESERVED, COM1-9, LPT1-9, any case). The saves' file
+/// names follow the same rule (#738, play_saves.rs `file_stem`).
+pub(super) fn reserved(stem: &str) -> bool {
     let up = stem.to_ascii_uppercase();
     RESERVED.contains(&up.as_str()) || (up.len() == 4 && (up.starts_with("COM") || up.starts_with("LPT")) && up.as_bytes()[3].is_ascii_digit() && up.as_bytes()[3] != b'0')
 }
