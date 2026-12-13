@@ -29,6 +29,10 @@
 * The ai-triggers (#428): `BF_TRIGGER_FIRE=h_0fdbd8ac,ENTER_DETECTOR,<s>` fires e23's first GUTTERBALL trigger as its
   plate would; `BF_TEST_AI_GOALS` pushes a list of one's own on a level character ([ai-triggers.md](ai-triggers.md),
   [brain/test-hooks.md](../brain/test-hooks.md)).
+* The mover-triggers (#747): `BF_TRIGGER_LOG=1` says what each one moves, when it starts or stops and
+  when it gets to a limit; `BF_MOVING_LOG=1` prints each move of its object.
+  `BF_TRIGGER_FIRE=trigger_mover516,ENTER_DETECTOR,<s>` raises m02_a's bridge, and
+  `BF_TRIGGER_FIRE=h_10ba02d3,TIMER_PULSE,<s>` m02_c's ([mover-triggers.md](mover-triggers.md)).
 * `BF_RADAR_LOG=1`: the radar-triggers' contacts (above). The damage plate's and sphere's hits:
   `BF_COMBAT_LOG=1` (each hit with its trigger's name as the level's editor had it, its rate and type; the
   start of each detector, with what a damage trigger deals: `BF_TRIGGER_LOG=1`; #488: [the damage

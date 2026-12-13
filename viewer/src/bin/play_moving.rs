@@ -2,20 +2,24 @@
 //! moved object's model, its collision, its level blocker and the faces shots meet go together,
 //! and a character standing on it is carried along.
 //!
-//! The game moves no type-2 game object (the hummer's class) by itself: FUN_001590a0 keeps object
-//! types 2, 0x1a (OT_PLATFORM) and 0x1f off the world's list of moving objects
-//! (viewer/docs/code-map/other.md). Its queries meet every collidable object where it is that frame
-//! (the follow camera's wedge, todo/126-follow-camera/answers.md Q8), so what is wanted is "solid
-//! where it is drawn", every frame. The arena keeps a moving object's triangles beside its static
+//! The game's world moves no type-2 game object (the hummer's class) by itself: FUN_001590a0 keeps
+//! object types 2, 0x1a (OT_PLATFORM) and 0x1f off the world's list of moving objects
+//! (viewer/docs/code-map/other.md); a level's mover-trigger sets its object's place or turn itself
+//! (FUN_00205350, #747: m02's bridges are type 2, objecttypes-m02_a.xml h_012509b5). Its queries
+//! meet every collidable object where it is that frame (the follow camera's wedge,
+//! todo/126-follow-camera/answers.md Q8), so what is wanted is "solid where it is drawn", every
+//! frame. The arena keeps a moving object's triangles beside its static
 //! index and moves them (`Arena::movable`, `Arena::move_object`; viewer/docs/maps/moving-objects.md);
 //! `move_placed` moves the object's model (its placed root, `Placed`) and its scenery record
 //! (play_scenery.rs `Scenery::moved`: where its hits, blasts and break are measured from) with
 //! them; play.rs's ground loop carries whoever stands on it by the game's platform rule
 //! (`Arena::carry`, FUN_0011caa0).
 //!
-//! Nothing in the data moves one: the test hook does (BF_TEST_MOVE_OBJECT, `SlideHook`), and the
-//! driven hummer (play_driving.rs, #555) does. Test hooks: BF_TEST_MOVE_OBJECT slides one; BF_MOVING_LOG logs each of its
-//! moves and what moving its collision cost; BF_FRAME_TIME_LOG logs each frame's time (#553's
+//! The levels' mover-triggers move theirs (play_mover_triggers.rs `put_movers`, #747: m02's bridges,
+//! m04_a's, m07_c's and m14's pieces), the test hook moves one (BF_TEST_MOVE_OBJECT, `SlideHook`),
+//! and the driven hummer (play_driving.rs, #555) moves itself. Test hooks: BF_TEST_MOVE_OBJECT
+//! slides one; BF_MOVING_LOG logs each of its moves and what moving its collision cost (a
+//! mover-trigger's too); BF_FRAME_TIME_LOG logs each frame's time (#553's
 //! frame-time check, with and without a move). Each system is added only when its hook is set, so
 //! a run without them keeps the schedule it had (#240).
 
@@ -30,7 +34,8 @@ use bf_viewer::level_scene::Placed;
 /// from `start` seconds into the map (the characters' clock, `Player::sim_time`; 0 by default).
 /// `object` is a placement's name (what the level calls it: `fv_hummer_0`, hashed, or `h_` and
 /// eight hex digits) or else a type's (the first placed object of that type). The test's own:
-/// the game moves no game object (module notes).
+/// nothing in the game slides an object so (the mover-triggers that run move theirs straight up or
+/// down, module notes).
 #[derive(Clone, Debug, PartialEq)]
 struct SlideHook {
     object: u32,
@@ -154,7 +159,8 @@ pub fn plugin(app: &mut App) {
 /// it has some (`Arena::move_object`, made movable by `Arena::movable`), its model (`root`, its
 /// placed root's Transform: its parts hang under it) and, for one with hit points, its scenery
 /// record (`Scenery::moved`). What moving the collision took (µs), for the log. The driven hummer
-/// is put where it has driven to by it too (play_driving.rs `drive`, #555).
+/// is put where it has driven to by it too (play_driving.rs `drive`, #555), and a mover-trigger's
+/// object where its update puts it (play_mover_triggers.rs `put_movers`, #747).
 pub(super) fn move_placed(arena: &world::Arena, object: u32, place: Transform, root: Option<Entity>, transforms: &mut Query<&mut Transform>,
                scenery: &mut super::scenery::Scenery) -> f32 {
     let began = Instant::now();

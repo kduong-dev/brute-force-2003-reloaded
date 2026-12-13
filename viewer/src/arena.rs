@@ -2571,7 +2571,10 @@ impl Arena {
     /// FUN_0010ff50 gives (before its last move) is taken in x and z, and when the square of that
     /// is over 0 the character is set there by (dx, 0, dz) (its vtable +0x48): no turn and no
     /// height. The game carries on its platforms alone, which nothing in the data moves (the m05
-    /// elevators, #236); the demo on any object that moves (the game moves no type-2 object).
+    /// elevators, #236). Reloaded carries on any object that moves, its own choice: the mover-triggers
+    /// move type-2 objects (m02's bridges, objecttypes-m02_a.xml h_012509b5; #747), which the game
+    /// doesn't carry on, but each one in the data that runs goes straight up or down, where the carry
+    /// is nothing (m07_b's spinner, which would turn, has only OPERATE).
     pub fn carry(&self, x: f32, z: f32, top: f32, who: Mover) -> Option<Vec2> {
         if !self.moves.load(Ordering::Relaxed) {
             return None;

@@ -33,6 +33,7 @@
 | damage sphere h_0adb4e81 (0; 41 in 11 campaign levels) | A proximity detector (a ball of `radius`) that hurts what's in it while it's enabled, the plate's FUN_001f8510 on its own block: m09's blade doors, m02_a's fire pits (#488: see "The damage sphere") | FUN_0020a620, FUN_001fa680, FUN_001fa740, 0x1fa7e0, FUN_001f8510 |
 | subject relay h_0cb602d0 (0; 39-77 per multiplayer map) | Binds each event's subject to its targets, which then listen to it, and passes the event on (#278: see "Subject relays") | 0x201310, FUN_001fe6c0, FUN_001fea10 |
 | ai-trigger h_e035e1e6 (0; 591 in the campaign) | OPERATE hands its goal list to its objects' brains (a spawn-trigger's copy for a spawn-trigger), over what they do: e23's Supermutant bowls its Rollers (#428: see [AI triggers](ai-triggers.md)) | 0x204a30, FUN_00203830, 0x204ae0 |
+| mover h_01e11372 (0; 16 in the campaign) | MOVE_FORWARD ... MOVE_BACKWARD_OSCILLATE (30-35) start it and STOP stops it; running, it moves its first object from its start-transform toward its end along an axis (or turns it) over its `move-speed`, the travel time in seconds, with the object's collision, then stops, starts again or turns round. OPERATE is the base's and moves nothing. m02_a's and m02_c's bridges rise on it (#747: see [Mover-triggers](mover-triggers.md)) | FUN_002058c0, FUN_00205b20, FUN_00205350, FUN_002051a0 |
 
-Every other class (the mover, the squad, the turret, the shield ...) runs its base
+Every other class (the squad, the turret, the shield ...) runs its base
 actions; each of its own actions is counted as used, as its handler counts it.
