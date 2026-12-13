@@ -17,9 +17,25 @@ your own copy of the game.
 
 ## Getting started
 
+Reloaded needs a copy of the game's disc. `bf_play`, `bf_level` and `bf_viewer` look for its
+`data` folder (the one `common.tgz` is in) in this order, and take the first that has it
+([viewer/docs/game-files.md](viewer/docs/game-files.md)):
+
+1. the folder `BF_DATA_DIR` names;
+2. `game\data` beside the exe: a player's copy, with the disc's `default.xbe` in `game\` and the
+   converted movies in `game\converted\movies\` (the layout the release's import, #763, is to fill);
+3. `Brute Force/data` beside this README (`cargo run` finds it through the crate's folder), then
+   `Brute Force/data` and `../Brute Force/data` under the folder Reloaded was started from.
+
+Without it, Reloaded says what is missing and where to put it: on screen in a player's run, and on
+the console, with exit code 1, in a test run or an agent's (`BF_SETTINGS` set).
+
+To build and run from the source:
+
 1. Copy the game's disc contents to `Brute Force/` next to this README, so that
-   `Brute Force/data/common.tgz` exists.
-2. Build and run the demo:
+   `Brute Force/data/common.tgz` exists. (A git worktree has no `Brute Force/` of its own: set
+   `BF_DATA_DIR` to the main checkout's `Brute Force/data`.)
+2. Build and run Reloaded:
 
    ```
    cd viewer
@@ -30,7 +46,8 @@ Some features (the menu's background movie, the opening movies, the credits, the
 frames converted once from the game's Bink movies with ffmpeg. The commands are in
 [menu.md](viewer/docs/menu.md) and [briefing.md](viewer/docs/briefing.md). Extracted and
 converted files go in `decompiled/`, which stays out of the repository
-(`python tools/build_decompiled.py` regenerates most of it).
+(`python tools/build_decompiled.py` regenerates most of it); a player's copy has its converted
+movies in `game\converted\` beside the exe instead.
 
 ### Building
 
