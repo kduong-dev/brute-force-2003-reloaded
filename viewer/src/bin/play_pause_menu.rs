@@ -815,11 +815,6 @@ struct Probe(usize);
 #[derive(Component)]
 pub(crate) struct MenuVoice;
 
-/// The menu's input (`input`): the settings screen over the game reads the frame's presses before it
-/// (play_pause_settings.rs, #514), as this takes them off the game.
-#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
-pub(crate) struct PauseInput;
-
 impl PauseMenu {
     /// Whether the menu is up (in any state: a box too).
     pub fn is_open(&self) -> bool {
@@ -891,7 +886,7 @@ pub fn plugin(app: &mut App) {
         // the squad menu, the tutorial's panels, the hint lines' buttons and the objectives menu
         // are all ordered before the objectives' `ObjectivesControls`)
         .add_systems(PreUpdate, hold.before(InputSystem).run_if(in_state(AppState::Playing)))
-        .add_systems(PreUpdate, input.in_set(PauseInput).after(InputSystem).after(ObjectivesControls).run_if(in_state(AppState::Playing)))
+        .add_systems(PreUpdate, input.after(InputSystem).after(ObjectivesControls).run_if(in_state(AppState::Playing)))
         .add_systems(Update, (animate, probe, leave).run_if(in_state(AppState::Playing)));
 }
 
@@ -916,9 +911,13 @@ fn begin(mut menu: ResMut<PauseMenu>, mut look: ResMut<TestLook>) {
 /// A map ends (or a restart leaves it): the game's clock let go (the voices go with the map's
 /// entities), the hook spent, and every key the hook still holds down let go (`let_go`: `inject`,
 /// which lets them go at their time, runs in play only, so a key held through an accepted RESTART or
-/// QUIT would stay down for good; #514's review).
-fn end(mut menu: ResMut<PauseMenu>, mut writer: EventWriter<KeyboardInput>, windows: Query<Entity, With<PrimaryWindow>>) {
+/// QUIT would stay down for good; #514's review). The settings screen over the game goes too, and the
+/// HUD's hide with it (`menu::PauseSettings::reset`: a call from here, not a system of its own in
+/// `OnExit(Playing)`, which would re-sort that schedule; #514's review).
+fn end(mut menu: ResMut<PauseMenu>, mut writer: EventWriter<KeyboardInput>, windows: Query<Entity, With<PrimaryWindow>>,
+       mut screen: ResMut<menu::PauseSettings>, mut hidden: ResMut<hud::HudHidden>) {
     set_paused(PAUSE, false);
+    screen.reset(&mut hidden);
     menu.open = None;
     menu.hold = None;
     menu.holding = false;
@@ -1433,12 +1432,19 @@ fn accept(menu: &mut PauseMenu, env: &mut Env, ask: Ask) {
 /// presses are its own (taken from the game's) and go to the menu one at a time, directions first,
 /// then A, then B; the first that opens a box, closes it, goes back, accepts or opens the settings
 /// screen ends the frame's. While the settings screen is up the presses are its own (it reads them
-/// before this: play_pause_settings.rs), and its Back brings the menu back (#514); the HUD is hidden
-/// under it (`hud::HudHidden::settings`).
-#[allow(clippy::too_many_arguments)]
-fn input(mut menu: ResMut<PauseMenu>, mut env: Env, mut keys: ResMut<ButtonInput<KeyCode>>, mut clicks: ResMut<ButtonInput<MouseButton>>,
-         mut pads: Query<&mut Gamepad>, test: Option<Res<testmap::TestMap>>, editing: Option<Res<State<editor::EditorMode>>>,
-         mut screen: ResMut<menu::PauseSettings>, mut hidden: ResMut<hud::HudHidden>) {
+/// first, `menu::PauseSettings::input`), and its Back brings the menu back (#514); the HUD is hidden
+/// under it (`hud::HudHidden::settings`). The screen's input is a call from here, not a system of its
+/// own before this one: that system, and the set that ordered it, re-sorted `PreUpdate` (#514's
+/// review). What it reads shares the settings, the mouse buttons and the window with `Env`, so the two
+/// are a `ParamSet`, the screen's first: its commands are applied before the menu's, as they were.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn input(mut menu: ResMut<PauseMenu>, mut set: ParamSet<(menu::ScreenInput, (Env, ResMut<ButtonInput<MouseButton>>))>,
+         mut keys: ResMut<ButtonInput<KeyCode>>, mut pads: Query<&mut Gamepad>, test: Option<Res<testmap::TestMap>>,
+         editing: Option<Res<State<editor::EditorMode>>>, mut screen: ResMut<menu::PauseSettings>, mut hidden: ResMut<hud::HudHidden>) {
+    // (the settings screen over the game reads the frame first, every frame of play; the presses it
+    // takes are taken off the game below with the menu's)
+    screen.input(&mut set.p0(), &menu, &keys, &pads.as_readonly(), &mut hidden);
+    let (mut env, mut clicks) = set.p1();
     let p = {
         let list: Vec<&Gamepad> = pads.iter().collect();
         pressed(&keys, &list, menu.start, menu.back)

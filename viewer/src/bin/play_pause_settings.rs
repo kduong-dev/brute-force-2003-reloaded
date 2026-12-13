@@ -45,19 +45,27 @@
 //! menu doesn't open in a test session, so a change made here shows in a later `--test` session
 //! (play_testmap.rs `spawn_test_map` takes the setting as that map starts).
 //!
+//! **No system in the game's schedules** (#514's review; docs/testtools/captures.md, the precedents of
+//! #145, #475, #187 and #618: a system added to `Update` or `PreUpdate`, or a set put on one there,
+//! re-sorts that schedule's whole graph, and this screen's first build moved 83 of `Update`'s 319 systems
+//! and 14 of `PreUpdate`'s 63): its input is a call from the pause menu's `input`, which reads the frame
+//! after it (`PauseSettings::input`), its drawing runs in a schedule of its own before `PostUpdate`
+//! (`PauseSettingsUpdate`), and the map's end is a call from the pause menu's `end` (`PauseSettings::reset`).
+//!
 //! Test hooks: play_pause_menu.rs's BF_TEST_PAUSE drives it (`row:settings` then `a` opens it; on it
 //! `up`, `down`, `left`, `right` with holds (`right@6:1.5`), `a`, `b`, `x`, `tab_prev`, `tab_next`,
 //! `start`, `back`, `esc`), and with BF_PAUSE_LOG each press it takes is printed with the page it left
 //! the screen on; BF_SETTINGS_LOG (play_settings.rs) prints each change it makes, BF_VIDEO_LOG
 //! (play_video.rs) what the Video tab tries.
 
-use bevy::input::InputSystem;
+use bevy::app::MainScheduleOrder;
+use bevy::ecs::schedule::ScheduleLabel;
+use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 
 use super::super::hud::{HudHidden, HudRoot};
 use super::super::mission::endmenu;
-use super::super::objectives::ObjectivesControls;
-use super::super::pause_menu::{PauseInput, PauseMenu, MENU_Z};
+use super::super::pause_menu::{PauseMenu, MENU_Z};
 use super::super::video::Video;
 use super::super::{AppState, Hud, Settings};
 use super::campaign::{Animations, CampaignMenus};
@@ -134,56 +142,79 @@ impl PauseSettings {
         self.left = true;
         hidden.settings = false;
     }
+
+    /// A map ends (play_pause_menu.rs `end`; its entities go with it, the screen's root and the HUD's too:
+    /// play.rs `end_play`): nothing up, nothing of the HUD hidden for it.
+    pub(crate) fn reset(&mut self, hidden: &mut HudHidden) {
+        *self = PauseSettings::default();
+        hidden.settings = false;
+    }
+
+    /// The screen's input this frame, every frame of play (a press or not, so a held direction repeats and a
+    /// drag goes on), called by the pause menu's `input` before it reads the frame (play_pause_menu.rs): the
+    /// front end's keys (`read_keys`), the pad's START as A and BACK as B and the hook's pad presses, given to
+    /// `options::input` with the pause menu's clock; its Back closes it (`close`). The presses are left for the
+    /// pause menu, after this, to take off the game.
+    pub(crate) fn input(&mut self, p: &mut ScreenInput, pause: &PauseMenu, keys: &ButtonInput<KeyCode>, pads: &Query<&Gamepad>,
+                        hidden: &mut HudHidden) {
+        let now = pause.clock();
+        let dt = (now - self.last).max(0.0);
+        self.last = now;
+        let moved = p.cursor.read().count() > 0;
+        let Some(up) = self.up.as_mut() else {
+            // (a turn of the wheel made before it opens doesn't scroll it)
+            p.opts.skip_wheel();
+            return;
+        };
+        (up.now, up.dt) = (now, dt);
+        let (Some(mut page), Some(sfx)) = (up.page, p.sfx.as_deref()) else { return };
+        let (mut asked, held) = read_keys(keys, pads, false, false);
+        let (start, back) = pause.hook_pads();
+        asked.select |= asked.start || start;
+        asked.back |= back || pads.iter().any(|g| g.just_pressed(GamepadButton::Select));
+        let left = options::input(&mut p.commands, &mut page, &asked, &held, sfx, &mut p.opts, Fit::Game, moved, dt, now);
+        up.page = Some(page);
+        if pause.logging() && (asked != Default::default() || left) {
+            let pressed: Vec<&str> = [(asked.up, "up"), (asked.down, "down"), (asked.left, "left"), (asked.right, "right"), (asked.select, "A"), (asked.back, "B"),
+                                      (asked.x, "X"), (asked.tab_prev, "tab back"), (asked.tab_next, "tab on")].into_iter().filter(|p| p.0).map(|p| p.1).collect();
+            println!("t {now:.2}: settings screen: {} -> {}", pressed.join(", "), if left { "Back: the pause menu again".to_string() } else { page.describe() });
+        }
+        if left {
+            self.close(&mut p.commands, hidden);
+        }
+    }
 }
 
-/// The plugin: the screen's input before the pause menu's (`PauseInput`), its drawing and animations in
-/// `Update`, all in play only; and nothing of it left when a map ends.
+/// What the screen's input reads besides what the pause menu's `input` has itself (its keys, pads, menu and
+/// this screen's resource): the pause menu's system takes it in a `ParamSet` beside its own, with which it
+/// shares the settings, the mouse buttons and the window (play_pause_menu.rs `input`). Its commands are its
+/// own, applied before the pause menu's as when the input was a system of its own before it.
+#[derive(SystemParam)]
+pub(crate) struct ScreenInput<'w, 's> {
+    /// the screen's sounds and its Back's despawn
+    commands: Commands<'w, 's>,
+    /// the menu sounds (the front end's, `Sfx`): without them there is no screen to work (`draw`)
+    sfx: Option<Res<'w, Sfx>>,
+    /// the cursor's moves this frame (the mouse over the rows)
+    cursor: EventReader<'w, 's, CursorMoved>,
+    /// the screen's own: the settings, the Video tab's state, the clocks, the mouse, the wheel
+    opts: OptionsParams<'w, 's>,
+}
+
+/// The screen's schedule: its drawing and animations, run each frame after the game's update schedules and
+/// before `PostUpdate` (as the invincibility switch's is, play_invincible.rs `InvincibleUpdate`), so the
+/// frame's layout and visibility take what it drew and hid. A schedule of its own, not `Update`: a system
+/// added there re-sorts that whole schedule (the module notes).
+#[derive(ScheduleLabel, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct PauseSettingsUpdate;
+
+/// The plugin: the screen's resource, and its drawing and animations in its own schedule, in play only. Its
+/// input and its reset at a map's end are calls from the pause menu's systems (the module notes).
 pub fn plugin(app: &mut App) {
-    app.init_resource::<PauseSettings>()
-        .add_systems(PreUpdate, input.after(InputSystem).after(ObjectivesControls).before(PauseInput).run_if(in_state(AppState::Playing)))
-        .add_systems(Update, (draw, titles, colours).chain().run_if(in_state(AppState::Playing)))
-        .add_systems(OnExit(AppState::Playing), reset);
-}
-
-/// A map ends (its entities go with it, the screen's root and the HUD's too: play.rs `end_play`): nothing
-/// up, nothing of the HUD hidden for it.
-fn reset(mut screen: ResMut<PauseSettings>, mut hidden: ResMut<HudHidden>) {
-    *screen = PauseSettings::default();
-    hidden.settings = false;
-}
-
-/// The screen's input this frame, every frame it is up (a press or not, so a held direction repeats and
-/// a drag goes on): the front end's keys (`read_keys`), the pad's START as A and BACK as B and the hook's
-/// pad presses, given to `options::input` with the pause menu's clock; its Back closes it (`close`). The
-/// presses are left for the pause menu's `input`, after this, to take off the game.
-#[allow(clippy::too_many_arguments)]
-fn input(mut commands: Commands, mut screen: ResMut<PauseSettings>, pause: Res<PauseMenu>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>,
-         sfx: Option<Res<Sfx>>, mut cursor: EventReader<CursorMoved>, mut opts: OptionsParams, mut hidden: ResMut<HudHidden>) {
-    let now = pause.clock();
-    let dt = (now - screen.last).max(0.0);
-    screen.last = now;
-    let moved = cursor.read().count() > 0;
-    let Some(up) = screen.up.as_mut() else {
-        // (a turn of the wheel made before it opens doesn't scroll it)
-        opts.skip_wheel();
-        return;
-    };
-    (up.now, up.dt) = (now, dt);
-    let (Some(mut page), Some(sfx)) = (up.page, sfx) else { return };
-    let (mut asked, held) = read_keys(&keys, &pads, false, false);
-    let (start, back) = pause.hook_pads();
-    asked.select |= asked.start || start;
-    asked.back |= back || pads.iter().any(|g| g.just_pressed(GamepadButton::Select));
-    let left = options::input(&mut commands, &mut page, &asked, &held, &sfx, &mut opts, Fit::Game, moved, dt, now);
-    up.page = Some(page);
-    if pause.logging() && (asked != Default::default() || left) {
-        let pressed: Vec<&str> = [(asked.up, "up"), (asked.down, "down"), (asked.left, "left"), (asked.right, "right"), (asked.select, "A"), (asked.back, "B"),
-                                  (asked.x, "X"), (asked.tab_prev, "tab back"), (asked.tab_next, "tab on")].into_iter().filter(|p| p.0).map(|p| p.1).collect();
-        println!("t {now:.2}: settings screen: {} -> {}", pressed.join(", "), if left { "Back: the pause menu again".to_string() } else { page.describe() });
-    }
-    if left {
-        screen.close(&mut commands, &mut hidden);
-    }
+    app.init_resource::<PauseSettings>();
+    app.init_schedule(PauseSettingsUpdate);
+    app.world_mut().resource_mut::<MainScheduleOrder>().insert_before(PostUpdate, PauseSettingsUpdate);
+    app.add_systems(PauseSettingsUpdate, (draw, titles, colours).chain().run_if(in_state(AppState::Playing)));
 }
 
 /// The screen drawn (`options::build`) as it opens and again when its page, the settings or the Video tab's

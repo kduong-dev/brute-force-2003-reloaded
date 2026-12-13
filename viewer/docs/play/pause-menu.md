@@ -153,6 +153,13 @@ centre, FUN_000f7420 and 0x1012e0), 25 units apart:
     game's is held: the title types, the rows pulse and a held direction repeats over the frozen game.
     The OPTIONS panel's pieces are translucent (alpha 180), so the frozen game shows through it, as the
     front end's movie does.
+  * **No system of its own in the game's schedules** (#514's review, the rule of
+    [../testtools/captures.md](../testtools/captures.md) "When a build's capture moves by a frame"):
+    the screen's input is a call at the start of the pause menu's `input` (`PauseSettings::input`; what
+    it reads shares the settings, the mouse buttons and the window with the menu's own, so the two are a
+    `ParamSet`, the screen's first), its drawing and animations run in a schedule of their own before
+    `PostUpdate` (`PauseSettingsUpdate`: `draw`, `titles`, `colours`), and the map's end is a call from
+    the pause menu's `end` (`PauseSettings::reset`). Every schedule main has keeps main's order.
   * **The HUD goes under the screen** (the product owner's decision of 2026-12-13, at #514's test,
     where the health bars, the weapon box, the radar, the item box and e34's title card showed through
     the panel): while the screen is up nothing of the HUD is drawn. Every HUD root (`hud::HudRoot`: the
@@ -521,8 +528,25 @@ coming back on its row) and `the_chevrons_clock_stands_while_the_hud_is_held`
     Flint** (e34, `BF_CHARACTER=1 BF_TEST_WEAPON=L-Shot-75 BF_TEST_SCOPE=2,1.0
     BF_TEST_GOTO=-44.4,15.5,-44.4,15.5`, `esc@3;row:settings@4;a@5;b@7;esc@9`, 160 frames): her overlay
     (`HudHidden::off_screen`) and the HUD gone under the panel (frame 80), back after the Back (106); only
-    the screen's 30 frames differ (75-104). `BF_SCHEDULE_DUMP=1` against the build before: every
-    schedule's order the same (no system added, `draw` only reads more).
+    the screen's 30 frames differ (75-104).
+  * **The schedules are main's** (the screen's systems moved out of `Update` and `PreUpdate`, the
+    `PauseInput` set dropped: the precedents in [../testtools/captures.md](../testtools/captures.md)):
+    `BF_SCHEDULE_DUMP=1` on sdm_e34 against main's exe (4a29989), the lines grouped by schedule
+    (`sort -s -k2,2`): all 740 the same, every schedule main has system for system (`Update` 319,
+    `PreUpdate` 63 with its two sync points); the one schedule added is the screen's own,
+    `PauseSettingsUpdate` (`draw`, `titles`, `colours` and their two sync points). The first build had
+    moved 83 of `Update`'s 319 and 14 of `PreUpdate`'s 63. Against the build before the move (b9fd8b5e),
+    with the same hooks: every recipe above (m09_b's with `BF_SCRIPT=off`, as its opening cutscene holds
+    the pause menu otherwise), the HUD's three and the review's held keys and QUIT
+    (`row:quit@1;esc@2;a@3;esc@4;row:settings@4.5;a@5;tab_next@6;row:quit@6.5;b@7.5;a@8.5;right@9:0.5;
+    b@10;esc@11;esc@12;row:quit@12.5;a@13;a@14:5`, 300 frames) capture the same to the frame, with the
+    same log lines. So does the map started from the front end, but for the length of the LOADING cover
+    before it, which isn't the same from one run to the next (129 and 140 menu pictures in two runs of
+    the build before, 127 here; the pictures both have are the same). Against main's exe: the front end's
+    OPTIONS, 230 of 230; and **a campaign fight with no menu** (e34, `BF_TEST_GOTO=-83.39,-82.79,-60,-79,27
+    BF_TEST_FIRE=1 BF_STATE_LOG=1`, 200 frames, the minigun at the raiders): 200 of 200 frames the same,
+    and every `state` line but for entity ids, which differ between two of main's own runs as well (with
+    one screenshot, `BF_CAPTURE_EVERY=1000`, all 223 lines are the same, ids included).
 
 #### Not done, and what's a guess
 

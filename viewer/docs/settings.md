@@ -1004,4 +1004,6 @@ The commands set `BF_DATA_DIR`, and `APPDATA` to a folder of the test's own (nev
   **The HUD under the screen** (the product owner's decision of 2026-12-13), against the build before it (71f63002) with
   the same hooks: on sdm_e34 and on e34 (its title card up) only the screen's 30 frames differ, the HUD and the card gone
   under the panel; the pause menu's frames before the screen and after its Back, and every frame after the close, are
-  the same pictures.
+  the same pictures. **No system of the screen's in the game's schedules** (#514's review): every schedule main has
+  keeps main's order (`BF_SCHEDULE_DUMP=1`), each recipe above captures as it did before the move, and e34's fight with
+  no menu opened is main's to the frame.

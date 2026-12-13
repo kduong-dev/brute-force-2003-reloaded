@@ -240,8 +240,17 @@ tutorial, up to half a level on sdm_e34), which hid small regressions and made e
   (play_invincible.rs `InvincibleUpdate`): its system in `Update`, with a `SystemSet` on an existing system to order it, moved 299 of 318 (the
   reviewer's count); the set alone, with the system already in its own schedule, still left 270 of `Update`'s positions
   different: an `in_set` on an existing system re-sorts `Update` by itself, so such an ordering needs no set. Its
-  end-of-session system in `OnEnter(Menu)` is now a call from `leave_for_menu` (a system there could reorder that schedule too; not measured). `BF_SCHEDULE_DUMP=1` of a build
-  against main's, schedule by schedule, shows such a move.
+  end-of-session system in `OnEnter(Menu)` is now a call from `leave_for_menu` (a system there could reorder that schedule too; not measured).
+  So does #514's settings screen over the paused game (play_pause_settings.rs): its first build's three drawing systems in
+  `Update`, and its input as a system in `PreUpdate`, ordered before the pause menu's by a `SystemSet` on that one, moved 83
+  of `Update`'s 319 systems and 14 of `PreUpdate`'s 63 (with one more sync point there), though no capture showed it (sdm_e34's
+  firing run was main's to the frame). Its drawing runs in a schedule of its own before `PostUpdate` (`PauseSettingsUpdate`),
+  its input is a call from the pause menu's `input` (a `ParamSet` holds what the two share), its map-end reset a call from
+  the pause menu's `end`; every schedule main has is main's to the system, and e34's fight with no menu opened is main's to
+  the frame and to the `state` line, ids aside ([../play/pause-menu.md](../play/pause-menu.md)). `BF_SCHEDULE_DUMP=1` of a build
+  against main's, schedule by schedule, shows such a move. The dump lists the schedules in an order that changes from run to
+  run (a hash map's; the same build's two runs differ), so group the lines by schedule before the diff: `grep ^SCHED log |
+  sort -s -k2,2` keeps each schedule's own order.
 * **Verified** (this machine, `BF_MUTE=1 BF_BACKGROUND=1`, 1280 x 720, three runs of each, the
   second and third against the first; the numbers are the frames, or menu pictures, that differ
   in each comparison, and the largest mean difference of a frame, 0-255; "before" is the build

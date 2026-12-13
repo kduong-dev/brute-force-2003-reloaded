@@ -2389,10 +2389,11 @@ mod multiplayer;
 #[path = "play_settings_menu.rs"]
 mod options;
 
-/// The OPTIONS screen over the paused game (#514): the pause menu's SETTINGS row opens it.
+/// The OPTIONS screen over the paused game (#514): the pause menu's SETTINGS row opens it, and its input
+/// reads the frame from the pause menu's own (`ScreenInput`).
 #[path = "play_pause_settings.rs"]
 mod pause_settings;
-pub(crate) use pause_settings::PauseSettings;
+pub(crate) use pause_settings::{PauseSettings, ScreenInput};
 
 /// The map editor's menu (#309): CREATE LEVEL, LOAD LEVEL, IMPORT LEVEL, TEST LEVEL, drawn like CAMPAIGN
 /// TYPE.
