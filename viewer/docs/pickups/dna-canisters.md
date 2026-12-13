@@ -82,10 +82,11 @@ counts, the deathmatch character pages and SELECT SQUAD's padlocks, is #740).
   starting inventory: m14_a's and m14_b's Flint carries h_eb58ff31 ("Tech Upgrade OrgSen!", a
   campaign-database action-2 item); Reloaded has no such inventories, so it removes nothing.
 * **The footage agrees**: take12 of `todo/27-saving-progress/` (D2). The Confed Marine's unlock record
-  was written 1 before the tutorial loaded (the poll reads 1 from its first frame); the canister is in its
-  place (its green glass at the bottom of the frame in the first seconds, as in take11 before its pickup),
-  and taken it shows "Confed Marine DNA unlocked!" again (from about 5.8 s, with "3x Frag Grenades" under
-  it, to about 10.5 s), the record staying 1. **The caveat**: the unlock was set by a memory write, not
+  was written 1 before the tutorial loaded (the poll reads 1 from its first frame). The canister itself
+  is out of view (the camera is against the building's wall: only its green glow shows, at the bottom of
+  the frame in the first seconds); **the pickup is what shows it was there**: Tex's walk takes it, and
+  "Confed Marine DNA unlocked!" shows again (from about 5.8 s, with "3x Frag Grenades" under it, to about
+  10.5 s), the record staying 1. **The caveat**: the unlock was set by a memory write, not
   by an earlier pickup and save; if the game kept an unlock somewhere else as well (the profile or the
   campaign), a really unlocked character's canister could behave differently. The designers' layout fits
   this too: Rescue Brutus' canister is placed in both of its zones at one spot, and there's a second
@@ -147,8 +148,10 @@ t 14.07: unlocks saved at the mission's end (0x7ec40, from FUN_00106d10) (FUN_00
 
 * #228: `BF_MAP=tutorial BF_TRIGGER_LOG=1 BF_PICKUP_LOG=1 BF_TEST_GOTO=-58.9,21.26,-62.22,19.23
   "BF_TEST_PANEL=a,1;a,1;a,1;a,1"`, 120 frames at 15 fps: taken at 1.60 s (1.80 s before #331), PICKUP_OBJECT ->
-  timer467 -> sound463 at 5.80 s; "Confed Marine DNA unlocked!" under Tex from frame 27 to 87
-  (4 s), as take12's line (its place on the screen is the pickup lines' layout since #314). With the objectives and the ending fired after
+  timer467 -> sound463 at 5.80 s; "Confed Marine DNA unlocked!" under Tex for 4 s, as take12's line
+  (its place on the screen is the pickup lines' layout since #314): from frame 27 to 87 in #228's build
+  (taken at 1.80 s), from frame 25 to 86 on main 19c1ae6 and #739's branch (the same frames; taken at
+  1.60 s: the line fades in at frame 24, is whole from 25 to 85 and fades out over 86-92). With the objectives and the ending fired after
   it (`BF_MISSION_LOG=1 "BF_TRIGGER_FIRE=h_f0cac43d,10,2.5;h_065b02c7,10,2.6;h_065b02c7,10,2.7;h_065b02c7,10,2.8;h_f82e0ba6,ENTER_DETECTOR,4"`,
   380 frames): MISSION SUCCESSFUL at 14.07 s, "DNA Sequences Recovered" / "Confed Marine DNA"
   with the DNA icon at take12's place (frame 379 against take12 at 363 s).
@@ -169,11 +172,11 @@ t 14.07: unlocks saved at the mission's end (0x7ec40, from FUN_00106d10) (FUN_00
     type, at one spot) logged "h_086bd9cc is true: it stays", and taken again;
   * the pickup recipe with the tutorial's saved file (the Confed Marine unlocked): "from the install
     file's", `h_048b8580 = true (the default false)`, the canister "is true: it stays (a held one would
-    go ...)" and taken (`true -> true`) with its line, as in take12 (frame 30: "Confed Marine DNA
-    unlocked!" over "3x Frag Grenades", Frag 6, as take12 at 7.0 s); its 120 frames the same as the run
-    without the file (0 differ), the file not written;
-  * every run above was made again on the last build (the spawn rule settled by take12): the same
-    lines, times and files, and the same 0 differing frames;
+    go ...)" and taken (`true -> true`) with its line, as in todo/27-saving-progress's take12 (frame
+    30: "Confed Marine DNA unlocked!" over "3x Frag Grenades", Frag 6, as that take at 7.0 s); its 120
+    frames the same as the run without the file (0 differ), the file not written;
+  * every run above was made again on the last build (after todo/27-saving-progress's take12 settled
+    the spawn rule): the same lines, times and files, and the same 0 differing frames;
   * `cargo build --bins` with no warning; `cargo test`: 189 library tests and 1407 of bf_play passed,
     play_unlocks.rs's 8 among them (the held items' gate's two actions, the pickup's add, the hook, the
     save and its read back, a file that can't be read left alone, no defaults, the game's 26 defaults).
