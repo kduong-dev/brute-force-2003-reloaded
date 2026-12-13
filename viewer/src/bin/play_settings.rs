@@ -33,9 +33,10 @@
 //!
 //! **Test runs never touch the player's file** (#240: a capture must repeat, and an agent's run
 //! mustn't read, or change, what the product owner plays with). A run is a test run when it sets
-//! `BF_CAPTURE`, `BF_AUTOPILOT`, `BF_SCREENSHOT` or `BF_STATE_LOG` (set at all, to anything),
-//! `BF_BACKGROUND` or `BF_DETERMINISTIC` (anything but `0`: their own rules), or any `BF_TEST_*`,
-//! `BF_MENU_*` or `BF_END_*` variable (the hooks that press buttons and steer the player: `test_run`).
+//! `BF_CAPTURE`, `BF_AUTOPILOT`, `BF_SCREENSHOT`, `BF_STATE_LOG` or `BF_MISSING_SHOT` (set at all, to
+//! anything), `BF_BACKGROUND` or `BF_DETERMINISTIC` (anything but `0`: their own rules), or any
+//! `BF_TEST_*`, `BF_MENU_*` or `BF_END_*` variable (the hooks that press buttons and steer the player:
+//! `test_run`).
 //! A test run has no file, and its defaults are the same on every machine (`Env::current` asks the
 //! system for its language, a test run ignores the answer), unless **`BF_SETTINGS=<file>`** names one
 //! (read, and written when a value changes); **`BF_SETTINGS=none`** gives the same plain defaults and
@@ -104,10 +105,11 @@ pub const MAX_WARNINGS: usize = 20;
 /// write's and a younger one could be another demo's write in progress.
 const STALE_TEMP: std::time::Duration = std::time::Duration::from_secs(60);
 /// The variables, besides every `BF_TEST_*`, `BF_MENU_*` and `BF_END_*`, that make a run a test run
-/// (`test_run`) when they are set at all: a screenshot, the autopilot that steers the player, and the
-/// state log of the determinism checks (`digest::enabled` reads it the same way). `BF_CAPTURE`,
+/// (`test_run`) when they are set at all: a screenshot, the autopilot that steers the player, the
+/// state log of the determinism checks (`digest::enabled` reads it the same way), and the
+/// missing-data screen's screenshot (play_game_files.rs `SHOT_HOOK`, #762). `BF_CAPTURE`,
 /// `BF_BACKGROUND` and `BF_DETERMINISTIC` are read by name there, each by its own module's rule.
-const TEST_HOOKS: [&str; 3] = ["BF_AUTOPILOT", "BF_SCREENSHOT", "BF_STATE_LOG"];
+const TEST_HOOKS: [&str; 4] = ["BF_AUTOPILOT", "BF_SCREENSHOT", "BF_STATE_LOG", "BF_MISSING_SHOT"];
 /// The prefixes of the hooks that press buttons, steer the player or drive a menu, which make a run a
 /// test run (`test_run`): the test hooks (`BF_TEST_GOTO`, `BF_TEST_PAUSE`, ...), the front end's
 /// (`BF_MENU_PRESS`, `BF_MENU_GO`, ...) and the end screen's (`BF_END_PRESS`).
@@ -860,8 +862,10 @@ pub fn test_run(env: &Env) -> Option<String> {
 /// editor), or one with BF_SETTINGS set (FILE_HOOK; empty is unset, as `place` reads it): an agent's run
 /// with none of the test markers (a sound or an input check) sets BF_SETTINGS=none to leave the
 /// player's settings alone, and so leaves the rest of their folders alone too. The thumbnails' disk
-/// cache (play_thumbs.rs, #521), the map editor's maps folder (play_editor_maps.rs, #188) and the saves
-/// folder (play_saves.rs, #738) ask it. The variable's name, as a log would say it.
+/// cache (play_thumbs.rs, #521), the map editor's maps folder (play_editor_maps.rs, #188), the saves
+/// folder (play_saves.rs, #738) and the missing-data screen (play_game_files.rs, #762: such a run says
+/// what is missing and exits, nobody watching its window) ask it. The variable's name, as a log would
+/// say it.
 pub fn private_run(env: &Env) -> Option<String> {
     test_run(env).or_else(|| {
         env.vars.iter().find(|(k, v)| (k == FILE_HOOK && !v.trim().is_empty()) || k.starts_with("BF_EDITOR_")).map(|(k, _)| k.clone())
@@ -1919,7 +1923,7 @@ window_position = \"-1920,40\"
         assert_eq!(at(&[("BF_MAP", "sdm_e34"), ("BF_MUSIC_VOLUME", "0.1"), ("BF_NO_HUD", "1"), ("BF_WINDOW_MONITOR", "1")]), (user.clone(), None), "hooks that aren't test hooks don't hide the file");
         // test runs
         let markers = ["BF_CAPTURE", "BF_BACKGROUND", "BF_DETERMINISTIC", "BF_TEST_GOTO", "BF_TEST_PAUSE", "BF_MENU_PRESS", "BF_MENU_GO", "BF_END_PRESS", "BF_AUTOPILOT",
-                       "BF_SCREENSHOT", "BF_STATE_LOG", "BF_TEST_SETTINGS"];
+                       "BF_SCREENSHOT", "BF_STATE_LOG", "BF_MISSING_SHOT", "BF_TEST_SETTINGS"];
         for var in markers {
             let (p, why) = at(&[(var, "1")]);
             assert!(nothing(&p) && why.as_deref() == Some(var), "{var}: {p:?}");

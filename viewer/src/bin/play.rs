@@ -47,7 +47,6 @@
 //! is on (ground or pillars).
 
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::sync::Arc;
 
 use bevy::{
@@ -210,18 +209,9 @@ const AIR_DRAG: f32 = 0.99;
 /// A foot counts as planted below its resting height plus this.
 const FOOT_CONTACT: f32 = 0.035;
 
-fn data_dir() -> PathBuf {
-    if let Ok(d) = std::env::var("BF_DATA_DIR") {
-        return d.into();
-    }
-    let here = std::env::var("CARGO_MANIFEST_DIR").map(PathBuf::from).unwrap_or_else(|_| ".".into());
-    for cand in [here.join("../Brute Force/data"), PathBuf::from("Brute Force/data"), PathBuf::from("../Brute Force/data")] {
-        if cand.join("common.tgz").exists() {
-            return cand;
-        }
-    }
-    here.join("../Brute Force/data")
-}
+// (the game's data folder, which every module reads through `data_dir()`: the lib's one lookup for
+// the three binaries, #762: BF_DATA_DIR, `game\data` beside the exe, then the developers' places)
+use bf_viewer::game_dir::data_dir;
 
 /// Where bf_play is: the front end (its menus, and the loading screen while a map loads on a
 /// thread) or a map. One window throughout: Backspace in a map tears it down and goes back to
@@ -1153,10 +1143,9 @@ fn main() {
     // BF_PROMPT_SHEET=<file.png>  draw the key and mouse prompt sheet (#459, play_prompt_sheet.rs) and
     // exit: no window, no settings file, no map
     if let Some(out) = prompt_sheet::requested() {
-        let mut game = load_game().unwrap_or_else(|e| {
-            eprintln!("failed to load game data from {}: {e}", data_dir().display());
-            std::process::exit(1)
-        });
+        // (no window to say it on: without the game's files, what is missing and exit 1, #762)
+        game_files::check(false);
+        let mut game = load_game().unwrap_or_else(|e| game_files::fail(&game_files::unreadable(e)));
         if let Err(e) = prompt_sheet::run(&mut game, &out) {
             eprintln!("prompt sheet: {e}");
             std::process::exit(1);
@@ -1171,6 +1160,11 @@ fn main() {
     let test_map = testmap::requested();
     // (BF_MOVIES plays a briefing after the boot, whatever other hooks are set)
     let menu_first = !test_map && (menu::wanted() || briefing::requested().is_some());
+    // the game's files (#762, play_game_files.rs): a run that can't find them and has no screen to
+    // say it on for a player (a test run, BF_SETTINGS set, a BF_EDITOR_ hook, a map straight away)
+    // says what is missing and stops here; a player's run opens its window, and its boot puts the
+    // message up
+    game_files::check(menu_first);
     // (--test with BF_MAP: the test tools on that map, play_testworld.rs)
     let mut map = std::env::var("BF_MAP").unwrap_or_else(|_| if test_map { "flat".into() } else { "sdm_e34".into() });
     let mut loaded = None;
@@ -1178,10 +1172,7 @@ fn main() {
     // play_editor_maps.rs)
     let mut map_files = None;
     if !menu_first {
-        let mut game = load_game().unwrap_or_else(|e| {
-            eprintln!("failed to load game data from {}: {e}", data_dir().display());
-            std::process::exit(1)
-        });
+        let mut game = load_game().unwrap_or_else(|e| game_files::fail(&game_files::unreadable(e)));
         if editor_maps::requested() {
             map_files = editor_maps::start_file(&game, &mut map);
         }
@@ -1322,6 +1313,8 @@ fn main() {
     // (the saves folder beside the settings file, #738: a resource for the later save tickets, no system;
     // BF_SAVE_LOG says what the folder holds)
     saves::plugin(&mut app);
+    // (the DNA unlocks, #739: the install file's, read once over common's defaults; no system)
+    unlocks::plugin(&mut app);
     background::plugin(&mut app);
     focus::plugin(&mut app);
     bf_viewer::level_scene::plugin(&mut app);
@@ -1647,6 +1640,12 @@ mod brightness;
 mod settings;
 #[path = "play_saves.rs"]
 mod saves;
+/// The game's files at the start (#762): the check `main` makes, and the screen a player gets
+/// without them.
+#[path = "play_game_files.rs"]
+mod game_files;
+#[path = "play_unlocks.rs"]
+mod unlocks;
 #[path = "play_focus.rs"]
 mod focus;
 #[path = "play_damage.rs"]

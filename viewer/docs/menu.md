@@ -605,7 +605,10 @@ ffmpeg -i "Brute Force/data/movies/menuBack.bik" -vf fps=15 -q:v 4 decompiled/mo
 (571 frames, 8.6 MB; without them the menu shows on black.)
 
 Starting up, as in a capture: the window opens at once on the boot screen, a dim "B" emblem with
-"Loading" over it at the screen's bottom left (44, 364), while the game data is read on a thread.
+"Loading" over it at the screen's bottom left (44, 364), while the game data is read on a thread
+(from the data folder [game-files.md](game-files.md) finds: `BF_DATA_DIR`, `game\data` beside the
+exe, then the developers' `Brute Force\data`; without one, or with one that doesn't read, the boot
+screen gives way to the message that says what is missing, #762).
 The emblem pulses every 2 s, measured frame by frame from a capture (against its brightest: 0.29,
 down to 0.12, up to 1 and held 0.9 s, back to 0.3), and fades out as the loading ends. Then the opening movies play: the Microsoft Game Studios
 logo, the Digital Anvil logo and the intro (`data/movies/MGS_Logo_Final.bik`, `DA_Logo_Final1.bik`,
@@ -637,9 +640,11 @@ done
 ffmpeg -i "Brute Force/data/movies/credits.bik" -map 0:a:0 -ac 2 -ar 44100 decompiled/movies/credits/audio.wav
 ```
 
-(10 s, 15.7 s, 67 s and the credits 150 s, 163 MB; a movie without frames is left out. The
-demo finds `decompiled/` beside `viewer/`, in the working folder, or, with `BF_DATA_DIR` set as a
-git worktree needs it, beside the `Brute Force` folder.) The main
+(10 s, 15.7 s, 67 s and the credits 150 s, 163 MB; a movie without frames is left out. Each
+movie's folder is looked for as [game-files.md](game-files.md) says (#762): beside `BF_DATA_DIR`'s
+folder (`..\converted`, then the `decompiled\` beside its `Brute Force` folder, as a git worktree has
+it), in `game\converted\` beside the exe (a player's copy), then in `decompiled\` beside `viewer\` and
+under the working folder.) The main
 menu's CREDITS plays the credits straight away, their frames read from disk as they're shown (any
 key, click or button stops them) and comes back to the main menu on CREDITS. Movies played on their own fit
 inside the window, whole (the menu's background covers it). `BF_MENU_SCREEN=credits` picks CREDITS. `BF_NO_INTRO=1` skips the movies;

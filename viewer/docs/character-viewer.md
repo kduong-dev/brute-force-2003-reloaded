@@ -62,7 +62,9 @@ Animation numbers match `python tools/char_render.py anims <name>`.
 * Test hooks: `BF_CLOSEUP=1` frames the head (and follows the head bone as it is posed: Brutus's hunched head hangs
   low and forward and wants a larger `BF_CAMERA_DISTANCE` and a `BF_CAMERA_PITCH`). `BF_SCREENSHOT=out.png` (plus optional `BF_CHARACTER=0-3`, `BF_ANIM=<n>`) plays for
   2 seconds, saves a screenshot and exits. `BF_CHARACTER` also sets the starting character.
-  `BF_DATA_DIR` overrides where the `.tgz` archives are read from. `BF_FRAMES=<n>` captures n
+  `BF_DATA_DIR` overrides where the `.tgz` archives are read from (the lookup is bf_play's,
+  [game-files.md](game-files.md): without the files the viewer says what is missing and exits with
+  1). `BF_FRAMES=<n>` captures n
   frames (`out_000.png` ...) at a fixed 15 fps from the clip start, for GIFs; `BF_NO_HUD` hides
   the overlay and `BF_CAMERA_DISTANCE` sets the starting camera distance; `BF_CAMERA_YAW` / `BF_CAMERA_PITCH` (radians, yaw relative to
   the front) and `BF_CAMERA_TARGET_Y` aim it, and `BF_FACE=game|none|<n>` picks the face: the game's rest face (the default), the raw bind face, or face clip `n`

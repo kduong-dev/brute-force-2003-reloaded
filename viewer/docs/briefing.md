@@ -100,9 +100,10 @@ done
 ```
 
 (48.3 s, 47.9 s, 132.7 s, 77.5 s and 72.9 s: 246 MB. The folder is named as the list names the
-movie, without `.bik`; any other mission's movies convert the same way.) The demo looks for
-`decompiled/` beside `viewer/`, in the working folder, or, with `BF_DATA_DIR` set (a git
-worktree), beside the `Brute Force` folder.
+movie, without `.bik`; any other mission's movies convert the same way.) Each movie's folder is
+looked for as [game-files.md](game-files.md) says (#762): beside `BF_DATA_DIR`'s folder (a git
+worktree's), in `game\converted\movies\` beside the exe (a player's copy), then in `decompiled\`
+beside `viewer\` and under the working folder.
 
 ### Test hooks
 
