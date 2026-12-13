@@ -33,10 +33,10 @@
 //!
 //! **Test runs never touch the player's file** (#240: a capture must repeat, and an agent's run
 //! mustn't read, or change, what the product owner plays with). A run is a test run when it sets
-//! `BF_CAPTURE`, `BF_AUTOPILOT`, `BF_SCREENSHOT`, `BF_STATE_LOG` or `BF_MISSING_SHOT` (set at all, to
-//! anything), `BF_BACKGROUND` or `BF_DETERMINISTIC` (anything but `0`: their own rules), or any
-//! `BF_TEST_*`, `BF_MENU_*` or `BF_END_*` variable (the hooks that press buttons and steer the player:
-//! `test_run`).
+//! `BF_CAPTURE`, `BF_AUTOPILOT`, `BF_SCREENSHOT`, `BF_STATE_LOG`, `BF_MISSING_SHOT` or `BF_IMPORT_SHOTS`
+//! (set at all, to anything), `BF_BACKGROUND` or `BF_DETERMINISTIC` (anything but `0`: their own
+//! rules), or any `BF_TEST_*`, `BF_MENU_*` or `BF_END_*` variable (the hooks that press buttons and
+//! steer the player: `test_run`).
 //! A test run has no file, and its defaults are the same on every machine (`Env::current` asks the
 //! system for its language, a test run ignores the answer), unless **`BF_SETTINGS=<file>`** names one
 //! (read, and written when a value changes); **`BF_SETTINGS=none`** gives the same plain defaults and
@@ -119,10 +119,11 @@ pub const MAX_WARNINGS: usize = 20;
 const STALE_TEMP: std::time::Duration = std::time::Duration::from_secs(60);
 /// The variables, besides every `BF_TEST_*`, `BF_MENU_*` and `BF_END_*`, that make a run a test run
 /// (`test_run`) when they are set at all: a screenshot, the autopilot that steers the player, the
-/// state log of the determinism checks (`digest::enabled` reads it the same way), and the
-/// missing-data screen's screenshot (play_game_files.rs `SHOT_HOOK`, #762). `BF_CAPTURE`,
-/// `BF_BACKGROUND` and `BF_DETERMINISTIC` are read by name there, each by its own module's rule.
-const TEST_HOOKS: [&str; 4] = ["BF_AUTOPILOT", "BF_SCREENSHOT", "BF_STATE_LOG", "BF_MISSING_SHOT"];
+/// state log of the determinism checks (`digest::enabled` reads it the same way), the missing-data
+/// screen's screenshot (play_game_files.rs `SHOT_HOOK`, #762) and the import's screenshots
+/// (play_game_files.rs `SHOTS_HOOK`, #763). `BF_CAPTURE`, `BF_BACKGROUND` and `BF_DETERMINISTIC` are
+/// read by name there, each by its own module's rule.
+const TEST_HOOKS: [&str; 5] = ["BF_AUTOPILOT", "BF_SCREENSHOT", "BF_STATE_LOG", "BF_MISSING_SHOT", "BF_IMPORT_SHOTS"];
 /// The prefixes of the hooks that press buttons, steer the player or drive a menu, which make a run a
 /// test run (`test_run`): the test hooks (`BF_TEST_GOTO`, `BF_TEST_PAUSE`, ...), the front end's
 /// (`BF_MENU_PRESS`, `BF_MENU_GO`, ...) and the end screen's (`BF_END_PRESS`).
@@ -1990,7 +1991,7 @@ window_position = \"-1920,40\"
         assert_eq!(at(&[("BF_MAP", "sdm_e34"), ("BF_MUSIC_VOLUME", "0.1"), ("BF_NO_HUD", "1"), ("BF_WINDOW_MONITOR", "1")]), (user.clone(), None), "hooks that aren't test hooks don't hide the file");
         // test runs
         let markers = ["BF_CAPTURE", "BF_BACKGROUND", "BF_DETERMINISTIC", "BF_TEST_GOTO", "BF_TEST_PAUSE", "BF_MENU_PRESS", "BF_MENU_GO", "BF_END_PRESS", "BF_AUTOPILOT",
-                       "BF_SCREENSHOT", "BF_STATE_LOG", "BF_MISSING_SHOT", "BF_TEST_SETTINGS"];
+                       "BF_SCREENSHOT", "BF_STATE_LOG", "BF_MISSING_SHOT", "BF_IMPORT_SHOTS", "BF_TEST_SETTINGS", "BF_TEST_DROP"];
         for var in markers {
             let (p, why) = at(&[(var, "1")]);
             assert!(nothing(&p) && why.as_deref() == Some(var), "{var}: {p:?}");

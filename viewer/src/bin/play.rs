@@ -1140,6 +1140,11 @@ fn end_play(mut commands: Commands, before: Option<Res<Before>>,
 }
 
 fn main() {
+    // --import <image.iso>  the disc's files imported from the player's image, on the console, and exit
+    // (#763, play_import.rs): no window, no settings file, no game file read
+    if let Some(code) = import::console() {
+        std::process::exit(code);
+    }
     // BF_PROMPT_SHEET=<file.png>  draw the key and mouse prompt sheet (#459, play_prompt_sheet.rs) and
     // exit: no window, no settings file, no map
     if let Some(out) = prompt_sheet::requested() {
@@ -1160,6 +1165,11 @@ fn main() {
     let test_map = testmap::requested();
     // (BF_MOVIES plays a briefing after the boot, whatever other hooks are set)
     let menu_first = !test_map && (menu::wanted() || briefing::requested().is_some());
+    // (an image named on the command line, #763: a run that starts a map imports it on the console
+    // first; the front end's, on the game files' screen as its boot starts, play_menu.rs `start_boot`)
+    if !menu_first {
+        import::first_on_console();
+    }
     // the game's files (#762, play_game_files.rs): a run that can't find them and has no screen to
     // say it on for a player (a test run, BF_SETTINGS set, a BF_EDITOR_ hook, a map straight away)
     // says what is missing and stops here; a player's run opens its window, and its boot puts the
@@ -1649,6 +1659,10 @@ mod profiles;
 /// without them.
 #[path = "play_game_files.rs"]
 mod game_files;
+/// The import of the disc's files from the player's image (#763): `--import`, an image named first on
+/// the command line, and the game files' screen's side of it.
+#[path = "play_import.rs"]
+mod import;
 #[path = "play_unlocks.rs"]
 mod unlocks;
 #[path = "play_focus.rs"]
