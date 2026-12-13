@@ -3,10 +3,11 @@
 //! carousel of the chosen mode's maps from the game's level list (campaign-bf.xmb `Type`: the
 //! deathmatch arenas mp*, the squad deathmatch maps sdm_*) with each one's name, planet and
 //! description.
-//! Over the menu's background movie (data/movies/menuBack.bik, as frames in
-//! ../decompiled/movies/menuBack), with the game's logo, title bar, fonts, button icons,
-//! strings, style colours (common/game-options-en.xmb), menu music (menu_dub1) and menu sounds
-//! (the global-sounds of game-options, played from the common sound bank).
+//! Over the menu's background movie (data/movies/menuBack.bik, as frames in movies/menuBack of
+//! game\converted beside the exe or a developer's decompiled/: bf_viewer::game_dir), with the
+//! game's logo, title bar, fonts, button icons, strings, style colours
+//! (common/game-options-en.xmb), menu music (menu_dub1) and menu sounds (the global-sounds of
+//! game-options, played from the common sound bank).
 //!
 //! CAMPAIGN leads on to the campaign path (CAMPAIGN TYPE to JOIN CAMPAIGN, then a new campaign's
 //! first mission: play_campaign_menus.rs, #226). MULTIPLAYER (#310, the demo's own entry: the game
@@ -58,6 +59,9 @@ use bevy::{
 };
 
 use bf_viewer::bf::character::{Game, LEVEL_DEATHMATCH, LEVEL_SQUAD_DEATHMATCH};
+// (the game's data folder and the files made from the disc, the movies and the boot screen's
+// pictures: the lib's lookup, #762)
+use bf_viewer::game_dir::{self, converted, Trouble};
 
 use super::sound_classes::{self, SoundClass, Voice};
 
@@ -502,7 +506,7 @@ pub fn gather(game: &mut Game, data_dir: &Path) -> MenuData {
     }
     let frames = movie_frames("menuBack");
     if frames.is_empty() {
-        eprintln!("menu: no background movie frames in ../decompiled/movies/menuBack (see docs/menu.md)");
+        eprintln!("menu: no background movie frames of movies/menuBack in game\\converted or decompiled (see docs/menu.md)");
     }
     // the squad page's squads (#420): game-options' squad deathmatch squads in the file's order
     // (Brute Force, Feral Hunting Pack, Shrike Raiders, Seer Coven, Ferguson Platoon), each member
@@ -793,24 +797,15 @@ fn capture(mut commands: Commands, mut frame: Local<usize>, mut warm: Local<usiz
     *frame += 1;
 }
 
-/// A path under ../decompiled (the extracted textures, the converted movies), if it's there; or,
-/// with BF_DATA_DIR set (a git worktree has no decompiled/ of its own), beside the "Brute Force"
-/// folder that holds the data.
-pub(crate) fn decompiled(sub: &str) -> Option<std::path::PathBuf> {
-    let here = std::env::var("CARGO_MANIFEST_DIR").map(std::path::PathBuf::from).unwrap_or_else(|_| ".".into());
-    let beside_data = std::env::var("BF_DATA_DIR").ok().map(|d| std::path::PathBuf::from(d).join("../../decompiled"));
-    [here.join("../decompiled"), "decompiled".into(), "../decompiled".into()].into_iter().chain(beside_data)
-        .map(|d| d.join(sub)).find(|d| d.exists())
-}
-
-/// A movie's frames (decompiled/movies/<name>/*.jpg), if they've been made (see docs/menu.md).
+/// A movie's frames (movies/<name>/*.jpg, in `game\converted` beside the exe or a developer's
+/// decompiled/: `converted`), if they've been made (see docs/menu.md).
 fn movie_frames(name: &str) -> Vec<Vec<u8>> {
     movie_files(name).iter().filter_map(|f| std::fs::read(f).ok()).collect()
 }
 
 /// A movie's frame files, in order.
 pub(crate) fn movie_files(name: &str) -> Vec<std::path::PathBuf> {
-    let Some(dir) = decompiled(&format!("movies/{name}")).filter(|d| d.is_dir()) else { return vec![] };
+    let Some(dir) = converted(&format!("movies/{name}")).filter(|d| d.is_dir()) else { return vec![] };
     let mut files: Vec<_> = std::fs::read_dir(dir).map(|r| r.flatten().map(|e| e.path())
         .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("jpg"))).collect()).unwrap_or_default();
     files.sort();
@@ -1227,9 +1222,10 @@ fn start_editor(commands: &mut Commands, menu: &mut Menu, next: &mut NextState<s
     editor_menu::test_level(commands, menu, next);
 }
 
-/// Starting up: the game data (and the menu's, and the opening movies) being read on a thread.
+/// Starting up: the game data (and the menu's, and the opening movies) being read on a thread; or
+/// what stopped it (no files, or files that didn't read: play_game_files.rs, #762).
 #[derive(Resource)]
-struct Booting(std::sync::Mutex<std::sync::mpsc::Receiver<Result<Booted, String>>>);
+struct Booting(std::sync::Mutex<std::sync::mpsc::Receiver<Result<Booted, Trouble>>>);
 
 struct Booted {
     menu: MenuData,
@@ -1307,22 +1303,22 @@ fn start_boot(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     let boot = commands.spawn((Node { position_type: PositionType::Absolute, width: Val::Px(SCREEN.x), height: Val::Px(SCREEN.y), ..default() },
                                ChildOf(screen))).id();
     commands.insert_resource(BootScreen(boot));
-    let png = |name: &str| decompiled(&format!("boot/{name}.png")).and_then(|p| std::fs::read(p).ok())
+    let png = |name: &str| converted(&format!("boot/{name}.png")).and_then(|p| std::fs::read(p).ok())
         .and_then(|b| Image::from_buffer(&b, ImageType::Extension("png"), CompressedImageFormats::NONE, true, ImageSampler::nearest(),
                                          RenderAssetUsages::default()).ok());
     let place = Node { position_type: PositionType::Absolute, left: Val::Px(BOOT_AT.x), top: Val::Px(BOOT_AT.y),
                        width: Val::Px(BOOT_SIZE.x), height: Val::Px(BOOT_SIZE.y), ..default() };
     match png("loading_emblem") {
         Some(e) => { commands.spawn((ImageNode::new(images.add(e)), place.clone(), BootEmblem, ChildOf(boot))); }
-        None => eprintln!("menu: no boot screen in ../decompiled/boot (see docs/menu.md)"),
+        None => eprintln!("menu: no boot screen in decompiled/boot (see docs/menu.md)"),
     }
     if let Some(t) = png("loading_text") {
         commands.spawn((ImageNode::new(images.add(t)), place, ChildOf(boot)));
     }
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let dir = super::data_dir();
-        let booted = Game::load(&dir).map(|mut game| {
+        // (no data folder, or one that didn't read: what `finish_boot` says, #762)
+        let booted = game_dir::find().map_err(Trouble::Missing).and_then(|dir| Game::load(&dir).map(|mut game| {
             let menu = gather(&mut game, &dir);
             let briefing = super::briefing::gather(&mut game);
             let fonts = super::fonts::gather(&mut game);
@@ -1330,30 +1326,45 @@ fn start_boot(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
                 OPENING.iter().filter_map(|&name| {
                     let frames = movie_frames(name);
                     if frames.is_empty() {
-                        eprintln!("menu: no frames in ../decompiled/movies/{name} (see docs/menu.md)");
+                        eprintln!("menu: no frames of movies/{name} in game\\converted or decompiled (see docs/menu.md)");
                         return None;
                     }
-                    Some(Clip { frames: Frames::Held(frames), audio: decompiled(&format!("movies/{name}/audio.wav")).and_then(|p| std::fs::read(p).ok()) })
+                    Some(Clip { frames: Frames::Held(frames), audio: converted(&format!("movies/{name}/audio.wav")).and_then(|p| std::fs::read(p).ok()) })
                 }).collect()
             } else {
                 vec![]
             };
             Booted { menu, movies, briefing, fonts }
-        });
+        }).map_err(|error| Trouble::Unreadable { data: dir, error }));
         let _ = tx.send(booted);
     });
     commands.insert_resource(Booting(std::sync::Mutex::new(rx)));
 }
 
-/// The game data is in: install the menu's; the emblem starts fading.
+/// The game data is in: install the menu's; the emblem starts fading. Or it isn't (#762,
+/// play_game_files.rs): a test run says so and exits with 1, a player's gets the screen that says
+/// what is missing in the boot screen's place, which stays up (Esc on it read here, each frame).
 fn finish_boot(world: &mut World) {
+    if super::game_files::wait(world) {
+        return;
+    }
     let got = world.get_resource::<Booting>().and_then(|b| b.0.lock().ok().and_then(|r| r.try_recv().ok()));
     let Some(got) = got else { return };
     world.remove_resource::<Booting>();
-    let booted = got.unwrap_or_else(|e| {
-        eprintln!("failed to load game data from {}: {e}", super::data_dir().display());
-        std::process::exit(1)
-    });
+    let booted = match got {
+        Ok(booted) => booted,
+        Err(trouble) => {
+            if !super::game_files::screen_wanted(true) {
+                super::game_files::fail(&trouble);
+            }
+            if let Some(Ok(boot)) = world.remove_resource::<BootScreen>().map(|b| world.get_entity_mut(b.0)) {
+                boot.despawn();
+            }
+            let screen = world.resource::<Ui>().screen;
+            super::game_files::show(world, screen, &trouble);
+            return;
+        }
+    };
     install(world, booted.menu);
     super::briefing::install(world, booted.briefing);
     super::fonts::install(world, booted.fonts);
@@ -1469,7 +1480,7 @@ fn finish_credits(mut commands: Commands, asked: Option<Res<CreditsAsked>>, part
     commands.remove_resource::<CreditsAsked>();
     let files = movie_files(CREDITS);
     let clip = (!files.is_empty()).then(|| Clip {
-        frames: Frames::Files(files), audio: decompiled(&format!("movies/{CREDITS}/audio.wav")).and_then(|p| std::fs::read(p).ok()),
+        frames: Frames::Files(files), audio: converted(&format!("movies/{CREDITS}/audio.wav")).and_then(|p| std::fs::read(p).ok()),
     });
     for e in &parts {
         commands.entity(e).despawn();
@@ -1487,7 +1498,7 @@ fn finish_credits(mut commands: Commands, asked: Option<Res<CreditsAsked>>, part
             next_movie(&mut commands, &mut opening, &mut images, &mut sources, &ui, "credits movie sound");
         }
         // (none: the menu opens again straight away)
-        None => eprintln!("menu: no frames in ../decompiled/movies/{CREDITS} (see docs/menu.md)"),
+        None => eprintln!("menu: no frames of movies/{CREDITS} in game\\converted or decompiled (see docs/menu.md)"),
     }
     commands.insert_resource(ui);
     next.set(super::AppState::Intro);

@@ -341,10 +341,10 @@ fn reels(campaign: Option<&Campaign>, request: &Request) -> VecDeque<Reel> {
         let name = movie_name(&m.file);
         let frames = super::menu::movie_files(&name);
         if frames.is_empty() {
-            eprintln!("briefing: no frames in ../decompiled/movies/{name} (see docs/briefing.md)");
+            eprintln!("briefing: no frames of movies/{name} in game\\converted or decompiled (see docs/briefing.md)");
             return None;
         }
-        let audio = super::menu::decompiled(&format!("movies/{name}/audio.wav"));
+        let audio = bf_viewer::game_dir::converted(&format!("movies/{name}/audio.wav"));
         Some(Reel { name, frames, audio, subtitles: m.subtitles })
     }).collect()
 }
@@ -365,7 +365,8 @@ fn first_list(campaign: Option<&Campaign>, mut request: Request) -> (VecDeque<Re
     }
 }
 
-/// A movie's folder under decompiled/movies: the list's file name without ".bik".
+/// A movie's folder under movies/ (game\converted beside the exe, or a developer's decompiled/:
+/// bf_viewer::game_dir `converted`): the list's file name without ".bik".
 fn movie_name(file: &str) -> String {
     let lower = file.to_ascii_lowercase();
     if lower.ends_with(".bik") { file[..file.len() - 4].to_string() } else { file.to_string() }

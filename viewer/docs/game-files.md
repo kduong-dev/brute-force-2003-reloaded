@@ -1,0 +1,162 @@
+# The game's files: where Reloaded finds them (#762, the first ticket of the release epic #44)
+
+`src/game_dir.rs` (the lookup, in the lib) and `src/bin/play_game_files.rs` (bf_play's check and its
+screen). Reloaded reads the original game's own files and ships none of them: it needs a copy of the
+disc. This page says where bf_play, bf_level and bf_viewer look for that copy, the folder layout beside
+the exe that a player's copy has (and that the import, #763, and the movie conversion, #764, are to
+fill), and what Reloaded does when the files aren't there. Before #762 the three binaries had a lookup
+each, which went through `CARGO_MANIFEST_DIR` (set only by `cargo run`), so a standalone exe found the
+data only when started from the right folder. What Reloaded reads at runtime, file by file, is in the
+git-ignored `todo/44-release/leads.md` §2.
+
+## The layout beside the exe
+
+Reloaded's own (#762). A folder `game` beside the exe holds the disc's files in the disc's own layout,
+and what is made from them once:
+
+```
+<the exe's folder>\
+  bf_play.exe
+  game\
+    default.xbe                the disc's (the P8 bump maps' normal palette; #381's boot screen)
+    data\common.tgz            and every other data\*.tgz: the levels (56 in all on the PAL disc)
+    data\sounds\               the *.xwb banks (the levels' sounds, the music)
+    data\ml-sounds\en\         the English *-en.tgz banks (the voices, the menu's music)
+    converted\movies\<name>\   a movie's frames (0001.jpg ...) and its audio.wav (menu.md, briefing.md)
+```
+
+* `game\` is the disc's root, so `data\` sits beside `default.xbe` as on the disc: the bump maps'
+  palette is read from `<data>\..\default.xbe` (`bf/character.rs` `Game::load`).
+* Of the disc's data folder Reloaded reads the `.tgz` files, `sounds\` and `ml-sounds\en\`. A copy of the
+  whole `data\` folder works too: the rest (`movies\`, `movies-pal\`, the other languages) is never read.
+* `converted\` holds what is made from the disc: `converted\movies\<name>\`, laid out as a developer's
+  `decompiled\movies\<name>\` (menu.md "Background" and "Starting up", briefing.md "Converting the
+  movies"). The boot screen's pictures are a developer's only (`decompiled\boot\`, cut from a capture:
+  #381 draws them from `default.xbe` instead), so `converted\` has no `boot\`.
+* #763's import is to write `game\` (and its manifest, `game\import.toml`, as #44's leads propose), and
+  #764's conversion `game\converted\`. Neither exists yet: today a player copies the files by hand.
+
+## The order
+
+The data folder is the first of these with `common.tgz` in it (`game_dir::Lookup::places`, `find`):
+
+1. **`BF_DATA_DIR`**, as it is. A run that names a folder means that one: without `common.tgz` in it the
+   run says so (below) and looks no further, though another place has the files. Empty is unset.
+2. **`game\data` beside the exe** (`std::env::current_exe`'s folder).
+3. **`..\Brute Force\data` beside the crate**, by `CARGO_MANIFEST_DIR`. It is read as the run starts:
+   `cargo run` sets it, and a release exe, which isn't run by cargo, carries nothing of the machine it was
+   built on.
+4. **`Brute Force\data`, then `..\Brute Force\data`, under the working folder.**
+
+3 and 4 are the developers' layout (the disc copied to `Brute Force\` beside the repository's README),
+the lookup as it was before #762, with the same paths: `cargo run` in the main checkout finds the data
+by 3, a git worktree by `BF_DATA_DIR`.
+
+A **converted file** (a movie's frames and sound, the boot screen's pictures: `game_dir::converted`) is
+looked for in the same order, each file on its own (the first place that has that file):
+`..\converted` beside BF_DATA_DIR's folder, then `..\..\decompiled` (a worktree's BF_DATA_DIR names the
+main checkout's `Brute Force\data`, whose `decompiled\` is two up), then `game\converted` beside the
+exe, then `..\decompiled` beside the crate, then `decompiled` and `..\decompiled` under the working
+folder. Before #762 the front end looked beside the crate and under the working folder first and beside
+BF_DATA_DIR last; in the developers' layout those are one folder, so the files found are the same.
+
+Nothing is kept between two lookups: each is a few `exists` calls, and the import is to fill `game\`
+while Reloaded runs.
+
+## When they aren't there
+
+When no place has `common.tgz` (or `BF_DATA_DIR` names a folder without it):
+
+* **A run with no screen for a player** says what is missing on the console and exits with 1, before its
+  window opens (within a second: it is the first thing `main` does after the settings). That is every
+  test run (play_settings.rs `test_run`: `BF_CAPTURE`, `BF_BACKGROUND`, `BF_DETERMINISTIC`, the
+  `BF_TEST_*`, `BF_MENU_*` and `BF_END_*` hooks, `BF_AUTOPILOT`, `BF_SCREENSHOT`, `BF_STATE_LOG`), a run
+  that starts a map straight away (`BF_MAP`, `--test`, `--edit`, any hook of the front end's `wanted`),
+  and the prompt sheet (`BF_PROMPT_SHEET`). bf_level and bf_viewer always do this (`game_dir::require`):
+  they have no screen of their own.
+* **A player's run** (the front end first, no test marker) opens its window as always. Its boot thread
+  (play_menu.rs `start_boot`) finds the same, and `finish_boot` puts the message up in the boot screen's
+  place: Bevy's default font (FiraMono; the game's fonts are in `common.tgz`), on black, in the front
+  end's 640 x 480 scaled to the window, with "Press Esc, or close this window, to quit." under it. It
+  stays up until Esc or the window's close, and the message goes to the console too. The release has no
+  console (#765 sends the log to a file), so the screen is how a player learns it.
+
+The message (`game_dir::Trouble::lines`, Reloaded's own words) says:
+
+* with no `BF_DATA_DIR`: that Reloaded plays the original Brute Force (Xbox, 2003) from a copy of the
+  disc; to copy `default.xbe` and the data folder from the disc into `game\` beside the exe (its whole
+  path), so that `game\data\common.tgz` (its whole path) is there; which parts of the data folder are
+  read; and every folder looked in, with why (beside the exe, beside the source: cargo run, under the
+  working folder);
+* with `BF_DATA_DIR` naming a folder without `common.tgz`: that folder, and to point the variable at a
+  copy's data folder or leave it unset to use the copy in `game\` beside the exe.
+
+#763's import is to add its own way in (a disc image dropped on the window) to that screen.
+
+A data folder that's there but **doesn't read** (`Game::load` fails: a broken `common.tgz`) is said the
+same way, "Brute Force Reloaded can't read the game's files", with the folder and the error's words: a
+test run exits with 1 where it finds out (in `main` for a map, in `finish_boot` for the front end), a
+player's run shows it on the screen.
+
+A copy that has `common.tgz` but lacks another part Reloaded reads starts as before, with a line on the
+console for each part (`game_dir::gaps`, play_game_files.rs `check`): `default.xbe` beside the data
+folder (the bump maps' palette), `data\sounds\` (the levels' sounds and music), `data\ml-sounds\en\` (the
+voices and the menu's music), and the levels (no `.tgz` but `common.tgz`):
+`game files: the copy in <folder> has no data\sounds\: Reloaded goes on without the levels' sounds and
+music`. Each loader still says what it didn't find, as before. A whole copy prints nothing.
+
+The schedule is the one Reloaded had without it: the screen is put up, and Esc read on it, by
+`finish_boot` (an exclusive system already in `Update`'s boot chain), with no system of its own.
+
+## Test hooks
+
+* `BF_DATA_DIR=<folder>`: the data folder (the one `common.tgz` is in), over every other place. A git
+  worktree has no `Brute Force\` of its own: it sets this to the main checkout's (CLAUDE.md).
+* `BF_MISSING_SHOT=<file.png>`: puts the missing-data screen up in a test run too (so with
+  `BF_BACKGROUND=1` an agent's run doesn't take the focus), saves it at its 10th frame and quits at its
+  30th. It needs a run of the front end (play_menu.rs `wanted`: no `BF_MAP`, and no `BF_CAPTURE` or other
+  map hook unless with `BF_MENU_PRESS`) and a run with no files: `BF_DATA_DIR` naming a folder without
+  them, or the exe copied to a folder where nothing is. It doesn't make a run a
+  test run of its own, so a player-style run (`BF_SETTINGS=none`) can save its screen.
+
+## How it was checked
+
+#762's build against main's 19c1ae6 exe, every run with `BF_MUTE=1`:
+
+* `cargo build --bins`: no warnings. `cargo test -q`: the 196 library tests (2 ignored) and bf_play's
+  1399 (1 ignored) pass. `game_dir`'s 7 (the order, the first place with the file, BF_DATA_DIR over the
+  rest, the message with and without the cargo-run place and with no folder twice, the converted files,
+  the gaps, the unreadable message) each make their places in a scratch folder of their own, so they
+  pass with and without a `Brute Force\` beside the checkout.
+* **The layout beside the exe.** The exe copied into an empty scratch folder with `game\` beside it (the
+  main checkout's `Brute Force\default.xbe` and `data\`, and `decompiled\movies\menuBack\` as
+  `game\converted\movies\menuBack\`), started from `C:\` with no `BF_DATA_DIR` or `CARGO_MANIFEST_DIR`:
+  `BF_MAP=sdm_e34 BF_TEST_GOTO=0,0,0,-20 BF_TEST_FIRE=1 BF_CAPTURE_FRAMES=60 BF_BACKGROUND=1` reaches
+  sdm_e34, and its 60 frames are main's run with `BF_DATA_DIR`'s, frame for frame
+  (`python tools/capture_diff.py frames`: 0 differ). The front end's run (`BF_MENU_PRESS=a@0.5
+  BF_MENU_FRAMES=60`: the title, A, the main menu over its movie from `game\converted`): 0 of 60 differ
+  too. bf_level (`BF_SCRIPT_CHECK=1`: 179 scripts read, 0 not) and bf_viewer (`--dump brutus 0 0`) read
+  the same copy from there.
+* **The developers' runs are as before.** Those two runs with `BF_DATA_DIR` (a worktree's way), and the
+  map's with `CARGO_MANIFEST_DIR` at the main checkout's `viewer\` and no `BF_DATA_DIR` (what `cargo run`
+  there sets), against main's exe with the same hooks: 0 of 60 frames differ in each. With
+  `BF_SCHEDULE_DUMP=1` every schedule's order is main's: the map run's 745 `SCHED` lines and the front
+  end's 673 are the same, each system at the same index.
+* **No files, a test run.** The exe copied into an empty folder and started from `C:\` with no
+  `BF_DATA_DIR`: with `BF_MAP`, with `BF_BACKGROUND` alone (the front end's path), with `BF_CAPTURE`,
+  with `BF_MENU_PRESS` and with `BF_PROMPT_SHEET`, each prints the message and exits with 1 before a
+  window opens, in about a tenth of a second (PowerShell's `Measure-Command`: 98 ms with `BF_MAP`, 113 to
+  169 ms on the front end's path, where main's exe took 2.1 to 3.3 s, its window opened first).
+  `BF_DATA_DIR` naming an empty folder prints the BF_DATA_DIR message. A data folder whose `common.tgz`
+  isn't gzip prints the four gap lines and "can't read the game's files ... invalid gzip header", exit 1:
+  at once with `BF_MAP`, after the window opens (about 1.8 s) on the front end's path, where
+  `finish_boot` finds out. bf_level and bf_viewer with no files: the message, exit 1. `cargo run` in a
+  git worktree with no `BF_DATA_DIR`: the message, with the worktree's `Brute Force\data` among the
+  places (beside the source: cargo run). The first start of a freshly copied exe took about 18 s before
+  any of Reloaded ran (most likely the virus scan of a new 455 MB file); the times are of the starts
+  after it.
+* **No files, a player's run.** The exe in an empty folder, started from `C:\` with `BF_SETTINGS=none`,
+  `BF_MUTE=1` and no other hook: the window opens with the message, still up when it was grabbed at
+  10 s (it waits for Esc), and the run was then killed. `BF_MISSING_SHOT` with `BF_BACKGROUND=1` saved
+  the three messages' screens (no files, BF_DATA_DIR naming an empty folder, the unreadable copy), each
+  quitting by itself at its 30th frame.
