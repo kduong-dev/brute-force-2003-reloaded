@@ -1867,6 +1867,20 @@ pub struct ItemType {
     /// character it unlocks (the tutorial's h_1d604469/characters/h_048b8580, game-options'
     /// "Confed Marine": `GameCharacter`); empty for none
     pub gameflag: Vec<u32>,
+    /// `gameflag-database` (the type's +0x1bc): the flag tree `gameflag` is in, the GFLAGDB_ enum
+    /// (its name table 0x3be534): 0 CAMPAIGN, the current campaign's (the session's vt+0x210), 1
+    /// GLOBAL, the install's unlocks (the session's vt+0x214: FUN_00146370 picks it). 1 for the 16 DNA
+    /// canister types (19 placements), 0 for every other (#739)
+    pub flag_database: i64,
+    /// `gameflag-action` (the type's +0x1c8), the INV_GFA_ enum (its name table 0x3be504): 0
+    /// REQUIRE_TO_PURCHASE, 1 SPAWN_ONLY_IF_NONZERO, 2 SPAWN_ONLY_IF_ZERO: what the item's first
+    /// update (0x14a2f0) does with its flag. 2 for the DNA canisters and m14's "Tech Upgrade
+    /// OrgSen!" h_eb58ff31, 0 for every other (#739, play_unlocks.rs `spawns`)
+    pub flag_action: i64,
+    /// h_0bd1ac53 (the type's +0x1cc, a float): what its pickup adds to its flag (FUN_0014a490, for a
+    /// squad's character): 1 for the DNA canisters (the unlock), m03_c's Kingman's Briefcase
+    /// h_f81fabb7 and m08's h_1dcd723f, 0 for every other (#739)
+    pub flag_amount: f32,
     /// h_1ee2f4ed, how it's used: the IOU_ enum (its name table 0x3be618; the item type's +0x174,
     /// parser LAB_00185a30): 0 IOU_USE_IN_HAND (the Medkit), 1 IOU_ATTACH_TO_FACE (the OrgSen), 4
     /// IOU_RELOAD (the ammo), 7 IOU_ATTACH_TO_EQUIP_SLOT (the Hat). A character's skill can refuse
@@ -1894,6 +1908,9 @@ pub struct ItemType {
 /// An item's group-type IG_DNA_CANNISTER (the IG_ name table 0x3be594, its last record: 9): a DNA
 /// canister, whose pickup unlocks a character (`ItemType::group`; play_pickups.rs).
 pub const IG_DNA_CANNISTER: i64 = 9;
+/// An inventory type's h_0bd1ac53, its name not recovered: what its pickup adds to its flag
+/// (`ItemType::flag_amount`; the type's +0x1cc, which FUN_0014a490 adds, #739).
+const H_FLAG_AMOUNT: u32 = 0x0BD1_AC53;
 
 /// A liquid type (objecttypes `<h_fa2f5452>`, `water-lava-flow`, loaded by FUN_00193420): a
 /// pool's collision is a volume under its surface, which characters sink through. Of its five
@@ -2589,6 +2606,9 @@ impl Game {
                         message: t.child(h("base")).map(|b| hash_of(b.attr(0x1DD3_A49D))).filter(|&x| x != 0 && x != h("")).unwrap_or(0),
                         group: int("group-type"),
                         gameflag: t.child(h("campaign-gameflag")).map(|g| name_list(g, h("gameflag"))).unwrap_or_default(),
+                        flag_database: int("gameflag-database"),
+                        flag_action: int("gameflag-action"),
+                        flag_amount: t.attr(H_FLAG_AMOUNT).and_then(|v| v.as_f32()).unwrap_or(0.0),
                         use_type: int_of(t, 0x1EE2_F4ED),
                         selectable: t.attr(0x1852_AB6C).and_then(|v| v.as_i64()).is_none_or(|v| v != 0),
                         look: t.child(h("events")).into_iter().flat_map(|ev| ev.children_named(h("event")))

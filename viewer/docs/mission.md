@@ -228,7 +228,8 @@ out of black.
 * **The level-over trigger** (h_1f07be84, handler 0x207fe0): OPERATE with h_18f66101 (true by
   default) calls the mode's +0x14, its "over" bit: the mission's end (the tutorial's at 8.93 s of
   its ending script, [cutscenes.md](cutscenes.md)). Without it, the zone's end: a 0.5 s fade, the
-  session's checkpoint save ("Saving Campaign..." for 1 s, 0x7ed30), then once the fade is done
+  session's checkpoint save ("Saving Campaign..." for 1 s, 0x7ed30; of what it saves Reloaded keeps the
+  DNA unlocks, #739: [pickups/dna-canisters.md](pickups/dna-canisters.md)), then once the fade is done
   (0x207f70) the zone's post-movies and the zone the last **zone-trigger** named (its
   h_14b0089f, 0x207de0): its pre-movies, LOADING, the zone. A false level-over is not a failure:
   across the campaign it fires with a zone-trigger.
@@ -272,8 +273,9 @@ name):
 * The icons one every 0.5 s on success (objectives by the difficulty; cash when all of y was
   earned; DNA). The texts in their styles' disabled colours (FUN_000ef3a0), each after its shadow.
 * As it opens (0x106ef0): the status line's "Saving...", "Saving...", "Saving Campaign..." on
-  success; the view cut to the level's end camera, the letterbox in at once and a 1 s fade from
-  black (FUN_001092e0).
+  success, and the DNA unlocks kept (the session's mission end 0x7ec40 at FUN_00106d10's end, #739:
+  [pickups/dna-canisters.md](pickups/dna-canisters.md)); the view cut to the level's end camera, the
+  letterbox in at once and a 1 s fade from black (FUN_001092e0).
 * **Its buttons**: A, X or Y while it counts finishes the count first (FUN_001091f0, then
   FUN_001090e0 with a 1 s step: the icons still to come show at once), Y turning the page all
   the same (0x1079a5, #761); and once every number is done the update puts the clocks at their
@@ -475,7 +477,8 @@ with the takes':
 
 ## Not done, or guessed
 
-* Saving (#27): nothing is written; the profiles' settings (INVERTED), New Profile, deletes,
+* Saving (#27): only the DNA unlocks are written (#739, at a zone's end and a successful
+  mission's end); the profiles' settings (INVERTED), New Profile, deletes,
   QUICK CAMPAIGN and RESUME LAST give the error sound. The front end's save stalls (half a
   second after DONE and after START) aren't reproduced; the end screen's is, as a fitted wait.
 * Clone Squad restarts the zone: the flags carry on as they are, the cash and Operatives Lost
