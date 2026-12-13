@@ -764,13 +764,14 @@ impl Env {
         self.folder.as_deref()
     }
 
-    /// A variable's value, by its capitals name.
-    fn get(&self, name: &str) -> Option<&str> {
+    /// A variable's value, by its capitals name (the saves folder's `BF_SAVES_DIR` too, #738:
+    /// play_saves.rs `folder_of`).
+    pub(super) fn get(&self, name: &str) -> Option<&str> {
         self.vars.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
     }
 
-    /// Whether a switch variable is on: set, to anything but `0`.
-    fn on(&self, name: &str) -> bool {
+    /// Whether a switch variable is on: set, to anything but `0` (`BF_SAVE_LOG` too, #738).
+    pub(super) fn on(&self, name: &str) -> bool {
         self.get(name).is_some_and(|v| v.trim() != "0")
     }
 }
@@ -859,8 +860,8 @@ pub fn test_run(env: &Env) -> Option<String> {
 /// editor), or one with BF_SETTINGS set (FILE_HOOK; empty is unset, as `place` reads it): an agent's run
 /// with none of the test markers (a sound or an input check) sets BF_SETTINGS=none to leave the
 /// player's settings alone, and so leaves the rest of their folders alone too. The thumbnails' disk
-/// cache (play_thumbs.rs, #521) and the map editor's maps folder (play_editor_maps.rs, #188) both ask
-/// it. The variable's name, as a log would say it.
+/// cache (play_thumbs.rs, #521), the map editor's maps folder (play_editor_maps.rs, #188) and the saves
+/// folder (play_saves.rs, #738) ask it. The variable's name, as a log would say it.
 pub fn private_run(env: &Env) -> Option<String> {
     test_run(env).or_else(|| {
         env.vars.iter().find(|(k, v)| (k == FILE_HOOK && !v.trim().is_empty()) || k.starts_with("BF_EDITOR_")).map(|(k, _)| k.clone())
@@ -947,7 +948,8 @@ impl Said<'_> {
 }
 
 /// A line for a warning: its first 80 characters (a file of long lines doesn't fill the console either).
-fn clip(line: &str) -> String {
+/// The saves' warnings cut their lines so too (#738, play_saves.rs `Warnings`).
+pub(super) fn clip(line: &str) -> String {
     let mut shown: String = line.chars().take(80).collect();
     if shown.len() < line.len() {
         shown.push_str("...");
@@ -1002,7 +1004,8 @@ fn read_text(text: &str, label: &str, settings: &mut Settings, sources: &mut [So
     said.finish(label);
 }
 
-/// What the file's bytes say as text, and what had to be done to make it text (for the console): a
+/// What the file's bytes say as text, and what had to be done to make it text (for the console, each
+/// note starting with `label`: `read_file` gives `settings: <path>`, or the saves' `saves: <path>`): a
 /// UTF-16 file (Notepad's "Unicode", with its byte-order mark, FF FE little endian or FE FF big) is
 /// decoded; anything else is read as UTF-8, a bad byte becoming U+FFFD (UTF-8's own byte-order mark is
 /// `read_text`'s); and past `MAX_FILE` bytes what's left is not read and the last line is cut with it.
@@ -1016,24 +1019,25 @@ fn decode(bytes: &[u8], label: &str) -> (String, Vec<String>) {
     let bytes = &bytes[..bytes.len().min(MAX_FILE)];
     let mut text = match bytes {
         [0xFF, 0xFE, rest @ ..] => {
-            notes.push(format!("settings: {label}: saved as UTF-16 (little endian); read as such, and written as UTF-8 when a value changes"));
+            notes.push(format!("{label}: saved as UTF-16 (little endian); read as such, and written as UTF-8 when a value changes"));
             utf16(rest, u16::from_le_bytes)
         }
         [0xFE, 0xFF, rest @ ..] => {
-            notes.push(format!("settings: {label}: saved as UTF-16 (big endian); read as such, and written as UTF-8 when a value changes"));
+            notes.push(format!("{label}: saved as UTF-16 (big endian); read as such, and written as UTF-8 when a value changes"));
             utf16(rest, u16::from_be_bytes)
         }
         _ => String::from_utf8_lossy(bytes).into_owned(),
     };
     if cut {
         text.truncate(text.rfind('\n').map_or(0, |i| i + 1));
-        notes.push(format!("settings: {label}: more than 1 MiB; only its first part is read, and the rest is gone at the next save"));
+        notes.push(format!("{label}: more than 1 MiB; only its first part is read, and the rest is gone at the next save"));
     }
     (text, notes)
 }
 
-/// What the start finds where the file should be.
-enum OnDisk {
+/// What the start finds where the file should be (and what the saves find where a save file should be,
+/// #738: play_saves.rs).
+pub(super) enum OnDisk {
     /// nothing there
     Missing,
     /// something there that couldn't be read (a folder in its place, no permission, a sharing
@@ -1043,13 +1047,14 @@ enum OnDisk {
     Text(String, Vec<String>),
 }
 
-/// Reads the file, at most `MAX_FILE` bytes of it (one more is read, to know it was cut).
-fn read_file(path: &Path) -> OnDisk {
+/// Reads the file, at most `MAX_FILE` bytes of it (one more is read, to know it was cut); `who` starts
+/// the notes `decode` makes ("settings", or the saves' "saves", #738).
+pub(super) fn read_file(path: &Path, who: &str) -> OnDisk {
     let mut bytes = Vec::new();
     let result = std::fs::File::open(path).and_then(|file| file.take(MAX_FILE as u64 + 1).read_to_end(&mut bytes));
     match result {
         Ok(_) => {
-            let (text, notes) = decode(&bytes, &path.display().to_string());
+            let (text, notes) = decode(&bytes, &format!("{who}: {}", path.display()));
             OnDisk::Text(text, notes)
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => OnDisk::Missing,
@@ -1059,8 +1064,9 @@ fn read_file(path: &Path) -> OnDisk {
 
 /// Removes the temporary files an earlier run left beside the file: `write_atomically` makes
 /// `<name>.<process number>.tmp` and removes it unless the process dies in between. This process's own
-/// number isn't one, and one younger than `STALE_TEMP` could be another demo's write in progress.
-fn remove_stale_temps(path: &Path) {
+/// number isn't one, and one younger than `STALE_TEMP` could be another Reloaded's write in progress.
+/// The saves call it for each of their files before they read it (#738, play_saves.rs).
+pub(super) fn remove_stale_temps(path: &Path) {
     let Some(name) = path.file_name().map(|n| n.to_string_lossy().into_owned()) else { return };
     let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or(Path::new("."));
     let Ok(entries) = std::fs::read_dir(dir) else { return };
@@ -1355,7 +1361,7 @@ fn load_from(env: &Env) -> Loaded {
     let mut unreadable = None;
     if let Some(path) = place.path() {
         remove_stale_temps(path);
-        match read_file(path) {
+        match read_file(path, "settings") {
             OnDisk::Missing => {}
             OnDisk::Unreadable(why) => {
                 notes.push(format!("settings: couldn't read {}: {why}; the defaults are used, and the file is left as it is (nothing is written this run)", path.display()));

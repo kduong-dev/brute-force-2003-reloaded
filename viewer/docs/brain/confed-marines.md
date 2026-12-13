@@ -8,8 +8,9 @@ tutorial_farcast_vsquad_short (7.57 / 7.87 s), held by its 119s until it ends; t
 Tex with the squad AI's wingman follow (`squad_ai`; since #331 the game's GOAL_WINGMAN_FOLLOW
 states, play_follow.rs, [squad.md](../squad/the-follow.md) "The follow": held while Tex is within 11.2 m, a
 route to his own point at the dash once he's farther, stopped 9.8 m from him once he stops, a cover
-point near him taken when there's one, kneeling or looking about while they hold; their mode never
-changes, so they join no formation list and follow him; #243, closed). The tutorial's
+point near him taken when there's one, kneeling or looking about while they hold; their mode
+doesn't change until an order changes it, so they join no formation list and follow him; #243,
+closed; since #643 the orders reach them, below). The tutorial's
 yard (t335test's recipe): they reach 9.5-9.7 m from Tex at 85.7 and 88.9 s (main's formation
 places within 8 m of the yard's end at 87.1 and 90.1 s), Cogburn walking to a cover point by him,
 both behind him where main's stood in front. They're on the player's team (0,
@@ -41,19 +42,43 @@ an NPC, for a type with a living member in the squad (the controlled character c
 slot is taken. The memory chip: their placements' `<h_0f77963d/>` is empty, so a death leaves none
 (`enemies::State::drops`, play_dna.rs `drop_chips`).
 
-Not done here: **orders to the marines** (a hold on their place doesn't select them, `may_order`:
-a follow-up ticket; the game gives them orders like the four, FUN_000c1280 on any member with a
-brain); the game's replacement of a dead same-type member at the join (0x8d430: FUN_001129e0 and
-FUN_0005bee0; no data needs it); a released marine's brain holding fire in FOLLOW the way the
-squad brain does (`orders::gate` skips brain members).
+**They take the squad's orders** (#643). The game makes a marine's brain a squad brain like the
+four's (the set-up FUN_00016ff0 sets brain+0x3c4 bit 8 and FOLLOW for any type with h_e78efbb2,
+0x176b1-0x176f8), the menu's selection reads nothing about the type (FUN_000c8470, FUN_000c8640),
+its order goes to each selected member with a brain (FUN_000c1280), and the far hand-over re-orders
+each member with a brain that follows the one left (FUN_0005cc20). So in Reloaded a hold on a
+marine's place selects it, alone or with the others ("everyone" in Tex's line), and Stand Ground,
+Fire At Will, Cover Me and Move To set its command mode as they set the four's (play_orders.rs
+`order`, [the menu](../squad/squad-command-menu.md)). The mode is the four's in every part: its
+grants of combat from the same events (`orders::update`: a squad mate firing within 20 m, an enemy's
+target, a hit or a near miss: `brain::tell_targets` and `brain::attacked` post them to a marine
+too), its fire held without allow_combat (`orders::gate`: turned to the target with the gun up), the
+grant running out 10 s after its last shot or event (FUN_0001afe0 at 0x1b1f7-0x1b235, for any
+squad brain), and the follow distances and lists of FOLLOW and WINGMAN (play_follow.rs). In GUARD
+and MOVE_OUT the brain's follower branch runs the four's hold and walk (`orders::order_goal`:
+GOAL_IDLE_VARY's kneel where it stands, GOAL_MOVE_OUT's route at the dash and GUARD with e635ecc6 at
+the point; EVT_TURRET's goal by the mode's personality first) in place of its follow; in FOLLOW and
+WINGMAN it follows as before. A marine left by the player has its flags set by its mode
+(FUN_00018230): in FOLLOW it holds fire until an event, in GUARD it stays where it was left.
+
+Not done here: the game's replacement of a dead same-type member at the join (0x8d430: FUN_001129e0
+and FUN_0005bee0; no data needs it); **the Medkit order to a marine** (the menu counts it as taken,
+as FUN_000c1280 pushes GOAL_HEAL for any member with a brain, but no heal runs for it: play_heal.rs
+is the four's, as is their low-health poll); Toggle Ability is refused for the marines' Orbital Beam
+as it was (an attack skill, `orders::toggle_ability`). **Their idle pauses and their turret goal
+in FOLLOW and WINGMAN** still come from their wingman personality h_ebe6044c (`Brain::personality`),
+where the game's brain in FOLLOW reads its follow one, h_169b2725 (pause 6 s besides the crouch and
+the cautious look): changing it would change every tutorial frame from the yard on, so it is left
+for a ticket of its own.
 
 **What counting as squad members changes** (#265's review; the details and what was checked are in
 [the hand-over page](../squad/hand-over-and-name-label.md)): the marines take the squad's pace
 record in FOLLOW (`fast_pace`: a 0.17 s step up the dash's ramp where they had 1.0 s, FUN_00058670
 fitting; not compared with main's build, whose log prints no marine's pace); the death camera cuts to
 a marine when Tex dies (`next_member`; unfilmed); a hand-over of more than 50 m sets the marine left
-to GUARD while its brain follows anyway; `BF_TEST_ORDER` with `all` writes the marines' command mode
-and their brains go on following. **They stay through the map editor's F5 round trip and a test
+to GUARD, and since #643 it stays there (its brain holds by the mode, where #265's followed anyway),
+and re-orders a marine following the one left as it does the four; `BF_TEST_ORDER` with `all`
+reaches the marines as the menu does. **They stay through the map editor's F5 round trip and a test
 session's respawn** (play_editor.rs `leave_world`: they stay in `Squad` as NPCs do, one the player
 controls is let go first, and the new squad's leader is a slot of the squad's own, Tex's, never
 a marine's), the squad menu's roster replacing a marine whose slot it gives a type of its own.

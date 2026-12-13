@@ -94,7 +94,7 @@ Reloaded, as the product owner decided: the record is **zero at each level's sta
 running total of its mode, `Stats::campaign` (a mission, the tutorial, a test session on a campaign
 level) or `Stats::matches` (a deathmatch or squad deathmatch map), which stay in memory. The test
 map (no level) is counted and logged but folded into neither. **Nothing is written**: Reloaded has no
-profiles (#744) or save store (#738) yet, so `stats::profile_save` is where #745 calls the store,
+profiles (#744) yet, so `stats::profile_save` is where #745 calls the store ([saves.md](saves.md)),
 and the DEFAULT / INVERTED rule comes with it (counted, never saved).
 
 ## Reloaded's own

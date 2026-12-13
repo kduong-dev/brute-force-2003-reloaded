@@ -20,7 +20,8 @@
     a level character that joined the squad stands at its type's place (Cogburn the left, Stout
     the bottom, Gonzales the right: `SLOT_ORDER`) and a tap switches to it as to any member (take11:
     LEFT after the SQUAD COMMANDS panel closed, DOWN, UP back to Tex, RIGHT nothing: no one holds
-    Gonzales's place); a hold doesn't select it yet (`may_order`, below). While the menu is
+    Gonzales's place); a hold selects it as any member, and so does a tap with the menu open (#643:
+    FUN_000c8470 and FUN_000c8640 read nothing about the type; below). While the menu is
     open the d-pad comes as presses only (the open menu locks the player's game input,
     FUN_000c11f0): a key still held from the hold that opened it does nothing more (take01:
     LEFT held 1.2 s, Hawk kept), and every press is a tap.
@@ -118,12 +119,20 @@
     FUN_000c8320 asks in its modes 0 and 1): always on, nothing to do (#265: the HUD's constructor
     sets all 15 gates, HUD+0x1380 + id x 8, to 1 at 0xb8a3a; this item stood under "Not done"
     as the tutorial's gates on the d-pad).
-  * **Orders to a joined level character** (the tutorial's marines, #265): not yet. The game's
-    FUN_000c1280 orders each selected member with a brain, the marines' too; the demo's order code
-    (play_orders.rs) works on the squad's own characters and its brainless followers, and a
-    marine's follower brain ignores the command mode, so `may_order` keeps a joined character out
-    of the hold's selection and the open menu's toggle (no flag, no sound; the tap that switches
-    is `may_select`'s). A follow-up ticket covers them.
+  * **Orders to a joined level character** (the tutorial's marines, #643; #265 left them out with a
+    `may_order` gate, now gone). The game's selection (FUN_000c8470: there, alive, the controlled
+    one only without the cursor, not another controller's, in slots 1-4 of the squad list) and its
+    toggle (FUN_000c8640) read nothing about the type, and FUN_000c1280 orders each selected member
+    with a brain (its vtable +0xf4), the marines' too; FUN_000c8700 builds the selection in slot
+    order 1-4. So a marine is flagged by a hold and by the open menu's tap like any member, and the
+    four orders set its command mode (play_orders.rs `order`), which its brain now acts on: GUARD
+    and MOVE_OUT run the four's hold and walk in place of its follow, its fire is held without
+    allow_combat and granted by the same events ([confed-marines.md](../brain/confed-marines.md)).
+    The order line names it by its type's tag (181b6433, "Marine!"), "everyone" (12df4fe6) when Tex
+    orders both, and each answers from its own set (confed_marine_chatter: eaf3546f). **Medkit** to
+    a marine counts as taken (the push, 0xc156f, so h_11d6f86a plays) but arms nothing: no heal runs
+    for a brain member in Reloaded yet (play_heal.rs is the four's), and the log says so. **Toggle
+    Ability** is refused for the marines' Orbital Beam, an attack skill (`orders::toggle_ability`).
   * **Not done**: a dead controlled character's press switching at once (0xc809c: the demo's
     death camera hands over by itself); split screen (the small layout 0x3c8fd8, no pause, the
     radar hidden while selecting); the texts' and entries' fades as
@@ -166,7 +175,30 @@
   `BF_MAP=tutorial BF_TEST_GOTO=-15.6,-87.4,-15.6,-87.4 BF_TEST_PANEL=a,1 BF_TEST_VB="16,24,0.12"
   BF_TEST_COMMAND="24:hawk:0.12;28:flint:0.12;30:brutus:0.12;34:tex:0.12" BF_SQUAD_MENU_LOG=1`
   (hawk is the left place, flint the right, brutus the bottom: the slots of the places Cogburn, nobody and
-  Stout hold). `BF_TEST_SELECT=2,10` takes Cogburn without the d-pad.
+  Stout hold). `BF_TEST_SELECT=2,10` takes Cogburn without the d-pad. Orders to them (#643), with
+  the tutorial's panels accepted and no VB presses, so `BF_TEST_COMMAND` drives the menu alone:
+  `BF_MAP=tutorial BF_TEST_PANEL=a,1 BF_TEST_GOTO=-15.6,-87.4,-15.6,-87.4
+  BF_TEST_COMMAND="12:hawk:0.4;12.8:stand"` (Stand Ground to Cogburn; `brutus` for Stout,
+  `12:hawk:0.4;12.6:brutus;13.2:fire` both).
+
+  Verified for the marines' orders (#643; `BF_MUTE=1 BF_BACKGROUND=1 BF_SQUAD_MENU_LOG=1
+  BF_ORDER_LOG=2 BF_CHATTER_LOG=1`, captures at 15 fps, the tutorial as above):
+  * Stand Ground to Cogburn with Tex running off (`...BF_TEST_GOTO=-15.6,-87.4,-60,-75 BF_TEST_GO_AT=16
+    BF_TEST_COMMAND="12:hawk:0.4;12.8:stand"`): sel 00001 at 12.27 s, the menu open with Cogburn's face
+    orange at the left place (frame 190), GUARD a0 at 12.93; he stays kneeling at (-21.0, -76.5) while
+    Tex runs 39 m off and Stout follows him; at the yard's fight he turns to an enemy, gun up, and holds
+    fire ("aim", no grant: none of the events reached him). With Tex running past him to (-24, -55)
+    (`BF_TEST_GOTO=-15.6,-87.4,-24,-55`), frames 262-277 show Tex between Cogburn (left) and Stout
+    (right), both kneeling, and only Stout follows; on main's build the same hooks select nothing
+    (the hold is refused, no menu) and both follow.
+  * Both marines (`12:hawk:0.4;12.6:brutus;13.2:fire;20:brutus:0.4;20.6:hawk;21.2:cover;
+    28:hawk:0.4;28.6:move;30:accept` with `BF_TEST_CURSOR_AT=-22,-68`): sel 00011, Fire At Will to
+    both (WINGMAN, a3), "everyone" (12df4fe6) in the line (the first refused by the tutorial's radio
+    mute, the Cover Me one said, both answering eaf3546f); Cover Me puts both in FOLLOW a0; the
+    cursor's Move To sends Cogburn to the point it found (point 56 under Tex, 22.5 m from the ray's
+    point: the nearest that passed the filter from that view) and he arrives in GUARD with e635ecc6.
+  * Medkit and Toggle Ability (`12:hawk:0.4;12.8:black;14:brutus:0.4;14.8:white`): "GOAL_HEAL (20)
+    not run for a joined level character yet", and Stout's Orbital Beam refused as an attack skill.
 
   Verified for the order line and the hand-over's lines (#320; `BF_MUTE=1 BF_BACKGROUND=1
   BF_TEST_FULL_SQUAD=1 BF_CHATTER_LOG=1 BF_SOUND_LOG=1 BF_SQUAD_MENU_LOG=1`, the test map,

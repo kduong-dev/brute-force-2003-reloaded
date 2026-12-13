@@ -45,6 +45,15 @@
 //!    its drain, its ends at 0 stamina, at death and its own, its look); no personality switches
 //!    it again (#35 leads §5: none uses goal 127), so it stays on till one of those or the next
 //!    order. The mode is left as it is.
+//!  - **A joined level character** (#643: the tutorial's V-squad marines, `Player::joined`, #265)
+//!    takes the orders as the four do. The game makes its brain a squad brain like theirs (the
+//!    brain's set-up FUN_00016ff0 sets brain+0x3c4 bit 8 and FOLLOW for any type with
+//!    h_e78efbb2, 0x176b1-0x176f8), the menu orders each selected member with a brain
+//!    (FUN_000c1280) and the hand-over re-orders each one that follows the one left (FUN_0005cc20),
+//!    none of it reading the type. Its level brain keeps its sight, aim and follow (play_brain.rs
+//!    `think`); its command mode, its allow flags and their grants are this module's: `update` takes
+//!    its events, `gate` holds its fire, and in GUARD and MOVE_OUT its brain runs `order_goal`, the
+//!    hold and the walk of the four, in place of its follow.
 //!
 //! Test hooks: `BF_TEST_ORDER=<member>,<mode>[,<x>,<z>][@<s>][;...]` gives orders without the
 //! menu (`test_orders`; Toggle Ability without the menu is play_skills.rs's
@@ -143,10 +152,11 @@ fn pauses(u: &Player, game: &Game) -> Vec<(i64, f32, f32)> {
     game.personality_entry(personality_of(u, game), EVT_IDLE_VARY_DATA).map(|e| e.pauses()).unwrap_or_default()
 }
 
-/// One frame of `u`'s command (an AI squad member's, before it thinks): the events posted to it
-/// since the last one, each through its mode's personality (an entry with a priority over 0:
-/// the quick goals QG_ALLOW_COMBAT, a 10 s grant, and QG_ALLOW_COVER; FUN_0003a4a0), then its
-/// clocks (`Command::tick`: the grant running out clears allow_combat). `now`: the log's clock.
+/// One frame of `u`'s command (an AI squad member's, before it thinks: a joined member's too,
+/// #643, beside its level brain): the events posted to it since the last one, each through its
+/// mode's personality (an entry with a priority over 0: the quick goals QG_ALLOW_COMBAT, a 10 s
+/// grant, and QG_ALLOW_COVER; FUN_0003a4a0), then its clocks (`Command::tick`: the grant running
+/// out clears allow_combat; GUARD's kneel waits on its time in the mode). `now`: the log's clock.
 pub fn update(u: &mut Player, game: &Game, dt: f32, now: f32) {
     let log = log_level() > 0;
     let events = std::mem::take(&mut u.command.events);
@@ -185,11 +195,14 @@ fn event_name(ev: i64) -> String {
 }
 
 /// Whether an AI squad member's command mode holds its fire (#318): the attack check's
-/// allow_combat test (FUN_00024f80, 0x250c5) refuses without it. False for anyone else. `gate`'s
-/// test; the hummer's cab passenger asks it too, as it leans out of its window only for a shot it
-/// may take (#679, play_vehicle_gunners.rs `think_front`).
+/// allow_combat test (FUN_00024f80, 0x250c5) refuses without it. A squad member: the four, the
+/// test map's, and since #643 a level character that joined the squad (`Player::joined`; a level
+/// brain in the squad is always one), whose game brain is a squad brain like theirs
+/// (FUN_00016ff0's bit 8 for a type with h_e78efbb2) and the check reads the flag whoever fires.
+/// False for anyone else. `gate`'s test; the hummer's cab passenger asks it too, as it leans out of
+/// its window only for a shot it may take (#679, play_vehicle_gunners.rs `think_front`).
 pub fn holds_fire(u: &Player) -> bool {
-    u.in_squad() && u.brain.is_none() && !u.command.may_fire()
+    u.in_squad() && !u.command.may_fire()
 }
 
 /// The attack check's allow_combat test (FUN_00024f80, 0x250c5) on an AI squad member's `target`
@@ -254,6 +267,56 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
             squad_ai(m, leader, lead, mates, slot, heading, dt, target, toward, &pauses, graph);
         }
     }
+}
+
+/// What `order_goal` ran for a joined member this frame, so that its brain draws the aim's miss
+/// (play_brain.rs `aim`, FUN_00024c00) on the shots of the mode's goal alone (#643's review).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum OrderGoal {
+    /// nothing: FOLLOW or WINGMAN, whose follow the brain runs (its base goal GOAL_WINGMAN_FOLLOW)
+    Follow,
+    /// EVT_TURRET's GOAL_ATTACK_GUARD on a hostile turret (play_turret_contacts.rs `squad_goal`),
+    /// which sets the point it fires at itself, the turret's sphere centre: the brain leaves it as
+    /// it is, as it does after its follow's turret goal, and as the four's `think` does
+    Turret,
+    /// GUARD's hold (`guard`) or MOVE_OUT's walk to the point (`move_out`), firing at the brain's
+    /// target: the brain aims those shots, as it aims its follow's
+    Mode,
+}
+
+/// The goal of Stand Ground or Move To for a joined member `m` (#643: the tutorial's marines),
+/// which its level brain's follower branch runs in place of its follow (play_brain.rs `think`,
+/// after the brain's timers and an ai-trigger's goals): in GUARD the hold (`guard`), in MOVE_OUT
+/// the walk to the point (`move_out`), firing at `target` and turning to `toward` as `gate` left
+/// them, the route over `graph` as the four's (`OrderGoal::Mode`: the brain aims the shots after
+/// it). EVT_TURRET's GOAL_ATTACK_GUARD on a hostile turret comes first (`OrderGoal::Turret`), by
+/// the mode's personality as `think` draws it (`personality_of`: the guard personality h_155e52d6
+/// has the entry, the moveout one h_0f69b8b2 none); `label` the brain's, for its log.
+/// `OrderGoal::Follow` in FOLLOW and WINGMAN, whose follow the brain runs as before.
+///
+/// The game draws the base goal of the brain's mode from the mode's personality (FUN_00018040's
+/// FUN_0001a4e0). The brain's set-up gives a squad brain's modes its placement's personalities,
+/// the character type's own where the placement names none (FUN_00017b60's squad branch through
+/// FUN_00018390). The five marines' placements in the tutorial
+/// (decompiled/xml/tutorial/levels-tutorial.xml) name all six modes' personalities, move-out's
+/// too (`h_fe3a37b0="h_0f69b8b2"`), and each is the one their squad type's `<ai>` names
+/// (objecttypes-tutorial.xml: follow h_169b2725, guard h_155e52d6, wingman h_ebe6044c, moveout
+/// h_0f69b8b2): the fallback is never reached for them, and the type's personality that
+/// `personality_of` reads is the game's for every mode. (Reloaded's `PlacementAi::personalities`
+/// keeps the first five and doesn't read move-out's.)
+pub(super) fn order_goal(m: &mut Player, dt: f32, target: Option<Vec3>, toward: Option<Vec3>, game: &Game, label: &str,
+                         graph: Option<&mut bf_viewer::bf::nav::Graph>) -> OrderGoal {
+    if !matches!(m.command.mode, Mode::Guard | Mode::MoveOut) {
+        return OrderGoal::Follow;
+    }
+    if turret_contacts::squad_goal(m, personality_of(m, game), game, Some(label), dt) {
+        return OrderGoal::Turret;
+    }
+    match m.command.mode {
+        Mode::Guard => guard(m, dt, target, toward),
+        _ => move_out(m, dt, target, toward, graph),
+    }
+    OrderGoal::Mode
 }
 
 /// GUARD (Stand Ground): GOAL_IDLE_VARY where it stands, its one pause PAUSE_CROUCH (the guard
@@ -642,7 +705,11 @@ pub struct HandedOver {
 /// the members it re-ordered answer: play_chatter.rs `hand_over`). The world point is the one
 /// left's own (play_routes.rs `Router::own_at`, #335), its place without one. A living character's
 /// place is where its body is, in the air too, as the game's nodes are; a dead one's its place
-/// (`body_at`).
+/// (`body_at`). A joined member (#643, the tutorial's marines) is re-ordered as the four are: the
+/// loop takes each squad member with a brain (its vtable +0xf4) whose leader is `old`
+/// (FUN_0005bca0: the record's own, else the member a controller has, which `old` still is), in
+/// mode 1 or 4, whatever its type; it holds or moves out by its mode (`order_goal`), where until
+/// #643 its brain followed the one taken anyway.
 pub fn hand_over(old: &mut Player, squad: &mut [Player], new: usize) -> HandedOver {
     let Some(taken) = squad.get(new) else { return HandedOver::default() };
     let apart = body_at(old).distance(body_at(taken));
@@ -657,7 +724,7 @@ pub fn hand_over(old: &mut Player, squad: &mut [Player], new: usize) -> HandedOv
     order(old, Mode::Guard, None, now);
     let mut out = HandedOver { far: true, ..Default::default() };
     for (j, u) in squad.iter_mut().enumerate() {
-        if j == new || u.dead || u.absent || !u.in_squad() || u.brain.is_some() || !matches!(u.command.mode, Mode::Follow | Mode::Wingman) {
+        if j == new || u.dead || u.absent || !u.in_squad() || !matches!(u.command.mode, Mode::Follow | Mode::Wingman) {
             continue;
         }
         if u.position.xz().distance(at.xz()) <= HOLD_NEAR {
@@ -719,9 +786,10 @@ pub fn taken(u: &mut Player) {
 /// The one control has left (`u`, an AI member now): its brain released (FUN_0008a720 ->
 /// FUN_00018230), its mode kept and its allow flags set by it again (`Command::released`): left in
 /// FOLLOW it holds fire until an event allows it (#33 take02). A joined member's brain (#265) is
-/// back on (`taken` parked it; FUN_00018230 releases it with the mode kept), so the member's
-/// brain follows again, not the squad's brainless AI, which `gate` and `update` leave a brain's
-/// member out of.
+/// back on (`taken` parked it; FUN_00018230 releases it with the mode kept, and sets the flags by
+/// it for a squad brain, which the marines' is: FUN_00016ff0's bit 8), so its brain follows again,
+/// or holds and moves out in GUARD and MOVE_OUT (`order_goal`), and since #643 its fire is held by
+/// the flags as the four's is (`gate`) until an event's grant (`update`).
 pub fn released(u: &mut Player) {
     if let Some(b) = u.parked.take() {
         u.brain = Some(b);
@@ -797,7 +865,8 @@ fn parse_orders(v: &str) -> Vec<TestOrder> {
 /// controlled character's clock; 1 s without one) as the Squad Command menu gives it
 /// (FUN_000c1280 through `order`), to `<member>` (0-3 or brutus / flint / hawk / tex as
 /// BF_TEST_SELECT names one, `me` the controlled character, `all` every member but the
-/// controlled character) in `<mode>` (`mode_named`: guard, wingman, follow, moveout or 0-5);
+/// controlled character: a joined level character among them, by the slot it stands in, as the
+/// menu's selection reaches it, #643) in `<mode>` (`mode_named`: guard, wingman, follow, moveout or 0-5);
 /// Move To's point is x, z on the floor there. E.g. `BF_TEST_ORDER="all,fire@1;all,cover@3"`
 /// (take12's Fire At Will, then Cover Me), `BF_TEST_ORDER=hawk,move,-70.8,-79.5@2` (take08's).
 /// **This hook says no order line**: the menu's (`play_squad_menu.rs give`, FUN_000c1630, #320)
@@ -1209,5 +1278,74 @@ mod tests {
         let far = hand_over(&mut old, &mut squad, 0);
         assert!(far.far && far.moved == vec![squad[1].who()], "60 m: the far case, the follower 20 m off sent moving out");
         assert_eq!((squad[1].command.mode, squad[1].command.point), (Mode::MoveOut, Some(Vec3::ZERO)), "to the dead one's place");
+    }
+
+    /// A joined member (a level brain in the squad, #265's marines) as one of the four (#643).
+    /// `brain`: whether its brain is on.
+    fn marine(character: usize, brain: bool) -> Player {
+        let mut u = Player::new(character);
+        u.joined = true;
+        u.brain = brain.then(|| brain::Brain::bare(true));
+        u
+    }
+
+    /// #643: the far hand-over re-orders a joined member as it does the four (FUN_0005cc20 takes each
+    /// member with a brain following the one left, whatever its type): one within 5 m of the one
+    /// left holds there (GUARD), one farther moves out to it; one already in GUARD is left as it is.
+    #[test]
+    fn the_far_hand_over_reorders_a_joined_member() {
+        let mut old = Player::new(3);
+        let mut squad = vec![Player::new(1), marine(2, true), marine(0, true)];
+        squad[0].position = Vec3::new(0.0, 0.0, 60.0);
+        squad[1].position = Vec3::new(3.0, 0.0, 0.0);
+        squad[2].position = Vec3::new(20.0, 0.0, 0.0);
+        let far = hand_over(&mut old, &mut squad, 0);
+        assert!(far.far);
+        assert_eq!(far.held, vec![squad[1].who()], "the marine 3 m off holds");
+        assert_eq!(far.moved, vec![squad[2].who()], "the marine 20 m off moves out");
+        assert_eq!((squad[1].command.mode, squad[2].command.mode), (Mode::Guard, Mode::MoveOut));
+        assert_eq!(squad[2].command.point, Some(Vec3::ZERO), "to the one left's place");
+        let again = hand_over(&mut old, &mut squad, 0);
+        assert!(again.held.is_empty() && again.moved.is_empty(), "GUARD and MOVE_OUT aren't followers: left as they are");
+    }
+
+    /// #643: a joined member holds its fire by its command's flags as the four do (FUN_00024f80's
+    /// allow_combat test reads no type), where a level character outside the squad never does; left
+    /// by the player in FOLLOW its brain is back and it holds fire (FUN_00018230's flags by the mode),
+    /// until a grant.
+    #[test]
+    fn a_joined_member_holds_fire_by_its_command() {
+        let mut u = marine(2, true);
+        assert!(!holds_fire(&u), "fresh: FOLLOW with combat allowed (FUN_00016ff0's | 3)");
+        taken(&mut u);
+        released(&mut u);
+        assert!(u.brain.is_some() && u.command.mode == Mode::Follow);
+        assert!(holds_fire(&u), "left in FOLLOW: allow_combat cleared");
+        let hips = Vec3::new(1.0, 1.0, 1.0);
+        assert_eq!(gate(&u, Some(hips), None), (None, Some(hips)), "turned to the target, not firing");
+        u.command.grant_combat();
+        assert!(!holds_fire(&u), "a grant: it fires");
+        // (a level character outside the squad keeps its own rule whatever its command says)
+        let mut enemy = marine(2, true);
+        enemy.joined = false;
+        enemy.npc = Some(testtools::Npc { id: 0, fight: true, face: 0.0, follow: false });
+        enemy.command.allow = 0;
+        assert!(!holds_fire(&enemy));
+    }
+
+    /// #643: BF_TEST_ORDER's `all` reaches a joined member as the menu's selection does: everyone in
+    /// the squad but the controlled character, in the squad list's order.
+    #[test]
+    fn test_orders_reach_a_joined_member() {
+        let mut app = App::new();
+        // (the hook is read from the environment at the system's first run; no other test sets it)
+        std::env::set_var("BF_TEST_ORDER", "all,guard@0");
+        app.insert_resource(Player::new(3)).insert_resource(Squad(vec![Player::new(1), marine(2, true), marine(0, true)]))
+            .add_systems(Update, test_orders);
+        app.update();
+        std::env::remove_var("BF_TEST_ORDER");
+        let modes: Vec<Mode> = app.world().resource::<Squad>().0.iter().map(|u| u.command.mode).collect();
+        assert_eq!(modes, vec![Mode::Guard; 3]);
+        assert_eq!(app.world().resource::<Player>().command.mode, Mode::Follow, "not the controlled character");
     }
 }

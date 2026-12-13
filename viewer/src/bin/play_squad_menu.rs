@@ -15,9 +15,10 @@
 //!    toggles. Each action locks its direction out for 0.3 s. A flagged member that may no
 //!    longer be selected (dead) drops out with h_0d93fbd9. A level character that joined the
 //!    squad (the tutorial's V-squad marines, #265: play_triggers.rs `join_slot`) stands at the
-//!    place of its type (Cogburn left, Stout below, Gonzales right) and a tap switches to it like
-//!    to any member; its hold doesn't select it yet (`may_order`: the orders don't reach it,
-//!    #265's decision, a follow-up ticket).
+//!    place of its type (Cogburn left, Stout below, Gonzales right): a tap switches to it and a
+//!    hold selects it like any member (#643: FUN_000c8470 and FUN_000c8640 read nothing about
+//!    the type), and the orders reach it (FUN_000c1280 orders each selected member with a brain:
+//!    play_orders.rs).
 //!  - **The menu** (the squad command widget, FUN_000c0040, its update FUN_000c0fb0): it opens
 //!    as soon as a member is flagged (FUN_000c0940 -> FUN_000c10d0), pausing the game (single
 //!    player), with h_1bdc87d1, and fades in over 0.3 s (FUN_000c0cf0); the radar slides to the
@@ -331,9 +332,9 @@ impl SquadMenu {
     /// under way, no list or menu over the game; else nothing is held and a release isn't a
     /// tap), whether the controlled character is dead (then a press does nothing: the demo leaves
     /// the hand-over to the death camera, play_deathcam.rs; the game switches at once, 0xc809c)
-    /// whether a slot's member may be selected (`may`, FUN_000c8470) and whether it may be given
-    /// an order (`order`: `may` less the joined level characters, see `may_order`, #265).
-    fn dpad(&mut self, dir: Option<usize>, dt: f32, live: bool, dead: bool, may: &dyn Fn(usize) -> bool, order: &dyn Fn(usize) -> bool, acts: &mut Vec<Act>) {
+    /// and whether a slot's member may be selected (`may`, FUN_000c8470: the tap's switch and the
+    /// hold's toggle alike, a joined level character's too since #643).
+    fn dpad(&mut self, dir: Option<usize>, dt: f32, live: bool, dead: bool, may: &dyn Fn(usize) -> bool, acts: &mut Vec<Act>) {
         let mut dir = dir.filter(|_| live);
         let mut tap_ok = live;
         if !live {
@@ -362,7 +363,7 @@ impl SquadMenu {
                     self.consumed = true;
                     self.hold = 0.0;
                     if tap_ok {
-                        self.act(h, tap, may, order, acts);
+                        self.act(h, tap, may, acts);
                     }
                 }
                 None => self.consumed = false,
@@ -371,7 +372,7 @@ impl SquadMenu {
                 self.hold += dt;
                 if self.hold >= HOLD {
                     (self.hold, self.held, self.consumed) = (0.0, None, true);
-                    self.act(d, SlotAct::Toggle, may, order, acts);
+                    self.act(d, SlotAct::Toggle, may, acts);
                 }
             }
             // another direction while one was held: the first's tap (0xc8198)
@@ -379,7 +380,7 @@ impl SquadMenu {
                 let h = self.held.take().unwrap_or(0);
                 (self.consumed, self.hold) = (true, 0.0);
                 if tap_ok {
-                    self.act(h, tap, may, order, acts);
+                    self.act(h, tap, may, acts);
                 }
             }
             Some(d) => {
@@ -408,9 +409,9 @@ impl SquadMenu {
     /// FUN_000c8320: a slot's action, unless it's locked out; it locks the slot out for LOCKOUT.
     /// A toggle (FUN_000c8640) of a member that may be selected sets or clears its flag with
     /// h_fac5d6b4 or h_0d93fbd9; a switch to one (FUN_000c8410 -> FUN_000c88c0) starts the
-    /// hand-over and clears every flag. A toggle of a member that `order` refuses (a joined level
-    /// character: the orders don't reach it yet, #265) does nothing, no flag and no sound.
-    fn act(&mut self, c: usize, what: SlotAct, may: &dyn Fn(usize) -> bool, order: &dyn Fn(usize) -> bool, acts: &mut Vec<Act>) {
+    /// hand-over and clears every flag. A joined level character is flagged as any member is
+    /// (#643: FUN_000c8640 asks FUN_000c8470 alone, which reads nothing about the type).
+    fn act(&mut self, c: usize, what: SlotAct, may: &dyn Fn(usize) -> bool, acts: &mut Vec<Act>) {
         if self.lockout[c] > 0.0 {
             return;
         }
@@ -420,9 +421,6 @@ impl SquadMenu {
         }
         match what {
             SlotAct::Toggle => {
-                if !order(c) {
-                    return;
-                }
                 self.flags[c] = !self.flags[c];
                 acts.push(Act::Sound(if self.flags[c] { S_ON } else { S_OFF }));
             }
@@ -776,19 +774,11 @@ fn member<'a>(player: &'a Player, squad: &'a Squad, c: usize) -> Option<&'a Play
 
 /// FUN_000c8470: whether slot `c`'s member may be selected (or taken): there, loaded and alive
 /// (char+0x70 bit 0); the controlled character only while the cursor isn't up; none held by
-/// another player's controller (the demo has one player).
+/// another player's controller (Reloaded has one player); in slots 1-4 of the squad list. Nothing
+/// about its type: a level character that joined the squad (the tutorial's marines, #265) may be
+/// selected for an order as for the hand-over (#643).
 fn may_select(player: &Player, squad: &Squad, cursor: bool, c: usize) -> bool {
     member(player, squad, c).is_some_and(|u| u.loaded.is_some() && !u.dead && !u.stand_in && !(u.character == player.character && cursor))
-}
-
-/// Whether slot `c`'s member may be given an order (be selected with a hold, or toggled with a tap
-/// while the menu is open): `may_select`, less a level character that joined the squad (`joined`,
-/// the tutorial's marines, #265). The game gives them orders like any member; the demo's order
-/// code (play_orders.rs) works on the squad's own characters and the follower brains, so the
-/// marines stay out of the selection until a follow-up ticket brings them in (#265's decision).
-/// The d-pad still switches to them (`may_select`).
-fn may_order(player: &Player, squad: &Squad, cursor: bool, c: usize) -> bool {
-    may_select(player, squad, cursor, c) && member(player, squad, c).is_some_and(|u| !u.joined)
 }
 
 /// A HUD sound (FUN_000bb220): 2D, at its library entry's volume.
@@ -831,8 +821,7 @@ fn squad_menu(time: Res<Time>, input: Res<MenuInput>, mut menu: ResMut<SquadMenu
         let dir = read_dir(m.open, &input);
         let cursor = m.cursor;
         let may = |c: usize| may_select(&player, &squad, cursor, c);
-        let order = |c: usize| may_order(&player, &squad, cursor, c);
-        m.dpad(dir, dt, live, player.dead, &may, &order, &mut acts);
+        m.dpad(dir, dt, live, player.dead, &may, &mut acts);
     }
     // the widget (FUN_000c0fb0): its character gone or dead, it closes and the selection empties
     let alive = player.loaded.is_some() && !player.dead && !player.stand_in;
@@ -976,6 +965,15 @@ fn give(m: &mut SquadMenu, order: usize, point: Option<Vec3>, player: &mut Playe
         for who in members.drain(..) {
             let Some(u) = squad.0.iter_mut().find(|u| u.who() == who) else { continue };
             any = true;
+            // (#643) a joined level character takes the push as any member with a brain does (0xc156f), so the
+            // order counts as taken; but its brain runs no heal in Reloaded yet (play_heal.rs `frame` runs for the
+            // four), so nothing is armed and the store is left as it is
+            if u.joined {
+                if m.log {
+                    println!("t={now:.2} squad menu: Medkit to {}: GOAL_HEAL (20) not run for a joined level character yet (its heal is the four's only)", unit_name(u));
+                }
+                continue;
+            }
             let armed = heal::order(u, player, game);
             if m.log {
                 println!("t={now:.2} squad menu: Medkit to {}: GOAL_HEAL (20) {}", unit_name(u), if armed { "armed its use" } else { "refused" });
@@ -1341,7 +1339,7 @@ mod tests {
     /// slot 3 (Tex).
     fn step(m: &mut SquadMenu, dir: Option<usize>, dt: f32) -> Vec<Act> {
         let mut acts = vec![];
-        m.dpad(dir, dt, true, false, &|_| true, &|_| true, &mut acts);
+        m.dpad(dir, dt, true, false, &|_| true, &mut acts);
         acts
     }
 
@@ -1426,15 +1424,41 @@ mod tests {
         let not_hawk = |c: usize| c != 2;
         for _ in 0..10 {
             let mut acts = vec![];
-            m.dpad(Some(2), 0.05, true, false, &not_hawk, &not_hawk, &mut acts);
+            m.dpad(Some(2), 0.05, true, false, &not_hawk, &mut acts);
             assert!(acts.is_empty());
         }
         assert!(!m.flags[2]);
         let mut m = SquadMenu { flags: [true, false, false, false], ..default() };
         let mut acts = vec![];
-        m.dpad(None, 0.1, true, false, &|c| c != 0, &|c| c != 0, &mut acts);
+        m.dpad(None, 0.1, true, false, &|c| c != 0, &mut acts);
         assert_eq!(acts, vec![Act::Sound(S_OFF)]);
         assert!(!m.flags[0]);
+    }
+
+    /// A joined level character in a slot (the tutorial's Cogburn in Hawk's, #265) takes the menu's
+    /// orders as the four do (#643: FUN_000c1280 orders each selected member with a brain): selected
+    /// with Brutus's member, Stand Ground puts both in GUARD and the one not selected stays in FOLLOW;
+    /// the selection is cleared. Its Medkit counts as taken (the push, 0xc156f) and arms nothing.
+    #[test]
+    fn a_joined_member_takes_the_order() {
+        let game = Game::empty(bf_viewer::bf::bxml::SchemaSet::default());
+        let mut player = Player::new(3);
+        let mut marine = Player::new(2);
+        marine.joined = true;
+        marine.brain = Some(brain::Brain::bare(true));
+        let mut squad = Squad(vec![marine, Player::new(0), Player::new(1)]);
+        let mut m = SquadMenu { flags: [true, false, true, false], ..default() };
+        assert!(give(&mut m, STAND, None, &mut player, &mut squad, &game, 1.0));
+        let modes: Vec<Mode> = squad.0.iter().map(|u| u.command.mode).collect();
+        assert_eq!(modes, vec![Mode::Guard, Mode::Guard, Mode::Follow]);
+        assert!(!m.flags.iter().any(|&f| f));
+        // (Fire At Will to it alone, then Medkit)
+        m.flags[2] = true;
+        assert!(give(&mut m, FIRE, None, &mut player, &mut squad, &game, 2.0));
+        assert_eq!(squad.0[0].command.mode, Mode::Wingman);
+        m.flags[2] = true;
+        assert!(give(&mut m, MEDKIT, None, &mut player, &mut squad, &game, 3.0));
+        assert!(squad.0[0].command.heal.goal.is_none());
     }
 
     /// The menu: open on a selection (paused, fading in over 0.3 s), an order closes it
