@@ -105,13 +105,19 @@ fn start_reason(global: &GlobalData, found: bool, migrated: bool) -> String {
 impl Profiles {
     /// The profiles as Reloaded starts: the made ones the saves folder has (each that reads; the store says
     /// the ones that don't), and the one in force: the last profile (a built-in's name in any case, or a made
-    /// one's), else DEFAULT. An older build's settings.toml with `aim_invert = true` (`moved`) and no last
-    /// profile yet gives INVERTED, which is saved as the last profile; its other moved keys are said and
-    /// dropped (a built-in can't hold them, and a made profile has its own).
-    fn start(saves: &mut Saves, global: &mut GlobalData, moved: &Moved, aim_hook: Option<bool>, log: bool) -> Profiles {
+    /// one's), else DEFAULT. An older build's settings.toml with `aim_invert = true` (`moved`: its last line
+    /// that reads, as a key's last line wins) and no last profile yet gives INVERTED, which is saved as the
+    /// last profile; its other moved keys are said and not kept (a built-in can't hold them, and a made
+    /// profile has its own). With them, **whether the settings file may drop the moved lines now**
+    /// (`settings::drop_moved`): when nothing in them needed carrying (no `aim_invert = true`, or a last
+    /// profile there already), or INVERTED was written as the last profile (a saves folder, and the save
+    /// went). Otherwise the lines stay in the file for a run that can keep it (#744's review): an install file
+    /// that can't be read (the store refuses the save), a run that reads the settings file but has no saves
+    /// folder (a `BF_EDITOR_*` run, `BF_SAVES_DIR=none`: the save is Ok and writes nothing), a write that fails.
+    fn start(saves: &mut Saves, global: &mut GlobalData, moved: &Moved, aim_hook: Option<bool>, log: bool) -> (Profiles, bool) {
         let made: Vec<ProfileSave> = saves.list(Kind::Profile).names.iter().filter_map(|name| saves.load::<ProfileSave>(name, &()).ok().flatten()).collect();
         let [default, inverted] = ProfileSave::built_ins();
-        let wants_inverted = moved.0.iter().any(|(key, value)| *key == "aim_invert" && bool::parse(value) == Ok(true));
+        let wants_inverted = moved.0.iter().filter(|(key, _)| *key == "aim_invert").filter_map(|(_, value)| bool::parse(value).ok()).last() == Some(true);
         let migrated = global.last_profile.is_none() && wants_inverted;
         let found = global.last_profile.as_ref().and_then(|name| find(&made, name));
         let current = if migrated {
@@ -136,13 +142,17 @@ impl Profiles {
             format!("profiles: {} made: {names:?}; in force: {} ({why}){}", names.len(), profiles.current.describe(&()),
                     aim_hook.map_or(String::new(), |a| format!("; {AIM_HOOK}={a} over its AIMING")))
         });
+        let mut carried = !migrated;
         if migrated {
-            global.last_profile = Some(profiles.current.name.clone());
-            if let Err(why) = saves.save(&*global, &()) {
-                eprintln!("profiles: the last profile isn't saved: {why}");
+            match save_last(saves, global, &profiles.current.name) {
+                Ok(()) if saves.folder().is_some() => carried = true,
+                Ok(()) => eprintln!("profiles: INVERTED is in force for this run (settings.toml's `aim_invert = true`), but with no saves folder \
+                                     it isn't kept as the last profile: settings.toml keeps the line for a run that can"),
+                Err(why) => eprintln!("profiles: INVERTED is in force for this run (settings.toml's `aim_invert = true`), but isn't saved as the \
+                                       last profile ({why}): settings.toml keeps the line for a later run"),
             }
         }
-        profiles
+        (profiles, carried)
     }
 
     /// Prints a log line (`BF_PROFILE_LOG`), made only when there is a log.
@@ -245,6 +255,19 @@ fn find(made: &[ProfileSave], name: &str) -> Option<ProfileSave> {
     made.iter().find(|p| p.name == name).or_else(|| made.iter().find(|p| stem.is_some() && saves::file_stem(&p.name).map(|s| s.to_lowercase()) == stem)).cloned()
 }
 
+/// Saves `name` as the last profile (the install file's `GlobalData`, 0x7b5f0's record), and only then puts
+/// it in `global`, so that a save that fails is tried again at the next change (#744's review). Nothing when
+/// it is the last profile already; Ok with no saves folder (the store's), where `global` alone has it.
+fn save_last(saves: &mut Saves, global: &mut GlobalData, name: &str) -> Result<(), String> {
+    if global.last_profile.as_deref() == Some(name) {
+        return Ok(());
+    }
+    let next = GlobalData { last_profile: Some(name.to_string()), ..global.clone() };
+    saves.save(&next, &())?;
+    *global = next;
+    Ok(())
+}
+
 /// Puts the options in force in the settings, only if they differ (so a reader's `is_changed` sees a change
 /// only when there is one).
 fn put(settings: &mut ResMut<Settings>, options: ProfileOptions) {
@@ -276,17 +299,14 @@ impl ProfileParams<'_> {
     }
 
     /// The profile in force is now `profile`: its options in force, and the last profile saved if it changed
-    /// (Reloaded's moment: the module notes).
+    /// (Reloaded's moment: the module notes; `save_last`).
     fn set_current(&mut self, profile: ProfileSave, settings: &mut ResMut<Settings>) {
         let options = self.profiles.in_force(profile.options);
         self.profiles.current = profile;
         put(settings, options);
         let name = self.profiles.current.name.clone();
-        if self.global.last_profile.as_deref() != Some(name.as_str()) {
-            self.global.last_profile = Some(name);
-            if let Err(why) = self.saves.save(&*self.global, &()) {
-                eprintln!("profiles: the last profile isn't saved: {why}");
-            }
+        if let Err(why) = save_last(&mut self.saves, &mut self.global, &name) {
+            eprintln!("profiles: the last profile isn't saved: {why}");
         }
     }
 
@@ -394,11 +414,8 @@ impl ProfileParams<'_> {
             *next = to.options;
             self.profiles.current = to;
             let name = self.profiles.current.name.clone();
-            if self.global.last_profile.as_deref() != Some(name.as_str()) {
-                self.global.last_profile = Some(name);
-                if let Err(why) = self.saves.save(&*self.global, &()) {
-                    eprintln!("profiles: the last profile isn't saved: {why}");
-                }
+            if let Err(why) = save_last(&mut self.saves, &mut self.global, &name) {
+                eprintln!("profiles: the last profile isn't saved: {why}");
             }
             return true;
         }
@@ -427,7 +444,9 @@ impl ProfileParams<'_> {
 
 /// Puts the profiles in the app, after the saves (play_saves.rs `plugin`, whose `Saves` and `GlobalData` it
 /// reads) and the settings (whose `Moved` it takes out): the made profiles, the one in force
-/// (`Profiles::start`) and its options in `Settings::profile`, `BF_AIM_INVERT` over AIMING. No system.
+/// (`Profiles::start`) and its options in `Settings::profile`, `BF_AIM_INVERT` over AIMING; and the settings
+/// file's lines of the moved keys dropped once the start has what they said (`settings::drop_moved`). No
+/// system.
 pub fn plugin(app: &mut App) {
     let env = Env::current();
     let log = env.on(LOG_HOOK);
@@ -440,10 +459,13 @@ pub fn plugin(app: &mut App) {
     });
     let world = app.world_mut();
     let moved = world.remove_resource::<Moved>().unwrap_or_default();
-    let profiles = world.resource_scope(|world, mut saves: Mut<Saves>| {
+    let (profiles, carried) = world.resource_scope(|world, mut saves: Mut<Saves>| {
         let mut global = world.resource_mut::<GlobalData>();
         Profiles::start(&mut saves, &mut global, &moved, aim_hook, log)
     });
+    if carried && !moved.0.is_empty() {
+        super::settings::drop_moved(world);
+    }
     world.resource_mut::<Settings>().profile = profiles.in_force(profiles.current.options);
     world.insert_resource(profiles);
 }
@@ -498,6 +520,75 @@ mod tests {
         assert_eq!(find(&made, "Tex").map(|p| p.name), Some("Tex".into()));
         assert_eq!(find(&made, "player001").map(|p| p.name), Some("PLAYER001".into()));
         assert!(find(&made, "Brutus").is_none());
+    }
+
+    /// A fresh folder for a test's files, under the system's temporary one, that goes when the test ends.
+    struct Scratch(std::path::PathBuf);
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// Makes the folder (empty) for the test called `name`.
+    fn scratch(name: &str) -> Scratch {
+        let dir = std::env::temp_dir().join(format!("bf_profiles_test_{}_{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Scratch(dir)
+    }
+
+    /// A test run's saves, in `dir` (or none), and the install file's `GlobalData` as `saves::plugin` reads it.
+    fn saves_in(dir: Option<&Scratch>) -> (Saves, GlobalData) {
+        let mut vars = vec![("BF_CAPTURE", "c:/caps")];
+        let at = dir.map(|d| d.0.to_str().unwrap().to_string());
+        if let Some(at) = &at {
+            vars.push((saves::DIR_HOOK, at.as_str()));
+        }
+        let mut saves = Saves::new(&Env::of(&vars, None));
+        let global = saves.load::<GlobalData>(saves::INSTALL, &()).ok().flatten().unwrap_or_default();
+        (saves, global)
+    }
+
+    /// An older settings file's `aim_invert = true` (#744's review): INVERTED in force at the start, and the
+    /// lines dropped only when INVERTED was written as the last profile, or when nothing needed carrying (its
+    /// last line false, or a last profile there already). Kept when the save is refused (a folder where the
+    /// install file is: it can't be read, so it is never written) and when there is no saves folder (the save
+    /// is Ok and writes nothing), and then the last profile is tried again at the next choice.
+    #[test]
+    fn an_older_files_aiming_is_dropped_only_once_it_is_kept() {
+        let aim = |values: &[&str]| Moved(values.iter().map(|v| ("aim_invert", v.to_string())).collect());
+        // written: dropped
+        let dir = scratch("written");
+        let (mut saves, mut global) = saves_in(Some(&dir));
+        let (p, carried) = Profiles::start(&mut saves, &mut global, &aim(&["true"]), None, false);
+        assert_eq!((p.current.name.as_str(), carried, global.last_profile.as_deref()), ("INVERTED", true, Some("INVERTED")));
+        assert_eq!(saves_in(Some(&dir)).1.last_profile.as_deref(), Some("INVERTED"), "in the file");
+        // refused: kept, INVERTED in force all the same
+        let dir = scratch("refused");
+        std::fs::create_dir_all(dir.0.join("install.toml")).unwrap();
+        let (mut saves, mut global) = saves_in(Some(&dir));
+        let (p, carried) = Profiles::start(&mut saves, &mut global, &aim(&["true"]), None, false);
+        assert_eq!((p.current.name.as_str(), carried, global.last_profile.as_deref()), ("INVERTED", false, None));
+        // no folder: kept
+        let (mut saves, mut global) = saves_in(None);
+        let (p, carried) = Profiles::start(&mut saves, &mut global, &aim(&["true"]), None, false);
+        assert_eq!((p.current.name.as_str(), carried), ("INVERTED", false));
+        // nothing to carry: the last line that reads is false, or there is a last profile already
+        let dir = scratch("nothing");
+        let (mut saves, mut global) = saves_in(Some(&dir));
+        let (p, carried) = Profiles::start(&mut saves, &mut global, &aim(&["true", "false", "maybe"]), None, false);
+        assert_eq!((p.current.name.as_str(), carried, global.last_profile.as_deref()), ("DEFAULT", true, None));
+        let mut global = GlobalData { last_profile: Some("DEFAULT".into()), ..GlobalData::default() };
+        let (p, carried) = Profiles::start(&mut saves, &mut global, &aim(&["true"]), None, false);
+        assert_eq!((p.current.name.as_str(), carried), ("DEFAULT", true));
+        // a last profile that isn't saved is tried again at the next change
+        let dir = scratch("again");
+        std::fs::create_dir_all(dir.0.join("install.toml")).unwrap();
+        let (mut saves, mut global) = saves_in(Some(&dir));
+        assert!(save_last(&mut saves, &mut global, "INVERTED").is_err());
+        assert_eq!(global.last_profile, None, "not taken: the next change tries again");
     }
 
     /// The hook's AIMING is over the profile's options in force while it holds.

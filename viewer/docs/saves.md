@@ -326,7 +326,8 @@ Reloaded had before it.
   DEFAULT; a last profile that isn't there any more is said, and DEFAULT is in force. **The last profile is
   saved whenever the profile in force changes**: a choice on SELECT PROFILE (FUN_000f55b0), a new profile, the
   OPTIONS screen's swap of DEFAULT and INVERTED, and the deletion of the profile in force, which leaves
-  DEFAULT. That moment is Reloaded's own: the game kept and saved the last profile at JOIN CAMPAIGN's START
+  DEFAULT (`save_last`: the run's `GlobalData` takes it only once the save went, so a failed one is tried
+  again at the next change). That moment is Reloaded's own: the game kept and saved the last profile at JOIN CAMPAIGN's START
   (FUN_00102210 through 0x7b5f0) and at QUICK CAMPAIGN, so a choice made in the front end and left there
   was gone at the next start; here it holds, as the OPTIONS screen's AIMING held in settings.toml before.
 * **New Profile** (FUN_00101d30; A on its row, or Y on any row, 0xf66b0): ENTER NAME on "PLAYER" and the
@@ -349,10 +350,15 @@ Reloaded had before it.
   pause AIMING said "Updating player profile...", FUN_000f7960) and Look Sensitivity is refused with the error
   sound (Reloaded's own: a built-in holds the game's options alone).
 * **settings.toml's five lines** (`aim_invert`, `look_sensitivity`, `trigger_setup`, `thumbstick_setup`,
-  `vibration`: keys until #744) are read once as Reloaded starts and dropped from the file. With no last
-  profile yet, `aim_invert = true` gives INVERTED, saved as the last profile, so a player who had inverted
-  aiming keeps it; the other four are said on the console and not kept (DEFAULT and INVERTED can't hold them,
-  and a made profile has its own). A test run reads no settings file, so none of this happens in one.
+  `vibration`: keys until #744) are read as Reloaded starts and stay in the file until the profiles have what
+  they said. With no last profile yet, `aim_invert = true` (its last line that reads) gives INVERTED, saved as
+  the last profile, so a player who had inverted aiming keeps it; the other four are said on the console and
+  not kept (DEFAULT and INVERTED can't hold them, and a made profile has its own). The file drops the lines
+  (`settings::drop_moved`) once INVERTED is written, or when nothing needed carrying (no `aim_invert = true`,
+  or a last profile already there). A run that can't write it keeps INVERTED for itself and leaves the lines
+  for a later run (#744's review): an install file that can't be read, a write that fails, or no saves folder
+  in a run that reads the settings file (a `BF_EDITOR_*` hook alone, `BF_SAVES_DIR=none`). A test run reads
+  no settings file unless `BF_SETTINGS` names one.
 * **The name rule** (for a profile and a campaign: #741's ENTER NAME takes it too): `name_refusal(kind,
   name, taken)` gives the game's words for a name a new save may not have (an empty one, h_06cd8112; a
   built-in's, h_16613b37; a name whose file one of `taken` has, in any case, h_1d9bd84c; one past the limit,
@@ -373,8 +379,10 @@ wanted, bounded by `BF_MENU_FRAMES` (a front-end capture, which takes no `BF_MAP
 
 * **Build and tests**: `cargo build --bins` has no errors or warnings; `cargo test`: 196 library tests (2
   ignored) and 1416 of bf_play's (1 ignored) pass, with main's #739 and #762 merged in. New: `profiles::tests` (the rows, a new profile's name,
-  the last profile found, the hook over AIMING), `saves::tests::names_refused`, the settings' moved keys
-  read once and dropped, PROFILE OPTIONS' five rows, the steps to and from SELECT PROFILE's own screens.
+  the last profile found, the hook over AIMING; from the review, an older file's AIMING dropped only once
+  it is kept: written, refused, no folder, the later line, a last profile there already, a failed save of
+  the last profile not taken), `saves::tests::names_refused`, the settings' moved lines kept until the
+  profiles drop them, PROFILE OPTIONS' five rows, the steps to and from SELECT PROFILE's own screens.
 * **New Profile** (take01; a fresh folder; `BF_MENU_PRESS="a@0.5;a@2.0;a@4.7;y@7.3;a@10.3;a@15.8;b@19.8"
   BF_MENU_FRAMES=345 BF_PROFILE_LOG=1 BF_SAVE_LOG=1`): Y opens ENTER NAME on PLAYER001, DONE lit; DONE
   writes `profiles\PLAYER001.toml` (DEFAULT's options as comments) and `install.toml` (`last_profile =
@@ -412,9 +420,12 @@ wanted, bounded by `BF_MENU_FRAMES` (a front-end capture, which takes no `BF_MAP
   the close is inverted; on DEFAULT, INVERTED comes in force and is saved as the last profile, no
   "Saving...", and a step of Look Sensitivity after it is refused with the error sound (e47668bc).
 * **An older settings file** (`BF_SETTINGS` a scratch file with `aim_invert = true`, `look_sensitivity`,
-  `trigger_setup` and `vibration` lines, and an empty saves folder): each of the four said once as moved,
-  the file written again at once without them (no `[controls]`), the three not kept said by the profiles,
-  INVERTED in force and saved as the last profile, and the look inverted.
+  `trigger_setup` and `vibration` lines; e34, 45 frames, `BF_TEST_PAUSE=look:100@1.5`), three runs after the
+  review: with an empty saves folder, each of the four said as moved, the three not kept said by the
+  profiles, INVERTED in force and written as the last profile, then the file written without the four (t
+  0.00); with a folder named `install.toml` in the saves folder (the review's case: the store refuses the
+  save), and with `BF_SAVES_DIR=none`, INVERTED in force for the run and said as not kept, and the file still
+  holding the four lines. The look was inverted in all three (`pitch 0.400`).
 * **Main's frames and schedules** (no saves folder): the #226 recipe (470 frames) and #507's three (90, 215
   and 195 frames, [menu.md](menu.md)) on this build and main's (`bf_play_19c1ae6.exe`, and after the merge
   `bf_play_681dae0.exe`): `capture_diff.py frames` 0 differ in each. The settings log has no lines for the

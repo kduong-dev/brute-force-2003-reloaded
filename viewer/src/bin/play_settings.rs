@@ -80,8 +80,11 @@
 //! Sensitivity, Trigger Setup, Thumbstick Setup and Controller Vibration are a player profile's
 //! (play_saves.rs `ProfileOptions`, in the profile's own file), and `Settings::profile` holds the ones in
 //! force (play_profiles.rs puts them in). A file of an older build with their five keys (`MOVED`) has those
-//! lines read once for the profiles (`Moved`: AIMING INVERTED becomes the last profile, INVERTED, where there
-//! is none yet), said, and dropped: the file is due at once, so the first write leaves them out.
+//! lines read for the profiles (`Moved`: AIMING INVERTED becomes the last profile, INVERTED, where there is
+//! none yet) and said, and **keeps them** (`Extra`, written back as they are) until the profiles' start has
+//! what they said: then it drops them (`drop_moved`: the file is due, and its next write leaves them out).
+//! A run that can't keep INVERTED as the last profile (an install file that can't be read, no saves folder,
+//! a write that fails) leaves them for a later run (#744's review).
 
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
@@ -674,8 +677,8 @@ settings! {
 }
 
 /// The keys this file had until #744, which are a profile's options now (`Settings::profile`; play_saves.rs
-/// `ProfileOptions` keeps them by these names): a file's line of one is kept for the profiles' start
-/// (`Moved`), said, and dropped (`read_text`).
+/// `ProfileOptions` keeps them by these names): a file's line of one is read for the profiles' start
+/// (`Moved`) and said (`read_text`), and stays in the file until that start drops it (`drop_moved`).
 pub const MOVED: [&str; 5] = ["aim_invert", "look_sensitivity", "trigger_setup", "thumbstick_setup", "vibration"];
 
 /// The lines of the keys that moved to the profiles (`MOVED`) that a run's file held: each key's name and
@@ -926,7 +929,8 @@ fn strip_comment(line: &str) -> &str {
 /// A `key = value` line of the file that this build has no setting for (a newer build's, say): kept
 /// as the file had it, in its section, and written back after the known keys (`render`), so a build
 /// that doesn't know a key doesn't take it from the player's file. (A value of one line: a key whose
-/// value goes over several lines isn't kept whole, and no setting's does.)
+/// value goes over several lines isn't kept whole, and no setting's does.) A line of a key that moved to
+/// the profiles (`MOVED`, #744) is kept so too, until their start drops it (`drop_moved`).
 #[derive(Clone, PartialEq, Debug)]
 pub struct Extra {
     /// the `[section]` it was read under, its name in lower case; empty before the first section line
@@ -936,6 +940,8 @@ pub struct Extra {
     header: String,
     /// the line as written (its comment too), without its line end
     line: String,
+    /// a line of a key that moved to the profiles (`MOVED`): `SettingsFile::drop_moved` takes it out
+    moved: bool,
 }
 
 /// The warnings one file's reading says: the first `MAX_WARNINGS`, then only how many more there were
@@ -980,8 +986,9 @@ pub(super) fn clip(line: &str) -> String {
 /// Reads the file's text into `settings`: each `key = value` line sets its key, and `sources` says
 /// which line. A line that doesn't parse or a value outside its range is a warning naming the line, in
 /// `warnings`, and the key keeps what it had; a key this build doesn't have is a warning too, and its
-/// line goes to `extra`, to be written back (`Extra`), but for a key that moved to the profiles
-/// (`MOVED`), whose value goes to `moved` and whose line is dropped. `label` names the file in the
+/// line goes to `extra`, to be written back (`Extra`); a key that moved to the profiles (`MOVED`) has its
+/// value in `moved` too, and its line marked (`Extra::moved`: the file keeps it until the profiles' start
+/// drops it, `drop_moved`). `label` names the file in the
 /// warnings. (A `[section]` line only says where an unknown key's line belongs: a known key is found by
 /// its name.)
 fn read_text(text: &str, label: &str, settings: &mut Settings, sources: &mut [Source], warnings: &mut Vec<String>, extra: &mut Vec<Extra>,
@@ -1011,12 +1018,13 @@ fn read_text(text: &str, label: &str, settings: &mut Settings, sources: &mut [So
         };
         let Some(i) = find(name) else {
             let key = name.trim().to_ascii_lowercase().replace('-', "_");
-            if let Some(&gone) = MOVED.iter().find(|m| **m == key) {
+            let gone = MOVED.iter().find(|m| **m == key).copied();
+            extra.push(Extra { section: section.clone(), header: header.clone(), line: raw.trim().to_string(), moved: gone.is_some() });
+            if let Some(gone) = gone {
                 moved.push((gone, value.trim().to_string()));
-                warn(&format!("`{gone}` is a player profile's option since #744, not a setting: the profiles' start reads it once, and the file drops it"));
+                warn(&format!("`{gone}` is a player profile's option since #744, not a setting: the profiles' start reads it, and the file drops its line once they have it"));
                 continue;
             }
-            extra.push(Extra { section: section.clone(), header: header.clone(), line: raw.trim().to_string() });
             warn(&format!("no setting named `{}` in this build (a newer build's?): its line is kept as it is", name.trim()));
             continue;
         };
@@ -1285,6 +1293,19 @@ impl SettingsFile {
         }
     }
 
+    /// Takes out the lines of the keys that moved to the profiles (`Extra::moved`), and makes the file due if
+    /// there were any, so that its next write leaves them out (`drop_moved`).
+    fn drop_moved(&mut self) {
+        let before = self.extra.len();
+        self.extra.retain(|e| !e.moved);
+        if self.extra.len() != before {
+            self.dirty = true;
+            if self.log {
+                println!("settings: the lines of the keys that moved to the profiles go at the file's next write");
+            }
+        }
+    }
+
     /// The file's text as it stands now.
     fn text(&self) -> String {
         render(&self.saved, &self.defaults, &self.extra)
@@ -1377,9 +1398,9 @@ pub fn build(place: Place, test: Option<String>, text: Option<&str>, env: &Env) 
     let mut table = vec![format!("settings: {}", place.describe(text.is_some()))];
     table.extend(KEYS.iter().enumerate().map(|(i, k)| format!("settings: {}.{} = {} ({})", k.section, k.name, (k.get)(&settings), sources[i].describe())));
     let seen = KEYS.iter().map(|k| (k.get)(&settings)).collect();
-    // (a file with the keys that moved is due at once: its first write leaves their lines out)
-    let dirty = !moved.is_empty();
-    let file = SettingsFile { place, defaults, saved, extra, seen, dirty, wrote: None, failed: None, log: env.on(LOG_HOOK) };
+    // (a file with the keys that moved isn't due for them: their lines stay until the profiles' start has
+    // what they said, `drop_moved`)
+    let file = SettingsFile { place, defaults, saved, extra, seen, dirty: false, wrote: None, failed: None, log: env.on(LOG_HOOK) };
     Loaded { settings, file, changes, moved: Moved(moved), warnings, table }
 }
 
@@ -1452,6 +1473,16 @@ struct RunClock {
 /// Advances the run's clock by this frame's time, once bevy has updated `Time<Real>`.
 fn tick(time: Res<Time<Real>>, mut clock: ResMut<RunClock>) {
     clock.now += (clock.step)(&time) as f64;
+}
+
+/// The profiles' start has what an older file's lines of the moved keys said (play_profiles.rs `plugin`,
+/// #744: nothing needed carrying, or INVERTED was written as the last profile): the file drops the lines
+/// and is due, so its next write leaves them out (`SettingsFile::drop_moved`). Nothing in a run with no
+/// file to write.
+pub fn drop_moved(world: &mut World) {
+    if let Some(mut file) = world.get_resource_mut::<SettingsFile>() {
+        file.drop_moved();
+    }
 }
 
 /// Puts the settings in the app: the `Settings` resource, the file's lines of the keys that moved
@@ -2052,23 +2083,34 @@ window_position = \"-1920,40\"
 
     /// The five keys that moved to the profiles (#744, `MOVED`): an older build's file with them keeps its
     /// other keys, gives their values to the profiles' start (`Moved`, in the file's order, in any spelling of
-    /// the name), says each, keeps none of their lines (not even as a later build's), and is due at once, so
-    /// its first write leaves them out; a file without them isn't due.
+    /// the name), says each, and isn't due for them: their lines are written back as they were until the
+    /// profiles' start drops them (#744's review: a run that can't keep INVERTED mustn't lose the line), and
+    /// then the file is due and its write leaves them out, a later build's key kept; a file without them
+    /// isn't due, nor made due by the drop.
     #[test]
-    fn the_keys_that_moved_to_the_profiles_are_read_once_and_dropped() {
+    fn the_keys_that_moved_to_the_profiles_stay_until_the_profiles_have_them() {
         let text = "[audio]\nmusic = 0.5\n[gameplay]\naim_invert = true\nLook-Sensitivity = 0.7\nhud = false\n[controls]\nvibration = false\nunknown_key = 3\n";
         let loaded = load_text(text, &[]);
         assert_eq!(loaded.moved, Moved(vec![("aim_invert", "true".into()), ("look_sensitivity", "0.7".into()), ("vibration", "false".into())]));
         assert_eq!((loaded.settings.music, loaded.settings.hud, loaded.settings.profile), (0.5, false, ProfileOptions::default()));
         let said: Vec<&String> = loaded.warnings.iter().filter(|w| w.contains("a player profile's option since #744")).collect();
         assert_eq!(said.len(), 3, "{:?}", loaded.warnings);
-        assert!(loaded.file.dirty, "due at once");
-        let written = loaded.file.text();
+        let mut file = loaded.file;
+        assert!(!file.dirty, "not due for them");
+        let kept = file.text();
+        assert!(kept.contains("\naim_invert = true\nLook-Sensitivity = 0.7\n"), "kept as they were: {kept}");
+        assert!(kept.contains("\n[controls]\nvibration = false\nunknown_key = 3\n"), "{kept}");
+        file.drop_moved();
+        assert!(file.dirty, "due once dropped");
+        let written = file.text();
         assert!(!written.contains("aim_invert") && !written.contains("Look-Sensitivity") && !written.contains("vibration"), "{written}");
         assert!(written.contains("\n[controls]\nunknown_key = 3\n"), "a later build's key keeps its section: {written}");
         assert!(written.contains("music = 0.5\n") && written.contains("hud = false\n"), "{written}");
         let plain = load_text("music = 0.5\n", &[]);
         assert!(!plain.file.dirty && plain.moved.0.is_empty());
+        let mut plain = plain.file;
+        plain.drop_moved();
+        assert!(!plain.dirty, "nothing to drop");
     }
 
     /// The write: first change at once, later ones no more than one a second apart and the last one

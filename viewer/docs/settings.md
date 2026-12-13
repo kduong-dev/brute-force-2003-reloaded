@@ -229,12 +229,18 @@ last profile saved, silently, and Look Sensitivity is refused with the error sou
 options alone: Reloaded's own rule, the product owner may want it otherwise). The Gameplay tab's X puts the two
 back with the rule too.
 
-**An older settings.toml's five lines** are read once as Reloaded starts and dropped: the file says so (`` `aim_invert`
-is a player profile's option since #744, not a setting ``), and is written again without them at once (its
-`dirty` flag). The profiles' start takes `aim_invert = true` as INVERTED when there is no last profile yet,
-which it saves as the last profile, so a player who had inverted aiming keeps it; the other four are said on
-the console and not kept (DEFAULT and INVERTED can't hold them, and a made profile has its own). A test run
-reads no settings file, so none of this happens in one.
+**An older settings.toml's five lines** are read as Reloaded starts and said (`` `aim_invert` is a player
+profile's option since #744, not a setting ``), and **stay in the file**, written back as they are (`Extra`),
+until the profiles' start has what they said. The start takes `aim_invert = true` (its last line that reads,
+as a key's last line wins) as INVERTED when there is no last profile yet, and saves it as the last profile,
+so a player who had inverted aiming keeps it; the other four are said on the console and not kept (DEFAULT
+and INVERTED can't hold them, and a made profile has its own). The file drops the lines and is due
+(`drop_moved`) once that save has written, or at the start when nothing needed carrying (no `aim_invert =
+true`, or a last profile already there). A run that can't write it keeps INVERTED for itself and leaves the
+lines for a later run (#744's review): an install file that can't be read, a write that fails, or a run that
+reads the settings file but has no saves folder (one with a `BF_EDITOR_*` hook alone, or `BF_SAVES_DIR=none`:
+[saves.md](saves.md) "Test runs never touch the saves"). A test run reads no settings file unless
+`BF_SETTINGS` names one, so none of this happens in one.
 
 The Windows language is `GetUserDefaultUILanguage`'s primary language id (English 0x09, German 0x07,
 Spanish 0x0a, French 0x0c, Italian 0x10: winnt.h); off Windows, the two letters of `LC_ALL`,
@@ -516,7 +522,8 @@ after the close turns the other way.
 
 **The recipes below that read or set `aim_invert`, `look_sensitivity` or the controls section are from before
 #744**, which moved those five out of the file into the player profiles ("The profile's options"): on today's
-build their file lines are read once, said and dropped, `BF_TEST_SETTINGS` doesn't take them, and
+build their file lines are read and said, and dropped once the profiles have what they said, `BF_TEST_SETTINGS`
+doesn't take them, and
 `BF_AIM_INVERT` is the profiles' hook. How #744 was checked is in [saves.md](saves.md) "Player profiles".
 
 The commands set `BF_DATA_DIR`, and `APPDATA` to a folder of the test's own (never the real one).
