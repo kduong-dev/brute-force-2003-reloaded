@@ -263,8 +263,9 @@ impl Console {
     }
 
     /// `say`, unless the same text is on the line or waiting (the map editor's banners, #616: a
-    /// zone end with no use limit, fed by a detector, asks again and again).
-    fn say_once(&mut self, text: &str, secs: f32) {
+    /// zone end with no use limit, fed by a detector, asks again and again; a profile's saves from the
+    /// OPTIONS screen's rows, #744, a held slider's steps each a save).
+    pub(crate) fn say_once(&mut self, text: &str, secs: f32) {
         if self.shown.as_ref().is_some_and(|s| s.0 == text) || self.queue.iter().any(|q| q.0 == text) {
             return;
         }

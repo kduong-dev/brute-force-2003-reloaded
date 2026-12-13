@@ -1011,7 +1011,7 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
         if page != menu.options {
             menu.options = page;
         }
-        if left {
+        if left == options::Leave::Back {
             // Back: the main menu, on OPTIONS (its opening sounds play as it opens; Back has none of its
             // own: take02 91.4)
             menu.screen = Screen::Main;
@@ -1019,11 +1019,20 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
         }
         return;
     }
+    if menu.screen == Screen::Campaign(campaign::Step::ProfileOptions) {
+        // PROFILE OPTIONS (#744): the OPTIONS screen's page, so every frame as OPTIONS (play_campaign_menus.rs
+        // `sheet_input`)
+        campaign::sheet_input(&mut commands, &mut menu, &asked, &held, &sfx, &path, &mut opts, moved, time.delta_secs(), menu_clock(&time),
+                              &assets.strings);
+        return;
+    }
     opts.skip_wheel();
     if page.is_none() {
-        // (the OPTIONS screen's and the editor's menu's own buttons do nothing elsewhere)
-        (asked.x, asked.tab_prev, asked.tab_next) = (false, false, false);
-        (asked.y, asked.n, asked.delete, asked.erase, asked.done) = (false, false, false, false, false);
+        // (the OPTIONS screen's and the editor's menu's own buttons do nothing elsewhere; SELECT PROFILE takes
+        // X, Delete Profile, and Y, New Profile: #744)
+        let profile = menu.screen == Screen::Campaign(campaign::Step::Profile);
+        (asked.x, asked.tab_prev, asked.tab_next) = (asked.x && profile, false, false);
+        (asked.y, asked.n, asked.delete, asked.erase, asked.done) = (asked.y && profile, false, false, false, false);
         asked.typed.clear();
     }
     if asked == Asked::default() {
@@ -1111,7 +1120,7 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
             }
         }
         Screen::Loading => {}
-        Screen::Campaign(_) => campaign::input(&mut commands, &mut menu, &asked, &sfx, &mut path, &assets.strings, &mut next),
+        Screen::Campaign(_) => campaign::input(&mut commands, &mut menu, &asked, &sfx, &mut path, &mut opts, &assets.strings, &mut next, menu_clock(&time)),
         Screen::Editor(_) => editor_menu::input(&mut commands, &mut menu, &asked, &sfx, &mut next, &editor, &assets.strings),
         // (taken above)
         Screen::Options => {}
@@ -1690,18 +1699,20 @@ fn play(commands: &mut Commands, sfx: &Sfx, sound: u32) {
     }
 }
 
-/// Lay the current screen out again when the menu changes (and the OPTIONS screen when the
-/// settings do: its rows show them).
+/// Lay the current screen out again when the menu changes (and the OPTIONS screen and PROFILE
+/// OPTIONS when the settings do: their rows show them). SELECT PROFILE's rows and JOIN CAMPAIGN's
+/// profile name are the profiles' (#744, play_profiles.rs).
 #[allow(clippy::too_many_arguments)]
 fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Assets2>>, ui: Option<Res<Ui>>, sfx: Option<Res<Sfx>>,
          time: Res<Time>, mut clock: ResMut<Clock>, mut last: Local<Option<(Screen, usize)>>,
          music: Query<Entity, With<Music>>, cm: Option<Res<campaign::CampaignMenus>>, settings: Option<Res<super::Settings>>,
          video: Option<Res<super::video::Video>>, clocks: Res<options::Clocks>,
-         (ed, grounds): (Option<Res<editor_menu::EditorMenus>>, Res<editor_menu::Grounds>)) {
+         (ed, grounds, profiles): (Option<Res<editor_menu::EditorMenus>>, Res<editor_menu::Grounds>, Option<Res<super::profiles::Profiles>>)) {
     let (Some(menu), Some(assets), Some(ui), Some(sfx)) = (menu, assets, ui, sfx) else { return };
     // (the Video tab's rows and its box also show what `Video` holds: the staged choices, the countdown's seconds)
     let settings_changed = settings.as_ref().is_some_and(|s| s.is_changed()) || video.as_ref().is_some_and(|v| v.is_changed());
-    if !menu.is_changed() && !(menu.screen == Screen::Options && settings_changed) {
+    let sheet = matches!(menu.screen, Screen::Options | Screen::Campaign(campaign::Step::ProfileOptions));
+    if !menu.is_changed() && !(sheet && settings_changed) {
         return;
     }
     // a new screen opens (its items slide and fade in)
@@ -1718,9 +1729,15 @@ fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Ass
     let at = |x: f32, y: f32| Node { position_type: PositionType::Absolute, left: Val::Px(x), top: Val::Px(y), ..default() };
     let screen = ui.screen;
     match menu.screen {
+        Screen::Campaign(campaign::Step::ProfileOptions) => {
+            // (PROFILE OPTIONS is the OPTIONS screen's page: play_settings_menu.rs `PROFILE_TAB`, #744)
+            if let (Some(cm), Some(settings), Some(video)) = (cm.as_deref(), settings.as_deref(), video.as_deref()) {
+                options::build(&mut commands, screen, cm, &assets.strings, &menu.path.sheet(), settings, video, &clocks);
+            }
+        }
         Screen::Campaign(step) => {
             if let Some(cm) = cm.as_deref() {
-                campaign::build(&mut commands, screen, cm, &assets.strings, &sfx, step, &menu.path, clock.now, opened);
+                campaign::build(&mut commands, screen, cm, &assets.strings, &sfx, step, &menu.path, profiles.as_deref(), clock.now, opened);
             }
         }
         Screen::Multiplayer => {
@@ -2096,6 +2113,7 @@ struct Clock {
 
 /// The screen B goes back to from `screen`, the menu tree's parent: each screen's own B (`input`,
 /// play_campaign_menus.rs `input` and `name_input`, play_multiplayer_menu.rs, play_settings_menu.rs).
+/// SELECT PROFILE's own screens (#744: ENTER NAME, PROFILE OPTIONS, the message box) go back to it.
 /// None for the title (its B quits) and LOADING (no input). JOIN SQUAD DEATHMATCH's B goes to
 /// SELECT SQUAD in a squad deathmatch and straight to MATCH SETUP in a deathmatch (it has no squad
 /// page); its parent here is SELECT SQUAD, whose own is MATCH SETUP, so MATCH SETUP is an ancestor
@@ -2107,7 +2125,7 @@ fn b_target(screen: Screen) -> Option<Screen> {
         Screen::Main => Screen::Title,
         Screen::Multiplayer | Screen::Options | Screen::Campaign(Step::Type) => Screen::Main,
         Screen::Campaign(Step::Profile) => Screen::Campaign(Step::Type),
-        Screen::Campaign(Step::Slot) => Screen::Campaign(Step::Profile),
+        Screen::Campaign(Step::Slot | Step::ProfileName | Step::ProfileOptions | Step::ProfileBox) => Screen::Campaign(Step::Profile),
         Screen::Campaign(Step::Name | Step::Difficulty) => Screen::Campaign(Step::Slot),
         Screen::Campaign(Step::Join) => Screen::Campaign(Step::Difficulty),
         Screen::Missions => Screen::Multiplayer,
@@ -2484,6 +2502,20 @@ mod tests {
                      (Screen::Multiplayer, false), (Screen::Missions, false), (Screen::Setup, false), (Screen::Teams, false), (Screen::Members, false),
                      (Screen::Teams, true), (Screen::Members, false), (Screen::Setup, true), (Screen::Missions, true), (Screen::Multiplayer, true),
                      (Screen::Main, true), (Screen::Options, false), (Screen::Main, true), (Screen::Multiplayer, false)]);
+    }
+
+    /// SELECT PROFILE's own screens (#744): New Profile's ENTER NAME and PROFILE OPTIONS each a step forward,
+    /// and on to SELECT CAMPAIGN (take01 18.1 and 23.6 s: their titles type in); the message box a step forward,
+    /// and from it back to SELECT PROFILE a step back (take03 6.7 s, take04: the title whole); B on ENTER NAME
+    /// and on PROFILE OPTIONS a step back.
+    #[test]
+    fn the_profiles_screens_step_from_select_profile() {
+        use campaign::Step;
+        let c = Screen::Campaign;
+        walk(Some(c(Step::Type)), &[(c(Step::Profile), false), (c(Step::ProfileName), false), (c(Step::ProfileOptions), false), (c(Step::Slot), false),
+                                    (c(Step::Profile), true), (c(Step::ProfileBox), false), (c(Step::Profile), true), (c(Step::ProfileName), false),
+                                    (c(Step::Profile), true), (c(Step::ProfileName), false), (c(Step::ProfileBox), false), (c(Step::Profile), true),
+                                    (c(Step::ProfileName), false), (c(Step::ProfileOptions), false), (c(Step::Profile), true)]);
     }
 
     /// The review's round 3 failing path: a front end entered part-way down. A run started in a map
