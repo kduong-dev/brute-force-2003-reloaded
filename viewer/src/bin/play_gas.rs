@@ -129,7 +129,9 @@ fn poison(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Squad>,
                 // squad already, divided out before the victim's step and damage-type factor
                 // (play_damage.rs; no log line: it's dealt every frame)
                 let base = rate * inside / super::damage::footage_squad_step(&game.0);
-                let mut hit = super::damage::Hit::new(base, "gas", kit.blast.damage_type).source(Who::Squad(c.thrower));
+                // (the player's slot on its record when he threw it: the thrower is a squad member
+                // only for his own throws, #214)
+                let mut hit = super::damage::Hit::new(base, "gas", kit.blast.damage_type).source(Who::Squad(c.thrower)).from_slot(c.thrower < OTHER);
                 let poisoned = hit.on(u, &game.0, &difficulty);
                 // (the thrower is the squad's: a test map NPC of their character isn't them)
                 let amount = if kill && u.who() != Who::Squad(c.thrower) { enemies::lethal(u) } else { poisoned };

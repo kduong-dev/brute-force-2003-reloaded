@@ -223,6 +223,10 @@ pub struct EffectSpawn {
     /// (play_chatter.rs `Cause::by`: its kill line; the kill's award, play_flags.rs; the objects it
     /// breaks, `Scenery::area_at_work`). None: a grenade's, a hook's, an object's killed by nobody
     pub owner: Option<Who>,
+    /// the player's slot with the owner (#214): the second of the two FUN_0013e600 and FUN_00156300 set
+    /// (+0xd4, FUN_0021ade0's record +0x1c, `damage::Hit::slot`): a skill the player's character cast, an
+    /// object whose killing record had his slot (`Scenery`'s killer's). False for the rest
+    pub slot: bool,
     /// whether its damage areas leave its owner alone (the demo's, not the game's, whose areas spare
     /// nobody: FUN_0021ade0 has no owner or team test): the demo class's ground pound, #212, a squad
     /// member's whose class has no vulnerabilities by the class rule, so 50 of its 95 HP a pound
@@ -251,8 +255,8 @@ impl EffectSpawn {
     /// Effect type `kind` started at `at` with all it has: its look, its sounds, its damage areas
     /// and its shakes, unturned, from no breakable object, by the game's rules.
     pub fn new(kind: u32, at: Vec3) -> Self {
-        EffectSpawn { kind, at, origin: at, rotation: Quat::IDENTITY, source: None, look: true, owner: None, spares_owner: false, spares: None, user: 0.0, rules: Rules::Game,
-                      holder: None }
+        EffectSpawn { kind, at, origin: at, rotation: Quat::IDENTITY, source: None, look: true, owner: None, slot: false, spares_owner: false, spares: None, user: 0.0,
+                      rules: Rules::Game, holder: None }
     }
 
     /// Effect type `kind` started by a skill's spawner (FUN_0013e410 -> FUN_0013e600,
@@ -394,6 +398,8 @@ struct Area {
     origin: Vec3,
     /// the effect's owner (`EffectSpawn::owner`): its hits' attacker
     owner: Option<Who>,
+    /// the player's slot with it (`EffectSpawn::slot`): its records' +0x1c (#214)
+    slot: bool,
     /// whether it leaves its owner alone (`EffectSpawn::spares_owner`): the demo's ground pound
     spares_owner: bool,
     /// the character it leaves alone (`EffectSpawn::spares`, #649)
@@ -754,7 +760,8 @@ fn start_effects(mut commands: Commands, time: Res<Time>, mut spawns: ResMut<Eff
             }
         }
         for dmg in &fx.damage {
-            work.areas.push(Area { effect: s.kind, source: s.source, at: s.at, origin: s.origin, owner: s.owner, spares_owner: s.spares_owner, spares: s.spares, rules: s.rules, damage: *dmg,
+            work.areas.push(Area { effect: s.kind, source: s.source, at: s.at, origin: s.origin, owner: s.owner, slot: s.slot, spares_owner: s.spares_owner, spares: s.spares,
+                                   rules: s.rules, damage: *dmg,
                                    clock: Clock { wait: s.wait() + dmg.delay, age: 0.0 }, victims: vec![], tinted: false, holder: s.holder });
             // loose bodies about (pickups, earlier debris) are thrown by it: the push its damage
             // message carries (h_ed582b3c) is what throws a body, so an area with none (the acid's
@@ -958,7 +965,7 @@ fn area_damage(time: Res<Time>, mut work: ResMut<EffectsAtWork>, mut scenery: Re
             // play_damage.rs; FUN_0021ade0 calls the target's vtable slot 0, 0x125600. No
             // FRIENDLY share: the record isn't a weapon's, FUN_0022c4d0, so the owner and his team
             // take what anyone takes)
-            let mut hit = super::damage::Hit::new(falloff(&a.damage, value, d), "area", a.damage.damage_type);
+            let mut hit = super::damage::Hit::new(falloff(&a.damage, value, d), "area", a.damage.damage_type).from_slot(a.slot);
             if let Some(owner) = a.owner {
                 hit = hit.source(owner);
             }
@@ -968,8 +975,8 @@ fn area_damage(time: Res<Time>, mut work: ResMut<EffectsAtWork>, mut scenery: Re
             }
             // the record FUN_0021ade0 builds (FUN_00222f60's, no flags): its attacker (+0x14) the
             // effect's owner (+0xcc), a skill's character or a breaking object's killer (#492),
-            // else none
-            let cause = chatter::Cause { by: a.owner, ..chatter::Cause::bare(a.damage.damage_type) };
+            // else none, and its slot (+0x1c) the effect's +0xd4 (#214)
+            let cause = chatter::Cause { by: a.owner, slot: a.slot, ..chatter::Cause::bare(a.damage.damage_type) };
             let first = !a.victims.iter().any(|v| v.0 == u.who());
             if first || amount >= u.health {
                 // hurt as by a blast (blood, its hurt line); dies from it as from any hurt
@@ -1015,8 +1022,9 @@ fn area_damage(time: Res<Time>, mut work: ResMut<EffectsAtWork>, mut scenery: Re
             }
         }
         // the breakable objects in range (to their centres), dealt by the effect's owner as the
-        // characters are (FUN_0021ade0's record +0x14: a chain keeps its first attacker, #492)
-        scenery.area_at_work(&a.damage, a.at, value, a.source, a.owner, &mut hits);
+        // characters are (FUN_0021ade0's record +0x14: a chain keeps its first attacker, #492, and
+        // his slot, +0x1c, #214)
+        scenery.area_at_work(&a.damage, a.at, value, a.source, a.owner, a.slot, &mut hits);
     }
     scenery.deal_area_hits(&game.0, hits, now);
     // areas done
@@ -1131,7 +1139,7 @@ mod tests {
     #[test]
     fn a_holder_is_held_while_its_last_start_runs() {
         let (fire, other) = (Entity::from_raw(7), Entity::from_raw(8));
-        let area = |holder| Area { effect: 0, source: None, at: Vec3::ZERO, origin: Vec3::ZERO, owner: None, spares_owner: false, spares: None,
+        let area = |holder| Area { effect: 0, source: None, at: Vec3::ZERO, origin: Vec3::ZERO, owner: None, slot: false, spares_owner: false, spares: None,
                                    rules: Rules::Game, damage: cloud(), clock: Clock { wait: 2.0, age: 0.0 }, victims: vec![], tinted: false, holder };
         let shake = |holder| ShakeRun { effect: 0, at: Vec3::ZERO, clock: Clock { wait: 0.0, age: 0.5 }, rules: Rules::Game, holder,
                                         shake: EffectShake { start: 0.0, duration: 1.0, range: 10.0, falloff: 1, from: 1.0, to: 0.0 } };

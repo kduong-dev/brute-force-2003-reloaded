@@ -353,15 +353,19 @@ pub struct Cause {
     /// (FUN_0022bac0, 0x22bb84-0x22bb96; #549). `by` is None for it too. A squad brain that knows no enemy posts
     /// EVT_DAMAGED_NO_ENEMIES for it (play_squad_hit.rs `object_hit`)
     pub object_attacker: bool,
+    /// the record carries the player's slot (+0x1c, `damage::Hit::slot`): FUN_00125f40 credits the
+    /// kill to it (#214, play_stats.rs `died`)
+    pub slot: bool,
 }
 
 impl Cause {
     /// A weapon's, a grenade's, a gas cloud's or a skill's hit: its shooter and damage type
-    /// (`damage::Hit::by`, `source`). A turret's bolt or ray has none: a bolt's record names the
-    /// turret, which isn't a character, and a ray's names no one (`damage::Hit::attacker`, #492).
+    /// (`damage::Hit::by`, `source`), and whether the player's slot made it (`damage::Hit::slot`). A
+    /// turret's bolt or ray has no shooter: a bolt's record names the turret, which isn't a character,
+    /// and a ray's names no one (`damage::Hit::attacker`, #492).
     pub fn hit(hit: &damage::Hit) -> Cause {
         Cause { by: hit.attacker(), damage_type: hit.damage_type, friendly: hit.friendly < 1.0, null_attacker: hit.attacker_null(),
-                object_attacker: hit.attacker_object(), ..Default::default() }
+                object_attacker: hit.attacker_object(), slot: hit.slot, ..Default::default() }
     }
 
     /// A landing's (FUN_0012b740): no attacker, +0x5c bit 2, DTYPE_NORMAL.

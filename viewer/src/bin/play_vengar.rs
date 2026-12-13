@@ -261,13 +261,14 @@ fn charge(mut commands: Commands, mut player: ResMut<Player>, mut squad: ResMut<
     for i in 0..n {
         // (the values are the charging character's own skill's: Brutus's, the Feral Colonist's or
         // the Feral Outcast's block, which its constructor copied; #202, #209)
-        let (from, ahead, team, who, velocity, now, cfg) = {
+        // (and whether the player's slot controls him: FUN_00223160's record carries it, #214)
+        let (from, ahead, team, who, velocity, now, cfg, slot) = {
             let u = unit(&mut player, &mut squad, i);
             let Some(cfg) = skills::vengar_tuning(u) else { continue };
             if u.dead || u.loaded.is_none() || !u.skill.on || !dashing(u) {
                 continue;
             }
-            (body(u), facing(u), u.team, u.who(), u.last_velocity, u.sim_time, cfg)
+            (body(u), facing(u), u.team, u.who(), u.last_velocity, u.sim_time, cfg, u.controlled && !u.stand_in)
         };
         // the look ahead: a hostile body on one of the three rays
         let rays = [0.0, GATE_TURN, -GATE_TURN].map(|a| Quat::from_rotation_y(a) * ahead);
@@ -308,7 +309,7 @@ fn charge(mut commands: Commands, mut player: ResMut<Player>, mut squad: ResMut<
                 v.sound_queue.extend(fx.sounds.iter().map(|&(id, ..)| (id, 1.0)));
             }
             // the damage (FUN_00223160: a bare record, no hit part, no shooter's factors)
-            let mut hit = damage::Hit::new(cfg.damage, "the charge", DAMAGE_TYPE).source(who);
+            let mut hit = damage::Hit::new(cfg.damage, "the charge", DAMAGE_TYPE).source(who).from_slot(slot);
             let amount = hit.land(v, &game.0, &difficulty, now);
             let shove = knock_back(velocity, &cfg, v.position);
             let before = v.health;

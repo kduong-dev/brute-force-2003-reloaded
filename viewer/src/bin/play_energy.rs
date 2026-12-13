@@ -218,7 +218,7 @@ pub(super) fn strike(mut commands: Commands, time: Res<Time>, mut player: ResMut
             super::damage::Hit::new(SELF_BOLT * max / super::damage::footage_squad_step(&game.0), "the thrower's share", kit.blast.damage_type)
         } else {
             super::damage::Hit::new(max * k, "Damage max x (1 - d / r)", kit.blast.damage_type)
-        }.source(Who::Squad(b.thrower));
+        }.source(Who::Squad(b.thrower)).from_slot(b.thrower < OTHER);
         let damage = hit.land(u, &game.0, &difficulty, p_time(b));
         let damage = if instant && !leader && u.who() != Who::Squad(b.thrower) { enemies::lethal(u).max(damage) } else { damage };
         // (the thrower stays up, as Brutus did in the recording, and so does everyone else alive: the game

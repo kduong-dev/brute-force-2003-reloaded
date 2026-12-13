@@ -353,6 +353,10 @@ struct PendingBlast {
     owner: Option<Who>,
     team: u8,
     id: u32,
+    /// the player's slot on its records (#214, `damage::Hit::slot`): the missile's at its launch
+    /// (+0x1bc, `Missile::human`), FUN_0022bfc0 copying the hit's into the blast; the killing record's
+    /// for the carrier (FUN_001252b0's +0x1ec)
+    slot: bool,
 }
 
 /// The missiles' shared state: the next number, the random numbers, the blasts and scorches
@@ -371,10 +375,12 @@ impl MissileState {
     /// A blast object for the bioreactive death's carrier (#147, play_bio.rs): the blast
     /// FUN_0022bfc0 makes at `at`, with the carrier's explosion weapon and roll, its attacker
     /// (None: no character killed the body, as a barrel's cloud with no killer of its own: #492)
-    /// and their team, dealt `left` s later by `deal_blasts`. Returns its number, for the log.
-    pub(super) fn carrier(&mut self, left: f32, at: Vec3, weapon: u32, roll: f32, owner: Option<Who>, team: u8) -> u32 {
+    /// and their team, and whether the killing record had the player's slot (`slot`, #214), dealt
+    /// `left` s later by `deal_blasts`. Returns its number, for the log.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn carrier(&mut self, left: f32, at: Vec3, weapon: u32, roll: f32, owner: Option<Who>, team: u8, slot: bool) -> u32 {
         self.next = self.next.wrapping_add(1);
-        self.blasts.push(PendingBlast { left, at, eye: at + Vec3::Y * COVER_LIFT, weapon, roll, owner, team, id: self.next });
+        self.blasts.push(PendingBlast { left, at, eye: at + Vec3::Y * COVER_LIFT, weapon, roll, owner, team, id: self.next, slot });
         self.next
     }
 
@@ -1201,7 +1207,8 @@ fn go_off(commands: &mut Commands, game: &mut Game, ale: Option<&mut bf_viewer::
     // dies, #492)
     if let Some(target) = bl.breakable {
         let roll = damage_roll(&def, state.random()) * shooter_skill(player, squad, bl.owner) * shooter_power(player, squad, bl.owner);
-        hits.0.push(super::scenery::ObjectHit { target, amount: roll, damage_type: def.damage_type, at: bl.at, dir: bl.dir, by: Some(bl.owner), round: false });
+        hits.0.push(super::scenery::ObjectHit { target, amount: roll, damage_type: def.damage_type, at: bl.at, dir: bl.dir, by: Some(bl.owner), slot: bl.human,
+                                                round: false });
         if log {
             println!("t {now:.2}: missile {} direct hit: breakable {target} takes a roll of {roll:.1}", bl.id);
         }
@@ -1216,10 +1223,20 @@ fn go_off(commands: &mut Commands, game: &mut Game, ale: Option<&mut bf_viewer::
     // damage-type factor (play_damage.rs). The part: along the missile's way into the body from
     // STRUCK_BACK m before the contact
     let (factor, power) = if bl.struck.is_some() { (shooter_skill(player, squad, bl.owner), shooter_power(player, squad, bl.owner)) } else { (1.0, 1.0) };
+    // (the stats' shots-hit, #214: the shooter controlled by the player's slot at the contact, looked up
+    // then, 0x227c48: a missile that flew through a hand-over counts for nobody)
+    let shooter_controlled = player.who() == bl.owner && player.controlled && !player.stand_in && !super::turret_control::connected();
     if let Some((u, controlled)) = bl.struck.and_then(|w| unit_mut(player, squad, w)) {
+        // the contact's hit on a living character other than the shooter (`tick` met no other),
+        // counted before the damage, a friend too (0x227b90 at 0x227c12-0x227c69, play_stats.rs)
+        if shooter_controlled && !u.dead {
+            super::stats::hit(super::stats::Shooter::Character(bl.owner), u.who(), "0x227b90 missile contact, 0x227c69", now);
+        }
         let roll = damage_roll(&def, state.random());
         let bone = damage::struck_bone(u, game, bl.at - bl.dir * STRUCK_BACK, bl.dir, STRUCK_BACK);
-        let mut hit = damage::Hit::new(roll, "roll", def.damage_type).skill(factor).power(power).by(bl.owner, bl.team, u).struck(u, game, bone);
+        // (the player's slot on the record: the missile's at its launch, +0x1bc)
+        let mut hit = damage::Hit::new(roll, "roll", def.damage_type).skill(factor).power(power).by(bl.owner, bl.team, u).struck(u, game, bone)
+            .from_slot(bl.human);
         let amount = hit.land(u, game, difficulty, now);
         // (the test map's instant kill: anyone but the player, from the player's missiles)
         let amount = if instant && bl.human && !controlled { enemies::lethal(u).max(amount) } else { amount };
@@ -1250,7 +1267,7 @@ fn go_off(commands: &mut Commands, game: &mut Game, ale: Option<&mut bf_viewer::
     let roll = damage_roll(&def, state.random()) * shooter_skill(player, squad, bl.owner) * shooter_power(player, squad, bl.owner);
     let left = BLAST_DELAY + BLAST_DELAY_MORE * state.random();
     let eye = bl.at + bl.surface.unwrap_or(Vec3::Y) * COVER_LIFT;
-    state.blasts.push(PendingBlast { left, at, eye, weapon: bl.weapon, roll, owner: Some(bl.owner), team: bl.team, id: bl.id });
+    state.blasts.push(PendingBlast { left, at, eye, weapon: bl.weapon, roll, owner: Some(bl.owner), team: bl.team, id: bl.id, slot: bl.human });
     if log {
         println!("t {now:.2}: missile {} blast: roll {roll:.1}, dealt in {left:.3} s within {radius} m", bl.id);
     }
@@ -1262,7 +1279,7 @@ fn go_off(commands: &mut Commands, game: &mut Game, ale: Option<&mut bf_viewer::
     // hit's attacker into the blast's +0x48, #492)
     let share = if def.blast_core { roll } else { roll * BLAST_SHARE };
     objects.0.push(super::scenery::ObjectBlast { left, at, radius, damage: share, damage_type: def.damage_type, label: def.label.clone(), flat: true,
-                                                by: Some(bl.owner) });
+                                                by: Some(bl.owner), slot: bl.human });
     // the scorch: every blast, a timeout's and the fuse's too (FUN_00227760 makes a blast object
     // as well). A blast weapon's direct hit lays none (the handler 0x22d0b0 calls FUN_0022ca20 on
     // a hit only for a Damage radius of 0.05 m or less: bullet holes); the blast's pass over what
@@ -1414,7 +1431,8 @@ fn deal_blasts(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Sq
             }
             let share = blast_share(def, &b, radius, root_point(u));
             let kind = if def.blast_core { "the core rule's share" } else { "half the roll" };
-            let mut hit = damage::Hit::new(share, kind, def.damage_type);
+            // (the blast's records carry its slot, a kill by it the player's when the missile was, #214)
+            let mut hit = damage::Hit::new(share, kind, def.damage_type).from_slot(b.slot);
             if let Some(o) = b.owner {
                 hit = hit.by(o, b.team, u);
             }
