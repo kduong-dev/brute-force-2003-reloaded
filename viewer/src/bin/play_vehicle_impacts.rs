@@ -43,7 +43,8 @@
 //!     share**, FUN_0004b9c0, for a squad mate or an NPC of the driver's side, none for an enemy or a neutral); a hummer that rolls on
 //!     with nobody in it hits by nobody (no share). The parked body of the ride isn't hit (it rides along beside the hummer), nor are
 //!     its riders (#561, play_vehicle_riders.rs: inside the hull); with the player riding in another seat the driver at the wheel is
-//!     the one a hit is by.
+//!     the one a hit is by. The player's slot goes on the record (the stats' kill, #214, play_stats.rs) only while the driver is the
+//!     character he controls (`players_drive`): an AI left at the wheel after a hand-over runs over for nobody's stats.
 //! * *A hummer's hull against a breakable object* (`ram`, each frame before the drive): the hull's box, swept along this frame's move
 //!   (`SWEEP_STEP` apart), against the box of the object's collision (`Arena::breakable_boxes`: the level's objects; the box of its
 //!   model for one the test map's object tool put down, `LateBreakable`, which has no collision). When they meet and the hull is
@@ -177,6 +178,15 @@ fn crash_damage(speed: f32) -> f32 {
 /// the next half second through free).
 fn crash_charge(paid: Option<f32>, speed: f32) -> f32 {
     (crash_damage(speed) - paid.map_or(0.0, crash_damage)).max(0.0)
+}
+
+/// Whether a hummer's hit by `driver`, the body at the wheel of the player's ride, is the player's: his slot on the record
+/// (`damage::Hit::slot`, #214), so a run-over's kill and a ram's break count in his stats. Only while the driver is the character he
+/// controls (`me`, `Player::controlled`, not the map editor's stand-in): after a hand-over to a rider (#561) the body left at the
+/// wheel is an AI's, whose hits are nobody's, as its shots are. The product owner's rule (a run-over counts for the player driving);
+/// Reloaded's own, as the game has no hummer.
+fn players_drive(driver: Option<Who>, me: &Player) -> bool {
+    driver.is_some_and(|d| d == me.who()) && me.controlled && !me.stand_in
 }
 
 /// A hummer's hull box in the world: where its body is (`Car::place`, `Car::body_box`), for the tests below.
@@ -419,8 +429,10 @@ fn ram(mut impacts: ResMut<Impacts>, driving: Res<Driving>, ctl: Res<VehicleCont
     let (now, log) = (player.sim_time, std::env::var("BF_VEHICLE_LOG").is_ok());
     for car in cars {
         let frame = Frame::of(&car.place(), car.body_box());
-        // (by the driver, whoever the player controls: #561, a hand-over to a rider leaves him at the wheel)
+        // (by the driver, whoever the player controls: #561, a hand-over to a rider leaves him at the wheel;
+        // the player's when he is the one at the wheel, `players_drive`, #214)
         let by = ctl.riding().filter(|v| v.object as u32 == car.object).and(ctl.driver());
+        let slot = players_drive(by, &player);
         // (its own cargo, which its body doesn't meet either, and itself)
         let own: Vec<usize> = car.skipped().iter().filter_map(|&o| arena.breakable(o as usize)).collect();
         let go = car.velocity();
@@ -447,7 +459,7 @@ fn ram(mut impacts: ResMut<Impacts>, driving: Res<Driving>, ctl: Res<VehicleCont
                 println!("t {now:.2}: {} runs into breakable {} (h_{:08x}) at {closing:.2} m/s: {amount:.1} NORMAL at {near:.2}{}", vehicles::name_of(car.name), r.index, r.kind,
                          by.map_or(String::new(), |w| format!(", the player's ({})", who_name(w, &game.0))));
             }
-            scenery.ram(&game.0, r.index, amount, RAM_DAMAGE_TYPE, near, go.normalize_or_zero(), by, by.is_some(), now);
+            scenery.ram(&game.0, r.index, amount, RAM_DAMAGE_TYPE, near, go.normalize_or_zero(), by, slot, now);
         }
     }
 }
@@ -480,6 +492,8 @@ pub(super) fn run_over(mut impacts: ResMut<Impacts>, driving: Res<Driving>, ctl:
         // leaves the driver at the wheel)
         let driver = ctl.riding().filter(|v| v.object as u32 == car.object).and(ctl.driver())
             .and_then(|d| std::iter::once(&*player).chain(squad.0.iter()).find(|m| m.who() == d).map(|m| (d, m.team)));
+        // (the player's run-over when he is the one at the wheel, not an AI left there: `players_drive`, #214)
+        let slot = players_drive(driver.map(|(d, _)| d), &player);
         // (nor anyone in its seats, #561: the riders ride inside the hull, play_vehicle_riders.rs; nor one lying limp, thrown out of a
         // hummer, #668: its ragdoll has its body, whose place this would move for a frame, and the hull passes it as it passes the dead
         // and a shot passes it, play_vehicle_seated.rs `lying`. The demo's own)
@@ -509,10 +523,10 @@ pub(super) fn run_over(mut impacts: ResMut<Impacts>, driving: Res<Driving>, ctl:
             // the hit
             let amount_in = ram_damage(speed);
             let mut hit = super::damage::Hit::new(amount_in, "run over by a hummer", RAM_DAMAGE_TYPE);
-            // (the driver of the player's ride: a run-over is the player's, his slot on the record, for
-            // the stats' kill too: the product owner's call, #214; the game has no hummer)
+            // (by the driver of the player's ride, and with the player's slot on the record for the
+            // stats' kill while he is the one at the wheel: `players_drive`, #214)
             if let Some((by, team)) = driver {
-                hit = hit.by(by, team, m).from_slot(true);
+                hit = hit.by(by, team, m).from_slot(slot);
             }
             let amount = hit.land(m, &game.0, &difficulty, now);
             let (before, cause) = (m.health, chatter::Cause::hit(&hit));
@@ -612,6 +626,22 @@ mod tests {
     /// A hummer's hull as sdm_e10's (x -1.72..1.73, y 0.45..2.27, z -2.88..2.97), standing where it is put, facing -z.
     fn hull(at: Vec3, yaw: f32) -> Frame {
         Frame::of(&Transform { translation: at, rotation: Quat::from_rotation_y(yaw), scale: Vec3::ONE }, (Vec3::new(-1.72, 0.45, -2.88), Vec3::new(1.73, 2.27, 2.97)))
+    }
+
+    /// #214: a hummer's hit carries the player's slot only with the character he controls at the wheel: not an AI left there after a
+    /// hand-over to a rider (#561), not with nobody at the wheel, not the map editor's stand-in.
+    #[test]
+    fn the_player_at_the_wheel() {
+        let mut me = Player::new(0);
+        me.controlled = true;
+        assert!(players_drive(Some(me.who()), &me));
+        assert!(!players_drive(Some(Who::Squad(1)), &me), "an AI at the wheel, the player in another seat");
+        assert!(!players_drive(None, &me), "nobody at the wheel");
+        me.stand_in = true;
+        assert!(!players_drive(Some(me.who()), &me), "the map editor's stand-in");
+        me.stand_in = false;
+        me.controlled = false;
+        assert!(!players_drive(Some(me.who()), &me), "a character the player doesn't control");
     }
 
     /// #557: the run-in's damage starts at `HURT_SPEED` with `RAM_BASE` and grows `RAM_PER_SPEED` a m/s; the crash's is nothing up to

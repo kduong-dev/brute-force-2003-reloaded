@@ -7907,9 +7907,12 @@ fn take_hit(u: &mut Player, game: &Game, amount: f32, cause: chatter::Cause, pus
         stats::died(u, cause);
         // the death's lines (FUN_00125f40): its cry, an enemy's from its type's chatter library
         // too, and its killer's line; a teammate's reply is the cry's response (play_chatter.rs).
-        // A vaporised body says none: a type-3 death goes to FUN_001252b0 instead of the death's
-        // handler, and the code shows no cry or other sound at t0 (#147; the only sound is the
-        // carrier blast's own, play_bio.rs)
+        // A vaporised body says none, as #147 read it: the vaporise's effect lists no sound and the
+        // only sound is the carrier blast's own (play_bio.rs); the death's own cry wasn't traced.
+        // Why isn't settled: FUN_001252b0, which the damage handler 0x125600 calls for a type-3
+        // hit, takes the body out, but the CBT_DEAD chain (FUN_002232d0 -> FUN_002230a0 ->
+        // FUN_000e4190), and with it FUN_00125f40, runs for a type-3 death too, as the stats' count
+        // above takes it (todo/214 leads §11); #214's shot list A12 listens for the cry
         if !u.vaporised {
             chatter::death(u, cause);
         }

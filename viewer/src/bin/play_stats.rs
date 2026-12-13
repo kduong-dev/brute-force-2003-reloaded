@@ -54,10 +54,21 @@
 //! memory: Reloaded has no profiles or save store yet, so nothing is written (`profile_save`, where
 //! #745 will call the store).
 //!
-//! **Reloaded's own.** The hummer (the game has none): a run-over and a ram are the driver's, made by
-//! the player's slot when it is the player's ride, and the time at the wheel is time played (the
-//! product owner's call). The test map (no level: `Mode::Test`) is counted and logged but folded into
-//! neither total.
+//! **Reloaded's own.** The hummer (the game has none; the product owner's call): a run-over and a ram
+//! are the driver's, and the player's (his slot on the record) while the driver is the character he
+//! controls; an AI left at the wheel after a hand-over to a rider (#561) runs over for nobody
+//! (play_vehicle_impacts.rs `players_drive`). The time at the wheel is time played. The test map (no
+//! level: `Mode::Test`) is counted and logged but folded into neither total.
+//!
+//! **Where Reloaded loses the attacker.** A breakable broken by a grenade with no thrower Reloaded
+//! names (an AI's, `OTHER`: `scenery::ObjectBlast::by` is None) or by a turret's bolt or ray
+//! (`scenery::ObjectHit::by` None: the turret is no character) keeps no killer, so the record of its
+//! blast has no attacker. A player such a chain kills with no slot on the record (an AI's grenade, an
+//! AI's turret) counts as a death with no attacker, score -1 (0x12614b) and deaths +1, where the
+//! game's object keeps the killing record's attacker (FUN_00156e50's +0xd8: the thrower, the turret
+//! object) and counts deaths +1 alone. A chain of the player's own turret keeps his slot
+//! (`Breakable::killer_slot`): its kills are his, under no character's key, and his death in it is
+//! his own (score -1, deaths +1), as the game counts it.
 //!
 //! Test hook: BF_STATS_LOG=1 prints each count as it's made (the field, +1 or -1, the record's new
 //! total and the character's, who did it to whom, the game's site), each death that counts nothing
@@ -489,6 +500,21 @@ fn kind_of(who: Who, player: &Player, squad: &Squad) -> u32 {
     })
 }
 
+/// The killer as the log names it, from the killing record (`Cause`): its character (`name`); else
+/// the player's turret when the record carries his slot (his turret's bolt, whose attacker is the
+/// turret object, its ray, whose attacker is null, or an object it broke, which keeps the slot and no
+/// character); else another turret (an attacker object with no slot: an AI's); else nothing (a fall,
+/// a liquid, a trigger, an object broken by no one Reloaded names). The log's wording only: the counts
+/// are `death_counts`'.
+fn killer_name(cause: &chatter::Cause, name: impl Fn(Who) -> String) -> String {
+    match cause.by {
+        Some(w) => name(w),
+        None if cause.slot => "the player's turret".to_string(),
+        None if cause.object_attacker => "a turret".to_string(),
+        None => "nothing".to_string(),
+    }
+}
+
 /// A character type's key: its display name's string id (type+0x120, `CharacterType::label`), 0 for
 /// a type the loaded data doesn't have or with none.
 fn label(game: &Game, kind: u32) -> u32 {
@@ -552,8 +578,7 @@ impl Stats {
                 } else {
                     cause.by.map_or(0, |w| label(game, kind_of(w, player, squad)))
                 };
-                let by = if cause.object_attacker { "the player's turret".to_string() } else { cause.by.map_or("nothing".to_string(), name) };
-                let what = format!("{by} kills {}", name(victim));
+                let what = format!("{} kills {}", killer_name(&cause, &name), name(victim));
                 let counts = death_counts(d);
                 if counts.is_empty() && self.log {
                     // (an AI's kill of an AI: neither the record nor the victim is the player's slot)
@@ -807,5 +832,20 @@ mod tests {
         assert!(bolt_counts(0, 2));
         assert!(!bolt_counts(0, 0));
         assert!(bolt_counts(7, 7));
+    }
+
+    /// The log's killer (`killer_name`): a character by name; the player's turret for a record with
+    /// his slot and no character (its bolt, its ray: the review's turret-ray kill logged "nothing");
+    /// another turret for an attacker object without his slot; else nothing.
+    #[test]
+    fn the_killer_named() {
+        use chatter::Cause;
+        let named = |c: Cause| killer_name(&c, |_| "tex".to_string());
+        assert_eq!(named(Cause { by: Some(Who::Squad(0)), slot: true, ..Default::default() }), "tex");
+        assert_eq!(named(Cause { slot: true, object_attacker: true, ..Default::default() }), "the player's turret", "its bolt");
+        assert_eq!(named(Cause { slot: true, null_attacker: true, ..Default::default() }), "the player's turret", "its ray");
+        assert_eq!(named(Cause { object_attacker: true, ..Default::default() }), "a turret", "an AI's turret's bolt");
+        assert_eq!(named(Cause { null_attacker: true, ..Default::default() }), "nothing", "an AI's turret's ray, a trigger");
+        assert_eq!(named(Cause::default()), "nothing");
     }
 }

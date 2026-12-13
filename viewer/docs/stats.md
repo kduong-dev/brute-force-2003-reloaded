@@ -100,8 +100,10 @@ and the DEFAULT / INVERTED rule comes with it (counted, never saved).
 ## Reloaded's own
 
 * **The hummer** (the game has none; the product owner's call): a run-over and a ram are the
-  driver's, made by the player's slot when it's the player's ride (play_vehicle_impacts.rs), so a
-  run-over kill counts as his kill by his character's key, and the time at the wheel is time played.
+  driver's, and carry the player's slot while the driver is the character he controls
+  (play_vehicle_impacts.rs `players_drive`), so a run-over kill counts as his kill by his character's
+  key, and the time at the wheel is time played. After a hand-over to a rider (#561) the AI left at
+  the wheel runs over and rams for nobody, as its shots count for nobody.
 * **The turret's key** is the type of the turret the player last fired a bolt from
   (`stats::turret_shot`): he runs one turret at a time.
 * The counts reach `Stats` through a queue: each is noted where the game makes it, with who did
@@ -118,6 +120,10 @@ and the DEFAULT / INVERTED rule comes with it (counted, never saved).
   tex (NPC 1) (FUN_00230860 ray, 0x230c2b)`;
 * a death that counts nothing (an AI's kill of an AI): `... kills ...: nothing counted (no player
   slot in the record or the victim)`;
+* the killer as the record has it: a character by name; `the player's turret` for a record with his
+  slot and no character (his turret's bolt, its ray, or an object it broke); `a turret` for an AI's
+  turret's bolt; `nothing` for a record with neither (a fall, a liquid, a trigger, an AI's turret's
+  ray);
 * the level's end: the record (in all and per character, with the derived values) and the running
   total, and `stats: not saved: no profile to save ... to yet (#745)`;
 * a capture's run (`BF_CAPTURE_FRAMES`) ending on the map: the record so far, not folded.
@@ -128,8 +134,10 @@ Unit tests (play_stats.rs): `the_death_rules` (each row of the table above, by `
 `the_table_as_the_rules_read_it`, `the_derived_values` (the cap, the zero divisors, kills over a
 negative score), `the_tally` (the add, the key 0, the fold, the clear),
 `a_record_adds_as_the_game_writes` (the truncation), `the_field_names_are_the_files` (the nine names
-hash to default-playerstats' ids), `a_bolts_friend_test`; play_scenery.rs's kill and area tests
-keep the killer's slot.
+hash to default-playerstats' ids), `a_bolts_friend_test`, `the_killer_named` (the log's killer, the
+player's turret only with his slot); play_scenery.rs's kill and area tests keep the killer's slot;
+play_vehicle_impacts.rs's `the_player_at_the_wheel` (the slot only with the controlled character at
+the wheel: not an AI left there after a hand-over, nobody, or the map editor's stand-in).
 
 Runs with `BF_MUTE=1 BF_BACKGROUND=1 BF_STATS_LOG=1 BF_COMBAT_LOG=1` and `BF_CAPTURE` at 15 fps (the
 test map is `-- --test`; the recipes are the pages' named):
@@ -154,13 +162,17 @@ test map is `-- --test`; the recipes are the pages' named):
 | a level's end | `-- --test BF_MAP=e34 BF_TEST_GOTO=-83.39,-82.79,-60,-79,27 BF_TEST_FIRE=1 BF_TEST_LEVEL=6,e05`, 180 | e34's record (10 shots, 6.13 s) printed and folded into the campaign's total, "not saved", then e05's from zero (76 shots by the run's end) |
 | two level ends | the same with `BF_TEST_LEVEL="4,e05;3,tutorial"`, 240 | e34's 6 shots and 4.13 s, e05's 25 and 3.13 s, the running total after e05 31 shots and 7.27 s; the tutorial from zero |
 | a turret | [play/turrets.md](play/turrets.md)'s e05 take-over (`BF_TEST_TURRET_TAKE=2.0,h_e6c32f56 BF_TEST_RT=3.0,1.0,1.5`), 120 | the time stops at 2.00 s, the take-over; the turret's fire is no shot |
+| a turret's ray | m03_b's ray turret (the turrets page's player's session: `-- --test BF_MAP=m03_b BF_TEST_TURRET_TAKE=2.0,h_17ffb9f3 BF_TEST_RT=3.0,1.0,1.5`) with an enemy Shrike Soldier of 1 HP on its ray (`BF_TEST_NPC="0.3,shrike soldier@e34,enemy,dummy,209.09,-32.11,36" BF_TEST_NPC_HP=0.5,1,1`), 75 | the first ray kills him at 3.00: kills 1 and score 1 with no character's key, logged as "the player's turret kills Shrike Soldier (NPC 1)"; no shot, no hit (a turret's ray has no holder to count for); the time stops at 2.00 s |
 
 **The schedule and the pictures are main's.** `BF_SCHEDULE_DUMP=1` on sdm_e34, grouped by schedule
 (`grep ^SCHED log | sort -s -k2,2`): the same 745 lines as main's. With no `BF_STATS_LOG`,
 `tools/capture_diff.py frames` against main's build: the tutorial (300 frames), sdm_e34's fire run
 (`BF_TEST_GOTO=0,0,10,10 BF_TEST_FIRE=1`, 150) and e34's fight (`BF_TEST_GOTO=-83.39,-82.79,-60,-79,27
 BF_TEST_FIRE=1`, 150): 0 differ in each. Both checks ran against main at bb9029a and again, with
-#747 merged in, at f4ed30d.
+#747 merged in, at f4ed30d. After the review's round (the hummer's driver rule, the log's killer, the
+comments) the #557 run-over on sdm_e10 (105 frames, no `BF_STATS_LOG`) against f4ed30d's exe: 0
+differ; the same run with `BF_STATS_LOG=1 BF_COMBAT_LOG=1` is frame for frame main's too (the hit at
+4.73, its kill counted at the next frame's pass, 4.80).
 
 ## Not done, and guessed
 
@@ -173,8 +185,16 @@ BF_TEST_FIRE=1`, 150): 0 differ in each. Both checks ran against main at bb9029a
   death with an attacker (deaths +1, no -1): whether the game's record names one isn't read. An AI's
   grenade does name its thrower.
 * The test hooks' own grenades (`BF_TEST_EXPLOSION` without `enemy`) count as the player's.
-* A barrel chain a turret's bolt set off counts its kills with no key (the object keeps the slot but
-  Reloaded's turret isn't a character to name); the game's would key them by the turret.
+* **A chain with no attacker.** A barrel (any breakable) broken by an AI's grenade (its thrower is
+  `OTHER`, so the object blast names no one) or by a turret's bolt or ray (the turret is no character)
+  keeps no killer, so its blast's record has no attacker. A player such a chain kills with no slot on
+  the record (an AI's grenade, an AI's turret) counts score -1 and deaths +1, as a death with no
+  attacker, where the game's object keeps the attacker (FUN_00156e50's +0xd8: the thrower, the turret
+  object) and would count deaths +1 alone. The player's own turret's chain keeps his slot: its kills
+  are his with no key (the game's would key them by the turret), his death in it score -1 and deaths
+  +1, as the game's.
+* No run had a hand-over to a rider while the hummer ran someone over: the AI-at-the-wheel rule is
+  checked by `the_player_at_the_wheel` only.
 * No run had a turret's bolt strike a character (the e05 session's struck no one), so a turret's
   key (`stats::turret_shot`) wasn't seen in a log.
 * The time while dead until the hand-over is an inference (leads §2.5).
