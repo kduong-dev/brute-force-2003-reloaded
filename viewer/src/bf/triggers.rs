@@ -883,7 +883,7 @@ fn ai_trigger(e: &Element) -> AiTrigger {
 }
 
 /// A mover-trigger's own attributes (#747), as its parser FUN_002051a0 stores them, the
-/// constructor 0x1fcc60's values where the data gives none (every field 0, the start-transform
+/// constructor FUN_001fcc60's values where the data gives none (every field 0, the start-transform
 /// the identity at the origin). 16 in the campaign: m02_a's and m02_c's bridges (up 3 m), m04_a's
 /// four, m07_c's four (down 30 m), m14_c's two and m14_d's one; m02_b's, m02_c's second and m07_b's
 /// spinner have only OPERATE, which the handler passes to the base (nothing moves).
@@ -910,7 +910,7 @@ pub struct MoverTrigger {
     /// `<start-transform>` (+0x64, FUN_0003d730): the transform the amount is measured from (the
     /// object's placement on m02's bridges; the identity at the origin where the editor left it)
     pub start_transform: Mat4,
-    /// `part-name` (+0x94): a part of the object's model to move instead (the link FUN_00205110
+    /// `part-name` (+0x94): a part of the object's model to move instead (the link 0x205110
     /// looks one up unless it's the object's own name); 0 for none
     pub part: u32,
     /// h_e6579f99 (+0x98): running from the start (false on all 16)
@@ -927,7 +927,7 @@ const H_MOVER_TAKES_START: u32 = 0xE0D3_580B;
 /// A mover-trigger's h_199862f8 (+0x48): the end amount.
 const H_MOVER_END: u32 = 0x1998_62F8;
 
-/// A mover-trigger element's `MoverTrigger` (FUN_002051a0; the constructor 0x1fcc60's zeros and
+/// A mover-trigger element's `MoverTrigger` (FUN_002051a0; the constructor FUN_001fcc60's zeros and
 /// identity where the element gives none).
 fn mover(e: &Element) -> MoverTrigger {
     MoverTrigger {
@@ -1338,7 +1338,7 @@ mod tests {
     /// h_f4d2bb39 (recovered for the draft), the rest as the decoder shows them; m02_a's
     /// trigger_mover516 (h_12c9d741, levels-m02_a.xml line 6821) read as the file has it: up (move-type
     /// 0, axis 1) to 3 m in 1 s from its start-transform, the bridge's own placement; and one that
-    /// gives nothing takes the constructor 0x1fcc60's zeros and the identity.
+    /// gives nothing takes the constructor FUN_001fcc60's zeros and the identity.
     #[test]
     fn a_mover_trigger_is_read() {
         assert_eq!(h("move-speed"), 0xF4D2_BB39);
