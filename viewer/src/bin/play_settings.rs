@@ -862,8 +862,10 @@ pub fn test_run(env: &Env) -> Option<String> {
 /// editor), or one with BF_SETTINGS set (FILE_HOOK; empty is unset, as `place` reads it): an agent's run
 /// with none of the test markers (a sound or an input check) sets BF_SETTINGS=none to leave the
 /// player's settings alone, and so leaves the rest of their folders alone too. The thumbnails' disk
-/// cache (play_thumbs.rs, #521), the map editor's maps folder (play_editor_maps.rs, #188) and the saves
-/// folder (play_saves.rs, #738) ask it. The variable's name, as a log would say it.
+/// cache (play_thumbs.rs, #521), the map editor's maps folder (play_editor_maps.rs, #188), the saves
+/// folder (play_saves.rs, #738) and the missing-data screen (play_game_files.rs, #762: such a run says
+/// what is missing and exits, nobody watching its window) ask it. The variable's name, as a log would
+/// say it.
 pub fn private_run(env: &Env) -> Option<String> {
     test_run(env).or_else(|| {
         env.vars.iter().find(|(k, v)| (k == FILE_HOOK && !v.trim().is_empty()) || k.starts_with("BF_EDITOR_")).map(|(k, _)| k.clone())

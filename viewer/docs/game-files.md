@@ -165,8 +165,33 @@ The schedule is the one Reloaded had without it: the screen is put up, and Esc r
   places (beside the source: cargo run). The first start of a freshly copied exe took about 18 s before
   any of Reloaded ran (most likely the virus scan of a new 455 MB file); the times are of the starts
   after it.
-* **No files, a player's run.** The exe in an empty folder, started from `C:\` with `BF_SETTINGS=none`,
-  `BF_MUTE=1` and no other hook: the window opens with the message, still up when it was grabbed at
-  10 s (it waits for Esc), and the run was then killed. `BF_MISSING_SHOT` with `BF_BACKGROUND=1` saved
-  the three messages' screens (no files, BF_DATA_DIR naming an empty folder, the unreadable copy), each
-  quitting by itself at its 30th frame.
+* **No files, the screen.** The exe in an empty folder, started from `C:\` with `BF_SETTINGS=none`,
+  `BF_MUTE=1` and no other hook, on the first round's gate (no test marker): the window opened with the
+  message, still up when it was grabbed at 10 s (it waits for Esc), and the run was then killed. That
+  run exits now (below). `BF_MISSING_SHOT` with `BF_BACKGROUND=1` saved the three messages' screens (no
+  files, BF_DATA_DIR naming an empty folder, the unreadable copy), each quitting by itself at its 30th
+  frame.
+
+**After #762's review** (the gate `private_run`, `BF_MISSING_SHOT` a test run's marker that exits
+without a screen to save, the notes' line break), merged with main e843d65 (#739's unlocks) and checked
+against main's e843d65 exe:
+
+* `cargo build --bins`: no warnings. `cargo test -q`: the 196 library tests (2 ignored) and bf_play's
+  1408 (1 ignored) pass, among them `whose_screen` (play_game_files.rs: a player's run has the screen;
+  `BF_SETTINGS` set, a `BF_EDITOR_*` hook and each kind of test run don't, unless with
+  `BF_MISSING_SHOT`; a run that starts a map never does) and play_settings.rs's markers with
+  `BF_MISSING_SHOT` among them.
+* **No files** (the exe in an empty folder, from `C:\`): `BF_SETTINGS=none BF_MUTE=1` and nothing else
+  prints the message and exits with 1 in 0.2 s, before a window opens (197 and 204 ms, timed in Git
+  Bash with its own start-up in it; `BF_MAP` 213 ms, `BF_BACKGROUND` alone 194 ms). A player's run
+  with no hook at all wasn't started: it reads the player's settings file, which an agent's run
+  mustn't. The gate is `whose_screen`'s, and the screen is the one `BF_MISSING_SHOT` saves.
+* **`BF_MISSING_SHOT`** with `BF_BACKGROUND=1`: with no files the screen is saved and the run exits
+  with 0 in 1.7 s, after #739's `unlocks: common's default-global-gameflags.xmb couldn't be read`
+  line (its plugin reads `common.tgz` as the app is built, and goes on without it); with
+  `CARGO_MANIFEST_DIR` set the screen has the cargo-run note, now broken between words; a `common.tgz`
+  that isn't gzip gives the "can't read" screen. With the main checkout's files, the front end's run
+  exits with 1 in 5.5 s, once its boot has read them ("are there and read: no missing-data screen to
+  save"), and with `BF_MAP` too at once (203 ms: "doesn't start on it").
+* **Captures** with `BF_DATA_DIR`, as in the first round, against main's e843d65 exe: the map run and
+  the front end's, 0 of 60 frames differ in each, and the 745 and 673 `SCHED` lines are main's.

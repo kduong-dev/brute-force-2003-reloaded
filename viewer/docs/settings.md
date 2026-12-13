@@ -162,7 +162,9 @@ ask it: the thumbnails' disk cache (#521, play_thumbs.rs), the map editor's maps
 play_editor_maps.rs `folder`: `maps` under the settings file's folder, `user_folder`, unless `BF_MAPS_DIR`
 names another; the rule was the thumbnails' own before #188's review, and the maps folder's had missed
 `BF_SETTINGS`) and the saves folder (#738, play_saves.rs: `saves` under the same folder, unless
-`BF_SAVES_DIR` names another; [saves.md](saves.md)). A map file and a save file are written as the settings
+`BF_SAVES_DIR` names another; [saves.md](saves.md)). The missing-data screen asks it too (#762,
+[game-files.md](game-files.md)): such a run, with no game files, says what is missing on the console and
+exits rather than wait on a screen nobody watches. A map file and a save file are written as the settings
 file is (`write_atomically`: beside it, then renamed over it); the saves read their files with this module's
 `read_file` too (UTF-16, the 1 MiB limit), and take its words and rules for a bad line, a later build's key and
 a file that can't be read.
