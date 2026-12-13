@@ -57,5 +57,6 @@ what it does in the row and say which place was wrong.
 * [Camera](camera.md)
 * [Sound](sound.md)
 * [Front end, movies and text](front-end-movies-and-text.md)
+* [Stats and the player slots](stats.md)
 * [Other](other.md)
 * [Constants (values read from `.rdata` / `.data`)](constants.md)

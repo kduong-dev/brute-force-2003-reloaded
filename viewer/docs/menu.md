@@ -453,8 +453,9 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     follow a window the player drags to another monitor or pulls to another size while nothing is staged
     ([settings.md](settings.md) "The Video tab"); and GAMEPLAY (#510, six rows; [settings.md](settings.md)):
     **AIMING** (PROFILE OPTIONS' first row: label `h_046fc94b`, STANDARD `h_19b09350` / INVERTED
-    `h_fb3623f4`; `Settings::aim_invert`, the one value the pause menu's AIMING uses too, written here at
-    once and there when the menu closes), **Look Sensitivity** (PROFILE OPTIONS' fourth row: label
+    `h_fb3623f4`; `Settings::aim_invert`, written here at once; the pause menu's own AIMING row, the same
+    value written when that menu closed, went with #760, so this row is the one place it is set, from the
+    pause menu by its SETTINGS), **Look Sensitivity** (PROFILE OPTIONS' fourth row: label
     `h_f4ca164e`, its slider `h_ee20d49a`, description `h_127d0b7f` "Increase or decrease look
     sensitivity."; `Settings::look_sensitivity` 0 to 1, default 0.5, the number beside it the pad's look
     factor, the value + 0.5 (FUN_001e7a40): x0.5 to x1.5; **it is the pad's: nothing turns the view by it

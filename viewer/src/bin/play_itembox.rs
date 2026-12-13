@@ -93,8 +93,9 @@ const SCROLL_OPEN: f32 = 0.75;
 const DEAD_ZONE: f32 = 0.5;
 const RAMP_RATE: f32 = 4.0;
 /// The pixels of a scroll in pixel units (a touchpad's) taken as one wheel notch: the demo's
-/// choice, as the wheel is (the game has none); a mouse wheel's notch comes as a line.
-const WHEEL_PIXELS: f32 = 100.0;
+/// choice, as the wheel is (the game has none); a mouse wheel's notch comes as a line. The pause
+/// menu's wheel counts its notches the same way (play_pause_menu.rs `notches`, #760).
+pub(crate) const WHEEL_PIXELS: f32 = 100.0;
 /// The list slots' step (units): +0x68 / +0x6c, 70.0 (FUN_000ab8d0; 0xabcbd on a full screen);
 /// FUN_000ac500 puts slot k at -(k + 1) x int(open x 70). take25 9.5 s: the slots' counts 105 and
 /// 210 px (70 and 140 units) from the box's.

@@ -189,7 +189,8 @@ const VALUE_AT: Vec2 = Vec2::new(488.0, 0.0);
 const VALUE_WIDTH: f32 = 52.0;
 /// The spinner's arrows (its style's texture-1, h_158f87c1, at its own 32 x 32; 0x10c490): at the
 /// box's left edge and mirrored at its right, centred down, only on the selected row (take03: ink
-/// at 302.7-313.3 and 466.7-477.3 on the first row). play_pause_menu.rs draws AIMING's so.
+/// at 302.7-313.3 and 466.7-477.3 on the first row). The pause menu's AIMING spinner drew its arrows
+/// so until its row went (#760).
 const ARROW_SIZE: f32 = 32.0;
 /// The tab strip (the demo's own, D2): the tabs' words left-aligned from x 80, 20 apart, in a
 /// 20-high box at y 100 (under the title bar, the panel's dark inside starting at about y 97; the
@@ -462,9 +463,9 @@ impl Page {
 }
 
 /// Where the screen's 640 x 480 is in the window, for the mouse (`cursor_on_screen`): each host
-/// lays it out its own way.
+/// lays it out its own way. The pause menu reads its cursor with `Game` (#760).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Fit {
+pub(crate) enum Fit {
     /// the front end's: centred in the window and scaled by the UI scale (play_menu.rs `fit`)
     Menu,
     /// over the paused game (#514, play_pause_settings.rs): 4:3 at the window's height, centred
@@ -979,8 +980,9 @@ fn cursor_on_screen(p: &OptionsParams, fit: Fit) -> Option<Vec2> {
 
 /// A point of the window (logical pixels, `window` its size) on the 640 x 480 screen: the screen is centred
 /// in the window and scaled by `k`, the UI scale in the front end (play_menu.rs `fit`), the window's height
-/// over 480 over the game (play_endmenu.rs `root`: 4:3 at its height, so centred across only).
-fn on_screen(at: Vec2, window: Vec2, fit: Fit, ui_scale: f32) -> Vec2 {
+/// over 480 over the game (play_endmenu.rs `root`: 4:3 at its height, so centred across only; the pause
+/// menu's own cursor too, play_pause_menu.rs `cursor_at`, #760).
+pub(crate) fn on_screen(at: Vec2, window: Vec2, fit: Fit, ui_scale: f32) -> Vec2 {
     let k = match fit {
         Fit::Menu => ui_scale,
         Fit::Game => window.y / SCREEN.y,
@@ -1420,7 +1422,8 @@ fn row_nodes(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, string
     let rows = TABS[page.tab].rows;
     let colours = |s: &MenuStyle| (s.color.unwrap_or([255; 4]), s.selected.or(s.color).unwrap_or([255; 4]), !s.no_pulse);
     // (the value's style: the control's, centred, without its fill, with the label's black shadow,
-    // as the pause menu's AIMING draws its value)
+    // as the pause menu's AIMING drew its value until its row went, #760: FUN_0010c660, take01 4.5 s
+    // zoomed, "STANDARD" has the dark offset "AIMING:" has)
     let value_style = MenuStyle { fill: None, align: (2, 2), edge: Some([0, 0, 0, 255]), ..control_style.clone() };
     let value_record = fonts::record_of(control_style);
     for (k, row) in rows.iter().enumerate().skip(page.top).take(SHOWN) {
