@@ -20,17 +20,35 @@ and the runs below check them against the levels' own scripts, not against a tak
   | m02_c | h_1bf3be1f, line 930, (221.6, 63.2, -93.1), up the teleporter | h_07c15589 | (8, 1) | h_e4a06169 | h_e4a06169 "Alien Technology Acquired!" |
   | m08_a, m08_b | h_0c9c4429, h_059b74bf, h_1e922505 (m08_a); h_0c9c4429, h_059b74bf (m08_b) | h_1dcd723f | (7, 11) | "Kingman's briefcase recovered!" | the same |
 
-  Three more types have the shape but no placement: m03_c's "Kingman's Briefcase" h_f81fabb7,
-  m14's "Tech Upgrade OrgSen!" h_eb58ff31 and the common "PwrBld" h_f6b07f87 (Hawk's Power
-  Blade, [special actions](../skills/special-actions.md)). The 19 DNA canisters are the same shape but
-  group-type 9: they're [DNA canisters](dna-canisters.md)'s, with their unlock.
+  Three more class-type 2 types have the shape but no placement: m03_c's "Kingman's Briefcase"
+  h_f81fabb7, m14's "Tech Upgrade OrgSen!" h_eb58ff31 and the common "PwrBld" h_f6b07f87 (Hawk's
+  Power Blade, [special actions](../skills/special-actions.md)). The 19 DNA canisters are the
+  same shape but group-type 9: they're [DNA canisters](dna-canisters.md)'s, with their unlock.
+
+  **Not mission items: the guns' magazine props.** 21 types (582 records across the
+  objecttypes) are function-type 0, group-type 0, h_e5f51266 0 with no pickup-archetype too, but
+  **class-type 0** (`ItemType::class`; stringtable-name h_ec163bf0 and display name h_f29aa5e9,
+  neither in the string table; pickup-sound h_e4097f62). 55 of them are placed with
+  `reticule-action="2"`, 7 types: one on m01_a and one on m01_b (h_0a018211, type h_ec704598, at
+  (73.19, 121.27, -12.83), 7 m from the Doo-dad), 10 on m03_a (e.g. the pair h_f4ff62e4 /
+  h_109bf747, type h_036ca696, at (-35.31, 26.47, 81.07)), 26 on m03_b, 17 on m04_a (16 of them,
+  of all seven types, piled at about (-126.29, 0.1-0.4, 128.0); the other, h_06ff46d0, type
+  h_129dcb06, at (-204.63, 35.37, -98.45) by the squad's start). The walk-over never takes one:
+  FUN_0014ce90 tests the given type's class (+0x160) for 2 or 3 (0x14cee6-0x14cef4) and hands any other to
+  the weapon slot holders (FUN_0014d290: slot 1, then slot 2), whose check (0x14baa0) takes only
+  their own class, 1 (+0x14, set at 0x14c5ef and 0x14c619). Nothing is added, so FUN_0011c170
+  goes to 0x11c40c (FUN_0011c6a0 with AL clear: the red "(full)" line) and the prop stays.
+  Reloaded's `gift()` takes only class 2 or 3 (`STORE_CLASSES`), so the props stay where they
+  lie; **the red "(full)" line isn't drawn for them** (not filmed: what it reads, with names the
+  string table lacks, needs a take).
 * **Taking one** is the walk-over's item path (FUN_0011c170, 0x11c2bd-0x11c51c; the squadmates'
   scan FUN_0011c540), as the [ammo boxes](ammo-boxes.md)'. FUN_00146340 gives the type the pickup
   gives: its pickup-archetype's when it names one, **else the pickup's own type** (its +0x184 is
   the null id DAT_0046d064). Function-type 0 is the base item set (made at 0x146410, vtable
-  0x39bec0), whose "can take" (+0x38) is 0x280040: always yes. FUN_0014ce90 then adds
-  pickup-amount x 1 into the store (FUN_0014bfe0: the (group-type, h_e5f51266) stack, held to the
-  stack-limit) and calls the set's "added" hook (+0x28, 0x2c26d0: `ret 8`, nothing). With a
+  0x39bec0), whose "can take" (+0x38) is 0x280040: always yes. FUN_0014ce90 then, the type being
+  class-type 2, adds pickup-amount x 1 into the store (FUN_0014bfe0: the (group-type, h_e5f51266)
+  stack, held to the stack-limit) and calls the set's "added" hook (+0x28, 0x2c26d0: `ret 8`,
+  nothing). With a
   stack-limit of 2000 for the one to three a zone places, the add never comes to 0, so the red
   "(full)" line can't show. Then
   FUN_0014a490 plays the pickup-sound (FUN_00146190, type+0x188), PICKUP_OBJECT (signal 15) goes
@@ -38,8 +56,17 @@ and the runs below check them against the levels' own scripts, not against a tak
   name, alone for a count of 1 (FUN_0011c6a0), and the item is removed for good (FUN_000db3e0).
   Reloaded: `gift()` gives `Stack::Carried(kind)` of the item's own type, `amount.max(1)`, its
   display name and its sound, for a function-type 0 type with no pickup-archetype that isn't
-  group-type 9. The rest is the shared walk-over: the reach, the line in the pickup feed, the
-  sound, PICKUP_OBJECT (play_triggers.rs) and the removal.
+  group-type 9 and is class-type 2 or 3 (`STORE_CLASSES`). The rest is the shared walk-over: the
+  reach, the line in the pickup feed, the sound, PICKUP_OBJECT (play_triggers.rs) and the removal.
+* **Off the radar once taken.** e01's radar-trigger h_eda1178e (fired by the proximity
+  h_f4953972, radius 20 at (91.9, 36.9, 27.1)) gives the briefcase radar-contact 3, and no e01
+  trigger takes it away: the removal does. FUN_000db3e0 runs the object's +0xa0 (FUN_001586a0),
+  which takes it off the world's contact list (world+0xe8, FUN_0015b310's) with FUN_000e0860
+  (0x158705); the radar (FUN_000ae580) walks that list, so the dot goes with the item.
+  play_radar.rs builds its contacts from the level's records, entity or none, so `take_items`
+  sets the taken object's record (`LevelObject`) to radar-contact 0. (A radar-trigger that fired
+  after the take would set the record again, where the game finds no object in the world to give
+  it to, 0x207230; no e01 trigger does: h_eda1178e's entry is used once, h_f136d22d 1.)
 * **Not in the item box.** FUN_0014d680 lists a stack only when its type's item data +0x71
   (`h_1852ab6c`, type+0x1d1) is set and the category isn't 1. All of these have `h_1852ab6c`
   false, so neither the box nor its list ever shows them, and nothing can select or use them.
@@ -71,6 +98,12 @@ and the runs below check them against the levels' own scripts, not against a tak
   * The store isn't carried on to the next zone (the save game's, #27): m01_b starts from its own
     placements, without the Doo-dad.
   * m08_a's and m08_b's briefcases are taken by the same path, but no run has played those zones.
+  * The magazine props' red "(full)" line (the walk-over's refusal, 0x11c40c) isn't drawn: what
+    it shows for names the string table doesn't hold isn't filmed. Where Reloaded seats the props
+    isn't checked against the game either: m01_a's lies at y 107.99, 13 m under its placement's
+    121.27; m03_a's pair is off the map (no floor under (-35.31, 81.07) even from y 60, so it and
+    Tex warped there sit at the fallback height, y -1.0); m04_a's pile, at y 0.20, is under the
+    ground (the nearest route point, (-128.3, 29.2, 90.3), is at y 29.2), where Tex can't reach it.
   * On the test map's pickup row (play_testmap.rs: one of every item type with a model), a PwrBld
     is now taken the same way when walked over: a "PwrBld" line, its sound h_e4097f62, an
     unlisted stack; Home puts the pickup back. Nothing reads that stack (Hawk's Power Blade is
@@ -118,5 +151,22 @@ and the runs below check them against the levels' own scripts, not against a tak
     Particle box and sdm_e13's OrgSen (the hooks of their pages), on main's build and the
     ticket's: every frame the same (`python tools/capture_diff.py frames`), and the pickup logs
     the same line for line.
+  * **The magazine props stay** (the review round's build against the first round's, which took
+    any function-type 0 item with no archetype): m01_a, `BF_TEST_GOTO=73.19,-12.83,73.19,-12.83,123`
+    (Tex started on h_0a018211): the first round's took it at 0.00 s ("1x  of 1", no name), the
+    fixed one takes nothing. m03_a, `"BF_TEST_WARP=2,me,-35.31,81.07,0,28"` (onto the pair
+    h_f4ff62e4 / h_109bf747): the first round's took both at 2.07 s, the fixed one nothing.
+    m04_a, `BF_TEST_GOTO=-204.63,-98.45,-204.63,-98.45,38` (Tex started on h_06ff46d0, by the
+    squad's start): the first round's took it at 0.00 s, the fixed one nothing; the pile
+    (`"BF_TEST_WARP=2,me,-126.29,128.05,0,2"`, and a GOTO there) is out of reach on both builds
+    (above). All with `BF_PICKUP_LOG=1`.
+  * **The radar**: `BF_MAP=e01 BF_TEST_HEALTH=5000 "BF_TEST_WARP=3,me,91.9,27.1,0,45;10,me,-109.4,-89.5,90,50;12,me,91.9,27.1,0,45"
+    BF_RADAR_LOG=1 BF_PICKUP_LOG=1 BF_CAPTURE_FRAMES=240 BF_CAPTURE_EVERY=3`: h_eda1178e gives the
+    briefcase contact 3 at 3.20 s (its "L" on the radar's rim from frame 129), h_00a4e197 gives
+    h_e009b101 contact 3 at 9.73 s, the briefcase is taken at 10.13 s ("its radar-contact 3 is off
+    the radar"). On the briefcase's spot (frame 177) the first round's build still has its dot in
+    the radar's middle, the fixed one none; back at the proximity (frames 189-237) the first
+    round's shows two "L"s on the rim, the fixed one only h_e009b101's.
   * `cargo test`: `a_mission_item_gives_itself` (the three items give themselves, e01's DNA
-    canister is left to play_pickups.rs, the OrgSen pickup still gives its archetype).
+    canister is left to play_pickups.rs, the OrgSen pickup still gives its archetype, m03_a's
+    class-type 0 magazine prop h_036ca696 gives nothing).
