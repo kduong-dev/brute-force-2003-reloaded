@@ -416,7 +416,9 @@ with the takes':
   run (2518) and the squad's death (330); the quit box's differ, as they should, in the 45 frames
   between Back and the second box, in the summary's cash only (`$-705` where main's count ran on
   under the box to `$-1747`). `BF_SCHEDULE_DUMP=1` gives main's order in every schedule (745
-  systems).
+  systems). After the review's round, merged with main 2387a00 (#643, #738): the tutorial's ending
+  again main's to the pixel (2656 pictures), and the schedule main's (745 systems: the voices' log
+  is added only under `BF_SOUND_LOG`).
 * **The sounds' voices, unmuted and silent** (#761's review): the quit box over the count, the
   tutorial's ending and a Continue in the tick's release (`BF_END_PRESS="a@1;a@1.08"`), each without
   `BF_MUTE`, with a `BF_SETTINGS` file of `[audio]` `master = 0.0` (checked first, muted, with
