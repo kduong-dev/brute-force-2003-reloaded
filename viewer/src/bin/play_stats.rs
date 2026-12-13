@@ -51,8 +51,8 @@
 //! INVERTED, a built-in one or none; then the slot goes with its stats. Reloaded: zero at each
 //! level's start (`begin`, from play_flags.rs `begin_level`), folded at its end (`fold`, from play.rs
 //! `end_play`, every way out of a map) into `Stats::campaign` or `Stats::matches`, which stay in
-//! memory: Reloaded has no profiles or save store yet, so nothing is written (`profile_save`, where
-//! #745 will call the store).
+//! memory: Reloaded has no profiles yet (#744; the save store is play_saves.rs, #738's), so nothing
+//! is written (`profile_save`, where #745 will call the store).
 //!
 //! **Reloaded's own.** The hummer (the game has none; the product owner's call): a run-over and a ram
 //! are the driver's, and the player's (his slot on the record) while the driver is the character he
@@ -665,8 +665,8 @@ pub fn fold(stats: &mut Stats, game: Option<&Game>, player: Option<&Player>, squ
 /// (h_ec01474d); else "Saving..." (h_07246856) for 1 s on the status line, the profile's
 /// coop-playerstats (campaign) or dm-playerstats (a match) loaded, the world's record added (`fold`
 /// has added it to the total) and the file written (FUN_0008dea0, FUN_0008dd20, FUN_0008de20).
-/// Reloaded has no profiles (#744) or save store (#738) yet: nothing is written, the totals stay in
-/// memory. **#745 calls the store here.**
+/// Reloaded has no profiles (#744) yet: nothing is written, the totals stay in memory. **#745 calls
+/// the store (play_saves.rs) here.**
 fn profile_save(stats: &Stats, mode: Mode) {
     if stats.log && mode != Mode::Test {
         println!("stats: not saved: no profile to save {} to yet (#745)", mode.name());

@@ -273,11 +273,19 @@ profiles." ...), else Reloaded's reason: a screen shows it as it is.
 * **#741 (campaigns)**: New Campaign's DONE: `create(&CampaignSave::new(name, &game.default_flags), ..)`
   (0x7e570), its error the message box; `save` at a zone's and a mission's end (0x7f2c0; refused for a
   campaign never made); `list(Kind::Campaign)` for SELECT CAMPAIGN (its `names`, and its `messages` as
-  message boxes), `load` to resume, `delete`. The last campaign is `GlobalData::last_campaign`:
-  `load::<GlobalData>(INSTALL, &())`, set, `save` at START (0x7b5f0; #743's RESUME LAST reads it). More of
-  a campaign's own values go in `[campaign]` (its `read` and `write`).
+  message boxes), `load` to resume, `delete`. The last campaign is `GlobalData::last_campaign`. **Load the
+  `GlobalData` once, as Reloaded starts, into a resource of its own** (`load::<GlobalData>(INSTALL,
+  &())`, the defaults for none or an error), set `last_campaign` there and `save` it at START (0x7b5f0;
+  #743's RESUME LAST reads it), as the game kept the record it read at its start (session+0x590,
+  FUN_0007b710) and 0x7b5f0 writes that one (0x86480 on session+0x590, 0x7b6ad). A `load` at every START
+  would read the file each time, and one read that met a passing lock (another program holding the file
+  for a moment) would mark the install file, so that no save of it would write for the rest of the run:
+  neither the `GlobalData` nor #739's unlocks. More of a campaign's own values go in `[campaign]` (its
+  `read` and `write`).
 * **#744 (profiles)**: ENTER NAME's DONE: `create(&ProfileSave::new(name), &())` (0x7dbc0; DEFAULT's
-  options); `save` from PROFILE OPTIONS' A and the pause menu's AIMING (0x7df10's two callers);
+  options); `save` from PROFILE OPTIONS' A and the OPTIONS screen's AIMING row (its Gameplay tab:
+  Reloaded's one AIMING since #760, [settings.md](settings.md)), where the game's 0x7df10 had its two
+  callers, PROFILE OPTIONS' A (FUN_00105110) and its pause menu's AIMING (FUN_000f7960);
   `list(Kind::Profile)` for SELECT PROFILE (the built-ins are `SaveDefaults::built_ins`, or
   `ProfileSave::from_record` on the two files: FUN_00101a30 lists them when asked, then the made ones, then
   "New Profile"), `delete` for its X; the last one in `GlobalData::last_profile`. The move of the five
@@ -339,8 +347,9 @@ Every run set `APPDATA` to a folder of the check's own (never the player's), `BF
 `BF_DATA_DIR`, and `BF_SETTINGS=none` or a capture.
 
 * **Build and tests**: `cargo build --bins` has no errors or warnings. `cargo test`: 189 library tests (2
-  ignored) and 1382 of bf_play's (1 ignored) pass; new are `saves::tests` (22) and three in `gameflags`: the
-  saves folder's rule in every kind of run; a test run without `BF_SAVES_DIR` (a capture, `BF_SETTINGS=none`,
+  ignored) and 1392 of bf_play's (1 ignored) pass, with main's #760 and #214 merged in; new are
+  `saves::tests` (22) and three in `gameflags`: the saves folder's rule in every kind of run; a test run
+  without `BF_SAVES_DIR` (a capture, `BF_SETTINGS=none`,
   `BF_SAVES_DIR=none`) doesn't read the player's saves and its creates, saves, lists and deletes leave them as
   they were; **the game's default-gameflags tree with every one of its 504 records changed** writes a line a
   record and reads back as it was, one change writes one line by its names, the defaults none; **the game's
@@ -387,11 +396,12 @@ Every run set `APPDATA` to a folder of the check's own (never the player's), `BF
   `saves: no saves folder, so nothing is read or written: BF_CAPTURE is set, so this run leaves the player's
   saves alone, and BF_SAVES_DIR names no folder`, and the fake folder's files, sizes and times are the same
   after both runs.
-* **Main's frames and schedules** (#738's first round; the second and third changed no system):
+* **Main's frames and schedules** (#738's first round; the later rounds changed no system):
   `BF_MAP=sdm_e34 BF_TEST_GOTO=0,0,0,-20 BF_TEST_FIRE=1 BF_CAPTURE_FRAMES=90` with main's build
   (`bf_play_bb9029a.exe`) and this one: `capture_diff.py frames`, 0 of 90 differ (again at the second
-  round, against `bf_play_f4ed30d.exe`). `BF_SCHEDULE_DUMP=1` of both, grouped by schedule (`grep ^SCHED |
-  sort -s -k2,2`): the same 745 lines.
+  round, against `bf_play_f4ed30d.exe`, and with main's #760 and #214 merged in, against
+  `bf_play_533e93f.exe`). `BF_SCHEDULE_DUMP=1` of both, grouped by schedule (`grep ^SCHED | sort -s
+  -k2,2`): the same 745 lines (the first round).
 * **Not checked in the binary**: a player's run (no test marker) finding `%APPDATA%\BruteForceReloaded\saves`
   by itself; such a run takes the window's focus (no `BF_BACKGROUND`), and the rule is the unit test's
   (`the_saves_folder`).

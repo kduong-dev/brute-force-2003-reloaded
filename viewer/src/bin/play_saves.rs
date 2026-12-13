@@ -907,7 +907,7 @@ const H_TRIGGER_INVERT: u32 = h("trigger-invert-enabled");
 /// `aim-invert-enabled` (h_e33245af): AIMING INVERTED; false in DEFAULT's file, true in INVERTED's.
 const H_AIM_INVERT: u32 = h("aim-invert-enabled");
 
-/// A profile's controller options: the game's PROFILE OPTIONS and the pause menu's AIMING (FUN_001a3030 reads
+/// A profile's controller options: the game's PROFILE OPTIONS and its pause menu's AIMING (FUN_001a3030 reads
 /// them from a `<player-profile>`), with settings.toml's keys and words (play_settings.rs: `aim_invert`,
 /// `look_sensitivity`, `trigger_setup`, `thumbstick_setup`, `vibration`), which they move from (#744, the
 /// product owner's decision 2). The defaults are DEFAULT's (common/profiles/profile-default.xmb), which a
@@ -1224,9 +1224,12 @@ enum Reader {
 /// `list`, `load`, `create`, `save` and `delete`, by kind and name; without a folder (a test run,
 /// `folder_of`) each does nothing. The later tickets call them as the game called its own: #739 its
 /// `GlobalFlags` at a zone's or a mission's end (FUN_0007ba50's moments); #741, #743 and #744 the `GlobalData`
-/// at START on a join page (0x7b5f0, from FUN_00102210); #741 a new campaign's `create` (0x7e570) and its
-/// `save` at a zone's and a mission's end (0x7f2c0; the ticket's moments); #744 a new profile's `create`
-/// (0x7dbc0) and its `save` from PROFILE OPTIONS and the pause menu's AIMING (0x7df10's two callers).
+/// at START on a join page (0x7b5f0, from FUN_00102210; from one copy loaded as Reloaded starts, not a load at
+/// each START: saves.md); #741 a new campaign's `create` (0x7e570) and its `save` at a zone's and a mission's
+/// end (0x7f2c0; the ticket's moments); #744 a new profile's `create` (0x7dbc0) and its `save` from PROFILE
+/// OPTIONS' A and the OPTIONS screen's AIMING row (its Gameplay tab: Reloaded's one AIMING since #760,
+/// settings.md), where the game's 0x7df10 had its two callers, PROFILE OPTIONS' A (FUN_00105110) and its
+/// pause menu's AIMING (FUN_000f7960).
 #[derive(Resource)]
 pub struct Saves {
     /// the saves folder; None in a run that reads and writes nothing
