@@ -3656,11 +3656,12 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     "placed scenery" at t 2.20 on main's build, 2.00 on this one, and 2.07 on main's again, whose two runs differ in 16);
     the saved files the same to the byte. The wheel can't be compared so (the mouse's wheel is dropped under
     `BF_BACKGROUND`, and main's build has no `BF_EDITOR_WHEEL`). `BF_SCHEDULE_DUMP=1`: every schedule's order as
-    main's (745 lines, sorted);
-  * `cargo test`: 189 in the library and 1402 in the bin, with play_editor_select.rs's
+    main's (745 lines, sorted). After the review's fixes, with main's 681dae0 merged in: the first recipe again
+    against `bf_play_681dae0.exe`, 0 of 225 differ and the saved files the same to the byte;
+  * `cargo test`: 196 in the library and 1411 in the bin, with play_editor_select.rs's
     `alt_takes_it_under_the_ground` (`UpDown`: the stop as before, Alt past it, no further down nor up onto the
-    ground without, what doesn't sink stopping with Alt, a level object's none; `depth_under`'s rounding;
-    `Clip::sunk`), play_editor_maps.rs's `a_sunk_piece_round_trips` (written only where there's a depth, read back
+    ground without, what doesn't sink stopping with Alt, a level object's none, Alt going up under a walkway
+    stopping on it; `Lie::same_as`'s 1e-4 m; `depth_under`'s rounding; `Clip::sunk`; a hummer not sinking), play_editor_maps.rs's `a_sunk_piece_round_trips` (written only where there's a depth, read back
     to the bit, none in the air, a bad one skipped and kept) and play_editor.rs's
     `a_remake_keeps_its_depth_in_the_ground` (`sink_next` and `add_as` once, a 0 forgetting it, `moved`).
 * **The squad's death in the editor** (#615; `BF_MAP=e05 --test`, `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none
