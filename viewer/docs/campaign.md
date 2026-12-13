@@ -329,13 +329,18 @@ the frames looked at:
     "Saving..." (take04 10.0 s); each box's A back on New Campaign. 32 campaigns: the list's window
     moves at its edges to New Campaign (0x102e60), whose A shows "You have already created the
     maximum number of campaigns.";
-  * with no saves folder (every recipe of the pages before #741): the front end's path to the
-    tutorial (45 map frames) 719 pictures, 0 differ from main's (`capture_diff.py frames`); the
+  * with no saves folder (every recipe of the pages before #741), after merging main's #762 and
+    #769, against main's ed2fbd3: the front end's path to the tutorial (45 map frames) 723 pictures
+    the same as main's (`capture_diff.py frames`), and 2 more LOADING frames on the branch (the
+    cover's length follows the pipelines', [testtools/captures.md](testtools/captures.md)); the
     tutorial's pickup and ending (380 frames) 0 differ; `BF_SCHEDULE_DUMP=1` (tutorial, 5 frames),
-    grouped by schedule: 27 schedules, 745 lines, identical. m01_a's zone's end at the map (240
-    frames): 11 differ, each by single pixels, from frame 85 (m01_b), where two runs of main differ in
-    23 (that capture doesn't repeat on main either); its log: m01_b keeps m01_a's slots now, as
-    FUN_0007f730 rebuilds only a mission's first zone, where main rebuilt them.
+    grouped by schedule: 27 schedules, 745 lines, identical. Before the merge, m01_a's zone's end at
+    the map (240 frames): 11 differ, each by single pixels, from frame 85 (m01_b), where two runs of
+    main differ in 23 (that capture doesn't repeat on main either); its log: m01_b keeps m01_a's
+    slots now, as FUN_0007f730 rebuilds only a mission's first zone, where main rebuilt them;
+  * after that merge, a new campaign and a delete again, on an empty folder: CAMP001 made, saved at
+    START and `install.toml` written as above; X and A on it: the box (menu frames 150-165), the file
+    deleted, the list again with New Campaign alone (frames 190-225).
 
 ## Not done here, or not known
 

@@ -433,6 +433,8 @@ Every run set `APPDATA` to a folder of the check's own (never the player's), `BF
   campaign and then the unlocks, and a run resuming at m01_b saves at START the very file it read; X
   and A delete a campaign's file; a file of a later version is the list's message box and is never
   written, and a create of its name is refused (h_1d9bd84c). With no saves folder the front end's and
-  the tutorial's captures are main's, frame for frame. `cargo test`: 190 library tests (2 ignored) and
-  1410 of bf_play's (1 ignored), among them `campaign_saves::tests` (the default name, the level a save
-  starts at), `bf::campaign`'s days and zones, and the list window's.
+  the tutorial's captures are main's, frame for frame, but for the LOADING cover's length, which
+  follows the pipelines' (campaign.md's checks). `cargo test`, with main's #762 and #769 merged in:
+  197 library tests (2 ignored) and 1414 of bf_play's (1 ignored), among them `campaign_saves::tests`
+  (the default name, the level a save starts at), `bf::campaign`'s days and zones, and the list
+  window's.
