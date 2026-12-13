@@ -240,17 +240,20 @@ in the agent's scratch folder and is deleted after.
 folders (never a build slot's), the images in `D:\Emulators\Xbox\ISO\` read-only (their size and time
 the same after every run):
 
-* `cargo build --bins`: no warnings. `cargo test -q`: the library's 215 tests (2 ignored) and bf_play's
-  1412 (1 ignored) pass. Among them `bf::xdvdfs` (a volume made in memory, read at 0 and behind
-  0x18300000 bytes through a reader that serves zeros before it: left and right subtrees, an empty
-  folder, the tables packed and padded with 0xFF, a table over two sectors, a tree that points into
-  itself or out of its table, a name with `\`, FILETIME days), `bf::xbe` (a certificate and its
-  regions), `sha1` (FIPS 180-4's vectors), `import` (what is taken; the region by §1.5's cases; the
-  check of made PAL, full-image, US and Japan/Asia discs and their lines; every refusal, with nothing
-  written; an import and a second one that writes nothing; one stopped part way that leaves no
-  `common.tgz` and goes on; a broken file copied again; a fresh import; another disc's; the manifest
-  read back), play_import.rs (where it writes, the cargo build's folder refused; the screen's lines) and
-  play_game_files.rs (whose screen; the shots).
+* `cargo build --bins`: no warnings. `cargo test -q` (the branch merged with main's 04e5b31): the
+  library's 218 tests (2 ignored) and bf_play's 1428 (1 ignored) pass. Among them `bf::xdvdfs` (a volume
+  made in memory, read at 0 and behind 0x18300000 bytes through a reader that serves zeros before it:
+  left and right subtrees, an empty folder, the tables packed and padded with 0xFF, a table over two
+  sectors, a tree that points into itself or out of its table, a name with `\`, the walk's bounds, the
+  read's, `safe_name`, FILETIME days), `bf::xbe` (a certificate and its regions), `sha1` (FIPS 180-4's
+  vectors), `import` (what is taken; the region by §1.5's cases; the check of made PAL, full-image, US and
+  Japan/Asia discs and their lines; every refusal, with nothing written, a split part whose tables are in
+  the next part among them; an import and a second one that writes nothing; one stopped part way that
+  leaves no `common.tgz` and goes on; a broken file copied again; a fresh import; another disc's; the
+  game folder imported into itself, refused with its files kept; a manifest path out of the folder, not
+  read; the manifest read back), play_import.rs (where it writes, a cargo build's folder, one under a
+  target folder and `.cargo` refused; the screen's lines) and play_game_files.rs (whose screen; the
+  shots).
 * **The PAL image** (`D:\Emulators\Xbox\ISO\Brute Force.iso`): `--import` into an empty folder says PAL,
   version 7, the xiso layout and the region-free copy read through `default.xbe_orig`, and writes 174
   files: the 173 and `import.toml`. Every file's SHA-1 and size match `todo/44-release/pal-iso-sha1.txt`
