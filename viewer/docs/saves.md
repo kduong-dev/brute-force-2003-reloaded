@@ -378,7 +378,7 @@ Every run: `BF_MUTE=1 BF_BACKGROUND=1 BF_DATA_DIR=...`, `BF_SAVES_DIR` a scratch
 wanted, bounded by `BF_MENU_FRAMES` (a front-end capture, which takes no `BF_MAP`) or `BF_CAPTURE_FRAMES`.
 
 * **Build and tests**: `cargo build --bins` has no errors or warnings; `cargo test`: 196 library tests (2
-  ignored) and 1416 of bf_play's (1 ignored) pass, with main's #739 and #762 merged in. New: `profiles::tests` (the rows, a new profile's name,
+  ignored) and 1420 of bf_play's (1 ignored) pass, with main's #739, #762 and #769 merged in. New: `profiles::tests` (the rows, a new profile's name,
   the last profile found, the hook over AIMING; from the review, an older file's AIMING dropped only once
   it is kept: written, refused, no folder, the later line, a last profile there already, a failed save of
   the last profile not taken), `saves::tests::names_refused`, the settings' moved lines kept until the
