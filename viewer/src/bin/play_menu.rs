@@ -1237,6 +1237,11 @@ fn start_editor(commands: &mut Commands, menu: &mut Menu, next: &mut NextState<s
 #[derive(Resource)]
 struct Booting(std::sync::Mutex<std::sync::mpsc::Receiver<Result<Booted, Trouble>>>);
 
+/// An image named first on the command line (an .iso dropped on the exe, play_import.rs `named`,
+/// #763): `finish_boot` imports it on the game files' screen before the boot reads anything.
+#[derive(Resource)]
+struct ImportFirst(std::path::PathBuf);
+
 struct Booted {
     menu: MenuData,
     movies: Vec<Clip>,
@@ -1325,6 +1330,16 @@ fn start_boot(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     if let Some(t) = png("loading_text") {
         commands.spawn((ImageNode::new(images.add(t)), place, ChildOf(boot)));
     }
+    // (an image named on the command line is imported first, on the game files' screen, #763)
+    match super::import::named() {
+        Some(source) => commands.insert_resource(ImportFirst(source)),
+        None => commands.insert_resource(boot_thread()),
+    }
+}
+
+/// The boot's thread, started: the game data, the menu's and the opening movies read (`start_boot`;
+/// again once an import has put the files in, `finish_boot`).
+fn boot_thread() -> Booting {
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
         // (no data folder, or one that didn't read: what `finish_boot` says, #762)
@@ -1348,17 +1363,38 @@ fn start_boot(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
         }).map_err(|error| Trouble::Unreadable { data: dir, error }));
         let _ = tx.send(booted);
     });
-    commands.insert_resource(Booting(std::sync::Mutex::new(rx)));
+    Booting(std::sync::Mutex::new(rx))
 }
 
 /// The game data is in: install the menu's; the emblem starts fading. Or it isn't (#762,
 /// play_game_files.rs): a run with no screen for a player (`screen_wanted`: a test run, BF_SETTINGS
 /// set, a BF_EDITOR_ hook) says so and exits with 1, a player's gets the screen that says what is
-/// missing in the boot screen's place, which stays up (Esc on it read here, each frame). A
-/// BF_MISSING_SHOT run whose files read has no screen to save, and exits with 1 (`files_read`).
+/// missing in the boot screen's place, which stays up (Esc on it and the drops read here, each
+/// frame: `wait`). An image dropped on it (#763) is imported, and once the files are in the boot
+/// runs again behind the screen (`Screen::Boot`: the DNA unlocks read again first, as the app read
+/// them before there were files, play_unlocks.rs `reload`); the screen goes once it has read them
+/// (`take_down`). An image named on the command line (`ImportFirst`) puts the screen up with its
+/// import before the first boot. A BF_MISSING_SHOT run whose files read has no screen to save, and
+/// exits with 1 (`files_read`).
 fn finish_boot(world: &mut World) {
-    if super::game_files::wait(world) {
+    if let Some(ImportFirst(source)) = world.remove_resource::<ImportFirst>() {
+        if let Some(Ok(boot)) = world.remove_resource::<BootScreen>().map(|b| world.get_entity_mut(b.0)) {
+            boot.despawn();
+        }
+        let screen = world.resource::<Ui>().screen;
+        super::game_files::import_first(world, screen, source);
         return;
+    }
+    use super::game_files::Screen as Files;
+    match super::game_files::wait(world) {
+        Files::Up => return,
+        // (`Start`: the image named first didn't import and the files are there, the screen gone)
+        Files::Boot | Files::Start => {
+            super::unlocks::reload(world);
+            world.insert_resource(boot_thread());
+            return;
+        }
+        Files::Off | Files::Booting => {}
     }
     let got = world.get_resource::<Booting>().and_then(|b| b.0.lock().ok().and_then(|r| r.try_recv().ok()));
     let Some(got) = got else { return };
@@ -1377,8 +1413,10 @@ fn finish_boot(world: &mut World) {
             return;
         }
     };
-    // (BF_MISSING_SHOT with files that read: no screen to save, so it says so and exits, #762's review)
-    super::game_files::files_read();
+    // (BF_MISSING_SHOT with files that read: no screen to save, so it says so and exits, #762's review;
+    // the import's screen, if there was one, goes as the menu comes in)
+    super::game_files::files_read(world);
+    super::game_files::take_down(world);
     install(world, booted.menu);
     super::briefing::install(world, booted.briefing);
     super::fonts::install(world, booted.fonts);

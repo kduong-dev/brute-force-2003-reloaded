@@ -20,7 +20,8 @@
 //! **The order** (`Lookup::places`): the first data folder with `common.tgz` (`KEY`) in it, of
 //! 1. `BF_DATA_DIR` (`DATA_HOOK`), as it is: a run that names a folder means that one, so without
 //!    the file in it the run says so and looks no further;
-//! 2. `game\data` in the exe's folder (`std::env::current_exe`);
+//! 2. `game\data` in the exe's folder (`std::env::current_exe`), or in the folder `BF_GAME_DIR`
+//!    names in its place (`GAME_HOOK`, #763: where a test's import writes, and then reads from);
 //! 3. `..\Brute Force\data` beside the crate, by `CARGO_MANIFEST_DIR` (read as the run starts:
 //!    `cargo run` sets it, and a release exe, which doesn't have it, carries nothing of the machine
 //!    it was built on);
@@ -36,12 +37,18 @@
 //! beside the exe, then in `decompiled\` beside the crate and under the working folder.
 //!
 //! Nothing is kept from one call to the next: a lookup is a few `exists` calls, and #763's import
-//! is to fill `game\` while Reloaded runs.
+//! (import.rs) fills `game\` while Reloaded runs: it copies `common.tgz` last, so the folder is found
+//! once the copy is whole.
 
 use std::path::{Path, PathBuf};
 
 /// `BF_DATA_DIR`: the game's data folder (the one `common.tgz` is in), over every other place.
 pub const DATA_HOOK: &str = "BF_DATA_DIR";
+/// `BF_GAME_DIR`: the folder of a player's copy, in place of `GAME` beside the exe (#763): where the
+/// import writes and the lookup's second place, so a test imports into a scratch folder and plays from
+/// it, and never fills `game` beside a build's exe (#762's review: that would take over every later
+/// run of that build). Empty is unset.
+pub const GAME_HOOK: &str = "BF_GAME_DIR";
 /// The folder beside the exe that holds a player's copy of the game (Reloaded's own name, #762).
 pub const GAME: &str = "game";
 /// The disc's data folder, under `GAME` as on the disc.
@@ -61,6 +68,8 @@ pub enum Source {
     Hook,
     /// `game` in the exe's folder
     Exe,
+    /// the folder BF_GAME_DIR names, in `Exe`'s place
+    Game,
     /// beside the crate: CARGO_MANIFEST_DIR (`cargo run`)
     Crate,
     /// under the working folder, or its parent
@@ -73,6 +82,7 @@ impl Source {
         match self {
             Source::Hook => "BF_DATA_DIR",
             Source::Exe => "beside the exe",
+            Source::Game => "BF_GAME_DIR",
             Source::Crate => "beside the source: cargo run",
             Source::WorkingFolder => "under the working folder",
         }
@@ -90,12 +100,15 @@ pub struct Place {
     pub converted: Vec<PathBuf>,
 }
 
-/// What the lookup reads of the process: BF_DATA_DIR, the exe's folder and CARGO_MANIFEST_DIR.
-/// `Lookup::current` reads the running process's; a test builds one by hand.
+/// What the lookup reads of the process: BF_DATA_DIR, BF_GAME_DIR, the exe's folder and
+/// CARGO_MANIFEST_DIR. `Lookup::current` reads the running process's; a test builds one by hand.
 #[derive(Clone, Default, PartialEq, Debug)]
 pub struct Lookup {
     /// BF_DATA_DIR, if it's set to something (empty is unset)
     pub hook: Option<PathBuf>,
+    /// BF_GAME_DIR, if it's set to something: the player's copy's folder in place of `game` beside the
+    /// exe
+    pub game: Option<PathBuf>,
     /// the folder the running exe is in
     pub exe_dir: Option<PathBuf>,
     /// CARGO_MANIFEST_DIR, the crate's folder, if it's set (`cargo run`)
@@ -111,16 +124,17 @@ impl Lookup {
         let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
         Lookup {
             hook: var(DATA_HOOK),
+            game: var(GAME_HOOK),
             exe_dir: std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)),
             manifest: var("CARGO_MANIFEST_DIR"),
             work: None,
         }
     }
 
-    /// Where a player's copy goes: `game` in the exe's folder (None if the system didn't say where
-    /// the exe is).
+    /// Where a player's copy goes (and where the import writes): BF_GAME_DIR's folder, else `game` in
+    /// the exe's folder (None if the system didn't say where the exe is).
     pub fn home(&self) -> Option<PathBuf> {
-        self.exe_dir.as_ref().map(|d| d.join(GAME))
+        self.game.clone().or_else(|| self.exe_dir.as_ref().map(|d| d.join(GAME)))
     }
 
     /// Every place, in the order they're looked in (the module notes). The developers' places are
@@ -132,7 +146,8 @@ impl Lookup {
             out.push(Place { source: Source::Hook, data: d.clone(), converted: vec![d.join("../converted"), d.join("../../decompiled")] });
         }
         if let Some(home) = self.home() {
-            out.push(Place { source: Source::Exe, data: home.join(DATA), converted: vec![home.join(CONVERTED)] });
+            let source = if self.game.is_some() { Source::Game } else { Source::Exe };
+            out.push(Place { source, data: home.join(DATA), converted: vec![home.join(CONVERTED)] });
         }
         if let Some(m) = &self.manifest {
             out.push(Place { source: Source::Crate, data: m.join("../Brute Force/data"), converted: vec![m.join("../decompiled")] });
@@ -198,7 +213,7 @@ pub fn home() -> Option<PathBuf> {
 /// bf_level's and bf_viewer's start (they have no screen of their own to say it on).
 pub fn require() -> PathBuf {
     find().unwrap_or_else(|m| {
-        Trouble::Missing(m).print();
+        Trouble::Missing(m).print(None);
         std::process::exit(1)
     })
 }
@@ -267,7 +282,9 @@ pub enum Trouble {
 }
 
 /// What a line of the message is: the screen gives each its size and colour, the console prints
-/// them as they are (a path indented).
+/// them as they are (a path indented). Some lines are for one of the two only (`on_screen`,
+/// `on_console`): the places looked in are the console's (#763's lead: they don't help a player), and
+/// the import's call to drop an image has its words for each.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Kind {
     /// the first line: what's wrong
@@ -276,10 +293,35 @@ pub enum Kind {
     Text,
     /// a folder or a file, on a line of its own
     Path,
-    /// a detail: an error's words, the heading of the places looked in
+    /// a detail: an error's words
     Note,
-    /// a place looked in, and why, under its heading
+    /// a warning (#763's import: a disc Reloaded isn't tested with)
+    Warn,
+    /// the screen's call to drop a disc image on it (#763), which the console says its own way
+    /// (`Console`)
+    Drop,
+    /// a line for the console only: the heading of the places looked in, the import's words there
+    Console,
+    /// a place looked in, and why, under its heading: the console's only
     Place,
+}
+
+impl Kind {
+    /// Whether the screen shows a line of this kind.
+    pub fn on_screen(self) -> bool {
+        !matches!(self, Kind::Console | Kind::Place)
+    }
+
+    /// Whether the console says a line of this kind.
+    pub fn on_console(self) -> bool {
+        self != Kind::Drop
+    }
+}
+
+/// The exe's file name, as the console's `--import` line names it (`bf_play.exe` when the system
+/// doesn't say).
+pub fn exe_name() -> String {
+    std::env::current_exe().ok().and_then(|e| e.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_else(|| "bf_play.exe".into())
 }
 
 /// A path as the message shows it: absolute, with its `..` worked out (`std::path::absolute`; on
@@ -290,10 +332,16 @@ pub fn shown(p: &Path) -> String {
 
 impl Trouble {
     /// The message: what is wrong, what is missing and what to do, a line each (Reloaded's own
-    /// words, #762; #763's import is to add its own way in).
-    pub fn lines(&self) -> Vec<(Kind, String)> {
+    /// words, #762). `import` is the folder a disc image's import would fill (#763, import.rs), when
+    /// one would help: bf_play's, with BF_DATA_DIR unset (the import doesn't write a folder the hook
+    /// names). The message then leads with it (#763's lead: a PC can't open an Xbox disc, so copying
+    /// its files by hand is the other way, said after); bf_level's and bf_viewer's (None) say to copy
+    /// the files.
+    pub fn lines(&self, import: Option<&Path>) -> Vec<(Kind, String)> {
         let mut out = Vec::new();
         let mut line = |k: Kind, s: String| out.push((k, s));
+        let size = crate::import::gb(crate::import::KNOWN[0].bytes);
+        let exe = exe_name();
         match self {
             Trouble::Missing(m) if m.named => {
                 line(Kind::Title, "Brute Force Reloaded can't find the game's files".into());
@@ -306,20 +354,35 @@ impl Trouble {
                 }
             }
             Trouble::Missing(m) => {
-                line(Kind::Title, "Brute Force Reloaded can't find the game's files".into());
-                line(Kind::Text, "Reloaded plays the original Brute Force (Xbox, 2003) from your own copy of the disc. \
-                                  Copy default.xbe and the data folder from the disc into this folder, as they are on the disc:".into());
-                line(Kind::Path, m.home.as_deref().map_or_else(|| format!("a folder named {GAME} beside Reloaded's exe"), shown));
-                line(Kind::Text, "so that this file is there:".into());
-                line(Kind::Path, shown(&m.expected.join(KEY)));
-                line(Kind::Text, "Then start Reloaded again. Of the data folder Reloaded reads the .tgz files, sounds\\ and \
-                                  ml-sounds\\en\\; the rest of the disc isn't needed.".into());
+                match import {
+                    // (bf_play's, with the import: it leads, the copy by hand after it)
+                    Some(target) => {
+                        line(Kind::Title, "Brute Force Reloaded needs the game's files".into());
+                        line(Kind::Drop, "Drop your Brute Force disc image (.iso) on this window.".into());
+                        line(Kind::Console, format!("Import your Brute Force disc image (.iso): drop it on Reloaded's window, or run  {exe} --import <image.iso>"));
+                        line(Kind::Text, format!("Reloaded plays the original Brute Force (Xbox, 2003) from your own copy of the disc. It copies the \
+                                                  files it needs out of the image ({size}), once, into this folder:"));
+                        line(Kind::Path, shown(target));
+                        line(Kind::Note, format!("Or copy default.xbe and the data folder from the disc into that folder yourself (so that \
+                                                  data\\{KEY} is there), then start Reloaded again."));
+                    }
+                    None => {
+                        line(Kind::Title, "Brute Force Reloaded can't find the game's files".into());
+                        line(Kind::Text, "Reloaded plays the original Brute Force (Xbox, 2003) from your own copy of the disc. \
+                                          Copy default.xbe and the data folder from the disc into this folder, as they are on the disc:".into());
+                        line(Kind::Path, m.home.as_deref().map_or_else(|| format!("a folder named {GAME} beside Reloaded's exe"), shown));
+                        line(Kind::Text, "so that this file is there:".into());
+                        line(Kind::Path, shown(&m.expected.join(KEY)));
+                        line(Kind::Text, "Then start Reloaded again. Of the data folder Reloaded reads the .tgz files, sounds\\ and \
+                                          ml-sounds\\en\\; the rest of the disc isn't needed.".into());
+                    }
+                }
                 // (a run from the source, `cargo run`, which a player's never is: the developers' layout)
                 if m.looked.iter().any(|p| p.source == Source::Crate) {
                     line(Kind::Note, format!("From the source (cargo run): copy the disc to Brute Force\\ beside the repository's README, \
                                               or set {DATA_HOOK} to a copy's data folder (a git worktree sets it to the main checkout's)."));
                 }
-                line(Kind::Note, format!("Looked for {KEY} in:"));
+                line(Kind::Console, format!("Looked for {KEY} in:"));
                 // (each folder once: at a drive's root the working folder and its parent are one)
                 let mut said: Vec<String> = Vec::new();
                 for p in &m.looked {
@@ -335,19 +398,35 @@ impl Trouble {
                 line(Kind::Text, "The game's data folder is there, but its files didn't read:".into());
                 line(Kind::Path, shown(data));
                 line(Kind::Note, error.clone());
-                line(Kind::Text, "Copy the data folder from the disc there again, then start Reloaded again.".into());
+                match import {
+                    Some(target) => {
+                        line(Kind::Drop, "Drop your Brute Force disc image (.iso) on this window: Reloaded copies the files it needs out of it \
+                                          again, into this folder:".into());
+                        line(Kind::Console, format!("Import your Brute Force disc image (.iso) again: drop it on Reloaded's window, or run  \
+                                                     {exe} --import <image.iso>; the files go into this folder:"));
+                        line(Kind::Path, shown(target));
+                    }
+                    None => line(Kind::Text, "Copy the data folder from the disc there again, then start Reloaded again.".into()),
+                }
             }
         }
         out
     }
 
-    /// The message on the console (standard error), a line each, a path and a place indented.
-    pub fn print(&self) {
-        for (kind, text) in self.lines() {
-            match kind {
-                Kind::Path | Kind::Place => eprintln!("    {text}"),
-                _ => eprintln!("{text}"),
-            }
+    /// The message on the console (standard error), a line each, a path and a place indented
+    /// (`import` as `lines` has it).
+    pub fn print(&self, import: Option<&Path>) {
+        print(&self.lines(import));
+    }
+}
+
+/// A message's lines on the console (standard error): those it says (`Kind::on_console`), a path and a
+/// place indented.
+pub fn print(lines: &[(Kind, String)]) {
+    for (kind, text) in lines.iter().filter(|(k, _)| k.on_console()) {
+        match kind {
+            Kind::Path | Kind::Place => eprintln!("    {text}"),
+            _ => eprintln!("{text}"),
         }
     }
 }
@@ -383,7 +462,7 @@ mod tests {
     /// the developers' places (so `cargo run` and a worktree's BF_DATA_DIR read the same folders).
     #[test]
     fn the_order() {
-        let l = Lookup { hook: Some("H/data".into()), exe_dir: Some("E".into()), manifest: Some("M".into()), work: None };
+        let l = Lookup { hook: Some("H/data".into()), game: None, exe_dir: Some("E".into()), manifest: Some("M".into()), work: None };
         let p = l.places();
         let sources: Vec<Source> = p.iter().map(|p| p.source).collect();
         assert_eq!(sources, [Source::Hook, Source::Exe, Source::Crate, Source::WorkingFolder, Source::WorkingFolder]);
@@ -400,7 +479,7 @@ mod tests {
         assert_eq!(p[4].data.to_str(), Some("../Brute Force/data"));
         assert_eq!(p[4].converted[0].to_str(), Some("../decompiled"));
         // (no BF_DATA_DIR, no CARGO_MANIFEST_DIR: the exe's place and the working folder's)
-        let bare = Lookup { hook: None, exe_dir: Some("E".into()), manifest: None, work: None };
+        let bare = Lookup { hook: None, game: None, exe_dir: Some("E".into()), manifest: None, work: None };
         let sources: Vec<Source> = bare.places().iter().map(|p| p.source).collect();
         assert_eq!(sources, [Source::Exe, Source::WorkingFolder, Source::WorkingFolder]);
     }
@@ -413,7 +492,7 @@ mod tests {
         let exe = s.0.join("rel");
         let manifest = s.0.join("repo").join("viewer");
         touch(&manifest.join("../Brute Force/data").join(KEY));
-        let l = Lookup { hook: None, exe_dir: Some(exe.clone()), manifest: Some(manifest.clone()), work: Some(s.0.join("cwd")) };
+        let l = Lookup { hook: None, game: None, exe_dir: Some(exe.clone()), manifest: Some(manifest.clone()), work: Some(s.0.join("cwd")) };
         assert_eq!(l.find().unwrap(), manifest.join("../Brute Force/data"));
         std::fs::create_dir_all(exe.join("game/data").join(KEY)).unwrap();
         assert_eq!(l.find().unwrap(), manifest.join("../Brute Force/data"), "a folder named common.tgz");
@@ -422,7 +501,7 @@ mod tests {
         assert_eq!(l.find().unwrap(), exe.join("game").join("data"));
         assert_eq!(l.data_dir(), exe.join("game").join("data"));
         // (the working folder's, last)
-        let cwd = Lookup { hook: None, exe_dir: Some(s.0.join("other")), manifest: None, work: Some(s.0.join("cwd")) };
+        let cwd = Lookup { hook: None, game: None, exe_dir: Some(s.0.join("other")), manifest: None, work: Some(s.0.join("cwd")) };
         touch(&s.0.join("cwd/../Brute Force/data").join(KEY));
         assert_eq!(cwd.find().unwrap(), s.0.join("cwd").join("../Brute Force/data"));
     }
@@ -436,13 +515,13 @@ mod tests {
         touch(&exe.join("game/data").join(KEY));
         let named = s.0.join("elsewhere");
         std::fs::create_dir_all(&named).unwrap();
-        let l = Lookup { hook: Some(named.clone()), exe_dir: Some(exe.clone()), manifest: None, work: Some(s.0.join("cwd")) };
+        let l = Lookup { hook: Some(named.clone()), game: None, exe_dir: Some(exe.clone()), manifest: None, work: Some(s.0.join("cwd")) };
         let m = l.find().unwrap_err();
         assert!(m.named);
         assert_eq!(m.expected, named);
         assert_eq!(m.looked.len(), 1);
         assert_eq!(l.data_dir(), named, "the loaders get the folder the hook names");
-        let lines = Trouble::Missing(m).lines();
+        let lines = Trouble::Missing(m).lines(None);
         assert!(lines.iter().any(|(k, t)| *k == Kind::Path && *t == shown(&named)), "{lines:?}");
         assert!(lines.iter().any(|(k, t)| *k == Kind::Path && *t == shown(&exe.join("game"))), "{lines:?}");
         touch(&named.join(KEY));
@@ -450,36 +529,39 @@ mod tests {
     }
 
     /// With nothing anywhere, the message says where to put the files (`game` beside the exe), the
-    /// file that must be there, and every place looked in; the loaders get the exe's folder.
+    /// file that must be there, and every place looked in (on the console only); the loaders get the
+    /// exe's folder.
     #[test]
     fn nothing_found() {
         let s = scratch("nothing");
         let exe = s.0.join("rel");
-        let l = Lookup { hook: None, exe_dir: Some(exe.clone()), manifest: Some(s.0.join("no_repo/viewer")), work: Some(s.0.join("cwd")) };
+        let l = Lookup { hook: None, game: None, exe_dir: Some(exe.clone()), manifest: Some(s.0.join("no_repo/viewer")), work: Some(s.0.join("cwd")) };
         let m = l.find().unwrap_err();
         assert!(!m.named);
         assert_eq!(m.expected, exe.join("game").join("data"));
         assert_eq!(l.data_dir(), exe.join("game").join("data"));
         assert_eq!(m.looked.len(), 4);
-        let lines = Trouble::Missing(m).lines();
+        let lines = Trouble::Missing(m).lines(None);
         assert_eq!(lines[0].0, Kind::Title);
         let paths: Vec<&String> = lines.iter().filter(|(k, _)| *k == Kind::Path).map(|(_, t)| t).collect();
         assert_eq!(paths, [&shown(&exe.join("game")), &shown(&exe.join("game/data").join(KEY))]);
         let looked = lines.iter().filter(|(k, _)| *k == Kind::Place).count();
         assert_eq!(looked, 4);
+        assert!(lines.iter().filter(|(k, _)| matches!(k, Kind::Place | Kind::Console)).all(|(k, _)| !k.on_screen() && k.on_console()));
+        assert!(!lines.iter().any(|(k, _)| *k == Kind::Drop), "no import offered: bf_level's and bf_viewer's message");
         assert!(lines.iter().any(|(_, t)| t.contains("beside the exe")));
         // (a run from the source gets the developers' way too; a player's run, with no
         // CARGO_MANIFEST_DIR, doesn't)
         assert!(lines.iter().any(|(_, t)| t.starts_with("From the source")));
         let player = Lookup { manifest: None, ..l.clone() };
-        assert!(!Trouble::Missing(player.find().unwrap_err()).lines().iter().any(|(_, t)| t.starts_with("From the source")));
+        assert!(!Trouble::Missing(player.find().unwrap_err()).lines(None).iter().any(|(_, t)| t.starts_with("From the source")));
         // (a folder two places name is said once, as the first names it: here the crate's
         // `x\..\Brute Force\data` is the working folder's `Brute Force\data`)
         let w = s.0.join("w");
-        let twice = Lookup { hook: None, exe_dir: Some(exe.clone()), manifest: Some(w.join("x")), work: Some(w.clone()) };
+        let twice = Lookup { hook: None, game: None, exe_dir: Some(exe.clone()), manifest: Some(w.join("x")), work: Some(w.clone()) };
         let m = twice.find().unwrap_err();
         assert_eq!(m.looked.len(), 4);
-        let lines = Trouble::Missing(m).lines();
+        let lines = Trouble::Missing(m).lines(None);
         let looked: Vec<&String> = lines.iter().filter(|(k, _)| *k == Kind::Place).map(|(_, t)| t).collect();
         assert_eq!(looked.len(), 3, "{looked:?}");
         assert!(looked[1].ends_with("(beside the source: cargo run)"), "{looked:?}");
@@ -494,7 +576,7 @@ mod tests {
         let data = s.0.join("copy/data");
         let exe = s.0.join("rel");
         let manifest = s.0.join("repo/viewer");
-        let l = Lookup { hook: Some(data.clone()), exe_dir: Some(exe.clone()), manifest: Some(manifest.clone()), work: Some(s.0.join("cwd")) };
+        let l = Lookup { hook: Some(data.clone()), game: None, exe_dir: Some(exe.clone()), manifest: Some(manifest.clone()), work: Some(s.0.join("cwd")) };
         assert_eq!(l.converted("movies/credits"), None);
         touch(&manifest.join("../decompiled/movies/credits/0001.jpg"));
         assert_eq!(l.converted("movies/credits"), Some(manifest.join("../decompiled").join("movies/credits")));
@@ -530,9 +612,59 @@ mod tests {
     #[test]
     fn unreadable() {
         let t = Trouble::Unreadable { data: "X/data".into(), error: "common.tgz: not a gzip file".into() };
-        let lines = t.lines();
+        let lines = t.lines(None);
         assert!(lines[0].1.contains("can't read"));
         assert!(lines.iter().any(|(k, s)| *k == Kind::Path && *s == shown(Path::new("X/data"))));
         assert!(lines.iter().any(|(k, s)| *k == Kind::Note && s.contains("not a gzip file")));
+    }
+
+    /// BF_GAME_DIR names the player's copy's folder in place of `game` beside the exe: the second place
+    /// (its data and converted folders), the folder the message names, `home`.
+    #[test]
+    fn the_game_hook() {
+        let s = scratch("game_hook");
+        let game = s.0.join("scratch/game");
+        let exe = s.0.join("rel");
+        touch(&exe.join("game/data").join(KEY));
+        let l = Lookup { hook: None, game: Some(game.clone()), exe_dir: Some(exe.clone()), manifest: None, work: Some(s.0.join("cwd")) };
+        assert_eq!(l.home(), Some(game.clone()));
+        let p = l.places();
+        assert_eq!((p[0].source, &p[0].data, &p[0].converted[0]), (Source::Game, &game.join(DATA), &game.join(CONVERTED)));
+        assert!(!p.iter().any(|p| p.source == Source::Exe), "the exe's own `game` isn't looked in");
+        let m = l.find().unwrap_err();
+        assert_eq!(m.expected, game.join(DATA));
+        assert!(Trouble::Missing(m).lines(None).iter().any(|(k, t)| *k == Kind::Place && t.ends_with("(BF_GAME_DIR)")));
+        touch(&game.join("data").join(KEY));
+        assert_eq!(l.find().unwrap(), game.join(DATA));
+        // (BF_DATA_DIR still over it)
+        let hooked = Lookup { hook: Some(exe.join("game/data")), ..l.clone() };
+        assert_eq!(hooked.find().unwrap(), exe.join("game/data"));
+    }
+
+    /// bf_play's message with the import (#763): it leads with the drop on the screen and `--import` on
+    /// the console, names the folder the import fills, keeps the copy by hand after it, and the places
+    /// looked in for the console; an unreadable copy's offers the import again. The screen's lines are
+    /// the font's letters only (U+0020 to U+007E: FiraMono's subset, play_game_files.rs `style`).
+    #[test]
+    fn with_the_import() {
+        let s = scratch("with_import");
+        let exe = s.0.join("rel");
+        let l = Lookup { hook: None, game: None, exe_dir: Some(exe.clone()), manifest: None, work: Some(s.0.join("cwd")) };
+        let target = l.home().unwrap();
+        let lines = Trouble::Missing(l.find().unwrap_err()).lines(Some(&target));
+        assert_eq!(lines[0], (Kind::Title, "Brute Force Reloaded needs the game's files".to_string()));
+        assert_eq!(lines[1], (Kind::Drop, "Drop your Brute Force disc image (.iso) on this window.".to_string()));
+        assert!(lines[2].0 == Kind::Console && lines[2].1.contains("--import <image.iso>"), "{lines:?}");
+        assert!(lines.iter().any(|(k, t)| *k == Kind::Path && *t == shown(&target)));
+        assert!(lines.iter().any(|(k, t)| *k == Kind::Text && t.contains("1.17 GB")));
+        assert!(lines.iter().any(|(k, t)| *k == Kind::Note && t.starts_with("Or copy default.xbe")));
+        let screen: Vec<&(Kind, String)> = lines.iter().filter(|(k, _)| k.on_screen()).collect();
+        assert!(!screen.iter().any(|(k, _)| *k == Kind::Place), "{screen:?}");
+        assert!(screen.iter().all(|(_, t)| t.chars().all(|c| (' '..='~').contains(&c))), "{screen:?}");
+        assert_eq!(lines.iter().filter(|(k, _)| *k == Kind::Place).count(), 3);
+        let broken = Trouble::Unreadable { data: target.join(DATA), error: "invalid gzip header".into() }.lines(Some(&target));
+        assert!(broken.iter().any(|(k, t)| *k == Kind::Drop && t.starts_with("Drop your Brute Force disc image")));
+        assert!(broken.iter().any(|(k, t)| *k == Kind::Console && t.contains("--import")));
+        assert!(!Trouble::Unreadable { data: target.join(DATA), error: "x".into() }.lines(None).iter().any(|(k, _)| *k == Kind::Drop));
     }
 }

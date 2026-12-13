@@ -1,0 +1,300 @@
+# Importing the disc's files (#763, the release epic #44)
+
+`src/import.rs` (the import, in the lib), `src/bf/xdvdfs.rs` (the Xbox disc's file system),
+`src/bf/xbe.rs` (an executable's certificate), `src/sha1.rs` (SHA-1), and in bf_play
+`src/bin/play_import.rs` (its ways in) and `src/bin/play_game_files.rs` (the game files' screen,
+[game-files.md](game-files.md)). Reloaded plays the original game from the player's own copy of the
+disc, and a PC can't open an Xbox disc: the import copies the files Reloaded reads out of a disc image
+(an `.iso`) into `game\` beside the exe, once, where the lookup finds them (game-files.md, "The order").
+The research behind it (the two images here, the region check, the runtime reads) is the git-ignored
+`todo/44-release/leads.md` §1, §3 and §4 (44-2).
+
+## For a player
+
+* Start Reloaded without the files: the screen says **"Drop your Brute Force disc image (.iso) on this
+  window."** Drop it there: the screen says what the disc is, copies the files with a bar under them
+  (about 20 s from a hard disk), and the game starts in the same run.
+* Or drop the `.iso` on `bf_play.exe` itself (Explorer starts the exe with the image's path): the same
+  screen, before anything is read.
+* Or on the console: `bf_play.exe --import "D:\Games\Brute Force.iso"`, then start Reloaded.
+* A folder the disc was copied into works the same way, dropped or named: its root (where
+  `default.xbe` is) or its `data` folder.
+* The files go into `game\` beside the exe: 173 files, 1.17 GB from the European disc. Importing again
+  copies nothing; an import that was stopped goes on from where it stopped.
+* Windows only (the product owner's decision for the first release).
+
+## What it takes
+
+Of the disc, what Reloaded reads (leads.md §2.2, `import::wanted`), the folders named as Reloaded names
+them (`data`, `sounds`, `ml-sounds\en`, in lower case) and the files as the disc names them:
+
+| On the disc | PAL disc |
+|---|---|
+| `default.xbe` | 1 |
+| `data\*.tgz` (the common archive and the levels) | 56 |
+| `data\sounds\*.xwb` (the levels' sounds, the music) | 55 |
+| `data\ml-sounds\en\*.tgz` (the English voices, the menu's music) | 61 |
+| **in all** | **173 files, 1,169,186,390 bytes** |
+
+Not the movies (`data\movies\`, `data\movies-pal\`: #764 converts them), the other languages (#513),
+`default.xbe_orig`, `version.bin` or the dashboard's files.
+
+## The image
+
+An Xbox disc's file system (XDVDFS, `bf/xdvdfs.rs`; the format as the analyst's
+`todo/44-release/xdvdfs_ls.py` reads it): 2048-byte sectors; in the game partition, sector 32 is the
+volume descriptor (`MICROSOFT*XBOX*MEDIA` at its start and at 0x7EC, the root table's sector at +20 and
+size at +24, the volume's FILETIME at +28). A directory is a table of entries, a binary tree by name:
+{left, right (in 4-byte steps from the table's start, 0 for none), sector, size, attributes (0x10 a
+folder), the name's length, the name}, each 4-byte aligned, none across a sector, the rest of a sector
+0xFF. An empty folder has size 0 or a table of 0xFF.
+
+The game partition starts at 0 in an **xiso** (the game partition alone: both images here), at
+0x18300000 in a **full image** of an original disc (XGD1, a redump), at 0xFD90000 (XGD2) or 0x2080000
+(XGD3); `Volume::open` looks at each. The walk is in name order, each table once (a broken tree that
+points back into itself ends). It has bounds no disc comes near, past which the tree is broken (#763's
+review; measured on the 49 Xbox images in `D:\Emulators\Xbox\ISO\` with the analyst's lister): a table
+of 1 MiB, 65,536 entries (the most there, Silent Hill 2's, has 16,568; Brute Force's PAL disc 718), 32
+names deep (the deepest 8; Brute Force 6), a path of 512 bytes (the longest 88; Brute Force 51) and 4 MiB
+of paths in all (the most 636,600 bytes; Brute Force 18,949). `Volume::read` reads a file whole only up to
+64 MiB, and only bytes the image has. A name that no folder may have is no entry (`xdvdfs::safe_name`:
+empty, `/`, `\`, `:`, `* ? " < > |` or a control character in it, or ending in a space or a dot, so `.`
+and `..` too); the same rule holds for every name the import writes or takes away, a folder's files and
+the manifest's paths. The PAL image's tables are packed, the Japan/Asia image's padded to whole sectors:
+both are read.
+
+What isn't a plain image of the disc is refused before anything is written, in plain words
+(`import::Failure`):
+
+| | The title, and what it says |
+|---|---|
+| nothing there | "There is no such file" |
+| a compressed image (CSO `CISO`, CCI `CCIM`) | "That disc image is compressed": unpack it to a plain .iso first |
+| an archive (zip, 7z, RAR, gzip) | "That is an archive, not a disc image": take the .iso out first |
+| a part of a split image (`<name>.1.iso`, `.2.iso` ...), whether its files or its tables are in the next part | "That is part of a split disc image": join the parts first |
+| an image whose files or tables run past its end | "That disc image is cut short" |
+| no Xbox file system (a PC's ISO 9660 image, a text file) | "That isn't an Xbox disc image" |
+| an Xbox disc without `default.xbe` | "That isn't Brute Force" |
+| another game (its certificate's title id isn't 4D53001E "Brute Force") | "That isn't Brute Force": "Halo - Combat Evolved.iso is an Xbox disc image, but not Brute Force: it is Halo - Combat Evolved (title id 4D530004)." |
+| Brute Force without `data\common.tgz` | "That isn't a whole copy of the disc" |
+| a folder with no `default.xbe` (nor the `data` folder beside one) | "That isn't a copy of the Brute Force disc" |
+| the folder the import fills itself, or its `data` (a junction to it too), or an image that is a file it writes there: the player's `game\` dropped on its own screen (#763's review: the copy takes `common.tgz` away first, and would then have none to copy) | "That is the folder the files go into": drop the disc image instead, or a copy of the disc kept in another folder |
+| `game\` can't be made or written to | "Reloaded can't write its folder": move the Brute Force Reloaded folder somewhere you can write to (not under C:\Program Files) |
+| not enough room (the files plus 64 MB) | "Not enough room on the drive", with what it needs and has |
+
+The image is opened read-only, and only read.
+
+## The disc: its region and version
+
+`import::check` reads `default.xbe`'s certificate (`bf/xbe.rs`: the title id at +0x08, the title at
++0x0C, the media at +0x9C, the regions at +0xA0, the version at +0xAC, and the header's build time at
++0x114), and the region as leads.md §1.5 has it (`region_of`):
+
+1. the certificate allows **one** region (1 the US, 2 Japan/Asia, 4 the rest of the world): that one;
+2. it allows more (a region-free copy: the PAL image's `default.xbe` was patched to 7) and the disc keeps
+   its own executable beside it as `default.xbe_orig` with one: that one (the PAL image's: 4, PAL);
+3. neither: the disc's languages. `data\movies-pal\` (the 25 fps movies the game plays on a PAL console,
+   FUN_001e8160) is Europe, `data\ml-sounds\jp\` or `ko\` Japan/Asia, and anything else the US, **a
+   guess**: there is no US disc here to check.
+
+Reloaded knows two discs by their `data\common.tgz`'s SHA-1 (`import::KNOWN`, leads.md §1.1):
+
+| Disc | `common.tgz` SHA-1 | `default.xbe` | files taken |
+|---|---|---|---|
+| Europe (PAL) | `3bd4ab08d0fecd912a85615d141cc87c36389998` | version 7, built 2003-05-07 | 173, 1,169,186,390 bytes |
+| Japan/Asia | `adf5dd11138a1b93889aa95fc71f436cf90f3082` | version 3, built 2003-07-09 | 173, 1,169,074,156 bytes |
+
+and says so, by the product owner's policy (#763):
+
+* the PAL disc: "This is the disc Reloaded is made with: supported and tested."
+* a US disc: imported, with a warning that Reloaded hasn't been tried with it;
+* a Japan/Asia disc: imported, with a warning that it is a later build than the European disc (by the
+  day its `default.xbe` was built: each region counts its versions on its own, so its 3 is later than the
+  European 7) and that some things may not look or work right;
+* a PAL disc whose files aren't the known disc's: imported, with a warning.
+
+A warning is amber on the screen and starts with "Warning:" on the console. The disc's lines: the image
+(its layout, the day its volume was written), the disc (title, title id, version, build day, region),
+where the region was read when it isn't the certificate, the policy's line, and what will be copied.
+
+## Where it writes
+
+`game\` beside the exe (play_import.rs `target`), the folder the lookup reads second; `BF_GAME_DIR`
+names another (both the import's folder and the lookup's). Never beside the exe of a cargo build's
+folder (one with `.fingerprint` and `deps` in it: `target\debug`), nor of a folder under a cargo target
+folder (cargo's `CACHEDIR.TAG` marks one) or under `.cargo` (the build slots, and main's baseline copies
+in `.cargo\target\bf_main`, which have neither): every later run of that exe would read it (#762's and
+#763's reviews, play_import.rs `cargo_build`). That import is refused with the reason, and the screen of
+such a build says to copy the files by hand; `BF_GAME_DIR` names a folder for it. With `BF_DATA_DIR` set the screen offers no
+import and takes no drop (that run reads only the folder the hook names), and `--import` still writes
+`game\`.
+
+## The copy, the manifest, and going on
+
+* **The order:** the files by their place in the image (the fewest seeks), `data\common.tgz` last. Each
+  is written to `<name>.part` in 4 MiB pieces, hashed on the way, flushed to the disk, its size checked,
+  then renamed to its name. A copy that fails or is stopped takes its `.part` away.
+* **No partial boot** (#762's review): the lookup takes a folder once its `data\common.tgz` is there
+  (game-files.md), so an import that has anything to write first takes `common.tgz` away, and copies it
+  last. A folder whose import stopped part way isn't the game's, and a run doesn't start on half a copy.
+* **The manifest**, `game\import.toml` (Reloaded's own TOML, written through `import.toml.part`): written
+  as the copy starts (`complete = false`), again after each file, and with `complete = true` after
+  `common.tgz`. It says where the files came from (`source`, `layout`, `volume_date`), the disc (`title`,
+  `title_id`, `version`, `region`, `region_from`, `region_free_copy`, `version_bin`, `known_disc`), its
+  identity (`xbe_sha1`, `common_sha1`: the SHA-1s of its `default.xbe` and `common.tgz`), and each file
+  with its size and SHA-1 under `[files]`.
+* **Importing again** (`import::plan`): with the folder's manifest of the same disc (the same two
+  SHA-1s), a file it lists that is there with its size is kept (`common.tgz` only if its SHA-1 is the
+  manifest's too), the rest copied. A whole folder copies nothing and writes nothing. An import that was
+  stopped (or killed: its `.part` is overwritten) goes on with the files it hadn't finished. With another
+  disc's manifest, or none, every file is copied, and the files the earlier import wrote that this disc
+  hasn't are taken away (only names the import writes: the player's own files stay). A manifest with a
+  path that has a name no folder may have (`safe_name`: `data/..\..\x.tgz`) isn't Reloaded's: it isn't
+  read, so nothing is kept or taken away by it (#763's review: such a path reached out of `game\`).
+* **The repair:** a copy that is there and doesn't read (the "can't read" screen, game-files.md) is
+  imported fresh when the image is dropped on that screen: every file copied again, whatever the
+  manifest says (a broken file may have kept its size).
+
+## On the screen
+
+The game files' screen (play_game_files.rs, [game-files.md](game-files.md)) leads with the drop when the
+files aren't there, or don't read; the folders it looked in are said on the console only (#763's lead: a
+player can't act on them). A file or folder dropped on the window (Bevy's
+`FileDragAndDrop::DroppedFile`, which winit sends on Windows) starts the import on a thread of its own,
+and the screen shows, each frame, the image's path, the disc's lines (the warning amber), the folder it
+fills, what will be copied, a bar and the file being copied ("590 of 1,169 MB (51%):
+data\ml-sounds\en\m07_a-en.tgz, 67 of 173"), with "Esc, or closing this window, stops the import; import
+the image again to go on from where it stopped." under them.
+
+* **Done:** "The game's files are in", the summary ("Copied 173 files (1.17 GB) in 5.3 s, 222 MB/s"),
+  "Starting the game...". The boot runs again in the same run, no restart (the product owner's choice):
+  play_menu.rs `finish_boot` reads the DNA unlocks again first (play_unlocks.rs `reload`: the only game
+  data read as the app is built, which found no `common.tgz` then), starts the boot's thread again, and
+  the screen stays up until it has read the files; then the menu comes in as at any start.
+* **Refused, or stopped:** the refusal's words, then "Drop your Brute Force disc image (.iso) on this
+  window to try again."; the screen takes another drop.
+* **Esc** while it copies stops the import at its next 4 MiB and quits once it has stopped. **Closing the
+  window** does the same: the import's handle stops it and waits for its thread when the app's world is
+  dropped (play_import.rs `Running`), so the files copied so far and the manifest stay, with no `.part`.
+* **An image named on the command line** (an `.iso` dropped on the exe) puts this screen up as the boot
+  starts, importing it before anything is read; a run that starts a map (`BF_MAP`) imports it on the
+  console first, then plays. When it doesn't import (refused, or stopped) and the game's files are there
+  already, the run goes on with them, the refusal said on the console only (#763's review: a player isn't
+  held on it; play_game_files.rs `Screen::Start`); without files the screen stays, with the drop line.
+* No system of its own: `finish_boot`, already in `Update`'s boot chain, runs it, so every schedule's
+  order is the one Reloaded had (`BF_SCHEDULE_DUMP`).
+
+## The console
+
+`bf_play --import <image>` runs before anything else (no window, no settings file, no game file read)
+and exits with 0 once the files are in, 1 when the image is refused or the copy stops, 2 with no image
+named. A relative path is taken from the working folder (`--import data` names that folder whole):
+
+```
+Brute Force Reloaded 0.1.0: importing the disc's files
+    from  D:\Emulators\Xbox\ISO\Brute Force.iso
+    into  C:\...\t763dev\run\game
+The image: an xiso (the disc's game partition alone), its volume written 2022-11-20.
+The disc: Brute Force (title id 4D53001E), version 7, built 2003-05-07, Europe (PAL).
+A region-free copy: its default.xbe is made to run in every region, so the region is the disc's own executable's, kept beside it as default.xbe_orig (Europe (PAL)).
+This is the disc Reloaded is made with: supported and tested.
+173 files, 1.17 GB: default.xbe and, of the data folder, the .tgz files, sounds\ and ml-sounds\en\.
+173 files to copy (1.17 GB), 0 there already; 122.23 GB free on the drive.
+    120 of 1,169 MB (10%): data\m02_b.tgz, 14 of 173
+    ...
+    1,169 of 1,169 MB (100%): data\common.tgz, 173 of 173
+Copied 173 files (1.17 GB) in 18.4 s, 63 MB/s; 0 were there already.
+The game's files are in C:\...\t763dev\run\game: start Brute Force Reloaded (bf_play.exe).
+```
+
+A refusal goes to standard error, as the missing-files message does. The screen's import says the same
+on the console.
+
+## Test hooks
+
+* `BF_GAME_DIR=<folder>` (game_dir.rs `GAME_HOOK`): the folder of a player's copy in place of `game\`
+  beside the exe: where the import writes, and the lookup's second place. **A test imports into a scratch
+  folder with it, or with the exe copied into one, never beside a build slot's exe** (the import refuses
+  a cargo build's folder anyway). Empty is unset.
+* `BF_TEST_DROP=<path>` (play_import.rs `DROP_HOOK`): that image or folder dropped on the window at the
+  game files' screen's 20th frame (play_game_files.rs `DROP_FRAME`), as the window's drop event, so the
+  import runs as a player's drop runs it. A `BF_TEST_` hook, so a test run (the player's settings are left
+  alone). A run with no screen to drop on (one that starts a map, or whose files are there and read)
+  says so and exits with 1.
+* `BF_IMPORT_SHOTS=<folder>` (play_game_files.rs `SHOTS_HOOK`): the screen saved as the import goes,
+  `01-screen.png` at its 10th frame, then `checked`, `copy-25`, `copy-50`, `copy-75` and `done`,
+  `refused` or `stopped`, numbered in order, each 4 frames after its moment at the soonest. A run whose
+  import is refused or stops quits 20 frames after that shot, with 1; one whose import is done quits once
+  the boot has read the files, unless `BF_MENU_SHOT` is set, whose menu shot ends it (play_menu.rs). A
+  test run's marker (play_settings.rs `TEST_HOOKS`).
+* A test run whose import is refused or stops, without `BF_IMPORT_SHOTS`, says why and exits with 1:
+  nobody watches its window. One whose import is done goes on as its other hooks say (give it a bound:
+  `BF_MENU_SHOT`, or a timeout).
+* The one exception to both: an image named first (on the command line or dropped on the exe) that is
+  refused while the game's files are found. Reloaded then starts with those files (`Screen::Start`), with
+  no `refused` shot and no exit 1, so such a run needs its own bound.
+
+The images here (`D:\Emulators\Xbox\ISO\`) are opened read-only; a test's imported copy (1.2 GB) goes
+in the agent's scratch folder and is deleted after.
+
+## How it was checked
+
+#763's build against main's 681dae0 exe, every run with `BF_MUTE=1`, the exe copied into empty scratch
+folders (never a build slot's), the images in `D:\Emulators\Xbox\ISO\` read-only (their size and time
+the same after every run):
+
+* `cargo build --bins`: no warnings. `cargo test -q` (the branch merged with main's 04e5b31): the
+  library's 218 tests (2 ignored) and bf_play's 1428 (1 ignored) pass. Among them `bf::xdvdfs` (a volume
+  made in memory, read at 0 and behind 0x18300000 bytes through a reader that serves zeros before it:
+  left and right subtrees, an empty folder, the tables packed and padded with 0xFF, a table over two
+  sectors, a tree that points into itself or out of its table, a name with `\`, the walk's bounds, the
+  read's, `safe_name`, FILETIME days), `bf::xbe` (a certificate and its regions), `sha1` (FIPS 180-4's
+  vectors), `import` (what is taken; the region by §1.5's cases; the check of made PAL, full-image, US and
+  Japan/Asia discs and their lines; every refusal, with nothing written, a split part whose tables are in
+  the next part among them; an import and a second one that writes nothing; one stopped part way that
+  leaves no `common.tgz` and goes on; a broken file copied again; a fresh import; another disc's; the
+  game folder imported into itself, refused with its files kept; a manifest path out of the folder, not
+  read; the manifest read back), play_import.rs (where it writes, a cargo build's folder, one under a
+  target folder and `.cargo` refused; the screen's lines) and play_game_files.rs (whose screen; the
+  shots).
+* **The PAL image** (`D:\Emulators\Xbox\ISO\Brute Force.iso`): `--import` into an empty folder says PAL,
+  version 7, the xiso layout and the region-free copy read through `default.xbe_orig`, and writes 174
+  files: the 173 and `import.toml`. Every file's SHA-1 and size match `todo/44-release/pal-iso-sha1.txt`
+  (173 of 173, a Python check), and so do the manifest's 173 entries. 18.4 s the first time (63 MB/s),
+  about 5 s with the image in the system's cache. **Again:** 0.17 s, "All 173 files are there already",
+  the manifest's and `common.tgz`'s times unchanged. **Killed** after 2 s (`timeout 2`): 54 files in the
+  manifest, `complete = false`, no `common.tgz`, a `.part` left; the next import copied 119 and kept 54,
+  and the 173 matched the list. **The extracted folder** (`Brute Force\`, the developers' copy): the same
+  173 files, `layout = "folder"`, the region through `default.xbe_orig`.
+* **Refused, nothing written** (the folder had only the exe after each): Halo's image ("That isn't Brute
+  Force ... Halo - Combat Evolved (title id 4D530004)", exit 1), and files made in the scratch folder: a
+  PC's ISO 9660 image, a text file and an empty file named `.iso` ("That isn't an Xbox disc image"), a
+  CSO header, a zip, the PAL image's first 64 MB as `Brute Force.1.iso` ("part of a split disc image"),
+  no such file, a folder with no `default.xbe`; `--import` with no image (exit 2); `BF_GAME_DIR` under a
+  file ("can't write its folder"); the build slot's own exe ("Not beside a build's exe", nothing written
+  in the slot).
+* **The Japan/Asia image** (optional in the ticket): version 3, built 2003-07-09, Japan and Asia, the
+  warning, 173 files (1,169,074,156 bytes), `known_disc = "japan-asia-3"`; on the screen too (named on the
+  command line), the warning amber. Its front end then runs, its words garbled (found, not in scope: the
+  later build's text doesn't read as the PAL build's does).
+* **Playing from the import:** the exe beside the imported `game\`, started from `C:\` with no
+  `BF_DATA_DIR`: `BF_MAP=sdm_e34 BF_TEST_GOTO=0,0,0,-20 BF_TEST_FIRE=1 BF_CAPTURE_FRAMES=60
+  BF_BACKGROUND=1` reaches sdm_e34, and its 60 frames are main's exe's on `Brute Force\` (`BF_DATA_DIR`)
+  frame for frame (`python tools/capture_diff.py frames`: 0 differ). The front end (`BF_MENU_PRESS=a@0.5
+  BF_MENU_FRAMES=60`) against main's exe on the same imported folder: 0 of 60 differ. With
+  `BF_SCHEDULE_DUMP=1` both runs' 745 and 673 `SCHED` lines are main's (each system at its index).
+* **On the screen** (the exe in an empty folder, `BF_BACKGROUND=1`): `BF_TEST_DROP` of the PAL image with
+  `BF_IMPORT_SHOTS` and `BF_MENU_SHOT`: the missing-files screen with the drop line, the import's lines,
+  the bar at 0, 25, 51 and 75%, "The game's files are in", and the menu, pixel for pixel main's menu on
+  the same files. Halo's image dropped: the refusal with the drop line under it, exit 1, nothing
+  written. A copy with a broken `common.tgz`: the "can't read" screen with its drop line; the drop
+  copied every file again and the menu came in; with `BF_FLAG_LOG=1` the unlocks read again after the
+  import ("26 flags, from the defaults"). `BF_MISSING_SHOT` with no files: the new screen, quitting by
+  itself (1.7 s). A test run with no files (`BF_BACKGROUND` alone, `BF_MAP`): the console message, now
+  leading with the import, exit 1 in 0.17 s.
+
+**Not checked:** a drop by hand on the window (the hook sends the event winit sends for one); Esc and the
+window's close during a copy (no input in an agent's run); a full (redump) image, which isn't here (the
+layout is checked in memory only); a US disc (none here: its region from the languages is a guess); "not
+enough room" on a real drive (its words in a unit test). One `BF_IMPORT_SHOTS` first shot of seven came
+out black (the screen's 14th frame on a busy machine); six repeats didn't.

@@ -63,7 +63,7 @@
 //! had without it.
 
 use bevy::ecs::system::SystemParam;
-use bevy::prelude::{App, Res, ResMut, Resource};
+use bevy::prelude::{App, Res, ResMut, Resource, World};
 use bf_viewer::bf::character::ItemType;
 use bf_viewer::bf::gameflags::{hash_text, name_of, FlagValue, GameFlags};
 use bf_viewer::bf::hash::h;
@@ -288,6 +288,19 @@ pub fn plugin(app: &mut App) {
     let defaults = SaveDefaults::unlocks(&super::data_dir());
     let unlocks = Unlocks::new(&mut app.world_mut().resource_mut::<Saves>(), defaults, &Env::current());
     app.insert_resource(unlocks);
+}
+
+/// The game's files imported while Reloaded runs (#763, play_game_files.rs; play_menu.rs `finish_boot`, as
+/// the boot runs again): the unlocks read as `plugin` reads them, now that common.tgz is there, when the
+/// start couldn't read their defaults (no files then: the install file wasn't read either, so this is the run's
+/// one load of it, the module notes' "once"). Unlocks read at the start are kept.
+pub fn reload(world: &mut World) {
+    if world.get_resource::<Unlocks>().is_some_and(|u| u.defaults.is_some()) {
+        return;
+    }
+    let defaults = SaveDefaults::unlocks(&super::data_dir());
+    let unlocks = Unlocks::new(&mut world.resource_mut::<Saves>(), defaults, &Env::current());
+    world.insert_resource(unlocks);
 }
 
 #[cfg(test)]

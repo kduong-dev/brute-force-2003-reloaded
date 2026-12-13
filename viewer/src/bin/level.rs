@@ -323,7 +323,7 @@ fn main() {
     }
     let name = std::env::args().nth(1).or_else(|| std::env::var("BF_LEVEL").ok()).unwrap_or_else(|| "sdm_e34".into());
     let mut game = Game::load(&data_dir()).unwrap_or_else(|e| {
-        bf_viewer::game_dir::Trouble::Unreadable { data: data_dir(), error: e }.print();
+        bf_viewer::game_dir::Trouble::Unreadable { data: data_dir(), error: e }.print(None);
         std::process::exit(1)
     });
     if let Err(e) = game.load_level(&data_dir(), &name) {

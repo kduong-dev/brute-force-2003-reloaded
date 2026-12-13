@@ -3,8 +3,9 @@
 `src/game_dir.rs` (the lookup, in the lib) and `src/bin/play_game_files.rs` (bf_play's check and its
 screen). Reloaded reads the original game's own files and ships none of them: it needs a copy of the
 disc. This page says where bf_play, bf_level and bf_viewer look for that copy, the folder layout beside
-the exe that a player's copy has (and that the import, #763, and the movie conversion, #764, are to
-fill), and what Reloaded does when the files aren't there. Before #762 the three binaries had a lookup
+the exe that a player's copy has (which the import fills from the player's disc image, #763:
+[import.md](import.md); the movie conversion, #764, is to fill its `converted\`), and what Reloaded does
+when the files aren't there. Before #762 the three binaries had a lookup
 each, which went through `CARGO_MANIFEST_DIR` (set only by `cargo run`), so a standalone exe found the
 data only when started from the right folder. What Reloaded reads at runtime, file by file, is in the
 git-ignored `todo/44-release/leads.md` §2.
@@ -33,8 +34,9 @@ and what is made from them once:
   `decompiled\movies\<name>\` (menu.md "Background" and "Starting up", briefing.md "Converting the
   movies"). The boot screen's pictures are a developer's only (`decompiled\boot\`, cut from a capture:
   #381 draws them from `default.xbe` instead), so `converted\` has no `boot\`.
-* #763's import is to write `game\` (and its manifest, `game\import.toml`, as #44's leads propose), and
-  #764's conversion `game\converted\`. Neither exists yet: today a player copies the files by hand.
+* #763's import writes `game\` and its manifest, `game\import.toml` ([import.md](import.md)): a player
+  drops the disc's image on the window, or copies the files by hand. #764's conversion is to write
+  `game\converted\`.
 
 ## The order
 
@@ -42,7 +44,8 @@ The data folder is the first of these with `common.tgz` in it (`game_dir::Lookup
 
 1. **`BF_DATA_DIR`**, as it is. A run that names a folder means that one: without `common.tgz` in it the
    run says so (below) and looks no further, though another place has the files. Empty is unset.
-2. **`game\data` beside the exe** (`std::env::current_exe`'s folder).
+2. **`game\data` beside the exe** (`std::env::current_exe`'s folder), or in the folder **`BF_GAME_DIR`**
+   names in `game`'s place (#763: where a test's import writes, and then plays from).
 3. **`..\Brute Force\data` beside the crate**, by `CARGO_MANIFEST_DIR`. It is read as the run starts:
    `cargo run` sets it, and a release exe, which isn't run by cargo, carries nothing of the machine it was
    built on.
@@ -60,8 +63,9 @@ exe, then `..\decompiled` beside the crate, then `decompiled` and `..\decompiled
 folder. Before #762 the front end looked beside the crate and under the working folder first and beside
 BF_DATA_DIR last; in the developers' layout those are one folder, so the files found are the same.
 
-Nothing is kept between two lookups: each is a few `exists` calls, and the import is to fill `game\`
-while Reloaded runs.
+Nothing is kept between two lookups: each is a few `exists` calls, and the import fills `game\` while
+Reloaded runs. It copies `common.tgz` last (and takes it away first when it has anything to write), so a
+folder is found once its copy is whole, never half way through (import.md, "The copy").
 
 ## When they aren't there
 
@@ -89,20 +93,37 @@ When no place has `common.tgz` (or `BF_DATA_DIR` names a folder without it):
 
 The message (`game_dir::Trouble::lines`, Reloaded's own words) says:
 
-* with no `BF_DATA_DIR`: that Reloaded plays the original Brute Force (Xbox, 2003) from a copy of the
-  disc; to copy `default.xbe` and the data folder from the disc into `game\` beside the exe (its whole
-  path), so that `game\data\common.tgz` (its whole path) is there; which parts of the data folder are
-  read; and every folder looked in, with why (beside the exe, beside the source: cargo run, under the
-  working folder);
+* **bf_play's, with no `BF_DATA_DIR`** (#763): "Brute Force Reloaded needs the game's files", then **"Drop
+  your Brute Force disc image (.iso) on this window."** (a PC can't open an Xbox disc, so the import
+  leads, [import.md](import.md)); that Reloaded plays the original Brute Force (Xbox, 2003) from the
+  player's own copy of the disc and copies the files it needs out of the image (1.17 GB), once, into
+  `game\` beside the exe (its whole path); and, smaller, that copying `default.xbe` and the data folder
+  from the disc into that folder by hand works too. The console has its own line in the drop line's place
+  ("Import your Brute Force disc image (.iso): drop it on Reloaded's window, or run  bf_play.exe --import
+  <image.iso>"), and **the folders looked in**, with why (beside the exe, BF_GAME_DIR, beside the source:
+  cargo run, under the working folder), **on the console only** (`Kind::Console`, `Kind::Place`): they
+  don't help a player, who can't act on them (#763's lead). A cargo build's exe without `BF_GAME_DIR`
+  has the copy-by-hand message instead (the import doesn't write beside it: import.md, "Where it writes").
+* **bf_level's and bf_viewer's**, which have no import: to copy `default.xbe` and the data folder from the
+  disc into `game\` beside the exe (its whole path), so that `game\data\common.tgz` (its whole path) is
+  there; which parts of the data folder are read; and every folder looked in, with why.
 * with `BF_DATA_DIR` naming a folder without `common.tgz`: that folder, and to point the variable at a
-  copy's data folder or leave it unset to use the copy in `game\` beside the exe.
+  copy's data folder or leave it unset to use the copy in `game\` beside the exe. No import is offered:
+  that run reads the folder the hook names.
 
-#763's import is to add its own way in (a disc image dropped on the window) to that screen.
+A disc image (or a folder the disc was copied into) dropped on the screen is imported into `game\`, the
+screen showing the disc and the copy; once the files are in, the boot runs again in the same run and the
+menu comes in (no restart). A refused image puts its words up, with the drop line under them. An image
+named on the command line (an `.iso` dropped on the exe) is imported on this screen as the boot starts;
+when it doesn't import and the files are there already, the boot goes on with them and the refusal is
+said on the console only (#763's review). All of it is in [import.md](import.md), "On the screen".
 
 A data folder that's there but **doesn't read** (`Game::load` fails: a broken `common.tgz`) is said the
 same way, "Brute Force Reloaded can't read the game's files", with the folder and the error's words: a
 run with no screen for a player exits with 1 where it finds out (in `main` for a map, in `finish_boot`
-for the front end), a player's run shows it on the screen.
+for the front end), a player's run shows it on the screen. bf_play's says to drop the disc image on the
+window (#763): an image dropped there when the broken copy is the import's folder is imported fresh,
+every file copied again (import.md, "The repair").
 
 A copy that has `common.tgz` but lacks another part Reloaded reads starts as before, with a line on the
 console for each part (`game_dir::gaps`, play_game_files.rs `check`): `default.xbe` beside the data
@@ -111,8 +132,9 @@ voices and the menu's music), and the levels (no `.tgz` but `common.tgz`):
 `game files: the copy in <folder> has no data\sounds\: Reloaded goes on without the levels' sounds and
 music`. Each loader still says what it didn't find, as before. A whole copy prints nothing.
 
-The schedule is the one Reloaded had without it: the screen is put up, and Esc read on it, by
-`finish_boot` (an exclusive system already in `Update`'s boot chain), with no system of its own.
+The schedule is the one Reloaded had without it: the screen is put up, and Esc, the drops and the
+import's progress read on it, by `finish_boot` (an exclusive system already in `Update`'s boot chain),
+with no system of its own.
 
 ## Test hooks
 
@@ -127,9 +149,19 @@ The schedule is the one Reloaded had without it: the screen is put up, and Esc r
   that don't read (the "can't read" screen). Without either it has no screen to save and would never
   quit, so it says so and exits with 1 (#762's review): a run that doesn't start on the front end at
   once (play_game_files.rs `check`), the front end's once its boot has read the files (`files_read`, a
-  few seconds in).
+  few seconds in). An import dropped before its quit (`BF_TEST_DROP`, below) holds the quit off.
+* `BF_GAME_DIR=<folder>` (#763, `game_dir::GAME_HOOK`): the folder of a player's copy in place of `game\`
+  beside the exe, as the lookup's second place and as the folder the import writes. A test imports into
+  a scratch folder with it (or with the exe copied into one), never beside a build slot's exe. Empty is
+  unset.
+* `BF_TEST_DROP=<path>` and `BF_IMPORT_SHOTS=<folder>` (#763): an image dropped on the screen, and the
+  screen saved as the import goes: [import.md](import.md), "Test hooks".
 
 ## How it was checked
+
+#763's checks of the screen with the import, and of a run on an imported copy, are in
+[import.md](import.md), "How it was checked": the new message on the screen and the console, and the
+captures and schedules of runs on an imported `game\` against main's exe (0 frames differ).
 
 #762's build against main's 19c1ae6 exe, every run with `BF_MUTE=1`:
 

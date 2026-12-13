@@ -36,7 +36,7 @@ fn main() {
     let game = match Game::load(&dir) {
         Ok(g) => g,
         Err(e) => {
-            game_dir::Trouble::Unreadable { data: dir, error: e }.print();
+            game_dir::Trouble::Unreadable { data: dir, error: e }.print(None);
             std::process::exit(1);
         }
     };
