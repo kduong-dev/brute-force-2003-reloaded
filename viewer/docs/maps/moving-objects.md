@@ -5,8 +5,9 @@
 A placed object can move while the game runs, with everything solid about it: its collision, its
 level blocker (`<blocker object-instance>`) and the faces shots meet are where its model is drawn,
 every frame, and a character standing on it is carried along. It is the shared machinery of the
-vehicles (#552): nothing in the data moves one, the test hook does (`BF_TEST_MOVE_OBJECT`, below),
-and so does the map editor's selection (#187, [editor.md](../editor.md) "The selection": play_editor_select.rs
+vehicles (#552) and of the mover-trigger (#747, [triggers/mover-triggers.md](../triggers/mover-triggers.md):
+the bridges of m02_a and m02_c, and the pieces m04_a, m07_c and m14 raise or sink, `Triggers::put_movers`).
+The test hook moves one too (`BF_TEST_MOVE_OBJECT`, below), and so does the map editor's selection (#187, [editor.md](../editor.md) "The selection": play_editor_select.rs
 `Things::move_level`, a move or a turn of a level's object at a time, and a deleted one put 1000 m under
 where it was, so its undo can put it back; the scenery tool's pieces since #622, `move_collision`; a
 turret with its stand, placed or the level's, since #623; what the level keeps for an object elsewhere,
@@ -16,7 +17,8 @@ play_editor_follow.rs).
 * **What the game does.** It moves no type-2 game object (the hummer's class) by itself:
   FUN_001590a0 keeps object types 2 (OT_STATIC_GEOMETRY), 0x1a (OT_PLATFORM) and 0x1f
   (OT_WORLDBUTTON) off the world's list of moving objects ([code-map/other.md](../code-map/other.md)).
-  Its queries take every collidable object where it is that frame (the follow camera's wedge,
+  A mover-trigger sets its object's position or turn itself, each frame it runs (FUN_00205350,
+  through the object's vtable +0x48 / +0x4c; #747). Its queries take every collidable object where it is that frame (the follow camera's wedge,
   todo/126-follow-camera/answers.md Q8), so what's wanted is "solid where it's drawn". Standing on
   something that moves has one rule in the engine, the platform carry
   ([code-map/characters-and-motion.md](../code-map/characters-and-motion.md), 0x11da43-0x11daeb):

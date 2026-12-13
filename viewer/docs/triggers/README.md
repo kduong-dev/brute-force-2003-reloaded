@@ -39,6 +39,7 @@ kept whole for the classes later steps run. `Level::triggers` holds them in the 
 * [The damage plate](the-damage-plate.md)
 * [The damage sphere (#488)](the-damage-sphere.md)
 * [AI triggers: a level's goal lists for its characters (#428)](ai-triggers.md)
+* [Mover-triggers (#747): m02's bridges rise](mover-triggers.md)
 * [Edit mode](edit-mode.md)
 * [Test hooks](test-hooks.md)
 * [Verified](verified.md)
