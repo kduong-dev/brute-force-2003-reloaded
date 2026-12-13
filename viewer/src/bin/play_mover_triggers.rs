@@ -35,7 +35,8 @@
 //! (never moved) and m14_d's name none. The part path isn't run here: no level is known to need it
 //! (m14_d's is the one to check, mover-triggers.md). The pose is put at the end of the triggers'
 //! frame (`Triggers::put_movers`), with the object's collision, its model and its scenery record
-//! (play_moving.rs `move_placed`, #553), before the characters step: a character on the deck is lifted
+//! (play_moving.rs `move_placed`, #553), and the sound-triggers on the object follow it
+//! (`Triggers::object_moved`), before the characters step: a character on the deck is lifted
 //! with it (play.rs's ground loop) and carried along (`Arena::carry`), as on BF_TEST_MOVE_OBJECT's
 //! slide.
 //!
@@ -293,7 +294,8 @@ impl Triggers {
     /// game's FUN_00205350 sets them in the update; here at the end of `run`, before the characters
     /// step, as BF_TEST_MOVE_OBJECT's slide puts its object before them): each object's collision made
     /// movable at its placement at its first move (`Arena::movable`) and moved with its model and its
-    /// scenery record (play_moving.rs `move_placed`). They wait while the scenery's list isn't made
+    /// scenery record (play_moving.rs `move_placed`); the sound-triggers on it told where it is
+    /// (`Triggers::object_moved`, FUN_00205fb0). They wait while the scenery's list isn't made
     /// (`Scenery::is_ready`: it finds a breakable's model by where it stands, and the 16 objects have
     /// hit points). A pose where the object is moves nothing. BF_MOVING_LOG prints each move.
     pub(super) fn put_movers(&mut self, roots: &Query<(Entity, &LevelObject)>, transforms: &mut Query<&mut Transform>,
@@ -325,6 +327,12 @@ impl Triggers {
                 let _ = arena.movable(object, placement);
             }
             let cost = crate::moving::move_placed(&arena, object, Transform::from_matrix(to), found.root, transforms, scenery);
+            // a sound-trigger whose first object this is plays where the object is now, and its voice
+            // follows it (FUN_00205fb0), as on an object a script moves: m07_c's h_133f6a6c,
+            // h_09d28b3b and h_ee50cfe8 on h_01635c74, which trigger_mover307 sinks 30 m
+            if let Some(&name) = self.live[i].t.objects.first() {
+                self.object_moved(name, to.w_axis.truncate());
+            }
             if log {
                 let who = self.who(i);
                 if first {

@@ -702,8 +702,9 @@ pub struct Triggers {
     /// level's usable objects)
     reticules: Vec<ReticuleSet>,
     /// the level objects a script has moved (a START_PATH_ANIMATION or an ATTACH_ENTITY,
-    /// play_script.rs, #392) by name: where each is now. A sound-trigger whose first object is one
-    /// plays at it and its voice follows it (FUN_00205fb0: e40's dropship engines on `shrikedrop`)
+    /// play_script.rs, #392), or a mover-trigger (#747), by name: where each is now. A sound-trigger
+    /// whose first object is one plays at it and its voice follows it (FUN_00205fb0: e40's dropship
+    /// engines on `shrikedrop`, m07_c's sounds on the h_01635c74 that sinks)
     moved: HashMap<u32, Vec3>,
     /// the mover-triggers' places in `live` (play_mover_triggers.rs: `put_movers` puts their poses)
     movers: Vec<usize>,
@@ -1712,8 +1713,9 @@ impl Triggers {
         }
     }
 
-    /// A level object moved by a script (#392, see `moved`), or by the map editor's selection (#624,
-    /// play_editor_follow.rs): where it is now.
+    /// A level object moved by a script (#392, see `moved`), by the map editor's selection (#624,
+    /// play_editor_follow.rs) or by a mover-trigger (#747, play_mover_triggers.rs `put_movers`):
+    /// where it is now.
     pub fn object_moved(&mut self, name: u32, at: Vec3) {
         self.moved.insert(name, at);
     }

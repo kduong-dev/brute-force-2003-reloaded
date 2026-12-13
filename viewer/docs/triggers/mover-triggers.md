@@ -131,8 +131,11 @@ and start-amount is 0. Fourteen name their own object as the part; m02_b's and m
   (play_moving.rs `move_placed`, [maps/moving-objects.md](../maps/moving-objects.md), #553). This
   happens before the characters step, so a character on the deck stands on it where it is that frame.
   The object's collision is made movable at its first move (`Arena::movable`); one with no collision
-  has only its model moved. Movers wait until the scenery's list is made (`Scenery::is_ready`), because
-  the bridges are breakables found by where they stand.
+  has only its model moved. A sound-trigger whose first object it is plays where the object is now,
+  and its voice follows it (`Triggers::object_moved`, FUN_00205fb0), as on an object a script moves:
+  m07_c's h_133f6a6c, h_09d28b3b and h_ee50cfe8 are on h_01635c74, which trigger_mover307 sinks
+  30 m. Movers wait until the scenery's list is made (`Scenery::is_ready`), because the bridges are
+  breakables found by where they stand.
 * **No new system.** `put_movers` runs inside `triggers::run`, which takes the level objects' roots,
   the transforms and the scenery as one more parameter, so Update's order is the same as before (#240).
 
@@ -234,6 +237,20 @@ frame (`python tools/capture_diff.py frames`).
     (MOVE_BACKWARD, fired at 5 s) and stops at 0 at 8.00 s.
   * m07_b's spinner takes its ENTER_DETECTOR as OPERATE and neither turns nor logs a move.
   * Nobody has looked at these levels' frames, or at what starts the movers in play.
+* **m07_c, the sounds on a sinking object** (the review of #747). The command:
+  `BF_MAP=m07_c BF_TRIGGER_LOG=1 BF_SOUND_LOG=1 BF_MOVING_LOG=1` and
+  `BF_TRIGGER_FIRE="h_13dbdc5f,DESTROYED,1.0;...;h_13dbdc5f,DESTROYED,1.7;h_133f6a6c,TIMER_PULSE,10;h_ee50cfe8,TIMER_PULSE,18"`,
+  300 frames: eight DESTROYED, from 1.0 to 1.7 s, 0.1 s apart.
+  * The eight DESTROYED are the deaths trigger_calculator173 (h_13dbdc5f) counts. It sends CALCULATOR
+    at 1.73 s, and its timer308 (h_03188e92) starts the four movers at 4.73 s.
+  * trigger_sound191 (h_133f6a6c, Type 1, on h_01635c74) then plays at 10.07 s at [29.1, 73.2, 2.6],
+    the object 13 m down.
+  * trigger_sound585 (h_ee50cfe8) plays at 18.00 s at [29.1, 56.3, 2.6], 30 m down. The trigger log
+    and the voice's `BF_SOUND_LOG` line both give these places.
+  * The build before the fix played both at the object's placement, [29.1, 86.3, 2.6].
+  * Only the places the sounds start at were seen. A voice's follow (`VoiceAct::Move`) logs nothing,
+    and under BF_MUTE no voice plays, so that trigger_sound191's voice goes on down with the object
+    over its 5.55 s is the shared path's (#392's), not seen here.
 * **No change elsewhere.** The schedule dump (`BF_SCHEDULE_DUMP=1`, m02_a, 3 frames) of the branch
   and of main's bb9029a: the same 745 `SCHED` lines, `triggers::run` at Update 90 in both. The
   tutorial (`BF_TEST_GOTO=-36.4,37.3,-57.3,22.9`, 150 frames) and sdm_e34 (`BF_TEST_GOTO=0,0,0,-20`,

@@ -673,8 +673,8 @@ impl Triggers {
     }
 
     /// Where an object that moves is now: a character (a spawn-trigger's copy for a spawn-trigger)
-    /// as it stands, or a level object a script has moved (`Triggers::moved`); None for one that
-    /// stays where the level places it.
+    /// as it stands, or a level object a script or a mover-trigger has moved (`Triggers::moved`);
+    /// None for one that stays where the level places it.
     fn object_place(&self, object: u32) -> Option<Vec3> {
         self.seen(self.copy_or(object)).map(|c| c.feet).or_else(|| self.moved.get(&object).copied())
     }
@@ -995,7 +995,7 @@ impl Triggers {
             return;
         }
         // a positional voice follows its object as it moves (a character's, or a placed one a
-        // script moves, #392: a placed one stays)
+        // script moves, #392, or a mover-trigger, #747: a placed one nothing moves stays)
         if s.voice != 0 && positional(s.data.kind) && s.object != 0 {
             let (voice, object) = (s.voice, s.object);
             if let Some(at) = self.object_place(object) {
