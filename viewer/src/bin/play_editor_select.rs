@@ -28,8 +28,8 @@
 //!    ground and falls from where it's let go in the air (play_pickups.rs `PutDown`), as the object
 //!    tool puts one (#116).
 //!  - **Under the ground** (#769, the product owner's ask: a half-buried rock, a crate set into the
-//!    floor): a placed piece of scenery, breakable, turret, stand, hummer or effect that stays
-//!    (`Things::sinks`) taken down with Alt held (Page Down, Shift + the wheel, a Shift-drag, which reads
+//!    floor): a placed piece of scenery, breakable, turret, stand or effect that stays (`Things::sinks`;
+//!    not a hummer, whose drive's wheel rays would start inside the floor) taken down with Alt held (Page Down, Shift + the wheel, a Shift-drag, which reads
 //!    Alt each frame) doesn't stop at the ground: it goes on by the same steps and grid, its lowest point
 //!    under the floor under it, which stays its ground. Its listing keeps how deep (`Placement::sunk`,
 //!    `Lie`), and its ground is looked for from where it would stand on it (`Things::base`), so its notes
@@ -37,8 +37,9 @@
 //!    on the floor it's set into, Page Down without Alt takes it no further down (nor up onto the
 //!    ground) and Page Up brings it up by the step. A copy is set as deep where it's put, an undo or a
 //!    redo puts the depth back, a map file saves it (play_editor_maps.rs `sunk`), and the map editor's
-//!    ground sculpted under it takes it along, its depth kept (`reseat`). An NPC, a loose object and a
-//!    light keep to the ground with Alt as without, and a level's object has no stop to pass.
+//!    ground sculpted under it takes it along, its depth kept (`reseat`). An NPC, a loose object, a
+//!    light and a hummer keep to the ground with Alt as without, and a level's object has no stop to
+//!    pass. Alt lifts the stop only going down: up, a piece under a low walkway stops on it as before.
 //!  - **The level's own objects** (`Things::move_level`) move with their collision, their blocker and
 //!    the faces shots meet (#553: `Arena::movable` at the level's placement, `Arena::move_object`),
 //!    a breakable one's record too (play_scenery.rs `Scenery::moved`; its decals follow its model,
@@ -370,6 +371,13 @@ struct Lie {
 }
 
 impl Lie {
+    /// Whether it lies as `other` does: in the air the same, and as deep within 1e-4 m, the tolerance of
+    /// the pose's own "is there already" (`edit`'s `pose_step`: a depth worked out again from the same
+    /// place differs from the listing's in its last bits, #769's review).
+    fn same_as(&self, other: &Lie) -> bool {
+        self.air == other.air && (self.sunk - other.sunk).abs() < 1e-4
+    }
+
     /// The words a move's message ends its place with: ", in the air", ", 0.40 m under the ground"
     /// (#769), or none on the ground.
     fn words(&self) -> String {
@@ -405,13 +413,14 @@ impl UpDown {
     /// (the floor it's measured against), and how it lies there. A move down stops with its origin its
     /// least height over the ground (#187), but one that sinks with Alt held (`deep`, #769) goes on under
     /// it by the step; one set into the ground already isn't taken further down without Alt, nor brought
-    /// up onto the ground (it stays where it is, or comes up by the step). In the air once more than
-    /// ON_GROUND over its stop (a placed one); set into the ground as far as its lowest point is under it
-    /// (`depth_under`, one that sinks).
+    /// up onto the ground (it stays where it is, or comes up by the step). Alt lifts the stop only going
+    /// down (#769's review: taken up under a low walkway, the floor over it, it stops on it as without,
+    /// not inside it). In the air once more than ON_GROUND over its stop (a placed one); set into the
+    /// ground as far as its lowest point is under it (`depth_under`, one that sinks).
     fn to(&self, y: f32, from: f32, ground: f32, deep: bool) -> (f32, Lie) {
         let to = match self.rest {
             None => y,
-            Some(_) if self.sinks && deep => y,
+            Some(_) if self.sinks && deep && y < from => y,
             Some(r) if self.sunk > 0.0 => y.max((ground + r).min(from)),
             Some(r) => y.max(ground + r),
         };
@@ -589,11 +598,12 @@ fn class_of(thing: &Thing) -> Class {
 }
 
 /// Whether placed thing `thing` goes under the ground with Alt held (#769, `Things::sinks`): one that
-/// hangs or is solid (a piece of scenery, a breakable, a turret, a stand, a hummer, an effect that
-/// stays); not an NPC, a loose object or a light. A map file's load gives only these their depth
-/// (play_editor_maps.rs `load_things`).
+/// hangs or is solid (a piece of scenery, a breakable, a turret, a stand, an effect that stays); not an
+/// NPC, a loose object or a light, nor a hummer (#769's review: its drive casts its wheels' rays and
+/// finds its contacts from its body down, play_vehicles.rs, which would start inside the floor). A map
+/// file's load gives only these their depth (play_editor_maps.rs `load_things`).
 pub(super) fn sinks(thing: &Thing) -> bool {
-    matches!(class_of(thing), Class::Hung | Class::Solid)
+    matches!(class_of(thing), Class::Hung | Class::Solid) && !matches!(thing, Thing::Object { kind: Kind::Vehicle(_), .. })
 }
 
 /// The ground's height under (x, z) for a thing of `class`, the floor looked for from `base`
@@ -1489,12 +1499,15 @@ impl Things<'_, '_> {
     }
 
     /// Whether Alt takes it under the ground (#769, the product owner's: a half-buried rock, a crate set
-    /// into the floor): a placed thing that hangs or is solid (`sinks`: a piece of scenery, a breakable,
-    /// a turret, a stand, a hummer, an effect that stays), whose stop (`rest`) it passes. Not an NPC, a
-    /// loose object or a light, which keep to the ground with Alt as without, nor a level's object, which
-    /// has no stop.
+    /// into the floor): a placed thing that hangs or is solid but a hummer (`sinks`: a piece of scenery, a
+    /// breakable, a turret, a stand, an effect that stays), whose stop (`rest`) it passes. Not an NPC, a
+    /// loose object, a light or a hummer, which keep to the ground with Alt as without, nor a level's
+    /// object, which has no stop.
     fn sinks(&self, key: Key) -> bool {
-        matches!((self.class(key), key), (Class::Hung | Class::Solid, Key::Placed(_)))
+        match key {
+            Key::Placed(id) => self.listing(id).is_some_and(|p| sinks(&p.thing)),
+            Key::Level(_) => false,
+        }
     }
 
     /// How far (m) under its ground its lowest point is set (#769, its listing's `Placement::sunk`): 0
@@ -2485,7 +2498,7 @@ fn edit(op: Op, k: Key, sel: &mut Selection, things: &mut Things, cx: &mut Cx) {
             cx.say(format!("Can't move {name}: {why}"));
             return;
         }
-        if to.0.translation.distance(from.translation) < 1e-4 && to.0.rotation.angle_between(from.rotation) < 1e-4 && to.1 == lie {
+        if to.0.translation.distance(from.translation) < 1e-4 && to.0.rotation.angle_between(from.rotation) < 1e-4 && to.1.same_as(&lie) {
             cx.say(format!("{name} is there already ({})", snap.words()));
             return;
         }
@@ -3226,6 +3239,14 @@ mod tests {
         // (up with Alt as without, in the air past the stop)
         assert_eq!(piece.to(11.3, 10.3, ground, true), piece.to(11.3, 10.3, ground, false));
         assert!(piece.to(11.3, 10.3, ground, false).1.air);
+        // (the review's: taken up with Alt under a low walkway, its floor at 12, it stops on it as
+        // without, not inside it; Alt lifts the stop only going down)
+        assert_eq!(piece.to(10.8, 10.3, 12.0, true), piece.to(10.8, 10.3, 12.0, false));
+        assert_eq!(piece.to(10.8, 10.3, 12.0, true).0, 12.3);
+        // (the review's: a depth worked out again in its last bits is as deep, "is there already")
+        let deep = Lie { air: false, sunk: 0.4 };
+        assert!(deep.same_as(&Lie { sunk: 0.4 + 1e-7, ..deep }) && deep.same_as(&deep));
+        assert!(!deep.same_as(&Lie { sunk: 0.41, ..deep }) && !deep.same_as(&Lie { air: true, ..deep }));
         // (set 0.5 m in: no deeper without Alt, nor up onto the ground; up by the step, out and in the air)
         let sunk = UpDown { sunk: 0.5, ..piece };
         assert_eq!(sunk.to(9.3, 9.8, ground, false).0, 9.8);
@@ -3246,6 +3267,9 @@ mod tests {
         let rock = Thing::Scenery { zone: "e34".into(), kind: 3, archetype: 4, light: LightUse::Level };
         let npc = Thing::Npc { id: 1, kind: 2, team: 0, fight: false, follow: false, frozen: false, placement: None, weapon: None };
         assert!(sinks(&rock) && !sinks(&npc));
+        // (nor a hummer, the review's: its drive's wheel rays would start inside the floor)
+        let hummer = Thing::Object { label: "Hummer".into(), kind: Kind::Vehicle(HUMMER), team: None, light: LightUse::Level };
+        assert!(!sinks(&hummer) && class_of(&hummer) == Class::Solid);
         let clip = |air: bool, height: f32| Clip { thing: rock.clone(), yaw: 0.0, air, height };
         assert_eq!((clip(false, -0.4).sunk(), clip(false, 0.0).sunk(), clip(true, 2.0).sunk()), (0.4, 0.0, 0.0));
     }
