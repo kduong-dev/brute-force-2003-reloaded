@@ -759,14 +759,18 @@ write, and the push after the close `pitch 0.000, AIMING INVERTED`; the file has
       the plain run, and `hud = false` from the start differs in all 45). The special-use ring and the
       scope's pass read it too: that was checked by reading the code; no countdown or scope was staged
       under a mid-level change (**untested**).
-    * **AIMING and a change from outside** (`BF_MAP=e34 BF_SCRIPT=off BF_PAUSE_LOG=1
+    * **AIMING and a change from outside** (#510's review, before #760 took the pause menu's AIMING row
+      off; `BF_MAP=e34 BF_SCRIPT=off BF_PAUSE_LOG=1
       BF_TEST_PAUSE="look:100@1.5;esc@3;a@6;look:100@8" BF_TEST_SETTINGS="aim_invert=true@4.5"`): the pause
       menu opened with AIMING STANDARD, the setting went INVERTED at 4.5 s under it, and A at 6 s
       closed it with the setting still INVERTED (the next push of 100 px moved the view +0.4, the other way:
       `pitch 0.000, AIMING INVERTED`; the first version compared the menu's choice with the setting as it
       stood at the close, so by its code it wrote the opening choice back over the change). The menu's own
-      change still applies (`esc@3;down@4;down@5;right@6;a@7`: "AIMING is now INVERTED", the next push
-      the other way).
+      change still applied (`esc@3;down@4;down@5;right@6;a@7`: "AIMING is now INVERTED", the next push
+      the other way). **Since #760** the menu writes no setting at all: the first recipe gives the same
+      `pitch 0.000, AIMING INVERTED` after A on RESUME GAME closes it (checked on #760's build), and the
+      second's two downs reach SETTINGS, where Right does nothing and A opens the settings screen; the
+      menu's way to aiming is that screen's GAMEPLAY row, the recipe at the start of this section.
   * **A slider off its grid, by the OPTIONS screen** ([menu.md](menu.md): `look_sensitivity = 0.33`,
     `mouse_sensitivity = 1.05` in a scratch file, one right and one left on each): the file has `0.35` /
     `1.2` after the rights and `0.3` / the default (a comment) after the lefts; the first build wrote

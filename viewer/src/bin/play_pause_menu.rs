@@ -1060,7 +1060,9 @@ pub fn plugin(app: &mut App) {
         .add_systems(OnExit(AppState::Playing), end)
         // (a voice that starts under the pause is held as it appears, `quiet`)
         .add_observer(quiet)
-        // (the hook's keys go in as keyboard events before bevy_input reads them)
+        // (the hook's keys go in as keyboard events, and since #760 its mouse buttons and wheel as the
+        // mouse's events, before bevy_input reads them: after `EventUpdates`, so after BF_BACKGROUND's
+        // `drop_mouse` too, which runs before it and would clear them)
         .add_systems(First, inject.after(EventUpdates).run_if(in_state(AppState::Playing)))
         // (the pause is taken and given back at a frame's start, before any system reads the
         // clock; the input is read once every other menu has taken what it wants of the frame:
@@ -1608,8 +1610,10 @@ fn input(mut menu: ResMut<PauseMenu>, mut set: ParamSet<(menu::ScreenInput, (Env
     // (the hook's `row:<name>` of this frame is taken now: it acts in this frame, where the menu takes
     // presses, or not at all, as a press of a key would; #514's review)
     let hook_row = menu.hook_row.take();
-    // (the mouse's frame, before the presses are taken off the game: #760)
-    let moved = cursor.read().count() > 0 || std::mem::take(&mut menu.cursor_moved);
+    // (the mouse's frame, before the presses are taken off the game: #760. The hook's move is taken
+    // every frame, a real cursor's moves with it or not, so it never waits for a later frame)
+    let hook_moved = std::mem::take(&mut menu.cursor_moved);
+    let moved = cursor.read().count() > 0 || hook_moved;
     let (left, right) = (clicks.just_pressed(MouseButton::Left), clicks.just_pressed(MouseButton::Right));
     let turned = notches(&scroll, &mut menu.wheel_part);
     if !menu.is_open() {

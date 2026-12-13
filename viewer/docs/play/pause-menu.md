@@ -633,7 +633,9 @@ own are at the end of this section):
     Settings" at 4.07, each with the move sound h_ed2b5e99; the point between RESUME GAME and RESTART
     MISSION (4.53) and the one off the panel (5.07) select nothing, and Up at 5.53 goes on from SETTINGS
     to RESTART MISSION as the keys do. Frames 40, 47, 62, 70, 77 and 85 pulse RESUME GAME, QUIT,
-    SETTINGS, SETTINGS, SETTINGS and RESTART MISSION.
+    SETTINGS, SETTINGS, SETTINGS and RESTART MISSION. After the review's fix (the hook's move is taken
+    in every frame, a real cursor's moves with it or not, where the first build left it for a later
+    frame when the window had moved the cursor too) the same run: 110 of 110 frames and the log the same.
   * **Clicks** (`BF_SOUND_LOG=1`, `esc@2;click:320,258@3;click:400,320@4;rclick@5;esc@6;click:320,183@7`,
     130 frames): the click on QUIT selects it and is A ("A (a left click): Ask(Quit)", the select sound
     h_e6b8bf54): its box (frame 50); the click on the box's B Back is B ("B (a left click): Back"): the
