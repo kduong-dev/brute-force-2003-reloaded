@@ -1,8 +1,9 @@
 //! The in-game pause menu (#40; viewer/docs/play/pause-menu.md): START (the demo's Escape) opens
 //! game-options' menu h_fdcd29b4, OPTIONS, over the frozen game: RESUME GAME, RESTART MISSION,
-//! RESTART CHAPTER (a later zone only), AIMING: STANDARD / INVERTED and QUIT, 272 x 204 at (184,
-//! 138) on the 640 x 480 screen. Written from the code (todo/40-pause-menu leads.md; the addresses
-//! are in the comments and viewer/docs/code-map/) and measured on six takes (spec.md).
+//! RESTART CHAPTER (a later zone only), AIMING: STANDARD / INVERTED, Reloaded's own SETTINGS (#514)
+//! and QUIT, 272 x 204 at (184, 138) on the 640 x 480 screen. Written from the code
+//! (todo/40-pause-menu leads.md; the addresses are in the comments and viewer/docs/code-map/) and
+//! measured on six takes (spec.md).
 //!
 //! **Opening** (the player manager's world-update step, FUN_0008c8c0): `VB_PAUSE`, START, opens it
 //! for the player who pressed it in every mode, unless the cutscene bit is set (world+0xc50 bit 4:
@@ -62,6 +63,15 @@
 //!    down; the turn isn't touched. The demo has no profiles (#27): the choice is the settings'
 //!    (`Settings::aim_invert`, play_settings.rs, #506), which the settings file keeps from one
 //!    run to the next;
+//!  * SETTINGS (Reloaded's own, #514: the game has none; AIMING stays, the product owner's decision
+//!    10) is a button in QUIT's style between AIMING and QUIT, its place one row under AIMING's
+//!    (`places`: with RESTART CHAPTER hidden it is at AIMING's data y, 110, and QUIT at its own 135;
+//!    shown, the sixth row puts QUIT at 160, so the panel's body grows by a row and the legends and
+//!    the bottom band go down by as much, `GROW_AT`). A on it (the select sound) keeps a moved AIMING
+//!    as any way out but B does, then opens the front end's OPTIONS screen in the menu's place over
+//!    the frozen game (play_pause_settings.rs), the menu hidden as under a box, its clocks standing;
+//!    the game stays paused. That screen's Back brings the menu back as it was, SETTINGS selected,
+//!    AIMING's spinner at the setting as the screen left it (`Menu::settings_closed`);
 //!  * QUIT asks "Are you sure you want to quit and lose your progess in this chapter?" (sic,
 //!    h_1e86e447) in a one-player campaign, "Are you sure you want to quit?" (h_fa796b36) in any
 //!    other mode, then FUN_00085090 -> FUN_00084f50: in a campaign the front end's main menu with
@@ -95,8 +105,8 @@
 //! **Sounds** (game-options' `<global-sounds>`, the events the menu sends, 0x100250, 0x1096a6,
 //! 0x10c460; played 2D at the library's volume): a move up or down h_ed2b5e99 (`menu_selection_
 //! change`), a flip of AIMING h_1dffc5a1 (`menu_spinner_change`), A on an item that takes it
-//! h_e6b8bf54 (`menu_selection_made`: a box, RESUME GAME, AIMING). The open, B, a box's answer and
-//! the close have none.
+//! h_e6b8bf54 (`menu_selection_made`: a box, RESUME GAME, AIMING, and Reloaded's SETTINGS). The
+//! open, B, a box's answer and the close have none.
 //!
 //! **Keys** (the pad's START and BACK stand for START and BACK; the keyboard is the demo's): Escape
 //! or the pad's START opens it. Open: Up / Down / W / S or the d-pad move (wrapping), Left /
@@ -106,21 +116,29 @@
 //! are taken (so Backspace doesn't leave the map, Tab doesn't step the item box, a click doesn't
 //! fire), the mouse is released (the Escape that used to free it opens this) and the close
 //! captures it again (never under BF_BACKGROUND). Not in a cutscene, not in the editor's edit mode
-//! nor in a test session (`--test`, the map editor: Escape frees the mouse there, as it did).
+//! nor in a test session (`--test`, the map editor: Escape frees the mouse there, as it did). The
+//! settings screen has the front end's OPTIONS keys and mouse, the pad's START as A and BACK as B
+//! (play_pause_settings.rs), and its presses are taken off the game the same way (`input`).
 //!
 //! **Test hooks** (neither reads the keyboard, which BF_BACKGROUND takes away):
-//!  * `BF_TEST_PAUSE=<button>[:<arg>]@<s>[;...]`: those buttons pressed at those times, seconds of
-//!    the run since the LOADING cover went (real time, the capture's steps under BF_CAPTURE: the
-//!    game's clock stops under the menu, this one doesn't), once, in the first map of the run
-//!    only (a restart would play them again). The buttons are `esc` (opens it; open, B),
+//!  * `BF_TEST_PAUSE=<button>[:<arg>]@<s>[:<held s>][;...]`: those buttons pressed at those times,
+//!    seconds of the run since the LOADING cover went (real time, the capture's steps under
+//!    BF_CAPTURE: the game's clock stops under the menu, this one doesn't), once, in the first map of
+//!    the run only (a restart would play them again). The buttons are `esc` (opens it; open, B),
 //!    `start` (opens it; open, the pad's START: A), `back` (B), `a`, `b`, `up`, `down`, `left`,
-//!    `right`, `look:<px>` (the mouse moves that many pixels down, an up-and-down turn of the view
-//!    that AIMING flips and Mouse Sensitivity scales, 0.004 rad a pixel times it, #510; a test run's
-//!    BF_TEST_GOTO sets the view itself, so use none) and
-//!    `key:<name>` (any key by its name: a letter, a digit, `tab`, `space`, `enter`, `esc`,
-//!    `backspace`, `shift`...). `esc`, `a`, `b`, `up`... and `key:` go in as keyboard events, as a
-//!    pressed key's, so every system that reads the keys sees them (the tutorial's START gate,
-//!    the mouse's release); `start` and `back` are the pad's, which has no entity under
+//!    `right`, `row:<name>` (that row selected with the move sound, as a move onto it: `resume`,
+//!    `restart`, `chapter`, `aiming`, `settings`, `quit`, so a test needn't count the rows to SETTINGS
+//!    or QUIT, whose places change with RESTART CHAPTER; #514. In its own frame only, as a key's
+//!    press: nothing where the menu takes no press, closed, in a box or under the settings screen),
+//!    the settings screen's `x` (R: reset the tab), `tab_prev` (Q) and `tab_next` (E), `look:<px>`
+//!    (the mouse moves that many pixels down, an up-and-down turn of the view that AIMING flips and
+//!    Mouse Sensitivity scales, 0.004 rad a pixel times it, #510; a test run's BF_TEST_GOTO sets the
+//!    view itself, so use none) and `key:<name>` (any key by its name: a letter, a digit, `tab`,
+//!    `space`, `enter`, `esc`, `backspace`, `shift`...). `esc`, `a`, `b`, `up`, `x`... and `key:` go
+//!    in as keyboard events, as a pressed key's, so every system that reads the keys sees them (the
+//!    tutorial's START gate, the mouse's release); a key with a time held (`right@6:1.5`) stays down
+//!    that long, which the settings screen repeats as a held key (its sliders), and is let go when
+//!    the map ends before that (`end`); `start` and `back` are the pad's, which has no entity under
 //!    BF_BACKGROUND.
 //!  * `BF_PAUSE_PROBE=<s>[m][,<s>[m]...]`: a silent voice (a looping menu sound at volume 0, a real
 //!    sink with no sound) is started at each of those times of the run's clock, and with
@@ -131,7 +149,8 @@
 //!  * `BF_MATCH_QUIT=select`: QUIT in a match goes to that map's SELECT MISSION instead of the
 //!    main menu (`MATCH_QUIT`).
 //!  * `BF_PAUSE_LOG=1`: the menu's events (open, each press and what it did, the close, the clock
-//!    it holds, the voices paused and resumed) with the run's clock. BF_SOUND_LOG shows the sounds
+//!    it holds, the voices paused and resumed; the settings screen's opening, each press it takes with
+//!    the page it leaves it on, and its Back) with the run's clock. BF_SOUND_LOG shows the sounds
 //!    it plays and every sound the world starts: while it is up, its own and a sound the first
 //!    paused frame starts (a USE chain's), which `quiet` holds at once; the rest wait for the close.
 //!    A `look:<px>` push logs its line (play.rs `read_input`, #510): the pitch it gave, AIMING, the
@@ -154,7 +173,7 @@ use bf_viewer::bf::character::{CampaignLevel, Game};
 use bf_viewer::bf::menus::{GameMenu, ItemKind, MenuStyle};
 
 use super::fonts::RecordText;
-use super::mission::endmenu::{clear_presses, confirm_box, legend, pictures, root, text_item, BOX_AT};
+use super::mission::endmenu::{clear_presses, confirm_box, legend, pictures_grown, root, text_item, BOX_AT};
 use super::mission::{go, string, Console, Go, MissionMode, S_SAVING, S_SAVING_CAMPAIGN};
 use super::objectives::ObjectivesControls;
 use super::triggers::panels::ICON12_ATLAS;
@@ -192,8 +211,17 @@ const SND_CHANGE: u32 = 0x1DFF_C5A1;
 /// mirrored at its right (0x10c490), centred down.
 const ARROW: u32 = 0x158F_87C1;
 const ARROW_SIZE: f32 = 32.0;
-/// The menu's place over the game's pictures: the end screen's is 25, its box 26.
-const MENU_Z: i32 = 25;
+/// The menu's place over the game's pictures: the end screen's is 25, its box 26. The settings screen
+/// takes it in the menu's place (play_pause_settings.rs, #514).
+pub(crate) const MENU_Z: i32 = 25;
+/// The SETTINGS row's word (#514): Reloaded's own (the game's pause menu has no such row; its title is
+/// already "OPTIONS", h_1eb07ca1), in capitals as the other rows are, drawn in QUIT's button style
+/// (h_0138c5f0).
+const SETTINGS_WORD: &str = "SETTINGS";
+/// The line under the data's rows (QUIT's box is 135-155) and over its legends (175) and its frame's
+/// bottom band (172) where the panel grows when the menu has a row more than the data's five (the
+/// SETTINGS row with RESTART CHAPTER shown: `places`, play_endmenu.rs `pictures_grown`).
+const GROW_AT: f32 = 160.0;
 /// A pulse's half period (s): FUN_000ee640 sets the colour block's period at item+0x40 to 0.5.
 const PULSE_PERIOD: f32 = 0.5;
 /// How long the picture is black between an accepted QUIT and the front end's main menu (s): take08
@@ -211,18 +239,21 @@ const PAUSE: u32 = super::PAUSE_MENU;
 // The menu as a state machine: rows, selection, pulses, the AIMING choice and the box.
 // ---------------------------------------------------------------------------------------------
 
-/// A row of the menu, in the data's order (resume, restart, chapter, aiming, quit).
+/// A row of the menu, in the data's order (resume, restart, chapter, aiming, quit), with Reloaded's
+/// own SETTINGS between AIMING and QUIT (#514).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Row {
     Resume,
     Restart,
     Chapter,
     Aiming,
+    /// Reloaded's own (#514): the front end's OPTIONS screen over the paused game
+    Settings,
     Quit,
 }
 
 impl Row {
-    /// The row's item in the data.
+    /// The row's item in the data (SETTINGS has none: it is drawn from QUIT's, `build`).
     fn of(name: u32) -> Option<Row> {
         Some(match name {
             I_RESUME => Row::Resume,
@@ -230,6 +261,19 @@ impl Row {
             I_CHAPTER => Row::Chapter,
             I_AIMING => Row::Aiming,
             I_QUIT => Row::Quit,
+            _ => return None,
+        })
+    }
+
+    /// The row by its BF_TEST_PAUSE name (`row:<name>`): resume, restart, chapter, aiming, settings, quit.
+    fn named(name: &str) -> Option<Row> {
+        Some(match name.trim().to_ascii_lowercase().as_str() {
+            "resume" => Row::Resume,
+            "restart" => Row::Restart,
+            "chapter" => Row::Chapter,
+            "aiming" => Row::Aiming,
+            "settings" => Row::Settings,
+            "quit" => Row::Quit,
             _ => return None,
         })
     }
@@ -285,6 +329,8 @@ pub(crate) enum Act {
     Back,
     /// the box was accepted (A in it)
     Accept(Ask),
+    /// SETTINGS: the settings screen opens in the menu's place (#514, play_pause_settings.rs)
+    Settings,
 }
 
 /// What `Menu::press` came to: a sound, if it makes one, and an act.
@@ -347,7 +393,7 @@ impl Pulse {
 
 /// The menu's state while it is up (the pure part of `PauseMenu`): which rows it shows, which is
 /// selected, each row's pulse, the arrows' pulse, the AIMING choice as shown and the one it opened
-/// with, and the question a box asks while one is up.
+/// with, the question a box asks while one is up, and whether the settings screen is up in its place.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Menu {
     pub rows: Vec<Row>,
@@ -358,19 +404,48 @@ pub(crate) struct Menu {
     pub inverted: bool,
     /// the choice the menu opened with (the setting then): what a move of the spinner is measured
     /// from (`aim_to_apply`), not the setting as it is when the menu closes, which something outside
-    /// the menu may have changed while it was up (`BF_TEST_SETTINGS`; the OPTIONS screen once the
-    /// pause menu reaches it, #514)
+    /// the menu may have changed while it was up (`BF_TEST_SETTINGS`; the settings screen, #514,
+    /// after which `settings_closed` takes the setting as it is)
     pub opened: bool,
     pub asking: Option<Ask>,
+    /// the settings screen is up in the menu's place (#514): the menu takes no press and its clocks
+    /// stand, as under a box, until `settings_closed`
+    pub settings: bool,
 }
 
 impl Menu {
     /// A fresh menu (FUN_000fc210 builds it, 0x100d10 opens it): RESUME GAME selected (the first
     /// selectable item), every clock at 0, the spinner at the player's choice (FUN_000f7920).
-    /// `chapter`: RESTART CHAPTER shows (the zone isn't its level's first, FUN_000f7420).
+    /// `chapter`: RESTART CHAPTER shows (the zone isn't its level's first, FUN_000f7420). Reloaded's
+    /// SETTINGS row is always there, between AIMING and QUIT (#514).
     pub fn new(chapter: bool, inverted: bool) -> Menu {
-        let rows: Vec<Row> = [Row::Resume, Row::Restart, Row::Chapter, Row::Aiming, Row::Quit].into_iter().filter(|r| chapter || *r != Row::Chapter).collect();
-        Menu { pulses: vec![Pulse::START; rows.len()], rows, selected: 0, arrow: Pulse::START, inverted, opened: inverted, asking: None }
+        let rows: Vec<Row> = [Row::Resume, Row::Restart, Row::Chapter, Row::Aiming, Row::Settings, Row::Quit].into_iter()
+            .filter(|r| chapter || *r != Row::Chapter).collect();
+        Menu { pulses: vec![Pulse::START; rows.len()], rows, selected: 0, arrow: Pulse::START, inverted, opened: inverted, asking: None, settings: false }
+    }
+
+    /// BF_TEST_PAUSE's `row:<name>`: that row selected, with the move sound if the focus moved (as a
+    /// move onto it would); nothing for a row the menu doesn't show, nor in a box or under the
+    /// settings screen.
+    pub fn select(&mut self, row: Row) -> Step {
+        let to = self.rows.iter().position(|r| *r == row);
+        match to {
+            Some(k) if k != self.selected && self.asking.is_none() && !self.settings => {
+                self.selected = k;
+                Step { sound: Some(Sfx::Move), act: Act::None }
+            }
+            _ => Step { sound: None, act: Act::None },
+        }
+    }
+
+    /// The settings screen's Back (#514): the menu is back as it was left, SETTINGS selected and its
+    /// clocks going on from where they stood, and AIMING's spinner shows the setting as it is now
+    /// (`now`: the screen's own AIMING row may have changed it), which is also what a later move of
+    /// it is measured from.
+    pub fn settings_closed(&mut self, now: bool) {
+        self.settings = false;
+        self.inverted = now;
+        self.opened = now;
     }
 
     /// The AIMING choice to write to the settings when the menu closes without B (FUN_000f7960,
@@ -393,6 +468,10 @@ impl Menu {
     /// rest does nothing (the box's only item takes A, FUN_00100ea0; B is its `auto-close`).
     pub fn press(&mut self, button: Button) -> Step {
         let step = |sound: Option<Sfx>, act: Act| Step { sound, act };
+        // (the settings screen's presses are its own: play_pause_settings.rs)
+        if self.settings {
+            return step(None, Act::None);
+        }
         if let Some(ask) = self.asking {
             return match button {
                 Button::A => {
@@ -425,11 +504,16 @@ impl Menu {
             }
             Button::Left | Button::Right => step(None, Act::None),
             // (0xf8ab0: RESUME GAME and AIMING close, the others open their box; the button's
-            // own action sends menu_selection_made first, 0x1096a6)
+            // own action sends menu_selection_made first, 0x1096a6. SETTINGS, Reloaded's, opens the
+            // settings screen in the menu's place with the same sound, as a row that opens a box)
             Button::A => match self.row() {
                 Row::Resume | Row::Aiming => step(Some(Sfx::Select), Act::Close { apply: true }),
                 Row::Restart => self.ask(Ask::Restart),
                 Row::Chapter => self.ask(Ask::Chapter),
+                Row::Settings => {
+                    self.settings = true;
+                    step(Some(Sfx::Select), Act::Settings)
+                }
                 Row::Quit => self.ask(Ask::Quit),
             },
             Button::B => step(None, Act::Close { apply: false }),
@@ -444,9 +528,9 @@ impl Menu {
 
     /// A frame of the menu's clocks (the menu's update, 0x10071e): the selected item's pulse steps
     /// by the frame's time, and the arrows' while AIMING is selected, else they go back to their
-    /// start (0x10c600); none while a box hides the menu.
+    /// start (0x10c600); none while a box or the settings screen hides the menu.
     pub fn step(&mut self, dt: f32) {
-        if self.asking.is_some() {
+        if self.asking.is_some() || self.settings {
             return;
         }
         self.pulses[self.selected].step(dt);
@@ -489,6 +573,19 @@ pub(crate) fn may_open(paused: bool, cutscene: bool, editing: bool, test_session
     !(paused || cutscene || editing || test_session)
 }
 
+/// The rows' places down the menu, in `rows`' order, and how much taller the panel is for them (#514).
+/// The data has its five rows `pitch` apart from `first` (RESUME GAME 35, RESTART MISSION 60, RESTART
+/// CHAPTER 85, AIMING 110, QUIT 135), a hidden RESTART CHAPTER's place taken by the rows after it
+/// (FUN_000f7420 moves AIMING and its spinner to its y and QUIT to AIMING's), and Reloaded's SETTINGS
+/// is one row more, between AIMING and QUIT: so each shown row is at `first + k pitch`, its k-th. With
+/// more rows than the data's `slots` (RESTART CHAPTER and SETTINGS both shown: six) the last would be over
+/// the legends (175), so the panel grows by a pitch a row more (`GROW_AT`), the rows keeping the places the
+/// takes measured.
+pub(crate) fn places(rows: &[Row], first: f32, pitch: f32, slots: usize) -> (Vec<f32>, f32) {
+    let ys = (0..rows.len()).map(|k| first + k as f32 * pitch).collect();
+    (ys, rows.len().saturating_sub(slots) as f32 * pitch)
+}
+
 // ---------------------------------------------------------------------------------------------
 // The player's choice, the mouse look it turns, and the buttons the hook presses.
 // ---------------------------------------------------------------------------------------------
@@ -519,11 +616,13 @@ pub(crate) fn pitched(pitch: f32, down: f32, aim: AimInvert) -> f32 {
 #[derive(Resource, Default)]
 pub struct TestLook(pub f32);
 
-/// One press of the hook (BF_TEST_PAUSE): its button and when.
+/// One press of the hook (BF_TEST_PAUSE): its button, when, and how long a key stays down (0: let go
+/// the next frame).
 #[derive(Clone, Debug, PartialEq)]
 struct Press {
     at: f32,
     what: What,
+    held: f32,
 }
 
 /// What the hook presses.
@@ -535,10 +634,14 @@ enum What {
     Start,
     /// the pad's BACK: B
     Back,
-    /// a key (A: Enter; B: Backspace; the arrows) as a keyboard event
+    /// a key (A: Enter; B: Backspace; the arrows; the settings screen's X: R, its tabs: Q and E) as a
+    /// keyboard event
     Key(KeyCode),
     /// the mouse moved down by this many pixels
     Look(f32),
+    /// that row selected (`Menu::select`, #514): the way to a row whose place changes with RESTART
+    /// CHAPTER (SETTINGS, QUIT) without counting the presses down to it
+    Row(Row),
 }
 
 /// A key by its hook name: a letter or a digit, the arrows and the keys the game's controls use.
@@ -587,11 +690,15 @@ fn logical(code: KeyCode) -> Key {
     }
 }
 
-/// BF_TEST_PAUSE's entries (see the module notes): `<button>[:<arg>]@<s>`, separated by `;`. One
-/// that isn't a button is skipped.
+/// BF_TEST_PAUSE's entries (see the module notes): `<button>[:<arg>]@<s>[:<held s>]`, separated by
+/// `;`. One that isn't a button is skipped.
 fn parse_presses(spec: &str) -> Vec<Press> {
     let mut out: Vec<Press> = spec.split(';').filter_map(|e| {
-        let (what, at) = e.trim().split_once('@')?;
+        let (what, when) = e.trim().split_once('@')?;
+        let (at, held) = match when.split_once(':') {
+            Some((at, held)) => (at, held.trim().parse::<f32>().ok()?.max(0.0)),
+            None => (when, 0.0),
+        };
         let at: f32 = at.trim().parse().ok()?;
         let (name, arg) = what.split_once(':').map_or((what, None), |(n, a)| (n, Some(a)));
         let what = match name.trim().to_ascii_lowercase().as_str() {
@@ -601,11 +708,16 @@ fn parse_presses(spec: &str) -> Vec<Press> {
             "a" => What::Key(KeyCode::Enter),
             "b" => What::Key(KeyCode::Backspace),
             "up" | "down" | "left" | "right" => What::Key(key_named(name)?),
+            // (the settings screen's, #514: its reset and its tabs, the front end's keys for them)
+            "x" => What::Key(KeyCode::KeyR),
+            "tab_prev" => What::Key(KeyCode::KeyQ),
+            "tab_next" => What::Key(KeyCode::KeyE),
+            "row" => What::Row(Row::named(arg?)?),
             "look" => What::Look(arg?.trim().parse().ok()?),
             "key" => What::Key(key_named(arg?)?),
             _ => return None,
         };
-        Some(Press { at, what })
+        Some(Press { at, what, held })
     }).collect();
     out.sort_by(|a, b| a.at.total_cmp(&b.at));
     out
@@ -673,14 +785,18 @@ pub struct PauseMenu {
     voices: Vec<Entity>,
     /// seconds of the run since the LOADING cover went (real time; the capture's steps)
     clock: f32,
-    /// the hook's presses still to come, and the keys it pressed last frame, to let go
+    /// the hook's presses still to come, and the keys it holds down, each with the clock it is let go
+    /// at (a press's own time for a tap: the next frame)
     presses: Vec<Press>,
-    keys_down: Vec<KeyCode>,
+    keys_down: Vec<(KeyCode, f32)>,
     /// an accepted QUIT's cut to black: the seconds of it left, then where it goes (`leave`)
     leaving: Option<(f32, Go)>,
     /// the hook's pad presses of this frame
     start: bool,
     back: bool,
+    /// the hook's `row:<name>` due this frame (#514): `input` takes it in the same frame, acting on it or
+    /// not (`unused_row`)
+    hook_row: Option<Row>,
     /// BF_PAUSE_PROBE: the times its voices start (None once started; whether it is the menu's own
     /// kind), and each started voice's last logged state (paused or not)
     probes: Vec<Option<(f32, bool)>>,
@@ -693,15 +809,33 @@ pub struct PauseMenu {
 #[derive(Component)]
 struct Probe(usize);
 
-/// A voice of the menu's own (its move, flip and select sounds, `play`): it plays through the
-/// pause, which holds every other voice (`hold`, `quiet`).
+/// A voice of the menu's own (its move, flip and select sounds, `play`; the front end's menu sounds,
+/// play_menu.rs `play`, which the settings screen over the paused game plays: #514): it plays through
+/// the pause, which holds every other voice (`hold`, `quiet`).
 #[derive(Component)]
-struct MenuVoice;
+pub(crate) struct MenuVoice;
 
 impl PauseMenu {
     /// Whether the menu is up (in any state: a box too).
     pub fn is_open(&self) -> bool {
         self.open.is_some()
+    }
+
+    /// The run's clock (s since the LOADING cover went, see `real_dt`): the settings screen's over the
+    /// game (#514), which runs while the game's is held.
+    pub(crate) fn clock(&self) -> f32 {
+        self.clock
+    }
+
+    /// Whether the log is on (BF_PAUSE_LOG): the settings screen's lines go with the menu's.
+    pub(crate) fn logging(&self) -> bool {
+        self.log
+    }
+
+    /// The hook's pad presses of this frame (BF_TEST_PAUSE's `start` once the menu is up, and `back`): the
+    /// settings screen takes them as A and B while it is up (#514), as the menu does.
+    pub(crate) fn hook_pads(&self) -> (bool, bool) {
+        (self.start, self.back)
     }
 }
 
@@ -775,14 +909,42 @@ fn begin(mut menu: ResMut<PauseMenu>, mut look: ResMut<TestLook>) {
 }
 
 /// A map ends (or a restart leaves it): the game's clock let go (the voices go with the map's
-/// entities), the hook spent.
-fn end(mut menu: ResMut<PauseMenu>) {
+/// entities), the hook spent, and every key the hook still holds down let go (`let_go`: `inject`,
+/// which lets them go at their time, runs in play only, so a key held through an accepted RESTART or
+/// QUIT would stay down for good; #514's review). The settings screen over the game goes too, and the
+/// HUD's hide with it (`menu::PauseSettings::reset`: a call from here, not a system of its own in
+/// `OnExit(Playing)`, which would re-sort that schedule; #514's review).
+fn end(mut menu: ResMut<PauseMenu>, mut writer: EventWriter<KeyboardInput>, windows: Query<Entity, With<PrimaryWindow>>,
+       mut screen: ResMut<menu::PauseSettings>, mut hidden: ResMut<hud::HudHidden>) {
     set_paused(PAUSE, false);
+    screen.reset(&mut hidden);
     menu.open = None;
     menu.hold = None;
     menu.holding = false;
     menu.voices.clear();
+    let held = let_go(&mut menu.keys_down, None);
+    if menu.log && !held.is_empty() {
+        println!("t {:.2}: pause menu: the map ends: the hook lets go of {held:?}", menu.clock);
+    }
+    if let Ok(window) = windows.single() {
+        for code in held {
+            writer.write(key_event(code, ButtonState::Released, window));
+        }
+    }
     HOOK_SPENT.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The hook's keys to let go (`keys_down`, each with the clock it is let go at, taken out of it): those
+/// whose time held is over at `now`, or every one when the map ends (`now` None: `end`).
+fn let_go(keys_down: &mut Vec<(KeyCode, f32)>, now: Option<f32>) -> Vec<KeyCode> {
+    let (gone, kept): (Vec<(KeyCode, f32)>, Vec<(KeyCode, f32)>) = keys_down.drain(..).partition(|&(_, until)| now.is_none_or(|t| until <= t));
+    *keys_down = kept;
+    gone.into_iter().map(|(code, _)| code).collect()
+}
+
+/// A key's event as the keyboard sends it (the hook's: no text, no repeat), for the window `window`.
+fn key_event(code: KeyCode, state: ButtonState, window: Entity) -> KeyboardInput {
+    KeyboardInput { key_code: code, logical_key: logical(code), state, text: None, repeat: false, window }
 }
 
 /// A frame's time for the menu's own clocks and the hook's: the real frame time, the capture's
@@ -803,43 +965,46 @@ pub fn real_dt(time: &Time<Real>) -> f32 {
 }
 
 /// BF_TEST_PAUSE's presses (see the module notes): the run's clock runs, those due go in this
-/// frame as a keyboard's events (a key pressed last frame is let go first) or as the pad's
-/// presses `input` reads.
+/// frame as a keyboard's events (a key pressed before is let go first once its time held is over:
+/// a tap's the frame after its press) or as the pad's presses `input` reads.
 fn inject(time: Res<Time<Real>>, mut menu: ResMut<PauseMenu>, mut look: ResMut<TestLook>, mut writer: EventWriter<KeyboardInput>,
           windows: Query<Entity, With<PrimaryWindow>>) {
     menu.clock += real_dt(&time);
     (menu.start, menu.back) = (false, false);
     let Ok(window) = windows.single() else { return };
-    let event = |code: KeyCode, state: ButtonState| KeyboardInput { key_code: code, logical_key: logical(code), state, text: None, repeat: false, window };
-    for code in menu.keys_down.drain(..) {
+    let event = |code: KeyCode, state: ButtonState| key_event(code, state, window);
+    let now = menu.clock;
+    for code in let_go(&mut menu.keys_down, Some(now)) {
         writer.write(event(code, ButtonState::Released));
     }
     while menu.presses.first().is_some_and(|p| p.at <= menu.clock) {
         let press = menu.presses.remove(0);
         if menu.log {
-            println!("t {:.2}: pause menu hook: {:?}", menu.clock, press.what);
+            println!("t {:.2}: pause menu hook: {:?}{}", menu.clock, press.what, if press.held > 0.0 { format!(", held {} s", press.held) } else { String::new() });
         }
+        let until = press.at + press.held;
         match press.what {
             What::Esc => {
                 writer.write(event(KeyCode::Escape, ButtonState::Pressed));
-                menu.keys_down.push(KeyCode::Escape);
+                menu.keys_down.push((KeyCode::Escape, until));
             }
             What::Key(code) => {
                 writer.write(event(code, ButtonState::Pressed));
-                menu.keys_down.push(code);
+                menu.keys_down.push((code, until));
             }
             // (START opens it as a keyboard's Escape does, where the game's START and Escape are the
             // same press for the tutorial's gate and the mouse; open it is the pad's: A)
             What::Start => {
                 if menu.open.is_none() {
                     writer.write(event(KeyCode::Escape, ButtonState::Pressed));
-                    menu.keys_down.push(KeyCode::Escape);
+                    menu.keys_down.push((KeyCode::Escape, until));
                 } else {
                     menu.start = true;
                 }
             }
             What::Back => menu.back = true,
             What::Look(px) => look.0 += px,
+            What::Row(row) => menu.hook_row = Some(row),
         }
     }
 }
@@ -1026,20 +1191,22 @@ fn rgba(c: [u8; 4]) -> Color {
 }
 
 /// The menu's nodes (see the module notes) in a root over the game: its pictures, the title, the
-/// rows, the spinner's value and arrows, the legends. The rows are where the data has them, those
-/// after a hidden RESTART CHAPTER moved up into its place (FUN_000f7420: AIMING and its spinner to
-/// its y, QUIT to AIMING's). Returns the root, the rows' nodes in `menu.rows`' order and the
-/// arrows.
+/// rows, the spinner's value and arrows, the legends. Each row is at its place (`places`: the data's
+/// rows' own, those after a hidden RESTART CHAPTER moved up into its place, FUN_000f7420, and
+/// Reloaded's SETTINGS between AIMING and QUIT in QUIT's style, #514), the panel and its legends a row
+/// taller for a sixth row. Returns the root, the rows' nodes in `menu.rows`' order and the arrows.
 fn build(commands: &mut Commands, game: &mut Game, images: &mut Assets<Image>, data: &GameMenu, menu: &Menu) -> (Entity, Vec<RowNodes>, [Entity; 2]) {
     let (root, screen) = root(commands, "pause menu", MENU_Z);
-    pictures(commands, screen, game, images, data);
+    let y_of = |name: u32| data.items.iter().find(|i| i.name == name).map_or(0.0, |i| i.at.y);
+    let slots = data.items.iter().filter(|i| Row::of(i.name).is_some()).count();
+    let (ys, grow) = places(&menu.rows, y_of(I_RESUME), y_of(I_RESTART) - y_of(I_RESUME), slots);
+    // (how far a row of the data moves to its place: by its place in the menu's rows)
+    let dy = |row: Row, name: u32| menu.rows.iter().position(|r| *r == row).map_or(0.0, |k| ys[k] - y_of(name));
+    pictures_grown(commands, screen, game, images, data, GROW_AT, grow);
     let icons = game.texture_rgba(ICON12_ATLAS).map(|(w, hgt, px)| images.add(Image::new(
         bevy::render::render_resource::Extent3d { width: w, height: hgt, depth_or_array_layers: 1 }, bevy::render::render_resource::TextureDimension::D2, px,
         bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb, bevy::asset::RenderAssetUsages::default())));
-    let y_of = |name: u32| data.items.iter().find(|i| i.name == name).map_or(0.0, |i| i.at.y);
-    // (a hidden RESTART CHAPTER: AIMING moves to its y and QUIT to AIMING's)
-    let hidden = !menu.rows.contains(&Row::Chapter);
-    let (dy_aiming, dy_quit) = if hidden { (y_of(I_CHAPTER) - y_of(I_AIMING), y_of(I_AIMING) - y_of(I_QUIT)) } else { (0.0, 0.0) };
+    let dy_aiming = dy(Row::Aiming, I_AIMING);
     let mut nodes: Vec<(Row, RowNodes)> = vec![];
     let mut value = None;
     let mut spinner_box = (Vec2::ZERO, Vec2::new(158.0, 20.0));
@@ -1049,15 +1216,20 @@ fn build(commands: &mut Commands, game: &mut Game, images: &mut Assets<Image>, d
         match (&item.kind, item.name) {
             (ItemKind::Button { text, .. }, name) => {
                 let Some(row) = Row::of(name) else { continue };
-                if !menu.rows.contains(&row) {
-                    continue;
+                // (SETTINGS, Reloaded's own, is QUIT's button with its own word at its own place)
+                let mut rows = vec![(row, string(game, *text))];
+                if row == Row::Quit && menu.rows.contains(&Row::Settings) {
+                    rows.insert(0, (Row::Settings, SETTINGS_WORD.to_string()));
                 }
-                let dy = match row { Row::Aiming => dy_aiming, Row::Quit => dy_quit, _ => 0.0 };
-                // (the first row is selected as the menu opens: at its peak, 0x100d10)
-                let colour = rgba(if menu.rows.first() == Some(&row) { selected } else { normal });
-                let text = string(game, *text);
-                let Some(&label) = text_item(commands, screen, BOX_AT, item, &style, &text, Some(vec![colour]), dy).last() else { continue };
-                nodes.push((row, RowNodes { row, label, normal, selected, pulses: !style.no_pulse, value: None }));
+                for (row, text) in rows {
+                    if !menu.rows.contains(&row) {
+                        continue;
+                    }
+                    // (the first row is selected as the menu opens: at its peak, 0x100d10)
+                    let colour = rgba(if menu.rows.first() == Some(&row) { selected } else { normal });
+                    let Some(&label) = text_item(commands, screen, BOX_AT, item, &style, &text, Some(vec![colour]), dy(row, name)).last() else { continue };
+                    nodes.push((row, RowNodes { row, label, normal, selected, pulses: !style.no_pulse, value: None }));
+                }
             }
             (ItemKind::Other(_), I_SPINNER) => {
                 // the spinner's value: the text item it makes of its chosen entry (FUN_0010c660),
@@ -1082,8 +1254,10 @@ fn build(commands: &mut Commands, game: &mut Game, images: &mut Assets<Image>, d
                 text_item(commands, screen, BOX_AT, item, &style, &text, Some(vec![rgba(normal)]), 0.0);
             }
             (ItemKind::Legend { button, label }, _) => {
+                // (under the rows: down with the panel's bottom band when it grows)
                 let word = string(game, *label);
-                legend(commands, screen, &icons, game, BOX_AT, item, &style, *button, &word);
+                let at = if item.at.y >= GROW_AT { BOX_AT + Vec2::new(0.0, grow) } else { BOX_AT };
+                legend(commands, screen, &icons, game, at, item, &style, *button, &word);
             }
             _ => {}
         }
@@ -1256,15 +1430,30 @@ fn accept(menu: &mut PauseMenu, env: &mut Env, ask: Ask) {
 
 /// The menu's input (see the module notes): closed, START opens it where it may; open, the frame's
 /// presses are its own (taken from the game's) and go to the menu one at a time, directions first,
-/// then A, then B; the first that opens a box, closes it, goes back or accepts ends the frame's.
-#[allow(clippy::too_many_arguments)]
-fn input(mut menu: ResMut<PauseMenu>, mut env: Env, mut keys: ResMut<ButtonInput<KeyCode>>, mut clicks: ResMut<ButtonInput<MouseButton>>,
-         mut pads: Query<&mut Gamepad>, test: Option<Res<testmap::TestMap>>, editing: Option<Res<State<editor::EditorMode>>>) {
+/// then A, then B; the first that opens a box, closes it, goes back, accepts or opens the settings
+/// screen ends the frame's. While the settings screen is up the presses are its own (it reads them
+/// first, `menu::PauseSettings::input`), and its Back brings the menu back (#514); the HUD is hidden
+/// under it (`hud::HudHidden::settings`). The screen's input is a call from here, not a system of its
+/// own before this one: that system, and the set that ordered it, re-sorted `PreUpdate` (#514's
+/// review). What it reads shares the settings, the mouse buttons and the window with `Env`, so the two
+/// are a `ParamSet`, the screen's first: its commands are applied before the menu's, as they were.
+#[allow(clippy::too_many_arguments, clippy::type_complexity)]
+fn input(mut menu: ResMut<PauseMenu>, mut set: ParamSet<(menu::ScreenInput, (Env, ResMut<ButtonInput<MouseButton>>))>,
+         mut keys: ResMut<ButtonInput<KeyCode>>, mut pads: Query<&mut Gamepad>, test: Option<Res<testmap::TestMap>>,
+         editing: Option<Res<State<editor::EditorMode>>>, mut screen: ResMut<menu::PauseSettings>, mut hidden: ResMut<hud::HudHidden>) {
+    // (the settings screen over the game reads the frame first, every frame of play; the presses it
+    // takes are taken off the game below with the menu's)
+    screen.input(&mut set.p0(), &menu, &keys, &pads.as_readonly(), &mut hidden);
+    let (mut env, mut clicks) = set.p1();
     let p = {
         let list: Vec<&Gamepad> = pads.iter().collect();
         pressed(&keys, &list, menu.start, menu.back)
     };
+    // (the hook's `row:<name>` of this frame is taken now: it acts in this frame, where the menu takes
+    // presses, or not at all, as a press of a key would; #514's review)
+    let hook_row = menu.hook_row.take();
     if !menu.is_open() {
+        unused_row(&menu, hook_row, "the menu isn't up");
         // (the press isn't taken: it is the tutorial's START gate's and the mouse's release's too)
         if p.start && may_open(paused(), script::in_cutscene(), editing.is_some_and(|m| *m.get() == editor::EditorMode::Edit), test.is_some()) {
             open(&mut menu, &mut env);
@@ -1274,7 +1463,33 @@ fn input(mut menu: ResMut<PauseMenu>, mut env: Env, mut keys: ResMut<ButtonInput
     clear_presses(&mut keys, &mut clicks, &mut pads);
     // (the picture has cut to black for the front end: nothing more is asked of the menu)
     if menu.leaving.is_some() {
+        unused_row(&menu, hook_row, "the picture has cut to black");
         return;
+    }
+    // (the settings screen in the menu's place: the frame's presses were its own; its Back this frame
+    // brings the menu back, the press that did it taken with the rest)
+    if screen.is_open() {
+        unused_row(&menu, hook_row, "the settings screen is up");
+        return;
+    }
+    if screen.take_left() {
+        unused_row(&menu, hook_row, "the settings screen's Back is the frame's press");
+        settings_closed(&mut menu, &mut env);
+        return;
+    }
+    // (the hook's `row:<name>`: that row selected, as a move onto it; nothing in a box or for a row the
+    // menu doesn't show, `Menu::select`)
+    if let Some(row) = hook_row {
+        if let Some(open) = menu.open.as_mut() {
+            let step = open.menu.select(row);
+            if let Some(sfx) = step.sound {
+                play(&mut env, sfx);
+            }
+            if menu.log {
+                let now = menu.open.as_ref().map(|o| o.menu.row());
+                println!("t {:.2}: pause menu: row {row:?}{} now {now:?}", menu.clock, step.sound.map_or(String::new(), |s| format!(", sound h_{:08x}", s.id())));
+            }
+        }
     }
     let order = [(p.up, Button::Up), (p.down, Button::Down), (p.left, Button::Left), (p.right, Button::Right), (p.a, Button::A), (p.b, Button::B)];
     for (on, button) in order {
@@ -1320,8 +1535,48 @@ fn input(mut menu: ResMut<PauseMenu>, mut env: Env, mut keys: ResMut<ButtonInput
                 }
             }
             Act::Accept(ask) => accept(&mut menu, &mut env, ask),
+            Act::Settings => open_settings(&mut menu, &mut env, &mut screen, &mut hidden),
         }
         break;
+    }
+}
+
+/// BF_TEST_PAUSE's `row:<name>` in a frame where the menu takes no press (it isn't up, its picture has cut
+/// to black, the settings screen has the frame): nothing, which the log says (`why`). It used to wait for a
+/// frame where it could act, so a row given before the menu opened selected that row once it had (#514's
+/// review).
+fn unused_row(menu: &PauseMenu, row: Option<Row>, why: &str) {
+    if let Some(row) = row.filter(|_| menu.log) {
+        println!("t {:.2}: pause menu: row {row:?}: nothing ({why})", menu.clock);
+    }
+}
+
+/// SETTINGS (#514): the settings screen opens in the menu's place, over the frozen game (play_pause_settings.rs
+/// draws it from the next system on), the menu hidden as under a box, the HUD too (the product owner's decision
+/// of 2026-12-13: play_pause_settings.rs `hide_hud`). AIMING's choice is kept first, as every way out of the menu
+/// but B keeps it (FUN_000f7960's rule, `apply_aim`): the screen's own AIMING row then shows what the menu's
+/// spinner did. The game's clock and its sound stay held: the menu is still open.
+fn open_settings(menu: &mut PauseMenu, env: &mut Env, screen: &mut menu::PauseSettings, hidden: &mut hud::HudHidden) {
+    let Some(open) = menu.open.as_ref() else { return };
+    apply_aim(&open.menu, env, true, menu.log, menu.clock);
+    if let Some(open) = menu.open.as_mut() {
+        env.commands.entity(open.root).insert(Visibility::Hidden);
+    }
+    screen.open(menu.clock, hidden);
+    if menu.log {
+        println!("t {:.2}: pause menu: SETTINGS: the settings screen is up in the menu's place, the game still paused", menu.clock);
+    }
+}
+
+/// The settings screen's Back (#514): the menu is shown again as it was left, SETTINGS selected, its
+/// AIMING spinner at the setting as the screen left it (`Menu::settings_closed`).
+fn settings_closed(menu: &mut PauseMenu, env: &mut Env) {
+    let now = env.settings.aim_invert;
+    let Some(open) = menu.open.as_mut() else { return };
+    open.menu.settings_closed(now);
+    env.commands.entity(open.root).insert(Visibility::Inherited);
+    if menu.log {
+        println!("t {:.2}: pause menu: back from the settings screen on {:?}, AIMING {}", menu.clock, open.menu.row(), if now { "INVERTED" } else { "STANDARD" });
     }
 }
 
@@ -1416,27 +1671,71 @@ mod tests {
         }
     }
 
-    /// The rows: four (RESUME GAME, RESTART MISSION, AIMING, QUIT) with RESTART CHAPTER hidden,
-    /// five with it; it opens on RESUME GAME, every time, and UP and DOWN wrap both ways one row a
-    /// press with the move sound (take01 8.5-24.5 s: four DOWNs round to RESUME GAME, four UPs).
+    /// The rows: the game's four (RESUME GAME, RESTART MISSION, AIMING, QUIT) with RESTART CHAPTER
+    /// hidden, five with it, and Reloaded's SETTINGS between AIMING and QUIT (#514); it opens on RESUME
+    /// GAME, every time, and UP and DOWN wrap both ways one row a press with the move sound (take01
+    /// 8.5-24.5 s: four DOWNs round to RESUME GAME, four UPs, a press more now for SETTINGS).
     #[test]
     fn opens_on_resume_and_the_focus_wraps() {
         let mut m = Menu::new(false, false);
-        assert_eq!(m.rows, [Row::Resume, Row::Restart, Row::Aiming, Row::Quit]);
-        assert_eq!(Menu::new(true, false).rows, [Row::Resume, Row::Restart, Row::Chapter, Row::Aiming, Row::Quit]);
+        assert_eq!(m.rows, [Row::Resume, Row::Restart, Row::Aiming, Row::Settings, Row::Quit]);
+        assert_eq!(Menu::new(true, false).rows, [Row::Resume, Row::Restart, Row::Chapter, Row::Aiming, Row::Settings, Row::Quit]);
         assert_eq!(m.row(), Row::Resume);
         let down = |m: &mut Menu| {
             let s = m.press(Button::Down);
             assert_eq!(s, Step { sound: Some(Sfx::Move), act: Act::None });
             m.row()
         };
-        assert_eq!([down(&mut m), down(&mut m), down(&mut m), down(&mut m)], [Row::Restart, Row::Aiming, Row::Quit, Row::Resume]);
+        assert_eq!([down(&mut m), down(&mut m), down(&mut m), down(&mut m), down(&mut m)], [Row::Restart, Row::Aiming, Row::Settings, Row::Quit, Row::Resume]);
         let up = |m: &mut Menu| {
             let s = m.press(Button::Up);
             assert_eq!(s, Step { sound: Some(Sfx::Move), act: Act::None });
             m.row()
         };
-        assert_eq!([up(&mut m), up(&mut m), up(&mut m), up(&mut m)], [Row::Quit, Row::Aiming, Row::Restart, Row::Resume]);
+        assert_eq!([up(&mut m), up(&mut m), up(&mut m), up(&mut m), up(&mut m)], [Row::Quit, Row::Settings, Row::Aiming, Row::Restart, Row::Resume]);
+    }
+
+    /// The rows' places (#514): one pitch apart from RESUME GAME's, each its k-th, so with RESTART CHAPTER
+    /// hidden AIMING takes its 85 (FUN_000f7420), SETTINGS AIMING's 110 and QUIT keeps its own 135 (the
+    /// data's five slots, the panel as it is); shown, the sixth row, QUIT, is at 160, over the legends'
+    /// 175, and the panel grows a pitch. The game's own four (#40) are where they were: RESUME GAME 35,
+    /// RESTART MISSION 60, AIMING 85 hidden, 110 shown.
+    #[test]
+    fn the_rows_take_their_places_and_a_sixth_grows_the_panel() {
+        let hidden = Menu::new(false, false);
+        assert_eq!(places(&hidden.rows, 35.0, 25.0, 5), (vec![35.0, 60.0, 85.0, 110.0, 135.0], 0.0));
+        let shown = Menu::new(true, false);
+        assert_eq!(places(&shown.rows, 35.0, 25.0, 5), (vec![35.0, 60.0, 85.0, 110.0, 135.0, 160.0], 25.0));
+        assert!(160.0 + 20.0 > 175.0 && GROW_AT > 155.0 && GROW_AT < 172.0, "the line is under QUIT's own box and over the legends and the bottom band");
+    }
+
+    /// SETTINGS (#514): A opens the settings screen with the select sound, the menu taking no press and its
+    /// clocks standing while it is up; its Back (`settings_closed`) brings the menu back on SETTINGS, its
+    /// pulse going on from where it stood, and AIMING's spinner at the setting as the screen left it, also
+    /// what a later move of it is measured from.
+    #[test]
+    fn settings_opens_the_screen_and_comes_back_on_its_row() {
+        let mut m = Menu::new(false, false);
+        assert_eq!(m.select(Row::Settings), Step { sound: Some(Sfx::Move), act: Act::None });
+        assert_eq!((m.row(), m.select(Row::Settings)), (Row::Settings, Step { sound: None, act: Act::None }), "already there: no sound");
+        m.step(0.2);
+        assert_eq!(m.press(Button::A), Step { sound: Some(Sfx::Select), act: Act::Settings });
+        assert!(m.settings);
+        let held = m.clone();
+        for b in [Button::Up, Button::Down, Button::Left, Button::Right, Button::A, Button::B] {
+            assert_eq!(m.press(b), Step { sound: None, act: Act::None }, "{b:?} under the settings screen");
+        }
+        m.step(1.0);
+        assert_eq!(m.select(Row::Quit).act, Act::None);
+        assert_eq!(m, held, "nothing runs while it is up");
+        // the screen's AIMING row turned it INVERTED: the spinner shows it, and nothing is left to write
+        m.settings_closed(true);
+        assert_eq!((m.settings, m.row(), m.inverted, m.opened, m.aim_to_apply(true)), (false, Row::Settings, true, true, None));
+        m.step(0.1);
+        assert!((m.pulses[3].time - 0.3).abs() < 1e-6, "SETTINGS' pulse goes on: {:?}", m.pulses[3]);
+        // a row the menu doesn't show: nothing
+        assert_eq!(m.select(Row::Chapter), Step { sound: None, act: Act::None });
+        assert_eq!(m.row(), Row::Settings);
     }
 
     /// The pulse is the game's: a colour block from `color-selected` to half of it (each channel
@@ -1570,7 +1869,8 @@ mod tests {
     fn the_buttons_and_the_boxes() {
         let mut m = Menu::new(true, false);
         assert_eq!(m.press(Button::A), Step { sound: Some(Sfx::Select), act: Act::Close { apply: true } });
-        for (downs, ask) in [(1, Ask::Restart), (1, Ask::Chapter), (2, Ask::Quit)] {
+        // (QUIT three rows on from RESTART CHAPTER: AIMING, Reloaded's SETTINGS, QUIT)
+        for (downs, ask) in [(1, Ask::Restart), (1, Ask::Chapter), (3, Ask::Quit)] {
             for _ in 0..downs {
                 m.press(Button::Down);
             }
@@ -1724,16 +2024,38 @@ mod tests {
         assert_eq!((win.cursor_options.grab_mode, win.cursor_options.visible), (CursorGrabMode::Locked, false));
     }
 
-    /// The hook's entries: `<button>[:<arg>]@<s>` by time, a bad one skipped.
+    /// The hook's entries: `<button>[:<arg>]@<s>[:<held s>]` by time, a bad one skipped; the settings
+    /// screen's `x`, `tab_prev` and `tab_next` are the front end's R, Q and E, `row:<name>` a row by its name
+    /// (#514), and a time held keeps a key down that long.
     #[test]
     fn the_hook_parses() {
-        let p = parse_presses("esc@2; down@3;look:25@2.5;key:tab@4;start@5;back@6;a@7;b@8;x@9;key:nope@1;up");
-        let got: Vec<(f32, What)> = p.into_iter().map(|p| (p.at, p.what)).collect();
-        assert_eq!(got, [(2.0, What::Esc), (2.5, What::Look(25.0)), (3.0, What::Key(KeyCode::ArrowDown)), (4.0, What::Key(KeyCode::Tab)), (5.0, What::Start),
-                         (6.0, What::Back), (7.0, What::Key(KeyCode::Enter)), (8.0, What::Key(KeyCode::Backspace))]);
+        let p = parse_presses("esc@2; down@3;look:25@2.5;key:tab@4;start@5;back@6;a@7;b@8;zz@9;key:nope@1;up;x@9;tab_prev@10;tab_next@11;row:settings@12;\
+                               row:QUIT@13;row:nowhere@14;right@15:1.5;left@16:oops");
+        let got: Vec<(f32, What, f32)> = p.into_iter().map(|p| (p.at, p.what, p.held)).collect();
+        assert_eq!(got, [(2.0, What::Esc, 0.0), (2.5, What::Look(25.0), 0.0), (3.0, What::Key(KeyCode::ArrowDown), 0.0), (4.0, What::Key(KeyCode::Tab), 0.0),
+                         (5.0, What::Start, 0.0), (6.0, What::Back, 0.0), (7.0, What::Key(KeyCode::Enter), 0.0), (8.0, What::Key(KeyCode::Backspace), 0.0),
+                         (9.0, What::Key(KeyCode::KeyR), 0.0), (10.0, What::Key(KeyCode::KeyQ), 0.0), (11.0, What::Key(KeyCode::KeyE), 0.0),
+                         (12.0, What::Row(Row::Settings), 0.0), (13.0, What::Row(Row::Quit), 0.0), (15.0, What::Key(KeyCode::ArrowRight), 1.5)]);
         assert_eq!(key_named("W"), Some(KeyCode::KeyW));
         assert_eq!(key_named("3"), Some(KeyCode::Digit3));
         assert_eq!(key_named("nothing"), None);
+        assert_eq!(["resume", "restart", "chapter", "aiming", "settings", "quit"].map(Row::named),
+                   [Some(Row::Resume), Some(Row::Restart), Some(Row::Chapter), Some(Row::Aiming), Some(Row::Settings), Some(Row::Quit)]);
+    }
+
+    /// The hook's keys are let go at the end of their time held (a tap the frame after its press), and every
+    /// one still down when the map ends (#514's review: a key held through an accepted RESTART or QUIT was
+    /// never let go, `inject` running in play only).
+    #[test]
+    fn the_hooks_keys_are_let_go_in_time_and_at_the_maps_end() {
+        let mut down = vec![(KeyCode::Enter, 3.0), (KeyCode::ArrowRight, 7.5), (KeyCode::Escape, 2.0)];
+        assert_eq!(let_go(&mut down, Some(1.0)), [], "none is due");
+        assert_eq!(let_go(&mut down, Some(3.0)), [KeyCode::Enter, KeyCode::Escape], "their times are up");
+        assert_eq!(down, [(KeyCode::ArrowRight, 7.5)], "the held one stays down");
+        assert_eq!(let_go(&mut down, None), [KeyCode::ArrowRight], "the map ends: every one");
+        assert!(down.is_empty());
+        let e = key_event(KeyCode::ArrowRight, ButtonState::Released, Entity::PLACEHOLDER);
+        assert_eq!((e.key_code, e.state, e.repeat, e.text.is_none()), (KeyCode::ArrowRight, ButtonState::Released, false, true));
     }
 
     /// The presses: the keyboard's (Up / Down / W / S, Left / Right / A / D, Enter / Space,

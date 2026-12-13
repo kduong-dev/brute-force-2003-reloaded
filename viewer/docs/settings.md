@@ -8,8 +8,10 @@ tab's six rows now**
 (`aim_invert`, `look_sensitivity`, `mouse_sensitivity`, `first_person`, `hud`, `help_line`: #510), a change
 saved at once, and **the volumes are live (#508, [play/sounds-and-test-hooks.md](play/sounds-and-test-hooks.md)
 "The sound classes")**; **the Video tab (#509, below: "The Video tab") sets the window, VSync, a frame cap and
-the 3D view's brightness**; controls (#511), the languages (#512, #513) and
-the pause menu's SETTINGS row (#514) are the epic's next tickets: each reads and writes its keys
+the 3D view's brightness**; **the pause menu's SETTINGS row (#514, [play/pause-menu.md](play/pause-menu.md)
+"The items", `play_pause_settings.rs`) opens the same OPTIONS screen over the paused game**, so every row
+below can be changed in play too (see "From the pause menu"); controls (#511) and the languages (#512, #513)
+are the epic's next tickets: each reads and writes its keys
 through what is here, and adds its rows to the OPTIONS screen's `TABS`. The research behind the epic is in the git-ignored
 `todo/settings-epic/` (`leads.md`, `notes.md`); the product owner's decisions (2026-12-06) are in #8
 and #506.
@@ -246,7 +248,9 @@ line, once there is one, wins.
   with** (`Menu::aim_to_apply`: it used to compare with the setting as it stood at the close, and wrote the
   opening choice over a change made from outside while the menu was up, which #514's OPTIONS from the pause
   menu would do); the OPTIONS screen's Gameplay tab has the same row, writing it at once (#510): **one value
-  for the two screens**. The mouse look and the turret gun read it every
+  for the two screens**. Since #514 the pause menu's SETTINGS keeps a moved spinner before it opens that
+  screen, and the spinner shows the setting as the screen left it when it comes back (`Menu::settings_closed`),
+  so neither undoes the other. The mouse look and the turret gun read it every
   frame. **It survives a restart** (it was kept for the run only: `AimInvert` was a resource of its own,
   and is now a plain value type the menu keeps its choice in).
 * **The mouse look's sensitivity** (`mouse_sensitivity`, #510): `Settings::mouse_turn()` is the mouse look's
@@ -412,6 +416,40 @@ Back only leaves (the product owner's rule), so these three are the screen's one
   hand: ...`) and what is saved of it (`remembered for the next start: windowed 1500x850 on wherever it is, at (300, 200)`: "wherever it is" is the Monitor row on AUTO),
   the warnings, and once a second the frames drawn (`15 frames in 1.00 s (cap 30, vsync on)`), from which a cap is
   read off.
+
+## From the pause menu (#514)
+
+The pause menu's SETTINGS row (Reloaded's own, between AIMING and QUIT: [play/pause-menu.md](play/pause-menu.md)
+"The items") opens **the same OPTIONS screen** over the paused game: one screen, two hosts. `play_settings_menu.rs`
+keeps the screen (its page, `options::input`, `options::build`, the `options::Frame` of colours and clocks) and
+the front end's `play_menu.rs` and the pause menu's `play_pause_settings.rs` each give it a place, keys and a
+clock: the front end its 640 x 480 screen and the menu clock, the paused game the pause menu's root over the
+window and the pause menu's own clock (real time, the capture's steps under `BF_CAPTURE`), which runs while the
+game's is held. Back returns to the pause menu with SETTINGS selected. The game stays paused the whole time, its
+sound too; the screen's sounds are menu voices and play.
+
+**The HUD is hidden while the screen is up** (the product owner's decision of 2026-12-13: through the panel the
+health bars, the weapon box, the radar, the item box and e34's title card showed). The frozen game shows through
+the panel, nothing of the HUD does: its roots, the title card, Flint's targeting marker, a turret's or a hummer's
+HUD, the scope's frame and Flint's overlay. Back gives each part back as it was, so the pause menu shows over the
+HUD as before; the status line isn't the HUD's and stays (play_pause_settings.rs `hide_hud`,
+`hud::HudHidden::settings`; [play/pause-menu.md](play/pause-menu.md) "The HUD goes under the screen").
+
+Every change is applied and saved at once, as in the front end (decision 2), and acts:
+
+| Rows | When it shows in the paused game |
+|---|---|
+| the four volumes | at once in every sink, the paused world's voices too: they resume at the new level, the menu's own sounds have it at once |
+| Window Mode, Resolution, Monitor | A tries them and asks "Keep these settings?", whose 15 s countdown runs under the pause (real time) |
+| VSync, Frame Cap, Brightness | at once (the frozen 3D view darkens or lightens under the screen) |
+| AIMING, Look Sensitivity, Mouse Sensitivity | with the next look after the menu closes (read every frame by `read_input`) |
+| First-Person View | taken at once; the view switches in the first frame of play after the close (the camera stands with the clock) |
+| HUD | with the next level, as its description says |
+| Help Line | in a later `--test` session: it is the test map's controls panel, which takes the setting as that map starts, and the pause menu doesn't open in a test session |
+
+No row needs a restart, so no description changed. The pause menu's own AIMING spinner and the screen's AIMING row
+are one value (`Settings::aim_invert`): A on SETTINGS keeps a moved spinner first, and the spinner shows the setting as
+the screen left it when the menu comes back.
 
 ## Test hooks
 
@@ -954,3 +992,18 @@ The commands set `BF_DATA_DIR`, and `APPDATA` to a folder of the test's own (nev
     back there). The brightness of the heat camera's figures in the Vengar view isn't changed (a second camera
     draws over the first's picture), and the fit of the brightness curve's base (1.7), of `SETTLE_FRAMES` (3), of the debounce
     `REMEMBER_AFTER` (1 s: the settings file's own write rate) and of `MARK_EVERY` (a quarter of a second) are guesses.
+* **From the pause menu (#514)** (`BF_MUTE=1 BF_BACKGROUND=1 BF_PAUSE_LOG=1 BF_SETTINGS_LOG=1`, captures, so no
+  settings file; the recipes and frames are in [play/pause-menu.md](play/pause-menu.md) "How it was checked"): on
+  sdm_e34 a held Left on Master steps it 1.0 to 0.8 under the pause and each step is in the six paused probe
+  voices' sinks in its own frame (`BF_SOUND_PROBE=1`), which resume at it when the menu closes; on e34 Brightness
+  100% to 60% darkens the frozen view step by step (its mean luma outside the panel 59.7 to 43.3); the Video tab's
+  box counts down over the frozen game and reverts on B and when it runs out; AIMING INVERTED and Mouse
+  Sensitivity x1.2 set on the screen give the next look after the close `pitch 0.080, AIMING INVERTED, mouse x1.2`
+  (0.48 the other way from the push before); First-Person View and Help Line are set at once, the view switching
+  as play resumes (Help Line's panel is the test map's, a later `--test` session's). The front end's OPTIONS against main's exe: 230 of 230 frames the same, the same settings log.
+  **The HUD under the screen** (the product owner's decision of 2026-12-13), against the build before it (71f63002) with
+  the same hooks: on sdm_e34 and on e34 (its title card up) only the screen's 30 frames differ, the HUD and the card gone
+  under the panel; the pause menu's frames before the screen and after its Back, and every frame after the close, are
+  the same pictures. **No system of the screen's in the game's schedules** (#514's review): every schedule main has
+  keeps main's order (`BF_SCHEDULE_DUMP=1`), each recipe above captures as it did before the move, and e34's fight with
+  no menu opened is main's to the frame.

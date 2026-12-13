@@ -247,11 +247,13 @@ fn model_sphere(model: &Character) -> (Vec3, f32) {
     (centre, points.map(|p| p.distance(centre)).fold(0.0, f32::max))
 }
 
-/// The marker each frame (see the module's notes), and its pieces on the HUD.
+/// The marker each frame (see the module's notes), and its pieces on the HUD: none while the OPTIONS
+/// screen is up over the paused game, which hides the HUD (`hud::HudHidden::settings`, #514).
 #[allow(clippy::too_many_arguments)]
 fn update_marker(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, reticle: Res<reticle::Reticle>, game: Res<GameData>,
                  camera: Query<(&Transform, &Projection), With<MainCamera>>, mut marker: ResMut<Marker>,
-                 mut parts: Query<(&MarkerPart, &mut Visibility, &mut Node, &mut ImageNode)>, mut spheres: Local<HashMap<u32, (Vec3, f32)>>) {
+                 mut parts: Query<(&MarkerPart, &mut Visibility, &mut Node, &mut ImageNode)>, mut spheres: Local<HashMap<u32, (Vec3, f32)>>,
+                 hidden: Res<hud::HudHidden>) {
     let dt = frame_dt(&time);
     // (the controlled character's skill's own: Flint's block, or McTavish's, #207)
     let shares = skills::marker_shares(&player).unwrap_or(game.0.combat_skills.tracking.box_shares);
@@ -362,7 +364,9 @@ fn update_marker(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         log_marker(&mut marker, player.sim_time);
     }
     // ---- its pieces ----
-    let shown = owner.is_some() && marker.fill > 0.0;
+    // (the settings screen's hide is the whole HUD's, the marker's too: the product owner's decision of
+    // 2026-12-13; the marker stands meanwhile, the game's clock held, and shows as it was after it)
+    let shown = owner.is_some() && marker.fill > 0.0 && !hidden.settings;
     let fade = marker.alpha.powf(SRGB_ALPHA);
     // (a doubled roll's red is the corners' own colour, 0xb50e3; the strips draw in white,
     // 0xb52ca / 0xb541f)

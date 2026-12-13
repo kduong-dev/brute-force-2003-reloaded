@@ -134,7 +134,8 @@ tutorial, up to half a level on sdm_e34), which hid small regressions and made e
      menu's RESTART, a Clone Squad) carry a `LoadNext` and go on into LOADING and the map as before. Checked (sdm_e34 and
      the tutorial, `BF_MUTE=1 BF_BACKGROUND=1`, each exits 0 by itself with no `bf_play` left): `BF_TEST_BACK=100`
      (40 frames saved); the tutorial's squad death with `BF_END_PRESS="b@3;a@5"` (QUIT, its box's accept); sdm_e34 with
-     `BF_TEST_PAUSE="esc@2;down@3;down@4;down@5;a@6;a@8"` (the pause menu's QUIT); m14_d, the last mission, with its
+     `BF_TEST_PAUSE="esc@2;row:quit@3;a@6;a@8"` (the pause menu's QUIT; #448 counted three downs to it, which since
+     #514's SETTINGS row land on SETTINGS: `row:quit` picks it wherever it is); m14_d, the last mission, with its
      three primary objectives' states set (`BF_FLAG_SET="missions/m14/h_f17888a3/state=1;missions/m14/h_f2162083/state=1;missions/m14/h_ef3981bf/state=1"`),
      `BF_TRIGGER_FIRE="trigger_level_over109,USER1,1"`, `BF_END_PRESS="a@2;a@4"` (Continue) and `BF_MOVIES_SKIP=1` (the
      credits' 150 s skipped; without it the briefing's own capture ends the run at `BF_CAPTURE_FRAMES` + 20, as before).
@@ -239,8 +240,17 @@ tutorial, up to half a level on sdm_e34), which hid small regressions and made e
   (play_invincible.rs `InvincibleUpdate`): its system in `Update`, with a `SystemSet` on an existing system to order it, moved 299 of 318 (the
   reviewer's count); the set alone, with the system already in its own schedule, still left 270 of `Update`'s positions
   different: an `in_set` on an existing system re-sorts `Update` by itself, so such an ordering needs no set. Its
-  end-of-session system in `OnEnter(Menu)` is now a call from `leave_for_menu` (a system there could reorder that schedule too; not measured). `BF_SCHEDULE_DUMP=1` of a build
-  against main's, schedule by schedule, shows such a move.
+  end-of-session system in `OnEnter(Menu)` is now a call from `leave_for_menu` (a system there could reorder that schedule too; not measured).
+  So does #514's settings screen over the paused game (play_pause_settings.rs): its first build's three drawing systems in
+  `Update`, and its input as a system in `PreUpdate`, ordered before the pause menu's by a `SystemSet` on that one, moved 83
+  of `Update`'s 319 systems and 14 of `PreUpdate`'s 63 (with one more sync point there), though no capture showed it (sdm_e34's
+  firing run was main's to the frame). Its drawing runs in a schedule of its own before `PostUpdate` (`PauseSettingsUpdate`),
+  its input is a call from the pause menu's `input` (a `ParamSet` holds what the two share), its map-end reset a call from
+  the pause menu's `end`; every schedule main has is main's to the system, and e34's fight with no menu opened is main's to
+  the frame and to the `state` line, ids aside ([../play/pause-menu.md](../play/pause-menu.md)). `BF_SCHEDULE_DUMP=1` of a build
+  against main's, schedule by schedule, shows such a move. The dump lists the schedules in an order that changes from run to
+  run (a hash map's; the same build's two runs differ), so group the lines by schedule before the diff: `grep ^SCHED log |
+  sort -s -k2,2` keeps each schedule's own order.
 * **Verified** (this machine, `BF_MUTE=1 BF_BACKGROUND=1`, 1280 x 720, three runs of each, the
   second and third against the first; the numbers are the frames, or menu pictures, that differ
   in each comparison, and the largest mean difference of a frame, 0-255; "before" is the build

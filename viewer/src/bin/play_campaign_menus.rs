@@ -1046,23 +1046,51 @@ fn begin(commands: &mut Commands, menu: &mut Menu, sfx: &Sfx, cm: &CampaignMenus
     briefing::start(commands, next, mission_id, 0, List::Pre, Then::Zone(zone));
 }
 
-/// The path's animations (see the module notes), on the menu's clock: the texts sliding, fading
-/// (`fade_level`: their colour and alpha both) and typing in (`typed_letters`, a click a letter) as
-/// their screen opens, a title whole at once on a step back (`Clock::back`), the echoes growing and
-/// fading (then pulsing), the selected key's word pulsing.
+/// What the path's animations (`Animations::run`) move: the texts and fills that slide, fade, type and
+/// echo, and the typed titles' clicks (their sounds and the letters clicked so far).
+#[derive(SystemParam)]
+#[allow(clippy::type_complexity)]
+pub(super) struct Animations<'w, 's> {
+    commands: Commands<'w, 's>,
+    sfx: Option<Res<'w, Sfx>>,
+    clicked: ResMut<'w, Clicked>,
+    texts: Query<'w, 's, (&'static mut RecordText, Option<&'static SlideIn>, Option<&'static FadeIn>, Option<&'static Typed>, Option<&'static mut Echo>,
+                          Option<&'static Pulse>)>,
+    fills: Query<'w, 's, (&'static FadeFill, &'static mut BackgroundColor)>,
+    cm: Option<Res<'w, CampaignMenus>>,
+}
+
+/// The path's animations (see the module notes) in the front end, on the menu's clock (`Animations::run`).
+pub fn animate(time: Res<Time>, clock: Res<Clock>, mut a: Animations) {
+    a.run(super::menu_clock(&time), clock.opened, clock.back);
+}
+
+impl Animations<'_, '_> {
+    /// The path's animations at `now` on its host's clock, the shown screen having opened at `opened`
+    /// (`back`: by a step back, play_menu.rs `Clock::back`): the texts sliding, fading (`fade_level`:
+    /// their colour and alpha both) and typing in (`typed_letters`, a click a letter) as their screen
+    /// opens, a title whole at once on a step back, the echoes growing and fading (then pulsing), the
+    /// selected key's word pulsing. The front end's screens run them on its clock (`animate`), the
+    /// OPTIONS screen over the paused game on the pause menu's (play_pause_settings.rs, #514).
+    pub(super) fn run(&mut self, now: f32, opened: f32, back: bool) {
+        let Animations { commands, sfx, clicked, texts, fills, cm } = self;
+        animations(commands, sfx.as_deref(), clicked, texts, fills, cm.as_deref(), now, opened, back);
+    }
+}
+
+/// `Animations::run`'s work (see there), on its parts.
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
-pub fn animate(mut commands: Commands, time: Res<Time>, clock: Res<Clock>, sfx: Option<Res<Sfx>>, mut clicked: ResMut<Clicked>,
-               mut texts: Query<(&mut RecordText, Option<&SlideIn>, Option<&FadeIn>, Option<&Typed>, Option<&mut Echo>, Option<&Pulse>)>,
-               mut fills: Query<(&FadeFill, &mut BackgroundColor)>, cm: Option<Res<CampaignMenus>>) {
-    let now = super::menu_clock(&time);
-    let t = now - clock.opened;
+fn animations(commands: &mut Commands, sfx: Option<&Sfx>, clicked: &mut Clicked,
+              texts: &mut Query<(&mut RecordText, Option<&SlideIn>, Option<&FadeIn>, Option<&Typed>, Option<&mut Echo>, Option<&Pulse>)>,
+              fills: &mut Query<(&FadeFill, &mut BackgroundColor)>, cm: Option<&CampaignMenus>, now: f32, opened: f32, back: bool) {
+    let t = now - opened;
     let fade = fade_level(t);
-    if clicked.opened != clock.opened {
-        *clicked = Clicked { opened: clock.opened, letters: HashMap::new() };
+    if clicked.opened != opened {
+        *clicked = Clicked { opened, letters: HashMap::new() };
     }
     let k = (t / SLIDE_TIME).clamp(0.0, 1.0);
     let ease = 1.0 - (1.0 - k) * (1.0 - k);
-    for (mut r, slide, fade_in, typed, echo, pulse) in &mut texts {
+    for (mut r, slide, fade_in, typed, echo, pulse) in texts.iter_mut() {
         if let Some(s) = slide {
             let y = SLIDE_FROM + (s.home - SLIDE_FROM) * ease;
             if r.y != y {
@@ -1075,10 +1103,10 @@ pub fn animate(mut commands: Commands, time: Res<Time>, clock: Res<Clock>, sfx: 
         }
         if let Some(Typed(full)) = typed {
             let done = clicked.letters.entry(full.clone()).or_insert(0);
-            let (shown, clicks) = type_on(t, full.chars().count(), clock.back, done);
-            if let Some(sfx) = sfx.as_deref() {
+            let (shown, clicks) = type_on(t, full.chars().count(), back, done);
+            if let Some(sfx) = sfx {
                 for _ in 0..clicks {
-                    play(&mut commands, sfx, SND_OPEN);
+                    play(commands, sfx, SND_OPEN);
                 }
             }
             let text: String = full.chars().take(shown).collect();
@@ -1099,8 +1127,8 @@ pub fn animate(mut commands: Commands, time: Res<Time>, clock: Res<Clock>, sfx: 
             }
         }
         if pulse.is_some() {
-            let style = cm.as_ref().and_then(|cm| cm.menus.menus.get(&M_NAME)).and_then(|m| m.items.iter().find(|i| matches!(i.kind, ItemKind::Keyboard(_))))
-                .and_then(|i| cm.as_ref().and_then(|cm| cm.menus.styles.get(&i.style)).cloned()).unwrap_or_default();
+            let style = cm.and_then(|cm| cm.menus.menus.get(&M_NAME)).and_then(|m| m.items.iter().find(|i| matches!(i.kind, ItemKind::Keyboard(_))))
+                .and_then(|i| cm.and_then(|cm| cm.menus.styles.get(&i.style)).cloned()).unwrap_or_default();
             let (lo, hi) = (style.disabled.unwrap_or([100, 100, 100, 200]), style.selected.unwrap_or([255; 4]));
             let phase = (t % KEY_PULSE) / KEY_PULSE;
             let k = if phase < 0.5 { phase * 2.0 } else { 2.0 - phase * 2.0 };
@@ -1112,7 +1140,7 @@ pub fn animate(mut commands: Commands, time: Res<Time>, clock: Res<Clock>, sfx: 
             }
         }
     }
-    for (f, mut c) in &mut fills {
+    for (f, mut c) in fills.iter_mut() {
         let want = faded(f.0, fade);
         if c.0 != want {
             c.0 = want;

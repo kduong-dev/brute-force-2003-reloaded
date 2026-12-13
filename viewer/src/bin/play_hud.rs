@@ -1255,12 +1255,28 @@ pub(crate) struct HudHidden {
     /// The root's widgets still update (FUN_000b9040 runs every player root): the cash display's
     /// popups are set and age unseen (play_cash_display.rs `step` doesn't read this)
     pub turret: bool,
+    /// the OPTIONS screen is up over the paused game (play_pause_settings.rs, #514): the product
+    /// owner's decision of 2026-12-13 hides the whole HUD under it, the title card too, and brings it
+    /// back as it was with its Back. That screen hides the roots itself, keeping each one's visibility
+    /// (`hide_hud`); this tells what sets its own visibility every frame (the title card, Flint's
+    /// targeting marker, a turret's HUD, a hummer's) and what draws with the HUD outside its roots
+    /// (`off_screen`). Set and cleared in `PreUpdate`, as the screen opens and goes
+    pub settings: bool,
 }
 
 impl HudHidden {
-    /// Whether the HUD is hidden: the editor's, or a turret's.
+    /// Whether the HUD's roots are hidden for the editor's sake or a turret's: what a root made
+    /// meanwhile starts as (play_cash_display.rs `make_nodes`). The settings screen's hide isn't in
+    /// it: that screen hides a root made under it itself and gives it back as it was made.
     pub fn any(&self) -> bool {
         self.editor || self.turret
+    }
+
+    /// Whether nothing of the HUD is on screen: `any`, or the settings screen over the game
+    /// (`settings`). What draws with the HUD but isn't a node under one of its roots (the scope's
+    /// frame and Flint's overlay, play_scope_view.rs) and a hummer's HUD read this.
+    pub fn off_screen(&self) -> bool {
+        self.any() || self.settings
     }
 }
 

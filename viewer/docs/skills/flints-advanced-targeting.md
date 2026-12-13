@@ -106,6 +106,8 @@ page](mctavishs-tracking.md). A type of its own with skill-set 2, the deathmatch
   * A doubled roll draws the corners in red for a frame (the cyan texture x red: nearly black).
   * The game draws it additively; the demo blends it over with the alpha's sRGB look: the same
     over the takes' dark ground.
+  * Not drawn while the OPTIONS screen is up over the paused game (`update_marker` reads
+    `HudHidden::settings`, #514: [../play/pause-menu.md](../play/pause-menu.md) "The items", "The HUD goes under the screen").
 * **What ends it**: V; stamina at 0 (in that frame, take17); the gun in hand's clip at 0 (take29);
   Q, the switch key (the game's Y, take31 18.0 s: no switch); R, the reload key, when a reload
   could start (the game's X), the reload following; death. The black button ends it in the game

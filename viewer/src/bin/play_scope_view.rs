@@ -34,8 +34,9 @@
 //! after the Vengar view's pass and before the HUD, which the game draws over them (the takes'
 //! radar and bars are as bright scoped as not). The pass goes with the HUD: not when it is off for the
 //! level (BF_NO_HUD or the HUD setting as the level started, `hud::HudOff`, #510), nor while the HUD is
-//! hidden, which is `hud::HudHidden`: the map editor's edit mode sets it where
-//! it hides the HUD's roots (play_editor.rs `edit_view`); and the cutscene's letterbox fades both
+//! hidden, which is `hud::HudHidden` (`off_screen`): the map editor's edit mode sets it where
+//! it hides the HUD's roots (play_editor.rs `edit_view`), and so does the OPTIONS screen over the
+//! paused game (play_pause_settings.rs, #514); and the cutscene's letterbox fades both
 //! with the rest of the HUD (`hud_fade::alpha_for`, #380: the pass blends the console's
 //! stored values, so the game's alpha as it is). It used to be every `HudRoot` being visible, which broke when one
 //! root was hidden for its own sake (the Squad Command menu's, #319) and was only a convention
@@ -272,7 +273,7 @@ fn settle(mut commands: Commands, player: Res<Player>, focus: Res<dof::Focus>, m
     view.smear = SMEAR_SCALE[0] * (1.0 - t) + SMEAR_SCALE[1] * t;
     // what the pass draws: with the HUD; the overlay for her view only and not in a vision mode
     // (FUN_000b3970: the camera's +0xd8)
-    let shown = !off.0 && !hidden.any();
+    let shown = !off.0 && !hidden.off_screen();
     // (the letterbox's alpha of this frame, worked out here, not read from `hud_fade::collect`,
     // which isn't ordered against this system. The bars are this frame's: `script::view` steps
     // them in Update after `update_hud`, and this runs in PostUpdate; before #429 it ran in
