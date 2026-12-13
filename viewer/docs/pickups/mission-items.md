@@ -146,7 +146,9 @@ and the runs below check them against the levels' own scripts, not against a tak
     "BF_END_PRESS=a@4;a@6" BF_CAPTURE_FRAMES=330 BF_CAPTURE_EVERY=3`: taken at 2.07 s at
     (221.60, 63.18, -93.11) with h_e3558526, "Retrieve the new technology" 1, the line in frame
     33 as the letterbox comes in, and the timer's level-over at 10.07 s: the end screen, MISSION
-    FAILED 1 / 3, because the spy isn't rescued (the mover-trigger, the audit's Gap 2).
+    FAILED 1 / 3, because the spy isn't rescued (the mover-trigger, the audit's Gap 2). Since #747
+    the bridge rises for him, and with the spy rescued first the same pickup ends m02_c in MISSION
+    SUCCESSFUL, 2 / 3 ([triggers/mover-triggers.md](../triggers/mover-triggers.md), "Checked").
   * **No change elsewhere**: the tutorial's DNA canister and Medkits, sdm_e34's Gas packs and
     Particle box and sdm_e13's OrgSen (the hooks of their pages), on main's build and the
     ticket's: every frame the same (`python tools/capture_diff.py frames`), and the pickup logs
