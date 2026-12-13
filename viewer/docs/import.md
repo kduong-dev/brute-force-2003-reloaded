@@ -230,6 +230,9 @@ on the console.
 * A test run whose import is refused or stops, without `BF_IMPORT_SHOTS`, says why and exits with 1:
   nobody watches its window. One whose import is done goes on as its other hooks say (give it a bound:
   `BF_MENU_SHOT`, or a timeout).
+* The one exception to both: an image named first (on the command line or dropped on the exe) that is
+  refused while the game's files are found. Reloaded then starts with those files (`Screen::Start`), with
+  no `refused` shot and no exit 1, so such a run needs its own bound.
 
 The images here (`D:\Emulators\Xbox\ISO\`) are opened read-only; a test's imported copy (1.2 GB) goes
 in the agent's scratch folder and is deleted after.
