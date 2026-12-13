@@ -151,8 +151,21 @@ centre, FUN_000f7420 and 0x1012e0), 25 units apart:
     (play_menu.rs `read_keys`) plus the pad's START as A and BACK as B. Its clock is the pause menu's
     (`PauseMenu::clock`: the real time, the capture's steps under `BF_CAPTURE`), which runs while the
     game's is held: the title types, the rows pulse and a held direction repeats over the frozen game.
-    The OPTIONS panel's pieces are translucent (alpha 180), so the frozen game and its HUD show through
-    it, as the front end's movie does.
+    The OPTIONS panel's pieces are translucent (alpha 180), so the frozen game shows through it, as the
+    front end's movie does.
+  * **The HUD goes under the screen** (the product owner's decision of 2026-12-13, at #514's test,
+    where the health bars, the weapon box, the radar, the item box and e34's title card showed through
+    the panel): while the screen is up nothing of the HUD is drawn. Every HUD root (`hud::HudRoot`: the
+    bars, weapon box, radar and messages, the cash display, the hint lines, the item box, the
+    special-use ring, the Squad Command menu, a hummer's HUD) and the test map's controls text are
+    hidden, each kept with its visibility as the screen found it, and given back as it was in the frame
+    the screen goes (play_pause_settings.rs `hide_hud`). What sets its own visibility every frame hides
+    itself by `hud::HudHidden::settings` (set as the screen opens and cleared as it goes, in the same
+    frame): the title card (play_title.rs `step`), Flint's targeting marker (play_targeting.rs
+    `update_marker`), a turret's HUD, a hummer's, and the scope's frame and Flint's overlay
+    (play_scope_view.rs, `HudHidden::off_screen`). **The pause menu itself keeps its look**, with the
+    HUD under it, before the screen opens and after its Back. The status line isn't the HUD's and stays
+    (the "Updating player profile..." of a kept AIMING shows over the screen).
   * **The game stays paused** throughout: the pause menu is still open behind the screen, so its pause
     bit holds the clock and its sound pause the world's voices (`hold`, `quiet`). The screen's own
     sounds (moves, changes, the title's typing clicks) are menu voices (play_menu.rs `play` spawns them
@@ -164,9 +177,11 @@ centre, FUN_000f7420 and 0x1012e0), 25 units apart:
     (play.rs `read_input`); the window rows ask "Keep these settings?" with their 15 s countdown, which
     runs on the real clock under the pause and puts the old window back when it ends (play_video.rs
     `countdown`); VSync, Frame Cap and Brightness come at once (the frozen 3D view darkens or lightens
-    under the screen); Help Line sets the test map's panel at once; First-Person View is taken at once
-    and the view switches in the first frame of play after the close (the camera stands with the
-    game's clock); HUD's description says its change comes with the next level. No row needs a restart.
+    under the screen); First-Person View is taken at once and the view switches in the first frame of
+    play after the close (the camera stands with the game's clock); HUD's description says its change
+    comes with the next level; Help Line is the test map's controls panel, which takes it as that map
+    starts, and the pause menu doesn't open in a test session, so a change here shows in a later
+    `--test` session. No row needs a restart.
 * **AIMING** is a spinner (the choices STANDARD and INVERTED, which wrap): LEFT or RIGHT flips the
   shown one at once, with the spinner's sound, and **nothing is applied until the menu closes by
   anything but B**: A, a second START, RESUME GAME or an accepted box keep it, B and BACK drop it
@@ -272,10 +287,14 @@ centre, FUN_000f7420 and 0x1012e0), 25 units apart:
   has no entity under `BF_BACKGROUND`. A `b` with the menu closed is Backspace: it leaves the map.
   **Since #514**: `row:<name>` selects that row as a move onto it would, with the move sound (`resume`,
   `restart`, `chapter`, `aiming`, `settings`, `quit`: a test needn't count the rows to SETTINGS or QUIT,
-  whose places change with RESTART CHAPTER; nothing for a row the menu doesn't show); the settings
-  screen's `x` (R: the tab's defaults), `tab_prev` (Q) and `tab_next` (E); and a time held after the
-  time, `right@6:1.5`, keeps the key down that long, which the settings screen repeats as a held key
-  (its sliders: 0.25 s, then 0.025 s less each step, the front end's timer). On the settings screen
+  whose places change with RESTART CHAPTER). It acts in its own frame only, as a key's press: nothing
+  for a row the menu doesn't show, nor where the menu takes no press (closed, a box up, the settings
+  screen up or its Back in that frame), which `BF_PAUSE_LOG` says (`row Quit: nothing (the menu isn't
+  up)`); #514's review found a row given before the opening waiting for it. The settings screen's `x` (R:
+  the tab's defaults), `tab_prev` (Q) and `tab_next` (E); and a time held after the time,
+  `right@6:1.5`, keeps the key down that long, which the settings screen repeats as a held key (its
+  sliders: 0.25 s, then 0.025 s less each step, the front end's timer); a key the hook still holds when
+  the map ends (an accepted RESTART or QUIT) is let go then (`end`). On the settings screen
   `a`, `b`, `esc`, the arrows, `start` (A) and `back` (B) are its presses, as the front end's.
 * `BF_PAUSE_LOG=1`: the menu's events with the run's clock: open, each press and what it did, the
   box, the close, the AIMING change, the mouse, the clock held and let go with the voices paused and
@@ -474,7 +493,7 @@ coming back on its row) and `the_chevrons_clock_stands_while_the_hud_is_held`
   * **First-Person View and Help Line** (e34, GAMEPLAY by `tab_prev`, which wraps past CONTROLS and
     LANGUAGE): both set at once (`gameplay.first_person false -> true`, `gameplay.help_line false ->
     true`); the frozen view stays as it was and is first-person in the first frame of play after the
-    close (frames 140 and 155).
+    close (frames 140 and 155). Help Line's panel is the test map's, so e34 shows nothing of it.
   * **The pad** (`start@2;row:settings@2.5;start@3;tab_next@4;start@5;b@6;back@7` and
     `...;start@3;back@4;back@5`): START opens the screen from SETTINGS and is A on it, BACK is its Back,
     then closes the menu.
@@ -487,6 +506,23 @@ coming back on its row) and `the_chevrons_clock_stands_while_the_hud_is_held`
     (`esc@2;up@3;a@4;b@5.5;esc@6.5`, 130 frames): 46 differ, all inside x 582-695, y 368-440 px (the
     SETTINGS row, and QUIT a row lower) in the frames the menu shows; the box's frames and every frame
     after the close are the same.
+  * **The HUD under the screen** (the product owner's decision of 2026-12-13), each run against the
+    build before it (71f63002) with the same hooks, and the unit test `pause_settings`
+    (`the_hud_goes_under_the_screen_and_comes_back_as_it_was`: every root hidden while it is up, one made
+    meanwhile too, each given back as it was, a hidden one hidden, a gone one skipped). **sdm_e34**
+    (`esc@2;row:settings@3;a@4;b@6;esc@8`, 200 frames): 30 frames differ, 60-89, the screen's (A at
+    4.07 s, Back at 6.07): the bars, the weapon box, the radar and the item box gone under the panel
+    (frames 61, 85); every frame before, the menu's after the Back (90-119) and every frame after the
+    close the same as the build before's. The menu before A (frame 59) and after the Back (119) are the
+    same picture; 90 differs from 59 only in the selected row's pulse (x 582-695, y 375-400). **e34**
+    (`BF_SCRIPT=off BF_TITLE_LOG=1`, `esc@7;row:settings@8;a@9;b@11;esc@13`, 300 frames, the title card
+    full from 5.07 s): 30 differ, 135-164: the HUD and "Ripe for Plunder" gone under the panel (frame 160),
+    both back with the menu in the Back's frame (165); frames 134 and 194 the same picture. **A scoped
+    Flint** (e34, `BF_CHARACTER=1 BF_TEST_WEAPON=L-Shot-75 BF_TEST_SCOPE=2,1.0
+    BF_TEST_GOTO=-44.4,15.5,-44.4,15.5`, `esc@3;row:settings@4;a@5;b@7;esc@9`, 160 frames): her overlay
+    (`HudHidden::off_screen`) and the HUD gone under the panel (frame 80), back after the Back (106); only
+    the screen's 30 frames differ (75-104). `BF_SCHEDULE_DUMP=1` against the build before: every
+    schedule's order the same (no system added, `draw` only reads more).
 
 #### Not done, and what's a guess
 
@@ -517,9 +553,14 @@ coming back on its row) and `the_chevrons_clock_stands_while_the_hud_is_held`
   The selected slider's pulse is drawn in opaque colours worked out against the panel over the front
   end's movie (play_settings_menu.rs `PANEL`); over the game the translucent panel shows the game instead,
   so its trough is a few levels off a true blend there (the unselected segments are exact; the same
-  follow-up the front end's note names, a material that blends them). The frozen HUD shows through the
-  panel as the front end's movie does, and a six-row menu grows down from the game's top rather than
-  being centred (12.5 higher, 0x1012e0): both Reloaded's own looks, for the product owner to judge.
+  follow-up the front end's note names, a material that blends them). A six-row menu grows down from
+  the game's top rather than being centred (12.5 higher, 0x1012e0): Reloaded's own look, for the product
+  owner to judge. (The HUD under the panel was the other; the product owner decided on 2026-12-13 to hide
+  it there, above.) The HUD's hide under the screen is checked on sdm_e34 and e34 (the bars, the weapon
+  box, the radar, the item box, the title card) and with Flint's scope overlay; a turret's HUD, a
+  hummer's, a scope's frame and Flint's targeting marker under it are untested in a run (each reads
+  `HudHidden::settings` where it sets its own visibility, set in the frame the screen opens and cleared
+  in the frame it goes).
 * **Not the pad's B quirk** (the product owner's default): on the pad the B that closes the menu also
   steps the item box one item (take01 41.0 s, "Sonic 4" to "Energy 5": B is the item box's button, held,
   and the menu unpauses with it still down). The keyboard's Esc can't do it, and the demo doesn't copy it.

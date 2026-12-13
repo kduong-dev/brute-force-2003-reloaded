@@ -31,7 +31,9 @@
 //! trunc(bars x 70) in a viewport whose top is the truncated 69.6 lines at full: `top`) and
 //! isn't hidden with the HUD
 //! (its parent is [hud+0x135c], which FUN_000bb170 exempts from the letterbox's alpha): so it
-//! is a node of its own, not a `HudRoot`. The credits roll after the title never shows
+//! is a node of its own, not a `HudRoot`. The OPTIONS screen over the paused game hides it with the
+//! HUD while it is up (`hud::HudHidden::settings`, #514: the product owner's decision of 2026-12-13;
+//! the game has no such screen). The credits roll after the title never shows
 //! (FUN_000b6730 sets its group index to INT_MAX), so it isn't made.
 //!
 //! The 16-point glyphs are the game's own record, drawn as every other record text is
@@ -103,6 +105,9 @@ enum Phase {
 /// The level's card: its clock and what it shows.
 #[derive(Resource, Default)]
 struct Card {
+    /// the card's root node over the window: hidden while the settings screen is up over the
+    /// paused game (`step`, #514)
+    window: Option<Entity>,
     /// the lines' text nodes (the title's lines, then the chapter) and each one's y under the
     /// widget's top: each frame sets their alpha and place
     lines: Vec<(Entity, f32)>,
@@ -238,6 +243,7 @@ fn begin(mut commands: Commands, mut card: ResMut<Card>, game: Res<GameData>, cu
         }
     }
     card.elapsed = Some(start);
+    card.window = Some(window);
     if card.log {
         println!("title card: {} mission h_{:08x}, chapter {}: {:?} (text, x, y under {TOP}), {SPAN} s, clock at {start}", current.0, mission.id,
                  chapter.map_or("none".to_string(), |n| n.to_string()), placed);
@@ -246,8 +252,17 @@ fn begin(mut commands: Commands, mut card: ResMut<Card>, game: Res<GameData>, cu
 
 /// The card's frame (FUN_000b69a0): the clock on by the game's frame time (stopped while the
 /// game is paused, as the HUD's is not traced: an assumption), every line given the alpha and
-/// the place the letterbox leaves.
-fn step(time: Res<Time>, mut card: ResMut<Card>, cutscenes: Res<script::Cutscenes>, mut texts: Query<&mut RecordText>) {
+/// the place the letterbox leaves. While the OPTIONS screen is up over the paused game the card
+/// is hidden with the HUD (`hud::HudHidden::settings`: the product owner's decision of 2026-12-13,
+/// #514), and it shows as it was in the frame the screen goes (its clock stood meanwhile).
+fn step(time: Res<Time>, mut card: ResMut<Card>, cutscenes: Res<script::Cutscenes>, mut texts: Query<&mut RecordText>,
+        hidden: Res<hud::HudHidden>, mut windows: Query<&mut Visibility>) {
+    if let Some(mut shown) = card.window.and_then(|w| windows.get_mut(w).ok()) {
+        let want = if hidden.settings { Visibility::Hidden } else { Visibility::Inherited };
+        if *shown != want {
+            *shown = want;
+        }
+    }
     let Some(elapsed) = card.elapsed else { return };
     let elapsed = elapsed + frame_dt(&time);
     card.elapsed = Some(elapsed);

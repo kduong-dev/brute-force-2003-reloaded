@@ -428,6 +428,13 @@ window and the pause menu's own clock (real time, the capture's steps under `BF_
 game's is held. Back returns to the pause menu with SETTINGS selected. The game stays paused the whole time, its
 sound too; the screen's sounds are menu voices and play.
 
+**The HUD is hidden while the screen is up** (the product owner's decision of 2026-12-13: through the panel the
+health bars, the weapon box, the radar, the item box and e34's title card showed). The frozen game shows through
+the panel, nothing of the HUD does: its roots, the title card, Flint's targeting marker, a turret's or a hummer's
+HUD, the scope's frame and Flint's overlay. Back gives each part back as it was, so the pause menu shows over the
+HUD as before; the status line isn't the HUD's and stays (play_pause_settings.rs `hide_hud`,
+`hud::HudHidden::settings`; [play/pause-menu.md](play/pause-menu.md) "The HUD goes under the screen").
+
 Every change is applied and saved at once, as in the front end (decision 2), and acts:
 
 | Rows | When it shows in the paused game |
@@ -438,7 +445,7 @@ Every change is applied and saved at once, as in the front end (decision 2), and
 | AIMING, Look Sensitivity, Mouse Sensitivity | with the next look after the menu closes (read every frame by `read_input`) |
 | First-Person View | taken at once; the view switches in the first frame of play after the close (the camera stands with the clock) |
 | HUD | with the next level, as its description says |
-| Help Line | at once (the test map's panel) |
+| Help Line | in a later `--test` session: it is the test map's controls panel, which takes the setting as that map starts, and the pause menu doesn't open in a test session |
 
 No row needs a restart, so no description changed. The pause menu's own AIMING spinner and the screen's AIMING row
 are one value (`Settings::aim_invert`): A on SETTINGS keeps a moved spinner first, and the spinner shows the setting as
@@ -993,4 +1000,8 @@ The commands set `BF_DATA_DIR`, and `APPDATA` to a folder of the test's own (nev
   box counts down over the frozen game and reverts on B and when it runs out; AIMING INVERTED and Mouse
   Sensitivity x1.2 set on the screen give the next look after the close `pitch 0.080, AIMING INVERTED, mouse x1.2`
   (0.48 the other way from the push before); First-Person View and Help Line are set at once, the view switching
-  as play resumes. The front end's OPTIONS against main's exe: 230 of 230 frames the same, the same settings log.
+  as play resumes (Help Line's panel is the test map's, a later `--test` session's). The front end's OPTIONS against main's exe: 230 of 230 frames the same, the same settings log.
+  **The HUD under the screen** (the product owner's decision of 2026-12-13), against the build before it (71f63002) with
+  the same hooks: on sdm_e34 and on e34 (its title card up) only the screen's 30 frames differ, the HUD and the card gone
+  under the panel; the pause menu's frames before the screen and after its Back, and every frame after the close, are
+  the same pictures.

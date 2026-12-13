@@ -28,7 +28,8 @@
 //!    dt more at each after, whole at 1.0 s; the alpha's byte drawn, the text on the HUD fade's blend and the shadows on the dark
 //!    layers', play_turret_hud.rs). They go with the ride (`update`).
 //!  - **Hidden** while the Squad Command menu or its Move To cursor is up (its own hint rows stand at the same place, and its buttons
-//!    are its own then), in the map editor's edit mode and under a turret's HUD (`HudHidden`); the root is a `hud::HudRoot`, so the
+//!    are its own then), in the map editor's edit mode, under a turret's HUD and under the OPTIONS screen over the paused game
+//!    (`HudHidden::off_screen`, #514); the root is a `hud::HudRoot`, so the
 //!    letterbox fades it with the rest (play_hud_fade.rs). Back on foot nothing of it is left and the body's HUD is as it was.
 //!  - **With the HUD off** for the level (`hud::HudOff`: `BF_NO_HUD` or the HUD setting) the bar and its label aren't made and the
 //!    leave line is, as the turret's HUD makes its controls line and not its rings (#478's rule, the PO's: the hint lines and the
@@ -334,8 +335,9 @@ fn update(mut commands: Commands, mut ctl: ResMut<VehicleControl>, mut game: Res
         }
     }
     for (_, mut v) in &mut roots {
-        // (the editor's and a turret's hides of every `HudRoot` are written each frame in `Update`, and this system runs after them: it keeps them)
-        let want = if menu.up() || hidden.editor || hidden.turret { Visibility::Hidden } else { Visibility::Inherited };
+        // (the editor's and a turret's hides of every `HudRoot` are written each frame in `Update`, and this system runs after them: it keeps
+        // them, and the settings screen's over the paused game, #514)
+        let want = if menu.up() || hidden.off_screen() { Visibility::Hidden } else { Visibility::Inherited };
         if *v != want {
             *v = want;
         }

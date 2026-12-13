@@ -20,6 +20,13 @@
 //!    steps), which runs while the game's is held, so the title types, the pulses run and a held
 //!    direction repeats over the frozen game.
 //!
+//! **The HUD goes under it** (the product owner's decision of 2026-12-13, at #514's test: through the
+//! screen's 70% panel the bars, the weapon box, the radar, the item box and e34's title card showed): while
+//! the screen is up nothing of the HUD is drawn, the title card, Flint's targeting marker, a turret's or a
+//! hummer's HUD and the scope's frame and Flint's overlay included, and its Back gives each part back as it
+//! was, so the pause menu shows over the HUD as before (`hide_hud`, `hud::HudHidden::settings`). The status
+//! line (play_mission.rs `spawn_console`) isn't the HUD's and stays.
+//!
 //! **The game stays paused** the whole time: the pause menu is still open behind it, so its pause bit
 //! holds the game's clock (play.rs `frame_dt`) and its sound pause the world's voices, those that
 //! start meanwhile too (play_pause_menu.rs `hold`, `quiet`); the screen's own sounds are menu voices
@@ -32,8 +39,11 @@
 //! after the menu closes (play.rs `read_input`); the window rows ask "Keep these settings?" with their
 //! 15 s countdown, which runs on the real clock under the pause (play_video.rs `countdown`); VSync,
 //! Frame Cap and Brightness come at once (play_video.rs `present`, `limit`, play_brightness.rs);
-//! First-Person View sets the view at once (play_first_person.rs `toggle`) and Help Line the panel
-//! (play.rs `read_input`); HUD's description says that it comes with the next level.
+//! First-Person View is taken at once (play_first_person.rs `toggle`) and the view switches in the
+//! first frame of play after the close (the camera stands with the game's clock); HUD's description
+//! says that it comes with the next level. Help Line is the test map's controls panel, and the pause
+//! menu doesn't open in a test session, so a change made here shows in a later `--test` session
+//! (play_testmap.rs `spawn_test_map` takes the setting as that map starts).
 //!
 //! Test hooks: play_pause_menu.rs's BF_TEST_PAUSE drives it (`row:settings` then `a` opens it; on it
 //! `up`, `down`, `left`, `right` with holds (`right@6:1.5`), `a`, `b`, `x`, `tab_prev`, `tab_next`,
@@ -44,11 +54,12 @@
 use bevy::input::InputSystem;
 use bevy::prelude::*;
 
+use super::super::hud::{HudHidden, HudRoot};
 use super::super::mission::endmenu;
 use super::super::objectives::ObjectivesControls;
 use super::super::pause_menu::{PauseInput, PauseMenu, MENU_Z};
 use super::super::video::Video;
-use super::super::{AppState, Settings};
+use super::super::{AppState, Hud, Settings};
 use super::campaign::{Animations, CampaignMenus};
 use super::options::{self, Clocks, Fit, Frame, OptionsParams, Page};
 use super::{read_keys, Assets2, Sfx};
@@ -62,7 +73,21 @@ pub(crate) struct PauseSettings {
     left: bool,
     /// the pause menu's clock in the last frame, for the frame's time
     last: f32,
+    /// the HUD's roots the screen has hidden, each with its visibility as the screen found it, given
+    /// back when the screen goes (`hide_hud`)
+    hud: Vec<(Entity, Visibility)>,
 }
+
+/// The HUD's roots the screen hides and gives back itself (`hide_hud`): every `HudRoot` (the bars, the
+/// weapon box, the radar and the messages; the cash display; the hint lines; the item box; the
+/// special-use ring; the Squad Command menu; a hummer's HUD) and the test map's controls text (play.rs
+/// `Hud`), the roots the map editor's edit mode and a turret's view hide (play_editor.rs `edit_view`,
+/// play_turret_control.rs `show_hud`), which nothing writes while the game is paused. What writes its own
+/// visibility every frame reads `HudHidden::settings` instead: the title card (play_title.rs `step`),
+/// Flint's targeting marker (play_targeting.rs `update_marker`), a turret's HUD (play_turret_hud.rs
+/// `update`), a hummer's (play_vehicle_hud.rs `update`), and the scope's frame and Flint's overlay
+/// (play_scope_view.rs `settle`).
+type HudRoots = Or<(With<HudRoot>, With<Hud>)>;
 
 /// The screen while it is up.
 struct Up {
@@ -82,10 +107,12 @@ struct Up {
 
 impl PauseSettings {
     /// A on SETTINGS (play_pause_menu.rs `open_settings`): the screen opens at `now` (the pause menu's
-    /// clock), drawn in this frame's `draw` on its first tab.
-    pub(crate) fn open(&mut self, now: f32) {
+    /// clock), drawn in this frame's `draw` on its first tab, and the HUD goes under it from this frame
+    /// (`HudHidden::settings`, set here in `PreUpdate` so the whole frame has it; `hide_hud`).
+    pub(crate) fn open(&mut self, now: f32, hidden: &mut HudHidden) {
         self.up = Some(Up { page: None, nodes: None, drawn: None, opened: now, now, dt: 0.0 });
         self.left = false;
+        hidden.settings = true;
     }
 
     /// Whether the screen is up (the pause menu takes no press then).
@@ -99,12 +126,13 @@ impl PauseSettings {
     }
 
     /// The screen goes (Back, or the data to draw it with missing): its nodes despawned, the pause menu
-    /// told (`take_left`).
-    fn close(&mut self, commands: &mut Commands) {
+    /// told (`take_left`), and the HUD back from this frame (`hide_hud` gives the roots theirs).
+    fn close(&mut self, commands: &mut Commands, hidden: &mut HudHidden) {
         if let Some((root, _)) = self.up.take().and_then(|u| u.nodes) {
             commands.entity(root).despawn();
         }
         self.left = true;
+        hidden.settings = false;
     }
 }
 
@@ -117,9 +145,11 @@ pub fn plugin(app: &mut App) {
         .add_systems(OnExit(AppState::Playing), reset);
 }
 
-/// A map ends (its entities go with it, the screen's root too: play.rs `end_play`): nothing up.
-fn reset(mut screen: ResMut<PauseSettings>) {
+/// A map ends (its entities go with it, the screen's root and the HUD's too: play.rs `end_play`): nothing
+/// up, nothing of the HUD hidden for it.
+fn reset(mut screen: ResMut<PauseSettings>, mut hidden: ResMut<HudHidden>) {
     *screen = PauseSettings::default();
+    hidden.settings = false;
 }
 
 /// The screen's input this frame, every frame it is up (a press or not, so a held direction repeats and
@@ -128,7 +158,7 @@ fn reset(mut screen: ResMut<PauseSettings>) {
 /// presses are left for the pause menu's `input`, after this, to take off the game.
 #[allow(clippy::too_many_arguments)]
 fn input(mut commands: Commands, mut screen: ResMut<PauseSettings>, pause: Res<PauseMenu>, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>,
-         sfx: Option<Res<Sfx>>, mut cursor: EventReader<CursorMoved>, mut opts: OptionsParams) {
+         sfx: Option<Res<Sfx>>, mut cursor: EventReader<CursorMoved>, mut opts: OptionsParams, mut hidden: ResMut<HudHidden>) {
     let now = pause.clock();
     let dt = (now - screen.last).max(0.0);
     screen.last = now;
@@ -152,23 +182,29 @@ fn input(mut commands: Commands, mut screen: ResMut<PauseSettings>, pause: Res<P
         println!("t {now:.2}: settings screen: {} -> {}", pressed.join(", "), if left { "Back: the pause menu again".to_string() } else { page.describe() });
     }
     if left {
-        screen.close(&mut commands);
+        screen.close(&mut commands, &mut hidden);
     }
 }
 
 /// The screen drawn (`options::build`) as it opens and again when its page, the settings or the Video tab's
 /// state change (the staged choices, the box's seconds: play_video.rs marks `Video` changed once a second), as
-/// the front end's `build` does, in its root over the game. Without the game's menus' data there is no
-/// screen to draw: it closes at once, the pause menu comes back.
+/// the front end's `build` does, in its root over the game, with the HUD hidden under it (`hide_hud`).
+/// Without the game's menus' data (their pictures and words, and their sounds, without which `input` reads
+/// no key: #514's review) there is no screen to work: it closes at once, the pause menu comes back.
 #[allow(clippy::too_many_arguments)]
-fn draw(mut commands: Commands, mut screen: ResMut<PauseSettings>, assets: Option<Res<Assets2>>, cm: Option<Res<CampaignMenus>>, settings: Res<Settings>,
-        video: Res<Video>, mut clocks: ResMut<Clocks>) {
-    let Some(up) = screen.up.as_mut() else { return };
-    let (Some(assets), Some(cm)) = (assets, cm) else {
-        eprintln!("pause menu: no game-options menus for the settings screen: back to the menu");
-        screen.close(&mut commands);
-        return;
+fn draw(mut commands: Commands, mut screen: ResMut<PauseSettings>, assets: Option<Res<Assets2>>, cm: Option<Res<CampaignMenus>>, sfx: Option<Res<Sfx>>,
+        settings: Res<Settings>, video: Res<Video>, mut clocks: ResMut<Clocks>, mut hidden: ResMut<HudHidden>,
+        mut roots: Query<(Entity, &mut Visibility), HudRoots>) {
+    let data = match (assets, cm, sfx) {
+        (Some(assets), Some(cm), Some(_)) => Some((assets, cm)),
+        _ => None,
     };
+    if screen.is_open() && data.is_none() {
+        eprintln!("pause menu: no game-options menus or menu sounds for the settings screen: back to the menu");
+        screen.close(&mut commands, &mut hidden);
+    }
+    hide_hud(&mut screen, &mut roots);
+    let (Some(up), Some((assets, cm))) = (screen.up.as_mut(), data) else { return };
     let page = *up.page.get_or_insert_with(|| options::open(&mut clocks, up.opened, None));
     let (_, inner) = *up.nodes.get_or_insert_with(|| endmenu::root(&mut commands, "settings screen", MENU_Z));
     if up.drawn == Some(page) && !settings.is_changed() && !video.is_changed() {
@@ -177,6 +213,34 @@ fn draw(mut commands: Commands, mut screen: ResMut<PauseSettings>, assets: Optio
     up.drawn = Some(page);
     commands.entity(inner).despawn_related::<Children>();
     options::build(&mut commands, inner, &cm, &assets.strings, &page, &settings, &video, &clocks);
+}
+
+/// The HUD under the screen (Reloaded's own: the game has no such screen; the product owner's decision of
+/// 2026-12-13, #514): the frozen game shows through the screen's panel, the HUD doesn't, the title card
+/// included; the pause menu itself has the HUD under it as before. In each frame the screen is up every root
+/// of `HudRoots` is hidden, one made meanwhile too, each kept with its visibility as this first found it;
+/// in the frame the screen goes (its Back, or no data to draw it with) each one still there has its own
+/// back, so the HUD is as it was when the pause menu shows again. What writes its own visibility every
+/// frame hides itself by `HudHidden::settings`, which `PauseSettings::open` and `close` set (`HudRoots`).
+fn hide_hud(screen: &mut PauseSettings, roots: &mut Query<(Entity, &mut Visibility), HudRoots>) {
+    if screen.is_open() {
+        for (e, mut shown) in roots.iter_mut() {
+            if !screen.hud.iter().any(|&(k, _)| k == e) {
+                screen.hud.push((e, *shown));
+            }
+            if *shown != Visibility::Hidden {
+                *shown = Visibility::Hidden;
+            }
+        }
+        return;
+    }
+    for (e, was) in screen.hud.drain(..) {
+        if let Ok((_, mut shown)) = roots.get_mut(e) {
+            if *shown != was {
+                *shown = was;
+            }
+        }
+    }
 }
 
 /// The typed title, the tabs fading in and the open tab's echo (play_campaign_menus.rs `Animations`), on the
@@ -199,23 +263,65 @@ mod tests {
     use super::*;
 
     /// The pause menu's view of the screen: up from `open` until it closes, and its Back told once, so the
-    /// menu comes back in that frame only; a new open forgets an old Back.
+    /// menu comes back in that frame only; a new open forgets an old Back. The HUD's flag goes with it.
     #[test]
     fn the_pause_menu_sees_it_open_and_its_back_once() {
         let mut app = App::new();
         app.init_resource::<PauseSettings>();
         let mut screen = PauseSettings::default();
+        let mut hidden = HudHidden::default();
         assert!(!screen.is_open() && !screen.take_left());
-        screen.open(3.0);
+        screen.open(3.0, &mut hidden);
         assert!(screen.is_open());
+        assert!(hidden.settings && hidden.off_screen() && !hidden.any(), "the HUD is off the screen, its roots' own hides aren't set");
         assert_eq!(screen.up.as_ref().map(|u| (u.opened, u.now, u.dt, u.page)), Some((3.0, 3.0, 0.0, None)));
         let mut commands = app.world_mut().commands();
-        screen.close(&mut commands);
+        screen.close(&mut commands, &mut hidden);
         assert!(!screen.is_open());
+        assert!(!hidden.settings && !hidden.off_screen());
         assert!(screen.take_left(), "the Back is told");
         assert!(!screen.take_left(), "once");
-        screen.close(&mut app.world_mut().commands());
-        screen.open(4.0);
+        screen.close(&mut app.world_mut().commands(), &mut hidden);
+        screen.open(4.0, &mut hidden);
         assert!(!screen.take_left(), "an open forgets a Back from before");
+    }
+
+    /// The HUD under the screen (the product owner's decision of 2026-12-13): every root hidden while it is up,
+    /// one made meanwhile too, and each given back as it was found when it goes, the hidden one hidden; what
+    /// isn't a root of the HUD isn't touched, and a root gone meanwhile is skipped.
+    #[test]
+    fn the_hud_goes_under_the_screen_and_comes_back_as_it_was() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        world.insert_resource(PauseSettings::default());
+        world.insert_resource(HudHidden::default());
+        let shown = world.spawn((HudRoot, Visibility::Inherited)).id();
+        let away = world.spawn((HudRoot, Visibility::Hidden)).id();
+        let text = world.spawn((Hud, Visibility::Visible)).id();
+        let gone = world.spawn((HudRoot, Visibility::Inherited)).id();
+        let other = world.spawn(Visibility::Inherited).id();
+        let step = |world: &mut World| {
+            world.run_system_once(|mut screen: ResMut<PauseSettings>, mut roots: Query<(Entity, &mut Visibility), HudRoots>| hide_hud(&mut screen, &mut roots))
+                .expect("hide_hud");
+        };
+        let seen = |world: &World, e: Entity| *world.get::<Visibility>(e).expect("a visibility");
+        // (not up: nothing changes)
+        step(&mut world);
+        assert_eq!([shown, away, text, other].map(|e| seen(&world, e)), [Visibility::Inherited, Visibility::Hidden, Visibility::Visible, Visibility::Inherited]);
+        world.resource_scope(|_, mut screen: Mut<PauseSettings>| screen.open(1.0, &mut HudHidden::default()));
+        step(&mut world);
+        assert_eq!([shown, away, text, gone].map(|e| seen(&world, e)), [Visibility::Hidden; 4]);
+        assert_eq!(seen(&world, other), Visibility::Inherited, "not a root of the HUD");
+        // (a root made while it is up: hidden from the next frame, and given back as it was made)
+        let late = world.spawn((HudRoot, Visibility::Inherited)).id();
+        world.despawn(gone);
+        step(&mut world);
+        assert_eq!(seen(&world, late), Visibility::Hidden);
+        world.resource_scope(|world, mut screen: Mut<PauseSettings>| screen.close(&mut world.commands(), &mut HudHidden::default()));
+        world.flush();
+        step(&mut world);
+        assert_eq!([shown, away, text, late, other].map(|e| seen(&world, e)),
+                   [Visibility::Inherited, Visibility::Hidden, Visibility::Visible, Visibility::Inherited, Visibility::Inherited]);
+        assert!(world.resource::<PauseSettings>().hud.is_empty(), "nothing kept once it is given back");
     }
 }

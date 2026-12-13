@@ -128,16 +128,18 @@
 //!    `start` (opens it; open, the pad's START: A), `back` (B), `a`, `b`, `up`, `down`, `left`,
 //!    `right`, `row:<name>` (that row selected with the move sound, as a move onto it: `resume`,
 //!    `restart`, `chapter`, `aiming`, `settings`, `quit`, so a test needn't count the rows to SETTINGS
-//!    or QUIT, whose places change with RESTART CHAPTER; #514), the settings screen's `x` (R: reset
-//!    the tab), `tab_prev` (Q) and `tab_next` (E), `look:<px>` (the mouse moves that many pixels
-//!    down, an up-and-down turn of the view that AIMING flips and Mouse Sensitivity scales, 0.004
-//!    rad a pixel times it, #510; a test run's BF_TEST_GOTO sets the view itself, so use none) and
-//!    `key:<name>` (any key by its name: a letter, a digit, `tab`, `space`, `enter`, `esc`,
-//!    `backspace`, `shift`...). `esc`, `a`, `b`, `up`, `x`... and `key:` go in as keyboard events, as a
-//!    pressed key's, so every system that reads the keys sees them (the tutorial's START gate,
-//!    the mouse's release); a key with a time held (`right@6:1.5`) stays down that long, which the
-//!    settings screen repeats as a held key (its sliders); `start` and `back` are the pad's, which
-//!    has no entity under BF_BACKGROUND.
+//!    or QUIT, whose places change with RESTART CHAPTER; #514. In its own frame only, as a key's
+//!    press: nothing where the menu takes no press, closed, in a box or under the settings screen),
+//!    the settings screen's `x` (R: reset the tab), `tab_prev` (Q) and `tab_next` (E), `look:<px>`
+//!    (the mouse moves that many pixels down, an up-and-down turn of the view that AIMING flips and
+//!    Mouse Sensitivity scales, 0.004 rad a pixel times it, #510; a test run's BF_TEST_GOTO sets the
+//!    view itself, so use none) and `key:<name>` (any key by its name: a letter, a digit, `tab`,
+//!    `space`, `enter`, `esc`, `backspace`, `shift`...). `esc`, `a`, `b`, `up`, `x`... and `key:` go
+//!    in as keyboard events, as a pressed key's, so every system that reads the keys sees them (the
+//!    tutorial's START gate, the mouse's release); a key with a time held (`right@6:1.5`) stays down
+//!    that long, which the settings screen repeats as a held key (its sliders), and is let go when
+//!    the map ends before that (`end`); `start` and `back` are the pad's, which has no entity under
+//!    BF_BACKGROUND.
 //!  * `BF_PAUSE_PROBE=<s>[m][,<s>[m]...]`: a silent voice (a looping menu sound at volume 0, a real
 //!    sink with no sound) is started at each of those times of the run's clock, and with
 //!    BF_PAUSE_LOG each prints whether its sink is paused or playing as that changes: the sound
@@ -792,7 +794,8 @@ pub struct PauseMenu {
     /// the hook's pad presses of this frame
     start: bool,
     back: bool,
-    /// the hook's `row:<name>` due this frame (#514)
+    /// the hook's `row:<name>` due this frame (#514): `input` takes it in the same frame, acting on it or
+    /// not (`unused_row`)
     hook_row: Option<Row>,
     /// BF_PAUSE_PROBE: the times its voices start (None once started; whether it is the menu's own
     /// kind), and each started voice's last logged state (paused or not)
@@ -911,14 +914,38 @@ fn begin(mut menu: ResMut<PauseMenu>, mut look: ResMut<TestLook>) {
 }
 
 /// A map ends (or a restart leaves it): the game's clock let go (the voices go with the map's
-/// entities), the hook spent.
-fn end(mut menu: ResMut<PauseMenu>) {
+/// entities), the hook spent, and every key the hook still holds down let go (`let_go`: `inject`,
+/// which lets them go at their time, runs in play only, so a key held through an accepted RESTART or
+/// QUIT would stay down for good; #514's review).
+fn end(mut menu: ResMut<PauseMenu>, mut writer: EventWriter<KeyboardInput>, windows: Query<Entity, With<PrimaryWindow>>) {
     set_paused(PAUSE, false);
     menu.open = None;
     menu.hold = None;
     menu.holding = false;
     menu.voices.clear();
+    let held = let_go(&mut menu.keys_down, None);
+    if menu.log && !held.is_empty() {
+        println!("t {:.2}: pause menu: the map ends: the hook lets go of {held:?}", menu.clock);
+    }
+    if let Ok(window) = windows.single() {
+        for code in held {
+            writer.write(key_event(code, ButtonState::Released, window));
+        }
+    }
     HOOK_SPENT.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// The hook's keys to let go (`keys_down`, each with the clock it is let go at, taken out of it): those
+/// whose time held is over at `now`, or every one when the map ends (`now` None: `end`).
+fn let_go(keys_down: &mut Vec<(KeyCode, f32)>, now: Option<f32>) -> Vec<KeyCode> {
+    let (gone, kept): (Vec<(KeyCode, f32)>, Vec<(KeyCode, f32)>) = keys_down.drain(..).partition(|&(_, until)| now.is_none_or(|t| until <= t));
+    *keys_down = kept;
+    gone.into_iter().map(|(code, _)| code).collect()
+}
+
+/// A key's event as the keyboard sends it (the hook's: no text, no repeat), for the window `window`.
+fn key_event(code: KeyCode, state: ButtonState, window: Entity) -> KeyboardInput {
+    KeyboardInput { key_code: code, logical_key: logical(code), state, text: None, repeat: false, window }
 }
 
 /// A frame's time for the menu's own clocks and the hook's: the real frame time, the capture's
@@ -946,11 +973,9 @@ fn inject(time: Res<Time<Real>>, mut menu: ResMut<PauseMenu>, mut look: ResMut<T
     menu.clock += real_dt(&time);
     (menu.start, menu.back) = (false, false);
     let Ok(window) = windows.single() else { return };
-    let event = |code: KeyCode, state: ButtonState| KeyboardInput { key_code: code, logical_key: logical(code), state, text: None, repeat: false, window };
+    let event = |code: KeyCode, state: ButtonState| key_event(code, state, window);
     let now = menu.clock;
-    let (gone, kept): (Vec<(KeyCode, f32)>, Vec<(KeyCode, f32)>) = menu.keys_down.drain(..).partition(|&(_, until)| until <= now);
-    menu.keys_down = kept;
-    for (code, _) in gone {
+    for code in let_go(&mut menu.keys_down, Some(now)) {
         writer.write(event(code, ButtonState::Released));
     }
     while menu.presses.first().is_some_and(|p| p.at <= menu.clock) {
@@ -1408,16 +1433,21 @@ fn accept(menu: &mut PauseMenu, env: &mut Env, ask: Ask) {
 /// presses are its own (taken from the game's) and go to the menu one at a time, directions first,
 /// then A, then B; the first that opens a box, closes it, goes back, accepts or opens the settings
 /// screen ends the frame's. While the settings screen is up the presses are its own (it reads them
-/// before this: play_pause_settings.rs), and its Back brings the menu back (#514).
+/// before this: play_pause_settings.rs), and its Back brings the menu back (#514); the HUD is hidden
+/// under it (`hud::HudHidden::settings`).
 #[allow(clippy::too_many_arguments)]
 fn input(mut menu: ResMut<PauseMenu>, mut env: Env, mut keys: ResMut<ButtonInput<KeyCode>>, mut clicks: ResMut<ButtonInput<MouseButton>>,
          mut pads: Query<&mut Gamepad>, test: Option<Res<testmap::TestMap>>, editing: Option<Res<State<editor::EditorMode>>>,
-         mut screen: ResMut<menu::PauseSettings>) {
+         mut screen: ResMut<menu::PauseSettings>, mut hidden: ResMut<hud::HudHidden>) {
     let p = {
         let list: Vec<&Gamepad> = pads.iter().collect();
         pressed(&keys, &list, menu.start, menu.back)
     };
+    // (the hook's `row:<name>` of this frame is taken now: it acts in this frame, where the menu takes
+    // presses, or not at all, as a press of a key would; #514's review)
+    let hook_row = menu.hook_row.take();
     if !menu.is_open() {
+        unused_row(&menu, hook_row, "the menu isn't up");
         // (the press isn't taken: it is the tutorial's START gate's and the mouse's release's too)
         if p.start && may_open(paused(), script::in_cutscene(), editing.is_some_and(|m| *m.get() == editor::EditorMode::Edit), test.is_some()) {
             open(&mut menu, &mut env);
@@ -1427,20 +1457,23 @@ fn input(mut menu: ResMut<PauseMenu>, mut env: Env, mut keys: ResMut<ButtonInput
     clear_presses(&mut keys, &mut clicks, &mut pads);
     // (the picture has cut to black for the front end: nothing more is asked of the menu)
     if menu.leaving.is_some() {
+        unused_row(&menu, hook_row, "the picture has cut to black");
         return;
     }
     // (the settings screen in the menu's place: the frame's presses were its own; its Back this frame
     // brings the menu back, the press that did it taken with the rest)
     if screen.is_open() {
-        menu.hook_row = None;
+        unused_row(&menu, hook_row, "the settings screen is up");
         return;
     }
     if screen.take_left() {
+        unused_row(&menu, hook_row, "the settings screen's Back is the frame's press");
         settings_closed(&mut menu, &mut env);
         return;
     }
-    // (the hook's `row:<name>`: that row selected, as a move onto it)
-    if let Some(row) = menu.hook_row.take() {
+    // (the hook's `row:<name>`: that row selected, as a move onto it; nothing in a box or for a row the
+    // menu doesn't show, `Menu::select`)
+    if let Some(row) = hook_row {
         if let Some(open) = menu.open.as_mut() {
             let step = open.menu.select(row);
             if let Some(sfx) = step.sound {
@@ -1496,23 +1529,34 @@ fn input(mut menu: ResMut<PauseMenu>, mut env: Env, mut keys: ResMut<ButtonInput
                 }
             }
             Act::Accept(ask) => accept(&mut menu, &mut env, ask),
-            Act::Settings => open_settings(&mut menu, &mut env, &mut screen),
+            Act::Settings => open_settings(&mut menu, &mut env, &mut screen, &mut hidden),
         }
         break;
     }
 }
 
+/// BF_TEST_PAUSE's `row:<name>` in a frame where the menu takes no press (it isn't up, its picture has cut
+/// to black, the settings screen has the frame): nothing, which the log says (`why`). It used to wait for a
+/// frame where it could act, so a row given before the menu opened selected that row once it had (#514's
+/// review).
+fn unused_row(menu: &PauseMenu, row: Option<Row>, why: &str) {
+    if let Some(row) = row.filter(|_| menu.log) {
+        println!("t {:.2}: pause menu: row {row:?}: nothing ({why})", menu.clock);
+    }
+}
+
 /// SETTINGS (#514): the settings screen opens in the menu's place, over the frozen game (play_pause_settings.rs
-/// draws it from the next system on), the menu hidden as under a box. AIMING's choice is kept first, as every
-/// way out of the menu but B keeps it (FUN_000f7960's rule, `apply_aim`): the screen's own AIMING row then
-/// shows what the menu's spinner did. The game's clock and its sound stay held: the menu is still open.
-fn open_settings(menu: &mut PauseMenu, env: &mut Env, screen: &mut menu::PauseSettings) {
+/// draws it from the next system on), the menu hidden as under a box, the HUD too (the product owner's decision
+/// of 2026-12-13: play_pause_settings.rs `hide_hud`). AIMING's choice is kept first, as every way out of the menu
+/// but B keeps it (FUN_000f7960's rule, `apply_aim`): the screen's own AIMING row then shows what the menu's
+/// spinner did. The game's clock and its sound stay held: the menu is still open.
+fn open_settings(menu: &mut PauseMenu, env: &mut Env, screen: &mut menu::PauseSettings, hidden: &mut hud::HudHidden) {
     let Some(open) = menu.open.as_ref() else { return };
     apply_aim(&open.menu, env, true, menu.log, menu.clock);
     if let Some(open) = menu.open.as_mut() {
         env.commands.entity(open.root).insert(Visibility::Hidden);
     }
-    screen.open(menu.clock);
+    screen.open(menu.clock, hidden);
     if menu.log {
         println!("t {:.2}: pause menu: SETTINGS: the settings screen is up in the menu's place, the game still paused", menu.clock);
     }
@@ -1991,6 +2035,21 @@ mod tests {
         assert_eq!(key_named("nothing"), None);
         assert_eq!(["resume", "restart", "chapter", "aiming", "settings", "quit"].map(Row::named),
                    [Some(Row::Resume), Some(Row::Restart), Some(Row::Chapter), Some(Row::Aiming), Some(Row::Settings), Some(Row::Quit)]);
+    }
+
+    /// The hook's keys are let go at the end of their time held (a tap the frame after its press), and every
+    /// one still down when the map ends (#514's review: a key held through an accepted RESTART or QUIT was
+    /// never let go, `inject` running in play only).
+    #[test]
+    fn the_hooks_keys_are_let_go_in_time_and_at_the_maps_end() {
+        let mut down = vec![(KeyCode::Enter, 3.0), (KeyCode::ArrowRight, 7.5), (KeyCode::Escape, 2.0)];
+        assert_eq!(let_go(&mut down, Some(1.0)), [], "none is due");
+        assert_eq!(let_go(&mut down, Some(3.0)), [KeyCode::Enter, KeyCode::Escape], "their times are up");
+        assert_eq!(down, [(KeyCode::ArrowRight, 7.5)], "the held one stays down");
+        assert_eq!(let_go(&mut down, None), [KeyCode::ArrowRight], "the map ends: every one");
+        assert!(down.is_empty());
+        let e = key_event(KeyCode::ArrowRight, ButtonState::Released, Entity::PLACEHOLDER);
+        assert_eq!((e.key_code, e.state, e.repeat, e.text.is_none()), (KeyCode::ArrowRight, ButtonState::Released, false, true));
     }
 
     /// The presses: the keyboard's (Up / Down / W / S, Left / Right / A / D, Enter / Space,

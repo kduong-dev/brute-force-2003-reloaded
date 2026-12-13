@@ -134,7 +134,8 @@ tutorial, up to half a level on sdm_e34), which hid small regressions and made e
      menu's RESTART, a Clone Squad) carry a `LoadNext` and go on into LOADING and the map as before. Checked (sdm_e34 and
      the tutorial, `BF_MUTE=1 BF_BACKGROUND=1`, each exits 0 by itself with no `bf_play` left): `BF_TEST_BACK=100`
      (40 frames saved); the tutorial's squad death with `BF_END_PRESS="b@3;a@5"` (QUIT, its box's accept); sdm_e34 with
-     `BF_TEST_PAUSE="esc@2;down@3;down@4;down@5;a@6;a@8"` (the pause menu's QUIT); m14_d, the last mission, with its
+     `BF_TEST_PAUSE="esc@2;row:quit@3;a@6;a@8"` (the pause menu's QUIT; #448 counted three downs to it, which since
+     #514's SETTINGS row land on SETTINGS: `row:quit` picks it wherever it is); m14_d, the last mission, with its
      three primary objectives' states set (`BF_FLAG_SET="missions/m14/h_f17888a3/state=1;missions/m14/h_f2162083/state=1;missions/m14/h_ef3981bf/state=1"`),
      `BF_TRIGGER_FIRE="trigger_level_over109,USER1,1"`, `BF_END_PRESS="a@2;a@4"` (Continue) and `BF_MOVIES_SKIP=1` (the
      credits' 150 s skipped; without it the briefing's own capture ends the run at `BF_CAPTURE_FRAMES` + 20, as before).
