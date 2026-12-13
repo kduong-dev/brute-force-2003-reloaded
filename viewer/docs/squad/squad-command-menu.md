@@ -110,7 +110,10 @@
     with the rest of the HUD (the letterbox, the map editor's edit mode): the scope's frame and
     Flint's overlay draw only while the HUD isn't hidden, which is `hud::HudHidden` (#348: the
     letterbox and the editor set it where they hide the roots; play_scope_view.rs used to ask
-    that every `HudRoot` be visible, which any root hidden for its own sake broke).
+    that every `HudRoot` be visible, which any root hidden for its own sake broke). The OPTIONS
+    screen over the paused game hides the root with the HUD's others and gives it back as it was on
+    Back (play_pause_settings.rs `hide_hud`, #514: [../play/pause-menu.md](../play/pause-menu.md) "The items",
+    "The HUD goes under the screen").
   * **The d-pad's gates** (FUN_000ba320 ids 11, a hold's toggle, and 14, a tap's hand-over: what
     FUN_000c8320 asks in its modes 0 and 1): always on, nothing to do (#265: the HUD's constructor
     sets all 15 gates, HUD+0x1380 + id x 8, to 1 at 0xb8a3a; this item stood under "Not done"

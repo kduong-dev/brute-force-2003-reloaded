@@ -791,7 +791,8 @@ next, and goes with the session (`Session::hud`, `State`). It has a root of its 
 level** (`BF_NO_HUD` or the Gameplay tab's HUD OFF, `HudOff`) **the rings aren't made, as the
 crosshair isn't drawn, and the controls line stays**, as the other hint lines and the use prompt do
 (the product owner's choice at the review: the game has no switch for its HUD); the map editor's edit
-mode hides all of it.
+mode hides all of it, and so does the OPTIONS screen over the paused game while it is up (`update` reads
+`HudHidden::settings`, #514: [pause-menu.md](pause-menu.md) "The items", "The HUD goes under the screen").
 
 **The fade** (0xca980). The widget's alpha is -1 when made, 0 after its first update, and then rises
 by the frame's dt to 1.0: whole 1.0 s after the first frame it is drawn. The fade-out flag (the

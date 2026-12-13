@@ -18,7 +18,8 @@
 //!    deleted with it). **With the HUD off** for the level (`hud::HudOff`: `BF_NO_HUD` or the HUD
 //!    setting; the game has no switch for its HUD) the rings aren't made, as the crosshair isn't
 //!    drawn, and the controls line stays, as the hint lines and the use prompt do: the PO's choice
-//!    at #478's review. The map editor's edit mode hides all of it.
+//!    at #478's review. The map editor's edit mode hides all of it, and so does the OPTIONS screen
+//!    over the paused game while it is up (`HudHidden::settings`, #514).
 //!  - **The fade** (0xca980): the widget's alpha is -1 at its creation; its first update sets it to
 //!    0, and every one after adds dt up to 1.0, so the HUD is whole 1.0 s after (take01: alpha 0.00
 //!    at the third video frame after the cut, then 1/60 a frame, 1.000 at frame 716, 1.07 s). The
@@ -285,7 +286,8 @@ struct Nodes {
     motion: bool,
 }
 
-/// The HUD's root node: what the session's end removes, and what the map editor's edit mode hides.
+/// The HUD's root node: what the session's end removes, and what the map editor's edit mode and the
+/// settings screen over the paused game hide (`update`, every frame).
 #[derive(Component)]
 struct TurretHudRoot;
 
@@ -466,7 +468,8 @@ fn update(mut commands: Commands, time: Res<Time>, mut ctl: ResMut<TurretControl
     }
     let Some(nodes) = hud.nodes.as_ref() else { return };
     if let Ok(mut v) = shown.get_mut(nodes.root) {
-        let want = if hidden.editor { Visibility::Hidden } else { Visibility::Inherited };
+        // (the settings screen's hide is the whole HUD's, this one too: the product owner's decision of 2026-12-13, #514)
+        let want = if hidden.editor || hidden.settings { Visibility::Hidden } else { Visibility::Inherited };
         if *v != want {
             *v = want;
         }
