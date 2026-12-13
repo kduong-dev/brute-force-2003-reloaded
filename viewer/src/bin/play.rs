@@ -1119,7 +1119,10 @@ fn end_play(mut commands: Commands, before: Option<Res<Before>>,
                                                     Without<bevy::ecs::observer::Observer>)>,
             mut cursor: Query<&mut Window, With<PrimaryWindow>>, mut saved: ResMut<focus::Saved>,
             mut turret: ResMut<turret_control::TurretControl>, mut hidden: ResMut<hud::HudHidden>, mut ride: ResMut<vehicles::VehicleControl>,
-            mut driving: ResMut<driving::Driving>, mut hum: ResMut<vehicle_sound::Hum>, mut righting: ResMut<vehicle_righting::Righting>) {
+            mut driving: ResMut<driving::Driving>, mut hum: ResMut<vehicle_sound::Hum>, mut righting: ResMut<vehicle_righting::Righting>,
+            (mut stats, game, me, mates): (ResMut<stats::Stats>, Option<Res<GameData>>, Option<Res<Player>>, Option<Res<Squad>>)) {
+    // (the player's stats go with the world: folded into the running total, #214, play_stats.rs)
+    stats::fold(&mut stats, game.as_deref().map(|g| &g.0), me.as_deref(), mates.as_deref());
     let before = before.map(|b| b.0.clone()).unwrap_or_default();
     // (a grab saved across a lost focus belongs to this map: play_focus.rs)
     saved.0 = None;
@@ -1464,6 +1467,8 @@ fn main() {
         // (the hummers the map editor puts down, #662: a schedule of its own just before the ride's, so the others' schedules and systems
         // keep their order; last)
         .add_plugins(placed_vehicles::plugin)
+        // (the player's stats, #214: its resource alone; its counts are made in the existing systems)
+        .add_plugins(stats::plugin)
         .init_resource::<UsePanel>()
         .init_resource::<AiHits>()
         .init_resource::<GameRandom>()
@@ -1823,6 +1828,8 @@ mod vehicle_boarding;
 mod vehicle_damage;
 #[path = "play_placed_vehicles.rs"]
 mod placed_vehicles;
+#[path = "play_stats.rs"]
+mod stats;
 use bf_viewer::arena as world;
 
 /// The map's level (drawn at startup), if playing on one.
@@ -3565,8 +3572,10 @@ struct Player {
     /// `take_out_fallen_body`): taken out the same way, its ragdoll dropped
     vaporised: bool,
     /// the bioreactive death's vaporise, for play_bio.rs to take (#147): where the body was, who
-    /// killed it and its max HP (the blast's owner and its factor), set with `vaporised`
-    vaporise: Option<(Vec3, Option<Who>, f32)>,
+    /// killed it and its max HP (the blast's owner and its factor), and whether the killing record
+    /// had the player's slot (FUN_001252b0 copies its +0x1c into the carrier's +0x1ec, 0x125424-
+    /// 0x12546b: the chain's kills are the player's, #214), set with `vaporised`
+    vaporise: Option<(Vec3, Option<Who>, f32, bool)>,
     /// the body once dead: the game's ragdoll (play_ragdoll.rs, #259)
     ragdoll: Option<ragdoll::Ragdoll>,
     /// shoves requested of its ragdoll (the world's queue entries for it, FUN_000e00b0
@@ -6205,8 +6214,8 @@ fn read_input(
     // the mouse turns the aim, which the follow camera's view is (the game's right stick; no
     // zoom wheel: the boom is each character's own, play_camera.rs), the pitch held to +-60 degrees
     // (FUN_0011e7c0; further down in the first-person body view, `camera::pitch_limits`, #465)
-    // (AIMING: INVERTED turns the vertical look the other way, the pause menu's choice, #40, kept in the
-    // settings, #506)
+    // (AIMING: INVERTED turns the vertical look the other way, the settings screen's GAMEPLAY choice,
+    // #510, kept in the settings, #506; the pause menu's own AIMING row, #40, went with #760)
     player.cam_yaw -= look.x;
     let (down, up) = camera::pitch_limits(&player);
     let aim = pause_menu::AimInvert(settings.aim_invert);
@@ -6850,6 +6859,8 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
     brain::tell_targets(&mut player, &mut squad.0);
     // friendly fire: the player's shots this frame stop at the first teammate in their way
     let (shooter, team) = (player.who(), player.team);
+    // (made by the player's slot: the controlled character's, not the map editor's stand-in's; #214)
+    let by_slot = player.controlled && !player.stand_in;
     let now = player.sim_time;
     // the squadmates' shots stop at a Sentry on their line (play_sentry.rs: 1 hitpoint), going
     // off when the shot lands (`Shot::delay`, handed over as the distance at 1 m/s). (A bolt finds
@@ -6890,10 +6901,16 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             let factor = skills::roll_factor(&mut player);
             let power = powerups::roll_factor(&player);
             let m = &mut squad.0[i];
+            // the stats' shots-hit: the character the player's ray meets first, alive and not the
+            // shooter, a friend too, at its trace before the hit lands (FUN_00230860, 0x230c2b-0x230caf;
+            // #214, play_stats.rs)
+            if by_slot {
+                stats::hit(stats::Shooter::Character(shooter), m.who(), "FUN_00230860 ray, 0x230c2b", now);
+            }
             let roll = lo + (hi - lo) * m.random(1000) as f32 / 1000.0;
             let bone = damage::struck_bone(m, &game.0, shot.origin, shot.dir, t);
             let hit = damage::Hit::new(roll, "roll", shot.damage_type).skill(factor).power(power).by(shooter, team, m).falloff(shot.falloff_at(t))
-                .struck(m, &game.0, bone).push(game.0.weapons.get(&shot.weapon).map_or(0.0, |w| w.push));
+                .struck(m, &game.0, bone).push(game.0.weapons.get(&shot.weapon).map_or(0.0, |w| w.push)).from_slot(by_slot);
             let local = shot.origin + shot.dir * t - m.position;
             player.pending_hits.push(PendingHit { delay: shot.delay(t), member: i, hit, dir: shot.dir, local, ammo: shot.ammo });
         } else if let Some((e, t)) = mine {
@@ -7883,13 +7900,19 @@ fn take_hit(u: &mut Player, game: &Game, amount: f32, cause: chatter::Cause, pus
         // byte around the record, 0x1257a7, and FUN_001252b0 takes the body out; #366's take02)
         u.vaporised = vaporising;
         if u.vaporised {
-            u.vaporise = Some((u.position, cause.by, u.max_health));
+            u.vaporise = Some((u.position, cause.by, u.max_health, cause.slot));
         }
+        // the stats' kill, score and death (FUN_00125f40, from the CBT_DEAD handler FUN_00115f90 at
+        // 0x116028: a vaporise's too, #214, play_stats.rs)
+        stats::died(u, cause);
         // the death's lines (FUN_00125f40): its cry, an enemy's from its type's chatter library
         // too, and its killer's line; a teammate's reply is the cry's response (play_chatter.rs).
-        // A vaporised body says none: a type-3 death goes to FUN_001252b0 instead of the death's
-        // handler, and the code shows no cry or other sound at t0 (#147; the only sound is the
-        // carrier blast's own, play_bio.rs)
+        // A vaporised body says none, as #147 read it: the vaporise's effect lists no sound and the
+        // only sound is the carrier blast's own (play_bio.rs); the death's own cry wasn't traced.
+        // Why isn't settled: FUN_001252b0, which the damage handler 0x125600 calls for a type-3
+        // hit, takes the body out, but the CBT_DEAD chain (FUN_002232d0 -> FUN_002230a0 ->
+        // FUN_000e4190), and with it FUN_00125f40, runs for a type-3 death too, as the stats' count
+        // above takes it (todo/214 leads §11); #214's shot list A12 listens for the cry
         if !u.vaporised {
             chatter::death(u, cause);
         }
@@ -8595,6 +8618,8 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
                 // several (the minigun's ~0.4 s sounds at 15/s), so they play a little quieter
                 p.queue_any(&g.def.fire_sounds, if g.def.rate >= 8.0 { 0.55 } else { 0.8 });
                 p.shots_fired += 1;
+                // (the stats' shots-fired, the player's character's alone: FUN_0022f690, #214)
+                stats::fired(p);
                 // (ammo-count -1 is an infinite clip, the creatures' natural weapons' (every
                 // weapon-type 7 definition): the clip counter weapon+0x1f8 is -1 and FUN_0022fe00
                 // takes nothing from it, so FUN_0022f2a0 never finds it empty and nothing
@@ -10793,9 +10818,11 @@ fn move_tracers(mut commands: Commands, time: Res<Time>, fx: Res<Fx>,
 /// <dir>/frame_NNN.png, then quits. BF_CAPTURE_EVERY=<n> saves only every n-th of them (a long
 /// run at the capture's step for its logs, #294), keeping their numbers. A capture is made to
 /// repeat from one run to the next (play_determinism.rs, #240); BF_CAPTURE_FREEZE=<n> holds the
-/// simulation from captured frame n on.
+/// simulation from captured frame n on. As it quits, the player's stats so far are printed with
+/// BF_STATS_LOG (`stats::run_ends`, #214: the map isn't left, so they aren't folded).
+#[allow(clippy::too_many_arguments)]
 fn capture(mut commands: Commands, player: Res<Player>, mut frame: Local<usize>, mut ended: Local<Option<usize>>,
-           mut exit: EventWriter<AppExit>) {
+           mut exit: EventWriter<AppExit>, (mut stats, game, squad, mut told): (ResMut<stats::Stats>, Res<GameData>, Res<Squad>, Local<bool>)) {
     let Ok(dir) = std::env::var("BF_CAPTURE") else { return };
     make_capture_dir(&dir);
     // BF_CAPTURE_EARLY=1 (#311): from the level's first frame, with no wait for the character and
@@ -10833,6 +10860,10 @@ fn capture(mut commands: Commands, player: Res<Player>, mut frame: Local<usize>,
                 .observe(bevy::render::view::screenshot::save_to_disk(format!("{dir}/frame_{:03}.png", *frame)));
         }
     } else if *frame > frames + 20 {
+        if !*told {
+            *told = true;
+            stats::run_ends(&mut stats, &game.0, &player, &squad);
+        }
         exit.write(AppExit::Success);
     }
     *frame += 1;

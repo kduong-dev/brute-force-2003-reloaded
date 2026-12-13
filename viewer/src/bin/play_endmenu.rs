@@ -102,9 +102,10 @@ use super::super::triggers::panels::{legend_icon, ICON12_ATLAS};
 use super::*;
 
 /// The end screen's menu (the campaign mode's +0xc) and the confirmation box (the menu system's
-/// +0x38 opens h_0ec41ef2: "Attention", a message, A Accept, B Back).
+/// +0x38 opens h_0ec41ef2: "Attention", a message, A Accept, B Back; the pause menu's mouse finds
+/// its legends in it, play_pause_menu.rs `open`, #760).
 const END_MENU: u32 = 0xE8E1_4FCF;
-const BOX_MENU: u32 = 0x0EC4_1EF2;
+pub(crate) const BOX_MENU: u32 = 0x0EC4_1EF2;
 /// Where the menu system puts the box: centred on the 640 x 480 screen ((640 - 272) / 2, (480 -
 /// 204) / 2); take10's box from x 192 (its picture's 8 in) and y 139.
 pub(crate) const BOX_AT: Vec2 = Vec2::new(184.0, 138.0);
@@ -988,15 +989,6 @@ fn input(mut commands: Commands, mut menu: ResMut<EndMenu>, mut keys: ResMut<But
 /// the picture set h_e78d23b5, the top band, the body and the bottom band, drawn in the item's
 /// order, each piece at its place and size in its own colour and alpha).
 pub(crate) fn pictures(commands: &mut Commands, screen: Entity, game: &mut Game, images: &mut Assets<Image>, data: &GameMenu) {
-    pictures_grown(commands, screen, game, images, data, 0.0, 0.0);
-}
-
-/// `pictures` with the panel `grow` units taller at the line `at` (the menu's y): a piece across the
-/// line is stretched by that much, a piece below it moved down by it, as the game's own bigger panels
-/// are the same pieces with a taller body (the set h_0d0ce2e2: its body 470 x 296). The pause menu's
-/// sixth row, Reloaded's SETTINGS with RESTART CHAPTER shown, needs a row more (play_pause_menu.rs
-/// `places`, #514).
-pub(crate) fn pictures_grown(commands: &mut Commands, screen: Entity, game: &mut Game, images: &mut Assets<Image>, data: &GameMenu, at: f32, grow: f32) {
     for item in &data.items {
         let ItemKind::Picture { set, .. } = &item.kind else { continue };
         for pc in game.menus.pictures.get(set).cloned().unwrap_or_default() {
@@ -1006,23 +998,9 @@ pub(crate) fn pictures_grown(commands: &mut Commands, screen: Entity, game: &mut
                                               bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb, bevy::asset::RenderAssetUsages::default()));
             let corner = BOX_AT + item.at + pc.at;
             let size = if pc.stretched { pc.size } else { Vec2::new(w as f32, hgt as f32) };
-            let (corner, size) = grown(corner, size, item.at.y + pc.at.y, at, grow);
             let tint = Color::srgba_u8(pc.color[0], pc.color[1], pc.color[2], pc.color[3]);
             commands.spawn((hud::at(corner.x, corner.y, size.x, size.y), ImageNode { flip_y: !pc.flipped, ..ImageNode::new(image) }.with_color(tint), ChildOf(screen)));
         }
-    }
-}
-
-/// A piece at `corner` of `size` (on the screen), its top `top` in the menu, with the panel grown by
-/// `grow` at the menu's line `at` (`pictures_grown`): stretched when it is across the line, moved down
-/// when it is below it, as it was when above.
-fn grown(corner: Vec2, size: Vec2, top: f32, at: f32, grow: f32) -> (Vec2, Vec2) {
-    if grow == 0.0 || top + size.y <= at {
-        (corner, size)
-    } else if top < at {
-        (corner, size + Vec2::new(0.0, grow))
-    } else {
-        (corner + Vec2::new(0.0, grow), size)
     }
 }
 
@@ -1131,18 +1109,5 @@ mod tests {
         clear_keys_and_clicks(&mut keys, &mut mouse);
         assert!(!keys.just_pressed(KeyCode::Backspace) && !keys.just_pressed(KeyCode::Enter) && !mouse.just_pressed(MouseButton::Left));
         assert!(keys.pressed(KeyCode::Backspace), "the key is still down");
-    }
-
-    /// The panel grown by a row at a line under the rows (#514): the frame's three pieces (h_e78d23b5 at the
-    /// item's (8, 0): the top band 0-32, the body 32-172, the bottom band from 172) keep the top band, stretch
-    /// the body across the line and move the bottom band down; nothing changes with no growth.
-    #[test]
-    fn a_grown_panel_stretches_its_body_and_moves_its_bottom_band() {
-        let (at, grow) = (160.0, 25.0);
-        let piece = |top: f32, h: f32| grown(BOX_AT + Vec2::new(8.0, top), Vec2::new(280.0, h), top, at, grow);
-        assert_eq!(piece(0.0, 32.0), (BOX_AT + Vec2::new(8.0, 0.0), Vec2::new(280.0, 32.0)), "the top band");
-        assert_eq!(piece(32.0, 140.0), (BOX_AT + Vec2::new(8.0, 32.0), Vec2::new(280.0, 165.0)), "the body");
-        assert_eq!(piece(172.0, 32.0), (BOX_AT + Vec2::new(8.0, 197.0), Vec2::new(280.0, 32.0)), "the bottom band");
-        assert_eq!(grown(BOX_AT, Vec2::new(280.0, 32.0), 172.0, at, 0.0), (BOX_AT, Vec2::new(280.0, 32.0)));
     }
 }

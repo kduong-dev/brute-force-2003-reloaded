@@ -828,10 +828,11 @@ fn fly_grenades(
             // plain blast: a simplification)
             blasts.0.push((at, radius));
             // (dealt by the thrower, grenade+0x1e4: 0x149520's hit +0x34; none for one thrown by
-            // no one, `OTHER`: what an object it kills keeps, #492)
+            // no one, `OTHER`: what an object it kills keeps, #492; with the player's slot for his
+            // own throw, grenade+0x1ec, #214)
             objects.0.push(super::scenery::ObjectBlast { left: DAMAGE_DELAY, at, radius, damage: max, damage_type: kit.blast.damage_type,
                                                         label: kit.def.label.clone(), flat: false,
-                                                        by: (g.thrower < OTHER).then_some(Who::Squad(g.thrower)) });
+                                                        by: (g.thrower < OTHER).then_some(Who::Squad(g.thrower)), slot: g.thrower < OTHER });
             // the Energy's damage comes with its bolts (play_energy.rs)
             if super::energy::releases_bolts(kit) {
                 // (from where it went off in the void, past the edge of a map that ends at its ground, over a hole
@@ -1075,11 +1076,13 @@ pub(super) fn hurt_by_blast(u: &mut Player, game: &Game, kit: &GrenadeKit, at: V
     let away = Vec3::new(u.position.x - at.x, 0.0, u.position.z - at.z).normalize_or(Vec3::X);
     // (the thrower is the squad's: a test map NPC of their character isn't them)
     let own_blast = u.who() == Who::Squad(thrower);
+    // (the player's slot on its record: his own throw's, the grenade's +0x1ec set at the throw; the
+    // thrower is a squad member only for the player's throws, OTHER for an AI's and a level's, #214)
     let mut hit = if own_blast {
         Hit::new(own / footage_squad_step(game), "the thrower's share", kit.blast.damage_type)
     } else {
         Hit::new(max * k, "Damage max x (1 - d / r)", kit.blast.damage_type)
-    }.source(Who::Squad(thrower));
+    }.source(Who::Squad(thrower)).from_slot(thrower < OTHER);
     let dealt = hit.on(u, game, difficulty);
     let dealt = if kill && !own_blast { enemies::lethal(u).max(dealt) } else { dealt };
     if dealt <= 0.0 {

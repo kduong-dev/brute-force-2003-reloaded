@@ -426,11 +426,13 @@ impl Campaign {
 ///    display's queue emptied (its widget is made with the HUD, play_cash_display.rs).
 #[allow(clippy::too_many_arguments)]
 pub fn begin_level(mut campaign: ResMut<Campaign>, game: Res<GameData>, map: Res<MapLevel>, current: Res<CurrentMap>, player: Res<Player>,
-                   squad: Res<Squad>, mut difficulty: ResMut<damage::Difficulty>) {
+                   squad: Res<Squad>, mut difficulty: ResMut<damage::Difficulty>, mut stats: ResMut<super::stats::Stats>) {
     let c = &mut *campaign;
     let game = &game.0;
     c.log = std::env::var("BF_FLAG_LOG").is_ok();
     c.cash_log = std::env::var("BF_CASH_LOG").is_ok();
+    // (the player slot's stats, new with the world: #214, play_stats.rs)
+    super::stats::begin(&mut stats, &current.0, super::stats::Mode::of(game, &current.0, map.0.is_some()));
     if c.names.is_empty() {
         c.make_names(game);
     }
@@ -574,8 +576,11 @@ pub fn begin_level(mut campaign: ResMut<Campaign>, game: Res<GameData>, map: Res
 /// Each frame after the characters' update: a character that has died (its +0x144(1)) or come
 /// back to life (+0x144(0)): FUN_00112830 sets a squad type's member flag to whether it lives,
 /// and at a death FUN_00157070 pays its type's award. Characters are told apart by `Who`; one
-/// seen for the first time is only noted.
-pub(crate) fn deaths(mut campaign: ResMut<Campaign>, game: Res<GameData>, player: Res<Player>, squad: Res<Squad>) {
+/// seen for the first time is only noted. First, on every map, the player's stats take the
+/// frame's counts and time (`stats::pass`, #214).
+pub(crate) fn deaths(mut campaign: ResMut<Campaign>, game: Res<GameData>, player: Res<Player>, squad: Res<Squad>,
+                     mut stats: ResMut<super::stats::Stats>, time: Res<Time>) {
+    super::stats::pass(&mut stats, &game.0, &player, &squad, frame_dt(&time));
     let c = &mut *campaign;
     if !c.in_mission {
         return;

@@ -1485,7 +1485,7 @@ BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0` (the hummer is entered at 1.00; sdm
   none of the toot. With **real sinks** (not muted, a settings file with `master = 0.0` so nothing is heard: `BF_SETTINGS=<file>`), the same run logs "the game's clock held, **5 voices paused**"
   and "5 voices resumed" where it logs 4 and 4 without the horn: the horn's sink is paused with the others and resumed. **A restart** (`BF_TEST_PAUSE="esc@2.5;down@2.7;a@2.9;a@3.3"
   BF_TEST_HORN="2.0,1.5"`, 330 frames) taken with the toot sounding behind the paused game: the map loads again with the horn borrowed again, and its own toot begins at the new map's 2.00,
-  rounds at 3.07 and lets go at 3.53, as a fresh run's; **a quit** (`"esc@2.5;down@2.7;down@2.9;down@3.1;a@3.3;a@3.7"`, a hold from 2.0 to 10.0) ends in the front end with no
+  rounds at 3.07 and lets go at 3.53, as a fresh run's; **a quit** (`"esc@2.5;down@2.7;down@2.9;down@3.1;a@3.3;a@3.7"`, a hold from 2.0 to 10.0; three downs reach QUIT on a one-zone map as the pause menu was before #514 and is again since #760, SETTINGS in between: `row:quit` picks QUIT wherever it is) ends in the front end with no
   panic and no later horn line.
 * **Where it is read from**: all eight hummer maps (`BF_TEST_GOTO=0,0,0,0 BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_<n>
   BF_TEST_HORN="2.0,1.5"`, 75 frames, n = e10 0, e16 0, m03_c 1, m08_a 0, m08_b 0, mp8 0, sdm_e10 0, sdm_m03 0): the borrow's line at the load on e10, m03_c, m08_a, mp8,
