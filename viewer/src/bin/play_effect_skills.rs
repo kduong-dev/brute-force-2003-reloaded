@@ -417,6 +417,9 @@ fn spawn(u: &mut Player, data: &EffectData, point: Vec3, spares_owner: bool) -> 
         let user = 1.0 - share(u) * if data.reroll { 1.0 } else { 0.0 };
         let mut spawned = EffectSpawn::of_skill(data.effect, at, rotation, u.who(), user);
         spawned.spares_owner = spares_owner;
+        // (with the owner FUN_0013e600 sets his player record, +0xd4: the player's slot for the player's
+        // character, so the effect's kills are his, #214)
+        spawned.slot = u.controlled && !u.stand_in;
         out.push(spawned);
         if data.reroll {
             rotation = turn(u, data);

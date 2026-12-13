@@ -129,11 +129,11 @@ fn take_vaporise(
 ) {
     let log = std::env::var("BF_BIO_LOG").is_ok();
     // (the bodies that died this frame; the hit lists come out of the characters first, since the
-    // blast's team is another character's)
-    let mut bodies: Vec<(Vec3, Option<Who>, f32, u8)> = vec![];
+    // blast's team is another character's; with the killing record's player slot, #214)
+    let mut bodies: Vec<(Vec3, Option<Who>, f32, u8, bool)> = vec![];
 
     for u in std::iter::once(&mut *player).chain(squad.0.iter_mut()) {
-        if let Some((at, killer, max_hp)) = u.vaporise.take() {
+        if let Some((at, killer, max_hp, slot)) = u.vaporise.take() {
             // (the game zeroes char+0x554 as it vaporises, 0x1255a9)
             let bio = u.bio;
             u.bio = 0.0;
@@ -145,7 +145,7 @@ fn take_vaporise(
                 }
                 chatter.voice_stop(u);
             }
-            bodies.push((at, killer, max_hp, u.team));
+            bodies.push((at, killer, max_hp, u.team, slot));
             if log {                println!("t {:.2}: {} vaporised at {at:.2}, max HP {max_hp:.0}, bio {bio:.1} -> 0, killer {}", u.sim_time,
                          unit_name(u), killer.map_or("none".to_string(), |w| format!("{w:?}")));
             }
@@ -157,7 +157,7 @@ fn take_vaporise(
     }
 
     let blaster = game.0.weapons.get(&BLAST);
-    for (at, killer, max_hp, own_team) in bodies {
+    for (at, killer, max_hp, own_team, slot) in bodies {
         // the killer's side, for FUN_0004b9c0's x0.7 on its own bodies (`Hit::by`); the body's
         // own when the killer isn't in the world or there is none (the cloud of a radiation barrel
         // nobody broke: a cloud is the barrel's killer's, #492, play_scenery.rs)
@@ -184,7 +184,9 @@ fn take_vaporise(
         }
 
         let roll = carrier_roll(def, max_hp, shots::random(&mut seed));
-        let id = state.carrier(FUSE, at, BLAST, roll, killer, team);
+        // (the carrier keeps the killing record's slot, +0x1ec = its +0x1c, 0x125424-0x12546b: its
+        // blast's kills are the player's when that record was, #214)
+        let id = state.carrier(FUSE, at, BLAST, roll, killer, team, slot);
         // the blast's sound, when the game makes the blast (FUN_0022cea0): the explosion's impact
         // sound, h_f421f43e on this weapon
         state.sound_after(FUSE, def.impact_sound, effects::blast_volume(at, player.position));

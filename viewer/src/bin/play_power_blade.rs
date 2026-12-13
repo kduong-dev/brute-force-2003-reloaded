@@ -550,9 +550,10 @@ fn sweep_once(player: &mut Player, squad: &mut Squad, k: usize, at: f32, taken: 
 fn land(player: &mut Player, squad: &mut Squad, k: usize, j: usize, cast: (Vec3, Vec3, f32), bone: u32, game: &Game, difficulty: &damage::Difficulty,
         log: bool, what: &str) {
     let (o, d, t) = cast;
-    let (weapon, who, team, from, now) = {
+    // (and whether the player's slot swings it: FUN_00123430's +0x38 on the record, #214)
+    let (weapon, who, team, from, now, slot) = {
         let a = unit(player, squad, k);
-        (a.loaded.as_ref().map_or(0, |l| l.blade_clips.weapon), a.who(), a.team, a.position, a.sim_time)
+        (a.loaded.as_ref().map_or(0, |l| l.blade_clips.weapon), a.who(), a.team, a.position, a.sim_time, a.controlled && !a.stand_in)
     };
     let Some(def) = game.weapons.get(&weapon) else {
         if log {
@@ -570,7 +571,7 @@ fn land(player: &mut Player, squad: &mut Squad, k: usize, j: usize, cast: (Vec3,
     let unaware = !v.sensor.identified(who) && damage::hostile(team, v.team);
     let (factor, dot) = melee_factor(v.yaw, v.position, from, own, unaware);
     let mut hit = damage::Hit::new(roll, "roll", def.damage_type).skill(skill).power(power).by(who, team, v)
-        .struck(v, game, Some(damage::Struck { bone, found: damage::Found::Surface })).push(def.push).melee(factor);
+        .struck(v, game, Some(damage::Struck { bone, found: damage::Found::Surface })).push(def.push).melee(factor).from_slot(slot);
     if log {
         println!("   cast ({what}): meets {} at {t:.2} m: behind {} (dot {dot:.2}), own squad {own}, unaware {unaware}: factor {factor:.2}", unit_name(v),
                  dot < BEHIND_DOT);

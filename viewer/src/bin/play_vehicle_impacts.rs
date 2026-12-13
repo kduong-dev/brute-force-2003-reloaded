@@ -447,7 +447,7 @@ fn ram(mut impacts: ResMut<Impacts>, driving: Res<Driving>, ctl: Res<VehicleCont
                 println!("t {now:.2}: {} runs into breakable {} (h_{:08x}) at {closing:.2} m/s: {amount:.1} NORMAL at {near:.2}{}", vehicles::name_of(car.name), r.index, r.kind,
                          by.map_or(String::new(), |w| format!(", the player's ({})", who_name(w, &game.0))));
             }
-            scenery.ram(&game.0, r.index, amount, RAM_DAMAGE_TYPE, near, go.normalize_or_zero(), by, now);
+            scenery.ram(&game.0, r.index, amount, RAM_DAMAGE_TYPE, near, go.normalize_or_zero(), by, by.is_some(), now);
         }
     }
 }
@@ -509,8 +509,10 @@ pub(super) fn run_over(mut impacts: ResMut<Impacts>, driving: Res<Driving>, ctl:
             // the hit
             let amount_in = ram_damage(speed);
             let mut hit = super::damage::Hit::new(amount_in, "run over by a hummer", RAM_DAMAGE_TYPE);
+            // (the driver of the player's ride: a run-over is the player's, his slot on the record, for
+            // the stats' kill too: the product owner's call, #214; the game has no hummer)
             if let Some((by, team)) = driver {
-                hit = hit.by(by, team, m);
+                hit = hit.by(by, team, m).from_slot(true);
             }
             let amount = hit.land(m, &game.0, &difficulty, now);
             let (before, cause) = (m.health, chatter::Cause::hit(&hit));
@@ -590,7 +592,7 @@ pub(super) fn crash(mut impacts: ResMut<Impacts>, mut driving: ResMut<Driving>, 
             continue;
         }
         let before = scenery.hit_points(b).unwrap_or(0.0);
-        scenery.ram(&game.0, b, cost, RAM_DAMAGE_TYPE, knock.at, Vec3::ZERO, None, now);
+        scenery.ram(&game.0, b, cost, RAM_DAMAGE_TYPE, knock.at, Vec3::ZERO, None, false, now);
         match open {
             // (the window stays where it opened; the hardest knock in it is this one now)
             Some(i) => impacts.crashed[i].speed = knock.speed,

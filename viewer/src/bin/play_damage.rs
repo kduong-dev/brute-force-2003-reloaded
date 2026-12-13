@@ -594,18 +594,33 @@ pub struct Hit {
     /// 0.2, x5 from behind, x0.3 on its own squad, x5 on a victim that hasn't identified the attacker;
     /// the hit part's FUN_001259b0 is `part`'s. 1 for anything else
     pub melee: f32,
+    /// made by the player's slot (#214, play_stats.rs): the record's +0x1c, the shooter's player slot,
+    /// which FUN_0022c4d0 copies from the hit source's +0x38 (0x22c7bb-0x22c7d0) and FUN_00125f40 credits
+    /// the kill to. Set where the hit is made, from who made it then: an instant shot's shooter in
+    /// control at the shot, a bolt's or a missile's at its launch (+0x6c, +0x1bc), a grenade's thrower at
+    /// the throw (+0x1ec), the Power Blade's swing (FUN_00123430's +0x38), a skill's caster
+    /// (FUN_00223160's), a turret's bolt or ray when the player runs it; carried by a broken object's
+    /// effects (#492) and a vaporise's carrier (FUN_001252b0's +0x1ec). False for anything an AI
+    /// character made and for a hit by nothing (a fall, a liquid, a trigger)
+    pub slot: bool,
 }
 
 impl Hit {
     /// A hit of `base` (`kind`, for the log) of damage type `damage_type`, with no other factor yet.
     pub fn new(base: f32, kind: &'static str, damage_type: i64) -> Self {
         Hit { base, kind, skill: 1.0, power: 1.0, by: None, turret: false, ray: false, falloff: 1.0, part: None, friendly: 1.0, step: 1.0, difficulty: None,
-              victim_skill: 1.0, victim_power: 1.0, damage_type, vulnerability: 1.0, push: 0.0, melee: 1.0 }
+              victim_skill: 1.0, victim_power: 1.0, damage_type, vulnerability: 1.0, push: 0.0, melee: 1.0, slot: false }
     }
 
     /// Fired by a turret, when `turret` (`Hit::turret`, play_bolts.rs `Strike::turret`).
     pub fn from_turret(mut self, turret: bool) -> Self {
         self.turret = turret;
+        self
+    }
+
+    /// Made by the player's slot, when `slot` (`Hit::slot`, #214).
+    pub fn from_slot(mut self, slot: bool) -> Self {
+        self.slot = slot;
         self
     }
 
