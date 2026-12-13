@@ -79,8 +79,20 @@
 //! **Two hosts, one screen** (#514): the front end's OPTIONS (play_menu.rs: `Menu::options` is the
 //! page, Back the main menu on OPTIONS) and the pause menu's SETTINGS row over the paused game
 //! (play_pause_settings.rs: its own page, Back the pause menu on SETTINGS). Each keeps a `Page`
-//! and calls `open`, `input` (which says when Back left), `build` and `Frame::run`; `Fit` says where
-//! the 640 x 480 screen is in the window, for the mouse.
+//! and calls `open`, `input` (which says when Back left: `Leave`), `build` and `Frame::run`; `Fit`
+//! says where the 640 x 480 screen is in the window, for the mouse.
+//!
+//! **The profile's options** (#744): AIMING and Look Sensitivity are the player profile's in force
+//! (`Settings::profile`, play_profiles.rs), and a change of them on the Gameplay tab goes through the
+//! profile's rule (`store`: saved into a made profile, "Saving..."; on DEFAULT or INVERTED, AIMING swaps
+//! the two and Look Sensitivity is refused with the error sound). **PROFILE OPTIONS**, the game's own page
+//! (h_edfe1721), is a third page of the screen, `PROFILE_TAB`, which the campaign path's New Profile opens
+//! (play_campaign_menus.rs, the host): its panel and typed title "PROFILE OPTIONS", its five rows
+//! (`PROFILE_ROWS`: AIMING, Trigger Setup, Thumbstick Setup, Look Sensitivity, Controller Vibration, with the
+//! game's descriptions, FUN_00104fd0), no tab strip, the legends A "Accept", B "Back", X "Reset to defaults".
+//! Its rows change the options in force as they are; its A is the game's Accept (`Leave::Accept`: the host
+//! saves them, FUN_00105110), its B the game's (`Leave::Back`: the host puts the saved ones back, 0x1060d0),
+//! its X sets the five at DEFAULT's, silent (0x1063b0).
 
 use std::collections::HashMap;
 
@@ -94,11 +106,12 @@ use bf_viewer::bf::menus::{GameMenu, GameMenus, ItemKind, MenuItem, MenuStyle};
 use super::super::fonts::{self, Record, RecordText, BODY14};
 use super::super::mission::endmenu;
 use super::super::pause_menu::{row_colour, Pulse};
-use super::super::settings::{pad_look_factor, WindowMode};
+use super::super::profiles::ProfileParams;
+use super::super::settings::{pad_look_factor, ThumbstickSetup, TriggerSetup, WindowMode};
 use super::super::video::{self, Field, Requested, Shown, Video, MODES};
 use super::super::Settings;
 use super::campaign::{self, rgba, CampaignMenus, FadeIn};
-use super::{menu_clock, play, Asked, Held, Menu, Say, Screen, Sfx, SCREEN, SND_CHANGE, SND_ERROR, SND_MOVE, SND_SELECT};
+use super::{menu_clock, play, Asked, Assets2, Held, Menu, Say, Screen, Sfx, SCREEN, SND_CHANGE, SND_ERROR, SND_MOVE, SND_SELECT};
 
 /// The game-options menus the screen is drawn from (their textures are gathered with the campaign
 /// path's, play_campaign_menus.rs `gather`): OPTIONS (h_fdbbd519: the panel, the typed title, the A
@@ -124,6 +137,10 @@ const I_LEGEND_B: u32 = 0x0E82_04A4;
 /// (h_ff94ee41: (74, 308) 456 x 64, style h_15405823: body 12, 153 209 251, a black shadow).
 const I_LEGEND_X: u32 = 0xE60F_5016;
 const I_ABOUT: u32 = 0xFF94_EE41;
+/// PROFILE OPTIONS' title (h_019282e9: "PROFILE OPTIONS" h_f9d3643f at (90, 50) 484 x 38, style h_189b1ae9,
+/// typed), its page's (#744, `PROFILE_TAB`), whose legends are its own A "Accept" (h_0499ce0b: label
+/// h_18291278), B "Back" (h_0e8204a4) and X (`I_LEGEND_X`), at OPTIONS' legends' places.
+const I_PROFILE_TITLE: u32 = 0x0192_82E9;
 /// The rows' styles (PROFILE OPTIONS' and AUDIO PREFERENCES'): a label's h_f0430e46 (body 14,
 /// right-aligned and centred down; color-normal 30 110 150, color-selected 167 217 255, a black
 /// shadow) and a control's h_f6c52bd1 (body 14, the same colours, its texture-1 h_158f87c1 the
@@ -267,24 +284,29 @@ const SPEECH: Row = Row {
     about: &[Say::Demo("Increase or decrease the volume of voices.")],
 };
 /// AIMING (PROFILE OPTIONS' first row: label h_046fc94b "AIMING:", its spinner h_1463ddf4 with
-/// STANDARD h_19b09350 and INVERTED h_fb3623f4): `Settings::aim_invert`. Its descriptions are the
+/// STANDARD h_19b09350 and INVERTED h_fb3623f4): `Settings::profile`'s `aim_invert`, the profile in
+/// force's (#744: a change goes through the profile's rule, `store`). Its descriptions are the
 /// demo's own while AIMING turns the mouse's look (D4; the game's, h_145ef4b6 "Move Right
-/// thumbstick Up to look up." and h_f6d84412 "... to look down.", are for the pad's look, #154).
+/// thumbstick Up to look up." and h_f6d84412 "... to look down.", are for the pad's look, #154, and
+/// PROFILE OPTIONS' own page has them: `PROFILE_AIMING`).
 const AIMING: Row = Row {
     label: Say::Game(0x046F_C94B),
-    control: Control::Spinner { choices: &[Say::Game(0x19B0_9350), Say::Game(0xFB36_23F4)], get: |s| s.aim_invert as usize, set: |s, i| s.aim_invert = i == 1 },
+    control: Control::Spinner { choices: &[Say::Game(0x19B0_9350), Say::Game(0xFB36_23F4)], get: |s| s.profile.aim_invert as usize,
+                                set: |s, i| s.profile.aim_invert = i == 1 },
     about: &[Say::Demo("Move the mouse up to look up."), Say::Demo("Move the mouse up to look down.")],
 };
 /// Look Sensitivity (PROFILE OPTIONS' fourth row: label h_f4ca164e "Look Sensitivity:", its slider
 /// h_ee20d49a, description h_127d0b7f "Increase or decrease look sensitivity."):
-/// `Settings::look_sensitivity`, the profile's `aim-sensitivity` (h_097a1c2e), 0 to 1, the game's
-/// default 0.5. The pad's look factor is the value plus 0.5 (FUN_001e7a40), which the number beside
-/// the slider shows (x0.5 to x1.5). It is the pad's (#506's decision 4): **nothing turns the view
+/// `Settings::profile`'s `look_sensitivity`, the profile's `aim-sensitivity` (h_097a1c2e), 0 to 1, the
+/// game's default 0.5 (#744: the profile in force's; on the Gameplay tab a built-in's is refused,
+/// `store`). The pad's look factor is the value plus 0.5 (FUN_001e7a40), which the number beside the
+/// slider shows on the OPTIONS sheet (x0.5 to x1.5; PROFILE OPTIONS' slider has no number, take01 18.6 to
+/// 23.5 s). It is the pad's (#506's decision 4): **nothing turns the view
 /// by it until the pad's play lands (#154), so moving it changes nothing in play today**; the
 /// mouse has the next row.
 const LOOK_SENSITIVITY: Row = Row {
     label: Say::Game(0xF4CA_164E),
-    control: Control::Slider { get: |s| s.look_sensitivity, set: |s, v| s.look_sensitivity = v, show: |v| factor_text(pad_look_factor(v)) },
+    control: Control::Slider { get: |s| s.profile.look_sensitivity, set: |s, v| s.profile.look_sensitivity = v, show: |v| factor_text(pad_look_factor(v)) },
     about: &[Say::Game(0x127D_0B7F)],
 };
 /// Mouse Sensitivity (the demo's own row, #510: the game has no mouse; #506's decision 4 gave it a
@@ -372,6 +394,52 @@ const BRIGHTNESS: Row = Row {
     about: &[Say::Demo("Lighten or darken the 3D view; the HUD and the menus stay as they are. A change comes at once.")],
 };
 
+/// PROFILE OPTIONS' AIMING (#744, its page's first row): the Gameplay tab's control (`AIMING`) with the
+/// game's own descriptions, the pad's, as FUN_00104fd0 fills the line by the value: h_145ef4b6 "Move Right
+/// thumbstick Up to look up." (STANDARD: take01 at 23.3 s) and h_f6d84412 "... to look down." (INVERTED).
+const PROFILE_AIMING: Row = Row { label: Say::Game(0x046F_C94B), control: AIMING.control, about: &[Say::Game(0x145E_F4B6), Say::Game(0xF6D8_4412)] };
+/// Trigger Setup (PROFILE OPTIONS' second row: label h_e760c6e6, its spinner h_0a3423cf with DEFAULT
+/// h_0a6de845 and LEFTY h_f6af1cdc): `Settings::profile`'s `trigger_setup`, its descriptions by the value
+/// (FUN_00104fd0): h_f3605866 (DEFAULT, two lines) and h_0200426b (LEFTY). Nothing plays by it yet (#154).
+const TRIGGER_SETUP: Row = Row {
+    label: Say::Game(0xE760_C6E6),
+    control: Control::Spinner {
+        choices: &[Say::Game(0x0A6D_E845), Say::Game(0xF6AF_1CDC)],
+        get: |s| (s.profile.trigger_setup == TriggerSetup::Lefty) as usize,
+        set: |s, i| s.profile.trigger_setup = if i == 1 { TriggerSetup::Lefty } else { TriggerSetup::Default },
+    },
+    about: &[Say::Game(0xF360_5866), Say::Game(0x0200_426B)],
+};
+/// Thumbstick Setup's words in its spinner's order (h_0d5bfd5d: DEFAULT, LEFTY, LEGACY, LEGACY LEFT; take03
+/// 39.7-45.1 of the settings epic's footage).
+const THUMBSTICKS: [ThumbstickSetup; 4] = [ThumbstickSetup::Default, ThumbstickSetup::Lefty, ThumbstickSetup::Legacy, ThumbstickSetup::LegacyLeft];
+/// Thumbstick Setup (PROFILE OPTIONS' third row: label h_e8e32532, its spinner h_0d5bfd5d with DEFAULT, LEFTY,
+/// LEGACY h_e41469ad and LEGACY LEFT h_e754636a): `Settings::profile`'s `thumbstick_setup`, its descriptions by
+/// the value (FUN_00104fd0): h_f7cee30a, h_e1f39968, h_f00f42bd and h_006ea961, two lines each. Nothing plays
+/// by it yet (#154).
+const THUMBSTICK_SETUP: Row = Row {
+    label: Say::Game(0xE8E3_2532),
+    control: Control::Spinner {
+        choices: &[Say::Game(0x0A6D_E845), Say::Game(0xF6AF_1CDC), Say::Game(0xE414_69AD), Say::Game(0xE754_636A)],
+        get: |s| THUMBSTICKS.iter().position(|&t| t == s.profile.thumbstick_setup).unwrap_or(0),
+        set: |s, i| s.profile.thumbstick_setup = THUMBSTICKS[i % THUMBSTICKS.len()],
+    },
+    about: &[Say::Game(0xF7CE_E30A), Say::Game(0xE1F3_9968), Say::Game(0xF00F_42BD), Say::Game(0x006E_A961)],
+};
+/// Controller Vibration (PROFILE OPTIONS' fifth row: label h_17cb3b5a, its spinner h_fa5fb319 with ON and
+/// OFF): `Settings::profile`'s `vibration`, its descriptions by the value (FUN_00104fd0): h_006bc884
+/// "Controller vibration on." and h_1e2f8d19 "Controller vibration off.". Nothing rumbles by it yet (#149).
+const VIBRATION: Row = Row {
+    label: Say::Game(0x17CB_3B5A),
+    control: Control::Spinner { choices: ON_OFF, get: |s| on_off(s.profile.vibration), set: |s, i| s.profile.vibration = i == 0 },
+    about: &[Say::Game(0x006B_C884), Say::Game(0x1E2F_8D19)],
+};
+
+/// PROFILE OPTIONS' rows in the game's order (h_edfe1721: AIMING, Trigger Setup, Thumbstick Setup, Look
+/// Sensitivity, Controller Vibration, at y 130 + 30 k as the tabs' rows; take01 23.3 s): its page's
+/// (`PROFILE_TAB`, #744). The voice mask, the description item's own text (h_e458aa9a), isn't Reloaded's.
+static PROFILE_ROWS: [Row; 5] = [PROFILE_AIMING, TRIGGER_SETUP, THUMBSTICK_SETUP, LOOK_SENSITIVITY, VIBRATION];
+
 /// The tabs, in the order of the settings file's sections (play_settings.rs; the ticket's Audio,
 /// Video, Gameplay, Controls, Language), with their rows. The words are the demo's own, in
 /// capitals as OPTIONS' buttons are (the game's "Audio" h_fa62c085 and "Controls" h_f403ec07 are
@@ -386,6 +454,16 @@ pub(super) static TABS: [Tab; 5] = [
     Tab { name: "CONTROLS", rows: &[] },
     Tab { name: "LANGUAGE", rows: &[] },
 ];
+
+/// The page that is PROFILE OPTIONS (#744): a `Page::tab` past `TABS`' (a test holds it to their count), whose
+/// rows are `PROFILE_ROWS`, drawn as the game's page (its panel, its typed title, no tab strip, its own
+/// legends) for the campaign path's New Profile (play_campaign_menus.rs).
+pub(super) const PROFILE_TAB: usize = 5;
+
+/// The rows of tab `tab`: `TABS`' own, or PROFILE OPTIONS' on `PROFILE_TAB`.
+fn rows_of(tab: usize) -> &'static [Row] {
+    if tab == PROFILE_TAB { &PROFILE_ROWS } else { TABS[tab.min(TABS.len() - 1)].rows }
+}
 
 /// A slider's value as the demo shows it beside it (D3): a percentage, "0%" to "100%".
 fn percent(v: f32) -> String {
@@ -458,7 +536,8 @@ pub struct Page {
 impl Page {
     /// The open tab's word and the selected row's place, for a log line ("AUDIO row 2").
     pub(super) fn describe(&self) -> String {
-        format!("{} row {}", TABS.get(self.tab).map_or("?", |t| t.name), self.row)
+        let name = if self.tab == PROFILE_TAB { "PROFILE OPTIONS" } else { TABS.get(self.tab).map_or("?", |t| t.name) };
+        format!("{name} row {}", self.row)
     }
 }
 
@@ -532,13 +611,15 @@ impl Clocks {
     /// FUN_000ff7b0 zeroes its timer, +0x84 and +0x88: a direction held through the change steps at
     /// once on the new tab).
     fn restart(&mut self, tab: usize, now: f32) {
-        *self = Clocks { pulses: vec![Pulse::START; TABS[tab].rows.len()], since: now, ..Clocks::default() };
+        *self = Clocks { pulses: vec![Pulse::START; rows_of(tab).len()], since: now, ..Clocks::default() };
     }
 }
 
 /// What the screen's input needs besides the front end's own: the settings it changes, its clocks,
 /// the mouse and the window (where the cursor is on the 640 x 480 screen), the campaign path's data
-/// (the legends' boxes).
+/// (the legends' boxes), and the profiles (#744: the profile's rule, `store`; the campaign path's profile
+/// screens reach them through here too, `profiles`, the front end's input system having them once) with
+/// the string table for their status line.
 #[derive(SystemParam)]
 pub struct OptionsParams<'w, 's> {
     settings: ResMut<'w, Settings>,
@@ -549,6 +630,16 @@ pub struct OptionsParams<'w, 's> {
     scale: Res<'w, UiScale>,
     wheel: EventReader<'w, 's, MouseWheel>,
     cm: Option<Res<'w, CampaignMenus>>,
+    keep: ProfileParams<'w>,
+    assets: Option<Res<'w, Assets2>>,
+}
+
+impl<'w> OptionsParams<'w, '_> {
+    /// The profiles' store and the settings (the options in force), for the campaign path's profile screens
+    /// (play_campaign_menus.rs: SELECT PROFILE, ENTER NAME, PROFILE OPTIONS' Accept and Back).
+    pub(super) fn profiles(&mut self) -> (&mut ProfileParams<'w>, &mut ResMut<'w, Settings>) {
+        (&mut self.keep, &mut self.settings)
+    }
 }
 
 impl OptionsParams<'_, '_> {
@@ -596,6 +687,14 @@ pub(super) fn open(clocks: &mut Clocks, now: f32, tab: Option<usize>) -> Page {
     let tab = tab.filter(|&t| TABS.get(t).is_some_and(|t| !t.rows.is_empty())).unwrap_or(first);
     clocks.restart(tab, now);
     Page { tab, row: 0, top: 0 }
+}
+
+/// PROFILE OPTIONS opens (#744: the campaign path's New Profile, after ENTER NAME's DONE): its page on its first
+/// row (AIMING: take01 opens on it at 18.6 s and is still on it at A, 23.5 s), every clock at its start, as
+/// `open`. The host keeps the page.
+pub(super) fn open_profile(clocks: &mut Clocks, now: f32) -> Page {
+    clocks.restart(PROFILE_TAB, now);
+    Page { tab: PROFILE_TAB, row: 0, top: 0 }
 }
 
 /// The selection a step up or down a tab's `n` rows, round at the ends (0x100250 through
@@ -780,15 +879,18 @@ fn hit(at: Vec2, l: &Layout) -> Option<Hit> {
 
 /// The page's layout for the mouse (see Layout), the legends' boxes from game-options' items.
 fn layout(page: &Page, cm: Option<&CampaignMenus>) -> Layout<'static> {
+    let sheet = page.tab == PROFILE_TAB;
+    let own = if sheet { M_PROFILE_OPTIONS } else { M_OPTIONS };
     let mut legends = vec![];
     if let Some(cm) = cm {
-        for (menu, name, what) in [(M_OPTIONS, I_LEGEND_A, Legend::Select), (M_OPTIONS, I_LEGEND_B, Legend::Back), (M_PROFILE_OPTIONS, I_LEGEND_X, Legend::Reset)] {
+        for (menu, name, what) in [(own, I_LEGEND_A, Legend::Select), (own, I_LEGEND_B, Legend::Back), (M_PROFILE_OPTIONS, I_LEGEND_X, Legend::Reset)] {
             if let Some((m, item)) = item_of(&cm.menus, menu, name) {
                 legends.push((what, m.at + item.at, item.size));
             }
         }
     }
-    Layout { tabs: tab_boxes(), top: page.top, rows: TABS[page.tab.min(TABS.len() - 1)].rows, legends }
+    // (PROFILE OPTIONS has no tab strip)
+    Layout { tabs: if sheet { vec![] } else { tab_boxes() }, top: page.top, rows: rows_of(page.tab), legends }
 }
 
 /// A menu and its item of that name, if game-options has them.
@@ -797,14 +899,51 @@ fn item_of(menus: &GameMenus, menu: u32, name: u32) -> Option<(&GameMenu, &MenuI
     Some((m, m.items.iter().find(|i| i.name == name)?))
 }
 
+/// What `store` did with a change (#744: a change of the profile's options may be refused).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stored {
+    /// nothing differed
+    Same,
+    /// the settings have it
+    Changed,
+    /// the profile's rule refused it (a built-in profile's own options: play_profiles.rs `options_changed`)
+    Refused,
+}
+
 /// Puts `next` in the settings if it differs (a change the file saves at once: play_settings.rs;
-/// the screen is made again with it, play_menu.rs `build`): whether it did.
-fn store(settings: &mut ResMut<Settings>, next: Settings) -> bool {
-    if **settings == next {
-        return false;
+/// the screen is made again with it, play_menu.rs `build`). On a tab of the OPTIONS sheet (`tab`), a change
+/// of the profile's options (`Settings::profile`: AIMING, Look Sensitivity, a reset of the Gameplay tab)
+/// goes through the profile's rule first (play_profiles.rs `ProfileParams::options_changed`: saved into a
+/// made profile, DEFAULT and INVERTED swapped, or refused); PROFILE OPTIONS' page (`PROFILE_TAB`) changes
+/// them as they are, its A saving them (`Leave::Accept`).
+fn store(p: &mut OptionsParams, mut next: Settings, tab: usize) -> Stored {
+    if *p.settings == next {
+        return Stored::Same;
     }
-    **settings = next;
-    true
+    if tab != PROFILE_TAB && next.profile != p.settings.profile {
+        let before = p.settings.profile;
+        let none = HashMap::new();
+        let strings = p.assets.as_deref().map_or(&none, |a| &a.strings);
+        if !p.keep.options_changed(before, &mut next.profile, strings) {
+            return Stored::Refused;
+        }
+        if *p.settings == next {
+            return Stored::Same;
+        }
+    }
+    *p.settings = next;
+    Stored::Changed
+}
+
+/// The sound of what `store` did: the change sound for a change (0x109e20 and 0x10c410 send h_19a23a18 /
+/// h_ebf26601: h_1dffc5a1), the error sound for a refusal (#744: a built-in's Look Sensitivity), none for
+/// nothing.
+fn stored_sound(commands: &mut Commands, sfx: &Sfx, stored: Stored) {
+    match stored {
+        Stored::Changed => play(commands, sfx, SND_CHANGE),
+        Stored::Refused => play(commands, sfx, SND_ERROR),
+        Stored::Same => {}
+    }
 }
 
 /// A on Window Mode, Resolution or Monitor (`act`), and the reset's staging of the defaults (`reset`): applies the staged choice
@@ -822,8 +961,8 @@ fn confirm(video: &mut Video, settings: &mut Settings) -> Requested {
 /// if it changed (0x109e20 and 0x10c410 send h_19a23a18 / h_ebf26601: h_1dffc5a1). The Video tab's
 /// Window Mode, Resolution and Monitor only stage the choice (`Video::staged`: A applies it, `act`);
 /// its Frame Cap changes the setting as the other rows do.
-fn step_value(commands: &mut Commands, sfx: &Sfx, settings: &mut ResMut<Settings>, video: &mut ResMut<Video>, row: &Row, dir: i32) {
-    let mut next = (**settings).clone();
+fn step_value(commands: &mut Commands, sfx: &Sfx, p: &mut OptionsParams, row: &Row, dir: i32, tab: usize) {
+    let mut next = (*p.settings).clone();
     match row.control {
         Control::Slider { get, set, .. } => {
             let Some(v) = slider_step(get(&next), dir) else { return };
@@ -834,33 +973,33 @@ fn step_value(commands: &mut Commands, sfx: &Sfx, settings: &mut ResMut<Settings
             set(&mut next, at);
         }
         Control::Video(field) if field.is_tried() => {
-            if let Some(staged) = video.staged_after(field, dir) {
-                video.stage(staged);
+            if let Some(staged) = p.video.staged_after(field, dir) {
+                p.video.stage(staged);
                 play(commands, sfx, SND_CHANGE);
             }
             return;
         }
         Control::Video(_) => next.frame_cap = video::cap_step(next.frame_cap, dir),
     }
-    if store(settings, next) {
-        play(commands, sfx, SND_CHANGE);
-    }
+    let stored = store(p, next, tab);
+    stored_sound(commands, sfx, stored);
 }
 
-/// A slider set to `value` (the mouse): the change sound if it changed.
-fn set_slider(commands: &mut Commands, sfx: &Sfx, settings: &mut ResMut<Settings>, row: &Row, value: f32) {
-    let Control::Slider { set, .. } = row.control else { return };
-    let mut next = (**settings).clone();
+/// A slider set to `value` (the mouse): the change sound if it changed, the error sound if the profile's
+/// rule refused it (`store`). What `store` did.
+fn set_slider(commands: &mut Commands, sfx: &Sfx, p: &mut OptionsParams, row: &Row, value: f32, tab: usize) -> Stored {
+    let Control::Slider { set, .. } = row.control else { return Stored::Same };
+    let mut next = (*p.settings).clone();
     set(&mut next, value);
-    if store(settings, next) {
-        play(commands, sfx, SND_CHANGE);
-    }
+    let stored = store(p, next, tab);
+    stored_sound(commands, sfx, stored);
+    stored
 }
 
 /// Select row `k` of the open tab (the move sound; its arrows' and bar's blocks start again:
 /// 0x10c600, 0x109ec0), scrolling it into view.
 fn select(commands: &mut Commands, sfx: &Sfx, page: &mut Page, clocks: &mut Clocks, k: usize) {
-    let n = TABS[page.tab].rows.len();
+    let n = rows_of(page.tab).len();
     if k == page.row || k >= n {
         return;
     }
@@ -901,20 +1040,20 @@ fn next_tab(commands: &mut Commands, sfx: &Sfx, page: &mut Page, clocks: &mut Cl
 /// language rows (#512) need the run's own (the system's language: play_settings.rs `SettingsFile`'s
 /// `defaults`), which have to come from somewhere every run has, as `SettingsFile` is a resource
 /// only while there is a file to write or a log to keep.
-fn reset(settings: &mut ResMut<Settings>, video: &mut ResMut<Video>, tab: usize) {
-    let next = reset_tab(settings, tab);
-    store(settings, next);
+fn reset(p: &mut OptionsParams, tab: usize) {
+    let next = reset_tab(&p.settings, tab);
+    store(p, next, tab);
     // (the Video tab's window rows are tried like any change: the defaults are staged and applied, and the
     // box asks to keep them; with nothing different from what the window shows, nothing happens, and a default
     // the window shows already, AUTO for the monitor it is on, is kept at once)
-    if TABS[tab].rows.iter().any(|r| matches!(r.control, Control::Video(f) if f.is_tried())) {
+    if rows_of(tab).iter().any(|r| matches!(r.control, Control::Video(f) if f.is_tried())) {
         let defaults = Shown::of(&Settings::default());
-        if video.staged != defaults {
-            video.stage(defaults);
+        if p.video.staged != defaults {
+            p.video.stage(defaults);
         }
-        let mut next = (**settings).clone();
-        confirm(video, &mut next);
-        store(settings, next);
+        let mut next = (*p.settings).clone();
+        confirm(&mut p.video, &mut next);
+        store(p, next, tab);
     }
 }
 
@@ -924,7 +1063,7 @@ fn reset(settings: &mut ResMut<Settings>, video: &mut ResMut<Video>, tab: usize)
 fn reset_tab(settings: &Settings, tab: usize) -> Settings {
     let defaults = Settings::default();
     let mut next = settings.clone();
-    for row in TABS[tab].rows {
+    for row in rows_of(tab) {
         match row.control {
             Control::Slider { get, set, .. } => set(&mut next, get(&defaults)),
             Control::Spinner { get, set, .. } => set(&mut next, get(&defaults)),
@@ -941,19 +1080,19 @@ fn reset_tab(settings: &Settings, tab: usize) -> Settings {
 /// label button's FUN_00109660, the controller's FUN_00106020: the page kept and closed, the select
 /// sound h_e6b8bf54 once), and its options pages never send the error event (507-code-answers.md
 /// answer 2).
-fn act(commands: &mut Commands, sfx: &Sfx, settings: &mut ResMut<Settings>, video: &mut ResMut<Video>, row: &Row) {
+fn act(commands: &mut Commands, sfx: &Sfx, p: &mut OptionsParams, row: &Row, tab: usize) {
     match row.control {
-        Control::Spinner { .. } => step_value(commands, sfx, settings, video, row, 1),
+        Control::Spinner { .. } => step_value(commands, sfx, p, row, 1, tab),
         // (Window Mode, Resolution and Monitor: A applies the three rows' choices and asks to keep them; a choice the
         // window shows already, AUTO for the monitor it is on, is kept at once, with no box; with nothing to do, the
         // error sound. Frame Cap steps on, as a spinner)
         Control::Video(field) if field.is_tried() => {
-            let mut next = (**settings).clone();
-            let answer = confirm(video, &mut next);
-            store(settings, next);
+            let mut next = (*p.settings).clone();
+            let answer = confirm(&mut p.video, &mut next);
+            store(p, next, tab);
             play(commands, sfx, if answer == Requested::Nothing { SND_ERROR } else { SND_SELECT });
         }
-        Control::Video(_) => step_value(commands, sfx, settings, video, row, 1),
+        Control::Video(_) => step_value(commands, sfx, p, row, 1, tab),
         Control::Slider { .. } => play(commands, sfx, SND_ERROR),
     }
 }
@@ -961,11 +1100,11 @@ fn act(commands: &mut Commands, sfx: &Sfx, settings: &mut ResMut<Settings>, vide
 /// The "Keep these settings?" box's input (#509): A keeps the change (it goes into the settings, which
 /// the file saves, and the select sound), B puts the old window back (no sound, as Back has none in the
 /// OPTIONS screen); anything else waits. The countdown's end is play_video.rs `countdown`.
-fn box_input(commands: &mut Commands, sfx: &Sfx, select: bool, back: bool, p: &mut OptionsParams) {
+fn box_input(commands: &mut Commands, sfx: &Sfx, select: bool, back: bool, p: &mut OptionsParams, tab: usize) {
     if select {
         let mut next = (*p.settings).clone();
         p.video.keep(&mut next);
-        store(&mut p.settings, next);
+        store(p, next, tab);
         play(commands, sfx, SND_SELECT);
     } else if back {
         p.video.revert("the player pressed B");
@@ -1023,14 +1162,28 @@ fn leave(clocks: &mut Clocks, video: &mut ResMut<Video>) {
     clocks.hover = None;
 }
 
+/// What the screen's input did, for its host (`input`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Leave {
+    /// the screen stays
+    Stay,
+    /// Back left it: the host goes where its Back goes (on PROFILE OPTIONS, the page's changes dropped by the
+    /// host, 0x1060d0)
+    Back,
+    /// PROFILE OPTIONS' A, Accept (FUN_00106020: the page kept and closed, the select sound): the host saves
+    /// the options and goes on (#744, play_campaign_menus.rs); the OPTIONS sheet's A acts on its row instead
+    Accept,
+}
+
 /// The screen's input this frame (its host calls it every frame the screen is up, a press or not,
 /// so a held direction repeats and a drag goes on: play_menu.rs `input`, play_pause_settings.rs
-/// `input`): the directions on the repeat timer, the tabs, X, A, Back, then the mouse (where the
-/// host has the screen: `fit`). `now` is the host's clock, `dt` the frame's time. Whether Back left
-/// the screen (the host then goes where its Back goes).
+/// `input`, play_campaign_menus.rs for PROFILE OPTIONS): the directions on the repeat timer, the tabs,
+/// X, A, Back, then the mouse (where the host has the screen: `fit`). `now` is the host's clock, `dt`
+/// the frame's time. Whether Back (or PROFILE OPTIONS' Accept) left the screen (`Leave`: the host then
+/// goes where its Back goes).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn input(commands: &mut Commands, page: &mut Page, asked: &Asked, held: &Held, sfx: &Sfx, p: &mut OptionsParams, fit: Fit, moved: bool,
-                    dt: f32, now: f32) -> bool {
+                    dt: f32, now: f32) -> Leave {
     // (the "Keep these settings?" box takes the screen: only A and B count, and a direction held through
     // it steps from the start after)
     if p.video.asking() {
@@ -1047,11 +1200,11 @@ pub(super) fn input(commands: &mut Commands, page: &mut Page, asked: &Asked, hel
             }
             back |= p.mouse.just_pressed(MouseButton::Right);
         }
-        box_input(commands, sfx, select, back, p);
-        return false;
+        box_input(commands, sfx, select, back, p, page.tab);
+        return Leave::Stay;
     }
-    let tab = page.tab.min(TABS.len() - 1);
-    let rows = TABS[tab].rows;
+    let sheet = page.tab == PROFILE_TAB;
+    let rows = rows_of(page.tab);
     let n = rows.len();
     // (a press is held in its frame, though let go within it)
     let x = (asked.right || held.right) as i32 - (asked.left || held.left) as i32;
@@ -1064,29 +1217,34 @@ pub(super) fn input(commands: &mut Commands, page: &mut Page, asked: &Asked, hel
             }
             Dir::Left | Dir::Right => {
                 if let Some(row) = rows.get(page.row) {
-                    step_value(commands, sfx, &mut p.settings, &mut p.video, row, if dir == Dir::Left { -1 } else { 1 });
+                    step_value(commands, sfx, p, row, if dir == Dir::Left { -1 } else { 1 }, page.tab);
                 }
             }
         }
     }
-    if asked.tab_prev || asked.tab_next {
+    // (PROFILE OPTIONS is a page of its own: no tabs to change to)
+    if (asked.tab_prev || asked.tab_next) && !sheet {
         next_tab(commands, sfx, page, &mut p.clocks, asked.tab_next, now);
     }
-    let rows = TABS[page.tab].rows;
+    let rows = rows_of(page.tab);
     if asked.x {
-        reset(&mut p.settings, &mut p.video, page.tab);
+        reset(p, page.tab);
     }
     if asked.select {
+        if sheet {
+            leave(&mut p.clocks, &mut p.video);
+            return Leave::Accept;
+        }
         if let Some(row) = rows.get(page.row) {
-            act(commands, sfx, &mut p.settings, &mut p.video, row);
+            act(commands, sfx, p, row, page.tab);
         }
     }
     if asked.back {
         leave(&mut p.clocks, &mut p.video);
-        return true;
+        return Leave::Back;
     }
     if super::super::background::on() {
-        return false;
+        return Leave::Stay;
     }
     mouse(commands, page, sfx, p, fit, moved, now)
 }
@@ -1094,8 +1252,8 @@ pub(super) fn input(commands: &mut Commands, page: &mut Page, asked: &Asked, hel
 /// The mouse on the screen (see the module notes): pointing at a row selects it (only in a frame the
 /// cursor moved, as the main menu's, so a still cursor doesn't fight the keys), a click acts on what
 /// it's on, a drag sets the slider it began on, the right button goes back, the wheel scrolls.
-/// Whether it left the screen (its B legend, the right button).
-fn mouse(commands: &mut Commands, page_now: &mut Page, sfx: &Sfx, p: &mut OptionsParams, fit: Fit, moved: bool, now: f32) -> bool {
+/// Whether it left the screen (its B legend, the right button; PROFILE OPTIONS' A legend: `Leave`).
+fn mouse(commands: &mut Commands, page_now: &mut Page, sfx: &Sfx, p: &mut OptionsParams, fit: Fit, moved: bool, now: f32) -> Leave {
     // the cursor on the 640 x 480 screen, where the host has it
     let at = cursor_on_screen(p, fit);
     let page = *page_now;
@@ -1105,12 +1263,17 @@ fn mouse(commands: &mut Commands, page_now: &mut Page, sfx: &Sfx, p: &mut Option
         Some(Hit::Tab(t)) => Some(t),
         _ => None,
     };
-    let rows = TABS[page.tab].rows;
+    let rows = rows_of(page.tab);
     let left = MouseButton::Left;
     if let Some(row) = p.clocks.drag {
-        // a drag: the slider follows the cursor across, wherever it is up or down
+        // a drag: the slider follows the cursor across, wherever it is up or down (a refusal ends it: one error
+        // sound, not one a frame)
         match (p.mouse.pressed(left), at, rows.get(row)) {
-            (true, Some(a), Some(r)) => set_slider(commands, sfx, &mut p.settings, r, slider_at(a.x)),
+            (true, Some(a), Some(r)) => {
+                if set_slider(commands, sfx, p, r, slider_at(a.x), page.tab) == Stored::Refused {
+                    p.clocks.drag = None;
+                }
+            }
             (true, _, _) => {}
             _ => p.clocks.drag = None,
         }
@@ -1124,37 +1287,42 @@ fn mouse(commands: &mut Commands, page_now: &mut Page, sfx: &Sfx, p: &mut Option
             Some(Hit::Tab(t)) => {
                 // (another tab's rows from here: what was read of this one is done with)
                 open_tab(commands, sfx, page_now, &mut p.clocks, t, now);
-                return false;
+                return Leave::Stay;
             }
             Some(Hit::Row(row, part)) => {
                 select(commands, sfx, page_now, &mut p.clocks, row);
-                let Some(r) = rows.get(row) else { return false };
+                let Some(r) = rows.get(row) else { return Leave::Stay };
                 match part {
                     Part::Label => {}
-                    Part::Back => step_value(commands, sfx, &mut p.settings, &mut p.video, r, -1),
-                    Part::On | Part::Value => step_value(commands, sfx, &mut p.settings, &mut p.video, r, 1),
+                    Part::Back => step_value(commands, sfx, p, r, -1, page.tab),
+                    Part::On | Part::Value => step_value(commands, sfx, p, r, 1, page.tab),
                     Part::Bar(x) => {
-                        set_slider(commands, sfx, &mut p.settings, r, slider_at(x));
-                        p.clocks.drag = Some(row);
+                        if set_slider(commands, sfx, p, r, slider_at(x), page.tab) != Stored::Refused {
+                            p.clocks.drag = Some(row);
+                        }
                     }
                 }
             }
             Some(Hit::Legend(Legend::Select)) => {
+                if page.tab == PROFILE_TAB {
+                    leave(&mut p.clocks, &mut p.video);
+                    return Leave::Accept;
+                }
                 if let Some(r) = rows.get(page.row) {
-                    act(commands, sfx, &mut p.settings, &mut p.video, r);
+                    act(commands, sfx, p, r, page.tab);
                 }
             }
             Some(Hit::Legend(Legend::Back)) => {
                 leave(&mut p.clocks, &mut p.video);
-                return true;
+                return Leave::Back;
             }
-            Some(Hit::Legend(Legend::Reset)) => reset(&mut p.settings, &mut p.video, page.tab),
+            Some(Hit::Legend(Legend::Reset)) => reset(p, page.tab),
             None => {}
         }
     }
     if p.mouse.just_pressed(MouseButton::Right) {
         leave(&mut p.clocks, &mut p.video);
-        return true;
+        return Leave::Back;
     }
     // the wheel: a tab with more rows than fit scrolls a row a notch (the selection kept in view)
     let turns: f32 = p.wheel.read().map(|w| w.y).sum();
@@ -1168,7 +1336,7 @@ fn mouse(commands: &mut Commands, page_now: &mut Page, sfx: &Sfx, p: &mut Option
             select(commands, sfx, page_now, &mut p.clocks, row);
         }
     }
-    false
+    Leave::Stay
 }
 
 /// A row text of the screen: the label or the value of row `row` of the open tab, in its style's
@@ -1360,13 +1528,21 @@ pub(super) fn build(commands: &mut Commands, screen: Entity, cm: &CampaignMenus,
     };
     let style = |id: u32| cm.menus.styles.get(&id).cloned().unwrap_or_default();
     let none = |_: u32| None;
-    campaign::pictures(commands, screen, cm, options, options.at, &none, None);
-    // the title alone of OPTIONS' texts (its buttons' descriptions are the game's page's)
-    campaign::texts(commands, screen, cm, strings, options, options.at, &[], &|name| if name == I_TITLE { None } else { Some(None) });
-    tab_strip(commands, screen, &style(STYLE_TAB), page, clocks);
+    let sheet = page.tab == PROFILE_TAB;
+    if sheet {
+        // PROFILE OPTIONS (#744): its own panel and its title alone of its texts (the descriptions are the
+        // rows'), typing out as the game's does (take01 18.1 s), and no tab strip
+        campaign::pictures(commands, screen, cm, profile, profile.at, &none, None);
+        campaign::texts(commands, screen, cm, strings, profile, profile.at, &[], &|name| if name == I_PROFILE_TITLE { None } else { Some(None) });
+    } else {
+        campaign::pictures(commands, screen, cm, options, options.at, &none, None);
+        // the title alone of OPTIONS' texts (its buttons' descriptions are the game's page's)
+        campaign::texts(commands, screen, cm, strings, options, options.at, &[], &|name| if name == I_TITLE { None } else { Some(None) });
+        tab_strip(commands, screen, &style(STYLE_TAB), page, clocks);
+    }
     row_nodes(commands, screen, cm, strings, page, settings, video, clocks, &style(STYLE_LABEL), &style(STYLE_CONTROL));
     // the description of the selected row (and value): it fades in from when the tab opened
-    let rows = TABS[page.tab].rows;
+    let rows = rows_of(page.tab);
     if let (Some(row), Some(item)) = (rows.get(page.row), profile.items.iter().find(|i| i.name == I_ABOUT)) {
         let about = match row.control {
             Control::Spinner { get, .. } => row.about.get(get(settings)).or(row.about.first()),
@@ -1384,7 +1560,9 @@ pub(super) fn build(commands: &mut Commands, screen: Entity, cm: &CampaignMenus,
             }
         }
     }
-    for (menu, name) in [(M_OPTIONS, I_LEGEND_A), (M_OPTIONS, I_LEGEND_B), (M_PROFILE_OPTIONS, I_LEGEND_X)] {
+    // (PROFILE OPTIONS' own A "Accept" and B; OPTIONS' A "Select" and B; the X of PROFILE OPTIONS on both)
+    let own = if sheet { M_PROFILE_OPTIONS } else { M_OPTIONS };
+    for (menu, name) in [(own, I_LEGEND_A), (own, I_LEGEND_B), (M_PROFILE_OPTIONS, I_LEGEND_X)] {
         if let Some((m, item)) = item_of(&cm.menus, menu, name) {
             if let ItemKind::Legend { button, label } = item.kind {
                 campaign::legend(commands, screen, cm, strings, m.at, item, button, label, true);
@@ -1419,7 +1597,7 @@ fn tab_strip(commands: &mut Commands, screen: Entity, style: &MenuStyle, page: &
 #[allow(clippy::too_many_arguments)]
 fn row_nodes(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, page: &Page, settings: &Settings, video: &Video,
              clocks: &Clocks, label_style: &MenuStyle, control_style: &MenuStyle) {
-    let rows = TABS[page.tab].rows;
+    let rows = rows_of(page.tab);
     let colours = |s: &MenuStyle| (s.color.unwrap_or([255; 4]), s.selected.or(s.color).unwrap_or([255; 4]), !s.no_pulse);
     // (the value's style: the control's, centred, without its fill, with the label's black shadow,
     // as the pause menu's AIMING drew its value until its row went, #760: FUN_0010c660, take01 4.5 s
@@ -1452,9 +1630,13 @@ fn row_nodes(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, string
                     commands.spawn((super::super::hud::at(x, y, w, CONTROL_SIZE.y), BackgroundColor(segment_colour(lit, on, &clocks.bar, k - page.top)),
                                     Segment { row: k, lit, slot: k - page.top }, ChildOf(screen)));
                 }
-                let (e, _) = campaign::line_in(commands, screen, &show(value), Vec2::new(VALUE_AT.x, y), Vec2::new(VALUE_WIDTH, CONTROL_SIZE.y),
-                                               value_record, colour, Some(Color::BLACK), (0, 2));
-                commands.entity(e).insert(text);
+                // (the value beside the bar is the OPTIONS sheet's own, D3: PROFILE OPTIONS' slider has none, take01
+                // 18.6 to 23.5 s)
+                if page.tab != PROFILE_TAB {
+                    let (e, _) = campaign::line_in(commands, screen, &show(value), Vec2::new(VALUE_AT.x, y), Vec2::new(VALUE_WIDTH, CONTROL_SIZE.y),
+                                                   value_record, colour, Some(Color::BLACK), (0, 2));
+                    commands.entity(e).insert(text);
+                }
             }
             Control::Spinner { .. } | Control::Video(_) => {
                 let word = match row.control {
@@ -1557,7 +1739,7 @@ impl Frame<'_, '_> {
         if let Some(p) = clocks.pulses.get_mut(page.row) {
             p.step(dt);
         }
-        match TABS[page.tab].rows.get(page.row).map(|r| r.control) {
+        match rows_of(page.tab).get(page.row).map(|r| r.control) {
             Some(Control::Spinner { .. } | Control::Video(_)) => {
                 clocks.arrows.step(dt);
                 clocks.bar = Pulse::START;
@@ -1576,15 +1758,19 @@ impl Frame<'_, '_> {
 /// frame time.
 pub(super) fn animate(time: Res<Time>, menu: Option<Res<Menu>>, mut frame: Frame) {
     let Some(menu) = menu else { return };
-    if menu.screen != Screen::Options {
-        return;
-    }
-    frame.run(&menu.options, menu_clock(&time), time.delta_secs());
+    // (and PROFILE OPTIONS, the campaign path's page of the screen: #744)
+    let page = match menu.screen {
+        Screen::Options => menu.options,
+        Screen::Campaign(campaign::Step::ProfileOptions) => menu.path.sheet(),
+        _ => return,
+    };
+    frame.run(&page, menu_clock(&time), time.delta_secs());
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use super::super::super::saves::ProfileOptions;
 
     /// A tab of nine sliders (no tab has more than six rows yet: Gameplay's six, #510, fill the screen
     /// without scrolling): the row window's test model.
@@ -1783,7 +1969,7 @@ mod tests {
         };
         set(&mut s, 0.55);
         set_aim(&mut s, 1);
-        assert_eq!((s.music, s.aim_invert, get(&s), aim(&s), show(get(&s)), choices.len()), (0.55, true, 0.55, 1, "55%".to_string(), 2));
+        assert_eq!((s.music, s.profile.aim_invert, get(&s), aim(&s), show(get(&s)), choices.len()), (0.55, true, 0.55, 1, "55%".to_string(), 2));
         let defaults = Settings::default();
         let mut next = s.clone();
         for row in TABS[0].rows {
@@ -1791,7 +1977,7 @@ mod tests {
                 set(&mut next, get(&defaults));
             }
         }
-        assert_eq!((next.music, next.aim_invert), (1.0, true));
+        assert_eq!((next.music, next.profile.aim_invert), (1.0, true));
     }
 
     /// The Audio tab's four rows are Master, Sound FX, Music and Speech Volume, each a slider on its
@@ -1823,7 +2009,7 @@ mod tests {
         assert_eq!((AIMING.label, LOOK_SENSITIVITY.label), (Say::Game(0x046F_C94B), Say::Game(0xF4CA_164E)));
         let base = Settings::default();
         let changed = |s: &Settings| {
-            [s.aim_invert != base.aim_invert, s.look_sensitivity != base.look_sensitivity, s.mouse_sensitivity != base.mouse_sensitivity,
+            [s.profile.aim_invert != base.profile.aim_invert, s.profile.look_sensitivity != base.profile.look_sensitivity, s.mouse_sensitivity != base.mouse_sensitivity,
              s.first_person != base.first_person, s.hud != base.hud, s.help_line != base.help_line, s.subtitles != base.subtitles]
         };
         for (i, row) in rows.iter().enumerate() {
@@ -1908,7 +2094,7 @@ mod tests {
         assert_eq!((get(&s), show(get(&s))), (0.5, "x1".to_string()));
         let shown: Vec<String> = [0.0, 0.25, 0.55, 1.0].into_iter().map(|v| { set(&mut s, v); show(get(&s)) }).collect();
         assert_eq!(shown, ["x0.5", "x0.75", "x1.05", "x1.5"]);
-        assert_eq!((s.look_sensitivity, s.mouse_sensitivity), (1.0, 1.0));
+        assert_eq!((s.profile.look_sensitivity, s.mouse_sensitivity), (1.0, 1.0));
     }
 
     /// A factor shows to two decimals at most, the zeros at the end dropped ("x1", not "x1.00"), and
@@ -1951,12 +2137,53 @@ mod tests {
         }
     }
 
+    /// PROFILE OPTIONS' page (#744): its five rows in the game's order, each on its own option of the profile
+    /// and no other (and nothing of the settings' keys), its descriptions by the value (FUN_00104fd0: two
+    /// for AIMING, Trigger Setup and Vibration, four for Thumbstick Setup), its X putting the five at DEFAULT's
+    /// and nothing else; its page is past `TABS`' and opens on its first row.
+    #[test]
+    fn profile_options_has_the_games_five_rows() {
+        assert_eq!(PROFILE_TAB, TABS.len());
+        let rows = rows_of(PROFILE_TAB);
+        let labels: Vec<Say> = rows.iter().map(|r| r.label).collect();
+        assert_eq!(labels, [Say::Game(0x046F_C94B), Say::Game(0xE760_C6E6), Say::Game(0xE8E3_2532), Say::Game(0xF4CA_164E), Say::Game(0x17CB_3B5A)]);
+        assert_eq!(rows.iter().map(|r| r.about.len()).collect::<Vec<_>>(), [2, 2, 4, 1, 2]);
+        let base = Settings::default();
+        for (i, row) in rows.iter().enumerate() {
+            let mut s = base.clone();
+            match row.control {
+                Control::Slider { set, .. } => set(&mut s, 0.25),
+                Control::Spinner { get, set, choices } => set(&mut s, spin(get(&base), choices.len(), 1)),
+                Control::Video(_) => panic!("PROFILE OPTIONS has no Video row"),
+            }
+            assert_eq!(Settings { profile: base.profile, ..s.clone() }, base, "row {i} moves the profile's options alone");
+            let p = s.profile;
+            let moved = [p.aim_invert, p.trigger_setup != TriggerSetup::Default, p.thumbstick_setup != ThumbstickSetup::Default, p.look_sensitivity != 0.5, !p.vibration];
+            let mut want = [false; 5];
+            want[i] = true;
+            assert_eq!(moved, want, "row {i} moves its own option");
+        }
+        // Thumbstick Setup goes round its four words
+        let Control::Spinner { get, set, .. } = THUMBSTICK_SETUP.control else { panic!("a spinner") };
+        let mut s = base.clone();
+        let seen: Vec<ThumbstickSetup> = (0..5).map(|_| { let at = spin(get(&s), 4, 1); set(&mut s, at); s.profile.thumbstick_setup }).collect();
+        assert_eq!(seen, [ThumbstickSetup::Lefty, ThumbstickSetup::Legacy, ThumbstickSetup::LegacyLeft, ThumbstickSetup::Default, ThumbstickSetup::Lefty]);
+        // X: the five at DEFAULT's, the rest as it was
+        let changed = Settings { music: 0.3, profile: ProfileOptions { aim_invert: true, look_sensitivity: 1.0, trigger_setup: TriggerSetup::Lefty,
+                                                                      thumbstick_setup: ThumbstickSetup::Legacy, vibration: false }, ..base.clone() };
+        assert_eq!(reset_tab(&changed, PROFILE_TAB), Settings { music: 0.3, ..base.clone() });
+        let mut clocks = Clocks::default();
+        let page = open_profile(&mut clocks, 3.0);
+        assert_eq!((page, clocks.pulses.len(), clocks.since), (Page { tab: PROFILE_TAB, row: 0, top: 0 }, 5, 3.0));
+        assert_eq!(page.describe(), "PROFILE OPTIONS row 0");
+    }
+
     /// X on the Gameplay tab puts its six rows at their defaults, the mouse's step included (x1 is
     /// `MOUSE_STEPS`' middle), and leaves the other tabs' where they were.
     #[test]
     fn reset_puts_the_gameplay_tab_back_and_no_other() {
-        let moved = Settings { aim_invert: true, look_sensitivity: 0.8, mouse_sensitivity: 4.0, first_person: true, hud: false, help_line: true, music: 0.3,
-                               subtitles: true, ..Settings::default() };
+        let profile = ProfileOptions { aim_invert: true, look_sensitivity: 0.8, ..ProfileOptions::default() };
+        let moved = Settings { profile, mouse_sensitivity: 4.0, first_person: true, hud: false, help_line: true, music: 0.3, subtitles: true, ..Settings::default() };
         let next = reset_tab(&moved, 2);
         // the six rows are back; the other tab's Music and the hidden Subtitles stay as they were
         assert_eq!(next, Settings { music: 0.3, subtitles: true, ..Settings::default() });

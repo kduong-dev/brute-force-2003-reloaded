@@ -551,7 +551,7 @@ pub(super) fn read(player: &mut Player, keys: &ButtonInput<KeyCode>, mouse: &But
     player.reload_pressed = keys.just_pressed(KeyCode::KeyR);
     player.cam_yaw -= look.x;
     let (down, up) = camera::pitch_limits(player);
-    player.cam_pitch = pause_menu::pitched(player.cam_pitch, look.y, pause_menu::AimInvert(settings.aim_invert)).clamp(down, up);
+    player.cam_pitch = pause_menu::pitched(player.cam_pitch, look.y, pause_menu::AimInvert(settings.profile.aim_invert)).clamp(down, up);
 }
 
 /// Whether BF_VEHICLE_LOG is on.

@@ -8,7 +8,7 @@
 //! at its heart:
 //!  * START on JOIN CAMPAIGN: FUN_00084d50 runs the session's +0x1fc (0x7ede0, `restart`) for the level
 //!    START plays, then FUN_00102210 saves the install file's last campaign and profile (0x7b5f0,
-//!    `CampaignSaves::played`);
+//!    `played`: the `GlobalData` resource play_saves.rs's plugin reads once as Reloaded starts, #744);
 //!  * a zone's end (the level-over trigger after a zone-trigger asked for the next zone, 0x207fe0 ->
 //!    +0x1f4, 0x7ed30, `zone_end`);
 //!  * a mission's end (the end screen's success, FUN_00106d10 -> +0x1f8, 0x7ec40, `mission_end`).
@@ -31,46 +31,39 @@ use bf_viewer::bf::campaign::Campaign as Missions;
 use bf_viewer::bf::gameflags::GameFlags;
 
 use super::flags::{first_zone, Campaign, RESUME_ZONE};
-use super::saves::{CampaignSave, GlobalData, Saves, BUILT_INS, INSTALL, MAX_CAMPAIGNS};
+use super::saves::{CampaignSave, GlobalData, Saves, MAX_CAMPAIGNS};
 
-/// Puts the campaigns' saves in the app (after play_saves.rs's plugin, whose `Saves` it reads with): the
-/// install file's `GlobalData` read once as Reloaded starts (`CampaignSaves`). No system: the schedule
-/// is the one Reloaded had without it.
+/// Puts the campaigns' saves in the app: the list's messages shown (`CampaignSaves`, none yet). The install
+/// file's last campaign is the `GlobalData` resource play_saves.rs's plugin reads once as Reloaded starts
+/// (#744), which `played` sets and saves. No system: the schedule is the one Reloaded had without it.
 pub fn plugin(app: &mut App) {
-    let last = app.world_mut().resource_mut::<Saves>().load::<GlobalData>(INSTALL, &());
-    // (none, or a file that can't be read: the defaults, as the game's T: drive starts from its own; a
-    // file that couldn't be read is never written this run, the store's rule)
-    let last = last.ok().flatten().unwrap_or_default();
-    app.insert_resource(CampaignSaves { last, told: vec![] });
+    app.init_resource::<CampaignSaves>();
 }
 
-/// The campaigns' state for the run (a resource, `plugin`): the install file's last campaign and profile,
-/// read once as Reloaded starts and saved from this copy at each START (the store's rule for the install
-/// file: a load at every START could mark it on a passing lock and block its saves for the run,
-/// saves.md), and the list's messages already shown.
+/// The campaigns' state for the run (a resource, `plugin`): SELECT CAMPAIGN's list's messages already shown.
 #[derive(Resource, Default)]
 pub struct CampaignSaves {
-    /// the install file's `[global-data]`: SELECT CAMPAIGN opens on its last campaign (FUN_000f1430 finds
-    /// the row whose id is the session's +0x590, which the T: drive's `global-data` fills)
-    pub last: GlobalData,
     /// the list's messages (an unreadable save, more than the limit: `Listing::messages`) shown this run,
-    /// as message boxes over SELECT CAMPAIGN: each once a run, as the game's start queued them once
+    /// in SELECT CAMPAIGN's message box: each once a run, as the game's start queued them once
     /// (session+0x6b8, FUN_0007aa00)
     pub told: Vec<String>,
 }
 
-impl CampaignSaves {
-    /// START on JOIN CAMPAIGN's FUN_00102210: the campaign started becomes the install file's last campaign
-    /// (`global-data`'s `last-campaign`) and the profile its last profile (by the built-in's name, the only
-    /// profiles Reloaded has before #744), saved with 0x7b5f0 ("Saving..." for 0.5 s, the caller's status
-    /// line). Whether it wrote.
-    pub fn played(&mut self, saves: &mut Saves, campaign: Option<&str>, profile: usize) -> bool {
-        self.last.last_campaign = campaign.map(str::to_string);
-        if let Some(p) = BUILT_INS.get(profile) {
-            self.last.last_profile = Some(p.to_string());
-        }
-        saves.save(&self.last, &()).is_ok() && saves.folder().is_some()
+/// START on JOIN CAMPAIGN's FUN_00102210 (the session's +0x1e8 record, then +0x1ec, 0x7b5f0): the campaign
+/// started becomes the install file's last campaign (`global-data`'s `last-campaign`) and `profile`, the
+/// profile in force's name, its last profile, saved with 0x7b5f0 ("Saving..." for 0.5 s, the caller's
+/// status line). The record saved is a copy of the run's one record (`global`: the store's rule for the
+/// install file, a load at every START could mark it on a passing lock and block its saves for the run,
+/// saves.md), which takes the two values only once the save went, as play_profiles.rs's `save_last` does
+/// (#744's review): a save that fails leaves `global` as the file has it. With no saves folder the save is
+/// Ok and writes nothing (the store's), and `global` alone has them. Whether it wrote.
+pub fn played(global: &mut GlobalData, saves: &mut Saves, campaign: Option<&str>, profile: &str) -> bool {
+    let next = GlobalData { last_campaign: campaign.map(str::to_string), last_profile: Some(profile.to_string()), ..global.clone() };
+    if saves.save(&next, &()).is_err() {
+        return false;
     }
+    *global = next;
+    saves.folder().is_some()
 }
 
 /// The session's +0x19c (0x7e1f0), New Campaign's name: `word` (h_eedaa81e "CAMP") and the first number
@@ -223,6 +216,47 @@ mod tests {
         assert_eq!(start_level(&m, &flags), Some((h("m01"), 1, "m01_b".into())));
         flags = flags_with_resume(h("m09_c"));
         assert_eq!(start_level(&m, &flags), Some((h("m00"), 0, "tutorial".into())));
+    }
+
+    /// START's last campaign and profile (`played`, #744's review): saved together, and in the run's record
+    /// only once saved, so that neither undoes the other; a refused save (a folder where the install file
+    /// is: it can't be read, so it is never written) leaves the record as it was; with no saves folder the
+    /// record has them and nothing is written.
+    #[test]
+    fn the_last_campaign_and_profile_are_kept_once_saved() {
+        use super::super::saves::{DIR_HOOK, INSTALL};
+        use super::super::settings::Env;
+        let dir = std::env::temp_dir().join(format!("bf_campaign_saves_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let saves_in = |at: Option<&std::path::Path>| {
+            let mut vars = vec![("BF_CAPTURE", "c:/caps".to_string())];
+            if let Some(at) = at {
+                vars.push((DIR_HOOK, at.to_str().unwrap().to_string()));
+            }
+            let vars: Vec<(&str, &str)> = vars.iter().map(|(k, v)| (*k, v.as_str())).collect();
+            let mut saves = Saves::new(&Env::of(&vars, None));
+            let global = saves.load::<GlobalData>(INSTALL, &()).ok().flatten().unwrap_or_default();
+            (saves, global)
+        };
+        // written: both in the record and in the file, a later START's profile keeping the campaign's line
+        std::fs::create_dir_all(&dir).unwrap();
+        let (mut saves, mut global) = saves_in(Some(&dir));
+        assert!(played(&mut global, &mut saves, Some("CAMP001"), "TEX"));
+        assert_eq!((global.last_campaign.as_deref(), global.last_profile.as_deref()), (Some("CAMP001"), Some("TEX")));
+        assert!(played(&mut global, &mut saves, Some("CAMP001"), "DEFAULT"));
+        let (_, read) = saves_in(Some(&dir));
+        assert_eq!((read.last_campaign.as_deref(), read.last_profile.as_deref()), (Some("CAMP001"), Some("DEFAULT")), "in the file");
+        // refused: the record as the file has it (none)
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("install.toml")).unwrap();
+        let (mut saves, mut global) = saves_in(Some(&dir));
+        assert!(!played(&mut global, &mut saves, Some("CAMP001"), "TEX"));
+        assert_eq!(global, GlobalData::default());
+        let _ = std::fs::remove_dir_all(&dir);
+        // no folder: the record has them, nothing written
+        let (mut saves, mut global) = saves_in(None);
+        assert!(!played(&mut global, &mut saves, Some("CAMP002"), "TEX"));
+        assert_eq!((global.last_campaign.as_deref(), global.last_profile.as_deref()), (Some("CAMP002"), Some("TEX")));
     }
 
     /// A flag tree with the campaign's two int flags, the zone to resume at set to `zone`.

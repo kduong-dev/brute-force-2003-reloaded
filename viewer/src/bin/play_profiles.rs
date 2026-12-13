@@ -1,0 +1,604 @@
+//! Player profiles (#744, the saving epic #27; viewer/docs/saves.md § Player profiles, viewer/docs/mission.md
+//! § SELECT PROFILE): the profiles a player has, the one in force and its controller options. The profiles'
+//! files are play_saves.rs's (`ProfileSave` in `profiles\<name>.toml`, the last profile in `install.toml`'s
+//! `GlobalData`); the screens are the campaign path's (play_campaign_menus.rs: SELECT PROFILE, ENTER NAME,
+//! PROFILE OPTIONS and their boxes) and the OPTIONS screen's AIMING and Look Sensitivity rows
+//! (play_settings_menu.rs). This module is what they share: the list, the choice, a new profile, a delete,
+//! and the options' rule.
+//!
+//! **The game's** (todo/27-saving-progress/leads.md §1.2 and §2; the code map's front end rows): two built-in
+//! profiles, DEFAULT and INVERTED (common's profile-default.xmb and profile-inverted.xmb, which differ in
+//! AIMING alone), never saved nor deleted, and up to 30 made ones (FUN_0007aa00), each a saved game holding
+//! its record. SELECT PROFILE lists the built-ins, the made ones and "New Profile" (FUN_00101a30), opening on
+//! the controller's profile or else the last one; A takes the row (FUN_000f55b0); Y is New Profile from any
+//! row (0xf66b0); X asks before deleting a made profile (FUN_00101e50, its yes FUN_00101e10) and does
+//! nothing on the others. New Profile (FUN_00101d30) names it "PLAYER" and the first free number (0x7e310),
+//! or refuses at the limit; ENTER NAME's DONE creates it (FUN_00101ef0 through 0x7dbc0: "Saving..." 1 s),
+//! or shows the refusal in a box; PROFILE OPTIONS' A saves its options (FUN_00105110 through 0x7df10:
+//! "Saving..." 1 s) and goes on to SELECT CAMPAIGN with it chosen (FUN_000f0780). The pause menu's AIMING
+//! (FUN_000f7960) saved a made profile with AIMING flipped, and swapped a built-in for the other built-in.
+//!
+//! **Reloaded's**:
+//!  * The profile in force is `Profiles::current`, its options `Settings::profile` (play_settings.rs), which
+//!    the game's readers take (the mouse look's AIMING; Look Sensitivity's pad factor). At the start it is the
+//!    last profile (`GlobalData::last_profile`), else DEFAULT; **the last profile is saved whenever the
+//!    profile in force changes** (a choice, a new profile, the OPTIONS screen's built-in swap, a delete of the
+//!    one in force): Reloaded's own moment, silent, where the game saved it at JOIN CAMPAIGN's START
+//!    (FUN_00102210 through 0x7b5f0), so that a choice made in the front end is the next run's though no
+//!    campaign was started (the OPTIONS screen's AIMING was settings.toml's, kept at once, before #744).
+//!    START saves it too, with the last campaign, as the game's (#741: play_campaign_saves.rs `played`).
+//!  * The made profiles are read as Reloaded starts (`Saves::list`, then each `Saves::load`), as the game
+//!    enumerated its saved games once at its start (FUN_0007aa00), and kept here; each change is written
+//!    through (`Saves::create`, `save`, `delete`). A run without a saves folder (a test run, `BF_SAVES_DIR`
+//!    unset) keeps them here alone: its New Profile and Delete Profile work, and nothing is written.
+//!  * **The OPTIONS screen's AIMING and Look Sensitivity rows** (its Gameplay tab, in the front end and over the
+//!    paused game) change the profile in force (`ProfileParams::options_changed`): on a made profile the change
+//!    is saved at once ("Saving...", the game's 0x7df10, once while it shows); on a built-in, AIMING swaps
+//!    DEFAULT and INVERTED, silently (the game's pause AIMING said "Updating player profile...", h_1c077b30;
+//!    Reloaded's OPTIONS screen is its own, and its changes have always been silent), and Look Sensitivity is
+//!    refused with the error sound (a built-in holds DEFAULT's or INVERTED's options alone: Reloaded's own
+//!    choice, the game's Look Sensitivity being PROFILE OPTIONS', which it opened for a made profile only).
+//!  * Delete Profile of the profile in force leaves DEFAULT in force (the game's controller kept its id of a
+//!    profile gone; FUN_00101a30 then selects the last profile or the first row).
+//!
+//! **Test hooks** (viewer/docs/saves.md): `BF_PROFILE_LOG=1` prints the profiles found at the start, the one in
+//! force and why, and each choice, new profile, save, delete and swap. `BF_AIM_INVERT=<bool>` (AIMING's hook
+//! since #510, a settings key's until #744) is put over the profile in force's AIMING for the run, never
+//! saved: it holds through the run's choices of a profile until a profile screen edits AIMING (the OPTIONS
+//! screen's row, PROFILE OPTIONS). `BF_SAVES_DIR` (play_saves.rs) is the folder the profiles are read from
+//! and written to; a test run without it has none.
+//!
+//! The plugin adds no system: the profiles change in the menus' own systems (play_menu.rs `input`,
+//! play_pause_settings.rs), so the schedules are the ones Reloaded had without it.
+
+use std::collections::HashMap;
+
+use bevy::ecs::system::SystemParam;
+use bevy::prelude::*;
+
+use super::mission::Console;
+use super::saves::{self, GlobalData, Kind, ProfileOptions, ProfileSave, Record, Saves, BUILT_INS, MAX_PROFILES};
+use super::settings::{Env, Moved, Settings, Value};
+
+/// `BF_PROFILE_LOG`: print the profiles found as Reloaded starts, the one in force, and each change.
+pub const LOG_HOOK: &str = "BF_PROFILE_LOG";
+/// `BF_AIM_INVERT=<bool>`: AIMING over the profile in force for the run (`Profiles::aim_hook`).
+pub const AIM_HOOK: &str = "BF_AIM_INVERT";
+/// SELECT PROFILE's built-in rows' words: DEFAULT (h_0a6de845) and INVERTED (h_15a3164e), the two profiles'
+/// profile-ids, which are their names' text ids (play_saves.rs `ProfileSave::built_ins`).
+pub const S_BUILT_INS: [u32; 2] = [0x0A6D_E845, 0x15A3_164E];
+/// "New Profile" (h_e9fd23e1), SELECT PROFILE's last row (FUN_00101a30, 0xf66d8).
+pub const S_NEW_PROFILE: u32 = 0xE9FD_23E1;
+/// "PLAYER" (h_1e390aaf): a new profile's name, with `%03d` after it (0x7e310).
+const S_PLAYER: u32 = 0x1E39_0AAF;
+/// "Saving..." (h_07246856, play_mission.rs `S_SAVING`) and how long the status line shows it: 1 s for a new
+/// profile's create (0x7dbc0) and a profile's save (0x7df10), take01 18.1 and 23.6 s.
+const SAVING_SECS: f32 = 1.0;
+/// The rows before the made profiles on SELECT PROFILE: the two built-ins (FUN_00101a30 lists them first
+/// when asked, as the campaign path asks).
+const BUILT_IN_ROWS: usize = 2;
+
+/// The run's profiles (a resource, `plugin`): the made ones, the one in force and its hook.
+#[derive(Resource, Debug)]
+pub struct Profiles {
+    /// the made profiles, sorted by name in any case as the store lists them (`Saves::list`), each as its file
+    /// holds it (or as this run made it, without a folder)
+    made: Vec<ProfileSave>,
+    /// the profile in force, as saved (a built-in's record, or a made one's: the same as its entry in `made`);
+    /// its options are `Settings::profile`, `aim_hook` over them
+    current: ProfileSave,
+    /// `BF_AIM_INVERT`'s AIMING, over every profile in force until a profile screen edits AIMING
+    aim_hook: Option<bool>,
+    /// `BF_PROFILE_LOG`
+    log: bool,
+}
+
+/// Why the profile in force at the start is the one it is (`BF_PROFILE_LOG`).
+fn start_reason(global: &GlobalData, found: bool, migrated: bool) -> String {
+    match (&global.last_profile, found, migrated) {
+        (_, _, true) => "settings.toml's `aim_invert = true` (#744 moved AIMING into the profiles)".into(),
+        (Some(name), true, _) => format!("the last profile, {name:?}"),
+        (Some(name), false, _) => format!("the last profile, {name:?}, isn't there"),
+        (None, _, _) => "no last profile yet".into(),
+    }
+}
+
+impl Profiles {
+    /// The profiles as Reloaded starts: the made ones the saves folder has (each that reads; the store says
+    /// the ones that don't), and the one in force: the last profile (a built-in's name in any case, or a made
+    /// one's), else DEFAULT. An older build's settings.toml with `aim_invert = true` (`moved`: its last line
+    /// that reads, as a key's last line wins) and no last profile yet gives INVERTED, which is saved as the
+    /// last profile; its other moved keys are said and not kept (a built-in can't hold them, and a made
+    /// profile has its own). With them, **whether the settings file may drop the moved lines now**
+    /// (`settings::drop_moved`): when nothing in them needed carrying (no `aim_invert = true`, or a last
+    /// profile there already), or INVERTED was written as the last profile (a saves folder, and the save
+    /// went). Otherwise the lines stay in the file for a run that can keep it (#744's review): an install file
+    /// that can't be read (the store refuses the save), a run that reads the settings file but has no saves
+    /// folder (a `BF_EDITOR_*` run, `BF_SAVES_DIR=none`: the save is Ok and writes nothing), a write that fails.
+    fn start(saves: &mut Saves, global: &mut GlobalData, moved: &Moved, aim_hook: Option<bool>, log: bool) -> (Profiles, bool) {
+        let made: Vec<ProfileSave> = saves.list(Kind::Profile).names.iter().filter_map(|name| saves.load::<ProfileSave>(name, &()).ok().flatten()).collect();
+        let [default, inverted] = ProfileSave::built_ins();
+        let wants_inverted = moved.0.iter().filter(|(key, _)| *key == "aim_invert").filter_map(|(_, value)| bool::parse(value).ok()).last() == Some(true);
+        let migrated = global.last_profile.is_none() && wants_inverted;
+        let found = global.last_profile.as_ref().and_then(|name| find(&made, name));
+        let current = if migrated {
+            inverted.clone()
+        } else {
+            found.clone().unwrap_or(default.clone())
+        };
+        let why = start_reason(global, found.is_some(), migrated);
+        if let (Some(name), None) = (&global.last_profile, &found) {
+            eprintln!("profiles: the last profile, {name:?}, isn't a built-in nor in the saves folder: DEFAULT is in force");
+        }
+        for (key, value) in &moved.0 {
+            let kept = *key == "aim_invert" && migrated;
+            if !kept {
+                eprintln!("profiles: settings.toml's `{key} = {value}` isn't kept: a profile's options are its own since #744 \
+                           (DEFAULT's and INVERTED's are the game's; a new profile's PROFILE OPTIONS set its own)");
+            }
+        }
+        let profiles = Profiles { made, current, aim_hook, log };
+        profiles.note(|| {
+            let names: Vec<&str> = profiles.made.iter().map(|p| p.name.as_str()).collect();
+            format!("profiles: {} made: {names:?}; in force: {} ({why}){}", names.len(), profiles.current.describe(&()),
+                    aim_hook.map_or(String::new(), |a| format!("; {AIM_HOOK}={a} over its AIMING")))
+        });
+        let mut carried = !migrated;
+        if migrated {
+            match save_last(saves, global, &profiles.current.name) {
+                Ok(()) if saves.folder().is_some() => carried = true,
+                Ok(()) => eprintln!("profiles: INVERTED is in force for this run (settings.toml's `aim_invert = true`), but with no saves folder \
+                                     it isn't kept as the last profile: settings.toml keeps the line for a run that can"),
+                Err(why) => eprintln!("profiles: INVERTED is in force for this run (settings.toml's `aim_invert = true`), but isn't saved as the \
+                                       last profile ({why}): settings.toml keeps the line for a later run"),
+            }
+        }
+        (profiles, carried)
+    }
+
+    /// Prints a log line (`BF_PROFILE_LOG`), made only when there is a log.
+    fn note(&self, text: impl FnOnce() -> String) {
+        if self.log {
+            println!("{}", text());
+        }
+    }
+
+    /// The profile in force (its options are `Settings::profile`).
+    pub fn current(&self) -> &ProfileSave {
+        &self.current
+    }
+
+    /// The made profiles' names, in SELECT PROFILE's order.
+    pub fn made_names(&self) -> Vec<String> {
+        self.made.iter().map(|p| p.name.clone()).collect()
+    }
+
+    /// A profile's name as SELECT PROFILE and JOIN CAMPAIGN show it: a built-in's in the run's language (its
+    /// name's text id, `S_BUILT_INS`), a made one's as typed.
+    pub fn shown_name(profile: &ProfileSave, strings: &HashMap<u32, String>) -> String {
+        match BUILT_INS.iter().position(|b| *b == profile.name) {
+            Some(k) if profile.built_in => strings.get(&S_BUILT_INS[k]).cloned().unwrap_or_else(|| profile.name.clone()),
+            _ => profile.name.clone(),
+        }
+    }
+
+    /// SELECT PROFILE's rows (FUN_00101a30 with the built-ins asked for, as the campaign path asks): DEFAULT,
+    /// INVERTED, the made profiles, "New Profile".
+    pub fn rows(&self, strings: &HashMap<u32, String>) -> Vec<String> {
+        let word = |id: u32| strings.get(&id).cloned().unwrap_or_default();
+        let mut rows: Vec<String> = S_BUILT_INS.iter().map(|&id| word(id)).collect();
+        rows.extend(self.made.iter().map(|p| p.name.clone()));
+        rows.push(word(S_NEW_PROFILE));
+        rows
+    }
+
+    /// The row of "New Profile" (the last).
+    pub fn new_profile_row(&self) -> usize {
+        BUILT_IN_ROWS + self.made.len()
+    }
+
+    /// The row of the profile in force (FUN_00101a30 selects the controller's profile, else the last one).
+    pub fn current_row(&self) -> usize {
+        if self.current.built_in {
+            return BUILT_INS.iter().position(|b| *b == self.current.name).unwrap_or(0);
+        }
+        self.made.iter().position(|p| p.name == self.current.name).map_or(0, |k| BUILT_IN_ROWS + k)
+    }
+
+    /// The made profile on row `row`, if it is one (Delete Profile's: FUN_00101e50 asks only for one).
+    pub fn made_at(&self, row: usize) -> Option<&ProfileSave> {
+        row.checked_sub(BUILT_IN_ROWS).and_then(|k| self.made.get(k))
+    }
+
+    /// The profile on row `row`: a built-in, a made one, or None for "New Profile".
+    fn profile_at(&self, row: usize) -> Option<ProfileSave> {
+        match row {
+            0 | 1 => Some(ProfileSave::built_ins()[row].clone()),
+            _ => self.made_at(row).cloned(),
+        }
+    }
+
+    /// A new profile's name (0x7e310): "PLAYER" (h_1e390aaf) and the first number from 1 that no made profile
+    /// has, `%03d` (the game compares the names exactly, wcscmp); None at the limit (the game's list, the
+    /// built-ins with it, at 32: `MAX_PROFILES` made), where New Profile is refused (FUN_00101d30's box,
+    /// h_f8b6c887).
+    pub fn default_name(&self, strings: &HashMap<u32, String>) -> Option<String> {
+        if self.made.len() >= MAX_PROFILES {
+            return None;
+        }
+        let player = strings.get(&S_PLAYER).cloned().unwrap_or_else(|| "PLAYER".into());
+        (1..).map(|n| format!("{player}{n:03}")).find(|name| !self.made.iter().any(|p| &p.name == name))
+    }
+
+    /// The options a profile's give in force: its own, `BF_AIM_INVERT`'s AIMING over them while the hook holds.
+    fn in_force(&self, options: ProfileOptions) -> ProfileOptions {
+        match self.aim_hook {
+            Some(aim) => ProfileOptions { aim_invert: aim, ..options },
+            None => options,
+        }
+    }
+
+    /// `profile` as the made list's entry of its name (after a save), if it is one.
+    fn update_made(&mut self, profile: &ProfileSave) {
+        if let Some(p) = self.made.iter_mut().find(|p| p.name == profile.name) {
+            *p = profile.clone();
+        }
+    }
+}
+
+/// The made profile of this name in `made`: by its name, or (a hand-edited install file) its file's name in
+/// any case (`saves::file_stem`, as the store finds a file).
+fn find(made: &[ProfileSave], name: &str) -> Option<ProfileSave> {
+    if let Some(k) = BUILT_INS.iter().position(|b| b.eq_ignore_ascii_case(name.trim())) {
+        return Some(ProfileSave::built_ins()[k].clone());
+    }
+    let stem = saves::file_stem(name).map(|s| s.to_lowercase());
+    made.iter().find(|p| p.name == name).or_else(|| made.iter().find(|p| stem.is_some() && saves::file_stem(&p.name).map(|s| s.to_lowercase()) == stem)).cloned()
+}
+
+/// Saves `name` as the last profile (the install file's `GlobalData`, 0x7b5f0's record), and only then puts
+/// it in `global`, so that a save that fails is tried again at the next change (#744's review). Nothing when
+/// it is the last profile already; Ok with no saves folder (the store's), where `global` alone has it.
+fn save_last(saves: &mut Saves, global: &mut GlobalData, name: &str) -> Result<(), String> {
+    if global.last_profile.as_deref() == Some(name) {
+        return Ok(());
+    }
+    let next = GlobalData { last_profile: Some(name.to_string()), ..global.clone() };
+    saves.save(&next, &())?;
+    *global = next;
+    Ok(())
+}
+
+/// Puts the options in force in the settings, only if they differ (so a reader's `is_changed` sees a change
+/// only when there is one).
+fn put(settings: &mut ResMut<Settings>, options: ProfileOptions) {
+    if settings.profile != options {
+        settings.profile = options;
+    }
+}
+
+/// What the profiles' screens reach (one system parameter, so the front end's input system has them once,
+/// beside the OPTIONS screen's, which holds it: play_settings_menu.rs `OptionsParams`): the profiles, the
+/// saves, the install file's `GlobalData` and the status line.
+#[derive(SystemParam)]
+pub struct ProfileParams<'w> {
+    /// the run's profiles
+    pub profiles: ResMut<'w, Profiles>,
+    /// the saves folder
+    pub saves: ResMut<'w, Saves>,
+    /// the last profile (and campaign: #741)
+    pub global: ResMut<'w, GlobalData>,
+    /// the status line ("Saving...")
+    pub console: ResMut<'w, Console>,
+}
+
+impl ProfileParams<'_> {
+    /// Says "Saving..." on the status line for the game's second (0x7dbc0, 0x7df10).
+    fn say_saving(&mut self, strings: &HashMap<u32, String>) {
+        let text = strings.get(&super::mission::S_SAVING).cloned().unwrap_or_default();
+        self.console.say(&text, SAVING_SECS);
+    }
+
+    /// The profile in force is now `profile`: its options in force, and the last profile saved if it changed
+    /// (Reloaded's moment: the module notes; `save_last`).
+    fn set_current(&mut self, profile: ProfileSave, settings: &mut ResMut<Settings>) {
+        let options = self.profiles.in_force(profile.options);
+        self.profiles.current = profile;
+        put(settings, options);
+        let name = self.profiles.current.name.clone();
+        if let Err(why) = save_last(&mut self.saves, &mut self.global, &name) {
+            eprintln!("profiles: the last profile isn't saved: {why}");
+        }
+    }
+
+    /// SELECT PROFILE's A on row `row` (FUN_000f55b0: the controller's profile is the row's): the profile in
+    /// force, the last profile saved. False on "New Profile" (its own flow), and nothing changes.
+    pub fn choose(&mut self, row: usize, settings: &mut ResMut<Settings>) -> bool {
+        let Some(profile) = self.profiles.profile_at(row) else { return false };
+        self.profiles.note(|| format!("profiles: chose {}", profile.describe(&())));
+        self.set_current(profile, settings);
+        true
+    }
+
+    /// ENTER NAME's DONE (FUN_00101ef0): the profile `name` made, its file created with DEFAULT's options
+    /// (0x7dbc0), in force and the last profile, "Saving..." for a second. Refused, in the game's words where it
+    /// has them: an empty name, a built-in's, a name a made profile has (by its file's name), one past the limit
+    /// (`saves::name_refusal`, then the store's own checks against the disk: `Saves::create`).
+    pub fn create(&mut self, name: &str, settings: &mut ResMut<Settings>, strings: &HashMap<u32, String>) -> Result<(), String> {
+        let names = self.profiles.made_names();
+        if let Some(words) = saves::name_refusal(Kind::Profile, name, &names) {
+            self.profiles.note(|| format!("profiles: {name:?} isn't made: {words}"));
+            return Err(words.to_string());
+        }
+        let profile = ProfileSave::new(name);
+        if let Err(why) = self.saves.create(&profile, &()) {
+            self.profiles.note(|| format!("profiles: {name:?} isn't made: {why}"));
+            return Err(why);
+        }
+        self.profiles.note(|| format!("profiles: made {}", profile.describe(&())));
+        let made = &mut self.profiles.made;
+        made.push(profile.clone());
+        made.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()).then_with(|| a.name.cmp(&b.name)));
+        self.say_saving(strings);
+        self.set_current(profile, settings);
+        Ok(())
+    }
+
+    /// PROFILE OPTIONS opens on the profile in force: its own options in force (`BF_AIM_INVERT` is done with:
+    /// the page shows, and saves, the profile's AIMING).
+    pub fn edit(&mut self, settings: &mut ResMut<Settings>) {
+        self.profiles.aim_hook = None;
+        put(settings, self.profiles.current.options);
+    }
+
+    /// PROFILE OPTIONS' A (FUN_00105110 through 0x7df10): the options shown saved into the profile in force,
+    /// "Saving..." for a second. Refused for a built-in (the store's: 0x7df10 never saves one) and for a file
+    /// that isn't there or can't be written (the store's reason).
+    pub fn accept(&mut self, settings: &mut ResMut<Settings>, strings: &HashMap<u32, String>) -> Result<(), String> {
+        let mut profile = self.profiles.current.clone();
+        profile.options = settings.profile;
+        if let Err(why) = self.saves.save(&profile, &()) {
+            self.profiles.note(|| format!("profiles: {:?}'s options aren't saved: {why}", profile.name));
+            return Err(why);
+        }
+        self.profiles.note(|| format!("profiles: saved {}", profile.describe(&())));
+        self.profiles.update_made(&profile);
+        self.profiles.current = profile;
+        self.say_saving(strings);
+        Ok(())
+    }
+
+    /// PROFILE OPTIONS' B (0x1060d0: the page's changes dropped): the profile's saved options in force again.
+    pub fn revert(&mut self, settings: &mut ResMut<Settings>) {
+        let options = self.profiles.in_force(self.profiles.current.options);
+        put(settings, options);
+    }
+
+    /// The delete box's A (FUN_00101e10 through S.vt+0x198, FUN_0007e0a0): the made profile on row `row`
+    /// deleted, its file with it; DEFAULT in force if it was the one in force. Refused (the store's reason) if
+    /// its file can't be deleted; nothing on a row that isn't a made profile.
+    pub fn delete(&mut self, row: usize, settings: &mut ResMut<Settings>) -> Result<(), String> {
+        let Some(name) = self.profiles.made_at(row).map(|p| p.name.clone()) else { return Ok(()) };
+        self.saves.delete(Kind::Profile, &name)?;
+        self.profiles.note(|| format!("profiles: deleted {name:?}"));
+        self.profiles.made.retain(|p| p.name != name);
+        if self.profiles.current.name == name && !self.profiles.current.built_in {
+            let [default, _] = ProfileSave::built_ins();
+            self.set_current(default, settings);
+        }
+        Ok(())
+    }
+
+    /// The OPTIONS screen's change of the options in force from `before` to `next` (its AIMING and Look
+    /// Sensitivity rows, a reset of its Gameplay tab: play_settings_menu.rs `store`), the module notes' rule.
+    /// AIMING changed ends `BF_AIM_INVERT`. On a made profile the change goes into its record and is saved
+    /// ("Saving...", once while it shows: a held slider's steps don't queue a second each); a save the store
+    /// refuses is said and the change stays in force. On a built-in, AIMING alone swaps it for the built-in
+    /// of that AIMING (the game's pause AIMING, FUN_000f7960: DEFAULT and INVERTED differ in it alone), whose
+    /// options `next` becomes; any other change is refused (false: nothing changes).
+    pub fn options_changed(&mut self, before: ProfileOptions, next: &mut ProfileOptions, strings: &HashMap<u32, String>) -> bool {
+        let aim = next.aim_invert != before.aim_invert;
+        let others = ProfileOptions { aim_invert: before.aim_invert, ..*next } != before;
+        if !aim && !others {
+            return true;
+        }
+        if self.profiles.current.built_in {
+            if others {
+                self.profiles.note(|| format!("profiles: {} is built in: its options are the game's, so the change is refused", self.profiles.current.name));
+                return false;
+            }
+            self.profiles.aim_hook = None;
+            let [default, inverted] = ProfileSave::built_ins();
+            let to = if next.aim_invert { inverted } else { default };
+            self.profiles.note(|| format!("profiles: AIMING {}: {} in force for {}", if next.aim_invert { "INVERTED" } else { "STANDARD" }, to.name,
+                                          self.profiles.current.name));
+            *next = to.options;
+            self.profiles.current = to;
+            let name = self.profiles.current.name.clone();
+            if let Err(why) = save_last(&mut self.saves, &mut self.global, &name) {
+                eprintln!("profiles: the last profile isn't saved: {why}");
+            }
+            return true;
+        }
+        if aim {
+            self.profiles.aim_hook = None;
+        }
+        let mut profile = self.profiles.current.clone();
+        profile.options = ProfileOptions { aim_invert: if aim { next.aim_invert } else { profile.options.aim_invert }, ..*next };
+        if !aim {
+            // (the hook's AIMING stays in force, and the record keeps its own)
+            next.aim_invert = before.aim_invert;
+        }
+        match self.saves.save(&profile, &()) {
+            Ok(()) => {
+                self.profiles.note(|| format!("profiles: saved {}", profile.describe(&())));
+                let text = strings.get(&super::mission::S_SAVING).cloned().unwrap_or_default();
+                self.console.say_once(&text, SAVING_SECS);
+            }
+            Err(why) => eprintln!("profiles: {:?}'s change isn't saved: {why}", profile.name),
+        }
+        self.profiles.update_made(&profile);
+        self.profiles.current = profile;
+        true
+    }
+}
+
+/// Puts the profiles in the app, after the saves (play_saves.rs `plugin`, whose `Saves` and `GlobalData` it
+/// reads) and the settings (whose `Moved` it takes out): the made profiles, the one in force
+/// (`Profiles::start`) and its options in `Settings::profile`, `BF_AIM_INVERT` over AIMING; and the settings
+/// file's lines of the moved keys dropped once the start has what they said (`settings::drop_moved`). No
+/// system.
+pub fn plugin(app: &mut App) {
+    let env = Env::current();
+    let log = env.on(LOG_HOOK);
+    let aim_hook = env.get(AIM_HOOK).and_then(|text| match bool::parse(text) {
+        Ok(aim) => Some(aim),
+        Err(why) => {
+            eprintln!("profiles: {AIM_HOOK}={text}: {why}; ignored");
+            None
+        }
+    });
+    let world = app.world_mut();
+    let moved = world.remove_resource::<Moved>().unwrap_or_default();
+    let (profiles, carried) = world.resource_scope(|world, mut saves: Mut<Saves>| {
+        let mut global = world.resource_mut::<GlobalData>();
+        Profiles::start(&mut saves, &mut global, &moved, aim_hook, log)
+    });
+    if carried && !moved.0.is_empty() {
+        super::settings::drop_moved(world);
+    }
+    world.resource_mut::<Settings>().profile = profiles.in_force(profiles.current.options);
+    world.insert_resource(profiles);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The profiles of a run without a folder, with these made ones (in this order) and this one in force.
+    fn profiles(made: &[&str], current: Option<&str>) -> Profiles {
+        let made: Vec<ProfileSave> = made.iter().map(|n| ProfileSave::new(n)).collect();
+        let current = current.and_then(|n| find(&made, n)).unwrap_or_else(|| ProfileSave::built_ins()[0].clone());
+        Profiles { made, current, aim_hook: None, log: false }
+    }
+
+    /// The words the string table gives the rows (English).
+    fn strings() -> HashMap<u32, String> {
+        HashMap::from([(S_BUILT_INS[0], "DEFAULT".into()), (S_BUILT_INS[1], "INVERTED".into()), (S_NEW_PROFILE, "New Profile".into()), (S_PLAYER, "PLAYER".into())])
+    }
+
+    /// SELECT PROFILE's rows: the built-ins, the made ones, New Profile; the profile in force's row; a made
+    /// profile's row is one, the built-ins' and New Profile's aren't (Delete Profile's test).
+    #[test]
+    fn the_rows() {
+        let p = profiles(&["PLAYER001", "Tex"], Some("Tex"));
+        assert_eq!(p.rows(&strings()), ["DEFAULT", "INVERTED", "PLAYER001", "Tex", "New Profile"]);
+        assert_eq!((p.current_row(), p.new_profile_row()), (3, 4));
+        assert_eq!([0, 1, 2, 3, 4].map(|r| p.made_at(r).is_some()), [false, false, true, true, false]);
+        assert_eq!(profiles(&[], None).current_row(), 0);
+        let inverted = Profiles { current: ProfileSave::built_ins()[1].clone(), ..profiles(&[], None) };
+        assert_eq!(inverted.current_row(), 1);
+    }
+
+    /// A new profile's name (0x7e310): PLAYER and the first number no made profile has (compared exactly);
+    /// none at the limit.
+    #[test]
+    fn a_new_profiles_name() {
+        assert_eq!(profiles(&[], None).default_name(&strings()).as_deref(), Some("PLAYER001"));
+        assert_eq!(profiles(&["PLAYER001", "PLAYER003"], None).default_name(&strings()).as_deref(), Some("PLAYER002"));
+        assert_eq!(profiles(&["player001"], None).default_name(&strings()).as_deref(), Some("PLAYER001"), "wcscmp: exact");
+        let full: Vec<String> = (1..=MAX_PROFILES).map(|n| format!("P{n}")).collect();
+        let names: Vec<&str> = full.iter().map(String::as_str).collect();
+        assert_eq!(profiles(&names, None).default_name(&strings()), None);
+    }
+
+    /// The last profile is found by name, a built-in's in any case, a made one's by its file's name in any
+    /// case; a name of neither isn't.
+    #[test]
+    fn the_last_profile_is_found() {
+        let made = vec![ProfileSave::new("Tex"), ProfileSave::new("PLAYER001")];
+        assert_eq!(find(&made, "inverted").map(|p| (p.name, p.built_in)), Some(("INVERTED".into(), true)));
+        assert_eq!(find(&made, "Tex").map(|p| p.name), Some("Tex".into()));
+        assert_eq!(find(&made, "player001").map(|p| p.name), Some("PLAYER001".into()));
+        assert!(find(&made, "Brutus").is_none());
+    }
+
+    /// A fresh folder for a test's files, under the system's temporary one, that goes when the test ends.
+    struct Scratch(std::path::PathBuf);
+
+    impl Drop for Scratch {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    /// Makes the folder (empty) for the test called `name`.
+    fn scratch(name: &str) -> Scratch {
+        let dir = std::env::temp_dir().join(format!("bf_profiles_test_{}_{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Scratch(dir)
+    }
+
+    /// A test run's saves, in `dir` (or none), and the install file's `GlobalData` as `saves::plugin` reads it.
+    fn saves_in(dir: Option<&Scratch>) -> (Saves, GlobalData) {
+        let mut vars = vec![("BF_CAPTURE", "c:/caps")];
+        let at = dir.map(|d| d.0.to_str().unwrap().to_string());
+        if let Some(at) = &at {
+            vars.push((saves::DIR_HOOK, at.as_str()));
+        }
+        let mut saves = Saves::new(&Env::of(&vars, None));
+        let global = saves.load::<GlobalData>(saves::INSTALL, &()).ok().flatten().unwrap_or_default();
+        (saves, global)
+    }
+
+    /// An older settings file's `aim_invert = true` (#744's review): INVERTED in force at the start, and the
+    /// lines dropped only when INVERTED was written as the last profile, or when nothing needed carrying (its
+    /// last line false, or a last profile there already). Kept when the save is refused (a folder where the
+    /// install file is: it can't be read, so it is never written) and when there is no saves folder (the save
+    /// is Ok and writes nothing), and then the last profile is tried again at the next choice.
+    #[test]
+    fn an_older_files_aiming_is_dropped_only_once_it_is_kept() {
+        let aim = |values: &[&str]| Moved(values.iter().map(|v| ("aim_invert", v.to_string())).collect());
+        // written: dropped
+        let dir = scratch("written");
+        let (mut saves, mut global) = saves_in(Some(&dir));
+        let (p, carried) = Profiles::start(&mut saves, &mut global, &aim(&["true"]), None, false);
+        assert_eq!((p.current.name.as_str(), carried, global.last_profile.as_deref()), ("INVERTED", true, Some("INVERTED")));
+        assert_eq!(saves_in(Some(&dir)).1.last_profile.as_deref(), Some("INVERTED"), "in the file");
+        // refused: kept, INVERTED in force all the same
+        let dir = scratch("refused");
+        std::fs::create_dir_all(dir.0.join("install.toml")).unwrap();
+        let (mut saves, mut global) = saves_in(Some(&dir));
+        let (p, carried) = Profiles::start(&mut saves, &mut global, &aim(&["true"]), None, false);
+        assert_eq!((p.current.name.as_str(), carried, global.last_profile.as_deref()), ("INVERTED", false, None));
+        // no folder: kept
+        let (mut saves, mut global) = saves_in(None);
+        let (p, carried) = Profiles::start(&mut saves, &mut global, &aim(&["true"]), None, false);
+        assert_eq!((p.current.name.as_str(), carried), ("INVERTED", false));
+        // nothing to carry: the last line that reads is false, or there is a last profile already
+        let dir = scratch("nothing");
+        let (mut saves, mut global) = saves_in(Some(&dir));
+        let (p, carried) = Profiles::start(&mut saves, &mut global, &aim(&["true", "false", "maybe"]), None, false);
+        assert_eq!((p.current.name.as_str(), carried, global.last_profile.as_deref()), ("DEFAULT", true, None));
+        let mut global = GlobalData { last_profile: Some("DEFAULT".into()), ..GlobalData::default() };
+        let (p, carried) = Profiles::start(&mut saves, &mut global, &aim(&["true"]), None, false);
+        assert_eq!((p.current.name.as_str(), carried), ("DEFAULT", true));
+        // a last profile that isn't saved is tried again at the next change
+        let dir = scratch("again");
+        std::fs::create_dir_all(dir.0.join("install.toml")).unwrap();
+        let (mut saves, mut global) = saves_in(Some(&dir));
+        assert!(save_last(&mut saves, &mut global, "INVERTED").is_err());
+        assert_eq!(global.last_profile, None, "not taken: the next change tries again");
+    }
+
+    /// The hook's AIMING is over the profile's options in force while it holds.
+    #[test]
+    fn the_hook_is_over_aiming() {
+        let mut p = profiles(&[], None);
+        p.aim_hook = Some(true);
+        assert!(p.in_force(ProfileOptions::default()).aim_invert);
+        p.aim_hook = None;
+        assert!(!p.in_force(ProfileOptions::default()).aim_invert);
+    }
+}

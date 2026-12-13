@@ -340,7 +340,16 @@ the frames looked at:
     slots now, as FUN_0007f730 rebuilds only a mission's first zone, where main rebuilt them;
   * after that merge, a new campaign and a delete again, on an empty folder: CAMP001 made, saved at
     START and `install.toml` written as above; X and A on it: the box (menu frames 150-165), the file
-    deleted, the list again with New Campaign alone (frames 190-225).
+    deleted, the list again with New Campaign alone (frames 190-225);
+  * after merging #744 (profiles), against main's 74ea185: the front end's path to the tutorial, 711
+    pictures the same, and 11 more LOADING frames in main's run (made while the tests built). On an
+    empty folder, a made profile (`"a@0.5;a@2.0;a@4.7;y@7.3;a@10.3;a@15.8;a@21.0;a@24.2;a@26.8;a@36.3;start@39.0"`:
+    New Profile, DONE, Accept, then New Campaign, DONE, STANDARD, join, START): `install.toml`
+    `last_profile = "PLAYER001"` at DONE, then at START `last_profile = "PLAYER001"` and
+    `last_campaign = "CAMP001"` together; JOIN CAMPAIGN's quadrant names PLAYER001 (menu frames
+    540-570). The campaign file holds no profile (the game's saved game doesn't either). The next run,
+    DEFAULT chosen on SELECT PROFILE (`"a@0.5;a@2.0;a@4.7;up@7.0;up@7.5;a@8.5"`): `last_profile =
+    "DEFAULT"`, `last_campaign = "CAMP001"` kept, SELECT CAMPAIGN on CAMP001 (frame 199).
 
 ## Not done here, or not known
 

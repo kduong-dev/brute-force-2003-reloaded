@@ -1,8 +1,9 @@
 //! The front end's campaign path (#226; viewer/docs/menu.md § Campaign): CAMPAIGN on the main
 //! menu, then CAMPAIGN TYPE, SELECT PROFILE, SELECT CAMPAIGN, ENTER NAME, SELECT DIFFICULTY and
 //! JOIN CAMPAIGN, as take01 goes through them (todo/28-tutorial/, 6.8-35.4 s); START on JOIN
-//! CAMPAIGN starts a new campaign at the difficulty chosen: the first mission's briefing movies
-//! (play_briefing.rs), LOADING and its first zone, the tutorial. A child of play_menu.rs.
+//! CAMPAIGN starts the campaign taken (a new one or a saved one, #741) at the difficulty chosen: its
+//! zone's briefing movies (play_briefing.rs), LOADING and the zone (a new campaign's the tutorial). A
+//! child of play_menu.rs.
 //!
 //! The screens are game-options' menus, drawn from their data (bf/menus.rs) in the game's font
 //! records (play_fonts.rs), the static texts as the end screen draws them (play_endmenu.rs
@@ -14,25 +15,47 @@
 //!    (h_0130d4e8). A new campaign has one mission open: take01 goes from SELECT DIFFICULTY to
 //!    JOIN CAMPAIGN. ENTER NAME (h_e37b5c35) opens from SELECT CAMPAIGN's "New Campaign".
 //!  * SELECT PROFILE and SELECT CAMPAIGN: a listbox (display-count rows in its height, each row
-//!    centred; the window over the rows moves only when the row picked is pushed past its edge,
-//!    0x102e60: `ListWindow`) the code fills: the profiles DEFAULT, INVERTED (profile-default.xmb's and
-//!    profile-inverted.xmb's profile-id) and "New Profile"; the campaigns saved, then "New
-//!    Campaign" (FUN_000f1430, #741: the store's list, play_saves.rs; opened from SELECT PROFILE on
-//!    the install file's last campaign, else the first row; back from a later screen on the
-//!    campaign taken, take06 36.8 s). X on a campaign (the legend Delete Campaign, greyed on New
-//!    Campaign) asks first (0xefc40: the message box h_0ec41ef2, "Attention" and h_098e6d01): A
-//!    deletes its file (0xf6050, the session's +0x1c8: 0x7e190) and the list comes again on the
-//!    last campaign or the first row (FUN_00100d10, take08 17.74 s), B keeps it. A on a campaign
-//!    reads it (`Saves::load`) and goes to SELECT DIFFICULTY, on the campaign's own.
+//!    centred; a longer list scrolls, the selection kept in view: SELECT CAMPAIGN's window moves only
+//!    when the row picked is pushed past one of its edges, 0x102e60, `ListWindow`) the code fills: the
+//!    profiles DEFAULT, INVERTED (profile-default.xmb's and profile-inverted.xmb's profile-id), the made
+//!    ones and "New Profile" (FUN_00101a30; #744, play_profiles.rs), opening on the profile in force;
+//!    the campaigns saved, then "New Campaign" (FUN_000f1430; #741: the store's list, play_saves.rs),
+//!    opening from SELECT PROFILE on the install file's last campaign, else the first row, and back from
+//!    a later screen on the campaign taken (take06 36.8 s).
+//!  * SELECT PROFILE's buttons (#744): A takes the profile (FUN_000f55b0: in force, play_profiles.rs) or
+//!    starts New Profile; Y is New Profile from any row (0xf66b0); X on a made profile asks "Are you sure
+//!    you wish to delete this profile and lose its settings?" (FUN_00101e50: the message box alone over the
+//!    background, take03 2.8 s; A deletes, FUN_00101e10, B keeps) and does nothing on the built-ins and New
+//!    Profile, whose Delete Profile legend is grey (take03 17.3 s). New Profile (FUN_00101d30) opens the
+//!    profile's ENTER NAME (h_105c24bb) on "PLAYER" and the first free number (0x7e310; take01 15.0 s), or
+//!    the box "You have already created the maximum number of player profiles." at the limit; its DONE
+//!    makes the profile ("Saving...", 0x7dbc0) and opens PROFILE OPTIONS (h_edfe1721, play_settings_menu.rs's
+//!    page `PROFILE_TAB`: take01 18.1 s), or shows the refusal in the box, A only, whose A brings SELECT
+//!    PROFILE back on New Profile (FUN_00101ef0; take04: an empty name, DEFAULT, a name taken). PROFILE
+//!    OPTIONS' A saves the options ("Saving...", 0x7df10) and goes on to SELECT CAMPAIGN with the new profile
+//!    chosen (FUN_000f0780; take01 23.6 s); its B drops the page's changes and brings SELECT PROFILE back on
+//!    the new profile (Reloaded's own: no take shows that B, and the game's menu sequence would go back to
+//!    ENTER NAME, whose DONE would then refuse the name it has just made).
+//!  * SELECT CAMPAIGN's buttons (#741, FUN_000f3fb0): A on a campaign reads it (`Saves::load`) and goes to
+//!    SELECT DIFFICULTY on the campaign's own, or shows "Unable to load ..." in the box; A on New Campaign
+//!    opens ENTER NAME, or with 32 campaigns saved the box "You have already created the maximum number of
+//!    campaigns." (FUN_000f3d40, h_0b883796). X on a campaign (the legend Delete Campaign, grey on New
+//!    Campaign: take05 14.0 s) asks first (0xefc40: h_098e6d01, take08 9.5 s): A deletes its file (0xf6050,
+//!    the session's +0x1c8: 0x7e190) and the list comes again on the last campaign or the first row
+//!    (FUN_00100d10, take08 17.74 s), B keeps it. The list's messages (a save that can't be read, more
+//!    than the limit) show in the box as it opens, each once a run.
+//!  * The message box (h_0ec41ef2) of either list (`Ask`: `Step::ProfileBox`, `Step::CampaignBox`) is alone
+//!    over the background, "Attention", the words and A Accept, with B Back for a question; closing it is
+//!    a step back to its list (the title whole, the rows fading in again: take03 6.7 s).
 //!  * ENTER NAME: the keyboard item h_f1eabb1b, its keys from the data, the name a new campaign
 //!    gets: "CAMP%03d" from 1, the first not taken (0x7e1f0; format 0x40dc5c, h_eedaa81e "CAMP"),
 //!    or with 32 campaigns saved a box instead (FUN_000f3d40, h_0b883796). DONE with nothing typed
 //!    is the keyboard's own refusal (0x10d870: the error sound and h_06cd8112's box, no "Saving...",
 //!    as take04's profile shows); with a name it saves the campaign: "Saving..." on the status line
 //!    first (0x7e570 queues it before it looks at the name; take01 21.00-21.98 s), then its file made
-//!    (`create_named`); a name the store refuses (the game's words: taken, reserved, past the limit)
-//!    gives a box (FUN_00102300). A box's A goes back to SELECT CAMPAIGN on New Campaign (take04's
-//!    profile's, 11 s).
+//!    (`saves::name_refusal`, then `Saves::create`); a name refused (the game's words: taken, reserved,
+//!    past the limit) gives the box (FUN_00102300). The box's A goes back to SELECT CAMPAIGN on New
+//!    Campaign (take04's profile's, 11 s).
 //!  * SELECT DIFFICULTY: STANDARD, HARD, BRUTAL, opening on the session's (FUN_000f1340: a new
 //!    campaign's STANDARD, a saved one's own); A stores game-options' -4, 0 or 4 (FUN_000f13c0).
 //!  * JOIN CAMPAIGN: the panel and four quadrant menus (232 x 129) the controller places: the
@@ -44,15 +67,16 @@
 //! saved one's as its file holds them) with the difficulty written (play_flags.rs
 //! `Campaign::start`), at the zone it resumes at (play_campaign_saves.rs `start_level`; a new
 //! campaign's first mission, the tutorial), saved there (`campaign_saves::restart`, 0x7ede0) and
-//! made the install file's last campaign (`CampaignSaves::played`, FUN_00102210); the status
+//! made the install file's last campaign (`campaign_saves::played`, FUN_00102210: the `GlobalData`
+//! resource, with the profile in force its last profile); the status
 //! line's "Saving...", "Saving Campaign...", "Saving..." (take01 35.85-38.38 s: 1, 1 and 0.5 s) over
 //! the zone's pre-movies, then LOADING and the zone. The take freezes the screen for about half a
 //! second after DONE and after START while the game saves (20.56-20.97 s, 35.35-35.83 s): Reloaded
 //! writes its small files and goes on at once.
 //!
-//! Stubbed: the profiles' settings (INVERTED inverts nothing), New Profile and Delete Profile
-//! (#744's); SELECT MISSION (#742's: a saved campaign starts at its zone); QUICK CAMPAIGN, RESUME
-//! LAST (#743's) and the System Link entries give the error sound. The game's animations: the
+//! Stubbed: SELECT MISSION (#742's: a saved campaign starts at its zone); QUICK CAMPAIGN, RESUME LAST
+//! (#743's) and the System Link entries give the error sound. SELECT PROFILE's panel of the profile's
+//! stats is #745's (its texts are left empty). The game's animations: the
 //! buttons slide in from y 240 (translation-anims h_e2027fa6, h_f87fb560: 0.25 s), the texts fade
 //! in (color-anim h_17494bb2: 0.5 s, the colour itself run up from 0 0 0 0, `fade_level`), the
 //! titles type out (style h_189b1ae9: 0.125 s a letter, the first at 0.125 s, `typed_letters`), the
@@ -79,11 +103,13 @@ use bf_viewer::bf::menus::{GameMenu, GameMenus, ItemKind, Keyboard, MenuItem, Me
 
 use super::super::briefing::{self, List, Then};
 use super::super::campaign_saves::{self, CampaignSaves};
-use super::super::saves::{CampaignSave, Kind, ProfileSave, Saves};
 use super::super::fonts::{self, record_text, Across, Record, RecordText, HEADING24};
 use super::super::mission::{self, endmenu};
+use super::super::profiles::{ProfileParams, Profiles};
+use super::super::saves::{self, CampaignSave, Kind, Saves};
 use super::super::triggers::panels::{legend_icon, ICON12_ATLAS};
-use super::{play, Asked, Clock, Menu, Screen, Sfx, ECHO_COLOR, ECHO_PULSE, ECHO_SCALE, ECHO_TIME, FADE_TIME, SLIDE_FROM, SLIDE_TIME,
+use super::options::{self, Leave, OptionsParams};
+use super::{play, Asked, Clock, Held, Menu, Screen, Sfx, ECHO_COLOR, ECHO_PULSE, ECHO_SCALE, ECHO_TIME, FADE_TIME, SLIDE_FROM, SLIDE_TIME,
             SND_ERROR, SND_MOVE, SND_OPEN, SND_SELECT, SND_SLIDE, TYPE_TIME};
 
 /// The path's menus (game-options): CAMPAIGN TYPE, SELECT PROFILE, SELECT CAMPAIGN, ENTER NAME,
@@ -92,6 +118,12 @@ pub(super) const M_TYPE: u32 = 0xF972_8897;
 const M_PROFILE: u32 = 0x1476_1942;
 pub(super) const M_SLOT: u32 = 0xE61A_E053;
 pub(super) const M_NAME: u32 = 0xE37B_5C35;
+/// The profiles' menus (#744): the profile's ENTER NAME (h_105c24bb: the same keyboard as the campaign's,
+/// its title h_f63af33f and "Enter a name for your player profile" h_e3935311, its A legend's word
+/// h_09b67ce0) and PROFILE OPTIONS (h_edfe1721, drawn as the OPTIONS screen's page: play_settings_menu.rs
+/// `PROFILE_TAB`); the menu sequence h_0cc83d9b runs the two (FUN_00101d30).
+const M_PROFILE_NAME: u32 = 0x105C_24BB;
+const M_PROFILE_OPTIONS: u32 = 0xEDFE_1721;
 const M_DIFFICULTY: u32 = 0x1A68_84C5;
 const M_JOIN: u32 = 0x0130_D4E8;
 /// JOIN CAMPAIGN's quadrant menus: a controller choosing its character (h_ebad668d), ready
@@ -114,14 +146,19 @@ const SPINNER: u32 = 0xFBE6_D17C;
 /// name (h_eccb7800 "Tex", mp_tex's h_07f2f670 in game-options): the tutorial's squad is Tex alone.
 const TEX_PICTURE: u32 = 0x0F35_D3D4;
 const S_TEX: u32 = 0xECCB_7800;
-/// The rows the code puts in the lists: the profiles DEFAULT (h_0a6de845) and INVERTED
-/// (h_15a3164e), "New Profile" (h_e9fd23e1, 0xf66d8); "New Campaign" (h_ebb41e5c, FUN_000f1430);
-/// and a new campaign's name, "CAMP" (h_eedaa81e) and its number (0x7e1f0).
-const S_DEFAULT: u32 = 0x0A6D_E845;
-const S_INVERTED: u32 = 0x15A3_164E;
-const S_NEW_PROFILE: u32 = 0xE9FD_23E1;
+/// The rows the code puts in the lists: "New Campaign" (h_ebb41e5c, FUN_000f1430) and a new campaign's
+/// name, "CAMP" (h_eedaa81e) and its number (0x7e1f0). SELECT PROFILE's are the profiles' (play_profiles.rs
+/// `Profiles::rows`).
 const S_NEW_CAMPAIGN: u32 = 0xEBB4_1E5C;
 const S_CAMP: u32 = 0xEEDA_A81E;
+/// The profiles' boxes' words (#744): Delete Profile's question (h_19a2352e "Are you sure you wish to delete
+/// this profile and lose its settings?", FUN_00101e50; take03 2.8 s) and New Profile's refusal at the limit
+/// (h_f8b6c887 "You have already created the maximum number of player profiles.", FUN_00101d30).
+const S_DELETE_PROFILE: u32 = 0x19A2_352E;
+const S_MAX_PROFILES: u32 = 0xF8B6_C887;
+/// The message box's B legend (h_0e8204a4, "Back"), which a box that takes A alone leaves out (the game's
+/// +0x34 box: take04's refusals show "Accept" alone).
+const I_BOX_BACK: u32 = 0x0E82_04A4;
 /// The keyboard's special keys' labels: BACK, EXTRA ALPHA, SPACE, DONE.
 pub(super) const KEY_BACK: u32 = 0x0451_5786;
 pub(super) const KEY_EXTRA: u32 = 0xFC72_6615;
@@ -167,11 +204,10 @@ const S_UNABLE_TO_LOAD: u32 = 0x1FC2_4BEA;
 /// h_0cc05846): "Sorry, you cannot create a saved file with an empty name.", h_06cd8112 (take04 9.2 s,
 /// a profile's: no "Saving..." under it).
 const S_EMPTY_NAME: u32 = 0x06CD_8112;
-/// The string table's "A" (h_1d3f3cb3): the message box's A legend is the one with this button (a
-/// message shows it alone, take04 9.2 s; a question both, take08 9.5 s).
-const S_A_BUTTON: u32 = 0x1D3F_3CB3;
 
-/// The path's screens (play_menu.rs `Screen::Campaign`), in take01's order.
+/// The path's screens (play_menu.rs `Screen::Campaign`), in take01's order, SELECT PROFILE's own (#744:
+/// the profile's ENTER NAME, PROFILE OPTIONS and the profiles' message box) and SELECT CAMPAIGN's message
+/// box (#741).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Step {
     Type,
@@ -180,6 +216,17 @@ pub enum Step {
     Name,
     Difficulty,
     Join,
+    /// New Profile's ENTER NAME (h_105c24bb)
+    ProfileName,
+    /// PROFILE OPTIONS (h_edfe1721), the new profile's
+    ProfileOptions,
+    /// the message box (h_0ec41ef2) of Delete Profile's question or a refusal (`Path::ask`), alone over the
+    /// background
+    ProfileBox,
+    /// the message box of SELECT CAMPAIGN (#741): Delete Campaign's question, a refusal (New Campaign at the
+    /// limit, a campaign that doesn't read, ENTER NAME's DONE) or one of the list's messages; its parent is
+    /// SELECT CAMPAIGN (play_menu.rs `b_target`), which closing it steps back to
+    CampaignBox,
 }
 
 impl Step {
@@ -192,8 +239,25 @@ impl Step {
             Step::Name => M_NAME,
             Step::Difficulty => M_DIFFICULTY,
             Step::Join => M_JOIN,
+            Step::ProfileName => M_PROFILE_NAME,
+            Step::ProfileOptions => M_PROFILE_OPTIONS,
+            Step::ProfileBox | Step::CampaignBox => options::M_MESSAGE_BOX,
         }
     }
+}
+
+/// What the path's message box asks or says (#744's `Step::ProfileBox`, #741's `Step::CampaignBox`).
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Ask {
+    /// Delete Profile's question (h_19a2352e, FUN_00101e50) of the made profile on SELECT PROFILE's row: A
+    /// deletes it (FUN_00101e10), B keeps it
+    Delete,
+    /// Delete Campaign's question (h_098e6d01, 0xefc40) of the saved campaign of this name: A deletes it
+    /// (0xf6050), B keeps it
+    DeleteCampaign(String),
+    /// a refusal, A alone (the game's +0x34 box): its words (their text id when they are the game's,
+    /// `saves::words_id`, else Reloaded's reason as it is) and the screen A goes back to
+    Refused { id: Option<u32>, text: String, then: Step },
 }
 
 /// Where the player is on the path: each screen's choice.
@@ -201,8 +265,11 @@ impl Step {
 pub struct Path {
     /// CAMPAIGN TYPE's button (0 CAMPAIGN .. 4 JOIN SESSION)
     kind: usize,
-    /// SELECT PROFILE's row (0 DEFAULT, 1 INVERTED, 2 New Profile) and the profile taken
+    /// SELECT PROFILE's row (0 DEFAULT, 1 INVERTED, the made profiles, then New Profile:
+    /// play_profiles.rs `Profiles::rows`) and its first row shown (a list longer than its display
+    /// count scrolls)
     profile: usize,
+    top: usize,
     /// SELECT CAMPAIGN's row, and the rows its list shows (`ListWindow`: 33 rows with the limit of
     /// campaigns saved, 6 shown)
     slot: usize,
@@ -223,10 +290,19 @@ pub struct Path {
     /// the campaign taken: a saved one as its file was read (A on its row), a new one as DONE made it;
     /// None before (START then plays a new campaign that has no file)
     chosen: Option<CampaignSave>,
-    /// the message box over the screen, if one is up (`Boxed`)
-    boxed: Option<Boxed>,
-    /// the list's messages still to show, each a box after the one up (`CampaignSaves::told`)
+    /// the list's messages still to show, each in the box after the one up (`CampaignSaves::told`)
     queued: Vec<String>,
+    /// PROFILE OPTIONS' page (play_settings_menu.rs `open_profile`), while it is up
+    sheet: options::Page,
+    /// what the path's message box asks or says, while it is up
+    ask: Option<Ask>,
+}
+
+impl Path {
+    /// PROFILE OPTIONS' page (play_settings_menu.rs `animate` runs its frame).
+    pub(super) fn sheet(&self) -> options::Page {
+        self.sheet
+    }
 }
 
 /// A listbox's window over its rows: the row picked (the listbox item's +0x9c) and its place in the
@@ -271,17 +347,6 @@ impl ListWindow {
     }
 }
 
-/// A message box over the path's screen (the menu system's +0x34 message, A alone, or its +0x38
-/// question, A and B: the message box h_0ec41ef2, "Attention" its title), the screen under it hidden
-/// as the takes show (take04 9.2 s, take08 9.5 s).
-#[derive(Clone, Debug)]
-pub struct Boxed {
-    /// its words
-    text: String,
-    /// X's question on a campaign's row: the campaign A deletes (B keeps it); None for a message
-    delete: Option<String>,
-}
-
 /// A texture's pixels: its width, height and RGBA rows.
 type Rgba = (u32, u32, Vec<u8>);
 
@@ -324,7 +389,7 @@ pub fn gather(game: &mut Game) -> CampaignData {
     let menus = game.menus.clone();
     let mut wanted: Vec<u32> = vec![TEX_PICTURE, ICON12_ATLAS];
     // (and the OPTIONS screen's menus: its panel, the spinner's arrows; play_settings_menu.rs)
-    let path = [M_TYPE, M_PROFILE, M_SLOT, M_NAME, M_DIFFICULTY, M_JOIN, M_CHARACTER, M_READY, M_FREE];
+    let path = [M_TYPE, M_PROFILE, M_SLOT, M_NAME, M_DIFFICULTY, M_JOIN, M_CHARACTER, M_READY, M_FREE, M_PROFILE_NAME];
     for m in path.into_iter().chain(super::options::MENUS) {
         let Some(menu) = menus.menus.get(&m) else { continue };
         for item in &menu.items {
@@ -356,15 +421,14 @@ pub fn install(world: &mut World, data: CampaignData) {
     world.insert_resource(CampaignMenus { menus, images, difficulties, missions, default_flags });
 }
 
-/// What the path's input needs besides the front end's own: its data, the status line, the
-/// campaign's flags (the one START plays), the saves (#741: the campaigns' files, the install
-/// file's last campaign) and the state to go on to.
+/// What the path's input needs besides the front end's own: its data, the campaign's flags (the one
+/// START plays) and the list's messages already shown (#741). The status line, the saves, the install
+/// file's `GlobalData` and the profiles are the OPTIONS screen's parameters' (`OptionsParams`, which the
+/// front end's input system has beside these: #744), so the system holds each once.
 #[derive(SystemParam)]
 pub struct PathParams<'w> {
     cm: Option<Res<'w, CampaignMenus>>,
-    console: ResMut<'w, mission::Console>,
     campaign: ResMut<'w, super::super::flags::Campaign>,
-    saves: ResMut<'w, Saves>,
     kept: ResMut<'w, CampaignSaves>,
 }
 
@@ -681,9 +745,9 @@ pub(super) fn buttons_worded(commands: &mut Commands, screen: Entity, cm: &Campa
 }
 
 /// A listbox's rows (SELECT PROFILE, SELECT CAMPAIGN): `display-count` rows in its height from row
-/// `top` (the window, `ListWindow::top`: 0x102e60 shows that many from the row picked less its place),
-/// each centred in its place, the selected one in `color-selected` with its echo; the list's arrows
-/// (its style's texture-1) above and below it.
+/// `top` (the window: SELECT CAMPAIGN's `ListWindow::top`, 0x102e60, the row picked less its place;
+/// SELECT PROFILE's `Path::top`), each centred in its place, the selected one in `color-selected` with its
+/// echo; the list's arrows (its style's texture-1) above and below it.
 #[allow(clippy::too_many_arguments)]
 fn list(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, menu: &GameMenu, rows: &[String], pick: usize, top: usize, now: f32) {
     for item in &menu.items {
@@ -694,10 +758,10 @@ fn list(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, menu: &Game
         let pitch = item.size.y / shown.max(1) as f32;
         for (k, row) in rows.iter().enumerate().skip(top).take(shown as usize) {
             let colour = if k == pick { style.selected.or(style.color) } else { style.color }.map_or(Color::WHITE, rgba);
+            let k_shown = k - top;
             // (a black shadow, as take01's rows have at 17.0 s: the style's h_ed70ff4f is white)
-            let y = corner.y + (k - top) as f32 * pitch;
-            let (e, centre) = line_in(commands, screen, row, Vec2::new(corner.x, y), Vec2::new(item.size.x, pitch), record, colour,
-                                      Some(Color::BLACK), (2, 2));
+            let (e, centre) = line_in(commands, screen, row, Vec2::new(corner.x, corner.y + k_shown as f32 * pitch), Vec2::new(item.size.x, pitch), record,
+                                      colour, Some(Color::BLACK), (2, 2));
             if item.anims.contains(&ANIM_FADE) {
                 commands.entity(e).insert(FadeIn);
             }
@@ -788,8 +852,9 @@ pub(super) fn keyboard(commands: &mut Commands, screen: Entity, cm: &CampaignMen
 /// JOIN CAMPAIGN's quadrants (see the module notes): the first controller's character choice or
 /// its ready line, the free controllers' "Press START to Join" (their items in their styles'
 /// disabled colours, as take01 shows them dim).
-fn quadrants(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, path: &Path) {
-    let profile = string(strings, if path.profile == 1 { S_INVERTED } else { S_DEFAULT });
+fn quadrants(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, path: &Path, profiles: Option<&Profiles>) {
+    // (the profile in force: the one SELECT PROFILE took, #744)
+    let profile = profiles.map(|p| Profiles::shown_name(p.current(), strings)).unwrap_or_default();
     for (q, origin) in QUADRANTS.into_iter().enumerate() {
         let name = if q > 0 { M_FREE } else if path.joined { M_READY } else { M_CHARACTER };
         let Some(menu) = cm.menus.menus.get(&name) else { continue };
@@ -850,15 +915,16 @@ fn quadrants(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, string
 /// from when it opened (the menu's Clock); its first item's sound when it has just `opened`.
 #[allow(clippy::too_many_arguments)]
 pub fn build(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, sfx: &Sfx, step: Step, path: &Path,
-             now: f32, opened: bool) {
-    if let Some(boxed) = &path.boxed {
-        message_box(commands, screen, cm, strings, boxed);
-        return;
-    }
+             profiles: Option<&Profiles>, now: f32, opened: bool) {
     let Some(menu) = cm.menus.menus.get(&step.menu()) else {
         eprintln!("menu: game-options has no menu h_{:08x}", step.menu());
         return;
     };
+    if matches!(step, Step::ProfileBox | Step::CampaignBox) {
+        // (the box alone over the background, as the game's: take03 2.8 s, take04, take08 9.5 s)
+        message_box(commands, screen, cm, strings, menu, path.ask.as_ref());
+        return;
+    }
     let none = |_: u32| None;
     pictures(commands, screen, cm, menu, menu.at, &none, None);
     let hidden = match step {
@@ -868,20 +934,24 @@ pub fn build(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, string
     };
     // (SELECT PROFILE's detail texts are the profile's settings: left empty, #27)
     texts(commands, screen, cm, strings, menu, menu.at, &hidden, &|_| None);
+    let rows = profiles.map(|p| p.rows(strings)).unwrap_or_default();
     match step {
-        // (SELECT PROFILE's three rows fit its window; #744's made profiles will want one of their own)
-        Step::Profile => list(commands, screen, cm, menu, &profile_rows(strings), path.profile, 0, now),
+        Step::Profile => list(commands, screen, cm, menu, &rows, path.profile, path.top, now),
         Step::Slot => list(commands, screen, cm, menu, &slot_rows(strings, path), path.slot, path.slot_window.top(), now),
-        Step::Name => keyboard(commands, screen, cm, strings, menu, &path.name, path.fresh, path.key, path.extra),
-        Step::Join => quadrants(commands, screen, cm, strings, path),
+        Step::Name | Step::ProfileName => keyboard(commands, screen, cm, strings, menu, &path.name, path.fresh, path.key, path.extra),
+        Step::Join => quadrants(commands, screen, cm, strings, path, profiles),
         _ => {}
     }
+    // (Delete Profile on a made profile only, FUN_00101e50; Delete Campaign on a saved campaign's row, grey
+    // on New Campaign's: take05 14.0 s)
+    let deletable = match step {
+        Step::Profile => profiles.is_some_and(|p| p.made_at(path.profile).is_some()),
+        Step::Slot => path.slot < path.campaigns.len(),
+        _ => true,
+    };
     for item in &menu.items {
         if let ItemKind::Legend { button, label } = item.kind {
-            // (Delete Profile has nothing to delete, a built-in profile; Delete Campaign has a saved
-            // campaign's row, not New Campaign's: greyed there, take05 14.0 s)
-            let nothing = step == Step::Profile || (step == Step::Slot && path.slot >= path.campaigns.len());
-            let enabled = !(item.name == I_DELETE && nothing);
+            let enabled = item.name != I_DELETE || deletable;
             legend(commands, screen, cm, strings, menu.at, item, button, label, enabled);
         }
     }
@@ -893,9 +963,66 @@ pub fn build(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, string
     }
 }
 
-/// SELECT PROFILE's rows: the profiles, then "New Profile" (0xf66d8).
-fn profile_rows(strings: &HashMap<u32, String>) -> Vec<String> {
-    [S_DEFAULT, S_INVERTED, S_NEW_PROFILE].iter().map(|&s| string(strings, s)).collect()
+/// The path's message box (`Ask`: #744's profiles', #741's campaigns'), as the Video tab's "Keep these
+/// settings?" box is drawn (play_settings_menu.rs `keep_box`, after play_endmenu.rs `confirm_box`): its frame
+/// at `endmenu::BOX_AT`, the title "Attention" in the item constructor's colours, the words in the message's
+/// style, the legends A "Accept" and B "Back", B left out of a refusal (take04: "Accept" alone; take08 9.5 s:
+/// Delete Campaign's question with both).
+fn message_box(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, menu: &GameMenu, ask: Option<&Ask>) {
+    let Some(ask) = ask else { return };
+    let (words, both) = match ask {
+        Ask::Delete => (string(strings, S_DELETE_PROFILE), true),
+        Ask::DeleteCampaign(_) => (string(strings, S_DELETE_CAMPAIGN), true),
+        Ask::Refused { id, text, .. } => (id.and_then(|i| strings.get(&i).cloned()).unwrap_or_else(|| text.clone()), false),
+    };
+    let none = |_: u32| None;
+    pictures(commands, screen, cm, menu, endmenu::BOX_AT, &none, None);
+    for item in &menu.items {
+        let style = cm.menus.styles.get(&item.style).cloned().unwrap_or_default();
+        match &item.kind {
+            ItemKind::Text(_) => {
+                let (text, style, colours) = if item.name == h("Title") {
+                    (string(strings, options::S_ATTENTION), MenuStyle { font: Some((0, 16.0)), color: Some([180, 180, 230, 255]), edge: None, ..default() }, None)
+                } else {
+                    let normal = style.color.map(|c| vec![rgba(c)]);
+                    (words.clone(), style, normal)
+                };
+                endmenu::text_item(commands, screen, endmenu::BOX_AT, item, &style, &text, colours, 0.0);
+            }
+            ItemKind::Legend { button, label } if both || item.name != I_BOX_BACK => legend(commands, screen, cm, strings, endmenu::BOX_AT, item, *button, *label, true),
+            _ => {}
+        }
+    }
+}
+
+/// The rows a menu's listbox shows at once: its `display-count` (FUN_000fcc60 puts it at the listbox item's
+/// +0xa8; SELECT PROFILE's and SELECT CAMPAIGN's 6, take01 12.2 s); 1 for a menu without a list.
+fn shown_rows(cm: &CampaignMenus, menu: u32) -> usize {
+    cm.menus.menus.get(&menu).and_then(|m| m.items.iter().find_map(|i| match i.kind {
+        ItemKind::List { rows, .. } => Some(rows as usize),
+        _ => None,
+    })).unwrap_or(1).max(1)
+}
+
+/// The first row a list of `n` rows, `shown` at a time, shows so that row `pick` is among them: one row at a
+/// time past an edge, the far end at once (the OPTIONS screen's rows' rule, play_settings_menu.rs `scrolled`,
+/// after the game's listbox: no take has a list longer than its display).
+fn window(top: usize, pick: usize, n: usize, shown: usize) -> usize {
+    let top = if pick < top {
+        pick
+    } else if pick >= top + shown {
+        pick + 1 - shown
+    } else {
+        top
+    };
+    top.min(n.saturating_sub(shown))
+}
+
+/// SELECT PROFILE on row `row` of `profiles`' rows, the row in view.
+fn select_profile_row(path: &mut Path, cm: &CampaignMenus, profiles: &Profiles, row: usize) {
+    let n = profiles.new_profile_row() + 1;
+    path.profile = row.min(n - 1);
+    path.top = window(path.top, path.profile, n, shown_rows(cm, M_PROFILE));
 }
 
 /// SELECT CAMPAIGN's rows (FUN_000f1430: the campaigns saved, by name, then "New Campaign",
@@ -905,50 +1032,55 @@ fn slot_rows(strings: &HashMap<u32, String>, path: &Path) -> Vec<String> {
     path.campaigns.iter().cloned().chain(std::iter::once(string(strings, S_NEW_CAMPAIGN))).collect()
 }
 
-/// SELECT CAMPAIGN opened (#741): the campaigns the store lists now, and the row picked: `on`'s (the
-/// campaign taken, coming back from a later screen: take06 36.8 s) if it is there, else the install
-/// file's last campaign's (FUN_000f1430: the row whose id is the session's +0x590), else the first.
-/// The list's messages not shown yet this run (`CampaignSaves::told`) queue as boxes, the first up.
-fn open_slots(path: &mut Path, saves: &mut Saves, kept: &mut CampaignSaves, on: Option<&str>) {
+/// SELECT CAMPAIGN's list read (#741): the campaigns the store lists now, and the row picked: `on`'s (the
+/// campaign taken, coming back from a later screen: take06 36.8 s) if it is there, else `last`'s (the install
+/// file's last campaign: FUN_000f1430 picks the row whose id is the session's +0x590), else the first. The
+/// list's messages not shown yet this run (`CampaignSaves::told`) are queued for the box (`next_message`).
+fn open_slots(path: &mut Path, saves: &mut Saves, last: Option<&str>, kept: &mut CampaignSaves, on: Option<&str>) {
     let listing = saves.list(Kind::Campaign);
     path.campaigns = listing.names;
     let row = |name: &str| path.campaigns.iter().position(|c| c.eq_ignore_ascii_case(name));
-    path.slot = on.and_then(row).or_else(|| kept.last.last_campaign.as_deref().and_then(row)).unwrap_or(0);
+    path.slot = on.and_then(row).or_else(|| last.and_then(row)).unwrap_or(0);
     for m in listing.messages {
         if !kept.told.contains(&m) {
             kept.told.push(m.clone());
             path.queued.push(m);
         }
     }
-    next_message(path);
 }
 
-/// A message box up over the screen (`Boxed`: `delete` the campaign X asks about, None for a message),
-/// with the sound of the press that opened it (`sound`): the keyboard's DONE sends `menu_selection_made`
-/// (SND_SELECT) for a name and `menu_error` (SND_ERROR) for none (0x10d870); the lists' A and X the
-/// select sound too (a guess: the takes' boxes open under the press's own sound, not measured).
-fn open_box(commands: &mut Commands, sfx: &Sfx, sound: u32, path: &mut Path, text: String, delete: Option<String>) {
-    path.boxed = Some(Boxed { text, delete });
+/// SELECT CAMPAIGN opened (#741: from SELECT PROFILE, PROFILE OPTIONS' A, SELECT DIFFICULTY's B, the delete
+/// box's A): its list read now (`open_slots`, over the install file's `GlobalData`) and the screen up, or the
+/// first of the list's messages not shown yet over it in the box (`next_message`). The caller plays the
+/// press's sound.
+fn show_slots(menu: &mut Menu, keep: &mut ProfileParams, kept: &mut CampaignSaves, on: Option<&str>) {
+    let last = keep.global.last_campaign.clone();
+    open_slots(&mut menu.path, &mut keep.saves, last.as_deref(), kept, on);
+    menu.screen = Screen::Campaign(Step::Slot);
+    next_message(menu);
+}
+
+/// The next of the list's messages (`Path::queued`: the store's words, with a save's name where it has one)
+/// up in SELECT CAMPAIGN's box, A alone, whose A brings the list back (or the next message); false with none
+/// queued.
+fn next_message(menu: &mut Menu) -> bool {
+    if menu.path.queued.is_empty() {
+        return false;
+    }
+    let text = menu.path.queued.remove(0);
+    menu.path.ask = Some(Ask::Refused { id: saves::words_id(&text), text, then: Step::Slot });
+    menu.screen = Screen::Campaign(Step::CampaignBox);
+    true
+}
+
+/// A refusal in SELECT CAMPAIGN's box (#741), A alone, whose A brings SELECT CAMPAIGN back: its words (`id`
+/// their string-table id when they are the game's, `saves::words_id`), opened under the sound of the press
+/// (`sound`: the keyboard's DONE sends `menu_selection_made`, SND_SELECT, for a name and `menu_error`,
+/// SND_ERROR, for none, 0x10d870; the list's A the select sound, a guess as for the profiles' boxes).
+fn refuse(commands: &mut Commands, sfx: &Sfx, sound: u32, menu: &mut Menu, id: Option<u32>, text: String) {
+    menu.path.ask = Some(Ask::Refused { id, text, then: Step::Slot });
+    menu.screen = Screen::Campaign(Step::CampaignBox);
     play(commands, sfx, sound);
-}
-
-/// The next queued list message up as a box (`Path::queued`), if there is one and no box is up.
-fn next_message(path: &mut Path) {
-    if path.boxed.is_none() && !path.queued.is_empty() {
-        path.boxed = Some(Boxed { text: path.queued.remove(0), delete: None });
-    }
-}
-
-/// ENTER NAME's DONE (`name_input`): the new save of this kind and name made in the store by the
-/// game's rules (`Saves::create`: a name taken, an empty one, a built-in profile's, one past the limit
-/// refused with the game's words). A campaign's file holds a new campaign's flags (0x7e570, over
-/// `defaults`), a profile's the built-in options (0x7dbc0; #744 names one with the same screen).
-fn create_named(kind: Kind, name: &str, saves: &mut Saves, defaults: &GameFlags) -> Result<(), String> {
-    match kind {
-        Kind::Campaign => saves.create(&CampaignSave::new(name, defaults), defaults),
-        Kind::Profile => saves.create(&ProfileSave::new(name), &()),
-        Kind::Install => Err("the install file has no name to enter".into()),
-    }
 }
 
 /// SELECT DIFFICULTY's button for a campaign's flags (FUN_000f1340: the session's difficulty,
@@ -958,37 +1090,6 @@ fn difficulty_button(cm: &CampaignMenus, flags: &GameFlags) -> usize {
     match cm.difficulties.iter().position(|&d| d == n) {
         Some(b @ 1..=2) => b,
         _ => 0,
-    }
-}
-
-/// The message box over the screen (`Boxed`): the message box h_0ec41ef2 (play_settings_menu.rs
-/// M_MESSAGE_BOX) at the end screen's place as play_endmenu.rs `confirm_box` draws it, its frame, the
-/// title "Attention" in the item constructor's colours, the words in the style's normal colour, and
-/// its A legend, with B for a question (take08 9.5 s: A Accept, B Back; take04 9.2 s: A Accept alone).
-fn message_box(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, boxed: &Boxed) {
-    let Some(menu) = cm.menus.menus.get(&super::options::M_MESSAGE_BOX) else {
-        eprintln!("menu: game-options has no message box (h_{:08x}) for {:?}", super::options::M_MESSAGE_BOX, boxed.text);
-        return;
-    };
-    let none = |_: u32| None;
-    pictures(commands, screen, cm, menu, endmenu::BOX_AT, &none, None);
-    for item in &menu.items {
-        let style = cm.menus.styles.get(&item.style).cloned().unwrap_or_default();
-        match &item.kind {
-            ItemKind::Text(_) => {
-                let (text, style, colours) = if item.name == h("Title") {
-                    (string(strings, super::options::S_ATTENTION), MenuStyle { font: Some((0, 16.0)), color: Some([180, 180, 230, 255]), edge: None, ..default() }, None)
-                } else {
-                    let normal = style.color.map(|c| vec![rgba(c)]);
-                    (boxed.text.clone(), style, normal)
-                };
-                endmenu::text_item(commands, screen, endmenu::BOX_AT, item, &style, &text, colours, 0.0);
-            }
-            ItemKind::Legend { button, label } if *button == S_A_BUTTON || boxed.delete.is_some() => {
-                legend(commands, screen, cm, strings, endmenu::BOX_AT, item, *button, *label, true);
-            }
-            _ => {}
-        }
     }
 }
 
@@ -1002,10 +1103,18 @@ pub fn open() -> (Screen, Path) {
 /// standing selected, the selection on DONE.
 fn new_name(path: &mut Path, strings: &HashMap<u32, String>, cm: &CampaignMenus) {
     let word = string(strings, S_CAMP);
-    path.name = campaign_saves::default_name(&path.campaigns, &word).unwrap_or_else(|| format!("{word}001"));
+    let name = campaign_saves::default_name(&path.campaigns, &word).unwrap_or_else(|| format!("{word}001"));
+    start_name(path, name, cm, M_NAME);
+}
+
+/// An ENTER NAME's start (the campaign's, `new_name`; the profile's, #744): `name` standing selected, the
+/// EXTRA set off, the selection on the keyboard's DONE (`menu`'s keyboard; take01 15.0 s: DONE lit on
+/// PLAYER001).
+fn start_name(path: &mut Path, name: String, cm: &CampaignMenus, menu: u32) {
+    path.name = name;
     path.fresh = true;
     path.extra = false;
-    path.key = cm.menus.menus.get(&M_NAME).and_then(|m| m.items.iter().find_map(|i| match &i.kind {
+    path.key = cm.menus.menus.get(&menu).and_then(|m| m.items.iter().find_map(|i| match &i.kind {
         ItemKind::Keyboard(kb) => kb.keys.iter().position(|k| k.label == KEY_DONE),
         _ => None,
     })).unwrap_or(0);
@@ -1054,12 +1163,18 @@ fn go_to(commands: &mut Commands, sfx: &Sfx, menu: &mut Menu, step: Step) {
     play(commands, sfx, SND_SELECT);
 }
 
-/// A screen of the path takes the frame's presses (see the module notes); then SELECT CAMPAIGN's
-/// window follows its row, whatever moved it this frame (a step, the list opened again, DONE's
-/// refusal: each a pick of the listbox, 0x102e60).
-pub fn input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, params: &mut PathParams, strings: &HashMap<u32, String>,
-             next: &mut NextState<super::super::AppState>) {
-    step_input(commands, menu, asked, sfx, params, strings, next);
+/// A screen of the path takes the frame's presses (see the module notes; PROFILE OPTIONS takes its own every
+/// frame, `sheet_input`); then SELECT CAMPAIGN's window follows its row (`follow_slot`).
+#[allow(clippy::too_many_arguments)]
+pub fn input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, params: &mut PathParams, opts: &mut OptionsParams,
+             strings: &HashMap<u32, String>, next: &mut NextState<super::super::AppState>, now: f32) {
+    step_input(commands, menu, asked, sfx, params, opts, strings, next, now);
+    follow_slot(menu, params);
+}
+
+/// SELECT CAMPAIGN's window follows its row, whatever moved it (a step, the list read again, ENTER NAME's
+/// refusal back on New Campaign: each a pick of the listbox, 0x102e60: `ListWindow::pick`).
+fn follow_slot(menu: &mut Menu, params: &PathParams) {
     if let Some(cm) = params.cm.as_deref() {
         let shown = shown_rows(cm, M_SLOT);
         let path = &mut menu.path;
@@ -1067,24 +1182,168 @@ pub fn input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx,
     }
 }
 
-/// The rows a menu's listbox shows at once: its `display-count` (FUN_000fcc60 puts it at the listbox
-/// item's +0xa8; SELECT CAMPAIGN's 6, take01 12.2 s); 1 for a menu without a list.
-fn shown_rows(cm: &CampaignMenus, menu: u32) -> usize {
-    cm.menus.menus.get(&menu).and_then(|m| m.items.iter().find_map(|i| match i.kind {
-        ItemKind::List { rows, .. } => Some(rows as usize),
-        _ => None,
-    })).unwrap_or(1).max(1)
+/// New Profile (FUN_00101d30; from A on its row or Y anywhere, 0xf66b0): the profile's ENTER NAME on
+/// "PLAYER" and the first free number (0x7e310) with the select sound, or at the limit the box saying so
+/// (A only; its A brings SELECT PROFILE back on New Profile).
+fn new_profile(commands: &mut Commands, menu: &mut Menu, sfx: &Sfx, cm: &CampaignMenus, profiles: &Profiles, strings: &HashMap<u32, String>) {
+    select_profile_row(&mut menu.path, cm, profiles, profiles.new_profile_row());
+    match profiles.default_name(strings) {
+        Some(name) => {
+            start_name(&mut menu.path, name, cm, M_PROFILE_NAME);
+            go_to(commands, sfx, menu, Step::ProfileName);
+        }
+        None => {
+            let text = string(strings, S_MAX_PROFILES);
+            menu.path.ask = Some(Ask::Refused { id: Some(S_MAX_PROFILES), text, then: Step::Profile });
+            go_to(commands, sfx, menu, Step::ProfileBox);
+        }
+    }
+}
+
+/// SELECT PROFILE's presses (#744, the module notes): Up / Down move (the error sound at the ends), A takes
+/// the profile (then SELECT CAMPAIGN, its list read: `show_slots`, #741) or starts New Profile, Y starts New
+/// Profile, X asks to delete a made profile (nothing on the others), B goes back to CAMPAIGN TYPE.
+#[allow(clippy::too_many_arguments)]
+fn profile_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, cm: &CampaignMenus, keep: &mut ProfileParams,
+                 settings: &mut ResMut<super::super::Settings>, strings: &HashMap<u32, String>, kept: &mut CampaignSaves) {
+    let n = keep.profiles.new_profile_row() + 1;
+    let mut pick = menu.path.profile.min(n - 1);
+    if step_pick(commands, sfx, &mut pick, n, asked) {
+        select_profile_row(&mut menu.path, cm, &keep.profiles, pick);
+    } else if asked.y || (asked.select && pick == keep.profiles.new_profile_row()) {
+        new_profile(commands, menu, sfx, cm, &keep.profiles, strings);
+    } else if asked.select {
+        keep.choose(pick, settings);
+        play(commands, sfx, SND_SELECT);
+        show_slots(menu, keep, kept, None);
+    } else if asked.x {
+        // (the question for a made profile; nothing, no sound, on the others: FUN_00101e50's 0. The box's
+        // sound is a guess, the select sound: no take's sound has it apart from the music)
+        if keep.profiles.made_at(pick).is_some() {
+            menu.path.ask = Some(Ask::Delete);
+            go_to(commands, sfx, menu, Step::ProfileBox);
+        }
+    } else if asked.back {
+        menu.screen = Screen::Campaign(Step::Type);
+    }
+}
+
+/// The path's message box's presses (#744's profiles', #741's campaigns'). Delete Profile's A deletes the
+/// profile (FUN_00101e10) and brings SELECT PROFILE back on the profile in force (DEFAULT if it was the one
+/// deleted: take03 11.7 s), its B keeps it (SELECT PROFILE on it again: take03 6.7 s). Delete Campaign's A
+/// deletes the campaign's file (0xf6050, the session's +0x1c8: 0x7e190) and brings SELECT CAMPAIGN back, its
+/// list read again, on the last campaign or the first row (FUN_00100d10: take08 17.74 s); a campaign deleted
+/// that was taken is no more (the install file's last campaign stays as it is, as the game leaves it); its B
+/// keeps it (take08 12.21 s). A refusal's A goes back to the screen it names (SELECT PROFILE on New Profile:
+/// take04; SELECT CAMPAIGN on its row), or to the next of SELECT CAMPAIGN's messages; its B nothing. A has
+/// the select sound (a guess, as for the box's opening), B none (the front end's B is silent: take02 91.4).
+#[allow(clippy::too_many_arguments)]
+fn box_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, cm: &CampaignMenus, keep: &mut ProfileParams,
+             settings: &mut ResMut<super::super::Settings>, kept: &mut CampaignSaves) {
+    let Some(ask) = menu.path.ask.clone() else {
+        let list = if menu.screen == Screen::Campaign(Step::CampaignBox) { Step::Slot } else { Step::Profile };
+        menu.screen = Screen::Campaign(list);
+        return;
+    };
+    match ask {
+        Ask::Delete if asked.select => {
+            match keep.delete(menu.path.profile, settings) {
+                Ok(()) => {
+                    let row = keep.profiles.current_row();
+                    select_profile_row(&mut menu.path, cm, &keep.profiles, row);
+                    menu.path.ask = None;
+                    go_to(commands, sfx, menu, Step::Profile);
+                }
+                Err(why) => {
+                    // (the store's reason, said on the console too: a box of its own, A back to the list)
+                    menu.path.ask = Some(Ask::Refused { id: saves::words_id(&why), text: why, then: Step::Profile });
+                    play(commands, sfx, SND_SELECT);
+                }
+            }
+        }
+        Ask::Delete if asked.back => {
+            menu.path.ask = None;
+            menu.screen = Screen::Campaign(Step::Profile);
+        }
+        Ask::DeleteCampaign(name) if asked.select => {
+            match keep.saves.delete(Kind::Campaign, &name) {
+                Ok(()) => {
+                    if menu.path.chosen.as_ref().is_some_and(|c| c.name.eq_ignore_ascii_case(&name)) {
+                        menu.path.chosen = None;
+                    }
+                    menu.path.ask = None;
+                    play(commands, sfx, SND_SELECT);
+                    show_slots(menu, keep, kept, None);
+                }
+                Err(why) => {
+                    // (as Delete Profile's: the store's reason in a box of its own, A back to the list)
+                    menu.path.ask = Some(Ask::Refused { id: saves::words_id(&why), text: why, then: Step::Slot });
+                    play(commands, sfx, SND_SELECT);
+                }
+            }
+        }
+        Ask::DeleteCampaign(_) if asked.back => {
+            menu.path.ask = None;
+            menu.screen = Screen::Campaign(Step::Slot);
+        }
+        Ask::Refused { then, .. } if asked.select => {
+            menu.path.ask = None;
+            play(commands, sfx, SND_SELECT);
+            if !(then == Step::Slot && next_message(menu)) {
+                menu.screen = Screen::Campaign(then);
+            }
+        }
+        _ => {}
+    }
+}
+
+/// PROFILE OPTIONS' frame (#744; play_menu.rs `input` calls it every frame the page is up, a press or not, as
+/// the OPTIONS screen's, so it takes the menu as the resource and changes it only when something changed: a
+/// change makes the screen again): the page's own input (play_settings_menu.rs `input`: its rows change the
+/// options in force, X sets DEFAULT's). Its A (Accept) saves them into the new profile (FUN_00105110 through
+/// 0x7df10: "Saving...") and goes on to SELECT CAMPAIGN with the select sound (FUN_000f0780; take01 23.6 s),
+/// its list read (`show_slots`, #741); a save the store refuses shows its reason in the box, whose A comes back
+/// here. Its B drops the page's changes (0x1060d0) and brings SELECT PROFILE back on the new profile (the
+/// module notes).
+#[allow(clippy::too_many_arguments)]
+pub fn sheet_input(commands: &mut Commands, menu: &mut ResMut<Menu>, asked: &Asked, held: &Held, sfx: &Sfx, params: &mut PathParams,
+                   opts: &mut OptionsParams, moved: bool, dt: f32, now: f32, strings: &HashMap<u32, String>) {
+    let mut page = menu.path.sheet;
+    let leave = options::input(commands, &mut page, asked, held, sfx, opts, options::Fit::Menu, moved, dt, now);
+    if page != menu.path.sheet {
+        menu.path.sheet = page;
+    }
+    let (keep, settings) = opts.profiles();
+    match leave {
+        Leave::Stay => {}
+        Leave::Accept => match keep.accept(settings, strings) {
+            Ok(()) => {
+                play(commands, sfx, SND_SELECT);
+                show_slots(menu, keep, &mut params.kept, None);
+                follow_slot(menu, params);
+            }
+            Err(why) => {
+                menu.path.ask = Some(Ask::Refused { id: saves::words_id(&why), text: why, then: Step::ProfileOptions });
+                go_to(commands, sfx, menu, Step::ProfileBox);
+            }
+        },
+        Leave::Back => {
+            keep.revert(settings);
+            if let Some(cm) = params.cm.as_deref() {
+                let row = keep.profiles.current_row();
+                select_profile_row(&mut menu.path, cm, &keep.profiles, row);
+            }
+            menu.screen = Screen::Campaign(Step::Profile);
+        }
+    }
 }
 
 /// `input`'s presses on the screen up (see the module notes).
-fn step_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, params: &mut PathParams, strings: &HashMap<u32, String>,
-              next: &mut NextState<super::super::AppState>) {
+#[allow(clippy::too_many_arguments)]
+fn step_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, params: &mut PathParams, opts: &mut OptionsParams,
+              strings: &HashMap<u32, String>, next: &mut NextState<super::super::AppState>, now: f32) {
     let Screen::Campaign(step) = menu.screen else { return };
     let Some(cm) = params.cm.as_deref() else { return };
-    if menu.path.boxed.is_some() {
-        box_input(commands, menu, asked, sfx, params);
-        return;
-    }
     match step {
         Step::Type => {
             let n = cm.menus.menus.get(&M_TYPE).map_or(0, |m| m.items.iter().filter(|i| matches!(i.kind, ItemKind::Button { .. })).count());
@@ -1092,9 +1351,12 @@ fn step_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx
             if step_pick(commands, sfx, &mut kind, n, asked) {
                 menu.path.kind = kind;
             } else if asked.select {
-                // CAMPAIGN runs the sequence; the rest aren't here (#27, System Link)
+                // CAMPAIGN runs the sequence; the rest aren't here (#27, System Link). SELECT PROFILE opens
+                // on the profile in force (FUN_00101a30: the controller's, else the last one)
                 if kind == 0 {
-                    menu.path.profile = 0;
+                    let (keep, _) = opts.profiles();
+                    let row = keep.profiles.current_row();
+                    select_profile_row(&mut menu.path, cm, &keep.profiles, row);
                     go_to(commands, sfx, menu, Step::Profile);
                 } else {
                     play(commands, sfx, SND_ERROR);
@@ -1105,21 +1367,16 @@ fn step_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx
             }
         }
         Step::Profile => {
-            let mut pick = menu.path.profile;
-            if step_pick(commands, sfx, &mut pick, profile_rows(strings).len(), asked) {
-                menu.path.profile = pick;
-            } else if asked.select {
-                // a profile (New Profile is #744's): SELECT CAMPAIGN, its list read now
-                if pick < 2 {
-                    open_slots(&mut menu.path, &mut params.saves, &mut params.kept, None);
-                    go_to(commands, sfx, menu, Step::Slot);
-                } else {
-                    play(commands, sfx, SND_ERROR);
-                }
-            } else if asked.back {
-                menu.screen = Screen::Campaign(Step::Type);
-            }
+            let (keep, settings) = opts.profiles();
+            profile_input(commands, menu, asked, sfx, cm, keep, settings, strings, &mut params.kept);
         }
+        Step::ProfileName => profile_name_input(commands, menu, asked, sfx, cm, opts, strings, now),
+        Step::ProfileBox | Step::CampaignBox => {
+            let (keep, settings) = opts.profiles();
+            box_input(commands, menu, asked, sfx, cm, keep, settings, &mut params.kept);
+        }
+        // (its presses are `sheet_input`'s, every frame)
+        Step::ProfileOptions => {}
         Step::Slot => {
             let mut pick = menu.path.slot;
             let saved = menu.path.campaigns.get(pick).cloned();
@@ -1128,19 +1385,22 @@ fn step_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx
             } else if asked.select {
                 match saved {
                     // a saved campaign: read, then SELECT DIFFICULTY on its own (FUN_000f3fb0, FUN_000f1340)
-                    Some(name) => match params.saves.load::<CampaignSave>(&name, &cm.default_flags) {
+                    Some(name) => match opts.profiles().0.saves.load::<CampaignSave>(&name, &cm.default_flags) {
                         Ok(Some(save)) => {
                             menu.path.difficulty = difficulty_button(cm, &save.flags);
                             menu.path.chosen = Some(save);
                             go_to(commands, sfx, menu, Step::Difficulty);
                         }
                         // (gone or unreadable since the list: the game's words for a save it can't load)
-                        Ok(None) | Err(_) => open_box(commands, sfx, SND_SELECT, &mut menu.path, string(strings, S_UNABLE_TO_LOAD).replacen("%s", &name, 1), None),
+                        Ok(None) | Err(_) => {
+                            let text = string(strings, S_UNABLE_TO_LOAD).replacen("%s", &name, 1);
+                            refuse(commands, sfx, SND_SELECT, menu, None, text);
+                        }
                     },
                     // New Campaign: ENTER NAME, the new name standing selected, on DONE; with the
                     // limit saved, FUN_000f3d40's box instead (the session's +0x19c fails)
                     None if campaign_saves::default_name(&menu.path.campaigns, "").is_none() => {
-                        open_box(commands, sfx, SND_SELECT, &mut menu.path, string(strings, S_MAX_CAMPAIGNS), None);
+                        refuse(commands, sfx, SND_SELECT, menu, Some(S_MAX_CAMPAIGNS), string(strings, S_MAX_CAMPAIGNS));
                     }
                     None => {
                         new_name(&mut menu.path, strings, cm);
@@ -1150,13 +1410,14 @@ fn step_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx
             } else if asked.x {
                 // Delete Campaign (0xefc40): the question, for a saved campaign's row only
                 if let Some(name) = saved {
-                    open_box(commands, sfx, SND_SELECT, &mut menu.path, string(strings, S_DELETE_CAMPAIGN), Some(name));
+                    menu.path.ask = Some(Ask::DeleteCampaign(name));
+                    go_to(commands, sfx, menu, Step::CampaignBox);
                 }
             } else if asked.back {
                 menu.screen = Screen::Campaign(Step::Profile);
             }
         }
-        Step::Name => name_input(commands, menu, asked, sfx, (cm, &mut params.saves), strings, &mut params.console),
+        Step::Name => name_input(commands, menu, asked, sfx, cm, strings, opts.profiles().0),
         Step::Difficulty => {
             let mut pick = menu.path.difficulty;
             if step_pick(commands, sfx, &mut pick, 3, asked) {
@@ -1168,8 +1429,7 @@ fn step_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx
             } else if asked.back {
                 // (SELECT CAMPAIGN again, on the campaign taken: take06 36.8 s, CAMP002 just made)
                 let on = menu.path.chosen.as_ref().map(|c| c.name.clone());
-                open_slots(&mut menu.path, &mut params.saves, &mut params.kept, on.as_deref());
-                menu.screen = Screen::Campaign(Step::Slot);
+                show_slots(menu, opts.profiles().0, &mut params.kept, on.as_deref());
             }
         }
         Step::Join => {
@@ -1179,8 +1439,8 @@ fn step_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx
                     play(commands, sfx, SND_ERROR);
                 }
             } else if (asked.start || asked.select) && menu.path.joined {
-                let PathParams { console, campaign, saves, kept, .. } = params;
-                begin(commands, menu, sfx, (cm, strings), (console, campaign, saves, kept), next);
+                let (keep, _) = opts.profiles();
+                begin(commands, menu, sfx, (cm, strings), (keep, &mut params.campaign), next);
             } else if asked.select || asked.start {
                 menu.path.joined = true;
                 play(commands, sfx, SND_SELECT);
@@ -1195,88 +1455,114 @@ fn step_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx
     }
 }
 
-/// A message box's presses (`Boxed`): A closes a message (the next queued one comes up) or deletes
-/// the question's campaign (0xf6050: its file, the session's +0x1c8, 0x7e190; the list again,
-/// FUN_00100d10, on the last campaign or the first row: take08 17.74 s); B closes the question and
-/// keeps it (take08 12.21 s). A campaign deleted that was taken is no more (the install file's last
-/// campaign stays as it is, as the game leaves it).
-fn box_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, params: &mut PathParams) {
-    let Some(boxed) = menu.path.boxed.clone() else { return };
-    if asked.select {
-        menu.path.boxed = None;
-        play(commands, sfx, SND_SELECT);
-        if let Some(name) = boxed.delete {
-            if let Err(e) = params.saves.delete(Kind::Campaign, &name) {
-                eprintln!("menu: the campaign {name:?} isn't deleted: {e}");
+/// What an ENTER NAME's keys did this frame (`keys_input`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Entered {
+    /// a move, a key typed, or nothing
+    Nothing,
+    /// B
+    Back,
+    /// A on DONE (the name is the path's)
+    Done,
+}
+
+/// The campaign's ENTER NAME's presses: its keys (`keys_input`), B back to SELECT CAMPAIGN. DONE (0x10d870)
+/// with nothing typed is the keyboard's own refusal: the error sound and its box, no "Saving...". With a name
+/// the campaign is saved (the menu's A, 0x100ea0 -> FUN_000f3140 -> the session's +0x1b0, 0x7e570):
+/// "Saving..." first, whatever the name (0x7e570 queues it before it looks), then the name's rule
+/// (`saves::name_refusal`, #744's for both kinds) and its file made (`Saves::create`, over the defaults) and
+/// SELECT DIFFICULTY on STANDARD; a name refused gives the box (FUN_00102300) under the select sound the
+/// keyboard sent. Either box's A goes back to SELECT CAMPAIGN on New Campaign (take04's profile's, 11 s).
+#[allow(clippy::too_many_arguments)]
+fn name_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, cm: &CampaignMenus, strings: &HashMap<u32, String>,
+              keep: &mut ProfileParams) {
+    match keys_input(commands, &mut menu.path, asked, sfx, cm, strings, M_NAME) {
+        Entered::Nothing => {}
+        Entered::Back => menu.screen = Screen::Campaign(Step::Slot),
+        Entered::Done => {
+            menu.path.slot = menu.path.campaigns.len();
+            if menu.path.name.is_empty() {
+                refuse(commands, sfx, SND_ERROR, menu, Some(S_EMPTY_NAME), string(strings, S_EMPTY_NAME));
+                return;
             }
-            if menu.path.chosen.as_ref().is_some_and(|c| c.name.eq_ignore_ascii_case(&name)) {
-                menu.path.chosen = None;
+            keep.console.say(&string(strings, mission::S_SAVING), 1.0);
+            let name = menu.path.name.clone();
+            let made = match saves::name_refusal(Kind::Campaign, &name, &menu.path.campaigns) {
+                Some(words) => Err(words.to_string()),
+                None => keep.saves.create(&CampaignSave::new(&name, &cm.default_flags), &cm.default_flags),
+            };
+            match made {
+                Ok(()) => {
+                    menu.path.chosen = Some(CampaignSave::new(&name, &cm.default_flags));
+                    menu.path.difficulty = 0;
+                    go_to(commands, sfx, menu, Step::Difficulty);
+                }
+                Err(why) => refuse(commands, sfx, SND_SELECT, menu, saves::words_id(&why), why),
             }
-            open_slots(&mut menu.path, &mut params.saves, &mut params.kept, None);
         }
-        next_message(&mut menu.path);
-        // (whatever screen sent the box, a message's A goes back to SELECT CAMPAIGN: on New Campaign
-        // after ENTER NAME's refusal, take04 11 s)
-        menu.screen = Screen::Campaign(Step::Slot);
-    } else if asked.back && boxed.delete.is_some() {
-        menu.path.boxed = None;
-        play(commands, sfx, SND_SELECT);
     }
 }
 
-/// ENTER NAME's presses: the d-pad moves over the keys (round at the edges), A types the key
-/// (BACK takes the last character, SPACE adds one, EXTRA ALPHA switches the set, DONE goes on and
-/// saves, or with nothing typed shows the keyboard's refusal), B goes back.
+/// The profile's ENTER NAME's presses (#744): its keys as the campaign's (`keys_input`), B back to SELECT
+/// PROFILE (on New Profile, where it was), DONE (FUN_00101ef0) the new profile made (play_profiles.rs
+/// `ProfileParams::create`: "Saving...", in force) and PROFILE OPTIONS opened on it with the select sound
+/// (take01 18.1 s), or the refusal's box, with no sound (its DONE returns 0: take04).
 #[allow(clippy::too_many_arguments)]
-fn name_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, (cm, saves): (&CampaignMenus, &mut Saves), strings: &HashMap<u32, String>,
-              console: &mut mission::Console) {
-    let Some(kb) = cm.menus.menus.get(&M_NAME).and_then(|m| m.items.iter().find_map(|i| match &i.kind {
+fn profile_name_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, cm: &CampaignMenus, opts: &mut OptionsParams,
+                      strings: &HashMap<u32, String>, now: f32) {
+    match keys_input(commands, &mut menu.path, asked, sfx, cm, strings, M_PROFILE_NAME) {
+        Entered::Nothing => {}
+        Entered::Back => menu.screen = Screen::Campaign(Step::Profile),
+        Entered::Done => {
+            let name = menu.path.name.clone();
+            let (keep, settings) = opts.profiles();
+            match keep.create(&name, settings, strings) {
+                Ok(()) => {
+                    keep.edit(settings);
+                    let row = keep.profiles.current_row();
+                    select_profile_row(&mut menu.path, cm, &keep.profiles, row);
+                    menu.path.sheet = options::open_profile(opts.clocks(), now);
+                    go_to(commands, sfx, menu, Step::ProfileOptions);
+                }
+                Err(why) => {
+                    let row = keep.profiles.new_profile_row();
+                    select_profile_row(&mut menu.path, cm, &keep.profiles, row);
+                    menu.path.ask = Some(Ask::Refused { id: saves::words_id(&why), text: why, then: Step::Profile });
+                    menu.screen = Screen::Campaign(Step::ProfileBox);
+                }
+            }
+        }
+    }
+}
+
+/// An ENTER NAME's keys (the campaign's, the profile's: `menu` names its keyboard): the d-pad moves over
+/// the keys (round at the edges), A types the key (BACK takes the last character, SPACE adds one, EXTRA
+/// ALPHA switches the set), and says DONE's A and B for the caller.
+#[allow(clippy::too_many_arguments)]
+fn keys_input(commands: &mut Commands, path: &mut Path, asked: &Asked, sfx: &Sfx, cm: &CampaignMenus, strings: &HashMap<u32, String>, menu: u32) -> Entered {
+    let Some(kb) = cm.menus.menus.get(&menu).and_then(|m| m.items.iter().find_map(|i| match &i.kind {
         ItemKind::Keyboard(kb) => Some(kb.clone()),
         _ => None,
-    })) else { return };
+    })) else { return Entered::Nothing };
     if kb.keys.is_empty() {
-        return;
+        return Entered::Nothing;
     }
-    let path = &mut menu.path;
     let key = &kb.keys[path.key.min(kb.keys.len() - 1)];
     if let Some(k) = key_step(&kb, path.key, asked) {
         path.key = k;
         play(commands, sfx, SND_MOVE);
-        return;
+        return Entered::Nothing;
     }
     if asked.back {
-        menu.screen = Screen::Campaign(Step::Slot);
-        return;
+        return Entered::Back;
     }
     if !asked.select {
-        return;
+        return Entered::Nothing;
     }
     let label = key.label;
     let longest = kb.longest.max(1) as usize;
     match label {
-        KEY_DONE => {
-            // the keyboard's DONE (0x10d870): nothing typed is its own refusal, with the error sound
-            // and its box, before the campaign is asked for; back on New Campaign after the box's A
-            path.slot = path.campaigns.len();
-            if path.name.is_empty() {
-                open_box(commands, sfx, SND_ERROR, path, string(strings, S_EMPTY_NAME), None);
-                return;
-            }
-            // a name: the campaign saved (the menu's A, 0x100ea0 -> FUN_000f3140 -> the session's
-            // +0x1b0, 0x7e570): "Saving..." first, whatever the name (0x7e570 queues it before it
-            // looks), then its file made; a refusal is a box (FUN_00102300) under the select sound
-            // the keyboard sent
-            console.say(&string(strings, mission::S_SAVING), 1.0);
-            let name = path.name.clone();
-            match create_named(Kind::Campaign, &name, saves, &cm.default_flags) {
-                Ok(()) => {
-                    path.chosen = Some(CampaignSave::new(&name, &cm.default_flags));
-                    path.difficulty = 0;
-                    go_to(commands, sfx, menu, Step::Difficulty);
-                }
-                Err(words) => open_box(commands, sfx, SND_SELECT, path, words, None),
-            }
-        }
+        KEY_DONE => return Entered::Done,
         KEY_BACK => {
             // (a guess: BACK on the default name, standing selected, clears it all, as the
             // first key typed replaces it; no take shows either)
@@ -1306,6 +1592,7 @@ fn name_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx
             }
         }
     }
+    Entered::Nothing
 }
 
 /// The key the d-pad moves to from key `key` (its index in the data) on keyboard `kb`: along its row or
@@ -1333,12 +1620,11 @@ pub(super) fn key_step(kb: &Keyboard, key: usize, asked: &Asked) -> Option<usize
 /// JOIN CAMPAIGN's START (see the module notes): the campaign taken (a new one's flags the defaults,
 /// a saved one's its file's) at the difficulty chosen and at the zone it resumes at
 /// (`campaign_saves::start_level`), saved there (`campaign_saves::restart`, 0x7ede0) and made the
-/// install file's last campaign (`CampaignSaves::played`, FUN_00102210); the status line's saves
-/// (take01's three, whatever was written), the zone's pre-movies, then LOADING and the zone.
-#[allow(clippy::type_complexity)]
+/// install file's last campaign, with the profile in force its last profile (`campaign_saves::played`,
+/// FUN_00102210); the status line's saves (take01's three, whatever was written), the zone's
+/// pre-movies, then LOADING and the zone.
 fn begin(commands: &mut Commands, menu: &mut Menu, sfx: &Sfx, (cm, strings): (&CampaignMenus, &HashMap<u32, String>),
-         (console, campaign, saves, kept): (&mut mission::Console, &mut super::super::flags::Campaign, &mut Saves, &mut CampaignSaves),
-         next: &mut NextState<super::super::AppState>) {
+         (keep, campaign): (&mut ProfileParams, &mut super::super::flags::Campaign), next: &mut NextState<super::super::AppState>) {
     let (flags, save) = match &menu.path.chosen {
         Some(c) => (c.flags.clone(), Some(c.name.clone())),
         None => (cm.default_flags.clone(), None),
@@ -1350,10 +1636,11 @@ fn begin(commands: &mut Commands, menu: &mut Menu, sfx: &Sfx, (cm, strings): (&C
     };
     let n = cm.difficulties[menu.path.difficulty.min(2)];
     campaign.start(flags, save.clone(), n);
-    let (_, wrote) = campaign_saves::restart(campaign, &cm.missions, &cm.default_flags, saves, &file);
-    let kept_last = kept.played(saves, save.as_deref(), menu.path.profile);
+    let (_, wrote) = campaign_saves::restart(campaign, &cm.missions, &cm.default_flags, &mut keep.saves, &file);
+    let profile = keep.profiles.current().name.clone();
+    let kept_last = campaign_saves::played(&mut keep.global, &mut keep.saves, save.as_deref(), &profile);
     for (text, secs) in [(mission::S_SAVING, 1.0), (mission::S_SAVING_CAMPAIGN, 1.0), (mission::S_SAVING, 0.5)] {
-        console.say(&string(strings, text), secs);
+        keep.console.say(&string(strings, text), secs);
     }
     if std::env::var("BF_MISSION_LOG").is_ok() {
         let saved = |w: bool| if w { "saved" } else { "not saved" };

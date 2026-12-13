@@ -5,8 +5,9 @@ keeps them from one run to the next; the `BF_*` hooks that existed before it sti
 the store, the file, the hooks and the change notification. **The OPTIONS screen (#507, [menu.md](menu.md)
 "OPTIONS", `play_settings_menu.rs`) changes the four audio volumes, the Video tab's six rows and the Gameplay
 tab's six rows now**
-(`aim_invert`, `look_sensitivity`, `mouse_sensitivity`, `first_person`, `hud`, `help_line`: #510), a change
-saved at once, and **the volumes are live (#508, [play/sounds-and-test-hooks.md](play/sounds-and-test-hooks.md)
+(AIMING, Look Sensitivity, `mouse_sensitivity`, `first_person`, `hud`, `help_line`: #510), a change
+saved at once (**AIMING and Look Sensitivity are the player profile in force's options since #744**, kept in
+the profiles' save files, not here: "The profile's options" below and [saves.md](saves.md) "Player profiles"), and **the volumes are live (#508, [play/sounds-and-test-hooks.md](play/sounds-and-test-hooks.md)
 "The sound classes")**; **the Video tab (#509, below: "The Video tab") sets the window, VSync, a frame cap and
 the 3D view's brightness**; **the pause menu's SETTINGS row (#514, [play/pause-menu.md](play/pause-menu.md)
 "The items", `play_pause_settings.rs`) opens the same OPTIONS screen over the paused game**, so every row
@@ -20,7 +21,8 @@ and #506.
 
 The first of these that has one:
 
-1. **a `BF_*` hook** of that setting (below: `BF_MUSIC_VOLUME`, `BF_WINDOW_MONITOR`, `BF_AIM_INVERT`);
+1. **a `BF_*` hook** of that setting (below: `BF_MUSIC_VOLUME`, `BF_WINDOW_MONITOR`, `BF_BRIGHTNESS`;
+   `BF_AIM_INVERT` is the player profiles' since #744: play_profiles.rs);
 2. **the file's line** for it;
 3. **the default** (`Settings::default`; each field's doc comment says where its default comes from:
    the game's data with the hash or function address, or "the demo's own").
@@ -37,6 +39,8 @@ settings: gameplay.aim_invert = false (default)
 settings: t 8.07: gameplay.aim_invert false -> true
 settings: t 8.07: wrote C:\Users\...\settings.toml
 ```
+
+(a log from before #744, when AIMING was the key `gameplay.aim_invert`; it is the profile's now.)
 
 A hook's value is **never written to the file** unless the run itself changes that key: the file keeps
 what the file said (`SettingsFile::saved`), so running once with `BF_MUSIC_VOLUME=0.1` doesn't change
@@ -171,8 +175,10 @@ a file that can't be read.
 
 ## The settings
 
-23 keys in five sections (the settings screen's tabs: audio, video, gameplay, controls and language), in `Settings`
-and the `settings!` list (`KEYS`: the order the file lists them). The range is a guard against a typo in a file; the screens' sliders stay inside it by
+18 keys in four sections (the settings screen's tabs: audio, video, gameplay and language), in `Settings`
+and the `settings!` list (`KEYS`: the order the file lists them). The five player profile options that were
+keys until #744 (`aim_invert`, `look_sensitivity`, and the controls section's `trigger_setup`,
+`thumbstick_setup`, `vibration`) are `Settings::profile` now, beside the keys: "The profile's options" below. The range is a guard against a typo in a file; the screens' sliders stay inside it by
 themselves. "Read now" is what the demo does with it today; the others are read by the ticket named.
 
 | Key | Type, range | Default | Where the default comes from | Read by |
@@ -191,20 +197,50 @@ themselves. "Read now" is what the demo does with it today; the others are read 
 | `frame_cap` | whole number | 0 (none) | the demo's own: today's is none | **now**: the frame limiter (`play_video.rs` `limit`), at once; the Video tab's Frame Cap row (#509: OFF, 30, 60, 90, 120, 144, 240); hook `BF_FRAME_CAP`; never in a capture. **A number from 1 to 29 is refused** with a warning (the key keeps its default or an earlier line's value): 30 is the row's lowest and the console's own frame rate (FUN_00068340), and at 2 a second the menus couldn't be used to put it back (the demo's choice). **The game's PAL 25** (the same function sets 25 on a PAL console without the 60 Hz flag) **is deliberately not offered** (the product owner's decision of 2026-12-07): it was the television's rate, not a pace a player on a monitor picks |
 | `brightness` | 0 to 2 | 1.0 | the demo's own: the game's gamma ramp is the identity (FUN_00068340 calls FUN_00067d90 with 1.0), no option changes it | **now**: the 3D view's brightness pass (`play_brightness.rs`), at once; the Video tab's Brightness slider (#509: 0% to 200%, 100% as drawn); hook `BF_BRIGHTNESS` |
 | **gameplay** | | | | |
-| `aim_invert` | true / false | false | the game's `aim-invert-enabled` of the profile (profile-default.xmb h_e33245af, FUN_001a3030; true in profile-inverted.xmb) | **now**: the mouse's look (`play.rs` `read_input`) and the turret gun's; written by the OPTIONS screen's Gameplay tab (#507, `play_settings_menu.rs`), in the front end and from the pause menu's SETTINGS (the pause menu's own AIMING row wrote it until #760); hook `BF_AIM_INVERT` |
-| `look_sensitivity` | 0 to 1 | 0.5 | the game's Look Sensitivity, the profile's `aim-sensitivity` (h_097a1c2e); the pad's look factor is this plus 0.5 (FUN_001e7a40) | written by the OPTIONS screen's Look Sensitivity (#510, the game's words, the number beside it the pad's factor x0.5 to x1.5); **it is the pad's: nothing turns the view by it until the pad's play lands (#154)**, the mouse has `mouse_sensitivity` (`BF_PAUSE_LOG`'s look line prints the factor) |
 | `mouse_sensitivity` | 0.05 to 10 | 1.0 | the demo's own (decision 4): a factor on the mouse look's 0.004 radians a pixel | **now**: the mouse's look (`play.rs` `read_input`) and the turret gun's, every frame, so a change acts at the next mouse move; written by the OPTIONS screen's Mouse Sensitivity (#510: twenty-one steps, x0.1 to x10, x1 in the middle) |
 | `first_person` | true / false | false | the demo's own (#268: P toggles the view, which starts off) | **now**: the view the demo starts in and, when the setting changes, the view at once (`play_first_person.rs` `FirstPerson`'s creation and `toggle`); P still toggles the view in play and leaves the setting alone; `BF_FIRST_PERSON` decides the start over it; written by the OPTIONS screen's First-Person View (#510) |
 | `hud` | true / false | true | the demo's own: it is drawn, unless `BF_NO_HUD` | **now**: where `BF_NO_HUD` is read (`play_hud.rs` `no_hud`, asked once for a level as it starts and kept in `HudOff`: the HUD is all there or all away for the level, so a change comes with the next level), and `BF_NO_HUD` still wins; the Squad Command menu and the item list are made with it off (only `BF_NO_HUD` takes them away), and a turret's controls line stays (its three rings go: #478); written by the OPTIONS screen's HUD (#510) |
 | `help_line` | true / false | false | the demo's own: H toggles it, hidden at the start | **now**: the controls panel's start state (`play_testmap.rs` `spawn_test_map`) and at once when it changes (`play.rs` `read_input`); the panel is the test map's (`--test`), so this changes something there only; written by the OPTIONS screen's Help Line (#510) |
 | `subtitles` | true / false | false | the demo's own: off (#382's acceptance; the movies' subtitles are always on, the game's) | #382 reads it; **no row yet**: it waits until #382 has subtitles to show (#510, the product owner's decision 5) |
-| **controls** | | | | |
-| `trigger_setup` | `"default"`, `"lefty"` | `"default"` | PROFILE OPTIONS' Trigger Setup (h_e760c6e6): the profile's `trigger-invert-enabled` (h_0f3499e2) false | #511, the pad's play #154 |
-| `thumbstick_setup` | `"default"`, `"lefty"`, `"legacy"`, `"legacy-left"` | `"default"` | PROFILE OPTIONS' Thumbstick Setup (h_e8e32532): the profile's `stick-invert-enabled` (h_160d7ccc) and `legacy-stick-enabled` (h_e4cd4901) both false | #511, the pad's play #154 |
-| `vibration` | true / false | true | PROFILE OPTIONS' Controller Vibration (h_17cb3b5a): the profile's `vibration-enabled` (h_f189231f) true | #511 shows it; the rumble itself is #149's |
 | **language** | | | | |
 | `text_language` | `"en"`, `"de"`, `"es"`, `"fr"`, `"it"` | the Windows language if the game has it, else `"en"` (always `"en"` in a test run) | the game took the console's dashboard language once at start-up (XGetLanguage, FUN_001ea2e0), and ships exactly these five (the folders and suffixes, FUN_001eb060 and 0x1eb090); decision 6 | #512 |
 | `voice_language` | the same | as `text_language` | a setting of its own, decision 6 | #513 |
+
+### The profile's options (#744)
+
+`Settings::profile` (a `saves::ProfileOptions`) holds the options of the player profile in force
+([saves.md](saves.md) "Player profiles", `play_profiles.rs`): set as Reloaded starts from the last profile
+(DEFAULT without one), and by every choice of a profile after. They are not keys: the profile's own save file
+keeps a made profile's, and DEFAULT's and INVERTED's are the game's (common's profile-default.xmb and
+profile-inverted.xmb). Their names and words in a profile's file are the ones the keys had:
+
+| Option | Type, range | DEFAULT's | Where it comes from | Read by |
+|---|---|---|---|---|
+| `aim_invert` | true / false | false (INVERTED's true) | the game's `aim-invert-enabled` of the profile (profile-default.xmb h_e33245af, FUN_001a3030) | **now**: the mouse's look (`play.rs` `read_input`), the turret gun's and the vehicles' cameras; the OPTIONS screen's AIMING (Gameplay tab) and PROFILE OPTIONS' AIMING; `BF_AIM_INVERT` over it for a run (play_profiles.rs) |
+| `look_sensitivity` | 0 to 1 | 0.5 | the game's Look Sensitivity, the profile's `aim-sensitivity` (h_097a1c2e); the pad's look factor is this plus 0.5 (FUN_001e7a40) | the OPTIONS screen's Look Sensitivity (#510, the number beside it the pad's factor x0.5 to x1.5) and PROFILE OPTIONS' slider; **it is the pad's: nothing turns the view by it until the pad's play lands (#154)**, the mouse has `mouse_sensitivity` (`BF_PAUSE_LOG`'s look line prints the factor) |
+| `trigger_setup` | `"default"`, `"lefty"` | `"default"` | PROFILE OPTIONS' Trigger Setup (h_e760c6e6): the profile's `trigger-invert-enabled` (h_0f3499e2) | PROFILE OPTIONS shows and sets it; the pad's play #154 |
+| `thumbstick_setup` | `"default"`, `"lefty"`, `"legacy"`, `"legacy-left"` | `"default"` | PROFILE OPTIONS' Thumbstick Setup (h_e8e32532): the profile's `stick-invert-enabled` (h_160d7ccc) and `legacy-stick-enabled` (h_e4cd4901) | PROFILE OPTIONS; the pad's play #154 |
+| `vibration` | true / false | true | PROFILE OPTIONS' Controller Vibration (h_17cb3b5a): the profile's `vibration-enabled` (h_f189231f) | PROFILE OPTIONS; the rumble itself is #149's |
+
+**The OPTIONS screen's two rows follow the profile's rule** (`play_settings_menu.rs` `store`, play_profiles.rs
+`ProfileParams::options_changed`): on a made profile a change goes into its record and is saved at once
+("Saving..." on the status line, once while it shows); on a built-in AIMING swaps DEFAULT and INVERTED, the
+last profile saved, silently, and Look Sensitivity is refused with the error sound (a built-in holds the game's
+options alone: Reloaded's own rule, the product owner may want it otherwise). The Gameplay tab's X puts the two
+back with the rule too.
+
+**An older settings.toml's five lines** are read as Reloaded starts and said (`` `aim_invert` is a player
+profile's option since #744, not a setting ``), and **stay in the file**, written back as they are (`Extra`),
+until the profiles' start has what they said. The start takes `aim_invert = true` (its last line that reads,
+as a key's last line wins) as INVERTED when there is no last profile yet, and saves it as the last profile,
+so a player who had inverted aiming keeps it; the other four are said on the console and not kept (DEFAULT
+and INVERTED can't hold them, and a made profile has its own). The file drops the lines and is due
+(`drop_moved`) once that save has written, or at the start when nothing needed carrying (no `aim_invert =
+true`, or a last profile already there). A run that can't write it keeps INVERTED for itself and leaves the
+lines for a later run (#744's review): an install file that can't be read, a write that fails, or a run that
+reads the settings file but has no saves folder (one with a `BF_EDITOR_*` hook alone, or `BF_SAVES_DIR=none`:
+[saves.md](saves.md) "Test runs never touch the saves"). A test run reads no settings file unless
+`BF_SETTINGS` names one, so none of this happens in one.
 
 The Windows language is `GetUserDefaultUILanguage`'s primary language id (English 0x09, German 0x07,
 Spanish 0x0a, French 0x0c, Italian 0x10: winnt.h); off Windows, the two letters of `LC_ALL`,
@@ -224,10 +260,10 @@ line, once there is one, wins.
   comment (the default's source and who reads it), then optionally `, range LO..=HI` and `, hook
   "BF_NAME"`. The struct field, `Default`, the file's line, the log, the hook, the range check and the
   saving all come from that line; the test `every_default_round_trips` checks the default writes and
-  reads back and counts the keys (23: change it with the list). A new *kind* of value is a `Value`
+  reads back and counts the keys (18: change it with the list). A new *kind* of value is a `Value`
   (`show` and `parse`).
 * **A hook for a setting** is `, hook "BF_NAME"` on its entry: the variable's value is read as the file's
-  text would be (`BF_AIM_INVERT=1` or `true`), and an unusable one is a warning that leaves the file's
+  text would be (`BF_BRIGHTNESS=1.5`), and an unusable one is a warning that leaves the file's
   value.
 
 ## What reads the settings now
@@ -249,8 +285,10 @@ line, once there is one, wins.
   the `music` setting's hook as before. `play.rs`'s `AMBIENCE_VOLUME` (0.8, a bed's own volume under
   the music in the picker's and the fallback's mix: the demo's own) is a bed's `own`, no slider
   among it.
-* **AIMING** (`aim_invert`): **set on the OPTIONS screen's Gameplay tab only** (#510's AIMING row, which
-  writes it at once), in the front end and in play from the pause menu's SETTINGS (#514). **The pause menu's
+* **AIMING** (`Settings::profile.aim_invert`, the profile in force's since #744: "The profile's options"
+  above): **set on the OPTIONS screen's Gameplay tab** (#510's AIMING row, which changes it at once under the
+  profile's rule), in the front end and in play from the pause menu's SETTINGS (#514), and on PROFILE OPTIONS
+  for a new profile. **The pause menu's
   own AIMING row is gone since #760** (the product owner's decision of 2026-12-13, which reverses their
   decision 10 of 2026-12-06 to keep the game's row; [play/pause-menu.md](play/pause-menu.md) "The items"):
   from #40 to #760 its spinner started from the setting and wrote it when the menu closed by anything but B
@@ -259,12 +297,13 @@ line, once there is one, wins.
   screen's row is the one writer. The mouse look and the turret gun read it every frame (`AimInvert` is the
   plain value type they make of it, `pitched` the look's pitch), so a change made from the pause menu acts at
   the first look after its close. **It survives a restart** (it was kept for the run only: `AimInvert` was a
-  resource of its own).
+  resource of its own): in settings.toml from #510 to #744, in the profile since (a made profile's file, or
+  the last profile when it is DEFAULT or INVERTED).
 * **The mouse look's sensitivity** (`mouse_sensitivity`, #510): `Settings::mouse_turn()` is the mouse look's
   0.004 radians a pixel (`MOUSE_TURN`, which was a constant in `play.rs` `read_input` and another in
   `play_turret_gun.rs`) times the setting, read every frame by both, over the scope's zoom as before. At the
   default (x1) it is the same f32 to the bit, so a run on the defaults turns as it always did. The
-  pad's Look Sensitivity (`look_sensitivity`) is the game's slider: its factor is the value + 0.5
+  pad's Look Sensitivity (`Settings::profile.look_sensitivity`, the profile's since #744) is the game's slider: its factor is the value + 0.5
   (`Settings::pad_look()`, FUN_001e7a40's into the input object's +0xc), which the pad's play will
   multiply the right stick's turn by (0x133885: #154). **Look Sensitivity is for the pad: nothing reads it
   until #154, so moving it changes nothing in play today;** the mouse's own slider is Mouse Sensitivity.
@@ -456,8 +495,8 @@ Every change is applied and saved at once, as in the front end (decision 2), and
 | Help Line | in a later `--test` session: it is the test map's controls panel, which takes the setting as that map starts, and the pause menu doesn't open in a test session |
 
 No row needs a restart, so no description changed. Aiming is this screen's GAMEPLAY row alone since #760 (the pause
-menu's own AIMING spinner, which was the same value, `Settings::aim_invert`, and kept a moved choice as SETTINGS
-opened, is gone): SETTINGS, the GAMEPLAY tab (Q from AUDIO, `tab_prev`), AIMING, Left or Right, Back, and the look
+menu's own AIMING spinner, which was the same value, then `Settings::aim_invert`, and kept a moved choice as SETTINGS
+opened, is gone; the value is the profile's since #744, and the row follows the profile's rule): SETTINGS, the GAMEPLAY tab (Q from AUDIO, `tab_prev`), AIMING, Left or Right, Back, and the look
 after the close turns the other way.
 
 ## Test hooks
@@ -466,7 +505,7 @@ after the close turns the other way.
 |---|---|
 | `BF_SETTINGS=<file>` | read and write that file instead of the player's, in any run (a test run too); copy a test's file fresh before each run, as a run writes it when a value changes. `none`: no file, nothing written, the test run's English defaults. **An agent's run with none of the test-run markers must set `BF_SETTINGS=none`** (the table above) |
 | `BF_SETTINGS_LOG=1` | print each key's value and its source (`default`, `file line n`, `hook BF_...`) as the demo starts, then each change and each write with the run's time (the clock below) |
-| `BF_TEST_SETTINGS=<key>=<value>@<s>[;...]` | set those values that many seconds into the run, through `ResMut<Settings>` as a screen would: `music=0.3@2;aim_invert=true@5`. The way to try a key's change, the notification and the saving before a screen exists. A test hook: a run with it is a test run (no player's file). The seconds are **`BF_TEST_PAUSE`'s clock** (`RunClock` is `pause_menu::real_dt`, the clock of `BF_TEST_PAUSE` and `BF_PAUSE_LOG`): real time, the capture's steps under `BF_CAPTURE`, and nothing while the LOADING cover is up or a capture warms up. **That clock runs in a level (a `BF_MAP` run, or a capture of one) and stands at 0 while a capture is in the front end** (`BF_MENU_PRESS` with `BF_CAPTURE` and no `BF_MAP`): the capture's warm-up (`WARMUP` in play.rs, 60 frames) is only counted down by a level, so in the front end `BF_TEST_SETTINGS` changes timed past 0 don't happen until a level has warmed up (checked: `master=0.5@0;speech=0.2@1;music=0.3@2` with `BF_MENU_FRAMES=80` makes only the first, at `t 0.00`; a front-end capture that goes through the campaign menus and a briefing into the tutorial has the clock running from the level on, below). In a level a change lands in the same captured frame every run and the logs' times line up (the pause menu's AIMING flip that `BF_TEST_PAUSE="...;a@8"` made before #760 was `t 8.07` in both). A change is made in the first frame whose clock has reached its time. The OPTIONS screen (#507) didn't need one: its captures drive it with `BF_MENU_PRESS` (holds too: `right@9.0:3.0`) and read the values back with `BF_SETTINGS_LOG`, whose times then stand at `t 0.00`, the lines' order telling |
+| `BF_TEST_SETTINGS=<key>=<value>@<s>[;...]` | set those values that many seconds into the run, through `ResMut<Settings>` as a screen would: `music=0.3@2;first_person=true@5` (keys only: the profile's options aren't keys since #744, so `aim_invert=...` is warned about as no setting; `BF_AIM_INVERT` sets AIMING for a run, the settings screen changes it in one). The way to try a key's change, the notification and the saving before a screen exists. A test hook: a run with it is a test run (no player's file). The seconds are **`BF_TEST_PAUSE`'s clock** (`RunClock` is `pause_menu::real_dt`, the clock of `BF_TEST_PAUSE` and `BF_PAUSE_LOG`): real time, the capture's steps under `BF_CAPTURE`, and nothing while the LOADING cover is up or a capture warms up. **That clock runs in a level (a `BF_MAP` run, or a capture of one) and stands at 0 while a capture is in the front end** (`BF_MENU_PRESS` with `BF_CAPTURE` and no `BF_MAP`): the capture's warm-up (`WARMUP` in play.rs, 60 frames) is only counted down by a level, so in the front end `BF_TEST_SETTINGS` changes timed past 0 don't happen until a level has warmed up (checked: `master=0.5@0;speech=0.2@1;music=0.3@2` with `BF_MENU_FRAMES=80` makes only the first, at `t 0.00`; a front-end capture that goes through the campaign menus and a briefing into the tutorial has the clock running from the level on, below). In a level a change lands in the same captured frame every run and the logs' times line up (the pause menu's AIMING flip that `BF_TEST_PAUSE="...;a@8"` made before #760 was `t 8.07` in both). A change is made in the first frame whose clock has reached its time. The OPTIONS screen (#507) didn't need one: its captures drive it with `BF_MENU_PRESS` (holds too: `right@9.0:3.0`) and read the values back with `BF_SETTINGS_LOG`, whose times then stand at `t 0.00`, the lines' order telling |
 | `BF_MUSIC_VOLUME=<0-1>` | the `music` setting (as before) |
 | `BF_SOUND_LOG=1`, `BF_SOUND_PROBE=1` | #508: each voice's line says how its gain was made (`[class ambient (2): own 0.80 x sound_effects 0.50 x master 1.00 = gain 0.40]`), a change of the sliders prints the voices it moved, and the probe starts one silent voice of each class and prints the sink volumes ([play/sounds-and-test-hooks.md](play/sounds-and-test-hooks.md) "The sound classes") |
 | `BF_WINDOW_MONITOR=<n>` | the `monitor` setting (as before); a saved `window_position` isn't used with it set |
@@ -474,12 +513,18 @@ after the close turns the other way.
 | `BF_FRAME_CAP=<n>` | the `frame_cap` setting (#509): frames a second, 0 none; the limiter isn't installed under `BF_CAPTURE`. A number from 1 to 29 is refused with a warning (the cap stays off) |
 | `BF_BRIGHTNESS=<0 to 2>` | the `brightness` setting (#509): the 3D view's brightness pass from the first frame, in a capture too (`1` leaves the pass out: the frames are the default's) |
 | `BF_VIDEO_LOG=1` | #509: the monitors, what the Video tab applies and why, the answers to its question, the warnings of a window that fell back, and once a second `<n> frames in <s> s (cap, vsync)` (the cap's measurement); see "The Video tab" |
-| `BF_AIM_INVERT=<0/1>` | the `aim_invert` setting (new): the look and the OPTIONS screen's AIMING row start as that says (the pause menu's AIMING did until #760 took it off) |
+| `BF_AIM_INVERT=<0/1>` | AIMING over the player profile in force, for the run (play_profiles.rs since #744; the `aim_invert` setting's hook from #506 to #744): the look and the OPTIONS screen's AIMING row start as that says, through the run's choices of a profile, until a profile screen changes AIMING; never saved ([saves.md](saves.md) "Player profiles") |
 | `BF_PAUSE_LOG=1` | with `BF_TEST_PAUSE`'s `look:<px>` (#510): `t 1.47: look 100 px down: pitch -0.400, AIMING STANDARD, mouse x1 (0.00400 rad a pixel), pad look x1.00`: the pitch the push gave, AIMING, Mouse Sensitivity and the radians a pixel it came to, and the pad's look factor (Look Sensitivity + 0.5) |
 | `BF_FIRST_PERSON=1` / `body` | the first-person view's start, over the `first_person` setting; any other value starts out of it |
 | `BF_NO_HUD=1` | no HUD, over the `hud` setting (it is either one that turns it off) |
 
 ## How it was checked
+
+**The recipes below that read or set `aim_invert`, `look_sensitivity` or the controls section are from before
+#744**, which moved those five out of the file into the player profiles ("The profile's options"): on today's
+build their file lines are read and said, and dropped once the profiles have what they said, `BF_TEST_SETTINGS`
+doesn't take them, and
+`BF_AIM_INVERT` is the profiles' hook. How #744 was checked is in [saves.md](saves.md) "Player profiles".
 
 The commands set `BF_DATA_DIR`, and `APPDATA` to a folder of the test's own (never the real one).
 `<fake>` is that folder with a player's file in it: `[audio] music = 0.3` and `master = loud`,

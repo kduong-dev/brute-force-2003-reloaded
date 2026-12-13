@@ -181,7 +181,8 @@ impl PauseSettings {
         let (start, back) = pause.hook_pads();
         asked.select |= asked.start || start;
         asked.back |= back || pads.iter().any(|g| g.just_pressed(GamepadButton::Select));
-        let left = options::input(&mut p.commands, &mut page, &asked, &held, sfx, &mut p.opts, Fit::Game, moved, dt, now);
+        // (the settings sheet's input leaves by Back alone: Accept is PROFILE OPTIONS', a page this screen never opens)
+        let left = options::input(&mut p.commands, &mut page, &asked, &held, sfx, &mut p.opts, Fit::Game, moved, dt, now) == options::Leave::Back;
         up.page = Some(page);
         if pause.logging() && (asked != Default::default() || left) {
             let pressed: Vec<&str> = [(asked.up, "up"), (asked.down, "down"), (asked.left, "left"), (asked.right, "right"), (asked.select, "A"), (asked.back, "B"),

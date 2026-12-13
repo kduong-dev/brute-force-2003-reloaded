@@ -292,11 +292,20 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   in the game's font records with their own animations; START on JOIN CAMPAIGN starts the campaign
   taken at the difficulty chosen (its zone's movies, LOADING, the zone): a new one on the tutorial, a
   saved one at the zone it resumes at. Since #741 SELECT CAMPAIGN lists the saved campaigns, opens on
-  the last one played and deletes with X (its question in the message box `h_0ec41ef2`), and ENTER
-  NAME's DONE makes the campaign's file (a refusal in the same box): [campaign.md](campaign.md)
-  "Saved campaigns", [saves.md](saves.md). Each screen, what it draws and what's stubbed (profiles
-  #744, SELECT MISSION #742, QUICK CAMPAIGN and RESUME LAST #743): [mission.md](mission.md). X reaches
-  the path on SELECT CAMPAIGN only (play_menu.rs `input`; `BF_MENU_PRESS`'s `x`).
+  the last one played and deletes with X (its question in #744's message box `h_0ec41ef2`), and ENTER
+  NAME's DONE makes the campaign's file (a refusal in the same box): [campaign.md](campaign.md) "Saved
+  campaigns", [saves.md](saves.md). Each screen, what it draws and what's stubbed (SELECT MISSION #742,
+  QUICK CAMPAIGN and RESUME LAST #743): [mission.md](mission.md). SELECT PROFILE's own (#744): the made
+  profiles in its list, New Profile (A on its row, or Y) through ENTER NAME (h_105c24bb) and PROFILE
+  OPTIONS (h_edfe1721, drawn as a page of the OPTIONS screen below, `play_settings_menu.rs`
+  `PROFILE_TAB`), Delete Profile (X) and the refusals in the message box: the table in
+  [mission.md](mission.md), the profiles themselves in [saves.md](saves.md) "Player profiles". X reaches
+  the path on SELECT PROFILE and SELECT CAMPAIGN, Y on SELECT PROFILE (play_menu.rs `input`;
+  `BF_MENU_PRESS`'s `x` and `y`). **The OPTIONS screen below has no list of profiles before it** (the
+  game's OPTIONS opened PROFILE OPTIONS from a profile list, h_edfe1721 for a made one): Reloaded's
+  OPTIONS is its own tabbed screen, and its AIMING and Look Sensitivity rows change the profile in force
+  (#744); a made profile's Trigger Setup, Thumbstick Setup and Controller Vibration are set on New
+  Profile's PROFILE OPTIONS only, so far.
 * **OPTIONS** (#507, Settings 2 of the settings epic #8: `play_settings_menu.rs`). The main
   menu's OPTIONS (the game's word, `h_1eb07ca1`) opens the demo's settings screen, with the select
   sound alone. Its rows read and write `Settings` ([settings.md](settings.md)): a change applies
@@ -458,11 +467,14 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     follow a window the player drags to another monitor or pulls to another size while nothing is staged
     ([settings.md](settings.md) "The Video tab"); and GAMEPLAY (#510, six rows; [settings.md](settings.md)):
     **AIMING** (PROFILE OPTIONS' first row: label `h_046fc94b`, STANDARD `h_19b09350` / INVERTED
-    `h_fb3623f4`; `Settings::aim_invert`, written here at once; the pause menu's own AIMING row, the same
-    value written when that menu closed, went with #760, so this row is the one place it is set, from the
-    pause menu by its SETTINGS), **Look Sensitivity** (PROFILE OPTIONS' fourth row: label
+    `h_fb3623f4`; the profile in force's `Settings::profile.aim_invert` since #744, changed here at once
+    under the profile's rule: saved into a made profile with "Saving...", DEFAULT and INVERTED swapped on a
+    built-in, [settings.md](settings.md) "The profile's options"; the pause menu's own AIMING row, the same
+    value written when that menu closed, went with #760, so this row and PROFILE OPTIONS are where it is set,
+    from the pause menu by its SETTINGS), **Look Sensitivity** (PROFILE OPTIONS' fourth row: label
     `h_f4ca164e`, its slider `h_ee20d49a`, description `h_127d0b7f` "Increase or decrease look
-    sensitivity."; `Settings::look_sensitivity` 0 to 1, default 0.5, the number beside it the pad's look
+    sensitivity."; the profile in force's `Settings::profile.look_sensitivity` 0 to 1, default 0.5 (refused
+    with the error sound on DEFAULT and INVERTED, #744), the number beside it the pad's look
     factor, the value + 0.5 (FUN_001e7a40): x0.5 to x1.5; **it is the pad's: nothing turns the view by it
     until the pad's play lands (#154), so moving it changes nothing in play today**), **Mouse Sensitivity** (the demo's own: "Mouse Sensitivity:" / "Increase or decrease
     mouse sensitivity."; `Settings::mouse_sensitivity`, a slider of twenty-one steps through
