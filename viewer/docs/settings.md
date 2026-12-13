@@ -185,7 +185,7 @@ themselves. "Read now" is what the demo does with it today; the others are read 
 | `frame_cap` | whole number | 0 (none) | the demo's own: today's is none | **now**: the frame limiter (`play_video.rs` `limit`), at once; the Video tab's Frame Cap row (#509: OFF, 30, 60, 90, 120, 144, 240); hook `BF_FRAME_CAP`; never in a capture. **A number from 1 to 29 is refused** with a warning (the key keeps its default or an earlier line's value): 30 is the row's lowest and the console's own frame rate (FUN_00068340), and at 2 a second the menus couldn't be used to put it back (the demo's choice). **The game's PAL 25** (the same function sets 25 on a PAL console without the 60 Hz flag) **is deliberately not offered** (the product owner's decision of 2026-12-07): it was the television's rate, not a pace a player on a monitor picks |
 | `brightness` | 0 to 2 | 1.0 | the demo's own: the game's gamma ramp is the identity (FUN_00068340 calls FUN_00067d90 with 1.0), no option changes it | **now**: the 3D view's brightness pass (`play_brightness.rs`), at once; the Video tab's Brightness slider (#509: 0% to 200%, 100% as drawn); hook `BF_BRIGHTNESS` |
 | **gameplay** | | | | |
-| `aim_invert` | true / false | false | the game's `aim-invert-enabled` of the profile (profile-default.xmb h_e33245af, FUN_001a3030; true in profile-inverted.xmb) | **now**: the mouse's look (`play.rs` `read_input`) and the turret gun's; written by the pause menu's AIMING and the OPTIONS screen's (#507, `play_settings_menu.rs`); hook `BF_AIM_INVERT` |
+| `aim_invert` | true / false | false | the game's `aim-invert-enabled` of the profile (profile-default.xmb h_e33245af, FUN_001a3030; true in profile-inverted.xmb) | **now**: the mouse's look (`play.rs` `read_input`) and the turret gun's; written by the OPTIONS screen's Gameplay tab (#507, `play_settings_menu.rs`), in the front end and from the pause menu's SETTINGS (the pause menu's own AIMING row wrote it until #760); hook `BF_AIM_INVERT` |
 | `look_sensitivity` | 0 to 1 | 0.5 | the game's Look Sensitivity, the profile's `aim-sensitivity` (h_097a1c2e); the pad's look factor is this plus 0.5 (FUN_001e7a40) | written by the OPTIONS screen's Look Sensitivity (#510, the game's words, the number beside it the pad's factor x0.5 to x1.5); **it is the pad's: nothing turns the view by it until the pad's play lands (#154)**, the mouse has `mouse_sensitivity` (`BF_PAUSE_LOG`'s look line prints the factor) |
 | `mouse_sensitivity` | 0.05 to 10 | 1.0 | the demo's own (decision 4): a factor on the mouse look's 0.004 radians a pixel | **now**: the mouse's look (`play.rs` `read_input`) and the turret gun's, every frame, so a change acts at the next mouse move; written by the OPTIONS screen's Mouse Sensitivity (#510: twenty-one steps, x0.1 to x10, x1 in the middle) |
 | `first_person` | true / false | false | the demo's own (#268: P toggles the view, which starts off) | **now**: the view the demo starts in and, when the setting changes, the view at once (`play_first_person.rs` `FirstPerson`'s creation and `toggle`); P still toggles the view in play and leaves the setting alone; `BF_FIRST_PERSON` decides the start over it; written by the OPTIONS screen's First-Person View (#510) |
@@ -243,16 +243,17 @@ line, once there is one, wins.
   the `music` setting's hook as before. `play.rs`'s `AMBIENCE_VOLUME` (0.8, a bed's own volume under
   the music in the picker's and the fallback's mix: the demo's own) is a bed's `own`, no slider
   among it.
-* **AIMING** (`aim_invert`): the pause menu's spinner (`play_pause_menu.rs`) starts from it and, when the
-  menu closes on A, writes it (`apply_aim`) **if the player moved the spinner off the choice the menu opened
-  with** (`Menu::aim_to_apply`: it used to compare with the setting as it stood at the close, and wrote the
-  opening choice over a change made from outside while the menu was up, which #514's OPTIONS from the pause
-  menu would do); the OPTIONS screen's Gameplay tab has the same row, writing it at once (#510): **one value
-  for the two screens**. Since #514 the pause menu's SETTINGS keeps a moved spinner before it opens that
-  screen, and the spinner shows the setting as the screen left it when it comes back (`Menu::settings_closed`),
-  so neither undoes the other. The mouse look and the turret gun read it every
-  frame. **It survives a restart** (it was kept for the run only: `AimInvert` was a resource of its own,
-  and is now a plain value type the menu keeps its choice in).
+* **AIMING** (`aim_invert`): **set on the OPTIONS screen's Gameplay tab only** (#510's AIMING row, which
+  writes it at once), in the front end and in play from the pause menu's SETTINGS (#514). **The pause menu's
+  own AIMING row is gone since #760** (the product owner's decision of 2026-12-13, which reverses their
+  decision 10 of 2026-12-06 to keep the game's row; [play/pause-menu.md](play/pause-menu.md) "The items"):
+  from #40 to #760 its spinner started from the setting and wrote it when the menu closed by anything but B
+  (`apply_aim`, if the player had moved the spinner off the choice the menu opened with: `Menu::aim_to_apply`),
+  and #514's SETTINGS kept a moved spinner before it opened the screen; all of that went with the row, so the
+  screen's row is the one writer. The mouse look and the turret gun read it every frame (`AimInvert` is the
+  plain value type they make of it, `pitched` the look's pitch), so a change made from the pause menu acts at
+  the first look after its close. **It survives a restart** (it was kept for the run only: `AimInvert` was a
+  resource of its own).
 * **The mouse look's sensitivity** (`mouse_sensitivity`, #510): `Settings::mouse_turn()` is the mouse look's
   0.004 radians a pixel (`MOUSE_TURN`, which was a constant in `play.rs` `read_input` and another in
   `play_turret_gun.rs`) times the setting, read every frame by both, over the scope's zoom as before. At the
@@ -419,8 +420,9 @@ Back only leaves (the product owner's rule), so these three are the screen's one
 
 ## From the pause menu (#514)
 
-The pause menu's SETTINGS row (Reloaded's own, between AIMING and QUIT: [play/pause-menu.md](play/pause-menu.md)
-"The items") opens **the same OPTIONS screen** over the paused game: one screen, two hosts. `play_settings_menu.rs`
+The pause menu's SETTINGS row (Reloaded's own, before QUIT, in the place the game's AIMING had until #760 took
+that row off: [play/pause-menu.md](play/pause-menu.md) "The items") opens **the same OPTIONS screen** over the
+paused game: one screen, two hosts. `play_settings_menu.rs`
 keeps the screen (its page, `options::input`, `options::build`, the `options::Frame` of colours and clocks) and
 the front end's `play_menu.rs` and the pause menu's `play_pause_settings.rs` each give it a place, keys and a
 clock: the front end its 640 x 480 screen and the menu clock, the paused game the pause menu's root over the
@@ -447,9 +449,10 @@ Every change is applied and saved at once, as in the front end (decision 2), and
 | HUD | with the next level, as its description says |
 | Help Line | in a later `--test` session: it is the test map's controls panel, which takes the setting as that map starts, and the pause menu doesn't open in a test session |
 
-No row needs a restart, so no description changed. The pause menu's own AIMING spinner and the screen's AIMING row
-are one value (`Settings::aim_invert`): A on SETTINGS keeps a moved spinner first, and the spinner shows the setting as
-the screen left it when the menu comes back.
+No row needs a restart, so no description changed. Aiming is this screen's GAMEPLAY row alone since #760 (the pause
+menu's own AIMING spinner, which was the same value, `Settings::aim_invert`, and kept a moved choice as SETTINGS
+opened, is gone): SETTINGS, the GAMEPLAY tab (Q from AUDIO, `tab_prev`), AIMING, Left or Right, Back, and the look
+after the close turns the other way.
 
 ## Test hooks
 
@@ -457,7 +460,7 @@ the screen left it when the menu comes back.
 |---|---|
 | `BF_SETTINGS=<file>` | read and write that file instead of the player's, in any run (a test run too); copy a test's file fresh before each run, as a run writes it when a value changes. `none`: no file, nothing written, the test run's English defaults. **An agent's run with none of the test-run markers must set `BF_SETTINGS=none`** (the table above) |
 | `BF_SETTINGS_LOG=1` | print each key's value and its source (`default`, `file line n`, `hook BF_...`) as the demo starts, then each change and each write with the run's time (the clock below) |
-| `BF_TEST_SETTINGS=<key>=<value>@<s>[;...]` | set those values that many seconds into the run, through `ResMut<Settings>` as a screen would: `music=0.3@2;aim_invert=true@5`. The way to try a key's change, the notification and the saving before a screen exists. A test hook: a run with it is a test run (no player's file). The seconds are **`BF_TEST_PAUSE`'s clock** (`RunClock` is `pause_menu::real_dt`, the clock of `BF_TEST_PAUSE` and `BF_PAUSE_LOG`): real time, the capture's steps under `BF_CAPTURE`, and nothing while the LOADING cover is up or a capture warms up. **That clock runs in a level (a `BF_MAP` run, or a capture of one) and stands at 0 while a capture is in the front end** (`BF_MENU_PRESS` with `BF_CAPTURE` and no `BF_MAP`): the capture's warm-up (`WARMUP` in play.rs, 60 frames) is only counted down by a level, so in the front end `BF_TEST_SETTINGS` changes timed past 0 don't happen until a level has warmed up (checked: `master=0.5@0;speech=0.2@1;music=0.3@2` with `BF_MENU_FRAMES=80` makes only the first, at `t 0.00`; a front-end capture that goes through the campaign menus and a briefing into the tutorial has the clock running from the level on, below). In a level a change lands in the same captured frame every run and the logs' times line up (the AIMING flip that `BF_TEST_PAUSE="...;a@8"` makes is `t 8.07` in both). A change is made in the first frame whose clock has reached its time. The OPTIONS screen (#507) didn't need one: its captures drive it with `BF_MENU_PRESS` (holds too: `right@9.0:3.0`) and read the values back with `BF_SETTINGS_LOG`, whose times then stand at `t 0.00`, the lines' order telling |
+| `BF_TEST_SETTINGS=<key>=<value>@<s>[;...]` | set those values that many seconds into the run, through `ResMut<Settings>` as a screen would: `music=0.3@2;aim_invert=true@5`. The way to try a key's change, the notification and the saving before a screen exists. A test hook: a run with it is a test run (no player's file). The seconds are **`BF_TEST_PAUSE`'s clock** (`RunClock` is `pause_menu::real_dt`, the clock of `BF_TEST_PAUSE` and `BF_PAUSE_LOG`): real time, the capture's steps under `BF_CAPTURE`, and nothing while the LOADING cover is up or a capture warms up. **That clock runs in a level (a `BF_MAP` run, or a capture of one) and stands at 0 while a capture is in the front end** (`BF_MENU_PRESS` with `BF_CAPTURE` and no `BF_MAP`): the capture's warm-up (`WARMUP` in play.rs, 60 frames) is only counted down by a level, so in the front end `BF_TEST_SETTINGS` changes timed past 0 don't happen until a level has warmed up (checked: `master=0.5@0;speech=0.2@1;music=0.3@2` with `BF_MENU_FRAMES=80` makes only the first, at `t 0.00`; a front-end capture that goes through the campaign menus and a briefing into the tutorial has the clock running from the level on, below). In a level a change lands in the same captured frame every run and the logs' times line up (the pause menu's AIMING flip that `BF_TEST_PAUSE="...;a@8"` made before #760 was `t 8.07` in both). A change is made in the first frame whose clock has reached its time. The OPTIONS screen (#507) didn't need one: its captures drive it with `BF_MENU_PRESS` (holds too: `right@9.0:3.0`) and read the values back with `BF_SETTINGS_LOG`, whose times then stand at `t 0.00`, the lines' order telling |
 | `BF_MUSIC_VOLUME=<0-1>` | the `music` setting (as before) |
 | `BF_SOUND_LOG=1`, `BF_SOUND_PROBE=1` | #508: each voice's line says how its gain was made (`[class ambient (2): own 0.80 x sound_effects 0.50 x master 1.00 = gain 0.40]`), a change of the sliders prints the voices it moved, and the probe starts one silent voice of each class and prints the sink volumes ([play/sounds-and-test-hooks.md](play/sounds-and-test-hooks.md) "The sound classes") |
 | `BF_WINDOW_MONITOR=<n>` | the `monitor` setting (as before); a saved `window_position` isn't used with it set |
@@ -465,7 +468,7 @@ the screen left it when the menu comes back.
 | `BF_FRAME_CAP=<n>` | the `frame_cap` setting (#509): frames a second, 0 none; the limiter isn't installed under `BF_CAPTURE`. A number from 1 to 29 is refused with a warning (the cap stays off) |
 | `BF_BRIGHTNESS=<0 to 2>` | the `brightness` setting (#509): the 3D view's brightness pass from the first frame, in a capture too (`1` leaves the pass out: the frames are the default's) |
 | `BF_VIDEO_LOG=1` | #509: the monitors, what the Video tab applies and why, the answers to its question, the warnings of a window that fell back, and once a second `<n> frames in <s> s (cap, vsync)` (the cap's measurement); see "The Video tab" |
-| `BF_AIM_INVERT=<0/1>` | the `aim_invert` setting (new): the pause menu's AIMING starts as that says |
+| `BF_AIM_INVERT=<0/1>` | the `aim_invert` setting (new): the look and the OPTIONS screen's AIMING row start as that says (the pause menu's AIMING did until #760 took it off) |
 | `BF_PAUSE_LOG=1` | with `BF_TEST_PAUSE`'s `look:<px>` (#510): `t 1.47: look 100 px down: pitch -0.400, AIMING STANDARD, mouse x1 (0.00400 rad a pixel), pad look x1.00`: the pitch the push gave, AIMING, Mouse Sensitivity and the radians a pixel it came to, and the pad's look factor (Look Sensitivity + 0.5) |
 | `BF_FIRST_PERSON=1` / `body` | the first-person view's start, over the `first_person` setting; any other value starts out of it |
 | `BF_NO_HUD=1` | no HUD, over the `hud` setting (it is either one that turns it off) |
@@ -475,6 +478,17 @@ the screen left it when the menu comes back.
 The commands set `BF_DATA_DIR`, and `APPDATA` to a folder of the test's own (never the real one).
 `<fake>` is that folder with a player's file in it: `[audio] music = 0.3` and `master = loud`,
 `[gameplay] aim_invert = true` and `frobnicate = 7`, `[video] monitor = 1`.
+
+**The pause menu's AIMING recipes below are #506's to #514's**: `esc@4;down@5;down@6;right@7;a@8` and the
+like flipped the pause menu's own AIMING row, which #760 took off. Since then two downs from RESUME GAME reach
+SETTINGS (RESTART CHAPTER where it shows), where Right does nothing and A opens the settings screen (or the
+chapter's box), and the logs' "AIMING is now INVERTED", "AIMING kept" and "opened on ... AIMING INVERTED" are
+gone. Aiming is set on the settings screen now; the same
+check, `BF_MAP=e34 BF_SCRIPT=off BF_SETTINGS=<file> BF_SETTINGS_LOG=1 BF_PAUSE_LOG=1
+BF_TEST_PAUSE="look:100@1.5;esc@3;row:settings@3.5;a@4;tab_prev@5;right@6;b@7;esc@8.5;look:100@9.5"`,
+logs the first push `pitch -0.400, AIMING STANDARD`, `t 6.07: gameplay.aim_invert false -> true` and its
+write, and the push after the close `pitch 0.000, AIMING INVERTED`; the file has `aim_invert = true`
+(#760; with the mouse instead of the keys in [play/pause-menu.md](play/pause-menu.md) "How it was checked").
 
 * **Build and tests**: `cargo build --bins` has no errors or warnings. `cargo test`: 127 tests pass in the
   library and 657 in the demo (24 of them new, `settings::tests`: every default writes and reads back
@@ -684,7 +698,7 @@ The commands set `BF_DATA_DIR`, and `APPDATA` to a folder of the test's own (nev
     `hud::tests::the_hud_is_off_by_the_hook_or_the_setting` (`BF_NO_HUD` or the setting),
     `itembox::tests::the_box_with_the_hud_off_comes_with_the_list` (the item box's level with the HUD
     off) and `pause_menu::tests::the_menu_writes_aiming_only_for_its_own_move` (AIMING written only for
-    the pause menu's own change, `Menu::aim_to_apply`). An old test was widened:
+    the pause menu's own change, `Menu::aim_to_apply`; removed with the row by #760). An old test was widened:
     `menu::options::tests::the_slider_steps_by_twentieths_and_stops_at_its_ends` (a step from 0.33 goes to
     0.35 or 0.30, not to 0.38000003), and the mouse slider's new test also holds a file's factor between
     two steps (x1.05, x0.05): it stands between them, shows as itself and steps to the table's next.

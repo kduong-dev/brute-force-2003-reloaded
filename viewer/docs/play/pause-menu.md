@@ -6,17 +6,23 @@
 six takes of the original (`todo/40-pause-menu/`: take01-take06; take07 and take08 for QUIT) and the
 analyst's leads (`leads.md`; the functions are in [code-map/](../code-map/README.md), "Front end,
 movies and text", "Sound", "Levels and triggers"). Esc (the game's START) opens it in a match; the
-game stands still behind it, with its sound, and RESUME GAME, RESTART MISSION, RESTART CHAPTER,
-AIMING and QUIT do what the game's do. Reloaded adds a row of its own, **SETTINGS** (#514, below),
-which opens the front end's OPTIONS screen over the paused game.
+game stands still behind it, with its sound, and RESUME GAME, RESTART MISSION, RESTART CHAPTER and
+QUIT do what the game's do. Reloaded adds a row of its own, **SETTINGS** (#514, below), which opens
+the front end's OPTIONS screen over the paused game. **Since #760 the game's AIMING row is off it**
+(the product owner's decision of 2026-12-13, which reverses their decision 10 of 2026-12-06 to keep
+it): aiming is set on that screen's GAMEPLAY tab. And the menu takes **the mouse** (#760, Reloaded's
+own: the game's has none): hover, click, right click and the wheel.
 
 | Key | Closed | Open |
 |---|---|---|
 | Esc, the pad's START | opens it (not in a cutscene; not over another menu; not in the editor's edit mode or a test session) | Esc closes it (B); START is A |
 | Up / Down, W / S, the d-pad | | the next / previous row, wrapping |
-| Left / Right, A / D, the d-pad | | AIMING: flips STANDARD / INVERTED |
-| Enter, Space, the pad's A or START | | the row's action (RESUME GAME and AIMING close it, SETTINGS opens the settings screen, the others open their box) |
-| Esc, Backspace, the pad's B or BACK | | closes it, dropping a flipped AIMING; in a box, back to the menu; on the settings screen, back to the menu on SETTINGS |
+| Enter, Space, the pad's A or START | | the row's action (RESUME GAME closes it, SETTINGS opens the settings screen, the others open their box) |
+| Esc, Backspace, the pad's B or BACK | | closes it; in a box, back to the menu; on the settings screen, back to the menu on SETTINGS |
+| The mouse over a row (#760) | | selects it, with the move sound, in a frame the cursor moved |
+| Left click (#760) | | on a row: selects it and is A there; on the A Accept legend A, on the B Back legend B; in a box its two legends only |
+| Right click (#760) | | B, wherever the cursor is: closes it; in a box, back to the menu |
+| The wheel (#760) | | up the previous row, down the next, a row a notch, wrapping |
 
 On the settings screen the keys are the front end's OPTIONS ones ([../menu.md](../menu.md) "OPTIONS"):
 Up / Down the rows, Left / Right the value (a held one repeats), Q / E or LB / RB the tabs, R or the
@@ -25,9 +31,10 @@ pad's X the tab's defaults, Enter / Space / the pad's A (and START) A, Esc / Bac
 
 While it's open the frame's keys, clicks and pad presses are the menu's alone (they are taken from
 the game: Tab doesn't step the item box, a click doesn't fire, Backspace doesn't leave the map, I
-opens no objectives menu), the mouse is free, and the close takes it again (never under
-`BF_BACKGROUND`). The mouse release the Esc key used to be moved into it. X, Y and the right stick do
-nothing; the left stick isn't read as an axis (the d-pad is), and a held d-pad doesn't repeat.
+opens no objectives menu), the mouse is free for the menu (below), and the close takes it again (never
+under `BF_BACKGROUND`). The mouse release the Esc key used to be moved into it. Left and Right, X, Y and
+the right stick do nothing (Left and Right were AIMING's alone); the left stick isn't read as an axis
+(the d-pad is), and a held d-pad doesn't repeat.
 
 #### What the game does, and the demo with it
 
@@ -109,40 +116,38 @@ centre, FUN_000f7420 and 0x1012e0), 25 units apart:
 
 | Row | At y | Does |
 |---|---|---|
-| RESUME GAME | 35 | closes the menu (and applies AIMING) |
+| RESUME GAME | 35 | closes the menu |
 | RESTART MISSION | 60 | the box "Are you sure you want to restart the mission and lose your progress?" in a campaign (h_fea94d0f), "... the mission?" (h_0c0ef012) in a match; accepted: a campaign's mission again from its first zone's briefing (`Go::ReplayMission`, "Saving..." and "Saving Campaign..." a second each on the status line, take02), a match's map again as the same match with the same rules (play_menu.rs `restart_match`: black, LOADING, a 1 s fade in at the spawn, take06) |
 | RESTART CHAPTER | 85 | only when the zone isn't its `<level>`'s first (see below); "Are you sure you want to restart this chapter and lose your progress?" (h_14bb3852); `Go::ReplayChapter` (take05) |
-| AIMING: STANDARD / INVERTED | 110 | the spinner, see below |
-| SETTINGS (Reloaded's own, #514) | 135 | the front end's OPTIONS screen in the menu's place, over the paused game; see below |
-| QUIT | 135 in the data; 160 here | "Are you sure you want to quit and lose your progess in this chapter?" (sic, h_1e86e447) in a campaign, "Are you sure you want to quit?" (h_fa796b36) in a match; accepted: the front end's main menu on CAMPAIGN (`Go::Quit`) |
+| (AIMING: STANDARD / INVERTED) | 110 in the data | not drawn since #760: aiming is the settings screen's (below) |
+| SETTINGS (Reloaded's own, #514) | 110; 85 with RESTART CHAPTER hidden | the front end's OPTIONS screen in the menu's place, over the paused game; see below |
+| QUIT | 135; 110 with RESTART CHAPTER hidden | "Are you sure you want to quit and lose your progess in this chapter?" (sic, h_1e86e447) in a campaign, "Are you sure you want to quit?" (h_fa796b36) in a match; accepted: the front end's main menu on CAMPAIGN (`Go::Quit`) |
 
 * **RESTART CHAPTER is hidden when the current zone is the first zone of the campaign `<level>` that
   holds it** (FUN_000f7420: the session's first-zone name against the current level's, case-blind),
-  and AIMING and QUIT then move up a row each (the game's panel is always 204 tall, the legends don't
-  move). The game has no mode test: every deathmatch and squad deathmatch map is a one-zone level, so it is
+  and the rows after it then move up a row each (the game's AIMING and QUIT; here SETTINGS and QUIT:
+  the game's panel is always 204 tall, the legends don't move). The game has no mode test: every
+  deathmatch and squad deathmatch map is a one-zone level, so it is
   hidden there too, and in the tutorial, e34 and every other one-zone mission and in m09_a. It shows in
   m09_x, m09_b, m09_c and the like (`first_zone`, checked on `BF_MAP=m09_b`: five rows, the box, B back;
-  six with Reloaded's SETTINGS).
+  with Reloaded's SETTINGS in AIMING's place since #760, five rows still, and four where it's hidden).
   A map in no level shows it (the first-zone name is null in the game's test).
 * **SETTINGS** (Reloaded's own, #514, Settings 9 of the settings epic #8: the game's pause menu has
-  none; AIMING stays, the product owner's decision 10 of 2026-12-06) is a button between AIMING and
-  QUIT, in QUIT's style (h_0138c5f0) and size, its word "SETTINGS" Reloaded's own.
+  none) is a button before QUIT, in QUIT's style (h_0138c5f0) and size, its word "SETTINGS" Reloaded's
+  own. From #514 to #760 the game's AIMING stayed beside it (the product owner's decision 10 of
+  2026-12-06); #760 took AIMING off (their decision of 2026-12-13), so SETTINGS has its place.
   * **Its place** (`places`): each shown row is at 35 + 25 k, its k-th, as the data's rows are and as
-    FUN_000f7420 moves the rows after a hidden RESTART CHAPTER up. So with RESTART CHAPTER hidden (five
-    rows) SETTINGS is at AIMING's data y, 110, and QUIT at its own 135: the panel and the legends are
-    the game's. With RESTART CHAPTER shown (six rows) QUIT goes to 160, which is under the legends' 175,
-    so the panel grows by a row: its body is stretched 25 taller and the bottom band and the legends go
-    down by 25 (`GROW_AT`, play_endmenu.rs `pictures_grown`), the top kept at (184, 138) so the measured
-    rows keep their places. **Reloaded's own choice**: the game would centre a taller menu (0x1012e0
-    places it by its size), 12.5 higher.
-  * **A on it** (the select sound h_e6b8bf54, as a row that opens a box) keeps a moved AIMING first, as
-    every way out of the menu but B does (FUN_000f7960's rule, `apply_aim`: "Updating player
-    profile..." on the status line for 1 s, over the screen), then opens the front end's OPTIONS screen
-    ([../menu.md](../menu.md) "OPTIONS", play_settings_menu.rs) **in the menu's place**, the menu hidden
-    as under one of its boxes (FUN_000fe630 shows one menu a controller) and its clocks standing
-    (`Menu::settings`). The screen's Back (B, Esc, Backspace, the pad's BACK) brings the menu back as it
-    was, **SETTINGS selected**, AIMING's spinner at the setting as the screen left it
-    (`Menu::settings_closed`), so a later B on the menu drops nothing the screen did.
+    FUN_000f7420 moves the rows after a hidden RESTART CHAPTER up. So with RESTART CHAPTER hidden (four
+    rows) SETTINGS is at 85 and QUIT at 110, the places the game's AIMING and QUIT have there, and with
+    it shown (five rows) SETTINGS is at AIMING's data y, 110, and QUIT at its own 135: the panel and the
+    legends are the game's in both. (With AIMING there too, #514's menu had five and six rows, and a
+    six-row menu grew the panel by a row down from its top, Reloaded's own look; no menu has six rows
+    since #760, so that growth, `GROW_AT` and play_endmenu.rs `pictures_grown`, is gone.)
+  * **A on it** (the select sound h_e6b8bf54, as a row that opens a box) opens the front end's OPTIONS
+    screen ([../menu.md](../menu.md) "OPTIONS", play_settings_menu.rs) **in the menu's place**, the menu
+    hidden as under one of its boxes (FUN_000fe630 shows one menu a controller) and its clocks standing
+    (`Menu::settings`). The screen's Back (B, Esc, Backspace, the pad's BACK, its B Back legend, a right
+    click) brings the menu back as it was, **SETTINGS selected** (`Menu::settings_closed`).
   * **One screen, two hosts** (play_pause_settings.rs): the same code as the front end's, its tabs,
     rows, keys, repeat, X, mouse, colours and typed title (`options::build`, `options::input`,
     `options::Frame`, play_campaign_menus.rs `Animations`), its root over the window as the pause
@@ -175,8 +180,7 @@ centre, FUN_000f7420 and 0x1012e0), 25 units apart:
     first: its `update`, which runs before the screen's schedule, had hidden it in the screen's first
     frame, so Back gave it back hidden and the bar and "to get out." were missing from Back's frame
     (#514's re-review; `hide_hud` leaves that root alone now). **The pause menu itself keeps its look**, with the
-    HUD under it, before the screen opens and after its Back. The status line isn't the HUD's and stays
-    (the "Updating player profile..." of a kept AIMING shows over the screen).
+    HUD under it, before the screen opens and after its Back. The status line isn't the HUD's and stays.
   * **The game stays paused** throughout: the pause menu is still open behind the screen, so its pause
     bit holds the clock and its sound pause the world's voices (`hold`, `quiet`). The screen's own
     sounds (moves, changes, the title's typing clicks) are menu voices (play_menu.rs `play` spawns them
@@ -193,35 +197,61 @@ centre, FUN_000f7420 and 0x1012e0), 25 units apart:
     comes with the next level; Help Line is the test map's controls panel, which takes it as that map
     starts, and the pause menu doesn't open in a test session, so a change here shows in a later
     `--test` session. No row needs a restart.
-* **AIMING** is a spinner (the choices STANDARD and INVERTED, which wrap): LEFT or RIGHT flips the
-  shown one at once, with the spinner's sound, and **nothing is applied until the menu closes by
-  anything but B**: A, a second START, RESUME GAME or an accepted box keep it, B and BACK drop it
-  (FUN_000f7960). Kept, it is the player's `aim-invert-enabled`, the `aim_invert` setting (`Settings`,
-  [settings.md](../settings.md); `AimInvert` is only the value type `pitched` reads), "Updating player
-  profile..." (h_1c077b30) shows on the status line for 1 s (take01 53.567-54.567 s) and the vertical
-  look turns the other way (`pitched`: the same mouse push pitches the view up, take01 44.0 and 55.5
-  s); the turn isn't touched. Reopening shows the kept choice. **The value's text follows the flip at
-  once** (take01 shows INVERTED within 0.1 s of the RIGHT at 51.0 s): `animate` sets it again from
-  `menu.inverted` when it differs from the text shown (`ValueNode`; #40's review found the demo
-  re-coloured it and never rewrote it; the unit tests `the_spinners_text_follows_its_choice` and
-  `animate_redraws_the_value_after_a_flip`). The demo has no profiles (#27), but **the choice is kept
-  between runs since #506**: it is the settings' `aim_invert`, which the settings file holds
-  (`%APPDATA%\BruteForceReloaded\settings.toml`, [settings.md](../settings.md)), written within a
-  second of the flip and read when the demo starts, so the next run opens the menu at the kept
-  choice and looks that way. The `BF_AIM_INVERT=<0/1>` hook starts it as that says over the file,
-  and a hook's value isn't saved. A test run (a capture, `BF_BACKGROUND`, any `BF_TEST_*` hook) has
-  no file: it starts STANDARD and the flip is kept for the run only, unless `BF_SETTINGS=<file>`
-  names one. **The OPTIONS screen's Gameplay tab has the same AIMING row** (#510,
-  [../menu.md](../menu.md) "OPTIONS"): one value, `Settings::aim_invert`, written there at once (the
-  front end has no menu to close) and here when the menu closes; each shows the other's choice, and the
-  mouse look and the turret gun read it every frame, so a change from either acts at the next mouse
-  move. The pause menu keeps its own rule (nothing applied until it closes by anything but B).
-  **It writes only what the player did to its own spinner** (#510's review; `Menu::aim_to_apply`): the
-  menu keeps the choice it opened with (`Menu::opened`) and, when it closes by anything but B, writes its
-  shown choice if that differs from the opening one and from the setting as it stands. A change made from
-  outside while it is up (the OPTIONS screen from the pause menu, #514, or a hook) stays: the first version
-  compared the shown choice with the setting at the close alone, so a menu the player left alone wrote its
-  opening choice back over it. (Unit test `the_menu_writes_aiming_only_for_its_own_move`.)
+* **No AIMING row** (#760; the product owner's decision of 2026-12-13, which reverses their decision 10
+  of 2026-12-06 to keep it): the game's AIMING: STANDARD / INVERTED, the data's `ingame-aiming`
+  (h_0e610311) and its spinner h_1463ddf4, isn't drawn, and the rows after it take its place. In the
+  game the spinner flipped on Left and Right with its own sound, and the choice went into the player's
+  profile (`aim-invert-enabled`) only when the menu closed by anything but B, with "Updating player
+  profile..." (h_1c077b30) on the status line for 1 s (FUN_000f7960; take01 51.0 and 53.567 s): #40
+  drew and applied it so, with its value's text, its arrows and that rule (`apply_aim`,
+  `Menu::aim_to_apply`), and all of it went with the row. **Aiming is the settings screen's**: SETTINGS,
+  then the GAMEPLAY tab's AIMING row (#510, [../menu.md](../menu.md) "OPTIONS"), the same value in the
+  front end's OPTIONS. It is `Settings::aim_invert`, kept in the settings file (#506,
+  `%APPDATA%\BruteForceReloaded\settings.toml`, [settings.md](../settings.md)), which the mouse look and
+  the turret gun read every frame (`AimInvert`, `pitched`: INVERTED turns the vertical look the other
+  way, the same mouse push pitching the view up, take01 44.0 and 55.5 s; the turn isn't touched), so a
+  change made there from this menu acts at the first look after the close. The `BF_AIM_INVERT=<0/1>` hook
+  starts it as that says over the file, and a hook's value isn't saved; a test run (a capture,
+  `BF_BACKGROUND`, any `BF_TEST_*` hook) has no file unless `BF_SETTINGS=<file>` names one.
+* **The mouse** (#760, Reloaded's own: the game's menu has none; the settings screen's is its model,
+  play_settings_menu.rs `mouse`, and the product owner's request of 2026-12-13): the menu releases the
+  cursor as it opens (it always did) and now reads it, where its root lays the 640 x 480 screen out over
+  the game (4:3 at the window's height, centred across: `menu::Fit::Game`, the settings screen's over the
+  game, `cursor_at`).
+  * **Over a row** (its button's 272 x 20 box at the row's place: `Areas`, made by `build`; nothing in
+    the 5 units between two rows) it selects that row with the move sound, as a key's move onto it,
+    **only in a frame the cursor moved** (a `CursorMoved`), as the settings screen and the main menu do, so
+    a cursor left over a row doesn't take the selection back from the keys, and the menu still opens on
+    RESUME GAME wherever a still cursor is (one still moving as the menu opens selects the row it's over
+    in the next frame).
+  * **A left click** on a row selects it (the move sound if it moved) and is A there: RESUME GAME closes,
+    SETTINGS opens the screen, the others open their box. On the A Accept legend (the data's h_0499ce0b,
+    110 x 20 at (34, 175)) it is A on the selected row, on the B Back legend (h_0e8204a4 at (148, 175)) B.
+    Elsewhere it does nothing. **The right button is B** wherever the cursor is.
+  * **The wheel** moves the selection as Up and Down do, up the previous row, down the next, wrapping, a
+    row a notch with the move sound: whole notches only (a mouse wheel's comes as a line; a fine wheel's
+    fractions and a touchpad's pixels, `itembox::WHEEL_PIXELS` a notch, are added up until they make one:
+    `notches`, as the item box counts them), one stepped a frame when several come at once (`wheel_queue`,
+    as the item box's). A turn made where the menu takes no move (closed, in a box, under the settings
+    screen, its picture cut to black) is dropped, not kept for later.
+  * **In a box** only its two legends count (the message box's, h_0ec41ef2's items of the same names at
+    the same places): a left click on A Accept accepts, on B Back goes back, and the right button goes
+    back, as on the settings screen's "Keep these settings?". The box has no rows to point at (none of it
+    is highlighted) and the wheel does nothing there.
+  * **The order in a frame** (`steps`): the hook's `row:`, the keys' Up and Down, the wheel's step, the
+    row the moved cursor is over, the row a left click is on, then A (a key, else the click on a row or
+    on A Accept), then B (a key, else the right button, else the click on B Back); the first that opens a
+    box, closes the menu, goes back, accepts or opens the settings screen ends the frame's, as the keys'
+    did. So a click acts on the row it is on, whatever a key moved in the same frame.
+  * **The click that leaves the menu is the menu's until it is let go**: a left click on RESUME GAME or B
+    Back, or a right click, that closes it, and a click that accepts a box, clear their button from the
+    game's input at once (`ButtonInput::reset`), so the button held on into play doesn't fire the gun or
+    aim in the first frame the game runs again (play.rs `read_input` reads the held buttons; the close
+    captures the mouse again in the same frame). Let go and pressed again, it is the game's.
+  * **While the settings screen is up** the mouse is its own (its rows, sliders, tabs and legends,
+    unchanged by #760). Its Back by its B Back legend or the right button brings the menu back, and the
+    cursor, which hasn't moved since, doesn't select a row until it does.
+  * The keys and the pad are as they were (the table above); the mouse adds to them.
 * **QUIT in a match.** The game ends the match and shows its results scoreboard first (take07:
   "TIE GAME", the teams' scores, a table of each player's kills, deaths and accuracy, and the buttons
   Replay, Change Map/Rules, Change Characters and Quit; the picture fades to black over 0.25 s from
@@ -257,30 +287,23 @@ centre, FUN_000f7420 and 0x1012e0), 25 units apart:
   is selected, FUN_000b2110 reads it; `Pulse`). **Each item keeps its own clock**: the first selection
   starts at the peak, a reselection carries on from the phase it was left at, the clocks stand while a
   box hides the menu, and a fresh menu (the next START) starts them all at 0 and its first frame is
-  drawn at the peak (the menu's update runs before the world's, which opens it). AIMING's label and
-  value pulse together, and its two **arrows** (the style's `texture-1`, h_158f87c1, the front end's
-  carousel arrow at its own 32 x 32, the right one mirrored, at the value's box's two edges, whose
-  ink is 20 x 30 at x 289-309 and 421-441) show only while it is selected, pulsing between white and
-  half of it on a clock of their own that goes back to 0 whenever AIMING isn't selected (0x10c600).
+  drawn at the peak (the menu's update runs before the world's, which opens it). (The game's AIMING
+  had its label and value pulse together and two pulsing arrows while selected; #40 drew them, a fit
+  for the arrows' tint, and #760 took them off with the row.)
   The style attribute is `enable-selection-pulse`, which the front end's buttons and the box's text
   turn off (`MenuStyle::no_pulse`): a selected row of such a style stays at `color-selected`
   (`row_colour`, which `animate` asks for every row; the unit test `a_style_can_turn_the_pulse_off`);
-  the pause menu's own styles all pulse. **The arrows' tint is a fit**: the arrow's colour block
-  (+0x84, stepped by FUN_0010c600) was traced as far as its clock, and its two colours, the spinner
-  style's application's, weren't, so the demo pulses white to half of it on the arrows' clock, which
-  take01 fits (10.6 and 11.05 s: the arrows' brightest pixels (71, 181, 217) and (40, 108, 131) against
-  the texture's own (90, 225, 255) and its half, the video's chroma reading green and blue high).
-* **Layout**: every number is the data's (`bf/menus.rs` reads h_fdcd29b4: the buttons, the spinner's
-  `text-entry`, the title, the picture set, the legends; the styles' fonts, colours, alignments and
-  shadows), drawn by `endmenu::text_item` and `legend` in the game's font records: the title centred in
-  (10, 2, 136 x 24), the rows centred in 272 x 20 boxes, AIMING: right-aligned in (10, y, 92 x 20), its
-  value centred in (102, y, 158 x 20) with the label's black shadow (the spinner's own style has none,
-  but take01's frames show one), the legends A Accept and B Back at (34, 175) and (148, 175) (at 200,
-  with the panel's bottom band, when Reloaded's sixth row grows it: SETTINGS above).
+  the pause menu's own styles all pulse.
+* **Layout**: every number is the data's (`bf/menus.rs` reads h_fdcd29b4: the buttons, the title, the
+  picture set, the legends; the styles' fonts, colours, alignments and shadows), drawn by
+  `endmenu::text_item` and `legend` in the game's font records: the title centred in (10, 2, 136 x 24),
+  the rows centred in 272 x 20 boxes, the legends A Accept and B Back at (34, 175) and (148, 175). The
+  data's AIMING items (its label in (10, y, 92 x 20), its spinner in (102, y, 158 x 20)) aren't drawn.
 * **Sounds** (game-options' `<global-sounds>`, 2D at the library's volume, through the world's sound
-  queue): a move h_ed2b5e99 (0.75), the AIMING flip h_1dffc5a1 (0.85), A on a row that takes it
-  h_e6b8bf54 (0.65): a box, RESUME GAME, AIMING, and Reloaded's SETTINGS. The open, B, a box's answer
-  and the close make none. The settings screen's own are the front end's OPTIONS sounds.
+  queue): a move h_ed2b5e99 (0.75), A on a row that takes it h_e6b8bf54 (0.65): a box, RESUME GAME,
+  and Reloaded's SETTINGS. The open, B, a box's answer and the close make none. The mouse's are the
+  keys' (#760): a move onto a row (pointed at, clicked or by the wheel) the move sound, a click's A the
+  row's select sound. The settings screen's own are the front end's OPTIONS sounds.
   They are the game's menu sounds, which take no class volume (the play block 0x46d170,
   `sound.md` of the code map): here the `Menu` class, at its entry's volume times Master alone
   (#508, [sounds-and-test-hooks.md](sounds-and-test-hooks.md) "The sound classes").
@@ -291,14 +314,16 @@ centre, FUN_000f7420 and 0x1012e0), 25 units apart:
   clock since the LOADING cover went (real time, the capture's steps under `BF_CAPTURE`; not the game's,
   which stops under the menu), once, in the first map of a run only (a restart would play them all
   again). `esc` (opens it; open, B), `start` (opens it; open, the pad's START: A), `back`, `a`, `b`,
-  `up`, `down`, `left`, `right`, `look:<px>` (the mouse moved that many pixels down: use it without
+  `up`, `down`, `left`, `right` (the settings screen's: the menu has no row they change since #760),
+  `look:<px>` (the mouse moved that many pixels down: use it without
   `BF_TEST_GOTO`, which sets the view itself; `BF_SCRIPT=off` skips e34's opening cutscene) and
   `key:<name>` (any key). `esc`, `a`, `b`, the arrows and `key:` go in as keyboard events, so the
   tutorial's gate and the mouse's release see them as a key's; `start` and `back` are the pad's, which
   has no entity under `BF_BACKGROUND`. A `b` with the menu closed is Backspace: it leaves the map.
   **Since #514**: `row:<name>` selects that row as a move onto it would, with the move sound (`resume`,
-  `restart`, `chapter`, `aiming`, `settings`, `quit`: a test needn't count the rows to SETTINGS or QUIT,
-  whose places change with RESTART CHAPTER). It acts in its own frame only, as a key's press: nothing
+  `restart`, `chapter`, `settings`, `quit`; `aiming` is no name since #760: a test needn't count the rows
+  to SETTINGS or QUIT, whose places change with RESTART CHAPTER). It acts in its own frame only, as a
+  key's press: nothing
   for a row the menu doesn't show, nor where the menu takes no press (closed, a box up, the settings
   screen up or its Back in that frame), which `BF_PAUSE_LOG` says (`row Quit: nothing (the menu isn't
   up)`); #514's review found a row given before the opening waiting for it. The settings screen's `x` (R:
@@ -307,14 +332,33 @@ centre, FUN_000f7420 and 0x1012e0), 25 units apart:
   sliders: 0.25 s, then 0.025 s less each step, the front end's timer); a key the hook still holds when
   the map ends (an accepted RESTART or QUIT) is let go then (`end`). On the settings screen
   `a`, `b`, `esc`, the arrows, `start` (A) and `back` (B) are its presses, as the front end's.
+  **The mouse (#760)**: `mouse:<x>,<y>` moves the cursor to that point of the 640 x 480 screen (the
+  menu's units: the panel is at (184, 138), its row k's box 184-456 across and 173 + 25 k to 193 + 25 k
+  down, the legends A Accept 218-328 and B Back 332-442 across, both 313-333 down), a move as a real
+  cursor's;
+  `click[:<x>,<y>]` and `rclick[:<x>,<y>]` press the left or the right button, the cursor moved there
+  first when a point is given, and a time held keeps the button down that long (a tap is let go the next
+  frame, and a button still down when the map ends is let go then); `wheel:<notches>` turns the wheel,
+  up more than 0, in lines (`wheel:0.5` twice is one notch). The buttons and the wheel go in as the
+  mouse's own events, written after `BF_BACKGROUND` has dropped the real mouse's (play_background.rs
+  `drop_mouse`), so the menu reads them as a real click; the cursor is the hook's own (`PauseMenu::cursor`:
+  a hook mustn't move the player's real one), the only one the menu reads under `BF_BACKGROUND`, and once
+  the hook has put it somewhere it stands for the window's for the rest of the run. The settings screen
+  reads no mouse under `BF_BACKGROUND` (play_settings_menu.rs `input`), so there the hook's mouse is the
+  menu's and its boxes' only. A point that isn't one (`mouse:320`) skips the entry, as a bad time does.
 * `BF_PAUSE_LOG=1`: the menu's events with the run's clock: open, each press and what it did, the
-  box, the close, the AIMING change, the mouse, the clock held and let go with the voices paused and
+  box, the close, the mouse's release and capture, the clock held and let go with the voices paused and
   resumed; since #514 the hook's `row:` (`t 2.53: pause menu: row Settings, sound h_ed2b5e99 now
   Some(Settings)`), the settings screen's opening (`SETTINGS: the settings screen is up in the menu's
   place, the game still paused`), each press it takes with the page it leaves it on (`t 4.07: settings
   screen: left -> AUDIO row 0`, `... tab on -> VIDEO row 0`) and its Back (`settings screen: B -> Back:
-  the pause menu again`, then `pause menu: back from the settings screen on Settings, AIMING
-  STANDARD`); `BF_SETTINGS_LOG=1` prints each change it makes (`settings: t 4.07: audio.master 1.0 ->
+  the pause menu again`, then `pause menu: back from the settings screen on Settings`); since #760 the
+  mouse's, said as such: a row it points at (`the mouse over Quit, sound h_ed2b5e99 now Some(Quit)`), a
+  row a click selects (`a left click on Quit ...`), and a press it makes (`A (a left click): Ask(Quit),
+  sound h_e6b8bf54 now Some(Quit)`, `B (a right click): Back ...`, `Down (the wheel): None ...`), and a
+  click that leaves the menu kept from the game (`the Left button is the menu's until it is let go`);
+  the hook's entries print as they go in (`pause menu hook: Click(Left, Some(Vec2(320.0, 258.0)))`).
+  `BF_SETTINGS_LOG=1` prints each change it makes (`settings: t 4.07: audio.master 1.0 ->
   0.95`) and `BF_VIDEO_LOG=1` what the Video tab tries. With `BF_TEST_PAUSE`'s `look:<px>` the look line (#510): `t 1.47: look 100 px down:
   pitch -0.400, AIMING STANDARD, mouse x1 (0.00400 rad a pixel), pad look x1.00`, the pitch the push
   gave, AIMING, Mouse Sensitivity and the radians a pixel it came to (0.004 times it), and the pad's
@@ -337,15 +381,19 @@ centre, FUN_000f7420 and 0x1012e0), 25 units apart:
 
 #### How it was checked
 
-`cargo test --bin bf_play pause_menu` (19 tests: the rows and the zone rule, the wrap, the pulse's
-triangle in the game's bytes, each row's clock, AIMING's flip and what drops it, its value's text and
-the redraw, a style with no pulse, the boxes, the questions, when START opens it, the keys and the pad,
-the hook's parse, the mouse, a voice started under the pause, AIMING written only for the menu's own
-move; since #514 the rows' places and a sixth row growing the panel, SETTINGS opening the screen and
-coming back on its row) and `the_chevrons_clock_stands_while_the_hud_is_held`
+`cargo test --bin bf_play pause_menu` (since #760, 22 tests of the menu: the rows and the zone rule,
+the wrap, the rows' places, SETTINGS opening the screen and coming back on its row, the pulse's
+triangle in the game's bytes, each row's clock, `animate`'s row colours, a style with no pulse, the
+boxes, the questions, when START opens it, the look's sign, the keys and the pad, the hook's parse with
+the mouse's entries, its keys and buttons let go, the window's mouse released and captured, a voice
+started under the pause; the mouse's own: what it is on, the legends' boxes from the data, the frame's
+steps, the cursor's place, the wheel's notches, the click's button; and `pause_settings`' open and Back.
+#40 to #760 there were AIMING's flip, its text's redraw, what it wrote, and #514's sixth row growing the
+panel) and `the_chevrons_clock_stands_while_the_hud_is_held`
 (play_hud.rs). In the game
 (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_CAPTURE` at 15 fps, the frames beside the takes'; scratch
-`t40dev/`):
+`t40dev/`; the checks of AIMING below are #40's to #514's, before #760 took the row off, and #760's
+own are at the end of this section):
 
 * **Layout** (e34, `BF_TEST_GOTO`, `BF_TEST_PAUSE=esc@2;...`): the panel's text ink against take01's
   at its first frame, in game units: RESUME GAME 264.0-374.7 (take01 264.0-375.3), RESTART MISSION
@@ -377,7 +425,9 @@ coming back on its row) and `the_chevrons_clock_stands_while_the_hud_is_held`
   menu's own kind plays ("playing"), and the close resumes the two ("2 voices resumed").
   `BF_SOUND_LOG` shows, between the hold and the close, the menu's own sounds and a sound the first
   paused frame starts (a USE chain's), which `quiet` holds at once (below); no other world sound.
-* **AIMING**: a mouse push of 100 px down pitches the view -0.400 standard; after RIGHT and A, "AIMING
+* **AIMING** (#40 to #760; the row is gone and these recipes with it, their `down`, `right` and
+  `row:aiming` now reaching other rows or nothing: since #760 aiming is set and checked on the settings
+  screen, at the end of this section): a mouse push of 100 px down pitches the view -0.400 standard; after RIGHT and A, "AIMING
   is now INVERTED", the status line up in the frame the panel goes and for 16 frames (1.07 s at 15
   fps) at (72, 378), and a push of 50 px moves it +0.200 (the log's -0.400 and then -0.200: the
   tester's `look:100@2;esc@4;down@5;down@6;right@7;b@8;esc@10;down@11;down@12;right@13;a@14;look:50@17`);
@@ -460,9 +510,11 @@ coming back on its row) and `the_chevrons_clock_stands_while_the_hud_is_held`
   y 220-248 px), by design.
 * **SETTINGS (#514)**: the unit tests above and `pause_settings` (the screen's open and its Back told
   to the menu once), `options` (`the_cursor_is_on_the_screen_where_its_host_lays_it_out`: the front
-  end's screen and the paused game's), `endmenu` (`a_grown_panel_stretches_its_body_and_moves_its_bottom_band`).
+  end's screen and the paused game's), `endmenu` (`a_grown_panel_stretches_its_body_and_moves_its_bottom_band`,
+  removed with the growth by #760).
   In the game (`BF_MUTE=1 BF_BACKGROUND=1 BF_PAUSE_LOG=1 BF_SETTINGS_LOG=1`, `BF_CAPTURE` at 15 fps;
-  scratch `t514dev/`):
+  scratch `t514dev/`; with AIMING still on the menu, so the row counts are #514's, a row more than
+  #760's, and the `row:aiming` recipes no longer run):
   * **sdm_e34** (`BF_SOUND_PROBE=1 BF_SOUND_LOG=1 BF_TEST_PAUSE="esc@2;row:settings@2.5;a@3;left@4:1.0;
     tab_next@6;tab_next@7;down@8;right@8.5;x@9;b@10;esc@11.5"`, 240 frames): five rows, "6 voices
     paused" at the hold (the probe's six); A on SETTINGS puts the screen over the frozen game (frame 46
@@ -480,7 +532,8 @@ coming back on its row) and `the_chevrons_clock_stands_while_the_hud_is_held`
     to the close (186); a second A on SETTINGS opens it again on AUDIO, its title typed again.
   * **m09_b** (RESTART CHAPTER shown: `esc@2;row:settings@2.5;down@3;up@3.5;a@4;b@5.5;row:chapter@6.5;
     esc@7.5`): six rows 25 apart, QUIT at 160, the body a row taller, the bottom band and the legends a
-    row lower (frames 38, 47, 84, 100); the screen opens and comes back.
+    row lower (frames 38, 47, 84, 100); the screen opens and comes back. (Five rows since #760, in the
+    game's panel: below.)
   * **A map started from the front end** (`BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;a@6.5"
     BF_MENU_FRAMES=400`: MULTIPLAYER, DEATHMATCH, the first arena, MATCH SETUP, JOIN; then
     `esc@2;row:settings@2.5;a@3;tab_next@4;b@5;esc@6`): the same screen there (the front end's data,
@@ -496,7 +549,7 @@ coming back on its row) and `the_chevrons_clock_stands_while_the_hud_is_held`
     `pitch -0.400, AIMING STANDARD, mouse x1`; the screen sets INVERTED and x1.2; the menu shows AIMING:
     INVERTED when it comes back (frame 150), its B keeps them (they aren't its to drop), and the push
     after the close gives `pitch 0.080, AIMING INVERTED, mouse x1.2 (0.00480 rad a pixel)`, 0.48 the
-    other way. **AIMING flipped on the menu first** (`esc@2;row:aiming@2.5;right@3.5;row:settings@4;
+    other way. **AIMING flipped on the menu first** (until #760: `esc@2;row:aiming@2.5;right@3.5;row:settings@4;
     a@4.5;tab_prev@5.5;left@6;b@7;esc@8;look:100@9`): A on SETTINGS keeps the flip ("AIMING is now
     INVERTED", "Updating player profile..." on the status line over the screen for 1 s, frames 70-80),
     the screen's AIMING row says INVERTED, its Left puts STANDARD back, the menu shows STANDARD, and the
@@ -562,6 +615,74 @@ coming back on its row) and `the_chevrons_clock_stands_while_the_hud_is_held`
     BF_TEST_FIRE=1 BF_STATE_LOG=1`, 200 frames, the minigun at the raiders): 200 of 200 frames the same,
     and every `state` line but for entity ids, which differ between two of main's own runs as well (with
     one screenshot, `BF_CAPTURE_EVERY=1000`, all 223 lines are the same, ids included).
+* **No AIMING, and the mouse (#760)**: the unit tests above, and in the game (`BF_MUTE=1 BF_BACKGROUND=1
+  BF_PAUSE_LOG=1`, `BF_CAPTURE` at 15 fps, e34 with `BF_SCRIPT=off`, the hook's points in the 640 x 480
+  screen's units; scratch `t760dev/`), against main's exe (f4ed30d) where it says so:
+  * **The rows** (`BF_TEST_PAUSE="esc@2;esc@4"`, 80 frames, against main's): e34 opens on "4 rows:
+    [Resume, Restart, Settings, Quit]" and m09_b on "5 rows: [Resume, Restart, Chapter, Settings, Quit]"
+    (main's five and six, with Aiming). Only the menu's 31 frames differ (29-59): on e34 all inside x
+    495-772, y 338-440 px (the rows from AIMING's down), on m09_b inside x 448-833, y 257-549 (main's
+    panel was a row taller). Against the takes' menu (take01 at 4.5 s, e34; take05 at 3.0 s, m09_b), the
+    text's ink rows in game units: e34 RESUME GAME 176.0-190.7 (take01 176.0-189.3), RESTART MISSION
+    201.3-214.7 (201.3-214.0), SETTINGS 226.7-240.0 where take01's AIMING is (226.7-239.3), QUIT
+    251.3-264.7 and 302.7-337.3 across (251.3-264.0, 302.7-336.7); m09_b's five rows from 176.0, 201.3,
+    226.7, 251.3 (SETTINGS, in AIMING's place) and 276.7 (take05 175.3, 201.3, 226.7, 251.3, 276.0). The
+    panel, its bands and the legends are the takes' in both.
+  * **Over a row** (`BF_SOUND_LOG=1`, `esc@2;mouse:320,258@3;mouse:320,233@4;mouse:320,195@4.5;
+    mouse:100,100@5;up@5.5;esc@6.5`, 110 frames): "the mouse over Quit" at 3.07 s and "the mouse over
+    Settings" at 4.07, each with the move sound h_ed2b5e99; the point between RESUME GAME and RESTART
+    MISSION (4.53) and the one off the panel (5.07) select nothing, and Up at 5.53 goes on from SETTINGS
+    to RESTART MISSION as the keys do. Frames 40, 47, 62, 70, 77 and 85 pulse RESUME GAME, QUIT,
+    SETTINGS, SETTINGS, SETTINGS and RESTART MISSION.
+  * **Clicks** (`BF_SOUND_LOG=1`, `esc@2;click:320,258@3;click:400,320@4;rclick@5;esc@6;click:320,183@7`,
+    130 frames): the click on QUIT selects it and is A ("A (a left click): Ask(Quit)", the select sound
+    h_e6b8bf54): its box (frame 50); the click on the box's B Back is B ("B (a left click): Back"): the
+    menu on QUIT (65); the right click is B and closes the menu ("B (a right click): Close", "the Right
+    button is the menu's until it is let go"; play at 80); Esc opens it again (100), and the click on
+    RESUME GAME closes it ("A (a left click): Close", the Left kept; play at 110).
+  * **The wheel** (`BF_SOUND_LOG=1`, `esc@2;wheel:-1@3;wheel:-1@3.5;wheel:-3@4;wheel:1@5;wheel:0.5@5.5;
+    wheel:0.5@6;esc@7`, 120 frames): a notch down at 3.07 and 3.53 s ("Down (the wheel)": RESTART MISSION,
+    SETTINGS); three at once at 4.07 step one a frame, 4.07, 4.13 and 4.20 (QUIT, RESUME GAME, RESTART
+    MISSION: the wrap); a notch up at 5.07 (RESUME GAME); the half notch at 5.53 nothing, the second half
+    at 6.07 a whole one, up and round to QUIT. Each step with the move sound.
+  * **A box by the mouse** (sdm_e34, `esc@2;click:320,208@3;rclick@4;click:320,208@5;click:250,320@6`,
+    150 frames): the click on RESTART MISSION asks, the right click is the box's B (back on RESTART
+    MISSION), the click asks again, and the click on the box's A Accept accepts ("A (a left click):
+    Accept(Restart)", "Restart accepted (a match)"); the map ends with the hook letting go of the button
+    ("the hook lets go of [] [Left]") and sdm_e34 starts again. **QUIT** the same way on e34
+    (`esc@2;click:320,258@3;click:250,320@4`): "Quit accepted (campaign)", frames 60-67 black (the menu's
+    frames' mean luma 64.2, these 0.0), then "back in the front end", where the capture ends (68 frames).
+  * **m09_b by the mouse** (`esc@2;click:320,233@3;rclick@4;mouse:320,283@5;wheel:-1@5.5;mouse:320,258@6;
+    esc@7`, 125 frames): the click on RESTART CHAPTER, at 85, asks (frame 50), the right click backs out
+    (65), the cursor on QUIT at 135 selects it (80), a notch down wraps to RESUME GAME (88) and the cursor
+    on SETTINGS at 110 selects it (95).
+  * **Aiming on the settings screen, on the next look** (a scratch `BF_SETTINGS` file, `BF_SETTINGS_LOG=1`,
+    `look:100@1.5;esc@3;click:320,233@3.5;mouse:320,258@4;click:320,258@4.2;tab_prev@5;right@6;b@7;
+    wheel:-1@7.5;esc@8.5;look:100@9.5`, 170 frames): the first push gives `pitch -0.400, AIMING STANDARD`;
+    the click on SETTINGS opens the screen ("A (a left click): Settings", AUDIO at frame 60); the hook's
+    cursor and click under it do nothing (the screen reads no mouse under `BF_BACKGROUND`, the menu none
+    while it is up); Q to GAMEPLAY (80, AIMING STANDARD), Right: `gameplay.aim_invert false -> true` and
+    the file written (96: INVERTED, "Move the mouse up to look down."); B: the menu on SETTINGS (108), the
+    cursor moved under the screen selecting nothing; a notch down to QUIT (118); Esc. The push after the
+    close gives `pitch 0.000, AIMING INVERTED` (+0.400 from the first's -0.400), and the file has
+    `aim_invert = true`.
+  * **The settings screen from the menu** (#514's sdm_e34 recipe, `BF_SETTINGS_LOG=1 BF_TEST_PAUSE="esc@2;
+    row:settings@2.5;a@3;left@4:1.0;tab_next@6;tab_next@7;down@8;right@8.5;x@9;b@10;esc@11.5"`, 200
+    frames, against main's): the same log lines (Master 1.0 to 0.8, Look Sensitivity x1.05 and back by X,
+    Back on SETTINGS); 38 frames differ, 29-44 and 150-171 (the menu's, before A and after the Back),
+    all inside x 495-773, y 338-441 px; the screen's 105 (45-149) and every frame after the close are the
+    same.
+  * **The closing click kept from the game** (`esc@2;rclick@3:1.5`: the right click that closes the menu
+    held on 1.5 s into play, against `esc@2;esc@3;rclick@3.2:1.3`: the same button pressed in play, 90
+    frames each): from frame 48 (3.27 s) the second aims, the view closing in over the shoulder (frames 55,
+    65, 85), and the first doesn't: the button is the menu's until it is let go. The left button's side,
+    a held click firing, can't be seen under `BF_BACKGROUND`: the gun fires only with the mouse captured
+    (play.rs `read_input`), which a background window never has.
+  * **Main's schedules and play**: `BF_SCHEDULE_DUMP=1` on sdm_e34 against main's exe, the lines grouped
+    by schedule (`sort -s -k2,2`): all 745 the same, system for system (the menu's systems are #40's
+    and #514's, their parameters alone changed). With no menu, against main's: e34's fight
+    (`BF_TEST_GOTO=-83.39,-82.79,-60,-79,27 BF_TEST_FIRE=1`, 200 frames) and sdm_e34 with `BF_TEST_FIRE=1`
+    (150): 0 frames differ in each.
 
 #### Not done, and what's a guess
 
@@ -573,7 +694,7 @@ coming back on its row) and `the_chevrons_clock_stands_while_the_hud_is_held`
   scoreboard's own Quit does.
 * The restored campaign state of RESTART MISSION (squad records, flags: no save state, #10, #27) and
   System Link's refusals (RESTART's items disabled for a client); the stick as a menu axis, the held
-  d-pad's repeat, the mouse over the rows.
+  d-pad's repeat.
 * The tutorial panels', the objectives menu's, the item list's and the Squad Command menu's own
   sound pause (sfx and speech only in the game).
 * The pad's path (START, BACK, the d-pad) is tested as a function (`pressed`), not on a pad.
@@ -592,14 +713,27 @@ coming back on its row) and `the_chevrons_clock_stands_while_the_hud_is_held`
   The selected slider's pulse is drawn in opaque colours worked out against the panel over the front
   end's movie (play_settings_menu.rs `PANEL`); over the game the translucent panel shows the game instead,
   so its trough is a few levels off a true blend there (the unselected segments are exact; the same
-  follow-up the front end's note names, a material that blends them). A six-row menu grows down from
-  the game's top rather than being centred (12.5 higher, 0x1012e0): Reloaded's own look, for the product
-  owner to judge. (The HUD under the panel was the other; the product owner decided on 2026-12-13 to hide
-  it there, above.) The HUD's hide under the screen is checked on sdm_e34 and e34 (the bars, the weapon
+  follow-up the front end's note names, a material that blends them). (#514's six-row menu grew down
+  from the game's top rather than being centred, Reloaded's own look; since #760 no menu has six rows.
+  The HUD under the panel was the other; the product owner decided on 2026-12-13 to hide it there,
+  above.) The HUD's hide under the screen is checked on sdm_e34 and e34 (the bars, the weapon
   box, the radar, the item box, the title card), with Flint's scope overlay, in a hummer and on a
   turret; a scope's frame and Flint's targeting marker under it are untested in a run (each reads
   `HudHidden::settings` where it sets its own visibility, set in the frame the screen opens and cleared
   in the frame it goes).
+* **The mouse (#760) with a real mouse**: every run above drives the menu's own cursor and the mouse's
+  events through `BF_TEST_PAUSE` under `BF_BACKGROUND`, which reads no real mouse. So these are untested
+  in a run, for a hand check: the window's cursor read for the panel (`cursor_at`, the unit test
+  `the_cursor_is_read_where_the_menu_is` for a 1280 x 720 window; a window of another shape, a full
+  screen one and a display scale other than 100% not at all); a real wheel's notches and a touchpad's
+  pixels (`notches`, its unit test only); a left click that closes the menu kept from firing the gun as
+  it is held on into play (the right button's aim is checked above; the gun fires only with the mouse
+  captured, which a background window never has). Reloaded's own choices, for the product owner to judge:
+  a click acts as it goes down, not as it comes up (as the settings screen's); the cursor selects a row
+  only in a frame it moved, so
+  one resting on a row as the menu opens leaves RESUME GAME selected until it moves; the right button is
+  B anywhere, so a right click with the menu up closes it; several notches in one frame are stepped one a
+  frame.
 * **Not the pad's B quirk** (the product owner's default): on the pad the B that closes the menu also
   steps the item box one item (take01 41.0 s, "Sonic 4" to "Energy 5": B is the item box's button, held,
   and the menu unpauses with it still down). The keyboard's Esc can't do it, and the demo doesn't copy it.

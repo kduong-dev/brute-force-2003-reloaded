@@ -6205,8 +6205,8 @@ fn read_input(
     // the mouse turns the aim, which the follow camera's view is (the game's right stick; no
     // zoom wheel: the boom is each character's own, play_camera.rs), the pitch held to +-60 degrees
     // (FUN_0011e7c0; further down in the first-person body view, `camera::pitch_limits`, #465)
-    // (AIMING: INVERTED turns the vertical look the other way, the pause menu's choice, #40, kept in the
-    // settings, #506)
+    // (AIMING: INVERTED turns the vertical look the other way, the settings screen's GAMEPLAY choice,
+    // #510, kept in the settings, #506; the pause menu's own AIMING row, #40, went with #760)
     player.cam_yaw -= look.x;
     let (down, up) = camera::pitch_limits(&player);
     let aim = pause_menu::AimInvert(settings.aim_invert);

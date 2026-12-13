@@ -2385,9 +2385,11 @@ mod campaign;
 #[path = "play_multiplayer_menu.rs"]
 mod multiplayer;
 
-/// The OPTIONS screen (#507): its tabs of settings rows.
+/// The OPTIONS screen (#507): its tabs of settings rows. Where its 640 x 480 is in the window is the
+/// pause menu's too (#760: its cursor over the game, `on_screen` with `Fit::Game`).
 #[path = "play_settings_menu.rs"]
 mod options;
+pub(crate) use options::{on_screen, Fit};
 
 /// The OPTIONS screen over the paused game (#514): the pause menu's SETTINGS row opens it, and its input
 /// reads the frame from the pause menu's own (`ScreenInput`).
