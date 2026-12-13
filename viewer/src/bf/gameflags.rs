@@ -325,18 +325,19 @@ pub fn hash_text(text: &str) -> Option<u32> {
 /// The flag trees' names that are known, for Reloaded's save files (#738, src/bin/play_saves.rs:
 /// a record's path is written with them) and anything else that shows a path. Each is hashed to
 /// the name hash it stands for (`name_of`), so a name written for a hash reads back as that hash.
-/// They are the decoder's (tools/xmb_names.txt) for the element names of common's
-/// default-gameflags.xmb and default-global-gameflags.xmb, less its three collisions there:
+/// Most are the decoder's (tools/xmb_names.txt) for the element names of common's
+/// default-gameflags.xmb and default-global-gameflags.xmb, `missions`, `max-score` and most of the
+/// missions' folders among them (the folders are the missions' own names, campaign-bf's `<level
+/// h_046391fd>`: `e01`, `m02` ... `m14` for The Anvil h_e0636e66), less its three collisions there:
 /// h_1a98de0a decodes as `shadoon-look` and is `difficulty-setting` (0x401f60, the path
 /// FUN_000f13c0 writes), cash's h_088e0ce7 decodes as `control-terrorist` and is `entry-4`
 /// (FUN_000846b0's "entry-%d", 0x40dbd4), and medals' h_1efff050 decodes as `arguments-drop`,
-/// its own name not recovered (todo/27-saving-progress/leads.md §1.3); then the names recovered
-/// by hashing for #27 (leads §1.1, §1.3, §4.1): `unlocked`, `cash`, `mission-results`,
-/// `best-score`, `medals`, `missions` and the cut type `mp_mutant2`; the cut roster's
-/// `mp_edward_kingman` and `mp_subversive_marine` (bf/character_class.rs); and the missions'
-/// folders, which are the missions' own names (campaign-bf's `<level h_046391fd>`: m00 for the
-/// tutorial h_e26b9b3e ... m14 for The Anvil h_e0636e66, recovered by hashing for #738). The
-/// numbered ones are `NUMBERED`'s.
+/// its own name not recovered (todo/27-saving-progress/leads.md §1.3). The names file hasn't the
+/// rest: `unlocked`, `cash`, `mission-results`, `best-score`, `medals` and the cut type
+/// `mp_mutant2`, recovered by hashing for #27 (leads §1.1, §1.3, §4.1); the folders `m00` (the
+/// tutorial, h_e26b9b3e) and `m01`, recovered by hashing for #738; and the cut roster's
+/// `mp_edward_kingman` and `mp_subversive_marine` (bf/character_class.rs). The numbered ones are
+/// `NUMBERED`'s.
 const NAMES: &[&str] = &[
     // the campaign's folder and its records
     "campaign", "difficulty-setting", "save-game", "archetype", "weapon-one", "weapon-two", "current-weapon", "hit-points", "squad",
