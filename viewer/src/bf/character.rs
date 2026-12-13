@@ -1819,8 +1819,9 @@ const OMT_SPECIAL_ON: i64 = 44;
 const OMT_SPECIAL_OFF: i64 = 43;
 
 /// An inventory item type (objecttypes `<inventory>` entries: `<h_e275fb80 class-type=2
-/// function-type=..>` around `<base mesh-name><base name=T>`). `function` is the game's IFSET_
-/// enum (default.xbe name table at 0x3be3cc): 5 IFSET_GENERIC_HEALING (the Medkit: carried,
+/// function-type=..>` around `<base mesh-name><base name=T>`; the guns' magazine props are
+/// class-type 0, `class`). `function` is the game's IFSET_ enum (default.xbe name table at
+/// 0x3be3cc): 5 IFSET_GENERIC_HEALING (the Medkit: carried,
 /// used later), 14 IFSET_AMMO_BOX, 19 IFSET_POWERUP_MEDKIT (Healing Garo Fruit: taken at once),
 /// 20-23 the power-ups. `health` (h_0a811e94) and `stamina` (h_11884f2e) are what it restores:
 /// Medkit 60, Healing Garo Fruit 40, HEALTH POWER 50 health, STAMINA POWER 50 stamina (and 0
@@ -1828,6 +1829,16 @@ const OMT_SPECIAL_OFF: i64 = 43;
 /// items apart: fruit 1, medkit 2, health power 3, stamina power 4.
 #[derive(Clone, Debug, Default)]
 pub struct ItemType {
+    /// class-type, the record's own (`<h_e275fb80 class-type>`, the type's +0x160): 2 for every
+    /// item the store holds (the ammo, the grenade packs, the medkits, the OrgSen, the power-ups,
+    /// the DNA canisters, the mission items: 804 records of the objecttypes), 0 for the guns'
+    /// magazine props (582 records of 21 types, each function-type 0, group-type 0 and no
+    /// pickup-archetype; 55 placed with reticule-action 2, on m01_a, m01_b, m03_a, m03_b and
+    /// m04_a). The walk-over's add (FUN_0014ce90, 0x14cee6-0x14cef4) puts only a class 2 or 3 type
+    /// in the store; any other goes to the weapon slot holders (FUN_0014d290), whose check (0x14baa0)
+    /// takes only their own class, 1 (set at 0x14c5ef and 0x14c619): so a class 0 prop is never
+    /// taken. 0 when the record has none
+    pub class: i64,
     pub function: i64,
     pub stack_limit: i64,
     pub amount: i64,
@@ -2563,6 +2574,7 @@ impl Game {
                 let id = |k: u32| hash_of(t.attr(k)).ne(&h("")).then(|| hash_of(t.attr(k))).unwrap_or(0);
                 if name != 0 {
                     self.items.entry(name).or_insert(ItemType {
+                        class: int("class-type"),
                         function: int("function-type"),
                         stack_limit: int("stack-limit"),
                         amount: int("pickup-amount"),

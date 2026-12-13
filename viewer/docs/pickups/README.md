@@ -12,3 +12,4 @@
 * [OrgSen (#21)](orgsen.md)
 * [Pickups from spawn-triggers (#278)](pickups-from-spawn-triggers.md)
 * [Power-ups (#15)](power-ups.md)
+* [Mission items (#746)](mission-items.md)

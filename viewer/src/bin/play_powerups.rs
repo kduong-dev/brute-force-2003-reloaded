@@ -626,7 +626,7 @@ mod tests {
     /// A power-up item type: `function`, h_0a811e94 `health`, h_11884f2e `stamina`, the state-0
     /// event's material `look`.
     fn item(function: i64, health: f32, stamina: f32, look: u32) -> ItemType {
-        ItemType { function, stack_limit: 2000, amount: 1, health, stamina, kind: 0, gives: 0, sound: 0, use_sound: 0, label: String::new(), icon: 0,
+        ItemType { class: 2, function, stack_limit: 2000, amount: 1, health, stamina, kind: 0, gives: 0, sound: 0, use_sound: 0, label: String::new(), icon: 0,
                    message: 0, group: 8, gameflag: vec![], use_type: 0, selectable: false, look, sounds: vec![], effects: vec![] }
     }
 

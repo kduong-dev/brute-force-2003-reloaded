@@ -417,6 +417,11 @@ circles and the wedge), from the radar widget's code (FUN_000ae580 and the funct
   lines from the circle point to the inner one pushed out 5 units to each side, square to the way
   in (arms 7.1 units long); 1.33 units wide here, the takes' ~2 px at 720p (the game's lines are a
   pixel of its 640 x 480). It was drawn inverted, its corner inside, before the fix round.
+  **A picked-up object leaves the radar** (#746): the world's removal (FUN_000db3e0 -> the
+  object's +0xa0, FUN_001586a0) takes it off the contact list with FUN_000e0860 (0x158705), so
+  `take_items` (play_item_pickups.rs) sets its record's radar-contact to 0: e01's briefcase,
+  contact 3 from h_eda1178e, is gone from the radar once taken
+  ([mission items](../pickups/mission-items.md)).
 * The dots and markers are drawn on the CPU into an image over the radar (256 x 256, two pixels a
   unit), redrawn each frame while there's any.
 * The circles' and the wedge's layers (128 x 128 each) are redrawn when their inputs change:

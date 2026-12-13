@@ -39,7 +39,8 @@
 //!    type (Brutus: the OrgSen's IOU_ATTACH_TO_FACE, the Hat's IOU_ATTACH_TO_EQUIP_SLOT, his
 //!    skill's +0x1c 0x13c160) is told "Cannot use" (h_e784869e; #196 take26) and his box shows it
 //!    red. The squad picks up more of an item by walking over it (`put_other`,
-//!    play_item_pickups.rs: the OrgSen on sdm_e13).
+//!    play_item_pickups.rs: the OrgSen on sdm_e13, and the mission items, #746: m01_a's Alien
+//!    Doo-dad, e01's briefcase, m02_c's Alien Technology, unlisted, kept to the zone's end).
 //!  - **The first item shown** (#196): the first listable stack in the store's (category, index)
 //!    order (the front's selection starts at none and FUN_0014db60 steps it to the first): e34's
 //!    Sonic 4, e40's Frag 5, the tutorial's Frag 3; its NEW flag cleared, every other stack's set
@@ -47,7 +48,8 @@
 //!    a stack running out) is play_itembox.rs's.
 //!
 //! Test hooks: BF_INVENTORY_LOG=1 prints the store at the start (each member's items, the pooled
-//! stacks and where each goes) and each use of an item that isn't a grenade or a Medkit;
+//! stacks and where each goes), each use of an item that isn't a grenade or a Medkit, and the
+//! store as the map is left (a zone's end, the end screen's way on: `log_left`, #746);
 //! BF_TEST_ITEM=<label> selects the carried item of that name (a grenade type, Medkit, OrgSen...)
 //! at the start; BF_TEST_INV=<name>:<n>,... sets the pool's counts at the start (a grenade type's
 //! label, Medkit the (5, 0) stack, Medkit60 the (5, 2) one, another listed item's label: OrgSen,
@@ -85,11 +87,12 @@ pub(super) const IFSET_GENERIC_HEALING: i64 = 5;
 const MEDKIT60: (i64, i64) = (5, 2);
 
 /// The store built as a map starts (`start`); the use of an item that isn't a grenade or a
-/// Medkit after the frame's step. (`stock` runs with the grenades' systems, play_grenade.rs, once
-/// their kits are loaded.)
+/// Medkit after the frame's step; the log of the store as the map is left (`log_left`). (`stock`
+/// runs with the grenades' systems, play_grenade.rs, once their kits are loaded.)
 pub fn plugin(app: &mut App) {
     app.init_resource::<StartStore>()
         .add_systems(OnEnter(AppState::Playing), start.after(setup))
+        .add_systems(OnExit(AppState::Playing), log_left)
         .add_systems(Update, use_other.after(update_player).before(play_sounds).run_if(in_state(AppState::Playing)));
 }
 
@@ -342,13 +345,38 @@ pub fn stock(mut player: ResMut<Player>, kits: Option<Res<GrenadeKits>>, test: O
         boxed.start(&all, p.item, by_name);
     }
     if log {
-        let names: Vec<String> = kits.0.iter().zip(&p.grenades).filter(|(_, &n)| n > 0).map(|(k, n)| format!("{} {n}", k.def.label)).collect();
-        println!("inventory: {}: grenades [{}], medkits {} ({}), others [{}]; the item box shows {}", unit_name(p), names.join(", "), p.medkits,
-                 item_info(&game.0, p.medkit_kind).map_or("-".to_string(), |i| i.label),
-                 p.others.iter().map(|c| format!("{} {}{}", item_info(&game.0, c.kind).map_or(format!("h_{:08x}", c.kind), |i| i.label), c.count,
-                                                 if c.listed { "" } else { " (not listed)" })).collect::<Vec<_>>().join(", "),
+        println!("inventory: {}: {}; the item box shows {}", unit_name(p), held(p, &game.0, &kits),
                  p.item.map_or("nothing".to_string(), |i| item_label(&game.0, &kits, p, i)));
     }
+}
+
+/// What the squad's store holds, for BF_INVENTORY_LOG: the grenades carried, the Medkits (and
+/// their type), and the other items with their counts, those the item box doesn't list marked. An
+/// item is named by its stringtable-name, else its display name (e01's briefcase h_155f189a, whose
+/// stringtable-name h_f5ddc4d3 the string table lacks), else its id.
+fn held(p: &Player, game: &Game, kits: &GrenadeKits) -> String {
+    let grenades: Vec<String> = kits.0.iter().zip(&p.grenades).filter(|(_, &n)| n > 0).map(|(k, n)| format!("{} {n}", k.def.label)).collect();
+    let name = |kind: u32| match item_info(game, kind) {
+        Some(i) if !i.label.is_empty() => i.label,
+        _ => game.items.get(&kind).filter(|i| i.message != 0).and_then(|i| game.strings.get(&i.message).cloned())
+            .unwrap_or_else(|| format!("h_{kind:08x}")),
+    };
+    format!("grenades [{}], medkits {} ({}), others [{}]", grenades.join(", "), p.medkits,
+            item_info(game, p.medkit_kind).map_or("-".to_string(), |i| i.label),
+            p.others.iter().map(|c| format!("{} {}{}", name(c.kind), c.count, if c.listed { "" } else { " (not listed)" })).collect::<Vec<_>>().join(", "))
+}
+
+/// The map is left (a zone's end, the end screen's way on, the title): with BF_INVENTORY_LOG, what
+/// the squad's store holds then (`held`), so a run shows what a pickup put in it was still there at
+/// the zone's end (#746: the mission items). (Carrying the store on to the next zone is the save
+/// game's, #27: the next zone starts from its placements.)
+fn log_left(player: Res<Player>, game: Res<GameData>, kits: Option<Res<GrenadeKits>>) {
+    if std::env::var("BF_INVENTORY_LOG").is_err() || !player.stocked {
+        return;
+    }
+    let none = GrenadeKits::default();
+    println!("inventory: t {:.2}: the map is left: {}'s store: {}", player.sim_time, unit_name(&player),
+             held(&player, &game.0, kits.as_deref().unwrap_or(&none)));
 }
 
 /// The squad's other items as a pickup fills them (the walk-over's FUN_0014ce90 -> FUN_0014bfe0,

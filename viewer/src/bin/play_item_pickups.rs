@@ -1,5 +1,5 @@
 //! The walk-over's item path for the pickups that put something in the squad's store: the ammo
-//! boxes (#18), the grenade packs (#19) and the OrgSen (#21). Read
+//! boxes (#18), the grenade packs (#19), the OrgSen (#21) and the mission items (#746). Read
 //! from default.xbe (the addresses are in the comments and in viewer/docs/code-map/README.md; the
 //! reading is todo/18-ammo-pickups/leads.md's) and checked against that folder's takes 01-10
 //! (sdm_e34 and sdm_e13, xemu): the amounts, the lines, the full stack, the AI squadmate and the
@@ -29,7 +29,8 @@
 //!  - **something fitted**: its pickup sound at the character (FUN_0014a490 -> FUN_00146190:
 //!    h_e4097f62 for the ammo, the packs and the OrgSen), PICKUP_OBJECT from the pickup (the
 //!    spawn-triggers' relays time the next copy on it, #278), the line "<n>x <name>" (n alone is
-//!    the name) on the HUD, and the pickup is taken out of the world for good (FUN_000db3e0). A
+//!    the name) on the HUD, and the pickup is taken out of the world for good (FUN_000db3e0), off
+//!    the radar with it (FUN_001586a0 -> FUN_000e0860: its record's radar-contact 0, #746). A
 //!    level's own pickup never comes back (nothing re-adds it); a spawn-trigger's copy does when
 //!    its trigger's timer says (take01: the Particle box 10 s after, take03: the Rail boxes
 //!    20 s, each with the green rings of the spawn flash).
@@ -51,6 +52,30 @@
 //! (full)" in red with the pickup staying when the squad has one (take09). What it does once carried
 //! is play_vision.rs's.
 //!
+//! **The mission items** (#746): the objective items a level places for the walk-over, which name
+//! no pickup-archetype and so give themselves (FUN_00146340 hands back the pickup's own type when
+//! its +0x184 is the null id): function-type 0, so the base set (0x146410, vtable 0x39bec0) whose
+//! "can take" is 0x280040 (always) and whose "added" hook (+0x28, 0x2c26d0: `ret 8`, called by
+//! FUN_0014ce90 after the add) does nothing; class-type 2, so FUN_0014ce90 (which tests the class
+//! for 2 or 3 at 0x14cee6-0x14cef4) puts pickup-amount 1 into the store's (group-type,
+//! h_e5f51266) stack, held to its stack-limit 2000. Every one of them is h_1852ab6c false, so the
+//! item box and its list never show the stack (FUN_0014d680 lists only a type whose item data's
+//! +0x71 is set), and its sound is h_e3558526 (pickup-sound). They are, by the data (objecttypes-<zone>.xml, the levels'
+//! `reticule-action="2"` placements): m01_a's "Alien Doo-dad acquired!" (h_0d1ef188, (8, 12)), e01's
+//! "Briefcase with Confed documents" (h_155f189a, (7, 55)), m02_c's "Alien Technology Acquired!"
+//! (h_07c15589, (8, 1)), and m08_a's and m08_b's "Kingman's briefcase recovered!" (h_1dcd723f,
+//! (7, 11)). Their PICKUP_OBJECT is what the level waits for: m01_a's router h_1282e19e makes the
+//! Brutus plate end the zone into m01_b rather than the mission; e01's script-trigger h_034bb9be
+//! plays e01_success_script, the start of its ending; m02_c's timer h_f7bf5305 brings its
+//! level-over 8 s on. The DNA canisters have the same shape (function-type 0, no archetype) but
+//! group-type 9: they're play_pickups.rs's. So have the guns' magazine props, 21 types of
+//! class-type 0 (`ItemType::class`; 55 placed with `reticule-action="2"`: one on m01_a, one on
+//! m01_b, 10 on m03_a, 26 on m03_b, 17 on m04_a), and the walk-over never takes them: FUN_0014ce90
+//! hands a type whose class isn't 2 or 3 to the weapon slot holders (FUN_0014d290), which take
+//! only their own class 1 (0x14baa0), so nothing is added and the prop stays. The game then shows
+//! the refusal's red "(full)" line (FUN_0011c170's 0x11c40c: FUN_0011c6a0 with AL clear), which
+//! Reloaded doesn't draw for them. None of this is filmed (todo/295-mission-flow audit.md, "Gap 1").
+//!
 //! The line is the HUD's pickup feed (play_pickups.rs `PickupFeed`: two pickups of one kind
 //! within its 4 s are one line with the sum: take03's two Rail boxes "20x Rail Ammo", take04's
 //! three Gas packs "3x", "6x", "9x").
@@ -66,16 +91,22 @@
 
 use super::*;
 use super::grenade::GrenadeKits;
-use bf_viewer::bf::character::ItemType;
+use bf_viewer::bf::character::{ItemType, IG_DNA_CANNISTER};
 use bf_viewer::bf::hash::h;
-use bf_viewer::level_scene::{Placed, SpawnTemplate};
+use bf_viewer::level_scene::{LevelObject, Placed, SpawnTemplate};
 
 /// IFSET_AMMO_BOX (default.xbe's IFSET_ name table at 0x3be3cc, counted from IFSET_NONE 0): an ammo
 /// item's function-type, whose h_e5f51266 is the ammo-type it feeds (play_ammo.rs `STACK_LIMITS`).
 const IFSET_AMMO_BOX: i64 = 14;
 /// IFSET_NONE, the base set (the table's 0-4 and 9 all take the base's 0x146410): the function-type
-/// of the grenade packs and the placed OrgSen, whose "can take" is 0x280040 (always).
+/// of the grenade packs, the placed OrgSen and the mission items, whose "can take" is 0x280040
+/// (always).
 const IFSET_BASE: i64 = 0;
+/// The class-types the walk-over's add puts in the store (FUN_0014ce90, 0x14cee6-0x14cef4: the
+/// given type's +0x160 compared with 2 and 3; any other goes to the weapon slot holders,
+/// FUN_0014d290, which take only class 1). The objecttypes' items are class 2; the guns' magazine
+/// props are class 0, never taken (`ItemType::class`).
+const STORE_CLASSES: [i64; 2] = [2, 3];
 
 /// The squad's stack a pickup fills (its key: the given type's group-type and h_e5f51266,
 /// FUN_00149d30).
@@ -87,7 +118,9 @@ enum Stack {
     /// IG_GRENADE and 3 IG_EXPLOSIVE (`Player::grenades`, in the kits' order)
     Grenades(u32),
     /// an item of the squad's other stacks (`Player::others`, play_inventory.rs `put_other`): the
-    /// OrgSen's type h_11433446, (6, 0)
+    /// OrgSen's type h_11433446, (6, 0), and a mission item's own type (m01_a's Alien Doo-dad
+    /// h_0d1ef188, (8, 12); e01's briefcase h_155f189a, (7, 55); m02_c's Alien Technology
+    /// h_07c15589, (8, 1))
     Carried(u32),
 }
 
@@ -129,6 +162,14 @@ fn gift(game: &Game, kind: u32) -> Option<Gift> {
         // the OrgSen: the pickup's archetype is an `<inventory>` item of its own, the one carried
         let carried = game.items.get(&item.gives)?;
         return Some(Gift { stack: Stack::Carried(item.gives), amount: item.amount.max(1), name: line_name(game, carried), sound: item.sound });
+    }
+    // a mission item (#746): the base set's with no pickup-archetype gives itself (FUN_00146340
+    // returns the pickup's own type when its +0x184 is the null id): its own (group-type,
+    // h_e5f51266) stack, its own display name on the line, its own pickup-sound. (A DNA canister is
+    // the same shape, group-type 9: play_pickups.rs takes it, with its unlock. A gun's magazine prop
+    // is too, but class-type 0: FUN_0014ce90 adds none of it, and it stays.)
+    if item.gives == 0 && item.function == IFSET_BASE && item.group != IG_DNA_CANNISTER && STORE_CLASSES.contains(&item.class) {
+        return Some(Gift { stack: Stack::Carried(kind), amount: item.amount.max(1), name: line_name(game, item), sound: item.sound });
     }
     None
 }
@@ -180,8 +221,12 @@ impl Store<'_> {
                 format!("{} grenades now {}", at.and_then(|k| self.kits.map(|g| g.0[k].def.label.clone())).unwrap_or_default(),
                         at.and_then(|k| self.player.grenades.get(k)).copied().unwrap_or(0))
             }
-            Stack::Carried(kind) => format!("{} now {}", self.game.items.get(&kind).map_or("item", |i| i.label.as_str()),
-                                            self.player.others.iter().find(|c| c.kind == kind).map_or(0, |c| c.count)),
+            // (its label, else its line's name: e01's briefcase has a stringtable-name, h_f5ddc4d3,
+            // that the string table doesn't hold)
+            Stack::Carried(kind) => format!("{} now {}{}",
+                                            self.game.items.get(&kind).map_or("item".to_string(), |i| if i.label.is_empty() { line_name(self.game, i) } else { i.label.clone() }),
+                                            self.player.others.iter().find(|c| c.kind == kind).map_or(0, |c| c.count),
+                                            if self.player.others.iter().any(|c| c.kind == kind && !c.listed) { " (not listed: the item box doesn't show it)" } else { "" }),
         }
     }
 }
@@ -194,14 +239,20 @@ pub fn plugin(app: &mut App) {
 /// The walk-over of the pickups above, each frame (see the module notes): every pickup in the
 /// world that isn't a spawn-trigger's template, against the player's character and then each
 /// squad member (the test map's NPCs take nothing): the first in reach that the stack takes some
-/// from takes it; one in reach with nothing fitting shows "(full)" if it's the player's own.
+/// from takes it; one in reach with nothing fitting shows "(full)" if it's the player's own. A
+/// level object taken leaves the radar too: its record's radar-contact goes to 0 (the world's
+/// removal FUN_000db3e0 runs the object's +0xa0, FUN_001586a0, which unlinks it from the world's
+/// contact list at world+0xe8 with FUN_000e0860, 0x158705; the radar, FUN_000ae580, walks that
+/// list), so e01's briefcase, radar-contact 3 from radar-trigger h_eda1178e, is off the radar once
+/// taken (play_radar.rs builds the contacts from the records).
 #[allow(clippy::too_many_arguments)]
 pub fn take_items(mut commands: Commands, game: Res<GameData>, mut player: ResMut<Player>, mut squad: ResMut<Squad>,
                   mut reserve: ResMut<ammo::Reserve>, kits: Option<Res<GrenadeKits>>, mut feed: ResMut<pickups::PickupFeed>,
-                  mut events: ResMut<triggers::TriggerEvents>, lying: Query<(Entity, &Placed, &Transform), Without<SpawnTemplate>>,
+                  mut events: ResMut<triggers::TriggerEvents>, mut map: ResMut<MapLevel>,
+                  lying: Query<(Entity, &Placed, &Transform, Option<&LevelObject>), Without<SpawnTemplate>>,
                   mut refused: Local<std::collections::HashSet<Entity>>) {
     let log = std::env::var("BF_PICKUP_LOG").is_ok();
-    for (e, p, t) in &lying {
+    for (e, p, t, record) in &lying {
         if p.tag != h("inventory-object") {
             continue;
         }
@@ -238,6 +289,13 @@ pub fn take_items(mut commands: Commands, game: Res<GameData>, mut player: ResMu
             }
             feed.add(gift.name.clone(), added);
             commands.entity(e).despawn();
+            // (off the world's contact list with it: FUN_001586a0 -> FUN_000e0860)
+            if let Some(o) = record.and_then(|r| map.0.as_mut()?.objects.get_mut(r.0 as usize)) {
+                if log && o.radar_contact != 0 {
+                    println!("t {:.2}: h_{:08x} taken: its radar-contact {} is off the radar", u.sim_time, p.name, o.radar_contact);
+                }
+                o.radar_contact = 0;
+            }
             refused.remove(&e);
             if log {
                 println!("t {:.2}: {} took {added}x {} of {} from h_{:08x} at {at:.2} ({now})", u.sim_time, unit_name(u), gift.name, gift.amount, p.name);
@@ -296,5 +354,45 @@ mod tests {
         // a limit of 0 (a type with none) takes nothing, never a negative count
         assert_eq!(fit(0, 0, 3), 0);
         assert_eq!(fit(12, 10, 3), 0);
+    }
+
+    /// An inventory type of class-type 2 as the levels' records have it: function-type, group-type,
+    /// h_e5f51266, pickup-archetype, the stringtable-name's text, the display name's id.
+    fn item(function: i64, group: i64, index: i64, gives: u32, label: &str, message: u32) -> ItemType {
+        ItemType { class: 2, function, group, kind: index, gives, amount: 1, stack_limit: 2000, sound: 0xE355_8526, label: label.into(), message,
+                   selectable: false, ..Default::default() }
+    }
+
+    /// #746: the mission items give themselves (FUN_00146340 with no pickup-archetype), one into
+    /// their own stack, the line their display name: m01_a's Doo-dad (objecttypes-m01_a.xml line
+    /// 4889), e01's briefcase (objecttypes-e01.xml 4055, whose stringtable-name the string table
+    /// lacks) and m02_c's Alien Technology (objecttypes-m02_c.xml 5188); e01's DNA canister
+    /// h_13bbaa53 (group-type 9, the same shape otherwise) is left to play_pickups.rs; the OrgSen
+    /// pickup still gives its archetype; a gun's magazine prop h_036ca696 (objecttypes-m03_a.xml
+    /// line 4095: class-type 0, otherwise a mission item's shape; m03_a places ten) gives nothing,
+    /// as FUN_0014ce90 adds none of a class that isn't 2 or 3.
+    #[test]
+    fn a_mission_item_gives_itself() {
+        let mut game = Game::empty(bf_viewer::bf::bxml::SchemaSet::default());
+        game.strings.insert(0xFC88_B76B, "Alien Doo-dad acquired!".into());
+        game.strings.insert(0xE98B_A0E3, "Briefcase with Confed documents".into());
+        game.strings.insert(0xE4A0_6169, "Alien Technology Acquired!".into());
+        game.items.insert(0x0D1E_F188, item(0, 8, 12, 0, "Alien Technology Acquired!", 0xFC88_B76B));
+        game.items.insert(0x155F_189A, item(0, 7, 55, 0, "", 0xE98B_A0E3));
+        game.items.insert(0x07C1_5589, item(0, 8, 1, 0, "Alien Technology Acquired!", 0xE4A0_6169));
+        game.items.insert(0x13BB_AA53, item(0, 9, 9, 0, "Alien Technology Acquired!", 0x1AFE_D7C9));
+        game.items.insert(0x05A8_7396, item(0, 6, 0, 0x1143_3446, "OrgSen", 0));
+        game.items.insert(0x1143_3446, item(12, 6, 0, 0, "OrgSen", 0));
+        game.items.insert(0x036C_A696, ItemType { class: 0, selectable: true, use_type: 4, sound: 0xE409_7F62, ..item(0, 0, 0, 0, "", 0xF29A_A5E9) });
+        let got = |kind: u32| gift(&game, kind).map(|g| (g.stack, g.amount, g.name, g.sound));
+        assert_eq!(got(0x0D1E_F188), Some((Stack::Carried(0x0D1E_F188), 1, "Alien Doo-dad acquired!".to_string(), 0xE355_8526)));
+        assert_eq!(got(0x155F_189A), Some((Stack::Carried(0x155F_189A), 1, "Briefcase with Confed documents".to_string(), 0xE355_8526)));
+        assert_eq!(got(0x07C1_5589), Some((Stack::Carried(0x07C1_5589), 1, "Alien Technology Acquired!".to_string(), 0xE355_8526)));
+        assert_eq!(got(0x13BB_AA53), None);
+        assert_eq!(got(0x05A8_7396).map(|g| g.0), Some(Stack::Carried(0x1143_3446)));
+        // (the carried OrgSen itself, function-type 12, isn't this path's)
+        assert_eq!(got(0x1143_3446), None);
+        // the magazine prop, class-type 0: never taken
+        assert_eq!(got(0x036C_A696), None);
     }
 }

@@ -83,7 +83,9 @@ Appendix A lists every campaign zone).
   opening's music and voices there too (a masking test, injected and correlated).
 
 Test hooks: `BF_INVENTORY_LOG=1` prints each member's placement items, the pooled store, what the
-controlled character is given and each use of an item that isn't a grenade or a Medkit;
+controlled character is given, each use of an item that isn't a grenade or a Medkit, and the
+store as the map is left (a zone's end, the end screen's way on: `log_left`; #746, the
+[mission items](../pickups/mission-items.md) kept to the zone's end);
 `BF_TEST_ITEM=<label>` selects the carried item of that name at the start (`OrgSen`, `Medkit`,
 `Medkit60`, `Sonic`); `BF_TEST_ITEM_USE=<s>[,<s>...]` presses G for a frame at each time for an
 item that isn't a grenade; `BF_TEST_INV` and `BF_TEST_INV_NEW` set the pool and its NEW flags at
