@@ -11,10 +11,9 @@
 //!   L                  toggle game shading (specular mask + 3-point light) vs flat
 //!   Left-drag, wheel   orbit, zoom;  F reset camera;  G ground
 //!
-//! Data directory: $BF_DATA_DIR, else ../Brute Force/data next to this crate.
+//! Data directory: the lib's lookup (bf_viewer::game_dir, #762): $BF_DATA_DIR, else game\data beside
+//! the exe, else ../Brute Force/data next to this crate or under the working folder.
 
-
-use std::path::PathBuf;
 
 use bevy::{
     input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll},
@@ -23,30 +22,21 @@ use bevy::{
 };
 use bf_viewer::bf::character::{Character, Game};
 use bf_viewer::bf::face::{self, FACE_OVER_HEAD, HEAD_BONE};
+use bf_viewer::game_dir;
 use bf_viewer::scene::{spawn_model, ModelAssets, RootBone};
 
 const CHARACTERS: [&str; 4] = ["brutus", "flint", "hawk", "tex"];
 
-fn data_dir() -> PathBuf {
-    if let Ok(d) = std::env::var("BF_DATA_DIR") {
-        return d.into();
-    }
-    let here = std::env::var("CARGO_MANIFEST_DIR").map(PathBuf::from).unwrap_or_else(|_| ".".into());
-    for cand in [here.join("../Brute Force/data"), PathBuf::from("Brute Force/data"), PathBuf::from("../Brute Force/data")] {
-        if cand.join("common.tgz").exists() {
-            return cand;
-        }
-    }
-    here.join("../Brute Force/data")
-}
-
 fn main() {
     let args: Vec<String> = std::env::args().collect();
     let t0 = std::time::Instant::now();
-    let game = match Game::load(&data_dir()) {
+    // (the game's data folder: the lib's one lookup for the three binaries, #762; without it, what
+    // is missing on the console and exit 1)
+    let dir = game_dir::require();
+    let game = match Game::load(&dir) {
         Ok(g) => g,
         Err(e) => {
-            eprintln!("failed to load game data from {}: {e}", data_dir().display());
+            game_dir::Trouble::Unreadable { data: dir, error: e }.print();
             std::process::exit(1);
         }
     };

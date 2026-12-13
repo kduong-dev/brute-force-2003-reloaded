@@ -2,8 +2,10 @@
 
 `src/bin/play_saves.rs`. The files that keep a player's progress from one run to the next: the store,
 where its files are, how they are read and written, and the records the epic's later tickets keep in
-them. **The player profiles save through it since #744** ("Player profiles" below, `play_profiles.rs`); the
-unlocks are #739's, the campaigns #741's and the profiles' stats #745's. The research is in the git-ignored
+them. **It has no screen.** The DNA unlocks save through it (#739, `src/bin/play_unlocks.rs`:
+[pickups/dna-canisters.md](pickups/dna-canisters.md)), and the player profiles (#744, "Player profiles"
+below, `play_profiles.rs`); the campaigns are #741's and the profiles' stats #745's. The research is in the
+git-ignored
 `todo/27-saving-progress/leads.md`; the product owner's decisions of 2026-12-13 are in #738: the unlocks
 are per install (1), the controller options move into profiles (2: #744 moves them), the saves are text
 files beside settings.toml that hold only what differs from the defaults and a test run never reads or
@@ -14,7 +16,7 @@ writes them (3).
 | The game kept | Where | Reloaded's file | Record | Its defaults | Who writes it |
 |---|---|---|---|---|---|
 | the last campaign and profile (`last-campaign` h_0e0c0922, `last-profile` h_f4ba9112) | `t:\global-data`, the console's own disk (FUN_0007b8f0 reads it; 0x7b5f0 writes it, at START on a join page, FUN_00102210, and at AUDIO PREFERENCES' A, FUN_00105170) | `saves\install.toml`, `[global-data]` | `GlobalData` | none: written when set | #741 and #743 (the last campaign), #744 (the last profile) |
-| the characters unlocked for deathmatch, `unlocked/characters/<type>` (26 bools) | `t:\global-gameflags` (FUN_0007bef0 reads it; FUN_0007ba50 writes it, at a zone's end, 0x7ed30, and a mission's, 0x7ec40) | `saves\install.toml`, `[global-gameflags]` | `GlobalFlags` | common/default-global-gameflags.xmb | #739 |
+| the characters unlocked for deathmatch, `unlocked/characters/<type>` (26 bools) | `t:\global-gameflags` (FUN_0007bef0 reads it; FUN_0007ba50 writes it, at a zone's end, 0x7ed30, and a mission's, 0x7ec40) | `saves\install.toml`, `[global-gameflags]` | `GlobalFlags` | common/default-global-gameflags.xmb | #739 (done: play_unlocks.rs reads it once as Reloaded starts and saves it at a zone's and a mission's end) |
 | a profile: its name, profile-id, built-in flag and options | a saved game on U:, its `profile` file (0x7dbc0 makes it, FUN_0007a7c0 reads it, 0x7df10 writes it) | `saves\profiles\<name>.toml`, `[player-profile]` | `ProfileSave` | DEFAULT's (common/profiles/profile-default.xmb) | #744 |
 | a profile's campaign and deathmatch stats | the same saved game's `coop-playerstats` and `dm-playerstats` | the same file, sections of #745's (`[coop-playerstats]`, `[dm-playerstats]` proposed) | #745's | common/default-playerstats.xmb | #745 |
 | a campaign: its whole flag tree (progress, the zone to resume at, the squad's slots, the cash, each mission's best and objectives) | a saved game on U:, its `campaign` file (0x7e570 makes it, copying the default flags there; 0x7f2c0 writes it; FUN_0007ab60 and 0x80790 read it); beside it `campaign_type.dat` (which campaign's data it plays), `package_name.dat` (a downloaded one's) and `saveimage.xbx` (the dashboard's icon) | `saves\campaigns\<name>.toml`, `[campaign]` and `[gameflags]` | `CampaignSave` | common/default-gameflags.xmb (`Game::default_flags`) | #741 |
@@ -263,13 +265,16 @@ profiles." ...), else Reloaded's reason: a screen shows it as it is.
 | `ProfileSave` | `Profile` | `()`: DEFAULT's options are `ProfileOptions::default()` | `name`, `id`, `built_in`, `options: ProfileOptions` (`aim_invert`, `look_sensitivity`, `trigger_setup`, `thumbstick_setup`, `vibration`, with settings.toml's types) |
 | `CampaignSave` | `Campaign` | `GameFlags`: default-gameflags | `name`, `flags` (its whole tree) |
 
-* **#739 (the unlocks)**: as Reloaded starts, `load::<GlobalFlags>(INSTALL, &global_defaults)`, or
-  `GlobalFlags::new(&global_defaults)` for none or an error. **After an error the run plays on from the
-  defaults but never saves over the file**: each `save` is refused, so that run's unlocks aren't kept and
-  the file's are. `flags.set(&[h("unlocked"), h("characters"), type], FlagValue::Bool(true))` and `save` at
-  a zone's and a mission's end (FUN_0007ba50's moments; the first save makes the file). The defaults tree
-  isn't in `Game` yet: `SaveDefaults::load(data_dir)` reads it from common.tgz, or #739 adds it to `Game`
-  beside `default_flags`.
+* **#739 (the unlocks), done** (`play_unlocks.rs`, [pickups/dna-canisters.md](pickups/dna-canisters.md)):
+  as Reloaded starts (`unlocks::plugin`, right after `saves::plugin`), `SaveDefaults::unlocks(data_dir)`
+  (default-global-gameflags alone, from common.tgz), then `load::<GlobalFlags>(INSTALL, &defaults)` once, or
+  `GlobalFlags::new(&defaults)` for none or an error, into the `Unlocks` resource. **After an error the run
+  plays on from the defaults but never saves over the file**: each `save` is refused, so that run's unlocks
+  aren't kept and the file's are. A pickup writes its flag in memory (`Unlocks::picked`, FUN_0014a490), and
+  `unlocks::Keep::save` (a system parameter: `ResMut<Saves>` and the unlocks) saves at a zone's end
+  (play_mission.rs `frame`) and a mission's (play_endmenu.rs `build`): FUN_0007ba50's two moments, the
+  whole tree each time; the first save makes the file. In the game both follow the campaign save and are
+  made only when it wrote: #741 puts its `save` first and keeps the unlocks only when that one is written.
 * **#741 (campaigns)**: New Campaign's DONE: `create(&CampaignSave::new(name, &game.default_flags), ..)`
   (0x7e570), its error the message box; `save` at a zone's and a mission's end (0x7f2c0; refused for a
   campaign never made); `list(Kind::Campaign)` for SELECT CAMPAIGN (its `names`, and its `messages` as
@@ -298,7 +303,8 @@ profiles." ...), else Reloaded's reason: a screen shows it as it is.
 `SaveDefaults::load(data_dir)` reads the defaults from common.tgz: `gameflags` (504 records),
 `global_gameflags` (26 bools) and `built_ins` (DEFAULT and INVERTED, `ProfileSave::from_record`: the
 profile-id, h_fc12cf66 the built-in flag, and FUN_001a3030's option attributes; the thumbstick's two bools as
-Thumbstick Setup's four words).
+Thumbstick Setup's four words). `SaveDefaults::unlocks(data_dir)` reads `global_gameflags` alone (#739's
+start).
 
 ## Player profiles (#744)
 
@@ -365,8 +371,8 @@ to load ...", "There are too many Player Profiles ...") are said on the console,
 Every run: `BF_MUTE=1 BF_BACKGROUND=1 BF_DATA_DIR=...`, `BF_SAVES_DIR` a scratch folder where saves were
 wanted, bounded by `BF_MENU_FRAMES` (a front-end capture, which takes no `BF_MAP`) or `BF_CAPTURE_FRAMES`.
 
-* **Build and tests**: `cargo build --bins` has no errors or warnings; `cargo test`: 189 library tests (2
-  ignored) and 1408 of bf_play's (1 ignored) pass. New: `profiles::tests` (the rows, a new profile's name,
+* **Build and tests**: `cargo build --bins` has no errors or warnings; `cargo test`: 196 library tests (2
+  ignored) and 1416 of bf_play's (1 ignored) pass, with main's #739 and #762 merged in. New: `profiles::tests` (the rows, a new profile's name,
   the last profile found, the hook over AIMING), `saves::tests::names_refused`, the settings' moved keys
   read once and dropped, PROFILE OPTIONS' five rows, the steps to and from SELECT PROFILE's own screens.
 * **New Profile** (take01; a fresh folder; `BF_MENU_PRESS="a@0.5;a@2.0;a@4.7;y@7.3;a@10.3;a@15.8;b@19.8"
@@ -388,6 +394,10 @@ wanted, bounded by `BF_MENU_FRAMES` (a front-end capture, which takes no `BF_MAP
   take04 at 10, 40 and 75 s: the same words and line breaks ("This name is reserved / for default
   profiles."); each A brings SELECT PROFILE back on New Profile; the log says each refusal, and the folder
   is as it was.
+* **The three again after merging main** (#739, #762), each frame against its run before the merge: Delete
+  Profile's and the refusals' the same (0 differ), New Profile's only where the number beside Look
+  Sensitivity's slider was (frames 145 to 227, inside (487, 217) to (505, 239) of the screen), which that
+  first run still drew; the folders hold the same files.
 * **PROFILE OPTIONS' rows** (a fresh folder: New Profile, Trigger Setup and Thumbstick Setup LEFTY and
   Vibration OFF, A; then New Profile again, AIMING INVERTED, B): PLAYER001's file has the three, PLAYER002's
   none, the last profile is PLAYER002 and its AIMING STANDARD in force; the descriptions follow the values
@@ -406,9 +416,10 @@ wanted, bounded by `BF_MENU_FRAMES` (a front-end capture, which takes no `BF_MAP
   the file written again at once without them (no `[controls]`), the three not kept said by the profiles,
   INVERTED in force and saved as the last profile, and the look inverted.
 * **Main's frames and schedules** (no saves folder): the #226 recipe (470 frames) and #507's three (90, 215
-  and 195 frames, [menu.md](menu.md)) on this build and main's (`bf_play_19c1ae6.exe`): `capture_diff.py
-  frames` 0 differ in each. The settings log has no lines for the five moved keys; the #226 log's `end screen
-  voices (Menu)` line's time is the app's own clock, which counts the boot. `BF_SCHEDULE_DUMP=1` of both
+  and 195 frames, [menu.md](menu.md)) on this build and main's (`bf_play_19c1ae6.exe`, and after the merge
+  `bf_play_681dae0.exe`): `capture_diff.py frames` 0 differ in each. The settings log has no lines for the
+  five moved keys; the #226 log's `end screen voices (Menu)` line's time is the app's own clock, which counts
+  the boot (so are the slider recipe's sound classes' times, 0.13 s later all through against 681dae0's). `BF_SCHEDULE_DUMP=1` of both
   (`BF_MAP=sdm_e34`, 5 frames), grouped by schedule: the same 745 lines.
 * **Not checked**: a player's run (no test marker) on the real folder; a mouse click on the boxes'
   legends (the boxes take the pad's and the keys' A and B; a click on a SELECT PROFILE row selects it as
@@ -516,3 +527,7 @@ Every run set `APPDATA` to a folder of the check's own (never the player's), `BF
 * **Not checked in the binary**: a player's run (no test marker) finding `%APPDATA%\BruteForceReloaded\saves`
   by itself; such a run takes the window's focus (no `BF_BACKGROUND`), and the rule is the unit test's
   (`the_saves_folder`).
+* **#739's unlocks** (the first saves the game makes through the store): the runs and tests are in
+  [pickups/dna-canisters.md](pickups/dna-canisters.md), "Verified": a pickup with a scratch saves folder and
+  no end writes nothing; the tutorial's success writes `install.toml` at 14.07 s and m01_a's zone's end at
+  3.13 s, each holding the one unlock; the next run reads it ("from the install file's").

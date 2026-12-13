@@ -37,18 +37,8 @@ use bf_viewer::bf::character::Game;
 use bf_viewer::bf::level::Level;
 use bf_viewer::level_scene::spawn_level;
 
-fn data_dir() -> PathBuf {
-    if let Ok(d) = std::env::var("BF_DATA_DIR") {
-        return d.into();
-    }
-    let here = std::env::var("CARGO_MANIFEST_DIR").map(PathBuf::from).unwrap_or_else(|_| ".".into());
-    for cand in [here.join("../Brute Force/data"), PathBuf::from("Brute Force/data"), PathBuf::from("../Brute Force/data")] {
-        if cand.join("common.tgz").exists() {
-            return cand;
-        }
-    }
-    here.join("../Brute Force/data")
-}
+// (the game's data folder: the lib's one lookup for the three binaries, #762)
+use bf_viewer::game_dir::data_dir;
 
 #[derive(Resource)]
 struct World {
@@ -312,6 +302,9 @@ fn nest_check(dir: &std::path::Path) {
 }
 
 fn main() {
+    // (without the game's data folder: what is missing on the console and exit 1, before any check
+    // or the window, #762)
+    bf_viewer::game_dir::require();
     if std::env::var("BF_LINK_CHECK").is_ok() {
         link_check(&data_dir());
         return;
@@ -330,7 +323,7 @@ fn main() {
     }
     let name = std::env::args().nth(1).or_else(|| std::env::var("BF_LEVEL").ok()).unwrap_or_else(|| "sdm_e34".into());
     let mut game = Game::load(&data_dir()).unwrap_or_else(|e| {
-        eprintln!("failed to load game data from {}: {e}", data_dir().display());
+        bf_viewer::game_dir::Trouble::Unreadable { data: data_dir(), error: e }.print();
         std::process::exit(1)
     });
     if let Err(e) = game.load_level(&data_dir(), &name) {

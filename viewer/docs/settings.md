@@ -142,6 +142,7 @@ nothing. A run is a test run when any of these is set:
 | `BF_DETERMINISTIC` (anything but `0`: play_determinism.rs `wanted`) | a run made to repeat |
 | `BF_STATE_LOG` (set at all: `digest::enabled`) | the determinism checks' state log |
 | `BF_AUTOPILOT`, `BF_SCREENSHOT` | the autopilot steers the player; a screenshot is a capture |
+| `BF_MISSING_SHOT` (set at all) | the missing-data screen's screenshot ([game-files.md](game-files.md), #762) |
 | `BF_TEST_*`, `BF_MENU_*`, `BF_END_*` | the hooks that press buttons, steer the player or drive a menu (`BF_TEST_GOTO`, `BF_TEST_PAUSE`, `BF_MENU_PRESS`, `BF_END_PRESS`, ...) |
 
 `BF_MAP`, `BF_MUTE`, `BF_NO_HUD`, `BF_MUSIC_VOLUME` and `BF_WINDOW_MONITOR` are not test hooks: a run with
@@ -165,7 +166,9 @@ ask it: the thumbnails' disk cache (#521, play_thumbs.rs), the map editor's maps
 play_editor_maps.rs `folder`: `maps` under the settings file's folder, `user_folder`, unless `BF_MAPS_DIR`
 names another; the rule was the thumbnails' own before #188's review, and the maps folder's had missed
 `BF_SETTINGS`) and the saves folder (#738, play_saves.rs: `saves` under the same folder, unless
-`BF_SAVES_DIR` names another; [saves.md](saves.md)). A map file and a save file are written as the settings
+`BF_SAVES_DIR` names another; [saves.md](saves.md)). The missing-data screen asks it too (#762,
+[game-files.md](game-files.md)): such a run, with no game files, says what is missing on the console and
+exits rather than wait on a screen nobody watches. A map file and a save file are written as the settings
 file is (`write_atomically`: beside it, then renamed over it); the saves read their files with this module's
 `read_file` too (UTF-16, the 1 MiB limit), and take its words and rules for a bad line, a later build's key and
 a file that can't be read.

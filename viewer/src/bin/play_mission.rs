@@ -22,8 +22,9 @@
 //! code). The end screen is play_endmenu.rs.
 //!
 //! A level-over without h_18f66101 ends the zone instead (0x207fe0): a 0.5 s fade and the
-//! session's +0x1f4 (0x7ed30: the squad and the campaign saved, "Saving Campaign..." on the status
-//! line for 1 s); once the fade is done its update (0x207f70) has the session play the zone's
+//! session's +0x1f4 (0x7ed30: the squad and the campaign saved, then the DNA unlocks,
+//! FUN_0007ba50, "Saving Campaign..." on the status line for 1 s; Reloaded keeps the unlocks
+//! there, play_unlocks.rs); once the fade is done its update (0x207f70) has the session play the zone's
 //! post-movies and go to the zone the last zone-trigger named (its pre-movies, LOADING, the zone).
 //!
 //! A level's start (FUN_0007f960, the session's level start, which runs for every level load): once
@@ -76,8 +77,10 @@
 //! "Saving..." (h_07246856) and "Saving Campaign..." (h_fa0f9ecf) there: take01 after ENTER NAME
 //! (21.00-21.98 s), after JOIN CAMPAIGN's START (35.85-36.82 "Saving...", 36.85-37.83 "Saving
 //! Campaign...", 37.87-38.38 "Saving..."), take12 as MISSION SUCCESSFUL opens (358.37-359.40,
-//! 359.43-360.45 "Saving...", 360.48-361.48 "Saving Campaign..."). The demo saves nothing (#27):
-//! the line only shows.
+//! 359.43-360.45 "Saving...", 360.48-361.48 "Saving Campaign..."). Of what those saves keep,
+//! Reloaded keeps the DNA unlocks (#739, play_unlocks.rs: at the zone's end here and the
+//! mission's in play_endmenu.rs, FUN_0007ba50's two moments); the campaign itself is #741's, so
+//! otherwise the line only shows.
 //!
 //! Test hooks: BF_MISSION_LOG=1 (the mode's flags, the countdown, the fades, the end screen, what
 //! follows it); the end screen's BF_END_PRESS (play_endmenu.rs); BF_NO_FADE=1 (#266: no fade from
@@ -537,7 +540,7 @@ fn frame(mut commands: Commands, time: Res<Time>, mut mode: ResMut<MissionMode>,
          mut squad: ResMut<Squad>, mut fade: ResMut<Fade>, mut console: ResMut<Console>, mut objectives: ResMut<objectives::ObjectivesMenu>,
          game: Res<GameData>, mut next: ResMut<NextState<AppState>>, campaign: Res<flags::Campaign>, current: Res<CurrentMap>,
          test: Option<Res<super::testmap::TestMap>>, editing: Option<Res<State<super::editor::EditorMode>>>,
-         mut cutscenes: ResMut<script::Cutscenes>) {
+         (mut cutscenes, mut unlocks): (ResMut<script::Cutscenes>, super::unlocks::Keep)) {
     if !mode.active {
         return;
     }
@@ -577,9 +580,11 @@ fn frame(mut commands: Commands, time: Res<Time>, mut mode: ResMut<MissionMode>,
     }
     if flow.zone_end && mode.zone_end.is_none() {
         // 0x207fe0's false path: the fade, then the session's +0x1f4 (the checkpoint's save and
-        // "Saving Campaign..." for 1 s, 0x7ed30)
+        // "Saving Campaign..." for 1 s, 0x7ed30), which keeps the DNA unlocks (FUN_0007ba50,
+        // play_unlocks.rs; the game's after its campaign save, which is #741's)
         fade.start(ZONE_FADE, true);
         console.say(&string(&game.0, S_SAVING_CAMPAIGN), 1.0);
+        unlocks.save("the zone's end (0x7ed30)", t);
         mode.zone_end = Some(flow.next_zone.clone().unwrap_or_default());
         if log {
             println!("t {t:.2}: mission flow: the zone's end: a {ZONE_FADE} s fade, \"Saving Campaign...\", then {}",

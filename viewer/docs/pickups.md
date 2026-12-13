@@ -4,7 +4,7 @@ This page was split into one file per section (#393). [pickups/README.md](pickup
 
 * [Pickups: the index](pickups/README.md)
 * [Health pickups](pickups/health-pickups.md)
-* [DNA canisters (#228)](pickups/dna-canisters.md)
+* [DNA canisters (#228, #739): the unlock, kept per install](pickups/dna-canisters.md)
 * [Weapon pickups (#17)](pickups/weapon-pickups.md)
 * [Ammo boxes (#18)](pickups/ammo-boxes.md)
 * [Grenade packs, the "Bio Ammo" of 3 (#19)](pickups/grenade-packs.md)

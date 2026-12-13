@@ -1,8 +1,10 @@
 //! Reloaded's saves (#738, the first ticket of the saving epic #27; viewer/docs/saves.md): the files that
 //! keep a player's progress from one run to the next, as text beside the settings file. This module is the
 //! store: where the files are, how they are read and written, and the records the epic's later tickets keep
-//! in them. It has no screen: the profiles' screens save through it (#744, play_profiles.rs); the unlocks are
-//! #739's, the campaigns #741's and the profiles' stats #745's.
+//! in them. It has no screen. The DNA unlocks save through it (#739, play_unlocks.rs: the install file's
+//! `GlobalFlags`, read as Reloaded starts and saved at a zone's and a mission's end), and the profiles'
+//! screens (#744, play_profiles.rs: the made profiles' files and the install file's last profile); the
+//! campaigns are #741's and the profiles' stats #745's.
 //!
 //! **The game's three stores** (todo/27-saving-progress/leads.md §1), and Reloaded's file for each, in
 //! `%APPDATA%\BruteForceReloaded\saves\` (`folder_of`; the product owner's decision 3 of 2026-12-13: beside
@@ -833,14 +835,14 @@ pub trait Record: Sized {
 
 /// The install file's `[global-data]` (`install.toml`): the console's `t:\global-data` (0x40dcf4, from
 /// common's default-global-bfdata.xmb), the last profile and campaign played, which the game saves with
-/// 0x7b5f0 (S.vt+0x1ec) at START on a join page (FUN_00102210; #741, #743 and #744 set them) and at AUDIO
-/// PREFERENCES' A (FUN_00105170, for its volumes: settings.toml's here). It is a record of its own, apart from the unlocks' (`GlobalFlags`), as the game had a file and
-/// a saver for each: each writes only its own section, so a copy of one that a ticket holds never undoes
-/// what another saved in the other. Its volumes and two bools aren't Reloaded's (settings.toml has the
-/// volumes). **A resource** (`plugin`): the run's one copy, read as Reloaded starts (the game kept the record
-/// it read at its start, session+0x590, FUN_0007b710, and 0x7b5f0 writes that one), which a screen changes and
-/// saves (`Saves::save`): the last profile at each choice of one (#744, play_profiles.rs), the last campaign
-/// (#741).
+/// 0x7b5f0 (S.vt+0x1ec) at START on a join page (FUN_00102210; #741 and #743 set them there) and at AUDIO
+/// PREFERENCES' A (FUN_00105170, for its volumes: settings.toml's here). It is a record of its own, apart
+/// from the unlocks' (`GlobalFlags`), as the game had a file and a saver for each: each writes only its own
+/// section, so a copy of one that a ticket holds never undoes what another saved in the other. Its volumes
+/// and two bools aren't Reloaded's (settings.toml has the volumes). **A resource** (`plugin`): the run's one
+/// copy, read as Reloaded starts (the game kept the record it read at its start, session+0x590, FUN_0007b710,
+/// and 0x7b5f0 writes that one), which a screen changes and saves (`Saves::save`): the last profile at each
+/// choice of one (#744, play_profiles.rs: Reloaded's own moment), the last campaign (#741).
 #[derive(Clone, Debug, Default, PartialEq, Resource)]
 pub struct GlobalData {
     /// the last profile played, by name (`BUILT_INS`' for DEFAULT and INVERTED): the T: drive's
@@ -909,9 +911,8 @@ pub struct GlobalFlags {
 }
 
 impl GlobalFlags {
-    /// A new install's: the unlocks as the defaults have them. (Nothing makes one yet but the tests: #739
-    /// takes it when there is no file, or one that can't be read.)
-    #[allow(dead_code)]
+    /// A new install's: the unlocks as the defaults have them (play_unlocks.rs takes it when there is no file,
+    /// or one that can't be read, #739).
     pub fn new(defaults: &GameFlags) -> GlobalFlags {
         GlobalFlags { flags: defaults.clone() }
     }
@@ -1209,8 +1210,9 @@ fn disk_name(file: &SaveFile, kind: Kind, stem: &str) -> String {
 }
 
 /// The defaults the saves are read over, from common.tgz: the two flag trees and the two built-in profiles.
-/// BF_SAVE_LOG's survey reads them (`Saves::survey`), and the tests; a later ticket may take them from here,
-/// or from `Game` (`Game::default_flags` is default-gameflags' tree already).
+/// BF_SAVE_LOG's survey reads them (`Saves::survey`), and the tests; the unlocks read theirs alone as Reloaded
+/// starts (`SaveDefaults::unlocks`, play_unlocks.rs); a later ticket may take them from here, or from `Game`
+/// (`Game::default_flags` is default-gameflags' tree already).
 pub struct SaveDefaults {
     /// a new campaign's tree: common/default-gameflags.xmb (504 records)
     pub gameflags: GameFlags,
@@ -1223,25 +1225,40 @@ pub struct SaveDefaults {
 impl SaveDefaults {
     /// Reads them from the data folder's common.tgz, with its schemas (as `Game::load` reads the archive).
     pub fn load(data: &Path) -> Result<SaveDefaults, String> {
-        let path = data.join("common.tgz");
-        let wanted = |n: &str| n.ends_with(".xsb") || n == GAMEFLAGS_FILE || n == GLOBAL_GAMEFLAGS_FILE || BUILT_IN_FILES.contains(&n);
-        let archive = Archive::open(&path, wanted)?;
-        let mut schemas = SchemaSet::default();
-        for name in archive.find("", ".xsb") {
-            if let Some(schema) = archive.get(&name) {
-                schemas.add(schema).map_err(|e| format!("{name}: {e}"))?;
-            }
-        }
-        let parse = |name: &str| -> Result<Element, String> {
-            let bytes = archive.get(name).ok_or_else(|| format!("{} has no {name}", path.display()))?;
-            bxml::parse(bytes, &schemas).map_err(|e| format!("{name}: {e}"))
-        };
+        let [gameflags, global, default, inverted] = common_files(data, [GAMEFLAGS_FILE, GLOBAL_GAMEFLAGS_FILE, BUILT_IN_FILES[0], BUILT_IN_FILES[1]])?;
         Ok(SaveDefaults {
-            gameflags: GameFlags::from_root(&parse(GAMEFLAGS_FILE)?),
-            global_gameflags: GameFlags::from_root(&parse(GLOBAL_GAMEFLAGS_FILE)?),
-            built_ins: [ProfileSave::from_record(&parse(BUILT_IN_FILES[0])?, BUILT_INS[0]), ProfileSave::from_record(&parse(BUILT_IN_FILES[1])?, BUILT_INS[1])],
+            gameflags: GameFlags::from_root(&gameflags),
+            global_gameflags: GameFlags::from_root(&global),
+            built_ins: [ProfileSave::from_record(&default, BUILT_INS[0]), ProfileSave::from_record(&inverted, BUILT_INS[1])],
         })
     }
+
+    /// The install's unlocks' defaults alone (`global_gameflags`: common/default-global-gameflags.xmb, 26
+    /// bools), which the unlocks are read over as Reloaded starts (#739, play_unlocks.rs).
+    pub fn unlocks(data: &Path) -> Result<GameFlags, String> {
+        let [global] = common_files(data, [GLOBAL_GAMEFLAGS_FILE])?;
+        Ok(GameFlags::from_root(&global))
+    }
+}
+
+/// These files of the data folder's common.tgz, parsed with its schemas (as `Game::load` reads the archive),
+/// in this order: an error for a file that isn't there or doesn't parse.
+fn common_files<const N: usize>(data: &Path, names: [&str; N]) -> Result<[Element; N], String> {
+    let path = data.join("common.tgz");
+    let archive = Archive::open(&path, |n: &str| n.ends_with(".xsb") || names.contains(&n))?;
+    let mut schemas = SchemaSet::default();
+    for name in archive.find("", ".xsb") {
+        if let Some(schema) = archive.get(&name) {
+            schemas.add(schema).map_err(|e| format!("{name}: {e}"))?;
+        }
+    }
+    let mut parsed = Vec::with_capacity(N);
+    for name in names {
+        let bytes = archive.get(name).ok_or_else(|| format!("{} has no {name}", path.display()))?;
+        parsed.push(bxml::parse(bytes, &schemas).map_err(|e| format!("{name}: {e}"))?);
+    }
+    // (one parsed file for each name, so always N)
+    Ok(parsed.try_into().unwrap_or_else(|_| unreachable!()))
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1290,9 +1307,10 @@ enum Reader {
 /// The saves of a run (a resource, `plugin`): the folder, and what the run has found and said of its files.
 /// `list`, `load`, `create`, `save` and `delete`, by kind and name; without a folder (a test run,
 /// `folder_of`) each does nothing. The later tickets call them as the game called its own: #739 its
-/// `GlobalFlags` at a zone's or a mission's end (FUN_0007ba50's moments); #741, #743 and #744 the `GlobalData`
-/// at START on a join page (0x7b5f0, from FUN_00102210; from one copy loaded as Reloaded starts, not a load at
-/// each START: saves.md); #741 a new campaign's `create` (0x7e570) and its `save` at a zone's and a mission's
+/// `GlobalFlags` at a zone's or a mission's end (FUN_0007ba50's moments); #741 and #743 the `GlobalData` at
+/// START on a join page (0x7b5f0, from FUN_00102210; from one copy loaded as Reloaded starts, not a load at
+/// each START: saves.md), and #744 its last profile whenever the profile in force changes (Reloaded's own
+/// moment, play_profiles.rs; the game's was that START's); #741 a new campaign's `create` (0x7e570) and its `save` at a zone's and a mission's
 /// end (0x7f2c0; the ticket's moments); #744 a new profile's `create` (0x7dbc0) and its `save` from PROFILE
 /// OPTIONS' A and the OPTIONS screen's AIMING row (its Gameplay tab: Reloaded's one AIMING since #760,
 /// settings.md), where the game's 0x7df10 had its two callers, PROFILE OPTIONS' A (FUN_00105110) and its
@@ -1325,9 +1343,8 @@ impl Saves {
         Saves { dir, why, log: env.on(LOG_HOOK), tidy: true, tried: HashSet::new(), unreadable: HashMap::new(), said: HashMap::new() }
     }
 
-    /// The saves folder, if the run has one. (Only the tests ask yet: a screen that names the folder is a later
-    /// ticket's.)
-    #[allow(dead_code)]
+    /// The saves folder, if the run has one (play_unlocks.rs's log says whether a save had one; a screen that
+    /// names the folder is a later ticket's).
     pub fn folder(&self) -> Option<&Path> {
         self.dir.as_deref()
     }
@@ -1605,9 +1622,9 @@ impl Saves {
     /// built-in profile's name (h_16613b37), an empty name (h_06cd8112), a file a load of this run couldn't
     /// read, or a list at its first read (never written: the module notes), a file that can't be read now (this
     /// save's own read: its reason, which the caller shows; a later save may write), a file of another save's
-    /// name (h_1d9bd84c); and a write the system refuses, which is said. The profiles save their options, and
-    /// the install file its last profile (#744, play_profiles.rs); the other save tickets call it at the game's
-    /// moments.
+    /// name (h_1d9bd84c); and a write the system refuses, which is said. (The unlocks save through it at a zone's
+    /// and a mission's end, #739's play_unlocks.rs; the profiles their options, and the install file its last
+    /// profile, #744's play_profiles.rs; the other save tickets call it at their moments.)
     pub fn save<R: Record>(&mut self, record: &R, defaults: &R::Defaults) -> Result<(), String> {
         let result = self.write(record, defaults, false);
         if let Err(why) = &result {
