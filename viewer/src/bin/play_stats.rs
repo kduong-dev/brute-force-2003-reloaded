@@ -236,7 +236,9 @@ impl Record {
 /// (+0x2c..+0x34: 0x28 bytes each, the key at +0, its record at +4), in the order they were made.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Tally {
+    /// the global record (+4): every count, whatever its key
     pub total: Record,
+    /// the per-character entries: each key (a type's display name, `label`) and its record
     pub characters: Vec<(u32, Record)>,
 }
 
@@ -324,9 +326,10 @@ impl Mode {
 pub struct Stats {
     /// the player slot's stats object (slot+0x2c): this world's, zero at its start (`begin`)
     pub slot: Tally,
-    /// the running totals each world's record is folded into (`fold`): what the profile's
-    /// coop-playerstats and dm-playerstats would gain (S.vt+0x16c), kept for #745 to save
+    /// the running total the campaign's worlds are folded into (`fold`): what the profile's
+    /// coop-playerstats would gain (S.vt+0x16c), kept for #745 to save
     pub campaign: Tally,
+    /// the matches' running total: what the profile's dm-playerstats would gain, for #745
     pub matches: Tally,
     /// which of the two this world folds into
     mode: Mode,
@@ -431,8 +434,9 @@ pub struct Death {
     /// A and V, the attacker slot's squad's team (slot+0x28, its +0xc) and the victim's (+0x1b4
     /// vt+0x9c), are one team
     pub same_team: bool,
-    /// the team table 0x3ffd80 (`damage::hostile`): A hostile to V, and A hostile to itself
+    /// the team table 0x3ffd80 (`damage::hostile`): A hostile to V
     pub hostile: bool,
+    /// the same table: A hostile to itself (its diagonal, set for team 7 alone)
     pub self_hostile: bool,
 }
 
@@ -440,7 +444,9 @@ pub struct Death {
 /// record has none) or the victim's.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Whose {
+    /// the attacker object's type (the attacker's part, 0x126056-0x1261ed)
     Attacker,
+    /// the victim's type (the victim's part, 0x12611a-0x126217)
     Victim,
 }
 
