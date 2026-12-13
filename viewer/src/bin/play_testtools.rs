@@ -753,9 +753,14 @@ pub(super) enum Hook {
     /// values as BF_EDITOR_EDIT gives them (`editor_select::Op::read` reads them)
     EditorEdit(String, Vec<String>),
     /// a drag of the left button in the world (#187): the pointer from `from` to `to` (0..1 across and
-    /// down the window, as BF_TEST_POINTER's), over `secs` s, Shift held if `shift`; the selection's,
-    /// or with the Ground tool open the ground tool's (#186)
-    EditorDrag { from: Vec2, to: Vec2, secs: f32, shift: bool },
+    /// down the window, as BF_TEST_POINTER's), over `secs` s, Shift held if `shift` and Alt held all
+    /// along if `alt` (#769: the selection's way under the ground); the selection's, or with the Ground
+    /// tool open the ground tool's (#186)
+    EditorDrag { from: Vec2, to: Vec2, secs: f32, shift: bool, alt: bool },
+    /// the mouse wheel turned that many notches over the world (up more than 0), as the map editor's
+    /// selection reads it with the keys held then (#769, play_editor_select.rs `keys_ops`: with a thing
+    /// selected a turn a notch, with Shift a step up or down, with Alt too under the ground)
+    EditorWheel(f32),
     /// the map editor's ground tool (#194, play_editor_ground.rs; edit mode): an edit by its word and
     /// its values as BF_EDITOR_GROUND gives them (`editor_ground::Op::read` reads them)
     EditorGround(String, Vec<String>),
@@ -919,9 +924,12 @@ impl std::fmt::Debug for FreeCam {
 ///  - The map editor's selection (play_editor_select.rs, #187; edit mode only): BF_EDITOR_EDIT=<s>,<edit>
 ///    [,<values>][;...] (an edit as its key or button does it: select, move, moveto, nudge, drop, turn,
 ///    turnto, copy, paste, duplicate, delete, undo, redo, snap, look; their values in that module's
-///    notes) and BF_EDITOR_DRAG=<s>,<x0>,<y0>,<x1>,<y1>[,<secs>[,shift]] (the left button pressed at
-///    (x0, y0) of the window, 0..1 as BF_TEST_POINTER's, taken to (x1, y1) over `secs` s and let go;
-///    with the Ground tool open, the ground tool's, #186).
+///    notes), BF_EDITOR_DRAG=<s>,<x0>,<y0>,<x1>,<y1>[,<secs>[,shift][,alt]] (the left button pressed at
+///    (x0, y0) of the window, 0..1 as BF_TEST_POINTER's, taken to (x1, y1) over `secs` s and let go,
+///    Shift held as it starts if `shift`, Alt held all along if `alt`, #769; with the Ground tool open,
+///    the ground tool's, #186) and BF_EDITOR_WHEEL=<s>,<notches> (the wheel turned over the world, up
+///    more than 0, as the selection reads it with the keys held then: BF_TEST_KEYS' `shift` and `alt`
+///    due at the same time are held with it, #769).
 ///  - The map editor's ground tool (play_editor_ground.rs, #194; edit mode only, the flat test map's):
 ///    BF_EDITOR_GROUND=<s>,<word>[,<values>][;...] (new, remove, brush, radius, strength, falloff,
 ///    height, size, spacing, stroke, hold, undo, redo; #195's paint and erase; #186's liquid, pour,
@@ -1322,12 +1330,21 @@ fn read_hooks(map: usize) -> Vec<(f32, Hook)> {
         add(num(&e, 0), e.get(1).filter(|w| !w.is_empty()).map(|w| Hook::EditorEdit(w.to_ascii_lowercase(), e[2..].to_vec())));
     }
     for e in entries("BF_EDITOR_DRAG") {
+        let word = |w: &str| e.iter().skip(5).any(|x| x.eq_ignore_ascii_case(w));
         let drag = (|| Some(Hook::EditorDrag { from: Vec2::new(num(&e, 1)?, num(&e, 2)?), to: Vec2::new(num(&e, 3)?, num(&e, 4)?),
-                                              secs: num(&e, 5).unwrap_or(0.5).max(0.0), shift: e.iter().skip(5).any(|x| x.eq_ignore_ascii_case("shift")) }))();
+                                              secs: num(&e, 5).unwrap_or(0.5).max(0.0), shift: word("shift"), alt: word("alt") }))();
         if drag.is_none() {
-            warn!("BF_EDITOR_DRAG: {e:?} wants <s>,<x0>,<y0>,<x1>,<y1>[,<secs>[,shift]]; skipped");
+            warn!("BF_EDITOR_DRAG: {e:?} wants <s>,<x0>,<y0>,<x1>,<y1>[,<secs>[,shift][,alt]]; skipped");
         }
         add(num(&e, 0), drag);
+    }
+    // the wheel over the world, as the selection reads it (#769)
+    for e in entries("BF_EDITOR_WHEEL") {
+        let wheel = num(&e, 1).filter(|n| *n != 0.0).map(Hook::EditorWheel);
+        if wheel.is_none() {
+            warn!("BF_EDITOR_WHEEL: {e:?} wants <s>,<notches> (not 0); skipped");
+        }
+        add(num(&e, 0), wheel);
     }
     // the map editor's ground tool (#194, play_editor_ground.rs): an edit's word and its values
     for e in entries("BF_EDITOR_GROUND") {
@@ -1380,8 +1397,10 @@ pub(super) fn run_script(player: Res<Player>, mut script: ResMut<Script>) {
 /// Shift+Enter, #398: two entries at the same time press both together) or `backslash` (the scenery
 /// tool's key in play, #268) or `f6` (the squad's invincibility switch, #618) or `f7` (the map editor's
 /// freeze, #192) or `ctrl` (the left one: the map editor's Ctrl+S, #188, two entries at the same time
-/// again): the ones the tools' menus read. (`semicolon` and not `;`: the hooks' entries are separated by
-/// that.)
+/// again) or `alt` (the left one: the map editor's selection taken under the ground with Page Down or
+/// Shift + the wheel, #769, at the same time as its key or BF_EDITOR_WHEEL) or `end` (the selection's
+/// End, onto the ground, #769): the ones the tools' menus read. (`semicolon` and not `;`: the hooks'
+/// entries are separated by that.)
 fn key_named(s: &str) -> Option<KeyCode> {
     use KeyCode::*;
     let letters = [KeyA, KeyB, KeyC, KeyD, KeyE, KeyF, KeyG, KeyH, KeyI, KeyJ, KeyK, KeyL, KeyM, KeyN, KeyO, KeyP, KeyQ, KeyR, KeyS, KeyT, KeyU, KeyV, KeyW,
@@ -1409,6 +1428,8 @@ fn key_named(s: &str) -> Option<KeyCode> {
             "f6" => Some(F6),
             "f7" => Some(F7),
             "ctrl" | "control" => Some(ControlLeft),
+            "alt" => Some(AltLeft),
+            "end" => Some(End),
             _ => None,
         },
     }
@@ -3183,6 +3204,8 @@ mod tests {
         assert_eq!(key_named("Shift"), Some(KeyCode::ShiftLeft));
         assert_eq!(key_named("backspace"), Some(KeyCode::Backspace));
         assert_eq!(key_named("esc"), Some(KeyCode::Escape));
+        // (the map editor's way under the ground and back onto it, #769)
+        assert_eq!((key_named("Alt"), key_named("end")), (Some(KeyCode::AltLeft), Some(KeyCode::End)));
         assert_eq!(key_named("5"), None);
         assert_eq!(key_named(";"), None);
         assert_eq!(key_named("nn"), None);

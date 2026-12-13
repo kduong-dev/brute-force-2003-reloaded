@@ -319,10 +319,10 @@ pub(super) enum Now {
 
 /// One placed thing: its number (in the order placed), what it is, where it was put (an object's
 /// or a piece's lowest point or origin as the tool put it, an NPC's feet) and its turn (rad),
-/// whether it was put in the air (to drop, or hang), its root in the world (objects and scenery;
-/// an NPC is `Squad`'s, by its number), where it is now and whether its root has been seen yet
-/// (it's made by the tool's commands). The selection's edits (#187) keep `at` and `yaw` where it was
-/// moved and turned to.
+/// whether it was put in the air (to drop, or hang), how far under the ground it's set (`sunk`, #769),
+/// its root in the world (objects and scenery; an NPC is `Squad`'s, by its number), where it is now
+/// and whether its root has been seen yet (it's made by the tool's commands). The selection's edits
+/// (#187) keep `at` and `yaw` where it was moved and turned to.
 #[derive(Clone)]
 pub(super) struct Placement {
     pub(super) id: u32,
@@ -330,6 +330,11 @@ pub(super) struct Placement {
     pub(super) at: Vec3,
     pub(super) yaw: f32,
     pub(super) air: bool,
+    /// how far (m) under the ground its lowest point (`at`) is set: a placed piece or object the
+    /// selection took under the floor it stood on with Alt held (#769, play_editor_select.rs), so its
+    /// ground is still the floor it's set into, looked for from `at` this much up (`Things::base`). 0
+    /// on the ground, in the air, and for an NPC, a loose object or a light, which don't go under it
+    pub(super) sunk: f32,
     pub(super) entity: Option<Entity>,
     pub(super) now: Now,
     seen: bool,
@@ -361,15 +366,22 @@ pub(super) fn no_number(verb: &str, what: &str) -> String {
 pub(super) struct Placements {
     next: u32,
     pub(super) list: Vec<Placement>,
+    /// the depths (m, `Placement::sunk`) the things asked of their tools under these numbers are set
+    /// into the ground at (#769: an undo of a sunk thing's deletion, a paste of its copy, a map file's
+    /// load): the tools make a thing at its listing's place, which is under the ground already, and
+    /// `add_as` gives it its depth as it lists it
+    sinking: HashMap<u32, f32>,
 }
 
 impl Placements {
     /// Lists a thing just placed under number `id`: a new thing's from `reserve` (1, 2, ...), one the
     /// selection's undo makes again keeps the number it had (#187), and a map file's thing takes its
-    /// own (#188). The list stays in the numbers' order.
+    /// own (#188). The list stays in the numbers' order. Set into the ground as deep as `sink_next`
+    /// asked for that number (#769), else on it.
     pub(super) fn add_as(&mut self, id: u32, thing: Thing, at: Vec3, yaw: f32, air: bool, entity: Option<Entity>) {
         self.next = self.next.max(id);
-        let p = Placement { id, thing, at, yaw, air, entity, now: Now::Here, seen: entity.is_none() };
+        let sunk = self.sinking.remove(&id).unwrap_or(0.0);
+        let p = Placement { id, thing, at, yaw, air, sunk, entity, now: Now::Here, seen: entity.is_none() };
         if std::env::var("BF_TOOLS_LOG").is_ok() {
             println!("placement {}", listing(&p));
         }
@@ -414,11 +426,23 @@ impl Placements {
     }
 
     /// Placed thing `id` moved and turned by the selection (#187): its listing's place (`at`, as the
-    /// tool's: an object's lowest point, a piece's origin, an NPC's feet), turn and whether it's in
-    /// the air are now these.
-    pub(super) fn moved(&mut self, id: u32, at: Vec3, yaw: f32, air: bool) {
+    /// tool's: an object's lowest point, a piece's origin, an NPC's feet), turn, whether it's in the air
+    /// and how far under the ground it's set (#769) are now these.
+    pub(super) fn moved(&mut self, id: u32, at: Vec3, yaw: f32, air: bool, sunk: f32) {
         if let Some(p) = self.list.iter_mut().find(|p| p.id == id) {
-            (p.at, p.yaw, p.air) = (at, wrap_angle(yaw), air);
+            (p.at, p.yaw, p.air, p.sunk) = (at, wrap_angle(yaw), air, sunk);
+        }
+    }
+
+    /// The thing its tool is asked to make under number `id` is to be set `sunk` m into the ground
+    /// (#769: the selection's remakes of a sunk thing, a map file's load), which `add_as` gives it as it
+    /// lists it. A depth of 0 forgets one asked for that number before (a remake its tool never made),
+    /// so it's on the ground.
+    pub(super) fn sink_next(&mut self, id: u32, sunk: f32) {
+        if sunk > 0.0 {
+            self.sinking.insert(id, sunk);
+        } else {
+            self.sinking.remove(&id);
         }
     }
 
@@ -532,7 +556,9 @@ pub(super) fn describe(thing: &Thing) -> String {
 /// A placement in words, for the logs: its number, what it is, where it was put and turned, and
 /// where it is now.
 fn listing(p: &Placement) -> String {
-    format!("{} {} at {:.2}{} turned {:.0} deg: {:?}", p.id, describe(&p.thing), p.at, if p.air { " (in the air)" } else { "" }, p.yaw.to_degrees(), p.now)
+    // (#769: how far under the ground it's set, if it is)
+    let sunk = if p.sunk > 0.0 { format!(" ({:.2} m under the ground)", p.sunk) } else { String::new() };
+    format!("{} {} at {:.2}{}{sunk} turned {:.0} deg: {:?}", p.id, describe(&p.thing), p.at, if p.air { " (in the air)" } else { "" }, p.yaw.to_degrees(), p.now)
 }
 
 /// BF_TOOLS_LOG at a switch: what's placed, each thing with where it is now (nothing placed is
@@ -1229,5 +1255,28 @@ mod tests {
         let all = placed_of(4, 3, 2, 3);
         assert_eq!(all.summary(), "12 placed: 4 scenery, 3 objects, 2 NPCs, 3 lights");
         assert_eq!(all.counts(), "4 scenery, 3 objects, 2 NPCs, 3 lights");
+    }
+
+    /// #769: a thing asked of its tool set into the ground is listed that deep as the tool lists it,
+    /// once (another thing under the number later is on the ground); a depth of 0 forgets one asked
+    /// before; a move sets it, and takes it off.
+    #[test]
+    fn a_remake_keeps_its_depth_in_the_ground() {
+        let rock = || Thing::Scenery { zone: "sdm_e34".into(), kind: 1, archetype: 2, light: LightUse::Level };
+        let mut p = Placements::default();
+        p.sink_next(3, 0.4);
+        p.add_as(3, rock(), Vec3::new(1.0, -0.4, 2.0), 0.0, false, None);
+        assert_eq!(p.get(3).map(|q| q.sunk), Some(0.4));
+        p.take(3);
+        p.add_as(3, rock(), Vec3::ZERO, 0.0, false, None);
+        assert_eq!(p.get(3).map(|q| q.sunk), Some(0.0), "once");
+        p.sink_next(4, 0.7);
+        p.sink_next(4, 0.0);
+        p.add_as(4, rock(), Vec3::ZERO, 0.0, false, None);
+        assert_eq!(p.get(4).map(|q| q.sunk), Some(0.0), "forgotten");
+        p.moved(4, Vec3::new(0.0, -0.25, 0.0), 0.0, false, 0.25);
+        assert_eq!(p.get(4).map(|q| (q.at.y, q.sunk)), Some((-0.25, 0.25)));
+        p.moved(4, Vec3::ZERO, 0.0, false, 0.0);
+        assert_eq!(p.get(4).map(|q| q.sunk), Some(0.0));
     }
 }
