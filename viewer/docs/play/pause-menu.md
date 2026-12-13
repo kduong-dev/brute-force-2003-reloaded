@@ -164,13 +164,17 @@ centre, FUN_000f7420 and 0x1012e0), 25 units apart:
     where the health bars, the weapon box, the radar, the item box and e34's title card showed through
     the panel): while the screen is up nothing of the HUD is drawn. Every HUD root (`hud::HudRoot`: the
     bars, weapon box, radar and messages, the cash display, the hint lines, the item box, the
-    special-use ring, the Squad Command menu, a hummer's HUD) and the test map's controls text are
-    hidden, each kept with its visibility as the screen found it, and given back as it was in the frame
-    the screen goes (play_pause_settings.rs `hide_hud`). What sets its own visibility every frame hides
+    special-use ring, the Squad Command menu) and the test map's controls text are hidden, each kept
+    with its visibility as the screen found it, and given back as it was in the frame the screen goes
+    (play_pause_settings.rs `hide_hud`, `HudRoots`). What sets its own visibility every frame hides
     itself by `hud::HudHidden::settings` (set as the screen opens and cleared as it goes, in the same
-    frame): the title card (play_title.rs `step`), Flint's targeting marker (play_targeting.rs
-    `update_marker`), a turret's HUD, a hummer's, and the scope's frame and Flint's overlay
-    (play_scope_view.rs, `HudHidden::off_screen`). **The pause menu itself keeps its look**, with the
+    frame) and is left out of that: the title card (play_title.rs `step`), Flint's targeting marker
+    (play_targeting.rs `update_marker`), a turret's HUD (play_turret_hud.rs `update`), a hummer's
+    (play_vehicle_hud.rs `update`), and the scope's frame and Flint's overlay (play_scope_view.rs,
+    `HudHidden::off_screen`). A hummer's root is a `HudRoot` too, kept and given back with the rest at
+    first: its `update`, which runs before the screen's schedule, had hidden it in the screen's first
+    frame, so Back gave it back hidden and the bar and "to get out." were missing from Back's frame
+    (#514's re-review; `hide_hud` leaves that root alone now). **The pause menu itself keeps its look**, with the
     HUD under it, before the screen opens and after its Back. The status line isn't the HUD's and stays
     (the "Updating player profile..." of a kept AIMING shows over the screen).
   * **The game stays paused** throughout: the pause menu is still open behind the screen, so its pause
@@ -528,7 +532,18 @@ coming back on its row) and `the_chevrons_clock_stands_while_the_hud_is_held`
     Flint** (e34, `BF_CHARACTER=1 BF_TEST_WEAPON=L-Shot-75 BF_TEST_SCOPE=2,1.0
     BF_TEST_GOTO=-44.4,15.5,-44.4,15.5`, `esc@3;row:settings@4;a@5;b@7;esc@9`, 160 frames): her overlay
     (`HudHidden::off_screen`) and the HUD gone under the panel (frame 80), back after the Back (106); only
-    the screen's 30 frames differ (75-104).
+    the screen's 30 frames differ (75-104). **In a hummer** (sdm_e10, `BF_TEST_GOTO=47.2,-27.8,60,-27.8
+    BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0`, `esc@3;row:settings@4;a@5;b@7;esc@9`, 170 frames; the
+    re-review's recipe): its bar and "to get out." go under the panel with the rest (frames 75-104) and
+    are back in Back's frame (105), which differs from the menu's before the screen (74) only in the
+    selected row's pulse (x 584-694, y 376-399). Against the build before the fix (6be8d209) only that
+    frame differs (x 445-835, y 575-656): there it had neither. The unit test keeps a hummer's root out
+    of what `hide_hud` keeps (it fails with the root in). **On a turret** (m03_b, `BF_SCRIPT=off
+    BF_NO_SQUAD=1 BF_TEST_HEALTH=99999 BF_TEST_TURRET_TAKE=2.0,h_17ffb9f3`, `esc@4;row:settings@5;a@6;
+    b@8;esc@10`, 170 frames): its rings and "to disconnect" / "to self-destruct" go under the panel
+    (frames 90-119), the body's HUD hidden by the turret's view all along, and Back's frame (120)
+    differs from the menu's before the screen (89) only in the selected row's pulse (x 584-694,
+    y 414-437); the same frames as 6be8d209's.
   * **The schedules are main's** (the screen's systems moved out of `Update` and `PreUpdate`, the
     `PauseInput` set dropped: the precedents in [../testtools/captures.md](../testtools/captures.md)):
     `BF_SCHEDULE_DUMP=1` on sdm_e34 against main's exe (4a29989), the lines grouped by schedule
@@ -581,8 +596,8 @@ coming back on its row) and `the_chevrons_clock_stands_while_the_hud_is_held`
   the game's top rather than being centred (12.5 higher, 0x1012e0): Reloaded's own look, for the product
   owner to judge. (The HUD under the panel was the other; the product owner decided on 2026-12-13 to hide
   it there, above.) The HUD's hide under the screen is checked on sdm_e34 and e34 (the bars, the weapon
-  box, the radar, the item box, the title card) and with Flint's scope overlay; a turret's HUD, a
-  hummer's, a scope's frame and Flint's targeting marker under it are untested in a run (each reads
+  box, the radar, the item box, the title card), with Flint's scope overlay, in a hummer and on a
+  turret; a scope's frame and Flint's targeting marker under it are untested in a run (each reads
   `HudHidden::settings` where it sets its own visibility, set in the frame the screen opens and cleared
   in the frame it goes).
 * **Not the pad's B quirk** (the product owner's default): on the pad the B that closes the menu also

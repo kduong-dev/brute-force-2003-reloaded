@@ -29,8 +29,11 @@
 //!    layers', play_turret_hud.rs). They go with the ride (`update`).
 //!  - **Hidden** while the Squad Command menu or its Move To cursor is up (its own hint rows stand at the same place, and its buttons
 //!    are its own then), in the map editor's edit mode, under a turret's HUD and under the OPTIONS screen over the paused game
-//!    (`HudHidden::off_screen`, #514); the root is a `hud::HudRoot`, so the
-//!    letterbox fades it with the rest (play_hud_fade.rs). Back on foot nothing of it is left and the body's HUD is as it was.
+//!    (`HudHidden::off_screen`, #514): `update` writes the root's visibility every frame, so the settings screen's own hide of the
+//!    HUD's roots, which keeps each one's visibility and gives it back on Back, leaves this one alone (play_pause_settings.rs
+//!    `HudRoots`; kept there, it was kept hidden and given back hidden in Back's frame, #514's re-review). The root is a
+//!    `hud::HudRoot`, so the letterbox fades it with the rest (play_hud_fade.rs). Back on foot nothing of it is left and the body's
+//!    HUD is as it was.
 //!  - **With the HUD off** for the level (`hud::HudOff`: `BF_NO_HUD` or the HUD setting) the bar and its label aren't made and the
 //!    leave line is, as the turret's HUD makes its controls line and not its rings (#478's rule, the PO's: the hint lines and the
 //!    prompts stay with the HUD off).
@@ -134,9 +137,10 @@ impl RideHud {
     }
 }
 
-/// The ride's HUD's root: what the ride's end removes.
+/// The ride's HUD's root: what the ride's end removes. pub(crate) for the settings screen over the paused
+/// game, whose hide of the HUD's roots leaves this one to `update` (play_pause_settings.rs `HudRoots`, #514).
 #[derive(Component)]
-struct VehicleHudRoot;
+pub(crate) struct VehicleHudRoot;
 
 /// A node of the ride's HUD that the fade tints: a glyph line's cell (its colour at full alpha, and whether it is a shadow), a piece
 /// of the bar's frame (glass), the bar's fill (its length set each frame).
@@ -335,8 +339,9 @@ fn update(mut commands: Commands, mut ctl: ResMut<VehicleControl>, mut game: Res
         }
     }
     for (_, mut v) in &mut roots {
-        // (the editor's and a turret's hides of every `HudRoot` are written each frame in `Update`, and this system runs after them: it keeps
-        // them, and the settings screen's over the paused game, #514)
+        // (the editor's hide of every `HudRoot`, written each frame in `Update`, and a turret's, in `TurretUpdate`, come before this system,
+        // which keeps them; the settings screen's over the paused game is this system's own: its hide of the HUD's roots runs after this,
+        // in `PauseSettingsUpdate`, and leaves this root alone, play_pause_settings.rs `HudRoots`, #514)
         let want = if menu.up() || hidden.off_screen() { Visibility::Hidden } else { Visibility::Inherited };
         if *v != want {
             *v = want;

@@ -899,6 +899,9 @@ The 0.5 s blend back to the body's camera (`blend_back`) after A, or after a wre
 * **The fade**: both fade in over 1 s as the turret's controls widget does (0xca980); hidden while the Squad Command
   menu or its Move To cursor is up, in the map editor's edit mode and under a turret's HUD; the letterbox fades it
   with the rest of the HUD. The ride's end removes it; back on foot the HUD is as before.
+* **Under the OPTIONS screen over the paused game** it is hidden by its own `update` (`HudHidden::off_screen`), not
+  kept and given back with the HUD's other roots, and is back in Back's frame (#514 and its re-review:
+  [pause-menu.md](pause-menu.md) "The items", "The HUD goes under the screen").
 * `LABEL_GAP` (6 units), `LABEL_DROP` (1), the rows cut and the words "Hummer" and "to get out." are the demo's own.
 
 #### Test hooks

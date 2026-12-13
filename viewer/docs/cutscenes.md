@@ -730,7 +730,9 @@ credits** of the level, cut down to its title. Read from the code (leads in `tod
   0. Its parent isn't one FUN_000bb170 fades with the HUD, so the bars' hiding doesn't touch it
   (it draws in the tutorial's whole opening and in take27). The demo's card is a node of its own
   (not a `HudRoot`), not drawn under `BF_NO_HUD` or when game-options' `<main h_f6ede62d>`
-  (`Game::hud_title_card`) is false.
+  (`Game::hud_title_card`) is false. Nor while the OPTIONS screen is up over the paused game: `step` hides
+  its window by `HudHidden::settings`, its clock held with the pause (#514: [play/pause-menu.md](play/pause-menu.md)
+  "The items", "The HUD goes under the screen").
 * **The credits roll never shows.** The `<group>` credits ("Directed By: Mark Tucker", the
   tutorial's six) are parsed and the widget has the code to roll them 7 s after the title, but
   FUN_000b6730 sets the group index to INT_MAX, so no credits line ever appears (18-20 s of the

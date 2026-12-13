@@ -66,6 +66,7 @@ use bevy::prelude::*;
 use super::super::hud::{HudHidden, HudRoot};
 use super::super::mission::endmenu;
 use super::super::pause_menu::{PauseMenu, MENU_Z};
+use super::super::vehicle_hud::VehicleHudRoot;
 use super::super::video::Video;
 use super::super::{AppState, Hud, Settings};
 use super::campaign::{Animations, CampaignMenus};
@@ -88,14 +89,20 @@ pub(crate) struct PauseSettings {
 
 /// The HUD's roots the screen hides and gives back itself (`hide_hud`): every `HudRoot` (the bars, the
 /// weapon box, the radar and the messages; the cash display; the hint lines; the item box; the
-/// special-use ring; the Squad Command menu; a hummer's HUD) and the test map's controls text (play.rs
-/// `Hud`), the roots the map editor's edit mode and a turret's view hide (play_editor.rs `edit_view`,
-/// play_turret_control.rs `show_hud`), which nothing writes while the game is paused. What writes its own
-/// visibility every frame reads `HudHidden::settings` instead: the title card (play_title.rs `step`),
-/// Flint's targeting marker (play_targeting.rs `update_marker`), a turret's HUD (play_turret_hud.rs
-/// `update`), a hummer's (play_vehicle_hud.rs `update`), and the scope's frame and Flint's overlay
-/// (play_scope_view.rs `settle`).
-type HudRoots = Or<(With<HudRoot>, With<Hud>)>;
+/// special-use ring; the Squad Command menu) and the test map's controls text (play.rs `Hud`). Nothing
+/// else writes their visibility with the screen up but a turret's view, which hides them every frame of
+/// its session, paused too (play_turret_control.rs `show_hud`, in `TurretUpdate`), so the screen finds
+/// them hidden and gives them back hidden, as the view keeps them; the map editor's edit view, which
+/// hides and shows them (play_editor.rs `edit_view`), runs in a test session only, where the pause menu
+/// doesn't open. Not a hummer's HUD (play_vehicle_hud.rs `VehicleHudRoot`), a `HudRoot` too: its
+/// `update` writes the root's visibility every frame, in `VehicleUpdate`, before this schedule, and
+/// hides it itself (`HudHidden::off_screen`); kept here as well, it was kept hidden in the screen's first
+/// frame and given back hidden in Back's, the bar and "to get out." gone for that frame (#514's re-review). What
+/// writes its own visibility every frame reads `HudHidden::settings` instead: the title card
+/// (play_title.rs `step`), Flint's targeting marker (play_targeting.rs `update_marker`), a turret's HUD
+/// (play_turret_hud.rs `update`), a hummer's (play_vehicle_hud.rs `update`), and the scope's frame and
+/// Flint's overlay (play_scope_view.rs `settle`).
+type HudRoots = (Or<(With<HudRoot>, With<Hud>)>, Without<VehicleHudRoot>);
 
 /// The screen while it is up.
 struct Up {
@@ -319,7 +326,9 @@ mod tests {
 
     /// The HUD under the screen (the product owner's decision of 2026-12-13): every root hidden while it is up,
     /// one made meanwhile too, and each given back as it was found when it goes, the hidden one hidden; what
-    /// isn't a root of the HUD isn't touched, and a root gone meanwhile is skipped.
+    /// isn't a root of the HUD isn't touched, and a root gone meanwhile is skipped. A hummer's HUD is left to
+    /// its own `update`, which hides it by the flag before this runs and shows it again in Back's frame:
+    /// neither kept hidden nor given back hidden (#514's re-review).
     #[test]
     fn the_hud_goes_under_the_screen_and_comes_back_as_it_was() {
         use bevy::ecs::system::RunSystemOnce;
@@ -331,6 +340,9 @@ mod tests {
         let text = world.spawn((Hud, Visibility::Visible)).id();
         let gone = world.spawn((HudRoot, Visibility::Inherited)).id();
         let other = world.spawn(Visibility::Inherited).id();
+        let hummer = world.spawn((HudRoot, VehicleHudRoot, Visibility::Inherited)).id();
+        // (what play_vehicle_hud.rs `update` writes, in `VehicleUpdate`, before the screen's schedule)
+        let ride = |world: &mut World, want: Visibility| *world.get_mut::<Visibility>(hummer).expect("the hummer's root") = want;
         let step = |world: &mut World| {
             world.run_system_once(|mut screen: ResMut<PauseSettings>, mut roots: Query<(Entity, &mut Visibility), HudRoots>| hide_hud(&mut screen, &mut roots))
                 .expect("hide_hud");
@@ -340,9 +352,11 @@ mod tests {
         step(&mut world);
         assert_eq!([shown, away, text, other].map(|e| seen(&world, e)), [Visibility::Inherited, Visibility::Hidden, Visibility::Visible, Visibility::Inherited]);
         world.resource_scope(|_, mut screen: Mut<PauseSettings>| screen.open(1.0, &mut HudHidden::default()));
+        ride(&mut world, Visibility::Hidden);
         step(&mut world);
         assert_eq!([shown, away, text, gone].map(|e| seen(&world, e)), [Visibility::Hidden; 4]);
         assert_eq!(seen(&world, other), Visibility::Inherited, "not a root of the HUD");
+        assert!(!world.resource::<PauseSettings>().hud.iter().any(|&(e, _)| e == hummer), "the hummer's HUD isn't kept");
         // (a root made while it is up: hidden from the next frame, and given back as it was made)
         let late = world.spawn((HudRoot, Visibility::Inherited)).id();
         world.despawn(gone);
@@ -350,9 +364,11 @@ mod tests {
         assert_eq!(seen(&world, late), Visibility::Hidden);
         world.resource_scope(|world, mut screen: Mut<PauseSettings>| screen.close(&mut world.commands(), &mut HudHidden::default()));
         world.flush();
+        ride(&mut world, Visibility::Inherited);
         step(&mut world);
         assert_eq!([shown, away, text, late, other].map(|e| seen(&world, e)),
                    [Visibility::Inherited, Visibility::Hidden, Visibility::Visible, Visibility::Inherited, Visibility::Inherited]);
+        assert_eq!(seen(&world, hummer), Visibility::Inherited, "the hummer's HUD shown in Back's frame, as its update has it");
         assert!(world.resource::<PauseSettings>().hud.is_empty(), "nothing kept once it is given back");
     }
 }

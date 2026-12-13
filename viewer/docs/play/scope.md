@@ -49,7 +49,9 @@ spec (`todo/62-l-shot-75/spec.md` §3) and the analyst's answers
   pass over the picture in the console's sRGB values: the frame 1:1 from the middle, darkening
   the picture to 40% outside its rim, whole at the press and growing 3x as it fades on the way
   out; the overlay added, easing in from 3x to 2x over 0.17 s ([squad.md](../squad/standing-on-the-floor-and-scopes.md), "Two kinds
-  of scope view", with how it was checked). `BF_SCOPE_VIEW_LOG=1` prints their state.
+  of scope view", with how it was checked). `BF_SCOPE_VIEW_LOG=1` prints their state. Neither is drawn while the
+  OPTIONS screen is up over the paused game (`settle` reads `HudHidden::off_screen`, #514: [pause-menu.md](pause-menu.md)
+  "The items", "The HUD goes under the screen").
 * **The field of view** at a zoom is FUN_0006c720's 2 atan(tan(FOV / 2) / zoom) from the game's
   follow camera's 70 degrees across its 4:3 picture, 55.4 down (`FOV_Y`, #269,
   [camera.md](../camera.md)): the L-Shot-75's first level shows 8.01 degrees across, 6.01 down, its
