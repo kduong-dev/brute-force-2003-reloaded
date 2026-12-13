@@ -222,7 +222,12 @@ totals be, but nothing writes them yet (FUN_00082980 at a zone's end: #496).
 * `BF_FLAG_LOG=1`: at a level's start the campaign's squad, the save-game slots, the member flags
   and the mission's objectives' flags; every flag write after (the time, the path, the value
   before and after, who: a gamevar-trigger, FUN_0012f440, FUN_00209890 ...). `BF_FLAG_LOG=all`
-  lists the whole tree at the start too. The objectives menu logs its lines as it opens.
+  lists the whole tree at the start too. The objectives menu logs its lines as it opens. Since
+  #741, at START where the flags came from (`flags: the campaign "CAMP001"'s (n flags)`, or a new
+  campaign's, from the defaults) and the difficulty written (0x7c750); at each save of the campaign
+  its flag writes (0x7e9b0: the progress and the zone to resume at; FUN_00082160: an extra's slot
+  put out) and the save itself (`campaign: "CAMP001" saved at the zone's end (0x7ed30)`, or not
+  saved and why: no campaign of its own, no saves folder, the store's error).
 * `BF_FLAG_SET=<path>=<value>[;...]`: sets flags at the level's start, after the squad's set-up
   and before the triggers' first update. The path is names or h_xxxxxxxx joined by `/`
   (`h_f48ed65e/h_03761692=1;h_fd89e6c8/h_03761692=1`: both V-squad marines present, so the
@@ -367,8 +372,10 @@ the frames looked at:
   squad's state, weapons and hit points into the save-game slots) or +0xa4 (FUN_00082980 the zone's
   cash, #496; FUN_00083a50 the DNA found, campaign/save-game/dna-archetype; FUN_00083c20 the
   operatives lost), nor the players' character records (FUN_000820d0, FUN_000823b0) or the co-op
-  slots (+0x150, 0x7ff50). SELECT MISSION is #742's (an earlier mission replayed resets the progress:
-  take07b), QUICK CAMPAIGN and RESUME LAST #743's. The list is sorted by name; the game lists the
+  slots (+0x150, 0x7ff50). The pause menu's RESTART MISSION and the end screen's Replay Mission
+  don't save: the game runs the session's +0x1fc (0x7ede0) for them as for START, Reloaded only at
+  START. SELECT MISSION is #742's (an earlier mission replayed resets the progress: take07b), QUICK
+  CAMPAIGN and RESUME LAST #743's. The list is sorted by name; the game lists the
   campaigns in the order its start found them, one made in the run last. The default name is the
   first free in any case (the game compares as is). The boxes' sounds: the keyboard's are the code's
   (0x10d870), the lists' A and X the select sound (a guess). No take films a campaign's zone end, so

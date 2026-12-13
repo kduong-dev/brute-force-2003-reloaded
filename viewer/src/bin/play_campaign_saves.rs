@@ -52,13 +52,15 @@ pub struct CampaignSaves {
 /// START on JOIN CAMPAIGN's FUN_00102210 (the session's +0x1e8 record, then +0x1ec, 0x7b5f0): the campaign
 /// started becomes the install file's last campaign (`global-data`'s `last-campaign`) and `profile`, the
 /// profile in force's name, its last profile, saved with 0x7b5f0 ("Saving..." for 0.5 s, the caller's
-/// status line). The record saved is a copy of the run's one record (`global`: the store's rule for the
-/// install file, a load at every START could mark it on a passing lock and block its saves for the run,
-/// saves.md), which takes the two values only once the save went, as play_profiles.rs's `save_last` does
-/// (#744's review): a save that fails leaves `global` as the file has it. With no saves folder the save is
-/// Ok and writes nothing (the store's), and `global` alone has them. Whether it wrote.
+/// status line). FUN_00102210 sets each only when given: with no campaign the last campaign stays. The
+/// record saved is a copy of the run's one record (`global`: the store's rule for the install file, a load
+/// at every START could mark it on a passing lock and block its saves for the run, saves.md), which takes
+/// the values only once the save went, as play_profiles.rs's `save_last` does (#744's review): a save that
+/// fails leaves `global` as the file has it. With no saves folder the save is Ok and writes nothing (the
+/// store's), and `global` alone has them. Whether it wrote.
 pub fn played(global: &mut GlobalData, saves: &mut Saves, campaign: Option<&str>, profile: &str) -> bool {
-    let next = GlobalData { last_campaign: campaign.map(str::to_string), last_profile: Some(profile.to_string()), ..global.clone() };
+    let last_campaign = campaign.map(str::to_string).or(global.last_campaign.clone());
+    let next = GlobalData { last_campaign, last_profile: Some(profile.to_string()), ..global.clone() };
     if saves.save(&next, &()).is_err() {
         return false;
     }
@@ -129,9 +131,9 @@ fn save(c: &mut Campaign, missions: &Missions, defaults: &GameFlags, saves: &mut
 /// routed here): nothing for a level no mission has (its +0x6c gives none: 0x7ee0b); else, for the
 /// level started (`level`), a later zone of its mission has its extra marines put out first
 /// (FUN_00082160, `Campaign::extras_out`; its mission's first zone runs the session's +0x150 instead,
-/// the players' slots: not Reloaded's), then the campaign saved (0x7ee90, `save`). "Saving
-/// Campaign..." for 1 s follows, the caller's status line. Whether there is a current campaign, and
-/// whether the file was written.
+/// the players' slots: not Reloaded's), then the campaign saved (0x7ee90, `save`), after which 0x7ede0
+/// queues "Saving Campaign..." for 1 s itself (0x7ee4b-0x7ee6d; Reloaded's caller says it on the status
+/// line). Whether there is a current campaign, and whether the file was written.
 pub fn restart(c: &mut Campaign, missions: &Missions, defaults: &GameFlags, saves: &mut Saves, level: &str) -> (bool, bool) {
     let mission = missions.mission_of(level);
     if mission.is_none() {
@@ -253,10 +255,12 @@ mod tests {
         assert!(!played(&mut global, &mut saves, Some("CAMP001"), "TEX"));
         assert_eq!(global, GlobalData::default());
         let _ = std::fs::remove_dir_all(&dir);
-        // no folder: the record has them, nothing written
+        // no folder: the record has them, nothing written; no campaign keeps the last one (FUN_00102210)
         let (mut saves, mut global) = saves_in(None);
         assert!(!played(&mut global, &mut saves, Some("CAMP002"), "TEX"));
         assert_eq!((global.last_campaign.as_deref(), global.last_profile.as_deref()), (Some("CAMP002"), Some("TEX")));
+        assert!(!played(&mut global, &mut saves, None, "DEFAULT"));
+        assert_eq!((global.last_campaign.as_deref(), global.last_profile.as_deref()), (Some("CAMP002"), Some("DEFAULT")));
     }
 
     /// A flag tree with the campaign's two int flags, the zone to resume at set to `zone`.

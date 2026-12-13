@@ -724,18 +724,20 @@ fn build(mut commands: Commands, mode: Res<MissionMode>, mut menu: ResMut<EndMen
     // FUN_00106d10's end, the session's mission end (0x7ec40): the campaign saved for the next
     // mission's first zone
     // (play_campaign_saves.rs `mission_end`, #741), then, only when it wrote (0x7ece3), the DNA
-    // unlocks (FUN_0007ba50, play_unlocks.rs); FUN_001092e0: the end camera, the letterbox in at
-    // once, a 1 s fade from black
+    // unlocks (FUN_0007ba50, play_unlocks.rs); none for a level no mission's zone is (no mission to
+    // end: an empty level would read as the last mission's end and mark the campaign finished);
+    // FUN_001092e0: the end camera, the letterbox in at once, a 1 s fade from black
     script::set_cutscene(true);
     if success {
         for (text, secs) in [(S_SAVING, 1.0), (S_SAVING, 1.0), (S_SAVING_CAMPAIGN, 1.0)] {
             console.say(&s(game, text), secs);
         }
         let here = game.missions.missions.iter().find(|m| m.id == mode.mission).and_then(|m| m.zones.get(mode.zone)).map(|z| z.file.clone());
-        let (_, wrote) = super::super::campaign_saves::mission_end(&mut campaign, &game.missions, &game.default_flags, unlocks.saves(),
-                                                                   here.as_deref().unwrap_or(""));
-        if wrote {
-            unlocks.save("the mission's end (0x7ec40, from FUN_00106d10)", mode.clock);
+        if let Some(here) = here {
+            let (_, wrote) = super::super::campaign_saves::mission_end(&mut campaign, &game.missions, &game.default_flags, unlocks.saves(), &here);
+            if wrote {
+                unlocks.save("the mission's end (0x7ec40, from FUN_00106d10)", mode.clock);
+            }
         }
     }
     cutscenes.end_view(mode.end_camera);
