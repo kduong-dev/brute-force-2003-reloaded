@@ -159,9 +159,13 @@
     `brain::attacked` post to it), its fire is held by the same flags (`gate`), and in GUARD and
     MOVE_OUT its brain's follower branch runs `orders::order_goal` (EVT_TURRET's goal by the mode's
     personality, then `guard` or `move_out`) in place of its follow, firing through its own aim
-    (play_brain.rs `aim`); FOLLOW and WINGMAN are its brain's follow, at the mode's distances. Its
-    personalities are its type's, which name the four's guard and moveout ones (h_155e52d6,
-    h_0f69b8b2); its FOLLOW's idle pauses are its wingman one's (h_ebe6044c), not changed (the-follow.md).
+    (play_brain.rs `aim`) in the hold and the walk; the turret goal fires at the turret's centre with
+    no miss drawn, as the follow's turret goal and the four's do. FOLLOW and WINGMAN are its brain's
+    follow, at the mode's distances. Its personalities are its type's, which name the four's guard
+    and moveout ones (h_155e52d6, h_0f69b8b2); the five marines' placements in levels-tutorial.xml
+    name the same six (move-out's as `h_fe3a37b0="h_0f69b8b2"`), so they are the game's for every
+    mode (FUN_00017b60's squad branch takes the placement's, FUN_00018390). Its FOLLOW's idle pauses
+    are its wingman one's (h_ebe6044c), not changed (the-follow.md).
     A fresh marine's grant runs out as a fresh member's does: 10 s after its last shot or event
     with no order given, it holds fire until the next event. In a no-order tutorial run of 1200
     frames (`BF_MAP=tutorial BF_TEST_PANEL=a,1 BF_TEST_GOTO=-15.6,-87.4,-60,-75 BF_TEST_GO_AT=14`)

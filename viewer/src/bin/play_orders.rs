@@ -269,35 +269,54 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
     }
 }
 
+/// What `order_goal` ran for a joined member this frame, so that its brain draws the aim's miss
+/// (play_brain.rs `aim`, FUN_00024c00) on the shots of the mode's goal alone (#643's review).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum OrderGoal {
+    /// nothing: FOLLOW or WINGMAN, whose follow the brain runs (its base goal GOAL_WINGMAN_FOLLOW)
+    Follow,
+    /// EVT_TURRET's GOAL_ATTACK_GUARD on a hostile turret (play_turret_contacts.rs `squad_goal`),
+    /// which sets the point it fires at itself, the turret's sphere centre: the brain leaves it as
+    /// it is, as it does after its follow's turret goal, and as the four's `think` does
+    Turret,
+    /// GUARD's hold (`guard`) or MOVE_OUT's walk to the point (`move_out`), firing at the brain's
+    /// target: the brain aims those shots, as it aims its follow's
+    Mode,
+}
+
 /// The goal of Stand Ground or Move To for a joined member `m` (#643: the tutorial's marines),
 /// which its level brain's follower branch runs in place of its follow (play_brain.rs `think`,
-/// after the brain's timers and an ai-trigger's goals, before its aim): in GUARD the hold
-/// (`guard`), in MOVE_OUT the walk to the point (`move_out`), firing at `target` and turning to
-/// `toward` as `gate` left them, the route over `graph` as the four's. EVT_TURRET's
-/// GOAL_ATTACK_GUARD on a hostile turret comes first, by the mode's personality as `think` draws it
-/// (`personality_of`: the type's guard h_155e52d6 has the entry, its moveout h_0f69b8b2 none);
-/// `label` the brain's, for its log. The game draws the base goal of the brain's mode from the
-/// mode's personality (FUN_00018040's FUN_0001a4e0), the marines' the four's: their type's `<ai>`
-/// names h_155e52d6 and h_0f69b8b2 (decompiled/xml/tutorial/objecttypes-tutorial.xml). (The brain's
-/// set-up gives a squad brain's modes its placement's personalities, FUN_00017b60's squad branch
-/// through FUN_00018390, and the character type's own where the placement names none: the
-/// tutorial's marine placements name the same guard one, h_155e52d6, and no move-out one, which
-/// `personality_of` takes from the type as for the four; which of the type's names FUN_00018390's
-/// fallback reads isn't traced.) False in FOLLOW and WINGMAN, whose follow the brain runs as before
-/// (its base goal GOAL_WINGMAN_FOLLOW).
+/// after the brain's timers and an ai-trigger's goals): in GUARD the hold (`guard`), in MOVE_OUT
+/// the walk to the point (`move_out`), firing at `target` and turning to `toward` as `gate` left
+/// them, the route over `graph` as the four's (`OrderGoal::Mode`: the brain aims the shots after
+/// it). EVT_TURRET's GOAL_ATTACK_GUARD on a hostile turret comes first (`OrderGoal::Turret`), by
+/// the mode's personality as `think` draws it (`personality_of`: the guard personality h_155e52d6
+/// has the entry, the moveout one h_0f69b8b2 none); `label` the brain's, for its log.
+/// `OrderGoal::Follow` in FOLLOW and WINGMAN, whose follow the brain runs as before.
+///
+/// The game draws the base goal of the brain's mode from the mode's personality (FUN_00018040's
+/// FUN_0001a4e0). The brain's set-up gives a squad brain's modes its placement's personalities,
+/// the character type's own where the placement names none (FUN_00017b60's squad branch through
+/// FUN_00018390). The five marines' placements in the tutorial
+/// (decompiled/xml/tutorial/levels-tutorial.xml) name all six modes' personalities, move-out's
+/// too (`h_fe3a37b0="h_0f69b8b2"`), and each is the one their squad type's `<ai>` names
+/// (objecttypes-tutorial.xml: follow h_169b2725, guard h_155e52d6, wingman h_ebe6044c, moveout
+/// h_0f69b8b2): the fallback is never reached for them, and the type's personality that
+/// `personality_of` reads is the game's for every mode. (Reloaded's `PlacementAi::personalities`
+/// keeps the first five and doesn't read move-out's.)
 pub(super) fn order_goal(m: &mut Player, dt: f32, target: Option<Vec3>, toward: Option<Vec3>, game: &Game, label: &str,
-                         graph: Option<&mut bf_viewer::bf::nav::Graph>) -> bool {
+                         graph: Option<&mut bf_viewer::bf::nav::Graph>) -> OrderGoal {
     if !matches!(m.command.mode, Mode::Guard | Mode::MoveOut) {
-        return false;
+        return OrderGoal::Follow;
     }
     if turret_contacts::squad_goal(m, personality_of(m, game), game, Some(label), dt) {
-        return true;
+        return OrderGoal::Turret;
     }
     match m.command.mode {
         Mode::Guard => guard(m, dt, target, toward),
         _ => move_out(m, dt, target, toward, graph),
     }
-    true
+    OrderGoal::Mode
 }
 
 /// GUARD (Stand Ground): GOAL_IDLE_VARY where it stands, its one pause PAUSE_CROUCH (the guard
