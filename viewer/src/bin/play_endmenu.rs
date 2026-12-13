@@ -54,8 +54,10 @@
 //! B "Are you sure you want to quit?" in the message box h_0ec41ef2 (the menu system's +0x38,
 //! centred at (184, 138), the end screen hidden under it: take10 at 209-226 s), A Accept going
 //! on (FUN_00084da0, FUN_00084f50), B Back to the end screen. While it's up no press reaches the
-//! game, and the end screen's update doesn't run (the menu system's one menu a controller): its
-//! clocks stand till Back.
+//! game, and the end screen's update doesn't run: a menu's update calls its controller's +0x34
+//! (here 0x107720) only while the menu's +0x28 bit 1 is set (0x1006f0 at 0x100746-0x100769), and in
+//! play 0xfe7d0 clears that bit on every menu but the one it keeps for a pad (FUN_000fe630: the
+//! message box first). So its clocks stand till Back.
 //!
 //! Its sounds (#761), each a 2D voice at its library entry's volume in the menus' play block
 //! 0x46d170 (FUN_0017e060: no class volume, so under Master alone, `SoundClass::Menu`), a menu
@@ -72,19 +74,25 @@
 //!  * A's and X's own h_0bb21169 (0x10750b, 0x107852), which only e16's library has: silent on
 //!    every other map; and A's select h_e6b8bf54 (0.65), the event menu_selection_made its button
 //!    sends once its A is taken (0x1096f0): take12's Continue at 413.48 s, take05's Clone Squad at
-//!    223.39 s. A choice that leaves the map at once takes it along (play.rs `end_play`); the
-//!    game's plays 0.09 s before the level's end cuts it (take12);
+//!    223.39 s. A choice that leaves the map at once (Continue, Replay Mission or Chapter) takes
+//!    it along (play.rs `end_play`); the game's plays 0.09 s before the level's end cuts it
+//!    (take12);
 //!  * none for B, nor in the box (take10's B at 208.73 s, the box's A at 226.43 s).
-//! The box holds the tick as the game's holds every voice (FUN_001824e0: take10's tick cut at
-//! 208.84 s, 0.11 s after the B), and Back lets it go on; Reloaded's box holds no other.
+//! The box holds the tick, as the game's holds every voice playing as it opens: the box opener
+//! 0xfea50 (the menu system's +0x38) gives it the request flags 0x13 (0xfea81), whose bit 4 is its
+//! +0x66 bit 1, the pause's argument (0x100a90), and the pause steps each voice's pause count up
+//! (FUN_001824e0): take10's tick cut at 208.84 s, 0.11 s after the B. That Back lets it go on is
+//! the code's, as no take has a Back: the box's close gives the pause back (0x100c00) and the
+//! count steps down, so the tick goes on where it stopped. Reloaded's box holds no other voice.
 //!
 //! Keys: A is Enter, Space or the pad's A; B is Escape, Backspace or the pad's B; X is R or the
 //! pad's X; Y is Q or the pad's Y.
 //!
 //! Test hook: BF_END_PRESS=<a|b|x|y>@<s>[;...]: those buttons pressed that long after the end
 //! screen opened (real time, or the capture's steps under BF_CAPTURE), in order; the message box's
-//! A or B too. BF_SOUND_LOG prints each of its sounds as it starts, and the tick's stop, hold and
-//! release.
+//! A or B too. BF_SOUND_LOG prints each of its sounds as it starts, with its voice, and the tick's
+//! stop, hold (the sink's state read back), release (its `own` each frame) and despawn; and, in every
+//! state, the end screen's voices with their sinks' state whenever that changes (`log_voices`).
 //!
 //! Not done: the system-link variants (only the host may go on: h_180269c9 ...); the mission's
 //! results written to the save (FUN_00106d10, the session's +0x1e0: score, max-score, the award
@@ -99,6 +107,7 @@ use super::super::fonts::{self, record_text, Across, Record, BODY12};
 use super::super::pause_menu::MenuVoice;
 use super::super::sound_classes::{self, SoundClass, Voice};
 use super::super::triggers::panels::{legend_icon, ICON12_ATLAS};
+use super::super::triggers::sounds::FADE_OUT_DB;
 use super::*;
 
 /// The end screen's menu (the campaign mode's +0xc) and the confirmation box (the menu system's
@@ -185,16 +194,9 @@ const LEGEND_WORD_IN: f32 = 18.0;
 /// repeats every 0.125 s from 358.36 s.
 const SND_TICK: u32 = 0x1395_A95E;
 /// The tick's release, s: its fade-out 0.2 s (0x3e4ccccd pushed at 0x1077c9 for FUN_0017f330) in
-/// the voice's envelope (0x181c90: x 48000 / 512, cut to 18 whole units of 512 samples, 0.192 s).
+/// the voice's envelope (0x181c90: x 48000 / 512, cut to 18 whole units of 512 samples by its
+/// cvttss2si at 0x181d06, 0.192 s).
 const TICK_RELEASE: f32 = 18.0 * 512.0 / 48000.0;
-/// How far the release takes the tick down by its end, dB, falling linearly in dB (then it's cut):
-/// the envelope's shape as the sound triggers' fade-out has it (play_sound_triggers.rs
-/// `FADE_OUT_DB`, take04's fit), kept here with the end screen's own sounds. The two beeps after
-/// the stop in the takes fall 230-340 dB a second (the 7.5-9 kHz band in 5 ms steps), this 312:
-/// take12's from a stop at about 362.405 s, -11.0 / -18.4 / -28.6 / -36.6 dB at 0.03 / 0.06 /
-/// 0.095 / 0.13 s (this: -9.4 / -18.8 / -29.7 / -40.6); take05's from about 188.195 s, -5.3 /
-/// -13.8 / -26.7 / -35.0 dB at 0.015 / 0.04 / 0.08 / 0.105 s (-4.7 / -12.5 / -25.0 / -32.8).
-const TICK_RELEASE_DB: f32 = 60.0;
 /// An award icon's sound as it shows (FUN_001090e0 at 0x109152, one an icon): the common library's
 /// h_064fc497, two 8.85 kHz beeps in its 0.125 s at 0.5. take12's two at 358.76 and 359.30 s
 /// (0.93 and 0.83 correlations).
@@ -309,6 +311,9 @@ pub fn plugin(app: &mut App) {
         .add_systems(OnEnter(AppState::Playing), reset)
         .add_systems(PreUpdate, input.after(InputSystem).run_if(in_state(AppState::Playing)))
         .add_systems(Update, (build, animate).chain().after(frame).run_if(in_state(AppState::Playing)));
+    if std::env::var("BF_SOUND_LOG").is_ok() {
+        app.add_systems(Last, log_voices);
+    }
 }
 
 /// A map starts: no end screen (its nodes went with the last map's).
@@ -346,9 +351,14 @@ fn still_counting(counts: &[Count], t: f32) -> bool {
 }
 
 /// The tick's volume `gone` s into its release, from its own `own`: down linearly in dB by
-/// `TICK_RELEASE_DB` over `TICK_RELEASE`.
+/// `FADE_OUT_DB` over `TICK_RELEASE` (then it's cut), the envelope's shape as the sound triggers'
+/// fade-out has it (play_sound_triggers.rs, take04's fit). The two beeps after the stop in the takes
+/// fall 230-340 dB a second (the 7.5-9 kHz band in 5 ms steps), this 312: take12's from a stop at
+/// about 362.405 s, -11.0 / -18.4 / -28.6 / -36.6 dB at 0.03 / 0.06 / 0.095 / 0.13 s (this: -9.4 /
+/// -18.8 / -29.7 / -40.6); take05's from about 188.195 s, -5.3 / -13.8 / -26.7 / -35.0 dB at 0.015 /
+/// 0.04 / 0.08 / 0.105 s (-4.7 / -12.5 / -25.0 / -32.8).
 fn released(own: f32, gone: f32) -> f32 {
-    own * 10f32.powf(-TICK_RELEASE_DB / 20.0 * (gone / TICK_RELEASE).clamp(0.0, 1.0))
+    own * 10f32.powf(-FADE_OUT_DB / 20.0 * (gone / TICK_RELEASE).clamp(0.0, 1.0))
 }
 
 /// Start one of the end screen's sounds (see the module notes): a 2D voice at its library entry's
@@ -357,37 +367,75 @@ fn released(own: f32, gone: f32) -> f32 {
 /// the tick (FUN_0017c110's flag 1: PlayEx with DSBPLAY_LOOPING, 0x1819b0) and gone at its end
 /// otherwise. Returns its voice: none under BF_MUTE, nor when the loaded libraries don't have the
 /// sound (the game's FUN_0017beb0 finds no entry and nothing plays: A's and X's h_0bb21169 off
-/// e16). BF_SOUND_LOG prints each, with `what` it is and `up`, the end screen's time.
+/// e16). BF_SOUND_LOG prints each, with `what` it is, `up`, the end screen's time, and its voice.
 fn play(commands: &mut Commands, game: &Game, sounds: &mut Sounds, id: u32, looped: bool, what: &str, up: f32) -> Option<Entity> {
     let entry = game.sounds.params(id);
     let volume = entry.map_or(1.0, |p| p.volume);
     let muted = std::env::var("BF_MUTE").is_ok();
+    let voice = if muted || entry.is_none() {
+        None
+    } else {
+        let Sounds { cache, sources } = sounds;
+        let handle = cache.0.entry(id).or_insert_with(|| game.sounds.wav(id).map(|w| sources.add(AudioSource { bytes: std::sync::Arc::from(w.into_boxed_slice()) })))
+            .clone();
+        handle.map(|handle| {
+            let playback = if looped { PlaybackSettings::LOOP } else { PlaybackSettings::DESPAWN };
+            commands.spawn((AudioPlayer::new(handle), playback, Voice::new(SoundClass::Menu, volume), MenuVoice, Name::new(format!("end screen {what}")))).id()
+        })
+    };
     if std::env::var("BF_SOUND_LOG").is_ok() {
-        let how = if entry.is_none() { " (not in the loaded libraries: silent)" } else if muted { " (BF_MUTE: not played)" } else { "" };
+        let how = match voice {
+            _ if entry.is_none() => " (not in the loaded libraries: silent)".to_string(),
+            _ if muted => " (BF_MUTE: not played)".to_string(),
+            Some(v) => format!(" (voice {v})"),
+            None => " (no wave in the loaded banks: silent)".to_string(),
+        };
         println!("end screen +{up:5.2} s: sound {id:08x} vol {volume:.2} (the end screen's {what}){how} [{}]",
                  sound_classes::describe_now(SoundClass::Menu, volume));
     }
-    if muted || entry.is_none() {
-        return None;
-    }
-    let Sounds { cache, sources } = sounds;
-    let handle = cache.0.entry(id).or_insert_with(|| game.sounds.wav(id).map(|w| sources.add(AudioSource { bytes: std::sync::Arc::from(w.into_boxed_slice()) })))
-        .clone()?;
-    let playback = if looped { PlaybackSettings::LOOP } else { PlaybackSettings::DESPAWN };
-    Some(commands.spawn((AudioPlayer::new(handle), playback, Voice::new(SoundClass::Menu, volume), MenuVoice, Name::new(format!("end screen {what}")))).id())
+    voice
 }
 
 /// The box's hold on the tick's voice (`animate`), taken or let go: its sink paused or played, or,
 /// if it hasn't one yet, its playback made to start paused or not (as play_pause_menu.rs `quiet`).
-fn hold(voice: Entity, on: bool, sinks: &Query<&AudioSink>, playback: &mut Query<&mut PlaybackSettings>) {
+/// Returns what it found and did, for BF_SOUND_LOG: the sink's own state read back after it.
+fn hold(voice: Entity, on: bool, sinks: &Query<&AudioSink>, playback: &mut Query<&mut PlaybackSettings>) -> String {
     if let Ok(sink) = sinks.get(voice) {
         if on {
             sink.pause();
         } else {
             sink.play();
         }
+        format!("voice {voice}: its sink {}", if sink.is_paused() { "paused" } else { "playing" })
     } else if let Ok(mut p) = playback.get_mut(voice) {
         p.paused = on;
+        format!("voice {voice}: no sink yet, made to start {}", if on { "paused" } else { "playing" })
+    } else {
+        format!("voice {voice}: gone")
+    }
+}
+
+/// BF_SOUND_LOG: the end screen's voices (its menu voices named "end screen ..."), each with its
+/// sink's state, printed whenever that or the app's state changes, in every state (the `Last`
+/// schedule, after the sinks are made in `PostUpdate`): how a run shows the tick made, held under
+/// the box, let go, released and gone, and that none is left in the state after the map, without
+/// hearing them (#761's review).
+fn log_voices(time: Res<Time<Real>>, state: Res<State<AppState>>, voices: Query<(Entity, &Name, Option<&AudioSink>), With<MenuVoice>>,
+              mut last: Local<Option<(AppState, String)>>) {
+    let mut now: Vec<String> = voices.iter().filter(|(_, n, _)| n.as_str().starts_with("end screen ")).map(|(e, n, sink)| {
+        let how = match sink {
+            None => "no sink yet",
+            Some(s) if s.is_paused() => "paused",
+            Some(s) if s.empty() => "played out",
+            Some(_) => "playing",
+        };
+        format!("{} {e} {how}", n.as_str().trim_start_matches("end screen "))
+    }).collect();
+    now.sort();
+    let now = (state.get().clone(), if now.is_empty() { "none".to_string() } else { now.join("; ") });
+    if last.as_ref() != Some(&now) {
+        println!("t={:7.2} end screen voices ({:?}): {}", time.elapsed_secs(), now.0, now.1);
+        *last = Some(now);
     }
 }
 
@@ -726,17 +774,17 @@ fn animate(mut commands: Commands, time: Res<Time<Real>>, game: Res<GameData>, m
     menu.up += dt;
     let up = menu.up;
     let log = std::env::var("BF_SOUND_LOG").is_ok();
-    // the box over it (the menu system shows one menu a controller): the update stands, and the
-    // tick with it, as the box's sound pause holds every voice (FUN_001824e0; take10's tick cut
-    // 0.11 s after the B), till Back
+    // the box over it: the update stands (0x1006f0 calls 0x107720 only while the menu's +0x28 bit 1
+    // is set, which 0xfe7d0 clears under a box), and the tick with it, as the box's sound pause
+    // holds every voice (FUN_001824e0; take10's tick cut 0.11 s after the B), till Back gives the
+    // pause back (0x100c00: the code's, no take has a Back)
     let boxed = menu.confirm.is_some();
     if boxed != menu.held {
         menu.held = boxed;
-        if let Some(v) = menu.tick.voice() {
-            hold(v, boxed, &sinks, &mut playback);
-        }
+        let how = menu.tick.voice().map(|v| hold(v, boxed, &sinks, &mut playback));
         if log && menu.tick != Tick::Off {
-            println!("end screen +{up:5.2} s: the tick {}", if boxed { "held under the box" } else { "goes on after Back" });
+            println!("end screen +{up:5.2} s: the tick {} ({})", if boxed { "held under the box" } else { "goes on after Back" },
+                     how.as_deref().unwrap_or("no voice"));
         }
     }
     if boxed {
@@ -795,11 +843,15 @@ fn animate(mut commands: Commands, time: Res<Time<Real>>, game: Res<GameData>, m
                 }
                 menu.tick = Tick::Off;
                 if log {
-                    println!("end screen +{up:5.2} s: the tick's release is over");
+                    println!("end screen +{up:5.2} s: the tick's release is over{}", v.map_or(String::new(), |v| format!(": voice {v} despawned")));
                 }
             } else {
                 if let Some(mut voice) = v.and_then(|v| voices.get_mut(v).ok()) {
                     voice.own = released(own, gone);
+                    if log {
+                        println!("end screen +{up:5.2} s: the tick's release +{gone:.3} s: own {:.5} ({:+.1} dB)", voice.own,
+                                 20.0 * (voice.own / own).log10());
+                    }
                 }
                 menu.tick = Tick::Released(v, gone);
             }
