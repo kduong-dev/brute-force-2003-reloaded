@@ -22,13 +22,28 @@ Reloaded needs a copy of the game's disc. `bf_play`, `bf_level` and `bf_viewer` 
 ([viewer/docs/game-files.md](viewer/docs/game-files.md)):
 
 1. the folder `BF_DATA_DIR` names;
-2. `game\data` beside the exe: a player's copy, with the disc's `default.xbe` in `game\` and the
-   converted movies in `game\converted\movies\` (the layout the release's import, #763, is to fill);
+2. `game\data` beside the exe (or in the folder `BF_GAME_DIR` names): a player's copy, with the disc's
+   `default.xbe` in `game\` and the converted movies in `game\converted\movies\`;
 3. `Brute Force/data` beside this README (`cargo run` finds it through the crate's folder), then
    `Brute Force/data` and `../Brute Force/data` under the folder Reloaded was started from.
 
 Without it, Reloaded says what is missing and where to put it: on screen in a player's run, and on
 the console, with exit code 1, in a test run or an agent's (`BF_SETTINGS` set).
+
+**Importing your disc** ([viewer/docs/import.md](viewer/docs/import.md)). A player's copy comes from an
+image of the Brute Force disc (an `.iso`: an xiso, or a full image of the disc). Reloaded copies the
+files it reads out of it (173 files, 1.17 GB from the European disc) into `game\` beside the exe, once:
+
+* start `bf_play.exe` and drop the `.iso` on its window when it asks for the game's files; the game
+  starts when the copy is done;
+* or drop the `.iso` on `bf_play.exe` itself;
+* or run `bf_play.exe --import "D:\Games\Brute Force.iso"` on the console, then start Reloaded.
+
+A folder the disc was copied into works the same way. The European (PAL) disc is the one Reloaded is
+made and tested with; a US disc is imported but untested, and a Japan/Asia disc is imported with a
+warning. Another game's image, a compressed or split one, or an archive, is refused in plain words.
+Importing again copies nothing, and an import that was stopped goes on from where it stopped. Windows
+only, for now.
 
 To build and run from the source:
 
@@ -68,7 +83,7 @@ Run from `viewer/`.
 
 | Binary | What | Run |
 |---|---|---|
-| `bf_play` | The playable demo: the front end, the campaign's first missions, the deathmatch and squad deathmatch maps, the squad, weapons, skills and HUD | `cargo run --bin bf_play` (the test map: `-- --test`; the map editor: `-- --edit`) |
+| `bf_play` | The playable demo: the front end, the campaign's first missions, the deathmatch and squad deathmatch maps, the squad, weapons, skills and HUD | `cargo run --bin bf_play` (the test map: `-- --test`; the map editor: `-- --edit`; the import of a disc image: `-- --import <image.iso>` with `BF_GAME_DIR` naming the folder, since a cargo build doesn't import beside itself) |
 | `bf_level` | Level viewer: the terrain, placed objects, liquids, sky and fog of a level (default Battle of Bulgar) | `cargo run --bin bf_level -- [level]` |
 | `bf_viewer` (default) | Character and animation viewer, straight from the game's archives | `cargo run` |
 | `glb_viewer` | Viewer for characters exported to `decompiled/characters/*.glb` | `cargo run --bin glb_viewer` |

@@ -1,8 +1,11 @@
 //! Brute Force data readers (`bf`) and Bevy scene helpers (`scene`), shared by the viewer
-//! (`bf_viewer`), Brute Force Reloaded (`bf_play`) and `glb_viewer`; and where the game's files are
-//! (`game_dir`, #762), which bf_play, bf_level and bf_viewer look up the same way.
+//! (`bf_viewer`), Brute Force Reloaded (`bf_play`) and `glb_viewer`; where the game's files are
+//! (`game_dir`, #762), which bf_play, bf_level and bf_viewer look up the same way; and the import of
+//! those files out of the player's disc image (`import`, #763, with `sha1`).
 pub mod bf;
 pub mod game_dir;
+pub mod import;
+pub mod sha1;
 pub mod scene;
 pub mod level_scene;
 pub mod glare;
