@@ -142,6 +142,8 @@ test map is `-- --test`; the recipes are the pages' named):
 | a Jax-iC bolt | [play/bolts.md](play/bolts.md)'s standing Shrike 25 m out, an enemy, then a friend | 1 shot and 1 hit at 2.53 s (the sweep 0.33 s after the shot); 1 shot and no hit (the friend was struck, x0.7 own side in the combat log) |
 | a Sweeper V | [play/missiles-checks.md](play/missiles-checks.md)'s Brutus dummy 45 m out, his HP 3000; then a real one | 1 shot, 1 hit at the contact; then the hit, kills 1 and score 1 |
 | a Therm Sweeper | the same | 1 shot: the split adds none. Its two children found no target and timed out, so no child's contact was made |
+| a vaporise chain | Hawk's MNR-7 Bio ([play/rail-clvr-ion-beamer-and-mnr-7-bio.md](play/rail-clvr-ion-beamer-and-mnr-7-bio.md)'s recipe) at three dm Shrike Soldiers 2 m apart, instant kill on, `BF_BIO_LOG=1` | 1 shot (a pull of the 3-dart burst), 1 hit; the dart's kill vaporises the first (kills 1, score 1) and its carrier's blast 0.27 s later the other two (kills 3, score 3: the carrier keeps the slot) |
+| a barrel | e34's radiation barrel by Tex (`-- --test BF_MAP=e34 BF_TEST_GOTO=-31.52,16.64,-31.52,16.64 BF_TEST_HIT=2.0 BF_TEST_HIT_BY=tex`) with a Soldier of 1 HP 1.5 m from Tex; then with no `BF_TEST_HIT_BY` | its area's kill is Tex's: kills 1, score 1 (the barrel keeps its killer's slot); broken by nobody, "nothing counted" |
 | a Frag | a tap at two Brutus dummies 12 and 17 m ahead (`BF_TEST_GRENADE_TYPE=Frag BF_TEST_THROW=1.5,0.1`) | kills 2, score 2, no shot, no hit |
 | the Power Blade | [skills/special-actions.md](skills/special-actions.md)'s Hits, a real Soldier | kills 1, score 1, no shot, no hit |
 | a team kill | `-- --test BF_TEST_KILL=2` (Tex shoots Hawk) | 1 shot, no hit (a bolt at a friend), score -1; no kill and no death |
@@ -150,13 +152,15 @@ test map is `-- --test`; the recipes are the pages' named):
 | the AI's kills | `BF_MAP=e34 BF_TEST_GOTO=-83.39,-82.79,-60,-79,27`, 450 | Hawk's kill of a Shrike Hound: "nothing counted"; the time 31.47 s and nothing else |
 | a run-over | [play/vehicles.md](play/vehicles.md)'s #557 run-over on sdm_e10, 105 | kills 1, score 1 by Tex's key, the time on through the drive (8.47 s), in the matches' mode |
 | a level's end | `-- --test BF_MAP=e34 BF_TEST_GOTO=-83.39,-82.79,-60,-79,27 BF_TEST_FIRE=1 BF_TEST_LEVEL=6,e05`, 180 | e34's record (10 shots, 6.13 s) printed and folded into the campaign's total, "not saved", then e05's from zero (76 shots by the run's end) |
+| two level ends | the same with `BF_TEST_LEVEL="4,e05;3,tutorial"`, 240 | e34's 6 shots and 4.13 s, e05's 25 and 3.13 s, the running total after e05 31 shots and 7.27 s; the tutorial from zero |
 | a turret | [play/turrets.md](play/turrets.md)'s e05 take-over (`BF_TEST_TURRET_TAKE=2.0,h_e6c32f56 BF_TEST_RT=3.0,1.0,1.5`), 120 | the time stops at 2.00 s, the take-over; the turret's fire is no shot |
 
 **The schedule and the pictures are main's.** `BF_SCHEDULE_DUMP=1` on sdm_e34, grouped by schedule
 (`grep ^SCHED log | sort -s -k2,2`): the same 745 lines as main's. With no `BF_STATS_LOG`,
 `tools/capture_diff.py frames` against main's build: the tutorial (300 frames), sdm_e34's fire run
 (`BF_TEST_GOTO=0,0,10,10 BF_TEST_FIRE=1`, 150) and e34's fight (`BF_TEST_GOTO=-83.39,-82.79,-60,-79,27
-BF_TEST_FIRE=1`, 150): 0 differ in each.
+BF_TEST_FIRE=1`, 150): 0 differ in each. Both checks ran against main at bb9029a and again, with
+#747 merged in, at f4ed30d.
 
 ## Not done, and guessed
 
@@ -171,6 +175,10 @@ BF_TEST_FIRE=1`, 150): 0 differ in each.
 * The test hooks' own grenades (`BF_TEST_EXPLOSION` without `enemy`) count as the player's.
 * A barrel chain a turret's bolt set off counts its kills with no key (the object keeps the slot but
   Reloaded's turret isn't a character to name); the game's would key them by the turret.
+* No run had a turret's bolt strike a character (the e05 session's struck no one), so a turret's
+  key (`stats::turret_shot`) wasn't seen in a log.
 * The time while dead until the hand-over is an inference (leads §2.5).
+* The map editor (Reloaded's own) wasn't run: whether time counts in its edit mode isn't checked, and
+  a map with no level would fold nowhere, as the test map.
 * A death dealt after the pass in its frame is logged at the next frame's time (its counts are the
   same).
