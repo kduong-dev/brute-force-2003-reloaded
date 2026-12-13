@@ -598,9 +598,10 @@ settings! {
         /// AIMING: INVERTED turns the vertical look the other way: the game's `aim-invert-enabled`
         /// of the profile (profile-default.xmb h_e33245af, FUN_001a3030): false (true in
         /// profile-inverted.xmb). Read now, every frame: the mouse's look (play.rs `read_input`)
-        /// and the turret gun's, so a change acts at the next mouse move. One value for the two
-        /// screens that write it: the pause menu's AIMING (when it closes, `apply_aim`) and the
-        /// OPTIONS screen's Gameplay tab (#510, at once). Hook `BF_AIM_INVERT`.
+        /// and the turret gun's, so a change acts at the next mouse move. Written by the OPTIONS
+        /// screen's Gameplay tab (#510, at once), in the front end and from the pause menu's
+        /// SETTINGS; the pause menu's own AIMING row wrote it too until #760 took it off (the
+        /// product owner's decision of 2026-12-13). Hook `BF_AIM_INVERT`.
         aim_invert: bool = false, hook "BF_AIM_INVERT";
         /// Look Sensitivity, the game's slider, 0 to 1: the profile's `aim-sensitivity`
         /// (h_097a1c2e): 0.5. The pad's look factor is this plus 0.5 (FUN_001e7a40:
