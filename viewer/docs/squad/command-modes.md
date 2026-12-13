@@ -149,6 +149,25 @@
       filmed: no take has an AI Brutus in Vengar.
     * A mode change while it runs (another order, FUN_00039f00) or the player taking the member
       (FUN_00018150) pops it; the demo drops it at death too.
+  * **A joined level character** (#643: the tutorial's V-squad marines, which joined the squad in
+    #265 and keep their level brain, [confed-marines.md](../brain/confed-marines.md)) has a command
+    mode run as the four's. The game's brain set-up makes it a squad brain (FUN_00016ff0: brain+0x3c4
+    bit 8 and FOLLOW for any type with h_e78efbb2), the menu's selection and orders and the
+    hand-over read nothing about the type (FUN_000c8470, FUN_000c1280, FUN_0005cc20), and the AI
+    update's grant run-out is any squad brain's (FUN_0001afe0 at 0x1b1f7-0x1b235). In Reloaded its
+    command takes the same events (`update`, beside its brain: `brain::tell_targets` and
+    `brain::attacked` post to it), its fire is held by the same flags (`gate`), and in GUARD and
+    MOVE_OUT its brain's follower branch runs `orders::order_goal` (EVT_TURRET's goal by the mode's
+    personality, then `guard` or `move_out`) in place of its follow, firing through its own aim
+    (play_brain.rs `aim`); FOLLOW and WINGMAN are its brain's follow, at the mode's distances. Its
+    personalities are its type's, which name the four's guard and moveout ones (h_155e52d6,
+    h_0f69b8b2); its FOLLOW's idle pauses are its wingman one's (h_ebe6044c), not changed (the-follow.md).
+    A fresh marine's grant runs out as a fresh member's does: 10 s after its last shot or event
+    with no order given, it holds fire until the next event. In a no-order tutorial run of 1200
+    frames (`BF_MAP=tutorial BF_TEST_PANEL=a,1 BF_TEST_GOTO=-15.6,-87.4,-60,-75 BF_TEST_GO_AT=14`)
+    both marines' grants (from the yard's fight) ran out at 80.33 s, in the run's last seconds,
+    and all 1200 frames are main's: nothing came after for them to hold fire at. A later fight
+    can differ from main's, where they fired at once: the code's rule, not checked against footage.
   * **The radar's command tabs** (#333; play.md "Radar", `play_hud.rs` `update_tabs`): each
     portrait's tab shows its member's mode, the controlled character's too: Cover Me's (FOLLOW)
     green arrows, Stand Ground's (GUARD) yellow bars, Fire At Will's (WINGMAN) ring of red and
@@ -163,7 +182,8 @@
 
   Test hooks: `BF_TEST_ORDER=<member>,<mode>[,<x>,<z>][@<s>][;...]` gives each order at its time
   (1 s without one) as the menu does: `<member>` 0-3 or brutus / flint / hawk / tex, `me`, or
-  `all` (everyone but the controlled character); `<mode>` guard / stand, wingman / fire, follow /
+  `all` (everyone but the controlled character, a joined marine too, by the slot of its place:
+  hawk is Cogburn, brutus Stout); `<mode>` guard / stand, wingman / fire, follow /
   cover, moveout / move (x, z needed), or the PCMD_ number. `BF_ORDER_LOG=1` logs the mode
   changes, grants, their end and the arrivals; `=2` also ten rows a second of each member's mode,
   goal, allow flags (a grant's time left), place, distance to the controlled character and what
@@ -247,6 +267,13 @@
     the review's changes): no pixel more than 20 levels apart in any frame, the only differences
     inside the farcast's glow (particle noise). The follow's idle draw (FOLLOW's plain pause)
     comes after the first 15 s crouch.
+  * Unchanged without an order since the marines take orders (#643; main `f4ed30d`, `BF_MUTE=1
+    BF_BACKGROUND=1`, `python tools/capture_diff.py frames`: 0 frames differ in each): the tutorial's
+    recipe above (420 frames) and 1200 frames of it with `BF_TEST_PANEL=a,1`; sdm_e34 standing
+    (300), firing (`BF_TEST_GOTO=0,0,0,-20 BF_TEST_FIRE=1`, 300) and with the full squad
+    (`BF_TEST_FULL_SQUAD=1 BF_TEST_GOTO=0,8,0,7.9 BF_TEST_FIRE=1`, 300); e34's follow (take04's run,
+    270) and its live enemy's target (`BF_TEST_GOTO=-60,-79,-60,-79,30 BF_TEST_ORDER=all,guard@0.3`,
+    150). `BF_SCHEDULE_DUMP=1` on the tutorial: every schedule's 745 lines main's.
   * The follow distances by mode (take05's run with Tex dashing, `BF_TEST_SPRINT=9`): running
     the demo's FOLLOW kept 2-5 m off Tex and WINGMAN 1-4 m (means by member), at rest 5-6 m and
     4-5 m; the takes' are 12-16 m (FOLLOW) and 5-10 m (WINGMAN) running, about 9 m at rest in

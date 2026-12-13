@@ -150,16 +150,32 @@
     session's `respawn` counts a living marine too (its `alone`). The game's own pick isn't traced:
     its hand-over (FUN_0008a720) reads nothing about the type, and the player manager's order of
     the squad is what it would walk. Unfilmed.
-  - **A far hand-over sets GUARD, then the brain follows anyway.** `orders::hand_over` (FUN_0005cc20:
-    over 50 m from the one taken) sets the one control leaves to GUARD, and, for the others, skips a
-    member with a brain (`u.brain.is_some()`). A marine left that far away is set to GUARD, but its
-    brain's follow goal doesn't read the command mode (it ignores `Command::mode`), so it follows the
-    new controlled character regardless; only the mode shown by the orders' logs and `fast_pace`'s test
-    change. The game's version of a GUARD on a brain character isn't traced.
+  - **A far hand-over sets GUARD, and since #643 the marine holds there.** `orders::hand_over`
+    (FUN_0005cc20: over 50 m from the one taken) sets the one control leaves to GUARD, and re-orders
+    each other member following it in FOLLOW or WINGMAN, a marine too (the loop takes each squad
+    member with a brain whose leader, FUN_0005bca0, is the one left, whatever its type; #265's version
+    skipped a member with a brain). A marine left that far away is set to GUARD and its brain, back
+    on, holds where it was left (`orders::order_goal` from the brain's follower branch), where #265's
+    followed the new controlled character regardless. Checked (#643: `BF_MAP=tutorial
+    BF_TEST_PANEL=a,1 BF_TEST_GOTO=-15.6,-87.4,-15.6,-87.4 BF_TEST_ORDER="hawk,move,-70,-74@10"
+    BF_TEST_SELECT=2,24 BF_TEST_COMMAND="31:tex" BF_ORDER_LOG=2 BF_CHATTER_LOG=1`): Cogburn walks
+    his Move To and arrives in GUARD at 20.0 s (e635ecc6); taking him at 24.47 s, 52.2 m from Tex,
+    is the far case: Tex GUARD, and Stout, following Tex 9.7 m off, MOVE_OUT to Tex's point (Tex
+    e635ecc6, Stout ed05c0d7 from the marines' chatter set), GUARD there at 27.13 s; handing back
+    to Tex at 31.60 s, 52.7 m: Cogburn "GUARD already", his flags cleared by the mode (allow 3 ->
+    0), and he stays at (-66.7, -72.0) to the end of the run (fighting once an enemy's target grants
+    him combat; he died there at 40 s, alone among the Red Hand).
   - **`BF_TEST_ORDER` with `all` reaches the marines** (`test_orders` picks every `in_squad()` member
-    but the controlled one), and a name or slot reaches Cogburn (slot 2) or Stout (slot 0): the order
-    is written to their `Command` (mode, allow flags) and their brain goes on following. The Squad
-    Command menu doesn't reach them (`may_order`, #265's decision: a follow-up ticket).
+    but the controlled one), and a name or slot reaches Cogburn (slot 2) or Stout (slot 0), as the
+    Squad Command menu does since #643 ([the menu](squad-command-menu.md)): the order sets their
+    `Command`, which their brain acts on.
+  - **A marine handed back near holds fire in FOLLOW** (#643: FUN_00018230 sets a squad brain's flags
+    by its mode). Checked (`BF_MAP=tutorial BF_TEST_PANEL=a,1 BF_TEST_GOTO=-15.6,-87.4,-60,-75
+    BF_TEST_GO_AT=16 BF_TEST_SELECT=2,10 BF_TEST_COMMAND="13:tex" BF_TEST_AIM_HOSTILE=30
+    BF_ORDER_LOG=2`): left at 13.60 s with allow 3 -> 0, Cogburn follows Tex west and at the fight
+    turns to an enemy with the gun up and holds fire (25.87-26.93 s, "aim") while Stout, fresh,
+    fires; Stout's shots about 5 m off grant him combat at 27.13 s (EVT_SQUAD_MATE_FIRING) and he fires
+    from 28.0 s, as the four do after a hand-over (#33 take02).
   - **The label and the chevrons at the start of a hand-over.** take11 shows the chevrons at the
     pressed place first and the label 0.07 s (a frame) after them; the demo's tutorial shows the label on
     the first frame the SQUAD COMMANDS panel is gone and the chevrons at full strength about three
