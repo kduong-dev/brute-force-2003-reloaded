@@ -75,6 +75,12 @@
 //! `right@2.0:1.5`) and BF_MENU_SCREEN=options with BF_MENU_PICK=<tab> (TABS' order: 0 AUDIO ..
 //! 4 LANGUAGE); play_settings.rs's BF_SETTINGS_LOG prints each change the screen makes, and
 //! BF_VIDEO_LOG (play_video.rs) what the Video tab applies, asks and answers.
+//!
+//! **Two hosts, one screen** (#514): the front end's OPTIONS (play_menu.rs: `Menu::options` is the
+//! page, Back the main menu on OPTIONS) and the pause menu's SETTINGS row over the paused game
+//! (play_pause_settings.rs: its own page, Back the pause menu on SETTINGS). Each keeps a `Page`
+//! and calls `open`, `input` (which says when Back left), `build` and `Frame::run`; `Fit` says where
+//! the 640 x 480 screen is in the window, for the mouse.
 
 use std::collections::HashMap;
 
@@ -92,7 +98,7 @@ use super::super::settings::{pad_look_factor, WindowMode};
 use super::super::video::{self, Field, Requested, Shown, Video, MODES};
 use super::super::Settings;
 use super::campaign::{self, rgba, CampaignMenus, FadeIn};
-use super::{menu_clock, play, Asked, Held, Menu, Say, Screen, Sfx, MAIN, OPTIONS, SCREEN, SND_CHANGE, SND_ERROR, SND_MOVE, SND_SELECT};
+use super::{menu_clock, play, Asked, Held, Menu, Say, Screen, Sfx, SCREEN, SND_CHANGE, SND_ERROR, SND_MOVE, SND_SELECT};
 
 /// The game-options menus the screen is drawn from (their textures are gathered with the campaign
 /// path's, play_campaign_menus.rs `gather`): OPTIONS (h_fdbbd519: the panel, the typed title, the A
@@ -438,14 +444,32 @@ fn on_off(on: bool) -> usize {
     if on { 0 } else { 1 }
 }
 
-/// Where the screen is (play_menu.rs `Menu::options`): the open tab (its place in TABS), the
-/// selected row in it and the first row shown. A change makes the screen again (play_menu.rs
-/// `build`).
+/// Where the screen is (play_menu.rs `Menu::options`; over the paused game, play_pause_settings.rs
+/// keeps its own): the open tab (its place in TABS), the selected row in it and the first row
+/// shown. A change makes the screen again (play_menu.rs `build`, play_pause_settings.rs `draw`).
 #[derive(Clone, Copy, Default, Debug, PartialEq)]
 pub struct Page {
     tab: usize,
     row: usize,
     top: usize,
+}
+
+impl Page {
+    /// The open tab's word and the selected row's place, for a log line ("AUDIO row 2").
+    pub(super) fn describe(&self) -> String {
+        format!("{} row {}", TABS.get(self.tab).map_or("?", |t| t.name), self.row)
+    }
+}
+
+/// Where the screen's 640 x 480 is in the window, for the mouse (`cursor_on_screen`): each host
+/// lays it out its own way.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Fit {
+    /// the front end's: centred in the window and scaled by the UI scale (play_menu.rs `fit`)
+    Menu,
+    /// over the paused game (#514, play_pause_settings.rs): 4:3 at the window's height, centred
+    /// across (play_endmenu.rs `root`, which the pause menu's own panel is in too)
+    Game,
 }
 
 /// A direction of the pad's d-pad or the keys.
@@ -562,15 +586,15 @@ fn tab_record() -> &'static Record {
     &BODY14
 }
 
-/// OPTIONS chosen on the main menu (play_menu.rs `input`): the screen on its first tab with rows,
-/// that tab's first row selected (0x100d10: a menu opens on its first selectable item), every
-/// clock at its start.
-pub(super) fn open(menu: &mut Menu, clocks: &mut Clocks, now: f32, tab: Option<usize>) {
-    menu.screen = Screen::Options;
+/// The screen opens (OPTIONS on the main menu, play_menu.rs `input`; SETTINGS on the pause menu,
+/// play_pause_settings.rs): its page on the first tab with rows (or `tab`, if it has rows), that
+/// tab's first row selected (0x100d10: a menu opens on its first selectable item), every clock at
+/// its start. The host keeps the page.
+pub(super) fn open(clocks: &mut Clocks, now: f32, tab: Option<usize>) -> Page {
     let first = TABS.iter().position(|t| !t.rows.is_empty()).unwrap_or(0);
     let tab = tab.filter(|&t| TABS.get(t).is_some_and(|t| !t.rows.is_empty())).unwrap_or(first);
-    menu.options = Page { tab, row: 0, top: 0 };
     clocks.restart(tab, now);
+    Page { tab, row: 0, top: 0 }
 }
 
 /// The selection a step up or down a tab's `n` rows, round at the ends (0x100250 through
@@ -834,13 +858,12 @@ fn set_slider(commands: &mut Commands, sfx: &Sfx, settings: &mut ResMut<Settings
 
 /// Select row `k` of the open tab (the move sound; its arrows' and bar's blocks start again:
 /// 0x10c600, 0x109ec0), scrolling it into view.
-fn select(commands: &mut Commands, sfx: &Sfx, menu: &mut ResMut<Menu>, clocks: &mut Clocks, k: usize) {
-    let page = menu.options;
+fn select(commands: &mut Commands, sfx: &Sfx, page: &mut Page, clocks: &mut Clocks, k: usize) {
     let n = TABS[page.tab].rows.len();
     if k == page.row || k >= n {
         return;
     }
-    menu.options = Page { row: k, top: scrolled(page.top, k, n), ..page };
+    *page = Page { row: k, top: scrolled(page.top, k, n), ..*page };
     clocks.arrows = Pulse::START;
     clocks.bar = Pulse::START;
     play(commands, sfx, SND_MOVE);
@@ -848,26 +871,26 @@ fn select(commands: &mut Commands, sfx: &Sfx, menu: &mut ResMut<Menu>, clocks: &
 
 /// Open tab `tab` (the move sound): on its first row, its clocks at their start and its
 /// description fading in again; the title doesn't type again (D6).
-fn open_tab(commands: &mut Commands, sfx: &Sfx, menu: &mut ResMut<Menu>, clocks: &mut Clocks, tab: usize, now: f32) {
-    if tab == menu.options.tab {
+fn open_tab(commands: &mut Commands, sfx: &Sfx, page: &mut Page, clocks: &mut Clocks, tab: usize, now: f32) {
+    if tab == page.tab {
         return;
     }
-    menu.options = Page { tab, row: 0, top: 0 };
+    *page = Page { tab, row: 0, top: 0 };
     clocks.restart(tab, now);
     play(commands, sfx, SND_MOVE);
 }
 
 /// Q / E, LB / RB: the shown tab before or after the open one, round at the ends; with no other
 /// tab, the error sound (nothing to do).
-fn next_tab(commands: &mut Commands, sfx: &Sfx, menu: &mut ResMut<Menu>, clocks: &mut Clocks, forward: bool, now: f32) {
+fn next_tab(commands: &mut Commands, sfx: &Sfx, page: &mut Page, clocks: &mut Clocks, forward: bool, now: f32) {
     let tabs = shown_tabs();
     if tabs.len() < 2 {
         play(commands, sfx, SND_ERROR);
         return;
     }
-    let at = tabs.iter().position(|&t| t == menu.options.tab).unwrap_or(0);
+    let at = tabs.iter().position(|&t| t == page.tab).unwrap_or(0);
     let to = if forward { (at + 1) % tabs.len() } else { (at + tabs.len() - 1) % tabs.len() };
-    open_tab(commands, sfx, menu, clocks, tabs[to], now);
+    open_tab(commands, sfx, page, clocks, tabs[to], now);
 }
 
 /// X / R (the game's X on PROFILE OPTIONS, 0x1063b0: every row of the page back to its default at
@@ -948,11 +971,21 @@ fn box_input(commands: &mut Commands, sfx: &Sfx, select: bool, back: bool, p: &m
     }
 }
 
-/// The cursor on the 640 x 480 screen: centred in the window and scaled by the UI scale, as play_menu.rs `fit`
-/// lays it out (none if the window has no cursor position).
-fn cursor_on_screen(p: &OptionsParams) -> Option<Vec2> {
-    let k = p.scale.0.max(0.01);
-    p.window.single().ok().and_then(|w| w.cursor_position().map(|c| (c - (w.size() - SCREEN * k) * 0.5) / k))
+/// The cursor on the 640 x 480 screen as the host lays the screen out (`Fit`; none if the window has no
+/// cursor position).
+fn cursor_on_screen(p: &OptionsParams, fit: Fit) -> Option<Vec2> {
+    p.window.single().ok().and_then(|w| w.cursor_position().map(|c| on_screen(c, w.size(), fit, p.scale.0)))
+}
+
+/// A point of the window (logical pixels, `window` its size) on the 640 x 480 screen: the screen is centred
+/// in the window and scaled by `k`, the UI scale in the front end (play_menu.rs `fit`), the window's height
+/// over 480 over the game (play_endmenu.rs `root`: 4:3 at its height, so centred across only).
+fn on_screen(at: Vec2, window: Vec2, fit: Fit, ui_scale: f32) -> Vec2 {
+    let k = match fit {
+        Fit::Menu => ui_scale,
+        Fit::Game => window.y / SCREEN.y,
+    }.max(0.01);
+    (at - (window - SCREEN * k) * 0.5) / k
 }
 
 /// The "Keep these settings?" box's two legends' boxes on the screen, from game-options' message box (h_0ec41ef2
@@ -977,24 +1010,25 @@ fn box_legend_at(legends: &[(Legend, Vec2, Vec2)], at: Vec2) -> Option<Legend> {
     legends.iter().find(|&&(_, corner, size)| at.x >= corner.x && at.x < corner.x + size.x && at.y >= corner.y && at.y < corner.y + size.y).map(|&(g, _, _)| g)
 }
 
-/// Back: the main menu, on OPTIONS (its opening sounds play as it opens; Back has none of its own:
-/// take02 91.4).
-fn leave(menu: &mut ResMut<Menu>, clocks: &mut Clocks, video: &mut ResMut<Video>) {
+/// Back leaves the screen: what it leaves behind is put away (the host goes where its Back goes: the
+/// main menu on OPTIONS, whose opening sounds play as it opens, Back having none of its own, take02
+/// 91.4; the pause menu on SETTINGS, #514).
+fn leave(clocks: &mut Clocks, video: &mut ResMut<Video>) {
     // (what the Video tab's rows staged and A never tried is dropped: the rows show the window again when the screen reopens)
     video.forget_staged();
-    menu.screen = Screen::Main;
-    menu.main = MAIN.iter().position(|m| m.0 == OPTIONS).unwrap_or(0);
     clocks.timer = StepTimer::default();
     clocks.drag = None;
     clocks.hover = None;
 }
 
-/// The screen's input this frame (play_menu.rs `input` calls it every frame the screen is up, a
-/// press or not, so a held direction repeats and a drag goes on): the directions on the repeat
-/// timer, the tabs, X, A, Back, then the mouse. `now` is the menu's clock, `dt` the frame's time.
+/// The screen's input this frame (its host calls it every frame the screen is up, a press or not,
+/// so a held direction repeats and a drag goes on: play_menu.rs `input`, play_pause_settings.rs
+/// `input`): the directions on the repeat timer, the tabs, X, A, Back, then the mouse (where the
+/// host has the screen: `fit`). `now` is the host's clock, `dt` the frame's time. Whether Back left
+/// the screen (the host then goes where its Back goes).
 #[allow(clippy::too_many_arguments)]
-pub(super) fn input(commands: &mut Commands, menu: &mut ResMut<Menu>, asked: &Asked, held: &Held, sfx: &Sfx, p: &mut OptionsParams, moved: bool, dt: f32,
-                    now: f32) {
+pub(super) fn input(commands: &mut Commands, page: &mut Page, asked: &Asked, held: &Held, sfx: &Sfx, p: &mut OptionsParams, fit: Fit, moved: bool,
+                    dt: f32, now: f32) -> bool {
     // (the "Keep these settings?" box takes the screen: only A and B count, and a direction held through
     // it steps from the start after)
     if p.video.asking() {
@@ -1003,7 +1037,7 @@ pub(super) fn input(commands: &mut Commands, menu: &mut ResMut<Menu>, asked: &As
         if !super::super::background::on() {
             // (the mouse: a click on the box's A Accept or B Back legend does that button's, the right button is B)
             if p.mouse.just_pressed(MouseButton::Left) {
-                match cursor_on_screen(p).zip(p.cm.as_deref()).and_then(|(at, cm)| box_legend_at(&box_legends(&cm.menus), at)) {
+                match cursor_on_screen(p, fit).zip(p.cm.as_deref()).and_then(|(at, cm)| box_legend_at(&box_legends(&cm.menus), at)) {
                     Some(Legend::Select) => select = true,
                     Some(Legend::Back) => back = true,
                     _ => {}
@@ -1012,9 +1046,9 @@ pub(super) fn input(commands: &mut Commands, menu: &mut ResMut<Menu>, asked: &As
             back |= p.mouse.just_pressed(MouseButton::Right);
         }
         box_input(commands, sfx, select, back, p);
-        return;
+        return false;
     }
-    let tab = menu.options.tab.min(TABS.len() - 1);
+    let tab = page.tab.min(TABS.len() - 1);
     let rows = TABS[tab].rows;
     let n = rows.len();
     // (a press is held in its frame, though let go within it)
@@ -1023,46 +1057,46 @@ pub(super) fn input(commands: &mut Commands, menu: &mut ResMut<Menu>, asked: &As
     if let Some(dir) = step_timer(&mut p.clocks.timer, x, y, dt) {
         match dir {
             Dir::Up | Dir::Down => {
-                let to = wrap(menu.options.row, n, dir == Dir::Down);
-                select(commands, sfx, menu, &mut p.clocks, to);
+                let to = wrap(page.row, n, dir == Dir::Down);
+                select(commands, sfx, page, &mut p.clocks, to);
             }
             Dir::Left | Dir::Right => {
-                if let Some(row) = rows.get(menu.options.row) {
+                if let Some(row) = rows.get(page.row) {
                     step_value(commands, sfx, &mut p.settings, &mut p.video, row, if dir == Dir::Left { -1 } else { 1 });
                 }
             }
         }
     }
     if asked.tab_prev || asked.tab_next {
-        next_tab(commands, sfx, menu, &mut p.clocks, asked.tab_next, now);
+        next_tab(commands, sfx, page, &mut p.clocks, asked.tab_next, now);
     }
-    let rows = TABS[menu.options.tab].rows;
+    let rows = TABS[page.tab].rows;
     if asked.x {
-        reset(&mut p.settings, &mut p.video, menu.options.tab);
+        reset(&mut p.settings, &mut p.video, page.tab);
     }
     if asked.select {
-        if let Some(row) = rows.get(menu.options.row) {
+        if let Some(row) = rows.get(page.row) {
             act(commands, sfx, &mut p.settings, &mut p.video, row);
         }
     }
     if asked.back {
-        leave(menu, &mut p.clocks, &mut p.video);
-        return;
+        leave(&mut p.clocks, &mut p.video);
+        return true;
     }
     if super::super::background::on() {
-        return;
+        return false;
     }
-    mouse(commands, menu, sfx, p, moved, now);
+    mouse(commands, page, sfx, p, fit, moved, now)
 }
 
 /// The mouse on the screen (see the module notes): pointing at a row selects it (only in a frame the
 /// cursor moved, as the main menu's, so a still cursor doesn't fight the keys), a click acts on what
 /// it's on, a drag sets the slider it began on, the right button goes back, the wheel scrolls.
-fn mouse(commands: &mut Commands, menu: &mut ResMut<Menu>, sfx: &Sfx, p: &mut OptionsParams, moved: bool, now: f32) {
-    // the cursor on the 640 x 480 screen: centred in the window and scaled by the UI scale, as
-    // play_menu.rs `fit` lays it out
-    let at = cursor_on_screen(p);
-    let page = menu.options;
+/// Whether it left the screen (its B legend, the right button).
+fn mouse(commands: &mut Commands, page_now: &mut Page, sfx: &Sfx, p: &mut OptionsParams, fit: Fit, moved: bool, now: f32) -> bool {
+    // the cursor on the 640 x 480 screen, where the host has it
+    let at = cursor_on_screen(p, fit);
+    let page = *page_now;
     let layout = layout(&page, p.cm.as_deref());
     let on = at.and_then(|a| hit(a, &layout));
     p.clocks.hover = match on {
@@ -1080,19 +1114,19 @@ fn mouse(commands: &mut Commands, menu: &mut ResMut<Menu>, sfx: &Sfx, p: &mut Op
         }
     } else if moved {
         if let Some(Hit::Row(row, _)) = on {
-            select(commands, sfx, menu, &mut p.clocks, row);
+            select(commands, sfx, page_now, &mut p.clocks, row);
         }
     }
     if p.mouse.just_pressed(left) {
         match on {
             Some(Hit::Tab(t)) => {
                 // (another tab's rows from here: what was read of this one is done with)
-                open_tab(commands, sfx, menu, &mut p.clocks, t, now);
-                return;
+                open_tab(commands, sfx, page_now, &mut p.clocks, t, now);
+                return false;
             }
             Some(Hit::Row(row, part)) => {
-                select(commands, sfx, menu, &mut p.clocks, row);
-                let Some(r) = rows.get(row) else { return };
+                select(commands, sfx, page_now, &mut p.clocks, row);
+                let Some(r) = rows.get(row) else { return false };
                 match part {
                     Part::Label => {}
                     Part::Back => step_value(commands, sfx, &mut p.settings, &mut p.video, r, -1),
@@ -1109,29 +1143,30 @@ fn mouse(commands: &mut Commands, menu: &mut ResMut<Menu>, sfx: &Sfx, p: &mut Op
                 }
             }
             Some(Hit::Legend(Legend::Back)) => {
-                leave(menu, &mut p.clocks, &mut p.video);
-                return;
+                leave(&mut p.clocks, &mut p.video);
+                return true;
             }
             Some(Hit::Legend(Legend::Reset)) => reset(&mut p.settings, &mut p.video, page.tab),
             None => {}
         }
     }
     if p.mouse.just_pressed(MouseButton::Right) {
-        leave(menu, &mut p.clocks, &mut p.video);
-        return;
+        leave(&mut p.clocks, &mut p.video);
+        return true;
     }
     // the wheel: a tab with more rows than fit scrolls a row a notch (the selection kept in view)
     let turns: f32 = p.wheel.read().map(|w| w.y).sum();
     let n = rows.len();
     if turns != 0.0 && n > SHOWN {
-        let page = menu.options;
+        let page = *page_now;
         let top = if turns > 0.0 { page.top.saturating_sub(1) } else { (page.top + 1).min(n - SHOWN) };
         if top != page.top {
             let row = page.row.clamp(top, top + SHOWN - 1);
-            menu.options = Page { top, ..page };
-            select(commands, sfx, menu, &mut p.clocks, row);
+            *page_now = Page { top, ..page };
+            select(commands, sfx, page_now, &mut p.clocks, row);
         }
     }
+    false
 }
 
 /// A row text of the screen: the label or the value of row `row` of the open tab, in its style's
@@ -1458,76 +1493,90 @@ fn row_nodes(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, string
     }
 }
 
-/// The screen's frame, after its input and its making (see the module notes): every row text in
-/// its colour (FUN_000ef3a0: the selected row's pulse, the others' color-normal), the slider's
-/// segments in their blocks' colours, the arrows in theirs, the tabs (the open one and the one under
-/// the mouse in the selected colour), the description fading in from when the tab opened
-/// (`fade_level`); then the clocks step by the frame's time: the selected row's pulse, and its
-/// arrows' or its bar's blocks (the other at its start); and the tab's echo, as play_campaign_menus.rs
-/// `animate` (before this) left it, is kept for the screen made again (`Clocks::echo`).
-#[allow(clippy::type_complexity)]
-pub(super) fn animate(time: Res<Time>, menu: Option<Res<Menu>>, mut clocks: ResMut<Clocks>,
-                      mut texts: Query<(&mut RecordText, Option<&RowText>, Option<&TabLabel>, Option<&Described>)>,
-                      mut segments: Query<(&Segment, &mut BackgroundColor)>, mut arrows: Query<&mut ImageNode, With<SpinArrow>>,
-                      echo: Query<&campaign::Echo, With<TabEcho>>) {
+/// What the screen's frame (`Frame::run`) colours and steps: its clocks, its row and tab texts and
+/// its description, the slider's segments, the spinner's arrows, the open tab's echo.
+#[derive(SystemParam)]
+pub(super) struct Frame<'w, 's> {
+    clocks: ResMut<'w, Clocks>,
+    texts: Query<'w, 's, (&'static mut RecordText, Option<&'static RowText>, Option<&'static TabLabel>, Option<&'static Described>)>,
+    segments: Query<'w, 's, (&'static Segment, &'static mut BackgroundColor)>,
+    arrows: Query<'w, 's, &'static mut ImageNode, With<SpinArrow>>,
+    echo: Query<'w, 's, &'static campaign::Echo, With<TabEcho>>,
+}
+
+impl Frame<'_, '_> {
+    /// The screen's frame, after its input and its making (see the module notes), `page` its host's
+    /// page, `now` its host's clock and `dt` the frame's time: every row text in its colour
+    /// (FUN_000ef3a0: the selected row's pulse, the others' color-normal), the slider's segments in
+    /// their blocks' colours, the arrows in theirs, the tabs (the open one and the one under the mouse
+    /// in the selected colour), the description fading in from when the tab opened (`fade_level`);
+    /// then the clocks step by the frame's time: the selected row's pulse, and its arrows' or its
+    /// bar's blocks (the other at its start); and the tab's echo, as play_campaign_menus.rs
+    /// `Animations::run` (before this) left it, is kept for the screen made again (`Clocks::echo`).
+    pub(super) fn run(&mut self, page: &Page, now: f32, dt: f32) {
+        let Frame { clocks, texts, segments, arrows, echo } = self;
+        let fade = campaign::fade_level(now - clocks.since);
+        let set = |r: &mut RecordText, c: [u8; 4]| {
+            let want = rgba(c);
+            if r.colours.first() != Some(&want) {
+                r.colours = vec![want];
+                r.redraw();
+            }
+        };
+        for (mut r, row, tab, described) in texts.iter_mut() {
+            if let Some(t) = row {
+                let pulse = clocks.pulses.get(t.row).copied().unwrap_or(Pulse::START);
+                set(&mut r, row_colour(t.row == page.row, t.pulses, &pulse, t.normal, t.selected));
+            }
+            if let Some(t) = tab {
+                set(&mut r, if t.tab == page.tab || clocks.hover == Some(t.tab) { t.selected } else { t.normal });
+            }
+            if described.is_some() && (r.alpha != fade || r.bright != fade) {
+                r.alpha = fade;
+                r.bright = fade;
+            }
+        }
+        for (s, mut c) in segments.iter_mut() {
+            let want = segment_colour(s.lit, s.row == page.row, &clocks.bar, s.slot);
+            if c.0 != want {
+                c.0 = want;
+            }
+        }
+        let tint = arrow_tint(&clocks.arrows);
+        for mut a in arrows.iter_mut() {
+            if a.color != tint {
+                a.color = tint;
+            }
+        }
+        // the clocks: the selected row's pulse (0x10071e), and the selected control's blocks (0x10c600,
+        // 0x109ec0: the other kind's at its start)
+        let clocks = &mut **clocks;
+        if let Some(p) = clocks.pulses.get_mut(page.row) {
+            p.step(dt);
+        }
+        match TABS[page.tab].rows.get(page.row).map(|r| r.control) {
+            Some(Control::Spinner { .. } | Control::Video(_)) => {
+                clocks.arrows.step(dt);
+                clocks.bar = Pulse::START;
+            }
+            Some(Control::Slider { .. }) => {
+                clocks.bar.step(dt);
+                clocks.arrows = Pulse::START;
+            }
+            None => {}
+        }
+        clocks.echo = echo.iter().next().map(campaign::Echo::phase);
+    }
+}
+
+/// The front end's OPTIONS frame (`Frame::run`), while it is up: on the menu's clock and the app's
+/// frame time.
+pub(super) fn animate(time: Res<Time>, menu: Option<Res<Menu>>, mut frame: Frame) {
     let Some(menu) = menu else { return };
     if menu.screen != Screen::Options {
         return;
     }
-    let page = menu.options;
-    let now = menu_clock(&time);
-    let fade = campaign::fade_level(now - clocks.since);
-    let set = |r: &mut RecordText, c: [u8; 4]| {
-        let want = rgba(c);
-        if r.colours.first() != Some(&want) {
-            r.colours = vec![want];
-            r.redraw();
-        }
-    };
-    for (mut r, row, tab, described) in &mut texts {
-        if let Some(t) = row {
-            let pulse = clocks.pulses.get(t.row).copied().unwrap_or(Pulse::START);
-            set(&mut r, row_colour(t.row == page.row, t.pulses, &pulse, t.normal, t.selected));
-        }
-        if let Some(t) = tab {
-            set(&mut r, if t.tab == page.tab || clocks.hover == Some(t.tab) { t.selected } else { t.normal });
-        }
-        if described.is_some() && (r.alpha != fade || r.bright != fade) {
-            r.alpha = fade;
-            r.bright = fade;
-        }
-    }
-    for (s, mut c) in &mut segments {
-        let want = segment_colour(s.lit, s.row == page.row, &clocks.bar, s.slot);
-        if c.0 != want {
-            c.0 = want;
-        }
-    }
-    let tint = arrow_tint(&clocks.arrows);
-    for mut a in &mut arrows {
-        if a.color != tint {
-            a.color = tint;
-        }
-    }
-    // the clocks: the selected row's pulse (0x10071e), and the selected control's blocks (0x10c600,
-    // 0x109ec0: the other kind's at its start)
-    let dt = time.delta_secs();
-    let clocks = &mut *clocks;
-    if let Some(p) = clocks.pulses.get_mut(page.row) {
-        p.step(dt);
-    }
-    match TABS[page.tab].rows.get(page.row).map(|r| r.control) {
-        Some(Control::Spinner { .. } | Control::Video(_)) => {
-            clocks.arrows.step(dt);
-            clocks.bar = Pulse::START;
-        }
-        Some(Control::Slider { .. }) => {
-            clocks.bar.step(dt);
-            clocks.arrows = Pulse::START;
-        }
-        None => {}
-    }
-    clocks.echo = echo.iter().next().map(campaign::Echo::phase);
+    frame.run(&menu.options, menu_clock(&time), time.delta_secs());
 }
 
 #[cfg(test)]
@@ -2118,16 +2167,30 @@ mod tests {
     /// asked for by its place opens if it has rows.
     #[test]
     fn it_opens_on_the_first_tab_with_rows() {
-        let (mut menu, mut clocks) = (Menu::default(), Clocks::default());
-        open(&mut menu, &mut clocks, 2.0, None);
-        assert_eq!((menu.screen, menu.options), (Screen::Options, Page { tab: 0, row: 0, top: 0 }));
+        let mut clocks = Clocks::default();
+        assert_eq!(open(&mut clocks, 2.0, None), Page { tab: 0, row: 0, top: 0 });
         assert_eq!((clocks.pulses.len(), clocks.since, clocks.arrows), (TABS[0].rows.len(), 2.0, Pulse::START));
-        open(&mut menu, &mut clocks, 3.0, Some(2));
-        assert_eq!(menu.options.tab, 2);
-        open(&mut menu, &mut clocks, 3.0, Some(1));
-        assert_eq!(menu.options.tab, 1, "VIDEO has its six rows");
-        open(&mut menu, &mut clocks, 3.0, Some(3));
-        assert_eq!(menu.options.tab, 0, "CONTROLS has no rows yet");
+        assert_eq!(open(&mut clocks, 3.0, Some(2)).tab, 2);
+        assert_eq!(open(&mut clocks, 3.0, Some(1)).tab, 1, "VIDEO has its six rows");
+        assert_eq!(open(&mut clocks, 3.0, Some(3)).tab, 0, "CONTROLS has no rows yet");
+        assert_eq!(open(&mut clocks, 3.0, Some(2)).describe(), "GAMEPLAY row 0");
+    }
+
+    /// The mouse on each host's screen (#514): the front end's 640 x 480 is centred and scaled by the UI scale
+    /// (a 1280 x 960 window at 2: its middle is the screen's), the paused game's is 4:3 at the window's height,
+    /// centred across (a 1920 x 1080 window: 1440 x 1080 from x 240, so k is 2.25), whatever the UI scale.
+    #[test]
+    fn the_cursor_is_on_the_screen_where_its_host_lays_it_out() {
+        let near = |a: Vec2, b: Vec2| (a - b).length() < 1e-3;
+        assert!(near(on_screen(Vec2::new(640.0, 480.0), Vec2::new(1280.0, 960.0), Fit::Menu, 2.0), Vec2::new(320.0, 240.0)));
+        assert!(near(on_screen(Vec2::new(0.0, 0.0), Vec2::new(1920.0, 1080.0), Fit::Menu, 2.25), Vec2::new(-106.6667, 0.0)));
+        // over the game: the screen's corner at (240, 0), 2.25 window pixels a unit
+        let wide = Vec2::new(1920.0, 1080.0);
+        assert!(near(on_screen(Vec2::new(240.0, 0.0), wide, Fit::Game, 1.0), Vec2::ZERO));
+        assert!(near(on_screen(Vec2::new(960.0, 540.0), wide, Fit::Game, 1.0), Vec2::new(320.0, 240.0)));
+        assert!(near(on_screen(Vec2::new(240.0 + 300.0 * 2.25, 130.0 * 2.25), wide, Fit::Game, 3.0), Vec2::new(300.0, 130.0)), "the UI scale isn't the game's");
+        // a 4:3 window is the screen itself, scaled
+        assert!(near(on_screen(Vec2::new(400.0, 300.0), Vec2::new(800.0, 600.0), Fit::Game, 1.0), Vec2::new(320.0, 240.0)));
     }
 
     /// A tab opens as a page of its own (FUN_000ff7b0): its repeat timer set back, so a direction

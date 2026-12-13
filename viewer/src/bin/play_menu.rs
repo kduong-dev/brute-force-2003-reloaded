@@ -25,6 +25,8 @@
 //!
 //! OPTIONS (#507) opens the settings screen (play_settings_menu.rs): tabs of rows that read and
 //! write `Settings` (play_settings.rs), each change saved at once; Back comes back here on OPTIONS.
+//! The pause menu's SETTINGS row opens the same screen over the paused game (#514,
+//! play_pause_settings.rs), which reads the keys as this does (`read_keys`).
 //!
 //! Keys: arrows / WASD / d-pad move, Enter / Space / A select, Esc / Backspace / B back (Esc at
 //! the title quits), the pad's START is START (JOIN CAMPAIGN); on OPTIONS also R / the pad's X
@@ -644,6 +646,8 @@ pub fn plugin(app: &mut App) {
         .add_systems(Update, end_capture.run_if(resource_exists::<CaptureEnd>));
     // (the map editor's menu's ground textures, and its choices' making in the session they open: #309)
     editor_menu::plugin(app);
+    // (the OPTIONS screen over the paused game, from the pause menu's SETTINGS row: #514)
+    pause_settings::plugin(app);
 }
 
 /// BF_MENU_PRESS's typing key (#309): `type=<text>` types the text, as the keyboard's letters do on
@@ -897,6 +901,48 @@ struct Held {
     right: bool,
 }
 
+/// The keys and the pad's buttons as the front end's screens take them (see the module notes): what
+/// was pressed this frame (the typed letters apart) and the directions held down. `typing`: the map
+/// editor menu's rename takes the letters, so its keys are the arrows, Enter (the name taken),
+/// Backspace (a letter off) and Esc, and the pad's; `editor`: a page of the map editor's menu, where
+/// R isn't X (LOAD LEVEL's delete is the pad's X and the Delete key: the product owner's call). The
+/// OPTIONS screen over the paused game reads them so too (play_pause_settings.rs, #514).
+fn read_keys(keys: &ButtonInput<KeyCode>, pads: &Query<&Gamepad>, typing: bool, editor: bool) -> (Asked, Held) {
+    let any = |k: &[KeyCode], b: &[GamepadButton]| keys.any_just_pressed(k.iter().copied()) || pads.iter().any(|p| p.any_just_pressed(b.iter().copied()));
+    let down = |k: &[KeyCode], b: &[GamepadButton]| keys.any_pressed(k.iter().copied()) || pads.iter().any(|p| p.any_pressed(b.iter().copied()));
+    const UP: [KeyCode; 2] = [KeyCode::ArrowUp, KeyCode::KeyW];
+    const DOWN: [KeyCode; 2] = [KeyCode::ArrowDown, KeyCode::KeyS];
+    const LEFT: [KeyCode; 2] = [KeyCode::ArrowLeft, KeyCode::KeyA];
+    const RIGHT: [KeyCode; 2] = [KeyCode::ArrowRight, KeyCode::KeyD];
+    let keys_if = |k: &'static [KeyCode]| -> &'static [KeyCode] { if typing { &[] } else { k } };
+    let asked = Asked {
+        up: any(if typing { &UP[..1] } else { &UP[..] }, &[GamepadButton::DPadUp]),
+        down: any(if typing { &DOWN[..1] } else { &DOWN[..] }, &[GamepadButton::DPadDown]),
+        left: any(if typing { &LEFT[..1] } else { &LEFT[..] }, &[GamepadButton::DPadLeft]),
+        right: any(if typing { &RIGHT[..1] } else { &RIGHT[..] }, &[GamepadButton::DPadRight]),
+        select: any(keys_if(&[KeyCode::Enter, KeyCode::NumpadEnter, KeyCode::Space]), &[GamepadButton::South]),
+        back: any(if typing { &[KeyCode::Escape][..] } else { &[KeyCode::Escape, KeyCode::Backspace][..] }, &[GamepadButton::East]),
+        // (START selects, as A does, but on JOIN CAMPAIGN, where it begins, and the rename, where it's DONE: `input`)
+        start: any(&[], &[GamepadButton::Start]),
+        x: any(if editor { &[][..] } else { &[KeyCode::KeyR][..] }, &[GamepadButton::West]),
+        tab_prev: any(keys_if(&[KeyCode::KeyQ]), &[GamepadButton::LeftTrigger]),
+        tab_next: any(keys_if(&[KeyCode::KeyE]), &[GamepadButton::RightTrigger]),
+        y: any(keys_if(&[KeyCode::KeyY]), &[GamepadButton::North]),
+        n: any(keys_if(&[KeyCode::KeyN]), &[]),
+        delete: any(keys_if(&[KeyCode::Delete]), &[]),
+        erase: typing && any(&[KeyCode::Backspace], &[]),
+        done: typing && any(&[KeyCode::Enter, KeyCode::NumpadEnter], &[]),
+        typed: String::new(),
+    };
+    let held = Held {
+        up: down(&UP, &[GamepadButton::DPadUp]),
+        down: down(&DOWN, &[GamepadButton::DPadDown]),
+        left: down(&LEFT, &[GamepadButton::DPadLeft]),
+        right: down(&RIGHT, &[GamepadButton::DPadRight]),
+    };
+    (asked, held)
+}
+
 /// The frame's presses (keys, pads, the mouse, BF_MENU_PRESS) on the screen shown.
 #[allow(clippy::too_many_arguments)]
 fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, menu: Option<ResMut<Menu>>,
@@ -905,16 +951,8 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
          time: Res<Time>, mut presses: ResMut<Presses>, mut path: campaign::PathParams, mut opts: options::OptionsParams,
          mut editor: editor_menu::EditorParams) {
     let (Some(mut menu), Some(assets), Some(sfx)) = (menu, assets, sfx) else { return };
-    let any = |k: &[KeyCode], b: &[GamepadButton]| keys.any_just_pressed(k.iter().copied()) || pads.iter().any(|p| p.any_just_pressed(b.iter().copied()));
-    let down = |k: &[KeyCode], b: &[GamepadButton]| keys.any_pressed(k.iter().copied()) || pads.iter().any(|p| p.any_pressed(b.iter().copied()));
-    const UP: [KeyCode; 2] = [KeyCode::ArrowUp, KeyCode::KeyW];
-    const DOWN: [KeyCode; 2] = [KeyCode::ArrowDown, KeyCode::KeyS];
-    const LEFT: [KeyCode; 2] = [KeyCode::ArrowLeft, KeyCode::KeyA];
-    const RIGHT: [KeyCode; 2] = [KeyCode::ArrowRight, KeyCode::KeyD];
-    // the map editor's menu (#309): the rename types, so its keys are the arrows, Enter (the name taken),
-    // Backspace (a letter off) and Esc, and the pad's; the letters typed are its own (none kept from a
-    // screen before it). R isn't its X: LOAD LEVEL's delete is the pad's X and the Delete key (the product
-    // owner's call). Its ground textures come in for CREATE LEVEL; the wheel scrolls its lists
+    // the map editor's menu (#309): the rename types (`read_keys`); the letters typed are its own (none
+    // kept from a screen before it). Its ground textures come in for CREATE LEVEL; the wheel scrolls its lists
     let page = match menu.screen {
         Screen::Editor(p) => Some(p),
         _ => None,
@@ -925,34 +963,9 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
         menu.set_changed();
     }
     let notches = editor.wheel(page);
-    let keys_if = |k: &'static [KeyCode]| -> &'static [KeyCode] { if typing { &[] } else { k } };
-    // (START selects, as A does, but on JOIN CAMPAIGN, where it begins, and the rename, where it's DONE)
-    let start = any(&[], &[GamepadButton::Start]);
     let join = menu.screen == Screen::Campaign(campaign::Step::Join);
-    let mut asked = Asked {
-        up: any(if typing { &UP[..1] } else { &UP[..] }, &[GamepadButton::DPadUp]),
-        down: any(if typing { &DOWN[..1] } else { &DOWN[..] }, &[GamepadButton::DPadDown]),
-        left: any(if typing { &LEFT[..1] } else { &LEFT[..] }, &[GamepadButton::DPadLeft]),
-        right: any(if typing { &RIGHT[..1] } else { &RIGHT[..] }, &[GamepadButton::DPadRight]),
-        select: any(keys_if(&[KeyCode::Enter, KeyCode::NumpadEnter, KeyCode::Space]), &[GamepadButton::South]),
-        back: any(if typing { &[KeyCode::Escape][..] } else { &[KeyCode::Escape, KeyCode::Backspace][..] }, &[GamepadButton::East]),
-        start,
-        x: any(if page.is_some() { &[][..] } else { &[KeyCode::KeyR][..] }, &[GamepadButton::West]),
-        tab_prev: any(keys_if(&[KeyCode::KeyQ]), &[GamepadButton::LeftTrigger]),
-        tab_next: any(keys_if(&[KeyCode::KeyE]), &[GamepadButton::RightTrigger]),
-        y: any(keys_if(&[KeyCode::KeyY]), &[GamepadButton::North]),
-        n: any(keys_if(&[KeyCode::KeyN]), &[]),
-        delete: any(keys_if(&[KeyCode::Delete]), &[]),
-        erase: typing && any(&[KeyCode::Backspace], &[]),
-        done: typing && any(&[KeyCode::Enter, KeyCode::NumpadEnter], &[]),
-        typed,
-    };
-    let mut held = Held {
-        up: down(&UP, &[GamepadButton::DPadUp]),
-        down: down(&DOWN, &[GamepadButton::DPadDown]),
-        left: down(&LEFT, &[GamepadButton::DPadLeft]),
-        right: down(&RIGHT, &[GamepadButton::DPadRight]),
-    };
+    let (mut asked, mut held) = read_keys(&keys, &pads, typing, page.is_some());
+    asked.typed = typed;
     presses.due(time.delta_secs(), &mut asked, &mut held);
     if asked.start && typing {
         asked.start = false;
@@ -995,8 +1008,20 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
         asked.select |= click;
     }
     if menu.screen == Screen::Options {
-        // (every frame, a press or not: a held direction repeats there, a drag goes on)
-        options::input(&mut commands, &mut menu, &asked, &held, &sfx, &mut opts, moved, time.delta_secs(), menu_clock(&time));
+        // (every frame, a press or not: a held direction repeats there, a drag goes on; the page is
+        // written back only when it changed, as a change makes the screen again)
+        let mut page = menu.options;
+        let left = options::input(&mut commands, &mut page, &asked, &held, &sfx, &mut opts, options::Fit::Menu, moved, time.delta_secs(),
+                                  menu_clock(&time));
+        if page != menu.options {
+            menu.options = page;
+        }
+        if left {
+            // Back: the main menu, on OPTIONS (its opening sounds play as it opens; Back has none of its
+            // own: take02 91.4)
+            menu.screen = Screen::Main;
+            menu.main = MAIN.iter().position(|m| m.0 == OPTIONS).unwrap_or(0);
+        }
         return;
     }
     opts.skip_wheel();
@@ -1052,7 +1077,8 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
             } else if asked.select && MAIN[menu.main].0 == OPTIONS {
                 // the settings (#507, play_settings_menu.rs), with the select sound; the title's
                 // letters click as they type (campaign::animate)
-                options::open(&mut menu, opts.clocks(), menu_clock(&time), None);
+                menu.options = options::open(opts.clocks(), menu_clock(&time), None);
+                menu.screen = Screen::Options;
                 play(&mut commands, &sfx, SND_SELECT);
             } else if asked.select {
                 // (an entry without a screen: none since OPTIONS has one)
@@ -1599,11 +1625,14 @@ fn sound_started(what: &str) -> bool {
 }
 
 /// Play a menu sound (`sound` an id in the menu's `Sfx` table) at its library entry's volume; none
-/// under `BF_MUTE`.
+/// under `BF_MUTE`. A menu voice (play_pause_menu.rs `MenuVoice`), which the pause menu's sound pause
+/// lets play: the OPTIONS screen over the paused game plays its sounds through it (#514), as the
+/// pause menu's own (the game's sound pause holds the voices playing as it starts, FUN_001824e0, and
+/// the menus' sounds, which the session's `<global-sounds>` player 0x81200 starts after it, play).
 fn play(commands: &mut Commands, sfx: &Sfx, sound: u32) {
     if let Some((s, volume)) = sfx.0.get(&sound) {
         if sound_started(&format!("{sound:08x} vol {volume:.2} [{}]", sound_classes::describe_now(SoundClass::Menu, *volume))) {
-            commands.spawn((AudioPlayer::new(s.clone()), PlaybackSettings::DESPAWN, Voice::new(SoundClass::Menu, *volume)));
+            commands.spawn((AudioPlayer::new(s.clone()), PlaybackSettings::DESPAWN, Voice::new(SoundClass::Menu, *volume), super::pause_menu::MenuVoice));
         }
     }
 }
@@ -2290,7 +2319,8 @@ fn shot(mut commands: Commands, mut frames: Local<u32>, menu: Option<ResMut<Menu
                 // OPTIONS for its Back
                 Ok("options") => {
                     menu.main = MAIN.iter().position(|m| m.0 == OPTIONS).unwrap_or(0);
-                    options::open(&mut menu, &mut clocks, menu_clock(&time), pick);
+                    menu.options = options::open(&mut clocks, menu_clock(&time), pick);
+                    menu.screen = Screen::Options;
                 }
                 // the map editor's menu's screens (#309)
                 Ok(which) if which.starts_with("editor_") => editor_menu::for_shot(&mut menu, which, pick, cm.as_deref(), ed.as_deref()),
@@ -2358,6 +2388,11 @@ mod multiplayer;
 /// The OPTIONS screen (#507): its tabs of settings rows.
 #[path = "play_settings_menu.rs"]
 mod options;
+
+/// The OPTIONS screen over the paused game (#514): the pause menu's SETTINGS row opens it.
+#[path = "play_pause_settings.rs"]
+mod pause_settings;
+pub(crate) use pause_settings::PauseSettings;
 
 /// The map editor's menu (#309): CREATE LEVEL, LOAD LEVEL, IMPORT LEVEL, TEST LEVEL, drawn like CAMPAIGN
 /// TYPE.

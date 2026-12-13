@@ -299,6 +299,18 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   measurements are `todo/settings-epic/507-spec.md` (takes 01-03 of the game's OPTIONS, AUDIO
   PREFERENCES and PROFILE OPTIONS pages) and the code's rules the analyst's `507-code-answers.md`,
   which wins where the two differ.
+  * **Two hosts, one screen** (#514): the pause menu's SETTINGS row opens this same screen over the
+    paused game ([play/pause-menu.md](play/pause-menu.md) "The items", `play_pause_settings.rs`). So
+    the screen's code is the host's to place and clock: `options::open` gives a page (tab, row, first
+    row shown), `options::input` takes one frame's presses for a page and says when Back left it,
+    `options::build` lays it out in any 640 x 480 node, `options::Frame` keeps its colours and clocks,
+    and play_campaign_menus.rs `Animations` types its title. The front end hosts it in its screen on
+    the menu clock (`Menu::options` is its page); the paused game in the pause menu's root over the
+    window (4:3 at the window's height, the cursor read for that by `options::Fit::Game`) on the pause
+    menu's clock. Both read the keys with `read_keys` (play_menu.rs: the front end's key and pad
+    mapping, one function for the two), and every menu sound is a `MenuVoice`, which plays through
+    the pause menu's sound pause. The front end's frames are the same as before (#514's regression
+    run: 230 of 230 against main's).
   * **The game's**: OPTIONS' (`h_fdbbd519`) panel `h_e462c760`, its typed title "OPTIONS"
     (`h_08e79db2` at (90, 50), style `h_189b1ae9`) and its legends A Select (86, 410) and B Back
     (242, 410); PROFILE OPTIONS' (`h_edfe1721`) row grid: a label right-aligned in (80, y) 200 × 20
@@ -541,7 +553,8 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
 * **Controls.** Arrows / WASD / d-pad move, Enter / Space / A select, Esc / Backspace / B back
   (Esc at the title quits); the pad's START selects too, but on JOIN CAMPAIGN, where it begins
   (Enter or Space a second time does on the keyboard). On OPTIONS also R / the pad's X (reset the
-  tab) and Q / E / LB / RB (the tabs), a held direction repeating there. On the map editor's menu
+  tab) and Q / E / LB / RB (the tabs), a held direction repeating there (the same over the paused
+  game, from the pause menu's SETTINGS, #514, with the pad's START as A and BACK as B). On the map editor's menu
   (#309) also Delete / the pad's X (delete the saved map picked; not R) and Y (rename it) on LOAD
   LEVEL, Y / A and N / B answering its question, Q / E / LB / RB on CREATE LEVEL (a level's ground
   textures at a time), and on its rename the keyboard's letters (Backspace a letter off, Enter the
