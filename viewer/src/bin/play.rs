@@ -1161,8 +1161,9 @@ fn main() {
     // (BF_MOVIES plays a briefing after the boot, whatever other hooks are set)
     let menu_first = !test_map && (menu::wanted() || briefing::requested().is_some());
     // the game's files (#762, play_game_files.rs): a run that can't find them and has no screen to
-    // say it on for a player (a test run, a map straight away) says what is missing and stops here;
-    // a player's run opens its window, and its boot puts the message up
+    // say it on for a player (a test run, BF_SETTINGS set, a BF_EDITOR_ hook, a map straight away)
+    // says what is missing and stops here; a player's run opens its window, and its boot puts the
+    // message up
     game_files::check(menu_first);
     // (--test with BF_MAP: the test tools on that map, play_testworld.rs)
     let mut map = std::env::var("BF_MAP").unwrap_or_else(|_| if test_map { "flat".into() } else { "sdm_e34".into() });

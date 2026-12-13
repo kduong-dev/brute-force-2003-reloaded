@@ -1342,8 +1342,10 @@ fn start_boot(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
 }
 
 /// The game data is in: install the menu's; the emblem starts fading. Or it isn't (#762,
-/// play_game_files.rs): a test run says so and exits with 1, a player's gets the screen that says
-/// what is missing in the boot screen's place, which stays up (Esc on it read here, each frame).
+/// play_game_files.rs): a run with no screen for a player (`screen_wanted`: a test run, BF_SETTINGS
+/// set, a BF_EDITOR_ hook) says so and exits with 1, a player's gets the screen that says what is
+/// missing in the boot screen's place, which stays up (Esc on it read here, each frame). A
+/// BF_MISSING_SHOT run whose files read has no screen to save, and exits with 1 (`files_read`).
 fn finish_boot(world: &mut World) {
     if super::game_files::wait(world) {
         return;
@@ -1365,6 +1367,8 @@ fn finish_boot(world: &mut World) {
             return;
         }
     };
+    // (BF_MISSING_SHOT with files that read: no screen to save, so it says so and exits, #762's review)
+    super::game_files::files_read();
     install(world, booted.menu);
     super::briefing::install(world, booted.briefing);
     super::fonts::install(world, booted.fonts);

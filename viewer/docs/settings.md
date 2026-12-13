@@ -138,6 +138,7 @@ nothing. A run is a test run when any of these is set:
 | `BF_DETERMINISTIC` (anything but `0`: play_determinism.rs `wanted`) | a run made to repeat |
 | `BF_STATE_LOG` (set at all: `digest::enabled`) | the determinism checks' state log |
 | `BF_AUTOPILOT`, `BF_SCREENSHOT` | the autopilot steers the player; a screenshot is a capture |
+| `BF_MISSING_SHOT` (set at all) | the missing-data screen's screenshot ([game-files.md](game-files.md), #762) |
 | `BF_TEST_*`, `BF_MENU_*`, `BF_END_*` | the hooks that press buttons, steer the player or drive a menu (`BF_TEST_GOTO`, `BF_TEST_PAUSE`, `BF_MENU_PRESS`, `BF_END_PRESS`, ...) |
 
 `BF_MAP`, `BF_MUTE`, `BF_NO_HUD`, `BF_MUSIC_VOLUME` and `BF_WINDOW_MONITOR` are not test hooks: a run with

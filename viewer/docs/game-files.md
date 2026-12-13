@@ -69,17 +69,23 @@ When no place has `common.tgz` (or `BF_DATA_DIR` names a folder without it):
 
 * **A run with no screen for a player** says what is missing on the console and exits with 1, before its
   window opens (within a second: it is the first thing `main` does after the settings). That is every
-  test run (play_settings.rs `test_run`: `BF_CAPTURE`, `BF_BACKGROUND`, `BF_DETERMINISTIC`, the
-  `BF_TEST_*`, `BF_MENU_*` and `BF_END_*` hooks, `BF_AUTOPILOT`, `BF_SCREENSHOT`, `BF_STATE_LOG`), a run
-  that starts a map straight away (`BF_MAP`, `--test`, `--edit`, any hook of the front end's `wanted`),
-  and the prompt sheet (`BF_PROMPT_SHEET`). bf_level and bf_viewer always do this (`game_dir::require`):
-  they have no screen of their own.
-* **A player's run** (the front end first, no test marker) opens its window as always. Its boot thread
+  run that leaves the player's folders alone (play_settings.rs `private_run`, as the saves, the editor's
+  maps and the thumbnails' cache ask it): a test run (`test_run`: `BF_CAPTURE`, `BF_BACKGROUND`,
+  `BF_DETERMINISTIC`, the `BF_TEST_*`, `BF_MENU_*` and `BF_END_*` hooks, `BF_AUTOPILOT`, `BF_SCREENSHOT`,
+  `BF_STATE_LOG`, `BF_MISSING_SHOT`), a run with `BF_SETTINGS` set (an agent's sound or input check sets
+  `BF_SETTINGS=none`, and nobody watches its window: #762's review) and one with a `BF_EDITOR_*` hook.
+  It is also a run that starts a map straight away (`BF_MAP`, `--test`, `--edit`, any hook of the front
+  end's `wanted`) and the prompt sheet (`BF_PROMPT_SHEET`). bf_level and bf_viewer always do this
+  (`game_dir::require`): they have no screen of their own.
+* **A player's run** (the front end first, none of those) opens its window as always. Its boot thread
   (play_menu.rs `start_boot`) finds the same, and `finish_boot` puts the message up in the boot screen's
   place: Bevy's default font (FiraMono; the game's fonts are in `common.tgz`), on black, in the front
   end's 640 x 480 scaled to the window, with "Press Esc, or close this window, to quit." under it. It
   stays up until Esc or the window's close, and the message goes to the console too. The release has no
-  console (#765 sends the log to a file), so the screen is how a player learns it.
+  console (#765 sends the log to a file), so the screen is how a player learns it. The font's subset
+  (`FiraMono-subset.ttf`, compiled into Bevy) has only the 95 characters from U+0020 to U+007E, so a path
+  with other letters in it (an accented user name) shows without them on the screen; the console has
+  them.
 
 The message (`game_dir::Trouble::lines`, Reloaded's own words) says:
 
@@ -95,8 +101,8 @@ The message (`game_dir::Trouble::lines`, Reloaded's own words) says:
 
 A data folder that's there but **doesn't read** (`Game::load` fails: a broken `common.tgz`) is said the
 same way, "Brute Force Reloaded can't read the game's files", with the folder and the error's words: a
-test run exits with 1 where it finds out (in `main` for a map, in `finish_boot` for the front end), a
-player's run shows it on the screen.
+run with no screen for a player exits with 1 where it finds out (in `main` for a map, in `finish_boot`
+for the front end), a player's run shows it on the screen.
 
 A copy that has `common.tgz` but lacks another part Reloaded reads starts as before, with a line on the
 console for each part (`game_dir::gaps`, play_game_files.rs `check`): `default.xbe` beside the data
@@ -112,12 +118,16 @@ The schedule is the one Reloaded had without it: the screen is put up, and Esc r
 
 * `BF_DATA_DIR=<folder>`: the data folder (the one `common.tgz` is in), over every other place. A git
   worktree has no `Brute Force\` of its own: it sets this to the main checkout's (CLAUDE.md).
-* `BF_MISSING_SHOT=<file.png>`: puts the missing-data screen up in a test run too (so with
+* `BF_MISSING_SHOT=<file.png>`: puts the missing-data screen up whatever else marks the run (so with
   `BF_BACKGROUND=1` an agent's run doesn't take the focus), saves it at its 10th frame and quits at its
-  30th. It needs a run of the front end (play_menu.rs `wanted`: no `BF_MAP`, and no `BF_CAPTURE` or other
-  map hook unless with `BF_MENU_PRESS`) and a run with no files: `BF_DATA_DIR` naming a folder without
-  them, or the exe copied to a folder where nothing is. It doesn't make a run a
-  test run of its own, so a player-style run (`BF_SETTINGS=none`) can save its screen.
+  30th. It is a test run's marker itself (play_settings.rs `TEST_HOOKS`, settings.md), so the player's
+  settings file is never read or written. It needs a run of the front end (play_menu.rs `wanted`: no
+  `BF_MAP`, and no `BF_CAPTURE` or other map hook unless with `BF_MENU_PRESS`) and no files
+  (`BF_DATA_DIR` naming a folder without them, or the exe copied to a folder where nothing is), or files
+  that don't read (the "can't read" screen). Without either it has no screen to save and would never
+  quit, so it says so and exits with 1 (#762's review): a run that doesn't start on the front end at
+  once (play_game_files.rs `check`), the front end's once its boot has read the files (`files_read`, a
+  few seconds in).
 
 ## How it was checked
 

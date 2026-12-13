@@ -28,7 +28,7 @@ Reloaded needs a copy of the game's disc. `bf_play`, `bf_level` and `bf_viewer` 
    `Brute Force/data` and `../Brute Force/data` under the folder Reloaded was started from.
 
 Without it, Reloaded says what is missing and where to put it: on screen in a player's run, and on
-the console, with exit code 1, in a test run.
+the console, with exit code 1, in a test run or an agent's (`BF_SETTINGS` set).
 
 To build and run from the source:
 
