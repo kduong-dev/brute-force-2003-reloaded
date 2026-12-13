@@ -81,7 +81,9 @@ reads the save-game slots.
 
 The campaign mode's squad (mode+0x1c, made with the mode as each level starts) keeps the
 mission's cash (`flags::Cash`): its own totals, what went in under the null name above and below
-0 (+0x2c, +0x30), and a map of entries by key, each a sum and a count (+0x38).
+0 (+0x2c, +0x30), and a map of entries by key, each a sum and a count (+0x38). The player's stats'
+**score** is another count, kept apart ([stats.md](stats.md), #214): +1 or -1 a kill or a death,
+with no award or difficulty step.
 
 * **A score-trigger** (OPERATE, 0x20ba00): its `amount` x (1 + 0.1 x the difficulty) with
   h_11819686 (all 75 of the data's), into the totals (FUN_0005c5e0; every score-trigger's key is

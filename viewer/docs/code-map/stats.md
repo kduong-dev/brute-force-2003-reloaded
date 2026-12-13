@@ -1,0 +1,50 @@
+*Part of [code-map/](README.md), the former page `code-map.md`.*
+
+## Stats and the player slots
+
+The player slots and the stats each one keeps (#214: [stats.md](../stats.md), `play_stats.rs`). The
+counting sites themselves are in their areas' rows: FUN_00125f40 (kills, score, deaths) and
+FUN_0011caa0 (time played) in [characters-and-motion.md](characters-and-motion.md), FUN_0022f2a0,
+FUN_00230860 and 0x227b90 (shots fired, a ray's and a missile's hits) in
+[weapons-and-projectiles.md](weapons-and-projectiles.md), FUN_00225440 (a bolt's hits) in
+[damage-and-combat.md](damage-and-combat.md), FUN_0008b880 (whether a slot's team plays on) in
+[hud.md](hud.md). The research is todo/214 leads (§1 the record, §2 the counting, §3 the slots and
+the fold).
+
+| Address | What it does | How sure | Where |
+|---|---|---|---|
+| `FUN_0008bf70`, `FUN_0008bf50` | The player manager (world+0xbec, the global 0x469ab4; 0xec bytes, vtable 0x3a2108) and its destructor (only weak handles). Slot n (1-8) at +n x 8; vt+4 0x8c040, vt+8 0x8cfa0 slot by number, vt+0xc 0x8cf60 the slot controlling a character (its +0x10), vt+0x10 / +0x14 first / next, vt+0x34 0x8cd50 the count, vt+0x38 0x8cdf0, vt+0x3c 0x8d790, vt+0x5c FUN_0008cbc0. | code | todo/214 leads §2.1, §3.2; `play_stats.rs` (`Stats::slot`: Reloaded has one slot) |
+| `0x8c040` | Manager vt+4: vt+0x3c, then frees +0x4c. From the world's teardown (FUN_000d6b30 at 0xd6c2a). | code | todo/214 leads §3.2; `play_stats.rs` (`fold`) |
+| `FUN_0008cbc0` | Manager vt+0x5c: adds a player slot (FUN_0008a130, FUN_0008b010). | code | todo/214 leads §3.2 |
+| `0x8cdf0` | Manager vt+0x38, removes slot n: with stats (+0x2c) and FUN_0008b880 true, the stats fold S.vt+0x16c; then frees the slot. | code | todo/214 leads §3.2; `play_stats.rs` (`fold`, from play.rs `end_play`) |
+| `0x8d790` | Manager vt+0x3c: 0x8cdf0 for slots 1-8. | code | todo/214 leads §3.2 |
+| `FUN_0008a130`, `FUN_0008a1a0` | The player slot (0x70 bytes) and its destructor (which deletes the stats object): +4 player number, +0x10 the character it controls (0 on a turret), +0x14 / +0x18 the body, +0x1c the item controller, +0x24 the pad controller, +0x28 the squad (its +0xc the team), **+0x2c the stats object**, +0x30 the HUD root, +0x3c the name (wide string, inline under 8 characters). | code (+0x10 live) | todo/214 leads §1.4, §2.1; `play_stats.rs` (`died`, `pass`: no slot's body on a turret, `turret_control::connected`) |
+| `FUN_0008b010` | Makes a slot's stats object (0x38 bytes, FUN_0008dc50) at +0x2c and fills it through S.vt+0x168. | code | todo/214 leads §3.2; `play_stats.rs` (`begin`: zero at each level's start) |
+| `FUN_0008a460` | A slot's profile record (S.vt+0x130(slot+4), S.vt+0x18c). | code | todo/214 leads §3.3; `play_stats.rs` (`profile_save`) |
+| `FUN_0008dc50`, `FUN_0008dcf0` | The stats object (vtable 0x3a2068): +4 the 0x24-byte record (score, kills, deaths, shots-fired, shots-hit, time-played float, dm-matches-won, sdm-rounds-won, sdm-matches-won), +0x2c..+0x34 the per-character entries (0x28 bytes: +0 the key, a type's display name id type+0x120; +4 a record). Constructor; FUN_0008dcf0 frees the entries. | code | todo/214 leads §1.2, §1.4; `play_stats.rs` (`Record`, `Tally`, `Field`) |
+| `FUN_0008dd20` | Adds a stats object (EAX) into another (pushed): fields 0-8, global and per key. | code | todo/214 leads §3.3; `play_stats.rs` (`Tally::fold`, `Record::fold`) |
+| `FUN_0008de20`, `FUN_0008dea0`, `FUN_0008df10` | Writes a stats object to a file (ESI the path); clears and loads one; clears. | code | todo/214 leads §3.3; `play_stats.rs` (`Tally::clear`; the file is #745's) |
+| `FUN_0008df50` | **Adds to a stat**: ESI the object, EBX the field 0-8, ECX the key, AL set = skip the global record, the amount pushed (float). Callers 0x1260c8 kills, 0x12610f score +1, 0x12614b score -1 (death with no attacker), 0x2259cd bolt hit, 0x227c69 missile hit, 0x22f707 shot fired. A key of 0 adds to the global record alone: the inline writers beside it (0x126154 deaths, 0x126193 score -1, 0x230c2b a ray's hit, 0x11cbf2 time) test the key before FUN_0008e590 (0x11cc0f `test edi, edi`). | code | todo/214 leads §2.7; `play_stats.rs` (`Tally::add`, `Record::add`) |
+| `FUN_0008dfb0`, `FUN_0008e030` | The key with the largest value of field EDI (and the value); the next entry's value of a field and its key (EBX an index, advanced). | code | todo/214 leads §3.5 (#745's records line) |
+| `FUN_0008e0d0` | A stat as text: "%7.1d" capped at 9,999,999 (">", 0x40dba0, 0x40db98); time h_18fa119d "%3.1d:%2.2d" hours:minutes, the minutes rounded up, ">999:00" above 998 h; ratios "%3.1d%%" 0-100. | code | todo/214 leads §1.3 (#745, #216) |
+| `FUN_0008e230`, `FUN_0008e3e0` | A field's label (0 Score: .. 15 Clone Bank; 6-8 ids not in the string table) and its records label (0 Highest Mission Rating: .. 15 Warmest Clone Bay:). | code, data | todo/214 leads §1.3; `play_stats.rs` (`DERIVED`: the log's names of 9-15) |
+| `FUN_0008e590` | A key's entry (EDI the key, the object pushed), made when missing. | code | `play_stats.rs` (`Tally::entry`) |
+| `FUN_0008e620` | A stat's value, fields 0-15: 0-8 the record; 9 hits / fired, 10 kills / score, 11 kills / (kills + deaths), 12 20 kills / fired, 13 10 kills / hits, 14 kills / (time / 30 s), 15 deaths / (time / 100 s), each min(x, 1) x 100 (0x3a4fec, 0x3a4fa8, 0x3a4fdc, 0x3a5190, 0x3a4f98); 0 for a divisor of 0; a negative score makes 10 negative (the division as written). | code | todo/214 leads §1.3; `play_stats.rs` (`Record::value`, the test `the_derived_values`) |
+| `FUN_0008e950` | Writes field 0-8 of a record (cvttss2si for the ints; 5 a float). | code | `play_stats.rs` (`Record::add`: `as i32`, truncated toward 0) |
+| `0x18d900`, `0x18da00` | The playerstats record's attribute parser (hash -> offset) and the h_eca0047d element handler. | code | todo/214 leads §1.2; `play_stats.rs` (`Field::name`, `Field::hash`) |
+| `0x1a5250` | The playerstats writer (to 0x1a5950): playerstats, global, characters, character, key, stats. | code | todo/214 leads §1.1 (#745) |
+| `0x7d8d0` | S.vt+0x168: default-playerstats (0x40dc6c) into a new slot's stats. | code | todo/214 leads §3.2; `play_stats.rs` (`begin`) |
+| `0x7d6e0` | S.vt+0x16c, **the stats fold** of a slot: none for no profile, a built-in one or DEFAULT / INVERTED; else "Saving..." 1 s (S.vt+0x78), coop-playerstats (0x40dd94) in the campaign mode 0x17506391, else dm-playerstats (0x40dd7c): load, add (FUN_0008dd20), write, clear the slot's. | code | todo/214 leads §3.3; `play_stats.rs` (`fold`, `profile_save`: where #745 calls the store; `Mode`) |
+| `0x7d310`, `0x7d2d0` | S.vt+0x178 one player's fold; S.vt+0x17c players 1-8, then S.vt+0x128 (from Quit FUN_00084f50, the end screen's last Continue FUN_00085200, S.vt+0x254 0x79ca0, FUN_000f39c0, FUN_000f3f70). | code | todo/214 leads §3.2 |
+| `0x7d5b0`, `0x7d480` | S.vt+0x170 / +0x174: a profile's coop-playerstats / dm-playerstats read into a stats object for the front end (refused for a built-in; todo/27 leads §2.1). | code | todo/214 leads §3.3 (#745) |
+| `0x2f3cbe` | The save-game open the fold calls with "u:\", the profile's name and OPEN_EXISTING: XCreateSaveGame [inferred from the arguments]. | code (the name: inferred) | todo/214 leads §3.3 |
+| `FUN_000f39c0`, `FUN_000f3f70`, `0x1ed670`, `0x23a1c0`, `0x7d0c9` | Not read, cited as callers: FUN_000f39c0 / FUN_000f3f70 (reached from the message boxes' answers FUN_000f6050, FUN_000f8ab0) call S.vt+0x17c, every player's stats fold; 0x1ed670 calls S.vt+0x260, one player's; 0x23a1c0 is called by the fold after the write; 0x7d0c9-0x7d21e is a drop-in path that adds a player slot during play (manager vt+0x5c). | code (their purpose: not read) | todo/214 leads §3.2 |
+| `FUN_00088ac0`, `FUN_002f29ab` | The squad deathmatch round's winning team (0x883da adds its rounds and its slots' sdm-rounds-won) [how it decides: not read]; the tick count the deathmatch time limit compares (ms) [inferred]. | code | todo/214 leads §2.6 (#217) |
+| `0x79b70`, `0x79dc0` | S.vt+0x24c adds player n to the world (team 0 in a campaign, else 3 + the session player record's +0x98, 0x79bf7); S.vt+0x260 folds one player's stats. | code | todo/214 leads §3.2 |
+| `FUN_000d6b30` | The world's teardown (from FUN_0007f620, 0x7f730's bit 4, FUN_000d4bf0); at 0xd6c2a-0xd6c36 the player manager's vt+4, so every slot's stats fold here. | code | todo/214 leads §3.2; `play_stats.rs` (`fold`, from play.rs `end_play`, every way out of a map) |
+| `FUN_0022f690` | **Shots fired**, from FUN_0022f2a0 at 0x22f461: the holder character with a slot, +1 (0x22f707); then, for a holder in the scope (+0x7a8), its camera's (+0x5e4) shake kick FUN_0006bdd0 with amplitude min(4 / FUN_0006c6f0(camera), 1) (0x3a4fd0). | code | todo/214 leads §2.2; `play_stats.rs` (`fired`, from play.rs `step_player`'s rounds) |
+| `FUN_00089770`, `FUN_00089830` | A deathmatch slot's score = its stats score (summed over its team with the mode's +0x28 bit 0); the top score of the mode's eight slots (+0x30, 0xc apart). | code | todo/214 leads §2.6 (#217) |
+| `FUN_00089880`, `FUN_00089960`, `0x893d0` | dm-matches-won for the slots at the score limit / with the top score at the time limit; the deathmatch mode's update that checks both limits (+0x18, +0x20, +0x24, +0x28 bits 2 and 3). | code | todo/214 leads §2.6 (#217: `Field::DmMatchesWon` stays 0) |
+| `FUN_00088ca0` | +1 to field EBX (7 rounds, 8 matches) of a squad deathmatch team's four slots (mode+0x58 + team x 0x20), global only; from 0x883da (round winners, FUN_00088ac0) and FUN_00088770 at 0x887a4 (the match's). | code | todo/214 leads §2.6 (#217: `Field::SdmRoundsWon`, `SdmMatchesWon` stay 0) |
+| `FUN_00105550`, `FUN_001051e0` | SELECT PROFILE's stats panel (fields 0x38dc80 {5, 0, 1, 2, 9}, Campaign 0x400ee4 and DM/SDM 0x400f1c) and its records line, every 10 s (0x3c0654) through 0x38dc94 {5, 11, 0, 13, 2, 14, 1, 15} ([0x469a00], 0x1057f0, 0x105af0). | code | todo/214 leads §3.5 (#745) |
+| `FUN_00104b60` | RECORDS: the profile (of up to 32) with the largest value of a field. | code | todo/214 leads §3.5 (#216) |

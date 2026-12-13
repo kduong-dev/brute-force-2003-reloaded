@@ -886,7 +886,9 @@ pub(super) fn wreck(mut commands: Commands, mut states: Query<&mut Wrecks>, mut 
             let rider = ctl.ended().is_some_and(|(v, why)| why == End::Wrecked && v.object as u32 == hum.object)
                 || ctl.riding().is_some_and(|v| v.object as u32 == hum.object);
             let spared = if rider { ctl.driver() } else { None };
-            spawns.0.push(EffectSpawn { origin, rotation, source: Some(b), owner: killer, spares: spared, ..EffectSpawn::new(explosion_type(), centre) });
+            // (its killer's slot with it, as a break's effects have it, #214)
+            spawns.0.push(EffectSpawn { origin, rotation, source: Some(b), owner: killer, slot: scenery.killer_slot(b), spares: spared,
+                                        ..EffectSpawn::new(explosion_type(), centre) });
             if log {
                 println!("t {now:.2}: {name} (object {}) is destroyed{}: its blast (h_{:08x}: {BLAST_AMOUNT} EXPLOSION a second for {BLAST_DURATION} s to {BLAST_RANGE} m) starts at {centre:.2}{}",
                          hum.object, killer.map_or(String::new(), |k| format!(" by {}", who_name(k, &game.0))), explosion_type(),

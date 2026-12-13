@@ -756,7 +756,10 @@ pub(super) fn fire_frames(g: &mut GunState, def: &WeaponDef, mode: Mode, aim: Op
                                   decal: def.decal, normal: -dir, breakable: None, struck_pose: None, falloff: def.shots.falloff, range: def.range, bolt: true,
                                   body: false, pass: false, scoped: false, past_ride: false };
                 // (the turret's bolt: its shooter the turret, the body standing in for it when a player
-                // runs it, #492)
+                // runs it, #492; a player's, the stats' key for its hits and kills is the turret's type, #214)
+                if mode.human {
+                    super::stats::turret_shot(game, t.kind);
+                }
                 let by = Launcher { owner: mode.owner, team: t.team as u8, human: mode.human, turret: true, skill: 1.0, power: 1.0 };
                 let who = format!("turret h_{:08x} (muzzle {k})", t.name);
                 bolts::launch(commands, game, ale.as_deref_mut(), images, materials, chance, bolt_state, shot, by, &who, now,

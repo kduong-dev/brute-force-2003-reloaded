@@ -4,7 +4,8 @@
 //! tutorial's panels from it (src/bin/play_panels.rs, viewer/docs/hints.md), the end screen
 //! (src/bin/play_endmenu.rs, #226) and the front end's campaign screens (play_campaign_menus.rs,
 //! #226: their buttons, lists and keyboard) and the in-game pause menu (src/bin/play_pause_menu.rs,
-//! #40: its buttons, its AIMING spinner's choices, its styles' pulse); the objectives menu
+//! #40: its buttons and its styles' pulse; its AIMING spinner's choices are read, but Reloaded has
+//! drawn no row of them since #760); the objectives menu
 //! (play_objectives.rs) and the rest of the front end (play_menu.rs) still lay theirs out by hand.
 //!
 //!   <game-menus>                                              its children by name: FUN_0019faf0
@@ -169,7 +170,8 @@ pub struct MenuItem {
     /// opens, a `color-anim` fading it in, a `select-anim` echoing it while it's selected), by name
     pub anims: Vec<u32>,
     /// `text-entry`: a value spinner's choices, string ids in order (the pause menu's AIMING:
-    /// STANDARD, INVERTED: todo/40 leads 2.2); empty for any other item
+    /// STANDARD, INVERTED: todo/40 leads 2.2, which has no row in Reloaded since #760); empty for
+    /// any other item
     pub entries: Vec<u32>,
 }
 

@@ -2,8 +2,10 @@
 //! viewer/docs/play/pause-menu.md "SETTINGS", viewer/docs/settings.md): the pause menu's SETTINGS row
 //! (Reloaded's own, play_pause_menu.rs) opens the front end's settings screen in the pause menu's
 //! place, over the frozen game, and its Back brings the pause menu back with SETTINGS selected. The
-//! game's pause menu has no such row: its one setting is AIMING, which stays (the product owner's
-//! decision 10 of 2026-12-06); todo/settings-epic/leads.md §8.3 has the plan this follows.
+//! game's pause menu has no such row: its one setting is AIMING, which stayed beside SETTINGS (the
+//! product owner's decision 10 of 2026-12-06) until #760 took it off (their decision of 2026-12-13):
+//! aiming is this screen's GAMEPLAY row now; todo/settings-epic/leads.md §8.3 has the plan this
+//! follows.
 //!
 //! **One screen, two hosts.** The screen is play_settings_menu.rs's, the same code as the front end's
 //! OPTIONS: its tabs and rows (`options::build`), its keys, repeat, mouse, X and the Video tab's "Keep

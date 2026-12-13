@@ -646,7 +646,8 @@ pub(super) fn deal(commands: &mut Commands, game: &mut Game, ale: Option<&mut bf
                 world_hit(commands, game, ale, images, materials, &hit, at, chance, listener, player, Some((record, material)));
             }
             if let Some(target) = breakable {
-                objects.0.push(super::scenery::ObjectHit { target, amount: record, damage_type: s.damage_type, at, dir, by: k.attacker(), round: true });
+                objects.0.push(super::scenery::ObjectHit { target, amount: record, damage_type: s.damage_type, at, dir, by: k.attacker(), slot: k.human,
+                                                           round: true });
             }
             format!("hits the world ({}{}, material {material})", if terrain { "the terrain" } else { "an object" },
                     breakable.map_or(String::new(), |b| format!(", breakable {b}")))
@@ -660,13 +661,33 @@ pub(super) fn deal(commands: &mut Commands, game: &mut Game, ale: Option<&mut bf
             // characters, #494); a turret's own AI has no body to stand in, so no shooter for the
             // victim's brain either; a turret's bolt has no character for its record's attacker
             // (`Hit::attacker`, #492)
+            // the stats' shots-hit, for the player's shot (#214, play_stats.rs), counted before the hit
+            // lands: a bolt's on a living character not of the player's side (FUN_00225440 at
+            // 0x225965-0x2259d2, the key its shooter's, the turret's for a turret's bolt), a
+            // pass-through ray's on each living character it meets but the shooter, a friend too
+            // (FUN_00230860, 0x230c2b-0x230caf); a turret's ray has no holder to count for (its
+            // weapon+0x1b0 names no character, 0x230b57)
+            if k.human && !u.dead {
+                let shooter = match k.owner {
+                    Some(owner) if !k.turret => super::stats::Shooter::Character(owner),
+                    _ => super::stats::Shooter::Turret,
+                };
+                if s.bolt && super::stats::bolt_counts(k.team, u.team) {
+                    super::stats::hit(shooter, who, "FUN_00225440 bolt, 0x2259cd", now);
+                } else if !s.bolt && !k.ray && k.owner != Some(who) {
+                    super::stats::hit(shooter, who, "FUN_00230860 ray, 0x230c2b", now);
+                }
+            }
             let bone = damage::struck_bone(u, game, from, dir, met.t);
             let hit = damage::Hit::new(k.roll, "roll", s.damage_type).skill(k.skill).power(k.power);
             let hit = match k.owner {
                 Some(owner) => hit.by(owner, k.team, u),
                 None => hit,
             };
-            let hit = hit.from_turret(k.turret).from_ray(k.ray).falloff(k.falloff).struck(u, game, bone).push(game.weapons.get(&s.weapon).map_or(0.0, |w| w.push));
+            // (the player's slot on the record: a bolt's from its launch, +0x6c; a ray's from its shot;
+            // a turret's when the player runs it)
+            let hit = hit.from_turret(k.turret).from_ray(k.ray).falloff(k.falloff).struck(u, game, bone).push(game.weapons.get(&s.weapon).map_or(0.0, |w| w.push))
+                .from_slot(k.human);
             let landing = PendingHit { delay: 0.0, member: 0, hit, dir, local: at - u.position, ammo: s.ammo };
             // (the player's shot's rules on anyone but the controlled character: control may have
             // passed while it flew)
