@@ -3866,7 +3866,8 @@ struct Player {
     /// a level character that joined the player's squad when its spawn-trigger made it (play_triggers.rs `spawn_copy`:
     /// FUN_00209900 -> the player manager's 0x8d430 -> FUN_0008b400, #265: the tutorial's V-squad marines): a squad member
     /// (`npc` None, its type's HUD place for its `character`) that keeps its level brain, in `brain` or in `parked`. The
-    /// Squad Command menu's orders don't reach it yet (play_squad_menu.rs `may_order`, #265's decision: a follow-up ticket)
+    /// Squad Command menu's orders reach it as they reach the four (#643: FUN_000c1280 orders each selected member with a
+    /// brain): its `command` is run as theirs is (play_orders.rs `update`, `gate`), and its brain holds and moves out by it
     joined: bool,
     /// its AI's sensor (char+0x1b4, play_brain.rs `Sensor`): its sight distance and field of view,
     /// from its type and the placement it came from (#197), and the hostiles it knows
@@ -6711,6 +6712,11 @@ fn update_player(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
             orders::update(m, &game.0, dt, clock);
             // (#471) its DODGE cooldown, as the brain's timer list ticks it (play_squad_hit.rs)
             squad_hit::tick(m, dt);
+        } else if m.joined {
+            // (#643) a joined member's command beside its level brain: the same events and grant clock (its grant runs out
+            // as the four's do, FUN_0001afe0 at 0x1b1f7-0x1b235 for any squad brain, brain+0x3c4 bit 8). Its heal and its
+            // dodge cooldown aren't the four's: play_heal.rs and play_squad_hit.rs run for the brainless members only
+            orders::update(m, &game.0, dt, clock);
         }
         let (target, toward) = orders::gate(m, target, toward);
         // (BF_TEST_TARGET's squadmate stands still in the line of fire; play_sentry.rs's test

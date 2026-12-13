@@ -126,7 +126,11 @@
 //!    what its base goal does. The squad starts in FOLLOW with combat and cover allowed (the
 //!    constructor 0x16ff0); the Squad Command menu's orders and the hand-over change it
 //!    (play_orders.rs, which runs what each mode does for the squad's AI). The menu's Toggle
-//!    Ability pushes GOAL_TOGGLE_COMBAT_SKILL over it instead (`Command::toggle`, #333).
+//!    Ability pushes GOAL_TOGGLE_COMBAT_SKILL over it instead (`Command::toggle`, #333). A level
+//!    character that joined the squad (#265, the V-squad's marines) takes the orders since #643: its
+//!    command's events, grants and fire hold are the four's (play_orders.rs `update`, `gate`), and
+//!    in GUARD and MOVE_OUT its follower branch runs their hold and walk (`orders::order_goal`) in
+//!    place of the follow; in FOLLOW and WINGMAN it follows as above, at the mode's distances.
 //!
 //! Test hooks: `BF_BRAIN_LOG=1` (each brain at its spawn, its goals, routes and points reached,
 //! its contacts found, lost and forgotten, who shot at it, and the muzzle corridor to each contact
@@ -275,8 +279,10 @@ pub const GRANT_TIME: f32 = 10.0;
 
 /// A brain's command state (#318): its mode (brain+0x58), allow flags (+0x464) and their grant's
 /// timer (+0x468), and the Move To point (+0x8ac). Every character carries one; the squad's AI
-/// runs by it (play_orders.rs), the level characters' brains don't read it yet (they keep their
-/// own personality, `Brain`). Not touched while a player controls the character: its brain idles
+/// runs by it (play_orders.rs), and so does a level character that joined the squad (#643: its
+/// mode, flags and grants as the four's, its brain's follower branch holding and moving out by the
+/// mode, `think`); the other level characters' brains don't read it (they keep their own
+/// personality, `Brain`). Not touched while a player controls the character: its brain idles
 /// and keeps its mode for when control passes on (FUN_00018230 keeps it and sets the allow flags
 /// by it again, `released`; FUN_000c8e80 resets only MOVE_OUT, play_orders.rs).
 #[derive(Clone, Debug)]
@@ -1499,12 +1505,14 @@ pub fn knows_enemy(u: &Player) -> bool {
 /// target. Posted every frame here (its queue keeps one of each), after the frame's sense steps
 /// (`pick`'s target, #547); the controlled character's is dropped (its brain idles). Not by one a
 /// script holds (`held`: no brain meanwhile, char+0x834 bit 0), nor by the test map's NPCs
-/// (BF_TEST_NPC: no brain at all), only by the level's characters.
+/// (BF_TEST_NPC: no brain at all), only by the level's characters. A joined member (#643, the
+/// tutorial's marines: a squad type, h_e78efbb2) is told as the four are; its command mode takes it
+/// (play_orders.rs `update`) beside its level brain.
 pub fn tell_targets(player: &mut Player, squad: &mut [Player]) {
     let targets: Vec<Who> = squad.iter().filter(|u| !u.dead && !u.absent && !u.held && u.script_walk.is_empty()).filter_map(target).collect();
     for who in targets {
         let u = if player.who() == who { Some(&mut *player) } else { squad.iter_mut().find(|u| u.who() == who) };
-        if let Some(u) = u.filter(|u| u.in_squad() && u.brain.is_none()) {
+        if let Some(u) = u.filter(|u| u.in_squad()) {
             u.command.post(personality::EVT_SQUAD_IMA_TARGET);
         }
     }
@@ -1805,7 +1813,8 @@ const H_HOME_HEIGHT: u32 = 0x062F_BAF0;
 /// squad's, the test map's NPCs) learns its shooter from a hit only, EVT_DAMAGED's 0x3ea02 path
 /// (`glance`): a near miss tells it nothing. The squad's AI gets the hit as EVT_DAMAGED and the
 /// near miss as EVT_SHOT_AT for its command mode's personality (`Command::post`; #318: the
-/// follow, guard and moveout personalities grant combat on them, play_orders.rs `update`). A brain
+/// follow, guard and moveout personalities grant combat on them, play_orders.rs `update`), and so
+/// does a joined member's, beside its brain's own answer (#643: the tutorial's marines). A brain
 /// holding cover takes both into its cover goal's hook first (play_cover.rs `hit`, `shot_at`: the
 /// hits that blow the cover, the peeks cut short; #384). A near miss on a brain that knows an enemy,
 /// the hook not keeping it, is EVT_SHOT_AT for its goal machine (play_restart.rs: `default`'s
@@ -1839,6 +1848,11 @@ pub fn attacked(u: &mut Player, by: Who, hit: bool) {
             restart::shot_at(u);
         }
         return;
+    }
+    // (#643) a joined member's command mode takes the hit and the near miss as the squad's AI does, EVT_DAMAGED and
+    // EVT_SHOT_AT for its mode's personality (play_orders.rs `update`: a grant of combat), beside its brain's own answer below
+    if by != me && u.joined {
+        u.command.post(if hit { personality::EVT_DAMAGED } else { personality::EVT_SHOT_AT });
     }
     // (the bit the damage handler reads, as play_enemies.rs `damaged` has it: a turret contact with its ray counts, #540)
     let knows = knows_enemy(u);
@@ -2291,6 +2305,30 @@ pub fn think(m: &mut Player, leader: &Player, lead: &follow::Lead, mates: &[foll
             }
         }
         stop_walk(m);
+        // (#643) a joined member ordered to Stand Ground or Move To runs that mode's goal as the four do (play_orders.rs
+        // `order_goal`: EVT_TURRET's GOAL_ATTACK_GUARD by the mode's personality, else the hold or the walk to the point) in
+        // place of its follow, firing at what it sees once its command allows it (play.rs ran `orders::gate` on `target`) and
+        // turned, with nothing to fire at, to a contact's last place as below. The game's brain is a squad brain like
+        // theirs (FUN_00016ff0's bit 8 for a squad type), whose mode the menu (FUN_000c1280) and the hand-over (FUN_0005cc20)
+        // set; FOLLOW and WINGMAN go on to the follow below. The hold's and the walk's shots are aimed as the follow's are;
+        // the turret goal's go to the turret's centre, as it set them, with no miss drawn about the brain's target (#643's
+        // review: the follow's turret goal below and the four's `orders::think` leave them so)
+        if m.joined {
+            let eye = m.position + Vec3::Y * (GROUND + m.height + AI_EYE);
+            let toward = if target.is_none() { m.sensor.toward(eye) } else { None };
+            match orders::order_goal(m, dt, target, toward, game, &b.label, graph.as_deref_mut()) {
+                orders::OrderGoal::Follow => {}
+                orders::OrderGoal::Turret => {
+                    m.brain = Some(b);
+                    return;
+                }
+                orders::OrderGoal::Mode => {
+                    aim(m, target, accuracy);
+                    m.brain = Some(b);
+                    return;
+                }
+            }
+        }
         // GOAL_ATTACK_GUARD on a turret (#540, play_turret_contacts.rs): EVT_TURRET's 18.5 over its wingman follow, played
         // as the squad's AI plays it
         if turret_contacts::squad_goal(m, b.personality, game, Some(&b.label), dt) {
@@ -3644,6 +3682,56 @@ mod tests {
         step(&mut m);
         assert_eq!(m.goals.pushed.over(), None, "the reaction over: popped");
         assert!(turret_contacts::watch_target(&m).is_some(), "the goal has the frame again");
+    }
+
+    /// #643's review: a joined member in GUARD runs its order's goal in its brain's follower branch (`orders::order_goal`),
+    /// and the brain draws its aim's miss (FUN_00024c00, `aim`) on the hold's shots alone. With a hostile turret in reach its
+    /// guard personality answers by EVT_TURRET's GOAL_ATTACK_GUARD, whose shots go where the goal set them (here nowhere: no
+    /// model, so `ai_fire` takes no point), not to a miss about the brain's target, as after its follow's turret goal. (A
+    /// follower's accuracy of 0: every shot of the hold's is a miss.)
+    #[test]
+    fn a_joined_members_turret_goal_draws_no_miss() {
+        use bf_viewer::bf::character_type::TypeAi;
+        use bf_viewer::bf::personality::{EventEntry, Personality};
+        let dt = 1.0 / 15.0;
+        let mut game = Game::empty(bf_viewer::bf::bxml::SchemaSet::default());
+        // (the guard personality h_155e52d6's entry, personality.xml: EVT_TURRET 95 at 18.5, ATTACK_GUARD alone; a squad type
+        // naming it for GUARD, as the marines' types do)
+        let guard = 0x155e_52d6;
+        game.personalities.insert(guard, Personality { parent: 0, events: vec![
+            EventEntry { event: turret_contacts::EVT_TURRET, priority: 18.5, goals: vec![(goals::GOAL_ATTACK_GUARD, 1.0)], ..Default::default() },
+        ] });
+        let kind = 0x0abc_def0;
+        game.character_types.insert(kind, CharacterType { player_type: true, ai: TypeAi { personalities: [0, 0, 0, guard, 0, 0], ..Default::default() },
+                                                          ..Default::default() });
+        let marine = || {
+            let mut m = Player::new(2);
+            m.kind = kind;
+            m.joined = true;
+            m.brain = Some(Brain::bare(true));
+            m.command.mode = Mode::Guard;
+            m
+        };
+        // (an enemy's turret 10 m ahead, the pair's ray and the muzzle corridor clear; the brain's target 20 m off to the side)
+        let origin = Vec3::new(0.0, GROUND, -10.0);
+        let hips = Vec3::new(20.0, GROUND + 1.0, 0.0);
+        let leader = Player::new(0);
+        let lead = follow::Lead::of(&leader);
+        let step = |m: &mut Player, list: &turret_contacts::TurretList| {
+            turret_contacts::sense(m, list, dt);
+            think(m, &leader, &lead, &[], 1, 0.0, dt, Some(hips), &[], &game, 1, None, &[], &[], &[]);
+        };
+        let mut held = marine();
+        step(&mut held, &turret_contacts::TurretList::default());
+        assert!(held.brain.is_some() && held.move_input == Vec2::ZERO, "the hold");
+        assert!(held.ai_target.is_some_and(|t| t != hips), "the hold's shots are aimed: a miss about the target's hips");
+        let mut m = marine();
+        let mut list = turret_contacts::TurretList::default();
+        list.turrets.push(turret_contacts::Listed { object: 4, name: 0xe6c3_2f56, team: 1, origin, centre: origin + Vec3::Y });
+        list.pairs.insert((4, m.who()), turret_contacts::PairBits { ray: true, muzzle: true });
+        step(&mut m, &list);
+        assert!(m.brain.is_some() && turret_contacts::watch_target(&m).is_some(), "the guard personality's ATTACK_GUARD on the turret runs");
+        assert_eq!(m.ai_target, None, "its shots' point as the goal left it: no miss drawn about the brain's target");
     }
 
     /// A brain on the test floor (no graph) with `default`'s EVT_SHOT_BLOCKAGE entry (personality.xml: 33 at 17.4,
