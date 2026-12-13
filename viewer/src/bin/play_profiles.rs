@@ -26,6 +26,7 @@
 //!    one in force): Reloaded's own moment, silent, where the game saved it at JOIN CAMPAIGN's START
 //!    (FUN_00102210 through 0x7b5f0), so that a choice made in the front end is the next run's though no
 //!    campaign was started (the OPTIONS screen's AIMING was settings.toml's, kept at once, before #744).
+//!    START saves it too, with the last campaign, as the game's (#741: play_campaign_saves.rs `played`).
 //!  * The made profiles are read as Reloaded starts (`Saves::list`, then each `Saves::load`), as the game
 //!    enumerated its saved games once at its start (FUN_0007aa00), and kept here; each change is written
 //!    through (`Saves::create`, `save`, `delete`). A run without a saves folder (a test run, `BF_SAVES_DIR`

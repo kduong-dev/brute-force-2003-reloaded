@@ -51,19 +51,22 @@ h_f3a5b12b from FUN_0010a880, where one open sound played before #507), the sele
 | SELECT PROFILE h_14761942 | a listbox (6 rows in 206 units, each centred; the arrows texture h_1cc0d333 above and below; a longer list scrolls, the selection kept in view): DEFAULT, INVERTED (the profiles' profile-id strings), the made profiles, "New Profile" (FUN_00101a30; #744, `play_profiles.rs` `Profiles::rows`), opening on the profile in force (the last profile); legends A Select, B Back, Y New Profile, X Delete Profile (grey on DEFAULT, INVERTED and New Profile: take03 17.3 s). The stats panel beside the list (take01 28.5 s) is #745's | a profile: in force, the last profile saved, SELECT CAMPAIGN (FUN_000f55b0); New Profile, and Y on any row (0xf66b0): New Profile's ENTER NAME (FUN_00101d30), or at 30 made profiles the box "You have already created the maximum number of player profiles."; X on a made profile: the box "Are you sure you wish to delete this profile and lose its settings?" (FUN_00101e50; A deletes it, the list back on the profile in force, DEFAULT if it was the one; B keeps it), nothing on the others |
 | ENTER NAME h_105c24bb (New Profile's) | the campaign's keyboard and box, "Enter a name for your player profile" (h_e3935311); the name "PLAYER" and the first number no made profile has (0x7e310: PLAYER001, take01 15.0 s) standing selected, DONE selected | the keys as the campaign's; B back to SELECT PROFILE; DONE (FUN_00101ef0) makes the profile ("Saving...", 1 s; in force, the last profile) and opens PROFILE OPTIONS, or refuses an empty name ("Sorry, you cannot create a saved file with an empty name."), DEFAULT or INVERTED in any case ("This name is reserved / for default profiles.") and a made profile's name ("A saved game by that name already exists.") in the box with A alone, whose A brings SELECT PROFILE back on New Profile (take04) |
 | PROFILE OPTIONS h_edfe1721 (the new profile's) | the OPTIONS screen's page for it (`play_settings_menu.rs` `PROFILE_TAB`): AIMING, Trigger Setup, Thumbstick Setup, Look Sensitivity (its slider, no number beside it), Controller Vibration, on AIMING, the descriptions by value (FUN_00104fd0); the title typing in, the rows there at once; legends A Accept, B Back, X Reset to defaults (take01 18.6-23.5 s) | Left / Right change the row; X sets DEFAULT's, silently (0x1063b0); A (Accept) saves them into the profile ("Saving...", 0x7df10) and goes on to SELECT CAMPAIGN with it chosen (take01 23.6 s; FUN_000f0780); B drops the page's changes (0x1060d0) and brings SELECT PROFILE back on the new profile (Reloaded's own: no take) |
-| the profiles' message box h_0ec41ef2 | the box alone over the background at (184, 138), "Attention", the words, A Accept and B Back, B left out of a refusal (take03 2.8 s, take04) | as in the rows above |
-| SELECT CAMPAIGN h_e61ae053 | the campaigns saved (none: #27), then "New Campaign" (FUN_000f1430); X Delete Campaign grey | ENTER NAME |
-| ENTER NAME h_e37b5c35 | "Enter a name for your campaign"; the keyboard h_f1eabb1b: its keys from the data (ten 40-unit slots a row, five rows; BACK, EXTRA ALPHA, SPACE, DONE wider), the name "CAMP001" ("CAMP" and the first number not taken, 0x7e1f0) standing selected over a lavender box, DONE selected, its word pulsing once a second | a key types (12 at most), BACK takes one back, EXTRA ALPHA switches to the keys' second set (guesses for the selected name: the first key replaces it, BACK clears it; no take types), DONE saves the campaign ("Saving..." on the status line, 1 s) and opens SELECT DIFFICULTY |
+| the message box h_0ec41ef2 (SELECT PROFILE's and SELECT CAMPAIGN's) | the box alone over the background at (184, 138), "Attention", the words, A Accept and B Back, B left out of a refusal (take03 2.8 s, take04; take08 9.5 s, the campaign's question) | as in the rows above and below |
+| SELECT CAMPAIGN h_e61ae053 | the campaigns saved, by name (#741: the store's list, [saves.md](saves.md)), then "New Campaign" (FUN_000f1430), six shown at once: the window moves only when the row picked is pushed past its edge (the listbox's 0x102e60); opened from SELECT PROFILE on the install file's last campaign (else the first row), back from a later screen on the campaign taken (take06 36.8 s); X Delete Campaign grey on New Campaign | a campaign: read, then SELECT DIFFICULTY on its own; New Campaign: ENTER NAME (with 32 campaigns saved, FUN_000f3d40's box instead); X on a campaign: the message box's question (h_098e6d01), A deletes it (0x7e190) and lists again on the last campaign or the first row (take08), B keeps it |
+| ENTER NAME h_e37b5c35 | "Enter a name for your campaign"; the keyboard h_f1eabb1b: its keys from the data (ten 40-unit slots a row, five rows; BACK, EXTRA ALPHA, SPACE, DONE wider), the name "CAMP001" ("CAMP" and the first number not taken, 0x7e1f0) standing selected over a lavender box, DONE selected, its word pulsing once a second | a key types (12 at most), BACK takes one back, EXTRA ALPHA switches to the keys' second set (guesses for the selected name: the first key replaces it, BACK clears it; no take types), DONE: "Saving..." on the status line (1 s, queued first by 0x7e570), the campaign's file made (#741), SELECT DIFFICULTY; a name refused (taken, reserved, past the limit: the store's words, `saves::name_refusal`) the message box; DONE with nothing typed the keyboard's own box (0x10d870: the error sound, h_06cd8112, no "Saving...", as take04's profile shows); a box's A goes back to SELECT CAMPAIGN on New Campaign (take04's profile's) |
 | SELECT DIFFICULTY h_1a6884c5 | STANDARD, HARD, BRUTAL (heading 24, centred), the selected one's description; opens on STANDARD (FUN_000f1340: the session's, a new campaign's) | JOIN CAMPAIGN (SELECT MISSION, h_16ddaa42, is passed: a new campaign has one mission, as take01 shows) |
 | JOIN CAMPAIGN h_0130d4e8 | four quadrant menus 232 x 129 from (68, 114): the first controller's h_ebad668d (the profile's name, the profile in force's since #744, Tex's picture h_0f35d3d4, "Select Character", the spinner with "Tex" between the arrows h_158f87c1), the others' h_1ca7cb7b ("Press START to Join" and the pad h_e8047c6d in their disabled colours); their frames' texture isn't in the data: drawn as 1-unit borders in 153 209 251 at 100 | A: the ready line h_e3cb03c9 ("Controller 1 ready! / Press START to begin!"); START then begins |
 
-B goes back a screen (JOIN after A: back to choosing). START begins the campaign: its flags anew
-from the defaults with `campaign/difficulty-setting` written (-4, 0 or 4: game-options'
-`<difficulty-settings>`, FUN_000f13c0), the status line's "Saving...", "Saving Campaign...",
-"Saving..." (1, 1 and 0.5 s: take01 35.85-38.38 s) over the first movie, the first mission's
-pre-movies (`Campaign_Intro`, `Tex_Intro_Final`, `mb01`: [briefing.md](briefing.md)), LOADING,
-the tutorial. The game freezes for about half a second after DONE and after START while it
-saves (take01 20.56-20.97 s, 35.35-35.83 s): the demo saves nothing (#27) and goes on at once.
+B goes back a screen (JOIN after A: back to choosing). START begins the campaign taken (#741,
+[campaign.md](campaign.md) "Saved campaigns"): its flags (a new campaign's the defaults, a saved
+one's its file's) with `campaign/difficulty-setting` written (-4, 0 or 4: game-options'
+`<difficulty-settings>`, FUN_000f13c0), at the zone it resumes at (a new campaign's first mission),
+saved there (0x7ede0) and made the install file's last campaign (FUN_00102210); the status line's
+"Saving...", "Saving Campaign...", "Saving..." (1, 1 and 0.5 s: take01 35.85-38.38 s) over the
+first movie, the zone's pre-movies (the tutorial's `Campaign_Intro`, `Tex_Intro_Final`, `mb01`:
+[briefing.md](briefing.md)), LOADING, the zone. The game freezes for about half a second after
+DONE and after START while it saves (take01 20.56-20.97 s, 35.35-35.83 s): Reloaded writes its
+small files and goes on at once.
 
 ## A level's start (#266)
 
@@ -231,8 +234,10 @@ out of black.
 * **The level-over trigger** (h_1f07be84, handler 0x207fe0): OPERATE with h_18f66101 (true by
   default) calls the mode's +0x14, its "over" bit: the mission's end (the tutorial's at 8.93 s of
   its ending script, [cutscenes.md](cutscenes.md)). Without it, the zone's end: a 0.5 s fade, the
-  session's checkpoint save ("Saving Campaign..." for 1 s, 0x7ed30; of what it saves Reloaded keeps the
-  DNA unlocks, #739: [pickups/dna-canisters.md](pickups/dna-canisters.md)), then once the fade is done
+  session's checkpoint save (0x7ed30: the campaign saved for the next zone, #741, with its "Saving..."
+  for 1 s when the run has a campaign of its own ([campaign.md](campaign.md) "Saved campaigns"); if it
+  wrote, the DNA unlocks, #739, "Saving..." for 0.5 s when written
+  ([pickups/dna-canisters.md](pickups/dna-canisters.md)); then "Saving Campaign..." for 1 s), then once the fade is done
   (0x207f70) the zone's post-movies and the zone the last **zone-trigger** named (its
   h_14b0089f, 0x207de0): its pre-movies, LOADING, the zone. A false level-over is not a failure:
   across the campaign it fires with a zone-trigger.
@@ -276,7 +281,9 @@ name):
 * The icons one every 0.5 s on success (objectives by the difficulty; cash when all of y was
   earned; DNA). The texts in their styles' disabled colours (FUN_000ef3a0), each after its shadow.
 * As it opens (0x106ef0): the status line's "Saving...", "Saving...", "Saving Campaign..." on
-  success, and the DNA unlocks kept (the session's mission end 0x7ec40 at FUN_00106d10's end, #739:
+  success (take12's, whatever is written), and the session's mission end 0x7ec40 at FUN_00106d10's
+  end: the campaign saved for the next mission's first zone (#741, [campaign.md](campaign.md) "Saved
+  campaigns"), then, if it wrote, the DNA unlocks (#739:
   [pickups/dna-canisters.md](pickups/dna-canisters.md)); the view cut to the level's end camera, the
   letterbox in at once and a 1 s fade from black (FUN_001092e0).
 * **Its buttons**: A, X or Y while it counts finishes the count first (FUN_001091f0, then
@@ -401,7 +408,9 @@ with the takes':
   bluer: the middle ground (57, 69, 77) against take05's (68, 68, 63) and take12's (56, 63, 60),
   the right-hand fence (39, 45, 72) against (38, 38, 51): the level's lighting, #181's.
 * **A zone's end** (m01_a, its zone-trigger h_fd436c00 and false level-over h_ffc73ff3 fired):
-  the fade, "Saving Campaign...", m01_b (zone 1 of the mission).
+  the fade, "Saving Campaign...", m01_b (zone 1 of the mission). In a saved campaign (#741, from the
+  front end: [campaign.md](campaign.md) "Verified") "Saving..." (1 s), the unlocks' "Saving..." (0.5 s)
+  and "Saving Campaign..." (1 s), over the fade and LOADING.
 * **The sounds** (#761; `BF_SOUND_LOG=1` with the log read, as no run plays them aloud, and the
   sinks at Master 0 below): the
   tutorial's ending (the second command, the objectives fired as pickups.md does: `h_f0cac43d,10,2.5;
@@ -480,14 +489,16 @@ with the takes':
 
 ## Not done, or guessed
 
-* Saving (#27): the DNA unlocks are written (#739, at a zone's end and a successful mission's end), and
-  the player profiles (#744); no campaign is written yet (#741), so QUICK CAMPAIGN and RESUME LAST give the
-  error sound. What is Reloaded's own in the profiles is said in [saves.md](saves.md) "Player profiles"
-  (the last profile saved whenever the profile in force changes, not at JOIN CAMPAIGN's START; B on PROFILE
-  OPTIONS back to SELECT PROFILE on the new profile; the select sound on the boxes' opening and A). ENTER
-  NAME draws no caret after a name being typed, where the game's blinks after it (take04 7.0 to 9.0 s, the
-  profile's; the campaign's is the same keyboard item). The front end's save stalls (half a
-  second after DONE and after START) aren't reproduced; the end screen's is, as a fitted wait.
+* Saving (#27): the campaigns (#741: at START, a zone's end and a successful mission's end), the DNA
+  unlocks (#739, after the campaign's save when it wrote) and the player profiles (#744) are written;
+  SELECT MISSION (#742), QUICK CAMPAIGN and RESUME LAST (#743) give the error sound or are passed. What
+  is Reloaded's own in the profiles is said in [saves.md](saves.md) "Player profiles" (the last profile
+  saved whenever the profile in force changes, and with the campaign at JOIN CAMPAIGN's START; B on
+  PROFILE OPTIONS back to SELECT PROFILE on the new profile; the select sound on the boxes' opening and
+  A). ENTER NAME draws no caret after a name being typed, where the game's blinks after it (take04 7.0 to
+  9.0 s, the profile's; the campaign's is the same keyboard item). The front end's save stalls (half a
+  second after DONE and after START) aren't reproduced; the end screen's is, as a fitted wait. The zone's
+  end's status lines are the code's (no take films one).
 * Clone Squad restarts the zone: the flags carry on as they are, the cash and Operatives Lost
   start again with the level's new record. The game reclones the squad at its last save point
   in the same level, its record kept (#41), with no LOADING screen and black for 0.05 s between
@@ -539,7 +550,8 @@ with the takes':
   resolution.
 * The DNA line names the DNA canister the squad took on the level (#228: "Confed Marine DNA" and
   its icon, as take12; [pickups.md](pickups.md), "DNA canisters"), not the save's
-  campaign/save-game/dna-archetype, which isn't kept (#27); the end camera is the level's first
+  campaign/save-game/dna-archetype, which isn't written (the session's +0xa4 at a zone's end,
+  FUN_00083a50: not done, #741's notes); the end camera is the level's first
   (the game picks one with its random state); the mission's score isn't written to the flags; the
   music isn't stopped at the countdown (FUN_00179e10).
 * The end screen's sounds (#761): the message box doesn't pause the game and its other sounds as

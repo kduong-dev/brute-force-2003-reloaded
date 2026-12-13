@@ -19,13 +19,14 @@ a bool (FUN_00077e40), and written by FUN_00077eb0: a float as it is, an int tru
 true unless |v| < 1e-6. A path names a record folder by folder:
 `missions/m00/h_eaf792f4/state` (h_0630ae70 is "missions", h_e26b9b3e "m00").
 
-The demo makes the tree from the defaults the first time a level starts and keeps it as long as
-bf_play runs, level after level, as a campaign carries it (`flags::Campaign::flags`), through
-the mission flow ([mission.md](mission.md)). A new campaign started from the front end (JOIN
-CAMPAIGN's START, #226) makes it anew as its first level starts and writes
-`campaign/difficulty-setting` (SELECT DIFFICULTY's -4, 0 or 4: the session's +0x230, 0x7c750); in
-a mission the difficulty is that flag (the session's +0x234, 0x7c720; `BF_DIFFICULTY` still
-overrides it). Saving it is #27's. Only a mission's triggers see it: on a
+Reloaded keeps one tree as long as bf_play runs, level after level, as a campaign carries it
+(`flags::Campaign::flags`), through the mission flow ([mission.md](mission.md)). The front end's
+START on JOIN CAMPAIGN gives it (`Campaign::start`, #226 and #741): a new campaign's from the
+defaults, a saved one's as its file holds them, with `campaign/difficulty-setting` written
+(SELECT DIFFICULTY's -4, 0 or 4: the session's +0x230, 0x7c750); a run started at a map (BF_MAP)
+makes it from the defaults as its first level starts. In a mission the difficulty is that flag
+(the session's +0x234, 0x7c720; `BF_DIFFICULTY` still overrides it). The campaign's file keeps it
+(below, "Saved campaigns"). Only a mission's triggers see it: on a
 multiplayer map the gamevars have no flags (they read 0 and write nothing) and the score-triggers
 no cash, so a match doesn't touch the campaign's (inferred: [triggers.md](triggers.md),
 "Gamevar-triggers").
@@ -45,7 +46,9 @@ tutorial). A list attribute is the attribute repeated, one value per name.
 Two sets of flags say who is in the squad.
 
 * **The save-game slots** `campaign/save-game/character-1..4/{archetype, h_03761692, ...}`. When
-  a level other than the current one is asked for (FUN_0007f730), the session's +0xb4 (0x841e0)
+  the level asked for is the first zone of its mission, or has no mission (FUN_0007f730: the
+  session's +0x6c, 0x80dc0, compared with the level's name in any case, FUN_00234c90; #741 corrected
+  "a level other than the current one"), the session's +0xb4 (0x841e0)
   sets them back to their defaults (FUN_00083fb0), clears the save-game cash (FUN_000846b0), then
   fills them (FUN_00084230): first the squad members the zone has (the session's +0xec,
   FUN_00080f20: the `squad-char`s not in its h_ed54d255), alive (`h_03761692` true); then as many
@@ -167,12 +170,64 @@ one after the last centred in the box (take04's single lines at 166.7 and 308.0,
 and 308.3); the words' first ink 2.3 (headings) and 3.3 (lines) right of their boxes. A line
 wider than its box wraps (the tutorial's primary does with " (completed)"): no take shows one.
 
+## Saved campaigns (#741)
+
+`src/bin/play_campaign_saves.rs`, with the store of [saves.md](saves.md) (`CampaignSave`: a campaign's
+whole tree, written as what differs from default-gameflags) and the front end's screens
+([menu.md](menu.md) § Campaign, `play_campaign_menus.rs`). A campaign is a file,
+`saves\campaigns\<name>.toml`; the session's current campaign (its +0x58c) is `Campaign::save`, the
+name START took; a run started at a map (BF_MAP) has none and writes nothing.
+
+**What the save puts in the tree first.** Each save is the session's +0x1f0 (0x7ee90): in a
+campaign's mode with a tree, it runs 0x7e9b0 (`Campaign::mark_progress`), then, with a current
+campaign, queues "Saving..." for 1 s and writes the file (FUN_0007f4b0, OPEN_EXISTING, then
+FUN_0007f2c0). 0x7e9b0 sets two int flags of the `campaign` folder:
+
+| Flag | What 0x7e9b0 writes |
+|---|---|
+| `campaign/h_f8ea029f`, the progress (`PROGRESS`) | the day of the mission of the level asked for (the session's +0xe0; a level's `<h_1b8535f0 h_f590f443>`, its record's +0x14: the tutorial 1, Rescue Brutus 3, Cemetery Gates 9 ... The Anvil 157), if higher than it is; with nothing asked for after the last mission, the day after the one played's (The Anvil's 157 kept as 158: todo/27-saving-progress's take06 notes) |
+| `campaign/h_fa24c672`, the zone to resume at (`RESUME_ZONE`) | the name hash of the level asked for (its file-name, FUN_002383b0: m01_a is 0x1b65a547, take07b's), or 0 after the last mission (0x46d064, a zero in the BSS) |
+
+The session's campaign entry copies both (+0x48, +0x4c, 0x78f90); SELECT CAMPAIGN's A reads the
+progress there (FUN_000f3fb0: under 2, a new campaign, SELECT MISSION is skipped, unless the campaign is
+named "VENGAR", a cheat's name it compares) and FUN_000f4c00
+the zone (the level a chosen mission starts at: the zone when it is one of the mission's, else its
+first). Reloaded reads both from the file's flags.
+
+**The moments** (each run with the level asked for at that moment):
+
+| Moment | The game | The level asked for | Before the save | After it |
+|---|---|---|---|---|
+| START on JOIN CAMPAIGN | FUN_000f3040 -> FUN_00084d50 -> the session's +0x1fc (0x7ede0), then FUN_00102210 | the level START plays | a later zone: FUN_00082160 (the extras out); a mission's first zone: +0x150 (the players' slots: not Reloaded's) | "Saving Campaign..." (1 s); FUN_00102210 the install file's last campaign and profile, 0x7b5f0 ("Saving...", 0.5 s) |
+| a zone's end | the level-over trigger (0x207fe0, after a zone-trigger asked for the next zone at 0x207e82) -> +0x1f4 (0x7ed30) | the next zone | +0xa0 and +0xa4 (the squad's state and the zone's cash into the save game: not done), FUN_00082160 | if it wrote, FUN_0007ba50 (the unlocks, #739: "Saving...", 0.5 s, when written); "Saving Campaign..." (1 s) |
+| a mission's end | the end screen's success, FUN_00106d10 -> +0x1f8 (0x7ec40) | the next mission's first zone (+0x70, 0x84b60: the least day above the mission's), or nothing after the last (0x7ee90's `last`) | the mission played made the level before (+0x64); FUN_00082160 | as a zone's end |
+
+FUN_00082160 puts out the save-game slot (its alive flag and current-weapon 0) of each extra marine
+the zone asked for takes in its missing members' places (+0xf0, 0x80ff0) that no player controls
+(`Campaign::extras_out`). The status lines are the code's at a zone's end (no take films one); at
+START and at a mission's end they are take01's and take12's as before, whatever is written (take12
+shows no 0.5 s line at the mission's end).
+
+**A saved campaign played.** A on its row reads the file (`Saves::load` over default-gameflags), and
+START plays it: its flags as they were saved (`Campaign::start`), at the zone they name
+(`campaign_saves::start_level`, FUN_000f4c00 without SELECT MISSION, #742's: a campaign saved at the
+tutorial's end starts Rescue Brutus' m01_a; a zone no mission has, or 0, the first mission's first
+zone), from its start, through its pre-movies. Its squad is the save-game slots' (`in_squad`): a
+later zone keeps the slots the save left, as FUN_0007f730 rebuilds them only at a mission's first
+zone (The squad's flags, above); its objectives' flags are as saved, and so would its save-game cash
+totals be, but nothing writes them yet (FUN_00082980 at a zone's end: #496).
+
 ## Test hooks
 
 * `BF_FLAG_LOG=1`: at a level's start the campaign's squad, the save-game slots, the member flags
   and the mission's objectives' flags; every flag write after (the time, the path, the value
   before and after, who: a gamevar-trigger, FUN_0012f440, FUN_00209890 ...). `BF_FLAG_LOG=all`
-  lists the whole tree at the start too. The objectives menu logs its lines as it opens.
+  lists the whole tree at the start too. The objectives menu logs its lines as it opens. Since
+  #741, at START where the flags came from (`flags: the campaign "CAMP001"'s (n flags)`, or a new
+  campaign's, from the defaults) and the difficulty written (0x7c750); at each save of the campaign
+  its flag writes (0x7e9b0: the progress and the zone to resume at; FUN_00082160: an extra's slot
+  put out) and the save itself (`campaign: "CAMP001" saved at the zone's end (0x7ed30)`, or not
+  saved and why: no campaign of its own, no saves folder, the store's error).
 * `BF_FLAG_SET=<path>=<value>[;...]`: sets flags at the level's start, after the squad's set-up
   and before the triggers' first update. The path is names or h_xxxxxxxx joined by `/`
   (`h_f48ed65e/h_03761692=1;h_fd89e6c8/h_03761692=1`: both V-squad marines present, so the
@@ -252,6 +307,54 @@ the frames looked at:
 * **Regressions**: sdm_e34 (a multiplayer map: no member check, the menu doesn't open; door
   h_10616962 opens and closes from its plate as before); e40 (the four slots alive, their flags
   1, its two objectives read; the squad spawns as before).
+* **Saved campaigns (#741)**, with the saves in a scratch folder (`BF_SAVES_DIR`), the front end's
+  path driven by `BF_MENU_PRESS` (mission.md's first command; for a saved campaign
+  `a@0.5;a@2.0;a@4.7;a@7.3;a@12.5;a@15.7;a@25.2;start@27.9`), `BF_SAVE_LOG=1 BF_FLAG_LOG=1
+  BF_MISSION_LOG=1`, each run on the folder the run before left:
+  * a new campaign, an empty folder: `CAMP001.toml` made at DONE (menu frame 223, under "Saving..."),
+    saved at START with `campaign.h_f8ea029f = 1` and `campaign.h_fa24c672 = 89316401` (the tutorial),
+    and `install.toml`'s `last_profile = "DEFAULT"`, `last_campaign = "CAMP001"`;
+  * SELECT CAMPAIGN then lists CAMP001 and New Campaign, on CAMP001 (against take05 10.5 s and take06
+    36.8 s: the rows, the echo, the legends, Delete Campaign lit); A, SELECT DIFFICULTY on STANDARD;
+    START, the tutorial; the canister, the objectives and the ending fired (pickups/dna-canisters.md's
+    hooks): the mission's end at 14.07 s saves progress 3, the zone 459646279 (0x1b65a547, m01_a), the
+    slots, Tex's member flag and both objectives' state 1, then `install.toml`'s unlock;
+  * the next START plays Rescue Brutus' m01_a (zone 0: its slots rebuilt, FUN_00083fb0 and
+    FUN_00084230); its zone's end (`BF_TEST_GOTO=80.06,-30.5,80.06,-32.63,87` and the zone hooks of
+    pickups/dna-canisters.md) at 3.13 s: FUN_00082160 for m01_b's two extras, the zone 7140605
+    (0x006cf4fd, m01_b) saved, then the unlocks; "Saving..." (1 s), "Saving..." (0.5 s) and "Saving
+    Campaign..." (1 s) over the fade and LOADING (frames 47-54 and the LOADING frames after);
+  * the next START plays m01_b (zone 1): its slots not rebuilt (no FUN_00083fb0 or FUN_00084230
+    line), FUN_00082160 at START; that START's save wrote the file it had read, byte for byte;
+  * two campaigns, CAMP002 picked, X: the box (side by side with take08 9.5 s: the same box, words and
+    legends), B keeps it, X and A delete it and the list comes again on CAMP001 (take08 17.74 s);
+  * the refusals: a campaign file of a later version: the list's message "Unable to load "CAMP001"."
+    first, then New Campaign alone; DONE on the name that file holds: "Saving..." and "A saved game by
+    that name already exists."; DONE with the name cleared: the keyboard's box, the error sound, no
+    "Saving..." (take04 10.0 s); each box's A back on New Campaign. 32 campaigns: the list's window
+    moves at its edges to New Campaign (0x102e60), whose A shows "You have already created the
+    maximum number of campaigns.";
+  * with no saves folder (every recipe of the pages before #741), after merging main's #762 and
+    #769, against main's ed2fbd3: the front end's path to the tutorial (45 map frames) 723 pictures
+    the same as main's (`capture_diff.py frames`), and 2 more LOADING frames on the branch (the
+    cover's length follows the pipelines', [testtools/captures.md](testtools/captures.md)); the
+    tutorial's pickup and ending (380 frames) 0 differ; `BF_SCHEDULE_DUMP=1` (tutorial, 5 frames),
+    grouped by schedule: 27 schedules, 745 lines, identical. Before the merge, m01_a's zone's end at
+    the map (240 frames): 11 differ, each by single pixels, from frame 85 (m01_b), where two runs of
+    main differ in 23 (that capture doesn't repeat on main either); its log: m01_b keeps m01_a's
+    slots now, as FUN_0007f730 rebuilds only a mission's first zone, where main rebuilt them;
+  * after that merge, a new campaign and a delete again, on an empty folder: CAMP001 made, saved at
+    START and `install.toml` written as above; X and A on it: the box (menu frames 150-165), the file
+    deleted, the list again with New Campaign alone (frames 190-225);
+  * after merging #744 (profiles), against main's 74ea185: the front end's path to the tutorial, 711
+    pictures the same, and 11 more LOADING frames in main's run (made while the tests built). On an
+    empty folder, a made profile (`"a@0.5;a@2.0;a@4.7;y@7.3;a@10.3;a@15.8;a@21.0;a@24.2;a@26.8;a@36.3;start@39.0"`:
+    New Profile, DONE, Accept, then New Campaign, DONE, STANDARD, join, START): `install.toml`
+    `last_profile = "PLAYER001"` at DONE, then at START `last_profile = "PLAYER001"` and
+    `last_campaign = "CAMP001"` together; JOIN CAMPAIGN's quadrant names PLAYER001 (menu frames
+    540-570). The campaign file holds no profile (the game's saved game doesn't either). The next run,
+    DEFAULT chosen on SELECT PROFILE (`"a@0.5;a@2.0;a@4.7;up@7.0;up@7.5;a@8.5"`): `last_profile =
+    "DEFAULT"`, `last_campaign = "CAMP001"` kept, SELECT CAMPAIGN on CAMP001 (frame 199).
 
 ## Not done here, or not known
 
@@ -265,6 +368,22 @@ the frames looked at:
   FUN_00082040). The demo carries the flags as they are into the next mission.
 * The mission's results (its score, max-score, the award bits) aren't written to the flags at
   its end (FUN_00106d10: [mission.md](mission.md)).
+* **Saved campaigns** (#741): a zone's end doesn't write the session's +0xa0 (FUN_00082920: the
+  squad's state, weapons and hit points into the save-game slots) or +0xa4 (FUN_00082980 the zone's
+  cash, #496; FUN_00083a50 the DNA found, campaign/save-game/dna-archetype; FUN_00083c20 the
+  operatives lost), nor the players' character records (FUN_000820d0, FUN_000823b0) or the co-op
+  slots (+0x150, 0x7ff50). The pause menu's RESTART MISSION and the end screen's Replay Mission
+  don't save: the game runs the session's +0x1fc (0x7ede0) for them as for START, Reloaded only at
+  START. SELECT MISSION is #742's (an earlier mission replayed resets the progress: take07b), QUICK
+  CAMPAIGN and RESUME LAST #743's. The list is sorted by name; the game lists the
+  campaigns in the order its start found them, one made in the run last. The default name is the
+  first free in any case (the game compares as is). The boxes' sounds: the keyboard's are the code's
+  (0x10d870), the lists' A and X the select sound (a guess). No take films a campaign's zone end, so
+  its three status lines are the code's. The mission's end shows take12's three lines whatever is
+  written: "Saving..." 358.4-360.4 s and "Saving Campaign..." 360.5-361.4 s (todo/28-tutorial
+  take12), where the code queues 0x7ee90's "Saving..." (1 s), FUN_0007ba50's (0.5 s) and "Saving
+  Campaign..." (1 s); no other "Saving..." (h_07246856: 0x7b5f0, FUN_0007ba50, 0x7d6e0, 0x7dbc0,
+  0x7df10, 0x7e570, 0x7ee90) runs on FUN_00106d10's path, so the take's extra half second is open.
 * The title's letters are spaced closer than the take's.
 * A wrapped objective line isn't in any take; nor are more lines than one per list.
 * The random operands' seed (FUN_00233b90's) is the demo's own; the data's random operands (13

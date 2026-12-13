@@ -5,13 +5,17 @@
 //!
 //! The flags. The session keeps a flag tree per save slot (vtable +0x210, 0x78d60): a new
 //! campaign's is `common/default-gameflags.xmb` (`Game::default_flags`). Here one tree lives as
-//! long as bf_play does (`Campaign::flags`), from the first mission played on, level after level,
-//! as a campaign carries it; saving it is #27's.
+//! long as bf_play does (`Campaign::flags`), level after level, as a campaign carries it: the
+//! front end's START gives it (`Campaign::start`: a new campaign's from the defaults, a saved
+//! one's from its file, #741), and a run with no front end (BF_MAP) makes it from the defaults at
+//! its first level. The campaign's save (play_campaign_saves.rs) writes it at the game's moments,
+//! after the progress and the zone to resume at are set in it (`Campaign::mark_progress`, 0x7e9b0)
+//! and the extra marines' slots put out (`Campaign::extras_out`, FUN_00082160).
 //!
 //! The squad, two sets of flags:
-//!  * the save-game slots `campaign/save-game/character-1..4/{archetype, h_03761692, ...}`. When a
-//!    level other than the current one is asked for (FUN_0007f730), the session's +0xb4
-//!    (0x841e0) clears them (FUN_00083fb0) and the save-game cash (FUN_000846b0), then fills them
+//!  * the save-game slots `campaign/save-game/character-1..4/{archetype, h_03761692, ...}`. When the
+//!    level asked for is its mission's first zone (or has no mission, FUN_0007f730), the session's
+//!    +0xb4 (0x841e0) clears them (FUN_00083fb0) and the save-game cash (FUN_000846b0), then fills them
 //!    (FUN_00084230): first the campaign's squad members the zone has (the session's +0xec,
 //!    FUN_00080f20: campaign-bf's `squad-char`s not in the zone's h_ed54d255), alive; then as
 //!    many of the campaign's extra members (h_1f45a087: the three Confed marine types) as the
@@ -79,6 +83,16 @@ const SLOTS: usize = 4;
 const SLOT_RESETS: [u32; 5] = [0xE0D7_811B, H_MEMBER, 0xFE3F_3014, 0xF02F_13EB, 0x1032_3F44];
 /// A slot's current-weapon (0x401f88): FUN_00084230 writes 0 to it with each slot it fills.
 const CURRENT_WEAPON: u32 = 0xFE3F_3014;
+/// The campaign's progress, `campaign/h_f8ea029f` (0x401f50: {campaign (0x401f68), h_f8ea029f}), an
+/// int of default-gameflags, 0 there: the day of the furthest mission reached (0x7e9b0,
+/// `Campaign::mark_progress`; take05's SELECT MISSION days, The Anvil's 157 kept as 158 past the end,
+/// todo/27-saving-progress). The session's campaign entry keeps a copy (+0x48) that FUN_000f3fb0
+/// reads: under 2, a new campaign, START skips SELECT MISSION.
+pub const PROGRESS: [u32; 2] = [h("campaign"), 0xF8EA_029F];
+/// The zone to resume the campaign at, `campaign/h_fa24c672` (0x401f58), an int of default-gameflags,
+/// 0 there: the zone's file-name hashed as a name (0x7e9b0; FUN_002383b0), which FUN_000f4c00 starts a
+/// chosen mission at when it is one of its zones (take07b's 0x1b65a547, m01_a after the tutorial).
+pub const RESUME_ZONE: [u32; 2] = [h("campaign"), 0xFA24_C672];
 /// The save-game cash folder campaign/save-game/cash's (0x402000-0x402008; h_ee573b51 hashes
 /// "cash") three totals (0x40200c-0x402014: h_e4a36406, h_19fd3207, h_f2a54161): FUN_000846b0
 /// writes 0 to each.
@@ -193,11 +207,14 @@ pub struct Campaign {
     /// the current slot's game flags (the session's vtable +0x210): default-gameflags at the first
     /// mission, carried on from level to level
     pub flags: GameFlags,
-    /// the flags have been made (from the defaults)
+    /// the flags have been made (from the defaults, or given by the front end's START: `start`)
     started: bool,
-    /// the level whose squad slots the session last filled (FUN_0007f730 fills them when another
-    /// level is asked for); "" none yet
-    level: String,
+    /// the campaign's save, by name (the session's current campaign entry, +0x58c, which its save
+    /// 0x7ee90 needs before it writes): the one START took on the front end (`start`, #741); None in a
+    /// run that started at a map (BF_MAP), which saves nothing
+    pub save: Option<String>,
+    /// the names the logs know have their character types (`type_names`, once a level's data is there)
+    typed: bool,
     /// a mission, not a multiplayer map (the session's level kind 0x17506391, which
     /// FUN_000814b0 and the campaign mode need)
     pub in_mission: bool,
@@ -224,17 +241,68 @@ pub struct Campaign {
     names: HashMap<u32, String>,
     /// the characters seen this level and whether each was dead (`deaths`)
     seen: HashMap<Who, bool>,
-    /// a new campaign asked for by the front end (JOIN CAMPAIGN's START, play_menu.rs), with the
-    /// difficulty SELECT DIFFICULTY gave it (n: -4, 0, 4): the next level makes its flags anew
-    /// from the defaults and writes `campaign/difficulty-setting` (the session's +0x230, 0x7c750)
-    new_campaign: Option<i64>,
 }
 
 impl Campaign {
-    /// A new campaign (the front end's JOIN CAMPAIGN, #226) at difficulty `n`: the next level
-    /// starts it (`begin_level`).
-    pub fn start_new(&mut self, n: i64) {
-        self.new_campaign = Some(n);
+    /// A campaign the front end starts (START on JOIN CAMPAIGN, #226; play_campaign_menus.rs): its
+    /// flags, `flags` (a new campaign's the defaults, a saved one's as its file holds them), with
+    /// SELECT DIFFICULTY's n (-4, 0, 4) written to `campaign/difficulty-setting` (the session's +0x230,
+    /// 0x7c750), and its save's name (`save`). The next level plays on them: `begin_level` makes no
+    /// flags of its own. Logged with BF_FLAG_LOG.
+    pub fn start(&mut self, flags: GameFlags, save: Option<String>, difficulty: i64) {
+        self.log = std::env::var("BF_FLAG_LOG").is_ok();
+        self.static_names();
+        self.flags = flags;
+        self.started = true;
+        if self.log {
+            let from = save.as_ref().map_or_else(|| "a new campaign's, from the defaults".to_string(), |s| format!("the campaign {s:?}'s"));
+            println!("flags: {from} ({} flags)", self.flags.records(&[]).len());
+        }
+        self.save = save;
+        self.write_int(&[h("campaign"), h("difficulty-setting")], difficulty as i32, "0x7c750: SELECT DIFFICULTY");
+    }
+
+    /// The session's 0x7e9b0, which its save (0x7ee90) runs in a campaign before it writes (#741): the
+    /// progress (`PROGRESS`) raised to the day of the mission of the level asked for (`requested`), or,
+    /// when nothing is asked for after the last mission (`last`), to the day after the mission of the
+    /// level just played's (`previous`, the session's +0x68); the zone to resume at (`RESUME_ZONE`) the
+    /// name hash of the level asked for (FUN_002383b0 of the zone's file-name), or after the last
+    /// mission 0 (the value at 0x46d064, a zero in the XBE's BSS). Neither moves for a level no mission
+    /// has. Logged with BF_FLAG_LOG.
+    pub fn mark_progress(&mut self, missions: &bf_viewer::bf::campaign::Campaign, requested: Option<&str>, previous: &str, last: bool) {
+        let asked = requested.and_then(|r| missions.mission_of(r));
+        let day = match asked {
+            Some((m, _)) => Some(m.day),
+            None if last => missions.mission_of(previous).map(|(m, _)| m.day + 1),
+            None => None,
+        };
+        let now = self.flags.value(&PROGRESS).map_or(0, |v| v.as_int() as i64);
+        if let Some(day) = day.filter(|&d| d > now) {
+            self.write_int(&PROGRESS, day as i32, "0x7e9b0: the progress, the mission's day");
+        }
+        let zone = match asked {
+            Some((_, z)) => Some(h(&z.file)),
+            None if last => Some(0),
+            None => None,
+        };
+        if let Some(zone) = zone {
+            self.write_int(&RESUME_ZONE, zone as i32, "0x7e9b0: the zone to resume at");
+        }
+    }
+
+    /// FUN_00082160, before each save of the campaign (0x7ed30, 0x7ec40, 0x7ede0): the extra marines
+    /// the zone asked for takes in its missing members' places (the session's +0xf0, 0x80ff0: the first
+    /// of campaign-bf's h_1f45a087 types, as many as the zone's h_ed54d255 names) that no player
+    /// controls (`player_kind`) have their save-game slot (0x83d10) put out: its alive flag
+    /// (h_03761692) and current-weapon 0. Logged with BF_FLAG_LOG.
+    pub fn extras_out(&mut self, missions: &bf_viewer::bf::campaign::Campaign, requested: Option<&str>) {
+        let lacks = requested.and_then(|r| missions.mission_of(r)).map_or(0, |(_, z)| z.unavailable.len());
+        for kind in missions.extras.iter().copied().take(lacks).filter(|&k| k != self.player_kind).collect::<Vec<_>>() {
+            let Some(n) = self.slot_of(kind) else { continue };
+            let why = format!("FUN_00082160: slot {n}, {}, an extra no player controls", self.type_name(kind));
+            self.write_int(&Self::slot(n, H_MEMBER), 0, &why);
+            self.write_int(&Self::slot(n, CURRENT_WEAPON), 0, &why);
+        }
     }
 
     /// A flag path for the logs: its parts' names joined by `/`.
@@ -382,8 +450,9 @@ impl Campaign {
         Some(line)
     }
 
-    /// The names the logs use (FLAG_NAMES, m00-m19, the loaded character types').
-    fn make_names(&mut self, game: &Game) {
+    /// The names the logs use that need no level's data: FLAG_NAMES, m00-m19, entry-1..12 (the front
+    /// end's START logs with them, `start`).
+    fn static_names(&mut self) {
         for n in FLAG_NAMES {
             self.names.insert(h(n), n.to_string());
         }
@@ -395,6 +464,12 @@ impl Campaign {
             let e = format!("entry-{k}");
             self.names.insert(h(&e), e);
         }
+    }
+
+    /// The names the logs use: `static_names`, then the loaded character types' (a level's data).
+    fn make_names(&mut self, game: &Game) {
+        self.static_names();
+        self.typed = true;
         for (&k, t) in &game.character_types {
             let label = game.strings.get(&t.label).cloned();
             let own = self.names.get(&k).cloned();
@@ -411,12 +486,21 @@ impl Campaign {
     }
 }
 
+/// Whether the level `file` is its mission's first zone, or has no mission (FUN_0007f730's test for
+/// the session's +0xb4: its +0x6c, 0x80dc0, gives the first zone of the mission of the level asked
+/// for, and a null one passes; FUN_00234c90 compares in any case).
+pub fn first_zone(mission: Option<(&bf_viewer::bf::campaign::Mission, &bf_viewer::bf::campaign::Zone)>, file: &str) -> bool {
+    mission.is_none_or(|(m, _)| m.zones.first().is_none_or(|z| z.file.eq_ignore_ascii_case(file)))
+}
+
 /// A map starts (after `setup`, before the triggers' first update): the flags made from the
-/// defaults the first time (or for a new campaign the front end started, with its difficulty
-/// written), then in a mission, as the game goes about a level:
+/// defaults the first time, unless the front end's START gave them (`Campaign::start`), then in a
+/// mission, as the game goes about a level:
 ///  * the difficulty the session's +0x234 reads, `campaign/difficulty-setting` (0x7c720: -4
 ///    STANDARD by the defaults; BF_DIFFICULTY overrides it), into `damage::Difficulty`;
-///  * another level than the last: the session's +0xb4 (see the module notes);
+///  * a mission's first zone (or a level no mission has): the session's +0xb4 (see the module
+///    notes); also the first level of a run that made its flags here (Reloaded's own: a BF_MAP run
+///    of a later zone starts with its slots filled, as it did before #741);
 ///  * the level's squad-type characters set up (FUN_0012f440: each placed one, and the demo's
 ///    squad members in the world), their member flags 1;
 ///  * each spawn-trigger with h_0fa4f510 and a squad-type character template linked
@@ -433,21 +517,15 @@ pub fn begin_level(mut campaign: ResMut<Campaign>, game: Res<GameData>, map: Res
     c.cash_log = std::env::var("BF_CASH_LOG").is_ok();
     // (the player slot's stats, new with the world: #214, play_stats.rs)
     super::stats::begin(&mut stats, &current.0, super::stats::Mode::of(game, &current.0, map.0.is_some()));
-    if c.names.is_empty() {
+    if !c.typed {
         c.make_names(game);
     }
-    let new_campaign = c.new_campaign.take();
-    if !c.started || new_campaign.is_some() {
+    let fresh = !c.started;
+    if fresh {
         c.started = true;
         c.flags = game.default_flags.clone();
-        // (a new campaign's first level is another level than the last: its squad slots filled)
-        c.level.clear();
         if c.log {
             println!("flags: a new campaign's, from {}.xmb ({} flags)", game.missions.flags_file, c.flags.records(&[]).len());
-        }
-        if let Some(n) = new_campaign {
-            // the session's +0x230 (0x7c750): SELECT DIFFICULTY's choice
-            c.write_int(&[h("campaign"), h("difficulty-setting")], n as i32, "0x7c750: SELECT DIFFICULTY");
         }
     }
     c.in_mission = map.0.is_some() && !damage::multiplayer_map(game, &current.0) && !c.flags.is_empty();
@@ -467,9 +545,10 @@ pub fn begin_level(mut campaign: ResMut<Campaign>, game: Res<GameData>, map: Res
     let mission = game.missions.mission_of(&current.0);
     c.objectives = mission.map(|(m, _)| m.objectives.clone()).unwrap_or_default();
     let Some(level) = map.0.as_ref().filter(|_| c.in_mission) else { return };
-    // another level: the session's +0xb4 (0x841e0)
-    if c.level != current.0.to_lowercase() {
-        c.level = current.0.to_lowercase();
+    // the session's +0xb4 (0x841e0): FUN_0007f730 runs it for a level asked for that is its mission's
+    // first zone (the session's +0x6c, compared in any case: FUN_00234c90) or that no mission has; a
+    // later zone keeps the slots the last zone's save left (a campaign resumed there, its file's)
+    if fresh || first_zone(mission, &current.0) {
         // FUN_00083fb0: each slot's archetype, alive, current-weapon, h_f02f13eb, h_10323f44
         for n in 1..=SLOTS {
             for f in SLOT_RESETS {

@@ -3,8 +3,9 @@
 //! store: where the files are, how they are read and written, and the records the epic's later tickets keep
 //! in them. It has no screen. The DNA unlocks save through it (#739, play_unlocks.rs: the install file's
 //! `GlobalFlags`, read as Reloaded starts and saved at a zone's and a mission's end), and the profiles'
-//! screens (#744, play_profiles.rs: the made profiles' files and the install file's last profile); the
-//! campaigns are #741's and the profiles' stats #745's.
+//! screens (#744, play_profiles.rs: the made profiles' files and the install file's last profile), and the
+//! campaigns (#741, play_campaign_saves.rs and play_campaign_menus.rs: each campaign's file, the install
+//! file's last campaign); the profiles' stats are #745's.
 //!
 //! **The game's three stores** (todo/27-saving-progress/leads.md §1), and Reloaded's file for each, in
 //! `%APPDATA%\BruteForceReloaded\saves\` (`folder_of`; the product owner's decision 3 of 2026-12-13: beside
@@ -1164,9 +1165,7 @@ pub struct CampaignSave {
 
 impl CampaignSave {
     /// A new campaign of this name: its tree a copy of the defaults, as 0x7e570 copies the default flags file
-    /// to a new campaign's `campaign`. (Nothing makes one yet but the tests: a new campaign's create is
-    /// #741's.)
-    #[allow(dead_code)]
+    /// to a new campaign's `campaign` (ENTER NAME's DONE makes one, #741: play_campaign_menus.rs).
     pub fn new(name: &str, defaults: &GameFlags) -> CampaignSave {
         CampaignSave { name: name.to_string(), flags: defaults.clone() }
     }
@@ -1310,11 +1309,11 @@ enum Reader {
 /// `GlobalFlags` at a zone's or a mission's end (FUN_0007ba50's moments); #741 and #743 the `GlobalData` at
 /// START on a join page (0x7b5f0, from FUN_00102210; from one copy loaded as Reloaded starts, not a load at
 /// each START: saves.md), and #744 its last profile whenever the profile in force changes (Reloaded's own
-/// moment, play_profiles.rs; the game's was that START's); #741 a new campaign's `create` (0x7e570) and its `save` at a zone's and a mission's
-/// end (0x7f2c0; the ticket's moments); #744 a new profile's `create` (0x7dbc0) and its `save` from PROFILE
-/// OPTIONS' A and the OPTIONS screen's AIMING row (its Gameplay tab: Reloaded's one AIMING since #760,
-/// settings.md), where the game's 0x7df10 had its two callers, PROFILE OPTIONS' A (FUN_00105110) and its
-/// pause menu's AIMING (FUN_000f7960).
+/// moment, play_profiles.rs; the game's was that START's); #741 a new campaign's `create` (0x7e570), its
+/// `save` at START, a zone's and a mission's end (0x7f2c0, from 0x7ee90) and its `delete` (0x7e190); #744 a
+/// new profile's `create` (0x7dbc0) and its `save` from PROFILE OPTIONS' A and the OPTIONS screen's AIMING
+/// row (its Gameplay tab: Reloaded's one AIMING since #760, settings.md), where the game's 0x7df10 had its
+/// two callers, PROFILE OPTIONS' A (FUN_00105110) and its pause menu's AIMING (FUN_000f7960).
 #[derive(Resource)]
 pub struct Saves {
     /// the saves folder; None in a run that reads and writes nothing
@@ -1602,7 +1601,8 @@ impl Saves {
     /// h_1d9bd84c: `NAME_TAKEN`), and for one more than the game's limit (h_f8b6c887, h_0b883796: `count`);
     /// and as `save` is for a record that may not be saved, a built-in's name and an empty name (its notes).
     /// The file holds only the record's sections. The install file isn't created: `save` makes it. A new
-    /// profile's is ENTER NAME's DONE (#744, play_profiles.rs); a new campaign's is #741's.
+    /// profile's is its ENTER NAME's DONE (#744, play_profiles.rs), and so is a new campaign's (#741,
+    /// play_campaign_menus.rs `name_input`).
     pub fn create<R: Record>(&mut self, record: &R, defaults: &R::Defaults) -> Result<(), String> {
         let result = self.write(record, defaults, true);
         if let Err(why) = &result {
@@ -1710,7 +1710,8 @@ impl Saves {
     /// file, and the stale temporary files beside it. A file this run couldn't read may be deleted (the game's
     /// A to its message: FUN_0007bd70 deletes the file and starts from the defaults), and a new one made after
     /// (`create`; the install file's `save`). Nothing there, or no folder, is no error. SELECT PROFILE's X
-    /// deletes a profile (#744, play_profiles.rs); the campaigns' delete is #741's.
+    /// deletes a profile (#744, play_profiles.rs), and SELECT CAMPAIGN's a campaign (#741,
+    /// play_campaign_menus.rs `box_input`).
     pub fn delete(&mut self, kind: Kind, name: &str) -> Result<(), String> {
         let path = match self.path(kind, name) {
             Ok(path) => path,

@@ -289,17 +289,23 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     test map never reads but a multiplayer level imported would have played by.
 * **The campaign path** (#226, `play_campaign_menus.rs`): CAMPAIGN TYPE, SELECT PROFILE, SELECT
   CAMPAIGN, ENTER NAME, SELECT DIFFICULTY and JOIN CAMPAIGN, drawn from their game-options menus
-  in the game's font records with their own animations; START on JOIN CAMPAIGN starts a new
-  campaign on the tutorial at the difficulty chosen (its movies, LOADING, the zone). Each screen,
-  what it draws and what's stubbed (the campaigns' saves are #741): [mission.md](mission.md). SELECT
-  PROFILE's own (#744): the made profiles in its list, New Profile (A on its row, or Y) through ENTER NAME
-  (h_105c24bb) and PROFILE OPTIONS (h_edfe1721, drawn as a page of the OPTIONS screen below,
-  `play_settings_menu.rs` `PROFILE_TAB`), Delete Profile (X) and the refusals in the message box: the table in
-  [mission.md](mission.md), the profiles themselves in [saves.md](saves.md) "Player profiles". **The OPTIONS
-  screen below has no list of profiles before it** (the game's OPTIONS opened PROFILE OPTIONS from a profile
-  list, h_edfe1721 for a made one): Reloaded's OPTIONS is its own tabbed screen, and its AIMING and Look
-  Sensitivity rows change the profile in force (#744); a made profile's Trigger Setup, Thumbstick Setup and
-  Controller Vibration are set on New Profile's PROFILE OPTIONS only, so far.
+  in the game's font records with their own animations; START on JOIN CAMPAIGN starts the campaign
+  taken at the difficulty chosen (its zone's movies, LOADING, the zone): a new one on the tutorial, a
+  saved one at the zone it resumes at. Since #741 SELECT CAMPAIGN lists the saved campaigns, opens on
+  the last one played and deletes with X (its question in #744's message box `h_0ec41ef2`), and ENTER
+  NAME's DONE makes the campaign's file (a refusal in the same box): [campaign.md](campaign.md) "Saved
+  campaigns", [saves.md](saves.md). Each screen, what it draws and what's stubbed (SELECT MISSION #742,
+  QUICK CAMPAIGN and RESUME LAST #743): [mission.md](mission.md). SELECT PROFILE's own (#744): the made
+  profiles in its list, New Profile (A on its row, or Y) through ENTER NAME (h_105c24bb) and PROFILE
+  OPTIONS (h_edfe1721, drawn as a page of the OPTIONS screen below, `play_settings_menu.rs`
+  `PROFILE_TAB`), Delete Profile (X) and the refusals in the message box: the table in
+  [mission.md](mission.md), the profiles themselves in [saves.md](saves.md) "Player profiles". X reaches
+  the path on SELECT PROFILE and SELECT CAMPAIGN, Y on SELECT PROFILE (play_menu.rs `input`;
+  `BF_MENU_PRESS`'s `x` and `y`). **The OPTIONS screen below has no list of profiles before it** (the
+  game's OPTIONS opened PROFILE OPTIONS from a profile list, h_edfe1721 for a made one): Reloaded's
+  OPTIONS is its own tabbed screen, and its AIMING and Look Sensitivity rows change the profile in force
+  (#744); a made profile's Trigger Setup, Thumbstick Setup and Controller Vibration are set on New
+  Profile's PROFILE OPTIONS only, so far.
 * **OPTIONS** (#507, Settings 2 of the settings epic #8: `play_settings_menu.rs`). The main
   menu's OPTIONS (the game's word, `h_1eb07ca1`) opens the demo's settings screen, with the select
   sound alone. Its rows read and write `Settings` ([settings.md](settings.md)): a change applies

@@ -1022,16 +1022,17 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
     if menu.screen == Screen::Campaign(campaign::Step::ProfileOptions) {
         // PROFILE OPTIONS (#744): the OPTIONS screen's page, so every frame as OPTIONS (play_campaign_menus.rs
         // `sheet_input`)
-        campaign::sheet_input(&mut commands, &mut menu, &asked, &held, &sfx, &path, &mut opts, moved, time.delta_secs(), menu_clock(&time),
+        campaign::sheet_input(&mut commands, &mut menu, &asked, &held, &sfx, &mut path, &mut opts, moved, time.delta_secs(), menu_clock(&time),
                               &assets.strings);
         return;
     }
     opts.skip_wheel();
     if page.is_none() {
         // (the OPTIONS screen's and the editor's menu's own buttons do nothing elsewhere; SELECT PROFILE takes
-        // X, Delete Profile, and Y, New Profile: #744)
+        // X, Delete Profile, and Y, New Profile: #744; SELECT CAMPAIGN X, Delete Campaign: #741)
         let profile = menu.screen == Screen::Campaign(campaign::Step::Profile);
-        (asked.x, asked.tab_prev, asked.tab_next) = (asked.x && profile, false, false);
+        let slot = menu.screen == Screen::Campaign(campaign::Step::Slot);
+        (asked.x, asked.tab_prev, asked.tab_next) = (asked.x && (profile || slot), false, false);
         (asked.y, asked.n, asked.delete, asked.erase, asked.done) = (asked.y && profile, false, false, false, false);
         asked.typed.clear();
     }
@@ -2113,11 +2114,11 @@ struct Clock {
 
 /// The screen B goes back to from `screen`, the menu tree's parent: each screen's own B (`input`,
 /// play_campaign_menus.rs `input` and `name_input`, play_multiplayer_menu.rs, play_settings_menu.rs).
-/// SELECT PROFILE's own screens (#744: ENTER NAME, PROFILE OPTIONS, the message box) go back to it.
-/// None for the title (its B quits) and LOADING (no input). JOIN SQUAD DEATHMATCH's B goes to
-/// SELECT SQUAD in a squad deathmatch and straight to MATCH SETUP in a deathmatch (it has no squad
-/// page); its parent here is SELECT SQUAD, whose own is MATCH SETUP, so MATCH SETUP is an ancestor
-/// either way.
+/// SELECT PROFILE's own screens (#744: ENTER NAME, PROFILE OPTIONS, the message box) go back to it, and
+/// SELECT CAMPAIGN's message box (#741) to SELECT CAMPAIGN. None for the title (its B quits) and LOADING
+/// (no input). JOIN SQUAD DEATHMATCH's B goes to SELECT SQUAD in a squad deathmatch and straight to
+/// MATCH SETUP in a deathmatch (it has no squad page); its parent here is SELECT SQUAD, whose own is
+/// MATCH SETUP, so MATCH SETUP is an ancestor either way.
 fn b_target(screen: Screen) -> Option<Screen> {
     use campaign::Step;
     Some(match screen {
@@ -2126,7 +2127,7 @@ fn b_target(screen: Screen) -> Option<Screen> {
         Screen::Multiplayer | Screen::Options | Screen::Campaign(Step::Type) => Screen::Main,
         Screen::Campaign(Step::Profile) => Screen::Campaign(Step::Type),
         Screen::Campaign(Step::Slot | Step::ProfileName | Step::ProfileOptions | Step::ProfileBox) => Screen::Campaign(Step::Profile),
-        Screen::Campaign(Step::Name | Step::Difficulty) => Screen::Campaign(Step::Slot),
+        Screen::Campaign(Step::Name | Step::Difficulty | Step::CampaignBox) => Screen::Campaign(Step::Slot),
         Screen::Campaign(Step::Join) => Screen::Campaign(Step::Difficulty),
         Screen::Missions => Screen::Multiplayer,
         Screen::Setup => Screen::Missions,
