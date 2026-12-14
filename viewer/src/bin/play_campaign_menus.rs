@@ -1252,8 +1252,9 @@ fn mission_text(cm: &CampaignMenus, strings: &HashMap<u32, String>, path: &Path,
             let best = flags.value(&play_flags::mission_result_path(data.id, &[play_flags::BEST_SCORE])).map_or(0, |v| v.as_int());
             let max = flags.value(&play_flags::mission_result_path(data.id, &[play_flags::MAX_SCORE])).map_or(0, |v| v.as_int());
             let percent = if max > 0 { best * 100 / max } else { 0 };
+            // The data escapes the sign (`(%d%%)`); the text's formatter draws one `%`.
             Some(Some(string(strings, S_MISSION_SCORE).replacen("%d", &best.to_string(), 1).replacen("%d", &max.to_string(), 1)
-                .replacen("%d", &percent.to_string(), 1)))
+                .replacen("%d", &percent.to_string(), 1).replace("%%", "%")))
         }
         _ => None,
     }
@@ -2261,12 +2262,18 @@ mod tests {
         assert_eq!(mission_state(&cm, &flags, &rows, 0, false), MissionState::Available);
         assert_eq!(mission_state(&cm, &flags, &rows, 3, false), MissionState::InProgress);
         assert_eq!(mission_state(&cm, &flags, &rows, 4, false), MissionState::Locked);
-        let strings: HashMap<u32, String> = [(S_MISSION_STATUS, "Status: %s".into()), (S_LOCKED, "Locked!".into())].into();
+        let strings: HashMap<u32, String> = [(S_MISSION_STATUS, "Status: %s".into()), (S_LOCKED, "Locked!".into()),
+            (S_MISSION_SCORE, "Best Score: %d / %d  (%d%%)".into())].into();
         let locked_path = Path { chosen: Some(CampaignSave { name: "CAMP001".into(), flags: flags.clone() }), mission: Some(4), ..Path::default() };
         assert_eq!(mission_text(&cm, &strings, &locked_path, I_MISSION_NAME), Some(None));
         assert_eq!(mission_text(&cm, &strings, &locked_path, I_MISSION_DAY), Some(None));
         assert_eq!(mission_text(&cm, &strings, &locked_path, I_MISSION_PLANET), Some(None));
         assert_eq!(mission_text(&cm, &strings, &locked_path, I_MISSION_STATUS), Some(Some("Status: Locked!".into())));
+        for (field, value) in [(play_flags::BEST_SCORE, 1500), (play_flags::MAX_SCORE, 3000)] {
+            flags.ensure(&play_flags::mission_result_path(h("m00"), &[field]), FlagValue::Int(value));
+        }
+        let scored_path = Path { chosen: Some(CampaignSave { name: "CAMP001".into(), flags: flags.clone() }), mission: Some(0), ..Path::default() };
+        assert_eq!(mission_text(&cm, &strings, &scored_path, I_MISSION_SCORE), Some(Some("Best Score: 1500 / 3000  (50%)".into())));
         let path = Path { chosen: Some(CampaignSave { name: "VENGAR".into(), flags: GameFlags::default() }), ..Path::default() };
         assert!(is_vengar(&path));
         assert!(select_shown(&GameFlags::default(), true));
