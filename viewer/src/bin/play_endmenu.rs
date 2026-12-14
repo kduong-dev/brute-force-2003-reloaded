@@ -44,9 +44,10 @@
 //!
 //! As it opens (0x106ef0): the cutscene bit set; on success the mission's results saved
 //! (FUN_00106d10; the status line's "Saving...", "Saving...", "Saving Campaign...", 1 s each:
-//! take12; of what it saves Reloaded keeps the campaign, which its end, the session's mission end
-//! 0x7ec40, saves for the next mission's first zone (play_campaign_saves.rs, #741), and after it the
-//! DNA unlocks, FUN_0007ba50: play_unlocks.rs, #739); the view cut to the
+//! take12; of what it saves Reloaded keeps the results (`record_mission_results`, #742), then the
+//! campaign, which its end, the session's mission end 0x7ec40, saves for the next mission's first zone
+//! (play_campaign_saves.rs, #741), and after it the DNA unlocks, FUN_0007ba50: play_unlocks.rs, #739);
+//! the view cut to the
 //! level's end camera, the letterbox in at once and a 1 s fade from black (FUN_001092e0; take12:
 //! 358.42-359.40 s).
 //!
@@ -97,9 +98,9 @@
 //! stop, hold (the sink's state read back), release (its `own` each frame) and despawn; and, in every
 //! state, the end screen's voices with their sinks' state whenever that changes (`log_voices`).
 //!
-//! Not done: the system-link variants (only the host may go on: h_180269c9 ...); the mission's
-//! results written to the save (FUN_00106d10, the session's +0x1e0: score, max-score, the award
-//! bits); the box's pause of the game and of its other sounds.
+//! Not done: the system-link variants (only the host may go on: h_180269c9 ...); a mission-wide
+//! no-loss count (the bit uses this level's losses; save-game/h_08b97eea isn't written, #742); the
+//! box's pause of the game and of its other sounds.
 
 use bevy::input::InputSystem;
 use bf_viewer::bf::character::Game;
@@ -729,6 +730,11 @@ fn build(mut commands: Commands, mode: Res<MissionMode>, mut menu: ResMut<EndMen
     // FUN_001092e0: the end camera, the letterbox in at once, a 1 s fade from black
     script::set_cutscene(true);
     if success {
+        // (#742: the mission's result goes into the campaign's flags before its end saves them:
+        // the best and max scores, then the medals this difficulty earned, the DNA and the
+        // no-loss run; FUN_00106d10's save at 0x7ec40 follows it)
+        let difficulty = campaign.difficulty;
+        campaign.record_mission_results(mode.mission, n.earned, n.max as i32, difficulty, dna.is_some(), n.lost == 0, mode.clock);
         for (text, secs) in [(S_SAVING, 1.0), (S_SAVING, 1.0), (S_SAVING_CAMPAIGN, 1.0)] {
             console.say(&s(game, text), secs);
         }

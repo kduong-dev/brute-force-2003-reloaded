@@ -2128,6 +2128,8 @@ fn b_target(screen: Screen) -> Option<Screen> {
         Screen::Campaign(Step::Profile) => Screen::Campaign(Step::Type),
         Screen::Campaign(Step::Slot | Step::ProfileName | Step::ProfileOptions | Step::ProfileBox) => Screen::Campaign(Step::Profile),
         Screen::Campaign(Step::Name | Step::Difficulty | Step::CampaignBox) => Screen::Campaign(Step::Slot),
+        Screen::Campaign(Step::SelectMission) => Screen::Campaign(Step::Difficulty),
+        Screen::Campaign(Step::MissionBox) => Screen::Campaign(Step::SelectMission),
         Screen::Campaign(Step::Join) => Screen::Campaign(Step::Difficulty),
         Screen::Missions => Screen::Multiplayer,
         Screen::Setup => Screen::Missions,

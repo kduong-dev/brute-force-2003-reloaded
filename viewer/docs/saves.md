@@ -293,6 +293,18 @@ profiles." ...), else Reloaded's reason: a screen shows it as it is.
   and a mission's end reach the store through `unlocks::Keep::saves` (one `ResMut<Saves>` a system), the
   front end's screens through `opts.profiles()` (#744's `ProfileParams`). More of a campaign's own values
   would go in `[campaign]` (its `read` and `write`).
+* **#742 (SELECT MISSION and mission results), done** (`play_campaign_menus.rs`, `play_flags.rs`,
+  `play_campaign_saves.rs`, `play_endmenu.rs`; [mission.md](mission.md) "The campaign path",
+  [campaign.md](campaign.md) "The mission results"): a saved campaign's SELECT MISSION lists the
+  missions through its `PROGRESS` (its 1-based index) plus the first locked one (all for VENGAR),
+  shows each mission's day, planet, state, best score and medals, and starts the chosen mission at its
+  own `RESUME_ZONE` (`start_level_for`; `0xf4f08`'s warning when an earlier start would lose a later
+  zone). At a successful mission's end, before the campaign's save, `Campaign::record_mission_results`
+  writes `campaign/mission-results/<mission id>/{best-score,max-score,medals/<bit>}`: the best score
+  (the larger), the max, and the completed, all-cash, DNA and no-loss bits, once earned. The folders
+  aren't in default-gameflags, so `ensure_mission_results` adds them before a save is read (a campaign
+  made at ENTER NAME or read at SELECT CAMPAIGN). The no-loss bit uses the level's losses; the
+  mission-wide save-game count isn't written yet (#741).
 * **#744 (profiles)**: done, "Player profiles" below. It made `GlobalData` a resource (`saves::plugin`
   loads it once as Reloaded starts, the defaults for none or an error), which #741 and #743 set
   `last_campaign` in, and added `name_refusal` and `words_id` (below) for the campaign's ENTER NAME too.

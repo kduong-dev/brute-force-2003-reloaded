@@ -291,11 +291,12 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   CAMPAIGN, ENTER NAME, SELECT DIFFICULTY and JOIN CAMPAIGN, drawn from their game-options menus
   in the game's font records with their own animations; START on JOIN CAMPAIGN starts the campaign
   taken at the difficulty chosen (its zone's movies, LOADING, the zone): a new one on the tutorial, a
-  saved one at the zone it resumes at. Since #741 SELECT CAMPAIGN lists the saved campaigns, opens on
+  saved one at the mission and zone SELECT MISSION took (#742), or where it resumes at when the list is
+  passed. Since #741 SELECT CAMPAIGN lists the saved campaigns, opens on
   the last one played and deletes with X (its question in #744's message box `h_0ec41ef2`), and ENTER
   NAME's DONE makes the campaign's file (a refusal in the same box): [campaign.md](campaign.md) "Saved
-  campaigns", [saves.md](saves.md). Each screen, what it draws and what's stubbed (SELECT MISSION #742,
-  QUICK CAMPAIGN and RESUME LAST #743): [mission.md](mission.md). SELECT PROFILE's own (#744): the made
+  campaigns", [saves.md](saves.md). Each screen and what it draws; SELECT MISSION is #742,
+  QUICK CAMPAIGN and RESUME LAST are #743's stubs: [mission.md](mission.md). SELECT PROFILE's own (#744): the made
   profiles in its list, New Profile (A on its row, or Y) through ENTER NAME (h_105c24bb) and PROFILE
   OPTIONS (h_edfe1721, drawn as a page of the OPTIONS screen below, `play_settings_menu.rs`
   `PROFILE_TAB`), Delete Profile (X) and the refusals in the message box: the table in

@@ -185,12 +185,13 @@ FUN_0007f2c0). 0x7e9b0 sets two int flags of the `campaign` folder:
 
 | Flag | What 0x7e9b0 writes |
 |---|---|
-| `campaign/h_f8ea029f`, the progress (`PROGRESS`) | the day of the mission of the level asked for (the session's +0xe0; a level's `<h_1b8535f0 h_f590f443>`, its record's +0x14: the tutorial 1, Rescue Brutus 3, Cemetery Gates 9 ... The Anvil 157), if higher than it is; with nothing asked for after the last mission, the day after the one played's (The Anvil's 157 kept as 158: todo/27-saving-progress's take06 notes) |
+| `campaign/h_f8ea029f`, the progress (`PROGRESS`) | the 1-based index of the mission of the level asked for (the record's +0x14 is its day, but the saved int is the index: the tutorial 1, Rescue Brutus 2, Cemetery Gates 3 ... The Anvil 18; leads §1.3, and B3 stages 4 for missions 1-4), if higher than it is; with nothing asked for after the last mission, the index of the one played |
 | `campaign/h_fa24c672`, the zone to resume at (`RESUME_ZONE`) | the name hash of the level asked for (its file-name, FUN_002383b0: m01_a is 0x1b65a547, take07b's), or 0 after the last mission (0x46d064, a zero in the BSS) |
 
 The session's campaign entry copies both (+0x48, +0x4c, 0x78f90); SELECT CAMPAIGN's A reads the
 progress there (FUN_000f3fb0: under 2, a new campaign, SELECT MISSION is skipped, unless the campaign is
-named "VENGAR", a cheat's name it compares) and FUN_000f4c00
+named "VENGAR", a cheat's name it compares); SELECT MISSION (#742) lists the missions through it plus
+the first locked one and opens on the resumed mission; FUN_000f4c00
 the zone (the level a chosen mission starts at: the zone when it is one of the mission's, else its
 first). Reloaded reads both from the file's flags.
 
@@ -200,7 +201,7 @@ first). Reloaded reads both from the file's flags.
 |---|---|---|---|---|
 | START on JOIN CAMPAIGN | FUN_000f3040 -> FUN_00084d50 -> the session's +0x1fc (0x7ede0), then FUN_00102210 | the level START plays | a later zone: FUN_00082160 (the extras out); a mission's first zone: +0x150 (the players' slots: not Reloaded's) | "Saving Campaign..." (1 s); FUN_00102210 the install file's last campaign and profile, 0x7b5f0 ("Saving...", 0.5 s) |
 | a zone's end | the level-over trigger (0x207fe0, after a zone-trigger asked for the next zone at 0x207e82) -> +0x1f4 (0x7ed30) | the next zone | +0xa0 and +0xa4 (the squad's state and the zone's cash into the save game: not done), FUN_00082160 | if it wrote, FUN_0007ba50 (the unlocks, #739: "Saving...", 0.5 s, when written); "Saving Campaign..." (1 s) |
-| a mission's end | the end screen's success, FUN_00106d10 -> +0x1f8 (0x7ec40) | the next mission's first zone (+0x70, 0x84b60: the least day above the mission's), or nothing after the last (0x7ee90's `last`) | the mission played made the level before (+0x64); FUN_00082160 | as a zone's end |
+| a mission's end | the end screen's success, FUN_00106d10 -> +0x1f8 (0x7ec40) | the next mission's first zone (+0x70, 0x84b60: the least day above the mission's), or nothing after the last (0x7ee90's `last`) | the mission played made the level before (+0x64); its results merged into `campaign/mission-results` (#742); FUN_00082160 | as a zone's end |
 
 FUN_00082160 puts out the save-game slot (its alive flag and current-weapon 0) of each extra marine
 the zone asked for takes in its missing members' places (+0xf0, 0x80ff0) that no player controls
@@ -209,10 +210,22 @@ START and at a mission's end they are take01's and take12's as before, whatever 
 shows no 0.5 s line at the mission's end).
 
 **A saved campaign played.** A on its row reads the file (`Saves::load` over default-gameflags), and
-START plays it: its flags as they were saved (`Campaign::start`), at the zone they name
-(`campaign_saves::start_level`, FUN_000f4c00 without SELECT MISSION, #742's: a campaign saved at the
-tutorial's end starts Rescue Brutus' m01_a; a zone no mission has, or 0, the first mission's first
-zone), from its start, through its pre-movies. Its squad is the save-game slots' (`in_squad`): a
+START plays it: its flags as they were saved (`Campaign::start`), at the mission and zone SELECT
+MISSION took (`campaign_saves::start_level_for`, FUN_000f4c00: the chosen mission's own zone when the
+save's `RESUME_ZONE` is one of its zones, else its first; the resumed mission when the list is passed),
+from its start, through its pre-movies. A campaign saved at the tutorial's end starts Rescue Brutus'
+m01_a; a campaign whose progress is under 2 passes SELECT MISSION and starts where it resumes. The
+list, its states, score and medals are [mission.md](mission.md) "SELECT MISSION".
+
+**The mission results (#742).** At a successful mission's end, before the campaign's save,
+FUN_00106d10 reads the mission's record (S.vt+0x1dc, 0x82c10) and merges the run's: `best-score` (the
+larger; the end screen's capped cash), `max-score` (the mission's possible), and the medal bits
+(completed and all-cash by difficulty, DNA and no-loss; OR'd in). Reloaded's
+`Campaign::record_mission_results` writes them at
+`campaign/mission-results/<mission id>/{best-score,max-score,medals/<bit>}`; default-gameflags has no
+such folder, so `ensure_mission_results` adds every mission's before a save is read or a new campaign
+is made. The keys are the mission ids (`m00`, `m01`, ...; B2's statuses use them), and a medal once
+earned stays. Its squad is the save-game slots' (`in_squad`): a
 later zone keeps the slots the save left, as FUN_0007f730 rebuilds them only at a mission's first
 zone (The squad's flags, above); its objectives' flags are as saved, and so would its save-game cash
 totals be, but nothing writes them yet (FUN_00082980 at a zone's end: #496).
@@ -366,16 +379,16 @@ the frames looked at:
   once Rescue Brutus (M01_a, no marines) has started (`1|0|1|1` -> `1|0|0|0`); what clears them
   isn't traced (the squad's save at a level's end, FUN_00082920, resets only Stout's, through
   FUN_00082040). The demo carries the flags as they are into the next mission.
-* The mission's results (its score, max-score, the award bits) aren't written to the flags at
-  its end (FUN_00106d10: [mission.md](mission.md)).
+* The no-loss medal uses the level's losses (`Numbers::lost`), not a mission-wide count: the game adds
+  save-game/h_08b97eea, which #741 doesn't write yet.
 * **Saved campaigns** (#741): a zone's end doesn't write the session's +0xa0 (FUN_00082920: the
   squad's state, weapons and hit points into the save-game slots) or +0xa4 (FUN_00082980 the zone's
   cash, #496; FUN_00083a50 the DNA found, campaign/save-game/dna-archetype; FUN_00083c20 the
   operatives lost), nor the players' character records (FUN_000820d0, FUN_000823b0) or the co-op
   slots (+0x150, 0x7ff50). The pause menu's RESTART MISSION and the end screen's Replay Mission
   don't save: the game runs the session's +0x1fc (0x7ede0) for them as for START, Reloaded only at
-  START. SELECT MISSION is #742's (an earlier mission replayed resets the progress: take07b), QUICK
-  CAMPAIGN and RESUME LAST #743's. The list is sorted by name; the game lists the
+  START. SELECT MISSION is done (#742; an earlier mission replayed moves the resumed zone, take07b);
+  QUICK CAMPAIGN and RESUME LAST are #743's. The list is sorted by name; the game lists the
   campaigns in the order its start found them, one made in the run last. The default name is the
   first free in any case (the game compares as is). The boxes' sounds: the keyboard's are the code's
   (0x10d870), the lists' A and X the select sound (a guess). No take films a campaign's zone end, so

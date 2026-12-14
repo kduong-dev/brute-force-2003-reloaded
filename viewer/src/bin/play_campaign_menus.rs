@@ -1,9 +1,10 @@
 //! The front end's campaign path (#226; viewer/docs/menu.md § Campaign): CAMPAIGN on the main
-//! menu, then CAMPAIGN TYPE, SELECT PROFILE, SELECT CAMPAIGN, ENTER NAME, SELECT DIFFICULTY and
-//! JOIN CAMPAIGN, as take01 goes through them (todo/28-tutorial/, 6.8-35.4 s); START on JOIN
-//! CAMPAIGN starts the campaign taken (a new one or a saved one, #741) at the difficulty chosen: its
-//! zone's briefing movies (play_briefing.rs), LOADING and the zone (a new campaign's the tutorial). A
-//! child of play_menu.rs.
+//! menu, then CAMPAIGN TYPE, SELECT PROFILE, SELECT CAMPAIGN, ENTER NAME, SELECT DIFFICULTY,
+//! SELECT MISSION (#742, a saved campaign's) and JOIN CAMPAIGN, as take01 goes through them
+//! (todo/28-tutorial/, 6.8-35.4 s); START on JOIN CAMPAIGN starts the campaign taken (a new one or a
+//! saved one, #741) at the difficulty chosen, at the mission and zone SELECT MISSION took (or where
+//! the campaign resumes when that list is passed): its zone's briefing movies (play_briefing.rs),
+//! LOADING and the zone (a new campaign's the tutorial). A child of play_menu.rs.
 //!
 //! The screens are game-options' menus, drawn from their data (bf/menus.rs) in the game's font
 //! records (play_fonts.rs), the static texts as the end screen draws them (play_endmenu.rs
@@ -65,8 +66,9 @@
 //!
 //! START on JOIN CAMPAIGN starts the campaign taken (#741): its flags (a new one's the defaults, a
 //! saved one's as its file holds them) with the difficulty written (play_flags.rs
-//! `Campaign::start`), at the zone it resumes at (play_campaign_saves.rs `start_level`; a new
-//! campaign's first mission, the tutorial), saved there (`campaign_saves::restart`, 0x7ede0) and
+//! `Campaign::start`), at the mission and zone SELECT MISSION took (play_campaign_saves.rs
+//! `start_level_for`; a new campaign's first mission, or the save's own zone when the list is passed),
+//! saved there (`campaign_saves::restart`, 0x7ede0) and
 //! made the install file's last campaign (`campaign_saves::played`, FUN_00102210: the `GlobalData`
 //! resource, with the profile in force its last profile); the status
 //! line's "Saving...", "Saving Campaign...", "Saving..." (take01 35.85-38.38 s: 1, 1 and 0.5 s) over
@@ -74,8 +76,9 @@
 //! second after DONE and after START while the game saves (20.56-20.97 s, 35.35-35.83 s): Reloaded
 //! writes its small files and goes on at once.
 //!
-//! Stubbed: SELECT MISSION (#742's: a saved campaign starts at its zone); QUICK CAMPAIGN, RESUME LAST
-//! (#743's) and the System Link entries give the error sound. SELECT PROFILE's panel of the profile's
+//! SELECT MISSION is #742's: a saved campaign's missions through its progress, the first locked one,
+//! the resumed mission on opening, and the replay warning. Stubbed: QUICK CAMPAIGN and RESUME LAST
+//! (#743's), and the System Link entries, give the error sound. SELECT PROFILE's panel of the profile's
 //! stats is #745's (its texts are left empty). The game's animations: the
 //! buttons slide in from y 240 (translation-anims h_e2027fa6, h_f87fb560: 0.25 s), the texts fade
 //! in (color-anim h_17494bb2: 0.5 s, the colour itself run up from 0 0 0 0, `fade_level`), the
@@ -96,13 +99,14 @@ use std::collections::HashMap;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bf_viewer::bf::campaign::Campaign as Missions;
-use bf_viewer::bf::character::Game;
+use bf_viewer::bf::character::{CampaignLevel, Game};
 use bf_viewer::bf::gameflags::GameFlags;
 use bf_viewer::bf::hash::h;
 use bf_viewer::bf::menus::{GameMenu, GameMenus, ItemKind, Keyboard, MenuItem, MenuStyle};
 
 use super::super::briefing::{self, List, Then};
 use super::super::campaign_saves::{self, CampaignSaves};
+use super::super::flags::{self as play_flags};
 use super::super::fonts::{self, record_text, Across, Record, RecordText, HEADING24};
 use super::super::mission::{self, endmenu};
 use super::super::profiles::{ProfileParams, Profiles};
@@ -125,6 +129,10 @@ pub(super) const M_NAME: u32 = 0xE37B_5C35;
 const M_PROFILE_NAME: u32 = 0x105C_24BB;
 const M_PROFILE_OPTIONS: u32 = 0xEDFE_1721;
 const M_DIFFICULTY: u32 = 0x1A68_84C5;
+/// SELECT MISSION (h_16ddaa42), between SELECT DIFFICULTY and JOIN CAMPAIGN in the campaign
+/// sequence (#742): a mission's preview carousel, its name, day, planet and status, the best score
+/// over the mission's max and its medals. A new campaign skips it (FUN_000f3fb0).
+const M_SELECT: u32 = 0x16DD_AA42;
 const M_JOIN: u32 = 0x0130_D4E8;
 /// JOIN CAMPAIGN's quadrant menus: a controller choosing its character (h_ebad668d), ready
 /// (h_e3cb03c9), and a free controller's (h_1ca7cb7b).
@@ -204,6 +212,53 @@ const S_UNABLE_TO_LOAD: u32 = 0x1FC2_4BEA;
 /// h_0cc05846): "Sorry, you cannot create a saved file with an empty name.", h_06cd8112 (take04 9.2 s,
 /// a profile's: no "Saving..." under it).
 const S_EMPTY_NAME: u32 = 0x06CD_8112;
+/// SELECT MISSION's static texts (#742; game-options-en.xml h_16ddaa42): the mission's name
+/// (h_e33b8410), "Day: %d" (h_e9251f1c, item h_fd3cbb90), "Planet: %s" (h_fa5634c8, item
+/// h_fd3139ce), the status line (h_15a70377, item h_0d9b27ca) and the best score (h_173ebcaf,
+/// item `score`).
+const S_MISSION_DAY: u32 = 0xE925_1F1C;
+const S_MISSION_PLANET: u32 = 0xFA56_34C8;
+const S_MISSION_STATUS: u32 = 0x15A7_0377;
+const S_MISSION_SCORE: u32 = 0x173E_BCAF;
+/// The item names the code fills (game-options-en.xml h_16ddaa42): the texts' own, and `score`.
+const I_MISSION_NAME: u32 = 0xE33B_8410;
+const I_MISSION_DAY: u32 = 0xFD3C_BB90;
+const I_MISSION_PLANET: u32 = 0xFD31_39CE;
+const I_MISSION_STATUS: u32 = 0x0D9B_27CA;
+const I_MISSION_SCORE: u32 = h("score");
+/// The status words (h_f3ae1eda, h_e707e3e5, h_0353c137, h_f2c845f8): a mission not yet open, the
+/// one the campaign is in, one completed, and one open but not done.
+const S_LOCKED: u32 = 0xF3AE_1EDA;
+const S_IN_PROGRESS: u32 = 0xE707_E3E5;
+const S_MISSION_COMPLETE: u32 = 0x0353_C137;
+const S_AVAILABLE: u32 = 0xF2C8_45F8;
+/// The replay warning (h_1ec45449): "%s" is the mission whose progress another mission's start
+/// loses (take07b's box, #742).
+const S_REPLAY_WARNING: u32 = 0x1EC4_5449;
+/// SELECT MISSION's four 32 x 32 icon items, left to right (game-options-en.xml h_16ddaa42;
+/// #742, the B2 contact sheet): DNA at 392, then BRUTAL, HARD and STANDARD at 428, 464 and 500,
+/// y 338. The data has no fifth item for the no-loss medal (`h_fde1e1bc` is the code's name,
+/// absent from the menu).
+const MEDAL_ITEMS: [(u32, f32); 4] = [(0xF457_7A0D, 392.0), (0xEA6F_5480, 428.0), (0xE6D2_4452, 464.0), (0xF290_87B3, 500.0)];
+/// The medals' textures (#742, from play_endmenu.rs's end screen and the menus' own): completed
+/// and all-cash per difficulty, their dim placeholders, and DNA's and its dim.
+const MEDAL_COMPLETE: [u32; 3] = [0xEF02_24C4, 0x12E4_A006, 0x001B_DB97];
+const MEDAL_CASH: [u32; 3] = [0xE3FA_BE34, 0x1E1C_3AF6, 0x0CE3_4167];
+const MEDAL_DIM: [u32; 3] = [0xF7F1_7ABC, 0x106F_E748, 0x1A56_C51C];
+const MEDAL_DNA: u32 = 0x08B1_797B;
+const MEDAL_DNA_DIM: u32 = 0x0897_75D1;
+/// The carousel's three preview pictures (h_e1e43af2 at 106 102, 394 x 140; the pictures 128 x
+/// 128), as play_menu.rs's MULTIPLAYER has them: the ones beside the selected mission at x 106 and
+/// 372, the selected at 239, all at y 108; its arrows (texture h_158f87c1) at x 76 and 509.
+const CAROUSEL_AT: [Vec2; 3] = [Vec2::new(106.0, 108.0), Vec2::new(239.0, 108.0), Vec2::new(372.0, 108.0)];
+const CAROUSEL_SIZE: Vec2 = Vec2::new(128.0, 128.0);
+const ARROW: u32 = 0x158F_87C1;
+const ARROW_AT: [f32; 2] = [76.0, 509.0];
+const ARROW_SIZE: Vec2 = Vec2::new(20.0, 128.0);
+/// The hairline round the selected preview (2 units, as the MULTIPLAYER carousel's: play_menu.rs).
+const SELECTED_BORDER: f32 = 2.0;
+/// The carousel's scroll sound (h_1dffc5a1, play_menu.rs's SND_CHANGE).
+const SND_CHANGE: u32 = 0x1DFF_C5A1;
 
 /// The path's screens (play_menu.rs `Screen::Campaign`), in take01's order, SELECT PROFILE's own (#744:
 /// the profile's ENTER NAME, PROFILE OPTIONS and the profiles' message box) and SELECT CAMPAIGN's message
@@ -215,6 +270,8 @@ pub enum Step {
     Slot,
     Name,
     Difficulty,
+    /// SELECT MISSION (h_16ddaa42), #742: the campaign's open missions, the one taken in `Path::mission`
+    SelectMission,
     Join,
     /// New Profile's ENTER NAME (h_105c24bb)
     ProfileName,
@@ -227,6 +284,9 @@ pub enum Step {
     /// limit, a campaign that doesn't read, ENTER NAME's DONE) or one of the list's messages; its parent is
     /// SELECT CAMPAIGN (play_menu.rs `b_target`), which closing it steps back to
     CampaignBox,
+    /// SELECT MISSION's replay question (#742): another mission's start would lose the progress of
+    /// the one the campaign resumes in; A goes on to JOIN CAMPAIGN, B back to SELECT MISSION
+    MissionBox,
 }
 
 impl Step {
@@ -238,10 +298,11 @@ impl Step {
             Step::Slot => M_SLOT,
             Step::Name => M_NAME,
             Step::Difficulty => M_DIFFICULTY,
+            Step::SelectMission => M_SELECT,
             Step::Join => M_JOIN,
             Step::ProfileName => M_PROFILE_NAME,
             Step::ProfileOptions => M_PROFILE_OPTIONS,
-            Step::ProfileBox | Step::CampaignBox => options::M_MESSAGE_BOX,
+            Step::ProfileBox | Step::CampaignBox | Step::MissionBox => options::M_MESSAGE_BOX,
         }
     }
 }
@@ -258,6 +319,9 @@ pub(super) enum Ask {
     /// a refusal, A alone (the game's +0x34 box): its words (their text id when they are the game's,
     /// `saves::words_id`, else Reloaded's reason as it is) and the screen A goes back to
     Refused { id: Option<u32>, text: String, then: Step },
+    /// SELECT MISSION's replay question (#742, h_1ec45449): the name of the mission whose progress
+    /// another mission's START loses; A goes on, B back to SELECT MISSION
+    Replay(String),
 }
 
 /// Where the player is on the path: each screen's choice.
@@ -283,6 +347,9 @@ pub struct Path {
     extra: bool,
     /// SELECT DIFFICULTY's button (0 STANDARD, 1 HARD, 2 BRUTAL)
     difficulty: usize,
+    /// SELECT MISSION's row, in `mission_rows`' order, when the screen was on the path: None when
+    /// SELECT DIFFICULTY passed it (a new campaign, or no save's mission list)
+    mission: Option<usize>,
     /// JOIN CAMPAIGN: the first controller has picked its character
     joined: bool,
     /// SELECT CAMPAIGN's saved campaigns, by name, as the store listed them when it opened (#741)
@@ -363,6 +430,8 @@ pub struct CampaignData {
     /// see CampaignMenus
     difficulties: [i64; 3],
     missions: Missions,
+    /// campaign-bf's levels (`Game::campaign`): SELECT MISSION's data (#742)
+    levels: Vec<CampaignLevel>,
     default_flags: GameFlags,
 }
 
@@ -379,6 +448,8 @@ pub struct CampaignMenus {
     /// campaign-bf's missions (`Game::missions`): the level START plays and the days the campaign's
     /// save sets its progress by (#741, play_campaign_saves.rs)
     missions: Missions,
+    /// campaign-bf's levels (`Game::campaign`): SELECT MISSION's names, planets, ids and previews (#742)
+    levels: Vec<CampaignLevel>,
     /// a new campaign's flags, common's default-gameflags (`Game::default_flags`): a new campaign's
     /// file holds them (0x7e570), and a saved one's file is read over them (#741)
     default_flags: GameFlags,
@@ -387,9 +458,15 @@ pub struct CampaignMenus {
 /// Gather the path's data (see CampaignData).
 pub fn gather(game: &mut Game) -> CampaignData {
     let menus = game.menus.clone();
-    let mut wanted: Vec<u32> = vec![TEX_PICTURE, ICON12_ATLAS];
+    let mut wanted: Vec<u32> = vec![TEX_PICTURE, ICON12_ATLAS, ARROW];
+    // SELECT MISSION's dynamic pictures (#742): its medals and the missions' previews
+    wanted.extend(MEDAL_COMPLETE);
+    wanted.extend(MEDAL_CASH);
+    wanted.extend(MEDAL_DIM);
+    wanted.extend([MEDAL_DNA, MEDAL_DNA_DIM]);
+    wanted.extend(game.campaign.iter().map(|l| l.preview));
     // (and the OPTIONS screen's menus: its panel, the spinner's arrows; play_settings_menu.rs)
-    let path = [M_TYPE, M_PROFILE, M_SLOT, M_NAME, M_DIFFICULTY, M_JOIN, M_CHARACTER, M_READY, M_FREE, M_PROFILE_NAME];
+    let path = [M_TYPE, M_PROFILE, M_SLOT, M_NAME, M_DIFFICULTY, M_SELECT, M_JOIN, M_CHARACTER, M_READY, M_FREE, M_PROFILE_NAME];
     for m in path.into_iter().chain(super::options::MENUS) {
         let Some(menu) = menus.menus.get(&m) else { continue };
         for item in &menu.items {
@@ -406,19 +483,24 @@ pub fn gather(game: &mut Game) -> CampaignData {
     wanted.sort();
     wanted.dedup();
     let textures = wanted.into_iter().filter_map(|t| game.texture_rgba(t).map(|px| (t, px))).collect();
+    // (the results' folders aren't in default-gameflags: make them, so a save's results read in)
+    let mut default_flags = game.default_flags.clone();
+    super::super::flags::ensure_mission_results(&mut default_flags, &game.missions);
+    // (the game's own defaults carry the folders too: a mission's end saves over them, play_endmenu.rs)
+    game.default_flags = default_flags.clone();
     CampaignData { menus, textures, difficulties: game.difficulty_settings.unwrap_or([-4, 0, 4]), missions: game.missions.clone(),
-                   default_flags: game.default_flags.clone() }
+                   levels: game.campaign.clone(), default_flags }
 }
 
 /// Put the path's data in the world (its textures as images).
 pub fn install(world: &mut World, data: CampaignData) {
-    let CampaignData { menus, textures, difficulties, missions, default_flags } = data;
+    let CampaignData { menus, textures, difficulties, missions, levels, default_flags } = data;
     let mut assets = world.resource_mut::<Assets<Image>>();
     let images = textures.into_iter().map(|(t, (w, hgt, px))| (t, (assets.add(Image::new(
         bevy::render::render_resource::Extent3d { width: w, height: hgt, depth_or_array_layers: 1 },
         bevy::render::render_resource::TextureDimension::D2, px, bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
         bevy::asset::RenderAssetUsages::default())), Vec2::new(w as f32, hgt as f32)))).collect();
-    world.insert_resource(CampaignMenus { menus, images, difficulties, missions, default_flags });
+    world.insert_resource(CampaignMenus { menus, images, difficulties, missions, levels, default_flags });
 }
 
 /// What the path's input needs besides the front end's own: its data, the campaign's flags (the one
@@ -920,22 +1002,30 @@ pub fn build(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, string
         eprintln!("menu: game-options has no menu h_{:08x}", step.menu());
         return;
     };
-    if matches!(step, Step::ProfileBox | Step::CampaignBox) {
+    if matches!(step, Step::ProfileBox | Step::CampaignBox | Step::MissionBox) {
         // (the box alone over the background, as the game's: take03 2.8 s, take04, take08 9.5 s)
         message_box(commands, screen, cm, strings, menu, path.ask.as_ref());
         return;
     }
     let none = |_: u32| None;
-    pictures(commands, screen, cm, menu, menu.at, &none, None);
+    // (SELECT MISSION's medal items draw their own textures, the mission's: #742)
+    let draw_menu = if step == Step::SelectMission {
+        GameMenu { items: menu.items.iter().filter(|i| !MEDAL_ITEMS.iter().any(|(n, _)| *n == i.name)).cloned().collect(), ..menu.clone() }
+    } else {
+        menu.clone()
+    };
+    pictures(commands, screen, cm, &draw_menu, menu.at, &none, None);
     let hidden = match step {
         Step::Type => buttons(commands, screen, cm, strings, menu, path.kind, now),
         Step::Difficulty => buttons(commands, screen, cm, strings, menu, path.difficulty, now),
         _ => vec![],
     };
     // (SELECT PROFILE's detail texts are the profile's settings: left empty, #27)
-    texts(commands, screen, cm, strings, menu, menu.at, &hidden, &|_| None);
+    let filled = |name: u32| if step == Step::SelectMission { mission_text(cm, strings, path, name) } else { None };
+    texts(commands, screen, cm, strings, menu, menu.at, &hidden, &filled);
     let rows = profiles.map(|p| p.rows(strings)).unwrap_or_default();
     match step {
+        Step::SelectMission => select_mission(commands, screen, cm, path),
         Step::Profile => list(commands, screen, cm, menu, &rows, path.profile, path.top, now),
         Step::Slot => list(commands, screen, cm, menu, &slot_rows(strings, path), path.slot, path.slot_window.top(), now),
         Step::Name | Step::ProfileName => keyboard(commands, screen, cm, strings, menu, &path.name, path.fresh, path.key, path.extra),
@@ -973,6 +1063,7 @@ fn message_box(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, stri
     let (words, both) = match ask {
         Ask::Delete => (string(strings, S_DELETE_PROFILE), true),
         Ask::DeleteCampaign(_) => (string(strings, S_DELETE_CAMPAIGN), true),
+        Ask::Replay(name) => (string(strings, S_REPLAY_WARNING).replacen("%s", name, 1), true),
         Ask::Refused { id, text, .. } => (id.and_then(|i| strings.get(&i).cloned()).unwrap_or_else(|| text.clone()), false),
     };
     let none = |_: u32| None;
@@ -991,6 +1082,217 @@ fn message_box(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, stri
             }
             ItemKind::Legend { button, label } if both || item.name != I_BOX_BACK => legend(commands, screen, cm, strings, endmenu::BOX_AT, item, *button, *label, true),
             _ => {}
+        }
+    }
+}
+
+/// The flags SELECT MISSION shows: the campaign's saved flags when there is a campaign taken, else the
+/// defaults (a new campaign's).
+fn path_flags<'a>(path: &'a Path, cm: &'a CampaignMenus) -> &'a GameFlags {
+    path.chosen.as_ref().map_or(&cm.default_flags, |c| &c.flags)
+}
+
+/// Whether the campaign taken is named VENGAR: the game opens every mission for it, whatever its
+/// progress (0x40cd64; leads §3.1, §3.5).
+fn is_vengar(path: &Path) -> bool {
+    path.chosen.as_ref().is_some_and(|c| c.name.eq_ignore_ascii_case("VENGAR"))
+}
+
+/// The campaign missions in day order (the mission list's own), their indexes in `Missions::missions`.
+fn mission_indices(cm: &CampaignMenus) -> Vec<usize> {
+    cm.missions.missions.iter().enumerate().filter(|(_, m)| m.id != 0 && m.day > 0).map(|(i, _)| i).collect()
+}
+
+/// The mission whose zone the save resumes in and the zone's index in it (#741's `RESUME_ZONE`).
+fn resume_mission(cm: &CampaignMenus, flags: &GameFlags) -> Option<(usize, usize)> {
+    let zone = flags.value(&play_flags::RESUME_ZONE).map_or(0, |v| v.as_int() as u32);
+    let (m, z) = cm.missions.zone_by_hash(zone)?;
+    let mission = cm.missions.missions.iter().position(|x| x.id == m.id)?;
+    let at = m.zones.iter().position(|x| x.file == z.file)?;
+    Some((mission, at))
+}
+
+/// The missions SELECT MISSION shows (#742): a campaign in progress shows the missions through the
+/// one it resumes at, then the first mission after it locked; a finished campaign (or one the
+/// tutorial hasn't a progress for) shows them all. A new campaign doesn't reach the screen
+/// (`select_shown`).
+fn mission_rows(cm: &CampaignMenus, flags: &GameFlags, vengar: bool) -> Vec<usize> {
+    let all = mission_indices(cm);
+    if all.is_empty() || !select_shown(flags, vengar) || vengar {
+        return all;
+    }
+    let progress = flags.value(&play_flags::PROGRESS).map_or(0, |v| v.as_int()).max(0) as usize;
+    if progress >= all.len() {
+        return all;
+    }
+    let open = progress.saturating_sub(1).min(all.len() - 1);
+    let mut rows = all[..=open].to_vec();
+    if open + 1 < all.len() {
+        rows.push(all[open + 1]);
+    }
+    rows
+}
+
+/// Whether a campaign opens SELECT MISSION: a saved campaign whose progress is at least the first
+/// mission past the tutorial (the session's +0x48 under 2 skips it, FUN_000f3fb0), or its `vengar`
+/// flag (the end).
+fn select_shown(flags: &GameFlags, vengar: bool) -> bool {
+    flags.value(&play_flags::PROGRESS).map_or(0, |v| v.as_int()) >= 2 || vengar
+}
+
+/// A mission's state on SELECT MISSION (#742).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum MissionState {
+    /// the first mission after the one the campaign resumes at: not taken yet
+    Locked,
+    /// the mission the campaign resumes in, at a later zone
+    InProgress,
+    /// a mission whose completed medal is set
+    Complete,
+    /// an open mission not started
+    Available,
+}
+
+/// Whether any difficulty's completed medal is set for `mission`.
+fn mission_done(flags: &GameFlags, mission: u32) -> bool {
+    play_flags::MEDAL_BITS[..3].iter().any(|&bit| {
+        flags.value(&play_flags::mission_result_path(mission, &[play_flags::MEDALS, bit])).is_some_and(|v| v.as_bool())
+    })
+}
+
+/// A mission's state on SELECT MISSION: Locked for the last row while the progress is before the end,
+/// In Progress when the save resumes in it past its first zone, else Complete or Available.
+fn mission_state(cm: &CampaignMenus, flags: &GameFlags, rows: &[usize], at: usize, vengar: bool) -> MissionState {
+    let Some(&mission) = rows.get(at) else { return MissionState::Available };
+    let resume = resume_mission(cm, flags);
+    let progress = flags.value(&play_flags::PROGRESS).map_or(0, |v| v.as_int()).max(0) as usize;
+    let locked = !vengar && at + 1 == rows.len() && progress < mission_indices(cm).len();
+    if locked {
+        return MissionState::Locked;
+    }
+    if resume.is_some_and(|(m, _)| m == mission) {
+        if resume.is_some_and(|(_, z)| z > 0) {
+            return MissionState::InProgress;
+        }
+    }
+    if mission_done(flags, cm.missions.missions[mission].id) {
+        MissionState::Complete
+    } else {
+        MissionState::Available
+    }
+}
+
+/// The status word's string id for a state.
+fn status_word(state: MissionState) -> u32 {
+    match state {
+        MissionState::Locked => S_LOCKED,
+        MissionState::InProgress => S_IN_PROGRESS,
+        MissionState::Complete => S_MISSION_COMPLETE,
+        MissionState::Available => S_AVAILABLE,
+    }
+}
+
+/// A campaign level by its mission id.
+fn mission_level<'a>(cm: &'a CampaignMenus, id: u32) -> Option<&'a CampaignLevel> {
+    cm.levels.iter().find(|l| l.id == id)
+}
+
+/// A mission's name in the game's words, else its hash.
+fn mission_name(cm: &CampaignMenus, strings: &HashMap<u32, String>, mission: usize) -> String {
+    let id = cm.missions.missions[mission].id;
+    mission_level(cm, id).map(|l| string(strings, l.name)).filter(|s| !s.is_empty()).unwrap_or_else(|| format!("h_{id:08x}"))
+}
+
+/// The best and max scores and the medals SELECT MISSION shows for a mission, in the item order
+/// (DNA, BRUTAL, HARD, STANDARD; B2: the rightmost icon is STANDARD, the gold all-cash one): the
+/// DNA canister or its dim; each difficulty's completed or all-cash medal when earned, else its
+/// dim placeholder.
+fn mission_medals(flags: &GameFlags, mission: u32) -> [u32; 4] {
+    let bit = |b: usize| flags.value(&play_flags::mission_result_path(mission, &[play_flags::MEDALS, play_flags::MEDAL_BITS[b]])).is_some_and(|v| v.as_bool());
+    let medal = |d: usize| {
+        let done = bit(d);
+        let cash = bit(3 + d);
+        if done || cash { if cash { MEDAL_CASH[d] } else { MEDAL_COMPLETE[d] } } else { MEDAL_DIM[d] }
+    };
+    [if bit(6) { MEDAL_DNA } else { MEDAL_DNA_DIM }, medal(2), medal(1), medal(0)]
+}
+
+/// SELECT MISSION's static texts' fill (#742): the mission `Path::mission` points at in `mission_rows`.
+/// Day, planet, status and score replace their labels' `%d` / `%s`; the score is left out for a
+/// locked mission and for one the campaign hasn't passed (the game's "below progress").
+fn mission_text(cm: &CampaignMenus, strings: &HashMap<u32, String>, path: &Path, name: u32) -> Option<Option<String>> {
+    let flags = path_flags(path, cm);
+    let vengar = is_vengar(path);
+    let rows = mission_rows(cm, flags, vengar);
+    let at = path.mission.unwrap_or(0).min(rows.len().checked_sub(1)?);
+    let mission = *rows.get(at)?;
+    let data = &cm.missions.missions[mission];
+    let level = mission_level(cm, data.id);
+    let state = mission_state(cm, flags, &rows, at, vengar);
+    match name {
+        I_MISSION_NAME => Some(Some(mission_name(cm, strings, mission))),
+        I_MISSION_DAY => Some(Some(string(strings, S_MISSION_DAY).replacen("%d", &data.day.to_string(), 1))),
+        I_MISSION_PLANET => Some(Some(string(strings, S_MISSION_PLANET).replacen("%s", &level.map_or_else(String::new, |l| string(strings, l.planet)), 1))),
+        I_MISSION_STATUS => Some(Some(string(strings, S_MISSION_STATUS).replacen("%s", &string(strings, status_word(state)), 1))),
+        I_MISSION_SCORE => {
+            let progress = flags.value(&play_flags::PROGRESS).map_or(0, |v| v.as_int()).max(0) as usize;
+            let show = state != MissionState::Locked && at + 1 < progress;
+            if !show {
+                return Some(None);
+            }
+            let best = flags.value(&play_flags::mission_result_path(data.id, &[play_flags::BEST_SCORE])).map_or(0, |v| v.as_int());
+            let max = flags.value(&play_flags::mission_result_path(data.id, &[play_flags::MAX_SCORE])).map_or(0, |v| v.as_int());
+            let percent = if max > 0 { best * 100 / max } else { 0 };
+            Some(Some(string(strings, S_MISSION_SCORE).replacen("%d", &best.to_string(), 1).replacen("%d", &max.to_string(), 1)
+                .replacen("%d", &percent.to_string(), 1)))
+        }
+        _ => None,
+    }
+}
+
+/// The replay warning for taking row `at` (#742): the mission the campaign resumes in, when another
+/// mission's start would lose its progress (a mission before it in the list, with the save's zone a
+/// later zone of the resumed mission). The name the warning's `%s` takes; None when the start loses
+/// nothing (the resumed mission's own start, the locked mission's refused press, or a first zone).
+fn replay_warning(cm: &CampaignMenus, strings: &HashMap<u32, String>, flags: &GameFlags, rows: &[usize], at: usize) -> Option<String> {
+    let (resume, zone) = resume_mission(cm, flags)?;
+    if zone == 0 {
+        return None;
+    }
+    let open = rows.iter().position(|&i| i == resume)?;
+    (at < open).then(|| mission_name(cm, strings, resume))
+}
+
+/// SELECT MISSION's pictures (#742): the selected mission's preview and the two beside it (wrapping),
+/// the selected one outlined, the carousel's arrows, and its four medals. The texts are `texts`'.
+fn select_mission(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, path: &Path) {
+    let flags = path_flags(path, cm);
+    let rows = mission_rows(cm, flags, is_vengar(path));
+    if rows.is_empty() {
+        return;
+    }
+    let at = path.mission.unwrap_or(0).min(rows.len() - 1);
+    for (slot, step) in [(0usize, -1isize), (1, 0), (2, 1)] {
+        let k = (at as isize + step).rem_euclid(rows.len() as isize) as usize;
+        let Some(level) = mission_level(cm, cm.missions.missions[rows[k]].id) else { continue };
+        let Some((image, _)) = cm.images.get(&level.preview) else { continue };
+        let at = CAROUSEL_AT[slot];
+        if slot == 1 {
+            let frame = Node { border: UiRect::all(Val::Px(SELECTED_BORDER)), ..super::super::hud::at(at.x - SELECTED_BORDER, at.y - SELECTED_BORDER,
+                CAROUSEL_SIZE.x + 2.0 * SELECTED_BORDER, CAROUSEL_SIZE.y + 2.0 * SELECTED_BORDER) };
+            commands.spawn((frame, BorderColor(Color::WHITE), ChildOf(screen)));
+        }
+        picture(commands, screen, image, at, CAROUSEL_SIZE, Color::WHITE, false, true);
+    }
+    if let Some((image, _)) = cm.images.get(&ARROW) {
+        for (x, flip) in [(ARROW_AT[0], true), (ARROW_AT[1], false)] {
+            picture(commands, screen, image, Vec2::new(x, CAROUSEL_AT[1].y), ARROW_SIZE, Color::WHITE, flip, true);
+        }
+    }
+    let medals = mission_medals(flags, cm.missions.missions[rows[at]].id);
+    for ((_, x), texture) in MEDAL_ITEMS.iter().zip(medals) {
+        if let Some((image, _)) = cm.images.get(&texture) {
+            picture(commands, screen, image, Vec2::new(*x, 338.0), Vec2::splat(32.0), Color::WHITE, false, true);
         }
     }
 }
@@ -1128,12 +1430,16 @@ pub fn for_shot(name: &str, strings: &HashMap<u32, String>, cm: Option<&Campaign
         "slot" => Step::Slot,
         "name" => Step::Name,
         "difficulty" => Step::Difficulty,
+        "mission" => Step::SelectMission,
         "join" => Step::Join,
         _ => Step::Type,
     };
     let mut path = Path::default();
     if let Some(cm) = cm {
         new_name(&mut path, strings, cm);
+        if step == Step::SelectMission {
+            path.mission = Some(0);
+        }
     }
     (Screen::Campaign(step), path)
 }
@@ -1241,7 +1547,7 @@ fn profile_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &
 fn box_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, cm: &CampaignMenus, keep: &mut ProfileParams,
              settings: &mut ResMut<super::super::Settings>, kept: &mut CampaignSaves) {
     let Some(ask) = menu.path.ask.clone() else {
-        let list = if menu.screen == Screen::Campaign(Step::CampaignBox) { Step::Slot } else { Step::Profile };
+        let list = if menu.screen == Screen::Campaign(Step::CampaignBox) { Step::Slot } else if menu.screen == Screen::Campaign(Step::MissionBox) { Step::SelectMission } else { Step::Profile };
         menu.screen = Screen::Campaign(list);
         return;
     };
@@ -1285,6 +1591,15 @@ fn box_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx,
         Ask::DeleteCampaign(_) if asked.back => {
             menu.path.ask = None;
             menu.screen = Screen::Campaign(Step::Slot);
+        }
+        Ask::Replay(_) if asked.select => {
+            menu.path.ask = None;
+            menu.path.joined = false;
+            go_to(commands, sfx, menu, Step::Join);
+        }
+        Ask::Replay(_) if asked.back => {
+            menu.path.ask = None;
+            menu.screen = Screen::Campaign(Step::SelectMission);
         }
         Ask::Refused { then, .. } if asked.select => {
             menu.path.ask = None;
@@ -1371,7 +1686,7 @@ fn step_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx
             profile_input(commands, menu, asked, sfx, cm, keep, settings, strings, &mut params.kept);
         }
         Step::ProfileName => profile_name_input(commands, menu, asked, sfx, cm, opts, strings, now),
-        Step::ProfileBox | Step::CampaignBox => {
+        Step::ProfileBox | Step::CampaignBox | Step::MissionBox => {
             let (keep, settings) = opts.profiles();
             box_input(commands, menu, asked, sfx, cm, keep, settings, &mut params.kept);
         }
@@ -1418,14 +1733,26 @@ fn step_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx
             }
         }
         Step::Name => name_input(commands, menu, asked, sfx, cm, strings, opts.profiles().0),
+        Step::SelectMission => select_mission_input(commands, menu, asked, sfx, cm, strings),
         Step::Difficulty => {
             let mut pick = menu.path.difficulty;
             if step_pick(commands, sfx, &mut pick, 3, asked) {
                 menu.path.difficulty = pick;
             } else if asked.select {
-                // (SELECT MISSION passed: a new campaign's one mission; a saved one's is #742's)
+                // (#742: a new campaign (progress under 2) passes SELECT MISSION, the game's own
+                // FUN_000f3fb0; a saved one opens on the mission it resumes in)
+                let shown = select_shown(path_flags(&menu.path, cm), is_vengar(&menu.path));
                 menu.path.joined = false;
-                go_to(commands, sfx, menu, Step::Join);
+                if shown {
+                    let flags = path_flags(&menu.path, cm);
+                    let rows = mission_rows(cm, flags, is_vengar(&menu.path));
+                    let at = resume_mission(cm, flags).and_then(|(m, _)| rows.iter().position(|&i| i == m)).unwrap_or(0);
+                    menu.path.mission = Some(at);
+                    go_to(commands, sfx, menu, Step::SelectMission);
+                } else {
+                    menu.path.mission = None;
+                    go_to(commands, sfx, menu, Step::Join);
+                }
             } else if asked.back {
                 // (SELECT CAMPAIGN again, on the campaign taken: take06 36.8 s, CAMP002 just made)
                 let on = menu.path.chosen.as_ref().map(|c| c.name.clone());
@@ -1448,10 +1775,47 @@ fn step_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx
                 if menu.path.joined {
                     menu.path.joined = false;
                 } else {
-                    menu.screen = Screen::Campaign(Step::Difficulty);
+                    // (#742: back to the mission list when the path came through it; a new campaign's
+                    // no list, SELECT DIFFICULTY as the game's)
+                    menu.screen = Screen::Campaign(if menu.path.mission.is_some() { Step::SelectMission } else { Step::Difficulty });
                 }
             }
         }
+    }
+}
+
+/// SELECT MISSION's presses (#742): left / right scroll the carousel (wrapping) with its sound; A
+/// takes the mission, or on the locked one gives the error sound, or opens the replay question when
+/// the start would lose the resumed mission's later zone (to JOIN CAMPAIGN on A); B goes back to
+/// SELECT DIFFICULTY (the screen's own, as play_menu.rs's b_target has it).
+fn select_mission_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, cm: &CampaignMenus, strings: &HashMap<u32, String>) {
+    let flags = path_flags(&menu.path, cm);
+    let vengar = is_vengar(&menu.path);
+    let rows = mission_rows(cm, flags, vengar);
+    if rows.is_empty() {
+        play(commands, sfx, SND_ERROR);
+        return;
+    }
+    let mut at = menu.path.mission.unwrap_or(0).min(rows.len() - 1);
+    if asked.left || asked.right {
+        let next = if asked.left { (at + rows.len() - 1) % rows.len() } else { (at + 1) % rows.len() };
+        if next != at {
+            at = next;
+            menu.path.mission = Some(at);
+            play(commands, sfx, SND_CHANGE);
+        }
+    } else if asked.select {
+        if mission_state(cm, flags, &rows, at, vengar) == MissionState::Locked {
+            play(commands, sfx, SND_ERROR);
+        } else if let Some(name) = replay_warning(cm, strings, flags, &rows, at) {
+            menu.path.ask = Some(Ask::Replay(name));
+            go_to(commands, sfx, menu, Step::MissionBox);
+        } else {
+            menu.path.joined = false;
+            go_to(commands, sfx, menu, Step::Join);
+        }
+    } else if asked.back {
+        menu.screen = Screen::Campaign(Step::Difficulty);
     }
 }
 
@@ -1618,8 +1982,9 @@ pub(super) fn key_step(kb: &Keyboard, key: usize, asked: &Asked) -> Option<usize
 }
 
 /// JOIN CAMPAIGN's START (see the module notes): the campaign taken (a new one's flags the defaults,
-/// a saved one's its file's) at the difficulty chosen and at the zone it resumes at
-/// (`campaign_saves::start_level`), saved there (`campaign_saves::restart`, 0x7ede0) and made the
+/// a saved one's its file's) at the difficulty chosen, at the mission SELECT MISSION took (or the zone
+/// the save resumes at: `campaign_saves::start_level_for`), saved there (`campaign_saves::restart`,
+/// 0x7ede0) and made the
 /// install file's last campaign, with the profile in force its last profile (`campaign_saves::played`,
 /// FUN_00102210); the status line's saves (take01's three, whatever was written), the zone's
 /// pre-movies, then LOADING and the zone.
@@ -1629,7 +1994,16 @@ fn begin(commands: &mut Commands, menu: &mut Menu, sfx: &Sfx, (cm, strings): (&C
         Some(c) => (c.flags.clone(), Some(c.name.clone())),
         None => (cm.default_flags.clone(), None),
     };
-    let Some((mission_id, zone, file)) = campaign_saves::start_level(&cm.missions, &flags) else {
+    // (#742: the mission SELECT MISSION took, when the path came through it)
+    let selected = menu.path.mission.and_then(|at| {
+        let rows = mission_rows(cm, &flags, is_vengar(&menu.path));
+        rows.get(at).and_then(|&i| cm.missions.missions.get(i))
+    });
+    let start = match selected {
+        Some(m) => campaign_saves::start_level_for(&cm.missions, &flags, Some(m)),
+        None => campaign_saves::start_level(&cm.missions, &flags),
+    };
+    let Some((mission_id, zone, file)) = start else {
         eprintln!("menu: the campaign has no mission to start");
         play(commands, sfx, SND_ERROR);
         return;
@@ -1756,6 +2130,8 @@ fn animations(commands: &mut Commands, sfx: Option<&Sfx>, clicked: &mut Clicked,
 #[cfg(test)]
 mod tests {
     use super::*;
+    use bf_viewer::bf::campaign::{Mission, Zone};
+    use bf_viewer::bf::gameflags::FlagValue;
     use bf_viewer::bf::menus::Key;
 
     /// ENTER NAME's keys from the data's layout: ten 40-unit slots a row, centred in the 420-unit
@@ -1839,6 +2215,38 @@ mod tests {
         let (born, pulsing) = first.phase();
         let worked_out = ECHO_TIME + ((89.0 * dt - ECHO_TIME) / ECHO_PULSE).floor() * ECHO_PULSE;
         assert!(pulsing && born == 88.0 * dt && (worked_out - 5.9).abs() < 1e-4, "{born} {worked_out}");
+    }
+
+    /// SELECT MISSION's list and states (#742): progress 4 opens missions 1-4, then mission 5
+    /// Locked!; the resumed mission (M02_b) is In Progress; a campaign named VENGAR opens all 18
+    /// even at progress 0.
+    #[test]
+    fn the_mission_list_stops_at_progress_and_locks_the_next() {
+        let zone = |f: &str| Zone { file: f.into(), unavailable: vec![] };
+        let missions = Missions {
+            missions: [("m00", 1), ("m01", 3), ("e01", 9), ("m02", 17), ("e05", 34)].iter().enumerate().map(|(_, (id, day))| Mission {
+                id: h(id), day: *day,
+                zones: if *id == "m02" { vec![zone("m02_a"), zone("m02_b")] } else { vec![zone(&format!("{id}_a"))] },
+                ..Mission::default()
+            }).collect(),
+            ..Missions::default()
+        };
+        let cm = CampaignMenus { menus: GameMenus::default(), images: HashMap::new(), difficulties: [-4, 0, 4], missions,
+                                 levels: vec![], default_flags: GameFlags::default() };
+        let mut flags = GameFlags::default();
+        flags.ensure(&play_flags::PROGRESS, FlagValue::Int(0));
+        flags.set(&play_flags::PROGRESS, FlagValue::Int(4));
+        flags.ensure(&play_flags::RESUME_ZONE, FlagValue::Int(0));
+        flags.set(&play_flags::RESUME_ZONE, FlagValue::Int(h("m02_b") as i32));
+        let rows = mission_rows(&cm, &flags, false);
+        assert_eq!(rows, vec![0, 1, 2, 3, 4]);
+        assert_eq!(mission_state(&cm, &flags, &rows, 0, false), MissionState::Available);
+        assert_eq!(mission_state(&cm, &flags, &rows, 3, false), MissionState::InProgress);
+        assert_eq!(mission_state(&cm, &flags, &rows, 4, false), MissionState::Locked);
+        let path = Path { chosen: Some(CampaignSave { name: "VENGAR".into(), flags: GameFlags::default() }), ..Path::default() };
+        assert!(is_vengar(&path));
+        assert!(select_shown(&GameFlags::default(), true));
+        assert_eq!(mission_rows(&cm, &GameFlags::default(), true).len(), 5);
     }
 
     /// SELECT CAMPAIGN's window (0x102e60) over 33 rows, 6 shown: it opens at the top on the first row,
