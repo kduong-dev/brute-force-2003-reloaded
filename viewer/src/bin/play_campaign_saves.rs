@@ -27,7 +27,7 @@
 //! moved off the extra marines): Reloaded has one player and no records of its own for them.
 
 use bevy::prelude::*;
-use bf_viewer::bf::campaign::Campaign as Missions;
+use bf_viewer::bf::campaign::{Campaign as Missions, Mission};
 use bf_viewer::bf::gameflags::GameFlags;
 
 use super::flags::{first_zone, Campaign, RESUME_ZONE};
@@ -80,13 +80,28 @@ pub fn default_name(names: &[String], word: &str) -> Option<String> {
     (1..).map(|n| format!("{word}{n:03}")).find(|name| !names.iter().any(|t| t.eq_ignore_ascii_case(name)))
 }
 
-/// The level a saved campaign's START plays (FUN_000f4c00 for the mission SELECT MISSION gives; that
-/// screen is #742's, so here the mission is the one the save resumes in): the zone its flags name
-/// (`RESUME_ZONE`) when one of the campaign's missions has it, else the first mission's first zone (a
-/// new campaign's: FUN_000f3fb0 skips SELECT MISSION for it; and a finished one's, whose zone is 0).
-/// The level's id (`Mission::id`, the briefing's), the zone's index in it and its archive.
+/// The level a saved campaign's START plays (FUN_000f4c00): the mission SELECT MISSION gives
+/// (`selected`), or, with no such screen (a new campaign's: FUN_000f3fb0 skips it), the mission the
+/// save resumes in. A selected mission starts at the zone its flags name (`RESUME_ZONE`) when that
+/// zone is one of its own (the mission in progress resumes where it stopped), else at its first
+/// zone; without a selected mission the zone the flags name, when one of the campaign's missions has
+/// it, else the first mission's first zone (a finished campaign's, whose zone is 0). The level's id
+/// (`Mission::id`, the briefing's), the zone's index in it and its archive.
 pub fn start_level(missions: &Missions, flags: &GameFlags) -> Option<(u32, usize, String)> {
+    start_level_for(missions, flags, None)
+}
+
+/// `start_level` with the mission SELECT MISSION took (#742), if any: that mission's zone, never
+/// another's.
+pub fn start_level_for(missions: &Missions, flags: &GameFlags, selected: Option<&Mission>) -> Option<(u32, usize, String)> {
     let zone = flags.value(&RESUME_ZONE).map_or(0, |v| v.as_int() as u32);
+    if let Some(m) = selected {
+        if let Some((_, z)) = missions.zone_by_hash(zone).filter(|(rm, _)| rm.id == m.id) {
+            let index = m.zones.iter().position(|y| y.file == z.file).unwrap_or(0);
+            return Some((m.id, index, z.file.clone()));
+        }
+        return Some((m.id, 0, m.zones.first()?.file.clone()));
+    }
     if let Some((m, z)) = missions.zone_by_hash(zone) {
         let index = m.zones.iter().position(|y| y.file == z.file).unwrap_or(0);
         return Some((m.id, index, z.file.clone()));
@@ -218,6 +233,21 @@ mod tests {
         assert_eq!(start_level(&m, &flags), Some((h("m01"), 1, "m01_b".into())));
         flags = flags_with_resume(h("m09_c"));
         assert_eq!(start_level(&m, &flags), Some((h("m00"), 0, "tutorial".into())));
+    }
+
+    /// SELECT MISSION's START (#742): the mission selected starts at its first zone; the mission
+    /// the save resumes in starts at the zone it stopped at (m01_b), and another selected mission
+    /// doesn't take that zone.
+    #[test]
+    fn a_selected_mission_starts_at_its_own_zone() {
+        let m = missions();
+        let flags = flags_with_resume(h("m01_b"));
+        let m01 = m.missions.iter().find(|x| x.id == h("m01")).unwrap();
+        let m00 = m.missions.iter().find(|x| x.id == h("m00")).unwrap();
+        assert_eq!(start_level_for(&m, &flags, Some(m01)), Some((h("m01"), 1, "m01_b".into())), "the resumed mission resumes its zone");
+        assert_eq!(start_level_for(&m, &flags, Some(m00)), Some((h("m00"), 0, "tutorial".into())), "another mission starts at its first zone");
+        let fresh = GameFlags::default();
+        assert_eq!(start_level_for(&m, &fresh, Some(m01)), Some((h("m01"), 0, "m01_a".into())));
     }
 
     /// START's last campaign and profile (`played`, #744's review): saved together, and in the run's record

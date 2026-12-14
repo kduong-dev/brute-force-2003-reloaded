@@ -43,8 +43,8 @@ const H_CASH: u32 = 0xF71C_3E99;
 const H_ENTRY: u32 = 0x1B85_35F0;
 /// The entry's h_f590f443: the mission's day, an int the level parser's handler stores at the level
 /// record's +0x14 (0x1a3fd8). SELECT MISSION shows it as "Day: n" (todo/27-saving-progress take05: the
-/// tutorial 1, Rescue Brutus 3, Cemetery Gates 9 ... The Anvil 157), and the campaign's progress is the
-/// day of the furthest mission reached (0x7e9b0: #741, src/bin/play_flags.rs `Campaign::mark_progress`).
+/// tutorial 1, Rescue Brutus 3, Cemetery Gates 9 ... The Anvil 157); the campaign's saved progress is
+/// the mission's 1-based index, not this day (0x7e9b0: #741/#742, `Campaign::mark_progress`).
 const H_DAY: u32 = 0xF590_F443;
 
 /// One of a mission's zones (a level archive).

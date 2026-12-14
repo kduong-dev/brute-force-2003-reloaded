@@ -55,7 +55,7 @@
 
 use std::collections::HashMap;
 
-use bf_viewer::bf::campaign::Objective;
+use bf_viewer::bf::campaign::{Campaign as Missions, Objective};
 use bf_viewer::bf::character::Game;
 use bf_viewer::bf::gameflags::{FlagValue, GameFlags};
 use bf_viewer::bf::hash::h;
@@ -84,15 +84,57 @@ const SLOT_RESETS: [u32; 5] = [0xE0D7_811B, H_MEMBER, 0xFE3F_3014, 0xF02F_13EB, 
 /// A slot's current-weapon (0x401f88): FUN_00084230 writes 0 to it with each slot it fills.
 const CURRENT_WEAPON: u32 = 0xFE3F_3014;
 /// The campaign's progress, `campaign/h_f8ea029f` (0x401f50: {campaign (0x401f68), h_f8ea029f}), an
-/// int of default-gameflags, 0 there: the day of the furthest mission reached (0x7e9b0,
-/// `Campaign::mark_progress`; take05's SELECT MISSION days, The Anvil's 157 kept as 158 past the end,
-/// todo/27-saving-progress). The session's campaign entry keeps a copy (+0x48) that FUN_000f3fb0
-/// reads: under 2, a new campaign, START skips SELECT MISSION.
+/// int of default-gameflags, 0 there: the furthest mission open, its 1-based index (0x7e9b0,
+/// `Campaign::mark_progress`; the leads' §1.3: "the zone's mission index + 1"; B3 stages 4 for
+/// missions 1-4, todo/27-saving-progress). The session's campaign entry keeps a copy (+0x48) that
+/// FUN_000f3fb0 reads: under 2, a new campaign, START skips SELECT MISSION.
 pub const PROGRESS: [u32; 2] = [h("campaign"), 0xF8EA_029F];
 /// The zone to resume the campaign at, `campaign/h_fa24c672` (0x401f58), an int of default-gameflags,
 /// 0 there: the zone's file-name hashed as a name (0x7e9b0; FUN_002383b0), which FUN_000f4c00 starts a
 /// chosen mission at when it is one of its zones (take07b's 0x1b65a547, m01_a after the tutorial).
 pub const RESUME_ZONE: [u32; 2] = [h("campaign"), 0xFA24_C672];
+/// The campaign's mission results, `campaign/mission-results/<mission id>` (leads for #27 §1.1
+/// and §4.1; #742): a folder the game adds as the first mission ends, not in
+/// default-gameflags. `best-score` and `max-score` are ints (the end screen's earned and the
+/// level's max), `medals/<bit>` bools: completed (difficulty order STANDARD, HARD, BRUTAL),
+/// all-cash (the same order), DNA (bit 6) and no-loss (bit 7).
+pub const MISSION_RESULTS: [u32; 2] = [h("campaign"), h("mission-results")];
+/// A result's best score (`h_5a8f4f2`, recovered by hashing; #27 leads §1.1).
+pub const BEST_SCORE: u32 = h("best-score");
+/// A result's max score (`h_8a4ea0e`, recovered by hashing; #27 leads §1.1).
+pub const MAX_SCORE: u32 = h("max-score");
+/// The result's medal bits' folder (h_4dfb6ef, recovered by hashing; #27 leads §1.1).
+pub const MEDALS: u32 = h("medals");
+/// The bits' names, by the leads' order (#27 §1.3; hashed from the folders' names): completed
+/// for STANDARD, HARD and BRUTAL, then all-cash for the three, DNA and no-loss.
+pub const MEDAL_BITS: [u32; 8] = [0xE5F4_6DD4, 0x128B_A530, 0xFD0B_BEE7, 0x0600_2363, 0x1631_122C, 0x1EFF_F050, 0x094A_D261, 0xE999_7F6E];
+/// The medal folder's bit for a difficulty: STANDARD's (n < 0) 0, HARD's 1, BRUTAL's (n > 0) 2.
+pub fn difficulty_bit(difficulty: i64) -> usize {
+    if difficulty < 0 { 0 } else if difficulty > 0 { 2 } else { 1 }
+}
+/// The path of a mission result's field (`field` is `BEST_SCORE`, `MAX_SCORE`, or `MEDALS` then a
+/// bit): campaign/mission-results/<mission>/<field>.
+pub fn mission_result_path(mission: u32, field: &[u32]) -> Vec<u32> {
+    let mut path = MISSION_RESULTS.to_vec();
+    path.push(mission);
+    path.extend_from_slice(field);
+    path
+}
+
+/// Adds every campaign mission's result records to a fresh flag tree (`GameFlags::ensure`), at the
+/// values a mission starts from (0 and false), so a saved campaign's results read into it (#742).
+/// The game's common/default-gameflags has no `mission-results`; the game adds them at the first
+/// mission's end, and a campaign's save carries them from then on.
+pub fn ensure_mission_results(flags: &mut GameFlags, missions: &Missions) {
+    for m in missions.missions.iter().filter(|m| m.id != 0 && m.day > 0) {
+        for field in [BEST_SCORE, MAX_SCORE] {
+            flags.ensure(&mission_result_path(m.id, &[field]), FlagValue::Int(0));
+        }
+        for bit in MEDAL_BITS {
+            flags.ensure(&mission_result_path(m.id, &[MEDALS, bit]), FlagValue::Bool(false));
+        }
+    }
+}
 /// The save-game cash folder campaign/save-game/cash's (0x402000-0x402008; h_ee573b51 hashes
 /// "cash") three totals (0x40200c-0x402014: h_e4a36406, h_19fd3207, h_f2a54161): FUN_000846b0
 /// writes 0 to each.
@@ -125,9 +167,10 @@ const FAILED: u32 = 0xFDC0_4956;
 const COMPLETED: u32 = 0xEB2F_F8CB;
 /// The flag names the logs know (hashed; the rest show as h_xxxxxxxx): the decoder's readable
 /// ones and the missions' folder (h_0630ae70 "missions", recovered by hashing).
-const FLAG_NAMES: [&str; 28] = ["campaign", "save-game", "character-1", "character-2", "character-3", "character-4", "archetype",
+const FLAG_NAMES: [&str; 31] = ["campaign", "save-game", "character-1", "character-2", "character-3", "character-4", "archetype",
     "weapon-one", "weapon-two", "current-weapon", "hit-points", "squad", "inventory", "item-count", "amount", "key", "cash",
-    "difficulty-setting", "tex", "brutus", "hawk", "flint", "missions", "state", "enabled", "max-score", "num-brief", "dna-archetype"];
+    "difficulty-setting", "tex", "brutus", "hawk", "flint", "missions", "state", "enabled", "max-score", "num-brief", "dna-archetype",
+    "mission-results", "best-score", "medals"];
 
 /// One entry of the cash record's map (FUN_0005c5e0 / FUN_0005c730's std::map node: key +0xc, sum
 /// +0x10, count +0x14).
@@ -263,22 +306,23 @@ impl Campaign {
     }
 
     /// The session's 0x7e9b0, which its save (0x7ee90) runs in a campaign before it writes (#741): the
-    /// progress (`PROGRESS`) raised to the day of the mission of the level asked for (`requested`), or,
-    /// when nothing is asked for after the last mission (`last`), to the day after the mission of the
-    /// level just played's (`previous`, the session's +0x68); the zone to resume at (`RESUME_ZONE`) the
-    /// name hash of the level asked for (FUN_002383b0 of the zone's file-name), or after the last
-    /// mission 0 (the value at 0x46d064, a zero in the XBE's BSS). Neither moves for a level no mission
-    /// has. Logged with BF_FLAG_LOG.
+    /// progress (`PROGRESS`) raised to the 1-based index of the mission of the level asked for
+    /// (`requested`), or, when nothing is asked for after the last mission (`last`), to the index of
+    /// the mission of the level just played (`previous`, the session's +0x68); the zone to resume at
+    /// (`RESUME_ZONE`) the name hash of the level asked for (FUN_002383b0 of the zone's file-name),
+    /// or after the last mission 0 (the value at 0x46d064, a zero in the XBE's BSS). Neither moves for
+    /// a level no mission has. Logged with BF_FLAG_LOG.
     pub fn mark_progress(&mut self, missions: &bf_viewer::bf::campaign::Campaign, requested: Option<&str>, previous: &str, last: bool) {
         let asked = requested.and_then(|r| missions.mission_of(r));
-        let day = match asked {
-            Some((m, _)) => Some(m.day),
-            None if last => missions.mission_of(previous).map(|(m, _)| m.day + 1),
+        let index = |m: &bf_viewer::bf::campaign::Mission| missions.missions.iter().position(|x| x.id == m.id).map(|i| i as i64 + 1);
+        let progress = match asked {
+            Some((m, _)) => index(m),
+            None if last => missions.mission_of(previous).and_then(|(m, _)| index(m)),
             None => None,
         };
         let now = self.flags.value(&PROGRESS).map_or(0, |v| v.as_int() as i64);
-        if let Some(day) = day.filter(|&d| d > now) {
-            self.write_int(&PROGRESS, day as i32, "0x7e9b0: the progress, the mission's day");
+        if let Some(progress) = progress.filter(|&d| d > now) {
+            self.write_int(&PROGRESS, progress as i32, "0x7e9b0: the progress, the mission's index");
         }
         let zone = match asked {
             Some((_, z)) => Some(h(&z.file)),
@@ -288,6 +332,43 @@ impl Campaign {
         if let Some(zone) = zone {
             self.write_int(&RESUME_ZONE, zone as i32, "0x7e9b0: the zone to resume at");
         }
+    }
+
+    /// Writes a mission's result when its end screen opens (#742): its folder made if the tree has
+    /// none, its best and max scores (the earned clamped above only by the max, so a negative best
+    /// stays negative), and the medals the mission earned at this difficulty (completed, all-cash,
+    /// DNA, no-loss), as the game does before it saves the campaign (0x106ef0). A best below the
+    /// stored one leaves it; a medal once earned stays. Logged with BF_FLAG_LOG.
+    pub fn record_mission_results(&mut self, mission: u32, earned: i32, max: i32, difficulty: i64, dna: bool, no_losses: bool, t: f32) {
+        let level = difficulty_bit(difficulty);
+        let best = if max > 0 { earned.min(max) } else { earned };
+        for field in [BEST_SCORE, MAX_SCORE] {
+            self.flags.ensure(&mission_result_path(mission, &[field]), FlagValue::Int(0));
+        }
+        let best_path = mission_result_path(mission, &[BEST_SCORE]);
+        let old_best = self.flags.value(&best_path).map_or(0, |v| v.as_int());
+        if best > old_best {
+            self.write_int(&best_path, best, "the mission's best score (#742)");
+        }
+        let max_path = mission_result_path(mission, &[MAX_SCORE]);
+        let old_max = self.flags.value(&max_path).map_or(0, |v| v.as_int());
+        if max > old_max {
+            self.write_int(&max_path, max.max(0), "the mission's max score (#742)");
+        }
+        let mut set = |bit: usize, on: bool| {
+            if !on {
+                return;
+            }
+            let path = mission_result_path(mission, &[MEDALS, MEDAL_BITS[bit]]);
+            self.flags.ensure(&path, FlagValue::Bool(false));
+            if !self.flags.value(&path).is_some_and(|v| v.as_bool()) {
+                self.write(&path, 1.0, "a mission's medal (#742)", t);
+            }
+        };
+        set(level, true);
+        set(3 + level, max > 0 && earned >= max);
+        set(6, dna);
+        set(7, no_losses);
     }
 
     /// FUN_00082160, before each save of the campaign (0x7ed30, 0x7ec40, 0x7ede0): the extra marines
@@ -792,6 +873,36 @@ mod tests {
         assert_eq!(award_key(2, 0), NO_NICE_NAME);
         assert_eq!(award_key(1, 0x1E0E_7531), 0);
         assert_eq!(award_key(0, 0x1E0E_7531), 0);
+    }
+
+    /// A mission's result (#742): the earned cash clamped to the max, the max kept, the current
+    /// difficulty's completed and all-cash bits, the DNA and the no-loss bits; a worse run leaves
+    /// the best, and a medal once earned stays.
+    #[test]
+    fn a_mission_result_keeps_the_best_and_medals() {
+        let mut campaign = Campaign::default();
+        fn bit(c: &Campaign, n: usize) -> bool {
+            c.flags.value(&mission_result_path(h("m02"), &[MEDALS, MEDAL_BITS[n]])).is_some_and(|v| v.as_bool())
+        }
+        campaign.record_mission_results(h("m02"), 50, 100, 0, true, true, 0.0);
+        assert_eq!(campaign.flags.value(&mission_result_path(h("m02"), &[BEST_SCORE])).map(|v| v.as_int()), Some(50));
+        assert_eq!(campaign.flags.value(&mission_result_path(h("m02"), &[MAX_SCORE])).map(|v| v.as_int()), Some(100));
+        assert_eq!((bit(&campaign, 0), bit(&campaign, 1), bit(&campaign, 2)), (false, true, false), "HARD completed");
+        assert_eq!((bit(&campaign, 3), bit(&campaign, 4), bit(&campaign, 5)), (false, false, false), "50 of 100 isn't all-cash");
+        assert!(bit(&campaign, 6) && bit(&campaign, 7), "DNA and no-loss");
+        campaign.record_mission_results(h("m02"), 40, 100, -4, false, false, 0.0);
+        assert_eq!(campaign.flags.value(&mission_result_path(h("m02"), &[BEST_SCORE])).map(|v| v.as_int()), Some(50), "a worse run leaves the best");
+        assert!(bit(&campaign, 0), "STANDARD's completed bit is added; HARD's stays");
+        assert!(bit(&campaign, 1) && bit(&campaign, 6) && bit(&campaign, 7), "earned medals stay");
+        campaign.record_mission_results(h("m02"), 120, 100, 4, false, false, 0.0);
+        assert_eq!(campaign.flags.value(&mission_result_path(h("m02"), &[BEST_SCORE])).map(|v| v.as_int()), Some(100), "the earned cash is clamped to the max");
+        assert!(bit(&campaign, 2) && bit(&campaign, 5), "BRUTAL completed and all-cash");
+        // (a negative best: the end screen's cash can be below 0, take05's -$3000; no clamp to 0)
+        let m03 = mission_result_path(h("m03"), &[BEST_SCORE]);
+        campaign.flags.ensure(&m03, FlagValue::Int(0));
+        campaign.flags.set(&m03, FlagValue::Int(-200));
+        campaign.record_mission_results(h("m03"), -100, 100, -4, false, false, 0.0);
+        assert_eq!(campaign.flags.value(&m03).map(|v| v.as_int()), Some(-100), "a negative run can improve a negative best");
     }
 
     /// An unnamed amount counts in the record's totals and the cash in all, with no entry.
