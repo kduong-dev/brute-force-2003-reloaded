@@ -255,6 +255,13 @@ const CAROUSEL_SIZE: Vec2 = Vec2::new(128.0, 128.0);
 const ARROW: u32 = 0x158F_87C1;
 const ARROW_AT: [f32; 2] = [76.0, 509.0];
 const ARROW_SIZE: Vec2 = Vec2::new(20.0, 128.0);
+/// The padlock over a locked mission's picture (the carousel style h_03268196's texture-2,
+/// h_eb0422cc: 64 x 64, centered in the 128-unit picture) and the tint its picture takes (the style's
+/// `color-disabled` 100 100 100 200). take06 48.8 s: the locked mission's picture is dark, the padlock
+/// is over it, and its name, day and planet are blank.
+const LOCK: u32 = 0xEB04_22CC;
+const LOCK_SIZE: f32 = 64.0;
+const LOCKED_TINT: Color = Color::srgba_u8(100, 100, 100, 200);
 /// The hairline round the selected preview (2 units, as the MULTIPLAYER carousel's: play_menu.rs).
 const SELECTED_BORDER: f32 = 2.0;
 /// The carousel's scroll sound (h_1dffc5a1, play_menu.rs's SND_CHANGE).
@@ -458,7 +465,7 @@ pub struct CampaignMenus {
 /// Gather the path's data (see CampaignData).
 pub fn gather(game: &mut Game) -> CampaignData {
     let menus = game.menus.clone();
-    let mut wanted: Vec<u32> = vec![TEX_PICTURE, ICON12_ATLAS, ARROW];
+    let mut wanted: Vec<u32> = vec![TEX_PICTURE, ICON12_ATLAS, ARROW, LOCK];
     // SELECT MISSION's dynamic pictures (#742): its medals and the missions' previews
     wanted.extend(MEDAL_COMPLETE);
     wanted.extend(MEDAL_CASH);
@@ -1219,7 +1226,8 @@ fn mission_medals(flags: &GameFlags, mission: u32) -> [u32; 4] {
 
 /// SELECT MISSION's static texts' fill (#742): the mission `Path::mission` points at in `mission_rows`.
 /// Day, planet, status and score replace their labels' `%d` / `%s`; the score is left out for a
-/// locked mission and for one the campaign hasn't passed (the game's "below progress").
+/// locked mission and for one the campaign hasn't passed (the game's "below progress"). A locked
+/// mission's name, day and planet are left out too, leaving its status word (take06 48.8 s).
 fn mission_text(cm: &CampaignMenus, strings: &HashMap<u32, String>, path: &Path, name: u32) -> Option<Option<String>> {
     let flags = path_flags(path, cm);
     let vengar = is_vengar(path);
@@ -1230,6 +1238,7 @@ fn mission_text(cm: &CampaignMenus, strings: &HashMap<u32, String>, path: &Path,
     let level = mission_level(cm, data.id);
     let state = mission_state(cm, flags, &rows, at, vengar);
     match name {
+        I_MISSION_NAME | I_MISSION_DAY | I_MISSION_PLANET if state == MissionState::Locked => Some(None),
         I_MISSION_NAME => Some(Some(mission_name(cm, strings, mission))),
         I_MISSION_DAY => Some(Some(string(strings, S_MISSION_DAY).replacen("%d", &data.day.to_string(), 1))),
         I_MISSION_PLANET => Some(Some(string(strings, S_MISSION_PLANET).replacen("%s", &level.map_or_else(String::new, |l| string(strings, l.planet)), 1))),
@@ -1264,10 +1273,12 @@ fn replay_warning(cm: &CampaignMenus, strings: &HashMap<u32, String>, flags: &Ga
 }
 
 /// SELECT MISSION's pictures (#742): the selected mission's preview and the two beside it (wrapping),
-/// the selected one outlined, the carousel's arrows, and its four medals. The texts are `texts`'.
+/// the selected one outlined, the carousel's arrows, and its four medals. A locked mission's picture
+/// is dimmed and gets its padlock centered (take06 48.8 s); its texts are `mission_text`'s.
 fn select_mission(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, path: &Path) {
     let flags = path_flags(path, cm);
-    let rows = mission_rows(cm, flags, is_vengar(path));
+    let vengar = is_vengar(path);
+    let rows = mission_rows(cm, flags, vengar);
     if rows.is_empty() {
         return;
     }
@@ -1275,14 +1286,21 @@ fn select_mission(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, p
     for (slot, step) in [(0usize, -1isize), (1, 0), (2, 1)] {
         let k = (at as isize + step).rem_euclid(rows.len() as isize) as usize;
         let Some(level) = mission_level(cm, cm.missions.missions[rows[k]].id) else { continue };
-        let Some((image, _)) = cm.images.get(&level.preview) else { continue };
+        let locked = mission_state(cm, &flags, &rows, k, vengar) == MissionState::Locked;
         let at = CAROUSEL_AT[slot];
         if slot == 1 {
             let frame = Node { border: UiRect::all(Val::Px(SELECTED_BORDER)), ..super::super::hud::at(at.x - SELECTED_BORDER, at.y - SELECTED_BORDER,
                 CAROUSEL_SIZE.x + 2.0 * SELECTED_BORDER, CAROUSEL_SIZE.y + 2.0 * SELECTED_BORDER) };
             commands.spawn((frame, BorderColor(Color::WHITE), ChildOf(screen)));
         }
-        picture(commands, screen, image, at, CAROUSEL_SIZE, Color::WHITE, false, true);
+        if let Some((image, _)) = cm.images.get(&level.preview) {
+            picture(commands, screen, image, at, CAROUSEL_SIZE, if locked { LOCKED_TINT } else { Color::WHITE }, false, true);
+        }
+        if locked {
+            if let Some((image, _)) = cm.images.get(&LOCK) {
+                picture(commands, screen, image, at + Vec2::splat((CAROUSEL_SIZE.x - LOCK_SIZE) * 0.5), Vec2::splat(LOCK_SIZE), Color::WHITE, false, true);
+            }
+        }
     }
     if let Some((image, _)) = cm.images.get(&ARROW) {
         for (x, flip) in [(ARROW_AT[0], true), (ARROW_AT[1], false)] {
@@ -2243,6 +2261,12 @@ mod tests {
         assert_eq!(mission_state(&cm, &flags, &rows, 0, false), MissionState::Available);
         assert_eq!(mission_state(&cm, &flags, &rows, 3, false), MissionState::InProgress);
         assert_eq!(mission_state(&cm, &flags, &rows, 4, false), MissionState::Locked);
+        let strings: HashMap<u32, String> = [(S_MISSION_STATUS, "Status: %s".into()), (S_LOCKED, "Locked!".into())].into();
+        let locked_path = Path { chosen: Some(CampaignSave { name: "CAMP001".into(), flags: flags.clone() }), mission: Some(4), ..Path::default() };
+        assert_eq!(mission_text(&cm, &strings, &locked_path, I_MISSION_NAME), Some(None));
+        assert_eq!(mission_text(&cm, &strings, &locked_path, I_MISSION_DAY), Some(None));
+        assert_eq!(mission_text(&cm, &strings, &locked_path, I_MISSION_PLANET), Some(None));
+        assert_eq!(mission_text(&cm, &strings, &locked_path, I_MISSION_STATUS), Some(Some("Status: Locked!".into())));
         let path = Path { chosen: Some(CampaignSave { name: "VENGAR".into(), flags: GameFlags::default() }), ..Path::default() };
         assert!(is_vengar(&path));
         assert!(select_shown(&GameFlags::default(), true));
