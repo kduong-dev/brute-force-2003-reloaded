@@ -20,6 +20,12 @@ tar = "0.4"
 [target.'cfg(windows)'.dependencies]
 raw-window-handle = "0.6"
 
+# build.rs: reads the game's splash_screen picture (decompiled/cut/splash_screen/h_10198036.png,
+# when it is there) for bf_play's Windows icon resource; png is the decoder bevy's image reader
+# already uses (Cargo.lock has it through image).
+[build-dependencies]
+png = "0.18"
+
 # Bevy is very slow unoptimised; optimise dependencies even in debug builds,
 # and our own crate moderately.
 [profile.dev]

@@ -1332,6 +1332,8 @@ fn main() {
     // `GlobalData`; no system)
     campaign_saves::plugin(&mut app);
     background::plugin(&mut app);
+    // (the window's icon, the splash_screen picture embedded in the exe: build.rs, play_icon.rs)
+    icon::plugin(&mut app);
     focus::plugin(&mut app);
     bf_viewer::level_scene::plugin(&mut app);
     // the front end; its pictures and sounds come from the game data
@@ -1648,6 +1650,9 @@ mod corpse_eater;
 mod bio;
 #[path = "play_background.rs"]
 mod background;
+/// The window's icon, the exe's own (build.rs): the game's splash_screen picture h_10198036.
+#[path = "play_icon.rs"]
+mod icon;
 #[path = "play_video.rs"]
 mod video;
 #[path = "play_brightness.rs"]
