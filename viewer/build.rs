@@ -9,12 +9,12 @@
 //! icon resource; the window keeps Windows' default icon too (play_icon.rs).
 //!
 //! The script reads the PNG with the `png` crate (the decoder Bevy's image reader already uses),
-//! turns it 180 degrees (the product owner's request of 2026-12-15: the icon is the picture
-//! upside down), scales it down with a box filter to the icon sizes, writes the entries as 32-bit DIBs and
-//! packs them in a COFF `.res` file (RT_ICON 1..N and RT_GROUP_ICON 1, as windres writes them)
-//! in OUT_DIR. A GNU linker's ld doesn't read a `.res`, so windres (the MinGW toolchain's)
-//! turns it into a COFF object; an MSVC link.exe takes the `.res` itself. Either goes to the
-//! `bf_play` binary alone.
+//! turns it 180 degrees and then mirrors it left to right, which is the picture mirrored top to
+//! bottom (the product owner's call of 2026-12-15), scales it down with a box filter to the icon
+//! sizes, writes the entries as 32-bit DIBs and packs them in a COFF `.res` file (RT_ICON 1..N
+//! and RT_GROUP_ICON 1, as windres writes them) in OUT_DIR. A GNU linker's ld doesn't read a
+//! `.res`, so windres (the MinGW toolchain's) turns it into a COFF object; an MSVC link.exe
+//! takes the `.res` itself. Either goes to the `bf_play` binary alone.
 
 use std::fs::{self, File};
 use std::io::BufReader;
@@ -62,7 +62,7 @@ fn picture_path(manifest: &Path) -> Option<PathBuf> {
 /// (MSVC's link.exe reads it).
 fn resource(picture: &Path, out: &Path) -> Result<String, String> {
     let (sw, sh, rgba) = read_png(picture)?;
-    let rgba = turned(&rgba, sw as usize, sh as usize);
+    let rgba = mirrored(&turned(&rgba, sw as usize, sh as usize), sw as usize, sh as usize);
     let sizes: Vec<usize> = SIZES.iter().copied().filter(|&s| s <= sw as usize && s <= sh as usize).collect();
     if sizes.is_empty() {
         return Err(format!("{}: the picture is too small for an icon", picture.display()));
@@ -109,14 +109,29 @@ fn read_png(path: &Path) -> Result<(u32, u32, Vec<u8>), String> {
 }
 
 /// `rgba` (`w` x `h`) turned 180 degrees: its pixels reversed in row-major order (the rows
-/// bottom to top, each row right to left). The icon's orientation, the product owner's request
-/// of 2026-12-15: the extracted splash_screen picture upside down.
+/// bottom to top, each row right to left). The icon's first flip, the product owner's request
+/// of 2026-12-15.
 fn turned(rgba: &[u8], w: usize, h: usize) -> Vec<u8> {
     let n = w * h;
     let mut out = vec![0u8; rgba.len()];
     for i in 0..n {
         let src = (n - 1 - i) * 4;
         out[i * 4..i * 4 + 4].copy_from_slice(&rgba[src..src + 4]);
+    }
+    out
+}
+
+/// `rgba` (`w` x `h`) mirrored left to right: each row reversed, the rows in their order. The
+/// icon's second flip, the product owner's request of 2026-12-15: after the 180-degree turn
+/// the picture is mirrored top to bottom.
+fn mirrored(rgba: &[u8], w: usize, h: usize) -> Vec<u8> {
+    let mut out = vec![0u8; rgba.len()];
+    for y in 0..h {
+        for x in 0..w {
+            let src = (y * w + x) * 4;
+            let dst = (y * w + (w - 1 - x)) * 4;
+            out[dst..dst + 4].copy_from_slice(&rgba[src..src + 4]);
+        }
     }
     out
 }
