@@ -811,7 +811,8 @@ Escape isn't blocked, deliberately (#256): `read_input` reads the mouse's captur
 of the world, and a click takes it again by the same rule as in play (the click itself reaches
 no control). It's the demo's convenience: the pause menu (#40, [play/pause-menu.md](play/pause-menu.md))
 doesn't open in a cutscene, as the game's START doesn't (the cutscene bit, world+0xc50 bit 4), so
-Escape there only frees the mouse. Backspace (back to the front end, `back_to_menu`) isn't blocked either.
+Escape there only frees the mouse. Backspace, a test session's leave key (`back_to_menu`, twice),
+isn't blocked either; in a campaign mission or a match it does nothing.
 Also not blocked, on purpose: the input triggers' virtual buttons (play_hints.rs `buttons`: the
 game's 0x2008a0 reads the input objects, not the player controller), a tutorial panel's buttons
 (it pauses the game), the end screen, the briefing and the test tools' keys. The demo reads no

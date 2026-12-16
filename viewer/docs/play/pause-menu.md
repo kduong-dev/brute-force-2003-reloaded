@@ -261,7 +261,7 @@ centre, FUN_000f7420 and 0x1012e0), 25 units apart:
   Quit does, **the main menu on CAMPAIGN, as a campaign's QUIT does** (take08), with the campaign's
   cut and fade. The lead's instruction after take07; the product owner's call in the end, so it is
   one word: `MATCH_QUIT` (`MatchQuit::SelectMission` is that map's SELECT MISSION, which the demo's
-  first default was, and what Backspace does; `BF_MATCH_QUIT=select` shows it without a build).
+  first default was, and what a match's end goes to; `BF_MATCH_QUIT=select` shows it without a build).
   **The cut** (take08: the A at 15.0 s, mean luma 34.7 at 15.15, 0.0 at 15.2 and to 15.6, the main
   menu there at 15.75): the picture cuts to black the frame after the A, stays black `QUIT_BLACK` =
   0.5 s (a full-screen black node over the frozen game, 8 frames at 15 fps), then `Go::Quit` opens the
@@ -320,7 +320,9 @@ centre, FUN_000f7420 and 0x1012e0), 25 units apart:
   `BF_TEST_GOTO`, which sets the view itself; `BF_SCRIPT=off` skips e34's opening cutscene) and
   `key:<name>` (any key). `esc`, `a`, `b`, the arrows and `key:` go in as keyboard events, so the
   tutorial's gate and the mouse's release see them as a key's; `start` and `back` are the pad's, which
-  has no entity under `BF_BACKGROUND`. A `b` with the menu closed is Backspace: it leaves the map.
+  has no entity under `BF_BACKGROUND`. A `b` with the menu closed is Backspace: in a test session
+  two presses within 2 s leave the map for the menu; in a campaign mission or a match it does
+  nothing (the product owner's call of 2026-12-16).
   **Since #514**: `row:<name>` selects that row as a move onto it would, with the move sound (`resume`,
   `restart`, `chapter`, `settings`, `quit`; `aiming` is no name since #760: a test needn't count the rows
   to SETTINGS or QUIT, whose places change with RESTART CHAPTER). It acts in its own frame only, as a

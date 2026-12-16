@@ -25,7 +25,7 @@
 //!   B           the game's Black: the Medkit shortcut (play_itembox.rs)
 //!   E (hold)    use (a gate's wall panel)
 //!   M           next ground surface (footstep / landing sounds)
-//!   Backspace   back to the map menu (in the same window)
+//!   Backspace   twice, leave a test session for the menu (not in a campaign mission or a match)
 //!   1-4         Brutus / Flint / Hawk / Tex
 //!   V           the special skill on / off (the game's White button; play_skills.rs)
 //!   I           in a mission, the objectives menu (the game's BACK; play_objectives.rs)
@@ -214,8 +214,8 @@ const FOOT_CONTACT: f32 = 0.035;
 use bf_viewer::game_dir::data_dir;
 
 /// Where bf_play is: the front end (its menus, and the loading screen while a map loads on a
-/// thread) or a map. One window throughout: Backspace in a map tears it down and goes back to
-/// the menu.
+/// thread) or a map. One window throughout: leaving a test session (Backspace twice, or the
+/// BF_TEST_BACK hook) tears the map down and goes back to the menu.
 #[derive(States, Default, Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum AppState {
     /// starting up: the loading screen while the game data is read, then the intro
@@ -762,7 +762,7 @@ pub struct LoadedMap {
     pub test: bool,
 }
 
-/// The map being played (Backspace returns to it in the menu).
+/// The map being played (a return to the front end names it: `menu::Return`).
 #[derive(Resource)]
 struct CurrentMap(String);
 
@@ -2306,13 +2306,16 @@ fn audio_probe(time: Res<Time>, mut last: Local<f32>, sinks: Query<&AudioSink>, 
 /// leaves (the demo's choice): leaving drops the map and what was built on it (#191).
 const LEAVE_CONFIRM: f32 = 2.0;
 
-/// Backspace: back to the map menu (bf_play starts again there). In a test session (the map
-/// editor's, play_editor.rs) only a second press within LEAVE_CONFIRM s leaves, so a stray key
-/// doesn't throw away what was built. The map editor opened from the front end's EDITOR (#193,
-/// `editor::FromMenu`) goes back to the main menu on EDITOR (its session ends there:
-/// play_editor.rs `leave_for_menu`). A campaign mission (the mission flow is running,
-/// `mission::MissionMode::active`) goes to the main menu on CAMPAIGN, as the end menu's Quit does
-/// (play_mission.rs `Go::Quit`, FUN_00084f50), not to a deathmatch map list (#312).
+/// Leaving a map for the front end: Backspace in a test session (the test map's or the map
+/// editor's, play_editor.rs), where only a second press within LEAVE_CONFIRM s leaves, so a
+/// stray key doesn't throw away what was built, and the `BF_TEST_BACK` hook in any map. In a
+/// campaign mission, a deathmatch or a squad deathmatch Backspace does nothing (the product
+/// owner's call of 2026-12-16): the pause menu's QUIT and the end screen's Quit are the ways
+/// out. The map editor opened from the front end's EDITOR (#193, `editor::FromMenu`) goes back
+/// to the main menu on EDITOR (its session ends there: play_editor.rs `leave_for_menu`). A
+/// campaign mission (the mission flow is running, `mission::MissionMode::active`) goes to the
+/// main menu on CAMPAIGN, as the end menu's Quit does (play_mission.rs `Go::Quit`, FUN_00084f50),
+/// not to a deathmatch map list (#312); a test session on a campaign zone too.
 #[allow(clippy::too_many_arguments)]
 fn back_to_menu(keys: Res<ButtonInput<KeyCode>>, mut next: ResMut<NextState<AppState>>, mode: Res<Mode>, map: Res<CurrentMap>,
                 mut commands: Commands, mut frames: Local<u32>, test_map: Option<Res<testmap::TestMap>>, time: Res<Time<Real>>,
@@ -2325,8 +2328,9 @@ fn back_to_menu(keys: Res<ButtonInput<KeyCode>>, mut next: ResMut<NextState<AppS
     }
     let test = std::env::var("BF_TEST_BACK").ok().and_then(|v| v.parse::<u32>().ok()) == Some(*frames);
     let now = time.elapsed_secs();
-    let mut leave = keys.just_pressed(KeyCode::Backspace);
-    if leave && test_map.is_some() && !armed.is_some_and(|at| now - at < LEAVE_CONFIRM) {
+    // (Backspace leaves a test session alone: in a campaign mission or a match it does nothing)
+    let mut leave = test_map.is_some() && keys.just_pressed(KeyCode::Backspace);
+    if leave && !armed.is_some_and(|at| now - at < LEAVE_CONFIRM) {
         leave = false;
         *armed = Some(now);
         status.message = Some(("Backspace again to leave for the menu: the map isn't kept".into(), LEAVE_CONFIRM));

@@ -21,7 +21,7 @@
 //!    guess. The squad's own deaths don't count.
 //!  - **A credited kill** (`BF_MATCH_KILLS`, the test hook) is one the match starts with, so a
 //!    score limit can be reached with no enemy to kill it: a multiplayer map places none.
-//!  - **At a limit** the match ends as Backspace does (`back_to_menu`, play.rs): the front end, on
+//!  - **At a limit** the match ends: the front end, on
 //!    that map's SELECT MISSION (`menu::Return`), after one line in the log. Under `BF_CAPTURE`
 //!    (without `BF_MENU_PRESS`, which captures the front end) it quits instead: the frame the match
 //!    ends at is the first the capture leaves out (`CAPTURE_END`, play.rs: it stands in for

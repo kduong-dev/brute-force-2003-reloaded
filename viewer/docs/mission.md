@@ -206,7 +206,8 @@ out of black.
     picture a second, zero at 224.515 s, rms 0.24 of 33), the new squad out of black from 224.64 s.
     The demo does the first half: the menu hidden and the 1 s fade to black
     (`CHOICE_FADE`, `MissionMode::pending`; the frame's presses are still taken off the game
-    meanwhile, so a Backspace doesn't reach `back_to_menu` and leave at once with no quit box),
+    meanwhile, so no reader of the game's runs on them — #266's review, when a Backspace left
+    the mission at once with no quit box),
     then the restart behind LOADING with the level fade.
   * **Before the LOADING ring** the takes show 1.1 s (take01, after mb01) and 2-3 s (take12, after
     the end screen and its movies) of black: the load itself (the last world freed, the

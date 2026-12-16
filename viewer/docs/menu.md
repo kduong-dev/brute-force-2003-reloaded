@@ -62,11 +62,13 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     the main menu). Up and down
     move, B (Esc, Backspace) goes
     back to the main menu on MULTIPLAYER, with no sound of its own. SELECT MISSION's B goes back
-    to the submenu **on that mode**; in a map, Backspace still comes back to its SELECT MISSION,
-    so B, B walks on to the submenu and the main menu on MULTIPLAYER. A campaign
-    mission's Backspace goes to the main menu on CAMPAIGN instead (the pause menu's QUIT's place,
-    #312: the same `menu::Return` as the end menu's Quit; the pause menu's QUIT in a match goes
-    there too, #40, [play/pause-menu.md](play/pause-menu.md)). The submenu opens on
+    to the submenu **on that mode**; a match's end comes back to its SELECT MISSION, so B, B
+    from there walks on to the submenu and the main menu on MULTIPLAYER. A campaign mission's
+    Quit (the pause menu's or the end screen's) goes to the main menu on CAMPAIGN (#312; the pause
+    menu's QUIT in a match goes there too, #40, [play/pause-menu.md](play/pause-menu.md)).
+    **Backspace does nothing in a map** (a campaign mission, a deathmatch or a squad deathmatch)
+    since 2026-12-16, the product owner's call: it leaves only a test session, pressed twice
+    ([play/test-map.md](play/test-map.md)). The submenu opens on
     DEATHMATCH every time it's entered from the main menu (the product owner's choice; CAMPAIGN
     TYPE too opens on its first button). Coming back from SELECT MISSION it's on that mode.
   * The mouse works here as on the main menu (CAMPAIGN TYPE's screens take none): each button has
@@ -122,7 +124,7 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     the game's clock, the pause menu's among them (#40); a **kill** is a character of
     another team (`Player::team`) that was alive at the last frame and isn't now (the demo keeps no
     kill record, so it counts for the player's side whoever fired: a stand-in, a guess); at either
-    limit the match ends as Backspace does, the front end on that map's SELECT MISSION, with the
+    limit the match ends, the front end on that map's SELECT MISSION, with the
     line `match over: <kills> kill(s) in <s> s (the <time limit|score limit>): back to the menu`. Under `BF_CAPTURE` without `BF_MENU_PRESS`
     the demo quits instead (the line ends `the capture ends here`; #432, `testtools/captures.md`).
     The other team's squad (`play_bots.rs` `spawn_enemy`) is four `Player`s of the squad TEAM 2
@@ -508,8 +510,9 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   `Playing`. Choosing a map shows the LOADING screen while a thread loads the game data, the
   level and its collision; the map then plays in the same window. Deathmatch plays alone, without
   music and without the radar (the squad's portraits, blips and health channels), as in a capture. In the
-  game, Backspace removes everything the map spawned (whatever wasn't there when it began),
-  and the menu comes back on SELECT MISSION with that map selected. Each map installs its own
+  map, leaving for the front end tears down everything the map spawned (whatever wasn't there
+  when it began), and a match's end brings the menu back on SELECT MISSION with that map
+  selected. Each map installs its own
   collision (`arena::Arena::install`, replacing the last one).
 * **The level's start behind LOADING** (#311, `play_warmup.rs`). The front end's LOADING ends as
   the map's data arrives, but Bevy draws a mesh only once the render pipeline for its material has

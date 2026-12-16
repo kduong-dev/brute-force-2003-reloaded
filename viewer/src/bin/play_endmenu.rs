@@ -903,7 +903,7 @@ fn clear_keys_and_clicks(keys: &mut ButtonInput<KeyCode>, mouse: &mut ButtonInpu
 }
 
 /// Take the frame's presses off the game: a key, a click or a pad button just pressed is cleared,
-/// so what the end screen took is not also the demo's own (Backspace's `back_to_menu`).
+/// so what the end screen took is not also the demo's own (a click's fire, `back_to_menu`).
 pub(crate) fn clear_presses(keys: &mut ButtonInput<KeyCode>, mouse: &mut ButtonInput<MouseButton>, pads: &mut Query<&mut Gamepad>) {
     clear_keys_and_clicks(keys, mouse);
     for mut g in pads.iter_mut() {
@@ -924,8 +924,8 @@ fn input(mut commands: Commands, mut menu: ResMut<EndMenu>, mut keys: ResMut<But
         return;
     }
     // a choice waits for its fade (Clone Squad's): the menu is gone and takes no press, but the
-    // frame's presses are still not the game's: a Backspace would reach `back_to_menu` and leave
-    // at once, with no quit box (#266's review)
+    // frame's presses are still not the game's: they reach no reader of the game's (a Backspace,
+    // a click), with no quit box (#266's review)
     if menu.leaving {
         clear_presses(&mut keys, &mut mouse, &mut pads);
         return;
@@ -1171,8 +1171,8 @@ mod tests {
     }
 
     /// The menu's presses are taken off the game, also while a choice waits for its fade (Clone
-    /// Squad's: #266's review): a Backspace just pressed (`back_to_menu` reads it in `Update`) and a
-    /// click are no longer just pressed once cleared, and the key stays held.
+    /// Squad's: #266's review): a Backspace just pressed (what `back_to_menu` reads in `Update`)
+    /// and a click are no longer just pressed once cleared, and the key stays held.
     #[test]
     fn the_menus_presses_are_taken_off_the_game() {
         let mut keys = ButtonInput::<KeyCode>::default();

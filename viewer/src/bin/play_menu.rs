@@ -15,8 +15,8 @@
 //! TYPE (play_multiplayer_menu.rs) with those two; each goes on to its maps (the game's mode
 //! panel, split-screen / System Link, is skipped). Choosing a map shows the LOADING screen while
 //! the map loads on a thread, then plays it in the same window (deathmatch alone, without the
-//! radar). In the game, Backspace comes back here, to the map it left: SELECT MISSION, and Back
-//! from it the submenu on that mode, and Back from the submenu the main menu on MULTIPLAYER.
+//! radar). A match's end comes back here, to the map it left: SELECT MISSION, and Back from it
+//! the submenu on that mode, and Back from the submenu the main menu on MULTIPLAYER.
 //! EDITOR (#193, the demo's own entry) opens the map editor's menu (#309, play_editor_menu.rs, drawn
 //! like CAMPAIGN TYPE): CREATE LEVEL (a new map on the test floor, its ground's size and texture chosen
 //! first), LOAD LEVEL (a saved map, which can be renamed or deleted there too), IMPORT LEVEL (a game
@@ -2522,7 +2522,7 @@ mod tests {
     }
 
     /// The review's round 3 failing path: a front end entered part-way down. A run started in a map
-    /// (BF_MAP, Backspace to SELECT MISSION; the menu had shown nothing, or LOADING) then B, B and A
+    /// (BF_MAP, BF_TEST_BACK to SELECT MISSION; the menu had shown nothing, or LOADING) then B, B and A
     /// on MULTIPLAYER: two steps back, then Main to MULTIPLAYER a step forward (the trail of
     /// screens opened so far had it a step back for the rest of the run). And BF_MENU_SCREEN's jump
     /// from the title part-way down the campaign path: B there is a step back.
