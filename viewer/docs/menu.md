@@ -314,8 +314,9 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   picture, JOIN CAMPAIGN's first quadrant); a click on a list's arrow steps it, on SELECT MISSION's
   side pictures or arrows scrolls the carousel, on the message box's Accept or Back answers it,
   and on a legend does its button (A Select, B Back, X Delete when the legend is lit, Y New
-  Profile). The targets and the pointer's handler are `play_campaign_menus.rs` `Target` and
-  `point` (play_menu.rs `Item::Campaign`).
+  Profile). The wheel scrolls SELECT MISSION's carousel too (up previous, down next, wrapping,
+  with the scroll sound). The targets and the pointer's handler are `play_campaign_menus.rs`
+  `Target` and `point` (play_menu.rs `Item::Campaign`).
 * **OPTIONS** (#507, Settings 2 of the settings epic #8: `play_settings_menu.rs`). The main
   menu's OPTIONS (the game's word, `h_1eb07ca1`) opens the demo's settings screen, with the select
   sound alone. Its rows read and write `Settings` ([settings.md](settings.md)): a change applies
@@ -510,7 +511,9 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     Music class) and its sounds and movies (Master only) included
     ([play/sounds-and-test-hooks.md](play/sounds-and-test-hooks.md) "The sound classes").
 * **SELECT MISSION.** A carousel of the mode's maps (previous, current outlined, next) with the
-  map's name, planet and description. The level list (`common/campaign-bf.xmb`) gives each map
+  map's name, planet and description. Left / Right scroll it (wrapping); the mouse wheel does the
+  same (up previous, down next; one step a frame), and a click on the side pictures or arrows
+  scrolls it too. The level list (`common/campaign-bf.xmb`) gives each map
   its kind (`Type`): `h_120785ef` deathmatch (the 7 arenas, mp*), `h_efb18d28` squad deathmatch
   (the 7 sdm_* maps); missions are `h_17506391`.
 * **Playing.** One window throughout. bf_play's app has three states: `Menu`, `Loading` and
@@ -588,8 +591,9 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   LEVEL, Y / A and N / B answering its question, Q / E / LB / RB on CREATE LEVEL (a level's ground
   textures at a time), and on its rename the keyboard's letters (Backspace a letter off, Enter the
   name, Esc back). The mouse points and clicks (on the main menu, the MULTIPLAYER submenu, SELECT
-  MISSION's carousel, the campaign path's screens, OPTIONS and the map editor's menu, whose lists
-  its wheel scrolls). No menu reads the left stick (the game's do: found in #507).
+  MISSION's carousel, the campaign path's screens, OPTIONS and the map editor's menu); its wheel
+  scrolls SELECT MISSION's carousel (up previous, down next), OPTIONS' tabs with more rows than
+  fit, and the editor's lists. No menu reads the left stick (the game's do: found in #507).
 
 All of it is the game's but the demo's own entries (MULTIPLAYER, EDITOR), their words, OPTIONS'
 own parts and the map editor's menu (above). The
@@ -1083,6 +1087,12 @@ what tells.
   captured in this check; its targets use the same constants as `select_mission` draws with, and
   its handler is unit-tested. Not checked: the real mouse's hover and click through Bevy's UI
   focus (it needs the real window's pointer, which `BF_BACKGROUND` takes away); try it by hand.
+* **SELECT MISSION's wheel** (Reloaded's own): `menu::tests::the_carousel_steps_with_the_keys_and_the_wheel`
+  (Left / Right and wheel up / down, wrapping, one item, a key wins over the wheel),
+  `menu::tests::the_map_carousel_takes_the_wheel` (the multiplayer carousel's wheel, wrapping, and
+  A on to MATCH SETUP) and `menu::campaign::tests::the_mission_carousel_takes_the_wheel` (the
+  campaign handler moves the mission on wheel up / down and wraps). The real wheel through Bevy's
+  input (dropped under `BF_BACKGROUND`) was not run; try it by hand.
 * **Not checked**: real mouse, keys and pad (the product owner tries them by hand; the hook fills
   the same `Asked` and `Held` the keys and pad do); the sounds heard (`BF_MUTE`: the log lists
   them).

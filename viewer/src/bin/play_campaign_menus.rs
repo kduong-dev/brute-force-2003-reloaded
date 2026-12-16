@@ -98,7 +98,8 @@
 //! quadrant). A click on a list's arrow steps it (as Up / Down), on SELECT MISSION's side pictures
 //! or arrows scrolls the carousel, and on a legend does its button (A Select, B Back, Y New
 //! Profile, X Delete when the legend is lit); the message box's A Accept and B Back are targets
-//! too. No wheel.
+//! too. The wheel scrolls SELECT MISSION's carousel (up previous, down next, wrapping) with its
+//! scroll sound.
 //!
 //! The helpers that draw a game-options menu (`pictures`, `buttons`, `texts`, `legend`,
 //! `step_pick`) also draw the MULTIPLAYER submenu, CAMPAIGN TYPE's twin (play_multiplayer_menu.rs,
@@ -2022,10 +2023,11 @@ fn step_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx
     }
 }
 
-/// SELECT MISSION's presses (#742): left / right scroll the carousel (wrapping) with its sound; A
-/// takes the mission, or on the locked one gives the error sound, or opens the replay question when
-/// the start would lose the resumed mission's later zone (to JOIN CAMPAIGN on A); B goes back to
-/// SELECT DIFFICULTY (the screen's own, as play_menu.rs's b_target has it).
+/// SELECT MISSION's presses (#742): left / right or the wheel (up previous, down next) scroll the
+/// carousel (wrapping) with its sound; A takes the mission, or on the locked one gives the error
+/// sound, or opens the replay question when the start would lose the resumed mission's later zone
+/// (to JOIN CAMPAIGN on A); B goes back to SELECT DIFFICULTY (the screen's own, as play_menu.rs's
+/// b_target has it).
 fn select_mission_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, cm: &CampaignMenus, strings: &HashMap<u32, String>) {
     let flags = path_flags(&menu.path, cm);
     let vengar = is_vengar(&menu.path);
@@ -2035,8 +2037,7 @@ fn select_mission_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked,
         return;
     }
     let mut at = menu.path.mission.unwrap_or(0).min(rows.len() - 1);
-    if asked.left || asked.right {
-        let next = if asked.left { (at + rows.len() - 1) % rows.len() } else { (at + 1) % rows.len() };
+    if let Some(next) = super::carousel_step(at, rows.len(), asked.left, asked.right, asked.wheel) {
         if next != at {
             at = next;
             menu.path.mission = Some(at);
@@ -2455,22 +2456,28 @@ mod tests {
         assert!(pulsing && born == 88.0 * dt && (worked_out - 5.9).abs() < 1e-4, "{born} {worked_out}");
     }
 
-    /// SELECT MISSION's list and states (#742): progress 4 opens missions 1-4, then mission 5
-    /// Locked!; the resumed mission (M02_b) is In Progress; a campaign named VENGAR opens all 18
-    /// even at progress 0.
-    #[test]
-    fn the_mission_list_stops_at_progress_and_locks_the_next() {
+    /// The campaign path's test data: five missions (m00, m01, e01, m02 with two zones, e05), no
+    /// levels, the default flags.
+    fn mission_test_cm() -> CampaignMenus {
         let zone = |f: &str| Zone { file: f.into(), unavailable: vec![] };
         let missions = Missions {
-            missions: [("m00", 1), ("m01", 3), ("e01", 9), ("m02", 17), ("e05", 34)].iter().enumerate().map(|(_, (id, day))| Mission {
+            missions: [("m00", 1), ("m01", 3), ("e01", 9), ("m02", 17), ("e05", 34)].iter().map(|(id, day)| Mission {
                 id: h(id), day: *day,
                 zones: if *id == "m02" { vec![zone("m02_a"), zone("m02_b")] } else { vec![zone(&format!("{id}_a"))] },
                 ..Mission::default()
             }).collect(),
             ..Missions::default()
         };
-        let cm = CampaignMenus { menus: GameMenus::default(), images: HashMap::new(), difficulties: [-4, 0, 4], missions,
-                                 levels: vec![], default_flags: GameFlags::default() };
+        CampaignMenus { menus: GameMenus::default(), images: HashMap::new(), difficulties: [-4, 0, 4], missions,
+                        levels: vec![], default_flags: GameFlags::default() }
+    }
+
+    /// SELECT MISSION's list and states (#742): progress 4 opens missions 1-4, then mission 5
+    /// Locked!; the resumed mission (M02_b) is In Progress; a campaign named VENGAR opens all 18
+    /// even at progress 0.
+    #[test]
+    fn the_mission_list_stops_at_progress_and_locks_the_next() {
+        let cm = mission_test_cm();
         let mut flags = GameFlags::default();
         flags.ensure(&play_flags::PROGRESS, FlagValue::Int(0));
         flags.set(&play_flags::PROGRESS, FlagValue::Int(4));
@@ -2638,5 +2645,42 @@ mod tests {
         assert!(asked == Asked { back: true, ..default() }, "the message box's Back");
         let (_, _, asked) = point_once(mission, Path::default(), Target::Button(1), true);
         assert!(asked == Asked::default(), "another screen's target does nothing");
+    }
+
+    /// Run SELECT MISSION's input handler once on a path, as play_menu.rs `input` does: the path
+    /// and screen after.
+    fn mission_input_once(path: Path, asked: Asked) -> (Path, Screen) {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        let mut menu = Menu::default();
+        menu.screen = Screen::Campaign(Step::SelectMission);
+        menu.path = path;
+        world.insert_resource(menu);
+        world.insert_resource(mission_test_cm());
+        world.insert_resource(Sfx::default());
+        world.run_system_once(move |mut commands: Commands, mut menu: ResMut<Menu>, sfx: Res<Sfx>, cm: Res<CampaignMenus>| {
+            let strings = HashMap::new();
+            select_mission_input(&mut commands, &mut menu, &asked, &sfx, &cm, &strings);
+        }).expect("select_mission_input");
+        let menu = world.resource::<Menu>();
+        (menu.path.clone(), menu.screen)
+    }
+
+    /// SELECT MISSION's wheel: down goes to the next mission, up to the previous, wrapping round
+    /// the list as Left / Right do; the screen stays on SELECT MISSION.
+    #[test]
+    fn the_mission_carousel_takes_the_wheel() {
+        let mut flags = GameFlags::default();
+        flags.ensure(&play_flags::PROGRESS, FlagValue::Int(0));
+        flags.set(&play_flags::PROGRESS, FlagValue::Int(4));
+        let path = Path { chosen: Some(CampaignSave { name: "CAMP001".into(), flags }), mission: Some(0), ..Path::default() };
+        let (next, screen) = mission_input_once(path.clone(), Asked { wheel: -1, ..default() });
+        assert_eq!((next.mission, screen), (Some(1), Screen::Campaign(Step::SelectMission)), "wheel down");
+        let (prev, _) = mission_input_once(path.clone(), Asked { wheel: 1, ..default() });
+        assert_eq!(prev.mission, Some(4), "wheel up wraps to the last");
+        let (next, _) = mission_input_once(Path { mission: Some(4), ..path.clone() }, Asked { wheel: -1, ..default() });
+        assert_eq!(next.mission, Some(0), "wheel down wraps to the first");
+        let (same, _) = mission_input_once(path, Asked::default());
+        assert_eq!(same.mission, Some(0), "no wheel, no move");
     }
 }

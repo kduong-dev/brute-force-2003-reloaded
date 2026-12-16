@@ -35,7 +35,8 @@
 //! LOAD LEVEL Delete / the pad's X (delete; R isn't, the product owner's call) and Y / the pad's Y
 //! (rename), its question's Y and N, and the rename's and CREATE LEVEL's name's typing (play_editor_menu.rs); the mouse picks and clicks (the main menu, the
 //! MULTIPLAYER submenu and its SELECT MISSION carousel, the campaign path's screens, OPTIONS and
-//! the editor's menu), and its wheel scrolls the editor's lists.
+//! the editor's menu), and its wheel scrolls SELECT MISSION's carousel (up previous, down next)
+//! and the editor's lists.
 //!
 //! Test hook BF_MENU_PRESS=<key>@<s>[:<held s>][;...] presses keys (a, b, x, up, down, left, right,
 //! start, tab_prev, tab_next; the editor's menu's y, n, delete, erase, done, and type=<text>, its
@@ -860,13 +861,16 @@ fn play_movie(time: Res<Time>, movie: Option<ResMut<Movie>>, mut images: ResMut<
 }
 
 /// What the player asked for this frame (`start`: the pad's START, which JOIN CAMPAIGN tells from
-/// A; elsewhere it selects; `x`, `tab_prev`, `tab_next`: the OPTIONS screen's reset and tabs, #507).
+/// A; elsewhere it selects; `x`, `tab_prev`, `tab_next`: the OPTIONS screen's reset and tabs, #507;
+/// `wheel`: the mouse wheel's turns, SELECT MISSION's carousel).
 #[derive(Default, PartialEq)]
 struct Asked {
     up: bool,
     down: bool,
     left: bool,
     right: bool,
+    /// the mouse wheel's turns this frame (up positive, down negative): SELECT MISSION's carousel
+    wheel: i32,
     select: bool,
     back: bool,
     start: bool,
@@ -918,6 +922,7 @@ fn read_keys(keys: &ButtonInput<KeyCode>, pads: &Query<&Gamepad>, typing: bool, 
         down: any(if typing { &DOWN[..1] } else { &DOWN[..] }, &[GamepadButton::DPadDown]),
         left: any(if typing { &LEFT[..1] } else { &LEFT[..] }, &[GamepadButton::DPadLeft]),
         right: any(if typing { &RIGHT[..1] } else { &RIGHT[..] }, &[GamepadButton::DPadRight]),
+        wheel: 0,
         select: any(keys_if(&[KeyCode::Enter, KeyCode::NumpadEnter, KeyCode::Space]), &[GamepadButton::South]),
         back: any(if typing { &[KeyCode::Escape][..] } else { &[KeyCode::Escape, KeyCode::Backspace][..] }, &[GamepadButton::East]),
         // (START selects, as A does, but on JOIN CAMPAIGN, where it begins, and the rename, where it's DONE: `input`)
@@ -941,6 +946,42 @@ fn read_keys(keys: &ButtonInput<KeyCode>, pads: &Query<&Gamepad>, typing: bool, 
     (asked, held)
 }
 
+/// The carousel's pick after Left / Right or a turn of the wheel (up previous, down next),
+/// wrapping round `n` as the game's carousel does (0x1038e0 steps its value by one): `None` when
+/// nothing moved it. A key wins over the wheel if both come in one frame; a frame's wheel turns
+/// make one step (`options::OptionsParams::wheel_turns` sums them to one direction).
+fn carousel_step(at: usize, n: usize, left: bool, right: bool, wheel: i32) -> Option<usize> {
+    if n == 0 || !(left || right || wheel != 0) {
+        return None;
+    }
+    let back = if left { true } else if right { false } else { wheel > 0 };
+    Some(if back { (at + n - 1) % n } else { (at + 1) % n })
+}
+
+/// SELECT MISSION's presses for the mode's maps: Left / Right or the wheel (up previous, down
+/// next) scroll the carousel (wrapping) with its sound; A goes on to MATCH SETUP; B goes back to
+/// the MULTIPLAYER submenu on that mode.
+fn missions_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, assets: &Assets2) {
+    let n = assets.maps.get(&menu.kind).map_or(0, |m| m.len());
+    if n == 0 {
+        return;
+    }
+    let kind = menu.kind;
+    let at = menu.pick.get(&kind).copied().unwrap_or(0) % n;
+    if let Some(to) = carousel_step(at, n, asked.left, asked.right, asked.wheel) {
+        menu.pick.insert(kind, to);
+        play(commands, sfx, SND_CHANGE);
+    } else if asked.select {
+        // (the map picked: on to its time and score limits, then its squads: #420)
+        play(commands, sfx, SND_SELECT);
+        play(commands, sfx, SND_OPEN);
+        menu.screen = Screen::Setup;
+    } else if asked.back {
+        // (the submenu, on the mode these maps are of)
+        multiplayer::back_to(menu);
+    }
+}
+
 /// The frame's presses (keys, pads, the mouse, BF_MENU_PRESS) on the screen shown.
 #[allow(clippy::too_many_arguments)]
 fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, menu: Option<ResMut<Menu>>,
@@ -961,10 +1002,16 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
         menu.set_changed();
     }
     let notches = editor.wheel(page);
+    // (the wheel scrolls SELECT MISSION's carousel; the editor's lists and OPTIONS read it themselves)
+    let wheel = match menu.screen {
+        Screen::Missions | Screen::Campaign(campaign::Step::SelectMission) => opts.wheel_turns(),
+        _ => 0,
+    };
     let join = menu.screen == Screen::Campaign(campaign::Step::Join);
     let (mut asked, mut held) = read_keys(&keys, &pads, typing, page.is_some());
     asked.typed = typed;
     presses.due(time.delta_secs(), &mut asked, &mut held);
+    asked.wheel = wheel;
     if asked.start && typing {
         asked.start = false;
         asked.done = true;
@@ -1112,27 +1159,7 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
             let squad = menu.kind != LEVEL_DEATHMATCH;
             multiplayer::join_input(&mut commands, &mut menu, &asked, &sfx, &assets, &mut next, squad)
         }
-        Screen::Missions => {
-            let n = assets.maps.get(&menu.kind).map_or(0, |m| m.len());
-            if n == 0 {
-                return;
-            }
-            let kind = menu.kind;
-            let at = menu.pick.get(&kind).copied().unwrap_or(0) % n;
-            if asked.left || asked.right {
-                let to = if asked.left { (at + n - 1) % n } else { (at + 1) % n };
-                menu.pick.insert(kind, to);
-                play(&mut commands, &sfx, SND_CHANGE);
-            } else if asked.select {
-                // (the map picked: on to its time and score limits, then its squads: #420)
-                play(&mut commands, &sfx, SND_SELECT);
-                play(&mut commands, &sfx, SND_OPEN);
-                menu.screen = Screen::Setup;
-            } else if asked.back {
-                // (the submenu, on the mode these maps are of)
-                multiplayer::back_to(&mut menu);
-            }
-        }
+        Screen::Missions => missions_input(&mut commands, &mut menu, &asked, &sfx, &assets),
         Screen::Loading => {}
         Screen::Campaign(_) => campaign::input(&mut commands, &mut menu, &asked, &sfx, &mut path, &mut opts, &assets.strings, &mut next, menu_clock(&time)),
         Screen::Editor(_) => editor_menu::input(&mut commands, &mut menu, &asked, &sfx, &mut next, &editor, &assets.strings),
@@ -2620,6 +2647,58 @@ mod tests {
         // (the first frame starts the clock; the right is down in the frames at 0.25, 0.375, 0.5
         // and 0.625, up at 0.75; the A pressed once and not held)
         assert_eq!((rights, held_frames, selects), (1, 4, 1));
+    }
+
+    /// SELECT MISSION's carousel steps with Left / Right and the mouse wheel (up previous, down
+    /// next), wrapping round the list; a key wins over the wheel in the same frame.
+    #[test]
+    fn the_carousel_steps_with_the_keys_and_the_wheel() {
+        assert_eq!(carousel_step(0, 3, false, false, 0), None);
+        assert_eq!(carousel_step(0, 0, true, false, 0), None);
+        assert_eq!(carousel_step(0, 3, true, false, 0), Some(2));
+        assert_eq!(carousel_step(2, 3, false, true, 0), Some(0));
+        assert_eq!(carousel_step(0, 3, false, false, 1), Some(2), "wheel up goes back");
+        assert_eq!(carousel_step(2, 3, false, false, -1), Some(0), "wheel down goes on");
+        assert_eq!(carousel_step(1, 1, false, false, -1), Some(0), "one item stays");
+        assert_eq!(carousel_step(0, 3, false, true, 1), Some(1), "a key wins over the wheel");
+        assert_eq!(carousel_step(0, 3, true, false, -1), Some(2), "a key wins over the wheel");
+    }
+
+    /// SELECT MISSION's map carousel (deathmatch and squad deathmatch): the wheel down goes to
+    /// the next map, up to the previous, wrapping round the list; A goes on to MATCH SETUP.
+    #[test]
+    fn the_map_carousel_takes_the_wheel() {
+        fn assets() -> Assets2 {
+            let map = |file: &str| Map { file: file.into(), title: file.into(), players: String::new(), planet: String::new(),
+                                          text: String::new(), preview: None };
+            let maps: HashMap<u32, Vec<Map>> = [(LEVEL_DEATHMATCH, vec![map("mp1"), map("mp2"), map("mp3")]),
+                                                (LEVEL_SQUAD_DEATHMATCH, vec![map("sdm_e34"), map("sdm_e10")])].into();
+            let font = || AtlasFont::new(Handle::default(), HashMap::new());
+            Assets2 { maps, strings: HashMap::new(), font: font(), body: font(), buttons: Handle::default(),
+                      button_rects: vec![], logo: None, squads: vec![], panel: vec![], arrow: None, ring: vec![] }
+        }
+        let run = |kind: u32, pick: usize, asked: Asked| {
+            use bevy::ecs::system::RunSystemOnce;
+            let mut world = World::new();
+            let mut menu = Menu::default();
+            menu.screen = Screen::Missions;
+            menu.kind = kind;
+            menu.pick.insert(kind, pick);
+            world.insert_resource(menu);
+            world.insert_resource(Sfx::default());
+            world.insert_resource(assets());
+            world.run_system_once(move |mut commands: Commands, mut menu: ResMut<Menu>, sfx: Res<Sfx>, assets: Res<Assets2>| {
+                missions_input(&mut commands, &mut menu, &asked, &sfx, &assets);
+            }).expect("missions_input");
+            let menu = world.resource::<Menu>();
+            (menu.pick.get(&kind).copied(), menu.screen)
+        };
+        assert_eq!(run(LEVEL_DEATHMATCH, 0, Asked { wheel: -1, ..default() }), (Some(1), Screen::Missions), "wheel down");
+        assert_eq!(run(LEVEL_DEATHMATCH, 2, Asked { wheel: -1, ..default() }).0, Some(0), "wheel down wraps");
+        assert_eq!(run(LEVEL_DEATHMATCH, 0, Asked { wheel: 1, ..default() }).0, Some(2), "wheel up wraps");
+        assert_eq!(run(LEVEL_SQUAD_DEATHMATCH, 0, Asked { wheel: 1, ..default() }).0, Some(1), "the squad maps scroll too");
+        assert_eq!(run(LEVEL_SQUAD_DEATHMATCH, 1, Asked { wheel: -1, ..default() }).0, Some(0), "wheel down wraps");
+        assert_eq!(run(LEVEL_DEATHMATCH, 0, Asked { select: true, ..default() }).1, Screen::Setup, "A goes on to MATCH SETUP");
     }
 
     /// The main menu's five one-line entries (#310) sit at the game's 60-unit pitch from its first
