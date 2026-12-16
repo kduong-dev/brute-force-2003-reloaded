@@ -37,8 +37,8 @@
 //! DEATHMATCH each time it is entered from the main menu (the product owner's choice; CAMPAIGN
 //! TYPE too opens on its first button).
 //!
-//! The mouse works here as on the main menu (CAMPAIGN TYPE's screens take no mouse): each button
-//! has an invisible target on its own box; pointing at it selects it, a click selects and goes on.
+//! The mouse works here as on the main menu and the campaign path's screens: each button has an
+//! invisible target on its own box; pointing at it selects it, a click selects and goes on.
 //!
 //! **The match's screens** (#420), in the order the game's own do (a capture of its SQUAD
 //! DEATHMATCH flow, docs/menu.md): SELECT MISSION first (the map, from the submenu), then the

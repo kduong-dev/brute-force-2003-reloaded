@@ -581,4 +581,6 @@ with the takes':
   slots, the name's lavender box (199 199 254) and the selected key's pulse (1 s; the code isn't
   traced); the quadrants' borders for their missing texture; the JOIN profile name in its normal
   colour (a static text elsewhere takes its disabled one).
-* The menu path has no mouse: the keys and the pad drive it.
+* The game's menu path has no mouse: the keys and the pad drive it. Reloaded's own mouse support on
+  every screen of the campaign path (invisible targets over the controls: pointing picks, a click
+  acts as A or does the legend's button; [menu.md](menu.md) "The campaign path") is described there.

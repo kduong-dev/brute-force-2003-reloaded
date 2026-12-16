@@ -90,6 +90,16 @@
 //!
 //! Test hook: play_menu.rs's BF_MENU_PRESS drives it (with BF_CAPTURE: menu_NNN.png).
 //!
+//! **The mouse** (Reloaded's own: the game has none) works on the path as on the main menu and the
+//! MULTIPLAYER submenu (play_menu.rs `Item::Campaign`, `point`): every control has an invisible
+//! target over its data box. Pointing at a button of CAMPAIGN TYPE or SELECT DIFFICULTY, a row of
+//! SELECT PROFILE or SELECT CAMPAIGN or a key of ENTER NAME picks it (the move sound); a click picks
+//! it and acts as A there (a button, a row, SELECT MISSION's middle picture or JOIN CAMPAIGN's first
+//! quadrant). A click on a list's arrow steps it (as Up / Down), on SELECT MISSION's side pictures
+//! or arrows scrolls the carousel, and on a legend does its button (A Select, B Back, Y New
+//! Profile, X Delete when the legend is lit); the message box's A Accept and B Back are targets
+//! too. No wheel.
+//!
 //! The helpers that draw a game-options menu (`pictures`, `buttons`, `texts`, `legend`,
 //! `step_pick`) also draw the MULTIPLAYER submenu, CAMPAIGN TYPE's twin (play_multiplayer_menu.rs,
 //! #310), and the OPTIONS screen's panel, title and legends (play_settings_menu.rs, #507).
@@ -113,7 +123,7 @@ use super::super::profiles::{ProfileParams, Profiles};
 use super::super::saves::{self, CampaignSave, Kind, Saves};
 use super::super::triggers::panels::{legend_icon, ICON12_ATLAS};
 use super::options::{self, Leave, OptionsParams};
-use super::{play, Asked, Clock, Held, Menu, Screen, Sfx, ECHO_COLOR, ECHO_PULSE, ECHO_SCALE, ECHO_TIME, FADE_TIME, SLIDE_FROM, SLIDE_TIME,
+use super::{play, Asked, Clock, Held, Item, Menu, Screen, Sfx, ECHO_COLOR, ECHO_PULSE, ECHO_SCALE, ECHO_TIME, FADE_TIME, SLIDE_FROM, SLIDE_TIME,
             SND_ERROR, SND_MOVE, SND_OPEN, SND_SELECT, SND_SLIDE, TYPE_TIME};
 
 /// The path's menus (game-options): CAMPAIGN TYPE, SELECT PROFILE, SELECT CAMPAIGN, ENTER NAME,
@@ -143,6 +153,9 @@ const M_FREE: u32 = 0x1CA7_CB7B;
 /// controller's at the top left): h_1ca7cb7b's own place, (68, 114), and its neighbours. take01
 /// at 31.5 s: the quadrants' lines at x 68, 300 and 531, y 114, 243 and 371.
 const QUADRANTS: [Vec2; 4] = [Vec2::new(68.0, 114.0), Vec2::new(300.0, 114.0), Vec2::new(68.0, 243.0), Vec2::new(300.0, 243.0)];
+/// A quadrant menu's size (232 x 129: the frame picture h_13e86bd6 in the quadrant menus
+/// h_ebad668d and h_1ca7cb7b).
+const QUADRANT_SIZE: Vec2 = Vec2::new(232.0, 129.0);
 /// The quadrant items the code fills: the profile's name (h_f420b712), the character's picture
 /// (h_0aecc0f9), the lock over a locked one (h_139b76d9, left out: Tex isn't) and the character
 /// spinner (h_f39f1075, a value control h_fbe6d17c).
@@ -164,9 +177,14 @@ const S_CAMP: u32 = 0xEEDA_A81E;
 /// (h_f8b6c887 "You have already created the maximum number of player profiles.", FUN_00101d30).
 const S_DELETE_PROFILE: u32 = 0x19A2_352E;
 const S_MAX_PROFILES: u32 = 0xF8B6_C887;
-/// The message box's B legend (h_0e8204a4, "Back"), which a box that takes A alone leaves out (the game's
-/// +0x34 box: take04's refusals show "Accept" alone).
+/// The legend item names the path's screens share (game-options h_f9728897, h_14761942,
+/// h_e61ae053, h_e37b5c35, h_1a6884c5, h_16ddaa42, h_0130d4e8, h_0ec41ef2): the A Select legend
+/// (h_0499ce0b, "Select", or "Accept" on ENTER NAME), the B Back legend (h_0e8204a4, "Back") and
+/// the Y New Profile legend (h_0955f252, SELECT PROFILE's). The B legend is left out of a box that
+/// takes A alone (the game's +0x34 box: take04's refusals show "Accept" alone).
+const I_SELECT: u32 = 0x0499_CE0B;
 const I_BOX_BACK: u32 = 0x0E82_04A4;
+const I_NEW_PROFILE: u32 = 0x0955_F252;
 /// The keyboard's special keys' labels: BACK, EXTRA ALPHA, SPACE, DONE.
 pub(super) const KEY_BACK: u32 = 0x0451_5786;
 pub(super) const KEY_EXTRA: u32 = 0xFC72_6615;
@@ -379,6 +397,32 @@ impl Path {
     }
 }
 
+/// Something of the path to point at with the mouse (play_menu.rs `Item::Campaign`): a button of
+/// CAMPAIGN TYPE or SELECT DIFFICULTY (its index), a row of SELECT PROFILE or SELECT CAMPAIGN
+/// (its index), a list's arrow (up), a legend, a key of ENTER NAME's keyboard (its index), a place
+/// on SELECT MISSION's carousel (offset from the middle: -1 the left picture or arrow, 0 the
+/// middle picture, 1 the right), or JOIN CAMPAIGN's first quadrant.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Target {
+    Button(usize),
+    Row(usize),
+    Arrow(bool),
+    Legend(Legend),
+    Key(usize),
+    Carousel(i32),
+    Join,
+}
+
+/// What a legend of the path's screens does when clicked: its button's action there (A Select,
+/// B Back, X Delete, Y New Profile).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Legend {
+    Select,
+    Back,
+    Delete,
+    NewProfile,
+}
+
 /// A listbox's window over its rows: the row picked (the listbox item's +0x9c) and its place in the
 /// window (+0xa0), both -1 as the item is made (FUN_00102700). Picking a row (0x102e60) moves the place
 /// by the step, kept inside the window, so the window moves only when the pick is pushed past one of
@@ -519,6 +563,13 @@ pub struct PathParams<'w> {
     cm: Option<Res<'w, CampaignMenus>>,
     campaign: ResMut<'w, super::super::flags::Campaign>,
     kept: ResMut<'w, CampaignSaves>,
+}
+
+impl PathParams<'_> {
+    /// The path's data, for the mouse's handler (`point`).
+    pub(super) fn cm(&self) -> Option<&CampaignMenus> {
+        self.cm.as_deref()
+    }
 }
 
 /// A text sliding in to its place as its screen opens (a translation-anim: from y 240 to its top,
@@ -752,6 +803,46 @@ pub(super) fn legend_word(commands: &mut Commands, screen: Entity, cm: &Campaign
     let colour = if enabled { style.color.map_or(Color::WHITE, rgba) } else { grey };
     commands.spawn((record_text(word, corner.x + LEGEND_WORD_IN, corner.y, &fonts::BODY12, vec![colour], style.edge.map(rgba), Across::Left),
                     ChildOf(screen)));
+}
+
+/// An invisible mouse target over a box of the screen (as the main menu's, the MULTIPLAYER
+/// submenu's and the map editor menu's, play_editor_menu.rs `target`).
+fn target(commands: &mut Commands, screen: Entity, at: Vec2, size: Vec2, t: Target) {
+    commands.spawn((Button, Item::Campaign(t), super::super::hud::at(at.x, at.y, size.x, size.y), ChildOf(screen)));
+}
+
+/// What a legend's item name asks: A Select, B Back, X Delete, Y New Profile.
+fn legend_target(name: u32) -> Option<Legend> {
+    match name {
+        I_SELECT => Some(Legend::Select),
+        I_BOX_BACK => Some(Legend::Back),
+        I_DELETE => Some(Legend::Delete),
+        I_NEW_PROFILE => Some(Legend::NewProfile),
+        _ => None,
+    }
+}
+
+/// A listbox's mouse targets (`list` draws the same boxes): the rows in view, `n` in all from
+/// `top` (`shown` in the item's height), and the arrows above and below when its style has the
+/// arrow texture in `cm.images`.
+fn list_target_boxes(cm: &CampaignMenus, menu: &GameMenu, top: usize, n: usize) -> Vec<(Target, Vec2, Vec2)> {
+    let mut out = vec![];
+    for item in &menu.items {
+        let ItemKind::List { rows, .. } = item.kind else { continue };
+        let shown = (rows as usize).max(1);
+        let style = cm.menus.styles.get(&item.style).cloned().unwrap_or_default();
+        let corner = menu.at + item.at;
+        let pitch = item.size.y / shown as f32;
+        for k in top..(top + shown).min(n) {
+            out.push((Target::Row(k), Vec2::new(corner.x, corner.y + (k - top) as f32 * pitch), Vec2::new(item.size.x, pitch)));
+        }
+        if let Some((_, own)) = cm.images.get(&style.textures[0]) {
+            let x = corner.x + (item.size.x - own.x) * 0.5;
+            out.push((Target::Arrow(true), Vec2::new(x, corner.y - own.y), *own));
+            out.push((Target::Arrow(false), Vec2::new(x, corner.y + item.size.y), *own));
+        }
+    }
+    out
 }
 
 /// A screen's static texts (see `endmenu::text_item`), but for the buttons' descriptions not
@@ -1030,13 +1121,52 @@ pub fn build(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, string
     // (SELECT PROFILE's detail texts are the profile's settings: left empty, #27)
     let filled = |name: u32| if step == Step::SelectMission { mission_text(cm, strings, path, name) } else { None };
     texts(commands, screen, cm, strings, menu, menu.at, &hidden, &filled);
+    if matches!(step, Step::Type | Step::Difficulty) {
+        // (the mouse's targets: each button's data box)
+        for (k, item) in menu.items.iter().filter(|i| matches!(i.kind, ItemKind::Button { .. })).enumerate() {
+            target(commands, screen, menu.at + item.at, item.size, Target::Button(k));
+        }
+    }
     let rows = profiles.map(|p| p.rows(strings)).unwrap_or_default();
     match step {
-        Step::SelectMission => select_mission(commands, screen, cm, path),
-        Step::Profile => list(commands, screen, cm, menu, &rows, path.profile, path.top, now),
-        Step::Slot => list(commands, screen, cm, menu, &slot_rows(strings, path), path.slot, path.slot_window.top(), now),
-        Step::Name | Step::ProfileName => keyboard(commands, screen, cm, strings, menu, &path.name, path.fresh, path.key, path.extra),
-        Step::Join => quadrants(commands, screen, cm, strings, path, profiles),
+        Step::SelectMission => {
+            select_mission(commands, screen, cm, path);
+            // (the mouse's targets: the carousel's three pictures and its arrows)
+            for (slot, d) in [(0usize, -1i32), (1, 0), (2, 1)] {
+                target(commands, screen, CAROUSEL_AT[slot], CAROUSEL_SIZE, Target::Carousel(d));
+            }
+            if cm.images.contains_key(&ARROW) {
+                for (x, d) in [(ARROW_AT[0], -1), (ARROW_AT[1], 1)] {
+                    target(commands, screen, Vec2::new(x, CAROUSEL_AT[1].y), ARROW_SIZE, Target::Carousel(d));
+                }
+            }
+        }
+        Step::Profile => {
+            list(commands, screen, cm, menu, &rows, path.profile, path.top, now);
+            for (t, at, size) in list_target_boxes(cm, menu, path.top, rows.len()) {
+                target(commands, screen, at, size, t);
+            }
+        }
+        Step::Slot => {
+            let slot_rows = slot_rows(strings, path);
+            list(commands, screen, cm, menu, &slot_rows, path.slot, path.slot_window.top(), now);
+            for (t, at, size) in list_target_boxes(cm, menu, path.slot_window.top(), slot_rows.len()) {
+                target(commands, screen, at, size, t);
+            }
+        }
+        Step::Name | Step::ProfileName => {
+            keyboard(commands, screen, cm, strings, menu, &path.name, path.fresh, path.key, path.extra);
+            for item in &menu.items {
+                let ItemKind::Keyboard(kb) = &item.kind else { continue };
+                for (k, (at, size)) in key_boxes(kb, menu.at + item.at, item.size).into_iter().enumerate() {
+                    target(commands, screen, at, size, Target::Key(k));
+                }
+            }
+        }
+        Step::Join => {
+            quadrants(commands, screen, cm, strings, path, profiles);
+            target(commands, screen, QUADRANTS[0], QUADRANT_SIZE, Target::Join);
+        }
         _ => {}
     }
     // (Delete Profile on a made profile only, FUN_00101e50; Delete Campaign on a saved campaign's row, grey
@@ -1050,6 +1180,11 @@ pub fn build(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, string
         if let ItemKind::Legend { button, label } = item.kind {
             let enabled = item.name != I_DELETE || deletable;
             legend(commands, screen, cm, strings, menu.at, item, button, label, enabled);
+            if enabled {
+                if let Some(l) = legend_target(item.name) {
+                    target(commands, screen, menu.at + item.at, item.size, Target::Legend(l));
+                }
+            }
         }
     }
     if opened {
@@ -1087,7 +1222,11 @@ fn message_box(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, stri
                 };
                 endmenu::text_item(commands, screen, endmenu::BOX_AT, item, &style, &text, colours, 0.0);
             }
-            ItemKind::Legend { button, label } if both || item.name != I_BOX_BACK => legend(commands, screen, cm, strings, endmenu::BOX_AT, item, *button, *label, true),
+            ItemKind::Legend { button, label } if both || item.name != I_BOX_BACK => {
+                legend(commands, screen, cm, strings, endmenu::BOX_AT, item, *button, *label, true);
+                let l = if item.name == I_BOX_BACK { Legend::Back } else { Legend::Select };
+                target(commands, screen, endmenu::BOX_AT + item.at, item.size, Target::Legend(l));
+            }
             _ => {}
         }
     }
@@ -1488,6 +1627,86 @@ fn go_to(commands: &mut Commands, sfx: &Sfx, menu: &mut Menu, step: Step) {
     play(commands, sfx, SND_SELECT);
 }
 
+/// The mouse on one of the path's targets (play_menu.rs `input`, for a press or, the cursor
+/// moved, a hover): pointing picks a button, a list row or a keyboard key (the move sound); a
+/// click picks it and asks what A there does (a button, a row, a key typed, SELECT MISSION's middle
+/// picture, JOIN CAMPAIGN's first quadrant) or does the legend's or arrow's ask (a list arrow
+/// steps, a carousel arrow scrolls, A Select / B Back / X Delete / Y New Profile). The path is
+/// changed only when something is (the screen is built again when it is).
+#[allow(clippy::too_many_arguments)]
+pub(super) fn point(commands: &mut Commands, menu: &mut ResMut<Menu>, sfx: &Sfx, t: Target, click: bool, asked: &mut Asked,
+                    cm: Option<&CampaignMenus>, profiles: Option<&Profiles>) {
+    let Screen::Campaign(step) = menu.screen else { return };
+    let mut moved = false;
+    match (step, t) {
+        (Step::Type, Target::Button(k)) => {
+            if menu.path.kind != k {
+                menu.path.kind = k;
+                moved = true;
+            }
+            asked.select |= click;
+        }
+        (Step::Difficulty, Target::Button(k)) => {
+            if menu.path.difficulty != k {
+                menu.path.difficulty = k;
+                moved = true;
+            }
+            asked.select |= click;
+        }
+        (Step::Profile, Target::Row(k)) => {
+            if let (Some(cm), Some(p)) = (cm, profiles) {
+                if k <= p.new_profile_row() {
+                    if menu.path.profile != k {
+                        select_profile_row(&mut menu.path, cm, p, k);
+                        moved = true;
+                    }
+                    asked.select |= click;
+                }
+            }
+        }
+        (Step::Slot, Target::Row(k)) => {
+            if k < menu.path.campaigns.len() + 1 {
+                if menu.path.slot != k {
+                    menu.path.slot = k;
+                    moved = true;
+                }
+                asked.select |= click;
+            }
+        }
+        (Step::Profile | Step::Slot, Target::Arrow(up)) if click => {
+            asked.up |= up;
+            asked.down |= !up;
+        }
+        (_, Target::Legend(l)) if click => match l {
+            Legend::Select => asked.select = true,
+            Legend::Back => asked.back = true,
+            Legend::Delete => asked.x = true,
+            Legend::NewProfile => asked.y = true,
+        },
+        (Step::Name | Step::ProfileName, Target::Key(k)) => {
+            if menu.path.key != k {
+                menu.path.key = k;
+                moved = true;
+            }
+            asked.select |= click;
+        }
+        // (the carousel's side pictures and arrows scroll; its middle picture takes the mission)
+        (Step::SelectMission, Target::Carousel(d)) if click => {
+            if d != 0 {
+                asked.left = d < 0;
+                asked.right = d > 0;
+            } else {
+                asked.select = true;
+            }
+        }
+        (Step::Join, Target::Join) => asked.select |= click,
+        _ => {}
+    }
+    if moved {
+        play(commands, sfx, SND_MOVE);
+    }
+}
+
 /// A screen of the path takes the frame's presses (see the module notes; PROFILE OPTIONS takes its own every
 /// frame, `sheet_input`); then SELECT CAMPAIGN's window follows its row (`follow_slot`).
 #[allow(clippy::too_many_arguments)]
@@ -1499,7 +1718,7 @@ pub fn input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx,
 
 /// SELECT CAMPAIGN's window follows its row, whatever moved it (a step, the list read again, ENTER NAME's
 /// refusal back on New Campaign: each a pick of the listbox, 0x102e60: `ListWindow::pick`).
-fn follow_slot(menu: &mut Menu, params: &PathParams) {
+pub(super) fn follow_slot(menu: &mut Menu, params: &PathParams) {
     if let Some(cm) = params.cm.as_deref() {
         let shown = shown_rows(cm, M_SLOT);
         let path = &mut menu.path;
@@ -2306,5 +2525,118 @@ mod tests {
         assert_eq!((fresh.top(), fresh.place), (14, 5));
         fresh.pick(40, 33, 6);
         assert_eq!((fresh.index, fresh.top()), (32, 27));
+    }
+
+    /// The campaign path's mouse targets: each legend's item name is its button's action; a
+    /// listbox's targets cover the rows in view from `top` (one pitch each, `n` rows in all), with
+    /// its arrows above and below when its style's arrow texture is loaded.
+    #[test]
+    fn mouse_targets_cover_rows_arrows_and_legends() {
+        assert_eq!(legend_target(I_SELECT), Some(Legend::Select));
+        assert_eq!(legend_target(I_BOX_BACK), Some(Legend::Back));
+        assert_eq!(legend_target(I_DELETE), Some(Legend::Delete));
+        assert_eq!(legend_target(I_NEW_PROFILE), Some(Legend::NewProfile));
+        assert_eq!(legend_target(h("Title")), None);
+        let style_id = h("MouseListStyle");
+        let arrow = h("MouseListArrow");
+        let mut menus = GameMenus::default();
+        menus.styles.insert(style_id, MenuStyle { textures: [arrow, 0, 0, 0], ..default() });
+        let mut cm = CampaignMenus { menus, images: HashMap::new(), difficulties: [0; 3], missions: Missions::default(),
+                                     levels: vec![], default_flags: GameFlags::default() };
+        cm.images.insert(arrow, (Handle::default(), Vec2::new(20.0, 16.0)));
+        let menu = GameMenu { at: Vec2::new(70.0, 140.0), items: vec![MenuItem {
+            kind: ItemKind::List { rows: 6, element: Vec2::new(240.0, 180.0) }, name: 0, style: style_id, at: Vec2::ZERO,
+            size: Vec2::new(240.0, 180.0), anims: vec![], entries: vec![],
+        }], ..default() };
+        let t = list_target_boxes(&cm, &menu, 4, 8);
+        assert_eq!(t.len(), 6);
+        assert_eq!(t[0], (Target::Row(4), Vec2::new(70.0, 140.0), Vec2::new(240.0, 30.0)));
+        assert_eq!(t[3], (Target::Row(7), Vec2::new(70.0, 230.0), Vec2::new(240.0, 30.0)));
+        assert_eq!(t[4], (Target::Arrow(true), Vec2::new(180.0, 124.0), Vec2::new(20.0, 16.0)));
+        assert_eq!(t[5], (Target::Arrow(false), Vec2::new(180.0, 320.0), Vec2::new(20.0, 16.0)));
+        cm.images.clear();
+        assert_eq!(list_target_boxes(&cm, &menu, 0, 2).len(), 2);
+    }
+
+    #[derive(Resource)]
+    struct TestAsked(Asked);
+
+    /// Run the mouse's handler (`point`) once on a screen and path as play_menu.rs `input` does:
+    /// the screen and path after, and what it asked.
+    fn point_once(screen: Screen, path: Path, t: Target, click: bool) -> (Screen, Path, Asked) {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        let mut menu = Menu::default();
+        menu.screen = screen;
+        menu.path = path;
+        world.insert_resource(menu);
+        world.insert_resource(Sfx::default());
+        world.insert_resource(TestAsked(Asked::default()));
+        world.run_system_once(move |mut commands: Commands, mut menu: ResMut<Menu>, sfx: Res<Sfx>, mut asked: ResMut<TestAsked>| {
+            point(&mut commands, &mut menu, &sfx, t, click, &mut asked.0, None, None);
+        }).expect("point");
+        let screen = world.resource::<Menu>().screen;
+        let path = world.resource::<Menu>().path.clone();
+        let asked = world.remove_resource::<TestAsked>().unwrap().0;
+        (screen, path, asked)
+    }
+
+    /// The mouse on the path's targets (`point`): pointing picks a button, a row or a key (no
+    /// ask); a click picks it and asks as A there. A list arrow asks a step; a legend asks its
+    /// button's action (A Select, B Back, X Delete, Y New Profile); SELECT MISSION's side pictures
+    /// and its arrows ask Left / Right, its middle picture A; JOIN CAMPAIGN's quadrant asks A. A
+    /// hovered legend, a row past the end and a target of another screen do nothing.
+    #[test]
+    fn mouse_pointing_picks_and_clicking_asks() {
+        let ty = Screen::Campaign(Step::Type);
+        let (screen, path, asked) = point_once(ty, Path::default(), Target::Button(1), false);
+        assert!(screen == ty && path.kind == 1 && asked == Asked::default(), "hover a button picks it with no ask");
+        let (_, path, asked) = point_once(ty, Path { kind: 1, ..default() }, Target::Button(2), true);
+        assert!(path.kind == 2 && asked == Asked { select: true, ..default() });
+        let difficulty = Screen::Campaign(Step::Difficulty);
+        let (_, path, asked) = point_once(difficulty, Path::default(), Target::Button(2), true);
+        assert!(path.difficulty == 2 && asked == Asked { select: true, ..default() });
+        let slot = Screen::Campaign(Step::Slot);
+        let saved = Path { campaigns: vec!["A".into(), "B".into()], ..default() };
+        let (_, path, asked) = point_once(slot, saved.clone(), Target::Row(2), false);
+        assert!(path.slot == 2 && asked == Asked::default());
+        let (_, path, asked) = point_once(slot, saved.clone(), Target::Row(3), true);
+        assert!(path.slot == 0 && asked == Asked::default(), "past the last row: nothing");
+        let (_, path, asked) = point_once(slot, saved.clone(), Target::Row(1), true);
+        assert!(path.slot == 1 && asked == Asked { select: true, ..default() });
+        let (_, path, asked) = point_once(slot, saved.clone(), Target::Arrow(false), true);
+        assert!(path.slot == 0 && asked == Asked { down: true, ..default() });
+        let (_, path, asked) = point_once(slot, saved.clone(), Target::Arrow(true), true);
+        assert!(path.slot == 0 && asked == Asked { up: true, ..default() });
+        let name = Screen::Campaign(Step::Name);
+        let (_, path, asked) = point_once(name, Path::default(), Target::Key(4), false);
+        assert!(path.key == 4 && asked == Asked::default());
+        let (_, path, asked) = point_once(name, Path { key: 4, ..default() }, Target::Key(5), true);
+        assert!(path.key == 5 && asked == Asked { select: true, ..default() });
+        let (_, path, asked) = point_once(Screen::Campaign(Step::ProfileName), Path::default(), Target::Key(2), true);
+        assert!(path.key == 2 && asked == Asked { select: true, ..default() });
+        let (_, _, asked) = point_once(Screen::Campaign(Step::Profile), Path::default(), Target::Arrow(true), true);
+        assert!(asked == Asked { up: true, ..default() });
+        let mission = Screen::Campaign(Step::SelectMission);
+        for (d, want) in [(-1, Asked { left: true, ..default() }), (1, Asked { right: true, ..default() }), (0, Asked { select: true, ..default() })] {
+            let (_, _, asked) = point_once(mission, Path::default(), Target::Carousel(d), true);
+            assert!(asked == want, "carousel {d}");
+        }
+        let (_, _, asked) = point_once(mission, Path::default(), Target::Carousel(1), false);
+        assert!(asked == Asked::default(), "a hovered carousel picture does nothing");
+        let join = Screen::Campaign(Step::Join);
+        let (_, _, asked) = point_once(join, Path::default(), Target::Join, true);
+        assert!(asked == Asked { select: true, ..default() });
+        for (l, want) in [(Legend::Select, Asked { select: true, ..default() }), (Legend::Back, Asked { back: true, ..default() }),
+                          (Legend::Delete, Asked { x: true, ..default() }), (Legend::NewProfile, Asked { y: true, ..default() })] {
+            let (_, _, asked) = point_once(Screen::Campaign(Step::Profile), Path::default(), Target::Legend(l), true);
+            assert!(asked == want, "legend {l:?}");
+            let (_, _, asked) = point_once(Screen::Campaign(Step::Profile), Path::default(), Target::Legend(l), false);
+            assert!(asked == Asked::default(), "a hovered legend does nothing");
+        }
+        let (_, _, asked) = point_once(Screen::Campaign(Step::ProfileBox), Path::default(), Target::Legend(Legend::Back), true);
+        assert!(asked == Asked { back: true, ..default() }, "the message box's Back");
+        let (_, _, asked) = point_once(mission, Path::default(), Target::Button(1), true);
+        assert!(asked == Asked::default(), "another screen's target does nothing");
     }
 }

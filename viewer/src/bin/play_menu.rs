@@ -34,8 +34,8 @@
 //! (reset the tab) and Q / E, LB / RB (the tabs), a held direction repeating there; on the editor's
 //! LOAD LEVEL Delete / the pad's X (delete; R isn't, the product owner's call) and Y / the pad's Y
 //! (rename), its question's Y and N, and the rename's and CREATE LEVEL's name's typing (play_editor_menu.rs); the mouse picks and clicks (the main menu, the
-//! MULTIPLAYER submenu, OPTIONS and the editor's menu, not the campaign path), and its wheel scrolls
-//! the editor's lists.
+//! MULTIPLAYER submenu and its SELECT MISSION carousel, the campaign path's screens, OPTIONS and
+//! the editor's menu), and its wheel scrolls the editor's lists.
 //!
 //! Test hook BF_MENU_PRESS=<key>@<s>[:<held s>][;...] presses keys (a, b, x, up, down, left, right,
 //! start, tab_prev, tab_next; the editor's menu's y, n, delete, erase, done, and type=<text>, its
@@ -429,14 +429,17 @@ struct Ui {
 }
 
 /// Something to point at: a main menu entry, an entry of the MULTIPLAYER submenu (its index in
-/// `multiplayer::MODES`), a map of the carousel (offset from the middle), or something of the map
-/// editor's menu (#309: an entry, a row, an arrow, a legend, a key).
+/// `multiplayer::MODES`), a map of the carousel (offset from the middle), something of the map
+/// editor's menu (#309: an entry, a row, an arrow, a legend, a key), or something of the campaign
+/// path's screens (play_campaign_menus.rs `Target`: a button, a row, an arrow, a legend, a key,
+/// the mission carousel, the ready quadrant).
 #[derive(Component, Clone, Copy)]
 enum Item {
     Main(usize),
     Mode(usize),
     Carousel(i32),
     Editor(editor_menu::Target),
+    Campaign(campaign::Target),
 }
 
 /// The front end's data, gathered from the game data (on the boot thread, or before a map
@@ -982,6 +985,16 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
         if let (Item::Editor(t), Screen::Editor(_)) = (*item, menu.screen) {
             // (the map editor's menu's own: what a point or a click does there, #309)
             editor_menu::point(&mut commands, &mut menu, &sfx, t, click, &mut asked);
+            continue;
+        }
+        if let (Item::Campaign(t), Screen::Campaign(_)) = (*item, menu.screen) {
+            // (the campaign path's screens: what a point or a click does there,
+            // play_campaign_menus.rs `point`)
+            let cm = path.cm();
+            let (keep, _) = opts.profiles();
+            let profiles: &super::profiles::Profiles = &keep.profiles;
+            campaign::point(&mut commands, &mut menu, &sfx, t, click, &mut asked, cm, Some(profiles));
+            campaign::follow_slot(&mut menu, &path);
             continue;
         }
         match (*item, menu.screen) {

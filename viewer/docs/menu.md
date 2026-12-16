@@ -71,8 +71,8 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     ([play/test-map.md](play/test-map.md)). The submenu opens on
     DEATHMATCH every time it's entered from the main menu (the product owner's choice; CAMPAIGN
     TYPE too opens on its first button). Coming back from SELECT MISSION it's on that mode.
-  * The mouse works here as on the main menu (CAMPAIGN TYPE's screens take none): each button has
-    an invisible target on its data box; pointing at it selects it (the move sound) and a click
+  * The mouse works here as on the main menu and the campaign path's screens: each button has an
+    invisible target on its data box; pointing at it selects it (the move sound) and a click
     selects it and goes on. The pad's d-pad, A and B and START (which selects) are the others'.
 * **The match's screens** (#420, `play_multiplayer_menu.rs` `Setup`, `Teams`, `play_match.rs`):
   the demo's own, in the order the product owner asked for: the map's SELECT MISSION first, then
@@ -308,7 +308,14 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   game's OPTIONS opened PROFILE OPTIONS from a profile list, h_edfe1721 for a made one): Reloaded's
   OPTIONS is its own tabbed screen, and its AIMING and Look Sensitivity rows change the profile in force
   (#744); a made profile's Trigger Setup, Thumbstick Setup and Controller Vibration are set on New
-  Profile's PROFILE OPTIONS only, so far.
+  Profile's PROFILE OPTIONS only, so far. The mouse works on every screen of the path (Reloaded's
+  own; the game has none): pointing at a button, a list row or a keyboard key picks it (the move
+  sound), and a click picks it and acts as A there (a button, a row, SELECT MISSION's middle
+  picture, JOIN CAMPAIGN's first quadrant); a click on a list's arrow steps it, on SELECT MISSION's
+  side pictures or arrows scrolls the carousel, on the message box's Accept or Back answers it,
+  and on a legend does its button (A Select, B Back, X Delete when the legend is lit, Y New
+  Profile). The targets and the pointer's handler are `play_campaign_menus.rs` `Target` and
+  `point` (play_menu.rs `Item::Campaign`).
 * **OPTIONS** (#507, Settings 2 of the settings epic #8: `play_settings_menu.rs`). The main
   menu's OPTIONS (the game's word, `h_1eb07ca1`) opens the demo's settings screen, with the select
   sound alone. Its rows read and write `Settings` ([settings.md](settings.md)): a change applies
@@ -581,8 +588,8 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   LEVEL, Y / A and N / B answering its question, Q / E / LB / RB on CREATE LEVEL (a level's ground
   textures at a time), and on its rename the keyboard's letters (Backspace a letter off, Enter the
   name, Esc back). The mouse points and clicks (on the main menu, the MULTIPLAYER submenu, SELECT
-  MISSION's carousel, OPTIONS and the map editor's menu, whose lists its wheel scrolls; not on the
-  campaign path's screens). No menu reads the left stick (the game's do: found in #507).
+  MISSION's carousel, the campaign path's screens, OPTIONS and the map editor's menu, whose lists
+  its wheel scrolls). No menu reads the left stick (the game's do: found in #507).
 
 All of it is the game's but the demo's own entries (MULTIPLAYER, EDITOR), their words, OPTIONS'
 own parts and the map editor's menu (above). The
@@ -1061,6 +1068,21 @@ what tells.
   menu on OPTIONS. The window-to-screen step (the cursor's position less the screen's margin,
   over the UI scale `fit` sets) was not in that run: it is the formula `fit` lays the screen out
   by.
+* **The campaign path's mouse** (Reloaded's own): `menu::campaign::tests::mouse_targets_cover_rows_arrows_and_legends`
+  (each legend's item name and its button, a listbox's row and arrow boxes) and
+  `menu::campaign::tests::mouse_pointing_picks_and_clicking_asks` (the handler `point` on each
+  kind of target: buttons, slot rows, list arrows, keys on ENTER NAME and profile ENTER NAME,
+  the carousel's pictures, JOIN's quadrant, the legends and the box's Back; pointing picks with
+  no ask, a click asks as A, legends do their button, arrows step, the carousel scrolls or takes,
+  JOIN joins, another screen's target does nothing). SELECT PROFILE's rows (which go through
+  `select_profile_row` as the keys do) and the spawning of the targets in `build` are not in
+  those tests. The six screens' captures (`BF_MENU_SCREEN` `campaign`, `profile`, `slot`, `name`,
+  `difficulty` and `join`, `BF_MENU_SHOT_FRAME=120`) and the keyboard run to JOIN CAMPAIGN (the
+  recipe above, 470 frames) show the six screens drawn as expected, with no visible target box
+  (there was no before-the-change capture to diff against). SELECT MISSION's screen was not
+  captured in this check; its targets use the same constants as `select_mission` draws with, and
+  its handler is unit-tested. Not checked: the real mouse's hover and click through Bevy's UI
+  focus (it needs the real window's pointer, which `BF_BACKGROUND` takes away); try it by hand.
 * **Not checked**: real mouse, keys and pad (the product owner tries them by hand; the hook fills
   the same `Asked` and `Held` the keys and pad do); the sounds heard (`BF_MUTE`: the log lists
   them).
