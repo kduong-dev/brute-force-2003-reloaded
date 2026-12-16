@@ -290,6 +290,17 @@ pub struct Campaign {
     /// the controlled character's type (the session's player slots, +0x130: a member a player
     /// controls is in the squad, 0x83ee0)
     pub player_kind: u32,
+    /// the last character the player controlled (Reloaded's own; the original game's campaign
+    /// flags have no such record and its player slots, FUN_000820d0 / FUN_000823b0 / FUN_00082160,
+    /// are runtime state): carried in the campaign file's `[campaign] last_character` and put back
+    /// in control at START/RESUME and the next zone when it is there and alive
+    pub last_character: Option<u32>,
+    /// a saved last character not in this level's squad yet (a joined marine's spawn trigger hasn't
+    /// fired): the join takes control when it comes (Reloaded's own)
+    pub pending_character: Option<u32>,
+    /// the character in control when `pending_character` began waiting: a switch to another one
+    /// cancels the wait (Reloaded's own)
+    pending_from: u32,
     /// BF_FLAG_LOG is set
     log: bool,
     /// BF_CASH_LOG is set
@@ -322,20 +333,41 @@ impl Campaign {
     /// A campaign the front end starts (START on JOIN CAMPAIGN, #226; play_campaign_menus.rs): its
     /// flags, `flags` (a new campaign's the defaults, a saved one's as its file holds them), with
     /// SELECT DIFFICULTY's n (-4, 0, 4) written to `campaign/difficulty-setting` (the session's +0x230,
-    /// 0x7c750), and its save's name (`save`). The next level plays on them: `begin_level` makes no
-    /// flags of its own. Logged with BF_FLAG_LOG.
-    pub fn start(&mut self, flags: GameFlags, save: Option<String>, difficulty: i64) {
+    /// 0x7c750), its save's name (`save`) and its last played character (`last_character`, from
+    /// the save's `[campaign] last_character`; None for a new campaign or a save without it). The
+    /// next level plays on them: `begin_level` makes no flags of its own. Logged with BF_FLAG_LOG.
+    pub fn start(&mut self, flags: GameFlags, save: Option<String>, difficulty: i64, last_character: Option<u32>) {
         self.log = std::env::var("BF_FLAG_LOG").is_ok();
         self.static_names();
         self.flags = flags;
         self.started = true;
         self.carried = false;
+        self.last_character = last_character;
+        self.pending_character = None;
+        self.pending_from = 0;
+        // (the saved character is the one in control until the level's Player is made: `extras_out`
+        // and the first zone's slots read it)
+        self.player_kind = last_character.unwrap_or(0);
         if self.log {
             let from = save.as_ref().map_or_else(|| "a new campaign's, from the defaults".to_string(), |s| format!("the campaign {s:?}'s"));
             println!("flags: {from} ({} flags)", self.flags.records(&[]).len());
         }
         self.save = save;
         self.write_int(&[h("campaign"), h("difficulty-setting")], difficulty as i32, "0x7c750: SELECT DIFFICULTY");
+    }
+
+    /// Records the character in control (Reloaded's own): `player_kind` and `last_character`, and
+    /// clears any wait for a saved character that joins later.
+    pub fn controlled(&mut self, kind: u32) {
+        self.player_kind = kind;
+        self.last_character = Some(kind);
+        self.pending_character = None;
+        self.pending_from = 0;
+    }
+
+    /// Whether the saved last character `kind` is waiting to join this level's squad (Reloaded's own).
+    pub fn awaits_character(&self, kind: u32) -> bool {
+        self.pending_character == Some(kind)
     }
 
     /// The session's 0x7e9b0, which its save (0x7ee90) runs in a campaign before it writes (#741): the
@@ -529,6 +561,8 @@ impl Campaign {
     /// reserve ammo, grenades, Medkits and the other items, in the store's (category, index)
     /// order (play_inventory.rs `carried_stacks`). Logged with BF_FLAG_LOG.
     pub fn save_squad(&mut self, game: &Game, player: &Player, squad: &Squad, reserve: &super::ammo::Reserve, kits: &super::grenade::GrenadeKits) {
+        // (Reloaded's own: the character in control is the last played one kept with the camp)
+        self.controlled(player.kind);
         let pair = super::inventory::item_pair(game, kits, player.item);
         for u in std::iter::once(player).chain(squad.0.iter()).filter(|u| u.in_squad()) {
             let Some(n) = self.slot_of(u.kind) else { continue };
@@ -753,7 +787,9 @@ pub fn begin_level(mut campaign: ResMut<Campaign>, game: Res<GameData>, map: Res
     c.serial = c.serial.wrapping_add(1);
     c.seen.clear();
     c.difficulty = difficulty.n;
-    c.player_kind = player.kind;
+    // (a saved campaign's last played character is the one in control for the first zone's slots
+    // and `in_squad`, until `restore_squad` puts it in `Player` or waits for it to join)
+    c.player_kind = if c.in_mission && c.save.is_some() { c.last_character.unwrap_or(player.kind) } else { player.kind };
     let mission = game.missions.mission_of(&current.0);
     c.objectives = mission.map(|(m, _)| m.objectives.clone()).unwrap_or_default();
     let Some(level) = map.0.as_ref().filter(|_| c.in_mission) else { c.carried = false; return };
@@ -877,55 +913,100 @@ pub fn begin_level(mut campaign: ResMut<Campaign>, game: Res<GameData>, map: Res
 }
 
 /// Restores the squad's carried state at a later zone's start (FUN_00129080, after `begin_level`
-/// and `setup` built the level's members from its spawns): only on a level that continues its
-/// mission (`Campaign::carried`). A member whose save-game slot is dead is taken out: out of the
-/// squad, so its spawn-trigger makes nothing; if the controlled character is the dead one, a
-/// living squad member takes control (swapped into `Player`) so the zone starts with someone who
-/// lives (Reloaded's own; FUN_00129080 removes a dead member but doesn't say who takes control).
-/// A member whose slot is alive with a current weapon (`SavedMember::restored`) gets its saved
-/// weapons on `enemy.weapons` (so `spawn_unit` builds those guns; none if both keys are 0), its
-/// clips, weapon slot, hit points and inventory selection in `CarrySpawn`; `spawn_unit` puts them
-/// on its body and `play_inventory.rs` restores the squad store and skips its placement's
-/// inventory. A member with current-weapon 0 keeps its placement's inventory
-/// (FUN_00129080's fresh path). Logged with BF_FLAG_LOG.
-pub fn restore_squad(campaign: Res<Campaign>, mut player: ResMut<Player>, mut squad: ResMut<Squad>) {
-    let c = &*campaign;
-    if !c.carried {
-        return;
+/// and `setup` built the level's members from its spawns), and the last played character at a
+/// campaign's START/RESUME and every zone (Reloaded's own: the original game has no `last_character`
+/// campaign flag, its player slots being runtime state). The saved `last_character` is put in
+/// control when it is in this level's squad and its saved slot is alive (swapped into `Player`);
+/// otherwise the level leader stays (or, on a carried level whose controlled member is dead in the
+/// save, a living squad member takes control, as before). On a level that continues its mission
+/// (`Campaign::carried`), a member whose save-game slot is dead is taken out: out of the squad, so
+/// its spawn-trigger makes nothing (Reloaded's own handover when it was the controlled character;
+/// FUN_00129080 removes a dead member but doesn't say who takes control). A member whose slot is
+/// alive with a current weapon (`SavedMember::restored`) gets its saved weapons on `enemy.weapons`
+/// (so `spawn_unit` builds those guns; none if both keys are 0), its clips, weapon slot, hit points
+/// and inventory selection in `CarrySpawn`; `spawn_unit` puts them on its body and
+/// `play_inventory.rs` restores the squad store and skips its placement's inventory. A member with
+/// current-weapon 0 keeps its placement's inventory (FUN_00129080's fresh path). Logged with
+/// BF_FLAG_LOG.
+fn saved_alive(c: &Campaign, u: &Player) -> bool {
+    c.saved_member(u.kind).is_none_or(|m| m.alive)
+}
+
+pub fn restore_squad(mut campaign: ResMut<Campaign>, mut player: ResMut<Player>, mut squad: ResMut<Squad>) {
+    let c = &mut *campaign;
+    let campaign_mode = c.in_mission && c.save.is_some();
+    // (Reloaded's own: the campaign's last played character takes control again when it is there
+    // and alive in this level's squad; one that joins later (a marine's spawn trigger) waits for
+    // its join; an unavailable or dead one leaves the level's leader in place. BF_CHARACTER, the
+    // test hook, still wins.)
+    if campaign_mode && std::env::var_os("BF_CHARACTER").is_none() {
+        if let Some(kind) = c.last_character.filter(|&kind| kind != player.kind) {
+            if let Some(i) = squad.0.iter().position(|m| m.kind == kind && !m.dead && saved_alive(c, m)) {
+                let previous = player.kind;
+                std::mem::swap(&mut *player, &mut squad.0[i]);
+                c.pending_character = None;
+                c.pending_from = 0;
+                if c.log {
+                    println!("flags: the last played {} takes control from {} (Reloaded's own)",
+                             c.type_name(player.kind), c.type_name(previous));
+                }
+            } else if c.saved_member(kind).is_none_or(|m| m.alive) {
+                c.pending_character = Some(kind);
+                c.pending_from = player.kind;
+                if c.log {
+                    println!("flags: the last played {} isn't in this level's squad yet: waiting for its join (Reloaded's own)",
+                             c.type_name(kind));
+                }
+            } else {
+                c.pending_character = None;
+                c.pending_from = 0;
+            }
+        } else {
+            c.pending_character = None;
+            c.pending_from = 0;
+        }
     }
-    let alive = |u: &Player| c.saved_member(u.kind).is_none_or(|m| m.alive);
-    if c.saved_member(player.kind).is_some_and(|m| !m.alive) {
-        if let Some(i) = squad.0.iter().position(alive) {
-            let dead = player.kind;
-            let mut other = squad.0.remove(i);
-            std::mem::swap(&mut *player, &mut other);
+    if c.carried {
+        if c.saved_member(player.kind).is_some_and(|m| !m.alive) {
+            if let Some(i) = squad.0.iter().position(|m| saved_alive(c, m)) {
+                let dead = player.kind;
+                let mut other = squad.0.remove(i);
+                std::mem::swap(&mut *player, &mut other);
+                if c.log {
+                    println!("flags: the controlled {} is dead in the save: taken out, {} takes control (Reloaded's own)",
+                             c.type_name(dead), c.type_name(player.kind));
+                }
+            }
+        }
+        let removed: Vec<u32> = squad.0.iter().filter(|m| !saved_alive(c, m)).map(|m| m.kind).collect();
+        squad.0.retain(|m| saved_alive(c, m));
+        for kind in removed {
             if c.log {
-                println!("flags: the controlled {} is dead in the save: taken out, {} takes control (Reloaded's own)",
-                         c.type_name(dead), c.type_name(player.kind));
+                println!("flags: {} is dead in the save: taken out of the squad (FUN_00129080)", c.type_name(kind));
+            }
+        }
+        for u in std::iter::once(&mut *player).chain(squad.0.iter_mut()) {
+            let Some(s) = c.saved_member(u.kind) else { continue };
+            if !s.restored {
+                continue;
+            }
+            // (the gun slots keep their places: slot 0 stays empty while slot 1's gun and clip are
+            // kept, and `spawn_unit` makes an empty stand-in for a gap)
+            let asked = (s.current - 1).clamp(0, 1) as usize;
+            let weapon = if s.weapons[asked] != 0 { asked } else { [0, 1].into_iter().find(|&i| s.weapons[i] != 0).unwrap_or(0) };
+            u.enemy.weapons = Some(if s.weapons.iter().any(|&w| w != 0) { s.weapons.to_vec() } else { vec![] });
+            u.carry = Some(CarrySpawn { clips: s.clips, weapon, health: s.health, item: s.item });
+            if c.log {
+                println!("flags: {} restored (FUN_00129080): weapon slot {}, clip {:?}, hit points {:.0}, selection {:?}",
+                         c.type_name(u.kind), weapon + 1, s.clips, s.health, s.item);
             }
         }
     }
-    let removed: Vec<u32> = squad.0.iter().filter(|m| !alive(m)).map(|m| m.kind).collect();
-    squad.0.retain(|m| alive(m));
-    for kind in removed {
-        if c.log {
-            println!("flags: {} is dead in the save: taken out of the squad (FUN_00129080)", c.type_name(kind));
-        }
-    }
-    for u in std::iter::once(&mut *player).chain(squad.0.iter_mut()) {
-        let Some(s) = c.saved_member(u.kind) else { continue };
-        if !s.restored {
-            continue;
-        }
-        // (the gun slots keep their places: slot 0 stays empty while slot 1's gun and clip are
-        // kept, and `spawn_unit` makes an empty stand-in for a gap)
-        let asked = (s.current - 1).clamp(0, 1) as usize;
-        let weapon = if s.weapons[asked] != 0 { asked } else { [0, 1].into_iter().find(|&i| s.weapons[i] != 0).unwrap_or(0) };
-        u.enemy.weapons = Some(if s.weapons.iter().any(|&w| w != 0) { s.weapons.to_vec() } else { vec![] });
-        u.carry = Some(CarrySpawn { clips: s.clips, weapon, health: s.health, item: s.item });
-        if c.log {
-            println!("flags: {} restored (FUN_00129080): weapon slot {}, clip {:?}, hit points {:.0}, selection {:?}",
-                     c.type_name(u.kind), weapon + 1, s.clips, s.health, s.item);
+    if campaign_mode {
+        if c.pending_character.is_some() {
+            c.player_kind = player.kind;
+        } else {
+            c.controlled(player.kind);
         }
     }
 }
@@ -941,6 +1022,22 @@ pub(crate) fn deaths(mut campaign: ResMut<Campaign>, game: Res<GameData>, player
     let c = &mut *campaign;
     if !c.in_mission {
         return;
+    }
+    // (Reloaded's own: the campaign's last played character follows control each frame; a saved
+    // character waiting for its join stays the last played one until it takes control or the
+    // player switches to another)
+    if c.save.is_some() {
+        if let Some(target) = c.pending_character {
+            if player.kind == target || player.kind != c.pending_from {
+                c.controlled(player.kind);
+            } else {
+                c.player_kind = player.kind;
+            }
+        } else {
+            c.controlled(player.kind);
+        }
+    } else {
+        c.player_kind = player.kind;
     }
     for u in std::iter::once(&*player).chain(squad.0.iter()).filter(|u| !u.stand_in) {
         let was = c.seen.insert(u.who(), u.dead);
@@ -1256,6 +1353,127 @@ mod tests {
         assert_eq!(tex_member.enemy.weapons, Some(vec![]));
         let carry = tex_member.carry.expect("the carried state");
         assert_eq!((carry.weapon, carry.health, carry.item), (0, 42.0, Some((6, 0))));
+    }
+
+    /// Reloaded's own last character: a campaign's START/RESUME or next zone puts the saved
+    /// character in control when it is in the level's squad (even on a mission's first zone, not
+    /// carried); the leader swapped into the squad keeps its place, and the campaign records it.
+    #[test]
+    fn restore_squad_puts_the_last_played_character_in_control() {
+        let (hawk, tex) = (squad_type(2), squad_type(3));
+        let mut c = Campaign { flags: flags_tree(), in_mission: true, last_character: Some(hawk), ..Default::default() };
+        c.save = Some("C1".into());
+        let mut world = World::new();
+        world.insert_resource(c);
+        world.insert_resource(Player::new(3));
+        world.insert_resource(Squad(vec![Player::new(2), Player::new(0)]));
+        use bevy::ecs::system::RunSystemOnce;
+        world.run_system_once(restore_squad).expect("restore_squad");
+        let p = world.resource::<Player>();
+        assert_eq!((p.kind, p.character), (hawk, 2), "the saved last played character takes control");
+        let squad = world.resource::<Squad>();
+        assert_eq!(squad.0.len(), 2);
+        assert_eq!((squad.0[0].kind, squad.0[0].character), (tex, 3), "the leader takes its squad place");
+        let c = world.resource::<Campaign>();
+        assert_eq!((c.player_kind, c.last_character), (hawk, Some(hawk)));
+    }
+
+    /// A carried zone's restore puts the last played character in control and gives it its saved
+    /// weapons, clips, hit points and selection from its slot.
+    #[test]
+    fn restore_squad_restores_the_last_played_character_state_next_zone() {
+        let (hawk, tex) = (squad_type(2), squad_type(3));
+        let mut c = Campaign { flags: flags_tree(), carried: true, in_mission: true, last_character: Some(hawk), ..Default::default() };
+        c.save = Some("C1".into());
+        let set = |c: &mut Campaign, n: usize, field: u32, v: i32| { c.flags.write_int(&Campaign::slot(n, field), v); };
+        set(&mut c, 1, h("archetype"), hawk as i32);
+        set(&mut c, 1, H_MEMBER, 1);
+        set(&mut c, 1, WEAPON_ONE, 0xAAAA_0001u32 as i32);
+        set(&mut c, 1, WEAPON_ONE_CLIP, 9);
+        set(&mut c, 1, CURRENT_WEAPON, 1);
+        set(&mut c, 1, HIT_POINTS, 42);
+        set(&mut c, 2, h("archetype"), tex as i32);
+        set(&mut c, 2, H_MEMBER, 1);
+        let mut world = World::new();
+        world.insert_resource(c);
+        world.insert_resource(Player::new(3));
+        world.insert_resource(Squad(vec![Player::new(2)]));
+        use bevy::ecs::system::RunSystemOnce;
+        world.run_system_once(restore_squad).expect("restore_squad");
+        let p = world.resource::<Player>();
+        assert_eq!(p.kind, hawk, "the last played character leads the next zone");
+        let carry = p.carry.expect("the carried state");
+        assert_eq!((carry.health, carry.weapon, carry.clips), (42.0, 0, [9, 0]));
+        assert_eq!(world.resource::<Squad>().0[0].kind, tex);
+    }
+
+    /// The last played character not in this level's squad, or dead in the save, leaves the
+    /// leader in control and the campaign records the character actually played.
+    #[test]
+    fn restore_squad_leaves_the_leader_when_the_last_played_character_is_unavailable() {
+        let (hawk, tex) = (squad_type(2), squad_type(3));
+        use bevy::ecs::system::RunSystemOnce;
+        // a mission's first zone (not carried) where hawk isn't in its squad: it waits for a join
+        let mut c = Campaign { flags: flags_tree(), in_mission: true, last_character: Some(hawk), ..Default::default() };
+        c.save = Some("C1".into());
+        let mut world = World::new();
+        world.insert_resource(c);
+        world.insert_resource(Player::new(3));
+        world.insert_resource(Squad(vec![Player::new(0)]));
+        world.run_system_once(restore_squad).expect("restore_squad");
+        assert_eq!(world.resource::<Player>().kind, tex, "the leader stays when hawk is not there");
+        assert_eq!(world.resource::<Campaign>().last_character, Some(hawk), "the saved choice waits for its join");
+        assert!(world.resource::<Campaign>().awaits_character(hawk));
+        // a carried zone where hawk's slot is dead and the leader (tex) is alive
+        let mut c = Campaign { flags: flags_tree(), carried: true, in_mission: true, last_character: Some(hawk), ..Default::default() };
+        c.save = Some("C1".into());
+        let set = |c: &mut Campaign, n: usize, field: u32, v: i32| { c.flags.write_int(&Campaign::slot(n, field), v); };
+        set(&mut c, 1, h("archetype"), hawk as i32);
+        set(&mut c, 1, H_MEMBER, 0);
+        set(&mut c, 1, CURRENT_WEAPON, 1);
+        set(&mut c, 2, h("archetype"), tex as i32);
+        set(&mut c, 2, H_MEMBER, 1);
+        let mut world = World::new();
+        world.insert_resource(c);
+        world.insert_resource(Player::new(3));
+        world.insert_resource(Squad(vec![Player::new(2)]));
+        world.run_system_once(restore_squad).expect("restore_squad");
+        assert_eq!(world.resource::<Player>().kind, tex, "a dead last played character doesn't take control");
+        assert_eq!(world.resource::<Campaign>().last_character, Some(tex));
+        assert!(world.resource::<Squad>().0.is_empty(), "the dead hawk is taken out of the squad");
+    }
+
+    /// A saved last played joined marine (not one of the four squad slots) waits for its spawn
+    /// trigger's join; when it is in the squad it takes control like any other type, and a
+    /// controlled character clears the wait.
+    #[test]
+    fn restore_squad_waits_for_a_joined_marine_and_restores_it_when_there() {
+        let (tex, marine) = (squad_type(3), 0xA5A5_0001u32);
+        use bevy::ecs::system::RunSystemOnce;
+        let mut c = Campaign { flags: flags_tree(), in_mission: true, last_character: Some(marine), ..Default::default() };
+        c.save = Some("C1".into());
+        let mut world = World::new();
+        world.insert_resource(c);
+        world.insert_resource(Player::new(3));
+        world.insert_resource(Squad(vec![Player::new(0)]));
+        world.run_system_once(restore_squad).expect("restore_squad");
+        assert_eq!(world.resource::<Player>().kind, tex);
+        assert!(world.resource::<Campaign>().awaits_character(marine), "the marine waits for its join");
+        let mut c = Campaign { flags: flags_tree(), in_mission: true, last_character: Some(marine), ..Default::default() };
+        c.save = Some("C1".into());
+        let mut world = World::new();
+        world.insert_resource(c);
+        world.insert_resource(Player::new(3));
+        let mut joined = Player::new(2);
+        joined.kind = marine;
+        world.insert_resource(Squad(vec![joined]));
+        world.run_system_once(restore_squad).expect("restore_squad");
+        assert_eq!(world.resource::<Player>().kind, marine, "the joined marine takes control when it is there");
+        assert!(!world.resource::<Campaign>().awaits_character(marine));
+        let mut c = Campaign::default();
+        c.pending_character = Some(marine);
+        c.controlled(tex);
+        assert_eq!((c.last_character, c.pending_character), (Some(tex), None));
     }
 
     /// An unnamed amount counts in the record's totals and the cash in all, with no entry.

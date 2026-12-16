@@ -264,7 +264,7 @@ profiles." ...), else Reloaded's reason: a screen shows it as it is.
 | `GlobalData` | `Install` (its name is `INSTALL`) | `()` | `last_profile`, `last_campaign` (`Option<String>`): `[global-data]` |
 | `GlobalFlags` | `Install` (its name is `INSTALL`) | `GameFlags`: default-global-gameflags | `flags` (the unlocks' tree): `[global-gameflags]` |
 | `ProfileSave` | `Profile` | `()`: DEFAULT's options are `ProfileOptions::default()` | `name`, `id`, `built_in`, `options: ProfileOptions` (`aim_invert`, `look_sensitivity`, `trigger_setup`, `thumbstick_setup`, `vibration`, with settings.toml's types) |
-| `CampaignSave` | `Campaign` | `GameFlags`: default-gameflags | `name`, `flags` (its whole tree) |
+| `CampaignSave` | `Campaign` | `GameFlags`: default-gameflags | `name`, `flags` (its whole tree), `last_character` (`Option<u32>`, `[campaign] last_character`, Reloaded's own) |
 
 * **#739 (the unlocks), done** (`play_unlocks.rs`, [pickups/dna-canisters.md](pickups/dna-canisters.md)):
   as Reloaded starts (`unlocks::plugin`, right after `saves::plugin`), `SaveDefaults::unlocks(data_dir)`
@@ -292,7 +292,14 @@ profiles." ...), else Reloaded's reason: a screen shows it as it is.
   resource as the file has it, and the two keys are written together, so neither undoes the other. A zone's
   and a mission's end reach the store through `unlocks::Keep::saves` (one `ResMut<Saves>` a system), the
   front end's screens through `opts.profiles()` (#744's `ProfileParams`). More of a campaign's own values
-  would go in `[campaign]` (its `read` and `write`).
+  go in `[campaign]` (its `read` and `write`). `last_character` is Reloaded's own: the original
+  game's campaign tree has no such flag (its player slots, FUN_000820d0 / FUN_000823b0 /
+  FUN_00082160, are runtime state). It is the type of the character in control, written as a squad
+  name (`hawk`) or `h_xxxxxxxx`, absent before one is played; a zone's or mission's end save writes
+  the `Player`'s kind, while START/RESUME keep the file's value (no `Player` exists yet), and
+  `Campaign::start` / `restore_squad` put it back at START/RESUME and the next zone when it is in
+  the level's squad and its saved slot is alive (a joined marine waits for its spawn trigger's join;
+  else the leader, or a living member on a carried zone, stays in control).
 * **#231 (the squad carried between zones), done** (`play_flags.rs`, `play_inventory.rs`, `play_mission.rs`;
   [campaign.md](campaign.md) "Saved campaigns"): at a zone's end `Campaign::save_squad` writes the
   save-game slots (each member's archetype, alive flag, weapon keys by slot and clips, 1-based

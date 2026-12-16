@@ -575,7 +575,7 @@ fn numbers(campaign: &flags::Campaign, max_score: f32) -> Numbers {
 /// The end screen opens (0x106ef0 and FUN_001070b0, see the module notes): when the flow says so.
 #[allow(clippy::too_many_arguments)]
 fn build(mut commands: Commands, mode: Res<MissionMode>, mut menu: ResMut<EndMenu>, mut game: ResMut<GameData>, mut images: ResMut<Assets<Image>>,
-         mut campaign: ResMut<flags::Campaign>, map: Res<MapLevel>, mut cutscenes: ResMut<script::Cutscenes>, mut fade: ResMut<Fade>,
+         mut campaign: ResMut<flags::Campaign>, player: Res<Player>, map: Res<MapLevel>, mut cutscenes: ResMut<script::Cutscenes>, mut fade: ResMut<Fade>,
          mut console: ResMut<Console>, found: Res<super::super::pickups::DnaFound>, mut unlocks: super::super::unlocks::Keep) {
     if !mode.menu_open || menu.open {
         return;
@@ -730,6 +730,8 @@ fn build(mut commands: Commands, mode: Res<MissionMode>, mut menu: ResMut<EndMen
     // FUN_001092e0: the end camera, the letterbox in at once, a 1 s fade from black
     script::set_cutscene(true);
     if success {
+        // (Reloaded's own: the mission's end save keeps the character in control as the last played)
+        campaign.controlled(player.kind);
         // (#742: the mission's result goes into the campaign's flags before its end saves them:
         // the best and max scores, then the medals this difficulty earned, the DNA and the
         // no-loss run; FUN_00106d10's save at 0x7ec40 follows it)

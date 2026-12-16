@@ -135,7 +135,7 @@ fn save(c: &mut Campaign, missions: &Missions, defaults: &GameFlags, saves: &mut
         }
         return (false, false);
     };
-    let result = saves.save(&CampaignSave { name: name.clone(), flags: c.flags.clone() }, defaults);
+    let result = saves.save(&CampaignSave { name: name.clone(), flags: c.flags.clone(), last_character: c.last_character }, defaults);
     let wrote = result.is_ok() && saves.folder().is_some();
     if log_on() {
         match &result {
@@ -296,6 +296,31 @@ mod tests {
         assert_eq!((global.last_campaign.as_deref(), global.last_profile.as_deref()), (Some("CAMP002"), Some("TEX")));
         assert!(!played(&mut global, &mut saves, None, "DEFAULT"));
         assert_eq!((global.last_campaign.as_deref(), global.last_profile.as_deref()), (Some("CAMP002"), Some("DEFAULT")));
+    }
+
+    /// A campaign's own last played character goes into its file at a START/restart save, so
+    /// RESUME LAST and SELECT CAMPAIGN read it back.
+    #[test]
+    fn a_restart_save_keeps_the_last_character() {
+        use super::super::saves::DIR_HOOK;
+        use super::super::settings::Env;
+        let defaults = flags_with_resume(h("m01_b"));
+        let dir = std::env::temp_dir().join(format!("bf_campaign_saves_character_test_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let vars = vec![("BF_CAPTURE", "c:/caps".to_string()), (DIR_HOOK, dir.to_str().unwrap().to_string())];
+        let vars: Vec<(&str, &str)> = vars.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        let mut saves = Saves::new(&Env::of(&vars, None));
+        let mut c = Campaign::default();
+        c.flags = defaults.clone();
+        c.save = Some("C1".into());
+        c.last_character = Some(h("hawk"));
+        saves.create(&CampaignSave::new("C1", &defaults), &defaults).unwrap();
+        let (entry, wrote) = restart(&mut c, &missions(), &defaults, &mut saves, "m01_b");
+        assert!(entry && wrote, "the restart save wrote");
+        let back = saves.load::<CampaignSave>("C1", &defaults).unwrap().unwrap();
+        assert_eq!(back.last_character, Some(h("hawk")));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A flag tree with the campaign's two int flags, the zone to resume at set to `zone`.

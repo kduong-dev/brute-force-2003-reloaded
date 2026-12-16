@@ -217,6 +217,18 @@ from its start, through its pre-movies. A campaign saved at the tutorial's end s
 m01_a; a campaign whose progress is under 2 passes SELECT MISSION and starts where it resumes. The
 list, its states, score and medals are [mission.md](mission.md) "SELECT MISSION".
 
+**The last played character (Reloaded's own).** The original game has no campaign flag for the
+character in control: its player slots (FUN_000820d0, FUN_000823b0, FUN_00082160) are runtime state,
+and default-gameflags names none, so `last_character` is Reloaded's own key in the campaign file's
+`[campaign]` section (`hawk`, or `h_xxxxxxxx` for any other type; absent until a character is
+played). Each save writes the character in control: START and RESUME keep the file's, a zone's end
+takes the `Player`'s (`Campaign::save_squad`), and the per-frame `deaths` and the end screen's save
+take it too (`play_flags.rs`, `play_endmenu.rs`). At START/RESUME and at every zone
+(`restore_squad`), if that character is in the level's squad and its saved slot is alive it takes
+control (swapped into `Player`); a joined marine not in the squad yet waits for its spawn trigger's
+join (`play_triggers.rs` `spawn_copy`), and otherwise the level's leader stays, or on a carried zone
+a living member takes over a dead controlled character. `BF_CHARACTER` still wins as a test hook.
+
 **The squad carried to the next zone (#231).** At a zone's end, before `zone_end` saves the campaign,
 `Campaign::save_squad` (play_mission.rs, the session's +0xa0: FUN_00082920 -> FUN_000816f0 and
 FUN_00081d10) writes each squad member's save-game slot: `archetype`, alive (`h_03761692`), the two
@@ -481,6 +493,13 @@ the frames looked at:
   * Disabled branches: 32 campaigns make QUICK CAMPAIGN grey and A gives the error sound; a missing
     last profile (GONE) and a bad `campaign/h_fa24c672` (12345) each make RESUME LAST grey and A
     give the error sound.
+* **The last played character** (real game, `BF_SAVE_LOG=1 BF_FLAG_LOG=1 BF_MISSION_LOG=1`, a
+  scratch `CAMP001.toml`): at m01_b with `last_character = "brutus"`, START and RESUME LAST both
+  logged `flags: the last played brutus takes control from tex (Reloaded's own)` and kept
+  `last_character = "brutus"` in the save; at m02_a with Hawk selected (`BF_TEST_SELECT=2,1.0`),
+  the zone's end (`BF_TRIGGER_FIRE="h_07823fb3,0,1.5;h_f36c98cf,0,2.0"`) saved
+  `last_character = "hawk"` and m02_b's start logged `flags: the last played hawk takes control
+  from tex (Reloaded's own)`.
 
 ## Not done here, or not known
 
@@ -497,7 +516,8 @@ the frames looked at:
 * **Saved campaigns** (#741): a zone's end doesn't write the session's +0xa4 (FUN_00082980 the zone's
   cash, #496; FUN_00083a50 the DNA found, campaign/save-game/dna-archetype; FUN_00083c20 the
   operatives lost), nor the players' character records (FUN_000820d0, FUN_000823b0) or the co-op
-  slots (+0x150, 0x7ff50). The squad's state (#231) is written at a zone's end and restored at the
+  slots (+0x150, 0x7ff50). Reloaded's own `last_character` above is not those records: it keeps only
+  the controlled character's type. The squad's state (#231) is written at a zone's end and restored at the
   next zone (FUN_00082920, FUN_00129080, FUN_00089ea0); its per-member `h_f02f13eb` / `h_10323f44`
   fields aren't. DELETE (the keyboard's DEL) acts as X on SELECT PROFILE and SELECT CAMPAIGN
   (`play_menu.rs` `delete_as_x`), as the mouse's X legend does. The pause menu's RESTART MISSION and the end screen's Replay Mission

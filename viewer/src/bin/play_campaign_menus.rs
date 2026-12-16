@@ -2334,9 +2334,9 @@ pub(super) fn key_step(kb: &Keyboard, key: usize, asked: &Asked) -> Option<usize
 /// pre-movies, then LOADING and the zone.
 fn begin(commands: &mut Commands, menu: &mut Menu, sfx: &Sfx, (cm, strings): (&CampaignMenus, &HashMap<u32, String>),
          (keep, campaign): (&mut ProfileParams, &mut super::super::flags::Campaign), next: &mut NextState<super::super::AppState>) {
-    let (flags, save) = match &menu.path.chosen {
-        Some(c) => (c.flags.clone(), Some(c.name.clone())),
-        None => (cm.default_flags.clone(), None),
+    let (flags, save, last_character) = match &menu.path.chosen {
+        Some(c) => (c.flags.clone(), Some(c.name.clone()), c.last_character),
+        None => (cm.default_flags.clone(), None, None),
     };
     // (#742: the mission SELECT MISSION took, when the path came through it)
     let selected = menu.path.mission.and_then(|at| {
@@ -2353,7 +2353,7 @@ fn begin(commands: &mut Commands, menu: &mut Menu, sfx: &Sfx, (cm, strings): (&C
         return;
     };
     let n = cm.difficulties[menu.path.difficulty.min(2)];
-    campaign.start(flags, save.clone(), n);
+    campaign.start(flags, save.clone(), n, last_character);
     let (_, wrote) = campaign_saves::restart(campaign, &cm.missions, &cm.default_flags, &mut keep.saves, &file);
     let profile = keep.profiles.current().name.clone();
     let kept_last = campaign_saves::played(&mut keep.global, &mut keep.saves, save.as_deref(), &profile);
@@ -2394,12 +2394,12 @@ fn quick_campaign(commands: &mut Commands, menu: &mut Menu, sfx: &Sfx, (cm, stri
     let profile = keep.profiles.current().name.clone();
     let kept_last = campaign_saves::played(&mut keep.global, &mut keep.saves, Some(name), &profile);
     keep.console.say(&string(strings, mission::S_SAVING), 0.5);
-    campaign.start(cm.default_flags.clone(), Some(name.to_string()), n);
+    campaign.start(cm.default_flags.clone(), Some(name.to_string()), n, None);
     let (_, wrote) = campaign_saves::restart(campaign, &cm.missions, &cm.default_flags, &mut keep.saves, &file);
     for (text, secs) in [(mission::S_SAVING, 1.0), (mission::S_SAVING_CAMPAIGN, 1.0)] {
         keep.console.say(&string(strings, text), secs);
     }
-    menu.path.chosen = Some(CampaignSave { name: name.to_string(), flags: campaign.flags.clone() });
+    menu.path.chosen = Some(CampaignSave { name: name.to_string(), flags: campaign.flags.clone(), last_character: campaign.last_character });
     menu.path.difficulty = 0;
     menu.path.mission = None;
     if std::env::var("BF_MISSION_LOG").is_ok() {
@@ -2432,12 +2432,12 @@ fn resume_last(commands: &mut Commands, menu: &mut Menu, sfx: &Sfx, (cm, strings
         return;
     };
     let n = cm.difficulties[0];
-    campaign.start(save.flags.clone(), Some(save.name.clone()), n);
+    campaign.start(save.flags.clone(), Some(save.name.clone()), n, save.last_character);
     let (_, wrote) = campaign_saves::restart(campaign, &cm.missions, &cm.default_flags, &mut keep.saves, &file);
     for (text, secs) in [(mission::S_SAVING, 1.0), (mission::S_SAVING_CAMPAIGN, 1.0)] {
         keep.console.say(&string(strings, text), secs);
     }
-    menu.path.chosen = Some(CampaignSave { name: save.name.clone(), flags: campaign.flags.clone() });
+    menu.path.chosen = Some(CampaignSave { name: save.name.clone(), flags: campaign.flags.clone(), last_character: save.last_character });
     menu.path.difficulty = 0;
     menu.path.mission = None;
     if std::env::var("BF_MISSION_LOG").is_ok() {
@@ -2675,7 +2675,7 @@ mod tests {
         assert_eq!(mission_state(&cm, &flags, &rows, 4, false), MissionState::Locked);
         let strings: HashMap<u32, String> = [(S_MISSION_STATUS, "Status: %s".into()), (S_LOCKED, "Locked!".into()),
             (S_MISSION_SCORE, "Best Score: %d / %d  (%d%%)".into())].into();
-        let locked_path = Path { chosen: Some(CampaignSave { name: "CAMP001".into(), flags: flags.clone() }), mission: Some(4), ..Path::default() };
+        let locked_path = Path { chosen: Some(CampaignSave { name: "CAMP001".into(), flags: flags.clone(), last_character: None }), mission: Some(4), ..Path::default() };
         assert_eq!(mission_text(&cm, &strings, &locked_path, I_MISSION_NAME), Some(None));
         assert_eq!(mission_text(&cm, &strings, &locked_path, I_MISSION_DAY), Some(None));
         assert_eq!(mission_text(&cm, &strings, &locked_path, I_MISSION_PLANET), Some(None));
@@ -2683,9 +2683,9 @@ mod tests {
         for (field, value) in [(play_flags::BEST_SCORE, 1500), (play_flags::MAX_SCORE, 3000)] {
             flags.ensure(&play_flags::mission_result_path(h("m00"), &[field]), FlagValue::Int(value));
         }
-        let scored_path = Path { chosen: Some(CampaignSave { name: "CAMP001".into(), flags: flags.clone() }), mission: Some(0), ..Path::default() };
+        let scored_path = Path { chosen: Some(CampaignSave { name: "CAMP001".into(), flags: flags.clone(), last_character: None }), mission: Some(0), ..Path::default() };
         assert_eq!(mission_text(&cm, &strings, &scored_path, I_MISSION_SCORE), Some(Some("Best Score: 1500 / 3000  (50%)".into())));
-        let path = Path { chosen: Some(CampaignSave { name: "VENGAR".into(), flags: GameFlags::default() }), ..Path::default() };
+        let path = Path { chosen: Some(CampaignSave { name: "VENGAR".into(), flags: GameFlags::default(), last_character: None }), ..Path::default() };
         assert!(is_vengar(&path));
         assert!(select_shown(&GameFlags::default(), true));
         assert_eq!(mission_rows(&cm, &GameFlags::default(), true).len(), 5);
@@ -2858,7 +2858,7 @@ mod tests {
         let mut flags = GameFlags::default();
         flags.ensure(&play_flags::PROGRESS, FlagValue::Int(0));
         flags.set(&play_flags::PROGRESS, FlagValue::Int(4));
-        let path = Path { chosen: Some(CampaignSave { name: "CAMP001".into(), flags }), mission: Some(0), ..Path::default() };
+        let path = Path { chosen: Some(CampaignSave { name: "CAMP001".into(), flags, last_character: None }), mission: Some(0), ..Path::default() };
         let (next, screen) = mission_input_once(path.clone(), Asked { wheel: -1, ..default() });
         assert_eq!((next.mission, screen), (Some(1), Screen::Campaign(Step::SelectMission)), "wheel down");
         let (prev, _) = mission_input_once(path.clone(), Asked { wheel: 1, ..default() });

@@ -1581,6 +1581,13 @@ fn spawn_copy(commands: &mut Commands, tr: &mut Triggers, player: &mut Player, s
                         println!("t {shown:.2}: {by}: {} joins the squad: its place {} is the squad slot {slot} ({}'s own), its brain kept", tr.label(copy),
                                  t.footstep_type, CHARACTERS[slot]);
                     }
+                    // (Reloaded's own: a saved last played marine takes control when it joins)
+                    if tr.campaign.awaits_character(kind) && player.kind != kind && player.select.is_none() {
+                        player.select = Some((slot, SELECT_TIME));
+                        if tr.log {
+                            println!("t {shown:.2}: {by}: {} is the last played character: taking control (Reloaded's own)", game.type_label(kind));
+                        }
+                    }
                 }
                 Err(why) => {
                     if tr.log {
