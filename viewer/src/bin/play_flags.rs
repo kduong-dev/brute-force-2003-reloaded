@@ -66,7 +66,7 @@ use super::*;
 /// The campaign's state, the session's and the campaign mode's (see the module notes).
 pub fn plugin(app: &mut App) {
     app.init_resource::<Campaign>()
-        .add_systems(OnEnter(AppState::Playing), begin_level.after(setup))
+        .add_systems(OnEnter(AppState::Playing), (begin_level.after(setup), restore_squad.after(begin_level)))
         .add_systems(Update, deaths.after(update_player).run_if(in_state(AppState::Playing)));
 }
 
@@ -83,6 +83,20 @@ const SLOTS: usize = 4;
 const SLOT_RESETS: [u32; 5] = [0xE0D7_811B, H_MEMBER, 0xFE3F_3014, 0xF02F_13EB, 0x1032_3F44];
 /// A slot's current-weapon (0x401f88): FUN_00084230 writes 0 to it with each slot it fills.
 const CURRENT_WEAPON: u32 = 0xFE3F_3014;
+/// The save-game slots' weapon fields (FUN_000816f0): the two weapon keys and their clips.
+const WEAPON_ONE: u32 = h("weapon-one");
+const WEAPON_TWO: u32 = h("weapon-two");
+const WEAPON_ONE_CLIP: u32 = 0xE876_9C0A;
+const WEAPON_TWO_CLIP: u32 = 0x157B_B0D2;
+/// The slot's hit points (0x401f90, readable "hit-points") and inventory selection pair
+/// (front+0x1c0 / +0x1c4, written to h_07694553 / h_0800dc00: FUN_000816f0).
+const HIT_POINTS: u32 = h("hit-points");
+const SELECT_GROUP: u32 = 0x0769_4553;
+const SELECT_INDEX: u32 = 0x0800_DC00;
+/// The saved squad store's folder: campaign/save-game/squad/inventory (FUN_00081d10, FUN_00089ea0),
+/// its item count, item-1..30 (30 slots in default-gameflags) and each item's archetype and amount.
+const SQUAD_INV: [u32; 4] = [h("campaign"), h("save-game"), h("squad"), h("inventory")];
+const SQUAD_ITEMS: usize = 30;
 /// The campaign's progress, `campaign/h_f8ea029f` (0x401f50: {campaign (0x401f68), h_f8ea029f}), an
 /// int of default-gameflags, 0 there: the furthest mission open, its 1-based index (0x7e9b0,
 /// `Campaign::mark_progress`; the leads' §1.3: "the zone's mission index + 1"; B3 stages 4 for
@@ -284,6 +298,24 @@ pub struct Campaign {
     names: HashMap<u32, String>,
     /// the characters seen this level and whether each was dead (`deaths`)
     seen: HashMap<Who, bool>,
+    /// this level continues its mission from an earlier zone (not its first zone, and not a fresh
+    /// BF_MAP run): the squad's saved state is restored (`restore_squad`) and the store carried
+    pub carried: bool,
+}
+
+/// One squad member's state in the save-game slots (FUN_000816f0's fields, FUN_00129080's restore):
+/// alive, the two weapon keys and their clips, the 1-based current weapon slot, hit points, the
+/// inventory selection pair (group, index: h_07694553 / h_0800dc00), and whether the member is
+/// restored (alive with a current weapon; a fresh slot's `current-weapon` 0 makes the placement
+/// apply, FUN_00129080).
+pub struct SavedMember {
+    pub alive: bool,
+    pub weapons: [u32; 2],
+    pub clips: [i64; 2],
+    pub current: i64,
+    pub health: f32,
+    pub item: Option<(i64, i64)>,
+    pub restored: bool,
 }
 
 impl Campaign {
@@ -297,6 +329,7 @@ impl Campaign {
         self.static_names();
         self.flags = flags;
         self.started = true;
+        self.carried = false;
         if self.log {
             let from = save.as_ref().map_or_else(|| "a new campaign's, from the defaults".to_string(), |s| format!("the campaign {s:?}'s"));
             println!("flags: {from} ({} flags)", self.flags.records(&[]).len());
@@ -441,6 +474,104 @@ impl Campaign {
     /// The path of save-game slot `n` (1-4) field `field`.
     fn slot(n: usize, field: u32) -> Vec<u32> {
         vec![h(SAVE_GAME[0]), h(SAVE_GAME[1]), h(&format!("character-{n}")), field]
+    }
+
+    /// The saved state of the squad member of type `kind` (the slot whose archetype is `kind`),
+    /// None if no slot holds it. Reads the fields FUN_000816f0 writes: alive (H_MEMBER), the two
+    /// weapon keys and clips, current-weapon, hit-points and the selection pair. `restored` is the
+    /// game's FUN_00129080 test: alive with a current weapon above 0; a fresh slot's 0 lets the
+    /// placement's inventory apply.
+    pub fn saved_member(&self, kind: u32) -> Option<SavedMember> {
+        let n = self.slot_of(kind)?;
+        let int = |f: u32| self.flags.value(&Self::slot(n, f)).map_or(0, |v| v.as_int());
+        let alive = self.flags.value(&Self::slot(n, H_MEMBER)).is_some_and(|v| v.as_bool());
+        let weapons = [WEAPON_ONE, WEAPON_TWO].map(|f| int(f) as u32);
+        let clips = [WEAPON_ONE_CLIP, WEAPON_TWO_CLIP].map(|f| int(f) as i64);
+        let current = int(CURRENT_WEAPON) as i64;
+        let health = int(HIT_POINTS) as f32;
+        let (group, index) = (int(SELECT_GROUP), int(SELECT_INDEX));
+        let item = (group != 0 || index != 0).then_some((group as i64, index as i64));
+        Some(SavedMember { alive, weapons, clips, current, health, item, restored: alive && current > 0 })
+    }
+
+    /// The items the saved squad store holds (FUN_00089ea0's read of item-count and item-1..30:
+    /// each one's archetype and amount, in the saved order), skipping empty or unknown pairs.
+    pub fn saved_items(&self) -> Vec<(u32, i64)> {
+        let count = self.flags.value(&[SQUAD_INV.as_slice(), &[h("item-count")]].concat()).map_or(0, |v| v.as_int()).clamp(0, SQUAD_ITEMS as i32) as usize;
+        let mut out = vec![];
+        for n in 1..=count {
+            let item = [SQUAD_INV.as_slice(), &[h(&format!("item-{n}"))]].concat();
+            let kind = self.flags.value(&[item.as_slice(), &[h("archetype")]].concat()).map_or(0, |v| v.as_int() as u32);
+            let amount = self.flags.value(&[item.as_slice(), &[h("amount")]].concat()).map_or(0, |v| v.as_int() as i64);
+            if kind != 0 && amount > 0 {
+                out.push((kind, amount));
+            }
+        }
+        out
+    }
+
+    /// Writes an int flag only when its value differs, with `why` (keeps BF_FLAG_LOG quiet for
+    /// unchanged fields of a save).
+    fn write_int_changed(&mut self, path: &[u32], v: i32, why: &str) {
+        if self.flags.value(path).is_some_and(|f| f.as_int() == v) {
+            return;
+        }
+        self.write_int(path, v, why);
+    }
+
+    /// The squad's state into the save-game slots and the squad store at a zone's end (the
+    /// session's +0xa0, FUN_00082920: FUN_000816f0 each slot, FUN_00081d10 the store). Each living
+    /// or dead member in the squad record gets its slot (by archetype, `slot_of`): alive, its two
+    /// weapons and clips, its 1-based current weapon, rounded hit points and inventory selection
+    /// pair; a dead one has its weapons, clips, hit points and selection zeroed and current-weapon 1
+    /// (the game's fallback), so `restore_squad` takes it out of the next zone. The store is
+    /// written from the controlled character's inventory (Reloaded's one squad store):
+    /// reserve ammo, grenades, Medkits and the other items, in the store's (category, index)
+    /// order (play_inventory.rs `carried_stacks`). Logged with BF_FLAG_LOG.
+    pub fn save_squad(&mut self, game: &Game, player: &Player, squad: &Squad, reserve: &super::ammo::Reserve, kits: &super::grenade::GrenadeKits) {
+        let pair = super::inventory::item_pair(game, kits, player.item);
+        for u in std::iter::once(player).chain(squad.0.iter()).filter(|u| u.in_squad()) {
+            let Some(n) = self.slot_of(u.kind) else { continue };
+            let alive = !u.dead;
+            let why = format!("FUN_000816f0: slot {n}, {} {}", self.type_name(u.kind), if alive { "alive" } else { "dead" });
+            let complete = alive && u.loaded.is_some();
+            // (the gun slots keep their places: a released slot 0 stays 0, its gun in slot 1;
+            // the clips and current-weapon index the same slots)
+            let weapons = if complete {
+                [0, 1].map(|i| u.loaded.as_ref().and_then(|l| l.weapons.get(i)).filter(|w| !w.empty).map_or(0, |w| w.def.name))
+            } else {
+                [0, 0]
+            };
+            let clips = [0, 1].map(|i| if complete && weapons[i] != 0 { u.ammo.get(i).map_or(0, |a| a[0].max(0)) } else { 0 });
+            let current = if complete { (u.weapon as i64 + 1).clamp(1, 2) } else if alive { 0 } else { 1 };
+            let health = if alive { u.health.round().clamp(0.0, i32::MAX as f32) as i32 } else { 0 };
+            let (group, index) = if alive && complete { (pair.0 as i32, pair.1 as i32) } else { (0, 0) };
+            let mut int = |field: u32, v: i32| {
+                let path = Self::slot(n, field);
+                self.write_int_changed(&path, v, &why);
+            };
+            int(h("archetype"), u.kind as i32);
+            int(H_MEMBER, alive as i32);
+            int(WEAPON_ONE, weapons[0] as i32);
+            int(WEAPON_ONE_CLIP, clips[0] as i32);
+            int(WEAPON_TWO, weapons[1] as i32);
+            int(WEAPON_TWO_CLIP, clips[1] as i32);
+            int(CURRENT_WEAPON, current as i32);
+            int(HIT_POINTS, health);
+            int(SELECT_GROUP, group);
+            int(SELECT_INDEX, index);
+        }
+        let stacks = super::inventory::carried_stacks(player, game, reserve, kits);
+        let count = stacks.len().min(SQUAD_ITEMS);
+        let count_path = [SQUAD_INV.as_slice(), &[h("item-count")]].concat();
+        self.write_int_changed(&count_path, count as i32, "FUN_00081d10: the squad store's item count");
+        for n in 1..=SQUAD_ITEMS {
+            let (kind, amount) = stacks.get(n - 1).copied().unwrap_or((0, 0));
+            let item = [SQUAD_INV.as_slice(), &[h(&format!("item-{n}"))]].concat();
+            let why = format!("FUN_00081d10: the squad store's item {n}");
+            self.write_int_changed(&[item.as_slice(), &[h("archetype")]].concat(), kind as i32, &why);
+            self.write_int_changed(&[item.as_slice(), &[h("amount")]].concat(), amount as i32, &why);
+        }
     }
 
     /// The save-game slot holding type `kind`, 1-4 (0x83d10: the first whose archetype, read as an
@@ -625,11 +756,13 @@ pub fn begin_level(mut campaign: ResMut<Campaign>, game: Res<GameData>, map: Res
     c.player_kind = player.kind;
     let mission = game.missions.mission_of(&current.0);
     c.objectives = mission.map(|(m, _)| m.objectives.clone()).unwrap_or_default();
-    let Some(level) = map.0.as_ref().filter(|_| c.in_mission) else { return };
+    let Some(level) = map.0.as_ref().filter(|_| c.in_mission) else { c.carried = false; return };
     // the session's +0xb4 (0x841e0): FUN_0007f730 runs it for a level asked for that is its mission's
     // first zone (the session's +0x6c, compared in any case: FUN_00234c90) or that no mission has; a
     // later zone keeps the slots the last zone's save left (a campaign resumed there, its file's)
-    if fresh || first_zone(mission, &current.0) {
+    let first = fresh || first_zone(mission, &current.0);
+    c.carried = !first;
+    if first {
         // FUN_00083fb0: each slot's archetype, alive, current-weapon, h_f02f13eb, h_10323f44
         for n in 1..=SLOTS {
             for f in SLOT_RESETS {
@@ -648,6 +781,16 @@ pub fn begin_level(mut campaign: ResMut<Campaign>, game: Res<GameData>, map: Res
                     println!("flag {} {old} -> {new} (FUN_000846b0: the save-game cash cleared)", c.path_name(&path));
                 }
             }
+        }
+        // FUN_00089ea0 / FUN_00081d10: a fresh mission's squad store is cleared and refilled from
+        // the save (empty here); the placements' inventories fill it (play_inventory.rs `start`).
+        // A later zone keeps the saved store, which `start` restores and `save_squad` writes.
+        let inv_count = [SQUAD_INV.as_slice(), &[h("item-count")]].concat();
+        c.reset(&inv_count, "FUN_00089ea0: the saved squad store cleared");
+        for n in 1..=SQUAD_ITEMS {
+            let item = [SQUAD_INV.as_slice(), &[h(&format!("item-{n}"))]].concat();
+            c.reset(&[item.as_slice(), &[h("archetype")]].concat(), "FUN_00089ea0: the saved squad store cleared");
+            c.reset(&[item.as_slice(), &[h("amount")]].concat(), "FUN_00089ea0: the saved squad store cleared");
         }
         // FUN_00084230: the zone's squad members alive (+0xec), then the extras in the places of
         // those it lacks (+0xf0), alive if a player controls them
@@ -729,6 +872,60 @@ pub fn begin_level(mut campaign: ResMut<Campaign>, game: Res<GameData>, map: Res
             for (p, v, d) in c.flags.records(&[]) {
                 println!("  {} = {v} (default {d})", c.path_name(&p));
             }
+        }
+    }
+}
+
+/// Restores the squad's carried state at a later zone's start (FUN_00129080, after `begin_level`
+/// and `setup` built the level's members from its spawns): only on a level that continues its
+/// mission (`Campaign::carried`). A member whose save-game slot is dead is taken out: out of the
+/// squad, so its spawn-trigger makes nothing; if the controlled character is the dead one, a
+/// living squad member takes control (swapped into `Player`) so the zone starts with someone who
+/// lives (Reloaded's own; FUN_00129080 removes a dead member but doesn't say who takes control).
+/// A member whose slot is alive with a current weapon (`SavedMember::restored`) gets its saved
+/// weapons on `enemy.weapons` (so `spawn_unit` builds those guns; none if both keys are 0), its
+/// clips, weapon slot, hit points and inventory selection in `CarrySpawn`; `spawn_unit` puts them
+/// on its body and `play_inventory.rs` restores the squad store and skips its placement's
+/// inventory. A member with current-weapon 0 keeps its placement's inventory
+/// (FUN_00129080's fresh path). Logged with BF_FLAG_LOG.
+pub fn restore_squad(campaign: Res<Campaign>, mut player: ResMut<Player>, mut squad: ResMut<Squad>) {
+    let c = &*campaign;
+    if !c.carried {
+        return;
+    }
+    let alive = |u: &Player| c.saved_member(u.kind).is_none_or(|m| m.alive);
+    if c.saved_member(player.kind).is_some_and(|m| !m.alive) {
+        if let Some(i) = squad.0.iter().position(alive) {
+            let dead = player.kind;
+            let mut other = squad.0.remove(i);
+            std::mem::swap(&mut *player, &mut other);
+            if c.log {
+                println!("flags: the controlled {} is dead in the save: taken out, {} takes control (Reloaded's own)",
+                         c.type_name(dead), c.type_name(player.kind));
+            }
+        }
+    }
+    let removed: Vec<u32> = squad.0.iter().filter(|m| !alive(m)).map(|m| m.kind).collect();
+    squad.0.retain(|m| alive(m));
+    for kind in removed {
+        if c.log {
+            println!("flags: {} is dead in the save: taken out of the squad (FUN_00129080)", c.type_name(kind));
+        }
+    }
+    for u in std::iter::once(&mut *player).chain(squad.0.iter_mut()) {
+        let Some(s) = c.saved_member(u.kind) else { continue };
+        if !s.restored {
+            continue;
+        }
+        // (the gun slots keep their places: slot 0 stays empty while slot 1's gun and clip are
+        // kept, and `spawn_unit` makes an empty stand-in for a gap)
+        let asked = (s.current - 1).clamp(0, 1) as usize;
+        let weapon = if s.weapons[asked] != 0 { asked } else { [0, 1].into_iter().find(|&i| s.weapons[i] != 0).unwrap_or(0) };
+        u.enemy.weapons = Some(if s.weapons.iter().any(|&w| w != 0) { s.weapons.to_vec() } else { vec![] });
+        u.carry = Some(CarrySpawn { clips: s.clips, weapon, health: s.health, item: s.item });
+        if c.log {
+            println!("flags: {} restored (FUN_00129080): weapon slot {}, clip {:?}, hit points {:.0}, selection {:?}",
+                     c.type_name(u.kind), weapon + 1, s.clips, s.health, s.item);
         }
     }
 }
@@ -865,6 +1062,38 @@ pub(crate) fn object_award(c: &mut Campaign, game: &Game, kind: u32, killer: Opt
 mod tests {
     use super::*;
 
+    /// The save-game slots and the squad store's empty records (default-gameflags' shape), for the
+    /// tests of the slots' reads and `restore_squad`.
+    fn flags_tree() -> GameFlags {
+        use bf_viewer::bf::bxml::{Element, Value};
+        let int = |name: u32| Element { name, attrs: vec![(h("default"), Value::Int(0)), (h("value"), Value::Int(0))], ..Default::default() };
+        let boolean = |name: u32| Element { name, attrs: vec![(h("default"), Value::Bool(false)), (h("value"), Value::Bool(false))], ..Default::default() };
+        let slot = |n: usize| Element {
+            name: h(&format!("character-{n}")),
+            children: vec![int(h("archetype")), boolean(H_MEMBER), int(WEAPON_ONE), int(WEAPON_ONE_CLIP), int(WEAPON_TWO), int(WEAPON_TWO_CLIP),
+                           int(CURRENT_WEAPON), int(HIT_POINTS), int(SELECT_GROUP), int(SELECT_INDEX)],
+            ..Default::default()
+        };
+        let item = |n: usize| Element { name: h(&format!("item-{n}")), children: vec![int(h("archetype")), int(h("amount"))], ..Default::default() };
+        let mut inventory = vec![int(h("item-count"))];
+        inventory.extend((1..=SQUAD_ITEMS).map(item));
+        let root = Element {
+            name: h("gameflags-file"),
+            children: vec![Element {
+                name: h("campaign"),
+                children: vec![Element {
+                    name: h("save-game"),
+                    children: vec![slot(1), slot(2), slot(3), slot(4),
+                        Element { name: h("squad"), children: vec![Element { name: h("inventory"), children: inventory, ..Default::default() }], ..Default::default() }],
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+            ..Default::default()
+        };
+        GameFlags::from_root(&root)
+    }
+
     /// Only kind 2 keys the record by the type's name (FUN_00157070 at 0x1571fc); kind 1 (the
     /// turret records) and the rest go to the unnamed totals, the null key.
     #[test]
@@ -903,6 +1132,130 @@ mod tests {
         campaign.flags.set(&m03, FlagValue::Int(-200));
         campaign.record_mission_results(h("m03"), -100, 100, -4, false, false, 0.0);
         assert_eq!(campaign.flags.value(&m03).map(|v| v.as_int()), Some(-100), "a negative run can improve a negative best");
+    }
+
+    /// The save-game slots and the squad store's records: `saved_member` reads the game's fields
+    /// (alive, weapons, clips, current weapon, hit points, selection), a dead slot is not restored
+    /// and has no selection, and `saved_items` reads only `item-count` items in order.
+    #[test]
+    fn saved_members_and_items_read_the_slots() {
+        let mut c = Campaign { flags: flags_tree(), ..Default::default() };
+        let (tex, hawk) = (0x1111_2222u32, 0x3333_4444u32);
+        let set = |c: &mut Campaign, n: usize, field: u32, v: i32| { c.flags.write_int(&Campaign::slot(n, field), v); };
+        set(&mut c, 2, h("archetype"), tex as i32);
+        set(&mut c, 2, H_MEMBER, 1);
+        set(&mut c, 2, WEAPON_ONE, 0xAAAA_0001u32 as i32);
+        set(&mut c, 2, WEAPON_ONE_CLIP, 17);
+        set(&mut c, 2, WEAPON_TWO, 0xAAAA_0002u32 as i32);
+        set(&mut c, 2, WEAPON_TWO_CLIP, 4);
+        set(&mut c, 2, CURRENT_WEAPON, 2);
+        set(&mut c, 2, HIT_POINTS, 73);
+        set(&mut c, 2, SELECT_GROUP, 6);
+        set(&mut c, 2, SELECT_INDEX, 0);
+        let m = c.saved_member(tex).expect("tex's slot");
+        assert!(m.alive && m.restored);
+        assert_eq!(m.weapons, [0xAAAA_0001, 0xAAAA_0002]);
+        assert_eq!(m.clips, [17, 4]);
+        assert_eq!((m.current, m.health, m.item), (2, 73.0, Some((6, 0))));
+        assert!(c.saved_member(hawk).is_none(), "no slot of hawk's type");
+        set(&mut c, 3, h("archetype"), hawk as i32);
+        set(&mut c, 3, CURRENT_WEAPON, 1);
+        let dead = c.saved_member(hawk).expect("hawk's slot");
+        assert!(!dead.alive && !dead.restored && dead.item.is_none(), "a dead slot isn't restored");
+        let inv = SQUAD_INV;
+        c.flags.write_int(&[inv.as_slice(), &[h("item-count")]].concat(), 2);
+        for (n, kind, amount) in [(1, 0xEE0C_4C1Eu32, 200), (2, 0x1143_3446, 1), (3, 0x9999_9999, 9)] {
+            let item = [inv.as_slice(), &[h(&format!("item-{n}"))]].concat();
+            c.flags.write_int(&[item.as_slice(), &[h("archetype")]].concat(), kind as i32);
+            c.flags.write_int(&[item.as_slice(), &[h("amount")]].concat(), amount);
+        }
+        assert_eq!(c.saved_items(), vec![(0xEE0C_4C1E, 200), (0x1143_3446, 1)], "item-count bounds the store");
+    }
+
+    /// A later zone's restore (FUN_00129080): the controlled member dead in the save is swapped
+    /// with a living squadmate (Reloaded's own handover) and dropped from the squad; the living
+    /// member gets its saved weapons, clips, current weapon slot, hit points and selection.
+    #[test]
+    fn restore_squad_brings_back_the_carried_state() {
+        let (hawk, tex) = (squad_type(2), squad_type(3));
+        let mut c = Campaign { flags: flags_tree(), carried: true, ..Default::default() };
+        let set = |c: &mut Campaign, n: usize, field: u32, v: i32| { c.flags.write_int(&Campaign::slot(n, field), v); };
+        set(&mut c, 1, h("archetype"), hawk as i32);
+        set(&mut c, 1, H_MEMBER, 0);
+        set(&mut c, 1, CURRENT_WEAPON, 1);
+        set(&mut c, 2, h("archetype"), tex as i32);
+        set(&mut c, 2, H_MEMBER, 1);
+        set(&mut c, 2, WEAPON_ONE, 0xAAAA_0001u32 as i32);
+        set(&mut c, 2, WEAPON_ONE_CLIP, 13);
+        set(&mut c, 2, WEAPON_TWO, 0xAAAA_0002u32 as i32);
+        set(&mut c, 2, WEAPON_TWO_CLIP, 4);
+        set(&mut c, 2, CURRENT_WEAPON, 2);
+        set(&mut c, 2, HIT_POINTS, 57);
+        set(&mut c, 2, SELECT_GROUP, 6);
+        set(&mut c, 2, SELECT_INDEX, 0);
+        let mut world = World::new();
+        world.insert_resource(c);
+        world.insert_resource(Player::new(2));
+        world.insert_resource(Squad(vec![Player::new(3)]));
+        use bevy::ecs::system::RunSystemOnce;
+        world.run_system_once(restore_squad).expect("restore_squad");
+        let p = world.resource::<Player>();
+        assert_eq!(p.kind, tex, "the living squadmate takes control");
+        assert_eq!(p.enemy.weapons, Some(vec![0xAAAA_0001, 0xAAAA_0002]));
+        let carry = p.carry.expect("the carried state");
+        assert_eq!(carry.clips, [13, 4]);
+        assert_eq!((carry.weapon, carry.health, carry.item), (1, 57.0, Some((6, 0))));
+        assert!(world.resource::<Squad>().0.is_empty(), "the dead member is dropped from the squad");
+    }
+
+    /// A saved slot with weapon-one 0 and weapon-two a gun keeps the gun in slot 2 and its clip
+    /// (the place is kept, not moved to slot 1).
+    #[test]
+    fn restore_squad_keeps_an_empty_weapon_slot() {
+        let tex = squad_type(3);
+        let mut c = Campaign { flags: flags_tree(), carried: true, ..Default::default() };
+        let set = |c: &mut Campaign, n: usize, field: u32, v: i32| { c.flags.write_int(&Campaign::slot(n, field), v); };
+        set(&mut c, 1, h("archetype"), tex as i32);
+        set(&mut c, 1, H_MEMBER, 1);
+        set(&mut c, 1, WEAPON_TWO, 0xAAAA_0002u32 as i32);
+        set(&mut c, 1, WEAPON_TWO_CLIP, 7);
+        set(&mut c, 1, CURRENT_WEAPON, 2);
+        set(&mut c, 1, HIT_POINTS, 50);
+        let mut world = World::new();
+        world.insert_resource(c);
+        world.insert_resource(Player::new(2));
+        world.insert_resource(Squad(vec![Player::new(3)]));
+        use bevy::ecs::system::RunSystemOnce;
+        world.run_system_once(restore_squad).expect("restore_squad");
+        let m = &world.resource::<Squad>().0[0];
+        assert_eq!(m.enemy.weapons, Some(vec![0, 0xAAAA_0002]));
+        let carry = m.carry.expect("the carried state");
+        assert_eq!((carry.clips, carry.weapon), ([0, 7], 1));
+    }
+
+    /// A living member whose saved slot has current-weapon above 0 but no saved guns still
+    /// restores its hit points and selection, with no guns (its placement's inventory skipped).
+    #[test]
+    fn restore_squad_keeps_health_and_selection_without_guns() {
+        let tex = squad_type(3);
+        let mut c = Campaign { flags: flags_tree(), carried: true, ..Default::default() };
+        let set = |c: &mut Campaign, n: usize, field: u32, v: i32| { c.flags.write_int(&Campaign::slot(n, field), v); };
+        set(&mut c, 1, h("archetype"), tex as i32);
+        set(&mut c, 1, H_MEMBER, 1);
+        set(&mut c, 1, CURRENT_WEAPON, 1);
+        set(&mut c, 1, HIT_POINTS, 42);
+        set(&mut c, 1, SELECT_GROUP, 6);
+        set(&mut c, 1, SELECT_INDEX, 0);
+        let mut world = World::new();
+        world.insert_resource(c);
+        world.insert_resource(Player::new(2));
+        world.insert_resource(Squad(vec![Player::new(3)]));
+        use bevy::ecs::system::RunSystemOnce;
+        world.run_system_once(restore_squad).expect("restore_squad");
+        let tex_member = &world.resource::<Squad>().0[0];
+        assert_eq!(tex_member.enemy.weapons, Some(vec![]));
+        let carry = tex_member.carry.expect("the carried state");
+        assert_eq!((carry.weapon, carry.health, carry.item), (0, 42.0, Some((6, 0))));
     }
 
     /// An unnamed amount counts in the record's totals and the cash in all, with no entry.

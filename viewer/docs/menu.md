@@ -304,7 +304,9 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   `PROFILE_TAB`), Delete Profile (X) and the refusals in the message box: the table in
   [mission.md](mission.md), the profiles themselves in [saves.md](saves.md) "Player profiles". X reaches
   the path on SELECT PROFILE and SELECT CAMPAIGN, Y on SELECT PROFILE (play_menu.rs `input`;
-  `BF_MENU_PRESS`'s `x` and `y`). **The OPTIONS screen below has no list of profiles before it** (the
+  `BF_MENU_PRESS`'s `x` and `y`). The keyboard's DEL does the same as X there
+  (`play_menu.rs` `delete_as_x`: Delete Profile / Delete Campaign on SELECT PROFILE and SELECT
+  CAMPAIGN; the editor menus keep their own delete; `BF_MENU_PRESS`'s `delete`). **The OPTIONS screen below has no list of profiles before it** (the
   game's OPTIONS opened PROFILE OPTIONS from a profile list, h_edfe1721 for a made one): Reloaded's
   OPTIONS is its own tabbed screen, and its AIMING and Look Sensitivity rows change the profile in force
   (#744); a made profile's Trigger Setup, Thumbstick Setup and Controller Vibration are set on New

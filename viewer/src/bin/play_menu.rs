@@ -1092,6 +1092,9 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
         // X, Delete Profile, and Y, New Profile: #744; SELECT CAMPAIGN X, Delete Campaign: #741)
         let profile = menu.screen == Screen::Campaign(campaign::Step::Profile);
         let slot = menu.screen == Screen::Campaign(campaign::Step::Slot);
+        // (the DEL key deletes on SELECT PROFILE / SELECT CAMPAIGN too: it is X, Delete Profile /
+        // Delete Campaign there, as the mouse legend's X is; the editor's menus keep delete)
+        delete_as_x(profile, slot, &mut asked);
         (asked.x, asked.tab_prev, asked.tab_next) = (asked.x && (profile || slot), false, false);
         (asked.y, asked.n, asked.delete, asked.erase, asked.done) = (asked.y && profile, false, false, false, false);
         asked.typed.clear();
@@ -1165,6 +1168,19 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
         Screen::Editor(_) => editor_menu::input(&mut commands, &mut menu, &asked, &sfx, &mut next, &editor, &assets.strings),
         // (taken above)
         Screen::Options => {}
+    }
+}
+
+/// Maps the DEL key (`asked.delete`) to X on the campaign path's lists (SELECT PROFILE and
+/// SELECT CAMPAIGN), where the game's X button is Delete Profile / Delete Campaign: the keyboard
+/// DEL does the same as the mouse's X legend and the pad's X there. The editor's menus keep their
+/// own delete (`asked.delete`), and other screens don't take it.
+fn delete_as_x(profile: bool, slot: bool, asked: &mut Asked) {
+    if asked.delete && (profile || slot) {
+        asked.x = true;
+    }
+    if profile || slot {
+        asked.delete = false;
     }
 }
 
@@ -2614,6 +2630,24 @@ mod tests {
         }
         assert_eq!((y, n, delete, erase, done), (1, 1, 1, 1, 1));
         assert_eq!(typed, "Fort Knox 2abC");
+    }
+
+    /// DEL is Delete Profile / Delete Campaign (X) on SELECT PROFILE and SELECT CAMPAIGN, and stays
+    /// the editor menus' Delete elsewhere.
+    #[test]
+    fn delete_acts_as_x_on_the_campaign_lists() {
+        let mut asked = Asked { delete: true, ..default() };
+        delete_as_x(true, false, &mut asked);
+        assert!(asked.x && !asked.delete, "SELECT PROFILE takes DEL as X");
+        let mut asked = Asked { delete: true, ..default() };
+        delete_as_x(false, true, &mut asked);
+        assert!(asked.x && !asked.delete, "SELECT CAMPAIGN takes DEL as X");
+        let mut asked = Asked { delete: true, ..default() };
+        delete_as_x(false, false, &mut asked);
+        assert!(!asked.x && asked.delete, "other screens keep delete (the editor's menus)");
+        let mut asked = Asked { x: true, ..default() };
+        delete_as_x(true, true, &mut asked);
+        assert!(asked.x && !asked.delete, "X itself is kept");
     }
 
     /// The main menu's entries (#193, #310): CAMPAIGN first (the menu opens on it), then the demo's

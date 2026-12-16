@@ -20,11 +20,16 @@
 //! it returns gates the install file's save that follows at a zone's and a mission's end (FUN_0007ba50,
 //! the unlocks, #739: 0x7ed90, 0x7ece3).
 //!
-//! Not done: the session's +0xa0 and +0xa4 at a zone's end (FUN_00082920, the squad's state into the
-//! save-game slots; FUN_00082980, FUN_00083a50, FUN_00083c20: the zone's cash, its DNA and its operatives
-//! lost into the save game: #496 and later tickets), FUN_000820d0 and FUN_000823b0 (the players'
-//! character records) and the session's +0x150 at a mission's first zone (0x7ff50, the players' slots
-//! moved off the extra marines): Reloaded has one player and no records of its own for them.
+//! The squad's state (#231): at a zone's end `play_mission.rs` fills the save-game slots and the squad
+//! store (`Campaign::save_squad`: FUN_000816f0 each slot, FUN_00081d10 the store) before `zone_end` saves
+//! them, and at a later zone's start `play_flags.rs` `begin_level` keeps and `restore_squad` restores them
+//! (FUN_00129080); `play_inventory.rs` `start` restores the store. Not done: FUN_00082980, FUN_00083a50,
+//! FUN_00083c20 (the zone's cash, its DNA and its operatives lost into the save game: #496 and later
+//! tickets), FUN_000820d0 and FUN_000823b0 (the players' character records) and the session's +0x150 at a
+//! mission's first zone (0x7ff50, the players' slots moved off the extra marines): Reloaded has one
+//! player and no records of its own for them. The member fields h_f02f13eb / h_10323f44, the stores'
+//! shared HUD front pair per member and the per-member inventories (Reloaded has one squad store) aren't
+//! modelled.
 
 use bevy::prelude::*;
 use bf_viewer::bf::campaign::{Campaign as Missions, Mission};

@@ -20,7 +20,7 @@ writes them (3).
 | the characters unlocked for deathmatch, `unlocked/characters/<type>` (26 bools) | `t:\global-gameflags` (FUN_0007bef0 reads it; FUN_0007ba50 writes it, at a zone's end, 0x7ed30, and a mission's, 0x7ec40) | `saves\install.toml`, `[global-gameflags]` | `GlobalFlags` | common/default-global-gameflags.xmb | #739 (done: play_unlocks.rs reads it once as Reloaded starts and saves it at a zone's and a mission's end) |
 | a profile: its name, profile-id, built-in flag and options | a saved game on U:, its `profile` file (0x7dbc0 makes it, FUN_0007a7c0 reads it, 0x7df10 writes it) | `saves\profiles\<name>.toml`, `[player-profile]` | `ProfileSave` | DEFAULT's (common/profiles/profile-default.xmb) | #744 |
 | a profile's campaign and deathmatch stats | the same saved game's `coop-playerstats` and `dm-playerstats` | the same file, sections of #745's (`[coop-playerstats]`, `[dm-playerstats]` proposed) | #745's | common/default-playerstats.xmb | #745 |
-| a campaign: its whole flag tree (progress, the zone to resume at, the squad's slots, the cash, each mission's best and objectives) | a saved game on U:, its `campaign` file (0x7e570 makes it, copying the default flags there; 0x7f2c0 writes it; FUN_0007ab60 and 0x80790 read it); beside it `campaign_type.dat` (which campaign's data it plays), `package_name.dat` (a downloaded one's) and `saveimage.xbx` (the dashboard's icon) | `saves\campaigns\<name>.toml`, `[campaign]` and `[gameflags]` | `CampaignSave` | common/default-gameflags.xmb (`Game::default_flags`) | #741 (done: made at ENTER NAME's DONE, saved at START, a zone's end and a mission's end, listed, read and deleted on SELECT CAMPAIGN) |
+| a campaign: its whole flag tree (progress, the zone to resume at, the squad's slots, the cash, each mission's best and objectives) | a saved game on U:, its `campaign` file (0x7e570 makes it, copying the default flags there; 0x7f2c0 writes it; FUN_0007ab60 and 0x80790 read it); beside it `campaign_type.dat` (which campaign's data it plays), `package_name.dat` (a downloaded one's) and `saveimage.xbx` (the dashboard's icon) | `saves\campaigns\<name>.toml`, `[campaign]` and `[gameflags]` | `CampaignSave` | common/default-gameflags.xmb (`Game::default_flags`) | #741 (done: made at ENTER NAME's DONE, saved at START, a zone's end and a mission's end, listed, read and deleted on SELECT CAMPAIGN); #231 (done: a zone's end writes the squad's slots and store, and a later zone restores them) |
 
 The install file has a record for each of its two sections, as the game had a file and a saver for each:
 each record writes only its own section, so a ticket holding a copy of one never undoes what another saved
@@ -293,6 +293,15 @@ profiles." ...), else Reloaded's reason: a screen shows it as it is.
   and a mission's end reach the store through `unlocks::Keep::saves` (one `ResMut<Saves>` a system), the
   front end's screens through `opts.profiles()` (#744's `ProfileParams`). More of a campaign's own values
   would go in `[campaign]` (its `read` and `write`).
+* **#231 (the squad carried between zones), done** (`play_flags.rs`, `play_inventory.rs`, `play_mission.rs`;
+  [campaign.md](campaign.md) "Saved campaigns"): at a zone's end `Campaign::save_squad` writes the
+  save-game slots (each member's archetype, alive flag, weapon keys by slot and clips, 1-based
+  current weapon, rounded hit points and selection pair) and the squad store (`item-count`,
+  item-1..30's archetype and amount) from the live squad; at a later zone's start `restore_squad`
+  and `inventory::start` restore them (FUN_00129080, FUN_00089ea0), take dead members out of the
+  squad and skip a dead or restored member's placement inventory. A mission's first zone still
+  starts from the placements (slots cleared, store cleared). DELETE (the keyboard's DEL) is X on
+  SELECT PROFILE and SELECT CAMPAIGN too (`play_menu.rs` `delete_as_x`).
 * **#742 (SELECT MISSION and mission results), done** (`play_campaign_menus.rs`, `play_flags.rs`,
   `play_campaign_saves.rs`, `play_endmenu.rs`; [mission.md](mission.md) "The campaign path",
   [campaign.md](campaign.md) "The mission results"): a saved campaign's SELECT MISSION lists the
@@ -360,7 +369,7 @@ Reloaded had before it.
   own: no take shows that B, and the game's menu sequence would go back to ENTER NAME, whose DONE would
   then refuse the name it has just made). At 30 made profiles New Profile shows "You have already created
   the maximum number of player profiles." instead.
-* **Delete Profile** (X; FUN_00101e50): only a made profile's (its legend grey on the others, and X does
+* **Delete Profile** (X, or the keyboard's DEL on SELECT PROFILE and SELECT CAMPAIGN; FUN_00101e50): only a made profile's (its legend grey on the others, and X does
   nothing there); the question's A deletes its file and its row (FUN_00101e10), the list back on the profile
   in force, DEFAULT if it was the one deleted; B keeps it.
 * **The OPTIONS screen's AIMING and Look Sensitivity** change the profile in force under the profile's rule
@@ -451,6 +460,16 @@ wanted, bounded by `BF_MENU_FRAMES` (a front-end capture, which takes no `BF_MAP
   five moved keys; the #226 log's `end screen voices (Menu)` line's time is the app's own clock, which counts
   the boot (so are the slider recipe's sound classes' times, 0.13 s later all through against 681dae0's). `BF_SCHEDULE_DUMP=1` of both
   (`BF_MAP=sdm_e34`, 5 frames), grouped by schedule: the same 745 lines.
+* **DEL and the carried squad (#231)**: DEL (the keyboard's) acts as X on SELECT PROFILE and SELECT
+  CAMPAIGN (`play_menu.rs` `delete_as_x`), as the mouse's X legend does. Checked in the binary with
+  `BF_SAVE_LOG=1 BF_PROFILE_LOG=1`: DEL asks and A deletes on each screen (`profiles: deleted
+  "PLAYER001"`, `saves: deleted ...\CAMP001.toml`; recipes in campaign.md "Verified"). The carried
+  squad's slots, store and restore are unit-tested (`saved_members_and_items_read_the_slots`,
+  `restore_squad_brings_back_the_carried_state`,
+  `restore_squad_keeps_health_and_selection_without_guns`) and checked in the binary: m01_a's
+  zone's end wrote the campaign's slots and store and m01_b restored them, and a campaign resumed
+  at m01_b restored a dead member's removal, the living body and the store (campaign.md
+  "Verified", the carried squad in play).
 * **Not checked**: a player's run (no test marker) on the real folder; a mouse click on the boxes'
   legends (the boxes take the pad's and the keys' A and B; a click on a SELECT PROFILE row selects it as
   before).

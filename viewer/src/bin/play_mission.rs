@@ -541,7 +541,8 @@ fn begin(mut mode: ResMut<MissionMode>, mut fade: ResMut<Fade>, mut commands: Co
 fn frame(mut commands: Commands, time: Res<Time>, mut mode: ResMut<MissionMode>, mut tr: ResMut<triggers::Triggers>, mut player: ResMut<Player>,
          mut squad: ResMut<Squad>, mut fade: ResMut<Fade>, mut console: ResMut<Console>, mut objectives: ResMut<objectives::ObjectivesMenu>,
          game: Res<GameData>, mut next: ResMut<NextState<AppState>>, mut campaign: ResMut<flags::Campaign>, current: Res<CurrentMap>,
-         test: Option<Res<super::testmap::TestMap>>, editing: Option<Res<State<super::editor::EditorMode>>>,
+         (test, editing, reserve, kits): (Option<Res<super::testmap::TestMap>>, Option<Res<State<super::editor::EditorMode>>>,
+                                          Option<Res<ammo::Reserve>>, Option<Res<grenade::GrenadeKits>>),
          (mut cutscenes, mut unlocks): (ResMut<script::Cutscenes>, super::unlocks::Keep)) {
     if !mode.active {
         return;
@@ -587,6 +588,11 @@ fn frame(mut commands: Commands, time: Res<Time>, mut mode: ResMut<MissionMode>,
         // unlocks (FUN_0007ba50, play_unlocks.rs: "Saving..." for 0.5 s when they're written), then
         // "Saving Campaign..." for 1 s. No take films a zone's end: the lines are the code's
         fade.start(ZONE_FADE, true);
+        // (#231) the squad's state into the save-game slots and the squad store before the save
+        // (FUN_00082920: FUN_000816f0, FUN_00081d10)
+        if let (Some(reserve), Some(kits)) = (&reserve, &kits) {
+            campaign.save_squad(&game.0, &player, &squad, reserve, kits);
+        }
         let (entry, wrote) = super::campaign_saves::zone_end(&mut campaign, &game.0.missions, &game.0.default_flags, unlocks.saves(), &current.0,
                                                              flow.next_zone.as_deref());
         if entry {

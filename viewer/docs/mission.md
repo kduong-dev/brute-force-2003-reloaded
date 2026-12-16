@@ -237,8 +237,9 @@ out of black.
 * **The level-over trigger** (h_1f07be84, handler 0x207fe0): OPERATE with h_18f66101 (true by
   default) calls the mode's +0x14, its "over" bit: the mission's end (the tutorial's at 8.93 s of
   its ending script, [cutscenes.md](cutscenes.md)). Without it, the zone's end: a 0.5 s fade, the
-  session's checkpoint save (0x7ed30: the campaign saved for the next zone, #741, with its "Saving..."
-  for 1 s when the run has a campaign of its own ([campaign.md](campaign.md) "Saved campaigns"); if it
+  squad's state put in the save-game slots and store (#231, [campaign.md](campaign.md) "Saved
+  campaigns"), the session's checkpoint save (0x7ed30: the campaign saved for the next zone, #741,
+  with its "Saving..." for 1 s when the run has a campaign of its own; if it
   wrote, the DNA unlocks, #739, "Saving..." for 0.5 s when written
   ([pickups/dna-canisters.md](pickups/dna-canisters.md)); then "Saving Campaign..." for 1 s), then once the fade is done
   (0x207f70) the zone's post-movies and the zone the last **zone-trigger** named (its
@@ -501,6 +502,11 @@ with the takes':
   (`cargo test --bin bf_play`): the end screen's count, the keyboard's layout, the records'
   widths, and (#266) the level start's, the choice's and a colour's fades, the quad's blend for
   black, white and red, and BF_TEST_FADE's list.
+* **Carried squad (#231)**: m01_a's zone's end wrote Tex's slot and the store, saved the campaign
+  at m01_b, and m01_b's start restored them into Tex's body (weapon slot 2, clips [17, 5], hit
+  points 61 of 115, selection Medkit), with the store and reserve merged; a saved campaign resumed
+  at m01_b with a dead slot removed the dead member and skipped both placements' inventories.
+  The runs are in [campaign.md](campaign.md) "Verified" (the carried squad in play).
 
 ## Not done, or guessed
 

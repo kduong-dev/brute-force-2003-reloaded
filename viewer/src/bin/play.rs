@@ -2823,6 +2823,19 @@ struct HeldWeapon {
     empty: bool,
 }
 
+/// A squad member's state carried from the previous zone (play_flags.rs `restore_squad`): the
+/// saved clips, current weapon slot, hit points and inventory selection pair, put on the member
+/// by `spawn_unit` after its body is loaded (its saved weapons are set on `enemy.weapons` before
+/// the load). The game saves these in the save-game slots at a zone's end (FUN_000816f0) and
+/// restores them at the next zone's load (FUN_00129080); #231.
+#[derive(Clone, Copy, Debug, Default)]
+struct CarrySpawn {
+    clips: [i64; 2],
+    weapon: usize,
+    health: f32,
+    item: Option<(i64, i64)>,
+}
+
 /// A gun drawn into the second hand (Tex's berserk, play_skills.rs): the game's inventory
 /// second-hand holder (+0x178), its gun at +0x198 (FUN_0014d310). It fires with the gun in hand
 /// (play_shots.rs), as a weapon object of its own.
@@ -3440,6 +3453,10 @@ struct Shot {
 
 #[derive(Resource)]
 struct Player {
+    /// the state carried from the previous zone's save, applied at the first `spawn_unit`
+    carry: Option<CarrySpawn>,
+    /// the saved inventory selection pair (group, index) for `play_inventory.rs` `stock` to use
+    carry_item: Option<(i64, i64)>,
     /// the squad slot (a CHARACTERS index): whose of the four places it holds, its portrait's place
     /// on the HUD, its key (1-4) and its identity for the hand-over (`Who::Squad`); a test map
     /// NPC's is its type's squad character, or OTHER
@@ -4046,7 +4063,7 @@ impl Player {
             height: 0.0, vy: 0.0, air_velocity: Vec3::ZERO, last_velocity: Vec3::ZERO, facial: Default::default(), sim_time: 0.0,
             move_input: Vec2::ZERO, sprint: false, walk: false, aim: false, jump_pressed: false, jump_buffer: 0.0, dodge_pressed: false,
             next_surface: false, fire: false, switch_pressed: false, twist: 0.0,
-            weapon: 0, weapon_dirty: true, holding: true, switching: None, stow: StowPlaces::default(), second: None, ammo: vec![], regen: vec![], reloading: None, grenades: vec![], medkits: 0, others: vec![], stocked: false, item: None, item_use: false, using: None, item_in_hand: false, item_used: false, item_let_go: false, use_face: false, vision_assist: false, medkit_kind: 0, use_stack: Item::Medkit, test_medkit_used: false, throw_held: false, charge: 0.0, meter_after: (0.0, 0.0), place_latch: false, throwing: None, ai_throw: false, pending_release: None, thrown: vec![], select: None, asks: vec![], replay: HashMap::new(), voice: None, voice_priority: 0, speaking: 0.0, health: 100.0, max_health: 100.0, bio: 0.0, stamina: 100.0, max_stamina: 100.0, skill: Default::default(), powers: Default::default(), dead: false, vaporised: false, vaporise: None, ragdoll: None, shoves: vec![], death_push: Vec3::ZERO, killer: None, last_world: vec![], seated: None, thrown_out: None, radar_contact: 1, crouch_wanted: false, still_time: 0.0, kneel_jitter: 0.0, face_yaw: None, dodge_request: None, dodge_side: None, dive_from: None, idle_pause: 0, idle_left: 0.0, blood: vec![], thud: false, body_at: None, dead_for: 0.0, dna_done: false, prev_xz: Vec2::ZERO, sliding: 0.0, slide_amount: 0.0, slide_active: false, slide_vel: Vec3::ZERO, slide_yaw: 0.0, fall_from: 0.0, was_air: false, face: None, face_drop: 0.0, slide_on: false, slide_fx: None, pool_done: false, ai_delay: 0.0, ai_burst: false, ai_phase: 0.0, reload_pressed: false, use_held: false, reload_wanted: false, hud_list: 0.0, show_help: false, switch_sound_in: -1.0, cooldown: 0.0, aim_hold: 0.0, muzzle_off: 0.0, aim_weight: 0.0, mirror: 0.0, hand: 0.0, reach: Default::default(), aim_residual: 0.0, aim_turned: 0.0, recoil: 0.0, flash: 0.0, lift_now: 0.0,
+            weapon: 0, weapon_dirty: true, holding: true, switching: None, stow: StowPlaces::default(), second: None, ammo: vec![], regen: vec![], reloading: None, grenades: vec![], medkits: 0, others: vec![], stocked: false, item: None, carry: None, carry_item: None, item_use: false, using: None, item_in_hand: false, item_used: false, item_let_go: false, use_face: false, vision_assist: false, medkit_kind: 0, use_stack: Item::Medkit, test_medkit_used: false, throw_held: false, charge: 0.0, meter_after: (0.0, 0.0), place_latch: false, throwing: None, ai_throw: false, pending_release: None, thrown: vec![], select: None, asks: vec![], replay: HashMap::new(), voice: None, voice_priority: 0, speaking: 0.0, health: 100.0, max_health: 100.0, bio: 0.0, stamina: 100.0, max_stamina: 100.0, skill: Default::default(), powers: Default::default(), dead: false, vaporised: false, vaporise: None, ragdoll: None, shoves: vec![], death_push: Vec3::ZERO, killer: None, last_world: vec![], seated: None, thrown_out: None, radar_contact: 1, crouch_wanted: false, still_time: 0.0, kneel_jitter: 0.0, face_yaw: None, dodge_request: None, dodge_side: None, dive_from: None, idle_pause: 0, idle_left: 0.0, blood: vec![], thud: false, body_at: None, dead_for: 0.0, dna_done: false, prev_xz: Vec2::ZERO, sliding: 0.0, slide_amount: 0.0, slide_active: false, slide_vel: Vec3::ZERO, slide_yaw: 0.0, fall_from: 0.0, was_air: false, face: None, face_drop: 0.0, slide_on: false, slide_fx: None, pool_done: false, ai_delay: 0.0, ai_burst: false, ai_phase: 0.0, reload_pressed: false, use_held: false, reload_wanted: false, hud_list: 0.0, show_help: false, switch_sound_in: -1.0, cooldown: 0.0, aim_hold: 0.0, muzzle_off: 0.0, aim_weight: 0.0, mirror: 0.0, hand: 0.0, reach: Default::default(), aim_residual: 0.0, aim_turned: 0.0, recoil: 0.0, flash: 0.0, lift_now: 0.0,
             spin: 0.0, spin_angle: 0.0, shots: vec![], launches: vec![], pending_hits: vec![], shots_fired: 0, fire_state: Default::default(),
             surface: usize::MAX, foot_prev: [1.0; 2], sound_queue: vec![], rng: 0x1234_5678, step_mute: 0.0,
             cam_yaw: 0.0, cam_pitch: 0.0, rig: Default::default(), head_height: 2.0,
@@ -5865,7 +5882,24 @@ fn spawn_unit(commands: &mut Commands, p: &mut Player, game: &mut Game, assets: 
     // its type's pickup mode (`limit-weapon` h_fb08d4c6, type+0x15c): how its guns choose their
     // stance (`stance_for`) and, for Tex's, where his stowed gun hangs (`StowPlaces::draw`)
     let mode = ty.as_ref().map_or(0, |t| t.pickup_mode);
-    for (slot, w) in inventory.into_iter().enumerate() {
+    let last_gun = inventory.iter().rposition(|&w| w != 0);
+    for (slot, &w) in inventory.iter().enumerate() {
+        // (a carried slot left empty before a gun later: an empty stand-in as `release` leaves,
+        // the slot's gun restored by `play_flags.rs` `restore_squad`; held in slot 2 while slot 1
+        // is empty)
+        if w == 0 {
+            let Some(next) = last_gun.filter(|&last| slot < last).and_then(|_| inventory[slot + 1..].iter().copied().find(|&w| w != 0)) else { continue };
+            let Some(def) = game.weapons.get(&next).cloned() else { continue };
+            let Some(mut held) = build_weapon(commands, game, assets, &model, root, def, slot, mode, holsters.as_ref()) else { continue };
+            commands.entity(held.entity).despawn();
+            let empty = commands.spawn((Transform::default(), Visibility::Hidden, ChildOf(root))).id();
+            (held.entity, held.flash, held.light) = (empty, empty, empty);
+            held.spinners.clear();
+            (held.in_hand, held.stow, held.second_hand) = (None, [None; 3], None);
+            held.empty = true;
+            weapons.push(held);
+            continue;
+        }
         let Some(def) = game.weapons.get(&w).cloned() else { continue };
         if let Some(held) = build_weapon(commands, game, assets, &model, root, def, slot, mode, holsters.as_ref()) {
             weapons.push(held);
@@ -5985,6 +6019,27 @@ fn spawn_unit(commands: &mut Commands, p: &mut Player, game: &mut Game, assets: 
     p.grenades.clear();
     p.max_health = game.character_hitpoints.get(name).copied().or(ty.as_ref().map(|t| t.hitpoints)).unwrap_or(100.0);
     p.health = p.max_health;
+    // (a later zone's carried member: its saved clips, weapon slot, hit points and selection,
+    // FUN_00129080; play_flags.rs `restore_squad` set them before the load)
+    if let Some(c) = p.carry.take() {
+        for (i, slot) in p.ammo.iter_mut().enumerate() {
+            if let Some(&clip) = c.clips.get(i) {
+                slot[0] = clip.max(0);
+            }
+        }
+        if !p.ammo.is_empty() {
+            p.weapon = c.weapon.min(p.ammo.len() - 1);
+            p.weapon_dirty = true;
+            p.stow.draw(mode, p.weapon);
+        }
+        p.health = c.health.clamp(1.0, p.max_health);
+        p.carry_item = c.item;
+        if std::env::var("BF_FLAG_LOG").is_ok() {
+            let slot = if p.ammo.is_empty() { 0 } else { p.weapon + 1 };
+            println!("flags: {name}'s body from the save: weapon slot {slot}, clips {:?}, hit points {:.0} of {:.0}, selection {:?} (FUN_00129080)",
+                     p.ammo.iter().map(|a| a[0]).collect::<Vec<_>>(), p.health, p.max_health, p.carry_item);
+        }
+    }
     // stamina, full at spawn (0x12f46e), and the skill, off (play_skills.rs): the squad's by name;
     // a type of its own's from its type, the classes it may have (the effect skills' and the ferals'
     // spirits: the Orbital Beam, the Air Strike, the Outcast Shaman's Wrath of Garner, Gunthar Ghent's

@@ -200,7 +200,7 @@ first). Reloaded reads both from the file's flags.
 | Moment | The game | The level asked for | Before the save | After it |
 |---|---|---|---|---|
 | START on JOIN CAMPAIGN | FUN_000f3040 -> FUN_00084d50 -> the session's +0x1fc (0x7ede0), then FUN_00102210 | the level START plays | a later zone: FUN_00082160 (the extras out); a mission's first zone: +0x150 (the players' slots: not Reloaded's) | "Saving Campaign..." (1 s); FUN_00102210 the install file's last campaign and profile, 0x7b5f0 ("Saving...", 0.5 s) |
-| a zone's end | the level-over trigger (0x207fe0, after a zone-trigger asked for the next zone at 0x207e82) -> +0x1f4 (0x7ed30) | the next zone | +0xa0 and +0xa4 (the squad's state and the zone's cash into the save game: not done), FUN_00082160 | if it wrote, FUN_0007ba50 (the unlocks, #739: "Saving...", 0.5 s, when written); "Saving Campaign..." (1 s) |
+| a zone's end | the level-over trigger (0x207fe0, after a zone-trigger asked for the next zone at 0x207e82) -> +0x1f4 (0x7ed30) | the next zone | +0xa0 (the squad's state: FUN_00082920, #231, `save_squad`: FUN_000816f0 the slots, FUN_00081d10 the store) and +0xa4 (the zone's cash: not done), FUN_00082160 | if it wrote, FUN_0007ba50 (the unlocks, #739: "Saving...", 0.5 s, when written); "Saving Campaign..." (1 s) |
 | a mission's end | the end screen's success, FUN_00106d10 -> +0x1f8 (0x7ec40) | the next mission's first zone (+0x70, 0x84b60: the least day above the mission's), or nothing after the last (0x7ee90's `last`) | the mission played made the level before (+0x64); its results merged into `campaign/mission-results` (#742); FUN_00082160 | as a zone's end |
 
 FUN_00082160 puts out the save-game slot (its alive flag and current-weapon 0) of each extra marine
@@ -216,6 +216,29 @@ save's `RESUME_ZONE` is one of its zones, else its first; the resumed mission wh
 from its start, through its pre-movies. A campaign saved at the tutorial's end starts Rescue Brutus'
 m01_a; a campaign whose progress is under 2 passes SELECT MISSION and starts where it resumes. The
 list, its states, score and medals are [mission.md](mission.md) "SELECT MISSION".
+
+**The squad carried to the next zone (#231).** At a zone's end, before `zone_end` saves the campaign,
+`Campaign::save_squad` (play_mission.rs, the session's +0xa0: FUN_00082920 -> FUN_000816f0 and
+FUN_00081d10) writes each squad member's save-game slot: `archetype`, alive (`h_03761692`), the two
+weapon keys and their clips (`weapon-one`, `h_e8769c0a`, `weapon-two`, `h_157bb0d2`), `current-weapon`
+(1-based; 1 for a dead member), rounded `hit-points` and the inventory selection pair
+(`h_07694553` / `h_0800dc00`). It also writes the squad store `campaign/save-game/squad/inventory`: its
+`item-count` and each item's `archetype` and `amount`, the reserve's ammo, grenades, Medkits and other
+items in the store's (category, index) order (`play_inventory.rs` `carried_stacks`). At a later zone's
+start (`Campaign::carried`: not a mission's first zone and not a fresh BF_MAP run), `begin_level` keeps
+the slots (FUN_0007f730 rebuilds only a mission's first zone), `restore_squad` restores them
+(FUN_00129080): a dead member is taken out of the squad and its placement inventory is skipped
+(Reloaded's own: if it was the controlled character, a living member takes control); a member alive
+with `current-weapon` above 0 gets its saved weapons on `enemy.weapons` (the gun slots' places are
+kept in the save and on restore: a released slot 0 writes `weapon-one` 0 and leaves `weapon-two`'s
+gun and clip in slot 2; no guns when both keys are 0), its clips, current weapon slot, hit points
+(held to its maximum) and inventory selection (`CarrySpawn`, put on its body by `spawn_unit`, with
+an empty stand-in for a gap before a gun), and `play_inventory.rs` `start` restores the saved store
+and skips that member's placement inventory. A
+member with `current-weapon` 0 keeps its placement's inventory. A mission's first zone clears the
+slots and the store and starts from the placements (FUN_00083fb0, FUN_00084230, FUN_00089ea0). What
+isn't carried per member: the game's `h_f02f13eb` / `h_10323f44` fields and per-member inventories
+(Reloaded has one shared squad store), and joined marines beyond the four squad types.
 
 **The mission results (#742).** At a successful mission's end, before the campaign's save,
 FUN_00106d10 reads the mission's record (S.vt+0x1dc, 0x82c10) and merges the run's: `best-score` (the
@@ -234,7 +257,10 @@ totals be, but nothing writes them yet (FUN_00082980 at a zone's end: #496).
 
 * `BF_FLAG_LOG=1`: at a level's start the campaign's squad, the save-game slots, the member flags
   and the mission's objectives' flags; every flag write after (the time, the path, the value
-  before and after, who: a gamevar-trigger, FUN_0012f440, FUN_00209890 ...). `BF_FLAG_LOG=all`
+  before and after, who: a gamevar-trigger, FUN_0012f440, FUN_00209890 ...); at a later zone's
+  start each member restored (weapons' slot, clips, hit points, selection), each dead member taken
+  out and the controlled member's hand-over; and the body that took the saved state, with its hit
+  points of its maximum. `BF_FLAG_LOG=all`
   lists the whole tree at the start too. The objectives menu logs its lines as it opens. Since
   #741, at START where the flags came from (`flags: the campaign "CAMP001"'s (n flags)`, or a new
   campaign's, from the defaults) and the difficulty written (0x7c750); at each save of the campaign
@@ -368,6 +394,47 @@ the frames looked at:
     540-570). The campaign file holds no profile (the game's saved game doesn't either). The next run,
     DEFAULT chosen on SELECT PROFILE (`"a@0.5;a@2.0;a@4.7;up@7.0;up@7.5;a@8.5"`): `last_profile =
     "DEFAULT"`, `last_campaign = "CAMP001"` kept, SELECT CAMPAIGN on CAMP001 (frame 199).
+* **The squad carried and DEL** (#231): `cargo build --bins` has no errors or warnings;
+  `cargo test --bin bf_play saved_members_and_items_read_the_slots`,
+  `restore_squad_brings_back_the_carried_state`,
+  `restore_squad_keeps_health_and_selection_without_guns` and
+  `menu::delete_acts_as_x_on_the_campaign_lists` pass. In the binary (`BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none BF_SAVES_DIR=<scratch>
+  BF_CAPTURE=<scratch>/cap BF_SAVE_LOG=1 BF_PROFILE_LOG=1`): DEL on SELECT PROFILE
+  (`BF_MENU_PRESS="a@0.5;a@2.0;a@4.7;y@7.3;a@10.3;a@15.8;b@19.8;delete@22.5;a@24.5"`,
+  `BF_MENU_FRAMES=420`) asks, A deletes (`profiles: deleted "PLAYER001"`, the file gone,
+  `last_profile "DEFAULT"`); DEL on SELECT CAMPAIGN (`"a@0.5;a@2.0;a@4.7;a@7.3;a@12.5;a@15.7;b@19.5;delete@22.0;a@24.0"`,
+  `BF_MENU_FRAMES=400`) asks, A deletes (`saves: deleted ...\CAMP001.toml`).
+* **The carried squad in play** (#231), `BF_SAVE_LOG=1 BF_FLAG_LOG=1 BF_INVENTORY_LOG=1
+  BF_AMMO_LOG=1 BF_MISSION_LOG=1`, a scratch `CAMP001.toml` with progress 3 and resume zone m01_a
+  (`h_1b65a547`), menu `a@0.5;a@2.0;a@4.7;a@6.5;a@8.5;a@10.5;a@12.5;a@14.5;start@16.5`, movies
+  `BF_MOVIES_SKIP=1,2,3`, the zone hooks (`BF_TEST_GOTO=80.06,-30.5,80.06,-32.63,87` and
+  `BF_TRIGGER_FIRE` as in pickups/dna-canisters.md), `BF_CAPTURE_FRAMES=280 BF_CAPTURE_EVERY=15`:
+  * m01_a to m01_b with `BF_TEST_HEALTH=61 BF_TEST_CLIP=17,5 BF_TEST_SWITCH=1.0
+    BF_TEST_AMMO=2:123,6:7 BF_TEST_INV="Frag:2,Medkit:1" BF_TEST_ITEM=Medkit`: the zone's end at
+    3.13 s wrote the campaign's slot 1 (Tex alive, weapon-one 205370917 clip 17, weapon-two -90302819
+    clip 5, current-weapon 2, hit-points 61, selection group 5 index 0) and store (item-count 4:
+    High ROF Ammo 123, Shotgun Ammo 7, Frag 2, Medkit 1), zone m01_b (`0x006cf4fd`), and the save;
+    m01_b's start logged `flags: tex restored (FUN_00129080): weapon slot 2, clip [17, 5], hit
+    points 61, selection Some((5, 0))`, the body `flags: tex's body from the save: weapon slot 2,
+    clips [17, 5], hit points 61 of 115, selection Some((5, 0)) (FUN_00129080)`, the store `5
+    stacks; the save game's store (4 items) and the remaining placements` (the saved four plus
+    Brutus's Cutter Ammo 75), the reserve `type 2 123, type 6 7, type 7 75`, and the item box
+    Medkit; the dead extra slots 2-4 were not rebuilt;
+  * a campaign resumed at m01_b (`0x006cf4fd`) with Brutus's slot alive and Tex's slot dead: Tex's
+    placement's inventory was skipped (restored) and Brutus was taken out (`flags: brutus is dead in
+    the save: taken out of the squad`), his Cutter Ammo 75 too: the store held only the saved High
+    ROF Ammo 55, Frag 1 and Medkit 1, and Tex's body took its saved state;
+  * the same with Tex's slot dead and Brutus's alive: `flags: the controlled tex is dead in the
+    save: taken out, brutus takes control (Reloaded's own)`, `flags: brutus restored ... weapon
+    slot 1, clip [9, 0], hit points 47, selection Some((2, 0))`, Brutus's body `hit points 47 of
+    105`, the store only the saved High ROF Ammo 55 and Frag 1 (both placements skipped), the item
+    box Frag.
+  * the same at m01_b with only `weapon-two` saved (`weapon-one` 0, clip 5, `current-weapon`
+    2): `flags: tex restored ... weapon slot 2, clip [0, 5]` and the body `weapon slot 2, clips
+    [0, 5]`, so an empty slot 1 stays empty and the gun stays in slot 2.
+  * Not checked this way: a member dying during m01_a (the trigger clock stops at the controlled
+    character's death, so the zone triggers after it don't fire); a saved campaign at m01_b with a
+    dead slot covers that restore path.
 
 ## Not done here, or not known
 
@@ -381,11 +448,13 @@ the frames looked at:
   FUN_00082040). The demo carries the flags as they are into the next mission.
 * The no-loss medal uses the level's losses (`Numbers::lost`), not a mission-wide count: the game adds
   save-game/h_08b97eea, which #741 doesn't write yet.
-* **Saved campaigns** (#741): a zone's end doesn't write the session's +0xa0 (FUN_00082920: the
-  squad's state, weapons and hit points into the save-game slots) or +0xa4 (FUN_00082980 the zone's
+* **Saved campaigns** (#741): a zone's end doesn't write the session's +0xa4 (FUN_00082980 the zone's
   cash, #496; FUN_00083a50 the DNA found, campaign/save-game/dna-archetype; FUN_00083c20 the
   operatives lost), nor the players' character records (FUN_000820d0, FUN_000823b0) or the co-op
-  slots (+0x150, 0x7ff50). The pause menu's RESTART MISSION and the end screen's Replay Mission
+  slots (+0x150, 0x7ff50). The squad's state (#231) is written at a zone's end and restored at the
+  next zone (FUN_00082920, FUN_00129080, FUN_00089ea0); its per-member `h_f02f13eb` / `h_10323f44`
+  fields aren't. DELETE (the keyboard's DEL) acts as X on SELECT PROFILE and SELECT CAMPAIGN
+  (`play_menu.rs` `delete_as_x`), as the mouse's X legend does. The pause menu's RESTART MISSION and the end screen's Replay Mission
   don't save: the game runs the session's +0x1fc (0x7ede0) for them as for START, Reloaded only at
   START. SELECT MISSION is done (#742; an earlier mission replayed moves the resumed zone, take07b);
   QUICK CAMPAIGN and RESUME LAST are #743's. The list is sorted by name; the game lists the
