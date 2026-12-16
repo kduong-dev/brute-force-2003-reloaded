@@ -168,6 +168,12 @@ impl Profiles {
         &self.current
     }
 
+    /// The profile `name` names: a built-in's in any case, or a made one's (its name or its file's stem, in
+    /// any case: `find`); None if there is no such profile (#743's RESUME LAST test, S.vt+0x18c).
+    pub fn named(&self, name: &str) -> Option<ProfileSave> {
+        find(&self.made, name)
+    }
+
     /// The made profiles' names, in SELECT PROFILE's order.
     pub fn made_names(&self) -> Vec<String> {
         self.made.iter().map(|p| p.name.clone()).collect()
@@ -318,6 +324,19 @@ impl ProfileParams<'_> {
         self.profiles.note(|| format!("profiles: chose {}", profile.describe(&())));
         self.set_current(profile, settings);
         true
+    }
+
+    /// RESUME LAST (#743, FUN_000f7560/0xf7140): the install file's last profile made the profile in force,
+    /// with its options, if it is on disk (`Profiles::named`); None if there is no last profile or it isn't
+    /// there. The game's session has the last profile in force already; Reloaded puts it in force again
+    /// (`set_current`, which saves it as the last profile only if it wasn't already).
+    pub fn choose_last(&mut self, settings: &mut ResMut<Settings>) -> Option<String> {
+        let name = self.global.last_profile.clone()?;
+        let profile = self.profiles.named(&name)?;
+        self.profiles.note(|| format!("profiles: chose {} (RESUME LAST)", profile.describe(&())));
+        let picked = profile.name.clone();
+        self.set_current(profile, settings);
+        Some(picked)
     }
 
     /// ENTER NAME's DONE (FUN_00101ef0): the profile `name` made, its file created with DEFAULT's options

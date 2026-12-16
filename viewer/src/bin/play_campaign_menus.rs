@@ -77,9 +77,16 @@
 //! writes its small files and goes on at once.
 //!
 //! SELECT MISSION is #742's: a saved campaign's missions through its progress, the first locked one,
-//! the resumed mission on opening, and the replay warning. Stubbed: QUICK CAMPAIGN and RESUME LAST
-//! (#743's), and the System Link entries, give the error sound. SELECT PROFILE's panel of the profile's
-//! stats is #745's (its texts are left empty). The game's animations: the
+//! the resumed mission on opening, and the replay warning. QUICK CAMPAIGN and RESUME LAST are #743's:
+//! each button is enabled by the game's own tests (`TypeState`, FUN_000f7340 / FUN_000f7560) and
+//! drawn in the style's disabled colour when not; QUICK CAMPAIGN (A, FUN_000f7230) makes "QUICK%03d"
+//! (the first free, 0x7e1f0 as 0xf7340 asks), stores the last campaign and profile (FUN_00102210),
+//! starts the first mission's first zone at STANDARD (0x7c750 with game-options' easy, -4), saves it
+//! (0x7ede0) and plays its pre-movies; RESUME LAST (A, 0xf7140) reads the last campaign, puts its
+//! last profile in force, starts the zone its `RESUME_ZONE` names at STANDARD, saves it and plays its
+//! pre-movies, with no profile, campaign, difficulty or mission screen. The System Link entries give
+//! the error sound (#612). SELECT PROFILE's panel of the profile's stats is #745's (its texts are left
+//! empty). The game's animations: the
 //! buttons slide in from y 240 (translation-anims h_e2027fa6, h_f87fb560: 0.25 s), the texts fade
 //! in (color-anim h_17494bb2: 0.5 s, the colour itself run up from 0 0 0 0, `fade_level`), the
 //! titles type out (style h_189b1ae9: 0.125 s a letter, the first at 0.125 s, `typed_letters`), the
@@ -121,7 +128,7 @@ use super::super::flags::{self as play_flags};
 use super::super::fonts::{self, record_text, Across, Record, RecordText, HEADING24};
 use super::super::mission::{self, endmenu};
 use super::super::profiles::{ProfileParams, Profiles};
-use super::super::saves::{self, CampaignSave, Kind, Saves};
+use super::super::saves::{self, CampaignSave, GlobalData, Kind, Saves};
 use super::super::triggers::panels::{legend_icon, ICON12_ATLAS};
 use super::options::{self, Leave, OptionsParams};
 use super::{play, Asked, Clock, Held, Item, Menu, Screen, Sfx, ECHO_COLOR, ECHO_PULSE, ECHO_SCALE, ECHO_TIME, FADE_TIME, SLIDE_FROM, SLIDE_TIME,
@@ -245,6 +252,12 @@ const I_MISSION_DAY: u32 = 0xFD3C_BB90;
 const I_MISSION_PLANET: u32 = 0xFD31_39CE;
 const I_MISSION_STATUS: u32 = 0x0D9B_27CA;
 const I_MISSION_SCORE: u32 = h("score");
+/// QUICK CAMPAIGN's item name (h_00245356, game-options h_f9728897) and the prefix of its name
+/// (h_13e3990c "QUICK", 0x7e1f0 as 0xf7340 asks: S.vt+0x19c(1)). RESUME LAST's item name is
+/// h_1b744c5f; both descriptions are the buddy-controls h_f7c4f81f and h_1a8355c0.
+const I_QUICK: u32 = 0x0024_5356;
+const S_QUICK: u32 = 0x13E3_990C;
+const I_RESUME: u32 = 0x1B74_4C5F;
 /// The status words (h_f3ae1eda, h_e707e3e5, h_0353c137, h_f2c845f8): a mission not yet open, the
 /// one the campaign is in, one completed, and one open but not done.
 const S_LOCKED: u32 = 0xF3AE_1EDA;
@@ -609,6 +622,56 @@ pub(super) struct Echo {
 #[derive(Component)]
 pub(super) struct Pulse;
 
+/// What CAMPAIGN TYPE's two conditional buttons test when the screen opens (#743): QUICK CAMPAIGN
+/// (FUN_000f7340) needs a free "QUICK%03d" name (S.vt+0x19c(1); its more-than-9-free-blocks test is
+/// the console's disk, dropped on PC: #743's out of scope); RESUME LAST (FUN_000f7560) needs the
+/// install file's last campaign on the disk, its `RESUME_ZONE` a zone of one of its missions
+/// (S.vt+0xd4 and +0x74), and its last profile (+8) on the disk (S.vt+0x18c).
+#[derive(Clone, Default, Debug)]
+pub(super) struct TypeState {
+    /// the free quick campaign's name, None when no "QUICK%03d" is free (or 32 campaigns saved)
+    quick: Option<String>,
+    /// the last campaign read, when RESUME LAST is enabled
+    resume: Option<CampaignSave>,
+}
+
+impl TypeState {
+    /// Whether CAMPAIGN TYPE's item is enabled: QUICK CAMPAIGN and RESUME LAST by their tests, the
+    /// others (CAMPAIGN, the System Link entries) always as the data has them.
+    fn enabled(&self, item: &MenuItem) -> bool {
+        match item.name {
+            I_QUICK => self.quick.is_some(),
+            I_RESUME => self.resume.is_some(),
+            _ => true,
+        }
+    }
+}
+
+/// CAMPAIGN TYPE's tests (`TypeState`, #743): reads the campaigns' folder for QUICK CAMPAIGN's name
+/// and, for RESUME LAST, the install file's last campaign and last profile. The saves folder's list
+/// is read as SELECT CAMPAIGN reads it (the store's own); its messages aren't queued here, the
+/// screen's opening reads them (`kept.told`).
+pub(super) fn type_state(cm: &CampaignMenus, saves: Option<&mut Saves>, global: Option<&GlobalData>, profiles: Option<&Profiles>,
+              strings: &HashMap<u32, String>) -> TypeState {
+    let Some(saves) = saves else { return TypeState::default() };
+    let mut state = TypeState::default();
+    let word = string(strings, S_QUICK);
+    let word = if word.is_empty() { "QUICK".to_string() } else { word };
+    let names = saves.list(Kind::Campaign).names;
+    state.quick = campaign_saves::default_name(&names, &word);
+    let (Some(global), Some(profiles)) = (global, profiles) else { return state };
+    let (Some(last), Some(profile)) = (global.last_campaign.as_deref(), global.last_profile.as_deref()) else { return state };
+    if profiles.named(profile).is_none() {
+        return state;
+    }
+    if let Ok(Some(save)) = saves.load::<CampaignSave>(last, &cm.default_flags) {
+        if resume_mission(cm, &save.flags).is_some() {
+            state.resume = Some(save);
+        }
+    }
+    state
+}
+
 /// A colour from a style's RGBA.
 pub(super) fn rgba(c: [u8; 4]) -> Color {
     Color::srgba_u8(c[0], c[1], c[2], c[3])
@@ -899,6 +962,23 @@ pub(super) fn buttons(commands: &mut Commands, screen: Entity, cm: &CampaignMenu
 /// (play_editor_menu.rs, #309: CREATE LEVEL .. TEST LEVEL, which the string table hasn't).
 pub(super) fn buttons_worded(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, menu: &GameMenu, pick: usize, now: f32,
                              word: &dyn Fn(u32) -> String) -> Vec<u32> {
+    buttons_draw(commands, screen, cm, menu, pick, now, word, &|_| true)
+}
+
+/// CAMPAIGN TYPE's buttons (#743): QUICK CAMPAIGN and RESUME LAST in the style's `color-disabled`
+/// when their tests fail (FUN_000ef3a0: a disabled item is drawn in its disabled colour, selected or
+/// not), the others as `buttons`.
+#[allow(clippy::too_many_arguments)]
+fn buttons_state(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, menu: &GameMenu, pick: usize,
+                 now: f32, state: &TypeState) -> Vec<u32> {
+    buttons_draw(commands, screen, cm, menu, pick, now, &|id| string(strings, id), &|item| state.enabled(item))
+}
+
+/// `buttons_worded` with each item's enabled state from `enabled`: a disabled item has its style's
+/// disabled colour (FUN_000ef3a0), selected or not; its description shows as any selected button's.
+#[allow(clippy::too_many_arguments)]
+fn buttons_draw(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, menu: &GameMenu, pick: usize, now: f32,
+                word: &dyn Fn(u32) -> String, enabled: &dyn Fn(&MenuItem) -> bool) -> Vec<u32> {
     let mut hidden = vec![];
     let all: Vec<&MenuItem> = menu.items.iter().filter(|i| matches!(i.kind, ItemKind::Button { .. })).collect();
     for (k, item) in all.iter().enumerate() {
@@ -908,7 +988,8 @@ pub(super) fn buttons_worded(commands: &mut Commands, screen: Entity, cm: &Campa
         }
         let style = cm.menus.styles.get(&item.style).cloned().unwrap_or_default();
         let record = fonts::record_of(&style);
-        let colour = if k == pick { style.selected.or(style.color) } else { style.color }.map_or(Color::WHITE, rgba);
+        let colour = (if !enabled(item) { style.disabled } else if k == pick { style.selected.or(style.color) } else { style.color })
+            .map_or(Color::WHITE, rgba);
         let word = word(*text);
         let (e, centre) = line_in(commands, screen, &word, menu.at + item.at, item.size, record, colour, style.edge.map(rgba), style.align);
         if item.anims.iter().any(|a| ANIM_SLIDE.contains(a)) {
@@ -1096,7 +1177,7 @@ fn quadrants(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, string
 /// from when it opened (the menu's Clock); its first item's sound when it has just `opened`.
 #[allow(clippy::too_many_arguments)]
 pub fn build(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, sfx: &Sfx, step: Step, path: &Path,
-             profiles: Option<&Profiles>, now: f32, opened: bool) {
+             profiles: Option<&Profiles>, state: &TypeState, now: f32, opened: bool) {
     let Some(menu) = cm.menus.menus.get(&step.menu()) else {
         eprintln!("menu: game-options has no menu h_{:08x}", step.menu());
         return;
@@ -1115,7 +1196,7 @@ pub fn build(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, string
     };
     pictures(commands, screen, cm, &draw_menu, menu.at, &none, None);
     let hidden = match step {
-        Step::Type => buttons(commands, screen, cm, strings, menu, path.kind, now),
+        Step::Type => buttons_state(commands, screen, cm, strings, menu, path.kind, now, state),
         Step::Difficulty => buttons(commands, screen, cm, strings, menu, path.difficulty, now),
         _ => vec![],
     };
@@ -1539,7 +1620,13 @@ fn next_message(menu: &mut Menu) -> bool {
 /// (`sound`: the keyboard's DONE sends `menu_selection_made`, SND_SELECT, for a name and `menu_error`,
 /// SND_ERROR, for none, 0x10d870; the list's A the select sound, a guess as for the profiles' boxes).
 fn refuse(commands: &mut Commands, sfx: &Sfx, sound: u32, menu: &mut Menu, id: Option<u32>, text: String) {
-    menu.path.ask = Some(Ask::Refused { id, text, then: Step::Slot });
+    refuse_to(commands, sfx, sound, menu, id, text, Step::Slot);
+}
+
+/// `refuse`, its box's A going back to the screen `then` (SELECT CAMPAIGN's list, or CAMPAIGN TYPE for
+/// QUICK CAMPAIGN's own refusal).
+fn refuse_to(commands: &mut Commands, sfx: &Sfx, sound: u32, menu: &mut Menu, id: Option<u32>, text: String, then: Step) {
+    menu.path.ask = Some(Ask::Refused { id, text, then });
     menu.screen = Screen::Campaign(Step::CampaignBox);
     play(commands, sfx, sound);
 }
@@ -1905,13 +1992,31 @@ fn step_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx
             if step_pick(commands, sfx, &mut kind, n, asked) {
                 menu.path.kind = kind;
             } else if asked.select {
-                // CAMPAIGN runs the sequence; the rest aren't here (#27, System Link). SELECT PROFILE opens
-                // on the profile in force (FUN_00101a30: the controller's, else the last one)
+                // CAMPAIGN runs the sequence (#743: QUICK CAMPAIGN and RESUME LAST are their own buttons,
+                // enabled by the tests `type_state` reads; the System Link entries are #612's)
                 if kind == 0 {
                     let (keep, _) = opts.profiles();
+                    // SELECT PROFILE opens on the profile in force (FUN_00101a30: the controller's, else
+                    // the last one)
                     let row = keep.profiles.current_row();
                     select_profile_row(&mut menu.path, cm, &keep.profiles, row);
                     go_to(commands, sfx, menu, Step::Profile);
+                } else if kind == 1 {
+                    let (keep, _) = opts.profiles();
+                    let state = type_state(cm, Some(&mut keep.saves), Some(&keep.global), Some(&keep.profiles), strings);
+                    if let Some(name) = state.quick.as_deref() {
+                        quick_campaign(commands, menu, sfx, (cm, strings), keep, &mut params.campaign, next, name);
+                    } else {
+                        play(commands, sfx, SND_ERROR);
+                    }
+                } else if kind == 2 {
+                    let (keep, settings) = opts.profiles();
+                    let state = type_state(cm, Some(&mut keep.saves), Some(&keep.global), Some(&keep.profiles), strings);
+                    if let Some(save) = state.resume.as_ref() {
+                        resume_last(commands, menu, sfx, (cm, strings), (keep, settings), &mut params.campaign, next, save);
+                    } else {
+                        play(commands, sfx, SND_ERROR);
+                    }
                 } else {
                     play(commands, sfx, SND_ERROR);
                 }
@@ -2259,6 +2364,86 @@ fn begin(commands: &mut Commands, menu: &mut Menu, sfx: &Sfx, (cm, strings): (&C
         let saved = |w: bool| if w { "saved" } else { "not saved" };
         println!("menu: the campaign {:?} at difficulty {n}: mission h_{mission_id:08x}, {file} (zone {zone}); the campaign {}, the last played {}",
                  save.as_deref().unwrap_or(""), saved(wrote), saved(kept_last));
+    }
+    play(commands, sfx, SND_SELECT);
+    briefing::start(commands, next, mission_id, zone, List::Pre, Then::Zone(file));
+}
+
+/// QUICK CAMPAIGN's A (FUN_000f7230; #743): makes the campaign `name` (the first free "QUICK%03d",
+/// `TypeState::quick`) at the default flags (its file created, 0x7e570, "Saving..." for 1 s), stores it
+/// and the profile in force as the last played (FUN_00102210, 0x7b5f0, 0.5 s), starts the first
+/// mission's first zone at STANDARD (game-options' easy, 0x7c750 with -4), saves it there (0x7ede0:
+/// "Saving..." 1 s then "Saving Campaign..." 1 s) and plays the zone's pre-movies. A campaign that
+/// can't be made (a file appeared since the screen's test, an unreadable save, the limit) gives the
+/// refusal in the message box, whose A comes back to CAMPAIGN TYPE (FUN_00102300's box).
+#[allow(clippy::too_many_arguments)]
+fn quick_campaign(commands: &mut Commands, menu: &mut Menu, sfx: &Sfx, (cm, strings): (&CampaignMenus, &HashMap<u32, String>),
+                  keep: &mut ProfileParams, campaign: &mut super::super::flags::Campaign, next: &mut NextState<super::super::AppState>, name: &str) {
+    keep.console.say(&string(strings, mission::S_SAVING), 1.0);
+    let save = CampaignSave::new(name, &cm.default_flags);
+    if let Err(why) = keep.saves.create(&save, &cm.default_flags) {
+        refuse_to(commands, sfx, SND_SELECT, menu, saves::words_id(&why), why, Step::Type);
+        return;
+    }
+    let Some((mission_id, zone, file)) = campaign_saves::start_level(&cm.missions, &cm.default_flags) else {
+        eprintln!("menu: QUICK CAMPAIGN: the campaign has no mission to start");
+        play(commands, sfx, SND_ERROR);
+        return;
+    };
+    let n = cm.difficulties[0];
+    let profile = keep.profiles.current().name.clone();
+    let kept_last = campaign_saves::played(&mut keep.global, &mut keep.saves, Some(name), &profile);
+    keep.console.say(&string(strings, mission::S_SAVING), 0.5);
+    campaign.start(cm.default_flags.clone(), Some(name.to_string()), n);
+    let (_, wrote) = campaign_saves::restart(campaign, &cm.missions, &cm.default_flags, &mut keep.saves, &file);
+    for (text, secs) in [(mission::S_SAVING, 1.0), (mission::S_SAVING_CAMPAIGN, 1.0)] {
+        keep.console.say(&string(strings, text), secs);
+    }
+    menu.path.chosen = Some(CampaignSave { name: name.to_string(), flags: campaign.flags.clone() });
+    menu.path.difficulty = 0;
+    menu.path.mission = None;
+    if std::env::var("BF_MISSION_LOG").is_ok() {
+        let saved = |w: bool| if w { "saved" } else { "not saved" };
+        println!("menu: QUICK CAMPAIGN {name:?} at difficulty {n}: mission h_{mission_id:08x}, {file} (zone {zone}); the campaign {}, the last played {}",
+                 saved(wrote), saved(kept_last));
+    }
+    play(commands, sfx, SND_SELECT);
+    briefing::start(commands, next, mission_id, zone, List::Pre, Then::Zone(file));
+}
+
+/// RESUME LAST's A (0xf7140; #743): the last campaign (`TypeState::resume`) made current at the zone
+/// its `RESUME_ZONE` names, its last profile made the profile in force (`ProfileParams::choose_last`),
+/// at STANDARD (0x7c750 with game-options' easy, -4), saved there (0x7ede0: "Saving..." 1 s then
+/// "Saving Campaign..." 1 s, take09) and its pre-movies played, with no profile, campaign, difficulty
+/// or mission screen. The install file isn't written again: the last campaign and profile are already
+/// there (0xf7140 reads them and doesn't call FUN_00102210).
+#[allow(clippy::too_many_arguments)]
+fn resume_last(commands: &mut Commands, menu: &mut Menu, sfx: &Sfx, (cm, strings): (&CampaignMenus, &HashMap<u32, String>),
+               (keep, settings): (&mut ProfileParams, &mut ResMut<super::super::Settings>),
+               campaign: &mut super::super::flags::Campaign, next: &mut NextState<super::super::AppState>, save: &CampaignSave) {
+    let Some((mission_id, zone, file)) = campaign_saves::start_level(&cm.missions, &save.flags) else {
+        eprintln!("menu: RESUME LAST: {:?} has no zone to resume at", save.name);
+        play(commands, sfx, SND_ERROR);
+        return;
+    };
+    if keep.choose_last(settings).is_none() {
+        eprintln!("menu: RESUME LAST: the last profile isn't there");
+        play(commands, sfx, SND_ERROR);
+        return;
+    };
+    let n = cm.difficulties[0];
+    campaign.start(save.flags.clone(), Some(save.name.clone()), n);
+    let (_, wrote) = campaign_saves::restart(campaign, &cm.missions, &cm.default_flags, &mut keep.saves, &file);
+    for (text, secs) in [(mission::S_SAVING, 1.0), (mission::S_SAVING_CAMPAIGN, 1.0)] {
+        keep.console.say(&string(strings, text), secs);
+    }
+    menu.path.chosen = Some(CampaignSave { name: save.name.clone(), flags: campaign.flags.clone() });
+    menu.path.difficulty = 0;
+    menu.path.mission = None;
+    if std::env::var("BF_MISSION_LOG").is_ok() {
+        let saved = |w: bool| if w { "saved" } else { "not saved" };
+        println!("menu: RESUME LAST {:?} at difficulty {n}: mission h_{mission_id:08x}, {file} (zone {zone}); the campaign {}",
+                 save.name, saved(wrote));
     }
     play(commands, sfx, SND_SELECT);
     briefing::start(commands, next, mission_id, zone, List::Pre, Then::Zone(file));

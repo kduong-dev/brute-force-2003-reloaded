@@ -240,6 +240,28 @@ slots and the store and starts from the placements (FUN_00083fb0, FUN_00084230, 
 isn't carried per member: the game's `h_f02f13eb` / `h_10323f44` fields and per-member inventories
 (Reloaded has one shared squad store), and joined marines beyond the four squad types.
 
+**QUICK CAMPAIGN and RESUME LAST (#743).** CAMPAIGN TYPE's two conditional buttons are tested when
+the screen opens (`TypeState`, `play_campaign_menus.rs` `type_state`): QUICK CAMPAIGN
+(h_00245356, FUN_000f7340) needs a free `QUICK%03d` name (h_13e3990c "QUICK", 0x7e1f0, the first free
+number, 32 campaigns at most); RESUME LAST (h_1b744c5f, FUN_000f7560) needs the install file's last
+campaign to load, its `campaign/h_fa24c672` to be one of its missions' zones, and the last profile
+to be on disk (a built-in's name or a made profile, `Profiles::named`). A failed test draws the
+button in its style's disabled colour (h_ea5acf71: 100 100 100 200, FUN_000ef3a0), still selectable,
+whose A gives the error sound. The game's disk-free-block test for QUICK CAMPAIGN (over 9 blocks,
+S.vt+0x268) is dropped on PC (#743's out of scope).
+
+* **QUICK CAMPAIGN's A** (FUN_000f7230): makes a campaign of that name with the default flags
+  (0x7e570, "Saving..." for 1 s; FUN_00102300; a refusal shows the game's words in the message box,
+  whose A comes back to CAMPAIGN TYPE), at STANDARD (game-options' easy, 0x7c750 with -4), stores it
+  and the profile in force as the last played (FUN_00102210, 0x7b5f0, "Saving..." 0.5 s), saves it
+  at the tutorial's first zone (0x7ede0: "Saving..." 1 s then "Saving Campaign..." 1 s) and plays
+  the zone's pre-movies, LOADING and the tutorial. The campaign is then on SELECT CAMPAIGN.
+* **RESUME LAST's A** (FUN_000f7140): puts the last profile in force, makes the last campaign current
+  with its saved flags and starts at its `RESUME_ZONE` (S.vt+0xd4 and +0x74) at STANDARD, saves it
+  there (0x7ede0: "Saving..." 1 s then "Saving Campaign..." 1 s, take09) and plays its pre-movies,
+  with no profile, campaign, difficulty or mission screen. (take09's "Saving Campaign..." is the
+  queue's; its first second is 0x7ee90's "Saving..." as in `restart`.)
+
 **The mission results (#742).** At a successful mission's end, before the campaign's save,
 FUN_00106d10 reads the mission's record (S.vt+0x1dc, 0x82c10) and merges the run's: `best-score` (the
 larger; the end screen's capped cash), `max-score` (the mission's possible), and the medal bits
@@ -435,6 +457,30 @@ the frames looked at:
   * Not checked this way: a member dying during m01_a (the trigger clock stops at the controlled
     character's death, so the zone triggers after it don't fire); a saved campaign at m01_b with a
     dead slot covers that restore path.
+* **QUICK CAMPAIGN and RESUME LAST** (#743):
+  * On an empty saves folder (`BF_MENU_PRESS="a@0.5;a@2.0;down@3.0;down@3.5;a@4.0"`,
+    `BF_MENU_FRAMES=90`): QUICK CAMPAIGN enabled, RESUME LAST grey and selected, its description still
+    shown; A on it plays the error sound (h_e47668bc).
+  * QUICK CAMPAIGN (`"a@0.5;a@2.0;down@3.0;a@3.5"`): QUICK001.toml made with no differing flags,
+    `install.toml` `last_profile = "DEFAULT"`, `last_campaign = "QUICK001"`, the campaign saved at
+    the tutorial with `campaign.h_fa24c672 = 89316401` and `campaign.h_f8ea029f = 1`; the log's
+    `status line: "Saving..." for 1.00 s`, `for 0.50 s`, `for 1.00 s`, then "Saving Campaign..." for
+    1.00 s; the mission flow starts tutorial (h_e26b9b3e, zone 0), the pre-movies play.
+  * RESUME LAST on that folder (`"a@0.5;a@2.0;down@3.0;down@3.4;a@4.0"`): enabled, A goes straight
+    to the tutorial (h_e26b9b3e, zone 0) with the campaign saved at its resume zone and the two
+    status lines, and no intermediate screen; the install file is not written again. The briefing
+    captures show "Saving Campaign..." over the cutscene.
+  * With QUICK001 saved: QUICK CAMPAIGN makes QUICK002; SELECT CAMPAIGN then lists QUICK001,
+    QUICK002 and New Campaign, opening on QUICK002.
+  * QUICK CAMPAIGN's refusal (a folder in place of `QUICK001.toml`): the box says "A saved game by
+    that name already exists.", with "Saving..." on the line; A Accept comes back to CAMPAIGN TYPE
+    on QUICK CAMPAIGN.
+  * RESUME LAST with the made profile PLAYER001 and the save at m01_a: `profiles: chose "PLAYER001"
+    ... (RESUME LAST)`, mission h_eb6caba8, m01_a (zone 0), the two status lines; only the
+    campaign file was written.
+  * Disabled branches: 32 campaigns make QUICK CAMPAIGN grey and A gives the error sound; a missing
+    last profile (GONE) and a bad `campaign/h_fa24c672` (12345) each make RESUME LAST grey and A
+    give the error sound.
 
 ## Not done here, or not known
 
@@ -457,7 +503,8 @@ the frames looked at:
   (`play_menu.rs` `delete_as_x`), as the mouse's X legend does. The pause menu's RESTART MISSION and the end screen's Replay Mission
   don't save: the game runs the session's +0x1fc (0x7ede0) for them as for START, Reloaded only at
   START. SELECT MISSION is done (#742; an earlier mission replayed moves the resumed zone, take07b);
-  QUICK CAMPAIGN and RESUME LAST are #743's. The list is sorted by name; the game lists the
+  QUICK CAMPAIGN and RESUME LAST are done (#743, above), except QUICK CAMPAIGN's disk free-blocks
+  test, dropped on PC. The list is sorted by name; the game lists the
   campaigns in the order its start found them, one made in the run last. The default name is the
   first free in any case (the game compares as is). The boxes' sounds: the keyboard's are the code's
   (0x10d870), the lists' A and X the select sound (a guess). No take films a campaign's zone end, so

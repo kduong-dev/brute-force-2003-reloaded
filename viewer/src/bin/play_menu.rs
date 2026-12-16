@@ -1764,7 +1764,9 @@ fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Ass
          time: Res<Time>, mut clock: ResMut<Clock>, mut last: Local<Option<(Screen, usize)>>,
          music: Query<Entity, With<Music>>, cm: Option<Res<campaign::CampaignMenus>>, settings: Option<Res<super::Settings>>,
          video: Option<Res<super::video::Video>>, clocks: Res<options::Clocks>,
-         (ed, grounds, profiles): (Option<Res<editor_menu::EditorMenus>>, Res<editor_menu::Grounds>, Option<Res<super::profiles::Profiles>>)) {
+         (ed, grounds): (Option<Res<editor_menu::EditorMenus>>, Res<editor_menu::Grounds>),
+         (mut saves, global, profiles, mut type_state): (Option<ResMut<super::saves::Saves>>, Option<Res<super::saves::GlobalData>>,
+                                                      Option<Res<super::profiles::Profiles>>, Local<Option<campaign::TypeState>>)) {
     let (Some(menu), Some(assets), Some(ui), Some(sfx)) = (menu, assets, ui, sfx) else { return };
     // (the Video tab's rows and its box also show what `Video` holds: the staged choices, the countdown's seconds)
     let settings_changed = settings.as_ref().is_some_and(|s| s.is_changed()) || video.as_ref().is_some_and(|v| v.is_changed());
@@ -1794,7 +1796,17 @@ fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Ass
         }
         Screen::Campaign(step) => {
             if let Some(cm) = cm.as_deref() {
-                campaign::build(&mut commands, screen, cm, &assets.strings, &sfx, step, &menu.path, profiles.as_deref(), clock.now, opened);
+                // (#743: CAMPAIGN TYPE's QUICK CAMPAIGN and RESUME LAST tests, read when the screen opens
+                // and kept while its selection moves)
+                let state = if step == campaign::Step::Type {
+                    if opened || type_state.is_none() {
+                        *type_state = Some(campaign::type_state(cm, saves.as_deref_mut(), global.as_deref(), profiles.as_deref(), &assets.strings));
+                    }
+                    type_state.clone().unwrap_or_default()
+                } else {
+                    campaign::TypeState::default()
+                };
+                campaign::build(&mut commands, screen, cm, &assets.strings, &sfx, step, &menu.path, profiles.as_deref(), &state, clock.now, opened);
             }
         }
         Screen::Multiplayer => {

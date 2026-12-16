@@ -298,7 +298,9 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   the last one played and deletes with X (its question in #744's message box `h_0ec41ef2`), and ENTER
   NAME's DONE makes the campaign's file (a refusal in the same box): [campaign.md](campaign.md) "Saved
   campaigns", [saves.md](saves.md). Each screen and what it draws; SELECT MISSION is #742,
-  QUICK CAMPAIGN and RESUME LAST are #743's stubs: [mission.md](mission.md). SELECT PROFILE's own (#744): the made
+  QUICK CAMPAIGN and RESUME LAST are #743 (tests when CAMPAIGN TYPE opens, disabled style and error
+  sound; A creates a quick campaign or resumes the last one directly): [mission.md](mission.md),
+  [campaign.md](campaign.md) "Saved campaigns". SELECT PROFILE's own (#744): the made
   profiles in its list, New Profile (A on its row, or Y) through ENTER NAME (h_105c24bb) and PROFILE
   OPTIONS (h_edfe1721, drawn as a page of the OPTIONS screen below, `play_settings_menu.rs`
   `PROFILE_TAB`), Delete Profile (X) and the refusals in the message box: the table in

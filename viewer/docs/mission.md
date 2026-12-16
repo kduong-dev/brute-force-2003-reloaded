@@ -47,7 +47,7 @@ h_f3a5b12b from FUN_0010a880, where one open sound played before #507), the sele
 
 | Screen | What | A |
 |---|---|---|
-| CAMPAIGN TYPE h_f9728897 | CAMPAIGN, QUICK CAMPAIGN, RESUME LAST under SINGLE XBOX CONSOLE; HOST SESSION, JOIN SESSION under SYSTEM LINK (headings: style h_e8b4c2d6, filled 100 100 160 at 160); the selected button's description (its buddy-control) at (314, 118) | CAMPAIGN runs the menu sequence h_0ff0b19d (its event-script, event 2 action 1); the others give the error sound (#27, System Link) |
+| CAMPAIGN TYPE h_f9728897 | CAMPAIGN, QUICK CAMPAIGN, RESUME LAST under SINGLE XBOX CONSOLE; HOST SESSION, JOIN SESSION under SYSTEM LINK (headings: style h_e8b4c2d6, filled 100 100 160 at 160); the selected button's description (its buddy-control) at (314, 118) | CAMPAIGN runs the menu sequence h_0ff0b19d (its event-script, event 2 action 1); QUICK CAMPAIGN and RESUME LAST skip to the zone or the tutorial (#743, FUN_000f7340 / FUN_000f7560 and FUN_000f7230 / FUN_000f7140; [campaign.md](campaign.md) "Saved campaigns"); the System Link entries give the error sound (#27, #612) |
 | SELECT PROFILE h_14761942 | a listbox (6 rows in 206 units, each centred; the arrows texture h_1cc0d333 above and below; a longer list scrolls, the selection kept in view): DEFAULT, INVERTED (the profiles' profile-id strings), the made profiles, "New Profile" (FUN_00101a30; #744, `play_profiles.rs` `Profiles::rows`), opening on the profile in force (the last profile); legends A Select, B Back, Y New Profile, X Delete Profile (grey on DEFAULT, INVERTED and New Profile: take03 17.3 s). The stats panel beside the list (take01 28.5 s) is #745's | a profile: in force, the last profile saved, SELECT CAMPAIGN (FUN_000f55b0); New Profile, and Y on any row (0xf66b0): New Profile's ENTER NAME (FUN_00101d30), or at 30 made profiles the box "You have already created the maximum number of player profiles."; X on a made profile: the box "Are you sure you wish to delete this profile and lose its settings?" (FUN_00101e50; A deletes it, the list back on the profile in force, DEFAULT if it was the one; B keeps it), nothing on the others |
 | ENTER NAME h_105c24bb (New Profile's) | the campaign's keyboard and box, "Enter a name for your player profile" (h_e3935311); the name "PLAYER" and the first number no made profile has (0x7e310: PLAYER001, take01 15.0 s) standing selected, DONE selected | the keys as the campaign's; B back to SELECT PROFILE; DONE (FUN_00101ef0) makes the profile ("Saving...", 1 s; in force, the last profile) and opens PROFILE OPTIONS, or refuses an empty name ("Sorry, you cannot create a saved file with an empty name."), DEFAULT or INVERTED in any case ("This name is reserved / for default profiles.") and a made profile's name ("A saved game by that name already exists.") in the box with A alone, whose A brings SELECT PROFILE back on New Profile (take04) |
 | PROFILE OPTIONS h_edfe1721 (the new profile's) | the OPTIONS screen's page for it (`play_settings_menu.rs` `PROFILE_TAB`): AIMING, Trigger Setup, Thumbstick Setup, Look Sensitivity (its slider, no number beside it), Controller Vibration, on AIMING, the descriptions by value (FUN_00104fd0); the title typing in, the rows there at once; legends A Accept, B Back, X Reset to defaults (take01 18.6-23.5 s) | Left / Right change the row; X sets DEFAULT's, silently (0x1063b0); A (Accept) saves them into the profile ("Saving...", 0x7df10) and goes on to SELECT CAMPAIGN with it chosen (take01 23.6 s; FUN_000f0780); B drops the page's changes (0x1060d0) and brings SELECT PROFILE back on the new profile (Reloaded's own: no take) |
@@ -406,6 +406,10 @@ with the takes':
   mission 5 Locked; its replay box from Cemetery Gates named "Hunting for Shadow", B went back
   to the list and A went on to JOIN CAMPAIGN. The start's own zone and the result merge are
   unit-tested (`a_selected_mission_starts_at_its_own_zone`, `a_mission_result_keeps_the_best_and_medals`).
+* **QUICK CAMPAIGN and RESUME LAST** (#743): an empty saves folder draws RESUME LAST in the disabled
+  style and A gives the error sound; QUICK CAMPAIGN makes QUICK001 at STANDARD and starts the
+  tutorial; RESUME LAST on that folder starts its resume zone with no intermediate screen
+  ([campaign.md](campaign.md) "Verified", the runs and the status lines).
 * **The ending** (take12): the fade, MISSION SUCCESSFUL over the end camera, the pages and their
   lines at the take's places; Continue: mb02, Brutus_Intro_Final, LOADING, m01_a.
 * **The squad's death** (take05, take10): the 3 s countdown, SQUAD KILLED with Objectives 0 / 2,
@@ -512,7 +516,7 @@ with the takes':
 
 * Saving (#27): the campaigns (#741: at START, a zone's end and a successful mission's end), the DNA
   unlocks (#739, after the campaign's save when it wrote) and the player profiles (#744) are written;
-  QUICK CAMPAIGN and RESUME LAST (#743) give the error sound or are passed. What
+  QUICK CAMPAIGN and RESUME LAST (#743) are done (the free-blocks test dropped on PC). What
   is Reloaded's own in the profiles is said in [saves.md](saves.md) "Player profiles" (the last profile
   saved whenever the profile in force changes, and with the campaign at JOIN CAMPAIGN's START; B on
   PROFILE OPTIONS back to SELECT PROFILE on the new profile; the select sound on the boxes' opening and
