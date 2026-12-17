@@ -3,7 +3,7 @@
 `cargo run --bin bf_play` with no `BF_MAP` opens the front end, rebuilt after the game's own (the
 capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to the window.
 
-* **Title.** START (DEMOS is shown but not here).
+* **Title.** START; DEMOS opens the Xbox Game Demos launcher (below).
 * **Main menu.** CAMPAIGN, MULTIPLAYER, EDITOR, OPTIONS, CREDITS, opening on CAMPAIGN (take01 at
   2 s), with the selected word white over a faint, larger echo, and its description beside the
   logo. CAMPAIGN leads to the campaign path, MULTIPLAYER to a submenu of DEATHMATCH and SQUAD
@@ -13,6 +13,27 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   DEATHMATCH and SQUAD DEATHMATCH leading to its mode panels. The demo departs from it twice, both
   the product owner's choices: it groups the two deathmatch modes under MULTIPLAYER (#310), and it
   adds EDITOR (#193). Both are the demo's own entries, below.
+* **Game Demos** (`play_demos.rs`): the title's DEMOS opens Microsoft's Xbox "Game Demos" disc
+  launcher (`demos.xbe`, CDX), the `d:\demos.xbe` the game's title called. Its screen is CDX's own:
+  the background, the `Demos` and `Videos` lists, the selected row's bar, scroll arrows when a
+  list has more than five items, the preview box (a PNG, or the video looping in it, silent, at
+  15 fps), the description line and the A / B labels ("Select", "Run Demo", "Watch Movie",
+  "Back"). The words, colours, font sizes and places are read at runtime from
+  `Brute Force/cdxmedia/cdx.inx` (the menus `DemosMenu` and `VideosMenu`, their items' previews,
+  actions, descriptions and volumes). **Demos** lists Tao Feng (`FX/FX.xbe`) and Mech Assault
+  (`Mech\mech.xbe`): A shows a CDX-coloured popup saying Reloaded cannot run those separate
+  games (a dim behind the semi-transparent box keeps it readable). **Videos** lists Amped 2, Fable,
+  Phantasy Star, Sudeki and Halo 2: A plays the video fullscreen through the menu's movie
+  player (`AppState::Intro`, like CREDITS) at its `FullScreenVolume` (Halo 2's 60 -> gain 0.6; the
+  others 1.0), and when it ends or is skipped the launcher reopens on the same list and entry.
+  While shown, the launcher replaces the game's menu music with the looping `ambient.wma` bed;
+  leaving it brings the menu music back. Its 4:3 screen stands on black, not over the menu's
+  background movie. `cdx.inx` has no `MenuX`/`MenuY`: Reloaded uses 58, 119, fitted to the
+  background panel. Previews are silent (`PreviewVolume` is not implemented). `cdx.xsb`'s cues map
+  to `cdx.xwb`'s waves: `MenuItemSelect` 1, `Error` and `NoScroll` 2, `PressA` and `PressB` 3,
+  `singleselect` 4 or 5, `DownloadComplete` 0 (`WMAPlayback` 1, `WMAAmbient` 3); the launcher
+  plays move 1, A/B press 3 and error 2. Without its converted assets, A on the title's DEMOS
+  stays on the title with the error sound and a log line.
 * **Layout** (`MAIN_BOXES`): the words are right-aligned in boxes ending at x 279, centred in
   them. The game's boxes are 100, 160, 220 (SQUAD DEATHMATCH, two lines, 80 tall), 320 and 380
   (OPTIONS, CREDITS) in y, a one-line entry's 40 tall and 60 from the next. The demo's five
@@ -696,10 +717,29 @@ inside the window, whole (the menu's background covers it). `BF_MENU_SCREEN=cred
 the menu screenshot hooks skip them too and count frames from the menu, unless `BF_SHOT_EARLY=1`
 (frames then count from the start: the boot screen, the movies).
 
+The Game Demos launcher's assets are converted once too (git-ignored, in `decompiled/demos/`):
+
+```
+python tools/convert_demos.py          # all of it
+python tools/convert_demos.py halo2    # just these videos (the UI assets too)
+python tools/convert_demos.py --force  # convert again
+```
+
+The script extracts `cdx.xpr`'s pictures (the 1024 x 512 background, Xbox logo, arrows, bars and
+loading cards) from `Brute Force/cdxmedia/`, copies `cdx.inx` and `ArialUni.Ttf`, converts `cdx.wxb`'s
+six sounds and `ambient/ambient.wma` to `ui/sound_0.wav ... sound_5.wav` and `ui/ambient.wav`,
+and copies the preview pictures to `media/` in lower-case paths (`media/fx/fx.png`,
+`media/mech/mechassault.png`). The five videos the config names (`Brute Force/videos/*.{bik,xmv}`)
+become 30 fps JPEG frames and `audio.wav` under `videos/<lower-case stem>/` (`amped2`, `fable`,
+`halo2`, `pso`, `sudeki`); a complete folder has a `.done` marker and is skipped unless `--force`.
+It needs ffmpeg, numpy and PIL (as `convert_movies.py` does). Without the converted assets, A on
+DEMOS logs that they are missing and plays the error sound, staying on the title;
+`BF_MENU_SCREEN=demos` shows an empty launcher where B returns.
+
 When the menu is skipped: whenever `BF_MAP` or a test hook (`BF_CAPTURE`, `BF_TEST_GOTO`, …) is
 set, or with `BF_NO_MENU=1` (`BF_MENU_PRESS` without `BF_MAP` shows it, with `BF_CAPTURE` too).
 Test hooks: `BF_MENU_SHOT=<file.png>` saves the menu and quits;
-`BF_MENU_SCREEN=title|main|multiplayer|setup|teams|members|dm|sdm|loading|editor|options` (or the
+`BF_MENU_SCREEN=title|main|multiplayer|setup|teams|members|dm|sdm|loading|editor|options|demos|demos_menu|demos_videos` (or the
 campaign path's `campaign|profile|slot|name|difficulty|join`, or the map editor's menu's
 `editor_menu|editor_create|editor_name|editor_load|editor_delete|editor_rename|editor_import`) with
 `BF_MENU_PICK=<n>` picks the screen and entry:
@@ -717,6 +757,9 @@ pick; the list is in about a second after the screen opens: a shot at `BF_MENU_S
 shows it), `editor_name` the same with its Name row's keyboard open (#690), `editor_load` LOAD LEVEL on the maps folder's map n (`BF_MAPS_DIR`'s), `editor_delete`
 the same with its delete question up and `editor_rename` with the map's rename open, `editor_import`
 IMPORT LEVEL on level n; each with the main menu's selection on EDITOR for the way back;
+`demos`, `demos_menu` and `demos_videos` are the Xbox Game Demos launcher's main list
+(`BF_MENU_PICK` 0 Demos, 1 Videos), its Demos submenu (0 Tao Feng, 1 Mech Assault) and its Videos
+submenu (0 Amped 2, 1 Fable, 2 Phantasy Star, 3 Sudeki, 4 Halo 2);
 `BF_MENU_SHOT_FRAME=<n>` takes the shot at frame n (screenshots step a fixed 1/60 s a frame, to
 catch the animations); `BF_MENU_GO=1` plays the picked map (on `multiplayer`: the picked mode's
 first map), or on EDITOR opens the map editor on the test map, the editor's menu's TEST LEVEL (the
@@ -779,6 +822,10 @@ BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;down@3.5;a@4.5;a@5.5;a@6.5;a@7.5;a@8.5;b@16;
 # screenshots: the submenu on SQUAD DEATHMATCH; its first map straight away (BF_MENU_GO)
 BF_MENU_SCREEN=multiplayer BF_MENU_PICK=1 BF_MENU_SHOT=sub.png BF_MENU_SHOT_FRAME=120 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 BF_MENU_SCREEN=multiplayer BF_MENU_PICK=1 BF_MENU_GO=1 BF_MENU_SHOT=map.png BF_MENU_SHOT_FRAME=700 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# the Game Demos launcher: DEMOS > Videos > Fable (plays fullscreen; returns on Videos with Fable
+# picked), B to the main list, B to the title
+BF_MENU_PRESS="down@0.3;a@0.8;down@1.3;a@1.8;down@2.3;a@2.8;b@3.8;b@4.3" BF_MENU_FRAMES=130 \
+  BF_CAPTURE=cap BF_MUTE=1 BF_BACKGROUND=1 BF_SOUND_LOG=1 cargo run --bin bf_play
 ```
 
 EDITOR was checked that way (#193): the main menu with EDITOR selected (its echo and
@@ -789,6 +836,28 @@ camera at [0.00, 3.95, 9.00]", as on `--edit`), back on the main menu with EDITO
 arena (mp1) loading with no test map line in the log and no controls panel (#193 ran it through
 DEATHMATCH on the main menu; #310 put it under MULTIPLAYER). #193 also ran the campaign path after
 it: a new campaign on the tutorial, the mission flow in the campaign mode.
+
+The Game Demos launcher was checked the same way (`python tools/convert_demos.py` made its assets;
+screenshots with `BF_MENU_SCREEN` and `BF_MENU_SHOT`, the flow with the recipe above):
+* **Screens**: `title` on DEMOS; `demos` 0 and 1 (the main list's two entries, preview, description,
+  A / B labels beside the background's baked icons, black beside its 4:3 screen); `demos_menu` 0 and
+  1 (Tao Feng, Mech Assault); `demos_videos` 0 .. 4 (Amped 2, Fable, Phantasy Star, Sudeki,
+  Halo 2, with a video's preview looping in the box).
+* **Popup**: A on Tao Feng showed the blue CDX popup over a dim ("Tao Feng is an interactive Xbox
+  demo (FX\FX.xbe). Reloaded cannot run it. Press A or B to close.") and logged the error sound.
+* **The flow** (the recipe above): title DEMOS -> main list -> Videos -> Videos list -> Fable playing
+  fullscreen (Intro; `demo video sound` at gain 1.00 in the log) -> back on Videos with Fable still
+  picked -> B to the main list -> B to the title on DEMOS. The log has the move (wave 1), A/B
+  press (wave 3) and error (wave 2) cues, one menu music start at the title and its restart after
+  leaving the launcher;
+  `BF_MENU_SCREEN=demos_videos BF_MENU_PICK=4 BF_MENU_PRESS="a@0.2" BF_MENU_SHOT=<png>
+  BF_MENU_SHOT_FRAME=200 BF_MUTE=1 BF_BACKGROUND=1 BF_SOUND_LOG=1` showed Halo 2 fullscreen and its
+  sound at gain 0.60 (its `FullScreenVolume` 60).
+* **Unit tests** (`cargo test --bin bf_play menu::`): `menu::demos::tests` (the `cdx.inx` parser:
+  layout values, colours, `[MainMenu]` order, entries and volumes; preview keys and video stems;
+  each menu's pick in the state).
+* **Not checked**: real keys, pad and mouse; the sounds heard (`BF_MUTE`; the log lists them,
+  including the ambient bed as `cdx ambient [...]`); a missing-assets run.
 
 The map editor's menu was checked that way (#309), every run with `BF_MAPS_DIR` on a scratch folder
 of nine files (eight saved maps, one of them on a level the list hasn't, `zz_nowhere`, and a

@@ -1,4 +1,4 @@
-//! The front end, after the game's own (todo/ video): the title (START), the main menu
+//! The front end, after the game's own (todo/ video): the title (START, DEMOS), the main menu
 //! (CAMPAIGN, the demo's MULTIPLAYER and EDITOR, OPTIONS, CREDITS) and SELECT MISSION, a
 //! carousel of the chosen mode's maps from the game's level list (campaign-bf.xmb `Type`: the
 //! deathmatch arenas mp*, the squad deathmatch maps sdm_*) with each one's name, planet and
@@ -8,6 +8,10 @@
 //! game's logo, title bar, fonts, button icons, strings, style colours
 //! (common/game-options-en.xmb), menu music (menu_dub1) and menu sounds (the global-sounds of
 //! game-options, played from the common sound bank).
+//!
+//! The title's DEMOS opens the Xbox "Game Demos" launcher (demos.xbe, Microsoft's CDX disc
+//! launcher): its Demos and Videos menus, previews, descriptions and videos, from its own
+//! files converted once (play_demos.rs, tools/convert_demos.py, docs/menu.md).
 //!
 //! CAMPAIGN leads on to the campaign path (CAMPAIGN TYPE to JOIN CAMPAIGN, then a new campaign's
 //! first mission: play_campaign_menus.rs, #226). MULTIPLAYER (#310, the demo's own entry: the game
@@ -315,6 +319,8 @@ enum Screen {
     /// the map editor's menu (#309, play_editor_menu.rs): the menu, CREATE LEVEL, LOAD LEVEL (and a
     /// saved map's rename), IMPORT LEVEL
     Editor(editor_menu::Page),
+    /// the Xbox "Game Demos" launcher (play_demos.rs): demos.xbe's CDX screen
+    Demos,
 }
 
 /// The front end's state: the screen, the main menu's selection, the MULTIPLAYER submenu's,
@@ -322,6 +328,8 @@ enum Screen {
 #[derive(Resource, Default)]
 struct Menu {
     screen: Screen,
+    /// the title's selected entry: 0 START, 1 DEMOS
+    title: usize,
     main: usize,
     /// the MULTIPLAYER submenu's entry (`multiplayer::MODES`: 0 DEATHMATCH, 1 SQUAD DEATHMATCH)
     multi: usize,
@@ -338,6 +346,8 @@ struct Menu {
     /// the map editor's menu's entry and its screens' choices (#309), kept while a session opened
     /// from it runs, for the way back
     editor: editor_menu::State,
+    /// the Game Demos launcher's list, picks and popup (play_demos.rs)
+    demos: demos::State,
 }
 
 impl Menu {
@@ -441,6 +451,10 @@ enum Item {
     Carousel(i32),
     Editor(editor_menu::Target),
     Campaign(campaign::Target),
+    /// a row of the Game Demos launcher's current list (its index in that list)
+    Demos(usize),
+    /// the full-screen target that closes the Game Demos launcher's popup
+    DemosPopup,
 }
 
 /// The front end's data, gathered from the game data (on the boot thread, or before a map
@@ -467,6 +481,8 @@ pub struct MenuData {
     /// the map editor's menu's levels and the Game its ground textures are read from (#309,
     /// play_editor_menu.rs)
     editor: editor_menu::EditorData,
+    /// the Xbox Game Demos launcher's raw assets (play_demos.rs)
+    demos: demos::DemosData,
 }
 type Rgba = (u32, u32, Vec<u8>);
 /// a map of the menu: file, title, players, planet, text, preview
@@ -540,7 +556,8 @@ pub fn gather(game: &mut Game, data_dir: &Path) -> MenuData {
     }
     let campaign = campaign::gather(game);
     let editor = editor_menu::gather(game);
-    MenuData { maps, strings, logo, atlas, arrow, ring, panel, body, buttons, waves, music, frames, squads, campaign, editor }
+    let demos = demos::gather();
+    MenuData { maps, strings, logo, atlas, arrow, ring, panel, body, buttons, waves, music, frames, squads, campaign, editor, demos }
 }
 
 /// A demo class's name on the squad page: its key's words as the demo's notes name the cut
@@ -563,7 +580,7 @@ fn demo_class_name(key: &str) -> String {
 
 /// Put the front end's data in the world (its pictures and sounds as assets).
 pub fn install(world: &mut World, data: MenuData) {
-    let MenuData { maps, strings, logo, atlas, arrow, ring, panel, body, buttons, mut waves, mut music, frames, squads, campaign, editor } = data;
+    let MenuData { maps, strings, logo, atlas, arrow, ring, panel, body, buttons, mut waves, mut music, frames, squads, campaign, editor, demos } = data;
     campaign::install(world, campaign);
     editor_menu::install(world, editor);
     let mut images = world.resource_mut::<Assets<Image>>();
@@ -618,6 +635,8 @@ pub fn install(world: &mut World, data: MenuData) {
     world.insert_resource(assets);
     world.insert_resource(sfx);
     world.insert_resource(MenuMedia { music, frames: Arc::new(Frames::Held(frames)) });
+    let demos = demos::install(world, demos);
+    world.insert_resource(demos);
 }
 
 /// The front end, in bf_play's app: starting up (AppState::Boot: the loading screen at once,
@@ -646,7 +665,8 @@ pub fn plugin(app: &mut App) {
         .add_systems(OnEnter(super::AppState::Briefing), (close_boot, close_menu))
         .init_resource::<options::Clocks>()
         .init_resource::<campaign::Clicked>()
-        .add_systems(Update, (fit, play_movie, input, build, animate, campaign::animate, options::animate, finish_loading, finish_credits).chain()
+        .add_systems(Update, (fit, play_movie, input, build, animate, campaign::animate, options::animate, finish_loading, finish_credits,
+                              demos::finish_video, demos::preview).chain()
             .run_if(in_menu.clone()))
         // (the screenshot hook runs on into a map, to see it)
         .add_systems(Update, shot.after(finish_loading))
@@ -988,7 +1008,7 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
          assets: Option<Res<Assets2>>, sfx: Option<Res<Sfx>>, items: Query<(&Interaction, &Item), Changed<Interaction>>,
          mut cursor: EventReader<CursorMoved>, mut exit: EventWriter<AppExit>, mut next: ResMut<NextState<super::AppState>>,
          time: Res<Time>, mut presses: ResMut<Presses>, mut path: campaign::PathParams, mut opts: options::OptionsParams,
-         mut editor: editor_menu::EditorParams) {
+         mut editor: editor_menu::EditorParams, demos: Option<Res<demos::Demos>>) {
     let (Some(mut menu), Some(assets), Some(sfx)) = (menu, assets, sfx) else { return };
     // the map editor's menu (#309): the rename types (`read_keys`); the letters typed are its own (none
     // kept from a screen before it). Its ground textures come in for CREATE LEVEL; the wheel scrolls its lists
@@ -1044,9 +1064,25 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
             campaign::follow_slot(&mut menu, &path);
             continue;
         }
+        if let (Item::Demos(i), Screen::Demos) = (*item, menu.screen) {
+            if let Some(d) = demos.as_deref() {
+                demos::point(&mut commands, &mut menu, d, i, click, moved, &mut asked);
+            }
+            continue;
+        }
+        if let (Item::DemosPopup, Screen::Demos) = (*item, menu.screen) {
+            if click {
+                asked.select = true;
+            }
+            continue;
+        }
         match (*item, menu.screen) {
             (Item::Main(i), Screen::Main) if i != menu.main => {
                 menu.main = i;
+                play(&mut commands, &sfx, SND_MOVE);
+            }
+            (Item::Main(i), Screen::Title) if i != menu.title => {
+                menu.title = i;
                 play(&mut commands, &sfx, SND_MOVE);
             }
             (Item::Mode(i), Screen::Multiplayer) if i != menu.multi => {
@@ -1104,7 +1140,24 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
     }
     match menu.screen {
         Screen::Title => {
-            if asked.select {
+            if asked.up || asked.down {
+                let to = if asked.up { menu.title.checked_sub(1) } else { Some(menu.title + 1).filter(|&i| i < 2) };
+                match to {
+                    Some(i) => {
+                        menu.title = i;
+                        play(&mut commands, &sfx, SND_MOVE);
+                    }
+                    None => play(&mut commands, &sfx, SND_ERROR),
+                }
+            } else if asked.select && menu.title == 1 {
+                if demos.as_deref().is_some_and(|d| d.ready) {
+                    demos::open(&mut menu);
+                    play(&mut commands, &sfx, SND_SELECT);
+                } else {
+                    eprintln!("menu: Game Demos assets missing under decompiled/demos (run python tools/convert_demos.py)");
+                    play(&mut commands, &sfx, SND_ERROR);
+                }
+            } else if asked.select {
                 menu.screen = Screen::Main;
                 play(&mut commands, &sfx, SND_SELECT);
                 play(&mut commands, &sfx, SND_OPEN);
@@ -1153,6 +1206,7 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
                 play(&mut commands, &sfx, SND_ERROR);
             } else if asked.back {
                 menu.screen = Screen::Title;
+                menu.title = 0;
             }
         }
         Screen::Multiplayer => multiplayer::input(&mut commands, &mut menu, &asked, &sfx, &assets),
@@ -1168,6 +1222,11 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
         Screen::Editor(_) => editor_menu::input(&mut commands, &mut menu, &asked, &sfx, &mut next, &editor, &assets.strings),
         // (taken above)
         Screen::Options => {}
+        Screen::Demos => {
+            if let Some(d) = demos.as_deref() {
+                demos::input(&mut commands, &mut menu, &asked, d);
+            }
+        }
     }
 }
 
@@ -1311,6 +1370,9 @@ struct Booted {
 struct Clip {
     frames: Frames,
     audio: Option<Vec<u8>>,
+    /// its sound's own volume (the opening movies and credits 1.0; a demo video's
+    /// FullScreenVolume from cdx.inx)
+    volume: f32,
 }
 
 /// What the boot and the opening movies put up (gone as the menu opens), and the boot screen's
@@ -1410,7 +1472,7 @@ fn boot_thread() -> Booting {
                         eprintln!("menu: no frames of movies/{name} in game\\converted or decompiled (see docs/menu.md)");
                         return None;
                     }
-                    Some(Clip { frames: Frames::Held(frames), audio: converted(&format!("movies/{name}/audio.wav")).and_then(|p| std::fs::read(p).ok()) })
+                    Some(Clip { frames: Frames::Held(frames), audio: converted(&format!("movies/{name}/audio.wav")).and_then(|p| std::fs::read(p).ok()), volume: 1.0 })
                 }).collect()
             } else {
                 vec![]
@@ -1523,17 +1585,18 @@ fn leave_boot(mut commands: Commands, time: Res<Time>, done: Option<ResMut<BootD
 /// `what` names the sound in `BF_SOUND_LOG` ("opening movie sound", or the credits').
 fn next_movie(commands: &mut Commands, opening: &mut Opening, images: &mut Assets<Image>, sources: &mut Assets<AudioSource>, ui: &Ui, what: &str) -> bool {
     let Some(clip) = opening.0.pop_front() else { return false };
-    let Some(first) = clip.frames.image(0) else { return false };
+    let Clip { frames, audio, volume } = clip;
+    let Some(first) = frames.image(0) else { return false };
     let image = images.add(first);
     commands.entity(ui.movie).insert((ImageNode::new(image.clone()), Visibility::Inherited));
-    if let Some(a) = clip.audio {
+    if let Some(a) = audio {
         let sound = sources.add(AudioSource { bytes: Arc::from(a.into_boxed_slice()) });
-        if sound_started(&format!("{what} [{}]", sound_classes::describe_now(SoundClass::Movie, 1.0))) {
+        if sound_started(&format!("{what} [{}]", sound_classes::describe_now(SoundClass::Movie, volume))) {
             // (a movie's sound: under Master alone, #508)
-            commands.spawn((AudioPlayer::new(sound), PlaybackSettings::DESPAWN, Voice::new(SoundClass::Movie, 1.0), BootPart, OpeningSound));
+            commands.spawn((AudioPlayer::new(sound), PlaybackSettings::DESPAWN, Voice::new(SoundClass::Movie, volume), BootPart, OpeningSound));
         }
     }
-    commands.insert_resource(Movie { frames: Arc::new(clip.frames), clock: 0.0, shown: 0, image, fps: OPENING_FPS, looping: false });
+    commands.insert_resource(Movie { frames: Arc::new(frames), clock: 0.0, shown: 0, image, fps: OPENING_FPS, looping: false });
     true
 }
 
@@ -1569,6 +1632,9 @@ const CREDITS: &str = "credits";
 struct CreditsAsked;
 #[derive(Resource)]
 struct FromCredits;
+/// A Game Demos launcher video was playing: the menu opens again on the launcher (play_demos.rs).
+#[derive(Resource)]
+struct FromDemos;
 
 /// CREDITS: the movie starts (finish_credits, after the input).
 fn start_credits(commands: &mut Commands) {
@@ -1588,7 +1654,7 @@ fn finish_credits(mut commands: Commands, asked: Option<Res<CreditsAsked>>, part
     commands.remove_resource::<CreditsAsked>();
     let files = movie_files(CREDITS);
     let clip = (!files.is_empty()).then(|| Clip {
-        frames: Frames::Files(files), audio: converted(&format!("movies/{CREDITS}/audio.wav")).and_then(|p| std::fs::read(p).ok()),
+        frames: Frames::Files(files), audio: converted(&format!("movies/{CREDITS}/audio.wav")).and_then(|p| std::fs::read(p).ok()), volume: 1.0,
     });
     for e in &parts {
         commands.entity(e).despawn();
@@ -1652,18 +1718,21 @@ fn finish_loading(mut commands: Commands, pending: Option<Res<Pending>>, mut nex
 #[allow(clippy::too_many_arguments)]
 fn open_menu(mut commands: Commands, mut images: ResMut<Assets<Image>>, media: Res<MenuMedia>, assets: Res<Assets2>,
              ret: Option<Res<Return>>, credits: Option<Res<FromCredits>>, load: Option<Res<LoadNext>>, mut next: ResMut<NextState<super::AppState>>,
-             old: Option<Res<Menu>>) {
+             old: Option<Res<Menu>>, from_demos: Option<Res<FromDemos>>) {
     commands.insert_resource(ClearColor(Color::BLACK));
+    let from_demos = from_demos.is_some();
     // (an editor menu's choice not made, its session not having started: play_editor_menu.rs `Then`)
     commands.remove_resource::<editor_menu::Then>();
     // (a front end that is the way to a zone, `LoadNext`, goes straight on into LOADING and the map)
     if load.is_none() && std::env::var("BF_CAPTURE").is_ok() && std::env::var("BF_MENU_PRESS").is_err() {
         commands.insert_resource(CaptureEnd(0));
     }
-    if let (Some(m), None) = (&media.music, &load) {
-        if sound_started(&format!("menu music [{}]", sound_classes::describe_now(SoundClass::Music, MUSIC_OWN_VOLUME))) {
-            // (the music player plays the default block: the voice is class 1, under Music, FUN_00103250)
-            commands.spawn((AudioPlayer::new(m.clone()), PlaybackSettings::LOOP, Voice::new(SoundClass::Music, MUSIC_OWN_VOLUME), Music, MenuPart));
+    if !from_demos {
+        if let (Some(m), None) = (&media.music, &load) {
+            if sound_started(&format!("menu music [{}]", sound_classes::describe_now(SoundClass::Music, MUSIC_OWN_VOLUME))) {
+                // (the music player plays the default block: the voice is class 1, under Music, FUN_00103250)
+                commands.spawn((AudioPlayer::new(m.clone()), PlaybackSettings::LOOP, Voice::new(SoundClass::Music, MUSIC_OWN_VOLUME), Music, MenuPart));
+            }
         }
     }
     let first = media.frames.image(0).unwrap_or_default();
@@ -1711,6 +1780,14 @@ fn open_menu(mut commands: Commands, mut images: ResMut<Assets<Image>>, media: R
         commands.remove_resource::<FromCredits>();
         menu.screen = Screen::Main;
         menu.main = MAIN.iter().position(|m| m.0 == Say::Game(S_CREDITS)).unwrap_or(0);
+    }
+    if from_demos {
+        // back from a Game Demos video: the launcher again on its list, with its state
+        commands.remove_resource::<FromDemos>();
+        menu.screen = Screen::Demos;
+        if let Some(d) = old.as_deref().map(|m| m.demos.clone()) {
+            menu.demos = d;
+        }
     }
     if let Some(LoadNext { map, deathmatch, rules }) = load.as_deref() {
         // a zone to load: LOADING at once (a match's restart keeps its rules: `start_loading`
@@ -1766,7 +1843,9 @@ fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Ass
          video: Option<Res<super::video::Video>>, clocks: Res<options::Clocks>,
          (ed, grounds): (Option<Res<editor_menu::EditorMenus>>, Res<editor_menu::Grounds>),
          (mut saves, global, profiles, mut type_state): (Option<ResMut<super::saves::Saves>>, Option<Res<super::saves::GlobalData>>,
-                                                      Option<Res<super::profiles::Profiles>>, Local<Option<campaign::TypeState>>)) {
+                                                      Option<Res<super::profiles::Profiles>>, Local<Option<campaign::TypeState>>),
+         (mut images, demos, media, demos_music): (ResMut<Assets<Image>>, Option<Res<demos::Demos>>, Option<Res<MenuMedia>>,
+                                                     Query<Entity, With<demos::Ambient>>)) {
     let (Some(menu), Some(assets), Some(ui), Some(sfx)) = (menu, assets, ui, sfx) else { return };
     // (the Video tab's rows and its box also show what `Video` holds: the staged choices, the countdown's seconds)
     let settings_changed = settings.as_ref().is_some_and(|s| s.is_changed()) || video.as_ref().is_some_and(|v| v.is_changed());
@@ -1775,6 +1854,7 @@ fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Ass
         return;
     }
     // a new screen opens (its items slide and fade in)
+    let was_demos = last.is_some_and(|l| l.0 == Screen::Demos);
     let came_from = last.map(|l| l.0);
     let opened = came_from != Some(menu.screen);
     *last = Some((menu.screen, menu.main));
@@ -1782,6 +1862,35 @@ fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Ass
     if opened {
         clock.opened = clock.now;
         clock.back = stepped_back(came_from, menu.screen);
+    }
+    // the launcher's looping ambient bed plays while it is shown, in place of the game menu's
+    // music; leaving it brings the game menu's music back. Its 4:3 screen stands on black, not
+    // over the menu's background movie
+    if menu.screen == Screen::Demos {
+        commands.entity(ui.movie).insert(Visibility::Hidden);
+        for e in &music {
+            commands.entity(e).despawn();
+        }
+        if demos_music.is_empty() {
+            if let Some(ambient) = demos.as_deref().and_then(|d| d.ambient.as_ref()) {
+                if sound_started(&format!("cdx ambient [{}]", sound_classes::describe_now(SoundClass::Music, 1.0))) {
+                    commands.spawn((AudioPlayer::new(ambient.clone()), PlaybackSettings::LOOP, Voice::new(SoundClass::Music, 1.0),
+                                    demos::Ambient, MenuPart));
+                }
+            }
+        }
+    } else {
+        commands.entity(ui.movie).insert(Visibility::Inherited);
+        for e in &demos_music {
+            commands.entity(e).despawn();
+        }
+        if was_demos && music.is_empty() {
+            if let Some(m) = media.as_deref().and_then(|m| m.music.as_ref()) {
+                if sound_started(&format!("menu music [{}]", sound_classes::describe_now(SoundClass::Music, MUSIC_OWN_VOLUME))) {
+                    commands.spawn((AudioPlayer::new(m.clone()), PlaybackSettings::LOOP, Voice::new(SoundClass::Music, MUSIC_OWN_VOLUME), Music, MenuPart));
+                }
+            }
+        }
     }
     commands.entity(ui.screen).despawn_related::<Children>();
     let s = |id: u32| assets.strings.get(&id).cloned().unwrap_or_default();
@@ -1840,7 +1949,7 @@ fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Ass
             let (words, boxes, right): (Vec<(String, bool)>, &[(f32, f32)], f32) = if main {
                 (MAIN.iter().enumerate().map(|(i, m)| (m.0.text(&assets.strings), i == menu.main)).collect(), &MAIN_BOXES, MAIN_RIGHT)
             } else {
-                (vec![(s(S_START), true), (s(S_DEMOS), false)], &TITLE_BOXES, TITLE_RIGHT)
+                (vec![(s(S_START), menu.title == 0), (s(S_DEMOS), menu.title == 1)], &TITLE_BOXES, TITLE_RIGHT)
             };
             let cap = assets.font.cap;
             for (i, ((word, on), &(top, h))) in words.iter().zip(boxes).enumerate() {
@@ -1883,6 +1992,11 @@ fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Ass
                 commands.entity(e).despawn();
             }
             spawn_loading_art(&mut commands, &assets, screen, 1.0);
+        }
+        Screen::Demos => {
+            if let Some(d) = demos.as_deref() {
+                demos::build(&mut commands, screen, d, &menu.demos, &mut images);
+            }
         }
         Screen::Missions => {
             let maps = assets.maps.get(&menu.kind).map(|v| v.as_slice()).unwrap_or_default();
@@ -2192,6 +2306,7 @@ fn b_target(screen: Screen) -> Option<Screen> {
     Some(match screen {
         Screen::Title | Screen::Loading => return None,
         Screen::Main => Screen::Title,
+        Screen::Demos => Screen::Title,
         Screen::Multiplayer | Screen::Options | Screen::Campaign(Step::Type) => Screen::Main,
         Screen::Campaign(Step::Profile) => Screen::Campaign(Step::Type),
         Screen::Campaign(Step::Slot | Step::ProfileName | Step::ProfileOptions | Step::ProfileBox) => Screen::Campaign(Step::Profile),
@@ -2388,7 +2503,7 @@ fn animate(mut commands: Commands, time: Res<Time>, clock: Res<Clock>, assets: O
 fn shot(mut commands: Commands, mut frames: Local<u32>, menu: Option<ResMut<Menu>>, assets: Option<Res<Assets2>>,
         mut exit: EventWriter<AppExit>, mut next: ResMut<NextState<super::AppState>>, state: Res<State<super::AppState>>,
         cm: Option<Res<campaign::CampaignMenus>>, mut clocks: ResMut<options::Clocks>, time: Res<Time>,
-        ed: Option<Res<editor_menu::EditorMenus>>) {
+        ed: Option<Res<editor_menu::EditorMenus>>, demos: Option<Res<demos::Demos>>) {
     let go = std::env::var("BF_MENU_GO").is_ok();
     let file = std::env::var("BF_MENU_SHOT").ok();
     if file.is_none() && !go {
@@ -2404,7 +2519,12 @@ fn shot(mut commands: Commands, mut frames: Local<u32>, menu: Option<ResMut<Menu
         if *frames == 2 {
             let pick = std::env::var("BF_MENU_PICK").ok().and_then(|v| v.parse::<usize>().ok());
             match std::env::var("BF_MENU_SCREEN").as_deref() {
-                Ok("title") => menu.screen = Screen::Title,
+                Ok("title") => {
+                    menu.screen = Screen::Title;
+                    if let Some(p) = pick {
+                        menu.title = p.min(1);
+                    }
+                }
                 Ok("main") => {
                     menu.screen = Screen::Main;
                     menu.main = pick.unwrap_or(menu.main).min(MAIN.len() - 1);
@@ -2466,6 +2586,12 @@ fn shot(mut commands: Commands, mut frames: Local<u32>, menu: Option<ResMut<Menu
                 }
                 // the map editor's menu's screens (#309)
                 Ok(which) if which.starts_with("editor_") => editor_menu::for_shot(&mut menu, which, pick, cm.as_deref(), ed.as_deref()),
+                // the Xbox Game Demos launcher (play_demos.rs)
+                Ok(which @ ("demos" | "demos_menu" | "demos_videos")) => {
+                    if let Some(d) = demos.as_deref() {
+                        demos::for_shot(&mut menu, which, pick, d);
+                    }
+                }
                 _ => {}
             }
         }
@@ -2543,6 +2669,11 @@ pub(crate) use pause_settings::{PauseSettings, ScreenInput};
 /// TYPE.
 #[path = "play_editor_menu.rs"]
 mod editor_menu;
+
+/// The Xbox "Game Demos" launcher (demos.xbe, Microsoft's CDX disc launcher): the title's DEMOS
+/// screen, its Demos and Videos menus, previews, descriptions and videos.
+#[path = "play_demos.rs"]
+mod demos;
 
 #[cfg(test)]
 mod tests {

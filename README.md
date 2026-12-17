@@ -61,7 +61,9 @@ Some features (the menu's background movie, the opening movies, the credits, the
 the campaign's cutscene movies) need frames converted once from the game's Bink movies with
 ffmpeg. After `python tools/build_decompiled.py`, run `python tools/convert_movies.py` to convert
 all 40 (it skips complete ones; `--help` lists the options; the recipes are in
-[menu.md](viewer/docs/menu.md) and [briefing.md](viewer/docs/briefing.md)). Extracted and
+[menu.md](viewer/docs/menu.md) and [briefing.md](viewer/docs/briefing.md)). The title's Game
+Demos launcher needs `python tools/convert_demos.py` (its UI pictures, sounds and the disc's five
+demo videos, in `decompiled/demos/`). Extracted and
 converted files go in `decompiled/`, which stays out of the repository
 (`python tools/build_decompiled.py` regenerates most of it); a player's copy has its converted
 movies in `game\converted\` beside the exe instead.
@@ -105,6 +107,7 @@ top of the file.
 | `tools/char_render.py` | Renders a character playing an animation; `gltf` exports it with `tools/gltf_export.py` |
 | `tools/build_decompiled.py` | Regenerates `decompiled/` from the disc in `Brute Force/` |
 | `tools/convert_movies.py` | Converts all 40 Bink movies (`Brute Force/data/movies/*.bik`) to `decompiled/movies/<name>/` with ffmpeg |
+| `tools/convert_demos.py` | Converts the Xbox Game Demos launcher's UI pictures, sounds, previews and five demo videos (`Brute Force/cdxmedia/`, `Brute Force/videos/`) to `decompiled/demos/` |
 | `tools/fn.py` | Prints decompiled functions from `decompiled/xbe/ghidra/` by address or name |
 | `tools/xbe_peek.py` | Reads floats, ints or dwords from `default.xbe` by virtual address |
 | `tools/xbe_tga.py` | Finds and extracts the TGA images compiled into `default.xbe` (the boot screen's emblem and "Loading" in five languages) to PNG |
