@@ -26,8 +26,10 @@ Brute Force/videos/*.{bik,xmv}) and writes decompiled/demos/:
                                   halo2, pso, sudeki), 30 fps JPEG, plus audio.wav
 
 Videos are made in a hidden .<stem>.part folder and renamed when complete; a
-complete folder has a .done marker and is skipped unless --force. A folder is
-named by the video file's lower-case stem (halo2, amped2, fable, pso, sudeki).
+complete folder has a .done marker (the frame count and the trim it was cut by)
+and is skipped unless --force or the trim changed. A folder is named by the
+video file's lower-case stem (halo2, amped2, fable, pso, sudeki). Amped2.xmv
+starts black and silent for 5.4 s: VIDEO_TRIM cuts that lead-in.
 
 Needs ffmpeg (as convert_movies.py finds it) and numpy + PIL for cdx.xpr.
 Run from anywhere.
@@ -57,6 +59,14 @@ VIDEO_FPS = 30
 
 # The textures of cdx.xpr (XPR0), in the file's order, and the names they are written as.
 XPR_TEXTURES = ['background', 'xbox_logo', 'arrow_up', 'arrow_down', 'select_bar', 'bar', 'loading_0', 'loading_1']
+
+# A video's leading black and silent stretch to cut, as (seconds, its audio sample rate):
+# Amped2.xmv holds 163 black 30 fps frames (two black keyframes, at 0 and 5.005 s)
+# and 6 s of silent audio before its first picture at 5.438 s (the Xbox glow): the
+# cut is 163 / 30 = 5.433 s. The picture is cut by time, the sound by sample count
+# (the XMV demuxer's audio timestamps don't follow the samples), so both start at
+# the first picture and stay in sync.
+VIDEO_TRIM = {'amped2': (5.433, 48000)}
 
 
 def parse_cdx_inx(path):
@@ -174,17 +184,29 @@ def convert_ambient(ffmpeg, src, dest, force):
 def convert_video(ffmpeg, source, name, force):
     """Convert one video (Bink .bik or WMV2 .xmv) to videos/<name>/{0001.jpg...,audio.wav}."""
     out = OUT / 'videos' / name
+    trim, rate = VIDEO_TRIM.get(name, (0.0, 0))
+    # (.done's lines after the frame count name the trim, so a folder converted before
+    # a VIDEO_TRIM entry, or with another cut, converts again; the other videos' old
+    # frame-count-only markers still match)
+    mark = f'trim {trim:g} {rate}' if trim else ''
     if not force and (out / '.done').is_file() and (out / 'audio.wav').is_file():
-        print(f'{name}: already converted')
-        return
+        done = (out / '.done').read_text().splitlines()
+        if done[1:] == ([mark] if mark else []):
+            print(f'{name}: already converted')
+            return
     temp = OUT / 'videos' / f'.{name}.part'
     if temp.exists():
         shutil.rmtree(temp)
     temp.mkdir(parents=True)
     started = time.time()
+    vf = f'fps={VIDEO_FPS}'
+    af = []
+    if trim:
+        vf = f'trim=start={trim},setpts=PTS-STARTPTS,{vf}'
+        af = ['-af', f'atrim=start_sample={round(trim * rate)},asetpts=PTS-STARTPTS']
     cmd = [ffmpeg, '-hide_banner', '-loglevel', 'error', '-nostdin', '-y', '-i', str(source),
-           '-map', '0:v:0', '-vf', f'fps={VIDEO_FPS}', '-q:v', '5', str(temp / '%04d.jpg'),
-           '-map', '0:a:0?', '-ac', '2', '-ar', '44100', str(temp / 'audio.wav')]
+           '-map', '0:v:0', '-vf', vf, '-q:v', '5', str(temp / '%04d.jpg'),
+           '-map', '0:a:0?', *af, '-ac', '2', '-ar', '44100', str(temp / 'audio.wav')]
     run = subprocess.run(cmd, capture_output=True, text=True)
     if run.returncode != 0:
         shutil.rmtree(temp, ignore_errors=True)
@@ -195,7 +217,7 @@ def convert_video(ffmpeg, source, name, force):
         shutil.rmtree(temp, ignore_errors=True)
         print(f'{name}: ffmpeg made no frames')
         return
-    (temp / '.done').write_text(f'{frames}\n')
+    (temp / '.done').write_text(f'{frames}\n' + (f'{mark}\n' if mark else ''))
     if out.exists():
         shutil.rmtree(out)
     temp.rename(out)

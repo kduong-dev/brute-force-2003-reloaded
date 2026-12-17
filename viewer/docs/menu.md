@@ -731,7 +731,13 @@ six sounds and `ambient/ambient.wma` to `ui/sound_0.wav ... sound_5.wav` and `ui
 and copies the preview pictures to `media/` in lower-case paths (`media/fx/fx.png`,
 `media/mech/mechassault.png`). The five videos the config names (`Brute Force/videos/*.{bik,xmv}`)
 become 30 fps JPEG frames and `audio.wav` under `videos/<lower-case stem>/` (`amped2`, `fable`,
-`halo2`, `pso`, `sudeki`); a complete folder has a `.done` marker and is skipped unless `--force`.
+`halo2`, `pso`, `sudeki`); a complete folder has a `.done` marker (its frame count and the trim
+it was cut by) and is skipped unless `--force` or the trim changed.
+`Amped2.xmv` starts with 163 black 30 fps frames (two black keyframes, at 0 and 5.005 s) and 6 s
+of silent sound before its first picture at 5.438 s; the script cuts that lead-in from picture and
+sound together (`VIDEO_TRIM`: 163 / 30 = 5.433 s, by time for the picture and by 48000 Hz sample
+count for the sound, since XMV's audio timestamps don't follow the samples), so Amped 2 starts on
+its picture in the preview box and fullscreen, 3886 frames and 129.5 s of sound.
 It needs ffmpeg, numpy and PIL (as `convert_movies.py` does). Without the converted assets, A on
 DEMOS logs that they are missing and plays the error sound, staying on the title;
 `BF_MENU_SCREEN=demos` shows an empty launcher where B returns.
@@ -845,6 +851,11 @@ screenshots with `BF_MENU_SCREEN` and `BF_MENU_SHOT`, the flow with the recipe a
   Halo 2, with a video's preview looping in the box).
 * **Popup**: A on Tao Feng showed the blue CDX popup over a dim ("Tao Feng is an interactive Xbox
   demo (FX\FX.xbe). Reloaded cannot run it. Press A or B to close.") and logged the error sound.
+* **Amped 2**: `demos_videos` 0 (the Videos list's first entry) held a black preview box and A
+  played 5.4 s of black before the picture, because `Amped2.xmv` itself starts black and silent;
+  after the `VIDEO_TRIM` cut the preview at `BF_MENU_SHOT_FRAME=40` shows the glow and A fullscreen
+  at frame 60 shows the picture (the converted folder: 3886 frames, 129.5 s of `audio.wav`,
+  sound starting 0.6 s in as before the cut).
 * **The flow** (the recipe above): title DEMOS -> main list -> Videos -> Videos list -> Fable playing
   fullscreen (Intro; `demo video sound` at gain 1.00 in the log) -> back on Videos with Fable still
   picked -> B to the main list -> B to the title on DEMOS. The log has the move (wave 1), A/B
