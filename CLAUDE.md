@@ -201,8 +201,9 @@ may start a `developer` at high for a small fix (one module, no new mechanics), 
 max for shots that need new memory research or tricky staging. Otherwise it leaves the
 default.
 
-**Models.** Each role's model is in its frontmatter too: `analyst` and `reviewer` on Fable
-(deep reading of the code and diffs, where the extra depth pays most), `developer`, `tester`
+**Models.** Each role's model is in its frontmatter too: `analyst` on Opus (deep reading of the
+game's code at less cost than Fable), `reviewer` on Fable (deep reading of diffs, where the extra
+depth pays most), `developer`, `tester`
 and `xemu` on Sonnet (the developer for cost: it was 75% of the usage; the tester and xemu for
 mostly hooks, captures, measuring and scripted play). **The lead starts a `developer` on Opus
 (the Agent tool's model override) for a hard ticket:** new shared machinery or a new system (a
