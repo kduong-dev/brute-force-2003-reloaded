@@ -15,9 +15,12 @@
 //! `EffectSpawns`: the breaking scenery for a debris list's effect (the barrels', the rack's:
 //! play_scenery.rs, which owned the damage areas until #373 generalised them), a grenade's blast
 //! for the damage of its explosion's effect type (a Molotov's cloud, #78: `fly_grenades`), the
-//! test hook BF_TEST_EFFECT, and the tickets to come (the Supermutant's pound, #212, the Molotov
-//! Mutant's burst, #211). `start_effects` makes the look and sounds (unless the caller did) and
-//! sets the areas and shakes going; `area_damage` and `shake_view` run them.
+//! test hook BF_TEST_EFFECT, a level's spawn-trigger for the effect copy it makes when the copy's
+//! type has damage areas or shakes (#782: m01_a's blast at the wooden door, play_triggers.rs
+//! `spawn_copy`, which makes the copy's ALE effects itself), and the tickets to come (the
+//! Supermutant's pound, #212, the Molotov Mutant's burst, #211). `start_effects` makes the look and
+//! sounds (unless the caller did) and sets the areas and shakes going; `area_damage` and
+//! `shake_view` run them.
 //!
 //! **Damage areas** (FUN_0021ade0, read in full). Per frame, for each record while h_f724cb8c <
 //! the effect's age <= h_f724cb8c + `duration`: every target within `range` of the effect's place
@@ -262,6 +265,12 @@ pub struct EffectSpawn {
     /// restart, FUN_0021c500, its age 0) takes the last start's away first (none is left by then: the
     /// holder waits for them, `EffectsAtWork::holds`). None for every other spawn
     pub holder: Option<Entity>,
+    /// whether the caller has made its ALE effects and its light already (#782): a spawn-trigger's
+    /// effect copy, which play_triggers.rs `spawn_copy` makes by the copies' own rules (their user
+    /// parameter, the ones that never end). Here only its sounds, its push to the loose bodies, its
+    /// damage areas and its shakes are started, the rest of what the effect object's tick runs
+    /// (0x21b7a0: FUN_0021abe0, FUN_0021ade0, FUN_0021b220). False for every other spawn
+    pub ale_made: bool,
 }
 
 impl EffectSpawn {
@@ -269,7 +278,16 @@ impl EffectSpawn {
     /// and its shakes, unturned, from no breakable object, by the game's rules.
     pub fn new(kind: u32, at: Vec3) -> Self {
         EffectSpawn { kind, at, origin: at, rotation: Quat::IDENTITY, source: None, look: true, owner: None, slot: false, spares_owner: false, lethal: false, spares: None, user: 0.0,
-                      rules: Rules::Game, holder: None }
+                      rules: Rules::Game, holder: None, ale_made: false }
+    }
+
+    /// Effect type `kind` as a spawn-trigger's copy at `at` turned by `rotation` (#782): the copy's
+    /// ALE effects are made by play_triggers.rs `spawn_copy` (`ale_made`), so this starts its sounds,
+    /// its push, its damage areas and its shakes, by the game's rules (FUN_00209620 places the copy,
+    /// FUN_000dfd90 puts it into the world, and the world ticks it from then: 0x21b7a0), owned by
+    /// nobody (the copy's +0xcc stays empty: neither function sets it).
+    pub fn of_trigger(kind: u32, at: Vec3, rotation: Quat) -> Self {
+        EffectSpawn { rotation, ale_made: true, ..Self::new(kind, at) }
     }
 
     /// Effect type `kind` started by a skill's spawner (FUN_0013e410 -> FUN_0013e600,
@@ -678,7 +696,9 @@ fn ale_runs(duration: f32) -> f32 {
 /// and played once where it's asked for, with the rules the triggers' effects have. A request with a
 /// holder (`EffectSpawn::holder`: a staying effect of the map editor's starting, or starting again,
 /// #691) has its ALE effects and light made by the holder: here its sounds, its push, and its areas
-/// and shakes in place of those of its last start.
+/// and shakes in place of those of its last start. A spawn-trigger's copy (`EffectSpawn::ale_made`,
+/// #782) has its look made by play_triggers.rs `spawn_copy`: here its sounds, its push, its areas and
+/// its shakes.
 #[allow(clippy::too_many_arguments)]
 fn start_effects(mut commands: Commands, time: Res<Time>, mut spawns: ResMut<EffectSpawns>, mut work: ResMut<EffectsAtWork>, mut game: ResMut<GameData>,
                  mut ale: Option<ResMut<bf_viewer::ale_fx::AleAssets>>, (mut images, mut materials): (ResMut<Assets<Image>>, ResMut<Assets<StandardMaterial>>),
@@ -700,9 +720,9 @@ fn start_effects(mut commands: Commands, time: Res<Time>, mut spawns: ResMut<Eff
             // not an effect type: an ALE effect named by its hash, one of the unused ones the object
             // menu lists (play_testfx.rs, #397), played once where it's asked for, as the effects
             // triggers make are (`load_recorded_facing`: the game's count, shapes and facing). Only
-            // looked up where the caller leaves the look to this system (`look`) and the ALE assets
-            // are there
-            let looked_up = if s.look { ale.as_deref_mut() } else { None };
+            // looked up where the caller leaves the look to this system (`look`, and not a spawn-trigger's
+            // copy, whose look is made: `ale_made`, #782) and the ALE assets are there
+            let looked_up = if s.look && !s.ale_made { ale.as_deref_mut() } else { None };
             match looked_up.map(|ale| ale.load_recorded_facing(&mut game.0, &mut images, &mut materials, s.kind)) {
                 Some(Some(c)) => {
                     let estimate = c.duration();
@@ -734,7 +754,9 @@ fn start_effects(mut commands: Commands, time: Res<Time>, mut spawns: ResMut<Eff
             work.sounds.retain(|w| w.3 != Some(holder));
         }
         if s.look {
-            if let Some(ale) = ale.as_deref_mut().filter(|_| s.holder.is_none()) {
+            // (none made for a staying effect's start, whose holder makes them, nor for a spawn-trigger's
+            // copy, whose ALE effects play_triggers.rs `spawn_copy` has made: `ale_made`, #782)
+            if let Some(ale) = ale.as_deref_mut().filter(|_| s.holder.is_none() && !s.ale_made) {
                 // (each with its creation-time, `EffectType::starts`: the object makes an entry's effect
                 // at once only when it is 0, the others when its age reaches it, FUN_00219fc0 as
                 // ale_fx.rs `StartAfter` has it: the Air Strike's six shell effects at 2 s, its
@@ -793,6 +815,7 @@ fn start_effects(mut commands: Commands, time: Res<Time>, mut spawns: ResMut<Eff
         if log {
             let look = match (s.look, s.holder) {
                 (true, Some(_)) => format!("ALE effects run by the map editor's placement (it stays), {} sounds", fx.sounds.len()),
+                (true, None) if s.ale_made => format!("ALE effects run by the spawn-trigger's copy, {} sounds", fx.sounds.len()),
                 (true, None) => format!("ALE effects run {runs:.2} s, {} sounds", fx.sounds.len()),
                 (false, _) => "the caller plays its look".to_string(),
             };
@@ -1193,6 +1216,20 @@ mod tests {
         let mut c = Clock { wait: 0.0667, age: 0.0 };
         assert_eq!(c.step(0.0667), Some((0.0, 0.0)));
         assert_eq!(c.step(0.0667), Some((0.0, 0.0667)));
+    }
+
+    /// A spawn-trigger's copy (#782, m01_a's blast h_1ce6167d at its trigger's place) keeps its look
+    /// on, so its sounds play and its push throws the loose bodies, but its ALE effects are the
+    /// trigger's (`ale_made`); it starts by the game's rules, turned as its trigger, owned by nobody.
+    #[test]
+    fn a_trigger_copy_has_its_look_made() {
+        let turn = Quat::from_rotation_y(1.0);
+        let s = EffectSpawn::of_trigger(0x1CE6_167D, Vec3::new(20.48, 115.05, -11.68), turn);
+        assert!(s.ale_made && s.look && s.holder.is_none());
+        assert_eq!((s.rules, s.owner, s.source, s.rotation), (Rules::Game, None, None, turn));
+        assert_eq!(s.origin, s.at);
+        assert_eq!(s.wait(), 0.0);
+        assert!(!EffectSpawn::new(0x1CE6_167D, Vec3::ZERO).ale_made, "the other spawns make their own look");
     }
 
     /// The whole second of a damage area deals the amount, however the frames split it: 78 FLAME

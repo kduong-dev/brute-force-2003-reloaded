@@ -5,9 +5,9 @@ particles. default.xbe's effect object, each game frame it runs (its tick, 0x21b
 ALE effects and then works through the lists its type carries: the **damage areas** (FUN_0021ade0),
 then the **rumbles** and the **shakes** (FUN_0021b220). This module is that work for any effect type
 the demo starts. Before #373 only the barrels' and the rack's effects dealt damage, and the code was
-play_scenery.rs's (`AreaDamage`, [scenery.md](scenery.md)); now the scenery, a grenade's blast and
-the test hook all ask this module to start an effect type, and tickets that follow (the Molotov,
-#78 and #211; the Supermutant's pound, #212) only have to ask too.
+play_scenery.rs's (`AreaDamage`, [scenery.md](scenery.md)); now the scenery, a grenade's blast, a
+level's spawn-triggers (#782) and the test hook all ask this module to start an effect type, and
+tickets that follow (the Molotov, #78 and #211; the Supermutant's pound, #212) only have to ask too.
 
 ## What an effect type carries
 
@@ -45,7 +45,11 @@ parameter) and `rules`
 (below). `EffectSpawn::new(kind, at)` is the simple one; `.without_look()` starts only the damage
 areas and the shakes, for a caller that plays the effect, its sounds and its push on the loose bodies
 itself; `.checked()` takes the checked rules; `EffectSpawn::of_skill(kind, at, rotation, owner,
-user)` is a skill's spawner's (FUN_0013e600, play_effect_skills.rs). A system that asks for one runs
+user)` is a skill's spawner's (FUN_0013e600, play_effect_skills.rs); `EffectSpawn::of_trigger(kind, at,
+rotation)` is a spawn-trigger's effect copy's (#782, play_triggers.rs `spawn_copy`), whose `ale_made` says
+the caller has made its ALE effects and light: `start_effects` plays its sounds, throws the loose
+bodies and starts its areas and shakes, by the game's rules, owned by nobody (FUN_00209620 and
+FUN_000dfd90 leave the copy's +0xcc empty). A system that asks for one runs
 before `start_effects` in the same frame (the effects systems sit in the scenery's chain, between
 `break_scenery` and `set_off_mines`) or the next.
 
@@ -96,6 +100,19 @@ Who asks now:
   the explosion, #200). No squad kit has one; the Molotov's
   does, so `BF_TEST_INV=Molotov:5 BF_TEST_GRENADE_TYPE=Molotov BF_TEST_THROW=2.0,0.5` throws one
   whose cloud then burns (the kit and the AI that throws it are #78's);
+* **a level's spawn-trigger** (#782, play_triggers.rs `spawn_copy`): an effect copy whose type has damage
+  areas or shakes (`EffectSpawn::of_trigger`), as the copy's tick runs them (0x21b7a0: FUN_0021abe0,
+  FUN_0021ade0, FUN_0021b220). `spawn_copy` makes the copy's look as before; the area, its sounds and its
+  push come from here, a frame after the trigger's spawn (the frame's order runs `start_effects` before the
+  triggers' `run`: the copy waits for the next frame's). 75 copies on 15 levels have such a type (a survey of
+  every level's spawn-triggers): the scripted blasts (m01_a's, m05_b's, m05_y's and m09_b's h_1ce6167d at
+  wooden doors, 130 EXPLOSION a second for 1 s within 4 m, falloff 2; the m09 and m14 levels' h_f5daccaf,
+  1000 within 15 m from 2 s; e01's, e05's, e23's, m04_c's, m05_a's and m14_d's) and m09_b's blood sprays
+  h_f074914c (#504). No destroyer names one, and every
+  record ends within 3 s of the spawn. The other 1163 copies with sounds (on 38 levels: lava bursts, fires,
+  the farcast flashes) stay silent as before: `start_effects` plays a sound by the blasts' rule (heard across
+  the map, at 0.3 from 60 m), where the game plays an effect's sound in 3D at its place (FUN_00179250 from
+  FUN_0021abe0), which an ambient sound needs;
 * **`BF_TEST_EFFECT`**, below;
 * **the object tool** (#691, [testtools/objects.md](testtools/objects.md)): its group "effects with damage
   areas (fires, clouds, blasts)", every effect type of the loaded data with a Damage record, one started where
@@ -111,9 +128,8 @@ Who asks now:
 Not asked yet, each a line (an `EffectSpawn::new(kind, at).without_look()` where the look is
 already made): the blasts of bullet-type 2 weapons (play_missile.rs: h_17dca7d1 on m02, m04, m05_d,
 m07_a and m07_b has the effect h_eac77cc5, 30 PSYCHIC a second for 1 s within 5 m; h_09bc0f70 on
-m07_c has h_0ed5ab8e, 50 FLAME a second for 3 s within 5 m), the effects a level's triggers make
-(play_triggers.rs: the scripted explosions h_1ce6167d, h_01a7a984, h_fb81cde3 ... carry damage) and
-the effect objects a level places (play_placed_fx.rs).
+m07_c has h_0ed5ab8e, 50 FLAME a second for 3 s within 5 m) and the effect objects a level places
+(play_placed_fx.rs). (The effects a level's triggers make ask since #782, above.)
 
 ## Damage areas (FUN_0021ade0)
 
@@ -492,6 +508,40 @@ short blasts start again every 2.00 s, breakup_outridebase's area hurts in every
 m, each run), and the Molotov cloud's runs come 3.00 s and 4.07 s apart in turn, each hurting as before
 (38.8 HP).
 
+**#782** (a spawn-trigger's effect copy; `BF_MUTE=1 BF_BACKGROUND=1`, 15 fps captures, scratchpad t782dev):
+* **m01_a's wooden door** (`BF_MAP=m01_a BF_TEST_GOTO=47,-11.4,30,-11.4,117 BF_TRIGGER_LOG=1 BF_DAMAGE_LOG=1
+  BF_SCENERY_LOG=1`, 120 frames): Tex runs onto plate h_17dca347 (detector_plate282) at 2.20 s, router
+  h_198d2450 (trigger_router281) has spawn-trigger h_05db63f1 (trigger_spawn276) make the blast h_1ce6167d
+  at (20.48, 115.05, -11.68) and h_e2014f21 the minigun feral; the area starts at 2.27 s and the door
+  h_f57ff5f9 takes 26.31 x10 on its first tick (1.63 m from its centre: 0.350 of (130 / 15)²) -> 0 HP,
+  breaks (its planks at 2.33 s, its debris effect at 2.40 s), and its DESTROYED reaches the router, which
+  disables h_05db63f1 (its action 3) and finds the feral spawned already. The frames: the blast at
+  frames 34-42, the planks flying, the doorway open from frame 44, the feral firing in it at frame 60. The
+  blast's sound h_145f09e5 (the Frag's boom) plays at 2.33 s (`BF_SOUND_LOG`; the build without the change plays none). Tex at
+  ~9.5 m and the feral at 4.8 m (his hips) take nothing; the area ends at 3.20 s with no victims. Two plain
+  40 HP pieces of the corridor in range (h_0c8d4e95 by the door, h_1cc8a9de, whose model's centre is 0.84 m
+  from the blast), with no factor list (x1 here) and no debris list, die and stay, as any blast leaves such
+  pieces (play_scenery.rs, #263); nothing listens to them.
+* **Inside the range**: Tex standing 3 m from the blast (`BF_TEST_GOTO=23.5,-11.7,23.4,-11.7,117
+  BF_TRIGGER_FIRE=h_198d2450,ENTER_DETECTOR,1.0`, 60 frames) takes 2.16 a tick at 3.12 m (share 0.048, x0.60
+  the step) for the area's 1 s: 32.4 HP, 115 -> 82.6.
+* **m05_b** (the same blast type at its own wooden door: `BF_MAP=m05_b BF_TEST_GOTO=-43.3,34,-43.3,42,64.5`, 75
+  frames): plate h_eb765a59 at 1.93 s, trigger_spawn62 (h_fff1236e) makes it, the door h_f57ff5f9 takes
+  27.95 x10 -> breaks, and its DESTROYED has router h_12a4b538 set the nav door point door_point12 valid and
+  disable the spawn; the doorway is open in the frames, the sound plays.
+* **m09_b's opening** (#504; the level's own start, `BF_MAP=m09_b BF_TRIGGER_LOG=1 BF_DAMAGE_LOG=1`, 260
+  frames): the nine blood sprays h_f074914c (spawned at 9.93, 10.47 and 10.93 s) hurt the Confed Marine at
+  1.19-3.85 m from 12.00 s, 57.0 HP at 11.93 s, and kill him at 12.20 s (the take: 58.23 HP at 11.996 s, dead at
+  12.448 s). The build without the change doesn't hurt him at all. The gap is the squared falloff at the capture's 15 fps
+  (twice the game's 30 fps rate a second): #504's own item.
+* **Unchanged against the same commit without the change**: sdm_e34's Frag (`BF_TEST_GOTO=-44.4,15.5,-44.4,15.5
+  BF_TEST_THROW=1.0,0.1 BF_TEST_INSTANT_KILL=0`, 0 of 100 frames differ), e01's fire barrel (`BF_NO_SQUAD=1
+  BF_TEST_GOTO=-110.96,58,-110.96,58 BF_CAMERA_AIM_AT=-110.96,41.2,51.77 BF_TEST_HIT=3.0
+  BF_TEST_HIT_NEAR=-110.96,51.77`, 0 of 75, every state line the same), the tutorial's lava bursts, trigger copies
+  with no area (`BF_TEST_GOTO=44,91,34.4,94.3`, 0 of 110, every state line the same), m01_a's frames up to the
+  blast (frames 0-33) and m09_b's opening up to the marine's death (0-177). The blast's look is the same in both
+  builds: no second set of ALE effects.
+
 ## Not done
 
 * The rumble lists (FUN_0021b410): no pad vibration.
@@ -505,7 +555,14 @@ m, each run), and the Molotov cloud's runs come 3.00 s and 4.07 s apart in turn,
   after `Compiled::duration` (`AleExpire`: an endless emitter counted as 3 s, and its particles' life) but its
   areas run on: the firehound's body's 5 FLAME within 1 m for 1e8 s stays where it was started, unseen (the
   game's would stop with its last slot, which never empties: the object, and its area, would stay too, seen).
-* The other spawn paths listed under "Starting one": missiles, triggers, placed effect objects.
+* The other spawn paths listed under "Starting one": missiles, placed effect objects.
+* A spawn-trigger's copy whose type has no area or shake plays none of its sounds (1163 copies on 38 levels):
+  they need the game's 3D distances (FUN_0021abe0 -> FUN_00179250, the library's), not the blasts' rule
+  (#782). A destroyer that took away a copy with an area before it ended would leave the area running: no
+  level's destroyer names one.
+* The squared falloff (2) at the game's frame time: its frame's share is (amount x dt)², so its rate a second
+  goes with the frame's length, twice the game's 30 fps rate in a 15 fps capture and half of it at 60 fps
+  (#504: m09_b's marine dies at 12.20 s in a capture, 12.448 s in the take).
 * The game's shake reaches every character's camera in range; here the controlled character's.
 * What the demo's NPCs do about a cloud (they stand in it: nothing flees fire), and any knock-down
   from a heavy tick (the game knocks no squad member down, #471): the pound's trigger and its
