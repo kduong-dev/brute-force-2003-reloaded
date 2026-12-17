@@ -78,7 +78,8 @@ class over its own type's block (sdm_bf's 2.5 / 1.1).
     so one charge per activation. Running into an enemy (take23) or dashing with the skill off
     (take24) does nothing.
 * **The Vengar view**, while the controlled character's Vengar is on (the renderer takes the
-  vision mode from his view, FUN_000e81e0):
+  vision mode from the camera it draws, FUN_000e81e0: the follow camera's is his, a cutscene
+  camera's its own, "In a cutscene" below):
   * the world's two lights, the terrain's pair and the objects', are a fixed white pair from
     straight up and straight down in place of the level's, the ambient kept (FUN_000dcc10 in a
     vision mode: colour 1.0, the table at 0x41b3a8): floors lit, walls by the ambient alone
@@ -94,7 +95,8 @@ class over its own type's block (sdm_bf's 2.5 / 1.1).
     and laid over the picture at 70%;
   * then the living characters as heat figures (the vision set's material h_eb7a6be1, class
     0xe2c39ac2, FUN_000a8610): unlit, coloured by the normal in view space (a sphere map), bright
-    (k 0.8) for him and his hostiles, dim (0.2) for his friends, drawn by a second camera over the
+    (k 0.8) for him and his hostiles, dim (0.2) for his friends (under the follow camera: under
+    any other all are bright, #783), drawn by a second camera over the
     main one's picture (`HeatCamera`, `HeatMaterial`). The material's texture wasn't found: the
     colours are a radial ramp fitted to the takes (yellow facing the view, orange to red at the
     rims; dark orange for the dim). The texture scrolls by the material's time, and the takes'
@@ -111,6 +113,21 @@ class over its own type's block (sdm_bf's 2.5 / 1.1).
     and 20.17-20.80 s). Death ends the skill in its frame, so the view fades back from red there
     (take30). A hand-over to or from a character with Vengar on swaps the view without a fade:
     the demo's choice, not traced.
+* **In a cutscene** (#783, [cutscenes.md](../cutscenes.md) "A camera's vision mode"). The mode is
+  the drawn camera's: his on writes 2 to his follow camera (char+0x5e4's +0xd8, 0x13c03b), and a
+  level camera has its own, 0 unless a script's cut gives it one (FUN_00173270 writes a 101's
+  second value that isn't -1). One does: m01_b's opening cuts to camera_8 with mode 2 at 0.342 s,
+  so Brutus's roar (his clip Sc_w1_spirit) is drawn in the Vengar view, the lights, the world pass
+  and the heat figures, with Tex and Brutus both bright (FUN_000a8610 asks friend or foe only when
+  the drawn camera is the follow camera, kind +0x54 1, with its target +0x148; under any other every
+  figure gets k 0.8, 0xa88ac-0xa88c8), until the hand-back at 12.727 s brings Tex's 0 back. No red
+  fade at either end (the cuts call none) and his skill stays off: no drain, no regeneration. The
+  other way round, a cutscene camera with no mode draws the normal view while his Vengar is on,
+  and the Vengar view returns with the game's camera (no fade: the skill didn't switch). Reloaded
+  takes the shown camera's mode in place of his (`view_state` with `Cutscenes::camera_mode`), and
+  draws all figures bright under it (`VengarView::scripted`). Checked on m01_b's opening against
+  the build before it: the Vengar view from the cut's frame to the hand-back's, the frames after it
+  identical; not yet against the game (no footage of m01_b's opening in `todo/`).
 * **The same view machinery is the OrgSen's, vision mode 1** (#21, [pickups.md](../pickups/orgsen.md),
   "OrgSen"; `vision::mode` gives the view its mode, 2 for this skill's, 1 for an OrgSen on the
   face): the renderer's branch for mode 1 draws the same lights and the keyed terrain, its own
