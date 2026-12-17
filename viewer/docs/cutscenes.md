@@ -158,8 +158,8 @@ USER_EVENT goes to the controller of the entity it names. Each controller runs i
 | Code | On | What it does | Code |
 |---|---|---|---|
 | 103 | a trigger (MARKER `trig`) | its signal (the first argument) straight to the trigger's handler, from iD 0, no subject, data -1: the lines, the routers, the spawns, the warps, the letterbox | 0x1772b0 (the controller FUN_00176f70) |
-| 101 | a camera, argument 0 | the view cuts to it (FUN_00173270: the view's +0x8c camera, its cut flag +0xc8). Only in a mission (the world's +0xbec +0x18, 0x8cd30). With 1 it hands the event to the script's (back), with 2 or 3 it does nothing | 0x1732c0 (FUN_00172f10's controller) |
-| 101 | the script, arguments 1-3 | back to the game's camera (FUN_00072f00: +0x8c cleared, the follow camera cut to its place) | 0x1761b0 (table 0x1764b4 / 0x176498) |
+| 101 | a camera, argument 0 | the view cuts to it (FUN_00173270: the view's +0x8c camera, its cut flag +0xc8), and a second value that isn't -1 becomes **the camera's vision mode** (its +0xd8: "A camera's vision mode" below, #783). Only in a mission (the world's +0xbec +0x18, 0x8cd30). With 1 it hands the event to the script's (back), with 2 or 3 it does nothing | 0x1732c0 (FUN_00172f10's controller) |
+| 101 | the script, arguments 1-3 | back to the game's camera (FUN_00072f00: +0x8c cleared, the follow camera cut to its place). A second value isn't read (m01_b_vengar's `101, 3, 3, 0`) | 0x1761b0 (table 0x1764b4 / 0x176498) |
 | 122 / 123 | the script | the world's cutscene bit on / off (world+0xc50 bit 4, "The cutscene bit") | 0x176227 / 0x176258 |
 | 120 | the script | a screen fade (#390, "The screen fade"): `dur=<ms>, type=<n>, color=<0\|1>, r=, g=, b=`; `dur` ms as seconds (0 is one second), `type` 0 from the colour and else to it, `color` 0 black and else the r g b ints. It replaces the app's one fade at once, with no blend, and is drawn over the HUD, the title card and the letterbox's bars | 0x1761e5 (calls FUN_00069780; the draw is FUN_000694f0) |
 | 119 | a character | the cutscene flags: with v0 or v9 set it joins the script's list (FUN_00174dc0), released at the end; then v0 without v1, or v9 without v10, hold it (FUN_00129470), else v0 with v1 hand it to the script's movement (FUN_001294a0); and apart from those, v9 with v10 release it (FUN_001294c0), last (0x17214b-0x17218e). All of the tutorial's 119s are `1,0,0,0,0,0,1,0,0,1,0,0`: hold. A hold on a character whose 105 walk is under way **cuts the walk where it stands** (FUN_00129530 switches the brain off, which moves nothing; #500, `script_walk::cut`), a hand-over (v0 with v1) doesn't | 0x17206d (fields FUN_001753f0 case 0x77) |
@@ -209,6 +209,27 @@ USER_EVENT goes to the controller of the entity it names. Each controller runs i
 * **The view** while a cutscene camera is shown is that camera's transform, with the vertical
   angle that the horizontal one gives on a 4:3 screen. Back to the game's camera, the follow
   camera snaps to its place behind the player (the cut flag), with no ease in.
+* **A camera's vision mode** (#783). The world draw takes the vision mode from the camera it
+  draws (FUN_000e81e0: the draw's camera +0x8c, then its +0xd8, 0xe81f2-0xe81f8). The follow
+  camera's is the controlled character's (Brutus's Vengar on writes 2 to it, 0x13c03b; the
+  OrgSen's put-on 1). A level camera has its own, 0 unless a 101 cut gives it one: the cut's
+  second value, unless -1, is written to the camera (FUN_00173270, 0x1732ab; the parser reads
+  it for `101, 3, a, b`, FUN_001753f0 case 0x65, and the record holds -1 without it,
+  FUN_00173630), and the camera keeps it. Of the game's 203 101s only one gives a mode:
+  m01_b_vengar's cut to camera_8 at 0.342 s (`101, 3, 0, 2`; 136 cuts are `0, -1`, 45 `3, -1`, 20
+  `2, -1` and the script's own `3, 0`). So m01_b's opening, Brutus's roar, is drawn in the Vengar
+  view ([skills/brutuss-spirit-of-vengar.md](skills/brutuss-spirit-of-vengar.md)): the vision
+  lights, the world pass, and every living character a bright heat figure (FUN_000a8610 asks
+  friend or foe only under the follow camera, so Tex and Brutus are both bright), until the
+  hand-back at 12.727 s brings back the game's camera and Tex's mode 0. Neither cut fades (they
+  call no colour fade; Vengar's red fade, FUN_000c6980, is his skill's on and off), and Brutus's
+  skill stays off (no stamina drain, no regeneration). The converse holds too: a cutscene
+  camera with no mode draws the normal view while the controlled character's Vengar or OrgSen is
+  on, and his comes back with the game's camera. `Cutscenes::camera_mode` gives the shown
+  camera's mode, play_vengar.rs `view_state` puts it in place of the character's (not in the map
+  editor's edit mode, whose camera is its own; BF_SCRIPT_CAM's cameras move the picture only), and
+  `BF_SCRIPT_LOG` prints the mode with the cut. The end screen's camera (FUN_001092e0) writes no
+  mode: it draws its own, 0.
 * **The listener.** While a cutscene camera is shown, the sound listener is at that camera
   (FUN_00178c10: a camera that follows no character puts the listener at the camera and leaves
   the indoor flag as it was; play_sound_triggers.rs `listener`, `Cutscenes::camera_at`). The
@@ -1219,6 +1240,25 @@ frames were compared side by side.
     Tex 18, Hawk 12, each pass the first's) where main's has the one pass; and m05_a's chain
     (`BF_SCENERY_HP=100000`) laps at 7.60, 13.27, 18.93, 24.60 and 30.27 s, a command 4 at 31.00 s ends it
     with no lap after, and one at 30.40 s lets go of all five 111s.
+* **A camera's vision mode (#783)**, against the build before it (the same commit without the change),
+  `BF_MUTE=1 BF_BACKGROUND=1`, by `tools/capture_diff.py frames` and by eye. No footage of m01_b's opening is
+  in `todo/` yet, so this is the code's reading, not checked against the game.
+  * m01_b's opening (`BF_MAP=m01_b BF_TEST_PANEL=a,2 BF_SCRIPT_LOG=1 BF_SKILL_LOG=1`, 300 frames): pictures
+    5-218 differ, camera_8's shots now in the Vengar view with Tex and Brutus both bright and the "Spirit of
+    Vengar" panel over it (105-130); 0-4 (the fade from black) and 219-299 (the game's camera after the
+    hand-back) are the same. With `BF_CAPTURE_EARLY=1 BF_NO_FADE=1` the cut's first picture (14) is
+    already in the Vengar view, the follow camera's before it (9-13) unchanged. No red at either end;
+    `BF_SKILL_LOG` has no Vengar on and both stamina bars at 100 throughout; the log prints "vision mode
+    0 -> 2 (the script camera's own, no fade)" at the cut and "2 -> 0 (the game's camera again, no fade)"
+    at 12.73 s.
+  * Unchanged: the tutorial's opening (420 frames, every third), e34's (300, every third) and m01_a's
+    (360, every third), 0 pictures different; Brutus's own Vengar on e34 (`BF_SCRIPT=off BF_CHARACTER=brutus
+    BF_TEST_SKILL=1.5,6.0`, 120 frames: the view and its red fade at 1.60 and 6.13 s, a friend dim), 0
+    different.
+  * A cutscene with no mode over his Vengar (`BF_MAP=m01_b BF_CHARACTER=brutus
+    BF_SCRIPT=m01_b_shaman_intro,3 BF_TEST_SKILL=1.0`, 300 frames, every third): camera_19 and camera_27
+    now draw the normal view (pictures 48-243 differ: the build before kept the Vengar view), and the
+    Vengar view comes back with the game's camera at 16.4 s, no fade; the pictures after it are the same.
 
 ## Not done, or not known
 

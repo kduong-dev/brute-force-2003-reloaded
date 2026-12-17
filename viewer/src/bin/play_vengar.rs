@@ -23,15 +23,18 @@
 //!    frame's drain takes: one charge per activation (takes 08, 22: stamina 0 and the skill off
 //!    the tick after the hit). Walking (take23) or with the skill off (take24): nothing.
 //!  - **The Vengar view**, while the controlled character's Vengar is on (his on sets the vision
-//!    mode 2, 0x13c020; the game's renderer FUN_000e81e0 takes it from the player's view): the
+//!    mode 2, 0x13c020; the game's renderer FUN_000e81e0 takes it from the camera it draws: the
+//!    follow camera's is the controlled character's, a script camera's its own, which a 101 cut can
+//!    set: m01_b's opening shows Brutus's roar in it, #783, `view_state`): the
 //!    world, terrain and objects, is lit by two white lights straight up and down in place of the
 //!    level's (FUN_000dcc10: `vision_lights`, `vision_terrain`; their strength a fit,
 //!    VISION_LIGHT); after it's drawn, the world pass
 //!    (FUN_000e66d0: a zoom blur toward the screen's middle, made grey with blue darks, laid over
 //!    at 70%: src/vengar.wgsl); then the living characters are drawn over it as heat figures
 //!    (the vision set's material, class 0xe2c39ac2: `HeatMaterial`, src/heat.wgsl; bright for him
-//!    and his hostiles, dim for his friends) with a halo; the HUD on top. Each switch, on and off,
-//!    starts the view's colour fade: the picture times red, back to white in 0.6 s (FUN_000c6980).
+//!    and his hostiles, dim for his friends; under a script camera all bright) with a halo; the HUD
+//!    on top. Each switch of his skill, on and off, starts the view's colour fade: the picture
+//!    times red, back to white in 0.6 s (FUN_000c6980); a script camera's cut doesn't.
 //!
 //!  - **The OrgSen's view, vision mode 1** (#21, play_vision.rs: the carried OrgSen on the face
 //!    holder sets the character's vision mode 1, 0x1479f0, where Vengar's on sets 2): the same
@@ -139,7 +142,8 @@ const GLOW: f32 = 0.07;
 /// (sRGB 0-1), the curve's power, and where the ramp starts and ends (distances of the texture
 /// coordinate from the texture's middle: 0 facing the view and 0.5 at the rims, before the
 /// scroll, `scroll`). The code's colour is (k, k, 0) x the material's texture, k 0.8 for the
-/// viewer himself and his hostiles, 0.2 for his friends (0xa88b2-0xa890c); the texture wasn't
+/// viewer himself and his hostiles, 0.2 for his friends (0xa88b2-0xa890c), under the follow
+/// camera; under a script camera 0.8 for all (0xa88ac-0xa88c8, #783); the texture wasn't
 /// found, so the colours are fitted to the takes: the bright figures R 253-255 throughout and G
 /// from 254 to ~51 (take09 8.0 s, take08 3.5 s, take06 5.0 s: G's 5th to 95th percentiles 55-254,
 /// 67-254, 93-254); the dim ones R 84-130, G 17-74 (take09's Tex, 113 / 44 on average).
@@ -348,13 +352,23 @@ fn charge(mut commands: Commands, mut player: ResMut<Player>, mut squad: ResMut<
     }
 }
 
-/// The Vengar view's state: whether the controlled character's vision mode is Vengar's (2: his
-/// on sets it, char+0x644 and the controller's +0xd8, 0x13c032 / 0x13c03b), and the view's colour
-/// fade (the view's +0xec object, FUN_000c6980).
+/// The Vengar view's state: the vision mode of the camera the view draws (FUN_000e81e0 reads it
+/// from that camera, its +0xd8): the controlled character's while the game's camera is the view
+/// (2 while his Vengar is on: his on sets it, char+0x644 and the controller's +0xd8, 0x13c032 /
+/// 0x13c03b), a script camera's own while one is (#783); and the view's colour fade (the view's
+/// +0xec object, FUN_000c6980).
 #[derive(Resource, Default)]
 pub(super) struct VengarView {
-    /// the view's vision mode: 2 Vengar's, 1 the OrgSen's (`vision::mode`), 0 none
+    /// the view's vision mode: 2 Vengar's, 1 the OrgSen's (`vision::mode`), 0 none; a script
+    /// camera's own while one is the view (`script::Cutscenes::camera_mode`)
     mode: u8,
+    /// the controlled character's own mode last frame (`vision::mode`): the colour fade goes with its
+    /// switches to and from Vengar's, not with the view's (a cut to a script camera with a mode has
+    /// none: FUN_00173270 doesn't call FUN_000c6980)
+    own: u8,
+    /// a script camera is the view, not the follow camera: every heat figure is bright
+    /// (`heat_figures`, FUN_000a8610)
+    scripted: bool,
     /// a mode that isn't 0: the vision lights, the keyed terrain and the heat figures' camera
     on: bool,
     /// the fade's level: 1 in the frame of a switch, falling by 1 / FADE_TIME a second
@@ -493,31 +507,46 @@ fn follow_projection(main: Query<&Projection, (With<MainCamera>, Without<HeatCam
     }
 }
 
-/// The view's state for this frame: its vision mode, the controlled character's (`vision::mode`: 2
-/// while Brutus's Vengar is on, his on and off, and the death handler's off, switch it; 1 with the
-/// OrgSen on, play_vision.rs); the red colour fade from each switch of Vengar's, by the same
+/// The view's state for this frame: its vision mode, that of the camera it draws (FUN_000e81e0
+/// takes its draw's camera, the context's +0x8c, then that camera's +0xd8, 0xe81f2-0xe81f8).
+/// While the game's camera is the view, the controlled character's (`vision::mode`: 2 while
+/// Brutus's Vengar is on, his on and
+/// off, and the death handler's off, switch it; 1 with the OrgSen on, play_vision.rs); while a
+/// script camera is, its own (#783, `script::Cutscenes::camera_mode`: m01_b's opening cuts to
+/// camera_8 with mode 2 at 0.342 s and hands back to the game's camera at 12.727 s, where Tex's 0
+/// shows again; the map editor's edit mode draws from a camera of its own and keeps the
+/// character's). The red colour fade from each switch of the character's Vengar, by the same
 /// character (FUN_000c6980 from his on 0x13c090, and from FUN_00126df0 at 0x126e58 when the view
-/// was at 2: the OrgSen's on and off have none), not at a hand-over (the demo's choice: what the
-/// game's view does when control passes with a mode on isn't traced). Each camera's pass settings
-/// follow.
-fn view_state(time: Res<Time>, player: Res<Player>, mut view: ResMut<VengarView>, windows: Query<&Window, With<PrimaryWindow>>,
-              mut passes: Query<(&mut VengarPass, Has<HeatCamera>)>) {
+/// was at 2: the OrgSen's on and off have none), not at a cut to a script camera or back
+/// (FUN_00173270 and FUN_00072f00 start no fade) nor at a hand-over (Reloaded's own choice: what
+/// the game's view does when control passes with a mode on isn't traced). Each camera's pass
+/// settings follow.
+#[allow(clippy::too_many_arguments)]
+fn view_state(time: Res<Time>, player: Res<Player>, cutscenes: Res<script::Cutscenes>, editor: Option<Res<State<super::editor::EditorMode>>>,
+              mut view: ResMut<VengarView>, windows: Query<&Window, With<PrimaryWindow>>, mut passes: Query<(&mut VengarPass, Has<HeatCamera>)>) {
     let dt = frame_dt(&time);
-    let mode = vision::mode(&player);
+    let log = std::env::var("BF_SKILL_LOG").is_ok();
+    let own = vision::mode(&player);
+    let editing = editor.is_some_and(|m| *m.get() == super::editor::EditorMode::Edit);
+    let camera = cutscenes.camera_mode().filter(|_| !editing);
+    let mode = camera.unwrap_or(own);
     let viewer = player.loaded.is_some().then(|| player.who());
     view.clock += dt;
     view.fade = (view.fade - dt / FADE_TIME).max(0.0);
-    if view.viewer.is_some() && view.viewer == viewer && (mode == 2) != (view.mode == 2) {
+    if view.viewer.is_some() && view.viewer == viewer && (own == 2) != (view.own == 2) {
         view.fade = 1.0;
-        if std::env::var("BF_SKILL_LOG").is_ok() {
-            println!("t={:.2} {}: the Vengar view {}, the red fade from 1", player.sim_time, unit_name(&player), if mode == 2 { "on" } else { "off" });
+        if log {
+            println!("t={:.2} {}: the Vengar view {}, the red fade from 1", player.sim_time, unit_name(&player), if own == 2 { "on" } else { "off" });
         }
     }
-    if mode != view.mode && std::env::var("BF_SKILL_LOG").is_ok() && view.viewer == viewer {
-        println!("t={:.2} {}: vision mode {} -> {mode}", player.sim_time, unit_name(&player), view.mode);
+    if mode != view.mode && log && view.viewer == viewer {
+        let why = if camera.is_some() { " (the script camera's own, no fade)" } else if view.scripted { " (the game's camera again, no fade)" } else { "" };
+        println!("t={:.2} {}: vision mode {} -> {mode}{why}", player.sim_time, unit_name(&player), view.mode);
     }
+    view.own = own;
     view.mode = mode;
     view.on = mode != 0;
+    view.scripted = camera.is_some();
     view.viewer = viewer;
     let aspect = windows.single().map(|w| w.width() / w.height().max(1.0)).unwrap_or(4.0 / 3.0);
     for (mut p, heat) in &mut passes {
@@ -654,7 +683,10 @@ fn vision_terrain(mut commands: Commands, view: Res<VengarView>, map: Res<MapLev
 /// The characters as heat figures while the view is a vision mode's: in Vengar's (2) every living
 /// character's meshes (not the unlit muzzle flash) go to the heat camera's layer with the bright
 /// look (the viewer and his hostiles) or the dim one (his friends: the team table, as
-/// 0xa88ea-0xa890c reads it through FUN_000a8520); the dead are drawn as the world is (0xe7acd,
+/// 0xa88ea-0xa890c reads it through FUN_000a8520); under a script camera all with the bright one
+/// (#783: FUN_000a8610 asks friend or foe only when the drawn camera is the follow camera, its kind
+/// +0x54 1 with its target at +0x148, and gives every figure k 0.8 under any other, 0xa88ac-0xa88c8:
+/// m01_b's Tex and Brutus); the dead are drawn as the world is (0xe7acd,
 /// 0xe735d). In the OrgSen's (1, #21) every character's, the dead too (0xe7acd is mode 2's branch
 /// alone: FUN_000e7850 hands a character to the vision lists in mode 1 whatever its +0x70 bit 0),
 /// in the one `THERMAL` look, the guns in their hands in `CARRIED` (FUN_000e7320: mode 1's +8 for the
@@ -692,7 +724,7 @@ fn heat_figures(mut commands: Commands, view: Res<VengarView>, player: Res<Playe
         };
         for e in children.iter_descendants(l.root) {
             let want = match view.mode {
-                2 if !u.dead => Some(if u.who() == viewer || damage::hostile(u.team, player.team) { &bright } else { &dim }),
+                2 if !u.dead => Some(if view.scripted || u.who() == viewer || damage::hostile(u.team, player.team) { &bright } else { &dim }),
                 1 => Some(if guns.contains(&e) { &carried } else { &thermal }),
                 _ => None,
             };

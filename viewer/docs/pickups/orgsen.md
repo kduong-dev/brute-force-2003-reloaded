@@ -50,7 +50,11 @@ and checked against that folder's take09 (taking it) and take10 (using it), sdm_
   * The gate is the item use's (FUN_001210c0: the character free, nothing in the second hand, the
     skill's word), as the Medkit's. **Brutus's skill refuses the use type**: "Cannot use", the box
     red (#196 take26). The OrgSen worn belongs to the character: another squad member's view has
-    its own mode; a dead character's is dropped (a guess: the death camera is another view).
+    its own mode; a dead character's is dropped (a guess: the death camera is another view). The
+    mode is his follow camera's, and the renderer takes the drawn camera's: a cutscene's camera
+    draws its own (0 unless the script's cut gives it one), so a cutscene is in the normal view
+    with the OrgSen on, and mode 1 comes back with the game's camera (#783, [cutscenes.md](../cutscenes.md)
+    "A camera's vision mode"; from the code, unfilmed).
 * **The view, vision mode 1** ([skills.md](../skills/brutuss-spirit-of-vengar.md), "The Vengar view": the same renderer
   branch, FUN_000e81e0, with its own world pass FUN_000e6a70 where mode 2 has the blur, the same
   vision lights and keyed terrain, and a last full-screen quad FUN_000a45a0). take10's picture,
