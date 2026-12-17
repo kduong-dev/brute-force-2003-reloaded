@@ -730,7 +730,9 @@ fn build(mut commands: Commands, mode: Res<MissionMode>, mut menu: ResMut<EndMen
     // FUN_001092e0: the end camera, the letterbox in at once, a 1 s fade from black
     script::set_cutscene(true);
     if success {
-        // (Reloaded's own: the mission's end save keeps the character in control as the last played)
+        // (Reloaded's own: the mission's end save keeps the character in control as the last played,
+        // unless it is a joined extra marine: then the mission's leader stays, so the next mission
+        // starts as tex)
         campaign.controlled(player.kind);
         // (#742: the mission's result goes into the campaign's flags before its end saves them:
         // the best and max scores, then the medals this difficulty earned, the DNA and the

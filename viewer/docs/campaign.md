@@ -221,19 +221,23 @@ list, its states, score and medals are [mission.md](mission.md) "SELECT MISSION"
 character in control: its player slots (FUN_000820d0, FUN_000823b0, FUN_00082160) are runtime state,
 and default-gameflags names none, so `last_character` is Reloaded's own key in the campaign file's
 `[campaign]` section (`hawk`, or `h_xxxxxxxx` for any other type; absent until a character is
-played). Each save writes the character in control: START and RESUME keep the file's, a zone's end
-takes the `Player`'s (`Campaign::save_squad`), and the per-frame `deaths` and the end screen's save
-take it too (`play_flags.rs`, `play_endmenu.rs`). At START/RESUME and at every zone
-(`restore_squad`), if that character is in the level's squad and its saved slot is alive it takes
-control (swapped into `Player`); a joined marine not in the squad yet waits for its spawn trigger's
-join (`play_triggers.rs` `spawn_copy`), even when its fresh save-game slot isn't alive yet
+played). It records only a main squad character (`Campaign::main_squad`: tex, brutus, flint, hawk):
+a joined extra marine (the tutorial's V-squad) is the controlled character (`player_kind`) but not
+the campaign's last played one, so `Campaign::controlled` keeps the mission's leader (tex) in
+`last_character`. Each save writes it: START and RESUME keep the file's, a zone's end takes the
+`Player`'s (`Campaign::save_squad`), and the per-frame `deaths` and the end screen's save take it
+too (`play_flags.rs`, `play_endmenu.rs`). At START/RESUME and at every zone (`restore_squad`), if
+that character is in the level's squad and its saved slot is alive it takes control (swapped into
+`Player`); a joined marine not in the squad yet waits for its spawn trigger's join
+(`play_triggers.rs` `spawn_copy`), even when its fresh save-game slot isn't alive yet
 (`Campaign::joinable`: an extra marine with a spawn trigger without h_0fa4f510, the tutorial's
 V-squad), and otherwise the level's leader stays, or on a carried zone a living member takes over a
-dead controlled character. The saved character doesn't count as controlled before it joins
-(`Campaign::in_squad` reads the actual `player_kind`), so the tutorial's start-marine spawns are
-taken away and the V-squad spawn joins it; on a level whose extra marine spawns all have
-h_0fa4f510 (m01_a), its slot stays alive at the mission's first zone so that spawn is kept and
-joins it. `BF_CHARACTER` still wins as a test hook.
+dead controlled character. A saved extra marine without a join-capable spawn in the level (m01_a)
+is dropped at `begin_level` for the level's leader, and its slot is not kept alive, so its
+start-marine spawn is taken away; the tutorial's V-squad joins through its own spawns, and once it
+takes control `last_character` becomes the leader (tex), so the next mission starts as tex. The
+saved character doesn't count as controlled before it joins (`Campaign::in_squad` reads the actual
+`player_kind`). `BF_CHARACTER` still wins as a test hook.
 
 **The squad carried to the next zone (#231).** At a zone's end, before `zone_end` saves the campaign,
 `Campaign::save_squad` (play_mission.rs, the session's +0xa0: FUN_00082920 -> FUN_000816f0 and
@@ -507,18 +511,28 @@ the frames looked at:
   `last_character = "hawk"` and m02_b's start logged `flags: the last played hawk takes control
   from tex (Reloaded's own)`.
 * **The last played joined marine** (real game, `BF_SAVE_LOG=1 BF_FLAG_LOG=1 BF_MISSION_LOG=1
-  BF_TRIGGER_LOG=1 BF_MOVE_LOG=1`, a scratch `CAMP001.toml` at the tutorial with
-  `last_character = "h_f48ed65e"` (Cogburn) or `"h_fd89e6c8"` (Stout), `BF_SCRIPT=off`,
+  BF_TRIGGER_LOG=1 BF_MOVE_LOG=1`): a scratch `CAMP001.toml` at the tutorial with
+  `last_character = "h_f48ed65e"` (Cogburn), `BF_SCRIPT=off` and
   `BF_TRIGGER_FIRE="trigger_router_confed_one_fx,USER1,1;trigger_router_confed_two_fx,USER1,1;
-  trigger_router_confed_three_fx,USER1,1;trigger_spawn64,USER1,2;trigger_spawn76,USER1,2.2"`):
-  START and RESUME LAST logged `flags: the last played ... isn't in this level's squad yet: waiting
-  for its join (Reloaded's own)`, took the three start-marine clones away at 1.00 s (`FUN_00209900,
-  0x83ee0`), joined the V-squad marine at 2.00/2.20 s (`... is the last played character: taking
-  control (Reloaded's own)`), and `BF_MOVE_LOG` showed the controlled position move from Tex's
-  (65.55, 74.04) to the V-squad marine's (-21.11, -76.27) for Cogburn and (-16.92, -75.42) for Stout.
-  At m01_a with `last_character = "h_f48ed65e"` and `BF_TRIGGER_FIRE="h_0ae8006e,USER1,1"`, its
-  save-game slot 3 was alive, `trigger_spawn212` kept and joined Cogburn at 1.00 s, and
-  `BF_MOVE_LOG` moved the controlled position from Tex's (79.63, -100.54) to Cogburn's (74.60, -99.64).
+  trigger_router_confed_three_fx,USER1,1;trigger_spawn64,USER1,2;trigger_spawn76,USER1,2.2"`
+  still logs `flags: the last played ... isn't in this level's squad yet: waiting for its join
+  (Reloaded's own)`, takes the three start-marine clones away at 1.00 s (`FUN_00209900, 0x83ee0`),
+  joins the V-squad marine at 2.00/2.20 s (`... is the last played character: taking control
+  (Reloaded's own)`), and `BF_MOVE_LOG` moves the controlled position from Tex's (65.55, 74.04) to
+  Cogburn's (-21.11, -76.27) (Stout's (-16.92, -75.42)). A joined marine is not the campaign's last
+  played character: a fresh QUICK CAMPAIGN at the tutorial with Cogburn selected (`BF_TEST_SELECT=2,2.0`)
+  or Stout (`0,2.0`), `BF_TEST_GOTO=-55,80,-55,80`, the V-squad spawns and the tutorial mission-end
+  recipe (`BF_TRIGGER_FIRE` with the three start-marine routers, `trigger_spawn64,USER1,1.2`,
+  `trigger_spawn76,USER1,1.4`, `trigger_timer193,10,3`, `trigger_calculator345,10,3.1`, `3.2` and
+  `3.3`, `h_f82e0ba6,ENTER_DETECTOR,4.5`, then `h_0ae8006e,USER1,1` for Cogburn or `h_1605d239,USER1,1`
+  for Stout; `BF_END_PRESS="a@1;a@3"`) saves `last_character = "tex"` at the mission's end, not
+  Cogburn's or Stout's. Continue loads m01_a with `campaign squad tex, brutus, flint, hawk`, Tex's
+  member flag 1 and Cogburn/Gonzales/Stout 0 (`FUN_00209890`), takes `trigger_spawn212` (Cogburn) or
+  `trigger_spawn325` (Stout) away at 1.00 s (`FUN_00209900`), and logs no "last played" restore; the
+  frame shows Tex in m01_a ("Rescue Brutus" / "Chapter 1"). The saved-campaign START at m01_a starts
+  at Tex's (79.63, -100.54) with both start-marine spawns taken away. The same hand-made
+  `last_character = "h_f48ed65e"` save through the tutorial mission end also saves
+  `last_character = "tex"`, and m01_a's flags are Tex 1, extras 0, `trigger_spawn212` taken away.
 
 ## Not done here, or not known
 
@@ -528,15 +542,19 @@ the frames looked at:
   pale "+ 600", and so do kills by a turret's bolt; a chain the player set off is his.)
 * **Carrying the flags to the next mission**: take12 shows Cogburn's and Stout's flags back to 0
   once Rescue Brutus (M01_a, no marines) has started (`1|0|1|1` -> `1|0|0|0`); what clears them
-  isn't traced (the squad's save at a level's end, FUN_00082920, resets only Stout's, through
-  FUN_00082040). The demo carries the flags as they are into the next mission.
+  in the original game isn't traced (the squad's save at a level's end, FUN_00082920, resets only
+  Stout's, through FUN_00082040). Reloaded clears them at m01_a's start through the start-marine
+  spawn-triggers' member check, FUN_00209890 (`... not in the squad`): Tex's flag stays 1 and
+  Cogburn's, Gonzales's and Stout's go to 0, and the mission starts as Tex (the joined marines
+  don't carry as `last_character`; see "The last played character").
 * The no-loss medal uses the level's losses (`Numbers::lost`), not a mission-wide count: the game adds
   save-game/h_08b97eea, which #741 doesn't write yet.
 * **Saved campaigns** (#741): a zone's end doesn't write the session's +0xa4 (FUN_00082980 the zone's
   cash, #496; FUN_00083a50 the DNA found, campaign/save-game/dna-archetype; FUN_00083c20 the
   operatives lost), nor the players' character records (FUN_000820d0, FUN_000823b0) or the co-op
   slots (+0x150, 0x7ff50). Reloaded's own `last_character` above is not those records: it keeps only
-  the controlled character's type. The squad's state (#231) is written at a zone's end and restored at the
+  the last played main squad character's type (the mission's leader, tex, while an extra marine is
+  controlled). The squad's state (#231) is written at a zone's end and restored at the
   next zone (FUN_00082920, FUN_00129080, FUN_00089ea0); its per-member `h_f02f13eb` / `h_10323f44`
   fields aren't. DELETE (the keyboard's DEL) acts as X on SELECT PROFILE and SELECT CAMPAIGN
   (`play_menu.rs` `delete_as_x`), as the mouse's X legend does. The pause menu's RESTART MISSION and the end screen's Replay Mission

@@ -294,13 +294,16 @@ profiles." ...), else Reloaded's reason: a screen shows it as it is.
   front end's screens through `opts.profiles()` (#744's `ProfileParams`). More of a campaign's own values
   go in `[campaign]` (its `read` and `write`). `last_character` is Reloaded's own: the original
   game's campaign tree has no such flag (its player slots, FUN_000820d0 / FUN_000823b0 /
-  FUN_00082160, are runtime state). It is the type of the character in control, written as a squad
-  name (`hawk`) or `h_xxxxxxxx`, absent before one is played; a zone's or mission's end save writes
-  the `Player`'s kind, while START/RESUME keep the file's value (no `Player` exists yet), and
-  `Campaign::start` / `restore_squad` put it back at START/RESUME and the next zone when it is in
-  the level's squad and its saved slot is alive (a joined marine waits for its spawn trigger's join,
-  even when its fresh save-game slot isn't alive yet if the level has a spawn trigger without
-  h_0fa4f510 for it; else the leader, or a living member on a carried zone, stays in control).
+  FUN_00082160, are runtime state). It is the type of the main squad character in control, written
+  as a squad name (`hawk`) or `h_xxxxxxxx`, absent before one is played; a zone's or mission's end
+  save writes the `Player`'s kind, while START/RESUME keep the file's value (no `Player` exists
+  yet), and `Campaign::start` / `restore_squad` put it back at START/RESUME and the next zone when
+  it is in the level's squad and its saved slot is alive (a joined marine waits for its spawn
+  trigger's join, even when its fresh save-game slot isn't alive yet if the level has a spawn
+  trigger without h_0fa4f510 for it; else the leader, or a living member on a carried zone, stays
+  in control). A joined extra marine (the tutorial's V-squad) is not recorded: the mission's leader
+  (tex) stays as `last_character`, so the next mission starts as tex; a saved extra marine without
+  a join-capable spawn in the level (m01_a) is dropped for the leader.
 * **#231 (the squad carried between zones), done** (`play_flags.rs`, `play_inventory.rs`, `play_mission.rs`;
   [campaign.md](campaign.md) "Saved campaigns"): at a zone's end `Campaign::save_squad` writes the
   save-game slots (each member's archetype, alive flag, weapon keys by slot and clips, 1-based

@@ -293,8 +293,17 @@ pub struct Campaign {
     /// the last character the player controlled (Reloaded's own; the original game's campaign
     /// flags have no such record and its player slots, FUN_000820d0 / FUN_000823b0 / FUN_00082160,
     /// are runtime state): carried in the campaign file's `[campaign] last_character` and put back
-    /// in control at START/RESUME and the next zone when it is there and alive
+    /// in control at START/RESUME and the next zone when it is there and alive. Only a main squad
+    /// character is recorded: a joined extra marine (the tutorial's V-squad) leaves the mission's
+    /// leader here, so the next mission starts as the leader (tex) (`controlled`)
     pub last_character: Option<u32>,
+    /// the campaign's main squad types (campaign-bf's `<squad-char>`s: tex, brutus, flint, hawk),
+    /// set at a mission's start (`begin_level`): the only types `last_character` records
+    main_squad: Vec<u32>,
+    /// the level's leader (the first main squad member the zone has; tex in every campaign zone),
+    /// set at `begin_level`: the character kept as `last_character` while an extra marine is
+    /// controlled (Reloaded's own)
+    leader: u32,
     /// a saved last character not in this level's squad yet (a joined marine's spawn trigger hasn't
     /// fired): the join takes control when it comes (Reloaded's own)
     pub pending_character: Option<u32>,
@@ -363,12 +372,29 @@ impl Campaign {
     }
 
     /// Records the character in control (Reloaded's own): `player_kind` and `last_character`, and
-    /// clears any wait for a saved character that joins later.
+    /// clears any wait for a saved character that joins later. A joined extra marine (the
+    /// tutorial's V-squad) is the controlled character but not the campaign's last played one: the
+    /// mission's leader stays in `last_character`, so the next mission starts as the leader (tex).
     pub fn controlled(&mut self, kind: u32) {
         self.player_kind = kind;
-        self.last_character = Some(kind);
+        if self.main_squad.is_empty() || self.main_squad.contains(&kind) {
+            self.last_character = Some(kind);
+        } else if self.leader != 0 {
+            self.last_character = Some(self.leader);
+        } else {
+            self.last_character = None;
+        }
         self.pending_character = None;
         self.pending_from = 0;
+    }
+
+    /// Drops a saved last played character that is an extra marine without a join-capable spawn in
+    /// this level (the tutorial's V-squad in m01_a): the level's leader stays, so the mission starts
+    /// as the leader (tex) and the extra's start-marine spawn is taken away (Reloaded's own).
+    fn drop_unjoinable_extra(&mut self, extras: &[u32]) -> Option<u32> {
+        let kind = self.last_character.filter(|k| extras.contains(k) && !self.joinable.contains(k))?;
+        self.last_character = if self.leader != 0 { Some(self.leader) } else { None };
+        Some(kind)
     }
 
     /// Whether the saved last character `kind` is waiting to join this level's squad (Reloaded's own).
@@ -568,7 +594,8 @@ impl Campaign {
     /// reserve ammo, grenades, Medkits and the other items, in the store's (category, index)
     /// order (play_inventory.rs `carried_stacks`). Logged with BF_FLAG_LOG.
     pub fn save_squad(&mut self, game: &Game, player: &Player, squad: &Squad, reserve: &super::ammo::Reserve, kits: &super::grenade::GrenadeKits) {
-        // (Reloaded's own: the character in control is the last played one kept with the camp)
+        // (Reloaded's own: the character in control is the last played one kept with the camp,
+        // unless it is a joined extra marine: then the mission's leader stays)
         self.controlled(player.kind);
         let pair = super::inventory::item_pair(game, kits, player.item);
         for u in std::iter::once(player).chain(squad.0.iter()).filter(|u| u.in_squad()) {
@@ -797,13 +824,15 @@ pub fn begin_level(mut campaign: ResMut<Campaign>, game: Res<GameData>, map: Res
     // (the level's leader is in control until `restore_squad` puts the saved last played
     // character in `Player` or waits for its join)
     c.player_kind = player.kind;
+    c.main_squad = game.missions.squad.clone();
+    c.leader = player.kind;
     let mission = game.missions.mission_of(&current.0);
     c.objectives = mission.map(|(m, _)| m.objectives.clone()).unwrap_or_default();
     let Some(level) = map.0.as_ref().filter(|_| c.in_mission) else { c.carried = false; return };
     let squad_type = |kind: u32| game.character_type(kind).is_some_and(|t| t.player_type);
     // (a spawn-trigger without h_0fa4f510 joins its squad type whatever the save-game slots say:
     // the tutorial's V-squad; a saved last character with one waits for that join, while one
-    // without (the start-marine spawns) needs its slot alive to be kept)
+    // without (the start-marine spawns) is dropped for the level's leader in `begin_level`)
     let join_capable: Vec<u32> = level.triggers.iter().filter_map(|t| match t.class {
         Class::Spawn { template, member_check: false, .. } => level.objects.iter().find(|o| o.name == template && o.tag == h("character-object")).map(|o| o.kind),
         _ => None,
@@ -813,6 +842,16 @@ pub fn begin_level(mut campaign: ResMut<Campaign>, game: Res<GameData>, map: Res
     let missing = mission.map_or(0, |(_, z)| z.unavailable.len());
     let extras: Vec<u32> = game.missions.extras.iter().copied().take(missing).collect();
     c.joinable = extras.iter().copied().filter(|k| join_capable.contains(k)).collect();
+    // (Reloaded's own: a joined extra marine (the tutorial's V-squad) is not carried to the next
+    // mission: a saved last character that is an extra without a join-capable spawn here is
+    // dropped, so the level starts as its leader (tex) and the extra's start-marine spawn is taken
+    // away)
+    if let Some(kind) = c.drop_unjoinable_extra(&game.missions.extras) {
+        if c.log {
+            println!("flags: the last played {} is an extra marine here: starting as {} (Reloaded's own)",
+                     c.type_name(kind), c.type_name(c.leader));
+        }
+    }
     // the session's +0xb4 (0x841e0): FUN_0007f730 runs it for a level asked for that is its mission's
     // first zone (the session's +0x6c, compared in any case: FUN_00234c90) or that no mission has; a
     // later zone keeps the slots the last zone's save left (a campaign resumed there, its file's)
@@ -849,8 +888,9 @@ pub fn begin_level(mut campaign: ResMut<Campaign>, game: Res<GameData>, map: Res
             c.reset(&[item.as_slice(), &[h("amount")]].concat(), "FUN_00089ea0: the saved squad store cleared");
         }
         // FUN_00084230: the zone's squad members alive (+0xec), then the extras in the places of
-        // those it lacks (+0xf0), alive if a player controls them; a saved last character among
-        // them without a join-capable spawn also stays alive so its start-marine spawn is kept
+        // those it lacks (+0xf0), alive if a player controls them (the leader at a mission's first
+        // zone, so the tutorial's V-squad join through their spawns and m01_a's start-marine spawns
+        // are taken away)
         let present: Vec<u32> = match mission {
             Some((_, zone)) => game.missions.squad.iter().copied().filter(|k| !zone.unavailable.contains(k) && game.character_type(*k).is_some()).collect(),
             None => vec![],
@@ -861,9 +901,8 @@ pub fn begin_level(mut campaign: ResMut<Campaign>, game: Res<GameData>, map: Res
                      mission.map_or(String::new(), |(_, z)| names(&z.unavailable)));
         }
         let controlled = c.player_kind;
-        let saved_extra = c.last_character.filter(|k| extras.contains(k) && !c.joinable.contains(k));
         let fills: Vec<(u32, bool)> = present.iter().map(|&k| (k, true))
-            .chain(extras.iter().map(|&k| (k, k == controlled || Some(k) == saved_extra))).collect();
+            .chain(extras.iter().map(|&k| (k, k == controlled))).collect();
         for (n, (kind, alive)) in (1..=SLOTS).zip(fills) {
             let why = format!("FUN_00084230: slot {n}, {}", c.type_name(kind));
             // (the type's name in an int record, as its bits: `slot_of` reads it back)
@@ -1049,7 +1088,8 @@ pub(crate) fn deaths(mut campaign: ResMut<Campaign>, game: Res<GameData>, player
     if !c.in_mission {
         return;
     }
-    // (Reloaded's own: the campaign's last played character follows control each frame; a saved
+    // (Reloaded's own: the campaign's last played character follows control each frame, except a
+    // joined extra marine (the tutorial's V-squad), which leaves the mission's leader; a saved
     // character waiting for its join stays the last played one until it takes control or the
     // player switches to another)
     if c.save.is_some() {
@@ -1536,6 +1576,51 @@ mod tests {
         world.insert_resource(Squad(vec![Player::new(0)]));
         world.run_system_once(restore_squad).expect("restore_squad");
         assert!(!world.resource::<Campaign>().awaits_character(marine), "a dead extra marine doesn't wait");
+    }
+
+    /// A joined extra marine (the tutorial's V-squad) is the controlled character but not the
+    /// campaign's last played one: the mission's leader stays, so the next mission starts as tex.
+    #[test]
+    fn an_extra_marine_does_not_become_the_last_played_character() {
+        let (tex, marine) = (squad_type(3), 0xA5A5_0001u32);
+        let mut c = Campaign { main_squad: vec![tex], leader: tex, ..Default::default() };
+        c.controlled(marine);
+        assert_eq!(c.player_kind, marine, "the extra marine is the controlled character");
+        assert_eq!(c.last_character, Some(tex), "the campaign keeps the leader as the last played character");
+        c.controlled(tex);
+        assert_eq!((c.player_kind, c.last_character), (tex, Some(tex)));
+    }
+
+    /// A saved extra marine without a join-capable spawn in this level (the tutorial's V-squad in
+    /// m01_a) is dropped for the level's leader; a joinable one waits for its join.
+    #[test]
+    fn a_saved_extra_marine_is_dropped_where_it_cannot_join() {
+        let (tex, marine) = (squad_type(3), 0xA5A5_0001u32);
+        let mut c = Campaign { last_character: Some(marine), leader: tex, joinable: vec![], ..Default::default() };
+        assert_eq!(c.drop_unjoinable_extra(&[marine]), Some(marine));
+        assert_eq!(c.last_character, Some(tex), "the leader stays where the extra cannot join");
+        let mut c = Campaign { last_character: Some(marine), leader: tex, joinable: vec![marine], ..Default::default() };
+        assert_eq!(c.drop_unjoinable_extra(&[marine]), None);
+        assert_eq!(c.last_character, Some(marine), "a joinable extra waits for its join");
+    }
+
+    /// A saved joined marine restored in the tutorial doesn't stay the campaign's last played
+    /// character: the mission's leader does, so the next mission starts as tex.
+    #[test]
+    fn a_restored_joined_marine_leaves_the_leader_as_the_last_played_character() {
+        let (tex, marine) = (squad_type(3), 0xA5A5_0001u32);
+        use bevy::ecs::system::RunSystemOnce;
+        let mut c = Campaign { flags: flags_tree(), in_mission: true, last_character: Some(marine), main_squad: vec![tex], leader: tex, ..Default::default() };
+        c.save = Some("C1".into());
+        let mut world = World::new();
+        world.insert_resource(c);
+        world.insert_resource(Player::new(3));
+        let mut joined = Player::new(2);
+        joined.kind = marine;
+        world.insert_resource(Squad(vec![joined]));
+        world.run_system_once(restore_squad).expect("restore_squad");
+        assert_eq!(world.resource::<Player>().kind, marine, "the joined marine takes control");
+        assert_eq!(world.resource::<Campaign>().last_character, Some(tex), "the campaign keeps the leader as the last played character");
     }
 
     /// A saved last character isn't counted as controlled before it joins; its alive save-game
