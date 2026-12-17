@@ -143,7 +143,7 @@
     they're placed ([placed-effect-objects.md](../maps/placed-effect-objects.md), "Held out"),
     and none has been checked against footage. `BF_PLACED_FX_VARIANTS=1` runs them at the
     game's here as well.
-  * **Not done:** the type's sounds (no effect copy plays any: the pad's h_fe848a00, which the
+  * **Not done:** the type's sounds (no effect copy plays any but one with damage areas, #782 below: the pad's h_fe848a00, which the
     code map reads the game as playing through FUN_0021abe0 for its sound entry's 0.534 s
     play-length and a 0.75 s fade, the flash's h_029cd51a, the campfires' loop), a destroyer that ramps an effect out over its
     duration (FUN_0021c3e0: e01's and e16's `trigger_destroyer_FOUT`, e34's `trigger_destroyer462`
@@ -174,6 +174,33 @@
     6 and 8 s), sdm_e34, e34 (its flashes at 8.9 s) and m07_a (the held-out shieldgen_27m);
     main's newest build, 1c3c3ca, matches 2227d93 on the tutorial, sdm_e34 and e34 runs; the
     sorted `BF_SCHEDULE_DUMP=1` lines are the same (685).
+* **Effect copies' damage areas (#782).** What the game does: the copy's tick (0x21b7a0) runs its
+  type's sounds (FUN_0021abe0), damage areas (FUN_0021ade0) and shakes (FUN_0021b220) each frame one
+  of its ALE slots is filled, as any effect object's, measured from the trigger's transform where
+  FUN_00209620 put the copy; the copy has no owner (neither FUN_00209620 nor FUN_000dfd90 sets its
+  +0xcc). So m01_a's plate h_17dca347 blows the wooden door h_f57ff5f9 open: router h_198d2450 has
+  h_05db63f1 make the blast h_1ce6167d at (20.48, 115.05, -11.68) (130 EXPLOSION a second for 1 s within
+  4 m, falloff 2), whose area breaks the door (40 HP, x10 for Type 10) on its first tick, and
+  h_e2014f21 the minigun feral behind it; the door's DESTROYED disables h_05db63f1 (its action 3),
+  so a door the player breaks first sets off no blast. Before #782 the copy was its look alone, and
+  the door stayed shut.
+  * **Now** (`spawn_copy`): a copy whose type has damage areas or shakes is also handed to
+    play_effects.rs (`EffectSpawn::of_trigger`, [effects.md](../effects.md) "Starting one"), which
+    starts its areas, shakes and sounds (in 3D at the copy's place by their library entries'
+    distances, FUN_0021abe0 -> FUN_00179250) and throws the loose bodies, by the game's rules, in the
+    spawn's own frame (the effects' log reads the sim time after `update_player`'s step, the trigger
+    log the clock before it: 2.20 and 2.27 s are one frame); its look stays `spawn_copy`'s (one set of
+    ALE effects, and no light effect for a copy that doesn't stay: the blast's h_0f220d41 isn't shown). The trigger log says
+    so: `trigger_spawn276 spawns h_1470cdc4 (effect h_1ce6167d: 5 ALE effects, its 1 damage areas,
+    0 shakes and 1 sounds started) at [20.48, 115.05, -11.68]`. 75 copies on 15 levels have such a
+    type: m01_a's, m05_b's, m05_y's and m09_b's door blasts (h_1ce6167d), m09_b's blood sprays
+    (h_f074914c, #504's marine), the m09 and m14 levels' h_f5daccaf, and e01's, e05's, e23's,
+    m04_c's, m05_a's and m14_d's.
+  * **Not done:** the other copies' sounds (above), and the squared falloff at the game's frame
+    time (#504).
+  * **Checked:** [effects.md](../effects.md), "Verified" (#782): m01_a's door and its feral, Tex
+    hurt within the 4 m and nobody outside it, m05_b's door, m09_b's marine, and a Frag, a barrel
+    and the tutorial's lava bursts unchanged.
 * **The squad's start (#102).** A squad member (Brutus, Flint, Hawk, Tex) that a spawn-trigger
   spawns starts on the ground under that trigger's transform, named as its copy (`SquadSpawns`,
   play.rs `player_at_start`): the tutorial's Tex at (65.55, 25.25, 74.03), where take03 has him
