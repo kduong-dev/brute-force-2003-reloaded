@@ -66,7 +66,8 @@
 
 `BF_SKILL_LOG=1` prints the briefcase model loaded, its hardpoint, the left-hand attach and the
 drop. `BF_TRIGGER_LOG=1` prints each population count and its answer. `BF_PICKUP_LOG=1` prints
-the take, `BF_FLAG_LOG=1` the campaign flag write.
+the take, `BF_FLAG_LOG=1` the campaign flag write. `BF_TEST_HURT=<name>,<amount>:bio,<s>` deals
+a bioreactive (type 3) hit; `BF_BIO_LOG=1` prints the vaporise.
 
 ### Verified
 
@@ -102,6 +103,14 @@ the take, `BF_FLAG_LOG=1` the campaign flag write.
     same drop, pickup, flag, population and +2000 score happen, but the farcast script reports
     `not played (BF_SCRIPT=off)`; the opening cutscene alone keeps the cutscene bit's no-damage
     rule, so BF_TEST_HURT does not kill Kingman until it ends.
+* **Bioreactive kill** (same run with `BF_TEST_HURT=h_f1d64445,400:bio,2.5` and `BF_BIO_LOG=1`,
+  the other hits unchanged): the boss takes the type-3 hit at 2.53 s. `BF_BIO_LOG` prints `Edward
+  Kingman vaporised at [136.43, 32.20, 35.95], max HP 311, bio 311.0 -> 0, killer none`, and
+  `BF_SKILL_LOG` prints `drops the briefcase h_f81fabb7 at [136.49, 32.08, 35.61]` (that log
+  line's clock is the character's, 2.47 s). The pickup at 3.60 s sets
+  `missions/m03/h_0d4a7b37/state 0 -> 1`, the population h_048eefa7 answers true, score
+  h_1295a948 adds +2000, the farcast pad enables, and the end screen is MISSION SUCCESSFUL,
+  objectives 4 / 4, cash $16920 / $22860.
 
 ### Not done
 

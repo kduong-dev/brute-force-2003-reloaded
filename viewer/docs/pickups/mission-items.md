@@ -205,4 +205,8 @@ and the runs below check them against the levels' own scripts, not against a tak
     living characters killed, the threshold-0 population h_048eefa7 answers true at 2.80 s (it
     answers false while any is alive); the associates objective h_e41bae21 (h_f0a17e4c), score
     +2000 (h_1295a948; +1200 at STANDARD) and the farcast ending follow, and the end screen is
-    MISSION SUCCESSFUL 4 / 4, cash $16920 / $22860.
+    MISSION SUCCESSFUL 4 / 4, cash $16920 / $22860. The same run with the boss hit by a
+    bioreactive hit (`BF_TEST_HURT=h_f1d64445,400:bio,2.5`, `BF_BIO_LOG=1`) vaporises him at
+    2.47 s (`Edward Kingman vaporised ... bio 311.0 -> 0`), and he still drops the briefcase at
+    [136.49, 32.08, 35.61]; Tex takes it at 3.60 s, sets the flag, and the mission ends the same
+    way (MISSION SUCCESSFUL 4 / 4, $16920 / $22860).
