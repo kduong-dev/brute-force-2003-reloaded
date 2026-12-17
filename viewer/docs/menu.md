@@ -122,16 +122,16 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     and squad deathmatch's tip line ("Kill all members of the enemy squad to score a point!").
   * **SELECT SQUAD** (`Teams`), the game's page, shown in squad deathmatch only: **Team 1** and
     **Team 2** with their squads' names in the game's body font (as its page has them) between
-    arrows (on the selected row only), **VS** between them. Each team is assigned one of eight
+    arrows (on the selected row only), **VS** between them. Each team is assigned one of nine
     squads: game-options' `<squad>` list, the game's five squad deathmatch squads (Brute Force,
-    Feral Hunting Pack, Shrike Raiders, Seer Coven, Ferguson Platoon), then the demo's three
-    (character_class::SQUADS: Terrorist Cell, Kingman Posse, Mutant Horde; play_menu.rs `gather`;
-    a squad the string table has no name for is `squad h_<id>`). Team 1 opens on Brute Force and
-    Team 2 on Feral Hunting Pack; Left / Right walk each row round the list. Each team's portrait
-    stands in the panel's right-hand column, centred on its own row: a game squad's is its
+    Feral Hunting Pack, Shrike Raiders, Seer Coven, Ferguson Platoon), then Reloaded's four
+    (character_class::SQUADS: Terrorist Cell, Kingman Posse, Mutant Horde, V-Squad; play_menu.rs
+    `gather`; a squad the string table has no name for is `squad h_<id>`). Team 1 opens on Brute
+    Force and Team 2 on Feral Hunting Pack; Left / Right walk each row round the list. Each team's
+    portrait stands in the panel's right-hand column, centred on its own row: a game squad's is its
     `<squad image>` picture, the Kingman Posse's the cut squad's group picture (h_19f9d1f0 of the
-    front end's `splash_screen` library), and the Terrorist Cell and the Mutant Horde have none
-    (the data has no picture for them). The squads' locks aren't drawn: the game shows one only
+    front end's `splash_screen` library), and the Terrorist Cell, the Mutant Horde and the V-Squad
+    have none (the data has no picture for them). The squads' locks aren't drawn: the game shows one only
     for a squad another player already has.
   * **JOIN SQUAD DEATHMATCH** (`Members`), the game's join page for the demo's one player: the
     profile line ("Select Profile DEFAULT"), **Select Team** (which of the two squads you play in;
@@ -144,9 +144,11 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     squad slot the player controls (`Rules::character`; `BF_CHARACTER` still wins) and the other
     three their squadmates: the four take the squad's types on the map (play_bots.rs
     `team_types`: the type each member's game-options character names in the squad's library,
-    #339, or the demo squad's seat). Those types load with the map (`play.rs`
+    #339, or the reloaded squad's seat). Those types load with the map (`play.rs`
     `load_match_squads`: a game squad's four out of mp_common's `sdm_*` library with their
-    models, a demo squad's classes out of the campaign archives their bases come from), so the
+    models, a class squad's classes out of the campaign archives their bases come from, and for
+    the V-Squad's Confed Marine, whose base is the Ferguson Platoon's sdm_ferg type, that library
+    and its four types as for the Ferguson Platoon squad), so the
     squad SELECT SQUAD picked is the one played, its four seated round the radar by their types'
     HUD slots (h_072ab4af; FUN_000c84e0: `play.rs` `seat_squad`, as the test map's predefined
     squads are seated), not by the squad page's member order; a demo squad's member names on the

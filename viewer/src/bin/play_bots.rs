@@ -25,8 +25,8 @@
 //! The squads are the game's own (game-options' `<squad>` list, the five the front end's squad
 //! page offers first: Brute Force, Feral Hunting Pack, Shrike Raiders, Seer Coven, Ferguson
 //! Platoon), each member the type its entry's character names in the squad's library, and the
-//! demo's three after them (character_class::SQUADS: the Terrorist Cell, the Kingman Posse and the
-//! Mutant Horde), each member the type of its seat (`team_types`).
+//! four after them (character_class::SQUADS: the Terrorist Cell, the Kingman Posse, the Mutant
+//! Horde and the V-Squad), each member the type of its seat (`team_types`).
 //!
 //! Test hook: `BF_MATCH`'s third value (play_match.rs `Rules::parse`), `"0.5,10,2"` for two extra
 //! squads, and its fourth and fifth the two teams' squads (`team_types`: `"0.5,10,0,1,2"` with
@@ -81,9 +81,9 @@ fn add(squad: &mut Squad, types: &[Option<u32>; SQUAD_SIZE], team: u8, at: usize
 /// `Assets2::squads`): game-options' squad deathmatch squads in the file's order
 /// (`Game::option_squads`: Brute Force, Feral Hunting Pack, Shrike Raiders, Seer Coven, Ferguson
 /// Platoon), each member the type its `<squad>` entry's character names (`GameCharacter::squad_type`,
-/// the type of that name in the squad's library: #339), then the demo's three squads of classes
-/// (`character_class::SQUADS`: Terrorist Cell, Kingman Posse, Mutant Horde), each member the type
-/// of its seat (`Squad::type_key`). A type the map hasn't loaded with its model keeps its slot's
+/// the type of that name in the squad's library: #339), then Reloaded's four squads of classes
+/// (`character_class::SQUADS`: Terrorist Cell, Kingman Posse, Mutant Horde, V-Squad), each member
+/// the type of its seat (`Squad::type_key`). A type the map hasn't loaded with its model keeps its slot's
 /// own (the squad menu's rule: play_testsquad.rs `presets`).
 pub fn team_types(game: &Game, place: usize) -> Option<[Option<u32>; SQUAD_SIZE]> {
     let loaded = |k: u32| game.character_type(k).is_some_and(|t| game.has_model(t));

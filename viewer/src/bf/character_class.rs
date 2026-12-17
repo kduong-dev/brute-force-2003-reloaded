@@ -48,19 +48,24 @@
 //! **Squads and seats.** The slot is a property of the type (above), but the demo's own squads
 //! seat a character per squad: the Supermutant is at the right of both the Mutant Horde and the
 //! Kingman Posse (slot 2), his own type in the Horde and a type of his own in the Posse; a seat may
-//! also give a slot other than the home one (none of the three squads does since #667 made the
-//! Posse's mutant the Ugly, at the bottom in both). A `Squad` lists four `Seat`s (a class, the slot it
+//! also give a slot other than the home one (none of the four squads does: #667's Posse mutant
+//! is the Ugly, at the bottom in both its squads, and the V-Squad's four sit in their home slots).
+//! A `Squad` lists four `Seat`s (a class, the slot it
 //! takes there, and why). A class has one home squad, `Class::library`: its own key's type is that
 //! squad's member. In another squad the same character is a type of its own with the squad's
 //! library and the seat's slot (`Class::apply_seated`, the key `<class key>@<library>`: the game
 //! does the same, each squad's library having its own type of every member, with the slot in it),
 //! so its place on the radar, its skull and its footsteps all follow the seat.
 //!
-//! The classes of #394 are the eight characters of the demo's three own squads (the Terrorist
-//! Cell, the Kingman Posse and the Mutant Horde, play_testsquad.rs); #395 adds the cut characters
-//! the data has only pictures for. **Real** values are the data's (the base type's own, or the cut
-//! roster's remains); **rule** values are the demo's by the rule above; **guess** values are the
-//! demo's with no rule behind them. The rule and the guesses are demo-own.
+//! The classes are the eight characters of Reloaded's three own squads of #394 (the Terrorist
+//! Cell, the Kingman Posse and the Mutant Horde, play_testsquad.rs) and the four of the V-Squad
+//! (the product owner's request of 2026-12-17: the campaign V-squad's marines Sgt. Gonzales,
+//! Private Cogburn and Corporal Stout, and the Ferguson Platoon's Confed Marine, whose base is a
+//! squad deathmatch type of mp_common rather than a campaign type: `CONFED_MARINE`); #395 adds
+//! the cut characters the data has only pictures for. **Real** values are the data's (the base
+//! type's own, or the cut roster's remains); **rule** values are Reloaded's own by the rule
+//! above; **guess** values are Reloaded's with no rule behind them. The rule and the guesses are
+//! Reloaded's own.
 //!
 //! What a class does not copy from the sdm types, because the rule table doesn't list it: their
 //! shared AI block (alignment 0, vision 80, half-fov 90 ...: the demo's squad AI is its own).
@@ -195,24 +200,51 @@ pub struct ExtraGun {
 }
 
 /// The guns the demo's armed classes carry (#421; the Terrorist's MK-ASLT since 2026-12-17, in
-/// place of the Ion Beamer h_ea241276), by the object type name of each weapon's data entry: the
-/// `<base name>` of the entry named by its stringtable name, which is the key
+/// place of the Ion Beamer h_ea241276; the V-Squad's three marines' guns of 2026-12-17, in place
+/// of the campaign type's Confed LZR-23 h_197bfb0e), by the object type name of each weapon's
+/// data entry: the `<base name>` of the entry named by its stringtable name, which is the key
 /// `CharacterType::weapons` lists (the Kman Auto's h_19d816bc -> h_eae7f2e3 checks the reading).
 /// Saryl-45 h_fe7d9105 -> h_1c8e42e0 (e16's objecttypes-e16.xml line 6050), Bower 20
 /// h_fd5e544f -> h_fa9e169d (line 6005), Foley 356 Tact h_173f0051 -> h_e93533d1 (e01's line
 /// 5178), Jax-iP h_f71e9371 -> h_fc8af8aa (e23's line 6791), MK-ASLT h_097d01c8 -> h_0c3db625
-/// (e16's line 6096; ammo-type 2, 48 a clip).
+/// (e16's line 6096; ammo-type 2, 48 a clip), L-Shot-75 h_f88e108c -> h_f14691fc (e16's line
+/// 6314; ammo-type 1, 12 a clip) and Jax-iR h_f6cb627f -> h_fa1e9bc8 (e13's line 3996;
+/// ammo-type 3, 24 a clip).
 pub const SARYL_45: u32 = 0x1C8E_42E0;
 pub const BOWER_20: u32 = 0xFA9E_169D;
 pub const FOLEY_356: u32 = 0xE935_33D1;
 pub const JAX_IP: u32 = 0xFC8A_F8AA;
 pub const MK_ASLT: u32 = 0x0C3D_B625;
+pub const L_SHOT_75: u32 = 0xF146_91FC;
+pub const JAX_IR: u32 = 0xFA1E_9BC8;
+
+/// An archive that defines each gun the armed classes carry (the `guns` of the five classes #421
+/// arms and of the V-Squad's three marines, and Kingman's Kman Auto `extra_gun`), for
+/// `Game::load_weapon_assets`: where a match's loaded data lacks a class's gun, `play.rs`
+/// `load_match_squads` loads its definition and model from it. The multiplayer bank has Saryl-45,
+/// Bower 20, Foley 356 Tact and MK-ASLT; the sdm maps have Jax-iR and (all but sdm_e01) L-Shot-75
+/// (`sdm_e40` is the first of them by name that has it); no sdm map has the Jax-iP, only campaign
+/// levels (e23, the mutants' base's level, among them); the Kman Auto is in m03_c, Kingman's base's
+/// level.
+pub const GUN_ARCHIVES: [(u32, &str); 8] = [
+    (SARYL_45, "mp_common"),
+    (BOWER_20, "mp_common"),
+    (FOLEY_356, "mp_common"),
+    (JAX_IP, "e23"),
+    (MK_ASLT, "mp_common"),
+    (L_SHOT_75, "sdm_e40"),
+    (JAX_IR, "sdm_e40"),
+    (KMAN_AUTO, "m03_c"),
+];
 
 /// Their ammo items, and what a class carries of each (guess: half the item's stack, about the
-/// share the sdm types carry): the 11mm (h_12302d03, stack 50), Sonic h_ef0c4c1e (200), Particle
-/// h_fc0d262e (200) and Shotgun h_e5d6b39e (80) Ammo (`docs/pickups/ammo-boxes.md`). No class
-/// carries the Energy Ammo h_15c866a4 (200) since the Terrorist's request of 2026-12-17 gave it
-/// the MK-ASLT and 120 High ROF Ammo.
+/// share the sdm types carry; the High ROF Ammo is the sdm types' own 120): the 11mm
+/// (h_12302d03, stack 50; the Ugly Mutant's and the L-Shot-75's 25), Sonic h_ef0c4c1e (200; the
+/// Filthy Mutant's and the Jax-iR's 100), Particle h_fc0d262e (200) and Shotgun h_e5d6b39e (80)
+/// Ammo (`docs/pickups/ammo-boxes.md`). No class carries the Energy Ammo h_15c866a4 (200) since
+/// the Terrorist's request of 2026-12-17 gave it the MK-ASLT and 120 High ROF Ammo (the count
+/// the sdm Hawk, McTavish, Gunthar Ghent and Shrike Soldier carry: `HIGH_ROF_AMMO`), as the
+/// V-Squad's Corporal Stout does now.
 pub const AMMO_11MM: u32 = 0x1230_2D03;
 pub const SONIC_AMMO: u32 = 0xEF0C_4C1E;
 pub const PARTICLE_AMMO: u32 = 0xFC0D_262E;
@@ -242,7 +274,9 @@ pub struct Class {
     /// `surface.footsteps[footstep_type]`), as the sdm types do. Its seat in a squad
     /// (`Seat::slot`) may differ; that makes a type of its own with that slot
     pub slot: i64,
-    /// its portrait: a face texture of common's library (32 x 32), None for the "?"
+    /// its portrait: a face texture of common's library (32 x 32), None to keep the base type's
+    /// own portrait where it has one (the V-Squad marines': their campaign types' h_f9d94425),
+    /// else the "?" (0)
     pub face: Option<&'static str>,
     /// its speeds when they aren't the base's (crouch walk, walk, run, dash)
     pub speeds: Option<[f32; 4]>,
@@ -253,7 +287,7 @@ pub struct Class {
     pub extra_gun: Option<ExtraGun>,
     /// the guns it carries in place of the base type's (`CharacterType::weapons`'s archetype name
     /// hashes), with the ammo item `ammo` for them, None for the base's own: the five classes #421
-    /// arms
+    /// arms and the V-Squad's three marines (2026-12-17)
     pub guns: Option<&'static [u32]>,
     /// its camera block (`CharacterType::camera`: the follow camera's boom is its walk, the death
     /// camera's framing its dead): the deathmatch types' 2.9 - 4 m, not the campaign enemies' 1.55 m
@@ -275,9 +309,9 @@ pub struct Class {
 pub const RULE: [Why; 8] = [
     ("damage-multiplier", Origin::Real, "1: the campaign type's own (every campaign enemy's) and 19 of the 20 sdm types'"),
     ("player flag h_e78efbb2", Origin::Rule, "true on all 20 sdm types"),
-    ("vulnerabilities", Origin::Rule, "none: the campaign type's stripped, as on 15 of the 20 sdm types (the Shrikes and hounds keep one)"),
-    ("shield", Origin::Real, "none: no campaign enemy of the eight has one"),
-    ("radar-range", Origin::Rule, "60 m: the sdm humans' and ferals' (the product owner's brief for all eight)"),
+    ("vulnerabilities", Origin::Rule, "none: stripped from the base type, as on 15 of the 20 sdm types (the Shrikes and hounds keep one)"),
+    ("shield", Origin::Real, "none: the base type has none (so does every campaign type of the classes)"),
+    ("radar-range", Origin::Rule, "60 m: the sdm humans' and ferals' (the product owner's brief for the eight classes, kept for the V-Squad's four)"),
     ("kill reward", Origin::Rule, "0: all 20 sdm types"),
     ("skull", Origin::Rule, "the slot's, skull_tex / _flint / _brutus / _hawk for 1 - 4, on all 20 sdm types"),
     ("skill block", Origin::Real, "the base type's skill-set, stamina cost and recovery and max-stamina 100, kept"),
@@ -908,10 +942,172 @@ pub const FILTHY: Class = Class {
     ],
 };
 
-/// Every class #394 makes (the Terrorist Cell's four, then the Mutant Horde's): the types of their
-/// own keys, in the order the NPC menu's data lists them. `Game::add_classes` adds those whose base
-/// type is loaded, and a type of its own for each seat in another squad's library.
-pub const CLASSES: [&Class; 8] = [&KINGMAN, &SUBVERSIVE, &RED_HAND, &TERRORIST, &SUPERMUTANT, &MOLOTOV, &UGLY, &FILTHY];
+/// Sgt. Gonzales, the V-Squad's sergeant (Reloaded's own squad, the product owner's request of
+/// 2026-12-17): e01's campaign type h_ef8787e4, one of the V-squad's marines of
+/// `common/campaign-bf.xmb` h_1f45a087 (Sgt. Gonzales, Private Cogburn, Corporal Stout;
+/// `docs/campaign.md`), with:
+///  - hit points 90 (real: the campaign type's own, inside the sdm types' band of 45 - 95);
+///  - home slot 2, Flint's place at the right (real: the campaign type's HUD slot h_072ab4af 2);
+///  - its portrait kept (real: the campaign type's h_f9d94425 h_ff145ed2, a 32 x 32 face in
+///    common's textures; face None keeps the base type's);
+///  - the L-Shot-75 and 25 11mm Ammo h_12302d03 (guess: the product owner's request of 2026-12-17,
+///    in place of the campaign type's Confed LZR-23; the count is half the ammo item's stack of
+///    50, as the Ugly Mutant's), his 2 frag grenades h_060f95f7 kept (real: the base's inventory),
+///    speeds 3 / 3.6 / 7.8 / 8.5 kept (real: the same ms_militia values the Ferguson four carry)
+///    and the Orbital Beam of its skill block (real: CSKILL_ORBITAL_BEAM 9, cost 99, recovery 0,
+///    one beam a life; docs/skills/other-characters-skills.md);
+///  - the camera `CAMERA_COMMON` (3.2 m at 1 degree alive, 3.5 m dead), not the campaign type's
+///    1.55 m at 10 (rule: the common set, as every class).
+/// Its key is Reloaded's own (guess: the data has no mp_ name for the marine).
+pub const GONZALES: Class = Class {
+    key: "mp_sgt_gonzales",
+    base: "sgt. gonzales@e01",
+    library: "v_squad",
+    hitpoints: 90.0,
+    slot: 2,
+    face: None,
+    speeds: None,
+    ammo: Some((AMMO_11MM, 25)),
+    extra_gun: None,
+    guns: Some(&[L_SHOT_75]),
+    camera: CAMERA_COMMON,
+    skill: None,
+    why: &[
+        ("name", Origin::Guess, "mp_sgt_gonzales h_184cf5ca: Reloaded's own, the data has no mp_ name for him"),
+        ("hitpoints", Origin::Real, "90: his e01 campaign type's own (h_ef8787e4), inside the sdm types' band"),
+        ("face", Origin::Real, "the campaign type's own portrait kept, h_ff145ed2 (32 x 32, common's textures): face None"),
+        ("gun", Origin::Guess, "the L-Shot-75 h_f14691fc and 25 11mm Ammo h_12302d03, in place of the campaign type's Confed LZR-23 (the 2 frag grenades h_060f95f7 kept): the product owner's request of 2026-12-17; the count is a guess, half the ammo item's stack of 50, as the Ugly Mutant's"),
+        ("skill", Origin::Real, "the Orbital Beam, CSKILL_ORBITAL_BEAM 9, cost 99, recovery 0: his campaign type's block kept (one beam a life, docs/skills/other-characters-skills.md)"),
+        ("speeds", Origin::Real, "3 / 3.6 / 7.8 / 8.5, his campaign type's kept: the Ferguson four's values on the same ms_militia"),
+        ("camera", Origin::Rule, "3.2 1 0 alive, dead 3.5 5 0: the common set, carried by 9 of the 20 sdm types (the Ferguson four); not the campaign type's 1.55 m at 10"),
+    ],
+};
+
+/// Corporal Stout, the V-Squad's corporal (Reloaded's own squad, the product owner's request of
+/// 2026-12-17): e05's campaign type h_fd89e6c8, one of the V-squad's marines (`common/campaign-bf.xmb`
+/// h_1f45a087), with:
+///  - hit points 90 (real: the campaign type's own, inside the sdm types' band of 45 - 95);
+///  - home slot 3, Brutus's place at the bottom (real: the campaign type's HUD slot h_072ab4af 3);
+///  - its portrait kept (real: the campaign type's h_f9d94425 h_e4b07fde, a 32 x 32 face in
+///    common's textures; face None keeps the base type's);
+///  - the MK-ASLT and 120 High ROF Ammo h_02735ad0 (guess: the product owner's request of 2026-12-17,
+///    in place of the campaign type's Confed LZR-23; the count is the sdm types' 120, as the
+///    Terrorist's), his 6 frag grenades h_060f95f7 kept (real: the base's inventory), speeds
+///    3 / 3.6 / 7.8 / 8.5 kept (real) and the Orbital Beam of its skill block (real:
+///    CSKILL_ORBITAL_BEAM 9, cost 99, recovery 0, one beam a life);
+///  - the camera `CAMERA_COMMON` (3.2 m at 1 degree alive, 3.5 m dead), not the campaign type's
+///    1.55 m at 10 (rule: the common set, as every class).
+/// Its key is Reloaded's own (guess: the data has no mp_ name for the marine).
+pub const STOUT: Class = Class {
+    key: "mp_corporal_stout",
+    base: "corporal stout@e05",
+    library: "v_squad",
+    hitpoints: 90.0,
+    slot: 3,
+    face: None,
+    speeds: None,
+    ammo: Some((HIGH_ROF_AMMO, 120)),
+    extra_gun: None,
+    guns: Some(&[MK_ASLT]),
+    camera: CAMERA_COMMON,
+    skill: None,
+    why: &[
+        ("name", Origin::Guess, "mp_corporal_stout h_0d7c89ef: Reloaded's own, the data has no mp_ name for the marine"),
+        ("hitpoints", Origin::Real, "90: the e05 campaign type's own (h_fd89e6c8), inside the sdm types' band"),
+        ("face", Origin::Real, "the campaign type's own portrait kept, h_e4b07fde (32 x 32, common's textures): face None"),
+        ("gun", Origin::Guess, "the MK-ASLT h_0c3db625 and 120 High ROF Ammo h_02735ad0, in place of the campaign type's Confed LZR-23 (the 6 frag grenades h_060f95f7 kept): the product owner's request of 2026-12-17; the count is a guess, the sdm types' 120 (the Hawk, McTavish, Gunthar Ghent and Shrike Soldier carry it), as the Terrorist's"),
+        ("skill", Origin::Real, "the Orbital Beam, CSKILL_ORBITAL_BEAM 9, cost 99, recovery 0: the campaign type's block kept (one beam a life, docs/skills/other-characters-skills.md)"),
+        ("speeds", Origin::Real, "3 / 3.6 / 7.8 / 8.5, the campaign type's kept: the Ferguson four's values on the same ms_militia"),
+        ("camera", Origin::Rule, "3.2 1 0 alive, dead 3.5 5 0: the common set, carried by 9 of the 20 sdm types (the Ferguson four); not the campaign type's 1.55 m at 10"),
+    ],
+};
+
+/// Private Cogburn, the V-Squad's private (Reloaded's own squad, the product owner's request of
+/// 2026-12-17): e01's campaign type h_f48ed65e, one of the V-squad's marines (`common/campaign-bf.xmb`
+/// h_1f45a087), with:
+///  - hit points 90 (real: the campaign type's own, inside the sdm types' band of 45 - 95);
+///  - home slot 4, Hawk's place at the left (real: the campaign type's HUD slot h_072ab4af 4);
+///  - its portrait kept (real: the campaign type's h_f9d94425 h_e94f5603, a 32 x 32 face in
+///    common's textures; face None keeps the base type's);
+///  - the Jax-iR and 100 Sonic Ammo h_ef0c4c1e (guess: the product owner's request of 2026-12-17,
+///    in place of the campaign type's Confed LZR-23; the count is half the ammo item's stack of
+///    200, as the Filthy Mutant's), his 2 frag grenades h_060f95f7 kept (real: the base's
+///    inventory), speeds 3 / 3.6 / 7.8 / 8.5 kept (real) and the Orbital Beam of its skill block
+///    (real: CSKILL_ORBITAL_BEAM 9, cost 99, recovery 0, one beam a life);
+///  - the camera `CAMERA_COMMON` (3.2 m at 1 degree alive, 3.5 m dead), not the campaign type's
+///    1.55 m at 10 (rule: the common set, as every class).
+/// Its key is Reloaded's own (guess: the data has no mp_ name for the marine).
+pub const COGBURN: Class = Class {
+    key: "mp_private_cogburn",
+    base: "private cogburn@e01",
+    library: "v_squad",
+    hitpoints: 90.0,
+    slot: 4,
+    face: None,
+    speeds: None,
+    ammo: Some((SONIC_AMMO, 100)),
+    extra_gun: None,
+    guns: Some(&[JAX_IR]),
+    camera: CAMERA_COMMON,
+    skill: None,
+    why: &[
+        ("name", Origin::Guess, "mp_private_cogburn h_ebc25f13: Reloaded's own, the data has no mp_ name for him"),
+        ("hitpoints", Origin::Real, "90: his e01 campaign type's own (h_f48ed65e), inside the sdm types' band"),
+        ("face", Origin::Real, "the campaign type's own portrait kept, h_e94f5603 (32 x 32, common's textures): face None"),
+        ("gun", Origin::Guess, "the Jax-iR h_fa1e9bc8 and 100 Sonic Ammo h_ef0c4c1e, in place of the campaign type's Confed LZR-23 (the 2 frag grenades h_060f95f7 kept): the product owner's request of 2026-12-17; the count is a guess, half the ammo item's stack of 200, as the Filthy Mutant's"),
+        ("skill", Origin::Real, "the Orbital Beam, CSKILL_ORBITAL_BEAM 9, cost 99, recovery 0: his campaign type's block kept (one beam a life, docs/skills/other-characters-skills.md)"),
+        ("speeds", Origin::Real, "3 / 3.6 / 7.8 / 8.5, his campaign type's kept: the Ferguson four's values on the same ms_militia"),
+        ("camera", Origin::Rule, "3.2 1 0 alive, dead 3.5 5 0: the common set, carried by 9 of the 20 sdm types (the Ferguson four); not the campaign type's 1.55 m at 10"),
+    ],
+};
+
+/// The V-Squad's Confed Marine (Reloaded's own squad, the product owner's request of 2026-12-17):
+/// the Ferguson Platoon's generic marine, the squad deathmatch type h_fe5ef6c4 of mp_common's
+/// sdm_ferg library (game-options' `<character archetype-name="h_048b8580" h_fa8c572a="h_fe5ef6c4">`),
+/// with:
+///  - hit points 80 (real: the sdm_ferg type's, the Ferguson four's all 80);
+///  - home slot 1, Tex's place at the top (guess: the one place free beside the three V-squad
+///    marines' own slots 2, 3 and 4; the campaign's V-squad has Tex at slot 1);
+///  - face_marine.tga (real: the sdm_ferg type's portrait h_f6754bb8, the name recovered by
+///    hashing);
+///  - the Saryl-45 and 60 Particle Ammo h_fc0d262e (real: the base's inventory), speeds
+///    3 / 3.6 / 7.8 / 8.5 kept (real) and the Orbital Beam of its skill block (real:
+///    CSKILL_ORBITAL_BEAM 9, cost 55, recovery 2.3, the deathmatch Confed Marine's);
+///  - the camera `CAMERA_COMMON` (real: the sdm_ferg type's own block, the common set).
+/// Its base is a deathmatch type, not a campaign type: the class is that type with the seat's slot
+/// (h_072ab4af 1, Tex's skull and footsteps) in Reloaded's library "reloaded/v_squad". The key is
+/// Reloaded's own (guess: "mp_confed_marine" hashes to h_048b8580, the dm Confed Marine's own type
+/// key, so the class takes the squad's name to stay clear of it).
+pub const CONFED_MARINE: Class = Class {
+    key: "mp_vsquad_marine",
+    base: "confed marine@mp_common/sdm_ferg",
+    library: "v_squad",
+    hitpoints: 80.0,
+    slot: 1,
+    face: Some("face_marine.tga"),
+    speeds: None,
+    ammo: None,
+    extra_gun: None,
+    guns: None,
+    camera: CAMERA_COMMON,
+    skill: None,
+    why: &[
+        ("name", Origin::Guess, "mp_vsquad_marine h_186ff89d: Reloaded's own; \"mp_confed_marine\" is the data's mp_ name of the Confed Marine (h_048b8580, the dm type's own key), so the class takes the squad's name"),
+        ("damage-multiplier", Origin::Real, "1: the sdm_ferg type's own (the sdm types' 1, 19 of the 20: the Shrike Hound's 1.8)"),
+        ("hitpoints", Origin::Real, "80: the sdm_ferg type's (h_fe5ef6c4), the Ferguson four's all 80"),
+        ("face", Origin::Real, "face_marine.tga h_f6754bb8: the sdm_ferg type's portrait in common's textures, the name recovered by hashing"),
+        ("gun", Origin::Real, "the Saryl-45 and 60 Particle Ammo (h_fc0d262e), the sdm_ferg type's inventory kept"),
+        ("skill", Origin::Real, "the Orbital Beam, CSKILL_ORBITAL_BEAM 9, cost 55, recovery 2.3: the sdm_ferg type's block kept (the deathmatch Confed Marine's)"),
+        ("speeds", Origin::Real, "3 / 3.6 / 7.8 / 8.5, the sdm_ferg type's kept (the Ferguson four's)"),
+        ("camera", Origin::Real, "3.2 1 0 alive, dead 3.5 5 0: the sdm_ferg type's own block, the common set"),
+    ],
+};
+
+/// Every class (the Terrorist Cell's four, the Mutant Horde's four, then the V-Squad's four in seat
+/// order): the types of their own keys, in the order the NPC menu's data lists them.
+/// `Game::add_classes` adds those whose base type is loaded, and a type of its own for each seat in
+/// another squad's library.
+pub const CLASSES: [&Class; 12] = [&KINGMAN, &SUBVERSIVE, &RED_HAND, &TERRORIST, &SUPERMUTANT, &MOLOTOV, &UGLY, &FILTHY, &CONFED_MARINE, &GONZALES, &STOUT, &COGBURN];
 
 /// A class's seat in a squad (`Squad::members`): the place round the radar it takes there, and
 /// why. The slot is the squad's, not the class's: the same character may sit at the top of one
@@ -1014,8 +1210,30 @@ pub const MUTANT_HORDE: Squad = Squad {
     ],
 };
 
-/// The demo's squads of classes, in the order of the squad menu's rows after the real squads.
-pub const SQUADS: [&Squad; 3] = [&TERRORIST_CELL, &KINGMAN_POSSE, &MUTANT_HORDE];
+/// The V-Squad: the campaign's V-squad marines Sgt. Gonzales, Private Cogburn and Corporal Stout
+/// (`common/campaign-bf.xmb`'s `<h_1f45a087>`, the tutorial's and the missions' extra members;
+/// `docs/campaign.md`) and the Ferguson Platoon's Confed Marine, the product owner's request of
+/// 2026-12-17 (Reloaded's own: the data has no `<squad>` entry, library or name for it). The three
+/// marines sit in their campaign HUD slots (real: h_072ab4af 2, 3 and 4 of their e01 and e05 types:
+/// Gonzales at Flint's place, Stout at Brutus's, Cogburn at Hawk's); the Confed Marine takes
+/// Tex's place at the top (guess: the one slot free; in the campaign's V-squad Tex stands there).
+/// The name is Reloaded's own, in the real squads' style; the library and the hook names are
+/// "v_squad".
+pub const V_SQUAD: Squad = Squad {
+    name: "V-Squad",
+    name_id: None,
+    library: "v_squad",
+    aliases: &["v squad", "vsquad"],
+    members: [
+        Seat { class: &CONFED_MARINE, slot: 1, origin: Origin::Guess, why: "Tex's place at the top: the one place free beside the three V-squad marines' own campaign slots (2, 3 and 4); the campaign's V-squad has Tex there (the player's place)" },
+        Seat { class: &GONZALES, slot: 2, origin: Origin::Real, why: "Flint's place at the right: Sgt. Gonzales's own HUD slot (h_072ab4af 2) on his e01 campaign type" },
+        Seat { class: &STOUT, slot: 3, origin: Origin::Real, why: "Brutus's place at the bottom: Corporal Stout's own HUD slot (h_072ab4af 3) on the e05 campaign type" },
+        Seat { class: &COGBURN, slot: 4, origin: Origin::Real, why: "Hawk's place at the left: Private Cogburn's own HUD slot (h_072ab4af 4) on his e01 campaign type" },
+    ],
+};
+
+/// Reloaded's own squads of classes, in the order of the squad menu's rows after the real squads.
+pub const SQUADS: [&Squad; 4] = [&TERRORIST_CELL, &KINGMAN_POSSE, &MUTANT_HORDE, &V_SQUAD];
 
 impl Squad {
     /// The key of the type of `seat`'s class in this squad: the class's own key where this is its
@@ -1086,7 +1304,7 @@ impl Class {
         t.award.amount = 0.0;
         t.footstep_type = slot;
         t.skull = usize::try_from(slot - 1).ok().and_then(|i| SKULLS.get(i)).copied().unwrap_or(0);
-        t.portrait = self.face.map_or(0, h);
+        t.portrait = self.face.map_or(t.portrait, h);
         t.camera = Some(self.camera);
         if let Some(speeds) = self.speeds {
             t.speeds = speeds;
@@ -1133,7 +1351,10 @@ impl Class {
             skill.skill_set, skill.cost, skill.recovery, t.speeds, items.join(", "), t.damage_multiplier, t.player_type, t.vulnerabilities.len(),
             t.shield.as_ref().map_or("none".to_string(), |s| format!("type {}", s.kind)), skill.radar_range, t.award.amount)];
         let seat_why = seat.map(|s| ("slot", s.origin, s.why));
-        for (name, origin, why) in self.why.iter().copied().chain(seat_why).chain(RULE.iter().copied()) {
+        // (a column of the rule the class gives a row of its own, like the Confed Marine's
+        // damage-multiplier, is listed there only)
+        let own: Vec<&str> = self.why.iter().map(|w| w.0).collect();
+        for (name, origin, why) in self.why.iter().copied().chain(seat_why).chain(RULE.iter().copied().filter(|r| !own.contains(&r.0))) {
             out.push(format!("    {name}: {} ({why})", origin.word()));
         }
         out
@@ -1430,7 +1651,7 @@ mod tests {
         assert_eq!(KINGMAN_POSSE.type_name(trooper), "mp_subversive_marine@kingman_posse");
         assert_eq!((trooper.class.key, trooper.slot), ("mp_subversive_marine", SUBVERSIVE.slot));
         assert!(member_of(h("mp_terrorist@kingman_posse")).is_none());
-        // and the squad and seat of any of the twelve types are found by their key
+        // and the squad and seat of any of the sixteen types are found by their key
         let (squad, member) = member_of(h("mp_supermutant@kingman_posse")).expect("the Posse's Supermutant");
         assert_eq!((squad.library, member.slot, member.class.key), ("kingman_posse", 2, "mp_supermutant"));
         assert!(class_of(h("mp_supermutant@kingman_posse")).is_some_and(|c| c.key == "mp_supermutant"));
@@ -1603,15 +1824,18 @@ mod tests {
         assert_eq!(h("face_terrorist.tga"), 0x0BE4_44B1);
         assert_eq!(h("face_supermutant.tga"), 0xF05A_2AFC);
         assert_eq!(h("face_mutant.tga"), 0xFC5F_519F);
+        // the sdm_ferg Confed Marine's portrait, the name recovered by hashing
+        assert_eq!(h("face_marine.tga"), 0xF675_4BB8);
         assert_eq!(SKULLS, [0xFE6F_A2AF, 0x1834_3E47, 0x19DA_7869, 0x17BD_5B5C]);
         // the item hashes of the ammo boxes (ammo-type 2 and 8)
         assert_eq!((HIGH_ROF_AMMO, BIO_AMMO), (0x0273_5AD0, 0x01C1_965B));
     }
 
     #[test]
-    fn the_eight_classes_are_the_product_owners() {
+    fn the_classes_are_the_product_owners() {
         // (hit points by the owner's choice of 2026-11-07, the home seats by the rule: the boss at slot 1, but the Mutant
-        // Horde's the owner's, #401: the Molotov Mutant at the top, the Supermutant at the right)
+        // Horde's the owner's, #401: the Molotov Mutant at the top, the Supermutant at the right; the V-Squad's four
+        // (2026-12-17) keep the marines' 90 hp and the Confed Marine's 80, in their seats' slots)
         let table: Vec<(&str, f32, i64, Option<&str>)> = CLASSES.iter().map(|c| (c.key, c.hitpoints, c.slot, c.face)).collect();
         assert_eq!(table, vec![
             ("mp_edward_kingman", 95.0, 1, Some("face_kingman.tga")),
@@ -1622,9 +1846,13 @@ mod tests {
             ("mp_mutant_molotov", 55.0, 1, Some("demo_face_mutant_molotov.tga")),
             ("mp_mutant_ugly", 75.0, 3, Some("demo_face_mutant_ugly.tga")),
             ("mp_mutant_filthy", 70.0, 4, Some("demo_face_mutant_filthy.tga")),
+            ("mp_vsquad_marine", 80.0, 1, Some("face_marine.tga")),
+            ("mp_sgt_gonzales", 90.0, 2, None),
+            ("mp_corporal_stout", 90.0, 3, None),
+            ("mp_private_cogburn", 90.0, 4, None),
         ]);
         // every class tells where its values came from; its home slots are taken once in each home squad
-        for library in ["terrorist_cell", "mutant_horde"] {
+        for library in ["terrorist_cell", "mutant_horde", "v_squad"] {
             let mut slots: Vec<i64> = CLASSES.iter().filter(|c| c.library == library).map(|c| c.slot).collect();
             slots.sort();
             assert_eq!(slots, vec![1, 2, 3, 4], "{library}");
@@ -1645,7 +1873,7 @@ mod tests {
     }
 
     #[test]
-    fn the_three_squads_are_the_product_owners_rosters_and_seats() {
+    fn the_squads_are_the_product_owners_rosters_and_seats() {
         let roster = |s: &Squad| s.members.iter().map(|m| (m.class.key, m.slot, m.class.hitpoints)).collect::<Vec<_>>();
         assert_eq!(roster(&TERRORIST_CELL), vec![("mp_edward_kingman", 1, 95.0), ("mp_terrorist", 2, 50.0), ("mp_red_hand", 3, 55.0), ("mp_subversive_marine", 4, 70.0)]);
         // the Posse's picture: Kingman top, the Supermutant right, the haired Ugly Mutant bottom (#667), the Subversive left
@@ -1653,14 +1881,19 @@ mod tests {
         // the Horde's ring (#401, the owner's): the Molotov Mutant top, the Supermutant right, the Ugly bottom, the Filthy left
         assert_eq!(roster(&MUTANT_HORDE), vec![("mp_mutant_molotov", 1, 55.0), ("mp_supermutant", 2, 95.0), ("mp_mutant_ugly", 3, 75.0), ("mp_mutant_filthy", 4, 70.0)]);
         assert_eq!(MUTANT_HORDE.members.map(|m| m.origin), [Origin::Guess, Origin::Guess, Origin::Rule, Origin::Rule]);
+        // the V-Squad: the campaign's three marines at their own HUD slots (Gonzales 2, Stout 3, Cogburn 4), the
+        // Ferguson Platoon's Confed Marine at Tex's place (1), the one slot free
+        assert_eq!(roster(&V_SQUAD), vec![("mp_vsquad_marine", 1, 80.0), ("mp_sgt_gonzales", 2, 90.0), ("mp_corporal_stout", 3, 90.0), ("mp_private_cogburn", 4, 90.0)]);
+        assert_eq!(V_SQUAD.members.map(|m| m.origin), [Origin::Guess, Origin::Real, Origin::Real, Origin::Real]);
         // the squad menu's order, the names, the data's string for the Posse's, the libraries and the aliases
-        assert_eq!(SQUADS.map(|s| s.name), ["Terrorist Cell", "Kingman Posse", "Mutant Horde"]);
-        assert_eq!(SQUADS.map(|s| s.name_id), [None, Some(0x0F3A_D7A9), None]);
-        assert_eq!(SQUADS.map(|s| s.library), ["terrorist_cell", "kingman_posse", "mutant_horde"]);
+        assert_eq!(SQUADS.map(|s| s.name), ["Terrorist Cell", "Kingman Posse", "Mutant Horde", "V-Squad"]);
+        assert_eq!(SQUADS.map(|s| s.name_id), [None, Some(0x0F3A_D7A9), None, None]);
+        assert_eq!(SQUADS.map(|s| s.library), ["terrorist_cell", "kingman_posse", "mutant_horde", "v_squad"]);
         assert!(TERRORIST_CELL.aliases.contains(&"kingman") && TERRORIST_CELL.aliases.contains(&"kingman's squad"));
         assert!(TERRORIST_CELL.aliases.contains(&"terrorist cell") && TERRORIST_CELL.aliases.contains(&"cell"));
         assert!(KINGMAN_POSSE.aliases.contains(&"posse") && KINGMAN_POSSE.aliases.contains(&"kingman posse"));
         assert!(MUTANT_HORDE.aliases.contains(&"monsters"));
+        assert!(V_SQUAD.aliases.contains(&"vsquad") && V_SQUAD.aliases.contains(&"v squad"));
         for s in SQUADS {
             // each squad has the four slots once, and every seat says why
             let mut slots: Vec<i64> = s.members.iter().map(|m| m.slot).collect();
@@ -1673,12 +1906,12 @@ mod tests {
             let home = SQUADS.iter().find(|s| s.library == c.library).expect("a home squad");
             assert!(home.members.iter().any(|m| m.class.key == c.key && m.slot == c.slot), "{} at home", c.key);
         }
-        // twelve types, one for each seat, with keys of their own
+        // sixteen types, one for each seat, with keys of their own
         let mut keys: Vec<u32> = SQUADS.iter().flat_map(|s| s.members.iter().map(|m| s.type_key(m))).collect();
-        assert_eq!(keys.len(), 12);
+        assert_eq!(keys.len(), 16);
         keys.sort();
         keys.dedup();
-        assert_eq!(keys.len(), 12);
+        assert_eq!(keys.len(), 16);
         // the Posse's Kingman at the top follows the real squads' rule (the data has no seats for it), the rest are demo-own
         assert_eq!(KINGMAN_POSSE.members.map(|m| m.origin), [Origin::Rule, Origin::Guess, Origin::Guess, Origin::Guess]);
         assert!(KINGMAN_POSSE.members[0].why.contains("boss-at-slot-1") && KINGMAN_POSSE.members[0].why.contains("no seats"));
@@ -1686,15 +1919,16 @@ mod tests {
     }
 
     #[test]
-    fn every_class_has_the_common_sdm_camera_by_the_rule() {
+    fn every_class_has_the_common_sdm_camera() {
         // the common set: 3.2 m at 1 degree alive, 3.5 dead, snipe 0.001, the five live modes one value (as on all 40
         // deathmatch types), inside the bands of the 40
         let c = CAMERA_COMMON;
         assert_eq!((c.walk, c.dead, c.snipe), ([3.2, 1.0, 0.0], [3.5, 5.0, 0.0], [0.001, 0.0, 0.0]));
         assert!([c.run, c.dash, c.ready, c.h_e42d50a5].iter().all(|m| *m == c.walk));
         assert!((CAMERA_BOOM_BAND.0..=CAMERA_BOOM_BAND.1).contains(&c.walk[0]) && (CAMERA_DEAD_BAND.0..=CAMERA_DEAD_BAND.1).contains(&c.dead[0]));
-        // by class: all eight the common set, by the rule (the bosses too, the product owner's choice over the Hunter Lord's
-        // 4 m at 5), each saying so in its why
+        // by class: all twelve the common set, by the rule (the bosses too, the product owner's choice over the Hunter Lord's
+        // 4 m at 5), each saying so in its why; the V-Squad's Confed Marine's is its sdm_ferg base type's own block, the
+        // same set, so real
         let table: Vec<(&str, f32, Origin)> = CLASSES.iter().map(|c| (c.key, c.camera.walk[0], c.why.iter().find(|w| w.0 == "camera").expect("a camera reason").1)).collect();
         assert_eq!(table, vec![
             ("mp_edward_kingman", 3.2, Origin::Rule),
@@ -1705,6 +1939,10 @@ mod tests {
             ("mp_mutant_molotov", 3.2, Origin::Rule),
             ("mp_mutant_ugly", 3.2, Origin::Rule),
             ("mp_mutant_filthy", 3.2, Origin::Rule),
+            ("mp_vsquad_marine", 3.2, Origin::Real),
+            ("mp_sgt_gonzales", 3.2, Origin::Rule),
+            ("mp_corporal_stout", 3.2, Origin::Rule),
+            ("mp_private_cogburn", 3.2, Origin::Rule),
         ]);
         assert!(CLASSES.iter().all(|k| k.camera.walk == c.walk && k.camera.dead == c.dead && k.camera.snipe == c.snipe));
         // the bosses' reason names the block they weren't given, the militia terrorists' the Militia they copy
@@ -1783,7 +2021,7 @@ mod tests {
     fn the_classes_whose_bases_are_loaded_are_added_once_after_the_data() {
         let mut game = game_with_kingman();
         let made = game.add_classes_with(|_, _| true);
-        // eight classes and the four seats in the Posse's library
+        // twelve classes and the four seats in the Posse's library
         assert_eq!(made.len(), CLASSES.len() + 4);
         // only Kingman's base is loaded: his own type and his seat in the Posse are made, the rest say so
         let ok: Vec<&str> = made.iter().filter(|r| r.1.is_ok()).map(|r| r.0.as_str()).collect();
@@ -1815,6 +2053,83 @@ mod tests {
     }
 
     #[test]
+    fn the_v_squad_classes_keep_the_marines_data_and_take_the_free_top_place() {
+        // a campaign marine as e01 and e05 have them: 90 hp, the campaign's 0.62 multiplier, its own
+        // portrait, the Confed LZR-23 with 2 frag grenades and the Orbital Beam 99 / 0 (one beam a life)
+        let mut marine = campaign();
+        marine.hitpoints = 90.0;
+        marine.damage_multiplier = 0.62;
+        marine.player_type = true;
+        marine.portrait = 0xFF14_5ED2;
+        marine.vulnerabilities.clear();
+        marine.shield = None;
+        marine.award.amount = 0.0;
+        marine.weapons = vec![0x197B_FB0E];
+        marine.items = vec![(0x060F_95F7, 2)];
+        marine.speeds = MILITIA_SPEEDS;
+        marine.skill = Some(SkillData { skill_set: 9, max_stamina: 100.0, cost: 99.0, recovery: 0.0, radar_range: 30.0, ..Default::default() });
+        for (class, slot, gun, ammo, count) in [
+            (&GONZALES, 2, L_SHOT_75, AMMO_11MM, 25),
+            (&STOUT, 3, MK_ASLT, HIGH_ROF_AMMO, 120),
+            (&COGBURN, 4, JAX_IR, SONIC_AMMO, 100),
+        ] {
+            let t = class.apply(&marine);
+            assert!(rule_gaps(&t).is_empty(), "{}: {:?}", class.key, rule_gaps(&t));
+            // the data's: 90 hp, the portrait kept (face None), the seat's slot and its skull, the
+            // grenades, the beam 99 / 0 and Tex's speeds; the rule's: multiplier 1, radar 60; the
+            // product owner's request of 2026-12-17: the gun in place of the LZR-23 and its ammo
+            assert_eq!((t.hitpoints, t.portrait, t.footstep_type, t.skull), (90.0, 0xFF14_5ED2, slot, SKULLS[slot as usize - 1]), "{}", class.key);
+            assert_eq!((t.weapons.clone(), t.items.clone()), (vec![gun], vec![(0x060F_95F7, 2), (ammo, count)]), "{}", class.key);
+            assert!(class.why.iter().any(|w| w.0 == "gun" && w.1 == Origin::Guess && w.2.contains("product owner's request of 2026-12-17")), "{}", class.key);
+            let s = t.skill.as_ref().expect("a skill block");
+            assert_eq!((s.skill_set, s.cost, s.recovery, s.radar_range, s.stamina_update), (9, 99.0, 0.0, 60.0, true), "{}", class.key);
+            assert_eq!((t.damage_multiplier, t.player_type, t.award.amount, t.speeds), (1.0, true, 0.0, MILITIA_SPEEDS));
+        }
+        // the Ferguson Platoon's Confed Marine: 80 hp, Saryl-45 with 60 Particle Ammo, the beam 55 / 2.3, face_marine.tga
+        let mut ferg = marine.clone();
+        ferg.hitpoints = 80.0;
+        ferg.damage_multiplier = 1.0;
+        ferg.portrait = h("face_marine.tga");
+        ferg.weapons = vec![0x1C8E_42E0];
+        ferg.items = vec![(0xFC0D_262E, 60)];
+        ferg.skill = Some(SkillData { skill_set: 9, max_stamina: 100.0, cost: 55.0, recovery: 2.3, radar_range: 60.0, ..Default::default() });
+        let t = CONFED_MARINE.apply(&ferg);
+        assert!(rule_gaps(&t).is_empty(), "{:?}", rule_gaps(&t));
+        assert_eq!((t.hitpoints, t.portrait, t.footstep_type, t.skull), (80.0, h("face_marine.tga"), 1, h("skull_tex.tga")));
+        assert_eq!((t.weapons.clone(), t.items.clone()), (vec![0x1C8E_42E0], vec![(0xFC0D_262E, 60)]));
+        let s = t.skill.as_ref().expect("a skill block");
+        assert_eq!((s.skill_set, s.cost, s.recovery, s.radar_range), (9, 55.0, 2.3, 60.0));
+        assert!(CONFED_MARINE.why.iter().any(|w| w.0 == "skill" && w.1 == Origin::Real));
+        // face None keeps the base's portrait where it has one, and the "?" (0) where it has none
+        assert_eq!(GONZALES.apply(&campaign()).portrait, 0);
+        assert!(GONZALES.why.iter().any(|w| w.0 == "face" && w.1 == Origin::Real && w.2.contains("h_ff145ed2")));
+        // the Confed Marine's base is a deathmatch type: its damage-multiplier is the sdm_ferg type's
+        // own row, in place of the rule's campaign-type one (one row, no duplicate)
+        let lines = CONFED_MARINE.report(&t, None);
+        let dm: Vec<&String> = lines.iter().filter(|l| l.starts_with("    damage-multiplier:")).collect();
+        assert_eq!(dm.len(), 1, "{lines:?}");
+        assert!(dm[0].starts_with("    damage-multiplier: real (1: the sdm_ferg type's own"), "{dm:?}");
+        assert_eq!(lines.len(), 1 + CONFED_MARINE.why.len() + RULE.len() - 1, "{lines:?}");
+        // the rule's radar-range row reads for the twelve classes of the record
+        let lines = GONZALES.report(&GONZALES.apply(&campaign()), None);
+        assert!(lines.iter().any(|l| l.starts_with("    radar-range: rule (60 m:") && l.contains("kept for the V-Squad's four")), "{lines:?}");
+    }
+
+    #[test]
+    fn every_armed_classes_gun_names_an_archive() {
+        // each gun the classes carry (the armed classes' `guns` and Kingman's `extra_gun`) has an
+        // archive to load it from where a match's data lacks it (`load_match_squads`)
+        let mut guns: Vec<u32> = CLASSES.iter().flat_map(|c| c.guns.unwrap_or(&[]).iter().copied().chain(c.extra_gun.map(|g| g.weapon))).collect();
+        guns.sort_unstable();
+        let mut want = guns.clone();
+        want.dedup();
+        let mut listed: Vec<u32> = GUN_ARCHIVES.iter().map(|&(w, _)| w).collect();
+        listed.sort_unstable();
+        assert_eq!(listed, want);
+        assert!(GUN_ARCHIVES.iter().all(|&(_, archive)| !archive.is_empty()));
+    }
+
+    #[test]
     fn the_armed_classes_carry_their_gun_in_place_of_the_base_types() {
         for (class, gun, ammo, count) in [
             (&TERRORIST, MK_ASLT, HIGH_ROF_AMMO, 120),
@@ -1822,6 +2137,9 @@ mod tests {
             (&SUBVERSIVE, BOWER_20, SHOTGUN_AMMO, 40),
             (&UGLY, FOLEY_356, AMMO_11MM, 25),
             (&FILTHY, JAX_IP, SONIC_AMMO, 100),
+            (&GONZALES, L_SHOT_75, AMMO_11MM, 25),
+            (&STOUT, MK_ASLT, HIGH_ROF_AMMO, 120),
+            (&COGBURN, JAX_IR, SONIC_AMMO, 100),
         ] {
             let base = campaign();
             let t = class.apply(&base);

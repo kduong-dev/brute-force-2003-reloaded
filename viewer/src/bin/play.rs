@@ -249,41 +249,78 @@ pub fn load_game() -> Result<Game, String> {
     Ok(game)
 }
 
+/// What a class's base names, after the '@' of `Class::base`: a campaign archive ("e01", "m03_c"),
+/// or a squad deathmatch library of mp_common after a slash ("mp_common/sdm_ferg": the V-Squad's
+/// Confed Marine, a type of the Ferguson Platoon's squad).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BaseTarget<'a> {
+    Archive(&'a str),
+    Library(&'a str),
+}
+
+/// `base` as a base target: None when it names no archive or library.
+fn base_target(base: &str) -> Option<BaseTarget<'_>> {
+    let (_, at) = base.split_once('@')?;
+    Some(match at.split_once('/') {
+        Some((_, library)) => BaseTarget::Library(library),
+        None => BaseTarget::Archive(at),
+    })
+}
+
+/// Adds the option squad of `library` (`Game::option_squads`: a squad deathmatch library of
+/// mp_common) to what `load_match_squads` loads: the library's name (its skill rates, read from
+/// mp_common) and the four types its game-options characters name (`GameCharacter::squad_type`, the
+/// `<character h_fa8c572a>` entries).
+fn add_option_squad(game: &Game, library: &str, libraries: &mut Vec<String>, types: &mut Vec<u32>) {
+    let Some(squad) = game.option_squads.iter().find(|s| s.library == library) else {
+        if std::env::var("BF_COMBAT_LOG").is_ok() {
+            println!("squads: no option squad of library {library}");
+        }
+        return;
+    };
+    if !libraries.contains(&squad.library) {
+        libraries.push(squad.library.clone());
+    }
+    for &a in &squad.members {
+        if let Some(c) = game.option_characters.iter().find(|c| c.archetype == a) {
+            if !types.contains(&c.squad_type) {
+                types.push(c.squad_type);
+            }
+        }
+    }
+}
+
 /// Loads what the match's squads are made of (play_bots.rs `team_types`), once the map is in. The
 /// game's own squads name the four types of their library in mp_common (game-options `<character
 /// h_fa8c572a>`), so those types are loaded with their models (`Game::load_type_assets` on
 /// mp_common, the four names its entries give) and their library's skills by name
-/// (`Game::load_squad_library`: the squad deathmatch damage multiplier and skill rates). The demo's
-/// squads are classes of campaign types the map hasn't (character_class.rs `Class::base`, e.g.
-/// "edward kingman@m03_c"), so the archives those types are in are loaded and the classes added
-/// (`Game::add_classes`). Whatever still isn't there keeps its slot's own type (`team_types`'
-/// filter). What was loaded is listed under BF_COMBAT_LOG.
+/// (`Game::load_squad_library`: the squad deathmatch damage multiplier and skill rates). The
+/// Reloaded squads are classes (`character_class.rs`): the three class squads' bases are campaign
+/// types the map hasn't (`Class::base`, e.g. "edward kingman@m03_c"), so the archives those types
+/// are in are loaded and the classes added (`Game::add_classes`); the V-Squad's Confed Marine's
+/// base is the Ferguson Platoon's deathmatch type ("confed marine@mp_common/sdm_ferg"), so that
+/// squad library and its four types load as for the Ferguson Platoon option squad. Whatever still
+/// isn't there keeps its slot's own type (`team_types`' filter). What was loaded is listed under
+/// BF_COMBAT_LOG. A class's gun that the loaded data lacks (the L-Shot-75 is not in sdm_e01's
+/// data, the Jax-iP in no sdm map's) is loaded from an archive that defines it
+/// (`character_class::GUN_ARCHIVES`, `Game::load_weapon_assets`).
 pub fn load_match_squads(game: &mut Game, rules: &match_rules::Rules) {
     let mut archives: Vec<&str> = vec![];
     let mut libraries: Vec<String> = vec![];
     let mut types: Vec<u32> = vec![];
     for place in rules.squads.into_iter().flatten() {
         if let Some(squad) = game.option_squads.get(place) {
-            if !libraries.contains(&squad.library) {
-                libraries.push(squad.library.clone());
-            }
-            // (the four types its members name: the character-options entries' h_fa8c572a)
-            for &a in &squad.members {
-                if let Some(c) = game.option_characters.iter().find(|c| c.archetype == a) {
-                    if !types.contains(&c.squad_type) {
-                        types.push(c.squad_type);
-                    }
-                }
-            }
+            add_option_squad(game, &squad.library, &mut libraries, &mut types);
             continue;
         }
         let squad = place.checked_sub(game.option_squads.len())
             .and_then(|i| bf_viewer::bf::character_class::SQUADS.get(i));
         for seat in squad.into_iter().flat_map(|s| s.members.iter()) {
-            if let Some((_, archive)) = seat.class.base.split_once('@') {
-                if !archives.contains(&archive) {
-                    archives.push(archive);
-                }
+            match base_target(seat.class.base) {
+                // (a base that is a squad deathmatch type of mp_common: the V-Squad's Confed Marine)
+                Some(BaseTarget::Library(library)) => add_option_squad(game, library, &mut libraries, &mut types),
+                Some(BaseTarget::Archive(archive)) if !archives.contains(&archive) => archives.push(archive),
+                _ => {}
             }
         }
     }
@@ -305,10 +342,29 @@ pub fn load_match_squads(game: &mut Game, rules: &match_rules::Rules) {
     if !archives.is_empty() {
         results.extend(game.load_type_assets(&data_dir(), &archives, "en", |_| true));
     }
-    let made = if archives.is_empty() { 0 } else { game.add_classes().iter().filter(|r| r.1.is_ok()).count() };
+    let classes = if archives.is_empty() { vec![] } else { game.add_classes() };
+    let made = classes.iter().filter(|r| r.1.is_ok()).count();
+    // the guns the classes carry: where the match's data lacks one (the L-Shot-75 is not in
+    // sdm_e01's data, the Jax-iP in no sdm map's), load it from an archive that defines it
+    let mut missing: Vec<u32> = classes.iter().filter_map(|r| r.1.as_ref().ok().copied())
+        .flat_map(|k| game.character_types[&k].weapons.clone()).filter(|w| !game.weapons.contains_key(w)).collect();
+    missing.sort_unstable();
+    missing.dedup();
+    let mut loaded: Vec<(u32, Option<&str>)> = vec![];
+    for gun in missing {
+        let archive = bf_viewer::bf::character_class::GUN_ARCHIVES.iter().find(|&&(w, _)| w == gun).map(|&(_, a)| a);
+        let left = archive.map_or(vec![gun], |a| game.load_weapon_assets(&data_dir(), &[a], &[gun]));
+        loaded.push((gun, if left.is_empty() { archive } else { None }));
+    }
     if std::env::var("BF_COMBAT_LOG").is_ok() {
         println!("squads: {} libraries ({}), {} types, {} archives ({made} classes made)", libraries.len(),
                  libraries.join(", "), types.len(), archives.len());
+        for &(gun, from) in &loaded {
+            match from {
+                Some(archive) => println!("squads: class gun h_{gun:08x} loaded from {archive}"),
+                None => println!("squads: class gun h_{gun:08x} not in the data"),
+            }
+        }
         for &k in &types {
             let t = game.character_type(k);
             println!("squad type h_{k:08x}: {} ({})", t.map_or_else(|| "not loaded".into(), |_| game.type_label(k)),
@@ -11529,5 +11585,14 @@ mod tests {
                 assert!(slid.x.abs() < 0.003 && (slid.y - moved.y).abs() < 0.003, "a move at {degrees} degrees slid {slid}");
             }
         }
+    }
+
+    #[test]
+    fn a_class_base_names_a_campaign_archive_or_an_option_squad_library() {
+        // (the classes made from campaign types: "edward kingman@m03_c")
+        assert_eq!(base_target("edward kingman@m03_c"), Some(BaseTarget::Archive("m03_c")));
+        // (the V-Squad's Confed Marine: the Ferguson Platoon's deathmatch type, mp_common/sdm_ferg)
+        assert_eq!(base_target("confed marine@mp_common/sdm_ferg"), Some(BaseTarget::Library("sdm_ferg")));
+        assert_eq!(base_target("no archive"), None);
     }
 }

@@ -381,7 +381,7 @@ pub(crate) struct Assets2 {
     buttons: Handle<Image>,
     button_rects: Vec<Rect>,
     logo: Option<Handle<Image>>,
-    /// the squad page's squads (#420: game-options' five, then the demo's three)
+    /// the squad page's squads (#420: game-options' five, then Reloaded's four)
     squads: Vec<multiplayer::SquadRow>,
     /// the panel's pieces: picture, place, size
     panel: Vec<(Handle<Image>, Vec2, Vec2)>,
@@ -531,8 +531,8 @@ pub fn gather(game: &mut Game, data_dir: &Path) -> MenuData {
     // the squad page's squads (#420): game-options' squad deathmatch squads in the file's order
     // (Brute Force, Feral Hunting Pack, Shrike Raiders, Seer Coven, Ferguson Platoon), each member
     // named by the character its `<squad>` entry names and each with its portrait, the entry's
-    // `<squad image>` (a texture of common's); then the demo's three squads of classes
-    // (character_class::SQUADS: Terrorist Cell, Kingman Posse, Mutant Horde), each member the class
+    // `<squad image>` (a texture of common's); then Reloaded's four squads of classes
+    // (character_class::SQUADS: Terrorist Cell, Kingman Posse, Mutant Horde, V-Squad), each member the class
     // of its seat, named as the loaded type's
     let (option, option_squads) = (game.option_characters.clone(), game.option_squads.clone());
     let name_of = |a: u32| option.iter().find(|c| c.archetype == a)
@@ -550,7 +550,7 @@ pub fn gather(game: &mut Game, data_dir: &Path) -> MenuData {
         let members: Vec<String> = s.members.iter().map(|m| demo_class_name(m.class.key)).collect();
         // (the Kingman Posse's portrait is the cut squad's group picture h_19f9d1f0 of the front
         // end's splash_screen library: a trooper with a rifle, mutant1, the supermutant and Kingman;
-        // the data has no picture for the other two demo squads)
+        // the data has no picture for the other three Reloaded squads)
         let picture = if s.library == "kingman_posse" { rgba(game, 0x19F9_D1F0) } else { None };
         squads.push(multiplayer::SquadData { name, members, picture });
     }
@@ -574,6 +574,10 @@ fn demo_class_name(key: &str) -> String {
         "mp_mutant_molotov" => "Molotov Mutant",
         "mp_mutant_ugly" => "Ugly Mutant",
         "mp_mutant_filthy" => "Filthy Mutant",
+        "mp_vsquad_marine" => "Confed Marine",
+        "mp_sgt_gonzales" => "Sgt. Gonzales",
+        "mp_corporal_stout" => "Corporal Stout",
+        "mp_private_cogburn" => "Private Cogburn",
         other => other,
     }.to_string()
 }

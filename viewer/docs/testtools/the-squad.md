@@ -97,7 +97,7 @@
     played alone: the menu changes only the player's type, and refuses a member ("No squad here:
     the map is played alone"), in the editor's edit mode too.
   * **The predefined squads** (#339; `testsquad::presets`; the product owner's request, the data the
-    game's): the first six rows of the menu's list (the three class squads of #365 and #394 add three after them, below). The campaign squad (the demo's name for it:
+    game's): the first six rows of the menu's list (the four class squads of #365 and #394 add four after them, below). The campaign squad (the demo's name for it:
     common's Brutus, Flint, Hawk and Tex, each in its own place), then the five squads squad
     deathmatch offers, from game-options' character list h_f5a42d61: its `<squad name image
     h_fed0689a library-name>` entries (`Game::option_squads`; the parser FUN_00198d50), in the
@@ -127,34 +127,41 @@
     library or type goes with it, so the game never offers it; the demo's own squad below takes the
     name.)
 
-    **The three class squads** (#365's request, given deathmatch classes by #394 and a third squad by
-    the product owner's additions; the demo's own: the data has no such squads,
-    `character_class::SQUADS`) follow the five, in the same four places and the same path. Each
-    member is a **deathmatch class** ([character-types.md](../character-types.md) "Deathmatch classes
-    (#394)"): the campaign type of the character with the rule of the five squads' types applied (hit
-    points by tier, damage-multiplier 1, the player flag, no vulnerabilities, radar-range 60, kill
-    reward 0, a HUD slot with its skull and its footsteps, the cut face where the data has one), a type
-    of its own in the place "reloaded/terrorist_cell", "reloaded/kingman_posse" or "reloaded/mutant_horde". Each
-    sits in the place its **seat** names (`character_class::Seat`: the squad's, not the class's: the
-    Supermutant is at the right of both the Mutant Horde and the Kingman Posse), which is
-    its type's HUD slot as the real squads' members' is (`seat`); a character seated in another
-    squad's library is a type of its own with that slot, so its skull and footsteps follow the seat
-    (`mp_supermutant@kingman_posse`). The boss is at the top, Tex's place (the Mutant Horde's top is the
-    Molotov Mutant, #401), so the player, who starts as Tex, becomes the boss or, in the Horde, the Molotov Mutant:
+    **The four class squads** (#365's request, given deathmatch classes by #394, a third squad by the
+    product owner's additions and the fourth, the V-Squad, by the product owner's request of
+    2026-12-17; Reloaded's own: the data has no such squads, `character_class::SQUADS`) follow the
+    five, in the same four places and the same path. Each member is a **deathmatch class**
+    ([character-types.md](../character-types.md) "Deathmatch classes (#394)"): the campaign type of
+    the character with the rule of the five squads' types applied (hit points by tier,
+    damage-multiplier 1, the player flag, no vulnerabilities, radar-range 60, kill reward 0, a HUD
+    slot with its skull and its footsteps, the cut face where the data has one; the V-Squad's Confed
+    Marine starts from the Ferguson Platoon's deathmatch type, sdm_ferg's h_fe5ef6c4), a type of its
+    own in the place "reloaded/terrorist_cell", "reloaded/kingman_posse", "reloaded/mutant_horde" or
+    "reloaded/v_squad". Each sits in the place its **seat** names (`character_class::Seat`: the
+    squad's, not the class's: the Supermutant is at the right of both the Mutant Horde and the Kingman
+    Posse), which is its type's HUD slot as the real squads' members' is (`seat`); a character seated
+    in another squad's library is a type of its own with that slot, so its skull and footsteps follow
+    the seat (`mp_supermutant@kingman_posse`). The boss is at the top, Tex's place (the Mutant Horde's
+    top is the Molotov Mutant, #401; the V-Squad's top is the Confed Marine), so the player, who starts
+    as Tex, becomes the boss, in the Horde the Molotov Mutant, or in the V-Squad the Confed Marine:
 
     | Squad (hook names) | Brutus's place (3) | Flint's place (2) | Hawk's place (4) | Tex's place (1) |
     |---|---|---|---|---|
     | Terrorist Cell (`terrorist_cell`, `cell`, `kingman`) | Red Hand (55 hp, the demo's red face) | Terrorist (50) | Subversive (70) | Edward Kingman (95) |
     | Kingman Posse (`kingman_posse`, `posse`) | Ugly Mutant (75) | Supermutant (95) | Subversive (70) | Edward Kingman (95) |
     | Mutant Horde (`mutant_horde`, `monsters`) | Ugly Mutant (75) | Supermutant (95) | Filthy Mutant (70) | Molotov Mutant (55) |
+    | V-Squad (`v_squad`, `vsquad`, `v squad`) | Corporal Stout (90 hp) | Sgt. Gonzales (90) | Private Cogburn (90) | Confed Marine (80) |
 
-    * **The names.** The menu lists them after the five, in that order (rows 6, 7 and 8; the campaign
-      squad is 0). "Kingman Posse" is the data's cut squad name, read from the string table
-      (h_0f3ad7a9); "Terrorist Cell" and "Mutant Horde" are the demo's (the product owner's choices
-      of 2026-11-07, the Horde in the real squads' faction + group-noun style; the briefings call
-      them "Mutants"). #365 called them Kingman's squad and Monsters: those names and the hook words
-      `kingman` and `monsters` still pick the Cell and the Horde (`Preset::aliases`), so the recipes that
-      name them keep working; `kingman` is the Cell's, the Posse is `posse` or `kingman posse`.
+    * **The names.** The menu lists them after the five, in that order (rows 6, 7, 8 and 9; the
+      campaign squad is 0). "Kingman Posse" is the data's cut squad name, read from the string table
+      (h_0f3ad7a9); "Terrorist Cell" and "Mutant Horde" are Reloaded's own (the product owner's
+      choices of 2026-11-07, the Horde in the real squads' faction + group-noun style; the briefings
+      call them "Mutants"), and "V-Squad" is Reloaded's own too (the product owner's name of
+      2026-12-17: the data has no such squad or name, only the campaign's V-squad marines). #365 called
+      the first two Kingman's squad and Monsters: those names and the hook words `kingman` and
+      `monsters` still pick the Cell and the Horde (`Preset::aliases`), so the recipes that name them
+      keep working; `kingman` is the Cell's, the Posse is `posse` or `kingman posse`; the V-Squad is
+      `v_squad`, `v-squad`, `vsquad` or `v squad`.
     * **The Terrorist Cell's and the Mutant Horde's rosters** are #365's (the product owner's). The
       request's "Subservient" is the data's **Subversive** (the third terrorist type, its name the
       string table's; there is no Subservient). Kingman, the Terrorist and the Subversive start from
@@ -197,6 +204,32 @@
       Mutant (demo/kingman_posse, 75 hp)" (the place's prefix is "reloaded" since the product owner's rename of
       2026-12-17), the bottom portrait is the Ugly's, and the mutant in play has the
       dark hair and the shoulder strap; the Mutant Horde's frames are identical to the build before.
+    * **The V-Squad** (2026-12-17) is the campaign's V-squad marines and the Ferguson Platoon's
+      Confed Marine. The three marines are the tutorial's and the missions' extra members
+      (`common/campaign-bf.xmb`'s `<h_1f45a087>`; `docs/campaign.md`): **Sgt. Gonzales** (e01's
+      h_ef8787e4), **Private Cogburn** (e01's h_f48ed65e) and **Corporal Stout** (e05's h_fd89e6c8).
+      They keep their campaign data: 90 hp, their own portraits, their frag grenades (2 for Gonzales
+      and Cogburn, 6 for Stout), Tex's speeds and their skill block's Orbital Beam (CSKILL_ORBITAL_BEAM 9, cost 99,
+      recovery 0: one beam a life), and their **campaign HUD slots** (h_072ab4af 2, 3 and 4: real, not
+      a guess), so Gonzales sits at Flint's place, Stout at Brutus's and Cogburn at Hawk's. The fourth
+      member is **a generic Confed Marine from the Ferguson Platoon**: that squad's deathmatch type
+      h_fe5ef6c4 (mp_common/sdm_ferg: 80 hp, Saryl-45 with 60 Particle Ammo, the Orbital Beam 55 /
+      2.3, `face_marine.tga`), which takes Tex's place at the top (slot 1: a guess, the one place free
+      beside the marines' own; the campaign's V-squad has Tex there). Its class's base is that
+      deathmatch type (`confed marine@mp_common/sdm_ferg`: the only class whose base isn't a campaign
+      type), so a match loads the sdm_ferg library and its four types as for the Ferguson Platoon
+      option squad and makes the class from h_fe5ef6c4 (play.rs `load_match_squads`). The keys are
+      Reloaded's own (`mp_sgt_gonzales`, `mp_corporal_stout`, `mp_private_cogburn`;
+      `mp_vsquad_marine`, since "mp_confed_marine" is the data's own `mp_` name of the Confed Marine,
+      h_048b8580, the dm Confed Marine type's key). The product owner's request of 2026-12-17 gives
+      the three marines other guns in place of the campaign type's Confed LZR-23: Sgt. Gonzales the
+      L-Shot-75 with 25 11mm Ammo, Corporal Stout the MK-ASLT with 120 High ROF Ammo and Private
+      Cogburn the Jax-iR with 100 Sonic Ammo (guess: the counts as the Ugly Mutant's, the Terrorist's
+      and the Filthy Mutant's). In a match, a class gun the loaded data lacks (the L-Shot-75 on
+      sdm_e01, the Jax-iP on every sdm map) is loaded from an archive that defines it
+      (`GUN_ARCHIVES`, `Game::load_weapon_assets`, play.rs `load_match_squads`). Their keys are
+      guesses; the marines' hit points, faces, slots, frag grenades and skill blocks and the Confed
+      Marine's are the data's.
     * **Portraits, voices, skills:** each class shows its cut 32 x 32 face round the radar, in
       common's textures (`face_kingman.tga`, `face_subversive.tga`, `face_terrorist.tga`,
       `face_supermutant.tga`, and the three mutants' demo-made faces of #401, below), and the slot's skull when it dies. **The Red Hand has no face in the data, so
@@ -255,7 +288,12 @@
       but the same two textures h_1ac02ad3 and h_1cbbb846. The ramps, the 2 and the fit's box are labelled in
       `character_class.rs`. `BF_DUMP_FACES=<dir>` (bf_play) writes the four derived portraits as raw RGBA. The voices are the campaign types'
       (terrorist_chatter, edward_kingman_chatter, mutant_chatter, mutant_super_chatter, #357's rule; no
-      sdm chatter library exists for them). The skill block is the campaign type's, kept (the
+      sdm chatter library exists for them). The V-Squad's three marines keep their campaign types' own
+      portraits (h_ff145ed2, h_e4b07fde, h_e94f5603; `face: None` keeps the base's), speak as
+      confed_marine and carry their Orbital Beam (99 / 0, one beam a life: their campaign type's own
+      block, which `own_type_skill` gives a type of its own); the Confed Marine shows the sdm_ferg
+      type's `face_marine.tga` (h_f6754bb8), speaks as sdm_confed_marine and carries its Orbital Beam
+      (55 / 2.3). The skill block is the campaign type's, kept (the
       Supermutant's CSKILL_BOSS_SUPERMUTANT 17, the Molotov Mutant's CSKILL_MOLOTOV_MUTANT 20, the
       Ugly and Filthy Mutants none); the ground pound is (#212: V plays the 1.97 s `Sc_w1_ground_pound`
       and its burst, [skills/ground-pound.md](../skills/ground-pound.md)), and **the Molotov Mutant's is** (#211, the product owner's design: V lights a
@@ -293,7 +331,7 @@
       Lord's 4 m at 5); [character-types.md](../character-types.md).
     * **The log.** `BF_TOOLS_LOG=1` lists each class squad with its members and, under each, the
       class's values and where each came from, real / rule / guess (`Class::report`: each value of the
-      class, the seat's slot, the rule's columns); `BF_TESTMAP_LOG` says which of the twelve class types
+      class, the seat's slot, the rule's columns); `BF_TESTMAP_LOG` says which of the sixteen class types
       were made and why one wasn't.
     * **On a squad deathmatch map** (`BF_MAP=sdm_e34`) the squad menu and `BF_TEST_SQUAD_PRESET` need
       `--test`: they are part of a test session, so `--test` with `BF_MAP=sdm_e34 BF_TEST_SQUAD_PRESET=...`.
@@ -308,8 +346,8 @@
     mode only the roster ("(when play starts)"). **The panel** (`testsquad::panel_text`) shows
     seven rows of the list (`ROWS`) in a window that stays put while the pick moves inside it and
     scrolls a row at a time past its edges (it opens with the first type, picked, at its foot: the
-    window shows the last six of the nine squads above it, since #365 and #394 added three; the first
-    three are a scroll up away), and, with a squad picked, who goes in each place, two
+    window shows the last six of the ten squads above it, since #365 and #394 and the V-Squad added
+    four; the first four are a scroll up away), and, with a squad picked, who goes in each place, two
     to a line in the slot rows' order ("Brutus: Shrike Soldier   Flint: Shrike Heavy" / "Hawk:
     Shrike Hound   Tex: Hunter Lord (you)"). It stays above the HUD's item box (its top at y 565 of
     720 at 1280 x 720) in every state: it starts 18% down the window, so it may take 26 lines of

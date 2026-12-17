@@ -11,8 +11,8 @@ light as the effects' are, colour x (1 - (d / range)^2) x N.L) at each place fro
 
 Times in s of the controlled character's clock; several entries of one hook separated by `;`;
 yaw and pitch in degrees. `BF_TOOLS_LOG=1` prints each step as it's due and what it did, and
-the NPC menu's entries once a map's list is made ("NPC menu: 140 entries", the 128 types and the twelve
-deathmatch class types of #394, then each with its key). The help panel: `BF_TEST_HELP=<s>[;<s>...]` presses H. For the scenery menu it prints the
+the NPC menu's entries once a map's list is made ("NPC menu: 144 entries", the 128 types and the sixteen
+deathmatch class types of #394 and the V-Squad, then each with its key). The help panel: `BF_TEST_HELP=<s>[;<s>...]` presses H. For the scenery menu it prints the
 list once it's read (each level's count and each piece), each archive loaded (how long, how much
 it holds) and each piece built (how long, its meshes and collision triangles and their extent in
 its frame, what's held and built, the asset counts and the process's working set), dropped and
@@ -27,8 +27,8 @@ e05, e13, e16, m03_c, m08_a and the tutorial); a comma-separated list of archive
 every type those define that isn't loaded; `none` nothing. The turret types those archives define come with them (#538: the object menu's four "turrets", from e05, m03_b,
 m09_b and m14_a: [objects.md](objects.md); every value but `none`). The log says what it added ("test
 map: character types (all) in 0.9 s: 73 more, 128 in all; 4 turret types more, 4 in all"; `BF_TESTMAP_LOG` per archive), then how many of
-the twelve deathmatch class types (#394, character-types.md: the eight classes and the Kingman Posse's four seats) it
-could make from them ("test map: 12 of 12 deathmatch class types (#394)"; `BF_TESTMAP_LOG` each, and why one was skipped).
+the sixteen deathmatch class types (#394 and the V-Squad, character-types.md: the twelve classes and the Kingman Posse's four seats) it
+could make from them ("test map: 16 of 16 deathmatch class types (#394)"; `BF_TESTMAP_LOG` each, and why one was skipped).
 Any other value is read as an archive list, so a typo (`terorists`) loads nothing and logs
 "test map: no character types from terorists: ..." The archives are read on one thread per
 core, at most that many held at once.

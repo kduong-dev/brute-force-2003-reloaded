@@ -25,6 +25,10 @@ FUN_0013e600, FUN_0013e740, FUN_0013de50, FUN_0013e910, the vtable 0x39cae0), th
 | Confed Marine, h_048b8580 / h_fe5ef6c4 | deathmatch (objecttypes-dm) / the Ferguson Platoon (sdm_ferg) | 80 | 55 / 2.3 |
 | Sgt. Gonzales h_ef8787e4, Private Cogburn h_f48ed65e, Corporal Stout h_fd89e6c8 | e01, e05, m01_a, m01_b, m02_a/b/c, the tutorial | 90 | 99 / 0: one beam a life |
 
+The V-Squad's four deathmatch classes ([character-types.md](../character-types.md)) carry the Orbital
+Beam with no override: the three marines their campaign types' 99 / 0 block, the Confed Marine class
+its base type's, the sdm_ferg one's 55 / 2.3 (2026-12-17).
+
 None of their types names a start or end sound the class would play: it never switches on. In the
 demo a **type of its own** (the test map's squad slots, #302) takes its type's Orbital Beam
 (`effect_skills::own_type_skill`, play.rs `spawn_unit`): with the Militia's Air Strike (#203), the ferals' spirits

@@ -33,6 +33,11 @@
 //! weapons' definitions, their models and collision cut out of the objects file, the materials
 //! those name, and the sound bank; the archive's effect and decal types (first wins) as for a
 //! character type. The object types of everything else in the file stay unread.
+//!
+//! `Game::load_weapon_assets` is the other targeted load: the weapon definitions and models of a
+//! few named weapons that the loaded data lacks, from the archives that define them, with no
+//! types (the guns of the squads' classes where a match's map data lacks one, `play.rs`
+//! `load_match_squads`).
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -256,6 +261,88 @@ impl Game {
             }
             out
         })
+    }
+
+    /// Loads the definition and model of each weapon of `weapons` (`CharacterType::weapons`'s
+    /// archetype name hashes) that the loaded data lacks, from the archives in `archives` (the
+    /// first that defines one wins), and nothing else of the archives: no character types, motion
+    /// sets, chatter or placements. For the guns the deathmatch classes carry, where a match's
+    /// data lacks one (`play.rs` `load_match_squads`: the L-Shot-75 is not in sdm_e01's data, the
+    /// Jax-iP in no sdm map's). Per archive that adds a weapon: the weapons' definitions and what
+    /// those fire, the archive's effect and decal types (first wins), the models and collision
+    /// those need cut out of the objects file (`prune_objects`), the materials they name (their
+    /// textures are found on demand, as everyone's: `Game::texture_rgba`) and the sound bank (first
+    /// loaded wins). Returns the weapons still not loaded.
+    pub fn load_weapon_assets(&mut self, data_dir: &Path, archives: &[&str], weapons: &[u32]) -> Vec<u32> {
+        let mut missing: Vec<u32> = weapons.iter().copied().filter(|w| !self.weapons.contains_key(w)).collect();
+        if missing.is_empty() {
+            return vec![];
+        }
+        let schemas = self.schemas.clone();
+        for archive in archives {
+            let u = match Unpacked::read(data_dir, archive, "en", &schemas) {
+                Ok(u) => u,
+                Err(e) => {
+                    eprintln!("weapons: no {archive}: {e}");
+                    continue;
+                }
+            };
+            let files: Vec<&Element> = u.docs("objecttypes").map(|(_, r)| r).collect();
+            let mut defs: HashMap<u32, WeaponDef> = HashMap::new();
+            for root in &files {
+                for w in weapon::parse_weapons(root, &self.strings) {
+                    defs.entry(w.name).or_insert(w);
+                }
+            }
+            let mut added: Vec<u32> = vec![];
+            let mut want = missing.clone();
+            while let Some(w) = want.pop() {
+                let Some(d) = defs.get(&w).filter(|_| !self.weapons.contains_key(&w)) else { continue };
+                if d.projectile != 0 {
+                    want.push(d.projectile);
+                }
+                self.weapons.insert(w, d.clone());
+                added.push(w);
+            }
+            if added.is_empty() {
+                continue;
+            }
+            missing.retain(|w| !self.weapons.contains_key(w));
+            for root in &files {
+                self.add_effect_types(root);
+                self.add_decals(root);
+            }
+            // their models and what they fire, cut out of the archive's objects, and the materials those name
+            let mut roots: Vec<u32> = vec![];
+            let mut arms = added;
+            let mut seen = HashSet::new();
+            while let Some(w) = arms.pop() {
+                let Some(d) = self.weapons.get(&w).filter(|_| seen.insert(w)) else { continue };
+                roots.push(d.archetype);
+                if d.projectile != 0 {
+                    arms.push(d.projectile);
+                }
+            }
+            roots.retain(|&a| a != 0 && self.archetype(a).is_none());
+            if !roots.is_empty() {
+                let mut referenced: HashSet<u32> = HashSet::new();
+                for (n, root) in u.docs("objects-") {
+                    let Some((kept, refs)) = prune_objects(root, &roots) else { continue };
+                    referenced.extend(refs);
+                    self.add_objects(kept, u.beside(n, ".ivd"), u.beside(n, ".ipn"));
+                }
+                for (_, root) in u.docs("materials-") {
+                    self.add_materials(root, |m| referenced.contains(&m));
+                }
+            }
+            for (n, root) in u.docs("sounds-") {
+                self.sounds.add(super::audio::library_of(n), root, u.beside(n, ".mem"));
+            }
+            if missing.is_empty() {
+                break;
+            }
+        }
+        missing
     }
 
     /// One archive's part of `load_type_assets`: how many types it added.

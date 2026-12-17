@@ -47,17 +47,20 @@
 //!    (h_fed0689a) names its type there (`GameCharacter::squad_type`, h_fa8c572a), and a match
 //!    loads the library (FUN_000d5f60). Each sits in the place its type's h_072ab4af names, the
 //!    HUD slot the game puts a character at on the radar (Tex 1 top, Flint 2 right, Brutus 3
-//!    bottom, Hawk 4 left: FUN_000c84e0, `seat`). Three more of the demo's own follow them (#365,
-//!    #394, `character_class::SQUADS`): the Terrorist Cell (Edward Kingman, a Terrorist, a Red Hand
+//!    bottom, Hawk 4 left: FUN_000c84e0, `seat`). Four more of Reloaded's own follow them (#365,
+//!    #394 and the product owner's V-Squad, `character_class::SQUADS`): the Terrorist Cell (Edward Kingman, a Terrorist, a Red Hand
 //!    and a Subversive: #365's "Kingman's squad", renamed; the troopers' seats are #400's), the real
 //!    Kingman Posse (Kingman, the Supermutant, the haired Ugly Mutant and a Subversive, from the cut group
 //!    picture, #667; the trooper is a guess; the name is the data's,
-//!    string h_0f3ad7a9) and the Mutant Horde (the Supermutant and the Molotov, Ugly and Filthy Mutants:
-//!    #365's "Monsters", renamed). Each member is a deathmatch class (`character_class::Class`: the
+//!    string h_0f3ad7a9), the Mutant Horde (the Supermutant and the Molotov, Ugly and Filthy Mutants:
+//!    #365's "Monsters", renamed) and the V-Squad (the campaign V-squad's marines Sgt. Gonzales,
+//!    Private Cogburn and Corporal Stout and the Ferguson Platoon's Confed Marine, the request of
+//!    2026-12-17). Each member is a deathmatch class (`character_class::Class`: the
 //!    campaign type with the sdm types' rule applied, "reloaded/terrorist_cell", "reloaded/kingman_posse",
-//!    "reloaded/mutant_horde"), seated by the squad's seat for it, which gives its type's HUD slot (the
+//!    "reloaded/mutant_horde", "reloaded/v_squad"; the Confed Marine's base is the sdm_ferg deathmatch type),
+//!    seated by the squad's seat for it, which gives its type's HUD slot (the
 //!    place round the radar, the skull and the footsteps), the boss at the top (the Horde's is at the right, #401). The data has no seats
-//!    for the Posse; the Horde's are the rule's bar the Molotov Mutant at the top and the Supermutant at the right (the owner's, #401), the Cell's too bar the two troopers' (the owner's).
+//!    for the Posse; the Horde's are the rule's bar the Molotov Mutant at the top and the Supermutant at the right (the owner's, #401), the Cell's too bar the two troopers' (the owner's); the V-Squad's three marines keep their campaign slots (2, 3 and 4) and the Confed Marine takes the free top one.
 //!  - **The roster** (`Roster`): each map's slots, as its start made them and the menu changed
 //!    them; the map editor's play (F5) makes its fresh squad from it (play_editor.rs `to_play`).
 //!  - **The slot's gun** (#629, play_gun_choice.rs): in edit mode the editor's screen's Gun button
@@ -119,25 +122,25 @@ const ROWS: usize = 7;
 const GUN_BUTTON: usize = SQUAD + 1;
 
 /// A predefined squad (#339): the type each of the four slots holds. The campaign squad, the
-/// five squad deathmatch squads of game-options and the three of deathmatch classes (#365, #394,
-/// `character_class::SQUADS`), as `presets` makes them from the loaded data.
+/// five squad deathmatch squads of game-options and the four of deathmatch classes (#365, #394 and
+/// the V-Squad, `character_class::SQUADS`), as `presets` makes them from the loaded data.
 #[derive(Clone, Debug)]
 struct Preset {
     /// its name in the menu: the game's own for a squad deathmatch squad (game-options' `<squad
     /// name>`, a string of the string table: "Shrike Raiders"), the demo's for the campaign's; a
     /// class squad's is the string table's where the data has the name ("Kingman Posse"), else
-    /// the demo's ("Terrorist Cell", "Mutant Horde")
+    /// Reloaded's own ("Terrorist Cell", "Mutant Horde", "V-Squad")
     name: String,
     /// where its types are defined (`CharacterType::place`: "common", "mp_common/sdm_shrike",
     /// "reloaded/kingman_posse" for a class squad's members)
     place: String,
     /// its library as a hook may name it: the squad's game-options `library-name` ("sdm_shrike"),
-    /// "common" for the campaign's, "terrorist_cell", "kingman_posse" and "mutant_horde" for the class
-    /// squads
+    /// "common" for the campaign's, "terrorist_cell", "kingman_posse", "mutant_horde" and "v_squad" for
+    /// the class squads
     library: String,
     /// other names a hook may call it by, besides its name, its library and a word of its name:
     /// #365's hook words "kingman" and "monsters" and its old names, kept for the existing recipes,
-    /// and the squad's own words ("cell", "posse"); empty for the others
+    /// and the squad's own words ("cell", "posse", "v squad", "vsquad"); empty for the others
     aliases: Vec<String>,
     /// the type each slot (a CHARACTERS index) holds, None for an empty one (every squad of the
     /// data has four members, one for each place)
@@ -320,8 +323,8 @@ fn seat(members: &[(u32, i64)]) -> [Option<u32>; SQUAD] {
 ///    type it stands for is its `squad_type` (h_fa8c572a: the type of that name in the squad's
 ///    library, e.g. sdm_bf's Tex h_fa6ca831; the library a match loads, FUN_000d5f60, holds
 ///    exactly the squad's four). It sits in the place its type's h_072ab4af names (`seat`);
-///  - then the demo's own squads of deathmatch classes (`character_class::SQUADS`, #365, #394: the
-///    Terrorist Cell, the Kingman Posse, the Mutant Horde), each member the type of its seat
+///  - then Reloaded's own squads of deathmatch classes (`character_class::SQUADS`, #365, #394: the
+///    Terrorist Cell, the Kingman Posse, the Mutant Horde and the V-Squad), each member the type of its seat
 ///    (`Squad::type_key`: the class's own, or its seat in another squad's library), seated by
 ///    that type's HUD slot the same way.
 ///
@@ -368,7 +371,8 @@ fn presets(game: &Game) -> Vec<Preset> {
 
 /// The predefined squad a hook names (#339): its number in the menu's list from 0, its name (any
 /// case: "shrike raiders"), its library ("sdm_shrike", or "shrike" for short; "common" for the
-/// campaign's; "kingman_posse") or an alias ("kingman", "monsters": #365's words; "cell", "posse"), else
+/// campaign's; "kingman_posse"; "v_squad") or an alias ("kingman", "monsters": #365's words; "cell",
+/// "posse", "v squad", "vsquad"), else
 /// the first whose name or an alias contains it ("campaign", "raiders", "horde", "monster").
 fn preset_named(list: &[Preset], s: &str) -> Option<usize> {
     let s = s.trim().to_ascii_lowercase();
@@ -1162,18 +1166,19 @@ mod tests {
 
     #[test]
     fn a_hook_names_the_class_squads_by_name_library_alias_or_a_word() {
-        // (#394: the Terrorist Cell, the Kingman Posse and the Mutant Horde, rows 1, 2 and 3 here; #365's
-        // hook words "kingman" and "monsters" and its names "Kingman's squad" and "Monsters" still find
-        // the Cell and the Horde, "kingman" the Cell and not the Posse)
+        // (#394: the Terrorist Cell, the Kingman Posse and the Mutant Horde, rows 1, 2 and 3 here, and the
+        // V-Squad row 4; #365's hook words "kingman" and "monsters" and its names "Kingman's squad" and
+        // "Monsters" still find the Cell and the Horde, "kingman" the Cell and not the Posse)
         let list = class_presets();
         for (hook, row) in [("Terrorist Cell", 1), ("terrorist_cell", 1), ("terrorist cell", 1), ("cell", 1), ("kingman", 1), ("Kingman's squad", 1), ("KINGMAN'S", 1),
                             ("Kingman Posse", 2), ("kingman posse", 2), ("kingman_posse", 2), ("posse", 2),
                             ("Mutant Horde", 3), ("mutant_horde", 3), ("monsters", 3), ("Monsters", 3), ("monster", 3), ("horde", 3), ("mutant", 3),
-                            ("1", 1), ("2", 2), ("3", 3)] {
+                            ("V-Squad", 4), ("v-squad", 4), ("v_squad", 4), ("v squad", 4), ("vsquad", 4), ("VSQUAD", 4),
+                            ("1", 1), ("2", 2), ("3", 3), ("4", 4)] {
             assert_eq!(preset_named(&list, hook), Some(row), "{hook}");
         }
         assert_eq!(preset_named(&list, "mutants"), None);
-        assert_eq!(preset_named(&list, "4"), None);
+        assert_eq!(preset_named(&list, "5"), None);
     }
 
     #[test]
@@ -1196,14 +1201,18 @@ mod tests {
         // the haired Ugly Mutant at the bottom (Brutus's, #667), the Subversive at the left (Hawk's), each its type in the Posse's library
         assert_eq!(by_place(&character_class::KINGMAN_POSSE),
                    named(["mp_mutant_ugly@kingman_posse", "mp_supermutant@kingman_posse", "mp_subversive_marine@kingman_posse", "mp_edward_kingman@kingman_posse"]));
+        // the V-Squad: the three campaign marines at their own slots (Gonzales 2, Stout 3, Cogburn 4), the
+        // Ferguson Platoon's Confed Marine at Tex's place (1)
+        assert_eq!(by_place(&character_class::V_SQUAD), named(["mp_corporal_stout", "mp_sgt_gonzales", "mp_private_cogburn", "mp_vsquad_marine"]));
         // the hit points are the owner's (2026-11-07), by seat top, right, bottom, left (#400 moved the troopers):
-        // 95 / 50 / 55 / 70, 95 / 95 / 75 / 70 (#667 seated the Ugly Mutant, 70 with the Filthy) and (#401 moved the Horde's boss to the right) 55 / 95 / 75 / 70
+        // 95 / 50 / 55 / 70, 95 / 95 / 75 / 70 (#667 seated the Ugly Mutant, 70 with the Filthy), (#401 moved the Horde's boss to the right) 55 / 95 / 75 / 70 and the V-Squad's 80 / 90 / 90 / 90
         let hp = |s: &character_class::Squad| s.members.iter().map(|m| m.class.hitpoints).collect::<Vec<_>>();
         assert_eq!(hp(&character_class::TERRORIST_CELL), vec![95.0, 50.0, 55.0, 70.0]);
         assert_eq!(hp(&character_class::KINGMAN_POSSE), vec![95.0, 95.0, 75.0, 70.0]);
         assert_eq!(hp(&character_class::MUTANT_HORDE), vec![55.0, 95.0, 75.0, 70.0]);
+        assert_eq!(hp(&character_class::V_SQUAD), vec![80.0, 90.0, 90.0, 90.0]);
         // the squad menu's rows after the real squads, the Posse's name the string table's (h_0f3ad7a9)
-        assert_eq!(character_class::SQUADS.map(|s| (s.name, s.name_id)), [("Terrorist Cell", None), ("Kingman Posse", Some(0x0F3A_D7A9)), ("Mutant Horde", None)]);
+        assert_eq!(character_class::SQUADS.map(|s| (s.name, s.name_id)), [("Terrorist Cell", None), ("Kingman Posse", Some(0x0F3A_D7A9)), ("Mutant Horde", None), ("V-Squad", None)]);
     }
 
     #[test]
