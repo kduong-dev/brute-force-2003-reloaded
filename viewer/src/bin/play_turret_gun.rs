@@ -138,8 +138,9 @@ const ZOOM_LET_GO: f32 = 0.1;
 const ZOOM_FALL_HELD: f32 = 0.5;
 /// The kind an effect object's sound is asked for with (FUN_00179250's third argument: FUN_0021abe0
 /// pushes 5 at 0x21ad26); for BF_SOUND_LOG. The same number as play.rs's KIND_SPLASH, on purpose:
-/// FUN_00221af0 pushes 5 for a splash too.
-const KIND_EFFECT: u8 = 5;
+/// FUN_00221af0 pushes 5 for a splash too. A spawn-trigger's effect copy's sounds are asked for with
+/// it as well (play_effects.rs `start_effects`, #782).
+pub(super) const KIND_EFFECT: u8 = 5;
 /// The clip a turret's fire loop sees: its weapon's `ammo-count` is -1, a clip FUN_0022fe00 never
 /// takes a round from (play_shots.rs `Trigger::clip` counts down from this).
 const ENDLESS_CLIP: i64 = i64::MAX / 2;

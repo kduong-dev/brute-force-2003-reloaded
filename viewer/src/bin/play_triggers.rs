@@ -1126,7 +1126,7 @@ pub(super) fn run(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Trigge
        mut squad: ResMut<Squad>, mut game: ResMut<GameData>, map: Res<MapLevel>, mut doors: Option<ResMut<Doors>>, spawns: Option<Res<SquadSpawns>>,
        mut fx: (Option<ResMut<bf_viewer::ale_fx::AleAssets>>, ResMut<Assets<Image>>, ResMut<Assets<StandardMaterial>>),
        mut placed: Query<(&Placed, &mut Visibility)>,
-       (mut hits, mut copies, mut lamps): (ResMut<AiHits>, ResMut<pickup_spawns::PickupCopies>, ResMut<lamps::LampsOut>),
+       (mut hits, mut copies, mut lamps, mut blasts): (ResMut<AiHits>, ResMut<pickup_spawns::PickupCopies>, ResMut<lamps::LampsOut>, ResMut<super::effects::EffectSpawns>),
        mut campaign: ResMut<Campaign>, mut cutscenes: ResMut<script::Cutscenes>,
        (roots, mut transforms, mut scenery): (Query<(Entity, &LevelObject)>, Query<&mut Transform>, ResMut<super::scenery::Scenery>)) {
     let Some(level) = map.0.as_ref() else { return };
@@ -1296,8 +1296,8 @@ pub(super) fn run(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Trigge
                     }
                 }
                 Act::Spawn { trigger, template, copy, at, fade, clone } => {
-                    spawn_copy(&mut commands, &mut tr, &mut player, &mut squad, &mut game.0, level, spawns, &mut fx, &mut copies, trigger, template, copy,
-                               at, fade, clone);
+                    spawn_copy(&mut commands, &mut tr, &mut player, &mut squad, &mut game.0, level, spawns, &mut fx, &mut copies, &mut blasts, trigger, template,
+                               copy, at, fade, clone);
                 }
                 Act::Destroy { trigger, object } => {
                     let by = tr.label(tr.live[trigger].t.name);
@@ -1465,7 +1465,9 @@ fn join_slot(place: i64, kind: u32, player: &Player, squad: &Squad) -> Result<us
 ///    life ends or a destroyer takes it away (0x21b7a0, FUN_00200b70), with the type's light effect
 ///    (the pad's blue lamp), its distance LOD and the placed effects' particle rules
 ///    (`load_placed`), #631. An effect whose curves vary with the user parameter keeps the old
-///    user parameter 0 and finite run unless it's in `RUN_AT_USER`;
+///    user parameter 0 and finite run unless it's in `RUN_AT_USER`. A type with damage areas or
+///    shakes has them, and its sounds, started by play_effects.rs (`EffectSpawn::of_trigger`, #782:
+///    m01_a's blast that breaks the wooden door);
 ///  * a pickup (an inventory-object or a weapon-object, #278): a copy of it named `copy`, made
 ///    from its hidden model by play_pickup_spawns.rs this frame (`copies`): a power-up where the
 ///    transform puts it, an item on the ground under it, a weapon lying on its side there;
@@ -1477,7 +1479,8 @@ fn join_slot(place: i64, kind: u32, player: &Player, squad: &Squad) -> Result<us
 #[allow(clippy::too_many_arguments)]
 fn spawn_copy(commands: &mut Commands, tr: &mut Triggers, player: &mut Player, squad: &mut Squad, game: &mut Game, level: &Level, spawns: &SquadSpawns,
               fx: &mut (Option<ResMut<bf_viewer::ale_fx::AleAssets>>, ResMut<Assets<Image>>, ResMut<Assets<StandardMaterial>>),
-              copies: &mut pickup_spawns::PickupCopies, trigger: usize, template: u32, copy: u32, at: Mat4, fade: f32, clone: bool) {
+              copies: &mut pickup_spawns::PickupCopies, blasts: &mut super::effects::EffectSpawns, trigger: usize, template: u32, copy: u32, at: Mat4,
+              fade: f32, clone: bool) {
     let now = tr.clock;
     let shown = tr.log_clock;
     let by = tr.label(tr.live[trigger].t.name);
@@ -1702,13 +1705,32 @@ fn spawn_copy(commands: &mut Commands, tr: &mut Triggers, player: &mut Player, s
                 }
                 made.push(spawned.id());
             }
+            // the rest of what the copy's tick runs each frame one of its ALE slots is filled (0x21b7a0:
+            // its sounds FUN_0021abe0, its damage areas FUN_0021ade0, its shakes FUN_0021b220), started
+            // by play_effects.rs for a type with damage areas or shakes (#782): m01_a's blast h_1ce6167d
+            // (130 EXPLOSION within 4 m, falloff 2) breaks the wooden door h_f57ff5f9 1.6 m from it, and
+            // hurts whoever stands within its 4 m. 75 copies on 15 levels have such a type (a survey of
+            // the levels' spawn-triggers: the scripted blasts, m09_b's blood sprays of #504; no destroyer
+            // names one, and every such record ends within 3 s, so each runs its length), and their
+            // sounds come with them, in 3D at the copy's place by their library entries' distances, as
+            // FUN_0021abe0 asks FUN_00179250 for them. The other copies' sounds (1163 on 38 levels:
+            // lava, fires, the farcast flashes) aren't played, as before: that would change those
+            // levels' sound unchecked against any take, and 51 of them loop, which FUN_0021abe0 holds
+            // as a managed voice for its play-length and a one-shot here doesn't. Its spawn's own frame:
+            // `run` comes before `update_player`, and play_effects.rs `start_effects` after it
+            let hands_on = !def.damage.is_empty() || !def.shakes.is_empty();
+            if hands_on {
+                blasts.0.push(super::effects::EffectSpawn::of_trigger(o.kind, point, Transform::from_matrix(at).rotation));
+            }
             if tr.log {
                 let stays = if kept == 0 { String::new() } else {
                     format!(", {kept} of them with no end (user parameter {user}): kept until a destroyer takes the copy away{}{}",
                             if life < NO_LIFE { format!(" or its life of {life} s ends") } else { String::new() },
                             if def.camera { format!(", kept {distance} m in front of the camera") } else { String::new() })
                 };
-                println!("t {shown:.2}: {by} spawns {} (effect h_{:08x}: {} ALE effects{stays}) at {point:.2}", tr.label(copy), o.kind, made.len());
+                let work = if hands_on { format!(", its {} damage areas, {} shakes and {} sounds started", def.damage.len(), def.shakes.len(), def.sounds.len()) }
+                           else { String::new() };
+                println!("t {shown:.2}: {by} spawns {} (effect h_{:08x}: {} ALE effects{stays}{work}) at {point:.2}", tr.label(copy), o.kind, made.len());
             }
             tr.effects.entry(copy).or_default().extend(made);
         }

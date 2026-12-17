@@ -328,6 +328,7 @@ fn depth_usage(mut cams: Query<&mut Camera3d, With<MainCamera>>) {
 /// The camera block's bytes this frame (FUN_000702a0: the scope's, the low-health block's or none),
 /// with the planes the depth is read with and the picture's size, to the pass.
 pub fn update(time: Res<Time>, player: Res<Player>, reticle: Res<reticle::Reticle>, game: Res<GameData>, map: Res<MapLevel>,
+          vengar: Res<super::vengar::VengarView>,
           windows: Query<&Window, With<PrimaryWindow>>, mut focus: ResMut<Focus>, mut commands: Commands, view: Res<first_person::FirstPerson>,
           mut cams: Query<(Entity, Option<&mut DofPass>, &Projection, &Transform), With<MainCamera>>) {
     let dt = frame_dt(&time);
@@ -362,8 +363,11 @@ pub fn update(time: Res<Time>, player: Res<Player>, reticle: Res<reticle::Reticl
     // a vision mode (Brutus's Vengar view, the OrgSen's: modes 2 and 1) draws no depth of field: in
     // FUN_000e81e0 0xe877f `test ebx, ebx / jne 0xe8830` skips the composite at 0xe87ca for any
     // mode but 0, and the two modes' own branches (0xe8830-0xe8984, glare at 0xe8917; 0xe8987-0xe8ad6)
-    // never call FUN_000e5730 (#640's review)
-    let vision = super::vision::mode(&player) != 0;
+    // never call FUN_000e5730 (#640's review). ebx is the drawn camera's mode (0xe81f8): the view's,
+    // a script camera's own under a cutscene (#783), not the character's. (Under a script camera with
+    // mode 0 the low-health blur still runs here: whether FUN_000702a0 skips it there, as it does for
+    // a turret's camera, isn't traced)
+    let vision = vengar.on();
     let bytes = if turret || vision {
         None
     } else if scoped {
