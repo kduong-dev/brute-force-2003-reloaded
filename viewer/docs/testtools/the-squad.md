@@ -134,7 +134,7 @@
     (#394)"): the campaign type of the character with the rule of the five squads' types applied (hit
     points by tier, damage-multiplier 1, the player flag, no vulnerabilities, radar-range 60, kill
     reward 0, a HUD slot with its skull and its footsteps, the cut face where the data has one), a type
-    of its own in the place "demo/terrorist_cell", "demo/kingman_posse" or "demo/mutant_horde". Each
+    of its own in the place "reloaded/terrorist_cell", "reloaded/kingman_posse" or "reloaded/mutant_horde". Each
     sits in the place its **seat** names (`character_class::Seat`: the squad's, not the class's: the
     Supermutant is at the right of both the Mutant Horde and the Kingman Posse), which is
     its type's HUD slot as the real squads' members' is (`seat`); a character seated in another
@@ -194,7 +194,8 @@
       the data. Checked for #667 (`--test BF_MAP=sdm_e34 BF_TEST_GOTO=-81.78,63.86,-81.78,63.86
       BF_TEST_SQUAD_PRESET="0.5,kingman_posse"`, with `BF_TEST_SQUAD_MENU=1.5 BF_TEST_SQUAD_PICK="2.0,kingman_posse"`
       for the panel and `BF_TEST_SELECT="0,1.5"` to take the bottom slot): the panel reads "Brutus's place: Ugly
-      Mutant (demo/kingman_posse, 75 hp)", the bottom portrait is the Ugly's, and the mutant in play has the
+      Mutant (demo/kingman_posse, 75 hp)" (the place's prefix is "reloaded" since the product owner's rename of
+      2026-12-17), the bottom portrait is the Ugly's, and the mutant in play has the
       dark hair and the shoulder strap; the Mutant Horde's frames are identical to the build before.
     * **Portraits, voices, skills:** each class shows its cut 32 x 32 face round the radar, in
       common's textures (`face_kingman.tga`, `face_subversive.tga`, `face_terrorist.tga`,

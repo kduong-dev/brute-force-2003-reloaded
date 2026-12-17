@@ -313,13 +313,14 @@ Everything else is the base type's: model, clips, face block, chatter (#357's ru
 library exists for the cut characters), capsule, decals, death effect.
 
 **How one is made.** `Class::apply_seated(base, library, slot)` clones the base type and sets its key,
-archive `demo` (`CLASS_ARCHIVE`) and library (its squad's: the place reads "demo/terrorist_cell"), then
+archive `reloaded` (`CLASS_ARCHIVE`, the product owner's rename of `demo`, 2026-12-17: the map editor's NPC
+and squad lists show it as the place's prefix) and library (its squad's: the place reads "reloaded/terrorist_cell"), then
 the rule's columns and the class's own values (the slot goes in `footstep_type`, which is the footstep
 set too, and picks the skull; the camera block is the class's). `Game::add_classes` does that for each class in `CLASSES` whose base type
 is loaded with its model, and for each seat in another squad's library (below), after every type of the
 data, so a name lookup without an archive still finds the data's first (the test map calls it after its
 types, `testmap::load_types`; `BF_DUMP_TYPES` calls it too). Nothing else changes: the NPC menu lists a
-class as "Edward Kingman (demo/terrorist_cell, 95 hp)" beside "Edward Kingman (m03_c, 311 hp)",
+class as "Edward Kingman (reloaded/terrorist_cell, 95 hp)" beside "Edward Kingman (m03_c, 311 hp)",
 `BF_TEST_NPC` takes its key (`mp_edward_kingman`, `Game::find_character_type`), the squad menu puts it in
 a slot, and play reads its hit points, damage-multiplier, vulnerabilities, portrait and skull,
 footsteps, radar-range and speeds from the type as for any type (play.rs `spawn_unit`, play_damage.rs,
@@ -351,11 +352,11 @@ Berserker, the Subversive's and the Red Hand's Orbital Beam, the Terrorist's Clo
 | Class (key) | From | hp | Home slot, place | Face | Speeds | Skill-set / cost / recovery | Gun, items |
 |---|---|---|---|---|---|---|---|
 | Edward Kingman (`mp_edward_kingman`, real: the cut roster's flag h_1b39dea1; also in the Posse) | m03_c (311 hp) | 95 rule | 1, Tex's (top) | `face_kingman.tga` real | kept 0 / 1.41 / 4.53 / 6.2 guess | **3 CSKILL_TEX, Tex's Berserker / 6.5 / 1.2, his start and end sounds, max-stamina 100: demo-own guess** (#407: the product owner's request, the deathmatch Tex's numbers, objecttypes-dm.xml line 51, `<base name="mp_tex">`, not the campaign Tex's 2.2 / 1.8; in place of the campaign type's 5 CSKILL_KINGMAN / 3 / 1.5, the briefcase of #201, built for the campaign types: [skills/kingman.md](skills/kingman.md)) | Kman Auto, 5 Gas grenades real; 120 High ROF Ammo rule (count guess); **a second Kman Auto in the second weapon slot (two of the same gun in the inventory), on the same High ROF Ammo: demo-own guess, against his data** (#407: his `<limit-weapon one="0 8" two="8 8">`, objecttypes-m03_c.xml line 71, has slot 1 take pistols and slot 2 take nothing, so a gun in slot 2 is the demo's, which `spawn_unit` allows because it doesn't check `slot_classes`), switched between as usual, no dual wield; in berserk it is held in his left hand and his left arm is posed as the mirror of his right (demo-own: only Tex's model has a SECOND_HAND and berserk clips; `play_mirror_arm.rs`), across his torso's plane while the arms hang, swing or run and the aim's while they aim; **a holster on each side of his hips and each pistol its side's own (#410): slot 1 on the right hip and in the right hand, slot 2 on the left hip and in the left hand, aimed and fired left-handed with his arms exchanged; a swap is side to side (the hand in use holsters at its own hip, the other draws from its own), the berserk's second gun comes from its own hip into its own hand, with no pop** (demo-own, #409 and #410: his model has no stow hardpoints and his motion set no draw; `play_holster.rs`, `play_reach.rs`); **a pickup replaces the pistol in his hand** (demo-own, #410: his data sends every pickup to slot 1) |
-| Subversive (`mp_subversive_marine`, real: h_1f330430; also in the Posse) | m03_c (36) | 70 rule | 4, Hawk's (left; guess, #400) | `face_subversive.tga` real | Tex's 3 / 3.6 / 7.8 / 8.5 rule | **9 CSKILL_ORBITAL_BEAM, the Confed Marine's / 55 / 2.3, max-stamina 100: demo-own guess** (#407: the product owner's request; the campaign type has skill-set 0) | Ion Beamer, 100 Energy Ammo (guess: the product owner's request of 2026-11-09, in place of the base's Confed LZR-23) |
+| Subversive (`mp_subversive_marine`, real: h_1f330430; also in the Posse) | m03_c (36) | 70 rule | 4, Hawk's (left; guess, #400) | `face_subversive.tga` real | Tex's 3 / 3.6 / 7.8 / 8.5 rule | **9 CSKILL_ORBITAL_BEAM, the Confed Marine's / 55 / 2.3, max-stamina 100: demo-own guess** (#407: the product owner's request; the campaign type has skill-set 0) | Bower 20, 40 Shotgun Ammo (guess: the product owner's request of 2026-11-09, in place of the base's Confed LZR-23; 40 is the sdm Mauler's Shotgun Ammo count, the rule's) |
 | Red Hand (`mp_red_hand`, guess: no cut name) | e05 (31) | 55 rule | 3, Brutus's (bottom) | `demo_face_red_hand.tga`: the demo's own, `face_terrorist.tga` with the armour below the helmet in the Red Hand's tan and red and the Terrorist's own skin under the visor kept (#402), made at load, guess (the data has none) | Tex's rule | **9 CSKILL_ORBITAL_BEAM, the Confed Marine's / 55 / 2.3, max-stamina 100: demo-own guess** (#407: the product owner's request; the campaign type has skill-set 0) | Saryl-45, 100 Particle Ammo (guess: the product owner's request of 2026-11-09, in place of the base's Confed LZR-23) |
-| Terrorist (`mp_terrorist`, real: the cut flag) | m03_c (25) | 50 rule | 2, Flint's (right; guess, #400) | `face_terrorist.tga` real | Tex's rule | **8 CSKILL_CLOAK, Gunthar Ghent's Cloak / 6 / 1.5, max-stamina 100, no sounds: demo-own guess** (#205: the product owner's request, the deathmatch Gunthar Ghent's numbers, objecttypes-dm.xml line 415, [his Cloak](skills/ghents-cloak.md); the campaign type has skill-set 0, cost 3, recovery 1.5) | Ion Beamer, 100 Energy Ammo (guess: the product owner's request of 2026-11-09, in place of the base's Confed LZR-23) |
+| Terrorist (`mp_terrorist`, real: the cut flag) | m03_c (25) | 50 rule | 2, Flint's (right; guess, #400) | `face_terrorist.tga` real | Tex's rule | **8 CSKILL_CLOAK, Gunthar Ghent's Cloak / 6 / 1.5, max-stamina 100, no sounds: demo-own guess** (#205: the product owner's request, the deathmatch Gunthar Ghent's numbers, objecttypes-dm.xml line 415, [his Cloak](skills/ghents-cloak.md); the campaign type has skill-set 0, cost 3, recovery 1.5) | **MK-ASLT, 120 High ROF Ammo (guess: the product owner's request of 2026-12-17, in place of the Ion Beamer h_ea241276 and 100 Energy Ammo h_15c866a4 it had by the request of 2026-11-09 and the base's Confed LZR-23; the MK-ASLT is h_0c3db625, e16's objecttypes-e16.xml line 6096, ammo-type 2; 120 is the sdm Hawk's, McTavish's, Gunthar Ghent's and Shrike Soldier's High ROF Ammo count, the rule's)** |
 | Supermutant (`mp_supermutant`, real: the cut flag; also in the Posse) | e23 (669) | 95 rule | 2, Flint's (right; the product owner's, #401) | `face_supermutant.tga` real | kept 0 / 2.3 / 5 / 7 guess | **17 CSKILL_BOSS_SUPERMUTANT / 6 / 1.5, max-stamina 100: cost demo-own guess** (#212: the product owner's choice, 2026-11-09, where the campaign type's 1 a second left the bar still; recovery real; [the pound](skills/ground-pound.md)) | MNR-7 Bio, 5 Energy grenades, death effect h_e19a8348 real; 60 Bio Ammo rule (count guess) |
-| Molotov Mutant (`mp_mutant_molotov`, guess) | e23 (55) | 55 rule | 1, Tex's (top; the product owner's, #401) | `demo_face_mutant_molotov.tga` guess (demo-derived: the shared mutant face, box cleared, recoloured from the fur skin h_fe8edd48) | kept guess | 20 CSKILL_MOLOTOV_MUTANT / 3 / 1.5 real; built (#211: [the bottle, the lunge and the burst](skills/molotov-mutant.md), the player's design) | Confed LZR-10, 2 Gas grenades real |
+| Molotov Mutant (`mp_mutant_molotov`, guess) | e23 (55) | 55 rule | 1, Tex's (top; the product owner's, #401) | `demo_face_mutant_molotov.tga` guess (demo-derived: the shared mutant face, box cleared, recoloured from the fur skin h_fe8edd48) | kept guess | 20 CSKILL_MOLOTOV_MUTANT / 3 / 1.5 real; built (#211: [the bottle, the lunge and the burst](skills/molotov-mutant.md), the player's design); **its Self-Destruct's cloud is an instant kill:** demo-own guess, the product owner's request of 2026-12-17 (the campaign types' cloud keeps the game's 78 FLAME a second) | Confed LZR-10, 2 Gas grenades real |
 | Ugly Mutant (`mp_mutant_ugly`, guess; also in the Posse, #667) | e23 (55) | 75 rule | 3, Brutus's (bottom) | `demo_face_mutant_ugly.tga` guess (demo-derived: the shared face in its own colours, box cleared) | kept guess | **16 CSKILL_CORPSE_EATER / 3 / 1.5, max-stamina 100: demo-own guess** (#210: the product owner's request of 2026-11-09, the m03 types' numbers; the campaign type has skill-set 0; built: [the feed](skills/corpse-eater.md), as the Filthy Mutant's) | Foley 356 Tact, 25 11mm Ammo (guess: the product owner's request of 2026-11-09, in place of the base's Confed LZR-10) |
 | Filthy Mutant (`mp_mutant_filthy`, guess) | e23 (55) | 70 rule | 4, Hawk's (left) | `demo_face_mutant_filthy.tga` guess (demo-derived: box cleared, recoloured from the head skin h_1ac02ad3) | kept guess | **16 CSKILL_CORPSE_EATER / 3 / 1.5, max-stamina 100: demo-own guess** (#210: the product owner's design, the m03 types' numbers; the campaign type has skill-set 0; built: [the feed](skills/corpse-eater.md)) | Jax-iP, 100 Sonic Ammo (guess: the product owner's request of 2026-11-09, in place of the base's Confed LZR-10) |
 
@@ -521,13 +522,34 @@ the terrorists alone, some archives' or none.
   (`shrike soldier@m09_a`) or `name@library` (mp_common's libraries: `shrike
   soldier@sdm_shrike`), a `<base name>` (`mp_brutus`) or `h_xxxxxxxx`. The menu lists them by
   name, where they're defined (`CharacterType::place`: the archive, `mp_common/dm` for
-  mp_common's, `demo/<squad>` for a deathmatch class, #394) and HP, with the key added to any two that still read the same. On `--test`
+  mp_common's, `reloaded/<squad>` for a deathmatch class, #394) and HP, with the key added to any two that still read the same. On `--test`
   that's every type (128; `BF_TEST_TYPES`, above), each added one by the archive it came from
   (`red hand@e05`; `terrorist@m03_c` is m03_c's first Terrorist, h_11fe9c5e: its two read the
   same but for their key, which picks the other).
 * `BF_TEST_TYPES=all|terrorists|none|<archive>,...` (testtools.md): the test map's other types.
 
 ## Verified
+
+* **The changes of 2026-12-17** (the product owner's request; `--test`, logs only, the frames
+  weren't looked at):
+  * **The place prefix `reloaded`** (`CLASS_ARCHIVE`, in place of `demo`): `BF_DUMP_TYPES=1` on
+    `--test` lists the twelve class types as `[reloaded/terrorist_cell]` (Kingman, Subversive, Red
+    Hand, Terrorist), `[reloaded/mutant_horde]` (Supermutant, Molotov Mutant, Ugly Mutant, Filthy
+    Mutant) and `[reloaded/kingman_posse]` (Kingman, Supermutant, Ugly Mutant, Subversive), "12 of
+    12 deathmatch class types". The map editor's NPC list (`--edit BF_EDITOR_TOOL="0.5,npcs"
+    BF_TOOLS_LOG=1`): "Edward Kingman (reloaded/kingman_posse, 95 hp) (h_f8e83106)", "Terrorist
+    (reloaded/terrorist_cell, 50 hp) (h_03589fbb)" and the other ten class rows, the three squads
+    "Terrorist Cell (reloaded/terrorist_cell): 0 Red Hand h_ebefd26c, 1 Terrorist h_03589fbb, 2
+    Subversive h_1f330430, 3 Edward Kingman h_1b39dea1" and the Posse's and Horde's, no "demo/" in
+    either list. The unit test `the_classes_whose_bases_are_loaded_are_added_once_after_the_data`
+    checks that `Game::find_character_type("edward kingman@reloaded")` finds the class.
+  * **The Terrorist's MK-ASLT** (`mp_terrorist`, in place of the Ion Beamer; the Red Hand's
+    Saryl-45 unchanged): `BF_TEST_SQUAD_SLOT="0.3,me,mp_terrorist" BF_WEAPON_LOG=1` logs "Terrorist
+    weapons: [\"MK-ASLT (class 1, stance w1) held by bone 0fb0fa10\"]". The unit test
+    `the_armed_classes_carry_their_gun_in_place_of_the_base_types` checks the type's weapons
+    `[MK-ASLT]` (h_0c3db625) and its items' High ROF Ammo h_02735ad0 120 (in place of the base's
+    Confed LZR-23 and of the Ion Beamer and 100 Energy Ammo it had). The ammo item's count wasn't
+    seen in a live log (the test map's stock sets the reserve).
 
 * #180 (testtools.md, "Every character type"): on `--test`, `BF_DUMP_TYPES=1` gives "128
   character types (0 models not loaded, 0 without a motion set, 0 without clips; 30 MOTION

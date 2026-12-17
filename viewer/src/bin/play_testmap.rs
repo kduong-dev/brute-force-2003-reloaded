@@ -184,7 +184,7 @@ pub fn load_types(game: &mut bf_viewer::bf::character::Game) {
 }
 
 /// Adds the deathmatch classes (#394, `Game::add_classes`: a campaign type with the squad
-/// deathmatch types' rule applied, in "demo/<squad>") whose base types are loaded, after the
+/// deathmatch types' rule applied, in "reloaded/<squad>") whose base types are loaded, after the
 /// test map's types: the NPC and squad menus, `BF_TEST_NPC`, the predefined squads
 /// (play_testsquad.rs) and the dump take them as types of their own. The line counts the types
 /// made: the eight classes and the Kingman Posse's four seats (`<class key>@kingman_posse`). A class

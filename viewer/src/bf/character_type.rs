@@ -663,7 +663,7 @@ impl CharacterType {
 
     /// Whether it is one of the demo's deathmatch classes (`character_class::Class`, #394), made
     /// from a campaign type by the sdm types' rule, not read from an archive: its archive is
-    /// `CLASS_ARCHIVE`, "demo".
+    /// `CLASS_ARCHIVE`, "reloaded".
     pub fn is_class(&self) -> bool {
         self.archive == super::character_class::CLASS_ARCHIVE
     }

@@ -66,7 +66,11 @@
 //!    stands), and at its 04592c53 event (0.70 s) the bottle is let go and he takes 500 FLAME
 //!    (`self_burst`: through his damage handler, `Hit::land`, no attacker) and the cloud starts at
 //!    his root node (`Skill::fire`, `SkillKind::own_point`): the others in 7 m take 78 a second x
-//!    (1 - d / 7) for a second, their own factors and step. At the clip's 0.73 s he's off.
+//!    (1 - d / 7) for a second, their own factors and step. **For the Mutant Horde's class the
+//!    cloud is an instant kill** (demo-own, the product owner's request of 2026-12-17;
+//!    `lethal_blast`): the first tick takes each other character in 7 m to 0 HP (its hit points
+//!    and any stamina shield's share, `enemies::lethal`), whatever its FLAME factor; the campaign
+//!    types' cloud stays the game's 78 a second. At the clip's 0.73 s he's off.
 //!  - **The stamina runs out while holding** (the command the stamina update sends at 0): the bottle
 //!    fizzles, put away, no burst. **Killed while holding** (`SkillKind::off` at the death): the bottle
 //!    bursts where he falls, as FUN_0013dc90's.
@@ -462,6 +466,18 @@ impl SkillKind for MolotovMutant {
     /// (+0x134, 0x13b7c0: the boss base's target point is the character's own root node)
     fn own_point(&self) -> bool {
         true
+    }
+
+    /// Whether its Self-Destruct's cloud kills anyone it reaches in one hit: **the Mutant Horde's
+    /// Molotov Mutant class** (`character_class::MOLOTOV`, `mp_mutant_molotov`) has it, demo-own,
+    /// the product owner's request of 2026-12-17: the class's Self-Destruct is an instant kill,
+    /// where the game's cloud deals 78 FLAME a second. The campaign Molotov Mutant types (the
+    /// game's AI mutants) and any other character given the skill keep the game's cloud
+    /// (play_effect_skills.rs `spawn` sets it on the `EffectSpawn`; play_effects.rs `area_damage`
+    /// deals `enemies::lethal` on an area marked so).
+    fn lethal_blast(&self, u: &Player) -> bool {
+        use bf_viewer::bf::character_class::{class_of, MOLOTOV};
+        class_of(u.kind).is_some_and(|c| c.type_key() == MOLOTOV.type_key())
     }
 
     fn foe_reach(&self) -> Option<f32> {
@@ -1074,6 +1090,27 @@ mod tests {
     /// The campaign's Molotov Mutant types have the stamina update off (h_e78efbb2 false: the AI's stamina
     /// stays 100); the skill the character makes of them runs it anyway, on his own copy of the data
     /// (the type's stays the game's), and another skill's data is left as its type has it (#211).
+    /// **The Mutant Horde's class's Self-Destruct is an instant kill** (demo-own, the product
+    /// owner's request of 2026-12-17): its cloud is lethal (`SkillKind::lethal_blast`) for the
+    /// class's own type (`mp_mutant_molotov`), and not for a campaign Molotov Mutant's type or a
+    /// character given the skill (the game's 78 FLAME a second cloud); no other skill is lethal.
+    #[test]
+    fn the_mutant_hordes_class_bursts_with_an_instant_kill_cloud() {
+        let mut u = mutant();
+        let k = u.skill.kind.take().unwrap();
+        assert!(!k.lethal_blast(&u), "another character's type (Player::new's) isn't the class");
+        u.kind = bf_viewer::bf::character_class::MOLOTOV.type_key();
+        assert!(k.lethal_blast(&u), "the Mutant Horde's Molotov Mutant class");
+        // a campaign Molotov Mutant's type (e23's `molotov mutant`, 55 hp) keeps the game's cloud
+        u.kind = bf_viewer::bf::hash::h("molotov mutant");
+        assert!(!k.lethal_blast(&u));
+        // and no other skill's is lethal
+        let pound = skills::Skill::new(Some(&SkillData { skill_set: super::super::ground_pound::CSKILL_BOSS_SUPERMUTANT, cost: 6.0, recovery: 1.5, ..Default::default() }),
+                                       &CombatSkills::default());
+        u.kind = bf_viewer::bf::character_class::SUPERMUTANT.type_key();
+        assert!(!pound.kind.as_ref().expect("the ground pound").lethal_blast(&u));
+    }
+
     #[test]
     fn the_stamina_update_runs_whatever_the_campaign_type_says() {
         let campaign = SkillData { skill_set: CSKILL_MOLOTOV_MUTANT, max_stamina: 100.0, cost: MUTANT_COST, recovery: MUTANT_RECOVERY, stamina_update: false,

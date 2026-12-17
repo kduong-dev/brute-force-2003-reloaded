@@ -54,8 +54,8 @@
 //!    picture, #667; the trooper is a guess; the name is the data's,
 //!    string h_0f3ad7a9) and the Mutant Horde (the Supermutant and the Molotov, Ugly and Filthy Mutants:
 //!    #365's "Monsters", renamed). Each member is a deathmatch class (`character_class::Class`: the
-//!    campaign type with the sdm types' rule applied, "demo/terrorist_cell", "demo/kingman_posse",
-//!    "demo/mutant_horde"), seated by the squad's seat for it, which gives its type's HUD slot (the
+//!    campaign type with the sdm types' rule applied, "reloaded/terrorist_cell", "reloaded/kingman_posse",
+//!    "reloaded/mutant_horde"), seated by the squad's seat for it, which gives its type's HUD slot (the
 //!    place round the radar, the skull and the footsteps), the boss at the top (the Horde's is at the right, #401). The data has no seats
 //!    for the Posse; the Horde's are the rule's bar the Molotov Mutant at the top and the Supermutant at the right (the owner's, #401), the Cell's too bar the two troopers' (the owner's).
 //!  - **The roster** (`Roster`): each map's slots, as its start made them and the menu changed
@@ -129,7 +129,7 @@ struct Preset {
     /// the demo's ("Terrorist Cell", "Mutant Horde")
     name: String,
     /// where its types are defined (`CharacterType::place`: "common", "mp_common/sdm_shrike",
-    /// "demo/kingman_posse" for a class squad's members)
+    /// "reloaded/kingman_posse" for a class squad's members)
     place: String,
     /// its library as a hook may name it: the squad's game-options `library-name` ("sdm_shrike"),
     /// "common" for the campaign's, "terrorist_cell", "kingman_posse" and "mutant_horde" for the class

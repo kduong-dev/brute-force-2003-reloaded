@@ -123,6 +123,20 @@ player makes in two steps, the second by the enemy.
   or foe, the mutant's squad included**, at their own difficulty step (STANDARD: the squad x0.6, enemies
   x1.4) and factors. He is dead on the spot (55 HP, the class's: no FLAME factor, the campaign type's x0.5 is
   stripped by the rule, 500 x 0.6 = 300), and the clip's 0.73 s switches the skill off.
+* **The Mutant Horde class's cloud is an instant kill** (**demo-own**, the product owner's request of
+  2026-12-17; `SkillKind::lethal_blast`, play_molotov_mutant.rs): the cloud is still the game's effect
+  h_1a256542 (78 FLAME a second, 1 s, 7 m, falloff 1, push 1), and the spawner marks its damage area
+  lethal (`EffectSpawn::lethal`, play_effect_skills.rs `spawn`). `area_damage` (play_effects.rs) then
+  deals `enemies::lethal(u)` (the victim's hit points and any stamina shield's share), at least the
+  tick's amount, on the first tick the victim's root node is within 7 m of the point, **whatever its
+  FLAME factor and difficulty step** (669 hit points, a Supermutant's, die in the same tick, as
+  the test map's instant kill does to a blast's `hurt_by_blast`). `lethal_blast` is true only for
+  the Mutant Horde's class (`class_of` matches `character_class::MOLOTOV`'s own type key
+  `mp_mutant_molotov` and the types seated from it): the campaign Molotov Mutant types (e01,
+  e23, m03_a, m03_b: the game's AI mutants) and any other character given the skill
+  (`BF_TEST_GIVE_SKILL=20`) keep the game's cloud, 78 a second. The #211 Mutant Horde runs above
+  (the cloud's damage, the killed-while-holding friends' 26.2 and 24.3 HP) are the game's cloud
+  before this change; they still hold for the campaign types.
 * **Killed while holding it** (`SkillKind::off` at the death: play_skills.rs `step` switches a dead
   character's skill off): the cloud at where he falls, as FUN_0013dc90's. Killed in the lunge before the event
   too (the bottle is still in his hand); not after it (it is let go), not with it put away.
@@ -214,6 +228,35 @@ and takes it away when he no longer does.
   skill's are not.
 
 ### Verified (#211)
+
+* **The Mutant Horde class's instant kill** (the product owner's request of 2026-12-17; `--test`,
+  `BF_MUTE=1 BF_BACKGROUND=1`, 15 fps capture frames (`BF_CAPTURE`, `BF_CAPTURE_FRAMES=45`,
+  `BF_CAPTURE_EVERY=100`), `BF_SKILL_LOG=1 BF_DAMAGE_LOG=1`, a frozen enemy `supermutant@e23` at
+  3.5 m, a frozen friend `tex` at 4.5 m and a shielded enemy `shrike soldier@sdm_shrike` (50 HP
+  and a 28-point stamina shield) at 4.0 m, V at 1.0 s; logs only, the frames weren't looked
+  at): with `BF_TEST_SQUAD_SLOT="0.3,me,mp_mutant_molotov"` the lunge starts at 1.13 s and the
+  burst at 1.87 s starts the same cloud ("1 damage areas (amount, type, s, range, falloff) [(78.0,
+  5, 1.0, 7.0, 1)]"); its first tick (age 0.067 s) kills all three: "area h_1a256542 at 3.50 m:
+  Supermutant takes 669.00 (x1.40 the step) -> 0.0 / 669 [age 0.067 (+0.067), falloff 1 share
+  0.500, type 5 x0.500, push 1, instant kill, killed]", "area h_1a256542 at 4.75 m: tex takes
+  115.00 (x0.60 the step) -> 0.0 / 115 [... share 0.321, type 5 x1.000, push 1, instant kill,
+  killed]" and "area h_1a256542 at 4.27 m: Shrike Soldier takes 78.00 (x1.40 the step) -> 0.0 / 50
+  [... share 0.390, type 5 x1.000, push 1, instant kill, killed]" (its shield's share included,
+  `enemies::lethal`); the area's end: "Supermutant (NPC 1) hurt from +0.07 to +0.07 s: 669.0 HP",
+  "tex (NPC 2) hurt from +0.07 to +0.07 s: 115.0 HP", "Shrike Soldier (NPC 3) hurt from +0.07 to
+  +0.07 s: 78.0 HP", no other tick damaging anyone.
+* **The campaign type and another character keep the game's cloud** (the same two NPCs, V at 1.0 s):
+  the player as `molotov mutant@e23` (`BF_TEST_SQUAD_SLOT="0.3,me,molotov mutant@e23"`): the same
+  cloud at 1.87 s, its ticks the game's: "area h_1a256542 at 3.50 m: Supermutant takes 1.82 (x1.40
+  the step) -> 667.2 / 669" (78 x 0.0667 x 0.5 share x 0.5 FLAME x 1.4 = 1.82), "at 4.75 m: tex
+  takes 1.00 -> 114.0 / 115", with no "instant kill" in the lines; Tex given the skill
+  (`BF_TEST_GIVE_SKILL=20`, one frozen Supermutant at 3.5 m): "area h_1a256542 at 3.51 m:
+  Supermutant takes 1.81 (x1.40 the step) -> 667.2 / 669", the same game's cloud.
+* Unit tests (`cargo test --lib`: 221 passed; `cargo test --bin bf_play`: `molotov` 14 passed,
+  `effect` 37 passed): `the_mutant_hordes_class_bursts_with_an_instant_kill_cloud` (lethal for
+  `MOLOTOV`'s type key, not for `molotov mutant`'s or the Supermutant's ground pound) and
+  `the_spawner_places_its_effects` (the spawner marks the `EffectSpawn` lethal for the class's type,
+  not for the campaign type or the Orbital Beam).
 
 `bf_play --test` with `BF_MUTE=1 BF_BACKGROUND=1`, 15 fps captures (`BF_CAPTURE`; the lunge frame by frame at 15 fps
 puts the burst at the 11th frame, 0.733 s, where the 30 Hz game's is the 21st, 0.700 s), `BF_SKILL_LOG=1` and

@@ -39,7 +39,7 @@
 //! (`base`, as `Game::find_character_type` names it), the values that are the class's own
 //! (hit points, face, speeds, ammo, and its home slot) and where each came from (`Origin`).
 //! `Class::apply` makes the type, `Game::add_classes` adds the loaded ones to
-//! `Game::character_types` under the class's key with the place "demo/<library>"
+//! `Game::character_types` under the class's key with the place "reloaded/<library>"
 //! (`CLASS_ARCHIVE`), so the NPC and squad menus, `BF_TEST_NPC`, the HUD's portraits, the damage
 //! and the dump read a class as they read any type. Everything else stays the base type's: model,
 //! clips, face block, chatter, capsule, decals, death effect, AI block, weapons (#357's chatter
@@ -69,9 +69,11 @@ use super::character::{CameraOffsets, Game};
 use super::character_type::CharacterType;
 use super::hash::h;
 
-/// The archive a class is "defined" in (`CharacterType::archive`): the demo, which makes it. A
-/// class's place in the menus and the dump is "demo/<its library>", never the base's archive.
-pub const CLASS_ARCHIVE: &str = "demo";
+/// The archive a class is "defined" in (`CharacterType::archive`): "reloaded", the mod's own
+/// name for the types it makes (the product owner's rename of "demo", 2026-12-17), which the
+/// map editor's NPC and squad lists show as the prefix of their names. A class's place in the
+/// menus and the dump is "reloaded/<its library>", never the base's archive.
+pub const CLASS_ARCHIVE: &str = "reloaded";
 
 /// How far (m) a class's radar reaches round it: `<h_12501487 radar-range>` 60, as the humans',
 /// ferals' and Seer Follower's of the 20 sdm types and the squad's (80 the Hunter Lord and Shrike
@@ -124,7 +126,10 @@ pub const CAMERA_COMMON: CameraOffsets = camera(3.2, 1.0, 3.5);
 
 /// The High ROF Ammo item (objecttypes `<inventory>` entry with function-type 14 and ammo-type
 /// h_e5f51266 = 2, name h_02735ad0, stack-limit 600): the reserve of the Kman Auto and the
-/// MK-ASLT, which the sdm Militia and Shrike Soldier carry 120 of.
+/// MK-ASLT, which the sdm Hawk (h_fbea9513, objecttypes-sdm_bf.xml line 163), McTavish
+/// (h_fac6fa93, objecttypes-sdm_ferg.xml line 105), Gunthar Ghent (h_e714d929, line 227) and
+/// Shrike Soldier (h_e08868ca, objecttypes-sdm_shrike.xml line 169) carry 120 of. The sdm Militia
+/// (h_1563301d) carries none: the Saryl-45 and 60 Particle Ammo.
 pub const HIGH_ROF_AMMO: u32 = 0x0273_5AD0;
 /// The Kman Auto (weapon-type 0, a pistol; ammo-type 2, clip 35): Edward Kingman's gun, whose archetype
 /// name hash is `CharacterType::weapons`' 0xEAE7F2E3 on his campaign type (what `BF_TEST_GUN` prints
@@ -189,28 +194,29 @@ pub struct ExtraGun {
     pub ammo: Option<(u32, i64)>,
 }
 
-/// The guns the demo's five armed classes carry (#421), by the object type name of each weapon's
-/// data entry: the `<base name>` of the entry named by its stringtable name, which is the key
+/// The guns the demo's armed classes carry (#421; the Terrorist's MK-ASLT since 2026-12-17, in
+/// place of the Ion Beamer h_ea241276), by the object type name of each weapon's data entry: the
+/// `<base name>` of the entry named by its stringtable name, which is the key
 /// `CharacterType::weapons` lists (the Kman Auto's h_19d816bc -> h_eae7f2e3 checks the reading).
-/// Ion Beamer h_fb0a72d0 -> h_ea241276 (e16's objecttypes-e16.xml line 5872), Saryl-45
-/// h_fe7d9105 -> h_1c8e42e0 (line 6050), Bower 20 h_fd5e544f -> h_fa9e169d (line 6005), Foley
-/// 356 Tact h_173f0051 -> h_e93533d1 (e01's line 5178), Jax-iP h_f71e9371 -> h_fc8af8aa (e23's
-/// line 6791).
-pub const ION_BEAMER: u32 = 0xEA24_1276;
+/// Saryl-45 h_fe7d9105 -> h_1c8e42e0 (e16's objecttypes-e16.xml line 6050), Bower 20
+/// h_fd5e544f -> h_fa9e169d (line 6005), Foley 356 Tact h_173f0051 -> h_e93533d1 (e01's line
+/// 5178), Jax-iP h_f71e9371 -> h_fc8af8aa (e23's line 6791), MK-ASLT h_097d01c8 -> h_0c3db625
+/// (e16's line 6096; ammo-type 2, 48 a clip).
 pub const SARYL_45: u32 = 0x1C8E_42E0;
 pub const BOWER_20: u32 = 0xFA9E_169D;
 pub const FOLEY_356: u32 = 0xE935_33D1;
 pub const JAX_IP: u32 = 0xFC8A_F8AA;
+pub const MK_ASLT: u32 = 0x0C3D_B625;
 
 /// Their ammo items, and what a class carries of each (guess: half the item's stack, about the
 /// share the sdm types carry): the 11mm (h_12302d03, stack 50), Sonic h_ef0c4c1e (200), Particle
-/// h_fc0d262e (200), Shotgun h_e5d6b39e (80) and Energy h_15c866a4 (200) Ammo
-/// (`docs/pickups/ammo-boxes.md`).
+/// h_fc0d262e (200) and Shotgun h_e5d6b39e (80) Ammo (`docs/pickups/ammo-boxes.md`). No class
+/// carries the Energy Ammo h_15c866a4 (200) since the Terrorist's request of 2026-12-17 gave it
+/// the MK-ASLT and 120 High ROF Ammo.
 pub const AMMO_11MM: u32 = 0x1230_2D03;
 pub const SONIC_AMMO: u32 = 0xEF0C_4C1E;
 pub const PARTICLE_AMMO: u32 = 0xFC0D_262E;
 pub const SHOTGUN_AMMO: u32 = 0xE5D6_B39E;
-pub const ENERGY_AMMO: u32 = 0x15C8_66A4;
 
 /// A deathmatch class: one character made by the rule (see the module notes).
 #[derive(Clone, Copy, Debug)]
@@ -225,7 +231,7 @@ pub struct Class {
     /// ("edward kingman@m03_c")
     pub base: &'static str,
     /// its home squad's library: the squad whose member its own key's type is (the place reads
-    /// "demo/<library>"). In another squad it is a type of its own (`Class::apply_seated`)
+    /// "reloaded/<library>"). In another squad it is a type of its own (`Class::apply_seated`)
     pub library: &'static str,
     /// its hit points: a tier of the sdm types' band (`HITPOINT_BAND`)
     pub hitpoints: f32,
@@ -293,7 +299,7 @@ pub const RULE: [Why; 8] = [
 ///    carries one), the same ammo item (the High ROF Ammo below);
 ///  - the Kman Auto (real), 5 Gas grenades (real: `h_e8c67904`), and 120 High ROF Ammo, the
 ///    Kman Auto's ammo-type 2 (rule: the campaign gun plus its ammo item; guess: 120, the sdm
-///    Militia's and Shrike Soldier's count);
+///    Hawk's, McTavish's, Gunthar Ghent's and Shrike Soldier's count);
 ///  - the camera 3.2 m at 1 degree alive and 3.5 m dead (rule: the common set, `CAMERA_COMMON`; no
 ///    sdm type is of his model, and the product owner chose it over the sdm Hunter Lord's 4 m at
 ///    5), not the campaign type's 1.55 m at 10.
@@ -317,7 +323,7 @@ pub const KINGMAN: Class = Class {
         ("skill", Origin::Guess, "Tex's Berserker, CSKILL_TEX 3, cost 6.5, recovery 1.2, his start and end sounds, max-stamina 100: demo-own, the product owner's request (#407), in place of the campaign type's CSKILL_KINGMAN 5 (cost 3, recovery 1.5: the briefcase, #201, isn't built). The cost and recovery are the deathmatch Tex's (objecttypes-dm.xml line 51, mp_common's `<base name=\"mp_tex\">`), the product owner's choice, not the campaign Tex's 2.2 / 1.8"),
         ("speeds", Origin::Guess, "the campaign type's 0 / 1.41 / 4.53 / 6.2 kept: no sdm type is his model; the sdm bosses run 5 - 5.5 and dash 7 - 7.2"),
         ("camera", Origin::Rule, "3.2 1 0 alive, dead 3.5 5 0: the common set, carried by 9 of the 20 sdm types; no sdm type is of his model. The product owner chose it over the sdm Hunter Lord's 4 5 0 (h_0959b0fc, the boss of the nearest body: capsule r 0.45 x 2.1 against his 0.5 x 2.0)"),
-        ("ammo", Origin::Guess, "High ROF Ammo for the Kman Auto (rule); 120 as the sdm Militia's"),
+        ("ammo", Origin::Guess, "High ROF Ammo for the Kman Auto (rule); 120 the sdm Hawk's, McTavish's, Gunthar Ghent's and Shrike Soldier's count"),
         ("second gun", Origin::Guess, "a second Kman Auto h_eae7f2e3 in his second weapon slot (two of the same gun in the inventory), switched between as usual (no dual wield): demo-own, the product owner's request (#407). Against his data: his `<limit-weapon one=\"0 8\" two=\"8 8\">` (objecttypes-m03_c.xml line 71) has slot 1 take pistols (class 0) and slot 2 take nothing, so a second gun in slot 2 is the demo's, which `spawn_unit` allows as it doesn't check `slot_classes`; both draw on the one High ROF Ammo reserve (the `ammo` row). In berserk both are drawn, the second gun in the other hand (the left one at the mirror of the trigger hand's mount), with the arm without the gun in hand posed as the mirror of the other (the demo's own: only Tex's model has a SECOND_HAND and berserk clips; play.rs `build_weapon`, play_mirror_arm.rs). His model has no stow hardpoint either, so the demo gives him a holster on the side of each hip (#410: Flint's pistol holster h_f4ccf78c on the right, scaled to his thigh, set 0.10 m back and 0.12 m up onto his pelvis, and its mirror on the left; #409 had both guns on the left hip), each gun belonging to a side and its hand, the left one held and fired left-handed (his arms exchanged, play_mirror_arm.rs); the swap is a timed switch of the demo's (play_holster.rs, #409) that his hands do side to side, the hand in use holstering its gun and the other drawing from its own hip, and the berserk's second gun is fetched and put back by its own hand (play_reach.rs, #410); a pickup replaces the pistol in the hand in use (#410: his data's mode 0 sends every pickup to slot 1)"),
     ],
 };
@@ -727,8 +733,9 @@ pub const RED_HAND: Class = Class {
 /// three), with hit points 50 (rule: the grunt tier, Hawk's and the Shrike Soldier's), home slot 2,
 /// Flint's place at the right (guess: the product owner's seat, #400, which swapped the two cut
 /// troopers' seats), face_terrorist.tga (real: a cut face), Tex's
-/// speeds (rule) and the Ion Beamer with 100 Energy Ammo (guess: demo-own, the product owner's
-/// request of 2026-11-09, in place of the base's Confed LZR-23). Gunthar Ghent's Cloak, cost 6, recovery 1.5 (guess:
+/// speeds (rule) and the MK-ASLT with 120 High ROF Ammo (guess: demo-own, the product owner's
+/// request of 2026-12-17, in place of the Ion Beamer with 100 Energy Ammo it had by the request
+/// of 2026-11-09 and the base's Confed LZR-23). Gunthar Ghent's Cloak, cost 6, recovery 1.5 (guess:
 /// demo-own, the product owner's request, #205; the campaign type has skill-set 0).
 /// Its camera is 3.2 m at 1 degree alive, 3.5 m dead (rule: the sdm Militia's block h_1563301d, the same
 /// ms_militia model and the common set, as their speeds), not the campaign type's 1.55 m at 10.
@@ -740,14 +747,14 @@ pub const TERRORIST: Class = Class {
     slot: 2,
     face: Some("face_terrorist.tga"),
     speeds: Some(MILITIA_SPEEDS),
-    ammo: Some((ENERGY_AMMO, 100)),
+    ammo: Some((HIGH_ROF_AMMO, 120)),
     extra_gun: None,
-    guns: Some(&[ION_BEAMER]),
+    guns: Some(&[MK_ASLT]),
     camera: CAMERA_COMMON,
     skill: Some(CLOAK_DEMO),
     why: &[
         ("name", Origin::Real, "mp_terrorist h_03589fbb: the cut roster's unlock flag"),
-        ("gun", Origin::Guess, "the Ion Beamer h_ea241276 and 100 Energy Ammo h_15c866a4, in place of the base type's Confed LZR-23 (which has no ammo item): demo-own, the product owner's request of 2026-11-09"),
+        ("gun", Origin::Guess, "the MK-ASLT h_0c3db625 and 120 High ROF Ammo h_02735ad0, in place of the Ion Beamer h_ea241276 and 100 Energy Ammo h_15c866a4 it had by the product owner's request of 2026-11-09 (and the base type's Confed LZR-23, which has no ammo item): demo-own, the product owner's request of 2026-12-17; 120 is the sdm Hawk's, McTavish's, Gunthar Ghent's and Shrike Soldier's High ROF Ammo count, the rule's, as Kingman's"),
         ("hitpoints", Origin::Rule, "50: the grunt tier, Hawk's and the Shrike Soldier's"),
         ("face", Origin::Real, "face_terrorist.tga h_0be444b1: a cut face in common's textures"),
         ("skill", Origin::Guess, "Gunthar Ghent's Cloak, CSKILL_CLOAK 8, cost 6, recovery 1.5, max-stamina 100, no sounds: demo-own, the product owner's request (#205), the dm Gunthar Ghent's skill. The game's Terrorist has skill-set 0, no skill"),
@@ -801,7 +808,10 @@ pub const SUPERMUTANT: Class = Class {
 /// CSKILL_MOLOTOV_MUTANT 20, cost 3, recovery 1.5 (real: the campaign type's, whose AI-only bottle and lunge the
 /// demo gives a player by the product owner's design, #211: play_molotov_mutant.rs), the Confed LZR-10 and 2
 /// Gas grenades (real), speeds kept
-/// (guess, as the Supermutant's). The key is the demo's own (guess).
+/// (guess, as the Supermutant's). **Its Self-Destruct's cloud is an instant kill** (guess:
+/// demo-own, the product owner's request of 2026-12-17; play_molotov_mutant.rs `lethal_blast`):
+/// every character it reaches loses its hit points in one tick, where the game's and the campaign
+/// types' cloud deals 78 FLAME a second. The key is the demo's own (guess).
 /// Its camera is the common 3.2 m at 1 degree alive, 3.5 m dead (rule: `CAMERA_COMMON`, no sdm type is of the mutants'
 /// model), not the campaign type's 1.55 m at 10.
 pub const MOLOTOV: Class = Class {
@@ -821,7 +831,7 @@ pub const MOLOTOV: Class = Class {
         ("name", Origin::Guess, "mp_mutant_molotov h_02f7069a: the demo's, the cut roster names two of the three mutants at most"),
         ("hitpoints", Origin::Rule, "55: the specialist tier, Flint's"),
         ("face", Origin::Guess, "the demo's own derived portrait, not the data's (the data has one mutant face for all three, face_mutant.tga h_fc5f519f, with an opaque black box): that face with the box cleared, recoloured from the skin texture h_fe8edd48 of its model's material h_09083c5f (e23, the hair and fur, tan and cream; the Filthy's model and textures are the same, so the choice of this texture over his h_1ac02ad3 is the demo's, to tell the two apart), fitted to the slot (`mutant_face`, made when the texture is asked for)"),
-        ("skill", Origin::Real, "CSKILL_MOLOTOV_MUTANT 20, cost 3, recovery 1.5: the campaign type's, kept (built as the product owner's design for a player, #211: a lit bottle held in his left hand, put away by a press, a lunge, 500 FLAME to himself and a cloud within 5 m of a hostile; the game's version is AI-only)"),
+        ("skill", Origin::Real, "CSKILL_MOLOTOV_MUTANT 20, cost 3, recovery 1.5: the campaign type's, kept (built as the product owner's design for a player, #211: a lit bottle held in his left hand, put away by a press, a lunge, 500 FLAME to himself and a cloud within 5 m of a hostile; the game's version is AI-only). **The class's cloud is an instant kill**: demo-own, the product owner's request of 2026-12-17 (play_molotov_mutant.rs `lethal_blast`: play_effects.rs `area_damage` gives the cloud's ticks `enemies::lethal` in place of 78 FLAME a second; the campaign types keep the game's cloud)"),
         ("speeds", Origin::Guess, "the campaign type's 0 / 2.3 / 5 / 7 kept, as the Supermutant's"),
         ("camera", Origin::Rule, "3.2 1 0 alive, dead 3.5 5 0: the common set, carried by 9 of the 20 sdm types (the Ferguson four, Flint, the Shrike Heavy and Soldier, the two hounds); no sdm type is of the mutants' model"),
     ],
@@ -920,8 +930,8 @@ pub struct Seat {
     pub why: &'static str,
 }
 
-/// One of the demo's own squads of classes: its name, its library (the place "demo/<library>" and
-/// the name a hook may call it by), the names a hook may also use, and its four seats. The game has
+/// One of the demo's own squads of classes: its name, its library (the place "reloaded/<library>"
+/// and the name a hook may call it by), the names a hook may also use, and its four seats. The game has
 /// none of these (the data keeps the name "Kingman Posse" and six cut characters, no `<squad>`).
 #[derive(Clone, Copy, Debug)]
 pub struct Squad {
@@ -931,7 +941,7 @@ pub struct Squad {
     /// the table keeps between "Ferguson Platoon" and "Seer Coven" with no squad behind it)
     pub name_id: Option<u32>,
     /// the library its members' types carry (`CharacterType::library`, the place
-    /// "demo/<library>"), and the name a hook may call it by
+    /// "reloaded/<library>"), and the name a hook may call it by
     pub library: &'static str,
     /// other names a hook may call it by: #365's hook words and names, and the words of its own
     pub aliases: &'static [&'static str],
@@ -1295,7 +1305,7 @@ mod tests {
         let t = KINGMAN.apply(&base);
         assert!(rule_gaps(&t).is_empty(), "{:?}", rule_gaps(&t));
         // the class's own values
-        assert_eq!((t.key, t.archive.as_str(), t.library.as_str(), t.place().as_str()), (h("mp_edward_kingman"), "demo", "terrorist_cell", "demo/terrorist_cell"));
+        assert_eq!((t.key, t.archive.as_str(), t.library.as_str(), t.place().as_str()), (h("mp_edward_kingman"), "reloaded", "terrorist_cell", "reloaded/terrorist_cell"));
         assert_eq!((t.hitpoints, t.footstep_type, t.skull, t.portrait), (95.0, 1, h("skull_tex.tga"), h("face_kingman.tga")));
         assert!(t.is_class());
         // the rule's columns
@@ -1394,8 +1404,8 @@ mod tests {
         let base = campaign();
         let at_home = SUPERMUTANT.apply(&base);
         let seated = SUPERMUTANT.apply_seated(&base, posse.library, seat.slot);
-        assert_eq!((at_home.key, at_home.footstep_type, at_home.skull, at_home.place().as_str()), (h("mp_supermutant"), 2, h("skull_flint.tga"), "demo/mutant_horde"));
-        assert_eq!((seated.key, seated.footstep_type, seated.skull, seated.place().as_str()), (h("mp_supermutant@kingman_posse"), 2, h("skull_flint.tga"), "demo/kingman_posse"));
+        assert_eq!((at_home.key, at_home.footstep_type, at_home.skull, at_home.place().as_str()), (h("mp_supermutant"), 2, h("skull_flint.tga"), "reloaded/mutant_horde"));
+        assert_eq!((seated.key, seated.footstep_type, seated.skull, seated.place().as_str()), (h("mp_supermutant@kingman_posse"), 2, h("skull_flint.tga"), "reloaded/kingman_posse"));
         // everything but the seat is the class's: the same hit points, face and rule
         assert_eq!((seated.hitpoints, seated.portrait), (at_home.hitpoints, at_home.portrait));
         assert!(rule_gaps(&seated).is_empty() && rule_gaps(&at_home).is_empty());
@@ -1782,12 +1792,12 @@ mod tests {
         let t = game.character_type(h("mp_edward_kingman")).expect("added");
         assert!(t.is_class() && t.player_type && t.hitpoints == 95.0 && rule_gaps(t).is_empty());
         let there = game.character_type(h("mp_edward_kingman@kingman_posse")).expect("seated in the Posse");
-        assert_eq!((there.place().as_str(), there.footstep_type, there.hitpoints), ("demo/kingman_posse", 1, 95.0));
-        // they come after the data's types: a name without an archive finds the data's first, `@demo` the class
+        assert_eq!((there.place().as_str(), there.footstep_type, there.hitpoints), ("reloaded/kingman_posse", 1, 95.0));
+        // they come after the data's types: a name without an archive finds the data's first, `@reloaded` the class
         assert_eq!(game.character_type_order, vec![0xFFDC_629E, h("mp_edward_kingman"), h("mp_edward_kingman@kingman_posse")]);
         assert_eq!(game.find_character_type("edward kingman"), Some(0xFFDC_629E));
         assert_eq!(game.find_character_type("edward kingman@m03_c"), Some(0xFFDC_629E));
-        assert_eq!(game.find_character_type("edward kingman@demo"), Some(h("mp_edward_kingman")));
+        assert_eq!(game.find_character_type("edward kingman@reloaded"), Some(h("mp_edward_kingman")));
         assert_eq!(game.find_character_type("edward kingman@kingman_posse"), Some(h("mp_edward_kingman@kingman_posse")));
         assert_eq!(game.find_character_type("mp_edward_kingman"), Some(h("mp_edward_kingman")));
         assert_eq!(game.find_character_type("mp_edward_kingman@kingman_posse"), Some(h("mp_edward_kingman@kingman_posse")));
@@ -1799,15 +1809,15 @@ mod tests {
         // the dump's report lists the classes (and no deathmatch type: none is loaded)
         let lines = game.class_report();
         assert_eq!(lines.len(), 2);
-        assert!(lines[0].starts_with("class h_1b39dea1 [demo/terrorist_cell] \"Edward Kingman\" (from edward kingman@m03_c): hp 95, slot 1"), "{}", lines[0]);
-        assert!(lines[1].starts_with("class h_") && lines[1].contains("[demo/kingman_posse]"), "{}", lines[1]);
+        assert!(lines[0].starts_with("class h_1b39dea1 [reloaded/terrorist_cell] \"Edward Kingman\" (from edward kingman@m03_c): hp 95, slot 1"), "{}", lines[0]);
+        assert!(lines[1].starts_with("class h_") && lines[1].contains("[reloaded/kingman_posse]"), "{}", lines[1]);
         assert!(lines.iter().all(|l| l.ends_with("rule gaps: none")), "{lines:?}");
     }
 
     #[test]
     fn the_armed_classes_carry_their_gun_in_place_of_the_base_types() {
         for (class, gun, ammo, count) in [
-            (&TERRORIST, ION_BEAMER, ENERGY_AMMO, 100),
+            (&TERRORIST, MK_ASLT, HIGH_ROF_AMMO, 120),
             (&RED_HAND, SARYL_45, PARTICLE_AMMO, 100),
             (&SUBVERSIVE, BOWER_20, SHOTGUN_AMMO, 40),
             (&UGLY, FOLEY_356, AMMO_11MM, 25),

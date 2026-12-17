@@ -39,6 +39,12 @@
 //! for an area, from the first tick that hits him at more than `AREA_TINT_RATE` HP a second (the Air
 //! Strike's owner, 18-20 m off, takes a few a second and gets none; nor does the Wrath of Garner's
 //! owner, hurt 30.0 a second by its second area, take11 of #200).
+//! The game's areas always deal that; two of the demo's own exceptions change what a spawn's
+//! records do: an area whose spawn spares its owner leaves them alone (`EffectSpawn::spares_owner`,
+//! #212, the ground pound), and one whose spawn is lethal kills every character it reaches on its
+//! first tick (`EffectSpawn::lethal`: the Mutant Horde's Molotov Mutant class's Self-Destruct cloud,
+//! demo-own, the product owner's request of 2026-12-17, which deals `enemies::lethal`, the victim's
+//! hit points and any stamina shield's share, at least the tick's amount, whatever its factor).
 //!
 //! **Shakes** (FUN_0021b220 then FUN_0021b620, from the same tick): for each record while its
 //! start < the effect's age <= start + `duration`, every character within `range` of the
@@ -233,6 +239,13 @@ pub struct EffectSpawn {
     /// (play_effect_skills.rs `spares`). The game's own Supermutant, an AI character, takes its own
     /// pound by its type's POWERBLADE factor 0.059 (about 4 HP of 669, #374)
     pub spares_owner: bool,
+    /// whether its damage areas kill any character they reach in one hit (the demo's, not the game's,
+    /// whose areas always deal amount x dt x falloff): the Mutant Horde's Molotov Mutant class's
+    /// Self-Destruct cloud (play_molotov_mutant.rs `lethal_blast`, played by play_effect_skills.rs
+    /// `spawn`; demo-own, the product owner's request of 2026-12-17), whose ticks deal at least
+    /// `enemies::lethal` (the victim's hit points and any stamina shield's share), where the game's
+    /// and the campaign types' cloud deals 78 FLAME a second
+    pub lethal: bool,
     /// a character its damage areas leave alone, the rider a wrecked hummer has just put out (#649, play_vehicle_wreck.rs): the
     /// demo's own, the game has no drivable hummer. None for every other effect
     pub spares: Option<Who>,
@@ -255,7 +268,7 @@ impl EffectSpawn {
     /// Effect type `kind` started at `at` with all it has: its look, its sounds, its damage areas
     /// and its shakes, unturned, from no breakable object, by the game's rules.
     pub fn new(kind: u32, at: Vec3) -> Self {
-        EffectSpawn { kind, at, origin: at, rotation: Quat::IDENTITY, source: None, look: true, owner: None, slot: false, spares_owner: false, spares: None, user: 0.0,
+        EffectSpawn { kind, at, origin: at, rotation: Quat::IDENTITY, source: None, look: true, owner: None, slot: false, spares_owner: false, lethal: false, spares: None, user: 0.0,
                       rules: Rules::Game, holder: None }
     }
 
@@ -402,6 +415,9 @@ struct Area {
     slot: bool,
     /// whether it leaves its owner alone (`EffectSpawn::spares_owner`): the demo's ground pound
     spares_owner: bool,
+    /// whether it kills any character it reaches in one hit (`EffectSpawn::lethal`): the Mutant
+    /// Horde's Molotov Mutant class's cloud, whose ticks deal `enemies::lethal` (`area_damage`)
+    lethal: bool,
     /// the character it leaves alone (`EffectSpawn::spares`, #649)
     spares: Option<Who>,
     /// the rules it started by (`Rules`): the point of a character it measures to
@@ -760,7 +776,7 @@ fn start_effects(mut commands: Commands, time: Res<Time>, mut spawns: ResMut<Eff
             }
         }
         for dmg in &fx.damage {
-            work.areas.push(Area { effect: s.kind, source: s.source, at: s.at, origin: s.origin, owner: s.owner, slot: s.slot, spares_owner: s.spares_owner, spares: s.spares,
+            work.areas.push(Area { effect: s.kind, source: s.source, at: s.at, origin: s.origin, owner: s.owner, slot: s.slot, spares_owner: s.spares_owner, lethal: s.lethal, spares: s.spares,
                                    rules: s.rules, damage: *dmg,
                                    clock: Clock { wait: s.wait() + dmg.delay, age: 0.0 }, victims: vec![], tinted: false, holder: s.holder });
             // loose bodies about (pickups, earlier debris) are thrown by it: the push its damage
@@ -970,6 +986,13 @@ fn area_damage(time: Res<Time>, mut work: ResMut<EffectsAtWork>, mut scenery: Re
                 hit = hit.source(owner);
             }
             let amount = hit.on(u, &game.0, &difficulty);
+            // (the Mutant Horde's Molotov Mutant class's cloud is an instant kill, demo-own, the product
+            // owner's request of 2026-12-17: the victim's hit points and any stamina shield's share,
+            // `enemies::lethal`, at least the tick's amount, whatever its FLAME factor - as the test
+            // map's instant kill raises a blast's `hurt_by_blast`; an area not lethal keeps its amount.
+            // A driver parked in a hummer is safe from it as from any other hit, `vehicles::safe_inside`,
+            // #649: `hit.on` gave 0 and the lethal boost leaves that be)
+            let amount = if a.lethal && !super::vehicles::safe_inside(u) { super::enemies::lethal(u).max(amount) } else { amount };
             if amount <= 0.0 {
                 continue;
             }
@@ -1011,8 +1034,8 @@ fn area_damage(time: Res<Time>, mut work: ResMut<EffectsAtWork>, mut scenery: Re
                                        hit.step, if hit.victim_power != 1.0 { format!(", x{:.2} its power-up", hit.victim_power) } else { String::new() },
                                        u.health, u.max_health);
                 if detail {
-                    line += &format!(" [age {:.3} (+{:.3}), falloff {} share {:.3}, type {} x{:.3}, push {}{}]", to, to - from, a.damage.falloff,
-                                     falloff(&a.damage, 1.0, d), a.damage.damage_type, hit.vulnerability, a.damage.push, if u.dead { ", killed" } else { "" });
+                    line += &format!(" [age {:.3} (+{:.3}), falloff {} share {:.3}, type {} x{:.3}, push {}{}{}]", to, to - from, a.damage.falloff,
+                                     falloff(&a.damage, 1.0, d), a.damage.damage_type, hit.vulnerability, a.damage.push, if a.lethal { ", instant kill" } else { "" }, if u.dead { ", killed" } else { "" });
                 }
                 println!("{line}");
             }
@@ -1139,7 +1162,7 @@ mod tests {
     #[test]
     fn a_holder_is_held_while_its_last_start_runs() {
         let (fire, other) = (Entity::from_raw(7), Entity::from_raw(8));
-        let area = |holder| Area { effect: 0, source: None, at: Vec3::ZERO, origin: Vec3::ZERO, owner: None, slot: false, spares_owner: false, spares: None,
+        let area = |holder| Area { effect: 0, source: None, at: Vec3::ZERO, origin: Vec3::ZERO, owner: None, slot: false, spares_owner: false, lethal: false, spares: None,
                                    rules: Rules::Game, damage: cloud(), clock: Clock { wait: 2.0, age: 0.0 }, victims: vec![], tinted: false, holder };
         let shake = |holder| ShakeRun { effect: 0, at: Vec3::ZERO, clock: Clock { wait: 0.0, age: 0.5 }, rules: Rules::Game, holder,
                                         shake: EffectShake { start: 0.0, duration: 1.0, range: 10.0, falloff: 1, from: 1.0, to: 0.0 } };
