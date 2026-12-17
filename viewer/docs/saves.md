@@ -298,8 +298,9 @@ profiles." ...), else Reloaded's reason: a screen shows it as it is.
   name (`hawk`) or `h_xxxxxxxx`, absent before one is played; a zone's or mission's end save writes
   the `Player`'s kind, while START/RESUME keep the file's value (no `Player` exists yet), and
   `Campaign::start` / `restore_squad` put it back at START/RESUME and the next zone when it is in
-  the level's squad and its saved slot is alive (a joined marine waits for its spawn trigger's join;
-  else the leader, or a living member on a carried zone, stays in control).
+  the level's squad and its saved slot is alive (a joined marine waits for its spawn trigger's join,
+  even when its fresh save-game slot isn't alive yet if the level has a spawn trigger without
+  h_0fa4f510 for it; else the leader, or a living member on a carried zone, stays in control).
 * **#231 (the squad carried between zones), done** (`play_flags.rs`, `play_inventory.rs`, `play_mission.rs`;
   [campaign.md](campaign.md) "Saved campaigns"): at a zone's end `Campaign::save_squad` writes the
   save-game slots (each member's archetype, alive flag, weapon keys by slot and clips, 1-based

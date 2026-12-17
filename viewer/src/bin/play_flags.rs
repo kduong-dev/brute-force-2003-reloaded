@@ -301,6 +301,11 @@ pub struct Campaign {
     /// the character in control when `pending_character` began waiting: a switch to another one
     /// cancels the wait (Reloaded's own)
     pending_from: u32,
+    /// the extra marines this level's zone can join through a spawn trigger without h_0fa4f510
+    /// (the first of campaign-bf's h_1f45a087 types, as many as the zone's h_ed54d255 names): a
+    /// saved last character among them waits for that join even when its save-game slot isn't
+    /// alive yet (Reloaded's own)
+    joinable: Vec<u32>,
     /// BF_FLAG_LOG is set
     log: bool,
     /// BF_CASH_LOG is set
@@ -345,9 +350,10 @@ impl Campaign {
         self.last_character = last_character;
         self.pending_character = None;
         self.pending_from = 0;
-        // (the saved character is the one in control until the level's Player is made: `extras_out`
-        // and the first zone's slots read it)
-        self.player_kind = last_character.unwrap_or(0);
+        // (the saved character is not in control yet: `extras_out` protects its slot, and
+        // `begin_level` sets `player_kind` to the level's leader until `restore_squad` puts the
+        // saved character in `Player` or waits for its join)
+        self.player_kind = 0;
         if self.log {
             let from = save.as_ref().map_or_else(|| "a new campaign's, from the defaults".to_string(), |s| format!("the campaign {s:?}'s"));
             println!("flags: {from} ({} flags)", self.flags.records(&[]).len());
@@ -439,11 +445,12 @@ impl Campaign {
     /// FUN_00082160, before each save of the campaign (0x7ed30, 0x7ec40, 0x7ede0): the extra marines
     /// the zone asked for takes in its missing members' places (the session's +0xf0, 0x80ff0: the first
     /// of campaign-bf's h_1f45a087 types, as many as the zone's h_ed54d255 names) that no player
-    /// controls (`player_kind`) have their save-game slot (0x83d10) put out: its alive flag
+    /// controls (`player_kind`) and that aren't the saved last played character (`last_character`,
+    /// which may be waiting to join) have their save-game slot (0x83d10) put out: its alive flag
     /// (h_03761692) and current-weapon 0. Logged with BF_FLAG_LOG.
     pub fn extras_out(&mut self, missions: &bf_viewer::bf::campaign::Campaign, requested: Option<&str>) {
         let lacks = requested.and_then(|r| missions.mission_of(r)).map_or(0, |(_, z)| z.unavailable.len());
-        for kind in missions.extras.iter().copied().take(lacks).filter(|&k| k != self.player_kind).collect::<Vec<_>>() {
+        for kind in missions.extras.iter().copied().take(lacks).filter(|&k| k != self.player_kind && Some(k) != self.last_character).collect::<Vec<_>>() {
             let Some(n) = self.slot_of(kind) else { continue };
             let why = format!("FUN_00082160: slot {n}, {}, an extra no player controls", self.type_name(kind));
             self.write_int(&Self::slot(n, H_MEMBER), 0, &why);
@@ -787,12 +794,25 @@ pub fn begin_level(mut campaign: ResMut<Campaign>, game: Res<GameData>, map: Res
     c.serial = c.serial.wrapping_add(1);
     c.seen.clear();
     c.difficulty = difficulty.n;
-    // (a saved campaign's last played character is the one in control for the first zone's slots
-    // and `in_squad`, until `restore_squad` puts it in `Player` or waits for it to join)
-    c.player_kind = if c.in_mission && c.save.is_some() { c.last_character.unwrap_or(player.kind) } else { player.kind };
+    // (the level's leader is in control until `restore_squad` puts the saved last played
+    // character in `Player` or waits for its join)
+    c.player_kind = player.kind;
     let mission = game.missions.mission_of(&current.0);
     c.objectives = mission.map(|(m, _)| m.objectives.clone()).unwrap_or_default();
     let Some(level) = map.0.as_ref().filter(|_| c.in_mission) else { c.carried = false; return };
+    let squad_type = |kind: u32| game.character_type(kind).is_some_and(|t| t.player_type);
+    // (a spawn-trigger without h_0fa4f510 joins its squad type whatever the save-game slots say:
+    // the tutorial's V-squad; a saved last character with one waits for that join, while one
+    // without (the start-marine spawns) needs its slot alive to be kept)
+    let join_capable: Vec<u32> = level.triggers.iter().filter_map(|t| match t.class {
+        Class::Spawn { template, member_check: false, .. } => level.objects.iter().find(|o| o.name == template && o.tag == h("character-object")).map(|o| o.kind),
+        _ => None,
+    }).filter(|&k| squad_type(k)).collect();
+    // FUN_00084230's extras: the first of campaign-bf's h_1f45a087 types, as many as the zone's
+    // h_ed54d255 names
+    let missing = mission.map_or(0, |(_, z)| z.unavailable.len());
+    let extras: Vec<u32> = game.missions.extras.iter().copied().take(missing).collect();
+    c.joinable = extras.iter().copied().filter(|k| join_capable.contains(k)).collect();
     // the session's +0xb4 (0x841e0): FUN_0007f730 runs it for a level asked for that is its mission's
     // first zone (the session's +0x6c, compared in any case: FUN_00234c90) or that no mission has; a
     // later zone keeps the slots the last zone's save left (a campaign resumed there, its file's)
@@ -829,20 +849,21 @@ pub fn begin_level(mut campaign: ResMut<Campaign>, game: Res<GameData>, map: Res
             c.reset(&[item.as_slice(), &[h("amount")]].concat(), "FUN_00089ea0: the saved squad store cleared");
         }
         // FUN_00084230: the zone's squad members alive (+0xec), then the extras in the places of
-        // those it lacks (+0xf0), alive if a player controls them
-        let (present, missing): (Vec<u32>, usize) = match mission {
-            Some((_, zone)) => (game.missions.squad.iter().copied().filter(|k| !zone.unavailable.contains(k) && game.character_type(*k).is_some()).collect(),
-                                zone.unavailable.len()),
-            None => (vec![], 0),
+        // those it lacks (+0xf0), alive if a player controls them; a saved last character among
+        // them without a join-capable spawn also stays alive so its start-marine spawn is kept
+        let present: Vec<u32> = match mission {
+            Some((_, zone)) => game.missions.squad.iter().copied().filter(|k| !zone.unavailable.contains(k) && game.character_type(*k).is_some()).collect(),
+            None => vec![],
         };
-        let extras: Vec<u32> = game.missions.extras.iter().copied().take(missing).collect();
         if c.log {
             let names = |l: &[u32]| l.iter().map(|&k| c.type_name(k)).collect::<Vec<_>>().join(", ");
             println!("campaign squad {}; extras {}; zone {} lacks {}", names(&game.missions.squad), names(&game.missions.extras), current.0,
                      mission.map_or(String::new(), |(_, z)| names(&z.unavailable)));
         }
         let controlled = c.player_kind;
-        let fills: Vec<(u32, bool)> = present.iter().map(|&k| (k, true)).chain(extras.iter().map(|&k| (k, k == controlled))).collect();
+        let saved_extra = c.last_character.filter(|k| extras.contains(k) && !c.joinable.contains(k));
+        let fills: Vec<(u32, bool)> = present.iter().map(|&k| (k, true))
+            .chain(extras.iter().map(|&k| (k, k == controlled || Some(k) == saved_extra))).collect();
         for (n, (kind, alive)) in (1..=SLOTS).zip(fills) {
             let why = format!("FUN_00084230: slot {n}, {}", c.type_name(kind));
             // (the type's name in an int record, as its bits: `slot_of` reads it back)
@@ -853,7 +874,6 @@ pub fn begin_level(mut campaign: ResMut<Campaign>, game: Res<GameData>, map: Res
     }
     // FUN_0012f440: the level's characters set up as it loads (each placed one; and the demo's
     // squad members in the world, the session's own), a squad type's member flag 1
-    let squad_type = |kind: u32| game.character_type(kind).is_some_and(|t| t.player_type);
     for o in level.objects.iter().filter(|o| o.tag == h("character-object") && squad_type(o.kind)) {
         c.set_member(o.kind, true, &format!("FUN_0012f440: placed {} set up", c.path_name(&[o.name])), 0.0);
     }
@@ -918,7 +938,8 @@ pub fn begin_level(mut campaign: ResMut<Campaign>, game: Res<GameData>, map: Res
 /// campaign flag, its player slots being runtime state). The saved `last_character` is put in
 /// control when it is in this level's squad and its saved slot is alive (swapped into `Player`);
 /// otherwise the level leader stays (or, on a carried level whose controlled member is dead in the
-/// save, a living squad member takes control, as before). On a level that continues its mission
+/// save, a living squad member takes control, as before). A joinable extra marine whose fresh
+/// save-game slot isn't alive yet also waits for its spawn trigger's join. On a level that continues its mission
 /// (`Campaign::carried`), a member whose save-game slot is dead is taken out: out of the squad, so
 /// its spawn-trigger makes nothing (Reloaded's own handover when it was the controlled character;
 /// FUN_00129080 removes a dead member but doesn't say who takes control). A member whose slot is
@@ -950,16 +971,21 @@ pub fn restore_squad(mut campaign: ResMut<Campaign>, mut player: ResMut<Player>,
                     println!("flags: the last played {} takes control from {} (Reloaded's own)",
                              c.type_name(player.kind), c.type_name(previous));
                 }
-            } else if c.saved_member(kind).is_none_or(|m| m.alive) {
-                c.pending_character = Some(kind);
-                c.pending_from = player.kind;
-                if c.log {
-                    println!("flags: the last played {} isn't in this level's squad yet: waiting for its join (Reloaded's own)",
-                             c.type_name(kind));
-                }
             } else {
-                c.pending_character = None;
-                c.pending_from = 0;
+                let saved = c.saved_member(kind);
+                let waitable = saved.as_ref().is_none_or(|m| m.alive)
+                    || (c.joinable.contains(&kind) && saved.as_ref().is_some_and(|m| !m.alive && m.current == 0));
+                if waitable {
+                    c.pending_character = Some(kind);
+                    c.pending_from = player.kind;
+                    if c.log {
+                        println!("flags: the last played {} isn't in this level's squad yet: waiting for its join (Reloaded's own)",
+                                 c.type_name(kind));
+                    }
+                } else {
+                    c.pending_character = None;
+                    c.pending_from = 0;
+                }
             }
         } else {
             c.pending_character = None;
@@ -1474,6 +1500,83 @@ mod tests {
         c.pending_character = Some(marine);
         c.controlled(tex);
         assert_eq!((c.last_character, c.pending_character), (Some(tex), None));
+    }
+
+    /// A joinable extra marine whose save-game slot isn't alive yet (the zone's fresh slot) waits
+    /// for its spawn trigger's join; a dead extra marine (current-weapon 1) doesn't wait.
+    #[test]
+    fn restore_squad_waits_for_a_joinable_extra_marine_without_an_alive_slot() {
+        let (tex, marine) = (squad_type(3), 0xA5A5_0001u32);
+        use bevy::ecs::system::RunSystemOnce;
+        let set = |c: &mut Campaign, n: usize, field: u32, v: i32| { c.flags.write_int(&Campaign::slot(n, field), v); };
+        let mut c = Campaign { flags: flags_tree(), in_mission: true, last_character: Some(marine), joinable: vec![marine], ..Default::default() };
+        c.save = Some("C1".into());
+        set(&mut c, 1, h("archetype"), tex as i32);
+        set(&mut c, 1, H_MEMBER, 1);
+        set(&mut c, 2, h("archetype"), marine as i32);
+        set(&mut c, 2, H_MEMBER, 0);
+        set(&mut c, 2, CURRENT_WEAPON, 0);
+        let mut world = World::new();
+        world.insert_resource(c);
+        world.insert_resource(Player::new(3));
+        world.insert_resource(Squad(vec![Player::new(0)]));
+        world.run_system_once(restore_squad).expect("restore_squad");
+        assert_eq!(world.resource::<Player>().kind, tex);
+        assert!(world.resource::<Campaign>().awaits_character(marine), "the extra marine waits for its join");
+        let mut c = Campaign { flags: flags_tree(), in_mission: true, last_character: Some(marine), joinable: vec![marine], ..Default::default() };
+        c.save = Some("C1".into());
+        set(&mut c, 1, h("archetype"), tex as i32);
+        set(&mut c, 1, H_MEMBER, 1);
+        set(&mut c, 2, h("archetype"), marine as i32);
+        set(&mut c, 2, H_MEMBER, 0);
+        set(&mut c, 2, CURRENT_WEAPON, 1);
+        let mut world = World::new();
+        world.insert_resource(c);
+        world.insert_resource(Player::new(3));
+        world.insert_resource(Squad(vec![Player::new(0)]));
+        world.run_system_once(restore_squad).expect("restore_squad");
+        assert!(!world.resource::<Campaign>().awaits_character(marine), "a dead extra marine doesn't wait");
+    }
+
+    /// A saved last character isn't counted as controlled before it joins; its alive save-game
+    /// slot or the actual controlled type makes it count.
+    #[test]
+    fn a_saved_last_character_is_not_in_the_squad_before_it_joins() {
+        let (tex, marine) = (squad_type(3), 0xA5A5_0001u32);
+        let mut c = Campaign { flags: flags_tree(), ..Default::default() };
+        let set = |c: &mut Campaign, n: usize, field: u32, v: i32| { c.flags.write_int(&Campaign::slot(n, field), v); };
+        set(&mut c, 2, h("archetype"), marine as i32);
+        set(&mut c, 2, H_MEMBER, 0);
+        c.last_character = Some(marine);
+        c.player_kind = tex;
+        assert!(!c.in_squad(marine), "the saved character doesn't count as controlled before it joins");
+        set(&mut c, 2, H_MEMBER, 1);
+        assert!(c.in_squad(marine), "its alive slot counts it in the squad");
+        set(&mut c, 2, H_MEMBER, 0);
+        c.player_kind = marine;
+        assert!(c.in_squad(marine), "a player controlling its type counts it in the squad");
+    }
+
+    /// FUN_00082160 keeps the saved last character's extra slot, and puts out the other extras.
+    #[test]
+    fn extras_out_keeps_the_saved_last_character() {
+        use bf_viewer::bf::campaign::{Campaign as Missions, Mission, Zone};
+        let (marine, other) = (0xA5A5_0001u32, 0xA5A5_0002u32);
+        let missions = Missions {
+            squad: vec![],
+            extras: vec![marine, other],
+            missions: vec![Mission { id: h("m00"), zones: vec![Zone { file: "tutorial".into(), unavailable: vec![1, 2] }], day: 1, ..Mission::default() }],
+            flags_file: "default-gameflags".into(),
+        };
+        let mut c = Campaign { flags: flags_tree(), last_character: Some(marine), ..Default::default() };
+        let set = |c: &mut Campaign, n: usize, field: u32, v: i32| { c.flags.write_int(&Campaign::slot(n, field), v); };
+        set(&mut c, 1, h("archetype"), marine as i32);
+        set(&mut c, 1, H_MEMBER, 1);
+        set(&mut c, 2, h("archetype"), other as i32);
+        set(&mut c, 2, H_MEMBER, 1);
+        c.extras_out(&missions, Some("tutorial"));
+        assert!(c.saved_member(marine).is_some_and(|m| m.alive), "the saved last character's slot stays alive");
+        assert!(c.saved_member(other).is_some_and(|m| !m.alive), "another extra's slot is put out");
     }
 
     /// An unnamed amount counts in the record's totals and the cash in all, with no entry.
