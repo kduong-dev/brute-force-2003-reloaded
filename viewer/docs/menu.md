@@ -294,9 +294,12 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   in the game's font records with their own animations; START on JOIN CAMPAIGN starts the campaign
   taken at the difficulty chosen (its zone's movies, LOADING, the zone): a new one on the tutorial, a
   saved one at the mission and zone SELECT MISSION took (#742), or where it resumes at when the list is
-  passed. JOIN CAMPAIGN's character spinner lists the zone's squad members and the extra marines that
-  fill its missing members' places (the session's +0xf4: FUN_00080f20 and FUN_00080ff0); Left / Right,
-  the wheel or a click on the spinner's arrows scroll them, and START begins as the selected one
+  passed. JOIN CAMPAIGN's character spinner lists the zone's available squad members (the
+  session's +0xf4: FUN_00080f20); the extra marines that fill its missing members' places
+  (FUN_00080ff0, the V-squad) are reserved for co-op players 2-4, not this single-player choice
+  (Reloaded's own; co-op's character selection isn't offered yet); Left / Right, the wheel or a
+  click on the spinner's arrows scroll them, and
+  START begins as the selected one
   (`Campaign::start`'s `last_character`). Since #741 SELECT CAMPAIGN lists the saved campaigns, opens on
   the last one played and deletes with X (its question in #744's message box `h_0ec41ef2`), and ENTER
   NAME's DONE makes the campaign's file (a refusal in the same box): [campaign.md](campaign.md) "Saved
@@ -1104,9 +1107,10 @@ what tells.
   campaign handler moves the mission on wheel up / down and wraps). The real wheel through Bevy's
   input (dropped under `BF_BACKGROUND`) was not run; try it by hand.
 * **JOIN CAMPAIGN's character spinner**: `menu::campaign::tests::join_characters_follow_the_zone`
-  (the zone's list: the tutorial's Tex, Gonzales, Cogburn, Stout; m01_b's, m02_a's and e34's; the
-  saved last character and a chosen one) and `menu::campaign::tests::the_character_spinner_scrolls`
-  (Left / Right and the wheel, wrapping, a joined controller's spinner, a one-character zone).
+  (the zone's list: the tutorial's Tex; m01_b's Tex, Brutus; m02_a's Tex, Brutus, Hawk; e34's four
+  squad members, with no V-squad extras; the saved last character and a chosen one) and
+  `menu::campaign::tests::the_character_spinner_scrolls` (Left / Right and the wheel over m02_a's
+  three squad members, wrapping, a joined controller's spinner, the tutorial's one character).
 * **Not checked**: real mouse, keys and pad (the product owner tries them by hand; the hook fills
   the same `Asked` and `Held` the keys and pad do); the sounds heard (`BF_MUTE`: the log lists
   them).

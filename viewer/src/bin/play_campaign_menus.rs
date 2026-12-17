@@ -63,10 +63,11 @@
 //!    first controller's character choice h_ebad668d (its profile's name, the selected character's
 //!    picture, "Select Character" and the character spinner), after A its ready line h_e3cb03c9
 //!    ("Controller 1 ready! Press START to begin!", FUN_000f2700), the others' h_1ca7cb7b ("Press
-//!    START to Join"). The spinner lists the zone's characters in the original game's order
-//!    (`join_characters`: the session's +0xf4, FUN_00080f20 and FUN_00080ff0): the squad members
-//!    the zone has, then the extra marines that fill its missing members' places; Left / Right or
-//!    the wheel scroll them (wrapping) with the change sound, and START begins as the selected one
+//!    START to Join"). The spinner lists the zone's available squad members in squad order
+//!    (`join_characters`: the session's +0xf4, FUN_00080f20: the squad members the zone has). The
+//!    extra marines that fill its missing members' places (FUN_00080ff0, the V-squad) are left to
+//!    co-op players 2-4, not this single-player choice (Reloaded's own). Left / Right or the wheel
+//!    scroll them (wrapping) with the change sound, and START begins as the selected one
 //!    (`Campaign::start`'s `last_character`).
 //!
 //! START on JOIN CAMPAIGN starts the campaign taken (#741): its flags (a new one's the defaults, a
@@ -543,9 +544,8 @@ pub struct CampaignMenus {
 pub fn gather(game: &mut Game) -> CampaignData {
     let menus = game.menus.clone();
     let mut wanted: Vec<u32> = vec![TEX_PICTURE, ICON12_ATLAS, ARROW, LOCK];
-    // JOIN CAMPAIGN's character spinner: the squad members' and extra marines' pictures
+    // JOIN CAMPAIGN's character spinner: the squad members' pictures
     wanted.extend(game.missions.squad_pictures.iter().copied());
-    wanted.extend(game.missions.extra_pictures.iter().copied());
     // SELECT MISSION's dynamic pictures (#742): its medals and the missions' previews
     wanted.extend(MEDAL_COMPLETE);
     wanted.extend(MEDAL_CASH);
@@ -2396,12 +2396,12 @@ fn start_of(cm: &CampaignMenus, path: &Path) -> Option<(u32, usize, String)> {
     }
 }
 
-/// The characters JOIN CAMPAIGN's spinner offers for the zone whose archive is `file`, in the
-/// original game's order (the session's +0xf4: FUN_00080f20 and FUN_00080ff0): the squad members
-/// the zone has (`campaign-bf`'s `<squad-char>`s, in order), then, for each member the zone lacks
-/// (`Zone::unavailable`), the next extra marine (`<h_1f45a087>`, in order). A squad member's name
-/// is the game-options `<character>` name whose picture is the member's; an extra's name is its
-/// own `h_1f07654b`.
+/// The characters JOIN CAMPAIGN's spinner offers for the zone whose archive is `file`: the squad
+/// members the zone has (`campaign-bf`'s `<squad-char>`s, in order; the session's +0xf4,
+/// FUN_00080f20). The extra marines that fill the zone's missing members' places (`<h_1f45a087>`,
+/// FUN_00080ff0: the V-squad) are left to co-op players 2-4, not this single-player choice
+/// (Reloaded's own). A squad member's name is the game-options `<character>` name whose picture is
+/// the member's.
 fn join_characters_for(cm: &CampaignMenus, file: &str) -> Vec<JoinCharacter> {
     let Some((_, zone)) = cm.missions.mission_of(file) else { return vec![] };
     let mut list = Vec::new();
@@ -2411,12 +2411,6 @@ fn join_characters_for(cm: &CampaignMenus, file: &str) -> Vec<JoinCharacter> {
         }
         let picture = cm.missions.squad_pictures.get(i).copied().unwrap_or(0);
         let name = cm.characters.iter().find(|c| picture != 0 && c.picture == picture).map_or(0, |c| c.name);
-        list.push(JoinCharacter { kind, name, picture });
-    }
-    for i in 0..zone.unavailable.len() {
-        let Some(&kind) = cm.missions.extras.get(i) else { break };
-        let name = cm.missions.extra_names.get(i).copied().unwrap_or(0);
-        let picture = cm.missions.extra_pictures.get(i).copied().unwrap_or(0);
         list.push(JoinCharacter { kind, name, picture });
     }
     list
@@ -3010,17 +3004,15 @@ mod tests {
     }
 
     /// JOIN CAMPAIGN's test data: the four squad members with their pictures, the three extra
-    /// marines with their names and pictures, and the zones' unavailable lists (the tutorial and
-    /// m01_a lack brutus, hawk and flint; m01_b lacks hawk and flint; m02_a lacks flint; e34 has
-    /// all four).
+    /// marines' types (the V-squad, which the single-player spinner leaves out), and the zones'
+    /// unavailable lists (the tutorial and m01_a lack brutus, hawk and flint; m01_b lacks hawk and
+    /// flint; m02_a lacks flint; e34 has all four).
     fn join_test_cm() -> CampaignMenus {
         let zone = |f: &str, unavailable: &[&str]| Zone { file: f.into(), unavailable: unavailable.iter().map(|s| h(s)).collect() };
         let missions = Missions {
             squad: ["tex", "brutus", "flint", "hawk"].iter().map(|s| h(s)).collect(),
             squad_pictures: vec![0x0F35_D3D4, 0xF319_E17D, 0xF487_87CF, 0x0006_5342],
             extras: vec![0xEF87_87E4, 0xF48E_D65E, 0xFD89_E6C8],
-            extra_names: vec![0xF9D5_D376, 0xE2DC_82CC, 0xEBDD_B25A],
-            extra_pictures: vec![0x0A6B_0F31; 3],
             missions: vec![
                 Mission { id: h("m00"), day: 1, zones: vec![zone("tutorial", &["brutus", "hawk", "flint"])], ..Mission::default() },
                 Mission { id: h("m01"), day: 3, zones: vec![zone("m01_a", &["brutus", "hawk", "flint"]), zone("m01_b", &["hawk", "flint"])], ..Mission::default() },
@@ -3039,21 +3031,21 @@ mod tests {
                         levels: vec![], default_flags: GameFlags::default(), characters }
     }
 
-    /// JOIN CAMPAIGN's character list (the session's +0xf4: FUN_00080f20 and FUN_00080ff0): the
-    /// squad members the zone has, then the extra marines for the members it lacks; the squad
-    /// members' names come from game-options by their pictures, the extras' from their own names.
-    /// The spinner opens on the saved campaign's last character when the zone has it, else the
-    /// first; a chosen character wins when the list has it.
+    /// JOIN CAMPAIGN's character list: the squad members the zone has (the session's +0xf4,
+    /// FUN_00080f20), in squad order; the V-squad extras for the members it lacks (FUN_00080ff0)
+    /// are left to co-op players 2-4 (Reloaded's own). The squad members' names come from
+    /// game-options by their pictures. The spinner opens on the saved campaign's last character
+    /// when the zone has it, else the first; a chosen character wins when the list has it.
     #[test]
     fn join_characters_follow_the_zone() {
         let cm = join_test_cm();
         let kinds = |list: &[JoinCharacter]| list.iter().map(|c| c.kind).collect::<Vec<_>>();
         let tutorial = join_characters_for(&cm, "tutorial");
-        assert_eq!(kinds(&tutorial), [h("tex"), 0xEF87_87E4, 0xF48E_D65E, 0xFD89_E6C8]);
-        assert_eq!(tutorial.iter().map(|c| c.name).collect::<Vec<_>>(), [S_TEX, 0xF9D5_D376, 0xE2DC_82CC, 0xEBDD_B25A]);
-        assert_eq!(tutorial.iter().map(|c| c.picture).collect::<Vec<_>>(), [0x0F35_D3D4, 0x0A6B_0F31, 0x0A6B_0F31, 0x0A6B_0F31]);
-        assert_eq!(kinds(&join_characters_for(&cm, "m01_b")), [h("tex"), h("brutus"), 0xEF87_87E4, 0xF48E_D65E]);
-        assert_eq!(kinds(&join_characters_for(&cm, "m02_a")), [h("tex"), h("brutus"), h("hawk"), 0xEF87_87E4]);
+        assert_eq!(kinds(&tutorial), [h("tex")], "the tutorial offers Tex alone, no V-squad extras");
+        assert_eq!(tutorial.iter().map(|c| c.name).collect::<Vec<_>>(), [S_TEX]);
+        assert_eq!(tutorial.iter().map(|c| c.picture).collect::<Vec<_>>(), [0x0F35_D3D4]);
+        assert_eq!(kinds(&join_characters_for(&cm, "m01_b")), [h("tex"), h("brutus")]);
+        assert_eq!(kinds(&join_characters_for(&cm, "m02_a")), [h("tex"), h("brutus"), h("hawk")]);
         assert_eq!(kinds(&join_characters_for(&cm, "e34")), [h("tex"), h("brutus"), h("flint"), h("hawk")]);
         assert!(join_characters_for(&cm, "nowhere").is_empty());
         let e34 = join_characters_for(&cm, "e34");
@@ -3068,7 +3060,7 @@ mod tests {
         flags.ensure(&play_flags::PROGRESS, FlagValue::Int(0));
         flags.set(&play_flags::PROGRESS, FlagValue::Int(4));
         let path = Path { chosen: Some(CampaignSave { name: "CAMP001".into(), flags, last_character: None }), mission: Some(2), ..Path::default() };
-        assert_eq!(kinds(&join_characters(&cm, &path)), [h("tex"), h("brutus"), h("hawk"), 0xEF87_87E4]);
+        assert_eq!(kinds(&join_characters(&cm, &path)), [h("tex"), h("brutus"), h("hawk")]);
     }
 
     /// Run JOIN CAMPAIGN's character spinner (`join_scroll`) once on a path, as `step_input` does:
@@ -3089,33 +3081,36 @@ mod tests {
     }
 
     /// JOIN CAMPAIGN's character spinner: Left / Right and the wheel (up previous, down next)
-    /// scroll the zone's characters, wrapping, with the change sound; a joined controller's
-    /// spinner doesn't move; a zone with one character takes the press silently and doesn't move.
+    /// scroll the zone's available squad members, wrapping, with the change sound; a joined
+    /// controller's spinner doesn't move; a zone with one character takes the press silently and
+    /// doesn't move.
     #[test]
     fn the_character_spinner_scrolls() {
-        let start = Path::default();
+        // (a saved campaign resuming at m02_a: Tex, Brutus and Hawk, no V-squad extras)
+        let mut flags = GameFlags::default();
+        flags.ensure(&play_flags::PROGRESS, FlagValue::Int(0));
+        flags.set(&play_flags::PROGRESS, FlagValue::Int(4));
+        flags.ensure(&play_flags::RESUME_ZONE, FlagValue::Int(0));
+        flags.set(&play_flags::RESUME_ZONE, FlagValue::Int(h("m02_a") as i32));
+        let start = Path { chosen: Some(CampaignSave { name: "CAMP001".into(), flags, last_character: None }), ..Path::default() };
         let right = join_scroll_once(start.clone(), Asked { right: true, ..default() }, join_test_cm());
-        assert_eq!(right.character, Some(0xEF87_87E4), "right: Tex to Gonzales");
+        assert_eq!(right.character, Some(h("brutus")), "right: Tex to Brutus");
         let right2 = join_scroll_once(right.clone(), Asked { right: true, ..default() }, join_test_cm());
-        assert_eq!(right2.character, Some(0xF48E_D65E), "right: Gonzales to Cogburn");
+        assert_eq!(right2.character, Some(h("hawk")), "right: Brutus to Hawk");
         let left = join_scroll_once(right2.clone(), Asked { left: true, ..default() }, join_test_cm());
-        assert_eq!(left.character, Some(0xEF87_87E4), "left: Cogburn to Gonzales");
+        assert_eq!(left.character, Some(h("brutus")), "left: Hawk to Brutus");
         let wrap = join_scroll_once(start.clone(), Asked { left: true, ..default() }, join_test_cm());
-        assert_eq!(wrap.character, Some(0xFD89_E6C8), "left from Tex wraps to Stout");
+        assert_eq!(wrap.character, Some(h("hawk")), "left from Tex wraps to Hawk");
         let wheel_up = join_scroll_once(start.clone(), Asked { wheel: 1, ..default() }, join_test_cm());
-        assert_eq!(wheel_up.character, Some(0xFD89_E6C8), "wheel up: previous, wrapping");
+        assert_eq!(wheel_up.character, Some(h("hawk")), "wheel up: previous, wrapping");
         let wheel_down = join_scroll_once(wheel_up.clone(), Asked { wheel: -1, ..default() }, join_test_cm());
         assert_eq!(wheel_down.character, Some(h("tex")), "wheel down: next, wrapping");
         let joined = join_scroll_once(Path { joined: true, ..start.clone() }, Asked { right: true, ..default() }, join_test_cm());
         assert_eq!(joined.character, None, "the ready line's spinner doesn't move");
         let none = join_scroll_once(start.clone(), Asked::default(), join_test_cm());
         assert_eq!(none.character, None, "no press, no move");
-        // (a zone with one character: the press is taken silently, no move)
-        let mut one = join_test_cm();
-        one.missions.extras.clear();
-        one.missions.extra_names.clear();
-        one.missions.extra_pictures.clear();
-        let single = join_scroll_once(start, Asked { right: true, ..default() }, one);
+        // (the tutorial now offers Tex alone: the press is taken silently, no move)
+        let single = join_scroll_once(Path::default(), Asked { right: true, ..default() }, join_test_cm());
         assert_eq!(single.character, None, "one character: no move");
     }
 }

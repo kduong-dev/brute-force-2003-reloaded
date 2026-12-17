@@ -239,11 +239,14 @@ takes control `last_character` becomes the leader (tex), so the next mission sta
 saved character doesn't count as controlled before it joins (`Campaign::in_squad` reads the actual
 `player_kind`). `BF_CHARACTER` still wins as a test hook.
 
-**JOIN CAMPAIGN's character choice.** The spinner lists the zone's characters in the original
-game's order (the session's +0xf4: FUN_00080f20 and FUN_00080ff0): the squad members the zone has
-(campaign-bf's `<squad-char>`s, in order), then the extra marines that fill its missing members'
-places (`<h_1f45a087>`, in order). It opens on the saved campaign's last character when the zone
-has it, else Tex; Left / Right, the wheel or the spinner's arrows with the mouse scroll it, and START
+**JOIN CAMPAIGN's character choice.** The spinner lists the zone's available squad members in
+squad order (campaign-bf's `<squad-char>`s, the session's +0xf4: FUN_00080f20). The original
+game's list also adds the extra marines that fill its missing members' places (`<h_1f45a087>`,
+FUN_00080ff0: the V-squad, Sgt. Gonzales, Private Cogburn and Corporal Stout), but Reloaded's
+single-player choice omits them: they are reserved for co-op players 2-4 (Reloaded's own;
+co-op's character selection isn't offered yet: the other quadrants are still disabled). It opens on
+the saved campaign's last character when the zone has it, else Tex; Left / Right, the wheel or the
+spinner's arrows with the mouse scroll it, and START
 passes the selected character as
 `last_character` to `Campaign::start`, so the level starts as it (when the zone has it and its
 spawn joins) and the campaign file saves it. The original game's slot record (+0x130, its +0x10
