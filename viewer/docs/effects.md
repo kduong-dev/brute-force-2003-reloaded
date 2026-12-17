@@ -47,9 +47,12 @@ areas and the shakes, for a caller that plays the effect, its sounds and its pus
 itself; `.checked()` takes the checked rules; `EffectSpawn::of_skill(kind, at, rotation, owner,
 user)` is a skill's spawner's (FUN_0013e600, play_effect_skills.rs); `EffectSpawn::of_trigger(kind, at,
 rotation)` is a spawn-trigger's effect copy's (#782, play_triggers.rs `spawn_copy`), whose `ale_made` says
-the caller has made its ALE effects and light: `start_effects` plays its sounds, throws the loose
-bodies and starts its areas and shakes, by the game's rules, owned by nobody (FUN_00209620 and
-FUN_000dfd90 leave the copy's +0xcc empty). A system that asks for one runs
+the caller has made its look: `spawn_copy`'s ALE effects, and its light effect only for a copy that stays
+(#631), so the door blast's light h_0f220d41 isn't shown, as before #782. `start_effects` plays its sounds
+(in 3D at its place by their library entries' distances, a `WorldSound` of kind 5, as FUN_0021abe0 asks
+FUN_00179250 for them; every other spawn's keep the blasts' rule, `blast_volume`), throws the loose bodies
+and starts its areas and shakes, by the game's rules, owned by nobody (FUN_00209620 and FUN_000dfd90 leave
+the copy's +0xcc empty). A system that asks for one runs
 before `start_effects` in the same frame (the effects systems sit in the scenery's chain, between
 `break_scenery` and `set_off_mines`) or the next.
 
@@ -103,16 +106,17 @@ Who asks now:
 * **a level's spawn-trigger** (#782, play_triggers.rs `spawn_copy`): an effect copy whose type has damage
   areas or shakes (`EffectSpawn::of_trigger`), as the copy's tick runs them (0x21b7a0: FUN_0021abe0,
   FUN_0021ade0, FUN_0021b220). `spawn_copy` makes the copy's look as before; the area, its sounds and its
-  push come from here, a frame after the trigger's spawn (the frame's order runs `start_effects` before the
-  triggers' `run`: the copy waits for the next frame's). 75 copies on 15 levels have such a type (a survey of
+  push come from here, in the spawn's own frame (the triggers' `run` comes before `update_player` and the
+  scenery's chain with `start_effects` after it; the trigger log's time is the triggers' clock, taken before
+  `update_player` steps the sim time, which the effects' lines read: m01_a's 2.20 and 2.27 s are one frame). 75 copies on 15 levels have such a type (a survey of
   every level's spawn-triggers): the scripted blasts (m01_a's, m05_b's, m05_y's and m09_b's h_1ce6167d at
   wooden doors, 130 EXPLOSION a second for 1 s within 4 m, falloff 2; the m09 and m14 levels' h_f5daccaf,
   1000 within 15 m from 2 s; e01's, e05's, e23's, m04_c's, m05_a's and m14_d's) and m09_b's blood sprays
   h_f074914c (#504). No destroyer names one, and every
-  record ends within 3 s of the spawn. The other 1163 copies with sounds (on 38 levels: lava bursts, fires,
-  the farcast flashes) stay silent as before: `start_effects` plays a sound by the blasts' rule (heard across
-  the map, at 0.3 from 60 m), where the game plays an effect's sound in 3D at its place (FUN_00179250 from
-  FUN_0021abe0), which an ambient sound needs;
+  record ends within 3 s of the spawn. Their sounds play in 3D at the copy's place. The other 1163 copies with
+  sounds (on 38 levels: lava bursts, fires, the farcast flashes) stay silent as before: playing them changes
+  those levels' sound unchecked against any take, and 51 of them loop, which FUN_0021abe0 holds as a managed
+  voice for its play-length (0.75 s fade) where a one-shot here doesn't;
 * **`BF_TEST_EFFECT`**, below;
 * **the object tool** (#691, [testtools/objects.md](testtools/objects.md)): its group "effects with damage
   areas (fires, clouds, blasts)", every effect type of the loaded data with a Damage record, one started where
@@ -512,16 +516,19 @@ m, each run), and the Molotov cloud's runs come 3.00 s and 4.07 s apart in turn,
 * **m01_a's wooden door** (`BF_MAP=m01_a BF_TEST_GOTO=47,-11.4,30,-11.4,117 BF_TRIGGER_LOG=1 BF_DAMAGE_LOG=1
   BF_SCENERY_LOG=1`, 120 frames): Tex runs onto plate h_17dca347 (detector_plate282) at 2.20 s, router
   h_198d2450 (trigger_router281) has spawn-trigger h_05db63f1 (trigger_spawn276) make the blast h_1ce6167d
-  at (20.48, 115.05, -11.68) and h_e2014f21 the minigun feral; the area starts at 2.27 s and the door
-  h_f57ff5f9 takes 26.31 x10 on its first tick (1.63 m from its centre: 0.350 of (130 / 15)²) -> 0 HP,
+  at (20.48, 115.05, -11.68) and h_e2014f21 the minigun feral; the area starts in the same frame (its log reads 2.27 s, the sim time
+  after `update_player`'s step) and the door h_f57ff5f9 takes 26.31 x10 on its first tick (1.63 m from its centre: 0.350 of (130 / 15)²) -> 0 HP,
   breaks (its planks at 2.33 s, its debris effect at 2.40 s), and its DESTROYED reaches the router, which
   disables h_05db63f1 (its action 3) and finds the feral spawned already. The frames: the blast at
   frames 34-42, the planks flying, the doorway open from frame 44, the feral firing in it at frame 60. The
-  blast's sound h_145f09e5 (the Frag's boom) plays at 2.33 s (`BF_SOUND_LOG`; the build without the change plays none). Tex at
+  blast's sound h_145f09e5 (the Frag's boom) plays at 2.33 s in 3D at the blast, 17.3 m from the listener at full gain
+  (`BF_SOUND_LOG`: `kind 5 vol 1.00 (asked the entry's) ... at [20.48, 115.05, -11.68]`, gain 1.00); the build
+  without the change plays none. Tex at
   ~9.5 m and the feral at 4.8 m (his hips) take nothing; the area ends at 3.20 s with no victims. Two plain
   40 HP pieces of the corridor in range (h_0c8d4e95 by the door, h_1cc8a9de, whose model's centre is 0.84 m
-  from the blast), with no factor list (x1 here) and no debris list, die and stay, as any blast leaves such
-  pieces (play_scenery.rs, #263); nothing listens to them.
+  from the blast), with no factor list and no debris list, die and stay, as any blast leaves such pieces
+  (play_scenery.rs, #263); nothing listens to them. An empty list is x1 in the game too (FUN_00154740 fills
+  all 12 factors with 1.0 before the data's pairs), so they die there as well.
 * **Inside the range**: Tex standing 3 m from the blast (`BF_TEST_GOTO=23.5,-11.7,23.4,-11.7,117
   BF_TRIGGER_FIRE=h_198d2450,ENTER_DETECTOR,1.0`, 60 frames) takes 2.16 a tick at 3.12 m (share 0.048, x0.60
   the step) for the area's 1 s: 32.4 HP, 115 -> 82.6.
@@ -556,9 +563,10 @@ m, each run), and the Molotov cloud's runs come 3.00 s and 4.07 s apart in turn,
   areas run on: the firehound's body's 5 FLAME within 1 m for 1e8 s stays where it was started, unseen (the
   game's would stop with its last slot, which never empties: the object, and its area, would stay too, seen).
 * The other spawn paths listed under "Starting one": missiles, placed effect objects.
-* A spawn-trigger's copy whose type has no area or shake plays none of its sounds (1163 copies on 38 levels):
-  they need the game's 3D distances (FUN_0021abe0 -> FUN_00179250, the library's), not the blasts' rule
-  (#782). A destroyer that took away a copy with an area before it ended would leave the area running: no
+* A spawn-trigger's copy whose type has no area or shake plays none of its sounds (1163 copies on 38 levels,
+  #782): unchecked against the takes, and the 51 that loop need FUN_0021abe0's managed voice (held for the
+  play-length, faded over 0.75 s). The copies with areas play theirs in 3D, each once whole, not held to
+  its play-length window. A destroyer that took away a copy with an area before it ended would leave the area running: no
   level's destroyer names one.
 * The squared falloff (2) at the game's frame time: its frame's share is (amount x dt)², so its rate a second
   goes with the frame's length, twice the game's 30 fps rate in a 15 fps capture and half of it at 60 fps

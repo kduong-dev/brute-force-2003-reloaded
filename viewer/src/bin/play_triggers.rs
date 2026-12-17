@@ -1712,10 +1712,12 @@ fn spawn_copy(commands: &mut Commands, tr: &mut Triggers, player: &mut Player, s
             // hurts whoever stands within its 4 m. 75 copies on 15 levels have such a type (a survey of
             // the levels' spawn-triggers: the scripted blasts, m09_b's blood sprays of #504; no destroyer
             // names one, and every such record ends within 3 s, so each runs its length), and their
-            // sounds come with them (`blast_volume`, as any started effect's). The other copies' sounds
-            // (1163 on 38 levels: lava, fires, the farcast flashes) aren't played, as before: the
-            // blasts' rule hears a sound across the map at 0.3, where the game plays an effect's sound
-            // in 3D at its place (FUN_00179250 from FUN_0021abe0)
+            // sounds come with them, in 3D at the copy's place by their library entries' distances, as
+            // FUN_0021abe0 asks FUN_00179250 for them. The other copies' sounds (1163 on 38 levels:
+            // lava, fires, the farcast flashes) aren't played, as before: that would change those
+            // levels' sound unchecked against any take, and 51 of them loop, which FUN_0021abe0 holds
+            // as a managed voice for its play-length and a one-shot here doesn't. Its spawn's own frame:
+            // `run` comes before `update_player`, and play_effects.rs `start_effects` after it
             let hands_on = !def.damage.is_empty() || !def.shakes.is_empty();
             if hands_on {
                 blasts.0.push(super::effects::EffectSpawn::of_trigger(o.kind, point, Transform::from_matrix(at).rotation));

@@ -265,11 +265,13 @@ pub struct EffectSpawn {
     /// restart, FUN_0021c500, its age 0) takes the last start's away first (none is left by then: the
     /// holder waits for them, `EffectsAtWork::holds`). None for every other spawn
     pub holder: Option<Entity>,
-    /// whether the caller has made its ALE effects and its light already (#782): a spawn-trigger's
-    /// effect copy, which play_triggers.rs `spawn_copy` makes by the copies' own rules (their user
-    /// parameter, the ones that never end). Here only its sounds, its push to the loose bodies, its
-    /// damage areas and its shakes are started, the rest of what the effect object's tick runs
-    /// (0x21b7a0: FUN_0021abe0, FUN_0021ade0, FUN_0021b220). False for every other spawn
+    /// whether the caller has made its look already (#782): a spawn-trigger's effect copy, whose ALE
+    /// effects play_triggers.rs `spawn_copy` makes by the copies' own rules (their user parameter, the
+    /// ones that never end), and its light effect only for a copy that stays (#631): a blast's light
+    /// (m01_a's door blast's h_0f220d41) isn't made, as before #782. Here only its sounds (in 3D at its
+    /// place, as FUN_0021abe0 asks FUN_00179250 for them), its push to the loose bodies, its damage
+    /// areas and its shakes are started, the rest of what the effect object's tick runs (0x21b7a0:
+    /// FUN_0021abe0, FUN_0021ade0, FUN_0021b220). False for every other spawn
     pub ale_made: bool,
 }
 
@@ -282,7 +284,7 @@ impl EffectSpawn {
     }
 
     /// Effect type `kind` as a spawn-trigger's copy at `at` turned by `rotation` (#782): the copy's
-    /// ALE effects are made by play_triggers.rs `spawn_copy` (`ale_made`), so this starts its sounds,
+    /// look is made by play_triggers.rs `spawn_copy` (`ale_made`), so this starts its sounds (in 3D),
     /// its push, its damage areas and its shakes, by the game's rules (FUN_00209620 places the copy,
     /// FUN_000dfd90 puts it into the world, and the world ticks it from then: 0x21b7a0), owned by
     /// nobody (the copy's +0xcc stays empty: neither function sets it).
@@ -490,8 +492,10 @@ pub(super) struct EffectsAtWork {
     /// the shakes running, one per `<shake>` record
     shakes: Vec<ShakeRun>,
     /// effect sounds waiting for their delay: (s left, id, where, the staying effect that holds it:
-    /// `EffectSpawn::holder`, #691)
-    sounds: Vec<(f32, u32, Vec3, Option<Entity>)>,
+    /// `EffectSpawn::holder`, #691; whether it plays in 3D at its place by its library entry's
+    /// distances, as FUN_0021abe0 asks FUN_00179250 for it: a spawn-trigger's copy's, #782, where the
+    /// other spawns' keep the blasts' rule, `blast_volume`)
+    sounds: Vec<(f32, u32, Vec3, Option<Entity>, bool)>,
     /// BF_TEST_EFFECT's entries started so far
     test_fired: usize,
     /// the sim time the shake last reported to BF_SHAKE_LOG (negative: not yet)
@@ -526,7 +530,7 @@ impl EffectsAtWork {
             }
             Some(None) => false,
         });
-        self.sounds.retain_mut(|(_, _, at, holder)| match holder.map(&place) {
+        self.sounds.retain_mut(|(_, _, at, holder, _)| match holder.map(&place) {
             None => true,
             Some(Some(now)) => {
                 *at = now;
@@ -698,19 +702,28 @@ fn ale_runs(duration: f32) -> f32 {
 /// #691) has its ALE effects and light made by the holder: here its sounds, its push, and its areas
 /// and shakes in place of those of its last start. A spawn-trigger's copy (`EffectSpawn::ale_made`,
 /// #782) has its look made by play_triggers.rs `spawn_copy`: here its sounds, its push, its areas and
-/// its shakes.
+/// its shakes; its sounds play in 3D at its place by their library entries' distances (a `WorldSound`,
+/// FUN_0021abe0 -> FUN_00179250), where every other spawn's are heard by the blasts' rule
+/// (`blast_volume`).
 #[allow(clippy::too_many_arguments)]
 fn start_effects(mut commands: Commands, time: Res<Time>, mut spawns: ResMut<EffectSpawns>, mut work: ResMut<EffectsAtWork>, mut game: ResMut<GameData>,
                  mut ale: Option<ResMut<bf_viewer::ale_fx::AleAssets>>, (mut images, mut materials): (ResMut<Assets<Image>>, ResMut<Assets<StandardMaterial>>),
                  mut player: ResMut<Player>, mut loose: ResMut<super::pickups::Blasts>) {
     let dt = frame_dt(&time);
     let p = &mut *player;
-    work.sounds.retain_mut(|(left, id, at, _)| {
+    work.sounds.retain_mut(|(left, id, at, _, placed)| {
         *left -= dt;
         if *left <= 0.0 {
-            // heard from the turret's view while the player runs one (play_turret_control.rs
-            // `listener`, #477), else from the player
-            p.sound_queue.push((*id, blast_volume(*at, turret_control::listener().or_else(super::vehicles::listener).unwrap_or(p.position))));
+            if *placed {
+                // a spawn-trigger's copy's (#782): a one-shot 3D play at the effect's place, heard by its
+                // library entry's distances (FUN_0021abe0 -> FUN_00179250(world+0x208, id, 5), as
+                // play_turret_gun.rs plays a turret muzzle effect's)
+                p.world_sounds.push(WorldSound { id: *id, at: Some(*at), volume: None, pitch: 0.0, kind: super::turret_gun::KIND_EFFECT, gait: 0.0 });
+            } else {
+                // heard from the turret's view while the player runs one (play_turret_control.rs
+                // `listener`, #477), else from the player
+                p.sound_queue.push((*id, blast_volume(*at, turret_control::listener().or_else(super::vehicles::listener).unwrap_or(p.position))));
+            }
         }
         *left > 0.0
     });
@@ -794,7 +807,7 @@ fn start_effects(mut commands: Commands, time: Res<Time>, mut spawns: ResMut<Eff
                 }
             }
             for &(id, delay, _, _) in &fx.sounds {
-                work.sounds.push((delay, id, s.at, s.holder));
+                work.sounds.push((delay, id, s.at, s.holder, s.ale_made));
             }
         }
         for dmg in &fx.damage {
@@ -906,7 +919,7 @@ fn start_body_effects(mut commands: Commands, mut requests: ResMut<BodyRequests>
                             Name::new(format!("{what} on {who}"))));
         }
         for &(id, delay, _, _) in &fx.sounds {
-            work.sounds.push((delay, id, at.translation, None));
+            work.sounds.push((delay, id, at.translation, None, false));
         }
         if log_damage() || log_body() {
             println!("t {:.2}: {what} (h_{:08x}) put on {who} at {:.2}: ALE effects {:?}, {} sounds, user parameter {}, bounds {:?}", player.sim_time, r.kind,
@@ -1171,7 +1184,7 @@ mod tests {
     fn a_waiting_sound_follows_its_holder() {
         let (kept, gone) = (Entity::from_raw(7), Entity::from_raw(8));
         let mut work = EffectsAtWork {
-            sounds: vec![(1.5, 1, Vec3::ZERO, Some(kept)), (1.5, 2, Vec3::ZERO, Some(gone)), (0.5, 3, Vec3::X, None)],
+            sounds: vec![(1.5, 1, Vec3::ZERO, Some(kept), false), (1.5, 2, Vec3::ZERO, Some(gone), false), (0.5, 3, Vec3::X, None, false)],
             ..default()
         };
         work.follow_holders(|h| (h == kept).then_some(Vec3::new(4.0, 0.0, -2.0)));
@@ -1189,7 +1202,7 @@ mod tests {
                                    rules: Rules::Game, damage: cloud(), clock: Clock { wait: 2.0, age: 0.0 }, victims: vec![], tinted: false, holder };
         let shake = |holder| ShakeRun { effect: 0, at: Vec3::ZERO, clock: Clock { wait: 0.0, age: 0.5 }, rules: Rules::Game, holder,
                                         shake: EffectShake { start: 0.0, duration: 1.0, range: 10.0, falloff: 1, from: 1.0, to: 0.0 } };
-        let mut work = EffectsAtWork { areas: vec![area(Some(other)), area(None)], shakes: vec![shake(None)], sounds: vec![(1.0, 1, Vec3::ZERO, None)],
+        let mut work = EffectsAtWork { areas: vec![area(Some(other)), area(None)], shakes: vec![shake(None)], sounds: vec![(1.0, 1, Vec3::ZERO, None, false)],
                                        ..default() };
         assert!(!work.holds(fire));
         work.areas.push(area(Some(fire)));
@@ -1198,7 +1211,7 @@ mod tests {
         work.shakes.push(shake(Some(fire)));
         assert!(work.holds(fire));
         work.shakes.pop();
-        work.sounds.push((1.0, 2, Vec3::ZERO, Some(fire)));
+        work.sounds.push((1.0, 2, Vec3::ZERO, Some(fire), false));
         assert!(work.holds(fire) && work.holds(other));
     }
 
