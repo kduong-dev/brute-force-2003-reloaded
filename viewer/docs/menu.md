@@ -32,8 +32,20 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   background panel. Previews are silent (`PreviewVolume` is not implemented). `cdx.xsb`'s cues map
   to `cdx.xwb`'s waves: `MenuItemSelect` 1, `Error` and `NoScroll` 2, `PressA` and `PressB` 3,
   `singleselect` 4 or 5, `DownloadComplete` 0 (`WMAPlayback` 1, `WMAAmbient` 3); the launcher
-  plays move 1, A/B press 3 and error 2. Without its converted assets, A on the title's DEMOS
-  stays on the title with the error sound and a log line.
+  plays move 1, A/B press 3 and error 2. List moves play CDX's own animations (`demos.xbe`'s
+  list control, `FUN_0001b2c2` / `FUN_0001b056`): the select bar slides from the old row to the
+  new one (160,000,000 rdtsc ticks, 0.218 s at the 733 MHz CPU), the list scrolls one row when
+  the move leaves the five-row window (300,000,000 ticks, 0.409 s; the window keeps two rows
+  below the selection, `FUN_0002b003`), and a page opens or closes in two slides of 400,000,000
+  ticks each (0.546 s: the old list slides up and out, then the new list slides down into
+  place, `FUN_0001a95c` / `FUN_0001af1a`). Rows are clipped to the list box and fade over one
+  row height at its top and bottom edges (`FUN_0001a686`); during a page slide the preview box
+  shows `loading_1.png` / `loading_0.png` in turn every 30,000,000 ticks (`FUN_0001ab05`), and
+  the select bar and description are hidden. The preview and description stay on the old item
+  until the move ends (the old preview video keeps playing where it was), as CDX switches them
+  only when its animation state is 0; input is ignored while a move runs, and Up / Down at a
+  list's end plays the error sound with no move. Without its converted assets, A on the title's
+  DEMOS stays on the title with the error sound and a log line.
 * **Layout** (`MAIN_BOXES`): the words are right-aligned in boxes ending at x 279, centred in
   them. The game's boxes are 100, 160, 220 (SQUAD DEATHMATCH, two lines, 80 tall), 320 and 380
   (OPTIONS, CREDITS) in y, a one-line entry's 40 tall and 60 from the next. The demo's five
@@ -765,7 +777,8 @@ the same with its delete question up and `editor_rename` with the map's rename o
 IMPORT LEVEL on level n; each with the main menu's selection on EDITOR for the way back;
 `demos`, `demos_menu` and `demos_videos` are the Xbox Game Demos launcher's main list
 (`BF_MENU_PICK` 0 Demos, 1 Videos), its Demos submenu (0 Tao Feng, 1 Mech Assault) and its Videos
-submenu (0 Amped 2, 1 Fable, 2 Phantasy Star, 3 Sudeki, 4 Halo 2);
+submenu (0 Amped 2, 1 Fable, 2 Phantasy Star, 3 Sudeki, 4 Halo 2) — a press during an animation
+is ignored, as CDX ignores input while its list moves;
 `BF_MENU_SHOT_FRAME=<n>` takes the shot at frame n (screenshots step a fixed 1/60 s a frame, to
 catch the animations); `BF_MENU_GO=1` plays the picked map (on `multiplayer`: the picked mode's
 first map), or on EDITOR opens the map editor on the test map, the editor's menu's TEST LEVEL (the
@@ -829,8 +842,9 @@ BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;down@3.5;a@4.5;a@5.5;a@6.5;a@7.5;a@8.5;b@16;
 BF_MENU_SCREEN=multiplayer BF_MENU_PICK=1 BF_MENU_SHOT=sub.png BF_MENU_SHOT_FRAME=120 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 BF_MENU_SCREEN=multiplayer BF_MENU_PICK=1 BF_MENU_GO=1 BF_MENU_SHOT=map.png BF_MENU_SHOT_FRAME=700 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # the Game Demos launcher: DEMOS > Videos > Fable (plays fullscreen; returns on Videos with Fable
-# picked), B to the main list, B to the title
-BF_MENU_PRESS="down@0.3;a@0.8;down@1.3;a@1.8;down@2.3;a@2.8;b@3.8;b@4.3" BF_MENU_FRAMES=130 \
+# picked), B to the main list, B to the title (the presses wait out each animation: the bar
+# slide 0.22 s, a page slide 1.09 s)
+BF_MENU_PRESS="down@0.3;a@0.8;down@1.3;a@1.8;down@3.2;a@3.8;b@4.8;b@5.3;b@6.8" BF_MENU_FRAMES=130 \
   BF_CAPTURE=cap BF_MUTE=1 BF_BACKGROUND=1 BF_SOUND_LOG=1 cargo run --bin bf_play
 ```
 
@@ -864,9 +878,20 @@ screenshots with `BF_MENU_SCREEN` and `BF_MENU_SHOT`, the flow with the recipe a
   `BF_MENU_SCREEN=demos_videos BF_MENU_PICK=4 BF_MENU_PRESS="a@0.2" BF_MENU_SHOT=<png>
   BF_MENU_SHOT_FRAME=200 BF_MUTE=1 BF_BACKGROUND=1 BF_SOUND_LOG=1` showed Halo 2 fullscreen and its
   sound at gain 0.60 (its `FullScreenVolume` 60).
+* **Animations**: the recipe's frames show the bar slide (a mid-slide frame with the bar between
+  rows, the preview and description still on the old item until the slide ends), the page slide
+  (old rows sliding up and fading at the list's top edge, then the new rows sliding down; no
+  select bar; the LOADING card in the preview box flipping between `loading_1` and `loading_0`;
+  no description), the preview and description switching after the slide ends, and a press
+  during a slide ignored. With a temporary 8-item `VideosMenu` in the git-ignored
+  `decompiled/demos/cdx.inx` (restored after), the list scrolled one row down and up: the rows
+  moved a row's height with the edge fade, the bar stayed on the new pick's row, the arrows
+  showed, and the preview switched at the scroll's end.
 * **Unit tests** (`cargo test --bin bf_play menu::`): `menu::demos::tests` (the `cdx.inx` parser:
   layout values, colours, `[MainMenu]` order, entries and volumes; preview keys and video stems;
-  each menu's pick in the state).
+  each menu's pick in the state; the scroll window, the move plans (bar slide, scroll, the page
+  slide's two parts), the preview timing, the row fade, the offsets, the bar's whole pixels and
+  the CDX times and LOADING card parity).
 * **Not checked**: real keys, pad and mouse; the sounds heard (`BF_MUTE`; the log lists them,
   including the ambient bed as `cdx ambient [...]`); a missing-assets run.
 

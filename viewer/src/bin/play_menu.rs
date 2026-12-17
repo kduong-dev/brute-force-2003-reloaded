@@ -664,9 +664,10 @@ pub fn plugin(app: &mut App) {
         // (a briefing's movies take the screen: what the boot or the menu put up goes)
         .add_systems(OnEnter(super::AppState::Briefing), (close_boot, close_menu))
         .init_resource::<options::Clocks>()
+        .init_resource::<demos::PreviewClock>()
         .init_resource::<campaign::Clicked>()
-        .add_systems(Update, (fit, play_movie, input, build, animate, campaign::animate, options::animate, finish_loading, finish_credits,
-                              demos::finish_video, demos::preview).chain()
+        .add_systems(Update, (fit, play_movie, input, build, demos::animate, animate, campaign::animate, options::animate, finish_loading,
+                              finish_credits, demos::finish_video, demos::preview).chain()
             .run_if(in_menu.clone()))
         // (the screenshot hook runs on into a map, to see it)
         .add_systems(Update, shot.after(finish_loading))
@@ -1066,7 +1067,7 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
         }
         if let (Item::Demos(i), Screen::Demos) = (*item, menu.screen) {
             if let Some(d) = demos.as_deref() {
-                demos::point(&mut commands, &mut menu, d, i, click, moved, &mut asked);
+                demos::point(&mut commands, &mut menu, d, i, click, moved, &mut asked, menu_clock(&time));
             }
             continue;
         }
@@ -1224,7 +1225,7 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
         Screen::Options => {}
         Screen::Demos => {
             if let Some(d) = demos.as_deref() {
-                demos::input(&mut commands, &mut menu, &asked, d);
+                demos::input(&mut commands, &mut menu, &asked, d, menu_clock(&time));
             }
         }
     }
@@ -1840,7 +1841,8 @@ fn play(commands: &mut Commands, sfx: &Sfx, sound: u32) {
 fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Assets2>>, ui: Option<Res<Ui>>, sfx: Option<Res<Sfx>>,
          time: Res<Time>, mut clock: ResMut<Clock>, mut last: Local<Option<(Screen, usize)>>,
          music: Query<Entity, With<Music>>, cm: Option<Res<campaign::CampaignMenus>>, settings: Option<Res<super::Settings>>,
-         video: Option<Res<super::video::Video>>, clocks: Res<options::Clocks>,
+         // (the two grouped: `build` is at Bevy's 16-parameter limit)
+         video: Option<Res<super::video::Video>>, (clocks, preview_clock): (Res<options::Clocks>, Option<Res<demos::PreviewClock>>),
          (ed, grounds): (Option<Res<editor_menu::EditorMenus>>, Res<editor_menu::Grounds>),
          (mut saves, global, profiles, mut type_state): (Option<ResMut<super::saves::Saves>>, Option<Res<super::saves::GlobalData>>,
                                                       Option<Res<super::profiles::Profiles>>, Local<Option<campaign::TypeState>>),
@@ -1995,7 +1997,7 @@ fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Ass
         }
         Screen::Demos => {
             if let Some(d) = demos.as_deref() {
-                demos::build(&mut commands, screen, d, &menu.demos, &mut images);
+                demos::build(&mut commands, screen, d, &menu.demos, &mut images, preview_clock.as_deref());
             }
         }
         Screen::Missions => {
