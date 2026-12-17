@@ -1032,15 +1032,17 @@ const SELF_LIT_TWO_SIDED: u32 = ENABLE_TWO_SIDED;
 /// byte of its own (the handlers in its constant map) and, when it's set, writes CULLMODE none
 /// (0) to the render-state cache's slot [0x4698e0]+0xf0 before it draws. In the levels' materials
 /// files it is set on 396 BF_CA (h_02dca948) and 63 BF_CAS (h_1c5f7aab) cut-outs, which are drawn
-/// both faces anyway (`CUTOUT_TYPES`), 41 self-lit ones (`SELF_LIT_TWO_SIDED`) and the lit
-/// classes `two_sided` reads (#781).
+/// both faces anyway (`CUTOUT_TYPES`), the lit classes `two_sided` reads (#781) and 41 self-lit
+/// ones (`SELF_LIT_TWO_SIDED`: the textured h_f8fdcbd7 in 39 levels' files, common's untextured
+/// h_160c3f8b and h_17352565). The level path still culls the self-lit ones: `material` reads
+/// neither `SelfLit::two_sided` nor a textured one's flag. They belong to #306.
 pub const ENABLE_TWO_SIDED: u32 = 0x1895_4F8D;
 /// Color-Specular-Bump (`BF_CSB_rtMaterial`, h_eae6073b, the most common scenery class): its
 /// constant map keeps `enable-two-sided` in byte +0x58 (0x9dec1); 257 of its 2929 materials have
 /// it set, on 40 levels (m01_a's spiral stairwell, sdm_e34's hangar roof).
 const CSB_SHADER: u32 = 0xEAE6_073B;
 /// Color-Specular (`BF_CS_rtMaterial`, h_e938eea6): `enable-two-sided` in byte +0x59 (0x9c941);
-/// 194 of its 2538 materials have it set, on 43 levels.
+/// 194 of its 2538 materials have it set, on 42 levels and mp_common.
 const CS_SHADER: u32 = 0xE938_EEA6;
 /// Color (h_0eb77796, `BF_C_rtMaterial` by hashing the class name; its id is written at 0x95582):
 /// `enable-two-sided` in byte +0x2c (0x9576d); 47 of its 102 entries in the materials files have it
@@ -1051,7 +1053,8 @@ const COLOR_SHADER: u32 = 0x0EB7_7796;
 /// pair-and-ambient light (the vertex programs' oD0 / oB0); the lamps (`lamps.wgsl`) light the far
 /// face by the normal Bevy hands the shader, so a `Flipped` far face takes them by the turned
 /// normal, where the game's lamp pass (program 0x50, `FUN_0009cc60`) works its lamps out against the
-/// stored normal on both faces.
+/// stored normal on both faces (and Color has none: its draw FUN_00095a10 returns at once in the
+/// lamp pass). Not done: a follow-up.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FarFace {
     /// lit as the near face, by the stored normal: Color-Specular-Bump's set-up (0x9dee0) writes
@@ -1069,8 +1072,9 @@ pub enum FarFace {
 
 /// Whether scenery material `id` draws both faces, and how it lights the far one (`FarFace`): a
 /// Color-Specular-Bump, Color-Specular or Color material with `enable-two-sided` set (#781). A
-/// skin wrapper answers for the material it wraps (`Game::add_materials`). The cut-outs and the
-/// self-lit materials, which read the same flag, have their own paths (`material`, `self_lit`).
+/// skin wrapper answers for the material it wraps (`Game::add_materials`). The cut-outs, which
+/// read the same flag, are drawn both faces by their type (`material`). The self-lit class reads
+/// it too (`self_lit_blend`), but the level path still culls those (#306).
 pub fn two_sided(game: &Game, id: u32) -> Option<FarFace> {
     let set = game.material_constant(id, ENABLE_TWO_SIDED).and_then(|v| v.first().copied()).is_some_and(|v| v != 0.0);
     match game.material_type(id) {
@@ -1752,8 +1756,9 @@ pub fn material(game: &mut Game, images: &mut Assets<Image>, materials: &mut Ass
             let s = px.chunks_exact(4).fold([0f32; 4], |a, p| [a[0] + p[0] as f32, a[1] + p[1] as f32, a[2] + p[2] as f32, a[3] + p[3] as f32]);
             (w, h, s.map(|v| (v / n) as u8))
         });
-        // (#781: `enable-two-sided` as the material has it, and how it's drawn: None culls back
-        // faces unless it's a cut-out or self-lit, `two_sided`)
+        // (#781: `enable-two-sided` as the material has it, and how it's drawn, `two_sided`: None
+        // culls back faces unless it's a cut-out; a self-lit one with the flag is still culled
+        // here, #306)
         eprintln!("material h_{id:08x} type h_{:08x} texture {:x?} alpha {:x?} {:?} glow {:?} wrap alpha {:?} two-sided {:?} {:?}", game.material_type(id), tex,
                   game.material_alpha_texture(id), avg, game.material_constant(id, GLOW_TEXTURE), game.material_constant(id, H_WRAP_ALPHA),
                   game.material_constant(id, ENABLE_TWO_SIDED), two_sided(game, id));

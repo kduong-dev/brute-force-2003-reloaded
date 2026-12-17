@@ -12,8 +12,8 @@
 * **Two-sided materials (#781).** A material's `enable-two-sided` constant (h_18954f8d) makes its
   class draw both faces: each class that reads it keeps it in a byte of its own and, when it's
   set, turns culling off (CULLMODE none in the render-state cache's slot +0xf0) before it draws.
-  Before #781 only the cut-outs, the self-lit materials and the grass were drawn both faces, so
-  a lit material with the flag lost the faces turned away from the eye. The PO saw it on m01_a:
+  Before #781 the level path drew only the cut-outs and the grass both faces, so a lit material
+  with the flag lost the faces turned away from the eye. The PO saw it on m01_a:
   the platforms of the spiral stairwell under the start's round platform (object type
   h_f791011b at 90.3, 129.7, -60.7: the frame of the grate ring at its mid-height, the landing
   and the steps down to the ring at y 114.7, geosets h_1a446afe, h_1699e5e1, h_0d1a0148 and
@@ -31,24 +31,32 @@
     Both faces are lit by the stored normal: no culling, Bevy's `double_sided` off, as the grass.
     The stairwell's platforms seen from above are lit as they are from below, by the indoor
     pair's ambient and its fill: dark.
-  * **Color-Specular** (h_e938eea6, byte +0x59; 194 of 2538, on 43 levels: e06's and mp4's
-    thatch fringes, m08_a's and m03_a's reeds) and **Color** (h_0eb77796, byte +0x2c; one
-    untextured material, h_f5dacc2e, in 44 levels' files and three of mp_common's): their
+  * **Color-Specular** (h_e938eea6, byte +0x59; 194 of 2538, on 42 levels and mp_common: e06's
+    and mp4's thatch fringes, m08_a's and m03_a's reeds) and **Color** (h_0eb77796, byte +0x2c;
+    one untextured material, h_f5dacc2e, in 44 levels' files and three of mp_common's): their
     set-ups (`FUN_0009c960`, `FUN_00095810`) also turn the Xbox's two-sided lighting on (the
     cache's slot +0x604: render state 0x8d, TWOSIDEDLIGHTING), and their programs (0x19, 2) light
     the back colour against the normal turned round. The far face is lit by the turned normal:
     Bevy's `double_sided` on.
   * The cut-outs (h_02dca948, h_1c5f7aab: 396 and 63 with the flag) are drawn both faces by
-    their type, flag or not, and the self-lit ones by `self_lit`, as before.
+    their type, flag or not, as before.
+  * The self-lit class (h_f539fe8c) reads the flag too (FUN_0008fd20, `self_lit_blend`), and 41
+    of its materials have it: the textured h_f8fdcbd7 in 39 levels' files, and common's
+    untextured h_160c3f8b and h_17352565. The level path still culls them: `material` reads
+    neither `SelfLit::two_sided` nor a textured one's flag. They belong to #306 (the self-lit
+    materials by the game's rule). The models' path (`scene.rs`) draws an untextured one's both
+    faces.
 
   `BF_MAT_LOG=1` prints each material's flag and its reading: `two-sided Some([1.0])
   Some(StoredNormal)` for the stairwell's four, `Some([0.0]) None` for the tower's floors,
   `Some([1.0]) None` for its grate (a cut-out). The code is in the code map
   ([effects-ale.md](../code-map/effects-ale.md): `0x9dee0`, `FUN_0009c960`, `FUN_00095810`, the
   programs `0x3cf548`, `0x3cf840`, `0x3c9f40` and the cache's slot table `0x4069d8`).
-  **Not done:** the lamps (point lights, `lamps.wgsl`) light a Color-Specular or Color far face
-  by the turned normal too, where the game's lamp pass (program 0x50) lights both faces by the
-  stored normal; the characters' and weapons' materials (`scene.rs`) aren't changed. **Not
+  **Not done** (a follow-up): the lamps (point lights, `lamps.wgsl`) work N·L out against the
+  normal Bevy hands them, so a Color-Specular or Color far face takes them against the flipped
+  normal, where Color-Specular's lamp pass (program 0x50, `FUN_0009cc60`) uses the stored one on
+  both faces and Color has no lamp pass (its draw FUN_00095a10 returns at once in it). The
+  characters' and weapons' materials (`scene.rs`) aren't changed. **Not
   seen:** no take shows the stairwell or a Color-Specular-Bump far face (the shot is in the
   ticket), so the far faces' look is the code's reading, not a measurement.
 

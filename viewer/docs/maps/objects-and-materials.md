@@ -65,7 +65,8 @@
   before and after frames, the collision statistics, the maps compared with main's frames), is
   under "Verified (#483)" there.
 * **Winding.** Object triangles are wound to face along their stored normals, so a mirrored mesh
-  isn't culled from the front. A material with `enable-two-sided` set is drawn both faces
+  isn't culled from the front. A lit material (Color-Specular-Bump, Color-Specular, Color) with
+  `enable-two-sided` set is drawn both faces; a self-lit one is still culled (#306)
   ([levels/placements-and-materials.md](../levels/placements-and-materials.md), "Two-sided
   materials", #781).
 * **The gate (h_0792d16a) and texture address modes.** Its two leaves (h_e783bd32 → mesh
