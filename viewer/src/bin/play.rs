@@ -1419,6 +1419,7 @@ fn main() {
         .add_plugins(pickup_spawns::plugin)
         .add_plugins(powerups::plugin)
         .add_plugins(item_pickups::plugin)
+        .add_plugins(kingman::plugin)
         .add_plugins(vision::plugin)
         .add_plugins(faces::plugin)
         .add_plugins(chatter::plugin)
@@ -1739,6 +1740,8 @@ mod pickup_spawns;
 mod powerups;
 #[path = "play_item_pickups.rs"]
 mod item_pickups;
+#[path = "play_kingman.rs"]
+mod kingman;
 #[path = "play_vision.rs"]
 mod vision;
 #[path = "play_chatter.rs"]

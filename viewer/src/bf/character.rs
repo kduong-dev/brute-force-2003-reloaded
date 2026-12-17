@@ -790,6 +790,9 @@ pub struct CombatSkills {
     /// the `<boss-supermutant>` block (`BossSupermutantSkill`; CSKILL_BOSS_SUPERMUTANT 17: the two
     /// e23 Supermutants' and the demo's class, play_ground_pound.rs, #212)
     pub boss_supermutant: BossSupermutantSkill,
+    /// the `<kingman>` block (`KingmanSkill`; CSKILL_KINGMAN 5: m03_c's Edward Kingman's passive
+    /// skill, play_kingman.rs): the briefcase in his left hand and its drop at death
+    pub kingman: KingmanSkill,
 }
 
 impl Default for CombatSkills {
@@ -798,7 +801,7 @@ impl Default for CombatSkills {
                        spirit_of_garner: VengarSkill::spirit_of_garner(), stealth: StealthSkill::default(), cloak: CloakSettings::default(),
                        tracking: Tracking::default(), mctavish_tracking: Tracking::mctavish(), orbital_beam: EffectData::orbital_beam(), air_strike: AirStrikeSkill::default(),
                        wrath: WrathSkill::default(), molotov_mutant: MolotovSkill::default(), corpse_eater: CorpseEaterSkill::default(),
-                       boss_supermutant: BossSupermutantSkill::default() }
+                       boss_supermutant: BossSupermutantSkill::default(), kingman: KingmanSkill::default() }
     }
 }
 
@@ -831,6 +834,39 @@ impl CorpseEaterSkill {
     fn read(e: &Element, base: CorpseEaterSkill) -> CorpseEaterSkill {
         CorpseEaterSkill {
             effect: e.attr(H_CORPSE_EFFECT).and_then(|v| v.as_hash()).unwrap_or(base.effect),
+            hardpoint: e.attr(H_SKILL_HARDPOINT).and_then(|v| v.as_hash()).unwrap_or(base.hardpoint),
+        }
+    }
+}
+
+/// Kingman's `<combat-skills>` block (game-options-en.xml line 175: `<kingman
+/// h_0e13b0f0="h_f8474385" h_0f9c133e="h_f81fabb7"/>`; `H_KINGMAN_BLOCK` = h("kingman")). The
+/// parser FUN_0019e1f0's Kingman handler stores the hardpoint at settings +0x378 and the item at
+/// +0x37c; the class FUN_0013da10 (vtable 0x39cea8, CSKILL_KINGMAN 5) copies them into its item
+/// holder and its +0x5c fills the holder with the item (play_kingman.rs). No other field: the class
+/// has no toggle, no update, no drain and no name.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct KingmanSkill {
+    /// h_0f9c133e (+0x37c): the item type the holder keeps, h_f81fabb7 (m03_c's "Kingman's
+    /// Briefcase", objecttypes-m03_c.xml line 5519)
+    pub item: u32,
+    /// h_0e13b0f0 (+0x378): the hardpoint the holder is at, h_f8474385 (the left hand, the same
+    /// hardpoint hash as the Molotov Mutant's and the corpse eater's)
+    pub hardpoint: u32,
+}
+
+impl Default for KingmanSkill {
+    /// The shipped game-options-en.xml's block.
+    fn default() -> Self {
+        KingmanSkill { item: 0xF81F_ABB7, hardpoint: 0xF847_4385 }
+    }
+}
+
+impl KingmanSkill {
+    /// The block's element over `base`: a part it lacks keeps base's.
+    fn read(e: &Element, base: KingmanSkill) -> KingmanSkill {
+        KingmanSkill {
+            item: e.attr(H_KINGMAN_ITEM).and_then(|v| v.as_hash()).unwrap_or(base.item),
             hardpoint: e.attr(H_SKILL_HARDPOINT).and_then(|v| v.as_hash()).unwrap_or(base.hardpoint),
         }
     }
@@ -1349,6 +1385,11 @@ const H_SKILL_HARDPOINT: u32 = 0x0E13_B0F0;
 /// `H_SKILL_HARDPOINT`, the same attribute the Molotov Mutant's block has.
 const H_CORPSE_EATER_BLOCK: u32 = h("corpse-eater");
 const H_CORPSE_EFFECT: u32 = 0xE698_B665;
+/// Kingman's block in `<combat-skills>` (`<kingman>`, the hash of its name; `KingmanSkill`) and the
+/// item type its holder keeps (h_0f9c133e, settings +0x37c). Its hardpoint is `H_SKILL_HARDPOINT`,
+/// the same attribute the Molotov Mutant's and the corpse eater's blocks have.
+const H_KINGMAN_BLOCK: u32 = h("kingman");
+const H_KINGMAN_ITEM: u32 = 0x0F9C_133E;
 
 /// game-options' HUD `<main>` block (line 122 of the decoded game-options-en.xml, in the HUD's
 /// h_06c98fbe beside `<reticule>`): its attribute handler (0x19d5ef, 0x19d61e) stores h_1d9f07c5
@@ -2519,6 +2560,10 @@ impl Game {
             // (CorpseEaterSkill, #210)
             if let Some(b) = skills.and_then(|c| c.child(H_CORPSE_EATER_BLOCK)) {
                 self.combat_skills.corpse_eater = CorpseEaterSkill::read(b, self.combat_skills.corpse_eater);
+            }
+            // Kingman's: <kingman h_0e13b0f0="h_f8474385" h_0f9c133e="h_f81fabb7"/> (KingmanSkill)
+            if let Some(b) = skills.and_then(|c| c.child(H_KINGMAN_BLOCK)) {
+                self.combat_skills.kingman = KingmanSkill::read(b, self.combat_skills.kingman);
             }
             // the Supermutant's: <boss-supermutant animation-duration="3"><effect-data
             // h_17d82c44="h_ece33110" .. h_f71f4e3f="1" ..></boss-supermutant>
@@ -4695,6 +4740,21 @@ mod effect_type_tests {
         assert_eq!((r.duration, r.effect.effect, r.effect.reach, r.effect.count), (4.5, 0x1234_5678, 40.0, 1));
         // a block with neither keeps the defaults
         assert_eq!(WrathSkill::read(&Element { name: H_WRATH_BLOCK, ..Default::default() }, w), w);
+    }
+
+    /// Kingman's `<combat-skills>` block: `<kingman>` is the hash of its name; the defaults are the
+    /// shipped file's briefcase h_f81fabb7 in the left hand h_f8474385, and a block read over them
+    /// changes only what it names.
+    #[test]
+    fn the_kingman_block_is_the_shipped_one() {
+        assert_eq!(h("kingman"), H_KINGMAN_BLOCK);
+        let k = KingmanSkill::default();
+        assert_eq!((k.item, k.hardpoint), (0xF81F_ABB7, 0xF847_4385));
+        assert_eq!(CombatSkills::default().kingman, k);
+        let block = Element { name: H_KINGMAN_BLOCK, attrs: vec![(H_KINGMAN_ITEM, Value::Hash(0x1234_5678)), (H_SKILL_HARDPOINT, Value::Hash(0x8765_4321))],
+                              ..Default::default() };
+        assert_eq!(KingmanSkill::read(&block, k), KingmanSkill { item: 0x1234_5678, hardpoint: 0x8765_4321 });
+        assert_eq!(KingmanSkill::read(&Element { name: H_KINGMAN_BLOCK, ..Default::default() }, k), k);
     }
 
     /// The Molotov Mutant's `<combat-skills>` block (#211): h_1b917a1d is the hash of `molotov-mutant`

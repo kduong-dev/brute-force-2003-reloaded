@@ -90,6 +90,7 @@
 //! grenade counts; the test map's object menu (O) and its row of pickups carry every type.
 
 use super::*;
+use super::flags::Campaign;
 use super::grenade::GrenadeKits;
 use bf_viewer::bf::character::{ItemType, IG_DNA_CANNISTER};
 use bf_viewer::bf::hash::h;
@@ -180,6 +181,24 @@ fn fit(have: i64, limit: i64, n: i64) -> i64 {
     n.min(limit - have).max(0)
 }
 
+/// FUN_0014a490's campaign-database flag write when a squad's character takes a pickup of item
+/// type `item` (kind `kind`): its h_0bd1ac53 (`flag_amount`, read as a float) added to its
+/// campaign-gameflag path in `campaign`'s flags, when its gameflag-database is not 1 (GLOBAL;
+/// the GFLAGDB_ names are CAMPAIGN 0, GLOBAL 1, and the game's other values are the campaign's).
+/// m03_c's Kingman's Briefcase h_f81fabb7 adds 1 to missions/m03/.../h_0d4a7b37/state, the
+/// secondary objective's flag (and its score trigger's +2000, `campaign.write` logs it with
+/// BF_FLAG_LOG). The global database 1 types are play_unlocks.rs `picked`'s; a type with no
+/// amount or path writes nothing. `taker` and `t` are for the log; `campaign.write` returns None
+/// when the flag tree lacks the path.
+fn add_pickup_flag(campaign: &mut Campaign, item: &ItemType, kind: u32, taker: &str, t: f32) {
+    if item.flag_database == super::unlocks::GFLAGDB_GLOBAL || item.flag_amount == 0.0 || item.gameflag.is_empty() {
+        return;
+    }
+    let old = campaign.flags.value(&item.gameflag).map_or(0.0, |v| v.as_f32());
+    let why = format!("FUN_0014a490: {taker} took h_{kind:08x}, adding {}", item.flag_amount);
+    campaign.write(&item.gameflag, old + item.flag_amount, &why, t);
+}
+
 /// The squad's store as the walk-over reaches it: the reserve (category 1), the controlled
 /// character's grenade counts (categories 2 and 3: the squad's one pool lives on the player,
 /// whoever of the squad walks over the pickup, as the Medkits do), and the kits that name them.
@@ -248,7 +267,7 @@ pub fn plugin(app: &mut App) {
 #[allow(clippy::too_many_arguments)]
 pub fn take_items(mut commands: Commands, game: Res<GameData>, mut player: ResMut<Player>, mut squad: ResMut<Squad>,
                   mut reserve: ResMut<ammo::Reserve>, kits: Option<Res<GrenadeKits>>, mut feed: ResMut<pickups::PickupFeed>,
-                  mut events: ResMut<triggers::TriggerEvents>, mut map: ResMut<MapLevel>,
+                  mut events: ResMut<triggers::TriggerEvents>, mut map: ResMut<MapLevel>, mut campaign: ResMut<Campaign>,
                   lying: Query<(Entity, &Placed, &Transform, Option<&LevelObject>), Without<SpawnTemplate>>,
                   mut refused: Local<std::collections::HashSet<Entity>>) {
     let log = std::env::var("BF_PICKUP_LOG").is_ok();
@@ -280,6 +299,12 @@ pub fn take_items(mut commands: Commands, game: Res<GameData>, mut player: ResMu
                     }
                 }
                 continue;
+            }
+            // FUN_0014a490: the pickup adds its h_0bd1ac53 to its campaign-gameflag when the taker
+            // is in a squad (m03_c's Kingman's Briefcase sets the briefcase objective's flag)
+            if let Some(item) = game.0.items.get(&p.kind) {
+                let taker = unit_name(u);
+                add_pickup_flag(&mut campaign, item, p.kind, &taker, u.sim_time);
             }
             if gift.sound != 0 {
                 u.sound_queue.push((gift.sound, 1.0));
@@ -394,5 +419,35 @@ mod tests {
         assert_eq!(got(0x1143_3446), None);
         // the magazine prop, class-type 0: never taken
         assert_eq!(got(0x036C_A696), None);
+    }
+
+    /// FUN_0014a490's campaign flag write: m03_c's briefcase h_f81fabb7 adds its h_0bd1ac53 (1) to
+    /// its campaign-gameflag path (the briefcase objective's state); a type of the install's
+    /// database (1) or with no amount writes nothing here.
+    #[test]
+    fn a_mission_items_campaign_flag_is_added_when_taken() {
+        use bf_viewer::bf::gameflags::FlagValue;
+        let path = vec![h("missions"), h("m03"), h("briefcase"), h("state")];
+        let mut c = Campaign::default();
+        c.flags.ensure(&path, FlagValue::Int(0));
+        let briefcase = ItemType { flag_database: 0, flag_amount: 1.0, gameflag: path.clone(), ..item(0, 7, 43, 0, "", 0x0633_8259) };
+        add_pickup_flag(&mut c, &briefcase, 0xF81F_ABB7, "tex", 1.0);
+        assert_eq!(c.flags.value(&path).map(|v| v.as_f32()), Some(1.0));
+        // a second take adds again (as FUN_0014a490 adds each time)
+        add_pickup_flag(&mut c, &briefcase, 0xF81F_ABB7, "tex", 2.0);
+        assert_eq!(c.flags.value(&path).map(|v| v.as_f32()), Some(2.0));
+        // the global database (1), an amount 0 and an empty path write nothing; another database
+        // is the campaign's, as 0 is
+        let other = vec![h("unlocks"), h("state")];
+        c.flags.ensure(&other, FlagValue::Int(0));
+        for item in [ItemType { flag_database: 1, ..briefcase.clone() },
+                     ItemType { flag_amount: 0.0, ..briefcase.clone() },
+                     ItemType { gameflag: vec![], ..briefcase.clone() }] {
+            add_pickup_flag(&mut c, &item, 0x1111_2222, "tex", 3.0);
+        }
+        assert_eq!(c.flags.value(&path).map(|v| v.as_f32()), Some(2.0));
+        assert_eq!(c.flags.value(&other).map(|v| v.as_f32()), Some(0.0));
+        add_pickup_flag(&mut c, &ItemType { flag_database: 2, ..briefcase.clone() }, 0xF81F_ABB7, "tex", 4.0);
+        assert_eq!(c.flags.value(&path).map(|v| v.as_f32()), Some(3.0));
     }
 }

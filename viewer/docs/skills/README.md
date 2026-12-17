@@ -65,4 +65,5 @@ and stamina", "HUD", "AI" and, for Brutus's view, "Effects / ALE") and the data,
 * [The Molotov Mutant's Self-Destruct (#211)](molotov-mutant.md)
 * [The Mutants' Corpse Eater (#210)](corpse-eater.md)
 * [NPC skills: the command path, the boss event path, the AI's goals and a pose cut short (#374)](npc-skills.md)
+* [Edward Kingman's briefcase (CSKILL_KINGMAN 5) and the population trigger](kingman.md)
 * [How it was checked (and, per skill, what each take showed)](how-it-was-checked.md)

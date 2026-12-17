@@ -746,6 +746,12 @@ pub enum Class {
     /// FUN_00205b20, #747): the MOVE_ actions move its first object along an axis or turn it,
     /// STOP stops it: see `MoverTrigger`
     Mover(MoverTrigger),
+    /// population trigger H_POPULATION h_f7db632b (vtable 0x395b88, parser FUN_0020b350,
+    /// constructor 0x20b620, handler 0x20b3c0): counts the world's living characters, leaving out
+    /// the ones in a player-controlled squad when h_e053c159 (+0x44, `skip_squad`; true by the
+    /// constructor) is set, and answers OPERATE TRUE when that count is <= h_f8246c0e (+0x40,
+    /// `threshold`; 0 by the constructor), else FALSE
+    Population { threshold: i64, skip_squad: bool },
     /// every other class: its base actions only, until its step runs it
     Other,
 }
@@ -1160,11 +1166,26 @@ fn class(e: &Element) -> Class {
         Class::Ai(ai_trigger(e))
     } else if tag == h("mover-trigger") {
         Class::Mover(mover(e))
+    } else if tag == H_POPULATION {
+        // (constructor 0x20b620: +0x40 threshold 0, +0x44 skip squad true)
+        Class::Population { threshold: int(e, H_POPULATION_THRESHOLD, 0),
+                            skip_squad: e.attr(H_POPULATION_SKIP_SQUAD).and_then(|v| v.as_i64()).is_none_or(|v| v != 0) }
     } else {
         Class::Other
     }
 }
 
+/// The population trigger's element, h_f7db632b (vtable 0x395b88; the class's name isn't in the
+/// data): 15 on m03_c, the "Lonesome Death of Edward Kingman" mission, whose chain checks the
+/// living enemies' count after Kingman's death. See `Class::Population`.
+pub const H_POPULATION: u32 = 0xF7DB_632B;
+/// A population trigger's h_f8246c0e (+0x40, FUN_0020b350): the count at or under which OPERATE
+/// sends TRUE (50 on ten of m03_c's, 0 on its five others).
+const H_POPULATION_THRESHOLD: u32 = 0xF824_6C0E;
+/// A population trigger's h_e053c159 (+0x44, FUN_0020b350): leave the characters in a
+/// player-controlled squad out of the count (true by its constructor 0x20b620; true on all 15 of
+/// m03_c's).
+const H_POPULATION_SKIP_SQUAD: u32 = 0xE053_C159;
 /// The level-over-trigger's element name: h_1f07be84, which "level-over-trigger" hashes to.
 pub const H_LEVEL_OVER_TRIGGER: u32 = 0x1F07_BE84;
 /// A level-over-trigger's h_18f66101 (+0x40, FUN_00207f20): the mission ends (else the zone).
@@ -1239,6 +1260,7 @@ pub fn class_name(tag: u32) -> String {
         H_DAMAGE_PLATE => "damage-plate".into(),
         H_DAMAGE_SPHERE => "damage-sphere".into(),
         H_RELAY => "relay".into(),
+        H_POPULATION => "population".into(),
         t => format!("h_{t:08x}"),
     }
 }
@@ -1402,5 +1424,29 @@ mod tests {
         assert_eq!(read[0].objects, vec![0x1464_0A2E]);
         assert_eq!(read[1].objects, vec![0x18DA_3153]);
         assert_eq!(class_name(read[0].tag), "expression");
+    }
+
+    /// m03_c's population triggers h_f7db632b: h_f8246c0e (+0x40) is the count threshold, 50 on
+    /// ten and 0 on five, and h_e053c159 (+0x44) leaves the player-controlled squad out, true on
+    /// all 15; the constructor 0x20b620 gives 0 and true where the data gives none.
+    #[test]
+    fn a_population_trigger_keeps_its_threshold_and_squad_skip() {
+        assert_eq!(H_POPULATION, 0xF7DB_632B);
+        let trigger = |attrs: Vec<(u32, Value)>| {
+            let mut a = vec![(h("name"), Value::Hash(0x00B3_2F46)), (h("enabled"), Value::Bool(true)), (H_DISABLE_AFTER_ENTRY, Value::Bool(false))];
+            a.extend(attrs);
+            el(H_POPULATION, a, vec![])
+        };
+        let fifty = trigger(vec![(H_POPULATION_THRESHOLD, Value::Int(50)), (H_POPULATION_SKIP_SQUAD, Value::Bool(true))]);
+        let none = trigger(vec![(H_POPULATION_THRESHOLD, Value::Int(0)), (H_POPULATION_SKIP_SQUAD, Value::Bool(true))]);
+        let bare = trigger(vec![]);
+        let skip_off = trigger(vec![(H_POPULATION_SKIP_SQUAD, Value::Bool(false))]);
+        let read = read(&[&fifty, &none, &bare, &skip_off]);
+        let got: Vec<(i64, bool)> = read.iter().map(|t| match t.class {
+            Class::Population { threshold, skip_squad } => (threshold, skip_squad),
+            ref c => panic!("not read as a population trigger: {c:?}"),
+        }).collect();
+        assert_eq!(got, vec![(50, true), (0, true), (0, true), (0, false)]);
+        assert_eq!(class_name(H_POPULATION), "population");
     }
 }

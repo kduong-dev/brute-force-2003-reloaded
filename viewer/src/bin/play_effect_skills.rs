@@ -133,15 +133,16 @@ const MCTAVISH_RECOVERY: f32 = 1.1;
 /// deathmatch class that carries it (#407), Gunthar Ghent's Cloak (play_cloak.rs, #205: Gunthar
 /// Ghent's, and the demo's Terrorist class's) and the Molotov Mutant's Self-Destruct
 /// (play_molotov_mutant.rs, #211: the campaign's Molotov Mutants', and the demo's Mutant Horde
-/// class's). The campaign squad's four stay the squad's, found by name (the squad menu's rule,
-/// #302), which `own_type` keeps apart. One of the family's three dispatch points, an arm a class
-/// (`kind`, this, `give_defaults`).
+/// class's), Edward Kingman's passive briefcase skill (play_kingman.rs: CSKILL_KINGMAN 5, the
+/// campaign Kingman types'; the demo's Kingman class carries Tex's Berserker, #407). The campaign squad's four stay the
+/// squad's, found by name (the squad menu's rule, #302), which `own_type` keeps apart. One of the
+/// family's three dispatch points, an arm a class (`kind`, this, `give_defaults`).
 pub fn own_type_skill(data: Option<&SkillData>) -> Option<&SkillData> {
     data.filter(|d| matches!(d.skill_set, CSKILL_ORBITAL_BEAM | CSKILL_BERSERKER | air_strike::CSKILL_AIR_STRIKE | skills::CSKILL_SPIRIT_OF_VENGAR
                              | skills::CSKILL_SPIRIT_OF_GARNER | wrath::CSKILL_WRATH | cloak::CSKILL_CLOAK
                              | skills::CSKILL_BRUTUS | skills::CSKILL_FLINT | skills::CSKILL_HAWK
                              | skills::CSKILL_TRACKING | molotov::CSKILL_MOLOTOV_MUTANT | corpse_eater::CSKILL_CORPSE_EATER
-                             | ground_pound::CSKILL_BOSS_SUPERMUTANT))
+                             | ground_pound::CSKILL_BOSS_SUPERMUTANT | kingman::CSKILL_KINGMAN))
 }
 
 /// The cost and recovery BF_TEST_GIVE_SKILL gives a skill class when its value names none: those of
@@ -172,6 +173,7 @@ fn give_defaults(set: i64) -> (f32, f32) {
         molotov::CSKILL_MOLOTOV_MUTANT => (molotov::MUTANT_COST, molotov::MUTANT_RECOVERY),
         corpse_eater::CSKILL_CORPSE_EATER => (corpse_eater::MUTANT_COST, corpse_eater::MUTANT_RECOVERY),
         ground_pound::CSKILL_BOSS_SUPERMUTANT => (ground_pound::SUPERMUTANT_COST, ground_pound::SUPERMUTANT_RECOVERY),
+        kingman::CSKILL_KINGMAN => (kingman::KINGMAN_COST, kingman::KINGMAN_RECOVERY),
         _ => (MARINE_COST, MARINE_RECOVERY),
     }
 }
@@ -229,6 +231,7 @@ pub fn kind(skill_set: i64, settings: &CombatSkills) -> Option<Box<dyn SkillKind
         molotov::CSKILL_MOLOTOV_MUTANT => Some(molotov::kind(settings)),
         corpse_eater::CSKILL_CORPSE_EATER => Some(corpse_eater::kind(settings)),
         ground_pound::CSKILL_BOSS_SUPERMUTANT => Some(ground_pound::kind(settings)),
+        kingman::CSKILL_KINGMAN => Some(kingman::kind(settings)),
         _ => None,
     }
 }

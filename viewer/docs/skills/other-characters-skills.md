@@ -99,7 +99,7 @@ The product owner's requests, **not the game's** (each class's `why` row says de
 campaign types have skill-set 0) carry the Confed Marine's Orbital Beam, skill-set 9, cost 55,
 recovery 2.3, max-stamina 100 (`ORBITAL_BEAM_DEMO`: objecttypes-dm.xml's Marine); **Edward Kingman**
 carries Tex's Berserker, skill-set 3, cost 6.5, recovery 1.2 and Tex's start and end sounds
-(`BERSERKER_DEMO`: the deathmatch Tex's, objecttypes-dm.xml line 51, the product owner's choice), in place of CSKILL_KINGMAN 5. `Class::apply_seated` writes the
+(`BERSERKER_DEMO`: the deathmatch Tex's, objecttypes-dm.xml line 51, the product owner's choice), in place of CSKILL_KINGMAN 5 (the campaign's own passive briefcase skill: [kingman.md](kingman.md)). `Class::apply_seated` writes the
 values into the type's skill block, so the type is a type of its own with that skill-set and
 `own_type_skill` hands it to `Skill::new` as it does the Marine's. The **Terrorist** carries **Gunthar
 Ghent's Cloak** (#205), skill-set 8, cost 6, recovery 1.5, max-stamina 100 and no sounds (`CLOAK_DEMO`: the

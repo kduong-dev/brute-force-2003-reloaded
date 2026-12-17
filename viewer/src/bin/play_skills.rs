@@ -739,6 +739,9 @@ pub struct Skill {
     /// the corpse eater's, the Supermutant's), which a character that is not a squad member doesn't
     /// run by: the campaign's AI-only skills keep the type's (stamina stays 100, nothing drains)
     pub type_update: bool,
+    /// the skill's holder item is due to be dropped at its character's death (`SkillKind::died`
+    /// sets it: Kingman's briefcase; play_kingman.rs `drop_case` spawns the pickup and clears it)
+    pub dropped: bool,
 }
 
 /// The events of a pose clip under way: `(seconds into the clip, event hash)` in time order, the clip's

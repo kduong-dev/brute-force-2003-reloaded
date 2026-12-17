@@ -302,7 +302,7 @@ among them (`0a820`, the notes' 8330a820), are read from its `a:83326580:80` col
 * **The back-off after a pound is the level's geometry on a floor with no links**: on the test floor the redraw always drops the event (no links), where the game's 3 of about 12 cycles found a walk (see the demo bullet above). Not modelled: the toggle's pending-request refusal (char+0x748 bit 3) and the
   frame order that gives the pound's last frame or the crouch as the refusing MOTION (both refuse: the redraw strikes 116 on that pass).
 * **Take04's Supermutant body glows green from the toggle to the burst** (the tester's observation); the demo has no such glow, the effect being the spawner's at 0.97 s. What makes the body glow (a material or light the skill or the clip drives) isn't looked into.
-* The campaign's **Kingman** (his holder with the briefcase, its drop at death: FUN_0013da10, `todo/drafts/done/npc-skill-kingman.md`) and the **Confed allies' Orbital Beam** (nothing posts goal 127): a skill that is
+* The campaign's **Kingman** now holds and drops his briefcase ([kingman.md](kingman.md): passive CSKILL_KINGMAN 5, play_kingman.rs). The **Confed allies' Orbital Beam** (nothing posts goal 127) is a skill that is
   stepped now but that no goal toggles.
 * **What the game does with a pose cut short** (a hit reaction mid-clip): not traced. The demo's switch off at the cut and the Molotov's restart are guesses ([above](#a-pose-cut-short)); the game's Molotov Mutant draws NOOP for every damage event,
   so nothing cuts its lunge (a blast pushes no living character, #471), and the Supermutant's pound only a heavy hit that draws its stun or knock-down clip (over 334.5 damage in 2.7 s, 40% of the draws); nothing in the footage shows either.
