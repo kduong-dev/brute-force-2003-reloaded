@@ -294,7 +294,10 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   in the game's font records with their own animations; START on JOIN CAMPAIGN starts the campaign
   taken at the difficulty chosen (its zone's movies, LOADING, the zone): a new one on the tutorial, a
   saved one at the mission and zone SELECT MISSION took (#742), or where it resumes at when the list is
-  passed. Since #741 SELECT CAMPAIGN lists the saved campaigns, opens on
+  passed. JOIN CAMPAIGN's character spinner lists the zone's squad members and the extra marines that
+  fill its missing members' places (the session's +0xf4: FUN_00080f20 and FUN_00080ff0); Left / Right,
+  the wheel or a click on the spinner's arrows scroll them, and START begins as the selected one
+  (`Campaign::start`'s `last_character`). Since #741 SELECT CAMPAIGN lists the saved campaigns, opens on
   the last one played and deletes with X (its question in #744's message box `h_0ec41ef2`), and ENTER
   NAME's DONE makes the campaign's file (a refusal in the same box): [campaign.md](campaign.md) "Saved
   campaigns", [saves.md](saves.md). Each screen and what it draws; SELECT MISSION is #742,
@@ -316,10 +319,11 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   own; the game has none): pointing at a button, a list row or a keyboard key picks it (the move
   sound), and a click picks it and acts as A there (a button, a row, SELECT MISSION's middle
   picture, JOIN CAMPAIGN's first quadrant); a click on a list's arrow steps it, on SELECT MISSION's
-  side pictures or arrows scrolls the carousel, on the message box's Accept or Back answers it,
-  and on a legend does its button (A Select, B Back, X Delete when the legend is lit, Y New
-  Profile). The wheel scrolls SELECT MISSION's carousel too (up previous, down next, wrapping,
-  with the scroll sound). The targets and the pointer's handler are `play_campaign_menus.rs`
+  side pictures or arrows scrolls the carousel, on JOIN CAMPAIGN's spinner arrows scrolls the
+  character spinner (the rest of the first quadrant joins), on the message box's Accept or Back
+  answers it, and on a legend does its button (A Select, B Back, X Delete when the legend is lit,
+  Y New Profile). The wheel scrolls SELECT MISSION's carousel and JOIN CAMPAIGN's character spinner too (up
+  previous, down next, wrapping, with the scroll sound). The targets and the pointer's handler are `play_campaign_menus.rs`
   `Target` and `point` (play_menu.rs `Item::Campaign`).
 * **OPTIONS** (#507, Settings 2 of the settings epic #8: `play_settings_menu.rs`). The main
   menu's OPTIONS (the game's word, `h_1eb07ca1`) opens the demo's settings screen, with the select
@@ -1099,6 +1103,10 @@ what tells.
   A on to MATCH SETUP) and `menu::campaign::tests::the_mission_carousel_takes_the_wheel` (the
   campaign handler moves the mission on wheel up / down and wraps). The real wheel through Bevy's
   input (dropped under `BF_BACKGROUND`) was not run; try it by hand.
+* **JOIN CAMPAIGN's character spinner**: `menu::campaign::tests::join_characters_follow_the_zone`
+  (the zone's list: the tutorial's Tex, Gonzales, Cogburn, Stout; m01_b's, m02_a's and e34's; the
+  saved last character and a chosen one) and `menu::campaign::tests::the_character_spinner_scrolls`
+  (Left / Right and the wheel, wrapping, a joined controller's spinner, a one-character zone).
 * **Not checked**: real mouse, keys and pad (the product owner tries them by hand; the hook fills
   the same `Asked` and `Held` the keys and pad do); the sounds heard (`BF_MUTE`: the log lists
   them).

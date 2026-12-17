@@ -1652,6 +1652,7 @@ mod tests {
             extras: vec![marine, other],
             missions: vec![Mission { id: h("m00"), zones: vec![Zone { file: "tutorial".into(), unavailable: vec![1, 2] }], day: 1, ..Mission::default() }],
             flags_file: "default-gameflags".into(),
+            ..Missions::default()
         };
         let mut c = Campaign { flags: flags_tree(), last_character: Some(marine), ..Default::default() };
         let set = |c: &mut Campaign, n: usize, field: u32, v: i32| { c.flags.write_int(&Campaign::slot(n, field), v); };

@@ -60,9 +60,14 @@
 //!  * SELECT DIFFICULTY: STANDARD, HARD, BRUTAL, opening on the session's (FUN_000f1340: a new
 //!    campaign's STANDARD, a saved one's own); A stores game-options' -4, 0 or 4 (FUN_000f13c0).
 //!  * JOIN CAMPAIGN: the panel and four quadrant menus (232 x 129) the controller places: the
-//!    first controller's character choice h_ebad668d (its profile's name, Tex's picture, "Select
-//!    Character" and the character spinner), after A its ready line h_e3cb03c9 ("Controller 1
-//!    ready! Press START to begin!", FUN_000f2700), the others' h_1ca7cb7b ("Press START to Join").
+//!    first controller's character choice h_ebad668d (its profile's name, the selected character's
+//!    picture, "Select Character" and the character spinner), after A its ready line h_e3cb03c9
+//!    ("Controller 1 ready! Press START to begin!", FUN_000f2700), the others' h_1ca7cb7b ("Press
+//!    START to Join"). The spinner lists the zone's characters in the original game's order
+//!    (`join_characters`: the session's +0xf4, FUN_00080f20 and FUN_00080ff0): the squad members
+//!    the zone has, then the extra marines that fill its missing members' places; Left / Right or
+//!    the wheel scroll them (wrapping) with the change sound, and START begins as the selected one
+//!    (`Campaign::start`'s `last_character`).
 //!
 //! START on JOIN CAMPAIGN starts the campaign taken (#741): its flags (a new one's the defaults, a
 //! saved one's as its file holds them) with the difficulty written (play_flags.rs
@@ -103,10 +108,11 @@
 //! SELECT PROFILE or SELECT CAMPAIGN or a key of ENTER NAME picks it (the move sound); a click picks
 //! it and acts as A there (a button, a row, SELECT MISSION's middle picture or JOIN CAMPAIGN's first
 //! quadrant). A click on a list's arrow steps it (as Up / Down), on SELECT MISSION's side pictures
-//! or arrows scrolls the carousel, and on a legend does its button (A Select, B Back, Y New
-//! Profile, X Delete when the legend is lit); the message box's A Accept and B Back are targets
-//! too. The wheel scrolls SELECT MISSION's carousel (up previous, down next, wrapping) with its
-//! scroll sound.
+//! or arrows scrolls the carousel, on JOIN CAMPAIGN's spinner arrows scrolls the character spinner
+//! (the rest of the first quadrant joins), and on a legend does its button (A Select, B Back, Y
+//! New Profile, X Delete when the legend is lit); the message box's A Accept and B Back are
+//! targets too. The wheel scrolls SELECT MISSION's carousel and JOIN CAMPAIGN's character spinner
+//! (up previous, down next, wrapping) with the scroll sound.
 //!
 //! The helpers that draw a game-options menu (`pictures`, `buttons`, `texts`, `legend`,
 //! `step_pick`) also draw the MULTIPLAYER submenu, CAMPAIGN TYPE's twin (play_multiplayer_menu.rs,
@@ -117,7 +123,7 @@ use std::collections::HashMap;
 use bevy::ecs::system::SystemParam;
 use bevy::prelude::*;
 use bf_viewer::bf::campaign::Campaign as Missions;
-use bf_viewer::bf::character::{CampaignLevel, Game};
+use bf_viewer::bf::character::{CampaignLevel, Game, GameCharacter};
 use bf_viewer::bf::gameflags::GameFlags;
 use bf_viewer::bf::hash::h;
 use bf_viewer::bf::menus::{GameMenu, GameMenus, ItemKind, Keyboard, MenuItem, MenuStyle};
@@ -165,14 +171,15 @@ const QUADRANTS: [Vec2; 4] = [Vec2::new(68.0, 114.0), Vec2::new(300.0, 114.0), V
 /// h_ebad668d and h_1ca7cb7b).
 const QUADRANT_SIZE: Vec2 = Vec2::new(232.0, 129.0);
 /// The quadrant items the code fills: the profile's name (h_f420b712), the character's picture
-/// (h_0aecc0f9), the lock over a locked one (h_139b76d9, left out: Tex isn't) and the character
-/// spinner (h_f39f1075, a value control h_fbe6d17c).
+/// (h_0aecc0f9), the lock over a locked one (h_139b76d9, left out: the campaign's characters
+/// aren't locked) and the character spinner (h_f39f1075, a value control h_fbe6d17c).
 const I_PROFILE_NAME: u32 = 0xF420_B712;
 const I_PORTRAIT: u32 = 0x0AEC_C0F9;
 const I_LOCK: u32 = 0x139B_76D9;
 const SPINNER: u32 = 0xFBE6_D17C;
 /// Tex's picture (campaign-bf.xmb `<squad-char char-id="tex" h_1b561f3f>`, 128 x 128) and his
-/// name (h_eccb7800 "Tex", mp_tex's h_07f2f670 in game-options): the tutorial's squad is Tex alone.
+/// name (h_eccb7800 "Tex", mp_tex's h_07f2f670 in game-options): the fallback when JOIN CAMPAIGN's
+/// character list is empty (the list itself is `join_characters`).
 const TEX_PICTURE: u32 = 0x0F35_D3D4;
 const S_TEX: u32 = 0xECCB_7800;
 /// The rows the code puts in the lists: "New Campaign" (h_ebb41e5c, FUN_000f1430) and a new campaign's
@@ -391,6 +398,10 @@ pub struct Path {
     mission: Option<usize>,
     /// JOIN CAMPAIGN: the first controller has picked its character
     joined: bool,
+    /// JOIN CAMPAIGN: the character the spinner picked (its type hash), None until it is moved:
+    /// the spinner opens on the saved campaign's last character when the zone has it, else the
+    /// first (Tex)
+    character: Option<u32>,
     /// SELECT CAMPAIGN's saved campaigns, by name, as the store listed them when it opened (#741)
     campaigns: Vec<String>,
     /// the campaign taken: a saved one as its file was read (A on its row), a new one as DONE made it;
@@ -415,7 +426,8 @@ impl Path {
 /// CAMPAIGN TYPE or SELECT DIFFICULTY (its index), a row of SELECT PROFILE or SELECT CAMPAIGN
 /// (its index), a list's arrow (up), a legend, a key of ENTER NAME's keyboard (its index), a place
 /// on SELECT MISSION's carousel (offset from the middle: -1 the left picture or arrow, 0 the
-/// middle picture, 1 the right), or JOIN CAMPAIGN's first quadrant.
+/// middle picture, 1 the right), JOIN CAMPAIGN's first quadrant, or its character spinner's arrow
+/// (true left / previous, false right / next).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Target {
     Button(usize),
@@ -425,6 +437,7 @@ pub(super) enum Target {
     Key(usize),
     Carousel(i32),
     Join,
+    JoinArrow(bool),
 }
 
 /// What a legend of the path's screens does when clicked: its button's action there (A Select,
@@ -489,8 +502,8 @@ pub struct CampaignData {
     menus: GameMenus,
     /// the textures the screens draw, by name: the panels' pieces, the list arrows (h_1cc0d333),
     /// the spinner's (h_158f87c1), the keys (h_e8d2f863, h_f942b4b2, h_e38f7784), the pad
-    /// (h_e8047c6d), Tex's picture and the legends' icon font (ICON12_ATLAS); the OPTIONS
-    /// screen's panel (h_e462c760's pieces)
+    /// (h_e8047c6d), the characters' pictures (the squad members' and the extra marines') and the
+    /// legends' icon font (ICON12_ATLAS); the OPTIONS screen's panel (h_e462c760's pieces)
     textures: Vec<(u32, Rgba)>,
     /// see CampaignMenus
     difficulties: [i64; 3],
@@ -498,6 +511,9 @@ pub struct CampaignData {
     /// campaign-bf's levels (`Game::campaign`): SELECT MISSION's data (#742)
     levels: Vec<CampaignLevel>,
     default_flags: GameFlags,
+    /// game-options' `<character>` entries (`Game::option_characters`): the squad members' names
+    /// by their pictures (JOIN CAMPAIGN's character spinner)
+    characters: Vec<GameCharacter>,
 }
 
 /// The path's data in the world (see CampaignData): the textures as images with their sizes.
@@ -518,12 +534,18 @@ pub struct CampaignMenus {
     /// a new campaign's flags, common's default-gameflags (`Game::default_flags`): a new campaign's
     /// file holds them (0x7e570), and a saved one's file is read over them (#741)
     default_flags: GameFlags,
+    /// game-options' `<character>` entries (`Game::option_characters`): the squad members' names
+    /// by their pictures (JOIN CAMPAIGN's character spinner)
+    characters: Vec<GameCharacter>,
 }
 
 /// Gather the path's data (see CampaignData).
 pub fn gather(game: &mut Game) -> CampaignData {
     let menus = game.menus.clone();
     let mut wanted: Vec<u32> = vec![TEX_PICTURE, ICON12_ATLAS, ARROW, LOCK];
+    // JOIN CAMPAIGN's character spinner: the squad members' and extra marines' pictures
+    wanted.extend(game.missions.squad_pictures.iter().copied());
+    wanted.extend(game.missions.extra_pictures.iter().copied());
     // SELECT MISSION's dynamic pictures (#742): its medals and the missions' previews
     wanted.extend(MEDAL_COMPLETE);
     wanted.extend(MEDAL_CASH);
@@ -554,18 +576,18 @@ pub fn gather(game: &mut Game) -> CampaignData {
     // (the game's own defaults carry the folders too: a mission's end saves over them, play_endmenu.rs)
     game.default_flags = default_flags.clone();
     CampaignData { menus, textures, difficulties: game.difficulty_settings.unwrap_or([-4, 0, 4]), missions: game.missions.clone(),
-                   levels: game.campaign.clone(), default_flags }
+                   levels: game.campaign.clone(), default_flags, characters: game.option_characters.clone() }
 }
 
 /// Put the path's data in the world (its textures as images).
 pub fn install(world: &mut World, data: CampaignData) {
-    let CampaignData { menus, textures, difficulties, missions, levels, default_flags } = data;
+    let CampaignData { menus, textures, difficulties, missions, levels, default_flags, characters } = data;
     let mut assets = world.resource_mut::<Assets<Image>>();
     let images = textures.into_iter().map(|(t, (w, hgt, px))| (t, (assets.add(Image::new(
         bevy::render::render_resource::Extent3d { width: w, height: hgt, depth_or_array_layers: 1 },
         bevy::render::render_resource::TextureDimension::D2, px, bevy::render::render_resource::TextureFormat::Rgba8UnormSrgb,
         bevy::asset::RenderAssetUsages::default())), Vec2::new(w as f32, hgt as f32)))).collect();
-    world.insert_resource(CampaignMenus { menus, images, difficulties, missions, levels, default_flags });
+    world.insert_resource(CampaignMenus { menus, images, difficulties, missions, levels, default_flags, characters });
 }
 
 /// What the path's input needs besides the front end's own: its data, the campaign's flags (the one
@@ -1117,13 +1139,19 @@ pub(super) fn keyboard(commands: &mut Commands, screen: Entity, cm: &CampaignMen
 fn quadrants(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, path: &Path, profiles: Option<&Profiles>) {
     // (the profile in force: the one SELECT PROFILE took, #744)
     let profile = profiles.map(|p| Profiles::shown_name(p.current(), strings)).unwrap_or_default();
+    // (the character spinner's list for the zone the campaign starts at, and the selected one)
+    let list = join_characters(cm, path);
+    let at = join_selected(path, &list);
+    let chosen = list.get(at);
+    let char_picture = chosen.map_or(TEX_PICTURE, |c| c.picture);
+    let char_name = chosen.map_or(S_TEX, |c| c.name);
     for (q, origin) in QUADRANTS.into_iter().enumerate() {
         let name = if q > 0 { M_FREE } else if path.joined { M_READY } else { M_CHARACTER };
         let Some(menu) = cm.menus.menus.get(&name) else { continue };
         let active = q == 0;
         // the pictures first: the frame, the character's picture (the lock left out), the pad (a
         // free controller's in its style's disabled colour)
-        let fill = |n: u32| if n == I_PORTRAIT { Some(TEX_PICTURE) } else { None };
+        let fill = |n: u32| if n == I_PORTRAIT { Some(char_picture) } else { None };
         for item in menu.items.iter().filter(|i| i.name != I_LOCK) {
             let one = GameMenu { items: vec![item.clone()], ..default() };
             let style = cm.menus.styles.get(&item.style).cloned().unwrap_or_default();
@@ -1159,7 +1187,7 @@ fn quadrants(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, string
                     // mirrored): take01 31.5 s, "Tex" centred at 184, the arrows' ink from 75 and 273
                     let colour = style.selected.or(style.color).map_or(Color::WHITE, rgba);
                     let shadow = Some(Color::BLACK);
-                    line_in(commands, screen, &string(strings, S_TEX), corner, item.size, fonts::record_of(&style), colour, shadow, (2, 2));
+                    line_in(commands, screen, &string(strings, char_name), corner, item.size, fonts::record_of(&style), colour, shadow, (2, 2));
                     if let Some((image, own)) = cm.images.get(&style.textures[0]) {
                         let y = corner.y + (item.size.y - own.y) * 0.5;
                         picture(commands, screen, image, Vec2::new(corner.x, y), *own, Color::WHITE, false, true);
@@ -1248,6 +1276,21 @@ pub fn build(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, string
         Step::Join => {
             quadrants(commands, screen, cm, strings, path, profiles);
             target(commands, screen, QUADRANTS[0], QUADRANT_SIZE, Target::Join);
+            // (the character spinner's arrows scroll: targets over the drawn arrows, on top of the
+            // quadrant's A target; the ready line has no spinner)
+            if !path.joined {
+                if let Some(menu) = cm.menus.menus.get(&M_CHARACTER) {
+                    if let Some(item) = menu.items.iter().find(|i| matches!(i.kind, ItemKind::Other(SPINNER))) {
+                        let style = cm.menus.styles.get(&item.style).cloned().unwrap_or_default();
+                        if let Some((_, own)) = style.textures.first().and_then(|t| cm.images.get(t)) {
+                            let corner = QUADRANTS[0] + item.at;
+                            let y = corner.y + (item.size.y - own.y) * 0.5;
+                            target(commands, screen, Vec2::new(corner.x, y), *own, Target::JoinArrow(true));
+                            target(commands, screen, Vec2::new(corner.x + item.size.x - own.x, y), *own, Target::JoinArrow(false));
+                        }
+                    }
+                }
+            }
         }
         _ => {}
     }
@@ -1650,6 +1693,7 @@ pub fn open() -> (Screen, Path) {
 /// first number no campaign listed has, 1 with nothing saved; take06's CAMP002 beside CAMP001),
 /// standing selected, the selection on DONE.
 fn new_name(path: &mut Path, strings: &HashMap<u32, String>, cm: &CampaignMenus) {
+    path.character = None;
     let word = string(strings, S_CAMP);
     let name = campaign_saves::default_name(&path.campaigns, &word).unwrap_or_else(|| format!("{word}001"));
     start_name(path, name, cm, M_NAME);
@@ -1788,6 +1832,10 @@ pub(super) fn point(commands: &mut Commands, menu: &mut ResMut<Menu>, sfx: &Sfx,
             }
         }
         (Step::Join, Target::Join) => asked.select |= click,
+        (Step::Join, Target::JoinArrow(left)) if click => {
+            asked.left |= left;
+            asked.right |= !left;
+        }
         _ => {}
     }
     if moved {
@@ -1902,6 +1950,7 @@ fn box_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx,
                 Ok(()) => {
                     if menu.path.chosen.as_ref().is_some_and(|c| c.name.eq_ignore_ascii_case(&name)) {
                         menu.path.chosen = None;
+                        menu.path.character = None;
                     }
                     menu.path.ask = None;
                     play(commands, sfx, SND_SELECT);
@@ -2048,6 +2097,7 @@ fn step_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx
                         Ok(Some(save)) => {
                             menu.path.difficulty = difficulty_button(cm, &save.flags);
                             menu.path.chosen = Some(save);
+                            menu.path.character = None;
                             go_to(commands, sfx, menu, Step::Difficulty);
                         }
                         // (gone or unreadable since the list: the game's words for a save it can't load)
@@ -2104,11 +2154,8 @@ fn step_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx
             }
         }
         Step::Join => {
-            if asked.left || asked.right {
-                // the spinner has Tex alone (0x1038e0's menu_error)
-                if !menu.path.joined {
-                    play(commands, sfx, SND_ERROR);
-                }
+            if join_scroll(commands, menu, asked, sfx, cm) {
+                // (the character spinner took the press)
             } else if (asked.start || asked.select) && menu.path.joined {
                 let (keep, _) = opts.profiles();
                 begin(commands, menu, sfx, (cm, strings), (keep, &mut params.campaign), next);
@@ -2202,6 +2249,7 @@ fn name_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx
             match made {
                 Ok(()) => {
                     menu.path.chosen = Some(CampaignSave::new(&name, &cm.default_flags));
+                    menu.path.character = None;
                     menu.path.difficulty = 0;
                     go_to(commands, sfx, menu, Step::Difficulty);
                 }
@@ -2325,6 +2373,93 @@ pub(super) fn key_step(kb: &Keyboard, key: usize, asked: &Asked) -> Option<usize
     }
 }
 
+/// One character JOIN CAMPAIGN's spinner offers: its type (the value `Campaign::start` takes as
+/// `last_character`), its name's string id and its picture's texture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct JoinCharacter {
+    kind: u32,
+    name: u32,
+    picture: u32,
+}
+
+/// The mission and zone the campaign starts at (`begin`): the mission SELECT MISSION took, or the
+/// save's own zone (`campaign_saves::start_level_for` / `start_level`).
+fn start_of(cm: &CampaignMenus, path: &Path) -> Option<(u32, usize, String)> {
+    let flags = path_flags(path, cm);
+    let selected = path.mission.and_then(|at| {
+        let rows = mission_rows(cm, flags, is_vengar(path));
+        rows.get(at).and_then(|&i| cm.missions.missions.get(i))
+    });
+    match selected {
+        Some(m) => campaign_saves::start_level_for(&cm.missions, flags, Some(m)),
+        None => campaign_saves::start_level(&cm.missions, flags),
+    }
+}
+
+/// The characters JOIN CAMPAIGN's spinner offers for the zone whose archive is `file`, in the
+/// original game's order (the session's +0xf4: FUN_00080f20 and FUN_00080ff0): the squad members
+/// the zone has (`campaign-bf`'s `<squad-char>`s, in order), then, for each member the zone lacks
+/// (`Zone::unavailable`), the next extra marine (`<h_1f45a087>`, in order). A squad member's name
+/// is the game-options `<character>` name whose picture is the member's; an extra's name is its
+/// own `h_1f07654b`.
+fn join_characters_for(cm: &CampaignMenus, file: &str) -> Vec<JoinCharacter> {
+    let Some((_, zone)) = cm.missions.mission_of(file) else { return vec![] };
+    let mut list = Vec::new();
+    for (i, &kind) in cm.missions.squad.iter().enumerate() {
+        if zone.unavailable.contains(&kind) {
+            continue;
+        }
+        let picture = cm.missions.squad_pictures.get(i).copied().unwrap_or(0);
+        let name = cm.characters.iter().find(|c| picture != 0 && c.picture == picture).map_or(0, |c| c.name);
+        list.push(JoinCharacter { kind, name, picture });
+    }
+    for i in 0..zone.unavailable.len() {
+        let Some(&kind) = cm.missions.extras.get(i) else { break };
+        let name = cm.missions.extra_names.get(i).copied().unwrap_or(0);
+        let picture = cm.missions.extra_pictures.get(i).copied().unwrap_or(0);
+        list.push(JoinCharacter { kind, name, picture });
+    }
+    list
+}
+
+/// The characters JOIN CAMPAIGN's spinner offers for the campaign's start zone (`start_of`).
+fn join_characters(cm: &CampaignMenus, path: &Path) -> Vec<JoinCharacter> {
+    start_of(cm, path).map_or_else(Vec::new, |(_, _, file)| join_characters_for(cm, &file))
+}
+
+/// The spinner's selected character: `path.character` when the list has it, else the saved
+/// campaign's last character when the list has it, else the first (Tex in every campaign zone).
+fn join_selected(path: &Path, list: &[JoinCharacter]) -> usize {
+    let saved = path.chosen.as_ref().and_then(|c| c.last_character);
+    path.character.or(saved).and_then(|k| list.iter().position(|c| c.kind == k)).unwrap_or(0)
+}
+
+/// JOIN CAMPAIGN's character spinner: Left / Right or the wheel (up previous, down next) scroll
+/// the zone's characters (wrapping) with the change sound; a zone with one character (or none)
+/// takes the press silently (0x10c479). Whether a scroll press was taken (so the caller doesn't
+/// also treat it as A / B).
+fn join_scroll(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, cm: &CampaignMenus) -> bool {
+    if !(asked.left || asked.right || asked.wheel != 0) {
+        return false;
+    }
+    if menu.path.joined {
+        return true;
+    }
+    let list = join_characters(cm, &menu.path);
+    if list.len() <= 1 {
+        // (the spinner's input takes Left / Right silently at its end: 0x10c479)
+        return true;
+    }
+    let at = join_selected(&menu.path, &list);
+    if let Some(next) = super::carousel_step(at, list.len(), asked.left, asked.right, asked.wheel) {
+        if next != at {
+            menu.path.character = Some(list[next].kind);
+            play(commands, sfx, SND_CHANGE);
+        }
+    }
+    true
+}
+
 /// JOIN CAMPAIGN's START (see the module notes): the campaign taken (a new one's flags the defaults,
 /// a saved one's its file's) at the difficulty chosen, at the mission SELECT MISSION took (or the zone
 /// the save resumes at: `campaign_saves::start_level_for`), saved there (`campaign_saves::restart`,
@@ -2334,24 +2469,21 @@ pub(super) fn key_step(kb: &Keyboard, key: usize, asked: &Asked) -> Option<usize
 /// pre-movies, then LOADING and the zone.
 fn begin(commands: &mut Commands, menu: &mut Menu, sfx: &Sfx, (cm, strings): (&CampaignMenus, &HashMap<u32, String>),
          (keep, campaign): (&mut ProfileParams, &mut super::super::flags::Campaign), next: &mut NextState<super::super::AppState>) {
-    let (flags, save, last_character) = match &menu.path.chosen {
+    let (flags, save, saved_character) = match &menu.path.chosen {
         Some(c) => (c.flags.clone(), Some(c.name.clone()), c.last_character),
         None => (cm.default_flags.clone(), None, None),
     };
     // (#742: the mission SELECT MISSION took, when the path came through it)
-    let selected = menu.path.mission.and_then(|at| {
-        let rows = mission_rows(cm, &flags, is_vengar(&menu.path));
-        rows.get(at).and_then(|&i| cm.missions.missions.get(i))
-    });
-    let start = match selected {
-        Some(m) => campaign_saves::start_level_for(&cm.missions, &flags, Some(m)),
-        None => campaign_saves::start_level(&cm.missions, &flags),
-    };
-    let Some((mission_id, zone, file)) = start else {
+    let Some((mission_id, zone, file)) = start_of(cm, &menu.path) else {
         eprintln!("menu: the campaign has no mission to start");
         play(commands, sfx, SND_ERROR);
         return;
     };
+    // (the character JOIN CAMPAIGN's spinner shows: the chosen one, else the save's last played
+    // one when the zone has it, else the first: `Campaign::start`'s `last_character`)
+    let list = join_characters_for(cm, &file);
+    let at = join_selected(&menu.path, &list);
+    let last_character = list.get(at).map_or(saved_character, |c| Some(c.kind));
     let n = cm.difficulties[menu.path.difficulty.min(2)];
     campaign.start(flags, save.clone(), n, last_character);
     let (_, wrote) = campaign_saves::restart(campaign, &cm.missions, &cm.default_flags, &mut keep.saves, &file);
@@ -2400,6 +2532,7 @@ fn quick_campaign(commands: &mut Commands, menu: &mut Menu, sfx: &Sfx, (cm, stri
         keep.console.say(&string(strings, text), secs);
     }
     menu.path.chosen = Some(CampaignSave { name: name.to_string(), flags: campaign.flags.clone(), last_character: campaign.last_character });
+    menu.path.character = None;
     menu.path.difficulty = 0;
     menu.path.mission = None;
     if std::env::var("BF_MISSION_LOG").is_ok() {
@@ -2438,6 +2571,7 @@ fn resume_last(commands: &mut Commands, menu: &mut Menu, sfx: &Sfx, (cm, strings
         keep.console.say(&string(strings, text), secs);
     }
     menu.path.chosen = Some(CampaignSave { name: save.name.clone(), flags: campaign.flags.clone(), last_character: save.last_character });
+    menu.path.character = None;
     menu.path.difficulty = 0;
     menu.path.mission = None;
     if std::env::var("BF_MISSION_LOG").is_ok() {
@@ -2654,7 +2788,7 @@ mod tests {
             ..Missions::default()
         };
         CampaignMenus { menus: GameMenus::default(), images: HashMap::new(), difficulties: [-4, 0, 4], missions,
-                        levels: vec![], default_flags: GameFlags::default() }
+                        levels: vec![], default_flags: GameFlags::default(), characters: vec![] }
     }
 
     /// SELECT MISSION's list and states (#742): progress 4 opens missions 1-4, then mission 5
@@ -2734,7 +2868,7 @@ mod tests {
         let mut menus = GameMenus::default();
         menus.styles.insert(style_id, MenuStyle { textures: [arrow, 0, 0, 0], ..default() });
         let mut cm = CampaignMenus { menus, images: HashMap::new(), difficulties: [0; 3], missions: Missions::default(),
-                                     levels: vec![], default_flags: GameFlags::default() };
+                                     levels: vec![], default_flags: GameFlags::default(), characters: vec![] };
         cm.images.insert(arrow, (Handle::default(), Vec2::new(20.0, 16.0)));
         let menu = GameMenu { at: Vec2::new(70.0, 140.0), items: vec![MenuItem {
             kind: ItemKind::List { rows: 6, element: Vec2::new(240.0, 180.0) }, name: 0, style: style_id, at: Vec2::ZERO,
@@ -2819,6 +2953,12 @@ mod tests {
         let join = Screen::Campaign(Step::Join);
         let (_, _, asked) = point_once(join, Path::default(), Target::Join, true);
         assert!(asked == Asked { select: true, ..default() });
+        for (left, want) in [(true, Asked { left: true, ..default() }), (false, Asked { right: true, ..default() })] {
+            let (_, _, asked) = point_once(join, Path::default(), Target::JoinArrow(left), true);
+            assert!(asked == want, "spinner arrow {left}");
+        }
+        let (_, _, asked) = point_once(join, Path::default(), Target::JoinArrow(true), false);
+        assert!(asked == Asked::default(), "a hovered spinner arrow does nothing");
         for (l, want) in [(Legend::Select, Asked { select: true, ..default() }), (Legend::Back, Asked { back: true, ..default() }),
                           (Legend::Delete, Asked { x: true, ..default() }), (Legend::NewProfile, Asked { y: true, ..default() })] {
             let (_, _, asked) = point_once(Screen::Campaign(Step::Profile), Path::default(), Target::Legend(l), true);
@@ -2867,5 +3007,115 @@ mod tests {
         assert_eq!(next.mission, Some(0), "wheel down wraps to the first");
         let (same, _) = mission_input_once(path, Asked::default());
         assert_eq!(same.mission, Some(0), "no wheel, no move");
+    }
+
+    /// JOIN CAMPAIGN's test data: the four squad members with their pictures, the three extra
+    /// marines with their names and pictures, and the zones' unavailable lists (the tutorial and
+    /// m01_a lack brutus, hawk and flint; m01_b lacks hawk and flint; m02_a lacks flint; e34 has
+    /// all four).
+    fn join_test_cm() -> CampaignMenus {
+        let zone = |f: &str, unavailable: &[&str]| Zone { file: f.into(), unavailable: unavailable.iter().map(|s| h(s)).collect() };
+        let missions = Missions {
+            squad: ["tex", "brutus", "flint", "hawk"].iter().map(|s| h(s)).collect(),
+            squad_pictures: vec![0x0F35_D3D4, 0xF319_E17D, 0xF487_87CF, 0x0006_5342],
+            extras: vec![0xEF87_87E4, 0xF48E_D65E, 0xFD89_E6C8],
+            extra_names: vec![0xF9D5_D376, 0xE2DC_82CC, 0xEBDD_B25A],
+            extra_pictures: vec![0x0A6B_0F31; 3],
+            missions: vec![
+                Mission { id: h("m00"), day: 1, zones: vec![zone("tutorial", &["brutus", "hawk", "flint"])], ..Mission::default() },
+                Mission { id: h("m01"), day: 3, zones: vec![zone("m01_a", &["brutus", "hawk", "flint"]), zone("m01_b", &["hawk", "flint"])], ..Mission::default() },
+                Mission { id: h("m02"), day: 17, zones: vec![zone("m02_a", &["flint"]), zone("m02_b", &[])], ..Mission::default() },
+                Mission { id: h("e34"), day: 100, zones: vec![zone("e34", &[])], ..Mission::default() },
+            ],
+            ..Missions::default()
+        };
+        let characters = vec![
+            GameCharacter { name: S_TEX, picture: 0x0F35_D3D4, ..GameCharacter::default() },
+            GameCharacter { name: 0xF904_AEA8, picture: 0xF487_87CF, ..GameCharacter::default() },
+            GameCharacter { name: 0xFF49_E30F, picture: 0xF319_E17D, ..GameCharacter::default() },
+            GameCharacter { name: 0xF422_32F9, picture: 0x0006_5342, ..GameCharacter::default() },
+        ];
+        CampaignMenus { menus: GameMenus::default(), images: HashMap::new(), difficulties: [-4, 0, 4], missions,
+                        levels: vec![], default_flags: GameFlags::default(), characters }
+    }
+
+    /// JOIN CAMPAIGN's character list (the session's +0xf4: FUN_00080f20 and FUN_00080ff0): the
+    /// squad members the zone has, then the extra marines for the members it lacks; the squad
+    /// members' names come from game-options by their pictures, the extras' from their own names.
+    /// The spinner opens on the saved campaign's last character when the zone has it, else the
+    /// first; a chosen character wins when the list has it.
+    #[test]
+    fn join_characters_follow_the_zone() {
+        let cm = join_test_cm();
+        let kinds = |list: &[JoinCharacter]| list.iter().map(|c| c.kind).collect::<Vec<_>>();
+        let tutorial = join_characters_for(&cm, "tutorial");
+        assert_eq!(kinds(&tutorial), [h("tex"), 0xEF87_87E4, 0xF48E_D65E, 0xFD89_E6C8]);
+        assert_eq!(tutorial.iter().map(|c| c.name).collect::<Vec<_>>(), [S_TEX, 0xF9D5_D376, 0xE2DC_82CC, 0xEBDD_B25A]);
+        assert_eq!(tutorial.iter().map(|c| c.picture).collect::<Vec<_>>(), [0x0F35_D3D4, 0x0A6B_0F31, 0x0A6B_0F31, 0x0A6B_0F31]);
+        assert_eq!(kinds(&join_characters_for(&cm, "m01_b")), [h("tex"), h("brutus"), 0xEF87_87E4, 0xF48E_D65E]);
+        assert_eq!(kinds(&join_characters_for(&cm, "m02_a")), [h("tex"), h("brutus"), h("hawk"), 0xEF87_87E4]);
+        assert_eq!(kinds(&join_characters_for(&cm, "e34")), [h("tex"), h("brutus"), h("flint"), h("hawk")]);
+        assert!(join_characters_for(&cm, "nowhere").is_empty());
+        let e34 = join_characters_for(&cm, "e34");
+        let saved = |last_character| Path { chosen: Some(CampaignSave { name: "CAMP001".into(), flags: GameFlags::default(), last_character }), ..Path::default() };
+        assert_eq!(join_selected(&saved(Some(h("hawk"))), &e34), 3, "the saved last character");
+        assert_eq!(join_selected(&saved(Some(0xF48E_D65E)), &e34), 0, "not in the zone: the first");
+        assert_eq!(join_selected(&Path { character: Some(h("flint")), ..saved(Some(h("hawk"))) }, &e34), 2, "the chosen one wins");
+        let m02 = join_characters_for(&cm, "m02_a");
+        assert_eq!(join_selected(&saved(Some(0xF48E_D65E)), &m02), 0, "Cogburn isn't in m02_a's list");
+        // (a saved campaign's mission picked in SELECT MISSION chooses that mission's first zone)
+        let mut flags = GameFlags::default();
+        flags.ensure(&play_flags::PROGRESS, FlagValue::Int(0));
+        flags.set(&play_flags::PROGRESS, FlagValue::Int(4));
+        let path = Path { chosen: Some(CampaignSave { name: "CAMP001".into(), flags, last_character: None }), mission: Some(2), ..Path::default() };
+        assert_eq!(kinds(&join_characters(&cm, &path)), [h("tex"), h("brutus"), h("hawk"), 0xEF87_87E4]);
+    }
+
+    /// Run JOIN CAMPAIGN's character spinner (`join_scroll`) once on a path, as `step_input` does:
+    /// the path after.
+    fn join_scroll_once(path: Path, asked: Asked, cm: CampaignMenus) -> Path {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        let mut menu = Menu::default();
+        menu.screen = Screen::Campaign(Step::Join);
+        menu.path = path;
+        world.insert_resource(menu);
+        world.insert_resource(cm);
+        world.insert_resource(Sfx::default());
+        world.run_system_once(move |mut commands: Commands, mut menu: ResMut<Menu>, sfx: Res<Sfx>, cm: Res<CampaignMenus>| {
+            join_scroll(&mut commands, &mut menu, &asked, &sfx, &cm);
+        }).expect("join_scroll");
+        world.resource::<Menu>().path.clone()
+    }
+
+    /// JOIN CAMPAIGN's character spinner: Left / Right and the wheel (up previous, down next)
+    /// scroll the zone's characters, wrapping, with the change sound; a joined controller's
+    /// spinner doesn't move; a zone with one character takes the press silently and doesn't move.
+    #[test]
+    fn the_character_spinner_scrolls() {
+        let start = Path::default();
+        let right = join_scroll_once(start.clone(), Asked { right: true, ..default() }, join_test_cm());
+        assert_eq!(right.character, Some(0xEF87_87E4), "right: Tex to Gonzales");
+        let right2 = join_scroll_once(right.clone(), Asked { right: true, ..default() }, join_test_cm());
+        assert_eq!(right2.character, Some(0xF48E_D65E), "right: Gonzales to Cogburn");
+        let left = join_scroll_once(right2.clone(), Asked { left: true, ..default() }, join_test_cm());
+        assert_eq!(left.character, Some(0xEF87_87E4), "left: Cogburn to Gonzales");
+        let wrap = join_scroll_once(start.clone(), Asked { left: true, ..default() }, join_test_cm());
+        assert_eq!(wrap.character, Some(0xFD89_E6C8), "left from Tex wraps to Stout");
+        let wheel_up = join_scroll_once(start.clone(), Asked { wheel: 1, ..default() }, join_test_cm());
+        assert_eq!(wheel_up.character, Some(0xFD89_E6C8), "wheel up: previous, wrapping");
+        let wheel_down = join_scroll_once(wheel_up.clone(), Asked { wheel: -1, ..default() }, join_test_cm());
+        assert_eq!(wheel_down.character, Some(h("tex")), "wheel down: next, wrapping");
+        let joined = join_scroll_once(Path { joined: true, ..start.clone() }, Asked { right: true, ..default() }, join_test_cm());
+        assert_eq!(joined.character, None, "the ready line's spinner doesn't move");
+        let none = join_scroll_once(start.clone(), Asked::default(), join_test_cm());
+        assert_eq!(none.character, None, "no press, no move");
+        // (a zone with one character: the press is taken silently, no move)
+        let mut one = join_test_cm();
+        one.missions.extras.clear();
+        one.missions.extra_names.clear();
+        one.missions.extra_pictures.clear();
+        let single = join_scroll_once(start, Asked { right: true, ..default() }, one);
+        assert_eq!(single.character, None, "one character: no move");
     }
 }

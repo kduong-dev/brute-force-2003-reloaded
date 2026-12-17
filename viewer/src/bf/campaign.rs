@@ -25,6 +25,11 @@ const H_FLAGS_FILE: u32 = 0x1A46_8238;
 /// The extra squad members' element, h_1f45a087 (FUN_001a4640: archetype-id, h_1f07654b their
 /// display name, h_1b561f3f), the campaign's +0x80..+0x84 list of 12-byte records.
 const H_EXTRA: u32 = 0x1F45_A087;
+/// A squad member's or extra's picture, h_1b561f3f (`<squad-char h_1b561f3f>`,
+/// `<h_1f45a087 h_1b561f3f>`).
+const H_PICTURE: u32 = 0x1B56_1F3F;
+/// An extra's display name, h_1f07654b (`<h_1f45a087 h_1f07654b>`): a string id.
+const H_EXTRA_NAME: u32 = 0x1F07_654B;
 /// A level's mission id, h_046391fd (h_e26b9b3e "m00": the missions' gameflag folder name).
 const H_MISSION_ID: u32 = 0x0463_91FD;
 /// A zone's h_ed54d255: the squad members it doesn't have (the zone's +0x40..+0x44 list, read by
@@ -93,9 +98,15 @@ pub struct Campaign {
     /// `<squad-char char-id>`: the squad's four types, in the file's order (tex, brutus, flint,
     /// hawk); the campaign's +0x5c list of 8-byte records
     pub squad: Vec<u32>,
+    /// `<squad-char h_1b561f3f>`: each squad member's picture, in `squad`'s order
+    pub squad_pictures: Vec<u32>,
     /// `<h_1f45a087 archetype-id>`: the types that fill a zone's missing members' places (the
     /// three Confed marine types), in order
     pub extras: Vec<u32>,
+    /// `<h_1f45a087 h_1f07654b>`: each extra's display name (a string id), in `extras`' order
+    pub extra_names: Vec<u32>,
+    /// `<h_1f45a087 h_1b561f3f>`: each extra's picture, in `extras`' order
+    pub extra_pictures: Vec<u32>,
     pub missions: Vec<Mission>,
     /// h_1a468238: the default game flags' file ("default-gameflags")
     pub flags_file: String,
@@ -119,9 +130,16 @@ impl Campaign {
     /// The campaign of campaign-bf.xmb's root.
     pub fn from_root(root: &Element) -> Campaign {
         let id = |e: &Element, k: u32| e.attr(k).and_then(|v| v.as_hash()).unwrap_or(0);
+        let squad_chars: Vec<(u32, u32)> = root.children_named(h("squad-char"))
+            .map(|c| (id(c, h("char-id")), id(c, H_PICTURE))).filter(|(x, _)| *x != 0).collect();
+        let extras: Vec<(u32, u32, u32)> = root.children_named(H_EXTRA)
+            .map(|c| (id(c, h("archetype-id")), id(c, H_EXTRA_NAME), id(c, H_PICTURE))).filter(|(x, _, _)| *x != 0).collect();
         Campaign {
-            squad: root.children_named(h("squad-char")).map(|c| id(c, h("char-id"))).filter(|&x| x != 0).collect(),
-            extras: root.children_named(H_EXTRA).map(|c| id(c, h("archetype-id"))).filter(|&x| x != 0).collect(),
+            squad: squad_chars.iter().map(|&(x, _)| x).collect(),
+            squad_pictures: squad_chars.iter().map(|&(_, p)| p).collect(),
+            extras: extras.iter().map(|&(x, _, _)| x).collect(),
+            extra_names: extras.iter().map(|&(_, n, _)| n).collect(),
+            extra_pictures: extras.iter().map(|&(_, _, p)| p).collect(),
             missions: root.children_named(h("level")).map(|l| Mission {
                 id: id(l, H_MISSION_ID),
                 zones: l.children_named(h("zone")).map(|z| Zone {

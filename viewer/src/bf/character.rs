@@ -207,6 +207,9 @@ const H_CHARACTER_NAME: u32 = 0x07F2_F670;
 /// An entry's h_fa8c572a (name not recovered; FUN_00198b60 puts it at the entry's +0x24): its type's
 /// name in the squad deathmatch libraries (`GameCharacter::squad_type`).
 const H_CHARACTER_SQUAD_TYPE: u32 = 0xFA8C_572A;
+/// h_1b561f3f: the character's portrait texture (the campaign's `<squad-char>` has the same
+/// picture for the four main characters).
+const H_CHARACTER_PICTURE: u32 = 0x1B56_1F3F;
 
 /// A character of game-options' list h_f5a42d61 (line 63 of the decoded
 /// decompiled/xml/common/game-options-en.xml): the deathmatch characters, each unlocked by its
@@ -230,6 +233,9 @@ pub struct GameCharacter {
     /// deathmatch match loads the squad's library (FUN_000d5f60), and FUN_000f2010 hands each
     /// member's +0x24 on where the deathmatch's FUN_000f1fb0 hands the +0x20
     pub squad_type: u32,
+    /// h_1b561f3f: its portrait texture (the campaign's `<squad-char>` has the same picture for
+    /// the four main characters)
+    pub picture: u32,
 }
 
 /// h_fed0689a, a `<squad>` entry's member names (once per member: FUN_00198d50 stores each name at
@@ -2437,6 +2443,7 @@ impl Game {
                     archetype: hash_of(c.attr(h("archetype-name"))),
                     gameflag: name_list(c, h("gameflag-path")),
                     squad_type: hash_of(c.attr(H_CHARACTER_SQUAD_TYPE)),
+                    picture: hash_of(c.attr(H_CHARACTER_PICTURE)),
                 }).collect();
                 // the squad deathmatch squads: <squad name image h_fed0689a library-name> (GameSquad)
                 self.option_squads = list.children_named(h("squad")).map(|s| GameSquad {

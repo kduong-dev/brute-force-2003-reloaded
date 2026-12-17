@@ -213,6 +213,7 @@ mod tests {
                 Mission { id: 0, zones: vec![zone("mp1", 0)], day: -1, ..Mission::default() },
             ],
             flags_file: "default-gameflags".into(),
+            ..Missions::default()
         }
     }
 

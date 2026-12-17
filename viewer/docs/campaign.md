@@ -199,7 +199,7 @@ first). Reloaded reads both from the file's flags.
 
 | Moment | The game | The level asked for | Before the save | After it |
 |---|---|---|---|---|
-| START on JOIN CAMPAIGN | FUN_000f3040 -> FUN_00084d50 -> the session's +0x1fc (0x7ede0), then FUN_00102210 | the level START plays | a later zone: FUN_00082160 (the extras out); a mission's first zone: +0x150 (the players' slots: not Reloaded's) | "Saving Campaign..." (1 s); FUN_00102210 the install file's last campaign and profile, 0x7b5f0 ("Saving...", 0.5 s) |
+| START on JOIN CAMPAIGN | FUN_000f3040 -> FUN_00084d50 -> the session's +0x1fc (0x7ede0), then FUN_00102210 | the level START plays, as JOIN CAMPAIGN's spinner shows | a later zone: FUN_00082160 (the extras out); a mission's first zone: +0x150 (the players' slots: not Reloaded's) | "Saving Campaign..." (1 s); FUN_00102210 the install file's last campaign and profile, 0x7b5f0 ("Saving...", 0.5 s) |
 | a zone's end | the level-over trigger (0x207fe0, after a zone-trigger asked for the next zone at 0x207e82) -> +0x1f4 (0x7ed30) | the next zone | +0xa0 (the squad's state: FUN_00082920, #231, `save_squad`: FUN_000816f0 the slots, FUN_00081d10 the store) and +0xa4 (the zone's cash: not done), FUN_00082160 | if it wrote, FUN_0007ba50 (the unlocks, #739: "Saving...", 0.5 s, when written); "Saving Campaign..." (1 s) |
 | a mission's end | the end screen's success, FUN_00106d10 -> +0x1f8 (0x7ec40) | the next mission's first zone (+0x70, 0x84b60: the least day above the mission's), or nothing after the last (0x7ee90's `last`) | the mission played made the level before (+0x64); its results merged into `campaign/mission-results` (#742); FUN_00082160 | as a zone's end |
 
@@ -238,6 +238,16 @@ start-marine spawn is taken away; the tutorial's V-squad joins through its own s
 takes control `last_character` becomes the leader (tex), so the next mission starts as tex. The
 saved character doesn't count as controlled before it joins (`Campaign::in_squad` reads the actual
 `player_kind`). `BF_CHARACTER` still wins as a test hook.
+
+**JOIN CAMPAIGN's character choice.** The spinner lists the zone's characters in the original
+game's order (the session's +0xf4: FUN_00080f20 and FUN_00080ff0): the squad members the zone has
+(campaign-bf's `<squad-char>`s, in order), then the extra marines that fill its missing members'
+places (`<h_1f45a087>`, in order). It opens on the saved campaign's last character when the zone
+has it, else Tex; Left / Right, the wheel or the spinner's arrows with the mouse scroll it, and START
+passes the selected character as
+`last_character` to `Campaign::start`, so the level starts as it (when the zone has it and its
+spawn joins) and the campaign file saves it. The original game's slot record (+0x130, its +0x10
+the choice) is runtime state; Reloaded's `last_character` is its own record of the same choice.
 
 **The squad carried to the next zone (#231).** At a zone's end, before `zone_end` saves the campaign,
 `Campaign::save_squad` (play_mission.rs, the session's +0xa0: FUN_00082920 -> FUN_000816f0 and
