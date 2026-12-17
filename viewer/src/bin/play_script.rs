@@ -526,7 +526,10 @@ impl ScriptFade {
 /// first for a count of 2; FUN_00173630 makes the record with +0x10 = -1). None for -1, which
 /// FUN_00173270 doesn't write (0x17329d): 136 of the game's 137 cuts (`101, 3, 0, -1`) carry it,
 /// m01_b_vengar's to camera_8 (`101, 3, 0, 2`) alone a mode. The world draw has branches for 2
-/// (Vengar's) and 1 (the OrgSen's); another value, which no script gives, is kept as 0 here.
+/// (Vengar's) and 1 (the OrgSen's). Another value, which no script gives, is kept as 0 here:
+/// Reloaded's own choice. The game would draw neither vision branch for 3 or more and skip mode
+/// 0's tail too (FUN_000e81e0: 0xe877f, 0xe8830, 0xe8987 -> 0xe8ad6), while FUN_000d9f00 tests
+/// only for a mode that isn't 0.
 fn cut_mode(u: &UserEvent) -> Option<u8> {
     let v = if u.variant == 3 && u.args.len() > 1 { u.int(1) } else { -1 };
     (v != -1).then_some(match v {

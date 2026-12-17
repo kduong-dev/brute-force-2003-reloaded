@@ -229,7 +229,8 @@ USER_EVENT goes to the controller of the entity it names. Each controller runs i
   camera's mode, play_vengar.rs `view_state` puts it in place of the character's (not in the map
   editor's edit mode, whose camera is its own; BF_SCRIPT_CAM's cameras move the picture only), and
   `BF_SCRIPT_LOG` prints the mode with the cut. The end screen's camera (FUN_001092e0) writes no
-  mode: it draws its own, 0.
+  mode: it draws its own, which is 0 unless a cut gave it one. Depth of field is skipped by the
+  drawn view's mode too (play_dof.rs, 0xe877f).
 * **The listener.** While a cutscene camera is shown, the sound listener is at that camera
   (FUN_00178c10: a camera that follows no character puts the listener at the camera and leaves
   the indoor flag as it was; play_sound_triggers.rs `listener`, `Cutscenes::camera_at`). The
