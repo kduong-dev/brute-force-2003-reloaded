@@ -125,32 +125,49 @@ const GUN_BUTTON: usize = SQUAD + 1;
 /// five squad deathmatch squads of game-options and the four of deathmatch classes (#365, #394 and
 /// the V-Squad, `character_class::SQUADS`), as `presets` makes them from the loaded data.
 #[derive(Clone, Debug)]
-struct Preset {
+pub(super) struct Preset {
     /// its name in the menu: the game's own for a squad deathmatch squad (game-options' `<squad
     /// name>`, a string of the string table: "Shrike Raiders"), the demo's for the campaign's; a
     /// class squad's is the string table's where the data has the name ("Kingman Posse"), else
     /// Reloaded's own ("Terrorist Cell", "Mutant Horde", "V-Squad")
-    name: String,
+    pub(super) name: String,
     /// where its types are defined (`CharacterType::place`: "common", "mp_common/sdm_shrike",
     /// "reloaded/kingman_posse" for a class squad's members)
-    place: String,
+    pub(super) place: String,
     /// its library as a hook may name it: the squad's game-options `library-name` ("sdm_shrike"),
     /// "common" for the campaign's, "terrorist_cell", "kingman_posse", "mutant_horde" and "v_squad" for
     /// the class squads
-    library: String,
+    pub(super) library: String,
     /// other names a hook may call it by, besides its name, its library and a word of its name:
     /// #365's hook words "kingman" and "monsters" and its old names, kept for the existing recipes,
     /// and the squad's own words ("cell", "posse", "v squad", "vsquad"); empty for the others
-    aliases: Vec<String>,
+    pub(super) aliases: Vec<String>,
     /// the type each slot (a CHARACTERS index) holds, None for an empty one (every squad of the
     /// data has four members, one for each place)
-    slots: [Option<u32>; SQUAD],
+    pub(super) slots: [Option<u32>; SQUAD],
 }
 
-/// The menu's predefined squads (`presets`), made once a map's data is in (`squad_menu`) and
-/// again with each map.
+/// The place in a predefined squad (`Preset::slots`) its leader takes: Tex's place, the last of
+/// `CHARACTERS` (the campaign's leader, the top of the HUD's squad list). The NPC menu of the map
+/// editor spawns a squad at a click with its leader at the click and the other members at their
+/// places in the formation round it (`place_in_formation`).
+pub(super) const LEADER_PLACE: usize = SQUAD - 1;
+
+impl Preset {
+    /// The members a click spawns from the NPC menu in the map editor (play_testtools.rs `npc_tool`)
+    /// and its see-through copies show (play_npc_ghost.rs): each member's type with its place in the
+    /// formation (`place_in_formation`), None for the leader in `LEADER_PLACE` (Tex's place, at the
+    /// click), else the member's own slot (0-2): the other three behind it, as `squad_around` puts
+    /// the squad's round its leader. Empty slots are left out.
+    pub(super) fn members(&self) -> Vec<(u32, Option<usize>)> {
+        self.slots.iter().enumerate().filter_map(|(c, k)| k.map(|k| (k, (c != LEADER_PLACE).then_some(c)))).collect()
+    }
+}
+
+/// The menu's predefined squads (`presets`), made once a map's data is in (`squad_menu`, or the NPC
+/// menu's list in the map editor, `play_testtools.rs` `npc_tool`) and again with each map.
 #[derive(Resource, Default)]
-struct Presets(Vec<Preset>);
+pub(super) struct Presets(pub(super) Vec<Preset>);
 
 /// The squad menu's text, shown by play_testtools.rs's panel (`show_panel`).
 #[derive(Resource, Default)]
@@ -391,7 +408,7 @@ fn preset_named(list: &[Preset], s: &str) -> Option<usize> {
 /// What a row of the menu's list is: a predefined squad (an index into `Presets`) or a character
 /// type (an index into the NPC menu's list). The squads come first.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Row {
+pub(super) enum Row {
     Squad(usize),
     Type(usize),
 }
@@ -404,8 +421,9 @@ impl Default for Row {
     }
 }
 
-/// The row at position `pick` of the list, with `squads` predefined squads before the types.
-fn row(pick: usize, squads: usize) -> Row {
+/// The row at position `pick` of the list, with `squads` predefined squads before the types (the
+/// NPC menu's list in the map editor is this one too: play_testtools.rs).
+pub(super) fn row(pick: usize, squads: usize) -> Row {
     if pick < squads { Row::Squad(pick) } else { Row::Type(pick - squads) }
 }
 
@@ -659,7 +677,7 @@ fn label(kind: u32, types: &[(String, u32)], game: &Game) -> String {
 
 /// A type's short name for a message or a squad's list of members: a squad type's capitalised
 /// ("Tex"), any other's display name ("Hunter Lord"), without where it's defined or its HP.
-fn short_name(kind: u32, game: &Game) -> String {
+pub(super) fn short_name(kind: u32, game: &Game) -> String {
     match squad_of(kind) {
         OTHER => game.type_label(kind),
         c => title(CHARACTERS[c]),
@@ -669,7 +687,7 @@ fn short_name(kind: u32, game: &Game) -> String {
 /// Makes the predefined squads once a map's data is in (`presets`); with BF_TOOLS_LOG it lists
 /// them, each with who holds which place, and for a squad of deathmatch classes (#394) each
 /// class's values and where each came from (`Class::report`: real, rule or guess).
-fn fill_presets(list: &mut Presets, game: &Game) {
+pub(super) fn fill_presets(list: &mut Presets, game: &Game) {
     if !list.0.is_empty() {
         return;
     }
@@ -1221,6 +1239,16 @@ mod tests {
         assert_eq!(row(5, 6), Row::Squad(5));
         assert_eq!(row(6, 6), Row::Type(0));
         assert_eq!(row(7, 0), Row::Type(7));
+    }
+
+    #[test]
+    fn a_squads_members_take_their_places_round_the_leader() {
+        // the member in Tex's place (3) at the click (None), the other three at their slots' places;
+        // an empty slot is left out
+        let full = Preset { slots: [Some(10), Some(11), Some(12), Some(13)], ..preset("Campaign squad", "common") };
+        assert_eq!(full.members(), [(10, Some(0)), (11, Some(1)), (12, Some(2)), (13, None)]);
+        let part = Preset { slots: [None, Some(20), None, Some(21)], ..preset("Part", "common") };
+        assert_eq!(part.members(), [(20, Some(1)), (21, None)]);
     }
 
     #[test]

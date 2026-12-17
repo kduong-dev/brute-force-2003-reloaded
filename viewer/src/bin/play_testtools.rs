@@ -14,6 +14,10 @@
 //!    facing the controlled character. N or Esc closes it.
 //!    The types (#128): the squad's four, then every other character type the loaded archives
 //!    define (`Game::character_types`), by display name with its archive and HP.
+//!    In the map editor its list has the predefined squads first (play_testsquad.rs #339: the
+//!    campaign squad, game-options' five squad deathmatch squads and the four deathmatch class
+//!    squads), under "squads": a click on one spawns its members together, the member in Tex's
+//!    place at the click and the others at their places in formation round it (`place_in_formation`).
 //!    Spawned characters are `Player`s at the end of `Squad` with `npc` set: everything that
 //!    acts on the squad acts on them (shots, blasts, Sentries, ragdolls, blood), but they're not
 //!    in the formation, can't be taken control of and don't show on the HUD's portraits.
@@ -307,8 +311,13 @@ pub(super) struct Tools {
     pub(super) freecam: Option<FreeCam>,
     pub(super) panel: Panel,
     /// the NPC menu: the entry picked (an index into `NpcList`), the team and behaviour of the
-    /// next one, and whether it follows the controlled character (#364)
+    /// next one, and whether it follows the controlled character (#364); in the map editor its
+    /// list has the predefined squads before the types and `npc_row` is its pick
     npc_type: usize,
+    /// the NPC menu in the map editor: the row of its list picked (the predefined squads first,
+    /// then the types: `testsquad::row`), None until one is picked there; while it's None the pick
+    /// is the type `npc_type`'s row
+    npc_row: Option<usize>,
     npc_team: u8,
     npc_fight: bool,
     npc_follow: bool,
@@ -365,10 +374,12 @@ pub(super) struct Tools {
 }
 
 impl Tools {
-    /// The NPC menu's pick (an index into `NpcList`): the type its see-through copy shows
-    /// (play_npc_ghost.rs, #521).
-    pub(super) fn npc_pick(&self) -> usize {
-        self.npc_type
+    /// The NPC menu's pick in the map editor: the row picked in its list (`npc_row`), else the
+    /// type `npc_type`'s row (the menu in play's pick), None when the list has no such row.
+    /// `squads` predefined squads come before the `types` character types there (`testsquad::row`).
+    pub(super) fn npc_edit_row(&self, squads: usize, types: usize) -> Option<usize> {
+        let row = self.npc_row.unwrap_or(squads + self.npc_type);
+        (row < squads + types).then_some(row)
     }
 
     /// The NPC numbers up to `n` kept for NPCs still to be spawned under them (#188: a map file's), so
@@ -1814,6 +1825,10 @@ fn npc_keys_outside_menu(keys: &ButtonInput<KeyCode>, j_pick: bool) -> Vec<Hook>
 struct Spawn {
     /// its character type
     kind: u32,
+    /// a squad's member the NPC menu spawns with the squad (the map editor's squad rows): its
+    /// place in the formation round the leader at the pointer (`place_in_formation`), None for
+    /// the leader and a single NPC
+    place: Option<usize>,
     team: u8,
     fight: bool,
     /// follows the controlled character (`Npc::follow`)
@@ -1830,6 +1845,32 @@ struct Spawn {
     /// the gun it holds in place of its own (#629, play_gun_choice.rs: the NPC tool's, the hook's, or
     /// the one an NPC made again had); a `Game::weapons` key
     gun: Option<u32>,
+}
+
+/// The NPC menu's pick in the map editor (`Tools::npc_edit_row`, the squad menu's `Row`): a
+/// predefined squad or a character type, the pick its see-through copies show (play_npc_ghost.rs)
+/// and a click in the world spawns (`npc_tool`).
+pub(super) fn npc_edit_pick(tools: &Tools, presets: &super::testsquad::Presets, types: usize) -> Option<super::testsquad::Row> {
+    tools.npc_edit_row(presets.0.len(), types).map(|r| super::testsquad::row(r, presets.0.len()))
+}
+
+/// The NPC menu's list in the map editor: the predefined squads first (play_testsquad.rs #339: the
+/// campaign squad, game-options' five squad deathmatch squads and the four deathmatch class
+/// squads), under "squads", as the squad menu lists them (its name, and to search by where its
+/// types are, its library, its aliases and its members) with the NPCs a click spawns and the squad
+/// icon; then the types (`type_rows`).
+pub(super) fn npc_rows(game: &Game, presets: &super::testsquad::Presets, types: &[(String, u32)]) -> Vec<super::editor_screen::ListRow> {
+    let squads = presets.0.iter().map(|p| {
+        let members: Vec<String> = p.slots.iter().flatten().map(|&k| super::testsquad::short_name(k, game)).collect();
+        super::editor_screen::ListRow {
+            label: p.name.clone(),
+            category: "squads".into(),
+            detail: format!("{} NPCs", members.len()),
+            keys: format!("{} {} {} {}", p.place, p.library, p.aliases.join(" "), members.join(" ")),
+            thumb: super::thumbs::Thumb::Icon(super::thumbs::Icon::Squad),
+        }
+    });
+    squads.chain(type_rows(game, types)).collect()
 }
 
 /// The NPC menu's list as the editor's screen's rows (play_editor_screen.rs `ListRow`): a squad type
@@ -1872,6 +1913,14 @@ fn npc_buttons(tools: &Tools, gun: &str) -> Vec<super::editor_screen::ToolButton
 /// The NPC menu's gun button when no gun is chosen (`Guns::npc` None): its type's own.
 const NPC_OWN_GUN: &str = "its own";
 
+/// The NPC menu's lists: the character types (`NpcList`) and the predefined squads (`Presets`) the
+/// map editor's list puts before them.
+#[derive(bevy::ecs::system::SystemParam)]
+pub(super) struct NpcMenu<'w> {
+    npcs: ResMut<'w, NpcList>,
+    presets: ResMut<'w, super::testsquad::Presets>,
+}
+
 /// The NPC menu (N: its key is the tool registry's, `editor::open_tools`) and the NPC keys (J,
 /// ; (B before: B is the Black button's Medkit shortcut everywhere now), ' (#364), Delete) and
 /// hooks: spawn, switch team, behaviour or follow, remove. Each NPC spawned is listed in the
@@ -1884,11 +1933,13 @@ const NPC_OWN_GUN: &str = "its own";
 #[allow(clippy::too_many_arguments)]
 pub(super) fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
             scroll: Res<AccumulatedMouseScroll>, mut tools: ResMut<Tools>, mut player: ResMut<Player>, mut squad: ResMut<Squad>,
-            mut hits: ResMut<AiHits>, script: Res<Script>, mut status: ResMut<UsePanel>, game: Res<GameData>, mut npcs: ResMut<NpcList>,
+            mut hits: ResMut<AiHits>, script: Res<Script>, mut status: ResMut<UsePanel>, game: Res<GameData>, mut menu: NpcMenu,
             mut placements: ResMut<super::editor::Placements>, mut nav: ResMut<super::nav::Nav>,
             mut seam: ResMut<super::editor_screen::ToolLists>, mut asks: ResMut<super::editor_select::Asks>, mut guns: ResMut<super::gun_choice::Guns>) {
-    fill_npc_list(&mut npcs, &game.0);
-    let types = &npcs.0;
+    fill_npc_list(&mut menu.npcs, &game.0);
+    super::testsquad::fill_presets(&mut menu.presets, &game.0);
+    let types = &menu.npcs.0;
+    let presets = &menu.presets;
     let open = tools.panel == Panel::Npcs;
     let mut spawns: Vec<Spawn> = vec![];
     let mut acts: Vec<Hook> = vec![];
@@ -1907,8 +1958,13 @@ pub(super) fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
     } else {
         seam.of(Panel::Npcs).take()
     };
-    if let Some(i) = want.map(|a| a.row()).filter(|&i| i < types.len()) {
-        tools.npc_type = i;
+    if let Some(i) = want.map(|a| a.row()) {
+        if i < presets.0.len() + types.len() {
+            tools.npc_row = Some(i);
+            if let super::testsquad::Row::Type(t) = super::testsquad::row(i, presets.0.len()) {
+                tools.npc_type = t;
+            }
+        }
     }
     match press {
         Some(0) => tools.npc_team = if tools.npc_team == 0 { ENEMY_TEAM } else { 0 },
@@ -1922,6 +1978,16 @@ pub(super) fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
         }
         _ => {}
     }
+    // what the menu's click or Enter spawns: in the map editor the row its list picked (the squads
+    // first: a squad's members together, or one type's NPC), in play the type picked
+    let pick = if tools.edit {
+        npc_edit_pick(&tools, presets, types.len())
+    } else {
+        (tools.npc_type < types.len()).then_some(super::testsquad::Row::Type(tools.npc_type))
+    };
+    // (the squad spawned this frame and how many of its members came, for its one message and log line)
+    let mut squad_spawn: Option<String> = None;
+    let mut squad_count = 0usize;
     let shift = keys.pressed(KeyCode::ShiftLeft) || keys.pressed(KeyCode::ShiftRight);
     if open {
         // (with the gun list open Up, Down and Enter are the list's, not the NPC types' and the spawn's)
@@ -1940,8 +2006,26 @@ pub(super) fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
         tools.npc_type = (tools.npc_type as i32 + d).rem_euclid(types.len().max(1) as i32) as usize;
         menu_keys(&keys, &mut tools);
         if (keys.just_pressed(KeyCode::Enter) && !gun_list) || tools.click {
-            spawns.push(Spawn { kind: types[tools.npc_type].1, team: tools.npc_team, fight: tools.npc_fight, follow: tools.npc_follow, frozen: false,
-                                at: None, placed: None, again: None, gun: guns.npc });
+            let one = |kind: u32, place: Option<usize>| Spawn { kind, team: tools.npc_team, fight: tools.npc_fight, follow: tools.npc_follow, frozen: false,
+                                                                 at: None, placed: None, again: None, gun: guns.npc, place };
+            match pick {
+                // (a squad's row: its leader at the pointer, the other members at their places in
+                // formation round it, each a placed NPC of its own: `Preset::members`)
+                Some(super::testsquad::Row::Squad(i)) => {
+                    if let Some(p) = presets.0.get(i) {
+                        for (kind, place) in p.members() {
+                            spawns.push(one(kind, place));
+                        }
+                        squad_spawn = Some(p.name.clone());
+                    }
+                }
+                Some(super::testsquad::Row::Type(t)) => {
+                    if let Some(&(_, kind)) = types.get(t) {
+                        spawns.push(one(kind, None));
+                    }
+                }
+                None => {}
+            }
         }
     } else {
         // (J is the next turret's team while the object menu has a turret picked, #538, and Once / Stays
@@ -1965,7 +2049,7 @@ pub(super) fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
                             None
                         })
                 });
-                let spawn = |kind: u32, placed: Option<bf_viewer::bf::character_type::Placement>| Spawn { kind, team: *team, fight: *fight, follow: *follow, frozen: *frozen,
+                let spawn = |kind: u32, placed: Option<bf_viewer::bf::character_type::Placement>| Spawn { kind, place: None, team: *team, fight: *fight, follow: *follow, frozen: *frozen,
                                                                                               at: *at, placed, again: None, gun };
                 match (npc_kind(&game.0, character), npc_placement(&game.0, character)) {
                     (Some(kind), _) => spawns.push(spawn(kind, None)),
@@ -1989,12 +2073,12 @@ pub(super) fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
     for r in asks.take(|t| matches!(t, super::editor::Thing::Npc { .. })) {
         let super::editor::Thing::Npc { id, kind, team, fight, follow, frozen, placement, weapon } = r.thing else { continue };
         let placed = placement.and_then(|p| game.0.placements.iter().find(|q| q.name == p).cloned());
-        spawns.push(Spawn { kind, team, fight, follow, frozen, at: Some((r.at.xz(), Some(r.at.y + STEP_UP), Some(r.yaw))), placed,
+        spawns.push(Spawn { kind, place: None, team, fight, follow, frozen, at: Some((r.at.xz(), Some(r.at.y + STEP_UP), Some(r.yaw))), placed,
                             again: Some((r.same.then_some(id), r.id)), gun: weapon });
     }
     let log = std::env::var("BF_TOOLS_LOG").is_ok();
     let (origin, dir) = crosshair(&player, &tools);
-    for Spawn { kind, team, fight, follow, frozen, at, placed, again, gun } in spawns {
+    for Spawn { kind, place, team, fight, follow, frozen, at, placed, again, gun } in spawns {
         let ground = match at {
             // (#674) a place past the edge of a map that ends at its ground (an NPC put down before the ground was made
             // smaller, made again from its map file) on the ground inside it, not in the void (play_editor_edge.rs)
@@ -2046,6 +2130,14 @@ pub(super) fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
         m.yaw = at.and_then(|a| a.2).unwrap_or_else(|| npc_facing(&player, ground, turn));
         m.cam_yaw = m.yaw;
         m.face_yaw = Some(m.yaw);
+        // (a squad's other members: their places in formation round the leader at the clicked point)
+        let mut feet = ground;
+        if let Some(place) = place {
+            let yaw = m.yaw;
+            super::place_in_formation(&mut m, Some((ground, yaw)), place);
+            feet = Vec3::new(m.position.x, m.position.y + GROUND, m.position.z);
+            m.fall_from = feet.y;
+        }
         m.team = team;
         let npc = Npc { id, fight, face: m.yaw, follow };
         m.npc = Some(npc);
@@ -2069,15 +2161,26 @@ pub(super) fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
             let from = placed.as_ref().map_or(String::new(), |pl| format!(", placement h_{:08x} [{}] weapons {:?} personality h_{:08x}", pl.name, pl.archive,
                 pl.weapons.iter().map(|(w, _)| game.0.weapons.get(w).map_or(format!("h_{w:08x}"), |d| d.label.clone())).collect::<Vec<_>>(), pl.ai.personalities[0]));
             let gun = gun.map_or(String::new(), |g| format!(", gun {}", super::gun_choice::gun_label(&game.0.weapons, Some(g))));
-            println!("t {:.2}: NPC {id}: {label} at {ground:.2} facing {:.0} deg, type h_{kind:08x}{from}{gun}", player.sim_time, m.yaw.to_degrees());
+            println!("t {:.2}: NPC {id}: {label} at {feet:.2} facing {:.0} deg, type h_{kind:08x}{from}{gun}", player.sim_time, m.yaw.to_degrees());
         }
         // (the selection says what its undo or paste did: play_editor_select.rs)
         if again.is_none() {
             status.message = Some((format!("Spawned {label}"), MESSAGE_TIME));
         }
         let thing = super::editor::Thing::Npc { id, kind, team, fight, follow, frozen, placement: placed.as_ref().map(|pl| pl.name), weapon: gun };
-        placements.add_as(number, thing, ground, m.yaw, false, None);
+        placements.add_as(number, thing, feet, m.yaw, false, None);
+        if squad_spawn.is_some() {
+            squad_count += 1;
+        }
         squad.0.push(m);
+    }
+    // (a squad's: one message and one log line after its members')
+    if let (Some(name), true) = (squad_spawn, squad_count > 0) {
+        let words = format!("Spawned {name} ({squad_count} NPCs)");
+        status.message = Some((words.clone(), MESSAGE_TIME));
+        if log {
+            println!("t {:.2}: {words}", player.sim_time);
+        }
     }
     let aimed = npc_at(&squad, origin, dir);
     for (nth, act) in acts.into_iter().enumerate() {
@@ -2194,17 +2297,22 @@ pub(super) fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
         let out = squad.0.iter().filter(|m| m.npc.is_some()).count();
         if guns.open == Some(Panel::Npcs) {
             let now = super::gun_choice::gun_label(&game.0.weapons, guns.npc);
-            super::gun_choice::show(&mut seam, Panel::Npcs, &guns, format!("the next NPCs hold: {now}\n{out} spawned: a row picks their gun\na click in the world spawns one"));
+            let what = if matches!(pick, Some(super::testsquad::Row::Squad(_))) { "the squad" } else { "one" };
+            super::gun_choice::show(&mut seam, Panel::Npcs, &guns, format!("the next NPCs hold: {now}\n{out} spawned: a row picks their gun\na click in the world spawns {what}"));
             return;
         }
         let tool = seam.of(Panel::Npcs);
-        tool.rows_of("npcs", types.len(), || type_rows(&game.0, types));
-        tool.pick = Some(tools.npc_type).filter(|&i| i < types.len());
+        let squads = presets.0.len();
+        tool.rows_of("npcs", squads + types.len(), || npc_rows(&game.0, presets, types));
+        tool.pick = tools.npc_edit_row(squads, types.len());
         let at = aim_word(&tools);
         let gun = guns.npc.map_or(NPC_OWN_GUN.to_string(), |g| super::gun_choice::gun_label(&game.0.weapons, Some(g)));
         // (the turn on a line of its own, as the object copy's note has it)
-        tool.show(npc_buttons(&tools, &gun), format!("turned {:.0} deg\n{out} spawned: a click in the world spawns one\nJ ; ' Delete: the NPC under {at}",
-                                                     tools.npc_turn.to_degrees()));
+        let click = match pick {
+            Some(super::testsquad::Row::Squad(_)) => "a click in the world spawns the squad",
+            _ => "a click in the world spawns one",
+        };
+        tool.show(npc_buttons(&tools, &gun), format!("turned {:.0} deg\n{out} spawned: {click}\nJ ; ' Delete: the NPC under {at}", tools.npc_turn.to_degrees()));
     }
 }
 
@@ -3342,5 +3450,23 @@ mod tests {
         let names = |pick| npc_keys_outside_menu(&keys, pick).iter().map(|h| format!("{h:?}")).collect::<Vec<_>>();
         assert_eq!(names(false), ["Team(Aim, None)", "Fight(Aim)", "Follow(Aim, None)"]);
         assert_eq!(names(true), ["Fight(Aim)", "Follow(Aim, None)"]);
+    }
+
+    /// The NPC menu's rows in the map editor: the predefined squads before the types, as the squad
+    /// menu's list has them (`testsquad.rs`), and the pick the menu had in play (`npc_type`) until a
+    /// row is picked in the map editor.
+    #[test]
+    fn the_npc_menus_squads_stand_before_the_types_in_the_map_editor() {
+        use super::super::testsquad::{row, Row};
+        let mut tools = Tools { npc_type: 1, ..Tools::default() };
+        // (until a row is picked in the map editor: the type `npc_type`'s row, after six squads)
+        assert_eq!(tools.npc_edit_row(6, 3), Some(7));
+        assert_eq!(tools.npc_edit_row(6, 3).map(|r| row(r, 6)), Some(Row::Type(1)));
+        tools.npc_row = Some(2);
+        assert_eq!(tools.npc_edit_row(6, 3).map(|r| row(r, 6)), Some(Row::Squad(2)));
+        assert_eq!(row(8, 6), Row::Type(2));
+        // (a row past the list: none, as when a map has fewer types than the pick's own)
+        tools.npc_row = Some(9);
+        assert_eq!(tools.npc_edit_row(6, 3), None);
     }
 }

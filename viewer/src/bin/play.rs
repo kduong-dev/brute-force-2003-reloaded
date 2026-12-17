@@ -1111,27 +1111,35 @@ fn squad_around(start: usize, origin: Option<(Vec3, f32)>, deathmatch: bool, spa
 /// (#714, `into_cave`). `squad_around`'s, and the test map's squad menu's for a member it adds (#302,
 /// play_testsquad.rs).
 fn place_in_formation(m: &mut Player, origin: Option<(Vec3, f32)>, place: usize) {
+    m.position = formation_place(origin, place);
+    m.prev_xz = Vec2::new(m.position.x, m.position.z);
+    m.surface = usize::MAX;
+}
+
+/// Where formation place `place` round `origin` is, as `Player::position` holds it (its y `GROUND`
+/// under the feet): `place_in_formation`'s placement, which the squad's see-through copies share
+/// (play_npc_ghost.rs).
+fn formation_place(origin: Option<(Vec3, f32)>, place: usize) -> Vec3 {
     let f = FORMATION[place % FORMATION.len()];
     let top = origin.map_or(GROUND, |(at, _)| at.y + 1.0);
-    m.position = match origin {
+    let mut position = match origin {
         Some((at, yaw)) => Vec3::new(at.x, 0.0, at.z) + Quat::from_rotation_y(yaw) * Vec3::new(f.x * 0.5, 0.0, f.y * 0.5),
         None => Vec3::new(f.x, 0.0, f.y),
     };
-    if let Some(on) = editor_edge::onto_ground(m.position.xz(), world::Body::Character) {
-        m.position = Vec3::new(on.x, 0.0, on.z);
+    if let Some(on) = editor_edge::onto_ground(position.xz(), world::Body::Character) {
+        position = Vec3::new(on.x, 0.0, on.z);
     }
     // (#714: a place in the rock, or round a leader in a cave in the hill past it, in his cave)
     if let (Some(a), Some((at, _))) = (world::arena(), origin) {
-        m.position = into_cave(&a, m.position, at, top);
+        position = into_cave(&a, position, at, top);
     }
     if let Some(a) = world::arena() {
-        let feet = stand_y(m.position.x, m.position.z, top, world::Body::Character);
-        let q = a.push_out(Vec2::new(m.position.x, m.position.z), BODY_RADIUS, feet, feet + BODY_HEIGHT, STEP_UP, world::Body::Character);
-        m.position = Vec3::new(q.x, 0.0, q.y);
+        let feet = stand_y(position.x, position.z, top, world::Body::Character);
+        let q = a.push_out(Vec2::new(position.x, position.z), BODY_RADIUS, feet, feet + BODY_HEIGHT, STEP_UP, world::Body::Character);
+        position = Vec3::new(q.x, 0.0, q.y);
     }
-    m.position.y = stand_y(m.position.x, m.position.z, top, world::Body::Character) - GROUND;
-    m.prev_xz = Vec2::new(m.position.x, m.position.z);
-    m.surface = usize::MAX;
+    position.y = stand_y(position.x, position.z, top, world::Body::Character) - GROUND;
+    position
 }
 
 /// Test hook: BF_TEST_TARGET=1 stands `m`, the first squadmate, 8 m in front of a BF_TEST_GOTO
