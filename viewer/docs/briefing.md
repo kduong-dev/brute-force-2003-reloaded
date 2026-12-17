@@ -86,21 +86,32 @@ BF_MOVIES=m00 cargo run --bin bf_play
 ### Converting the movies
 
 As the front end's (menu.md), once: JPEG frames at 30 a second and the sound mixed to stereo,
-into `decompiled/movies/<name>/` (git-ignored, never committed). The tracks are picked by their
-Bink track id (`0:i:N`), not by their order in the file: Campaign_Intro and mb02 list track 1
-last, so `0:a:N` would take the wrong ones.
+into `decompiled/movies/<name>/` (git-ignored, never committed). `tools/convert_movies.py`
+converts all 40 movies in `Brute Force/data/movies/` (all 35 the campaign lists, the opening,
+menu background, credits and `end-mission`) and names each folder as the campaign list names it
+without `.bik` (`mb01`, `M01_CS2`, `hawk_intro_final`, `EndGame` ...): the disc's file names have
+other capitals (`MB01.bik`, `Hawk_Intro_Final.bik`), so they work on Windows but not on a
+case-sensitive file system. It reads the campaign list from
+`decompiled/xml/common/campaign-bf.xml` (run `build_decompiled.py` first), skips
+folders already complete, and takes ffmpeg from `--ffmpeg`, `BF_FFMPEG`, PATH or imageio-ffmpeg:
+
+```
+python tools/convert_movies.py
+```
+
+The recipe it follows, for any movie not named `menuBack`, `credits` or `end-mission`: frames at
+30 a second, and the four tracks mixed to stereo. Tracks are picked by their Bink track id
+(`0:i:N`), not by their order in the file: Campaign_Intro and mb02 list track 1 last, so `0:a:N`
+would take the wrong ones. `menuBack` is 15 fps with no sound; `credits` and `end-mission` have
+track 0 alone.
 
 ```
 mix='[0:i:0]aresample=44100,aformat=channel_layouts=stereo[f];[0:i:3]aresample=44100,aformat=channel_layouts=stereo,volume=0.707[c];[0:i:1]aresample=44100,aformat=channel_layouts=stereo,volume=0.5[e];[0:i:2]aresample=44100,aformat=channel_layouts=stereo,volume=0.707[s];[f][c][e][s]amix=inputs=4:normalize=0,alimiter=limit=0.95:level=0[out]'
-for m in Campaign_Intro Tex_Intro_Final mb01 mb02 Brutus_Intro_Final; do
-  mkdir -p decompiled/movies/$m
-  ffmpeg -i "Brute Force/data/movies/$m.bik" -vf fps=30 -q:v 5 decompiled/movies/$m/%04d.jpg
-  ffmpeg -i "Brute Force/data/movies/$m.bik" -filter_complex "$mix" -map "[out]" -ac 2 -ar 44100 decompiled/movies/$m/audio.wav
-done
+mkdir -p decompiled/movies/Campaign_Intro
+ffmpeg -i "Brute Force/data/movies/Campaign_Intro.bik" -map 0:v:0 -vf fps=30 -q:v 5 decompiled/movies/Campaign_Intro/%04d.jpg -filter_complex "$mix" -map "[out]" -ac 2 -ar 44100 decompiled/movies/Campaign_Intro/audio.wav
 ```
 
-(48.3 s, 47.9 s, 132.7 s, 77.5 s and 72.9 s: 246 MB. The folder is named as the list names the
-movie, without `.bik`; any other mission's movies convert the same way.) Each movie's folder is
+The converted movies are about 1.5 GB in all (489 MB for the first 10). Each movie's folder is
 looked for as [game-files.md](game-files.md) says (#762): beside `BF_DATA_DIR`'s folder (a git
 worktree's), in `game\converted\movies\` beside the exe (a player's copy), then in `decompiled\`
 beside `viewer\` and under the working folder.
@@ -172,13 +183,24 @@ level's start".)
   list. Called from a map (the end screen's Continue, a zone's end), the map's camera and HUD go
   with its state (`end_play`): the movies showed clean in those runs.
 * Post-movies (MB17, EndGame, credits, epilogue) play through the same path with their box at
-  (60, 60), unchecked against footage.
+  (60, 60), checked with `BF_MOVIES` and `BF_MOVIES_LOG` but not compared against footage or
+  reached through an end-of-zone playthrough.
 
 ## How it was checked
 
 Against `todo/28-tutorial/`: take01 (the three movies after a new campaign), take02 (skips) and
 take12 (mb02 after the end screen), the demo with `BF_MUTE=1 BF_BACKGROUND=1 BF_MOVIES=m00` and
 `BF_CAPTURE`, frames side by side.
+
+* **All the movies.** `python tools/convert_movies.py` converted the 30 missing movies (40,156
+  frames, 984 MB; the 10 earlier folders were skipped), so `decompiled/movies/` has all 40
+  folders, the 35 campaign ones named as the list names them. With `BF_MUTE=1 BF_BACKGROUND=1
+  BF_SETTINGS=none BF_MOVIES_LOG=1 BF_SOUND_LOG=1` and `BF_MOVIES_SKIP` under `BF_CAPTURE`,
+  Reloaded started every movie and its sound (no `no frames` line): m02 zone 0's mb04,
+  hawk_intro_final and M02_CS1; m01 zone 1's M01_CS2; m09 zone 3's post-movie MB17; m14 zone
+  3's post-movies EndGame, credits and epilogue_final. `BF_MOVIES=m02 BF_MOVIES_AT=170`
+  captured M02_CS1's picture (its frame at 2.5 s). The new movies weren't compared against
+  footage.
 
 * **Timing.** In take01 Campaign_Intro's sound starts at 35.84 s; its report is on screen from
   54.40 s (the first glyph) to 71.32 s, the cloning archive from 73.32 s to 83.33 s, mb01's text

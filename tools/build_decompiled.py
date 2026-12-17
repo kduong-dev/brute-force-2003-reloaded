@@ -12,6 +12,8 @@ Output (decompiled/):
   xml/<level>/ every .xmb decoded to .xml (English-only for localised files)
   scripts/<level>/  .gscr level scripts (plain text in the archives)
   textures/<level>/ every texture as PNG + index.csv
+
+Movies are converted separately by tools/convert_movies.py (it needs ffmpeg).
 """
 import argparse
 import contextlib
@@ -192,6 +194,7 @@ improve; everything here is derived output, the originals are untouched.
 | `scripts/<level>/` | Level `.gscr` scripts (already plain text in the archives) | copied |
 | `characters/` | Brutus, Flint, Hawk and Tex as glTF 2.0 (`.glb`): textured skinned mesh, full skeleton and every animation in their motion set (names are hashes), plus a bind-pose preview PNG. Opens in Blender, three.js, Windows 3D Viewer, etc. | `char_render.py` + `gltf_export.py` |
 | `textures/<level>/` | Every texture as PNG (top mip) plus `index.csv` (format, size, mips, offset). P8 bump maps are converted to normal maps with the palette from `default.xbe`; cube maps are 6 faces side by side (+X -X +Y -Y +Z -Z) | `tex_tool.py` |
+| `movies/<name>/` | Every movie's JPEG frames and stereo sound, named as the campaign list names it (see `viewer/docs/briefing.md` and `menu.md`) | `convert_movies.py` + ffmpeg |
 
 `<level>` is the archive name in `Brute Force/data/` (`common`, `e01`, `m01_a`, `mp1`, `sdm_e01`, `tutorial`, ...).
 
@@ -207,8 +210,8 @@ improve; everything here is derived output, the originals are untouched.
 ## Not here yet
 
 * Static level meshes / props (`objects-*.ivd`; only characters are exported), collision
-  (`.ipn`), effects (`.ale`), sound banks
-  (`.xwb`/`.mem`, see `xwb_tool.py`) and movies (`.bik`) are not converted yet.
+  (`.ipn`), effects (`.ale`) and sound banks (`.xwb`/`.mem`, see `xwb_tool.py`) are not
+  converted yet. Movies are made by `tools/convert_movies.py`.
 '''
 
 

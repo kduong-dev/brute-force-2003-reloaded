@@ -676,6 +676,8 @@ done
 ffmpeg -i "Brute Force/data/movies/credits.bik" -map 0:a:0 -ac 2 -ar 44100 decompiled/movies/credits/audio.wav
 ```
 
+(`python tools/convert_movies.py` does these and every other movie: all 40, with the campaign's
+names, in one run. The commands above are the recipe it follows.)
 (10 s, 15.7 s, 67 s and the credits 150 s, 163 MB; a movie without frames is left out. Each
 movie's folder is looked for as [game-files.md](game-files.md) says (#762): beside `BF_DATA_DIR`'s
 folder (`..\converted`, then the `decompiled\` beside its `Brute Force` folder, as a git worktree has
