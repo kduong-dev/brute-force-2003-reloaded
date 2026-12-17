@@ -35,7 +35,7 @@ all below.
 * [Which copy of a texture (#284)](which-copy-of-a-texture.md)
 * [Which level's data (#338)](which-levels-data.md)
 * [Mip levels and filtering (#257)](mip-levels-and-filtering.md)
-* [Level transforms, object types and the glow material](placements-and-materials.md)
+* [Level transforms, object types, the glow material and two-sided materials (#781)](placements-and-materials.md)
 * [Other maps: the squad deathmatch maps, the terrain grid per level, the baked terrain light](other-maps.md)
 * [Liquid surfaces (#4)](liquid-surfaces.md)
 * [Liquids aren't solid; what a liquid does to a character (#152)](liquids-and-characters.md)

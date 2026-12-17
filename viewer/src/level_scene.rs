@@ -1025,7 +1025,64 @@ pub const GLOW_SHELL: u32 = 0xF539_FE8C;
 const SELF_LIT_BLEND_MODE: u32 = 0x0F5A_E13F;
 const SELF_LIT_BLENDED: u32 = 0x17AB_A73C;
 const SELF_LIT_UNBLENDED: u32 = 0x1A08_F318;
-const SELF_LIT_TWO_SIDED: u32 = 0x1895_4F8D;
+const SELF_LIT_TWO_SIDED: u32 = ENABLE_TWO_SIDED;
+
+/// `enable-two-sided` (h_18954f8d, its name recovered by hashing for #686's leads): the material
+/// constant by which a material class draws both faces. Each class that reads it keeps it in a
+/// byte of its own (the handlers in its constant map) and, when it's set, writes CULLMODE none
+/// (0) to the render-state cache's slot [0x4698e0]+0xf0 before it draws. In the levels' materials
+/// files it is set on 396 BF_CA (h_02dca948) and 63 BF_CAS (h_1c5f7aab) cut-outs, which are drawn
+/// both faces anyway (`CUTOUT_TYPES`), the lit classes `two_sided` reads (#781) and 41 self-lit
+/// ones (`SELF_LIT_TWO_SIDED`: the textured h_f8fdcbd7 in 39 levels' files, common's untextured
+/// h_160c3f8b and h_17352565). The level path still culls the self-lit ones: `material` reads
+/// neither `SelfLit::two_sided` nor a textured one's flag. They belong to #306.
+pub const ENABLE_TWO_SIDED: u32 = 0x1895_4F8D;
+/// Color-Specular-Bump (`BF_CSB_rtMaterial`, h_eae6073b, the most common scenery class): its
+/// constant map keeps `enable-two-sided` in byte +0x58 (0x9dec1); 257 of its 2929 materials have
+/// it set, on 40 levels (m01_a's spiral stairwell, sdm_e34's hangar roof).
+const CSB_SHADER: u32 = 0xEAE6_073B;
+/// Color-Specular (`BF_CS_rtMaterial`, h_e938eea6): `enable-two-sided` in byte +0x59 (0x9c941);
+/// 194 of its 2538 materials have it set, on 42 levels and mp_common.
+const CS_SHADER: u32 = 0xE938_EEA6;
+/// Color (h_0eb77796, `BF_C_rtMaterial` by hashing the class name; its id is written at 0x95582):
+/// `enable-two-sided` in byte +0x2c (0x9576d); 47 of its 102 entries in the materials files have it
+/// set, all one untextured material, h_f5dacc2e (44 levels' files and three of mp_common's).
+const COLOR_SHADER: u32 = 0x0EB7_7796;
+
+/// How a two-sided scenery material lights its far face (`two_sided`). Both are the game's
+/// pair-and-ambient light (the vertex programs' oD0 / oB0); the lamps (`lamps.wgsl`) light the far
+/// face by the normal Bevy hands the shader, so a `Flipped` far face takes them by the turned
+/// normal, where the game's lamp pass (program 0x50, `FUN_0009cc60`) works its lamps out against the
+/// stored normal on both faces (and Color has none: its draw FUN_00095a10 returns at once in the
+/// lamp pass). Not done: a follow-up.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum FarFace {
+    /// lit as the near face, by the stored normal: Color-Specular-Bump's set-up (0x9dee0) writes
+    /// CULLMODE none (0x9df4d) and nothing else, so two-sided lighting stays off and both faces
+    /// take the front colours its program 0x18 lights against the stored normal (the program
+    /// writes no back colours). Bevy: no culling, `double_sided` off, as the grass is drawn.
+    StoredNormal,
+    /// lit by the stored normal turned round: Color-Specular's set-up (`FUN_0009c960`, 0x9c9b4) and
+    /// Color's (`FUN_00095810`, 0x95872) write CULLMODE none and TWOSIDEDLIGHTING on (the cache's
+    /// slot +0x604: Xbox render state 0x8d by the slot table at 0x4069d8), and their vertex
+    /// programs (0x19 and 2) light the back colours oB0 against -n. Bevy: no culling,
+    /// `double_sided` on, which turns a back face's normal round.
+    Flipped,
+}
+
+/// Whether scenery material `id` draws both faces, and how it lights the far one (`FarFace`): a
+/// Color-Specular-Bump, Color-Specular or Color material with `enable-two-sided` set (#781). A
+/// skin wrapper answers for the material it wraps (`Game::add_materials`). The cut-outs, which
+/// read the same flag, are drawn both faces by their type (`material`). The self-lit class reads
+/// it too (`self_lit_blend`), but the level path still culls those (#306).
+pub fn two_sided(game: &Game, id: u32) -> Option<FarFace> {
+    let set = game.material_constant(id, ENABLE_TWO_SIDED).and_then(|v| v.first().copied()).is_some_and(|v| v != 0.0);
+    match game.material_type(id) {
+        CSB_SHADER if set => Some(FarFace::StoredNormal),
+        CS_SHADER | COLOR_SHADER if set => Some(FarFace::Flipped),
+        _ => None,
+    }
+}
 
 /// How the game blends an untextured self-lit material (`self_lit`, FUN_0008fd20).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1655,8 +1712,10 @@ fn image_with(images: &mut Assets<Image>, mips: &Mips, address: [Address; 2]) ->
 }
 
 /// A level material: its colour texture; for the cut-out types (and `cutout`) the texture's
-/// alpha, or its "alpha" texture's, cuts it out (a terrain layer's "alpha" is its blend mask). The
-/// map editor's paint makes its ground textures' with it too (#195, play_editor_paint.rs).
+/// alpha, or its "alpha" texture's, cuts it out (a terrain layer's "alpha" is its blend mask).
+/// Back faces are culled, but for the cut-outs, and for a lit class's material that has
+/// `enable-two-sided` (`two_sided`, #781). The map editor's paint makes its ground textures' with
+/// it too (#195, play_editor_paint.rs).
 pub fn material(game: &mut Game, images: &mut Assets<Image>, materials: &mut Assets<LevelMaterial>, lamps: &Lamps,
             cache: &mut HashMap<u32, Handle<LevelMaterial>>, id: u32, unlit: bool, cutout: bool) -> Handle<LevelMaterial> {
     if let Some(m) = cache.get(&id) {
@@ -1697,8 +1756,12 @@ pub fn material(game: &mut Game, images: &mut Assets<Image>, materials: &mut Ass
             let s = px.chunks_exact(4).fold([0f32; 4], |a, p| [a[0] + p[0] as f32, a[1] + p[1] as f32, a[2] + p[2] as f32, a[3] + p[3] as f32]);
             (w, h, s.map(|v| (v / n) as u8))
         });
-        eprintln!("material h_{id:08x} type h_{:08x} texture {:x?} alpha {:x?} {:?} glow {:?} wrap alpha {:?}", game.material_type(id), tex,
-                  game.material_alpha_texture(id), avg, game.material_constant(id, GLOW_TEXTURE), game.material_constant(id, H_WRAP_ALPHA));
+        // (#781: `enable-two-sided` as the material has it, and how it's drawn, `two_sided`: None
+        // culls back faces unless it's a cut-out; a self-lit one with the flag is still culled
+        // here, #306)
+        eprintln!("material h_{id:08x} type h_{:08x} texture {:x?} alpha {:x?} {:?} glow {:?} wrap alpha {:?} two-sided {:?} {:?}", game.material_type(id), tex,
+                  game.material_alpha_texture(id), avg, game.material_constant(id, GLOW_TEXTURE), game.material_constant(id, H_WRAP_ALPHA),
+                  game.material_constant(id, ENABLE_TWO_SIDED), two_sided(game, id));
     }
     let address = game.material_texture(id).map_or_else(Default::default, |t| game.texture_address(id, t));
     if let Some(mut mips) = game.material_texture(id).and_then(|t| game.texture_mips(t)) {
@@ -1722,6 +1785,13 @@ pub fn material(game: &mut Game, images: &mut Assets<Image>, materials: &mut Ass
             mat.alpha_mode = AlphaMode::Add;
             mat.unlit = true;
         }
+    }
+    // both faces of a lit class's material with `enable-two-sided` (#781: m01_a's stairwell
+    // platforms, whose stored normals point down, were culled seen from above), the far one lit
+    // as its class lights it (`FarFace`)
+    if let Some(far) = two_sided(game, id) {
+        mat.cull_mode = None;
+        mat.double_sided = far == FarFace::Flipped;
     }
     let h = materials.add(LevelMaterial { base: mat, extension: lamps.clone() });
     cache.insert(id, h.clone());
@@ -2483,6 +2553,45 @@ mod tests {
         m.children = vec![el("h_060d1a30", vec![])];
         m.children[0].children = children;
         m
+    }
+
+    /// #781: `enable-two-sided` by class, on the data's materials. m01_a's stairwell platform
+    /// h_1a446afe wraps the Color-Specular-Bump h_1bdaef15 (flag 1): both faces, lit by the stored
+    /// normal; its floor h_13de86b7 wraps h_1ac60655 (flag 0): culled. m01_a's Color-Specular
+    /// h_fd8ea1eb (flag 1) and the Color material h_f5dacc2e (flag 1, untextured, in 44 levels'
+    /// files) turn the far face's normal round. A cut-out with the flag isn't `two_sided`'s (it's
+    /// drawn both faces by its type), nor is a Color-Specular without the constant.
+    #[test]
+    fn two_sided_materials_by_class() {
+        use crate::bf::bxml::{Element, SchemaSet};
+        let mut game = Game::empty(SchemaSet::default());
+        // (the Color-Specular-Bump constants as m01_a's file has them, the flag 1 or 0; the Color
+        // material's)
+        let shine = |two: &'static [f32]| -> [(&'static str, &'static [f32]); 8] {
+            [("ambient", &[1.0, 1.0, 1.0]), ("color", &[1.0, 1.0, 1.0]), ("h_16e7f952", &[1.0, 1.0, 1.0]), ("h_e1664805", &[0.2]),
+             ("h_e7604658", &[0.8]), ("alpha", &[1.0]), ("h_18954f8d", two), ("h_eef8ff1c", &[0.0])]
+        };
+        let (on, off) = (shine(&[1.0]), shine(&[0.0]));
+        let colour: &[(&str, &[f32])] = &[("ambient", &[1.0, 1.0, 1.0]), ("color", &[1.0, 1.0, 1.0]), ("alpha", &[1.0]), ("h_18954f8d", &[1.0])];
+        let no_flag: &[(&str, &[f32])] = &[("ambient", &[1.0, 1.0, 1.0]), ("color", &[1.0, 1.0, 1.0]), ("alpha", &[1.0])];
+        let wrapper = |name: u32| material_element(name, 0xEB58_AB52, &[], &[("h_edca4b16", &[1.0]), ("h_e59d69a0", &[255.0])]);
+        let root = Element { name: h("materials"), attrs: vec![], children: vec![
+            wrapper(0x1A44_6AFE), material_element(0x1BDA_EF15, CSB_SHADER, &[(h("color"), "h_068dcad1"), (0xED0B_519D, "h_0393898e")], &on),
+            wrapper(0x13DE_86B7), material_element(0x1AC6_0655, CSB_SHADER, &[(h("color"), "h_fabf2ecc"), (0xED0B_519D, "h_0393898e")], &off),
+            material_element(0xFD8E_A1EB, CS_SHADER, &[(h("color"), "h_f8f66907")], &on),
+            material_element(0xF5DA_CC2E, COLOR_SHADER, &[(h("color"), "")], colour),
+            material_element(0x0000_0001, CUTOUT_TYPES[0], &[(h("color"), "h_f94c4ea8")], colour),
+            material_element(0x0000_0002, CS_SHADER, &[(h("color"), "h_f8f66907")], no_flag),
+        ], text: None };
+        game.add_materials(&root, |_| true);
+        assert_eq!(two_sided(&game, 0x1A44_6AFE), Some(FarFace::StoredNormal));
+        assert_eq!(two_sided(&game, 0x1BDA_EF15), Some(FarFace::StoredNormal));
+        assert_eq!(two_sided(&game, 0x13DE_86B7), None);
+        assert_eq!(two_sided(&game, 0xFD8E_A1EB), Some(FarFace::Flipped));
+        assert_eq!(two_sided(&game, 0xF5DA_CC2E), Some(FarFace::Flipped));
+        assert_eq!(two_sided(&game, 0x0000_0001), None);
+        assert_eq!(two_sided(&game, 0x0000_0002), None);
+        assert_eq!(h("enable-two-sided"), ENABLE_TWO_SIDED);
     }
 
     /// #300: the self-lit rule (FUN_0008fd20) on the data's materials. The placed Sentry's lights
