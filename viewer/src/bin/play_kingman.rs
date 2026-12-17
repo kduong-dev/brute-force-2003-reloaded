@@ -16,10 +16,12 @@
 //!    stamina update off.
 //!
 //! **What Reloaded does**: `Kingman` is the passive `SkillKind`: `holder_item` names the briefcase
-//! (`show_case` mounts its model as a child of the character's left-hand joint, at the hardpoint,
-//! like the Molotov Mutant's bottle), and `died` marks `Skill::dropped` (`drop_case` spawns the
-//! briefcase as a late `inventory-object` pickup where the hand was, at the character's last posed
-//! model frame, once). The pickup is taken by `item_pickups::take_items` as any mission item.
+//! (`show_case` mounts its model as a child of the character's left-hand joint, the briefcase's
+//! own `FOREGRIP` hardpoint h_ea5e02f2 lined up with the hand's h_f8474385, as the item-in-hand
+//! holder does and the Molotov Mutant's bottle is), and `died` marks `Skill::dropped` (`drop_case`
+//! spawns the briefcase as a late `inventory-object` pickup where the hand was, at the
+//! character's last posed model frame, once). The pickup is taken by `item_pickups::take_items`
+//! as any mission item.
 //! The briefcase is placed by the drop alone: no m03_c level placement has it. The intro Kingman
 //! h_ed60285c is removed by a destroyer (Act::Destroy), not killed, so it drops none; the boss
 //! copy h_f1d64445, spawned by h_1fa5db0d from the placed character h_e9462022, drops the one the
@@ -97,6 +99,10 @@ struct Case {
     kind: u32,
     /// each geoset's mesh and material with its part's place in the model's frame
     parts: Vec<(Handle<Mesh>, Handle<StandardMaterial>, Transform)>,
+    /// where the left hand holds it (the model's `FOREGRIP`, h_ea5e02f2: the item-in-hand
+    /// holder's +0x6c, 0x13da00, names it, docs/code-map/skills-and-stamina.md): the briefcase is
+    /// mounted by it, as the Molotov bottle is; None without one (the model's origin at the hand)
+    grip: Option<Hardpoint>,
 }
 
 /// A briefcase in the left hand of the character `Who` (its model, a child of the hand's joint).
@@ -144,6 +150,7 @@ fn load_case(mut commands: Commands, mut game: ResMut<GameData>, mut meshes: Res
                         case.parts.push((mesh, mat, Transform::from_translation(p.offset).with_rotation(p.rotation)));
                     }
                 }
+                case.grip = m.hardpoints.get(&weapon::FOREGRIP).copied();
                 if std::env::var("BF_SKILL_LOG").is_ok() {
                     for (k, hp) in &m.hardpoints {
                         println!("kingman: the briefcase's hardpoint h_{k:08x} at {:.3} turned {:.3}", hp.point, hp.rot);
@@ -164,9 +171,10 @@ fn carries_case(u: &Player, item: u32) -> bool {
 }
 
 /// The briefcase in each Kingman's left hand: attached to the joint of the character model's
-/// hardpoint (game-options' h_0e13b0f0, h_f8474385 = the left hand) at the hardpoint's point and
-/// turn, like the Molotov Mutant's bottle (`show_bottle`); taken away when he dies or loses the
-/// holder item.
+/// hardpoint (game-options' h_0e13b0f0, h_f8474385 = the left hand), the briefcase's own
+/// `FOREGRIP` hardpoint (h_ea5e02f2) lined up with it (`Hardpoint::mount`), as the item-in-hand
+/// holder (vtable 0x39cfe0, +0x6c = 0x13da00) mounts it and the Molotov Mutant's bottle is
+/// (`show_bottle`); taken away when he dies or loses the holder item.
 fn show_case(mut commands: Commands, case: Option<Res<Case>>, game: Res<GameData>, player: Res<Player>, squad: Res<Squad>,
              shown: Query<(Entity, &CaseOf)>) {
     let Some(case) = case else { return };
@@ -187,7 +195,8 @@ fn show_case(mut commands: Commands, case: Option<Res<Case>>, game: Res<GameData
         let Some((joint, hp)) = u.loaded.as_ref().and_then(|l| l.model.hardpoints.get(&hardpoint).map(|&(bone, hp)| (l.joints[bone], hp))) else {
             continue;
         };
-        let e = commands.spawn((Transform::from_translation(hp.point).with_rotation(hp.rot), Visibility::Inherited,
+        let (rotation, translation) = case.grip.map_or((hp.rot, hp.point), |grip| hp.mount(&grip));
+        let e = commands.spawn((Transform::from_translation(translation).with_rotation(rotation), Visibility::Inherited,
                                 Name::new("Kingman's briefcase"), CaseOf(u.who()), ChildOf(joint))).id();
         for (mesh, mat, at) in &case.parts {
             commands.spawn((Mesh3d(mesh.clone()), MeshMaterial3d(mat.clone()), *at, ChildOf(e)));

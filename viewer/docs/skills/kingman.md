@@ -18,6 +18,13 @@
   "Kingman's Briefcase", objecttypes-m03_c.xml line 5519).
 * **The held briefcase**: the skill's item holder (+0x68, FUN_0014ac90) is at the hardpoint, and
   the skill's +0x5c (0x13da90) fills it with the item type when the character's inventory is made.
+  The holder is the item-in-hand class (vtable 0x39cfe0): its +0x6c (0x13da00) names the item's
+  hardpoint h_ea5e02f2 (`FOREGRIP`, off_hand_attach), which goes to the character's hardpoint
+  h_f8474385 (SUPPORT_HAND, the left hand), so the item is mounted by it as a gun is by its
+  trigger grip and the Molotov Mutant's bottle by its foregrip (docs/code-map/skills-and-stamina.md).
+  The briefcase's model h_e957126c has that one hardpoint at [0.010, 0.269, -0.009] turned
+  [0.782, -0.618, -0.065, -0.054] (x y z w; the data file stores w x y z): the handle at the top
+  of the case.
 * **The drop at death**: the skill's +0x70 (0x13db10), run by the ragdoll build and by the
   vaporise (FUN_001252b0), lets the item go and places it in the world at the hand, a pickup.
 * **The mission** (m03_c, "The Lonesome Death of Edward Kingman"): both Kingman types
@@ -48,11 +55,12 @@
   `effect_skills` gives skill-set 5 to `play_kingman::kind`, a passive `SkillKind`: `toggle` is
   `Toggle::Refused`, `holder_item` is the briefcase, and `died` marks `Skill::dropped` once.
 * `load_case` loads the briefcase's model once per map (item archetype h_e957126c via
-  `Game::object_meshes` and `WeaponModel::load`), `show_case` attaches its parts to the left-hand
-  joint at hardpoint h_f8474385 while the holder keeps the item, and `drop_case` spawns it as a
-  late `inventory-object` pickup (`LatePickup`, `Placed { tag: inventory-object, kind: h_f81fabb7 }`)
-  where the hand was at the last posed frame. A missing model still spawns the pickup root, so it
-  can be taken.
+  `Game::object_meshes` and `WeaponModel::load`), keeping its `FOREGRIP` hardpoint (`Case::grip`),
+  `show_case` attaches its parts to the left-hand joint at hardpoint h_f8474385 with the model's
+  `FOREGRIP` lined up with it (`Hardpoint::mount`), as the Molotov bottle is mounted while the
+  holder keeps the item, and `drop_case` spawns it as a late `inventory-object` pickup
+  (`LatePickup`, `Placed { tag: inventory-object, kind: h_f81fabb7 }`) where the hand was at the
+  last posed frame. A missing model still spawns the pickup root, so it can be taken.
 * `item_pickups::add_pickup_flag` adds `ItemType::flag_amount` (h_0bd1ac53, 1) to the item's
   `campaign-gameflag` path when the database is 0 and the taker is in a squad (`take_items`).
 * `play_triggers::Triggers::population` implements 0x20b3c0. `Triggers::living` and
@@ -71,6 +79,15 @@ a bioreactive (type 3) hit; `BF_BIO_LOG=1` prints the vaporise.
 
 ### Verified
 
+* **Held orientation**: `BF_SKILL_LOG=1` prints the briefcase's hardpoint h_ea5e02f2 at
+  [0.010, 0.269, -0.009] turned [0.782, -0.618, -0.065, -0.054] (x y z w). In m03_c with
+  `BF_TEST_GIVE_SKILL=5` (Tex carries it) and `BF_VIEW_AT` 1.5 m from his left hand
+  (`BF_MAP=m03_c BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none BF_SCRIPT=m03_farcast_out,15.5
+  BF_TEST_GIVE_SKILL=5 "BF_TEST_WARP=0.2,me,135.17,36.96,0,31.2"
+  BF_VIEW_AT=134.0,32.3,36.0,-132.4,-13.8`), the capture shows the case hanging by its handle
+  from the hand, the body below it. Before the fix the model's origin sat at the hand and the
+  case pointed off along the hand's frame. The drop at [136.49, 32.08, 35.61] at 2.47 s is
+  unchanged.
 * **Unit tests**: `bf_viewer` `a_population_trigger_keeps_its_threshold_and_squad_skip`,
   `the_kingman_block_is_the_shipped_one`; `bf_play` `a_population_trigger_counts_the_living_characters`,
   `a_mission_items_campaign_flag_is_added_when_taken`,
