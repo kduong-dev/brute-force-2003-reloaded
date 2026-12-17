@@ -134,8 +134,10 @@
     way the click will spawn it (toward the controlled
     character's stand-in, turned 15 degrees a notch by the wheel over the world or the Turn buttons;
     the spawn faces the same way: `testtools::npc_facing`). It hides over the editor's panels and
-    goes when the menu closes or play starts. In play the menu is as before: the wheel picks, and a
-    new NPC faces the controlled character ([editor.md](../editor.md) "The NPC's see-through copy").
+    goes when the menu closes or play starts. In play the menu has the same list (the predefined
+    squads first: a squad's members spawn together in formation at the crosshair, `Preset::members`),
+    the wheel picks, and a new NPC faces the controlled character ([editor.md](../editor.md) "The
+    NPC's see-through copy").
   * **Any gun** (#629, play_gun_choice.rs; demo tooling: the game has no such thing, a character's guns
     are its type's and its placement's `weapons`, and a squad mate changes gun only by picking one up). An NPC
     holds the gun its placement or its type gave it unless it's told otherwise: `BF_TEST_NPC`'s ninth value

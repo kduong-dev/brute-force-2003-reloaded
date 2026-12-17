@@ -199,7 +199,7 @@ fn show(mut commands: Commands, tools: Res<Tools>, player: Res<Player>, npcs: Re
     // in the map editor the NPC menu's list has the predefined squads before the types: a squad's
     // four members in their places, or the one type picked
     let want: Option<Vec<(u32, Option<usize>)>> = if tools.edit && tools.panel == Panel::Npcs {
-        match super::testtools::npc_edit_pick(&tools, &presets, npcs.0.len()) {
+        match tools.npc_picked(presets.0.len(), npcs.0.len()) {
             Some(super::testsquad::Row::Squad(i)) => presets.0.get(i).map(|p| p.members()),
             Some(super::testsquad::Row::Type(t)) => npcs.0.get(t).map(|n| vec![(n.1, None)]),
             None => None,

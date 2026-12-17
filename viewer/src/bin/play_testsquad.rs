@@ -148,14 +148,15 @@ pub(super) struct Preset {
 }
 
 /// The place in a predefined squad (`Preset::slots`) its leader takes: Tex's place, the last of
-/// `CHARACTERS` (the campaign's leader, the top of the HUD's squad list). The NPC menu of the map
-/// editor spawns a squad at a click with its leader at the click and the other members at their
-/// places in the formation round it (`place_in_formation`).
+/// `CHARACTERS` (the campaign's leader, the top of the HUD's squad list). The NPC menu spawns a
+/// squad at a click with its leader at the click and the other members at their places in the
+/// formation round it (`place_in_formation`), in play and in the map editor.
 pub(super) const LEADER_PLACE: usize = SQUAD - 1;
 
 impl Preset {
-    /// The members a click spawns from the NPC menu in the map editor (play_testtools.rs `npc_tool`)
-    /// and its see-through copies show (play_npc_ghost.rs): each member's type with its place in the
+    /// The members a click spawns from the NPC menu, in play and in the map editor (play_testtools.rs
+    /// `npc_tool`), and its see-through copies show (play_npc_ghost.rs): each member's type with its
+    /// place in the
     /// formation (`place_in_formation`), None for the leader in `LEADER_PLACE` (Tex's place, at the
     /// click), else the member's own slot (0-2): the other three behind it, as `squad_around` puts
     /// the squad's round its leader. Empty slots are left out.
@@ -164,8 +165,8 @@ impl Preset {
     }
 }
 
-/// The menu's predefined squads (`presets`), made once a map's data is in (`squad_menu`, or the NPC
-/// menu's list in the map editor, `play_testtools.rs` `npc_tool`) and again with each map.
+/// The menu's predefined squads (`presets`), made once a map's data is in (`squad_menu`, or the
+/// NPC menu's list, `play_testtools.rs` `npc_tool`) and again with each map.
 #[derive(Resource, Default)]
 pub(super) struct Presets(pub(super) Vec<Preset>);
 
@@ -422,17 +423,29 @@ impl Default for Row {
 }
 
 /// The row at position `pick` of the list, with `squads` predefined squads before the types (the
-/// NPC menu's list in the map editor is this one too: play_testtools.rs).
+/// NPC menu's list is this one too, in play and in the map editor: play_testtools.rs).
 pub(super) fn row(pick: usize, squads: usize) -> Row {
     if pick < squads { Row::Squad(pick) } else { Row::Type(pick - squads) }
 }
 
 /// Where a row stands in the list (the inverse of `row`).
-fn position(r: Row, squads: usize) -> usize {
+pub(super) fn position(r: Row, squads: usize) -> usize {
     match r {
         Row::Squad(i) => i,
         Row::Type(i) => squads + i,
     }
+}
+
+/// The row `d` rows on from `pick` in the list of `squads` predefined squads and `types`
+/// character types (the squads first: `row`), round at either end; the same pick when the list is
+/// empty. The squad menu's keys, and the NPC menu's in play, move their pick so.
+pub(super) fn step_row(pick: Row, d: i32, squads: usize, types: usize) -> Row {
+    let n = squads + types;
+    if n == 0 {
+        return pick;
+    }
+    let at = (position(pick, squads).min(n - 1) as i32 + d).rem_euclid(n as i32) as usize;
+    row(at, squads)
 }
 
 /// The first row of the window (ROWS rows of a list of `rows`) that holds position `at`, moved as
@@ -812,8 +825,7 @@ fn squad_menu(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, scroll: R
         let step = |k: KeyCode| (!gun_list && keys.just_pressed(k)) as i32;
         let wheel = if gun_list { 0 } else if scroll.delta.y < 0.0 { 1 } else if scroll.delta.y > 0.0 { -1 } else { 0 };
         let d = step(KeyCode::ArrowDown) - step(KeyCode::ArrowUp) + wheel + ROWS as i32 * (step(KeyCode::PageDown) - step(KeyCode::PageUp));
-        let at = (position(menu.pick, squads.len()).min(rows - 1) as i32 + d).rem_euclid(rows as i32) as usize;
-        menu.pick = row(at, squads.len());
+        menu.pick = step_row(menu.pick, d, squads.len(), types.len());
         menu.slot = (menu.slot as i32 + step(KeyCode::ArrowRight) - step(KeyCode::ArrowLeft)).rem_euclid(SQUAD as i32) as usize;
         // (in edit mode a click in the world takes nothing: the rows are clicked on the editor's screen)
         if (!gun_list && (keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter))) || (tools.click && !tools.edit) {
@@ -985,6 +997,22 @@ fn squad_label(p: &Preset) -> String {
     format!("{} ({})", p.name, p.place)
 }
 
+/// Who a predefined squad puts in each place, two places a line in the order of the slot rows
+/// ("Brutus: Brutus   Flint: Flint"): the panel's lines for a squad picked, in the squad menu
+/// (`panel_text`) and the NPC menu in play (play_testtools.rs `npc_panel_text`). `short` names a
+/// type (`short_name`); `you` is the controlled character's place and the tag after its name
+/// ("leads" in the map editor, "you" in play), None for no tag. An empty place reads "(empty)".
+pub(super) fn member_lines(p: &Preset, short: &dyn Fn(u32) -> String, you: Option<(usize, &str)>) -> [String; 2] {
+    [[0, 1], [2, 3]].map(|pair| pair.iter().map(|&c| {
+        let who = p.slots[c].map_or("(empty)".to_string(), short);
+        let tag = match you {
+            Some((place, tag)) if place == c => format!(" ({tag})"),
+            _ => String::new(),
+        };
+        format!("{}: {who}{tag}", title(CHARACTERS[c]))
+    }).collect::<Vec<_>>().join("   "))
+}
+
 /// The squad menu's panel: the four slots (the one picked marked), who holds each (dead, or the
 /// controlled character's), what a type of its own lacks, a window of ROWS rows of the list (the
 /// predefined squads, then the types, a heading each) and, for the row picked, the keys or, for a
@@ -1040,13 +1068,8 @@ fn panel_text(menu: &Menu, types: &[(String, u32)], squads: &[Preset], roster: &
             let p = &squads[k];
             s += &format!("click / Enter: {} in all four slots:\n", p.name);
             // who goes in each place, two a line in the order of the slot rows
-            for pair in [[0, 1], [2, 3]] {
-                let line: Vec<String> = pair.iter().map(|&c| {
-                    let who = p.slots[c].map_or("(empty)".to_string(), short_of);
-                    let you = if c == player.character { if edit { " (leads)" } else { " (you)" } } else { "" };
-                    format!("{}: {who}{you}", title(CHARACTERS[c]))
-                }).collect();
-                s += &format!("  {}\n", line.join("   "));
+            for line in member_lines(p, short_of, Some((player.character, if edit { "leads" } else { "you" }))) {
+                s += &format!("  {line}\n");
             }
         }
         Row::Type(k) => {
@@ -1431,5 +1454,20 @@ mod tests {
         // (the fixture reaches long panels: its long names wrap the slot rows)
         println!("the worst of {states} states takes {worst} of {PANEL_LINES} lines");
         assert!(worst >= 20, "the worst of {states} states takes {worst} lines: the fixture isn't the worst case");
+    }
+
+    /// The list's step (`step_row`: the squad menu's keys and the NPC menu's in play): from the
+    /// first type Up goes to the last squad and Down to the next type, round at either end; the
+    /// same pick when the list is empty.
+    #[test]
+    fn a_step_moves_the_pick_through_the_squads_and_the_types() {
+        assert_eq!(step_row(Row::Type(0), -1, 6, 3), Row::Squad(5));
+        assert_eq!(step_row(Row::Type(0), 1, 6, 3), Row::Type(1));
+        assert_eq!(step_row(Row::Squad(5), 1, 6, 3), Row::Type(0));
+        assert_eq!(step_row(Row::Type(2), 1, 6, 3), Row::Squad(0));
+        assert_eq!(step_row(Row::Squad(1), 0, 6, 3), Row::Squad(1));
+        assert_eq!(step_row(Row::Squad(0), 6, 6, 3), Row::Type(0));
+        assert_eq!(step_row(Row::Squad(0), 8, 6, 3), Row::Type(2));
+        assert_eq!(step_row(Row::Type(0), 1, 0, 0), Row::Type(0));
     }
 }

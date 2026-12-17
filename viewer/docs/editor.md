@@ -606,8 +606,9 @@ when the choice changes), facing the way a click will spawn it:
   15 degrees a notch (`Tools::npc_turn`, `testtools::npc_facing`: the spawn and the copy both use it).
   The turn is edit mode's: in play the NPC menu's wheel picks as before and its NPCs face the
   controlled character.
-* **A squad's copies**: with one of the NPC tool's predefined squads picked (the map editor's list
-  has them first, under "squads"), the four members stand as four see-through copies in their places
+* **A squad's copies**: with one of the NPC tool's predefined squads picked (the NPC menu's list
+  has them first, in play under "[predefined squads]" and in the map editor under "squads"), the
+  four members stand as four see-through copies in their places
   in the squad's formation round the pointer: the member in Tex's place (`testsquad::LEADER_PLACE`,
   3) where a single NPC's copy stands, the other three at `formation_place`'s spots behind it (the
   places a click spawns them at, `Preset::members`, `place_in_formation`), each in its own type's
@@ -5810,8 +5811,8 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     * `cargo test`: 185 in the library (2 more ignored) and 1332 in the bin (1 more ignored), with
       `a_place_round_a_leader_in_a_cave_is_in_it` and `the_eye_is_held_under_the_rock_alone` (both fail with the
       fixes taken out). `cargo build --bins`: no errors or warnings.
-* **Squads in the NPC tool** (the predefined squads of the squad menu at the top of the NPC menu in the
-  map editor; `--edit` on the flat floor with `BF_MUTE=1 BF_BACKGROUND=1 BF_TOOLS_LOG=1`):
+* **Squads in the NPC tool** (the predefined squads of the squad menu at the top of the NPC menu, in
+  play and in the map editor; `--edit` on the flat floor with `BF_MUTE=1 BF_BACKGROUND=1 BF_TOOLS_LOG=1`):
   * **The list and a squad's spawn** (`BF_EDITOR_TOOL=0.5,npcs BF_TEST_POINTER=0.6,0.5,0.62
     BF_EDITOR_ROW=1.2,13 BF_TEST_KEYS=2.0,enter`, 45 frames at 15 fps): the browser reads "154 rows":
     Brutus, Flint, Hawk and Tex (under no heading), then "squads 10" (Campaign squad, Brute Force, Feral
@@ -5834,11 +5835,30 @@ Captures at 15 fps (`BF_MUTE=1 BF_BACKGROUND=1`, `BF_TOOLS_LOG=1`), frames looke
     Brute Force (h_ed26c1ea, h_f5d46d69, h_fbea9513, the leader h_fa6ca831 at [0.00, -1.05, 0.73]), each
     four at the same four places; row 0 Brutus (a type, under no heading) one copy, and Enter spawned one
     NPC ("NPC 1: enemy Brutus (dummy) at [0.00, -1.05, 0.73] ... type h_f1da9590"), no squad line.
-  * Unit tests: `the_npc_menus_squads_stand_before_the_types_in_the_map_editor` (the rows' squad/type
-    pick and the editor's pick until a row is picked there) and
+  * **The menu in play** (`--test BF_TEST_FREECAM=0.3,0,3,0,0,-60 BF_TEST_KEYS="0.6,n;1.0,up;1.6,enter"`,
+    45 frames at 15 fps): N opens "SPAWN NPC   (N / Esc: close)" with "[predefined squads]"
+    (Ferguson Platoon, Terrorist Cell, Kingman Posse, Mutant Horde, "> V-Squad (4 NPCs)") above
+    "[character types]" (Brutus, Flint, Hawk, Tex); Up from Brutus picks V-Squad, the panel listing
+    "V-Squad (4 NPCs):" with "Brutus: Corporal Stout   Flint: Sgt. Gonzales" and "Hawk: Private
+    Cogburn   Tex: Confed Marine", and "click / Enter: spawn V-Squad (4 NPCs) at the crosshair";
+    Enter spawns the four at the crosshair's ground point [0.00, -1.05, -2.94] (the Confed Marine,
+    the leader) and their places round it (Corporal Stout [1.49, -1.05, 0.31], Sgt. Gonzales
+    [-1.76, -1.05, 1.05], Private Cogburn [0.78, -1.05, 2.81]), facing 180 deg, "Spawned V-Squad
+    (4 NPCs)", the panel "4 spawned". Frames 18 and 27 looked at: the panel with V-Squad picked,
+    then the spawned leader at the crosshair and the status message. Enter straight after N (Brutus)
+    spawned one NPC (h_f1da9590) and Down once (Flint) one (h_023e2095). In the map editor the list
+    and the copies are as before (row 13 V-Squad, four copies, four NPCs), and Down, Down, Up moved
+    the pick one row a press (copies h_f1da9590, h_023e2095, h_1639d89c, h_023e2095); the squad
+    menu's own list moved as before too (T, Up, Enter: "squad V-Squad (reloaded/v_squad) in all four
+    slots", 4 of 4 slots put).
+  * Unit tests: `the_npc_menus_squads_stand_before_the_types` (the pick's squad and type rows, in
+    play and in the map editor, and a pick past the list),
+    `a_step_moves_the_pick_through_the_squads_and_the_types` (`testsquad::step_row`: round the list
+    from the types to the squads and back, the squad menu's keys and the NPC menu's in play),
+    `the_npc_menus_panel_in_play_ends_above_the_item_box` (`npc_panel_text`: 20 lines at worst with
+    ten squads and long labels, a squad picked; with the free camera's 6, the panel's 26) and
     `a_squads_members_take_their_places_round_the_leader` (`Preset::members`: the member in Tex's
     place at the click, the others at their own slots' places, an empty slot left out); `cargo test`:
-    1470 in bf_play (1 ignored),
-    223 in the library (2 ignored). `cargo build --bins`: no errors or warnings. The keyboard's Up / Down
-    on the NPC list, the ghost on a world with unloaded squad types (a map that leaves some out) and
-    the play mode's NPC menu text panel were not driven by a hook here.
+    1472 in bf_play (1 ignored),
+    223 in the library (2 ignored). `cargo build --bins`: no errors or warnings. The ghost on a world
+    with unloaded squad types (a map that leaves some out) was not driven by a hook here.
