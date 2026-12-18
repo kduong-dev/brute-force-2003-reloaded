@@ -1051,7 +1051,7 @@ const I_LEGEND_SELECT: u32 = 0x0499_CE0B;
 const I_LEGEND_BACK: u32 = 0x0E82_04A4;
 
 /// The pages of the join page's first quadrant: the matches' menu sequence h_1bafae47 (game-options
-/// line 5934: h_1ca7cb7b, h_eff8bf10, h_fa2e32b7, h_ebad668d, h_e3cb03c9), which the JOIN menu's opening
+/// line 5951: h_1ca7cb7b, h_eff8bf10, h_fa2e32b7, h_ebad668d, h_e3cb03c9), which the JOIN menu's opening
 /// (FUN_000f44c0) gives each of its four quadrants (JOIN CAMPAIGN's h_e2586729 is the same without
 /// the team). The quadrant opens on Select Profile: the controller that came through the menus is
 /// joined as JOIN opens (FUN_000f44c0 through FUN_00102120), so its "Press START to Join" passes at
@@ -1808,7 +1808,7 @@ mod tests {
         ]
     }
 
-    /// Game-options' first deathmatch characters (line 63 on: mp_tex, mp_flint, mp_brutus, mp_hawk, then
+    /// Game-options' first deathmatch characters (line 64 on: mp_tex, mp_flint, mp_brutus, mp_hawk, then
     /// the rest, of which mp_confed stands for the sixteen Reloaded doesn't play yet), with their names'
     /// and portraits' ids.
     fn game_characters() -> (Vec<GameCharacter>, HashMap<u32, String>) {

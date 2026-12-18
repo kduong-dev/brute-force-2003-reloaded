@@ -347,7 +347,7 @@ struct Menu {
     match_type: usize,
     /// the rules page's choices (#420, #785), kept across screens
     setup: multiplayer::Setup,
-    /// SELECT SQUAD and SELECT MEMBER's choices (#420), kept across screens
+    /// SELECT SQUAD's and the join page's choices (#420, #786), kept across screens
     teams: multiplayer::Teams,
     kind: u32,
     pick: HashMap<u32, usize>,
@@ -2661,7 +2661,7 @@ fn shot(mut commands: Commands, mut frames: Local<u32>, menu: Option<ResMut<Menu
                     menu.multi = pick.unwrap_or(0).min(multiplayer::MODES.len() - 1);
                     menu.kind = multiplayer::MODES[menu.multi].kind;
                 }
-                // SELECT SQUAD and SELECT MEMBER (#420)
+                // SELECT SQUAD and the join page (#420, #786)
                 Ok(shot @ ("teams" | "members")) => {
                     menu.screen = if shot == "members" { Screen::Members } else { Screen::Teams };
                     menu.main = multiplayer::main_entry();

@@ -250,7 +250,7 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     DEATHMATCH `h_189babe2`, JOIN SQUAD DEATHMATCH `h_ee68f808`, else JOIN CAMPAIGN) and its four
     quadrants (232 × 129, as JOIN CAMPAIGN's). The first quadrant is the player's (the device that
     came through the menus is joined as the page opens, FUN_000f44c0, so it opens on **Select
-    Profile**); it runs the matches' sequence `h_1bafae47` (game-options line 5934): "Press START to
+    Profile**); it runs the matches' sequence `h_1bafae47` (game-options line 5951): "Press START to
     Join" (`h_1ca7cb7b`), **Select Profile** (`h_eff8bf10`), **Select Team** (`h_fa2e32b7`), **Select
     Character** (`h_ebad668d`) and the ready line (`h_e3cb03c9`). The other three say "Press START to
     Join" over a pad, in their styles' disabled colours (FUN_000f37d0 enables a free quadrant only for
@@ -1039,8 +1039,9 @@ BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;a@6.5;a@7.5;a@8.5;a@9.5;a@
 BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;down@3.5;a@4.5;a@5.5;a@6.5;a@7.5;a@8.5;a@9.5;a@10.5;a@11.5;a@12.5;b@20;b@21;b@22;b@23" BF_TEST_BACK=70 \
   BF_MENU_FRAMES=380 BF_CAPTURE=cap BF_CAPTURE_FRAMES=100 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # the join page's quadrant (#786), deathmatch: INVERTED and back to DEFAULT, A; Blue, Red, Green, A;
-# Tex to Flint, A; A on the ready line; then B back page by page to "Press START to Join", A to
-# join again, A through the pages and START into mp1 as Flint (the shots under Verification)
+# Tex to Flint, A to the ready line; then B back page by page to "Press START to Join", A to join
+# again, A through the pages to the ready line and START into mp1 as Flint (the frames: #786's
+# checks below)
 BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;a@6.5;right@7.5;left@8.0;a@8.5;right@9.5;right@10.0;a@10.5;right@11.5;a@12.5;b@13.5;b@14.0;b@14.5;b@15.0;a@16.0;a@17.0;a@17.5;a@18.0;start@19.0" \
   BF_MENU_FRAMES=400 BF_CAPTURE=cap BF_CAPTURE_FRAMES=20 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # SELECT SQUAD's keys (#786): Team 2's row, its squad right and left round to Brute Force, Team 1's
@@ -1324,6 +1325,69 @@ the records', set beside CAMPAIGN TYPE's in #28's take01 (8.0 s and 10.0 s), whi
   on HOST SESSION its box, the walks with the panel and the box in them.
 * Not tried: the mouse on the panel (`BF_BACKGROUND` drops it), real keys and pad; not heard: the
   sounds (`BF_MUTE`).
+
+The match's join page and SELECT SQUAD were checked that way (#786; `BF_MUTE=1 BF_BACKGROUND=1`,
+1280 × 720 frames). No take shows the game's match join pages or its SELECT SQUAD (the multiplayer
+shot list's M1 and M2 were never filmed), so their layout is the records', set beside JOIN CAMPAIGN
+in #28's take01 (31.5 s and 33.5 s), whose record the join page uses: the quadrants, their words,
+the profile's name, the arrows, the portrait and the legends at the same places.
+* **Screenshots** (`BF_MENU_SHOT` at frames 40 and 240, beside main's 379b727 at the same frames):
+  `BF_MENU_SCREEN=teams`, `BF_MENU_PICK=1`: SELECT SQUAD with Team 1 and Team 2 at their record's
+  places, the arrows on Team 1's row, VS centred between the rows, Brute Force's and the Feral
+  Hunting Pack's pictures in the right-hand column, A Select / B Back and no keyboard line (main's:
+  its small font and "Left / Right change  Enter NEXT  Backspace BACK"). `members`,
+  `BF_MENU_PICK=0|1`: JOIN DEATHMATCH and JOIN SQUAD DEATHMATCH on Select Profile (DEFAULT between
+  the arrows), the other three quadrants "Press START to Join" over a pad in their disabled colours
+  (main's: its rows in the small font, "Controller 1 is ready! Waiting on Host." and the keyboard
+  line). At frame 40 the titles are still typing on both builds ("DEAT"; "SELEC" on main's SELECT
+  SQUAD, "SELE" on this one's); at 240 every one is whole inside its box. The rules pages' shots
+  are main's but for the selected row's echo, whose phase `BF_MENU_SHOT` doesn't repeat from run to
+  run (two runs of main differ there too).
+* **The DM walk** (the DM recipe above, 360 menu frames): DEATHMATCH RULES (menu frame 86), JOIN
+  DEATHMATCH on Select Profile (100), Select Team on Blue with its flag (115), Select Character on
+  Tex over the flag (130), the ready line "Controller 1 is ready! Press START to begin!" (145),
+  LOADING (148 on), mp1 with `bots: squad 1 of 1: 4 characters on team 3`, then back on SELECT
+  MISSION and B to the title (359).
+* **The SDM walk** (the SDM recipe above, 380 menu frames): SQUAD DEATHMATCH RULES (101), SELECT
+  SQUAD (116), JOIN SQUAD DEATHMATCH on Select Profile (131), Select Team on Brute Force with its
+  squad's picture (146), Select Character on Flint, the squad's fourth (161), the ready line (176),
+  sdm_e40 with `bots: the other team's squad: 4 characters on team 3`, the title at the end (379).
+* **The quadrant's keys** (the quadrant's recipe above, 330 menu frames and 20 map frames):
+  INVERTED (107) and back to DEFAULT, Red's flag (136), Green's (145), Tex to Flint (168), the ready
+  line (185), B four times to "Press START to Join" in the player's own quadrant, enabled, over its
+  pad (222), A four times back to the ready line with Green and Flint kept (268), START: mp1 as Flint
+  (map frame 19).
+* **The member picked, on the other team** (`BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;down@3.5;a@4.5;
+  a@5.5;a@6.5;a@7.5;a@8.5;a@9.5;right@10.5;a@11.5;right@12.5;a@13.5;a@14.5" BF_MENU_FRAMES=700
+  BF_CAPTURE_FRAMES=30`): Select Team on Team 2's Feral Hunting Pack (menu frame 150), Select
+  Character on Outcast Shaman, the member kept (the squad's fourth, 165), Right round to Feral
+  Colonist (180), the ready line (195); sdm_e40 with the Feral Hunting Pack as the player's squad
+  (the log loads its four first, then Brute Force's for the bots: `bots: the other team's squad`),
+  the player as Feral Colonist (map frames 10-29).
+* **SELECT SQUAD's keys** (its recipe above, 290 frames, `BF_SOUND_LOG=1`): Team 2's row, Right to
+  the Shrike Raiders and Left twice to Brute Force (the same squad on both rows), Team 1's row, Left
+  round to the V-Squad (no picture) and Right back, A to the join page, B to "Press START to Join", B
+  back to SELECT SQUAD (its title whole: a step back), B to SQUAD DEATHMATCH RULES. Its sound log:
+  the move sound on Up / Down, the change sound on each of the five Left / Right, the select sound
+  on A, the slide and the typing clicks as a page opens. Two runs: 0 of 290 frames differ.
+* **Against main** (379b727, `python tools/capture_diff.py frames`): the campaign path's recipe (470
+  menu frames, JOIN CAMPAIGN among them) and the panels' and rules pages' recipe (400): 0 differ in
+  each. The walks above take the join page's three more A's, so main's frames don't line up with
+  them past the rules page. Two runs of a walk that goes to a map and back differ after the map by
+  when the return's LOADING ends (the cover's time-out is the machine's own time,
+  [testtools/captures.md](testtools/captures.md)), and then show the same screens.
+* **The other recipes above** with the join page's A's: the bot match (`match over: 5 kills in 16.7 s
+  (the score limit): back to the menu`, back on SELECT MISSION) and the editor's run through
+  DEATHMATCH (its join page, LOADING and mp1's `bots: squad 1 of 1`).
+* Unit tests (`cargo test --bin bf_play`, `cargo test --lib`): the title by the mode and the ready
+  line by the controllers joined and ready, the quadrant's sequence forward on A and back on B, the
+  team spinner (deathmatch's five colours with their flags; squad deathmatch's two squads, numbered
+  only when they're the same), the character spinner (deathmatch's four in the game's order with
+  their portraits; the joined squad's members), a player through the quadrant and back out, a squad
+  player's team and member, a click on the join page, SELECT SQUAD round the list both ways, and
+  game-options' five team colours.
+* Not tried: the mouse (`BF_BACKGROUND` drops it), real keys and pad, a second device (#787); not
+  heard: the sounds (`BF_MUTE`).
 
 OPTIONS was checked that way (#507), with `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none
 BF_SETTINGS_LOG=1 BF_SOUND_LOG=1` (1280 × 720 frames, the 640 × 480 screen cut out and set beside
