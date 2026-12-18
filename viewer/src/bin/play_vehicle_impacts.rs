@@ -53,9 +53,15 @@
 //!   out at once), so the hummer drives through where it stood and the object's debris and blast play as when it is shot.
 //!   Its own cargo, anything that moves (`Arena::breakable_place`: a hummer's cargo, an object the map editor has moved: the box
 //!   taken for it would be where it was), the other hummers and the turrets (their take-over, AI and wreck are another ticket's)
-//!   aren't rammed, nor is anything by a hummer that has been destroyed. Slower than `HURT_SPEED` the object is a wall: it holds
-//!   the hummer. The sweep asks nothing of what lies between the hull and the object (a wall: see the notes of the Vehicles 5
-//!   section of docs/play/vehicles.md).
+//!   aren't rammed, nor is anything by a hummer that has just been destroyed: in the frame of its death `ram` runs before the drive
+//!   makes it its wreck's body. Slower than `HURT_SPEED` the object is a wall: it holds the hummer. The sweep asks nothing of what
+//!   lies between the hull and the object (a wall: see the notes of the Vehicles 5 section of docs/play/vehicles.md).
+//! * *A destroyed hummer's wreck's body* (#807, play_driving.rs `Car::wreck`, thrown by its blast and sliding and rolling to a rest,
+//!   play_vehicle_wreck.rs) hits as a hummer that rolls on with nobody in it (`Car::hits`): bodies and breakables by the same rules,
+//!   by nobody, from the frame after its death until it rests; the one it spares is the driver its destruction put out
+//!   (`Car::spares`), whom it only pushes aside, as its blast spares him (#649). Its box is its wreck's (`Car::body_box`: the
+//!   hull's across and along, from the wreck's floor to its roof), turned as it is turned, on its side or its roof. It isn't
+//!   charged for its own knocks (`crash` charges only a hummer that is alive).
 //! * *The world against the hummer* (`crash`, each frame before the ride's `control`): the hardest knock the hummer's body made in
 //!   the last frame it was stepped (`Car::bump`: the ball that closed on a face fastest, along the face's normal, a wall, a rock, an
 //!   unbroken object or the ground under the belly; not a tyre's) over `CRASH_SPEED` costs it `CRASH_PER_SPEED` hit points for each
@@ -403,7 +409,7 @@ pub fn plugin(app: &mut App) {
 }
 
 /// The breakable objects the hummers' hulls run into, before the drive moves them (see the module notes): for each hummer moving and whole
-/// (`Car::whole`: not one this frame's knock or blast has destroyed), each intact breakable object with a debris list
+/// (`Car::whole`: not one this frame's knock or blast has destroyed) or a wreck's body (#807, `Car::hits`: by nobody), each intact breakable object with a debris list
 /// (`Scenery::rammable`: not a turret) other than a hummer, the hummer's own cargo and anything that moves (`Arena::breakable_place`:
 /// the boxes are taken once, where the level put things), whose box (the arena's, or the model's for a late one) the hull's box meets
 /// along this frame's move, and the hummer closes on at `HURT_SPEED` or more (its velocity at the hull's point nearest the object's
@@ -417,7 +423,7 @@ fn ram(mut impacts: ResMut<Impacts>, driving: Res<Driving>, ctl: Res<VehicleCont
     }
     let dt = frame_dt(&time);
     let Some(arena) = world::arena() else { return };
-    let cars: Vec<&Car> = driving.cars().iter().filter(|c| !c.asleep && c.whole(&arena)).collect();
+    let cars: Vec<&Car> = driving.cars().iter().filter(|c| !c.asleep && c.hits(&arena)).collect();
     if dt <= 0.0 || cars.is_empty() {
         return;
     }
@@ -465,7 +471,8 @@ fn ram(mut impacts: ResMut<Impacts>, driving: Res<Driving>, ctl: Res<VehicleCont
 }
 
 /// The characters the hummers' hulls run into, after the drive has moved them (see the module notes). For each hummer moving and whole
-/// (`Car::whole`) and each character of the world, alive and present, but not the body parked in the ride nor a rider (#561) nor one
+/// (`Car::whole`) or a wreck's body (#807, `Car::hits`: by nobody, and the driver its destruction put out, `Car::spares`, only pushed aside)
+/// and each character of the world, alive and present, but not the body parked in the ride nor a rider (#561) nor one
 /// lying limp, thrown out of a hummer (#668): where the character's balls
 /// meet the hull's box and how fast the hull closes on it there (`contact`: the hull's velocity at the touch along the way out, less
 /// what the character's own `last_velocity` takes it away at) says what happens: nothing under `NUDGE_SPEED`; the body put out of the
@@ -479,7 +486,7 @@ pub(super) fn run_over(mut impacts: ResMut<Impacts>, driving: Res<Driving>, ctl:
             mut squad: ResMut<Squad>, game: Res<GameData>, difficulty: Res<super::damage::Difficulty>) {
     let dt = frame_dt(&time);
     let Some(arena) = world::arena() else { return };
-    let cars: Vec<&Car> = driving.cars().iter().filter(|c| !c.asleep && c.whole(&arena)).collect();
+    let cars: Vec<&Car> = driving.cars().iter().filter(|c| !c.asleep && c.hits(&arena)).collect();
     if dt <= 0.0 || cars.is_empty() || script::in_cutscene() {
         return;
     }
@@ -509,14 +516,16 @@ pub(super) fn run_over(mut impacts: ResMut<Impacts>, driving: Res<Driving>, ctl:
             let who = m.who();
             let victim = who_name(who, &game.0);
             let fresh = !impacts.hit.iter().any(|h| h.0 == car.object && h.1 == who);
-            if speed < HURT_SPEED || !fresh {
+            // (the driver a wreck's destruction put out, #807: its blast spares him, #649, and so does its body)
+            let spared = car.spares() == Some(who);
+            if speed < HURT_SPEED || !fresh || spared {
                 // pushed aside, unhurt: out of the hull, then slid off the flank it is nearer to
                 let (_, outward) = beside(&frame, feet);
                 let to = out_along(feet, &t) + outward * (SHOVE_SPEED * dt);
                 let pushed = set_feet(&arena, m, to) || set_feet(&arena, m, out_along(feet, &t));
                 if log {
                     println!("t {now:.2}: {name} pushes {victim} aside at {speed:.2} m/s: {}{}", if pushed { format!("to {to:.2}") } else { "no clear spot: left".to_string() },
-                             if speed < HURT_SPEED { "" } else { " (hurt a moment ago)" });
+                             if speed < HURT_SPEED { "" } else if spared { " (spared: its destruction put him out)" } else { " (hurt a moment ago)" });
                 }
                 continue;
             }

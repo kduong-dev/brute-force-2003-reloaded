@@ -55,8 +55,15 @@
 //!    speed, no contacts, nothing it meets is hurt), and let go just over the ground under its four wheels, where its physics takes it again.
 //!    Its wheels' ground is looked for from a wheel's radius over the ground it lay on (a wall's top beside it is not ground) and its body
 //!    has to have room where it lands (`room`: moved across the ground for it, or refused where there is none); one destroyed on the way
-//!    turns on to where it lands before it is dropped (`drive`), and who it lands on is set down beyond it. A hummer never driven is made
-//!    drivable for it first (`first_drive`). **The demo's own**, as the rest.
+//!    turns on to where it lands before its wreck's body takes over (`drive`), and who it lands on is set down beyond it. A hummer never
+//!    driven is made drivable for it first (`first_drive`). **The demo's own**, as the rest.
+//!  - **Destroyed** (#807, play_vehicle_wreck.rs): its car goes on as its wreck's body (`Car::wreck`, made so by `drive` in the frame of the
+//!    death): no wheels, its balls over its wreck's shape (`wreck_shape`: the hull's box from the wreck's floor to its roof, and its doors'
+//!    fins, which hang out past the hull's sides), sliding at `WRECK_FRICTION`, its landings' bounces gone over until they agree
+//!    (`Car::wreck_velocities`). It keeps its speed and spin, takes the blast's kick (`Driving::kick`, `Car::blast`: a push up under a
+//!    point of its floor's rim) and is stepped, hitting what it runs into by nobody (play_vehicle_impacts.rs), until it rests and the
+//!    wreck's module lets go of it (`Driving::let_go`) and puts the wreck's static collision in where it lies. **Reloaded's own**: the game
+//!    destroys no hummer.
 //!
 //! The arena (`Arena::movable`, `Arena::move_object`) and the model's root (play_moving.rs `move_placed`) follow it each
 //! frame; the drawn wheels (`pose_wheels`) are the model's tyre, rim and inner disc geosets cut into four at the first
@@ -251,6 +258,19 @@ const ROOM_SLACK: f32 = 0.05;
 /// How far round the righted hummer's box the faces its landing is tried against are gathered (m, `Car::right`): **the demo's own**, room
 /// for play_vehicle_righting.rs `MAX_SHIFT` (1 m) and a wheel's look down (`RIGHT_REACH`) and up (its radius).
 const RIGHT_GATHER: f32 = 4.0;
+/// How hard a destroyed hummer's wreck slides against the world (#807, its body's friction in `Car::wreck_velocities` in place of
+/// `BODY_FRICTION`): **Reloaded's own guess**, bare metal and rims on the ground, more than the driven body's scrape along a wall. Under
+/// the game's gravity (18 m/s^2) a wreck sliding on its floor slows at 7.2 m/s^2: one thrown off at the top speed, 15 m/s, slides
+/// 15.7 m (`a_wreck_slides_to_a_stop`), and it holds on a slope under 22 degrees (tan 22 = 0.4; the tests try 15, held, and 30, slid).
+/// Checked by looking (docs/play/vehicles.md, "The throw").
+const WRECK_FRICTION: f32 = 0.4;
+/// How far (m, the model's frame) a vertex of the wreck's collision has to reach out of its body's box to be given a ball of its own
+/// (`wreck_shape`): **Reloaded's own**, a few centimetres, so only what hangs out past the hull's sides has balls: the two doors' fins
+/// (sdm_e10's wreck: x -2.41 and 2.27 against the hull's -1.72 and 1.73; its floor and roof, 3 cm past the hull's, are the box's).
+const FIN_FROM: f32 = 0.05;
+/// How many times a substep's wreck's body's bounces are gone over (`Car::wreck_velocities`, #807): **Reloaded's own**, enough that a
+/// flat landing on its roof stays down (`a_wreck_landing_on_its_roof_stays_on_it`; once over, it was thrown back up at its own speed).
+const WRECK_PASSES: usize = 8;
 
 /// The suspension's spring (N/m, a wheel's): `SPRING_HZ` on a quarter of `MASS`.
 fn spring() -> f32 {
@@ -622,6 +642,58 @@ pub(super) struct Car {
     flip: Option<super::vehicle_righting::Flip>,
     /// it was destroyed while it was being righted and turns on to where it lands before it is let go (#635, `drive`): for the log's one line
     dying: bool,
+    /// the box round its collision in its model's frame (unscaled, `Vehicle::hull`): what its wreck's body is measured from (`Car::wreck`)
+    hull: Hull,
+    /// its wreck's body, once it is destroyed (#807, `Car::wreck`): no wheels, its wreck's shape
+    wreck: Option<WreckBody>,
+}
+
+/// What a destroyed hummer's car is as its wreck's body (#807, `Car::wreck`), beyond its balls (`Car::points`) and its body's box
+/// (`Car::lo`..`hi`, its wreck's: what the impacts take for its hull): the box round all its balls, its doors' fins' with the rest (scaled:
+/// what `find_contacts` tests a face against first), how many of the balls are the fins', and the character its destruction put out
+/// (play_vehicle_wreck.rs `wreck`: the driver, whom its blast spares, #649), whom its hull pushes aside and doesn't hurt
+/// (play_vehicle_impacts.rs `run_over`).
+#[derive(Clone, Copy, Debug)]
+struct WreckBody {
+    lo: Vec3,
+    hi: Vec3,
+    fins: usize,
+    spares: Option<Who>,
+}
+
+/// A wreck's shape to the world (#807, `wreck_shape`), in its model's frame (unscaled): the box its body's balls cover and the middles of
+/// the balls of what reaches out of that box.
+#[derive(Clone, Debug, Default, PartialEq)]
+struct WreckShape {
+    lo: Vec3,
+    hi: Vec3,
+    fins: Vec<Vec3>,
+}
+
+/// The shape a hummer's wreck has to the world while it slides and rolls (#807, `Car::wreck`), from the box round the hummer's
+/// collision `hull` and the vertices of the wreck's collision `model` (both in the model's frame, which the wreck shares with the hummer:
+/// play_vehicle_wreck.rs puts its model where the hummer was): a box the hull's across and along and as low and as high as either reaches
+/// (the wreck has no tyres: it stands on its own floor), and a ball (`POINT_RADIUS`) for what reaches out of that box by more than
+/// `FIN_FROM` (its doors, hanging open past the hull's sides), its middle a radius back toward the box from the vertex that reaches out
+/// farthest in each cube of `POINT_SPACING`, in the cubes' order. With no `model`, the hull's box and no balls of its own. **Reloaded's own**:
+/// the game destroys no hummer.
+fn wreck_shape(hull: Hull, model: &[Vec3]) -> WreckShape {
+    let (floor, roof) = model.iter().fold((hull.lo.y, hull.hi.y), |(lo, hi), p| (lo.min(p.y), hi.max(p.y)));
+    let (lo, hi) = (Vec3::new(hull.lo.x, floor, hull.lo.z), Vec3::new(hull.hi.x, roof, hull.hi.z));
+    // (the cube's farthest vertex out: how far out, the ball's middle)
+    let mut cells: std::collections::BTreeMap<(i32, i32, i32), (f32, Vec3)> = std::collections::BTreeMap::new();
+    for &p in model {
+        let off = p - p.clamp(lo, hi);
+        let out = off.length();
+        if out <= FIN_FROM {
+            continue;
+        }
+        let key = ((p.x / POINT_SPACING).floor() as i32, (p.y / POINT_SPACING).floor() as i32, (p.z / POINT_SPACING).floor() as i32);
+        if cells.get(&key).is_none_or(|(far, _)| out > *far) {
+            cells.insert(key, (out, p - off / out * POINT_RADIUS));
+        }
+    }
+    WreckShape { lo, hi, fins: cells.into_values().map(|(_, c)| c).collect() }
 }
 
 /// A placed object a hummer carries (`Car::board`): its level object, its placement in the hummer's frame (the hummer's
@@ -652,7 +724,78 @@ impl Car {
         Car { object: v.object as u32, name: v.name, radius: rig.radius * scale.y, rolling: rig.rolling * scale.y, rig, scale, axle, com, points, lo, hi,
               wheelbase: rear - front, lock: full_lock(front, rear, TURN_CIRCLE), inv_inertia: inertia.recip(), reach, x: at + q * com, q,
               v: Vec3::ZERO, w: Vec3::ZERO, steer: 0.0, wheels, still: 0.0, asleep: false, touching: 0, written: place, skip: vec![v.object as u32],
-              cargo: vec![], knocks: vec![], squeal: Squeal::default(), last: Controls::default(), bump: None, flip: None, dying: false }
+              cargo: vec![], knocks: vec![], squeal: Squeal::default(), last: Controls::default(), bump: None, flip: None, dying: false, hull: v.hull,
+              wreck: None }
+    }
+
+    /// Makes it its wreck's body (#807: a destroyed hummer is thrown by its blast, keeps its speed, slides and rolls, then rests as the
+    /// wreck; play_vehicle_wreck.rs): no wheels from now on (none on the ground, none steered or spun: `substep` steps its body alone, and
+    /// its drawn wheels, where the hummer's model is still drawn, stay as they were), its balls over its wreck's shape (`wreck_shape`, from
+    /// its hull and the vertices of the wreck's collision `model`, scaled by its placement: its box's surface, `surface_points`, and its
+    /// doors' fins), its friction `WRECK_FRICTION`; its speed and spin kept, its mass, centre of mass and inertia the hummer's; awake.
+    fn wreck(&mut self, model: Option<&[Vec3]>) {
+        let shape = wreck_shape(self.hull, model.unwrap_or(&[]));
+        let (lo, hi) = (shape.lo * self.scale, shape.hi * self.scale);
+        let fins: Vec<Vec3> = shape.fins.iter().map(|f| *f * self.scale).collect();
+        let r = Vec3::splat(POINT_RADIUS);
+        let (all_lo, all_hi) = fins.iter().fold((lo, hi), |(a, b), f| (a.min(*f - r), b.max(*f + r)));
+        self.points = surface_points(lo, hi, POINT_RADIUS, POINT_SPACING);
+        self.points.extend(fins.iter().copied());
+        self.lo = lo;
+        self.hi = hi;
+        self.reach = Hull { lo: all_lo, hi: all_hi }.corners().iter().map(|c| (*c - self.com).length()).fold(0.0, f32::max);
+        self.steer = 0.0;
+        for w in &mut self.wheels {
+            w.steer = 0.0;
+            w.touch = None;
+            w.rate = 0.0;
+        }
+        self.asleep = false;
+        self.still = 0.0;
+        self.wreck = Some(WreckBody { lo: all_lo, hi: all_hi, fins: fins.len(), spares: None });
+    }
+
+    /// Whether it is its wreck's body (#807, `Car::wreck`).
+    pub(super) fn wrecked(&self) -> bool {
+        self.wreck.is_some()
+    }
+
+    /// The character its wreck's body spares (#807, `WreckBody::spares`): its hull pushes him aside and doesn't hurt him
+    /// (play_vehicle_impacts.rs `run_over`). None for a car that is no wreck.
+    pub(super) fn spares(&self) -> Option<Who> {
+        self.wreck.and_then(|w| w.spares)
+    }
+
+    /// Whether it hits what it runs into (#557, play_vehicle_impacts.rs; the AI's dodge, #558): it is whole (`whole`), or it is its
+    /// wreck's body (#807), which hits by nobody.
+    pub(super) fn hits(&self, arena: &world::Arena) -> bool {
+        self.wreck.is_some() || self.whole(arena)
+    }
+
+    /// The blast's kick to its wreck's body (#807, play_vehicle_wreck.rs `kick`): a push straight up that adds `up` (m/s) to its speed,
+    /// at the point of its floor's rim (the edge of its body's box's underside) `rim` (0..1) of the way round it from its front left
+    /// corner, along its front first. The blast lifts it harder at one side or one end, and it turns by as much as that point is off its
+    /// centre of mass: up on the edge across from it, and over it when the push is hard enough. **Reloaded's own**: the ticket's first
+    /// guess, a spin about its centre of mass (1 to 3 rad/s about a level axis, 3 to 5 m/s up), never turned it over, standing or at
+    /// 13 m/s, even at 5 rad/s: the edge the spin turns down is on the ground already, and the ground takes the spin. Awake.
+    fn blast(&mut self, up: f32, rim: f32) {
+        let (lo, hi) = (self.lo, self.hi);
+        let (across, along) = (hi.x - lo.x, hi.z - lo.z);
+        let s = rim.rem_euclid(1.0) * 2.0 * (across + along);
+        let (x, z) = if s < across {
+            (lo.x + s, lo.z)
+        } else if s < across + along {
+            (hi.x, lo.z + s - across)
+        } else if s < 2.0 * across + along {
+            (hi.x - (s - across - along), hi.z)
+        } else {
+            (lo.x, hi.z - (s - 2.0 * across - along))
+        };
+        let ii = self.inv_inertia_world();
+        let r = self.world(Vec3::new(x, lo.y, z)) - self.x;
+        self.push(r, Vec3::Y * (MASS * up), &ii);
+        self.asleep = false;
+        self.still = 0.0;
     }
 
     /// Its cargo, at its first drive (`drive`): what stands wholly inside the box of its hull (`hull`, in its model's frame)
@@ -782,7 +925,8 @@ impl Car {
         self.v + self.w.cross(p - self.x)
     }
 
-    /// The box of its body in its own frame (scaled: the hull's, from `BODY_FLOOR` up): the shape the world meets, whose balls
+    /// The box of its body in its own frame (scaled: the hull's, from `BODY_FLOOR` up; a wreck's body's, #807, from its wreck's floor
+    /// to its roof, `wreck_shape`, its doors' fins left out): the shape the world meets, whose balls
     /// (`points`) cover its surface. With `place` it is where the box stands (play_vehicle_impacts.rs tests what it runs into
     /// against it).
     pub fn body_box(&self) -> (Vec3, Vec3) {
@@ -795,8 +939,9 @@ impl Car {
     }
 
     /// Whether its record is intact in `arena`: not destroyed, broken or taken out of the world (`Arena::is_dead`, `is_broken`,
-    /// `is_gone`), or it has no record. One that isn't is driven no more (`drive`), and the impact systems leave it out too: a
-    /// hummer a crash or a blast has just killed doesn't hit anything that frame (play_vehicle_impacts.rs, #557).
+    /// `is_gone`), or it has no record. One that isn't is driven no more (`drive`): a destroyed one goes on as its wreck's body (#807),
+    /// which the impact systems take again from when it is made (`hits`), and one broken or taken out is dropped. A hummer a crash or a
+    /// blast has just killed hits no breakable that frame (play_vehicle_impacts.rs `ram` runs before `drive` makes it its wreck's body, #557).
     pub(super) fn whole(&self, arena: &world::Arena) -> bool {
         arena.breakable(self.object as usize).is_none_or(|b| !arena.is_dead(b) && !arena.is_broken(b) && !arena.is_gone(b))
     }
@@ -859,6 +1004,12 @@ impl Car {
     /// tyres' pushes after it (so they hold what it adds in the same substep: a held hummer doesn't creep down a slope by a
     /// substep's fall each substep).
     fn substep(&mut self, h: f32, c: Controls, faces: &[Face]) {
+        // (its wreck's body, #807: no wheels, steering or pedals, gravity and its body's contacts alone)
+        if self.wreck.is_some() {
+            self.v.y -= GRAVITY * h;
+            self.body_step(h, faces);
+            return;
+        }
         let want = self.wanted_steer(c);
         self.steer += (want - self.steer).clamp(-STEER_RATE * h, STEER_RATE * h);
         for i in 0..4 {
@@ -907,7 +1058,13 @@ impl Car {
         for w in &mut self.wheels {
             w.spin = (w.spin + w.rate * h) % std::f32::consts::TAU;
         }
-        // the move, then the body's contacts held by moving it out (the ragdoll's way, play_ragdoll.rs)
+        self.body_step(h, faces);
+    }
+
+    /// A substep's move of `h` s (its speed held to `MAX_SPEED`), then the body's contacts held by moving it out (the ragdoll's way,
+    /// play_ragdoll.rs), its speeds taken from the move and the contacts' bounce and friction (`contact_velocities`): `substep`'s end,
+    /// and all of a wreck's body's substep after gravity (#807).
+    fn body_step(&mut self, h: f32, faces: &[Face]) {
         self.v = self.v.clamp_length_max(MAX_SPEED);
         let (x0, q0) = (self.x, self.q);
         self.x += self.v * h;
@@ -1042,13 +1199,15 @@ impl Car {
     /// The body's contacts where it is now, after a substep's move of `h` s: each of its balls (`points`) that meets a face
     /// (the closest point of the face within the ball; a ball whose middle has gone behind the face's plane, over the face
     /// itself), the face taken from the side the body's middle is on (one facing away holds nothing: its twin does, as the
-    /// ragdoll's). A face whose plane is clear of the body's box (`clear_of`) is passed at once. Each is held to push the
+    /// ragdoll's). A face whose plane is clear of the body's box (`clear_of`; a wreck's body's box round all its balls, its doors' fins'
+    /// too, #807) is passed at once. Each is held to push the
     /// ball out by what it came in this substep (its speed into the face x `h`) and `PUSH_SPEED` x `h` more: an overlap it
     /// was in already is let go of slowly, not in one substep.
     fn find_contacts(&self, faces: &[Face], h: f32) -> Vec<Contact> {
         let axes = [self.q * Vec3::X, self.q * Vec3::Y, self.q * Vec3::Z];
-        let half = (self.hi - self.lo) * 0.5 + Vec3::splat(0.01);
-        let middle = self.world((self.lo + self.hi) * 0.5);
+        let (lo, hi) = self.wreck.map_or((self.lo, self.hi), |w| (w.lo, w.hi));
+        let half = (hi - lo) * 0.5 + Vec3::splat(0.01);
+        let middle = self.world((lo + hi) * 0.5);
         let mut out = vec![];
         for f in faces {
             let n = if f.two_sided && (middle - f.v[0]).dot(f.n) < 0.0 { -f.n } else { f.n };
@@ -1101,8 +1260,12 @@ impl Car {
 
     /// The contacts' speeds after a substep's solve (the ragdoll's `contact_velocities`): one pushed out leaves at
     /// `RESTITUTION` of the speed it came in at (none below 2 g h), then its speed across the face is taken away up to
-    /// `BODY_FRICTION` x the push.
+    /// `BODY_FRICTION` x the push. A wreck's body's are `wreck_velocities` (#807).
     fn contact_velocities(&mut self, contacts: &[Contact], h: f32) {
+        if self.wreck.is_some() {
+            self.wreck_velocities(contacts, h);
+            return;
+        }
         let ii = self.inv_inertia_world();
         for c in contacts.iter().filter(|c| c.lambda > 0.0) {
             let r = self.q * c.point;
@@ -1119,6 +1282,41 @@ impl Car {
                 let t = vt / speed;
                 let k = self.give(r, t, &ii);
                 self.push(r, -t * (BODY_FRICTION * c.lambda / h).min(speed / k), &ii);
+            }
+        }
+    }
+
+    /// A wreck's body's contacts' speeds after a substep's solve (#807): `contact_velocities`' bounce gone over `WRECK_PASSES`
+    /// times, each contact's pushes summed, then each contact's friction, `WRECK_FRICTION` x its push out of the face and its bounce's.
+    /// The sum may take back the speed the contact's push out of the face gave (`lambda` / `h`), no more: over the substep a contact
+    /// never pulls, and a ball let out of an overlap at `PUSH_SPEED` leaves at the bounce's speed, as the driven body's do. (Held to
+    /// a push of its own, the push out's speed stayed and grew by `PUSH_SPEED` each substep: a wreck's body put 2 cm into flat ground
+    /// hopped 8 cm, 20 cm in it was thrown 1.9 m up.) A wreck lands flat, on its floor or its roof, dozens of its balls at once:
+    /// gone over once, the last of them were met and the first left as they were, and a roof landing at 7.6 m/s left at 7.7 m/s
+    /// rolling at 3.5 rad/s (the driven hummer's body meets the world an edge or a side at a time, behind its wheels).
+    fn wreck_velocities(&mut self, contacts: &[Contact], h: f32) {
+        let ii = self.inv_inertia_world();
+        let held: Vec<&Contact> = contacts.iter().filter(|c| c.lambda > 0.0).collect();
+        let mut bounce = vec![0.0; held.len()];
+        for _ in 0..WRECK_PASSES {
+            for (c, sum) in held.iter().zip(bounce.iter_mut()) {
+                let r = self.q * c.point;
+                let vn = c.n.dot(self.v + self.w.cross(r));
+                let leave = if c.vn0 < -2.0 * GRAVITY * h { -RESTITUTION * c.vn0 } else { 0.0 };
+                let total = (*sum + (leave - vn) / self.give(r, c.n, &ii)).max(-c.lambda / h);
+                self.push(r, c.n * (total - *sum), &ii);
+                *sum = total;
+            }
+        }
+        for (c, sum) in held.iter().zip(&bounce) {
+            let r = self.q * c.point;
+            let vp = self.v + self.w.cross(r);
+            let vt = vp - c.n * c.n.dot(vp);
+            let speed = vt.length();
+            if speed > 1e-6 {
+                let t = vt / speed;
+                let k = self.give(r, t, &ii);
+                self.push(r, -t * (WRECK_FRICTION * (c.lambda / h + sum)).min(speed / k), &ii);
             }
         }
     }
@@ -1319,6 +1517,9 @@ pub(super) struct Driving {
     /// each hummer's level object and the model root its drawn wheels were cut on (`pose_wheels`): kept when its car is
     /// dropped (a fall out of the world, the editor's deletion), so a hummer driven again isn't cut twice
     drawn: Vec<(u32, Entity)>,
+    /// the vertices of the wreck's collision (#807, in its model's frame, which is the hummer's), once play_vehicle_wreck.rs has its
+    /// model (`set_wreck_model`): what a destroyed hummer's wreck's body is shaped from (`Car::wreck`)
+    model: Option<Vec<Vec3>>,
 }
 
 impl Driving {
@@ -1371,6 +1572,77 @@ impl Driving {
             first_drive(self, v, rig, arena, None, now, log);
         }
     }
+
+    /// The vertices of the wreck's collision (#807, play_vehicle_wreck.rs `prepare`, once its model is built), in its model's frame: what a
+    /// destroyed hummer's wreck's body is shaped from (`Car::wreck`). Kept for the map (`leave_map`).
+    pub(super) fn set_wreck_model(&mut self, vertices: Vec<Vec3>) {
+        self.model = Some(vertices);
+    }
+
+    /// Whether hummer `object`'s car is its wreck's body (#807, `Car::wreck`).
+    pub(super) fn wrecked(&self, object: u32) -> bool {
+        self.cars.iter().any(|c| c.object == object && c.wrecked())
+    }
+
+    /// Whether hummer `object`'s car rests (`Car::settle`): a wreck's body that has come to rest (#807, play_vehicle_wreck.rs `wreck`).
+    pub(super) fn resting(&self, object: u32) -> bool {
+        self.cars.iter().any(|c| c.object == object && c.asleep)
+    }
+
+    /// Destroyed hummer `v`'s car made its wreck's body (#807, `Car::wreck`) if it isn't yet: `drive` makes it so in the frame of the
+    /// death, before it steps it; this is for one that `drive` didn't step (never driven: it has no car, and is made drivable now as at a
+    /// first drive, `first_drive`, what stands in it taken aboard from `level`; or one at rest in a frame with nothing else moving, or whose
+    /// righting, #635, ended this frame). Not one being righted (its turn plays out first). Whether it is its wreck's body now: false for
+    /// one with no wheels (`Vehicle::rig`) or whose collision can't move (`Driving::refused`). BF_VEHICLE_LOG (`log`) logs it.
+    pub(super) fn make_wreck(&mut self, v: &Vehicle, arena: &world::Arena, level: Option<&Level>, now: f32, log: bool) -> bool {
+        let object = v.object as u32;
+        if !self.cars.iter().any(|c| c.object == object) {
+            let Some(rig) = v.rig.clone() else { return false };
+            first_drive(self, v, rig, arena, level, now, log);
+        }
+        let Driving { cars, model, .. } = self;
+        let Some(car) = cars.iter_mut().find(|c| c.object == object) else { return false };
+        if car.flipping() {
+            return false;
+        }
+        if !car.wrecked() {
+            become_wreck(car, model.as_deref(), None, now, log);
+        }
+        true
+    }
+
+    /// The blast's kick to hummer `object`'s wreck's body (#807, play_vehicle_wreck.rs `kick`): `Car::blast` with `up` and `rim`, and
+    /// `spares` the character it spares (`WreckBody::spares`). False, and nothing done, for a car that isn't its wreck's body.
+    pub(super) fn kick(&mut self, object: u32, up: f32, rim: f32, spares: Option<Who>) -> bool {
+        let Some(car) = self.cars.iter_mut().find(|c| c.object == object) else { return false };
+        let Some(w) = car.wreck.as_mut() else { return false };
+        w.spares = spares;
+        car.blast(up, rim);
+        true
+    }
+
+    /// Hummer `object`'s car let go (#807, play_vehicle_wreck.rs `wreck`: its wreck rests and is put in as a static object; or the hummer was
+    /// taken away first): stepped no more, its cargo left where it was last put. Where it was last put, if it had a car.
+    pub(super) fn let_go(&mut self, object: u32) -> Option<Mat4> {
+        let k = self.cars.iter().position(|c| c.object == object)?;
+        Some(self.cars.remove(k).written)
+    }
+}
+
+/// Car `car` (a destroyed hummer's) made its wreck's body (#807, `Car::wreck`) with the vertices of the wreck's collision `model`
+/// (`Driving::model`; the hull's box alone without them), sparing `spares` (`WreckBody::spares`; play_vehicle_wreck.rs hands it the
+/// blast's own after, `Driving::kick`), logged under BF_VEHICLE_LOG (`log`) at sim time `now`.
+fn become_wreck(car: &mut Car, model: Option<&[Vec3]>, spares: Option<Who>, now: f32, log: bool) {
+    car.wreck(model);
+    if let Some(w) = car.wreck.as_mut() {
+        w.spares = spares;
+    }
+    if log {
+        let fins = car.wreck.map_or(0, |w| w.fins);
+        println!("t {now:.2}: {} is destroyed: its body goes on as its wreck's, without wheels, at {:.2} m/s turning {:.2} rad/s: {} balls over {:.2}..{:.2}{}, \
+                  friction {WRECK_FRICTION}", vehicles::name_of(car.name), car.v.length(), car.w.length(), car.points.len(), car.lo, car.hi,
+                 if fins > 0 { format!(" ({fins} of them its doors' fins)") } else if model.is_none() { " (no wreck model: the hull's box)".to_string() } else { String::new() });
+    }
 }
 
 /// The model roots a hummer can be drawn under, by its arena object: a level's (`LevelObject`, its number its place in the level's
@@ -1389,11 +1661,12 @@ pub(super) fn root_of(roots: &Roots, object: u32) -> Option<Entity> {
     roots.iter().find(|(_, l, p, _)| draws(*l, *p, object)).map(|(e, ..)| e)
 }
 
-/// Leaving the map (play.rs `end_play`): its hummers' bodies go with it.
+/// Leaving the map (play.rs `end_play`): its hummers' bodies go with it, and its wreck's model (#807: the next map's is its own).
 pub fn leave_map(driving: &mut Driving) {
     driving.cars.clear();
     driving.refused.clear();
     driving.drawn.clear();
+    driving.model = None;
     set_rolling(vec![]);
 }
 
@@ -1462,11 +1735,13 @@ fn controls(pad: &mut Pad, now: f32, keys: &ButtonInput<KeyCode>, pads: &Query<&
 /// turn or deletion; a hook) is taken up from there first (`Car::put`), so their move isn't undone; cargo someone else has
 /// moved is let go (and met again where it is), and so is cargo that has broken or gone (a broken one's remains, which the
 /// arena keeps where it broke, still left out). Nothing under a pause (the frame's time is none), nor with no ride and every
-/// hummer at rest. A hummer destroyed, broken or taken out is dropped (a destroyed one's wreck is play_vehicle_wreck.rs's, #559), and so is
+/// hummer at rest. A hummer destroyed (`Car::only_dead`) goes on as its wreck's body (#807, `Car::wreck`: made so here, in the frame of its
+/// death, before it is stepped, so it keeps its speed with no frame of the handbrake), stepped until play_vehicle_wreck.rs lets go of it
+/// once it rests (`Driving::let_go`), broken or gone as its record may be by then; one broken or taken out is dropped, and so is
 /// one under the world's floor (`OUT_OF_WORLD`: fallen out of the level, or deleted by the editor). The hummers still rolling
 /// are noted for the use prompt (`ROLLING`). The ride's hummer is righted when Y asked for it (#635: `Righting::take`, `Car::right`; one
 /// never driven is made drivable for it first; one with no landing that has room is not, `Righting::refuse`), a hummer destroyed while it is
-/// being righted turns on to where it lands before it is dropped (`Car::only_dead`), the characters a righted hummer lands on are set down
+/// being righted turns on to where it lands before it becomes its wreck's body, the characters a righted hummer lands on are set down
 /// beyond it (`vehicle_righting::clear_the_landing`), and what the righting sees of the ride's hummer is kept for the next frame's press and
 /// this frame's HUD (`Righting::watch`), with the player at the wheel alone (`vehicles::parks`: the righting is the driver's).
 /// BF_VEHICLE_LOG logs each step.
@@ -1494,22 +1769,31 @@ pub(super) fn drive(mut driving: ResMut<Driving>, ctl: Res<VehicleControl>, time
     }
     let now = player.sim_time;
     let log = std::env::var("BF_VEHICLE_LOG").is_ok();
-    // (a hummer destroyed, broken or taken out of the world is driven no more: it stays where it is, as its collision does,
-    // `Arena::move_object`)
-    // (one destroyed while it is being righted, #635, turns on to where it lands first, and is let go then: its wreck waits for it,
-    // play_vehicle_wreck.rs `wreck`, so it lies as a hummer at rest does and not on an edge where the turn stood. Not one broken or taken out)
-    driving.cars.retain_mut(|c| {
+    // (a hummer destroyed goes on as its wreck's body, #807: made so here, before it is stepped, and kept, gone as its record becomes when its
+    // wreck's model is put in, until play_vehicle_wreck.rs lets go of it, `Driving::let_go`. One destroyed while it is being righted, #635,
+    // turns on to where it lands first, so its wreck's body starts as a hummer at rest does and not on an edge where the turn stood. One broken
+    // or taken out of the world is driven no more: it stays where it is, as its collision does, `Arena::move_object`)
+    let Driving { cars, model, .. } = &mut *driving;
+    cars.retain_mut(|c| {
+        if c.wrecked() {
+            return true;
+        }
         let whole = c.whole(&arena);
-        let turning = !whole && c.flipping() && c.only_dead(&arena);
+        let dead = !whole && c.only_dead(&arena);
+        let turning = dead && c.flipping();
         if turning && !c.dying && log {
-            println!("t {now:.2}: {} is destroyed while it is being righted: its turn plays out to where it lands, and its wreck is put in there",
+            println!("t {now:.2}: {} is destroyed while it is being righted: its turn plays out to where it lands, and its wreck's body goes on from there",
                      vehicles::name_of(c.name));
         }
         c.dying |= turning;
-        if !whole && !turning && log {
-            println!("t {now:.2}: {} is wrecked: it is driven no more", vehicles::name_of(c.name));
+        if dead && !turning {
+            // (the driver its destruction put out this frame, whom its blast spares, #649, and its body too)
+            let spares = if super::vehicle_wreck::rides(&ctl, c.object) { ctl.driver() } else { None };
+            become_wreck(c, model.as_deref(), spares, now, log);
+        } else if !whole && !dead && log {
+            println!("t {now:.2}: {} is broken or taken out of the world: it is driven no more", vehicles::name_of(c.name));
         }
-        whole || turning
+        whole || dead
     });
     let hook = drive_hook(driving.hook.get_or_insert_with(|| parse_drive(&std::env::var("BF_TEST_DRIVE").unwrap_or_default())), now);
     // what the driver pushes (nothing of it reaches a flooded hummer's dead engine: play_vehicle_liquid.rs `engine`, #650): the player's
@@ -1598,7 +1882,7 @@ pub(super) fn drive(mut driving: ResMut<Driving>, ctl: Res<VehicleControl>, time
         car.written = place.compute_matrix();
         if flipping && !car.flipping() {
             if log && car.dying {
-                println!("t {now:.2}: {} has landed at {:.3}, destroyed: it is let go there", vehicles::name_of(car.name), place.translation);
+                println!("t {now:.2}: {} has landed at {:.3}, destroyed: its wreck's body goes on from there", vehicles::name_of(car.name), place.translation);
             } else if log {
                 println!("t {now:.2}: {} is on its wheels again at {:.3}: its physics takes it from here", vehicles::name_of(car.name), place.translation);
             }
@@ -1742,9 +2026,21 @@ fn first_drive(driving: &mut Driving, v: &Vehicle, rig: Rig, arena: &world::Aren
 /// steering, the pedals, each wheel's contact (on: how far its spring is pressed and the ground's material; off), the
 /// body's contacts, the slope's pull along its front (`Car::slope`) and what the pedals make of it there (`pedal`: the
 /// engine's pull or the brakes' force, in N, or the hold); and its coming to rest (where, its heading, and since #635 how far it is tilted).
+/// A wreck's body's line (#807) has where it is, its heading and tilt, its speed, its spin and its body's contacts.
 fn step_log(car: &Car, c: Controls, now: f32, faces: usize) {
     let place = car.place();
     let front = place.rotation * Vec3::NEG_Z;
+    // (how far its up leans from the world's, #635: past 45 degrees it is overturned, play_vehicle_righting.rs)
+    let tilt = (place.rotation * Vec3::Y).y.clamp(-1.0, 1.0).acos().to_degrees();
+    if car.wrecked() {
+        println!("t {now:.2}: {}'s wreck at {:.3} heading {:.2}, tilted {tilt:.1} degrees, speed {:.2} m/s, turning {:.2} rad/s; body {} contacts, {faces} faces",
+                 vehicles::name_of(car.name), place.translation, (-front.x).atan2(-front.z).to_degrees(), car.v.length(), car.w.length(), car.touching);
+        if car.asleep {
+            println!("t {now:.2}: {}'s wreck comes to rest at {:.3} heading {:.2}, tilted {tilt:.1} degrees", vehicles::name_of(car.name), place.translation,
+                     (-front.x).atan2(-front.z).to_degrees());
+        }
+        return;
+    }
     let wheels: Vec<String> = car.wheels.iter().zip(WHEELS).map(|(w, name)| match w.touch {
         Some(t) => format!("{name} on {:.3} m mat {}", t.compression, t.material),
         None => format!("{name} off"),
@@ -1760,8 +2056,6 @@ fn step_log(car: &Car, c: Controls, now: f32, faces: usize) {
              car.w.dot(place.rotation * Vec3::Y).to_degrees(), car.steer.to_degrees(), c.throttle, c.brake, c.steer, if c.driver { "" } else { " (nobody driving)" },
              wheels.join(", "), car.touching);
     if car.asleep {
-        // (how far its up leans from the world's, #635: past 45 degrees it is overturned, play_vehicle_righting.rs)
-        let tilt = (place.rotation * Vec3::Y).y.clamp(-1.0, 1.0).acos().to_degrees();
         println!("t {now:.2}: {} comes to rest at {:.3} heading {:.2}, tilted {tilt:.1} degrees", vehicles::name_of(car.name), place.translation,
                  (-front.x).atan2(-front.z).to_degrees());
     }
@@ -1781,7 +2075,9 @@ pub(super) fn pose_wheels(mut commands: Commands, mut driving: ResMut<Driving>, 
                parts: Query<(&Mesh3d, &Transform, Option<&MeshMaterial3d<LevelMaterial>>, Option<&super::editor_indoor::OwnLook>), Without<WheelNode>>,
                mut meshes: ResMut<Assets<Mesh>>, mut vis: Query<&mut Visibility>, mut nodes: Query<(&WheelNode, &mut Transform)>) {
     let Driving { cars, drawn, .. } = &mut *driving;
-    for car in cars.iter() {
+    // (not a wreck's body's, #807: it has no wheels, and the hummer's model it may still be drawn in goes at its swap for the wreck's,
+    // play_vehicle_wreck.rs: one never driven is drawn as the model has it, one driven keeps the wheels it was cut into, posed as they stopped)
+    for car in cars.iter().filter(|c| !c.wrecked()) {
         let Some((root, _, _, children)) = roots.iter().find(|(_, l, p, _)| draws(*l, *p, car.object)) else { continue };
         if drawn.contains(&(car.object, root)) {
             continue;
@@ -2458,5 +2754,199 @@ mod tests {
         assert!(p.iter().any(|q| q.distance(lo + Vec3::splat(POINT_RADIUS)) < 1e-4));
         assert!(p.iter().any(|q| q.distance(hi - Vec3::splat(POINT_RADIUS)) < 1e-4));
         assert!(p.len() > 150 && p.len() < 300, "{}", p.len());
+    }
+
+    /// A wreck's collision as sdm_e10's measures it (#807, its log's box: x -2.41..2.27, y -0.02..2.30, z -2.88..2.97), as vertices: the
+    /// hull's box (`HULL`) 3 cm lower and higher, and a door's fin hanging out past each side as its corners (the driver's x -2.41..-1.40,
+    /// y 0.71..1.95, z -0.94..-0.48; the passenger's x 1.39..2.27, y 0.70..2.02, z -0.93..-0.27: the wreck's vertices past the hull's sides).
+    fn wreck_model() -> Vec<Vec3> {
+        let lift = |c: Vec3| c + Vec3::Y * if c.y < 1.0 { -0.03 } else { 0.03 };
+        let mut v: Vec<Vec3> = HULL.corners().iter().map(|c| lift(*c)).collect();
+        for (lo, hi) in [(Vec3::new(-2.41, 0.71, -0.94), Vec3::new(-1.40, 1.95, -0.48)), (Vec3::new(1.39, 0.70, -0.93), Vec3::new(2.27, 2.02, -0.27))] {
+            v.extend(Hull { lo, hi }.corners());
+        }
+        v
+    }
+
+    /// The real hummer made its wreck's body (#807) at `place`, with the speeds `v` and `w`.
+    fn wreck_at(place: Mat4, v: Vec3, w: Vec3) -> Car {
+        let mut k = car(place);
+        k.wreck(Some(&wreck_model()));
+        k.v = v;
+        k.w = w;
+        k
+    }
+
+    /// The lowest point of its balls (the world's): what touches the ground.
+    fn lowest(k: &Car) -> f32 {
+        k.points.iter().map(|p| k.world(*p).y - POINT_RADIUS).fold(f32::MAX, f32::min)
+    }
+
+    /// How far its up leans from the world's (degrees).
+    fn tilt(k: &Car) -> f32 {
+        (k.q * Vec3::Y).y.clamp(-1.0, 1.0).acos().to_degrees()
+    }
+
+    /// The wreck's shape (#807): the hull's box across and along, the wreck's own floor and roof, and a ball a radius in from each vertex
+    /// of its doors' fins that reaches past the hull's sides, one to a cube; with no wreck model, the hull's box alone.
+    #[test]
+    fn the_wreck_is_its_floor_its_roof_and_its_doors() {
+        let shape = wreck_shape(HULL, &wreck_model());
+        assert!(shape.lo.distance(Vec3::new(-1.72, -0.02, -2.88)) < 1e-4 && shape.hi.distance(Vec3::new(1.73, 2.30, 2.97)) < 1e-4, "{shape:?}");
+        // (each fin's four outer corners, each in a cube of its own; the hinge's are inside the box)
+        assert_eq!(shape.fins.len(), 8, "{:?}", shape.fins);
+        assert!(shape.fins.iter().filter(|f| f.x < 0.0).all(|f| (f.x - (-2.41 + POINT_RADIUS)).abs() < 1e-4), "{:?}", shape.fins);
+        assert!(shape.fins.iter().filter(|f| f.x > 0.0).all(|f| (f.x - (2.27 - POINT_RADIUS)).abs() < 1e-4), "{:?}", shape.fins);
+        assert!(shape.fins.iter().any(|f| f.distance(Vec3::new(-2.11, 0.71, -0.94)) < 1e-4), "{:?}", shape.fins);
+        assert_eq!(wreck_shape(HULL, &[]), WreckShape { lo: HULL.lo, hi: HULL.hi, fins: vec![] });
+        // (the box round the balls reaches the fins' tips; its body's box, the impacts', doesn't)
+        let k = wreck_at(Mat4::IDENTITY, Vec3::ZERO, Vec3::ZERO);
+        let w = k.wreck.expect("a wreck");
+        assert!((w.lo.x + 2.41).abs() < 1e-4 && (w.hi.x - 2.27).abs() < 1e-4 && k.body_box().0.x == -1.72, "{w:?} {:?}", k.body_box());
+        assert!(k.wheels.iter().all(|w| w.touch.is_none()) && k.steer == 0.0);
+    }
+
+    /// A wreck's body left on flat ground (#807) rests on its own floor: no wheels hold it up, it sinks no more than a centimetre, and it
+    /// stills and sleeps (no jitter).
+    #[test]
+    fn a_wreck_rests_on_its_floor() {
+        let mut k = wreck_at(Mat4::from_translation(Vec3::Y * 0.3), Vec3::ZERO, Vec3::ZERO);
+        run(&mut k, 3.0, Controls::default(), &flat(), |_, _, _| {});
+        let at = k.place().translation;
+        assert!(k.asleep, "rests: {at} at {} m/s", k.v.length());
+        assert!((at.y - 0.02).abs() < 0.01 && lowest(&k).abs() < 0.01, "on its floor: {at}, lowest {}", lowest(&k));
+        assert!(tilt(&k) < 0.5 && at.x.abs() < 0.01 && at.z.abs() < 0.01, "{at} tilted {}", tilt(&k));
+    }
+
+    /// A wreck's body made 20 cm into the ground (#807: the wreck's box reaches lower than the driven hull's, `BODY_FLOOR`, so a hummer
+    /// that dies over a kerb or a bump has its floor in it) is let out of it at `PUSH_SPEED` and stops on top, a centimetre or two over
+    /// where it rests at most: not thrown (once, 1.9 m up, leaving at 7.7 m/s).
+    #[test]
+    fn a_wreck_put_into_the_ground_is_let_out_of_it() {
+        let mut k = wreck_at(Mat4::from_translation(Vec3::Y * -0.18), Vec3::ZERO, Vec3::ZERO);
+        let (mut high, mut rising) = (f32::MIN, 0.0f32);
+        for _ in 0..45 {
+            if !k.asleep {
+                k.advance(1.0 / 15.0, Controls::default(), &flat());
+            }
+            high = high.max(k.place().translation.y);
+            rising = rising.max(k.v.y);
+        }
+        let at = k.place().translation;
+        assert!(high < 0.05 && rising < 0.5, "let out: up to {high}, rising at {rising} m/s");
+        assert!(k.asleep && (at.y - 0.02).abs() < 0.01 && tilt(&k) < 0.5, "on its floor: {at} tilted {}", tilt(&k));
+    }
+
+    /// A wreck's body thrown off at the top speed along its length on flat ground (#807) keeps its speed and slides to a stop on its
+    /// friction (`WRECK_FRICTION` under the game's gravity: 15^2 / (2 x 0.4 x 18) = 15.6 m), upright, on the ground, and rests.
+    #[test]
+    fn a_wreck_slides_to_a_stop() {
+        let mut k = wreck_at(Mat4::IDENTITY, Vec3::NEG_Z * TOP_SPEED, Vec3::ZERO);
+        let mut first = 0.0;
+        run(&mut k, 6.0, Controls::default(), &flat(), |t, at, _| if t < 0.1 { first = -at.z });
+        let at = k.place().translation;
+        assert!(first > 0.8, "keeps its speed: {first} m in the first frame");
+        assert!((14.5..17.0).contains(&-at.z) && at.x.abs() < 0.1, "slides {} m: {at}", -at.z);
+        assert!(k.asleep && tilt(&k) < 1.0 && lowest(&k).abs() < 0.02, "rests upright on the ground: {at} tilted {} lowest {}", tilt(&k), lowest(&k));
+    }
+
+    /// A wreck's body on a slope steeper than its friction holds (#807: tan 30 degrees, 0.58, over `WRECK_FRICTION`) slides down it; on
+    /// one gentler (15 degrees, 0.27) it holds where it is put and rests. (Put on the slope with its floor, 2 cm under the hummer's origin
+    /// in sdm_e10's wreck, 3 cm over it.)
+    #[test]
+    fn a_wreck_slides_down_a_steep_slope_and_holds_on_a_gentle_one() {
+        let on = |deg: f32| {
+            let q = Quat::from_rotation_x(deg.to_radians());
+            wreck_at(Mat4::from_rotation_translation(q, q * Vec3::Y * 0.05), Vec3::ZERO, Vec3::ZERO)
+        };
+        let mut k = on(30.0);
+        let start = k.place().translation;
+        run(&mut k, 2.0, Controls::default(), &plane(30.0), |_, _, _| {});
+        let at = k.place().translation;
+        assert!(at.z - start.z > 3.0 && at.y < start.y - 1.5, "slides down: {start} -> {at}");
+        let mut k = on(15.0);
+        run(&mut k, 1.0, Controls::default(), &plane(15.0), |_, _, _| {});
+        let settled = k.place().translation;
+        run(&mut k, 3.0, Controls::default(), &plane(15.0), |_, _, _| {});
+        assert!(k.asleep && k.place().translation.distance(settled) < 0.02 && settled.length() < 0.1, "holds: {settled} -> {}", k.place().translation);
+    }
+
+    /// The blast's push (#807, `Car::blast`): under the floor's rim, from its front left corner along its front first; it adds its
+    /// speed straight up, and turns it up at the side or end it is under (none about its up, and a push under the middle of its front
+    /// turns it about its width, all but alone).
+    #[test]
+    fn the_blast_pushes_under_its_floors_rim() {
+        let k = wreck_at(Mat4::IDENTITY, Vec3::ZERO, Vec3::ZERO);
+        let (lo, hi) = k.body_box();
+        let rim = 2.0 * (hi.x - lo.x + hi.z - lo.z);
+        let corners = [Vec3::new(lo.x, lo.y, lo.z), Vec3::new(hi.x, lo.y, lo.z), Vec3::new(hi.x, lo.y, hi.z), Vec3::new(lo.x, lo.y, hi.z)];
+        let shares = [0.0, (hi.x - lo.x) / rim, 0.5, 0.5 + (hi.x - lo.x) / rim];
+        for (i, share) in shares.iter().enumerate() {
+            let mut b = k.clone();
+            b.blast(4.0, *share + 1e-4);
+            let rise = |p: Vec3| b.velocity_at(b.world(p)).y;
+            assert!((b.v - Vec3::Y * 4.0).length() < 1e-4 && b.w.y.abs() < 1e-4 && !b.asleep, "{} {}", b.v, b.w);
+            assert!(rise(corners[i]) > 4.0 && rise(corners[(i + 2) % 4]) < 4.0, "corner {i}: {} {}", rise(corners[i]), rise(corners[(i + 2) % 4]));
+        }
+        let mut b = k.clone();
+        b.blast(4.0, (hi.x - lo.x) * 0.5 / rim);
+        // (the hull's box is 5 mm off its middle across: a touch of roll)
+        assert!(b.w.x > 0.5 && b.w.z.abs() < 0.01 * b.w.x, "{}", b.w);
+    }
+
+    /// A wreck's body kicked by the blast where it stands (#807: `Car::blast`, at 4 m/s, `KICK_UP`'s least, under its front, and 5.5, its
+    /// most, under its right side) rocks up on the edge across from the push and falls back onto its floor, or goes over onto its roof;
+    /// either way it rests on the ground, there or a few metres off, and sleeps.
+    #[test]
+    fn a_standing_wreck_is_rocked_or_turned_over() {
+        for (up, rim, over) in [(4.0, 2.5 / 32.0, false), (5.5, 10.5 / 32.0, true)] {
+            let mut k = wreck_at(Mat4::IDENTITY, Vec3::ZERO, Vec3::ZERO);
+            k.blast(up, rim);
+            let mut most = 0.0f32;
+            for _ in 0..90 {
+                if !k.asleep {
+                    k.advance(1.0 / 15.0, Controls::default(), &flat());
+                }
+                most = most.max(tilt(&k));
+            }
+            let at = k.place().translation;
+            assert!(k.asleep && lowest(&k).abs() < 0.02 && at.xz().length() < 5.0, "{up} {rim}: rests on the ground: {at} lowest {} at {} m/s", lowest(&k), k.v.length());
+            if over {
+                assert!(tilt(&k) > 135.0, "{up} {rim}: over: tilted {}", tilt(&k));
+            } else {
+                assert!(most > 20.0 && tilt(&k) < 1.0, "{up} {rim}: rocked up {most} and back: tilted {}", tilt(&k));
+            }
+        }
+    }
+
+    /// A wreck's body kicked by the blast at 13 m/s (#807: pushed at 5 m/s under the middle of its rear) goes over onto its roof, slides
+    /// on on it, and rests there, upside down on the ground, far down the way it was going.
+    #[test]
+    fn a_wreck_kicked_at_speed_tumbles_and_slides_on() {
+        let mut k = wreck_at(Mat4::IDENTITY, Vec3::NEG_Z * 13.0, Vec3::ZERO);
+        k.blast(5.0, 18.5 / 32.0);
+        run(&mut k, 8.0, Controls::default(), &flat(), |_, _, _| {});
+        let at = k.place().translation;
+        assert!(k.asleep && tilt(&k) > 135.0 && lowest(&k).abs() < 0.02, "on its roof: {at} tilted {} lowest {}", tilt(&k), lowest(&k));
+        assert!(at.z < -10.0, "slid on: {at}");
+    }
+
+    /// A wreck's body that comes down flat on its roof (#807: falling at 7.6 m/s, turning over at 3 rad/s) stays on it: dozens of its balls
+    /// meet the ground at once, and one pass over them (`contact_velocities`') threw it back up at 7.7 m/s, rolling, and it landed on its
+    /// floor (`Car::wreck_velocities`).
+    #[test]
+    fn a_wreck_landing_on_its_roof_stays_on_it() {
+        let place = Mat4::from_rotation_translation(Quat::from_rotation_z(std::f32::consts::PI), Vec3::Y * 2.5);
+        let mut k = wreck_at(place, Vec3::NEG_Y * 7.6, Vec3::X * 3.0);
+        let mut bounced = 0.0f32;
+        let mut down = false;
+        for _ in 0..60 {
+            k.advance(1.0 / 15.0, Controls::default(), &flat());
+            down |= k.touching > 0;
+            if down {
+                bounced = bounced.max(lowest(&k));
+            }
+        }
+        assert!(tilt(&k) > 135.0 && k.asleep && bounced < 0.3, "stays on its roof: tilted {}, up {bounced} m after landing", tilt(&k));
     }
 }

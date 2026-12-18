@@ -40,17 +40,26 @@
 //!  - **The burn** (`burn`, `BURN`): a short fire and its smoke on the wreck, from the game's own ALE
 //!    effects `fire_short` and `fsmoke` (nothing in the hummer's data says which; chosen by looking). An effect type of its own,
 //!    started when the wreck is put in, at the wreck's place after it has settled, so that a wreck that fell burns where it
-//!    lies and not where it died.
-//!  - **The swap** (`wreck`): the hummer is hidden, its collision taken out of the arena, and the
-//!    wreck type's model drawn at its place and heading, its collision (the wreck's own, from
-//!    `arena::physics_tris`) put in under an object number of its own (`Arena::place`, as the test
-//!    tools' scenery is), **settled on the ground**: dropped straight down until the lowest points
-//!    of its collision, as it stands (`low_points`: the lowest after its pose, so a hummer that died on its
-//!    roof rests on the roof), rest on the floor below them (`settle`), never raised, so a hummer that
-//!    died on its wheels keeps its heading and tilt and one that died in the air comes down; one more than
-//!    `MAX_DROP` above its floor stays where it died. Lit as
-//!    the hummer was (`light_usage`: sdm_e10's hangar hummer is lit by the indoor pair,
-//!    `indoor_material`).
+//!    lies and not where it died: since #807, where its body came to rest after its throw (the fire waits for the rest: the
+//!    effects are placed once, where they start, and don't follow a moving wreck).
+//!  - **The throw** (#807, `wreck`, play_driving.rs `Car::wreck`): the hummer's own body, its car, goes on as its wreck's, with no
+//!    wheels: it keeps the speed and spin it died with, the blast kicks it (`kick`: pushed up at `KICK_UP` under a point of its floor's
+//!    rim drawn from the game's random, seeded from the hummer and the time, so it rocks up on an edge or goes over), and it slides
+//!    (`WRECK_FRICTION`) and rolls on the world's faces until it rests (`Car::settle`) or `REST_CAP` is up. While it moves, its collision
+//!    is the hummer's, moved with it (play_driving.rs `drive`, as a driven hummer's), and its hull hits the characters and breakables it
+//!    runs into as a driven hummer's does (play_vehicle_impacts.rs, #557), but for the driver its destruction put out, whom it pushes
+//!    aside (`WreckBody::spares`); the AI steps out of its way (#558). A hummer the game can't move (no wheels, a collision the arena
+//!    won't move) isn't thrown: its wreck is put in where it stands, as #559's was. One destroyed while it is being righted (#635)
+//!    turns on to where it lands first, and isn't kicked.
+//!  - **The swap** (`wreck`): the hummer is hidden and the wreck type's model drawn on its body the frame after the death (the
+//!    blast's first frame), at its place and heading, following the body while it slides and rolls; when the body rests, the
+//!    hummer's collision is taken out of the arena and the wreck's collision (the wreck's own, from `arena::physics_tris`) put in
+//!    under an object number of its own (`Arena::place`, as the test tools' scenery is), **on the ground**: as its body lies, if that
+//!    came to rest (#807: it is on the ground already, its balls over the wreck's own floor, roof and doors); else, one let go at
+//!    `REST_CAP` or a hummer that couldn't be thrown, settled: dropped straight down until the lowest points of its collision, as it
+//!    lies (`low_points`: the lowest after its pose, so a wreck on its roof rests on the roof), rest on the floor below them (`settle`),
+//!    never raised; one more than `MAX_DROP` above its floor stays where it is. Lit as the hummer was (`light_usage`: sdm_e10's
+//!    hangar hummer is lit by the indoor pair, `indoor_material`).
 //!  - **Where the wreck's model comes from**: the game's loaded types (`wreck_archetype`): the map's own
 //!    when its archive has the wreck (e01, e10, e16, e23, e34, m03_b, mp6, sdm_e01, sdm_e10, sdm_e34 and
 //!    sdm_m03 do; m03_c, m08_a, m08_b and mp8, which place hummers, don't), else the default level's,
@@ -67,7 +76,8 @@
 //!    **alive and unhurt** (#649, the product owner's decision: the driver takes no damage while inside the hummer, `vehicles::safe_inside`;
 //!    #559's first build hurt it 15 and let the blast do the rest, 40 of Tex's 115). The blast's area, which starts the next frame
 //!    and would reach it at its door, leaves it alone (`EffectSpawn::spares`); every other hit on it counts once it is out.
-//!    **There is no knock-back**: the "throw" is the set-down at the door. **Riders** (#561, play_vehicle_riders.rs `all_out`) are put
+//!    **There is no knock-back**: the "throw" is the set-down at the door, and the wreck's body, thrown on past it, pushes the driver
+//!    aside without hurting him (#807, play_vehicle_impacts.rs `run_over`). **Riders** (#561, play_vehicle_riders.rs `all_out`) are put
 //!    out beyond the wreck's reach the same way, after the player, and are not spared the blast (the product owner's call: only the
 //!    driver is safe); with the player riding in another seat the one spared is the AI at the wheel, whose body stays parked beside it.
 //!    Anyone else the wreck's collision overlaps when it is put in is set down beyond its doors too: the body itself when it
@@ -82,8 +92,10 @@
 //!    (`placed_vehicles::LIGHT_USAGE`), on a map with no level (the flat floor, CREATE LEVEL's maps) by no lights (`lamps_of(None)`).
 //!    Its root is found by its arena number (`driving::Roots`: `InArena`, where a level's has `LevelObject`) and goes with the swap,
 //!    and the editor's listing of it then says it is gone (play_editor.rs `track`); a map file still saves it where it was put.
-//!  - **Not done**: a hummer's cargo (the barrels and cans on sdm_m03's and mp8's beds) is left where it was
-//!    and set off by the blast if it explodes, a wreck is not itself damaged or destroyed again, no fire
+//!  - **Not done**: a hummer's cargo (the barrels and cans on sdm_m03's and mp8's beds) is carried by its wreck's body as by the
+//!    driven hummer (play_driving.rs `Car::board`), over too if the wreck goes over, and left where the body rests (it is set off by
+//!    the blast if it explodes), a wreck is not itself damaged or destroyed again nor pushed again once it rests, no part of it flies
+//!    off, no fire
 //!    is kept on it past the burn effects' own lengths (`fire_short` about 12 s, `fsmoke` about 16 s,
 //!    their compiled estimates), and a hummer that is taken away (a destroyer-trigger, the editor's deletion) is not swapped, only
 //!    one that dies.
@@ -210,6 +222,20 @@ const FLOOR_RISE: f32 = 0.5;
 /// height, about the fall a hummer survives landing on a map's terraces, and so far that "where it died" is no wreck on the
 /// ground that the player could see settle.
 const MAX_DROP: f32 = 50.0;
+/// How fast the blast throws the wreck up (m/s added to its speed, straight up), the least and the most, drawn evenly between them (#807,
+/// `kick`; pushed under its floor's rim, play_driving.rs `Car::blast`): **Reloaded's own guess**, from the top of the ticket's 3 to 5 m/s to
+/// a little past it, tuned on the hummer's wreck on flat ground (play_driving.rs's body, 32 points round the rim, every quarter m/s).
+/// Standing, pushed at 4 to 4.25 m/s it rocks up 26 to 67 degrees on the edge across and falls back; at 4.5 to 5 m/s it goes past 90
+/// degrees 10 to 24 times in 32 and rests on its side 7 to 11 times; at 5.5 m/s it goes over 26 times (23 onto its roof). At 13 m/s it
+/// goes over 4 to 6 times in 32 at 4 to 4.25 m/s; at 4.5 to 5 m/s it goes past 90 degrees 13 to 26 times and rests over 5 to 7; at
+/// 5.5 m/s it goes over 21 times. Drawn evenly in 4 to 5.5, a standing death hops and tips, past 90 degrees about one time in two and
+/// resting on its side or roof one in four; one at speed slides on and tumbles, past 90 degrees three times in five, and rests over one
+/// in four.
+const KICK_UP: (f32, f32) = (4.0, 5.5);
+/// The longest a wreck's body slides and rolls (s from the death) before its wreck is put in where it is (#807, `wreck`): **Reloaded's
+/// own guess** (the ticket's 8 s), for a body that never stills (rocking on an edge, caught on a slope's faces); it rests by
+/// play_driving.rs's own rule well before that (`Car::settle`: under 0.05 m/s and 0.05 rad/s for 0.5 s).
+const REST_CAP: f32 = 8.0;
 
 /// The effect type the demo registers for a hummer's death (`explosion`), by this name's hash. The
 /// name is the demo's: the game has no such type.
@@ -258,17 +284,18 @@ fn burn() -> EffectType {
 enum Stage {
     /// standing (or damaged: its hit points are the scenery's)
     Whole,
-    /// dead: its blast started (sparing its rider), its model not swapped yet (that is the next frame's, or when the wreck's
-    /// model has been read)
+    /// dead: its blast started (sparing its rider), its body thrown and sliding as its wreck's (#807, play_driving.rs `Car::wreck`), its
+    /// model swapped for the wreck's the next frame (or when the wreck's model has been read: `Hummer::root`), its wreck not put in yet
     Blasted,
-    /// the wreck is in its place
+    /// the wreck is in its place, at rest, its collision static and its fire started
     Wrecked,
 }
 
 /// A hummer of the map: its arena object (its place in `Level::objects` for a level's; past them for one the map editor put down, #662),
 /// its name, its breakable's number, where it was placed (its level placement's transform, or where the editor put it), its centre in
 /// its own frame (its archetype's `<h_e99750a9>`: where its effects play), its light-usage (what its wreck is lit by) and what it has
-/// done.
+/// done; once dead (#807), when it died, the character its blast spares, whether its wreck's body has been handed the blast's kick, and
+/// the root of the wreck's drawn model once that has taken the hummer's place.
 struct Hummer {
     object: u32,
     name: u32,
@@ -277,6 +304,10 @@ struct Hummer {
     centre: Vec3,
     light_usage: u8,
     stage: Stage,
+    died: f32,
+    spared: Option<Who>,
+    kicked: bool,
+    root: Option<Entity>,
 }
 
 /// The level's hummers that have hit points (every placement of type `HUMMER` with a breakable number), in its order: their records
@@ -284,7 +315,7 @@ struct Hummer {
 fn level_hummers(level: &Level, arena: &world::Arena, game: &Game) -> Vec<Hummer> {
     level.objects.iter().enumerate().filter(|(_, o)| o.kind == HUMMER).filter_map(|(i, o)| arena.breakable(i).map(|b| Hummer {
         object: i as u32, name: o.name, breakable: b, rest: o.transform, centre: o.archetype.and_then(|a| game.archetype_centre(a)).unwrap_or(Vec3::ZERO),
-        light_usage: o.light_usage, stage: Stage::Whole,
+        light_usage: o.light_usage, stage: Stage::Whole, died: 0.0, spared: None, kicked: false, root: None,
     })).collect()
 }
 
@@ -295,6 +326,7 @@ fn placed_hummers(usables: &Usables, known: &[Hummer], arena: &world::Arena, gam
     let centre = game.object_meshes.get(&HUMMER).and_then(|&a| game.archetype_centre(a)).unwrap_or(Vec3::ZERO);
     usables.vehicles().filter(|v| !known.iter().any(|k| k.object == v.object as u32)).filter_map(|v| arena.breakable(v.object).map(|b| Hummer {
         object: v.object as u32, name: v.name, breakable: b, rest: v.rest, centre, light_usage: super::placed_vehicles::LIGHT_USAGE, stage: Stage::Whole,
+        died: 0.0, spared: None, kicked: false, root: None,
     })).collect()
 }
 
@@ -490,6 +522,24 @@ fn settle(low: &[Vec3], mut floor: impl FnMut(Vec3) -> Option<f32>) -> f32 {
     gap.filter(|&g| g <= MAX_DROP).map_or(0.0, |g| g.max(0.0))
 }
 
+/// The vertices of a collision's triangles, in their own frame and order: what the driving shapes a wreck's body from (#807,
+/// `Driving::set_wreck_model`).
+fn vertices(collision: &[([Vec3; 3], u8)]) -> Vec<Vec3> {
+    collision.iter().flat_map(|(t, _)| t.iter().copied()).collect()
+}
+
+/// The blast's kick to the wreck's body of hummer `name` dying at sim time `now` (#807, `Driving::kick`, play_driving.rs `Car::blast`):
+/// how fast it throws it up, drawn in `KICK_UP`, and where under its floor's rim it pushes, a share of the way round it (0..1) drawn evenly.
+/// Drawn from the game's random, the LCG of 0x46cfd8 (`GameRandom::unit`, FUN_0022c940's [0, 1) fraction), in a value of its own seeded
+/// from the placement's name and the time of the death, as each damaged hummer's cues seed theirs from the name (play_vehicle_damage.rs
+/// `Hummer::random`, #663): a capture's death repeats its kick (#240), and no shot's draw from the game's own (`GameRandom` the resource)
+/// is moved. **Reloaded's own**: the game destroys no hummer.
+fn kick(name: u32, now: f32) -> (f32, f32) {
+    let mut r = GameRandom(name ^ now.to_bits());
+    let up = KICK_UP.0 + (KICK_UP.1 - KICK_UP.0) * r.unit();
+    (up, r.unit())
+}
+
 /// The box round a collision's triangles, in their own frame: where a wreck reaches (`Vehicle::wreck`). None for none.
 fn hull_of(collision: &[([Vec3; 3], u8)]) -> Option<Hull> {
     Hull::of(collision.iter().flat_map(|(t, _)| t.iter().copied()))
@@ -508,12 +558,13 @@ pub(super) fn footprint(game: &Game) -> Option<Hull> {
 /// (`Model::Ready`), else starts reading `WRECK_ARCHIVE` on a thread (`Model::Loading`) and builds it when it arrives (`Model::Failed`
 /// if it can't be had, said once). The death effect's ALE effects and the burn's are compiled and drawn once far below the ground
 /// (`ale_fx::warm_up`) so their pipelines are ready when a hummer blows, as the barrels' are (play_scenery.rs `prepare_debris`). The
-/// wreck is lit by the level's lights, or on a map with no level (the flat floor, CREATE LEVEL's) by none (`lamps_of(None)`).
+/// wreck is lit by the level's lights, or on a map with no level (the flat floor, CREATE LEVEL's) by none (`lamps_of(None)`). The built
+/// wreck's collision is handed to the driving (`Driving::set_wreck_model`, #807): what a destroyed hummer's wreck's body is shaped from.
 #[allow(clippy::too_many_arguments)]
 fn prepare(mut commands: Commands, mut states: Query<&mut Wrecks>, scenery: Res<Scenery>, mut game: ResMut<GameData>, map: Res<MapLevel>,
            lamps: Option<Res<LevelLamps>>, mut meshes: ResMut<Assets<Mesh>>, mut level_materials: ResMut<Assets<LevelMaterial>>, mut images: ResMut<Assets<Image>>,
            mut ale: Option<ResMut<bf_viewer::ale_fx::AleAssets>>, mut materials: ResMut<Assets<StandardMaterial>>, player: Res<Player>,
-           usables: Option<Res<Usables>>, mut buffers: ResMut<Assets<ShaderStorageBuffer>>) {
+           usables: Option<Res<Usables>>, mut buffers: ResMut<Assets<ShaderStorageBuffer>>, mut driving: ResMut<super::driving::Driving>) {
     // (the map's state: made at its first frame, the commands applied before `wreck` runs)
     let Ok(mut wrecks) = states.single_mut() else {
         commands.spawn((Wrecks::default(), Name::new("hummer wrecks")));
@@ -581,6 +632,7 @@ fn prepare(mut commands: Commands, mut states: Query<&mut Wrecks>, scenery: Res<
                         println!("wrecks: the wreck (archetype h_{arch:08x}) is built from the game's loaded types (the map's own, else the default level's): {} meshes, {} collision triangles, in {:.0} ms",
                                  built.parts.len(), built.collision.len(), t.elapsed().as_secs_f32() * 1000.0);
                     }
+                    driving.set_wreck_model(vertices(&built.collision));
                     w.model = Model::Ready(built);
                 }
                 None => {
@@ -614,6 +666,7 @@ fn prepare(mut commands: Commands, mut states: Query<&mut Wrecks>, scenery: Res<
                                 println!("t {:.2}: wrecks: the wreck (archetype h_{arch:08x}) is built from {WRECK_ARCHIVE}: {} meshes, {} collision triangles, in {:.0} ms",
                                          player.sim_time, built.parts.len(), built.collision.len(), t.elapsed().as_secs_f32() * 1000.0);
                             }
+                            driving.set_wreck_model(vertices(&built.collision));
                             Model::Ready(built)
                         }
                         None => {
@@ -831,9 +884,17 @@ fn clear_the_doors(v: &Vehicle, settled: Mat4, wreck: &[[Vec3; 3]], game: &Game,
     found
 }
 
-/// A hummer that has died (`Arena::is_dead`, not broken or taken out): its blast (sparing its rider) once, and its swap for the wreck
-/// as soon as the wreck's model is ready (see the module notes). Runs after the ride's `control`, which has ended any
-/// ride in it this frame and set the body down at a door beyond the wreck's reach.
+/// Whether the player's ride was in hummer `object` as it was destroyed this frame: the ride `control` ended this frame was ended by its
+/// destruction (`VehicleControl::ended`: `End::Wrecked` in it), or the ride still runs in it (see `wreck`, step 2). Its driver
+/// (`VehicleControl::driver`) is the one its blast spares (#649), and its wreck's body too (#807, play_driving.rs `drive`).
+pub(super) fn rides(ctl: &VehicleControl, object: u32) -> bool {
+    ctl.ended().is_some_and(|(v, why)| why == End::Wrecked && v.object as u32 == object) || ctl.riding().is_some_and(|v| v.object as u32 == object)
+}
+
+/// A hummer that has died (`Arena::is_dead`, not broken or taken out): its blast (sparing its rider) once, its wreck's body thrown to slide
+/// and roll (#807), its model swapped for the wreck's, and once its body rests its wreck put in where it lies (see the module notes). Runs
+/// after the ride's `control`, which has ended any ride in it this frame and set the body down at a door beyond the wreck's reach, and
+/// after the drive (play_driving.rs `drive`, which has made a destroyed hummer's car its wreck's body and stepped it).
 ///  1. The blast: `explosion`'s type started at the hummer's centre (its archetype's `<h_e99750a9>`, in its own frame, as the
 ///     scenery has it, play_scenery.rs `Breakable::centre`) by the game's rules for a spawned effect, its owner whoever killed the
 ///     hummer (`Scenery::killer`, as `break_scenery` hands its effects), the hummer's own record excepted.
@@ -843,18 +904,31 @@ fn clear_the_doors(v: &Vehicle, settled: Mat4, wreck: &[[Vec3; 3]], game: &Game,
 ///     before `control`; `control` would put the body out the next frame): spared the blast of step 1 (`EffectSpawn::spares`, #649)
 ///     and not hurt otherwise. The body stays where `control` set it down: nothing knocks it back. The one spared is the driver, the AI
 ///     at the wheel when the player rode in another seat (#561); the riders `control` put out with the player take the blast.
-///  3. The swap, the frame after the blast (the fireball is drawn with the wreck), or for a hummer destroyed while it was being righted
-///     (#635) the frame its turn ends (`Driving::flipping`: its turn plays out to where it lands, play_driving.rs `drive`): the hummer's model despawned, its collision taken out of the arena, its record taken off the scenery's list
-///     (`Scenery::take_off`) and marked gone (`Arena::set_gone`: what hangs on it goes), the wreck's model spawned where the hummer
-///     is (`Arena::moving_place`, else where the level puts it) dropped to rest on the floor (`settle`, from the wreck's lowest points as it
-///     stands; lit as the hummer was, its light-usage's, or the map editor's switch's where it was switched indoors or outdoors, #705:
-///     play_editor_indoor.rs `LitAs`), anyone its doors would stand on set down beyond them (`clear_the_doors`), its collision put in
-///     (`Arena::place`) at that pose, the fire started on it (`burn`) and a log line. A hummer whose wreck can't be had stays as it is, and burns.
+///  3. The throw (#807): its car, which `drive` made its wreck's body before stepping it this frame (one never driven, or at rest in a
+///     frame with nothing else moving, is made so now: `Driving::make_wreck`), handed the blast's kick (`kick`: a push up under a point of
+///     its floor's rim, play_driving.rs `Car::blast`) and the rider of step 2 to spare (`Driving::kick`: its hull pushes him aside unhurt,
+///     play_vehicle_impacts.rs `run_over`); a
+///     hummer destroyed while it was being righted (#635) is handed them the frame its turn has played out to where it lands
+///     (`Driving::flipping`), unkicked, the blast being over by then. One with no car to be had (no wheels, a collision that can't move)
+///     has no body: it is at rest from the start, as #559's wreck was.
+///  4. The swap of the models, the frame after the blast (the fireball is drawn with the wreck) or once the wreck's model has been read:
+///     the hummer's model despawned, its record taken off the scenery's list (`Scenery::take_off`) and marked gone (`Arena::set_gone`: what
+///     hangs on it goes), the wreck's model spawned where the hummer is (`Arena::moving_place`, else where the level puts it; lit as the
+///     hummer was, its light-usage's, or the map editor's switch's where it was switched indoors or outdoors, #705: play_editor_indoor.rs
+///     `LitAs`) and put each frame after where its body is. The hummer's collision goes on with the body (`drive` moves it), so shots and
+///     characters meet the sliding wreck.
+///  5. The rest, once its body rests (`Driving::resting`: play_driving.rs `Car::settle`), or at once for one with no body, or after
+///     `REST_CAP` for one that never stills: its body let go (`Driving::let_go`), the hummer's collision taken out of the arena, the wreck
+///     put where it lies: as its body lies, for one that came to rest (on the ground already), else dropped onto the floor (`settle`, from
+///     the wreck's lowest points as it stands), anyone its doors would stand on set down beyond them (`clear_the_doors`), its
+///     collision put in (`Arena::place`) at that pose, the fire started on it (`burn`) and a log line. A hummer whose wreck can't be had
+///     keeps its own model, and burns where its body rests.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn wreck(mut commands: Commands, mut states: Query<&mut Wrecks>, mut scenery: ResMut<Scenery>, game: Res<GameData>, mut player: ResMut<Player>,
                     mut squad: ResMut<Squad>, ctl: Res<VehicleControl>, usables: Option<Res<Usables>>,
                     mut spawns: ResMut<EffectSpawns>, mut level_materials: ResMut<Assets<LevelMaterial>>, roots: Roots,
-                    driving: Res<super::driving::Driving>, switched: Option<Res<super::editor_indoor::Indoor>>) {
+                    mut driving: ResMut<super::driving::Driving>, switched: Option<Res<super::editor_indoor::Indoor>>, map: Res<MapLevel>,
+                    mut placed: Query<&mut Transform, With<HummerWreck>>) {
     let Ok(mut wrecks) = states.single_mut() else { return };
     let w = &mut *wrecks;
     let (Some(hummers), model) = (w.hummers.as_mut(), &w.model) else { return };
@@ -864,15 +938,26 @@ pub(super) fn wreck(mut commands: Commands, mut states: Query<&mut Wrecks>, mut 
         // (the arena is fetched for each: placing a wreck's collision replaces it with a copy)
         let Some(arena) = world::arena() else { return };
         let b = hum.breakable;
-        if !arena.is_dead(b) || arena.is_broken(b) || arena.is_gone(b) {
+        let name = vehicles::name_of(hum.name);
+        if hum.stage == Stage::Whole && (!arena.is_dead(b) || arena.is_broken(b) || arena.is_gone(b)) {
+            continue;
+        }
+        // (taken away before its wreck was put in, by a destroyer-trigger or the map editor's deletion: no wreck, and its body is let go)
+        if hum.stage == Stage::Blasted && (arena.is_broken(b) || (arena.is_gone(b) && hum.root.is_none())) {
+            hum.stage = Stage::Wrecked;
+            driving.let_go(hum.object);
+            if log {
+                println!("t {now:.2}: {name} is taken away before its wreck is put in: no wreck");
+            }
             continue;
         }
         let pose = arena.moving_place(hum.object).unwrap_or(hum.rest);
-        let name = vehicles::name_of(hum.name);
         // (the hummer's centre, in its own frame: where its effects play)
         let local_centre = hum.centre;
-        if hum.stage == Stage::Whole {
+        let dying = hum.stage == Stage::Whole;
+        if dying {
             hum.stage = Stage::Blasted;
+            hum.died = now;
             let centre = pose.transform_point3(local_centre);
             let (_, rotation, origin) = pose.to_scale_rotation_translation();
             let killer = scenery.killer(b);
@@ -883,9 +968,9 @@ pub(super) fn wreck(mut commands: Commands, mut states: Query<&mut Wrecks>, mut 
             // body is the parked one either way. The one spared is the driver (`VehicleControl::driver`), whoever the player controls: with the
             // player riding in another seat after a hand-over (#561) the AI at the wheel; the riders, put out by `control` with the player
             // (play_vehicle_riders.rs `all_out`), are not spared (the product owner's call: only the driver is safe, #649)
-            let rider = ctl.ended().is_some_and(|(v, why)| why == End::Wrecked && v.object as u32 == hum.object)
-                || ctl.riding().is_some_and(|v| v.object as u32 == hum.object);
+            let rider = rides(&ctl, hum.object);
             let spared = if rider { ctl.driver() } else { None };
+            hum.spared = spared;
             // (its killer's slot with it, as a break's effects have it, #214)
             spawns.0.push(EffectSpawn { origin, rotation, source: Some(b), owner: killer, slot: scenery.killer_slot(b), spares: spared,
                                         ..EffectSpawn::new(explosion_type(), centre) });
@@ -906,77 +991,131 @@ pub(super) fn wreck(mut commands: Commands, mut states: Query<&mut Wrecks>, mut 
                              unit_name(m), m.health, m.max_health, m.position + Vec3::Y * GROUND);
                 }
             }
-            // (the swap waits for the next frame: `start_effects` makes the blast's effects at the start of that frame's `Update`, so the
-            // fireball is drawn with the wreck and not a frame after it)
-            continue;
         }
-        // (a hummer destroyed while it was being righted, #635: its turn plays out to where it lands first, play_driving.rs `drive`, and the
-        // wreck is put in there)
+        // (a hummer destroyed while it was being righted, #635: its turn plays out to where it lands first, play_driving.rs `drive`, and its
+        // wreck's body goes on from there)
         if driving.flipping(hum.object) {
             continue;
         }
-        // the swap, once the wreck's model is ready
+        // the throw (#807): its wreck's body handed the blast's kick and the rider to spare, once
+        if !hum.kicked {
+            hum.kicked = true;
+            let body = usables.as_ref().and_then(|u| u.vehicle(hum.name)).is_some_and(|v| driving.make_wreck(v, &arena, map.0.as_ref(), now, log));
+            let (up, rim) = if dying { kick(hum.name, now) } else { (0.0, 0.0) };
+            let thrown = body && driving.kick(hum.object, up, rim, hum.spared);
+            if log && thrown {
+                println!("t {now:.2}: {name}'s wreck is thrown by its blast: {up:.2} m/s up, pushed under its floor's rim {rim:.3} of the way round from its \
+                          front left corner{}", if dying { "" } else { " (no push: it was being righted when it died, and the blast is over)" });
+            } else if log {
+                println!("t {now:.2}: {name} has no body to throw (no wheels, or a collision that can't move): its wreck is put in where it stands");
+            }
+        }
+        // (the swap waits for the next frame: `start_effects` makes the blast's effects at the start of that frame's `Update`, so the
+        // fireball is drawn with the wreck and not a frame after it)
+        if dying {
+            continue;
+        }
+        // (at rest: its body has come to rest, it has none, or it has slid and rolled for the longest it may)
+        let body = driving.wrecked(hum.object);
+        let rests = driving.resting(hum.object);
+        let resting = !body || rests || now - hum.died >= REST_CAP;
         let built = match model {
             Model::Ready(b) => b,
             Model::Failed => {
-                hum.stage = Stage::Wrecked;
-                // (it burns where it stands: it keeps its own model and place)
-                let (_, rotation, origin) = pose.to_scale_rotation_translation();
-                spawns.0.push(EffectSpawn { origin, rotation, ..EffectSpawn::new(burn_type(), pose.transform_point3(local_centre)) });
-                if log {
-                    println!("t {now:.2}: {name} keeps its own model: no wreck to swap it for");
+                // (it keeps its own model, which its body moves, and burns where that rests)
+                if resting {
+                    hum.stage = Stage::Wrecked;
+                    driving.let_go(hum.object);
+                    let (_, rotation, origin) = pose.to_scale_rotation_translation();
+                    spawns.0.push(EffectSpawn { origin, rotation, ..EffectSpawn::new(burn_type(), pose.transform_point3(local_centre)) });
+                    if log {
+                        println!("t {now:.2}: {name} keeps its own model: no wreck to swap it for");
+                    }
                 }
                 continue;
             }
+            // (being read: the hummer's model slides on with its body, `drive` moving it, until the wreck's is ready)
             _ => continue,
         };
-        hum.stage = Stage::Wrecked;
+        // the swap of the models, once: the hummer's model away, its record off the scenery's list, what hangs on it gone (its collision
+        // goes on with its body until it rests)
+        let first = hum.root.is_none();
         // (the light the map editor's switch gave the hummer, #705: its wreck keeps it, play_editor_indoor.rs `LitAs`)
-        let lit = switched.as_ref().and_then(|s| roots.iter().filter(|(_, l, p, _)| draws(*l, *p, hum.object)).find_map(|(e, ..)| s.light_of(e)));
-        // its model away, its record off the scenery's list, its collision out of the arena, what hangs on it gone
-        for (e, l, p, _) in &roots {
-            if draws(l, p, hum.object) {
-                commands.entity(e).despawn();
+        let lit = if first { switched.as_ref().and_then(|s| roots.iter().filter(|(_, l, p, _)| draws(*l, *p, hum.object)).find_map(|(e, ..)| s.light_of(e))) } else { None };
+        if first {
+            for (e, l, p, _) in &roots {
+                if draws(l, p, hum.object) {
+                    commands.entity(e).despawn();
+                }
             }
+            scenery.take_off(b);
+            arena.set_gone(b);
         }
-        scenery.take_off(b);
-        arena.take_out(hum.object);
-        arena.set_gone(b);
-        // settled on the floor: its lowest points as it stands dropped straight down on what is under them (the hummer's own collision is out)
-        let low = low_points(&built.collision, pose);
-        let drop = settle(&low, |p| arena.floor_below(p.x, p.z, p.y + FLOOR_RISE, world::Body::Thing).map(|f| f.0));
-        let settled = Mat4::from_translation(Vec3::NEG_Y * drop) * pose;
-        // anyone its collision overlaps is set down beyond its doors (before it is in: its own doors would stop the lines from the door)
-        let wreck_tris: Vec<[Vec3; 3]> = built.collision.iter().map(|(tri, _)| tri.map(|p| settled.transform_point3(p))).collect();
-        let nearby = usables.as_ref().and_then(|u| u.vehicle(hum.name)).map_or(vec![], |v| clear_the_doors(v, settled, &wreck_tris, &game.0, &mut player, &mut squad));
-        let cleared = nearby.iter().filter(|n| n.to.is_some()).count();
-        let root = commands.spawn((Transform::from_matrix(settled), Visibility::default(), HummerWreck,
-                                   Name::new(format!("{name} wreck")))).id();
-        if let Some(l) = lit {
-            commands.entity(root).insert(super::editor_indoor::LitAs(l));
-        }
-        let (indoor, light_usage) = (&mut w.indoor, hum.light_usage);
-        spawn_object_parts(&mut commands, &built.parts, root, |p| {
-            if indoor_lit(light_usage, p.indoor) { indoor_material(&mut level_materials, indoor, &p.material) } else { p.material.clone() }
-        });
-        let (placed, number) = if built.collision.is_empty() { (None, None) } else {
-            let (a, n) = world::Arena::place(&built.collision, settled, settled.w_axis.y);
-            (Some(a), Some(n))
+        let at = if resting {
+            hum.stage = Stage::Wrecked;
+            driving.let_go(hum.object);
+            arena.take_out(hum.object);
+            // settled on the floor: put in as its body lies, if that came to rest (#807: on the ground already, its box from the wreck's own
+            // floor to its roof; dropped from its lowest points, a wreck at rest across a slope's dip was dropped 12 cm, its high side into
+            // the slope); else its lowest points as it stands dropped straight down on what is under them (the hummer's own collision is out)
+            let low = low_points(&built.collision, pose);
+            let lies = body && rests;
+            let drop = if lies { 0.0 } else { settle(&low, |p| arena.floor_below(p.x, p.z, p.y + FLOOR_RISE, world::Body::Thing).map(|f| f.0)) };
+            let settled = Mat4::from_translation(Vec3::NEG_Y * drop) * pose;
+            // anyone its collision overlaps is set down beyond its doors (before it is in: its own doors would stop the lines from the door)
+            let wreck_tris: Vec<[Vec3; 3]> = built.collision.iter().map(|(tri, _)| tri.map(|p| settled.transform_point3(p))).collect();
+            let nearby = usables.as_ref().and_then(|u| u.vehicle(hum.name)).map_or(vec![], |v| clear_the_doors(v, settled, &wreck_tris, &game.0, &mut player, &mut squad));
+            let cleared = nearby.iter().filter(|n| n.to.is_some()).count();
+            let (put, number) = if built.collision.is_empty() { (None, None) } else {
+                let (a, n) = world::Arena::place(&built.collision, settled, settled.w_axis.y);
+                (Some(a), Some(n))
+            };
+            // the fire, on the wreck where it lies
+            let burn_at = settled.transform_point3(local_centre);
+            let (_, rotation, origin) = settled.to_scale_rotation_translation();
+            spawns.0.push(EffectSpawn { origin, rotation, ..EffectSpawn::new(burn_type(), burn_at) });
+            if log {
+                for n in &nearby {
+                    println!("t {now:.2}: {name}'s wreck: {} stands {:.2} m from its collision (feet {:.2}): {}", n.name, n.gap, n.feet,
+                             n.to.map_or(if n.gap < BODY_RADIUS { "overlapped, and no spot beyond its doors has ground: left".to_string() } else { "clear of it: left where it stands".to_string() },
+                                         |to| format!("overlapped: set down at {to:.2}")));
+                }
+                let why = if !body { "it has no body".to_string() } else if rests { format!("its body came to rest {:.2} s after its death", now - hum.died) }
+                          else { format!("its body still moved after {REST_CAP} s") };
+                let tilt = (settled.transform_vector3(Vec3::Y).normalize_or_zero().y).clamp(-1.0, 1.0).acos().to_degrees();
+                let rest = if lies { "as its body lies".to_string() } else { format!("dropped {drop:.3} m to rest on the floor (on {} points)", low.len()) };
+                println!("t {now:.2}: {name}'s wreck (from {}) is put in at {:.2}, tilted {tilt:.1} degrees ({why}), {rest}, \
+                          {} collision triangles as arena object {}{}; the fire starts at {burn_at:.2}{}",
+                         built.archive, settled.w_axis.truncate(), built.collision.len(), number.map_or("-".to_string(), |n| n.to_string()),
+                         put.map_or(" (the arena is gone)", |_| ""), if cleared > 0 { format!("; {cleared} character{} set down beyond its doors", if cleared == 1 { "" } else { "s" }) } else { String::new() });
+            }
+            settled
+        } else {
+            pose
         };
-        // the fire, on the wreck where it lies
-        let burn_at = settled.transform_point3(local_centre);
-        let (_, rotation, origin) = settled.to_scale_rotation_translation();
-        spawns.0.push(EffectSpawn { origin, rotation, ..EffectSpawn::new(burn_type(), burn_at) });
-        if log {
-            for n in &nearby {
-                println!("t {now:.2}: {name}'s wreck: {} stands {:.2} m from its collision (feet {:.2}): {}", n.name, n.gap, n.feet,
-                         n.to.map_or(if n.gap < BODY_RADIUS { "overlapped, and no spot beyond its doors has ground: left".to_string() } else { "clear of it: left where it stands".to_string() },
-                                     |to| format!("overlapped: set down at {to:.2}")));
+        match hum.root {
+            Some(root) => {
+                let to = Transform::from_matrix(at);
+                if let Ok(mut t) = placed.get_mut(root) {
+                    if *t != to {
+                        *t = to;
+                    }
+                }
             }
-            println!("t {now:.2}: {name} is swapped for its wreck (from {}) at {:.2}, dropped {drop:.3} m to rest on the floor (on {} points), {} collision triangles as arena object {}{}; \
-                      the fire starts at {burn_at:.2}{}",
-                     built.archive, settled.w_axis.truncate(), low.len(), built.collision.len(), number.map_or("-".to_string(), |n| n.to_string()),
-                     placed.map_or(" (the arena is gone)", |_| ""), if cleared > 0 { format!("; {cleared} character{} set down beyond its doors", if cleared == 1 { "" } else { "s" }) } else { String::new() });
+            None => {
+                let root = commands.spawn((Transform::from_matrix(at), Visibility::default(), HummerWreck, Name::new(format!("{name} wreck")))).id();
+                if let Some(l) = lit {
+                    commands.entity(root).insert(super::editor_indoor::LitAs(l));
+                }
+                let (indoor, light_usage) = (&mut w.indoor, hum.light_usage);
+                spawn_object_parts(&mut commands, &built.parts, root, |p| {
+                    if indoor_lit(light_usage, p.indoor) { indoor_material(&mut level_materials, indoor, &p.material) } else { p.material.clone() }
+                });
+                hum.root = Some(root);
+                if log && !resting {
+                    println!("t {now:.2}: {name}'s model is swapped for its wreck's (from {}) at {:.2}: it slides and rolls on with its body", built.archive, at.w_axis.truncate());
+                }
+            }
         }
     }
 }
@@ -1206,5 +1345,24 @@ mod tests {
         assert_eq!(WRECK, 0xFC0E_F12E);
         assert_ne!(WRECK, HUMMER);
         assert_eq!(WRECK_ARCHIVE, "mp6");
+    }
+
+    /// The blast's kick (#807): its push up within `KICK_UP` and its place round the floor's rim within 0..1, the same for the same
+    /// placement and time (a capture repeats it), another for another time or another hummer; and the vertices the wreck's body is shaped
+    /// from are the collision's own.
+    #[test]
+    fn the_kick_is_drawn_from_the_name_and_the_time() {
+        let name = h("fv_hummer_0");
+        let (up, rim) = kick(name, 2.0);
+        assert_eq!((up, rim), kick(name, 2.0));
+        assert!((KICK_UP.0..=KICK_UP.1).contains(&up) && (0.0..1.0).contains(&rim), "{up} {rim}");
+        assert_ne!(kick(name, 2.0), kick(name, 2.0 + 1.0 / 15.0));
+        assert_ne!(kick(name, 2.0), kick(h("fv_hummer_1"), 2.0));
+        // (over many deaths the draws spread over their ranges: each side and end of the rim)
+        let draws: Vec<(f32, f32)> = (0..200).map(|i| kick(name, i as f32 / 15.0)).collect();
+        assert!(draws.iter().any(|d| d.0 < KICK_UP.0 + 0.1) && draws.iter().any(|d| d.0 > KICK_UP.1 - 0.1), "{draws:?}");
+        assert!((0..4).all(|q| draws.iter().filter(|d| (d.1 * 4.0) as usize == q).count() > 25), "{draws:?}");
+        let tri = [Vec3::X, Vec3::Y, Vec3::Z];
+        assert_eq!(vertices(&[(tri, 3)]), tri.to_vec());
     }
 }

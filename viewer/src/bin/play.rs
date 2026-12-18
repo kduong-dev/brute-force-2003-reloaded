@@ -10659,8 +10659,10 @@ impl Shot {
 /// shot at e34's gate: one sound, one roll, one burst). Shots draw from this one and nothing
 /// else does: the chatter keeps a copy of its own (play_chatter.rs `Lcg`) and so do the
 /// hummer's sound (play_vehicle_sound.rs `Hum::random`, a value of this type that is not the
-/// resource) and each damaged hummer's cues (play_vehicle_damage.rs `Hummer::random`, #663), so a
-/// line's roll, a squeal's pitch or a burst of sparks moves no shot's damage, effect or hit sound.
+/// resource), each damaged hummer's cues (play_vehicle_damage.rs `Hummer::random`, #663) and a
+/// destroyed hummer's blast's kick (play_vehicle_wreck.rs `kick`, #807, seeded from the hummer and
+/// the time of its death), so a line's roll, a squeal's pitch, a burst of sparks or a wreck's throw
+/// moves no shot's damage, effect or hit sound.
 #[derive(Resource, Default)]
 struct GameRandom(u32);
 
