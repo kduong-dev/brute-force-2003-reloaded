@@ -136,12 +136,14 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     JOIN): A goes on to SELECT MISSION with the select and open sounds (the error sound if the level
     list has none of the mode's maps). B goes back to the submenu on the mode, with no sound of its
     own.
-  * **HOST SESSION** and **JOIN SESSION** open the game's message box (`h_0ec41ef2`) alone over the
-    background, as the campaign path's boxes are: "Attention" and Reloaded's line, "Hosting a
-    network session isn't available yet." / "Joining a network session isn't available yet.", with
-    A Accept alone. A (START, or a click on Accept) closes it, back on the panel on that button
-    (its title whole: a step back), with the select sound; B does nothing (the box has A alone, as
-    the campaign path's refusals). Until hosting and joining land (#788, #789).
+  * **HOST SESSION** runs the host's path (#788, below: [HOST SESSION](#host-session)), with the
+    select sound. **JOIN SESSION** opens the game's message box (`h_0ec41ef2`) alone over the
+    background, as the campaign path's boxes are: "Attention" and Reloaded's line, "Joining a
+    network session isn't available yet.", with A Accept alone. A (START, or a click on Accept)
+    closes it, back on the panel on that button (its title whole: a step back), with the select
+    sound; B does nothing (the box has A alone, as the campaign path's refusals). Until joining
+    lands (#789). (#785's HOST SESSION opened the same box, "Hosting a network session isn't
+    available yet.")
 * **The match's screens** (#420, #785, `play_multiplayer_menu.rs` `Setup`, `Teams`,
   `play_match.rs`): in the order of the game's local sequences, the map's SELECT MISSION first,
   then the mode's **rules page**, then **SELECT SQUAD** (squad deathmatch), then the **join
@@ -260,7 +262,8 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     `BF_MATCH`'s bot squads (a match started without the front end) add one to three squads of bots
     (`play_bots.rs` `spawn`), on TEAM1-TEAM3.
   * Test hooks: `BF_MENU_SCREEN=dm_type` or `sdm_type` (#785: the mode's panel, `BF_MENU_PICK=0|1|2`
-    the button it's on: the local match, HOST SESSION, JOIN SESSION), `setup`, `teams` or `members`
+    the button it's on: the local match, HOST SESSION, JOIN SESSION; HOST SESSION's pages are
+    `host_name` and `peers`, #788, above), `setup`, `teams` or `members`
     (`BF_MENU_PICK=0|1` for DEATHMATCH's or SQUAD DEATHMATCH's, and on `members` the row it opens
     on; `BF_MENU_SQUAD=<n>`: Team 1's squad), with
     `BF_MENU_GO` playing that mode's first map through the screens, `BF_MENU_PRESS` to drive them,
@@ -269,6 +272,125 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     against the Feral Hunting Pack's) gives a map started with `BF_MAP` those limits, bot squads
     and squads, `-` for none, so a match can be run without the front end; `BF_MATCH_KILLS=<kills>`
     credits the match that many at its start.
+* <a id="host-session"></a>**HOST SESSION** (#788, `play_host_menu.rs`, `play_text_entry.rs`; the
+  product owner's D2, D4 and D5 on epic #784): the host's path from the mode's panel or CAMPAIGN
+  TYPE, up to **WAITING FOR PEERS**, where it stops: the network is a stub (no sockets; #612 wires
+  it), so nobody joins. The game's sequences: DEATHMATCH TYPE's HOST SESSION runs `h_f3343d22`
+  (SELECT PROFILE, SELECT MISSION, DEATHMATCH RULES, WAITING FOR PEERS, JOIN), SQUAD DEATHMATCH
+  TYPE's `h_ef2b9292` (the same with SQUAD DEATHMATCH RULES and SELECT SQUAD), CAMPAIGN TYPE's
+  `h_e9d283fc` (SELECT PROFILE, SELECT CAMPAIGN, SELECT DIFFICULTY, SELECT MISSION, WAITING FOR
+  PEERS, JOIN). Reloaded runs them on its own pages for those, with SESSION NAME after SELECT
+  PROFILE:
+  * **SELECT PROFILE** is the campaign path's page and list (#744), opening on the profile in force
+    with the select sound; A takes the profile (in force, as on the campaign path) and opens
+    SESSION NAME; Y and X are New Profile and Delete Profile as there, and New Profile's PROFILE
+    OPTIONS' Accept opens SESSION NAME on the new profile (a guess that the game names the session
+    there too). B goes back where HOST SESSION was chosen (the mode's panel on HOST SESSION, or
+    CAMPAIGN TYPE), the session dropped.
+  * **SESSION NAME** (Reloaded's own page: the game names the session as SELECT PROFILE's A takes
+    the profile, FUN_000f50f0, "%s's Game " (`h_15165525`) with the profile's name, and has no page
+    to type one): ENTER NAME's record (`h_e37b5c35`: its panel, its keyboard `h_f1eabb1b`, A Enter and
+    B Back) with Reloaded's title **SESSION NAME** and line "Enter a name for your session" in the
+    places and styles of the data's ENTER NAME and "Enter a name for your campaign". It opens on the
+    game's name, "<profile>'s Game" (its trailing space left off), standing selected over the field's
+    box with DONE lit, so DONE takes it at once and the first key typed replaces it. The keyboard is
+    ENTER NAME's: the d-pad moves over the keys (round at the edges, the move sound), A types the key
+    (BACK takes a character, the whole name while it stands selected; EXTRA ALPHA switches the set;
+    SPACE adds a space), the select sound for each and the error sound with nothing to take or no
+    room; the PC's keys type too, as the map editor menu's rename takes them: letters, Backspace,
+    Enter (DONE, the pad's START too) and Esc (B). The longest is **19** characters (Reloaded's:
+    enough for a 12-letter profile's default; the game's buffer holds 64). **It takes the characters
+    the field can draw** (Reloaded's own rule, `play_text_entry.rs` `field_char`): the field draws in
+    the heading font (the keyboard's style `h_0000fa26`, the 24-point record's characters 46-223),
+    whose atlas `h_e0afcd52` has ink for `.` to `~` and Latin-1's `¡` to `ß` (EXTRA ALPHA's capitals
+    among them), and a space; anything else (the dash, the comma, `!`, `&`, lower-case accented
+    letters) would be drawn as the font's missing-character box (0x82), so it's refused with the
+    error sound, and `^` too (with a `c` after it, the text renderer's colour change). **The
+    apostrophe**, which the font lacks and the default name has, is taken and drawn in the field as
+    the font's acute accent `´` (0xB4, a tick at the glyphs' top), Reloaded's own choice; the name
+    keeps its apostrophe, and WAITING FOR PEERS draws it in the body font, which has one. **DONE
+    with an empty name puts the default back**, standing selected, with the error sound [G] (the game's keyboard refuses
+    an empty name with its box about saved files, 0x10d870, which isn't this page's). DONE with a name
+    goes on to SELECT MISSION (matches, with the select and open sounds, as the local match does) or
+    SELECT CAMPAIGN (the campaign, its list read as the campaign path's SELECT PROFILE opens it); B
+    goes back to SELECT PROFILE. The module that draws and types it, `play_text_entry.rs`, is #789's
+    for its join code too (letters and digits there, D3).
+  * Then the mode's own pages: SELECT MISSION, the rules page and, in squad deathmatch, SELECT SQUAD;
+    the campaign's SELECT CAMPAIGN (New Campaign's ENTER NAME), SELECT DIFFICULTY and SELECT MISSION
+    when its campaign has the list. **A host's DEATHMATCH RULES has no BOT SQUADS row** (D4 adds
+    bots to a local match only): SCORE LIMIT and TIME LIMIT, the game's page. The last page's A
+    (DEATHMATCH RULES', SELECT SQUAD's, SELECT DIFFICULTY's or SELECT MISSION's, and the replay
+    question's) opens WAITING FOR PEERS in the join page's place.
+  * **WAITING FOR PEERS** (`h_e3366b5d`) from its record, as the code fills it on the host
+    (FUN_000f3520 as the page opens): the panel (`h_e462c760`), the typed title, this PC's console
+    picture (`h_ecc13de0` at (72, 200)) with **"PC 1 (Host) / Your PC"** under it (`h_f8f5f38a`,
+    "Xbox 1 (Host) / Your Xbox Console", FUN_000f3240: the host is index 0; at (104, 242) in style
+    `h_f57d9843`, 153 209 251), the faint ring between the consoles (`h_143d194f` at (120, 166)), the
+    three rows at the row buttons' places ((218, 122), (278, 200), (218, 278)), each the sub-menu
+    their `h_e854b791` names (`h_12ba26a5`, 300 × 60: a console picture stretched to 128 × 64, the
+    status at (130, 2), the name at (64, 32)) with **"PC 2"** to **"PC 4"** (`h_0aa82cee`, "Xbox %d")
+    and **"Not Joined"** (`h_f5066a57`; FUN_000f32e0: nobody joined), and the session's name on the
+    "%s" line at (200, 352), 330 × 20, right-aligned (`h_eb15d5be`, style `h_f28ce4f1`; FUN_000f31e0).
+    A row nobody joined is disabled (FUN_000f32e0 clears its button's enabled bit, which the button
+    hands to the row's items, 0x109a40 / FUN_000ffd60): its texts in their styles' disabled colour,
+    100 100 100 at 200, and its picture in an item's default disabled colour, the same (FUN_000ee640,
+    0xc8646464; a picture draws in its item's colour, 0x103530). The host's line and the session's
+    name are enabled, in their styles' 153 209 251. The words are Reloaded's for the Xbox ones (D2,
+    `play_multiplayer_menu.rs` `reloaded_words`); the console picture is the data's, an Xbox. A
+    **join code** has its place under the session's name, at (200, 374) in the name's box and style,
+    "Join code: <code>" (Reloaded's own place: the data has none), empty until #682 fills it
+    (`BF_HOST_CODE=<code>` shows one there). A Select, B Back.
+  * **Its keys**: A (START, a click on Select) opens the message box with Reloaded's "Network play
+    isn't available yet: no one can join this session.", A alone, whose A brings the page back (a
+    step back), with the select sound; the game's A goes on to JOIN with the peers that joined. **B
+    steps back a page**, the session kept (DEATHMATCH RULES, SELECT SQUAD, or the campaign's SELECT
+    MISSION, SELECT DIFFICULTY when its path passed the list): the game's B handler (0xf5d60) asks
+    the host nothing there (it asks a client, "Leave System Link game?", whose A goes to the session
+    list), and the menu steps back. **The session is up** from WAITING FOR PEERS' first opening (the
+    game hosts as the page opens, 0xf51b0); from then **SELECT MISSION's B** (a match's) and **SELECT
+    CAMPAIGN's B** (the campaign's) ask **"Leave the network game?"** (`h_e76f4da1`, "Leave System
+    Link game?", in D2's words; 0xf5d60 for a host with the network on), A Accept and B Back: A ends the
+    session and opens the main menu (0xf6050's answer 0xe3cedbb7: FUN_000f3f70, then FUN_000f3e30 with
+    `h_f228042f`), here on MULTIPLAYER or CAMPAIGN, with the select sound; B leaves the page as it was.
+    Before the session is up, those B's step back to SESSION NAME. **This differs from the ticket's
+    text** (#788 said B on WAITING FOR PEERS asks to leave and A leaves to the panel): the code was
+    followed. The game's status lines aren't shown, "Started session '%s'" (`h_f6daa12f`,
+    FUN_000f50f0) and "Created and joined session: %s" (`h_e596a1f4`, 0xf51b0): no session is made; the
+    log says `host: WAITING FOR PEERS for "<name>" (<mode>): no network yet, nobody can join (#612)`
+    the first time and `host: left the session "<name>" (<mode>)` on leaving.
+  * The mouse: SESSION NAME's keys (pointing selects, a click types), the legends (A, B) and the
+    boxes' legends are targets.
+  * Not footage-checked: no take shows a System Link screen (the epic's shot M3 wasn't filmed), so
+    the pages are the records' and the code's; the disabled rows' colours are the code's reading.
+  * **How it was checked** (#788, `BF_MUTE=1 BF_BACKGROUND=1`, a scratch `BF_SAVES_DIR` each run, the
+    frames looked at): `BF_MENU_SCREEN=host_name` and `peers` shots with `BF_MENU_PICK=0|1|2` (the three
+    modes' WAITING FOR PEERS are the same picture; `BF_HOST_CODE=K7Q2M9XA` adds only the code's line),
+    and three walks with `BF_CAPTURE`, from the title back to the main menu:
+    * deathmatch, `BF_MENU_FRAMES=420`:
+      `a@0.5;down@1.5;a@2.5;a@3.5;down@4.5;a@5.5;a@6.5;type=LAN Party@8.0;erase@9.0;type=y@9.5;done@10.5;a@11.5;down@12.5;down@13.0;a@14.0;a@16.0;a@17.5;b@19.0;b@20.0;b@21.0;b@22.5;b@23.5;a@25.0`:
+      SESSION NAME on "DEFAULT´s Game", typed over ("LAN Party", one character rubbed out and typed
+      again), the rules page's two rows, WAITING FOR PEERS with "LAN Party", its box, B to the rules
+      page and SELECT MISSION, the leave question (B, then again and A), the main menu on MULTIPLAYER;
+    * squad deathmatch, `BF_MENU_FRAMES=360`:
+      `a@0.5;down@1.5;a@2.5;down@3.5;a@4.5;down@5.5;a@6.5;a@7.5;done@9.0;a@10.5;a@12.0;a@13.5;b@16.0;b@17.0;b@18.0;b@19.5;a@21.0`:
+      the default name taken, SELECT MISSION, the rules page, SELECT SQUAD, WAITING FOR PEERS, B back
+      through them, the leave question's A;
+    * the campaign, `BF_MENU_FRAMES=450`:
+      `a@0.5;a@2.0;down@3.5;down@4.0;down@4.5;a@5.5;a@7.5;done@9.5;a@11.5;a@14.0;a@17.0;b@19.5;b@21.0;b@22.5;b@24.0;b@25.5;a@27.0`:
+      CAMPAIGN TYPE's HOST SESSION, a new campaign (CAMP001) at STANDARD, WAITING FOR PEERS, B to
+      SELECT DIFFICULTY and SELECT CAMPAIGN, the leave question (B, then A), the main menu on CAMPAIGN.
+
+    Against main's build before it (379b727), the same presses gave the same frames
+    (`capture_diff.py frames`) for a local deathmatch to its join page and back (with BOT SQUADS), a
+    local squad deathmatch to its join page and back, the panel's JOIN SESSION box, the editor menu's
+    CREATE LEVEL name typed, and the campaign path to its first mission, but for CAMPAIGN TYPE's
+    frames, which differ by its words (D2: LOCAL PLAY, NETWORK PLAY, "one PC").
+  * Not checked: real keys, pad and mouse (`BF_MENU_PRESS` fills the same `Asked` they do), and the
+    sounds heard (`BF_MUTE`; `BF_SOUND_LOG` lists them).
+  * Test hooks: `BF_MENU_SCREEN=host_name` (SESSION NAME) and `peers` (WAITING FOR PEERS, the
+    session up), `BF_MENU_PICK=0|1|2` hosting a deathmatch, a squad deathmatch or the campaign, under
+    the profile in force's default name; `BF_MENU_PRESS`'s `type=`, `erase` and `done` drive SESSION
+    NAME; `BF_HOST_CODE=<code>` shows a join code on WAITING FOR PEERS.
 * **EDITOR** (#193, `play_menu.rs` `EDITOR`): the demo's own entry, not the game's. Its word
   and its description line ("Build your own maps: start a new one, open one you saved, or build
   on one of the game's levels, then play it with your squad.", since #309; #193's spoke of the test
@@ -887,7 +1009,8 @@ set, or with `BF_NO_MENU=1` (`BF_MENU_PRESS` without `BF_MAP` shows it, with `BF
 Test hooks: `BF_MENU_SHOT=<file.png>` saves the menu and quits;
 `BF_MENU_SCREEN=title|main|multiplayer|dm_type|sdm_type|setup|teams|members|dm|sdm|loading|editor|options|demos|demos_menu|demos_videos` (or the
 campaign path's `campaign|profile|slot|name|difficulty|join`, or the map editor's menu's
-`editor_menu|editor_create|editor_name|editor_load|editor_delete|editor_rename|editor_import`) with
+`editor_menu|editor_create|editor_name|editor_load|editor_delete|editor_rename|editor_import`, or HOST
+SESSION's `host_name|peers`, #788) with
 `BF_MENU_PICK=<n>` picks the screen and entry:
 `main`, the main menu: 0 CAMPAIGN, 1 MULTIPLAYER, 2 EDITOR, 3 OPTIONS, 4 CREDITS (**#310 moved
 these**: it was 1 DEATHMATCH, 2 SQUAD DEATHMATCH, 3 EDITOR, 4 OPTIONS, 5 CREDITS); `multiplayer`,
@@ -905,6 +1028,8 @@ pick; the list is in about a second after the screen opens: a shot at `BF_MENU_S
 shows it), `editor_name` the same with its Name row's keyboard open (#690), `editor_load` LOAD LEVEL on the maps folder's map n (`BF_MAPS_DIR`'s), `editor_delete`
 the same with its delete question up and `editor_rename` with the map's rename open, `editor_import`
 IMPORT LEVEL on level n; each with the main menu's selection on EDITOR for the way back;
+`host_name` and `peers`, HOST SESSION's SESSION NAME and WAITING FOR PEERS (#788), hosting 0 a
+deathmatch, 1 a squad deathmatch, 2 the campaign (`BF_HOST_CODE=<code>`: a join code shown there);
 `demos`, `demos_menu` and `demos_videos` are the Xbox Game Demos launcher's main list
 (`BF_MENU_PICK` 0 Demos, 1 Videos), its Demos submenu (0 Tao Feng, 1 Mech Assault) and its Videos
 submenu (0 Amped 2, 1 Fable, 2 Phantasy Star, 3 Sudeki, 4 Halo 2) — a press during an animation
@@ -932,7 +1057,7 @@ path, the opening's and the credits', is checked by reading the code only, not r
 as the keyboard types it, its case kept: no `;`, `,` or `@` in it, which the hook reads itself)
 that many seconds after the menu first opens, one a frame (the opening movies are skipped); a
 direction given a held time stays down that long, which OPTIONS repeats on its timer
-(`right@9.0:3.0`); with `BF_CAPTURE=<dir>` each menu frame is saved as `menu_NNN.png`, a fixed 1/15 s a
+(`right@9.0:3.0`); `erase`, `done` and `type=` drive HOST SESSION's SESSION NAME too (#788); with `BF_CAPTURE=<dir>` each menu frame is saved as `menu_NNN.png`, a fixed 1/15 s a
 frame, and the run goes on through a briefing (`brief_NNN.png`) into the map (`frame_NNN.png`,
 `BF_CAPTURE_FRAMES` of them, then it quits); `BF_MENU_FRAMES=<n>` quits after n menu frames.
 
