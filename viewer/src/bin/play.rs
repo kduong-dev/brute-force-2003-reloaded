@@ -1309,6 +1309,10 @@ fn main() {
     if let Some(code) = import::console() {
         std::process::exit(code);
     }
+    // the saves folder (#738), before anything looks for the game's files: its install file says where
+    // the first-run setup put them when that isn't `game` beside the exe (#801, play_setup.rs), and the
+    // lookup reads that folder first from here on (play_saves.rs `start`)
+    let saves = saves::start();
     // BF_PROMPT_SHEET=<file.png>  draw the key and mouse prompt sheet (#459, play_prompt_sheet.rs) and
     // exit: no window, no settings file, no map
     if let Some(out) = prompt_sheet::requested() {
@@ -1330,7 +1334,7 @@ fn main() {
     // (BF_MOVIES plays a briefing after the boot, whatever other hooks are set)
     let menu_first = !test_map && (menu::wanted() || briefing::requested().is_some());
     // (an image named on the command line, #763: a run that starts a map imports it on the console
-    // first; the front end's, on the game files' screen as its boot starts, play_menu.rs `start_boot`)
+    // first; the front end's, in the first-run setup as its boot starts, play_menu.rs `start_boot`, #801)
     if !menu_first {
         import::first_on_console();
     }
@@ -1491,8 +1495,8 @@ fn main() {
     // there is a file to write)
     settings::install(&mut app, config);
     // (the saves folder beside the settings file, #738: a resource for the later save tickets, no system;
-    // BF_SAVE_LOG says what the folder holds)
-    saves::plugin(&mut app);
+    // BF_SAVE_LOG says what the folder holds; read first above, for the game files' folder, #801)
+    saves::plugin(&mut app, saves);
     // (the player profiles, #744: the made ones from the saves folder, the last one in force with its options in
     // the settings; no system)
     profiles::plugin(&mut app);
@@ -1847,9 +1851,16 @@ mod profiles;
 #[path = "play_game_files.rs"]
 mod game_files;
 /// The import of the disc's files from the player's image (#763): `--import`, an image named first on
-/// the command line, and the game files' screen's side of it.
+/// the command line, and the import's thread for the first-run setup.
 #[path = "play_import.rs"]
 mod import;
+/// The first-run setup (#801): the pages that take a player from no game files to the menu (the disc,
+/// the folder, ffmpeg, the copy), in the place of #762's message (play_game_files.rs).
+#[path = "play_setup.rs"]
+mod setup;
+/// The first-run setup's look (#801): its panel, lines, buttons and fonts.
+#[path = "play_setup_look.rs"]
+mod setup_look;
 #[path = "play_unlocks.rs"]
 mod unlocks;
 #[path = "play_campaign_saves.rs"]

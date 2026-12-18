@@ -66,7 +66,7 @@ const KEY_PATH: &str = "data/common.tgz";
 const CHUNK: usize = 4 << 20;
 /// What the import leaves free on the drive beyond the files it writes (Reloaded's own margin, a
 /// guess: the manifest and the system's own needs).
-const MARGIN: u64 = 64 << 20;
+pub const MARGIN: u64 = 64 << 20;
 /// The most of a disc file read whole, to check it (`default.xbe`, `default.xbe_orig`, `common.tgz`:
 /// 4.4 and 4.7 MB on the PAL disc). Bigger is no file of Brute Force's.
 const MAX_READ: u64 = 64 << 20;
@@ -668,10 +668,19 @@ impl Plan {
     }
 }
 
+/// `BF_TEST_FREE=<bytes>`: the free bytes every room check sees (`free_space`: the import's, the movies'
+/// and the launcher's, the first-run setup's folder page), whatever the drive has, so a test sees the
+/// refusal of a drive too full without filling one (#801). A `BF_TEST_` hook, so a test run's marker in
+/// bf_play (play_settings.rs `TEST_PREFIXES`).
+pub const FREE_HOOK: &str = "BF_TEST_FREE";
+
 /// The free bytes on `dir`'s drive, for the import's check that the files fit: kernel32's
-/// `GetDiskFreeSpaceExW` (the bytes free to this user), on the nearest folder of `dir` that exists.
-/// None when the system doesn't say.
+/// `GetDiskFreeSpaceExW` (the bytes free to this user), on the nearest folder of `dir` that exists
+/// (`FREE_HOOK`'s bytes instead when it is set). None when the system doesn't say.
 pub fn free_space(dir: &Path) -> Option<u64> {
+    if let Some(bytes) = std::env::var(FREE_HOOK).ok().and_then(|v| v.trim().replace(['_', ','], "").parse::<u64>().ok()) {
+        return Some(bytes);
+    }
     let mut at = Some(dir);
     while let Some(d) = at {
         if d.is_dir() {
@@ -716,10 +725,31 @@ mod win32 {
 fn writable(target: &Path) -> Result<(), Failure> {
     let cant = |e: io::Error| Failure::CantWrite(target.to_path_buf(), e.to_string());
     fs::create_dir_all(target).map_err(cant)?;
-    let probe = target.join(format!(".write-test-{}", std::process::id()));
-    File::create(&probe).and_then(|mut f| f.write_all(b"Brute Force Reloaded")).map_err(cant)?;
+    probe_in(target).map_err(cant)
+}
+
+/// A small file written in the folder `dir` and taken away again (`writable`, `can_write`).
+fn probe_in(dir: &Path) -> io::Result<()> {
+    let probe = dir.join(format!(".write-test-{}", std::process::id()));
+    File::create(&probe).and_then(|mut f| f.write_all(b"Brute Force Reloaded"))?;
     let _ = fs::remove_file(&probe);
     Ok(())
+}
+
+/// Whether Reloaded could write in `target` without making it (#801: the setup's third page asks it of
+/// a folder the player is choosing, before anything is written there): a small file written in `target`,
+/// or in the nearest folder of it that exists, and taken away again. Else the folder tried and what the
+/// system said; a file where `target` (or a folder on the way to it) would be is `NotADirectory`.
+pub fn can_write(target: &Path) -> Result<(), (PathBuf, io::Error)> {
+    let mut at = Some(target);
+    while let Some(d) = at {
+        match fs::metadata(d) {
+            Ok(m) if m.is_dir() => return probe_in(d).map_err(|e| (d.to_path_buf(), e)),
+            Ok(_) => return Err((d.to_path_buf(), io::Error::new(io::ErrorKind::NotADirectory, "a file is there, not a folder"))),
+            Err(_) => at = d.parent().filter(|p| !p.as_os_str().is_empty()),
+        }
+    }
+    Err((target.to_path_buf(), io::Error::new(io::ErrorKind::NotFound, "no folder of it is there (a drive that isn't plugged in?)")))
 }
 
 /// What the import will do in `target` with the disc of `report` (the module notes): with the folder's
@@ -732,6 +762,17 @@ fn writable(target: &Path) -> Result<(), Failure> {
 /// (`into_itself`); nothing is written by the plan but a small probe file (and the folder, when it isn't
 /// there), and not even that when nothing is to do.
 pub fn plan(report: &Report, target: &Path, fresh: bool) -> Result<Plan, Failure> {
+    let plan = survey(report, target, fresh)?;
+    if plan.need > 0 || !plan.stale.is_empty() || !plan.complete {
+        writable(target)?;
+    }
+    Ok(plan)
+}
+
+/// `plan` without its probe of the folder: what an import of `report`'s disc would do in `target`, the
+/// room checked and nothing written or made (#801: the setup's third page asks it of the folder the
+/// player is choosing; `can_write` is its probe that makes nothing).
+pub fn survey(report: &Report, target: &Path, fresh: bool) -> Result<Plan, Failure> {
     if into_itself(report, target) {
         return Err(Failure::IntoItself { source: report.source.clone(), target: target.to_path_buf() });
     }
@@ -763,9 +804,6 @@ pub fn plan(report: &Report, target: &Path, fresh: bool) -> Result<Plan, Failure
     let complete = same.is_some_and(|m| m.complete);
     if let Some(free) = free.filter(|&f| need > 0 && f < need + MARGIN) {
         return Err(Failure::NoSpace { target: target.to_path_buf(), need: need + MARGIN, free });
-    }
-    if need > 0 || !stale.is_empty() || !complete {
-        writable(target)?;
     }
     Ok(Plan { target: target.to_path_buf(), copy, kept, stale, need, free, complete })
 }

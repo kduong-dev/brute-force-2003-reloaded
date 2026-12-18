@@ -19,6 +19,11 @@ tar = "0.4"
 # RawHandleWrapper holds; the same version bevy and winit already use.
 [target.'cfg(windows)'.dependencies]
 raw-window-handle = "0.6"
+# The first-run setup's Browse buttons (#801, play_setup.rs): the system's own file and folder
+# dialogs (IFileOpenDialog), owned by Reloaded's window. MIT; on Windows it needs only windows-sys
+# 0.61 (in the lock already, through bevy's winit), raw-window-handle above and log, and its default
+# features are Linux backends, so none are taken.
+rfd = { version = "0.18", default-features = false }
 
 # build.rs: reads the game's splash_screen picture (decompiled/cut/splash_screen/h_10198036.png,
 # when it is there) for bf_play's Windows icon resource; png is the decoder bevy's image reader

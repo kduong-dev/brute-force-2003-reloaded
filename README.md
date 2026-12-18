@@ -22,39 +22,48 @@ Reloaded needs a copy of the game's disc. `bf_play`, `bf_level` and `bf_viewer` 
 ([viewer/docs/game-files.md](viewer/docs/game-files.md)):
 
 1. the folder `BF_DATA_DIR` names;
-2. `game\data` beside the exe (or in the folder `BF_GAME_DIR` names): a player's copy, with the disc's
-   `default.xbe` in `game\` and the converted movies in `game\converted\movies\`;
+2. a player's copy: the folder chosen at Reloaded's first-run setup, then `game\data` beside the exe
+   (or, instead of both, the folder `BF_GAME_DIR` names), with the disc's `default.xbe` beside `data\`
+   and the converted movies in `converted\movies\`;
 3. `Brute Force/data` beside this README (`cargo run` finds it through the crate's folder), then
    `Brute Force/data` and `../Brute Force/data` under the folder Reloaded was started from.
 
-Without it, Reloaded says what is missing and where to put it: on screen in a player's run, and on
-the console, with exit code 1, in a test run or an agent's (`BF_SETTINGS` set).
+Without it, a player's run opens the first-run setup; a test run or an agent's (`BF_SETTINGS` set) says
+what is missing on the console and exits with code 1.
 
-**Importing your disc** ([viewer/docs/import.md](viewer/docs/import.md)). A player's copy comes from an
-image of the Brute Force disc (an `.iso`: an xiso, or a full image of the disc). Reloaded copies the
-files it reads out of it (173 files, 1.17 GB from the European disc) into `game\` beside the exe, once:
+**The first run** ([viewer/docs/setup.md](viewer/docs/setup.md)). A player's copy comes from an image of
+the Brute Force disc (an `.iso`: an xiso, or a full image of the disc). Start `bf_play.exe`: without the
+game's files its setup comes up, a few pages with Back and Next:
 
-* start `bf_play.exe` and drop the `.iso` on its window when it asks for the game's files; the game
-  starts when the copy is done;
-* or drop the `.iso` on `bf_play.exe` itself;
-* or run `bf_play.exe --import "D:\Games\Brute Force.iso"` on the console, then start Reloaded.
+1. choose your disc image (Browse, or drop it on the window), or the folder you copied the disc into;
+2. choose where the game's files go (`game\` beside `bf_play.exe` at first, or any folder or drive: the
+   page says the space needed and free);
+3. ffmpeg, for the movies and the title's DEMOS: the page says whether it is there, can install it with
+   winget, or goes on without it;
+4. the copy, with one bar and the time left (Cancel keeps what is copied, and copying again goes on);
+5. Play. The next start finds the files in the folder you chose (noted in
+   `%APPDATA%\BruteForceReloaded\saves\install.toml`) and goes straight to the title.
 
-A folder the disc was copied into works the same way. The European (PAL) disc is the one Reloaded is
+Or drop the `.iso` on `bf_play.exe` itself (the setup, with that disc chosen), or run
+`bf_play.exe --import "D:\Games\Brute Force.iso"` on the console, then start Reloaded
+([viewer/docs/import.md](viewer/docs/import.md)). Reloaded copies the files it reads (173 files, 1.17 GB
+from the European disc), once. A folder the disc was copied into works the same way. The European (PAL) disc is the one Reloaded is
 made and tested with; a US disc is imported but untested, and a Japan/Asia disc is imported with a
-warning. Another game's image, a compressed or split one, or an archive, is refused in plain words.
+warning ("Use it anyway"). Another game's image, a compressed or split one, or an archive, is refused in
+plain words.
 Importing again copies nothing, and an import that was stopped goes on from where it stopped. Windows
 only, for now.
 
 The import ends by converting the disc's 40 movies (the menu's background, the opening, the credits,
 the briefings) into `game\converted\movies\` with [ffmpeg](https://ffmpeg.org), which Reloaded doesn't
 include: install it with `winget install Gyan.FFmpeg`, or put ffmpeg.org's `ffmpeg.exe` beside
-`bf_play.exe`. It takes about 1.5 minutes from the console, 2.5 on the import screen, and 1.45 GB
+`bf_play.exe`. It takes about 1.5 minutes from the console, 2 to 2.5 in the setup, and 1.45 GB
 (59,432 files) more. Then it makes the title's Game Demos launcher (DEMOS: its pictures, sounds and five
 demo videos) into `game\converted\demos\`, in about half a minute and 0.47 GB (19,731 files) more.
 Without ffmpeg the files are imported all the same and the game plays without the movies (the menu on
-black) and without DEMOS on the title; dropping the image again, on the import's window or on
-`bf_play.exe` later, converts them (an ffmpeg winget has just installed is found without starting
-Reloaded again).
+black) and without DEMOS on the title; dropping the image on `bf_play.exe` later converts them, copying
+nothing (the setup's ffmpeg page finds an ffmpeg winget has just installed without starting Reloaded
+again).
 
 To build and run from the source:
 

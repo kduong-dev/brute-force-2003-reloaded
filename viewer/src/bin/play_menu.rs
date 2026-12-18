@@ -1586,7 +1586,8 @@ fn start_editor(commands: &mut Commands, menu: &mut Menu, next: &mut NextState<s
 struct Booting(std::sync::Mutex<std::sync::mpsc::Receiver<Result<Booted, Trouble>>>);
 
 /// An image named first on the command line (an .iso dropped on the exe, play_import.rs `named`,
-/// #763): `finish_boot` imports it on the game files' screen before the boot reads anything.
+/// #763): `finish_boot` puts the first-run setup up with it (play_setup.rs, #801) before the boot reads
+/// anything.
 #[derive(Resource)]
 struct ImportFirst(std::path::PathBuf);
 
@@ -1692,7 +1693,7 @@ fn start_boot(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
         }
         None => eprintln!("menu: no boot screen: {} isn't there or has no boot pictures (see docs/menu.md)", game_dir::shown(&xbe)),
     }
-    // (an image named on the command line is imported first, on the game files' screen, #763)
+    // (an image named on the command line goes to the first-run setup first, #763, #801)
     match super::import::named() {
         Some(source) => commands.insert_resource(ImportFirst(source)),
         None => commands.insert_resource(boot_thread()),
@@ -1730,14 +1731,14 @@ fn boot_thread() -> Booting {
 
 /// The game data is in: install the menu's; the boot screen goes (`leave_boot`). Or it isn't (#762,
 /// play_game_files.rs): a run with no screen for a player (`screen_wanted`: a test run, BF_SETTINGS
-/// set, a BF_EDITOR_ hook) says so and exits with 1, a player's gets the screen that says what is
-/// missing in the boot screen's place, which stays up (Esc on it and the drops read here, each
-/// frame: `wait`). An image dropped on it (#763) is imported, and once the files are in the boot
-/// runs again behind the screen (`Screen::Boot`: the DNA unlocks read again first, as the app read
-/// them before there were files, play_unlocks.rs `reload`); the screen goes once it has read them
-/// (`take_down`). An image named on the command line (`ImportFirst`) puts the screen up with its
-/// import before the first boot. A BF_MISSING_SHOT run whose files read has no screen to save, and
-/// exits with 1 (`files_read`).
+/// set, a BF_EDITOR_ hook) says so and exits with 1, a player's gets the first-run setup (#801,
+/// play_setup.rs) in the boot screen's place, which stays up (its input and the drops read here, each
+/// frame: `wait`). Once its copy is in and the player presses Play (#763's import, its front the
+/// setup's), the boot runs again behind it (`Screen::Boot`: the DNA unlocks read again first, as the
+/// app read them before there were files, play_unlocks.rs `reload`); the setup goes once it has read
+/// them (`take_down`). An image named on the command line (`ImportFirst`) puts the setup up with it
+/// before the first boot. A BF_MISSING_SHOT run whose files read has no setup to save, and exits with
+/// 1 (`files_read`).
 fn finish_boot(world: &mut World) {
     if let Some(ImportFirst(source)) = world.remove_resource::<ImportFirst>() {
         drop_boot_screen(world);
@@ -1782,7 +1783,7 @@ fn finish_boot(world: &mut World) {
     world.insert_resource(BootDone);
 }
 
-/// The boot screen taken off, for the game files' screen in its place (#762, #763).
+/// The boot screen taken off, for the first-run setup in its place (#762, #763, #801).
 fn drop_boot_screen(world: &mut World) {
     world.remove_resource::<BootPulse>();
     if let Some(Ok(boot)) = world.remove_resource::<BootScreen>().map(|b| world.get_entity_mut(b.0)) {

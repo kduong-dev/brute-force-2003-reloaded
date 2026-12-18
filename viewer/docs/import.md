@@ -2,34 +2,37 @@
 
 `src/import.rs` (the import, in the lib), `src/bf/xdvdfs.rs` (the Xbox disc's file system),
 `src/bf/xbe.rs` (an executable's certificate), `src/sha1.rs` (SHA-1), and in bf_play
-`src/bin/play_import.rs` (its ways in) and `src/bin/play_game_files.rs` (the game files' screen,
+`src/bin/play_import.rs` (its ways in, and its thread) and `src/bin/play_setup.rs` (the first-run setup
+that is its front since #801, [setup.md](setup.md); `src/bin/play_game_files.rs` puts it up,
 [game-files.md](game-files.md)). Reloaded plays the original game from the player's own copy of the
 disc, and a PC can't open an Xbox disc: the import copies the files Reloaded reads out of a disc image
-(an `.iso`) into `game\` beside the exe, once, where the lookup finds them (game-files.md, "The order").
+(an `.iso`) into `game\` beside the exe (or the folder the player chose at the setup), once, where the
+lookup finds them (game-files.md, "The order").
 The research behind it (the two images here, the region check, the runtime reads) is the git-ignored
 `todo/44-release/leads.md` §1, §3 and §4 (44-2).
 
 ## For a player
 
-* Start Reloaded without the files: the screen says **"Drop your Brute Force disc image (.iso) on this
-  window."** Drop it there: the screen says what the disc is, copies the files with a bar under them
-  (about 20 s from a hard disk), and the game starts in the same run.
-* Or drop the `.iso` on `bf_play.exe` itself (Explorer starts the exe with the image's path): the same
-  screen, before anything is read.
-* Or on the console: `bf_play.exe --import "D:\Games\Brute Force.iso"`, then start Reloaded.
-* A folder the disc was copied into works the same way, dropped or named: its root (where
+* Start Reloaded without the files: the first-run setup comes up (#801, [setup.md](setup.md)): choose
+  the disc image (Browse, or drop it on the window), the folder the files go in (`game\` beside the exe
+  at first), get ffmpeg or go on without it, then the copy with one bar (about 20 s from a hard disk for
+  the files), and the game starts in the same run. The next start finds the chosen folder by itself.
+* Or drop the `.iso` on `bf_play.exe` itself (Explorer starts the exe with the image's path): the setup,
+  that disc chosen, before anything is read.
+* Or on the console: `bf_play.exe --import "D:\Games\Brute Force.iso"`, then start Reloaded. It writes
+  `game\` beside the exe (or the folder a setup chose before).
+* A folder the disc was copied into works the same way, picked, dropped or named: its root (where
   `default.xbe` is) or its `data` folder.
-* The files go into `game\` beside the exe: 173 files, 1.17 GB from the European disc. Importing again
-  copies nothing; an import that was stopped goes on from where it stopped.
+* The files: 173 files, 1.17 GB from the European disc. Importing again copies nothing; an import that
+  was stopped goes on from where it stopped.
 * Then the movies (#764, "The movies" below): with ffmpeg on the PC, the import converts the disc's 40
-  movies into `game\converted\movies\` (1.45 GB more; about 1.5 minutes from the console, 2.5 on the
-  import screen, here), then the title's Game Demos launcher into `game\converted\demos\` (#790, "The
-  Game Demos launcher" below: 0.47 GB, half a minute). Reloaded doesn't include
-  ffmpeg: without it the screen says how to get it (`winget install Gyan.FFmpeg`, or ffmpeg.org's
-  `ffmpeg.exe` beside the exe), and Enter starts the game without the movies (the menu on black) and
-  without the title's DEMOS.
-  Dropping the image again, on the same window or later, converts them, copying nothing: an ffmpeg
-  winget has just installed is found without starting Reloaded again.
+  movies into `game\converted\movies\` (1.45 GB more; about 1.5 minutes from the console, 2 to 2.5 in
+  the setup, here), then the title's Game Demos launcher into `game\converted\demos\` (#790, "The Game
+  Demos launcher" below: 0.47 GB, half a minute to a minute). Reloaded doesn't include ffmpeg: the
+  setup's "Movies and demos" page says whether it is there, offers winget's install, and goes on without
+  it (the menu then on black, the title without DEMOS). Dropping the image on `bf_play.exe` later opens
+  the setup with it, which converts them, copying nothing; on the setup's pages an ffmpeg winget has just
+  installed is found without starting Reloaded again.
 * Windows only (the product owner's decision for the first release).
 
 ## What it takes
@@ -129,15 +132,20 @@ where the region was read when it isn't the certificate, the policy's line, and 
 
 ## Where it writes
 
-`game\` beside the exe (play_import.rs `target`), the folder the lookup reads second; `BF_GAME_DIR`
-names another (both the import's folder and the lookup's). Never beside the exe of a cargo build's
+The folder the player chose at the first-run setup (#801, [setup.md](setup.md): its "Where the game's
+files go" page, kept in the saves' install file and read as bf_play starts), else `game\` beside the exe
+(play_import.rs `target`, game_dir.rs `home`): the folders the lookup reads second. `BF_GAME_DIR` names
+another (both the import's folder and the lookup's, over the chosen one). The setup refuses a folder
+before the copy (no room, can't write, kept with the builds ...: setup.md "The pages"), in its own
+words; the import still checks the same at its start. Never beside the exe of a cargo build's
 folder (one with `.fingerprint` and `deps` in it: `target\debug`), nor of a folder under a cargo target
 folder (cargo's `CACHEDIR.TAG` marks one) or under `.cargo` (the build slots, and main's baseline copies
 in `.cargo\target\bf_main`, which have neither): every later run of that exe would read it (#762's and
-#763's reviews, play_import.rs `cargo_build`). That import is refused with the reason, and the screen of
-such a build says to copy the files by hand; `BF_GAME_DIR` names a folder for it. With `BF_DATA_DIR` set the screen offers no
-import and takes no drop (that run reads only the folder the hook names), and `--import` still writes
-`game\`.
+#763's reviews, play_import.rs `cargo_build`, `with_builds`). That folder is refused with the reason
+(on the setup's folder page "That folder is kept with Reloaded's builds", and another may be chosen;
+`--import` ends with it); `BF_GAME_DIR` names a folder for such a build. With `BF_DATA_DIR` set the setup
+shows only what is missing, with Quit, and takes no drop (that run reads only the folder the hook
+names), and `--import` still writes `game\`.
 
 ## The copy, the manifest, and going on
 
@@ -330,60 +338,42 @@ the console here (the videos 5 to 8 s each, the sound bed 0.2 s, the rest under 
   ffmpeg converts on this disc, so it is halved (a fit: fable's 208,608 for 3,131 frames, 104.4 s; within
   3% for the four), less the cut.
 
-## On the screen
+## On the screen: the setup (#801)
 
-The game files' screen (play_game_files.rs, [game-files.md](game-files.md)) leads with the drop when the
-files aren't there, or don't read; the folders it looked in are said on the console only (#763's lead: a
-player can't act on them). A file or folder dropped on the window (Bevy's
-`FileDragAndDrop::DroppedFile`, which winit sends on Windows) starts the import on a thread of its own,
-and the screen shows, each frame, the image's path, the disc's lines (the warning amber), the folder it
-fills, what will be copied, a bar and the file being copied ("590 of 1,169 MB (51%):
-data\ml-sounds\en\m07_a-en.tgz, 67 of 173"), with "Esc, or closing this window, stops the import; import
-the image again to go on from where it stopped." under them.
+Since #801 the import's front is the first-run setup ([setup.md](setup.md)). Its disc page runs the
+import's checks (`open`, `check`) as soon as a disc is chosen (Browse, a drop, or named), its folder page
+the import's look at the folder (`import::survey`: the disc's own folder, the room, what an earlier copy
+left) and `import::can_write`, and its copy page starts the import's thread (play_import.rs
+`Running::start`, as #763's drop did) and shows its status each frame: one bar over the copy, the movies
+and the launcher, the step, the file, movie or part at hand (the lines #763, #764 and #790 put under
+their bars: "590 of 1,169 MB (51%): data\ml-sounds\en\m07_a-en.tgz, 67 of 173", "mb01, 21 of 40: 3,609
+of 3,982 frames (50% of the movies)", "videos/halo2, 4 of 7: 2,986 of 4,709 frames (51% of the
+launcher)"), and the time left. What #763's screen said in lines (the disc's, the plan's, the summaries,
+the refusals) is on the pages it belongs to; the console has all of it as before. The folders the lookup
+looked in are still said on the console only (#763's lead: a player can't act on them).
 
-* **The movies** (#764): once the files are in, "Converting the movies" over the copy's summary, the
-  ffmpeg and what will be converted ("40 movies to convert (33 min of film, about 1.60 GB), 0 there
-  already; ..."), the bar by the frames of all the movies, and the movie under it ("mb01, 21 of 40:
-  3,609 of 3,982 frames (50% of the movies)"), with "Esc, or closing this window, stops the conversion;
-  import the image again to convert the rest." under them.
-* **The Game Demos launcher** (#790): then "Converting the Game Demos launcher" over the movies' line,
-  what of it will be made ("The Game Demos launcher: 7 parts to make (5 videos, 11 min; about 0.59 GB),
-  17 there already; ..."), the bar by the frames of its videos, and the part under it ("videos/halo2, 4
-  of 7: 2,986 of 4,709 frames (51% of the launcher)"; a part without frames: "ui/ambient.wav, 1 of 7"),
-  the same Esc line under them. Over the plan, the movies' line when they converted some (it names the
-  ffmpeg both turns share), else the launcher's ffmpeg line ("Converting the Game Demos launcher with
-  ffmpeg ..."), not both: so the screen holds about the movies' turn's lines. With the PAL image's
-  lines the Esc line ends at row 701 or 697 of 720 (the movies' turn: 677); with both it was below the
-  window's edge. Without ffmpeg it is over at once, its parts that need none made.
-* **Done:** "The game's files are in", the summary ("Copied 173 files (1.17 GB) in 5.3 s, 222 MB/s"),
-  the movies' ("Converted 40 movies (1.45 GB, 59,432 files) in 1 min 30 s with ffmpeg ...; 0 were there
-  already."), the launcher's ("Converted the Game Demos launcher (0.47 GB, 19,731 files) in 32.5 s with
-  ffmpeg ...", or "Converted 7 of the Game Demos launcher's 24 parts ...; 17 were there already."),
-  "Starting the game...". When the movies or the launcher weren't all converted (no ffmpeg, a movie or a
-  video that didn't convert), a player's run waits on the words with "Press Enter to continue without
-  the movies." (or "... without them.", "... without the Game Demos launcher.", "Press Enter to
-  continue.": play_import.rs `Converted::go_on`)
-  (`Shown::waits`): Enter starts the game, and an image dropped on the window is imported again (copying
-  nothing, converting what is missing); a test run goes on at once. The boot runs again in the same run,
-  no restart (the product owner's choice):
-  play_menu.rs `finish_boot` reads the DNA unlocks again first (play_unlocks.rs `reload`: the only game
-  data read as the app is built, which found no `common.tgz` then), starts the boot's thread again, and
-  the screen stays up until it has read the files; then the menu comes in as at any start.
-* **Refused, or stopped:** the refusal's words, then "Drop your Brute Force disc image (.iso) on this
-  window to try again."; the screen takes another drop.
-* **Esc** while it copies stops the import at its next 4 MiB and quits once it has stopped. **Closing the
-  window** does the same: the import's handle stops it and waits for its thread when the app's world is
-  dropped (play_import.rs `Running`), so the files copied so far and the manifest stay, with no `.part`.
-  While the movies or the launcher (#790) convert, either kills ffmpeg within 0.1 s (`movies::POLL`)
-  and takes its `.part` away; what was converted so far stays, and the next import converts the rest
-  (the launcher's `cdx.inx` waits for it, so DEMOS stays out till then). A process killed
-  outright takes its ffmpeg with it (the job object), and may leave a `.part`, which the next import
-  replaces.
-* **An image named on the command line** (an `.iso` dropped on the exe) puts this screen up as the boot
-  starts, importing it before anything is read; a run that starts a map (`BF_MAP`) imports it on the
-  console first, then plays. When it doesn't import (refused, or stopped) and the game's files are there
-  already, the run goes on with them, the refusal said on the console only (#763's review: a player isn't
-  held on it; play_game_files.rs `Screen::Start`); without files the screen stays, with the drop line.
+* **Cancel** (the button, Esc, B) stops the import at its next 4 MiB, as #763's Esc did, and the page
+  says what was kept, with Copy again. **Closing the window** does the same: the import's handle stops it
+  and waits for its thread when the app's world is dropped (play_import.rs `Running`), so the files copied
+  so far and the manifest stay, with no `.part`. While the movies or the launcher (#790) convert, either
+  kills ffmpeg within 0.1 s (`movies::POLL`) and takes its `.part` away; what was converted so far stays,
+  and the next import converts the rest (the launcher's `cdx.inx` waits for it, so DEMOS stays out till
+  then). A process killed outright takes its ffmpeg with it (the job object), and may leave a `.part`,
+  which the next import replaces.
+* **Done:** the setup's last page has the summaries ("Copied 173 files (1.17 GB) in 5.0 s, 235 MB/s",
+  the movies', the launcher's) and what is missing, with how to add it later. Its Play runs the boot again
+  in the same run, no restart (the product owner's choice): play_menu.rs `finish_boot` reads the DNA
+  unlocks again first (play_unlocks.rs `reload`: the only game data read as the app is built, which found
+  no `common.tgz` then), starts the boot's thread again, and the page stays up ("Starting the game...")
+  until it has read the files; then the menu comes in as at any start. #764's wait on the words ("Press
+  Enter to continue without the movies.") is that page now: the player reads it and presses Play.
+* **Refused, or stopped:** the refusal's words on the page they belong to (the disc's on the disc page,
+  the folder's on the folder page, the import's own at its start on the copy page), with what to do.
+* **An image named on the command line** (an `.iso` dropped on the exe) puts the setup up as the boot
+  starts, that disc chosen and checked, before anything is read; with the game's files there, its first
+  page offers Play now beside Next. A run that starts a map (`BF_MAP`) imports it on the console first,
+  then plays, as before. A test run whose named image is refused while the files are there starts the
+  game with them, as #763's review had it (play_game_files.rs `Screen::Start`).
 * No system of its own: `finish_boot`, already in `Update`'s boot chain, runs it, so every schedule's
   order is the one Reloaded had (`BF_SCHEDULE_DUMP`).
 
@@ -444,33 +434,35 @@ on the console.
   folder with it, or with the exe copied into one, never beside a build slot's exe** (the import refuses
   a cargo build's folder anyway). Empty is unset.
 * `BF_TEST_DROP=<path>` (play_import.rs `DROP_HOOK`): that image or folder dropped on the window at the
-  game files' screen's 20th frame (play_game_files.rs `DROP_FRAME`), as the window's drop event, so the
-  import runs as a player's drop runs it. A `BF_TEST_` hook, so a test run (the player's settings are left
-  alone). A run with no screen to drop on (one that starts a map, or whose files are there and read)
-  says so and exits with 1.
+  first-run setup's 30th frame (play_setup.rs `DROP_FRAME`; #763's screen's 20th), as the window's drop
+  event, so the disc is taken as a player's drop takes it; the setup then goes on by itself (setup.md,
+  "Test hooks"). A `BF_TEST_` hook, so a test run (the player's settings are left alone). A run with no
+  setup to drop on (one that starts a map, or whose files are there and read) says so and exits with 1.
 * `BF_FFMPEG=<file>` (movies.rs `FFMPEG_HOOK`, #764): the ffmpeg the movies and the Game Demos
   launcher (#790) are converted with, over
   the one beside the exe, PATH's and the PATH Windows has now (`fresh_places`); a file that isn't there is said ("names an ffmpeg that isn't
   there") and no other is looked for, so a missing path tests the import without ffmpeg.
   `tools/convert_movies.py` reads it too (`tools/convert_demos.py` doesn't). Empty is unset.
-* `BF_TEST_IMPORT_WAIT=<frames>` (play_game_files.rs `WAIT_HOOK`, #764): a test run waits on an import whose
-  movies or launcher weren't all converted, as a player's run does (with its "Press Enter to continue
-  without ..." line), and Enter is pressed that many frames into the wait, so the wait and the way on from
-  it are seen.
-* `BF_IMPORT_SHOTS=<folder>` (play_game_files.rs `SHOTS_HOOK`): the screen saved as the import goes,
-  `01-screen.png` at its 10th frame, then `checked`, `copy-25`, `copy-50`, `copy-75`, `movies` and
-  `movies-50` (the movies' conversion started, and half way by the frames: #764), `demos` and `demos-50`
-  (the launcher's, started and half way by its videos' frames: #790) and `done`,
-  `refused` or `stopped`, numbered in order, each 4 frames after its moment at the soonest. A run whose
-  import is refused or stops quits 20 frames after that shot, with 1; one whose import is done quits once
-  the boot has read the files, unless `BF_MENU_SHOT` is set, whose menu shot ends it (play_menu.rs). A
-  test run's marker (play_settings.rs `TEST_HOOKS`).
-* A test run whose import is refused or stops, without `BF_IMPORT_SHOTS`, says why and exits with 1:
-  nobody watches its window. One whose import is done goes on as its other hooks say (give it a bound:
-  `BF_MENU_SHOT`, or a timeout).
+* `BF_TEST_IMPORT_WAIT=<frames>` (play_setup.rs `WAIT_HOOK`, #764): a setup going on by itself waits that
+  many frames on its last page (what was converted and what is missing) before Play, so the page is
+  seen.
+* `BF_IMPORT_SHOTS=<folder>` (play_setup.rs `SHOTS_HOOK`, the setup's since #801): the window saved as
+  the setup goes, numbered in order: by itself, each page as it comes up and the moments `checked`,
+  `surveyed`, `copy-25`, `copy-50`, `copy-75`, `movies` and `movies-50` (the movies' conversion started,
+  and half way by the frames: #764), `demos` and `demos-50` (the launcher's, started and half way by its
+  videos' frames: #790), `done`, `refused`, `stopped` or `failed`, each 4 frames after its moment at the
+  soonest and none before the setup's 20th frame; or at `BF_TEST_SETUP`'s `shot:` steps (setup.md). A run
+  whose setup going by itself meets a refusal or a stop quits 20 frames after that shot, with 1; one
+  whose copy is done quits once the boot has read the files, unless `BF_MENU_SHOT` is set, whose menu
+  shot ends it (play_menu.rs). A test run's marker (play_settings.rs `TEST_HOOKS`).
+* A test run whose setup goes by itself and meets a refusal or a stop, without `BF_IMPORT_SHOTS`, says
+  why and exits with 1: nobody watches its window. One whose copy is done goes on as its other hooks say
+  (give it a bound: `BF_MENU_SHOT`, or a timeout).
 * The one exception to both: an image named first (on the command line or dropped on the exe) that is
   refused while the game's files are found. Reloaded then starts with those files (`Screen::Start`), with
-  no `refused` shot and no exit 1, so such a run needs its own bound.
+  no exit 1, so such a run needs its own bound.
+* The setup's own hooks (`BF_TEST_SETUP`, `BF_TEST_PICK`, `BF_TEST_WINGET`, `BF_TEST_FREE`) are in
+  [setup.md](setup.md), "Test hooks".
 
 The images here (`D:\Emulators\Xbox\ISO\`) are opened read-only; a test's imported copy (1.2 GB, 2.7
 GB with the movies, 3.1 GB with the launcher) goes in the agent's scratch folder and is deleted after. There is no ffmpeg on
@@ -478,6 +470,11 @@ PATH here: a test names imageio-ffmpeg's with `BF_FFMPEG` (`python -c "import im
 print(imageio_ffmpeg.get_ffmpeg_exe())"`).
 
 ## How it was checked
+
+#801's checks of the import through the first-run setup (a whole copy with and without ffmpeg, Cancel
+and Copy again, the refusals on its pages, a second start that finds the chosen folder) are in
+[setup.md](setup.md), "How it was checked". The screens #763, #764 and #790 checked below are the
+setup's pages now; the console's runs are as they were.
 
 #763's build against main's 681dae0 exe, every run with `BF_MUTE=1`, the exe copied into empty scratch
 folders (never a build slot's), the images in `D:\Emulators\Xbox\ISO\` read-only (their size and time

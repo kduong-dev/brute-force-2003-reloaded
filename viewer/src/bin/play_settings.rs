@@ -120,8 +120,9 @@ const STALE_TEMP: std::time::Duration = std::time::Duration::from_secs(60);
 /// The variables, besides every `BF_TEST_*`, `BF_MENU_*` and `BF_END_*`, that make a run a test run
 /// (`test_run`) when they are set at all: a screenshot, the autopilot that steers the player, the
 /// state log of the determinism checks (`digest::enabled` reads it the same way), the missing-data
-/// screen's screenshot (play_game_files.rs `SHOT_HOOK`, #762) and the import's screenshots
-/// (play_game_files.rs `SHOTS_HOOK`, #763). `BF_CAPTURE`, `BF_BACKGROUND` and `BF_DETERMINISTIC` are
+/// screen's screenshot (play_game_files.rs `SHOT_HOOK`, #762) and the import's screenshots, now the
+/// first-run setup's (play_setup.rs `SHOTS_HOOK`, #763, #801; the setup's other hooks are `BF_TEST_*`
+/// ones). `BF_CAPTURE`, `BF_BACKGROUND` and `BF_DETERMINISTIC` are
 /// read by name there, each by its own module's rule.
 const TEST_HOOKS: [&str; 5] = ["BF_AUTOPILOT", "BF_SCREENSHOT", "BF_STATE_LOG", "BF_MISSING_SHOT", "BF_IMPORT_SHOTS"];
 /// The prefixes of the hooks that press buttons, steer the player or drive a menu, which make a run a

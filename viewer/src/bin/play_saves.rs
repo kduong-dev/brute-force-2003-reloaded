@@ -14,7 +14,9 @@
 //!    reads it, 0x7b5f0 writes it) and `t:\global-gameflags` (the characters unlocked for deathmatch,
 //!    `unlocked/characters/<type>`; FUN_0007bef0 reads it, FUN_0007ba50 writes it). Reloaded's is
 //!    **`install.toml`**, a section for each file and a record for each (`GlobalData`, `GlobalFlags`), as the
-//!    game had a saver for each: the unlocks are the install's, as they were the console's (decision 1);
+//!    game had a saver for each: the unlocks are the install's, as they were the console's (decision 1).
+//!    Its third section, `[game-files]`, is Reloaded's own (#801, `GameFiles`): the folder the first-run
+//!    setup put the game's files in, read as Reloaded starts (`start`), before anything looks for them;
 //!  * a saved game on U: for each profile, holding `profile`, `coop-playerstats` and `dm-playerstats`
 //!    (FUN_0007a7c0 reads them): **`profiles\<name>.toml`** (`ProfileSave`: the name and the controller
 //!    options, which move there from settings.toml, decision 2; the stats are #745's sections of the same
@@ -71,7 +73,7 @@
 //! `create(&record, defaults)` a new one, refused if its file is there (the game's CREATE_NEW: 0x7dbc0,
 //! 0x7e570); `save(&record, defaults)` one that is there, refused if its file isn't (the game's OPEN_EXISTING:
 //! 0x7df10, 0x7f2c0; the install file is made when it isn't there, as the console's were at its start);
-//! `delete(kind, name)` one. A record is a `Record` (`GlobalData`, `GlobalFlags`, `ProfileSave`,
+//! `delete(kind, name)` one. A record is a `Record` (`GlobalData`, `GlobalFlags`, `GameFiles`, `ProfileSave`,
 //! `CampaignSave`; a later ticket adds its own: its sections, and how it reads and writes them).
 //!
 //! **Test hooks** (viewer/docs/saves.md): `BF_SAVES_DIR=<folder>|none` (above), and **`BF_SAVE_LOG=1`**: prints
@@ -99,8 +101,8 @@ pub const LOG_HOOK: &str = "BF_SAVE_LOG";
 /// The saves' folder, in the player's settings folder (play_settings.rs `user_folder`): the product owner's
 /// decision 3 of 2026-12-13 (#738).
 pub const FOLDER: &str = "saves";
-/// The install file's name without its extension, in the saves folder itself (its records are `GlobalData`
-/// and `GlobalFlags`), and the name `Saves::list` gives it.
+/// The install file's name without its extension, in the saves folder itself (its records are `GlobalData`,
+/// `GlobalFlags` and `GameFiles`), and the name `Saves::list` gives it.
 pub const INSTALL: &str = "install";
 /// A save file's extension: its text is TOML's (the module notes).
 const EXT: &str = "toml";
@@ -130,6 +132,9 @@ pub const BUILT_INS: [&str; 2] = ["DEFAULT", "INVERTED"];
 const GLOBAL_DATA: &str = "global-data";
 /// The install file's section of `t:\global-gameflags` (0x40dcc8): the unlocks' flag tree.
 const GLOBAL_GAMEFLAGS: &str = "global-gameflags";
+/// The install file's section of where the game's files are (#801, `GameFiles`): Reloaded's own, the
+/// console had its disc.
+const GAME_FILES: &str = "game-files";
 /// A profile file's section: the game's `<player-profile>` record (h_125c59b6, FUN_001a3030 reads it).
 const PLAYER_PROFILE: &str = "player-profile";
 /// A campaign file's section of its own values: its name (#741 adds what else it keeps).
@@ -256,7 +261,7 @@ impl Kind {
     /// them as a later build's).
     pub(crate) fn sections(self) -> &'static [&'static str] {
         match self {
-            Kind::Install => &[GLOBAL_DATA, GLOBAL_GAMEFLAGS],
+            Kind::Install => &[GLOBAL_DATA, GLOBAL_GAMEFLAGS, GAME_FILES],
             Kind::Profile => &[PLAYER_PROFILE],
             Kind::Campaign => &[CAMPAIGN, GAMEFLAGS],
         }
@@ -302,7 +307,9 @@ impl Kind {
         let what = match self {
             Kind::Install => "# Brute Force Reloaded: what this computer keeps for every profile: the characters unlocked for\n\
                               # deathmatch, and the last profile and campaign played (the game kept them on the console's own disk,\n\
-                              # t:\\global-gameflags and t:\\global-data). Delete the file to lock the characters again.\n",
+                              # t:\\global-gameflags and t:\\global-data); and the folder the first-run setup put the game's files\n\
+                              # in, when it isn't `game` beside Reloaded's exe ([game-files]). Delete the file to lock the characters\n\
+                              # again (Reloaded then asks for the game's files again, unless they are in `game` beside its exe).\n",
             Kind::Profile => "# Brute Force Reloaded: a player profile, its name and its controller options (the game kept one as a\n\
                               # saved game, its `profile` file). Delete the file to delete the profile.\n",
             Kind::Campaign => "# Brute Force Reloaded: a campaign, its name and its flags: its missions' progress, the squad and the\n\
@@ -898,6 +905,76 @@ impl Record for GlobalData {
         let shown = |name: &Option<String>| name.as_ref().map_or_else(|| "none".to_string(), |n| format!("{n:?}"));
         format!("last profile {}, last campaign {}", shown(&self.last_profile), shown(&self.last_campaign))
     }
+}
+
+/// The install file's `[game-files]` (#801): the folder the first-run setup put the game's files in, when
+/// it isn't `game` beside the exe (play_setup.rs; game_dir.rs `choose`, which the lookup reads before
+/// `game` beside the exe). Reloaded's own record: the console read its disc. The setup saves it as its
+/// copy starts, so a copy that stops part way is found and finished at the next start; `start` reads it
+/// before anything looks for the game's files. A folder of the player's, as Windows names it: a path
+/// that isn't Unicode (a lone UTF-16 half, which no folder a player names has) is written as near as
+/// TOML's text allows (`to_string_lossy`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct GameFiles {
+    /// the folder that holds `default.xbe` and `data\` (game_dir.rs `Lookup::home`); None: `game` beside
+    /// the exe, the default, which isn't written
+    pub folder: Option<PathBuf>,
+}
+
+/// The key of the install file's `[game-files]` (`GameFiles`).
+const GAME_FILES_KEY: &str = "folder";
+
+impl Record for GameFiles {
+    const KIND: Kind = Kind::Install;
+    type Defaults = ();
+
+    fn name(&self) -> &str {
+        INSTALL
+    }
+
+    fn read(_: &str, file: &SaveFile, _: &(), warn: &mut Warnings) -> GameFiles {
+        let mut files = GameFiles::default();
+        for line in file.section(GAME_FILES).into_iter().flat_map(Section::lines) {
+            if !line.is(GAME_FILES_KEY) {
+                warn.line(line, "no such key in this build (a later build's?): its line is kept as it is");
+                continue;
+            }
+            match text_value(&line.value) {
+                Ok(folder) => files.folder = Some(PathBuf::from(folder.trim())).filter(|f| !f.as_os_str().is_empty()),
+                Err(why) => warn.line(line, &format!("{why}; ignored")),
+            }
+        }
+        files
+    }
+
+    fn write(&self, file: &mut SaveFile, _: &()) {
+        let lines = match &self.folder {
+            Some(folder) => vec![Line::new(GAME_FILES_KEY, quote(&folder.to_string_lossy()))],
+            None => vec![Line::comment(&format!("{GAME_FILES_KEY} = \"...\": none, so the game's files are in `game` beside Reloaded's exe"))],
+        };
+        file.set_section(GAME_FILES, lines, |l| !l.is(GAME_FILES_KEY));
+    }
+
+    fn describe(&self, _: &()) -> String {
+        self.folder.as_ref().map_or_else(|| "the game's files in `game` beside the exe".to_string(), |f| format!("the game's files in {}", f.display()))
+    }
+}
+
+/// The run's saves as Reloaded starts (play.rs `main`, before anything looks for the game's files): the
+/// `Saves` of this run's environment (`plugin` puts this one in the app, so what its read said isn't said
+/// twice), and the folder the first-run setup put the game's files in (#801: the install file's
+/// `GameFiles`), set for the run's lookup (game_dir.rs `choose`). A run without a saves folder (a test run
+/// without BF_SAVES_DIR) reads none, nor does a file that can't be read (said, and then never written this
+/// run, `Saves::load`): the lookup has `game` beside the exe and the developers' places then.
+pub fn start() -> Saves {
+    let mut saves = Saves::new(&Env::current());
+    if let Some(files) = saves.load::<GameFiles>(INSTALL, &()).ok().flatten() {
+        if let Some(folder) = &files.folder {
+            saves.note(|| format!("saves: the game's files are looked for first in {} (the install file's [{GAME_FILES}])", folder.display()));
+        }
+        bf_viewer::game_dir::choose(files.folder);
+    }
+    saves
 }
 
 /// The install file's `[global-gameflags]`: the console's `t:\global-gameflags` (0x40dcc8), the characters
@@ -1806,6 +1883,7 @@ impl Saves {
         self.tidy = false;
         let _ = self.load::<GlobalData>(INSTALL, &());
         let _ = self.load::<GlobalFlags>(INSTALL, &defaults.global_gameflags);
+        let _ = self.load::<GameFiles>(INSTALL, &());
         for name in self.list(Kind::Profile).names {
             let _ = self.load::<ProfileSave>(&name, &());
         }
@@ -1816,12 +1894,12 @@ impl Saves {
     }
 }
 
-/// Puts the saves in the app: the `Saves` resource of this run's environment, with BF_SAVE_LOG the survey of
-/// the folder (`Saves::survey`), and the install file's `GlobalData`, read once (its defaults, no last profile
-/// or campaign, when there is no file or no folder, or the file can't be read: then this run never writes it,
-/// `Saves::load`). No system: the schedule is the one Reloaded had without it.
-pub fn plugin(app: &mut App) {
-    let mut saves = Saves::new(&Env::current());
+/// Puts the saves in the app: `saves`, the `Saves` resource of this run's environment that `start` made (and
+/// read the game files' folder with), with BF_SAVE_LOG the survey of the folder (`Saves::survey`), and the
+/// install file's `GlobalData`, read once (its defaults, no last profile or campaign, when there is no file or
+/// no folder, or the file can't be read: then this run never writes it, `Saves::load`). No system: the
+/// schedule is the one Reloaded had without it.
+pub fn plugin(app: &mut App, mut saves: Saves) {
     if saves.log {
         saves.survey(&super::data_dir());
     }
@@ -2113,6 +2191,35 @@ mod tests {
         assert_eq!(back.flags.value(&[h("campaign"), 0x0376_1692]), Some(FlagValue::Bool(true)));
         assert!(saves.create(&data, &()).unwrap_err().contains("isn't created"));
         assert_eq!(said(&saves, "a section this build doesn't have"), 0, "each record's section is the kind's: {:?}", saves.said);
+    }
+
+    /// The first-run setup's folder (#801, `GameFiles`): none until it is saved, read back as written (a
+    /// path with spaces and a quote), beside the install file's other records, which it leaves as they are;
+    /// None writes the section's comment in the key's place, which reads as none; a key a later build wrote
+    /// is kept.
+    #[test]
+    fn the_game_files_folder_reads_back() {
+        let dir = scratch("game_files");
+        let mut saves = saves_in(&dir.0);
+        assert_eq!(saves.load::<GameFiles>(INSTALL, &()).unwrap(), None);
+        let data = GlobalData { last_profile: Some("P1".into()), ..GlobalData::default() };
+        saves.save(&data, &()).unwrap();
+        let folder = PathBuf::from(r#"D:\Games\Brute "Force" Reloaded\game"#);
+        saves.save(&GameFiles { folder: Some(folder.clone()) }, &()).unwrap();
+        let mut again = saves_in(&dir.0);
+        assert_eq!(again.load::<GameFiles>(INSTALL, &()).unwrap(), Some(GameFiles { folder: Some(folder) }));
+        assert_eq!(again.load::<GlobalData>(INSTALL, &()).unwrap(), Some(data.clone()), "the other records stay");
+        again.save(&GameFiles { folder: None }, &()).unwrap();
+        let text = std::fs::read_to_string(dir.0.join(format!("{INSTALL}.{EXT}"))).unwrap();
+        assert_eq!(section_lines(&text, GAME_FILES).iter().filter(|l| l.trim_start().starts_with("folder")).count(), 0, "{text}");
+        assert_eq!(saves_in(&dir.0).load::<GameFiles>(INSTALL, &()).unwrap(), Some(GameFiles { folder: None }));
+        let later = text.replace(&format!("[{GAME_FILES}]"), &format!("[{GAME_FILES}]\nportable = true"));
+        std::fs::write(dir.0.join(format!("{INSTALL}.{EXT}")), later).unwrap();
+        let mut third = saves_in(&dir.0);
+        third.save(&GameFiles { folder: Some(PathBuf::from(r"E:\BF")) }, &()).unwrap();
+        let text = std::fs::read_to_string(dir.0.join(format!("{INSTALL}.{EXT}"))).unwrap();
+        assert!(text.contains("portable = true") && text.contains(r#"folder = "E:\\BF""#), "{text}");
+        assert_eq!(saves_in(&dir.0).load::<GameFiles>(INSTALL, &()).unwrap().and_then(|f| f.folder), Some(PathBuf::from(r"E:\BF")));
     }
 
     /// What a later build wrote that this one doesn't know (a key before the first section, a key of a known

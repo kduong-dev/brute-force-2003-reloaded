@@ -20,8 +20,10 @@
 //! **The order** (`Lookup::places`): the first data folder with `common.tgz` (`KEY`) in it, of
 //! 1. `BF_DATA_DIR` (`DATA_HOOK`), as it is: a run that names a folder means that one, so without
 //!    the file in it the run says so and looks no further;
-//! 2. `game\data` in the exe's folder (`std::env::current_exe`), or in the folder `BF_GAME_DIR`
-//!    names in its place (`GAME_HOOK`, #763: where a test's import writes, and then reads from);
+//! 2. the player's copy: the folder the first-run setup put it in when that isn't `game` beside the
+//!    exe (`chosen`, #801: bf_play reads it from the saves' install file as it starts, play_saves.rs),
+//!    then `game\data` in the exe's folder (`std::env::current_exe`); or, instead of both, the folder
+//!    `BF_GAME_DIR` names (`GAME_HOOK`, #763: where a test's import writes, and then reads from);
 //! 3. `..\Brute Force\data` beside the crate, by `CARGO_MANIFEST_DIR` (read as the run starts:
 //!    `cargo run` sets it, and a release exe, which doesn't have it, carries nothing of the machine
 //!    it was built on);
@@ -33,14 +35,15 @@
 //!
 //! A converted file (`converted`: the menu's and the briefings' movies) is looked for in the same
 //! order, each file on its own (the first place that has that file): beside BF_DATA_DIR's folder
-//! (`..\converted`, then a developer's `..\..\decompiled`), in `game\` beside the exe, then in
-//! `decompiled\` beside the crate and under the working folder.
+//! (`..\converted`, then a developer's `..\..\decompiled`), in the setup's folder, in `game\` beside
+//! the exe, then in `decompiled\` beside the crate and under the working folder.
 //!
-//! Nothing is kept from one call to the next: a lookup is a few `exists` calls, and #763's import
-//! (import.rs) fills `game\` while Reloaded runs: it copies `common.tgz` last, so the folder is found
-//! once the copy is whole.
+//! Nothing is kept from one call to the next but the setup's folder (`choose`): a lookup is a few
+//! `exists` calls, and #763's import (import.rs) fills `game\` while Reloaded runs: it copies
+//! `common.tgz` last, so the folder is found once the copy is whole.
 
 use std::path::{Path, PathBuf};
+use std::sync::RwLock;
 
 /// `BF_DATA_DIR`: the game's data folder (the one `common.tgz` is in), over every other place.
 pub const DATA_HOOK: &str = "BF_DATA_DIR";
@@ -61,14 +64,35 @@ pub const CONVERTED: &str = "converted";
 /// (bf/character.rs `Game::load`).
 pub const KEY: &str = "common.tgz";
 
+/// The folder the first-run setup put the player's copy in, when it isn't `game` beside the exe
+/// (#801): bf_play sets it as it starts, from the saves' install file (play_saves.rs `start`), and
+/// again when the setup starts a copy elsewhere (play_setup.rs `remember`), so the boot that follows
+/// finds it. None in bf_level
+/// and bf_viewer, which have no setup, and in a run without a saves folder (a test run) until its own
+/// setup sets it.
+static CHOSEN: RwLock<Option<PathBuf>> = RwLock::new(None);
+
+/// Sets the setup's folder for this run (`CHOSEN`): the lookup's place before `game` beside the exe,
+/// and the folder an import writes (`Lookup::home`). None goes back to `game` beside the exe.
+pub fn choose(folder: Option<PathBuf>) {
+    *CHOSEN.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = folder.filter(|f| !f.as_os_str().is_empty());
+}
+
+/// The setup's folder in this run, if one is set (`choose`).
+pub fn chosen() -> Option<PathBuf> {
+    CHOSEN.read().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
+}
+
 /// Why a folder is one of the places looked in (the lookup's order: see the module notes).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Source {
     /// BF_DATA_DIR names it
     Hook,
+    /// the folder the first-run setup put the player's copy in (`chosen`, #801)
+    Chosen,
     /// `game` in the exe's folder
     Exe,
-    /// the folder BF_GAME_DIR names, in `Exe`'s place
+    /// the folder BF_GAME_DIR names, in `Chosen`'s and `Exe`'s place
     Game,
     /// beside the crate: CARGO_MANIFEST_DIR (`cargo run`)
     Crate,
@@ -81,6 +105,7 @@ impl Source {
     pub fn says(self) -> &'static str {
         match self {
             Source::Hook => "BF_DATA_DIR",
+            Source::Chosen => "chosen at the setup",
             Source::Exe => "beside the exe",
             Source::Game => "BF_GAME_DIR",
             Source::Crate => "beside the source: cargo run",
@@ -100,15 +125,19 @@ pub struct Place {
     pub converted: Vec<PathBuf>,
 }
 
-/// What the lookup reads of the process: BF_DATA_DIR, BF_GAME_DIR, the exe's folder and
-/// CARGO_MANIFEST_DIR. `Lookup::current` reads the running process's; a test builds one by hand.
+/// What the lookup reads of the process: BF_DATA_DIR, BF_GAME_DIR, the setup's folder, the exe's
+/// folder and CARGO_MANIFEST_DIR. `Lookup::current` reads the running process's; a test builds one by
+/// hand.
 #[derive(Clone, Default, PartialEq, Debug)]
 pub struct Lookup {
     /// BF_DATA_DIR, if it's set to something (empty is unset)
     pub hook: Option<PathBuf>,
-    /// BF_GAME_DIR, if it's set to something: the player's copy's folder in place of `game` beside the
-    /// exe
+    /// BF_GAME_DIR, if it's set to something: the player's copy's folder in place of the setup's and
+    /// `game` beside the exe
     pub game: Option<PathBuf>,
+    /// the folder the first-run setup put the player's copy in (`chosen`, #801), if it isn't `game`
+    /// beside the exe
+    pub chosen: Option<PathBuf>,
     /// the folder the running exe is in
     pub exe_dir: Option<PathBuf>,
     /// CARGO_MANIFEST_DIR, the crate's folder, if it's set (`cargo run`)
@@ -119,21 +148,30 @@ pub struct Lookup {
 }
 
 impl Lookup {
-    /// The running process's: its variables now, and its exe's folder.
+    /// The running process's: its variables now, the setup's folder (`chosen`), and its exe's folder.
     pub fn current() -> Lookup {
         let var = |k: &str| std::env::var_os(k).filter(|v| !v.is_empty()).map(PathBuf::from);
         Lookup {
             hook: var(DATA_HOOK),
             game: var(GAME_HOOK),
+            chosen: chosen(),
             exe_dir: std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)),
             manifest: var("CARGO_MANIFEST_DIR"),
             work: None,
         }
     }
 
-    /// Where a player's copy goes (and where the import writes): BF_GAME_DIR's folder, else `game` in
-    /// the exe's folder (None if the system didn't say where the exe is).
+    /// Where a player's copy is (and where an import writes when no folder is named): BF_GAME_DIR's
+    /// folder, else the setup's (`chosen`), else `game` in the exe's folder (None if the system didn't
+    /// say where the exe is).
     pub fn home(&self) -> Option<PathBuf> {
+        self.game.clone().or_else(|| self.chosen.clone()).or_else(|| self.default_home())
+    }
+
+    /// Where a player's copy goes when the setup isn't told otherwise (#801: the folder its third page
+    /// starts on, and the one it doesn't remember, as the lookup finds it anyway): BF_GAME_DIR's folder,
+    /// else `game` in the exe's folder.
+    pub fn default_home(&self) -> Option<PathBuf> {
         self.game.clone().or_else(|| self.exe_dir.as_ref().map(|d| d.join(GAME)))
     }
 
@@ -145,9 +183,19 @@ impl Lookup {
         if let Some(d) = &self.hook {
             out.push(Place { source: Source::Hook, data: d.clone(), converted: vec![d.join("../converted"), d.join("../../decompiled")] });
         }
-        if let Some(home) = self.home() {
-            let source = if self.game.is_some() { Source::Game } else { Source::Exe };
-            out.push(Place { source, data: home.join(DATA), converted: vec![home.join(CONVERTED)] });
+        let player = |source: Source, home: &PathBuf| Place { source, data: home.join(DATA), converted: vec![home.join(CONVERTED)] };
+        match &self.game {
+            // (BF_GAME_DIR stands for the player's copy, the setup's folder and the exe's alike: a test
+            // that names it reads nothing a player's setup remembered, #801)
+            Some(game) => out.push(player(Source::Game, game)),
+            None => {
+                if let Some(chosen) = &self.chosen {
+                    out.push(player(Source::Chosen, chosen));
+                }
+                if let Some(home) = self.default_home() {
+                    out.push(player(Source::Exe, &home));
+                }
+            }
         }
         if let Some(m) = &self.manifest {
             out.push(Place { source: Source::Crate, data: m.join("../Brute Force/data"), converted: vec![m.join("../decompiled")] });
@@ -204,9 +252,16 @@ pub fn converted(sub: &str) -> Option<PathBuf> {
     Lookup::current().converted(sub)
 }
 
-/// Where a player's copy goes in this run: `game` beside the exe (`Lookup::home`).
+/// Where a player's copy is in this run: BF_GAME_DIR's folder, the setup's, else `game` beside the exe
+/// (`Lookup::home`).
 pub fn home() -> Option<PathBuf> {
     Lookup::current().home()
+}
+
+/// Where the setup puts a player's copy unless told otherwise in this run: BF_GAME_DIR's folder, else
+/// `game` beside the exe (`Lookup::default_home`).
+pub fn default_home() -> Option<PathBuf> {
+    Lookup::current().default_home()
 }
 
 /// The data folder, or, without it, what is missing said on the console and the run ended with 1:
@@ -462,7 +517,7 @@ mod tests {
     /// the developers' places (so `cargo run` and a worktree's BF_DATA_DIR read the same folders).
     #[test]
     fn the_order() {
-        let l = Lookup { hook: Some("H/data".into()), game: None, exe_dir: Some("E".into()), manifest: Some("M".into()), work: None };
+        let l = Lookup { hook: Some("H/data".into()), game: None, chosen: None, exe_dir: Some("E".into()), manifest: Some("M".into()), work: None };
         let p = l.places();
         let sources: Vec<Source> = p.iter().map(|p| p.source).collect();
         assert_eq!(sources, [Source::Hook, Source::Exe, Source::Crate, Source::WorkingFolder, Source::WorkingFolder]);
@@ -479,7 +534,7 @@ mod tests {
         assert_eq!(p[4].data.to_str(), Some("../Brute Force/data"));
         assert_eq!(p[4].converted[0].to_str(), Some("../decompiled"));
         // (no BF_DATA_DIR, no CARGO_MANIFEST_DIR: the exe's place and the working folder's)
-        let bare = Lookup { hook: None, game: None, exe_dir: Some("E".into()), manifest: None, work: None };
+        let bare = Lookup { hook: None, game: None, chosen: None, exe_dir: Some("E".into()), manifest: None, work: None };
         let sources: Vec<Source> = bare.places().iter().map(|p| p.source).collect();
         assert_eq!(sources, [Source::Exe, Source::WorkingFolder, Source::WorkingFolder]);
     }
@@ -492,7 +547,7 @@ mod tests {
         let exe = s.0.join("rel");
         let manifest = s.0.join("repo").join("viewer");
         touch(&manifest.join("../Brute Force/data").join(KEY));
-        let l = Lookup { hook: None, game: None, exe_dir: Some(exe.clone()), manifest: Some(manifest.clone()), work: Some(s.0.join("cwd")) };
+        let l = Lookup { hook: None, game: None, chosen: None, exe_dir: Some(exe.clone()), manifest: Some(manifest.clone()), work: Some(s.0.join("cwd")) };
         assert_eq!(l.find().unwrap(), manifest.join("../Brute Force/data"));
         std::fs::create_dir_all(exe.join("game/data").join(KEY)).unwrap();
         assert_eq!(l.find().unwrap(), manifest.join("../Brute Force/data"), "a folder named common.tgz");
@@ -501,7 +556,7 @@ mod tests {
         assert_eq!(l.find().unwrap(), exe.join("game").join("data"));
         assert_eq!(l.data_dir(), exe.join("game").join("data"));
         // (the working folder's, last)
-        let cwd = Lookup { hook: None, game: None, exe_dir: Some(s.0.join("other")), manifest: None, work: Some(s.0.join("cwd")) };
+        let cwd = Lookup { hook: None, game: None, chosen: None, exe_dir: Some(s.0.join("other")), manifest: None, work: Some(s.0.join("cwd")) };
         touch(&s.0.join("cwd/../Brute Force/data").join(KEY));
         assert_eq!(cwd.find().unwrap(), s.0.join("cwd").join("../Brute Force/data"));
     }
@@ -515,7 +570,7 @@ mod tests {
         touch(&exe.join("game/data").join(KEY));
         let named = s.0.join("elsewhere");
         std::fs::create_dir_all(&named).unwrap();
-        let l = Lookup { hook: Some(named.clone()), game: None, exe_dir: Some(exe.clone()), manifest: None, work: Some(s.0.join("cwd")) };
+        let l = Lookup { hook: Some(named.clone()), game: None, chosen: None, exe_dir: Some(exe.clone()), manifest: None, work: Some(s.0.join("cwd")) };
         let m = l.find().unwrap_err();
         assert!(m.named);
         assert_eq!(m.expected, named);
@@ -535,7 +590,7 @@ mod tests {
     fn nothing_found() {
         let s = scratch("nothing");
         let exe = s.0.join("rel");
-        let l = Lookup { hook: None, game: None, exe_dir: Some(exe.clone()), manifest: Some(s.0.join("no_repo/viewer")), work: Some(s.0.join("cwd")) };
+        let l = Lookup { hook: None, game: None, chosen: None, exe_dir: Some(exe.clone()), manifest: Some(s.0.join("no_repo/viewer")), work: Some(s.0.join("cwd")) };
         let m = l.find().unwrap_err();
         assert!(!m.named);
         assert_eq!(m.expected, exe.join("game").join("data"));
@@ -558,7 +613,7 @@ mod tests {
         // (a folder two places name is said once, as the first names it: here the crate's
         // `x\..\Brute Force\data` is the working folder's `Brute Force\data`)
         let w = s.0.join("w");
-        let twice = Lookup { hook: None, game: None, exe_dir: Some(exe.clone()), manifest: Some(w.join("x")), work: Some(w.clone()) };
+        let twice = Lookup { hook: None, game: None, chosen: None, exe_dir: Some(exe.clone()), manifest: Some(w.join("x")), work: Some(w.clone()) };
         let m = twice.find().unwrap_err();
         assert_eq!(m.looked.len(), 4);
         let lines = Trouble::Missing(m).lines(None);
@@ -576,7 +631,7 @@ mod tests {
         let data = s.0.join("copy/data");
         let exe = s.0.join("rel");
         let manifest = s.0.join("repo/viewer");
-        let l = Lookup { hook: Some(data.clone()), game: None, exe_dir: Some(exe.clone()), manifest: Some(manifest.clone()), work: Some(s.0.join("cwd")) };
+        let l = Lookup { hook: Some(data.clone()), game: None, chosen: None, exe_dir: Some(exe.clone()), manifest: Some(manifest.clone()), work: Some(s.0.join("cwd")) };
         assert_eq!(l.converted("movies/credits"), None);
         touch(&manifest.join("../decompiled/movies/credits/0001.jpg"));
         assert_eq!(l.converted("movies/credits"), Some(manifest.join("../decompiled").join("movies/credits")));
@@ -626,7 +681,7 @@ mod tests {
         let game = s.0.join("scratch/game");
         let exe = s.0.join("rel");
         touch(&exe.join("game/data").join(KEY));
-        let l = Lookup { hook: None, game: Some(game.clone()), exe_dir: Some(exe.clone()), manifest: None, work: Some(s.0.join("cwd")) };
+        let l = Lookup { hook: None, game: Some(game.clone()), chosen: None, exe_dir: Some(exe.clone()), manifest: None, work: Some(s.0.join("cwd")) };
         assert_eq!(l.home(), Some(game.clone()));
         let p = l.places();
         assert_eq!((p[0].source, &p[0].data, &p[0].converted[0]), (Source::Game, &game.join(DATA), &game.join(CONVERTED)));
@@ -641,6 +696,45 @@ mod tests {
         assert_eq!(hooked.find().unwrap(), exe.join("game/data"));
     }
 
+    /// The setup's folder (#801): looked in before `game` beside the exe, and the folder a player's copy
+    /// is (`home`) while the setup's default stays the exe's `game` (`default_home`); a copy beside the exe
+    /// is found when the setup's folder has none (a drive that isn't plugged in); BF_GAME_DIR stands for
+    /// both, so a test that names it reads nothing a player's setup remembered.
+    #[test]
+    fn the_setups_folder() {
+        let s = scratch("chosen");
+        let chosen = s.0.join("D/Games/Brute Force");
+        let exe = s.0.join("rel");
+        let l = Lookup { hook: None, game: None, chosen: Some(chosen.clone()), exe_dir: Some(exe.clone()), manifest: None, work: Some(s.0.join("cwd")) };
+        let sources: Vec<Source> = l.places().iter().map(|p| p.source).collect();
+        assert_eq!(sources, [Source::Chosen, Source::Exe, Source::WorkingFolder, Source::WorkingFolder]);
+        assert_eq!(l.places()[0].converted, [chosen.join(CONVERTED)]);
+        assert_eq!((l.home(), l.default_home()), (Some(chosen.clone()), Some(exe.join(GAME))));
+        let m = l.find().unwrap_err();
+        assert_eq!(m.expected, chosen.join(DATA));
+        assert!(Trouble::Missing(m).lines(None).iter().any(|(k, t)| *k == Kind::Place && t.ends_with("(chosen at the setup)")));
+        touch(&exe.join("game/data").join(KEY));
+        assert_eq!(l.find().unwrap(), exe.join("game").join(DATA), "the exe's copy when the setup's folder has none");
+        touch(&chosen.join("data").join(KEY));
+        assert_eq!(l.find().unwrap(), chosen.join(DATA), "the setup's folder first");
+        let hooked = Lookup { game: Some(s.0.join("t/game")), ..l.clone() };
+        assert!(!hooked.places().iter().any(|p| matches!(p.source, Source::Chosen | Source::Exe)));
+        assert_eq!((hooked.home(), hooked.default_home()), (Some(s.0.join("t/game")), Some(s.0.join("t/game"))));
+        assert!(hooked.find().is_err());
+    }
+
+    /// `choose` sets the run's folder, `Lookup::current` reads it, and None (or an empty path) goes back to
+    /// the exe's `game`.
+    #[test]
+    fn choose_sets_the_run_folder() {
+        let before = chosen();
+        choose(Some(PathBuf::from("X:/chosen")));
+        assert_eq!(Lookup::current().chosen, Some(PathBuf::from("X:/chosen")));
+        choose(Some(PathBuf::new()));
+        assert_eq!(chosen(), None);
+        choose(before);
+    }
+
     /// bf_play's message with the import (#763): it leads with the drop on the screen and `--import` on
     /// the console, names the folder the import fills, keeps the copy by hand after it, and the places
     /// looked in for the console; an unreadable copy's offers the import again. The screen's lines are
@@ -649,7 +743,7 @@ mod tests {
     fn with_the_import() {
         let s = scratch("with_import");
         let exe = s.0.join("rel");
-        let l = Lookup { hook: None, game: None, exe_dir: Some(exe.clone()), manifest: None, work: Some(s.0.join("cwd")) };
+        let l = Lookup { hook: None, game: None, chosen: None, exe_dir: Some(exe.clone()), manifest: None, work: Some(s.0.join("cwd")) };
         let target = l.home().unwrap();
         let lines = Trouble::Missing(l.find().unwrap_err()).lines(Some(&target));
         assert_eq!(lines[0], (Kind::Title, "Brute Force Reloaded needs the game's files".to_string()));
