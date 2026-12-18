@@ -301,7 +301,7 @@ enum Stage {
 /// its name, its breakable's number, where it was placed (its level placement's transform, or where the editor put it), its centre in
 /// its own frame (its archetype's `<h_e99750a9>`: where its effects play), its light-usage (what its wreck is lit by) and what it has
 /// done; once dead (#807), when it died, the character its blast spares, whether its wreck's body has been handed the blast's kick, and
-/// the root of the wreck's drawn model once that has taken the hummer's place.
+/// the root of the wreck's drawn model once that has taken the hummer's place; once its wreck is put in, what that left on the map.
 struct Hummer {
     object: u32,
     name: u32,
@@ -314,6 +314,10 @@ struct Hummer {
     spared: Option<Who>,
     kicked: bool,
     root: Option<Entity>,
+    /// what its wreck left on the map once it was put in (#800: a squad deathmatch's next round takes it away, `round_reset`): the
+    /// wreck's collision's arena object (None without one, or where it kept its own model, `Model::Failed`) and where its fire burns.
+    /// The wreck's drawn root is `root`, there from the swap on (#807: while the wreck is thrown too)
+    swapped: Option<(Option<u32>, Vec3)>,
 }
 
 /// The level's hummers that have hit points (every placement of type `HUMMER` with a breakable number), in its order: their records
@@ -321,7 +325,7 @@ struct Hummer {
 fn level_hummers(level: &Level, arena: &world::Arena, game: &Game) -> Vec<Hummer> {
     level.objects.iter().enumerate().filter(|(_, o)| o.kind == HUMMER).filter_map(|(i, o)| arena.breakable(i).map(|b| Hummer {
         object: i as u32, name: o.name, breakable: b, rest: o.transform, centre: o.archetype.and_then(|a| game.archetype_centre(a)).unwrap_or(Vec3::ZERO),
-        light_usage: o.light_usage, stage: Stage::Whole, died: 0.0, spared: None, kicked: false, root: None,
+        light_usage: o.light_usage, stage: Stage::Whole, died: 0.0, spared: None, kicked: false, root: None, swapped: None,
     })).collect()
 }
 
@@ -332,7 +336,7 @@ fn placed_hummers(usables: &Usables, known: &[Hummer], arena: &world::Arena, gam
     let centre = game.object_meshes.get(&HUMMER).and_then(|&a| game.archetype_centre(a)).unwrap_or(Vec3::ZERO);
     usables.vehicles().filter(|v| !known.iter().any(|k| k.object == v.object as u32)).filter_map(|v| arena.breakable(v.object).map(|b| Hummer {
         object: v.object as u32, name: v.name, breakable: b, rest: v.rest, centre, light_usage: super::placed_vehicles::LIGHT_USAGE, stage: Stage::Whole,
-        died: 0.0, spared: None, kicked: false, root: None,
+        died: 0.0, spared: None, kicked: false, root: None, swapped: None,
     })).collect()
 }
 
@@ -937,6 +941,59 @@ pub(super) fn rides(ctl: &VehicleControl, object: u32) -> bool {
     ctl.ended().is_some_and(|(v, why)| why == End::Wrecked && v.object as u32 == object) || ctl.riding().is_some_and(|v| v.object as u32 == object)
 }
 
+/// How near an ALE effect's place must be to a wreck's fire point (m) to be its fire (`round_reset`): `start_effects` puts each of the
+/// fire's effects at the point it was asked for, exactly; another effect started at the very same point is all but impossible.
+const FIRE_MATCH: f32 = 1e-3;
+
+/// A squad deathmatch's next round (#800, play_round_hummers.rs puts the map's hummers back, repaired): what each hummer's death left
+/// undone. Every hummer is `Whole` again; one swapped for its wreck has the wreck's drawn root taken away (#807: one still thrown too,
+/// from the swap on, `Hummer::root`), and one whose wreck was put in has the wreck's collision taken out of the arena
+/// (`Arena::take_out`) and the fire on it put out (its ALE effects, which play_effects.rs `start_effects` put at the fire's point, taken
+/// away with their particles, `ale_fx::TakenAway`, as the game takes an effect object's nodes out at once, FUN_0021c700 with AL 0). A
+/// wreck's body still thrown at the cut (#807) is let go (play_driving.rs `Driving::let_go`): its car is the wreck's, with no wheels,
+/// so the hummer is made a car again at its next drive (`first_drive`), as one never driven is; play_round_hummers.rs `put_back` puts its
+/// collision back. Gives back the arena objects of the hummers whose own model the swap took away, for the caller to draw again.
+/// Reloaded's own, as the wreck is.
+pub(super) fn round_reset(ecs: &mut World) -> Vec<u32> {
+    let (mut again, mut roots, mut fires, mut thrown) = (vec![], vec![], vec![], vec![]);
+    let arena = world::arena();
+    for mut w in ecs.query::<&mut Wrecks>().iter_mut(ecs) {
+        for hum in w.hummers.iter_mut().flatten() {
+            if let Some(r) = hum.root.take() {
+                roots.push(r);
+                again.push(hum.object);
+            }
+            if let Some((number, fire)) = hum.swapped.take() {
+                if let (Some(n), Some(a)) = (number, arena.as_ref()) {
+                    a.take_out(n);
+                }
+                fires.push(fire);
+            }
+            if hum.stage == Stage::Blasted {
+                thrown.push(hum.object);
+            }
+            hum.stage = Stage::Whole;
+            (hum.died, hum.spared, hum.kicked) = (0.0, None, false);
+        }
+    }
+    if let Some(mut driving) = ecs.get_resource_mut::<super::driving::Driving>() {
+        for object in thrown {
+            driving.let_go(object);
+        }
+    }
+    let burning: Vec<Entity> = ecs.query_filtered::<(Entity, &Transform), With<bf_viewer::ale_fx::AleEffect>>().iter(ecs)
+        .filter(|(_, t)| fires.iter().any(|f| f.distance(t.translation) < FIRE_MATCH)).map(|(e, _)| e).collect();
+    for e in roots {
+        let _ = ecs.try_despawn(e);
+    }
+    for e in burning {
+        if let Ok(mut fire) = ecs.get_entity_mut(e) {
+            fire.insert(bf_viewer::ale_fx::TakenAway);
+        }
+    }
+    again
+}
+
 /// A hummer that has died (`Arena::is_dead`, not broken or taken out): its blast (sparing its rider) once, its wreck's body thrown to slide
 /// and roll (#807), its model swapped for the wreck's, and once its body rests its wreck put in where it lies (see the module notes). Runs
 /// after the ride's `control`, which has ended any ride in it this frame and set the body down at a door beyond the wreck's reach, and
@@ -1070,12 +1127,13 @@ pub(super) fn wreck(mut commands: Commands, mut states: Query<&mut Wrecks>, mut 
             Model::Ready(b) => b,
             Model::Failed => {
                 // (it keeps its own model, which its body moves, and burns where that rests: upright, in its cab or on its upper side,
-                // its hull's box for its shape, `fire_place`)
+                // its hull's box for its shape, `fire_place`; its fire's point kept for a squad deathmatch's next round, #800)
                 if resting {
                     hum.stage = Stage::Wrecked;
                     driving.let_go(hum.object);
                     let shape = usables.as_ref().and_then(|u| u.vehicle(hum.name)).map(|v| v.hull);
                     let (burn_at, rotation, on_top) = fire_place(pose, local_centre, shape);
+                    hum.swapped = Some((None, burn_at));
                     spawns.0.push(EffectSpawn { origin: pose.w_axis.truncate(), rotation, ..EffectSpawn::new(burn_type(), burn_at) });
                     if log {
                         println!("t {now:.2}: {name} keeps its own model: no wreck to swap it for; the fire starts at {burn_at:.2}{}",
@@ -1125,6 +1183,8 @@ pub(super) fn wreck(mut commands: Commands, mut states: Query<&mut Wrecks>, mut 
             let shape = usables.as_ref().and_then(|u| u.vehicle(hum.name)).map(|v| v.hull).zip(hull_of(&built.collision))
                 .map(|(h, c)| Hull { lo: Vec3::new(h.lo.x, c.lo.y, h.lo.z), hi: Vec3::new(h.hi.x, c.hi.y, h.hi.z) });
             let (burn_at, rotation, on_top) = fire_place(settled, local_centre, shape);
+            // (what it leaves on the map, for a squad deathmatch's next round to take away, #800 `round_reset`)
+            hum.swapped = Some((number, burn_at));
             spawns.0.push(EffectSpawn { origin: settled.w_axis.truncate(), rotation, ..EffectSpawn::new(burn_type(), burn_at) });
             if log {
                 for n in &nearby {

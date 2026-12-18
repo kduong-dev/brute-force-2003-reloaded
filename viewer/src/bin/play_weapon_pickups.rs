@@ -287,6 +287,23 @@ pub(super) struct Guns {
     pub(super) mission: bool,
 }
 
+/// A squad deathmatch's next round (#800, play_match.rs `restart_world`): every lying gun whose
+/// vanish timer runs taken out of the world, whatever it has left (the sweep FUN_00088cf0 removes
+/// each object with a vanish timer above 0, 0x88d86-0x88da7: a death's or a swap's dropped gun, a
+/// walked-over one; #800 take04's 9.73 s Saryl-99 gone at the cut). A level's own and a
+/// spawn-trigger's copies have none and stay. The use target goes with it.
+pub(super) fn round_sweep(world: &mut World) -> usize {
+    let going: Vec<Entity> = world.query::<(Entity, &Vanish)>().iter(world).filter(|(_, v)| v.0 > 0.0).map(|(e, _)| e).collect();
+    for &e in &going {
+        let _ = world.try_despawn(e);
+    }
+    let mut guns = world.resource_mut::<Guns>();
+    if guns.target.is_some_and(|t| going.contains(&t)) {
+        (guns.target, guns.held) = (None, 0.0);
+    }
+    going.len()
+}
+
 /// The lying guns found once the level's objects are in; each frame after the panels' and
 /// consoles' target (play_usables.rs `target`) and before the characters' step, the target, the
 /// prompt, the ring and the hold (`use_target`); after the step, the walk-overs (`walk_over`), the clips' events (`swap`) and

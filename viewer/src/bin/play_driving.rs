@@ -1628,6 +1628,24 @@ impl Driving {
         let k = self.cars.iter().position(|c| c.object == object)?;
         Some(self.cars.remove(k).written)
     }
+
+    /// A squad deathmatch's next round (#800, play_round_hummers.rs): hummer `object`'s car, if it has one, taken up at `place` (where
+    /// it was placed) as a hummer someone else has moved is (`Car::put`), with its steering straight, its wheels at rest as at its first
+    /// drive (`Car::new`), awake, so the next `drive` steps it with nobody driving and its cargo goes back with it (`Cargo::rel`).
+    /// Nothing for a hummer that has never been driven, nor for one whose car its wreck's rest or the round's reset let go (#807: a
+    /// wreck's body, still thrown at the cut, is let go first, play_vehicle_wreck.rs `round_reset`). Reloaded's own: the game's squad
+    /// deathmatch has no hummer to put back.
+    pub(super) fn put_back(&mut self, object: u32, place: Mat4) {
+        let Some(car) = self.cars.iter_mut().find(|c| c.object == object) else { return };
+        car.put(place);
+        car.steer = 0.0;
+        car.wheels = [Wheel { extension: BUMP, ..default() }; 4];
+        car.still = 0.0;
+        car.asleep = false;
+        car.bump = None;
+        car.knocks.clear();
+        car.dying = false;
+    }
 }
 
 /// Car `car` (a destroyed hummer's) made its wreck's body (#807, `Car::wreck`) with the vertices of the wreck's collision `model`

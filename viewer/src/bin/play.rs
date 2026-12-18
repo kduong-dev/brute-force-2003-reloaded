@@ -1548,6 +1548,7 @@ fn main() {
         .add_plugins(skills::plugin)
         .add_plugins(effect_skills::plugin)
         .add_plugins(corpse_eater::plugin)
+        .add_plugins(phase::plugin)
         .add_plugins(ground_pound::plugin)
         .add_plugins(bio::plugin)
         .add_plugins(molotov::plugin)
@@ -1655,6 +1656,9 @@ fn main() {
         .add_plugins(placed_vehicles::plugin)
         // (the player's stats, #214: its resource alone; its counts are made in the existing systems)
         .add_plugins(stats::plugin)
+        // (squad deathmatch's rounds and banners, #800: a schedule of its own after `Update`, where the match's clock and score
+        // stay, `match_rules::update` below; last)
+        .add_plugins(match_rules::plugin)
         .init_resource::<UsePanel>()
         .init_resource::<AiHits>()
         .init_resource::<GameRandom>()
@@ -1676,6 +1680,10 @@ fn main() {
 
 #[path = "play_match.rs"]
 pub(crate) mod match_rules;
+#[path = "play_round_banner.rs"]
+mod round_banner;
+#[path = "play_round_hummers.rs"]
+mod round_hummers;
 mod play_bots;
 
 #[path = "play_hud.rs"]
@@ -1820,6 +1828,10 @@ mod cloak;
 mod molotov;
 #[path = "play_corpse_eater.rs"]
 mod corpse_eater;
+#[path = "play_phase.rs"]
+mod phase;
+#[path = "play_char_fade.rs"]
+mod char_fade;
 #[path = "play_bio.rs"]
 mod bio;
 #[path = "play_background.rs"]
@@ -3512,8 +3524,9 @@ struct Loaded {
     /// a special use's clips (#145, play_special_use.rs `clips`): by the start's variant (MT 37 and
     /// 38 the high, MT 39 the low) and the stance (w1, w2), the start, the loop (its next-motion, MT
     /// 41) and the end (the loop's transition for MT 40): Hawk's `bypass_start`, `bypass_idle_hi` /
-    /// `bypass_idle_lo` and `bypass_stop`; Tex's `disarm_hi_*` (38) and `disarm_lo_*` (39). Empty for a
-    /// type without special actions
+    /// `bypass_idle_lo` and `bypass_stop`; Tex's `disarm_hi_*` (38) and `disarm_lo_*` (39); the
+    /// deathmatch Seers' MT 38 `teleport_start`, `teleport_idle` and `teleport_stop`, their Phase's chain
+    /// (#206, play_phase.rs `posed`). Empty for a type without special actions or the Phase
     special_clips: [[[Option<OverlayClip>; 3]; 2]; 3],
     /// its type's OMT_MELEE_ATTACK_A overlay (#145, play_power_blade.rs `Clips`): Hawk's
     /// `Sc_w1/w2_silent_kill`, the Power Blade's swing, with the weapon it strikes with and its blend.
@@ -3788,6 +3801,10 @@ struct Player {
     stamina: f32,
     max_stamina: f32,
     skill: skills::Skill,
+    /// how much of it is drawn while it fades out of the world and back in (char+0x734..+0x73c,
+    /// FUN_0011bd00; play_char_fade.rs): the Phase's (#206), shown otherwise. Stepped by play_skills.rs
+    /// `step`, drawn by play_stealth.rs `fade_bodies`
+    fade: char_fade::CharFade,
     /// its power-ups (#15, play_powerups.rs): the modifiers BRUTE and FORCE POWER put on it (the
     /// game's list at char+0x55c) and the shells their material controllers draw it with
     powers: powerups::Powers,
@@ -4270,6 +4287,7 @@ impl Player {
             follow: Default::default(),
             goals: Default::default(),
             body: Default::default(),
+            fade: Default::default(),
             special: None,
             special_goal: None,
             special_events: vec![],
@@ -4858,6 +4876,14 @@ fn squad_control(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         player.select = None;
         return;
     };
+    // (#800) a dead player's hand-over waits while the world's cutscene bit is set: a squad deathmatch's round banner
+    // hands nobody over after a death. The select widget's death countdown holds under it (FUN_000c9170 at 0xc91ac,
+    // play_deathcam.rs); that its hand-over countdown (FUN_000c90c0) holds too is the #800 spec's reading ("must not
+    // hand over during the banner"), not traced. A living player's hand-over (the keys, BF_TEST_SELECT, the autopilot,
+    // a campaign's last-played marine joining at its spawn-trigger, play_triggers.rs) goes ahead as before
+    if player.dead && script::in_cutscene() {
+        return;
+    }
     if left - dt > 0.0 {
         player.select = Some((c, left - dt));
         return;
@@ -5369,6 +5395,8 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
     // a new world: a new chatter manager (world+0xbe8, FUN_00140870 as the world is made): no line
     // playing or waiting, no mute, the variant history empty (play_chatter.rs)
     commands.insert_resource(chatter::Chatter::default());
+    // (and the Phase's draws start over, its copy of the game's random state: play_phase.rs `new_world`)
+    phase::new_world();
     // the slide dust, ready before anyone slides
     if let Some(&fx) = game.0.effect_types.get(&SLIDE_EFFECT).and_then(|l| l.first()) {
         ale.load(&mut game.0, &mut images, &mut materials, fx);
@@ -6231,6 +6259,9 @@ fn spawn_unit(commands: &mut Commands, p: &mut Player, game: &mut Game, assets: 
     p.skill = skills::Skill::new(game.character_skills.get(name).or(own_skill), &game.combat_skills);
     p.max_stamina = p.skill.data.as_ref().map_or(ty.as_ref().map_or(100.0, |t| t.max_stamina.max(1.0)), |d| d.max_stamina.max(1.0));
     p.stamina = p.max_stamina;
+    // (drawn whole: the character's reset, FUN_00110d30 at 0x111c3f, play_char_fade.rs; a Seer killed
+    // in his Phase's fade comes back seen)
+    p.fade = Default::default();
     p.scope_sounds = game.character_scope_sounds.get(name).copied().unwrap_or((0, 0));
     p.snipe_sound = game.character_snipe_sound.get(name).and_then(|&id| game.sounds.pcm(id).map(|(r, pcm)| (id, pcm.len() as f32 / r as f32)));
     p.kneel_jitter = 1.5 * p.random(1000) as f32 / 1000.0;
@@ -8854,8 +8885,16 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
         // side of its gun (play_vehicle_seated.rs `turning`)
         || (vehicle_seated::seated(p)
             && vehicle_seated::turning(p, p.ai_target.or(p.lock_aim).unwrap_or_else(|| { let (cam, ray) = aim_ray(p); cam + ray * 80.0 }), dt));
+    // (#800) the world's cutscene bit stops every gun, the AI's as the player's: the weapon's fire update (FUN_0022efe0,
+    // its test at 0x22efe6) sets its cooldown and burst counter to 0, drops the fire flag and returns before the fire
+    // loop (0x22f003), so nothing fires through a squad deathmatch's round banner or a script's cutscene, and a press
+    // riding out the raise is dropped
+    let cut = script::in_cutscene();
+    if cut {
+        p.fire_state.drop_pull();
+    }
     // (a press is kept for each gun only while the raise runs, play_shots.rs `pull`)
-    let pulled = p.fire_state.pull(p.fire && !held, can_fire);
+    let pulled = p.fire_state.pull(p.fire && !held && !cut, can_fire);
     if pulled.contains(&true) {
         if p.aim_hold <= 0.0 && !p.fire_state.raised() && !p.aim {
             // raise the gun before the first shot, for the character's own in-time (#140; both
@@ -8876,7 +8915,7 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     if let Some(def) = l.weapons.get(p.weapon).map(|w| &w.def) {
         // (an empty gun's dry cycle: the button down, or a press riding out the raise for the other
         // gun's shot, as the game's request sets both guns' fire flags)
-        let dry = ((p.fire && !held) || pulled.contains(&true)) && gun_up && p.using.is_none();
+        let dry = ((p.fire && !held) || pulled.contains(&true)) && gun_up && p.using.is_none() && !cut;
         // (the accuracy object's bonus from the holder: a level character's placement's, #227,
         // play_brain.rs; -1 for the rest)
         let bonus = p.brain.as_ref().map_or(shots::ACCURACY_BONUS, |b| b.gun_bonus);
@@ -8887,6 +8926,19 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
         if let Some(s) = second.and(p.second) {
             guns.push(shots::Gun { hand: 1, weapon: s.weapon, def: &l.weapons[s.weapon].def, trigger: trigger(1, clip_of(p, s.weapon)),
                                    cooldown: s.cooldown, rounds: 0 });
+        }
+        if cut {
+            // (FUN_0022efe0 under the cutscene bit: each gun's cooldown and burst counter to 0 and its fire flag
+            // dropped, so the loop below runs with the trigger let go and fires nothing. The weapon's update
+            // FUN_0022ee30 runs on around that early return: the owed casings before it (FUN_0022eee0) and the
+            // accuracy's regain after it (FUN_00222b30, the cooldown being 0), so the recoil recovers through a
+            // cutscene; the character's own timers, the raise's, run on too)
+            for g in guns.iter_mut() {
+                g.cooldown = 0.0;
+                g.trigger.held = false;
+                g.trigger.dry = false;
+                p.fire_state.reset_burst(g.hand);
+            }
         }
         p.fire_state.run(&mut guns, seed, dt);
         for g in &guns {
@@ -9346,6 +9398,15 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
             }
         }
     }
+    // the Phase's teleport chain (#206, play_phase.rs `posed`): MT 38's clips of the same table, laid over
+    // the whole body as the special use's are, the start fading in, the idle and the stop joined, the stop
+    // fading out; its own lift
+    if let Some((c, t, blend)) = phase::posed(p, l) {
+        apply_overlay_blend(&mut pose, &l.model, game, c, t, true, true, blend);
+        if let Some(lift) = clip_lift_at(l, c.clip, t) {
+            p.lift_now += (lift - p.lift_now) * overlay_weight(c, t, blend);
+        }
+    }
     // the arms exchanged while Kingman holds his left-side gun (the demo's own, #410,
     // play_mirror_arm.rs `MirrorArm::swap`): his left arm carries it, swings it, reloads it and goes
     // up to aim it as the clips and the overlays above have his right do it, mirrored across the
@@ -9383,7 +9444,7 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     let held = l.weapons.get(p.weapon).and_then(|w| w.in_hand.map(|h| (w, h)));
     let want_aim = if upper_aim && armed && p.switching.is_none() && p.reloading.is_none() && p.throwing.is_none() && p.using.is_none()
         && p.skill.toggling.is_none() && p.gun_use.is_none() && p.goals.alert.overlay().is_none() && !special_use::holds(p)
-        && p.blade.is_none() { 1.0 } else { 0.0 };
+        && p.blade.is_none() && !phase::holds(p) { 1.0 } else { 0.0 };
     p.aim_weight += (want_aim - p.aim_weight) * (1.0 - (-10.0 * dt).exp());
     match held {
         Some((w, (hb, r, t))) if p.aim_weight > 0.01 && !l.arm_chain.is_empty() => {

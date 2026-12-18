@@ -4611,3 +4611,73 @@ demo's own, as for a level's (the sections above).
 * **Not run**: a rider that dies in its seat 20 m down (every drive off the edge nosed the hummer over first, which throws them out;
   the unit test `a_hummer_gone_over_the_edge_takes_its_riders_down` has the rule); a hand-over to a rider while the hummer falls; a
   placed hummer in a liquid (#650's flooding takes any hummer in `Usables`).
+
+### Vehicles: back where it was placed at a squad deathmatch's new round (#800)
+
+Squad deathmatch's maps with a hummer (sdm_e10's `fv_hummer_0` in its garage, sdm_m03's) give it back at every new round: where the
+level placed it, repaired, with nobody in it. The rounds themselves are [menu.md](../menu.md#sdm-rounds), "Squad deathmatch's rounds".
+**Reloaded's own**, the product owner's call on #800: the game's hummer is a breakable object nobody drives, and its round's restart
+(FUN_00088980, its sweep FUN_00088cf0) leaves the map's objects as they are.
+
+#### What the real game does
+
+Nothing to put back: its hummer never moves. A new round takes the characters away and sweeps the thrown grenades, the placed mines,
+the projectiles, the guns dropped with a timer and the blasts still going; a breakable that broke stays broken, so a hummer the game
+had destroyed would stay so (no take shows one).
+
+#### What Reloaded does
+
+At the cut to black of each new round (play_match.rs `restart_world`, after the sweep; `play_round_hummers.rs` `reset`), for each of
+the map's hummers (`Usables::vehicles`, the map editor's too):
+* **The ride ends** where it is (`vehicles::end_ride`: `leave_map`'s end, the parked body and the riders let go, its hooks and survey
+  kept): the round's characters are made afresh anyway (play_match.rs `next_round`), so nobody is put out at a door. The log says
+  `vehicle <name> left with the map`.
+* **Its wreck goes** if it was swapped for one (play_vehicle_wreck.rs `round_reset`): the wreck's drawn root taken away, its collision
+  taken out of the arena, the fire on it taken away at once with its particles (`ale_fx::TakenAway`, as the game takes an effect's
+  nodes out, FUN_0021c700 with AL 0), the hummer's own model drawn again from its placement's parts (`level_scene::object_parts`,
+  its light usage's pair or the indoor light as the level draws it). A hummer that burned in its own model (no wreck to swap) loses
+  its fire the same way.
+* **Its damage cues stop** (play_vehicle_damage.rs `round_reset`): every stage effect, running or dying down, taken away with its
+  particles; the fire loop's voice stopped; the hummers found again by the next frame's `cue` from their hit points, 100 again.
+* **Its flood is forgotten** (play_vehicle_liquid.rs `round_reset`).
+* **It is put back** (`put_back`): its collision where the placement had it (`Arena::put_back`: the moving copy dropped, its bodies
+  back in the static index) and whole (`Arena::mend`), movable again from there if it had been driven; its drawn root at the
+  placement's transform; its breakable intact with its type's hit points, no killer (`Scenery::mend`); its car, if it has been
+  driven, taken up at the placement with its steering straight, its wheels at rest, awake (`Driving::put_back`), so the next drive
+  step settles it on its springs and lets it sleep. The log: `match: fv_hummer_0 (object 131) is put back where it was placed, at
+  [47.60, 16.93, -31.51], repaired[: its wreck taken away and its model drawn again]`.
+
+#### Test hooks
+
+No new one: `BF_MATCH` with two squads and `BF_MATCH_ROUND=<s>` end a round with nobody dead (menu.md); `BF_TEST_VEHICLE_ENTER`,
+`BF_TEST_DRIVE` and `BF_TEST_VEHICLE_DAMAGE` move, damage and wreck it before; `BF_VEHICLE_LOG=1` prints the ride, the car and the
+wreck.
+
+#### Verified
+
+(`BF_MUTE=1 BF_BACKGROUND=1`, sdm_e10, `BF_MATCH=5,3,0,0,1 BF_MATCH_ROUND=6 BF_VEHICLE_LOG=1`: the round ends at 6 s, its banner
+to frame 149, the cut at 150 and the fade to 165; frames looked at.)
+* **Driven off and knocked** (`BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_DRIVE="1.5,1,0.4;4.5,0,0"`, 230 frames): the player drove it into
+  the garage's wall (`hit points 100.0 -> 97.3`), it came to rest at [45.86, 16.94, -32.09] heading 84.40; at the cut the ride
+  ended, the hummer was put back, and at 10.60 s it `comes to rest at [47.602, 16.934, -31.513] heading 85.40`, its placement's
+  (47.60, 16.93, -31.51, yaw 85.4); the damage cues found it again at 100. The same on two builds: 0 of 230 frames differ.
+* **Wrecked** (`BF_TEST_GOTO=47.5,-25.5,47.5,-25.5 BF_CAMERA_YAW=0 BF_TEST_VEHICLE_DAMAGE="2.0,100000,10,fv_hummer_0"`, 220
+  frames): swapped for its wreck at 2.07 s with its fire; through the banner the wreck burns; after the cut the whole hummer stands
+  at its placement with no wreck, no fire and no smoke from the first frame of the fade (frames 152 to 219). Before the fire was
+  taken away with its particles (its effects were despawned), its smoke rose for 4 s after the cut.
+* **Burning in its fire stage** (`BF_TEST_VEHICLE_DAMAGE="2.0,9.2,10,fv_hummer_0"`, 220 frames: 92 of its 100 hit points, the fire
+  at the bonnet): after the cut, repaired, nothing on it. After the cut its frames and the wrecked run's differ only where the
+  wreck's blast (25 EXPLOSION a second for 1 s, to 8 m) had broken a barrel and a crate beside the hummer, which stay broken as the
+  map does, and something lying by the left wall in the wrecked run.
+* **No regression** against main's 0edfbb4 build: the hummer drive recipe of #662 above (90 frames): 0 differ.
+
+#### Guessed, not done, found
+
+* A hummer the map editor put down wrecked isn't drawn again after the cut (its parts are the placed vehicles' own; the log says it
+  can't be): none of the squad deathmatch maps has one.
+* The riders, the parked body, the listener and the view's blend are let go with the ride as at a map's end (`leave_map`); a
+  righting can't be under way at the cut (the banner's 4 s outlast its 1.2 s, and its press is blocked under the banner), and
+  `Car::put` drops one anyway; the horn stops with the banner's cutscene.
+* What the hummer carries in its bed goes back with it through its car (`Cargo::rel`), so only once it has been driven; cargo
+  knocked out of the bed stays where it lies. Not checked: sdm_e10's hummer carries nothing.
+* A burst's sparks (a moment's effect) are left to end by themselves under the fade.

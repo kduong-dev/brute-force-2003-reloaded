@@ -829,6 +829,9 @@ pub struct CombatSkills {
     /// the `<kingman>` block (`KingmanSkill`; CSKILL_KINGMAN 5: m03_c's Edward Kingman's passive
     /// skill, play_kingman.rs): the briefcase in his left hand and its drop at death
     pub kingman: KingmanSkill,
+    /// the `<phase>` block (`PhaseSkill`; CSKILL_PHASE 10: the deathmatch Seers' teleport,
+    /// play_phase.rs, #206)
+    pub phase: PhaseSkill,
 }
 
 impl Default for CombatSkills {
@@ -838,7 +841,7 @@ impl Default for CombatSkills {
                        tracking: Tracking::default(), mctavish_tracking: Tracking::mctavish(), orbital_beam: EffectData::orbital_beam(), air_strike: AirStrikeSkill::default(),
                        wrath: WrathSkill::default(), breath_of_vengar: BreathSkill::default(), molotov_mutant: MolotovSkill::default(),
                        corpse_eater: CorpseEaterSkill::default(),
-                       boss_supermutant: BossSupermutantSkill::default(), kingman: KingmanSkill::default() }
+                       boss_supermutant: BossSupermutantSkill::default(), kingman: KingmanSkill::default(), phase: PhaseSkill::default() }
     }
 }
 
@@ -906,6 +909,54 @@ impl KingmanSkill {
             item: e.attr(H_KINGMAN_ITEM).and_then(|v| v.as_hash()).unwrap_or(base.item),
             hardpoint: e.attr(H_SKILL_HARDPOINT).and_then(|v| v.as_hash()).unwrap_or(base.hardpoint),
         }
+    }
+}
+
+/// The Phase's `<combat-skills>` block (game-options-en.xml line 182: `<phase h_19b32aab="1"
+/// h_14141e05="1" h_e1a1d0fe="1" h_10cafd9e="h_e6c5afd7"/>`; `H_PHASE_BLOCK` = h("phase")). Its
+/// attribute handler FUN_0019ec50 stores the four at settings +0x3e4, +0x3e8, +0x3ec and +0x3f0;
+/// the class's constructor FUN_0013e980 (vtable 0x39c9a8, CSKILL_PHASE 10: the deathmatch Seers')
+/// copies the first three into skill+0x24, +0x2c and +0x28 and adds +0x2c and +0x24 into +0x30,
+/// the skill's length (play_phase.rs, #206). The effect type stays in the settings, where FUN_0013ec30
+/// reads it at each start. The attributes' names aren't recovered.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PhaseSkill {
+    /// h_19b32aab (+0x3e4, skill+0x24): when the Seer is moved, s after the press: 1
+    pub move_at: f32,
+    /// h_14141e05 (+0x3e8, skill+0x2c): the fade-in from the move, s: 1 (the character fade's
+    /// length, char+0x73c, set by FUN_0013eb70)
+    pub fade_in: f32,
+    /// h_e1a1d0fe (+0x3ec, skill+0x28): the fade-out from the press, s: 1 (char+0x73c, set by
+    /// FUN_0013eb20)
+    pub fade_out: f32,
+    /// h_10cafd9e (+0x3f0): the effect type placed at his old place at the press and at the new one
+    /// at the move, h_e6c5afd7 (objecttypes-dm.xml line 1536: the ALE effect `seerez`, h_1d19ec0f)
+    pub effect: u32,
+}
+
+impl Default for PhaseSkill {
+    /// The shipped game-options-en.xml's block.
+    fn default() -> Self {
+        PhaseSkill { move_at: 1.0, fade_in: 1.0, fade_out: 1.0, effect: 0xE6C5_AFD7 }
+    }
+}
+
+impl PhaseSkill {
+    /// The block's element over `base`: a part it lacks keeps base's.
+    fn read(e: &Element, base: PhaseSkill) -> PhaseSkill {
+        let num = |k: u32, or: f32| e.attr(k).and_then(|v| v.as_f32().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()))).unwrap_or(or);
+        PhaseSkill {
+            move_at: num(H_PHASE_MOVE_AT, base.move_at),
+            fade_in: num(H_PHASE_FADE_IN, base.fade_in),
+            fade_out: num(H_PHASE_FADE_OUT, base.fade_out),
+            effect: e.attr(H_PHASE_EFFECT).and_then(|v| v.as_hash()).unwrap_or(base.effect),
+        }
+    }
+
+    /// How long the skill is on, s (skill+0x30 = +0x2c + +0x24, FUN_0013e980): the move and then the
+    /// fade-in. Its toggle wants the stamina over the cost times this (FUN_0013ea90).
+    pub fn length(&self) -> f32 {
+        self.fade_in + self.move_at
     }
 }
 
@@ -1485,6 +1536,15 @@ const H_CORPSE_EFFECT: u32 = 0xE698_B665;
 /// the same attribute the Molotov Mutant's and the corpse eater's blocks have.
 const H_KINGMAN_BLOCK: u32 = h("kingman");
 const H_KINGMAN_ITEM: u32 = 0x0F9C_133E;
+/// The Phase's block in `<combat-skills>` (`<phase>`, the hash of its name; `PhaseSkill`) and its four
+/// attributes, by the offsets FUN_0019ec50 stores them at: h_19b32aab (+0x3e4, the move's moment),
+/// h_14141e05 (+0x3e8, the fade-in), h_e1a1d0fe (+0x3ec, the fade-out), h_10cafd9e (+0x3f0, the effect
+/// type).
+const H_PHASE_BLOCK: u32 = h("phase");
+const H_PHASE_MOVE_AT: u32 = 0x19B3_2AAB;
+const H_PHASE_FADE_IN: u32 = 0x1414_1E05;
+const H_PHASE_FADE_OUT: u32 = 0xE1A1_D0FE;
+const H_PHASE_EFFECT: u32 = 0x10CA_FD9E;
 
 /// game-options' HUD `<main>` block (line 122 of the decoded game-options-en.xml, in the HUD's
 /// h_06c98fbe beside `<reticule>`): its attribute handler (0x19d5ef, 0x19d61e) stores h_1d9f07c5
@@ -2667,6 +2727,11 @@ impl Game {
             // Kingman's: <kingman h_0e13b0f0="h_f8474385" h_0f9c133e="h_f81fabb7"/> (KingmanSkill)
             if let Some(b) = skills.and_then(|c| c.child(H_KINGMAN_BLOCK)) {
                 self.combat_skills.kingman = KingmanSkill::read(b, self.combat_skills.kingman);
+            }
+            // the Phase's: <phase h_19b32aab="1" h_14141e05="1" h_e1a1d0fe="1" h_10cafd9e="h_e6c5afd7"/>
+            // (PhaseSkill, #206)
+            if let Some(b) = skills.and_then(|c| c.child(H_PHASE_BLOCK)) {
+                self.combat_skills.phase = PhaseSkill::read(b, self.combat_skills.phase);
             }
             // the Supermutant's: <boss-supermutant animation-duration="3"><effect-data
             // h_17d82c44="h_ece33110" .. h_f71f4e3f="1" ..></boss-supermutant>
@@ -4902,6 +4967,25 @@ mod effect_type_tests {
                               ..Default::default() };
         assert_eq!(KingmanSkill::read(&block, k), KingmanSkill { item: 0x1234_5678, hardpoint: 0x8765_4321 });
         assert_eq!(KingmanSkill::read(&Element { name: H_KINGMAN_BLOCK, ..Default::default() }, k), k);
+    }
+
+    /// The Phase's `<combat-skills>` block (#206): `<phase>` is the hash of its name (0x0c9a6a31); the
+    /// defaults are the shipped file's (the move at 1 s, a 1 s fade-in and fade-out, the effect type
+    /// h_e6c5afd7) and the skill's length (FUN_0013e980's +0x30) is the fade-in after the move, 2 s. A
+    /// block read over them changes only what it names.
+    #[test]
+    fn the_phase_block_is_the_shipped_one() {
+        assert_eq!(H_PHASE_BLOCK, 0x0C9A_6A31);
+        let p = PhaseSkill::default();
+        assert_eq!((p.move_at, p.fade_in, p.fade_out, p.effect), (1.0, 1.0, 1.0, 0xE6C5_AFD7));
+        assert_eq!(p.length(), 2.0);
+        assert_eq!(CombatSkills::default().phase, p);
+        let block = Element { name: H_PHASE_BLOCK, attrs: vec![(H_PHASE_MOVE_AT, Value::Float(1.5)), (H_PHASE_FADE_IN, Value::Float(0.5)),
+                                                               (H_PHASE_EFFECT, Value::Hash(0x1234_5678))],
+                              ..Default::default() };
+        let r = PhaseSkill::read(&block, p);
+        assert_eq!((r.move_at, r.fade_in, r.fade_out, r.effect, r.length()), (1.5, 0.5, 1.0, 0x1234_5678, 2.0));
+        assert_eq!(PhaseSkill::read(&Element { name: H_PHASE_BLOCK, ..Default::default() }, p), p);
     }
 
     /// The Molotov Mutant's `<combat-skills>` block (#211): h_1b917a1d is the hash of `molotov-mutant`

@@ -77,6 +77,13 @@ pub fn plugin(app: &mut App) {
     // (`ring` runs in play_grenade.rs's chain, right after the blasts that request it)
 }
 
+/// A squad deathmatch's next round (#800, play_match.rs `restart_world`): a Sonic blast's ring hits
+/// still to come are dropped (the world's blast pool, world+0x1fc, emptied: FUN_00088cf0 erases its
+/// entries with the list erase FUN_00089f40). How many rings and hits it dropped (the log's).
+pub(super) fn round_sweep(world: &mut World) -> usize {
+    world.resource_mut::<RingRequests>().0.drain(..).count() + world.resource_mut::<RingHits>().0.drain(..).count()
+}
+
 /// A new map: no rings.
 fn clear(mut requests: ResMut<RingRequests>, mut hits: ResMut<RingHits>) {
     requests.0.clear();
