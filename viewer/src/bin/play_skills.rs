@@ -587,6 +587,16 @@ pub trait SkillKind: Send + Sync {
         None
     }
 
+    /// A whole-body chain of the motion set's special-use MOTIONs that the skill plays itself (#206: the
+    /// Phase's MT 38 `teleport_start`, its next-motion MT 41 `teleport_idle` and MT 40 `teleport_stop`,
+    /// play_phase.rs): the start's variant in `Loaded::special_clips` (play_special_use.rs `clips`: MT 37,
+    /// 38, 39), the stance fixed at its start, the clip's slot (0 the start, 1 the idle, 2 the stop) and
+    /// the seconds into it, which play.rs's pose plays (`phase::posed`). None for any other skill, and
+    /// once the chain is over.
+    fn motion_chain(&self) -> Option<(usize, usize, usize, f32)> {
+        None
+    }
+
     /// Whether the skill holds its character where it stands this frame (`skills::holds_still`,
     /// play.rs `step_player`: no move from the stick and no turn): the corpse eater's stand-up,
     /// so a cancel plays its clip out before he can walk off. False for every other skill (their
@@ -724,6 +734,11 @@ pub struct Skill {
     /// corpse eater's reach or the skill doesn't feed: play_corpse_eater.rs `watch_bodies` sets it
     /// before the skills' frame, the corpse eater's toggle, kneel and feed read it (#210)
     pub corpse: Option<Vec3>,
+    /// the level's start points no character holds (FUN_0013eca0's test: none within 1.5 m across and
+    /// 3 m up or down, the dead and the character itself counted), in the level's order, for a character
+    /// with the Phase: play_phase.rs `watch_points` sets it before the skills' frame, the Phase's toggle
+    /// picks from it (#206). Empty for everyone else
+    pub free_starts: Vec<phase::Spot>,
     /// damage the skill's character deals itself this frame, (amount, damage type): FUN_00223160
     /// with no attacker, which the Molotov Mutant's +0x138 (FUN_0013dce0) calls with 500 FLAME as
     /// the bottle is let go. play_molotov_mutant.rs `self_burst` takes it through the damage
@@ -734,6 +749,11 @@ pub struct Skill {
     /// clears it. The skill's own methods can't reach `Commands` to spawn it, as `self_damage`'s
     /// can't reach the damage handler (#210)
     pub gore: bool,
+    /// the Phase's effect is due at these places this frame, (the character's node, its yaw): its press's
+    /// old place and its move's new one (FUN_0013ec30, #206). play_phase.rs `show_rez` starts the
+    /// `<phase>` block's effect type there and clears it, as the skill's own methods can't reach the
+    /// effects
+    pub rez: Vec<(Vec3, f32)>,
     /// the events of the motion a toggle's return 2 asked for (`start_pose`), delivered as the clip's
     /// time passes them (`step`, `deliver`: FUN_00117660 hands each to the skill's +0x18 and then to
     /// its own cases). Kept apart from `toggling`, whose overlay a short stand-in clip ends before the
@@ -1055,6 +1075,12 @@ impl Skill {
     /// with the rest of the body's pose
     pub fn feeding(&self) -> Option<(usize, f32)> {
         self.kind.as_ref().and_then(|k| k.feeding())
+    }
+
+    /// The skill's own chain of special-use MOTIONs under way (`SkillKind::motion_chain`: the Phase's
+    /// teleport, #206): play.rs's pose plays it from `Loaded::special_clips`
+    pub fn motion_chain(&self) -> Option<(usize, usize, usize, f32)> {
+        self.kind.as_ref().and_then(|k| k.motion_chain())
     }
 }
 
@@ -2427,7 +2453,11 @@ fn step(u: &mut Player, env: &mut Env, dt: f32) {
     // the name widget's timer (0xc7300 counts its +0x74 down each frame), kept on the skill for
     // the HUD: before the toggle, so a press's hold starts whole in its own frame
     u.skill.name_hold = (u.skill.name_hold - dt).max(0.0);
-    let Some(mut kind) = u.skill.kind.take() else { return };
+    let Some(mut kind) = u.skill.kind.take() else {
+        // (the character fade's frame, FUN_0011bd00, every character's: play_char_fade.rs)
+        u.fade.step(dt);
+        return;
+    };
     let k = kind.as_mut();
     if u.dead {
         // the death handler switches it off (0x115df5 -> FUN_0010e3e0: its end sound; its line
@@ -2452,6 +2482,8 @@ fn step(u: &mut Player, env: &mut Env, dt: f32) {
         u.skill.special_motions = false;
         u.skill.raised = 0.0;
         u.skill.kind = Some(kind);
+        // (the fade runs on for the dead, FUN_0011bd00 past its death branch: play_char_fade.rs)
+        u.fade.step(dt);
         return;
     }
     // the skill's item holder, filled as the character is made (the skill's +0x5c, FUN_0014cc90 at
@@ -2512,6 +2544,10 @@ fn step(u: &mut Player, env: &mut Env, dt: f32) {
     if std::mem::take(&mut u.skill.ordered) {
         command(u, k, env, ORDERED);
     }
+    // the character fade's frame (FUN_0011bd00 from the character update at 0x11cca1): after the
+    // controller's command, before the stamina update (0x11cedb), so a Phase's fade-out is 1 - dt in the
+    // press's own frame (#206, play_char_fade.rs)
+    u.fade.step(dt);
     // the stamina update (FUN_0011a840), for types with h_e78efbb2: a squad member's skill runs by the
     // data's flag (the demo's classes have it on), anyone else's by the type's own (`Skill::type_update`)
     let (by_type, type_update) = (!u.in_squad(), u.skill.type_update);

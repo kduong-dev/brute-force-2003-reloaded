@@ -180,7 +180,7 @@ const MT_END: i64 = 40;
 /// MT_B_START and MT_C_START, each with the loop and the end its MOTION leads to.
 const STARTS: [i64; 3] = [MT_A_START, MT_B_START, MT_C_START];
 const VARIANT_A: usize = 0;
-const VARIANT_B: usize = 1;
+pub(super) const VARIANT_B: usize = 1;
 const VARIANT_C: usize = 2;
 /// special_action_start, fb1a31ca (name recovered by hashing): the start clip's event at its end
 /// (`Sc_w1/w2_bypass_start` at 1.667 s, `Sc_w*_disarm_lo_start` at 1.13 s), whose handler 0x118d51
@@ -943,10 +943,12 @@ pub fn holds(p: &Player) -> bool {
 /// `Sc_w_bypass_idle_hi` and `bypass_stop` (37), the low variant's `bypass_idle_lo` (39); Tex's
 /// `disarm_hi_start`, `Sc_w_disarm_hi_idle`, `disarm_hi_stop` (38) and the low set's `disarm_lo_*`
 /// (39). Only for a type with special actions (its `<combat-skill>` list: Hawk's and Tex's), whose
-/// motion set has them.
+/// motion set has them, and for a type with the Phase (#206, play_phase.rs): the deathmatch Seers' MT 38
+/// is their teleport, `teleport_start` -> `teleport_idle` -> `teleport_stop`, which their skill plays.
 pub fn clips(model: &Character, game: &Game, ty: Option<&CharacterType>, feet: [usize; 2]) -> [[[Option<OverlayClip>; 3]; 2]; 3] {
     let none = || [[None, None, None], [None, None, None]];
-    let Some(ms) = ty.filter(|t| t.skill.as_ref().is_some_and(|s| !s.hazards.is_empty())).and_then(|t| game.motion_sets.get(&t.motion_set)) else {
+    let wanted = |t: &&CharacterType| t.skill.as_ref().is_some_and(|s| !s.hazards.is_empty() || s.skill_set == phase::CSKILL_PHASE);
+    let Some(ms) = ty.filter(wanted).and_then(|t| game.motion_sets.get(&t.motion_set)) else {
         return [none(), none(), none()];
     };
     let has = |c: u32| model.anims.iter().any(|a| a.name == c);
