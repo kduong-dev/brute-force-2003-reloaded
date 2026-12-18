@@ -28,6 +28,9 @@ and what is made from them once:
     converted\demos\           the Game Demos launcher: cdx.inx, ui\, media\, videos\<stem>\ (menu.md)
 ```
 
+* The release's zip names the exe `BruteForceReloaded.exe` (tools/package.ps1, #765,
+  [release.md](release.md)), and its run writes `logs\` beside it too; nothing here depends on the exe's
+  name.
 * `game\` is the disc's root, so `data\` sits beside `default.xbe` as on the disc: the bump maps'
   palette is read from `<data>\..\default.xbe` (`bf/character.rs` `Game::load`), and the boot screen's
   pictures (`bf/boot_screen.rs`, menu.md "Starting up", #381).
@@ -92,9 +95,11 @@ When no place has `common.tgz` (or `BF_DATA_DIR` names a folder without it):
 * **A player's run** (the front end first, none of those) opens its window as always. Its boot thread
   (play_menu.rs `start_boot`) finds the same, and `finish_boot` puts the message up in the boot screen's
   place: Bevy's default font (FiraMono; the game's fonts are in `common.tgz`), on black, in the front
-  end's 640 x 480 scaled to the window, with "Press Esc, or close this window, to quit." under it. It
-  stays up until Esc or the window's close, and the message goes to the console too. The release has no
-  console (#765 sends the log to a file), so the screen is how a player learns it. The font's subset
+  end's 640 x 480 scaled to the window, with "Press Esc, or close this window, to quit." under it, and
+  Reloaded's version ("v0.1.0 (alpha)", grey, the bottom-right corner: play_game_files.rs `VERSION_TOP`,
+  #765, [release.md](release.md)). It stays up until Esc or the window's close, and the message goes to
+  the console too. The release has no console (#765: what it would say goes to `logs\latest.log` beside
+  the exe), so the screen is how a player learns it. The font's subset
   (`FiraMono-subset.ttf`, compiled into Bevy) has only the 95 characters from U+0020 to U+007E, so a path
   with other letters in it (an accented user name) shows without them on the screen; the console has
   them.

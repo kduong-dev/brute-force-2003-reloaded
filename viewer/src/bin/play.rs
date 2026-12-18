@@ -46,6 +46,11 @@
 //! the chest) lines up with the crosshair, and shots fly from the muzzle to what the crosshair
 //! is on (ground or pillars).
 
+// A release build (no debug assertions: the zip a player downloads, #765) is a Windows program with
+// no console window; its output goes to a log file (play_release.rs `start_log`). A debug build,
+// `cargo run`'s, keeps the console.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -1304,6 +1309,10 @@ fn end_play(mut commands: Commands, before: Option<Res<Before>>,
 }
 
 fn main() {
+    // a release build has no console (the `windows_subsystem` above): what it says goes to its log
+    // file, logs\latest.log beside the exe, from here on (#765, play_release.rs); a debug build keeps
+    // its console
+    release::start_log();
     // --import <image.iso>  the disc's files imported from the player's image, on the console, and exit
     // (#763, play_import.rs): no window, no settings file, no game file read
     if let Some(code) = import::console() {
@@ -1839,6 +1848,9 @@ mod background;
 /// The window's icon, the exe's own (build.rs): the game's splash_screen picture h_10198036.
 #[path = "play_icon.rs"]
 mod icon;
+/// What a release build adds (#765): the version's words, and the log file in the console's place.
+#[path = "play_release.rs"]
+mod release;
 #[path = "play_video.rs"]
 mod video;
 #[path = "play_brightness.rs"]

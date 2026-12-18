@@ -8,6 +8,11 @@
 //! checkout). Without it (a clone with no extracted data) the build goes on and bf_play has no
 //! icon resource; the window keeps Windows' default icon too (play_icon.rs).
 //!
+//! A release build (the `release` profile: the zip a player downloads, tools/package.ps1, #765)
+//! gets no icon either, the picture there or not: it is the game's, and a release carries none of
+//! the game's files (#765's rule), so a local package and a CI build on a machine without
+//! `decompiled/` make the same exe.
+//!
 //! The script reads the PNG with the `png` crate (the decoder Bevy's image reader already uses),
 //! turns it 180 degrees and then mirrors it left to right, which is the picture mirrored top to
 //! bottom (the product owner's call of 2026-12-15), scales it down with a box filter to the icon
@@ -31,6 +36,12 @@ const SIZES: [usize; 6] = [16, 24, 32, 48, 64, 128];
 
 fn main() {
     println!("cargo::rerun-if-changed=build.rs");
+    // (a release build ships none of the game's files, this picture included: #765. Said before
+    // BF_DATA_DIR's line, so a release build doesn't depend on that variable either: a package made
+    // with it set and one made without are one build)
+    if std::env::var("PROFILE").as_deref() == Ok("release") {
+        return;
+    }
     println!("cargo::rerun-if-env-changed=BF_DATA_DIR");
     // Only Windows executables have icon resources; the viewers and other targets get none.
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {

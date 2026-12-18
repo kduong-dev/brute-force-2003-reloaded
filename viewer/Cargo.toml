@@ -39,6 +39,16 @@ debug = "line-tables-only"
 opt-level = 3
 debug = false
 
+# The release build, the exe of the zip a player downloads (#765, docs/release.md;
+# tools/package.ps1 makes the zip): optimised throughout (the default opt-level 3), no symbols in the
+# exe, and thin LTO across the crates. bf_play has no console window in it (play.rs
+# `windows_subsystem`) and no icon (build.rs: the icon is the game's picture). An MSVC build links
+# the C runtime statically (../.cargo/config.toml), so a fresh Windows needs no Visual C++
+# Redistributable; a GNU build's exe links only Windows' own DLLs (msvcrt.dll among them).
+[profile.release]
+strip = true
+lto = "thin"
+
 [[bin]]
 name = "bf_viewer"
 path = "src/main.rs"
