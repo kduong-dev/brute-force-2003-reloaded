@@ -1943,7 +1943,7 @@ on the rounds-only one with the same log; the Energy grenade's on the rounds-onl
 * **Rounds** (Tex with `BF_TEST_WEAPON="Bower 20"`, a BALLISTIC gun, `BF_TEST_GOTO=47.2,-22,47.2,-23 BF_TEST_GO_AT=100
   BF_TEST_FIRE=1`, 300 frames): each pellet x 0.25 (the same rolls as main's, 10.82 to 13.67), 33 hits from 1.13 to the death at 9.27,
   the stages at 6.20 (32.9: one volley took it from 51.0 past 0.5), 7.20 (23.3) and 8.27 (7.9); main's 9 hits kill it at 3.13.
-* **A match's bots shooting the driven hummer** (#558's recipe: `BF_NO_SQUAD=1 BF_MATCH=10,-,1
+* **A match's bots shooting the driven hummer** (#558's recipe, since #792 with `BF_BOTS_START=1` for the bots' old start: `BF_NO_SQUAD=1 BF_MATCH=10,-,1
   BF_TEST_MOVE_OBJECT=fv_hummer_0,0,-22,112,-85.4 BF_TEST_GOTO=-26,113,-26,113 BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=0.1`, 300
   frames): Flint's 24.68 x 0.25, Hawk's x 0.25, Brutus's BLADED x 0.25 as before; 45 hits (Hawk 21, Brutus 18, Flint 6) and
   "destroyed by hawk (NPC 4)" at 17.20, where main's 15 hits (Hawk 7, Brutus 6, Flint 2) destroy it at 5.87.
@@ -2521,7 +2521,7 @@ one, both steps aside, the squad, out at once); e16's and five of the dives' dif
   down with them; tex stays at 115 of 115. Frames 60, 66 and 118 (from above): a tracer from Brutus to the hummer and the hit's
   sparks on it. (Put at (32, -14) first, Brutus had the concrete strip's wall at x 24 between him and the hummer and saw nobody, as
   he should.)
-* **A match's bots** (`BF_NO_SQUAD=1 BF_MATCH=10,-,1`, the hummer put at (-22, 112) facing the bots' start points 1 to 3
+* **A match's bots** (`BF_NO_SQUAD=1 BF_MATCH=10,-,1` (since #792 with `BF_BOTS_START=1`: the bots start far from the player otherwise), the hummer put at (-22, 112) facing the bots' start points 1 to 3
   (`BF_TEST_MOVE_OBJECT=fv_hummer_0,0,-22,112,-85.4`), the body on (-26, 113), `BF_TEST_VEHICLE_ENTER=0.1`, `BF_SCENERY_LOG=1
   BF_SIGHT_LOG=1`, 120 frames): the bots have seen tex on foot from their start (contacts 13.8 to 19.6 m off at 0.00) and go on with
   him as the driver: Flint's rounds take 24.68 and 26.01 x 1 (BALLISTIC), Hawk's 5.50 to 7.18 x 1, Brutus's 6.13 to 6.64 x 0.25
