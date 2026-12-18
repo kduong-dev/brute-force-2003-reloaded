@@ -49,6 +49,17 @@
 //!    (a map's, like the squad roster: play_testsquad.rs `Roster`), which F5 and a respawn on a
 //!    campaign map dress the fresh squad with (`Guns::dress`: the editor's play keeps it like every other
 //!    edit), and the squad menu's slot change dresses a new member with in play.
+//!  - **A predefined squad's loadout**: Reloaded's own six squads (play_testsquad.rs `OWN_SQUADS`,
+//!    `Preset::guns`) give each member the guns the squad's request lists, in place of its type's own
+//!    (the Outcast Shaman keeps its type's own). The slot's loadout is `Guns::squad_guns` (a
+//!    `Vec<u32>` a slot, in the inventory's order: `enemy::State::weapons`, which `inventory_of`
+//!    reads ahead of the type's guns), set with all four slots when the squad is put (`Ask::Squad`,
+//!    the editor's single gun over it cleared), cleared when a slot is given a type of its own or
+//!    emptied or "the type's own" in the gun list (`Guns::choose`), saved with the map
+//!    (`play_editor_maps.rs`'s `squad` `weapons`, restored by `Hook::SquadGuns`) and dressed on a
+//!    fresh squad as `Guns::squad` is. A gun the editor's gun list gives a slot overrides its slot
+//!    0 (`enemy.gun`), as it does a type's own first gun; the slot's loadout stays. The editor's
+//!    Gun button shows the slot's given gun, else its loadout's first gun (`Guns::slot_gun`).
 //!  - **The entries**, all in edit mode's browser (play_editor_screen.rs, no new toolbar entry): the
 //!    selection panel's "Give a weapon..." button on a selected NPC (play_editor_select.rs; the list
 //!    opens in its browser, a row gives the gun, and it's a step of the history: `Step::Weapon`, so
@@ -123,6 +134,12 @@ pub(super) struct Guns {
     /// each squad slot's gun (`Roster`'s slots, `Player::character`): None the type's own. Set by a give
     /// to a slot even while the squad is out of the world (edit mode), and dressed on by F5
     pub(super) squad: [Option<u32>; SQUAD],
+    /// each squad slot's loadout, in place of its member's type's own guns (`enemy.weapons`, in the
+    /// inventory's order): a predefined squad's own six give it (play_testsquad.rs `Preset::guns`,
+    /// `OWN_SQUADS`), and a loaded map restores it (`play_editor_maps.rs`); empty for its type's
+    /// own. Kept as `squad` is (edit mode's for F5, a slot changed to a type of its own or emptied
+    /// cleared, `squad_menu`, or its gun list's "the type's own" chosen, `Guns::choose`)
+    pub(super) squad_guns: [Vec<u32>; SQUAD],
     /// the gun the NPC tool's next NPCs spawn with (None: their own)
     pub(super) npc: Option<u32>,
     /// the panel whose gun list is showing, if one is (`open`; `tidy` closes it with its tool)
@@ -143,14 +160,45 @@ impl Guns {
         self.asks.push(Give { to, gun });
     }
 
-    /// The squad slots' guns put on a fresh squad (`leader` and its `members`), each in slot 0 of
-    /// the inventory it starts with (`inventory_of`): F5's (play_editor.rs `fresh_squad`) and a
-    /// campaign map's respawn. A member already made keeps its own (`enemy::State::gun` is read when
-    /// the body is built).
+    /// The squad slots' guns put on a fresh squad (`leader` and its `members`): each slot's gun
+    /// (`squad`) in slot 0 of the inventory it starts with, and its loadout (`squad_guns`) as its
+    /// guns in place of its type's own (`enemy::State::weapons`, read by `inventory_of`): F5's
+    /// (play_editor.rs `fresh_squad`), a campaign map's respawn and a slot changed or put by a squad
+    /// in play (play_testsquad.rs `squad_menu`). A member already made keeps its own (`enemy::State::gun`
+    /// and `weapons` are read when the body is built).
     pub(super) fn dress(&self, leader: &mut Player, members: &mut Squad) {
         for u in std::iter::once(leader).chain(members.0.iter_mut()) {
-            if let (true, true, Some(g)) = (u.in_squad(), u.loaded.is_none(), self.squad.get(u.character).copied().flatten()) {
+            if !u.in_squad() || u.loaded.is_some() {
+                continue;
+            }
+            if let Some(g) = self.squad.get(u.character).copied().flatten() {
                 u.enemy.gun = Some((0, g));
+            }
+            if let Some(list) = self.squad_guns.get(u.character).filter(|l| !l.is_empty()) {
+                u.enemy.weapons = Some(list.clone());
+            }
+        }
+    }
+
+    /// The gun a slot's editor button and gun list show as the slot's: the gun given to the slot
+    /// (`squad`), else the first gun of its loadout (`squad_guns`, a predefined squad's), else None
+    /// (its type's own).
+    pub(super) fn slot_gun(&self, c: usize) -> Option<u32> {
+        self.squad.get(c).copied().flatten().or_else(|| self.squad_guns.get(c).and_then(|g| g.first().copied()))
+    }
+
+    /// A gun list's choice for slot `c` (`give_guns`): the slot's given gun becomes `gun`; for the
+    /// type's own (None) the slot's loadout goes too (a predefined squad's guns were that choice),
+    /// so the slot is its type's own again. A gun keeps the loadout under it (it replaces slot 0,
+    /// `dress`). The caller also clears the loadout's record on the slot's loaded members
+    /// (`enemy::State::weapons`), so `give_one` finds their type's own gun.
+    pub(super) fn choose(&mut self, c: usize, gun: Option<u32>) {
+        if let Some(s) = self.squad.get_mut(c) {
+            *s = gun;
+        }
+        if gun.is_none() {
+            if let Some(l) = self.squad_guns.get_mut(c) {
+                l.clear();
             }
         }
     }
@@ -502,7 +550,14 @@ fn give_guns(mut commands: Commands, mut guns: ResMut<Guns>, script: Res<Script>
                     waiting.push(Give { to, gun });
                     continue;
                 } else {
-                    guns.squad[c] = gun;
+                    guns.choose(c, gun);
+                    // (the type's own: a loadout's record on the slot's members goes too, so its gun
+                    // is the type's own again, `inventory_of`)
+                    if gun.is_none() {
+                        for u in std::iter::once(&mut *player).chain(squad.0.iter_mut()).filter(|u| in_slot(u, c)) {
+                            u.enemy.weapons = None;
+                        }
+                    }
                     for u in std::iter::once(&mut *player).chain(squad.0.iter_mut()).filter(|u| in_slot(u, c)) {
                         let who = display_name(u, &game.0);
                         said.push((who, give_one(&mut commands, u, &mut game.0, &mut assets, gun, &mut held_name)));
@@ -605,20 +660,60 @@ mod tests {
     }
 
     /// F5's fresh squad is dressed slot by slot: a member of a slot with a gun is given it in slot 0,
-    /// a slot with none and an NPC are left alone.
+    /// a slot's loadout its guns in place of its type's own, a slot with none and an NPC are left
+    /// alone.
     #[test]
     fn the_squad_slots_guns_dress_a_fresh_squad() {
         let mut guns = Guns::default();
         guns.squad = [None, Some(11), None, Some(33)];
+        guns.squad_guns[0] = vec![44, 45];
+        guns.squad_guns[2] = vec![55];
         let mut tex = Player::new(3);
         let mut npc = Player::new(1);
         npc.npc = Some(super::super::testtools::Npc { id: 1, fight: false, face: 0.0, follow: false });
         let mut squad = Squad(vec![Player::new(1), Player::new(2), npc]);
         guns.dress(&mut tex, &mut squad);
         assert_eq!(tex.enemy.gun, Some((0, 33)));
+        assert_eq!(tex.enemy.weapons, None, "Tex's slot has no loadout");
         assert_eq!(squad.0[0].enemy.gun, Some((0, 11)), "flint, slot 1");
-        assert_eq!(squad.0[1].enemy.gun, None, "hawk, slot 2 has none");
+        assert_eq!(squad.0[0].enemy.weapons, None);
+        assert_eq!(squad.0[1].enemy.gun, None, "hawk, slot 2 has no single gun");
+        assert_eq!(squad.0[1].enemy.weapons, Some(vec![55]), "hawk, slot 2's loadout");
         assert_eq!(squad.0[2].enemy.gun, None, "an NPC isn't in a slot");
+        assert_eq!(squad.0[2].enemy.weapons, None);
+        // (Brutus's slot 0: its loadout, and no gun of the editor's over it)
+        let (mut brutus, mut squad) = (Player::new(0), Squad(vec![]));
+        guns.dress(&mut brutus, &mut squad);
+        assert_eq!((brutus.enemy.weapons, brutus.enemy.gun), (Some(vec![44, 45]), None));
+    }
+
+    /// The editor's button shows the slot's gun: the gun given to it, else the first of its
+    /// loadout, else its type's own (None).
+    #[test]
+    fn a_slots_gun_is_its_given_gun_then_its_loadouts_first() {
+        let mut guns = Guns::default();
+        guns.squad_guns[0] = vec![44, 45];
+        guns.squad_guns[1] = vec![55];
+        guns.squad[1] = Some(66);
+        assert_eq!((guns.slot_gun(0), guns.slot_gun(1), guns.slot_gun(2), guns.slot_gun(3)), (Some(44), Some(66), None, None));
+    }
+
+    /// A gun list's choice for a slot: a gun stays over the slot's loadout (slot 0 of it), and "the
+    /// type's own" takes the loadout away too, the slot its type's own guns again.
+    #[test]
+    fn the_types_own_takes_a_slots_loadout_away() {
+        let mut guns = Guns::default();
+        guns.squad_guns[1] = vec![7, 8];
+        guns.choose(1, Some(5));
+        assert_eq!((guns.squad[1], &guns.squad_guns[1][..]), (Some(5), &[7u32, 8][..]), "a gun keeps the loadout under it");
+        assert_eq!(guns.slot_gun(1), Some(5));
+        guns.choose(1, None);
+        assert_eq!(guns.squad[1], None);
+        assert!(guns.squad_guns[1].is_empty(), "the type's own takes the loadout away");
+        assert_eq!(guns.slot_gun(1), None);
+        // (a slot past the four, or one with no loadout: nothing happens amiss)
+        guns.choose(9, Some(1));
+        guns.choose(3, None);
     }
 
     /// A gun list opens with its pick on the gun now chosen, or on "the type's own".

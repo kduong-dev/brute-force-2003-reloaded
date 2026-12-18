@@ -130,12 +130,15 @@
   * Removing one takes its body; the gun it dropped, its blood and its DNA stay.
   * **Before one is spawned, in the editor** (#521): with the NPC menu open in edit mode a
     see-through copy of the type picked stands on the ground under the pointer, in the new NPC's
-    idle pose with its first gun (the gun the tool's "Gun" button has chosen, if one, #629), facing the
-    way the click will spawn it (toward the controlled
+    idle pose with its first gun (a predefined squad's member the guns its squad lists, in place of
+    its type's own: play_testsquad.rs `Preset::guns_in`, Reloaded's own six of 2026-12-18; else the
+    gun the tool's "Gun" button has chosen, if one, #629), facing the way the click will spawn it (toward the controlled
     character's stand-in, turned 15 degrees a notch by the wheel over the world or the Turn buttons;
     the spawn faces the same way: `testtools::npc_facing`). It hides over the editor's panels and
     goes when the menu closes or play starts. In play the menu has the same list (the predefined
-    squads first: a squad's members spawn together in formation at the crosshair, `Preset::members`),
+    squads first: a squad's members spawn together in formation at the crosshair, `Preset::members`,
+    each with the guns its squad lists where it has a loadout (Reloaded's own six: `Preset::guns_in`),
+    else its type's own; the log says "guns [Feral Cutter, Bower 20]" for one),
     the wheel picks, and a new NPC faces the controlled character ([editor.md](../editor.md) "The
     NPC's see-through copy").
   * **Any gun** (#629, play_gun_choice.rs; demo tooling: the game has no such thing, a character's guns
@@ -165,7 +168,11 @@
     tool's "Gun:" button the gun of the slot picked, which the squad F5 makes holds ([editor.md](../editor.md)
     "The selection"). **Guess**: the hold pose, as a pickup's: a type the game never armed with that class (a
     Filthy Mutant with a cannon) holds it by its side. The first row of every list, "The type's own", takes the
-    choice back.
+    choice back. **A predefined squad's loadout** (Reloaded's own six, 2026-12-18, `Guns::squad_guns`)
+    is the other way a slot's guns change: chosen with the squad ([the-squad.md](the-squad.md)), in place of
+    the slot's member's type's own guns, until the slot is given one type or emptied; a gun the list
+    gives the slot replaces slot 0 over it, and "The type's own" there takes the loadout away (the slot
+    is its type's own guns again).
   * Any loaded character type can be spawned (#128). The test map's own levels define 55
     (common's squad, e01's, mp_common's deathmatch and squad deathmatch types, m02_a's and
     m09_a's); it adds the other 73 of the data's 128 from the level archives that define them
