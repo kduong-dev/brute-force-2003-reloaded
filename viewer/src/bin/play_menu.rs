@@ -1595,9 +1595,9 @@ fn pulse_emblem(time: Res<Time>, boot: Option<ResMut<BootPulse>>, mut pictures: 
     }
 }
 
-/// The data is in (`BootDone`): the boot screen goes at once, with no fade (FUN_00068340 drops the
-/// callback when the engine init returns, and the screen holds its last picture until the first
-/// movie's), and the opening movies play (or the menu opens).
+/// The data is in (`BootDone`): the boot screen goes at once, with no fade (FUN_00068340 clears the
+/// callback after the engine init and the game session's init, 0x684c5, and the screen holds its
+/// last picture until the first movie's), and the opening movies play (or the menu opens).
 fn leave_boot(mut commands: Commands, done: Option<Res<BootDone>>,
               screen: Option<Res<BootScreen>>, mut opening: ResMut<Opening>, mut next: ResMut<NextState<super::AppState>>,
               mut images: ResMut<Assets<Image>>, mut sources: ResMut<Assets<AudioSource>>, ui: Res<Ui>) {

@@ -43,7 +43,7 @@ pub const BLOCK: (u32, u32) = (HALF.0 as u32, 2 * HALF.1 as u32 + WORD.1 as u32)
 /// the emblem's channels are shifted right by it: full, 1/2 ... 1/128.
 pub const FRAMES: u32 = 8;
 /// The callback steps once its calls add up to more than this many ms since the last step
-/// (`cmp 0x96` and `jbe` at 0x682b0: strictly more than 150).
+/// (`cmp 0x96` at 0x682b0 and `jbe` at 0x682ba: strictly more than 150).
 pub const STEP_MS: u32 = 150;
 /// How often the loader calls back while it waits on a file read: FUN_001e4df0 runs the callback
 /// and Sleep(50) in a loop, where the boot screen gets most of its calls. So a step lands every
@@ -101,7 +101,7 @@ fn tga(bytes: &[u8], size: (u16, u16)) -> Option<Tga> {
 /// The boot screen's pictures in default.xbe's bytes, the word in XGetLanguage's `language`
 /// (`ENGLISH`; a language past the table's 0 to 9 is read as English): at the PAL build's addresses (`TOP`,
 /// `BOTTOM`, the word's pointer in `WORDS`) if those hold them; else, another build, the first two
-/// 64 x 32 TGAs in its sections for the emblem's top and bottom and the first 64 x 20 for the word
+/// 64 x 32 TGAs in the file for the emblem's top and bottom and the first 64 x 20 for the word
 /// (both discs keep them in that order, the first word "Loading": todo/44-release/leads.md §1.2).
 /// None if the file isn't an XBE or has no such pictures.
 pub fn pictures(file: &[u8], language: u32) -> Option<Pictures> {
@@ -113,26 +113,27 @@ pub fn pictures(file: &[u8], language: u32) -> Option<Pictures> {
     if let (Some(top), Some(word), Some(bottom)) = (at(TOP, HALF), word, at(BOTTOM, HALF)) {
         return Some(Pictures { top, word, bottom });
     }
-    // (another build: the first TGAs of those sizes, in address order)
+    // (another build: the first TGAs of those sizes in the file, which keeps its sections in their
+    // addresses' order; the file's bytes looked through once, whatever its section table says)
     let (mut halves, mut words) = (Vec::new(), Vec::new());
-    for s in &sections {
-        let bytes = xbe::bytes_of(file, s);
-        for o in 0..bytes.len().saturating_sub(TGA_HEADER) {
-            // (a cheap look first: colour-map type 0, image type 2, 24 bits)
-            if bytes[o + 1] != 0 || bytes[o + 2] != 2 || bytes[o + 16] != 24 {
+    for o in 0..file.len().saturating_sub(TGA_HEADER) {
+        // (a cheap look first: colour-map type 0, image type 2, 24 bits)
+        if file[o + 1] != 0 || file[o + 2] != 2 || file[o + 16] != 24 {
+            continue;
+        }
+        if halves.len() < 2 {
+            if let Some(t) = tga(&file[o..], HALF) {
+                halves.push(t);
                 continue;
             }
-            if halves.len() < 2 {
-                if let Some(t) = tga(&bytes[o..], HALF) {
-                    halves.push(t);
-                    continue;
-                }
+        }
+        if words.is_empty() {
+            if let Some(t) = tga(&file[o..], WORD) {
+                words.push(t);
             }
-            if words.is_empty() {
-                if let Some(t) = tga(&bytes[o..], WORD) {
-                    words.push(t);
-                }
-            }
+        }
+        if halves.len() == 2 && !words.is_empty() {
+            break;
         }
     }
     let word = words.pop()?;

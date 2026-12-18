@@ -27,6 +27,9 @@ const SECTION_HEADERS_AT: usize = 0x120;
 /// The size of a section header, and where in it the virtual address (+4), the file offset (+12) and
 /// the file size (+16) are.
 const SECTION_HEADER: usize = 0x38;
+/// The most sections `sections` reads: Brute Force's XBE has 30 (`.text`, the libraries', `.data`
+/// ...); a table that claims more is taken for a broken one (Reloaded's own bound, #381's review).
+const MOST_SECTIONS: usize = 256;
 /// The certificate's region bit for North America (NTSC-U).
 pub const REGION_NA: u32 = 0x1;
 /// The certificate's region bit for Japan (and Asia: NTSC-J).
@@ -122,8 +125,8 @@ pub fn sections(xbe: &[u8]) -> Option<Vec<Section>> {
     let base = u32_at(xbe, BASE_AT)?;
     let count = u32_at(xbe, SECTIONS_AT)? as usize;
     let table = u32_at(xbe, SECTION_HEADERS_AT)?.checked_sub(base)? as usize;
-    // (a table claiming more than the file could hold is broken: a real one has a few dozen)
-    if count > xbe.len() / SECTION_HEADER {
+    // (a real table has a few dozen: Brute Force's 30; more is a broken or made file)
+    if count > MOST_SECTIONS {
         return None;
     }
     (0..count).map(|i| {
@@ -195,6 +198,9 @@ mod tests {
         assert_eq!(from_address(&x[..0x1090], &s, 0x3_0010), None, "past the file's end");
         assert_eq!(bytes_of(&x[..0x10A0], &s[1]).len(), 0x20);
         assert_eq!(sections(&x[..0x110]), None);
+        let mut many = x.clone();
+        many[SECTIONS_AT..SECTIONS_AT + 4].copy_from_slice(&(MOST_SECTIONS as u32 + 1).to_le_bytes());
+        assert_eq!(sections(&many), None, "more sections than any real table");
         assert_eq!(sections(b"MZ\x90\x00"), None);
     }
 

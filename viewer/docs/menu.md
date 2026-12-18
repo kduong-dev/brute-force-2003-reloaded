@@ -710,8 +710,8 @@ doesn't read, the boot screen gives way to the message that says what is missing
   loader didn't call back (a 0.9 s hold at full in the capture the old fit came from), aren't made:
   they are its loading's pace, not a rule.
 * **No fade.** When the data is in, the next frame is the first movie's (or the menu's): the game
-  drops the callback when its engine init returns (FUN_00068340) and the screen keeps the last
-  picture until the movie's first. Without default.xbe (or with a file that isn't one) the boot
+  clears the callback after the engine init and the game session's init (FUN_00068340, 0x684c5)
+  and the screen keeps the last picture until the movie's first. Without default.xbe (or with a file that isn't one) the boot
   screen is black, with a line on the console.
 * **Verified (#381)** in a front end capture from the first frame (the hook below, a 640 x 480
   window, 20 frames a second): frames 0-3 black, then the 64 x 84 block at (48, 366) equal pixel
@@ -766,8 +766,9 @@ too, with no warm-up: the boot screen's and the movies' frames as `menu_NNN.png`
 `BF_CAPTURE_FPS=20` makes a frame the loader's 50 ms, so the pulse steps every fourth frame:
 
 ```sh
-# the boot screen frame by frame, then the first movie (BF_MENU_PRESS's press never comes)
-BF_CAPTURE=boot BF_MENU_PRESS="x@999" BF_SHOT_EARLY=1 BF_CAPTURE_FPS=20 BF_MENU_FRAMES=120 \
+# the boot screen frame by frame, then the first movie (BF_MENU_PRESS's press never comes; the data
+# is read in real time while the capture steps 50 ms a frame, so the boot took about 700 frames)
+BF_CAPTURE=boot BF_MENU_PRESS="x@999" BF_SHOT_EARLY=1 BF_CAPTURE_FPS=20 BF_MENU_FRAMES=1000 \
   BF_WINDOW_SIZE=640x480 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 ```
 
