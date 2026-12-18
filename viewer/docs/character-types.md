@@ -556,7 +556,8 @@ with h_e2aebd26 (material h_f442845f, no tint) where the Terrorist's h_ee26d1bb 
 h_14ccc6cc, the two skins lining up texel for texel; the helmet's visor, the black under-suit, the gloves
 and the boots are the same materials on both (h_1c7e6cf8, h_fb7fd9a7, h_0b618930). So the Terrorist's
 black plates with grey trim are red-brown with brass trim on the Red Hand (the hood beside the helmet,
-the forearms, the thighs, the shins), and his chest, abdomen, shoulder pads and knee pads are brass:
+the shoulder pads round their brass emblem, the forearms, the thighs, the shins), and his chest, abdomen
+and knee pads are brass:
 
 - the parts are polygons on the 128 x 128 picture (`RED_HAND_PARTS`), drawn by eye against the two
   models rendered side by side from the front in Reloaded; what no part covers (the helmet from the
@@ -569,7 +570,11 @@ the forearms, the thighs, the shins), and his chest, abdomen, shoulder pads and 
   h_e2aebd26's red and brass texels in bands of value 0.15 wide, each at its own value, where the skin
   differs from the Terrorist's;
 - a red part's texel lighter than 0.25 is its trim and takes the brass (`RED_HAND_TRIM`: the value of
-  the Terrorist's skin that best tells the Red Hand's brass texels from its red ones, a fit).
+  the Terrorist's skin that best tells the Red Hand's brass texels from its red ones, a fit); on the
+  shoulder pads that is their emblem's disc (the skin's band has the Red Hand's red glyph on brass where
+  the Terrorist's has his three dots) and their edges: of the pads' red-brown and brass pixels in a
+  close render of the Red Hand from the front 37 and 54 percent are brass, and of the picture's pads'
+  texels 33 and 48 percent are over 0.25 (the first redo had the pads all brass).
 
 Before the product owner's review of #795 every texel but the gun's took a maroon ramp and the whole
 figure was red, helmet, under-suit and boots too. The Red Hand's HUD portrait (`red_hand_face`, #400)
@@ -710,8 +715,8 @@ the terrorists alone, some archives' or none.
     SELECT SQUAD as the Terrorist Cell's third member and The Red Hand's four
     (`BF_MENU_SCREEN=teams BF_MENU_PICK=1 BF_MENU_SQUAD=5` and `10`) and on the join page's Select
     Character (`BF_MENU_SCREEN=members BF_MENU_PICK=1 BF_MENU_SQUAD=10 BF_MENU_PRESS="a@5;a@6"`):
-    dark helmet, brass chest and shoulder pads, red forearms and legs with brass knee pads and trim,
-    dark boots, where the old one was red from the helmet to the boots.
+    dark helmet, brass chest, red shoulder pads with their brass emblem and edges, red forearms and legs
+    with brass knee pads and trim, dark boots, where the old one was red from the helmet to the boots.
   * **The map editor's squad list** (`--edit BF_EDITOR_TOOL=0.5,squad`, after the merge with main
     7ac89e3): all sixteen predefined squads (the campaign squad, the game's five and Reloaded's ten)
     have their picture, in the list (scrolled four lines, `BF_EDITOR_SCROLL=2.0,4`, frame 44: the

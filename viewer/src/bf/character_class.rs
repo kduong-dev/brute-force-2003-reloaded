@@ -947,7 +947,7 @@ pub const RED_HAND: Class = Class {
         ("skill", Origin::Guess, "the Orbital Beam, CSKILL_ORBITAL_BEAM 9, cost 55, recovery 2.3, max-stamina 100: demo-own, the product owner's request (#407), the dm Confed Marine's skill. The game's Red Hand has skill-set 0, no skill"),
         ("speeds", Origin::Rule, "Tex's 3 / 3.6 / 7.8 / 8.5: the Ferguson four's, on the same ms_militia"),
         ("camera", Origin::Rule, "3.2 1 0 alive, dead 3.5 5 0, copied from the sdm Militia h_1563301d: the same ms_militia model (the Ferguson four all carry it)"),
-        ("picture", Origin::Guess, "Reloaded's own `RED_HAND_PICTURE`, the cut Terrorist's select picture terrorist.tga with his armour in the Red Hand's colours part by part, as the Red Hand's model (the Terrorist's mesh with its armour's skin h_e2aebd26 for his h_14ccc6cc) has them: the hood, forearms, thighs and shins red-brown with brass trim, the chest, shoulder pads, abdomen and knee pads brass, the helmet, the black under-suit, the gloves and the boots kept (`red_hand_picture`, `RED_HAND_PARTS`: the parts drawn by eye, the colours the skin's): the data has no picture of the Red Hand"),
+        ("picture", Origin::Guess, "Reloaded's own `RED_HAND_PICTURE`, the cut Terrorist's select picture terrorist.tga with his armour in the Red Hand's colours part by part, as the Red Hand's model (the Terrorist's mesh with its armour's skin h_e2aebd26 for his h_14ccc6cc) has them: the hood, shoulder pads, forearms, thighs and shins red-brown with brass trim (the pads' emblem brass too), the chest, abdomen and knee pads brass, the helmet, the black under-suit, the gloves and the boots kept (`red_hand_picture`, `RED_HAND_PARTS`: the parts drawn by eye, the colours the skin's): the data has no picture of the Red Hand"),
     ],
 };
 
@@ -1844,14 +1844,17 @@ pub const MARINE_PICTURE: &str = "vsquad.tga";
 /// h_1c7e6cf8, h_01e23a28's glow h_fb7fd9a7, h_022870d0's h_0b618930: the helmet's visor, the
 /// black under-suit, the gloves and boots). The two skins line up texel for texel: the Terrorist's
 /// black plates with grey trim are red-brown plates with brass trim on the Red Hand, and its chest,
-/// abdomen, shoulder pads and knee pads are brass (the two models rendered in Reloaded from the front
-/// side by side, sdm_e34, BF_TEST_SQUAD_SLOT as mp_terrorist and mp_red_hand).
+/// abdomen and knee pads are brass; the shoulder pads are red-brown round a brass disc (the skin's
+/// band with the Red Hand's red glyph where the Terrorist's has his three dots) with brass edges (the
+/// two models rendered in Reloaded from the front side by side, sdm_e34, BF_TEST_SQUAD_SLOT as
+/// mp_terrorist and mp_red_hand).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum RedHandPart {
-    /// a red-brown plate: the hood beside the helmet, the forearms, the thighs and the shins, the
-    /// lighter texels of which are the brass trim (`RED_HAND_TRIM`)
+    /// a red-brown plate: the hood beside the helmet, the shoulder pads, the forearms, the thighs and
+    /// the shins, the lighter texels of which are the brass trim (`RED_HAND_TRIM`; on a shoulder pad
+    /// the emblem's disc and the edges)
     Red,
-    /// a brass plate: the chest, the abdomen, the shoulder pads and the knee pads
+    /// a brass plate: the chest, the abdomen and the knee pads
     Brass,
 }
 
@@ -1865,10 +1868,13 @@ const RED_HAND_PARTS: [(RedHandPart, &[(f32, f32)]); 14] = [
     // (the hood: left and right of the helmet)
     (RedHandPart::Red, &[(50.0, 16.0), (56.0, 16.0), (56.0, 25.0), (50.0, 25.0)]),
     (RedHandPart::Red, &[(70.0, 13.0), (77.0, 13.0), (80.0, 19.0), (79.0, 25.0), (70.0, 24.0)]),
-    // (the chest, the two shoulder pads, the abdomen)
+    // (the chest; the two shoulder pads, red-brown with their lighter texels brass: of the pads'
+    // red-brown and brass pixels in a close render of the Red Hand from the front, 37 and 54 percent
+    // are brass, and of the picture's pads' texels 33 and 48 percent are over `RED_HAND_TRIM`;
+    // the abdomen)
     (RedHandPart::Brass, &[(52.0, 21.0), (74.0, 21.0), (75.0, 40.0), (52.0, 41.0)]),
-    (RedHandPart::Brass, &[(39.0, 20.0), (52.0, 19.0), (53.0, 31.0), (40.0, 33.0)]),
-    (RedHandPart::Brass, &[(73.0, 19.0), (87.0, 21.0), (88.0, 35.0), (75.0, 34.0)]),
+    (RedHandPart::Red, &[(39.0, 20.0), (52.0, 19.0), (53.0, 31.0), (40.0, 33.0)]),
+    (RedHandPart::Red, &[(73.0, 19.0), (87.0, 21.0), (88.0, 35.0), (75.0, 34.0)]),
     (RedHandPart::Brass, &[(53.0, 40.0), (75.0, 40.0), (75.0, 58.0), (53.0, 58.0)]),
     // (the forearms)
     (RedHandPart::Red, &[(35.0, 36.0), (43.0, 34.0), (53.0, 44.0), (49.0, 50.0), (36.0, 44.0)]),
@@ -1920,7 +1926,8 @@ const RED_HAND_BRASS: [(f32, [f32; 3]); 7] = [
 const RED_HAND_GAIN: [f32; 2] = [1.71, 1.75];
 
 /// The value (0 - 1) over which a texel of a red part (`RedHandPart::Red`) of the Terrorist's
-/// picture is the plate's trim, and drawn brass: his trim is a lighter grey than his plates, and
+/// picture is the plate's trim (on a shoulder pad, its emblem's disc and its edges too), and drawn
+/// brass: his trim is a lighter grey than his plates, and
 /// 0.25 is the Terrorist's skin's value that best tells the Red Hand's brass texels from its red ones
 /// (17,542 of the 26,628 texels of the two kinds told right; the picture's own values are taken as
 /// they are). A fit.
@@ -3313,8 +3320,8 @@ mod tests {
     }
 
     /// The Red Hand's picture recolours only the Terrorist's armour parts, as the Red Hand's model
-    /// has them: the hood, forearms, thighs and shins red-brown with brass trim, the chest, shoulder
-    /// pads, abdomen and knee pads brass; the helmet, the under-suit, the boots, the background, the
+    /// has them: the hood, shoulder pads, forearms, thighs and shins red-brown with brass trim, the
+    /// chest, abdomen and knee pads brass; the helmet, the under-suit, the boots, the background, the
     /// gun's bright texels and every alpha are kept.
     #[test]
     fn the_red_hand_picture_recolours_the_terrorists_armour() {
@@ -3337,11 +3344,12 @@ mod tests {
         let v = 40.0 / 255.0;
         let red = ramp_colour(&RED_HAND_RED, v * RED_HAND_GAIN[0]).map(|c| c.round() as u8);
         let brass = ramp_colour(&RED_HAND_BRASS, v * RED_HAND_GAIN[1]).map(|c| c.round() as u8);
-        // (a thigh and a forearm red-brown, the chest, a shoulder pad and a knee pad brass)
-        for (x, y) in [(56, 66), (40, 40), (70, 100)] {
+        // (a thigh, a forearm, a shin and a shoulder pad red-brown, the chest, the abdomen and a knee
+        // pad brass)
+        for (x, y) in [(56, 66), (40, 40), (70, 100), (45, 25)] {
             assert_eq!(at(x, y), red, "red at {x}, {y}");
         }
-        for (x, y) in [(63, 30), (45, 25), (70, 84)] {
+        for (x, y) in [(63, 30), (60, 55), (70, 84)] {
             assert_eq!(at(x, y), brass, "brass at {x}, {y}");
         }
         assert!(red[0] as f32 > red[1] as f32 * 2.0 && red[1] >= red[2], "red-brown: {red:?}");
