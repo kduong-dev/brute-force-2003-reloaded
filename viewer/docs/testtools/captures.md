@@ -29,7 +29,9 @@ tutorial, up to half a level on sdm_e34), which hid small regressions and made e
   children of the main one (and a quad on them) changing for those 33 frames while `t`, the
   effects and the lights have stopped at the freeze. What keeps them moving wasn't traced.
   The front end's captures (`BF_MENU_PRESS` with `BF_CAPTURE`: `menu_NNN.png`, `brief_NNN.png`) are
-  made to repeat the same way.
+  made to repeat the same way. With `BF_SHOT_EARLY` (#381) the boot screen's frames repeat too (its
+  pulse runs on the capture's clock), but what follows the boot (the movies, the menu) starts at a
+  frame that moves with how long the data takes to read on its thread, which is real time.
 * **The capture's folder and map** (#506's find): `BF_CAPTURE=<dir>` makes `<dir>` (and the folders above it)
   when the run starts saving (`make_capture_dir`, play.rs); a relative `<dir>` is made in the folder the run starts in (the
   recipes' `BF_CAPTURE=cap` from `viewer/` makes `viewer/cap/`, git-ignored). Before, a missing folder saved no frames, the run

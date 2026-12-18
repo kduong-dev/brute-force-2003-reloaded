@@ -19,7 +19,7 @@ and what is made from them once:
 <the exe's folder>\
   bf_play.exe
   game\
-    default.xbe                the disc's (the P8 bump maps' normal palette; #381's boot screen)
+    default.xbe                the disc's (the P8 bump maps' normal palette, the boot screen's pictures)
     data\common.tgz            and every other data\*.tgz: the levels (56 in all on the PAL disc)
     data\sounds\               the *.xwb banks (the levels' sounds, the music)
     data\ml-sounds\en\         the English *-en.tgz banks (the voices, the menu's music)
@@ -27,13 +27,14 @@ and what is made from them once:
 ```
 
 * `game\` is the disc's root, so `data\` sits beside `default.xbe` as on the disc: the bump maps'
-  palette is read from `<data>\..\default.xbe` (`bf/character.rs` `Game::load`).
+  palette is read from `<data>\..\default.xbe` (`bf/character.rs` `Game::load`), and the boot screen's
+  pictures (`bf/boot_screen.rs`, menu.md "Starting up", #381).
 * Of the disc's data folder Reloaded reads the `.tgz` files, `sounds\` and `ml-sounds\en\`. A copy of the
   whole `data\` folder works too: the rest (`movies\`, `movies-pal\`, the other languages) is never read.
 * `converted\` holds what is made from the disc: `converted\movies\<name>\`, laid out as a developer's
   `decompiled\movies\<name>\` (menu.md "Background" and "Starting up", briefing.md "Converting the
-  movies"). The boot screen's pictures are a developer's only (`decompiled\boot\`, cut from a capture:
-  #381 draws them from `default.xbe` instead), so `converted\` has no `boot\`.
+  movies"). The boot screen's pictures are read from `default.xbe` itself (#381), so `converted\` has
+  no `boot\`.
 * #763's import writes `game\` and its manifest, `game\import.toml` ([import.md](import.md)): a player
   drops the disc's image on the window, or copies the files by hand. Its last part (#764) converts the
   disc's movies with the player's ffmpeg into `game\converted\movies\` (import.md "The movies"; a
@@ -56,7 +57,7 @@ The data folder is the first of these with `common.tgz` in it (`game_dir::Lookup
 the lookup as it was before #762, with the same paths: `cargo run` in the main checkout finds the data
 by 3, a git worktree by `BF_DATA_DIR`.
 
-A **converted file** (a movie's frames and sound, the boot screen's pictures: `game_dir::converted`) is
+A **converted file** (a movie's frames and sound: `game_dir::converted`) is
 looked for in the same order, each file on its own (the first place that has that file):
 `..\converted` beside BF_DATA_DIR's folder, then `..\..\decompiled` (a worktree's BF_DATA_DIR names the
 main checkout's `Brute Force\data`, whose `decompiled\` is two up), then `game\converted` beside the
@@ -128,7 +129,7 @@ every file copied again (import.md, "The repair").
 
 A copy that has `common.tgz` but lacks another part Reloaded reads starts as before, with a line on the
 console for each part (`game_dir::gaps`, play_game_files.rs `check`): `default.xbe` beside the data
-folder (the bump maps' palette), `data\sounds\` (the levels' sounds and music), `data\ml-sounds\en\` (the
+folder (the bump maps' palette and the boot screen), `data\sounds\` (the levels' sounds and music), `data\ml-sounds\en\` (the
 voices and the menu's music), and the levels (no `.tgz` but `common.tgz`):
 `game files: the copy in <folder> has no data\sounds\: Reloaded goes on without the levels' sounds and
 music`. Each loader still says what it didn't find, as before. A whole copy prints nothing.
