@@ -1,0 +1,134 @@
+Brute Force Reloaded
+====================
+
+An unofficial, fan-made rebuild of Brute Force (Digital Anvil / Microsoft Game
+Studios, Xbox, 2003) for Windows. It plays the original game's own files from
+your own copy of the disc: this download contains none of the game's files.
+
+This is an alpha release: unfinished, and it has bugs. CHANGELOG.md lists what
+it has and what is known not to work. The title screen shows its version.
+
+Brute Force Reloaded is not affiliated with or endorsed by Microsoft. Brute
+Force and its assets belong to their owners.
+
+
+What you need
+-------------
+
+* Windows 10 or 11, 64-bit.
+* A graphics card with DirectX 12 or Vulkan.
+* An image of your Brute Force disc (an .iso: an "xiso", or a full image of
+  the disc) made from the European (PAL) disc. That is the disc Reloaded is
+  made and tested with, and the only one this release supports. A Japan/Asia
+  disc imports with a warning but isn't supported (its menu text comes out
+  garbled), and no US disc has been tested.
+* About 3.1 GB free on the drive you unzip Reloaded to: 1.2 GB for the game's
+  files and 1.9 GB for the converted movies.
+* ffmpeg, free and optional, for the movies (see "The movies" below).
+
+
+Quick start
+-----------
+
+1. Unzip the BruteForceReloaded folder somewhere you can write to, such as
+   your Documents or a games folder, not C:\Program Files: Reloaded keeps the
+   game's files and its log in that folder.
+2. Start BruteForceReloaded.exe. The exe isn't signed, so Windows SmartScreen
+   may say "Windows protected your PC": click "More info", then "Run anyway".
+3. The first time, Reloaded asks for the game's files: drag your disc image
+   (.iso) onto its window. It copies the files it needs out of the image, once,
+   into the folder "game" beside the exe (1.17 GB, under a minute), converts
+   the disc's movies if ffmpeg is installed (a few minutes), and the game
+   starts. You can delete the image afterwards: Reloaded never reads it again.
+
+You can also drop the .iso onto BruteForceReloaded.exe itself in Explorer, or
+import it from a command prompt (start /wait keeps the prompt until it ends):
+
+    start /wait BruteForceReloaded.exe --import "D:\Games\Brute Force.iso"
+
+A folder you copied the disc into works the same way as an image. Importing
+again copies nothing that is already there, and an import that was stopped
+goes on from where it stopped.
+
+
+The movies
+----------
+
+The menu's background, the opening, the credits and the mission briefings are
+the disc's Bink movies, which the import converts with ffmpeg; the title's
+DEMOS (the disc's Game Demos launcher) is made the same way. Reloaded doesn't
+include ffmpeg. Install it before the import, from a command prompt:
+
+    winget install Gyan.FFmpeg
+
+or put ffmpeg.exe (from https://ffmpeg.org) beside BruteForceReloaded.exe.
+Without it the game plays without the movies (the menu shows on black) and
+without DEMOS. To convert them later, drop the disc image onto the exe, or onto
+its window, again.
+
+
+Controls
+--------
+
+In play, the keyboard and mouse; a gamepad works in the menus, but doesn't
+move or fire yet.
+
+    W A S D          move
+    Mouse            look and aim (click the window to take the mouse)
+    Left button      fire
+    Right button     aim (hold)
+    Shift            sprint
+    Ctrl             walk
+    Space            jump
+    C                dodge roll
+    Z                crouch / stand
+    Q                switch weapon
+    R                reload
+    G                use the item in the item box (a grenade: hold to charge,
+                     let go to throw)
+    Tab              the next item (hold: the item list)
+    B                use a medkit
+    E (hold)         use: panels, consoles, turrets, the hummer
+    V                special skill on / off
+    1 2 3 4          play as Brutus, Flint, Hawk or Tex
+    1-4 (hold)       squad commands for that member
+    I                the mission's objectives
+    P                first-person view on / off (Reloaded's own: the game
+                     has none)
+    Esc              pause menu (with the settings)
+
+The menus take the arrows, Enter and Esc, the mouse, or a gamepad. The main
+menu's OPTIONS has the settings (audio, video and gameplay), and so does the
+pause menu.
+
+
+Where Reloaded keeps things
+---------------------------
+
+* The game's files: the folder "game" beside the exe, made by the import.
+* The log: logs\latest.log beside the exe, and the run before it in
+  logs\previous.log. (If Reloaded's folder can't be written, they are in
+  %LOCALAPPDATA%\BruteForceReloaded\logs instead.)
+* Settings: %APPDATA%\BruteForceReloaded\settings.toml.
+* Saves (profiles, campaigns, unlocks): %APPDATA%\BruteForceReloaded\saves\
+* The map editor's maps: %APPDATA%\BruteForceReloaded\maps\
+* A cache of the editor's pictures: %LOCALAPPDATA%\BruteForceReloaded\thumbs\
+
+To remove Reloaded, delete its folder; delete %APPDATA%\BruteForceReloaded and
+%LOCALAPPDATA%\BruteForceReloaded too if you don't want its settings and saves.
+
+
+Reporting a bug
+---------------
+
+Open an issue at
+https://github.com/kduong-dev/brute-force-2003-reloaded/issues
+saying what you did and what happened, and attach logs\latest.log from
+Reloaded's folder (or logs\previous.log, if Reloaded was started again since).
+
+
+Licence
+-------
+
+Brute Force Reloaded's code is MIT licensed (LICENSE.txt). Brute Force and its
+assets belong to their owners; this download contains none of them.

@@ -28,13 +28,18 @@ use bevy::{
     winit::{UpdateMode, WinitSettings, WinitWindows},
 };
 
+/// The window's title: the project's name, the product owner's (2026-12-13, #44; #765). It was the
+/// game's, "Brute Force", before.
+pub const TITLE: &str = "Brute Force Reloaded";
+
 /// Whether `BF_BACKGROUND` is set (to anything but 0). Read once.
 pub fn on() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("BF_BACKGROUND").is_ok_and(|v| v.trim() != "0"))
 }
 
-/// The demo's primary window, on the monitor the settings name (`Settings::monitor`, whose hook is
+/// Reloaded's primary window, titled "Brute Force Reloaded" (`TITLE`), on the monitor the settings
+/// name (`Settings::monitor`, whose hook is
 /// `BF_WINDOW_MONITOR`: 0-based, in the order the system lists them; none leaves it where the system
 /// puts it). Under `BF_BACKGROUND` it's created unfocused, and on Windows
 /// hidden, for `show_window` to show without activating it: bevy 0.16 creates every window with
@@ -42,7 +47,7 @@ pub fn on() -> bool {
 /// first show of such a window is a `ShowWindow(SW_SHOW)`, which brings it to the front with
 /// focus.
 pub fn window(monitor: Option<u32>) -> Window {
-    let mut w = Window { title: "Brute Force".into(), ..default() };
+    let mut w = Window { title: TITLE.into(), ..default() };
     if let Some(n) = monitor {
         w.position = WindowPosition::Centered(MonitorSelection::Index(n as usize));
     }

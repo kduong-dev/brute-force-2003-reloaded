@@ -16,7 +16,12 @@ The research behind it (the two images here, the region check, the runtime reads
   (about 20 s from a hard disk), and the game starts in the same run.
 * Or drop the `.iso` on `bf_play.exe` itself (Explorer starts the exe with the image's path): the same
   screen, before anything is read.
-* Or on the console: `bf_play.exe --import "D:\Games\Brute Force.iso"`, then start Reloaded.
+* Or on the console: `bf_play.exe --import "D:\Games\Brute Force.iso"`, then start Reloaded. The
+  release's exe, `BruteForceReloaded.exe` in the zip (#765, [release.md](release.md)), is a Windows
+  program with no console of its own, which cmd doesn't wait for: `start /wait BruteForceReloaded.exe
+  --import "D:\Games\Brute Force.iso"` keeps the prompt until the import is done. Its lines go to the
+  console it was started from (play_release.rs `start_log`), or to the file or pipe its output is sent
+  to; with neither, to its log (`logs\latest.log` beside the exe).
 * A folder the disc was copied into works the same way, dropped or named: its root (where
   `default.xbe` is) or its `data` folder.
 * The files go into `game\` beside the exe: 173 files, 1.17 GB from the European disc. Importing again

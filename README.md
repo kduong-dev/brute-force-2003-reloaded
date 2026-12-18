@@ -92,6 +92,17 @@ movies and launcher in `game\converted\` beside the exe instead, which the impor
   "XBE Mod"): if the project's path has one, send the build output elsewhere in a local,
   uncommitted `viewer/.cargo/config.toml`, e.g.
   `[build] target-dir = "C:/Users/<you>/.cargo/target/bf_viewer"`.
+* **The release zip** ([viewer/docs/release.md](viewer/docs/release.md)): `powershell
+  -ExecutionPolicy Bypass -File tools\package.ps1` builds `bf_play` with the `release` profile
+  (optimised, stripped, thin LTO; an MSVC build links the C runtime statically, through the
+  repository's `.cargo/config.toml`) and packs `BruteForceReloaded-v<version>-windows-x64.zip` in
+  the target folder's `package\`: `BruteForceReloaded.exe` (bf_play, renamed), the player's
+  `README.txt` (`tools/package/README.txt`), `LICENSE.txt` and `CHANGELOG.md`. Never a file of the
+  game's: the release exe doesn't even carry the icon a debug build takes from the game's picture.
+* The release exe has **no console window**: what it would print goes to `logs\latest.log` beside
+  the exe (the run before's kept as `previous.log`), and its window is titled "Brute Force
+  Reloaded", with the version ("v0.1.0 (alpha)") in the title screen's corner. A debug build
+  (`cargo run`) keeps its console.
 
 ## Programs
 
@@ -123,6 +134,7 @@ top of the file.
 | `tools/fn.py` | Prints decompiled functions from `decompiled/xbe/ghidra/` by address or name |
 | `tools/xbe_peek.py` | Reads floats, ints or dwords from `default.xbe` by virtual address |
 | `tools/xbe_tga.py` | Finds and extracts the TGA images compiled into `default.xbe` (the boot screen's emblem and "Loading" in five languages) to PNG |
+| `tools/package.ps1` | Builds the release exe and packs the zip a player downloads: the exe, its README, the licence and the changelog, no file of the game's (PowerShell, runs from anywhere; [viewer/docs/release.md](viewer/docs/release.md)) |
 | `tools/capture_diff.py` | Checks that two runs of the demo repeat (#240): compares two `BF_CAPTURE` folders frame by frame, or the `state` lines two runs print with `BF_STATE_LOG=1` ([viewer/docs/testtools/captures.md](viewer/docs/testtools/captures.md)) |
 | `tools/ghidra_scripts/` | Ghidra headless scripts: `ExportDecomp.java` writes every function as C; `CreateFunctions.java` creates the functions in `call_targets.txt` that the analysis missed |
 | `tools/run_ghidra.sh`, `tools/run_ghidra_pass2.sh` | The headless Ghidra runs; their output goes to `decompiled/xbe/ghidra/` |
