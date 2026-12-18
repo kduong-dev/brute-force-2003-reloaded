@@ -4,7 +4,8 @@
 screen). Reloaded reads the original game's own files and ships none of them: it needs a copy of the
 disc. This page says where bf_play, bf_level and bf_viewer look for that copy, the folder layout beside
 the exe that a player's copy has (which the import fills from the player's disc image, #763:
-[import.md](import.md); its last part, the movie conversion, #764, fills `converted\`), and what Reloaded does
+[import.md](import.md); its last parts, the movies' conversion, #764, and the Game Demos launcher's, #790, fill
+`converted\`), and what Reloaded does
 when the files aren't there. Before #762 the three binaries had a lookup
 each, which went through `CARGO_MANIFEST_DIR` (set only by `cargo run`), so a standalone exe found the
 data only when started from the right folder. What Reloaded reads at runtime, file by file, is in the
@@ -24,6 +25,7 @@ and what is made from them once:
     data\sounds\               the *.xwb banks (the levels' sounds, the music)
     data\ml-sounds\en\         the English *-en.tgz banks (the voices, the menu's music)
     converted\movies\<name>\   a movie's frames (0001.jpg ...) and its audio.wav (menu.md, briefing.md)
+    converted\demos\           the Game Demos launcher: cdx.inx, ui\, media\, videos\<stem>\ (menu.md)
 ```
 
 * `game\` is the disc's root, so `data\` sits beside `default.xbe` as on the disc: the bump maps'
@@ -33,12 +35,16 @@ and what is made from them once:
   whole `data\` folder works too: the rest (`movies\`, `movies-pal\`, the other languages) is never read.
 * `converted\` holds what is made from the disc: `converted\movies\<name>\`, laid out as a developer's
   `decompiled\movies\<name>\` (menu.md "Background" and "Starting up", briefing.md "Converting the
-  movies"). The boot screen's pictures are read from `default.xbe` itself (#381), so `converted\` has
-  no `boot\`.
+  movies"), and `converted\demos\`, the title's Game Demos launcher, laid out as a developer's
+  `decompiled\demos\` (#790: its config `cdx.inx`, its pictures, font and sounds in `ui\`, the previews
+  in `media\`, the videos' frames in `videos\<stem>\`; menu.md "Game Demos"). The boot screen's
+  pictures are read from `default.xbe` itself (#381), so `converted\` has no `boot\`.
 * #763's import writes `game\` and its manifest, `game\import.toml` ([import.md](import.md)): a player
   drops the disc's image on the window, or copies the files by hand. Its last part (#764) converts the
   disc's movies with the player's ffmpeg into `game\converted\movies\` (import.md "The movies"; a
-  developer's `tools/convert_movies.py` makes the same folders).
+  developer's `tools/convert_movies.py` makes the same folders), then (#790) the Game Demos launcher's
+  files into `game\converted\demos\` (import.md "The Game Demos launcher"; a developer's
+  `tools/convert_demos.py`).
 
 ## The order
 
@@ -57,7 +63,7 @@ The data folder is the first of these with `common.tgz` in it (`game_dir::Lookup
 the lookup as it was before #762, with the same paths: `cargo run` in the main checkout finds the data
 by 3, a git worktree by `BF_DATA_DIR`.
 
-A **converted file** (a movie's frames and sound: `game_dir::converted`) is
+A **converted file** (a movie's frames and sound, the launcher's config: `game_dir::converted`) is
 looked for in the same order, each file on its own (the first place that has that file):
 `..\converted` beside BF_DATA_DIR's folder, then `..\..\decompiled` (a worktree's BF_DATA_DIR names the
 main checkout's `Brute Force\data`, whose `decompiled\` is two up), then `game\converted` beside the

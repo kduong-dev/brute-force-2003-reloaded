@@ -3,7 +3,8 @@
 `cargo run --bin bf_play` with no `BF_MAP` opens the front end, rebuilt after the game's own (the
 capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to the window.
 
-* **Title.** START; DEMOS opens the Xbox Game Demos launcher (below).
+* **Title.** START; DEMOS opens the Xbox Game Demos launcher (below), when its converted files are
+  there; without them the title shows START alone (#790, below).
 * **Main menu.** CAMPAIGN, MULTIPLAYER, EDITOR, OPTIONS, CREDITS, opening on CAMPAIGN (take01 at
   2 s), with the selected word white over a faint, larger echo, and its description beside the
   logo. CAMPAIGN leads to the campaign path, MULTIPLAYER to a submenu of DEATHMATCH and SQUAD
@@ -18,9 +19,9 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   the background, the `Demos` and `Videos` lists, the selected row's bar, scroll arrows when a
   list has more than five items, the preview box (a PNG, or the video looping in it, silent, at
   15 fps), the description line and the A / B labels ("Select", "Run Demo", "Watch Movie",
-  "Back"). The words, colours, font sizes and places are read at runtime from
-  `Brute Force/cdxmedia/cdx.inx` (the menus `DemosMenu` and `VideosMenu`, their items' previews,
-  actions, descriptions and volumes). **Demos** lists Tao Feng (`FX/FX.xbe`) and Mech Assault
+  "Back"). The words, colours, font sizes and places are read at runtime from the disc's
+  `cdxmedia\cdx.inx`, copied into the converted files (the menus `DemosMenu` and `VideosMenu`, their
+  items' previews, actions, descriptions and volumes; read with `bf/cdx.rs`). **Demos** lists Tao Feng (`FX/FX.xbe`) and Mech Assault
   (`Mech\mech.xbe`): A shows a CDX-coloured popup saying Reloaded cannot run those separate
   games (a dim behind the semi-transparent box keeps it readable). **Videos** lists Amped 2, Fable,
   Phantasy Star, Sudeki and Halo 2: A plays the video fullscreen through the menu's movie
@@ -44,8 +45,14 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   the select bar and description are hidden. The preview and description stay on the old item
   until the move ends (the old preview video keeps playing where it was), as CDX switches them
   only when its animation state is 0; input is ignored while a move runs, and Up / Down at a
-  list's end plays the error sound with no move. Without its converted assets, A on the title's
-  DEMOS stays on the title with the error sound and a log line.
+  list's end plays the error sound with no move. **Without its converted files** (no `cdx.inx` in the
+  first `demos` folder of converted files, or no background or font: `Demos::ready`) the title
+  leaves DEMOS out, START alone, as the game's title does when the launcher isn't on the disc: its
+  menu controller's item set-up asks `_access("d:\demos.xbe", 0)` for DEMOS' item (h_16f9270e) and,
+  when the file isn't there, clears the item's enabled and shown bits (0xf8a6f: FUN_002ead9b, then
+  FUN_00101680 and FUN_00101650; `play_menu.rs` `title_items`, #790). So DEMOS is never a dead press.
+  A video item whose folder wasn't converted says so in the CDX popup, in Reloaded's words ("This
+  video hasn't been converted. Drop the disc image on bf_play.exe to convert it.").
 * **Layout** (`MAIN_BOXES`): the words are right-aligned in boxes ending at x 279, centred in
   them. The game's boxes are 100, 160, 220 (SQUAD DEATHMATCH, two lines, 80 tall), 320 and 380
   (OPTIONS, CREDITS) in y, a one-line entry's 40 tall and 60 from the next. The demo's five
@@ -1132,7 +1139,11 @@ BF_CAPTURE=boot BF_MENU_PRESS="x@999" BF_SHOT_EARLY=1 BF_CAPTURE_FPS=20 BF_MENU_
   BF_WINDOW_SIZE=640x480 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 ```
 
-The Game Demos launcher's assets are converted once too (git-ignored, in `decompiled/demos/`):
+The Game Demos launcher's files are converted once too. A player's import makes them (#790,
+[import.md](import.md) "The Game Demos launcher": `src/demos.rs`, into `game\converted\demos\` beside
+the exe, with the player's ffmpeg); a developer runs the script (git-ignored, in `decompiled/demos/`).
+Both make the same folder, and `play_demos.rs` reads the first that has `cdx.inx` (game-files.md
+"The order"), the rest from beside it:
 
 ```
 python tools/convert_demos.py          # all of it
@@ -1141,7 +1152,7 @@ python tools/convert_demos.py --force  # convert again
 ```
 
 The script extracts `cdx.xpr`'s pictures (the 1024 x 512 background, Xbox logo, arrows, bars and
-loading cards) from `Brute Force/cdxmedia/`, copies `cdx.inx` and `ArialUni.Ttf`, converts `cdx.wxb`'s
+loading cards) from `Brute Force/cdxmedia/`, copies `cdx.inx` and `ArialUni.Ttf`, converts `cdx.xwb`'s
 six sounds and `ambient/ambient.wma` to `ui/sound_0.wav ... sound_5.wav` and `ui/ambient.wav`,
 and copies the preview pictures to `media/` in lower-case paths (`media/fx/fx.png`,
 `media/mech/mechassault.png`). The five videos the config names (`Brute Force/videos/*.{bik,xmv}`)
@@ -1153,9 +1164,9 @@ of silent sound before its first picture at 5.438 s; the script cuts that lead-i
 sound together (`VIDEO_TRIM`: 163 / 30 = 5.433 s, by time for the picture and by 48000 Hz sample
 count for the sound, since XMV's audio timestamps don't follow the samples), so Amped 2 starts on
 its picture in the preview box and fullscreen, 3886 frames and 129.5 s of sound.
-It needs ffmpeg, numpy and PIL (as `convert_movies.py` does). Without the converted assets, A on
-DEMOS logs that they are missing and plays the error sound, staying on the title;
-`BF_MENU_SCREEN=demos` shows an empty launcher where B returns.
+It needs ffmpeg, numpy and PIL (as `convert_movies.py` does). Without the converted files the title
+leaves DEMOS out (above), and the console says what makes them (the import; from source, the script
+too); `BF_MENU_SCREEN=demos` shows an empty launcher where B returns to the title, on START.
 
 When the menu is skipped: whenever `BF_MAP` or a test hook (`BF_CAPTURE`, `BF_TEST_GOTO`, …) is
 set, or with `BF_NO_MENU=1` (`BF_MENU_PRESS` without `BF_MAP` shows it, with `BF_CAPTURE` too).
@@ -1349,7 +1360,9 @@ screenshots with `BF_MENU_SCREEN` and `BF_MENU_SHOT`, the flow with the recipe a
   slide's two parts), the preview timing, the row fade, the offsets, the bar's whole pixels and
   the CDX times and LOADING card parity).
 * **Not checked**: real keys, pad and mouse; the sounds heard (`BF_MUTE`; the log lists them,
-  including the ambient bed as `cdx ambient [...]`); a missing-assets run.
+  including the ambient bed as `cdx ambient [...]`); a missing-assets run (#790 checked it: below).
+* **#790** (the launcher from the import, DEMOS left out without it): checked in
+  [import.md](import.md) "How it was checked", its "The Game Demos launcher (#790)" part.
 
 The map editor's menu was checked that way (#309), every run with `BF_MAPS_DIR` on a scratch folder
 of nine files (eight saved maps, one of them on a level the list hasn't, `zz_nowhere`, and a

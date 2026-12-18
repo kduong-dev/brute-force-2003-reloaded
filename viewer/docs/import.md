@@ -23,9 +23,11 @@ The research behind it (the two images here, the region check, the runtime reads
   copies nothing; an import that was stopped goes on from where it stopped.
 * Then the movies (#764, "The movies" below): with ffmpeg on the PC, the import converts the disc's 40
   movies into `game\converted\movies\` (1.45 GB more; about 1.5 minutes from the console, 2.5 on the
-  import screen, here). Reloaded doesn't include
+  import screen, here), then the title's Game Demos launcher into `game\converted\demos\` (#790, "The
+  Game Demos launcher" below: 0.47 GB, half a minute). Reloaded doesn't include
   ffmpeg: without it the screen says how to get it (`winget install Gyan.FFmpeg`, or ffmpeg.org's
-  `ffmpeg.exe` beside the exe), and Enter starts the game without the movies (the menu on black).
+  `ffmpeg.exe` beside the exe), and Enter starts the game without the movies (the menu on black) and
+  without the title's DEMOS.
   Dropping the image again, on the same window or later, converts them, copying nothing: an ffmpeg
   winget has just installed is found without starting Reloaded again.
 * Windows only (the product owner's decision for the first release).
@@ -260,6 +262,72 @@ ffmpeg installed meanwhile, and the message says so; closing the window is its f
 message come back. The console says where it was found: "on the system's PATH", "on the user's PATH",
 "in winget's Links folder".
 
+## The Game Demos launcher (#790)
+
+The title's DEMOS opens Microsoft's Xbox "Game Demos" launcher (`demos.xbe`, CDX: menu.md "Game Demos",
+`play_demos.rs`), drawn from its own files on the disc, none of which Reloaded reads as they are. After
+the movies, the import makes them once into `game\converted\demos\`, in the layout a developer's
+`tools/convert_demos.py` gives `decompiled\demos\`, the same conversion run by bf_play itself
+(`src/demos.rs`, in the lib; `bf/cdx.rs` reads `cdx.inx`, `bf/xpr.rs` reads `cdx.xpr`):
+
+| Made | From the disc | How |
+|---|---|---|
+| `ui\background.png`, `xbox_logo.png`, `arrow_up.png`, `arrow_down.png`, `select_bar.png`, `bar.png`, `loading_0.png`, `loading_1.png` | `cdxmedia\cdx.xpr` | its eight textures (XPR0; DXT3 and swizzled A8R8G8B8), the DXT colours widened as PIL widens them (`texture::Expand::Replicated`: the script's pictures pixel for pixel) |
+| `ui\arialuni.ttf` | `cdxmedia\ArialUni.Ttf` | copied |
+| `media\fx\fx.png`, `media\mech\mechassault.png` | the PNG previews `cdx.inx` names | copied, the path in lower case (`cdx::key_of`) |
+| `ui\sound_0.wav` ... `sound_5.wav` | `cdxmedia\cdx.xwb` | its six waves (`audio::xwb_wav`) |
+| `ui\ambient.wav` | `cdxmedia\ambient\ambient.wma` | ffmpeg, stereo at 44.1 kHz |
+| `videos\<stem>\0001.jpg ...`, `audio.wav`, `.done` | the videos `cdx.inx` names: `videos\Amped2.xmv`, `fable.xmv`, `halo2.bik`, `pso.xmv`, `sudeki.xmv` | ffmpeg: the first picture at 30 frames a second, JPEG quality 5, the first sound stereo at 44.1 kHz; Amped 2's black lead-in cut (`demos::TRIM`, 163 / 30 = 5.433 s: by time for the picture, by 260,784 samples at 48 kHz for the sound) |
+| `cdx.inx` | `cdxmedia\cdx.inx` | copied, last |
+
+From the PAL disc: 24 parts, 19,731 files, 0.47 GB (466,956,987 bytes), in 32.5 s after the movies on
+the console here (the videos 5 to 8 s each, the sound bed 0.2 s, the rest under 0.1 s).
+
+* **The same files as the script's:** every picture's pixels, every sound, the font, the previews, the
+  config, every frame and every `audio.wav` are the developer's `decompiled\demos\` byte for byte (19,726
+  of 19,731 files; PNGs by their pixels, as their encoders differ); a `.done` differs only in its line
+  ends (the script, Python on Windows, writes CR LF; the import LF; each reads the other's).
+* **Whole:** a video is made in `videos\.<stem>.part` and renamed when ffmpeg has ended well with frames
+  and an `audio.wav`, with a `.done` naming its frames and its cut ("3886", "trim 5.433 48000"); any
+  other file under `.<name>.part`, renamed when written. A video's folder is kept when its `.done` says
+  as many frames as it has and its cut (`demos::whole`, the script's check with the frames counted), any
+  other part when its file is there, the config when it is the disc's. So importing again makes only
+  what is missing, and a stop leaves no part half made.
+* **The config last** (Reloaded's own order): `play_demos.rs` reads the launcher only when `cdx.inx` is
+  there with its background and font, and without the launcher the title leaves DEMOS out, as the game's
+  title does when `d:\demos.xbe` isn't on the disc (menu.md "Game Demos": 0xf8a6f). So `cdx.inx` is
+  written once the parts that need ffmpeg have run, never while there's no ffmpeg: DEMOS appears with a
+  launcher that has its videos and its sound bed.
+* **Without ffmpeg** the pictures, the sounds, the font and the previews are made (they need none), and
+  the import's one message says what waits for it, the movies' and the launcher's together
+  (`movies::Missing::launcher`, play_import.rs `Converted::lines`):
+
+  ```
+  The movies and the Game Demos launcher weren't converted: that needs ffmpeg, a free program Reloaded doesn't include.
+  ...
+  Then drop the disc image on this window again: Reloaded converts the movies and the Game Demos launcher, and copies nothing it has already. ...
+  Without them the menu plays on black, and the opening movies, the credits, the briefings and the title's DEMOS are left out.
+  ```
+
+  With the movies there and the launcher waiting: "The Game Demos launcher wasn't converted: ..." and
+  "Until then the title's DEMOS is left out." A player's run waits on the words with "Press Enter to
+  continue without them." (without the movies: `CONTINUE`; without the launcher alone: "... without the
+  Game Demos launcher."; a launcher video that didn't convert: "Press Enter to continue.", the launcher
+  saying so on that video: "This video hasn't been converted. Drop the disc image on bf_play.exe to
+  convert it.").
+* **ffmpeg** is the movies', looked for once for both (`movies::Once`) and only when a part needs it, and
+  run as theirs is (`movies::run_ffmpeg`: no window, the job object, its progress read, Esc or the
+  window's close killing it within 0.1 s); the disc's videos and sound bed are read through `subfile`, or
+  copied out first (`movies::input_of`). A disc whose config doesn't read, or the drive without the room
+  (the videos at the movies' 0.8 MB a second of their length, the sound bed at 10 times its WMA's bytes:
+  a fit, it made 8.8), is said, and the files and the movies stay in. A disc without
+  `cdxmedia\cdx.inx` (a copy made without it) has no launcher: nothing is made, and the title leaves
+  DEMOS out.
+* **The videos' lengths**, for the bar and the room: a Bink's from its header (halo2: 4,704 frames at
+  29.97 make 4,709 at 30); an XMV's from its header's duration at +28, which is about twice the length
+  ffmpeg converts on this disc, so it is halved (a fit: fable's 208,608 for 3,131 frames, 104.4 s; within
+  3% for the four), less the cut.
+
 ## On the screen
 
 The game files' screen (play_game_files.rs, [game-files.md](game-files.md)) leads with the drop when the
@@ -276,10 +344,23 @@ the image again to go on from where it stopped." under them.
   already; ..."), the bar by the frames of all the movies, and the movie under it ("mb01, 21 of 40:
   3,609 of 3,982 frames (50% of the movies)"), with "Esc, or closing this window, stops the conversion;
   import the image again to convert the rest." under them.
+* **The Game Demos launcher** (#790): then "Converting the Game Demos launcher" over the movies' line,
+  what of it will be made ("The Game Demos launcher: 7 parts to make (5 videos, 11 min; about 0.59 GB),
+  17 there already; ..."), the bar by the frames of its videos, and the part under it ("videos/halo2, 4
+  of 7: 2,986 of 4,709 frames (51% of the launcher)"; a part without frames: "ui/ambient.wav, 1 of 7"),
+  the same Esc line under them. Over the plan, the movies' line when they converted some (it names the
+  ffmpeg both turns share), else the launcher's ffmpeg line ("Converting the Game Demos launcher with
+  ffmpeg ..."), not both: so the screen holds about the movies' turn's lines. With the PAL image's
+  lines the Esc line ends at row 701 or 697 of 720 (the movies' turn: 677); with both it was below the
+  window's edge. Without ffmpeg it is over at once, its parts that need none made.
 * **Done:** "The game's files are in", the summary ("Copied 173 files (1.17 GB) in 5.3 s, 222 MB/s"),
   the movies' ("Converted 40 movies (1.45 GB, 59,432 files) in 1 min 30 s with ffmpeg ...; 0 were there
-  already."), "Starting the game...". When the movies weren't all converted (no ffmpeg, a movie that
-  didn't convert), a player's run waits on the words with "Press Enter to continue without the movies."
+  already."), the launcher's ("Converted the Game Demos launcher (0.47 GB, 19,731 files) in 32.5 s with
+  ffmpeg ...", or "Converted 7 of the Game Demos launcher's 24 parts ...; 17 were there already."),
+  "Starting the game...". When the movies or the launcher weren't all converted (no ffmpeg, a movie or a
+  video that didn't convert), a player's run waits on the words with "Press Enter to continue without
+  the movies." (or "... without them.", "... without the Game Demos launcher.", "Press Enter to
+  continue.": play_import.rs `Converted::go_on`)
   (`Shown::waits`): Enter starts the game, and an image dropped on the window is imported again (copying
   nothing, converting what is missing); a test run goes on at once. The boot runs again in the same run,
   no restart (the product owner's choice):
@@ -306,8 +387,8 @@ the image again to go on from where it stopped." under them.
 ## The console
 
 `bf_play --import <image>` runs before anything else (no window, no settings file, no game file read)
-and exits with 0 once the files are in (whatever came of the movies: without ffmpeg it says how to get
-it, as the screen does), 1 when the image is refused or the copy stops, 2 with no image named. A
+and exits with 0 once the files are in (whatever came of the movies and the launcher: without ffmpeg it
+says how to get it, as the screen does), 1 when the image is refused or the copy stops, 2 with no image named. A
 relative path is taken from the working folder (`--import data` names that folder whole):
 
 ```
@@ -331,12 +412,24 @@ Converting the movies with ffmpeg 7.1-essentials_build-www.gyan.dev (C:\...\ffmp
     ...
     Tex_Intro_Final, 40 of 40: 1438 files, 23 MB, 1.6 s
 Converted 40 movies (1.45 GB, 59,432 files) in 1 min 30 s with ffmpeg 7.1-essentials_build-www.gyan.dev; 0 were there already.
+Converting the Game Demos launcher with ffmpeg 7.1-essentials_build-www.gyan.dev (C:\...\ffmpeg.exe, BF_FFMPEG).
+The Game Demos launcher: 24 parts to make (5 videos, 11 min; about 0.64 GB), 0 there already; 139.05 GB free on the drive.
+    ui/background.png, 1 of 24: 1 file, 178 KB, 0.0 s
+    ...
+    ui/ambient.wav, 18 of 24: 1 file, 57 MB, 0.2 s
+    videos/amped2, 19 of 24: 3888 files, 99 MB, 5.9 s
+    ...
+    cdx.inx, 24 of 24: 1 file, 8 KB, 0.0 s
+Converted the Game Demos launcher (0.47 GB, 19,731 files) in 32.5 s with ffmpeg 7.1-essentials_build-www.gyan.dev.
 The game's files are in C:\...\t763dev\run\game: start Brute Force Reloaded (bf_play.exe).
 ```
 
-Importing again says "All 173 files are there already" and "All 40 movies were there already: nothing
-was converted." A movie that doesn't convert is said on its line ("mb01, 21 of 40: didn't convert:
-...") and in a warning after.
+Importing again says "All 173 files are there already", "All 40 movies were there already: nothing
+was converted." and "The Game Demos launcher was there already: nothing was converted." A movie that
+doesn't convert is said on its line ("mb01, 21 of 40: didn't convert: ...") and in a warning after; a
+launcher's part the same ("videos/pso, 22 of 24: didn't convert: ..."). Without ffmpeg the launcher's
+plan line ends on what is made now ("... Without ffmpeg, the 17 that don't need it are made now, and
+the other 7 wait for it."), its 17 lines follow, and the one message for both comes after.
 
 A refusal goes to standard error, as the missing-files message does. The screen's import says the same
 on the console.
@@ -352,17 +445,19 @@ on the console.
   import runs as a player's drop runs it. A `BF_TEST_` hook, so a test run (the player's settings are left
   alone). A run with no screen to drop on (one that starts a map, or whose files are there and read)
   says so and exits with 1.
-* `BF_FFMPEG=<file>` (movies.rs `FFMPEG_HOOK`, #764): the ffmpeg the movies are converted with, over
+* `BF_FFMPEG=<file>` (movies.rs `FFMPEG_HOOK`, #764): the ffmpeg the movies and the Game Demos
+  launcher (#790) are converted with, over
   the one beside the exe, PATH's and the PATH Windows has now (`fresh_places`); a file that isn't there is said ("names an ffmpeg that isn't
   there") and no other is looked for, so a missing path tests the import without ffmpeg.
-  `tools/convert_movies.py` reads it too. Empty is unset.
+  `tools/convert_movies.py` reads it too (`tools/convert_demos.py` doesn't). Empty is unset.
 * `BF_TEST_IMPORT_WAIT=<frames>` (play_game_files.rs `WAIT_HOOK`, #764): a test run waits on an import whose
-  movies weren't all converted, as a player's run does (with its "Press Enter to continue without the
-  movies." line), and Enter is pressed that many frames into the wait, so the wait and the way on from
+  movies or launcher weren't all converted, as a player's run does (with its "Press Enter to continue
+  without ..." line), and Enter is pressed that many frames into the wait, so the wait and the way on from
   it are seen.
 * `BF_IMPORT_SHOTS=<folder>` (play_game_files.rs `SHOTS_HOOK`): the screen saved as the import goes,
   `01-screen.png` at its 10th frame, then `checked`, `copy-25`, `copy-50`, `copy-75`, `movies` and
-  `movies-50` (the movies' conversion started, and half way by the frames: #764) and `done`,
+  `movies-50` (the movies' conversion started, and half way by the frames: #764), `demos` and `demos-50`
+  (the launcher's, started and half way by its videos' frames: #790) and `done`,
   `refused` or `stopped`, numbered in order, each 4 frames after its moment at the soonest. A run whose
   import is refused or stops quits 20 frames after that shot, with 1; one whose import is done quits once
   the boot has read the files, unless `BF_MENU_SHOT` is set, whose menu shot ends it (play_menu.rs). A
@@ -375,7 +470,7 @@ on the console.
   no `refused` shot and no exit 1, so such a run needs its own bound.
 
 The images here (`D:\Emulators\Xbox\ISO\`) are opened read-only; a test's imported copy (1.2 GB, 2.7
-GB with the movies) goes in the agent's scratch folder and is deleted after. There is no ffmpeg on
+GB with the movies, 3.1 GB with the launcher) goes in the agent's scratch folder and is deleted after. There is no ffmpeg on
 PATH here: a test names imageio-ffmpeg's with `BF_FFMPEG` (`python -c "import imageio_ffmpeg;
 print(imageio_ffmpeg.get_ffmpeg_exe())"`).
 
@@ -521,3 +616,53 @@ installed on this PC: winget's id was checked with `winget show`, and its Links 
 changed for a test: the read is the unit test's), a second drop on the screen's wait (no hook drops
 twice: `take_drop`'s `copied`, kept across a drop that fails, is read, not run), and the Japan/Asia
 disc's movies.
+
+**The Game Demos launcher (#790)**: the exe copied into empty scratch folders, `BF_GAME_DIR`,
+`BF_SAVES_DIR` and `BF_MAPS_DIR` naming scratch folders, no `BF_DATA_DIR`, `BF_MUTE=1`, imageio-ffmpeg's
+ffmpeg 7.1 by `BF_FFMPEG`; the images read-only, their size and time the same after:
+
+* **Unit tests**: `bf::cdx` (the config's sections, keys and words; what it shows), `bf::xpr` (the
+  textures' headers; the DXT colours widened as PIL widens them), `demos` (ffmpeg's arguments; a video's
+  folder whole or not, its `.done` with LF or CR LF; without ffmpeg: what is made, what waits, the plan's
+  line, nothing temporary left; the config alone, "1 part to make", "1 file"; the progress and the
+  summary's words, no Python, ASCII only), movies.rs (the one message with the launcher's words), and
+  play_import.rs (the launcher's turn on the screen: the movies' line or the ffmpeg line, not both).
+* **The console** (`--import` the PAL image into an empty folder): 3 min 3 s in all, the movies 2 min 1
+  s, then the launcher's 24 parts in 32.5 s (each video 5 to 8 s), 19,731 files, 466,956,987 bytes.
+  Against the developer's `decompiled\demos\` (a Python check): no file on one side only; 19,726 the
+  same (the PNGs by their pixels, the rest byte for byte); the five `.done` different only in their line
+  ends. **Again:** 2.8 s, nothing copied or converted ("The Game Demos launcher was there already:
+  nothing was converted.").
+* **The launcher from that folder** (started in it, `BF_GAME_DIR` naming its `game\`): `BF_MENU_SHOT` of
+  the title on DEMOS, `demos` 0 and 1, `demos_menu` 0, `demos_videos` 1 at frame 200 (Fable's preview
+  playing) and 0 at 40 (Amped 2's, after the cut), Halo 2 fullscreen at 200 (`demo video sound` at gain
+  0.60 in `BF_SOUND_LOG`) and Amped 2 fullscreen at 60 (its picture): the seven are the same pixels as
+  the same shots of the dev tree's `decompiled\demos\` (`capture_diff.py frames`: 0 of 7 differ).
+* **Without ffmpeg** (`BF_FFMPEG` naming a file that isn't there, an empty folder): the 173 files in 22.7
+  s, the launcher's plan line and its 17 parts that need no ffmpeg, the one message for the movies and
+  the launcher, exit 0. On the screen (the image named on the command line, `BF_TEST_IMPORT_WAIT=40`,
+  `BF_IMPORT_SHOTS`): the same message with "Press Enter to continue without them.", then the title on
+  black with START alone (`BF_MENU_SCREEN=title BF_MENU_PICK=1` kept on START) and on the console
+  "demos: the Game Demos launcher isn't there (no converted demos\cdx.inx), so the title leaves DEMOS
+  out; importing the disc image again (drop it on bf_play.exe) converts it".
+* **Then with ffmpeg, on the screen** (that folder): the movies in 1 min 17 s, then "Converting the Game
+  Demos launcher", its 7 parts in 32.3 s ("Converted 7 of the Game Demos launcher's 24 parts ...; 17
+  were there already."), the `demos` and `demos-50` shots, the done screen, and the title with DEMOS.
+  That run's launcher turn had its Esc line below the window's edge (the movies' line and the ffmpeg
+  line both); with one of the two, two runs (a movie folder and a video taken away; a video alone) end
+  it at rows 701 and 697 of 720. The folder made in those goes (17 parts, then 7, then videos again)
+  is the developer's `decompiled\demos\` again (the same check).
+* **The dev tree** against main's f15043e exe (`BF_DATA_DIR`, so the developer's `decompiled\demos\`):
+  nine shots (the title on DEMOS, `demos` 0 and 1, `demos_menu` 0 and 1, `demos_videos` 0 at 40 and 1
+  at 200, Halo 2 fullscreen at 200, Tao Feng's popup at 80) and a 120-frame capture
+  (`BF_MENU_PRESS="down@0.5;a@1.0;down@3.0;a@4.0"`: DEMOS, the launcher, Videos, its list with Amped 2's
+  preview): 0 differ.
+* **The Japan/Asia disc** (`--import` into an empty folder): its launcher is larger, 36 parts (a
+  Japanese / English main list, 11 videos, 6 more previews), 45,526 files, 1.22 GB in 1 min 34 s, all
+  made. From that folder: its main list, its Videos list in Japanese (ArialUni's glyphs) scrolled with
+  its arrows, its previews, and True Fantasy Live Online fullscreen. (Its movie `jpn_warning_copy`
+  didn't convert: #764's conversion, not this ticket's.)
+
+**Not checked (#790):** Esc during the launcher's turn (no input in an agent's run; it is the window's
+close's stop), a launcher video that fails part way (its words in a unit test), "not enough room" on a
+real drive, and the US disc (none here).

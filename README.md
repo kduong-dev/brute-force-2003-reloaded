@@ -49,9 +49,12 @@ The import ends by converting the disc's 40 movies (the menu's background, the o
 the briefings) into `game\converted\movies\` with [ffmpeg](https://ffmpeg.org), which Reloaded doesn't
 include: install it with `winget install Gyan.FFmpeg`, or put ffmpeg.org's `ffmpeg.exe` beside
 `bf_play.exe`. It takes about 1.5 minutes from the console, 2.5 on the import screen, and 1.45 GB
-(59,432 files) more. Without ffmpeg the files are imported all the same and the game plays without the
-movies (the menu on black); dropping the image again, on the import's window or on `bf_play.exe`
-later, converts them (an ffmpeg winget has just installed is found without starting Reloaded again).
+(59,432 files) more. Then it makes the title's Game Demos launcher (DEMOS: its pictures, sounds and five
+demo videos) into `game\converted\demos\`, in about half a minute and 0.47 GB (19,731 files) more.
+Without ffmpeg the files are imported all the same and the game plays without the movies (the menu on
+black) and without DEMOS on the title; dropping the image again, on the import's window or on
+`bf_play.exe` later, converts them (an ffmpeg winget has just installed is found without starting
+Reloaded again).
 
 To build and run from the source:
 
@@ -74,7 +77,8 @@ Demos launcher needs `python tools/convert_demos.py` (its UI pictures, sounds an
 demo videos, in `decompiled/demos/`). Extracted and
 converted files go in `decompiled/`, which stays out of the repository
 (`python tools/build_decompiled.py` regenerates most of it); a player's copy has its converted
-movies in `game\converted\` beside the exe instead, which the import makes the same way.
+movies and launcher in `game\converted\` beside the exe instead, which the import makes the same way
+(bf_play itself, no Python: [import.md](viewer/docs/import.md)).
 
 ### Building
 
