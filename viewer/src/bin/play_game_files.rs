@@ -130,6 +130,10 @@ const BAR_TRACK: Color = Color::srgb(35.0 / 255.0, 52.0 / 255.0, 66.0 / 255.0);
 const BAR_FILL: Color = Color::srgb(153.0 / 255.0, 209.0 / 255.0, 251.0 / 255.0);
 /// The quit line under the message (Reloaded's own words).
 const QUIT: &str = "Press Esc, or close this window, to quit.";
+/// Where Reloaded's version (#765, play_release.rs `VERSION`) sits on the screen: its top (640 x 480
+/// units), its right edge the message's (`LEFT` + `WIDTH`, 600). Reloaded's own layout, the title's
+/// corner too (play_menu.rs `VERSION_CORNER`).
+const VERSION_TOP: f32 = 444.0;
 
 /// What `wait` found, for play_menu.rs `finish_boot`.
 pub enum Screen {
@@ -558,6 +562,9 @@ fn lay_out(world: &mut World, shown: &mut Shown, status: Option<&Status>) {
             (fill, line(world, panel, Kind::Text, String::new()))
         });
         line(world, panel, Kind::Note, laid.2.to_string());
+        // (Reloaded's version in the screen's bottom-right corner, #765: play_release.rs)
+        let version = line(world, panel, Kind::Note, super::release::VERSION.into());
+        world.entity_mut(version).insert(Node { position_type: PositionType::Absolute, right: Val::Px(0.0), top: Val::Px(VERSION_TOP - TOP), ..default() });
         shown.panel = Some(panel);
         shown.laid = laid;
     }
