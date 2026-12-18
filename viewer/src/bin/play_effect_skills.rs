@@ -138,7 +138,8 @@ const MCTAVISH_RECOVERY: f32 = 1.1;
 /// Ghent's, and the demo's Terrorist class's) and the Molotov Mutant's Self-Destruct
 /// (play_molotov_mutant.rs, #211: the campaign's Molotov Mutants', and the demo's Mutant Horde
 /// class's), Edward Kingman's passive briefcase skill (play_kingman.rs: CSKILL_KINGMAN 5, the
-/// campaign Kingman types'; the demo's Kingman class carries Tex's Berserker, #407). The campaign squad's four stay the
+/// campaign Kingman types'; the demo's Kingman class carries Tex's Berserker, #407) and the deathmatch Seers' Phase
+/// (play_phase.rs, #206: CSKILL_PHASE 10, the Seer Follower's, the Seer Priest's and the Shadoon's). The campaign squad's four stay the
 /// squad's, found by name (the squad menu's rule, #302), which `own_type` keeps apart. One of the
 /// family's three dispatch points, an arm a class (`kind`, this, `give_defaults`).
 pub fn own_type_skill(data: Option<&SkillData>) -> Option<&SkillData> {
@@ -146,7 +147,7 @@ pub fn own_type_skill(data: Option<&SkillData>) -> Option<&SkillData> {
                              | skills::CSKILL_SPIRIT_OF_GARNER | wrath::CSKILL_WRATH | breath::CSKILL_BREATH_OF_VENGAR | cloak::CSKILL_CLOAK
                              | skills::CSKILL_BRUTUS | skills::CSKILL_FLINT | skills::CSKILL_HAWK
                              | skills::CSKILL_TRACKING | molotov::CSKILL_MOLOTOV_MUTANT | corpse_eater::CSKILL_CORPSE_EATER
-                             | ground_pound::CSKILL_BOSS_SUPERMUTANT | kingman::CSKILL_KINGMAN))
+                             | ground_pound::CSKILL_BOSS_SUPERMUTANT | kingman::CSKILL_KINGMAN | phase::CSKILL_PHASE))
 }
 
 /// The cost and recovery BF_TEST_GIVE_SKILL gives a skill class when its value names none: those of
@@ -158,7 +159,8 @@ pub fn own_type_skill(data: Option<&SkillData>) -> Option<&SkillData> {
 /// the deathmatch Tex's 6.5 and 1.2 for the Berserker, objecttypes-dm.xml line 51, as the
 /// demo's Kingman class has them, #407; Gunthar Ghent's 6 and 1.5 for the Cloak, objecttypes-dm.xml
 /// line 415, as the demo's Terrorist class has them, #205; the Molotov Mutants' 3 and 1.5, e23's
-/// h_f0c5e50e and the demo's class, #211; the Confed Marine's 55 and 2.3 for the Orbital Beam and any
+/// h_f0c5e50e and the demo's class, #211; the Seer Priest's 16 and 1.07 for the Phase, objecttypes-dm.xml
+/// h_1a552c2a, #206; the Confed Marine's 55 and 2.3 for the Orbital Beam and any
 /// other set). The squad's three other sets' are the squad deathmatch squad's (#412: Brutus's Spirit
 /// of Vengar 2.5 and 1.1, Flint's Advanced Targeting 6.5 and 0.8, Hawk's Stealth 4 and 1.1,
 /// objecttypes-sdm_bf.xml; docs/skills/stamina.md's table). One of the family's dispatch points
@@ -180,6 +182,7 @@ fn give_defaults(set: i64) -> (f32, f32) {
         corpse_eater::CSKILL_CORPSE_EATER => (corpse_eater::MUTANT_COST, corpse_eater::MUTANT_RECOVERY),
         ground_pound::CSKILL_BOSS_SUPERMUTANT => (ground_pound::SUPERMUTANT_COST, ground_pound::SUPERMUTANT_RECOVERY),
         kingman::CSKILL_KINGMAN => (kingman::KINGMAN_COST, kingman::KINGMAN_RECOVERY),
+        phase::CSKILL_PHASE => (phase::PRIEST_COST, phase::PRIEST_RECOVERY),
         _ => (MARINE_COST, MARINE_RECOVERY),
     }
 }
@@ -223,8 +226,8 @@ fn test_give_skill(mut player: ResMut<Player>, game: Res<GameData>, mut done: Re
 /// The skill object of an effect skill's skill-set, with game-options' `<combat-skills>`
 /// (`Skill::new`, FUN_0012e590's jump table): the Orbital Beam's, the Air Strike's
 /// (play_air_strike.rs), the ferals' Spirit of Vengar and Spirit of Garner (play_skills.rs
-/// `spirit_kind`), the Wrath of Garner's (play_wrath.rs), the Breath of Vengar's (play_breath.rs) and
-/// Gunthar Ghent's Cloak (play_cloak.rs);
+/// `spirit_kind`), the Wrath of Garner's (play_wrath.rs), the Breath of Vengar's (play_breath.rs),
+/// Gunthar Ghent's Cloak (play_cloak.rs) and the Seers' Phase (play_phase.rs, #206);
 /// None for any other. One of the family's dispatch points (this, `own_type_skill`,
 /// `give_defaults`).
 pub fn kind(skill_set: i64, settings: &CombatSkills) -> Option<Box<dyn SkillKind>> {
@@ -240,6 +243,7 @@ pub fn kind(skill_set: i64, settings: &CombatSkills) -> Option<Box<dyn SkillKind
         corpse_eater::CSKILL_CORPSE_EATER => Some(corpse_eater::kind(settings)),
         ground_pound::CSKILL_BOSS_SUPERMUTANT => Some(ground_pound::kind(settings)),
         kingman::CSKILL_KINGMAN => Some(kingman::kind(settings)),
+        phase::CSKILL_PHASE => Some(phase::kind(settings)),
         _ => None,
     }
 }
@@ -722,6 +726,24 @@ mod tests {
         assert_eq!(give_defaults(9), (55.0, 2.3));
         assert_eq!(parse_give("13"), Some((13, 33.0, 2.8)));
         assert_eq!(parse_give("13, 40"), Some((13, 40.0, 2.8)));
+    }
+
+    /// The Phase (#206) through the family's three dispatch points: the factory's arm makes its skill
+    /// (the name "Phase", the scope view's flag 1, no effect record and no attack), the deathmatch Seers'
+    /// types, whose skill-set is 10, get it from their type, and the hook's defaults are the Seer
+    /// Priest's 16 and 1.07.
+    #[test]
+    fn the_phase_is_dispatched() {
+        for (cost, recovery) in [(12.0, 0.8), (16.0, 1.07), (25.0, 1.67)] {
+            let seer = SkillData { skill_set: super::super::phase::CSKILL_PHASE, cost, recovery, ..Default::default() };
+            assert!(own_type_skill(Some(&seer)).is_some(), "{cost}");
+            let skill = skills::Skill::new(Some(&seer), &CombatSkills::default());
+            assert_eq!((skill.name(), skill.data.as_ref().map(|d| d.cost)), (Some(0xE051_5390), Some(cost)));
+        }
+        let k = kind(10, &CombatSkills::default()).expect("the Phase");
+        assert_eq!((k.name(), k.scope_view(), k.effect_data().is_none(), k.attack_skill()), (0xE051_5390, 1, true, false));
+        assert_eq!(give_defaults(10), (16.0, 1.07));
+        assert_eq!(parse_give("10"), Some((10, 16.0, 1.07)));
     }
 
     /// The Breath of Vengar (#204) through the family's three dispatch points: the factory's arm makes

@@ -1548,6 +1548,7 @@ fn main() {
         .add_plugins(skills::plugin)
         .add_plugins(effect_skills::plugin)
         .add_plugins(corpse_eater::plugin)
+        .add_plugins(phase::plugin)
         .add_plugins(ground_pound::plugin)
         .add_plugins(bio::plugin)
         .add_plugins(molotov::plugin)
@@ -1820,6 +1821,10 @@ mod cloak;
 mod molotov;
 #[path = "play_corpse_eater.rs"]
 mod corpse_eater;
+#[path = "play_phase.rs"]
+mod phase;
+#[path = "play_char_fade.rs"]
+mod char_fade;
 #[path = "play_bio.rs"]
 mod bio;
 #[path = "play_background.rs"]
@@ -3512,8 +3517,9 @@ struct Loaded {
     /// a special use's clips (#145, play_special_use.rs `clips`): by the start's variant (MT 37 and
     /// 38 the high, MT 39 the low) and the stance (w1, w2), the start, the loop (its next-motion, MT
     /// 41) and the end (the loop's transition for MT 40): Hawk's `bypass_start`, `bypass_idle_hi` /
-    /// `bypass_idle_lo` and `bypass_stop`; Tex's `disarm_hi_*` (38) and `disarm_lo_*` (39). Empty for a
-    /// type without special actions
+    /// `bypass_idle_lo` and `bypass_stop`; Tex's `disarm_hi_*` (38) and `disarm_lo_*` (39); the
+    /// deathmatch Seers' MT 38 `teleport_start`, `teleport_idle` and `teleport_stop`, their Phase's chain
+    /// (#206, play_phase.rs `posed`). Empty for a type without special actions or the Phase
     special_clips: [[[Option<OverlayClip>; 3]; 2]; 3],
     /// its type's OMT_MELEE_ATTACK_A overlay (#145, play_power_blade.rs `Clips`): Hawk's
     /// `Sc_w1/w2_silent_kill`, the Power Blade's swing, with the weapon it strikes with and its blend.
@@ -3788,6 +3794,10 @@ struct Player {
     stamina: f32,
     max_stamina: f32,
     skill: skills::Skill,
+    /// how much of it is drawn while it fades out of the world and back in (char+0x734..+0x73c,
+    /// FUN_0011bd00; play_char_fade.rs): the Phase's (#206), shown otherwise. Stepped by play_skills.rs
+    /// `step`, drawn by play_stealth.rs `fade_bodies`
+    fade: char_fade::CharFade,
     /// its power-ups (#15, play_powerups.rs): the modifiers BRUTE and FORCE POWER put on it (the
     /// game's list at char+0x55c) and the shells their material controllers draw it with
     powers: powerups::Powers,
@@ -4270,6 +4280,7 @@ impl Player {
             follow: Default::default(),
             goals: Default::default(),
             body: Default::default(),
+            fade: Default::default(),
             special: None,
             special_goal: None,
             special_events: vec![],
@@ -5369,6 +5380,8 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
     // a new world: a new chatter manager (world+0xbe8, FUN_00140870 as the world is made): no line
     // playing or waiting, no mute, the variant history empty (play_chatter.rs)
     commands.insert_resource(chatter::Chatter::default());
+    // (and the Phase's draws start over, its copy of the game's random state: play_phase.rs `new_world`)
+    phase::new_world();
     // the slide dust, ready before anyone slides
     if let Some(&fx) = game.0.effect_types.get(&SLIDE_EFFECT).and_then(|l| l.first()) {
         ale.load(&mut game.0, &mut images, &mut materials, fx);
@@ -6231,6 +6244,9 @@ fn spawn_unit(commands: &mut Commands, p: &mut Player, game: &mut Game, assets: 
     p.skill = skills::Skill::new(game.character_skills.get(name).or(own_skill), &game.combat_skills);
     p.max_stamina = p.skill.data.as_ref().map_or(ty.as_ref().map_or(100.0, |t| t.max_stamina.max(1.0)), |d| d.max_stamina.max(1.0));
     p.stamina = p.max_stamina;
+    // (drawn whole: the character's reset, FUN_00110d30 at 0x111c3f, play_char_fade.rs; a Seer killed
+    // in his Phase's fade comes back seen)
+    p.fade = Default::default();
     p.scope_sounds = game.character_scope_sounds.get(name).copied().unwrap_or((0, 0));
     p.snipe_sound = game.character_snipe_sound.get(name).and_then(|&id| game.sounds.pcm(id).map(|(r, pcm)| (id, pcm.len() as f32 / r as f32)));
     p.kneel_jitter = 1.5 * p.random(1000) as f32 / 1000.0;
@@ -9346,6 +9362,15 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
             }
         }
     }
+    // the Phase's teleport chain (#206, play_phase.rs `posed`): MT 38's clips of the same table, laid over
+    // the whole body as the special use's are, the start fading in, the idle and the stop joined, the stop
+    // fading out; its own lift
+    if let Some((c, t, blend)) = phase::posed(p, l) {
+        apply_overlay_blend(&mut pose, &l.model, game, c, t, true, true, blend);
+        if let Some(lift) = clip_lift_at(l, c.clip, t) {
+            p.lift_now += (lift - p.lift_now) * overlay_weight(c, t, blend);
+        }
+    }
     // the arms exchanged while Kingman holds his left-side gun (the demo's own, #410,
     // play_mirror_arm.rs `MirrorArm::swap`): his left arm carries it, swings it, reloads it and goes
     // up to aim it as the clips and the overlays above have his right do it, mirrored across the
@@ -9383,7 +9408,7 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     let held = l.weapons.get(p.weapon).and_then(|w| w.in_hand.map(|h| (w, h)));
     let want_aim = if upper_aim && armed && p.switching.is_none() && p.reloading.is_none() && p.throwing.is_none() && p.using.is_none()
         && p.skill.toggling.is_none() && p.gun_use.is_none() && p.goals.alert.overlay().is_none() && !special_use::holds(p)
-        && p.blade.is_none() { 1.0 } else { 0.0 };
+        && p.blade.is_none() && !phase::holds(p) { 1.0 } else { 0.0 };
     p.aim_weight += (want_aim - p.aim_weight) * (1.0 - (-10.0 * dt).exp());
     match held {
         Some((w, (hb, r, t))) if p.aim_weight > 0.01 && !l.arm_chain.is_empty() => {

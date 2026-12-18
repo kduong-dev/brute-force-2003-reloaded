@@ -34,7 +34,11 @@ FLAME to himself and a cloud when a hostile comes within 5 m, the same cloud if 
 Filthy and Ugly Mutants' Corpse Eater (#210, `src/bin/play_corpse_eater.rs`: [below](corpse-eater.md)), the m03 mutants'
 eating in the product owner's design for a player: V next to a body kneels him over it through the `eat_start` /
 `eat_idle` / `eat_stop` chain, the gore effect at his left hand at the loop's three events, 6 HP a second (the
-demo's value: the class has no heal and the data no rate), exposed until V again or he moves off the body.
+demo's value: the class has no heal and the data no rate), exposed until V again or he moves off the body, and
+the deathmatch Seers' Phase (#206, `src/bin/play_phase.rs`: [below](phase.md)), a 2 s teleport to one of the
+level's free start points, drawn at random: the Seer fades out over a second through his `teleport_start` chain,
+the `seerez` effect gathers where he stood, and he is moved, cut to and faded back in at the new point. Its fade is
+the character fade every character has (`src/bin/play_char_fade.rs`, [play/character-fade.md](../play/character-fade.md)).
 And for every character nobody controls, the NPC skills (#374, `src/bin/play_special_goals.rs`:
 [below](npc-skills.md)): their skills are stepped, a toggle clip's events reach the skill through the character's
 event handler, and the Molotov Mutant's GOAL_ATTACK_MOLOTOV and the Supermutant's GOAL_ATTACK_SM_GROUNDSHAKE send the
@@ -68,6 +72,7 @@ and stamina", "HUD", "AI" and, for Brutus's view, "Effects / ALE") and the data,
 * [McTavish's Tracking (#207)](mctavishs-tracking.md)
 * [The Molotov Mutant's Self-Destruct (#211)](molotov-mutant.md)
 * [The Mutants' Corpse Eater (#210)](corpse-eater.md)
+* [The Seers' Phase (#206)](phase.md)
 * [NPC skills: the command path, the boss event path, the AI's goals and a pose cut short (#374)](npc-skills.md)
 * [Edward Kingman's briefcase (CSKILL_KINGMAN 5) and the population trigger](kingman.md)
 * [How it was checked (and, per skill, what each take showed)](how-it-was-checked.md)

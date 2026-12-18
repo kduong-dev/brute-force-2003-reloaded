@@ -18,7 +18,7 @@
   2.9 / 1.05 and 3.3 / 1, [the ferals' skills](ferals-spirits.md); 13, the Wrath of Garner, #208: the
   Outcast Shaman's 33 and 2.8; 8, Gunthar Ghent's Cloak, #205: his 6 and 1.5; 12, McTavish's Tracking,
   #207: his 10 and 1.1, [his page](mctavishs-tracking.md); 20, the Molotov Mutant's Self-Destruct, #211: his
-  3 and 1.5, [his page](molotov-mutant.md); 16, the corpse eater, #210: the m03 mutants' 3 and 1.5, [the page](corpse-eater.md)). A type of its own with the
+  3 and 1.5, [his page](molotov-mutant.md); 16, the corpse eater, #210: the m03 mutants' 3 and 1.5, [the page](corpse-eater.md); 10, the Phase, #206: the Seer Priest's 16 and 1.07, [the page](phase.md)). A type of its own with the
   Orbital Beam (the Confed Marine: `BF_TEST_SQUAD="3:confed marine@sdm_ferg"`) or the Air Strike
   (the Militia: `BF_TEST_SQUAD="3:militia@sdm_ferg"`) has it from its type ([Other characters'
   skills](other-characters-skills.md), [The Air Strike](air-strike.md)), and so does a Feral
@@ -29,7 +29,10 @@
   on the test map: [his Cloak](ghents-cloak.md)), and McTavish the Tracking
   (`BF_TEST_SQUAD_SLOT="0.3,me,mctavish@sdm_ferg"`: [his page](mctavishs-tracking.md)), as does the demo's Terrorist class (`BF_CHARACTER=flint
   BF_TEST_SQUAD_PRESET="0.3,terrorist_cell"`), and the Molotov Mutant of the demo's Mutant Horde
-  (`BF_TEST_SQUAD_PRESET="0.3,mutant_horde"`: [his page](molotov-mutant.md)), and so do the demo's Filthy Mutant and Ugly Mutant, the corpse eater (`BF_TEST_SQUAD_SLOT="0.3,me,mp_mutant_filthy"` or `,mp_mutant_ugly`: [the feed](corpse-eater.md)).
+  (`BF_TEST_SQUAD_PRESET="0.3,mutant_horde"`: [his page](molotov-mutant.md)), and so do the demo's Filthy Mutant and Ugly Mutant, the corpse eater (`BF_TEST_SQUAD_SLOT="0.3,me,mp_mutant_filthy"` or `,mp_mutant_ugly`: [the feed](corpse-eater.md)), and the deathmatch Seers the Phase (`BF_MAP=mp1 BF_TEST_SQUAD_SLOT="0.3,me,h_1a552c2a"`, the Priest; `h_ec4569c4` the Follower, `h_f1dead6f` the Shadoon: [the Phase](phase.md)).
+* `BF_TEST_PHASE_POINT=<index|h_name>` (#206): the Phase's pick takes that start point (its place in
+  `Arena::starts`, 0-based, or its name) when it is free, as the xemu takes seeded the game's draw; a
+  held one leaves it to the draw (mp1's h_091cc859 is 10, h_ff763cd6 1: [the Phase](phase.md)).
 * `BF_SKILL_CHATTER=<percent>`: the skill lines' `probability` (100: every line the rest of the
   chatter gate lets through), to hear them.
 * `BF_SKILL_LOG=1`: each toggle command (the key's, at 0, a skill's own) and its answer, each
@@ -49,7 +52,11 @@
   transition, busy, the stamina under 33 x 3), the pose and the end by its timer; for the Cloak
   (#205) each refusal and why (under 10%, mid-fade with the level), each shot's cost and the time
   the factor takes to climb back to 1, and in the half-second line his controller's state, level,
-  visibility, skin and refraction as Hawk's.
+  visibility, skin and refraction as Hawk's. For the Phase (#206) each refusal and why (no MT 38
+  transition, busy, the stamina not over 2 x the cost, no start point free, on already), the pick (the
+  point, its index, the hook's or drawn of how many free), the fade-out and the chain's clips, each clip's
+  end, the move (the distance, the feet against the point's height, the facing, what MT 40 cut) and every
+  frame of the Phase the timer, the alpha and its state, the feet, the stamina and the chain's clip.
 * `BF_TEST_STEALTH_FLASH=<s>[,<s>...]`: gives every stealthed Hawk (and every cloaked Gunthar Ghent,
   #205: `skills::cloaks`) a round's flash at those times
   (her factor to 0, as a shot, through her skill's +0xb0 with a gun of no damage: nothing fired,

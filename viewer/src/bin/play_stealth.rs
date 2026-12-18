@@ -313,13 +313,14 @@ fn see_through(m: &mut StandardMaterial, images: &mut Assets<Image>, textures: &
     m.base_color.set_alpha(alpha);
 }
 
-/// Whether `u`'s body can be drawn see-through: a cloak, Hawk's or Gunthar Ghent's (`skills::cloaks`), or the follow
-/// camera's fade of the squad's four (any of them can be the one it follows, or stand between it
-/// and that one: play_camera.rs `body_alpha`). The game's depth fade takes any character between
+/// Whether `u`'s body can be drawn see-through: a cloak, Hawk's or Gunthar Ghent's (`skills::cloaks`), the
+/// character fade (play_char_fade.rs: a Seer's Phase, `phase::fades`, an NPC Seer's too, or any fade under
+/// way), or the follow camera's fade of the squad's four (any of them can be the one it follows, or stand
+/// between it and that one: play_camera.rs `body_alpha`). The game's depth fade takes any character between
 /// the camera and the one it follows (FUN_00116340); the demo the squad's, whose bodies these
 /// copies are made for (an NPC or enemy there is drawn whole).
 fn fades(u: &Player) -> bool {
-    skills::cloaks(u) || (u.character < SQUAD && u.npc.is_none())
+    skills::cloaks(u) || phase::fades(u) || !u.fade.whole() || (u.character < SQUAD && u.npc.is_none())
 }
 
 /// The copies of a fading character's parts (`fades`), made once its model shows: a
@@ -449,8 +450,9 @@ fn fade_bodies(mut commands: Commands, player: Res<Player>, squad: Res<Squad>, c
         }
         // her skin's controller x the follow camera's (FUN_00116480 draws at the spawn fade x the
         // camera's alpha, and each controller multiplies its own in, 0x213120; the guns she holds
-        // and carries too, 0x212d60: todo/126 answers.md Q6)
-        let shown = skills::opacity(u) * camera::body_alpha(u, &player, follow_view);
+        // and carries too, 0x212d60: todo/126 answers.md Q6), x the character fade (char+0x738, the
+        // Phase's: 0x1164cf, play_char_fade.rs, #206)
+        let shown = u.fade.alpha() * skills::opacity(u) * camera::body_alpha(u, &player, follow_view);
         if shown >= 1.0 {
             let back: Vec<AssetId<StandardMaterial>> = made.iter().filter(|(_, k)| k.root == l.root).map(|(id, _)| *id).collect();
             for id in &back {

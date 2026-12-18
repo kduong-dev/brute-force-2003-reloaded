@@ -1773,7 +1773,8 @@ pub fn raise(p: &mut Player, l: &Loaded, game: &Game, pose: &mut [(Quat, Vec3)],
     r.lag = lag;
     let pair = r.pair.map_or(pair, |was| [0, 1].map(|i| was[i].lerp(pair[i], ks)));
     r.pair = Some(pair);
-    let whole = special_use::holds(p);
+    // (a whole-body chain: a special use's, or the Phase's teleport, #206)
+    let whole = special_use::holds(p) || phase::holds(p);
     r.on += (if whole { 0.0 } else { 1.0 } - r.on) * ks;
     for h in 0..2 {
         r.arms[h] += (if busy(h) { 0.0 } else { 1.0 } - r.arms[h]) * ks;
