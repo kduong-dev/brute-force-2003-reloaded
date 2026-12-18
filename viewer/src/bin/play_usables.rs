@@ -181,6 +181,9 @@ pub(super) struct Usable {
     /// reach, the ring and the line are measured from its hull where it is now (`in_front`, `ring_at`,
     /// `sees`); it goes dead with it (`offered`). None for everything else
     vehicle: Option<vehicles::Vehicle>,
+    /// what `vehicle` is (#562): a hummer, or a chopper (play_chopper.rs), whose prompt and ride are its own; a hummer's for
+    /// everything that isn't a vehicle
+    craft: vehicles::Craft,
 }
 
 /// What the usable of a turret the map editor placed (#538) knows of the turret: its name
@@ -214,7 +217,7 @@ impl Usable {
         let special = b.special.as_ref().map(|s| special_use::Object::new(b.name, s, origin, reach, button.unwrap_or(origin), &label));
         let u = Usable { name: b.name, panel: !b.console, label, signal: b.signal, data: b.data, button: button.unwrap_or(origin),
                          reach: reach.unwrap_or(origin), facing, home: [button.unwrap_or(origin), reach.unwrap_or(origin)], action: if special.is_some() { RACT_SPECIAL_USE } else { 1 }, opens, used: false,
-                         hold: if b.console { HOLD } else { PANEL_HOLD }, special, turret: None, vehicle: None };
+                         hold: if b.console { HOLD } else { PANEL_HOLD }, special, turret: None, vehicle: None, craft: default() };
         if log {
             let what = match u.special.as_ref() {
                 Some(o) => format!("special use ({:?}, type h_{:08x}, action {}, {} s{})", u.label, b.kind, o.action, o.time, if o.low { ", low" } else { "" }),
@@ -329,7 +332,7 @@ impl Usable {
     pub(super) fn of_turret(turret: TurretUse, label: String, origin: Vec3, pivot_up: f32) -> Usable {
         let point = origin + Vec3::Y * pivot_up;
         Usable { name: turret.name, panel: false, label, signal: 0, data: 0, button: point, reach: point, facing: None, home: [point; 2], action: 1, opens: vec![], used: false,
-                 hold: HOLD, special: None, turret: Some(turret), vehicle: None }
+                 hold: HOLD, special: None, turret: Some(turret), vehicle: None, craft: default() }
     }
 
     /// The usable of a hummer (#554, play_vehicles.rs), the demo's own as a placed turret's is: the prompt `vehicles::PROMPT` after "Hold [X]", the
@@ -338,7 +341,13 @@ impl Usable {
     pub(super) fn of_vehicle(v: vehicles::Vehicle) -> Usable {
         let at = v.rest.w_axis.truncate() + Vec3::Y * vehicles::DOOR_UP;
         Usable { name: v.name, panel: false, label: vehicles::LABEL.to_string(), signal: 0, data: 0, button: at, reach: at, facing: None, home: [at; 2], action: 1, opens: vec![],
-                 used: false, hold: HOLD, special: None, turret: None, vehicle: Some(v) }
+                 used: false, hold: HOLD, special: None, turret: None, vehicle: Some(v), craft: vehicles::Craft::Hummer }
+    }
+
+    /// The usable of a chopper (#562, play_chopper.rs): a hummer's (`of_vehicle`: the reach from its hull, any side, the console's hold), its
+    /// prompt `chopper::PROMPT` ("Hold [X] to fly the chopper.") and its label `chopper::LABEL`, Reloaded's own English.
+    pub(super) fn of_chopper(v: vehicles::Vehicle) -> Usable {
+        Usable { label: super::chopper::LABEL.to_string(), craft: vehicles::Craft::Chopper, ..Usable::of_vehicle(v) }
     }
 
     /// Whether it's offered at all: its reticule-action is 1, or 6 with a special use's fields (#145),
@@ -454,14 +463,21 @@ impl Usables {
         std::mem::take(&mut self.rides)
     }
 
-    /// The map's hummers, in the level's order (#554), then those the map editor put down, in the order they were made (#662).
+    /// The map's hummers, in the level's order (#554), then those the map editor put down, in the order they were made (#662). Not its
+    /// choppers (#562, `choppers`): what reads this is the hummers' own (their damage, wreck and liquids, the editor's selection, the log).
     pub(super) fn vehicles(&self) -> impl Iterator<Item = &vehicles::Vehicle> {
-        self.list.iter().filter_map(|u| u.vehicle.as_ref())
+        self.list.iter().filter(|u| u.craft == vehicles::Craft::Hummer).filter_map(|u| u.vehicle.as_ref())
     }
 
     /// The hummer placed under `name` (#554).
     pub(super) fn vehicle(&self, name: u32) -> Option<&vehicles::Vehicle> {
         self.vehicles().find(|v| v.name == name)
+    }
+
+    /// The vehicle of any craft placed under `name` and what it is (#562): what a completed hold, or BF_TEST_VEHICLE_ENTER with a name, gets
+    /// into (play_vehicles.rs `control`).
+    pub(super) fn ride(&self, name: u32) -> Option<(&vehicles::Vehicle, vehicles::Craft)> {
+        self.list.iter().find_map(|u| u.vehicle.as_ref().filter(|v| v.name == name).map(|v| (v, u.craft)))
     }
 
     /// The level's console or wall panel `name` (its level object's name, 0 for none) where the map editor's
@@ -487,11 +503,13 @@ impl Usables {
     }
 
     /// The level's usable objects, in the file's order (`Level::buttons`), listed by BF_DOOR_LOG, then its
-    /// hummers (`vehicles::of_level`, #554); `doors` are the level's, for the doors each one's signal reaches.
+    /// hummers (`vehicles::of_level`, #554) and its choppers (`chopper::of_level`, #562); `doors` are the level's, for the doors each
+    /// one's signal reaches.
     pub(super) fn new(level: &Level, game: &Game, doors: &[DoorState]) -> Usables {
         let log = std::env::var("BF_DOOR_LOG").is_ok();
         let mut list: Vec<Usable> = level.buttons.iter().map(|b| Usable::new(b, level, game, doors, log)).collect();
         list.extend(vehicles::of_level(level, game).into_iter().map(Usable::of_vehicle));
+        list.extend(super::chopper::of_level(level, game).into_iter().map(Usable::of_chopper));
         Usables { list, log, ..default() }
     }
 
@@ -631,9 +649,10 @@ fn target(usables: Option<ResMut<Usables>>, mut tr: ResMut<triggers::Triggers>, 
                 use_panel.prompt = special_use::prompt(case, o, &squad.0, &game.0);
                 use_panel.ring.colour = special_use::ring_colour(case);
             }
-            // (a hummer's: "Hold [X] to drive the hummer.", the demo's own words, #554)
+            // (a hummer's: "Hold [X] to drive the hummer.", Reloaded's own words, #554; a chopper's "Hold [X] to fly the chopper.", #562)
             None if x.vehicle.is_some() => {
-                use_panel.prompt = Some(Prompt::Special { glyph: true, text: vehicles::PROMPT.to_string() });
+                let text = if x.craft == vehicles::Craft::Chopper { super::chopper::PROMPT } else { vehicles::PROMPT };
+                use_panel.prompt = Some(Prompt::Special { glyph: true, text: text.to_string() });
                 use_panel.ring.colour = RingColour::Usable;
             }
             None => {
@@ -738,7 +757,7 @@ fn activate(usables: Option<ResMut<Usables>>, mut player: ResMut<Player>, mut sq
     if x.vehicle.is_some() {
         u.rides.push(x.name);
         if u.log {
-            println!("t {:.2}: hummer h_{:08x} held: the player gets in", player.sim_time, x.name);
+            println!("t {:.2}: {} h_{:08x} held: the player gets in", player.sim_time, x.craft.word(), x.name);
         }
         return;
     }
@@ -766,7 +785,7 @@ mod tests {
         let (button, reach) = (m.transform_point3(Vec3::new(-0.497337, 1.223195, 0.0)), m.transform_point3(Vec3::new(-1.027083, 1.252068, 0.000182)));
         Usable { name: 1, panel: false, label: "console".into(), signal: 14, data: -1, button, reach,
                  facing: Vec3::new(reach.x - button.x, 0.0, reach.z - button.z).try_normalize(), home: [button, reach], action: 1, opens: vec![], used: false,
-                 hold: HOLD, special: None, turret: None, vehicle: None }
+                 hold: HOLD, special: None, turret: None, vehicle: None, craft: default() }
     }
 
     /// The aim heading of a camera yaw (play.rs `doors`' own: -sin, -cos across).

@@ -20,7 +20,14 @@ The research behind it (the two images here, the region check, the runtime reads
 * Or drop the `.iso` on `bf_play.exe` itself (Explorer starts the exe with the image's path): the setup,
   that disc chosen, before anything is read.
 * Or on the console: `bf_play.exe --import "D:\Games\Brute Force.iso"`, then start Reloaded. It writes
-  `game\` beside the exe (or the folder a setup chose before).
+  the folder a setup chose before (the saves' install file's `[game-files]`, read before the import
+  starts), else `game\` beside the exe. The release's exe, `BruteForceReloaded.exe` in the zip (#765,
+  [release.md](release.md)), is a Windows program with no console of its own, which a shell doesn't wait
+  for. In a Command Prompt (cmd.exe), `start /wait BruteForceReloaded.exe --import "D:\Games\Brute
+  Force.iso"` keeps the prompt until the import is done; in PowerShell, where `start` is `Start-Process`
+  and has no `/wait`, `Start-Process -Wait .\BruteForceReloaded.exe '--import "D:\Games\Brute
+  Force.iso"'` does. Its lines go to the console it was started from (play_release.rs `start_log`), or to
+  the file or pipe its output is sent to; with neither, to its log (`logs\latest.log` beside the exe).
 * A folder the disc was copied into works the same way, picked, dropped or named: its root (where
   `default.xbe` is) or its `data` folder.
 * The files: 173 files, 1.17 GB from the European disc. Importing again copies nothing; an import that

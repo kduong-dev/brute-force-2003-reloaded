@@ -365,9 +365,10 @@ are the product owner's request (the ticket) and the demo's choices.
     time held later by the hooks' clock. Among them `read_input`'s and the autopilot's (`BF_TEST_GOTO`,
     `BF_TEST_GO_AT`, `BF_TEST_FIRE`, `BF_TEST_JUMP`, `BF_TEST_DODGE`, `BF_TEST_SPRINT`, `BF_TEST_CROUCH`,
     `BF_TEST_STOP_AT`, `BF_TEST_AIM_FOR`, `BF_TEST_USE`), `BF_TEST_THROW` (play_itembox.rs), `BF_TEST_DRIVE`
-    (play_driving.rs), `BF_TEST_HORN`, `BF_TEST_VEHICLE_ENTER` and `BF_TEST_VEHICLE_LEAVE` (play_vehicles.rs)
-    and `BF_TEST_FIRST_PERSON`. A recipe that mixes the two and freezes moves the second kind later by the
-    time held: `BF_TEST_THROW=1.5,1.0` with a 2 s freeze at 1.8 lets G go at the hooks' 4.5, the sim's 2.5.
+    (play_driving.rs), `BF_TEST_PILOT` (play_chopper.rs, #562), `BF_TEST_HORN`, `BF_TEST_VEHICLE_ENTER` and
+    `BF_TEST_VEHICLE_LEAVE` (play_vehicles.rs) and `BF_TEST_FIRST_PERSON`. A recipe that mixes the two and freezes
+    moves the second kind later by the time held: `BF_TEST_THROW=1.5,1.0` with a 2 s freeze at 1.8 lets G go at the
+    hooks' 4.5, the sim's 2.5.
   * **The logs**: the world's own (`BF_COMBAT_LOG`, `BF_SOUND_LOG`, `BF_SCRIPT_LOG`, the tools' NPC lines)
     and `BF_TOOLS_LOG`'s own lines (the selection's, the placements', the ground tool's and the editor
     screen's: "selection: ...", "placement ...", "ground: ...", "editor screen: ...") print the sim time,

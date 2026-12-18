@@ -729,7 +729,19 @@ pub(super) fn fire_frames(g: &mut GunState, def: &WeaponDef, mode: Mode, aim: Op
         if g.effect_timer > 0.0 {
             g.effect_timer -= shots::TICK;
         }
-        let trigger = shots::Trigger { held: g.flag, dry: false, clip: ENDLESS_CLIP, scoped: mode.scoped, crouched: false, bonus: 0.0 };
+        // (#800) the world's cutscene bit stops the turret's gun as every gun: the turret's update 0x22a1f0 runs the
+        // weapon's update FUN_0022ee30 (its call at 0x22a1fd), whose fire step FUN_0022efe0 tests the bit at 0x22efe6,
+        // sets the cooldown and the burst counter to 0, clears the fire flag and returns before the fire loop. So the
+        // loop below runs with the trigger let go (`held` false; `g.flag` itself is left alone, as the game's flag is
+        // set again from the request at the end of the turret's update, 0x22a30e) and fires nothing, while the
+        // accuracy's regain after it (FUN_00222b30) runs on: nothing fires while the bit is set (a script's cutscene,
+        // the level's end, a squad deathmatch's round banner)
+        let cut = script::in_cutscene();
+        if cut {
+            g.cooldown = 0.0;
+            g.fire.reset_burst(0);
+        }
+        let trigger = shots::Trigger { held: g.flag && !cut, dry: false, clip: ENDLESS_CLIP, scoped: mode.scoped, crouched: false, bonus: 0.0 };
         let mut guns = [shots::Gun { hand: 0, weapon: 0, def, trigger, cooldown: g.cooldown, rounds: 0 }];
         // (two frame clocks in series: this loop's, then `FireState::run`'s own. Its clock is 0
         // from `FireState::default` at the take-over and is only ever run with exactly TICK here,

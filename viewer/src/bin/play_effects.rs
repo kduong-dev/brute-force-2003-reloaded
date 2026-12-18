@@ -262,8 +262,9 @@ pub struct EffectSpawn {
     /// `enemies::lethal` (the victim's hit points and any stamina shield's share), where the game's
     /// and the campaign types' cloud deals 78 FLAME a second
     pub lethal: bool,
-    /// a character its damage areas leave alone, the rider a wrecked hummer has just put out (#649, play_vehicle_wreck.rs): the
-    /// demo's own, the game has no drivable hummer. None for every other effect
+    /// a character its damage areas leave alone, the rider a wrecked hummer has just put out (#649, play_vehicle_wreck.rs), or the
+    /// pilot of a chopper destroyed with him in it (#562, play_scenery.rs's break effect, play_chopper.rs `spared`): Reloaded's own,
+    /// the game has no drivable hummer and flies no chopper. None for every other effect
     pub spares: Option<Who>,
     /// the user parameter its ALE effects run at (FUN_0021c380; a skill's spawner FUN_0013e600 sets
     /// 1 - U x skill+0x30). 0 for the others, as they always ran
@@ -574,6 +575,26 @@ impl EffectsAtWork {
         self.areas.iter().any(|a| a.holder == Some(holder)) || self.shakes.iter().any(|s| s.holder == Some(holder))
             || self.sounds.iter().any(|s| s.3 == Some(holder))
     }
+}
+
+/// A squad deathmatch's next round (#800, play_match.rs `restart_world`): the damage areas no
+/// staying effect holds stop (the blasts', a break's: the #800 spec's sweep of the blasts still
+/// going, the world's blast pool, world+0x1fc, emptied by FUN_00088cf0 with the list erase
+/// FUN_00089f40; a placed fire's, a spawn-trigger copy's, held by their effect, burn on), and the
+/// effects riding the characters go with the characters (FUN_00088b70 removes them all), with any
+/// asked for them this frame. Their pictures play out. How many damage areas and body effects it
+/// took (the log's).
+pub(super) fn round_sweep(world: &mut World) -> (usize, usize) {
+    let mut work = world.resource_mut::<EffectsAtWork>();
+    let before = work.areas.len();
+    work.areas.retain(|a| a.holder.is_some());
+    let areas = before - work.areas.len();
+    world.resource_mut::<BodyRequests>().0.clear();
+    let riding: Vec<Entity> = world.query_filtered::<Entity, With<BodyEffect>>().iter(world).collect();
+    for &e in &riding {
+        let _ = world.try_despawn(e);
+    }
+    (areas, riding.len())
 }
 
 /// The effects systems on a frame: they run among the scenery's (play_scenery.rs `SceneryStep`),

@@ -1,7 +1,7 @@
 //! The game window's icon: the same picture as bf_play.exe's own, the game's splash_screen
 //! picture `h_10198036` (the cut splash screen's 128 x 128 logo; build.rs makes the exe's icon
 //! resource from `decompiled/cut/splash_screen/h_10198036.png` when that git-ignored picture is
-//! there).
+//! there, in a debug build only: a release build carries none of the game's files, #765).
 //!
 //! Bevy 0.16's `Window` has no icon field (Bevy dropped it with winit 0.30's window attributes,
 //! which bevy_winit 0.16 doesn't pass), so on Windows the system gives the window the exe's
@@ -11,8 +11,8 @@
 //! LoadImageW picking the nearest of its sizes), then set on the window with WM_SETICON and on
 //! its window class with SetClassLongPtrW. That is the title bar's small icon, the taskbar's,
 //! Alt-Tab's big icon and the process icon Task Manager shows. An exe built without the
-//! picture has no icon resource: LoadImageW returns nothing and the window keeps Windows'
-//! default icon.
+//! picture (a release build's, or one where the picture isn't there) has no icon resource:
+//! LoadImageW returns nothing and the window keeps Windows' default icon.
 //!
 //! Other platforms: nothing (the system takes the icon from the executable's own format there).
 

@@ -46,6 +46,11 @@
 //! the chest) lines up with the crosshair, and shots fly from the muzzle to what the crosshair
 //! is on (ground or pillars).
 
+// A release build (no debug assertions: the zip a player downloads, #765) is a Windows program with
+// no console window; its output goes to a log file (play_release.rs `start_log`). A debug build,
+// `cargo run`'s, keeps the console.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -501,6 +506,10 @@ pub fn load_map(game: &mut Game, map: &str) -> Option<Level> {
                 vehicle_sound::borrow(game);
                 vehicle_horn::borrow(game);
                 vehicle_damage::borrow(game);
+            }
+            // a map with a chopper: its engine loop the same way (#562; read already where a hummer's borrow has read it)
+            if l.objects.iter().any(|o| o.kind == chopper::CHOPPER) {
+                chopper::borrow(game);
             }
             let a = world::Arena::install(game, &l);
             a.settle_pickups(game, &mut l);
@@ -1274,7 +1283,8 @@ fn end_play(mut commands: Commands, before: Option<Res<Before>>,
             mut cursor: Query<&mut Window, With<PrimaryWindow>>, mut saved: ResMut<focus::Saved>,
             mut turret: ResMut<turret_control::TurretControl>, mut hidden: ResMut<hud::HudHidden>, mut ride: ResMut<vehicles::VehicleControl>,
             mut driving: ResMut<driving::Driving>, mut hum: ResMut<vehicle_sound::Hum>, mut righting: ResMut<vehicle_righting::Righting>,
-            (mut stats, game, me, mates): (ResMut<stats::Stats>, Option<Res<GameData>>, Option<Res<Player>>, Option<Res<Squad>>)) {
+            (mut stats, game, me, mates): (ResMut<stats::Stats>, Option<Res<GameData>>, Option<Res<Player>>, Option<Res<Squad>>),
+            mut fleet: ResMut<chopper::Fleet>) {
     // (the player's stats go with the world: folded into the running total, #214, play_stats.rs)
     stats::fold(&mut stats, game.as_deref().map(|g| &g.0), me.as_deref(), mates.as_deref());
     let before = before.map(|b| b.0.clone()).unwrap_or_default();
@@ -1289,6 +1299,8 @@ fn end_play(mut commands: Commands, before: Option<Res<Before>>,
     vehicle_righting::leave_map(&mut righting);
     // (and the sound of the hummers: play_vehicle_sound.rs)
     vehicle_sound::leave_map(&mut hum);
+    // (and the choppers' flights, #562: play_chopper.rs)
+    chopper::leave_map(&mut fleet);
     for (e, parent) in &all {
         let new = |e: Entity| !before.contains(&e);
         if new(e) && parent.is_none_or(|p| !new(p.parent())) {
@@ -1304,6 +1316,10 @@ fn end_play(mut commands: Commands, before: Option<Res<Before>>,
 }
 
 fn main() {
+    // a release build has no console (the `windows_subsystem` above): what it says goes to its log
+    // file, logs\latest.log beside the exe, from here on (#765, play_release.rs); a debug build keeps
+    // its console
+    release::start_log();
     // --import <image.iso>  the disc's files imported from the player's image, on the console, and exit
     // (#763, play_import.rs): no window, no settings file, no game file read
     if let Some(code) = import::console() {
@@ -1660,6 +1676,11 @@ fn main() {
         .add_plugins(placed_vehicles::plugin)
         // (the player's stats, #214: its resource alone; its counts are made in the existing systems)
         .add_plugins(stats::plugin)
+        // (squad deathmatch's rounds and banners, #800: a schedule of its own after `Update`, where the match's clock and score
+        // stay, `match_rules::update` below)
+        .add_plugins(match_rules::plugin)
+        // (flying a chopper, #562: in the ride's schedule; last, so the others' systems are added as they were)
+        .add_plugins(chopper::plugin)
         .init_resource::<UsePanel>()
         .init_resource::<AiHits>()
         .init_resource::<GameRandom>()
@@ -1681,6 +1702,10 @@ fn main() {
 
 #[path = "play_match.rs"]
 pub(crate) mod match_rules;
+#[path = "play_round_banner.rs"]
+mod round_banner;
+#[path = "play_round_hummers.rs"]
+mod round_hummers;
 mod play_bots;
 
 #[path = "play_hud.rs"]
@@ -1836,6 +1861,9 @@ mod background;
 /// The window's icon, the exe's own (build.rs): the game's splash_screen picture h_10198036.
 #[path = "play_icon.rs"]
 mod icon;
+/// What a release build adds (#765): the version's words, and the log file in the console's place.
+#[path = "play_release.rs"]
+mod release;
 #[path = "play_video.rs"]
 mod video;
 #[path = "play_brightness.rs"]
@@ -2055,6 +2083,8 @@ mod vehicle_damage;
 mod placed_vehicles;
 #[path = "play_stats.rs"]
 mod stats;
+#[path = "play_chopper.rs"]
+mod chopper;
 use bf_viewer::arena as world;
 
 /// The map's level (drawn at startup), if playing on one.
@@ -4880,6 +4910,14 @@ fn squad_control(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         player.select = None;
         return;
     };
+    // (#800) a dead player's hand-over waits while the world's cutscene bit is set: a squad deathmatch's round banner
+    // hands nobody over after a death. The select widget's death countdown holds under it (FUN_000c9170 at 0xc91ac,
+    // play_deathcam.rs); that its hand-over countdown (FUN_000c90c0) holds too is the #800 spec's reading ("must not
+    // hand over during the banner"), not traced. A living player's hand-over (the keys, BF_TEST_SELECT, the autopilot,
+    // a campaign's last-played marine joining at its spawn-trigger, play_triggers.rs) goes ahead as before
+    if player.dead && script::in_cutscene() {
+        return;
+    }
     if left - dt > 0.0 {
         player.select = Some((c, left - dt));
         return;
@@ -8881,8 +8919,16 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
         // side of its gun (play_vehicle_seated.rs `turning`)
         || (vehicle_seated::seated(p)
             && vehicle_seated::turning(p, p.ai_target.or(p.lock_aim).unwrap_or_else(|| { let (cam, ray) = aim_ray(p); cam + ray * 80.0 }), dt));
+    // (#800) the world's cutscene bit stops every gun, the AI's as the player's: the weapon's fire update (FUN_0022efe0,
+    // its test at 0x22efe6) sets its cooldown and burst counter to 0, drops the fire flag and returns before the fire
+    // loop (0x22f003), so nothing fires through a squad deathmatch's round banner or a script's cutscene, and a press
+    // riding out the raise is dropped
+    let cut = script::in_cutscene();
+    if cut {
+        p.fire_state.drop_pull();
+    }
     // (a press is kept for each gun only while the raise runs, play_shots.rs `pull`)
-    let pulled = p.fire_state.pull(p.fire && !held, can_fire);
+    let pulled = p.fire_state.pull(p.fire && !held && !cut, can_fire);
     if pulled.contains(&true) {
         if p.aim_hold <= 0.0 && !p.fire_state.raised() && !p.aim {
             // raise the gun before the first shot, for the character's own in-time (#140; both
@@ -8903,7 +8949,7 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     if let Some(def) = l.weapons.get(p.weapon).map(|w| &w.def) {
         // (an empty gun's dry cycle: the button down, or a press riding out the raise for the other
         // gun's shot, as the game's request sets both guns' fire flags)
-        let dry = ((p.fire && !held) || pulled.contains(&true)) && gun_up && p.using.is_none();
+        let dry = ((p.fire && !held) || pulled.contains(&true)) && gun_up && p.using.is_none() && !cut;
         // (the accuracy object's bonus from the holder: a level character's placement's, #227,
         // play_brain.rs; -1 for the rest)
         let bonus = p.brain.as_ref().map_or(shots::ACCURACY_BONUS, |b| b.gun_bonus);
@@ -8914,6 +8960,19 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
         if let Some(s) = second.and(p.second) {
             guns.push(shots::Gun { hand: 1, weapon: s.weapon, def: &l.weapons[s.weapon].def, trigger: trigger(1, clip_of(p, s.weapon)),
                                    cooldown: s.cooldown, rounds: 0 });
+        }
+        if cut {
+            // (FUN_0022efe0 under the cutscene bit: each gun's cooldown and burst counter to 0 and its fire flag
+            // dropped, so the loop below runs with the trigger let go and fires nothing. The weapon's update
+            // FUN_0022ee30 runs on around that early return: the owed casings before it (FUN_0022eee0) and the
+            // accuracy's regain after it (FUN_00222b30, the cooldown being 0), so the recoil recovers through a
+            // cutscene; the character's own timers, the raise's, run on too)
+            for g in guns.iter_mut() {
+                g.cooldown = 0.0;
+                g.trigger.held = false;
+                g.trigger.dry = false;
+                p.fire_state.reset_burst(g.hand);
+            }
         }
         p.fire_state.run(&mut guns, seed, dt);
         for g in &guns {
@@ -10747,8 +10806,10 @@ impl Shot {
 /// shot at e34's gate: one sound, one roll, one burst). Shots draw from this one and nothing
 /// else does: the chatter keeps a copy of its own (play_chatter.rs `Lcg`) and so do the
 /// hummer's sound (play_vehicle_sound.rs `Hum::random`, a value of this type that is not the
-/// resource) and each damaged hummer's cues (play_vehicle_damage.rs `Hummer::random`, #663), so a
-/// line's roll, a squeal's pitch or a burst of sparks moves no shot's damage, effect or hit sound.
+/// resource), each damaged hummer's cues (play_vehicle_damage.rs `Hummer::random`, #663) and a
+/// destroyed hummer's blast's kick (play_vehicle_wreck.rs `kick`, #807, seeded from the hummer and
+/// the time of its death, stirred), so a line's roll, a squeal's pitch, a burst of sparks or a wreck's throw
+/// moves no shot's damage, effect or hit sound.
 #[derive(Resource, Default)]
 struct GameRandom(u32);
 

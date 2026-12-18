@@ -101,6 +101,11 @@ const COPYRIGHT_BOX: Vec2 = Vec2::new(50.0, 418.0);
 const COPYRIGHT_SIZE: Vec2 = Vec2::new(542.0, 20.0);
 const COPYRIGHT_CAP: f32 = 8.5;
 const COPYRIGHT_COLOR: Color = Color::srgba(153.0 / 255.0, 209.0 / 255.0, 251.0 / 255.0, 200.0 / 255.0);
+/// Reloaded's version on the title (#765, play_release.rs `VERSION`): the right end and the top of its
+/// line on the 640 x 480 screen, the bottom-right corner under the copyright line's box (Reloaded's own
+/// place, the first-run setup's pages' too, #801: play_setup_look.rs `draw`). Drawn as the copyright line
+/// is: the body font at `COPYRIGHT_CAP`, `COPYRIGHT_COLOR`, outlined.
+pub(super) const VERSION_CORNER: Vec2 = Vec2::new(600.0, 444.0);
 const S_SELECT_MISSION: u32 = 0xE7B4_FD5A;
 const S_PLANET: u32 = 0xFA56_34C8;
 const S_RECOMMENDED: u32 = 0x1512_A125;
@@ -2273,6 +2278,10 @@ fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Ass
                 let c = assets.body.text(&mut commands, &line, COPYRIGHT_CAP, Look::outlined(COPYRIGHT_COLOR), false,
                     at(COPYRIGHT_BOX.x + (COPYRIGHT_SIZE.x - w) * 0.5, COPYRIGHT_BOX.y + (COPYRIGHT_SIZE.y - h) * 0.5));
                 commands.entity(c).insert(ChildOf(screen));
+                // Reloaded's version in the corner under it (#765, play_release.rs)
+                let v = assets.body.text(&mut commands, super::release::VERSION, COPYRIGHT_CAP, Look::outlined(COPYRIGHT_COLOR), true,
+                    Node { position_type: PositionType::Absolute, right: Val::Px(SCREEN.x - VERSION_CORNER.x), top: Val::Px(VERSION_CORNER.y), ..default() });
+                commands.entity(v).insert(ChildOf(screen));
             }
             if main {
                 let about = assets.body.paragraph(&mut commands, &MAIN[menu.main].1.text(&assets.strings), BODY_CAP, Look::outlined(ABOUT), ABOUT_WIDTH,

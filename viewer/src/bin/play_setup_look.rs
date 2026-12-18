@@ -21,7 +21,7 @@ use bevy::text::LineBreak;
 /// What a line of a page is, which says its size, colour and font (`style`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Look {
-    /// the copy page's step ("Copying the game's files: step 1 of 3"), bigger than a sentence
+    /// the copy page's step ("Step 1 of 3: copying the game's files"), bigger than a sentence
     Lead,
     /// a sentence
     Text,
@@ -111,7 +111,7 @@ impl Content {
 /// hand, and the time left.
 #[derive(Clone, PartialEq, Debug, Default)]
 pub struct Live {
-    /// the step ("Copying the game's files: step 1 of 3")
+    /// the step ("Step 1 of 3: copying the game's files")
     pub step: String,
     /// how far the whole copy is, from 0 to 1
     pub share: f32,
@@ -183,6 +183,14 @@ const DIM: Color = Color::srgb(70.0 / 255.0, 90.0 / 255.0, 110.0 / 255.0);
 const BAR_TRACK: Color = Color::srgb(35.0 / 255.0, 52.0 / 255.0, 66.0 / 255.0);
 /// The squares of the pages to come, in the title bar.
 const STEP_AHEAD: Color = Color::srgba(10.0 / 255.0, 40.0 / 255.0, 80.0 / 255.0, 0.8);
+/// Reloaded's version under the panel (#765, play_release.rs `VERSION`): where the title has it, its right
+/// end and top at play_menu.rs `VERSION_CORNER` on the 640 x 480 screen, in the title's colour for it
+/// (play_menu.rs `COPYRIGHT_COLOR`: the descriptions' 153 209 251 at alpha 200) with a black shadow for
+/// the title's outline, in the text's font at a detail's size (the title's is the game's body font, in
+/// common.tgz, which the setup can't count on).
+const VERSION_COLOR: Color = Color::srgba(153.0 / 255.0, 209.0 / 255.0, 251.0 / 255.0, 200.0 / 255.0);
+/// The version's size (640 x 480 units): a detail's (`Look::Note`), near the title's 8.5 cap height.
+const VERSION_SIZE: f32 = 11.5;
 
 /// The legend under the bottom row (Reloaded's own words, in the place of the game's A Select and B Back
 /// under its panels).
@@ -290,7 +298,8 @@ fn button(world: &mut World, row: Entity, b: &Button, fonts: &SetupFonts) -> (En
 
 /// Draws `content` on `screen` (play_menu.rs `Ui::screen`): the title bar with the page's squares, the
 /// body (its lines, its buttons, the copy's bar and live lines, the lines after), the bars down its right
-/// and along its bottom, the bottom row's buttons and the legend under them.
+/// and along its bottom, the bottom row's buttons and the legend under them, and Reloaded's version in the
+/// screen's corner (`VERSION_COLOR`).
 pub fn draw(world: &mut World, screen: Entity, content: &Content) -> Drawn {
     let fonts = fonts(world);
     let root = world.spawn((Node {
@@ -361,6 +370,13 @@ pub fn draw(world: &mut World, screen: Entity, content: &Content) -> Drawn {
     }
     world.spawn((Text::new(LEGEND), TextFont { font: fonts.body.clone(), font_size: 10.5, ..default() }, TextColor(GREY),
                  Node { margin: UiRect::top(Val::Px(8.0)), ..default() }, ChildOf(root)));
+    // (Reloaded's version in the screen's bottom-right corner, as on the title: placed from the panel's own
+    // corner, which the page's root is, so it goes with the page)
+    let corner = super::menu::VERSION_CORNER;
+    world.spawn((Text::new(super::release::VERSION), TextFont { font: fonts.body.clone(), font_size: VERSION_SIZE, ..default() },
+                 TextColor(VERSION_COLOR), TextShadow { offset: Vec2::splat(1.0), color: Color::BLACK },
+                 Node { position_type: PositionType::Absolute, right: Val::Px(LEFT + WIDTH - corner.x), top: Val::Px(corner.y - TOP), ..default() },
+                 ChildOf(root)));
     let seen = vec![Interaction::None; buttons.len()];
     Drawn { root, buttons, live, seen }
 }

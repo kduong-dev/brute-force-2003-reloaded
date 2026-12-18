@@ -47,6 +47,13 @@
 //!    hummer's frame is one bar's, so all of it. The game ties neither to a vehicle (it has no vehicle HUD): taking the widget's
 //!    rules for the hummer's bar is the product owner's call (2026-12-10).
 //!
+//!  - **A chopper's** (#562, play_chopper.rs): the same HUD, its bar labelled "Chopper" (`chopper::HUD_LABEL`) and full at its type's 400
+//!    hit points (`BAR_FULL` long; the block that long, centred, would start under the radar's frame, so it starts clear of it,
+//!    `BAR_CLEAR`), and its bottom row the leave line with the flight's two lines beside it, "[RT] to climb." and "[LT] to
+//!    descend." (`chopper::CLIMB`, `chopper::DESCEND`: the triggers' glyphs, the right trigger's 'F' and the left's 'E', play_hints.rs's
+//!    VB 5 and 7), the three centred with the turret's 25 units between, clear of the radar too (`row_place`). Reloaded's own English and
+//!    layout; the left stick's flying goes without saying, as on foot.
+//!
 //! Test hooks: BF_VEHICLE_LOG logs the HUD made (the bar's full and its place), each change of the hummer's hit points it shows with
 //! the flash it starts, the flash's end and each turn of the blink; BF_TEST_HIT with BF_TEST_HIT_NEAR and BF_TEST_HIT_ANY
 //! (play_scenery.rs: 50 ballistic a hit on the breakable nearest a point), BF_TEST_VEHICLE_DAMAGE (play_vehicle_wreck.rs) and
@@ -55,7 +62,7 @@
 use super::briefing::FontAtlas;
 use super::hud::{self, HudHidden, HudImages};
 use super::triggers::hints::{self, Cell};
-use super::vehicles::{VehicleControl, HUMMER, VB_A};
+use super::vehicles::{Craft, VehicleControl, HUMMER, VB_A};
 use super::*;
 
 /// The "get out" line's words (the demo's own English), after the A glyph.
@@ -190,9 +197,16 @@ struct Layout {
     high: f32,
 }
 
+/// How far right of the screen's left edge (units) the bar's label starts at least (#562), clear of the radar's frame: its lower right
+/// edge reaches about x 172 at the label's top row (384) and runs down and left from there, measured on #562's first flight's frames
+/// (frame 60: the chopper's label, centred with its 249 unit bar, started at 150, under that edge); 4 units more. **Reloaded's own.**
+/// The hummer's block, centred, starts right of it (about 190).
+const BAR_CLEAR: f32 = 176.0;
+
 /// The bar's place (`Layout`): its length `hud::BAR_PER_HP` a hit point, `BAR_FULL` at most; the frame's middle stretched so the
 /// bar's end meets the channel's (as play_hud.rs `frame_stretch` does the body's), the bar starting a unit before the channel as the
-/// body's does (`hud::BAR_X`'s 73 against the channel's 74); label, gap and frame centred together, `BAR_GAP` over the line.
+/// body's does (`hud::BAR_X`'s 73 against the channel's 74); label, gap and frame centred together, `BAR_GAP` over the line, a block
+/// that would start left of `BAR_CLEAR` (a long bar's: a chopper's, #562) starting there.
 fn layout(full: f32, label_w: f32, line_top: f32) -> Layout {
     let piece = |(a, b): (u32, u32)| (b - a) as f32;
     let length = (full.max(1.0) * hud::BAR_PER_HP).min(BAR_FULL);
@@ -202,7 +216,7 @@ fn layout(full: f32, label_w: f32, line_top: f32) -> Layout {
     let end = (hud::TB_BAR_COLS.1 - hud::TB_LEFT.0) as f32;
     let middle = (piece(hud::TB_MIDDLE) + into + length - end).max(0.0);
     let width = label_w + LABEL_GAP + left + middle + right;
-    let x = ((SCREEN.x - width) * 0.5).trunc();
+    let x = ((SCREEN.x - width) * 0.5).trunc().max(BAR_CLEAR);
     let high = piece(TOP_ROWS) + piece(BOTTOM_ROWS);
     let top = (line_top - BAR_GAP - high).trunc();
     let frame = Vec2::new(x + label_w + LABEL_GAP, top);
@@ -254,13 +268,23 @@ fn update(mut commands: Commands, mut ctl: ResMut<VehicleControl>, mut game: Res
     };
     let log = std::env::var("BF_VEHICLE_LOG").is_ok();
     let hp = world::arena().and_then(|a| a.breakable(s.vehicle.object)).and_then(|b| scenery.hit_points(b));
+    let craft = s.craft;
     let hud = &mut s.hud;
     if hud.root.is_none() {
         let Some(font) = font else { return };
-        let ty = game.0.shootable(HUMMER).map_or(0.0, |t| t.hitpoints);
+        // (its type's hit points: the hummer's 100, a chopper's 400, #562)
+        let kind = if craft == Craft::Chopper { super::chopper::CHOPPER } else { HUMMER };
+        let ty = game.0.shootable(kind).map_or(0.0, |t| t.hitpoints);
         hud.full = ty.max(hp.unwrap_or(0.0));
-        make(&mut commands, &mut game.0, &mut images, &mut cache, &font.0, hud, hp.is_some() && !off.0);
-        if log {
+        make(&mut commands, &mut game.0, &mut images, &mut cache, &font.0, hud, hp.is_some() && !off.0, craft);
+        if log && craft == Craft::Chopper {
+            let l = layout(hud.full, hints::text_line(label_of(craft)).1, line_top(&game.0));
+            let bar = if off.0 { "no bar (the HUD is off)".to_string() } else { format!("the bar {:.1} units at {:.1}, the frame at {:.1}", l.length, l.bar, l.frame) };
+            let widths = flight_lines(&game.0.strings).map(|(_, w)| w);
+            let (xs, _) = row_place(&widths, super::turret_hud::safe_bottom(game.0.hud_safe[1]));
+            println!("t {:.2}: {} HUD: health {} of {:.1} (its type's {ty:.1}), {bar}, the leave line and the flight's two beside it at x {:.0?} ({:.0?} units wide)",
+                     player.sim_time, vehicles::name_of(s.vehicle.name), hp.map_or("none".to_string(), |h| format!("{h:.1}")), hud.full, xs, widths);
+        } else if log {
             let l = layout(hud.full, hints::text_line(LABEL).1, line_top(&game.0));
             let bar = if off.0 { "no bar (the HUD is off)".to_string() } else { format!("the bar {:.1} units at {:.1}, the frame at {:.1}", l.length, l.bar, l.frame) };
             // (#635: where the leave line and the righting's stand while the righting is offered)
@@ -362,25 +386,69 @@ fn line_top(game: &Game) -> f32 {
     (super::turret_hud::safe_bottom(game.hud_safe[1]) - super::turret_hud::LINE_HEIGHT).trunc()
 }
 
+/// The bar's label for a ride in `craft` (#562): "Hummer" (`LABEL`) or "Chopper" (`chopper::HUD_LABEL`).
+fn label_of(craft: Craft) -> &'static str {
+    if craft == Craft::Chopper { super::chopper::HUD_LABEL } else { LABEL }
+}
+
+/// A chopper's bottom row (#562): the leave line ("[A] to get out.") and the flight's two, "[RT] to climb." (the right trigger, VB_FIRE 5's
+/// glyph 'F') and "[LT] to descend." (the left trigger, VB 7's glyph 'E'), each with its width (`hints::glyph_line`).
+fn flight_lines(strings: &std::collections::HashMap<u32, String>) -> [(Vec<Cell>, f32); 3] {
+    [hints::glyph_line(VB_A, GET_OUT, strings), hints::glyph_line(super::chopper::VB_RT, super::chopper::CLIMB, strings),
+     hints::glyph_line(super::chopper::VB_LT, super::chopper::DESCEND, strings)]
+}
+
+/// How far right of the screen's left edge (units) a line on the bottom row starts at least, clear of the radar's bottom portrait and its
+/// tab: about 150 on that row, measured on #635's first build's frames ("to flip the hummer upright." put the A glyph at 134, against
+/// them; `RIGHT`). A chopper's row (#562), 360 units wide, would start at 140 centred.
+const RADAR_CLEAR: f32 = 150.0;
+
+/// Where lines `widths` wide stand side by side over the HUD safe area's bottom `bottom` (#562: a chopper's three): the turret's two lines'
+/// rule (play_turret_hud.rs `lines_place`, 0xcabc9-0xcac7d) for any number, the row centred with `turret_hud::LINE_GAP` between, each x
+/// truncated, the top the safe area's bottom less a line's height; a row that would start left of `RADAR_CLEAR` starts there
+/// (Reloaded's own). Their x and their top.
+fn row_place(widths: &[f32], bottom: f32) -> (Vec<f32>, f32) {
+    let gap = super::turret_hud::LINE_GAP;
+    let total = widths.iter().sum::<f32>() + gap * widths.len().saturating_sub(1) as f32;
+    let mut x = ((SCREEN.x - total) * 0.5).trunc().max(RADAR_CLEAR);
+    let mut xs = vec![];
+    for w in widths {
+        xs.push(x);
+        x = (x + w + gap).trunc();
+    }
+    (xs, (bottom - super::turret_hud::LINE_HEIGHT).trunc())
+}
+
 /// The ride's HUD made (see the module notes) into `ride` (its root, and what the bar's flash and blink are drawn with, #663), at
 /// alpha 0 until `update` tints it: the root (a `hud::HudRoot`, the screen's 4:3 box in it), the leave line, for a hummer with hit
 /// points with the HUD on (`bar`) its label, frame (each piece with its red copy) and fill (on an image of its own, a copy of the
 /// health fill's texels, so its flash leaves the body's bar alone), and last the leave line and the righting's side by side, hidden
-/// until the righting is offered (`Lines`, #635).
-fn make(commands: &mut Commands, game: &mut Game, images: &mut Assets<Image>, cache: &mut HudImages, font: &Handle<Image>, ride: &mut RideHud, bar: bool) {
+/// until the righting is offered (`Lines`, #635). A chopper's (`craft`, #562) has its own label and, for its bottom row, the leave
+/// line beside the flight's two (`flight_lines`), and no righting.
+#[allow(clippy::too_many_arguments)]
+fn make(commands: &mut Commands, game: &mut Game, images: &mut Assets<Image>, cache: &mut HudImages, font: &Handle<Image>, ride: &mut RideHud, bar: bool,
+        craft: Craft) {
     let full = ride.full;
     let icons = hints::icon_atlas(game, images, cache);
     let root = commands.spawn((hud::HudRoot, VehicleHudRoot, Name::new("vehicle HUD"), GlobalZIndex(super::turret_hud::HUD_Z),
                                Node { position_type: PositionType::Absolute, width: Val::Percent(100.0), height: Val::Percent(100.0),
                                       justify_content: JustifyContent::Center, ..default() })).id();
     let screen = commands.spawn((Node { height: Val::Percent(100.0), aspect_ratio: Some(4.0 / 3.0), ..default() }, ChildOf(root))).id();
-    // the leave line
+    // the leave line (a chopper's with the flight's two beside it, #562)
     let top = line_top(game);
-    let (cells, width) = hints::glyph_line(VB_A, GET_OUT, &game.strings);
-    spawn_cells(commands, screen, cells, Vec2::new(((SCREEN.x - width) * 0.5).trunc(), top), icons.as_ref(), font, Some(Lines::Alone));
+    if craft == Craft::Chopper {
+        let lines = flight_lines(&game.strings);
+        let (xs, row) = row_place(&lines.each_ref().map(|l| l.1), super::turret_hud::safe_bottom(game.hud_safe[1]));
+        for ((cells, _), x) in lines.into_iter().zip(xs) {
+            spawn_cells(commands, screen, cells, Vec2::new(x, row), icons.as_ref(), font, Some(Lines::Alone));
+        }
+    } else {
+        let (cells, width) = hints::glyph_line(VB_A, GET_OUT, &game.strings);
+        spawn_cells(commands, screen, cells, Vec2::new(((SCREEN.x - width) * 0.5).trunc(), top), icons.as_ref(), font, Some(Lines::Alone));
+    }
     if bar {
         // the hummer's bar: its label, its frame's three pieces (the middle stretched) and its fill
-        let (label, label_w) = hints::text_line(LABEL);
+        let (label, label_w) = hints::text_line(label_of(craft));
         let l = layout(full, label_w, top);
         spawn_cells(commands, screen, label, l.label, icons.as_ref(), font, None);
         game.load_textures_for(&super::data_dir(), "tutorial", hud::TUTORIAL_BAR);
@@ -412,12 +480,14 @@ fn make(commands: &mut Commands, game: &mut Game, images: &mut Assets<Image>, ca
         commands.spawn((ImageNode { rect: Some(Rect::new(x0, y0, x1, y1)), ..hud::flipped(red).with_color(Color::NONE) }, hud::at(l.bar.x, l.bar.y, l.length, l.high),
                         Part::Fill, ChildOf(screen)));
     }
-    // the leave line beside the righting's, hidden until it is offered (#635)
-    let (leave, w1) = hints::glyph_line(VB_A, GET_OUT, &game.strings);
-    let (right, w2) = hints::glyph_line(super::vehicle_righting::VB_Y, RIGHT, &game.strings);
-    let (x1, x2, top) = paired(w1, w2, game.hud_safe[1]);
-    spawn_cells(commands, screen, leave, Vec2::new(x1, top), icons.as_ref(), font, Some(Lines::Paired));
-    spawn_cells(commands, screen, right, Vec2::new(x2, top), icons.as_ref(), font, Some(Lines::Paired));
+    // the leave line beside the righting's, hidden until it is offered (#635); a chopper isn't righted (#562)
+    if craft == Craft::Hummer {
+        let (leave, w1) = hints::glyph_line(VB_A, GET_OUT, &game.strings);
+        let (right, w2) = hints::glyph_line(super::vehicle_righting::VB_Y, RIGHT, &game.strings);
+        let (x1, x2, top) = paired(w1, w2, game.hud_safe[1]);
+        spawn_cells(commands, screen, leave, Vec2::new(x1, top), icons.as_ref(), font, Some(Lines::Paired));
+        spawn_cells(commands, screen, right, Vec2::new(x2, top), icons.as_ref(), font, Some(Lines::Paired));
+    }
     ride.root = Some(root);
 }
 
@@ -479,6 +549,16 @@ mod tests {
         assert_eq!((l.bar.y, l.high), (l.frame.y + 10.0, 6.0));
         // (a hummer given 1000 hit points keeps the game's longest bar)
         assert_eq!(layout(1000.0, 50.0, 414.0).length, BAR_FULL);
+        // (the hummer's real label, centred, clear of the radar's frame; a chopper's, #562, with its 400 hit points' longest bar, held
+        // clear of it, its frame's end inside the screen's right margin)
+        let label = |s: &str| hints::text_line(s).1;
+        let hummer = layout(100.0, label(LABEL), 414.0);
+        let width = label(LABEL) + LABEL_GAP + 29.0 + hummer.middle + 27.0;
+        assert_eq!(hummer.label.x, ((640.0 - width) * 0.5).trunc());
+        assert!(hummer.label.x > BAR_CLEAR, "{hummer:?}");
+        let chopper = layout(400.0, label(super::super::chopper::HUD_LABEL), 414.0);
+        assert_eq!((chopper.length, chopper.label.x), (BAR_FULL, BAR_CLEAR));
+        assert!(chopper.frame.x + 29.0 + chopper.middle + 27.0 <= 600.0, "{chopper:?}");
     }
 
     /// The bar widget's flash and blink on the hummer's bar (#663): none at the first frame; a fall flashes 1.0 and a rise 0.5, fading
@@ -543,5 +623,25 @@ mod tests {
         let (_, w2) = hints::glyph_line(super::super::vehicle_righting::VB_Y, RIGHT, &none);
         let (x1, x2, _) = paired(w1, w2, 36.0);
         assert!(x1 >= 170.0 && x2 + w2 <= 470.0, "{w1} {w2}: {x1} {x2}");
+    }
+
+    /// A chopper's bottom row (#562): two lines stand as the turret's pair does (`paired`), three centred the same way with 25 units
+    /// between; a row that would start under the radar starts clear of it (`RADAR_CLEAR`): the real three lines (107, 91 and 112 units)
+    /// start at 150, not 140, and end inside the screen's right margin.
+    #[test]
+    fn the_flight_lines_stand_in_a_row() {
+        let bottom = super::super::turret_hud::safe_bottom(36.0);
+        let (xs, top) = row_place(&[100.0, 180.0], bottom);
+        let (x1, x2, top2) = paired(100.0, 180.0, 36.0);
+        assert_eq!((xs[0], xs[1], top), (x1, x2, top2));
+        let (xs, _) = row_place(&[60.0, 80.0, 100.0], bottom);
+        assert_eq!(xs[0], ((640.0f32 - (240.0 + 50.0)) * 0.5).trunc());
+        assert_eq!((xs[1], xs[2]), ((xs[0] + 85.0).trunc(), (xs[0] + 190.0).trunc()));
+        let (xs, _) = row_place(&[100.0, 120.0, 140.0], bottom);
+        assert_eq!(xs, vec![RADAR_CLEAR, RADAR_CLEAR + 125.0, RADAR_CLEAR + 270.0]);
+        let none = std::collections::HashMap::new();
+        let widths = flight_lines(&none).map(|(_, w)| w);
+        let (xs, _) = row_place(&widths, bottom);
+        assert!(xs[0] >= RADAR_CLEAR && xs[2] + widths[2] <= 600.0, "{widths:?}: {xs:?}");
     }
 }

@@ -30,6 +30,9 @@ the same way: "The order" below):
     converted\demos\           the Game Demos launcher: cdx.inx, ui\, media\, videos\<stem>\ (menu.md)
 ```
 
+* The release's zip names the exe `BruteForceReloaded.exe` (tools/package.ps1, #765,
+  [release.md](release.md)), and its run writes `logs\` beside it too; nothing here depends on the exe's
+  name.
 * `game\` is the disc's root, so `data\` sits beside `default.xbe` as on the disc: the bump maps'
   palette is read from `<data>\..\default.xbe` (`bf/character.rs` `Game::load`), and the boot screen's
   pictures (`bf/boot_screen.rs`, menu.md "Starting up", #381).
@@ -102,10 +105,12 @@ When no place has `common.tgz` (or `BF_DATA_DIR` names a folder without it):
   (play_menu.rs `start_boot`) finds the same, and `finish_boot` puts **the first-run setup** up in the
   boot screen's place (#801, [setup.md](setup.md)): its pages lead the player from choosing the disc and
   the folder to the copy and the game, in the front end's 640 x 480 scaled to the window, in Windows' own
-  fonts (the game's are in `common.tgz`). The message below goes to the console too. The release has no
-  console (#765 sends the log to a file), so the setup is how a player learns it. (#762's screen, before
-  it, put the message up in Bevy's default font, FiraMono, whose 95 ASCII letters left a path's others
-  out; the setup falls back to it only when Windows' fonts aren't there.)
+  fonts (the game's are in `common.tgz`), with Reloaded's version ("v0.1.0 (alpha)") in the bottom-right
+  corner, where the title has it and in its colour (play_menu.rs `VERSION_CORNER`, drawn by
+  play_setup_look.rs `draw`; #765, [release.md](release.md)). The message below goes to the console too. The release has no console
+  (#765: what it would say goes to `logs\latest.log` beside the exe), so the setup is how a player learns
+  it. (#762's screen, before it, put the message up in Bevy's default font, FiraMono, whose 95 ASCII
+  letters left a path's others out; the setup falls back to it only when Windows' fonts aren't there.)
 
 The message (`game_dir::Trouble::lines`, Reloaded's own words; on the console, and on the setup's page
 when `BF_DATA_DIR` is set) says:

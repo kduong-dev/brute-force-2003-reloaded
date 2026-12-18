@@ -51,13 +51,16 @@ the right stick do nothing (Left and Right were AIMING's alone); the left stick 
   next hint comes 2.8 s of game clock after it, as the chain's recipe in [hints.md](../hints.md)
   has it).
 * **What stands still**: the whole world update, which `frame_dt` has at 0 while any holder has the
-  clock (characters, AI, effects, timers, doors, a grenade's fuse, the sky and the liquids, the match's
-  clock), and the HUD's update, the squad-switch chevrons' pulse too (it runs on a clock of its own,
+  clock (characters, AI, effects, timers, doors, a grenade's fuse, the sky and the liquids; the match's
+  clock only in a capture, below), and the HUD's update, the squad-switch chevrons' pulse too (it runs on a clock of its own,
   `AppClock` in play_hud.rs, which stands while a menu holds the HUD and goes on from where it stood).
   The picture is the last world frame: **not dimmed, not blurred, the
   HUD drawn as it stood**; the panel's top and bottom bands (alpha 180) let the world through, its
-  body is opaque. The match's time limit stood still only in a capture before; live it ran in real
-  time through any menu's pause (`play_match.rs` `update`, now `paused_by_other(PAUSE_LOADING)`).
+  body is opaque. The match's clock is the exception live: since #800 it runs on through the pause
+  menu (and any other menu's pause, and squad deathmatch's banners), standing only while the LOADING
+  cover is up (`play_match.rs` `update`, `loading_cover`), as the game's time limits are the wall
+  clock's (KeTickCount: FUN_00088250 for squad deathmatch, 0x89403 for deathmatch; the product
+  owner's decision). In a capture it stands with the world (`frame_dt`), so captures repeat.
 * **The controller doesn't run under a modal menu** (the player controller returns at once while the
   app is paused by a menu, 0x1332b8-0x1332cc, todo/40 leads 1.4: the pause menu, the objectives menu
   and a tutorial panel; `PAUSE_MODAL` and `modal_pause()` in play.rs). Nothing in it moves: a

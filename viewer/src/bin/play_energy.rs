@@ -106,6 +106,19 @@ pub fn plugin(app: &mut App) {
     // (`strike` runs in play_grenade.rs's chain, right after the blasts that request bolts)
 }
 
+/// A squad deathmatch's next round (#800, play_match.rs `restart_world`): an Energy blast's bolts
+/// still crawling to their bodies stop, their effects gone with them (the world's blast pool,
+/// world+0x1fc, emptied: FUN_00088cf0 erases its entries with the list erase FUN_00089f40). How
+/// many bolts it stopped, those asked for included (the log's).
+pub(super) fn round_sweep(world: &mut World) -> usize {
+    let asked = world.resource_mut::<BoltRequests>().0.drain(..).count();
+    let bolts: Vec<Option<Entity>> = world.resource_mut::<Bolts>().0.drain(..).map(|b| b.entity).collect();
+    for &e in bolts.iter().flatten() {
+        let _ = world.try_despawn(e);
+    }
+    asked + bolts.len()
+}
+
 /// A new map: no bolts.
 fn clear(mut requests: ResMut<BoltRequests>, mut bolts: ResMut<Bolts>) {
     requests.0.clear();
