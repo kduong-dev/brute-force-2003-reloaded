@@ -230,7 +230,7 @@ pub fn team_squad(game: &Game, place: usize) -> Option<TeamSquad> {
         match list.iter().find_map(|&g| gun_choice::gun_usable(game, g).err().map(|why| (g, why))) {
             None => Some(list),
             Some((g, why)) => {
-                println!("squads: {} of {}: loadout dropped for its type's own guns, as its gun {} (h_{g:08x}) can't be held: {why}",
+                eprintln!("squads: {} of {}: loadout dropped for its type's own guns, as its gun {} (h_{g:08x}) can't be held: {why}",
                          members[j].name, s.library(), gun_choice::gun_label(&game.weapons, Some(g)));
                 None
             }
