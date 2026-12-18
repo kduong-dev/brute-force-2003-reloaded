@@ -254,7 +254,23 @@
       over the visor's lowest rows) read as a salmon rectangle, so the product owner asked for the Terrorist's way:
       rows 17 - 20, columns 3 - 11 (`RED_HAND_SKIN_ROWS`, `RED_HAND_SKIN_COLUMNS`) now keep **the Terrorist's own
       texels**, and the ring of texels round them is half those and half the armour's colour
-      (`red_hand_skin_weight`), so the patch blends into the visor and the collar instead of ending on a box. The
+      (`red_hand_skin_weight`), so the patch blends into the visor and the collar instead of ending on a box.
+      **The Feral Meancast has no portrait either**, so Reloaded's own gives it a derived one too (2026-12-18, the
+      product owner's request): `demo_face_feral_meancast.tga` (`FERAL_MEANCAST_FACE`), made by `Game::texture_rgba`
+      when asked for: **a cut of the head** in the data's 128 x 128 select picture `feral_meancast.tga`
+      (h_10b1e538, splash_screen's library, the gallery's picture: a hunched blue-scaled feral with a red crest
+      and tail), **fitted into the portraits' box**. `feral_meancast_face` cuts columns 42 - 73 and picture rows
+      3 - 34 (from the top; the texture's own rows are the picture's bottom first), alpha kept, a fit by eye on the
+      picture enlarged (`FERAL_MEANCAST_CROP_X`, `_TOP`), then fits the 32 x 32 cut into the same 24 x 24 box as
+      the mutants' (#401, `fit_face`, `MUTANT_FIT_WIDTH`, `_HEIGHT`, `_TOP`: 32 texels to 24 here), so the feral
+      fills the box as the other portraits' art does and nothing touches the 32 x 32 texture's border (the first
+      one, an unfinished 1:1 cut, filled the whole texture and painted over the radar frame's bracket at Hawk's
+      place). Reloaded's own image, not the data's. All the Feral Meancast types have `portrait none` in the data
+      (e06's h_19d569c9, e10's h_ec828eed and m01_a/b's h_058ec9f0), so `Game::feral_meancast_portraits` gives every
+      loaded type labelled "Feral Meancast" (h_ff097f21) whose portrait is none this face (the type-loading sites
+      call it beside `Game::add_classes`); their skull stays none (a dead one's place is blank). The HUD's setup
+      and `BF_DUMP_FACES` load the derived faces' source libraries (`Game::load_derived_face_sources`:
+      splash_screen's textures for the picture, as the tutorial's are loaded for the bar). The
       patch's extent and the half weight are fits by eye on the portrait enlarged next to the Terrorist's
       (`tools/tex_tool.py export` on common's archive, flipped upright; the texture's own rows are the picture's
       bottom first). (#400's first version turned the dark armour pure red; the product owner found it too red.) It
@@ -287,7 +303,7 @@
       "each its own skin" has no data answer: using two different textures of that one model to make the
       pair read apart is **the demo's choice, a guess**. The Ugly's model has its own mesh h_0544f25a
       but the same two textures h_1ac02ad3 and h_1cbbb846. The ramps, the 2 and the fit's box are labelled in
-      `character_class.rs`. `BF_DUMP_FACES=<dir>` (bf_play) writes the four derived portraits as raw RGBA. The voices are the campaign types'
+      `character_class.rs`. `BF_DUMP_FACES=<dir>` (bf_play) writes the five derived portraits (the Red Hand's, the three mutants' and the Feral Meancast's) as raw RGBA. The voices are the campaign types'
       (terrorist_chatter, edward_kingman_chatter, mutant_chatter, mutant_super_chatter, #357's rule; no
       sdm chatter library exists for them). The V-Squad's three marines keep their campaign types' own
       portraits (h_ff145ed2, h_e4b07fde, h_e94f5603; `face: None` keeps the base's), speak as
@@ -349,7 +365,11 @@
     seated with the Terrorist at the right (Flint's place) and the Subversive with the Jax-iR at
     the left (Hawk's); the Feral Colonist Pack has Brutus at the bottom (Brutus's place) and a
     Feral Colonist at the top (Tex's place, the leader); and the Ferguson Militias' Bower 20
-    became a Saryl-45 (Hawk's place, the left). In the panel's slot order:
+    became a Saryl-45 (Hawk's place, the left). As the product owner asked next, the Feral Outcast
+    Pack is seated with the Feral Meancast at the bottom (Brutus's place), the two Feral Outcasts
+    at the right and left (Flint's and Hawk's places) and the Outcast Shaman at the top (Tex's
+    place, the leader), and one Feral Outcast carries a Bower 20 in place of its Feral Cutter
+    (the one at Flint's place, the right). In the panel's slot order:
 
     | Squad (hook names) | Brutus's place (3) | Flint's place (2) | Hawk's place (4) | Tex's place (1) |
     |---|---|---|---|---|
@@ -357,7 +377,7 @@
     | The Red Hand (`red_hand`, `red hand`) | Red Hand (MK-ASLT) | Red Hand (MK-ASLT) | Red Hand (Saryl-45) | Red Hand (Confed LZR-23) |
     | Ferguson Militias (`ferguson_militias`) | Militia (MK-ASLT) | Militia (MK-ASLT) | Militia (Saryl-45) | Militia (Confed LZR-23) |
     | Ghent's Crew (`ghents_crew`, `ghent's crew`) | Terrorist (A10 Bioreactive) | Terrorist (MK-ASLT) | Terrorist (Sweeper V) | Gunthar Ghent (MK-ASLT) |
-    | Feral Outcast Pack (`feral_outcast_pack`, `feral outcasts`) | Feral Outcast (Feral Cutter) | Feral Outcast (Feral Cutter) | Feral Meancast (Sweeper V) | Outcast Shaman (its type's own: Feral Cutter and RVG50 Minigun) |
+    | Feral Outcast Pack (`feral_outcast_pack`, `feral outcasts`) | Feral Meancast (Sweeper V) | Feral Outcast (Bower 20) | Feral Outcast (Feral Cutter) | Outcast Shaman (its type's own: Feral Cutter and RVG50 Minigun) |
     | Feral Colonist Pack (`feral_colonist_pack`, `feral colonists`) | Brutus (Feral Cutter in hand, Bower 20 on his back) | Feral Colonist (Feral Cutter) | Feral Colonist (Feral Cutter) | Feral Colonist (Feral Cutter) |
 
     * **The types** are the data's own: `mctavish@mp_common/sdm_ferg`, `militia@mp_common/sdm_ferg`
@@ -365,12 +385,14 @@
       (70), `feral outcast@mp_common/sdm_feral` and `feral colonist@mp_common/sdm_feral` (75),
       `brutus@mp_common/sdm_bf` (75: the deathmatch Brutus, as Brute Force's and the Feral Hunting
       Pack's own, not the campaign's 105 hp), and the Feral Meancast `feral meancast@e06`
-      (h_19d569c9, 37 hp: the only Feral Meancast type the data has, e06's). The Feral Meancast's
-      type has no HUD portrait and no skull (`portrait none, skull none` in `BF_DUMP_TYPES`, as
-      all the Feral Meancast types have: e06's, e10's and m01_a/b's h_058ec9f0), so its place on
-      the radar shows the "?" of a member whose type has none (play_hud.rs `Face::Unknown`); the
-      other members' types have theirs (Feral Outcast h_16790c63, Outcast Shaman h_e62ae8d0, Feral
-      Colonist h_fda07cb5, Brutus h_fdfb4331). The request's
+      (h_19d569c9, 37 hp: e06's). The Feral Meancast's type has no HUD portrait and no skull in
+      the data (`portrait none, skull none` in `BF_DUMP_TYPES`, as all the Feral Meancast types
+      have: e06's, e10's and m01_a/b's h_058ec9f0); Reloaded's own derives its portrait from the
+      select picture `feral_meancast.tga` (`demo_face_feral_meancast.tga`, above), which
+      `Game::feral_meancast_portraits` gives it at load, so its place on the radar shows the face
+      instead of a "?" (play_hud.rs `Face::Unknown`), and its skull stays none (a dead one's place
+      stays blank); the other members' types have their own portraits (Feral Outcast h_16790c63,
+      Outcast Shaman h_e62ae8d0, Feral Colonist h_fda07cb5, Brutus h_fdfb4331). The request's
       "Subversive", "Terrorist" and "Red Hand" are the deathmatch classes (`mp_subversive_marine`,
       `mp_terrorist`, `mp_red_hand`); its "red terrorists" are the Red Hand.
     * **The guns** are the request's names as the gun lists show them: Rail RVR h_054f7143 (24 a
