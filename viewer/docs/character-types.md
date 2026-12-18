@@ -495,25 +495,35 @@ max-stamina 40, 45, 28; the sdm versions also a GAS x0.75 factor, the dm ones no
 types fit with no gap, the camera included.
 
 Test hooks: `BF_DUMP_TYPES` (the class section above; the totals line counts the data's types
-alone: "128 character types", the classes after it), `BF_TESTMAP_LOG=1` (which classes were made),
+alone, not the classes or Reloaded's own tuned member types, which follow it: "128 character types"),
+`BF_TESTMAP_LOG=1` (which classes were made),
 `BF_TOOLS_LOG=1` (each class squad's members with the class's values, then one line a value with
 where it came from: real, rule or guess, `Class::report`). #395 adds the cut characters the data
 has only pictures for (Feral Meancast, Lesser Priest, Seer Slave) as more `Class` consts by the
 same rule. Until then the Feral Outcast Pack of Reloaded's own six squads (2026-12-18,
-[testtools/the-squad.md](testtools/the-squad.md)) uses the data's e06 type `feral meancast@e06`
-(h_19d569c9, 37 hp). All the Feral Meancast types the data has (e06's, e10's h_ec828eed and
-m01_a/b's h_058ec9f0) have no portrait and no skull (`portrait none, skull none`). Reloaded's own
-derives their HUD portrait from the data's 128 x 128 select picture `feral_meancast.tga`
-(h_10b1e538, splash_screen's library, the gallery's): `demo_face_feral_meancast.tga`
-(`FERAL_MEANCAST_FACE`), a 32 x 32 cut of the head (`feral_meancast_face`: columns 42 - 73, picture
-rows 3 - 34 from the top, a fit by eye, then fitted into the other portraits' 24 x 24 box as the
-mutants' are, `fit_face`), made by `Game::texture_rgba` when the HUD asks for it (the HUD's setup
-loads splash_screen's textures for the picture, `Game::load_derived_face_sources`).
-`Game::feral_meancast_portraits` gives it to every loaded type labelled "Feral Meancast"
-(h_ff097f21) whose portrait is none (called beside `Game::add_classes` where types load: play.rs's
-match squads and `BF_DUMP_TYPES`, play_testmap.rs's `add_classes` wrapper), so the Feral Meancast's
-place on the radar shows the face instead of a "?" (`play_hud.rs` `Face::Unknown`); its skull
-stays none, so a dead Feral Meancast's place is blank as before.
+[testtools/the-squad.md](testtools/the-squad.md)) uses **Reloaded's own tuned copy** of e06's
+`feral meancast@e06` (h_19d569c9), `feral meancast@feral_outcast_pack` (`TunedType`,
+`FERAL_MEANCAST_PACK_TYPE`): **75 hp** and **McTavish's Tracking skill** (CSKILL_TRACKING 12,
+cost 10, recovery 1.1, max-stamina 100, the stamina update on, no sounds: the deathmatch
+McTavish's block, objecttypes-dm.xml line 475), the rest of e06's type kept, in the archive
+`reloaded` and the pack's library (`reloaded/feral_outcast_pack`; not a class, and left out of
+the NPC menu's type list, which the presets carry), added by `Game::add_classes` beside the
+classes where the base type is loaded with its model. `BF_DUMP_TYPES` lists it in its own tuned
+member types section after the classes. The data's e06 type, e10's and m01_a/b's keep their own
+hit points (e06's and e10's 37, m01_a/b's 41) and no skill. All the Feral Meancast types the
+data has (e06's, e10's h_ec828eed and m01_a/b's h_058ec9f0) have no portrait and no skull
+(`portrait none, skull none`). Reloaded's own derives their HUD portrait from the data's 128 x 128
+select picture `feral_meancast.tga` (h_10b1e538, splash_screen's library, the gallery's):
+`demo_face_feral_meancast.tga` (`FERAL_MEANCAST_FACE`), a 32 x 32 cut of the head
+(`feral_meancast_face`: columns 42 - 73, picture rows 3 - 34 from the top, a fit by eye, then
+fitted into the other portraits' 24 x 24 box as the mutants' are, `fit_face`), made by
+`Game::texture_rgba` when the HUD asks for it (the HUD's setup loads splash_screen's textures for
+the picture, `Game::load_derived_face_sources`). `Game::feral_meancast_portraits` gives it to
+every loaded type labelled "Feral Meancast" (h_ff097f21) whose portrait is none (the tuned copy
+too; called beside `Game::add_classes` where types load: play.rs's match squads and
+`BF_DUMP_TYPES`, play_testmap.rs's `add_classes` wrapper), so the Feral Meancast's place on the
+radar shows the face instead of a "?" (`play_hud.rs` `Face::Unknown`); its skull stays none, so a
+dead Feral Meancast's place is blank as before.
 
 ## Reloaded's own squads: one list, their pictures and cameras (#795)
 

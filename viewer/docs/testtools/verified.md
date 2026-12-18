@@ -1172,6 +1172,39 @@ BF_TOOLS_LOG=1 BF_SOUND_LOG=1`, captures at 15 fps, frames looked at; main's bui
     at: the radar shows the Outcast Shaman's face at the top, the Feral Outcast faces at the left and right, and
     the Feral Meancast's face at the bottom, inside its box. `cargo build --bins`: no warnings; `cargo test --bin
     bf_play`: 1485 passed, 1 ignored.
+  * **The Feral Meancast's 75 HP and McTavish's Tracking** (2026-12-18, the product owner's request):
+    the Feral Outcast Pack's Feral Meancast is now Reloaded's own tuned copy of e06's type,
+    `feral meancast@feral_outcast_pack` (`character_class::FERAL_MEANCAST_PACK_KEY`,
+    `FERAL_MEANCAST_PACK_TYPE`, `TunedType`; h_031a81b8), made by `Game::add_classes` beside the
+    classes: **75 hp** and **McTavish's Tracking** (skill-set 12, cost 10, recovery 1.1, max-stamina
+    100, the stamina update on, no sounds; the deathmatch McTavish's block), the rest of e06's type
+    kept (radar-range 30, camera, speeds, weapons). It is in the archive `reloaded` and the pack's
+    library (`reloaded/feral_outcast_pack`), not a class (`is_class` false, `is_tuned` true), and
+    left out of the NPC menu's type list; `BF_DUMP_TYPES` lists it in its own tuned member types
+    section after the classes. The data's e06 type (h_19d569c9, 37 hp) and the other Feral
+    Meancasts (e10's h_ec828eed, 37 hp; m01_a/b's h_058ec9f0, 41 hp) keep their own values; the
+    tuned copy takes Reloaded's derived portrait through `Game::feral_meancast_portraits` as before.
+    `--test BF_CHARACTER=brutus BF_TEST_SQUAD_PRESET="0.5,feral outcasts" BF_TEST_SQUAD_PICK="1.0,feral
+    outcasts" BF_TOOLS_LOG=1 BF_SKILL_LOG=1 BF_TEST_SKILL="2.0"` (45 frames captured): the squad log
+    "t 0.53: squad slot 1 (Brutus's place): Feral Meancast (reloaded/feral_outcast_pack, 75 hp)
+    (h_031a81b8) at [-0.01, -1.05, 0.00], was Brutus" and "squad Feral Outcast Pack: 4 of 4 slots
+    put"; the skill log "t=2.07 Feral Meancast: toggle (key) at stamina 100.00, off: Now { overlay:
+    false }", "t=2.07 Feral Meancast: targeting on, no rifle: the gun raised" (the Sweeper V is a
+    cannon, so no rifle marker), "skill on at stamina 100.00", then the stamina 94.67 at 2.53, 89.33
+    at 3.07, 84.67 at 3.53 and 79.33 at 4.07 (10 a second). Frame 30 looked at: the HUD shows
+    "Tracking" under the bars, the squad panel "1 Brutus's place: Feral Meancast
+    (reloaded/feral_outcast_pack, 75 hp) (you)" and the radar the feral face at the bottom.
+    `--test BF_DUMP_TYPES=1 BF_DUMP_TYPES_FAST=1`: "128 character types ... 35 placements" (the
+    data's types alone), "1 Reloaded's own tuned member types (character_class.rs): member
+    h_031a81b8 [reloaded/feral_outcast_pack] \"Feral Meancast\" (from feral meancast@e06): hp 75,
+    skill-set 12 cost 10 recovery 1.1, max-stamina 100, stamina update true", and e06's h_19d569c9
+    "hp 37"; the NPC menu lists only the data's three Feral Meancasts (e06 37 hp, e10 37 hp, m01_a
+    41 hp), not the tuned copy. `cargo build --bins`: no warnings; `cargo test --lib feral_meancast`:
+    2 passed (the new `the_pack_feral_meancast_is_e06_with_75_hp_and_mctavishs_tracking`); `cargo
+    test --lib the_own_six_squads_seat_their_members_by_their_places`: 1 passed. Not checked: the
+    tuned type as a campaign enemy (the base type is unchanged), the Tracking marker/double/scoped
+    factor with a rifle in its hand (the pack gives it the Sweeper V, a cannon), and the recovery
+    after switching off in play (the unit test checks 1.1).
   * Not checked: a real keyboard and mouse (the hooks press synthetic keys), the Outcast Shaman's
     RVG50 Minigun fired (only held, in play as the type's own), a player firing the loadout guns from
     the player's own hand, and a campaign map's ammo reserve for the new guns (the test map's reserve

@@ -1665,11 +1665,13 @@ pub(super) struct NpcList(pub(super) Vec<(String, u32)>);
 /// type), then every other type the loaded archives define whose model is loaded, by display
 /// name with where it's defined and its HP (41 militia definitions share 7 names: those tell
 /// them apart), and its key when two still read the same (as the object menu's entries).
+/// Reloaded's own tuned member types (`CharacterType::is_tuned`: the Feral Outcast Pack's Feral
+/// Meancast) are left out: the presets carry them.
 pub(super) fn npc_list(game: &Game) -> Vec<(String, u32)> {
     let mut out: Vec<(String, u32)> = (0..SQUAD).map(|c| (title(CHARACTERS[c]), squad_type(c))).collect();
     let mut others: Vec<(String, u32)> = game.character_type_order.iter().copied().filter(|&k| squad_of(k) == OTHER).filter_map(|k| {
         let t = game.character_type(k)?;
-        game.has_model(t).then(|| (format!("{} ({}, {} hp)", game.type_label(k), t.place(), t.hitpoints), k))
+        (!t.is_tuned() && game.has_model(t)).then(|| (format!("{} ({}, {} hp)", game.type_label(k), t.place(), t.hitpoints), k))
     }).collect();
     let labels: Vec<String> = others.iter().map(|o| o.0.clone()).collect();
     for (label, k) in others.iter_mut() {

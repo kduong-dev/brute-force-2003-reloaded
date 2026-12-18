@@ -301,8 +301,9 @@ fn add_option_squad(game: &Game, library: &str, libraries: &mut Vec<String>, typ
 /// (`Game::add_classes`); a base or a preset's member that is a squad deathmatch type of mp_common
 /// (the V-Squad's Confed Marine, "confed marine@mp_common/sdm_ferg"; the McTavish Clan's McTavish,
 /// the Feral Colonist Pack's Brutus) loads that squad library and its four types as for its option
-/// squad; the Feral Outcast Pack's Feral Meancast ("feral meancast@e06") its campaign archive, as a
-/// class's base does. Whatever still isn't there keeps its slot's own type (`team_squad`'s filter).
+/// squad; the Feral Outcast Pack's Feral Meancast (a tuned copy of "feral meancast@e06",
+/// `character_class::FERAL_MEANCAST_PACK_TYPE`) its campaign archive, as a class's base does.
+/// Whatever still isn't there keeps its slot's own type (`team_squad`'s filter).
 /// What was loaded is listed under BF_COMBAT_LOG. A class's gun or a preset's loadout gun that the
 /// loaded data lacks (the L-Shot-75 is not in sdm_e01's data, the Jax-iP in no sdm map's, the
 /// Feral Cutter in no map's but mp_common's own) is loaded from an archive that defines it
