@@ -15,7 +15,37 @@ your own copy of the game.
 | [`viewer/docs/`](viewer/docs/README.md) | How everything works, one page per area: what the game does, where each value comes from, the test hooks, and how it was checked. The [code map](viewer/docs/code-map.md) lists the `default.xbe` functions the project relies on. |
 | [`tools/`](tools/) | Python tools for the game's formats and the decompilation, and the Ghidra scripts (see [Tools](#tools)). |
 
+## Download
+
+**Brute Force Reloaded v0.1.0 (alpha)**, for Windows 10 and 11 (64-bit), is on the
+[releases page](https://github.com/kduong-dev/brute-force-2003-reloaded/releases). The alphas are
+pre-releases, so they are listed there and not as the repository's "Latest" release. What each one
+has, and what is known not to work yet, is in [CHANGELOG.md](CHANGELOG.md).
+
+Reloaded needs your own copy of the game: an image of the Brute Force disc (an `.iso`). **Only the
+European (PAL) disc is supported.** A Japan/Asia disc imports with a warning but isn't supported (its
+menu text comes out garbled, and it was never played to a map), and no US disc has been tested.
+
+1. Download `BruteForceReloaded-v0.1.0-windows-x64.zip` and unzip it somewhere you can write to, such
+   as your Documents or a games folder, not `C:\Program Files`: Reloaded keeps the game's files and its
+   log in its own folder.
+2. Start `BruteForceReloaded.exe`. It isn't signed, so Windows SmartScreen may stop it the first time:
+   click "More info", then "Run anyway".
+3. Drop your disc image on Reloaded's window when it asks for the game's files. It copies the files it
+   needs (1.17 GB) into `game\` beside the exe, once; you can delete the image afterwards.
+4. Optional, for the movies (the menu's background, the opening, the briefings, the credits) and the
+   title's DEMOS: install [ffmpeg](https://ffmpeg.org) first (`winget install Gyan.FFmpeg` on a command
+   prompt). Without it the game plays without them; dropping the image again later converts them.
+5. Play. The keys, where Reloaded keeps your settings and saves, and other ways to import are in the
+   zip's `README.txt`.
+
+Found a bug? Open an [issue](https://github.com/kduong-dev/brute-force-2003-reloaded/issues), say what
+you did and what happened, and attach `logs\latest.log` from Reloaded's folder.
+
 ## Getting started
+
+This part is for developers: building and running Reloaded from its source. To play, download
+the release instead ([Download](#download)).
 
 Reloaded needs a copy of the game's disc. `bf_play`, `bf_level` and `bf_viewer` look for its
 `data` folder (the one `common.tgz` is in) in this order, and take the first that has it

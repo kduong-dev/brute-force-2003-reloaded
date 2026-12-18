@@ -9,7 +9,7 @@ calls itself. The product owner's decisions behind it (2026-12-13, #44): the pla
 imported on first run into a folder beside the exe ([import.md](import.md)); Windows x64 only for the
 first release; the release exe has no console window and writes its log to a file; releases are named
 "Brute Force Reloaded vX.Y.Z (alpha)" (0.x); ffmpeg isn't bundled. Publishing a release from a tag is
-the CI ticket's (#766), and the release notes are `CHANGELOG.md` (#767).
+the CI ticket's (#766), and the release notes are `CHANGELOG.md` (#767, "The changelog" below).
 
 ## For a player
 
@@ -155,6 +155,25 @@ it).
     alpha 200), outlined. The title alone: the main menu has none;
   * as the log's first line.
 
+## The changelog (#767)
+
+`CHANGELOG.md`, at the repository's root and in the zip beside the exe, is the release notes, in
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/)'s layout; the versions are SemVer's, and the
+0.x ones are alphas (the product owner's naming, #44):
+
+* `## [Unreleased]` on top gathers what merges after a release. A release moves it under
+  `## [X.Y.Z] - <date>` and updates the link references at the bottom (`[X.Y.Z]:` the release's tag
+  page, `[Unreleased]:` the compare from that tag to `HEAD`).
+* An entry is grouped by area under `### Added` (`#### <area>`: getting the game in, the front end,
+  the campaign ... the editor, the test tools), each line naming the issues it closes (`#N`); what is
+  Reloaded's own, not the game's, says so. `### Known issues` says what a player meets that isn't done,
+  the discs first: only the PAL disc is supported (the product owner's words on #767).
+* 0.1.0's entry cites every issue closed as done, each once: the 424 of the release epic's survey
+  (the git-ignored `todo/44-release/closed-issues.md`) and the 29 done since, to #800 (2026-12-18;
+  #765, this release's packaging, among them). The 20 closed without being done are left out.
+* At each release: the version in `viewer/Cargo.toml` (the tag must match it, #766), the changelog's
+  entry and its date, and the root README's Download section (the zip's name).
+
 ## How it was checked
 
 #765's build (GNU toolchain, build slot 4), every run with `BF_MUTE=1 BF_BACKGROUND=1`:
@@ -166,7 +185,8 @@ it).
   change 5 min 52 s. The zip, 32,333,147 bytes (30.8 MB), held `BruteForceReloaded/` with
   `BruteForceReloaded.exe` (95,582,208 bytes), `README.txt` (5,445), `LICENSE.txt` (1,083) and
   `CHANGELOG.md`, and nothing else; the script reads it back and fails on any other list. A cargo build
-  that fails stops it ("cargo build failed with 1").
+  that fails stops it ("cargo build failed with 1"). With 0.1.0's changelog in (#767: 20,150 bytes) the
+  zip is 32,341,936 bytes, packed in 8 s on the build already made.
 * The exe: Subsystem 2 (Windows GUI) where the debug exe's is 3 (console); `objdump -p` lists only
   Windows' own DLLs (ADVAPI32, KERNEL32, USER32, msvcrt, ntdll, combase, ole32, oleaut32, shell32, gdi32,
   imm32, dwmapi, uxtheme, uiautomationcore, opengl32, d3dcompiler_47, pdh, powrprof, psapi,
