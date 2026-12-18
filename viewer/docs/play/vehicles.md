@@ -4402,3 +4402,235 @@ demo's own, as for a level's (the sections above).
 * **Not run**: a rider that dies in its seat 20 m down (every drive off the edge nosed the hummer over first, which throws them out;
   the unit test `a_hummer_gone_over_the_edge_takes_its_riders_down` has the rule); a hand-over to a rider while the hummer falls; a
   placed hummer in a liquid (#650's flooding takes any hummer in `Usables`).
+
+### Vehicles 10: fly the chopper (#562)
+
+The player gets into one of a map's parked choppers as into a hummer, lifts off, flies over the map and lands; A on the ground gets out
+beside it. **The game never lets anyone fly**: its chopper stands as breakable scenery, and e16's escape chopper flies only along its
+script's paths. What is the game's here is the model and its collision, its hit points and its break, the gear points, the engine loop,
+the beacons and the speeds e16 flies it at; **the flight model, its controls and every number of it are Reloaded's own** (each const in
+`play_chopper.rs` marked **invented**). The model has **no rotors**: nothing turns and no blur disc is drawn (below). The leads are
+todo/vehicles-research/leads.md 1.1 to 1.4. No default.xbe function is cited: the game has no flight to follow.
+
+#### What the real game does
+
+* **The chopper**, `fv_chopper` (type h_f96a4b05), is placed 6 times on e10, 4 on sdm_e10 and once each on e05 and mp6. sdm_e10's stand
+  on its pads: `fv_chopper_2` (h_161297d3) at (-24.42, 16.19, -44.52), `fv_chopper_3` (h_1f15a745) at (-52.74, 16.18, -56.83),
+  `fv_chopper_4` (h_fb7132e6) at (-61.59, 18.04, -76.92) and `fv_chopper_6` (h_e97f53ca) at (-36.92, 17.41, -75.02), each leaning about
+  9 degrees with its pad. It is breakable scenery ([scenery.md](../scenery.md), #85): 400 hit points, BLADED x0.25, SONIC x5, EXPLOSION
+  x10, BIOREACTIVE and GAS x0, the rest x1; its debris the piece h_ee73f308 and the effect h_0aa3f030 (`exp-chopper-master` and
+  `exp-chopper-add`, with a damage area of 250 EXPLOSION over 0.5 s to 15 m, falloff 3).
+* **The model** (`BF_PART_DUMP=f96a4b05` on sdm_e10): one mesh of 14 geosets, x -5.94..5.94, y 0.02..5.12, z -8.76..11.53, its front -z
+  as the hummer's: a jet-lift gunship, a turbine pod on each side, a gun pod under each, skids and a tail boom. **No rotors**: none of
+  its geosets is a disc or a blade. The leads' rotor candidates (h_050c6928 and h_17020804, radius 10.18 at y 1.55; h_1e053892, 7.25 at
+  y 3.64) are the wings' and the hull's geosets.
+* **The gear**: three hardpoints on the model's ground plane, 0.02 m over its origin and the lowest points it has: h_0540bf09
+  (`rear_landing`, a dictionary hit) at (0, 0.02, 8.80) under the tail, h_14b7924a at (-3.1, 0.02, -4.2) and h_1ba036e1 at (3.1, 0.02,
+  -4.2) ahead of the middle (that the two front ones are feet is the leads' inference).
+* **The engine loop**: e16's chopper (`fv_chopper_nondestory`, the same mesh) has a looping sound-trigger, the sound h_1f936150 (the
+  data's one craft-engine loop, the hummer's engine since #639) on its hardpoint h_e96f8d7c (the left of the tail's twin exhausts) at
+  volume 100, min distance 30 m and max 50 m. sdm_e10's libraries lack the sound.
+* **The beacons**: e16's chopper carries two red lights, effect objects of type h_0f13084a (`drop_light_red`, alchemy h_1a5e2cf9 in
+  common's effects: a small flare, white to red, about one a second, its size pulsing; user parameter 1, bounds 4 m), one linked to it
+  5.42 m over its origin (the link's offset (-0.008, 5.417, 1.458)) and one on its hardpoint h_006607e0, the nose's tip.
+* **The speeds it flies at**: e16 moves its chopper along its paths at a constant speed: path4 is 722 m of keys in 25.16 s (28.7 m/s,
+  about 29) and path6 662 m in 35.46 s (18.7 m/s, about 19). Reloaded's top speed is path4's.
+* **Nothing else**: no flight model, no controls, no seat, no landing. The game's code has no vehicle at all (Vehicles 2, above).
+
+#### What is Reloaded's own
+
+**The controls**, a modern arcade layout on the hummer's buttons (the ticket's brief):
+
+| Pad | Keys | Does |
+|---|---|---|
+| X held 0.3 s | E held | gets in, within 2.5 m of the hull from any side: "Hold [X] to fly the chopper." (the hummer's prompt, reach and hold, #554) |
+| Left stick forward / back | W / S (or the up and down arrows) | flies forward (to 29 m/s) and back (to 10 m/s) |
+| Left stick across | A / D (or the left and right arrows) | turns (63 degrees a second at full), banking into the turn by itself |
+| Right trigger | Shift | climbs (8 m/s); on the ground it lifts off once the engine has spooled up |
+| Left trigger | Ctrl | descends (6 m/s, slowing to 1.5 m/s for the touch) |
+| Right stick | the mouse | swings the view round it, and it springs back (the ride's view, #556) |
+| A | Space | gets out, on the ground; in the air it is refused and the message line says "Land the chopper to get out." |
+
+Nothing strafes. The HUD's bottom row says the buttons: "[A] to get out.", "[RT] to climb.", "[LT] to descend.". The left stick's flying
+goes without saying, as on foot.
+
+**The numbers**, each **invented** and a const in `play_chopper.rs`:
+
+| | Value | Const |
+|---|---|---|
+| Top speed forward | 29 m/s (e16's path4) | `TOP_SPEED` |
+| Top speed back | 10 m/s | `BACK_SPEED` |
+| Speeding up | 7 m/s² (the top speed in 4.1 s) | `ACCEL` |
+| Slowing (the stick let go, or pulled against its way) | 9 m/s² (from the top speed to a hover in 3.2 s over 47 m) | `BRAKE` |
+| Climb, descent | 8 m/s, 6 m/s, reached at 8 m/s² | `CLIMB_SPEED`, `DESCENT_SPEED`, `LIFT_ACCEL` |
+| Turn | 1.1 radians a second (63 degrees; a half turn in 2.9 s), after the stick with a 0.25 s lag | `TURN_RATE`, `TURN_LAG` |
+| Nose down | 5.7 degrees at the top speed, 11.5 more with a full pull forward, 14.7 up while braking, 20 at most | `PITCH_SPEED`, `PITCH_ACCEL`, `PITCH_MAX` |
+| Bank | 26 degrees in a full turn at the top speed, 35 % of that at a hover | `ROLL_MAX`, `ROLL_HOVER` |
+| The attitude's lag | 0.35 s | `TILT_LAG` |
+| Engine | spools up in 2 s once someone is in it and lifts off from 0.6 of that (1.2 s after); spools down in 4 s once it is on the ground with nobody in it | `SPOOL_UP`, `LIFT_SPOOL`, `SPOOL_DOWN` |
+| Landing | the descent slows from 5 m over the ground to 1.5 m/s at the touch; it lands at 6 m/s across or slower, a foot within 0.05 m of its floor, on ground no steeper than 30 degrees | `LAND_ASSIST`, `LAND_SPEED`, `LAND_DRIFT`, `TOUCH`, `MAX_SLOPE` |
+| Ceiling | 60 m over the floor under it | `CEILING` |
+| The view | a 24 m boom (the hummer's 10) at the hummer's 11.5 degrees down, 7 m of headroom by the boom's rule | `BOOM` |
+
+* **The hover assist**: let go of everything and it slows to a hover and holds its height. With nobody at its controls in the air (a
+  ride ended there by a hand-over, a turret's take-over or the pilot's death) it comes down on its own at the descent's speed and lands.
+* **Its body** meets the world as eleven spheres fitted to the model (`SPHERES`: the nose, the canopy, the gun pods, the hull, the
+  turbine pods, the boom and the fin, each one's bottom 0.4 m or more over the feet): pushed out of what it flies into, it slides along
+  it; a frame's move is cut into steps of 0.5 m (`MAX_STEP`) so it doesn't pass through a thin wall. Its collision, model and scenery
+  record go where it is (`Arena::movable`, play_moving.rs `move_placed`, as the driven hummer's, #553 and #555), so characters meet it,
+  shots hit it and its break happens where it is.
+* **The map's edge**: it isn't let past where the ground under it ends (`edge_held`): the move is kept along x or z alone where that
+  keeps a floor under it, else undone. sdm_e10's floor ends about 100 m south-east of `fv_chopper_2`'s pad and 172 m north of it, at z
+  128; past it is fog over nothing.
+* **Landing**: once a foot touches with nobody climbing and the craft slow across the ground, it settles on its three feet (`settle`:
+  the plane through the floors under them, its up along that plane's normal). On ground steeper than 30 degrees, or with a foot over no
+  floor, it hovers over it on its gear. Where its body meets the ground from below before its feet do (a hump under the hull, no steeper
+  than 30 degrees), it is set down as it rests (`Down::Body`), its gear over the ground, so a pilot there isn't held in the air with A
+  refused. A hard landing does no damage.
+* **The pilot's body** stays parked and hidden where it got in, as a turret's operator's does: there is no ground beside a chopper in
+  the air to carry it along on (#555's `ride_along` is the hummer's alone). So the AI doesn't see the pilot (#558's seat is the
+  hummer's), the squad stays with the body and the radar is drawn round it. A on the ground sets the body down at the chopper's side
+  (the hummer's exit spots, `Vehicle::exit_among`, the driver's side first). Nobody boards with the pilot (#561's riders are the
+  hummer's).
+* **Shot down** (its scenery record's 400 hit points, by the data's factors), the pilot is put out at its side if it is on the ground
+  (`exit_wrecked`), else thrown out under its canopy's left side, 2 m under the gear (`THROWN_OUT`, `thrown_out`), and falls under the
+  game's fall rule (a long fall hurts or kills). The break's effect leaves him alone (`spared`, `PILOTS`): **the product owner's rule
+  for the hummer (#649), taken for the chopper**; the fall is not spared.
+* **The engine loop** (h_1f936150, read at the map's load from e34's, e40's or e16's libraries where the map lacks it, as the hummer's
+  engine is, `borrow`) plays from the engine's hardpoint at e16's volume and distances while the engine turns. Its playback speed rises
+  with the spool (an octave under its own at a standstill) and the load (0.3 octave more at full: the speed across the ground or the
+  climb, the more), its volume from 0.6 at no load (`IDLE_VOLUME`, `LOAD_OCTAVES`, `SPOOL_OCTAVES`); it stops when the engine stills and
+  fades out in 0.3 s when the chopper breaks or the world goes quiet (a cutscene, the map editor, the player's death).
+* **The beacons** (e16's two `drop_light_red`s at e16's places) are lit while its engine turns: sdm_e10's choppers have none and e16's
+  burn all its script long, so when they burn is Reloaded's own. Their flares are carried with it (`AleEffect::with_carried`: the
+  emitter leaves its particles in the world, which at 29 m/s would trail 29 m behind); switched off they die down over 2 s
+  (`BEACON_FADE`).
+* **The view** is the hummer's ride view (#556) on a longer boom (play_vehicle_camera.rs `Boom`). **The HUD** is the hummer's (#556):
+  the bar labelled "Chopper" and full at its type's 400 hit points, flashing on each hit and its frame red at a quarter as the hummer's;
+  its block starts clear of the radar's frame (play_vehicle_hud.rs `BAR_CLEAR`, 176: a block that long, centred, started at 150, under
+  the frame's lower right edge, on this ticket's first flight); the bottom row is the leave line with the flight's two beside it, the
+  turret's two lines' layout for three (`row_place`), from x 150 at least (`RADAR_CLEAR`): [150, 282, 398] on sdm_e10.
+
+#### Where it runs
+
+`src/bin/play_chopper.rs` (its own plugin): `fly` in the ride's schedule (`VehicleUpdate`) after the take-over (`vehicles::control`) and
+before the view (`vehicle_camera::place_view`), `engine` and `beacons` after the view (the listener is its eye). The rest are small
+edits:
+* play_vehicles.rs: `Craft` (a hummer or a chopper) on the ride (`Session::craft`). `VehicleControl::piloted` is a chopper's ride and
+  `riding` and `ended` are a hummer's alone, so none of the hummers' systems (the drive, its sounds and horn, its damage and wreck, the
+  AI, the riders, the liquids, the righting) takes a chopper. `Vehicle::rolling` asks `chopper::aloft`, so a chopper off its gear isn't
+  offered or entered; A in the air is refused (`chopper::AIRBORNE`); a chopper shot down puts its pilot out by `exit_wrecked`, else
+  `chopper::thrown_out`; no `ride_along` and no boarding for a chopper; `name_of` knows `fv_chopper_<n>`; `BF_TEST_VEHICLE_ENTER` with a
+  name finds a chopper too.
+* play_usables.rs: `Usable::of_chopper` (a hummer's usable with its own label and craft), the prompt's words by the craft,
+  `Usables::ride` (any craft by its name); `Usables::vehicles` stays the hummers'.
+* play_vehicle_camera.rs: `Boom` (the hummer's `HUMMER_BOOM`, a chopper's `chopper::BOOM`).
+* play_vehicle_hud.rs: the craft's label, its bar's length (its type's hit points) and its bottom row (`flight_lines`, `row_place`,
+  `BAR_CLEAR`, `RADAR_CLEAR`).
+* play_scenery.rs: a chopper's break effect spares `chopper::spared` (play_effects.rs `EffectSpawn::spares`).
+* play.rs: the plugin; the engine loop borrowed for a map with a chopper (`load_map`); the flights cleared at the map's end (`end_play`,
+  `chopper::leave_map`).
+* Made visible to it: play_driving.rs `Blocks::held`, play_turret_hud.rs `LINE_GAP`, play_vehicle_sound.rs `ENGINE_DONORS` and `LANG`.
+
+#### Test hooks
+
+* `BF_TEST_VEHICLE_ENTER=<s>,fv_chopper_<n>` gets into that chopper (play_vehicles.rs; without a name the hook takes the nearest hummer,
+  as it always has). It doesn't need the body near: the body is parked where it stands.
+* `BF_TEST_PILOT=<s>,<climb>,<forward>,<turn>[;...]` flies it: each entry is held from its sim time until the next, each value -1..1
+  (the climb up positive, the left trigger's descent negative; forward positive; the turn right positive), added to the pad and the
+  keys. (`BF_TEST_FLY` is the test tools' free camera's: [testtools/test-hooks.md](../testtools/test-hooks.md).)
+* `BF_TEST_VEHICLE_LEAVE=<s>[;...]` presses A (refused in the air).
+* `BF_VEHICLE_LOG=1`: each frame of a flight, "t S: fv_chopper_2 flies at [..], heading H, pitch P bank B; V m/s across, U up; the gear
+  G m over the ground, O over the floor under it; spool S; climb C forward F turn T", with what its body met ("its body pushed D m out
+  along [..]", "its gear on a floor", "held at the map's edge"); and the events: "is flown: on its gear at [..] ... (5 of the 5 points
+  from the model's hardpoints) ...", "lifts off at [..], heading H, the engine spooled to S", "is N m over the floor under it: it climbs
+  no higher", "meets the map's edge at [..] (no floor past it): held back, sliding along it where it can", "'s gear touches at [..], but
+  the ground under its feet is steeper than 30 degrees, or a foot has no floor: it hovers over it", "is down on its gear at [..] (D m
+  from where the level put it), heading H, on ground A degrees steep, the floors under its feet at [..]", "is down on its body at [..]
+  ...: the ground under its hull holds it, its gear G m over the ground", "has nobody at its controls in the air at [..]: it comes down
+  on its own", "is destroyed at [..], in the air: it is flown no more", "A refused, the chopper is off its gear: the player stays in;
+  the message line says ...", the beacons' "light" and "go out", and the HUD's line with its bar's and lines' places.
+* `BF_SOUND_LOG=1`: the engine's borrow ("sound 1f936150: the hummer's engine read from e34's libraries" where a hummer's borrow read it
+  first, else "the chopper's engine read from ..."), its start, its stop and, every 0.5 s, its spool, load, playback speed and volume.
+* Shooting it down: `BF_TEST_HIT=<s>,<s>,...` with `BF_TEST_HIT_NEAR=<x>,<z>` (50 BALLISTIC each on the intact breakable with debris
+  nearest that point), `BF_SCENERY_LOG=1`, `BF_DAMAGE_LOG=1`.
+
+#### Verified
+
+Runs with `BF_MUTE=1 BF_BACKGROUND=1 BF_MAP=sdm_e10 BF_VEHICLE_LOG=1 BF_SOUND_LOG=1`, `BF_CAPTURE` at 15 fps (frame N at about N / 15
+s), the frames looked at. Every run with `BF_TEST_VEHICLE_ENTER=1.0,fv_chopper_2` and no `BF_TEST_GOTO` parks the body at the map's
+start, 125 m off: the hook doesn't need it near. Each recipe below was run on the final build; the frames named were looked at there or,
+where it says so, on an earlier build of this ticket whose lines for the run are the same, line for line.
+* **The ticket's flight** (`BF_TEST_VEHICLE_ENTER=1.0,fv_chopper_2 BF_TEST_PILOT="2.5,1,0,0;6.5,0,0,1;8.9,0,0,0;9.9,0,1,0;15.7,0,0,0;
+  19.5,0,0,1;22.3667,0,0,0;23.4,0,1,0;29.2,0,0,0;33,-1,0,0" BF_TEST_VEHICLE_LEAVE="12;43"`, 750 frames): it lifts off at 2.53 (the
+  engine spooled to 0.80) and climbs at 8.00 m/s to y 48.59, 32 m over the pad; turns right 151 degrees in the hover in 2.4 s (banked
+  7.7); flies north at 29.00 m/s, the nose 5.8 degrees down at speed; let go at 15.7, it stops in 3.2 s, 154.8 m from the pad at
+  (-26.04, 48.59, 110.32); turns 180.4 degrees in the hover; flies back at 29 m/s and, let go over z -0.6 at 29.2, stops over the pad 44
+  m on; comes down at 6 m/s, slowing from 5 m over the ground, and at 39.40 "is down on its gear at [-22.60, 16.70, -44.50] (1.89 m from
+  where the level put it), heading -1.3, on ground 9.6 degrees steep, the floors under its feet at [15.32, 17.21, 17.55]". A at 12.00 is
+  refused ("A refused, the chopper is off its gear", the message line's "Land the chopper to get out.", frame 180); A at 43.00 sets the
+  body down on the driver's side at [-29.55, 15.98, -42.69]; the engine stops and the beacons go out at 47.00, 4 s on. The frames (one a
+  second; every third on the earlier build): the red beacon on its top and the "Chopper" bar and its three lines clear of the radar
+  (45), the canopy's leaves round it in flight (120 to 450), down on the pad (600), Tex beside it with the prompt again (660 to 735).
+  The highest it went, the nose's pitch and the bank stayed within the table's numbers (16.7 and 8.0 degrees at most).
+* **The prompt, A in the air and a landing on its body** (`BF_TEST_GOTO=-30,-42.7,-30,-42.7 BF_TEST_USE=1.5,0.6
+  BF_TEST_PILOT="4.0,1,0,0;7.5,0,1,0;10.5,0,0,0;13.0,-1,0,0" BF_TEST_VEHICLE_LEAVE="9;26"`, 420 frames, every fifth saved): "Hold [X] to
+  fly the chopper." with the use ring (frames 15 to 25), "the player gets into fv_chopper_2 ... by the use button" at 1.87, the body
+  parked where it stood; the HUD fading in (30); A at 9.00 refused (frame 135). Coming down at (3, -93) its hull met a bank of about 45
+  degrees and slid down it at about 0.8 m/s for 5 s before it "is down on its body at [-2.45, 16.83, -90.82] ...: the ground under its
+  hull holds it, its gear 0.60 m over the ground" at 23.13 (frames 255 to 350); A at 26.00 set Tex down on its driver's side at [-8.85,
+  16.03, -92.98], 51 m from where he got in (395).
+* **A hand-over in the air** (`BF_TEST_GOTO=-18,-36,-18,-36 BF_TEST_VEHICLE_ENTER=1.0,fv_chopper_2 BF_TEST_PILOT="2.5,1,0,0;5.5,0,0,0"
+  BF_TEST_COMMAND="6.5:hawk"`, 360 frames): at 7.20 the ride ends ("the controlled character is another; the body stays where it is
+  parked"), and "fv_chopper_2 has nobody at its controls in the air at [-24.42, 40.59, -44.52]: it comes down on its own", at 6 m/s and
+  then slowing; at 12.27 it "is down on its gear at [-24.42, 16.47, -44.52] (0.27 m from where the level put it) ... 11.3 degrees
+  steep"; the engine stops and the beacons go out at 16.33. Frame 105 shows "HAWK" over the flight, then Hawk on foot at the start.
+* **The ceiling** (`BF_TEST_PILOT="2.5,1,0,0;6.5,1,0,1;8.9,1,0,0;11.5,0,1,0;17,0,0,0"`, 330 frames; frames on the earlier build): "is
+  60.2 m over the floor under it: it climbs no higher" at 10.53, at y 80.59; the jungle's canopy is still round it up there.
+* **The map's edge** (`BF_TEST_PILOT="2.5,1,0,0;6.5,0,0,1;8.9,0,0,0;9.9,0,1,0"`, 450 frames, the stick held north): "meets the map's
+  edge at [-26.23, 48.59, 127.88] (no floor past it): held back, sliding along it where it can" at 17.87, once; it stays at z 128.00,
+  sliding west at 0.31 m/s. A build before the rule flew a leg south-east 203 m out, to (75.16, -221.64), over the void past the floor's
+  end about 100 m out.
+* **Shot down in the air** (`BF_TEST_PILOT="2.5,1,0,0;5,0,0,0" BF_TEST_HIT=6,6.3,6.6,6.9,7.2,7.5,7.8,8.1 BF_TEST_HIT_NEAR=-24.42,-44.52
+  BF_SCENERY_LOG=1 BF_DAMAGE_LOG=1`, 240 frames; frames on the earlier build): eight 50 BALLISTIC x1, the bar dropping and flashing with
+  each, its frame red at a quarter; at 8.13 "breakable 78 (h_161297d3) breaks", the effect h_0aa3f030 at [-25.28, 37.87, -43.43], 21 m
+  over the pad where it flew, the piece h_ee73f308 at 8.47, the beacons out at once; the player thrown out at [-24.97, 34.32, -48.85]
+  and spared the blast (no "tex takes" line; on the build before `spared` eight, 115 to dead by 8.67); he falls 18 m and lands alive,
+  his health bar down about a fifth (frames 126 and 150).
+* **Shot down on the ground** (`BF_TEST_PILOT="2.5,1,0,0;4,0,1,0;6,0,0,0;8,-1,0,0" BF_TEST_HIT=15,15.3,15.6,15.9,16.2,16.5,16.8,17.1
+  BF_TEST_HIT_NEAR=-12.26,-66.24 BF_SCENERY_LOG=1 BF_DAMAGE_LOG=1`, 330 frames; frames on the earlier build): down on its body on a hump
+  at (-12.26, 19.55, -66.24) at 10.13 (its gear 1.00 m over the ground); at 17.13 destroyed there, the pilot set down at its side at
+  [-18.78, 18.75, -68.13] (`exit_wrecked`), 115 of 115 health and no "tex takes" line, the fireball and the pieces behind him (frames
+  256 to 328). Before the body-rest landing the same descent hung 0.5 to 1 m over the hump from 10.5 s on, A refused.
+* **No regression** against main 0edfbb4 (`bf_play_0edfbb4.exe`, `python tools/capture_diff.py frames`): sdm_e10's hummer drive
+  (`BF_TEST_GOTO=47.2,-27.8,60,-27.8 BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_DRIVE="1.5,1,0"`, 90 frames) 0 of 90 differ; a
+  parked chopper shot to pieces (#85: `BF_TEST_GOTO=-6,-22,-24.4,-44.5 BF_TEST_GO_AT=100 BF_TEST_HIT=1.5,1.7,1.9,2.1,2.3,2.5,2.7,2.9
+  BF_TEST_HIT_NEAR=-24.42,-44.52 BF_SCENERY_LOG=1`, 120 frames, the break in frames 46 to 70) 0 of 120 differ and its lines are the
+  same. `BF_SCHEDULE_DUMP=1`: only insertions in `VehicleUpdate` (`chopper::fly`, `chopper::engine`, an `apply_deferred`,
+  `chopper::beacons`); no system moved.
+* **Unit tests** (`cargo test`: 258 of the library's and 1546 of bf_play's pass, none fail): play_chopper.rs's ten (the names' hashes,
+  the hook, the numbers, the slow-down to land and the ceiling, the bank and the pitch, the settle on three feet, the map's edge, the
+  pilot spared, the body over the gear, the boom's headroom) and play_vehicle_hud.rs's bar and row (`the_bar_is_laid_out_over_the_line`,
+  `the_flight_lines_stand_in_a_row`).
+
+#### Guessed, not done, found
+
+* **Invented**: the whole flight model, its controls and every number above; the prompt's, the HUD's and the message's English; the
+  beacons lit while the engine turns; the pilot spared the break's blast (the hummer's rule, #649); the thrown-out spot; the body-rest
+  landing; the engine's pitch and volume curves (to tune by ear: every run was muted).
+* **Not done** (follow-ups): the guns (the model's hardpoints hp_fire2 and hp_fire3, its gun pods); the AI seeing and shooting at the
+  pilot and the chopper (a seat for #558's contact: today the AI ignores a flying chopper); mates riding along; the radar and the squad
+  following the chopper (the body stays parked where the pilot got in); damage from a crash or a hard landing (#557's impacts are the
+  hummer's); setting down on a character (nothing clears one under it: a chopper coming down on its own onto someone stands on its
+  collision); the map editor's vehicles group (#662) putting a chopper down; e16's escape chopper on its paths and AI pilots (out of
+  scope).
+* **Not run**: a landing refused as too steep (the hover over it); the map editor moving a chopper (`take_up`); a pilot killed in the
+  air; a cutscene or the editor while one flies; e10's, e05's and mp6's choppers; the pad and the keys (every flight was the hook's).
+* **Found**: (1) sdm_e10's jungle canopy reaches over the 60 m ceiling and its leaves have no collision, so a flight goes through the
+  leaves, which fill the view in many frames (trunks and the ground stop it); whether the ceiling should clear the canopy is the product
+  owner's call. (2) A leg of 200 m from `fv_chopper_2`'s pad doesn't fit on sdm_e10: the floor ends 172 m to the north (z 128) and about
+  100 m to the south-east, so the ticket's flight went 155 m north and back; a build before the edge's rule flew 203 m out to the
+  south-east over the void, into the fog. (3) A body-rest landing leaves the gear over the ground, 0.6 to 1.0 m in the runs. (4) A slope
+  of 45 degrees under the hull (a bank) slides a descending chopper down it slowly (0.8 m/s for 5 s in the prompt run) before it rests.
+  (5) `BF_TEST_FLY` was taken (the free camera's flight), so the hook is `BF_TEST_PILOT`. (6) The break's blast also hurts the scenery
+  round it (sdm_e10's fence posts, 8.33 of their 40 hit points), as any break's area does.

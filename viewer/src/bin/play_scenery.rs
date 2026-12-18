@@ -1057,9 +1057,11 @@ pub(super) fn break_scenery(mut commands: Commands, time: Res<Time>, mut scenery
                 // object's +0xdc and +0xe4, 0x15acf2-0x15acff, which makes them an effect object's
                 // owner, +0xcc and +0xd4, with no character test; its areas' records carry it, so a
                 // chain keeps its first attacker, #492, and his slot, #214)
+                // (a chopper destroyed with its pilot in it leaves him alone, #562: play_chopper.rs `spared`, Reloaded's own, as a wrecked
+                // hummer's blast spares its driver, #649)
                 OBJECT_EFFECT => spawns.0.push(super::effects::EffectSpawn {
                     origin: place.translation, rotation: place.rotation, source: Some(i), owner: killer, slot: killer_slot,
-                    ..super::effects::EffectSpawn::new(d.kind, centre).checked()
+                    spares: super::chopper::spared(name), ..super::effects::EffectSpawn::new(d.kind, centre).checked()
                 }),
                 OBJECT_COMPOUND => {
                     let Some(model) = s.models.get(&d.kind) else { continue };

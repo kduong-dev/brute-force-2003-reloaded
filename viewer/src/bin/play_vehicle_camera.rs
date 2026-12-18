@@ -176,6 +176,26 @@ const CLEAR_SLACK: f32 = 1e-3;
 /// BF_CAMERA_LOG's line every this often (s): the follow camera's 20 Hz (play_camera.rs `LOG_EVERY`).
 const LOG_EVERY: f32 = 0.05;
 
+/// A craft's boom (#562): how long it is (m), its pitch behind the craft standing level (radians, up positive) and how far over the
+/// pivot a ceiling is looked for (m: `HEADROOM`'s rule, `SIGHT_ROOM` + the length x sin(`camera::WEDGE_TILT` - the pitch)). The
+/// hummer's is `HUMMER_BOOM`; a chopper's, 20 m long where a hummer is 6, is play_chopper.rs `BOOM`. **Invented**, each.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Boom {
+    pub distance: f32,
+    pub pitch: f32,
+    pub headroom: f32,
+}
+
+/// The hummer's boom: `DISTANCE`, `PITCH` and `HEADROOM`, as the ride's view has always had them.
+const HUMMER_BOOM: Boom = Boom { distance: DISTANCE, pitch: PITCH, headroom: HEADROOM };
+
+/// The headroom a boom of `distance` at `pitch` needs (`Boom::headroom`): `SIGHT_ROOM` over the wall test's wedge at its end (`HEADROOM`'s
+/// rule), for the tests that hold a boom's constant to it.
+#[cfg(test)]
+pub(super) fn headroom_for(distance: f32, pitch: f32) -> f32 {
+    SIGHT_ROOM + distance * (camera::WEDGE_TILT - pitch).sin()
+}
+
 /// The ride's view (`Session::chase`, play_vehicles.rs): the follow camera's rig and what the chase keeps from frame to frame. Made
 /// with the session, placed from its first frame (`place_view`).
 pub(super) struct Chase {
@@ -364,8 +384,9 @@ struct Hang {
 /// the hull nor in the ceiling; a ceiling higher than `CEILING_ROOM` over the pivot leaves it where it is, and only the boom ducks
 /// (`duck_for`). What is nearer the collision's top than `SIGHT_ROOM` isn't a ceiling the view could be under: the hummer is jammed
 /// into it (BF_TEST_MOVE_OBJECT put mp8's `fv_hummer_0` through a shelf of shed B, 0.08 m over its top), and the view hangs over it;
-/// a wall the probe meets where it starts leaves no room (`ROOM_MIN`).
-fn hang_under(place: Mat4, hull: Hull, b: Hull, tail: bool, own: &[u32]) -> Hang {
+/// a wall the probe meets where it starts leaves no room (`ROOM_MIN`). `headroom` is the boom's (`Boom::headroom`: `HEADROOM` behind a
+/// hummer).
+fn hang_under(place: Mat4, hull: Hull, b: Hull, tail: bool, own: &[u32], headroom: f32) -> Hang {
     let pivot = pivot_of(place, b, tail);
     let top = if tail {
         corners(place, Hull { lo: Vec3::new(hull.lo.x, hull.lo.y, hull.hi.z), hi: hull.hi }).iter().map(|c| c.y).fold(f32::MIN, f32::max)
@@ -373,7 +394,7 @@ fn hang_under(place: Mat4, hull: Hull, b: Hull, tail: bool, own: &[u32]) -> Hang
         top_over(place, hull, Vec3::new(pivot.x, place.transform_point3((hull.lo + hull.hi) * 0.5).y, pivot.z))
     };
     let from = Vec3::new(pivot.x, top + SIGHT_ROOM, pivot.z);
-    let rise = pivot.y + HEADROOM - from.y;
+    let rise = pivot.y + headroom - from.y;
     let ceiling = world::arena().filter(|_| rise > 0.0).and_then(|a| ceiling_among(&a.hull_triangles_except_all(&probe(from, rise), own), from, rise));
     let Some(ceiling) = ceiling else { return Hang { pivot, cap: f32::INFINITY, ceiling: None, room: f32::INFINITY, top } };
     let cap = (ceiling - CEILING_ROOM).max((top + ceiling) * 0.5);
@@ -424,11 +445,12 @@ impl Over {
 
 /// How far the chase's pitch is raised (radians, at least 0) to run its boom under a ceiling at `ceiling` (world y; none: 0) over a
 /// pivot at `pivot` with the chase's own pitch at `base`: so the wall test's wedge, whose top is `camera::WEDGE_TILT` over the boom
-/// (play_camera.rs `wedge`), stays `SIGHT_ROOM` under the ceiling out to the boom's end, `DISTANCE` away. **The demo's own** (the
-/// game's follow camera only pulls in). Under sdm_e10's dropship, 0.37 m over the pivot: 0.27 (the view looks 4 degrees up).
-fn duck_for(ceiling: Option<f32>, pivot: Vec3, base: f32) -> f32 {
+/// (play_camera.rs `wedge`), stays `SIGHT_ROOM` under the ceiling out to the boom's end, `distance` away (`DISTANCE` behind a hummer,
+/// the boom's: `Boom`). **Reloaded's own** (the game's follow camera only pulls in). Under sdm_e10's dropship, 0.37 m over the pivot:
+/// 0.27 (the view looks 4 degrees up).
+fn duck_for(ceiling: Option<f32>, pivot: Vec3, base: f32, distance: f32) -> f32 {
     let Some(c) = ceiling else { return 0.0 };
-    let rise = ((c - pivot.y - SIGHT_ROOM).max(0.0) / DISTANCE).min(1.0).asin();
+    let rise = ((c - pivot.y - SIGHT_ROOM).max(0.0) / distance).min(1.0).asin();
     (camera::WEDGE_TILT - rise - base).max(0.0)
 }
 
@@ -452,16 +474,17 @@ fn clear_of(at: Vec3, place: Mat4, boxes: (Hull, Hull)) -> bool {
 /// The eye the ride's view writes, given the one the guard left (`eye`, `out_of_hull`), the last clear one the chase kept (`kept`,
 /// `Chase::clear`), the pivot the rig hangs from, whether a point is clear of the hull (`clear`: `clear_of`) and whether the pivot
 /// sees it (`sees`: `in_sight`). A clear `eye` is written and kept. One that isn't gives way to the kept one while that is still
-/// clear of the hull, the pivot sees it and it is no further from the pivot than `DISTANCE` (a hummer jammed under a roof at both
+/// clear of the hull, the pivot sees it and it is no further from the pivot than the boom (`distance`: `DISTANCE` behind a hummer; a
+/// hummer jammed under a roof at both
 /// ends leaves such an eye a while), which stays kept; else `eye` is written where the guard left it, squeezed, and nothing is
 /// kept. Round 2 held the kept eye with no limit but the hull's, so it could be left behind a moving hummer or a wall (the review's
 /// round 3). The eye, and whether it is the held one.
-fn hold(eye: Vec3, kept: &mut Option<Vec3>, pivot: Vec3, clear: impl Fn(Vec3) -> bool, sees: impl Fn(Vec3) -> bool) -> (Vec3, bool) {
+fn hold(eye: Vec3, kept: &mut Option<Vec3>, pivot: Vec3, distance: f32, clear: impl Fn(Vec3) -> bool, sees: impl Fn(Vec3) -> bool) -> (Vec3, bool) {
     if clear(eye) {
         *kept = Some(eye);
         return (eye, false);
     }
-    match kept.filter(|&k| clear(k) && k.distance(pivot) <= DISTANCE && sees(k)) {
+    match kept.filter(|&k| clear(k) && k.distance(pivot) <= distance && sees(k)) {
         Some(k) => (k, true),
         None => {
             *kept = None;
@@ -652,6 +675,8 @@ pub(super) fn place_view(mut ctl: ResMut<VehicleControl>, time: Res<Time>, playe
         return;
     }
     let dt = frame_dt(&time);
+    // (the craft's boom: a chopper's is longer and higher, #562)
+    let boom = if s.craft == vehicles::Craft::Chopper { super::chopper::BOOM } else { HUMMER_BOOM };
     let v = &s.vehicle;
     let c = &mut s.chase;
     let place = v.place();
@@ -673,7 +698,7 @@ pub(super) fn place_view(mut ctl: ResMut<VehicleControl>, time: Res<Time>, playe
         c.heading = super::turrets::wrap(c.heading + super::turrets::wrap(h - c.heading) * k);
     }
     c.slope += (slope_of(place) - c.slope) * k;
-    let base = PITCH + SLOPE_FOLLOW * c.slope;
+    let base = boom.pitch + SLOPE_FOLLOW * c.slope;
     // the look-around: swung by the right stick and the mouse, back to none once they have been still a while (not read under a
     // pause or a cutscene); held while the Squad Command menu or its Move To cursor is up, whose cursor is on the view's centre ray
     if dt > 0.0 && !script::in_cutscene() {
@@ -688,8 +713,8 @@ pub(super) fn place_view(mut ctl: ResMut<VehicleControl>, time: Res<Time>, playe
     // room for the view a while and the tail has (`Over`): the view cuts from the one to the other; the eye the guard puts out of the
     // hull kept a near plane's room under that ceiling
     let boxes = (b, v.hull);
-    let middle = hang_under(place, v.hull, b, false, &c.own);
-    let tail = (c.over.tail || middle.room < ROOM_MIN).then(|| hang_under(place, v.hull, b, true, &c.own));
+    let middle = hang_under(place, v.hull, b, false, &c.own, boom.headroom);
+    let tail = (c.over.tail || middle.room < ROOM_MIN).then(|| hang_under(place, v.hull, b, true, &c.own, boom.headroom));
     let tail_room = tail.as_ref().map_or(0.0, |t| t.room);
     let cut = c.over.step(middle.room, tail_room, dt);
     if cut {
@@ -710,7 +735,7 @@ pub(super) fn place_view(mut ctl: ResMut<VehicleControl>, time: Res<Time>, playe
     // under sdm_e10's dropship has its flank over it, and the rising pivot and boom met it: r2_e10a, t 3.67 to 4.5)
     let (yaw, look) = (super::turrets::wrap(c.heading + c.look.x), c.look.y);
     let turn_at = |duck: f32| Quat::from_rotation_y(yaw) * Quat::from_rotation_x((base + duck + look).clamp(PITCH_DOWN, PITCH_UP));
-    let duck = duck_for(hang.ceiling, hang.pivot, base);
+    let duck = duck_for(hang.ceiling, hang.pivot, base, boom.distance);
     let mut cap = hang.cap;
     if first || cut {
         c.duck = duck;
@@ -718,7 +743,7 @@ pub(super) fn place_view(mut ctl: ResMut<VehicleControl>, time: Res<Time>, playe
         c.duck += (duck - c.duck) * lag_share(dt, DUCK_IN);
     } else if dt > 0.0 {
         let was = c.rig.hang().0;
-        let room = |p: Vec3, d: f32| camera::wall_test_in(p, turn_at(d) * Vec3::Z, DISTANCE, &c.own, &STEPS, FLOOR).0;
+        let room = |p: Vec3, d: f32| camera::wall_test_in(p, turn_at(d) * Vec3::Z, boom.distance, &c.own, &STEPS, FLOOR).0;
         if room(hang.pivot, duck) >= room(was, c.duck) {
             c.duck += (duck - c.duck) * lag_share(dt, DUCK_OUT);
         } else {
@@ -730,14 +755,14 @@ pub(super) fn place_view(mut ctl: ResMut<VehicleControl>, time: Res<Time>, playe
     }
     let turn = turn_at(c.duck);
     let rules = camera::ChaseRules { own: &c.own, steps: &STEPS, floor: FLOOR, ceiling: cap, sight: &|p, d, l| sight_room(p, d, l, &c.own) };
-    camera::follow_chase(&mut c.rig, hang.pivot, turn, Vec3::Z * DISTANCE, dt, &rules);
+    camera::follow_chase(&mut c.rig, hang.pivot, turn, Vec3::Z * boom.distance, dt, &rules);
     c.placed = true;
     let (hung, _, _, _, wall) = c.rig.hang();
     // (the wall test's floor is where the game's camera goes when no step is clear, whatever stands there: kept in the pivot's sight)
     let boomed = if wall == camera::Wall::Floor { in_sight(hung, c.rig.at, &c.own).0 } else { c.rig.at };
     let (eye, out) = out_of_hull(boomed, place, boxes, hung, c.top, &c.own);
     // (an eye the guard couldn't put clear of the hull: the last clear one while it may be held, `hold`)
-    let (eye, held) = hold(eye, &mut c.clear, hung, |p| clear_of(p, place, boxes), |k| in_sight(hung, k, &c.own).1);
+    let (eye, held) = hold(eye, &mut c.clear, hung, boom.distance, |p| clear_of(p, place, boxes), |k| in_sight(hung, k, &c.own).1);
     let chase = (eye, c.rig.turn);
     // the blend in from the body's view, kept in sight of the pivot and guarded as the chase is; a start too far off, or out of
     // the pivot's sight, cuts
@@ -771,8 +796,8 @@ pub(super) fn place_view(mut ctl: ResMut<VehicleControl>, time: Res<Time>, playe
     vehicles::set_listener(if gunner { None } else { Some(at) });
     if first && std::env::var("BF_VEHICLE_LOG").is_ok() {
         let (_, _, _, distance, wall) = c.rig.hang();
-        println!("t {now:.2}: {} view: eye {at:.3}, look {:.3}, pivot {:.3}, boom {distance:.3} ({wall:?}) of {DISTANCE}, {} from the body's view, field of view {:.2} degrees \
-                  (vertical); the wall test leaves out objects {:?}", vehicles::name_of(v.name), turn * Vec3::NEG_Z, hang.pivot,
+        println!("t {now:.2}: {} view: eye {at:.3}, look {:.3}, pivot {:.3}, boom {distance:.3} ({wall:?}) of {}, {} from the body's view, field of view {:.2} degrees \
+                  (vertical); the wall test leaves out objects {:?}", vehicles::name_of(v.name), turn * Vec3::NEG_Z, hang.pivot, boom.distance,
                  if blend.is_some() { format!("blending over {BLEND_IN} s") } else { format!("cut ({cut})") }, FOV_Y.to_degrees(), c.own);
     }
     if log && now >= c.log_at {
@@ -999,22 +1024,22 @@ mod tests {
         let seen = |_: Vec3| true;
         // (a clear eye: written and kept)
         let mut kept = None;
-        assert_eq!(hold(near, &mut kept, pivot, clear, seen), (near, false));
+        assert_eq!(hold(near, &mut kept, pivot, DISTANCE, clear, seen), (near, false));
         assert_eq!(kept, Some(near));
         // (one the guard couldn't put clear: the kept one, still kept)
-        assert_eq!(hold(inside, &mut kept, pivot, clear, seen), (near, true));
+        assert_eq!(hold(inside, &mut kept, pivot, DISTANCE, clear, seen), (near, true));
         assert_eq!(kept, Some(near));
         // (the kept one out of the pivot's sight: the eye as it is, nothing kept, nothing held the next frame)
-        assert_eq!(hold(inside, &mut kept, pivot, clear, |_| false), (inside, false));
+        assert_eq!(hold(inside, &mut kept, pivot, DISTANCE, clear, |_| false), (inside, false));
         assert_eq!(kept, None);
-        assert_eq!(hold(inside, &mut kept, pivot, clear, seen), (inside, false));
+        assert_eq!(hold(inside, &mut kept, pivot, DISTANCE, clear, seen), (inside, false));
         // (the kept one further than DISTANCE from the pivot: 10.6 m)
         let mut kept = Some(far);
-        assert_eq!(hold(inside, &mut kept, pivot, clear, seen), (inside, false));
+        assert_eq!(hold(inside, &mut kept, pivot, DISTANCE, clear, seen), (inside, false));
         assert_eq!(kept, None);
         // (the kept one the hull has reached)
         let mut kept = Some(Vec3::new(0.0, 1.5, 3.0));
-        assert_eq!(hold(inside, &mut kept, pivot, clear, seen), (inside, false));
+        assert_eq!(hold(inside, &mut kept, pivot, DISTANCE, clear, seen), (inside, false));
         assert_eq!(kept, None);
     }
 
@@ -1024,14 +1049,14 @@ mod tests {
     #[test]
     fn the_boom_ducks_under_a_ceiling() {
         let pivot = Vec3::new(14.0, 19.37, -14.9);
-        assert_eq!(duck_for(None, pivot, PITCH), 0.0);
+        assert_eq!(duck_for(None, pivot, PITCH, DISTANCE), 0.0);
         assert!((HEADROOM - (SIGHT_ROOM + DISTANCE * (camera::WEDGE_TILT - PITCH).sin())).abs() < 0.005, "{HEADROOM}");
-        assert!(duck_for(Some(pivot.y + HEADROOM), pivot, PITCH) < 0.001);
-        let duck = duck_for(Some(19.745), pivot, PITCH);
+        assert!(duck_for(Some(pivot.y + HEADROOM), pivot, PITCH, DISTANCE) < 0.001);
+        let duck = duck_for(Some(19.745), pivot, PITCH, DISTANCE);
         assert!((duck - 0.27).abs() < 0.005 && ((PITCH + duck).to_degrees() - 4.0).abs() < 0.1, "{duck}");
         // (the wedge's top at the boom's end, SIGHT_ROOM under the ceiling, whatever the ceiling's height and the chase's pitch)
         for (h, base) in [(0.5, PITCH), (1.0, PITCH), (2.0, PITCH), (1.0, PITCH - 0.1)] {
-            let duck = duck_for(Some(pivot.y + h), pivot, base);
+            let duck = duck_for(Some(pivot.y + h), pivot, base, DISTANCE);
             let top = pivot + Quat::from_rotation_x(base + duck - camera::WEDGE_TILT) * Vec3::Z * DISTANCE;
             assert!((top.y - (pivot.y + h - SIGHT_ROOM)).abs() < 1e-3, "{h} {base}: {top}");
         }
