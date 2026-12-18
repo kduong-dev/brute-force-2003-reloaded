@@ -547,6 +547,15 @@ pub trait SkillKind: Send + Sync {
     fn spares_owner(&self) -> bool {
         false
     }
+    /// Whether the skill's effect kills any character its damage areas reach in one hit (the
+    /// demo's, not a method of the game's): the Mutant Horde's Molotov Mutant class's
+    /// Self-Destruct, whose cloud is an instant kill (play_molotov_mutant.rs `lethal_blast`,
+    /// demo-own, the product owner's request of 2026-12-17, where the game's cloud deals 78 FLAME
+    /// a second). play_effect_skills.rs `spawn` sets it on the `EffectSpawn`; play_effects.rs
+    /// `area_damage` raises the tick's amount to `enemies::lethal`. The base says no.
+    fn lethal_blast(&self, _u: &Player) -> bool {
+        false
+    }
     /// How close a hostile character's root node must come for the skill to act, m: the Molotov
     /// Mutant's 5 (GOAL_ATTACK_MOLOTOV's squared compare with 25, FUN_000370b0 at 0x37240). The
     /// skill reads `Skill::foe`, which play_molotov_mutant.rs `watch_foes` sets for the character
@@ -739,6 +748,9 @@ pub struct Skill {
     /// the corpse eater's, the Supermutant's), which a character that is not a squad member doesn't
     /// run by: the campaign's AI-only skills keep the type's (stamina stays 100, nothing drains)
     pub type_update: bool,
+    /// the skill's holder item is due to be dropped at its character's death (`SkillKind::died`
+    /// sets it: Kingman's briefcase; play_kingman.rs `drop_case` spawns the pickup and clears it)
+    pub dropped: bool,
 }
 
 /// The events of a pose clip under way: `(seconds into the clip, event hash)` in time order, the clip's

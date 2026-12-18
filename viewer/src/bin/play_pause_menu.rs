@@ -104,8 +104,8 @@
 //! or the pad's START opens it. Open: Up / Down / W / S or the d-pad move (wrapping), Enter / Space
 //! or the pad's A act on the item (so does the pad's START, the game's second START), Escape /
 //! Backspace or the pad's B or BACK close it. Nothing else reaches the game while it is up: the
-//! frame's presses are taken (so Backspace doesn't leave the map, Tab doesn't step the item box, a
-//! click doesn't fire), the mouse is released (the Escape that used to free it opens this) and the
+//! frame's presses are taken (so Backspace doesn't reach `back_to_menu`, Tab doesn't step the item
+//! box, a click doesn't fire), the mouse is released (the Escape that used to free it opens this) and the
 //! close captures it again (never under BF_BACKGROUND). Not in a cutscene, not in the editor's edit
 //! mode nor in a test session (`--test`, the map editor: Escape frees the mouse there, as it did).
 //! The settings screen has the front end's OPTIONS keys and mouse, the pad's START as A and BACK as
@@ -1520,7 +1520,7 @@ pub(crate) enum MatchQuit {
     /// scoreboard's own B (its box) and A lead (take07 31.0 s: a cut to black and the main menu
     /// 0.25 s later, fading in, CAMPAIGN highlighted)
     MainMenu,
-    /// that map's SELECT MISSION, as Backspace goes (play.rs `back_to_menu`): the demo's first
+    /// that map's SELECT MISSION, as a match's end goes (play_match.rs): the demo's first
     /// default, before take07
     SelectMission,
 }

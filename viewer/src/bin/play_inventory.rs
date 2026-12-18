@@ -15,9 +15,10 @@
 //!    by FUN_0014cb60, its own merged into it first (FUN_0014c060: every typed stack's count added
 //!    through FUN_0014bfe0, the same clamp). So there's one store for the squad: every member's
 //!    inventory front points to it (xemu's reads on e34, e40 and the tutorial), and every
-//!    member's item box shows the same counts. A fresh campaign's mode set-up clears the store and
-//!    refills it from the save (FUN_00089ea0), which holds nothing yet; carrying the store from
-//!    zone to zone is #231's.
+//!    member's item box shows the same counts. The mode's set-up clears the store and refills it
+//!    from the save (FUN_00089ea0): a fresh campaign's holds nothing yet, and a later zone of a
+//!    mission restores the store saved at the previous zone's end (FUN_00081d10, #231,
+//!    `StartStore::restored`), skipping the placement inventory of a member FUN_00129080 restored.
 //!  - **The demo's pieces of it.** The store is built once a level is loaded (`StartStore`, in
 //!    the store's (category, index) order) and handed out: the ammo (category 1, IG_AMMO) is the
 //!    reserve (play_ammo.rs, by ammo-type: the index); the grenades and explosives (2, 3) are
@@ -91,7 +92,7 @@ const MEDKIT60: (i64, i64) = (5, 2);
 /// runs with the grenades' systems, play_grenade.rs, once their kits are loaded.)
 pub fn plugin(app: &mut App) {
     app.init_resource::<StartStore>()
-        .add_systems(OnEnter(AppState::Playing), start.after(setup))
+        .add_systems(OnEnter(AppState::Playing), start.after(setup).after(super::flags::begin_level))
         .add_systems(OnExit(AppState::Playing), log_left)
         .add_systems(Update, use_other.after(update_player).before(play_sounds).run_if(in_state(AppState::Playing)));
 }
@@ -183,7 +184,8 @@ pub fn pool<'a>(members: impl IntoIterator<Item = &'a [(u32, i64)]>, info: impl 
 
 /// The squad's store at the level's start (`pool` over the level's squad spawns, play_triggers.rs
 /// `SquadSpawns`: each spawn-trigger's template, and each member placed in the world), built as the
-/// map starts; `stock` and play_ammo.rs hand it out.
+/// map starts; `stock` and play_ammo.rs hand it out. On a later zone of a mission (`restored`) it
+/// starts from the save game's store instead (FUN_00089ea0, #231).
 #[derive(Resource, Default)]
 pub struct StartStore {
     /// its stacks, in the store's (category, index) order
@@ -192,6 +194,10 @@ pub struct StartStore {
     /// campaign zone); false on a map without (the test map's floor, the deathmatch maps), where
     /// the demo stocks its own
     pub placed: bool,
+    /// the store came from the save game (`Campaign::carried`): a later zone of a mission, whose
+    /// saved stacks replace the restored members' placements (and which uses its carried ammo
+    /// alone, play_ammo.rs `stock`)
+    pub restored: bool,
 }
 
 impl StartStore {
@@ -243,23 +249,108 @@ impl Carried {
     }
 }
 
-/// The map starts: the squad's store from its placements (`StartStore`), logged with
-/// BF_INVENTORY_LOG.
-fn start(mut commands: Commands, game: Res<GameData>, spawns: Option<Res<super::triggers::SquadSpawns>>) {
+/// The map starts: the squad's store from the save game's (a later zone of a mission,
+/// FUN_00089ea0) and from its placements (`StartStore`), logged with BF_INVENTORY_LOG. A member
+/// FUN_00129080 restores (alive with a current weapon) and a dead member's slot both skip the
+/// placement's inventory; a slot with current-weapon 0 keeps it. The saved store's stacks and the
+/// fresh placements' are merged by the store's rule (`add`).
+fn start(mut commands: Commands, game: Res<GameData>, spawns: Option<Res<super::triggers::SquadSpawns>>,
+         campaign: Option<Res<super::flags::Campaign>>) {
     let none = super::triggers::SquadSpawns::default();
     let spawns = spawns.as_deref().unwrap_or(&none);
-    let stacks = pool(spawns.0.iter().map(|s| &s.items[..]), |k| item_info(&game.0, k));
+    let campaign = campaign.as_deref();
+    let restored = campaign.is_some_and(|c| c.carried);
+    let saved = if restored { campaign.unwrap().saved_items() } else { vec![] };
+    let mut stacks: Vec<Stack> = vec![];
+    for &(kind, n) in &saved {
+        if let Some(i) = item_info(&game.0, kind) {
+            add(&mut stacks, &i, kind, n);
+        }
+    }
+    let placed: Vec<&super::triggers::SquadSpawn> = spawns.0.iter()
+        .filter(|s| !restored || campaign.and_then(|c| c.saved_member(super::squad_type(s.slot)))
+            .is_none_or(|m| m.alive && !m.restored))
+        .collect();
+    let placed_stacks = pool(placed.iter().map(|s| &s.items[..]), |k| item_info(&game.0, k));
+    for s in &placed_stacks {
+        if let Some(i) = item_info(&game.0, s.kind) {
+            add(&mut stacks, &i, s.kind, s.count);
+        }
+    }
+    stacks.retain(|s| s.count > 0);
     if std::env::var("BF_INVENTORY_LOG").is_ok() {
         let name = |k: u32| item_info(&game.0, k).map_or(format!("h_{k:08x}"), |i| i.label);
         for s in &spawns.0 {
             println!("inventory: {}'s placement carries {}", CHARACTERS[s.slot],
                      s.items.iter().map(|&(k, n)| format!("{} {n}", name(k))).collect::<Vec<_>>().join(", "));
         }
-        println!("inventory: the squad's store at the start ({} stacks{}): {}", stacks.len(),
-                 if spawns.0.is_empty() { "; no squad placement: the demo's own stock" } else { "" },
+        let source = if restored { format!("; the save game's store ({} items) and the remaining placements", saved.len()) }
+                     else if spawns.0.is_empty() { "; no squad placement: the demo's own stock".into() }
+                     else { String::new() };
+        println!("inventory: the squad's store at the start ({} stacks{}): {}", stacks.len(), source,
                  stacks.iter().map(|s| format!("({}, {}) {} {}", s.group, s.index, name(s.kind), s.count)).collect::<Vec<_>>().join(", "));
     }
-    commands.insert_resource(StartStore { stacks, placed: !spawns.0.is_empty() });
+    commands.insert_resource(StartStore { stacks, placed: !spawns.0.is_empty(), restored });
+}
+
+/// An inventory item as the store's selection pair (category, index; inv+0x1c0 / +0x1c4): the
+/// game's none (10, -1), Hawk's Power Blade (10, -2), a grenade kit's group-type and item-index,
+/// the Medkit (5, 0) or another item's item_info key (FUN_000816f0 saves the pair, FUN_00129080
+/// restores it).
+pub fn item_pair(game: &Game, kits: &GrenadeKits, item: Option<Item>) -> (i64, i64) {
+    match item {
+        Some(Item::Grenade(k)) => kits.0.get(k).map_or((10, -1), |g| (g.def.group_type, g.def.item_index)),
+        Some(Item::Medkit) => (IG_HEAL, MEDKIT_INDEX),
+        Some(Item::Other(kind)) => item_info(game, kind).map_or((10, -1), |i| (i.group, i.index)),
+        Some(Item::Blade) => (10, -2),
+        None => (10, -1),
+    }
+}
+
+/// The item a saved selection pair names, checked against what the squad carries (FUN_00129080
+/// restores front+0x1c0 / +0x1c4; the item box's own selection): a grenade kit, the Medkit, a
+/// carried other item (the 60-point Medkit included), Hawk's Power Blade, else None (the game's
+/// none or an item no longer held; `stock` then takes the first stack).
+pub fn item_from_pair(p: &Player, game: &Game, kits: &GrenadeKits, pair: (i64, i64)) -> Option<Item> {
+    if pair == (10, -2) {
+        return Some(Item::Blade);
+    }
+    if let Some(k) = kits.0.iter().position(|k| (k.def.group_type, k.def.item_index) == pair) {
+        return Some(Item::Grenade(k));
+    }
+    if pair == (IG_HEAL, MEDKIT_INDEX) {
+        return Some(Item::Medkit);
+    }
+    p.others.iter().find(|c| item_info(game, c.kind).is_some_and(|i| (i.group, i.index) == pair)).map(|c| Item::Other(c.kind))
+}
+
+/// The squad store as the save game lists it (FUN_00081d10): (item type, count) for every stack
+/// with a count above 0, in the store's (category, index) order: the reserve's ammo stacks (an
+/// ammo-type's item type from `game.items`, group IG_AMMO), the grenades by kit (each kit's
+/// definition name), the Medkit (its carried type) and the other items.
+/// `reserve` is the squad's reserve (play_ammo.rs) and `kits` the loaded grenade kits.
+pub fn carried_stacks(p: &Player, game: &Game, reserve: &super::ammo::Reserve, kits: &GrenadeKits) -> Vec<(u32, i64)> {
+    let mut out: Vec<(u32, i64)> = vec![];
+    for (ammo_type, n) in reserve.carried() {
+        if let Some(kind) = game.items.iter().filter(|(_, t)| t.group == IG_AMMO && t.kind == ammo_type).map(|(&k, _)| k).min() {
+            out.push((kind, n));
+        }
+    }
+    for (k, &n) in kits.0.iter().zip(&p.grenades) {
+        if n > 0 {
+            out.push((k.def.name, n));
+        }
+    }
+    if p.medkits > 0 && p.medkit_kind != 0 {
+        out.push((p.medkit_kind, p.medkits));
+    }
+    for c in &p.others {
+        if c.count > 0 {
+            out.push((c.kind, c.count));
+        }
+    }
+    out.sort_by_key(|&(kind, _)| item_info(game, kind).map_or((i64::MAX, i64::MAX), |i| (i.group, i.index)));
+    out
 }
 
 /// The squad's items, once the controlled character is loaded: its grenades (again after a
@@ -322,10 +413,12 @@ pub fn stock(mut player: ResMut<Player>, kits: Option<Res<GrenadeKits>>, test: O
             test_inventory(p, &game.0, &kits, &v, log);
         }
     }
-    // the item box's first item (a respawn keeps the selection: play_itembox.rs moves it on if it
-    // ran out)
+    // the item box's first item, or the saved selection on a carried member (FUN_00129080
+    // restores the selection pair; a stack no longer held falls back to the first; a respawn
+    // keeps the selection: play_itembox.rs moves it on if it ran out)
     if first_stock {
-        p.item = super::itembox::first(p);
+        let saved = p.carry_item.take().and_then(|pair| item_from_pair(p, &game.0, &kits, pair)).filter(|&i| item_count(p, i) > 0);
+        p.item = saved.or_else(|| super::itembox::first(p));
     }
     if let Some(k) = std::env::var("BF_TEST_GRENADE_TYPE").ok().and_then(|l| kits.find(&l)) {
         if p.grenades[k] <= 0 {
@@ -368,8 +461,8 @@ fn held(p: &Player, game: &Game, kits: &GrenadeKits) -> String {
 
 /// The map is left (a zone's end, the end screen's way on, the title): with BF_INVENTORY_LOG, what
 /// the squad's store holds then (`held`), so a run shows what a pickup put in it was still there at
-/// the zone's end (#746: the mission items). (Carrying the store on to the next zone is the save
-/// game's, #27: the next zone starts from its placements.)
+/// the zone's end (#746: the mission items). The store goes into the save at a zone's end
+/// (play_flags.rs `save_squad`, #231) and starts the next zone from there (`start`).
 fn log_left(player: Res<Player>, game: Res<GameData>, kits: Option<Res<GrenadeKits>>) {
     if std::env::var("BF_INVENTORY_LOG").is_err() || !player.stocked {
         return;

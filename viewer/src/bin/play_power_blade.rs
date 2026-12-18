@@ -305,10 +305,12 @@ pub fn clips(model: &Character, game: &Game, ty: Option<&CharacterType>, feet: [
     Clips { clips: names.map(|n| overlay_clip(model, game, &n, feet)), weapon: o.weapon, blend: o.transition }
 }
 
-/// Whether `p` carries a Power Blade: its skill's holder item (Hawk's +0x134, play_skills.rs
-/// `holder_item`), which every Hawk's skill holder keeps (FUN_0014cc90 at 0x13014f).
+/// Whether `p` carries a Power Blade: Hawk's skill (skill-set 4) with a holder item (her +0x134,
+/// play_skills.rs `holder_item`), which every Hawk's skill holder keeps (FUN_0014cc90 at
+/// 0x13014f). Other skills have holder items too (Kingman's briefcase, play_kingman.rs), which
+/// aren't the blade.
 pub fn carried(p: &Player) -> bool {
-    skills::holder_item(p) != 0
+    p.skill.data.as_ref().is_some_and(|d| d.skill_set == skills::CSKILL_HAWK) && skills::holder_item(p) != 0
 }
 
 /// Whether `p`'s blade is in its hand holder (char+0x7e8: 0.100 to 1.333 s of a swing): what the

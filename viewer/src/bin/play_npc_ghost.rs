@@ -7,7 +7,11 @@
 //!    tool's "Gun" button has chosen for the next NPCs, if one: #629, `Guns::npc`, in slot 0 as
 //!    `inventory_of` puts it, held in that gun's class's stance), facing the way the click will spawn it
 //!    (play_testtools.rs `npc_facing`: toward the controlled character, turned as the wheel or the tool's
-//!    Turn buttons turned it, `Tools::npc_turn`).
+//!    Turn buttons turned it, `Tools::npc_turn`). With a squad picked (the NPC menu's list in the map
+//!    editor has the predefined squads first: play_testsquad.rs `Presets`), its four members stand in
+//!    their places in the squad's formation round the pointer: the leader (Tex's place,
+//!    `testsquad::LEADER_PLACE`) where a single NPC stands, the others at `formation_place`'s spots
+//!    behind it, as a click spawns them (`npc_tool`, `Preset::members`).
 //!  - It stands where the spawn puts the NPC: the ground point under the pointer (`ground_point` of the
 //!    pointer's ray, the spot `npc_tool` spawns at), its model's origin raised as `spawn_unit` raises a
 //!    new character's (the character's root is GROUND above the ground, the model's soles are lifted
@@ -15,7 +19,7 @@
 //!    spawn's line has its facing, so the two can be compared.
 //!  - It hides while the pointer is over a panel of the editor's screen (play_editor_screen.rs
 //!    `EditorScreen::over`), where a click is the screen's, and goes when the tool closes, another type
-//!    is picked (it's made again for that one) or the editor goes back to play.
+//!    or squad is picked (it's made again for that one) or the editor goes back to play.
 //!  - The pose is `standing`'s, which the browser's thumbnails of the character types share
 //!    (play_thumbs.rs): the clip the new NPC stands in (its first gun's stance's carried idle, else
 //!    its idle) at its start, its face at rest (`Sc_base`), skinned on the CPU into plain meshes, as
@@ -135,16 +139,25 @@ pub(super) fn posed(model: &Character, world: &[Mat4]) -> Vec<Geoset> {
     }).collect()
 }
 
-/// The copy (a map's: `start_map`): its root, the type it shows (None: none wanted) and the gun the
-/// NPC tool had chosen when it was made (#629; it's made again when that changes), how far its
-/// model's origin stands above the ground (`Standing::above_ground`), and its place and facing as last
-/// logged (BF_TOOLS_LOG).
+/// One copy shown: its root, its character type, the formation place it stands at round the leader
+/// (None: the leader itself, or the single NPC, at the pointer's ground point) and how far its
+/// model's origin stands above the ground (`Standing::above_ground`).
+struct Part {
+    root: Entity,
+    kind: u32,
+    place: Option<usize>,
+    above_ground: f32,
+}
+
+/// The copies (a map's: `start_map`): what they show (`kinds`: each copy's character type and its
+/// formation place, `Preset::members`' pairs: one for a type, four for a squad; None: none wanted)
+/// and the gun the NPC tool had chosen when they were made (#629; made again when either changes),
+/// and their place and facing as last logged (BF_TOOLS_LOG).
 #[derive(Resource, Default)]
 struct NpcGhost {
-    root: Option<Entity>,
-    kind: Option<u32>,
+    parts: Vec<Part>,
+    kinds: Option<Vec<(u32, Option<usize>)>>,
     gun: Option<u32>,
-    above_ground: f32,
     logged: Option<(Vec3, f32)>,
 }
 
@@ -175,54 +188,87 @@ fn start_map(mut ghost: ResMut<NpcGhost>) {
     *ghost = NpcGhost::default();
 }
 
-/// The copy each frame (see the module notes): made for the type picked while the NPC tool is open in
-/// edit mode (again when the pick or the tool's gun changes; gone when the tool closes), and put where a
-/// click would spawn that NPC, turned its way, or hidden while the pointer is over a panel or meets no
-/// ground.
+/// The copies each frame (see the module notes): made for the squad or the type picked while the NPC
+/// tool is open in edit mode (again when the pick or the tool's gun changes; gone when the tool closes),
+/// and put where a click would spawn them, turned its way, or hidden while the pointer is over a panel
+/// or meets no ground.
 #[allow(clippy::too_many_arguments)]
 fn show(mut commands: Commands, tools: Res<Tools>, player: Res<Player>, npcs: Res<super::testtools::NpcList>,
-        screen: Res<super::editor_screen::EditorScreen>, guns: Res<super::gun_choice::Guns>, mut ghost: ResMut<NpcGhost>,
-        mut make: GhostAssets, mut roots: Query<(&mut Transform, &mut Visibility), With<NpcGhostRoot>>) {
-    let want = if tools.edit && tools.panel == Panel::Npcs { npcs.0.get(tools.npc_pick()).map(|n| n.1) } else { None };
-    // (the gun the tool's "Gun" button chose: a copy shown is made again when it changes, #629)
-    let gun = guns.npc;
-    if ghost.kind != want || (want.is_some() && ghost.gun != gun) {
-        if let Some(e) = ghost.root.take() {
-            commands.entity(e).try_despawn();
+        presets: Res<super::testsquad::Presets>, screen: Res<super::editor_screen::EditorScreen>, guns: Res<super::gun_choice::Guns>,
+        mut ghost: ResMut<NpcGhost>, mut make: GhostAssets, mut roots: Query<(&mut Transform, &mut Visibility), With<NpcGhostRoot>>) {
+    // in the map editor the NPC menu's list has the predefined squads before the types: a squad's
+    // four members in their places, or the one type picked
+    let want: Option<Vec<(u32, Option<usize>)>> = if tools.edit && tools.panel == Panel::Npcs {
+        match tools.npc_picked(presets.0.len(), npcs.0.len()) {
+            Some(super::testsquad::Row::Squad(i)) => presets.0.get(i).map(|p| p.members()),
+            Some(super::testsquad::Row::Type(t)) => npcs.0.get(t).map(|n| vec![(n.1, None)]),
+            None => None,
         }
-        ghost.kind = want;
+    } else {
+        None
+    };
+    // (the gun the tool's "Gun" button chose: copies shown are made again when it changes, #629)
+    let gun = guns.npc;
+    if ghost.kinds != want || (want.is_some() && ghost.gun != gun) {
+        for part in ghost.parts.drain(..) {
+            commands.entity(part.root).try_despawn();
+        }
+        ghost.kinds = want.clone();
         ghost.gun = gun;
         ghost.logged = None;
-        if let Some(kind) = want {
+        for &(kind, place) in want.iter().flatten() {
             match standing(&make.game.0, kind, gun) {
-                Ok(s) => {
-                    ghost.root = Some(spawn(&mut commands, &mut make, &s));
-                    ghost.above_ground = s.above_ground;
-                }
+                Ok(s) => ghost.parts.push(Part { root: spawn(&mut commands, &mut make, &s), kind, place, above_ground: s.above_ground }),
                 Err(e) => println!("test tools: no NPC copy for h_{kind:08x}: {e}"),
             }
         }
     }
-    let Some(root) = ghost.root else { return };
-    // (made this frame: its commands come after this system)
-    let Ok((mut t, mut v)) = roots.get_mut(root) else { return };
+    if ghost.parts.is_empty() {
+        return;
+    }
     let (origin, dir) = super::testtools::crosshair(&player, &tools);
     let ground = if screen.over { None } else { super::testtools::ground_point(origin, dir) };
     let Some(g) = ground else {
-        if *v != Visibility::Hidden {
-            *v = Visibility::Hidden;
+        for part in &ghost.parts {
+            if let Ok((_, mut v)) = roots.get_mut(part.root) {
+                if *v != Visibility::Hidden {
+                    *v = Visibility::Hidden;
+                }
+            }
         }
         return;
     };
     let yaw = super::testtools::npc_facing(&player, g, tools.npc_turn);
-    *t = Transform::from_translation(Vec3::new(g.x, g.y + ghost.above_ground, g.z)).with_rotation(Quat::from_rotation_y(yaw));
-    if *v != Visibility::Inherited {
-        *v = Visibility::Inherited;
+    let mut spots = Vec::with_capacity(ghost.parts.len());
+    let mut placed = true;
+    for part in &ghost.parts {
+        // (a formation place's feet GROUND over `formation_place`'s position, as `place_in_formation` puts them)
+        let feet = match part.place {
+            None => g,
+            Some(place) => {
+                let at = super::formation_place(Some((g, yaw)), place);
+                Vec3::new(at.x, at.y + GROUND, at.z)
+            }
+        };
+        spots.push(feet);
+        let p = Vec3::new(feet.x, feet.y + part.above_ground, feet.z);
+        match roots.get_mut(part.root) {
+            Ok((mut t, mut v)) => {
+                *t = Transform::from_translation(p).with_rotation(Quat::from_rotation_y(yaw));
+                if *v != Visibility::Inherited {
+                    *v = Visibility::Inherited;
+                }
+            }
+            // (made this frame: its commands come after this system)
+            Err(_) => placed = false,
+        }
     }
-    if std::env::var("BF_TOOLS_LOG").is_ok() && ghost.logged.is_none_or(|(p, y)| p.distance(g) > 0.005 || (y - yaw).abs() > 0.005) {
+    if placed && std::env::var("BF_TOOLS_LOG").is_ok() && ghost.logged.is_none_or(|(p, y)| p.distance(g) > 0.005 || (y - yaw).abs() > 0.005) {
         ghost.logged = Some((g, yaw));
-        let name = ghost.kind.map_or(String::new(), |k| format!("h_{k:08x}"));
-        println!("t {:.2}: NPC copy {name} at {g:.2} facing {:.0} deg", player.sim_time, yaw.to_degrees());
+        for (part, feet) in ghost.parts.iter().zip(&spots) {
+            let name = format!("h_{:08x}", part.kind);
+            println!("t {:.2}: NPC copy {name} at {feet:.2} facing {:.0} deg", player.sim_time, yaw.to_degrees());
+        }
     }
 }
 

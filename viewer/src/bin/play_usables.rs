@@ -13,7 +13,9 @@
 //!    HEIGHT above or below the character's position and REACH across (the target it has at KEEP
 //!    of its distance), and the way to the button lies within 60 degrees of the aim (the dot of
 //!    the aim's heading with it, at least FRONT), with a clear line from the use point to the
-//!    character (FUN_000de330, the object itself in its skip list). The use point is hardpoint
+//!    character (FUN_000de330, the object itself in its skip list). A wall panel's line starts
+//!    `PANEL_LINE_CLEARANCE` in front when that first step is blocked (Reloaded's own; e01's
+//!    recessed first gate panel h_066a5235). The use point is hardpoint
 //!    h_ee389721 (FUN_0015a500), the object's position when the model has none; the ring's point
 //!    and the aim's the button, h_10f81d34 (FUN_0015a480). The one most in front wins,
 //!    but a lying gun more in front takes the frame (`weapon_pickups::use_target`). e34's console
@@ -120,6 +122,11 @@ const FRONT: f32 = 0.5;
 /// gate) sounds 0.8 s after the press where the consoles' takes have the chirps 0.4 s after it, and
 /// the demo's panels are left to that take until it's explained.
 const PANEL_HOLD: f32 = 0.5;
+/// How far from its use point a wall panel's sight line starts when its first step is blocked (m):
+/// e01's first gate panel h_066a5235 has its use point 0.16 m from the blocker of its recess, so
+/// the line meets the blocker and the prompt never shows from the side the panel faces. Reloaded's
+/// own clearance starts the line past that first step; a panel with a clear use point is unchanged.
+const PANEL_LINE_CLEARANCE: f32 = 0.25;
 /// How far short of the character's position a placed turret's use line ends (m): a margin the demo
 /// chose, not the game's (a console's line, left as it was, runs to the position itself: FUN_000bf2f0
 /// measures to the hips). A standing character doesn't need it: the position is its pelvis, `-GROUND`
@@ -260,15 +267,36 @@ impl Usable {
     /// has no console in it. A placed turret's (#538's review) is the same ray, from the use point,
     /// which is inside the turret, so the turret's own collision is passed (`ray_hit_past`, by its
     /// object number): the blockers, the other objects' collision and the flat floor's pillars still
-    /// stop it, as they do a console's. It ends `TURRET_LINE_SLACK` short of the character, a margin the
-    /// demo chose that a standing character doesn't need (`at` is its pelvis, a metre over the floor).
+    /// stop it, as they do a console's. A wall panel's line starts `PANEL_LINE_CLEARANCE` in front
+    /// when that first step is blocked (`panel_sight_clear`): Reloaded's own, for a panel set a few
+    /// centimetres into its surround; a clear use point is unchanged. It ends `TURRET_LINE_SLACK`
+    /// short of the character, a margin the demo chose that a standing character doesn't need (`at`
+    /// is its pelvis, a metre over the floor).
     fn sees(&self, at: Vec3) -> bool {
         // (a hummer's line starts at its hull's door point and passes its own collision: `Vehicle::sees`)
         if let Some(v) = &self.vehicle {
             return v.sees(at);
         }
         let (dir, length, own) = self.use_line(at);
+        // (a wall panel can sit a few centimetres into its surround: e01's first gate panel
+        // h_066a5235 has its use point 0.16 m from the recess's blocker, so the line meets it and
+        // the prompt never shows from the side the panel faces. Reloaded's own clearance starts a
+        // panel's line past that first step; a panel with a clear use point is unchanged.)
+        if self.panel {
+            return Self::panel_sight_clear(self.reach, dir, length, |origin, dir, max| ray_hit_past(origin, dir, max, &own));
+        }
         ray_hit_past(self.reach, dir, length, &own).is_none()
+    }
+
+    /// Whether a wall panel's line is clear: when its first `PANEL_LINE_CLEARANCE` is blocked, cast
+    /// from there on, so a panel set a few centimetres into its surround can be used from the side it
+    /// faces (Reloaded's own; e01's h_066a5235). A clear first step casts the full line.
+    fn panel_sight_clear(reach: Vec3, dir: Vec3, length: f32, ray: impl Fn(Vec3, Vec3, f32) -> Option<f32>) -> bool {
+        if length > PANEL_LINE_CLEARANCE && ray(reach, dir, PANEL_LINE_CLEARANCE).is_some() {
+            let start = reach + dir * PANEL_LINE_CLEARANCE;
+            return ray(start, dir, length - PANEL_LINE_CLEARANCE).is_none();
+        }
+        ray(reach, dir, length).is_none()
     }
 
     /// Where the target ring goes for the character at `at`: the button, or for a hummer (#554) the point of its hull nearest the
@@ -908,5 +936,20 @@ mod tests {
         assert_eq!((usables.list[1].button, usables.list[1].reach), (root + Vec3::Y, root + Vec3::Y));
         assert!(!usables.level_moved(9, to(1.0)) && !usables.level_moved(0, to(1.0)));
         assert_eq!((usables.list[0].button, usables.list[0].reach), now);
+    }
+
+    /// e01's first gate panel h_066a5235: its use point is 0.16 m from the blocker of its recess.
+    /// Reloaded's own clearance starts the line past a blocker in its first 0.25 m; a blocker
+    /// farther along still stops it, and a clear line is the full cast.
+    #[test]
+    fn a_panels_first_step_into_its_surround_is_passed() {
+        let (reach, dir) = (Vec3::ZERO, Vec3::X);
+        let blocker = |x: f32| move |origin: Vec3, _: Vec3, max: f32| {
+            let along = x - origin.x;
+            (along > 0.0 && along <= max).then_some(along)
+        };
+        assert!(Usable::panel_sight_clear(reach, dir, 1.0, blocker(0.16)));
+        assert!(!Usable::panel_sight_clear(reach, dir, 1.0, blocker(0.5)));
+        assert!(Usable::panel_sight_clear(reach, dir, 1.0, |_, _, _| None));
     }
 }

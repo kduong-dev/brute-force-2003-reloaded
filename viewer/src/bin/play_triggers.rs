@@ -460,6 +460,10 @@ enum ClassState {
     /// mover-trigger (#747, its parser FUN_002051a0): its attributes as they run, its mode (+0xa0) and
     /// its first object (play_mover_triggers.rs)
     Mover(Box<movers::Mover>),
+    /// population trigger h_f7db632b (its parser FUN_0020b350): `threshold` (+0x40, the count at
+    /// or under which OPERATE sends TRUE) and `skip_squad` (+0x44, leave the player-controlled
+    /// squad's characters out of the count)
+    Population { threshold: i64, skip_squad: bool },
 }
 
 /// Which class a trigger runs as (for `update` and `deliver`).
@@ -493,6 +497,7 @@ enum Kind {
     Ai,
     Expression,
     Mover,
+    Population,
 }
 
 /// A trigger as the game keeps it: its data (the entries' use counts are live) and +0x3d's bits:
@@ -708,6 +713,12 @@ pub struct Triggers {
     moved: HashMap<u32, Vec3>,
     /// the mover-triggers' places in `live` (play_mover_triggers.rs: `put_movers` puts their poses)
     movers: Vec<usize>,
+    /// the living characters in the world this frame (`run`, before the updates): the player
+    /// and the squad, the level's spawned characters among them; the population trigger's count
+    living: usize,
+    /// the living characters outside the player-controlled squad this frame (`!in_squad`): the
+    /// population trigger's count when h_e053c159 is set
+    living_other: usize,
 }
 
 /// A turret-trigger's OPERATE for the character the player controls (0x200f50, #476): the player
@@ -782,6 +793,7 @@ fn start(mut commands: Commands, map: Res<MapLevel>, game: Res<GameData>, spawns
             Class::Property { reticule, .. } => ClassState::Property { reticule: *reticule },
             Class::Ai(ai) => ClassState::Ai(Box::new(ai.clone())),
             Class::Expression { expression } => ClassState::Expression { expression: *expression },
+            Class::Population { threshold, skip_squad } => ClassState::Population { threshold: *threshold, skip_squad: *skip_squad },
             // (its first object, FUN_001fb020: the placed object of that name, the first if two share it)
             Class::Mover(m) => {
                 let object = t.objects.first().and_then(|&n| level.objects.iter().position(|o| o.name == n)).map(|k| (k as u32, level.objects[k].transform));
@@ -1114,7 +1126,7 @@ pub(super) fn run(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Trigge
        mut squad: ResMut<Squad>, mut game: ResMut<GameData>, map: Res<MapLevel>, mut doors: Option<ResMut<Doors>>, spawns: Option<Res<SquadSpawns>>,
        mut fx: (Option<ResMut<bf_viewer::ale_fx::AleAssets>>, ResMut<Assets<Image>>, ResMut<Assets<StandardMaterial>>),
        mut placed: Query<(&Placed, &mut Visibility)>,
-       (mut hits, mut copies, mut lamps): (ResMut<AiHits>, ResMut<pickup_spawns::PickupCopies>, ResMut<lamps::LampsOut>),
+       (mut hits, mut copies, mut lamps, mut blasts): (ResMut<AiHits>, ResMut<pickup_spawns::PickupCopies>, ResMut<lamps::LampsOut>, ResMut<super::effects::EffectSpawns>),
        mut campaign: ResMut<Campaign>, mut cutscenes: ResMut<script::Cutscenes>,
        (roots, mut transforms, mut scenery): (Query<(Entity, &LevelObject)>, Query<&mut Transform>, ResMut<super::scenery::Scenery>)) {
     let Some(level) = map.0.as_ref() else { return };
@@ -1159,6 +1171,13 @@ pub(super) fn run(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Trigge
         _ => tr.clock,
     };
     tr.log_dead = player.dead;
+    // the population triggers' count (0x20b3c0: the world's living characters, the player and the
+    // squad, the level's spawned characters among them; and without the player-controlled
+    // squad's for h_e053c159): before this frame's FIRST_UPDATE, deaths, queued events and
+    // BF_TRIGGER_FIRE, so a population trigger answering any of them sees this frame's counts
+    tr.living = std::iter::once(&*player).chain(squad.0.iter()).filter(|u| !u.dead && !u.absent && !u.stand_in).count();
+    tr.living_other = std::iter::once(&*player).chain(squad.0.iter())
+        .filter(|u| !u.dead && !u.absent && !u.stand_in && !u.in_squad()).count();
     // the campaign's state, held while the triggers run (handed back at the end of `run`: no
     // return in between). Only in a mission: a multiplayer map's triggers keep their own empty
     // one, no flags (their gamevars read 0 and write nothing, as on a flag the tree lacks) and no
@@ -1277,8 +1296,8 @@ pub(super) fn run(mut commands: Commands, time: Res<Time>, mut tr: ResMut<Trigge
                     }
                 }
                 Act::Spawn { trigger, template, copy, at, fade, clone } => {
-                    spawn_copy(&mut commands, &mut tr, &mut player, &mut squad, &mut game.0, level, spawns, &mut fx, &mut copies, trigger, template, copy,
-                               at, fade, clone);
+                    spawn_copy(&mut commands, &mut tr, &mut player, &mut squad, &mut game.0, level, spawns, &mut fx, &mut copies, &mut blasts, trigger, template,
+                               copy, at, fade, clone);
                 }
                 Act::Destroy { trigger, object } => {
                     let by = tr.label(tr.live[trigger].t.name);
@@ -1446,7 +1465,9 @@ fn join_slot(place: i64, kind: u32, player: &Player, squad: &Squad) -> Result<us
 ///    life ends or a destroyer takes it away (0x21b7a0, FUN_00200b70), with the type's light effect
 ///    (the pad's blue lamp), its distance LOD and the placed effects' particle rules
 ///    (`load_placed`), #631. An effect whose curves vary with the user parameter keeps the old
-///    user parameter 0 and finite run unless it's in `RUN_AT_USER`;
+///    user parameter 0 and finite run unless it's in `RUN_AT_USER`. A type with damage areas or
+///    shakes has them, and its sounds, started by play_effects.rs (`EffectSpawn::of_trigger`, #782:
+///    m01_a's blast that breaks the wooden door);
 ///  * a pickup (an inventory-object or a weapon-object, #278): a copy of it named `copy`, made
 ///    from its hidden model by play_pickup_spawns.rs this frame (`copies`): a power-up where the
 ///    transform puts it, an item on the ground under it, a weapon lying on its side there;
@@ -1458,7 +1479,8 @@ fn join_slot(place: i64, kind: u32, player: &Player, squad: &Squad) -> Result<us
 #[allow(clippy::too_many_arguments)]
 fn spawn_copy(commands: &mut Commands, tr: &mut Triggers, player: &mut Player, squad: &mut Squad, game: &mut Game, level: &Level, spawns: &SquadSpawns,
               fx: &mut (Option<ResMut<bf_viewer::ale_fx::AleAssets>>, ResMut<Assets<Image>>, ResMut<Assets<StandardMaterial>>),
-              copies: &mut pickup_spawns::PickupCopies, trigger: usize, template: u32, copy: u32, at: Mat4, fade: f32, clone: bool) {
+              copies: &mut pickup_spawns::PickupCopies, blasts: &mut super::effects::EffectSpawns, trigger: usize, template: u32, copy: u32, at: Mat4,
+              fade: f32, clone: bool) {
     let now = tr.clock;
     let shown = tr.log_clock;
     let by = tr.label(tr.live[trigger].t.name);
@@ -1581,6 +1603,13 @@ fn spawn_copy(commands: &mut Commands, tr: &mut Triggers, player: &mut Player, s
                         println!("t {shown:.2}: {by}: {} joins the squad: its place {} is the squad slot {slot} ({}'s own), its brain kept", tr.label(copy),
                                  t.footstep_type, CHARACTERS[slot]);
                     }
+                    // (Reloaded's own: a saved last played marine takes control when it joins)
+                    if tr.campaign.awaits_character(kind) && player.kind != kind && player.select.is_none() {
+                        player.select = Some((slot, SELECT_TIME));
+                        if tr.log {
+                            println!("t {shown:.2}: {by}: {} is the last played character: taking control (Reloaded's own)", game.type_label(kind));
+                        }
+                    }
                 }
                 Err(why) => {
                     if tr.log {
@@ -1676,13 +1705,32 @@ fn spawn_copy(commands: &mut Commands, tr: &mut Triggers, player: &mut Player, s
                 }
                 made.push(spawned.id());
             }
+            // the rest of what the copy's tick runs each frame one of its ALE slots is filled (0x21b7a0:
+            // its sounds FUN_0021abe0, its damage areas FUN_0021ade0, its shakes FUN_0021b220), started
+            // by play_effects.rs for a type with damage areas or shakes (#782): m01_a's blast h_1ce6167d
+            // (130 EXPLOSION within 4 m, falloff 2) breaks the wooden door h_f57ff5f9 1.6 m from it, and
+            // hurts whoever stands within its 4 m. 75 copies on 15 levels have such a type (a survey of
+            // the levels' spawn-triggers: the scripted blasts, m09_b's blood sprays of #504; no destroyer
+            // names one, and every such record ends within 3 s, so each runs its length), and their
+            // sounds come with them, in 3D at the copy's place by their library entries' distances, as
+            // FUN_0021abe0 asks FUN_00179250 for them. The other copies' sounds (1163 on 38 levels:
+            // lava, fires, the farcast flashes) aren't played, as before: that would change those
+            // levels' sound unchecked against any take, and 51 of them loop, which FUN_0021abe0 holds
+            // as a managed voice for its play-length and a one-shot here doesn't. Its spawn's own frame:
+            // `run` comes before `update_player`, and play_effects.rs `start_effects` after it
+            let hands_on = !def.damage.is_empty() || !def.shakes.is_empty();
+            if hands_on {
+                blasts.0.push(super::effects::EffectSpawn::of_trigger(o.kind, point, Transform::from_matrix(at).rotation));
+            }
             if tr.log {
                 let stays = if kept == 0 { String::new() } else {
                     format!(", {kept} of them with no end (user parameter {user}): kept until a destroyer takes the copy away{}{}",
                             if life < NO_LIFE { format!(" or its life of {life} s ends") } else { String::new() },
                             if def.camera { format!(", kept {distance} m in front of the camera") } else { String::new() })
                 };
-                println!("t {shown:.2}: {by} spawns {} (effect h_{:08x}: {} ALE effects{stays}) at {point:.2}", tr.label(copy), o.kind, made.len());
+                let work = if hands_on { format!(", its {} damage areas, {} shakes and {} sounds started", def.damage.len(), def.shakes.len(), def.sounds.len()) }
+                           else { String::new() };
+                println!("t {shown:.2}: {by} spawns {} (effect h_{:08x}: {} ALE effects{stays}{work}) at {point:.2}", tr.label(copy), o.kind, made.len());
             }
             tr.effects.entry(copy).or_default().extend(made);
         }
@@ -1793,6 +1841,7 @@ impl Triggers {
             ClassState::Ai(_) => Kind::Ai,
             ClassState::Expression { .. } => Kind::Expression,
             ClassState::Mover(_) => Kind::Mover,
+            ClassState::Population { .. } => Kind::Population,
         }
     }
 
@@ -1981,6 +2030,7 @@ impl Triggers {
             Kind::Ai => self.ai(i, ev),
             Kind::Expression => self.expression_trigger(i, ev),
             Kind::Mover => self.mover(i, ev),
+            Kind::Population => self.population(i, ev),
             Kind::Other => self.other(i, ev),
         }
         self.depth -= 1;
@@ -2498,6 +2548,37 @@ impl Triggers {
             } else if self.log {
                 println!("t {:.2}: {} on {}: no campaign, no cash", self.log_clock, self.who(i), sig::name(ev.signal));
             }
+            self.entry_used(i, j, &ev);
+        }
+    }
+
+    /// 0x20b3c0: a population trigger (h_f7db632b). Disabled, its base actions. Enabled, each
+    /// entry that answers: OPERATE counts the world's living characters (the ones in a
+    /// player-controlled squad left out when h_e053c159 is set: `living_other` else `living`)
+    /// and sends TRUE when that count is at most `threshold` (h_f8246c0e) else FALSE, with its own
+    /// id and the event's subject and data (`ev.with`), then counts the use; any other action is
+    /// the base's (FUN_001ff0f0, then FUN_001ff000). m03_c's chain after Kingman's death asks a
+    /// threshold-0 one whether any other living character is left (the "associates" part).
+    fn population(&mut self, i: usize, ev: Ev) {
+        if !self.live[i].enabled {
+            return self.base_and_after(i, &ev);
+        }
+        let mut k = 0;
+        while let Some(j) = self.next_entry(i, &ev, k) {
+            k = j + 1;
+            if self.live[i].t.entries[j].action != act::OPERATE {
+                self.base_and_after(i, &ev);
+                continue;
+            }
+            let ClassState::Population { threshold, skip_squad } = self.live[i].state else { return };
+            let count = if skip_squad { self.living_other } else { self.living };
+            let pass = count as i64 <= threshold;
+            if self.log {
+                println!("t {:.2}: {} OPERATE on {}: {count} living characters{} (threshold {threshold}): {}", self.log_clock, self.who(i),
+                         sig::name(ev.signal), if skip_squad { " outside the player's squad" } else { "" }, if pass { "true" } else { "false" });
+            }
+            let id = self.live[i].t.id;
+            self.send(i, ev.with(if pass { sig::TRUE } else { sig::FALSE }, id));
             self.entry_used(i, j, &ev);
         }
     }
@@ -3542,5 +3623,65 @@ mod tests {
         let mut npc = Player::new(2);
         npc.npc = Some(testtools::Npc { id: 1, fight: true, face: 0.0, follow: false });
         assert_eq!(join_slot(4, marine, &Player::new(3), &Squad(vec![npc])), Ok(2));
+    }
+
+    /// 0x20b3c0: a population trigger counts the living characters and sends TRUE when its count is
+    /// at most its threshold, else FALSE, with its own id (its entry's match-id here); with
+    /// h_e053c159 it counts only the characters outside the player-controlled squad. m03_c's five
+    /// threshold-0 triggers pass once no other living character is left.
+    #[test]
+    fn a_population_trigger_counts_the_living_characters() {
+        let (pop, target) = (0x00B3_2F46, 0xE04E_CAC1);
+        let mut tr = Triggers::default();
+        let mut pop_live = live(data::H_POPULATION, pop, Class::Population { threshold: 0, skip_squad: true },
+                                ClassState::Population { threshold: 0, skip_squad: true },
+                                &[(sig::TIMER_PULSE, act::OPERATE), (sig::DESTROYED, act::OPERATE)], &[target]);
+        pop_live.t.id = 7;
+        tr.live.push(pop_live);
+        let mut target_live = live(h("timer-trigger"), target, Class::Other, ClassState::Other,
+                                   &[(sig::TRUE, act::OPERATE), (sig::FALSE, act::OPERATE)], &[]);
+        for e in &mut target_live.t.entries {
+            e.match_id = 7;
+        }
+        tr.live.push(target_live);
+        tr.by_name.extend([(pop, 0), (target, 1)]);
+        let used = |tr: &Triggers| (tr.live[1].t.entries[0].used, tr.live[1].t.entries[1].used);
+        let (mut living, mut living_other) = (5, 2);
+        tr.living = living;
+        tr.living_other = living_other;
+        let mut ev = Ev { signal: sig::TIMER_PULSE, id: 0, subject: 42, data: -1 };
+        // two others alive, threshold 0, skip squad: FALSE (the event keeps its subject and data)
+        tr.deliver(0, ev);
+        assert_eq!(used(&tr), (0, 1));
+        // none other alive: TRUE
+        (living, living_other) = (5, 0);
+        tr.living = living;
+        tr.living_other = living_other;
+        tr.live[1].t.entries.iter_mut().for_each(|e| e.used = 0);
+        ev.subject = 43;
+        tr.deliver(0, ev);
+        assert_eq!(used(&tr), (1, 0));
+        // threshold 50: two others is at most 50: TRUE; without the squad skip the three squad
+        // characters count too, so a threshold of 0 fails with the same others
+        tr.live[0].state = ClassState::Population { threshold: 50, skip_squad: true };
+        tr.living_other = 2;
+        tr.live[1].t.entries.iter_mut().for_each(|e| e.used = 0);
+        tr.deliver(0, ev);
+        assert_eq!(used(&tr), (1, 0));
+        tr.live[0].state = ClassState::Population { threshold: 0, skip_squad: false };
+        tr.living = 3;
+        tr.living_other = 0;
+        tr.live[1].t.entries.iter_mut().for_each(|e| e.used = 0);
+        tr.deliver(0, ev);
+        assert_eq!(used(&tr), (0, 1));
+        // DESTROYED (a death's event) is counted with the same current counts: none other alive
+        // at threshold 0 is TRUE
+        tr.live[0].state = ClassState::Population { threshold: 0, skip_squad: true };
+        tr.living = 4;
+        tr.living_other = 0;
+        tr.live[1].t.entries.iter_mut().for_each(|e| e.used = 0);
+        ev.signal = sig::DESTROYED;
+        tr.deliver(0, ev);
+        assert_eq!(used(&tr), (1, 0));
     }
 }

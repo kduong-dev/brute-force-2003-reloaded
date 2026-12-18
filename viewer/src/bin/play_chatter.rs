@@ -97,8 +97,9 @@
 //! (a wait over, a sound started or skipped, a cut-off, a response, a mute) and the queue after
 //! each; `BF_CHATTER_CHANCE=<percent>`
 //! sets every line's chance (100: each one passes the roll); `BF_TEST_HURT=<character>,<amount>
-//! [:fall],<s>[,<s>...][;...]` hits that squad member for `amount` at those times (the trainer's
-//! `hit`, shot list A1; `:fall` a landing's record); `BF_TEST_SPEAK=<s>,<who>,<sound>[;...]` has
+//! [:fall][:bio][:by=<who>],<s>[,<s>...][;...]` hits that squad member for `amount` at those times
+//! (the trainer's `hit`, shot list A1; `:fall` a landing's record; `:bio` a type-3, BIOREACTIVE,
+//! hit); `BF_TEST_SPEAK=<s>,<who>,<sound>[;...]` has
 //! a character say a sound on its voice at a time, with no gate (`Chatter::test_speak`: the
 //! lip-sync's test). `BF_SKILL_CHATTER` (play_skills.rs) and `BF_TEST_HEALED` (play_pickups.rs)
 //! set their own lines' chance.
@@ -1859,12 +1860,14 @@ fn tag_label(tag: u32, ctx: &Ctx) -> String {
     }
 }
 
-/// Test hook: BF_TEST_HURT=<character>,<amount>[:fall][:by=<who>],<s>[,<s>...][;...] hits that squad
+/// Test hook: BF_TEST_HURT=<character>,<amount>[:fall][:bio][:by=<who>],<s>[,<s>...][;...] hits that squad
 /// member (by name or 0-3, the controlled one too) for `amount` hit points at each time, once: a bare
 /// hit with no attacker, as the trainer's `hit` calls FUN_002232d0 (no difficulty step, no shooter;
 /// the shot list's A1), or with `:fall` a landing's record (no attacker, +0x5c bit 2: the hurt
 /// line ef32191d, the death cry ed35ffae), through play.rs `hurt` (its blood, its hurt line, and a
-/// squad member's reaction by its command mode, play_squad_hit.rs: never a knock-down, #471). With
+/// squad member's reaction by its command mode, play_squad_hit.rs: never a knock-down, #471).
+/// `:bio` sets the record's damage type to 3 (BIOREACTIVE), so a killing hit vaporises the victim
+/// (play_bio.rs). With
 /// `:by=` the record names an attacker (#471: the reaction depends on who hit): a squad character
 /// (a name or 0-3: a friendly hit, EVT_DAMAGED_BY_PC), the victim itself (its own grenade: nothing),
 /// `foe` (the first living test map NPC, `BF_TEST_NPC`: a hostile's hit), or `npc<n>` (the NPC with
@@ -1879,7 +1882,7 @@ fn test_hurt(mut player: ResMut<Player>, mut squad: ResMut<Squad>, game: Res<Gam
         let mut it = entry.split(',').map(str::trim);
         let name = it.next().unwrap_or("");
         let who = name.parse::<usize>().ok().or_else(|| CHARACTERS.iter().position(|x| x.eq_ignore_ascii_case(name)));
-        // (the amount, then its flags after a colon each: `fall`, `by=<who>`)
+        // (the amount, then its flags after a colon each: `fall`, `bio`, `by=<who>`)
         let mut parts = it.next().unwrap_or("").split(':');
         let amount = parts.next().and_then(|a| a.parse::<f32>().ok());
         let mut cause = Cause::bare(0);
@@ -1887,7 +1890,8 @@ fn test_hurt(mut player: ResMut<Player>, mut squad: ResMut<Squad>, game: Res<Gam
         for flag in parts {
             match flag.strip_prefix("by=") {
                 Some(w) => by = Some(w),
-                None if flag == "fall" => cause = Cause::fall(0),
+                None if flag == "fall" => cause = Cause { environment: true, landing: true, ..cause },
+                None if flag == "bio" => cause.damage_type = super::ragdoll::BIOREACTIVE,
                 None => {}
             }
         }

@@ -258,3 +258,16 @@ the log read and the frames looked at:
   each time); m09_b's marine hurt by the weak ball alone from 10.6 s, standing through its hits (a damage
   trigger's record has no attacker, so a brain that knows no enemy posts nothing): [the-damage-sphere.md](the-damage-sphere.md),
   "Verified (#488)".
+* **Population triggers and m03_c's briefcase ending** (`BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none
+  BF_TEST_HEALTH=5000`, 15 fps captures; [skills/kingman.md](../skills/kingman.md) "Verified"):
+  m03_c's 15 `h_f7db632b` triggers now log as `population` and count the living characters outside
+  the player's squad: with 4 living h_048eefa7 (threshold 0) answered false at 2.80 s, and
+  h_10edd104 (threshold 0) false with 10 living at 8.93 s; the threshold-50 h_f6b10852 and
+  h_fc0881b7 answered true with 5 and 6 living (3.13 / 3.53 s). With every other living character
+  killed after the boss Kingman's death, h_048eefa7 answered true with 0 living at 2.80 s; the
+  chain then set the associates objective h_e41bae21, scored the briefcase's +2000 (h_1295a948 on
+  the flag h_0d4a7b37=1), enabled the farcast pad detector_prox171 and spawned its pad at 11.73 s;
+  entering the pad played m03_farcast_out (trigger_script37, 9.009 s) and level-over
+  trigger_level_over197 ended the mission at 24.33 s: MISSION SUCCESSFUL, 4 / 4 objectives,
+  $16920 / $22860 (frame 510). The boss drop, briefcase pickup and flag are in
+  [pickups/mission-items.md](../pickups/mission-items.md) "Verified".

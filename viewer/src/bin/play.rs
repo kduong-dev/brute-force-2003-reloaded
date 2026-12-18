@@ -25,7 +25,7 @@
 //!   B           the game's Black: the Medkit shortcut (play_itembox.rs)
 //!   E (hold)    use (a gate's wall panel)
 //!   M           next ground surface (footstep / landing sounds)
-//!   Backspace   back to the map menu (in the same window)
+//!   Backspace   twice, leave a test session for the menu (not in a campaign mission or a match)
 //!   1-4         Brutus / Flint / Hawk / Tex
 //!   V           the special skill on / off (the game's White button; play_skills.rs)
 //!   I           in a mission, the objectives menu (the game's BACK; play_objectives.rs)
@@ -214,8 +214,8 @@ const FOOT_CONTACT: f32 = 0.035;
 use bf_viewer::game_dir::data_dir;
 
 /// Where bf_play is: the front end (its menus, and the loading screen while a map loads on a
-/// thread) or a map. One window throughout: Backspace in a map tears it down and goes back to
-/// the menu.
+/// thread) or a map. One window throughout: leaving a test session (Backspace twice, or the
+/// BF_TEST_BACK hook) tears the map down and goes back to the menu.
 #[derive(States, Default, Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum AppState {
     /// starting up: the loading screen while the game data is read, then the intro
@@ -249,41 +249,78 @@ pub fn load_game() -> Result<Game, String> {
     Ok(game)
 }
 
+/// What a class's base names, after the '@' of `Class::base`: a campaign archive ("e01", "m03_c"),
+/// or a squad deathmatch library of mp_common after a slash ("mp_common/sdm_ferg": the V-Squad's
+/// Confed Marine, a type of the Ferguson Platoon's squad).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BaseTarget<'a> {
+    Archive(&'a str),
+    Library(&'a str),
+}
+
+/// `base` as a base target: None when it names no archive or library.
+fn base_target(base: &str) -> Option<BaseTarget<'_>> {
+    let (_, at) = base.split_once('@')?;
+    Some(match at.split_once('/') {
+        Some((_, library)) => BaseTarget::Library(library),
+        None => BaseTarget::Archive(at),
+    })
+}
+
+/// Adds the option squad of `library` (`Game::option_squads`: a squad deathmatch library of
+/// mp_common) to what `load_match_squads` loads: the library's name (its skill rates, read from
+/// mp_common) and the four types its game-options characters name (`GameCharacter::squad_type`, the
+/// `<character h_fa8c572a>` entries).
+fn add_option_squad(game: &Game, library: &str, libraries: &mut Vec<String>, types: &mut Vec<u32>) {
+    let Some(squad) = game.option_squads.iter().find(|s| s.library == library) else {
+        if std::env::var("BF_COMBAT_LOG").is_ok() {
+            println!("squads: no option squad of library {library}");
+        }
+        return;
+    };
+    if !libraries.contains(&squad.library) {
+        libraries.push(squad.library.clone());
+    }
+    for &a in &squad.members {
+        if let Some(c) = game.option_characters.iter().find(|c| c.archetype == a) {
+            if !types.contains(&c.squad_type) {
+                types.push(c.squad_type);
+            }
+        }
+    }
+}
+
 /// Loads what the match's squads are made of (play_bots.rs `team_types`), once the map is in. The
 /// game's own squads name the four types of their library in mp_common (game-options `<character
 /// h_fa8c572a>`), so those types are loaded with their models (`Game::load_type_assets` on
 /// mp_common, the four names its entries give) and their library's skills by name
-/// (`Game::load_squad_library`: the squad deathmatch damage multiplier and skill rates). The demo's
-/// squads are classes of campaign types the map hasn't (character_class.rs `Class::base`, e.g.
-/// "edward kingman@m03_c"), so the archives those types are in are loaded and the classes added
-/// (`Game::add_classes`). Whatever still isn't there keeps its slot's own type (`team_types`'
-/// filter). What was loaded is listed under BF_COMBAT_LOG.
+/// (`Game::load_squad_library`: the squad deathmatch damage multiplier and skill rates). The
+/// Reloaded squads are classes (`character_class.rs`): the three class squads' bases are campaign
+/// types the map hasn't (`Class::base`, e.g. "edward kingman@m03_c"), so the archives those types
+/// are in are loaded and the classes added (`Game::add_classes`); the V-Squad's Confed Marine's
+/// base is the Ferguson Platoon's deathmatch type ("confed marine@mp_common/sdm_ferg"), so that
+/// squad library and its four types load as for the Ferguson Platoon option squad. Whatever still
+/// isn't there keeps its slot's own type (`team_types`' filter). What was loaded is listed under
+/// BF_COMBAT_LOG. A class's gun that the loaded data lacks (the L-Shot-75 is not in sdm_e01's
+/// data, the Jax-iP in no sdm map's) is loaded from an archive that defines it
+/// (`character_class::GUN_ARCHIVES`, `Game::load_weapon_assets`).
 pub fn load_match_squads(game: &mut Game, rules: &match_rules::Rules) {
     let mut archives: Vec<&str> = vec![];
     let mut libraries: Vec<String> = vec![];
     let mut types: Vec<u32> = vec![];
     for place in rules.squads.into_iter().flatten() {
         if let Some(squad) = game.option_squads.get(place) {
-            if !libraries.contains(&squad.library) {
-                libraries.push(squad.library.clone());
-            }
-            // (the four types its members name: the character-options entries' h_fa8c572a)
-            for &a in &squad.members {
-                if let Some(c) = game.option_characters.iter().find(|c| c.archetype == a) {
-                    if !types.contains(&c.squad_type) {
-                        types.push(c.squad_type);
-                    }
-                }
-            }
+            add_option_squad(game, &squad.library, &mut libraries, &mut types);
             continue;
         }
         let squad = place.checked_sub(game.option_squads.len())
             .and_then(|i| bf_viewer::bf::character_class::SQUADS.get(i));
         for seat in squad.into_iter().flat_map(|s| s.members.iter()) {
-            if let Some((_, archive)) = seat.class.base.split_once('@') {
-                if !archives.contains(&archive) {
-                    archives.push(archive);
-                }
+            match base_target(seat.class.base) {
+                // (a base that is a squad deathmatch type of mp_common: the V-Squad's Confed Marine)
+                Some(BaseTarget::Library(library)) => add_option_squad(game, library, &mut libraries, &mut types),
+                Some(BaseTarget::Archive(archive)) if !archives.contains(&archive) => archives.push(archive),
+                _ => {}
             }
         }
     }
@@ -305,10 +342,29 @@ pub fn load_match_squads(game: &mut Game, rules: &match_rules::Rules) {
     if !archives.is_empty() {
         results.extend(game.load_type_assets(&data_dir(), &archives, "en", |_| true));
     }
-    let made = if archives.is_empty() { 0 } else { game.add_classes().iter().filter(|r| r.1.is_ok()).count() };
+    let classes = if archives.is_empty() { vec![] } else { game.add_classes() };
+    let made = classes.iter().filter(|r| r.1.is_ok()).count();
+    // the guns the classes carry: where the match's data lacks one (the L-Shot-75 is not in
+    // sdm_e01's data, the Jax-iP in no sdm map's), load it from an archive that defines it
+    let mut missing: Vec<u32> = classes.iter().filter_map(|r| r.1.as_ref().ok().copied())
+        .flat_map(|k| game.character_types[&k].weapons.clone()).filter(|w| !game.weapons.contains_key(w)).collect();
+    missing.sort_unstable();
+    missing.dedup();
+    let mut loaded: Vec<(u32, Option<&str>)> = vec![];
+    for gun in missing {
+        let archive = bf_viewer::bf::character_class::GUN_ARCHIVES.iter().find(|&&(w, _)| w == gun).map(|&(_, a)| a);
+        let left = archive.map_or(vec![gun], |a| game.load_weapon_assets(&data_dir(), &[a], &[gun]));
+        loaded.push((gun, if left.is_empty() { archive } else { None }));
+    }
     if std::env::var("BF_COMBAT_LOG").is_ok() {
         println!("squads: {} libraries ({}), {} types, {} archives ({made} classes made)", libraries.len(),
                  libraries.join(", "), types.len(), archives.len());
+        for &(gun, from) in &loaded {
+            match from {
+                Some(archive) => println!("squads: class gun h_{gun:08x} loaded from {archive}"),
+                None => println!("squads: class gun h_{gun:08x} not in the data"),
+            }
+        }
         for &k in &types {
             let t = game.character_type(k);
             println!("squad type h_{k:08x}: {} ({})", t.map_or_else(|| "not loaded".into(), |_| game.type_label(k)),
@@ -762,7 +818,7 @@ pub struct LoadedMap {
     pub test: bool,
 }
 
-/// The map being played (Backspace returns to it in the menu).
+/// The map being played (a return to the front end names it: `menu::Return`).
 #[derive(Resource)]
 struct CurrentMap(String);
 
@@ -1055,27 +1111,35 @@ fn squad_around(start: usize, origin: Option<(Vec3, f32)>, deathmatch: bool, spa
 /// (#714, `into_cave`). `squad_around`'s, and the test map's squad menu's for a member it adds (#302,
 /// play_testsquad.rs).
 fn place_in_formation(m: &mut Player, origin: Option<(Vec3, f32)>, place: usize) {
+    m.position = formation_place(origin, place);
+    m.prev_xz = Vec2::new(m.position.x, m.position.z);
+    m.surface = usize::MAX;
+}
+
+/// Where formation place `place` round `origin` is, as `Player::position` holds it (its y `GROUND`
+/// under the feet): `place_in_formation`'s placement, which the squad's see-through copies share
+/// (play_npc_ghost.rs).
+fn formation_place(origin: Option<(Vec3, f32)>, place: usize) -> Vec3 {
     let f = FORMATION[place % FORMATION.len()];
     let top = origin.map_or(GROUND, |(at, _)| at.y + 1.0);
-    m.position = match origin {
+    let mut position = match origin {
         Some((at, yaw)) => Vec3::new(at.x, 0.0, at.z) + Quat::from_rotation_y(yaw) * Vec3::new(f.x * 0.5, 0.0, f.y * 0.5),
         None => Vec3::new(f.x, 0.0, f.y),
     };
-    if let Some(on) = editor_edge::onto_ground(m.position.xz(), world::Body::Character) {
-        m.position = Vec3::new(on.x, 0.0, on.z);
+    if let Some(on) = editor_edge::onto_ground(position.xz(), world::Body::Character) {
+        position = Vec3::new(on.x, 0.0, on.z);
     }
     // (#714: a place in the rock, or round a leader in a cave in the hill past it, in his cave)
     if let (Some(a), Some((at, _))) = (world::arena(), origin) {
-        m.position = into_cave(&a, m.position, at, top);
+        position = into_cave(&a, position, at, top);
     }
     if let Some(a) = world::arena() {
-        let feet = stand_y(m.position.x, m.position.z, top, world::Body::Character);
-        let q = a.push_out(Vec2::new(m.position.x, m.position.z), BODY_RADIUS, feet, feet + BODY_HEIGHT, STEP_UP, world::Body::Character);
-        m.position = Vec3::new(q.x, 0.0, q.y);
+        let feet = stand_y(position.x, position.z, top, world::Body::Character);
+        let q = a.push_out(Vec2::new(position.x, position.z), BODY_RADIUS, feet, feet + BODY_HEIGHT, STEP_UP, world::Body::Character);
+        position = Vec3::new(q.x, 0.0, q.y);
     }
-    m.position.y = stand_y(m.position.x, m.position.z, top, world::Body::Character) - GROUND;
-    m.prev_xz = Vec2::new(m.position.x, m.position.z);
-    m.surface = usize::MAX;
+    position.y = stand_y(position.x, position.z, top, world::Body::Character) - GROUND;
+    position
 }
 
 /// Test hook: BF_TEST_TARGET=1 stands `m`, the first squadmate, 8 m in front of a BF_TEST_GOTO
@@ -1328,7 +1392,12 @@ fn main() {
     profiles::plugin(&mut app);
     // (the DNA unlocks, #739: the install file's, read once over common's defaults; no system)
     unlocks::plugin(&mut app);
+    // (the campaigns' saves, #741: SELECT CAMPAIGN's messages shown; the last campaign is the store's
+    // `GlobalData`; no system)
+    campaign_saves::plugin(&mut app);
     background::plugin(&mut app);
+    // (the window's icon, the splash_screen picture embedded in the exe: build.rs, play_icon.rs)
+    icon::plugin(&mut app);
     focus::plugin(&mut app);
     bf_viewer::level_scene::plugin(&mut app);
     // the front end; its pictures and sounds come from the game data
@@ -1414,6 +1483,7 @@ fn main() {
         .add_plugins(pickup_spawns::plugin)
         .add_plugins(powerups::plugin)
         .add_plugins(item_pickups::plugin)
+        .add_plugins(kingman::plugin)
         .add_plugins(vision::plugin)
         .add_plugins(faces::plugin)
         .add_plugins(chatter::plugin)
@@ -1645,6 +1715,9 @@ mod corpse_eater;
 mod bio;
 #[path = "play_background.rs"]
 mod background;
+/// The window's icon, the exe's own (build.rs): the game's splash_screen picture h_10198036.
+#[path = "play_icon.rs"]
+mod icon;
 #[path = "play_video.rs"]
 mod video;
 #[path = "play_brightness.rs"]
@@ -1665,6 +1738,8 @@ mod game_files;
 mod import;
 #[path = "play_unlocks.rs"]
 mod unlocks;
+#[path = "play_campaign_saves.rs"]
+mod campaign_saves;
 #[path = "play_focus.rs"]
 mod focus;
 #[path = "play_damage.rs"]
@@ -1729,6 +1804,8 @@ mod pickup_spawns;
 mod powerups;
 #[path = "play_item_pickups.rs"]
 mod item_pickups;
+#[path = "play_kingman.rs"]
+mod kingman;
 #[path = "play_vision.rs"]
 mod vision;
 #[path = "play_chatter.rs"]
@@ -2296,13 +2373,16 @@ fn audio_probe(time: Res<Time>, mut last: Local<f32>, sinks: Query<&AudioSink>, 
 /// leaves (the demo's choice): leaving drops the map and what was built on it (#191).
 const LEAVE_CONFIRM: f32 = 2.0;
 
-/// Backspace: back to the map menu (bf_play starts again there). In a test session (the map
-/// editor's, play_editor.rs) only a second press within LEAVE_CONFIRM s leaves, so a stray key
-/// doesn't throw away what was built. The map editor opened from the front end's EDITOR (#193,
-/// `editor::FromMenu`) goes back to the main menu on EDITOR (its session ends there:
-/// play_editor.rs `leave_for_menu`). A campaign mission (the mission flow is running,
-/// `mission::MissionMode::active`) goes to the main menu on CAMPAIGN, as the end menu's Quit does
-/// (play_mission.rs `Go::Quit`, FUN_00084f50), not to a deathmatch map list (#312).
+/// Leaving a map for the front end: Backspace in a test session (the test map's or the map
+/// editor's, play_editor.rs), where only a second press within LEAVE_CONFIRM s leaves, so a
+/// stray key doesn't throw away what was built, and the `BF_TEST_BACK` hook in any map. In a
+/// campaign mission, a deathmatch or a squad deathmatch Backspace does nothing (the product
+/// owner's call of 2026-12-16): the pause menu's QUIT and the end screen's Quit are the ways
+/// out. The map editor opened from the front end's EDITOR (#193, `editor::FromMenu`) goes back
+/// to the main menu on EDITOR (its session ends there: play_editor.rs `leave_for_menu`). A
+/// campaign mission (the mission flow is running, `mission::MissionMode::active`) goes to the
+/// main menu on CAMPAIGN, as the end menu's Quit does (play_mission.rs `Go::Quit`, FUN_00084f50),
+/// not to a deathmatch map list (#312); a test session on a campaign zone too.
 #[allow(clippy::too_many_arguments)]
 fn back_to_menu(keys: Res<ButtonInput<KeyCode>>, mut next: ResMut<NextState<AppState>>, mode: Res<Mode>, map: Res<CurrentMap>,
                 mut commands: Commands, mut frames: Local<u32>, test_map: Option<Res<testmap::TestMap>>, time: Res<Time<Real>>,
@@ -2315,8 +2395,9 @@ fn back_to_menu(keys: Res<ButtonInput<KeyCode>>, mut next: ResMut<NextState<AppS
     }
     let test = std::env::var("BF_TEST_BACK").ok().and_then(|v| v.parse::<u32>().ok()) == Some(*frames);
     let now = time.elapsed_secs();
-    let mut leave = keys.just_pressed(KeyCode::Backspace);
-    if leave && test_map.is_some() && !armed.is_some_and(|at| now - at < LEAVE_CONFIRM) {
+    // (Backspace leaves a test session alone: in a campaign mission or a match it does nothing)
+    let mut leave = test_map.is_some() && keys.just_pressed(KeyCode::Backspace);
+    if leave && !armed.is_some_and(|at| now - at < LEAVE_CONFIRM) {
         leave = false;
         *armed = Some(now);
         status.message = Some(("Backspace again to leave for the menu: the map isn't kept".into(), LEAVE_CONFIRM));
@@ -2807,6 +2888,19 @@ struct HeldWeapon {
     /// the slot in hand there). Its `def` stays the let-go gun's; what counts the slots' guns
     /// leaves it out (the walk-over's ammo types, FUN_00122ed0)
     empty: bool,
+}
+
+/// A squad member's state carried from the previous zone (play_flags.rs `restore_squad`): the
+/// saved clips, current weapon slot, hit points and inventory selection pair, put on the member
+/// by `spawn_unit` after its body is loaded (its saved weapons are set on `enemy.weapons` before
+/// the load). The game saves these in the save-game slots at a zone's end (FUN_000816f0) and
+/// restores them at the next zone's load (FUN_00129080); #231.
+#[derive(Clone, Copy, Debug, Default)]
+struct CarrySpawn {
+    clips: [i64; 2],
+    weapon: usize,
+    health: f32,
+    item: Option<(i64, i64)>,
 }
 
 /// A gun drawn into the second hand (Tex's berserk, play_skills.rs): the game's inventory
@@ -3426,6 +3520,10 @@ struct Shot {
 
 #[derive(Resource)]
 struct Player {
+    /// the state carried from the previous zone's save, applied at the first `spawn_unit`
+    carry: Option<CarrySpawn>,
+    /// the saved inventory selection pair (group, index) for `play_inventory.rs` `stock` to use
+    carry_item: Option<(i64, i64)>,
     /// the squad slot (a CHARACTERS index): whose of the four places it holds, its portrait's place
     /// on the HUD, its key (1-4) and its identity for the hand-over (`Who::Squad`); a test map
     /// NPC's is its type's squad character, or OTHER
@@ -4032,7 +4130,7 @@ impl Player {
             height: 0.0, vy: 0.0, air_velocity: Vec3::ZERO, last_velocity: Vec3::ZERO, facial: Default::default(), sim_time: 0.0,
             move_input: Vec2::ZERO, sprint: false, walk: false, aim: false, jump_pressed: false, jump_buffer: 0.0, dodge_pressed: false,
             next_surface: false, fire: false, switch_pressed: false, twist: 0.0,
-            weapon: 0, weapon_dirty: true, holding: true, switching: None, stow: StowPlaces::default(), second: None, ammo: vec![], regen: vec![], reloading: None, grenades: vec![], medkits: 0, others: vec![], stocked: false, item: None, item_use: false, using: None, item_in_hand: false, item_used: false, item_let_go: false, use_face: false, vision_assist: false, medkit_kind: 0, use_stack: Item::Medkit, test_medkit_used: false, throw_held: false, charge: 0.0, meter_after: (0.0, 0.0), place_latch: false, throwing: None, ai_throw: false, pending_release: None, thrown: vec![], select: None, asks: vec![], replay: HashMap::new(), voice: None, voice_priority: 0, speaking: 0.0, health: 100.0, max_health: 100.0, bio: 0.0, stamina: 100.0, max_stamina: 100.0, skill: Default::default(), powers: Default::default(), dead: false, vaporised: false, vaporise: None, ragdoll: None, shoves: vec![], death_push: Vec3::ZERO, killer: None, last_world: vec![], seated: None, thrown_out: None, radar_contact: 1, crouch_wanted: false, still_time: 0.0, kneel_jitter: 0.0, face_yaw: None, dodge_request: None, dodge_side: None, dive_from: None, idle_pause: 0, idle_left: 0.0, blood: vec![], thud: false, body_at: None, dead_for: 0.0, dna_done: false, prev_xz: Vec2::ZERO, sliding: 0.0, slide_amount: 0.0, slide_active: false, slide_vel: Vec3::ZERO, slide_yaw: 0.0, fall_from: 0.0, was_air: false, face: None, face_drop: 0.0, slide_on: false, slide_fx: None, pool_done: false, ai_delay: 0.0, ai_burst: false, ai_phase: 0.0, reload_pressed: false, use_held: false, reload_wanted: false, hud_list: 0.0, show_help: false, switch_sound_in: -1.0, cooldown: 0.0, aim_hold: 0.0, muzzle_off: 0.0, aim_weight: 0.0, mirror: 0.0, hand: 0.0, reach: Default::default(), aim_residual: 0.0, aim_turned: 0.0, recoil: 0.0, flash: 0.0, lift_now: 0.0,
+            weapon: 0, weapon_dirty: true, holding: true, switching: None, stow: StowPlaces::default(), second: None, ammo: vec![], regen: vec![], reloading: None, grenades: vec![], medkits: 0, others: vec![], stocked: false, item: None, carry: None, carry_item: None, item_use: false, using: None, item_in_hand: false, item_used: false, item_let_go: false, use_face: false, vision_assist: false, medkit_kind: 0, use_stack: Item::Medkit, test_medkit_used: false, throw_held: false, charge: 0.0, meter_after: (0.0, 0.0), place_latch: false, throwing: None, ai_throw: false, pending_release: None, thrown: vec![], select: None, asks: vec![], replay: HashMap::new(), voice: None, voice_priority: 0, speaking: 0.0, health: 100.0, max_health: 100.0, bio: 0.0, stamina: 100.0, max_stamina: 100.0, skill: Default::default(), powers: Default::default(), dead: false, vaporised: false, vaporise: None, ragdoll: None, shoves: vec![], death_push: Vec3::ZERO, killer: None, last_world: vec![], seated: None, thrown_out: None, radar_contact: 1, crouch_wanted: false, still_time: 0.0, kneel_jitter: 0.0, face_yaw: None, dodge_request: None, dodge_side: None, dive_from: None, idle_pause: 0, idle_left: 0.0, blood: vec![], thud: false, body_at: None, dead_for: 0.0, dna_done: false, prev_xz: Vec2::ZERO, sliding: 0.0, slide_amount: 0.0, slide_active: false, slide_vel: Vec3::ZERO, slide_yaw: 0.0, fall_from: 0.0, was_air: false, face: None, face_drop: 0.0, slide_on: false, slide_fx: None, pool_done: false, ai_delay: 0.0, ai_burst: false, ai_phase: 0.0, reload_pressed: false, use_held: false, reload_wanted: false, hud_list: 0.0, show_help: false, switch_sound_in: -1.0, cooldown: 0.0, aim_hold: 0.0, muzzle_off: 0.0, aim_weight: 0.0, mirror: 0.0, hand: 0.0, reach: Default::default(), aim_residual: 0.0, aim_turned: 0.0, recoil: 0.0, flash: 0.0, lift_now: 0.0,
             spin: 0.0, spin_angle: 0.0, shots: vec![], launches: vec![], pending_hits: vec![], shots_fired: 0, fire_state: Default::default(),
             surface: usize::MAX, foot_prev: [1.0; 2], sound_queue: vec![], rng: 0x1234_5678, step_mute: 0.0,
             cam_yaw: 0.0, cam_pitch: 0.0, rig: Default::default(), head_height: 2.0,
@@ -5851,7 +5949,24 @@ fn spawn_unit(commands: &mut Commands, p: &mut Player, game: &mut Game, assets: 
     // its type's pickup mode (`limit-weapon` h_fb08d4c6, type+0x15c): how its guns choose their
     // stance (`stance_for`) and, for Tex's, where his stowed gun hangs (`StowPlaces::draw`)
     let mode = ty.as_ref().map_or(0, |t| t.pickup_mode);
-    for (slot, w) in inventory.into_iter().enumerate() {
+    let last_gun = inventory.iter().rposition(|&w| w != 0);
+    for (slot, &w) in inventory.iter().enumerate() {
+        // (a carried slot left empty before a gun later: an empty stand-in as `release` leaves,
+        // the slot's gun restored by `play_flags.rs` `restore_squad`; held in slot 2 while slot 1
+        // is empty)
+        if w == 0 {
+            let Some(next) = last_gun.filter(|&last| slot < last).and_then(|_| inventory[slot + 1..].iter().copied().find(|&w| w != 0)) else { continue };
+            let Some(def) = game.weapons.get(&next).cloned() else { continue };
+            let Some(mut held) = build_weapon(commands, game, assets, &model, root, def, slot, mode, holsters.as_ref()) else { continue };
+            commands.entity(held.entity).despawn();
+            let empty = commands.spawn((Transform::default(), Visibility::Hidden, ChildOf(root))).id();
+            (held.entity, held.flash, held.light) = (empty, empty, empty);
+            held.spinners.clear();
+            (held.in_hand, held.stow, held.second_hand) = (None, [None; 3], None);
+            held.empty = true;
+            weapons.push(held);
+            continue;
+        }
         let Some(def) = game.weapons.get(&w).cloned() else { continue };
         if let Some(held) = build_weapon(commands, game, assets, &model, root, def, slot, mode, holsters.as_ref()) {
             weapons.push(held);
@@ -5971,6 +6086,27 @@ fn spawn_unit(commands: &mut Commands, p: &mut Player, game: &mut Game, assets: 
     p.grenades.clear();
     p.max_health = game.character_hitpoints.get(name).copied().or(ty.as_ref().map(|t| t.hitpoints)).unwrap_or(100.0);
     p.health = p.max_health;
+    // (a later zone's carried member: its saved clips, weapon slot, hit points and selection,
+    // FUN_00129080; play_flags.rs `restore_squad` set them before the load)
+    if let Some(c) = p.carry.take() {
+        for (i, slot) in p.ammo.iter_mut().enumerate() {
+            if let Some(&clip) = c.clips.get(i) {
+                slot[0] = clip.max(0);
+            }
+        }
+        if !p.ammo.is_empty() {
+            p.weapon = c.weapon.min(p.ammo.len() - 1);
+            p.weapon_dirty = true;
+            p.stow.draw(mode, p.weapon);
+        }
+        p.health = c.health.clamp(1.0, p.max_health);
+        p.carry_item = c.item;
+        if std::env::var("BF_FLAG_LOG").is_ok() {
+            let slot = if p.ammo.is_empty() { 0 } else { p.weapon + 1 };
+            println!("flags: {name}'s body from the save: weapon slot {slot}, clips {:?}, hit points {:.0} of {:.0}, selection {:?} (FUN_00129080)",
+                     p.ammo.iter().map(|a| a[0]).collect::<Vec<_>>(), p.health, p.max_health, p.carry_item);
+        }
+    }
     // stamina, full at spawn (0x12f46e), and the skill, off (play_skills.rs): the squad's by name;
     // a type of its own's from its type, the classes it may have (the effect skills' and the ferals'
     // spirits: the Orbital Beam, the Air Strike, the Outcast Shaman's Wrath of Garner, Gunthar Ghent's
@@ -11457,5 +11593,14 @@ mod tests {
                 assert!(slid.x.abs() < 0.003 && (slid.y - moved.y).abs() < 0.003, "a move at {degrees} degrees slid {slid}");
             }
         }
+    }
+
+    #[test]
+    fn a_class_base_names_a_campaign_archive_or_an_option_squad_library() {
+        // (the classes made from campaign types: "edward kingman@m03_c")
+        assert_eq!(base_target("edward kingman@m03_c"), Some(BaseTarget::Archive("m03_c")));
+        // (the V-Squad's Confed Marine: the Ferguson Platoon's deathmatch type, mp_common/sdm_ferg)
+        assert_eq!(base_target("confed marine@mp_common/sdm_ferg"), Some(BaseTarget::Library("sdm_ferg")));
+        assert_eq!(base_target("no archive"), None);
     }
 }

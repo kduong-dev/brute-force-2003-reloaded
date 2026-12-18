@@ -643,6 +643,13 @@ impl<'w> OptionsParams<'w, '_> {
 }
 
 impl OptionsParams<'_, '_> {
+    /// The wheel's turns this frame (up positive, down negative), read once. This param holds
+    /// OPTIONS' and PROFILE OPTIONS' wheel reader; play_menu.rs `input` reads SELECT MISSION's
+    /// carousel through it.
+    pub(super) fn wheel_turns(&mut self) -> i32 {
+        self.wheel.read().map(|w| w.y.signum() as i32).sum()
+    }
+
     /// Forget the wheel's turns (the input of a screen that doesn't take them), so OPTIONS doesn't
     /// scroll by a turn made before it opened.
     pub(super) fn skip_wheel(&mut self) {

@@ -4,7 +4,8 @@
   lying flat (every normal's y is 0). Lit by those, they caught almost none of the high key
   light and their backs none at all: they were black. Cut-out cards whose normals all lie flat
   (|y| < 0.1) are given normals pointing up, so they're lit like the ground, both faces alike.
-  `BF_MAT_LOG=1` lists the materials (type, textures, average colour).
+  `BF_MAT_LOG=1` lists the materials (type, textures, average colour; since #781 the
+  `enable-two-sided` flag and how it's drawn: [placements-and-materials.md](placements-and-materials.md)).
 * **Shadows.** The scenery and the terrain cast no shadow; only characters do, from the
   brightest light of the outdoor pair (on e34, whose outdoor pair is two h_e1cac6f7, both cast
   one before #143). The game lights static geometry per vertex by the level's lights (every

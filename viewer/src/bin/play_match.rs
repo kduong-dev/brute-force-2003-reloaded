@@ -21,7 +21,7 @@
 //!    guess. The squad's own deaths don't count.
 //!  - **A credited kill** (`BF_MATCH_KILLS`, the test hook) is one the match starts with, so a
 //!    score limit can be reached with no enemy to kill it: a multiplayer map places none.
-//!  - **At a limit** the match ends as Backspace does (`back_to_menu`, play.rs): the front end, on
+//!  - **At a limit** the match ends: the front end, on
 //!    that map's SELECT MISSION (`menu::Return`), after one line in the log. Under `BF_CAPTURE`
 //!    (without `BF_MENU_PRESS`, which captures the front end) it quits instead: the frame the match
 //!    ends at is the first the capture leaves out (`CAPTURE_END`, play.rs: it stands in for
@@ -54,7 +54,7 @@ pub struct Rules {
     /// the bot squads the match puts up (play_bots.rs), 0 for none
     pub bots: usize,
     /// the two teams' squads: each a place in the front end's squad list (play_menu.rs
-    /// `Menu::squads`: the game's five, then the demo's three; play_bots.rs `team_types`), the
+    /// `Menu::squads`: the game's five, then Reloaded's four; play_bots.rs `team_types`), the
     /// player's team then the other's; None for no squad (a deathmatch: its join page picks the
     /// single character)
     pub squads: [Option<usize>; 2],

@@ -134,8 +134,10 @@
     way the click will spawn it (toward the controlled
     character's stand-in, turned 15 degrees a notch by the wheel over the world or the Turn buttons;
     the spawn faces the same way: `testtools::npc_facing`). It hides over the editor's panels and
-    goes when the menu closes or play starts. In play the menu is as before: the wheel picks, and a
-    new NPC faces the controlled character ([editor.md](../editor.md) "The NPC's see-through copy").
+    goes when the menu closes or play starts. In play the menu has the same list (the predefined
+    squads first: a squad's members spawn together in formation at the crosshair, `Preset::members`),
+    the wheel picks, and a new NPC faces the controlled character ([editor.md](../editor.md) "The
+    NPC's see-through copy").
   * **Any gun** (#629, play_gun_choice.rs; demo tooling: the game has no such thing, a character's guns
     are its type's and its placement's `weapons`, and a squad mate changes gun only by picking one up). An NPC
     holds the gun its placement or its type gave it unless it's told otherwise: `BF_TEST_NPC`'s ninth value
@@ -172,12 +174,14 @@
     Militia, the Supermutants, the ferals, the Seers and the Shadoon, the Hunter Lord, the Fire
     Hounds, e34's, e40's and m14's Shrikes and the campaign's other copies of the marines,
     mutants and Brutus. The menu names each by the archive it came from (`Red Hand (e05, 31
-    hp)`), as `name@archive` does. Twelve **deathmatch class types** (#394) follow them as types of their
-    own, a campaign type with the squad deathmatch types' rule applied, listed by the place
-    "demo/terrorist_cell", "demo/mutant_horde" or "demo/kingman_posse" (`Edward Kingman
-    (demo/terrorist_cell, 95 hp)` beside `Edward Kingman (m03_c, 311 hp)`) and taken by their keys:
-    the eight classes (`mp_edward_kingman`, `mp_subversive_marine`, `mp_red_hand`, `mp_terrorist`,
-    `mp_supermutant`, `mp_mutant_molotov`, `mp_mutant_ugly`, `mp_mutant_filthy`) and the Kingman
+    hp)`), as `name@archive` does. Sixteen **deathmatch class types** (#394 and the V-Squad) follow them as types of their
+    own, a campaign type with the squad deathmatch types' rule applied (the V-Squad's Confed Marine from the
+    Ferguson Platoon's sdm_ferg type), listed by the place
+    "reloaded/terrorist_cell", "reloaded/mutant_horde", "reloaded/kingman_posse" or "reloaded/v_squad" (`Edward Kingman
+    (reloaded/terrorist_cell, 95 hp)` beside `Edward Kingman (m03_c, 311 hp)`) and taken by their keys:
+    the twelve classes (`mp_edward_kingman`, `mp_subversive_marine`, `mp_red_hand`, `mp_terrorist`,
+    `mp_supermutant`, `mp_mutant_molotov`, `mp_mutant_ugly`, `mp_mutant_filthy`, `mp_vsquad_marine`,
+    `mp_sgt_gonzales`, `mp_corporal_stout`, `mp_private_cogburn`) and the Kingman
     Posse's four seats, the same characters seated by its picture (`mp_edward_kingman@kingman_posse`,
     `mp_supermutant@kingman_posse`, `mp_mutant_ugly@kingman_posse`, `mp_subversive_marine@kingman_posse`:
     their slot, skull and footsteps are the Posse's seat's): [character-types.md](../character-types.md)

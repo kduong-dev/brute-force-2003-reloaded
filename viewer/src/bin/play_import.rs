@@ -10,15 +10,18 @@
 //!  * `bf_play <image>` (`named`): an image named first on the command line, as Explorer starts an exe
 //!    that an image is dropped on. A run of the front end imports it on the game files' screen before its
 //!    boot reads anything (play_menu.rs `start_boot`), then boots; a run that starts a map imports it on
-//!    the console first (`first_on_console`).
+//!    the console first (`first_on_console`). An image that doesn't import, while the game's files are
+//!    there already, is said on the console and the run goes on with those files (#763's review: the
+//!    player isn't held on a refusal; play_game_files.rs `Screen::Start`).
 //!  * an image dropped on the window while the game files' screen is up (play_game_files.rs: Bevy's
 //!    `FileDragAndDrop::DroppedFile`): the screen that says the files aren't there, or don't read.
 //!  * any of these with a folder the disc was copied into, as with an image.
 //!
 //! **Where** (`target`): BF_GAME_DIR's folder (game_dir.rs `GAME_HOOK`), else `game` beside the exe:
 //! the folder game_dir.rs looks in second. Never beside an exe in a cargo build's folder (`target\debug`,
-//! with its `.fingerprint` and `deps`): every later run of that build would read it (#762's review);
-//! BF_GAME_DIR names another. With BF_DATA_DIR set the screen offers no import and takes no drop
+//! with its `.fingerprint` and `deps`), nor one under a cargo target folder or the `.cargo` folder (the
+//! build slots, main's baseline copies in `.cargo\target\bf_main`): every later run of that exe would read
+//! it (#762's and #763's reviews; `cargo_build`). BF_GAME_DIR names another. With BF_DATA_DIR set the screen offers no import and takes no drop
 //! (`offered`: that run reads the folder the hook names, whatever is imported), and `--import` still
 //! writes `target`; a cargo build's screen without BF_GAME_DIR says to copy the files by hand.
 //!
@@ -50,10 +53,13 @@ pub const FLAG: &str = "--import";
 /// up, as Explorer would drop it (play_game_files.rs `DROP_FRAME`). A `BF_TEST_` hook, so a test run.
 pub const DROP_HOOK: &str = "BF_TEST_DROP";
 
-/// Whether `dir` is a cargo build's output folder (`target\debug`, `target\release`): cargo keeps its
-/// `.fingerprint` and `deps` folders there, which a player's copy of Reloaded never has.
+/// Whether `dir` is a cargo build's output folder (`target\debug`, `target\release`: cargo keeps its
+/// `.fingerprint` and `deps` folders there), or a folder under a cargo target folder (cargo marks one with
+/// a `CACHEDIR.TAG`) or under a `.cargo` folder: the developers' build slots and main's baseline copies,
+/// `.cargo\target\bf_main`, which have neither (#763's review). A player's copy of Reloaded is in none.
 fn cargo_build(dir: &Path) -> bool {
-    dir.join(".fingerprint").is_dir() && dir.join("deps").is_dir()
+    (dir.join(".fingerprint").is_dir() && dir.join("deps").is_dir())
+        || dir.ancestors().any(|a| a.join("CACHEDIR.TAG").is_file() || a.file_name().is_some_and(|n| n.eq_ignore_ascii_case(".cargo")))
 }
 
 /// Where the import writes: BF_GAME_DIR's folder, else `game` beside the exe, but not beside a cargo
@@ -73,8 +79,9 @@ fn target_of(l: &Lookup) -> Result<PathBuf, Vec<(Kind, String)>> {
     };
     if cargo_build(dir) {
         return Err(vec![(Kind::Title, "Not beside a build's exe".into()),
-                        (Kind::Text, format!("This exe is a cargo build's, and every later run of that build would read a copy beside it. \
-                                              Set {GAME_HOOK} to the folder to import into, or copy the exe into a folder of its own first:")),
+                        (Kind::Text, format!("This exe is a cargo build's, or kept with the builds (under a cargo target folder or .cargo), and \
+                                              every later run of it would read a copy beside it. Set {GAME_HOOK} to the folder to import into, or \
+                                              copy the exe into a folder of its own first:")),
                         (Kind::Path, game_dir::shown(dir))]);
     }
     Ok(dir.join(GAME))
@@ -92,9 +99,16 @@ pub fn offered() -> Option<PathBuf> {
 }
 
 /// An image named first on the command line (not a `--` flag): Explorer starts an exe that a file is
-/// dropped on with the file's path (`argv[1]`).
+/// dropped on with the file's path (`argv[1]`). A relative path is taken from the working folder
+/// (`whole`).
 pub fn named() -> Option<PathBuf> {
-    named_in(std::env::args_os().skip(1))
+    named_in(std::env::args_os().skip(1)).map(whole)
+}
+
+/// `path` from the working folder when it is relative, so the messages and the manifest name it whole
+/// (#763's review: `--import data` said no folder).
+fn whole(path: PathBuf) -> PathBuf {
+    std::path::absolute(&path).unwrap_or(path)
 }
 
 /// `named` of these arguments (the process's, its own name left out).
@@ -108,7 +122,7 @@ fn named_in(mut args: impl Iterator<Item = OsString>) -> Option<PathBuf> {
 pub fn console() -> Option<i32> {
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();
     let at = args.iter().position(|a| a == FLAG)?;
-    let Some(source) = args.get(at + 1).map(PathBuf::from) else {
+    let Some(source) = args.get(at + 1).map(PathBuf::from).map(whole) else {
         eprintln!("{FLAG}: name the disc image to import:  {} {FLAG} <image.iso>", game_dir::exe_name());
         return Some(2);
     };
@@ -116,11 +130,16 @@ pub fn console() -> Option<i32> {
 }
 
 /// An image named on the command line in a run that starts a map (no game files' screen): imported on
-/// the console first; a refused or stopped import ends the run with 1.
+/// the console first. One that doesn't import (refused, or stopped) ends the run with 1, unless the
+/// game's files are there already: the run goes on with them (#763's review, as the front end's does).
 pub fn first_on_console() {
     if let Some(source) = named() {
         if run_console(&source, true) != 0 {
-            std::process::exit(1);
+            match game_dir::find() {
+                Ok(data) => println!("import: {} wasn't imported; the game's files in {} are there, so Reloaded starts with them.",
+                                     game_dir::shown(&source), game_dir::shown(&data)),
+                Err(_) => std::process::exit(1),
+            }
         }
     }
 }
@@ -355,7 +374,8 @@ mod tests {
     }
 
     /// Where an import writes: BF_GAME_DIR's folder over the exe's `game`; never beside a cargo build's
-    /// exe (its `.fingerprint` and `deps`), which says to name a folder.
+    /// exe (its `.fingerprint` and `deps`), nor one under a cargo target folder (its `CACHEDIR.TAG`) or a
+    /// `.cargo` folder (main's baseline copies), which says to name a folder.
     #[test]
     fn where_it_writes() {
         let dir = std::env::temp_dir().join(format!("bf_play_import_test_{}", std::process::id()));
@@ -370,6 +390,13 @@ mod tests {
         assert_eq!(target_of(&named).unwrap(), dir.join("scratch/game"));
         let player = Lookup { exe_dir: Some(dir.join("BruteForceReloaded")), ..Default::default() };
         assert_eq!(target_of(&player).unwrap(), dir.join("BruteForceReloaded").join(GAME));
+        for kept in [".cargo/target/bf_main", "slot/release/examples"] {
+            std::fs::create_dir_all(dir.join(kept)).unwrap();
+        }
+        std::fs::write(dir.join("slot/CACHEDIR.TAG"), "Signature: 8a477f597d28d172789f06886806bc55").unwrap();
+        for kept in [".cargo/target/bf_main", "slot/release/examples"] {
+            assert!(target_of(&Lookup { exe_dir: Some(dir.join(kept)), ..Default::default() }).is_err(), "{kept}");
+        }
         assert!(target_of(&Lookup::default()).is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -912,3 +912,93 @@ BF_TOOLS_LOG=1 BF_SOUND_LOG=1`, captures at 15 fps, frames looked at; main's bui
   the mouse is dropped, so Shift+click and the wheel were not tried; the code is the same `take` as Enter),
   and listening to a track played alone (the tools were run muted; the sdm_e40 unmuted check is on
   [maps/music.md](../maps/music.md)).
+* **The V-Squad** (2026-12-17, the product owner's request; the class squad `character_class::SQUADS`'s
+  fourth, library `v_squad`: Corporal Stout, Sgt. Gonzales, Private Cogburn and the Ferguson Platoon's
+  Confed Marine; the logs below, and the frames looked at):
+  * **The test map** (`--test`, `BF_TESTMAP_LOG=1 BF_DUMP_TYPES=1`): "test map: 16 of 16 deathmatch
+    class types (#394)", then "test map: class mp_vsquad_marine h_186ff89d", "class mp_sgt_gonzales
+    h_184cf5ca", "class mp_corporal_stout h_0d7c89ef", "class mp_private_cogburn h_ebc25f13" (after the
+    eight classes of #394 and before the Kingman Posse's four seats). `BF_DUMP_TYPES` lists them as
+    `[reloaded/v_squad]` "Confed Marine" (from confed marine@mp_common/sdm_ferg: hp 80, slot 1), "Sgt.
+    Gonzales" (from sgt. gonzales@e01: 90, slot 2), "Corporal Stout" (from corporal stout@e05: 90, slot
+    3), "Private Cogburn" (from private cogburn@e01: 90, slot 4), each "rule gaps: none"; "16 demo class
+    types (character_class.rs) and the 40 deathmatch types of mp_common's dm and sdm libraries".
+  * **The squad menu** (`--test BF_TOOLS_LOG=1 BF_TEST_SQUAD_PRESET="0.5,v_squad"`): "NPC menu: 144
+    entries" and the rows "Confed Marine (reloaded/v_squad, 80 hp) (h_186ff89d)", "Corporal Stout
+    (e05, 90 hp) (h_fd89e6c8)" beside "Corporal Stout (reloaded/v_squad, 90 hp) (h_0d7c89ef)", "Private
+    Cogburn (reloaded/v_squad, 90 hp) (h_ebc25f13)", "Sgt. Gonzales (reloaded/v_squad, 90 hp)
+    (h_184cf5ca)"; "squad menu: 10 predefined squads" ... "V-Squad (reloaded/v_squad): 0 Corporal Stout
+    h_0d7c89ef, 1 Sgt. Gonzales h_184cf5ca, 2 Private Cogburn h_ebc25f13, 3 Confed Marine h_186ff89d";
+    the report: name guess on each ("the data has no mp_ name for the marine"; the Confed Marine "takes
+    the squad's name" since mp_confed_marine is h_048b8580's), hit points, face, gun, skill and speeds
+    real (the three marines' faces h_e4b07fde, h_ff145ed2, h_e94f5603 kept by face None; the Confed
+    Marine's face h_f6754bb8), the marines' slot real (h_072ab4af 3, 2, 4) and the Confed Marine's slot
+    guess, its camera real (the sdm_ferg block; the others' rule). Then "t 0.53: squad V-Squad
+    (reloaded/v_squad) in all four slots", the four slots put (slot 1 Corporal Stout at [-1.50, -1.05,
+    -3.25], 2 Sgt. Gonzales, 3 Private Cogburn, 4 Confed Marine "was Tex" at [0.00, -1.05, 0.00]), "4 of
+    4 slots put"; the guns logged: Confed LZR-23 for the three marines, Saryl-45 for the Confed Marine
+    (the marines' guns changed by the product owner's request of 2026-12-17: the entry below).
+  * **The Orbital Beam** (`--test BF_TEST_SKILL=2.5 BF_SKILL_LOG=1`, the player's place Tex): "t=2.60
+    Confed Marine: orbital beam: stamina -55 -> 45.00, its effect h_ff8e79d6 asked for"; with
+    `BF_CHARACTER=brutus` (Corporal Stout): "t=2.60 Corporal Stout: orbital beam: stamina -99 -> 1.00,
+    its effect h_ff8e79d6 asked for".
+  * **A match** (`BF_MAP=sdm_e34 BF_MATCH="0.05,-,1,8,4"`, team 1 the V-Squad's place 8, team 2 the
+    Ferguson Platoon's 4): "squads: 1 libraries (sdm_ferg), 4 types, 2 archives (5 classes made)", the
+    four squad types with models (h_fe5ef6c4 Confed Marine, h_fac6fa93 McTavish, h_1563301d Militia,
+    h_e714d929 Gunthar Ghent), "squad team 1: Confed Marine, Sgt. Gonzales, Corporal Stout, Private
+    Cogburn", "squad team 2: Confed Marine, McTavish, Militia, Gunthar Ghent", four bots on team 3;
+    the bots' guns the same, and the kill log ("Confed Marine -> hawk ...", "Sgt. Gonzales -> brutus")
+    until "match over: 1 kill in 3.1 s (the time limit)".
+  * **The front-end screens and a match from them** (`BF_MENU_SCREEN=teams BF_MENU_PICK=1 BF_MENU_SQUAD=8
+    BF_MENU_SHOT=...`): SELECT SQUAD shows Team 1 "< V-Squad >" and Team 2 "Feral Hunting Pack", no
+    picture for the V-Squad; `BF_MENU_SCREEN=members BF_MENU_PICK=3 BF_MENU_SQUAD=8`: JOIN SQUAD DEATH
+    shows "V-Squad (1)" and "Private Cogburn". `BF_MENU_SCREEN=teams BF_MENU_PICK=1 BF_MENU_SQUAD=8
+    BF_MENU_GO=1 BF_COMBAT_LOG=1 BF_MENU_SHOT=...`: plays sdm_e40 against the Feral Hunting Pack:
+    "squads: 2 libraries (sdm_ferg, sdm_feral), 8 types, 2 archives (5 classes made)", "squad team 1:
+    Confed Marine, Sgt. Gonzales, Corporal Stout, Private Cogburn", "squad team 2: Feral Colonist,
+    Feral Shaman, Feral Outcast, Outcast Shaman", four bots on team 3; the frame shows the player a
+    Confed Marine, the four helmeted faces round the radar and marines beside him.
+  * **The ring and the editor**: `--test BF_TEST_GOTO=0,8,0,8 BF_TEST_SQUAD_PRESET="0.5,v_squad"`,
+    frame 50: the four helmeted faces round the radar (the three campaign portraits kept and the
+    Confed Marine's), the player a Confed Marine; `--edit BF_EDITOR_TOOL="0.5,npcs" BF_TOOLS_LOG=1`:
+    "NPC menu: 144 entries" with "Confed Marine (reloaded/v_squad, 80 hp) (h_186ff89d)", "Corporal
+    Stout (reloaded/v_squad, 90 hp) (h_0d7c89ef)", "Private Cogburn (reloaded/v_squad, 90 hp)
+    (h_ebc25f13)", "Sgt. Gonzales (reloaded/v_squad, 90 hp) (h_184cf5ca)" and "V-Squad
+    (reloaded/v_squad): 0 Corporal Stout h_0d7c89ef, 1 Sgt. Gonzales h_184cf5ca, 2 Private Cogburn
+    h_ebc25f13, 3 Confed Marine h_186ff89d".
+  * `cargo build --bins`: no warnings. `cargo test --lib`: 222 passed, 2 ignored (the new
+    `the_v_squad_classes_keep_the_marines_data_and_take_the_free_top_place` and the updated class and
+    squad tests among them); `cargo test --bin bf_play`: 1468 passed, 1 ignored (the 16 `testsquad`
+    tests and the new `a_class_base_names_a_campaign_archive_or_an_option_squad_library` among them).
+  * Not checked: a real keyboard and mouse (the hooks press the synthetic keys), and the members'
+    voices (the runs were muted).
+* **The V-Squad's guns** (2026-12-17, the product owner's request: the three marines get other guns in
+  place of their campaign type's Confed LZR-23; logs only, no frames looked at):
+  * **The test map** (`--test BF_TOOLS_LOG=1 BF_TEST_SQUAD_PRESET="0.5,v_squad"`): the report's three
+    class blocks: Corporal Stout "gun: guess (the MK-ASLT h_0c3db625 and 120 High ROF Ammo
+    h_02735ad0, in place of the campaign type's Confed LZR-23 (the 6 frag grenades h_060f95f7 kept):
+    ...)" and "items [6 x h_060f95f7, 120 x h_02735ad0]"; Sgt. Gonzales "... the L-Shot-75
+    h_f14691fc and 25 11mm Ammo h_12302d03 ... (the 2 frag grenades ...)" and "items [2 x
+    h_060f95f7, 25 x h_12302d03]"; Private Cogburn "... the Jax-iR h_fa1e9bc8 and 100 Sonic Ammo
+    h_ef0c4c1e ..." and "items [2 x h_060f95f7, 100 x h_ef0c4c1e]"; the Confed Marine's Saryl-45 and
+    60 Particle Ammo unchanged. The spawned four: "Corporal Stout weapons: [\"MK-ASLT (class 1,
+    stance w1) held by bone 0fb0fa10\"]", "Sgt. Gonzales weapons: [\"L-Shot-75 ...\"]", "Private
+    Cogburn weapons: [\"Jax-iR ...\"]", "Confed Marine weapons: [\"Saryl-45 ...\"]".
+  * **Matches** (`BF_COMBAT_LOG=1 BF_MAP=<map> BF_MATCH="0.05,-,1,8,4"`, team 1 the V-Squad's place
+    8): sdm_e34, sdm_e40 and sdm_m07: the same four gun logs (L-Shot-75, MK-ASLT, Jax-iR held);
+    sdm_e01: "squads: class gun h_f14691fc loaded from sdm_e40" (the map's data has no L-Shot-75:
+    `Game::load_weapon_assets`), then the same gun logs ("Sgt. Gonzales weapons: [\"L-Shot-75 ...\"]"
+    etc.). The kills' lines show the new guns' hits on sdm_e01: "Sgt. Gonzales -> hawk (NPC 4): roll
+    33.20 ... = 33.20" then "hit hawk (NPC 4) for 33.2 -> 31.8 hp ... by ammo type 1", and "Corporal
+    Stout -> hawk (NPC 4): ... by ammo type 2". A Mutant Horde match on sdm_e34 (place 7): "squads:
+    class gun h_fc8af8aa loaded from e23", "Filthy Mutant weapons: [\"Jax-iP (class 0, stance w1)
+    held by bone 0fb0fa10\"]" (before this pass it was "Filthy Mutant weapons: []"). With
+    `BF_TEX_LOG=1` the sdm_e01 run's missing-texture lines are the same as the sdm_e34 run's (the
+    five and h_00000000), and the V-Squad's three gun logs are the same as before the fix that
+    renamed the class results in `load_match_squads` (the "squads: no types from mp_..." lines,
+    wrongly printed for the class results, are gone).
+  * **The unit tests**: `cargo build --bins`: no warnings; `cargo test --lib`: 223 passed, 2 ignored
+    (the new `every_armed_classes_gun_names_an_archive`, the updated class tests among them);
+    `cargo test --bin bf_play`: 1468 passed, 1 ignored.
+  * Not checked: frames (the screenshots were not looked at), and a player firing the new guns from
+    the player's own hand.

@@ -1,7 +1,7 @@
 *Part of [testtools/](README.md), the former page `testtools.md`.*
 
 * **Level switch**: `AppState::Switching` between the maps. Leaving runs `end_play` (every
-  entity the map spawned, its sounds and its collision go, as on Backspace), a loading screen
+  entity the map spawned, its sounds and its collision go, as when Backspace leaves a test session), a loading screen
   shows while the level loads on a thread as the front end loads one, plus the test map's
   weapon data, and `begin_play` starts it. Everything a map starts with is made anew by each
   map's start (the tools' state, `Catalogue`, `AiHits`, the scenery's `PLACED_BOXES`, the

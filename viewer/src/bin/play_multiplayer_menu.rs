@@ -37,8 +37,8 @@
 //! DEATHMATCH each time it is entered from the main menu (the product owner's choice; CAMPAIGN
 //! TYPE too opens on its first button).
 //!
-//! The mouse works here as on the main menu (CAMPAIGN TYPE's screens take no mouse): each button
-//! has an invisible target on its own box; pointing at it selects it, a click selects and goes on.
+//! The mouse works here as on the main menu and the campaign path's screens: each button has an
+//! invisible target on its own box; pointing at it selects it, a click selects and goes on.
 //!
 //! **The match's screens** (#420), in the order the game's own do (a capture of its SQUAD
 //! DEATHMATCH flow, docs/menu.md): SELECT MISSION first (the map, from the submenu), then the
@@ -55,7 +55,7 @@
 //! other team up).
 //!
 //! The squads come from the game's own list (game-options' `<squad>` entries, the five the game
-//! offers, then the demo's own three (character_class::SQUADS); a member is one of a squad's
+//! offers, then Reloaded's own four (character_class::SQUADS); a member is one of a squad's
 //! four (game-options' character names), and the member the player picks is the squad slot they
 //! play (`Rules::character`), the other three their squadmates. The other team is a squad of
 //! `Player`s on the team table's TEAM1, set to fight (play_bots.rs).
@@ -408,7 +408,7 @@ pub fn setup_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx:
 /// A squad the front end's squad page offers, as the game data has it (#420, play_menu.rs
 /// `gather`): its name, the names of its four members (in the game's own order, the order their
 /// types go in when a map starts: play_bots.rs `team_types`) — game-options' five squad
-/// deathmatch squads, then the demo's three (character_class::SQUADS) — and its portrait's texture
+/// deathmatch squads, then Reloaded's four (character_class::SQUADS) — and its portrait's texture
 /// (`GameSquad::image`, or the Kingman Posse's cut picture).
 pub struct SquadData {
     pub name: String,
@@ -627,7 +627,7 @@ pub fn build_join(commands: &mut Commands, screen: Entity, assets: &Assets2, str
 }
 
 /// SELECT SQUAD takes the frame's presses: Up / Down the row (the error sound at the ends),
-/// Left / Right the row's squad (round the list: the game's five, then the demo's three), A on to
+/// Left / Right the row's squad (round the list: the game's five, then Reloaded's four), A on to
 /// SELECT MEMBER, B back to MATCH SETUP.
 pub fn teams_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, assets: &Assets2) {
     let step = |v: usize, d: isize, n: usize| ((v as isize + d).rem_euclid(n as isize)) as usize;

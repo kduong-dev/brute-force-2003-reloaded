@@ -34,9 +34,22 @@ const DIRECTORY: u8 = 0x10;
 /// The most of a directory's table read, in bytes: an entry's u16 places reach 256 KiB of it, so a
 /// bigger size is a broken table (Brute Force's biggest is 2048).
 const MAX_TABLE: u32 = 1 << 20;
-/// The most entries a volume may have (Brute Force's PAL disc has 718): more is a broken or looping
-/// tree.
-const MAX_ENTRIES: usize = 1 << 20;
+/// The most entries a volume may have: 65,536, four times the most of the 49 Xbox images here
+/// (Silent Hill 2's 16,568; Brute Force's PAL disc has 718, the Japan/Asia one 565). More is a broken or
+/// looping tree (#763's review: the walk is bounded in entries, depth and path bytes).
+const MAX_ENTRIES: usize = 1 << 16;
+/// The most names an entry's path may have: 32, four times the deepest of the images here (8, Pirates
+/// of the Caribbean's; Brute Force's 6, `fx/media/Lang/English/movies/...`).
+const MAX_DEPTH: usize = 32;
+/// The longest path an entry may have, in bytes: 512, about six times the longest of the images here
+/// (88; Brute Force's 51).
+const MAX_PATH: usize = 512;
+/// The most bytes the entries' paths may have together: 4 MiB, six times the most of the images here
+/// (Project Gotham Racing 2's 636,600; Brute Force's 18,949).
+const MAX_PATH_BYTES: usize = 4 << 20;
+/// The most of a file `Volume::read` reads whole: 64 MiB (Brute Force's biggest file read whole is
+/// `common.tgz`, 4.7 MB; the import streams the others).
+const MAX_READ: u32 = 64 << 20;
 
 /// Where an image's game partition starts: the layouts an Xbox disc's image comes in, tried in
 /// this order (`Volume::open`).
@@ -128,11 +141,20 @@ fn u32_at(b: &[u8], at: usize) -> u32 {
     u32::from_le_bytes(b[at..at + 4].try_into().expect("4 bytes"))
 }
 
+/// Whether `name` can be a file's or a folder's name in the import's folder: not empty, no `/`, `\`
+/// or `:` (which would reach out of a folder), none of the other letters Windows' names can't have
+/// (`* ? " < > |`, a control character), and not ending in a space or a dot (Windows drops those, so
+/// `.`, `..` and `.. ` are none). No disc here has another (the 49 images' names). One rule for every
+/// name the import takes (#763's review): a table's entry (`node`), a folder's file (bf_viewer::import
+/// `walk`) and each name of a path the import writes or takes away (`wanted`, its manifest's paths).
+pub fn safe_name(name: &str) -> bool {
+    !name.is_empty() && !name.ends_with([' ', '.']) && !name.chars().any(|c| matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control())
+}
+
 /// An entry of a directory's table at byte `at`: its two children's places, its sector, size,
 /// attributes and name. None for padding (0xFF: both children 0xFFFF and the sector 0xFFFFFFFF, the
-/// lister's test), for an entry that runs past the table, and for a name that can't be a file's (empty,
-/// `.`, `..`, or with a `/`, `\`, `:` or a control character in it, which no disc has and which would
-/// reach out of the import's folder).
+/// lister's test), for an entry that runs past the table, and for a name that can't be a file's
+/// (`safe_name`: no disc has one, and it would reach out of the import's folder).
 fn node(table: &[u8], at: usize) -> Option<(u16, u16, u32, u32, u8, String)> {
     if at + 14 > table.len() {
         return None;
@@ -146,8 +168,7 @@ fn node(table: &[u8], at: usize) -> Option<(u16, u16, u32, u32, u8, String)> {
     let name = table.get(at + 14..at + 14 + len)?;
     // (Latin-1: each byte its letter, as the lister reads the names)
     let name: String = name.iter().map(|&b| b as char).collect();
-    let bad = name.is_empty() || name == "." || name == ".." || name.chars().any(|c| matches!(c, '/' | '\\' | ':') || c.is_control());
-    (!bad).then_some((left, right, sector, size, attributes, name))
+    safe_name(&name).then_some((left, right, sector, size, attributes, name))
 }
 
 impl<R: Read + Seek> Volume<R> {
@@ -185,17 +206,21 @@ impl<R: Read + Seek> Volume<R> {
 
     /// Every entry of the volume: each directory's in its tree's order (by name), a directory's own
     /// after its parent's. A table that loops back to one already read is read once; a broken one
-    /// (too big, or past the image's end) is an error.
+    /// (too big, or past the image's end: `UnexpectedEof`) is an error, and so is a tree past the
+    /// bounds no disc comes near (`MAX_ENTRIES`, `MAX_DEPTH`, `MAX_PATH`, `MAX_PATH_BYTES`).
     pub fn entries(&mut self) -> io::Result<Vec<Entry>> {
+        let broken = |why: String| io::Error::new(io::ErrorKind::InvalidData, why);
         let mut out = Vec::new();
-        let mut dirs = vec![(String::new(), self.root.0, self.root.1)];
+        // (each directory still to read: its path's prefix, how many names that has, its table)
+        let mut dirs = vec![(String::new(), 0usize, self.root.0, self.root.1)];
         let mut tables = HashSet::new();
-        while let Some((prefix, sector, size)) = dirs.pop() {
+        let mut path_bytes = 0usize;
+        while let Some((prefix, depth, sector, size)) = dirs.pop() {
             if size == 0 || !tables.insert(sector) {
                 continue;
             }
             if size > MAX_TABLE {
-                return Err(io::Error::new(io::ErrorKind::InvalidData, format!("the directory {prefix:?} has a table of {size} bytes")));
+                return Err(broken(format!("the directory {prefix:?} has a table of {size} bytes")));
             }
             let mut table = vec![0u8; size as usize];
             let at = self.at(sector);
@@ -209,7 +234,13 @@ impl<R: Read + Seek> Volume<R> {
             while let Some((at, ready)) = stack.pop() {
                 let Some((left, right, sector, size, attributes, name)) = node(&table, at) else { continue };
                 if ready {
-                    found.push(Entry { path: format!("{prefix}{name}"), dir: attributes & DIRECTORY != 0, sector, size, attributes });
+                    let path = format!("{prefix}{name}");
+                    path_bytes += path.len();
+                    if depth + 1 > MAX_DEPTH || path.len() > MAX_PATH || path_bytes > MAX_PATH_BYTES || out.len() + found.len() >= MAX_ENTRIES {
+                        return Err(broken(format!("its tree goes past what a disc has (at {:?}: more than {MAX_DEPTH} folders deep, a path over \
+                                                   {MAX_PATH} bytes, more than {MAX_ENTRIES} entries or {MAX_PATH_BYTES} bytes of paths)", truncated(&path))));
+                    }
+                    found.push(Entry { path, dir: attributes & DIRECTORY != 0, sector, size, attributes });
                     continue;
                 }
                 if !seen.insert(at) {
@@ -224,12 +255,9 @@ impl<R: Read + Seek> Volume<R> {
                 }
             }
             for e in found.iter().filter(|e| e.dir).rev() {
-                dirs.push((format!("{}/", e.path), e.sector, e.size));
+                dirs.push((format!("{}/", e.path), depth + 1, e.sector, e.size));
             }
             out.extend(found);
-            if out.len() > MAX_ENTRIES {
-                return Err(io::Error::new(io::ErrorKind::InvalidData, format!("more than {MAX_ENTRIES} entries")));
-            }
         }
         Ok(out)
     }
@@ -241,14 +269,30 @@ impl<R: Read + Seek> Volume<R> {
         Ok((&mut self.reader).take(entry.size as u64))
     }
 
-    /// `entry`'s bytes (a file's), read whole.
+    /// `entry`'s bytes (a file's), read whole: `MAX_READ` at most, and only bytes the image has
+    /// (`holds`), so a broken entry's size isn't what is allocated (#763's review).
     pub fn read(&mut self, entry: &Entry) -> io::Result<Vec<u8>> {
+        if entry.size > MAX_READ {
+            return Err(io::Error::new(io::ErrorKind::InvalidData, format!("{} is {} bytes, more than is read whole", entry.path, entry.size)));
+        }
+        if !self.holds(entry) {
+            return Err(io::Error::new(io::ErrorKind::UnexpectedEof, format!("{} runs past the image's end", entry.path)));
+        }
         let mut bytes = vec![0u8; entry.size as usize];
         let at = self.at(entry.sector);
         self.reader.seek(SeekFrom::Start(at))?;
         self.reader.read_exact(&mut bytes)?;
         Ok(bytes)
     }
+}
+
+/// `path`'s first 80 bytes, for a message (at a letter's boundary).
+fn truncated(path: &str) -> &str {
+    let mut end = path.len().min(80);
+    while !path.is_char_boundary(end) {
+        end -= 1;
+    }
+    &path[..end]
 }
 
 /// The entry at `path` (names joined by `/` or `\`), in any case.
@@ -555,6 +599,33 @@ mod tests {
         img[root + 14] = b'\\';
         let mut v = Volume::open(Cursor::new(img)).unwrap().unwrap();
         assert!(v.entries().unwrap().is_empty());
+    }
+
+    /// The walk's bounds (#763's review): a tree 33 folders deep, and a path over 512 bytes (three
+    /// names of 255), are errors, not walked; a name no folder may have isn't an entry; `read` won't
+    /// allocate a size past the image's end or `MAX_READ`.
+    #[test]
+    fn bounded() {
+        let mut deep = Item::Dir(vec![("x.bin".to_string(), bytes(4, 0))]);
+        for _ in 0..MAX_DEPTH {
+            deep = Item::Dir(vec![("d".to_string(), deep)]);
+        }
+        let mut v = Volume::open(Cursor::new(image(&[("top".to_string(), deep)], false))).unwrap().unwrap();
+        assert_eq!(v.entries().unwrap_err().kind(), io::ErrorKind::InvalidData);
+        let long = "n".repeat(255);
+        let long_names = [(long.clone(), Item::Dir(vec![(long.clone(), Item::Dir(vec![(long.clone(), bytes(4, 0))]))]))];
+        let mut v = Volume::open(Cursor::new(image(&long_names, false))).unwrap().unwrap();
+        assert!(v.entries().unwrap_err().to_string().contains("past what a disc has"));
+        let mut v = Volume::open(Cursor::new(image(&tree()[..1], false))).unwrap().unwrap();
+        let e = v.entries().unwrap()[0].clone();
+        assert_eq!(v.read(&Entry { size: MAX_READ + 1, ..e.clone() }).unwrap_err().kind(), io::ErrorKind::InvalidData);
+        assert_eq!(v.read(&Entry { sector: (v.len / SECTOR) as u32, ..e }).unwrap_err().kind(), io::ErrorKind::UnexpectedEof);
+        for bad in ["", ".", "..", ".. ", "a.", "a ", "a/b", "a\\b", "c:", "a*", "a?", "a\"b", "a<", "a>", "a|", "a\u{1}"] {
+            assert!(!safe_name(bad), "{bad:?}");
+        }
+        for good in ["default.xbe", "common.tgz", "ml-sounds", "e34-en.tgz", "Lang", "a.b c"] {
+            assert!(safe_name(good), "{good:?}");
+        }
     }
 
     /// The days of FILETIMEs: the PAL image's volume time (2022-11-20 21:31:01) and the epochs.

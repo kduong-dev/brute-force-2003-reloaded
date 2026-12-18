@@ -28,9 +28,11 @@
 //! world isn't bound, and its events are lost):
 //!  * 103 on a trigger: its signal straight to the trigger's handler, from iD 0, no subject, data
 //!    -1 (0x1772b0);
-//!  * 101 on a camera with 0: the view cuts to it (FUN_00173270: the view's +0x8c, its cut flag);
-//!    with 1-3 on a camera or the script itself: back to the game's camera (FUN_00072f00: the
-//!    follow camera snaps). Only in a mission (the world's +0xbec +0x18);
+//!  * 101 on a camera with 0: the view cuts to it (FUN_00173270: the view's +0x8c, its cut flag),
+//!    and a second value that isn't -1 is the camera's vision mode from then on (the camera's
+//!    +0xd8, #783: `Cutscenes::camera_mode`); with 1-3 on a camera or the script itself:
+//!    back to the game's camera (FUN_00072f00: the follow camera snaps). Only in a mission (the
+//!    world's +0xbec +0x18);
 //!  * 119 on a character: the cutscene flags (0x17206d, the fields FUN_001753f0 reads): the hold
 //!    (char+0x834 bit 0: its AI and its player's controls off, FUN_00129470), the scripted
 //!    movement (bits 0 and 1, FUN_001294a0) or the release (FUN_001294c0); a held character is
@@ -301,6 +303,13 @@ pub struct Cutscenes {
     points: HashMap<u32, (Vec3, Option<Quat>)>,
     /// the camera the view shows (the view's +0x8c), None the game's own
     shown: Option<u32>,
+    /// the vision mode each level camera keeps (the camera object's +0xd8, which the world draw
+    /// reads from the camera it draws: FUN_000e81e0, 0xe81f2-0xe81f8): a 101 cut's second value when
+    /// it isn't -1 (FUN_00173270, 0x1732ab; `cut_mode`), kept for the map, so a later cut to that
+    /// camera with -1 would show it again (no script does). A camera no cut has given one has 0,
+    /// the normal view. Of the game's 203 101s only m01_b_vengar's cut to camera_8
+    /// (`101, 3, 0, 2`) gives one, 2: Brutus's roar in the Vengar view (#783)
+    modes: HashMap<u32, u8>,
     /// the letterbox: how far in (0..1), where it's going, the time left to get there (the view's
     /// +0x78, +0x7c, +0x80)
     bars: f32,
@@ -512,6 +521,24 @@ impl ScriptFade {
     }
 }
 
+/// The vision mode a 101 cut gives its camera (#783): the event's second value, the record's +0x10
+/// (FUN_001753f0 case 0x65 reads `%d, %d` at 0x40c6e0 for a count of 3, `101, 3, a, b`, and only the
+/// first for a count of 2; FUN_00173630 makes the record with +0x10 = -1). None for -1, which
+/// FUN_00173270 doesn't write (0x17329d): 136 of the game's 137 cuts (`101, 3, 0, -1`) carry it,
+/// m01_b_vengar's to camera_8 (`101, 3, 0, 2`) alone a mode. The world draw has branches for 2
+/// (Vengar's) and 1 (the OrgSen's). Another value, which no script gives, is kept as 0 here:
+/// Reloaded's own choice. The game would draw neither vision branch for 3 or more and skip mode
+/// 0's tail too (FUN_000e81e0: 0xe877f, 0xe8830, 0xe8987 -> 0xe8ad6), while FUN_000d9f00 tests
+/// only for a mode that isn't 0.
+fn cut_mode(u: &UserEvent) -> Option<u8> {
+    let v = if u.variant == 3 && u.args.len() > 1 { u.int(1) } else { -1 };
+    (v != -1).then_some(match v {
+        1 => 1,
+        2 => 2,
+        _ => 0,
+    })
+}
+
 /// The scripts the level's script-triggers play on the level's start: the `script-name` of each
 /// enabled script-trigger with an OPERATE entry on FIRST_UPDATE (FUN_00204ec0 plays its script;
 /// the level's start sends FIRST_UPDATE to every script-trigger, play_triggers.rs `run`). These
@@ -609,6 +636,17 @@ impl Cutscenes {
     /// first-person view (#268, play_first_person.rs) leaves the view to it.
     pub fn camera_shown(&self, now: f32) -> bool {
         self.test_cam.iter().any(|c| c.at <= now) || self.shown.is_some_and(|c| self.cameras.contains_key(&c))
+    }
+
+    /// The vision mode of the level camera the view shows (`modes`: 0 unless a 101 cut gave it
+    /// one), None while the view is the game's own camera, whose mode is the controlled
+    /// character's (play_vision.rs `mode`). The world draw takes the mode from the camera it draws
+    /// (FUN_000e81e0: its draw context's +0x8c, then that camera's +0xd8), so a cutscene's picture
+    /// is in its camera's mode whatever the character's is, and the character's comes back with
+    /// the game's camera (#783, play_vengar.rs `view_state`). BF_SCRIPT_CAM's cameras move the
+    /// picture only: the mode stays the one of the camera the game shows.
+    pub fn camera_mode(&self) -> Option<u8> {
+        self.shown.filter(|c| self.cameras.contains_key(c)).map(|c| self.modes.get(&c).copied().unwrap_or(0))
     }
 
     /// The end screen's view (#226, FUN_001092e0 as the end screen opens): the view cut to the
@@ -1202,10 +1240,18 @@ fn event(cs: &mut Cutscenes, k: usize, s: &Script, ev: &gscr::Event, tr: &mut Tr
                             }
                         }
                         cs.shown = Some(name);
-                        say(cs, format!("101: the view cuts to it (FOV {:.0} across)", cs.cameras.get(&name).map_or(0.0, |c| c.1)));
+                        // (its second value, unless -1, the camera's vision mode from now on, #783)
+                        let mode = cut_mode(u);
+                        if let Some(m) = mode {
+                            cs.modes.insert(name, m);
+                        }
+                        say(cs, format!("101: the view cuts to it (FOV {:.0} across){}", cs.cameras.get(&name).map_or(0.0, |c| c.1),
+                                        mode.map_or(String::new(), |m| format!(", the camera's vision mode {m} (no fade)"))));
                     } else if (own && (1..=3).contains(&arg)) || (arg == 1 && kind == EntityKind::Camera) {
                         // (the script's own 1-3, 0x1761b0; a camera's 1 hands it to the script's,
-                        // 0x1732c0, whose 2 and 3 do nothing)
+                        // 0x1732c0, whose 2 and 3 do nothing. Neither reads a second value:
+                        // m01_b_vengar's `101, 3, 3, 0` writes no mode, and the game's camera
+                        // shows the controlled character's again, #783)
                         cs.shown = None;
                         // the follow camera snaps (the view's cut flag, +0xc8: play_camera.rs
                         // `Rig::cut`)
@@ -2025,6 +2071,43 @@ mod opening_tests {
         ];
         let set = opening_scripts(&ts);
         assert_eq!(set, HashSet::from([h("m09_a_startup")]));
+    }
+}
+
+#[cfg(test)]
+mod camera_mode_tests {
+    use super::*;
+
+    /// A 101 cut's second value is its camera's vision mode unless it's -1 (FUN_00173270), and only
+    /// a count of 3 has one (FUN_001753f0 case 0x65): m01_b_vengar's cut gives 2, the other cuts
+    /// none (#783).
+    #[test]
+    fn a_cut_gives_its_camera_a_mode_unless_the_second_value_is_minus_one() {
+        assert_eq!(cut_mode(&UserEvent::parse("101, 3, 0, 2")), Some(2));
+        assert_eq!(cut_mode(&UserEvent::parse("101, 3, 0, -1")), None);
+        assert_eq!(cut_mode(&UserEvent::parse("101, 3, 0, 1")), Some(1));
+        assert_eq!(cut_mode(&UserEvent::parse("101, 3, 0, 0")), Some(0));
+        assert_eq!(cut_mode(&UserEvent::parse("101, 2, 0")), None);
+    }
+
+    /// The view has the shown level camera's mode (0 unless a cut gave it one) and none of its own
+    /// while the game's camera is the view: the camera keeps its mode after the hand-back (#783).
+    #[test]
+    fn the_shown_camera_has_its_own_mode_and_keeps_it() {
+        let mut cs = Cutscenes::default();
+        cs.cameras.insert(8, (Mat4::IDENTITY, 90.0));
+        assert_eq!(cs.camera_mode(), None);
+        cs.shown = Some(8);
+        assert_eq!(cs.camera_mode(), Some(0));
+        cs.modes.insert(8, 2);
+        assert_eq!(cs.camera_mode(), Some(2));
+        cs.shown = None;
+        assert_eq!(cs.camera_mode(), None);
+        cs.shown = Some(8);
+        assert_eq!(cs.camera_mode(), Some(2));
+        // (a name the level has no camera of shows nothing: `view` keeps the game's camera)
+        cs.shown = Some(9);
+        assert_eq!(cs.camera_mode(), None);
     }
 }
 

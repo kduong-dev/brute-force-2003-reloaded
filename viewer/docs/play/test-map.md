@@ -115,17 +115,26 @@ straight into play: no loading screen, intro or menu (`src/bin/play_testmap.rs`)
   (B, #194) sculpts the floor into hills and pits with their collision, in edit mode: the floor's plane is
   drawn with a hole where that ground is and the pillars it covers are hidden and stop nothing (play.rs
   `FloorParts`, `pillars`); with no ground the floor is as before. See [editor.md](../editor.md).
-* **Backspace** leaves for the front end only when pressed twice within 2 s in a test session (a
+* **Backspace** leaves for the front end only in a test session, when pressed twice within 2 s (a
   stray key doesn't throw away what was built); the first press says so, and the controls panel's
-  tools line names it. `BF_TEST_BACK` still goes at once. A session opened from EDITOR comes back
-  to the main menu on EDITOR, its test-map state gone.
-  Where it goes depends on the map (#312): a **campaign mission** (the mission flow is running:
-  `MissionMode::active`, the tutorial or any zone reached from CAMPAIGN) goes to the main menu on
-  CAMPAIGN, as the end menu's Quit does (the game has no Backspace; its pause menu's QUIT goes
-  there, FUN_00084f50, which the pause menu has since #40: [pause-menu.md](pause-menu.md)); a deathmatch or squad deathmatch map goes back to its SELECT MISSION on
-  that map ([menu.md](../menu.md)). A map started with `BF_MAP` and no front end goes by its kind,
-  the same: `BF_MAP=e34` (a campaign zone) leaves for the main menu on CAMPAIGN, `BF_MAP=sdm_e34`
-  for SQUAD DEATHMATCH's SELECT MISSION on it. So does a campaign zone a test session switched
+  tools line names it. In a **campaign mission**, a **deathmatch** or a **squad deathmatch** it
+  does nothing (the product owner's call of 2026-12-16): the pause menu's QUIT and the end
+  screen's Quit are the ways out there. `BF_TEST_BACK` goes at once, in any map. A session opened
+  from EDITOR comes back to the main menu on EDITOR, its test-map state gone.
+  Where a test session's double Backspace goes depends on the map (#312): a **campaign mission**
+  (the mission flow is running: `MissionMode::active`, the tutorial or any zone reached from
+  CAMPAIGN) goes to the main menu on CAMPAIGN, as the end menu's Quit does (the game has no
+  Backspace; its pause menu's QUIT goes there, FUN_00084f50, which the pause menu has since #40:
+  [pause-menu.md](pause-menu.md)); a deathmatch or squad deathmatch map goes back to its SELECT
+  MISSION on that map ([menu.md](../menu.md)). So does a campaign zone a test session switched
   to (the test world's level switch): after the double Backspace it leaves for the main menu on
-  CAMPAIGN, not that zone's SELECT MISSION. Checked with `BF_TEST_BACK=70 BF_MENU_SHOT=<png>
-  BF_MENU_SHOT_FRAME=400` (the shot is of the menu it arrives at) on both.
+  CAMPAIGN, not that zone's SELECT MISSION. `BF_TEST_BACK` goes by its kind the same, and for
+  `BF_MAP` runs with no front end: `BF_MAP=e34` (a campaign zone) leaves for the main menu on
+  CAMPAIGN, `BF_MAP=sdm_e34` for SQUAD DEATHMATCH's SELECT MISSION on it. Checked with
+  `BF_TEST_BACK=70 BF_MENU_SHOT=<png> BF_MENU_SHOT_FRAME=400` (the shot is of the menu it arrives
+  at) on both. Checked (2026-12-16) the Backspace removal: a Backspace injected with
+  `BF_TEST_PAUSE="b@1.5"` (its `b` with the menu closed) left `BF_MAP=e34`, `BF_MAP=sdm_e34` and
+  `BF_MAP=mp1` on the same 60 captured frames as runs without it (0 different); in a test
+  session (`--test`) two presses at 1.0 and 1.4 s still left for the menu (22 frames saved, the
+  last `frame_021.png`, then the run ended at the front end); `BF_TEST_BACK=70`'s shots from
+  `e34` and `sdm_e34` showed the main menu on CAMPAIGN and SELECT MISSION.

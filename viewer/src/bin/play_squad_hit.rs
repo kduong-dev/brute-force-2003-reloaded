@@ -85,7 +85,7 @@
 //! an enemy's hit on a member is unfilmed (todo/471-squad-knockdown/shotlist.md).
 //!
 //! Test hooks: BF_COMBAT_LOG=1 prints each hit, then this module's line for it (the events, the entry's
-//! draw, the dodge or why none); `BF_TEST_HURT=<character>,<amount>[:by=<character>][:fall],<s>...`
+//! draw, the dodge or why none); `BF_TEST_HURT=<character>,<amount>[:fall][:bio][:by=<character>],<s>...`
 //! (play_chatter.rs) hits a member with a named attacker; `BF_TEST_EXPLOSION=enemy` (play_grenade.rs) sets the
 //! test blast off as an enemy's grenade (no thrower: no attacker); `BF_TEST_NO_LANE=1` (play.rs) keeps the squad
 //! in the leader's line of fire, so real shots keep hitting or passing a member (the dodge's cadence). A turret's

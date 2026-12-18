@@ -25,6 +25,9 @@ const H_FLAGS_FILE: u32 = 0x1A46_8238;
 /// The extra squad members' element, h_1f45a087 (FUN_001a4640: archetype-id, h_1f07654b their
 /// display name, h_1b561f3f), the campaign's +0x80..+0x84 list of 12-byte records.
 const H_EXTRA: u32 = 0x1F45_A087;
+/// A squad member's picture, h_1b561f3f (`<squad-char h_1b561f3f>`; the extra marines'
+/// `<h_1f45a087>` carry the same attribute, for their co-op players' pictures).
+const H_PICTURE: u32 = 0x1B56_1F3F;
 /// A level's mission id, h_046391fd (h_e26b9b3e "m00": the missions' gameflag folder name).
 const H_MISSION_ID: u32 = 0x0463_91FD;
 /// A zone's h_ed54d255: the squad members it doesn't have (the zone's +0x40..+0x44 list, read by
@@ -38,6 +41,14 @@ const H_CREDITS: u32 = 0xF375_1373;
 const H_TITLE: u32 = 0x0BB9_C4AF;
 /// An objective's cash, h_f71c3e99 (FUN_0018d400): the end screen's per-objective award.
 const H_CASH: u32 = 0xF71C_3E99;
+/// A level's front-end entry, h_1b8535f0 (`<h_1b8535f0 h_07f2f670=.. h_f590f443="1" Type=..>`, the
+/// first child of each `<level>`).
+const H_ENTRY: u32 = 0x1B85_35F0;
+/// The entry's h_f590f443: the mission's day, an int the level parser's handler stores at the level
+/// record's +0x14 (0x1a3fd8). SELECT MISSION shows it as "Day: n" (todo/27-saving-progress take05: the
+/// tutorial 1, Rescue Brutus 3, Cemetery Gates 9 ... The Anvil 157); the campaign's saved progress is
+/// the mission's 1-based index, not this day (0x7e9b0: #741/#742, `Campaign::mark_progress`).
+const H_DAY: u32 = 0xF590_F443;
 
 /// One of a mission's zones (a level archive).
 #[derive(Clone, Debug, Default)]
@@ -74,6 +85,9 @@ pub struct Mission {
     pub title: u32,
     /// its objectives, primary and secondary, in the file's order
     pub objectives: Vec<Objective>,
+    /// its day (`H_DAY`, the level record's +0x14): 1 for the tutorial, 3 for Rescue Brutus; 0 when the
+    /// entry hasn't one
+    pub day: i64,
 }
 
 /// The campaign file (see the module notes).
@@ -82,12 +96,19 @@ pub struct Campaign {
     /// `<squad-char char-id>`: the squad's four types, in the file's order (tex, brutus, flint,
     /// hawk); the campaign's +0x5c list of 8-byte records
     pub squad: Vec<u32>,
+    /// `<squad-char h_1b561f3f>`: each squad member's picture, in `squad`'s order
+    pub squad_pictures: Vec<u32>,
     /// `<h_1f45a087 archetype-id>`: the types that fill a zone's missing members' places (the
     /// three Confed marine types), in order
     pub extras: Vec<u32>,
     pub missions: Vec<Mission>,
     /// h_1a468238: the default game flags' file ("default-gameflags")
     pub flags_file: String,
+}
+
+/// A day's value (`H_DAY`): an int as the schema types it, or the decoder's untyped string read as one.
+fn day_of(v: &Value) -> Option<i64> {
+    v.as_i64().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok()))
 }
 
 /// A list attribute's names: the attribute repeated, one value per entry (as the BXML stores a
@@ -103,8 +124,11 @@ impl Campaign {
     /// The campaign of campaign-bf.xmb's root.
     pub fn from_root(root: &Element) -> Campaign {
         let id = |e: &Element, k: u32| e.attr(k).and_then(|v| v.as_hash()).unwrap_or(0);
+        let squad_chars: Vec<(u32, u32)> = root.children_named(h("squad-char"))
+            .map(|c| (id(c, h("char-id")), id(c, H_PICTURE))).filter(|(x, _)| *x != 0).collect();
         Campaign {
-            squad: root.children_named(h("squad-char")).map(|c| id(c, h("char-id"))).filter(|&x| x != 0).collect(),
+            squad: squad_chars.iter().map(|&(x, _)| x).collect(),
+            squad_pictures: squad_chars.iter().map(|&(_, p)| p).collect(),
             extras: root.children_named(H_EXTRA).map(|c| id(c, h("archetype-id"))).filter(|&x| x != 0).collect(),
             missions: root.children_named(h("level")).map(|l| Mission {
                 id: id(l, H_MISSION_ID),
@@ -120,6 +144,7 @@ impl Campaign {
                         text: id(o, h("display-id")),
                         cash: o.attr(H_CASH).and_then(|v| v.as_i64()).unwrap_or(0),
                     }).collect(),
+                day: l.children_named(H_ENTRY).next().and_then(|e| e.attr(H_DAY)).and_then(day_of).unwrap_or(0),
             }).collect(),
             flags_file: root.attr(H_FLAGS_FILE).and_then(|v| v.as_str()).map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
                 .unwrap_or_else(|| "default-gameflags".into()),
@@ -130,6 +155,24 @@ impl Campaign {
     pub fn mission_of(&self, map: &str) -> Option<(&Mission, &Zone)> {
         let map = map.to_lowercase();
         self.missions.iter().find_map(|m| m.zones.iter().find(|z| z.file == map).map(|z| (m, z)))
+    }
+
+    /// The mission one of whose zones has the name hash `zone` (the zone's file-name hashed as a name,
+    /// any case: FUN_002383b0), and that zone: the session's +0xd4 (0x80b70) finds a mission so, and its
+    /// +0xe8 (0x80e10) a zone. The campaign's zone to resume at is kept as such a hash (#741,
+    /// src/bin/play_flags.rs `RESUME_ZONE`). None for 0 or a hash no zone has.
+    pub fn zone_by_hash(&self, zone: u32) -> Option<(&Mission, &Zone)> {
+        if zone == 0 {
+            return None;
+        }
+        self.missions.iter().find_map(|m| m.zones.iter().find(|z| h(&z.file) == zone).map(|z| (m, z)))
+    }
+
+    /// The mission after `after` in the campaign: the session's +0x70 (0x84b60) takes the mission
+    /// whose day is the least of those greater than its day (the file's next, as the days rise through
+    /// it). None after the last (The Anvil).
+    pub fn next_mission(&self, after: &Mission) -> Option<&Mission> {
+        self.missions.iter().filter(|m| m.day > after.day).min_by_key(|m| m.day)
     }
 }
 
@@ -167,5 +210,34 @@ mod tests {
         assert_eq!(m.chapter_of("e34"), None);
         let one = Mission { zones: vec![z("e34")], ..Mission::default() };
         assert_eq!(one.chapter_of("e34"), None);
+    }
+
+    /// The days (#741): each `<level>`'s entry gives its mission's day, the next mission is the one of the
+    /// least greater day (0x84b60), never a multiplayer level (day -1), none after the last; a zone is
+    /// found by its file-name's hash in any case (0x80b70), and 0 finds none.
+    #[test]
+    fn days_and_zones() {
+        let entry = |day: Value| Element { name: H_ENTRY, attrs: vec![(H_DAY, day)], ..Default::default() };
+        let zone = |file: &str| Element { name: h("zone"), attrs: vec![(h("file-name"), Value::Str(file.into()))], ..Default::default() };
+        let level = |id: u32, day: Value, zones: &[&str]| Element {
+            name: h("level"), attrs: vec![(H_MISSION_ID, Value::Hash(id))],
+            children: std::iter::once(entry(day)).chain(zones.iter().map(|f| zone(f))).collect(), ..Default::default()
+        };
+        let root = Element { name: h("campaign"), children: vec![
+            level(h("m01"), Value::Int(3), &["M01_a", "M01_b"]),
+            level(h("m00"), Value::Str("1".into()), &["tutorial"]),
+            level(0, Value::Int(-1), &["mp1"]),
+            level(h("e01"), Value::Int(9), &["E01"]),
+        ], ..Default::default() };
+        let c = Campaign::from_root(&root);
+        assert_eq!(c.missions.iter().map(|m| m.day).collect::<Vec<_>>(), [3, 1, -1, 9]);
+        let tutorial = &c.missions[1];
+        assert_eq!(c.next_mission(tutorial).map(|m| m.id), Some(h("m01")));
+        assert_eq!(c.next_mission(&c.missions[0]).map(|m| m.id), Some(h("e01")));
+        assert!(c.next_mission(&c.missions[3]).is_none(), "the last has none after it");
+        let (m, z) = c.zone_by_hash(0x1B65_A547).expect("m01_a's hash, take07b's resume zone");
+        assert_eq!((m.id, z.file.as_str()), (h("m01"), "m01_a"));
+        assert_eq!(c.zone_by_hash(h("M01_B")).map(|(_, z)| z.file.as_str()), Some("m01_b"));
+        assert!(c.zone_by_hash(0).is_none() && c.zone_by_hash(h("m02_b")).is_none());
     }
 }

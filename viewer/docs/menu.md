@@ -3,7 +3,7 @@
 `cargo run --bin bf_play` with no `BF_MAP` opens the front end, rebuilt after the game's own (the
 capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to the window.
 
-* **Title.** START (DEMOS is shown but not here).
+* **Title.** START; DEMOS opens the Xbox Game Demos launcher (below).
 * **Main menu.** CAMPAIGN, MULTIPLAYER, EDITOR, OPTIONS, CREDITS, opening on CAMPAIGN (take01 at
   2 s), with the selected word white over a faint, larger echo, and its description beside the
   logo. CAMPAIGN leads to the campaign path, MULTIPLAYER to a submenu of DEATHMATCH and SQUAD
@@ -13,6 +13,39 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   DEATHMATCH and SQUAD DEATHMATCH leading to its mode panels. The demo departs from it twice, both
   the product owner's choices: it groups the two deathmatch modes under MULTIPLAYER (#310), and it
   adds EDITOR (#193). Both are the demo's own entries, below.
+* **Game Demos** (`play_demos.rs`): the title's DEMOS opens Microsoft's Xbox "Game Demos" disc
+  launcher (`demos.xbe`, CDX), the `d:\demos.xbe` the game's title called. Its screen is CDX's own:
+  the background, the `Demos` and `Videos` lists, the selected row's bar, scroll arrows when a
+  list has more than five items, the preview box (a PNG, or the video looping in it, silent, at
+  15 fps), the description line and the A / B labels ("Select", "Run Demo", "Watch Movie",
+  "Back"). The words, colours, font sizes and places are read at runtime from
+  `Brute Force/cdxmedia/cdx.inx` (the menus `DemosMenu` and `VideosMenu`, their items' previews,
+  actions, descriptions and volumes). **Demos** lists Tao Feng (`FX/FX.xbe`) and Mech Assault
+  (`Mech\mech.xbe`): A shows a CDX-coloured popup saying Reloaded cannot run those separate
+  games (a dim behind the semi-transparent box keeps it readable). **Videos** lists Amped 2, Fable,
+  Phantasy Star, Sudeki and Halo 2: A plays the video fullscreen through the menu's movie
+  player (`AppState::Intro`, like CREDITS) at its `FullScreenVolume` (Halo 2's 60 -> gain 0.6; the
+  others 1.0), and when it ends or is skipped the launcher reopens on the same list and entry.
+  While shown, the launcher replaces the game's menu music with the looping `ambient.wma` bed;
+  leaving it brings the menu music back. Its 4:3 screen stands on black, not over the menu's
+  background movie. `cdx.inx` has no `MenuX`/`MenuY`: Reloaded uses 58, 119, fitted to the
+  background panel. Previews are silent (`PreviewVolume` is not implemented). `cdx.xsb`'s cues map
+  to `cdx.xwb`'s waves: `MenuItemSelect` 1, `Error` and `NoScroll` 2, `PressA` and `PressB` 3,
+  `singleselect` 4 or 5, `DownloadComplete` 0 (`WMAPlayback` 1, `WMAAmbient` 3); the launcher
+  plays move 1, A/B press 3 and error 2. List moves play CDX's own animations (`demos.xbe`'s
+  list control, `FUN_0001b2c2` / `FUN_0001b056`): the select bar slides from the old row to the
+  new one (160,000,000 rdtsc ticks, 0.218 s at the 733 MHz CPU), the list scrolls one row when
+  the move leaves the five-row window (300,000,000 ticks, 0.409 s; the window keeps two rows
+  below the selection, `FUN_0002b003`), and a page opens or closes in two slides of 400,000,000
+  ticks each (0.546 s: the old list slides up and out, then the new list slides down into
+  place, `FUN_0001a95c` / `FUN_0001af1a`). Rows are clipped to the list box and fade over one
+  row height at its top and bottom edges (`FUN_0001a686`); during a page slide the preview box
+  shows `loading_1.png` / `loading_0.png` in turn every 30,000,000 ticks (`FUN_0001ab05`), and
+  the select bar and description are hidden. The preview and description stay on the old item
+  until the move ends (the old preview video keeps playing where it was), as CDX switches them
+  only when its animation state is 0; input is ignored while a move runs, and Up / Down at a
+  list's end plays the error sound with no move. Without its converted assets, A on the title's
+  DEMOS stays on the title with the error sound and a log line.
 * **Layout** (`MAIN_BOXES`): the words are right-aligned in boxes ending at x 279, centred in
   them. The game's boxes are 100, 160, 220 (SQUAD DEATHMATCH, two lines, 80 tall), 320 and 380
   (OPTIONS, CREDITS) in y, a one-line entry's 40 tall and 60 from the next. The demo's five
@@ -62,15 +95,17 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     the main menu). Up and down
     move, B (Esc, Backspace) goes
     back to the main menu on MULTIPLAYER, with no sound of its own. SELECT MISSION's B goes back
-    to the submenu **on that mode**; in a map, Backspace still comes back to its SELECT MISSION,
-    so B, B walks on to the submenu and the main menu on MULTIPLAYER. A campaign
-    mission's Backspace goes to the main menu on CAMPAIGN instead (the pause menu's QUIT's place,
-    #312: the same `menu::Return` as the end menu's Quit; the pause menu's QUIT in a match goes
-    there too, #40, [play/pause-menu.md](play/pause-menu.md)). The submenu opens on
+    to the submenu **on that mode**; a match's end comes back to its SELECT MISSION, so B, B
+    from there walks on to the submenu and the main menu on MULTIPLAYER. A campaign mission's
+    Quit (the pause menu's or the end screen's) goes to the main menu on CAMPAIGN (#312; the pause
+    menu's QUIT in a match goes there too, #40, [play/pause-menu.md](play/pause-menu.md)).
+    **Backspace does nothing in a map** (a campaign mission, a deathmatch or a squad deathmatch)
+    since 2026-12-16, the product owner's call: it leaves only a test session, pressed twice
+    ([play/test-map.md](play/test-map.md)). The submenu opens on
     DEATHMATCH every time it's entered from the main menu (the product owner's choice; CAMPAIGN
     TYPE too opens on its first button). Coming back from SELECT MISSION it's on that mode.
-  * The mouse works here as on the main menu (CAMPAIGN TYPE's screens take none): each button has
-    an invisible target on its data box; pointing at it selects it (the move sound) and a click
+  * The mouse works here as on the main menu and the campaign path's screens: each button has an
+    invisible target on its data box; pointing at it selects it (the move sound) and a click
     selects it and goes on. The pad's d-pad, A and B and START (which selects) are the others'.
 * **The match's screens** (#420, `play_multiplayer_menu.rs` `Setup`, `Teams`, `play_match.rs`):
   the demo's own, in the order the product owner asked for: the map's SELECT MISSION first, then
@@ -87,16 +122,16 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     and squad deathmatch's tip line ("Kill all members of the enemy squad to score a point!").
   * **SELECT SQUAD** (`Teams`), the game's page, shown in squad deathmatch only: **Team 1** and
     **Team 2** with their squads' names in the game's body font (as its page has them) between
-    arrows (on the selected row only), **VS** between them. Each team is assigned one of eight
+    arrows (on the selected row only), **VS** between them. Each team is assigned one of nine
     squads: game-options' `<squad>` list, the game's five squad deathmatch squads (Brute Force,
-    Feral Hunting Pack, Shrike Raiders, Seer Coven, Ferguson Platoon), then the demo's three
-    (character_class::SQUADS: Terrorist Cell, Kingman Posse, Mutant Horde; play_menu.rs `gather`;
-    a squad the string table has no name for is `squad h_<id>`). Team 1 opens on Brute Force and
-    Team 2 on Feral Hunting Pack; Left / Right walk each row round the list. Each team's portrait
-    stands in the panel's right-hand column, centred on its own row: a game squad's is its
+    Feral Hunting Pack, Shrike Raiders, Seer Coven, Ferguson Platoon), then Reloaded's four
+    (character_class::SQUADS: Terrorist Cell, Kingman Posse, Mutant Horde, V-Squad; play_menu.rs
+    `gather`; a squad the string table has no name for is `squad h_<id>`). Team 1 opens on Brute
+    Force and Team 2 on Feral Hunting Pack; Left / Right walk each row round the list. Each team's
+    portrait stands in the panel's right-hand column, centred on its own row: a game squad's is its
     `<squad image>` picture, the Kingman Posse's the cut squad's group picture (h_19f9d1f0 of the
-    front end's `splash_screen` library), and the Terrorist Cell and the Mutant Horde have none
-    (the data has no picture for them). The squads' locks aren't drawn: the game shows one only
+    front end's `splash_screen` library), and the Terrorist Cell, the Mutant Horde and the V-Squad
+    have none (the data has no picture for them). The squads' locks aren't drawn: the game shows one only
     for a squad another player already has.
   * **JOIN SQUAD DEATHMATCH** (`Members`), the game's join page for the demo's one player: the
     profile line ("Select Profile DEFAULT"), **Select Team** (which of the two squads you play in;
@@ -109,9 +144,11 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     squad slot the player controls (`Rules::character`; `BF_CHARACTER` still wins) and the other
     three their squadmates: the four take the squad's types on the map (play_bots.rs
     `team_types`: the type each member's game-options character names in the squad's library,
-    #339, or the demo squad's seat). Those types load with the map (`play.rs`
+    #339, or the reloaded squad's seat). Those types load with the map (`play.rs`
     `load_match_squads`: a game squad's four out of mp_common's `sdm_*` library with their
-    models, a demo squad's classes out of the campaign archives their bases come from), so the
+    models, a class squad's classes out of the campaign archives their bases come from, and for
+    the V-Squad's Confed Marine, whose base is the Ferguson Platoon's sdm_ferg type, that library
+    and its four types as for the Ferguson Platoon squad), so the
     squad SELECT SQUAD picked is the one played, its four seated round the radar by their types'
     HUD slots (h_072ab4af; FUN_000c84e0: `play.rs` `seat_squad`, as the test map's predefined
     squads are seated), not by the squad page's member order; a demo squad's member names on the
@@ -122,7 +159,7 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     the game's clock, the pause menu's among them (#40); a **kill** is a character of
     another team (`Player::team`) that was alive at the last frame and isn't now (the demo keeps no
     kill record, so it counts for the player's side whoever fired: a stand-in, a guess); at either
-    limit the match ends as Backspace does, the front end on that map's SELECT MISSION, with the
+    limit the match ends, the front end on that map's SELECT MISSION, with the
     line `match over: <kills> kill(s) in <s> s (the <time limit|score limit>): back to the menu`. Under `BF_CAPTURE` without `BF_MENU_PRESS`
     the demo quits instead (the line ends `the capture ends here`; #432, `testtools/captures.md`).
     The other team's squad (`play_bots.rs` `spawn_enemy`) is four `Player`s of the squad TEAM 2
@@ -289,17 +326,43 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     test map never reads but a multiplayer level imported would have played by.
 * **The campaign path** (#226, `play_campaign_menus.rs`): CAMPAIGN TYPE, SELECT PROFILE, SELECT
   CAMPAIGN, ENTER NAME, SELECT DIFFICULTY and JOIN CAMPAIGN, drawn from their game-options menus
-  in the game's font records with their own animations; START on JOIN CAMPAIGN starts a new
-  campaign on the tutorial at the difficulty chosen (its movies, LOADING, the zone). Each screen,
-  what it draws and what's stubbed (the campaigns' saves are #741): [mission.md](mission.md). SELECT
-  PROFILE's own (#744): the made profiles in its list, New Profile (A on its row, or Y) through ENTER NAME
-  (h_105c24bb) and PROFILE OPTIONS (h_edfe1721, drawn as a page of the OPTIONS screen below,
-  `play_settings_menu.rs` `PROFILE_TAB`), Delete Profile (X) and the refusals in the message box: the table in
-  [mission.md](mission.md), the profiles themselves in [saves.md](saves.md) "Player profiles". **The OPTIONS
-  screen below has no list of profiles before it** (the game's OPTIONS opened PROFILE OPTIONS from a profile
-  list, h_edfe1721 for a made one): Reloaded's OPTIONS is its own tabbed screen, and its AIMING and Look
-  Sensitivity rows change the profile in force (#744); a made profile's Trigger Setup, Thumbstick Setup and
-  Controller Vibration are set on New Profile's PROFILE OPTIONS only, so far.
+  in the game's font records with their own animations; START on JOIN CAMPAIGN starts the campaign
+  taken at the difficulty chosen (its zone's movies, LOADING, the zone): a new one on the tutorial, a
+  saved one at the mission and zone SELECT MISSION took (#742), or where it resumes at when the list is
+  passed. JOIN CAMPAIGN's character spinner lists the zone's available squad members (the
+  session's +0xf4: FUN_00080f20); the extra marines that fill its missing members' places
+  (FUN_00080ff0, the V-squad) are reserved for co-op players 2-4, not this single-player choice
+  (Reloaded's own; co-op's character selection isn't offered yet); Left / Right, the wheel or a
+  click on the spinner's arrows scroll them, and
+  START begins as the selected one
+  (`Campaign::start`'s `last_character`). Since #741 SELECT CAMPAIGN lists the saved campaigns, opens on
+  the last one played and deletes with X (its question in #744's message box `h_0ec41ef2`), and ENTER
+  NAME's DONE makes the campaign's file (a refusal in the same box): [campaign.md](campaign.md) "Saved
+  campaigns", [saves.md](saves.md). Each screen and what it draws; SELECT MISSION is #742,
+  QUICK CAMPAIGN and RESUME LAST are #743 (tests when CAMPAIGN TYPE opens, disabled style and error
+  sound; A creates a quick campaign or resumes the last one directly): [mission.md](mission.md),
+  [campaign.md](campaign.md) "Saved campaigns". SELECT PROFILE's own (#744): the made
+  profiles in its list, New Profile (A on its row, or Y) through ENTER NAME (h_105c24bb) and PROFILE
+  OPTIONS (h_edfe1721, drawn as a page of the OPTIONS screen below, `play_settings_menu.rs`
+  `PROFILE_TAB`), Delete Profile (X) and the refusals in the message box: the table in
+  [mission.md](mission.md), the profiles themselves in [saves.md](saves.md) "Player profiles". X reaches
+  the path on SELECT PROFILE and SELECT CAMPAIGN, Y on SELECT PROFILE (play_menu.rs `input`;
+  `BF_MENU_PRESS`'s `x` and `y`). The keyboard's DEL does the same as X there
+  (`play_menu.rs` `delete_as_x`: Delete Profile / Delete Campaign on SELECT PROFILE and SELECT
+  CAMPAIGN; the editor menus keep their own delete; `BF_MENU_PRESS`'s `delete`). **The OPTIONS screen below has no list of profiles before it** (the
+  game's OPTIONS opened PROFILE OPTIONS from a profile list, h_edfe1721 for a made one): Reloaded's
+  OPTIONS is its own tabbed screen, and its AIMING and Look Sensitivity rows change the profile in force
+  (#744); a made profile's Trigger Setup, Thumbstick Setup and Controller Vibration are set on New
+  Profile's PROFILE OPTIONS only, so far. The mouse works on every screen of the path (Reloaded's
+  own; the game has none): pointing at a button, a list row or a keyboard key picks it (the move
+  sound), and a click picks it and acts as A there (a button, a row, SELECT MISSION's middle
+  picture, JOIN CAMPAIGN's first quadrant); a click on a list's arrow steps it, on SELECT MISSION's
+  side pictures or arrows scrolls the carousel, on JOIN CAMPAIGN's spinner arrows scrolls the
+  character spinner (the rest of the first quadrant joins), on the message box's Accept or Back
+  answers it, and on a legend does its button (A Select, B Back, X Delete when the legend is lit,
+  Y New Profile). The wheel scrolls SELECT MISSION's carousel and JOIN CAMPAIGN's character spinner too (up
+  previous, down next, wrapping, with the scroll sound). The targets and the pointer's handler are `play_campaign_menus.rs`
+  `Target` and `point` (play_menu.rs `Item::Campaign`).
 * **OPTIONS** (#507, Settings 2 of the settings epic #8: `play_settings_menu.rs`). The main
   menu's OPTIONS (the game's word, `h_1eb07ca1`) opens the demo's settings screen, with the select
   sound alone. Its rows read and write `Settings` ([settings.md](settings.md)): a change applies
@@ -494,15 +557,18 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     Music class) and its sounds and movies (Master only) included
     ([play/sounds-and-test-hooks.md](play/sounds-and-test-hooks.md) "The sound classes").
 * **SELECT MISSION.** A carousel of the mode's maps (previous, current outlined, next) with the
-  map's name, planet and description. The level list (`common/campaign-bf.xmb`) gives each map
+  map's name, planet and description. Left / Right scroll it (wrapping); the mouse wheel does the
+  same (up previous, down next; one step a frame), and a click on the side pictures or arrows
+  scrolls it too. The level list (`common/campaign-bf.xmb`) gives each map
   its kind (`Type`): `h_120785ef` deathmatch (the 7 arenas, mp*), `h_efb18d28` squad deathmatch
   (the 7 sdm_* maps); missions are `h_17506391`.
 * **Playing.** One window throughout. bf_play's app has three states: `Menu`, `Loading` and
   `Playing`. Choosing a map shows the LOADING screen while a thread loads the game data, the
   level and its collision; the map then plays in the same window. Deathmatch plays alone, without
   music and without the radar (the squad's portraits, blips and health channels), as in a capture. In the
-  game, Backspace removes everything the map spawned (whatever wasn't there when it began),
-  and the menu comes back on SELECT MISSION with that map selected. Each map installs its own
+  map, leaving for the front end tears down everything the map spawned (whatever wasn't there
+  when it began), and a match's end brings the menu back on SELECT MISSION with that map
+  selected. Each map installs its own
   collision (`arena::Arena::install`, replacing the last one).
 * **The level's start behind LOADING** (#311, `play_warmup.rs`). The front end's LOADING ends as
   the map's data arrives, but Bevy draws a mesh only once the render pipeline for its material has
@@ -571,8 +637,9 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   LEVEL, Y / A and N / B answering its question, Q / E / LB / RB on CREATE LEVEL (a level's ground
   textures at a time), and on its rename the keyboard's letters (Backspace a letter off, Enter the
   name, Esc back). The mouse points and clicks (on the main menu, the MULTIPLAYER submenu, SELECT
-  MISSION's carousel, OPTIONS and the map editor's menu, whose lists its wheel scrolls; not on the
-  campaign path's screens). No menu reads the left stick (the game's do: found in #507).
+  MISSION's carousel, the campaign path's screens, OPTIONS and the map editor's menu); its wheel
+  scrolls SELECT MISSION's carousel (up previous, down next), OPTIONS' tabs with more rows than
+  fit, and the editor's lists. No menu reads the left stick (the game's do: found in #507).
 
 All of it is the game's but the demo's own entries (MULTIPLAYER, EDITOR), their words, OPTIONS'
 own parts and the map editor's menu (above). The
@@ -651,6 +718,8 @@ done
 ffmpeg -i "Brute Force/data/movies/credits.bik" -map 0:a:0 -ac 2 -ar 44100 decompiled/movies/credits/audio.wav
 ```
 
+(`python tools/convert_movies.py` does these and every other movie: all 40, with the campaign's
+names, in one run. The commands above are the recipe it follows.)
 (10 s, 15.7 s, 67 s and the credits 150 s, 163 MB; a movie without frames is left out. Each
 movie's folder is looked for as [game-files.md](game-files.md) says (#762): beside `BF_DATA_DIR`'s
 folder (`..\converted`, then the `decompiled\` beside its `Brute Force` folder, as a git worktree has
@@ -662,10 +731,35 @@ inside the window, whole (the menu's background covers it). `BF_MENU_SCREEN=cred
 the menu screenshot hooks skip them too and count frames from the menu, unless `BF_SHOT_EARLY=1`
 (frames then count from the start: the boot screen, the movies).
 
+The Game Demos launcher's assets are converted once too (git-ignored, in `decompiled/demos/`):
+
+```
+python tools/convert_demos.py          # all of it
+python tools/convert_demos.py halo2    # just these videos (the UI assets too)
+python tools/convert_demos.py --force  # convert again
+```
+
+The script extracts `cdx.xpr`'s pictures (the 1024 x 512 background, Xbox logo, arrows, bars and
+loading cards) from `Brute Force/cdxmedia/`, copies `cdx.inx` and `ArialUni.Ttf`, converts `cdx.wxb`'s
+six sounds and `ambient/ambient.wma` to `ui/sound_0.wav ... sound_5.wav` and `ui/ambient.wav`,
+and copies the preview pictures to `media/` in lower-case paths (`media/fx/fx.png`,
+`media/mech/mechassault.png`). The five videos the config names (`Brute Force/videos/*.{bik,xmv}`)
+become 30 fps JPEG frames and `audio.wav` under `videos/<lower-case stem>/` (`amped2`, `fable`,
+`halo2`, `pso`, `sudeki`); a complete folder has a `.done` marker (its frame count and the trim
+it was cut by) and is skipped unless `--force` or the trim changed.
+`Amped2.xmv` starts with 163 black 30 fps frames (two black keyframes, at 0 and 5.005 s) and 6 s
+of silent sound before its first picture at 5.438 s; the script cuts that lead-in from picture and
+sound together (`VIDEO_TRIM`: 163 / 30 = 5.433 s, by time for the picture and by 48000 Hz sample
+count for the sound, since XMV's audio timestamps don't follow the samples), so Amped 2 starts on
+its picture in the preview box and fullscreen, 3886 frames and 129.5 s of sound.
+It needs ffmpeg, numpy and PIL (as `convert_movies.py` does). Without the converted assets, A on
+DEMOS logs that they are missing and plays the error sound, staying on the title;
+`BF_MENU_SCREEN=demos` shows an empty launcher where B returns.
+
 When the menu is skipped: whenever `BF_MAP` or a test hook (`BF_CAPTURE`, `BF_TEST_GOTO`, …) is
 set, or with `BF_NO_MENU=1` (`BF_MENU_PRESS` without `BF_MAP` shows it, with `BF_CAPTURE` too).
 Test hooks: `BF_MENU_SHOT=<file.png>` saves the menu and quits;
-`BF_MENU_SCREEN=title|main|multiplayer|setup|teams|members|dm|sdm|loading|editor|options` (or the
+`BF_MENU_SCREEN=title|main|multiplayer|setup|teams|members|dm|sdm|loading|editor|options|demos|demos_menu|demos_videos` (or the
 campaign path's `campaign|profile|slot|name|difficulty|join`, or the map editor's menu's
 `editor_menu|editor_create|editor_name|editor_load|editor_delete|editor_rename|editor_import`) with
 `BF_MENU_PICK=<n>` picks the screen and entry:
@@ -683,6 +777,10 @@ pick; the list is in about a second after the screen opens: a shot at `BF_MENU_S
 shows it), `editor_name` the same with its Name row's keyboard open (#690), `editor_load` LOAD LEVEL on the maps folder's map n (`BF_MAPS_DIR`'s), `editor_delete`
 the same with its delete question up and `editor_rename` with the map's rename open, `editor_import`
 IMPORT LEVEL on level n; each with the main menu's selection on EDITOR for the way back;
+`demos`, `demos_menu` and `demos_videos` are the Xbox Game Demos launcher's main list
+(`BF_MENU_PICK` 0 Demos, 1 Videos), its Demos submenu (0 Tao Feng, 1 Mech Assault) and its Videos
+submenu (0 Amped 2, 1 Fable, 2 Phantasy Star, 3 Sudeki, 4 Halo 2) — a press during an animation
+is ignored, as CDX ignores input while its list moves;
 `BF_MENU_SHOT_FRAME=<n>` takes the shot at frame n (screenshots step a fixed 1/60 s a frame, to
 catch the animations); `BF_MENU_GO=1` plays the picked map (on `multiplayer`: the picked mode's
 first map), or on EDITOR opens the map editor on the test map, the editor's menu's TEST LEVEL (the
@@ -745,6 +843,11 @@ BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;down@3.5;a@4.5;a@5.5;a@6.5;a@7.5;a@8.5;b@16;
 # screenshots: the submenu on SQUAD DEATHMATCH; its first map straight away (BF_MENU_GO)
 BF_MENU_SCREEN=multiplayer BF_MENU_PICK=1 BF_MENU_SHOT=sub.png BF_MENU_SHOT_FRAME=120 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 BF_MENU_SCREEN=multiplayer BF_MENU_PICK=1 BF_MENU_GO=1 BF_MENU_SHOT=map.png BF_MENU_SHOT_FRAME=700 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# the Game Demos launcher: DEMOS > Videos > Fable (plays fullscreen; returns on Videos with Fable
+# picked), B to the main list, B to the title (the presses wait out each animation: the bar
+# slide 0.22 s, a page slide 1.09 s)
+BF_MENU_PRESS="down@0.3;a@0.8;down@1.3;a@1.8;down@3.2;a@3.8;b@4.8;b@5.3;b@6.8" BF_MENU_FRAMES=130 \
+  BF_CAPTURE=cap BF_MUTE=1 BF_BACKGROUND=1 BF_SOUND_LOG=1 cargo run --bin bf_play
 ```
 
 EDITOR was checked that way (#193): the main menu with EDITOR selected (its echo and
@@ -755,6 +858,44 @@ camera at [0.00, 3.95, 9.00]", as on `--edit`), back on the main menu with EDITO
 arena (mp1) loading with no test map line in the log and no controls panel (#193 ran it through
 DEATHMATCH on the main menu; #310 put it under MULTIPLAYER). #193 also ran the campaign path after
 it: a new campaign on the tutorial, the mission flow in the campaign mode.
+
+The Game Demos launcher was checked the same way (`python tools/convert_demos.py` made its assets;
+screenshots with `BF_MENU_SCREEN` and `BF_MENU_SHOT`, the flow with the recipe above):
+* **Screens**: `title` on DEMOS; `demos` 0 and 1 (the main list's two entries, preview, description,
+  A / B labels beside the background's baked icons, black beside its 4:3 screen); `demos_menu` 0 and
+  1 (Tao Feng, Mech Assault); `demos_videos` 0 .. 4 (Amped 2, Fable, Phantasy Star, Sudeki,
+  Halo 2, with a video's preview looping in the box).
+* **Popup**: A on Tao Feng showed the blue CDX popup over a dim ("Tao Feng is an interactive Xbox
+  demo (FX\FX.xbe). Reloaded cannot run it. Press A or B to close.") and logged the error sound.
+* **Amped 2**: `demos_videos` 0 (the Videos list's first entry) held a black preview box and A
+  played 5.4 s of black before the picture, because `Amped2.xmv` itself starts black and silent;
+  after the `VIDEO_TRIM` cut the preview at `BF_MENU_SHOT_FRAME=40` shows the glow and A fullscreen
+  at frame 60 shows the picture (the converted folder: 3886 frames, 129.5 s of `audio.wav`,
+  sound starting 0.6 s in as before the cut).
+* **The flow** (the recipe above): title DEMOS -> main list -> Videos -> Videos list -> Fable playing
+  fullscreen (Intro; `demo video sound` at gain 1.00 in the log) -> back on Videos with Fable still
+  picked -> B to the main list -> B to the title on DEMOS. The log has the move (wave 1), A/B
+  press (wave 3) and error (wave 2) cues, one menu music start at the title and its restart after
+  leaving the launcher;
+  `BF_MENU_SCREEN=demos_videos BF_MENU_PICK=4 BF_MENU_PRESS="a@0.2" BF_MENU_SHOT=<png>
+  BF_MENU_SHOT_FRAME=200 BF_MUTE=1 BF_BACKGROUND=1 BF_SOUND_LOG=1` showed Halo 2 fullscreen and its
+  sound at gain 0.60 (its `FullScreenVolume` 60).
+* **Animations**: the recipe's frames show the bar slide (a mid-slide frame with the bar between
+  rows, the preview and description still on the old item until the slide ends), the page slide
+  (old rows sliding up and fading at the list's top edge, then the new rows sliding down; no
+  select bar; the LOADING card in the preview box flipping between `loading_1` and `loading_0`;
+  no description), the preview and description switching after the slide ends, and a press
+  during a slide ignored. With a temporary 8-item `VideosMenu` in the git-ignored
+  `decompiled/demos/cdx.inx` (restored after), the list scrolled one row down and up: the rows
+  moved a row's height with the edge fade, the bar stayed on the new pick's row, the arrows
+  showed, and the preview switched at the scroll's end.
+* **Unit tests** (`cargo test --bin bf_play menu::`): `menu::demos::tests` (the `cdx.inx` parser:
+  layout values, colours, `[MainMenu]` order, entries and volumes; preview keys and video stems;
+  each menu's pick in the state; the scroll window, the move plans (bar slide, scroll, the page
+  slide's two parts), the preview timing, the row fade, the offsets, the bar's whole pixels and
+  the CDX times and LOADING card parity).
+* **Not checked**: real keys, pad and mouse; the sounds heard (`BF_MUTE`; the log lists them,
+  including the ambient bed as `cdx ambient [...]`); a missing-assets run.
 
 The map editor's menu was checked that way (#309), every run with `BF_MAPS_DIR` on a scratch folder
 of nine files (eight saved maps, one of them on a level the list hasn't, `zz_nowhere`, and a
@@ -1051,6 +1192,32 @@ what tells.
   menu on OPTIONS. The window-to-screen step (the cursor's position less the screen's margin,
   over the UI scale `fit` sets) was not in that run: it is the formula `fit` lays the screen out
   by.
+* **The campaign path's mouse** (Reloaded's own): `menu::campaign::tests::mouse_targets_cover_rows_arrows_and_legends`
+  (each legend's item name and its button, a listbox's row and arrow boxes) and
+  `menu::campaign::tests::mouse_pointing_picks_and_clicking_asks` (the handler `point` on each
+  kind of target: buttons, slot rows, list arrows, keys on ENTER NAME and profile ENTER NAME,
+  the carousel's pictures, JOIN's quadrant, the legends and the box's Back; pointing picks with
+  no ask, a click asks as A, legends do their button, arrows step, the carousel scrolls or takes,
+  JOIN joins, another screen's target does nothing). SELECT PROFILE's rows (which go through
+  `select_profile_row` as the keys do) and the spawning of the targets in `build` are not in
+  those tests. The six screens' captures (`BF_MENU_SCREEN` `campaign`, `profile`, `slot`, `name`,
+  `difficulty` and `join`, `BF_MENU_SHOT_FRAME=120`) and the keyboard run to JOIN CAMPAIGN (the
+  recipe above, 470 frames) show the six screens drawn as expected, with no visible target box
+  (there was no before-the-change capture to diff against). SELECT MISSION's screen was not
+  captured in this check; its targets use the same constants as `select_mission` draws with, and
+  its handler is unit-tested. Not checked: the real mouse's hover and click through Bevy's UI
+  focus (it needs the real window's pointer, which `BF_BACKGROUND` takes away); try it by hand.
+* **SELECT MISSION's wheel** (Reloaded's own): `menu::tests::the_carousel_steps_with_the_keys_and_the_wheel`
+  (Left / Right and wheel up / down, wrapping, one item, a key wins over the wheel),
+  `menu::tests::the_map_carousel_takes_the_wheel` (the multiplayer carousel's wheel, wrapping, and
+  A on to MATCH SETUP) and `menu::campaign::tests::the_mission_carousel_takes_the_wheel` (the
+  campaign handler moves the mission on wheel up / down and wraps). The real wheel through Bevy's
+  input (dropped under `BF_BACKGROUND`) was not run; try it by hand.
+* **JOIN CAMPAIGN's character spinner**: `menu::campaign::tests::join_characters_follow_the_zone`
+  (the zone's list: the tutorial's Tex; m01_b's Tex, Brutus; m02_a's Tex, Brutus, Hawk; e34's four
+  squad members, with no V-squad extras; the saved last character and a chosen one) and
+  `menu::campaign::tests::the_character_spinner_scrolls` (Left / Right and the wheel over m02_a's
+  three squad members, wrapping, a joined controller's spinner, the tutorial's one character).
 * **Not checked**: real mouse, keys and pad (the product owner tries them by hand; the hook fills
   the same `Asked` and `Held` the keys and pad do); the sounds heard (`BF_MUTE`: the log lists
   them).

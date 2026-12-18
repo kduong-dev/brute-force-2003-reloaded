@@ -272,6 +272,40 @@ impl GameFlags {
         }
     }
 
+    /// Makes `path` a record of `default`'s type, adding the folders on the way and the record (at
+    /// the end of its folder) when the tree has none (#742: common/default-gameflags has no
+    /// `campaign/mission-results`, the game adds it with the first mission's result). A path that
+    /// is already a record (whatever its type) or that runs through one isn't made: false. The new
+    /// record's default is its value, so a save writes it only once something sets it.
+    pub fn ensure(&mut self, path: &[u32], default: FlagValue) -> bool {
+        fn make(nodes: &mut Vec<(u32, FlagNode)>, path: &[u32], default: FlagValue) -> bool {
+            let Some((first, rest)) = path.split_first() else { return false };
+            if rest.is_empty() {
+                match nodes.iter_mut().find(|(n, _)| n == first) {
+                    Some((_, FlagNode::Record { .. })) => true,
+                    Some((_, FlagNode::Folder(_))) => false,
+                    None => {
+                        nodes.push((*first, FlagNode::Record { value: default, default }));
+                        true
+                    }
+                }
+            } else {
+                let at = match nodes.iter().position(|(n, _)| n == first) {
+                    Some(at) => at,
+                    None => {
+                        nodes.push((*first, FlagNode::Folder(Vec::new())));
+                        nodes.len() - 1
+                    }
+                };
+                match &mut nodes[at].1 {
+                    FlagNode::Folder(children) => make(children, rest, default),
+                    FlagNode::Record { .. } => false,
+                }
+            }
+        }
+        make(&mut self.root, path, default)
+    }
+
     /// Sets the record at `path` back to its default (the record's +4 = its +8, as FUN_00082040
     /// and FUN_00083fb0 do): its value before and after.
     pub fn reset(&mut self, path: &[u32]) -> Option<(FlagValue, FlagValue)> {
@@ -427,6 +461,26 @@ mod tests {
         assert!(flags.is_folder(&[h("campaign")]) && !flags.is_folder(&at("brave")) && !flags.is_folder(&at("nothing")));
         assert_eq!(flags.set(&at("nothing"), FlagValue::Int(1)), None);
         assert_eq!(flags.get(&at("difficulty-setting")), Some((FlagValue::Int(4), FlagValue::Int(-4))), "the default stays");
+    }
+
+    /// `ensure` adds a record the defaults haven't (a campaign's mission results), at the end of its
+    /// folder, with its default its value; a second call keeps it, a folder or a path through a
+    /// record isn't made, and the record is a normal one for `set` after.
+    #[test]
+    fn ensure_adds_a_record_the_tree_lacks() {
+        let record = |name: &str, v: Value| Element { name: h(name), attrs: vec![(h("default"), v.clone()), (h("value"), v)], ..Default::default() };
+        let root = Element { name: h("gameflags-file"), children: vec![Element {
+            name: h("campaign"), children: vec![record("progress", Value::Int(0))], ..Default::default()
+        }], ..Default::default() };
+        let mut flags = GameFlags::from_root(&root);
+        let path = [h("campaign"), h("mission-results"), h("m02"), h("medals"), h("bit")];
+        assert!(flags.ensure(&path, FlagValue::Bool(false)));
+        assert_eq!(flags.get(&path), Some((FlagValue::Bool(false), FlagValue::Bool(false))));
+        assert!(flags.ensure(&path, FlagValue::Bool(true)), "a record already there is kept");
+        assert_eq!(flags.get(&path), Some((FlagValue::Bool(false), FlagValue::Bool(false))));
+        assert_eq!(flags.set(&path, FlagValue::Bool(true)), Some((FlagValue::Bool(false), FlagValue::Bool(true))));
+        assert!(!flags.ensure(&[h("campaign"), h("progress"), h("below")], FlagValue::Int(1)), "a path through a record");
+        assert!(!flags.ensure(&[h("campaign"), h("mission-results")], FlagValue::Int(1)), "a folder isn't replaced");
     }
 
     /// Every known name hashes to the hash it is known for (so a path written with names reads

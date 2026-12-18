@@ -20,9 +20,14 @@ and the runs below check them against the levels' own scripts, not against a tak
   | m02_c | h_1bf3be1f, line 930, (221.6, 63.2, -93.1), up the teleporter | h_07c15589 | (8, 1) | h_e4a06169 | h_e4a06169 "Alien Technology Acquired!" |
   | m08_a, m08_b | h_0c9c4429, h_059b74bf, h_1e922505 (m08_a); h_0c9c4429, h_059b74bf (m08_b) | h_1dcd723f | (7, 11) | "Kingman's briefcase recovered!" | the same |
 
-  Three more class-type 2 types have the shape but no placement: m03_c's "Kingman's Briefcase"
-  h_f81fabb7, m14's "Tech Upgrade OrgSen!" h_eb58ff31 and the common "PwrBld" h_f6b07f87 (Hawk's
-  Power Blade, [special actions](../skills/special-actions.md)). The 19 DNA canisters are the
+  Two more class-type 2 types have the shape but no placement: m14's "Tech Upgrade OrgSen!"
+  h_eb58ff31 and the common "PwrBld" h_f6b07f87 (Hawk's Power Blade, [special actions](../skills/special-actions.md)).
+  m03_c's "Kingman's Briefcase" h_f81fabb7 is class-type 2, function-type 0, group-type 7,
+  h_e5f51266 43, stack-limit 2000, gameflag-database 0, gameflag-action 0, h_0bd1ac53 1, pickup sound
+  h_e3558526, display name h_06338259 "Kingman's Briefcase" (stringtable-name h_f5ddc4d3, absent
+  from the string table), mesh h_e957126c; it has no level placement either: Edward Kingman drops it
+  at death ([skills/kingman.md](../skills/kingman.md)), and its campaign-gameflag
+  `missions/m03/h_0d4a7b37 state` is the secondary objective's flag. The 19 DNA canisters are the
   same shape but group-type 9: they're [DNA canisters](dna-canisters.md)'s, with their unlock.
 
   **Not mission items: the guns' magazine props.** 21 types (582 records across the
@@ -56,8 +61,13 @@ and the runs below check them against the levels' own scripts, not against a tak
   name, alone for a count of 1 (FUN_0011c6a0), and the item is removed for good (FUN_000db3e0).
   Reloaded: `gift()` gives `Stack::Carried(kind)` of the item's own type, `amount.max(1)`, its
   display name and its sound, for a function-type 0 type with no pickup-archetype that isn't
-  group-type 9 and is class-type 2 or 3 (`STORE_CLASSES`). The rest is the shared walk-over: the
+  group-type 9 and is class-type 2 or 3 (`STORE_CLASSES`).   The rest is the shared walk-over: the
   reach, the line in the pickup feed, the sound, PICKUP_OBJECT (play_triggers.rs) and the removal.
+  **FUN_0014a490's flag write** (m03_c's briefcase): when the taker is in a squad, the pickup adds
+  its h_0bd1ac53 (read as a float, `ItemType::flag_amount`) to its `campaign-gameflag` path in the
+  campaign flags (gameflag-database 0; database 1 is the global unlock flag's, play_unlocks.rs
+  `picked`). Reloaded: `add_pickup_flag` in `play_item_pickups.rs`, on the take. A type with no
+  amount, no path or another database writes nothing.
 * **Off the radar once taken.** e01's radar-trigger h_eda1178e (fired by the proximity
   h_f4953972, radius 20 at (91.9, 36.9, 27.1)) gives the briefcase radar-contact 3, and no e01
   trigger takes it away: the removal does. FUN_000db3e0 runs the object's +0xa0 (FUN_001586a0),
@@ -88,6 +98,13 @@ and the runs below check them against the levels' own scripts, not against a tak
   * **m02_c**: trigger_gamevar966 sets "Retrieve the new technology" to 1, the letterbox comes
     in, +6000, script675 (the zone's end: the squad warped, effects), osiris_victory1, and the
     timer h_f7bf5305 pulses level-over h_e60f8796 8 s later.
+  * **m03_c**: the boss Kingman copy h_f1d64445 (spawned by h_1fa5db0d from the placed character
+    h_e9462022) drops the briefcase at death ([skills/kingman.md](../skills/kingman.md)); taking
+    it adds 1 to the secondary objective h_0d4a7b37 "Retrieve Edward Kingman's briefcase". Once
+    the associates are cleared, h_04e84ee0's TRUE branch reads that flag (gamevar h_12999c4f) and
+    scores +2000 (h_1295a948); its dialog's FINISHED then enables the farcast proximity detector
+    h_06fa1008 and spawns the pad effect h_fb8a2ddf (h_ec644288), whose script ends the mission.
+    Before, the briefcase was never placed and the mission could not reach its ending (a softlock).
 * **Not done, or guessed.**
   * The look of the take isn't filmed: the line's place, colour and fade are the pickup feed's
     (the ammo boxes' takes), and the sound's timing is the code's.
@@ -98,6 +115,9 @@ and the runs below check them against the levels' own scripts, not against a tak
   * The store isn't carried on to the next zone (the save game's, #27): m01_b starts from its own
     placements, without the Doo-dad.
   * m08_a's and m08_b's briefcases are taken by the same path, but no run has played those zones.
+  * m03_c's briefcase is dropped by `play_kingman.rs` `drop_case` as a late `inventory-object`
+    pickup (`LatePickup`), not a level placement; its drop and take are checked in the run under
+    **Verified**.
   * The magazine props' red "(full)" line (the walk-over's refusal, 0x11c40c) isn't drawn: what
     it shows for names the string table doesn't hold isn't filmed. Where Reloaded seats the props
     isn't checked against the game either: m01_a's lies at y 107.99, 13 m under its placement's
@@ -171,4 +191,22 @@ and the runs below check them against the levels' own scripts, not against a tak
     round's shows two "L"s on the rim, the fixed one only h_e009b101's.
   * `cargo test`: `a_mission_item_gives_itself` (the three items give themselves, e01's DNA
     canister is left to play_pickups.rs, the OrgSen pickup still gives its archetype, m03_a's
-    class-type 0 magazine prop h_036ca696 gives nothing).
+    class-type 0 magazine prop h_036ca696 gives nothing) and
+    `a_mission_items_campaign_flag_is_added_when_taken` (FUN_0014a490's flag write: the briefcase's
+    1 added to its campaign path, again on a second take, and nothing for database 1, amount 0 or
+    an empty path).
+  * **m03_c** (`BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none BF_TEST_HEALTH=5000`,
+    `BF_SCRIPT=m03_farcast_out,15.5` so the opening cutscene is skipped and the ending script can
+    play, the warps and BF_TRIGGER_FIRE of [skills/kingman.md](../skills/kingman.md) "Verified"):
+    the boss Kingman h_f1d64445 (spawned by h_1fa5db0d at 1.00 s) dies at 2.53 s and drops the
+    briefcase at [136.49, 32.08, 35.61] at 2.47 s; Tex is warped onto it and at 3.60 s takes it
+    (`tex took 1x Kingman's Briefcase of 1`), sets `missions/m03/h_0d4a7b37/state 0 -> 1`, and
+    the capture's frame 060 shows "Kingman's Briefcase" in the feed. With the level's other
+    living characters killed, the threshold-0 population h_048eefa7 answers true at 2.80 s (it
+    answers false while any is alive); the associates objective h_e41bae21 (h_f0a17e4c), score
+    +2000 (h_1295a948; +1200 at STANDARD) and the farcast ending follow, and the end screen is
+    MISSION SUCCESSFUL 4 / 4, cash $16920 / $22860. The same run with the boss hit by a
+    bioreactive hit (`BF_TEST_HURT=h_f1d64445,400:bio,2.5`, `BF_BIO_LOG=1`) vaporises him at
+    2.47 s (`Edward Kingman vaporised ... bio 311.0 -> 0`), and he still drops the briefcase at
+    [136.49, 32.08, 35.61]; Tex takes it at 3.60 s, sets the flag, and the mission ends the same
+    way (MISSION SUCCESSFUL 4 / 4, $16920 / $22860).

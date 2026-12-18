@@ -47,17 +47,20 @@
 //!    (h_fed0689a) names its type there (`GameCharacter::squad_type`, h_fa8c572a), and a match
 //!    loads the library (FUN_000d5f60). Each sits in the place its type's h_072ab4af names, the
 //!    HUD slot the game puts a character at on the radar (Tex 1 top, Flint 2 right, Brutus 3
-//!    bottom, Hawk 4 left: FUN_000c84e0, `seat`). Three more of the demo's own follow them (#365,
-//!    #394, `character_class::SQUADS`): the Terrorist Cell (Edward Kingman, a Terrorist, a Red Hand
+//!    bottom, Hawk 4 left: FUN_000c84e0, `seat`). Four more of Reloaded's own follow them (#365,
+//!    #394 and the product owner's V-Squad, `character_class::SQUADS`): the Terrorist Cell (Edward Kingman, a Terrorist, a Red Hand
 //!    and a Subversive: #365's "Kingman's squad", renamed; the troopers' seats are #400's), the real
 //!    Kingman Posse (Kingman, the Supermutant, the haired Ugly Mutant and a Subversive, from the cut group
 //!    picture, #667; the trooper is a guess; the name is the data's,
-//!    string h_0f3ad7a9) and the Mutant Horde (the Supermutant and the Molotov, Ugly and Filthy Mutants:
-//!    #365's "Monsters", renamed). Each member is a deathmatch class (`character_class::Class`: the
-//!    campaign type with the sdm types' rule applied, "demo/terrorist_cell", "demo/kingman_posse",
-//!    "demo/mutant_horde"), seated by the squad's seat for it, which gives its type's HUD slot (the
+//!    string h_0f3ad7a9), the Mutant Horde (the Supermutant and the Molotov, Ugly and Filthy Mutants:
+//!    #365's "Monsters", renamed) and the V-Squad (the campaign V-squad's marines Sgt. Gonzales,
+//!    Private Cogburn and Corporal Stout and the Ferguson Platoon's Confed Marine, the request of
+//!    2026-12-17). Each member is a deathmatch class (`character_class::Class`: the
+//!    campaign type with the sdm types' rule applied, "reloaded/terrorist_cell", "reloaded/kingman_posse",
+//!    "reloaded/mutant_horde", "reloaded/v_squad"; the Confed Marine's base is the sdm_ferg deathmatch type),
+//!    seated by the squad's seat for it, which gives its type's HUD slot (the
 //!    place round the radar, the skull and the footsteps), the boss at the top (the Horde's is at the right, #401). The data has no seats
-//!    for the Posse; the Horde's are the rule's bar the Molotov Mutant at the top and the Supermutant at the right (the owner's, #401), the Cell's too bar the two troopers' (the owner's).
+//!    for the Posse; the Horde's are the rule's bar the Molotov Mutant at the top and the Supermutant at the right (the owner's, #401), the Cell's too bar the two troopers' (the owner's); the V-Squad's three marines keep their campaign slots (2, 3 and 4) and the Confed Marine takes the free top one.
 //!  - **The roster** (`Roster`): each map's slots, as its start made them and the menu changed
 //!    them; the map editor's play (F5) makes its fresh squad from it (play_editor.rs `to_play`).
 //!  - **The slot's gun** (#629, play_gun_choice.rs): in edit mode the editor's screen's Gun button
@@ -119,35 +122,53 @@ const ROWS: usize = 7;
 const GUN_BUTTON: usize = SQUAD + 1;
 
 /// A predefined squad (#339): the type each of the four slots holds. The campaign squad, the
-/// five squad deathmatch squads of game-options and the three of deathmatch classes (#365, #394,
-/// `character_class::SQUADS`), as `presets` makes them from the loaded data.
+/// five squad deathmatch squads of game-options and the four of deathmatch classes (#365, #394 and
+/// the V-Squad, `character_class::SQUADS`), as `presets` makes them from the loaded data.
 #[derive(Clone, Debug)]
-struct Preset {
+pub(super) struct Preset {
     /// its name in the menu: the game's own for a squad deathmatch squad (game-options' `<squad
     /// name>`, a string of the string table: "Shrike Raiders"), the demo's for the campaign's; a
     /// class squad's is the string table's where the data has the name ("Kingman Posse"), else
-    /// the demo's ("Terrorist Cell", "Mutant Horde")
-    name: String,
+    /// Reloaded's own ("Terrorist Cell", "Mutant Horde", "V-Squad")
+    pub(super) name: String,
     /// where its types are defined (`CharacterType::place`: "common", "mp_common/sdm_shrike",
-    /// "demo/kingman_posse" for a class squad's members)
-    place: String,
+    /// "reloaded/kingman_posse" for a class squad's members)
+    pub(super) place: String,
     /// its library as a hook may name it: the squad's game-options `library-name` ("sdm_shrike"),
-    /// "common" for the campaign's, "terrorist_cell", "kingman_posse" and "mutant_horde" for the class
-    /// squads
-    library: String,
+    /// "common" for the campaign's, "terrorist_cell", "kingman_posse", "mutant_horde" and "v_squad" for
+    /// the class squads
+    pub(super) library: String,
     /// other names a hook may call it by, besides its name, its library and a word of its name:
     /// #365's hook words "kingman" and "monsters" and its old names, kept for the existing recipes,
-    /// and the squad's own words ("cell", "posse"); empty for the others
-    aliases: Vec<String>,
+    /// and the squad's own words ("cell", "posse", "v squad", "vsquad"); empty for the others
+    pub(super) aliases: Vec<String>,
     /// the type each slot (a CHARACTERS index) holds, None for an empty one (every squad of the
     /// data has four members, one for each place)
-    slots: [Option<u32>; SQUAD],
+    pub(super) slots: [Option<u32>; SQUAD],
 }
 
-/// The menu's predefined squads (`presets`), made once a map's data is in (`squad_menu`) and
-/// again with each map.
+/// The place in a predefined squad (`Preset::slots`) its leader takes: Tex's place, the last of
+/// `CHARACTERS` (the campaign's leader, the top of the HUD's squad list). The NPC menu spawns a
+/// squad at a click with its leader at the click and the other members at their places in the
+/// formation round it (`place_in_formation`), in play and in the map editor.
+pub(super) const LEADER_PLACE: usize = SQUAD - 1;
+
+impl Preset {
+    /// The members a click spawns from the NPC menu, in play and in the map editor (play_testtools.rs
+    /// `npc_tool`), and its see-through copies show (play_npc_ghost.rs): each member's type with its
+    /// place in the
+    /// formation (`place_in_formation`), None for the leader in `LEADER_PLACE` (Tex's place, at the
+    /// click), else the member's own slot (0-2): the other three behind it, as `squad_around` puts
+    /// the squad's round its leader. Empty slots are left out.
+    pub(super) fn members(&self) -> Vec<(u32, Option<usize>)> {
+        self.slots.iter().enumerate().filter_map(|(c, k)| k.map(|k| (k, (c != LEADER_PLACE).then_some(c)))).collect()
+    }
+}
+
+/// The menu's predefined squads (`presets`), made once a map's data is in (`squad_menu`, or the
+/// NPC menu's list, `play_testtools.rs` `npc_tool`) and again with each map.
 #[derive(Resource, Default)]
-struct Presets(Vec<Preset>);
+pub(super) struct Presets(pub(super) Vec<Preset>);
 
 /// The squad menu's text, shown by play_testtools.rs's panel (`show_panel`).
 #[derive(Resource, Default)]
@@ -320,8 +341,8 @@ fn seat(members: &[(u32, i64)]) -> [Option<u32>; SQUAD] {
 ///    type it stands for is its `squad_type` (h_fa8c572a: the type of that name in the squad's
 ///    library, e.g. sdm_bf's Tex h_fa6ca831; the library a match loads, FUN_000d5f60, holds
 ///    exactly the squad's four). It sits in the place its type's h_072ab4af names (`seat`);
-///  - then the demo's own squads of deathmatch classes (`character_class::SQUADS`, #365, #394: the
-///    Terrorist Cell, the Kingman Posse, the Mutant Horde), each member the type of its seat
+///  - then Reloaded's own squads of deathmatch classes (`character_class::SQUADS`, #365, #394: the
+///    Terrorist Cell, the Kingman Posse, the Mutant Horde and the V-Squad), each member the type of its seat
 ///    (`Squad::type_key`: the class's own, or its seat in another squad's library), seated by
 ///    that type's HUD slot the same way.
 ///
@@ -368,7 +389,8 @@ fn presets(game: &Game) -> Vec<Preset> {
 
 /// The predefined squad a hook names (#339): its number in the menu's list from 0, its name (any
 /// case: "shrike raiders"), its library ("sdm_shrike", or "shrike" for short; "common" for the
-/// campaign's; "kingman_posse") or an alias ("kingman", "monsters": #365's words; "cell", "posse"), else
+/// campaign's; "kingman_posse"; "v_squad") or an alias ("kingman", "monsters": #365's words; "cell",
+/// "posse", "v squad", "vsquad"), else
 /// the first whose name or an alias contains it ("campaign", "raiders", "horde", "monster").
 fn preset_named(list: &[Preset], s: &str) -> Option<usize> {
     let s = s.trim().to_ascii_lowercase();
@@ -387,7 +409,7 @@ fn preset_named(list: &[Preset], s: &str) -> Option<usize> {
 /// What a row of the menu's list is: a predefined squad (an index into `Presets`) or a character
 /// type (an index into the NPC menu's list). The squads come first.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Row {
+pub(super) enum Row {
     Squad(usize),
     Type(usize),
 }
@@ -400,17 +422,30 @@ impl Default for Row {
     }
 }
 
-/// The row at position `pick` of the list, with `squads` predefined squads before the types.
-fn row(pick: usize, squads: usize) -> Row {
+/// The row at position `pick` of the list, with `squads` predefined squads before the types (the
+/// NPC menu's list is this one too, in play and in the map editor: play_testtools.rs).
+pub(super) fn row(pick: usize, squads: usize) -> Row {
     if pick < squads { Row::Squad(pick) } else { Row::Type(pick - squads) }
 }
 
 /// Where a row stands in the list (the inverse of `row`).
-fn position(r: Row, squads: usize) -> usize {
+pub(super) fn position(r: Row, squads: usize) -> usize {
     match r {
         Row::Squad(i) => i,
         Row::Type(i) => squads + i,
     }
+}
+
+/// The row `d` rows on from `pick` in the list of `squads` predefined squads and `types`
+/// character types (the squads first: `row`), round at either end; the same pick when the list is
+/// empty. The squad menu's keys, and the NPC menu's in play, move their pick so.
+pub(super) fn step_row(pick: Row, d: i32, squads: usize, types: usize) -> Row {
+    let n = squads + types;
+    if n == 0 {
+        return pick;
+    }
+    let at = (position(pick, squads).min(n - 1) as i32 + d).rem_euclid(n as i32) as usize;
+    row(at, squads)
 }
 
 /// The first row of the window (ROWS rows of a list of `rows`) that holds position `at`, moved as
@@ -655,7 +690,7 @@ fn label(kind: u32, types: &[(String, u32)], game: &Game) -> String {
 
 /// A type's short name for a message or a squad's list of members: a squad type's capitalised
 /// ("Tex"), any other's display name ("Hunter Lord"), without where it's defined or its HP.
-fn short_name(kind: u32, game: &Game) -> String {
+pub(super) fn short_name(kind: u32, game: &Game) -> String {
     match squad_of(kind) {
         OTHER => game.type_label(kind),
         c => title(CHARACTERS[c]),
@@ -665,7 +700,7 @@ fn short_name(kind: u32, game: &Game) -> String {
 /// Makes the predefined squads once a map's data is in (`presets`); with BF_TOOLS_LOG it lists
 /// them, each with who holds which place, and for a squad of deathmatch classes (#394) each
 /// class's values and where each came from (`Class::report`: real, rule or guess).
-fn fill_presets(list: &mut Presets, game: &Game) {
+pub(super) fn fill_presets(list: &mut Presets, game: &Game) {
     if !list.0.is_empty() {
         return;
     }
@@ -790,8 +825,7 @@ fn squad_menu(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, scroll: R
         let step = |k: KeyCode| (!gun_list && keys.just_pressed(k)) as i32;
         let wheel = if gun_list { 0 } else if scroll.delta.y < 0.0 { 1 } else if scroll.delta.y > 0.0 { -1 } else { 0 };
         let d = step(KeyCode::ArrowDown) - step(KeyCode::ArrowUp) + wheel + ROWS as i32 * (step(KeyCode::PageDown) - step(KeyCode::PageUp));
-        let at = (position(menu.pick, squads.len()).min(rows - 1) as i32 + d).rem_euclid(rows as i32) as usize;
-        menu.pick = row(at, squads.len());
+        menu.pick = step_row(menu.pick, d, squads.len(), types.len());
         menu.slot = (menu.slot as i32 + step(KeyCode::ArrowRight) - step(KeyCode::ArrowLeft)).rem_euclid(SQUAD as i32) as usize;
         // (in edit mode a click in the world takes nothing: the rows are clicked on the editor's screen)
         if (!gun_list && (keys.just_pressed(KeyCode::Enter) || keys.just_pressed(KeyCode::NumpadEnter))) || (tools.click && !tools.edit) {
@@ -963,6 +997,22 @@ fn squad_label(p: &Preset) -> String {
     format!("{} ({})", p.name, p.place)
 }
 
+/// Who a predefined squad puts in each place, two places a line in the order of the slot rows
+/// ("Brutus: Brutus   Flint: Flint"): the panel's lines for a squad picked, in the squad menu
+/// (`panel_text`) and the NPC menu in play (play_testtools.rs `npc_panel_text`). `short` names a
+/// type (`short_name`); `you` is the controlled character's place and the tag after its name
+/// ("leads" in the map editor, "you" in play), None for no tag. An empty place reads "(empty)".
+pub(super) fn member_lines(p: &Preset, short: &dyn Fn(u32) -> String, you: Option<(usize, &str)>) -> [String; 2] {
+    [[0, 1], [2, 3]].map(|pair| pair.iter().map(|&c| {
+        let who = p.slots[c].map_or("(empty)".to_string(), short);
+        let tag = match you {
+            Some((place, tag)) if place == c => format!(" ({tag})"),
+            _ => String::new(),
+        };
+        format!("{}: {who}{tag}", title(CHARACTERS[c]))
+    }).collect::<Vec<_>>().join("   "))
+}
+
 /// The squad menu's panel: the four slots (the one picked marked), who holds each (dead, or the
 /// controlled character's), what a type of its own lacks, a window of ROWS rows of the list (the
 /// predefined squads, then the types, a heading each) and, for the row picked, the keys or, for a
@@ -1018,13 +1068,8 @@ fn panel_text(menu: &Menu, types: &[(String, u32)], squads: &[Preset], roster: &
             let p = &squads[k];
             s += &format!("click / Enter: {} in all four slots:\n", p.name);
             // who goes in each place, two a line in the order of the slot rows
-            for pair in [[0, 1], [2, 3]] {
-                let line: Vec<String> = pair.iter().map(|&c| {
-                    let who = p.slots[c].map_or("(empty)".to_string(), short_of);
-                    let you = if c == player.character { if edit { " (leads)" } else { " (you)" } } else { "" };
-                    format!("{}: {who}{you}", title(CHARACTERS[c]))
-                }).collect();
-                s += &format!("  {}\n", line.join("   "));
+            for line in member_lines(p, short_of, Some((player.character, if edit { "leads" } else { "you" }))) {
+                s += &format!("  {line}\n");
             }
         }
         Row::Type(k) => {
@@ -1162,18 +1207,19 @@ mod tests {
 
     #[test]
     fn a_hook_names_the_class_squads_by_name_library_alias_or_a_word() {
-        // (#394: the Terrorist Cell, the Kingman Posse and the Mutant Horde, rows 1, 2 and 3 here; #365's
-        // hook words "kingman" and "monsters" and its names "Kingman's squad" and "Monsters" still find
-        // the Cell and the Horde, "kingman" the Cell and not the Posse)
+        // (#394: the Terrorist Cell, the Kingman Posse and the Mutant Horde, rows 1, 2 and 3 here, and the
+        // V-Squad row 4; #365's hook words "kingman" and "monsters" and its names "Kingman's squad" and
+        // "Monsters" still find the Cell and the Horde, "kingman" the Cell and not the Posse)
         let list = class_presets();
         for (hook, row) in [("Terrorist Cell", 1), ("terrorist_cell", 1), ("terrorist cell", 1), ("cell", 1), ("kingman", 1), ("Kingman's squad", 1), ("KINGMAN'S", 1),
                             ("Kingman Posse", 2), ("kingman posse", 2), ("kingman_posse", 2), ("posse", 2),
                             ("Mutant Horde", 3), ("mutant_horde", 3), ("monsters", 3), ("Monsters", 3), ("monster", 3), ("horde", 3), ("mutant", 3),
-                            ("1", 1), ("2", 2), ("3", 3)] {
+                            ("V-Squad", 4), ("v-squad", 4), ("v_squad", 4), ("v squad", 4), ("vsquad", 4), ("VSQUAD", 4),
+                            ("1", 1), ("2", 2), ("3", 3), ("4", 4)] {
             assert_eq!(preset_named(&list, hook), Some(row), "{hook}");
         }
         assert_eq!(preset_named(&list, "mutants"), None);
-        assert_eq!(preset_named(&list, "4"), None);
+        assert_eq!(preset_named(&list, "5"), None);
     }
 
     #[test]
@@ -1196,14 +1242,18 @@ mod tests {
         // the haired Ugly Mutant at the bottom (Brutus's, #667), the Subversive at the left (Hawk's), each its type in the Posse's library
         assert_eq!(by_place(&character_class::KINGMAN_POSSE),
                    named(["mp_mutant_ugly@kingman_posse", "mp_supermutant@kingman_posse", "mp_subversive_marine@kingman_posse", "mp_edward_kingman@kingman_posse"]));
+        // the V-Squad: the three campaign marines at their own slots (Gonzales 2, Stout 3, Cogburn 4), the
+        // Ferguson Platoon's Confed Marine at Tex's place (1)
+        assert_eq!(by_place(&character_class::V_SQUAD), named(["mp_corporal_stout", "mp_sgt_gonzales", "mp_private_cogburn", "mp_vsquad_marine"]));
         // the hit points are the owner's (2026-11-07), by seat top, right, bottom, left (#400 moved the troopers):
-        // 95 / 50 / 55 / 70, 95 / 95 / 75 / 70 (#667 seated the Ugly Mutant, 70 with the Filthy) and (#401 moved the Horde's boss to the right) 55 / 95 / 75 / 70
+        // 95 / 50 / 55 / 70, 95 / 95 / 75 / 70 (#667 seated the Ugly Mutant, 70 with the Filthy), (#401 moved the Horde's boss to the right) 55 / 95 / 75 / 70 and the V-Squad's 80 / 90 / 90 / 90
         let hp = |s: &character_class::Squad| s.members.iter().map(|m| m.class.hitpoints).collect::<Vec<_>>();
         assert_eq!(hp(&character_class::TERRORIST_CELL), vec![95.0, 50.0, 55.0, 70.0]);
         assert_eq!(hp(&character_class::KINGMAN_POSSE), vec![95.0, 95.0, 75.0, 70.0]);
         assert_eq!(hp(&character_class::MUTANT_HORDE), vec![55.0, 95.0, 75.0, 70.0]);
+        assert_eq!(hp(&character_class::V_SQUAD), vec![80.0, 90.0, 90.0, 90.0]);
         // the squad menu's rows after the real squads, the Posse's name the string table's (h_0f3ad7a9)
-        assert_eq!(character_class::SQUADS.map(|s| (s.name, s.name_id)), [("Terrorist Cell", None), ("Kingman Posse", Some(0x0F3A_D7A9)), ("Mutant Horde", None)]);
+        assert_eq!(character_class::SQUADS.map(|s| (s.name, s.name_id)), [("Terrorist Cell", None), ("Kingman Posse", Some(0x0F3A_D7A9)), ("Mutant Horde", None), ("V-Squad", None)]);
     }
 
     #[test]
@@ -1212,6 +1262,16 @@ mod tests {
         assert_eq!(row(5, 6), Row::Squad(5));
         assert_eq!(row(6, 6), Row::Type(0));
         assert_eq!(row(7, 0), Row::Type(7));
+    }
+
+    #[test]
+    fn a_squads_members_take_their_places_round_the_leader() {
+        // the member in Tex's place (3) at the click (None), the other three at their slots' places;
+        // an empty slot is left out
+        let full = Preset { slots: [Some(10), Some(11), Some(12), Some(13)], ..preset("Campaign squad", "common") };
+        assert_eq!(full.members(), [(10, Some(0)), (11, Some(1)), (12, Some(2)), (13, None)]);
+        let part = Preset { slots: [None, Some(20), None, Some(21)], ..preset("Part", "common") };
+        assert_eq!(part.members(), [(20, Some(1)), (21, None)]);
     }
 
     #[test]
@@ -1394,5 +1454,20 @@ mod tests {
         // (the fixture reaches long panels: its long names wrap the slot rows)
         println!("the worst of {states} states takes {worst} of {PANEL_LINES} lines");
         assert!(worst >= 20, "the worst of {states} states takes {worst} lines: the fixture isn't the worst case");
+    }
+
+    /// The list's step (`step_row`: the squad menu's keys and the NPC menu's in play): from the
+    /// first type Up goes to the last squad and Down to the next type, round at either end; the
+    /// same pick when the list is empty.
+    #[test]
+    fn a_step_moves_the_pick_through_the_squads_and_the_types() {
+        assert_eq!(step_row(Row::Type(0), -1, 6, 3), Row::Squad(5));
+        assert_eq!(step_row(Row::Type(0), 1, 6, 3), Row::Type(1));
+        assert_eq!(step_row(Row::Squad(5), 1, 6, 3), Row::Type(0));
+        assert_eq!(step_row(Row::Type(2), 1, 6, 3), Row::Squad(0));
+        assert_eq!(step_row(Row::Squad(1), 0, 6, 3), Row::Squad(1));
+        assert_eq!(step_row(Row::Squad(0), 6, 6, 3), Row::Type(0));
+        assert_eq!(step_row(Row::Squad(0), 8, 6, 3), Row::Type(2));
+        assert_eq!(step_row(Row::Type(0), 1, 0, 0), Row::Type(0));
     }
 }

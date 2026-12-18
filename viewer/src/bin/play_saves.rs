@@ -3,8 +3,9 @@
 //! store: where the files are, how they are read and written, and the records the epic's later tickets keep
 //! in them. It has no screen. The DNA unlocks save through it (#739, play_unlocks.rs: the install file's
 //! `GlobalFlags`, read as Reloaded starts and saved at a zone's and a mission's end), and the profiles'
-//! screens (#744, play_profiles.rs: the made profiles' files and the install file's last profile); the
-//! campaigns are #741's and the profiles' stats #745's.
+//! screens (#744, play_profiles.rs: the made profiles' files and the install file's last profile), and the
+//! campaigns (#741, play_campaign_saves.rs and play_campaign_menus.rs: each campaign's file, the install
+//! file's last campaign); the profiles' stats are #745's.
 //!
 //! **The game's three stores** (todo/27-saving-progress/leads.md §1), and Reloaded's file for each, in
 //! `%APPDATA%\BruteForceReloaded\saves\` (`folder_of`; the product owner's decision 3 of 2026-12-13: beside
@@ -1150,25 +1151,56 @@ impl Record for ProfileSave {
     }
 }
 
+/// The campaign file's own key for the last character the player controlled (`[campaign]
+/// last_character`): Reloaded's own, not in the original game's flag tree (its player slots,
+/// FUN_000820d0 / FUN_000823b0 / FUN_00082160, are runtime state and no campaign flag names a last
+/// character).
+const LAST_CHARACTER: &str = "last_character";
+/// The four squad characters as they are written in `last_character`: their type keys are the
+/// hashes of these names (the same four `play.rs` CHARACTERS has, with their `h(..)` keys).
+const LAST_CHARACTER_NAMES: [&str; 4] = ["brutus", "flint", "hawk", "tex"];
+
+/// `kind` as `last_character` writes it: a squad character's name, else its type key as `h_%08x`.
+fn character_text(kind: u32) -> String {
+    LAST_CHARACTER_NAMES.iter().copied().find(|n| h(n) == kind).map_or_else(|| format!("h_{kind:08x}"), str::to_string)
+}
+
+/// A `last_character` value read: a squad character's name (or any other type name hashed), or a
+/// type key written `h_%08x`; what is wrong with it.
+fn parse_character(text: &str) -> Result<u32, String> {
+    let word = text_value(text)?;
+    let word = word.trim();
+    if word.is_empty() {
+        return Err("a character needs a name".into());
+    }
+    if let Some(hex) = word.strip_prefix("h_") {
+        return u32::from_str_radix(hex, 16).map_err(|_| format!("h_{hex}: not a character type's key"));
+    }
+    Ok(h(word))
+}
+
 /// A campaign (`campaigns\<name>.toml`): its name and its whole flag tree, the saved game's `campaign`
 /// file (0x7f2c0 writes it, FUN_0007ab60 reads it; leads §1.3: the progress, the zone to resume at, the
 /// squad's slots, the cash, each mission's best and objectives). Its defaults are a new campaign's tree, common's default-gameflags.xmb
-/// (`Game::default_flags`, `SaveDefaults::gameflags`).
+/// (`Game::default_flags`, `SaveDefaults::gameflags`). Its `[campaign] last_character` is Reloaded's
+/// own (see `LAST_CHARACTER`).
 #[derive(Clone, Debug)]
 pub struct CampaignSave {
     /// its name, as the player typed it ("CAMP" h_eedaa81e + `%03d` by default, 0x7e1f0)
     pub name: String,
     /// its flag tree
     pub flags: GameFlags,
+    /// the type of the last character the player controlled, Reloaded's own (None before one was
+    /// played, or in a save written before this key); written as the `[campaign] last_character`
+    /// line and put back in control at START/RESUME and the next zone when there and alive
+    pub last_character: Option<u32>,
 }
 
 impl CampaignSave {
     /// A new campaign of this name: its tree a copy of the defaults, as 0x7e570 copies the default flags file
-    /// to a new campaign's `campaign`. (Nothing makes one yet but the tests: a new campaign's create is
-    /// #741's.)
-    #[allow(dead_code)]
+    /// to a new campaign's `campaign` (ENTER NAME's DONE makes one, #741: play_campaign_menus.rs).
     pub fn new(name: &str, defaults: &GameFlags) -> CampaignSave {
-        CampaignSave { name: name.to_string(), flags: defaults.clone() }
+        CampaignSave { name: name.to_string(), flags: defaults.clone(), last_character: None }
     }
 }
 
@@ -1181,20 +1213,36 @@ impl Record for CampaignSave {
     }
 
     fn read(name: &str, file: &SaveFile, defaults: &GameFlags, warn: &mut Warnings) -> CampaignSave {
-        for line in file.section(CAMPAIGN).into_iter().flat_map(Section::lines).filter(|l| !l.is("name")) {
+        let mut last_character = None;
+        for line in file.section(CAMPAIGN).into_iter().flat_map(Section::lines) {
+            if line.is("name") {
+                continue;
+            }
+            if line.is(LAST_CHARACTER) {
+                match parse_character(&line.value) {
+                    Ok(kind) => last_character = Some(kind),
+                    Err(why) => warn.line(line, &format!("{why}; ignored")),
+                }
+                continue;
+            }
             warn.line(line, "no such key in this build (a later build's?): its line is kept as it is");
         }
-        CampaignSave { name: name.to_string(), flags: read_flags(file.section(GAMEFLAGS), defaults, warn) }
+        CampaignSave { name: name.to_string(), flags: read_flags(file.section(GAMEFLAGS), defaults, warn), last_character }
     }
 
     fn write(&self, file: &mut SaveFile, defaults: &GameFlags) {
-        file.set_section(CAMPAIGN, vec![Line::new("name", quote(&self.name))], |l| !l.is("name"));
+        let mut lines = vec![Line::new("name", quote(&self.name))];
+        if let Some(kind) = self.last_character {
+            lines.push(Line::new(LAST_CHARACTER, quote(&character_text(kind))));
+        }
+        file.set_section(CAMPAIGN, lines, |l| !l.is("name") && !l.is(LAST_CHARACTER));
         file.set_section(GAMEFLAGS, flag_section(&self.flags, defaults, GAMEFLAGS_FILE), |l| kept_flag(l, defaults));
     }
 
     fn describe(&self, defaults: &GameFlags) -> String {
         let flags = changed_flags(&self.flags, defaults);
-        format!("{:?}: {} of its flags differ from the defaults{}", self.name, flags.len(), sample(&flags))
+        let last = self.last_character.map_or_else(|| "none".to_string(), |kind| character_text(kind));
+        format!("{:?}: {} of its flags differ from the defaults{}; last character {last}", self.name, flags.len(), sample(&flags))
     }
 }
 
@@ -1310,11 +1358,11 @@ enum Reader {
 /// `GlobalFlags` at a zone's or a mission's end (FUN_0007ba50's moments); #741 and #743 the `GlobalData` at
 /// START on a join page (0x7b5f0, from FUN_00102210; from one copy loaded as Reloaded starts, not a load at
 /// each START: saves.md), and #744 its last profile whenever the profile in force changes (Reloaded's own
-/// moment, play_profiles.rs; the game's was that START's); #741 a new campaign's `create` (0x7e570) and its `save` at a zone's and a mission's
-/// end (0x7f2c0; the ticket's moments); #744 a new profile's `create` (0x7dbc0) and its `save` from PROFILE
-/// OPTIONS' A and the OPTIONS screen's AIMING row (its Gameplay tab: Reloaded's one AIMING since #760,
-/// settings.md), where the game's 0x7df10 had its two callers, PROFILE OPTIONS' A (FUN_00105110) and its
-/// pause menu's AIMING (FUN_000f7960).
+/// moment, play_profiles.rs; the game's was that START's); #741 a new campaign's `create` (0x7e570), its
+/// `save` at START, a zone's and a mission's end (0x7f2c0, from 0x7ee90) and its `delete` (0x7e190); #744 a
+/// new profile's `create` (0x7dbc0) and its `save` from PROFILE OPTIONS' A and the OPTIONS screen's AIMING
+/// row (its Gameplay tab: Reloaded's one AIMING since #760, settings.md), where the game's 0x7df10 had its
+/// two callers, PROFILE OPTIONS' A (FUN_00105110) and its pause menu's AIMING (FUN_000f7960).
 #[derive(Resource)]
 pub struct Saves {
     /// the saves folder; None in a run that reads and writes nothing
@@ -1602,7 +1650,8 @@ impl Saves {
     /// h_1d9bd84c: `NAME_TAKEN`), and for one more than the game's limit (h_f8b6c887, h_0b883796: `count`);
     /// and as `save` is for a record that may not be saved, a built-in's name and an empty name (its notes).
     /// The file holds only the record's sections. The install file isn't created: `save` makes it. A new
-    /// profile's is ENTER NAME's DONE (#744, play_profiles.rs); a new campaign's is #741's.
+    /// profile's is its ENTER NAME's DONE (#744, play_profiles.rs), and so is a new campaign's (#741,
+    /// play_campaign_menus.rs `name_input`).
     pub fn create<R: Record>(&mut self, record: &R, defaults: &R::Defaults) -> Result<(), String> {
         let result = self.write(record, defaults, true);
         if let Err(why) = &result {
@@ -1710,7 +1759,8 @@ impl Saves {
     /// file, and the stale temporary files beside it. A file this run couldn't read may be deleted (the game's
     /// A to its message: FUN_0007bd70 deletes the file and starts from the defaults), and a new one made after
     /// (`create`; the install file's `save`). Nothing there, or no folder, is no error. SELECT PROFILE's X
-    /// deletes a profile (#744, play_profiles.rs); the campaigns' delete is #741's.
+    /// deletes a profile (#744, play_profiles.rs), and SELECT CAMPAIGN's a campaign (#741,
+    /// play_campaign_menus.rs `box_input`).
     pub fn delete(&mut self, kind: Kind, name: &str) -> Result<(), String> {
         let path = match self.path(kind, name) {
             Ok(path) => path,
@@ -1965,6 +2015,45 @@ mod tests {
         let back = saves.load::<CampaignSave>("CAMP003", &d.gameflags).unwrap().unwrap();
         assert_eq!(values(&back.flags), values(&d.gameflags));
         assert_eq!(saves.list(Kind::Campaign).names, ["CAMP001", "CAMP002", "CAMP003"]);
+    }
+
+    /// A campaign's own `[campaign] last_character`, Reloaded's own key: a squad character's name,
+    /// any other type as `h_xxxxxxxx`, read back as its type key; an older file without it gives
+    /// None, and a later save replaces the line once.
+    #[test]
+    fn a_campaign_keeps_its_last_character() {
+        let t = tree();
+        let dir = scratch("last_character");
+        let mut saves = saves_in(&dir.0);
+        let mut camp = CampaignSave::new("CAMP001", &t);
+        camp.last_character = Some(h("hawk"));
+        saves.create(&camp, &t).unwrap();
+        let text = std::fs::read_to_string(dir.0.join("campaigns/CAMP001.toml")).unwrap();
+        assert!(text.contains("\n[campaign]\nname = \"CAMP001\"\nlast_character = \"hawk\"\n"), "{text}");
+        let back = saves.load::<CampaignSave>("CAMP001", &t).unwrap().unwrap();
+        assert_eq!(back.last_character, Some(h("hawk")));
+        let mut camp = CampaignSave::new("CAMP002", &t);
+        camp.last_character = Some(0x1234_5678);
+        saves.create(&camp, &t).unwrap();
+        let back = saves.load::<CampaignSave>("CAMP002", &t).unwrap().unwrap();
+        assert_eq!(back.last_character, Some(0x1234_5678), "another type's key comes back as it was");
+        let text = std::fs::read_to_string(dir.0.join("campaigns/CAMP002.toml")).unwrap();
+        assert!(text.contains("last_character = \"h_12345678\""), "{text}");
+        let mut back = back;
+        back.last_character = Some(h("tex"));
+        saves.save(&back, &t).unwrap();
+        let text = std::fs::read_to_string(dir.0.join("campaigns/CAMP002.toml")).unwrap();
+        assert_eq!(text.matches("last_character").count(), 1, "the key is replaced, not added twice: {text}");
+        assert!(text.contains("last_character = \"tex\""), "{text}");
+        assert!(saves.said.is_empty(), "nothing to say: {:?}", saves.said);
+        // an older file without the key reads None
+        let mut old = CampaignSave::new("CAMP003", &t);
+        old.last_character = Some(h("brutus"));
+        saves.create(&old, &t).unwrap();
+        let path = dir.0.join("campaigns/CAMP003.toml");
+        let text = std::fs::read_to_string(&path).unwrap().lines().filter(|l| !l.contains("last_character")).collect::<Vec<_>>().join("\n");
+        std::fs::write(&path, text).unwrap();
+        assert_eq!(saves.load::<CampaignSave>("CAMP003", &t).unwrap().unwrap().last_character, None);
     }
 
     /// The unlocks' tree of the game (common's default-global-gameflags.xmb: 26 bools, four of them true) with

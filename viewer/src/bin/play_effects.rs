@@ -15,9 +15,12 @@
 //! `EffectSpawns`: the breaking scenery for a debris list's effect (the barrels', the rack's:
 //! play_scenery.rs, which owned the damage areas until #373 generalised them), a grenade's blast
 //! for the damage of its explosion's effect type (a Molotov's cloud, #78: `fly_grenades`), the
-//! test hook BF_TEST_EFFECT, and the tickets to come (the Supermutant's pound, #212, the Molotov
-//! Mutant's burst, #211). `start_effects` makes the look and sounds (unless the caller did) and
-//! sets the areas and shakes going; `area_damage` and `shake_view` run them.
+//! test hook BF_TEST_EFFECT, a level's spawn-trigger for the effect copy it makes when the copy's
+//! type has damage areas or shakes (#782: m01_a's blast at the wooden door, play_triggers.rs
+//! `spawn_copy`, which makes the copy's ALE effects itself), and the tickets to come (the
+//! Supermutant's pound, #212, the Molotov Mutant's burst, #211). `start_effects` makes the look and
+//! sounds (unless the caller did) and sets the areas and shakes going; `area_damage` and
+//! `shake_view` run them.
 //!
 //! **Damage areas** (FUN_0021ade0, read in full). Per frame, for each record while h_f724cb8c <
 //! the effect's age <= h_f724cb8c + `duration`: every target within `range` of the effect's place
@@ -39,6 +42,12 @@
 //! for an area, from the first tick that hits him at more than `AREA_TINT_RATE` HP a second (the Air
 //! Strike's owner, 18-20 m off, takes a few a second and gets none; nor does the Wrath of Garner's
 //! owner, hurt 30.0 a second by its second area, take11 of #200).
+//! The game's areas always deal that; two of the demo's own exceptions change what a spawn's
+//! records do: an area whose spawn spares its owner leaves them alone (`EffectSpawn::spares_owner`,
+//! #212, the ground pound), and one whose spawn is lethal kills every character it reaches on its
+//! first tick (`EffectSpawn::lethal`: the Mutant Horde's Molotov Mutant class's Self-Destruct cloud,
+//! demo-own, the product owner's request of 2026-12-17, which deals `enemies::lethal`, the victim's
+//! hit points and any stamina shield's share, at least the tick's amount, whatever its factor).
 //!
 //! **Shakes** (FUN_0021b220 then FUN_0021b620, from the same tick): for each record while its
 //! start < the effect's age <= start + `duration`, every character within `range` of the
@@ -233,6 +242,13 @@ pub struct EffectSpawn {
     /// (play_effect_skills.rs `spares`). The game's own Supermutant, an AI character, takes its own
     /// pound by its type's POWERBLADE factor 0.059 (about 4 HP of 669, #374)
     pub spares_owner: bool,
+    /// whether its damage areas kill any character they reach in one hit (the demo's, not the game's,
+    /// whose areas always deal amount x dt x falloff): the Mutant Horde's Molotov Mutant class's
+    /// Self-Destruct cloud (play_molotov_mutant.rs `lethal_blast`, played by play_effect_skills.rs
+    /// `spawn`; demo-own, the product owner's request of 2026-12-17), whose ticks deal at least
+    /// `enemies::lethal` (the victim's hit points and any stamina shield's share), where the game's
+    /// and the campaign types' cloud deals 78 FLAME a second
+    pub lethal: bool,
     /// a character its damage areas leave alone, the rider a wrecked hummer has just put out (#649, play_vehicle_wreck.rs): the
     /// demo's own, the game has no drivable hummer. None for every other effect
     pub spares: Option<Who>,
@@ -249,14 +265,31 @@ pub struct EffectSpawn {
     /// restart, FUN_0021c500, its age 0) takes the last start's away first (none is left by then: the
     /// holder waits for them, `EffectsAtWork::holds`). None for every other spawn
     pub holder: Option<Entity>,
+    /// whether the caller has made its look already (#782): a spawn-trigger's effect copy, whose ALE
+    /// effects play_triggers.rs `spawn_copy` makes by the copies' own rules (their user parameter, the
+    /// ones that never end), and its light effect only for a copy that stays (#631): a blast's light
+    /// (m01_a's door blast's h_0f220d41) isn't made, as before #782. Here only its sounds (in 3D at its
+    /// place, as FUN_0021abe0 asks FUN_00179250 for them), its push to the loose bodies, its damage
+    /// areas and its shakes are started, the rest of what the effect object's tick runs (0x21b7a0:
+    /// FUN_0021abe0, FUN_0021ade0, FUN_0021b220). False for every other spawn
+    pub ale_made: bool,
 }
 
 impl EffectSpawn {
     /// Effect type `kind` started at `at` with all it has: its look, its sounds, its damage areas
     /// and its shakes, unturned, from no breakable object, by the game's rules.
     pub fn new(kind: u32, at: Vec3) -> Self {
-        EffectSpawn { kind, at, origin: at, rotation: Quat::IDENTITY, source: None, look: true, owner: None, slot: false, spares_owner: false, spares: None, user: 0.0,
-                      rules: Rules::Game, holder: None }
+        EffectSpawn { kind, at, origin: at, rotation: Quat::IDENTITY, source: None, look: true, owner: None, slot: false, spares_owner: false, lethal: false, spares: None, user: 0.0,
+                      rules: Rules::Game, holder: None, ale_made: false }
+    }
+
+    /// Effect type `kind` as a spawn-trigger's copy at `at` turned by `rotation` (#782): the copy's
+    /// look is made by play_triggers.rs `spawn_copy` (`ale_made`), so this starts its sounds (in 3D),
+    /// its push, its damage areas and its shakes, by the game's rules (FUN_00209620 places the copy,
+    /// FUN_000dfd90 puts it into the world, and the world ticks it from then: 0x21b7a0), owned by
+    /// nobody (the copy's +0xcc stays empty: neither function sets it).
+    pub fn of_trigger(kind: u32, at: Vec3, rotation: Quat) -> Self {
+        EffectSpawn { rotation, ale_made: true, ..Self::new(kind, at) }
     }
 
     /// Effect type `kind` started by a skill's spawner (FUN_0013e410 -> FUN_0013e600,
@@ -402,6 +435,9 @@ struct Area {
     slot: bool,
     /// whether it leaves its owner alone (`EffectSpawn::spares_owner`): the demo's ground pound
     spares_owner: bool,
+    /// whether it kills any character it reaches in one hit (`EffectSpawn::lethal`): the Mutant
+    /// Horde's Molotov Mutant class's cloud, whose ticks deal `enemies::lethal` (`area_damage`)
+    lethal: bool,
     /// the character it leaves alone (`EffectSpawn::spares`, #649)
     spares: Option<Who>,
     /// the rules it started by (`Rules`): the point of a character it measures to
@@ -456,8 +492,10 @@ pub(super) struct EffectsAtWork {
     /// the shakes running, one per `<shake>` record
     shakes: Vec<ShakeRun>,
     /// effect sounds waiting for their delay: (s left, id, where, the staying effect that holds it:
-    /// `EffectSpawn::holder`, #691)
-    sounds: Vec<(f32, u32, Vec3, Option<Entity>)>,
+    /// `EffectSpawn::holder`, #691; whether it plays in 3D at its place by its library entry's
+    /// distances, as FUN_0021abe0 asks FUN_00179250 for it: a spawn-trigger's copy's, #782, where the
+    /// other spawns' keep the blasts' rule, `blast_volume`)
+    sounds: Vec<(f32, u32, Vec3, Option<Entity>, bool)>,
     /// BF_TEST_EFFECT's entries started so far
     test_fired: usize,
     /// the sim time the shake last reported to BF_SHAKE_LOG (negative: not yet)
@@ -492,7 +530,7 @@ impl EffectsAtWork {
             }
             Some(None) => false,
         });
-        self.sounds.retain_mut(|(_, _, at, holder)| match holder.map(&place) {
+        self.sounds.retain_mut(|(_, _, at, holder, _)| match holder.map(&place) {
             None => true,
             Some(Some(now)) => {
                 *at = now;
@@ -662,19 +700,30 @@ fn ale_runs(duration: f32) -> f32 {
 /// and played once where it's asked for, with the rules the triggers' effects have. A request with a
 /// holder (`EffectSpawn::holder`: a staying effect of the map editor's starting, or starting again,
 /// #691) has its ALE effects and light made by the holder: here its sounds, its push, and its areas
-/// and shakes in place of those of its last start.
+/// and shakes in place of those of its last start. A spawn-trigger's copy (`EffectSpawn::ale_made`,
+/// #782) has its look made by play_triggers.rs `spawn_copy`: here its sounds, its push, its areas and
+/// its shakes; its sounds play in 3D at its place by their library entries' distances (a `WorldSound`,
+/// FUN_0021abe0 -> FUN_00179250), where every other spawn's are heard by the blasts' rule
+/// (`blast_volume`).
 #[allow(clippy::too_many_arguments)]
 fn start_effects(mut commands: Commands, time: Res<Time>, mut spawns: ResMut<EffectSpawns>, mut work: ResMut<EffectsAtWork>, mut game: ResMut<GameData>,
                  mut ale: Option<ResMut<bf_viewer::ale_fx::AleAssets>>, (mut images, mut materials): (ResMut<Assets<Image>>, ResMut<Assets<StandardMaterial>>),
                  mut player: ResMut<Player>, mut loose: ResMut<super::pickups::Blasts>) {
     let dt = frame_dt(&time);
     let p = &mut *player;
-    work.sounds.retain_mut(|(left, id, at, _)| {
+    work.sounds.retain_mut(|(left, id, at, _, placed)| {
         *left -= dt;
         if *left <= 0.0 {
-            // heard from the turret's view while the player runs one (play_turret_control.rs
-            // `listener`, #477), else from the player
-            p.sound_queue.push((*id, blast_volume(*at, turret_control::listener().or_else(super::vehicles::listener).unwrap_or(p.position))));
+            if *placed {
+                // a spawn-trigger's copy's (#782): a one-shot 3D play at the effect's place, heard by its
+                // library entry's distances (FUN_0021abe0 -> FUN_00179250(world+0x208, id, 5), as
+                // play_turret_gun.rs plays a turret muzzle effect's)
+                p.world_sounds.push(WorldSound { id: *id, at: Some(*at), volume: None, pitch: 0.0, kind: super::turret_gun::KIND_EFFECT, gait: 0.0 });
+            } else {
+                // heard from the turret's view while the player runs one (play_turret_control.rs
+                // `listener`, #477), else from the player
+                p.sound_queue.push((*id, blast_volume(*at, turret_control::listener().or_else(super::vehicles::listener).unwrap_or(p.position))));
+            }
         }
         *left > 0.0
     });
@@ -684,9 +733,9 @@ fn start_effects(mut commands: Commands, time: Res<Time>, mut spawns: ResMut<Eff
             // not an effect type: an ALE effect named by its hash, one of the unused ones the object
             // menu lists (play_testfx.rs, #397), played once where it's asked for, as the effects
             // triggers make are (`load_recorded_facing`: the game's count, shapes and facing). Only
-            // looked up where the caller leaves the look to this system (`look`) and the ALE assets
-            // are there
-            let looked_up = if s.look { ale.as_deref_mut() } else { None };
+            // looked up where the caller leaves the look to this system (`look`, and not a spawn-trigger's
+            // copy, whose look is made: `ale_made`, #782) and the ALE assets are there
+            let looked_up = if s.look && !s.ale_made { ale.as_deref_mut() } else { None };
             match looked_up.map(|ale| ale.load_recorded_facing(&mut game.0, &mut images, &mut materials, s.kind)) {
                 Some(Some(c)) => {
                     let estimate = c.duration();
@@ -718,7 +767,9 @@ fn start_effects(mut commands: Commands, time: Res<Time>, mut spawns: ResMut<Eff
             work.sounds.retain(|w| w.3 != Some(holder));
         }
         if s.look {
-            if let Some(ale) = ale.as_deref_mut().filter(|_| s.holder.is_none()) {
+            // (none made for a staying effect's start, whose holder makes them, nor for a spawn-trigger's
+            // copy, whose ALE effects play_triggers.rs `spawn_copy` has made: `ale_made`, #782)
+            if let Some(ale) = ale.as_deref_mut().filter(|_| s.holder.is_none() && !s.ale_made) {
                 // (each with its creation-time, `EffectType::starts`: the object makes an entry's effect
                 // at once only when it is 0, the others when its age reaches it, FUN_00219fc0 as
                 // ale_fx.rs `StartAfter` has it: the Air Strike's six shell effects at 2 s, its
@@ -756,11 +807,11 @@ fn start_effects(mut commands: Commands, time: Res<Time>, mut spawns: ResMut<Eff
                 }
             }
             for &(id, delay, _, _) in &fx.sounds {
-                work.sounds.push((delay, id, s.at, s.holder));
+                work.sounds.push((delay, id, s.at, s.holder, s.ale_made));
             }
         }
         for dmg in &fx.damage {
-            work.areas.push(Area { effect: s.kind, source: s.source, at: s.at, origin: s.origin, owner: s.owner, slot: s.slot, spares_owner: s.spares_owner, spares: s.spares,
+            work.areas.push(Area { effect: s.kind, source: s.source, at: s.at, origin: s.origin, owner: s.owner, slot: s.slot, spares_owner: s.spares_owner, lethal: s.lethal, spares: s.spares,
                                    rules: s.rules, damage: *dmg,
                                    clock: Clock { wait: s.wait() + dmg.delay, age: 0.0 }, victims: vec![], tinted: false, holder: s.holder });
             // loose bodies about (pickups, earlier debris) are thrown by it: the push its damage
@@ -777,6 +828,7 @@ fn start_effects(mut commands: Commands, time: Res<Time>, mut spawns: ResMut<Eff
         if log {
             let look = match (s.look, s.holder) {
                 (true, Some(_)) => format!("ALE effects run by the map editor's placement (it stays), {} sounds", fx.sounds.len()),
+                (true, None) if s.ale_made => format!("ALE effects run by the spawn-trigger's copy, {} sounds", fx.sounds.len()),
                 (true, None) => format!("ALE effects run {runs:.2} s, {} sounds", fx.sounds.len()),
                 (false, _) => "the caller plays its look".to_string(),
             };
@@ -867,7 +919,7 @@ fn start_body_effects(mut commands: Commands, mut requests: ResMut<BodyRequests>
                             Name::new(format!("{what} on {who}"))));
         }
         for &(id, delay, _, _) in &fx.sounds {
-            work.sounds.push((delay, id, at.translation, None));
+            work.sounds.push((delay, id, at.translation, None, false));
         }
         if log_damage() || log_body() {
             println!("t {:.2}: {what} (h_{:08x}) put on {who} at {:.2}: ALE effects {:?}, {} sounds, user parameter {}, bounds {:?}", player.sim_time, r.kind,
@@ -970,6 +1022,13 @@ fn area_damage(time: Res<Time>, mut work: ResMut<EffectsAtWork>, mut scenery: Re
                 hit = hit.source(owner);
             }
             let amount = hit.on(u, &game.0, &difficulty);
+            // (the Mutant Horde's Molotov Mutant class's cloud is an instant kill, demo-own, the product
+            // owner's request of 2026-12-17: the victim's hit points and any stamina shield's share,
+            // `enemies::lethal`, at least the tick's amount, whatever its FLAME factor - as the test
+            // map's instant kill raises a blast's `hurt_by_blast`; an area not lethal keeps its amount.
+            // A driver parked in a hummer is safe from it as from any other hit, `vehicles::safe_inside`,
+            // #649: `hit.on` gave 0 and the lethal boost leaves that be)
+            let amount = if a.lethal && !super::vehicles::safe_inside(u) { super::enemies::lethal(u).max(amount) } else { amount };
             if amount <= 0.0 {
                 continue;
             }
@@ -1011,8 +1070,8 @@ fn area_damage(time: Res<Time>, mut work: ResMut<EffectsAtWork>, mut scenery: Re
                                        hit.step, if hit.victim_power != 1.0 { format!(", x{:.2} its power-up", hit.victim_power) } else { String::new() },
                                        u.health, u.max_health);
                 if detail {
-                    line += &format!(" [age {:.3} (+{:.3}), falloff {} share {:.3}, type {} x{:.3}, push {}{}]", to, to - from, a.damage.falloff,
-                                     falloff(&a.damage, 1.0, d), a.damage.damage_type, hit.vulnerability, a.damage.push, if u.dead { ", killed" } else { "" });
+                    line += &format!(" [age {:.3} (+{:.3}), falloff {} share {:.3}, type {} x{:.3}, push {}{}{}]", to, to - from, a.damage.falloff,
+                                     falloff(&a.damage, 1.0, d), a.damage.damage_type, hit.vulnerability, a.damage.push, if a.lethal { ", instant kill" } else { "" }, if u.dead { ", killed" } else { "" });
                 }
                 println!("{line}");
             }
@@ -1125,7 +1184,7 @@ mod tests {
     fn a_waiting_sound_follows_its_holder() {
         let (kept, gone) = (Entity::from_raw(7), Entity::from_raw(8));
         let mut work = EffectsAtWork {
-            sounds: vec![(1.5, 1, Vec3::ZERO, Some(kept)), (1.5, 2, Vec3::ZERO, Some(gone)), (0.5, 3, Vec3::X, None)],
+            sounds: vec![(1.5, 1, Vec3::ZERO, Some(kept), false), (1.5, 2, Vec3::ZERO, Some(gone), false), (0.5, 3, Vec3::X, None, false)],
             ..default()
         };
         work.follow_holders(|h| (h == kept).then_some(Vec3::new(4.0, 0.0, -2.0)));
@@ -1139,11 +1198,11 @@ mod tests {
     #[test]
     fn a_holder_is_held_while_its_last_start_runs() {
         let (fire, other) = (Entity::from_raw(7), Entity::from_raw(8));
-        let area = |holder| Area { effect: 0, source: None, at: Vec3::ZERO, origin: Vec3::ZERO, owner: None, slot: false, spares_owner: false, spares: None,
+        let area = |holder| Area { effect: 0, source: None, at: Vec3::ZERO, origin: Vec3::ZERO, owner: None, slot: false, spares_owner: false, lethal: false, spares: None,
                                    rules: Rules::Game, damage: cloud(), clock: Clock { wait: 2.0, age: 0.0 }, victims: vec![], tinted: false, holder };
         let shake = |holder| ShakeRun { effect: 0, at: Vec3::ZERO, clock: Clock { wait: 0.0, age: 0.5 }, rules: Rules::Game, holder,
                                         shake: EffectShake { start: 0.0, duration: 1.0, range: 10.0, falloff: 1, from: 1.0, to: 0.0 } };
-        let mut work = EffectsAtWork { areas: vec![area(Some(other)), area(None)], shakes: vec![shake(None)], sounds: vec![(1.0, 1, Vec3::ZERO, None)],
+        let mut work = EffectsAtWork { areas: vec![area(Some(other)), area(None)], shakes: vec![shake(None)], sounds: vec![(1.0, 1, Vec3::ZERO, None, false)],
                                        ..default() };
         assert!(!work.holds(fire));
         work.areas.push(area(Some(fire)));
@@ -1152,7 +1211,7 @@ mod tests {
         work.shakes.push(shake(Some(fire)));
         assert!(work.holds(fire));
         work.shakes.pop();
-        work.sounds.push((1.0, 2, Vec3::ZERO, Some(fire)));
+        work.sounds.push((1.0, 2, Vec3::ZERO, Some(fire), false));
         assert!(work.holds(fire) && work.holds(other));
     }
 
@@ -1170,6 +1229,20 @@ mod tests {
         let mut c = Clock { wait: 0.0667, age: 0.0 };
         assert_eq!(c.step(0.0667), Some((0.0, 0.0)));
         assert_eq!(c.step(0.0667), Some((0.0, 0.0667)));
+    }
+
+    /// A spawn-trigger's copy (#782, m01_a's blast h_1ce6167d at its trigger's place) keeps its look
+    /// on, so its sounds play and its push throws the loose bodies, but its ALE effects are the
+    /// trigger's (`ale_made`); it starts by the game's rules, turned as its trigger, owned by nobody.
+    #[test]
+    fn a_trigger_copy_has_its_look_made() {
+        let turn = Quat::from_rotation_y(1.0);
+        let s = EffectSpawn::of_trigger(0x1CE6_167D, Vec3::new(20.48, 115.05, -11.68), turn);
+        assert!(s.ale_made && s.look && s.holder.is_none());
+        assert_eq!((s.rules, s.owner, s.source, s.rotation), (Rules::Game, None, None, turn));
+        assert_eq!(s.origin, s.at);
+        assert_eq!(s.wait(), 0.0);
+        assert!(!EffectSpawn::new(0x1CE6_167D, Vec3::ZERO).ale_made, "the other spawns make their own look");
     }
 
     /// The whole second of a damage area deals the amount, however the frames split it: 78 FLAME

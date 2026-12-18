@@ -44,8 +44,10 @@
 //!
 //! As it opens (0x106ef0): the cutscene bit set; on success the mission's results saved
 //! (FUN_00106d10; the status line's "Saving...", "Saving...", "Saving Campaign...", 1 s each:
-//! take12; of what it saves Reloaded keeps only the DNA unlocks, which its end, the session's
-//! mission end 0x7ec40, writes with FUN_0007ba50: play_unlocks.rs, #739); the view cut to the
+//! take12; of what it saves Reloaded keeps the results (`record_mission_results`, #742), then the
+//! campaign, which its end, the session's mission end 0x7ec40, saves for the next mission's first zone
+//! (play_campaign_saves.rs, #741), and after it the DNA unlocks, FUN_0007ba50: play_unlocks.rs, #739);
+//! the view cut to the
 //! level's end camera, the letterbox in at once and a 1 s fade from black (FUN_001092e0; take12:
 //! 358.42-359.40 s).
 //!
@@ -96,9 +98,9 @@
 //! stop, hold (the sink's state read back), release (its `own` each frame) and despawn; and, in every
 //! state, the end screen's voices with their sinks' state whenever that changes (`log_voices`).
 //!
-//! Not done: the system-link variants (only the host may go on: h_180269c9 ...); the mission's
-//! results written to the save (FUN_00106d10, the session's +0x1e0: score, max-score, the award
-//! bits); the box's pause of the game and of its other sounds.
+//! Not done: the system-link variants (only the host may go on: h_180269c9 ...); a mission-wide
+//! no-loss count (the bit uses this level's losses; save-game/h_08b97eea isn't written, #742); the
+//! box's pause of the game and of its other sounds.
 
 use bevy::input::InputSystem;
 use bf_viewer::bf::character::Game;
@@ -573,7 +575,7 @@ fn numbers(campaign: &flags::Campaign, max_score: f32) -> Numbers {
 /// The end screen opens (0x106ef0 and FUN_001070b0, see the module notes): when the flow says so.
 #[allow(clippy::too_many_arguments)]
 fn build(mut commands: Commands, mode: Res<MissionMode>, mut menu: ResMut<EndMenu>, mut game: ResMut<GameData>, mut images: ResMut<Assets<Image>>,
-         campaign: Res<flags::Campaign>, map: Res<MapLevel>, mut cutscenes: ResMut<script::Cutscenes>, mut fade: ResMut<Fade>,
+         mut campaign: ResMut<flags::Campaign>, player: Res<Player>, map: Res<MapLevel>, mut cutscenes: ResMut<script::Cutscenes>, mut fade: ResMut<Fade>,
          mut console: ResMut<Console>, found: Res<super::super::pickups::DnaFound>, mut unlocks: super::super::unlocks::Keep) {
     if !mode.menu_open || menu.open {
         return;
@@ -718,15 +720,35 @@ fn build(mut commands: Commands, mode: Res<MissionMode>, mut menu: ResMut<EndMen
     out.presses = read_presses();
     *menu = out;
     // 0x106ef0: the cutscene bit; on success the results saved (the status line: take12's three
-    // lines) and, at FUN_00106d10's end, the session's mission end (0x7ec40) keeps the DNA unlocks
-    // (FUN_0007ba50, play_unlocks.rs; the game's after its campaign save, which is #741's);
+    // lines, kept as the take has them, whatever is written: its "Saving..." 358.4-360.4 s is the
+    // code's 0x7ee90 (1 s) and FUN_0007ba50 (0.5 s), the other half second open) and, at
+    // FUN_00106d10's end, the session's mission end (0x7ec40): the campaign saved for the next
+    // mission's first zone
+    // (play_campaign_saves.rs `mission_end`, #741), then, only when it wrote (0x7ece3), the DNA
+    // unlocks (FUN_0007ba50, play_unlocks.rs); none for a level no mission's zone is (no mission to
+    // end: an empty level would read as the last mission's end and mark the campaign finished);
     // FUN_001092e0: the end camera, the letterbox in at once, a 1 s fade from black
     script::set_cutscene(true);
     if success {
+        // (Reloaded's own: the mission's end save keeps the character in control as the last played,
+        // unless it is a joined extra marine: then the mission's leader stays, so the next mission
+        // starts as tex)
+        campaign.controlled(player.kind);
+        // (#742: the mission's result goes into the campaign's flags before its end saves them:
+        // the best and max scores, then the medals this difficulty earned, the DNA and the
+        // no-loss run; FUN_00106d10's save at 0x7ec40 follows it)
+        let difficulty = campaign.difficulty;
+        campaign.record_mission_results(mode.mission, n.earned, n.max as i32, difficulty, dna.is_some(), n.lost == 0, mode.clock);
         for (text, secs) in [(S_SAVING, 1.0), (S_SAVING, 1.0), (S_SAVING_CAMPAIGN, 1.0)] {
             console.say(&s(game, text), secs);
         }
-        unlocks.save("the mission's end (0x7ec40, from FUN_00106d10)", mode.clock);
+        let here = game.missions.missions.iter().find(|m| m.id == mode.mission).and_then(|m| m.zones.get(mode.zone)).map(|z| z.file.clone());
+        if let Some(here) = here {
+            let (_, wrote) = super::super::campaign_saves::mission_end(&mut campaign, &game.missions, &game.default_flags, unlocks.saves(), &here);
+            if wrote {
+                unlocks.save("the mission's end (0x7ec40, from FUN_00106d10)", mode.clock);
+            }
+        }
     }
     cutscenes.end_view(mode.end_camera);
     fade.start(1.0, false);
@@ -885,7 +907,7 @@ fn clear_keys_and_clicks(keys: &mut ButtonInput<KeyCode>, mouse: &mut ButtonInpu
 }
 
 /// Take the frame's presses off the game: a key, a click or a pad button just pressed is cleared,
-/// so what the end screen took is not also the demo's own (Backspace's `back_to_menu`).
+/// so what the end screen took is not also the demo's own (a click's fire, `back_to_menu`).
 pub(crate) fn clear_presses(keys: &mut ButtonInput<KeyCode>, mouse: &mut ButtonInput<MouseButton>, pads: &mut Query<&mut Gamepad>) {
     clear_keys_and_clicks(keys, mouse);
     for mut g in pads.iter_mut() {
@@ -906,8 +928,8 @@ fn input(mut commands: Commands, mut menu: ResMut<EndMenu>, mut keys: ResMut<But
         return;
     }
     // a choice waits for its fade (Clone Squad's): the menu is gone and takes no press, but the
-    // frame's presses are still not the game's: a Backspace would reach `back_to_menu` and leave
-    // at once, with no quit box (#266's review)
+    // frame's presses are still not the game's: they reach no reader of the game's (a Backspace,
+    // a click), with no quit box (#266's review)
     if menu.leaving {
         clear_presses(&mut keys, &mut mouse, &mut pads);
         return;
@@ -1153,8 +1175,8 @@ mod tests {
     }
 
     /// The menu's presses are taken off the game, also while a choice waits for its fade (Clone
-    /// Squad's: #266's review): a Backspace just pressed (`back_to_menu` reads it in `Update`) and a
-    /// click are no longer just pressed once cleared, and the key stays held.
+    /// Squad's: #266's review): a Backspace just pressed (what `back_to_menu` reads in `Update`)
+    /// and a click are no longer just pressed once cleared, and the key stays held.
     #[test]
     fn the_menus_presses_are_taken_off_the_game() {
         let mut keys = ButtonInput::<KeyCode>::default();

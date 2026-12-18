@@ -1,4 +1,4 @@
-//! The front end, after the game's own (todo/ video): the title (START), the main menu
+//! The front end, after the game's own (todo/ video): the title (START, DEMOS), the main menu
 //! (CAMPAIGN, the demo's MULTIPLAYER and EDITOR, OPTIONS, CREDITS) and SELECT MISSION, a
 //! carousel of the chosen mode's maps from the game's level list (campaign-bf.xmb `Type`: the
 //! deathmatch arenas mp*, the squad deathmatch maps sdm_*) with each one's name, planet and
@@ -9,14 +9,18 @@
 //! (common/game-options-en.xmb), menu music (menu_dub1) and menu sounds (the global-sounds of
 //! game-options, played from the common sound bank).
 //!
+//! The title's DEMOS opens the Xbox "Game Demos" launcher (demos.xbe, Microsoft's CDX disc
+//! launcher): its Demos and Videos menus, previews, descriptions and videos, from its own
+//! files converted once (play_demos.rs, tools/convert_demos.py, docs/menu.md).
+//!
 //! CAMPAIGN leads on to the campaign path (CAMPAIGN TYPE to JOIN CAMPAIGN, then a new campaign's
 //! first mission: play_campaign_menus.rs, #226). MULTIPLAYER (#310, the demo's own entry: the game
 //! lists DEATHMATCH and SQUAD DEATHMATCH on its main menu) opens a submenu drawn like CAMPAIGN
 //! TYPE (play_multiplayer_menu.rs) with those two; each goes on to its maps (the game's mode
 //! panel, split-screen / System Link, is skipped). Choosing a map shows the LOADING screen while
 //! the map loads on a thread, then plays it in the same window (deathmatch alone, without the
-//! radar). In the game, Backspace comes back here, to the map it left: SELECT MISSION, and Back
-//! from it the submenu on that mode, and Back from the submenu the main menu on MULTIPLAYER.
+//! radar). A match's end comes back here, to the map it left: SELECT MISSION, and Back from it
+//! the submenu on that mode, and Back from the submenu the main menu on MULTIPLAYER.
 //! EDITOR (#193, the demo's own entry) opens the map editor's menu (#309, play_editor_menu.rs, drawn
 //! like CAMPAIGN TYPE): CREATE LEVEL (a new map on the test floor, its ground's size and texture chosen
 //! first), LOAD LEVEL (a saved map, which can be renamed or deleted there too), IMPORT LEVEL (a game
@@ -34,8 +38,9 @@
 //! (reset the tab) and Q / E, LB / RB (the tabs), a held direction repeating there; on the editor's
 //! LOAD LEVEL Delete / the pad's X (delete; R isn't, the product owner's call) and Y / the pad's Y
 //! (rename), its question's Y and N, and the rename's and CREATE LEVEL's name's typing (play_editor_menu.rs); the mouse picks and clicks (the main menu, the
-//! MULTIPLAYER submenu, OPTIONS and the editor's menu, not the campaign path), and its wheel scrolls
-//! the editor's lists.
+//! MULTIPLAYER submenu and its SELECT MISSION carousel, the campaign path's screens, OPTIONS and
+//! the editor's menu), and its wheel scrolls SELECT MISSION's carousel (up previous, down next)
+//! and the editor's lists.
 //!
 //! Test hook BF_MENU_PRESS=<key>@<s>[:<held s>][;...] presses keys (a, b, x, up, down, left, right,
 //! start, tab_prev, tab_next; the editor's menu's y, n, delete, erase, done, and type=<text>, its
@@ -314,6 +319,8 @@ enum Screen {
     /// the map editor's menu (#309, play_editor_menu.rs): the menu, CREATE LEVEL, LOAD LEVEL (and a
     /// saved map's rename), IMPORT LEVEL
     Editor(editor_menu::Page),
+    /// the Xbox "Game Demos" launcher (play_demos.rs): demos.xbe's CDX screen
+    Demos,
 }
 
 /// The front end's state: the screen, the main menu's selection, the MULTIPLAYER submenu's,
@@ -321,6 +328,8 @@ enum Screen {
 #[derive(Resource, Default)]
 struct Menu {
     screen: Screen,
+    /// the title's selected entry: 0 START, 1 DEMOS
+    title: usize,
     main: usize,
     /// the MULTIPLAYER submenu's entry (`multiplayer::MODES`: 0 DEATHMATCH, 1 SQUAD DEATHMATCH)
     multi: usize,
@@ -337,6 +346,8 @@ struct Menu {
     /// the map editor's menu's entry and its screens' choices (#309), kept while a session opened
     /// from it runs, for the way back
     editor: editor_menu::State,
+    /// the Game Demos launcher's list, picks and popup (play_demos.rs)
+    demos: demos::State,
 }
 
 impl Menu {
@@ -370,7 +381,7 @@ pub(crate) struct Assets2 {
     buttons: Handle<Image>,
     button_rects: Vec<Rect>,
     logo: Option<Handle<Image>>,
-    /// the squad page's squads (#420: game-options' five, then the demo's three)
+    /// the squad page's squads (#420: game-options' five, then Reloaded's four)
     squads: Vec<multiplayer::SquadRow>,
     /// the panel's pieces: picture, place, size
     panel: Vec<(Handle<Image>, Vec2, Vec2)>,
@@ -429,14 +440,21 @@ struct Ui {
 }
 
 /// Something to point at: a main menu entry, an entry of the MULTIPLAYER submenu (its index in
-/// `multiplayer::MODES`), a map of the carousel (offset from the middle), or something of the map
-/// editor's menu (#309: an entry, a row, an arrow, a legend, a key).
+/// `multiplayer::MODES`), a map of the carousel (offset from the middle), something of the map
+/// editor's menu (#309: an entry, a row, an arrow, a legend, a key), or something of the campaign
+/// path's screens (play_campaign_menus.rs `Target`: a button, a row, an arrow, a legend, a key,
+/// the mission carousel, the ready quadrant).
 #[derive(Component, Clone, Copy)]
 enum Item {
     Main(usize),
     Mode(usize),
     Carousel(i32),
     Editor(editor_menu::Target),
+    Campaign(campaign::Target),
+    /// a row of the Game Demos launcher's current list (its index in that list)
+    Demos(usize),
+    /// the full-screen target that closes the Game Demos launcher's popup
+    DemosPopup,
 }
 
 /// The front end's data, gathered from the game data (on the boot thread, or before a map
@@ -463,6 +481,8 @@ pub struct MenuData {
     /// the map editor's menu's levels and the Game its ground textures are read from (#309,
     /// play_editor_menu.rs)
     editor: editor_menu::EditorData,
+    /// the Xbox Game Demos launcher's raw assets (play_demos.rs)
+    demos: demos::DemosData,
 }
 type Rgba = (u32, u32, Vec<u8>);
 /// a map of the menu: file, title, players, planet, text, preview
@@ -511,8 +531,8 @@ pub fn gather(game: &mut Game, data_dir: &Path) -> MenuData {
     // the squad page's squads (#420): game-options' squad deathmatch squads in the file's order
     // (Brute Force, Feral Hunting Pack, Shrike Raiders, Seer Coven, Ferguson Platoon), each member
     // named by the character its `<squad>` entry names and each with its portrait, the entry's
-    // `<squad image>` (a texture of common's); then the demo's three squads of classes
-    // (character_class::SQUADS: Terrorist Cell, Kingman Posse, Mutant Horde), each member the class
+    // `<squad image>` (a texture of common's); then Reloaded's four squads of classes
+    // (character_class::SQUADS: Terrorist Cell, Kingman Posse, Mutant Horde, V-Squad), each member the class
     // of its seat, named as the loaded type's
     let (option, option_squads) = (game.option_characters.clone(), game.option_squads.clone());
     let name_of = |a: u32| option.iter().find(|c| c.archetype == a)
@@ -530,13 +550,14 @@ pub fn gather(game: &mut Game, data_dir: &Path) -> MenuData {
         let members: Vec<String> = s.members.iter().map(|m| demo_class_name(m.class.key)).collect();
         // (the Kingman Posse's portrait is the cut squad's group picture h_19f9d1f0 of the front
         // end's splash_screen library: a trooper with a rifle, mutant1, the supermutant and Kingman;
-        // the data has no picture for the other two demo squads)
+        // the data has no picture for the other three Reloaded squads)
         let picture = if s.library == "kingman_posse" { rgba(game, 0x19F9_D1F0) } else { None };
         squads.push(multiplayer::SquadData { name, members, picture });
     }
     let campaign = campaign::gather(game);
     let editor = editor_menu::gather(game);
-    MenuData { maps, strings, logo, atlas, arrow, ring, panel, body, buttons, waves, music, frames, squads, campaign, editor }
+    let demos = demos::gather();
+    MenuData { maps, strings, logo, atlas, arrow, ring, panel, body, buttons, waves, music, frames, squads, campaign, editor, demos }
 }
 
 /// A demo class's name on the squad page: its key's words as the demo's notes name the cut
@@ -553,13 +574,17 @@ fn demo_class_name(key: &str) -> String {
         "mp_mutant_molotov" => "Molotov Mutant",
         "mp_mutant_ugly" => "Ugly Mutant",
         "mp_mutant_filthy" => "Filthy Mutant",
+        "mp_vsquad_marine" => "Confed Marine",
+        "mp_sgt_gonzales" => "Sgt. Gonzales",
+        "mp_corporal_stout" => "Corporal Stout",
+        "mp_private_cogburn" => "Private Cogburn",
         other => other,
     }.to_string()
 }
 
 /// Put the front end's data in the world (its pictures and sounds as assets).
 pub fn install(world: &mut World, data: MenuData) {
-    let MenuData { maps, strings, logo, atlas, arrow, ring, panel, body, buttons, mut waves, mut music, frames, squads, campaign, editor } = data;
+    let MenuData { maps, strings, logo, atlas, arrow, ring, panel, body, buttons, mut waves, mut music, frames, squads, campaign, editor, demos } = data;
     campaign::install(world, campaign);
     editor_menu::install(world, editor);
     let mut images = world.resource_mut::<Assets<Image>>();
@@ -614,6 +639,8 @@ pub fn install(world: &mut World, data: MenuData) {
     world.insert_resource(assets);
     world.insert_resource(sfx);
     world.insert_resource(MenuMedia { music, frames: Arc::new(Frames::Held(frames)) });
+    let demos = demos::install(world, demos);
+    world.insert_resource(demos);
 }
 
 /// The front end, in bf_play's app: starting up (AppState::Boot: the loading screen at once,
@@ -641,8 +668,10 @@ pub fn plugin(app: &mut App) {
         // (a briefing's movies take the screen: what the boot or the menu put up goes)
         .add_systems(OnEnter(super::AppState::Briefing), (close_boot, close_menu))
         .init_resource::<options::Clocks>()
+        .init_resource::<demos::PreviewClock>()
         .init_resource::<campaign::Clicked>()
-        .add_systems(Update, (fit, play_movie, input, build, animate, campaign::animate, options::animate, finish_loading, finish_credits).chain()
+        .add_systems(Update, (fit, play_movie, input, build, demos::animate, animate, campaign::animate, options::animate, finish_loading,
+                              finish_credits, demos::finish_video, demos::preview).chain()
             .run_if(in_menu.clone()))
         // (the screenshot hook runs on into a map, to see it)
         .add_systems(Update, shot.after(finish_loading))
@@ -857,13 +886,16 @@ fn play_movie(time: Res<Time>, movie: Option<ResMut<Movie>>, mut images: ResMut<
 }
 
 /// What the player asked for this frame (`start`: the pad's START, which JOIN CAMPAIGN tells from
-/// A; elsewhere it selects; `x`, `tab_prev`, `tab_next`: the OPTIONS screen's reset and tabs, #507).
+/// A; elsewhere it selects; `x`, `tab_prev`, `tab_next`: the OPTIONS screen's reset and tabs, #507;
+/// `wheel`: the mouse wheel's turns, SELECT MISSION's carousel).
 #[derive(Default, PartialEq)]
 struct Asked {
     up: bool,
     down: bool,
     left: bool,
     right: bool,
+    /// the mouse wheel's turns this frame (up positive, down negative): SELECT MISSION's carousel
+    wheel: i32,
     select: bool,
     back: bool,
     start: bool,
@@ -915,6 +947,7 @@ fn read_keys(keys: &ButtonInput<KeyCode>, pads: &Query<&Gamepad>, typing: bool, 
         down: any(if typing { &DOWN[..1] } else { &DOWN[..] }, &[GamepadButton::DPadDown]),
         left: any(if typing { &LEFT[..1] } else { &LEFT[..] }, &[GamepadButton::DPadLeft]),
         right: any(if typing { &RIGHT[..1] } else { &RIGHT[..] }, &[GamepadButton::DPadRight]),
+        wheel: 0,
         select: any(keys_if(&[KeyCode::Enter, KeyCode::NumpadEnter, KeyCode::Space]), &[GamepadButton::South]),
         back: any(if typing { &[KeyCode::Escape][..] } else { &[KeyCode::Escape, KeyCode::Backspace][..] }, &[GamepadButton::East]),
         // (START selects, as A does, but on JOIN CAMPAIGN, where it begins, and the rename, where it's DONE: `input`)
@@ -938,13 +971,49 @@ fn read_keys(keys: &ButtonInput<KeyCode>, pads: &Query<&Gamepad>, typing: bool, 
     (asked, held)
 }
 
+/// The carousel's pick after Left / Right or a turn of the wheel (up previous, down next),
+/// wrapping round `n` as the game's carousel does (0x1038e0 steps its value by one): `None` when
+/// nothing moved it. A key wins over the wheel if both come in one frame; a frame's wheel turns
+/// make one step (`options::OptionsParams::wheel_turns` sums them to one direction).
+fn carousel_step(at: usize, n: usize, left: bool, right: bool, wheel: i32) -> Option<usize> {
+    if n == 0 || !(left || right || wheel != 0) {
+        return None;
+    }
+    let back = if left { true } else if right { false } else { wheel > 0 };
+    Some(if back { (at + n - 1) % n } else { (at + 1) % n })
+}
+
+/// SELECT MISSION's presses for the mode's maps: Left / Right or the wheel (up previous, down
+/// next) scroll the carousel (wrapping) with its sound; A goes on to MATCH SETUP; B goes back to
+/// the MULTIPLAYER submenu on that mode.
+fn missions_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, assets: &Assets2) {
+    let n = assets.maps.get(&menu.kind).map_or(0, |m| m.len());
+    if n == 0 {
+        return;
+    }
+    let kind = menu.kind;
+    let at = menu.pick.get(&kind).copied().unwrap_or(0) % n;
+    if let Some(to) = carousel_step(at, n, asked.left, asked.right, asked.wheel) {
+        menu.pick.insert(kind, to);
+        play(commands, sfx, SND_CHANGE);
+    } else if asked.select {
+        // (the map picked: on to its time and score limits, then its squads: #420)
+        play(commands, sfx, SND_SELECT);
+        play(commands, sfx, SND_OPEN);
+        menu.screen = Screen::Setup;
+    } else if asked.back {
+        // (the submenu, on the mode these maps are of)
+        multiplayer::back_to(menu);
+    }
+}
+
 /// The frame's presses (keys, pads, the mouse, BF_MENU_PRESS) on the screen shown.
 #[allow(clippy::too_many_arguments)]
 fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&Gamepad>, menu: Option<ResMut<Menu>>,
          assets: Option<Res<Assets2>>, sfx: Option<Res<Sfx>>, items: Query<(&Interaction, &Item), Changed<Interaction>>,
          mut cursor: EventReader<CursorMoved>, mut exit: EventWriter<AppExit>, mut next: ResMut<NextState<super::AppState>>,
          time: Res<Time>, mut presses: ResMut<Presses>, mut path: campaign::PathParams, mut opts: options::OptionsParams,
-         mut editor: editor_menu::EditorParams) {
+         mut editor: editor_menu::EditorParams, demos: Option<Res<demos::Demos>>) {
     let (Some(mut menu), Some(assets), Some(sfx)) = (menu, assets, sfx) else { return };
     // the map editor's menu (#309): the rename types (`read_keys`); the letters typed are its own (none
     // kept from a screen before it). Its ground textures come in for CREATE LEVEL; the wheel scrolls its lists
@@ -958,10 +1027,16 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
         menu.set_changed();
     }
     let notches = editor.wheel(page);
+    // (the wheel scrolls SELECT MISSION's carousel; the editor's lists and OPTIONS read it themselves)
+    let wheel = match menu.screen {
+        Screen::Missions | Screen::Campaign(campaign::Step::SelectMission) => opts.wheel_turns(),
+        _ => 0,
+    };
     let join = menu.screen == Screen::Campaign(campaign::Step::Join);
     let (mut asked, mut held) = read_keys(&keys, &pads, typing, page.is_some());
     asked.typed = typed;
     presses.due(time.delta_secs(), &mut asked, &mut held);
+    asked.wheel = wheel;
     if asked.start && typing {
         asked.start = false;
         asked.done = true;
@@ -984,9 +1059,35 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
             editor_menu::point(&mut commands, &mut menu, &sfx, t, click, &mut asked);
             continue;
         }
+        if let (Item::Campaign(t), Screen::Campaign(_)) = (*item, menu.screen) {
+            // (the campaign path's screens: what a point or a click does there,
+            // play_campaign_menus.rs `point`)
+            let cm = path.cm();
+            let (keep, _) = opts.profiles();
+            let profiles: &super::profiles::Profiles = &keep.profiles;
+            campaign::point(&mut commands, &mut menu, &sfx, t, click, &mut asked, cm, Some(profiles));
+            campaign::follow_slot(&mut menu, &path);
+            continue;
+        }
+        if let (Item::Demos(i), Screen::Demos) = (*item, menu.screen) {
+            if let Some(d) = demos.as_deref() {
+                demos::point(&mut commands, &mut menu, d, i, click, moved, &mut asked, menu_clock(&time));
+            }
+            continue;
+        }
+        if let (Item::DemosPopup, Screen::Demos) = (*item, menu.screen) {
+            if click {
+                asked.select = true;
+            }
+            continue;
+        }
         match (*item, menu.screen) {
             (Item::Main(i), Screen::Main) if i != menu.main => {
                 menu.main = i;
+                play(&mut commands, &sfx, SND_MOVE);
+            }
+            (Item::Main(i), Screen::Title) if i != menu.title => {
+                menu.title = i;
                 play(&mut commands, &sfx, SND_MOVE);
             }
             (Item::Mode(i), Screen::Multiplayer) if i != menu.multi => {
@@ -1022,16 +1123,20 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
     if menu.screen == Screen::Campaign(campaign::Step::ProfileOptions) {
         // PROFILE OPTIONS (#744): the OPTIONS screen's page, so every frame as OPTIONS (play_campaign_menus.rs
         // `sheet_input`)
-        campaign::sheet_input(&mut commands, &mut menu, &asked, &held, &sfx, &path, &mut opts, moved, time.delta_secs(), menu_clock(&time),
+        campaign::sheet_input(&mut commands, &mut menu, &asked, &held, &sfx, &mut path, &mut opts, moved, time.delta_secs(), menu_clock(&time),
                               &assets.strings);
         return;
     }
     opts.skip_wheel();
     if page.is_none() {
         // (the OPTIONS screen's and the editor's menu's own buttons do nothing elsewhere; SELECT PROFILE takes
-        // X, Delete Profile, and Y, New Profile: #744)
+        // X, Delete Profile, and Y, New Profile: #744; SELECT CAMPAIGN X, Delete Campaign: #741)
         let profile = menu.screen == Screen::Campaign(campaign::Step::Profile);
-        (asked.x, asked.tab_prev, asked.tab_next) = (asked.x && profile, false, false);
+        let slot = menu.screen == Screen::Campaign(campaign::Step::Slot);
+        // (the DEL key deletes on SELECT PROFILE / SELECT CAMPAIGN too: it is X, Delete Profile /
+        // Delete Campaign there, as the mouse legend's X is; the editor's menus keep delete)
+        delete_as_x(profile, slot, &mut asked);
+        (asked.x, asked.tab_prev, asked.tab_next) = (asked.x && (profile || slot), false, false);
         (asked.y, asked.n, asked.delete, asked.erase, asked.done) = (asked.y && profile, false, false, false, false);
         asked.typed.clear();
     }
@@ -1040,7 +1145,24 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
     }
     match menu.screen {
         Screen::Title => {
-            if asked.select {
+            if asked.up || asked.down {
+                let to = if asked.up { menu.title.checked_sub(1) } else { Some(menu.title + 1).filter(|&i| i < 2) };
+                match to {
+                    Some(i) => {
+                        menu.title = i;
+                        play(&mut commands, &sfx, SND_MOVE);
+                    }
+                    None => play(&mut commands, &sfx, SND_ERROR),
+                }
+            } else if asked.select && menu.title == 1 {
+                if demos.as_deref().is_some_and(|d| d.ready) {
+                    demos::open(&mut menu);
+                    play(&mut commands, &sfx, SND_SELECT);
+                } else {
+                    eprintln!("menu: Game Demos assets missing under decompiled/demos (run python tools/convert_demos.py)");
+                    play(&mut commands, &sfx, SND_ERROR);
+                }
+            } else if asked.select {
                 menu.screen = Screen::Main;
                 play(&mut commands, &sfx, SND_SELECT);
                 play(&mut commands, &sfx, SND_OPEN);
@@ -1089,6 +1211,7 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
                 play(&mut commands, &sfx, SND_ERROR);
             } else if asked.back {
                 menu.screen = Screen::Title;
+                menu.title = 0;
             }
         }
         Screen::Multiplayer => multiplayer::input(&mut commands, &mut menu, &asked, &sfx, &assets),
@@ -1098,32 +1221,30 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
             let squad = menu.kind != LEVEL_DEATHMATCH;
             multiplayer::join_input(&mut commands, &mut menu, &asked, &sfx, &assets, &mut next, squad)
         }
-        Screen::Missions => {
-            let n = assets.maps.get(&menu.kind).map_or(0, |m| m.len());
-            if n == 0 {
-                return;
-            }
-            let kind = menu.kind;
-            let at = menu.pick.get(&kind).copied().unwrap_or(0) % n;
-            if asked.left || asked.right {
-                let to = if asked.left { (at + n - 1) % n } else { (at + 1) % n };
-                menu.pick.insert(kind, to);
-                play(&mut commands, &sfx, SND_CHANGE);
-            } else if asked.select {
-                // (the map picked: on to its time and score limits, then its squads: #420)
-                play(&mut commands, &sfx, SND_SELECT);
-                play(&mut commands, &sfx, SND_OPEN);
-                menu.screen = Screen::Setup;
-            } else if asked.back {
-                // (the submenu, on the mode these maps are of)
-                multiplayer::back_to(&mut menu);
-            }
-        }
+        Screen::Missions => missions_input(&mut commands, &mut menu, &asked, &sfx, &assets),
         Screen::Loading => {}
         Screen::Campaign(_) => campaign::input(&mut commands, &mut menu, &asked, &sfx, &mut path, &mut opts, &assets.strings, &mut next, menu_clock(&time)),
         Screen::Editor(_) => editor_menu::input(&mut commands, &mut menu, &asked, &sfx, &mut next, &editor, &assets.strings),
         // (taken above)
         Screen::Options => {}
+        Screen::Demos => {
+            if let Some(d) = demos.as_deref() {
+                demos::input(&mut commands, &mut menu, &asked, d, menu_clock(&time));
+            }
+        }
+    }
+}
+
+/// Maps the DEL key (`asked.delete`) to X on the campaign path's lists (SELECT PROFILE and
+/// SELECT CAMPAIGN), where the game's X button is Delete Profile / Delete Campaign: the keyboard
+/// DEL does the same as the mouse's X legend and the pad's X there. The editor's menus keep their
+/// own delete (`asked.delete`), and other screens don't take it.
+fn delete_as_x(profile: bool, slot: bool, asked: &mut Asked) {
+    if asked.delete && (profile || slot) {
+        asked.x = true;
+    }
+    if profile || slot {
+        asked.delete = false;
     }
 }
 
@@ -1254,6 +1375,9 @@ struct Booted {
 struct Clip {
     frames: Frames,
     audio: Option<Vec<u8>>,
+    /// its sound's own volume (the opening movies and credits 1.0; a demo video's
+    /// FullScreenVolume from cdx.inx)
+    volume: f32,
 }
 
 /// What the boot and the opening movies put up (gone as the menu opens), and the boot screen's
@@ -1353,7 +1477,7 @@ fn boot_thread() -> Booting {
                         eprintln!("menu: no frames of movies/{name} in game\\converted or decompiled (see docs/menu.md)");
                         return None;
                     }
-                    Some(Clip { frames: Frames::Held(frames), audio: converted(&format!("movies/{name}/audio.wav")).and_then(|p| std::fs::read(p).ok()) })
+                    Some(Clip { frames: Frames::Held(frames), audio: converted(&format!("movies/{name}/audio.wav")).and_then(|p| std::fs::read(p).ok()), volume: 1.0 })
                 }).collect()
             } else {
                 vec![]
@@ -1387,7 +1511,8 @@ fn finish_boot(world: &mut World) {
     use super::game_files::Screen as Files;
     match super::game_files::wait(world) {
         Files::Up => return,
-        Files::Boot => {
+        // (`Start`: the image named first didn't import and the files are there, the screen gone)
+        Files::Boot | Files::Start => {
             super::unlocks::reload(world);
             world.insert_resource(boot_thread());
             return;
@@ -1465,17 +1590,18 @@ fn leave_boot(mut commands: Commands, time: Res<Time>, done: Option<ResMut<BootD
 /// `what` names the sound in `BF_SOUND_LOG` ("opening movie sound", or the credits').
 fn next_movie(commands: &mut Commands, opening: &mut Opening, images: &mut Assets<Image>, sources: &mut Assets<AudioSource>, ui: &Ui, what: &str) -> bool {
     let Some(clip) = opening.0.pop_front() else { return false };
-    let Some(first) = clip.frames.image(0) else { return false };
+    let Clip { frames, audio, volume } = clip;
+    let Some(first) = frames.image(0) else { return false };
     let image = images.add(first);
     commands.entity(ui.movie).insert((ImageNode::new(image.clone()), Visibility::Inherited));
-    if let Some(a) = clip.audio {
+    if let Some(a) = audio {
         let sound = sources.add(AudioSource { bytes: Arc::from(a.into_boxed_slice()) });
-        if sound_started(&format!("{what} [{}]", sound_classes::describe_now(SoundClass::Movie, 1.0))) {
+        if sound_started(&format!("{what} [{}]", sound_classes::describe_now(SoundClass::Movie, volume))) {
             // (a movie's sound: under Master alone, #508)
-            commands.spawn((AudioPlayer::new(sound), PlaybackSettings::DESPAWN, Voice::new(SoundClass::Movie, 1.0), BootPart, OpeningSound));
+            commands.spawn((AudioPlayer::new(sound), PlaybackSettings::DESPAWN, Voice::new(SoundClass::Movie, volume), BootPart, OpeningSound));
         }
     }
-    commands.insert_resource(Movie { frames: Arc::new(clip.frames), clock: 0.0, shown: 0, image, fps: OPENING_FPS, looping: false });
+    commands.insert_resource(Movie { frames: Arc::new(frames), clock: 0.0, shown: 0, image, fps: OPENING_FPS, looping: false });
     true
 }
 
@@ -1511,6 +1637,9 @@ const CREDITS: &str = "credits";
 struct CreditsAsked;
 #[derive(Resource)]
 struct FromCredits;
+/// A Game Demos launcher video was playing: the menu opens again on the launcher (play_demos.rs).
+#[derive(Resource)]
+struct FromDemos;
 
 /// CREDITS: the movie starts (finish_credits, after the input).
 fn start_credits(commands: &mut Commands) {
@@ -1530,7 +1659,7 @@ fn finish_credits(mut commands: Commands, asked: Option<Res<CreditsAsked>>, part
     commands.remove_resource::<CreditsAsked>();
     let files = movie_files(CREDITS);
     let clip = (!files.is_empty()).then(|| Clip {
-        frames: Frames::Files(files), audio: converted(&format!("movies/{CREDITS}/audio.wav")).and_then(|p| std::fs::read(p).ok()),
+        frames: Frames::Files(files), audio: converted(&format!("movies/{CREDITS}/audio.wav")).and_then(|p| std::fs::read(p).ok()), volume: 1.0,
     });
     for e in &parts {
         commands.entity(e).despawn();
@@ -1594,18 +1723,21 @@ fn finish_loading(mut commands: Commands, pending: Option<Res<Pending>>, mut nex
 #[allow(clippy::too_many_arguments)]
 fn open_menu(mut commands: Commands, mut images: ResMut<Assets<Image>>, media: Res<MenuMedia>, assets: Res<Assets2>,
              ret: Option<Res<Return>>, credits: Option<Res<FromCredits>>, load: Option<Res<LoadNext>>, mut next: ResMut<NextState<super::AppState>>,
-             old: Option<Res<Menu>>) {
+             old: Option<Res<Menu>>, from_demos: Option<Res<FromDemos>>) {
     commands.insert_resource(ClearColor(Color::BLACK));
+    let from_demos = from_demos.is_some();
     // (an editor menu's choice not made, its session not having started: play_editor_menu.rs `Then`)
     commands.remove_resource::<editor_menu::Then>();
     // (a front end that is the way to a zone, `LoadNext`, goes straight on into LOADING and the map)
     if load.is_none() && std::env::var("BF_CAPTURE").is_ok() && std::env::var("BF_MENU_PRESS").is_err() {
         commands.insert_resource(CaptureEnd(0));
     }
-    if let (Some(m), None) = (&media.music, &load) {
-        if sound_started(&format!("menu music [{}]", sound_classes::describe_now(SoundClass::Music, MUSIC_OWN_VOLUME))) {
-            // (the music player plays the default block: the voice is class 1, under Music, FUN_00103250)
-            commands.spawn((AudioPlayer::new(m.clone()), PlaybackSettings::LOOP, Voice::new(SoundClass::Music, MUSIC_OWN_VOLUME), Music, MenuPart));
+    if !from_demos {
+        if let (Some(m), None) = (&media.music, &load) {
+            if sound_started(&format!("menu music [{}]", sound_classes::describe_now(SoundClass::Music, MUSIC_OWN_VOLUME))) {
+                // (the music player plays the default block: the voice is class 1, under Music, FUN_00103250)
+                commands.spawn((AudioPlayer::new(m.clone()), PlaybackSettings::LOOP, Voice::new(SoundClass::Music, MUSIC_OWN_VOLUME), Music, MenuPart));
+            }
         }
     }
     let first = media.frames.image(0).unwrap_or_default();
@@ -1653,6 +1785,14 @@ fn open_menu(mut commands: Commands, mut images: ResMut<Assets<Image>>, media: R
         commands.remove_resource::<FromCredits>();
         menu.screen = Screen::Main;
         menu.main = MAIN.iter().position(|m| m.0 == Say::Game(S_CREDITS)).unwrap_or(0);
+    }
+    if from_demos {
+        // back from a Game Demos video: the launcher again on its list, with its state
+        commands.remove_resource::<FromDemos>();
+        menu.screen = Screen::Demos;
+        if let Some(d) = old.as_deref().map(|m| m.demos.clone()) {
+            menu.demos = d;
+        }
     }
     if let Some(LoadNext { map, deathmatch, rules }) = load.as_deref() {
         // a zone to load: LOADING at once (a match's restart keeps its rules: `start_loading`
@@ -1705,8 +1845,13 @@ fn play(commands: &mut Commands, sfx: &Sfx, sound: u32) {
 fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Assets2>>, ui: Option<Res<Ui>>, sfx: Option<Res<Sfx>>,
          time: Res<Time>, mut clock: ResMut<Clock>, mut last: Local<Option<(Screen, usize)>>,
          music: Query<Entity, With<Music>>, cm: Option<Res<campaign::CampaignMenus>>, settings: Option<Res<super::Settings>>,
-         video: Option<Res<super::video::Video>>, clocks: Res<options::Clocks>,
-         (ed, grounds, profiles): (Option<Res<editor_menu::EditorMenus>>, Res<editor_menu::Grounds>, Option<Res<super::profiles::Profiles>>)) {
+         // (the two grouped: `build` is at Bevy's 16-parameter limit)
+         video: Option<Res<super::video::Video>>, (clocks, preview_clock): (Res<options::Clocks>, Option<Res<demos::PreviewClock>>),
+         (ed, grounds): (Option<Res<editor_menu::EditorMenus>>, Res<editor_menu::Grounds>),
+         (mut saves, global, profiles, mut type_state): (Option<ResMut<super::saves::Saves>>, Option<Res<super::saves::GlobalData>>,
+                                                      Option<Res<super::profiles::Profiles>>, Local<Option<campaign::TypeState>>),
+         (mut images, demos, media, demos_music): (ResMut<Assets<Image>>, Option<Res<demos::Demos>>, Option<Res<MenuMedia>>,
+                                                     Query<Entity, With<demos::Ambient>>)) {
     let (Some(menu), Some(assets), Some(ui), Some(sfx)) = (menu, assets, ui, sfx) else { return };
     // (the Video tab's rows and its box also show what `Video` holds: the staged choices, the countdown's seconds)
     let settings_changed = settings.as_ref().is_some_and(|s| s.is_changed()) || video.as_ref().is_some_and(|v| v.is_changed());
@@ -1715,6 +1860,7 @@ fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Ass
         return;
     }
     // a new screen opens (its items slide and fade in)
+    let was_demos = last.is_some_and(|l| l.0 == Screen::Demos);
     let came_from = last.map(|l| l.0);
     let opened = came_from != Some(menu.screen);
     *last = Some((menu.screen, menu.main));
@@ -1722,6 +1868,35 @@ fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Ass
     if opened {
         clock.opened = clock.now;
         clock.back = stepped_back(came_from, menu.screen);
+    }
+    // the launcher's looping ambient bed plays while it is shown, in place of the game menu's
+    // music; leaving it brings the game menu's music back. Its 4:3 screen stands on black, not
+    // over the menu's background movie
+    if menu.screen == Screen::Demos {
+        commands.entity(ui.movie).insert(Visibility::Hidden);
+        for e in &music {
+            commands.entity(e).despawn();
+        }
+        if demos_music.is_empty() {
+            if let Some(ambient) = demos.as_deref().and_then(|d| d.ambient.as_ref()) {
+                if sound_started(&format!("cdx ambient [{}]", sound_classes::describe_now(SoundClass::Music, 1.0))) {
+                    commands.spawn((AudioPlayer::new(ambient.clone()), PlaybackSettings::LOOP, Voice::new(SoundClass::Music, 1.0),
+                                    demos::Ambient, MenuPart));
+                }
+            }
+        }
+    } else {
+        commands.entity(ui.movie).insert(Visibility::Inherited);
+        for e in &demos_music {
+            commands.entity(e).despawn();
+        }
+        if was_demos && music.is_empty() {
+            if let Some(m) = media.as_deref().and_then(|m| m.music.as_ref()) {
+                if sound_started(&format!("menu music [{}]", sound_classes::describe_now(SoundClass::Music, MUSIC_OWN_VOLUME))) {
+                    commands.spawn((AudioPlayer::new(m.clone()), PlaybackSettings::LOOP, Voice::new(SoundClass::Music, MUSIC_OWN_VOLUME), Music, MenuPart));
+                }
+            }
+        }
     }
     commands.entity(ui.screen).despawn_related::<Children>();
     let s = |id: u32| assets.strings.get(&id).cloned().unwrap_or_default();
@@ -1736,7 +1911,17 @@ fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Ass
         }
         Screen::Campaign(step) => {
             if let Some(cm) = cm.as_deref() {
-                campaign::build(&mut commands, screen, cm, &assets.strings, &sfx, step, &menu.path, profiles.as_deref(), clock.now, opened);
+                // (#743: CAMPAIGN TYPE's QUICK CAMPAIGN and RESUME LAST tests, read when the screen opens
+                // and kept while its selection moves)
+                let state = if step == campaign::Step::Type {
+                    if opened || type_state.is_none() {
+                        *type_state = Some(campaign::type_state(cm, saves.as_deref_mut(), global.as_deref(), profiles.as_deref(), &assets.strings));
+                    }
+                    type_state.clone().unwrap_or_default()
+                } else {
+                    campaign::TypeState::default()
+                };
+                campaign::build(&mut commands, screen, cm, &assets.strings, &sfx, step, &menu.path, profiles.as_deref(), &state, clock.now, opened);
             }
         }
         Screen::Multiplayer => {
@@ -1770,7 +1955,7 @@ fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Ass
             let (words, boxes, right): (Vec<(String, bool)>, &[(f32, f32)], f32) = if main {
                 (MAIN.iter().enumerate().map(|(i, m)| (m.0.text(&assets.strings), i == menu.main)).collect(), &MAIN_BOXES, MAIN_RIGHT)
             } else {
-                (vec![(s(S_START), true), (s(S_DEMOS), false)], &TITLE_BOXES, TITLE_RIGHT)
+                (vec![(s(S_START), menu.title == 0), (s(S_DEMOS), menu.title == 1)], &TITLE_BOXES, TITLE_RIGHT)
             };
             let cap = assets.font.cap;
             for (i, ((word, on), &(top, h))) in words.iter().zip(boxes).enumerate() {
@@ -1813,6 +1998,11 @@ fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Ass
                 commands.entity(e).despawn();
             }
             spawn_loading_art(&mut commands, &assets, screen, 1.0);
+        }
+        Screen::Demos => {
+            if let Some(d) = demos.as_deref() {
+                demos::build(&mut commands, screen, d, &menu.demos, &mut images, preview_clock.as_deref());
+            }
         }
         Screen::Missions => {
             let maps = assets.maps.get(&menu.kind).map(|v| v.as_slice()).unwrap_or_default();
@@ -2112,20 +2302,23 @@ struct Clock {
 
 /// The screen B goes back to from `screen`, the menu tree's parent: each screen's own B (`input`,
 /// play_campaign_menus.rs `input` and `name_input`, play_multiplayer_menu.rs, play_settings_menu.rs).
-/// SELECT PROFILE's own screens (#744: ENTER NAME, PROFILE OPTIONS, the message box) go back to it.
-/// None for the title (its B quits) and LOADING (no input). JOIN SQUAD DEATHMATCH's B goes to
-/// SELECT SQUAD in a squad deathmatch and straight to MATCH SETUP in a deathmatch (it has no squad
-/// page); its parent here is SELECT SQUAD, whose own is MATCH SETUP, so MATCH SETUP is an ancestor
-/// either way.
+/// SELECT PROFILE's own screens (#744: ENTER NAME, PROFILE OPTIONS, the message box) go back to it, and
+/// SELECT CAMPAIGN's message box (#741) to SELECT CAMPAIGN. None for the title (its B quits) and LOADING
+/// (no input). JOIN SQUAD DEATHMATCH's B goes to SELECT SQUAD in a squad deathmatch and straight to
+/// MATCH SETUP in a deathmatch (it has no squad page); its parent here is SELECT SQUAD, whose own is
+/// MATCH SETUP, so MATCH SETUP is an ancestor either way.
 fn b_target(screen: Screen) -> Option<Screen> {
     use campaign::Step;
     Some(match screen {
         Screen::Title | Screen::Loading => return None,
         Screen::Main => Screen::Title,
+        Screen::Demos => Screen::Title,
         Screen::Multiplayer | Screen::Options | Screen::Campaign(Step::Type) => Screen::Main,
         Screen::Campaign(Step::Profile) => Screen::Campaign(Step::Type),
         Screen::Campaign(Step::Slot | Step::ProfileName | Step::ProfileOptions | Step::ProfileBox) => Screen::Campaign(Step::Profile),
-        Screen::Campaign(Step::Name | Step::Difficulty) => Screen::Campaign(Step::Slot),
+        Screen::Campaign(Step::Name | Step::Difficulty | Step::CampaignBox) => Screen::Campaign(Step::Slot),
+        Screen::Campaign(Step::SelectMission) => Screen::Campaign(Step::Difficulty),
+        Screen::Campaign(Step::MissionBox) => Screen::Campaign(Step::SelectMission),
         Screen::Campaign(Step::Join) => Screen::Campaign(Step::Difficulty),
         Screen::Missions => Screen::Multiplayer,
         Screen::Setup => Screen::Missions,
@@ -2316,7 +2509,7 @@ fn animate(mut commands: Commands, time: Res<Time>, clock: Res<Clock>, assets: O
 fn shot(mut commands: Commands, mut frames: Local<u32>, menu: Option<ResMut<Menu>>, assets: Option<Res<Assets2>>,
         mut exit: EventWriter<AppExit>, mut next: ResMut<NextState<super::AppState>>, state: Res<State<super::AppState>>,
         cm: Option<Res<campaign::CampaignMenus>>, mut clocks: ResMut<options::Clocks>, time: Res<Time>,
-        ed: Option<Res<editor_menu::EditorMenus>>) {
+        ed: Option<Res<editor_menu::EditorMenus>>, demos: Option<Res<demos::Demos>>) {
     let go = std::env::var("BF_MENU_GO").is_ok();
     let file = std::env::var("BF_MENU_SHOT").ok();
     if file.is_none() && !go {
@@ -2332,7 +2525,12 @@ fn shot(mut commands: Commands, mut frames: Local<u32>, menu: Option<ResMut<Menu
         if *frames == 2 {
             let pick = std::env::var("BF_MENU_PICK").ok().and_then(|v| v.parse::<usize>().ok());
             match std::env::var("BF_MENU_SCREEN").as_deref() {
-                Ok("title") => menu.screen = Screen::Title,
+                Ok("title") => {
+                    menu.screen = Screen::Title;
+                    if let Some(p) = pick {
+                        menu.title = p.min(1);
+                    }
+                }
                 Ok("main") => {
                     menu.screen = Screen::Main;
                     menu.main = pick.unwrap_or(menu.main).min(MAIN.len() - 1);
@@ -2394,6 +2592,12 @@ fn shot(mut commands: Commands, mut frames: Local<u32>, menu: Option<ResMut<Menu
                 }
                 // the map editor's menu's screens (#309)
                 Ok(which) if which.starts_with("editor_") => editor_menu::for_shot(&mut menu, which, pick, cm.as_deref(), ed.as_deref()),
+                // the Xbox Game Demos launcher (play_demos.rs)
+                Ok(which @ ("demos" | "demos_menu" | "demos_videos")) => {
+                    if let Some(d) = demos.as_deref() {
+                        demos::for_shot(&mut menu, which, pick, d);
+                    }
+                }
                 _ => {}
             }
         }
@@ -2472,6 +2676,11 @@ pub(crate) use pause_settings::{PauseSettings, ScreenInput};
 #[path = "play_editor_menu.rs"]
 mod editor_menu;
 
+/// The Xbox "Game Demos" launcher (demos.xbe, Microsoft's CDX disc launcher): the title's DEMOS
+/// screen, its Demos and Videos menus, previews, descriptions and videos.
+#[path = "play_demos.rs"]
+mod demos;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2518,7 +2727,7 @@ mod tests {
     }
 
     /// The review's round 3 failing path: a front end entered part-way down. A run started in a map
-    /// (BF_MAP, Backspace to SELECT MISSION; the menu had shown nothing, or LOADING) then B, B and A
+    /// (BF_MAP, BF_TEST_BACK to SELECT MISSION; the menu had shown nothing, or LOADING) then B, B and A
     /// on MULTIPLAYER: two steps back, then Main to MULTIPLAYER a step forward (the trail of
     /// screens opened so far had it a step back for the rest of the run). And BF_MENU_SCREEN's jump
     /// from the title part-way down the campaign path: B there is a step back.
@@ -2572,6 +2781,24 @@ mod tests {
         assert_eq!(typed, "Fort Knox 2abC");
     }
 
+    /// DEL is Delete Profile / Delete Campaign (X) on SELECT PROFILE and SELECT CAMPAIGN, and stays
+    /// the editor menus' Delete elsewhere.
+    #[test]
+    fn delete_acts_as_x_on_the_campaign_lists() {
+        let mut asked = Asked { delete: true, ..default() };
+        delete_as_x(true, false, &mut asked);
+        assert!(asked.x && !asked.delete, "SELECT PROFILE takes DEL as X");
+        let mut asked = Asked { delete: true, ..default() };
+        delete_as_x(false, true, &mut asked);
+        assert!(asked.x && !asked.delete, "SELECT CAMPAIGN takes DEL as X");
+        let mut asked = Asked { delete: true, ..default() };
+        delete_as_x(false, false, &mut asked);
+        assert!(!asked.x && asked.delete, "other screens keep delete (the editor's menus)");
+        let mut asked = Asked { x: true, ..default() };
+        delete_as_x(true, true, &mut asked);
+        assert!(asked.x && !asked.delete, "X itself is kept");
+    }
+
     /// The main menu's entries (#193, #310): CAMPAIGN first (the menu opens on it), then the demo's
     /// MULTIPLAYER and EDITOR, then the game's OPTIONS and CREDITS.
     #[test]
@@ -2603,6 +2830,58 @@ mod tests {
         // (the first frame starts the clock; the right is down in the frames at 0.25, 0.375, 0.5
         // and 0.625, up at 0.75; the A pressed once and not held)
         assert_eq!((rights, held_frames, selects), (1, 4, 1));
+    }
+
+    /// SELECT MISSION's carousel steps with Left / Right and the mouse wheel (up previous, down
+    /// next), wrapping round the list; a key wins over the wheel in the same frame.
+    #[test]
+    fn the_carousel_steps_with_the_keys_and_the_wheel() {
+        assert_eq!(carousel_step(0, 3, false, false, 0), None);
+        assert_eq!(carousel_step(0, 0, true, false, 0), None);
+        assert_eq!(carousel_step(0, 3, true, false, 0), Some(2));
+        assert_eq!(carousel_step(2, 3, false, true, 0), Some(0));
+        assert_eq!(carousel_step(0, 3, false, false, 1), Some(2), "wheel up goes back");
+        assert_eq!(carousel_step(2, 3, false, false, -1), Some(0), "wheel down goes on");
+        assert_eq!(carousel_step(1, 1, false, false, -1), Some(0), "one item stays");
+        assert_eq!(carousel_step(0, 3, false, true, 1), Some(1), "a key wins over the wheel");
+        assert_eq!(carousel_step(0, 3, true, false, -1), Some(2), "a key wins over the wheel");
+    }
+
+    /// SELECT MISSION's map carousel (deathmatch and squad deathmatch): the wheel down goes to
+    /// the next map, up to the previous, wrapping round the list; A goes on to MATCH SETUP.
+    #[test]
+    fn the_map_carousel_takes_the_wheel() {
+        fn assets() -> Assets2 {
+            let map = |file: &str| Map { file: file.into(), title: file.into(), players: String::new(), planet: String::new(),
+                                          text: String::new(), preview: None };
+            let maps: HashMap<u32, Vec<Map>> = [(LEVEL_DEATHMATCH, vec![map("mp1"), map("mp2"), map("mp3")]),
+                                                (LEVEL_SQUAD_DEATHMATCH, vec![map("sdm_e34"), map("sdm_e10")])].into();
+            let font = || AtlasFont::new(Handle::default(), HashMap::new());
+            Assets2 { maps, strings: HashMap::new(), font: font(), body: font(), buttons: Handle::default(),
+                      button_rects: vec![], logo: None, squads: vec![], panel: vec![], arrow: None, ring: vec![] }
+        }
+        let run = |kind: u32, pick: usize, asked: Asked| {
+            use bevy::ecs::system::RunSystemOnce;
+            let mut world = World::new();
+            let mut menu = Menu::default();
+            menu.screen = Screen::Missions;
+            menu.kind = kind;
+            menu.pick.insert(kind, pick);
+            world.insert_resource(menu);
+            world.insert_resource(Sfx::default());
+            world.insert_resource(assets());
+            world.run_system_once(move |mut commands: Commands, mut menu: ResMut<Menu>, sfx: Res<Sfx>, assets: Res<Assets2>| {
+                missions_input(&mut commands, &mut menu, &asked, &sfx, &assets);
+            }).expect("missions_input");
+            let menu = world.resource::<Menu>();
+            (menu.pick.get(&kind).copied(), menu.screen)
+        };
+        assert_eq!(run(LEVEL_DEATHMATCH, 0, Asked { wheel: -1, ..default() }), (Some(1), Screen::Missions), "wheel down");
+        assert_eq!(run(LEVEL_DEATHMATCH, 2, Asked { wheel: -1, ..default() }).0, Some(0), "wheel down wraps");
+        assert_eq!(run(LEVEL_DEATHMATCH, 0, Asked { wheel: 1, ..default() }).0, Some(2), "wheel up wraps");
+        assert_eq!(run(LEVEL_SQUAD_DEATHMATCH, 0, Asked { wheel: 1, ..default() }).0, Some(1), "the squad maps scroll too");
+        assert_eq!(run(LEVEL_SQUAD_DEATHMATCH, 1, Asked { wheel: -1, ..default() }).0, Some(0), "wheel down wraps");
+        assert_eq!(run(LEVEL_DEATHMATCH, 0, Asked { select: true, ..default() }).1, Screen::Setup, "A goes on to MATCH SETUP");
     }
 
     /// The main menu's five one-line entries (#310) sit at the game's 60-unit pitch from its first

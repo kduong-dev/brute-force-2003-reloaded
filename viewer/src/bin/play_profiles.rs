@@ -26,6 +26,7 @@
 //!    one in force): Reloaded's own moment, silent, where the game saved it at JOIN CAMPAIGN's START
 //!    (FUN_00102210 through 0x7b5f0), so that a choice made in the front end is the next run's though no
 //!    campaign was started (the OPTIONS screen's AIMING was settings.toml's, kept at once, before #744).
+//!    START saves it too, with the last campaign, as the game's (#741: play_campaign_saves.rs `played`).
 //!  * The made profiles are read as Reloaded starts (`Saves::list`, then each `Saves::load`), as the game
 //!    enumerated its saved games once at its start (FUN_0007aa00), and kept here; each change is written
 //!    through (`Saves::create`, `save`, `delete`). A run without a saves folder (a test run, `BF_SAVES_DIR`
@@ -165,6 +166,12 @@ impl Profiles {
     /// The profile in force (its options are `Settings::profile`).
     pub fn current(&self) -> &ProfileSave {
         &self.current
+    }
+
+    /// The profile `name` names: a built-in's in any case, or a made one's (its name or its file's stem, in
+    /// any case: `find`); None if there is no such profile (#743's RESUME LAST test, S.vt+0x18c).
+    pub fn named(&self, name: &str) -> Option<ProfileSave> {
+        find(&self.made, name)
     }
 
     /// The made profiles' names, in SELECT PROFILE's order.
@@ -317,6 +324,19 @@ impl ProfileParams<'_> {
         self.profiles.note(|| format!("profiles: chose {}", profile.describe(&())));
         self.set_current(profile, settings);
         true
+    }
+
+    /// RESUME LAST (#743, FUN_000f7560/0xf7140): the install file's last profile made the profile in force,
+    /// with its options, if it is on disk (`Profiles::named`); None if there is no last profile or it isn't
+    /// there. The game's session has the last profile in force already; Reloaded puts it in force again
+    /// (`set_current`, which saves it as the last profile only if it wasn't already).
+    pub fn choose_last(&mut self, settings: &mut ResMut<Settings>) -> Option<String> {
+        let name = self.global.last_profile.clone()?;
+        let profile = self.profiles.named(&name)?;
+        self.profiles.note(|| format!("profiles: chose {} (RESUME LAST)", profile.describe(&())));
+        let picked = profile.name.clone();
+        self.set_current(profile, settings);
+        Some(picked)
     }
 
     /// ENTER NAME's DONE (FUN_00101ef0): the profile `name` made, its file created with DEFAULT's options
