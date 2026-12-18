@@ -36,7 +36,9 @@
 //!    shaking the camera 0.2 for that second. It hurts everyone in range (the player, the squad,
 //!    enemies) through the characters' handler and sets off breakable objects by their own factors
 //!    (a barrel, x10 for EXPLOSION, goes with it), as every effect's area does (play_effects.rs, FUN_0021ade0's
-//!    damage areas). Its owner is whoever killed the hummer, as a break's effects are handed their killer (FUN_00156300).
+//!    damage areas). Its owner is whoever killed the hummer, as a break's effects are handed their killer (FUN_00156300). It
+//!    stands up in the world on the hummer's heading, as the fire does (#807's review: ALE plays an effect in its own frame, and,
+//!    turned with a hummer that died on its side or its roof, its shock ring stood up like a wall).
 //!  - **The burn** (`burn`, `BURN`): a short fire and its smoke on the wreck, from the game's own ALE
 //!    effects `fire_short` and `fsmoke` (nothing in the hummer's data says which; chosen by looking). An effect type of its own,
 //!    started when the wreck is put in, at the wreck's place after it has settled, so that a wreck that fell burns where it
@@ -106,9 +108,11 @@
 //! Where it runs: in the ride's schedule (`vehicles::VehicleUpdate`), the hooks before `control`
 //! (so a ride ends the frame the hummer dies, with its exit worked out while the hummer's collision
 //! is still there) and the swap after it and after the drive (play_driving.rs `drive` and `pose_wheels`: `wreck` reads the body the
-//! drive has just stepped), and after the impacts' `run_over` as it happens (play_vehicle_impacts.rs: so the driver `wreck` names
-//! with the kick, to be spared, is spared by the wreck's body from the frame after the death; he stands beyond its reach in that
-//! frame). The ride's checks come in `decide`'s order: the body gone, **the hummer gone**,
+//! drive has just stepped), and after the impacts' `run_over` as it happens, with no edge to it: the drive names the driver the
+//! wreck's body spares before `run_over` runs, in the frame of the death (play_driving.rs `become_wreck`), and the only cars `wreck`
+//! names him on with the kick are ones the drive didn't make its wreck's body (never driven, asleep, or landing from a righting,
+//! `Driving::make_wreck`), which `run_over` passes over in that frame (play_vehicle_impacts.rs).
+//! The ride's checks come in `decide`'s order: the body gone, **the hummer gone**,
 //! a turret taken, the body dead, then the hummer destroyed (`End::Wrecked`), then A. So a hummer that is gone, or a body that is
 //! dead, the frame the hummer is destroyed ends the ride as those, not as a wreck (and nobody is spared its blast: `wreck` asks
 //! what ended the ride). No system is added to `Update`.
@@ -423,10 +427,11 @@ pub(super) struct HummerWreck;
 /// The wreck's systems, in the ride's schedule (see the module notes): `prepare` then `wreck` after the ride's `control`, `wreck`
 /// after the drive too (play_driving.rs `pose_wheels`, its last, after the sync point the drive's commands need already: `wreck`
 /// reads the body `drive` has just stepped; #807's review, so that systems added to the schedule later can't put it before), and
-/// with the hooks `roll` and `strike` before it. No other edge: ordered before the impacts' `run_over` too (to name the driver to
-/// spare before the frame of the death's hits), its commands would be applied by a sync point of their own after `run_over` (Bevy
-/// carries an ignored edge's commands on to the next edge), before the view and the rest; it runs where it ran, after them, as the
-/// schedule dump shows. Nothing in `Update` or `OnEnter`: no other schedule's order moves.
+/// with the hooks `roll` and `strike` before it. No edge to the impacts' `run_over`, which needs none: the drive names the driver the
+/// wreck's body spares before `run_over` runs (play_driving.rs `become_wreck`). One was tried and dropped: a plain `.before(run_over)`
+/// put a sync point of its own between `wreck` and `run_over`, and `before_ignore_deferred` pushed that sync point to after
+/// `run_over` (Bevy carries an ignored edge's commands on to the next edge). It runs where it ran, after `run_over` and the AI's
+/// `watch`, as the schedule dump shows. Nothing in `Update` or `OnEnter`: no other schedule's order moves.
 pub fn plugin(app: &mut App) {
     app.add_systems(VehicleUpdate, (prepare, wreck.after(super::driving::pose_wheels)).chain().after(vehicles::control)
         .run_if(in_state(AppState::Playing)));
@@ -1000,8 +1005,10 @@ pub(super) fn round_reset(ecs: &mut World) -> Vec<u32> {
 /// after the drive (play_driving.rs `drive`, which has made a destroyed hummer's car its wreck's body and stepped it, and `pose_wheels`;
 /// `plugin` orders it so).
 ///  1. The blast: `explosion`'s type started at the hummer's centre (its archetype's `<h_e99750a9>`, in its own frame, as the
-///     scenery has it, play_scenery.rs `Breakable::centre`) by the game's rules for a spawned effect, its owner whoever killed the
-///     hummer (`Scenery::killer`, as `break_scenery` hands its effects), the hummer's own record excepted.
+///     scenery has it, play_scenery.rs `Breakable::centre`), standing up in the world on the hummer's heading (play_vehicle_righting.rs
+///     `upright`, as the fire, `fire_place`: #807's review, for a hummer that dies on its side or its roof), by the game's rules for a
+///     spawned effect, its owner whoever killed the hummer (`Scenery::killer`, as `break_scenery` hands its effects), the hummer's own
+///     record excepted.
 ///  2. The rider, if the ride that `control` just ended was ended by this hummer's destruction (`VehicleControl::ended`: `End::Wrecked` in
 ///     this hummer; not a hand-over, a turret or the body's death the same frame), or the ride is still running in this hummer
 ///     (`VehicleControl::riding`: only a guard, for a kill that comes after `control` in the frame, which none does now: #557's crash runs
@@ -1011,10 +1018,10 @@ pub(super) fn round_reset(ecs: &mut World) -> Vec<u32> {
 ///  3. The throw (#807): its car, which `drive` made its wreck's body before stepping it this frame (one never driven, or at rest in a
 ///     frame with nothing else moving, is made so now: `Driving::make_wreck`), handed the blast's kick (`kick`: a push up under a point of
 ///     its floor's rim, play_driving.rs `Car::blast`) and the rider of step 2 to spare (`Driving::kick`: its hull pushes him aside unhurt,
-///     play_vehicle_impacts.rs `run_over`); a
-///     hummer destroyed while it was being righted (#635) is handed them the frame its turn has played out to where it lands
-///     (`Driving::flipping`), unkicked, the blast being over by then. One with no car to be had (no wheels, a collision that can't move)
-///     has no body: it is at rest from the start, as #559's wreck was.
+///     play_vehicle_impacts.rs `run_over`; `drive` has named him already on a car it made so, before `run_over` ran, `become_wreck`); a
+///     hummer destroyed while it was being righted (#635) is made so and handed them the frame its turn has played out to where it lands
+///     (`Driving::flipping`; until then it hits nobody, `Car::hits`), unkicked, the blast being over by then. One with no car to be had
+///     (no wheels, a collision that can't move) has no body: it is at rest from the start, as #559's wreck was.
 ///  4. The swap of the models, the frame after the blast (the fireball is drawn with the wreck) or once the wreck's model has been read:
 ///     the hummer's model despawned, its record taken off the scenery's list (`Scenery::take_off`) and marked gone (`Arena::set_gone`: what
 ///     hangs on it goes), the wreck's model spawned where the hummer is (`Arena::moving_place`, else where the level puts it; lit as the
@@ -1064,6 +1071,9 @@ pub(super) fn wreck(mut commands: Commands, mut states: Query<&mut Wrecks>, mut 
             hum.died = now;
             let centre = pose.transform_point3(local_centre);
             let (_, rotation, origin) = pose.to_scale_rotation_translation();
+            // (standing up in the world, turned only to the hummer's heading, as its fire is, `fire_place`: ALE plays an effect's particles
+            // in the effect's own frame, so a hummer that died on its side or its roof had its blast's ring stand up like a wall, #807's review)
+            let rotation = super::vehicle_righting::upright(rotation);
             let killer = scenery.killer(b);
             // the rider: the ride `control` ended this frame was ended by this hummer's destruction (a hand-over to a squad member, a turret
             // taken or the body's death the same frame ended it as those, and puts no one out), or the ride still runs in this hummer: only a

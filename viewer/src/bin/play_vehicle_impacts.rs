@@ -60,9 +60,12 @@
 //!   play_vehicle_wreck.rs) hits as a hummer that rolls on with nobody in it (`Car::hits`): bodies and breakables by the same rules,
 //!   by nobody, until it rests. Bodies from the frame of its death: `run_over` runs after the drive, which makes it its wreck's body
 //!   in that frame; breakables from the frame after: `ram` runs before the drive (above). The one it spares is the driver its
-//!   destruction put out (`Car::spares`), whom it only pushes aside, as its blast spares him (#649): named by play_vehicle_wreck.rs
-//!   `wreck`, which runs after `run_over`, so from the frame after the death (in that frame a player put out stands where the ride's
-//!   `control` has just set him down, beyond the wreck's reach: `Vehicle::exit_wrecked`). Its box is its wreck's (`Car::body_box`: the
+//!   destruction put out (`Car::spares`), whom it only pushes aside, as its blast spares him (#649), from the frame of the death:
+//!   the drive names him as it makes the car the wreck's body, before `run_over` (play_driving.rs `become_wreck`).
+//!   play_vehicle_wreck.rs `wreck` names him again with the kick, after `run_over`, which matters only for a car the drive didn't make
+//!   so (one never driven, at rest in a frame with nothing else moving, or destroyed while it was being righted, #635, and made so
+//!   where it lands: `Driving::make_wreck`), and `run_over` passes over such a car in that frame (it has none yet, it is asleep, or it
+//!   hits nobody, dead and not yet its wreck's body: `Car::hits`). Its box is its wreck's (`Car::body_box`: the
 //!   hull's across and along, from the wreck's floor to its roof), turned as it is turned, on its side or its roof. It isn't
 //!   charged for its own knocks (`crash` charges only a hummer that is alive).
 //! * *The world against the hummer* (`crash`, each frame before the ride's `control`): the hardest knock the hummer's body made in

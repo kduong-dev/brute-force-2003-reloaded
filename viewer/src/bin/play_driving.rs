@@ -652,8 +652,12 @@ pub(super) struct Car {
 /// What a destroyed hummer's car is as its wreck's body (#807, `Car::wreck`), beyond its balls (`Car::points`) and its body's box
 /// (`Car::lo`..`hi`, its wreck's: what the impacts take for its hull): the box round all its balls, its doors' fins' with the rest (scaled:
 /// what `find_contacts` tests a face against first), how many of the balls are the fins', and the character its destruction put out
-/// (play_vehicle_wreck.rs `wreck`: the driver, whom its blast spares, #649), whom its hull pushes aside and doesn't hurt
-/// (play_vehicle_impacts.rs `run_over`).
+/// (the driver, whom its blast spares, #649), whom its hull pushes aside and doesn't hurt (play_vehicle_impacts.rs `run_over`): named
+/// by `drive` as it makes the car the wreck's body in the frame of the death (`become_wreck`, before `run_over` runs), and again by
+/// play_vehicle_wreck.rs `wreck` with the kick (`Driving::kick`), which matters only for a car `drive` didn't make so (one never
+/// driven, at rest in a frame with nothing else moving, or destroyed while it was being righted and made so where it lands:
+/// `Driving::make_wreck`, after `run_over`, which passes over such a car in that frame: it has none yet, it is asleep, or it hits
+/// nobody, dead and not yet its wreck's body, `Car::hits`).
 #[derive(Clone, Copy, Debug)]
 struct WreckBody {
     lo: Vec3,
