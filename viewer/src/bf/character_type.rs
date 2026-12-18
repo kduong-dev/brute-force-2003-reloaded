@@ -1184,6 +1184,10 @@ impl Game {
                 t.motion_archetype, if ms.is_none() { " NOT LOADED" } else { "" }, t.face_set,
                 if t.face_set != 0 && !self.anim_sets.contains_key(&t.face_set) { " (not loaded)" } else { "" },
                 self.flesh(t.mesh), self.default_root_height(t), hash(t.portrait), hash(t.skull)));
+            // (its camera block's offset-walk, and the camera a player on it gets: #795,
+            // character_class.rs `Game::player_camera`)
+            out.push(format!("  camera: offset-walk {} | a player's: {}", t.camera.map_or("none".to_string(), |c| format!("{:?}", c.walk)),
+                             self.camera_fit_words(k)));
             out.push(format!("  hp {} target-type {} vulnerabilities {:?} shield {} damage-multiplier {} | team {} {} | stamina {} turn-rate {} player-type {} ragdoll-death {}",
                 t.hitpoints, t.target_type, t.vulnerabilities,
                 t.shield.as_ref().map_or("-".into(), |s| format!("type {} charge {} hit-effect h_{:08x} recharge {:?}", s.kind, s.max_charge, s.hit_effect, s.recharge)),

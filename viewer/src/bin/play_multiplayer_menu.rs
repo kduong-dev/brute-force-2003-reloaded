@@ -122,9 +122,12 @@
 //! the deathmatch team colour is kept for when the match plays by it (nothing reads it yet).
 //!
 //! The squads come from the game's own list (game-options' `<squad>` entries, the five the game
-//! offers, then Reloaded's own four (character_class::SQUADS); a member is one of a squad's
-//! four (game-options' character names), and the member the player picks is the squad slot they
-//! play (`Rules::character`), the other three their squadmates. The other team is a squad of
+//! offers), then Reloaded's own ten (`character_class::RELOADED_SQUADS`, #795: the four squads of
+//! classes and the six presets the test map's squad menu offers too), each with its picture
+//! (Reloaded's own for nine of its ten: `character_class::group_picture`); a member is one of a
+//! squad's four (game-options' character names, or a Reloaded squad's class or preset member, with
+//! its select picture), and the member the player picks is the squad slot they play
+//! (`Rules::character`), the other three their squadmates. The other team is a squad of
 //! `Player`s on the team table's TEAM1, set to fight (play_bots.rs).
 //!
 //! Test hooks: play_menu.rs's BF_MENU_SCREEN=multiplayer with BF_MENU_PICK=<0|1> shows the submenu
@@ -843,28 +846,34 @@ const I_SQUAD_PICTURES: [u32; 2] = [0xE6E5_E3AD, 0xFDEC_B217];
 const I_SQUAD_LOCKS: [u32; 2] = [0x0F75_EE82, 0xE87D_25E0];
 
 /// A squad the front end's squad page offers, as the game data has it (#420, play_menu.rs
-/// `gather`): its name, the names of its four members (in the game's own order, the order their
-/// types go in when a map starts: play_bots.rs `team_types`) — game-options' five squad
-/// deathmatch squads, then Reloaded's four (character_class::SQUADS) — and its portrait's texture
-/// (`GameSquad::image`, or the Kingman Posse's cut picture).
+/// `gather`): its name, the names of its four members and each one's portrait (in the game's own
+/// order, the order their types go in when a map starts: play_bots.rs `team_squad`) — game-options'
+/// five squad deathmatch squads, then Reloaded's ten (`character_class::RELOADED_SQUADS`, #795) —
+/// and its picture's texture (`GameSquad::image`; a Reloaded squad's `ReloadedSquad::picture`).
 pub struct SquadData {
     pub name: String,
     pub members: Vec<String>,
+    /// each member's portrait, a texture of `CampaignMenus::images` (play_campaign_menus.rs `gather`
+    /// loads them): a game-options character's picture (h_1b561f3f), a Reloaded member's select picture
+    /// (`SquadMember::picture`); None where the data has none
+    pub portraits: Vec<Option<u32>>,
     pub picture: Option<super::Rgba>,
 }
 
-/// A squad as the page draws it (play_menu.rs `install`): `SquadData` with its portrait an image,
+/// A squad as the page draws it (play_menu.rs `install`): `SquadData` with its picture an image,
 /// at its size in the page's picture box.
 pub struct SquadRow {
     pub name: String,
     pub members: Vec<String>,
+    /// each member's portrait (`SquadData::portraits`)
+    pub portraits: Vec<Option<u32>>,
     pub picture: Option<Handle<Image>>,
     pub picture_size: Vec2,
 }
 
 /// The box a squad's portrait fits in on SELECT SQUAD: the record's picture items, 128 x 128 (the
-/// game's `<squad image>` textures are 128 x 128, drawn at their own size; Reloaded's Kingman Posse's
-/// picture is fitted into it).
+/// game's `<squad image>` textures are 128 x 128, drawn at their own size; Reloaded's squads' pictures
+/// are fitted into it, all 128 x 128 too: `character_class::GROUP_SIZE`).
 pub const SQUAD_PICTURE: Vec2 = Vec2::new(128.0, 128.0);
 
 /// The four characters Reloaded's deathmatch offers, in play.rs's CHARACTERS order (Brutus, Flint,
@@ -942,6 +951,11 @@ impl Teams {
         self.squad(team % 2, squads).map_or(&[], |s| s.members.as_slice())
     }
 
+    /// The portrait of team `team`'s squad's member `k` (`SquadRow::portraits`), None where it has none.
+    fn portrait(&self, team: usize, squads: &[SquadRow], k: usize) -> Option<u32> {
+        self.squad(team % 2, squads).and_then(|s| s.portraits.get(k).copied().flatten())
+    }
+
     /// The member the keys are on (`member`, held to the player's squad's members).
     pub fn picked(&self, squads: &[SquadRow]) -> usize {
         self.member % self.members(squads).len().max(1)
@@ -971,8 +985,8 @@ impl Teams {
 /// rules pages are drawn from theirs: the panel, Team 1 and Team 2 (the selected one in its style's
 /// selected colour with its echo, born at `echo_from`), the typed title, VS in its normal colour,
 /// each team's spinner with its squad's name (the selected row's between the spinner's arrows), each
-/// team's squad's picture at its own size in its box (none for a squad the data has no picture for:
-/// the Terrorist Cell, the Mutant Horde, the V-Squad), no padlocks (I_SQUAD_LOCKS) and the A Select / B
+/// team's squad's picture at its own size in its box (every squad has one: Reloaded's own for nine of
+/// Reloaded's ten, #795), no padlocks (I_SQUAD_LOCKS) and the A Select / B
 /// Back legends; the first button's slide sound when it has just `opened`.
 #[allow(clippy::too_many_arguments)]
 pub fn build_teams(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, assets: &Assets2, teams: &Teams, sfx: &Sfx, echo_from: f32,
@@ -1021,7 +1035,7 @@ pub fn build_teams(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, 
 
 /// SELECT SQUAD takes the frame's presses: Up / Down the row (the error sound at the ends; `now`, the
 /// menu's clock, starts its button's echo), Left / Right the row's squad, round the list (the game's
-/// five, then Reloaded's four: the squad spinners keep the wrap bit their constructor sets, FUN_000f1e60
+/// five, then Reloaded's ten: the squad spinners keep the wrap bit their constructor sets, FUN_000f1e60
 /// filling them; a list of one takes the press silently, 0x10c479), the change sound; A on to the join
 /// page (FUN_000f4380: both teams' squads usable, which Reloaded's always are, `Teams::open_join`; a
 /// host's WAITING FOR PEERS, #788: the game's h_ef2b9292 has it after SELECT SQUAD), B back to the
@@ -1384,15 +1398,17 @@ fn team_entries(squad: bool, entries: &[u32], colors: &[GameTeamColor], teams: &
 /// (#740 brings the other sixteen and their padlocks), each with its name, its portrait (h_1b561f3f) and
 /// its squad slot in `CHARACTERS` (`Rules::character`); Reloaded's four in its own order where the data
 /// has none of them. Squad deathmatch (FUN_000f2010): team `team`'s squad's four in the squad's order,
-/// each its place in the squad, with the portrait of the game-options character of its name (none for
-/// Reloaded's own squads, whose members aren't game-options characters).
+/// each its place in the squad, with the portrait of the game-options character of its name, else its
+/// row's own (`SquadRow::portraits`, `Teams::portrait`: a Reloaded squad's member's select picture,
+/// #795).
 fn character_entries(squad: bool, characters: &[GameCharacter], teams: &Teams, team: usize, squads: &[SquadRow],
                      strings: &HashMap<u32, String>) -> Vec<Entry> {
     let name_of = |c: &GameCharacter| campaign::string(strings, c.name);
     if squad {
         return teams.members_of(team, squads).iter().enumerate().map(|(k, member)| Entry {
             word: member.clone(),
-            picture: characters.iter().find(|c| !member.is_empty() && name_of(c) == *member).map(|c| c.picture).filter(|&p| p != 0),
+            picture: characters.iter().find(|c| !member.is_empty() && name_of(c) == *member).map(|c| c.picture).filter(|&p| p != 0)
+                .or_else(|| teams.portrait(team, squads, k)),
             value: k,
         }).collect();
     }
@@ -2265,7 +2281,7 @@ mod tests {
     fn the_squad_pages_pick_the_two_teams() {
         let row = |name: &str, members: &[&str]| SquadRow {
             name: name.into(), members: members.iter().map(|m| m.to_string()).collect(),
-            picture: None, picture_size: Vec2::ZERO,
+            portraits: vec![], picture: None, picture_size: Vec2::ZERO,
         };
         let squads = vec![
             row("Brute Force", &["Tex", "Flint", "Brutus", "Hawk"]),
@@ -2299,7 +2315,7 @@ mod tests {
 
     /// A squad row of the menu's list, with no picture.
     fn squad_row(name: &str, members: &[&str]) -> SquadRow {
-        SquadRow { name: name.into(), members: members.iter().map(|m| m.to_string()).collect(), picture: None, picture_size: Vec2::ZERO }
+        SquadRow { name: name.into(), members: members.iter().map(|m| m.to_string()).collect(), portraits: vec![], picture: None, picture_size: Vec2::ZERO }
     }
 
     /// The squad list's first two squads as the data has them (game-options' `<squad>` entries: Brute
@@ -2412,7 +2428,8 @@ mod tests {
     /// The character spinner: deathmatch's characters Reloaded plays in game-options' order (Tex, Flint,
     /// Brutus, Hawk), each its squad slot in `CHARACTERS` and its portrait, Reloaded's four in its own
     /// order without the data; squad deathmatch's the joined team's squad's four in the squad's order,
-    /// each its place, with the portrait of the game-options character of its name.
+    /// each its place, with the portrait of the game-options character of its name, else its squad
+    /// row's own (#795), the list's team's own whichever team the player has joined.
     #[test]
     fn the_character_spinner_has_the_games_characters() {
         let (characters, strings) = game_characters();
@@ -2429,6 +2446,19 @@ mod tests {
         assert_eq!(sdm.iter().map(|e| e.picture).collect::<Vec<_>>(), [Some(0x0F35_D3D4), Some(0xF319_E17D), Some(0x0006_5342), Some(0xF487_87CF)]);
         let feral = character_entries(true, &characters, &t, 1, &squads, &strings);
         assert_eq!(feral.iter().map(|e| (e.word.as_str(), e.picture)).collect::<Vec<_>>()[0], ("Feral Colonist", None), "no game-options character of its name here");
+        // (#795: a member of no game-options character's name shows its row's own portrait, a Reloaded
+        // squad's member's select picture: its own team's, whichever team the player has joined)
+        let mut ours = two_squads();
+        ours[1].portraits = vec![Some(0x0EDC_BC9A), None, Some(0xEB50_1D6B), Some(0xEB50_1D6B)];
+        let want = [Some(0x0EDC_BC9A), None, Some(0xEB50_1D6B), Some(0xEB50_1D6B)];
+        for joined in [0, 1] {
+            let feral = character_entries(true, &characters, &Teams { team: joined, ..default() }, 1, &ours, &strings);
+            assert_eq!(feral.iter().map(|e| e.picture).collect::<Vec<_>>(), want, "team 2's own, the player on team {}", joined + 1);
+        }
+        // (a game-options character of its name comes first)
+        ours[0].portraits = vec![Some(1), Some(2), Some(3), Some(4)];
+        let ours_sdm = character_entries(true, &characters, &Teams { team: 1, ..default() }, 0, &ours, &strings);
+        assert_eq!(ours_sdm.iter().map(|e| e.picture).collect::<Vec<_>>(), [Some(0x0F35_D3D4), Some(0xF319_E17D), Some(0x0006_5342), Some(0xF487_87CF)]);
         // (the page without the profiles shows DEFAULT, the built-in profile)
         let (rows, at) = profile_rows(None, &[(S_DEFAULT, "DEFAULT".to_string())].into());
         assert_eq!((rows, at), (vec!["DEFAULT".to_string()], 0));
@@ -2734,15 +2764,15 @@ mod tests {
     #[test]
     fn select_squad_steps_round_the_list() {
         let mut t = Teams::default();
-        assert!(t.step_squad(true, 9));
-        assert_eq!(t.squads, [8, 1], "Left from the first: the last (Reloaded's V-Squad)");
-        assert!(t.step_squad(false, 9));
+        assert!(t.step_squad(true, 15));
+        assert_eq!(t.squads, [14, 1], "Left from the first: the last (Reloaded's Feral Colonist Pack)");
+        assert!(t.step_squad(false, 15));
         assert_eq!(t.squads, [0, 1]);
         t.row = 1;
-        assert!(t.step_squad(false, 9));
+        assert!(t.step_squad(false, 15));
         assert_eq!(t.squads, [0, 2]);
-        t.squads[1] = 8;
-        assert!(t.step_squad(false, 9));
+        t.squads[1] = 14;
+        assert!(t.step_squad(false, 15));
         assert_eq!(t.squads, [0, 0], "Right from the last: the first");
         assert!(!t.step_squad(false, 1));
         assert_eq!(t.squads, [0, 0]);

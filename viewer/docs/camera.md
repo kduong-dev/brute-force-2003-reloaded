@@ -73,6 +73,29 @@ it looks along the character's aim from behind a leashed pivot at the head.
 * **The boom** (`params`): the type's offset-walk (h_0d41e5f1: distance, elevation, yaw;
   FUN_0012eca0) x (1 - 0.4 pitch): Tex 3.9 m at 0.9 degrees, Brutus 3.4 at 7, Flint 3.2 at 1,
   Hawk 2.9 at 1.5. `BF_CAMERA_DISTANCE` overrides the distance (a test hook).
+* **The boom of a type outside the squad's four** (#795, `Game::player_camera`, play.rs
+  `camera_offsets`): the game reads the walk offset of whatever type the character is (0x128280),
+  but only its players' types have a player's block: every deathmatch type's walk boom is 2.9 - 4 m
+  (`CAMERA_BOOM_BAND`), the classes' the common `3.2 1 0` (character-types.md), while 137 of the
+  data's 198 blocks are the campaign enemies' `1.55 10 0`, an AI's, never followed by a player's
+  camera in the game; played, it puts the camera 1.55 m behind the head, 10 degrees up, and the body
+  fills the lower half of the picture. So a type Reloaded lets the player play (a Reloaded squad's
+  member, a test map squad slot) takes, in order: its own block where it is a player's; else that
+  of the first player type (a deathmatch type of mp_common or a class, in load order) of its
+  **character** (the same label: the campaign's Shrike Soldier takes the dm Shrike Soldier's 3.2 m
+  at 1 degree, e01's Ugly Mutant the class's); else of its **body** (the same motion set: the Feral
+  Meancasts take the dm Feral Colonist's 3.4 m at 7 degrees, `ms_feral_colonist`, as Brutus's and
+  the ferals'; the Seer Slaves the Seer Follower's 4 m at 8); else **a guess** (`guessed_camera`):
+  1.95 x the type's head height (the game's four's boom over head: Tex 3.9 / 1.985, Flint 3.2 /
+  1.645 and Hawk 2.9 / 1.488 are 1.95-1.96, Brutus 3.4 / 1.559 is 2.18 with his 7 degrees) held to
+  2.9 - 4 m, at 1 degree, with the deathmatch types' dead and snipe offsets. Of the data's 128 types
+  (`BF_DUMP_TYPES=all`, its `camera:` line) 48 have their own player's block, 72 take their
+  character's, 7 their body's (the three Feral Meancasts, m02_a's Lesser Priest, the Seer Slaves and
+  m02_b's Seer Spy) and one the guess (m02_c's h_115268fc, a Shadoon head: 3.9 m, its head height the
+  default 2.0). The squad's own four and every type with a player's block are as before.
+  `BF_CAMERA_LOG`'s spawn line says which a type got ("camera: Feral Meancast: a player's
+  offset-walk [3.4, 7.0, 0.0] (..., the same body's (ms_feral_colonist): h_01208936
+  [mp_common/sdm_feral] "Feral Colonist")").
 * **The aim shift** (0x1284e1-0x1287fe): the boom gains 1.75 m x s x min(1, 1 - 0.4 pitch) along
   the crosshair's ray, s = clamp(1.5 x the shift timer, 0, 1). The timer (char+0x430) is held at
   3 s while the gun's ready timer runs (char+0x7dc: 4.1 s from a raise, kept at 4 or more by
@@ -325,6 +348,18 @@ frames each.
 
 **#648** (no depth fade under a turret's or the hummer ride's view; BF_CAPTURE, `BF_MUTE=1 BF_BACKGROUND=1`, main 5682563 against this build): a squad mate in the turret's picture (e05) and in the ride's (sdm_e10) is faded on main and solid now: the recipes are in [play/turrets.md](play/turrets.md) (Turrets 2) and [play/vehicles.md](play/vehicles.md) (Vehicles 4). The follow camera is unchanged, 0 differing frames: the fade recipe (`--test BF_TEST_FULL_SQUAD=1 BF_TEST_GOTO=0,0,0,0 BF_TEST_WARP="0.5,brutus,0,2.2;0.5,flint,1.0,2.6"`, 90 frames), `BF_MAP=e34 BF_TEST_GOTO=-103,-96,-70,-96` (240), `BF_MAP=sdm_e34 BF_TEST_GOTO=-44.4,15.5,-44.4,16.3` (240) and the e34 opening cutscene (330). The ride's cutscene end (m08_b, `BF_SCRIPT=m08_b_boss_cam,2.5 BF_TEST_VEHICLE_ENTER=1.0,fv_hummer_0 BF_TEST_FULL_SQUAD=1`, the body stood by the hummer, 270 frames; the script's hand-back at 16.73 s): a temporary print of the flag per frame showed `follow_view` false on t = 16.800, the first frame after the script camera, where the first build (reading `Chase::picture`, written by the last frame's `place_view`) gave it true for that frame; the print is not in the build.
 
+**#795** (the boom of a type outside the squad's four; BF_CAPTURE at 15 fps, `BF_MUTE=1 BF_BACKGROUND=1`,
+main 99ee79d against this build): on sdm_e34 (`--test BF_MAP=sdm_e34 BF_TEST_GOTO=-44.4,15.5,-44.4,16.3
+BF_TEST_SQUAD_SLOT=0.3,me,<type> BF_CAMERA_LOG=1`, 45 frames each), the Feral Meancast (`feral meancast@e06`)
+filled the lower half of the picture with its back before and is framed as the sdm Brutus is after (3.4 m at
+7 degrees); the Shrike Soldier (`shrike soldier@m09_a`), e01's Ugly Mutant and m02_a's Seer Slave likewise
+(40 of 45 frames differ for each of the four); h_115268fc (the Shadoon head) differs as much but shows no
+body before or after, so its guessed camera is not checked by eye. Tex and the types with a player's block (McTavish, the Terrorist, the Subversive, the Red
+Hand, the Militia, Gunthar Ghent, the Outcast Shaman, the Feral Outcast, the Feral Colonist, the sdm Brutus):
+0 differing frames. A squad deathmatch as the Feral Outcast Pack's Feral Meancast (`BF_MAP=sdm_e34
+BF_MATCH=0.5,-,0,13,12 BF_CHARACTER=2 BF_CAMERA_LOG=1`) frames it as a feral. The unit test
+`a_player_camera_comes_from_the_type_its_character_its_body_or_a_guess` checks the order and the guess.
+
 The unit tests (`cargo test --bin bf_play camera`) check the convex test (with a triangle 1.5 cm
 past the wedge's tip meeting it and one 9.5 cm past not, #275), the wedge's steps against
 a wall, the alpha by cover, the leash's catch-up, the ease's first step and the field of view.
@@ -357,3 +392,6 @@ before the ticket (no code changed).
   scoped turn rate, the others' depth fade, Brutus's and Hawk's tap.
 * The demo's own: the pose after a shot (`aim_hold`, 0.7 s) where the game holds the ready pose
   the ready timer's 4 s (take02: the gun lowered between 6.5 and 8.0 s after the tap); a gamepad.
+* **A type outside the squad's four** (#795): Reloaded's own rule, not the game's (the game never lets
+  a player play a campaign type): its character's or its body's player block, else the guess of
+  1.95 x the head's height at 1 degree. No take shows the game's camera on such a type.

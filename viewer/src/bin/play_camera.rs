@@ -475,7 +475,9 @@ pub fn view(p: &Player) -> (Vec3, Quat) {
 
 /// `p`'s boom from its type's offset-walk (the camera block h_0d41e5f1, FUN_0012eca0; play.rs
 /// `camera_offsets`: the squad's by name, so a squad type in another's slot on the test map keeps
-/// its own, and another type's its own, #302): its
+/// its own, and another type the player camera its type gets, #302 and #795: its own block where it
+/// is a player's, else a player type's of the same character or body, else Reloaded's own guess
+/// from its head's height, character_class.rs `Game::player_camera`): its
 /// distance (m; BF_CAMERA_DISTANCE overrides it) and its direction in the aim frame, (sin yaw cos
 /// el, sin el, cos yaw cos el) from its elevation and yaw (degrees). Tex 3.9 m at 0.9, Brutus 3.4
 /// at 7, Flint 3.2 at 1, Hawk 2.9 at 1.5 (take01 / 10-12: 3.915 / 3.420 / 3.225 / 2.919 level).
