@@ -171,6 +171,10 @@ pub struct Arena {
     tris: Vec<Tri>,
     /// the level's start points (position, facing yaw)
     pub starts: Vec<(Vec3, f32)>,
+    /// each start point's name (`Placement::name`), in `starts`' order: what the game looks a
+    /// start point up by (FUN_0008b130), a squad deathmatch's team points among them
+    /// (`start_point<team><member>`, FUN_000884b0: play_bots.rs `TEAM_POINTS`)
+    pub start_names: Vec<u32>,
     /// doors in level object order (as `level_scene::spawn_level` returns them): open or not
     doors: Vec<AtomicBool>,
     /// the placed liquids' types
@@ -1334,6 +1338,7 @@ impl Arena {
                 let p = o.transform.w_axis.truncate();
                 let f = o.transform.z_axis.truncate();
                 a.starts.push((p, (-f.x).atan2(-f.z)));
+                a.start_names.push(o.name);
             }
             let Some(arch) = o.archetype else { continue };
             // (a character's body is its own physics object, not the level's collision: #230,
@@ -1504,7 +1509,7 @@ impl Arena {
     /// The flat test floor as an arena: nothing but its ground, a plane at `ground` under every
     /// point (see `flat`).
     pub fn flat(ground: f32) -> Arena {
-        Arena { cells: HashMap::new(), tris: vec![], starts: vec![], doors: vec![], liquids: vec![], broken: vec![], dead: vec![], gone: vec![],
+        Arena { cells: HashMap::new(), tris: vec![], starts: vec![], start_names: vec![], doors: vec![], liquids: vec![], broken: vec![], dead: vec![], gone: vec![],
                 breakable_of: HashMap::new(), flat: Some(ground), bodies: 0, spans: vec![], solid_shell: vec![], has_objects: false, next_object: 0,
                 detached: vec![], moves: AtomicBool::new(false), moving: RwLock::new(vec![]), ground: None, ground_holes: vec![], holes: 0, ground_taken: vec![],
                 taken: 0, volume: HashMap::new(), ends_at_ground: false, pools: None }
@@ -1521,7 +1526,7 @@ impl Arena {
     fn duplicate(&self) -> Arena {
         let flags = |v: &[AtomicBool]| v.iter().map(|b| AtomicBool::new(b.load(Ordering::Relaxed))).collect();
         let moving = self.moving.read().unwrap_or_else(|e| e.into_inner()).clone();
-        Arena { cells: self.cells.clone(), tris: self.tris.clone(), starts: self.starts.clone(), doors: flags(&self.doors), liquids: self.liquids.clone(),
+        Arena { cells: self.cells.clone(), tris: self.tris.clone(), starts: self.starts.clone(), start_names: self.start_names.clone(), doors: flags(&self.doors), liquids: self.liquids.clone(),
                 broken: flags(&self.broken), dead: flags(&self.dead), gone: flags(&self.gone), breakable_of: self.breakable_of.clone(), flat: self.flat, bodies: self.bodies,
                 spans: self.spans.clone(), solid_shell: self.solid_shell.clone(), has_objects: self.has_objects, next_object: self.next_object,
                 detached: flags(&self.detached),
