@@ -65,9 +65,9 @@ use bevy::{
     window::PrimaryWindow,
 };
 
+use bf_viewer::bf::boot_screen::{self, Pulse};
 use bf_viewer::bf::character::{Game, LEVEL_DEATHMATCH, LEVEL_SQUAD_DEATHMATCH};
-// (the game's data folder and the files made from the disc, the movies and the boot screen's
-// pictures: the lib's lookup, #762)
+// (the game's data folder and the files made from the disc, the movies: the lib's lookup, #762)
 use bf_viewer::game_dir::{self, converted, Trouble};
 
 use super::sound_classes::{self, SoundClass, Voice};
@@ -688,7 +688,7 @@ pub fn plugin(app: &mut App) {
             .run_if(in_menu.clone()))
         // (the screenshot hook runs on into a map, to see it)
         .add_systems(Update, shot.after(finish_loading))
-        .add_systems(Update, capture.after(options::animate).run_if(in_menu))
+        .add_systems(Update, capture.after(options::animate).run_if(in_menu.or(early_capture)))
         .add_systems(Update, end_capture.run_if(resource_exists::<CaptureEnd>));
     // (the map editor's menu's ground textures, and its choices' making in the session they open: #309)
     editor_menu::plugin(app);
@@ -792,6 +792,12 @@ fn menu_capture() -> bool {
     std::env::var("BF_CAPTURE").is_ok() && std::env::var("BF_MENU_PRESS").is_ok()
 }
 
+/// A front end capture with BF_SHOT_EARLY saves the boot screen and the opening movies too (#381):
+/// `capture` runs in those states as well as the menu's.
+fn early_capture(state: Res<State<super::AppState>>) -> bool {
+    matches!(state.get(), super::AppState::Boot | super::AppState::Intro) && std::env::var("BF_SHOT_EARLY").is_ok()
+}
+
 /// The front end opened under a capture that doesn't capture it (BF_CAPTURE without BF_MENU_PRESS), to
 /// stay: the frames it has stood through. A capture saves nothing in the front end, so leaving the
 /// map for it (BF_TEST_BACK, the end screen's QUIT, a pause menu's QUIT, the last mission's
@@ -815,14 +821,16 @@ fn end_capture(mut end: ResMut<CaptureEnd>, mut exit: EventWriter<AppExit>) {
 
 /// BF_CAPTURE with BF_MENU_PRESS: each menu frame saved as menu_NNN.png (numbered on through the
 /// menu's later visits: the LOADING screen after a briefing), after a few frames' warm-up; with
-/// BF_MENU_FRAMES=<n> the app quits after n of them.
+/// BF_MENU_FRAMES=<n> the app quits after n of them. With BF_SHOT_EARLY (`early_capture`) from the
+/// app's first frame, with no warm-up: the boot screen's and the opening movies' frames too (#381,
+/// to see the boot screen's pulse frame by frame).
 fn capture(mut commands: Commands, mut frame: Local<usize>, mut warm: Local<usize>, mut exit: EventWriter<AppExit>) {
     if !menu_capture() {
         return;
     }
     let Ok(dir) = std::env::var("BF_CAPTURE") else { return };
     super::make_capture_dir(&dir);
-    if *warm < 10 {
+    if *warm < 10 && std::env::var("BF_SHOT_EARLY").is_err() {
         *warm += 1;
         return;
     }
@@ -1400,35 +1408,36 @@ struct Clip {
     volume: f32,
 }
 
-/// What the boot and the opening movies put up (gone as the menu opens), and the boot screen's
-/// emblem (it fades out as the loading ends) and the screen itself.
+/// What the boot and the opening movies put up (gone as the menu opens), and the boot screen
+/// itself (gone as the data is in).
 #[derive(Component)]
 struct BootPart;
-#[derive(Component)]
-struct BootEmblem;
 #[derive(Resource)]
 struct BootScreen(Entity);
 
-/// The data is in: the emblem fading out (s so far), then the movies still to play.
+/// The boot screen's pulse (#381, docs/menu.md "Starting up"): FUN_00068290's counter
+/// (bf/boot_screen.rs `Pulse`) and the calls the game's loader makes to it, on the app's clock;
+/// the block it draws at each frame and the node that shows it.
 #[derive(Resource)]
-struct BootDone(f32);
+struct BootPulse {
+    /// FUN_00068290's frame and ms
+    pulse: Pulse,
+    /// the app's time since the boot screen went up
+    clock: std::time::Duration,
+    /// when the next call is due, in ms of `clock`
+    next: u64,
+    /// the block at frames 0 to 7 (`boot_screen::block`)
+    frames: Vec<Handle<Image>>,
+    /// the node that shows it at `boot_screen::AT[0]`, hidden till the first step
+    picture: Entity,
+}
+
+/// The data is in: the boot screen goes, and the movies still to play start.
+#[derive(Resource)]
+struct BootDone;
 #[derive(Resource, Default)]
 struct Opening(std::collections::VecDeque<Clip>);
 
-/// The boot screen (a capture: before the game data is read, the game shows a dim "B" emblem
-/// with "Loading" over it at the screen's bottom left, the emblem fading out as the loading ends;
-/// it isn't in the data files or the XBE's images, so decompiled/boot holds it as captured, 1:1
-/// with the 640 x 480 screen: see docs/menu.md): where, how big, how long the fade.
-const BOOT_AT: Vec2 = Vec2::new(44.0, 364.0);
-const BOOT_SIZE: Vec2 = Vec2::new(72.0, 88.0);
-const BOOT_FADE: f32 = 0.15;
-/// The emblem pulses (a capture, the emblem's brightness against its brightest, frame by frame):
-/// dim, darker, up to bright and held, back down, every BOOT_PULSE s. (time in the cycle,
-/// brightness as seen; the picture holds the brightest.)
-const BOOT_PULSE: f32 = 2.0;
-/// the emblem's grey at its brightest (57 / 255)
-const BOOT_EMBLEM_GREY: f32 = 0.224;
-const BOOT_PULSE_KEYS: [(f32, f32); 7] = [(0.0, 0.29), (0.33, 0.12), (0.5, 0.36), (0.8, 1.0), (1.7, 1.0), (1.97, 0.30), (2.0, 0.29)];
 /// The opening movies, in order (data/movies/*.bik, converted: see docs/menu.md), and their rate.
 /// Each is skipped on its own (any key, click or button), as in a capture.
 const OPENING: [&str; 3] = ["MGS_Logo_Final", "DA_Logo_Final1", "Intro_Montage"];
@@ -1461,17 +1470,27 @@ fn start_boot(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     let boot = commands.spawn((Node { position_type: PositionType::Absolute, width: Val::Px(SCREEN.x), height: Val::Px(SCREEN.y), ..default() },
                                ChildOf(screen))).id();
     commands.insert_resource(BootScreen(boot));
-    let png = |name: &str| converted(&format!("boot/{name}.png")).and_then(|p| std::fs::read(p).ok())
-        .and_then(|b| Image::from_buffer(&b, ImageType::Extension("png"), CompressedImageFormats::NONE, true, ImageSampler::nearest(),
-                                         RenderAssetUsages::default()).ok());
-    let place = Node { position_type: PositionType::Absolute, left: Val::Px(BOOT_AT.x), top: Val::Px(BOOT_AT.y),
-                       width: Val::Px(BOOT_SIZE.x), height: Val::Px(BOOT_SIZE.y), ..default() };
-    match png("loading_emblem") {
-        Some(e) => { commands.spawn((ImageNode::new(images.add(e)), place.clone(), BootEmblem, ChildOf(boot))); }
-        None => eprintln!("menu: no boot screen in decompiled/boot (see docs/menu.md)"),
-    }
-    if let Some(t) = png("loading_text") {
-        commands.spawn((ImageNode::new(images.add(t)), place, ChildOf(boot)));
+    // (the boot screen's pictures: default.xbe's own, beside the data folder as on the disc, #381;
+    // the block drawn at each of the pulse's eight frames, 1:1 on the 640 x 480 screen; without the
+    // file the screen stays black)
+    let xbe = game_dir::data_dir().join("..").join("default.xbe");
+    match std::fs::read(&xbe).ok().and_then(|file| boot_screen::pictures(&file, boot_screen::ENGLISH)) {
+        Some(pictures) => {
+            let (w, h) = boot_screen::BLOCK;
+            let frames: Vec<Handle<Image>> = (0..boot_screen::FRAMES).map(|frame| {
+                let mut image = Image::new(Extent3d { width: w, height: h, depth_or_array_layers: 1 }, TextureDimension::D2,
+                                           boot_screen::block(&pictures, frame), TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::default());
+                image.sampler = ImageSampler::nearest();
+                images.add(image)
+            }).collect();
+            let (x, y) = boot_screen::AT[0];
+            let picture = commands.spawn((ImageNode::new(frames[0].clone()), Node {
+                position_type: PositionType::Absolute, left: Val::Px(x as f32), top: Val::Px(y as f32),
+                width: Val::Px(w as f32), height: Val::Px(h as f32), ..default()
+            }, Visibility::Hidden, ChildOf(boot))).id();
+            commands.insert_resource(BootPulse { pulse: Pulse::default(), clock: std::time::Duration::ZERO, next: 0, frames, picture });
+        }
+        None => eprintln!("menu: no boot screen: {} isn't there or has no boot pictures (see docs/menu.md)", game_dir::shown(&xbe)),
     }
     // (an image named on the command line is imported first, on the game files' screen, #763)
     match super::import::named() {
@@ -1509,7 +1528,7 @@ fn boot_thread() -> Booting {
     Booting(std::sync::Mutex::new(rx))
 }
 
-/// The game data is in: install the menu's; the emblem starts fading. Or it isn't (#762,
+/// The game data is in: install the menu's; the boot screen goes (`leave_boot`). Or it isn't (#762,
 /// play_game_files.rs): a run with no screen for a player (`screen_wanted`: a test run, BF_SETTINGS
 /// set, a BF_EDITOR_ hook) says so and exits with 1, a player's gets the screen that says what is
 /// missing in the boot screen's place, which stays up (Esc on it and the drops read here, each
@@ -1521,9 +1540,7 @@ fn boot_thread() -> Booting {
 /// exits with 1 (`files_read`).
 fn finish_boot(world: &mut World) {
     if let Some(ImportFirst(source)) = world.remove_resource::<ImportFirst>() {
-        if let Some(Ok(boot)) = world.remove_resource::<BootScreen>().map(|b| world.get_entity_mut(b.0)) {
-            boot.despawn();
-        }
+        drop_boot_screen(world);
         let screen = world.resource::<Ui>().screen;
         super::game_files::import_first(world, screen, source);
         return;
@@ -1548,9 +1565,7 @@ fn finish_boot(world: &mut World) {
             if !super::game_files::screen_wanted(true) {
                 super::game_files::fail(&trouble);
             }
-            if let Some(Ok(boot)) = world.remove_resource::<BootScreen>().map(|b| world.get_entity_mut(b.0)) {
-                boot.despawn();
-            }
+            drop_boot_screen(world);
             let screen = world.resource::<Ui>().screen;
             super::game_files::show(world, screen, &trouble);
             return;
@@ -1564,35 +1579,53 @@ fn finish_boot(world: &mut World) {
     super::briefing::install(world, booted.briefing);
     super::fonts::install(world, booted.fonts);
     world.insert_resource(Opening(booted.movies.into()));
-    world.insert_resource(BootDone(0.0));
+    world.insert_resource(BootDone);
 }
 
-/// The emblem fades out; then the boot screen goes and the opening movies play (or the menu opens).
-/// The emblem's pulse (BOOT_PULSE_KEYS), and its fade as the loading ends.
-fn pulse_emblem(time: Res<Time>, mut clock: Local<f32>, done: Option<Res<BootDone>>, mut emblem: Query<&mut ImageNode, With<BootEmblem>>) {
-    *clock += time.delta_secs();
-    let t = *clock % BOOT_PULSE;
-    let seen = BOOT_PULSE_KEYS.windows(2).find(|w| t <= w[1].0)
-        .map_or(BOOT_PULSE_KEYS[0].1, |w| w[0].1 + (w[1].1 - w[0].1) * (t - w[0].0) / (w[1].0 - w[0].0));
-    let fade = done.map_or(1.0, |d| (1.0 - d.0 / BOOT_FADE).max(0.0));
-    // (the captured greys are the picture's colours, opaque: dimming is darkening; brightness as
-    // seen is sRGB, the tint linear: the tint that takes the emblem's grey to that part of it)
-    let linear = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
-    let k = linear(BOOT_EMBLEM_GREY * seen * fade) / linear(BOOT_EMBLEM_GREY);
-    for mut e in &mut emblem {
-        e.color = Color::linear_rgb(k, k, k);
+/// The boot screen taken off, for the game files' screen in its place (#762, #763).
+fn drop_boot_screen(world: &mut World) {
+    world.remove_resource::<BootPulse>();
+    if let Some(Ok(boot)) = world.remove_resource::<BootScreen>().map(|b| world.get_entity_mut(b.0)) {
+        boot.despawn();
     }
 }
 
-fn leave_boot(mut commands: Commands, time: Res<Time>, done: Option<ResMut<BootDone>>,
+/// The boot screen's pulse (#381): FUN_00068290 called as the game's loader calls it while it waits
+/// on a file read, every `boot_screen::POLL_MS` of the app's time (Reloaded reads the data on a
+/// thread, which calls nothing back, so the calls are made here); at a step the block at the new
+/// frame is shown. Nothing is drawn before the first step: 200 ms of black, then frame 1, a step
+/// each 200 ms. The console's stalls (its loader not calling back for a while, the frame held)
+/// aren't made: they are its loading's pace, not a rule.
+fn pulse_emblem(time: Res<Time>, boot: Option<ResMut<BootPulse>>, mut pictures: Query<(&mut ImageNode, &mut Visibility)>) {
+    let Some(mut boot) = boot else { return };
+    let boot = &mut *boot;
+    boot.clock += time.delta();
+    let now = boot.clock.as_millis() as u64;
+    let mut drawn = None;
+    while boot.next <= now {
+        // (the call's GetTickCount: ms that wrap as the console's do, which the counter allows for)
+        if boot.pulse.call(boot.next as u32) {
+            drawn = Some(boot.pulse.frame);
+        }
+        boot.next += boot_screen::POLL_MS as u64;
+    }
+    if let (Some(frame), Ok((mut image, mut shown))) = (drawn, pictures.get_mut(boot.picture)) {
+        image.image = boot.frames[frame as usize].clone();
+        *shown = Visibility::Inherited;
+    }
+}
+
+/// The data is in (`BootDone`): the boot screen goes at once, with no fade (FUN_00068340 clears the
+/// callback after the engine init and the game session's init, 0x684c5, and the screen holds its
+/// last picture until the first movie's), and the opening movies play (or the menu opens).
+fn leave_boot(mut commands: Commands, done: Option<Res<BootDone>>,
               screen: Option<Res<BootScreen>>, mut opening: ResMut<Opening>, mut next: ResMut<NextState<super::AppState>>,
               mut images: ResMut<Assets<Image>>, mut sources: ResMut<Assets<AudioSource>>, ui: Res<Ui>) {
-    let Some(mut done) = done else { return };
-    done.0 += time.delta_secs();
-    if done.0 < BOOT_FADE {
+    if done.is_none() {
         return;
     }
     commands.remove_resource::<BootDone>();
+    commands.remove_resource::<BootPulse>();
     if let Some(s) = screen {
         commands.entity(s.0).despawn();
         commands.remove_resource::<BootScreen>();
@@ -1709,6 +1742,7 @@ fn close_boot(mut commands: Commands, parts: Query<Entity, With<BootPart>>) {
         commands.entity(e).despawn();
     }
     commands.remove_resource::<BootScreen>();
+    commands.remove_resource::<BootPulse>();
 }
 
 /// The map has loaded: play it, or (EDITOR) open the map editor on it (or, if it couldn't, back
