@@ -1,10 +1,11 @@
-//! The front end's MULTIPLAYER submenu (#310; viewer/docs/menu.md § MULTIPLAYER): the demo's own
+//! The front end's MULTIPLAYER submenu (#310; viewer/docs/menu.md § MULTIPLAYER): Reloaded's own
 //! main menu entry that groups the game's DEATHMATCH and SQUAD DEATHMATCH, which the game lists
-//! on its main menu itself (play_menu.rs `MAIN`). A child of play_menu.rs.
+//! on its main menu itself (play_menu.rs `MAIN`), and the match's screens after it. A child of
+//! play_menu.rs.
 //!
-//! The screen is CAMPAIGN TYPE's (game-options h_f9728897, the menu the game's CAMPAIGN entry
-//! opens: play_campaign_menus.rs), made from that menu's own items so it looks and moves as the
-//! game's sub-menus do: the panel (picture set h_ff6b96da), the typed title (style h_189b1ae9,
+//! The submenu is CAMPAIGN TYPE's screen (game-options h_f9728897, the menu the game's CAMPAIGN
+//! entry opens: play_campaign_menus.rs), made from that menu's own items so it looks and moves as
+//! the game's sub-menus do: the panel (picture set h_ff6b96da), the typed title (style h_189b1ae9,
 //! 484 x 38 at (90, 50)), the group's first two buttons (200 x 20 at (80, 152) and (80, 180),
 //! style h_ea5acf71: no font of its own, so the body font at 14 points; `color-normal`, the
 //! selected one in `color-selected` with its echo), each button's description (216 x 254 at
@@ -13,46 +14,69 @@
 //! anims sliding the buttons in, color-anim fading the texts in, the title typed, select-anim
 //! echoing the selected button) and play on the menu's clock as CAMPAIGN TYPE's do; so do the
 //! sounds: the first button's slide sound as the screen opens, h_ed2b5e99 as the selection moves
-//! (the error sound at the ends), select and open sounds going on to a map list.
+//! (the error sound at the ends), the select sound going on to the mode's panel.
 //!
-//! What differs from CAMPAIGN TYPE, all of it the demo's choice (the game has no MULTIPLAYER
+//! What differs from CAMPAIGN TYPE, all of it Reloaded's choice (the game has no MULTIPLAYER
 //! entry):
-//!  * the title says MULTIPLAYER (the demo's text, `play_menu.rs` `MULTIPLAYER`);
+//!  * the title says MULTIPLAYER (Reloaded's text, `play_menu.rs` `MULTIPLAYER`);
 //!  * the group has DEATHMATCH and SQUAD DEATHMATCH in the places of CAMPAIGN and QUICK CAMPAIGN,
 //!    in the game's words: the labels of the first buttons of the game's own DEATHMATCH and SQUAD
 //!    DEATHMATCH panels (game-options h_1854a812 and h_ec00d7fa: h_f4475e09 and h_0e51acdd; the
 //!    main menu's SQUAD DEATHMATCH, h_18653c47, is two lines for its two-line box), and the
 //!    descriptions the game's main menu gives the two entries (h_163f7c9d, h_1e9ff6eb), their line
 //!    breaks (made for the main menu's 270-unit box) made spaces so the 216-unit box wraps them;
-//!  * no RESUME LAST, no System Link group: the demo has no saves and no network play;
+//!  * no RESUME LAST, no System Link group: those are the mode panels' (below);
 //!  * no heading band: CAMPAIGN TYPE's SINGLE XBOX CONSOLE band (h_1cc9f852, at (70, 118) in
 //!    style h_e8b4c2d6) is dropped along with its SYSTEM LINK one: the product owner's choice.
 //!    The descriptions are the game's main-menu texts and they mention System Link ("... or up
 //!    to 8 players over System Link"), which a SINGLE XBOX CONSOLE band over them would
 //!    contradict. The buttons stay where CAMPAIGN TYPE's data puts them, (80, 152) and (80, 180),
 //!    not moved up into the band's place.
-//! Each entry goes on to SELECT MISSION for its mode (the game's mode panel, split-screen /
-//! System Link, is skipped, as it was from the main menu). Back from SELECT MISSION returns
-//! here, on that mode; Back from here returns to the main menu on MULTIPLAYER. It opens on
+//! Each entry goes on to the game's own panel for its mode (#785, below). Back from the panel
+//! returns here, on that mode; Back from here returns to the main menu on MULTIPLAYER. It opens on
 //! DEATHMATCH each time it is entered from the main menu (the product owner's choice; CAMPAIGN
 //! TYPE too opens on its first button).
 //!
-//! The mouse works here as on the main menu and the campaign path's screens: each button has an
-//! invisible target on its own box; pointing at it selects it, a click selects and goes on.
+//! **The mode's panel** (#785, the product owner's D1): DEATHMATCH TYPE (h_1854a812) or SQUAD
+//! DEATHMATCH TYPE (h_ec00d7fa), the panels the game's main menu entries open, drawn from their
+//! records as CAMPAIGN TYPE is: the panel, the typed title (the game's DEATHMATCH TYPE, SQUAD
+//! DEATHMATCH TYPE), the two bands, the three buttons (the mode's word at (80, 152) under the first
+//! band, HOST SESSION at (80, 280) and JOIN SESSION at (80, 308) under the second; Up / Down step
+//! from the first to the second over the gap), each with its description, and the legends. The
+//! words are the game's but for its Xbox ones (the product owner's D2): the bands say LOCAL PLAY and
+//! NETWORK PLAY for SINGLE XBOX CONSOLE and SYSTEM LINK, and the host and join descriptions "over a
+//! network" for "over System Link". The first button runs the local match (the game's sequence
+//! h_1609e51b / h_eb78e16e: SELECT MISSION, the rules page, SELECT SQUAD in squad deathmatch, the
+//! join page); HOST SESSION and JOIN SESSION open the game's message box (h_0ec41ef2, "Attention")
+//! with Reloaded's "not available yet" line, A alone, until network play lands (#788, #789). The
+//! panel opens on its first button (0x100d10: a menu opens on its first selectable item).
 //!
-//! **The match's screens** (#420), in the order the game's own do (a capture of its SQUAD
-//! DEATHMATCH flow, docs/menu.md): SELECT MISSION first (the map, from the submenu), then the
-//! mode's rules panel (the score and time limits), then SELECT SQUAD (two teams, each assigned one
-//! of the game's squad deathmatch squads: Brute Force, Ferguson Platoon and the rest), then JOIN
-//! SQUAD DEATHMATCH (the team the player joins and the member of that squad they play). The game's
-//! own words are used where the string table has them (the rules panel's labels and lines, the
-//! join page's), so what the demo adds is its drawing of them, its rows and values:
-//! drawn as the submenu is (CAMPAIGN TYPE's panel, an outlined typed title, the menu's fonts and
-//! colours), each screen's rows' labels left and their values right, the selected row in the
-//! menu's selected colour. Up / Down move between rows, Left / Right change the row's value, A
-//! goes on and B back; the choices are kept in the `Menu` across screens, and `start_loading`
-//! hands them to the match as `match_rules::Rules` (play_match.rs runs them, play_bots.rs puts the
-//! other team up).
+//! The mouse works on the submenu and the panel as on the main menu and the campaign path's
+//! screens: each button has an invisible target on its own box; pointing at it selects it, a click
+//! selects and goes on. The box's A legend is a click target too.
+//!
+//! **The match's screens** (#420, #785), in the order the game's own do (a capture of its SQUAD
+//! DEATHMATCH flow, docs/menu.md): SELECT MISSION first (the map), then the mode's rules page,
+//! then SELECT SQUAD (two teams, each assigned one of the game's squad deathmatch squads: Brute
+//! Force, Ferguson Platoon and the rest), then JOIN SQUAD DEATHMATCH (the team the player joins and
+//! the member of that squad they play).
+//!  * The rules page (#785) is the game's DEATHMATCH RULES (h_f7b53d0d) or SQUAD DEATHMATCH RULES
+//!    (h_ff959b89), drawn from its record: the panel (h_e462c760), the typed title, the rule line,
+//!    SCORE LIMIT: and TIME LIMIT: (right-aligned in their boxes, the selected one in its style's
+//!    selected colour with its echo), each with its value spinner beside it (the value centred, the
+//!    selected row's between the spinner's arrows) and its description under them, and the legends.
+//!    The values are the game's (FUN_000efe40, FUN_000eff50: below); Left / Right step them and hold
+//!    at the ends, as the game's do. DEATHMATCH RULES has Reloaded's own third row, **BOT SQUADS:**
+//!    (NONE, 1 to 3; the product owner's D4), made from TIME LIMIT's items 40 lower, handed to
+//!    `Rules::bots`: the squads of bots play_bots.rs puts up against the player, so one player
+//!    with bots may start (the game needs two players).
+//!  * SELECT SQUAD and the join page are still Reloaded's own drawing of the game's pages (#420): the
+//!    game's words where the string table has them, drawn as the submenu is (CAMPAIGN TYPE's panel,
+//!    an outlined typed title, the menu's fonts and colours), each row's label left and its value
+//!    right, the selected row in the menu's selected colour.
+//! Up / Down move between rows, Left / Right change the row's value, A goes on and B back; the
+//! choices are kept in the `Menu` across screens, and `start_loading` hands them to the match as
+//! `match_rules::Rules` (play_match.rs runs them, play_bots.rs puts the other team and the bots up).
 //!
 //! The squads come from the game's own list (game-options' `<squad>` entries, the five the game
 //! offers, then Reloaded's own four (character_class::SQUADS); a member is one of a squad's
@@ -61,15 +85,18 @@
 //! `Player`s on the team table's TEAM1, set to fight (play_bots.rs).
 //!
 //! Test hooks: play_menu.rs's BF_MENU_SCREEN=multiplayer with BF_MENU_PICK=<0|1> shows the submenu
-//! on that entry (`setup`, `teams` and `members` show those screens); BF_MENU_PRESS drives them
-//! (with BF_CAPTURE: menu_NNN.png).
+//! on that entry, `dm_type` and `sdm_type` the mode's panel on its button BF_MENU_PICK (0 the local
+//! match, 1 HOST SESSION, 2 JOIN SESSION), and `setup`, `teams` and `members` those screens;
+//! BF_MENU_PRESS drives them (with BF_CAPTURE: menu_NNN.png).
 
 use std::collections::HashMap;
 
 use bevy::prelude::*;
 use bf_viewer::bf::character::{LEVEL_DEATHMATCH, LEVEL_SQUAD_DEATHMATCH};
-use bf_viewer::bf::menus::{GameMenu, ItemKind};
+use bf_viewer::bf::hash::h;
+use bf_viewer::bf::menus::{GameMenu, ItemKind, MenuItem};
 
+use super::super::mission::endmenu;
 use super::campaign::{self, CampaignMenus};
 use super::{play, Asked, Assets2, Item, Menu, Screen, Sfx, MAIN, MULTIPLAYER, SND_CHANGE, SND_ERROR, SND_MOVE, SND_OPEN, SND_SELECT, SND_SLIDE};
 
@@ -89,24 +116,42 @@ const S_DEATHMATCH_ABOUT: u32 = 0x163F_7C9D;
 const S_SQUAD_DEATHMATCH_ABOUT: u32 = 0x1E9F_F6EB;
 /// The style of CAMPAIGN TYPE's two group headings (h_e8b4c2d6: a fill band under a right-aligned
 /// text): SINGLE XBOX CONSOLE (item h_1cc9f852, at (70, 118) in game-options h_f9728897) and SYSTEM
-/// LINK (h_0e49a355, at (70, 246)). The submenu has neither: no network play, and the product
-/// owner dropped the first too, since the descriptions it would head mention System Link.
+/// LINK (h_0e49a355, at (70, 246)). The submenu has neither: the product owner dropped them, since
+/// the descriptions they would head mention System Link (the mode panels keep theirs).
 const STYLE_HEADING: u32 = 0xE8B4_C2D6;
 /// The style of CAMPAIGN TYPE's five descriptions (h_15405823), the static texts shown with a button.
 const STYLE_ABOUT: u32 = 0x1540_5823;
 
-/// An entry of the submenu: its button's words, its description (both string ids) and the level
-/// kind of the maps it leads to (SELECT MISSION's list).
+/// DEATHMATCH TYPE (game-options h_1854a812): the panel the game's main menu DEATHMATCH opens.
+const M_DM_TYPE: u32 = 0x1854_A812;
+/// SQUAD DEATHMATCH TYPE (game-options h_ec00d7fa): the panel the game's main menu SQUAD
+/// DEATHMATCH opens.
+const M_SDM_TYPE: u32 = 0xEC00_D7FA;
+/// DEATHMATCH RULES (game-options h_f7b53d0d): the second page of the game's local deathmatch
+/// sequence (h_1609e51b: SELECT MISSION, DEATHMATCH RULES, JOIN).
+const M_DM_RULES: u32 = 0xF7B5_3D0D;
+/// SQUAD DEATHMATCH RULES (game-options h_ff959b89): the second page of the local squad deathmatch
+/// sequence (h_eb78e16e: SELECT MISSION, SQUAD DEATHMATCH RULES, SELECT SQUAD, JOIN).
+const M_SDM_RULES: u32 = 0xFF95_9B89;
+/// The game-options menus the matches' screens are drawn from (play_campaign_menus.rs `gather`
+/// loads their pictures' textures with the path's).
+pub(super) const MENUS: [u32; 4] = [M_DM_TYPE, M_SDM_TYPE, M_DM_RULES, M_SDM_RULES];
+
+/// An entry of the submenu: its button's words, its description (both string ids), the level
+/// kind of the maps it leads to (SELECT MISSION's list), and the game's panel and rules page for
+/// the mode (game-options menus).
 pub struct Mode {
     word: u32,
     about: u32,
     pub kind: u32,
+    panel: u32,
+    rules: u32,
 }
 
 /// The submenu's entries, in order (the menu's `multi`): DEATHMATCH, SQUAD DEATHMATCH.
 pub const MODES: [Mode; 2] = [
-    Mode { word: S_DEATHMATCH, about: S_DEATHMATCH_ABOUT, kind: LEVEL_DEATHMATCH },
-    Mode { word: S_SQUAD_DEATHMATCH, about: S_SQUAD_DEATHMATCH_ABOUT, kind: LEVEL_SQUAD_DEATHMATCH },
+    Mode { word: S_DEATHMATCH, about: S_DEATHMATCH_ABOUT, kind: LEVEL_DEATHMATCH, panel: M_DM_TYPE, rules: M_DM_RULES },
+    Mode { word: S_SQUAD_DEATHMATCH, about: S_SQUAD_DEATHMATCH_ABOUT, kind: LEVEL_SQUAD_DEATHMATCH, panel: M_SDM_TYPE, rules: M_SDM_RULES },
 ];
 
 /// The entry whose maps are a level kind's (the list SELECT MISSION shows); an unknown kind gives
@@ -122,10 +167,11 @@ pub fn open(menu: &mut Menu) {
     menu.multi = 0;
 }
 
-/// Back from SELECT MISSION: the submenu on the mode whose maps those were, and the main menu's
-/// selection on MULTIPLAYER for the next Back.
+/// Back from SELECT MISSION: the mode's panel on its local match (the button that led there), the
+/// submenu's selection on that mode and the main menu's on MULTIPLAYER for the next Backs.
 pub fn back_to(menu: &mut Menu) {
-    menu.screen = Screen::Multiplayer;
+    menu.screen = Screen::MatchType;
+    menu.match_type = PANEL_LOCAL;
     menu.multi = mode_of(menu.kind);
     menu.main = main_entry();
 }
@@ -187,7 +233,7 @@ pub fn build(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, string
     let none = |_: u32| None;
     campaign::pictures(commands, screen, cm, &menu, menu.at, &none, None);
     let hidden = campaign::buttons(commands, screen, cm, strings, &menu, pick, now);
-    // the title is the demo's word; a description's line breaks (the main menu's box is wider)
+    // the title is Reloaded's word; a description's line breaks (the main menu's box is wider)
     // become spaces
     let filled = |name: u32| -> Option<Option<String>> {
         let item = menu.items.iter().find(|i| i.name == name)?;
@@ -203,30 +249,128 @@ pub fn build(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, string
         let at = menu.at + item.at;
         commands.spawn((Button, Item::Mode(i), super::super::hud::at(at.x, at.y, item.size.x, item.size.y), ChildOf(screen)));
     }
-    for item in &menu.items {
-        if let ItemKind::Legend { button, label } = item.kind {
-            campaign::legend(commands, screen, cm, strings, menu.at, item, button, label, true);
-        }
-    }
+    legends(commands, screen, cm, strings, &menu);
     if opened && menu.items.iter().any(|i| i.anims.first() == Some(&campaign::ANIM_SLIDE[0])) {
         // the first item's translation-anim sound (h_e2027fa6's h_e8ace091)
         play(commands, sfx, SND_SLIDE);
     }
 }
 
+/// A menu's button legends (A Select, B Back), as the campaign path draws them.
+fn legends(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, menu: &GameMenu) {
+    for item in &menu.items {
+        if let ItemKind::Legend { button, label } = item.kind {
+            campaign::legend(commands, screen, cm, strings, menu.at, item, button, label, true);
+        }
+    }
+}
+
 /// The submenu takes the frame's presses: up and down move the selection (the error sound at the
-/// ends, as CAMPAIGN TYPE's), A goes on to SELECT MISSION for the mode (the error sound if the
-/// level list has none), B goes back to the main menu on MULTIPLAYER (no sound: the main menu
-/// plays its opening ones).
-pub fn input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, assets: &Assets2) {
+/// ends, as CAMPAIGN TYPE's), A goes on to the mode's panel on its first button with the select
+/// sound (its title's letters click as they type: campaign::animate), B goes back to the main menu
+/// on MULTIPLAYER (no sound: the main menu plays its opening ones).
+pub fn input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx) {
     let mut pick = menu.multi.min(MODES.len() - 1);
     if campaign::step_pick(commands, sfx, &mut pick, MODES.len(), asked) {
         menu.multi = pick;
     } else if asked.select {
-        let kind = MODES[pick].kind;
-        if assets.maps.get(&kind).is_some_and(|m| !m.is_empty()) {
-            menu.kind = kind;
-            // (the map first, as the game's own flow has it: SELECT MISSION, then its rules)
+        menu.kind = MODES[pick].kind;
+        menu.match_type = PANEL_LOCAL;
+        menu.screen = Screen::MatchType;
+        play(commands, sfx, SND_SELECT);
+    } else if asked.back {
+        menu.screen = Screen::Main;
+        menu.main = main_entry();
+    }
+}
+
+// ---- the mode's panel: DEATHMATCH TYPE, SQUAD DEATHMATCH TYPE (#785) ----
+
+/// The panel's first button, the local match (the mode's word: h_0979ed1b / h_0fa1422b at
+/// (80, 152)), the game's sequence to SELECT MISSION, the rules page and the join page.
+pub const PANEL_LOCAL: usize = 0;
+/// The panel's second button, HOST SESSION (h_e292ad40 / h_fdb9e23f at (80, 280)).
+pub const PANEL_HOST: usize = 1;
+/// The panel's third button, JOIN SESSION (h_e40f27d3 / h_f6b9bd4b at (80, 308)).
+pub const PANEL_JOIN: usize = 2;
+/// The panel's buttons (both panels' records have these three, in this order).
+const PANEL_BUTTONS: usize = 3;
+/// The first band's text, SINGLE XBOX CONSOLE (h_ee9aa66d, item h_1cc9f852 at (70, 118)).
+const S_BAND_LOCAL: u32 = 0xEE9A_A66D;
+/// The second band's text, SYSTEM LINK (h_f30ddf1d, item h_0e49a355 at (70, 246)).
+const S_BAND_NETWORK: u32 = 0xF30D_DF1D;
+/// Reloaded's word for the first band (the product owner's D2, in place of SINGLE XBOX CONSOLE).
+const OWN_LOCAL: &str = "LOCAL PLAY";
+/// Reloaded's word for the second band (D2, in place of SYSTEM LINK).
+const OWN_NETWORK: &str = "NETWORK PLAY";
+/// The game's "System Link" in HOST SESSION's and JOIN SESSION's descriptions (h_e217041e,
+/// h_f14107c8, h_ea6ce8a4, h_f93aeb72: "... with 2 to 8 players over System Link."), and Reloaded's
+/// words for it (D2).
+const SYSTEM_LINK: (&str, &str) = ("System Link", "a network");
+/// The message box's line for HOST SESSION, Reloaded's own until hosting lands (#788).
+const OWN_HOST_BOX: &str = "Hosting a network session isn't available yet.";
+/// The message box's line for JOIN SESSION, Reloaded's own until joining lands (#789).
+const OWN_JOIN_BOX: &str = "Joining a network session isn't available yet.";
+
+/// A text of the mode's panel in the words it shows: the game's, but for its Xbox words (D2): the
+/// bands LOCAL PLAY and NETWORK PLAY, and "a network" for "System Link" in a description.
+fn panel_word(strings: &HashMap<u32, String>, id: u32) -> String {
+    match id {
+        S_BAND_LOCAL => OWN_LOCAL.to_string(),
+        S_BAND_NETWORK => OWN_NETWORK.to_string(),
+        _ => campaign::string(strings, id).replace(SYSTEM_LINK.0, SYSTEM_LINK.1),
+    }
+}
+
+/// Build the mode's panel (`mode` a place in MODES) with button `pick` selected, from its record
+/// as CAMPAIGN TYPE is drawn (`campaign::build`'s order: the pictures, the buttons, the texts, the
+/// legends): the buttons in the game's words, the bands and descriptions in `panel_word`'s; each
+/// button a mouse target (`Item::MatchType`); the first button's slide sound when it has just
+/// `opened`.
+#[allow(clippy::too_many_arguments)]
+pub fn build_panel(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, sfx: &Sfx, mode: usize, pick: usize,
+                   now: f32, opened: bool) {
+    let id = MODES[mode.min(MODES.len() - 1)].panel;
+    let Some(menu) = cm.menus.menus.get(&id) else {
+        eprintln!("menu: game-options has no menu h_{id:08x}");
+        return;
+    };
+    let none = |_: u32| None;
+    campaign::pictures(commands, screen, cm, menu, menu.at, &none, None);
+    let hidden = campaign::buttons(commands, screen, cm, strings, menu, pick.min(PANEL_BUTTONS - 1), now);
+    let filled = |name: u32| -> Option<Option<String>> {
+        match menu.items.iter().find(|i| i.name == name)?.kind {
+            ItemKind::Text(id) => Some(Some(panel_word(strings, id))),
+            _ => None,
+        }
+    };
+    campaign::texts(commands, screen, cm, strings, menu, menu.at, &hidden, &filled);
+    for (i, item) in menu.items.iter().filter(|i| matches!(i.kind, ItemKind::Button { .. })).enumerate() {
+        let at = menu.at + item.at;
+        commands.spawn((Button, Item::MatchType(i), super::super::hud::at(at.x, at.y, item.size.x, item.size.y), ChildOf(screen)));
+    }
+    legends(commands, screen, cm, strings, menu);
+    if opened && menu.items.iter().any(|i| i.anims.first() == Some(&campaign::ANIM_SLIDE[0])) {
+        // the first button's translation-anim sound (h_e2027fa6's h_e8ace091)
+        play(commands, sfx, SND_SLIDE);
+    }
+}
+
+/// The mode's panel takes the frame's presses: Up / Down move between its three buttons (the error
+/// sound at the ends); A on the local match goes on to SELECT MISSION for the mode with the select
+/// and open sounds (the error sound if the level list has none of its maps), on HOST SESSION or
+/// JOIN SESSION opens the "not available yet" box with the select sound; B goes back to the submenu
+/// on the mode.
+pub fn panel_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, assets: &Assets2) {
+    let mut pick = menu.match_type.min(PANEL_BUTTONS - 1);
+    if campaign::step_pick(commands, sfx, &mut pick, PANEL_BUTTONS, asked) {
+        menu.match_type = pick;
+    } else if asked.select {
+        if matches!(pick, PANEL_HOST | PANEL_JOIN) {
+            menu.screen = Screen::MatchTypeBox;
+            play(commands, sfx, SND_SELECT);
+        } else if assets.maps.get(&menu.kind).is_some_and(|m| !m.is_empty()) {
+            // (the map first, as the game's own sequence has it: SELECT MISSION, then its rules)
             menu.screen = Screen::Missions;
             play(commands, sfx, SND_SELECT);
             play(commands, sfx, SND_OPEN);
@@ -234,40 +378,335 @@ pub fn input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx,
             play(commands, sfx, SND_ERROR);
         }
     } else if asked.back {
-        menu.screen = Screen::Main;
-        menu.main = main_entry();
+        menu.screen = Screen::Multiplayer;
+        menu.multi = mode_of(menu.kind);
     }
 }
 
-// ---- MATCH SETUP (#420, the demo's) ----
+/// HOST SESSION's or JOIN SESSION's box (`button`, the panel's): the game's message box h_0ec41ef2
+/// alone over the background, as the campaign path's are (play_campaign_menus.rs
+/// `message_box_words`): "Attention", Reloaded's "not available yet" line, A "Accept" alone.
+pub fn build_box(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, button: usize) {
+    let Some(menu) = cm.menus.menus.get(&super::options::M_MESSAGE_BOX) else {
+        eprintln!("menu: game-options has no message box (h_{:08x})", super::options::M_MESSAGE_BOX);
+        return;
+    };
+    let words = if button == PANEL_JOIN { OWN_JOIN_BOX } else { OWN_HOST_BOX };
+    campaign::message_box_words(commands, screen, cm, strings, menu, words, false);
+}
 
-/// The rows of the match's limits screen, in order: the two limits, as the game's own SQUAD
-/// DEATHMATCH rules panel has them (score above time), by their string-table labels.
-pub const ROWS: [u32; 2] = [S_SCORE_LIMIT, S_TIME_LIMIT];
-/// The time limits it offers (min): 5 to 30, then none (the game opens on 5:00).
-pub const TIMES: [Option<u32>; 6] = [Some(5), Some(10), Some(15), Some(20), Some(30), None];
-/// The score limits it offers (points): none, then 5 to 25 (the game opens on NO LIMIT).
-pub const SCORES: [Option<u32>; 6] = [None, Some(5), Some(10), Some(15), Some(20), Some(25)];
-/// The rows' tops on the 640 x 480 screen, under the title and the rule line.
-const ROW_Y: [f32; 2] = [196.0, 240.0];
+/// The box takes A (or START, which the front end makes A) back to the panel, on the button that
+/// opened it, with the select sound, as the campaign path's refusals do (play_campaign_menus.rs
+/// `box_input`); B does nothing there either: the box has A alone.
+pub fn box_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx) {
+    if asked.select {
+        menu.screen = Screen::MatchType;
+        play(commands, sfx, SND_SELECT);
+    }
+}
 
-/// The game's own words of its match screens (string-table ids, from the SQUAD DEATHMATCH sequence
-/// of a capture of the game: see docs/menu.md): the rules panel's labels and lines, and the join
-/// page's.
-const S_SCORE_LIMIT: u32 = 0xE031_7C75; // "SCORE LIMIT:"
-const S_TIME_LIMIT: u32 = 0x1258_7991; // "TIME LIMIT:"
-const S_RULES_SCORE: u32 = 0xE46F_F524; // "Match ends when score limit or time limit is reached."
-const S_RULES_KILL: u32 = 0xEDD5_70FA; // "Match ends when kill limit or time limit is reached."
-const S_SQUAD_TIP: u32 = 0xF020_1E83; // "Kill all members of the enemy squad to score a point!"
-const S_SELECT_SQUAD: u32 = 0xE8FD_0364; // "SELECT SQUAD"
-const S_JOIN_SQUAD: u32 = 0xEE68_F808; // "JOIN SQUAD DEATHMATCH"
-const S_JOIN_DM: u32 = 0x189B_ABE2; // "JOIN DEATHMATCH"
-const S_SELECT_PROFILE: u32 = 0xE24A_4C5A; // "Select Profile"
-const S_SELECT_TEAM: u32 = 0xFF2C_953C; // "Select Team"
-const S_SELECT_CHARACTER: u32 = 0xEB9E_AE95; // "Select Character"
-const S_DEFAULT: u32 = 0x0A6D_E845; // "DEFAULT"
-const S_VS: u32 = 0x109C_A2FD; // "VS"
-const S_READY: u32 = 0xE74A_AC22; // "Controller %d is ready!\nPress START to begin!"
+// ---- the rules pages: DEATHMATCH RULES, SQUAD DEATHMATCH RULES (#785) ----
+
+/// A value spinner's element in a menu record (`<h_fbe6d17c>`: bf::menus `ItemKind::Other`), the
+/// game's text-spinner: SCORE LIMIT's h_0cddac1d and TIME LIMIT's h_f62780e7 on the rules pages.
+const SPINNER: u32 = 0xFBE6_D17C;
+/// The rules pages' rule line (item h_fdfbe3cd at (70, 118), 462 x 24, style h_1abb17bc: "Match
+/// ends when kill limit or time limit is reached.", h_edd570fa, in deathmatch; "score limit",
+/// h_e46ff524, in squad deathmatch). A static text is enabled, so shown in its normal colour
+/// (FUN_000ee640, FUN_000ef3a0), and the pages' controller doesn't disable it (its item init 0xf49c0
+/// has no case for it): drawn so here, not in the disabled grey `endmenu::text_item` gives a static
+/// text by default.
+const I_RULE_LINE: u32 = 0xFDFB_E3CD;
+/// SCORE LIMIT's button (h_1545bf52, at (70, 160) on both pages).
+const I_SCORE_BUTTON: u32 = 0x1545_BF52;
+/// TIME LIMIT's button, spinner and description (h_0b0417b5 at (70, 200), h_f62780e7 at (320, 200),
+/// h_f4057fd3 at (74, 288)): Reloaded's BOT SQUADS row is made of copies of them (`with_bots`).
+const I_TIME_BUTTON: u32 = 0x0B04_17B5;
+const I_TIME_SPINNER: u32 = 0xF627_80E7;
+const I_TIME_ABOUT: u32 = 0xF405_7FD3;
+/// The pitch of the rules pages' rows where the record doesn't give both: SCORE LIMIT's button at
+/// y 160, TIME LIMIT's at 200 (`with_bots` measures it from the record).
+const ROW_PITCH: f32 = 40.0;
+/// The game's NO LIMIT (h_0e5c5893): SCORE LIMIT's first value (FUN_000efe40).
+const S_NO_LIMIT: u32 = 0x0E5C_5893;
+/// Reloaded's BOT SQUADS row (the product owner's D4; #420 first had one): its label, in the style
+/// of the game's "SCORE LIMIT:" and "TIME LIMIT:".
+const OWN_BOTS: &str = "BOT SQUADS:";
+/// BOT SQUADS' description, Reloaded's own, in the description box the other rows' share (two
+/// spaces between sentences, as the game's descriptions have them).
+const OWN_BOTS_ABOUT: &str = "Add squads of bots to the match.  Each squad of four fights you and every other squad.";
+/// BOT SQUADS' first value: no bots.
+const OWN_NONE: &str = "NONE";
+/// The ids of Reloaded's own words on the BOT SQUADS row (hashes of the words: the string table
+/// hasn't them), which `setup_word` gives back as the words.
+const S_OWN_BOTS: u32 = h(OWN_BOTS);
+const S_OWN_BOTS_ABOUT: u32 = h(OWN_BOTS_ABOUT);
+/// The names of BOT SQUADS' button, spinner and description items (Reloaded's own, hashes of these
+/// names).
+const I_BOTS_BUTTON: u32 = h("reloaded bot squads button");
+const I_BOTS_SPINNER: u32 = h("reloaded bot squads spinner");
+const I_BOTS_ABOUT: u32 = h("reloaded bot squads description");
+/// TIME LIMIT's values in minutes (FUN_000eff50, the spinner's fill as the page opens): 5 to 60 in
+/// fives, each "%d:00"; it has no NO LIMIT.
+const TIMES: [u32; 12] = [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60];
+/// SCORE LIMIT's highest value (FUN_000efe40): 50 in deathmatch, 15 when the session's mode is
+/// squad deathmatch (h_efb18d28).
+const SCORE_MOST: [u32; 2] = [50, 15];
+/// The most bot squads BOT SQUADS offers: as many as play_bots.rs can put up (one a bot team).
+const BOTS_MOST: usize = crate::play_bots::SQUADS_MAX;
+
+/// SCORE LIMIT's values in `mode` (FUN_000efe40): NO LIMIT (0), then 5 to SCORE_MOST in fives.
+fn scores(mode: usize) -> Vec<u32> {
+    std::iter::once(0).chain((5..=SCORE_MOST[mode.min(1)]).step_by(5)).collect()
+}
+
+/// The rules page's choices, kept in the `Menu` across screens: the row the keys are on and each
+/// row's value, as the game keeps them in the session's match rules (session+0x5a8, the session's
+/// vtable +0x1e4: +0 the score limit, +4 the time limit's minutes, which the spinners' change
+/// handlers FUN_000efcd0 / FUN_000efd40 write and their fills read back to select by value).
+/// `Default` is the game's: the session starts them at 0 (FUN_00079e70), which shows NO LIMIT and,
+/// 0 being no time value, the time spinner's first, 5:00; no bot squads.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+pub struct Setup {
+    /// the row the keys are on: 0 SCORE LIMIT, 1 TIME LIMIT, 2 BOT SQUADS (deathmatch's)
+    pub row: usize,
+    /// SCORE LIMIT's value: 0 NO LIMIT, else kills (points in squad deathmatch)
+    pub score: u32,
+    /// TIME LIMIT's minutes (0: none set, shown and played as the first value, 5:00)
+    pub time: u32,
+    /// BOT SQUADS: how many (0 NONE)
+    pub bots: usize,
+    /// when the row was selected (the menu's clock, play_menu.rs `menu_clock`): its label's echo
+    /// runs from then, or from when the page opened, whichever is later; a value's change doesn't
+    /// start it again (the button stays selected)
+    pub since: f32,
+}
+
+impl Setup {
+    /// The rows of `mode`'s rules page: SCORE LIMIT and TIME LIMIT, and in deathmatch BOT SQUADS.
+    pub fn rows(mode: usize) -> usize {
+        if mode == 0 { 3 } else { 2 }
+    }
+
+    /// SCORE LIMIT's place in `mode`'s values: the one equal to `score`, or the first when none is
+    /// (FUN_000efe40 selects by value: a deathmatch's 50 isn't a squad deathmatch value).
+    fn score_at(&self, mode: usize) -> usize {
+        scores(mode).iter().position(|&v| v == self.score).unwrap_or(0)
+    }
+
+    /// TIME LIMIT's place in TIMES: the one equal to `time`, or the first (FUN_000eff50).
+    fn time_at(&self) -> usize {
+        TIMES.iter().position(|&m| m == self.time).unwrap_or(0)
+    }
+
+    /// Row `row`'s value as its spinner says it: the game's NO LIMIT or a number; a time as m:00
+    /// (the game's "%d:00"); BOT SQUADS' NONE or a number.
+    pub fn value(&self, mode: usize, row: usize, strings: &HashMap<u32, String>) -> String {
+        match row {
+            0 => match scores(mode)[self.score_at(mode)] {
+                0 => word(strings, S_NO_LIMIT, "NO LIMIT"),
+                s => s.to_string(),
+            },
+            1 => format!("{}:00", TIMES[self.time_at()]),
+            _ => match self.bots.min(BOTS_MOST) {
+                0 => OWN_NONE.to_string(),
+                n => n.to_string(),
+            },
+        }
+    }
+
+    /// The limits and bot squads a map started from `mode`'s page plays by (play_match.rs,
+    /// play_bots.rs), what the spinners show; the squads and the member are the squad pages'
+    /// (play_menu.rs `Menu::rules`). Squad deathmatch has no bot squads: its other team is the AI
+    /// squad.
+    pub fn rules(&self, mode: usize) -> crate::match_rules::Rules {
+        let score = scores(mode)[self.score_at(mode)];
+        crate::match_rules::Rules {
+            time_limit: crate::match_rules::Rules::minutes(TIMES[self.time_at()]),
+            score_limit: (score > 0).then_some(score),
+            bots: if mode == 0 { self.bots.min(BOTS_MOST) } else { 0 },
+            ..Default::default()
+        }
+    }
+
+    /// Left / Right (`d` -1 or 1) on the selected row: its next or previous value, held at the ends
+    /// (the rules spinners don't wrap: the item init 0xf49c0 clears both one's +0x80 bit 0 after
+    /// filling them, so FUN_0010c7d0 holds their ends); whether it changed (the change sound plays
+    /// only then: 0x10c410).
+    fn step(&mut self, mode: usize, d: isize) -> bool {
+        let to = |at: usize, n: usize| (at as isize + d).clamp(0, n as isize - 1) as usize;
+        match self.row.min(Self::rows(mode) - 1) {
+            0 => {
+                let list = scores(mode);
+                let at = self.score_at(mode);
+                let next = to(at, list.len());
+                if next == at {
+                    return false;
+                }
+                self.score = list[next];
+            }
+            1 => {
+                let at = self.time_at();
+                let next = to(at, TIMES.len());
+                if next == at {
+                    return false;
+                }
+                self.time = TIMES[next];
+            }
+            _ => {
+                let at = self.bots.min(BOTS_MOST);
+                let next = to(at, BOTS_MOST + 1);
+                if next == at {
+                    return false;
+                }
+                self.bots = next;
+            }
+        }
+        true
+    }
+}
+
+/// A word of the rules pages: Reloaded's own on BOT SQUADS' row (its ids are hashes of the words),
+/// the string table's for the rest.
+fn setup_word(strings: &HashMap<u32, String>, id: u32) -> String {
+    match id {
+        S_OWN_BOTS => OWN_BOTS.to_string(),
+        S_OWN_BOTS_ABOUT => OWN_BOTS_ABOUT.to_string(),
+        _ => campaign::string(strings, id),
+    }
+}
+
+/// DEATHMATCH RULES with Reloaded's BOT SQUADS row under TIME LIMIT (D4): copies of TIME LIMIT's
+/// button and spinner a row lower (the record's pitch, SCORE LIMIT's button to TIME LIMIT's), and of
+/// its description in its place, each named and worded as Reloaded's own (`setup_word`); every
+/// other part (size, style, animations) is TIME LIMIT's. Each copy follows its original, so the
+/// button is the page's third.
+fn with_bots(base: &GameMenu) -> GameMenu {
+    let y = |name: u32| base.items.iter().find(|i| i.name == name).map(|i| i.at.y);
+    let pitch = match (y(I_SCORE_BUTTON), y(I_TIME_BUTTON)) {
+        (Some(a), Some(b)) if b > a => b - a,
+        _ => ROW_PITCH,
+    };
+    let mut items = vec![];
+    for item in &base.items {
+        items.push(item.clone());
+        let mut copy = item.clone();
+        match item.name {
+            I_TIME_BUTTON => {
+                copy.name = I_BOTS_BUTTON;
+                copy.at.y += pitch;
+                if let ItemKind::Button { text, buddies } = &mut copy.kind {
+                    *text = S_OWN_BOTS;
+                    *buddies = vec![I_BOTS_SPINNER, I_BOTS_ABOUT];
+                }
+            }
+            I_TIME_SPINNER => {
+                copy.name = I_BOTS_SPINNER;
+                copy.at.y += pitch;
+            }
+            I_TIME_ABOUT => {
+                copy.name = I_BOTS_ABOUT;
+                if let ItemKind::Text(id) = &mut copy.kind {
+                    *id = S_OWN_BOTS_ABOUT;
+                }
+            }
+            _ => continue,
+        }
+        items.push(copy);
+    }
+    GameMenu { items, ..base.clone() }
+}
+
+/// The rules page's rows' spinners, in its buttons' order: each button's buddy that is a spinner
+/// (its first buddy in the data; None where a button has none).
+fn spinners(menu: &GameMenu) -> Vec<Option<&MenuItem>> {
+    menu.items.iter().filter_map(|b| match &b.kind {
+        ItemKind::Button { buddies, .. } => Some(buddies),
+        _ => None,
+    }).map(|buddies| buddies.iter().find_map(|n| menu.items.iter().find(|i| i.name == *n && matches!(i.kind, ItemKind::Other(SPINNER)))))
+        .collect()
+}
+
+/// Draw `mode`'s rules page (see the module notes) from its record (DEATHMATCH RULES with BOT
+/// SQUADS, `with_bots`): the panel, the buttons (their labels, the selected one in its style's
+/// selected colour with its echo, born at `echo_from`), the typed title and the selected row's
+/// description (`campaign::texts`), the rule line in its normal colour, each row's spinner with its
+/// value (the selected row's between its arrows) and the legends; the first button's slide sound
+/// when it has just `opened`.
+#[allow(clippy::too_many_arguments)]
+pub fn build_setup(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, sfx: &Sfx, setup: &Setup, mode: usize,
+                   echo_from: f32, opened: bool) {
+    let mode = mode.min(MODES.len() - 1);
+    let Some(base) = cm.menus.menus.get(&MODES[mode].rules) else {
+        eprintln!("menu: game-options has no menu h_{:08x}", MODES[mode].rules);
+        return;
+    };
+    let menu = if mode == 0 { with_bots(base) } else { base.clone() };
+    let row = setup.row.min(Setup::rows(mode) - 1);
+    let none = |_: u32| None;
+    campaign::pictures(commands, screen, cm, &menu, menu.at, &none, None);
+    let hidden = campaign::buttons_worded(commands, screen, cm, &menu, row, echo_from, &|id| setup_word(strings, id));
+    let filled = |name: u32| -> Option<Option<String>> {
+        match menu.items.iter().find(|i| i.name == name)?.kind {
+            // (the rule line: below, in its normal colour)
+            ItemKind::Text(_) if name == I_RULE_LINE => Some(None),
+            ItemKind::Text(id) => Some(Some(setup_word(strings, id))),
+            _ => None,
+        }
+    };
+    campaign::texts(commands, screen, cm, strings, &menu, menu.at, &hidden, &filled);
+    if let Some(item) = menu.items.iter().find(|i| i.name == I_RULE_LINE) {
+        if let ItemKind::Text(id) = item.kind {
+            let style = cm.menus.styles.get(&item.style).cloned().unwrap_or_default();
+            let normal = style.color.map(|c| vec![campaign::rgba(c)]);
+            endmenu::text_item(commands, screen, menu.at, item, &style, &setup_word(strings, id), normal, 0.0);
+        }
+    }
+    for (k, spinner) in spinners(&menu).into_iter().enumerate() {
+        if let Some(item) = spinner {
+            campaign::spinner(commands, screen, cm, menu.at, item, &setup.value(mode, k, strings), k == row);
+        }
+    }
+    legends(commands, screen, cm, strings, &menu);
+    if opened && menu.items.iter().any(|i| i.anims.first() == Some(&campaign::ANIM_SLIDE[0])) {
+        // the first button's translation-anim sound (h_e2027fa6's h_e8ace091)
+        play(commands, sfx, SND_SLIDE);
+    }
+}
+
+/// The rules page takes the frame's presses (see the module notes): Up / Down the row (the error
+/// sound at the ends; `now`, the menu's clock, starts the row's echo), Left / Right its value (held
+/// at the ends, the change sound only when it moved), A on to SELECT SQUAD in squad deathmatch or
+/// the join page in deathmatch (the error sound if the mode has no map) and B back to SELECT
+/// MISSION, with no sound of its own.
+pub fn setup_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, assets: &Assets2, now: f32) {
+    let mode = mode_of(menu.kind);
+    let rows = Setup::rows(mode);
+    let mut s = menu.setup;
+    s.row = s.row.min(rows - 1);
+    let row = s.row;
+    if campaign::step_pick(commands, sfx, &mut s.row, rows, asked) {
+        if s.row != row {
+            s.since = now;
+        }
+    } else if asked.left || asked.right {
+        if s.step(mode, if asked.left { -1 } else { 1 }) {
+            play(commands, sfx, SND_CHANGE);
+        }
+    } else if asked.select {
+        if assets.maps.get(&menu.kind).is_some_and(|m| !m.is_empty()) {
+            play(commands, sfx, SND_SELECT);
+            play(commands, sfx, SND_OPEN);
+            // (deathmatch has no squads to pick: its join page's one character is the pick)
+            menu.screen = if menu.kind == LEVEL_DEATHMATCH { Screen::Members } else { Screen::Teams };
+        } else {
+            play(commands, sfx, SND_ERROR);
+        }
+    } else if asked.back {
+        menu.screen = Screen::Missions;
+    }
+    menu.setup = s;
+}
 
 /// A string of the string table (the game's), or `fallback` where the data has none.
 fn word(strings: &HashMap<u32, String>, id: u32, fallback: &str) -> String {
@@ -285,123 +724,17 @@ fn title_cap(font: &super::AtlasFont, word: &str) -> f32 {
     }
 }
 
-/// The MATCH SETUP screen's choices: the row the keys are on, and each row's index in its table.
-/// `Default` is an open match (no limit either way).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Setup {
-    pub row: usize,
-    pub time: usize,
-    pub score: usize,
-}
-
-impl Default for Setup {
-    fn default() -> Self {
-        Setup { row: 0, time: 0, score: 0 }
-    }
-}
-
-impl Setup {
-    /// A row's value as the screen says it (the table's entry, held to it): the game's NO LIMIT, a
-    /// score, or a time as m:00.
-    pub fn value(&self, row: usize) -> String {
-        match row {
-            0 => SCORES[self.score % SCORES.len()].map_or_else(|| "NO LIMIT".into(), |s| s.to_string()),
-            _ => TIMES[self.time % TIMES.len()].map_or_else(|| "NO LIMIT".into(), |m| format!("{m}:00")),
-        }
-    }
-
-    /// The limits a map started from this screen plays by (play_match.rs); the squads and the
-    /// member are the squad pages' (play_menu.rs `Menu::rules`).
-    pub fn rules(&self) -> crate::match_rules::Rules {
-        crate::match_rules::Rules {
-            time_limit: TIMES[self.time % TIMES.len()].and_then(crate::match_rules::Rules::minutes),
-            score_limit: SCORES[self.score % SCORES.len()],
-            ..Default::default()
-        }
-    }
-}
-
-/// Draw the match's limits screen as the game's own SQUAD DEATHMATCH rules panel (see the module
-/// notes): the panel and the typed title (the mode's own word, the game's), the game's rule line
-/// under it, the two rows with their labels left and their values right, squad deathmatch's tip
-/// line, and the keys' line.
-pub fn build_setup(commands: &mut Commands, screen: Entity, assets: &Assets2, strings: &HashMap<u32, String>, sfx: &Sfx,
-                   setup: &Setup, mode: usize, opened: bool) {
-    let at = |x: f32, y: f32| Node { position_type: PositionType::Absolute, left: Val::Px(x), top: Val::Px(y), ..default() };
-    panel(commands, screen, assets);
-    let cap = assets.font.cap;
-    let mode = mode.min(MODES.len() - 1);
-    let title_word = strings.get(&MODES[mode].word).cloned().unwrap_or_default();
-    let title = assets.font.text(commands, &title_word, title_cap(&assets.font, &title_word), super::Look { color: super::ABOUT, outline: None, typed: true }, false,
-                                 at(90.0, 50.0 + (38.0 - assets.font.height("A", cap)) * 0.5));
-    commands.entity(title).insert(ChildOf(screen));
-    // the rule line, the game's (kill limit in deathmatch, score limit in squad deathmatch)
-    let rules = word(strings, if mode == 0 { S_RULES_KILL } else { S_RULES_SCORE }, "");
-    let line = assets.body.text(commands, &rules, super::BODY_CAP, super::Look::outlined(super::ABOUT), false, at(96.0, 132.0));
-    commands.entity(line).insert(ChildOf(screen));
-    for (row, id) in ROWS.iter().enumerate() {
-        let colour = if row == setup.row { super::SELECTED } else { super::TEAL };
-        let label = assets.font.text(commands, &word(strings, *id, ""), cap, super::Look::outlined(colour), true, at(96.0, ROW_Y[row]));
-        commands.entity(label).insert(ChildOf(screen));
-        let value = assets.font.text(commands, &setup.value(row), cap, super::Look::outlined(colour), true,
-            Node { position_type: PositionType::Absolute, right: Val::Px(super::SCREEN.x - 508.0), top: Val::Px(ROW_Y[row]), ..default() });
-        commands.entity(value).insert(ChildOf(screen));
-    }
-    if mode == 1 {
-        // (squad deathmatch's tip, the game's)
-        let tip = assets.body.text(commands, &word(strings, S_SQUAD_TIP, ""), super::BODY_CAP,
-                                   super::Look::outlined(super::ABOUT), false, at(96.0, 330.0));
-        commands.entity(tip).insert(ChildOf(screen));
-    }
-    let keys = assets.body.text(commands, "Left / Right change    Enter NEXT    Backspace BACK", super::BODY_CAP,
-                                super::Look::outlined(super::ABOUT), false, at(96.0, 402.0));
-    commands.entity(keys).insert(ChildOf(screen));
-    if opened {
-        play(commands, sfx, SND_SLIDE);
-    }
-}
-
-/// Move the limits screen's selected row's value one step round its table (its Left / Right), in
-/// `ROWS`' order: the score's first, the time's second.
-fn step_setup(s: &mut Setup, d: isize) {
-    let step = |v: usize, d: isize, n: usize| ((v as isize + d).rem_euclid(n as isize)) as usize;
-    match s.row {
-        0 => s.score = step(s.score, d, SCORES.len()),
-        _ => s.time = step(s.time, d, TIMES.len()),
-    }
-}
-
-/// The MATCH SETUP screen takes the frame's presses (see the module notes): Up / Down the row (the
-/// error sound at the ends), Left / Right its value (round the table), A on to SELECT SQUAD (the
-/// error sound if the mode has no map) and B back to SELECT MISSION, with no sound of its own.
-pub fn setup_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, assets: &Assets2) {
-    let mut s = menu.setup;
-    if asked.up || asked.down {
-        let to = if asked.up { s.row.checked_sub(1) } else { Some(s.row + 1).filter(|&r| r < ROWS.len()) };
-        match to {
-            Some(r) => {
-                s.row = r;
-                play(commands, sfx, SND_MOVE);
-            }
-            None => play(commands, sfx, SND_ERROR),
-        }
-    } else if asked.left || asked.right {
-        step_setup(&mut s, if asked.left { -1 } else { 1 });
-        play(commands, sfx, SND_CHANGE);
-    } else if asked.select {
-        if assets.maps.get(&menu.kind).is_some_and(|m| !m.is_empty()) {
-            play(commands, sfx, SND_SELECT);
-            play(commands, sfx, SND_OPEN);
-            // (deathmatch has no squads to pick: its join page's one character is the pick)
-            menu.screen = if menu.kind == LEVEL_DEATHMATCH { Screen::Members } else { Screen::Teams };
-        } else {
-            play(commands, sfx, SND_ERROR);
-        }
-    } else if asked.back {
-        menu.screen = Screen::Missions;
-    }
-    menu.setup = s;
-}
+/// The game's own words of the squad pages (string-table ids, from the SQUAD DEATHMATCH sequence of
+/// a capture of the game: see docs/menu.md).
+const S_SELECT_SQUAD: u32 = 0xE8FD_0364; // "SELECT SQUAD"
+const S_JOIN_SQUAD: u32 = 0xEE68_F808; // "JOIN SQUAD DEATHMATCH"
+const S_JOIN_DM: u32 = 0x189B_ABE2; // "JOIN DEATHMATCH"
+const S_SELECT_PROFILE: u32 = 0xE24A_4C5A; // "Select Profile"
+const S_SELECT_TEAM: u32 = 0xFF2C_953C; // "Select Team"
+const S_SELECT_CHARACTER: u32 = 0xEB9E_AE95; // "Select Character"
+const S_DEFAULT: u32 = 0x0A6D_E845; // "DEFAULT"
+const S_VS: u32 = 0x109C_A2FD; // "VS"
+const S_READY: u32 = 0xE74A_AC22; // "Controller %d is ready!\nPress START to begin!"
 
 // ---- SELECT SQUAD and SELECT MEMBER (#420, the demo's) ----
 
@@ -628,7 +961,7 @@ pub fn build_join(commands: &mut Commands, screen: Entity, assets: &Assets2, str
 
 /// SELECT SQUAD takes the frame's presses: Up / Down the row (the error sound at the ends),
 /// Left / Right the row's squad (round the list: the game's five, then Reloaded's four), A on to
-/// SELECT MEMBER, B back to MATCH SETUP.
+/// SELECT MEMBER, B back to the rules page.
 pub fn teams_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, assets: &Assets2) {
     let step = |v: usize, d: isize, n: usize| ((v as isize + d).rem_euclid(n as isize)) as usize;
     let mut t = menu.teams;
@@ -719,7 +1052,7 @@ pub fn join_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: 
             None => play(commands, sfx, SND_ERROR),
         }
     } else if asked.back {
-        // (a deathmatch came straight from MATCH SETUP: it has no squad page behind it)
+        // (a deathmatch came straight from its rules page: it has no squad page behind it)
         menu.screen = if squad { Screen::Teams } else { Screen::Setup };
     }
     menu.teams = t;
@@ -728,7 +1061,6 @@ pub fn join_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use bf_viewer::bf::menus::MenuItem;
 
     /// An item of a CAMPAIGN TYPE-like menu.
     fn item(name: u32, style: u32, kind: ItemKind, anims: &[u32]) -> MenuItem {
@@ -792,42 +1124,113 @@ mod tests {
         assert_eq!((mode_of(LEVEL_DEATHMATCH), mode_of(LEVEL_SQUAD_DEATHMATCH), mode_of(0)), (0, 1, 0));
     }
 
-    /// The limits screen's choices become the match's rules (#420), as the game's rules panel has
-    /// them: NO LIMIT for the score and 5:00 for the time by default, then the tables' entries.
+    /// The rules page's values are the game's (#785): SCORE LIMIT NO LIMIT then 5 to 50 in fives
+    /// in deathmatch, to 15 in squad deathmatch (FUN_000efe40); TIME LIMIT 5:00 to 60:00 with no NO
+    /// LIMIT (FUN_000eff50); and the session's zeros show NO LIMIT and 5:00 and play so, with no bot
+    /// squads.
     #[test]
-    fn setup_choices_are_the_limits() {
+    fn setup_choices_are_the_game_values() {
+        assert_eq!(scores(0), [0, 5, 10, 15, 20, 25, 30, 35, 40, 45, 50]);
+        assert_eq!(scores(1), [0, 5, 10, 15]);
+        assert_eq!(TIMES.to_vec(), (5..=60).step_by(5).collect::<Vec<u32>>());
+        let strings: HashMap<u32, String> = [(S_NO_LIMIT, "NO LIMIT".to_string())].into();
         let mut s = Setup::default();
-        assert_eq!((s.row, s.score, s.time), (0, 0, 0), "NO LIMIT, 5:00: the game's own defaults");
-        assert_eq!((s.value(0), s.value(1)), ("NO LIMIT".to_string(), "5:00".to_string()));
-        assert_eq!((s.rules().score_limit, s.rules().time_limit), (None, Some(300.0)));
-        s.time = 2;
-        s.score = 3;
-        assert_eq!(s.rules().time_limit, Some(900.0), "15 minutes");
-        assert_eq!(s.rules().score_limit, Some(15));
-        assert_eq!((s.value(0), s.value(1)), ("15".to_string(), "15:00".to_string()));
-        s.time = TIMES.len() - 1;
-        assert_eq!((s.value(1), s.rules().time_limit), ("NO LIMIT".to_string(), None));
-        // (a row's index past its table is held to it)
-        s.time = TIMES.len() + 1;
-        assert_eq!((s.value(1), s.rules().time_limit), ("10:00".to_string(), Some(600.0)));
+        assert_eq!((s.value(0, 0, &strings), s.value(0, 1, &strings), s.value(0, 2, &strings)),
+                   ("NO LIMIT".to_string(), "5:00".to_string(), "NONE".to_string()));
+        let r = s.rules(0);
+        assert_eq!((r.score_limit, r.time_limit, r.bots), (None, Some(300.0), 0));
+        s.score = 50;
+        s.time = 60;
+        s.bots = 2;
+        let r = s.rules(0);
+        assert_eq!((r.score_limit, r.time_limit, r.bots), (Some(50), Some(3600.0), 2));
+        assert_eq!((s.value(0, 0, &strings), s.value(0, 1, &strings), s.value(0, 2, &strings)),
+                   ("50".to_string(), "60:00".to_string(), "2".to_string()));
+        // (squad deathmatch: 50 isn't one of its values, so its spinner shows its first and that
+        // plays; it has no bot squads: its other team is the AI squad)
+        let r = s.rules(1);
+        assert_eq!((s.value(1, 0, &strings), r.score_limit, r.bots), ("NO LIMIT".to_string(), None, 0));
+        s.score = 15;
+        assert_eq!((s.value(1, 0, &strings), s.rules(1).score_limit), ("15".to_string(), Some(15)));
     }
 
-    /// The limits screen's keys change the row they are on (#420): SCORE LIMIT's steps the score
-    /// and leaves the time, TIME LIMIT's the time and leaves the score. (The screen had them the
-    /// other way round, so a press on SCORE LIMIT moved the time.)
+    /// Left / Right change the row the keys are on and hold at the ends, saying whether anything
+    /// moved (the change sound only then: the game's rules spinners don't wrap, 0xf49c0); BOT
+    /// SQUADS is deathmatch's third row and goes to SQUADS_MAX.
     #[test]
-    fn the_limits_screen_changes_the_row_the_keys_are_on() {
+    fn the_rules_spinners_step_and_hold_at_their_ends() {
         let mut s = Setup::default();
-        step_setup(&mut s, 1);
-        assert_eq!((s.score, s.time), (1, 0), "SCORE LIMIT: 5, the time still 5:00");
-        step_setup(&mut s, -1);
-        assert_eq!((s.score, s.time), (0, 0), "back to NO LIMIT");
+        assert!(!s.step(0, -1), "NO LIMIT is the first: LEFT holds it, silently");
+        assert!(s.step(0, 1));
+        assert_eq!((s.score, s.time), (5, 0), "SCORE LIMIT: 5, the time left alone");
         s.row = 1;
-        step_setup(&mut s, 1);
-        assert_eq!((s.score, s.time), (0, 1), "TIME LIMIT: 10:00, the score still NO LIMIT");
-        s.time = TIMES.len() - 1;
-        step_setup(&mut s, 1);
-        assert_eq!(s.time, 0, "round the time table past NO LIMIT to 5:00");
+        assert!(!s.step(0, -1), "5:00 is the first");
+        assert!(s.step(0, 1));
+        assert_eq!((s.score, s.time), (5, 10), "TIME LIMIT: 10:00, the score left alone");
+        s.time = 60;
+        assert!(!s.step(0, 1), "60:00 is the last: RIGHT holds it");
+        s.row = 2;
+        for _ in 0..BOTS_MOST {
+            assert!(s.step(0, 1));
+        }
+        assert_eq!(s.bots, BOTS_MOST);
+        assert!(!s.step(0, 1), "BOT SQUADS holds at its most");
+        // (squad deathmatch has two rows: a row past them is TIME LIMIT's)
+        let mut s = Setup { row: 2, score: 15, ..default() };
+        assert!(s.step(1, 1));
+        assert_eq!((s.time, s.bots), (10, 0));
+        s.row = 0;
+        assert!(!s.step(1, 1), "15 is squad deathmatch's last score");
+        assert_eq!((Setup::rows(0), Setup::rows(1)), (3, 2));
+    }
+
+    /// The panel's words (D2): the bands LOCAL PLAY and NETWORK PLAY, "a network" for "System Link"
+    /// in a description, the game's words otherwise.
+    #[test]
+    fn the_panel_says_reloaded_words_for_the_xbox_ones() {
+        let strings: HashMap<u32, String> = [
+            (S_BAND_LOCAL, "SINGLE XBOX CONSOLE".to_string()),
+            (S_BAND_NETWORK, "SYSTEM LINK".to_string()),
+            (0xE217_041E, "Setup a multiplayer Deathmatch game of 2 to 8 players over System Link.".to_string()),
+            (0xEF4E_57F8, "A split-screen match with 2 to 4 players.".to_string()),
+        ].into();
+        assert_eq!(panel_word(&strings, S_BAND_LOCAL), "LOCAL PLAY");
+        assert_eq!(panel_word(&strings, S_BAND_NETWORK), "NETWORK PLAY");
+        assert_eq!(panel_word(&strings, 0xE217_041E), "Setup a multiplayer Deathmatch game of 2 to 8 players over a network.");
+        assert_eq!(panel_word(&strings, 0xEF4E_57F8), "A split-screen match with 2 to 4 players.");
+    }
+
+    /// DEATHMATCH RULES gains Reloaded's BOT SQUADS row (D4): TIME LIMIT's button and spinner a row
+    /// lower, its description in its place, after their originals, so the button is the third and
+    /// its spinner the third row's; squad deathmatch's page is the record as it is.
+    #[test]
+    fn deathmatch_rules_gain_the_bot_squads_row() {
+        let at = |name: u32, x: f32, y: f32, kind: ItemKind| MenuItem { kind, name, style: 0, at: Vec2::new(x, y), size: Vec2::new(210.0, 30.0),
+                                                                     anims: vec![campaign::ANIM_SLIDE[1]], entries: vec![] };
+        let base = GameMenu {
+            name: M_DM_RULES, at: Vec2::ZERO, size: Vec2::new(640.0, 480.0),
+            items: vec![
+                at(I_SCORE_BUTTON, 70.0, 160.0, ItemKind::Button { text: 0x115F_07ED, buddies: vec![0x0CDD_AC1D, 0xF56B_7A57] }),
+                at(I_TIME_BUTTON, 70.0, 200.0, ItemKind::Button { text: 0x1258_7991, buddies: vec![I_TIME_SPINNER, I_TIME_ABOUT] }),
+                at(0x0CDD_AC1D, 320.0, 160.0, ItemKind::Other(SPINNER)),
+                at(I_TIME_SPINNER, 320.0, 200.0, ItemKind::Other(SPINNER)),
+                at(I_RULE_LINE, 70.0, 118.0, ItemKind::Text(0xEDD5_70FA)),
+                at(0xF56B_7A57, 74.0, 288.0, ItemKind::Text(0x13EB_63FB)),
+                at(I_TIME_ABOUT, 74.0, 288.0, ItemKind::Text(0x117B_1846)),
+            ],
+        };
+        let menu = with_bots(&base);
+        let buttons: Vec<&MenuItem> = menu.items.iter().filter(|i| matches!(i.kind, ItemKind::Button { .. })).collect();
+        assert_eq!(buttons.len(), 3);
+        assert_eq!((buttons[2].name, buttons[2].at), (I_BOTS_BUTTON, Vec2::new(70.0, 240.0)));
+        assert!(matches!(&buttons[2].kind, ItemKind::Button { text, buddies } if *text == S_OWN_BOTS && *buddies == vec![I_BOTS_SPINNER, I_BOTS_ABOUT]));
+        let rows: Vec<u32> = spinners(&menu).iter().map(|s| s.map_or(0, |s| s.name)).collect();
+        assert_eq!(rows, [0x0CDD_AC1D, I_TIME_SPINNER, I_BOTS_SPINNER]);
+        let spinner = menu.items.iter().find(|i| i.name == I_BOTS_SPINNER).map(|i| i.at);
+        assert_eq!(spinner, Some(Vec2::new(320.0, 240.0)));
+        let about = menu.items.iter().find(|i| i.name == I_BOTS_ABOUT);
+        assert!(matches!(about.map(|i| (&i.kind, i.at)), Some((ItemKind::Text(id), at)) if *id == S_OWN_BOTS_ABOUT && at == Vec2::new(74.0, 288.0)));
+        assert_eq!(setup_word(&HashMap::new(), S_OWN_BOTS), "BOT SQUADS:");
     }
 
     /// The two squads pages' choices (#420): each team's squad from the menu's list, the team the
@@ -868,15 +1271,42 @@ mod tests {
         assert_eq!((t.mine(), t.value(0, &[]), t.members(&[]).len()), (1, "NONE".to_string(), 0));
     }
 
-    /// Back from SELECT MISSION lands on the submenu on that mode and the main menu's selection on
-    /// MULTIPLAYER; opening from the main menu starts on the first entry.
+    /// Back from SELECT MISSION lands on the mode's panel on its local match, the submenu's selection
+    /// on that mode and the main menu's on MULTIPLAYER; opening from the main menu starts on the
+    /// first entry.
     #[test]
     fn back_returns_to_the_mode() {
-        let mut menu = Menu { screen: Screen::Missions, kind: LEVEL_SQUAD_DEATHMATCH, ..default() };
+        let mut menu = Menu { screen: Screen::Missions, kind: LEVEL_SQUAD_DEATHMATCH, match_type: PANEL_JOIN, ..default() };
         back_to(&mut menu);
-        assert_eq!((menu.screen, menu.multi, MAIN[menu.main].0), (Screen::Multiplayer, 1, MULTIPLAYER));
+        assert_eq!((menu.screen, menu.match_type, menu.multi, MAIN[menu.main].0), (Screen::MatchType, PANEL_LOCAL, 1, MULTIPLAYER));
         menu.screen = Screen::Main;
         open(&mut menu);
         assert_eq!((menu.screen, menu.multi), (Screen::Multiplayer, 0));
+    }
+
+    /// The submenu's A opens the picked mode's panel on its first button; the panel's buttons are
+    /// the records' three in order, and HOST SESSION's and JOIN SESSION's A open the box, whose A
+    /// closes it on the same button (B does nothing there).
+    #[test]
+    fn the_mode_opens_its_panel_and_its_box() {
+        use bevy::ecs::system::RunSystemOnce;
+        let mut world = World::new();
+        world.insert_resource(Menu { screen: Screen::Multiplayer, multi: 1, match_type: PANEL_JOIN, ..default() });
+        world.insert_resource(super::super::Sfx::default());
+        let run = |world: &mut World, asked: Asked, on: fn(&mut Commands, &mut Menu, &Asked, &super::super::Sfx)| {
+            world.run_system_once(move |mut commands: Commands, mut menu: ResMut<Menu>, sfx: Res<super::super::Sfx>| on(&mut commands, &mut menu, &asked, &sfx))
+                .expect("input");
+        };
+        run(&mut world, Asked { select: true, ..default() }, input);
+        let menu = world.resource::<Menu>();
+        assert_eq!((menu.screen, menu.kind, menu.match_type), (Screen::MatchType, LEVEL_SQUAD_DEATHMATCH, PANEL_LOCAL));
+        world.resource_mut::<Menu>().screen = Screen::MatchTypeBox;
+        world.resource_mut::<Menu>().match_type = PANEL_HOST;
+        run(&mut world, Asked { back: true, ..default() }, box_input);
+        assert_eq!(world.resource::<Menu>().screen, Screen::MatchTypeBox, "B does nothing on the box");
+        run(&mut world, Asked { select: true, ..default() }, box_input);
+        let menu = world.resource::<Menu>();
+        assert_eq!((menu.screen, menu.match_type), (Screen::MatchType, PANEL_HOST));
+        assert_eq!((PANEL_LOCAL, PANEL_HOST, PANEL_JOIN, PANEL_BUTTONS), (0, 1, 2, 3));
     }
 }

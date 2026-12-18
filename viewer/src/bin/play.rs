@@ -73,7 +73,7 @@ const CHARACTERS: [&str; 5] = ["brutus", "flint", "hawk", "tex", ""];
 /// ("brutus", "flint", "hawk", "tex"; any case) or its number (0-3, the numbers the docs' recipes
 /// use); Tex when unset. Before #330 only the number parsed, so a name silently gave Tex.
 fn start_character(chosen: Option<usize>) -> usize {
-    // (the front end's MATCH SETUP picks the slot; BF_CHARACTER still wins, as a test hook: #420)
+    // (the front end's join page picks the slot; BF_CHARACTER still wins, as a test hook: #420)
     let default = chosen.map_or(3, |c| c % SQUAD);
     let Ok(v) = std::env::var("BF_CHARACTER") else { return default };
     let v = v.trim().to_lowercase();
@@ -864,8 +864,8 @@ fn seat_squad(game: &Game, player: &mut Player, squad: &mut Squad) {
 /// AppState::Playing begins).
 pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::Rules) {
     let LoadedMap { mut game, level, deathmatch, map, test } = map;
-    // (the front end's MATCH SETUP rules and this match's clock: play_match.rs; none from any
-    // other way of starting a map)
+    // (the front end's match rules, from its rules page, and this match's clock: play_match.rs;
+    // none from any other way of starting a map)
     commands.insert_resource(rules);
     commands.insert_resource(match_rules::Match::new());
     // the difficulty every hit on a character is stepped by (play_damage.rs)

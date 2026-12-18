@@ -14,13 +14,15 @@
 //! files converted once (play_demos.rs, tools/convert_demos.py, docs/menu.md).
 //!
 //! CAMPAIGN leads on to the campaign path (CAMPAIGN TYPE to JOIN CAMPAIGN, then a new campaign's
-//! first mission: play_campaign_menus.rs, #226). MULTIPLAYER (#310, the demo's own entry: the game
+//! first mission: play_campaign_menus.rs, #226). MULTIPLAYER (#310, Reloaded's own entry: the game
 //! lists DEATHMATCH and SQUAD DEATHMATCH on its main menu) opens a submenu drawn like CAMPAIGN
-//! TYPE (play_multiplayer_menu.rs) with those two; each goes on to its maps (the game's mode
-//! panel, split-screen / System Link, is skipped). Choosing a map shows the LOADING screen while
-//! the map loads on a thread, then plays it in the same window (deathmatch alone, without the
-//! radar). A match's end comes back here, to the map it left: SELECT MISSION, and Back from it
-//! the submenu on that mode, and Back from the submenu the main menu on MULTIPLAYER.
+//! TYPE (play_multiplayer_menu.rs) with those two; each opens the game's panel for its mode (#785:
+//! DEATHMATCH TYPE, SQUAD DEATHMATCH TYPE), whose local match goes on to its maps and HOST SESSION
+//! and JOIN SESSION to a "not available yet" box. Choosing a map goes through the mode's rules
+//! page and join page, then shows the LOADING screen while the map loads on a thread, then plays it
+//! in the same window (deathmatch alone, without the radar). A match's end comes back here, to the
+//! map it left: SELECT MISSION, and Back from it the mode's panel, Back from that the submenu on
+//! that mode, and Back from the submenu the main menu on MULTIPLAYER.
 //! EDITOR (#193, the demo's own entry) opens the map editor's menu (#309, play_editor_menu.rs, drawn
 //! like CAMPAIGN TYPE): CREATE LEVEL (a new map on the test floor, its ground's size and texture chosen
 //! first), LOAD LEVEL (a saved map, which can be renamed or deleted there too), IMPORT LEVEL (a game
@@ -38,7 +40,7 @@
 //! (reset the tab) and Q / E, LB / RB (the tabs), a held direction repeating there; on the editor's
 //! LOAD LEVEL Delete / the pad's X (delete; R isn't, the product owner's call) and Y / the pad's Y
 //! (rename), its question's Y and N, and the rename's and CREATE LEVEL's name's typing (play_editor_menu.rs); the mouse picks and clicks (the main menu, the
-//! MULTIPLAYER submenu and its SELECT MISSION carousel, the campaign path's screens, OPTIONS and
+//! MULTIPLAYER submenu, the mode's panel and its SELECT MISSION carousel, the campaign path's screens, OPTIONS and
 //! the editor's menu), and its wheel scrolls SELECT MISSION's carousel (up previous, down next)
 //! and the editor's lists.
 //!
@@ -306,8 +308,15 @@ enum Screen {
     Campaign(campaign::Step),
     /// the MULTIPLAYER submenu (#310, play_multiplayer_menu.rs): DEATHMATCH and SQUAD DEATHMATCH
     Multiplayer,
-    /// the match's limits (#420, play_multiplayer_menu.rs `Setup`), titled with the mode: the
-    /// score and time limits the game's own rules panel sets, after SELECT MISSION (the map first)
+    /// the mode's panel (#785, play_multiplayer_menu.rs `build_panel`): the game's DEATHMATCH TYPE
+    /// or SQUAD DEATHMATCH TYPE, the local match, HOST SESSION and JOIN SESSION
+    MatchType,
+    /// HOST SESSION's or JOIN SESSION's "not available yet" box over the background (#785,
+    /// play_multiplayer_menu.rs `build_box`), the game's message box h_0ec41ef2
+    MatchTypeBox,
+    /// the mode's rules page (#420, #785, play_multiplayer_menu.rs `Setup`): the game's DEATHMATCH
+    /// RULES or SQUAD DEATHMATCH RULES, its score and time limits (and Reloaded's BOT SQUADS in
+    /// deathmatch), after SELECT MISSION (the map first)
     Setup,
     /// SELECT SQUAD (play_multiplayer_menu.rs `Teams`): the two teams' squads, the game's page
     Teams,
@@ -333,7 +342,9 @@ struct Menu {
     main: usize,
     /// the MULTIPLAYER submenu's entry (`multiplayer::MODES`: 0 DEATHMATCH, 1 SQUAD DEATHMATCH)
     multi: usize,
-    /// the MATCH SETUP screen's choices (#420), kept across screens
+    /// the mode's panel's button (#785: `multiplayer::PANEL_LOCAL`, `PANEL_HOST`, `PANEL_JOIN`)
+    match_type: usize,
+    /// the rules page's choices (#420, #785), kept across screens
     setup: multiplayer::Setup,
     /// SELECT SQUAD and SELECT MEMBER's choices (#420), kept across screens
     teams: multiplayer::Teams,
@@ -352,10 +363,11 @@ struct Menu {
 
 impl Menu {
     /// The rules a map started from the multiplayer screens plays by (play_match.rs): the limits
-    /// MATCH SETUP set, the member the player plays as, and, in squad deathmatch, the two teams'
-    /// squads (play_bots.rs reads them off the game's squad list when the map starts).
+    /// the rules page set (and, in deathmatch, its bot squads), the member the player plays as,
+    /// and, in squad deathmatch, the two teams' squads (play_bots.rs reads them off the game's squad
+    /// list when the map starts).
     fn rules(&self) -> crate::match_rules::Rules {
-        let mut rules = self.setup.rules();
+        let mut rules = self.setup.rules(multiplayer::mode_of(self.kind));
         let t = &self.teams;
         rules.character = Some(t.member % multiplayer::CHARACTERS.len());
         // (deathmatch picks one character and puts no squad up against the player; squad
@@ -440,14 +452,15 @@ struct Ui {
 }
 
 /// Something to point at: a main menu entry, an entry of the MULTIPLAYER submenu (its index in
-/// `multiplayer::MODES`), a map of the carousel (offset from the middle), something of the map
-/// editor's menu (#309: an entry, a row, an arrow, a legend, a key), or something of the campaign
-/// path's screens (play_campaign_menus.rs `Target`: a button, a row, an arrow, a legend, a key,
-/// the mission carousel, the ready quadrant).
+/// `multiplayer::MODES`), a button of the mode's panel (#785), a map of the carousel (offset from
+/// the middle), something of the map editor's menu (#309: an entry, a row, an arrow, a legend, a
+/// key), or something of the campaign path's screens (play_campaign_menus.rs `Target`: a button, a
+/// row, an arrow, a legend, a key, the mission carousel, the ready quadrant).
 #[derive(Component, Clone, Copy)]
 enum Item {
     Main(usize),
     Mode(usize),
+    MatchType(usize),
     Carousel(i32),
     Editor(editor_menu::Target),
     Campaign(campaign::Target),
@@ -984,8 +997,9 @@ fn carousel_step(at: usize, n: usize, left: bool, right: bool, wheel: i32) -> Op
 }
 
 /// SELECT MISSION's presses for the mode's maps: Left / Right or the wheel (up previous, down
-/// next) scroll the carousel (wrapping) with its sound; A goes on to MATCH SETUP; B goes back to
-/// the MULTIPLAYER submenu on that mode.
+/// next) scroll the carousel (wrapping) with its sound; A goes on to the mode's rules page, on its
+/// first row (0x100d10: a menu opens on its first selectable item), with the select sound (its
+/// title's letters click as they type: campaign::animate); B goes back to the mode's panel.
 fn missions_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, assets: &Assets2) {
     let n = assets.maps.get(&menu.kind).map_or(0, |m| m.len());
     if n == 0 {
@@ -997,12 +1011,12 @@ fn missions_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: 
         menu.pick.insert(kind, to);
         play(commands, sfx, SND_CHANGE);
     } else if asked.select {
-        // (the map picked: on to its time and score limits, then its squads: #420)
+        // (the map picked: on to its rules page, then its squads: #420, #785)
         play(commands, sfx, SND_SELECT);
-        play(commands, sfx, SND_OPEN);
+        menu.setup.row = 0;
         menu.screen = Screen::Setup;
     } else if asked.back {
-        // (the submenu, on the mode these maps are of)
+        // (the mode's panel these maps are of)
         multiplayer::back_to(menu);
     }
 }
@@ -1092,6 +1106,10 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
             }
             (Item::Mode(i), Screen::Multiplayer) if i != menu.multi => {
                 menu.multi = i;
+                play(&mut commands, &sfx, SND_MOVE);
+            }
+            (Item::MatchType(i), Screen::MatchType) if i != menu.match_type => {
+                menu.match_type = i;
                 play(&mut commands, &sfx, SND_MOVE);
             }
             (Item::Carousel(d), Screen::Missions) if click && d != 0 => {
@@ -1214,8 +1232,10 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
                 menu.title = 0;
             }
         }
-        Screen::Multiplayer => multiplayer::input(&mut commands, &mut menu, &asked, &sfx, &assets),
-        Screen::Setup => multiplayer::setup_input(&mut commands, &mut menu, &asked, &sfx, &assets),
+        Screen::Multiplayer => multiplayer::input(&mut commands, &mut menu, &asked, &sfx),
+        Screen::MatchType => multiplayer::panel_input(&mut commands, &mut menu, &asked, &sfx, &assets),
+        Screen::MatchTypeBox => multiplayer::box_input(&mut commands, &mut menu, &asked, &sfx),
+        Screen::Setup => multiplayer::setup_input(&mut commands, &mut menu, &asked, &sfx, &assets, menu_clock(&time)),
         Screen::Teams => multiplayer::teams_input(&mut commands, &mut menu, &asked, &sfx, &assets),
         Screen::Members => {
             let squad = menu.kind != LEVEL_DEATHMATCH;
@@ -1929,12 +1949,29 @@ fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Ass
                 multiplayer::build(&mut commands, screen, cm, &assets.strings, &sfx, menu.multi, clock.now, opened);
             }
         }
+        Screen::MatchType => {
+            if let Some(cm) = cm.as_deref() {
+                multiplayer::build_panel(&mut commands, screen, cm, &assets.strings, &sfx, multiplayer::mode_of(menu.kind), menu.match_type,
+                                         clock.now, opened);
+            }
+        }
+        Screen::MatchTypeBox => {
+            if let Some(cm) = cm.as_deref() {
+                multiplayer::build_box(&mut commands, screen, cm, &assets.strings, menu.match_type);
+            }
+        }
+        Screen::Setup => {
+            if let Some(cm) = cm.as_deref() {
+                // (the selected row's echo runs from when it was selected or the page opened)
+                multiplayer::build_setup(&mut commands, screen, cm, &assets.strings, &sfx, &menu.setup, multiplayer::mode_of(menu.kind),
+                                         menu.setup.since.max(clock.opened), opened);
+            }
+        }
         Screen::Editor(page) => {
             if let Some(cm) = cm.as_deref() {
                 editor_menu::build(&mut commands, screen, cm, &assets, &sfx, &menu.editor, page, ed.as_deref(), Some(&*grounds), clock.now, opened);
             }
         }
-        Screen::Setup => multiplayer::build_setup(&mut commands, screen, &assets, &assets.strings, &sfx, &menu.setup, menu.multi, opened),
         Screen::Teams => multiplayer::build_teams(&mut commands, screen, &assets, &assets.strings, &menu.teams, &sfx, opened),
         Screen::Members => multiplayer::build_join(&mut commands, screen, &assets, &assets.strings, &menu.teams,
                                                    menu.kind != LEVEL_DEATHMATCH, &sfx, opened),
@@ -2304,9 +2341,10 @@ struct Clock {
 /// play_campaign_menus.rs `input` and `name_input`, play_multiplayer_menu.rs, play_settings_menu.rs).
 /// SELECT PROFILE's own screens (#744: ENTER NAME, PROFILE OPTIONS, the message box) go back to it, and
 /// SELECT CAMPAIGN's message box (#741) to SELECT CAMPAIGN. None for the title (its B quits) and LOADING
-/// (no input). JOIN SQUAD DEATHMATCH's B goes to SELECT SQUAD in a squad deathmatch and straight to
-/// MATCH SETUP in a deathmatch (it has no squad page); its parent here is SELECT SQUAD, whose own is
-/// MATCH SETUP, so MATCH SETUP is an ancestor either way.
+/// (no input). The mode's panel (#785) goes back to the MULTIPLAYER submenu and its box to it, SELECT
+/// MISSION to the panel. JOIN SQUAD DEATHMATCH's B goes to SELECT SQUAD in a squad deathmatch and
+/// straight to the rules page in a deathmatch (it has no squad page); its parent here is SELECT SQUAD,
+/// whose own is the rules page, so the rules page is an ancestor either way.
 fn b_target(screen: Screen) -> Option<Screen> {
     use campaign::Step;
     Some(match screen {
@@ -2320,7 +2358,8 @@ fn b_target(screen: Screen) -> Option<Screen> {
         Screen::Campaign(Step::SelectMission) => Screen::Campaign(Step::Difficulty),
         Screen::Campaign(Step::MissionBox) => Screen::Campaign(Step::SelectMission),
         Screen::Campaign(Step::Join) => Screen::Campaign(Step::Difficulty),
-        Screen::Missions => Screen::Multiplayer,
+        Screen::MatchType => Screen::Multiplayer,
+        Screen::MatchTypeBox | Screen::Missions => Screen::MatchType,
         Screen::Setup => Screen::Missions,
         Screen::Teams => Screen::Setup,
         Screen::Members => Screen::Teams,
@@ -2492,19 +2531,21 @@ fn animate(mut commands: Commands, time: Res<Time>, clock: Res<Clock>, assets: O
 }
 
 /// Test hooks: BF_MENU_SHOT=<file.png> saves the menu and quits; BF_MENU_SCREEN=title | main |
-/// multiplayer | setup | teams | members | dm | sdm | editor | options (or the campaign path's
-/// campaign | profile | slot | name | difficulty | join) shows that screen and BF_MENU_PICK=<n>
-/// selects entry n of it first (`setup`, `teams` and `members`, the match's screens: 0
-/// DEATHMATCH's, 1 SQUAD DEATHMATCH's, `members` on member n, and BF_MENU_SQUAD=<n> team 1's squad;
-/// `main`: 0 CAMPAIGN, 1 MULTIPLAYER, 2 EDITOR, 3 OPTIONS, 4 CREDITS; `multiplayer`, the submenu: 0
-/// DEATHMATCH, 1 SQUAD DEATHMATCH; `dm` and `sdm`, SELECT MISSION: the map; `editor`: the main
+/// multiplayer | dm_type | sdm_type | setup | teams | members | dm | sdm | editor | options (or the
+/// campaign path's campaign | profile | slot | name | difficulty | join) shows that screen and
+/// BF_MENU_PICK=<n> selects entry n of it first (`dm_type` and `sdm_type`, the mode's panel, #785: 0
+/// the local match, 1 HOST SESSION, 2 JOIN SESSION; `setup`, `teams` and `members`, the match's
+/// screens: 0 DEATHMATCH's, 1 SQUAD DEATHMATCH's, `members` on member n, and BF_MENU_SQUAD=<n> team
+/// 1's squad; `main`: 0 CAMPAIGN, 1 MULTIPLAYER, 2 EDITOR, 3 OPTIONS, 4 CREDITS; `multiplayer`, the
+/// submenu: 0 DEATHMATCH, 1 SQUAD DEATHMATCH; `dm` and `sdm`, SELECT MISSION: the map; `editor`: the main
 /// menu on EDITOR; `options`, the settings: the tab, 0 AUDIO .. 4 LANGUAGE, a tab without rows
 /// giving the first with; the map editor's menu's (#309, play_editor_menu.rs `for_shot`):
 /// `editor_menu` its entry, `editor_create` its ground choice (0 the checker), `editor_name` the same
 /// with its Name row's keyboard open (#690), `editor_load`,
 /// `editor_delete` (the question up) and `editor_rename` the saved map, `editor_import` the level).
-/// BF_MENU_GO plays the selected map (on `multiplayer`: the picked mode's first), or, on EDITOR,
-/// opens the map editor on the test map (the editor menu's TEST LEVEL).
+/// BF_MENU_GO plays the selected map (on `multiplayer`, `dm_type`, `sdm_type` or `setup`: the mode's
+/// first, through its rules and join pages), or, on EDITOR, opens the map editor on the test map (the
+/// editor menu's TEST LEVEL).
 #[allow(clippy::too_many_arguments)]
 fn shot(mut commands: Commands, mut frames: Local<u32>, menu: Option<ResMut<Menu>>, assets: Option<Res<Assets2>>,
         mut exit: EventWriter<AppExit>, mut next: ResMut<NextState<super::AppState>>, state: Res<State<super::AppState>>,
@@ -2552,7 +2593,16 @@ fn shot(mut commands: Commands, mut frames: Local<u32>, menu: Option<ResMut<Menu
                     menu.main = multiplayer::main_entry();
                     menu.multi = pick.unwrap_or(0).min(multiplayer::MODES.len() - 1);
                 }
-                // the MATCH SETUP screen (#420) on the submenu's entry BF_MENU_PICK
+                // the mode's panel (#785), DEATHMATCH TYPE or SQUAD DEATHMATCH TYPE, on its button
+                // BF_MENU_PICK (0 the local match, 1 HOST SESSION, 2 JOIN SESSION)
+                Ok(which @ ("dm_type" | "sdm_type")) => {
+                    menu.screen = Screen::MatchType;
+                    menu.main = multiplayer::main_entry();
+                    menu.multi = if which == "dm_type" { 0 } else { 1 };
+                    menu.kind = multiplayer::MODES[menu.multi].kind;
+                    menu.match_type = pick.unwrap_or(0).min(multiplayer::PANEL_JOIN);
+                }
+                // the mode's rules page (#420, #785) on the submenu's entry BF_MENU_PICK
                 Ok("setup") => {
                     menu.screen = Screen::Setup;
                     menu.main = multiplayer::main_entry();
@@ -2601,9 +2651,9 @@ fn shot(mut commands: Commands, mut frames: Local<u32>, menu: Option<ResMut<Menu
                 _ => {}
             }
         }
-        if *frames == 3 && go && (menu.screen == Screen::Multiplayer || menu.screen == Screen::Setup) {
-            // (BF_MENU_GO on the submenu or the setup screen chooses its entry: that mode's maps,
-            // whose first the next step plays)
+        if *frames == 3 && go && matches!(menu.screen, Screen::Multiplayer | Screen::MatchType | Screen::Setup) {
+            // (BF_MENU_GO on the submenu, the mode's panel or the rules page chooses its entry: that
+            // mode's maps, whose first the next step plays)
             menu.kind = multiplayer::MODES[menu.multi.min(multiplayer::MODES.len() - 1)].kind;
             menu.screen = Screen::Missions;
         }
@@ -2697,8 +2747,9 @@ mod tests {
 
     /// The steps back (#507 finding 4, the review's round 3): B up the menu tree is a step back,
     /// any other open a step forward. Along the campaign path and back; the deathmatch pages, whose
-    /// JOIN goes back to MATCH SETUP past the squad page; SELECT MISSION back to the MULTIPLAYER
-    /// submenu and the main menu, then the submenu again forward.
+    /// JOIN goes back to the rules page past the squad page; SELECT MISSION back to the mode's panel
+    /// (#785), the MULTIPLAYER submenu and the main menu, then the submenu again forward; the panel's
+    /// box a step forward, closing it a step back.
     #[test]
     fn b_up_the_menu_tree_is_a_step_back() {
         use campaign::Step;
@@ -2707,8 +2758,9 @@ mod tests {
                      (Screen::Campaign(Step::Difficulty), false), (Screen::Campaign(Step::Join), false), (Screen::Campaign(Step::Difficulty), true),
                      (Screen::Campaign(Step::Slot), true), (Screen::Campaign(Step::Profile), true), (Screen::Campaign(Step::Type), true),
                      (Screen::Campaign(Step::Profile), false), (Screen::Campaign(Step::Type), true), (Screen::Main, true),
-                     (Screen::Multiplayer, false), (Screen::Missions, false), (Screen::Setup, false), (Screen::Teams, false), (Screen::Members, false),
-                     (Screen::Teams, true), (Screen::Members, false), (Screen::Setup, true), (Screen::Missions, true), (Screen::Multiplayer, true),
+                     (Screen::Multiplayer, false), (Screen::MatchType, false), (Screen::Missions, false), (Screen::Setup, false), (Screen::Teams, false),
+                     (Screen::Members, false), (Screen::Teams, true), (Screen::Members, false), (Screen::Setup, true), (Screen::Missions, true),
+                     (Screen::MatchType, true), (Screen::MatchTypeBox, false), (Screen::MatchType, true), (Screen::Multiplayer, true),
                      (Screen::Main, true), (Screen::Options, false), (Screen::Main, true), (Screen::Multiplayer, false)]);
     }
 
@@ -2727,16 +2779,17 @@ mod tests {
     }
 
     /// The review's round 3 failing path: a front end entered part-way down. A run started in a map
-    /// (BF_MAP, BF_TEST_BACK to SELECT MISSION; the menu had shown nothing, or LOADING) then B, B and A
-    /// on MULTIPLAYER: two steps back, then Main to MULTIPLAYER a step forward (the trail of
-    /// screens opened so far had it a step back for the rest of the run). And BF_MENU_SCREEN's jump
-    /// from the title part-way down the campaign path: B there is a step back.
+    /// (BF_MAP, BF_TEST_BACK to SELECT MISSION; the menu had shown nothing, or LOADING) then B, B, B
+    /// and A on MULTIPLAYER: three steps back (the mode's panel since #785), then Main to MULTIPLAYER
+    /// a step forward (the trail of screens opened so far had it a step back for the rest of the run).
+    /// And BF_MENU_SCREEN's jump from the title part-way down the campaign path: B there is a step
+    /// back.
     #[test]
     fn a_front_end_entered_part_way_down_steps_as_from_the_title() {
         use campaign::Step;
         for start in [None, Some(Screen::Loading)] {
-            walk(start, &[(Screen::Missions, false), (Screen::Multiplayer, true), (Screen::Main, true), (Screen::Multiplayer, false),
-                          (Screen::Missions, false), (Screen::Multiplayer, true)]);
+            walk(start, &[(Screen::Missions, false), (Screen::MatchType, true), (Screen::Multiplayer, true), (Screen::Main, true),
+                          (Screen::Multiplayer, false), (Screen::MatchType, false), (Screen::Missions, false), (Screen::MatchType, true)]);
         }
         walk(Some(Screen::Title), &[(Screen::Campaign(Step::Slot), false), (Screen::Campaign(Step::Profile), true),
                                     (Screen::Campaign(Step::Slot), false), (Screen::Campaign(Step::Profile), true)]);
@@ -2848,7 +2901,8 @@ mod tests {
     }
 
     /// SELECT MISSION's map carousel (deathmatch and squad deathmatch): the wheel down goes to
-    /// the next map, up to the previous, wrapping round the list; A goes on to MATCH SETUP.
+    /// the next map, up to the previous, wrapping round the list; A goes on to the rules page, on its
+    /// first row; B back to the mode's panel.
     #[test]
     fn the_map_carousel_takes_the_wheel() {
         fn assets() -> Assets2 {
@@ -2867,6 +2921,7 @@ mod tests {
             menu.screen = Screen::Missions;
             menu.kind = kind;
             menu.pick.insert(kind, pick);
+            menu.setup.row = 2;
             world.insert_resource(menu);
             world.insert_resource(Sfx::default());
             world.insert_resource(assets());
@@ -2874,14 +2929,15 @@ mod tests {
                 missions_input(&mut commands, &mut menu, &asked, &sfx, &assets);
             }).expect("missions_input");
             let menu = world.resource::<Menu>();
-            (menu.pick.get(&kind).copied(), menu.screen)
+            (menu.pick.get(&kind).copied(), menu.screen, menu.setup.row)
         };
-        assert_eq!(run(LEVEL_DEATHMATCH, 0, Asked { wheel: -1, ..default() }), (Some(1), Screen::Missions), "wheel down");
+        assert_eq!(run(LEVEL_DEATHMATCH, 0, Asked { wheel: -1, ..default() }), (Some(1), Screen::Missions, 2), "wheel down");
         assert_eq!(run(LEVEL_DEATHMATCH, 2, Asked { wheel: -1, ..default() }).0, Some(0), "wheel down wraps");
         assert_eq!(run(LEVEL_DEATHMATCH, 0, Asked { wheel: 1, ..default() }).0, Some(2), "wheel up wraps");
         assert_eq!(run(LEVEL_SQUAD_DEATHMATCH, 0, Asked { wheel: 1, ..default() }).0, Some(1), "the squad maps scroll too");
         assert_eq!(run(LEVEL_SQUAD_DEATHMATCH, 1, Asked { wheel: -1, ..default() }).0, Some(0), "wheel down wraps");
-        assert_eq!(run(LEVEL_DEATHMATCH, 0, Asked { select: true, ..default() }).1, Screen::Setup, "A goes on to MATCH SETUP");
+        assert_eq!(run(LEVEL_DEATHMATCH, 0, Asked { select: true, ..default() }), (Some(0), Screen::Setup, 0), "A goes on to the rules page's first row");
+        assert_eq!(run(LEVEL_SQUAD_DEATHMATCH, 1, Asked { back: true, ..default() }).1, Screen::MatchType, "B back to the mode's panel");
     }
 
     /// The main menu's five one-line entries (#310) sit at the game's 60-unit pitch from its first

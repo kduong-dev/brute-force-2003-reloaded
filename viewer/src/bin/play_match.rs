@@ -1,12 +1,12 @@
-//! Match rules and the match's clock (#420, the demo's): the time limit, the score limit, the
-//! character and the bot squads the front end's MATCH SETUP screen sets (play_multiplayer_menu.rs
-//! `Setup`), carried into the map as `Rules` and run here (the bot squads are play_bots.rs').
+//! Match rules and the match's clock (#420): the time limit, the score limit and the bot squads
+//! the front end's rules page sets and the character its join page picks (play_multiplayer_menu.rs
+//! `Setup`, `Teams`), carried into the map as `Rules` and run here (the bot squads are
+//! play_bots.rs').
 //!
-//! The game has no such screen on the demo's path: its DEATHMATCH and SQUAD DEATHMATCH panels
-//! (game-options h_1854a812, h_ec00d7fa) lead to the mode and a map, and a match's length and score
-//! on an Xbox live in the session's own tables, which #420 didn't read. So the screen, its values
-//! and the rules below are the demo's, the product owner's choices, and they do only what the
-//! demo can see:
+//! The rules page is the game's own since #785 (DEATHMATCH RULES h_f7b53d0d, SQUAD DEATHMATCH RULES
+//! h_ff959b89, with the game's values: FUN_000efe40, FUN_000eff50) but for Reloaded's BOT SQUADS
+//! row; how the game's session runs a match by them (its own tables) #420 didn't read. So the rules
+//! below are Reloaded's, the product owner's choices, and they do only what Reloaded can see:
 //!  - **The clock** runs on the app's frame time while a multiplayer map plays, and stands while a
 //!    menu holds the game's clock (the pause menu's, #40, the item list's and the Squad Command
 //!    menu's: the game's pause stops the mode's timers too), but not while the LOADING cover does
@@ -32,7 +32,7 @@
 //!    tally kept (the kills counted so far, and the clock). The demo's reading of the game's rule
 //!    (#420 traced none); a deathmatch has no round (one character, and no squad against it).
 //!
-//! Only a map the front end's MATCH SETUP started has rules (`start_loading` inserts them: a start
+//! Only a map the front end's match screens started has rules (`start_loading` inserts them: a start
 //! with `BF_MAP`, the test tools' switches or the map editor plays as it did), and only while a
 //! multiplayer map is played (`damage::multiplayer_map`): a mission's map never sees them.
 
@@ -41,7 +41,7 @@ use std::collections::HashMap;
 use super::*;
 
 /// The rules the front end set for the match about to start (play_menu.rs `start_loading`, from
-/// the MATCH SETUP screen's choices). `Default`: an open match with no limit and no character
+/// the rules page's and the squad pages' choices). `Default`: an open match with no limit and no character
 /// picked (one started any other way).
 #[derive(Resource, Clone, Copy, Debug, Default, PartialEq)]
 pub struct Rules {
