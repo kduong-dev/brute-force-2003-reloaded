@@ -4,7 +4,7 @@
 screen). Reloaded reads the original game's own files and ships none of them: it needs a copy of the
 disc. This page says where bf_play, bf_level and bf_viewer look for that copy, the folder layout beside
 the exe that a player's copy has (which the import fills from the player's disc image, #763:
-[import.md](import.md); the movie conversion, #764, is to fill its `converted\`), and what Reloaded does
+[import.md](import.md); its last part, the movie conversion, #764, fills `converted\`), and what Reloaded does
 when the files aren't there. Before #762 the three binaries had a lookup
 each, which went through `CARGO_MANIFEST_DIR` (set only by `cargo run`), so a standalone exe found the
 data only when started from the right folder. What Reloaded reads at runtime, file by file, is in the
@@ -36,8 +36,9 @@ and what is made from them once:
   movies"). The boot screen's pictures are read from `default.xbe` itself (#381), so `converted\` has
   no `boot\`.
 * #763's import writes `game\` and its manifest, `game\import.toml` ([import.md](import.md)): a player
-  drops the disc's image on the window, or copies the files by hand. #764's conversion is to write
-  `game\converted\`.
+  drops the disc's image on the window, or copies the files by hand. Its last part (#764) converts the
+  disc's movies with the player's ffmpeg into `game\converted\movies\` (import.md "The movies"; a
+  developer's `tools/convert_movies.py` makes the same folders).
 
 ## The order
 
