@@ -273,14 +273,33 @@ impl Disc {
         self.tree.iter().any(|i| i.dir && i.path.eq_ignore_ascii_case(path))
     }
 
-    /// A reader over `item`'s bytes.
-    fn stream(&mut self, item: &Item) -> io::Result<Box<dyn Read + '_>> {
+    /// A reader over `item`'s bytes (the copy's; the movies' header and, for an ffmpeg without
+    /// `subfile`, their extraction: movies.rs, #764).
+    pub fn stream(&mut self, item: &Item) -> io::Result<Box<dyn Read + '_>> {
         match &mut self.reader {
             Reader::Image(v) => {
                 let entry = xdvdfs::Entry { path: item.path.clone(), dir: false, sector: item.sector, size: item.size as u32, attributes: 0 };
                 Ok(Box::new(v.file(&entry)?))
             }
             Reader::Folder(root) => Ok(Box::new(File::open(root.join(&item.path))?.take(item.size))),
+        }
+    }
+
+    /// Where `item`'s bytes start in an image, counted from the image file's first byte (the game
+    /// partition's place, bf/xdvdfs.rs `Layout::offset`, and the item's sector): what ffmpeg's `subfile`
+    /// reads a movie from (movies.rs, #764). None in a folder.
+    pub fn at(&self, item: &Item) -> Option<u64> {
+        match &self.reader {
+            Reader::Image(v) => Some(v.at(item.sector)),
+            Reader::Folder(_) => None,
+        }
+    }
+
+    /// `item`'s file in a folder the disc was copied into; None in an image.
+    pub fn path_of(&self, item: &Item) -> Option<PathBuf> {
+        match &self.reader {
+            Reader::Image(_) => None,
+            Reader::Folder(root) => Some(root.join(&item.path)),
         }
     }
 

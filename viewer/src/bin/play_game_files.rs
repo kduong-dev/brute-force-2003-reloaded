@@ -35,6 +35,12 @@
 //! it).
 //! With BF_DATA_DIR set the screen takes no drop: that run reads the folder the hook names.
 //!
+//! **The movies** (#764, play_import.rs, bf_viewer::movies): once the files are in, the screen shows the
+//! movies' conversion (the bar by the frames, the movie being converted). When they weren't all
+//! converted (no ffmpeg, a movie that didn't convert), a player's run waits on the words with "Press
+//! Enter to continue without the movies." (`Shown::waits`, `go_on`), and takes the image again (which
+//! converts them once ffmpeg is there); a test run goes on at once.
+//!
 //! No system of its own: `finish_boot` (Update, in the boot state) puts the screen up and runs it
 //! (`wait`: the drops, Esc, the import's progress), so every schedule's order is the one Reloaded
 //! had without it (BF_SCHEDULE_DUMP, play_determinism.rs).
@@ -54,10 +60,15 @@
 //!    with 1 (`check`, `files_read`).
 //!  * `BF_IMPORT_SHOTS=<folder>` (`SHOTS_HOOK`) saves the screen as the import goes, into that folder:
 //!    `01-screen.png` as it comes up, then one as the image is checked, at a quarter, half and three
-//!    quarters of the copy, and as it ends (`done`, `refused`, `stopped`). A run whose import is
+//!    quarters of the copy, as the movies' conversion starts and half way through it (`movies`,
+//!    `movies-50`: #764), and as it ends (`done`, `refused`, `stopped`). A run whose import is
 //!    refused or stops quits `SHOTS_QUIT` frames after that shot, with 1; one whose import is done
 //!    quits once the boot has read the files, unless BF_MENU_SHOT is set, whose menu shot ends it.
 //!    A test run marker (play_settings.rs `TEST_HOOKS`).
+//!  * `BF_IMPORT_WAIT=<frames>` (`WAIT_HOOK`, #764): a test run waits on an import whose movies weren't
+//!    all converted as a player's run does (the "Press Enter" line), and Enter is pressed that many
+//!    frames into the wait, so the wait and its way on are seen (with BF_IMPORT_SHOTS' `done` shot and
+//!    BF_MENU_SHOT's menu).
 //!
 //! A test run (play_settings.rs `private_run`) whose import is refused or stops, without
 //! BF_IMPORT_SHOTS, says why and exits with 1: nobody watches its window.
@@ -78,6 +89,10 @@ use super::settings;
 pub const SHOT_HOOK: &str = "BF_MISSING_SHOT";
 /// `BF_IMPORT_SHOTS`: the folder the screen is saved to as an import goes (the module notes).
 pub const SHOTS_HOOK: &str = "BF_IMPORT_SHOTS";
+/// `BF_IMPORT_WAIT=<frames>` (#764): a test run's screen waits on an import whose movies weren't all
+/// converted, as a player's does, and Enter is pressed that many frames into the wait (the module
+/// notes).
+const WAIT_HOOK: &str = "BF_IMPORT_WAIT";
 /// The screen's frame `BF_MISSING_SHOT` saves: its text is laid out and drawn by then (Reloaded's
 /// own margin, as play_menu.rs `shot`'s for BF_MENU_SHOT). BF_IMPORT_SHOTS' first shot too.
 const SHOT_FRAME: u32 = 10;
@@ -190,6 +205,16 @@ struct Shown {
     booting: bool,
     /// Esc pressed while the import ran: the run quits once it has stopped
     quitting: bool,
+    /// whether the screen waits for Enter when the import's movies weren't all converted (#764): a
+    /// player's run (play_settings.rs `private_run`), or one with BF_IMPORT_WAIT, read once; a test run
+    /// goes on at once
+    waits: bool,
+    /// BF_IMPORT_WAIT's frames: Enter pressed that many frames into the wait
+    press: Option<u32>,
+    /// the frame the wait started at, once it has
+    held_from: Option<u32>,
+    /// Enter pressed on that wait: the game starts without the movies
+    go_on: bool,
     /// the window's drops read so far
     drops: EventCursor<FileDragAndDrop>,
     /// BF_IMPORT_SHOTS'
@@ -326,8 +351,11 @@ pub fn import_first(world: &mut World, screen: Entity, source: PathBuf) {
 /// Puts the screen up: its resource (`Shown`), the panel built on its first frame (`wait`).
 fn put_up(world: &mut World, screen: Entity, trouble: Option<Trouble>, running: Option<Running>) {
     let shots = std::env::var_os(SHOTS_HOOK).map(|dir| Shots::new(PathBuf::from(dir)));
+    let press = std::env::var(WAIT_HOOK).ok().and_then(|v| v.trim().parse::<u32>().ok());
+    let waits = press.is_some() || settings::private_run(&settings::Env::current()).is_none();
     world.insert_resource(Shown { frames: 0, screen, panel: None, laid: (Vec::new(), false, QUIT), bar: None, trouble, offered: import::offered(),
-                                  import: running, booting: false, quitting: false, drops: EventCursor::default(), shots });
+                                  import: running, booting: false, quitting: false, waits, press, held_from: None, go_on: false,
+                                  drops: EventCursor::default(), shots });
 }
 
 /// Takes the screen down (the boot has read the files: play_menu.rs `finish_boot`, as the menu goes
@@ -403,6 +431,16 @@ fn run(world: &mut World, shown: &mut Shown) -> Screen {
     if shown.quitting && end.is_some() {
         world.send_event(AppExit::Success);
     }
+    // (#764: the movies weren't all converted, and a player's run waits on the words: Enter goes on)
+    let held = matches!(&end, Some(End::Done(_, outcome)) if !outcome.complete()) && shown.waits && !shown.go_on && !shown.booting;
+    // (BF_IMPORT_WAIT's Enter, its frames counted from the wait's start: a drop taken on the wait
+    // starts it again)
+    shown.held_from = if held { Some(shown.held_from.unwrap_or(frames)) } else { None };
+    let pressed = shown.press.zip(shown.held_from).is_some_and(|(n, from)| frames >= from + n);
+    if held && (pressed || world.get_resource::<ButtonInput<KeyCode>>().is_some_and(|k| k.any_just_pressed([KeyCode::Enter, KeyCode::NumpadEnter]))) {
+        println!("import: Enter{}: the game starts without the movies", if pressed { format!(" ({WAIT_HOOK})") } else { String::new() });
+        shown.go_on = true;
+    }
     // (the image named first didn't import, and the files are there: the boot starts with them, the
     // refusal on the console only, as the import's thread said it there; #763's review)
     if shown.trouble.is_none() && !shown.booting && !shown.quitting && matches!(end, Some(End::Failed { .. })) {
@@ -426,7 +464,7 @@ fn run(world: &mut World, shown: &mut Shown) -> Screen {
             eprintln!("import: a test run with no {SHOTS_HOOK}: nobody to read the screen, so it ends here");
             std::process::exit(1);
         }
-        Some(End::Done(_)) if !shown.booting && settled => {
+        Some(End::Done(_, outcome)) if !shown.booting && settled && (outcome.complete() || !shown.waits || shown.go_on) => {
             shown.booting = true;
             Screen::Boot
         }
@@ -438,9 +476,14 @@ fn run(world: &mut World, shown: &mut Shown) -> Screen {
 /// A file or folder dropped on the window: imported, unless an import runs or the files are in (the
 /// boot runs again), or BF_DATA_DIR is set (that run reads only the folder it names). A copy that is
 /// there and doesn't read is imported fresh (every file copied again: bf_viewer::import `plan`) when
-/// it is the folder the import fills.
+/// it is the folder the import fills. An import whose movies weren't all converted, waiting on its
+/// words, takes the image again (#764): it copies nothing and converts the movies, once ffmpeg is there.
 fn take_drop(shown: &mut Shown, source: PathBuf) {
-    let running = shown.import.as_ref().is_some_and(|r| !matches!(r.status().end, Some(End::Failed { .. })));
+    let running = shown.import.as_ref().is_some_and(|r| match r.status().end {
+        None => true,
+        Some(End::Failed { .. }) => false,
+        Some(End::Done(_, outcome)) => outcome.complete(),
+    });
     if running || shown.booting {
         println!("import: {} dropped while an import runs: not taken", game_dir::shown(&source));
         return;
@@ -471,8 +514,10 @@ fn same_folder(a: &Path, b: &Path) -> bool {
 fn lines_now(shown: &Shown, status: Option<&Status>) -> (Vec<(Kind, String)>, bool, &'static str) {
     match (&shown.import, status) {
         (Some(r), Some(s)) => {
-            let running = s.end.is_none();
-            (import::lines(r, s), s.progress.is_some() && !matches!(s.end, Some(End::Failed { .. })), if running { import::STOPS } else { QUIT })
+            // (the bar while it copies or converts, #764: the summaries say the rest once it's done)
+            let working = s.end.is_none();
+            let last = if !working { QUIT } else if s.converting() { import::STOPS_MOVIES } else { import::STOPS };
+            (import::lines(r, s, shown.waits), working && s.bar().is_some(), last)
         }
         _ => (shown.trouble.as_ref().map_or_else(Vec::new, |t| t.lines(shown.offered.as_deref())), false, QUIT),
     }
@@ -503,14 +548,11 @@ fn lay_out(world: &mut World, shown: &mut Shown, status: Option<&Status>) {
         shown.panel = Some(panel);
         shown.laid = laid;
     }
-    if let (Some((fill, text)), Some(p)) = (shown.bar, status.and_then(|s| s.progress.as_ref())) {
-        let done = status.is_some_and(|s| matches!(s.end, Some(End::Done(_))));
-        let share = if done { 1.0 } else { p.share() };
+    if let (Some((fill, text)), Some((share, said))) = (shown.bar, status.and_then(Status::bar)) {
         if let Some(mut node) = world.get_mut::<Node>(fill) {
             node.width = Val::Percent(share * 100.0);
         }
         if let Some(mut t) = world.get_mut::<Text>(text) {
-            let said = if done { format!("{} MB copied", bf_viewer::import::grouped(p.total / 1_000_000)) } else { p.line() };
             if t.0 != said {
                 t.0 = said;
             }
@@ -544,8 +586,15 @@ fn shoot(world: &mut World, shown: &mut Shown, status: Option<&Status>) -> bool 
                 }
             }
         }
+        // (#764: as the conversion starts, and half way)
+        if let Some(m) = s.movie.as_ref().filter(|_| s.converting()) {
+            shots.note("movies", frames);
+            if m.share() >= 0.5 {
+                shots.note("movies-50", frames);
+            }
+        }
         match &s.end {
-            Some(End::Done(_)) => shots.note("done", frames),
+            Some(End::Done(..)) => shots.note("done", frames),
             Some(End::Failed { refused: true, .. }) => shots.note("refused", frames),
             Some(End::Failed { .. }) => shots.note("stopped", frames),
             None => {}

@@ -680,7 +680,10 @@ Bink can't be decoded here, so the background plays from JPEG frames made once w
 ffmpeg -i "Brute Force/data/movies/menuBack.bik" -vf fps=15 -q:v 4 decompiled/movies/menuBack/%04d.jpg
 ```
 
-(571 frames, 8.6 MB; without them the menu shows on black.)
+(571 frames, 8.6 MB; without them the menu shows on black: a black pixel in their place, `no_movie`,
+#764, where Bevy's default image had shown it on white. A player's copy gets them from the import,
+which converts the disc's movies with the player's ffmpeg into `game\converted\movies\`:
+[import.md](import.md) "The movies", #764.)
 
 Starting up, as in a capture: the window opens at once on the boot screen, a dim "B" emblem with
 "Loading" over it at the screen's bottom left (44, 364), while the game data is read on a thread
@@ -719,7 +722,8 @@ ffmpeg -i "Brute Force/data/movies/credits.bik" -map 0:a:0 -ac 2 -ar 44100 decom
 ```
 
 (`python tools/convert_movies.py` does these and every other movie: all 40, with the campaign's
-names, in one run. The commands above are the recipe it follows.)
+names, in one run. The commands above are the recipe it follows. A player's import runs the same
+conversion itself, into `game\converted\movies\`: [import.md](import.md) "The movies", #764.)
 (10 s, 15.7 s, 67 s and the credits 150 s, 163 MB; a movie without frames is left out. Each
 movie's folder is looked for as [game-files.md](game-files.md) says (#762): beside `BF_DATA_DIR`'s
 folder (`..\converted`, then the `decompiled\` beside its `Brute Force` folder, as a git worktree has

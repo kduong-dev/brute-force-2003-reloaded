@@ -869,6 +869,14 @@ fn fit(window: Query<&Window, With<PrimaryWindow>>, mut scale: ResMut<UiScale>, 
     }
 }
 
+/// The menu's background when menuBack has no frames (not converted: no ffmpeg at the import, #764):
+/// one black pixel, so the menu shows on black as docs/menu.md says (Bevy's default image, which it
+/// had before, is white).
+fn no_movie() -> Image {
+    Image::new_fill(Extent3d { width: 1, height: 1, depth_or_array_layers: 1 }, TextureDimension::D2, &[0, 0, 0, 255],
+                    TextureFormat::Rgba8UnormSrgb, RenderAssetUsages::default())
+}
+
 fn play_movie(time: Res<Time>, movie: Option<ResMut<Movie>>, mut images: ResMut<Assets<Image>>) {
     let Some(mut movie) = movie else { return };
     if movie.frames.is_empty() {
@@ -1740,7 +1748,7 @@ fn open_menu(mut commands: Commands, mut images: ResMut<Assets<Image>>, media: R
             }
         }
     }
-    let first = media.frames.image(0).unwrap_or_default();
+    let first = media.frames.image(0).unwrap_or_else(no_movie);
     let movie_image = images.add(first);
     commands.spawn((Camera2d, MenuPart));
     let back = commands.spawn((Node { width: Val::Percent(100.0), height: Val::Percent(100.0), ..default() }, MenuPart)).id();

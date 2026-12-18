@@ -45,6 +45,13 @@ warning. Another game's image, a compressed or split one, or an archive, is refu
 Importing again copies nothing, and an import that was stopped goes on from where it stopped. Windows
 only, for now.
 
+The import ends by converting the disc's 40 movies (the menu's background, the opening, the credits,
+the briefings) into `game\converted\movies\` with [ffmpeg](https://ffmpeg.org), which Reloaded doesn't
+include: install it with `winget install Gyan.FFmpeg`, or put ffmpeg.org's `ffmpeg.exe` beside
+`bf_play.exe`. It takes about a minute and a half and 1.45 GB (59,432 files) more. Without ffmpeg the
+files are imported all the same and the game plays without the movies (the menu on black); dropping
+the image again later converts them.
+
 To build and run from the source:
 
 1. Copy the game's disc contents to `Brute Force/` next to this README, so that
@@ -66,7 +73,7 @@ Demos launcher needs `python tools/convert_demos.py` (its UI pictures, sounds an
 demo videos, in `decompiled/demos/`). Extracted and
 converted files go in `decompiled/`, which stays out of the repository
 (`python tools/build_decompiled.py` regenerates most of it); a player's copy has its converted
-movies in `game\converted\` beside the exe instead.
+movies in `game\converted\` beside the exe instead, which the import makes the same way.
 
 ### Building
 
