@@ -310,7 +310,9 @@ the console here (the videos 5 to 8 s each, the sound bed 0.2 s, the rest under 
   ```
 
   With the movies there and the launcher waiting: "The Game Demos launcher wasn't converted: ..." and
-  "Until then the title's DEMOS is left out." A player's run waits on the words with "Press Enter to
+  "Until then the title's DEMOS is left out." (on the screen without the movies' "All 40 movies were
+  there already" over it, which the console keeps: with it and `BF_FFMPEG`'s path the screen's Esc line
+  was below the window's edge; play_import.rs `Converted::lines`). A player's run waits on the words with "Press Enter to
   continue without them." (without the movies: `CONTINUE`; without the launcher alone: "... without the
   Game Demos launcher."; a launcher video that didn't convert: "Press Enter to continue.", the launcher
   saying so on that video: "This video hasn't been converted. Drop the disc image on bf_play.exe to
@@ -372,8 +374,9 @@ the image again to go on from where it stopped." under them.
 * **Esc** while it copies stops the import at its next 4 MiB and quits once it has stopped. **Closing the
   window** does the same: the import's handle stops it and waits for its thread when the app's world is
   dropped (play_import.rs `Running`), so the files copied so far and the manifest stay, with no `.part`.
-  While the movies convert, either kills ffmpeg within 0.1 s (`movies::POLL`) and takes its `.part`
-  away; the movies converted so far stay, and the next import converts the rest. A process killed
+  While the movies or the launcher (#790) convert, either kills ffmpeg within 0.1 s (`movies::POLL`)
+  and takes its `.part` away; what was converted so far stays, and the next import converts the rest
+  (the launcher's `cdx.inx` waits for it, so DEMOS stays out till then). A process killed
   outright takes its ffmpeg with it (the job object), and may leave a `.part`, which the next import
   replaces.
 * **An image named on the command line** (an `.iso` dropped on the exe) puts this screen up as the boot
@@ -626,7 +629,9 @@ ffmpeg 7.1 by `BF_FFMPEG`; the images read-only, their size and time the same af
   folder whole or not, its `.done` with LF or CR LF; without ffmpeg: what is made, what waits, the plan's
   line, nothing temporary left; the config alone, "1 part to make", "1 file"; the progress and the
   summary's words, no Python, ASCII only), movies.rs (the one message with the launcher's words), and
-  play_import.rs (the launcher's turn on the screen: the movies' line or the ffmpeg line, not both).
+  play_import.rs (the launcher's turn on the screen: the movies' line or the ffmpeg line, not both; the
+  done screen's launcher message without the movies' "were there already" line over it, the console's
+  with it).
 * **The console** (`--import` the PAL image into an empty folder): 3 min 3 s in all, the movies 2 min 1
   s, then the launcher's 24 parts in 32.5 s (each video 5 to 8 s), 19,731 files, 466,956,987 bytes.
   Against the developer's `decompiled\demos\` (a Python check): no file on one side only; 19,726 the
@@ -656,7 +661,23 @@ ffmpeg 7.1 by `BF_FFMPEG`; the images read-only, their size and time the same af
   nine shots (the title on DEMOS, `demos` 0 and 1, `demos_menu` 0 and 1, `demos_videos` 0 at 40 and 1
   at 200, Halo 2 fullscreen at 200, Tao Feng's popup at 80) and a 120-frame capture
   (`BF_MENU_PRESS="down@0.5;a@1.0;down@3.0;a@4.0"`: DEMOS, the launcher, Videos, its list with Amped 2's
-  preview): 0 differ.
+  preview): 0 differ. Again with main merged (b4a3d1a3, #787 and #789's join pages) against its exe:
+  0 of the nine and 0 of the 120 differ, and the merged build's eight shots of the imported launcher are
+  the pre-merge build's (0 of 8 differ).
+* **The window closed** during the launcher's turn (`WM_CLOSE` posted to the "Brute Force" window, 3 s
+  into halo2; PowerShell's `CloseMainWindow` reached another window of the process, with no title, under
+  `BF_BACKGROUND`): Reloaded ended 1.0 s after, "The conversion of the Game Demos launcher was stopped"
+  on the console, no ffmpeg left running, no `.part` left, no `cdx.inx`; the next `--import` made the
+  three parts in 11.1 s ("Converted 3 of the Game Demos launcher's 24 parts ...; 21 were there
+  already."), and the folder was the developer's again.
+* **Without the launcher** (its `cdx.inx` moved aside, the merged build): the title with START alone,
+  Down the error sound and no move, A the main menu. **The launcher alone waiting** (a video and
+  `cdx.inx` taken away, the movies there, `BF_FFMPEG` naming a file that isn't there, on the screen):
+  "The Game Demos launcher wasn't converted: ...", "Until then the title's DEMOS is left out." and "Press
+  Enter to continue without the Game Demos launcher."; with the movies' line over it the Esc line was
+  below the window's edge, so the screen leaves that line to the console: the Esc line then ends at row
+  694 of 720. (Two of that run's three import shots, at the screen's frames 6 and 14, came out black, as
+  one of #763's did; of the two runs of it before, one had all three black and one none: not looked into.)
 * **The Japan/Asia disc** (`--import` into an empty folder): its launcher is larger, 36 parts (a
   Japanese / English main list, 11 videos, 6 more previews), 45,526 files, 1.22 GB in 1 min 34 s, all
   made. From that folder: its main list, its Videos list in Japanese (ArialUni's glyphs) scrolled with
@@ -664,5 +685,5 @@ ffmpeg 7.1 by `BF_FFMPEG`; the images read-only, their size and time the same af
   didn't convert: #764's conversion, not this ticket's.)
 
 **Not checked (#790):** Esc during the launcher's turn (no input in an agent's run; it is the window's
-close's stop), a launcher video that fails part way (its words in a unit test), "not enough room" on a
-real drive, and the US disc (none here).
+close's stop, checked above), a launcher video that fails part way (its words in a unit test), "not
+enough room" on a real drive, and the US disc (none here).

@@ -305,12 +305,16 @@ impl Converted {
 
     /// What the import says of them, `screen` as movies.rs `Outcome::lines`: one message without ffmpeg
     /// when both wait for it (movies.rs `Missing::launcher`: what it is, how to get it, what the game lacks
-    /// until then), else the movies' words, then the launcher's.
+    /// until then), else the movies' words, then the launcher's. On the screen, the launcher's message
+    /// without ffmpeg goes without the movies' "All 40 movies were there already" over it (the console
+    /// keeps it): with it, BF_FFMPEG's path and the PAL image's lines put the screen's last line, its
+    /// Esc line, below the window's edge (#790's check).
     pub fn lines(&self, screen: bool) -> Vec<(Kind, String)> {
         match (&self.movies, &self.demos) {
             (movies::Outcome::NoFfmpeg(no, missing), demos::Outcome::NoFfmpeg(_, made)) => {
                 [no.lines(screen, Missing { launcher: true, ..*missing }), made.problems()].concat()
             }
+            (movies::Outcome::Converted(s), d @ demos::Outcome::NoFfmpeg(..)) if screen && s.converted == 0 && s.complete() => d.lines(screen),
             (m, d) => [m.lines(screen), d.lines(screen)].concat(),
         }
     }
@@ -747,6 +751,12 @@ mod tests {
         let demos_only = Converted { movies: movies::Outcome::Converted(all.clone()), demos: demos::Outcome::NoFfmpeg(no(), demos::Summary::default()) };
         assert_eq!(demos_only.go_on(), CONTINUE_DEMOS);
         assert!(demos_only.lines(true)[1].1.starts_with("The Game Demos launcher wasn't converted: "), "{:?}", demos_only.lines(true));
+        // (the movies all there already: on the screen the launcher's message alone, on the console both)
+        let there = Converted { movies: movies::Outcome::Converted(movies::Summary { kept: 40, ..Default::default() }),
+                                demos: demos::Outcome::NoFfmpeg(no(), demos::Summary::default()) };
+        assert!(there.lines(true)[0].1.starts_with("The Game Demos launcher wasn't converted: "), "{:?}", there.lines(true));
+        assert_eq!(there.lines(false)[0].1, "All 40 movies were there already: nothing was converted.");
+        assert_eq!(there.lines(false).len(), there.lines(true).len() + 1);
         let a_video = demos::Summary { failed: vec![("videos/pso".into(), "Invalid data".into())], ..launcher };
         assert_eq!(Converted { movies: movies::Outcome::Converted(all), demos: demos::Outcome::Converted(a_video) }.go_on(), CONTINUE_ANYWAY);
         let failed = lines(&r, &Status { end: Some(End::Failed { lines: vec![(Kind::Title, "That isn't Brute Force".into())], refused: true }), ..Default::default() }, true);
