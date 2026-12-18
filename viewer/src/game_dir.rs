@@ -10,7 +10,7 @@
 //! <the exe's folder>\
 //!   bf_play.exe
 //!   game\
-//!     default.xbe                the disc's (the P8 bump maps' normal palette)
+//!     default.xbe                the disc's (the P8 bump maps' normal palette, the boot screen's pictures)
 //!     data\common.tgz            and every other data\*.tgz (the levels)
 //!     data\sounds\               the *.xwb banks
 //!     data\ml-sounds\en\         the English *-en.tgz banks
@@ -31,10 +31,10 @@
 //! README, what is made from it in `decompiled\`), where Reloaded found the files before #762: the
 //! three binaries had a copy each of that lookup, and the front end one for `decompiled\`.
 //!
-//! A converted file (`converted`: the menu's and the briefings' movies, the boot screen's pictures)
-//! is looked for in the same order, each file on its own (the first place that has that file):
-//! beside BF_DATA_DIR's folder (`..\converted`, then a developer's `..\..\decompiled`), in `game\`
-//! beside the exe, then in `decompiled\` beside the crate and under the working folder.
+//! A converted file (`converted`: the menu's and the briefings' movies) is looked for in the same
+//! order, each file on its own (the first place that has that file): beside BF_DATA_DIR's folder
+//! (`..\converted`, then a developer's `..\..\decompiled`), in `game\` beside the exe, then in
+//! `decompiled\` beside the crate and under the working folder.
 //!
 //! Nothing is kept from one call to the next: a lookup is a few `exists` calls, and #763's import
 //! (import.rs) fills `game\` while Reloaded runs: it copies `common.tgz` last, so the folder is found
@@ -181,8 +181,8 @@ impl Lookup {
         self.find().unwrap_or_else(|m| m.expected)
     }
 
-    /// A file or folder made from the disc (`movies/<name>`, `movies/<name>/audio.wav`,
-    /// `boot/<name>.png`), if a place has it: the first place's first folder that does.
+    /// A file or folder made from the disc (`movies/<name>`, `movies/<name>/audio.wav`), if a place
+    /// has it: the first place's first folder that does.
     pub fn converted(&self, sub: &str) -> Option<PathBuf> {
         self.places().into_iter().flat_map(|p| p.converted).map(|d| d.join(sub)).find(|f| f.exists())
     }
@@ -246,10 +246,10 @@ pub struct Part {
 }
 
 /// The parts `gaps` looks for, the levels' archives aside (it counts those): default.xbe beside the
-/// data folder (bf/character.rs `normal_palette`), the sound banks (bf/audio.rs) and the English
+/// data folder (bf/character.rs `normal_palette`, bf/boot_screen.rs `pictures`), the sound banks (bf/audio.rs) and the English
 /// voices and menu music (bf/character.rs `load_voices`, play_menu.rs `gather`).
 pub const PARTS: [Part; 3] = [
-    Part { name: "default.xbe", at: "../default.xbe", without: "the bump maps' palette" },
+    Part { name: "default.xbe", at: "../default.xbe", without: "the bump maps' palette and the boot screen" },
     Part { name: "data\\sounds\\", at: "sounds", without: "the levels' sounds and music" },
     Part { name: "data\\ml-sounds\\en\\", at: "ml-sounds/en", without: "the voices and the menu's music" },
 ];

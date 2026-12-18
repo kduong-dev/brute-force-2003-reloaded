@@ -6,6 +6,11 @@
 //! less the base); in the
 //! certificate the title id at +0x08, the title (40 UTF-16 letters) at +0x0C, the allowed media at
 //! +0x9C, the regions at +0xA0, the disc number at +0xA8 and the version at +0xAC.
+//!
+//! And its sections (#381), to read the bytes at a virtual address, as `tools/xbe_tga.py` `Xbe` reads
+//! them: the section count at header+0x11C, the section headers' address at +0x120, each header 0x38
+//! bytes (flags, virtual address, virtual size, file offset, file size, name address ...). The boot
+//! screen's pictures are read so from default.xbe's `.data` (bf/boot_screen.rs).
 
 /// The header's magic, at byte 0.
 pub const MAGIC: &[u8; 4] = b"XBEH";
@@ -15,6 +20,13 @@ const BASE_AT: usize = 0x104;
 const BUILT_AT: usize = 0x114;
 /// Where the header holds the certificate's address.
 const CERT_AT: usize = 0x118;
+/// Where the header holds the number of sections.
+const SECTIONS_AT: usize = 0x11C;
+/// Where the header holds the section headers' address.
+const SECTION_HEADERS_AT: usize = 0x120;
+/// The size of a section header, and where in it the virtual address (+4), the file offset (+12) and
+/// the file size (+16) are.
+const SECTION_HEADER: usize = 0x38;
 /// The certificate's region bit for North America (NTSC-U).
 pub const REGION_NA: u32 = 0x1;
 /// The certificate's region bit for Japan (and Asia: NTSC-J).
@@ -90,6 +102,48 @@ pub fn regions(region: u32) -> u32 {
     (region & REGIONS).count_ones()
 }
 
+/// A section's bytes in the file: where they go in memory and where they are in the file.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Section {
+    /// its virtual address
+    pub address: u32,
+    /// where its bytes start in the file
+    pub offset: usize,
+    /// how many of its bytes the file holds (the rest of its virtual size is zero)
+    pub size: usize,
+}
+
+/// The sections of the XBE in `xbe` (the whole file), in its table's order (their addresses rising);
+/// None if it isn't an XBE or its table isn't in it.
+pub fn sections(xbe: &[u8]) -> Option<Vec<Section>> {
+    if xbe.get(..4) != Some(MAGIC.as_slice()) {
+        return None;
+    }
+    let base = u32_at(xbe, BASE_AT)?;
+    let count = u32_at(xbe, SECTIONS_AT)? as usize;
+    let table = u32_at(xbe, SECTION_HEADERS_AT)?.checked_sub(base)? as usize;
+    // (a table claiming more than the file could hold is broken: a real one has a few dozen)
+    if count > xbe.len() / SECTION_HEADER {
+        return None;
+    }
+    (0..count).map(|i| {
+        let at = table + i * SECTION_HEADER;
+        Some(Section { address: u32_at(xbe, at + 4)?, offset: u32_at(xbe, at + 12)? as usize, size: u32_at(xbe, at + 16)? as usize })
+    }).collect()
+}
+
+/// A section's bytes in the file (as many as the file has of them).
+pub fn bytes_of<'a>(xbe: &'a [u8], s: &Section) -> &'a [u8] {
+    xbe.get(s.offset..s.offset.saturating_add(s.size).min(xbe.len())).unwrap_or(&[])
+}
+
+/// The file's bytes from the virtual address `va` to the end of its section's bytes in the file, if a
+/// section has `va` in the file.
+pub fn from_address<'a>(xbe: &'a [u8], sections: &[Section], va: u32) -> Option<&'a [u8]> {
+    let s = sections.iter().find(|s| va >= s.address && ((va - s.address) as usize) < s.size)?;
+    bytes_of(xbe, s).get((va - s.address) as usize..).filter(|b| !b.is_empty())
+}
+
 /// An XBE as small as `certificate` reads, for the tests here and the import's: the header with the
 /// base 0x10000, built at 1,052,348,168 s (2003-05-07 22:56:08 UTC, the PAL disc's: leads.md §1.1), and
 /// the certificate at 0x10180 (file offset 0x180, as on the disc).
@@ -114,6 +168,35 @@ pub(crate) fn made(title_id: u32, title: &str, region: u32, version: u32) -> Vec
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The sections read back: an address's bytes from the section that has it, none past a
+    /// section's bytes in the file, nor in a file cut short or one that isn't an XBE.
+    #[test]
+    fn reads_the_sections() {
+        let mut x = vec![0u8; 0x1100];
+        x[..4].copy_from_slice(MAGIC);
+        let mut put = |at: usize, v: u32| x[at..at + 4].copy_from_slice(&v.to_le_bytes());
+        put(BASE_AT, 0x1_0000);
+        put(SECTIONS_AT, 2);
+        put(SECTION_HEADERS_AT, 0x1_0200);
+        // (two sections of 0x80 bytes: at 0x20000 from the file's 0x1000, at 0x30000 from its 0x1080)
+        for (i, (va, raw, size)) in [(0x2_0000u32, 0x1000u32, 0x80u32), (0x3_0000, 0x1080, 0x80)].into_iter().enumerate() {
+            put(0x200 + i * SECTION_HEADER + 4, va);
+            put(0x200 + i * SECTION_HEADER + 12, raw);
+            put(0x200 + i * SECTION_HEADER + 16, size);
+        }
+        x[0x1010] = 7;
+        x[0x1090] = 9;
+        let s = sections(&x).unwrap();
+        assert_eq!(s[1], Section { address: 0x3_0000, offset: 0x1080, size: 0x80 });
+        assert_eq!(from_address(&x, &s, 0x2_0010).map(|b| (b[0], b.len())), Some((7, 0x70)));
+        assert_eq!(from_address(&x, &s, 0x3_0010).map(|b| (b[0], b.len())), Some((9, 0x70)));
+        assert_eq!(from_address(&x, &s, 0x2_0080), None, "past the first's bytes");
+        assert_eq!(from_address(&x[..0x1090], &s, 0x3_0010), None, "past the file's end");
+        assert_eq!(bytes_of(&x[..0x10A0], &s[1]).len(), 0x20);
+        assert_eq!(sections(&x[..0x110]), None);
+        assert_eq!(sections(b"MZ\x90\x00"), None);
+    }
 
     /// A made certificate reads back; the regions are counted; a file that isn't an XBE, or is cut
     /// short, says so.
