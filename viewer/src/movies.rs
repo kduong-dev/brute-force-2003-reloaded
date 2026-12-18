@@ -14,10 +14,11 @@
 //! stopped goes on from the movies it hadn't finished. What differs is how ffmpeg is found and run.
 //!
 //! **ffmpeg** (`find`): Reloaded doesn't include it (the product owner's decision, #764). It is
-//! `BF_FFMPEG`, then `ffmpeg.exe` beside the exe, then on PATH. Without it the import still puts the
-//! files in and says how to get it (`NoFfmpeg::lines`: winget's `Gyan.FFmpeg`, or ffmpeg.org); the menu
-//! then plays on black, and the movies are left out (play_menu.rs and play_briefing.rs go on without a
-//! movie that isn't there).
+//! `BF_FFMPEG`, then `ffmpeg.exe` beside the exe, then on PATH, looked for only once the plan has a
+//! movie to convert (`run_with`), and refused when older than the recipe needs (`NEEDS`). Without it
+//! the import still puts the files in and says how to get it (`NoFfmpeg::lines`: winget's
+//! `Gyan.FFmpeg`, or ffmpeg.org); the menu then plays on black, and the movies are left out
+//! (play_menu.rs and play_briefing.rs go on without a movie that isn't there).
 //!
 //! **The movies are read where the import read the disc** (`convert_one`): from an image through
 //! ffmpeg's `subfile` protocol, the movie's bytes in the image (`Disc::at`; leads.md §3.5: ffmpeg 7.1
@@ -129,28 +130,38 @@ pub struct Bink {
 /// The header's bytes `bink` reads.
 const HEAD: u64 = 44;
 
-/// A Bink 1 header (`Bink`), or None for anything else (or a rate of 0).
+/// The most frames a movie may have (Reloaded's own bound, #764's review: a header past it isn't taken
+/// for a movie, so nothing summed of it can overflow): over 9 hours at 29.97 frames a second. The PAL
+/// disc's longest, the credits, has 4,500.
+const MOST_FRAMES: u32 = 1_000_000;
+/// The frame rates a movie may have, frames a second (Reloaded's own bound: the PAL disc's are all
+/// 2997/100, 29.97).
+const RATES: std::ops::RangeInclusive<f64> = 1.0..=240.0;
+
+/// A Bink 1 header (`Bink`), or None for anything else: no frames or more than `MOST_FRAMES`, a rate
+/// outside `RATES`.
 pub fn bink(head: &[u8]) -> Option<Bink> {
     if head.len() < HEAD as usize || &head[..3] != b"BIK" {
         return None;
     }
     let at = |o: usize| u32::from_le_bytes([head[o], head[o + 1], head[o + 2], head[o + 3]]);
     let b = Bink { frames: at(8), rate: at(28), scale: at(32) };
-    (b.rate > 0 && b.scale > 0).then_some(b)
+    (b.scale > 0 && RATES.contains(&(b.rate as f64 / b.scale as f64)) && (1..=MOST_FRAMES).contains(&b.frames)).then_some(b)
 }
 
 impl Bink {
     /// Its length in seconds.
     pub fn seconds(&self) -> f64 {
-        self.frames as f64 * self.scale as f64 / self.rate as f64
+        self.frames as f64 * self.scale as f64 / self.rate.max(1) as f64
     }
 
     /// The frames ffmpeg's `fps=<fps>` makes of it, at least 1: its length times `fps`, rounded
     /// (convert_movies.py's `expected_frames`; the 40 folders it made of the PAL disc have these, none
-    /// at a half, where Python's round and this one would part).
+    /// at a half, where Python's round and this one would part). Worked in u128, so no header
+    /// overflows it.
     pub fn expected(&self, fps: u32) -> u64 {
-        let (n, d) = (self.frames as u64 * self.scale as u64 * fps as u64, self.rate as u64);
-        ((2 * n + d) / (2 * d)).max(1)
+        let (n, d) = (self.frames as u128 * self.scale as u128 * fps as u128, self.rate.max(1) as u128);
+        u64::try_from((2 * n + d) / (2 * d)).unwrap_or(u64::MAX).max(1)
     }
 }
 
@@ -272,9 +283,11 @@ pub fn names(data: &Path) -> Result<HashMap<String, String>, String> {
     Ok(out)
 }
 
-/// A movie's file name without its `.bik`, in any case.
+/// A movie's file name without its `.bik`, in any case. Its last bytes are compared, not sliced as a
+/// string, so a name with a letter beyond ASCII is just a name (#764's review: `naïves` panicked).
 fn stem_of(file: &str) -> &str {
-    if file.len() > 4 && file[file.len() - 4..].eq_ignore_ascii_case(".bik") { &file[..file.len() - 4] } else { file }
+    let b = file.as_bytes();
+    if b.len() > 4 && b[b.len() - 4..].eq_ignore_ascii_case(b".bik") { &file[..file.len() - 4] } else { file }
 }
 
 /// A movie to convert: its folder's name, the disc's file, its header and recipe.
@@ -423,13 +436,18 @@ pub enum NoFfmpeg {
     NotFound(Option<PathBuf>),
     /// one was found and didn't run as ffmpeg: its path and what went wrong
     Broken { path: PathBuf, error: String },
+    /// one was found older than the recipe needs (`NEEDS`): its path, its version, and the option its
+    /// filter lacks ("amix's normalize")
+    TooOld { path: PathBuf, version: String, lack: String },
 }
 
 impl NoFfmpeg {
     /// The message: that the movies weren't converted, and how to get ffmpeg and convert them
     /// (Reloaded's own words, #764: winget's id, or ffmpeg.org's build beside the exe; then the image
-    /// again, which copies nothing and converts the movies, `plan`).
-    pub fn lines(&self) -> Vec<(Kind, String)> {
+    /// again, which copies nothing and converts the movies, `plan`). `screen`: for the import's screen,
+    /// which says to close its window first (#764's review: that window's PATH is the one it started
+    /// with, so an ffmpeg winget has just put on PATH is found by a new start only), else the console's.
+    pub fn lines(&self, screen: bool) -> Vec<(Kind, String)> {
         let mut out = Vec::new();
         let exe = game_dir::exe_name();
         let beside = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
@@ -446,6 +464,11 @@ impl NoFfmpeg {
                 out.push((Kind::Path, game_dir::shown(path)));
                 out.push((Kind::Note, error.clone()));
             }
+            NoFfmpeg::TooOld { path, version, lack } => {
+                out.push((Kind::Warn, format!("The movies weren't converted: the ffmpeg found ({version}) is too old for them, they need 4.4 or later:")));
+                out.push((Kind::Path, game_dir::shown(path)));
+                out.push((Kind::Note, format!("it has no {lack}")));
+            }
         }
         out.push((Kind::Text, "To get ffmpeg, run this in a command prompt (winget comes with Windows):".into()));
         out.push((Kind::Path, format!("winget install {WINGET_ID}")));
@@ -457,19 +480,25 @@ impl NoFfmpeg {
         if let Some(dir) = folder {
             out.push((Kind::Path, game_dir::shown(&dir)));
         }
-        out.push((Kind::Text, format!("Then drop the disc image on {exe} again: Reloaded converts the movies, and copies nothing it has already.")));
+        out.push((Kind::Text, if screen {
+            format!("Then close this window, and drop the disc image on {exe}: Reloaded converts the movies, and copies nothing it has already.")
+        } else {
+            format!("Then drop the disc image on {exe}, or run {exe} --import again from a new command prompt: Reloaded converts the movies, and copies nothing it has already.")
+        }));
         out.push((Kind::Note, "Without them the menu plays on black, and the opening movies, the credits and the briefings are left out.".into()));
         out
     }
 }
 
 /// The ffmpeg to convert with: BF_FFMPEG's, else `ffmpeg.exe` beside the exe, else on PATH (`locate`),
-/// asked its version and whether it reads `subfile` (`probe`); or why there's none.
-pub fn find() -> Result<Ffmpeg, NoFfmpeg> {
+/// asked its version, whether it reads `subfile` and whether it is new enough (`probe`); or why there's
+/// none. `stop` ends its questions (they are killed, and what comes back is a `Broken` the caller
+/// looks past, `run`).
+pub fn find(stop: &AtomicBool) -> Result<Ffmpeg, NoFfmpeg> {
     let hook = std::env::var_os(FFMPEG_HOOK).filter(|v| !v.is_empty()).map(PathBuf::from);
     let exe_dir = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
     let (path, found) = locate(hook.as_deref(), exe_dir.as_deref(), std::env::var_os("PATH").as_deref())?;
-    probe(path, found)
+    probe(path, found, stop)
 }
 
 /// Where ffmpeg is (the product owner's order, #764): `hook` (BF_FFMPEG) when it's set, that file only;
@@ -490,18 +519,40 @@ pub fn locate(hook: Option<&Path>, exe_dir: Option<&Path>, path: Option<&OsStr>)
     Err(NoFfmpeg::NotFound(exe_dir.map(Path::to_path_buf)))
 }
 
-/// Asks the ffmpeg at `path` its version (`-version`'s first line: "ffmpeg version <it> Copyright ...")
-/// and its input protocols (`-protocols`, for `subfile`). One that doesn't answer as ffmpeg is `Broken`.
-fn probe(path: PathBuf, found: Found) -> Result<Ffmpeg, NoFfmpeg> {
+/// The filter options the recipe uses that an old ffmpeg lacks (#764's review): amix's `normalize` (MIX:
+/// the tracks added as they are, not each at a quarter; convert_movies.py needs 4.4 for it) and
+/// alimiter's `level` (MIX's `level=0`). Each is asked for (`-h filter=<it>`), so no version number has
+/// to be read: a build's names its version as it likes ("7.1-essentials_build-www.gyan.dev",
+/// "N-112345-g...").
+const NEEDS: [(&str, &str); 2] = [("amix", "normalize"), ("alimiter", "level")];
+
+/// Asks the ffmpeg at `path` its version (`-version`'s first line: "ffmpeg version <it> Copyright ..."),
+/// its input protocols (`-protocols`, for `subfile`) and its filters' options (`NEEDS`). One that
+/// doesn't answer as ffmpeg is `Broken`, one without the options `TooOld`. `stop` ends the questions
+/// (`output`).
+fn probe(path: PathBuf, found: Found, stop: &AtomicBool) -> Result<Ffmpeg, NoFfmpeg> {
     let broken = |error: String| NoFfmpeg::Broken { path: path.clone(), error };
-    let version_text = output(&path, &["-hide_banner", "-version"]).map_err(broken)?;
+    let version_text = output(&path, &["-hide_banner", "-version"], stop).map_err(broken)?;
     let Some(version) = version_text.lines().next().and_then(|l| l.strip_prefix("ffmpeg version ")).and_then(|r| r.split_whitespace().next()) else {
         return Err(broken("it didn't say it is ffmpeg (-version)".into()));
     };
-    let protocols = output(&path, &["-hide_banner", "-protocols"]).map_err(broken)?;
+    let protocols = output(&path, &["-hide_banner", "-protocols"], stop).map_err(broken)?;
     let inputs = protocols.split("Output:").next().unwrap_or_default();
     let subfile = inputs.lines().any(|l| l.trim() == "subfile");
+    for (filter, option) in NEEDS {
+        let help = output(&path, &["-hide_banner", "-h", &format!("filter={filter}")], stop).map_err(broken)?;
+        if !has_option(&help, option) {
+            return Err(NoFfmpeg::TooOld { path: path.clone(), version: version.to_string(), lack: format!("{filter}'s {option}") });
+        }
+    }
     Ok(Ffmpeg { path: path.clone(), found, version: version.to_string(), subfile })
+}
+
+/// Whether ffmpeg's help on a filter (`-h filter=<it>`: its "AVOptions" table, an option a line, its
+/// name first) lists `option`. (An unknown filter's help is one line, "Unknown filter", and it ends
+/// well all the same.)
+fn has_option(help: &str, option: &str) -> bool {
+    help.lines().any(|l| l.split_whitespace().next() == Some(option))
 }
 
 /// A command for the program at `path`, without a window of its own (`CREATE_NO_WINDOW`) and with
@@ -518,8 +569,9 @@ fn quiet(path: &Path) -> Command {
 }
 
 /// What the program at `path` writes with `args`, when it ends well within `PROBE_TIME`; else what went
-/// wrong. It is killed when it takes longer.
-fn output(path: &Path, args: &[&str]) -> Result<String, String> {
+/// wrong. It is killed when it takes longer, or when `stop` is set (Esc, the window closed: #764's
+/// review, so a stop isn't held up by a program that hangs).
+fn output(path: &Path, args: &[&str], stop: &AtomicBool) -> Result<String, String> {
     let mut child = quiet(path).args(args).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().map_err(|e| e.to_string())?;
     job::adopt(&child);
     let mut out = child.stdout.take().ok_or("no output")?;
@@ -532,11 +584,11 @@ fn output(path: &Path, args: &[&str]) -> Result<String, String> {
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break status,
-            Ok(None) if started.elapsed() < PROBE_TIME => std::thread::sleep(Duration::from_millis(20)),
+            Ok(None) if started.elapsed() < PROBE_TIME && !stop.load(Ordering::Relaxed) => std::thread::sleep(Duration::from_millis(20)),
             Ok(None) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(format!("it didn't answer in {} s", PROBE_TIME.as_secs()));
+                return Err(if stop.load(Ordering::Relaxed) { "stopped".into() } else { format!("it didn't answer in {} s", PROBE_TIME.as_secs()) });
             }
             Err(e) => return Err(e.to_string()),
         }
@@ -615,7 +667,8 @@ impl Summary {
     }
 
     /// What it did, a line each: the movies converted (or that they were there), then any that didn't
-    /// convert, a warning.
+    /// convert, a warning, and the files left out: `LISTED` of each at the most, then how many more
+    /// (#764's review: 40 failures wouldn't fit the screen).
     pub fn lines(&self) -> Vec<(Kind, String)> {
         let mut out = Vec::new();
         if self.converted == 0 && self.failed.is_empty() {
@@ -627,14 +680,23 @@ impl Summary {
         if !self.failed.is_empty() {
             out.push((Kind::Warn, format!("{} {} didn't convert, and {} left out (the menu and the briefings go on without them):", self.failed.len(),
                                           if self.failed.len() == 1 { "movie" } else { "movies" }, if self.failed.len() == 1 { "is" } else { "are" })));
-            for (name, why) in &self.failed {
-                out.push((Kind::Note, format!("{name}: {why}")));
-            }
+            listed(&mut out, self.failed.iter().map(|(name, why)| format!("{name}: {why}")));
         }
-        for (name, why) in &self.left_out {
-            out.push((Kind::Note, format!("{name} isn't converted: {why}.")));
-        }
+        listed(&mut out, self.left_out.iter().map(|(name, why)| format!("{name} isn't converted: {why}.")));
         out
+    }
+}
+
+/// The most of a list (the movies that didn't convert, the files left out) said a line each; the rest
+/// are counted (Reloaded's own: the screen has room for about 20 lines under its title).
+const LISTED: usize = 5;
+
+/// `notes` as Notes, `LISTED` of them, then "and N more." for the rest.
+fn listed(out: &mut Vec<(Kind, String)>, notes: impl Iterator<Item = String>) {
+    let notes: Vec<String> = notes.collect();
+    out.extend(notes.iter().take(LISTED).map(|n| (Kind::Note, n.clone())));
+    if notes.len() > LISTED {
+        out.push((Kind::Note, format!("and {} more.", notes.len() - LISTED)));
     }
 }
 
@@ -647,6 +709,9 @@ pub enum Failure {
     NoRoom { dir: PathBuf, need: u64, free: u64 },
     /// the movies' folder can't be made
     CantWrite(PathBuf, String),
+    /// the source has no movies (no `DISC_MOVIES\*.bik`: a copy of the disc made without them), so they
+    /// are missing, not "all there" (#764's review)
+    NoMovies,
     /// stopped (Esc, the window closed)
     Stopped,
 }
@@ -656,6 +721,11 @@ impl Failure {
     pub fn lines(&self) -> Vec<(Kind, String)> {
         let mut out = Vec::new();
         match self {
+            Failure::NoMovies => {
+                out.push((Kind::Warn, "The movies weren't converted: what was imported has none (its data\\movies folder has no .bik files).".into()));
+                out.push((Kind::Text, format!("To convert them, drop the disc image on {} again: Reloaded copies nothing it has already.", game_dir::exe_name())));
+                out.push((Kind::Note, "Without them the menu plays on black, and the opening movies, the credits and the briefings are left out.".into()));
+            }
             Failure::Source(f) => {
                 out.push((Kind::Warn, "The movies weren't converted: the disc's movies didn't read.".into()));
                 out.extend(f.lines().into_iter().map(|(k, t)| (if k == Kind::Title { Kind::Text } else { k }, t)));
@@ -696,11 +766,12 @@ impl Outcome {
         matches!(self, Outcome::Converted(s) if s.complete())
     }
 
-    /// What the import says of the movies.
-    pub fn lines(&self) -> Vec<(Kind, String)> {
+    /// What the import says of the movies; `screen`: on the import's screen, else on the console
+    /// (`NoFfmpeg::lines`).
+    pub fn lines(&self, screen: bool) -> Vec<(Kind, String)> {
         match self {
             Outcome::Converted(s) => s.lines(),
-            Outcome::NoFfmpeg(no) => no.lines(),
+            Outcome::NoFfmpeg(no) => no.lines(screen),
             Outcome::Failed(f) => f.lines(),
         }
     }
@@ -719,43 +790,62 @@ pub enum Step<'a> {
 }
 
 /// The movies' part of the import of `source` into `game` (the folder it filled, whose data folder has
-/// the campaign list): ffmpeg found (`find`), then `convert`. None when stopped.
+/// the campaign list): `run_with` the ffmpeg `find` finds. None when stopped.
 pub fn run(source: &Path, game: &Path, tell: &mut dyn FnMut(Step), stop: &AtomicBool) -> Option<Outcome> {
-    let ffmpeg = match find() {
+    run_with(source, game, tell, stop, find)
+}
+
+/// `run`, with `find` the way to ffmpeg: the movies planned first (`plan`), so a source without them is
+/// said (`Failure::NoMovies`) and one whose movies are all converted already needs no ffmpeg (#764's
+/// review: it warned that they weren't converted); ffmpeg is looked for only when there's a movie to
+/// convert, then `convert`. None when stopped (in ffmpeg's questions too).
+pub fn run_with(source: &Path, game: &Path, tell: &mut dyn FnMut(Step), stop: &AtomicBool,
+                find: impl FnOnce(&AtomicBool) -> Result<Ffmpeg, NoFfmpeg>) -> Option<Outcome> {
+    let started = Instant::now();
+    let mut disc = match import::open(source) {
+        Ok(disc) => disc,
+        Err(f) => return Some(Outcome::Failed(Failure::Source(f))),
+    };
+    let names = names(&game.join(DATA)).unwrap_or_else(|e| {
+        println!("movies: the campaign list didn't read ({e}): the folders get the disc's names");
+        HashMap::new()
+    });
+    let plan = plan(&mut disc, game, &names);
+    if plan.convert.is_empty() && plan.kept.is_empty() && plan.left_out.is_empty() {
+        return Some(Outcome::Failed(Failure::NoMovies));
+    }
+    if plan.convert.is_empty() {
+        tell(Step::Planned(&plan));
+        let summary = Summary { kept: plan.kept.len(), left_out: plan.left_out.clone(), seconds: started.elapsed().as_secs_f64(), ..Default::default() };
+        return Some(Outcome::Converted(summary));
+    }
+    let ffmpeg = match find(stop) {
         Ok(f) => f,
+        Err(_) if stop.load(Ordering::Relaxed) => return None,
         Err(no) => return Some(Outcome::NoFfmpeg(no)),
     };
     tell(Step::Found(&ffmpeg));
-    match convert(source, game, &ffmpeg, tell, stop) {
+    match convert(&mut disc, &plan, &ffmpeg, tell, stop, started) {
         Ok(summary) => Some(Outcome::Converted(summary)),
         Err(Failure::Stopped) => None,
         Err(f) => Some(Outcome::Failed(f)),
     }
 }
 
-/// Converts the movies of `source` (an image, or a folder the disc was copied into) into
-/// `<game>\converted\movies` with `ffmpeg` (`plan`, then `convert_one` for each, in order), each step
-/// told to `tell`; `stop` ends it within `POLL`, the movie being converted left out (the next import
-/// converts it). A movie that doesn't convert is said and left out, and the others go on.
-pub fn convert(source: &Path, game: &Path, ffmpeg: &Ffmpeg, tell: &mut dyn FnMut(Step), stop: &AtomicBool) -> Result<Summary, Failure> {
-    let started = Instant::now();
-    let mut disc = import::open(source).map_err(Failure::Source)?;
-    let names = names(&game.join(DATA)).unwrap_or_else(|e| {
-        println!("movies: the campaign list didn't read ({e}): the folders get the disc's names");
-        HashMap::new()
-    });
-    let plan = plan(&mut disc, game, &names);
-    tell(Step::Planned(&plan));
+/// Converts the movies `plan` has to convert, read from `disc` (an image, or a folder the disc was
+/// copied into), into its folder with `ffmpeg` (`convert_one` for each, in order), each step told to
+/// `tell`; `stop` ends it within `POLL`, the movie being converted left out (the next import converts
+/// it). A movie that doesn't convert is said and left out, and the others go on. `started`: when the
+/// movies' part began, for the time it took.
+fn convert(disc: &mut Disc, plan: &Plan, ffmpeg: &Ffmpeg, tell: &mut dyn FnMut(Step), stop: &AtomicBool, started: Instant) -> Result<Summary, Failure> {
+    tell(Step::Planned(plan));
     let mut summary = Summary { kept: plan.kept.len(), left_out: plan.left_out.clone(), ffmpeg: ffmpeg.version.clone(), ..Default::default() };
-    if plan.convert.is_empty() {
-        summary.seconds = started.elapsed().as_secs_f64();
-        return Ok(summary);
-    }
-    if let Some(free) = plan.free.filter(|&f| f < plan.need + MARGIN) {
-        return Err(Failure::NoRoom { dir: plan.dir.clone(), need: plan.need + MARGIN, free });
+    let need = plan.need.saturating_add(MARGIN);
+    if let Some(free) = plan.free.filter(|&f| f < need) {
+        return Err(Failure::NoRoom { dir: plan.dir.clone(), need, free });
     }
     fs::create_dir_all(&plan.dir).map_err(|e| Failure::CantWrite(plan.dir.clone(), e.to_string()))?;
-    let total: u64 = plan.convert.iter().map(|m| m.frames).sum();
+    let total = plan.convert.iter().fold(0u64, |sum, m| sum.saturating_add(m.frames));
     let mut done = 0u64;
     for (index, m) in plan.convert.iter().enumerate() {
         if stop.load(Ordering::Relaxed) {
@@ -764,7 +854,7 @@ pub fn convert(source: &Path, game: &Path, ffmpeg: &Ffmpeg, tell: &mut dyn FnMut
         let one = Instant::now();
         let mut step = |frame: u64| tell(Step::Movie(&Progress { name: m.name.clone(), index, movies: plan.convert.len(), frame, frames: m.frames, done, total }));
         step(0);
-        let result = match convert_one(ffmpeg, &mut disc, m, &plan.dir, &mut step, stop) {
+        let result = match convert_one(ffmpeg, disc, m, &plan.dir, &mut step, stop) {
             Err(One::Stopped) => return Err(Failure::Stopped),
             Err(One::Failed(why)) => Err(why),
             Ok((files, bytes)) => Ok((files, bytes, one.elapsed().as_secs_f64())),
@@ -778,7 +868,7 @@ pub fn convert(source: &Path, game: &Path, ffmpeg: &Ffmpeg, tell: &mut dyn FnMut
             Err(why) => summary.failed.push((m.name.clone(), why.clone())),
         }
         tell(Step::Ended { index, movies: plan.convert.len(), name: &m.name, result: &result });
-        done += m.frames;
+        done = done.saturating_add(m.frames);
     }
     summary.seconds = started.elapsed().as_secs_f64();
     Ok(summary)
@@ -1082,10 +1172,20 @@ mod tests {
         for (frames, made) in [(300, 300), (3978, 3982), (1449, 1450), (2516, 2519), (1898, 1900)] {
             assert_eq!(bink(&header(frames, 2997, 100, 8)).unwrap().expected(30), made, "{frames}");
         }
-        assert_eq!(bink(&header(0, 2997, 100, 0)).unwrap().expected(30), 1, "at least one");
+        assert_eq!(Bink { frames: 1, rate: 2997, scale: 100 }.expected(1), 1, "at least one");
         assert_eq!(bink(b"RIFF...."), None);
         assert_eq!(bink(&header(10, 0, 100, 0)), None, "no rate");
+        assert_eq!(bink(&header(10, 2997, 0, 0)), None, "no scale");
         assert_eq!(bink(&header(10, 2997, 100, 0)[..40]), None, "short");
+        // (#764's review: headers out of range aren't movies, and nothing made of one overflows)
+        assert_eq!(bink(&header(0, 2997, 100, 0)), None, "no frames");
+        assert_eq!(bink(&header(MOST_FRAMES + 1, 2997, 100, 0)), None, "too many frames");
+        assert!(bink(&header(MOST_FRAMES, 2997, 100, 0)).is_some());
+        assert_eq!(bink(&header(10, 2997, 1, 0)), None, "2997 a second");
+        assert_eq!(bink(&header(10, 1, 100, 0)), None, "one a hundred seconds");
+        assert_eq!(bink(&header(1_000_000_000, 4_000_000_000, 4_000_000_000, 0)), None);
+        assert_eq!(Bink { frames: u32::MAX, rate: 1, scale: u32::MAX }.expected(u32::MAX), u64::MAX);
+        assert_eq!(Bink { frames: 1_000_000_000, rate: 0, scale: 4_000_000_000 }.expected(30), u64::MAX);
     }
 
     /// The recipes by name, in any case: the background, the single-track movies, the rest.
@@ -1135,6 +1235,8 @@ mod tests {
         assert!(!complete(&s.0.join("none"), 0, false));
         assert_eq!(temp_name("mb01"), ".mb01.part");
         assert_eq!((stem_of("MB01.BIK"), stem_of("credits.bik"), stem_of(".bik"), stem_of("x")), ("MB01", "credits", ".bik", "x"));
+        // (#764's review: a letter beyond ASCII in the last four bytes panicked)
+        assert_eq!((stem_of("na\u{ef}ves"), stem_of("\u{e9}t\u{e9}.BIK"), stem_of("\u{e9}\u{e9}"), stem_of("\u{1f3ac}")), ("na\u{ef}ves", "\u{e9}t\u{e9}", "\u{e9}\u{e9}", "\u{1f3ac}"));
     }
 
     /// ffmpeg is BF_FFMPEG's (that one only, said when it isn't there), else beside the exe, else the
@@ -1160,21 +1262,31 @@ mod tests {
         fs::write(&named, b"").unwrap();
         assert_eq!(locate(Some(&named), Some(&exe), Some(&path)), Ok((named.clone(), Found::Hook)));
         // (a program that isn't ffmpeg doesn't answer as one)
-        assert!(matches!(probe(named.clone(), Found::Hook), Err(NoFfmpeg::Broken { .. })));
+        assert!(matches!(probe(named.clone(), Found::Hook, &AtomicBool::new(false)), Err(NoFfmpeg::Broken { .. })));
+        // (an option in ffmpeg's help on a filter: its name first on its line, not a longer one's)
+        let help = "Filter alimiter\n  Audio lookahead limiter.\nalimiter AVOptions:\n   level_in          <double>     ..F.A....T. set input level\n";
+        assert!(has_option(help, "level_in") && !has_option(help, "level"));
+        assert!(has_option(&format!("{help}   level             <boolean>    ..F.A....T. auto level (default true)\n"), "level"));
+        assert!(!has_option("Unknown filter 'amix'.\n", "normalize"));
     }
 
     /// The message without ffmpeg: a warning first, winget's id and ffmpeg.org, the image again; the
     /// screen's letters only (play_game_files.rs `style`: FiraMono's subset, U+0020 to U+007E).
     #[test]
     fn without_ffmpeg() {
-        for no in [NoFfmpeg::NotFound(Some("C:/R".into())), NoFfmpeg::Named("C:/x/ffmpeg.exe".into()), NoFfmpeg::Broken { path: "f".into(), error: "e".into() }] {
-            let lines = no.lines();
+        let too_old = NoFfmpeg::TooOld { path: "f".into(), version: "4.3.1".into(), lack: "amix's normalize".into() };
+        for no in [NoFfmpeg::NotFound(Some("C:/R".into())), NoFfmpeg::Named("C:/x/ffmpeg.exe".into()), NoFfmpeg::Broken { path: "f".into(), error: "e".into() }, too_old] {
+            let lines = no.lines(true);
             assert_eq!(lines[0].0, Kind::Warn, "{lines:?}");
             assert!(lines.iter().any(|(k, t)| *k == Kind::Path && *t == format!("winget install {WINGET_ID}")));
             assert!(lines.iter().any(|(_, t)| t.contains("ffmpeg.org")));
             assert!(lines.iter().all(|(_, t)| t.chars().all(|c| (' '..='~').contains(&c))), "{lines:?}");
+            // (#764's review: the screen's window is closed first, its PATH being the one it started with)
+            assert!(lines.iter().any(|(_, t)| t.starts_with("Then close this window, and drop the disc image on")), "{lines:?}");
+            assert!(no.lines(false).iter().any(|(_, t)| t.contains("--import again from a new command prompt")));
             assert!(!Outcome::NoFfmpeg(no).complete());
         }
+        assert!(NoFfmpeg::TooOld { path: "f".into(), version: "4.3.1".into(), lack: "amix's normalize".into() }.lines(true)[0].1.contains("(4.3.1) is too old"));
         let all = Summary { converted: 40, files: 59_432, bytes: 1_450_300_000, seconds: 151.0, ffmpeg: "7.1".into(), ..Default::default() };
         assert!(Outcome::Converted(all.clone()).complete());
         assert_eq!(all.lines()[0].1, "Converted 40 movies (1.45 GB, 59,432 files) in 2 min 31 s with ffmpeg 7.1; 0 were there already.");
@@ -1182,6 +1294,12 @@ mod tests {
         assert!(!Outcome::Converted(one_failed.clone()).complete());
         assert!(one_failed.lines().iter().any(|(k, t)| *k == Kind::Note && t == "mb01: Invalid data"));
         assert_eq!(Summary { kept: 40, ..Default::default() }.lines()[0].1, "All 40 movies were there already: nothing was converted.");
+        // (#764's review: a long list is cut at LISTED, the rest counted)
+        let many = Summary { failed: (0..7).map(|i| (format!("m{i}"), "Invalid data".to_string())).collect(), ..Default::default() };
+        let notes: Vec<String> = many.lines().into_iter().filter(|(k, _)| *k == Kind::Note).map(|(_, t)| t).collect();
+        assert_eq!(notes.len(), LISTED + 1);
+        assert_eq!(notes.last().unwrap(), "and 2 more.");
+        assert!(!Outcome::Failed(Failure::NoMovies).complete());
     }
 
     /// The plan of a folder the disc was copied into: the movies by the campaign's names, a whole
@@ -1214,5 +1332,41 @@ mod tests {
         assert_eq!(p.kept, ["credits"]);
         assert_eq!(p.left_out.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), ["broken"]);
         assert!(p.line().starts_with("2 movies to convert (3 min of film, about 0.14 GB), 1 there already"), "{}", p.line());
+    }
+
+    /// #764's review: the movies are planned before ffmpeg is looked for, so a folder whose movies are
+    /// all converted needs none; a source without movies says they're missing; a name with a letter
+    /// beyond ASCII is planned, not a panic; a stop while ffmpeg is asked ends the run; no ffmpeg with a
+    /// movie to convert says so.
+    #[test]
+    fn planned_first() {
+        let s = scratch("first");
+        let disc_root = s.0.join("disc");
+        let movies = disc_root.join("data/movies");
+        fs::create_dir_all(&movies).unwrap();
+        fs::write(disc_root.join("default.xbe"), b"XBEH").unwrap();
+        fs::write(movies.join("menuBack.bik"), header(2, 2997, 100, 0)).unwrap();
+        fs::write(movies.join("na\u{ef}ves"), b"x").unwrap();
+        let game = s.0.join("game");
+        let whole = game.join("converted/movies/menuBack");
+        fs::create_dir_all(&whole).unwrap();
+        fs::write(whole.join("0001.jpg"), b"").unwrap();
+        let never = AtomicBool::new(false);
+        let no_find = |_: &AtomicBool| -> Result<Ffmpeg, NoFfmpeg> { panic!("ffmpeg looked for with nothing to convert") };
+        let all = run_with(&disc_root, &game, &mut |_| {}, &never, no_find);
+        let Some(Outcome::Converted(sum)) = &all else { panic!("{all:?}") };
+        assert_eq!((sum.kept, sum.converted, sum.failed.len(), sum.left_out.len()), (1, 0, 0, 0));
+        assert!(all.unwrap().complete());
+        // (a movie to convert, and no ffmpeg; then a stop while it is asked)
+        fs::write(movies.join("MB01.bik"), header(30, 2997, 100, 8)).unwrap();
+        let none = run_with(&disc_root, &game, &mut |_| {}, &never, |_| Err(NoFfmpeg::NotFound(None)));
+        assert_eq!(none, Some(Outcome::NoFfmpeg(NoFfmpeg::NotFound(None))));
+        let stopped = AtomicBool::new(true);
+        assert_eq!(run_with(&disc_root, &game, &mut |_| {}, &stopped, |_| Err(NoFfmpeg::Broken { path: "f".into(), error: "stopped".into() })), None);
+        // (no movies at all: missing, not "all 0 there")
+        let bare = s.0.join("bare");
+        fs::create_dir_all(bare.join("data")).unwrap();
+        fs::write(bare.join("default.xbe"), b"XBEH").unwrap();
+        assert_eq!(run_with(&bare, &game, &mut |_| {}, &never, no_find), Some(Outcome::Failed(Failure::NoMovies)));
     }
 }

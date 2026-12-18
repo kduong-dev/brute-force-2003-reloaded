@@ -22,7 +22,8 @@ The research behind it (the two images here, the region check, the runtime reads
 * The files go into `game\` beside the exe: 173 files, 1.17 GB from the European disc. Importing again
   copies nothing; an import that was stopped goes on from where it stopped.
 * Then the movies (#764, "The movies" below): with ffmpeg on the PC, the import converts the disc's 40
-  movies into `game\converted\movies\` (1.45 GB more, a minute and a half here). Reloaded doesn't include
+  movies into `game\converted\movies\` (1.45 GB more; about 1.5 minutes from the console, 2.5 on the
+  import screen, here). Reloaded doesn't include
   ffmpeg: without it the screen says how to get it (`winget install Gyan.FFmpeg`, or ffmpeg.org's
   `ffmpeg.exe` beside the exe), and Enter starts the game without the movies (the menu on black).
   Dropping the image again later converts them, copying nothing.
@@ -180,13 +181,24 @@ product owner's narrowing of #764):
   `xdvdfs::safe_name` refuses, as the folder's or in its temporary name, isn't converted: it is said and
   left out, as a file that isn't a Bink 1 movie is.
 * **Whole** (`movies::complete`): as many frames as the movie's Bink header gives at the recipe's rate
-  (its frames x the rate / the header's 2997/100, rounded, at least 1: menuBack's 1,142 at 29.97 a second
+  (its frames x the rate / the header's 2997/100, rounded, at least 1: menuBack's 1,140 at 29.97 a second
   make 571 at 15) and, with sound, an `audio.wav` that isn't empty. Each movie is made in `.<name>.part`,
   checked whole, then renamed to its name (a folder by that name taken away first), so a folder with a
   movie's name is always whole and nothing reads a `.part`. A movie that doesn't convert is said with
-  ffmpeg's last lines, its `.part` taken away, and the others go on.
+  ffmpeg's last lines, its `.part` taken away, and the others go on; the screen and the console list five
+  of them at the most, and count the rest ("and 34 more."; so are the files left out).
+* **Out of range** (#764's review): a header with no frames or more than 1,000,000, or a rate outside 1
+  to 240 a second, isn't taken for a movie (left out, as a file that isn't Bink is), and the sums made of
+  the headers can't overflow. A name is matched to `.bik` by its bytes, so one with a letter beyond ASCII
+  (`naïves`) is just a name. A panic on the import's thread would still end the import, with "The import
+  stopped on an error" (play_import.rs `PANICKED`), so the screen's Esc and its wait never hang.
 * **Again:** a whole folder is kept, so importing again converts only what is missing (and copies none
-  of the files it has): a conversion that was stopped goes on with the movie it was on.
+  of the files it has): a conversion that was stopped goes on with the movie it was on. The movies are
+  planned before ffmpeg is looked for, so an import whose movies are all there needs no ffmpeg and says
+  "All 40 movies were there already" (#764's review).
+* **No movies:** a source without `data\movies\*.bik` (a copy of the disc made without them) has them
+  missing, not "all 0 there": "The movies weren't converted: what was imported has none", and a player's
+  run waits as it does without ffmpeg.
 * **The order:** the menu's background and the opening movies first (`movies::FIRST`, Reloaded's own: a
   conversion stopped early has what every start shows), then the rest by their place on the disc.
 * **Reading the disc:** an image's movies are read where they are, through ffmpeg's `subfile` protocol
@@ -199,7 +211,10 @@ product owner's narrowing of #764):
 
 **ffmpeg** isn't part of Reloaded (the product owner's decision). It is the file `BF_FFMPEG` names (that
 one only, when set), else `ffmpeg.exe` beside the exe, else the first on PATH (`movies::find`), asked its
-version (`-version`) and whether it reads `subfile` (`-protocols`). Each ffmpeg runs without a console
+version (`-version`), whether it reads `subfile` (`-protocols`), and whether its filters have the options
+the mix uses (`-h filter=amix` and `filter=alimiter`: amix's `normalize` and alimiter's `level`, `NEEDS`);
+one without them is older than 4.4 and refused, "the ffmpeg found (4.3.1) is too old for them". Esc or
+the window's close kills these questions too. Each ffmpeg runs without a console
 window (`CREATE_NO_WINDOW`: the release exe has none) and in a job object that the system closes when
 Reloaded's process ends, however it ends, which kills it too. Its `-progress pipe:1` (the frames
 written) moves the screen's bar. Without one, the files are in all the same, and the import says
@@ -211,15 +226,19 @@ To get ffmpeg, run this in a command prompt (winget comes with Windows):
     winget install Gyan.FFmpeg
 or download a Windows build from ffmpeg.org and put its ffmpeg.exe beside bf_play.exe, in:
     <the exe's folder>
-Then drop the disc image on bf_play.exe again: Reloaded converts the movies, and copies nothing it has already.
+Then close this window, and drop the disc image on bf_play.exe: Reloaded converts the movies, and copies nothing it has already.
 Without them the menu plays on black, and the opening movies, the credits and the briefings are left out.
 ```
+
+(On the console the next-to-last line is "Then drop the disc image on bf_play.exe, or run bf_play.exe
+--import again from a new command prompt: ...".)
 
 `BF_FFMPEG` naming a file that isn't there, or an ffmpeg that doesn't answer as one, has its own first
 line. winget's `Gyan.FFmpeg` is Gyan Doshi's full build (`winget show --id Gyan.FFmpeg --exact`,
 2026-12-13: 9.1, GPL-3.0); the movies were checked with his 7.1 essentials build (imageio-ffmpeg's).
-winget puts it on the PATH of programs started after it, so the message has the image dropped on the
-exe (a new start), not on the window still up: that one's PATH is the one it started with.
+winget puts it on the PATH of programs started after it, so the message has the window closed and the
+image dropped on the exe (a new start): the window still up has the PATH it started with, and a drop on
+it would find no ffmpeg again (#764's review).
 
 ## On the screen
 
@@ -317,7 +336,7 @@ on the console.
   the one beside the exe and PATH's; a file that isn't there is said ("names an ffmpeg that isn't
   there") and no other is looked for, so a missing path tests the import without ffmpeg.
   `tools/convert_movies.py` reads it too. Empty is unset.
-* `BF_IMPORT_WAIT=<frames>` (play_game_files.rs `WAIT_HOOK`, #764): a test run waits on an import whose
+* `BF_TEST_IMPORT_WAIT=<frames>` (play_game_files.rs `WAIT_HOOK`, #764): a test run waits on an import whose
   movies weren't all converted, as a player's run does (with its "Press Enter to continue without the
   movies." line), and Enter is pressed that many frames into the wait, so the wait and the way on from
   it are seen.
@@ -406,8 +425,8 @@ out black (the screen's 14th frame on a busy machine); six repeats didn't.
 (or `--import`), `BF_GAME_DIR` naming a scratch folder, no `BF_DATA_DIR`, the PAL image read-only, and
 imageio-ffmpeg's 7.1 essentials build named with `BF_FFMPEG` (there is no ffmpeg on PATH here):
 
-* `cargo build --bins`: no warnings. `cargo test -q`: the library's 231 tests (2 ignored) and bf_play's
-  1475 (1 ignored) pass, among them `movies` (the Bink header and the frames it makes at 15 and 30 a
+* `cargo build --bins`: no warnings. `cargo test -q` (after the review, merged with main's f567fb97):
+  the library's 238 tests (2 ignored) and bf_play's 1475 (1 ignored) pass, among them `movies` (the Bink header and the frames it makes at 15 and 30 a
   second, the recipes, ffmpeg's arguments, a whole folder, where ffmpeg is looked for and one that
   doesn't run, the message without it, the plan of a disc made in a folder) and play_import.rs's
   screen lines (the bar's, the converting screen's, the done screen's with and without the wait).
@@ -432,7 +451,7 @@ imageio-ffmpeg's 7.1 essentials build named with `BF_FFMPEG` (there is no ffmpeg
   window drawing at about 160 frames a second beside ffmpeg, or other work on the machine).
 * **Without ffmpeg** (`BF_FFMPEG` naming a file that isn't there; and none at all, the console's
   "that needs ffmpeg" message): the files in, the message on the console with exit 0; on the screen (the
-  image named on the command line, `BF_IMPORT_WAIT=60`) the message with "Press Enter to continue without
+  image named on the command line, `BF_TEST_IMPORT_WAIT=60`) the message with "Press Enter to continue without
   the movies.", the disc's lines given way to it, then Enter and the menu on black. (It was white before:
   Bevy's default image under a menu with no menuBack frames, main's build too; now a black pixel.)
 * **The window closed** (PowerShell's `CloseMainWindow`) while credits converted, 6 movies in: Reloaded
@@ -441,8 +460,20 @@ imageio-ffmpeg's 7.1 essentials build named with `BF_FFMPEG` (there is no ffmpeg
   stayed; the next `--import` took it away and converted the other 31 in 59 s ("9 were there already"),
   and the 40 folders were byte for byte `decompiled/movies/`.
 
-**Not checked (#764):** an ffmpeg without `subfile` (the copy-out path; both builds here have it), a
-movie that fails part way (its words in a unit test), "not enough room" on a real drive, Esc during the
-conversion (no input in an agent's run; it is the window's close's stop), a drop by hand after
-`winget install` (nothing was installed on this PC: winget's id was checked with `winget show`), and the
-Japan/Asia disc's movies.
+**After the review** (`--import`, the build merged with main's f567fb97): into an empty folder, the 173
+files and the 40 movies in 89 s (1 min 21 s of movies); again with `BF_FFMPEG` naming a file that isn't
+there, and again with no ffmpeg at all: "All 40 movies were there already: nothing was converted.", no
+warning, ffmpeg not looked for; with two folders taken away and no ffmpeg, the warning and the console's
+"from a new command prompt" line; with ffmpeg, "Converted 2 movies (0.25 GB, 8,489 files) in 10.0 s ...;
+38 were there already." A folder copy of the disc without its movies, the reviewer's `naïves` in its
+`data\movies`: no panic, the 173 files in, then "The movies weren't converted: what was imported has
+none", exit 0. The unit tests add the headers out of range, the sums that can't overflow, the names
+beyond ASCII, the filter options, the list cut at five, and the movies planned before ffmpeg is looked
+for (`planned_first`).
+
+**Not checked (#764):** an ffmpeg without `subfile` (the copy-out path; both builds here have it), one
+older than 4.4 (refused by its filters' options, `has_option`'s unit test; none is here), a movie that
+fails part way (its words in a unit test), "not enough room" on a real drive, Esc during the conversion
+(no input in an agent's run; it is the window's close's stop), a panic on the import's thread (none is
+left to make one: the guard is read, not run), a drop by hand after `winget install` (nothing was
+installed on this PC: winget's id was checked with `winget show`), and the Japan/Asia disc's movies.

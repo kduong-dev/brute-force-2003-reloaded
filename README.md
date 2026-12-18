@@ -48,9 +48,9 @@ only, for now.
 The import ends by converting the disc's 40 movies (the menu's background, the opening, the credits,
 the briefings) into `game\converted\movies\` with [ffmpeg](https://ffmpeg.org), which Reloaded doesn't
 include: install it with `winget install Gyan.FFmpeg`, or put ffmpeg.org's `ffmpeg.exe` beside
-`bf_play.exe`. It takes about a minute and a half and 1.45 GB (59,432 files) more. Without ffmpeg the
-files are imported all the same and the game plays without the movies (the menu on black); dropping
-the image again later converts them.
+`bf_play.exe`. It takes about 1.5 minutes from the console, 2.5 on the import screen, and 1.45 GB
+(59,432 files) more. Without ffmpeg the files are imported all the same and the game plays without the
+movies (the menu on black); dropping the image on `bf_play.exe` again later converts them.
 
 To build and run from the source:
 

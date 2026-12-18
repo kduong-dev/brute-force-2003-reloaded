@@ -204,7 +204,7 @@ struct Said {
 
 /// The movies' outcome on the console (#764): its lines, a warning starting with "Warning:".
 fn said_movies(outcome: &Outcome) {
-    for (kind, text) in outcome.lines().into_iter().filter(|(k, _)| k.on_console()) {
+    for (kind, text) in outcome.lines(false).into_iter().filter(|(k, _)| k.on_console()) {
         match kind {
             Kind::Warn => println!("Warning: {text}"),
             Kind::Path => println!("    {text}"),
@@ -324,7 +324,10 @@ impl Running {
         let target = target();
         let mut running = Running { source: source.clone(), target: target.as_ref().ok().cloned(), shared: shared.clone(), stop: stop.clone(), thread: None };
         running.thread = Some(std::thread::spawn(move || {
-            let end = match target {
+            // (a panic on the way still ends the import, so the screen's Esc and its wait for the end
+            // don't hang: #764's review, a name the movies' plan sliced wrong)
+            let ended = shared.clone();
+            let end = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match target {
                 Err(lines) => {
                     game_dir::print(&lines);
                     End::Failed { lines, refused: true }
@@ -380,17 +383,20 @@ impl Running {
                         }
                     }
                 }
-            };
-            if let Ok(mut s) = shared.lock() {
-                s.end = Some(end);
-            }
+            })).unwrap_or_else(|_| {
+                let lines = PANICKED.iter().map(|(k, t)| (*k, t.to_string())).collect::<Vec<_>>();
+                game_dir::print(&lines);
+                End::Failed { lines, refused: false }
+            });
+            // (a lock a panic left poisoned still takes the end)
+            ended.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).end = Some(end);
         }));
         running
     }
 
-    /// What it has said so far.
+    /// What it has said so far (also from a lock a panic on the thread poisoned).
     pub fn status(&self) -> Status {
-        self.shared.lock().map(|s| s.clone()).unwrap_or_default()
+        self.shared.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
     }
 
     /// Stops it at its next 4 MiB (the file being copied isn't kept: the next import goes on from it).
@@ -411,6 +417,12 @@ impl Drop for Running {
 
 /// The drop line under a refused or stopped import's words (Reloaded's own).
 pub const AGAIN: &str = "Drop your Brute Force disc image (.iso) on this window to try again.";
+/// The words of an import whose thread panicked (#764's review: the screen gets an end all the same;
+/// Reloaded's own words, the panic's own on the console above them).
+const PANICKED: [(Kind, &str); 2] = [
+    (Kind::Title, "The import stopped on an error"),
+    (Kind::Text, "Reloaded met something it didn't expect, said on the console. The files copied so far stay: drop the image again to go on."),
+];
 /// The line under an import while it copies (Reloaded's own).
 pub const STOPS: &str = "Esc, or closing this window, stops the import; import the image again to go on from where it stopped.";
 /// The line under the movies' conversion (#764, Reloaded's own).
@@ -449,7 +461,7 @@ pub fn lines(r: &Running, status: &Status, waits: bool) -> Vec<(Kind, String)> {
     match (&status.end, &status.copied) {
         (Some(End::Done(summary, outcome)), _) => {
             out.push((Kind::Text, summary.line()));
-            out.extend(outcome.lines());
+            out.extend(outcome.lines(true));
             if waits && !outcome.complete() {
                 out.push((Kind::Drop, CONTINUE.into()));
             } else {

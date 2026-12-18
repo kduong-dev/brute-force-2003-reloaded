@@ -65,10 +65,10 @@
 //!    refused or stops quits `SHOTS_QUIT` frames after that shot, with 1; one whose import is done
 //!    quits once the boot has read the files, unless BF_MENU_SHOT is set, whose menu shot ends it.
 //!    A test run marker (play_settings.rs `TEST_HOOKS`).
-//!  * `BF_IMPORT_WAIT=<frames>` (`WAIT_HOOK`, #764): a test run waits on an import whose movies weren't
-//!    all converted as a player's run does (the "Press Enter" line), and Enter is pressed that many
-//!    frames into the wait, so the wait and its way on are seen (with BF_IMPORT_SHOTS' `done` shot and
-//!    BF_MENU_SHOT's menu).
+//!  * `BF_TEST_IMPORT_WAIT=<frames>` (`WAIT_HOOK`, #764): a test run waits on an import whose movies
+//!    weren't all converted as a player's run does (the "Press Enter" line), and Enter is pressed that
+//!    many frames into the wait, so the wait and its way on are seen (with BF_IMPORT_SHOTS' `done` shot
+//!    and BF_MENU_SHOT's menu). A `BF_TEST_` hook, so a test run (play_settings.rs `TEST_PREFIXES`).
 //!
 //! A test run (play_settings.rs `private_run`) whose import is refused or stops, without
 //! BF_IMPORT_SHOTS, says why and exits with 1: nobody watches its window.
@@ -89,10 +89,10 @@ use super::settings;
 pub const SHOT_HOOK: &str = "BF_MISSING_SHOT";
 /// `BF_IMPORT_SHOTS`: the folder the screen is saved to as an import goes (the module notes).
 pub const SHOTS_HOOK: &str = "BF_IMPORT_SHOTS";
-/// `BF_IMPORT_WAIT=<frames>` (#764): a test run's screen waits on an import whose movies weren't all
+/// `BF_TEST_IMPORT_WAIT=<frames>` (#764): a test run's screen waits on an import whose movies weren't all
 /// converted, as a player's does, and Enter is pressed that many frames into the wait (the module
 /// notes).
-const WAIT_HOOK: &str = "BF_IMPORT_WAIT";
+const WAIT_HOOK: &str = "BF_TEST_IMPORT_WAIT";
 /// The screen's frame `BF_MISSING_SHOT` saves: its text is laid out and drawn by then (Reloaded's
 /// own margin, as play_menu.rs `shot`'s for BF_MENU_SHOT). BF_IMPORT_SHOTS' first shot too.
 const SHOT_FRAME: u32 = 10;
@@ -206,10 +206,10 @@ struct Shown {
     /// Esc pressed while the import ran: the run quits once it has stopped
     quitting: bool,
     /// whether the screen waits for Enter when the import's movies weren't all converted (#764): a
-    /// player's run (play_settings.rs `private_run`), or one with BF_IMPORT_WAIT, read once; a test run
-    /// goes on at once
+    /// player's run (play_settings.rs `private_run`), or one with BF_TEST_IMPORT_WAIT, read once; another
+    /// test run goes on at once
     waits: bool,
-    /// BF_IMPORT_WAIT's frames: Enter pressed that many frames into the wait
+    /// BF_TEST_IMPORT_WAIT's frames: Enter pressed that many frames into the wait
     press: Option<u32>,
     /// the frame the wait started at, once it has
     held_from: Option<u32>,
@@ -433,7 +433,7 @@ fn run(world: &mut World, shown: &mut Shown) -> Screen {
     }
     // (#764: the movies weren't all converted, and a player's run waits on the words: Enter goes on)
     let held = matches!(&end, Some(End::Done(_, outcome)) if !outcome.complete()) && shown.waits && !shown.go_on && !shown.booting;
-    // (BF_IMPORT_WAIT's Enter, its frames counted from the wait's start: a drop taken on the wait
+    // (BF_TEST_IMPORT_WAIT's Enter, its frames counted from the wait's start: a drop taken on the wait
     // starts it again)
     shown.held_from = if held { Some(shown.held_from.unwrap_or(frames)) } else { None };
     let pressed = shown.press.zip(shown.held_from).is_some_and(|(n, from)| frames >= from + n);
@@ -492,7 +492,11 @@ fn take_drop(shown: &mut Shown, source: PathBuf) {
         println!("import: {} dropped, but {} is set: this run reads only the folder it names, so nothing is imported", game_dir::shown(&source), game_dir::DATA_HOOK);
         return;
     }
-    let fresh = match (&shown.trouble, import::target()) {
+    // (a copy that didn't read is imported fresh, until an import on this screen has put the files in:
+    // the trouble the screen came up with is stale then, and a drop on the movies' wait copies nothing,
+    // #764's review)
+    let copied = shown.import.as_ref().is_some_and(|r| matches!(r.status().end, Some(End::Done(..))));
+    let fresh = !copied && match (&shown.trouble, import::target()) {
         (Some(Trouble::Unreadable { data, .. }), Ok(target)) => same_folder(data, &target.join(game_dir::DATA)),
         _ => false,
     };
