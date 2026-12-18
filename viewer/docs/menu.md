@@ -284,9 +284,10 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   * **SELECT PROFILE** is the campaign path's page and list (#744), opening on the profile in force
     with the select sound; A takes the profile (in force, as on the campaign path) and opens
     SESSION NAME; Y and X are New Profile and Delete Profile as there, and New Profile's PROFILE
-    OPTIONS' Accept opens SESSION NAME on the new profile (a guess that the game names the session
-    there too). B goes back where HOST SESSION was chosen (the mode's panel on HOST SESSION, or
-    CAMPAIGN TYPE), the session dropped.
+    OPTIONS' Accept opens SESSION NAME on the new profile (the game names the session there too:
+    back on SELECT PROFILE with New Profile's flag [0x469a04] set, its return handler 0xf6700 calls
+    FUN_000f50f0 at 0xf6737). B goes back where HOST SESSION was chosen (the mode's panel on HOST
+    SESSION, or CAMPAIGN TYPE), the session dropped.
   * **SESSION NAME** (Reloaded's own page: the game names the session as SELECT PROFILE's A takes
     the profile, FUN_000f50f0, "%s's Game " (`h_15165525`) with the profile's name, and has no page
     to type one): ENTER NAME's record (`h_e37b5c35`: its panel, its keyboard `h_f1eabb1b`, A Enter and
@@ -318,14 +319,23 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   * Then the mode's own pages: SELECT MISSION, the rules page and, in squad deathmatch, SELECT SQUAD;
     the campaign's SELECT CAMPAIGN (New Campaign's ENTER NAME), SELECT DIFFICULTY and SELECT MISSION
     when its campaign has the list. **A host's DEATHMATCH RULES has no BOT SQUADS row** (D4 adds
-    bots to a local match only): SCORE LIMIT and TIME LIMIT, the game's page. The last page's A
+    bots to a local match only): SCORE LIMIT and TIME LIMIT, the game's page, and its rules carry no
+    bot squads whatever a local match left the row at (`Setup::rules`). The last page's A
     (DEATHMATCH RULES', SELECT SQUAD's, SELECT DIFFICULTY's or SELECT MISSION's, and the replay
     question's) opens WAITING FOR PEERS in the join page's place.
   * **WAITING FOR PEERS** (`h_e3366b5d`) from its record, as the code fills it on the host
     (FUN_000f3520 as the page opens): the panel (`h_e462c760`), the typed title, this PC's console
-    picture (`h_ecc13de0` at (72, 200)) with **"PC 1 (Host) / Your PC"** under it (`h_f8f5f38a`,
-    "Xbox 1 (Host) / Your Xbox Console", FUN_000f3240: the host is index 0; at (104, 242) in style
-    `h_f57d9843`, 153 209 251), the faint ring between the consoles (`h_143d194f` at (120, 166)), the
+    picture (`h_13e1ac63`: `h_ecc13de0` stretched to 128 × 64 at (72, 200)), **pulsing** from black
+    to its own colours and back, half a second each way, from black the first time the page opens
+    and on from its phase when it opens again (the code's reading: FUN_000f3240 selects it on the
+    host, FUN_000ef210 with CL 1 at 0xf328e-0xf329d; the menu's update steps a selected item's colour
+    block by its frame time and never rewinds it, 0x10071e, and FUN_000ef3a0 draws a selected item
+    with the pulse bit in the block's colour, FUN_000b2110; the block is FUN_000ee640's, opaque black
+    to opaque white with a 0.5 s period, back and forth; the picture's draw, 0x103530, takes that
+    colour; `play_host_menu.rs` `CONSOLE_PULSE` and `animate`, the pause menu's `Pulse`), with **"PC 1
+    (Host) / Your PC"** under it (`h_f8f5f38a`, "Xbox 1 (Host) / Your Xbox Console", FUN_000f3240:
+    the host is index 0; at (104, 242) in style `h_f57d9843`, 153 209 251), the faint ring between
+    the consoles (`h_143d194f` at (120, 166)), the
     three rows at the row buttons' places ((218, 122), (278, 200), (218, 278)), each the sub-menu
     their `h_e854b791` names (`h_12ba26a5`, 300 × 60: a console picture stretched to 128 × 64, the
     status at (130, 2), the name at (64, 32)) with **"PC 2"** to **"PC 4"** (`h_0aa82cee`, "Xbox %d")
@@ -351,7 +361,10 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     CAMPAIGN's B** (the campaign's) ask **"Leave the network game?"** (`h_e76f4da1`, "Leave System
     Link game?", in D2's words; 0xf5d60 for a host with the network on), A Accept and B Back: A ends the
     session and opens the main menu (0xf6050's answer 0xe3cedbb7: FUN_000f3f70, then FUN_000f3e30 with
-    `h_f228042f`), here on MULTIPLAYER or CAMPAIGN, with the select sound; B leaves the page as it was.
+    `h_f228042f`), here on MULTIPLAYER or CAMPAIGN, the entry the path began from, with the select
+    sound (that entry is Reloaded's choice: the game opens `h_f228042f` on its first item, 0x100d10,
+    and its main menu lists DEATHMATCH and SQUAD DEATHMATCH where Reloaded's has MULTIPLAYER); B
+    leaves the page as it was.
     Before the session is up, those B's step back to SESSION NAME. **This differs from the ticket's
     text** (#788 said B on WAITING FOR PEERS asks to leave and A leaves to the panel): the code was
     followed. The game's status lines aren't shown, "Started session '%s'" (`h_f6daa12f`,
@@ -361,7 +374,11 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
   * The mouse: SESSION NAME's keys (pointing selects, a click types), the legends (A, B) and the
     boxes' legends are targets.
   * Not footage-checked: no take shows a System Link screen (the epic's shot M3 wasn't filmed), so
-    the pages are the records' and the code's; the disabled rows' colours are the code's reading.
+    the pages are the records' and the code's; the disabled rows' colours and the host's console
+    picture's pulse (its colours, its 1 s cycle, starting black) are the code's reading. Its block
+    steps only while the page is shown: Reloaded draws WAITING FOR PEERS' box alone, so the block
+    stands while the box is up, where the game's page, under its box, may go on stepping it (not
+    traced).
   * **How it was checked** (#788, `BF_MUTE=1 BF_BACKGROUND=1`, a scratch `BF_SAVES_DIR` each run, the
     frames looked at): `BF_MENU_SCREEN=host_name` and `peers` shots with `BF_MENU_PICK=0|1|2` (the three
     modes' WAITING FOR PEERS are the same picture; `BF_HOST_CODE=K7Q2M9XA` adds only the code's line),
@@ -385,6 +402,15 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     local squad deathmatch to its join page and back, the panel's JOIN SESSION box, the editor menu's
     CREATE LEVEL name typed, and the campaign path to its first mission, but for CAMPAIGN TYPE's
     frames, which differ by its words (D2: LOCAL PLAY, NETWORK PLAY, "one PC").
+
+    After the review: `peers` shots at `BF_MENU_SHOT_FRAME=3, 17, 32, 47, 62` (1/60 s a frame) show
+    the console picture black, half lit, at its own colours, half lit and black again; the
+    deathmatch walk again differs from the first round's only in that picture's box on WAITING FOR
+    PEERS' frames (the pulse, 15 frames each way at 15 fps), the local deathmatch walk and the editor
+    walk not at all; and a walk typing 19 W's
+    (`a@0.5;down@1.5;a@2.5;a@3.5;down@4.5;a@5.5;a@6.5;type=WWWWWWWWWWWWWWWWWWW@8.0;done@9.0;b@10.5`,
+    190 frames) shows the name drawn smaller to fit the field and, standing selected after B from
+    SELECT MISSION, its box with it, inside the panel.
   * Not checked: real keys, pad and mouse (`BF_MENU_PRESS` fills the same `Asked` they do), and the
     sounds heard (`BF_MUTE`; `BF_SOUND_LOG` lists them).
   * Test hooks: `BF_MENU_SCREEN=host_name` (SESSION NAME) and `peers` (WAITING FOR PEERS, the

@@ -1119,9 +1119,10 @@ pub(super) fn key_boxes(kb: &Keyboard, corner: Vec2, size: Vec2) -> Vec<(Vec2, V
 /// colour with a black shadow, take01's at 20.6 s), each key's picture (texture-1 one slot wide;
 /// a wider one texture-2's end, texture-3 stretched, texture-2 mirrored) and word, the selected
 /// key's lit and its word pulsing. `name` stands selected while `fresh` (its box under it), `key` is
-/// the key selected (its index in the data) and `extra` the EXTRA set on: the path's (`Path`), or the
-/// map editor menu's rename (play_editor_menu.rs, #309), whose names can be wider than the field: one
-/// is drawn smaller to fit it.
+/// the key selected (its index in the data) and `extra` the EXTRA set on: the path's (`Path`), the
+/// map editor menu's rename (play_editor_menu.rs, #309) or HOST SESSION's SESSION NAME
+/// (play_text_entry.rs, #788), whose names can be wider than the field: one is drawn smaller to fit
+/// it, its box with it.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn keyboard(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, menu: &GameMenu, name: &str,
                        fresh: bool, key: usize, extra: bool) {
@@ -1130,19 +1131,21 @@ pub(super) fn keyboard(commands: &mut Commands, screen: Entity, cm: &CampaignMen
         let style = cm.menus.styles.get(&item.style).cloned().unwrap_or_default();
         let corner = menu.at + item.at;
         let record: &'static Record = fonts::record_of(&style);
-        // the name, centred at the top in the field's height, over its box while it's the default
+        // the name, centred at the top in the field's height, over its box while it's the default; a
+        // name wider than the field drawn smaller to fit it (the campaign's names have 12 letters at
+        // most), its box with it: the field's width, the smaller text's height (#788's review: a
+        // 19-letter session name's box ran off the panel)
         let width = record.measure(name);
+        let k = if width > item.size.x { item.size.x / width } else { 1.0 };
         let top = corner.y + ((kb.field - record.height()) * 0.5).floor();
-        let left = (corner.x + (item.size.x - width) * 0.5).floor();
+        let left = (corner.x + (item.size.x - width * k) * 0.5).floor();
         if fresh && !name.is_empty() {
-            commands.spawn((super::super::hud::at(left, top, width, record.height()), BackgroundColor(FIELD_BOX), ChildOf(screen)));
+            commands.spawn((super::super::hud::at(left, top, width * k, record.height() * k), BackgroundColor(FIELD_BOX), ChildOf(screen)));
         }
         let selected = style.selected.map_or(Color::WHITE, rgba);
         let shown = commands.spawn((record_text(name, corner.x + item.size.x * 0.5, top, record, vec![selected], Some(Color::BLACK), Across::Centre),
                                     ChildOf(screen))).id();
-        if width > item.size.x {
-            // (a name wider than the field, smaller to fit it: the campaign's names have 12 letters at most)
-            let k = item.size.x / width;
+        if k < 1.0 {
             commands.entity(shown).entry::<RecordText>().and_modify(move |mut r| r.scale = k);
         }
         let lit = style.edge.map_or(Color::WHITE, rgba);
@@ -2114,8 +2117,9 @@ pub fn sheet_input(commands: &mut Commands, menu: &mut ResMut<Menu>, asked: &Ask
             Ok(()) => {
                 play(commands, sfx, SND_SELECT);
                 if menu.host.mode.is_some() {
-                    // (HOST SESSION's: SESSION NAME on the new profile's session name, #788; a guess that
-                    // the game names it here too, as FUN_000f50f0 does on SELECT PROFILE's A)
+                    // (HOST SESSION's: SESSION NAME on the new profile's session name, #788: back on
+                    // SELECT PROFILE with New Profile's flag [0x469a04] set, its return handler 0xf6700
+                    // names the session, FUN_000f50f0 at 0xf6737, as SELECT PROFILE's A does)
                     if let Some(cm) = params.cm.as_deref() {
                         let name = Profiles::shown_name(keep.profiles.current(), strings);
                         super::host::name_session(menu, cm, strings, &name);

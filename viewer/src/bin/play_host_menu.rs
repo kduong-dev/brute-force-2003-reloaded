@@ -18,13 +18,16 @@
 //!    draws (`text_entry::field_char`: its apostrophe drawn as the font's acute accent). The game's
 //!    trailing space is left off. An empty name puts the default back (Reloaded's own: the game's
 //!    keyboard refuses an empty name with a box about saved files, 0x10d870).
-//!  * DEATHMATCH RULES without Reloaded's BOT SQUADS row (D4 adds it to a local match only).
+//!  * DEATHMATCH RULES without Reloaded's BOT SQUADS row (D4 adds it to a local match only), and the
+//!    host's rules without bot squads (play_multiplayer_menu.rs `Setup::rules`).
 //!
 //! **WAITING FOR PEERS** (h_e3366b5d) is drawn from its record as the code fills it on the host
-//! (FUN_000f3520, called as the page opens): the panel, the title, the host's console picture with
-//! "Xbox 1 (Host) / Your Xbox Console" (h_f8f5f38a, FUN_000f3240: this console is the host, index 0)
-//! under it, the faint ring between the consoles, the three rows of the sub-menu h_12ba26a5 (each row
-//! button's `h_e854b791`) at the buttons' places, each "Xbox %d" (h_0aa82cee, 2 to 4) and "Not Joined"
+//! (FUN_000f3520, called as the page opens): the panel, the title, the host's console picture, which
+//! FUN_000f3240 selects on the host, so it pulses from black to its own colours and back, a second a
+//! cycle (its item's colour block: `CONSOLE_PULSE`, the code's reading), with "Xbox 1 (Host) / Your
+//! Xbox Console" (h_f8f5f38a, FUN_000f3240: this console is the host, index 0) under it, the faint
+//! ring between the consoles, the three rows of the sub-menu h_12ba26a5 (each row button's
+//! `h_e854b791`) at the buttons' places, each "Xbox %d" (h_0aa82cee, 2 to 4) and "Not Joined"
 //! (h_f5066a57: FUN_000f32e0, nobody's joined), and the session's name on the "%s" line (h_eb15d5be,
 //! FUN_000f31e0: the parameters' +4). A row nobody joined is disabled (FUN_000f32e0 clears the button's
 //! +0x28 bit 1, which its vtable +0x24, 0x109a40, hands to the row's items, FUN_000ffd60), so its texts
@@ -43,10 +46,11 @@
 //! CAMPAIGN (a campaign's) once the session is up (0xf5ec2, 0xf5f65: network on, FUN_001ec340 the
 //! host), "Leave System Link game?" (h_e76f4da1, "Leave the network game?" in D2's words) with A
 //! Accept and B Back; its A ends the session and opens the main menu (0xf6050's 0xe3cedbb7:
-//! FUN_000f3f70, FUN_000f3e30 with h_f228042f), here on MULTIPLAYER or CAMPAIGN; its B leaves the
-//! page as it was. The session is "up" from WAITING FOR PEERS' first opening (the game hosts as the
-//! page opens, 0xf51b0 from the open handler at 0xf472e, with no network session up); before that
-//! SELECT MISSION's B steps back to SESSION NAME, SELECT CAMPAIGN's too.
+//! FUN_000f3f70, FUN_000f3e30 with h_f228042f), here on MULTIPLAYER or CAMPAIGN, the entry the path
+//! began from (Reloaded's choice: the game's main menu opens on its first item, 0x100d10); its B
+//! leaves the page as it was. The session is "up" from WAITING FOR PEERS' first opening (the game
+//! hosts as the page opens, 0xf51b0 from the open handler at 0xf472e, with no network session up);
+//! before that SELECT MISSION's B steps back to SESSION NAME, SELECT CAMPAIGN's too.
 //!
 //! The game's status lines are left out: "Started session '%s'" (h_f6daa12f, FUN_000f50f0) and
 //! "Created and joined session: %s" (h_e596a1f4, 0xf51b0) say a network session was made, and none
@@ -64,6 +68,7 @@ use bf_viewer::bf::character::{LEVEL_DEATHMATCH, LEVEL_SQUAD_DEATHMATCH};
 use bf_viewer::bf::menus::{GameMenu, ItemKind, MenuItem};
 
 use super::super::mission::endmenu;
+use super::super::pause_menu::Pulse;
 use super::super::profiles::Profiles;
 use super::campaign::{self, CampaignMenus, Step};
 use super::text_entry::{self, Entered, Rules, TextEntry};
@@ -120,6 +125,22 @@ const OWN_CODE: &str = "Join code: %s";
 /// A menu item's disabled colour when its style gives none (FUN_000ee640: 0xc8646464, 100 100 100 at
 /// alpha 200): a row's console picture nobody's joined (the template's picture has no style).
 const DISABLED: Color = Color::srgba(100.0 / 255.0, 100.0 / 255.0, 100.0 / 255.0, 200.0 / 255.0);
+/// WAITING FOR PEERS' picture of this console (h_13e1ac63: its own piece, the texture h_ecc13de0
+/// stretched to 128 x 64 at (72, 200); no style), which FUN_000f3240 selects on the host.
+const I_HOST_PICTURE: u32 = 0x13E1_AC63;
+/// The host's console picture's colour block, the one every menu item is made with (FUN_000ee640:
+/// FUN_000b2020's colours, opaque black 0xff000000 to opaque white 0xffffffff, then its period set to
+/// 0.5 s, the pause menu's `Pulse`'s, and its mode to 0, back and forth), at black as the items are
+/// made. FUN_000f3240 selects the picture on the host (FUN_000ef210 with CL 1, 0xf328e-0xf329d), the
+/// menu's update steps a selected item's block by its frame time (0x10071e) and a selected, enabled
+/// item with the pulse bit (FUN_000ee640's default) draws in the block's colour (FUN_000ef3a0,
+/// FUN_000b2110; the picture's draw 0x103530). So the picture pulses from black to its own colours and
+/// back, a second a cycle: the code's reading, no take shows the page.
+const CONSOLE_PULSE: [[u8; 4]; 2] = [[0, 0, 0, 255], [255, 255, 255, 255]];
+
+/// The host's console picture on WAITING FOR PEERS, pulsing (`animate`, `CONSOLE_PULSE`).
+#[derive(Component)]
+pub(super) struct ConsolePulse;
 
 /// What the session is of: the mode's panel's HOST SESSION (a deathmatch or a squad deathmatch) or
 /// CAMPAIGN TYPE's (D5).
@@ -210,8 +231,10 @@ pub fn open(commands: &mut Commands, sfx: &Sfx, menu: &mut Menu, mode: Mode, cm:
 }
 
 /// SELECT PROFILE's A on a profile (or New Profile's PROFILE OPTIONS' Accept) while hosting: the
-/// session's name made from the profile's (`default_name`, as FUN_000f50f0 makes it there) and SESSION
-/// NAME opened on it, standing selected on DONE. The caller has played the select sound.
+/// session's name made from the profile's (`default_name`, as FUN_000f50f0 makes it there: at the end
+/// of SELECT PROFILE's A, FUN_000f55b0, and for a new profile from SELECT PROFILE's return handler,
+/// 0xf6700, at 0xf6737 while New Profile's flag [0x469a04] is set) and SESSION NAME opened on it,
+/// standing selected on DONE. The caller has played the select sound.
 pub fn name_session(menu: &mut Menu, cm: &CampaignMenus, strings: &HashMap<u32, String>, profile: &str) {
     let default = default_name(strings, profile);
     let Some((_, kb)) = cm.menus.menus.get(&campaign::M_NAME).and_then(text_entry::keyboard_of) else { return };
@@ -310,47 +333,61 @@ pub fn typing(screen: Screen) -> bool {
     screen == Screen::Host(Page::Name)
 }
 
-/// A host page takes the frame's presses (see the module notes). SESSION NAME: its keyboard
-/// (`TextEntry::input`), B back to SELECT PROFILE, DONE the name taken (an empty one puts the default
-/// back, standing selected, with the error sound) and on to SELECT MISSION for a match (with the select
-/// and open sounds, as the panel's local match; the error sound if the level list has none of its
-/// maps) or SELECT CAMPAIGN for the campaign (play_campaign_menus.rs `open_campaigns`). WAITING FOR
-/// PEERS: A (START) its box with the select sound, B back a page. The box: A back to the page. The
-/// leave question: A leaves (`leave`), B back to the page it was asked on.
+/// A host page takes the frame's presses (see the module notes): SESSION NAME's `name_input`, the
+/// other pages' `answer`.
 #[allow(clippy::too_many_arguments)]
 pub fn input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, assets: &Assets2, page: Page, path: &mut campaign::PathParams,
              opts: &mut super::options::OptionsParams) {
     match page {
-        Page::Name => {
-            let Some(cm) = path.cm() else { return };
-            let Some((_, kb)) = cm.menus.menus.get(&campaign::M_NAME).and_then(text_entry::keyboard_of) else { return };
-            let rules = Rules { longest: SESSION_MOST, accept: text_entry::field_char };
-            match menu.host.entry.input(commands, sfx, kb, asked, &assets.strings, &rules) {
-                Entered::Nothing => {}
-                Entered::Back => menu.screen = Screen::Campaign(Step::Profile),
-                Entered::Done => {
-                    let name = menu.host.entry.text.trim().to_string();
-                    if name.is_empty() {
-                        menu.host.entry = TextEntry::start(menu.host.default.clone(), kb);
-                        play(commands, sfx, SND_ERROR);
-                        return;
-                    }
-                    // (the name stands selected when the page comes back: B from the next page)
-                    menu.host.entry.text = name.clone();
-                    menu.host.entry.fresh = true;
-                    menu.host.session = name;
-                    match menu.host.mode {
-                        Some(Mode::Campaign) => campaign::open_campaigns(commands, sfx, menu, path, opts),
-                        Some(_) if assets.maps.get(&menu.kind).is_some_and(|m| !m.is_empty()) => {
-                            menu.screen = Screen::Missions;
-                            play(commands, sfx, SND_SELECT);
-                            play(commands, sfx, SND_OPEN);
-                        }
-                        _ => play(commands, sfx, SND_ERROR),
-                    }
+        Page::Name => name_input(commands, menu, asked, sfx, assets, path, opts),
+        _ => answer(commands, menu, asked, sfx, page),
+    }
+}
+
+/// SESSION NAME's presses (`input`): its keyboard (`TextEntry::input`), B back to SELECT PROFILE, DONE
+/// the name taken (an empty one puts the default back, standing selected, with the error sound) and
+/// on to SELECT MISSION for a match (with the select and open sounds, as the panel's local match; the
+/// error sound if the level list has none of its maps) or SELECT CAMPAIGN for the campaign
+/// (play_campaign_menus.rs `open_campaigns`).
+fn name_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, assets: &Assets2, path: &mut campaign::PathParams,
+              opts: &mut super::options::OptionsParams) {
+    let Some(cm) = path.cm() else { return };
+    let Some((_, kb)) = cm.menus.menus.get(&campaign::M_NAME).and_then(text_entry::keyboard_of) else { return };
+    let rules = Rules { longest: SESSION_MOST, accept: text_entry::field_char };
+    match menu.host.entry.input(commands, sfx, kb, asked, &assets.strings, &rules) {
+        Entered::Nothing => {}
+        Entered::Back => menu.screen = Screen::Campaign(Step::Profile),
+        Entered::Done => {
+            let name = menu.host.entry.text.trim().to_string();
+            if name.is_empty() {
+                menu.host.entry = TextEntry::start(menu.host.default.clone(), kb);
+                play(commands, sfx, SND_ERROR);
+                return;
+            }
+            // (the name stands selected when the page comes back: B from the next page)
+            menu.host.entry.text = name.clone();
+            menu.host.entry.fresh = true;
+            menu.host.session = name;
+            match menu.host.mode {
+                Some(Mode::Campaign) => campaign::open_campaigns(commands, sfx, menu, path, opts),
+                Some(_) if assets.maps.get(&menu.kind).is_some_and(|m| !m.is_empty()) => {
+                    menu.screen = Screen::Missions;
+                    play(commands, sfx, SND_SELECT);
+                    play(commands, sfx, SND_OPEN);
                 }
+                _ => play(commands, sfx, SND_ERROR),
             }
         }
+    }
+}
+
+/// WAITING FOR PEERS', its box's and the leave question's presses (`input`; SESSION NAME's are
+/// `name_input`'s). WAITING FOR PEERS: A (START) its box with the select sound, B back a page (a
+/// campaign's to the page before JOIN CAMPAIGN's place: `campaign::before_join`). The box: A back to
+/// the page. The leave question: A leaves (`leave`), B back to the page it was asked on.
+fn answer(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, page: Page) {
+    match page {
+        Page::Name => {}
         Page::Peers(mode) => {
             if asked.select {
                 menu.screen = Screen::Host(Page::Box(mode));
@@ -379,8 +416,10 @@ pub fn input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx,
 }
 
 /// The leave question's A (0xf6050's 0xe3cedbb7: FUN_000f3f70 ends the session, FUN_000f3e30 opens the
-/// main menu, h_f228042f): the session dropped and the main menu on the entry the path began from,
-/// MULTIPLAYER or CAMPAIGN, with the select sound.
+/// main menu, h_f228042f): the session dropped and the main menu, with the select sound. It opens on
+/// the entry the path began from, MULTIPLAYER or CAMPAIGN: Reloaded's choice, as its main menu has
+/// MULTIPLAYER where the game's has DEATHMATCH and SQUAD DEATHMATCH (the game's opens h_f228042f on its
+/// first item, 0x100d10: a menu opens on its first selectable item).
 fn leave(commands: &mut Commands, sfx: &Sfx, menu: &mut Menu, mode: Mode) {
     println!("host: left the session \"{}\" ({})", menu.host.session, mode.word());
     menu.host = Host::default();
@@ -474,7 +513,15 @@ fn build_peers(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, stri
         return;
     };
     let none = |_: u32| None;
-    campaign::pictures(commands, screen, cm, menu, menu.at, &none, None);
+    // (the pictures in the record's order: the panel, this console's, pulsing, the ring)
+    for item in menu.items.iter().filter(|i| matches!(i.kind, ItemKind::Picture { .. })) {
+        if item.name == I_HOST_PICTURE {
+            console_picture(commands, screen, cm, menu.at, item);
+        } else {
+            let one = GameMenu { items: vec![item.clone()], ..default() };
+            campaign::pictures(commands, screen, cm, &one, menu.at, &none, None);
+        }
+    }
     if let Some(row) = cm.menus.menus.get(&M_PEERS_ROW) {
         for (k, name) in I_ROWS.iter().enumerate() {
             let Some(button) = menu.items.iter().find(|i| i.name == *name) else { continue };
@@ -501,6 +548,44 @@ fn build_peers(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, stri
             if let Some(t) = legend_target(item) {
                 target(commands, screen, menu.at + item.at, item.size, t);
             }
+        }
+    }
+}
+
+/// This console's picture on WAITING FOR PEERS (`item`, h_13e1ac63, at `origin`): its piece's texture
+/// at the piece's size (stretched, as the data has it), marked to pulse (`animate` gives it its
+/// block's colour in the frame it's made: it runs after `build`). The piece's own colour is white, so
+/// the block's is the picture's.
+fn console_picture(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, origin: Vec2, item: &MenuItem) {
+    let ItemKind::Picture { piece: Some(pc), .. } = &item.kind else { return };
+    let Some((image, own)) = cm.images.get(&pc.texture) else { return };
+    let size = if pc.stretched { pc.size } else { *own };
+    let e = campaign::picture(commands, screen, image, origin + item.at + pc.at, size, console_colour(Pulse::START), false, !pc.flipped);
+    commands.entity(e).insert(ConsolePulse);
+}
+
+/// The host's console picture's colour with its block at `pulse` (`CONSOLE_PULSE`): FUN_000b2110's mix
+/// of the block's two colours (the pause menu's `Pulse::mix`).
+fn console_colour(pulse: Pulse) -> Color {
+    let [r, g, b, a] = pulse.mix(CONSOLE_PULSE[0], CONSOLE_PULSE[1]);
+    Color::srgba_u8(r, g, b, a)
+}
+
+/// The host's console picture pulsing on WAITING FOR PEERS (`ConsolePulse`; play_menu.rs runs it after
+/// `build`, beside the campaign path's `animate`): its block (`pulse`, at black, `Pulse::START`, until
+/// the page first opens) stepped by the menu's frame time while the page is shown (FUN_000b2070's mode
+/// 0, the pause menu's `Pulse::step`), and not rewound when the page opens again: the item's block
+/// runs only while it's selected and carries on from its phase (0x10071e).
+pub fn animate(time: Res<Time>, mut pulse: Local<Option<Pulse>>, mut pictures: Query<&mut ImageNode, With<ConsolePulse>>) {
+    if pictures.is_empty() {
+        return;
+    }
+    let block = pulse.get_or_insert(Pulse::START);
+    block.step(time.delta_secs());
+    let colour = console_colour(*block);
+    for mut image in &mut pictures {
+        if image.color != colour {
+            image.color = colour;
         }
     }
 }
@@ -606,9 +691,11 @@ mod tests {
         assert_eq!(menu.screen, Screen::Campaign(Step::Type));
     }
 
-    /// The leave question's A drops the session and opens the main menu on the path's entry; its B
-    /// goes back to the page it was asked on; WAITING FOR PEERS' A opens its box and the box's A closes
-    /// it.
+    /// The presses of the pages past SESSION NAME, through `answer` (what `input` hands them to): the
+    /// leave question's A drops the session and opens the main menu on the path's entry, its B goes
+    /// back to the page it was asked on; WAITING FOR PEERS' A opens its box and the box's A closes it;
+    /// WAITING FOR PEERS' B steps back a page with the session kept (a new campaign's to SELECT
+    /// DIFFICULTY, `campaign::before_join`).
     #[test]
     fn the_boxes_answer() {
         use bevy::ecs::system::RunSystemOnce;
@@ -617,18 +704,9 @@ mod tests {
         let run = |world: &mut World, menu: Menu, asked: Asked| -> Menu {
             world.insert_resource(menu);
             world.run_system_once(move |mut commands: Commands, mut menu: ResMut<Menu>, sfx: Res<Sfx>| {
-                let page = match menu.screen {
-                    Screen::Host(p) => p,
-                    _ => return,
-                };
-                match page {
-                    Page::Leave(mode) if asked.select => leave(&mut commands, &sfx, &mut menu, mode),
-                    Page::Leave(_) if asked.back => menu.screen = b_target(page),
-                    Page::Peers(mode) if asked.select => menu.screen = Screen::Host(Page::Box(mode)),
-                    Page::Box(mode) if asked.select => menu.screen = Screen::Host(Page::Peers(mode)),
-                    _ => {}
-                }
-            }).expect("input");
+                let Screen::Host(page) = menu.screen else { return };
+                answer(&mut commands, &mut menu, &asked, &sfx, page);
+            }).expect("answer");
             world.remove_resource::<Menu>().expect("menu")
         };
         let hosting = |mode, page| {
@@ -636,15 +714,43 @@ mod tests {
             m.host = Host { mode: Some(mode), up: true, ..default() };
             m
         };
-        let left = run(&mut world, hosting(Mode::SquadDeathmatch, Page::Leave(Mode::SquadDeathmatch)), Asked { select: true, ..default() });
+        let select = || Asked { select: true, ..default() };
+        let back = || Asked { back: true, ..default() };
+        let left = run(&mut world, hosting(Mode::SquadDeathmatch, Page::Leave(Mode::SquadDeathmatch)), select());
         assert_eq!((left.screen, MAIN[left.main].0, left.host.mode), (Screen::Main, MULTIPLAYER, None));
-        let left = run(&mut world, hosting(Mode::Campaign, Page::Leave(Mode::Campaign)), Asked { select: true, ..default() });
+        let left = run(&mut world, hosting(Mode::Campaign, Page::Leave(Mode::Campaign)), select());
         assert_eq!((left.screen, MAIN[left.main].0), (Screen::Main, Say::Game(S_CAMPAIGN)));
-        let kept = run(&mut world, hosting(Mode::Deathmatch, Page::Leave(Mode::Deathmatch)), Asked { back: true, ..default() });
+        let kept = run(&mut world, hosting(Mode::Deathmatch, Page::Leave(Mode::Deathmatch)), back());
         assert_eq!((kept.screen, kept.host.up), (Screen::Missions, true));
-        let boxed = run(&mut world, hosting(Mode::Deathmatch, Page::Peers(Mode::Deathmatch)), Asked { select: true, ..default() });
+        let boxed = run(&mut world, hosting(Mode::Deathmatch, Page::Peers(Mode::Deathmatch)), select());
         assert_eq!(boxed.screen, Screen::Host(Page::Box(Mode::Deathmatch)));
-        let back = run(&mut world, boxed, Asked { select: true, ..default() });
-        assert_eq!(back.screen, Screen::Host(Page::Peers(Mode::Deathmatch)));
+        let closed = run(&mut world, boxed, select());
+        assert_eq!(closed.screen, Screen::Host(Page::Peers(Mode::Deathmatch)));
+        let stepped = run(&mut world, hosting(Mode::SquadDeathmatch, Page::Peers(Mode::SquadDeathmatch)), back());
+        assert_eq!((stepped.screen, stepped.host.up), (Screen::Teams, true));
+        let mut campaign = hosting(Mode::Campaign, Page::Peers(Mode::Campaign));
+        campaign.path = campaign::hosting_path();
+        let stepped = run(&mut world, campaign, back());
+        assert_eq!((stepped.screen, stepped.host.up), (Screen::Campaign(Step::Difficulty), true));
+    }
+
+    /// The host's console picture's block, stepped as `animate` steps it: black as it's made (the
+    /// block's colour A), white half a second on, black again at one (FUN_000b2070's mode 0 with
+    /// FUN_000ee640's 0.5 s period), half way between at a quarter going up and at three quarters
+    /// coming down.
+    #[test]
+    fn the_console_pulses() {
+        let rgba = |p: Pulse| console_colour(p).to_srgba().to_u8_array();
+        let mut block = Pulse::START;
+        assert_eq!(rgba(block), [0, 0, 0, 255]);
+        block.step(0.25);
+        let up = rgba(block);
+        assert_eq!(up, [127, 127, 127, 255], "half way up");
+        block.step(0.25);
+        assert_eq!(rgba(block), [255, 255, 255, 255]);
+        block.step(0.25);
+        assert_eq!((rgba(block), block.rate < 0.0), (up, true), "half way down");
+        block.step(0.25);
+        assert_eq!(rgba(block), [0, 0, 0, 255], "a second a cycle");
     }
 }

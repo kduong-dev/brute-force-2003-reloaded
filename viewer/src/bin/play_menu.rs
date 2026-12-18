@@ -374,11 +374,11 @@ struct Menu {
 
 impl Menu {
     /// The rules a map started from the multiplayer screens plays by (play_match.rs): the limits
-    /// the rules page set (and, in deathmatch, its bot squads), the member the player plays as,
-    /// and, in squad deathmatch, the two teams' squads (play_bots.rs reads them off the game's squad
-    /// list when the map starts).
+    /// the rules page set (and, in a local deathmatch, its bot squads: a host's page has no BOT
+    /// SQUADS row, #788), the member the player plays as, and, in squad deathmatch, the two teams'
+    /// squads (play_bots.rs reads them off the game's squad list when the map starts).
     fn rules(&self) -> crate::match_rules::Rules {
-        let mut rules = self.setup.rules(multiplayer::mode_of(self.kind));
+        let mut rules = self.setup.rules(multiplayer::mode_of(self.kind), self.host.mode.is_none());
         let t = &self.teams;
         rules.character = Some(t.member % multiplayer::CHARACTERS.len());
         // (deathmatch picks one character and puts no squad up against the player; squad
@@ -697,7 +697,7 @@ pub fn plugin(app: &mut App) {
         .init_resource::<options::Clocks>()
         .init_resource::<demos::PreviewClock>()
         .init_resource::<campaign::Clicked>()
-        .add_systems(Update, (fit, play_movie, input, build, demos::animate, animate, campaign::animate, options::animate, finish_loading,
+        .add_systems(Update, (fit, play_movie, input, build, demos::animate, animate, campaign::animate, host::animate, options::animate, finish_loading,
                               finish_credits, demos::finish_video, demos::preview).chain()
             .run_if(in_menu.clone()))
         // (the screenshot hook runs on into a map, to see it)

@@ -575,13 +575,15 @@ impl Setup {
     /// The limits and bot squads a map started from `mode`'s page plays by (play_match.rs,
     /// play_bots.rs), what the spinners show; the squads and the member are the squad pages'
     /// (play_menu.rs `Menu::rules`). Squad deathmatch has no bot squads: its other team is the AI
-    /// squad.
-    pub fn rules(&self, mode: usize) -> crate::match_rules::Rules {
+    /// squad. `bots` is whether the page offered BOT SQUADS (`shown_rows`): off on a host's page
+    /// (#788: D4 adds the row to a local match only), whose match has none whatever the row was left
+    /// at by a local one.
+    pub fn rules(&self, mode: usize, bots: bool) -> crate::match_rules::Rules {
         let score = scores(mode)[self.score_at(mode)];
         crate::match_rules::Rules {
             time_limit: crate::match_rules::Rules::minutes(TIMES[self.time_at()]),
             score_limit: (score > 0).then_some(score),
-            bots: if mode == 0 { self.bots.min(BOTS_MOST) } else { 0 },
+            bots: if mode == 0 && bots { self.bots.min(BOTS_MOST) } else { 0 },
             ..Default::default()
         }
     }
@@ -1208,23 +1210,27 @@ mod tests {
         let mut s = Setup::default();
         assert_eq!((s.value(0, 0, &strings), s.value(0, 1, &strings), s.value(0, 2, &strings)),
                    ("NO LIMIT".to_string(), "5:00".to_string(), "1".to_string()));
-        let r = s.rules(0);
+        let r = s.rules(0, true);
         assert_eq!((r.score_limit, r.time_limit, r.bots), (None, Some(300.0), 1));
         s.bots = 0;
-        assert_eq!((s.value(0, 2, &strings), s.rules(0).bots), ("NONE".to_string(), 0), "NONE: no bots");
+        assert_eq!((s.value(0, 2, &strings), s.rules(0, true).bots), ("NONE".to_string(), 0), "NONE: no bots");
         s.score = 50;
         s.time = 60;
         s.bots = 2;
-        let r = s.rules(0);
+        let r = s.rules(0, true);
         assert_eq!((r.score_limit, r.time_limit, r.bots), (Some(50), Some(3600.0), 2));
         assert_eq!((s.value(0, 0, &strings), s.value(0, 1, &strings), s.value(0, 2, &strings)),
                    ("50".to_string(), "60:00".to_string(), "2".to_string()));
+        // (a host's page has no BOT SQUADS row, #788: its match has none, whatever a local match left
+        // the row at; the limits are the same)
+        let r = s.rules(0, false);
+        assert_eq!((r.score_limit, r.time_limit, r.bots), (Some(50), Some(3600.0), 0));
         // (squad deathmatch: 50 isn't one of its values, so its spinner shows its first and that
         // plays; it has no bot squads: its other team is the AI squad)
-        let r = s.rules(1);
+        let r = s.rules(1, true);
         assert_eq!((s.value(1, 0, &strings), r.score_limit, r.bots), ("NO LIMIT".to_string(), None, 0));
         s.score = 15;
-        assert_eq!((s.value(1, 0, &strings), s.rules(1).score_limit), ("15".to_string(), Some(15)));
+        assert_eq!((s.value(1, 0, &strings), s.rules(1, true).score_limit), ("15".to_string(), Some(15)));
     }
 
     /// Left / Right change the row the keys are on and hold at the ends, saying whether anything
