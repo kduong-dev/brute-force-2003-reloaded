@@ -1,0 +1,97 @@
+{{!--
+  THIRD-PARTY-NOTICES.txt's body, shared by both Windows x64 builds (#817): cargo-about renders it inside
+  x86_64-pc-windows-gnu.hbs or x86_64-pc-windows-msvc.hbs, which add what their toolchain links in.
+  cargo-about's data: `crates` (each crate and its licence expression), `overview` (each licence, with how
+  many crates its texts cover, summed over its texts: a crate under two of them counts twice) and
+  `licenses` (each distinct licence text, with the crates it covers; `source_path`
+  is empty where cargo-about found no file of the crate's own and used the licence's standard text).
+  Triple braces: the output is plain text, not HTML, so nothing is escaped.
+--}}
+Brute Force Reloaded: third-party notices
+=========================================
+
+BruteForceReloaded.exe is Brute Force Reloaded's own code, under the MIT
+licence in LICENSE.txt, built together with the open-source work this file
+lists. Their licences ask for these notices to go with every copy of the exe.
+None of Brute Force's own files are in the exe or in this download.
+
+  1. The crates: the Rust libraries the exe is built from, each with its
+     version and licence.
+  2. The licence texts, each with the crates it covers.
+  3. Fira Mono, the font the exe carries (SIL Open Font License 1.1).
+  4. The Rust standard library, and the runtime the toolchain links in.
+
+tools/package.ps1 makes this file with cargo-about, from the Cargo.lock of the
+build it packs (viewer/docs/release.md, "The third-party notices").
+
+
+1. The crates
+=============
+
+Each crate linked into the exe, its version and its licence, as its Cargo.toml
+states it (or as tools/package/about.toml corrects it, where the crate carries
+more than its Cargo.toml says). A crate that offers a choice of licences
+("MIT OR Apache-2.0") is used here under the first one it offers in
+about.toml's list, MIT first; part 2 has that licence's text.
+
+{{#each crates}}
+  {{{package.name}}} {{{package.version}}}: {{{license}}}
+{{/each}}
+
+
+2. The licence texts
+====================
+
+How many crates each licence covers (a crate with two different notices under
+one licence counts twice):
+
+{{#each overview}}
+  {{{name}}} ({{{id}}}): {{count}}
+{{/each}}
+
+Each text below is a crate's own licence file, with its copyright lines, and
+the crates it covers. Where a text is the licence's standard text instead, the
+crates under it don't include a copy of their own: their authors are named as
+their Cargo.toml names them.
+{{#each licenses}}
+
+-------------------------------------------------------------------------------
+{{{name}}} ({{{id}}})
+{{#if source_path}}
+Used by:
+{{#each used_by}}
+  {{{crate.name}}} {{{crate.version}}}
+{{/each}}
+{{else}}
+The licence's standard text. Used by:
+{{#each used_by}}
+  {{{crate.name}}} {{{crate.version}}}{{#if crate.authors}}, by {{#each crate.authors}}{{{this}}}{{#unless @last}}, {{/unless}}{{/each}}{{/if}}
+{{/each}}
+{{/if}}
+-------------------------------------------------------------------------------
+
+{{{text}}}
+{{/each}}
+
+
+3. Fira Mono
+============
+
+Bevy's default font, a subset of Fira Mono Medium 3.206 (FiraMono-subset.ttf),
+is built into the exe by the bevy_text crate (its default_font feature), and
+Reloaded draws some of its own text with it. Its licence follows, as Bevy
+keeps it beside the font (assets/fonts/FiraMono-LICENSE in Bevy's repository at
+v0.16.1; the bevy_text crate doesn't include it). Fira Mono is a trademark of
+The Mozilla Corporation.
+
+{{> fira_mono_license}}
+
+
+4. The Rust standard library and the toolchain's runtime
+========================================================
+
+The Rust standard library (std, core, alloc and the crates they are built
+from) is in every Rust program. It is licensed under the MIT licence or the
+Apache License 2.0, at your option, and its copyrights are its contributors'
+(The Rust Project Developers); both licences' texts are in part 2. Its full
+notices come with the Rust toolchain (share/doc/rust/COPYRIGHT-library.html).

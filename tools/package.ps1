@@ -11,11 +11,15 @@
         README.txt               the player's README (tools/package/README.txt)
         LICENSE.txt              the project's licence (LICENSE)
         CHANGELOG.md             the release notes (CHANGELOG.md)
+        THIRD-PARTY-NOTICES.txt  the licences of the crates, the font and the runtime in the exe (#817),
+                                 made here by cargo-about from Cargo.lock for the target it builds
 
-    It checks that the exe is a Windows program (no console window), that it imports none of the C
-    runtime's or MinGW's DLLs (which a fresh Windows doesn't have), and that the zip holds those four
-    files and no others, then prints them, the zip's size and its SHA-256, and writes the zip's path as
-    its output. viewer/docs/release.md has the details.
+    Before the build it writes the notices (cargo-about 0.9.3, tools/package/about.toml and the templates
+    in tools/package/notices), and stops on a licence about.toml doesn't accept or on any warning. It
+    checks that the exe is a Windows program (no console window), that it imports none of the C runtime's
+    or MinGW's DLLs (which a fresh Windows doesn't have), and that the zip holds those five files and no
+    others, then prints them, the zip's size and its SHA-256, and writes the zip's path as its output.
+    viewer/docs/release.md has the details.
 
     It can be started from any folder: it runs cargo in viewer\, because cargo reads its
     .cargo\config.toml files from the folder it starts in and the ones above it, not from
@@ -32,7 +36,7 @@
 .PARAMETER Target
     A Windows x64 target for cargo's --target: x86_64-pc-windows-msvc (the release workflow's, whose C
     runtime is linked statically: .cargo\config.toml) or x86_64-pc-windows-gnu. Default: the toolchain's
-    own.
+    own (rustc's host). It also names the notices' template (tools/package/notices/<target>.hbs).
 
 .EXAMPLE
     powershell -ExecutionPolicy Bypass -File tools\package.ps1 -OutDir C:\Temp\reloaded
@@ -70,6 +74,22 @@ foreach ($source in $Files.Values) {
     if (-not (Test-Path -LiteralPath $source -PathType Leaf)) { throw "$source isn't there, and the zip needs it" }
 }
 
+# The third-party notices' tools (#817, viewer/docs/release.md "The third-party notices"): cargo-about at
+# this version (the template data and the licence scan are its own, so another version can write another
+# file), its settings (the accepted licences, the clarifications) and its templates, one per target.
+Set-Variable -Name AboutVersion -Value '0.9.3' -Option ReadOnly
+$AboutConfig = Join-Path $Repo 'tools\package\about.toml'
+$Templates = Join-Path $Repo 'tools\package\notices'
+if (-not (Test-Path -LiteralPath $AboutConfig -PathType Leaf)) { throw "$AboutConfig isn't there, and the notices need it" }
+
+# Runs a program and returns what it wrote to its output and its error stream, as lines of text, with its
+# exit code in $LASTEXITCODE. The error preference is relaxed in here: Windows PowerShell 5.1 makes each
+# line a program writes to a redirected error stream an error record, which 'Stop' would throw on.
+function Invoke-Program([string]$Program, [string[]]$Arguments) {
+    $ErrorActionPreference = 'Continue'
+    & $Program @Arguments 2>&1 | ForEach-Object { "$_" }
+}
+
 # cargo runs in viewer\, whichever folder this was started in (the help above): its config files are
 # found from there.
 Push-Location -LiteralPath $Viewer
@@ -80,6 +100,53 @@ try {
     $Version = @($meta.packages | Where-Object { $_.name -eq 'bf_viewer' })[0].version
     Write-Host "cargo's target folder: $($meta.target_directory)"
     if (-not $OutDir) { $OutDir = Join-Path $meta.target_directory 'package' }
+
+    # The target this build is for: -Target, or else the toolchain's own (rustc's host, which cargo builds
+    # for when it isn't told another). It names the notices' template.
+    $Triple = $Target
+    if (-not $Triple) {
+        $Triple = @(& rustc -vV | Where-Object { $_ -like 'host: *' }) -replace '^host: ', '' | Select-Object -First 1
+        if ($LASTEXITCODE -ne 0 -or -not $Triple) { throw "rustc -vV didn't name the toolchain's host" }
+    }
+    $template = Join-Path $Templates "$Triple.hbs"
+    if (-not (Test-Path -LiteralPath $template -PathType Leaf)) {
+        throw "tools\package\notices has no $Triple.hbs: package.ps1 makes the Windows x64 zip, for x86_64-pc-windows-msvc or -gnu"
+    }
+
+    # The third-party notices (#817), before the build, so that a licence problem stops the script in a
+    # minute rather than after the build: cargo-about reads Cargo.lock's crates for this target (cargo
+    # metadata, which may download the other platforms' crates the first time), the licence files in their
+    # sources, and about.toml. --locked: Cargo.lock as committed; --fail: a crate whose licence can't be
+    # read is an error. It writes to standard error only to warn or fail (a licence about.toml doesn't
+    # accept, a clarification whose file changed, a crate named there that isn't in the build), and any of
+    # those stops the package: the notices would be missing a crate's terms.
+    $Notices = Join-Path $meta.target_directory 'THIRD-PARTY-NOTICES.txt'
+    $aboutSays = @(Invoke-Program 'cargo' @('about', '--version'))
+    if ($LASTEXITCODE -ne 0) {
+        throw "cargo-about isn't installed; the notices need it: cargo install cargo-about --locked --features cli --version $AboutVersion"
+    }
+    if ($aboutSays -notcontains "cargo-about $AboutVersion") {
+        throw "this is $($aboutSays -join ' '), and the notices are made with cargo-about $($AboutVersion): cargo install cargo-about --locked --features cli --version $AboutVersion --force"
+    }
+    Write-Host "Writing the third-party notices for $Triple (cargo-about $AboutVersion) ..."
+    if (Test-Path -LiteralPath $Notices) { Remove-Item -LiteralPath $Notices -Force }
+    $aboutSays = @(Invoke-Program 'cargo' @('about', '--color', 'never', 'generate', '--locked', '--fail',
+                                            '-c', $AboutConfig, '-m', $Manifest, '--target', $Triple,
+                                            '-n', $Triple, '-o', $Notices, $Templates))
+    $aboutExit = $LASTEXITCODE
+    # Its log lines carry ANSI colour codes whatever --color says (the codes are cargo-about's logger's own).
+    $aboutSays = @($aboutSays | ForEach-Object { $_ -replace "$([char]27)\[[0-9;]*m", '' } | Where-Object { $_.Trim() })
+    if ($aboutExit -ne 0 -or $aboutSays.Count -or -not (Test-Path -LiteralPath $Notices -PathType Leaf)) {
+        throw ("cargo about failed (exit $aboutExit) or warned, and the zip needs complete notices " +
+               "(tools/package/about.toml; viewer/docs/release.md, `"The third-party notices`"):`n" + ($aboutSays -join "`n"))
+    }
+    # Windows line ends throughout, as the zip's other text files have (the templates' and the crates'
+    # licence files' differ), in UTF-8 without a byte-order mark, as cargo-about wrote it.
+    $text = [System.IO.File]::ReadAllText($Notices, [System.Text.Encoding]::UTF8) -replace "`r?`n", "`r`n"
+    [System.IO.File]::WriteAllText($Notices, $text, (New-Object System.Text.UTF8Encoding $false))
+    $crates = [regex]::Match($text, '(?s)\r\n1\. The crates\r\n.*?\r\n2\. The licence texts\r\n').Value
+    Write-Host ("  {0}: {1:N0} bytes, {2} crates" -f $Notices, (Get-Item -LiteralPath $Notices).Length,
+                [regex]::Matches($crates, '(?m)^  \S+ \S+: ').Count)
 
     # The release build. cargo's JSON messages name the exe it made; its progress and warnings go to the
     # console as usual.
@@ -97,6 +164,14 @@ try {
     if (-not $Exe) { throw "cargo didn't name bf_play's exe" }
 } finally {
     Pop-Location
+}
+
+# The notices are for the target the exe was built for. cargo puts an exe built for a target it was told
+# of in <target folder>\<target>\release, so a config's build.target that isn't the toolchain's own shows
+# here (the notices would be the host's).
+$builtFor = Split-Path -Leaf (Split-Path -Parent (Split-Path -Parent $Exe))
+if ($builtFor -like 'x86_64-pc-windows-*' -and $builtFor -ne $Triple) {
+    throw "cargo built $Exe for $builtFor, and the notices are for ${Triple}: run package.ps1 with -Target $builtFor"
 }
 
 # The exe's PE headers (the Windows SDK's winnt.h): the optional header after the 24-byte file header at
@@ -163,6 +238,7 @@ $Zip = Join-Path (Resolve-Path -LiteralPath $OutDir).Path "$Name-v$Version-windo
 if (Test-Path -LiteralPath $Zip) { Remove-Item -LiteralPath $Zip -Force }
 $entries = [ordered]@{ "$Name.exe" = $Exe }
 foreach ($key in $Files.Keys) { $entries[$key] = $Files[$key] }
+$entries['THIRD-PARTY-NOTICES.txt'] = $Notices
 $archive = [System.IO.Compression.ZipFile]::Open($Zip, [System.IO.Compression.ZipArchiveMode]::Create)
 try {
     foreach ($key in $entries.Keys) {

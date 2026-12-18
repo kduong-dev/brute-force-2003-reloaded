@@ -1,0 +1,156 @@
+# cargo-about's settings for THIRD-PARTY-NOTICES.txt, the release zip's notices for the crates linked into
+# BruteForceReloaded.exe (#817, viewer/docs/release.md "The third-party notices"). tools/package.ps1 runs
+# cargo-about with this file and the templates in tools/package/notices/ for the target it builds:
+#
+#   cargo about --color never generate --locked --fail -c tools/package/about.toml -m viewer/Cargo.toml
+#       --target <triple> -n <triple> -o <file> tools/package/notices
+#
+# (from the repository's root; package.ps1 then rewrites the file with Windows line ends).
+#
+# A licence this list doesn't accept, a crate whose licence can't be read, or any warning (a clarification
+# whose file changed, a crate named here that left the build) stops the package: review the crate, then
+# change this file.
+
+# The licences a crate may be used under, in order of preference: for a crate that offers a choice
+# ("MIT OR Apache-2.0"), the first of these it offers is the one whose text goes in the notices. MIT first,
+# the shortest and the one most crates offer; the BSD licences before Apache-2.0, as the two crates that
+# offer only those (moxcms, pxfm) ship their copyright in their BSD file. The rest are the crates' own
+# terms where they offer nothing above (libloading ISC; foldhash, slotmap, typewit ... Zlib; unicode-ident
+# Unicode-3.0; regex-syntax's Unicode tables Unicode-DFS-2016, below; encase MIT-0; hexf-parse CC0-1.0).
+# No copyleft licence is accepted: self_cell (Apache-2.0 OR GPL-2.0-only) is used under Apache-2.0.
+accepted = [
+    "MIT",
+    "BSD-3-Clause",
+    "BSD-2-Clause",
+    "Apache-2.0",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "MIT-0",
+    "CC0-1.0",
+]
+
+# Only what is linked into the exe: a build script's crates and the tests' don't ship in it.
+ignore-build-dependencies = true
+ignore-dev-dependencies = true
+
+# Reloaded's own crate (bf_viewer, `publish = false`) isn't a third party: its licence is LICENSE.txt.
+private = { ignore = true }
+
+# Clarifications: crates whose licence file cargo-about's scan misses or doesn't use, given here by path
+# and SHA-256 so their own copyright lines go in the notices instead of the licence's bare standard text.
+# A clarified crate is read from these files alone. When a crate's file changes (a new version), the
+# checksum no longer matches, cargo-about warns and tools/package.ps1 stops: check the new file and put
+# its checksum here (`Get-FileHash -Algorithm SHA256`, of the whole file or of the part `start`..`end`
+# cuts).
+
+# Microsoft's windows-rs crates name their licence files license-mit and license-apache-2.0, which the
+# scan's file patterns don't cover. Every version in the lock has the same license-mit ("Copyright (c)
+# Microsoft Corporation."). windows_x86_64_gnu and windows_x86_64_msvc are left out: each is in one
+# target's build only, and a crate named here that isn't in the build is a warning.
+[windows.clarify]
+license = "MIT OR Apache-2.0"
+files = [{ path = "license-mit", license = "MIT", checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383" }]
+
+[windows-collections.clarify]
+license = "MIT OR Apache-2.0"
+files = [{ path = "license-mit", license = "MIT", checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383" }]
+
+[windows-core.clarify]
+license = "MIT OR Apache-2.0"
+files = [{ path = "license-mit", license = "MIT", checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383" }]
+
+[windows-future.clarify]
+license = "MIT OR Apache-2.0"
+files = [{ path = "license-mit", license = "MIT", checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383" }]
+
+[windows-implement.clarify]
+license = "MIT OR Apache-2.0"
+files = [{ path = "license-mit", license = "MIT", checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383" }]
+
+[windows-interface.clarify]
+license = "MIT OR Apache-2.0"
+files = [{ path = "license-mit", license = "MIT", checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383" }]
+
+[windows-link.clarify]
+license = "MIT OR Apache-2.0"
+files = [{ path = "license-mit", license = "MIT", checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383" }]
+
+[windows-numerics.clarify]
+license = "MIT OR Apache-2.0"
+files = [{ path = "license-mit", license = "MIT", checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383" }]
+
+[windows-result.clarify]
+license = "MIT OR Apache-2.0"
+files = [{ path = "license-mit", license = "MIT", checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383" }]
+
+[windows-strings.clarify]
+license = "MIT OR Apache-2.0"
+files = [{ path = "license-mit", license = "MIT", checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383" }]
+
+[windows-sys.clarify]
+license = "MIT OR Apache-2.0"
+files = [{ path = "license-mit", license = "MIT", checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383" }]
+
+[windows-targets.clarify]
+license = "MIT OR Apache-2.0"
+files = [{ path = "license-mit", license = "MIT", checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383" }]
+
+[windows-threading.clarify]
+license = "MIT OR Apache-2.0"
+files = [{ path = "license-mit", license = "MIT", checksum = "c2cfccb812fe482101a8f04597dfc5a9991a6b2748266c47ac91b6a5aae15383" }]
+
+# dpi (Apache-2.0 AND MIT): its MIT file is the libm notice for the code it takes from libm, which the
+# scan reads below its confidence threshold (0.76).
+[dpi.clarify]
+license = "Apache-2.0 AND MIT"
+files = [
+    { path = "LICENSE", license = "Apache-2.0", checksum = "6dc0e068dcf3a5bc8e054205b85b7720e1d49265bbc64bf515d2cf79197df69a" },
+    { path = "LICENSE-LIBM-MIT", license = "MIT", checksum = "9eff396a99bafd208e7126602420d6864f6066c08b84485a5b032320a9c01997" },
+]
+
+# libm: one file with the MIT licence, the Apache-2.0 text and the copyrights of the code it ports (musl
+# and CORE-MATH, and the Sun, FreeBSD, Cephes and Arm authors musl's notice names), which the scan can't
+# place.
+[libm.clarify]
+license = "MIT"
+files = [{ path = "LICENSE.txt", license = "MIT", checksum = "3823dda7cf046602f4b4e77ec8e227863dc4736037cc85bb33d9f19febe16bb7" }]
+
+# lewton: both licences in one file; its MIT part, from the top to the MIT text's end.
+[lewton.clarify]
+license = "MIT OR Apache-2.0"
+files = [{ path = "LICENSE", license = "MIT", checksum = "8d5d7430cbf6bb45e50cea5eeaaf98e05a2ba430f4025a58215b963b31f92ddc", end = "OTHER DEALINGS IN THE\nSOFTWARE." }]
+
+# glam ports code from DirectXMath, Realtime Math and GLM, whose MIT notices are in ATTRIBUTION.md.
+[glam.clarify]
+license = "MIT OR Apache-2.0"
+files = [
+    { path = "LICENSE-MIT", license = "MIT", checksum = "23f18e03dc49df91622fe2a76176497404e46ced8a715d9d2b67a7446571cca3" },
+    { path = "ATTRIBUTION.md", license = "MIT", checksum = "9f0738ead3dcc72bac87afc652c2466e1bc130d235db7798f98da4d4ef013639" },
+]
+
+# gilrs builds SDL_GameControllerDB's gamepad mappings into the exe (build.rs, src/mapping), under the zlib
+# licence in SDL_GameControllerDB/LICENSE. The crate itself ships no MIT file.
+[gilrs.clarify]
+license = "(MIT OR Apache-2.0) AND Zlib"
+files = [{ path = "SDL_GameControllerDB/LICENSE", license = "Zlib", checksum = "97f35b302b361680ec1e891e95d2d52097bb95abff361434916d99dc1305f127" }]
+
+# moxcms and pxfm (BSD-3-Clause OR Apache-2.0) start each source file with the whole BSD licence, which
+# the scan takes for licence texts of their own: without this, dozens of their .rs files went in whole.
+# Their LICENSE.md alone, the same file in both.
+[moxcms.clarify]
+license = "BSD-3-Clause OR Apache-2.0"
+files = [{ path = "LICENSE.md", license = "BSD-3-Clause", checksum = "2aa92cada6431e75615e3fe6cb1a9082c98f777d48ae1c087c0da0e37f7b8bff" }]
+
+[pxfm.clarify]
+license = "BSD-3-Clause OR Apache-2.0"
+files = [{ path = "LICENSE.md", license = "BSD-3-Clause", checksum = "2aa92cada6431e75615e3fe6cb1a9082c98f777d48ae1c087c0da0e37f7b8bff" }]
+
+# regex-syntax's Unicode tables (src/unicode_tables) come with the Unicode data licence.
+[regex-syntax.clarify]
+license = "(MIT OR Apache-2.0) AND Unicode-DFS-2016"
+files = [
+    { path = "LICENSE-MIT", license = "MIT", checksum = "6485b8ed310d3f0340bf1ad1f47645069ce4069dcc6bb46c7d5c6faf41de1fdb" },
+    { path = "src/unicode_tables/LICENSE-UNICODE", license = "Unicode-DFS-2016", checksum = "74db5baf44a41b1000312c673544b3374e4198af5605c7f9080a402cec42cfa3" },
+]

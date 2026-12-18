@@ -1,6 +1,7 @@
 # The release: the zip, the exe, the version and the log (#765, of the release epic #44)
 
-`tools/package.ps1` (the zip), `tools/package/README.txt` (the player's README), `viewer/Cargo.toml`
+`tools/package.ps1` (the zip), `tools/package/README.txt` (the player's README),
+`tools/package/about.toml` and `tools/package/notices/` (the third-party notices, #817), `viewer/Cargo.toml`
 (the release profile), `.cargo/config.toml` (the MSVC target's C runtime), `viewer/build.rs` (no icon in
 a release build) and in bf_play `src/bin/play_release.rs` (the version's words and the log file),
 `src/bin/play_background.rs` (the window's title), `src/bin/play_menu.rs` and
@@ -13,7 +14,7 @@ the CI ticket's (#766), and the release notes are `CHANGELOG.md` (#767, "The cha
 
 ## For a player
 
-The zip, `BruteForceReloaded-v0.1.0-windows-x64.zip`, holds one folder and four files, and none of the
+The zip, `BruteForceReloaded-v0.1.0-windows-x64.zip`, holds one folder and five files, and none of the
 game's:
 
 ```
@@ -23,6 +24,8 @@ BruteForceReloaded\
                            controls, where things are kept, how to report a bug
   LICENSE.txt              the project's MIT licence (LICENSE)
   CHANGELOG.md             the release notes
+  THIRD-PARTY-NOTICES.txt  the licences of the crates, the font and the runtime built into the exe,
+                           made when the zip is ("The third-party notices" below)
 ```
 
 * Unzip it somewhere the player can write, such as `C:\Games`: not under `C:\Program Files`, and not
@@ -60,20 +63,27 @@ worktree sets it to its build slot, CLAUDE.md). The script:
 1. resolves `-OutDir` from the folder it was started in, then (in `viewer\`) reads the version
    (viewer/Cargo.toml's, by `cargo metadata`) and cargo's target folder, which it prints; the zip goes in
    `-OutDir`, by default `package\` in the target folder, outside the repository;
-2. checks that `tools/package/README.txt`, `LICENSE` and `CHANGELOG.md` are there;
-3. builds `cargo build --release --locked --bin bf_play` (`-Target` adds `--target`: a Windows x64 one,
-   `x86_64-pc-windows-msvc` or `-gnu`), and takes the exe's path from cargo's JSON messages;
-4. checks the exe is a Windows program, not a console one (the PE optional header's Subsystem is 2,
+2. checks that `tools/package/README.txt`, `LICENSE`, `CHANGELOG.md` and `tools/package/about.toml` are
+   there;
+3. writes `THIRD-PARTY-NOTICES.txt` in cargo's target folder with cargo-about, for the target it is about
+   to build (`-Target`, or the toolchain's own: rustc's host), and stops if cargo-about isn't 0.9.3, fails,
+   or warns ("The third-party notices" below); this comes before the build, so that a licence problem
+   stops it in a minute;
+4. builds `cargo build --release --locked --bin bf_play` (`-Target` adds `--target`: a Windows x64 one,
+   `x86_64-pc-windows-msvc` or `-gnu`), and takes the exe's path from cargo's JSON messages; if cargo put
+   the exe in another target's folder (a config's `build.target`), it stops: the notices are the wrong
+   target's;
+5. checks the exe is a Windows program, not a console one (the PE optional header's Subsystem is 2,
    `IMAGE_SUBSYSTEM_WINDOWS_GUI`);
-5. reads the exe's imports (the import and delay-load directories' DLL names), prints them, and fails if
+6. reads the exe's imports (the import and delay-load directories' DLL names), prints them, and fails if
    one is a C runtime's or MinGW's DLL that a fresh Windows doesn't have: `VCRUNTIME*`, `MSVCP*`,
    `api-ms-win-crt-*` (the dynamic MSVC C runtime: the static one is off), `libgcc_s*`, `libwinpthread*`
    or `libstdc++*`. **For the release workflow (#766):** a `RUSTFLAGS` variable set in CI replaces the
    `.cargo/config.toml`'s `+crt-static` (cargo takes one or the other), and this check is what stops
    that exe; keep `RUSTFLAGS` unset there, or put `-C target-feature=+crt-static` in it;
-6. writes the zip with .NET's `ZipArchive`, each file as `BruteForceReloaded/<name>` (forward slashes:
+7. writes the zip with .NET's `ZipArchive`, each file as `BruteForceReloaded/<name>` (forward slashes:
    Windows PowerShell 5.1's `Compress-Archive` writes backslashes, which other unzippers keep in the name);
-7. reads the zip back and fails unless it holds exactly the four files; prints them, the zip's size and
+8. reads the zip back and fails unless it holds exactly the five files; prints them, the zip's size and
    its SHA-256, and writes the zip's path as its output (for the release workflow, #766).
 
 Tested on Windows PowerShell 5.1 (this machine's; it has no PowerShell 7): nothing in it is 5.1's alone,
@@ -110,12 +120,14 @@ again, and the LTO link).
   there it assembles `.asm` files, which need no C runtime. It applies to every MSVC build, debug ones
   included. A `RUSTFLAGS` variable replaces it (cargo takes the variable or the config's flags, never
   both), so CI must not set one without it: `tools/package.ps1` fails an exe that imports the dynamic C
-  runtime (step 5 above). Not built here: this machine has no MSVC linker (no Visual Studio), so CI is
+  runtime (step 6 above). Not built here: this machine has no MSVC linker (no Visual Studio), so CI is
   its first build.
 * **GNU** (`x86_64-pc-windows-gnu`, the developers' toolchain here and every build slot's): nothing to
   do. Rust links mingw's runtime pieces (libgcc_eh, libpthread) statically, and the exe imports only
   Windows' own DLLs, `msvcrt.dll` among them (checked with `objdump -p`: "How it was checked"). The
   config's MSVC table doesn't touch a GNU build, so the dev builds and their sccache keys are as before.
+  What of MinGW-w64's and GCC's runtime ends up in the exe, and the notices MinGW-w64 asks for with it,
+  are in "The third-party notices" below.
 * The machine-specific `viewer/.cargo/config.toml` (the target folder outside "XBE Mod", for the GNU
   dlltool's space bug) stays per machine and ignored; the root one holds only what every checkout shares.
   cargo reads both when it starts inside the repository (from `viewer\`, the root one too), a key in
@@ -284,3 +296,195 @@ Not checked here:
   API, but not Windows Terminal's or conhost's window), and PowerShell 7;
 * the log's `%LOCALAPPDATA%` fallback in a run: only a player's run uses it, and an agent's run never
   is one (it would read the product owner's settings file); `places`' test covers the order.
+
+## The third-party notices (#817)
+
+`THIRD-PARTY-NOTICES.txt`, in the zip beside the exe, carries the licences of everything built into the
+exe that isn't Reloaded's own, as those licences ask of a binary copy (MIT's "the above copyright notice
+and this permission notice shall be included", Apache-2.0's, the BSD licences' "reproduce ... in the
+documentation", MinGW-w64's runtime notice). It isn't committed: `tools/package.ps1` makes it at every
+package, from the `Cargo.lock` it builds and for the target it builds, so it always matches the exe in
+the zip (step 3 of "Building the zip"). It has four parts:
+
+1. **the crates**: every crate the exe is built from, its version and its licence (its Cargo.toml's
+   expression, or about.toml's clarification). They are bf_viewer's normal dependencies for the target,
+   proc-macros included, build and dev dependencies left out: 321 for `x86_64-pc-windows-gnu` and 320 for
+   `-msvc` at this commit, the same lists `cargo tree -e normal --target <target>` gives;
+2. **the licence texts**, each distinct text once, with the crates it covers: a crate's own licence file
+   where it ships one (with its copyright lines), else the licence's standard SPDX text, marked so, with
+   the crates' authors from their Cargo.toml (18 crates under MIT, among them accesskit, gilrs, naga,
+   taffy, wgpu-hal, whose crates ship no MIT file, or, wgpu-hal's, only a link to one; 5 under
+   Apache-2.0, 2 under MIT-0, 1 each under CC0-1.0 and Zlib). A crate that offers a choice is used under
+   the first licence of about.toml's `accepted` it offers: MIT, then the BSD licences, then Apache-2.0;
+3. **Fira Mono**, Bevy's default font: bevy_text builds `FiraMono-subset.ttf` (Fira Mono Medium 3.206)
+   into the exe through its `default_font` feature, which Bevy's default features turn on, and Reloaded
+   draws its own text with it where the font it asks for isn't there (setup.md). Its licence, OFL-1.1,
+   is `assets/fonts/FiraMono-LICENSE` in Bevy's repository (v0.16.1), which Bevy's CREDITS.md names for
+   the font and which the bevy_text crate doesn't ship: a word-for-word copy is
+   `tools/package/notices/fira_mono_license.hbs`. Its first line, "Digitized data copyright (c) 2012-2015,
+   The Mozilla Foundation and Telefonica S.A.", is the copyright the font itself carries (its name
+   table, ID 0, with the copyright sign for "(c)");
+4. **the Rust standard library and the toolchain's runtime**: a paragraph on the standard library (MIT OR
+   Apache-2.0, its own notices in the toolchain's `share/doc/rust/COPYRIGHT-library.html`), then the
+   target's: for **GNU**, GCC's runtime library (GPL-3.0-or-later with the GCC Runtime Library Exception
+   3.1, which asks for no notice) and the MinGW-w64 runtime, whose `COPYING.MinGW-w64-runtime.txt`
+   (MinGW-w64 v14.0.0, `tools/package/notices/mingw_w64_runtime.hbs`) asks to go with every program
+   linked with it; for **MSVC**, a line saying the static C runtime is Microsoft's, under the Visual
+   Studio and Windows SDK terms.
+
+### How it is made
+
+* **cargo-about 0.9.3** (Embark Studios), installed once on the machine that packs:
+
+  ```
+  cargo install cargo-about --locked --features cli --version 0.9.3
+  ```
+
+  Its binary needs the `cli` feature (without it, cargo builds the library and installs nothing).
+  package.ps1 stops, with this command, when cargo-about is missing or another version: the licence scan
+  and the template data are cargo-about's, so another version can write another file.
+* **`tools/package/about.toml`**: `accepted`, the licences a crate may be used under, in order of
+  preference (no copyleft one); build and dev dependencies left out; Reloaded's own crate left out
+  (`private.ignore`, with `publish = false` in viewer/Cargo.toml, which nothing else reads); and the
+  clarifications below.
+* **`tools/package/notices/`**, the handlebars templates: `x86_64-pc-windows-gnu.hbs` and
+  `x86_64-pc-windows-msvc.hbs`, one per target, which package.ps1 picks by name; `notices.hbs`, the body
+  both share (parts 1 to 3 and the standard library's paragraph); and the two licence files word for
+  word. Triple braces throughout: the output is plain text, so nothing is HTML-escaped.
+* The command package.ps1 runs (from `viewer\`, with full paths; from the repository's root it is this,
+  for the GNU target):
+
+  ```
+  cargo about --color never generate --locked --fail -c tools/package/about.toml -m viewer/Cargo.toml --target x86_64-pc-windows-gnu -n x86_64-pc-windows-gnu -o THIRD-PARTY-NOTICES.txt tools/package/notices
+  ```
+
+  then it rewrites the file with Windows line ends (the zip's other text files have them; the templates'
+  and the crates' licence files mix both), in UTF-8 without a byte-order mark, as cargo-about wrote it.
+  The file goes in cargo's target folder, and the zip takes it from there. It takes from a few seconds to
+  under a minute (the scan reads every file of every crate) and gives the same file every time: two runs
+  compared byte for byte, and templates with Windows line ends (a checkout's, with `core.autocrlf`) give
+  the same file as with Unix ones once package.ps1 has rewritten the line ends.
+* package.ps1 stops when cargo-about exits with an error **or writes anything to its error stream**,
+  which it does only to warn: a licence `accepted` doesn't list ("failed to satisfy license
+  requirements", naming the crate), a crate with no licence it can read (`--fail`), a clarification whose
+  file no longer has its checksum, a crate about.toml names that isn't in the build. Any of those would
+  leave a crate's terms out of the notices or wrong.
+* cargo-about reads the crates through `cargo metadata`, which wants every crate of `Cargo.lock`
+  downloaded, the other platforms' too, where a build downloads only its own: on a fresh machine the
+  first run downloads them (hence `--locked`, not `--frozen` or `--offline`).
+* **For the release workflow (#766, not landed):** the job runs package.ps1, which makes the notices in
+  the same run as the build, from the same `Cargo.lock`; it needs cargo-about installed first (the
+  command above, about 2 minutes, or a cached `~/.cargo/bin/cargo-about.exe`).
+
+### When it needs a person
+
+The file is made at every package; nothing to commit or regenerate by hand. A change in the crates can
+stop package.ps1, and then:
+
+* **a licence `accepted` doesn't list**: read the crate's licence. A permissive one (a BSD, ISC, Zlib or
+  Unicode variant) goes in `accepted`; where it goes in the order matters only to a crate that offers a
+  choice. One that asks for more than a notice (MPL-2.0's source for the files it covers, LGPL, GPL) is
+  the product owner's decision before the release: never add it to make the warning go away.
+* **a clarification's file changed** (a crate's new version: "failed to validate all files specified in
+  clarification"): check the new file still says what the clarification says, and put its SHA-256 in
+  about.toml (`(Get-FileHash -Algorithm SHA256 <file>).Hash.ToLower()`; for lewton, of the file up to
+  the `end` text).
+* **a crate about.toml names left the build** ("config found for a crate not present in the graph"):
+  remove its clarification.
+* **an upgrade of Bevy**: check its default font is still Fira Mono in bevy_text, and its licence file
+  at that version (`fira_mono_license.hbs`, and the version named in `notices.hbs`).
+* **another MinGW-w64** (another GNU toolchain than WinLibs' GCC 16.2.0 with MinGW-w64 14.0.0): its
+  `COPYING.MinGW-w64-runtime.txt` against `mingw_w64_runtime.hbs`.
+* **another cargo-about**: `AboutVersion` in package.ps1 and the commands here; make both targets'
+  files with both versions and compare them.
+
+### The clarifications (`tools/package/about.toml`)
+
+A clarification gives a crate's licence and its licence files by path and SHA-256; the crate is then
+read from those files alone. Each fixes what the scan misses (checked by reading each crate's files,
+2026-12-19):
+
+| Crates | Why |
+|---|---|
+| windows-rs's 13 (windows, windows-core, windows-sys, windows-targets ... in every version in the lock) | their files are `license-mit` and `license-apache-2.0`, which the scan's file patterns don't match: without this the notices had MIT's standard text, without "Copyright (c) Microsoft Corporation." (windows_x86_64_gnu and windows_x86_64_msvc are left out, as each is in one target's build only: a clarification for a crate not in the build warns) |
+| dpi | its MIT file is libm's notice, for the code it takes from libm, read at 0.76 confidence, under the scan's 0.8 |
+| libm | one file with the MIT licence, the Apache-2.0 text and the copyrights of the code it ports from musl and CORE-MATH (and the Sun, FreeBSD, Cephes and Arm authors musl names) |
+| lewton | both licences in one file: its MIT part, up to the MIT text's end |
+| glam | its code ported from DirectXMath, Realtime Math and GLM, whose MIT notices are in `ATTRIBUTION.md` |
+| gilrs | it builds SDL_GameControllerDB's mappings into the exe (build.rs, `src/mapping`), under zlib (`SDL_GameControllerDB/LICENSE`): added as `AND Zlib` |
+| regex-syntax | its Unicode tables come with the Unicode data licence (`src/unicode_tables/LICENSE-UNICODE`): added as `AND Unicode-DFS-2016` |
+| moxcms, pxfm | each source file starts with the whole BSD licence, which the scan took for licence texts: 27 of their .rs files went in whole. Their `LICENSE.md` alone |
+
+### The licences in the build (#817's review)
+
+At this commit's `Cargo.lock`, the GNU target's 321 crates are used under MIT (296), Apache-2.0 (14:
+accesskit_winit, approx, blake3, codespan-reporting, constant_time_eq, cpal, dpi, glutin_wgl_sys, hound,
+ktx2, self_cell, spirv, unicode-linebreak, winit), Zlib (6: bevy_mikktspace, const_panic, foldhash,
+gilrs, slotmap, typewit), BSD-3-Clause (3: moxcms, ogg, pxfm), MIT-0 (3), CC0-1.0, ISC (libloading),
+Unicode-3.0 (unicode-ident) and Unicode-DFS-2016 (regex-syntax); five are under two at once (dpi:
+Apache-2.0 and MIT; bevy_mikktspace and gilrs: Zlib and MIT; unicode-ident and regex-syntax: their
+Unicode licence and MIT). The MSVC target's 320 are the same less windows_x86_64_gnu and
+winapi-x86_64-pc-windows-gnu, plus windows_x86_64_msvc (all MIT). The notices' own count in part 2 is
+higher (MIT 304): cargo-about counts a crate once per text, and a few carry two different notices under
+one licence (tracing-core's own and the spin code's it includes, glam's and its ports', rfd's two).
+Every crate states a licence. None is under the MPL-2.0, the LGPL or the GPL alone. The crates whose
+licence isn't MIT, Apache-2.0, a BSD, ISC, Zlib, Unicode or OFL:
+
+* encase, encase_derive, encase_derive_impl: **MIT-0** (MIT No Attribution: no condition at all);
+* hexf-parse: **CC0-1.0** (a public-domain dedication: no condition);
+* blake3 (CC0-1.0 OR Apache-2.0 OR Apache-2.0 WITH LLVM-exception) and constant_time_eq (CC0-1.0 OR
+  MIT-0 OR Apache-2.0): used under Apache-2.0;
+* self_cell (**Apache-2.0 OR GPL-2.0-only**): used under Apache-2.0; the GPL is only the other choice;
+* aho-corasick, byteorder, byteorder-lite, memchr, termcolor, winapi-util (Unlicense OR MIT) and adler2
+  (0BSD OR MIT OR Apache-2.0): used under MIT.
+
+Outside the crates: GCC's runtime library is GPL-3.0-or-later WITH GCC-exception-3.1 (the exception lets a
+program linked with it be distributed under the program's own terms when its code was compiled by GCC or
+by a compiler not based on GCC, as rustc's LLVM is, and asks for no notice), and the MinGW-w64 runtime is
+under its own BSD-style licence with the notices its file lists (getopt's ISC-style one, the NetBSD
+Foundation's BSD-2-Clause, gdtoa's (Lucent), Sun's, musl's MIT, and a note on the Cephes code), all
+carried word for word. The LGPL that file names is for some header and IDL files MinGW-w64 imported from
+Wine; this build compiles no C against them (its only C or assembly is blake3's four `.S` files, which
+include no header). The font is OFL-1.1.
+
+### Not covered
+
+* Copyright lines inside crates' source files (a file's header, such as the zlib notice at the top of
+  bevy_mikktspace's `generated.rs`): cargo-about takes whole licence files only, so those crates are
+  under their licence file or the standard text, as above.
+* The Rust standard library's own dependencies one by one: the paragraph points to the toolchain's
+  `COPYRIGHT-library.html` (1.4 MB, every platform's) instead of copying it.
+* Licence files the crates keep for their tests or documentation (crossbeam-channel's
+  `LICENSE-THIRD-PARTY`, for its tests ported from Go; ttf-parser's and fontdb's test fonts; winit's
+  and petgraph's pictures; cosmic-text's fonts, which it doesn't build in): none of that is in the exe.
+* The MSVC file is made and read here, but no MSVC build exists yet (no MSVC linker on this machine):
+  #766's first package is the first exe it goes with.
+
+### How it was checked
+
+#817's branch (GNU toolchain, build slot 1):
+
+* MinGW-w64's and GCC's code in a GNU exe: `nm` on the debug `bf_play.exe` (its symbols are kept) lists
+  libgcc's unwinder (`_Unwind_RaiseException` ...) and integer helpers (`__udivti3`, `___chkstk_ms`),
+  MinGW-w64's start-up (`__tmainCRTStartup`, `_pei386_runtime_relocator`), TLS callbacks and math
+  (libmingwex's `acos`, `exp2`, `log1p` ...), and no `pthread_*`: winpthreads is on the link line but
+  none of its code is used. The release exe is stripped, so it was read in the debug one.
+* Both targets' files made with the command above: no warning; 321 and 320 crates, each list the same as
+  `cargo tree -e normal --target <target>`; 137 licence texts; no text taken from a source file after
+  the moxcms and pxfm clarifications; every clarified crate under its file (Microsoft's copyright, the
+  libm and musl copyrights, glam's three ports, Sam Lantinga's zlib notice, the Unicode licence). Two runs
+  byte for byte the same.
+* `rustc --print link-args` for the GNU target: `-lgcc_eh`, `-l:libpthread.a`, `-lmingw32`, `-lmingwex`,
+  `-lmsvcrt` ... (the `nm` above shows what of them is used).
+* `tools/package.ps1` end to end (GNU toolchain, release build): the notices written before the build
+  (317,096 bytes, 321 crates), then the zip, `BruteForceReloaded-v0.1.0-windows-x64.zip`, 32,621,677
+  bytes (31.1 MB), with the five files: `BruteForceReloaded.exe` 96,292,352 bytes, `README.txt` 6,925,
+  `LICENSE.txt` 1,083, `CHANGELOG.md` 7,436, `THIRD-PARTY-NOTICES.txt` 317,096. Unzipped: the notices
+  have Windows line ends only (6,685 lines), no byte-order mark, 20 characters outside ASCII (copyright
+  signs, and a name with Polish letters), and the same text as cargo-about's own output but for line
+  ends.
+* With libm's clarification checksum changed by hand, package.ps1 stopped before the build with
+  cargo-about's warning ("failed to validate all files specified in clarification for crate libm") and
+  made no zip.
+* The templates and about.toml with Windows line ends, as a Windows checkout has them: the same file.
+* `cargo build --bins` (with `publish = false` in viewer/Cargo.toml): no warning.

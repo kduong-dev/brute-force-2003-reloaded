@@ -6,6 +6,9 @@ description = "Brute Force viewers and playable demo from the original game arch
 # `cargo run` opens the character viewer; src/bin/play_*.rs are modules of bf_play, not programs
 default-run = "bf_viewer"
 autobins = false
+# Never published to crates.io. It also tells cargo-about that this crate is Reloaded's own, not a third
+# party's (tools/package/about.toml `private`, #817): its licence is the repository's LICENSE.
+publish = false
 
 [dependencies]
 # Pinned: Bevy changes its API every release; upgrade deliberately.
