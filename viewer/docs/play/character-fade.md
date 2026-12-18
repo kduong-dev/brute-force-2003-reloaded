@@ -34,7 +34,7 @@ Who sets it:
 | the Phase's start FUN_0013eb20 | the fade-out over the `<phase>` block's fade-out (+0x73c, then +0x734 = 1) | `CharFade::fade_out` (play_phase.rs) |
 | the Phase's move FUN_0013eb70 | gone at once (+0x734 = 3, +0x73c = 0, +0x738 = 0), then the fade-in over its length (state 0) | `CharFade::fade_in_from_nothing` (play_phase.rs) |
 | a warp FUN_00200480 (a living character) and a spawn-trigger's copy (FUN_00209620, its h_eeae96e7: the tutorial's 2 s farcast fade-in) | a fade-in from nothing | **not wired**: play_triggers.rs `warp` and `spawn_copy` still draw them whole |
-| FUN_0008a000 | a fade-in over 4 s beside an effect (DAT_0046d064) | not traced further, not wired |
+| FUN_0008a000, on a character just placed again (FUN_0008ada0, from FUN_0008ab50 and FUN_0008acb0) | the effect type h_fbf2fc76 (the ALE effect `teleport_activate`, the sound h_09020c30) at its node and, when the type was made, a fade-in from nothing over 4 s; the type is in the campaign's and the tutorial's object types only, so a multiplayer map gets neither | its callers not traced further; not wired |
 | FUN_0011bd00's death branch | the corpse's fade-out before its removal | not modelled: Reloaded's corpses stay |
 
 ### In Reloaded

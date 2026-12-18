@@ -18,8 +18,11 @@
 //!    (FUN_0013eb20: char+0x73c, then +0x734 = 1) and its move hides him and fades him in over the
 //!    fade-in (FUN_0013eb70: +0x734 = 3, +0x73c = 0, +0x738 = 0, then +0x73c, +0x734 = 0);
 //!  - a warp-trigger's living character and a spawn-trigger's copy fade in from nothing (FUN_00200480,
-//!    play_triggers.rs `warp` and `spawn_copy`), and FUN_0008a000 fades a character in over 4 s beside
-//!    an effect (not traced further). **Not wired yet**: those fades still aren't drawn;
+//!    play_triggers.rs `warp` and `spawn_copy`), and FUN_0008a000 fades a character just placed again
+//!    (FUN_0008ada0, from FUN_0008ab50 and FUN_0008acb0: not traced further) in from nothing over 4 s,
+//!    with the effect type h_fbf2fc76 (`teleport_activate`) at its node, only where a level has that
+//!    type (the campaign's and the tutorial's, no multiplayer map's). **Not wired yet**: those fades
+//!    still aren't drawn;
 //!  - the death's branch of FUN_0011bd00 fades a corpse out over 2 / world+0xc5c s once its removal is
 //!    near (char+0x1a8 under that + 0.3) and returns 0 from state 3, which takes the corpse out. **Not
 //!    modelled**: Reloaded's corpses stay. Short of that branch the steps run on for the dead: a Seer

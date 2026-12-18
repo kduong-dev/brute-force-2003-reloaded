@@ -736,8 +736,8 @@ pub struct Skill {
     pub corpse: Option<Vec3>,
     /// the level's start points no character holds (FUN_0013eca0's test: none within 1.5 m across and
     /// 3 m up or down, the dead and the character itself counted), in the level's order, for a character
-    /// with the Phase: play_phase.rs `watch_points` sets it before the skills' frame, the Phase's toggle
-    /// picks from it (#206). Empty for everyone else
+    /// with the Phase: play_phase.rs `watch_points` sets it before the controls and again before the
+    /// skills' frame, the Phase's toggle picks from it (#206). Empty for everyone else
     pub free_starts: Vec<phase::Spot>,
     /// damage the skill's character deals itself this frame, (amount, damage type): FUN_00223160
     /// with no attacker, which the Molotov Mutant's +0x138 (FUN_0013dce0) calls with 500 FLAME as

@@ -71,7 +71,8 @@ The free ones, in the level's order, are counted, and one is drawn by the game's
 0x19660d + 0x3c6ef35f, **mod the count**, 0x13ee1c). The destination is the point's place with **his own
 rotation**: the point's facing is ignored, he keeps his.
 
-Reloaded's systems: `watch_points` (after the characters' step, before the skills' frame) lists the free
+Reloaded's systems: `watch_points` (before the controls, for the toggles an AI goal or `BF_TEST_NPC_SKILL`
+sends ahead of the skills' frame, and again after the characters' step, before the skills' frame) lists the free
 points into `Skill::free_starts` of each character with the Phase, over the player, the squad and the NPCs
 (not an absent, a stand-in or a vaporised one); the toggle draws among them. The draws come from a copy of
 the LCG of the Phase's own (`DRAWS`, from 0 at each map's start, play.rs `setup`), so a Phase doesn't move
@@ -132,13 +133,20 @@ object does, so a deathmatch Phase is silent; a test session (`--test`) loads m0
 its weapon levels' (play_testmap.rs `load_weapon_data`), and there h_01e79e0c is heard at both places. The
 spec's "at his feet's place" (§3.7) is the code's node: his root.
 
-`seerez` is one cone, seerez_Cone.emt, over 0.5 s: about 30 particles **4.3-5.2 m out** (MinRadius 4.58 and
-MaxRadius 4.90 at its start, both shrinking to ~0.1-0.2 by 0.4 s) flying **in** at 11.9 m/s (slowing to 0 by
+`seerez` is one cone, seerez_Cone.emt, over 0.5 s: about 30 particles **4.26-4.90 m out** (the cone's spawn
+0x2aa190: MinRadius + r x (MaxRadius - MinRadius), r in [-1, 1), with MinRadius 4.58 and MaxRadius 4.90 at its
+start, both shrinking to ~0.1-0.2 by 0.4 s) flying **in** at 11.9 m/s (slowing to 0 by
 0.28 s), 0.6-1.5 s each, the small-flare quads (facing 3, additive by their colour) light blue turning purple
 and up to 2.4 m: a white-blue flare gathering on him, then a purple haze through him (take01, both views).
 Since #206 `ale_fx.rs` starts this effect's particles where the game's cone spawn (0x2aa190) puts them
 (`GAME_SPAWNS`, `Compiled::spawned`); from the emitter, as Reloaded's own reading starts an unattached cone's,
-they flew out along the ground from his root.
+they flew out along the ground from his root. `GAME_SPAWNS` matches the effect by its name, so the campaign's
+`seerez` changed with it wherever it is started under the effect object's rules: the spawn-triggers' copies of
+a `seerez` object (play_triggers.rs `spawn_copy`: 97 on m02_a, m02_b, m02_c, m04_a, m04_c, m05_d, m07_a, m07_b
+and m07_c, m02_a's h_097939ae copying h_f6f2edf5 among them) and `BF_TEST_EFFECT`'s and the editor's now start
+4.26-4.90 m out and fly in. That is probably more faithful there too, as 0x2aa190 is the game's spawn for every
+cone, but it isn't compared with a campaign take. A level's placed `seerez` (`load_placed`) had the game's spawn
+already, and every other effect is unchanged.
 
 ### Reloaded's own choices (spec §8: not filmed, the code doesn't settle them)
 
@@ -218,6 +226,8 @@ BF_MATCH=0.5,-,3`) give the same frames, none different.
   seeded the game's state, and `BF_TEST_PHASE_POINT` stands in for that.
 * **An NPC Seer's stamina** refills while his Phase is on (play_enemies.rs `refill` refills an NPC's stamina
   whatever the skill does; the off showed 70.10 where the player's 68.00): the NPCs' refill, not the Phase's.
+* **The campaign's `seerez`** changed with the Phase's (`GAME_SPAWNS` goes by the name, above, "The effect"):
+  its spawn-trigger copies now start 4.26-4.90 m out and fly in; not compared with a campaign take.
 * **Not filmed**: the stick, a shot or a grenade during the chain (Reloaded holds them), a Seer killed in his
   fade (the death handler's off and the fade going on are the code's, not checked against a take), the Seer
   Coven's three types (the same block, not run).

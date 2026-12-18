@@ -512,12 +512,17 @@ pub fn holds(p: &Player) -> bool {
 }
 
 /// The systems: `hands_busy` after the controls and the hooks that fire or aim, before the characters'
-/// step; `watch_points` after it (the characters are where the step left them), before the skills'
-/// frame, whose toggle reads the points; `show_rez` after the skills' frame (whose toggle and update ask
-/// for the effects), before the effects start, as play_effect_skills.rs's `fire_effects`. None is an
-/// `OnEnter` system (play_corpse_eater.rs's notes): the draws start over in play.rs `setup`.
+/// step; `watch_points` twice, once after the player's spawn and before the controls (for the toggles
+/// `skills::send` makes before the skills' frame: `BF_TEST_NPC_SKILL` in the skills' input, the AI's
+/// goals in the characters' step, which would otherwise read the last frame's points, or none on a
+/// character's first frame) and once after the step (the characters are where the step left them),
+/// before the skills' frame, whose toggle reads the points; `show_rez` after the skills' frame (whose
+/// toggle and update ask for the effects), before the effects start, as play_effect_skills.rs's
+/// `fire_effects`. None is an `OnEnter` system (play_corpse_eater.rs's notes): the draws start over in
+/// play.rs `setup`.
 pub fn plugin(app: &mut App) {
     app.add_systems(Update, (hands_busy.after(read_input).after(squad_control).after(ammo::test_trigger).before(update_player),
+                             watch_points.after(spawn_player).before(read_input),
                              watch_points.after(update_player).before(skills::update_skills),
                              show_rez.after(skills::update_skills).before(super::scenery::SceneryStep))
         .run_if(in_state(AppState::Playing)));
