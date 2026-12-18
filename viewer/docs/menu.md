@@ -80,46 +80,129 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     CAMPAIGN TYPE's buttons are: the main menu's `h_18653c47` has a line break for its two-line
     box), with the descriptions the game's main menu gives the two entries (`h_163f7c9d`,
     `h_1e9ff6eb`; their line breaks, made for the main menu's 270-unit box, are made spaces so the
-    216-unit box wraps them). No RESUME LAST, and no System Link group (no saves, no network
-    play).
+    216-unit box wraps them) in Reloaded's words for the Xbox ones, the panels' (the product
+    owner's call on #785, after D2; `play_multiplayer_menu.rs` `reloaded_words`): "Play
+    head-to-head, up to 4 players on one PC, or up to 8 players over a network." and "Fight against
+    friends, each commanding different squads.  Play up to 4 players on one PC, or up to 8 players
+    over a network." ("on one Xbox console", "over System Link" in the game's). No RESUME LAST, and
+    no System Link group: HOST SESSION and JOIN SESSION are on the mode's panel (#785, below).
   * **No heading band** (the product owner's choice). CAMPAIGN TYPE's two bands, SINGLE XBOX
     CONSOLE (`h_1cc9f852`, at (70, 118)) and SYSTEM LINK (`h_0e49a355`, at (70, 246)), are both
-    left out of the submenu: the descriptions shown with the buttons are the game's main-menu
-    texts, and they mention System Link ("Play head-to-head, up to 4 players on one Xbox
-    console, or up to 8 players over System Link"), which a SINGLE XBOX CONSOLE band over them
-    would contradict. The buttons stay where CAMPAIGN TYPE's data puts them, (80, 152) and (80,
+    left out of the submenu: the descriptions shown with the buttons speak of both ways of playing
+    ("... up to 4 players on one PC, or up to 8 players over a network"; the game's said "Xbox
+    console" and "System Link"), which a band over them would contradict. The buttons stay where CAMPAIGN TYPE's data puts them, (80, 152) and (80,
     180), not moved up into the band's place, so the panel is bare above them.
-  * A goes on to SELECT MISSION for the mode (#420's order, the game's own: the map first), whose
-    A goes on to the mode's rules panel, then **SELECT SQUAD** and **JOIN SQUAD DEATHMATCH**, then
-    the map (the game's mode panel, split-screen / System Link, is still skipped, as it was from
-    the main menu). Up and down
-    move, B (Esc, Backspace) goes
-    back to the main menu on MULTIPLAYER, with no sound of its own. SELECT MISSION's B goes back
-    to the submenu **on that mode**; a match's end comes back to its SELECT MISSION, so B, B
-    from there walks on to the submenu and the main menu on MULTIPLAYER. A campaign mission's
+  * A goes on to **the game's panel for the mode** (#785, below) with the select sound, its title
+    typing in; its local match goes on to SELECT MISSION (#420's order, the game's own: the map
+    first), then the mode's rules page, then **SELECT SQUAD** and **JOIN SQUAD DEATHMATCH**, then
+    the map. Up and down move, B (Esc, Backspace) goes back to the main menu on MULTIPLAYER, with
+    no sound of its own. The panel's B comes back here **on that mode**, and SELECT MISSION's B
+    goes back to the panel; a match's end comes back to its SELECT MISSION, so B, B, B from there
+    walks on to the panel, the submenu and the main menu on MULTIPLAYER. A campaign mission's
     Quit (the pause menu's or the end screen's) goes to the main menu on CAMPAIGN (#312; the pause
     menu's QUIT in a match goes there too, #40, [play/pause-menu.md](play/pause-menu.md)).
     **Backspace does nothing in a map** (a campaign mission, a deathmatch or a squad deathmatch)
     since 2026-12-16, the product owner's call: it leaves only a test session, pressed twice
     ([play/test-map.md](play/test-map.md)). The submenu opens on
     DEATHMATCH every time it's entered from the main menu (the product owner's choice; CAMPAIGN
-    TYPE too opens on its first button). Coming back from SELECT MISSION it's on that mode.
+    TYPE too opens on its first button). Coming back from the mode's panel it's on that mode.
   * The mouse works here as on the main menu and the campaign path's screens: each button has an
     invisible target on its data box; pointing at it selects it (the move sound) and a click
     selects it and goes on. The pad's d-pad, A and B and START (which selects) are the others'.
-* **The match's screens** (#420, `play_multiplayer_menu.rs` `Setup`, `Teams`, `play_match.rs`):
-  the demo's own, in the order the product owner asked for: the map's SELECT MISSION first, then
-  **MATCH SETUP**, then **SELECT SQUAD**, then **SELECT MEMBER**. The game has none on this path
-  (its DEATHMATCH and SQUAD DEATHMATCH panels lead to a mode and a map), so their words, rows and
-  values are the demo's, the product owner's choices, drawn as the submenu is (CAMPAIGN TYPE's
-  panel, the typed title style, the menu's fonts, colours and outline), each row's label left and
-  value right, the selected row in the menu's selected colour; Left / Right change a row's value,
-  Up / Down move between rows, A goes on and B back, and the choices are kept across screens.
-  * **The rules panel** (`Setup`): the mode's own word as the title (the game's, so DEATHMATCH's
-    page says DEATHMATCH), the game's rule line under it ("Match ends when score limit or time
-    limit is reached."; kill limit in deathmatch), then **SCORE LIMIT:** (NO LIMIT, 5, 10, 15, 20,
-    25) above **TIME LIMIT:** (5:00 to 30:00, then NO LIMIT; 5:00 by default, as the game opens),
-    and squad deathmatch's tip line ("Kill all members of the enemy squad to score a point!").
+* **The mode's panel** (#785, `play_multiplayer_menu.rs` `build_panel`, the product owner's D1):
+  the submenu's DEATHMATCH opens the game's **DEATHMATCH TYPE** (game-options `h_1854a812`) and SQUAD
+  DEATHMATCH its **SQUAD DEATHMATCH TYPE** (`h_ec00d7fa`), the panels the game's own main menu
+  entries open, drawn from their records as CAMPAIGN TYPE is (the same helpers,
+  `play_campaign_menus.rs`): the panel (`h_ff6b96da`), the typed title (the game's DEATHMATCH TYPE,
+  `h_f8be0208`, and SQUAD DEATHMATCH TYPE, `h_0e4d51e2`; 484 × 38 at (90, 50)), the two bands
+  (232 × 24 at (70, 118) and (70, 246), style `h_e8b4c2d6`: the word right-aligned over the style's
+  100 100 160 fill at alpha 160, fading in), the three buttons (200 × 20, style `h_ea5acf71`): the
+  mode's word (DEATHMATCH `h_f4475e09`, SQUAD DEATHMATCH `h_0e51acdd`) at (80, 152) under the first
+  band, **HOST SESSION** at (80, 280) and **JOIN SESSION** at (80, 308) under the second, the
+  selected one in `color-selected` with its echo; each button's description in the box at (314,
+  118), 216 × 254, and A Select / B Back. The animations and sounds are CAMPAIGN TYPE's. Up / Down
+  step from the first button over the band gap to HOST SESSION (the error sound at the ends); the
+  panel opens on its first button (0x100d10: the game's menus open on their first selectable item);
+  the mouse points and clicks its buttons as on the submenu.
+  * **Reloaded's words** (the product owner's D2): the bands say **LOCAL PLAY** and **NETWORK
+    PLAY** for the game's SINGLE XBOX CONSOLE (`h_ee9aa66d`) and SYSTEM LINK (`h_f30ddf1d`), and the
+    host and join descriptions "over a network" for "over System Link" (`h_e217041e`, `h_f14107c8`,
+    `h_ea6ce8a4`, `h_f93aeb72`: "Setup a multiplayer Deathmatch game of 2 to 8 players over a
+    network."). The rest is the game's words: the local descriptions ("A split-screen match with 2
+    to 4 players.  Form teams or go it alone by selecting No Allegiance.", `h_ef4e57f8`; SQUAD
+    DEATHMATCH's `h_0c47358c` with its own line breaks) and the buttons. The layout is the records'.
+  * The first button is the local match, the game's sequence (`h_1609e51b`: SELECT MISSION,
+    DEATHMATCH RULES, JOIN; `h_eb78e16e`: SELECT MISSION, SQUAD DEATHMATCH RULES, SELECT SQUAD,
+    JOIN): A goes on to SELECT MISSION with the select and open sounds (the error sound if the level
+    list has none of the mode's maps). B goes back to the submenu on the mode, with no sound of its
+    own.
+  * **HOST SESSION** and **JOIN SESSION** open the game's message box (`h_0ec41ef2`) alone over the
+    background, as the campaign path's boxes are: "Attention" and Reloaded's line, "Hosting a
+    network session isn't available yet." / "Joining a network session isn't available yet.", with
+    A Accept alone. A (START, or a click on Accept) closes it, back on the panel on that button
+    (its title whole: a step back), with the select sound; B does nothing (the box has A alone, as
+    the campaign path's refusals). Until hosting and joining land (#788, #789).
+* **The match's screens** (#420, #785, `play_multiplayer_menu.rs` `Setup`, `Teams`,
+  `play_match.rs`): in the order of the game's local sequences, the map's SELECT MISSION first,
+  then the mode's **rules page**, then **SELECT SQUAD** (squad deathmatch), then the **join
+  page**. The rules page is drawn from the game's records since #785; SELECT SQUAD and the join
+  page are still Reloaded's drawing of the game's pages (#420): the game's words where the string
+  table has them, drawn as the submenu is (CAMPAIGN TYPE's panel, the typed title style, the
+  menu's fonts, colours and outline), each row's label left and value right, the selected row in
+  the menu's selected colour. Left / Right change a row's value, Up / Down move between rows, A
+  goes on and B back, and the choices are kept across screens.
+  * **The rules page** (`Setup`, #785): the game's **DEATHMATCH RULES** (game-options
+    `h_f7b53d0d`) or **SQUAD DEATHMATCH RULES** (`h_ff959b89`), drawn from its record: the panel
+    (`h_e462c760`, OPTIONS' wide one), the typed title (the game's DEATHMATCH RULES, `h_04347380`,
+    and SQUAD DEATHMATCH RULES, `h_081d8bb5`; #420's page said the mode's word), the rule line at
+    (70, 118), 462 × 24 (style `h_1abb17bc`, centred, in its normal colour 30 110 150: a static
+    text is enabled unless its controller disables it, FUN_000ee640, and the pages' item init
+    0xf49c0 doesn't; "Match ends when kill limit or time limit is reached.", `h_edd570fa`, "score
+    limit" in squad deathmatch, `h_e46ff524`), then **SCORE LIMIT:** (`h_115f07ed`; `h_e0317c75` in
+    squad deathmatch) at (70, 160) and **TIME LIMIT:** (`h_12587991`) at (70, 200), 210 × 30,
+    right-aligned in the heading font at 24 points (style `h_14256054`: 30 110 150, the selected one
+    215 236 251 with its echo, no pulse), each with its value spinner at (320, y), 210 × 30 (style
+    `h_0fec4300`): the value centred with a black shadow in 26 108 133, the selected row's in 167
+    217 255 between the spinner's arrows (its `texture-1`, `h_158f87c1`, 32 × 32 at the box's edges,
+    the right one mirrored: a button's buddies take its selected bit, 0x1094e0), and the selected
+    row's description at (74, 288), 456 × 84 (DEATHMATCH: "First player or team to reach the limit
+    of kills wins!", `h_13eb63fb`, and "Set the maximum time limit.  The player or team with the
+    most kills wins.", `h_117b1846`; SQUAD DEATHMATCH: "Kill all members of the enemy squad to
+    score a point!", `h_f0201e83`, and "Set the maximum time limit.  The squad with the highest
+    score wins.", `h_1bec7b7d`), and A Select / B Back. The labels and values slide and fade in, the
+    descriptions fade in, the title types; the first label's slide sound as it opens.
+    * **The values are the game's**: SCORE LIMIT is NO LIMIT (`h_0e5c5893`), then 5 to 50 in fives,
+      to 15 in squad deathmatch (FUN_000efe40, the spinner's fill as the page opens); TIME LIMIT
+      5:00 to 60:00 in fives, with no NO LIMIT (FUN_000eff50; #420's had NO LIMIT and stopped at
+      30:00). The game keeps them in the session's match rules (session+0x5a8: the score at +0, the
+      minutes at +4, written by the spinners' change handlers FUN_000efcd0 / FUN_000efd40), which
+      the session starts at 0 (FUN_00079e70): NO LIMIT, and 5:00 shown (0 isn't one of the time's
+      values, so its spinner stays on its first) and played. Left / Right step the selected row's
+      value and **hold at the ends** (the item init 0xf49c0 clears both rules spinners' wrap bit;
+      #420's wrapped), with the change sound only when the value moved (0x10c410: an end is
+      silent). A value is kept by value, as the game's fill selects it: a deathmatch's 50 shows NO
+      LIMIT on the squad deathmatch page, and plays as what's shown (Reloaded's choice). The game
+      likely keeps the 50 there, but that is an inference, not traced: its session is built once
+      (FUN_00079e70, its one caller at 0x684af in the app's start-up), and no reset of the session's
+      rules on a change of mode was found.
+    * **BOT SQUADS:** (the product owner's D4: Reloaded's own row, deathmatch only, as #420 first
+      had): under TIME LIMIT, its button at (70, 240) and its spinner at (320, 240), copies of TIME
+      LIMIT's items (their styles and animations) a row lower, its description in theirs; **NONE**,
+      1, 2, 3 (`play_bots.rs` `SQUADS_MAX`), **1 by default** (`BOTS_DEFAULT`, the product owner's
+      call on #785: a deathmatch from the front end has someone to fight unless the row is set to
+      NONE; the first round had NONE); its description "Add squads of bots to
+      the match.  Each squad of four fights you and every other squad." It is handed to
+      `Rules::bots`: that many squads of four bots on TEAM1-TEAM3 (`play_bots.rs` `spawn`, logged
+      `bots: squad <n> of <bots>: 4 characters on team <t>`), so one player with bots may start (the
+      game needs two players). Squad deathmatch has no such row: its other team is the AI squad.
+    * The page opens on SCORE LIMIT from SELECT MISSION (0x100d10: the first selectable item) and
+      keeps its row coming back from SELECT SQUAD or the join page. A selected label's echo runs
+      from when its row was selected: a value's change doesn't start it again. Its rows have no
+      mouse targets (the keys and the pad).
+    * Not done: the game's selected spinner pulses (its style leaves the selection pulse on,
+      FUN_000fbdd0, and its arrows' colour block, 0x10c600), and its arrows slide and fade in with
+      it; here the selected value and its arrows stand still at their colours, the arrows at full
+      from the first frame.
   * **SELECT SQUAD** (`Teams`), the game's page, shown in squad deathmatch only: **Team 1** and
     **Team 2** with their squads' names in the game's body font (as its page has them) between
     arrows (on the selected row only), **VS** between them. Each team is assigned one of nine
@@ -173,11 +256,13 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     the tally going on (the line `match: round <n>: <side> wiped: the next round`; a deathmatch
     has no round). A map
     started any other way (`BF_MAP`, the test tools, the map editor) has no rules, and a mission's
-    map never sees them (`damage::multiplayer_map`). `BF_MATCH`'s bot squads
-    (`play_bots.rs` `spawn`) still add one to three more, on TEAM1-TEAM3, for a match started without the front end.
-  * Test hooks: `BF_MENU_SCREEN=setup`, `teams` or `members` (`BF_MENU_PICK=0|1` for DEATHMATCH's
-    or SQUAD DEATHMATCH's, and on `members` the row it opens on; `BF_MENU_SQUAD=<n>`: Team 1's
-    squad), with
+    map never sees them (`damage::multiplayer_map`). The rules page's BOT SQUADS (deathmatch) and
+    `BF_MATCH`'s bot squads (a match started without the front end) add one to three squads of bots
+    (`play_bots.rs` `spawn`), on TEAM1-TEAM3.
+  * Test hooks: `BF_MENU_SCREEN=dm_type` or `sdm_type` (#785: the mode's panel, `BF_MENU_PICK=0|1|2`
+    the button it's on: the local match, HOST SESSION, JOIN SESSION), `setup`, `teams` or `members`
+    (`BF_MENU_PICK=0|1` for DEATHMATCH's or SQUAD DEATHMATCH's, and on `members` the row it opens
+    on; `BF_MENU_SQUAD=<n>`: Team 1's squad), with
     `BF_MENU_GO` playing that mode's first map through the screens, `BF_MENU_PRESS` to drive them,
     `BF_CAPTURE` for their frames; `BF_MATCH="<minutes>,<kills>,<squads>,<team 1>,<team 2>"`
     (e.g. `0.05,-,1` for three seconds and a bot squad, `0.5,-,0,1,2` for Brute Force's squad
@@ -800,15 +885,17 @@ DEMOS logs that they are missing and plays the error sound, staying on the title
 When the menu is skipped: whenever `BF_MAP` or a test hook (`BF_CAPTURE`, `BF_TEST_GOTO`, …) is
 set, or with `BF_NO_MENU=1` (`BF_MENU_PRESS` without `BF_MAP` shows it, with `BF_CAPTURE` too).
 Test hooks: `BF_MENU_SHOT=<file.png>` saves the menu and quits;
-`BF_MENU_SCREEN=title|main|multiplayer|setup|teams|members|dm|sdm|loading|editor|options|demos|demos_menu|demos_videos` (or the
+`BF_MENU_SCREEN=title|main|multiplayer|dm_type|sdm_type|setup|teams|members|dm|sdm|loading|editor|options|demos|demos_menu|demos_videos` (or the
 campaign path's `campaign|profile|slot|name|difficulty|join`, or the map editor's menu's
 `editor_menu|editor_create|editor_name|editor_load|editor_delete|editor_rename|editor_import`) with
 `BF_MENU_PICK=<n>` picks the screen and entry:
 `main`, the main menu: 0 CAMPAIGN, 1 MULTIPLAYER, 2 EDITOR, 3 OPTIONS, 4 CREDITS (**#310 moved
 these**: it was 1 DEATHMATCH, 2 SQUAD DEATHMATCH, 3 EDITOR, 4 OPTIONS, 5 CREDITS); `multiplayer`,
-the MULTIPLAYER submenu: 0 DEATHMATCH, 1 SQUAD DEATHMATCH; `setup`, `teams` and `members`, the
-match's screens (#420: its two limits, its two teams' squads, its member; `BF_MENU_SQUAD=<n>`
-picks TEAM 1's squad); `dm` and `sdm`, SELECT MISSION of the
+the MULTIPLAYER submenu: 0 DEATHMATCH, 1 SQUAD DEATHMATCH; `dm_type` and `sdm_type`, the mode's
+panel (#785, DEATHMATCH TYPE / SQUAD DEATHMATCH TYPE): 0 the local match, 1 HOST SESSION, 2 JOIN
+SESSION; `setup`, `teams` and `members`, the
+match's screens (#420: its rules page, 0 DEATHMATCH RULES, 1 SQUAD DEATHMATCH RULES, its two teams'
+squads, its member; `BF_MENU_SQUAD=<n>` picks TEAM 1's squad); `dm` and `sdm`, SELECT MISSION of the
 deathmatch arenas / the squad deathmatch maps (as before #310), the pick being the map;
 `editor` is the main menu on EDITOR; `options`, the OPTIONS screen (#507) on the tab n (0 AUDIO
 .. 4 LANGUAGE; a tab without rows gives the first with); the map editor's menu (#309):
@@ -823,8 +910,8 @@ IMPORT LEVEL on level n; each with the main menu's selection on EDITOR for the w
 submenu (0 Amped 2, 1 Fable, 2 Phantasy Star, 3 Sudeki, 4 Halo 2) — a press during an animation
 is ignored, as CDX ignores input while its list moves;
 `BF_MENU_SHOT_FRAME=<n>` takes the shot at frame n (screenshots step a fixed 1/60 s a frame, to
-catch the animations); `BF_MENU_GO=1` plays the picked map (on `multiplayer`: the picked mode's
-first map), or on EDITOR opens the map editor on the test map, the editor's menu's TEST LEVEL (the
+catch the animations); `BF_MENU_GO=1` plays the picked map (on `multiplayer`, `dm_type`,
+`sdm_type` or `setup`: the picked mode's first map), or on EDITOR opens the map editor on the test map, the editor's menu's TEST LEVEL (the
 screenshot hook runs on into it);
 `BF_MUTE=1` keeps the front end silent (#447: the menu music, the menu sounds and the opening
 and credits movies' sound start nothing; it was read only by the map's sound, so a muted run that
@@ -855,9 +942,10 @@ BF_MENU_PRESS="a@0.5;a@2.0;a@4.7;a@7.3;a@12.5;a@15.7;a@18.3;a@27.8" BF_MENU_FRAM
   BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # EDITOR (two downs) > TEST LEVEL (three downs, #309), the map editor, back to the editor's menu
 # on TEST LEVEL after 130 frames, B to the main menu, then MULTIPLAYER > DEATHMATCH's first arena
-# through MATCH SETUP and JOIN (the presses' clock runs in the menu and LOADING only, and the
-# editor's LOADING takes about 11 s of it: the second set waits it out)
-BF_MENU_PRESS="a@0.5;down@1.0;down@1.5;a@2.5;down@3.5;down@4.0;down@4.5;a@5.5;b@25;up@26;a@27;a@28;a@29;a@30;a@31" \
+# through DEATHMATCH TYPE, DEATHMATCH RULES and JOIN (#785 added the panel's A, and the match has
+# BOT SQUADS' default, one squad of bots; the presses' clock runs in the menu and LOADING only, and
+# the editor's LOADING takes about 11 s of it: the second set waits it out)
+BF_MENU_PRESS="a@0.5;down@1.0;down@1.5;a@2.5;down@3.5;down@4.0;down@4.5;a@5.5;b@25;up@26;a@27;a@28;a@29;a@30;a@31;a@32" \
   BF_TEST_BACK=130 BF_CAPTURE=cap BF_CAPTURE_FRAMES=140 BF_MENU_FRAMES=800 BF_TOOLS_LOG=1 BF_MUTE=1 BF_BACKGROUND=1 \
   BF_MAPS_DIR=<a scratch folder> cargo run --bin bf_play
 # a screenshot in the editor, opened from the menu's EDITOR (TEST LEVEL's map)
@@ -872,15 +960,34 @@ BF_MENU_PRESS="a@0.5;down@1.0;down@1.5;a@2.5;down@3.5;a@4.5;x@5.5;n@7.0;delete@8
   BF_MENU_FRAMES=330 BF_CAPTURE=cap BF_MUTE=1 BF_BACKGROUND=1 BF_MAPS_DIR=<a scratch folder> cargo run --bin bf_play
 # screenshots of the editor's menu's screens (BF_MENU_PICK: the entry, the ground, the saved map, the level)
 BF_MENU_SCREEN=editor_delete BF_MENU_PICK=3 BF_MENU_SHOT=delete.png BF_MAPS_DIR=<a scratch folder> BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
-# MULTIPLAYER > DEATHMATCH > the first arena (mp1) through MATCH SETUP and JOIN (#420), back to
-# its SELECT MISSION after 70 map frames (10 captured, after the warm-up), then B back through the
-# submenu and the main menu to the title (up by menu frame 240)
-BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;a@6.5;b@14;b@15;b@16" BF_TEST_BACK=70 BF_MENU_FRAMES=280 \
+# MULTIPLAYER > DEATHMATCH > DEATHMATCH TYPE's local match > the first arena (mp1) through
+# DEATHMATCH RULES and JOIN (#420; #785 added the panel's A and B, and the match has BOT SQUADS'
+# default since #785, one squad of bots: the log's `bots: squad 1 of 1`), back to its SELECT
+# MISSION after 70 map frames (10 captured, after the warm-up), then B back through the panel, the
+# submenu and the main menu to the title (up by menu frame 270)
+BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;a@6.5;a@7.5;b@15;b@16;b@17;b@18" BF_TEST_BACK=70 BF_MENU_FRAMES=310 \
   BF_CAPTURE=cap BF_CAPTURE_FRAMES=100 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
-# the same through SQUAD DEATHMATCH (one more down in the submenu, and SELECT SQUAD after MATCH
-# SETUP; its first map is sdm_e40; the title up by menu frame 270)
-BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;down@3.5;a@4.5;a@5.5;a@6.5;a@7.5;a@8.5;b@16;b@17;b@18" BF_TEST_BACK=70 \
-  BF_MENU_FRAMES=300 BF_CAPTURE=cap BF_CAPTURE_FRAMES=100 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# the same through SQUAD DEATHMATCH (one more down in the submenu, and SELECT SQUAD after SQUAD
+# DEATHMATCH RULES; its first map is sdm_e40; the title up by menu frame 300)
+BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;down@3.5;a@4.5;a@5.5;a@6.5;a@7.5;a@8.5;a@9.5;b@17;b@18;b@19;b@20" BF_TEST_BACK=70 \
+  BF_MENU_FRAMES=330 BF_CAPTURE=cap BF_CAPTURE_FRAMES=100 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# the panels and the rules pages (#785): DEATHMATCH TYPE's HOST SESSION box (B does nothing, A
+# closes it), JOIN SESSION's, back to the local match, B to the submenu; SQUAD DEATHMATCH TYPE,
+# SELECT MISSION, SQUAD DEATHMATCH RULES: SCORE LIMIT to 15 and held there, TIME LIMIT held at 5:00
+# then 10:00, down past the last row (the error sound); B back through SELECT MISSION, the panel and
+# the submenu to the main menu
+BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;down@4.5;a@5.5;b@6.5;a@7.5;down@8.5;a@9.5;a@10.5;up@11.5;up@12.0;b@13.0;down@14.0;a@15.0;a@16.0;a@17.0;right@18.0;right@18.5;right@19.0;right@19.5;down@20.0;left@20.5;right@21.0;down@21.5;b@22.5;b@23.5;b@24.5;b@25.5" \
+  BF_MENU_FRAMES=400 BF_CAPTURE=cap BF_SOUND_LOG=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# a deathmatch on mp1 with one bot squad (#785): SCORE LIMIT 5, BOT SQUADS at its default, 1; four
+# kills credited, the player put beside the squad's fourth start point firing at the nearest
+# hostile: the log's `bots: squad 1 of 1` and `match over: 5 kills in ... s (the score limit)`, back
+# on SELECT MISSION
+BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;right@6.5;a@7.5;a@8.5" \
+  BF_MATCH_KILLS=4 BF_TEST_WARP="2,me,10,-18,-125,22" BF_TEST_AIM_HOSTILE=3 BF_TEST_HEALTH=5000 BF_MENU_FRAMES=330 \
+  BF_CAPTURE=cap BF_CAPTURE_EVERY=5 BF_CAPTURE_FRAMES=900 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# screenshots: DEATHMATCH TYPE on HOST SESSION; DEATHMATCH RULES (BF_MENU_PICK=1: SQUAD DEATHMATCH's)
+BF_MENU_SCREEN=dm_type BF_MENU_PICK=1 BF_MENU_SHOT=panel.png BF_MENU_SHOT_FRAME=200 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+BF_MENU_SCREEN=setup BF_MENU_PICK=0 BF_MENU_SHOT=rules.png BF_MENU_SHOT_FRAME=240 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # screenshots: the submenu on SQUAD DEATHMATCH; its first map straight away (BF_MENU_GO)
 BF_MENU_SCREEN=multiplayer BF_MENU_PICK=1 BF_MENU_SHOT=sub.png BF_MENU_SHOT_FRAME=120 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 BF_MENU_SCREEN=multiplayer BF_MENU_PICK=1 BF_MENU_GO=1 BF_MENU_SHOT=map.png BF_MENU_SHOT_FRAME=700 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
@@ -1093,6 +1200,51 @@ pad and mouse input (`BF_BACKGROUND` takes the pad and the mouse out; `BF_MENU_P
 same `Asked` the keys and the pad do, which the submenu reads as the other screens do), and not
 heard: the sounds (`BF_MUTE`); they're the calls CAMPAIGN's path makes.
 
+The modes' panels and rules pages were checked that way (#785; `BF_MUTE=1 BF_BACKGROUND=1`, a
+scratch `BF_SAVES_DIR`, 1280 × 720 frames). No footage of these pages exists, so their layout is
+the records', set beside CAMPAIGN TYPE's in #28's take01 (8.0 s and 10.0 s), which has the same panel:
+* **Screenshots** (`BF_MENU_SCREEN=dm_type|sdm_type`, `BF_MENU_PICK=0|1`, frame 200): the panel,
+  the typed title, the two bands with their lavender fill and right-aligned words (LOCAL PLAY,
+  NETWORK PLAY), the buttons, the description box and the legends at take01's places; SQUAD
+  DEATHMATCH TYPE fits the title's box. `BF_MENU_SCREEN=setup`, `BF_MENU_PICK=0|1` (frame 240):
+  DEATHMATCH RULES with SCORE LIMIT NO LIMIT, TIME LIMIT 5:00 and BOT SQUADS 1 (NONE in the first
+  round, before the product owner's call), SQUAD DEATHMATCH RULES with its two rows; the rule line,
+  the arrows and the description on the selected row. `BF_MENU_SCREEN=multiplayer`,
+  `BF_MENU_PICK=0|1` (frame 120): the submenu's descriptions in Reloaded's words ("... up to 4
+  players on one PC, or up to 8 players over a network."), wrapped in their box as before. "BOT SQUADS:" is wider than its 210-unit box: right-aligned, its first letter's ink
+  starts a few units left of the panel's inner edge (about x 63 against 66).
+* **The walk** (the panels' recipe above, 400 menu frames): the panel typing in (menu frame 66),
+  HOST SESSION's box (81 and 95: "Attention", the line, A Accept alone; B left it up), A back on
+  the panel on HOST SESSION with its title whole (105), JOIN SESSION (125 to 155), the submenu on
+  SQUAD DEATHMATCH (207), its SELECT MISSION (238), SQUAD DEATHMATCH RULES with the score stepped
+  to 15 and held (268 to 297), the time held at 5:00 then 10:00 (320), and B back through SELECT
+  MISSION (338), the panel with its title whole (353) and the submenu (368) to the main menu on
+  MULTIPLAYER (383). Its sound log: the select sound on each A and on the box's open and close,
+  the slide and the typing clicks as a screen opens, the move sound on Up / Down, the change sound
+  on each value moved and none at a held end, the error sound past the last row.
+* **The bot match** (the recipe above): `bots: squad 1 of 1: 4 characters on team 3`, the player
+  firing at the bot beside him, `match over: 5 kills in 16.7 s (the score limit): back to the
+  menu` (four credited, one made), back on mp1's SELECT MISSION; the rules page's frames before
+  JOIN show SCORE LIMIT 5, TIME LIMIT 5:00, BOT SQUADS 1 (the first round set it with a Right; the
+  second left it at its default: the same lines).
+* **Against main** (e49d7e6, `python tools/capture_diff.py frames`): the DM and SDM recipes above,
+  main's run with the same presses less the panel's A and B, so the screens line up. Before the
+  map only the panel's 15 frames and the rules page's 15 differ (DM: menu frames 43-57 and 73-87;
+  SDM: 58-72 and 88-102), and since the submenu's rewording its frames too (DM: 29-42); the 10 map
+  frames are the same, also with the DM's default bot squad (out of sight in them); after the map
+  the frames are the same 1 to 3 frames apart (the return's LOADING took longer in one run or the
+  other, both ways: the load's own time; the LOADING ring's last frames differ in phase) up to the
+  panel's B, and then the same screens. The campaign path's recipe (470 menu frames): 0 differ.
+  A walk through OPTIONS, the editor's menu and the submenu (320 frames): 0 differ before the
+  rewording; after it only the submenu's 36 frames, inside its description box (x 630-955, y
+  206-327 of the 1280 × 720 frame).
+* Unit tests (`cargo test --bin bf_play`): the rules' values (the game's), stepping and holding at
+  the ends, BOT SQUADS on deathmatch's page only (copies a row below TIME LIMIT's), 1 by default
+  and NONE below it, the panel's words and the submenu's, A on the submenu opening the panel and A
+  on HOST SESSION its box, the walks with the panel and the box in them.
+* Not tried: the mouse on the panel (`BF_BACKGROUND` drops it), real keys and pad; not heard: the
+  sounds (`BF_MUTE`).
+
 OPTIONS was checked that way (#507), with `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none
 BF_SETTINGS_LOG=1 BF_SOUND_LOG=1` (1280 × 720 frames, the 640 × 480 screen cut out and set beside
 the spec's stills of takes 02 and 03). The settings log's times stand at 0.00 in a front-end
@@ -1251,7 +1403,7 @@ what tells.
 * **SELECT MISSION's wheel** (Reloaded's own): `menu::tests::the_carousel_steps_with_the_keys_and_the_wheel`
   (Left / Right and wheel up / down, wrapping, one item, a key wins over the wheel),
   `menu::tests::the_map_carousel_takes_the_wheel` (the multiplayer carousel's wheel, wrapping, and
-  A on to MATCH SETUP) and `menu::campaign::tests::the_mission_carousel_takes_the_wheel` (the
+  A on to the rules page, #785: on its first row) and `menu::campaign::tests::the_mission_carousel_takes_the_wheel` (the
   campaign handler moves the mission on wheel up / down and wraps). The real wheel through Bevy's
   input (dropped under `BF_BACKGROUND`) was not run; try it by hand.
 * **JOIN CAMPAIGN's character spinner**: `menu::campaign::tests::join_characters_follow_the_zone`

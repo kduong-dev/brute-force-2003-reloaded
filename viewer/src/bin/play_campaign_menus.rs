@@ -521,7 +521,8 @@ pub struct CampaignData {
 #[derive(Resource)]
 pub struct CampaignMenus {
     /// game-options' menus, styles and picture sets (the MULTIPLAYER submenu draws from CAMPAIGN
-    /// TYPE's too: play_multiplayer_menu.rs)
+    /// TYPE's too, and the matches' panels, rules pages and "not available yet" box from their own
+    /// records: play_multiplayer_menu.rs, #785)
     pub(super) menus: GameMenus,
     /// each texture's image and its own size
     pub(super) images: HashMap<u32, (Handle<Image>, Vec2)>,
@@ -552,9 +553,10 @@ pub fn gather(game: &mut Game) -> CampaignData {
     wanted.extend(MEDAL_DIM);
     wanted.extend([MEDAL_DNA, MEDAL_DNA_DIM]);
     wanted.extend(game.campaign.iter().map(|l| l.preview));
-    // (and the OPTIONS screen's menus: its panel, the spinner's arrows; play_settings_menu.rs)
+    // (and the OPTIONS screen's menus: its panel, the spinner's arrows; play_settings_menu.rs; and the
+    // matches' panels and rules pages, play_multiplayer_menu.rs, #785)
     let path = [M_TYPE, M_PROFILE, M_SLOT, M_NAME, M_DIFFICULTY, M_SELECT, M_JOIN, M_CHARACTER, M_READY, M_FREE, M_PROFILE_NAME];
-    for m in path.into_iter().chain(super::options::MENUS) {
+    for m in path.into_iter().chain(super::options::MENUS).chain(super::multiplayer::MENUS) {
         let Some(menu) = menus.menus.get(&m) else { continue };
         for item in &menu.items {
             if let ItemKind::Picture { set, piece } = &item.kind {
@@ -1028,6 +1030,37 @@ fn buttons_draw(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, men
     hidden
 }
 
+/// A value spinner (`<h_fbe6d17c>`, the game's text-spinner) as its draw (0x10c490) lays it out
+/// (#785, the matches' rules pages): `value` centred in its box in its style's font with a black
+/// shadow (the OPTIONS screen's value has it: play_settings_menu.rs `row_nodes`), in the style's
+/// `color-normal`, or its `color-selected` while `selected` (a button's buddies take its selected bit:
+/// 0x1094e0); while selected the style's `texture-1` (the arrows, h_158f87c1) at its own size at the
+/// box's left edge and mirrored at its right, centred down. The style's h_f679aef5 fill isn't drawn
+/// (OPTIONS' value leaves it out too). The value slides and fades in with the item's own animations,
+/// as a button's words do; the arrows stand at full from the first frame (Reloaded's simplification),
+/// and neither pulses, though the game's selected spinner does (its style leaves the selection pulse on,
+/// FUN_000fbdd0; the arrows' colour block, 0x10c600): not done here.
+pub(super) fn spinner(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, origin: Vec2, item: &MenuItem, value: &str, selected: bool) {
+    let style = cm.menus.styles.get(&item.style).cloned().unwrap_or_default();
+    let record = fonts::record_of(&style);
+    let corner = origin + item.at;
+    let colour = if selected { style.selected.or(style.color) } else { style.color }.map_or(Color::WHITE, rgba);
+    let (e, centre) = line_in(commands, screen, value, corner, item.size, record, colour, Some(Color::BLACK), (2, 2));
+    if item.anims.iter().any(|a| ANIM_SLIDE.contains(a)) {
+        commands.entity(e).insert(SlideIn { home: centre.y - record.height() * 0.5 });
+    }
+    if item.anims.contains(&ANIM_FADE) {
+        commands.entity(e).insert(FadeIn);
+    }
+    if selected {
+        if let Some((image, own)) = cm.images.get(&style.textures[0]) {
+            let y = corner.y + (item.size.y - own.y) * 0.5;
+            picture(commands, screen, image, Vec2::new(corner.x, y), *own, Color::WHITE, false, true);
+            picture(commands, screen, image, Vec2::new(corner.x + item.size.x - own.x, y), *own, Color::WHITE, true, true);
+        }
+    }
+}
+
 /// A listbox's rows (SELECT PROFILE, SELECT CAMPAIGN): `display-count` rows in its height from row
 /// `top` (the window: SELECT CAMPAIGN's `ListWindow::top`, 0x102e60, the row picked less its place;
 /// SELECT PROFILE's `Path::top`), each centred in its place, the selected one in `color-selected` with its
@@ -1333,6 +1366,16 @@ fn message_box(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, stri
         Ask::Replay(name) => (string(strings, S_REPLAY_WARNING).replacen("%s", name, 1), true),
         Ask::Refused { id, text, .. } => (id.and_then(|i| strings.get(&i).cloned()).unwrap_or_else(|| text.clone()), false),
     };
+    message_box_words(commands, screen, cm, strings, menu, &words, both);
+}
+
+/// The message box (h_0ec41ef2's record, `menu`) with the caller's `words`: its frame, "Attention",
+/// the words, A "Accept" and, with `both`, B "Back" (see `message_box`). The legends' mouse targets
+/// are the path's (`Target::Legend`); on a screen that isn't the path's a click on one asks A, as any
+/// target there does (play_menu.rs `input`): the MULTIPLAYER panels' "not available yet" box, which
+/// has A alone (play_multiplayer_menu.rs `build_box`, #785).
+pub(super) fn message_box_words(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, menu: &GameMenu,
+                                words: &str, both: bool) {
     let none = |_: u32| None;
     pictures(commands, screen, cm, menu, endmenu::BOX_AT, &none, None);
     for item in &menu.items {
@@ -1343,7 +1386,7 @@ fn message_box(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, stri
                     (string(strings, options::S_ATTENTION), MenuStyle { font: Some((0, 16.0)), color: Some([180, 180, 230, 255]), edge: None, ..default() }, None)
                 } else {
                     let normal = style.color.map(|c| vec![rgba(c)]);
-                    (words.clone(), style, normal)
+                    (words.to_string(), style, normal)
                 };
                 endmenu::text_item(commands, screen, endmenu::BOX_AT, item, &style, &text, colours, 0.0);
             }
