@@ -574,18 +574,26 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     row asks to join it (FUN_000f52f0) and opens WAITING FOR PEERS as a client, with the select sound;
     A with no rows gives the error sound; Y opens ENTER CODE with the select sound; B goes back to the
     panel on JOIN SESSION, or to CAMPAIGN TYPE on it, with no sound of its own (0xf5d60 has no case
-    for the list). **Coming back to the list** (B from ENTER CODE, A on the client's box or on its
-    leave question) **starts the search again** (0xf6700 calls FUN_001ef8f0, which clears the
-    sessions found): the rows are made again, the first picked, its pulse from black. The mouse:
-    each row's slot is a target (pointing picks it with the move sound, a click joins it), and so
-    are the legends.
+    for the list). **The client's box and its leave question open the list afresh**, as the game's
+    do (FUN_000f39c0 at 0xf3a49, and 0xf6050's answer 0xf974b529 at 0xf6137-0xf613f, open it by its
+    name through FUN_000f3e30; `play_join_menu.rs` `afresh`): its title types in again, with its
+    clicks, and **the search starts again** (FUN_001ef8f0, which clears the sessions found; the list's
+    update 0xf6560 starts it while the network isn't searching): the rows are made again, the first
+    picked, its pulse from black. B from ENTER CODE, Reloaded's own page over the list, is a step
+    back: the list whole, its title too, searched again the same way. The mouse: each row's slot is a
+    target (pointing picks it with the move sound, a click joins it), and so are the legends.
   * **ENTER CODE** (Reloaded's own page, D3; the game joins only from the list): ENTER NAME's record
     and keyboard as HOST SESSION's SESSION NAME draws them (`play_text_entry.rs`), with Reloaded's
     title **ENTER CODE** and line "Enter the session's join code". It takes **letters and digits
     only**, in capitals (`code_char`: no space, no dash, none of EXTRA ALPHA's accented capitals),
     **8 at most** (the ticket's proposal; #682 sets the codes' length); anything else, or a character
-    past the eighth, gets the error sound. It opens empty on the keyboard's first key, or with the
-    code kept, standing selected with DONE lit. **DONE** with a code opens the message box with
+    past the eighth, gets the error sound. Its **SPACE and EXTRA ALPHA are off**, as nothing they type
+    is taken (`play_text_entry.rs` `key_on`; Reloaded's own, the game's keyboard has every key on):
+    their words in the keyboard style's disabled colour (`h_0000fa26`'s 100 100 100 200), the d-pad
+    passing over them (down the column it starts from, along the row key by key: DONE, alone on its
+    row, goes nowhere left or right) and no mouse target. It opens empty on the keyboard's first key,
+    or with the code typed so far as B left it, its key too, so typing goes on from it (it doesn't
+    stand selected: the first key adds to it). **DONE** with a code opens the message box with
     Reloaded's "Joining by code isn't available yet." and A alone, whose A brings the page back (the
     select sound; #682 sends the code and words its "wrong or expired code"); DONE with no code gives
     the error sound; **B** goes back to the list with the code kept.
@@ -594,21 +602,25 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     (Host)"** (`h_0f2e162a`, "Xbox 1 (Host)", FUN_000f3240) under the host's console picture, which
     stands in its own colours (only the host's own picture is selected and pulses), the three rows
     "Not Joined" and disabled, the session's name on the "%s" line, the **A legend disabled**
-    (0xf35a5-0xf35c8: only the host goes on), and **"Awaiting join notification from host."**
+    (FUN_000f3520 on a client, 0xf3757-0xf37a5: the legend `h_0499ce0b` found among the menu's items
+    at 0xf376c, its enabled bit, +0x28 bit 1, cleared at 0xf379d and its vtable +0x24 run at 0xf37a2;
+    only the host goes on), and **"Awaiting join notification from host."**
     (`h_15adf98f`, which FUN_000f32e0 puts on the status line) drawn with the page in the status
     line's place and look ((72, 378), style `h_f57d9843`: 153 209 251, a black shadow, the body font
-    at 12 points). The page makes no sound (FUN_000f3520 clears the menu's sound bit) and its A does
-    nothing (FUN_000f53a0 goes on only on the host). **B asks "Leave the network game?"**
-    (`h_e76f4da1`, "Leave System Link game?", D2's words; 0xf5d60 on a client), A Accept and B Back:
-    A goes back to the session list (0xf6050's answer 0xf974b529) with the select sound, B back to the
-    page. **No host answers** a stub's request: after **3 s** on the page (Reloaded's own wait,
-    `OWN_WAIT`; the game's client waits for the host's word with no limit found) the message box opens
-    by itself, with no sound, with Reloaded's "Joining a network session isn't available yet." and A
-    alone, whose A goes back to the list with the select sound, as a client the host turns away goes
-    back to it with a box (FUN_000f39c0: "The host has cancelled the session."). The log says
-    `join: asked to join "<name>" (<mode>): no network yet, no host answers (#612)` and `join: no
-    answer from "<name>" (<mode>): joining isn't available yet (#612)`; ENTER CODE's DONE `join: code
-    <code> (<mode>): joining by code isn't available yet (#682)`.
+    at 12 points). **The page makes no sound**: FUN_000f3520 clears the menu's sound bit (+0x66 bit
+    0, at 0xf37a5) as the page opens (0xf4751) and every frame (0xf65a8), so its **title types in
+    silently** (the typing text's click wants the bit, 0x10aa85: `play_campaign_menus.rs` `Quiet`),
+    and its A does nothing (FUN_000f53a0 goes on only on the host). **B asks "Leave the network
+    game?"** (`h_e76f4da1`, "Leave System Link game?", D2's words; 0xf5d60 on a client), A Accept and
+    B Back: A opens the session list afresh (0xf6050's answer 0xf974b529) with the select sound, B
+    goes back to the page. **No host answers** a stub's request: after **3 s** on the page (Reloaded's
+    own wait, `OWN_WAIT`; the game's client waits for the host's word with no limit found) the message
+    box opens by itself, with no sound, with Reloaded's "Joining a network session isn't available
+    yet." and A alone, whose A opens the list afresh with the select sound, as a client the host turns
+    away gets the list with a box over it (FUN_000f39c0: "The host has cancelled the session."). The
+    log says `join: asked to join "<name>" (<mode>): no network yet, no host answers (#612)` and
+    `join: no answer from "<name>" (<mode>): joining isn't available yet (#612)`; ENTER CODE's DONE
+    `join: code <code> (<mode>): joining by code isn't available yet (#682)`.
   * Not footage-checked: no take shows a System Link screen (the epic's shots M4 and M5 weren't
     filmed), so the pages are the records' and the code's; the rows' pulse, its colours and its
     1 s cycle, is the code's reading.
@@ -629,21 +641,33 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       `a@0.5;down@1.5;a@2.5;down@3.5;a@4.5;down@5.5;down@6.0;a@7.0;down@8.0;down@8.5;down@9.0;down@9.5;up@10.0;a@11.0;a@15.5;down@16.5;a@17.5;b@18.5;b@19.5;b@20.5;a@21.5;b@23.0;b@24.0;b@25.0`:
       Down to the fourth row (the window moves one row when the pick passes its foot), a fourth Down
       held there with no sound, Up inside the window, A on "Kev, the host": WAITING FOR PEERS as a
-      client, its box 3 s later, A back to the list on its first row, "LAN Party" joined, B's question
-      (B, then again and A), back on the list's first row, then B up to the main menu;
+      client, its title typing in (frames 165-200), its box 3 s later, A: the list afresh on its first
+      row (frame 223: the title typing in again, the row's pulse from black), "LAN Party" joined, B's
+      question (B, then again and A), the list afresh again (frame 322), then B up to the main menu;
     * the campaign with one session ("Tex's Game,Ice Palace"), `BF_MENU_FRAMES=270`:
       `a@0.5;a@2.0;down@3.5;down@4.0;down@4.5;down@5.0;a@6.0;a@8.0;a@12.5;b@14.0;b@15.5`: CAMPAIGN
-      TYPE's JOIN SESSION, CAMPAIGN SESSIONS, WAITING FOR PEERS, its box, the list, CAMPAIGN TYPE on
-      JOIN SESSION and the main menu on CAMPAIGN.
+      TYPE's JOIN SESSION, CAMPAIGN SESSIONS, WAITING FOR PEERS, its box, the list afresh, CAMPAIGN
+      TYPE on JOIN SESSION and the main menu on CAMPAIGN;
+    * ENTER CODE's keys (after the review), deathmatch, no sessions, `BF_MENU_FRAMES=360`:
+      `a@0.5;down@1.5;a@2.5;a@3.5;down@4.5;down@5.0;a@6.0;a@7.5;y@8.5;type=7k2q-9x@10.0;b@11.0;y@12.0;type=h@13.0;up@13.5;a@14.0;down@14.5;down@15.0;right@15.5;done@16.5;a@18.0;b@19.0;b@20.5;b@21.5;b@22.5`:
+      "7K2Q9X" typed (the dash refused), B to the list and Y back, the code as it was (frame 182, no
+      box under it), "h" typed on to "7K2Q9XH" (frame 192), Up from 1 over EXTRA ALPHA to U (frame
+      200), A: "7K2Q9XHU", Down over EXTRA ALPHA round to 1 (frame 212), Down to A, Right to B (frame
+      226), DONE's box, its A back to the code, then B up to the main menu. EXTRA and SPACE stand in
+      grey throughout (`BF_MENU_SCREEN=join_code` too).
 
     The logs' sounds: the select sound on JOIN SESSION, A on a row, Y, DONE and the boxes' A; the
-    move sound on each row changed and none at the ends; the error sound on A with no rows and on the
-    refused characters; none as the client's box opens. Against main's build before it (99ee79d,
-    `capture_diff.py frames`), the same presses gave the same frames for SELECT SQUAD's walk (#786's
-    recipe above, 290 frames), HOST SESSION's deathmatch walk (#788's, 420 frames) and the campaign
-    path to JOIN CAMPAIGN (470 frames).
-  * Not checked: real keys, pad and mouse (`BF_MENU_PRESS` fills the same `Asked` they do; the rows'
-    and legends' mouse targets weren't clicked), and the sounds heard (`BF_MUTE`).
+    move sound on each row or key changed and none at the ends; the error sound on A with no rows and
+    on the refused characters; **no typing click on the client's WAITING FOR PEERS** (the squad
+    deathmatch walk's log has the select sound after each join and nothing more until the box) and
+    none as its box opens; the list's title clicking again as it opens afresh (17 letters, "SQUAD DM
+    SESSIONS", cut short by the next press). Against main's build before it (99ee79d, `capture_diff.py
+    frames`), the same presses gave the same frames for SELECT SQUAD's walk (#786's recipe above, 290
+    frames), HOST SESSION's deathmatch walk (#788's, 420 frames) and the campaign path to JOIN
+    CAMPAIGN (470 frames); after the review, on main f15043e's merge, HOST SESSION's deathmatch walk
+    again gave the same 420 frames as main's build (f15043e), its SESSION NAME's keys all on.
+  * Not checked: real keys, pad and mouse (`BF_MENU_PRESS` fills the same `Asked` they do; the rows',
+    keys' and legends' mouse targets weren't clicked), and the sounds heard (`BF_MUTE`).
   * Test hooks: `BF_MENU_SCREEN=sessions` (the list), `join_code` (ENTER CODE) and `join_peers`
     (WAITING FOR PEERS as a client of the list's first session), `BF_MENU_PICK=0|1|2` for a
     deathmatch, a squad deathmatch or the campaign, the selections behind them as JOIN SESSION

@@ -1120,7 +1120,7 @@ fn build_rename(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, ass
         Some(why) => about(commands, screen, cm, &fit(fonts::record_of(&style(cm, STYLE_ABOUT)), why, ABOUT_SIZE.x), ABOUT_AT, ABOUT_SIZE, Some(REFUSED)),
         None => about(commands, screen, cm, line, ABOUT_AT, ABOUT_SIZE, None),
     }
-    campaign::keyboard(commands, screen, cm, &assets.strings, menu, &r.name, false, r.key, r.extra);
+    campaign::keyboard(commands, screen, cm, &assets.strings, menu, &r.name, false, r.key, r.extra, &[]);
     if let Some((item, kb)) = keyboard_of(menu) {
         for (k, (at, size)) in campaign::key_boxes(kb, menu.at + item.at, item.size).into_iter().enumerate() {
             target(commands, screen, at, size, Target::Key(k));

@@ -18,7 +18,9 @@
 //! (play_editor_menu.rs `rename_input`); `BF_MENU_PRESS`'s `type=`, `erase` and `done` drive them in a
 //! test. What the text takes is the caller's `Rules`: how long it may be and which characters (a
 //! session's name the ones the field can draw, `field_char`; #789's codes letters and digits, the
-//! product owner's D3).
+//! product owner's D3). A key that can type nothing the rules take is off (`key_on`: a code's SPACE
+//! and EXTRA ALPHA): its word in the keyboard style's disabled colour, passed over by the d-pad and
+//! no mouse target (Reloaded's own; the game's keyboard has every key on).
 //!
 //! The field draws in the heading font (ENTER NAME's keyboard style h_0000fa26), which has no
 //! apostrophe: the text's apostrophes are drawn as the font's acute accent (`shown`), Reloaded's own
@@ -98,6 +100,26 @@ pub fn keyboard_of(menu: &GameMenu) -> Option<(&MenuItem, &Keyboard)> {
     })
 }
 
+/// Whether the key labelled `label` on `kb` can type anything `rules` take (see the module notes):
+/// SPACE when they take a space, EXTRA ALPHA when they take a character of its set (a key's second
+/// word, `campaign::key_word`: the accented capitals, "Z Æ"), every other key (a character's first
+/// word, BACK, DONE) always.
+pub fn key_on(kb: &Keyboard, strings: &HashMap<u32, String>, rules: &Rules, label: u32) -> bool {
+    match label {
+        campaign::KEY_SPACE => (rules.accept)(' ').is_some(),
+        campaign::KEY_EXTRA => kb.keys.iter().any(|k| {
+            let second = campaign::key_word(strings, k.label, true);
+            second != campaign::key_word(strings, k.label, false) && second.chars().any(|c| (rules.accept)(c).is_some())
+        }),
+        _ => true,
+    }
+}
+
+/// Each of `kb`'s keys, by its index in the data: whether it's on (`key_on`).
+fn keys_on(kb: &Keyboard, strings: &HashMap<u32, String>, rules: &Rules) -> Vec<bool> {
+    kb.keys.iter().map(|k| key_on(kb, strings, rules, k.label)).collect()
+}
+
 impl TextEntry {
     /// An entry opening on `text`, standing selected, with the selection on the keyboard's DONE and
     /// EXTRA ALPHA off (as play_campaign_menus.rs `start_name` opens ENTER NAME: take01 15.0 s, DONE
@@ -108,17 +130,21 @@ impl TextEntry {
     }
 
     /// The frame's presses on the keyboard `kb` (see the module notes): a direction moves the
-    /// selection (the move sound); B is `Entered::Back`; A types the key selected, the PC's keys their
-    /// characters (`asked.typed`), Backspace (`asked.erase`) or BACK takes a character (or the whole
-    /// text standing selected), each with the select sound, or the error sound when there's nothing
-    /// to take, no room left or a character `rules` refuse; EXTRA ALPHA switches the set; DONE (its
-    /// key, Enter, START: `asked.done`) is `Entered::Done`, with no sound of its own (the caller's).
+    /// selection (the move sound), over the keys that are off (`key_on`); B is `Entered::Back`; A types
+    /// the key selected, the PC's keys their characters (`asked.typed`), Backspace (`asked.erase`) or
+    /// BACK takes a character (or the whole text standing selected), each with the select sound, or
+    /// the error sound when there's nothing to take, no room left, a character `rules` refuse or the
+    /// key is off; EXTRA ALPHA switches the set; DONE (its key, Enter, START: `asked.done`) is
+    /// `Entered::Done`, with no sound of its own (the caller's).
     pub fn input(&mut self, commands: &mut Commands, sfx: &Sfx, kb: &Keyboard, asked: &Asked, strings: &HashMap<u32, String>, rules: &Rules)
                  -> Entered {
         if kb.keys.is_empty() {
             return Entered::Nothing;
         }
-        if let Some(k) = campaign::key_step(kb, self.key, asked) {
+        // (the keys that are on, worked out once a press needs them)
+        let on = std::cell::OnceCell::new();
+        let is_on = |k: usize| on.get_or_init(|| keys_on(kb, strings, rules)).get(k).copied().unwrap_or(true);
+        if let Some(k) = campaign::key_step_on(kb, self.key, asked, &is_on) {
             self.key = k;
             play(commands, sfx, SND_MOVE);
             return Entered::Nothing;
@@ -128,6 +154,10 @@ impl TextEntry {
         }
         let mut add = String::new();
         let (mut done, mut erase) = (asked.done, asked.erase);
+        if asked.select && !is_on(self.key) {
+            play(commands, sfx, SND_ERROR);
+            return Entered::Nothing;
+        }
         if asked.select {
             match kb.keys.get(self.key).map(|k| k.label) {
                 Some(campaign::KEY_DONE) => done = true,
@@ -200,13 +230,14 @@ impl TextEntry {
 /// Draw the page (see the module notes) from ENTER NAME's record `menu`, in the campaign path's
 /// order (`campaign::build`: the pictures, the texts, the keyboard, the legends): its panel, `title`
 /// in the typed title's place and style, `line` in the place and style of the data's line under it
-/// (fading in), the keyboard with `entry`'s text (as `shown`) and key, and the legends A Enter and B
-/// Back; the
-/// slide sound when it has just `opened` and an item of the record slides in (none of ENTER NAME's
-/// does). Returns each key's box and the legends' items, for the caller's mouse targets.
+/// (fading in), the keyboard with `entry`'s text (as `shown`) and key, the keys `rules` leave off in
+/// the disabled colour (`key_on`), and the legends A Enter and B Back; the slide sound when it has
+/// just `opened` and an item of the record slides in (none of ENTER NAME's does). Returns each key
+/// that's on, its index in the data and its box, and the legends' items, for the caller's mouse
+/// targets.
 #[allow(clippy::too_many_arguments)]
 pub fn build(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, sfx: &Sfx, menu: &GameMenu,
-             entry: &TextEntry, (title, line): (&str, &str), opened: bool) -> (Vec<(Vec2, Vec2)>, Vec<MenuItem>) {
+             entry: &TextEntry, rules: &Rules, (title, line): (&str, &str), opened: bool) -> (Vec<(usize, Vec2, Vec2)>, Vec<MenuItem>) {
     let none = |_: u32| None;
     campaign::pictures(commands, screen, cm, menu, menu.at, &none, None);
     let filled = |name: u32| -> Option<Option<String>> {
@@ -218,8 +249,11 @@ pub fn build(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, string
         }
     };
     campaign::texts(commands, screen, cm, strings, menu, menu.at, &[], &filled);
-    campaign::keyboard(commands, screen, cm, strings, menu, &shown(&entry.text), entry.fresh, entry.key, entry.extra);
+    let on = keyboard_of(menu).map(|(_, kb)| keys_on(kb, strings, rules)).unwrap_or_default();
+    let off: Vec<usize> = on.iter().enumerate().filter(|(_, &on)| !on).map(|(k, _)| k).collect();
+    campaign::keyboard(commands, screen, cm, strings, menu, &shown(&entry.text), entry.fresh, entry.key, entry.extra, &off);
     let keys = keyboard_of(menu).map(|(item, kb)| campaign::key_boxes(kb, menu.at + item.at, item.size)).unwrap_or_default();
+    let keys = keys.into_iter().enumerate().filter(|(k, _)| !off.contains(k)).map(|(k, (at, size))| (k, at, size)).collect();
     let mut legends = vec![];
     for item in &menu.items {
         if let ItemKind::Legend { button, label } = item.kind {
@@ -256,10 +290,21 @@ mod tests {
     /// The entry's presses run in a world (the sounds need commands): the entry after them and what
     /// they did.
     fn press(entry: &TextEntry, asked: Asked, rules: Rules) -> (TextEntry, Entered) {
+        let strings: HashMap<u32, String> = (0..36).map(|k| (0x100 + k, format!("{} {}", (b'A' + (k % 26) as u8) as char, "x"))).collect();
+        press_with(entry, asked, rules, strings)
+    }
+
+    /// The keys' words as the data has them: the first ten keys a digit each, the others a letter and
+    /// its EXTRA ALPHA capital (h_e1048658 "Z Æ").
+    fn data_words() -> HashMap<u32, String> {
+        (0..36).map(|k| (0x100 + k, if k < 10 { format!("{}", (k + 1) % 10) } else { format!("{} \u{c6}", (b'A' + (k - 10) as u8) as char) })).collect()
+    }
+
+    /// `press` with the keys' words `strings`.
+    fn press_with(entry: &TextEntry, asked: Asked, rules: Rules, strings: HashMap<u32, String>) -> (TextEntry, Entered) {
         use bevy::ecs::system::RunSystemOnce;
         let mut world = World::new();
         world.insert_resource(Sfx::default());
-        let strings: HashMap<u32, String> = (0..36).map(|k| (0x100 + k, format!("{} {}", (b'A' + (k % 26) as u8) as char, "x"))).collect();
         let mut e = entry.clone();
         let out = world.run_system_once(move |mut commands: Commands, sfx: Res<Sfx>| {
             let got = e.input(&mut commands, &sfx, &keyboard(), &asked, &strings, &rules);
@@ -331,6 +376,55 @@ mod tests {
         assert!(!e.point(3, &kb), "pointing at the key selected moves nothing");
         assert!(!e.point(99, &kb));
         assert_eq!(e.key, 3);
+    }
+
+    /// A code's keyboard (#789): SPACE and EXTRA ALPHA off, nothing they'd type taken (a space, the
+    /// accented capitals), and a session name's keys all on. The d-pad passes over the keys that are
+    /// off (down the column it starts from, along the row key by key, nowhere when only the start is
+    /// on), and A on one is refused.
+    #[test]
+    fn keys_that_type_nothing_taken_are_off() {
+        let kb = keyboard();
+        let code_rules = Rules { longest: 8, accept: code };
+        let name_rules = Rules { longest: 19, accept: field_char };
+        let words = data_words();
+        let off = |rules: &Rules| -> Vec<u32> { kb.keys.iter().filter(|k| !key_on(&kb, &words, rules, k.label)).map(|k| k.label).collect() };
+        assert_eq!(off(&code_rules), [campaign::KEY_EXTRA, campaign::KEY_SPACE]);
+        assert!(off(&name_rules).is_empty(), "a session's name takes a space and Æ");
+        // (the keys' indices: the 36 one-slot keys, then BACK 36, EXTRA ALPHA 37, SPACE 38, DONE 39)
+        let go = |key: usize, way: char, rules: Rules| {
+            let asked = Asked { left: way == 'l', right: way == 'r', up: way == 'u', down: way == 'd', ..default() };
+            press_with(&TextEntry { key, ..default() }, asked, rules, data_words()).0.key
+        };
+        assert_eq!(go(39, 'l', code_rules), 39, "DONE alone on its row: left goes nowhere");
+        assert_eq!(go(39, 'r', code_rules), 39, "nor right");
+        assert_eq!(go(39, 'l', name_rules), 38, "a name's DONE goes to SPACE");
+        assert_eq!(go(30, 'd', code_rules), 0, "under EXTRA ALPHA's column, round to the top row");
+        assert_eq!(go(6, 'u', code_rules), 36, "up over SPACE to BACK, in the 7's column");
+        assert_eq!(go(36, 'd', code_rules), 6, "BACK down over SPACE to the 7");
+        assert_eq!(go(36, 'r', code_rules), 30, "BACK's row goes round to its first key");
+        let on_space = TextEntry { text: "AB".into(), key: 38, ..default() };
+        let (after, got) = press_with(&on_space, Asked { select: true, ..default() }, code_rules, data_words());
+        assert_eq!((after.text.as_str(), got), ("AB", Entered::Nothing), "A on a key that's off types nothing");
+    }
+
+    /// `campaign::key_step` with every key on is one step along the row or column, as it was before the
+    /// keys could be off (#789): the slot left of the key's first, right of its last, or the row above
+    /// or below in its first slot's column, round at the edges.
+    #[test]
+    fn every_key_on_steps_once() {
+        let kb = keyboard();
+        let at = |slot: u32| kb.keys.iter().position(|k| (k.slot..k.slot + k.width).contains(&slot));
+        for (k, key) in kb.keys.iter().enumerate() {
+            let (row, col) = (key.slot / kb.across, key.slot % kb.across);
+            let want = [at(row * kb.across + (col + kb.across - 1) % kb.across), at(row * kb.across + (col + key.width) % kb.across),
+                        at(((row + kb.rows - 1) % kb.rows) * kb.across + col), at(((row + 1) % kb.rows) * kb.across + col)];
+            let asks = [Asked { left: true, ..default() }, Asked { right: true, ..default() }, Asked { up: true, ..default() },
+                        Asked { down: true, ..default() }];
+            for (asked, want) in asks.iter().zip(want) {
+                assert_eq!(campaign::key_step(&kb, k, asked), want, "key {k}");
+            }
+        }
     }
 
     /// A session's name takes what the heading font draws and the apostrophe, which the field shows as

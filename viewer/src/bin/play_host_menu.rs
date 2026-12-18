@@ -39,7 +39,8 @@
 //! ticket fills it (`BF_HOST_CODE` shows one there). JOIN SESSION's client page (#789,
 //! play_join_menu.rs) is the same record drawn here as FUN_000f3520 fills it on a client the host
 //! hasn't admitted (`draw_peers` with `Seat::Client`): the picture unselected, "Xbox 1 (Host)" alone
-//! (h_0f2e162a, "PC 1 (Host)" in D2's words), the joined session's name and the A legend disabled.
+//! (h_0f2e162a, "PC 1 (Host)" in D2's words), the joined session's name, the A legend disabled and the
+//! title typing in with no clicks (the menu's sounds off).
 //!
 //! The keys of WAITING FOR PEERS: A or START (the game's goes on to JOIN with the peers that joined)
 //! opens the message box (h_0ec41ef2) with Reloaded's "not available yet" line, A alone, whose A
@@ -122,6 +123,8 @@ const OWN_NAME_LINE: &str = "Enter a name for your session";
 /// A session name's longest, Reloaded's own: enough for the default of a profile's longest name (12,
 /// ENTER NAME's h_1ef5b830) with "'s Game" after it. The game's buffer holds 64 (FUN_000f50f0).
 const SESSION_MOST: usize = 19;
+/// What SESSION NAME takes (play_text_entry.rs `Rules`): SESSION_MOST characters the field draws.
+const NAME_RULES: Rules = Rules { longest: SESSION_MOST, accept: text_entry::field_char };
 /// WAITING FOR PEERS' A, Reloaded's own line in the message box until network play lands (#612).
 const OWN_PEERS_BOX: &str = "Network play isn't available yet: no one can join this session.";
 /// The join code's place on WAITING FOR PEERS (#682 fills it; Reloaded's own: the data has none):
@@ -370,8 +373,7 @@ fn name_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx
               opts: &mut super::options::OptionsParams) {
     let Some(cm) = path.cm() else { return };
     let Some((_, kb)) = cm.menus.menus.get(&campaign::M_NAME).and_then(text_entry::keyboard_of) else { return };
-    let rules = Rules { longest: SESSION_MOST, accept: text_entry::field_char };
-    match menu.host.entry.input(commands, sfx, kb, asked, &assets.strings, &rules) {
+    match menu.host.entry.input(commands, sfx, kb, asked, &assets.strings, &NAME_RULES) {
         Entered::Nothing => {}
         Entered::Back => menu.screen = Screen::Campaign(Step::Profile),
         Entered::Done => {
@@ -483,7 +485,7 @@ fn legend_target(item: &MenuItem) -> Option<Target> {
 
 /// Build a host page (play_menu.rs `build` calls it when the menu changes; `opened`: it has just
 /// opened): SESSION NAME (`text_entry::build` with Reloaded's title and line), WAITING FOR PEERS
-/// (`build_peers`), or one of the message boxes alone over the background as the campaign path's are
+/// (`draw_peers`), or one of the message boxes alone over the background as the campaign path's are
 /// (`campaign::message_box_words`): the "not available yet" line with A alone, the leave question
 /// with A and B.
 #[allow(clippy::too_many_arguments)]
@@ -495,8 +497,9 @@ pub fn build(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, string
                 eprintln!("menu: game-options has no menu h_{:08x}", campaign::M_NAME);
                 return;
             };
-            let (keys, legends) = text_entry::build(commands, screen, cm, strings, sfx, menu, &host.entry, (OWN_NAME_TITLE, OWN_NAME_LINE), opened);
-            for (k, (at, size)) in keys.into_iter().enumerate() {
+            let (keys, legends) = text_entry::build(commands, screen, cm, strings, sfx, menu, &host.entry, &NAME_RULES, (OWN_NAME_TITLE, OWN_NAME_LINE),
+                                                    opened);
+            for (k, at, size) in keys {
                 target(commands, screen, at, size, Target::Key(k));
             }
             for item in &legends {
@@ -533,9 +536,13 @@ pub fn build(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, string
 /// normal colours (the code fills and enables them), and the A Select and B Back legends. On the host
 /// its console picture pulses (FUN_000f3240 selects it), its line is "Xbox 1 (Host)\nYour Xbox Console"
 /// and the join code has its place; on a client (#789) the picture is left unselected, in its own
-/// colours, the line is "Xbox 1 (Host)" (h_0f2e162a) and the A legend is disabled (0xf35a5-0xf35c8
-/// clear its enabled bit: only the host goes on). Returns the legends' items, placed on the screen,
-/// each with whether it's lit, for the caller's mouse targets (none without the record).
+/// colours, the line is "Xbox 1 (Host)" (h_0f2e162a), the A legend is disabled (FUN_000f3520 on a
+/// client, 0xf3757-0xf37a5: the legend h_0499ce0b found among the menu's items at 0xf376c, its enabled
+/// bit, +0x28 bit 1, cleared at 0xf379d and its vtable +0x24 run at 0xf37a2: only the host goes on) and
+/// the title types in with no clicks (the menu's sound bit, +0x66 bit 0, cleared at 0xf37a5, or at
+/// 0xf377f-0xf3786 without the legend; the typing text clicks only with it set, 0x10aa85: `Quiet`).
+/// Returns the legends' items, placed on the screen, each with whether it's lit, for the caller's
+/// mouse targets (none without the record).
 pub(super) fn draw_peers(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, seat: Seat)
                          -> Vec<(MenuItem, bool)> {
     let Some(menu) = cm.menus.menus.get(&M_PEERS) else {
@@ -562,9 +569,15 @@ pub(super) fn draw_peers(commands: &mut Commands, screen: Entity, cm: &CampaignM
             peer_row(commands, screen, cm, strings, row, menu.at + button.at + row.at, k + 2);
         }
     }
-    // (the title types in as the path's titles do; the two lines the code fills are drawn below)
+    // (the title types in as the path's titles do, a client's silently; the two lines the code fills
+    // are drawn below)
     let filled = |name: u32| if matches!(name, I_HOST_LINE | I_SESSION_LINE) { Some(None) } else { None };
-    campaign::texts(commands, screen, cm, strings, menu, menu.at, &[], &filled);
+    let texts = campaign::texts(commands, screen, cm, strings, menu, menu.at, &[], &filled);
+    if client {
+        for e in texts {
+            commands.entity(e).insert(campaign::Quiet);
+        }
+    }
     // (the "%s" line, h_0e1a54c6, is the session's name as it is: FUN_000f31e0)
     let host_line = multiplayer::reloaded_words(&campaign::string(strings, host_line));
     for (name, text) in [(I_HOST_LINE, host_line), (I_SESSION_LINE, session.to_string())] {

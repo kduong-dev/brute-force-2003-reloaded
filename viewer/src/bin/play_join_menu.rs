@@ -41,19 +41,24 @@
 //! a client, with the select sound; with no rows A gives the error sound (0x102820: no row, A not
 //! taken); Y opens ENTER CODE with the select sound (Reloaded's own: the game's Y, 0xf66b0, has no case
 //! for the list; a Y taken sounds h_f06bc0ab, 0x1028fd); B goes back to the panel on JOIN SESSION, or
-//! CAMPAIGN TYPE on it (0xf5d60 has no case for the list: a plain step back). Coming back to the list
-//! (B from ENTER CODE, A on the client's box or on its leave question) starts the search again (0xf6700
-//! calls FUN_001ef8f0 for the list, which clears the sessions found), so the rows are made again and
-//! the first is picked (`relist`). Nothing finds a session until #612: `BF_TEST_SESSIONS` fills the
-//! rows for captures.
+//! CAMPAIGN TYPE on it (0xf5d60 has no case for the list: a plain step back). The client's box and its
+//! leave question open the list afresh (`afresh`), as the game's do: FUN_000f39c0 (at 0xf3a49) and
+//! 0xf6050's answer 0xf974b529 (at 0xf6137-0xf613f) open it by its name through FUN_000f3e30, so its
+//! title types in again, with its clicks. Its rows are made again from a search started anew
+//! (FUN_001ef8f0 clears the sessions found; the list's update 0xf6560 starts it while the network
+//! isn't searching), the first picked (`relist`). B from ENTER CODE, Reloaded's own page over the list,
+//! is a step back: the list whole, its title too, searched again the same way. Nothing finds a session
+//! until #612: `BF_TEST_SESSIONS` fills the rows for captures.
 //!
 //! **ENTER CODE** (Reloaded's own, D3): ENTER NAME's keyboard (play_text_entry.rs) with Reloaded's
 //! title and line, taking letters and digits only (`code_char`: no space, dash or EXTRA ALPHA's
 //! accented capitals), in capitals, CODE_MOST at most (#682 sets the codes' length; the ticket's
-//! proposal, 8). It opens empty on the keyboard's first key, or with the
-//! code kept standing selected on DONE. DONE takes it: the "not available yet" box (#682 wires the
-//! code, and its "wrong or expired code" line), whose A brings the page back; an empty code gives the
-//! error sound. B goes back to the list with the code kept.
+//! proposal, 8). SPACE and EXTRA ALPHA are off (play_text_entry.rs `key_on`: nothing they type is
+//! taken), their words in the keyboard style's disabled colour, the d-pad passing over them. It opens
+//! empty on the keyboard's first key, or with the code typed so far as B left it, typing going on from
+//! it. DONE takes it: the "not available yet" box (#682 wires the code, and its "wrong or expired
+//! code" line), whose A brings the page back; an empty code gives the error sound. B goes back to the
+//! list with the code kept.
 //!
 //! **WAITING FOR PEERS as a client** (h_e3366b5d, drawn by play_host_menu.rs `draw_peers` with
 //! `Seat::Client`) as FUN_000f3520 fills it on a console the host hasn't admitted (index -1): "Xbox 1
@@ -61,13 +66,15 @@
 //! three rows "Not Joined" and disabled, the session's name on the "%s" line, the A legend disabled
 //! (only the host goes on), and "Awaiting join notification from host." (h_15adf98f, which FUN_000f32e0
 //! puts on the status line while the console isn't admitted), drawn with the page in the status line's
-//! place and look. A client's page makes no sound (FUN_000f3520 clears its menu's +0x66 bit 0) and its A
-//! does nothing (FUN_000f53a0 goes on only on the host). **B asks "Leave System Link game?"** (0xf5d60
-//! on a client with one local player; "Leave the network game?" in D2's words), A Accept and B Back: A
-//! goes back to the session list (0xf6050's answer 0xf974b529), B back to the page. No host answers a
-//! stub's request: after `OWN_WAIT` on the page its "not available yet" box opens by itself, A alone,
-//! whose A goes back to the list, as a client the host turned away does (FUN_000f39c0: the message box,
-//! "The host has cancelled the session.", then the session list).
+//! place and look. A client's page makes no sound (FUN_000f3520 clears its menu's +0x66 bit 0 at
+//! 0xf37a5, as it opens, 0xf4751, and every frame, 0xf65a8): its title types in silently (the typing
+//! text's click wants the bit, 0x10aa85), and its A does nothing (FUN_000f53a0 goes on only on the
+//! host). **B asks "Leave System Link game?"** (0xf5d60 on a client with one local player; "Leave the
+//! network game?" in D2's words), A Accept and B Back: A opens the session list afresh (0xf6050's
+//! answer 0xf974b529), B goes back to the page. No host answers a stub's request: after `OWN_WAIT` on
+//! the page its "not available yet" box opens by itself, A alone, whose A opens the list afresh, as a
+//! client the host turned away gets (FUN_000f39c0: the session list with the message box "The host has
+//! cancelled the session." over it).
 //!
 //! Test hooks: play_menu.rs's BF_MENU_SCREEN=sessions (the list), join_code (ENTER CODE) and
 //! join_peers (WAITING FOR PEERS as a client of the list's first session), BF_MENU_PICK the mode (0
@@ -135,6 +142,9 @@ const OWN_CODE_TITLE: &str = "ENTER CODE";
 const OWN_CODE_LINE: &str = "Enter the session's join code";
 /// A join code's longest: #682 sets the codes' length; the ticket's proposal, 8.
 const CODE_MOST: usize = 8;
+/// What ENTER CODE takes (play_text_entry.rs `Rules`): CODE_MOST letters and digits (`code_char`), so
+/// its SPACE and EXTRA ALPHA are off (`text_entry::key_on`).
+const CODE_RULES: Rules = Rules { longest: CODE_MOST, accept: code_char };
 /// ENTER CODE's DONE, Reloaded's own line in the message box until #682 sends the code (and words its
 /// "wrong or expired code").
 const OWN_CODE_BOX: &str = "Joining by code isn't available yet.";
@@ -304,12 +314,13 @@ pub fn open(commands: &mut Commands, sfx: &Sfx, menu: &mut Menu, mode: Mode, cm:
     play(commands, sfx, SND_SELECT);
 }
 
-/// The list as it opens or is come back to (from ENTER CODE, or from WAITING FOR PEERS by its box or
-/// its leave question): the search starts again (0xf6700, the menu's return handler, calls
-/// FUN_001ef8f0 for the list, which clears the sessions found), so FUN_000f1990 makes the rows again
-/// from what's found: the first picked (0x102e60), the window at the top (the listbox's +0x9c and +0xa0
-/// set to -1 as its rows go), the picked row's pulse from black (`animate`, by `opening`). Here the
-/// sessions are BF_TEST_SESSIONS' at once (no network yet, #612); the code typed is kept.
+/// The list as it opens, afresh (JOIN SESSION; the client's box and leave question, FUN_000f3e30: see
+/// `afresh`) or by a step back from ENTER CODE: the search starts again (FUN_001ef8f0, which clears
+/// the sessions found; the list's update 0xf6560 runs it while the network isn't searching), so
+/// FUN_000f1990 makes the rows again from what's found: the first picked (0x102e60), the window at the
+/// top (the listbox's +0x9c and +0xa0 set to -1 as its rows go), the picked row's pulse from black
+/// (`animate`, by `opening`). Here the sessions are BF_TEST_SESSIONS' at once (no network yet, #612);
+/// the code typed is kept.
 fn relist(menu: &mut Menu, mode: Mode, cm: Option<&CampaignMenus>) {
     let join = &mut menu.join;
     join.sessions = sessions_hook();
@@ -335,6 +346,14 @@ pub fn b_target(page: Page) -> Screen {
         Page::CodeBox(mode) => Screen::Join(Page::Code(mode)),
         Page::PeersBox(mode) | Page::Leave(mode) => Screen::Join(Page::Peers(mode)),
     }
+}
+
+/// Whether opening `to` from `from` (play_menu.rs `stepped_back`) opens the session list afresh
+/// though it's an ancestor of `from`: from the client's box or its leave question, as the game opens
+/// it by its name there (FUN_000f39c0 at 0xf3a49, 0xf6050's answer 0xf974b529 at 0xf6137-0xf613f,
+/// both through FUN_000f3e30), so its title types in again, with its clicks.
+pub fn afresh(from: Option<Screen>, to: Screen) -> bool {
+    matches!((from, to), (Some(Screen::Join(Page::PeersBox(_) | Page::Leave(_))), Screen::Join(Page::List(_))))
 }
 
 /// Whether `screen` takes the PC's typing (play_menu.rs `input`: ENTER CODE's).
@@ -384,8 +403,8 @@ pub fn input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx,
 /// The presses of the pages past the list and ENTER CODE (`input`): ENTER CODE's box, A back to ENTER
 /// CODE; the client's WAITING FOR PEERS, B its leave question (A does nothing there: its legend is
 /// disabled, FUN_000f53a0 goes on only on the host; no sound, a client's page makes none); its box, A
-/// back to the list (`relist`); the leave question, A back to the list, B back to the page, its wait
-/// from `now` again. The boxes' A has the select sound (the message box's own).
+/// the list afresh (`relist`, `afresh`); the leave question, A the list afresh, B back to the page,
+/// its wait from `now` again. The boxes' A has the select sound (the message box's own).
 fn answer(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, page: Page, cm: Option<&CampaignMenus>, now: f32) {
     match page {
         Page::List(_) | Page::Code(_) => {}
@@ -432,8 +451,8 @@ fn pick_row(menu: &mut Menu, to: usize, cm: Option<&CampaignMenus>) {
 /// The list's presses (`input`, see the module notes): Up / Down step the row, held at the ends, with
 /// the move sound when it changed; A joins the row picked (WAITING FOR PEERS as a client, its wait from
 /// `now`, the select sound), or with no rows the error sound; Y ENTER CODE (an empty code on the
-/// keyboard's first key, a kept one standing selected on DONE), the select sound; B back to the panel
-/// or CAMPAIGN TYPE.
+/// keyboard's first key, or the code typed so far as B left it, its key too, for typing to go on), the
+/// select sound; B back to the panel or CAMPAIGN TYPE.
 #[allow(clippy::too_many_arguments)]
 fn list_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, cm: Option<&CampaignMenus>, mode: Mode, now: f32) {
     let n = menu.join.sessions.len();
@@ -456,11 +475,8 @@ fn list_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx
         menu.screen = Screen::Join(Page::Peers(mode));
         play(commands, sfx, SND_SELECT);
     } else if asked.y {
-        let code = &mut menu.join.code;
-        if code.text.is_empty() {
-            *code = TextEntry::default();
-        } else if let Some(kb) = keyboard(cm) {
-            *code = TextEntry::start(code.text.clone(), kb);
+        if menu.join.code.text.is_empty() {
+            menu.join.code = TextEntry::default();
         }
         menu.screen = Screen::Join(Page::Code(mode));
         play(commands, sfx, SND_SELECT);
@@ -469,15 +485,14 @@ fn list_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx
     }
 }
 
-/// ENTER CODE's presses (`input`) on the keyboard `kb` (`TextEntry::input` under the codes' rules): B
-/// back to the list (`relist`), the code kept; DONE with a code its "not available yet" box with the
-/// select sound (the keyboard's DONE sends `menu_selection_made` for a text, 0x10d870), with none the
-/// error sound.
+/// ENTER CODE's presses (`input`) on the keyboard `kb` (`TextEntry::input` under CODE_RULES: SPACE and
+/// EXTRA ALPHA off): B back to the list (`relist`), the code kept; DONE with a code its "not available
+/// yet" box with the select sound (the keyboard's DONE sends `menu_selection_made` for a text,
+/// 0x10d870), with none the error sound.
 #[allow(clippy::too_many_arguments)]
 fn code_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, strings: &HashMap<u32, String>, kb: &Keyboard, mode: Mode,
               cm: Option<&CampaignMenus>) {
-    let rules = Rules { longest: CODE_MOST, accept: code_char };
-    match menu.join.code.input(commands, sfx, kb, asked, strings, &rules) {
+    match menu.join.code.input(commands, sfx, kb, asked, strings, &CODE_RULES) {
         Entered::Nothing => {}
         Entered::Back => {
             relist(menu, mode, cm);
@@ -557,8 +572,10 @@ pub fn build(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, assets
                 eprintln!("menu: game-options has no menu h_{:08x}", campaign::M_NAME);
                 return;
             };
-            let (keys, legends) = text_entry::build(commands, screen, cm, strings, sfx, menu, &join.code, (OWN_CODE_TITLE, OWN_CODE_LINE), opened);
-            for (k, (at, size)) in keys.into_iter().enumerate() {
+            let (keys, legends) = text_entry::build(commands, screen, cm, strings, sfx, menu, &join.code, &CODE_RULES, (OWN_CODE_TITLE, OWN_CODE_LINE),
+                                                    opened);
+            // (the keys that are on: SPACE and EXTRA ALPHA have no target)
+            for (k, at, size) in keys {
                 target(commands, screen, at, size, Target::Key(k));
             }
             for item in &legends {
@@ -869,20 +886,27 @@ mod tests {
     }
 
     /// ENTER CODE: letters and digits typed in capitals up to eight, the rest refused; DONE with no
-    /// code stays (the error sound); B back to the list with the code kept; Y there brings it back, and
-    /// DONE takes it to its box, whose A brings the page back with the code.
+    /// code stays (the error sound); B back to the list with the code kept; Y there brings it back as it
+    /// was, typing going on from it (not standing selected: the first key doesn't replace it), and DONE
+    /// takes it to its box, whose A brings the page back with the code.
     #[test]
     fn the_code_types_and_is_kept() {
         let sdm = Mode::SquadDeathmatch;
         let mut menu = Menu { screen: Screen::Join(Page::Code(sdm)), ..default() };
         menu = run(menu, Page::Code(sdm), Asked { done: true, ..default() }, 0.0);
         assert_eq!(menu.screen, Screen::Join(Page::Code(sdm)), "no code: the error sound");
-        menu = run(menu, Page::Code(sdm), Asked { typed: "7k2q-9xhp42".into(), ..default() }, 0.0);
-        assert_eq!(menu.join.code.text, "7K2Q9XHP", "the dash refused, eight at most");
+        menu = run(menu, Page::Code(sdm), Asked { typed: "7k2q-9x".into(), ..default() }, 0.0);
+        assert_eq!(menu.join.code.text, "7K2Q9X", "the dash refused");
+        menu.join.code.key = 5;
         menu = run(menu, Page::Code(sdm), Asked { back: true, ..default() }, 0.0);
-        assert_eq!((menu.screen, menu.join.code.text.as_str()), (Screen::Join(Page::List(sdm)), "7K2Q9XHP"), "the code kept");
+        assert_eq!((menu.screen, menu.join.code.text.as_str()), (Screen::Join(Page::List(sdm)), "7K2Q9X"), "the code kept");
         menu = run(menu, Page::List(sdm), Asked { y: true, ..default() }, 0.0);
-        assert_eq!((menu.screen, menu.join.code.text.as_str()), (Screen::Join(Page::Code(sdm)), "7K2Q9XHP"));
+        assert_eq!((menu.screen, menu.join.code.text.as_str(), menu.join.code.fresh, menu.join.code.key),
+                   (Screen::Join(Page::Code(sdm)), "7K2Q9X", false, 5), "back as B left it");
+        menu = run(menu, Page::Code(sdm), Asked { typed: "h".into(), ..default() }, 0.0);
+        assert_eq!(menu.join.code.text, "7K2Q9XH", "typing goes on");
+        menu = run(menu, Page::Code(sdm), Asked { typed: "p42".into(), ..default() }, 0.0);
+        assert_eq!(menu.join.code.text, "7K2Q9XHP", "eight at most");
         menu = run(menu, Page::Code(sdm), Asked { done: true, ..default() }, 0.0);
         assert_eq!(menu.screen, Screen::Join(Page::CodeBox(sdm)));
         menu = run(menu, Page::CodeBox(sdm), Asked { back: true, ..default() }, 0.0);
@@ -925,5 +949,18 @@ mod tests {
         assert_eq!(menu.screen, Screen::Join(Page::List(dm)));
         assert_eq!(b_target(Page::Leave(dm)), Screen::Join(Page::Peers(dm)));
         assert_eq!(b_target(Page::Peers(dm)), Screen::Join(Page::List(dm)));
+    }
+
+    /// The list opens afresh from the client's box and its leave question (FUN_000f3e30), and only
+    /// from them: not from ENTER CODE, its own box, or the page itself.
+    #[test]
+    fn the_box_and_the_question_open_the_list_afresh() {
+        let list = Screen::Join(Page::List(Mode::Campaign));
+        for (from, fresh) in [(Page::PeersBox(Mode::Campaign), true), (Page::Leave(Mode::Campaign), true), (Page::Code(Mode::Campaign), false),
+                              (Page::CodeBox(Mode::Campaign), false), (Page::Peers(Mode::Campaign), false)] {
+            assert_eq!(afresh(Some(Screen::Join(from)), list), fresh, "{from:?}");
+        }
+        assert!(!afresh(None, list));
+        assert!(!afresh(Some(Screen::Join(Page::Leave(Mode::Deathmatch))), Screen::Join(Page::Peers(Mode::Deathmatch))), "the question's B");
     }
 }
