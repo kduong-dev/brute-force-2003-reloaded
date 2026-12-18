@@ -62,7 +62,8 @@
 //! Confed Marine's 55 and 2.3 unless given: `9,99,0` is the campaign allies'; 6, the Air Strike,
 //! the Militia's 20 and 1; 14 and 15, the Feral Colonist's Spirit of Vengar and the Feral Outcast's
 //! Spirit of Garner, play_skills.rs `Vengar` over their own blocks: 2.9 / 1.05 and 3.3 / 1; 13, the
-//! Wrath of Garner, play_wrath.rs: the Outcast Shaman's 33 and 2.8; 8, Gunthar Ghent's Cloak,
+//! Wrath of Garner, play_wrath.rs: the Outcast Shaman's 33 and 2.8; 7, the Breath of Vengar, play_breath.rs,
+//! #204: the Feral Shaman's 22 and 1.1; 8, Gunthar Ghent's Cloak,
 //! play_cloak.rs, #205: his 6 and 1.5; 12, McTavish's Tracking, play_skills.rs `Targeting` over his block, #207:
 //! his 10 and 1.1; 20, the Molotov Mutant, play_molotov_mutant.rs, #211: its 3 and 1.5), so a squad member fires it on
 //! any map; `BF_SKILL_LOG=1` prints each toggle, the point and how it was found (the lock, the
@@ -73,7 +74,9 @@
 //! #205) has an arm in each though it starts no effect: it is Hawk's invisibility, not a spawner. McTavish's Tracking (CSKILL_TRACKING 12, #207) likewise: Flint's targeting
 //! under another name and block. The Molotov Mutant (CSKILL_MOLOTOV_MUTANT 20, play_molotov_mutant.rs,
 //! #211) is a spawner with the boss base's target point, the character's own root node
-//! (`SkillKind::own_point`, `fire_effects`), for whoever has it.
+//! (`SkillKind::own_point`, `fire_effects`), for whoever has it. The Breath of Vengar
+//! (CSKILL_BREATH_OF_VENGAR 7, play_breath.rs, #204) is no spawner either: its effect rides its
+//! character (play_effects.rs' body effects) and its heal is its own.
 
 use super::*;
 use super::effects::{EffectSpawn, EffectSpawns};
@@ -129,7 +132,8 @@ const MCTAVISH_RECOVERY: f32 = 1.1;
 /// `objecttypes-dm.xml` / `objecttypes-sdm_bf.xml`, #412), and the ones outside the squad's four:
 /// the Orbital Beam, the Air Strike (play_air_strike.rs: the Militia's), the ferals' Spirit of Vengar
 /// and Spirit of Garner (play_skills.rs), the Wrath of Garner (play_wrath.rs, #208: the Outcast
-/// Shaman's), McTavish's Tracking (play_skills.rs `tracking_kind`, #207), Tex's Berserker for a
+/// Shaman's), the Breath of Vengar (play_breath.rs, #204: the Feral Shaman's), McTavish's Tracking
+/// (play_skills.rs `tracking_kind`, #207), Tex's Berserker for a
 /// deathmatch class that carries it (#407), Gunthar Ghent's Cloak (play_cloak.rs, #205: Gunthar
 /// Ghent's, and the demo's Terrorist class's) and the Molotov Mutant's Self-Destruct
 /// (play_molotov_mutant.rs, #211: the campaign's Molotov Mutants', and the demo's Mutant Horde
@@ -140,7 +144,7 @@ const MCTAVISH_RECOVERY: f32 = 1.1;
 /// family's three dispatch points, an arm a class (`kind`, this, `give_defaults`).
 pub fn own_type_skill(data: Option<&SkillData>) -> Option<&SkillData> {
     data.filter(|d| matches!(d.skill_set, CSKILL_ORBITAL_BEAM | CSKILL_BERSERKER | air_strike::CSKILL_AIR_STRIKE | skills::CSKILL_SPIRIT_OF_VENGAR
-                             | skills::CSKILL_SPIRIT_OF_GARNER | wrath::CSKILL_WRATH | cloak::CSKILL_CLOAK
+                             | skills::CSKILL_SPIRIT_OF_GARNER | wrath::CSKILL_WRATH | breath::CSKILL_BREATH_OF_VENGAR | cloak::CSKILL_CLOAK
                              | skills::CSKILL_BRUTUS | skills::CSKILL_FLINT | skills::CSKILL_HAWK
                              | skills::CSKILL_TRACKING | molotov::CSKILL_MOLOTOV_MUTANT | corpse_eater::CSKILL_CORPSE_EATER
                              | ground_pound::CSKILL_BOSS_SUPERMUTANT | kingman::CSKILL_KINGMAN | phase::CSKILL_PHASE))
@@ -151,7 +155,8 @@ pub fn own_type_skill(data: Option<&SkillData>) -> Option<&SkillData> {
 /// Colonist's 2.9 and 1.05 for the Spirit of Vengar, objecttypes-dm.xml h_086bd9cc and
 /// objecttypes-sdm_feral.xml h_01208936; the Feral Outcast's 3.3 and 1 for the Spirit of Garner,
 /// h_e3a313c1 and h_19766085; the Outcast Shaman's 33 and 2.8 for the Wrath of Garner, h_e973af9e and
-/// h_130090e3; the deathmatch Tex's 6.5 and 1.2 for the Berserker, objecttypes-dm.xml line 51, as the
+/// h_130090e3; the Feral Shaman's 22 and 1.1 for the Breath of Vengar, h_f9170e8a and h_f408a9a6, #204;
+/// the deathmatch Tex's 6.5 and 1.2 for the Berserker, objecttypes-dm.xml line 51, as the
 /// demo's Kingman class has them, #407; Gunthar Ghent's 6 and 1.5 for the Cloak, objecttypes-dm.xml
 /// line 415, as the demo's Terrorist class has them, #205; the Molotov Mutants' 3 and 1.5, e23's
 /// h_f0c5e50e and the demo's class, #211; the Seer Priest's 16 and 1.07 for the Phase, objecttypes-dm.xml
@@ -170,6 +175,7 @@ fn give_defaults(set: i64) -> (f32, f32) {
         skills::CSKILL_SPIRIT_OF_VENGAR => (2.9, 1.05),
         skills::CSKILL_SPIRIT_OF_GARNER => (3.3, 1.0),
         wrath::CSKILL_WRATH => (wrath::SHAMAN_COST, wrath::SHAMAN_RECOVERY),
+        breath::CSKILL_BREATH_OF_VENGAR => (breath::SHAMAN_COST, breath::SHAMAN_RECOVERY),
         cloak::CSKILL_CLOAK => (cloak::GHENT_COST, cloak::GHENT_RECOVERY),
         skills::CSKILL_TRACKING => (MCTAVISH_COST, MCTAVISH_RECOVERY),
         molotov::CSKILL_MOLOTOV_MUTANT => (molotov::MUTANT_COST, molotov::MUTANT_RECOVERY),
@@ -220,8 +226,8 @@ fn test_give_skill(mut player: ResMut<Player>, game: Res<GameData>, mut done: Re
 /// The skill object of an effect skill's skill-set, with game-options' `<combat-skills>`
 /// (`Skill::new`, FUN_0012e590's jump table): the Orbital Beam's, the Air Strike's
 /// (play_air_strike.rs), the ferals' Spirit of Vengar and Spirit of Garner (play_skills.rs
-/// `spirit_kind`), the Wrath of Garner's (play_wrath.rs), Gunthar Ghent's Cloak (play_cloak.rs) and the
-/// Seers' Phase (play_phase.rs, #206);
+/// `spirit_kind`), the Wrath of Garner's (play_wrath.rs), the Breath of Vengar's (play_breath.rs),
+/// Gunthar Ghent's Cloak (play_cloak.rs) and the Seers' Phase (play_phase.rs, #206);
 /// None for any other. One of the family's dispatch points (this, `own_type_skill`,
 /// `give_defaults`).
 pub fn kind(skill_set: i64, settings: &CombatSkills) -> Option<Box<dyn SkillKind>> {
@@ -230,6 +236,7 @@ pub fn kind(skill_set: i64, settings: &CombatSkills) -> Option<Box<dyn SkillKind
         air_strike::CSKILL_AIR_STRIKE => Some(Box::new(air_strike::AirStrike::new(settings.air_strike))),
         skills::CSKILL_SPIRIT_OF_VENGAR | skills::CSKILL_SPIRIT_OF_GARNER => skills::spirit_kind(skill_set, settings),
         wrath::CSKILL_WRATH => Some(wrath::kind(settings)),
+        breath::CSKILL_BREATH_OF_VENGAR => Some(breath::kind(settings)),
         cloak::CSKILL_CLOAK => Some(cloak::kind(settings)),
         skills::CSKILL_TRACKING => Some(skills::tracking_kind(settings)),
         molotov::CSKILL_MOLOTOV_MUTANT => Some(molotov::kind(settings)),
@@ -737,6 +744,22 @@ mod tests {
         assert_eq!((k.name(), k.scope_view(), k.effect_data().is_none(), k.attack_skill()), (0xE051_5390, 1, true, false));
         assert_eq!(give_defaults(10), (16.0, 1.07));
         assert_eq!(parse_give("10"), Some((10, 16.0, 1.07)));
+    }
+
+    /// The Breath of Vengar (#204) through the family's three dispatch points: the factory's arm makes
+    /// its skill (named "Breath of Vengar", no spawner's effect record, not an attack skill: the squad
+    /// order's Toggle Ability reaches it), a type whose skill-set is 7 gets it from its type, and the
+    /// hook's defaults are the Feral Shaman's 22 and 1.1.
+    #[test]
+    fn the_breath_is_dispatched() {
+        let shaman = SkillData { skill_set: super::super::breath::CSKILL_BREATH_OF_VENGAR, cost: 22.0, recovery: 1.1, ..Default::default() };
+        assert!(own_type_skill(Some(&shaman)).is_some());
+        let k = kind(7, &CombatSkills::default()).expect("the Breath of Vengar");
+        assert_eq!((k.name(), k.effect_data().is_none(), k.attack_skill()), (0x0530_FF4F, true, false));
+        assert!(skills::Skill::new(Some(&shaman), &CombatSkills::default()).kind.is_some_and(|k| k.name() == 0x0530_FF4F));
+        assert_eq!(give_defaults(7), (22.0, 1.1));
+        assert_eq!(parse_give("7"), Some((7, 22.0, 1.1)));
+        assert_eq!(parse_give("7, 30"), Some((7, 30.0, 1.1)));
     }
 
     /// The Molotov Mutant (#211) through the family's three dispatch points: the factory's arm makes its

@@ -278,6 +278,27 @@ in its character list h_f5a42d61 beside the 20 deathmatch `<character>`s (`Game:
 * The test map's squad menu (T) puts any of them in the four slots at once; the members are types
   of their own as any type of this page ("In play" above).
 
+In a deathmatch the joined player plays its picked character's own type, not its campaign type:
+Select Character lists all 20 game-options characters, then Reloaded's twelve classes
+(`character_class::CLASSES`), and the pick goes to `Rules::character_type`
+(`play_multiplayer_menu.rs` `deathmatch_character`, `play_menu.rs` `Menu::rules`). A game-options
+character's `archetype` (`mp_*`) is loaded by `play.rs` `load_match_squads` from mp_common's `dm`
+library; a class's choice (the spinner's values 20-31, `CLASS_CHOICE_FIRST` on) is its own type key
+(`Class::type_key`), for which `load_match_squads` loads the class's base archive (or its squad
+deathmatch library, for the V-Squad's Confed Marine) and calls `Game::add_classes`, making the class
+type. `seat_deathmatch_type` plays either as the player's own type (model, hit points, weapons,
+skill block, camera, footsteps, portrait and HUD slot h_072ab4af, `own_type` true). The four squad
+slots are spinner values 0-3 in `CHARACTERS` order (0 Brutus `mp_brutus`, 1 Flint `mp_flint`, 2 Hawk
+`mp_hawk`, 3 Tex `mp_tex`), so Tex, Flint, Brutus and Hawk in a deathmatch play their `dm` types
+too (70, 55, 75 and 50 hp; Tex's Berserker 6.5 / 1.2, Flint's Advanced Targeting, Brutus's Spirit
+of Vengar, Hawk's Stealth); the other sixteen take the spinner's values 4-19, and Reloaded's
+classes 20-31. `BF_CHARACTER` still overrides and keeps the campaign type. Of the `dm` types' skill
+blocks only those `own_type_skill` builds fire (the four slots' own, the Orbital Beam, the Air
+Strike, the Cloak, Tracking, the ferals' Spirit of Vengar and Spirit of Garner, Wrath); the Seers'
+set 10, the Feral Shaman's set 7 and the Shrikes'/hounds'/Hunter Lord's set 0 have no special skill
+yet. Every class's skill block is one `own_type_skill` builds (Berserker, the Orbital Beam, the
+Cloak, Ground Pound, the Molotov Mutant's Self-Destruct, Corpse Eater).
+
 ## Deathmatch classes (#394)
 
 The shipped game's 20 deathmatch characters each have a multiplayer type of their own (mp_common's
