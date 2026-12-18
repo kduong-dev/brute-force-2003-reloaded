@@ -245,6 +245,12 @@ fn leave_map(mut state: ResMut<Flood>) {
     forget(&mut state);
 }
 
+/// A squad deathmatch's next round (#800, play_round_hummers.rs puts the map's hummers back where they were placed): the flood starts
+/// over as at a map's start (`forget`), so none of them is flooded and the next `flood` looks at each one afresh.
+pub(super) fn round_reset(world: &mut World) {
+    forget(&mut world.resource_mut::<Flood>());
+}
+
 /// The map's end for the flood: the flood's memory starts over and the list of flooded hummers is emptied (`FLOODED`), so a map loaded after
 /// has no hummer flooded and no stale look at a hummer of the last map's (a level's own objects are numbered again: `Vehicle::object`).
 fn forget(state: &mut Flood) {

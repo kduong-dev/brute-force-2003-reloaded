@@ -76,8 +76,9 @@
 //! beside the bots (`BF_BOTS_START=1` gives those starts back): the player's side as `BF_START`
 //! leaves it, the bot squads on the map's points in list order from n on and the other team's
 //! squad after them (`bots_start`), and a squad deathmatch's next rounds as before #792 too
-//! (`start_round`). play_match.rs's `BF_MATCH_ROUND=<s>[,<s>...]` brings the next rounds on at
-//! those times of the match's clock, to look at where they start without a fight.
+//! (`start_round`). play_match.rs's `BF_MATCH_ROUND=<s>[@0|@1|@tie][,...]` ends the rounds at
+//! those times of the match's clock with nobody dead (each next round 4 s on, after its banner,
+//! #800), to look at where they start without a fight.
 
 use std::ops::Range;
 

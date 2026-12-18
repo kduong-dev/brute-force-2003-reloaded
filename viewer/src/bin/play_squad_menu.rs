@@ -252,17 +252,29 @@ pub struct SquadMenu {
     tests: Option<Vec<(TestPress, bool)>>,
     /// BF_SQUAD_MENU_LOG
     log: bool,
+    /// a squad deathmatch's round banner closes every open menu as it opens (#800, `shut`):
+    /// `squad_menu` takes it at its next run
+    shut: bool,
 }
 
 impl Default for SquadMenu {
     fn default() -> Self {
         SquadMenu { flags: [false; SQUAD], lockout: [0.0; SQUAD], held: None, hold: 0.0, consumed: false, flash: None, open: false, paused_game: false,
                     fading_in: false, closing: false, fade: 0.0, cursor: false, last: None, cursor_at: Vec3::ZERO, cursor_point: None, on_player: false,
-                    marker_turn: 0.0, paused_time: 0.0, tests: None, log: std::env::var("BF_SQUAD_MENU_LOG").is_ok() }
+                    marker_turn: 0.0, paused_time: 0.0, tests: None, log: std::env::var("BF_SQUAD_MENU_LOG").is_ok(), shut: false }
     }
 }
 
 impl SquadMenu {
+    /// The menu closed from outside (#800): a squad deathmatch's round banner closes every open menu
+    /// as it opens (FUN_00088840 and FUN_00088770 through the menu manager's +0x1c, 0x88899;
+    /// play_match.rs). `squad_menu` takes it at its next run: the selection emptied, the cursor gone,
+    /// an open menu fading out as at any close (the game's clock given back at the fade's end,
+    /// `hidden`), with no sound.
+    pub(crate) fn shut(&mut self) {
+        self.shut = true;
+    }
+
     /// Whether slot `c`'s member is selected (FUN_000c86d0): the radar draws it 200, 200, 200 and
     /// tints its portrait (play_hud.rs).
     pub fn selected(&self, c: usize) -> bool {
@@ -792,6 +804,19 @@ fn hud_sound(p: &mut Player, game: &Game, id: u32) {
 /// Nothing while another menu holds the game's clock (the HUD isn't updated under one).
 fn squad_menu(time: Res<Time>, input: Res<MenuInput>, mut menu: ResMut<SquadMenu>, mut player: ResMut<Player>, mut squad: ResMut<Squad>,
               game: Res<GameData>) {
+    // (#800: closed from outside, a squad deathmatch's round banner; under another menu too, which the banner closes
+    // as well)
+    if std::mem::take(&mut menu.shut) {
+        let m = &mut *menu;
+        m.flags = [false; SQUAD];
+        (m.cursor, m.cursor_point, m.on_player) = (false, None, false);
+        if m.open {
+            (m.fading_in, m.closing) = (false, true);
+        }
+        if m.log {
+            println!("t={:.2} squad menu: closed by a round's banner", hook_time(&player, m));
+        }
+    }
     if paused_by_other(PAUSE_SQUAD) {
         return;
     }

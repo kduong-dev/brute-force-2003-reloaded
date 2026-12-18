@@ -218,8 +218,9 @@ out of black.
   reclone (FUN_00089da0, 1 s) and the end screen's opening (FUN_001092e0, 1 s); ECX 1 (to black)
   in the level's end (FUN_000e0410, 0.5 s), the level-over trigger (0x208092, 0.5 s), the end
   choices (FUN_00085200, FUN_00084da0, FUN_00084e80 and two accepts of the message box, 0xfb113
-  and 0x10767a: 1 s each), and the script event 120 (0x176216: run by the demo since #390); two
-  dead functions (FUN_000888f0, FUN_00088980).
+  and 0x10767a: 1 s each), and the script event 120 (0x176216: run by the demo since #390); and squad
+  deathmatch's intermission countdown and next round (FUN_000888f0, FUN_00088980, both called from
+  the mode's update 0x88320: the restart's 1.0 s fade from black, #800, [menu.md](menu.md#sdm-rounds)).
 
 ## A mission's end
 
