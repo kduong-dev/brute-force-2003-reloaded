@@ -814,6 +814,9 @@ pub struct CombatSkills {
     /// the Wrath of Garner's block h_085b2f26 (`WrathSkill`; CSKILL_WRATH 13: the Outcast Shaman's,
     /// play_wrath.rs)
     pub wrath: WrathSkill,
+    /// the Breath of Vengar's block h_1199cb4a (`BreathSkill`; CSKILL_BREATH_OF_VENGAR 7: the Feral
+    /// Shaman's, play_breath.rs, #204)
+    pub breath_of_vengar: BreathSkill,
     /// the `<molotov-mutant>` block (`MolotovSkill`; CSKILL_MOLOTOV_MUTANT 20: the Molotov
     /// Mutants', play_molotov_mutant.rs, #211)
     pub molotov_mutant: MolotovSkill,
@@ -833,7 +836,8 @@ impl Default for CombatSkills {
         CombatSkills { berserk_empty_drain: 0.5, vengar: VengarSkill::default(), spirit_of_vengar: VengarSkill::spirit_of_vengar(),
                        spirit_of_garner: VengarSkill::spirit_of_garner(), stealth: StealthSkill::default(), cloak: CloakSettings::default(),
                        tracking: Tracking::default(), mctavish_tracking: Tracking::mctavish(), orbital_beam: EffectData::orbital_beam(), air_strike: AirStrikeSkill::default(),
-                       wrath: WrathSkill::default(), molotov_mutant: MolotovSkill::default(), corpse_eater: CorpseEaterSkill::default(),
+                       wrath: WrathSkill::default(), breath_of_vengar: BreathSkill::default(), molotov_mutant: MolotovSkill::default(),
+                       corpse_eater: CorpseEaterSkill::default(),
                        boss_supermutant: BossSupermutantSkill::default(), kingman: KingmanSkill::default() }
     }
 }
@@ -968,6 +972,55 @@ impl WrathSkill {
             effect: e.child(H_EFFECT_DATA).map_or(base.effect, |d| EffectData::read(d, base.effect)),
             duration: e.attr(h("attack-duration")).and_then(|v| v.as_f32().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok())))
                 .unwrap_or(base.duration),
+        }
+    }
+}
+
+/// The Breath of Vengar's `<combat-skills>` block (game-options-en.xml line 172: `<h_1199cb4a
+/// h_0e218ba2="h_1ef8f6ba" duration="3" range="15" h_e711bd57="23" h_142f2413="0"/>`; the block's name
+/// is the hash of `breath-of-vengar`, `H_BREATH_BLOCK`). Its handler FUN_0019e830 stores the effect type
+/// at settings +0x354, `duration` at +0x358, `range` at +0x35c, h_e711bd57 at +0x360 and h_142f2413 at
+/// +0x364; the class's constructor FUN_0013b9b0 (vtable 0x39d7b8) copies duration, heal, harm and range
+/// to skill+0x24, +0x28, +0x2c and +0x30, and its effect FUN_0013be10 reads the type from the settings.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct BreathSkill {
+    /// h_0e218ba2 (+0x354): the effect type FUN_0013be10 attaches to the character at the on,
+    /// h_1ef8f6ba (objecttypes-common.xml line 546: the one ALE effect `vengar_heal`, h_e63f4516; no
+    /// sound, no damage, no light, max-life FLT_MAX). 0 for an empty name, which makes none
+    /// (FUN_0013be10 tests the name against the empty one's, DAT_0046d064)
+    pub effect: u32,
+    /// `duration` (h("duration"), +0x358 -> skill+0x24): 3 s, how long the skill stays on and the
+    /// factor on the stamina cost that the toggle's gate asks for (22 x 3 = 66)
+    pub duration: f32,
+    /// `range` (h("range"), +0x35c -> skill+0x30): 15 m, the sphere the heal reaches (FUN_0013bb40's
+    /// squared 3D distance at or under its square)
+    pub range: f32,
+    /// h_e711bd57 (+0x360 -> skill+0x28): 23 HP a second, given to the shaman and to every character in
+    /// range that isn't hostile to him (so 46 to him: FUN_0013bb40 heals him first and its pass finds
+    /// him too)
+    pub heal: f32,
+    /// h_142f2413 (+0x364 -> skill+0x2c): the damage a second dealt to a hostile character in range,
+    /// FUN_00223160(harm x dt, NORMAL): 0 in the shipped file
+    pub harm: f32,
+}
+
+impl Default for BreathSkill {
+    /// The shipped game-options-en.xml's block.
+    fn default() -> Self {
+        BreathSkill { effect: 0x1EF8_F6BA, duration: 3.0, range: 15.0, heal: 23.0, harm: 0.0 }
+    }
+}
+
+impl BreathSkill {
+    /// The block's element over `base`: an attribute it lacks keeps base's.
+    fn read(e: &Element, base: BreathSkill) -> BreathSkill {
+        let num = |k: u32| e.attr(k).and_then(|v| v.as_f32().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok())));
+        BreathSkill {
+            effect: e.attr(H_BREATH_EFFECT).map_or(base.effect, |v| v.as_hash().filter(|&x| x != h("")).unwrap_or(0)),
+            duration: num(h("duration")).unwrap_or(base.duration),
+            range: num(h("range")).unwrap_or(base.range),
+            heal: num(H_BREATH_HEAL).unwrap_or(base.heal),
+            harm: num(H_BREATH_HARM).unwrap_or(base.harm),
         }
     }
 }
@@ -1406,6 +1459,15 @@ const H_EFFECT_RISE: u32 = 0xE272_CD2C;
 /// The Wrath of Garner's block in `<combat-skills>` (h_085b2f26, which is the hash of
 /// `wrath-of-garner`; `WrathSkill`); its `attack-duration` (settings +0x4d0) is read by its name.
 const H_WRATH_BLOCK: u32 = 0x085B_2F26;
+/// The Breath of Vengar's block in `<combat-skills>` (h_1199cb4a, the hash of `breath-of-vengar`;
+/// `BreathSkill`) and its three unnamed attributes, as its handler FUN_0019e830 tests them: the effect
+/// type (h_0e218ba2, settings +0x354), the heal (h_e711bd57, +0x360) and the hostile damage
+/// (h_142f2413, +0x364). `duration` (0xe7bcd633, +0x358) and `range` (0x169716c2, +0x35c) are read by
+/// their names.
+const H_BREATH_BLOCK: u32 = h("breath-of-vengar");
+const H_BREATH_EFFECT: u32 = 0x0E21_8BA2;
+const H_BREATH_HEAL: u32 = 0xE711_BD57;
+const H_BREATH_HARM: u32 = 0x142F_2413;
 /// The Molotov Mutant's block in `<combat-skills>` (`<molotov-mutant>`, h_1b917a1d: the hash of the
 /// name; `MolotovSkill`), and its two hash attributes: the item type its holder is filled with
 /// (h_14307754, settings +0x3b0) and the hardpoint the holder is at (h_0e13b0f0, +0x3b4, the same
@@ -2585,6 +2647,11 @@ impl Game {
             // ..></h_085b2f26> (WrathSkill)
             if let Some(b) = skills.and_then(|c| c.child(H_WRATH_BLOCK)) {
                 self.combat_skills.wrath = WrathSkill::read(b, self.combat_skills.wrath);
+            }
+            // the Breath of Vengar's: <h_1199cb4a h_0e218ba2="h_1ef8f6ba" duration="3" range="15"
+            // h_e711bd57="23" h_142f2413="0"/> (BreathSkill, #204)
+            if let Some(b) = skills.and_then(|c| c.child(H_BREATH_BLOCK)) {
+                self.combat_skills.breath_of_vengar = BreathSkill::read(b, self.combat_skills.breath_of_vengar);
             }
             // the Molotov Mutant's: <molotov-mutant animation-duration="3" h_14307754="h_e8eb77f8"
             // h_0e13b0f0="h_f8474385"><effect-data h_17d82c44="h_1a256542" ..></molotov-mutant>
@@ -4797,6 +4864,29 @@ mod effect_type_tests {
         assert_eq!((r.duration, r.effect.effect, r.effect.reach, r.effect.count), (4.5, 0x1234_5678, 40.0, 1));
         // a block with neither keeps the defaults
         assert_eq!(WrathSkill::read(&Element { name: H_WRATH_BLOCK, ..Default::default() }, w), w);
+    }
+
+    /// The Breath of Vengar's `<combat-skills>` block (#204): h_1199cb4a is the hash of
+    /// `breath-of-vengar`, `duration` and `range` are FUN_0019e830's 0xe7bcd633 and 0x169716c2, and the
+    /// defaults are the shipped file's: the effect type h_1ef8f6ba, 3 s, 15 m, 23 HP a second, no harm.
+    #[test]
+    fn the_breath_block_is_the_shipped_one() {
+        assert_eq!((H_BREATH_BLOCK, h("duration"), h("range")), (0x1199_CB4A, 0xE7BC_D633, 0x1697_16C2));
+        let b = BreathSkill::default();
+        assert_eq!((b.effect, b.duration, b.range, b.heal, b.harm), (0x1EF8_F6BA, 3.0, 15.0, 23.0, 0.0));
+        assert_eq!(CombatSkills::default().breath_of_vengar, b);
+        // read from the block's element over the defaults, numbers as the decoder gives them (a float, or a
+        // string the file kept)
+        let block = Element { name: H_BREATH_BLOCK, attrs: vec![(H_BREATH_EFFECT, Value::Hash(0x1234_5678)), (h("duration"), Value::Float(4.0)),
+                                                              (h("range"), Value::Str("12".into())), (H_BREATH_HEAL, Value::Float(30.0)),
+                                                              (H_BREATH_HARM, Value::Int(5))],
+                              ..Default::default() };
+        let r = BreathSkill::read(&block, b);
+        assert_eq!((r.effect, r.duration, r.range, r.heal, r.harm), (0x1234_5678, 4.0, 12.0, 30.0, 5.0));
+        // a block with none of them keeps the defaults; an empty effect name is none
+        assert_eq!(BreathSkill::read(&Element { name: H_BREATH_BLOCK, ..Default::default() }, b), b);
+        let empty = Element { name: H_BREATH_BLOCK, attrs: vec![(H_BREATH_EFFECT, Value::Str(String::new()))], ..Default::default() };
+        assert_eq!(BreathSkill::read(&empty, b).effect, 0);
     }
 
     /// Kingman's `<combat-skills>` block: `<kingman>` is the hash of its name; the defaults are the

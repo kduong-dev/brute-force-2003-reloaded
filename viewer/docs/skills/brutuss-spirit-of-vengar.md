@@ -135,5 +135,6 @@ class over its own type's block (sdm_bf's 2.5 / 1.1).
   character, the dead too, in one yellow-to-orange look, and scan lines over both cameras, with
   no red fade at its switches (`VengarPass::world` 2, `scan`; `THERMAL`, `CARRIED`, `SCAN`).
 * Not in the demo: his `spirit` overlay (never played from the button, #120); the ALE effects
-  `vengar` and `vengar_heal` (who plays them for Brutus wasn't found, and the takes show neither);
+  `vengar` and `vengar_heal` (who plays them for Brutus wasn't found, and the takes show neither;
+  `vengar_heal` is the Feral Shaman's Breath of Vengar's, #204: [breath-of-vengar.md](breath-of-vengar.md));
   the health bar's brighten while he heals; his kind-0x100 material controllers.

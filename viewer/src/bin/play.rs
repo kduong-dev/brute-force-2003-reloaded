@@ -1551,6 +1551,7 @@ fn main() {
         .add_plugins(ground_pound::plugin)
         .add_plugins(bio::plugin)
         .add_plugins(molotov::plugin)
+        .add_plugins(breath::plugin)
         .add_plugins(damage::plugin)
         .add_plugins(liquids::plugin)
         .add_plugins(reticle::plugin)
@@ -1811,6 +1812,8 @@ mod reach;
 mod air_strike;
 #[path = "play_wrath.rs"]
 mod wrath;
+#[path = "play_breath.rs"]
+mod breath;
 #[path = "play_cloak.rs"]
 mod cloak;
 #[path = "play_molotov_mutant.rs"]
