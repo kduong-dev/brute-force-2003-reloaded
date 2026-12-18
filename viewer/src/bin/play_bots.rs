@@ -20,8 +20,11 @@
 //!     * a squad deathmatch puts member M of team T on the start point named `start_point<T><M>`
 //!       (FUN_000884b0, `TEAM_POINTS`). Every sdm map has team 0's four (start_point00-03) together
 //!       in one place and team 1's (start_point10-13) in another, 68 to 423 m off. The player's
-//!       squad takes team 0's and the other team's squad team 1's, each member the point of its
-//!       number in the squad (`own_side`), unless someone already stands near them (`team_spots`);
+//!       squad takes team 0's (always: `Rules` carries no team the player joined, its squad comes
+//!       first in `Rules::squads` whichever it was) and the other team's squad team 1's, each
+//!       member the point of its number on the squad page (`own_side`; that the page's member M is
+//!       the mode's entry M is an inference: what fills the mode's entries isn't traced), unless
+//!       someone already stands near them (`team_spots`);
 //!     * a squad with no team points (a bot squad: the game has none; the other team's on an mp
 //!       map, whose start_point10-13 are a deathmatch's, spread over the map) starts where the game
 //!       respawns a deathmatch player (0x8d530): its first on the free point farthest from everyone
@@ -30,22 +33,23 @@
 //!       stands round the player's start.
 //!
 //!    The player starts where it always has (`player_at_start`: the map's first point, or
-//!    `BF_START`'s), its squad in formation round it, unless the squad takes its team's points; it
-//!    doesn't where the player is alone (a deathmatch: the game's player 1 starts on start_point0,
-//!    0x89230, the first point of every mp map's list), on an mp map (no team points), or
-//!    where a test hook (`BF_START`, `BF_TEST_GOTO`) or a squad spawn-trigger put it. The log has a
-//!    line per squad (`starts: ...`: its points by name and number, how far it is from those placed
-//!    before it) and the least distance between two squads. On a map with no start points (the flat
-//!    floor) the squads stand in its formation, a place a character, as before #792; on one with
-//!    fewer points than squads the squads past them take the farthest point again, in formation
-//!    round it (no multiplayer map has so few: 15 to 26 each).
+//!    `BF_START`'s), its squad in formation round that point, unless the squad takes its team's
+//!    points; it doesn't where the player is alone (a deathmatch: the game's player 1 starts on
+//!    start_point0, 0x89230, the first point of every mp map's list), on an mp map (no team points),
+//!    or where a test hook (`BF_START`, `BF_TEST_GOTO`) or a squad spawn-trigger put it. The log has
+//!    a line per squad (`starts: ...`: its points by name and number, how far it is from those
+//!    placed before it) and the least distance between two squads. On a map with no start points
+//!    (the flat floor) the squads stand in its formation, a place a character, as before #792; on
+//!    one with fewer points than squads the squads past them take the farthest point again, in
+//!    formation round it (no multiplayer map has so few: 15 to 26 each).
 //!
-//!    A squad deathmatch's next round (play_match.rs `next_round`, a respawn: not #792's) still puts
-//!    the player and both squads on the map's points in list order (`place`: the player on the first,
-//!    its squad on the next three, the other team's on the four after), which on an sdm map are team
-//!    0's and team 1's. The game also swaps the sides each round (FUN_00088980 flips the squad
-//!    deathmatch mode's +0xa4 bit 0 before both teams are made again, and FUN_000884b0 then names the
-//!    other team's points); Reloaded doesn't.
+//!    A squad deathmatch's next round (play_match.rs `next_round`, `start_round`) starts the squads
+//!    it makes again by the same plan, with the sides swapped every other round where the player's
+//!    squad took its team's points: the game's next round flips the squad deathmatch mode's +0xa4
+//!    bit 0 (FUN_00088980) before both teams are made again, and FUN_000884b0 then gives team T
+//!    the points of team 1 - T. Each character of the player's side goes by its own member number,
+//!    whoever control was handed to (`MatchStart`); where the side took no team points, each
+//!    starts where it stood at the match's start.
 //!  - **What it does**: `npc_fight` walks it in to its gun's range and `npc_ai` aims and fires at
 //!    a hostile in its sight (its type's sight distance and field of view), as a test map NPC set
 //!    to fight: a squad stands where it starts until one of them sees an enemy.
@@ -64,7 +68,9 @@
 //! `BF_BOTS_START=<n>` starts them as before #792, for the recipes written then that put the player
 //! beside the bots (`BF_BOTS_START=1` gives those starts back): the player's side as `BF_START`
 //! leaves it, the bot squads on the map's points in list order from n on and the other team's
-//! squad after them (`bots_start`).
+//! squad after them (`bots_start`), and a squad deathmatch's next rounds as before #792 too
+//! (`start_round`). play_match.rs's `BF_MATCH_ROUND=<s>[,<s>...]` brings the next rounds on at
+//! those times of the match's clock, to look at where they start without a fight.
 
 use std::ops::Range;
 
@@ -84,7 +90,9 @@ pub const SQUADS_MAX: usize = damage::BOT_TEAMS.len();
 /// member's record with FUN_000884b0, which names member M of team T's start point by writing
 /// '0' + T and '0' + M over the last two characters of "start_point00" (0x40dba4), and
 /// FUN_0008b300 makes the member there (FUN_0008b190 finds the point by that name, FUN_0008b130).
-/// Every sdm map has both teams' four, each team's within 10.1 m of its first; the mp maps name
+/// Member M is the mode's entry M of the team (FUN_00088610 walks the four); that the squad page's
+/// member M is that entry is an inference (what fills the mode's entries isn't traced). Every sdm
+/// map has both teams' four, each team's within 10.1 m of its first; the mp maps name
 /// start_point10-13 too, but as a deathmatch's points, tens of metres apart (`team_spots` tells
 /// them apart).
 const TEAM_POINTS: [[u32; SQUAD_SIZE]; 2] = [
@@ -96,8 +104,11 @@ const TEAM_POINTS: [[u32; SQUAD_SIZE]; 2] = [
 /// are a team's points (`team_spots`), and a squad without them takes the free points within it of
 /// its first (`spread`); a team's point with someone already within it isn't taken. Reloaded's own:
 /// the widest team in the data (sdm_e13's start_point03, 10.1 m from start_point00) and a little
-/// more. A few of an mp map's points pair up within it (mp2's start_point6 and start_point11 are
-/// 2.9 m apart, mp1's start_point14 and start_point15 7.5 m).
+/// more. A few of an mp map's points pair up within it, on two heights: mp2's start_point6 and
+/// start_point11 are 7.6 m apart (2.9 m across, 7.0 m of height), mp1's start_point14 and
+/// start_point15 10.0 m (7.5 m across, 6.6 m of height), so a squad can start split across two
+/// heights (mp1 with three bot squads: the second on start_point14 at y 36.3 and start_point15 at
+/// y 29.8, the other two round the first).
 const TOGETHER: f32 = 12.0;
 
 /// How near a start point (m, in 3D) a character stands on it: one placed there has its feet on
@@ -183,9 +194,10 @@ pub fn team_types(game: &Game, place: usize) -> Option<[Option<u32>; SQUAD_SIZE]
 
 /// Puts `b` at the map's start point `n`, a start point a character as `player_at_start` puts the
 /// player, facing its way (its feet 1 m over the point: it drops onto the floor there); with no
-/// start points, in the flat floor's formation at place `n`. A squad deathmatch's next round
-/// (play_match.rs `next_round`) puts the player and both squads back with it; the match's first
-/// start is `start_match`'s (`put`).
+/// start points, in the flat floor's formation at place `n`. How every squad started before #792:
+/// now only with `BF_BOTS_START` (`start_match`, and `start_round` for a squad deathmatch's next
+/// round) or on a map with no start points; otherwise the match's start and its rounds are
+/// `arrange`'s (`put`).
 pub(super) fn place(b: &mut Player, starts: &[(Vec3, f32)], n: usize) {
     let Some(&(at, yaw)) = starts.get(n % starts.len().max(1)) else {
         place_in_formation(b, None, n);
@@ -345,64 +357,200 @@ pub fn plan(points: &[Point], taken: &[Vec3], groups: &[Group]) -> Vec<Vec<Spot>
 /// their slots before `seat_squad` moves them round the radar, the squad page's member order (the
 /// slot plays that member's type: `begin_play`, `team_types`), which `start_match` puts them on
 /// their team's points by (member M on start_point0M; the game gives the player the member whose
-/// type it picked, FUN_00088610). None, so the side starts where `player_at_start` and
-/// `squad_at_start` put it, where the player is alone (`deathmatch`: the game's player 1 starts on
-/// start_point0, 0x89230's table at 0x3f7ef0, which is the first point of every mp map's list,
-/// as `player_at_start` puts it), its squad's spawn-triggers put it (`spawned`), or a test hook
-/// does (`BF_START`, `BF_TEST_GOTO`).
+/// type it picked, FUN_00088610). That the squad page's member M is the mode's entry M, whose
+/// point FUN_000884b0 names, is an inference: what fills the mode's entries isn't traced. The side
+/// is always team 0 (its points start_point00-03; team 1's in the rounds the sides swap):
+/// `Rules` carries no team the player joined, the join page putting its team's squad first in
+/// `Rules::squads` whichever it was (play_menu.rs `Menu::rules`). None, so the side starts where
+/// `player_at_start` and `squad_at_start` put it, where the player is alone (`deathmatch`: the
+/// game's player 1 starts on start_point0, 0x89230's table at 0x3f7ef0, which is the first point
+/// of every mp map's list, as `player_at_start` puts it), its squad's spawn-triggers put it
+/// (`spawned`), or a test hook does (`BF_START`, `BF_TEST_GOTO`, `BF_BOTS_START`).
 pub fn own_side(player: &Player, squad: &Squad, deathmatch: bool, spawned: bool) -> Option<Vec<usize>> {
     if deathmatch || spawned || std::env::var("BF_START").is_ok() || test_goto().is_some() || bots_start().is_some() {
         return None;
     }
-    Some(std::iter::once(player.character).chain(squad.0.iter().filter(|m| m.in_squad()).map(|m| m.character)).collect())
+    Some(side_characters(player, squad))
+}
+
+/// The player's side's slots (`Player::character`), the player's then its squad's in their order
+/// in `Squad`: before `seat_squad` the squad page's member numbers (`own_side`), after it the
+/// radar's seats, which go with the character (`Home`).
+fn side_characters(player: &Player, squad: &Squad) -> Vec<usize> {
+    std::iter::once(player.character).chain(squad.0.iter().filter(|m| m.in_squad()).map(|m| m.character)).collect()
+}
+
+/// A match's start as `start_match` made it, which `begin_play` keeps for the match's rounds
+/// (`start_round`, play_match.rs `next_round`). `Default`: a start with no squads put in.
+#[derive(Resource, Clone, Debug, Default, PartialEq)]
+pub struct MatchStart {
+    /// the player's side, a character each (the player's then its squad's)
+    home: Vec<Home>,
+    /// whether the side took its team's points (`arrange`): its rounds then swap the sides
+    teams: bool,
+    /// the squads `spawn_enemy` and `spawn` put in
+    added: Vec<Added>,
+}
+
+/// A character of the player's side at the match's start (`MatchStart`): its slot
+/// (`Player::character` as the radar seats it, which goes with the character: a hand-over, play.rs,
+/// swaps the player with the squad member it hands control to), its member number on the squad page
+/// (`own_side`; None where the side took none) and where it stood once started.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Home {
+    /// its slot (`Player::character`)
+    character: usize,
+    /// its member number on the squad page, which its team's point goes by (`TEAM_POINTS`)
+    member: Option<usize>,
+    /// its feet (`Player::position` + GROUND)
+    feet: Vec3,
+    /// its facing (`Player::yaw`)
+    yaw: f32,
+}
+
+impl MatchStart {
+    /// The member numbers of the player's side as it stands now, the player's then its squad's in
+    /// `Squad` order, each found by its character (a hand-over swaps the player with a squad member,
+    /// the character going along). None where the side took none (`own_side`) or a character isn't
+    /// one of the start's.
+    fn members(&self, player: &Player, squad: &Squad) -> Option<Vec<usize>> {
+        side_characters(player, squad).iter().map(|&c| self.home.iter().find(|h| h.character == c).and_then(|h| h.member)).collect()
+    }
+}
+
+/// The map's start points (`Arena::starts`) and their names (`Arena::start_names`); none without
+/// an arena.
+fn map_points() -> (Vec<(Vec3, f32)>, Vec<u32>) {
+    world::arena().map_or_else(|| (vec![], vec![]), |a| (a.starts.clone(), a.start_names.clone()))
 }
 
 /// Starts the match's squads (`begin_play`, once `spawn_enemy` and `spawn` have put them in
 /// `squad`; see the module notes): the player's side on team 0's points where `side` (`own_side`)
 /// has its member numbers and the map has them, then each squad of `added` by the plan (`plan`),
-/// from where the player's side stands; with `BF_BOTS_START`, or on a map with no start points, as
-/// before #792 (`legacy_firsts`). Prints a line per squad and the least distance between two
-/// squads (`log`).
-pub fn start_match(player: &mut Player, squad: &mut Squad, side: Option<&[usize]>, added: &[Added]) {
-    let Some(a) = world::arena() else { return };
-    // (as before #792, BF_BOTS_START's points in list order; and on a map with no start points, the
-    // flat floor, its formation, a place a character: `place`)
-    let legacy = bots_start().or_else(|| a.starts.is_empty().then_some(1));
+/// from where the player's side stands; with `BF_BOTS_START`, or on a map with no start points (or
+/// no arena), as before #792 (`legacy_firsts`). Prints a line per squad and the least distance
+/// between two squads (`arrange`, `log`). Returns the start for the rounds.
+pub fn start_match(player: &mut Player, squad: &mut Squad, side: Option<&[usize]>, added: Vec<Added>) -> MatchStart {
+    let (starts, names) = map_points();
+    start_match_on(player, squad, side, added, &starts, &names, bots_start())
+}
+
+/// `start_match` on the start points `starts`, named `names` (`map_points`), `hook` the point
+/// `BF_BOTS_START` names.
+fn start_match_on(player: &mut Player, squad: &mut Squad, side: Option<&[usize]>, added: Vec<Added>, starts: &[(Vec3, f32)],
+                  names: &[u32], hook: Option<usize>) -> MatchStart {
+    // (as before #792, BF_BOTS_START's points in list order; and with no start points, the flat
+    // floor's, or no arena, its formation, a place a character: `place`)
+    let legacy = hook.or_else(|| starts.is_empty().then_some(1));
     if let Some(from) = legacy {
-        for (g, first) in added.iter().zip(legacy_firsts(added, from)) {
+        for (g, first) in added.iter().zip(legacy_firsts(&added, from)) {
             for (j, i) in g.at.clone().enumerate() {
-                place(&mut squad.0[i], &a.starts, first + j);
+                place(&mut squad.0[i], starts, first + j);
             }
         }
-        if a.starts.is_empty() {
+        if starts.is_empty() {
             println!("starts: no start points: the squads in the floor's formation");
-            return;
+            return MatchStart { added, ..default() };
         }
     }
-    let points: Vec<Point> = a.starts.iter().enumerate()
-        .map(|(i, &(at, _))| Point { at, name: a.start_names.get(i).copied().unwrap_or(0) }).collect();
+    let points = points_of(starts, names);
+    let side = side.filter(|_| legacy.is_none());
+    let (teams, home) = arrange(player, squad, starts, &points, side, false, None, &added, legacy, "");
+    MatchStart { home, teams, added }
+}
+
+/// The start of a squad deathmatch's next round (play_match.rs `next_round`, once it has made the
+/// player and the characters of `respawned`, their places in `squad`, afresh; `round` the new
+/// round's number, 2 for the first after the start): `start`'s plan again (`start_round_on`).
+/// With `BF_BOTS_START`, or no `start`, as before #792: the player on the map's first point and
+/// the others on the points after it, in `respawned`'s order (`place`); with no start points,
+/// where they were made.
+pub fn start_round(player: &mut Player, squad: &mut Squad, start: Option<&MatchStart>, respawned: &[usize], round: u32) {
+    let (starts, names) = map_points();
+    if starts.is_empty() {
+        return;
+    }
+    if let Some(start) = start.filter(|_| bots_start().is_none()) {
+        start_round_on(player, squad, start, respawned, round, &starts, &names);
+        return;
+    }
+    place(player, &starts, 0);
+    for (n, &i) in respawned.iter().enumerate() {
+        place(&mut squad.0[i], &starts, n + 1);
+    }
+    println!("starts: round {round}: the player on the map's point 0 and the {} made again on the points after it, \
+              as before #792 (BF_BOTS_START)", respawned.len());
+}
+
+/// `start_round`'s plan on the start points `starts`, named `names`: the match's start again
+/// (`arrange`) for its squads all of whose characters were made again, each character of the
+/// player's side by its own member number however control was handed round
+/// (`MatchStart::members`), with the sides swapped every other round where the side took its
+/// team's points (`MatchStart::teams`): the game's next round flips the squad deathmatch mode's
+/// +0xa4 bit 0 (FUN_00088980) before both teams are made again, and FUN_000884b0 then gives team T
+/// the points of team 1 - T. A side that took none starts where it started the match, each
+/// character where it stood (`Home`).
+fn start_round_on(player: &mut Player, squad: &mut Squad, start: &MatchStart, respawned: &[usize], round: u32,
+                  starts: &[(Vec3, f32)], names: &[u32]) {
+    let points = points_of(starts, names);
+    let swap = start.teams && round % 2 == 0;
+    let groups: Vec<Added> = start.added.iter()
+        .filter(|g| !g.at.is_empty() && g.at.clone().all(|i| respawned.contains(&i)))
+        .cloned().collect();
+    let side = start.members(player, squad);
+    arrange(player, squad, starts, &points, side.as_deref(), swap, Some(&start.home), &groups, None, &format!("round {round}: "));
+}
+
+/// The map's start points for the plan: each one's place (`Arena::starts`) and name
+/// (`Arena::start_names`).
+fn points_of(starts: &[(Vec3, f32)], names: &[u32]) -> Vec<Point> {
+    starts.iter().enumerate().map(|(i, &(at, _))| Point { at, name: names.get(i).copied().unwrap_or(0) }).collect()
+}
+
+/// Starts the player's side and the squads of `groups` and prints the lines (`start_match_on`,
+/// `start_round_on`): the side on its team's points where `side` has its member numbers (the
+/// player's then its squad's) and the map has them (team 0's, team 1's when `swap`), else each
+/// character at its `home` where given (a round: where it stood at the match's start) or where it
+/// stands; then each squad by `plan` from there (a squad with a team on that team's points, the
+/// other team's when `swap`), or with `legacy` (`BF_BOTS_START`) where `place` put them already
+/// (the spots for the log alone). `prefix` begins each line after `starts: ` (a round's number).
+/// Returns whether the side took team points and where each of its characters stands (`Home`, with
+/// its member number from `side`).
+#[allow(clippy::too_many_arguments)]
+fn arrange(player: &mut Player, squad: &mut Squad, starts: &[(Vec3, f32)], points: &[Point], side: Option<&[usize]>, swap: bool,
+           home: Option<&[Home]>, groups: &[Added], legacy: Option<usize>, prefix: &str) -> (bool, Vec<Home>) {
     let mates: Vec<usize> = (0..squad.0.len()).filter(|&i| squad.0[i].in_squad()).collect();
-    // (the player's squad on team 0's points: the player's member number first)
-    let mine = side.filter(|m| legacy.is_none() && m.len() == mates.len() + 1)
-        .and_then(|m| team_spots(&points, 0, m, &vec![false; points.len()], &[]));
+    let side_team = usize::from(swap);
+    // (the player's squad on its team's points: the player's member number first)
+    let mine = side.filter(|m| m.len() == mates.len() + 1)
+        .and_then(|m| team_spots(points, side_team, m, &vec![false; points.len()], &[]));
     if let Some(spots) = &mine {
-        put(player, spots[0], &a.starts, world::Body::Player);
+        put(player, spots[0], starts, world::Body::Player);
         for (&i, &s) in mates.iter().zip(&spots[1..]) {
-            put(&mut squad.0[i], s, &a.starts, world::Body::Character);
+            put(&mut squad.0[i], s, starts, world::Body::Character);
+        }
+    } else if let Some(home) = home {
+        // (each character where it stood: a hand-over has swapped the player with a squad member)
+        let at = |b: &Player| home.iter().find(|h| h.character == b.character).map(|h| (h.feet, h.yaw));
+        let first = at(player);
+        stand(player, first);
+        for &i in &mates {
+            let its = at(&squad.0[i]);
+            stand(&mut squad.0[i], its);
         }
     }
     let feet = |p: &Player| p.position + Vec3::Y * GROUND;
     let side_feet: Vec<Vec3> = std::iter::once(&*player).chain(mates.iter().map(|&i| &squad.0[i])).map(feet).collect();
     let planned: Vec<Vec<Spot>> = match legacy {
         // (where `place` put them, for the log)
-        Some(from) => added.iter().zip(legacy_firsts(added, from))
+        Some(from) => groups.iter().zip(legacy_firsts(groups, from))
             .map(|(g, first)| (0..g.at.len()).map(|j| Spot::On((first + j) % points.len())).collect()).collect(),
         None => {
-            let groups: Vec<Group> = added.iter().map(|g| Group { members: (0..g.at.len()).collect(), team: g.team }).collect();
-            let planned = plan(&points, &side_feet, &groups);
-            for (g, spots) in added.iter().zip(&planned) {
+            let teams: Vec<Group> = groups.iter().map(|g| Group { members: (0..g.at.len()).collect(), team: g.team.map(|t| t ^ side_team) }).collect();
+            let planned = plan(points, &side_feet, &teams);
+            for (g, spots) in groups.iter().zip(&planned) {
                 for (i, &s) in g.at.clone().zip(spots) {
-                    put(&mut squad.0[i], s, &a.starts, world::Body::Character);
+                    put(&mut squad.0[i], s, starts, world::Body::Character);
                 }
             }
             planned
@@ -411,13 +559,18 @@ pub fn start_match(player: &mut Player, squad: &mut Squad, side: Option<&[usize]
     // the log: the player's side, then each squad, as they stand now
     let who = if mates.is_empty() { "you" } else { "your squad" };
     let at_side = match &mine {
-        Some(spots) => format!("{}, team 0's points", spots_label(spots, &points)),
-        None if mates.is_empty() => format!("{} (its own start)", nearest_label(side_feet[0], &points)),
-        None => format!("{} (its own start), {} round it", nearest_label(side_feet[0], &points), mates.len()),
+        Some(spots) => format!("{}, team {side_team}'s points", spots_label(spots, points)),
+        None => {
+            let how = if home.is_some() { "where it started the match" } else { "its own start" };
+            match round_label(&side_feet[1..], points) {
+                Some(round) => format!("{}, {} round {round}, {how}", nearest_label(side_feet[0], points), mates.len()),
+                None => format!("{}, {how}", nearest_label(side_feet[0], points)),
+            }
+        }
     };
     let mut lines: Vec<(String, String, Vec<Vec3>)> = vec![(who.to_string(), at_side, side_feet)];
     let mut bots = 0;
-    for (g, spots) in added.iter().zip(&planned) {
+    for (g, spots) in groups.iter().zip(&planned) {
         let name = match g.team {
             Some(_) => "the other team's squad".to_string(),
             None => {
@@ -425,14 +578,32 @@ pub fn start_match(player: &mut Player, squad: &mut Squad, side: Option<&[usize]
                 format!("bot squad {bots}")
             }
         };
-        let how = match (legacy, g.team.filter(|&t| on_team_points(spots, &points, t))) {
+        let how = match (legacy, g.team.map(|t| t ^ side_team).filter(|&t| on_team_points(spots, points, t))) {
             (Some(from), _) => format!("the map's points in list order from {from} on, as before #792 (BF_BOTS_START)"),
             (None, Some(t)) => format!("team {t}'s points"),
             (None, None) => "the farthest point from those before it".to_string(),
         };
-        lines.push((name, format!("{}, {how}", spots_label(spots, &points)), g.at.clone().map(|i| feet(&squad.0[i])).collect()));
+        lines.push((name, format!("{}, {how}", spots_label(spots, points)), g.at.clone().map(|i| feet(&squad.0[i])).collect()));
     }
-    log(&lines);
+    log(&lines, prefix);
+    let home = std::iter::once(&*player).chain(mates.iter().map(|&i| &squad.0[i])).enumerate()
+        .map(|(k, p)| Home { character: p.character, member: side.and_then(|s| s.get(k).copied()), feet: feet(p), yaw: p.yaw })
+        .collect();
+    (mine.is_some(), home)
+}
+
+/// Puts `b` back where a character of the player's side stood at the match's start (`at`: its
+/// feet and facing; None: where it is), facing that way, its camera behind it, as `put` does.
+fn stand(b: &mut Player, at: Option<(Vec3, f32)>) {
+    let Some((feet, yaw)) = at else { return };
+    b.position = feet - Vec3::Y * GROUND;
+    b.prev_xz = feet.xz();
+    b.fall_from = feet.y;
+    b.yaw = yaw;
+    b.cam_yaw = yaw;
+    if let Some(npc) = b.npc.as_mut() {
+        npc.face = yaw;
+    }
 }
 
 /// Whether `spots`, a squad's members 0, 1, 2 ... in order, are team `team`'s points (member M on
@@ -469,26 +640,26 @@ fn legacy_firsts(added: &[Added], from: usize) -> Vec<usize> {
     }).collect()
 }
 
-/// Prints `start_match`'s lines: each squad (its name, where it starts, its characters' feet) and
-/// how far it stands from the squads before it, then the least distance between two squads
-/// (3D, between their nearest characters).
-fn log(lines: &[(String, String, Vec<Vec3>)]) {
+/// Prints `arrange`'s lines: each squad (its name, where it starts, its characters' feet) and how
+/// far it stands from the squads before it, then the least distance between two squads (3D,
+/// between their nearest characters); `prefix` after `starts: ` (a round's number).
+fn log(lines: &[(String, String, Vec<Vec3>)], prefix: &str) {
     let apart = |a: &[Vec3], b: &[Vec3]| a.iter().flat_map(|p| b.iter().map(move |q| p.distance(*q))).fold(f32::INFINITY, f32::min);
     let mut least: Option<(f32, usize, usize)> = None;
     for (n, (name, at, feet)) in lines.iter().enumerate() {
         let before = (0..n).map(|m| (apart(feet, &lines[m].2), m)).min_by(|x, y| x.0.total_cmp(&y.0));
         match before {
             Some((d, m)) => {
-                println!("starts: {name}: {at}; {d:.1} m from {}", lines[m].0);
+                println!("starts: {prefix}{name}: {at}; {d:.1} m from {}", lines[m].0);
                 if least.is_none_or(|l| d < l.0) {
                     least = Some((d, m, n));
                 }
             }
-            None => println!("starts: {name}: {at}"),
+            None => println!("starts: {prefix}{name}: {at}"),
         }
     }
     if let Some((d, m, n)) = least {
-        println!("starts: the squads {d:.1} m apart at the least ({} and {})", lines[m].0, lines[n].0);
+        println!("starts: {prefix}the squads {d:.1} m apart at the least ({} and {})", lines[m].0, lines[n].0);
     }
 }
 
@@ -500,6 +671,27 @@ fn spots_label(spots: &[Spot], points: &[Point]) -> String {
     }).collect();
     let round = spots.iter().filter(|s| matches!(s, Spot::Round(..))).count();
     if round == 0 { on.join(", ") } else { format!("{}, {round} round it", on.join(", ")) }
+}
+
+/// What the player's squad stands round, for the log (`feet`: its members' feet; None without
+/// any): the point its formation is made round (`formation_point`), wherever the player stands,
+/// where their middle is within TOGETHER of it, across; else that middle (a squad its
+/// spawn-triggers put). Not the point nearest their middle: an sdm map's team points lie 2 to 6 m
+/// apart, nearer than a formation's members stand from its point.
+fn round_label(feet: &[Vec3], points: &[Point]) -> Option<String> {
+    if feet.is_empty() {
+        return None;
+    }
+    let mid = feet.iter().copied().sum::<Vec3>() / feet.len() as f32;
+    let n = formation_point(points.len());
+    Some(points.get(n).filter(|p| p.at.xz().distance(mid.xz()) <= TOGETHER)
+        .map_or_else(|| format!("({:.1}, {:.1}, {:.1})", mid.x, mid.y, mid.z), |p| format!("{} ({n})", point_label(p.name))))
+}
+
+/// The start point (its number in the map's list of `len`) the player's squad is made in formation
+/// round at a map's start: `BF_START`'s, else the first, as play.rs `squad_at_start` reads it.
+fn formation_point(len: usize) -> usize {
+    std::env::var("BF_START").ok().and_then(|s| s.parse::<usize>().ok()).unwrap_or(0) % len.max(1)
 }
 
 /// The start point a character stands on, for the log: the nearest within ON_POINT (across),
@@ -685,6 +877,108 @@ mod tests {
         assert_eq!(spots[0], [Spot::On(1), Spot::Round(1, 0), Spot::Round(1, 1), Spot::Round(1, 2)]);
         assert!(spots.iter().all(|s| s.len() == SQUAD_SIZE), "{spots:?}");
         assert_eq!(plan(&[], &[Vec3::ZERO], &groups), vec![Vec::<Spot>::new(); 3]);
+    }
+
+    /// Where a character stands, across (x, z).
+    fn across(p: &Player) -> Vec2 {
+        p.position.xz()
+    }
+
+    /// The player (member 3) and its three on an sdm map, the other team's squad put in after them.
+    fn sdm_match() -> (Player, Squad, Vec<Added>) {
+        let mut squad = Squad(vec![Player::new(0), Player::new(1), Player::new(2)]);
+        let added = vec![spawn_enemy(&mut squad, &[None; SQUAD_SIZE], damage::BOT_TEAMS[0], 1)];
+        (Player::new(3), squad, added)
+    }
+
+    /// `points` as the arena has them (`map_points`): each one's place and facing, and its name.
+    fn arena_of(points: &[Point]) -> (Vec<(Vec3, f32)>, Vec<u32>) {
+        (points.iter().map(|p| (p.at, 0.0)).collect(), points.iter().map(|p| p.name).collect())
+    }
+
+    /// Every character of `squad`, as `next_round` makes them all again (`start_round`'s
+    /// `respawned`).
+    fn all(squad: &Squad) -> Vec<usize> {
+        (0..squad.0.len()).collect()
+    }
+
+    /// A squad deathmatch's rounds start by the match's plan, the sides swapped every other round
+    /// (FUN_00088980 flips the mode's side bit; FUN_000884b0 then gives team T team 1 - T's
+    /// points): round 2 puts the player's squad on start_point10-13, member M on start_point1M, and
+    /// the other team's on start_point00-03; round 3 puts them back.
+    #[test]
+    fn the_sides_swap_every_other_round() {
+        let points = sdm();
+        let (starts, names) = arena_of(&points);
+        let (mut player, mut squad, added) = sdm_match();
+        let start = start_match_on(&mut player, &mut squad, Some(&[3, 0, 1, 2]), added, &starts, &names, None);
+        assert!(start.teams, "team 0's points");
+        let at = |i: usize| points[i].at.xz();
+        assert_eq!(across(&player), at(3), "the player, member 3, on start_point03");
+        assert_eq!(squad.0[..3].iter().map(across).collect::<Vec<_>>(), [at(0), at(1), at(2)]);
+        assert_eq!(squad.0[3..].iter().map(across).collect::<Vec<_>>(), [at(4), at(5), at(6), at(7)], "the other team on team 1's");
+        let respawned = all(&squad);
+        start_round_on(&mut player, &mut squad, &start, &respawned, 2, &starts, &names);
+        assert_eq!(across(&player), at(7), "round 2: the player on start_point13");
+        assert_eq!(squad.0[..3].iter().map(across).collect::<Vec<_>>(), [at(4), at(5), at(6)]);
+        assert_eq!(squad.0[3..].iter().map(across).collect::<Vec<_>>(), [at(0), at(1), at(2), at(3)], "the other team on team 0's");
+        start_round_on(&mut player, &mut squad, &start, &respawned, 3, &starts, &names);
+        assert_eq!(across(&player), at(3), "round 3: back on start_point03");
+        assert_eq!(across(&squad.0[3]), at(4));
+    }
+
+    /// Each character of the player's side starts a round on its own member's point however
+    /// control was handed round: the radar's seats (`seat_squad`) give the slots other numbers than
+    /// the squad page's members, and a hand-over (play.rs) swaps the player with a squad member.
+    #[test]
+    fn a_round_starts_each_character_on_its_own_point_after_a_hand_over() {
+        let points = sdm();
+        let (starts, names) = arena_of(&points);
+        let (mut player, mut squad, added) = sdm_match();
+        // (seated: the player, member 3, in slot 1; members 0, 1 and 2 in slots 2, 3 and 0)
+        player.character = 1;
+        for (m, c) in squad.0[..3].iter_mut().zip([2, 3, 0]) {
+            m.character = c;
+        }
+        let start = start_match_on(&mut player, &mut squad, Some(&[3, 0, 1, 2]), added, &starts, &names, None);
+        let at = |i: usize| points[i].at.xz();
+        assert_eq!(across(&player), at(3), "the player, member 3, on start_point03");
+        // (the player hands control to member 1, in slot 3)
+        std::mem::swap(&mut player, &mut squad.0[1]);
+        let respawned = all(&squad);
+        start_round_on(&mut player, &mut squad, &start, &respawned, 3, &starts, &names);
+        assert_eq!(across(&player), at(1), "member 1 on start_point01");
+        assert_eq!(squad.0[..3].iter().map(across).collect::<Vec<_>>(), [at(0), at(3), at(2)], "member 3 on start_point03");
+    }
+
+    /// A side that takes no team points (here an mp map's: none) starts each round where it
+    /// started the match, each character where it stood wherever it died and whoever has control,
+    /// and the other squads spread from it as at the start.
+    #[test]
+    fn a_side_without_team_points_starts_each_round_where_it_started() {
+        let points = points(&[("start_point0", 0.0, 0.0), ("start_point1", 0.0, 80.0), ("start_point10", 0.0, 50.0),
+                              ("start_point11", 50.0, 0.0), ("start_point12", -50.0, 0.0), ("start_point13", 0.0, -50.0)]);
+        let (starts, names) = arena_of(&points);
+        let (mut player, mut squad, added) = sdm_match();
+        player.position = Vec3::new(1.0, 0.0, 2.0) - Vec3::Y * GROUND;
+        for (k, m) in squad.0[..3].iter_mut().enumerate() {
+            m.position = Vec3::new(-1.0 - k as f32, 0.0, 3.0) - Vec3::Y * GROUND;
+        }
+        let start = start_match_on(&mut player, &mut squad, Some(&[3, 0, 1, 2]), added, &starts, &names, None);
+        assert!(!start.teams, "no team points");
+        let first: Vec<Vec2> = squad.0[3..].iter().map(across).collect();
+        assert_eq!(first[0], points[1].at.xz(), "the other team on the farthest point");
+        // (they die elsewhere and control goes to member 0; the next round, unswapped:
+        // `start_round_on` swaps only a side on team points)
+        player.position = Vec3::new(30.0, 0.0, 30.0);
+        squad.0[1].position = Vec3::new(-30.0, 0.0, 10.0);
+        std::mem::swap(&mut player, &mut squad.0[0]);
+        let respawned = all(&squad);
+        start_round_on(&mut player, &mut squad, &start, &respawned, 2, &starts, &names);
+        assert_eq!(across(&squad.0[0]), Vec2::new(1.0, 2.0), "member 3, the first player, back where it started");
+        assert_eq!(across(&player), Vec2::new(-1.0, 3.0), "member 0 back where it started");
+        assert_eq!(across(&squad.0[1]), Vec2::new(-2.0, 3.0));
+        assert_eq!(squad.0[3..].iter().map(across).collect::<Vec<_>>(), first, "the other team as at the start");
     }
 
     /// BF_BOTS_START's numbering, as before #792: the bot squads one after the other from the

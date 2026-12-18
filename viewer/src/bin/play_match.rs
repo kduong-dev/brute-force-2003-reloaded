@@ -28,9 +28,12 @@
 //!    `BF_CAPTURE_FRAMES`, so `capture` stops saving and quits after its idle frames), since the front end would save nothing and the
 //!    process would stay open (#432).
 //!  - **A round** (squad deathmatch): when one squad's characters are all dead, the next round
-//!    starts at once: both squads come back at the map's start points, a fresh character each, the
-//!    tally kept (the kills counted so far, and the clock). The demo's reading of the game's rule
-//!    (#420 traced none); a deathmatch has no round (one character, and no squad against it).
+//!    starts at once: both squads come back, a fresh character each, where the match's start put
+//!    them, the sides swapped every other round as the game's next round swaps them (play_bots.rs
+//!    `start_round`, FUN_00088980: #792), the tally kept (the kills counted so far, and the clock).
+//!    When a round starts is Reloaded's reading of the game's rule (#420 traced none); a deathmatch
+//!    has no round (one character, and no squad against it). `BF_MATCH_ROUND` (the test hook,
+//!    `forced_round`) brings the next rounds on at given times of the clock, with nobody dead.
 //!
 //! Only a map the front end's match screens started has rules (`start_loading` inserts them: a start
 //! with `BF_MAP`, the test tools' switches or the map editor plays as it did), and only while a
@@ -91,8 +94,9 @@ impl Rules {
         let minutes = parts.next().unwrap_or_default().trim().parse::<f32>().ok().filter(|m| *m > 0.0);
         let score = parts.next().unwrap_or_default().trim().parse::<u32>().ok().filter(|s| *s > 0);
         let bots = parts.next().unwrap_or_default().trim().parse::<usize>().ok().unwrap_or(0);
-        // (the two teams' squads, then: "1,5,0,1,2" is Brute Force's squad against the Feral
-        // Hunting Pack's, as the squad page's rows pick them)
+        // (the two teams' squads, then, as the squad page's rows from 0 pick them: "1,5,0,1,2" is the
+        // Feral Hunting Pack's squad against the Shrike Raiders', "1,5,0,0,1" Brute Force's against
+        // the Feral Hunting Pack's)
         let squads = [parts.next().and_then(|v| v.trim().parse().ok()), parts.next().and_then(|v| v.trim().parse().ok())];
         Rules { time_limit: minutes.map(|m| m * 60.0), score_limit: score, character: None, bots, squads }
     }
@@ -173,22 +177,28 @@ fn wiped(player: &Player, squad: &Squad) -> Option<usize> {
     }
 }
 
-/// The next round (`wiped`): the player and both squads' characters made again at the map's start
-/// points (`play_bots::place`), a fresh character of its type each (`testsquad::fresh`; its body
-/// made by `spawn_player`), so the tally and the clock go on. The other squads a test hook adds
-/// (`Rules::bots`) aren't brought back.
-fn next_round(commands: &mut Commands, player: &mut Player, squad: &mut Squad) {
-    let starts = world::arena().map_or_else(Vec::new, |a| a.starts.clone());
+/// Test hook: `BF_MATCH_ROUND=<s>[,<s>...]` brings a squad deathmatch's next round on at those
+/// times of the match's clock (the n-th for round n + 1) as a wiped squad would (`update`), so a
+/// round's start can be looked at without a fight (#792: where `next_round` starts the squads).
+fn forced_round(clock: f32, round: u32) -> bool {
+    std::env::var("BF_MATCH_ROUND").ok().is_some_and(|v| {
+        v.split(',').filter_map(|t| t.trim().parse::<f32>().ok()).nth(round.saturating_sub(1) as usize).is_some_and(|t| clock >= t)
+    })
+}
+
+/// The next round (`wiped`, `round` its number): the player and both squads' characters made
+/// again, a fresh character of its type each (`testsquad::fresh`; its body made by
+/// `spawn_player`), so the tally and the clock go on, and started by the match's start's plan
+/// with the sides swapped every other round, as the game's next round does (`play_bots::start_round`,
+/// `start` the match's: #792). The other squads a test hook adds (`Rules::bots`) aren't brought back.
+fn next_round(commands: &mut Commands, player: &mut Player, squad: &mut Squad, start: Option<&play_bots::MatchStart>, round: u32) {
     let fresh = testsquad::fresh(player.character, player.kind, player, true);
     if let Some(l) = player.loaded.take() {
         commands.entity(l.root).despawn();
     }
     *player = fresh;
-    if !starts.is_empty() {
-        play_bots::place(player, &starts, 0);
-    }
-    let mut n = 1;
-    for m in squad.0.iter_mut() {
+    let mut respawned = vec![];
+    for (i, m) in squad.0.iter_mut().enumerate() {
         if !(m.in_squad() || m.team == damage::BOT_TEAMS[0]) {
             continue;
         }
@@ -197,12 +207,10 @@ fn next_round(commands: &mut Commands, player: &mut Player, squad: &mut Squad) {
             commands.entity(l.root).despawn();
         }
         fresh.npc = m.npc;
-        if !starts.is_empty() {
-            play_bots::place(&mut fresh, &starts, n);
-        }
         *m = fresh;
-        n += 1;
+        respawned.push(i);
     }
+    play_bots::start_round(player, squad, start, &respawned, round);
 }
 
 /// The match's frame: its clock, its score, its rounds and its end at a limit (see the module
@@ -211,7 +219,7 @@ fn next_round(commands: &mut Commands, player: &mut Player, squad: &mut Squad) {
 #[allow(clippy::too_many_arguments)]
 pub(super) fn update(time: Res<Time>, rules: Option<Res<Rules>>, data: Option<Res<GameData>>, map: Option<Res<CurrentMap>>,
                      mode: Option<Res<Mode>>, player: Option<ResMut<Player>>, squad: Option<ResMut<Squad>>, mut state: ResMut<Match>,
-                     mut commands: Commands, mut next: ResMut<NextState<AppState>>) {
+                     start: Option<Res<play_bots::MatchStart>>, mut commands: Commands, mut next: ResMut<NextState<AppState>>) {
     let (Some(rules), Some(data), Some(map)) = (rules, data, map) else { return };
     if !rules.any() || state.over || !damage::multiplayer_map(&data.0, &map.0) {
         return;
@@ -229,13 +237,18 @@ pub(super) fn update(time: Res<Time>, rules: Option<Res<Rules>>, data: Option<Re
         time.delta_secs()
     };
     state.kills += state.deaths(&player, Some(&squad));
-    // (squad deathmatch's round: a squad with nobody left brings the next one on, the tally kept)
+    // (squad deathmatch's round: a squad with nobody left brings the next one on, the tally kept;
+    // BF_MATCH_ROUND, the test hook, at its times)
     if rules.squads[0].is_some() && rules.squads[1].is_some() && mode.as_ref().is_none_or(|m| !m.deathmatch) {
-        if let Some(side) = wiped(&player, &squad) {
+        let why = match wiped(&player, &squad) {
+            Some(0) => Some("your squad wiped"),
+            Some(_) => Some("the other squad wiped"),
+            None => forced_round(state.clock, state.round).then_some("BF_MATCH_ROUND"),
+        };
+        if let Some(why) = why {
             state.round += 1;
-            println!("match: round {}: {} wiped: the next round", state.round,
-                     if side == 0 { "your squad" } else { "the other squad" });
-            next_round(&mut commands, &mut player, &mut squad);
+            println!("match: round {}: {why}: the next round", state.round);
+            next_round(&mut commands, &mut player, &mut squad, start.as_deref(), state.round);
         }
     }
     let Some(end) = rules.reached(state.clock, state.kills) else { return };
@@ -328,7 +341,7 @@ mod tests {
         let mut squad = Squad(vec![member(2, 0), foe]);
         squad.0[0].dead = true;
         let mut commands = world.commands();
-        next_round(&mut commands, &mut player, &mut squad);
+        next_round(&mut commands, &mut player, &mut squad, None, 2);
         world.flush();
         assert!(!player.dead && player.health == player.max_health, "the player comes back");
         assert_eq!(player.kind, member(3, 0).kind, "its type kept");

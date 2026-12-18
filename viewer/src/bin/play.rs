@@ -925,15 +925,19 @@ pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::R
     }
     damage::set_bot_match(bot_squads > 0 || enemy.is_some());
     // (the other team's squad and the bot squads, then where every squad starts: each together,
-    // the squads apart, #792: play_bots.rs `start_match`)
+    // the squads apart, #792: play_bots.rs `start_match`; kept for a squad deathmatch's rounds,
+    // play_match.rs `next_round`)
     let mut added = vec![];
     if let Some(types) = enemy {
         added.push(play_bots::spawn_enemy(&mut squad, &types, damage::BOT_TEAMS[0], 1 + bot_squads * play_bots::SQUAD_SIZE));
     }
     added.extend(play_bots::spawn(&mut squad, bot_squads));
-    if !added.is_empty() {
-        play_bots::start_match(&mut player, &mut squad, side.as_deref(), &added);
-    }
+    let start = if added.is_empty() {
+        play_bots::MatchStart::default()
+    } else {
+        play_bots::start_match(&mut player, &mut squad, side.as_deref(), added)
+    };
+    commands.insert_resource(start);
     // the test map starts with the player's character alone, or the squad its hooks ask for
     // (#302, play_testsquad.rs); any other map with its own squad
     if test_map {
