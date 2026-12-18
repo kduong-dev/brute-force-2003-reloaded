@@ -507,6 +507,10 @@ pub fn load_map(game: &mut Game, map: &str) -> Option<Level> {
                 vehicle_horn::borrow(game);
                 vehicle_damage::borrow(game);
             }
+            // a map with a chopper: its engine loop the same way (#562; read already where a hummer's borrow has read it)
+            if l.objects.iter().any(|o| o.kind == chopper::CHOPPER) {
+                chopper::borrow(game);
+            }
             let a = world::Arena::install(game, &l);
             a.settle_pickups(game, &mut l);
             // test hook: BF_FIND_HINTER=1 scans the map's terrain extent every half metre and
@@ -1279,7 +1283,8 @@ fn end_play(mut commands: Commands, before: Option<Res<Before>>,
             mut cursor: Query<&mut Window, With<PrimaryWindow>>, mut saved: ResMut<focus::Saved>,
             mut turret: ResMut<turret_control::TurretControl>, mut hidden: ResMut<hud::HudHidden>, mut ride: ResMut<vehicles::VehicleControl>,
             mut driving: ResMut<driving::Driving>, mut hum: ResMut<vehicle_sound::Hum>, mut righting: ResMut<vehicle_righting::Righting>,
-            (mut stats, game, me, mates): (ResMut<stats::Stats>, Option<Res<GameData>>, Option<Res<Player>>, Option<Res<Squad>>)) {
+            (mut stats, game, me, mates): (ResMut<stats::Stats>, Option<Res<GameData>>, Option<Res<Player>>, Option<Res<Squad>>),
+            mut fleet: ResMut<chopper::Fleet>) {
     // (the player's stats go with the world: folded into the running total, #214, play_stats.rs)
     stats::fold(&mut stats, game.as_deref().map(|g| &g.0), me.as_deref(), mates.as_deref());
     let before = before.map(|b| b.0.clone()).unwrap_or_default();
@@ -1294,6 +1299,8 @@ fn end_play(mut commands: Commands, before: Option<Res<Before>>,
     vehicle_righting::leave_map(&mut righting);
     // (and the sound of the hummers: play_vehicle_sound.rs)
     vehicle_sound::leave_map(&mut hum);
+    // (and the choppers' flights, #562: play_chopper.rs)
+    chopper::leave_map(&mut fleet);
     for (e, parent) in &all {
         let new = |e: Entity| !before.contains(&e);
         if new(e) && parent.is_none_or(|p| !new(p.parent())) {
@@ -1666,8 +1673,10 @@ fn main() {
         // (the player's stats, #214: its resource alone; its counts are made in the existing systems)
         .add_plugins(stats::plugin)
         // (squad deathmatch's rounds and banners, #800: a schedule of its own after `Update`, where the match's clock and score
-        // stay, `match_rules::update` below; last)
+        // stay, `match_rules::update` below)
         .add_plugins(match_rules::plugin)
+        // (flying a chopper, #562: in the ride's schedule; last, so the others' systems are added as they were)
+        .add_plugins(chopper::plugin)
         .init_resource::<UsePanel>()
         .init_resource::<AiHits>()
         .init_resource::<GameRandom>()
@@ -2063,6 +2072,8 @@ mod vehicle_damage;
 mod placed_vehicles;
 #[path = "play_stats.rs"]
 mod stats;
+#[path = "play_chopper.rs"]
+mod chopper;
 use bf_viewer::arena as world;
 
 /// The map's level (drawn at startup), if playing on one.

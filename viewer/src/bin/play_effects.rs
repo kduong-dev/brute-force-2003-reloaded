@@ -262,8 +262,9 @@ pub struct EffectSpawn {
     /// `enemies::lethal` (the victim's hit points and any stamina shield's share), where the game's
     /// and the campaign types' cloud deals 78 FLAME a second
     pub lethal: bool,
-    /// a character its damage areas leave alone, the rider a wrecked hummer has just put out (#649, play_vehicle_wreck.rs): the
-    /// demo's own, the game has no drivable hummer. None for every other effect
+    /// a character its damage areas leave alone, the rider a wrecked hummer has just put out (#649, play_vehicle_wreck.rs), or the
+    /// pilot of a chopper destroyed with him in it (#562, play_scenery.rs's break effect, play_chopper.rs `spared`): Reloaded's own,
+    /// the game has no drivable hummer and flies no chopper. None for every other effect
     pub spares: Option<Who>,
     /// the user parameter its ALE effects run at (FUN_0021c380; a skill's spawner FUN_0013e600 sets
     /// 1 - U x skill+0x30). 0 for the others, as they always ran

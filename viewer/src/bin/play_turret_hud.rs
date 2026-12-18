@@ -136,7 +136,7 @@ const RING_MOTION: f32 = 8.0;
 /// How fast the smoothed sticks chase their targets, a second ([0x40d678], 2.0: FUN_000cade0).
 const CHASE_RATE: f32 = 2.0;
 /// The room between the two lines ([0x3a5030], 25.0: 0xcac2a and 0xcac67).
-const LINE_GAP: f32 = 25.0;
+pub(super) const LINE_GAP: f32 = 25.0;
 /// The fade-out's rate over the fade-in's: it takes 2 dt a frame (0xcaa2d, `fadd st(0), st(0)`).
 const FADE_OUT_RATE: f32 = 2.0;
 /// The safe area's bottom reference (FUN_000b2770: the 0x1de, 478, it takes the margin from).

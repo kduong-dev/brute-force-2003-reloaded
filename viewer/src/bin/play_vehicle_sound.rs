@@ -74,14 +74,15 @@ const SKID: u32 = 0x0EF0_B208;
 pub(super) const DOOR: u32 = 0x1EDC_357E;
 /// The levels the engine is read from where the map's libraries lack it, in the order they're tried: the least a read costs first.
 /// A read unpacks the level's whole archive (`Archive::open` walks the gzip stream) and takes its language bank, so the order is by
-/// their sum (the files' sizes): e34 13.2 MB (10.4 + 2.8), e40 15.0 (11.4 + 3.6), e16 16.3 (9.5 + 6.8).
-const ENGINE_DONORS: [&str; 3] = ["e34", "e40", "e16"];
+/// their sum (the files' sizes): e34 13.2 MB (10.4 + 2.8), e40 15.0 (11.4 + 3.6), e16 16.3 (9.5 + 6.8). A chopper's engine is read
+/// from the same (#562, play_chopper.rs `borrow`).
+pub(super) const ENGINE_DONORS: [&str; 3] = ["e34", "e40", "e16"];
 /// The levels the door is read from where the map's libraries lack it, in the order they're tried, by the same sum (archive plus
 /// language bank, of those that have the door): mp8 5.5 MB (5.4 + 0.05), sdm_m03 7.1 (7.1 + 0.03), sdm_e10 8.1 (8.0 + 0.1), e10 11.7
 /// (8.2 + 3.5).
 const DOOR_DONORS: [&str; 4] = ["mp8", "sdm_m03", "sdm_e10", "e10"];
 /// The language of the streamed banks (`load_map`'s).
-const LANG: &str = "en";
+pub(super) const LANG: &str = "en";
 
 /// SOLID_METAL's world-material id (WMAT_SOLID_METAL, the game's name table at 0x4082e4-0x4084a0, numbered from WMAT_DEFAULT 0): the
 /// hummer's body, whose collision surface is 196 triangles of it (todo/drafts/hummer-sound.md).

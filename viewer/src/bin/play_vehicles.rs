@@ -425,6 +425,27 @@ pub(super) struct Vehicle {
     pub wreck: Option<Hull>,
 }
 
+/// What a ride is in (#562): a hummer, driven (play_driving.rs, #555), or a chopper, flown (play_chopper.rs). Kept on the usable
+/// (play_usables.rs `Usable::craft`) and the ride (`Session::craft`), not on `Vehicle`, whose measure (the hull, the doors, the exit
+/// spots) is the same for both. The hummers' own systems (the drive, its sound and horn, its damage and wreck, the AI, the riders, the
+/// liquids, the righting) read the hummer's ride alone (`VehicleControl::riding`, `Usables::vehicles`); the chopper's are play_chopper.rs's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub(super) enum Craft {
+    #[default]
+    Hummer,
+    Chopper,
+}
+
+impl Craft {
+    /// The craft's word in the logs and the refusals ("the hummer is still rolling", "the chopper is still flying").
+    pub(super) fn word(self) -> &'static str {
+        match self {
+            Craft::Hummer => "hummer",
+            Craft::Chopper => "chopper",
+        }
+    }
+}
+
 /// The facing that has a character look along horizontal heading `h` (the player's `yaw`: heading (-sin yaw, -cos yaw)).
 pub(super) fn heading_yaw(h: Vec3) -> f32 {
     (-h.x).atan2(-h.z)
@@ -499,10 +520,11 @@ impl Vehicle {
         self.place().w_axis.y < super::driving::OUT_OF_WORLD
     }
 
-    /// Whether it rolls, driven and not stopped yet (play_driving.rs `rolling`, #555), or is being righted (#635): it isn't offered to get
-    /// into then, and `enter` refuses it.
+    /// Whether it rolls, driven and not stopped yet (play_driving.rs `rolling`, #555), or is being righted (#635), or, a chopper, is off
+    /// its gear (#562, play_chopper.rs `aloft`: flown, or coming down with nobody at its controls): it isn't offered to get into then, and
+    /// `enter` refuses it.
     pub fn rolling(&self) -> bool {
-        super::driving::rolling(self.object as u32)
+        super::driving::rolling(self.object as u32) || super::chopper::aloft(self.object as u32)
     }
 
     /// Whether it has been taken out of the world (a destroyer-trigger, or its break's countdown ran out), or has fallen under its
@@ -1136,23 +1158,27 @@ pub(super) fn of_level(level: &Level, game: &Game) -> Vec<Vehicle> {
 
 /// A hummer's name for the logs (play_driving.rs's too): `fv_hummer_<n>` where the placement's name is one of the editor's (the
 /// level names them by the hash of that text), `vehicle:<n>` for one the map editor put down (#662, play_placed_vehicles.rs
-/// `name_of`), else `h_` and its hash. The names are hashed once (`KNOWN_NAMES` of each).
+/// `name_of`), `fv_chopper_<n>` for a chopper's (#562, play_chopper.rs), else `h_` and its hash. The names are hashed once
+/// (`KNOWN_NAMES` of each).
 pub(super) fn name_of(name: u32) -> String {
     static NAMES: std::sync::OnceLock<std::collections::HashMap<u32, String>> = std::sync::OnceLock::new();
     let names = NAMES.get_or_init(|| (0..KNOWN_NAMES).map(|n| format!("fv_hummer_{n}")).chain((0..KNOWN_NAMES).map(|n| format!("vehicle:{n}")))
-        .map(|t| (bf_viewer::bf::hash::h(&t), t)).collect());
+        .chain((0..KNOWN_NAMES).map(|n| format!("fv_chopper_{n}"))).map(|t| (bf_viewer::bf::hash::h(&t), t)).collect());
     names.get(&name).cloned().unwrap_or_else(|| format!("h_{name:08x}"))
 }
 
-/// How many of each kind of hummer name `name_of` knows: `fv_hummer_0` to `fv_hummer_63` (a level has 8 at most, m08_a) and
-/// `vehicle:0` to `vehicle:63` (the map editor's, #662). The demo's bound, for the logs alone: past it a name is its hash.
+/// How many of each kind of vehicle name `name_of` knows: `fv_hummer_0` to `fv_hummer_63` (a level has 8 at most, m08_a),
+/// `vehicle:0` to `vehicle:63` (the map editor's, #662) and `fv_chopper_0` to `fv_chopper_63` (e10 has 6, #562). Reloaded's own bound,
+/// for the logs alone: past it a name is its hash.
 const KNOWN_NAMES: usize = 64;
 
 /// The player's ride in a hummer (`VehicleControl`): the vehicle, the body parked, the view (play_vehicle_camera.rs) and the HUD
-/// (play_vehicle_hud.rs).
+/// (play_vehicle_hud.rs). Or in a chopper (#562, `Craft::Chopper`): the same take-over and hand-back, its flight play_chopper.rs's.
 pub(super) struct Session {
     /// the hummer it is in (a copy: where it is now is `Vehicle::place`)
     pub vehicle: Vehicle,
+    /// what it is (#562): a hummer or a chopper
+    pub craft: Craft,
     /// the body left parked, by its root: a hand-over's new controlled character isn't it (`End::Body`, unless it rides in another seat:
     /// #561, play_vehicle_riders.rs)
     body: Option<Entity>,
@@ -1196,15 +1222,21 @@ pub(super) struct VehicleControl {
 }
 
 impl VehicleControl {
-    /// The hummer the player is in while a ride runs and hasn't been left (`Session::ending`): what play_driving.rs drives (#555).
+    /// The hummer the player is in while a ride runs and hasn't been left (`Session::ending`): what play_driving.rs drives (#555). A
+    /// hummer's alone (#562): a chopper's ride is `piloted`, so none of the hummers' systems takes a chopper for a hummer.
     pub fn riding(&self) -> Option<&Vehicle> {
-        self.session.as_ref().filter(|s| !s.ending).map(|s| &s.vehicle)
+        self.session.as_ref().filter(|s| !s.ending && s.craft == Craft::Hummer).map(|s| &s.vehicle)
     }
 
     /// The hummer a ride was left in this frame and what ended it (`Session::end`), until `control` drops the session next frame:
-    /// what the sound's leave is told by (play_vehicle_sound.rs, #639).
+    /// what the sound's leave is told by (play_vehicle_sound.rs, #639). A hummer's alone, as `riding`.
     pub fn ended(&self) -> Option<(&Vehicle, End)> {
-        self.session.as_ref().filter(|s| s.ending).and_then(|s| s.end.map(|e| (&s.vehicle, e)))
+        self.session.as_ref().filter(|s| s.ending && s.craft == Craft::Hummer).and_then(|s| s.end.map(|e| (&s.vehicle, e)))
+    }
+
+    /// The chopper the player flies while a ride runs and hasn't been left (#562): what play_chopper.rs flies with the player's controls.
+    pub fn piloted(&self) -> Option<&Vehicle> {
+        self.session.as_ref().filter(|s| !s.ending && s.craft == Craft::Chopper).map(|s| &s.vehicle)
     }
 
     /// The ride's driver (`Session::driver`), while it runs and in the frame it is left: whom the wreck's blast spares (#649,
@@ -1470,13 +1502,18 @@ pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::
             // (A sets the body down at a door, a destroyed hummer's wreck's reach clear of its hanging doors: `exit_wrecked`; A while the
             // hummer is being righted is refused, #635: the body would be set down where the hummer turns to)
             let righted = why == End::Button && righting.flipping();
+            // (#562: A in a chopper that isn't down on its gear is refused, the message line says so: land first; play_chopper.rs `aloft`)
+            let aloft = why == End::Button && s.craft == Craft::Chopper && super::chopper::aloft(s.vehicle.object as u32);
             let exit = match why {
-                _ if righted => None,
+                _ if righted || aloft => None,
                 // (BF_TEST_VEHICLE_WALLED: no ground at either door or round the hummer, wet, dry or steep, whatever the world has there;
                 // `doors`: the spots round it alone)
                 End::Button if walled == Some(Walled::All) => None,
                 End::Button if walled == Some(Walled::Doors) => s.vehicle.exit_round_among(&near),
                 End::Button => s.vehicle.exit_among(&near),
+                // (#562: a chopper shot down with no ground round it, in the air, throws its pilot out where it breaks: play_chopper.rs
+                // `thrown_out`, Reloaded's own)
+                End::Wrecked if s.craft == Craft::Chopper => s.vehicle.exit_wrecked(&near).or_else(|| super::chopper::thrown_out(&s.vehicle, now)),
                 End::Wrecked => s.vehicle.exit_wrecked(&near),
                 // (#561: a rider the player controls sits inside the hull, so it comes out at a door whatever ends the ride; the driver's body
                 // is beside the hummer already)
@@ -1490,6 +1527,12 @@ pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::
                 panel.message = Some((FLIPPING.into(), super::itembox::MESSAGE_TIME));
                 if log {
                     println!("t {now:.2}: {}: A refused, the hummer is being righted: the player stays in; the message line says \"{FLIPPING}\"", name_of(s.vehicle.name));
+                }
+            } else if aloft {
+                panel.message = Some((super::chopper::AIRBORNE.into(), super::itembox::MESSAGE_TIME));
+                if log {
+                    println!("t {now:.2}: {}: A refused, the chopper is off its gear: the player stays in; the message line says \"{}\"", name_of(s.vehicle.name),
+                             super::chopper::AIRBORNE);
                 }
             } else if why == End::Button && exit.is_none() && !flooded {
                 // (no door has ground to come out on, nor any spot round the hummer: the press is refused, the message line says why and the
@@ -1573,24 +1616,28 @@ pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::
     // the righting's button (#635): Y aboard a ride that goes on, at the wheel (`parks`: the controlled character is the body parked in the
     // driver's seat; on foot Y is the body's own, and a character riding in another seat, #561's, rights nothing), or BF_TEST_VEHICLE_RIGHT's
     // press; what it asks is play_driving.rs `drive`'s to do, after this, which offers it at the wheel alone too
-    let at_wheel = ctl.session.as_ref().is_some_and(|s| !s.ending) && parks(&player);
+    // (a hummer's alone, #562: a chopper isn't righted)
+    let at_wheel = ctl.session.as_ref().is_some_and(|s| !s.ending && s.craft == Craft::Hummer) && parks(&player);
     let y_down = at_wheel && !flying && tr.as_ref().is_some_and(|t| t.button(super::vehicle_righting::VB_Y));
     righting.press(now, y_down, cutscene, log);
-    // the take-overs asked for: the prompt's hold, then the hook's
+    // the take-overs asked for: the prompt's hold, then the hook's (a hummer's or a chopper's, #562)
     let rides: Vec<u32> = usables.as_mut().map(|u| u.take_rides()).unwrap_or_default();
     for name in rides {
-        if let Some(v) = usables.as_ref().and_then(|u| u.vehicle(name)).cloned() {
-            enter(&mut ctl, v, &mut player, &mut squad, &mut vis, body, "the use button", log);
+        if let Some((v, craft)) = usables.as_ref().and_then(|u| u.ride(name)).map(|(v, c)| (v.clone(), c)) {
+            enter(&mut ctl, v, craft, &mut player, &mut squad, &mut vis, body, "the use button", log);
         }
     }
     if let Some(wanted) = enter_due {
-        let list: Vec<&Vehicle> = usables.as_ref().map(|u| u.vehicles().collect()).unwrap_or_default();
+        // (by its name any craft, a chopper's too, #562; with none the nearest hummer, as it always was)
         let found = match wanted {
-            Some(n) => list.iter().copied().find(|v| v.name == n),
-            None => nearest(list.iter().copied(), player.position),
+            Some(n) => usables.as_ref().and_then(|u| u.ride(n)).map(|(v, c)| (v.clone(), c)),
+            None => {
+                let list: Vec<&Vehicle> = usables.as_ref().map(|u| u.vehicles().collect()).unwrap_or_default();
+                nearest(list.iter().copied(), player.position).map(|v| (v.clone(), Craft::Hummer))
+            }
         };
-        match found.cloned() {
-            Some(v) => enter(&mut ctl, v, &mut player, &mut squad, &mut vis, body, "BF_TEST_VEHICLE_ENTER", log),
+        match found {
+            Some((v, craft)) => enter(&mut ctl, v, craft, &mut player, &mut squad, &mut vis, body, "BF_TEST_VEHICLE_ENTER", log),
             None => println!("t {now:.2}: BF_TEST_VEHICLE_ENTER: no usable hummer {} on this map: nothing", wanted.map_or("anywhere".to_string(), |n| format!("h_{n:08x}"))),
         }
     }
@@ -1602,9 +1649,13 @@ pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::
         return;
     }
     // the body rides along with the hummer (#555), the driver's wherever the player is (#561: a hand-over to a rider leaves him at the
-    // wheel, an AI character of the squad's list)
-    if let Some((d, _)) = unit_mut(&mut player, &mut squad, s.driver) {
-        ride_along(s, d);
+    // wheel, an AI character of the squad's list). Not with a chopper (#562): its pilot's body stays parked where it got in, as a
+    // turret's operator's does, until a leave sets it down beside the chopper where that has landed (Reloaded's own: there is no ground
+    // beside a chopper in the air to carry it along on)
+    if s.craft == Craft::Hummer {
+        if let Some((d, _)) = unit_mut(&mut player, &mut squad, s.driver) {
+            ride_along(s, d);
+        }
     }
     // the body's camera is an uncontrolled character's: cut every frame, so it is on its full boom when the player comes back to it (a
     // rider's too, #561: its view is the ride's)
@@ -1628,19 +1679,22 @@ pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::
 /// Otherwise the body is parked where it stands (hidden and still: `blocks_input`, `follow_camera`, `sight_list` and the rest read
 /// `parks`), the scope left, the use button's hold cleared, and the view started behind the hummer looking along its front; and the
 /// squad's mates near the hummer board with it, a friendly NPC for a dead mate's seat (#561, play_vehicle_riders.rs `board`).
+/// A chopper (`craft`, #562) is got into the same way, refused while it is off its gear or settling (`Vehicle::rolling`), and flown
+/// alone: no mate boards it (Reloaded's own; it has no seats).
 #[allow(clippy::too_many_arguments)]
-fn enter(ctl: &mut VehicleControl, v: Vehicle, player: &mut Player, squad: &mut Squad, vis: &mut Query<&mut Visibility>, body: Option<Entity>, how: &str,
-         log: bool) {
+fn enter(ctl: &mut VehicleControl, v: Vehicle, craft: Craft, player: &mut Player, squad: &mut Squad, vis: &mut Query<&mut Visibility>, body: Option<Entity>,
+         how: &str, log: bool) {
     let now = player.sim_time;
-    let why = if ctl.session.is_some() { Some("a ride runs already") }
-        else if player.dead { Some("the body is dead") }
-        else if player.loaded.is_none() || player.absent { Some("the body isn't in the world") }
-        else if script::blocks_input(player) { Some("the body's controls are off") }
-        else if player.special.is_some() { Some("the body is using something") }
-        else if super::vehicle_liquid::flooded(v.object as u32) { Some("the hummer is flooded: its engine is dead for good") }
-        else if !v.usable() { Some("the hummer is destroyed or gone") }
-        else if v.rolling() { Some("the hummer is still rolling") }
-        else if v.exit_anywhere().is_none() { Some("no clear ground at either door or round it to come out on") }
+    let rolls = if craft == Craft::Chopper { "still flying" } else { "still rolling" };
+    let why = if ctl.session.is_some() { Some("a ride runs already".to_string()) }
+        else if player.dead { Some("the body is dead".to_string()) }
+        else if player.loaded.is_none() || player.absent { Some("the body isn't in the world".to_string()) }
+        else if script::blocks_input(player) { Some("the body's controls are off".to_string()) }
+        else if player.special.is_some() { Some("the body is using something".to_string()) }
+        else if super::vehicle_liquid::flooded(v.object as u32) { Some("the hummer is flooded: its engine is dead for good".to_string()) }
+        else if !v.usable() { Some(format!("the {} is destroyed or gone", craft.word())) }
+        else if v.rolling() { Some(format!("the {} is {rolls}", craft.word())) }
+        else if v.exit_anywhere().is_none() { Some("no clear ground at either door or round it to come out on".to_string()) }
         else { None };
     if let Some(why) = why {
         if log {
@@ -1657,17 +1711,19 @@ fn enter(ctl: &mut VehicleControl, v: Vehicle, player: &mut Player, squad: &mut 
     let heading = heading_yaw(place.transform_vector3(Vec3::NEG_Z));
     if log {
         println!("t {now:.2}: the player gets into {} (h_{:08x}) at {:.2} by {how}: the body ({}) parked at {parked:.2}, {:.2} m from the hull, hidden; health {:.1} of {:.1}, weapon {}; \
-                  the hummer's front is yaw {:.1}", name_of(v.name), v.name, place.w_axis.truncate(), unit_name(player), v.approach(place, player.position).1, player.health,
-                 player.max_health, player.weapon, heading.to_degrees());
+                  the {}'s front is yaw {:.1}", name_of(v.name), v.name, place.w_axis.truncate(), unit_name(player), v.approach(place, player.position).1, player.health,
+                 player.max_health, player.weapon, craft.word(), heading.to_degrees());
     }
     // (where it rides along, #555: where it stood, if that is within the prompt's reach of the hull, else the door's spot; in the hummer's
     // frame measured level with the world, #635: `Footprint`, the hummer's own for a level one)
     let near = v.approach(place, player.position).1 <= REACH;
     let beside = v.footprint(place).frame.inverse().transform_point3(if near { parked } else { v.exit_anywhere().map_or(parked, |e| e.feet) });
-    // (the mates near it get in with the player, #561)
-    super::vehicle_riders::board(&v, player, squad, vis, log);
-    ctl.session = Some(Session { vehicle: v, body, driver: player.who(), parked, beside, turn: player.yaw - heading, carried: place, chase: default(), hud: default(),
-                                 since: now, ending: false, to_body: false, end: None });
+    // (the mates near it get in with the player, #561; none into a chopper, #562)
+    if craft == Craft::Hummer {
+        super::vehicle_riders::board(&v, player, squad, vis, log);
+    }
+    ctl.session = Some(Session { vehicle: v, craft, body, driver: player.who(), parked, beside, turn: player.yaw - heading, carried: place, chase: default(),
+                                 hud: default(), since: now, ending: false, to_body: false, end: None });
 }
 
 /// The parked body rides along with the hummer (#555): each frame the hummer has moved (driven, or by the map editor), the body is put
@@ -1745,10 +1801,10 @@ fn leave(s: &mut Session, exit: Option<Exit>, player: &mut Player, why: End, put
             End::Body if put_out => "the controlled character was put out of its seat last frame (a script took hold of it, it left the world, \
                                      or the hummer rolled over and threw it out: #668)".to_string(),
             End::Body => "the controlled character is another".to_string(),
-            End::Gone => "the hummer has left the world".to_string(),
+            End::Gone => format!("the {} has left the world", s.craft.word()),
             End::Taken => "a turret was taken over".to_string(),
             End::Dead => "the body is dead".to_string(),
-            End::Wrecked => "the hummer was destroyed".to_string(),
+            End::Wrecked => format!("the {} was destroyed", s.craft.word()),
             End::Button => "A".to_string(),
         };
         // (#561: from a passenger's seat, after a hand-over to a rider, not from where the driver's body is parked)
