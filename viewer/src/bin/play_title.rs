@@ -36,13 +36,23 @@
 //! the game has no such screen). The credits roll after the title never shows
 //! (FUN_000b6730 sets its group index to INT_MAX), so it isn't made.
 //!
+//! The end screen hides it (#755: Reloaded's own, the ticket's acceptance). A level-over in the
+//! card's first 16 s (a hook's, or a quick death) opens the end screen with the card still up, and
+//! its title line sat behind the end screen's translucent title band (y 68-110, 153 209 251 at 100).
+//! By the code the game keeps it there: the HUD's update runs in every world update (FUN_000d9a20
+//! calls FUN_000b8e30 at 0xd9db0, which updates the card's root through FUN_000b9040), and the end
+//! menu h_e8e14fcf isn't modal (game-options `is-modal` h_e219211e="false"), so nothing pauses; the
+//! HUD is drawn in the world's render before the menus (0x7c580). No take has the case. So from the
+//! frame the end screen is up (`mission::MissionMode::menu_open`) the card's window is hidden for the
+//! rest of the level, its clock left to run as before.
+//!
 //! The 16-point glyphs are the game's own record, drawn as every other record text is
 //! (play_fonts.rs, FUN_000ccd20).
 //!
 //! Test hooks:
 //!  * BF_TITLE_LOG=1: at the level's start the card's lines, place and the mission it came from
 //!    (or why there is none); then the clock at each change of its phase (fade in, full, fade
-//!    out, gone).
+//!    out, gone), and where it was when the end screen hid it (#755).
 //!  * BF_TITLE_AT=<s>: start the card's clock at s (4.0 skips the four seconds of nothing; 10
 //!    shows the fade out's start at 16): for captures of a point of the card.
 
@@ -106,7 +116,7 @@ enum Phase {
 #[derive(Resource, Default)]
 struct Card {
     /// the card's root node over the window: hidden while the settings screen is up over the
-    /// paused game (`step`, #514)
+    /// paused game (#514) and once the end screen is up (#755): `step`, `window_visibility`
     window: Option<Entity>,
     /// the lines' text nodes (the title's lines, then the chapter) and each one's y under the
     /// widget's top: each frame sets their alpha and place
@@ -128,11 +138,15 @@ struct Widget {
     down: f32,
 }
 
-/// The card's systems: set at a level's start, stepped each frame.
+/// The card's systems: set at a level's start, stepped each frame, after the mission flow's frame
+/// (play_mission.rs `frame`), which opens the end screen: the card goes in the frame it opens
+/// (#755). Its clock so takes the flow's frames: before, `step` could run ahead of the LOADING
+/// cover's release in its frame (play_warmup.rs `wait`) and miss that frame's time, a frame behind
+/// on a level a capture starts mid-run (a Clone Squad restart, the next zone).
 pub fn plugin(app: &mut App) {
     app.init_resource::<Card>()
         .add_systems(OnEnter(AppState::Playing), begin.after(flags::begin_level))
-        .add_systems(Update, step.run_if(in_state(AppState::Playing)));
+        .add_systems(Update, step.after(mission::frame).run_if(in_state(AppState::Playing)));
 }
 
 /// The card's alpha with `elapsed` seconds gone (FUN_000b69a0's update): the triangle in the time
@@ -185,6 +199,14 @@ fn top(bars: f32) -> f32 {
 /// The alpha the demo's UI blend needs for the game's `alpha` (see SRGB_POWER).
 fn shown(alpha: f32) -> f32 {
     alpha.powf(SRGB_POWER)
+}
+
+/// The card's window's visibility: hidden while the OPTIONS screen is up over the paused game
+/// (`settings`, #514: the product owner's decision of 2026-12-13) or once the end screen is up
+/// (`end_screen`, #755: the ticket's acceptance, not the game's, see the module notes), else as its
+/// parent's.
+fn window_visibility(settings: bool, end_screen: bool) -> Visibility {
+    if settings || end_screen { Visibility::Hidden } else { Visibility::Inherited }
 }
 
 /// A level starts (FUN_000d6520 -> FUN_000b8b40): in a mission, the card is made with the
@@ -254,13 +276,20 @@ fn begin(mut commands: Commands, mut card: ResMut<Card>, game: Res<GameData>, cu
 /// game is paused, as the HUD's is not traced: an assumption), every line given the alpha and
 /// the place the letterbox leaves. While the OPTIONS screen is up over the paused game the card
 /// is hidden with the HUD (`hud::HudHidden::settings`: the product owner's decision of 2026-12-13,
-/// #514), and it shows as it was in the frame the screen goes (its clock stood meanwhile).
+/// #514), and it shows as it was in the frame the screen goes (its clock stood meanwhile). Once the
+/// end screen is up (`mission::MissionMode::menu_open`, set by the mission flow's frame this runs
+/// after) it is hidden for the rest of the level, from the frame the screen opens in (#755), its
+/// clock running on unseen.
 fn step(time: Res<Time>, mut card: ResMut<Card>, cutscenes: Res<script::Cutscenes>, mut texts: Query<&mut RecordText>,
-        hidden: Res<hud::HudHidden>, mut windows: Query<&mut Visibility>) {
+        hidden: Res<hud::HudHidden>, mode: Res<mission::MissionMode>, mut windows: Query<&mut Visibility>) {
     if let Some(mut shown) = card.window.and_then(|w| windows.get_mut(w).ok()) {
-        let want = if hidden.settings { Visibility::Hidden } else { Visibility::Inherited };
+        let want = window_visibility(hidden.settings, mode.menu_open);
         if *shown != want {
             *shown = want;
+            if card.log && mode.menu_open {
+                let at = card.elapsed.map_or("gone".to_string(), |e| format!("{:?} at {e:.2} s, alpha {:.2}", phase_at(e), alpha_at(e)));
+                println!("title card: the end screen is up: hidden for the rest of the level ({at})");
+            }
         }
     }
     let Some(elapsed) = card.elapsed else { return };
@@ -335,6 +364,15 @@ mod tests {
         let w = widgets_of(&strings, 1, Some(2)).unwrap();
         assert_eq!((w[1].text.as_str(), w[1].down, w[1].record.line), ("Chapter 2", 26.0, 19.0));
         assert!(widgets_of(&strings, 0, None).is_none());
+    }
+
+    /// The card shows only with neither the OPTIONS screen (#514) nor the end screen (#755) up.
+    #[test]
+    fn hidden_under_the_settings_and_the_end_screen() {
+        assert_eq!(window_visibility(false, false), Visibility::Inherited);
+        assert_eq!(window_visibility(true, false), Visibility::Hidden);
+        assert_eq!(window_visibility(false, true), Visibility::Hidden);
+        assert_eq!(window_visibility(true, true), Visibility::Hidden);
     }
 
     /// The card is a unit higher only under a full letterbox.
