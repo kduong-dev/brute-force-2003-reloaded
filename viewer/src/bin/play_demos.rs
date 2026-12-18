@@ -1,7 +1,11 @@
 //! The Xbox "Game Demos" launcher (demos.xbe, Microsoft's CDX disc launcher) in the front
-//! end: the title's DEMOS opens it, drawn from its own data (`Brute Force/cdxmedia/cdx.inx`,
-//! `cdx.xpr`, `cdx.xwb`, `ArialUni.Ttf`, the ambient bed and the preview pictures) converted
-//! once by `python tools/convert_demos.py` into `decompiled/demos/` (docs/menu.md).
+//! end: the title's DEMOS opens it, drawn from its own data (the disc's `cdxmedia\cdx.inx`,
+//! `cdx.xpr`, `cdx.xwb`, `ArialUni.Ttf`, the ambient bed, the preview pictures and the videos)
+//! converted once into a `demos` folder of converted files (game_dir.rs `converted`): the import's
+//! `game\converted\demos\` beside the exe (bf_viewer::demos, #790), or a developer's
+//! `decompiled\demos\` (`tools/convert_demos.py`, docs/menu.md). Without it (no `cdx.inx`, or no
+//! background or font) the launcher isn't `ready` and the title leaves DEMOS out (play_menu.rs, as
+//! the game's own title does without demos.xbe: 0xf8a6f).
 //!
 //! The launcher's screen is CDX's 640 x 480 layout: the background picture, the two menus
 //! (`[MainMenu]` `DemosMenu` and `VideosMenu`), each entry's preview (`PreviewX/Y/Width/
@@ -50,7 +54,10 @@ use bevy::{
     prelude::*,
     text::{Font, LineBreak},
 };
-use bf_viewer::game_dir::converted;
+use bf_viewer::bf::cdx;
+use bf_viewer::demos as launcher;
+use bf_viewer::game_dir::{self, converted};
+use bf_viewer::movies;
 
 use super::super::sound_classes::{SoundClass, Voice};
 use super::{
@@ -234,60 +241,11 @@ pub struct DemosConfig {
     pub menus: Vec<MenuDef>,
 }
 
-/// Split a cdx.inx line at its `#` comments: a `#` outside double quotes starts a comment.
-fn strip_comment(line: &str) -> &str {
-    let mut quoted = false;
-    for (i, c) in line.char_indices() {
-        if c == '"' {
-            quoted = !quoted;
-        } else if c == '#' && !quoted {
-            return &line[..i];
-        }
-    }
-    line
-}
-
-/// Parse cdx.inx (UTF-16 LE with BOM, `[Section]`, `Key="Value"` or a bare word a line) into
-/// its config. Text is cut at the first `=` outside quotes; surrounding quotes are removed.
+/// Parse cdx.inx (UTF-16 LE with BOM, `[Section]`, `Key="Value"` or a bare word a line: bf/cdx.rs
+/// `parse`, which the import's conversion reads it with too) into its config.
 fn parse_inx(bytes: &[u8]) -> DemosConfig {
-    let mut units: Vec<u16> = bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
-    if units.first() == Some(&0xFEFF) {
-        units.remove(0);
-    }
-    let text = String::from_utf16_lossy(&units);
-    let mut sections: HashMap<String, Vec<(Option<String>, String)>> = HashMap::new();
-    let mut current: Option<String> = None;
-    for raw in text.lines() {
-        let line = strip_comment(raw).trim();
-        if line.is_empty() {
-            continue;
-        }
-        if line.starts_with('[') && line.ends_with(']') {
-            let name = line[1..line.len() - 1].trim().to_string();
-            sections.entry(name.clone()).or_default();
-            current = Some(name);
-            continue;
-        }
-        let Some(section) = &current else { continue };
-        let mut quoted = false;
-        let mut eq = None;
-        for (i, c) in line.char_indices() {
-            if c == '"' {
-                quoted = !quoted;
-            } else if c == '=' && !quoted {
-                eq = Some(i);
-                break;
-            }
-        }
-        let (key, value) = match eq {
-            Some(i) => (Some(line[..i].trim().to_string()), line[i + 1..].trim()),
-            None => (None, line),
-        };
-        let value = value.trim().trim_matches('"').trim().to_string();
-        if let Some(list) = sections.get_mut(section) {
-            list.push((key, value));
-        }
-    }
+    let inx = cdx::parse(bytes);
+    let sections: HashMap<String, Vec<(Option<String>, String)>> = inx.sections.into_iter().collect();
     let field = |pairs: &[(Option<String>, String)], key: &str| -> String {
         pairs.iter().find(|(k, _)| k.as_deref().is_some_and(|k| k.eq_ignore_ascii_case(key))).map(|(_, v)| v.clone()).unwrap_or_default()
     };
@@ -328,18 +286,24 @@ fn parse_inx(bytes: &[u8]) -> DemosConfig {
     config
 }
 
-/// A preview or video path as a key: lower case, `/` separators.
+/// A preview or video path as a key: lower case, `/` separators (bf/cdx.rs `key_of`: the import keeps
+/// the previews under it, `media/<key>`).
 fn key_of(path: &str) -> String {
-    path.replace('\\', "/").to_lowercase()
+    cdx::key_of(path)
 }
 
-/// A video path's stem in lower case (`Videos\halo2.bik` -> `halo2`), if it is a video.
+/// A video path's stem in lower case (`Videos\halo2.bik` -> `halo2`), if it is a video (bf/cdx.rs
+/// `video_stem`: its converted folder's name).
 fn video_stem(path: &str) -> Option<String> {
-    let low = key_of(path);
-    if !(low.ends_with(".bik") || low.ends_with(".xmv")) {
-        return None;
-    }
-    Path::new(&low).file_stem().and_then(|s| s.to_str()).map(str::to_string)
+    cdx::video_stem(path)
+}
+
+/// How the launcher's files are made, for the console when they aren't there: the import, and from
+/// source (`cargo run`, CARGO_MANIFEST_DIR set) tools/convert_demos.py too. A player's run never names
+/// Python (#790).
+fn made_by() -> String {
+    let import = format!("importing the disc image again (drop it on {}) converts it", game_dir::exe_name());
+    if std::env::var_os("CARGO_MANIFEST_DIR").is_some() { format!("{import}; from source, python tools/convert_demos.py does") } else { import }
 }
 
 /// The launcher's raw assets, read on the boot thread (say what is missing if the conversion
@@ -362,15 +326,19 @@ pub struct DemosData {
     pub ambient: Option<Vec<u8>>,
 }
 
-/// Read the converted launcher assets (`decompiled/demos/`, `tools/convert_demos.py`).
+/// Read the converted launcher assets: the first `demos` folder of converted files that has the
+/// config (game_dir.rs `converted`: the import's `game\converted\demos`, a developer's
+/// `decompiled\demos`), and the rest from that folder (so a folder the import left without its config,
+/// made without ffmpeg, doesn't hide a whole one further down the lookup).
 pub fn gather() -> DemosData {
     let mut data = DemosData::default();
-    let Some(dir) = converted("demos") else {
-        eprintln!("demos: no decompiled/demos (run python tools/convert_demos.py)");
+    let Some(dir) = converted(&format!("{}/{}", launcher::DEMOS, launcher::INX)).and_then(|f| f.parent().map(Path::to_path_buf)) else {
+        eprintln!("demos: the Game Demos launcher isn't there (no converted {}\\{}), so the title leaves DEMOS out; {}", launcher::DEMOS, launcher::INX,
+                  made_by());
         return data;
     };
-    let Some(inx) = std::fs::read(dir.join("cdx.inx")).ok() else {
-        eprintln!("demos: decompiled/demos/cdx.inx missing (run python tools/convert_demos.py)");
+    let Some(inx) = std::fs::read(dir.join(launcher::INX)).ok() else {
+        eprintln!("demos: {} didn't read, so the title leaves DEMOS out; {}", game_dir::shown(&dir.join(launcher::INX)), made_by());
         return data;
     };
     let config = parse_inx(&inx);
@@ -405,7 +373,7 @@ pub fn gather() -> DemosData {
             .filter(|p| p.extension().is_some_and(|x| x.eq_ignore_ascii_case("jpg"))).collect()).unwrap_or_default();
         files.sort();
         if files.is_empty() {
-            eprintln!("demos: no frames in decompiled/demos/videos/{stem} (run python tools/convert_demos.py)");
+            eprintln!("demos: no frames in {} (the launcher says so when it is picked); {}", game_dir::shown(&vdir), made_by());
         } else {
             data.videos.insert(stem, files);
         }
@@ -484,7 +452,7 @@ pub fn install(world: &mut World, data: DemosData) -> Demos {
     let videos = videos.into_iter().map(|(k, files)| (k, Arc::new(Frames::Files(files)))).collect();
     let ready = background.is_some() && font.is_some();
     if !ready {
-        eprintln!("demos: UI assets missing under decompiled/demos (run python tools/convert_demos.py)");
+        eprintln!("demos: the launcher's background or font didn't read, so the title leaves DEMOS out; {}", made_by());
     }
     Demos { ready, config, background, arrow_up, arrow_down, select_bar, loading_0, loading_1, font, previews, videos, sounds, ambient }
 }
@@ -1070,9 +1038,10 @@ pub fn animate(time: Res<Time>, menu: Option<ResMut<Menu>>, demos: Option<Res<De
 /// (demos.xbe's list control ignores input while its animation state is not 0).
 pub fn input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, demos: &Demos, now: f32) {
     if !demos.ready {
+        // (BF_MENU_SCREEN=demos without the launcher: B goes back to the title, whose DEMOS is left out)
         if asked.back {
             menu.screen = Screen::Title;
-            menu.title = 1;
+            menu.title = 0;
         }
         return;
     }
@@ -1132,7 +1101,9 @@ pub fn input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, demos: &De
                                 commands.insert_resource(PlayVideo { stem, volume: entry.fullscreen_volume.unwrap_or(1.0) });
                             }
                             None => {
-                                menu.demos.popup = Some("This video has not been converted. Run python tools/convert_demos.py.".into());
+                                // (Reloaded's own words: a video the import didn't convert, #790)
+                                menu.demos.popup = Some(format!("This video hasn't been converted. Drop the disc image on {} to convert it.",
+                                                                game_dir::exe_name()));
                                 cdx_sound(commands, demos, SND_ERROR);
                             }
                         }
@@ -1224,7 +1195,8 @@ pub(super) fn finish_video(mut commands: Commands, asked: Option<Res<PlayVideo>>
     if files.is_empty() {
         return;
     }
-    let audio = converted(&format!("demos/videos/{}/audio.wav", asked.stem)).and_then(|p| std::fs::read(p).ok());
+    // (its sound beside its frames, in the folder `gather` read them from)
+    let audio = files[0].parent().and_then(|d| std::fs::read(d.join(movies::AUDIO)).ok());
     for e in &parts {
         commands.entity(e).despawn();
     }

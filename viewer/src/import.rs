@@ -263,8 +263,8 @@ pub struct Disc {
 }
 
 impl Disc {
-    /// The file at `path`, in any case.
-    fn file(&self, path: &str) -> Option<Item> {
+    /// The file at `path`, in any case (the Game Demos launcher's files too, demos.rs).
+    pub fn file(&self, path: &str) -> Option<Item> {
         self.tree.iter().find(|i| !i.dir && i.path.eq_ignore_ascii_case(path)).cloned()
     }
 

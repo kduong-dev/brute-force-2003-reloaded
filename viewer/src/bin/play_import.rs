@@ -43,6 +43,13 @@
 //! game starts, the menu then on black; it takes the image again too, which converts the movies once
 //! ffmpeg is there. `--import` exits with 0 either way, the movies' words said.
 //!
+//! **The Game Demos launcher** (#790, bf_viewer::demos): after the movies, the import makes the title's
+//! DEMOS launcher from the disc's `cdxmedia` files and videos into `converted\demos\`, on the same
+//! thread with the same stop and the same ffmpeg (asked once for both: movies.rs `Once`); the screen
+//! shows its bar by the videos' frames. Without ffmpeg it makes what needs none, and one message says
+//! that the movies and the launcher wait for it (`Converted::lines`); the title leaves DEMOS out until
+//! then. The call to go on names what is missing (`Converted::go_on`).
+//!
 //! **Test hooks** (viewer/docs/import.md): `BF_GAME_DIR=<folder>` (game_dir.rs) the folder to import into
 //! and play from; `BF_TEST_DROP=<path>` (`DROP_HOOK`) an image dropped on the window as the game files'
 //! screen comes up (play_game_files.rs `DROP_FRAME`), as Explorer drops one; `BF_IMPORT_SHOTS=<folder>`
@@ -53,9 +60,10 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+use bf_viewer::demos;
 use bf_viewer::game_dir::{self, Kind, Lookup, GAME, GAME_HOOK};
 use bf_viewer::import::{self, Progress, Step, Summary};
-use bf_viewer::movies::{self, Outcome};
+use bf_viewer::movies::{self, Missing};
 
 /// `--import <image>`: the import on the console, and exit (`console`).
 pub const FLAG: &str = "--import";
@@ -170,9 +178,13 @@ fn run_console(source: &Path, playing: bool) -> i32 {
     match import::import(source, &target, false, &mut |step| said.step(&step), &never) {
         Ok(summary) => {
             println!("{}", summary.line());
-            // (the movies, #764: the import's last part; without ffmpeg the files are in all the same)
-            if let Some(outcome) = movies::run(source, &target, &mut |step| said.movie(&step), &never) {
-                said_movies(&outcome);
+            // (the movies, #764, then the Game Demos launcher, #790: the import's last parts, one ffmpeg
+            // for both; without it the files are in all the same)
+            let mut ffmpeg = movies::Once::default();
+            let movies = movies::run_with(source, &target, &mut |step| said.movie(&step), &never, |stop| ffmpeg.find(stop));
+            let demos = demos::run_with(source, &target, &mut |step| said.demo(&step), &never, |stop| ffmpeg.find(stop));
+            if let (Some(movies), Some(demos)) = (movies, demos) {
+                said_converted(&Converted { movies, demos });
             }
             if playing {
                 println!("The game's files are in {}.", game_dir::shown(&summary.target));
@@ -202,9 +214,10 @@ struct Said {
     tenth: u32,
 }
 
-/// The movies' outcome on the console (#764): its lines, a warning starting with "Warning:".
-fn said_movies(outcome: &Outcome) {
-    for (kind, text) in outcome.lines(false).into_iter().filter(|(k, _)| k.on_console()) {
+/// The conversions' outcome on the console (#764, #790: `Converted::lines`), a warning starting with
+/// "Warning:".
+fn said_converted(converted: &Converted) {
+    for (kind, text) in converted.lines(false).into_iter().filter(|(k, _)| k.on_console()) {
         match kind {
             Kind::Warn => println!("Warning: {text}"),
             Kind::Path => println!("    {text}"),
@@ -250,13 +263,80 @@ impl Said {
             },
         }
     }
+
+    /// A step of the Game Demos launcher's conversion on the console (#790): the ffmpeg, the plan (unless
+    /// there's nothing to make: the summary says so), each part as it ends.
+    fn demo(&mut self, step: &demos::Step) {
+        match step {
+            demos::Step::Found(f) => println!("Converting the Game Demos launcher with ffmpeg {} ({}, {}).", f.version, game_dir::shown(&f.path), f.found.says()),
+            demos::Step::Planned(p, _) if p.nothing() => {}
+            demos::Step::Planned(p, ffmpeg) => println!("{}", p.line(*ffmpeg)),
+            demos::Step::Part(_) => {}
+            demos::Step::Ended { index, parts, name, result } => match result {
+                Ok((files, bytes, seconds)) => println!("    {name}, {} of {parts}: {files} {}, {}, {seconds:.1} s", index + 1,
+                                                        if *files == 1 { "file" } else { "files" }, size(*bytes)),
+                Err(why) => println!("    {name}, {} of {parts}: didn't convert: {why}", index + 1),
+            },
+        }
+    }
+}
+
+/// A size for the console's line of a launcher's part: kilobytes under a megabyte (its pictures and
+/// sounds), else import.rs `mb`'s.
+fn size(bytes: u64) -> String {
+    if bytes < 1_000_000 { format!("{:.0} KB", bytes as f64 / 1e3) } else { import::mb(bytes) }
+}
+
+/// What came of the conversions that end an import: the movies' (#764) and the Game Demos launcher's
+/// (#790).
+#[derive(Clone, Debug)]
+pub struct Converted {
+    /// the movies'
+    pub movies: movies::Outcome,
+    /// the launcher's
+    pub demos: demos::Outcome,
+}
+
+impl Converted {
+    /// Whether both are whole (or the disc has no launcher): the screen goes on to the game by itself then.
+    pub fn complete(&self) -> bool {
+        self.movies.complete() && self.demos.complete()
+    }
+
+    /// What the import says of them, `screen` as movies.rs `Outcome::lines`: one message without ffmpeg
+    /// when both wait for it (movies.rs `Missing::launcher`: what it is, how to get it, what the game lacks
+    /// until then), else the movies' words, then the launcher's. On the screen, the launcher's message
+    /// without ffmpeg goes without the movies' "All 40 movies were there already" over it (the console
+    /// keeps it): with it, BF_FFMPEG's path and the PAL image's lines put the screen's last line, its
+    /// Esc line, below the window's edge (#790's check).
+    pub fn lines(&self, screen: bool) -> Vec<(Kind, String)> {
+        match (&self.movies, &self.demos) {
+            (movies::Outcome::NoFfmpeg(no, missing), demos::Outcome::NoFfmpeg(_, made)) => {
+                [no.lines(screen, Missing { launcher: true, ..*missing }), made.problems()].concat()
+            }
+            (movies::Outcome::Converted(s), d @ demos::Outcome::NoFfmpeg(..)) if screen && s.converted == 0 && s.complete() => d.lines(screen),
+            (m, d) => [m.lines(screen), d.lines(screen)].concat(),
+        }
+    }
+
+    /// The call under the words on a player's run, which waits for Enter when they aren't both whole
+    /// (Reloaded's own words): without the movies (`CONTINUE`), without the launcher (when its config
+    /// isn't in: the title leaves DEMOS out), without them both, or on with what there is.
+    pub fn go_on(&self) -> &'static str {
+        match (self.movies.complete(), self.demos.complete()) {
+            (false, false) => CONTINUE_BOTH,
+            (false, true) => CONTINUE,
+            (true, false) if !self.demos.ready() => CONTINUE_DEMOS,
+            _ => CONTINUE_ANYWAY,
+        }
+    }
 }
 
 /// How an import on the screen ended.
 #[derive(Clone, Debug)]
 pub enum End {
-    /// the files are in, and what came of the movies (#764)
-    Done(Summary, Outcome),
+    /// the files are in, and what came of the movies (#764) and of the Game Demos launcher (#790)
+    Done(Summary, Converted),
     /// refused or stopped: its message, and whether it was refused before anything was written
     Failed { lines: Vec<(Kind, String)>, refused: bool },
 }
@@ -278,6 +358,14 @@ pub struct Status {
     pub movies: Option<String>,
     /// how far the conversion is
     pub movie: Option<movies::Progress>,
+    /// the movies are done: what came of them (the Game Demos launcher's conversion follows, #790)
+    pub converted: Option<movies::Outcome>,
+    /// the ffmpeg the launcher is converted with (a line)
+    pub demos_ffmpeg: Option<String>,
+    /// what of the launcher will be made (bf_viewer::demos `Plan::line`)
+    pub demos: Option<String>,
+    /// how far the launcher's conversion is
+    pub demo: Option<demos::Progress>,
     /// how it ended
     pub end: Option<End>,
 }
@@ -285,12 +373,20 @@ pub struct Status {
 impl Status {
     /// Whether the files are in and the movies are being converted (#764).
     pub fn converting(&self) -> bool {
-        self.copied.is_some() && self.end.is_none()
+        self.copied.is_some() && self.converted.is_none() && self.end.is_none()
     }
 
-    /// The bar's share and the line under it: the conversion's, else the copy's (None before either
-    /// says how far it is).
+    /// Whether the movies are done and the Game Demos launcher is being converted (#790).
+    pub fn converting_demos(&self) -> bool {
+        self.converted.is_some() && self.end.is_none()
+    }
+
+    /// The bar's share and the line under it: the launcher's conversion's, else the movies', else the
+    /// copy's (None before any says how far it is).
     pub fn bar(&self) -> Option<(f32, String)> {
+        if let Some(d) = self.demo.as_ref().filter(|_| self.converted.is_some()) {
+            return Some((d.share(), d.line()));
+        }
         match (&self.movie, &self.progress) {
             (Some(m), _) if self.copied.is_some() => Some((m.share(), m.line())),
             (_, Some(p)) => Some((p.share(), p.line())),
@@ -352,9 +448,11 @@ impl Running {
                             if let Ok(mut s) = shared.lock() {
                                 s.copied = Some(summary.clone());
                             }
-                            // (the movies, #764: the same thread, the same stop)
+                            // (the movies, #764, then the Game Demos launcher, #790: the same thread, the same
+                            // stop, one ffmpeg)
+                            let mut ffmpeg = movies::Once::default();
                             let told = shared.clone();
-                            let outcome = movies::run(&source, &target, &mut |step| {
+                            let outcome = movies::run_with(&source, &target, &mut |step| {
                                 said.movie(&step);
                                 if let Ok(mut s) = told.lock() {
                                     match step {
@@ -364,14 +462,36 @@ impl Running {
                                         movies::Step::Ended { .. } => {}
                                     }
                                 }
-                            }, &stop);
+                            }, &stop, |stop| ffmpeg.find(stop));
+                            let Some(movies) = outcome else {
+                                let lines = movies::Failure::Stopped.lines();
+                                game_dir::print(&lines);
+                                return End::Failed { lines, refused: false };
+                            };
+                            if let Ok(mut s) = shared.lock() {
+                                s.converted = Some(movies.clone());
+                            }
+                            let told = shared.clone();
+                            let outcome = demos::run_with(&source, &target, &mut |step| {
+                                said.demo(&step);
+                                if let Ok(mut s) = told.lock() {
+                                    match step {
+                                        demos::Step::Found(f) => s.demos_ffmpeg = Some(format!("Converting the Game Demos launcher with ffmpeg {} ({}).", f.version,
+                                                                                               f.found.says())),
+                                        demos::Step::Planned(p, ffmpeg) => s.demos = Some(p.line(ffmpeg)),
+                                        demos::Step::Part(p) => s.demo = Some(p.clone()),
+                                        demos::Step::Ended { .. } => {}
+                                    }
+                                }
+                            }, &stop, |stop| ffmpeg.find(stop));
                             match outcome {
-                                Some(outcome) => {
-                                    said_movies(&outcome);
-                                    End::Done(summary, outcome)
+                                Some(demos) => {
+                                    let converted = Converted { movies, demos };
+                                    said_converted(&converted);
+                                    End::Done(summary, converted)
                                 }
                                 None => {
-                                    let lines = movies::Failure::Stopped.lines();
+                                    let lines = demos::Failure::Stopped.lines();
                                     game_dir::print(&lines);
                                     End::Failed { lines, refused: false }
                                 }
@@ -425,19 +545,27 @@ const PANICKED: [(Kind, &str); 2] = [
 ];
 /// The line under an import while it copies (Reloaded's own).
 pub const STOPS: &str = "Esc, or closing this window, stops the import; import the image again to go on from where it stopped.";
-/// The line under the movies' conversion (#764, Reloaded's own).
+/// The line under the movies' conversion (#764, Reloaded's own), and the Game Demos launcher's (#790).
 pub const STOPS_MOVIES: &str = "Esc, or closing this window, stops the conversion; import the image again to convert the rest.";
 /// The call under the movies' words when they weren't all converted, on a player's run, which waits for
 /// Enter (#764: "Continue without movies", the leads' §4; Reloaded's own words).
 pub const CONTINUE: &str = "Press Enter to continue without the movies.";
+/// `CONTINUE` when the Game Demos launcher isn't in either (#790; `Converted::go_on`).
+pub const CONTINUE_BOTH: &str = "Press Enter to continue without them.";
+/// `CONTINUE` when the movies are in and the Game Demos launcher isn't (#790): the title leaves DEMOS out.
+pub const CONTINUE_DEMOS: &str = "Press Enter to continue without the Game Demos launcher.";
+/// `CONTINUE` when the movies and the launcher are in but a part of the launcher didn't convert (#790).
+pub const CONTINUE_ANYWAY: &str = "Press Enter to continue.";
 
 /// The game files' screen's lines for an import, by what it has said (`status`): the title, the image,
 /// the disc's lines, the folder and the plan while it checks and copies (the screen draws the bar and
 /// the progress under them), the copy's summary and the movies' plan while they're converted (#764),
-/// the summaries once it is done, the refusal's words and the drop line again when it didn't happen.
-/// `waits`: the screen waits for Enter when the movies weren't all converted (a player's run), and says
-/// so (`CONTINUE`). Then the disc's lines, read during the copy, give way to the movies' words, which
-/// wouldn't fit under them (the message without ffmpeg: #764's screen check).
+/// then the movies' summary and the Game Demos launcher's plan while it is converted (#790), the
+/// summaries once it is done, the refusal's words and the drop line again when it didn't happen.
+/// `waits`: the screen waits for Enter when the movies or the launcher weren't all converted (a
+/// player's run), and says so (`Converted::go_on`). Then the disc's lines, read during the copy, give
+/// way to the conversions' words, which wouldn't fit under them (the message without ffmpeg: #764's
+/// screen check).
 pub fn lines(r: &Running, status: &Status, waits: bool) -> Vec<(Kind, String)> {
     let mut out = Vec::new();
     if let Some(End::Failed { lines, .. }) = &status.end {
@@ -446,8 +574,16 @@ pub fn lines(r: &Running, status: &Status, waits: bool) -> Vec<(Kind, String)> {
         return out;
     }
     let done = matches!(status.end, Some(End::Done(..)));
-    let short = matches!(&status.end, Some(End::Done(_, outcome)) if !outcome.complete());
-    out.push((Kind::Title, if done { "The game's files are in" } else if status.converting() { "Converting the movies" } else { "Importing the game's files" }.into()));
+    let short = matches!(&status.end, Some(End::Done(_, converted)) if !converted.complete());
+    out.push((Kind::Title, if done {
+        "The game's files are in"
+    } else if status.converting_demos() {
+        "Converting the Game Demos launcher"
+    } else if status.converting() {
+        "Converting the movies"
+    } else {
+        "Importing the game's files"
+    }.into()));
     out.push((Kind::Path, game_dir::shown(&r.source)));
     if status.report.is_empty() {
         out.push((Kind::Note, "Checking the image...".into()));
@@ -459,19 +595,38 @@ pub fn lines(r: &Running, status: &Status, waits: bool) -> Vec<(Kind, String)> {
         out.push((Kind::Path, game_dir::shown(target)));
     }
     match (&status.end, &status.copied) {
-        (Some(End::Done(summary, outcome)), _) => {
+        (Some(End::Done(summary, converted)), _) => {
             out.push((Kind::Text, summary.line()));
-            out.extend(outcome.lines(true));
-            if waits && !outcome.complete() {
-                out.push((Kind::Drop, CONTINUE.into()));
+            out.extend(converted.lines(true));
+            if waits && !converted.complete() {
+                out.push((Kind::Drop, converted.go_on().into()));
             } else {
                 out.push((Kind::Text, "Starting the game...".into()));
             }
         }
         (_, Some(copied)) => {
             out.push((Kind::Text, copied.line()));
-            for line in [&status.ffmpeg, &status.movies].into_iter().flatten() {
-                out.push((Kind::Note, line.clone()));
+            match &status.converted {
+                None => {
+                    for line in [&status.ffmpeg, &status.movies].into_iter().flatten() {
+                        out.push((Kind::Note, line.clone()));
+                    }
+                }
+                // (#790: the launcher's turn. Over its plan, the movies' line when they converted some,
+                // which names the ffmpeg both turns share (`movies::Once`), else the launcher's ffmpeg
+                // line; the movies' other words at the end. So the screen holds about the movies' turn's
+                // lines, and the bar and the Esc line stay on it: with the PAL image's lines, the movies'
+                // line and the ffmpeg line both put the Esc line below the window's edge.)
+                Some(movies) => {
+                    let converted = match movies {
+                        movies::Outcome::Converted(s) if s.converted > 0 => s.lines().into_iter().next(),
+                        _ => None,
+                    };
+                    let ffmpeg = status.demos_ffmpeg.clone().filter(|_| converted.is_none()).map(|l| (Kind::Note, l));
+                    out.extend(converted);
+                    out.extend(ffmpeg);
+                    out.extend(status.demos.clone().map(|l| (Kind::Note, l)));
+                }
             }
         }
         _ => {
@@ -526,9 +681,10 @@ mod tests {
     }
 
     /// The screen's lines: while it checks, while it copies (the plan), while the movies are converted
-    /// (#764: the copy's summary, the ffmpeg, the movies' plan; the bar the conversion's), once done (the
-    /// summaries; without ffmpeg its words, and on a player's run the call to continue), and a refusal's
-    /// words with the drop line under them.
+    /// (#764: the copy's summary, the ffmpeg, the movies' plan; the bar the conversion's), while the Game
+    /// Demos launcher is (#790: the movies' summary, its plan, its bar), once done (the summaries; without
+    /// ffmpeg one message for both, and on a player's run the call to continue), and a refusal's words
+    /// with the drop line under them.
     #[test]
     fn the_screens_lines() {
         let r = Running { source: "D:/ISO/Brute Force.iso".into(), target: Some("C:/R/game".into()), shared: Default::default(), stop: Default::default(), thread: None };
@@ -550,18 +706,59 @@ mod tests {
         assert!(l.iter().any(|(_, t)| t.starts_with("Copied 173 files")) && l.iter().any(|(_, t)| t == "40 movies to convert"));
         assert_eq!(converting.bar(), Some((movie.share(), movie.line())), "the bar is the conversion's");
         let all = movies::Summary { converted: 40, ffmpeg: "7.1".into(), ..Default::default() };
-        let done = lines(&r, &Status { end: Some(End::Done(summary.clone(), Outcome::Converted(all))), ..converting.clone() }, true);
+        let launcher = demos::Summary { made: 22, files: 19_743, bytes: 488_000_000, seconds: 91.0, ffmpeg: Some("7.1".into()), ready: true, ..Default::default() };
+        let demo = demos::Progress { name: "videos/amped2".into(), index: 16, parts: 22, frame: 100, frames: 3987, done: 0, total: 19_000 };
+        let on_demos = Status { converted: Some(movies::Outcome::Converted(all.clone())), demos: Some("The Game Demos launcher: 22 parts to make".into()),
+                                demo: Some(demo.clone()), ..converting.clone() };
+        let l = lines(&r, &on_demos, true);
+        assert_eq!(l[0].1, "Converting the Game Demos launcher");
+        assert!(l.iter().any(|(_, t)| t.starts_with("Converted 40 movies")) && l.iter().any(|(_, t)| t == "The Game Demos launcher: 22 parts to make"));
+        assert!(!l.iter().any(|(_, t)| t == "40 movies to convert"), "the movies' plan gives way to the launcher's");
+        // (the movies' line when they converted some, naming the ffmpeg they share; else the launcher's
+        // ffmpeg line: one of the two, so the screen holds about the movies' turn's lines)
+        let found = "Converting the Game Demos launcher with ffmpeg 7.1 (BF_FFMPEG).".to_string();
+        let named = lines(&r, &Status { demos_ffmpeg: Some(found.clone()), ..on_demos.clone() }, true);
+        assert!(!named.iter().any(|(_, t)| *t == found) && named.len() == l.len(), "{named:?}");
+        let there = Status { converted: Some(movies::Outcome::Converted(movies::Summary { kept: 40, ..Default::default() })), demos_ffmpeg: Some(found.clone()),
+                             ..on_demos.clone() };
+        let l2 = lines(&r, &there, true);
+        assert!(!l2.iter().any(|(_, t)| t.starts_with("All 40 movies")) && l2.iter().any(|(_, t)| *t == found) && l2.len() == l.len(), "{l2:?}");
+        assert_eq!(on_demos.bar(), Some((demo.share(), demo.line())), "the bar is the launcher's");
+        assert!(on_demos.converting_demos() && !on_demos.converting());
+        let both = Converted { movies: movies::Outcome::Converted(all.clone()), demos: demos::Outcome::Converted(launcher.clone()) };
+        let done = lines(&r, &Status { end: Some(End::Done(summary.clone(), both)), ..on_demos.clone() }, true);
         assert_eq!(done[0].1, "The game's files are in");
         assert!(done.iter().any(|(_, t)| t.starts_with("Copied 173 files (1.17 GB)")));
         assert!(done.iter().any(|(_, t)| t.starts_with("Converted 40 movies")) && done.last().unwrap().1 == "Starting the game...");
+        assert!(done.iter().any(|(_, t)| t.starts_with("Converted the Game Demos launcher (0.49 GB")));
         assert!(done.iter().any(|(_, t)| t == "The disc: Brute Force"), "all in: the disc's lines stay");
-        let none = Status { end: Some(End::Done(summary, Outcome::NoFfmpeg(movies::NoFfmpeg::NotFound(None), movies::Missing { missing: 40, movies: 40 }))), ..converting };
+        let no = || movies::NoFfmpeg::NotFound(None);
+        let neither = Converted { movies: movies::Outcome::NoFfmpeg(no(), movies::Missing { missing: 40, movies: 40, launcher: false }),
+                                  demos: demos::Outcome::NoFfmpeg(no(), demos::Summary { made: 12, waiting: 6, ..Default::default() }) };
+        let none = Status { end: Some(End::Done(summary, neither)), ..converting };
         let player = lines(&r, &none, true);
         assert!(player.iter().any(|(k, t)| *k == Kind::Path && t.starts_with("winget install")));
-        assert_eq!(player.last().unwrap(), &(Kind::Drop, CONTINUE.to_string()));
+        assert_eq!(player.iter().filter(|(k, t)| *k == Kind::Path && t.starts_with("winget install")).count(), 1, "one message for both");
+        assert!(player.iter().any(|(_, t)| t.starts_with("The movies and the Game Demos launcher weren't converted: ")), "{player:?}");
+        assert_eq!(player.last().unwrap(), &(Kind::Drop, CONTINUE_BOTH.to_string()));
         assert!(!player.iter().any(|(_, t)| t == "The disc: Brute Force"), "the movies' words take the disc's lines' room");
         assert!(player.iter().any(|(_, t)| t.starts_with("Copied 173 files")) && player.iter().any(|(_, t)| t.ends_with("game")));
         assert_eq!(lines(&r, &none, false).last().unwrap().1, "Starting the game...", "a test run goes on");
+        // (the calls to go on, by what is missing)
+        let movies_only = Converted { movies: movies::Outcome::NoFfmpeg(no(), movies::Missing { missing: 1, movies: 40, launcher: false }),
+                                      demos: demos::Outcome::Converted(launcher.clone()) };
+        assert_eq!(movies_only.go_on(), CONTINUE);
+        let demos_only = Converted { movies: movies::Outcome::Converted(all.clone()), demos: demos::Outcome::NoFfmpeg(no(), demos::Summary::default()) };
+        assert_eq!(demos_only.go_on(), CONTINUE_DEMOS);
+        assert!(demos_only.lines(true)[1].1.starts_with("The Game Demos launcher wasn't converted: "), "{:?}", demos_only.lines(true));
+        // (the movies all there already: on the screen the launcher's message alone, on the console both)
+        let there = Converted { movies: movies::Outcome::Converted(movies::Summary { kept: 40, ..Default::default() }),
+                                demos: demos::Outcome::NoFfmpeg(no(), demos::Summary::default()) };
+        assert!(there.lines(true)[0].1.starts_with("The Game Demos launcher wasn't converted: "), "{:?}", there.lines(true));
+        assert_eq!(there.lines(false)[0].1, "All 40 movies were there already: nothing was converted.");
+        assert_eq!(there.lines(false).len(), there.lines(true).len() + 1);
+        let a_video = demos::Summary { failed: vec![("videos/pso".into(), "Invalid data".into())], ..launcher };
+        assert_eq!(Converted { movies: movies::Outcome::Converted(all), demos: demos::Outcome::Converted(a_video) }.go_on(), CONTINUE_ANYWAY);
         let failed = lines(&r, &Status { end: Some(End::Failed { lines: vec![(Kind::Title, "That isn't Brute Force".into())], refused: true }), ..Default::default() }, true);
         assert_eq!(failed, [(Kind::Title, "That isn't Brute Force".to_string()), (Kind::Drop, AGAIN.to_string())]);
     }

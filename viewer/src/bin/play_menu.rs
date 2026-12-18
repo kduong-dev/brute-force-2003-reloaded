@@ -170,6 +170,17 @@ const MAIN: [(Say, Say); 5] = [
 /// above the screen's bottom edge (#193 had pushed it to 440-480, where its echo was clipped).
 const MAIN_BOXES: [(f32, f32); 5] = [(100.0, 40.0), (160.0, 40.0), (220.0, 40.0), (280.0, 40.0), (340.0, 40.0)];
 const TITLE_BOXES: [(f32, f32); 2] = [(194.0, 40.0), (246.0, 40.0)];
+
+/// The title's entries: START, and DEMOS when the Game Demos launcher is there (play_demos.rs
+/// `Demos::ready`). The game's title leaves DEMOS out, neither shown nor selectable, when the launcher
+/// isn't on the disc: its menu controller's set-up (0xf88e0) asks `_access("d:\demos.xbe", 0)`
+/// (0x2ead9b) for DEMOS' item (h_16f9270e) and, when the file isn't there, clears the item's enabled
+/// and shown bits (0xf8a6f: FUN_00101680 and FUN_00101650, bits 1 and 2 of its +0x28 flags). Reloaded
+/// leaves it out so without the converted launcher (#790: an import without ffmpeg, a developer who
+/// hasn't run tools/convert_demos.py).
+fn title_items(demos: Option<&demos::Demos>) -> usize {
+    if demos.is_some_and(|d| d.ready) { 2 } else { 1 }
+}
 const MAIN_RIGHT: f32 = 279.0;
 const TITLE_RIGHT: f32 = 278.0;
 /// The logo, drawn at its own size (512 x 256): on the title, and on the main menu (it slides
@@ -1332,8 +1343,13 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<(E
     }
     match menu.screen {
         Screen::Title => {
+            // (DEMOS only with the launcher there: `title_items`)
+            let items = title_items(demos.as_deref());
+            if menu.title >= items {
+                menu.title = items - 1;
+            }
             if asked.up || asked.down {
-                let to = if asked.up { menu.title.checked_sub(1) } else { Some(menu.title + 1).filter(|&i| i < 2) };
+                let to = if asked.up { menu.title.checked_sub(1) } else { Some(menu.title + 1).filter(|&i| i < items) };
                 match to {
                     Some(i) => {
                         menu.title = i;
@@ -1342,13 +1358,8 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<(E
                     None => play(&mut commands, &sfx, SND_ERROR),
                 }
             } else if asked.select && menu.title == 1 {
-                if demos.as_deref().is_some_and(|d| d.ready) {
-                    demos::open(&mut menu);
-                    play(&mut commands, &sfx, SND_SELECT);
-                } else {
-                    eprintln!("menu: Game Demos assets missing under decompiled/demos (run python tools/convert_demos.py)");
-                    play(&mut commands, &sfx, SND_ERROR);
-                }
+                demos::open(&mut menu);
+                play(&mut commands, &sfx, SND_SELECT);
             } else if asked.select {
                 menu.screen = Screen::Main;
                 play(&mut commands, &sfx, SND_SELECT);
@@ -2229,7 +2240,9 @@ fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Ass
             let (words, boxes, right): (Vec<(String, bool)>, &[(f32, f32)], f32) = if main {
                 (MAIN.iter().enumerate().map(|(i, m)| (m.0.text(&assets.strings), i == menu.main)).collect(), &MAIN_BOXES, MAIN_RIGHT)
             } else {
-                (vec![(s(S_START), menu.title == 0), (s(S_DEMOS), menu.title == 1)], &TITLE_BOXES, TITLE_RIGHT)
+                // (DEMOS left out without the launcher, `title_items`; START keeps its place)
+                let title = [(s(S_START), menu.title == 0), (s(S_DEMOS), menu.title == 1)];
+                (title.into_iter().take(title_items(demos.as_deref())).collect(), &TITLE_BOXES, TITLE_RIGHT)
             };
             let cap = assets.font.cap;
             for (i, ((word, on), &(top, h))) in words.iter().zip(boxes).enumerate() {
@@ -2825,7 +2838,7 @@ fn shot(mut commands: Commands, mut frames: Local<u32>, menu: Option<ResMut<Menu
                 Ok("title") => {
                     menu.screen = Screen::Title;
                     if let Some(p) = pick {
-                        menu.title = p.min(1);
+                        menu.title = p.min(title_items(demos.as_deref()) - 1);
                     }
                 }
                 Ok("main") => {

@@ -130,18 +130,35 @@ fn swizzle_map(w: u32, h: u32) -> Vec<usize> {
     out
 }
 
-fn rgb565(c: u16) -> [u8; 3] {
+/// How a DXT block's 5- and 6-bit colour ends widen to 8 bits.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Expand {
+    /// `c * 255 / 31` (and `/ 63`), cut down: how this decoder has always widened them, for the
+    /// game's textures.
+    Scaled,
+    /// the high bits copied into the low ones (`c << 3 | c >> 2`, `c << 2 | c >> 4`): what PIL's DXT
+    /// decoder does, so the Game Demos launcher's pictures (bf/xpr.rs, #790) come out as
+    /// tools/convert_demos.py made them with PIL, pixel for pixel (checked on cdx.xpr's background:
+    /// all 524,288 pixels the same; `Scaled` differs by one level in 60,952 of them).
+    Replicated,
+}
+
+/// A 565 colour's red, green and blue, widened to 8 bits as `expand` says.
+fn rgb565(c: u16, expand: Expand) -> [u8; 3] {
     let r = ((c >> 11) & 31) as u32;
     let g = ((c >> 5) & 63) as u32;
     let b = (c & 31) as u32;
-    [(r * 255 / 31) as u8, (g * 255 / 63) as u8, (b * 255 / 31) as u8]
+    match expand {
+        Expand::Scaled => [(r * 255 / 31) as u8, (g * 255 / 63) as u8, (b * 255 / 31) as u8],
+        Expand::Replicated => [((r << 3) | (r >> 2)) as u8, ((g << 2) | (g >> 4)) as u8, ((b << 3) | (b >> 2)) as u8],
+    }
 }
 
-/// Decode one 8-byte DXT colour block into 16 RGBA pixels.
-fn color_block(b: &[u8], dxt1: bool, out: &mut [[u8; 4]; 16]) {
+/// Decode one 8-byte DXT colour block into 16 RGBA pixels, its ends widened as `expand` says.
+fn color_block(b: &[u8], dxt1: bool, expand: Expand, out: &mut [[u8; 4]; 16]) {
     let c0 = u16::from_le_bytes([b[0], b[1]]);
     let c1 = u16::from_le_bytes([b[2], b[3]]);
-    let (p0, p1) = (rgb565(c0), rgb565(c1));
+    let (p0, p1) = (rgb565(c0, expand), rgb565(c1, expand));
     let mix = |a: u8, b: u8, wa: u32, wb: u32| ((a as u32 * wa + b as u32 * wb) / (wa + wb)) as u8;
     let mut pal = [[0u8; 4]; 4];
     pal[0] = [p0[0], p0[1], p0[2], 255];
@@ -166,7 +183,9 @@ fn color_block(b: &[u8], dxt1: bool, out: &mut [[u8; 4]; 16]) {
     }
 }
 
-fn dxt(fmt: u32, w: u32, h: u32, data: &[u8]) -> Option<Vec<u8>> {
+/// Decode a DXT1, DXT3 or DXT5 level (`fmt` 0x0C, 0x0E, 0x0F) to RGBA8, its colours widened as
+/// `expand` says.
+fn dxt(fmt: u32, w: u32, h: u32, data: &[u8], expand: Expand) -> Option<Vec<u8>> {
     let (bw, bh) = (w.div_ceil(4).max(1), h.div_ceil(4).max(1));
     let bsize = if fmt == 0x0C { 8 } else { 16 };
     if data.len() < (bw * bh * bsize) as usize {
@@ -178,16 +197,16 @@ fn dxt(fmt: u32, w: u32, h: u32, data: &[u8]) -> Option<Vec<u8>> {
         for bx in 0..bw {
             let b = &data[((by * bw + bx) * bsize) as usize..][..bsize as usize];
             match fmt {
-                0x0C => color_block(b, true, &mut px),
+                0x0C => color_block(b, true, expand, &mut px),
                 0x0E => {
-                    color_block(&b[8..], false, &mut px);
+                    color_block(&b[8..], false, expand, &mut px);
                     for (i, p) in px.iter_mut().enumerate() {
                         let a = (b[i / 2] >> (4 * (i % 2))) & 15;
                         p[3] = a * 17;
                     }
                 }
                 _ => {
-                    color_block(&b[8..], false, &mut px);
+                    color_block(&b[8..], false, expand, &mut px);
                     let (a0, a1) = (b[0] as u32, b[1] as u32);
                     let bits = u64::from_le_bytes([b[2], b[3], b[4], b[5], b[6], b[7], 0, 0]);
                     for (i, p) in px.iter_mut().enumerate() {
@@ -239,8 +258,14 @@ fn level_bytes(fmt: u32, w: u32, h: u32) -> Option<usize> {
 
 /// Decode one `w` x `h` level of format `fmt` from its bytes to RGBA8.
 fn decode_level(fmt: u32, w: u32, h: u32, data: &[u8]) -> Option<Vec<u8>> {
+    decode_level_with(fmt, w, h, data, Expand::Scaled)
+}
+
+/// `decode_level`, a DXT level's colours widened as `expand` says (bf/xpr.rs: the Game Demos
+/// launcher's pictures, `Expand::Replicated`). None for a format not handled here, or too few bytes.
+pub fn decode_level_with(fmt: u32, w: u32, h: u32, data: &[u8], expand: Expand) -> Option<Vec<u8>> {
     if matches!(fmt, 0x0C | 0x0E | 0x0F) {
-        return dxt(fmt, w, h, data);
+        return dxt(fmt, w, h, data, expand);
     }
     let (bpp, swz) = texel_layout(fmt)?;
     let n = (w * h) as usize;

@@ -91,14 +91,16 @@ const MIX: &str = "[0:i:0]aresample=44100,aformat=channel_layouts=stereo[f];\
                    [f][c][e][s]amix=inputs=4:normalize=0,alimiter=limit=0.95:level=0[out]";
 /// The single-track movies' sound: track 0 to stereo (convert_movies.py's `track0`).
 const TRACK0: &str = "[0:a:0]aresample=44100,aformat=channel_layouts=stereo[out]";
-/// What a temporary file or folder is called until it is whole (the import's `.part`, import.rs).
-const PART: &str = "part";
+/// What a temporary file or folder is called until it is whole (the import's `.part`, import.rs; the
+/// Game Demos launcher's too, demos.rs).
+pub(crate) const PART: &str = "part";
 /// The bytes of converted movie a second of film makes, for the room check (`plan`): a fit, from the
 /// 40 movies convert_movies.py made of the PAL disc (1,450 MB for 1,998 s: 0.73 MB a second; the
-/// densest, M02_CS2, 1.21), rounded up for the drive's clusters.
-const BYTES_PER_SECOND: f64 = 800_000.0;
+/// densest, M02_CS2, 1.21), rounded up for the drive's clusters. The Game Demos launcher's videos are
+/// estimated with it too (demos.rs: they made 411 MB for 657 s, 0.63 MB a second).
+pub(crate) const BYTES_PER_SECOND: f64 = 800_000.0;
 /// What the conversion leaves free on the drive beyond its estimate (import.rs's `MARGIN`).
-const MARGIN: u64 = 64 << 20;
+pub(crate) const MARGIN: u64 = 64 << 20;
 /// How often the conversion looks at `stop` and ffmpeg's progress (Reloaded's own): a stop kills
 /// ffmpeg within this.
 const POLL: Duration = Duration::from_millis(100);
@@ -129,8 +131,8 @@ pub struct Bink {
     pub scale: u32,
 }
 
-/// The header's bytes `bink` reads.
-const HEAD: u64 = 44;
+/// The header's bytes `bink` reads (demos.rs reads a video's first bytes so too).
+pub(crate) const HEAD: u64 = 44;
 
 /// The most frames a movie may have (Reloaded's own bound, #764's review: a header past it isn't taken
 /// for a movie, so nothing summed of it can overflow): over 9 hours at 29.97 frames a second. The PAL
@@ -206,8 +208,8 @@ pub fn recipe(stem: &str) -> Recipe {
 
 /// A path for ffmpeg's image2 output: its `%` doubled (image2 reads `%` as the frame number's place,
 /// anywhere in the path), then the frames' `%04d.jpg` (play_menu.rs `movie_files` sorts them by name:
-/// 4500 frames at the most, the credits).
-fn frames_pattern(dir: &Path) -> OsString {
+/// 4500 frames at the most, the credits; the Game Demos launcher's videos too, demos.rs).
+pub(crate) fn frames_pattern(dir: &Path) -> OsString {
     let mut out = OsString::from(dir.as_os_str().to_string_lossy().replace('%', "%%"));
     out.push(std::path::MAIN_SEPARATOR_STR);
     out.push("%04d.jpg");
@@ -449,36 +451,60 @@ pub struct Ffmpeg {
 /// What the game lacks without the movies, the message's last line when none of them is there
 /// (`Missing::without`, `Failure::NoMovies`): play_menu.rs and play_briefing.rs go on without them.
 const WITHOUT: &str = "Without them the menu plays on black, and the opening movies, the credits and the briefings are left out.";
+/// `WITHOUT` when the Game Demos launcher waits for ffmpeg too (#790): the title leaves DEMOS out
+/// without it (play_menu.rs, as the game's own title does without the launcher: 0xf8a6f).
+const WITHOUT_ALL: &str = "Without them the menu plays on black, and the opening movies, the credits, the briefings and the title's DEMOS are left out.";
 
-/// How many of the disc's movies have no whole folder when none was converted (#764's review: an
-/// import after one that converted some says how many are left, and what the game lacks without them
-/// only when none is there).
+/// What is left to convert when there's no ffmpeg: how many of the disc's movies have no whole folder
+/// (#764's review: an import after one that converted some says how many are left, and what the game
+/// lacks without them only when none is there), and whether the Game Demos launcher waits for it too
+/// (#790: one message says both, demos.rs).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Missing {
     /// the movies without a whole folder (`Plan::convert`)
     pub missing: usize,
     /// the disc's movies (`Plan::convert` and `Plan::kept`; a file that isn't a movie aside)
     pub movies: usize,
+    /// whether the Game Demos launcher waits for ffmpeg too (demos.rs `Outcome::NoFfmpeg`)
+    pub launcher: bool,
 }
 
 impl Missing {
     /// The message's subject: "The movies weren't converted" when none of them is there, else "2 of the
-    /// 40 movies weren't converted" ("1 of the 40 movies wasn't").
+    /// 40 movies weren't converted" ("1 of the 40 movies wasn't"); "... and the Game Demos launcher
+    /// weren't converted" with the launcher, "The Game Demos launcher wasn't converted" for it alone.
     fn not_converted(self) -> String {
-        match self.missing {
-            n if n >= self.movies => "The movies weren't converted".into(),
-            1 => format!("1 of the {} movies wasn't converted", self.movies),
-            n => format!("{n} of the {} movies weren't converted", self.movies),
+        let movies = match self.missing {
+            0 => return "The Game Demos launcher wasn't converted".into(),
+            n if n >= self.movies => "The movies".to_string(),
+            n => format!("{n} of the {} movies", self.movies),
+        };
+        match self.launcher {
+            true => format!("{movies} and the Game Demos launcher weren't converted"),
+            false if self.missing == 1 && self.movies > 1 => format!("{movies} wasn't converted"),
+            false => format!("{movies} weren't converted"),
         }
     }
 
-    /// The message's last line: what the game lacks (`WITHOUT`) when none of them is there, else that it
-    /// goes on without the ones left.
+    /// What an import converts once ffmpeg is there: "the movies", "the movies and the Game Demos
+    /// launcher", "the Game Demos launcher".
+    fn what(self) -> &'static str {
+        match (self.missing, self.launcher) {
+            (0, _) => "the Game Demos launcher",
+            (_, true) => "the movies and the Game Demos launcher",
+            (_, false) => "the movies",
+        }
+    }
+
+    /// The message's last line: what the game lacks (`WITHOUT`, `WITHOUT_ALL`) when none of the movies is
+    /// there, else that it goes on without the ones left, and without DEMOS when the launcher waits too.
     fn without(self) -> String {
+        let demos = if self.launcher { ", and the title's DEMOS is left out" } else { "" };
         match self.missing {
-            n if n >= self.movies => WITHOUT.into(),
-            1 => "Until then the game goes on without it.".into(),
-            _ => "Until then the game goes on without them.".into(),
+            0 => "Until then the title's DEMOS is left out.".into(),
+            n if n >= self.movies => if self.launcher { WITHOUT_ALL } else { WITHOUT }.into(),
+            1 => format!("Until then the game goes on without it{demos}."),
+            _ => format!("Until then the game goes on without them{demos}."),
         }
     }
 }
@@ -507,7 +533,7 @@ impl NoFfmpeg {
     /// has just installed, `find` reading the PATH Windows has now (`fresh_places`); a new start
     /// (closing the window, a new command prompt) is the fallback for when the message comes back
     /// (the product owner's decision on #764's review). `missing`: how many movies are left, which the
-    /// first line and the last say (#764's review).
+    /// first line and the last say (#764's review), and whether the Game Demos launcher waits too (#790).
     pub fn lines(&self, screen: bool, missing: Missing) -> Vec<(Kind, String)> {
         let mut out = Vec::new();
         let subject = missing.not_converted();
@@ -542,11 +568,12 @@ impl NoFfmpeg {
         if let Some(dir) = folder {
             out.push((Kind::Path, game_dir::shown(&dir)));
         }
+        let what = missing.what();
         out.push((Kind::Text, if screen {
-            format!("Then drop the disc image on this window again: Reloaded converts the movies, and copies nothing it has already. \
+            format!("Then drop the disc image on this window again: Reloaded converts {what}, and copies nothing it has already. \
                      If this message comes back, close the window and drop the image on {exe}.")
         } else {
-            format!("Then drop the disc image on {exe}, or run {exe} --import again: Reloaded converts the movies, and copies nothing it has already. \
+            format!("Then drop the disc image on {exe}, or run {exe} --import again: Reloaded converts {what}, and copies nothing it has already. \
                      If this message comes back, run it from a new command prompt.")
         }));
         out.push((Kind::Note, missing.without()));
@@ -563,6 +590,26 @@ pub fn find(stop: &AtomicBool) -> Result<Ffmpeg, NoFfmpeg> {
     let exe_dir = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
     let (path, found) = locate(hook.as_deref(), exe_dir.as_deref(), std::env::var_os("PATH").as_deref(), fresh_places)?;
     probe(path, found, stop)
+}
+
+/// ffmpeg looked for once in an import (#790): the movies' conversion and the Game Demos launcher's
+/// (demos.rs) both need it, and the second asks this, so its questions aren't put twice. The answer is
+/// kept unless a stop cut the questions short.
+#[derive(Default)]
+pub struct Once(Option<Result<Ffmpeg, NoFfmpeg>>);
+
+impl Once {
+    /// `find`'s answer, the first time; the same answer after.
+    pub fn find(&mut self, stop: &AtomicBool) -> Result<Ffmpeg, NoFfmpeg> {
+        if let Some(found) = &self.0 {
+            return found.clone();
+        }
+        let found = find(stop);
+        if !stop.load(Ordering::Relaxed) {
+            self.0 = Some(found.clone());
+        }
+        found
+    }
 }
 
 /// Where ffmpeg is (the product owner's order, #764): `hook` (BF_FFMPEG) when it's set, that file only;
@@ -802,7 +849,7 @@ pub struct Summary {
 }
 
 /// A time in words: "45.2 s", "2 min 31 s".
-fn took(seconds: f64) -> String {
+pub(crate) fn took(seconds: f64) -> String {
     if seconds < 60.0 {
         format!("{seconds:.1} s")
     } else {
@@ -843,7 +890,7 @@ impl Summary {
 const LISTED: usize = 5;
 
 /// `notes` as Notes, `LISTED` of them, then "and N more." for the rest.
-fn listed(out: &mut Vec<(Kind, String)>, notes: impl Iterator<Item = String>) {
+pub(crate) fn listed(out: &mut Vec<(Kind, String)>, notes: impl Iterator<Item = String>) {
     let notes: Vec<String> = notes.collect();
     out.extend(notes.iter().take(LISTED).map(|n| (Kind::Note, n.clone())));
     if notes.len() > LISTED {
@@ -979,7 +1026,7 @@ pub fn run_with(source: &Path, game: &Path, tell: &mut dyn FnMut(Step), stop: &A
     let ffmpeg = match find(stop) {
         Ok(f) => f,
         Err(_) if stop.load(Ordering::Relaxed) => return None,
-        Err(no) => return Some(Outcome::NoFfmpeg(no, Missing { missing: plan.convert.len(), movies: plan.convert.len() + plan.kept.len() })),
+        Err(no) => return Some(Outcome::NoFfmpeg(no, Missing { missing: plan.convert.len(), movies: plan.convert.len() + plan.kept.len(), launcher: false })),
     };
     tell(Step::Found(&ffmpeg));
     match convert(&mut disc, &plan, &ffmpeg, tell, stop, started) {
@@ -1031,8 +1078,8 @@ fn convert(disc: &mut Disc, plan: &Plan, ffmpeg: &Ffmpeg, tell: &mut dyn FnMut(S
     Ok(summary)
 }
 
-/// How one movie's conversion didn't happen.
-enum One {
+/// How one movie's conversion didn't happen (one of the Game Demos launcher's parts' too, demos.rs).
+pub(crate) enum One {
     /// stopped
     Stopped,
     /// it failed: why
@@ -1065,65 +1112,9 @@ fn convert_one(ffmpeg: &Ffmpeg, disc: &mut Disc, m: &Movie, dir: &Path, step: &m
         let failed = |what: &str, e: io::Error| One::Failed(format!("{what}: {e}"));
         remove_folder(&temp).map_err(|e| failed("its old temporary folder couldn't be taken away", e))?;
         fs::create_dir_all(&temp).map_err(|e| failed("its folder couldn't be made", e))?;
-        let input = match (disc.at(&m.item), disc.path_of(&m.item)) {
-            (Some(start), _) if ffmpeg.subfile => subfile(&disc.source, start, start + m.item.size),
-            (Some(_), _) => {
-                extract(disc, &m.item, &bik, stop)?;
-                bik.clone().into_os_string()
-            }
-            (None, Some(file)) => file.into_os_string(),
-            (None, None) => return Err(One::Failed("the disc's file has no place".into())),
-        };
-        let mut child = quiet(&ffmpeg.path).args(args(m.recipe, &input, &temp)).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()
-            .map_err(|e| failed("ffmpeg didn't start", e))?;
-        job::adopt(&child);
-        let (out, err) = (child.stdout.take(), child.stderr.take());
-        let mut run = Ffrun(child);
-        // (the progress, read on threads of their own so a stop is seen within POLL whatever ffmpeg does)
-        let (tx, rx) = mpsc::channel::<u64>();
-        if let Some(out) = out {
-            std::thread::spawn(move || {
-                for line in BufReader::new(out).lines().map_while(Result::ok) {
-                    if let Some(n) = line.strip_prefix("frame=").and_then(|n| n.trim().parse::<u64>().ok()) {
-                        if tx.send(n).is_err() {
-                            break;
-                        }
-                    }
-                }
-            });
-        }
-        let errors = err.map(|mut err| std::thread::spawn(move || {
-            let mut tail = Vec::new();
-            let mut buf = [0u8; 4096];
-            while let Ok(n) = err.read(&mut buf) {
-                if n == 0 {
-                    break;
-                }
-                tail.extend_from_slice(&buf[..n]);
-                if tail.len() > ERROR_TAIL {
-                    tail.drain(..tail.len() - ERROR_TAIL);
-                }
-            }
-            String::from_utf8_lossy(&tail).into_owned()
-        }));
-        loop {
-            if stop.load(Ordering::Relaxed) {
-                return Err(One::Stopped);
-            }
-            match rx.recv_timeout(POLL) {
-                Ok(frame) => step(frame),
-                Err(mpsc::RecvTimeoutError::Timeout) => {}
-                Err(mpsc::RecvTimeoutError::Disconnected) => break,
-            }
-        }
-        let status = run.0.wait().map_err(|e| failed("ffmpeg", e))?;
-        let said = errors.and_then(|t| t.join().ok()).unwrap_or_default();
+        let input = input_of(ffmpeg, disc, &m.item, &bik, stop)?;
+        run_ffmpeg(ffmpeg, args(m.recipe, &input, &temp), step, stop)?;
         let sound = m.recipe.sound != Sound::None;
-        if !status.success() {
-            let last: Vec<&str> = said.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
-            let words = last[last.len().saturating_sub(3)..].join(" ");
-            return Err(One::Failed(if words.is_empty() { format!("ffmpeg ended with {status}") } else { words }));
-        }
         if !complete(&temp, m.frames, sound) {
             let made = fs::read_dir(&temp).map(|d| d.flatten().filter(|e| e.file_name().to_string_lossy().to_ascii_lowercase().ends_with(".jpg")).count()).unwrap_or(0);
             return Err(One::Failed(format!("ffmpeg made {made} of {} frames{}", m.frames, if sound { " or no audio.wav" } else { "" })));
@@ -1142,8 +1133,81 @@ fn convert_one(ffmpeg: &Ffmpeg, disc: &mut Disc, m: &Movie, dir: &Path, step: &m
     result
 }
 
+/// ffmpeg's input for the disc's file `item` (the module notes): from an image through `subfile` when
+/// this ffmpeg reads it, else copied out first into `copy` (`extract`; the caller takes it away); from a
+/// folder the disc was copied into, the file itself. Shared with the Game Demos launcher's videos and
+/// ambient bed (demos.rs, #790).
+pub(crate) fn input_of(ffmpeg: &Ffmpeg, disc: &mut Disc, item: &Item, copy: &Path, stop: &AtomicBool) -> Result<OsString, One> {
+    match (disc.at(item), disc.path_of(item)) {
+        (Some(start), _) if ffmpeg.subfile => Ok(subfile(&disc.source, start, start + item.size)),
+        (Some(_), _) => {
+            extract(disc, item, copy, stop)?;
+            Ok(copy.as_os_str().to_os_string())
+        }
+        (None, Some(file)) => Ok(file.into_os_string()),
+        (None, None) => Err(One::Failed("the disc's file has no place".into())),
+    }
+}
+
+/// Runs `ffmpeg` with `args` (the module notes: no window, in the job object) till it ends, the frames
+/// it says it has written (`-progress pipe:1`'s `frame=`) told to `step`; `stop` kills it within `POLL`.
+/// Ok when it ends well, else its last words (three lines of its error output). Shared with the Game
+/// Demos launcher's conversion (demos.rs, #790).
+pub(crate) fn run_ffmpeg(ffmpeg: &Ffmpeg, args: Vec<OsString>, step: &mut dyn FnMut(u64), stop: &AtomicBool) -> Result<(), One> {
+    let mut child = quiet(&ffmpeg.path).args(args).stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()
+        .map_err(|e| One::Failed(format!("ffmpeg didn't start: {e}")))?;
+    job::adopt(&child);
+    let (out, err) = (child.stdout.take(), child.stderr.take());
+    let mut run = Ffrun(child);
+    // (the progress, read on threads of their own so a stop is seen within POLL whatever ffmpeg does)
+    let (tx, rx) = mpsc::channel::<u64>();
+    if let Some(out) = out {
+        std::thread::spawn(move || {
+            for line in BufReader::new(out).lines().map_while(Result::ok) {
+                if let Some(n) = line.strip_prefix("frame=").and_then(|n| n.trim().parse::<u64>().ok()) {
+                    if tx.send(n).is_err() {
+                        break;
+                    }
+                }
+            }
+        });
+    }
+    let errors = err.map(|mut err| std::thread::spawn(move || {
+        let mut tail = Vec::new();
+        let mut buf = [0u8; 4096];
+        while let Ok(n) = err.read(&mut buf) {
+            if n == 0 {
+                break;
+            }
+            tail.extend_from_slice(&buf[..n]);
+            if tail.len() > ERROR_TAIL {
+                tail.drain(..tail.len() - ERROR_TAIL);
+            }
+        }
+        String::from_utf8_lossy(&tail).into_owned()
+    }));
+    loop {
+        if stop.load(Ordering::Relaxed) {
+            return Err(One::Stopped);
+        }
+        match rx.recv_timeout(POLL) {
+            Ok(frame) => step(frame),
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+    }
+    let status = run.0.wait().map_err(|e| One::Failed(format!("ffmpeg: {e}")))?;
+    let said = errors.and_then(|t| t.join().ok()).unwrap_or_default();
+    if !status.success() {
+        let last: Vec<&str> = said.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+        let words = last[last.len().saturating_sub(3)..].join(" ");
+        return Err(One::Failed(if words.is_empty() { format!("ffmpeg ended with {status}") } else { words }));
+    }
+    Ok(())
+}
+
 /// Takes the folder at `path` away with what is in it, if it is there.
-fn remove_folder(path: &Path) -> io::Result<()> {
+pub(crate) fn remove_folder(path: &Path) -> io::Result<()> {
     match fs::remove_dir_all(path) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
         _ => Ok(()),
@@ -1152,7 +1216,7 @@ fn remove_folder(path: &Path) -> io::Result<()> {
 
 /// Renames the folder `from` to `to`, again a few times while the system holds a file in it (a virus
 /// scan of the new frames can, for a moment).
-fn rename(from: &Path, to: &Path) -> io::Result<()> {
+pub(crate) fn rename(from: &Path, to: &Path) -> io::Result<()> {
     let mut tries = 0;
     loop {
         match fs::rename(from, to) {
@@ -1552,7 +1616,7 @@ mod tests {
     #[test]
     fn without_ffmpeg() {
         let too_old = NoFfmpeg::TooOld { path: "f".into(), version: "4.3.1".into(), lack: "amix's normalize".into() };
-        let none_there = Missing { missing: 40, movies: 40 };
+        let none_there = Missing { missing: 40, movies: 40, launcher: false };
         for no in [NoFfmpeg::NotFound(Some("C:/R".into())), NoFfmpeg::Named("C:/x/ffmpeg.exe".into()), NoFfmpeg::Broken { path: "f".into(), error: "e".into() }, too_old] {
             let lines = no.lines(true, none_there);
             assert_eq!(lines[0].0, Kind::Warn, "{lines:?}");
@@ -1566,14 +1630,28 @@ mod tests {
             assert!(no.lines(false, none_there).iter().any(|(_, t)| t.contains("--import again: ") && t.ends_with("If this message comes back, run it from a new command prompt.")));
             // (#764's review: how many are left, and what the game lacks only when none is there)
             assert!(lines[0].1.starts_with("The movies weren't converted: ") && lines.last().unwrap() == &(Kind::Note, WITHOUT.to_string()), "{lines:?}");
-            let some = no.lines(true, Missing { missing: 2, movies: 40 });
+            let some = no.lines(true, Missing { missing: 2, movies: 40, launcher: false });
             assert!(some[0].1.starts_with("2 of the 40 movies weren't converted: "), "{some:?}");
             assert_eq!(some.last().unwrap().1, "Until then the game goes on without them.");
             assert!(!some.iter().any(|(_, t)| t.contains("plays on black")));
-            let one = no.lines(false, Missing { missing: 1, movies: 40 });
+            let one = no.lines(false, Missing { missing: 1, movies: 40, launcher: false });
             assert!(one[0].1.starts_with("1 of the 40 movies wasn't converted: ") && one.last().unwrap().1.ends_with("without it."), "{one:?}");
             assert!(!Outcome::NoFfmpeg(no, none_there).complete());
         }
+        // (#790: the Game Demos launcher waiting too, or alone, in the same message)
+        let no = NoFfmpeg::NotFound(None);
+        let both = no.lines(true, Missing { launcher: true, ..none_there });
+        assert_eq!(both[0].1, "The movies and the Game Demos launcher weren't converted: that needs ffmpeg, a free program Reloaded doesn't include.");
+        assert!(both.iter().any(|(_, t)| t.starts_with("Then drop the disc image on this window again: Reloaded converts the movies and the Game Demos launcher, ")));
+        assert_eq!(both.last().unwrap(), &(Kind::Note, WITHOUT_ALL.to_string()));
+        let some_and = no.lines(false, Missing { missing: 1, movies: 40, launcher: true });
+        assert!(some_and[0].1.starts_with("1 of the 40 movies and the Game Demos launcher weren't converted: "), "{some_and:?}");
+        assert_eq!(some_and.last().unwrap().1, "Until then the game goes on without it, and the title's DEMOS is left out.");
+        let alone = no.lines(true, Missing { missing: 0, movies: 40, launcher: true });
+        assert!(alone[0].1.starts_with("The Game Demos launcher wasn't converted: "), "{alone:?}");
+        assert!(alone.iter().any(|(_, t)| t.contains("Reloaded converts the Game Demos launcher, ")));
+        assert_eq!(alone.last().unwrap().1, "Until then the title's DEMOS is left out.");
+        assert!(alone.iter().chain(&both).all(|(_, t)| t.chars().all(|c| (' '..='~').contains(&c)) && !t.to_ascii_lowercase().contains("python")));
         // (#764's review: no version the options can't back)
         let old = NoFfmpeg::TooOld { path: "f".into(), version: "4.3.1".into(), lack: "amix's normalize".into() }.lines(true, none_there);
         assert_eq!(old[0].1, "The movies weren't converted: the ffmpeg found (4.3.1) is too old for them:");
@@ -1655,7 +1733,7 @@ mod tests {
         // (a movie to convert, and no ffmpeg; then a stop while it is asked)
         fs::write(movies.join("MB01.bik"), header(30, 2997, 100, 8)).unwrap();
         let none = run_with(&disc_root, &game, &mut |_| {}, &never, |_| Err(NoFfmpeg::NotFound(None)));
-        assert_eq!(none, Some(Outcome::NoFfmpeg(NoFfmpeg::NotFound(None), Missing { missing: 1, movies: 2 })), "menuBack there, MB01 not");
+        assert_eq!(none, Some(Outcome::NoFfmpeg(NoFfmpeg::NotFound(None), Missing { missing: 1, movies: 2, launcher: false })), "menuBack there, MB01 not");
         let stopped = AtomicBool::new(true);
         assert_eq!(run_with(&disc_root, &game, &mut |_| {}, &stopped, |_| Err(NoFfmpeg::Broken { path: "f".into(), error: "stopped".into() })), None);
         // (no movies at all: missing, not "all 0 there")
