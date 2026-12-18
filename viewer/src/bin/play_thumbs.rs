@@ -1486,7 +1486,7 @@ fn prepare(thumb: &Thumb, make: &mut Makers, held: Option<&Held>) -> Result<Plan
             Ok(Plan::Model(request(parts, &mut make.game.0)))
         }
         Thumb::Character(kind) => {
-            let s = super::npc_ghost::standing(&make.game.0, *kind, None)?;
+            let s = super::npc_ghost::standing(&make.game.0, *kind, None, None)?;
             let mut parts = vec![build::ModelPart { at: None, geosets: s.geosets }];
             if let Some((gun, hand)) = s.gun {
                 for part in gun.parts {
