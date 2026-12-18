@@ -1804,17 +1804,22 @@ on a match join page or the start checks' lines (the epic's shots M1 and M2 were
 the flow and the lines are the code's; the status line is the one the campaign path's refusals use.
 * **Two devices, deathmatch** (the recipe above, 390 menu frames): device 2's START wakes the second
   quadrant on Select Profile (menu frame 104), INVERTED (113); the first player on the ready line,
-  the second on Select Team on Red with "Still waiting on players." (150), still up with both ready
-  (180), then "All players may not be on the same team!" (230), both on Blue; the second back on
-  Select Team on Red (300); START with both ready: the box, "Attention", "Play with 2 to 4 players on
-  one PC isn't available yet.", Accept (335), A back to the page with both on their ready lines,
-  "Controller 1 is ready!" and "Controller 2 ready!" (350). The log: `join: 2 players ready, which
-  Reloaded can't start yet (#597): quadrant 1 p1 DEFAULT Blue Tex; quadrant 2 p2 INVERTED Red Tex`.
+  "Controller 1 is ready!", the second on Select Team on Red with "Still waiting on players." (150),
+  on Select Character (165); both ready, both lines "ready!" (180: "Controller 1 ready!",
+  "Controller 2 ready!"), then "All players may not be on the same team!" (230), both on Blue; the
+  second back on Select Team on Red, the first's line "is ready!" again (300); START with both
+  ready: the box, "Attention", "Play with 2 to 4 players on one PC isn't available yet.", Accept
+  (335), A back to the page with both on their ready lines, both "ready!" (350). The log: `join: p1
+  Refused(h_e41e3614) on quadrant 1`, `join: p1 Refused(h_f0aa3e49) on quadrant 1` and `join: 2
+  players ready, which Reloaded can't start yet (#597): quadrant 1 p1 DEFAULT Blue Tex; quadrant 2 p2
+  INVERTED Red Tex`.
 * **Four devices, squad deathmatch** (375 menu frames): the three free quadrants lit as the
-  page opens (128), all four awake (160) on teams 1, 2, 1, 2; the first two ready and the third on
-  Select Character on Tex, the first player's Flint left out (215); the third's A on Flint refused,
-  Left to Hawk with "This character has been taken." (245); START with four ready: the box (300) and
-  back (345), the lines "Controller 1 / 2 / 3 is ready!" and "Controller 4 ready!". The roster:
+  page opens (128), all four awake (160) on teams 1, 2, 1, 2; the first two ready ("is ready!") and
+  the third on Select Character on Tex, the first player's Flint left out (215); the third Right past
+  Brutus and Hawk (225, Hawk's portrait at full colour) to Flint, its portrait drawn disabled (232:
+  darker, the background showing through), its A refused, Left to Hawk with "This character has been
+  taken." (245); three ready, "is ready!", the fourth on Select Character (270); START with four
+  ready: the box (300) and back (345), all four lines "Controller N ready!". The roster:
   `quadrant 1 p1 DEFAULT Brute Force Flint; quadrant 2 p2 DEFAULT Feral Hunting Pack Feral Colonist;
   quadrant 3 p3 DEFAULT Brute Force Hawk; quadrant 4 p4 DEFAULT Feral Hunting Pack Feral Shaman`.
 * **Squad deathmatch's refusals** (310): the second quadrant on Select Team moved to Brute Force
@@ -1824,22 +1829,30 @@ the flow and the lines are the code's; the status line is the one the campaign p
   (110); the first quadrant on Select Team with SARGE and the second lit (150); the second on SARGE
   with "Custom profile already selected." (185), asleep again and lit after its B (200); the first
   ready (230), its START: "Need at least two players to start." (260). SARGE.toml unchanged.
+* **Refusals queued**: START twice on the ready line 0.2 s apart with the second quadrant not ready
+  (`a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;a@6.5;p2:start@7.5;a@8.5;a@9.5;a@10.0;start@10.5;start@10.7;p2:a@11.0`,
+  300 frames): two `Refused(h_e41e3614)` in the log and "Still waiting on players." on the status line
+  for 122 frames (149-270), two lines of 4 s one after the other.
 * **One device as before**, against main's 99ee79d (`capture_diff.py frames`): #786's quadrant recipe
   (400 menu frames, 20 map frames): 0 of the frames both runs have differ; the runs differ only in
   how many LOADING frames there are (326 and 329 menu frames; two more runs: 320 and 319: LOADING's end
-  varies run to run). `BF_MENU_SCREEN=members` shots, `BF_MENU_PICK=0|1` at frame 240: 0 pixels
-  differ. The DM and SDM walks into the map and back: the same up to the end of LOADING (DM menu
-  frames 0-197, SDM 0-238) and in the 10 map frames; past LOADING the same screens come later or
-  sooner by its length.
+  varies run to run); after the review round and the merge with main's f15043e (#792), against
+  f15043e's build: 0 differ again (349 and 350 menu frames). `BF_MENU_SCREEN=members` shots,
+  `BF_MENU_PICK=0|1` at frame 240: 0 pixels differ. The DM and SDM walks into the map and back: the
+  same up to the end of LOADING (DM menu frames 0-197, SDM 0-238) and in the 10 map frames; past
+  LOADING the same screens come later or sooner by its length.
 * Unit tests (`cargo test --bin bf_play`): the hook's device prefixes and a frame's devices, the
   devices there (the hook's alone under it), devices waking their own quadrants with 0x7cc60's teams,
   a sleeping quadrant on B and leaving only with all asleep, a made profile held by one quadrant, a
   squad member held by one player and Select Character opening on the first free one, each START
-  check and Reloaded's one-player rule, two players ready (the box and the roster), the free
+  check and Reloaded's one-player rule, the log's names for the refusals, two players ready (the
+  ready lines as each gets ready and as a third device wakes, the box and the roster), the free
   quadrants lit for the devices there and a pad unplugged.
 * Not tried: real pads, keys and the mouse (`BF_BACKGROUND` leaves the pads and the focus out:
   `BF_MENU_PRESS` fills the same `Asked` a device does, a device at a time); "Can't join a full team."
-  on screen (four quadrants never reach it; unit tested); not heard: the sounds (`BF_MUTE`).
+  on screen (four quadrants never reach it; unit tested); the taken member's dim portrait against
+  the game (no take shows it: the colour is the code's default for a disabled item); not heard: the
+  sounds (`BF_MUTE`).
 
 OPTIONS was checked that way (#507), with `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none
 BF_SETTINGS_LOG=1 BF_SOUND_LOG=1` (1280 × 720 frames, the 640 × 480 screen cut out and set beside
