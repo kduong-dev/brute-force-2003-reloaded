@@ -100,17 +100,18 @@
 //!    with fewer players; "Can't join a full team." past four others, FUN_000f2960, which four quadrants
 //!    never reach), Select Character (deathmatch: Tex, Flint, Brutus and Hawk in the game's order, #740
 //!    brings the rest; squad deathmatch: the team's squad's four, a member a teammate on the ready line
-//!    has refused, "This character has been taken.", FUN_0007fa90, the page opening on the first free
-//!    one, FUN_000f2130; the character's picture over the team's flag) and the ready line ("Controller
-//!    %d is ready! Press START to begin!", or "Controller %d ready! ..." when every quadrant awake is
-//!    ready: FUN_000f2700's lines, chosen as it opens). Left / Right step the page's spinner (wrapping),
+//!    has refused, "This character has been taken.", FUN_0007fa90, its portrait drawn disabled,
+//!    FUN_000f0480, the page opening on the first free one, FUN_000f2130; the character's picture over
+//!    the team's flag) and the ready line ("Controller %d is ready! Press START to begin!", or "Controller
+//!    %d ready! ..." while every quadrant awake is ready: FUN_000f2700's lines, which the game works out
+//!    every frame, `ready_now`). Left / Right step the page's spinner (wrapping),
 //!    A (or START) goes on a page, B goes back a page, and B on Select Profile puts the quadrant to sleep;
 //!    B from a device without a quadrant leaves the page, back to SELECT SQUAD (squad deathmatch) or the
 //!    rules page (deathmatch), only with every quadrant asleep (FUN_000f3960). On the ready line A or
 //!    START runs the game's checks (FUN_000f2c60, `start_check`): "Still waiting on players." while a
 //!    quadrant awake isn't ready, "Need at least two players to start." and "All players may not be on
 //!    the same team!" in a deathmatch, "One of the squads is empty." in a squad deathmatch, each refusal
-//!    with the error sound and its line on the status line for 4 s. One player ready starts the match,
+//!    with the error sound and its line queued on the status line for 4 s. One player ready starts the match,
 //!    with their quadrant's choices and their profile put in force (Reloaded's rule: a deathmatch with
 //!    bot squads, a squad deathmatch against the AI squad; a deathmatch with no bot squads needs two, as
 //!    the game's); two to four open Reloaded's box ("Play with 2 to 4 players on one PC isn't available
@@ -1203,7 +1204,7 @@ const S_ONE_TEAM: u32 = 0xF0AA_3E49;
 const S_SQUAD_EMPTY: u32 = 0x1F95_46C0;
 /// How long a check's line stays on the status line: 0xff280 hands 0xff2c0 no time, which takes the
 /// menu system's settings+0x560, set by FUN_0019f960 from game-options' `<system-data>` h_e572609b
-/// ("4", line 202).
+/// ("4", line 202). (The game cuts a line to 1 s while more than one waits, FUN_000fdfa0: #799.)
 const STATUS_SECS: f32 = 4.0;
 /// A squad deathmatch team's most players: Select Team's A is refused when four other players have
 /// joined the team (FUN_000f2960, S.vt+0x164 = 0x7cc00 counting the other slots with the team bit
@@ -1244,14 +1245,11 @@ pub struct Seat {
     pub member: Option<usize>,
     /// the deathmatch team colour, a place in `<team-color>` (0 Blue .. 4 No Allegiance)
     pub color: usize,
-    /// the ready line's words (`ready_line`, chosen as the ready page opens: FUN_000f2610 calls
-    /// FUN_000f2700 then and nothing after it)
-    pub line: u32,
 }
 
 impl Seat {
     /// A quadrant asleep: "Press START to Join", no device, no choices.
-    pub const ASLEEP: Seat = Seat { device: None, page: JoinPage::Free, row: None, profile: None, team: 0, member: None, color: 0, line: S_READY_ONE };
+    pub const ASLEEP: Seat = Seat { device: None, page: JoinPage::Free, row: None, profile: None, team: 0, member: None, color: 0 };
 
     /// Whether a device has woken it.
     fn awake(&self) -> bool {
@@ -1354,6 +1352,18 @@ fn ready_line(campaign: bool, joined: usize, ready: usize, can_start: bool) -> u
     }
     let one_versus = !campaign && joined == 1;
     if joined == ready && !one_versus { S_READY_ALL } else { S_READY_ONE }
+}
+
+/// The line every ready page of a match's join page shows now (`ready_line` over the quadrants awake and
+/// those on their ready lines). The game works it out every frame: a menu's update (0x1006f0) calls its
+/// controller's +0x34 each frame (0x100769), the front-end controller's 0xf6560 calls FUN_000f2610 for
+/// the ready page (0xf65f6) and FUN_000f2610 calls FUN_000f2700 with no guard. So two players ready
+/// both say "ready!", and a third device waking turns them back to "is ready!"; Reloaded's page is
+/// made again on each change of its seats, which comes to the same.
+fn ready_now(t: &Teams) -> u32 {
+    let joined = t.seats.iter().filter(|s| s.awake()).count();
+    let ready = t.seats.iter().filter(|s| s.awake() && s.page == JoinPage::Ready).count();
+    ready_line(false, joined, ready, true)
 }
 
 /// An entry of the join page's team or character spinner: its words, its picture (a texture of
@@ -1602,6 +1612,17 @@ enum JoinPress {
     Begin(usize),
 }
 
+impl JoinPress {
+    /// How BF_JOIN_LOG names it: as its Debug does, but a refusal's line by its id (`h_e41e3614`).
+    fn describe(self) -> String {
+        match self {
+            JoinPress::Refused(Some(id)) => format!("Refused(h_{id:08x})"),
+            JoinPress::Refused(None) => "Refused(no line)".to_string(),
+            other => format!("{other:?}"),
+        }
+    }
+}
+
 /// A device's press on the join page (see the module notes): with a quadrant of its own, on it
 /// (`seat_press`); without one, A (or START) wakes the first free quadrant (or `at`, a free quadrant the
 /// mouse clicked) and B leaves the page when no quadrant is awake (FUN_000f3960: "Press START to Join"'s
@@ -1670,13 +1691,10 @@ fn seat_press(t: &mut Teams, q: usize, asked: &Asked, data: &JoinData, squad: bo
             JoinPage::Character if data.characters(&seat).is_empty() => JoinPress::Refused(None),
             JoinPage::Character if seat.member.is_some_and(|m| member_taken(t, q, squad, m)) => JoinPress::Refused(Some(S_CHARACTER_TAKEN)),
             JoinPage::Character => {
-                // (the ready line chosen as the page opens: this one ready with those before it)
-                let joined = t.seats.iter().filter(|s| s.awake()).count();
-                let ready = 1 + t.seats.iter().enumerate().filter(|(k, s)| *k != q && s.awake() && s.page == JoinPage::Ready).count();
                 let first = data.characters(&seat).first().map(|e| e.value);
                 let s = &mut t.seats[q];
                 s.member = s.member.or(first);
-                (s.page, s.line) = (s.page.next(), ready_line(false, joined, ready, true));
+                s.page = s.page.next();
                 JoinPress::On
             }
             JoinPage::Ready => match start_check(t, squad, bots) {
@@ -1742,6 +1760,7 @@ fn button_lines(commands: &mut Commands, screen: Entity, words: &str, corner: Ve
 /// code: no take shows it).
 fn join_quadrants(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, assets: &Assets2, t: &Teams, data: &JoinData, squad: bool) {
     let strings = &assets.strings;
+    let line = ready_now(t);
     let mut free = 0;
     for (q, origin) in campaign::QUADRANTS.into_iter().enumerate() {
         let seat = &t.seats[q];
@@ -1765,8 +1784,12 @@ fn join_quadrants(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, a
         // FUN_000f0480; the team's flag, FUN_000f00a0)
         let portrait = data.characters(seat).iter().find(|e| Some(e.value) == seat.member).and_then(|e| e.picture);
         let flag = team_flag(cm, assets, t, seat, data, squad);
-        let ready = campaign::string(strings, seat.line).replace("%d", &(q + 1).to_string());
+        let ready = campaign::string(strings, line).replace("%d", &(q + 1).to_string());
         let fill = |n: u32| if n == campaign::I_PORTRAIT { portrait } else { None };
+        // (a member a teammate has, its portrait disabled: FUN_000f0480, each frame on Select Character
+        // through FUN_000f2560, enables the picture only for a character S.vt+0x158 accepts; the picture
+        // has no style, so its disabled colour is the items' default, host::DISABLED)
+        let taken = page == JoinPage::Character && seat.member.is_some_and(|m| member_taken(t, q, squad, m));
         // the pictures first, in the record's order
         for item in menu.items.iter().filter(|i| i.name != campaign::I_LOCK) {
             let ItemKind::Picture { piece, .. } = &item.kind else { continue };
@@ -1780,6 +1803,7 @@ fn join_quadrants(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, a
             let style = cm.menus.styles.get(&item.style).cloned().unwrap_or_default();
             let textured = piece.as_ref().is_some_and(|p| cm.images.contains_key(&p.texture));
             let tint = if !active && textured { style.disabled.map(campaign::rgba) } else { None };
+            let tint = if taken && item.name == campaign::I_PORTRAIT { Some(super::host::DISABLED) } else { tint };
             campaign::pictures(commands, screen, cm, &one, origin, &fill, tint);
         }
         for item in &menu.items {
@@ -1803,7 +1827,7 @@ fn join_quadrants(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, a
     }
 }
 
-/// Something of the join page to click (#787; play_menu.rs `Item::Join`): a quadrant (its place in
+/// Something of the join page to click (#787; play_menu.rs `Item::JoinSeat`): a quadrant (its place in
 /// `Teams::seats`), a quadrant's spinner arrow (true the left), the A Select or B Back legend. Clicks
 /// are the keyboard and mouse's (`click_press`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -1816,7 +1840,7 @@ pub enum JoinTarget {
 
 /// An invisible mouse target on the join page (play_menu.rs `input` hands its clicks to `join_input`).
 fn join_target(commands: &mut Commands, screen: Entity, at: Vec2, size: Vec2, t: JoinTarget) {
-    commands.spawn((Button, Item::Join(t), super::super::hud::at(at.x, at.y, size.x, size.y), ChildOf(screen)));
+    commands.spawn((Button, Item::JoinSeat(t), super::super::hud::at(at.x, at.y, size.x, size.y), ChildOf(screen)));
 }
 
 /// Draw the join page (see the module notes): JOIN CAMPAIGN's record (game-options h_0130d4e8) as the
@@ -1945,7 +1969,9 @@ fn join_note(text: impl FnOnce() -> String) {
 /// The join page takes the frame's presses a device at a time (`device_press`: `pressed`, each device's
 /// asks, and the mouse's click, `click_press`) and acts on them: the change sound when a spinner moved,
 /// the select sound for a page's A or a quadrant woken, the error sound for an A refused with the game's
-/// line on the status line (`STATUS_SECS`); out of the page to SELECT SQUAD (squad deathmatch) or the
+/// line on the status line (`STATUS_SECS`), each refusal's queued as the game queues them (0xff2c0 adds a
+/// line with no check for one the same; the game's 1 s cut of a line while others wait is #799); out of
+/// the page to SELECT SQUAD (squad deathmatch) or the
 /// rules page (deathmatch), with no sound of its own; the START checks passed, one player starts the map
 /// picked on SELECT MISSION with their quadrant's choices and their profile put in force (as SELECT
 /// PROFILE's A does, `ProfileParams::choose`: the game's FUN_00102210 installs the record with the
@@ -1965,7 +1991,7 @@ pub fn join_input(commands: &mut Commands, menu: &mut Menu, (pressed, click): (&
     }
     for (device, asked, at) in presses {
         let (press, q) = device_press(&mut t, device, &asked, at, &data, squad, bots);
-        join_note(|| format!("{} {press:?} on quadrant {}", device.describe(), q.map_or("none".into(), |q| (q + 1).to_string())));
+        join_note(|| format!("{} {} on quadrant {}", device.describe(), press.describe(), q.map_or("none".into(), |q| (q + 1).to_string())));
         match press {
             JoinPress::Nothing | JoinPress::Back | JoinPress::Asleep => {}
             JoinPress::Changed => play(commands, sfx, SND_CHANGE),
@@ -1973,7 +1999,7 @@ pub fn join_input(commands: &mut Commands, menu: &mut Menu, (pressed, click): (&
             JoinPress::Refused(line) => {
                 play(commands, sfx, SND_ERROR);
                 if let Some(id) = line {
-                    keep.console.say_once(&campaign::string(&assets.strings, id), STATUS_SECS);
+                    keep.console.say(&campaign::string(&assets.strings, id), STATUS_SECS);
                 }
             }
             JoinPress::Leave => {
@@ -2468,7 +2494,7 @@ mod tests {
         assert_eq!(press(&mut t, right()), JoinPress::Changed);
         assert_eq!(CHARACTERS[t.member], "Flint");
         assert_eq!(press(&mut t, a()), JoinPress::On);
-        assert_eq!((t.seats[0].page, t.seats[0].line), (JoinPage::Ready, S_READY_ONE), "one controller in a match: is ready!");
+        assert_eq!((t.seats[0].page, ready_now(&t)), (JoinPage::Ready, S_READY_ONE), "one controller in a match: is ready!");
         assert_eq!(press(&mut t, right()), JoinPress::Nothing, "the ready line has no spinner");
         assert_eq!(press(&mut t, a()), JoinPress::Begin(1), "one player, with bot squads");
         assert_eq!(t.seats[0].page, JoinPage::Ready);
@@ -2675,11 +2701,14 @@ mod tests {
         assert_eq!(start_check(&with(&[ready(1, 0), ready(1, 3)]), true, 0), Err(S_SQUAD_EMPTY));
         assert_eq!(start_check(&with(&[ready(0, 0), ready(0, 1), ready(1, 2), ready(1, 3)]), true, 0), Ok(4));
         assert_eq!((S_WAITING, S_TWO_PLAYERS, S_ONE_TEAM, S_SQUAD_EMPTY), (0xE41E_3614, 0x16F8_A761, 0xF0AA_3E49, 0x1F95_46C0));
+        // (BF_JOIN_LOG names a refusal's line by its id)
+        assert_eq!((JoinPress::Refused(Some(S_WAITING)).describe(), JoinPress::Begin(2).describe()), ("Refused(h_e41e3614)".into(), "Begin(2)".into()));
     }
 
-    /// Two players to the ready line: the first's line, chosen as its page opens (FUN_000f2700), is "is
-    /// ready!", the second's, every player then ready, "ready!"; then START passes the checks with two
-    /// (Blue and Red), and the roster has each quadrant's device, profile, team and character.
+    /// Two players to the ready line: the ready lines say "is ready!" while one is, "ready!" once both
+    /// are and "is ready!" again as a third device wakes (FUN_000f2700, every frame: `ready_now`); then
+    /// START passes the checks with two (Blue and Red), and the roster has each quadrant's device,
+    /// profile, team and character.
     #[test]
     fn two_players_get_ready() {
         let tex = Entry { word: "Tex".into(), picture: None, value: 3 };
@@ -2693,8 +2722,11 @@ mod tests {
             for _ in 0..3 {
                 assert_eq!(device_press(&mut t, Device::Hook(dev), &a, None, &d, false, 0).0, JoinPress::On);
             }
+            assert_eq!(ready_now(&t), if dev == 1 { S_READY_ONE } else { S_READY_ALL }, "after device {dev}'s ready line");
         }
-        assert_eq!((t.seats[0].line, t.seats[1].line), (S_READY_ONE, S_READY_ALL));
+        let mut three = t;
+        assert_eq!(device_press(&mut three, Device::Hook(3), &a, None, &d, false, 0).0, JoinPress::Woke);
+        assert_eq!(ready_now(&three), S_READY_ONE, "a third awake, not ready: is ready! again");
         assert_eq!(device_press(&mut t, Device::Hook(1), &a, None, &d, false, 0).0, JoinPress::Begin(2));
         let players = roster(&t, &d, false);
         let got: Vec<(usize, Device, usize, usize, usize)> = players.iter().map(|p| (p.quadrant, p.device, p.profile, p.team, p.member)).collect();

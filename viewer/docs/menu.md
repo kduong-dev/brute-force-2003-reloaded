@@ -264,8 +264,9 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       so the first quadrant opens on **Select Profile** with the player's choices (`Teams::lead`). The
       others say "Press START to Join" over a pad; a free quadrant is lit (its styles' own colours)
       for each device there without a quadrant, the first free ones, else dim, in its styles' disabled
-      colours (FUN_000f37d0 enables a free quadrant's items only for a pad that is there: the lit look
-      is that code's reading, no take shows it). A, START or the keyboard's Enter from a device without a
+      colours (FUN_000f37d0 enables a free quadrant's items only for a pad that is there, every frame
+      from the controller's 0xf6560 as Reloaded's `join_refresh` does: the lit look is that code's
+      reading, no take shows it). A, START or the keyboard's Enter from a device without a
       quadrant wakes the first free one (FUN_000f3be0, the game's buttons taking A or START, 0x1096f0),
       with the select sound, on Select Profile as the game's fresh slot (0x7cd20): DEFAULT, no
       character, and the team 0x7cc60 gives (a deathmatch's first of Blue, Red, Green and Yellow nobody
@@ -294,22 +295,30 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       deathmatch's the joined team's squad's four in the squad's order (Brute Force: Tex, Brutus,
       Hawk, Flint), with their game-options portraits (none for Reloaded's own squads). In squad
       deathmatch a member a teammate on the ready line has is refused, **"This character has been
-      taken."** (`h_ed02be53`, S.vt+0x158 = FUN_0007fdb0 through FUN_0007fa90), and the page opens on
-      the quadrant's own member if it is free, else on the first free one (FUN_000f2130).
+      taken."** (`h_ed02be53`, S.vt+0x158 = FUN_0007fdb0 through FUN_0007fa90), its portrait drawn
+      disabled while the spinner is on it (FUN_000f0480, each frame through FUN_000f2560: the picture is
+      enabled only for a character +0x158 accepts, and the padlock shows only for a lock, its reason 2;
+      the portrait has no style, so it takes the items' default disabled colour, 100 100 100 at 200,
+      FUN_000ee640), and the page opens on the quadrant's own member if it is free, else on the first
+      free one (FUN_000f2130).
     * **The ready line**: "Controller %d is ready! Press START to begin!" (`h_138445b2`) or
       "Controller %d ready! Press START to begin!" (`h_f6d05a7b`), the quadrant's number in it, over the
-      portrait and the flag. FUN_000f2700 picks it as the page opens (from FUN_000f2610, nothing after):
-      "ready!" when every quadrant awake is ready with this one and the match isn't a versus match of
-      one controller, else "is ready!"; a network client's "Waiting on Host." (`h_e74aac22`) is #612's.
+      portrait and the flag. FUN_000f2700 works it out every frame (a menu's update, 0x1006f0, calls its
+      controller's +0x34 each frame; the front-end controller's 0xf6560 calls FUN_000f2610 on the ready
+      page, and that FUN_000f2700, with no guard): "ready!" while every quadrant awake is ready and the
+      match isn't a versus match of one controller, else "is ready!" (`ready_now`). So two players ready
+      both say "Controller 1 ready!" and "Controller 2 ready!", and a third device waking turns them
+      back to "is ready!". A network client's "Waiting on Host." (`h_e74aac22`) is #612's.
     * **START**: A or START on a ready line runs the game's checks (FUN_000f2c60, `start_check`), in
       its order: **"Still waiting on players."** (`h_e41e3614`) while a quadrant awake isn't on its
       ready line (the joined slots, FUN_000f22f0, against the ready ones, FUN_000f22b0); in a
       deathmatch **"Need at least two players to start."** (`h_16f8a761`) and **"All players may not be
       on the same team!"** (`h_f0aa3e49`: FUN_000f23a0 counts the ready players' teams, each No
       Allegiance player a team of their own); in a squad deathmatch **"One of the squads is empty."**
-      (`h_1f9546c0`). A refusal plays the error sound and puts its line on the status line for 4 s
-      (FUN_000ff280: game-options' `<system-data>` `h_e572609b`, "4", line 202, through FUN_0019f960;
-      a second line waits its turn). **Reloaded's rule** (the product owner's D4): one player ready
+      (`h_1f9546c0`). A refusal plays the error sound and queues its line on the status line for 4 s
+      (FUN_000ff280: game-options' `<system-data>` `h_e572609b`, "4", line 202, through FUN_0019f960),
+      every refusal its own line, the same line again too (0xff2c0 makes a new record with no check),
+      each after those waiting (the game cuts a line to 1 s while others wait, FUN_000fdfa0: #799). **Reloaded's rule** (the product owner's D4): one player ready
       starts a deathmatch with bot squads and a squad deathmatch, against the other team's AI squad,
       as #786's did, with the quadrant's choices and its profile put in force; a deathmatch with BOT
       SQUADS NONE needs two, as the game's. **Two to four ready** open Reloaded's box
@@ -329,8 +338,11 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       A legend is A, on a free quadrant while it has none wakes that one, on its own quadrant's spinner
       arrows Left / Right, on the B legend B; a click on another device's quadrant does nothing.
     * Not drawn or not done: the character padlock (#740); play with two to four (#597); the game's
-      cut of the line shown to 1 s while more than one line waits (FUN_000fdfa0, 0xfe038-0xfe054:
-      Reloaded's status line keeps each line its 4 s, so refusals in a row take longer to show).
+      cut of the line shown to 1 s while more than one line waits (FUN_000fdfa0, 0xfe038-0xfe054,
+      #799: Reloaded's status line keeps each line its 4 s, so refusals in a row take longer to show);
+      the game's checks each frame that pass a quadrant back a page (FUN_000f2560: Select Character's
+      team full in a squad deathmatch; FUN_000f2610: a ready character +0x158 now refuses), which one
+      PC's four quadrants never meet.
       No take shows the game's match join pages (the multiplayer shot list's M1 / M2 were never
       filmed), so the layout is JOIN CAMPAIGN's (#28 take01) and the flow and the lines the code's.
     The team and the member picked go to the match (a deathmatch's `Rules` name no squad): the member is

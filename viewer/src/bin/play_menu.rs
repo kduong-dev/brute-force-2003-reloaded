@@ -498,7 +498,7 @@ enum Item {
     Host(host::Target),
     /// something of the match's join page (#787, play_multiplayer_menu.rs `JoinTarget`): a quadrant, a
     /// quadrant's spinner arrow, a legend
-    Join(multiplayer::JoinTarget),
+    JoinSeat(multiplayer::JoinTarget),
 }
 
 /// The front end's data, gathered from the game data (on the boot thread, or before a map
@@ -1217,7 +1217,7 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<(E
             campaign::follow_slot(&mut menu, &path);
             continue;
         }
-        if let (Item::Join(t), Screen::Members) = (*item, menu.screen) {
+        if let (Item::JoinSeat(t), Screen::Members) = (*item, menu.screen) {
             // (the matches' join page, #786, #787: a click on a quadrant, a spinner's arrows or the
             // legends, the keyboard and mouse's press there: play_multiplayer_menu.rs `join_input`)
             if click {
