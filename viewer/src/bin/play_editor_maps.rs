@@ -22,7 +22,8 @@
 //!    this demo doesn't read (#704,
 //!    play_editor_lighting.rs: a member of its own, `lighting`; a file without one, an older demo's,
 //!    lights the map as before); the squad's slots and their guns (play_testsquad.rs `Roster`,
-//!    play_gun_choice.rs `Guns::squad`); the edit camera; and whether the test map's floor is bare
+//!    play_gun_choice.rs `Guns::squad`: a slot's gun, and the guns a predefined squad gives it in
+//!    place of its type's own, `Guns::squad_guns`); the edit camera; and whether the test map's floor is bare
 //!    (#309, `bare`: a map the front end's CREATE LEVEL made, without the test map's rack, pickups,
 //!    pillars and music, play.rs `bare_floor`). The editor's scripting (#532) and tunnel
 //!    pieces (#652) are later tickets': each a section of its own.
@@ -72,7 +73,8 @@
 //!    then on its map, a frame at a time (`Stage`): its numbers kept for its things (`keep_numbers`: one a
 //!    thing on the map has already, a hook's at the map's first frame, is given a new one), the ground and
 //!    the pools put in place, the camera, the fog (a file without one: the map's own), and the sky, the
-//!    music and the squad's slots asked of their hooks, its guns given; the frame after, with the ground
+//!    music and the squad's slots asked of their hooks, its guns given and its loadouts asked of theirs
+//!    (`Hook::SquadGuns`); the frame after, with the ground
 //!    in the arena, the placed things asked of their tools as the selection's undo asks (`Asks::remake`,
 //!    each under its number, an NPC under its NPC number) and the level's objects moved and deleted
 //!    (play_editor_select.rs `load_edits`); then, once they're made (or a tool gave up
@@ -231,12 +233,16 @@ pub(super) struct FileCamera {
     pub(super) pitch: f32,
 }
 
-/// The squad: each slot's character type (play_testsquad.rs `Roster`; None, empty) and the gun the
-/// editor gave it (play_gun_choice.rs `Guns::squad`; None, its type's own), by CHARACTERS index.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+/// The squad: each slot's character type (play_testsquad.rs `Roster`; None, empty), the gun the
+/// editor gave it (play_gun_choice.rs `Guns::squad`; None, its type's own) and the guns a predefined
+/// squad gives it in place of its type's own (`Guns::squad_guns`, the file's `weapons`; empty: its
+/// type's own), by CHARACTERS index.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct FileSquad {
     pub(super) types: [Option<u32>; SQUAD],
     pub(super) guns: [Option<u32>; SQUAD],
+    /// each slot's loadout, in its inventory's order; empty for its type's own
+    pub(super) weapons: [Vec<u32>; SQUAD],
 }
 
 /// A placed thing (play_editor.rs `Placement`): its number, what it is, where it was put (an object's
@@ -532,9 +538,15 @@ impl MapFile {
         if let Some(l) = self.lighting.as_ref().map(super::editor_lighting::lighting_json).or_else(|| self.kept.lighting.clone()) {
             top.push(("lighting", l));
         }
-        if let Some(s) = self.squad {
+        if let Some(s) = &self.squad {
             let keys = |k: &[Option<u32>; SQUAD]| Value::Array(k.iter().map(|k| k.map_or(Value::Null, hash)).collect());
-            top.push(("squad", Value::object(vec![("types", keys(&s.types)), ("guns", keys(&s.guns))])));
+            let mut squad = vec![("types", keys(&s.types)), ("guns", keys(&s.guns))];
+            // (the slots' loadouts, only where a slot has one: a map without one keeps its file as before)
+            if s.weapons.iter().any(|w| !w.is_empty()) {
+                let lists = s.weapons.iter().map(|w| Value::Array(w.iter().copied().map(hash).collect())).collect();
+                squad.push(("weapons", Value::Array(lists)));
+            }
+            top.push(("squad", Value::object(squad)));
         }
         let kept = &self.kept;
         let (lights, placed): (Vec<&FilePlacement>, Vec<&FilePlacement>) = self.placed.iter().partition(|p| matches!(p.thing, FileThing::Light(_)));
@@ -646,7 +658,24 @@ impl MapFile {
                 }
                 Ok(out)
             };
-            match keys("types").and_then(|types| Ok(FileSquad { types, guns: keys("guns")? })) {
+            // (each slot's loadout: a list of hashes, or null for none; a file without `weapons`, an
+            // older one's, has none in any slot)
+            let weapons = |v: &Value| -> Result<[Vec<u32>; SQUAD], String> {
+                let mut out: [Vec<u32>; SQUAD] = std::array::from_fn(|_| Vec::new());
+                let Some(v) = v.get("weapons").filter(|v| !v.is_null()) else { return Ok(out) };
+                let items = v.items().filter(|a| a.len() == SQUAD).ok_or_else(|| format!("its weapons isn't {SQUAD} slots"))?;
+                for (c, v) in items.iter().enumerate() {
+                    let list = match v {
+                        Value::Null => continue,
+                        v => v.items().ok_or_else(|| format!("its weapons' slot {c} isn't a list of hashes"))?,
+                    };
+                    for x in list {
+                        out[c].push(hash_of(x).ok_or_else(|| format!("its weapons' slot {c} has something that isn't a hash"))?);
+                    }
+                }
+                Ok(out)
+            };
+            match keys("types").and_then(|types| Ok(FileSquad { types, guns: keys("guns")?, weapons: weapons(s)? })) {
                 Ok(squad) => file.squad = Some(squad),
                 Err(why) => problems.push(format!("the squad: {why} (left out)")),
             }
@@ -1988,7 +2017,7 @@ fn gather(name: &str, kept: &Kept, input: &Input, making: &Making, reading: &Rea
         music: music.map(str::to_string),
         fog: making.fog.set(),
         lighting: making.lighting.file(input.session.maps),
-        squad: Some(FileSquad { types: reading.roster.0, guns: making.guns.squad }),
+        squad: Some(FileSquad { types: reading.roster.0, guns: making.guns.squad, weapons: making.guns.squad_guns.clone() }),
         placed,
         level_objects,
         ground: making.ground.shape().cloned(),
@@ -2109,13 +2138,16 @@ fn load_start(p: &mut Pending, edit: bool, input: &Input, making: &mut Making, r
             }
         }
     }
-    if let Some(s) = f.squad {
+    if let Some(s) = &f.squad {
+        let mut loadouts = vec![];
         for c in 0..SQUAD {
+            let mut kind_ok = true;
             if s.types[c] != reading.roster.0[c] {
                 match s.types[c] {
                     // (as the squad menu's hook takes a type: play_testsquad.rs `named_type`)
                     Some(k) if !game.character_type(k).is_some_and(|t| game.has_model(t)) => {
                         p.problems.push(format!("squad slot {}: no character type h_{k:08x} with its model in the loaded data (left as it was)", c + 1));
+                        kind_ok = false;
                     }
                     kind => hooks.push(Hook::SquadSlot { slot: c.to_string(), kind: kind.map(|k| format!("h_{k:08x}")) }),
                 }
@@ -2126,7 +2158,16 @@ fn load_start(p: &mut Pending, edit: bool, input: &Input, making: &mut Making, r
                     Err(why) => p.problems.push(format!("slot {}'s gun h_{g:08x}: {why} (left out)", c + 1)),
                 }
             }
+            // (the slot's loadout: a predefined squad's guns for its member, play_testsquad.rs
+            // `Preset::guns`, asked after the slots' types for the frame after: `Hook::SquadGuns`)
+            if kind_ok && s.types[c].is_some() && !s.weapons[c].is_empty() {
+                match s.weapons[c].iter().find_map(|&g| gun_usable(game, g).err().map(|why| (g, why))) {
+                    Some((g, why)) => p.problems.push(format!("slot {}'s weapons h_{g:08x}: {why} (left out)", c + 1)),
+                    None => loadouts.push(Hook::SquadGuns { slot: c.to_string(), weapons: s.weapons[c].clone() }),
+                }
+            }
         }
+        hooks.extend(loadouts);
     }
     if !hooks.is_empty() {
         making.script.insert(super::editor_freeze::hooks_clock(&input.player), hooks);
@@ -2440,7 +2481,8 @@ mod tests {
             music: Some("track:sdm_e34:2".into()),
             fog: Some(super::super::editor_fog::Fog { on: true, colour: [0.1, 1.0 / 3.0, 4.0 / 255.0], start: 25.0, end: 700.0 }),
             lighting: Some(super::super::editor_lighting::tests::sample()),
-            squad: Some(FileSquad { types: [Some(0x1234_abcd), None, Some(7), Some(0xffff_ffff)], guns: [None, Some(0xfa9e_169d), None, None] }),
+            squad: Some(FileSquad { types: [Some(0x1234_abcd), None, Some(7), Some(0xffff_ffff)], guns: [None, Some(0xfa9e_169d), None, None],
+                                    weapons: [vec![0x0c3d_b625, 0x1545_a4e4], vec![], vec![], vec![]] }),
             placed: vec![
                 FilePlacement { id: 1, thing: FileThing::Object { what: ObjectKind::Turret, key: 0x13e0_90b2, team: Some(1), label: "Human turret (e05)".into(),
                                                                 light: LightUse::Outdoor },
@@ -2480,6 +2522,46 @@ mod tests {
         // (and written again, the same text)
         assert_eq!(back.to_json(), text);
         assert!(text.starts_with("{\n  \"format\": \"bf_play map\",\n  \"version\": 1,\n  \"name\": \"My \\\"first\\\" map\",\n  \"level\": \"flat\",\n"), "{text}");
+    }
+
+    /// A squad's loadouts (play_gun_choice.rs `Guns::squad_guns`, a predefined squad's guns in place
+    /// of its members' types' own) are written as `weapons`: a list of gun hashes a slot, null or an
+    /// empty list for its type's own, only where a slot has one, so a map without one keeps its
+    /// `squad` as before and an older file without `weapons` reads with none; a `weapons` that isn't
+    /// 4 slots, or a slot that isn't a list of hashes, leaves the squad out, saying so.
+    #[test]
+    fn the_squads_loadouts_are_saved_and_read_back() {
+        let map = sample();
+        let text = map.to_json();
+        assert!(text.contains("\"weapons\"") && text.contains("h_0c3db625") && text.contains("h_1545a4e4"), "{text}");
+        let (back, problems) = MapFile::from_json(&text).expect("read back");
+        assert!(problems.is_empty(), "{problems:?}");
+        assert_eq!(back.squad.as_ref().map(|s| s.weapons.clone()), map.squad.as_ref().map(|s| s.weapons.clone()));
+        let some = |weapons: [Vec<u32>; SQUAD]| MapFile { squad: map.squad.clone().map(|s| FileSquad { weapons, ..s }), ..sample() };
+        // (null and empty lists read as none too)
+        let nulls = text.replacen("[\n          \"h_0c3db625\",\n          \"h_1545a4e4\"\n        ]", "null", 1);
+        if nulls != text {
+            assert_eq!(MapFile::from_json(&nulls).expect("read").0.squad.map(|s| s.weapons), Some(Default::default()), "{nulls}");
+        }
+        // (no loadout in any slot: no `weapons` in the file, and an older file without one reads none)
+        let none = some(Default::default());
+        let bare = none.to_json();
+        assert!(bare.contains("\"squad\"") && !bare.contains("\"weapons\""), "{bare}");
+        let (read, problems) = MapFile::from_json(&bare).expect("read");
+        assert!(problems.is_empty() && read.squad.is_some_and(|s| s.weapons.iter().all(Vec::is_empty)), "{problems:?}");
+        // (one gun a slot: written, read back)
+        let one = some([vec![0xfa9e_169d], vec![], vec![], vec![]]);
+        let (read, problems) = MapFile::from_json(&one.to_json()).expect("read");
+        assert!(problems.is_empty() && read.squad.unwrap().weapons == one.squad.unwrap().weapons, "{problems:?}");
+        // (something that isn't a hash, and not 4 slots: the squad is left out, saying so)
+        let bad = text.replacen("\"h_1545a4e4\"", "\"nope\"", 1);
+        assert_ne!(bad, text);
+        let (read, problems) = MapFile::from_json(&bad).expect("read");
+        assert!(read.squad.is_none() && problems.len() == 1 && problems[0].starts_with("the squad: its weapons' slot 0 has something that isn't a hash"), "{problems:?}");
+        let short = text.replacen("\"weapons\": [", "\"weapons\": 7, \"old\": [", 1);
+        assert_ne!(short, text);
+        let (read, problems) = MapFile::from_json(&short).expect("read");
+        assert!(read.squad.is_none() && problems.len() == 1 && problems[0].starts_with("the squad: its weapons isn't 4 slots"), "{problems:?}");
     }
 
     /// An effect that stays (#691) is saved by its word and its key and read back as the object tool's

@@ -218,6 +218,19 @@ pub const MK_ASLT: u32 = 0x0C3D_B625;
 pub const L_SHOT_75: u32 = 0xF146_91FC;
 pub const JAX_IR: u32 = 0xFA1E_9BC8;
 
+/// The guns Reloaded's own six squads carry (2026-12-18, play_testsquad.rs `OWN_SQUADS`), besides
+/// the armed classes' above: each `Game::weapons` key as the data's entry gives it, with its
+/// weapon-type (1 rifle, 2 cannon), ammo-type and clip (`WeaponDef`). Rail RVR h_054f7143 (1,
+/// ammo-type 5, 24 a clip), Confed LZR-23 h_197bfb0e (1, 11, 50; the sdm_ferg types' own rifle),
+/// A10 Bioreactive h_08ae4782 (1, 8, 40), Sweeper V h_ed3f6b0c (2, a cannon: 10, 8; the sdm_ferg
+/// Gunthar Ghent's own) and Feral Cutter h_1545a4e4 (1, 7, 30; the feral types' own; the m01_a
+/// copy h_1bb3c9c7 is the same and no type carries it).
+pub const RAIL_RVR: u32 = 0x054F_7143;
+pub const CONFED_LZR_23: u32 = 0x197B_FB0E;
+pub const A10_BIOREACTIVE: u32 = 0x08AE_4782;
+pub const SWEEPER_V: u32 = 0xED3F_6B0C;
+pub const FERAL_CUTTER: u32 = 0x1545_A4E4;
+
 /// An archive that defines each gun the armed classes carry (the `guns` of the five classes #421
 /// arms and of the V-Squad's three marines, and Kingman's Kman Auto `extra_gun`), for
 /// `Game::load_weapon_assets`: where a match's loaded data lacks a class's gun, `play.rs`

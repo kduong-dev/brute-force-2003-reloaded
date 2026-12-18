@@ -34,6 +34,15 @@
 //! drop), so the next import goes on from the files it finished. The console hears it all, as a
 //! `--import` run does.
 //!
+//! **The movies** (#764, bf_viewer::movies): once the files are in, the import converts the disc's
+//! movies with the player's ffmpeg into `converted\movies\` in the same folder, on the same thread (the
+//! console's and the screen's: a bar by the frames, the movie being converted). Esc or the window's close
+//! kills ffmpeg and stops it the same way, and the next import converts what is left. Without ffmpeg (or
+//! with a movie that didn't convert) the import still ends with the files in: the screen says how to get
+//! ffmpeg and, on a player's run, waits for Enter ("Continue without the movies": `CONTINUE`) before the
+//! game starts, the menu then on black; it takes the image again too, which converts the movies once
+//! ffmpeg is there. `--import` exits with 0 either way, the movies' words said.
+//!
 //! **Test hooks** (viewer/docs/import.md): `BF_GAME_DIR=<folder>` (game_dir.rs) the folder to import into
 //! and play from; `BF_TEST_DROP=<path>` (`DROP_HOOK`) an image dropped on the window as the game files'
 //! screen comes up (play_game_files.rs `DROP_FRAME`), as Explorer drops one; `BF_IMPORT_SHOTS=<folder>`
@@ -46,6 +55,7 @@ use std::sync::{Arc, Mutex};
 
 use bf_viewer::game_dir::{self, Kind, Lookup, GAME, GAME_HOOK};
 use bf_viewer::import::{self, Progress, Step, Summary};
+use bf_viewer::movies::{self, Outcome};
 
 /// `--import <image>`: the import on the console, and exit (`console`).
 pub const FLAG: &str = "--import";
@@ -156,9 +166,14 @@ fn run_console(source: &Path, playing: bool) -> i32 {
     };
     said_start(source, &target);
     let mut said = Said::default();
-    match import::import(source, &target, false, &mut |step| said.step(&step), &AtomicBool::new(false)) {
+    let never = AtomicBool::new(false);
+    match import::import(source, &target, false, &mut |step| said.step(&step), &never) {
         Ok(summary) => {
             println!("{}", summary.line());
+            // (the movies, #764: the import's last part; without ffmpeg the files are in all the same)
+            if let Some(outcome) = movies::run(source, &target, &mut |step| said.movie(&step), &never) {
+                said_movies(&outcome);
+            }
             if playing {
                 println!("The game's files are in {}.", game_dir::shown(&summary.target));
             } else {
@@ -187,6 +202,17 @@ struct Said {
     tenth: u32,
 }
 
+/// The movies' outcome on the console (#764): its lines, a warning starting with "Warning:".
+fn said_movies(outcome: &Outcome) {
+    for (kind, text) in outcome.lines(false).into_iter().filter(|(k, _)| k.on_console()) {
+        match kind {
+            Kind::Warn => println!("Warning: {text}"),
+            Kind::Path => println!("    {text}"),
+            _ => println!("{text}"),
+        }
+    }
+}
+
 impl Said {
     /// A step on the console: the disc's lines, the plan, each tenth of the copy.
     fn step(&mut self, step: &Step) {
@@ -209,13 +235,28 @@ impl Said {
             }
         }
     }
+
+    /// A step of the movies' conversion on the console (#764): the ffmpeg, the plan (unless there's
+    /// nothing to convert: the summary says so), each movie as it ends.
+    fn movie(&mut self, step: &movies::Step) {
+        match step {
+            movies::Step::Found(f) => println!("Converting the movies with ffmpeg {} ({}, {}).", f.version, game_dir::shown(&f.path), f.found.says()),
+            movies::Step::Planned(p) if p.convert.is_empty() => {}
+            movies::Step::Planned(p) => println!("{}", p.line()),
+            movies::Step::Movie(_) => {}
+            movies::Step::Ended { index, movies, name, result } => match result {
+                Ok((files, bytes, seconds)) => println!("    {name}, {} of {movies}: {files} files, {}, {seconds:.1} s", index + 1, import::mb(*bytes)),
+                Err(why) => println!("    {name}, {} of {movies}: didn't convert: {why}", index + 1),
+            },
+        }
+    }
 }
 
 /// How an import on the screen ended.
 #[derive(Clone, Debug)]
 pub enum End {
-    /// the files are in
-    Done(Summary),
+    /// the files are in, and what came of the movies (#764)
+    Done(Summary, Outcome),
     /// refused or stopped: its message, and whether it was refused before anything was written
     Failed { lines: Vec<(Kind, String)>, refused: bool },
 }
@@ -229,8 +270,33 @@ pub struct Status {
     pub plan: Option<String>,
     /// how far the copy is
     pub progress: Option<Progress>,
+    /// the files are in: what the copy did (the movies' conversion follows, #764)
+    pub copied: Option<Summary>,
+    /// the ffmpeg the movies are converted with (a line)
+    pub ffmpeg: Option<String>,
+    /// what will be converted (bf_viewer::movies `Plan::line`)
+    pub movies: Option<String>,
+    /// how far the conversion is
+    pub movie: Option<movies::Progress>,
     /// how it ended
     pub end: Option<End>,
+}
+
+impl Status {
+    /// Whether the files are in and the movies are being converted (#764).
+    pub fn converting(&self) -> bool {
+        self.copied.is_some() && self.end.is_none()
+    }
+
+    /// The bar's share and the line under it: the conversion's, else the copy's (None before either
+    /// says how far it is).
+    pub fn bar(&self) -> Option<(f32, String)> {
+        match (&self.movie, &self.progress) {
+            (Some(m), _) if self.copied.is_some() => Some((m.share(), m.line())),
+            (_, Some(p)) => Some((p.share(), p.line())),
+            _ => None,
+        }
+    }
 }
 
 /// An import running on a thread of its own, for the game files' screen. Dropped (the screen taken
@@ -258,7 +324,10 @@ impl Running {
         let target = target();
         let mut running = Running { source: source.clone(), target: target.as_ref().ok().cloned(), shared: shared.clone(), stop: stop.clone(), thread: None };
         running.thread = Some(std::thread::spawn(move || {
-            let end = match target {
+            // (a panic on the way still ends the import, so the screen's Esc and its wait for the end
+            // don't hang: #764's review, a name the movies' plan sliced wrong)
+            let ended = shared.clone();
+            let end = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match target {
                 Err(lines) => {
                     game_dir::print(&lines);
                     End::Failed { lines, refused: true }
@@ -280,7 +349,33 @@ impl Running {
                     match result {
                         Ok(summary) => {
                             println!("{}", summary.line());
-                            End::Done(summary)
+                            if let Ok(mut s) = shared.lock() {
+                                s.copied = Some(summary.clone());
+                            }
+                            // (the movies, #764: the same thread, the same stop)
+                            let told = shared.clone();
+                            let outcome = movies::run(&source, &target, &mut |step| {
+                                said.movie(&step);
+                                if let Ok(mut s) = told.lock() {
+                                    match step {
+                                        movies::Step::Found(f) => s.ffmpeg = Some(format!("Converting the movies with ffmpeg {} ({}).", f.version, f.found.says())),
+                                        movies::Step::Planned(p) => s.movies = Some(p.line()),
+                                        movies::Step::Movie(p) => s.movie = Some(p.clone()),
+                                        movies::Step::Ended { .. } => {}
+                                    }
+                                }
+                            }, &stop);
+                            match outcome {
+                                Some(outcome) => {
+                                    said_movies(&outcome);
+                                    End::Done(summary, outcome)
+                                }
+                                None => {
+                                    let lines = movies::Failure::Stopped.lines();
+                                    game_dir::print(&lines);
+                                    End::Failed { lines, refused: false }
+                                }
+                            }
                         }
                         Err(failure) => {
                             game_dir::print(&failure.lines());
@@ -288,17 +383,20 @@ impl Running {
                         }
                     }
                 }
-            };
-            if let Ok(mut s) = shared.lock() {
-                s.end = Some(end);
-            }
+            })).unwrap_or_else(|_| {
+                let lines = PANICKED.iter().map(|(k, t)| (*k, t.to_string())).collect::<Vec<_>>();
+                game_dir::print(&lines);
+                End::Failed { lines, refused: false }
+            });
+            // (a lock a panic left poisoned still takes the end)
+            ended.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).end = Some(end);
         }));
         running
     }
 
-    /// What it has said so far.
+    /// What it has said so far (also from a lock a panic on the thread poisoned).
     pub fn status(&self) -> Status {
-        self.shared.lock().map(|s| s.clone()).unwrap_or_default()
+        self.shared.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).clone()
     }
 
     /// Stops it at its next 4 MiB (the file being copied isn't kept: the next import goes on from it).
@@ -319,36 +417,62 @@ impl Drop for Running {
 
 /// The drop line under a refused or stopped import's words (Reloaded's own).
 pub const AGAIN: &str = "Drop your Brute Force disc image (.iso) on this window to try again.";
+/// The words of an import whose thread panicked (#764's review: the screen gets an end all the same;
+/// Reloaded's own words, the panic's own on the console above them).
+const PANICKED: [(Kind, &str); 2] = [
+    (Kind::Title, "The import stopped on an error"),
+    (Kind::Text, "Reloaded met something it didn't expect, said on the console. The files copied so far stay: drop the image again to go on."),
+];
 /// The line under an import while it copies (Reloaded's own).
 pub const STOPS: &str = "Esc, or closing this window, stops the import; import the image again to go on from where it stopped.";
+/// The line under the movies' conversion (#764, Reloaded's own).
+pub const STOPS_MOVIES: &str = "Esc, or closing this window, stops the conversion; import the image again to convert the rest.";
+/// The call under the movies' words when they weren't all converted, on a player's run, which waits for
+/// Enter (#764: "Continue without movies", the leads' §4; Reloaded's own words).
+pub const CONTINUE: &str = "Press Enter to continue without the movies.";
 
 /// The game files' screen's lines for an import, by what it has said (`status`): the title, the image,
 /// the disc's lines, the folder and the plan while it checks and copies (the screen draws the bar and
-/// the progress under them), the summary once it is done, the refusal's words and the drop line again
-/// when it didn't happen.
-pub fn lines(r: &Running, status: &Status) -> Vec<(Kind, String)> {
+/// the progress under them), the copy's summary and the movies' plan while they're converted (#764),
+/// the summaries once it is done, the refusal's words and the drop line again when it didn't happen.
+/// `waits`: the screen waits for Enter when the movies weren't all converted (a player's run), and says
+/// so (`CONTINUE`). Then the disc's lines, read during the copy, give way to the movies' words, which
+/// wouldn't fit under them (the message without ffmpeg: #764's screen check).
+pub fn lines(r: &Running, status: &Status, waits: bool) -> Vec<(Kind, String)> {
     let mut out = Vec::new();
     if let Some(End::Failed { lines, .. }) = &status.end {
         out.extend(lines.iter().cloned());
         out.push((Kind::Drop, AGAIN.into()));
         return out;
     }
-    let done = matches!(status.end, Some(End::Done(_)));
-    out.push((Kind::Title, if done { "The game's files are in" } else { "Importing the game's files" }.into()));
+    let done = matches!(status.end, Some(End::Done(..)));
+    let short = matches!(&status.end, Some(End::Done(_, outcome)) if !outcome.complete());
+    out.push((Kind::Title, if done { "The game's files are in" } else if status.converting() { "Converting the movies" } else { "Importing the game's files" }.into()));
     out.push((Kind::Path, game_dir::shown(&r.source)));
     if status.report.is_empty() {
         out.push((Kind::Note, "Checking the image...".into()));
-    } else {
+    } else if !short {
         out.extend(status.report.iter().cloned());
     }
     if let Some(target) = &r.target {
         out.push((Kind::Text, "Into this folder:".into()));
         out.push((Kind::Path, game_dir::shown(target)));
     }
-    match &status.end {
-        Some(End::Done(summary)) => {
+    match (&status.end, &status.copied) {
+        (Some(End::Done(summary, outcome)), _) => {
             out.push((Kind::Text, summary.line()));
-            out.push((Kind::Text, "Starting the game...".into()));
+            out.extend(outcome.lines(true));
+            if waits && !outcome.complete() {
+                out.push((Kind::Drop, CONTINUE.into()));
+            } else {
+                out.push((Kind::Text, "Starting the game...".into()));
+            }
+        }
+        (_, Some(copied)) => {
+            out.push((Kind::Text, copied.line()));
+            for line in [&status.ffmpeg, &status.movies].into_iter().flatten() {
+                out.push((Kind::Note, line.clone()));
+            }
         }
         _ => {
             if let Some(plan) = &status.plan {
@@ -401,23 +525,44 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// The screen's lines: while it checks, while it copies (the plan), once done (the summary), and a
-    /// refusal's words with the drop line under them.
+    /// The screen's lines: while it checks, while it copies (the plan), while the movies are converted
+    /// (#764: the copy's summary, the ffmpeg, the movies' plan; the bar the conversion's), once done (the
+    /// summaries; without ffmpeg its words, and on a player's run the call to continue), and a refusal's
+    /// words with the drop line under them.
     #[test]
     fn the_screens_lines() {
         let r = Running { source: "D:/ISO/Brute Force.iso".into(), target: Some("C:/R/game".into()), shared: Default::default(), stop: Default::default(), thread: None };
-        let checking = lines(&r, &Status::default());
+        let checking = lines(&r, &Status::default(), true);
         assert_eq!(checking[0], (Kind::Title, "Importing the game's files".to_string()));
         assert!(checking.iter().any(|(_, t)| t == "Checking the image..."));
         assert!(checking.iter().any(|(k, t)| *k == Kind::Path && t.ends_with("game")));
         let copying = Status { report: vec![(Kind::Text, "The disc: Brute Force".into())], plan: Some("173 files to copy".into()), ..Default::default() };
-        let l = lines(&r, &copying);
+        let l = lines(&r, &copying, true);
         assert!(l.iter().any(|(_, t)| t == "The disc: Brute Force") && l.iter().any(|(_, t)| t == "173 files to copy"));
+        let copy = Progress { file: "data/common.tgz".into(), index: 172, files: 173, done: 1_169_186_390, total: 1_169_186_390 };
+        assert_eq!(Status { progress: Some(copy.clone()), ..copying.clone() }.bar().map(|b| b.0), Some(1.0));
         let summary = Summary { target: "C:/R/game".into(), copied: 173, kept: 0, removed: 0, bytes: 1_169_186_390, seconds: 10.0 };
-        let done = lines(&r, &Status { end: Some(End::Done(summary)), ..copying.clone() });
+        let movie = movies::Progress { name: "mb01".into(), index: 18, movies: 40, frame: 1234, frames: 3982, done: 20_000, total: 60_000 };
+        let converting = Status { progress: Some(copy), copied: Some(summary.clone()), movies: Some("40 movies to convert".into()), movie: Some(movie.clone()),
+                                  ..copying.clone() };
+        let l = lines(&r, &converting, true);
+        assert_eq!(l[0].1, "Converting the movies");
+        assert!(l.iter().any(|(_, t)| t.starts_with("Copied 173 files")) && l.iter().any(|(_, t)| t == "40 movies to convert"));
+        assert_eq!(converting.bar(), Some((movie.share(), movie.line())), "the bar is the conversion's");
+        let all = movies::Summary { converted: 40, ffmpeg: "7.1".into(), ..Default::default() };
+        let done = lines(&r, &Status { end: Some(End::Done(summary.clone(), Outcome::Converted(all))), ..converting.clone() }, true);
         assert_eq!(done[0].1, "The game's files are in");
         assert!(done.iter().any(|(_, t)| t.starts_with("Copied 173 files (1.17 GB)")));
-        let failed = lines(&r, &Status { end: Some(End::Failed { lines: vec![(Kind::Title, "That isn't Brute Force".into())], refused: true }), ..Default::default() });
+        assert!(done.iter().any(|(_, t)| t.starts_with("Converted 40 movies")) && done.last().unwrap().1 == "Starting the game...");
+        assert!(done.iter().any(|(_, t)| t == "The disc: Brute Force"), "all in: the disc's lines stay");
+        let none = Status { end: Some(End::Done(summary, Outcome::NoFfmpeg(movies::NoFfmpeg::NotFound(None), movies::Missing { missing: 40, movies: 40 }))), ..converting };
+        let player = lines(&r, &none, true);
+        assert!(player.iter().any(|(k, t)| *k == Kind::Path && t.starts_with("winget install")));
+        assert_eq!(player.last().unwrap(), &(Kind::Drop, CONTINUE.to_string()));
+        assert!(!player.iter().any(|(_, t)| t == "The disc: Brute Force"), "the movies' words take the disc's lines' room");
+        assert!(player.iter().any(|(_, t)| t.starts_with("Copied 173 files")) && player.iter().any(|(_, t)| t.ends_with("game")));
+        assert_eq!(lines(&r, &none, false).last().unwrap().1, "Starting the game...", "a test run goes on");
+        let failed = lines(&r, &Status { end: Some(End::Failed { lines: vec![(Kind::Title, "That isn't Brute Force".into())], refused: true }), ..Default::default() }, true);
         assert_eq!(failed, [(Kind::Title, "That isn't Brute Force".to_string()), (Kind::Drop, AGAIN.to_string())]);
     }
 }

@@ -1178,10 +1178,12 @@ impl Game {
             let weapons: Vec<String> = t.weapons.iter().map(|w| self.weapons.get(w).map_or(format!("h_{w:08x}"), |d| d.label.clone())).collect();
             let chatter = t.chatter.trim_end_matches("_chatter");
             out.push(format!("type h_{k:08x} [{}] \"{}\" mesh h_{:08x}: {model}", t.place(), self.type_label(k), t.mesh));
-            out.push(format!("  motion set {} -> anim set h_{set:08x} ({clips} clips){}, face h_{:08x}{}, flesh {:?}, default root-height {:.3}",
+            // (its HUD portrait and skull: the hashes, or `none` where the type has none)
+            let hash = |h: u32| if h == 0 { "none".to_string() } else { format!("h_{h:08x}") };
+            out.push(format!("  motion set {} -> anim set h_{set:08x} ({clips} clips){}, face h_{:08x}{}, flesh {:?}, default root-height {:.3}, portrait {}, skull {}",
                 t.motion_archetype, if ms.is_none() { " NOT LOADED" } else { "" }, t.face_set,
                 if t.face_set != 0 && !self.anim_sets.contains_key(&t.face_set) { " (not loaded)" } else { "" },
-                self.flesh(t.mesh), self.default_root_height(t)));
+                self.flesh(t.mesh), self.default_root_height(t), hash(t.portrait), hash(t.skull)));
             out.push(format!("  hp {} target-type {} vulnerabilities {:?} shield {} damage-multiplier {} | team {} {} | stamina {} turn-rate {} player-type {} ragdoll-death {}",
                 t.hitpoints, t.target_type, t.vulnerabilities,
                 t.shield.as_ref().map_or("-".into(), |s| format!("type {} charge {} hit-effect h_{:08x} recharge {:?}", s.kind, s.max_charge, s.hit_effect, s.recharge)),

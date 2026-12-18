@@ -50,9 +50,11 @@
 //! NETWORK PLAY for SINGLE XBOX CONSOLE and SYSTEM LINK, and the host and join descriptions "over a
 //! network" for "over System Link". The first button runs the local match (the game's sequence
 //! h_1609e51b / h_eb78e16e: SELECT MISSION, the rules page, SELECT SQUAD in squad deathmatch, the
-//! join page); HOST SESSION and JOIN SESSION open the game's message box (h_0ec41ef2, "Attention")
-//! with Reloaded's "not available yet" line, A alone, until network play lands (#788, #789). The
-//! panel opens on its first button (0x100d10: a menu opens on its first selectable item).
+//! join page); HOST SESSION runs the host's path (#788, play_host_menu.rs: SELECT PROFILE, Reloaded's
+//! SESSION NAME, SELECT MISSION, the rules page without BOT SQUADS, SELECT SQUAD in squad deathmatch,
+//! then WAITING FOR PEERS in the join page's place); JOIN SESSION opens the game's message box
+//! (h_0ec41ef2, "Attention") with Reloaded's "not available yet" line, A alone, until joining lands
+//! (#789). The panel opens on its first button (0x100d10: a menu opens on its first selectable item).
 //!
 //! The mouse works on the submenu and the panel as on the main menu and the campaign path's
 //! screens: each button has an invisible target on its own box; pointing at it selects it, a click
@@ -345,21 +347,34 @@ const SYSTEM_LINK: (&str, &str) = ("System Link", "a network");
 /// #785, after D2). The panels' texts have none (their local descriptions say "split-screen").
 const XBOX_CONSOLE: (&str, &str) = ("one Xbox console", "one PC");
 
-/// A game text with its Xbox words in Reloaded's (D2), the same on the submenu and the panels:
-/// "one PC" for "one Xbox console", "a network" for "System Link". The string table is English
-/// (bf::character reads string-table-en.xmb), so the game's words are found as they are.
-fn reloaded_words(text: &str) -> String {
-    text.replace(XBOX_CONSOLE.0, XBOX_CONSOLE.1).replace(SYSTEM_LINK.0, SYSTEM_LINK.1)
+/// The other Xbox words of the texts HOST SESSION's pages and CAMPAIGN TYPE show (#788, D2), each with
+/// Reloaded's, in the order they're put in (a phrase before the words in it): the host's leave question
+/// (h_e76f4da1, "Leave System Link game?"), CAMPAIGN TYPE's descriptions (h_186b7d31 "... on one
+/// Xbox.", h_1919859b and h_0a4f864d "... on 2 to 4 Xbox consoles over System Link."), WAITING FOR
+/// PEERS' host line (h_f8f5f38a, "Xbox 1 (Host)\nYour Xbox Console") and its rows' names ("Xbox %d",
+/// h_0aa82cee).
+const XBOX_WORDS: [(&str, &str); 5] =
+    [("Leave System Link game?", "Leave the network game?"), ("Xbox consoles", "PCs"), ("one Xbox", "one PC"), ("Your Xbox Console", "Your PC"),
+     ("Xbox ", "PC ")];
+
+/// A game text with its Xbox words in Reloaded's (D2), the same on the submenu, the panels, CAMPAIGN
+/// TYPE and HOST SESSION's pages (#788): "one PC" for "one Xbox console", the words of `XBOX_WORDS`,
+/// "a network" for "System Link". The string table is English (bf::character reads
+/// string-table-en.xmb), so the game's words are found as they are.
+pub(super) fn reloaded_words(text: &str) -> String {
+    let mut text = text.replace(XBOX_CONSOLE.0, XBOX_CONSOLE.1);
+    for (game, own) in XBOX_WORDS {
+        text = text.replace(game, own);
+    }
+    text.replace(SYSTEM_LINK.0, SYSTEM_LINK.1)
 }
-/// The message box's line for HOST SESSION, Reloaded's own until hosting lands (#788).
-const OWN_HOST_BOX: &str = "Hosting a network session isn't available yet.";
 /// The message box's line for JOIN SESSION, Reloaded's own until joining lands (#789).
 const OWN_JOIN_BOX: &str = "Joining a network session isn't available yet.";
 
 /// A text of the mode's panel in the words it shows: the game's, but for its Xbox words (D2): the
 /// bands LOCAL PLAY and NETWORK PLAY, and a description's in `reloaded_words`' ("a network" for
-/// "System Link").
-fn panel_word(strings: &HashMap<u32, String>, id: u32) -> String {
+/// "System Link"). CAMPAIGN TYPE's texts are shown in them too (#788: its bands are the panels').
+pub(super) fn panel_word(strings: &HashMap<u32, String>, id: u32) -> String {
     match id {
         S_BAND_LOCAL => OWN_LOCAL.to_string(),
         S_BAND_NETWORK => OWN_NETWORK.to_string(),
@@ -403,19 +418,29 @@ pub fn build_panel(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, 
 
 /// The mode's panel takes the frame's presses: Up / Down move between its three buttons (the error
 /// sound at the ends); A on the local match goes on to SELECT MISSION for the mode with the select
-/// and open sounds (the error sound if the level list has none of its maps), on HOST SESSION or
-/// JOIN SESSION opens the "not available yet" box with the select sound; B goes back to the submenu
-/// on the mode.
-pub fn panel_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, assets: &Assets2) {
+/// and open sounds (the error sound if the level list has none of its maps), on HOST SESSION to the
+/// host's path (#788, play_host_menu.rs `open`: SELECT PROFILE on the profile in force, with the
+/// select sound; the error sound without the campaign path's menus), on JOIN SESSION opens the "not
+/// available yet" box with the select sound; B goes back to the submenu on the mode.
+#[allow(clippy::too_many_arguments)]
+pub fn panel_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, assets: &Assets2, cm: Option<&CampaignMenus>,
+                   profiles: &Profiles) {
     let mut pick = menu.match_type.min(PANEL_BUTTONS - 1);
     if campaign::step_pick(commands, sfx, &mut pick, PANEL_BUTTONS, asked) {
         menu.match_type = pick;
     } else if asked.select {
-        if matches!(pick, PANEL_HOST | PANEL_JOIN) {
+        if pick == PANEL_HOST {
+            match cm {
+                Some(cm) => super::host::open(commands, sfx, menu, super::host::Mode::of_kind(menu.kind), cm, profiles),
+                None => play(commands, sfx, SND_ERROR),
+            }
+        } else if pick == PANEL_JOIN {
             menu.screen = Screen::MatchTypeBox;
             play(commands, sfx, SND_SELECT);
         } else if assets.maps.get(&menu.kind).is_some_and(|m| !m.is_empty()) {
-            // (the map first, as the game's own sequence has it: SELECT MISSION, then its rules)
+            // (the map first, as the game's own sequence has it: SELECT MISSION, then its rules; a
+            // local match, nothing hosted)
+            menu.host = Default::default();
             menu.screen = Screen::Missions;
             play(commands, sfx, SND_SELECT);
             play(commands, sfx, SND_OPEN);
@@ -428,16 +453,15 @@ pub fn panel_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx:
     }
 }
 
-/// HOST SESSION's or JOIN SESSION's box (`button`, the panel's): the game's message box h_0ec41ef2
+/// JOIN SESSION's box (HOST SESSION has its own path since #788): the game's message box h_0ec41ef2
 /// alone over the background, as the campaign path's are (play_campaign_menus.rs
 /// `message_box_words`): "Attention", Reloaded's "not available yet" line, A "Accept" alone.
-pub fn build_box(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, button: usize) {
+pub fn build_box(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>) {
     let Some(menu) = cm.menus.menus.get(&super::options::M_MESSAGE_BOX) else {
         eprintln!("menu: game-options has no message box (h_{:08x})", super::options::M_MESSAGE_BOX);
         return;
     };
-    let words = if button == PANEL_JOIN { OWN_JOIN_BOX } else { OWN_HOST_BOX };
-    campaign::message_box_words(commands, screen, cm, strings, menu, words, false);
+    campaign::message_box_words(commands, screen, cm, strings, menu, OWN_JOIN_BOX, false);
 }
 
 /// The box takes A (or START, which the front end makes A) back to the panel, on the button that
@@ -575,13 +599,15 @@ impl Setup {
     /// The limits and bot squads a map started from `mode`'s page plays by (play_match.rs,
     /// play_bots.rs), what the spinners show; the squads and the member are the squad pages'
     /// (play_menu.rs `Menu::rules`). Squad deathmatch has no bot squads: its other team is the AI
-    /// squad.
-    pub fn rules(&self, mode: usize) -> crate::match_rules::Rules {
+    /// squad. `bots` is whether the page offered BOT SQUADS (`shown_rows`): off on a host's page
+    /// (#788: D4 adds the row to a local match only), whose match has none whatever the row was left
+    /// at by a local one.
+    pub fn rules(&self, mode: usize, bots: bool) -> crate::match_rules::Rules {
         let score = scores(mode)[self.score_at(mode)];
         crate::match_rules::Rules {
             time_limit: crate::match_rules::Rules::minutes(TIMES[self.time_at()]),
             score_limit: (score > 0).then_some(score),
-            bots: if mode == 0 { self.bots.min(BOTS_MOST) } else { 0 },
+            bots: if mode == 0 && bots { self.bots.min(BOTS_MOST) } else { 0 },
             ..Default::default()
         }
     }
@@ -684,22 +710,29 @@ fn spinners(menu: &GameMenu) -> Vec<Option<&MenuItem>> {
         .collect()
 }
 
+/// The rows of `mode`'s rules page as it is shown: `Setup::rows`', but for a deathmatch's BOT SQUADS
+/// when `bots` is off (a host's page, #788: the product owner's D4 adds bot squads to a local match
+/// only, and the game's own DEATHMATCH RULES has SCORE LIMIT and TIME LIMIT).
+fn shown_rows(mode: usize, bots: bool) -> usize {
+    if bots { Setup::rows(mode) } else { Setup::rows(mode).min(2) }
+}
+
 /// Draw `mode`'s rules page (see the module notes) from its record (DEATHMATCH RULES with BOT
-/// SQUADS, `with_bots`): the panel, the buttons (their labels, the selected one in its style's
-/// selected colour with its echo, born at `echo_from`), the typed title and the selected row's
-/// description (`campaign::texts`), the rule line in its normal colour, each row's spinner with its
-/// value (the selected row's between its arrows) and the legends; the first button's slide sound
-/// when it has just `opened`.
+/// SQUADS, `with_bots`, but on a host's page: `bots` off, #788): the panel, the buttons (their labels,
+/// the selected one in its style's selected colour with its echo, born at `echo_from`), the typed
+/// title and the selected row's description (`campaign::texts`), the rule line in its normal colour,
+/// each row's spinner with its value (the selected row's between its arrows) and the legends; the
+/// first button's slide sound when it has just `opened`.
 #[allow(clippy::too_many_arguments)]
 pub fn build_setup(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, sfx: &Sfx, setup: &Setup, mode: usize,
-                   echo_from: f32, opened: bool) {
+                   bots: bool, echo_from: f32, opened: bool) {
     let mode = mode.min(MODES.len() - 1);
     let Some(base) = cm.menus.menus.get(&MODES[mode].rules) else {
         eprintln!("menu: game-options has no menu h_{:08x}", MODES[mode].rules);
         return;
     };
-    let menu = if mode == 0 { with_bots(base) } else { base.clone() };
-    let row = setup.row.min(Setup::rows(mode) - 1);
+    let menu = if mode == 0 && bots { with_bots(base) } else { base.clone() };
+    let row = setup.row.min(shown_rows(mode, bots) - 1);
     let none = |_: u32| None;
     campaign::pictures(commands, screen, cm, &menu, menu.at, &none, None);
     let hidden = campaign::buttons_worded(commands, screen, cm, &menu, row, echo_from, &|id| setup_word(strings, id));
@@ -734,11 +767,12 @@ pub fn build_setup(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, 
 /// The rules page takes the frame's presses (see the module notes): Up / Down the row (the error
 /// sound at the ends; `now`, the menu's clock, starts the row's echo), Left / Right its value (held
 /// at the ends, the change sound only when it moved), A on to SELECT SQUAD in squad deathmatch or
-/// the join page in deathmatch (the error sound if the mode has no map) and B back to SELECT
-/// MISSION, with no sound of its own.
+/// the join page in deathmatch (a host's deathmatch WAITING FOR PEERS, #788; the error sound if the
+/// mode has no map) and B back to SELECT MISSION, with no sound of its own. A host's DEATHMATCH
+/// RULES has no BOT SQUADS row (`shown_rows`).
 pub fn setup_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, assets: &Assets2, now: f32) {
     let mode = mode_of(menu.kind);
-    let rows = Setup::rows(mode);
+    let rows = shown_rows(mode, menu.host.mode.is_none());
     let mut s = menu.setup;
     s.row = s.row.min(rows - 1);
     let row = s.row;
@@ -754,12 +788,13 @@ pub fn setup_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx:
         if assets.maps.get(&menu.kind).is_some_and(|m| !m.is_empty()) {
             play(commands, sfx, SND_SELECT);
             play(commands, sfx, SND_OPEN);
-            // (deathmatch has no squads to pick: the game's sequence h_1609e51b goes on to JOIN)
-            if menu.kind == LEVEL_DEATHMATCH {
+            // (deathmatch has no squads to pick: the game's sequence h_1609e51b goes on to JOIN, a
+            // host's to WAITING FOR PEERS in JOIN's place, #788)
+            if menu.kind != LEVEL_DEATHMATCH {
+                menu.screen = Screen::Teams;
+            } else if !super::host::peers_instead(menu, super::host::Mode::Deathmatch) {
                 menu.teams.open_join();
                 menu.screen = Screen::Members;
-            } else {
-                menu.screen = Screen::Teams;
             }
         } else {
             play(commands, sfx, SND_ERROR);
@@ -976,8 +1011,9 @@ pub fn build_teams(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, 
 /// menu's clock, starts its button's echo), Left / Right the row's squad, round the list (the game's
 /// five, then Reloaded's four: the squad spinners keep the wrap bit their constructor sets, FUN_000f1e60
 /// filling them; a list of one takes the press silently, 0x10c479), the change sound; A on to the join
-/// page (FUN_000f4380: both teams' squads usable, which Reloaded's always are, `Teams::open_join`), B
-/// back to the rules page.
+/// page (FUN_000f4380: both teams' squads usable, which Reloaded's always are, `Teams::open_join`; a
+/// host's WAITING FOR PEERS, #788: the game's h_ef2b9292 has it after SELECT SQUAD), B back to the
+/// rules page.
 pub fn teams_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, assets: &Assets2, now: f32) {
     let mut t = menu.teams;
     t.resolve(&assets.squads);
@@ -997,8 +1033,10 @@ pub fn teams_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx:
         } else {
             play(commands, sfx, SND_SELECT);
             play(commands, sfx, SND_OPEN);
-            t.open_join();
-            menu.screen = Screen::Members;
+            if !super::host::peers_instead(menu, super::host::Mode::SquadDeathmatch) {
+                t.open_join();
+                menu.screen = Screen::Members;
+            }
         }
     } else if asked.back {
         menu.screen = Screen::Setup;
@@ -1641,23 +1679,27 @@ mod tests {
         let mut s = Setup::default();
         assert_eq!((s.value(0, 0, &strings), s.value(0, 1, &strings), s.value(0, 2, &strings)),
                    ("NO LIMIT".to_string(), "5:00".to_string(), "1".to_string()));
-        let r = s.rules(0);
+        let r = s.rules(0, true);
         assert_eq!((r.score_limit, r.time_limit, r.bots), (None, Some(300.0), 1));
         s.bots = 0;
-        assert_eq!((s.value(0, 2, &strings), s.rules(0).bots), ("NONE".to_string(), 0), "NONE: no bots");
+        assert_eq!((s.value(0, 2, &strings), s.rules(0, true).bots), ("NONE".to_string(), 0), "NONE: no bots");
         s.score = 50;
         s.time = 60;
         s.bots = 2;
-        let r = s.rules(0);
+        let r = s.rules(0, true);
         assert_eq!((r.score_limit, r.time_limit, r.bots), (Some(50), Some(3600.0), 2));
         assert_eq!((s.value(0, 0, &strings), s.value(0, 1, &strings), s.value(0, 2, &strings)),
                    ("50".to_string(), "60:00".to_string(), "2".to_string()));
+        // (a host's page has no BOT SQUADS row, #788: its match has none, whatever a local match left
+        // the row at; the limits are the same)
+        let r = s.rules(0, false);
+        assert_eq!((r.score_limit, r.time_limit, r.bots), (Some(50), Some(3600.0), 0));
         // (squad deathmatch: 50 isn't one of its values, so its spinner shows its first and that
         // plays; it has no bot squads: its other team is the AI squad)
-        let r = s.rules(1);
+        let r = s.rules(1, true);
         assert_eq!((s.value(1, 0, &strings), r.score_limit, r.bots), ("NO LIMIT".to_string(), None, 0));
         s.score = 15;
-        assert_eq!((s.value(1, 0, &strings), s.rules(1).score_limit), ("15".to_string(), Some(15)));
+        assert_eq!((s.value(1, 0, &strings), s.rules(1, true).score_limit), ("15".to_string(), Some(15)));
     }
 
     /// Left / Right change the row the keys are on and hold at the ends, saying whether anything
@@ -1721,6 +1763,31 @@ mod tests {
                    "Play head-to-head, up to 4 players on one PC, or up to 8 players over a network.");
         assert_eq!(reloaded_words(&super::super::paragraph(sdm)),
                    "Fight against friends, each commanding different squads.  Play up to 4 players on one PC, or up to 8 players over a network.");
+    }
+
+    /// CAMPAIGN TYPE's descriptions and HOST SESSION's texts in Reloaded's words (#788, D2): "one PC",
+    /// "PCs", "a network", "PC 1", "Your PC", the leave question's "the network game"; the panels' and the
+    /// submenu's words as they were.
+    #[test]
+    fn the_host_and_campaign_texts_say_reloaded_words() {
+        assert_eq!(reloaded_words("Start a new campaign or load a saved one.  Your campaign can host missions with up to 4 players on one Xbox."),
+                   "Start a new campaign or load a saved one.  Your campaign can host missions with up to 4 players on one PC.");
+        assert_eq!(reloaded_words("Setup a multiplayer campaign on 2 to 4 Xbox consoles over System Link."),
+                   "Setup a multiplayer campaign on 2 to 4 PCs over a network.");
+        assert_eq!(reloaded_words("Join a multiplayer campaign on 2 to 4 Xbox consoles over System Link."),
+                   "Join a multiplayer campaign on 2 to 4 PCs over a network.");
+        assert_eq!(reloaded_words("Xbox 1 (Host)\nYour Xbox Console"), "PC 1 (Host)\nYour PC");
+        assert_eq!(reloaded_words("Xbox %d"), "PC %d");
+        assert_eq!(reloaded_words("Leave System Link game?"), "Leave the network game?");
+        assert_eq!(reloaded_words("Play up to 4 players on one Xbox console, or up to 8 players over System Link."),
+                   "Play up to 4 players on one PC, or up to 8 players over a network.");
+    }
+
+    /// A host's DEATHMATCH RULES (#788) has the game's two rows, without Reloaded's BOT SQUADS; a local
+    /// one has the three; SQUAD DEATHMATCH RULES has two either way.
+    #[test]
+    fn a_hosts_deathmatch_rules_have_no_bot_squads() {
+        assert_eq!((shown_rows(0, true), shown_rows(0, false), shown_rows(1, true), shown_rows(1, false)), (3, 2, 2, 2));
     }
 
     /// DEATHMATCH RULES gains Reloaded's BOT SQUADS row (D4): TIME LIMIT's button and spinner a row
@@ -2054,8 +2121,8 @@ mod tests {
     }
 
     /// The submenu's A opens the picked mode's panel on its first button; the panel's buttons are
-    /// the records' three in order, and HOST SESSION's and JOIN SESSION's A open the box, whose A
-    /// closes it on the same button (B does nothing there).
+    /// the records' three in order, and JOIN SESSION's A opens the box, whose A closes it on the same
+    /// button (B does nothing there). (HOST SESSION's A runs the host's path since #788.)
     #[test]
     fn the_mode_opens_its_panel_and_its_box() {
         use bevy::ecs::system::RunSystemOnce;
@@ -2070,12 +2137,12 @@ mod tests {
         let menu = world.resource::<Menu>();
         assert_eq!((menu.screen, menu.kind, menu.match_type), (Screen::MatchType, LEVEL_SQUAD_DEATHMATCH, PANEL_LOCAL));
         world.resource_mut::<Menu>().screen = Screen::MatchTypeBox;
-        world.resource_mut::<Menu>().match_type = PANEL_HOST;
+        world.resource_mut::<Menu>().match_type = PANEL_JOIN;
         run(&mut world, Asked { back: true, ..default() }, box_input);
         assert_eq!(world.resource::<Menu>().screen, Screen::MatchTypeBox, "B does nothing on the box");
         run(&mut world, Asked { select: true, ..default() }, box_input);
         let menu = world.resource::<Menu>();
-        assert_eq!((menu.screen, menu.match_type), (Screen::MatchType, PANEL_HOST));
+        assert_eq!((menu.screen, menu.match_type), (Screen::MatchType, PANEL_JOIN));
         assert_eq!((PANEL_LOCAL, PANEL_HOST, PANEL_JOIN, PANEL_BUTTONS), (0, 1, 2, 3));
     }
 }

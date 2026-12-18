@@ -85,7 +85,12 @@ BF_MOVIES=m00 cargo run --bin bf_play
 
 ### Converting the movies
 
-As the front end's (menu.md), once: JPEG frames at 30 a second and the sound mixed to stereo,
+A player's import converts them itself (#764): bf_play runs the conversion below with the player's
+own ffmpeg, the same recipe, folder names and checks, into `game\converted\movies\` beside the exe
+(`src/movies.rs`; [import.md](import.md) "The movies"). Without ffmpeg the briefings play no movies
+(the hand-over comes at once), and dropping the image again later converts them.
+
+For a developer, as the front end's (menu.md), once: JPEG frames at 30 a second and the sound mixed to stereo,
 into `decompiled/movies/<name>/` (git-ignored, never committed). `tools/convert_movies.py`
 converts all 40 movies in `Brute Force/data/movies/` (all 35 the campaign lists, the opening,
 menu background, credits and `end-mission`) and names each folder as the campaign list names it

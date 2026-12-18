@@ -493,7 +493,13 @@ alone: "128 character types", the classes after it), `BF_TESTMAP_LOG=1` (which c
 `BF_TOOLS_LOG=1` (each class squad's members with the class's values, then one line a value with
 where it came from: real, rule or guess, `Class::report`). #395 adds the cut characters the data
 has only pictures for (Feral Meancast, Lesser Priest, Seer Slave) as more `Class` consts by the
-same rule.
+same rule. Until then the Feral Outcast Pack of Reloaded's own six squads (2026-12-18,
+[testtools/the-squad.md](testtools/the-squad.md)) uses the data's e06 type `feral meancast@e06`
+(h_19d569c9, 37 hp), the only Feral Meancast type the data has. Its type has no HUD portrait or
+skull (`portrait none, skull none`: all the Feral Meancast types have none, e06's, e10's and
+m01_a/b's), so its place on the radar shows a "?" (`play_hud.rs` `Face::Unknown`); the data's
+`feral_meancast.tga` is a 128 x 128 select picture in splash_screen (the gallery's), not a 32 x 32
+face.
 
 ## The test map's other types (#180)
 
@@ -538,7 +544,8 @@ the terrorists alone, some archives' or none.
 * `BF_DUMP_TYPES=1` (bf_play, with `BF_MAP` or `--test`): every character type of the loaded
   archives, then their placements, the totals and the squad's checks, and exits. Per type: its
   key, archive, name, model (bones, LOD0 vertices, face clips: loaded to check it loads), motion
-  set and animation set (clips), face set, flesh, default root-height, HP, target-type,
+  set and animation set (clips), face set, flesh, default root-height, portrait and skull (hash or
+  `none`), HP, target-type,
   vulnerabilities, shield, damage-multiplier, team, stamina, turn-rate, the ragdoll switch,
   speeds, capsule, height-offset, weapons, decals, death and attached effects, chatter (and
   whether it's loaded), footsteps; then a line per motion type with each MOTION's clips for the
