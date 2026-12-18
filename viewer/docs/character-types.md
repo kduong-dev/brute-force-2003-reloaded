@@ -549,11 +549,32 @@ hash to the textures' ids; the `why` of each class says which):
 | McTavish, Militia, Gunthar Ghent, Outcast Shaman, Feral Outcast, Feral Colonist, Brutus | game-options' `<character>` pictures h_0a3fb84c, h_010973f3, h_1ef5bfa4, h_eb501d6b, h_0edcbc9a, h_17d993bd, h_f319e17d | the data's |
 | Feral Meancast | `feral_meancast.tga` h_10b1e538 | the data's (the cut roster's) |
 
-The Red Hand has no picture in the data: Reloaded's own is the Terrorist's (`terrorist.tga`, the same
-armour) with every texel but the gun recoloured by its value through a dark red ramp (`red_hand_picture`,
-`RED_HAND_PICTURE_RAMP`: six stops from near black through maroon to a pale tan; the gun's bright texels,
-rows 40 - 63 and columns 44 - 81 of the picture above a value of 0.35, kept; alpha kept), made by
-`Game::texture_rgba` when asked for. The ramp is a fit by eye to the Red Hand's maroon armour in play.
+The Red Hand has no picture in the data: Reloaded's own is the Terrorist's (`terrorist.tga`) with his
+armour in the Red Hand's colours part by part (`red_hand_picture`), made by `Game::texture_rgba` when
+asked for. The two models are one mesh with one skin changed: the Red Hand's h_11ddb853 draws its armour
+with h_e2aebd26 (material h_f442845f, no tint) where the Terrorist's h_ee26d1bb draws it with
+h_14ccc6cc, the two skins lining up texel for texel; the helmet's visor, the black under-suit, the gloves
+and the boots are the same materials on both (h_1c7e6cf8, h_fb7fd9a7, h_0b618930). So the Terrorist's
+black plates with grey trim are red-brown with brass trim on the Red Hand (the hood beside the helmet,
+the forearms, the thighs, the shins), and his chest, abdomen, shoulder pads and knee pads are brass:
+
+- the parts are polygons on the 128 x 128 picture (`RED_HAND_PARTS`), drawn by eye against the two
+  models rendered side by side from the front in Reloaded; what no part covers (the helmet from the
+  front, the neck, the upper arms, the belt, the gloves, the boots, the background) is kept, and so are
+  the gun's bright texels (rows 40 - 63, columns 44 - 81, value over 0.35) and every alpha;
+- a part's texel keeps its shading: its value, raised by the part's gain (`RED_HAND_GAIN`: red 1.71,
+  brass 1.75, the median ratio of the two models' values pixel by pixel in those renders; the skins'
+  own medians are 1.84 and 1.41), takes the colour of that value in the part's ramp;
+- the ramps are the skin's own colours (`RED_HAND_RED`, `RED_HAND_BRASS`): the mean colour of
+  h_e2aebd26's red and brass texels in bands of value 0.15 wide, each at its own value, where the skin
+  differs from the Terrorist's;
+- a red part's texel lighter than 0.25 is its trim and takes the brass (`RED_HAND_TRIM`: the value of
+  the Terrorist's skin that best tells the Red Hand's brass texels from its red ones, a fit).
+
+Before the product owner's review of #795 every texel but the gun's took a maroon ramp and the whole
+figure was red, helmet, under-suit and boots too. The Red Hand's HUD portrait (`red_hand_face`, #400)
+hasn't that fault: below the helmet it reads red at the collar and tan at the chest, as the model's
+hood and chest plate are, and is left as it was.
 
 **Squad pictures.** The data has a `<squad image>` for its own five and the cut Kingman Posse's group
 picture (h_19f9d1f0, splash_screen's); the other nine Reloaded squads have none, and before #795 SELECT
@@ -678,6 +699,18 @@ the terrorists alone, some archives' or none.
   `a_group_picture_stands_the_four_in_a_row`, `the_red_hand_picture_recolours_the_terrorists_armour`,
   `reloaded_squads_are_the_class_squads_then_the_presets` and
   `a_player_camera_comes_from_the_type_its_character_its_body_or_a_guess`.
+  * **The Red Hand's picture redone** (the product owner's review: "The red hand is fully red?"): the
+    Red Hand and the Terrorist rendered from four sides in Reloaded (sdm_e34, `BF_TEST_GOTO` standing
+    still, `BF_TEST_SQUAD_SLOT="0.3,me,mp_red_hand"` and `mp_terrorist`, `BF_CAMERA_DISTANCE=2.6`,
+    `BF_VIEW_YAW=0`, `1.5708`, `3.1416`, `4.7124`, 30 frames each) show one mesh, the Red Hand's armour
+    red-brown with brass trim and a brass chest, the helmet's visor, under-suit, gloves and boots
+    black on both; e13's fire-team takes (todo/234-npc-squads take08 and take09, 18 - 25 m in lava
+    light) show the same red-brown and tan. The new picture beside the old and those renders, and on
+    SELECT SQUAD as the Terrorist Cell's third member and The Red Hand's four
+    (`BF_MENU_SCREEN=teams BF_MENU_PICK=1 BF_MENU_SQUAD=5` and `10`) and on the join page's Select
+    Character (`BF_MENU_SCREEN=members BF_MENU_PICK=1 BF_MENU_SQUAD=10 BF_MENU_PRESS="a@5;a@6"`):
+    dark helmet, brass chest and shoulder pads, red forearms and legs with brass knee pads and trim,
+    dark boots, where the old one was red from the helmet to the boots.
 * **The changes of 2026-12-17** (the product owner's request; `--test`, logs only, the frames
   weren't looked at):
   * **The place prefix `reloaded`** (`CLASS_ARCHIVE`, in place of `demo`): `BF_DUMP_TYPES=1` on

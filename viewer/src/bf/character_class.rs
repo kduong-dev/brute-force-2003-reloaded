@@ -146,7 +146,8 @@ pub const GUESS_ELEVATION: f32 = 1.0;
 pub enum CameraFit {
     /// the type's own block, a player's camera already: its walk boom in `CAMERA_BOOM_BAND` (the
     /// 40 deathmatch types', every class's, and the few player cameras of the campaign's types: the
-    /// militia allies' `3.2 1 0`, m01_a's Brutus copy's `3.2 3 0`)
+    /// V-squad marines' `3.2 1 0`, the tutorial's extra squad members (`Game::player_camera`), and
+    /// m01_a's Brutus copy's `3.2 3 0`)
     Own,
     /// the block of a player type of the same character, by display name (`CharacterType::label`): a
     /// deathmatch type of mp_common's `dm` or `sdm_*` libraries, else a class (`CharacterType::is_class`);
@@ -271,13 +272,17 @@ pub const MK_ASLT: u32 = 0x0C3D_B625;
 pub const L_SHOT_75: u32 = 0xF146_91FC;
 pub const JAX_IR: u32 = 0xFA1E_9BC8;
 
-/// The guns Reloaded's own six squads carry (2026-12-18, play_testsquad.rs `OWN_SQUADS`), besides
-/// the armed classes' above: each `Game::weapons` key as the data's entry gives it, with its
-/// weapon-type (1 rifle, 2 cannon), ammo-type and clip (`WeaponDef`). Rail RVR h_054f7143 (1,
-/// ammo-type 5, 24 a clip), Confed LZR-23 h_197bfb0e (1, 11, 50; the sdm_ferg types' own rifle),
-/// A10 Bioreactive h_08ae4782 (1, 8, 40), Sweeper V h_ed3f6b0c (2, a cannon: 10, 8; the sdm_ferg
-/// Gunthar Ghent's own) and Feral Cutter h_1545a4e4 (1, 7, 30; the feral types' own; the m01_a
-/// copy h_1bb3c9c7 is the same and no type carries it).
+/// The guns Reloaded's own six squads carry (2026-12-18, `OWN_SQUADS`), besides the armed classes'
+/// above: each `Game::weapons` key as the data's entry gives it, with its weapon-type (1 rifle, 2
+/// cannon), ammo-type and clip (`WeaponDef`). Rail RVR h_054f7143 (1, ammo-type 5, 24 a clip);
+/// Confed LZR-23 h_197bfb0e (1, 11, 50; in the inventory of objecttypes-dm.xml's mp_tex and
+/// mp_brutus and its three ferals h_f9170e8a, h_e3a313c1 and h_e973af9e, and of sdm_bf's Tex
+/// h_fa6ca831; sdm_ferg's four carry only the Saryl-45 or the MK-ASLT); A10 Bioreactive h_08ae4782
+/// (1, 8, 40); Sweeper V h_ed3f6b0c (2, a cannon: 10, 8; in no type's inventory: e16's Gunthar
+/// Ghent h_f0c4ef5b and one of its Terrorists h_0e23d66b carry it as their placements' weapon,
+/// levels-e16.xml, and it lies as a pickup on the sdm maps and mp1, mp3, mp6 and mp8); and Feral
+/// Cutter h_1545a4e4 (1, 7, 30; the first gun of sdm_feral's four; the m01_a copy h_1bb3c9c7 is the
+/// same and no type carries it).
 pub const RAIL_RVR: u32 = 0x054F_7143;
 pub const CONFED_LZR_23: u32 = 0x197B_FB0E;
 pub const A10_BIOREACTIVE: u32 = 0x08AE_4782;
@@ -292,10 +297,11 @@ pub const FERAL_CUTTER: u32 = 0x1545_A4E4;
 /// (`sdm_e40` is the first of them by name that has it); no sdm map has the Jax-iP, only campaign
 /// levels (e23, the mutants' base's level, among them); the Kman Auto is in m03_c, Kingman's base's
 /// level. And the guns of the presets' loadouts (`OWN_SQUADS`, which a match plays since #795): the
-/// Confed LZR-23 and the Feral Cutter are mp_common's (the sdm_ferg and sdm_feral types' own), the
-/// Rail RVR is in every sdm and mp map but none of mp_common's (`mp1` the first by name), the
-/// Sweeper V in the sdm maps and mp1, mp3, mp6 and mp8 (`sdm_e34`, which the test map loads too),
-/// and the A10 Bioreactive in no multiplayer archive (`m02_a`, the test map's source of it).
+/// Confed LZR-23 and the Feral Cutter are mp_common's (the LZR-23 dm's Tex's, Brutus's and three
+/// ferals', and sdm_bf's Tex's; the Cutter sdm_feral's four's), the Rail RVR is in every sdm and mp
+/// map but none of mp_common's (`mp1` the first by name), the Sweeper V in the sdm maps and mp1,
+/// mp3, mp6 and mp8 (`sdm_e34`, which the test map loads too), and the A10 Bioreactive in no
+/// multiplayer archive (`m02_a`, the test map's source of it).
 /// Which archives define each: the extracted objecttypes files' `<base name>`s.
 pub const GUN_ARCHIVES: [(u32, &str); 13] = [
     (SARYL_45, "mp_common"),
@@ -941,7 +947,7 @@ pub const RED_HAND: Class = Class {
         ("skill", Origin::Guess, "the Orbital Beam, CSKILL_ORBITAL_BEAM 9, cost 55, recovery 2.3, max-stamina 100: demo-own, the product owner's request (#407), the dm Confed Marine's skill. The game's Red Hand has skill-set 0, no skill"),
         ("speeds", Origin::Rule, "Tex's 3 / 3.6 / 7.8 / 8.5: the Ferguson four's, on the same ms_militia"),
         ("camera", Origin::Rule, "3.2 1 0 alive, dead 3.5 5 0, copied from the sdm Militia h_1563301d: the same ms_militia model (the Ferguson four all carry it)"),
-        ("picture", Origin::Guess, "Reloaded's own `RED_HAND_PICTURE`, the cut Terrorist's select picture terrorist.tga with the armour below the helmet in the Red Hand's colours (`red_hand_picture`): the data has no picture of the Red Hand"),
+        ("picture", Origin::Guess, "Reloaded's own `RED_HAND_PICTURE`, the cut Terrorist's select picture terrorist.tga with his armour in the Red Hand's colours part by part, as the Red Hand's model (the Terrorist's mesh with its armour's skin h_e2aebd26 for his h_14ccc6cc) has them: the hood, forearms, thighs and shins red-brown with brass trim, the chest, shoulder pads, abdomen and knee pads brass, the helmet, the black under-suit, the gloves and the boots kept (`red_hand_picture`, `RED_HAND_PARTS`: the parts drawn by eye, the colours the skin's): the data has no picture of the Red Hand"),
     ],
 };
 
@@ -1818,7 +1824,8 @@ impl Game {
 pub const RED_HAND_PICTURE: &str = "reloaded_select_red_hand.tga";
 /// The cut Terrorist's select picture the Red Hand's is derived from (`terrorist.tga`, h_e0e368d2,
 /// 128 x 128 in splash_screen): the same armoured trooper (the Red Hand's model h_11ddb853 is the
-/// Terrorist's h_ee26d1bb shape in red armour), the data having no picture of the Red Hand.
+/// Terrorist's h_ee26d1bb with its armour's skin changed: `RedHandPart`), the data having no picture
+/// of the Red Hand.
 pub const RED_HAND_PICTURE_SOURCE: &str = "terrorist.tga";
 /// The cut roster's picture of the bald mutant model h_18f5f8dc (`mutant2.tga`, h_ef8b9f92, 128 x
 /// 128 in splash_screen), which the Molotov and the Filthy Mutant share (#667: the haired one is
@@ -1830,38 +1837,127 @@ pub const MUTANT_PICTURE: &str = "mutant2.tga";
 /// V-Squad classes' select picture.
 pub const MARINE_PICTURE: &str = "vsquad.tga";
 
-/// The Red Hand's armour colours in his select picture by the value (the brightest channel, 0 - 1)
-/// of the Terrorist's texel they replace: (value, red, green, blue). Near-black and dark maroon for
-/// the under-suit and shadows, the model's maroon and red for the plates, a light tan for the
-/// highlights. The colours are those of the portrait's ramp (`RED_HAND_RAMP`: the Red Hand's skin
-/// texture h_e2aebd26's dark brown, maroon, strong red and light tan) darkened toward the model as
-/// the follow camera shows it (sdm_e34, BF_TEST_SQUAD_SLOT on mp_red_hand: dark maroon plates, a red
-/// helmet, black joints); the stops sit on the picture's own values (its texels' quartiles 0.09,
-/// 0.14 and 0.25), so most of it is maroon and red. A fit by eye.
-const RED_HAND_PICTURE_RAMP: [(f32, [f32; 3]); 6] = [
-    (0.00, [18.0, 13.0, 11.0]),
-    (0.15, [40.0, 20.0, 16.0]),
-    (0.28, [96.0, 28.0, 22.0]),
-    (0.42, [140.0, 42.0, 30.0]),
-    (0.62, [170.0, 90.0, 66.0]),
-    (0.85, [206.0, 169.0, 129.0]),
+/// What a part of the Terrorist's armour is on the Red Hand (`RED_HAND_PARTS`). The two models are
+/// one mesh with one skin changed: the Red Hand's h_11ddb853 (e05) draws its armour with h_e2aebd26
+/// (material h_f442845f, colour constant 1 1 1: no tint) where the Terrorist's h_ee26d1bb (e16)
+/// draws it with h_14ccc6cc (h_102611fc); their other three materials are the same (h_f0b4fda2's
+/// h_1c7e6cf8, h_01e23a28's glow h_fb7fd9a7, h_022870d0's h_0b618930: the helmet's visor, the
+/// black under-suit, the gloves and boots). The two skins line up texel for texel: the Terrorist's
+/// black plates with grey trim are red-brown plates with brass trim on the Red Hand, and its chest,
+/// abdomen, shoulder pads and knee pads are brass (the two models rendered in Reloaded from the front
+/// side by side, sdm_e34, BF_TEST_SQUAD_SLOT as mp_terrorist and mp_red_hand).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RedHandPart {
+    /// a red-brown plate: the hood beside the helmet, the forearms, the thighs and the shins, the
+    /// lighter texels of which are the brass trim (`RED_HAND_TRIM`)
+    Red,
+    /// a brass plate: the chest, the abdomen, the shoulder pads and the knee pads
+    Brass,
+}
+
+/// The armour parts of the Terrorist's select picture and what each is on the Red Hand
+/// (`RedHandPart`): polygons of (column, row from the picture's top) corners in its 128 x 128
+/// texels, a texel taking the part of the last polygon its middle is in. What no polygon has is the
+/// same on both models and kept: the helmet (its visor and dome from the front), the black under-suit
+/// (the neck, the upper arms, the belt), the gloves, the boots and the gun. Drawn by eye on the
+/// picture enlarged, against the two models rendered side by side (`RedHandPart`).
+const RED_HAND_PARTS: [(RedHandPart, &[(f32, f32)]); 14] = [
+    // (the hood: left and right of the helmet)
+    (RedHandPart::Red, &[(50.0, 16.0), (56.0, 16.0), (56.0, 25.0), (50.0, 25.0)]),
+    (RedHandPart::Red, &[(70.0, 13.0), (77.0, 13.0), (80.0, 19.0), (79.0, 25.0), (70.0, 24.0)]),
+    // (the chest, the two shoulder pads, the abdomen)
+    (RedHandPart::Brass, &[(52.0, 21.0), (74.0, 21.0), (75.0, 40.0), (52.0, 41.0)]),
+    (RedHandPart::Brass, &[(39.0, 20.0), (52.0, 19.0), (53.0, 31.0), (40.0, 33.0)]),
+    (RedHandPart::Brass, &[(73.0, 19.0), (87.0, 21.0), (88.0, 35.0), (75.0, 34.0)]),
+    (RedHandPart::Brass, &[(53.0, 40.0), (75.0, 40.0), (75.0, 58.0), (53.0, 58.0)]),
+    // (the forearms)
+    (RedHandPart::Red, &[(35.0, 36.0), (43.0, 34.0), (53.0, 44.0), (49.0, 50.0), (36.0, 44.0)]),
+    (RedHandPart::Red, &[(79.0, 40.0), (87.0, 42.0), (84.0, 52.0), (72.0, 56.0), (70.0, 50.0)]),
+    // (the thighs, the knee pads, the shins: the right leg the longer, forward)
+    (RedHandPart::Red, &[(50.0, 61.0), (64.0, 61.0), (64.0, 83.0), (50.0, 83.0)]),
+    (RedHandPart::Red, &[(64.0, 60.0), (78.0, 60.0), (77.0, 80.0), (64.0, 80.0)]),
+    (RedHandPart::Brass, &[(50.0, 83.0), (63.0, 83.0), (63.0, 92.0), (52.0, 92.0)]),
+    (RedHandPart::Brass, &[(64.0, 80.0), (77.0, 80.0), (77.0, 88.0), (65.0, 88.0)]),
+    (RedHandPart::Red, &[(52.0, 92.0), (64.0, 92.0), (64.0, 100.0), (53.0, 100.0)]),
+    (RedHandPart::Red, &[(65.0, 88.0), (78.0, 88.0), (78.0, 112.0), (65.0, 112.0)]),
 ];
+
+/// The Red Hand's red-brown by value: (value, red, green, blue). Each stop is the mean colour of the
+/// red texels of his armour's skin h_e2aebd26 (saturation over 0.3, hue under 25 or over 340
+/// degrees, of the texels where it differs from the Terrorist's h_14ccc6cc by 30 or more in the sum
+/// of the channels: the armour, not the bare background the two share) in a band of value 0.15
+/// wide (0 - 0.15 ... 0.75 - 1: 1,534, 6,775, 4,614, 1,365, 391 and 216 texels), at that mean's own
+/// value, so a texel recoloured keeps its value; black at 0.
+const RED_HAND_RED: [(f32, [f32; 3]); 7] = [
+    (0.0, [0.0, 0.0, 0.0]),
+    (0.102, [26.0, 9.0, 6.0]),
+    (0.231, [59.0, 26.0, 18.0]),
+    (0.361, [92.0, 44.0, 30.0]),
+    (0.502, [128.0, 66.0, 47.0]),
+    (0.671, [171.0, 98.0, 78.0]),
+    (0.831, [212.0, 135.0, 113.0]),
+];
+/// The Red Hand's brass by value, as `RED_HAND_RED` of the skin's brass texels (saturation over
+/// 0.25, hue 25 - 65 degrees: 2,032, 2,925, 2,780, 2,083, 1,245 and 668 texels a band).
+const RED_HAND_BRASS: [(f32, [f32; 3]); 7] = [
+    (0.0, [0.0, 0.0, 0.0]),
+    (0.09, [23.0, 16.0, 6.0]),
+    (0.224, [57.0, 42.0, 18.0]),
+    (0.373, [95.0, 78.0, 46.0]),
+    (0.51, [130.0, 112.0, 73.0]),
+    (0.663, [169.0, 150.0, 107.0]),
+    (0.855, [218.0, 199.0, 148.0]),
+];
+
+/// How much lighter the Red Hand's red-brown and brass are than the Terrorist's black where one is
+/// the other (`RedHandPart`), as a picture of each shows them: the median ratio of the two models'
+/// values pixel by pixel, in Reloaded's renders of both in the same pose, light and view from the
+/// front (`RedHandPart`'s). Of the pixels where the two differ by 40 or more in the sum of the
+/// channels and the Terrorist's value is 0.04 or more, sorted by the Red Hand's hue as `RED_HAND_RED`
+/// and `RED_HAND_BRASS` sort the skin's texels (saturation over 0.35 and 0.2): 8,035 red, 5,041
+/// brass. The skins' own medians, texel by texel, are 1.84 and 1.41 (the brass the lower for its
+/// trim, grey on the Terrorist). The red's, then the brass's.
+const RED_HAND_GAIN: [f32; 2] = [1.71, 1.75];
+
+/// The value (0 - 1) over which a texel of a red part (`RedHandPart::Red`) of the Terrorist's
+/// picture is the plate's trim, and drawn brass: his trim is a lighter grey than his plates, and
+/// 0.25 is the Terrorist's skin's value that best tells the Red Hand's brass texels from its red ones
+/// (17,542 of the 26,628 texels of the two kinds told right; the picture's own values are taken as
+/// they are). A fit.
+const RED_HAND_TRIM: f32 = 0.25;
 
 /// The rows (from the picture's top) and columns of the Terrorist's select picture that hold his
 /// gun, a silver rifle across his body, kept as it is where its texels are brighter than
-/// `RED_HAND_GUN_VALUE` (the armour's darker texels inside the box take the red). Read off the
-/// picture enlarged; a fit by eye.
+/// `RED_HAND_GUN_VALUE` (the armour's darker texels inside the box take the part's colour). Read off
+/// the picture enlarged; a fit by eye.
 const RED_HAND_GUN_ROWS: std::ops::Range<usize> = 40..64;
 /// See `RED_HAND_GUN_ROWS`.
 const RED_HAND_GUN_COLUMNS: std::ops::Range<usize> = 44..82;
 /// See `RED_HAND_GUN_ROWS`: the value (0 - 1) over which a texel in the gun's box is the gun's.
 const RED_HAND_GUN_VALUE: f32 = 0.35;
 
+/// Whether the point (`x`, `y`) is inside `polygon` (its corners in order; the even-odd rule).
+fn in_polygon(polygon: &[(f32, f32)], x: f32, y: f32) -> bool {
+    let mut inside = false;
+    for (i, &(x1, y1)) in polygon.iter().enumerate() {
+        let (x2, y2) = polygon[(i + 1) % polygon.len()];
+        if (y1 > y) != (y2 > y) && x < x1 + (y - y1) / (y2 - y1) * (x2 - x1) {
+            inside = !inside;
+        }
+    }
+    inside
+}
+
 /// The Red Hand's select picture (#795): the cut Terrorist's (`RED_HAND_PICTURE_SOURCE`, RGBA8 as
-/// `Game::texture_rgba` gives it, `width` texels a row, the picture's bottom row first) with every
-/// opaque texel recoloured by its value through `RED_HAND_PICTURE_RAMP` (the shading the source's,
-/// the colours the Red Hand's maroon and red), but the gun (`RED_HAND_GUN_ROWS` x
-/// `RED_HAND_GUN_COLUMNS`), and every alpha kept. Reloaded's own derived image, not the data's.
+/// `Game::texture_rgba` gives it, `width` texels a row, the picture's bottom row first) with his
+/// armour's parts in the Red Hand's colours (`RED_HAND_PARTS`): each opaque texel of a part, its value
+/// raised by the part's `RED_HAND_GAIN`, takes the colour of that value in the part's ramp
+/// (`RED_HAND_RED`, or `RED_HAND_BRASS` for a brass part and a red part's trim, `RED_HAND_TRIM`), so
+/// the shading is the picture's and the colours the Red Hand's skin's. The rest (the helmet, the black
+/// under-suit, the gloves, the boots), the gun's bright texels (`RED_HAND_GUN_ROWS` x
+/// `RED_HAND_GUN_COLUMNS`) and every alpha are kept. Reloaded's own derived image, not the data's.
+/// (Before, every texel but the gun's took a maroon ramp, and the whole figure was red: the product
+/// owner's review of #795.)
 pub fn red_hand_picture(rgba: &[u8], width: usize) -> Vec<u8> {
     let w = width.max(1);
     let rows = rgba.len() / 4 / w;
@@ -1869,10 +1965,15 @@ pub fn red_hand_picture(rgba: &[u8], width: usize) -> Vec<u8> {
         let (x, from_top) = (i % w, rows - 1 - i / w);
         let v = p[0].max(p[1]).max(p[2]) as f32 / 255.0;
         let gun = RED_HAND_GUN_ROWS.contains(&from_top) && RED_HAND_GUN_COLUMNS.contains(&x) && v > RED_HAND_GUN_VALUE;
-        if p[3] == 0 || gun {
+        // (the part the texel's middle is in, the last polygon that has it)
+        let (cx, cy) = (x as f32 + 0.5, from_top as f32 + 0.5);
+        let part = RED_HAND_PARTS.iter().rev().find(|(_, poly)| in_polygon(poly, cx, cy)).map(|&(part, _)| part);
+        let Some(part) = part.filter(|_| p[3] > 0 && !gun) else {
             return [p[0], p[1], p[2], p[3]];
-        }
-        let c = ramp_colour(&RED_HAND_PICTURE_RAMP, v);
+        };
+        let brass = part == RedHandPart::Brass || v > RED_HAND_TRIM;
+        let (ramp, gain) = if brass { (&RED_HAND_BRASS, RED_HAND_GAIN[1]) } else { (&RED_HAND_RED, RED_HAND_GAIN[0]) };
+        let c = ramp_colour(ramp, (v * gain).min(1.0));
         [c[0].round() as u8, c[1].round() as u8, c[2].round() as u8, p[3]]
     }).collect()
 }
@@ -2147,11 +2248,15 @@ impl Game {
     /// The camera block a player controlling the type `key` gets, and where it came from. The game
     /// reads the follow camera's boom from the controlled character's type (its offset-walk, which
     /// the type loader turns into a distance and a direction, FUN_0012eca0 at 0x12f129-0x12f1c5,
-    /// read through the character's vtable +0x12c, 0x128280), and puts only the 40 deathmatch types
-    /// and the squad's four in a player's hands, all with player cameras of 2.9 - 4 m. Every other
-    /// type of the data carries the campaign enemies' `1.55 10 0` (137 of the 198 blocks), a block
-    /// no player ever looked through: at 1.55 m and 10 degrees the body fills the lower half of the
-    /// picture (the Feral Meancast's on sdm_e34). So, in this order (Reloaded's own rule, #795):
+    /// read through the character's vtable +0x12c, 0x128280), and puts only the 40 deathmatch types,
+    /// the squad's four and the squad's extra members in a player's hands, all with player cameras
+    /// of 2.9 - 4 m. The extra members are the V-squad marines the tutorial puts in the squad
+    /// (`common/campaign-bf.xmb`'s `<h_1f45a087>`): Sgt. Gonzales h_ef8787e4 and Private Cogburn
+    /// h_f48ed65e (e01's types) and Corporal Stout h_fd89e6c8 (e05's), whose own blocks are the
+    /// common set `3.2 1 0`, which they keep (`CameraFit::Own`). Every other type of the data carries
+    /// the campaign enemies' `1.55 10 0` (137 of the 198 blocks), a block no player ever looked
+    /// through: at 1.55 m and 10 degrees the body fills the lower half of the picture (the Feral
+    /// Meancast's on sdm_e34). So, in this order (Reloaded's own rule, #795):
     ///  - the type's own block where it is a player's already (`CameraFit::Own`);
     ///  - else the block of a player type of the same character, the same display name (the
     ///    campaign's Shrikes, hounds, priests, ferals and militia take their deathmatch twins', the
@@ -3207,22 +3312,43 @@ mod tests {
         assert_eq!(at(86, 80), 0);
     }
 
-    /// The Red Hand's picture keeps every alpha and the gun's bright texels, and recolours the rest
-    /// by value through its ramp (a mid-grey armour texel to the ramp's red).
+    /// The Red Hand's picture recolours only the Terrorist's armour parts, as the Red Hand's model
+    /// has them: the hood, forearms, thighs and shins red-brown with brass trim, the chest, shoulder
+    /// pads, abdomen and knee pads brass; the helmet, the under-suit, the boots, the background, the
+    /// gun's bright texels and every alpha are kept.
     #[test]
     fn the_red_hand_picture_recolours_the_terrorists_armour() {
-        let mut src = figure([70, 70, 70], 30..100, 2..128).2;
-        // (a bright gun texel at column 60, picture row 50; a dark one beside it)
+        // (a dark grey figure, value 0.16, over the whole picture but its top rows)
+        let mut src = figure([40, 40, 40], 0..128, 2..128).2;
         let texel = |x: usize, y: usize| ((127 - y) * 128 + x) * 4;
+        // (a bright gun texel at column 60, picture row 50, inside the abdomen; a light grey trim
+        // texel on the left thigh at column 56, row 70)
         src[texel(60, 50)..texel(60, 50) + 3].copy_from_slice(&[200, 200, 210]);
+        src[texel(56, 72)..texel(56, 72) + 3].copy_from_slice(&[90, 90, 90]);
         let out = red_hand_picture(&src, 128);
         assert_eq!(out.len(), src.len());
         assert!(out.iter().skip(3).step_by(4).eq(src.iter().skip(3).step_by(4)), "alpha kept");
-        assert_eq!(&out[texel(60, 50)..texel(60, 50) + 3], &[200, 200, 210], "the gun kept");
-        let v = 70.0 / 255.0;
-        let want = ramp_colour(&RED_HAND_PICTURE_RAMP, v).map(|c| c.round() as u8);
-        assert_eq!(&out[texel(40, 100)..texel(40, 100) + 3], &want, "the armour recoloured");
-        assert!(want[0] > want[1] + 40, "red: {want:?}");
+        let at = |x: usize, y: usize| [out[texel(x, y)], out[texel(x, y) + 1], out[texel(x, y) + 2]];
+        assert_eq!(at(60, 50), [200, 200, 210], "the gun kept");
+        // (the helmet, the upper arm's under-suit, a boot and the background stay the Terrorist's)
+        for (x, y) in [(63, 8), (84, 37), (70, 120), (10, 60)] {
+            assert_eq!(at(x, y), [40, 40, 40], "kept at {x}, {y}");
+        }
+        let v = 40.0 / 255.0;
+        let red = ramp_colour(&RED_HAND_RED, v * RED_HAND_GAIN[0]).map(|c| c.round() as u8);
+        let brass = ramp_colour(&RED_HAND_BRASS, v * RED_HAND_GAIN[1]).map(|c| c.round() as u8);
+        // (a thigh and a forearm red-brown, the chest, a shoulder pad and a knee pad brass)
+        for (x, y) in [(56, 66), (40, 40), (70, 100)] {
+            assert_eq!(at(x, y), red, "red at {x}, {y}");
+        }
+        for (x, y) in [(63, 30), (45, 25), (70, 84)] {
+            assert_eq!(at(x, y), brass, "brass at {x}, {y}");
+        }
+        assert!(red[0] as f32 > red[1] as f32 * 2.0 && red[1] >= red[2], "red-brown: {red:?}");
+        assert!(brass[0] > brass[1] && brass[1] as f32 > brass[2] as f32 * 1.5, "brass: {brass:?}");
+        // (a red part's light trim is brass)
+        let trim = ramp_colour(&RED_HAND_BRASS, (90.0 / 255.0 * RED_HAND_GAIN[1]).min(1.0)).map(|c| c.round() as u8);
+        assert_eq!(at(56, 72), trim);
     }
 
     /// A deathmatch type of mp_common's `dm` library with a camera block, for the camera fit's tests.

@@ -208,7 +208,10 @@ pub struct TeamSquad {
 /// (`character_class::RELOADED_SQUADS`, #795: the four squads of classes, each member the type of its
 /// seat, then the six presets, each member its type with its loadout), seated at
 /// `character_class::OWN_PLACES`. A type the map hasn't loaded with its model keeps its slot's own (the
-/// squad menu's rule: play_testsquad.rs `presets`), and its loadout goes with it.
+/// squad menu's rule: play_testsquad.rs `presets`), and its loadout goes with it; a loadout with a gun
+/// that can't be held (`gun_choice::gun_usable`: not in the data, or its model doesn't load) is
+/// dropped for the type's own guns, with a line ("squads: Red Hand of red_hand: loadout dropped ...")
+/// naming the gun and why.
 pub fn team_squad(game: &Game, place: usize) -> Option<TeamSquad> {
     let loaded = |k: u32| game.character_type(k).is_some_and(|t| game.has_model(t));
     if let Some(s) = game.option_squads.get(place) {
@@ -221,8 +224,18 @@ pub fn team_squad(game: &Game, place: usize) -> Option<TeamSquad> {
     let s = bf_viewer::bf::character_class::RELOADED_SQUADS.get(place.checked_sub(game.option_squads.len())?)?;
     let members = s.members();
     let types: [Option<u32>; SQUAD_SIZE] = members.map(|m| game.member_type(&m).filter(|&k| loaded(k)));
-    let usable = |list: &[u32]| list.iter().all(|&g| gun_choice::gun_usable(game, g).is_ok());
-    let guns = std::array::from_fn(|j| members[j].guns.filter(|g| types[j].is_some() && !g.is_empty() && usable(g)));
+    let guns = std::array::from_fn(|j| {
+        let list = members[j].guns.filter(|g| types[j].is_some() && !g.is_empty())?;
+        // (a loadout with a gun that can't be held is dropped whole, with a line naming the gun)
+        match list.iter().find_map(|&g| gun_choice::gun_usable(game, g).err().map(|why| (g, why))) {
+            None => Some(list),
+            Some((g, why)) => {
+                println!("squads: {} of {}: loadout dropped for its type's own guns, as its gun {} (h_{g:08x}) can't be held: {why}",
+                         members[j].name, s.library(), gun_choice::gun_label(&game.weapons, Some(g)));
+                None
+            }
+        }
+    });
     Some(TeamSquad { types, guns, places: Some(bf_viewer::bf::character_class::OWN_PLACES) })
 }
 

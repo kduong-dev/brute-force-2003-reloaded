@@ -436,6 +436,10 @@
       with their guns ("squad team 1: McTavish [Rail RVR], Terrorist [Confed LZR-23], Subversive
       [MK-ASLT], Subversive [Jax-iR]") and a loadout gun the map's data lacks as loaded ("squads:
       loadout gun h_08ae4782 loaded from m02_a", the A10 Bioreactive on sdm_e34; `GUN_ARCHIVES`).
+      A loadout with a gun that still can't be held (`gun_choice::gun_usable`: not in the data, or
+      its model doesn't load) is dropped whole for the type's own guns, with a line naming the gun
+      and why ("squads: Red Hand of red_hand: loadout dropped for its type's own guns, as its gun
+      ... can't be held: ..."), whatever the logs; none is with the shipped data.
       The Feral Meancast played takes the dm Feral Colonist's camera ([camera.md](../camera.md)).
 
     **Choosing one** (Enter or a click on its
