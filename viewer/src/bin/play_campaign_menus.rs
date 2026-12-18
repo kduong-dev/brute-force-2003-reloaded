@@ -1401,9 +1401,9 @@ fn message_box(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, stri
 
 /// The message box (h_0ec41ef2's record, `menu`) with the caller's `words`: its frame, "Attention",
 /// the words, A "Accept" and, with `both`, B "Back" (see `message_box`). The legends' mouse targets
-/// are the path's (`Target::Legend`); on a screen that isn't the path's a click on one asks A, as any
-/// target there does (play_menu.rs `input`): the MULTIPLAYER panels' "not available yet" box, which
-/// has A alone (play_multiplayer_menu.rs `build_box`, #785).
+/// are the path's (`Target::Legend`); on HOST SESSION's and JOIN SESSION's pages (#788, #789: their
+/// "not available yet" boxes, with A alone, and their leave questions) those pages' own `point` takes
+/// them (play_host_menu.rs, play_join_menu.rs).
 pub(super) fn message_box_words(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, menu: &GameMenu,
                                 words: &str, both: bool) {
     let none = |_: u32| None;

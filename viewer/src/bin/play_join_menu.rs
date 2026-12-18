@@ -7,7 +7,8 @@
 //!
 //! **The session list** (h_e5a73e1d) is drawn from its record as the code fills it, every frame (the
 //! controller's update 0xf6560 runs the menu's open again, 0x100d10, whose item init 0xf49c0 calls
-//! FUN_000f0870 for the title and FUN_000f1990 for the list): the panel (h_e462c760), the typed title by
+//! FUN_000f0870 for the title and FUN_000f1990 for the list, which makes its rows again only when the
+//! sessions found change): the panel (h_e462c760), the typed title by
 //! the mode (FUN_000f0870: DEATHMATCH SESSIONS h_174e6f92, SQUAD DM SESSIONS h_ebc8dad3, CAMPAIGN
 //! SESSIONS h_05707e91), "Searching for System Link Sessions ..." (h_e9a26c73 at (72, 100): no code
 //! touches it, so it always shows), "No System Link games currently available." (h_17781b28 at (120,
@@ -40,13 +41,16 @@
 //! a client, with the select sound; with no rows A gives the error sound (0x102820: no row, A not
 //! taken); Y opens ENTER CODE with the select sound (Reloaded's own: the game's Y, 0xf66b0, has no case
 //! for the list; a Y taken sounds h_f06bc0ab, 0x1028fd); B goes back to the panel on JOIN SESSION, or
-//! CAMPAIGN TYPE on it (0xf5d60 has no case for the list: a plain step back). Nothing finds a session
-//! until #612: `BF_TEST_SESSIONS` fills the rows for captures.
+//! CAMPAIGN TYPE on it (0xf5d60 has no case for the list: a plain step back). Coming back to the list
+//! (B from ENTER CODE, A on the client's box or on its leave question) starts the search again (0xf6700
+//! calls FUN_001ef8f0 for the list, which clears the sessions found), so the rows are made again and
+//! the first is picked (`relist`). Nothing finds a session until #612: `BF_TEST_SESSIONS` fills the
+//! rows for captures.
 //!
 //! **ENTER CODE** (Reloaded's own, D3): ENTER NAME's keyboard (play_text_entry.rs) with Reloaded's
-//! title and line, taking letters and digits only (`code_char`: the keyboard has no hyphen, so a code
-//! shown as "7K2Q 9XHP" is typed without its space), in capitals, CODE_MOST at most (#682 sets the
-//! codes' length; the ticket's proposal, 8). It opens empty on the keyboard's first key, or with the
+//! title and line, taking letters and digits only (`code_char`: no space, dash or EXTRA ALPHA's
+//! accented capitals), in capitals, CODE_MOST at most (#682 sets the codes' length; the ticket's
+//! proposal, 8). It opens empty on the keyboard's first key, or with the
 //! code kept standing selected on DONE. DONE takes it: the "not available yet" box (#682 wires the
 //! code, and its "wrong or expired code" line), whose A brings the page back; an empty code gives the
 //! error sound. B goes back to the list with the code kept.
@@ -289,21 +293,34 @@ fn row_corner(at: Vec2, size: Vec2, element: Vec2, count: usize, k: usize) -> Ve
     at + Vec2::new((size.x - element.x) * 0.5, (pitch - element.y) * 0.5 + k as f32 * pitch)
 }
 
-/// JOIN SESSION chosen (`mode`: the panel's match, or CAMPAIGN TYPE's): the session list, read afresh
-/// (the game searches again as it opens, FUN_001ef8f0 from 0xf6560 and 0xf6700) and on its first row
-/// (FUN_000f1990 picks the first, 0x102e60), nothing hosted, with the select sound; its title types
-/// in (play_campaign_menus.rs `animate`).
+/// JOIN SESSION chosen (`mode`: the panel's match, or CAMPAIGN TYPE's): the session list (`relist`),
+/// no code typed yet and nothing hosted, with the select sound; its title types in
+/// (play_campaign_menus.rs `animate`).
 pub fn open(commands: &mut Commands, sfx: &Sfx, menu: &mut Menu, mode: Mode, cm: Option<&CampaignMenus>) {
-    let mut join = Join { sessions: sessions_hook(), opening: menu.join.opening.wrapping_add(1), ..default() };
+    menu.join = Join { opening: menu.join.opening, ..default() };
+    relist(menu, mode, cm);
+    menu.host = Default::default();
+    menu.screen = Screen::Join(Page::List(mode));
+    play(commands, sfx, SND_SELECT);
+}
+
+/// The list as it opens or is come back to (from ENTER CODE, or from WAITING FOR PEERS by its box or
+/// its leave question): the search starts again (0xf6700, the menu's return handler, calls
+/// FUN_001ef8f0 for the list, which clears the sessions found), so FUN_000f1990 makes the rows again
+/// from what's found: the first picked (0x102e60), the window at the top (the listbox's +0x9c and +0xa0
+/// set to -1 as its rows go), the picked row's pulse from black (`animate`, by `opening`). Here the
+/// sessions are BF_TEST_SESSIONS' at once (no network yet, #612); the code typed is kept.
+fn relist(menu: &mut Menu, mode: Mode, cm: Option<&CampaignMenus>) {
+    let join = &mut menu.join;
+    join.sessions = sessions_hook();
+    join.pick = 0;
+    join.window = campaign::ListWindow::default();
     join.window.pick(0, join.sessions.len(), shown(cm));
+    join.opening = join.opening.wrapping_add(1);
     match join.sessions.len() {
         0 => println!("join: the session list ({}): no sessions, no network yet (#612)", mode.word()),
         n => println!("join: the session list ({}): {n} sessions (BF_TEST_SESSIONS)", mode.word()),
     }
-    menu.join = join;
-    menu.host = Default::default();
-    menu.screen = Screen::Join(Page::List(mode));
-    play(commands, sfx, SND_SELECT);
 }
 
 /// The screen B goes back to from a JOIN SESSION page (play_menu.rs `b_target`): the list to the mode's
@@ -357,19 +374,19 @@ pub fn input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx,
         Page::List(mode) => list_input(commands, menu, asked, sfx, cm, mode, now),
         Page::Code(mode) => {
             if let Some(kb) = keyboard(cm) {
-                code_input(commands, menu, asked, sfx, &assets.strings, kb, mode);
+                code_input(commands, menu, asked, sfx, &assets.strings, kb, mode, cm);
             }
         }
-        _ => answer(commands, menu, asked, sfx, page, now),
+        _ => answer(commands, menu, asked, sfx, page, cm, now),
     }
 }
 
 /// The presses of the pages past the list and ENTER CODE (`input`): ENTER CODE's box, A back to ENTER
 /// CODE; the client's WAITING FOR PEERS, B its leave question (A does nothing there: its legend is
 /// disabled, FUN_000f53a0 goes on only on the host; no sound, a client's page makes none); its box, A
-/// back to the list; the leave question, A back to the list, B back to the page, its wait from `now`
-/// again. The boxes' A has the select sound (the message box's own).
-fn answer(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, page: Page, now: f32) {
+/// back to the list (`relist`); the leave question, A back to the list, B back to the page, its wait
+/// from `now` again. The boxes' A has the select sound (the message box's own).
+fn answer(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, page: Page, cm: Option<&CampaignMenus>, now: f32) {
     match page {
         Page::List(_) | Page::Code(_) => {}
         Page::CodeBox(mode) => {
@@ -385,6 +402,7 @@ fn answer(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, pa
         }
         Page::PeersBox(mode) => {
             if asked.select {
+                relist(menu, mode, cm);
                 menu.screen = Screen::Join(Page::List(mode));
                 play(commands, sfx, SND_SELECT);
             }
@@ -393,6 +411,7 @@ fn answer(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, pa
             if asked.select {
                 let name = menu.join.sessions.get(menu.join.joined).map_or("", |s| s.name.as_str());
                 println!("join: left \"{name}\" ({})", mode.word());
+                relist(menu, mode, cm);
                 menu.screen = Screen::Join(Page::List(mode));
                 play(commands, sfx, SND_SELECT);
             } else if asked.back {
@@ -451,13 +470,19 @@ fn list_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx
 }
 
 /// ENTER CODE's presses (`input`) on the keyboard `kb` (`TextEntry::input` under the codes' rules): B
-/// back to the list, the code kept; DONE with a code its "not available yet" box with the select sound
-/// (the keyboard's DONE sends `menu_selection_made` for a text, 0x10d870), with none the error sound.
-fn code_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, strings: &HashMap<u32, String>, kb: &Keyboard, mode: Mode) {
+/// back to the list (`relist`), the code kept; DONE with a code its "not available yet" box with the
+/// select sound (the keyboard's DONE sends `menu_selection_made` for a text, 0x10d870), with none the
+/// error sound.
+#[allow(clippy::too_many_arguments)]
+fn code_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, strings: &HashMap<u32, String>, kb: &Keyboard, mode: Mode,
+              cm: Option<&CampaignMenus>) {
     let rules = Rules { longest: CODE_MOST, accept: code_char };
     match menu.join.code.input(commands, sfx, kb, asked, strings, &rules) {
         Entered::Nothing => {}
-        Entered::Back => menu.screen = Screen::Join(Page::List(mode)),
+        Entered::Back => {
+            relist(menu, mode, cm);
+            menu.screen = Screen::Join(Page::List(mode));
+        }
         Entered::Done if menu.join.code.text.is_empty() => play(commands, sfx, SND_ERROR),
         Entered::Done => {
             println!("join: code {} ({}): joining by code isn't available yet (#682)", menu.join.code.text, mode.word());
@@ -632,35 +657,31 @@ fn build_list(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, asset
 }
 
 /// A row of the list at `corner` (FUN_000f17a0's fill of the template `row`): its pictures in their
-/// pieces' colours and the session's name and map in an item's default colour; the picked row's items
+/// pieces' colours, then the session's name and map in an item's default colour (the front end's order,
+/// as `campaign::build` draws a screen: so the map's name stands on the bar); the picked row's items
 /// marked to pulse (`pulse`: `animate` gives them their block's colour in the frame they're made, as it
 /// runs after `build`), its texts in white for it to darken.
 fn session_row(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, row: &GameMenu, corner: Vec2, (name, map): (&str, &str),
                pulse: Option<RowPulse>) {
+    let mut made = vec![];
     for item in &row.items {
-        match &item.kind {
-            ItemKind::Picture { piece: Some(pc), .. } => {
-                let Some((image, own)) = cm.images.get(&pc.texture) else { continue };
-                let size = if pc.stretched { pc.size } else { *own };
-                let e = campaign::picture(commands, screen, image, corner + item.at + pc.at, size, campaign::rgba(pc.color), false, !pc.flipped);
-                if let Some(p) = pulse {
-                    commands.entity(e).insert(p);
-                }
-            }
-            ItemKind::Text(_) => {
-                let text = match item.name {
-                    I_ROW_NAME => name,
-                    I_ROW_MAP => map,
-                    _ => continue,
-                };
-                let colour = if pulse.is_some() { Color::WHITE } else { NORMAL };
-                for e in endmenu::text_item(commands, screen, corner, item, &MenuStyle::default(), text, Some(vec![colour]), 0.0) {
-                    if let Some(p) = pulse {
-                        commands.entity(e).insert(p);
-                    }
-                }
-            }
-            _ => {}
+        let ItemKind::Picture { piece: Some(pc), .. } = &item.kind else { continue };
+        let Some((image, own)) = cm.images.get(&pc.texture) else { continue };
+        let size = if pc.stretched { pc.size } else { *own };
+        made.push(campaign::picture(commands, screen, image, corner + item.at + pc.at, size, campaign::rgba(pc.color), false, !pc.flipped));
+    }
+    let colour = if pulse.is_some() { Color::WHITE } else { NORMAL };
+    for item in &row.items {
+        let text = match (&item.kind, item.name) {
+            (ItemKind::Text(_), I_ROW_NAME) => name,
+            (ItemKind::Text(_), I_ROW_MAP) => map,
+            _ => continue,
+        };
+        made.extend(endmenu::text_item(commands, screen, corner, item, &MenuStyle::default(), text, Some(vec![colour]), 0.0));
+    }
+    if let Some(p) = pulse {
+        for e in made {
+            commands.entity(e).insert(p);
         }
     }
 }
@@ -718,9 +739,8 @@ pub fn for_shot(menu: &mut Menu, which: &str, pick: Option<usize>, cm: Option<&C
         menu.main = MAIN.iter().position(|m| m.0 == Say::Game(S_CAMPAIGN)).unwrap_or(0);
         menu.path = campaign::joining_path();
     }
-    let mut join = Join { sessions: sessions_hook(), opening: menu.join.opening.wrapping_add(1), since: now, ..default() };
-    join.window.pick(0, join.sessions.len(), shown(cm));
-    menu.join = join;
+    menu.join = Join { opening: menu.join.opening, since: now, ..default() };
+    relist(menu, mode, cm);
     menu.screen = Screen::Join(match which {
         "join_code" => Page::Code(mode),
         "join_peers" => Page::Peers(mode),
@@ -806,8 +826,8 @@ mod tests {
             let strings: HashMap<u32, String> = (0..36).map(|k| (0x100 + k, format!("{} x", (b'A' + (k % 26) as u8) as char))).collect();
             match page {
                 Page::List(mode) => list_input(&mut commands, &mut menu, &asked, &sfx, None, mode, now),
-                Page::Code(mode) => code_input(&mut commands, &mut menu, &asked, &sfx, &strings, &keyboard(), mode),
-                _ => answer(&mut commands, &mut menu, &asked, &sfx, page, now),
+                Page::Code(mode) => code_input(&mut commands, &mut menu, &asked, &sfx, &strings, &keyboard(), mode, None),
+                _ => answer(&mut commands, &mut menu, &asked, &sfx, page, None, now),
             }
         }).expect("input");
         world.remove_resource::<Menu>().expect("menu")
@@ -872,12 +892,16 @@ mod tests {
     }
 
     /// The client's WAITING FOR PEERS: A does nothing; its box comes after OWN_WAIT on the menu's
-    /// clock and its A goes back to the list; B asks to leave, whose A goes back to the list and whose
-    /// B back to the page, its wait started again.
+    /// clock and its A goes back to the list, searched again (the first row picked, the pulse afresh);
+    /// B asks to leave, whose A goes back to the list and whose B back to the page, its wait started
+    /// again.
     #[test]
     fn the_client_waits_then_gives_up() {
         let dm = Mode::Deathmatch;
         let mut menu = listing(2, dm);
+        menu.join.pick = 1;
+        menu.join.window.pick(1, 2, 3);
+        let opening = menu.join.opening;
         menu.screen = Screen::Join(Page::Peers(dm));
         menu.join.since = 1.0;
         menu = run(menu, Page::Peers(dm), Asked { select: true, ..default() }, 2.0);
@@ -889,6 +913,7 @@ mod tests {
         assert_eq!(waited(&menu, 99.0), None, "the box is up");
         menu = run(menu, Page::PeersBox(dm), Asked { select: true, ..default() }, 0.0);
         assert_eq!(menu.screen, Screen::Join(Page::List(dm)));
+        assert_eq!((menu.join.pick, menu.join.window.top(), menu.join.opening), (0, 0, opening + 1), "the list searched again");
         menu.screen = Screen::Join(Page::Peers(dm));
         menu = run(menu, Page::Peers(dm), Asked { back: true, ..default() }, 0.0);
         assert_eq!(menu.screen, Screen::Join(Page::Leave(dm)));
