@@ -368,19 +368,70 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     line `match over: <kills> kill(s) in <s> s (the <time limit|score limit>): back to the menu`. Under `BF_CAPTURE` without `BF_MENU_PRESS`
     the demo quits instead (the line ends `the capture ends here`; #432, `testtools/captures.md`).
     The other team's squad (`play_bots.rs` `spawn_enemy`) is four `Player`s of the squad TEAM 2
-    picked, on the team table's TEAM1 (3), set to fight: they stand at the map's start points after
-    the player's, walk in on an enemy they see and fire. The game's table makes TEAM1-TEAM3
+    picked, on the team table's TEAM1 (3), set to fight: they start on team 1's start points (below),
+    walk in on an enemy they see and fire. The game's table makes TEAM1-TEAM3
     hostile to each other but not to the squad's 0, so a match with squads adds that hostile
     (`damage::set_bot_match`, the demo's rule) while its map plays, which the crosshair, the radar,
     the AI's targets and damage all follow; their deaths are the player's side's kills. In squad
     deathmatch a **round** ends when one squad has nobody left: the next round starts at once,
-    both squads back at the map's start points as fresh characters of their types, the clock and
-    the tally going on (the line `match: round <n>: <side> wiped: the next round`; a deathmatch
-    has no round). A map
+    both squads back as fresh characters of their types where the match's start put them, the
+    sides swapped every other round (below), the clock and the tally going on (the line
+    `match: round <n>: <side> wiped: the next round`; a deathmatch has no round). A map
     started any other way (`BF_MAP`, the test tools, the map editor) has no rules, and a mission's
     map never sees them (`damage::multiplayer_map`). The rules page's BOT SQUADS (deathmatch) and
     `BF_MATCH`'s bot squads (a match started without the front end) add one to three squads of bots
     (`play_bots.rs` `spawn`), on TEAM1-TEAM3.
+  * **Where the squads start** (#792, `play_bots.rs` `start_match`): each squad together, and the
+    squads as far apart as the map's start points allow, by the game's two rules for placing its
+    players. Before #792 the bots and the other team's squad stood on the map's points in list
+    order right after the player's: the squads 2 to 4 m apart on an sdm map (three of the other
+    team's four on team 0's points) and 8 to 49 m on an mp map, in sight of each other from the
+    start in most of the set-ups checked (the table in the checks below).
+    * **A squad deathmatch's teams** (`TEAM_POINTS`): the game puts member M of team T on the start
+      point named `start_point<T><M>` (the mode's set-up FUN_00088490 makes each member's record
+      with FUN_000884b0, which writes the team's and the member's digits over "start_point00", and
+      FUN_0008b300 makes the member there). Every sdm map has team 0's four (start_point00-03),
+      within 10.1 m of each other, and team 1's (start_point10-13) together somewhere else, so the
+      player's squad starts on team 0's, each member on the point of its number on the squad page
+      (the player on its member's: member 3, the one a map started with `BF_MAP` gives it, on
+      start_point03), and the other team's squad on team 1's. That the squad page's member M is the
+      mode's entry M (FUN_00088610 walks the team's four) is an inference: what fills the mode's
+      entries isn't traced. The player's squad is always team 0: `Rules` carries no team the
+      player joined (the join page puts its team's squad first, whichever it was). A team's points
+      with someone within 12 m of them are left for the rule below.
+    * **A squad with no team points** (a bot squad, and the other team's squad on an mp map, whose
+      start_point10-13 are a deathmatch's, tens of metres apart) starts where the game respawns a
+      deathmatch player (the player manager's 0x8d530: the start point whose nearest other
+      player's character is the farthest, FUN_0008d690's 3D distance; the earlier point on a tie):
+      its first on the free point farthest from everyone placed before it, the others on the free
+      points within 12 m of that one (in 3D: mp1's start_point14 and start_point15 are 10.0 m
+      apart, 6.6 m of it height, so a squad there starts on two levels), nearest first, and past
+      them in formation round it, as the player's squad stands round the player (Reloaded's own
+      grouping: the game places single players). A point is one character's; a map with fewer free
+      points than squads starts the rest on the farthest point again, in formation round it.
+    * **The player** otherwise starts where it always has, on the map's first point (on an mp map
+      start_point0, where the game's deathmatch puts its player 1: 0x89230's table at 0x3f7ef0),
+      its squad in formation round it: alone in a deathmatch, with its squad on an mp map (no team
+      points), and where `BF_START`, `BF_TEST_GOTO` or a squad spawn-trigger puts it; the other
+      squads spread from there.
+    * **The rounds** (`next_round`, `play_bots.rs` `start_round`): a squad deathmatch's next round
+      starts the squads it makes again by the same plan, the sides swapped every other round where
+      the player's squad took its team's points, as the game's next round swaps them (FUN_00088980
+      flips the mode's side bit before both teams are made again, and FUN_000884b0 then gives team
+      T team 1 - T's points): round 2 puts the player's squad on start_point10-13 (member M on
+      start_point1M) and the other team's on start_point00-03, round 3 puts them back. Each
+      character of the player's side goes by its own member number, whoever control was handed to
+      (`MatchStart`). A side with no team points starts each round where it started the match,
+      each character where it stood. Before, a round put everyone on the map's points in list
+      order: the player on start_point00 instead of its member's point, and on an mp map its squad
+      split over the map (mp1: start_point1, 10, 11).
+    * The log has a line per squad and the least distance between two (3D, nearest characters):
+      `starts: <squad>: <its points by name and list number>, <team T's points | the farthest point
+      from those before it>; <d> m from <the nearest squad placed before it>` and `starts: the
+      squads <d> m apart at the least (<a> and <b>)`; the player's side off team points as
+      `<the player's point or place>, <n> round <the point its squad stands round>, its own start`;
+      at a round, `starts: round <n>: ...` (`where it started the match` for a side off team
+      points).
   * Test hooks: `BF_MENU_SCREEN=dm_type` or `sdm_type` (#785: the mode's panel, `BF_MENU_PICK=0|1|2`
     the button it's on: the local match, HOST SESSION, JOIN SESSION; HOST SESSION's pages are
     `host_name` and `peers`, #788, below), `setup`, `teams` or `members`
@@ -391,12 +442,19 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     (its `p2:` to `p4:` presses a simulated pad's each, #787: `p2:start@9.5` wakes a quadrant; with
     the hook the devices there are those it names, device 1 and each `p<n>` in it, not the machine's
     keyboard or pads), `BF_JOIN_LOG=1` printing each join page press (`join: p2 Woke on quadrant 2`,
-    `join: p1 Refused(Some(3827185172)) on quadrant 1`, the line's id in decimal) and the roster of
+    `join: p1 Refused(h_e41e3614) on quadrant 1`, a refusal's line by its id) and the roster of
     two to four ready, `BF_CAPTURE` for their frames; `BF_MATCH="<minutes>,<kills>,<squads>,<team 1>,<team 2>"`
-    (e.g. `0.05,-,1` for three seconds and a bot squad, `0.5,-,0,1,2` for Brute Force's squad
-    against the Feral Hunting Pack's) gives a map started with `BF_MAP` those limits, bot squads
+    (e.g. `0.05,-,1` for three seconds and a bot squad, `0.5,-,0,1,2` for the Feral Hunting
+    Pack's squad against the Shrike Raiders', the squad page's rows from 0: `0.5,-,0,0,1` is Brute
+    Force's against the Feral Hunting Pack's) gives a map started with `BF_MAP` those limits, bot squads
     and squads, `-` for none, so a match can be run without the front end; `BF_MATCH_KILLS=<kills>`
-    credits the match that many at its start.
+    credits the match that many at its start; `BF_BOTS_START=<n>` (#792) starts the bot squads and
+    the other team's squad as before #792, on the map's points in list order from point n on (the
+    bot squads first, the other team's after them), and the player's side where it started then,
+    for the recipes written before #792 that put the player beside the bots (`BF_BOTS_START=1`;
+    a squad deathmatch's rounds then start as before #792 too); `BF_MATCH_ROUND=<s>[,<s>...]`
+    (#792) brings a squad deathmatch's next round on at those times of the match's clock, as a
+    wiped squad would (the line `match: round <n>: BF_MATCH_ROUND: the next round`).
 * <a id="host-session"></a>**HOST SESSION** (#788, `play_host_menu.rs`, `play_text_entry.rs`; the
   product owner's D2, D4 and D5 on epic #784): the host's path from the mode's panel or CAMPAIGN
   TYPE, up to **WAITING FOR PEERS**, where it stops: the network is a stub (no sockets; #612 wires
@@ -1300,10 +1358,22 @@ BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;down@4.5;a@5.5;b@6.5;a@7.5;down@8.5;a@
 # a deathmatch on mp1 with one bot squad (#785): SCORE LIMIT 5, BOT SQUADS at its default, 1; four
 # kills credited, the player put beside the squad's fourth start point firing at the nearest
 # hostile: the log's `bots: squad 1 of 1` and `match over: 5 kills in ... s (the score limit)`, back
-# on SELECT MISSION
-BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;right@6.5;a@7.5;a@8.5;a@9.5;a@10.5;a@11.5" \
+# on SELECT MISSION (BF_BOTS_START=1, since #792: the bots on the points after the player's, as
+# they started then; without it they start on the point farthest from him, start_point3)
+BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;right@6.5;a@7.5;a@8.5;a@9.5;a@10.5;a@11.5" BF_BOTS_START=1 \
   BF_MATCH_KILLS=4 BF_TEST_WARP="2,me,10,-18,-125,22" BF_TEST_AIM_HOSTILE=3 BF_TEST_HEALTH=5000 BF_MENU_FRAMES=330 \
   BF_CAPTURE=cap BF_CAPTURE_EVERY=5 BF_CAPTURE_FRAMES=900 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# where the squads start (#792): the log's `starts:` lines and the least distance between two squads,
+# on any multiplayer map: a deathmatch with three bot squads, then a squad deathmatch (the Feral
+# Hunting Pack's squad against the Shrike Raiders': the squad page's rows 1 and 2, Brute Force's
+# row 0); BF_SIGHT_LOG=1 shows who sees whom from the start
+BF_MAP=mp1 BF_DEATHMATCH=1 BF_MATCH=0.5,-,3 BF_SIGHT_LOG=1 BF_CAPTURE=cap BF_CAPTURE_FRAMES=45 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+BF_MAP=sdm_e34 BF_MATCH=0.5,-,0,1,2 BF_SIGHT_LOG=1 BF_CAPTURE=cap BF_CAPTURE_FRAMES=45 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# a squad deathmatch's rounds (#792): rounds 2 and 3 brought on at 1 s and 2 s with nobody dead,
+# the log's `starts: round <n>: ...` lines (round 2 the sides swapped, round 3 back); BF_VIEW_AT
+# looks down on team 1's points from the south, the other team's squad there, then the player's
+BF_MAP=sdm_e34 BF_MATCH=0.5,-,0,1,2 BF_MATCH_ROUND=1,2 BF_CAPTURE=cap BF_CAPTURE_FRAMES=45 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+BF_MAP=sdm_e34 BF_MATCH=0.5,-,0,1,2 BF_MATCH_ROUND=1,2 BF_VIEW_AT=-79,36,14,0,-27 BF_CAPTURE=cap BF_CAPTURE_FRAMES=45 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # screenshots: DEATHMATCH TYPE on HOST SESSION; DEATHMATCH RULES (BF_MENU_PICK=1: SQUAD DEATHMATCH's);
 # SELECT SQUAD; JOIN DEATHMATCH (BF_MENU_PICK=1: JOIN SQUAD DEATHMATCH), each title whole at 240
 BF_MENU_SCREEN=dm_type BF_MENU_PICK=1 BF_MENU_SHOT=panel.png BF_MENU_SHOT_FRAME=200 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
@@ -1566,6 +1636,95 @@ the records', set beside CAMPAIGN TYPE's in #28's take01 (8.0 s and 10.0 s), whi
   on HOST SESSION its box, the walks with the panel and the box in them.
 * Not tried: the mouse on the panel (`BF_BACKGROUND` drops it), real keys and pad; not heard: the
   sounds (`BF_MUTE`).
+
+Where the squads start was checked that way (#792; the recipe above on each multiplayer map, 45
+frames, `BF_SIGHT_LOG=1`): a deathmatch with one bot squad (`BF_DEATHMATCH=1 BF_MATCH=0.5,-,1`, the
+front end's default) and with three (`0.5,-,3`), a squad deathmatch (`0.5,-,0,1,2`) and one with two
+bot squads besides (`0.5,-,2,1,2`, which only `BF_MATCH` gives). The least distance between two
+squads (m, the log's last `starts:` line), before #792 (the same build with `BF_BOTS_START=1`, which
+gives main's frames: below) → after; a star where a character made a contact in the first 3 s (the
+sight log's `a contact:`, `sees unit` or `identifies`):
+
+| map | points | deathmatch, 1 bot squad | deathmatch, 3 bot squads | squad deathmatch | squad deathmatch + 2 bot squads |
+|---|---|---|---|---|---|
+| mp1 | 16 | 19.7 → 59.4 | 7.8* → 28.3* | 15.0* → 57.4 | 7.8* → 28.3* |
+| mp2 | 15 | 29.8 → 89.8 | 7.6* → 50.4 | 29.8 → 89.8 | 7.6* → 50.4 |
+| mp3 | 16 | 25.9 → 67.9 | 9.8 → 33.8* | 25.9 → 66.4* | 9.8 → 29.7* |
+| mp4 | 16 | 49.4 → 143.3 | 18.3* → 89.5 | 49.4 → 143.3 | 18.3* → 89.5 |
+| mp6 | 16 | 46.9 → 106.8 | 11.7* → 52.7 | 45.1 → 106.8 | 11.7* → 52.7* |
+| mp7 | 16 | 37.0 → 92.8 | 16.7* → 63.0* | 37.0 → 92.8 | 16.7* → 63.0 |
+| mp8 | 16 | 28.8 → 137.7 | 11.5* → 97.1 | 27.6 → 137.7 | 11.5* → 97.1 |
+| sdm_e01 | 15 | 4.1 → 129.0 | 3.5* → 67.7 | 2.4* → 67.6 | 2.4* → 67.6 |
+| sdm_e10 | 17 | 4.3 → 210.9 | 4.3* → 114.1 | 2.5* → 108.8 | 2.5* → 108.8 |
+| sdm_e13 | 16 | 6.0 → 212.0 | 4.4* → 93.6 | 4.1* → 206.6 | 4.1* → 93.6 |
+| sdm_e34 | 15 | 2.9 → 89.5 | 2.8* → 47.3 | 2.3* → 85.7 | 2.3* → 46.0 |
+| sdm_e40 | 26 | 4.7* → 455.5 | 2.3* → 182.0 | 3.3* → 423.2 | 2.3* → 192.0 |
+| sdm_m03 | 16 | 3.4 → 308.8 | 3.3* → 101.6 | 2.3* → 306.6 | 2.3* → 101.6 |
+| sdm_m07 | 19 | 4.0 → 278.9 | 2.6* → 127.1 | 2.1* → 265.2 | 2.1* → 115.3 |
+
+* **Together and apart**: every squad deathmatch on an sdm map puts the player's squad on
+  start_point00-03 (the player, member 3, on start_point03) and the other team's on
+  start_point10-13, 68 to 423 m apart, nobody in sight in the first 3 s; before, three of the
+  other team's four stood on team 0's points, 2 to 4 m from the player's squad, in contact from
+  the first frame. On the mp maps the other team's squad, and every bot squad, starts on the point
+  farthest from those before it, with the free points within 12 m of it (mp1's start_point14 and
+  start_point15, mp3's start_point6, 8 and 10) or in formation round it.
+* **Still in sight from the start**: mp1 and mp3 with four squads (the bots 28 to 34 m apart) and
+  mp3's squad deathmatch (66 m), maps whose 16 points all lie within 91 m of each other, and mp6
+  and mp7 in one of their two four-squad set-ups each (53 and 63 m; their widest pairs 123 and
+  117 m): the bots' sight is 80 m (x1.15 a contact), so distance alone can't keep four squads out
+  of sight there; that would take the sight lines between the points. Picking the points one
+  squad at a time (the game's rule) isn't always the widest spread either: on mp1 three bot squads'
+  first points can stand 51 m apart where this rule gives 38 (the same on 9 of the 14 maps; sdm_e13
+  110 against 98, sdm_e40 198 against 182).
+* **The frames**: sdm_e40's squad deathmatch (60 frames): the player on start_point03 on the beach,
+  no one else in view, the radar empty, the other team 423 m off (main's, the same hooks: the
+  Shrike Raiders round the player in frame 10, a red dot on the radar, the fight on by frame 59,
+  his health down). sdm_e34's: the player's four
+  together in the start pit (`BF_VIEW_AT=3.5,44,50,0,-27`, frame 19) and the Shrike Raiders' four
+  on start_point10-13 in the base (`BF_VIEW_AT=-79.2,37,9,0,-55`, frame 19), 85.7 m apart. mp1's
+  deathmatch with the default bot squad: the four on start_point3 and round it, on the walk among
+  the palms (`BF_VIEW_AT=-14.75,33,44,0,-27`, frame 19), 59.4 m from the player; no contact in 4 s.
+* **Repeatable** (#240): sdm_e40's squad deathmatch run twice, `capture_diff.py frames`: 0 of 60
+  differ.
+* **Against main** (379b727, `capture_diff.py frames`): with `BF_BOTS_START=1`, sdm_e34's squad
+  deathmatch (60 frames) 0 differ, and #558's hummer recipe on sdm_e10 (120 frames, play/vehicles.md)
+  0 differ with the same hit lines; sdm_e34 with no match (40 frames) 0 differ. The same two again
+  once the rounds below were in: 0 of 60 and 0 of 40 differ.
+* **The rounds** (the rounds recipe above, `BF_MATCH_ROUND=1,2`: round 2 at frame 11, round 3 at
+  frame 25): on sdm_e34 round 2 puts the player's squad on start_point13, 10, 11 and 12 (`team 1's
+  points`) and the Shrike Raiders on start_point00-03, 85.7 m apart, and round 3 puts them back on
+  start_point03, 00, 01, 02 and start_point10-13. The player's view is the start pit in frame 5,
+  the base in frame 18 (a Feral Hunting Pack member beside him), the pit again in frame 35; the view
+  over team 1's points (`BF_VIEW_AT=-79,36,14,0,-27`) shows a Shrike Hound there in frames 5 and
+  35 and the Feral Hunting Pack in frame 18. On mp1 (`BF_MATCH_ROUND=1`, 30 frames) round 2 starts
+  the player on start_point0 and its three in formation round it, where they started (before #792:
+  the three on start_point1, 10 and 11, across the map), the Shrike Raiders on start_point3 and round
+  it, 57.4 m off, as at the start. With `BF_BOTS_START=1` the round starts in list order, as
+  before (`starts: round 2: the player on the map's point 0 and the 7 made again on the points after
+  it`). Run twice: 0 of 45 frames differ. Under `BF_TEST_GOTO` (the player on start_point17) the
+  log reads `start_point17 (11), 3 round start_point00 (0)`, where the squad stands. The radar's
+  portraits show red for about a second after each round starts, with `BF_BOTS_START=1` too: the
+  round's fresh characters (#420's `next_round`), not where they start.
+* **Unit tests** (`play_bots.rs`): the sides swap every other round; each character of the
+  player's side keeps its own member's point after a hand-over, the radar's seats numbering the
+  slots otherwise than the squad page; a side without team points starts each round where it
+  started, each character where it stood.
+* **After the merge with main's 99ee79d** (#786's join page, #788's HOST SESSION; against main's
+  build, `capture_diff.py frames`): sdm_e34's squad deathmatch (45 frames) has the same `starts:`
+  lines (85.7 m) and frames 0-10 as before the merge, the same twice; with `BF_BOTS_START=1`, 0 of
+  45 differ from main's; without a match, 0 of 40. The bot match through the front end (its recipe
+  above: #786's presses and `BF_BOTS_START=1`) starts the bots on start_point1, 10, 11 and 12,
+  19.7 m from the player as before #792, and ends `match over: 5 kills in 16.7 s (the score
+  limit)`: its 51 map frames and the menu frames before the map are main's, the menu frames after
+  it main's two frames later (the return's LOADING, which ends on the machine's time). The
+  deathmatch walk through the front end (the DM recipe above) starts BOT SQUADS' default squad on
+  start_point3 and round it, 59.4 m off (`starts: bot squad 1: start_point3 (9), 3 round it`): its
+  10 map frames are main's (the bots out of sight in both), and after the map the same screens
+  follow, its return's LOADING shorter on this run. The rounds recipe gives the same round lines.
+* Unit tests (`cargo test --bin bf_play play_bots`): the teams on their own points whatever the
+  member order, bot squads far apart and each together, an mp map's start_point10-13 no team's, a
+  map with fewer points than squads, `BF_BOTS_START`'s numbering, the log's point names.
 
 The match's join page and SELECT SQUAD were checked that way (#786; `BF_MUTE=1 BF_BACKGROUND=1`,
 1280 × 720 frames). No take shows the game's match join pages or its SELECT SQUAD (the multiplayer
