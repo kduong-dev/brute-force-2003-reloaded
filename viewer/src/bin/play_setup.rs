@@ -552,9 +552,13 @@ fn fold(name: &std::ffi::OsStr) -> String {
 }
 
 /// `path` as the system finds it (#825): `fs::canonicalize` of the nearest folder of it that is there,
-/// which follows a symbolic link, a junction, a `subst` or mapped drive, or a short name to the folder it
-/// leads to, then the rest of the path (not there yet) after it. The path as it is when none of it is
-/// there. Reads the disk, so a page doesn't ask it as it is drawn: the survey's thread does (`nesting`).
+/// which follows a symbolic link, a junction, a `subst` drive or a short name to the folder it leads to,
+/// then the rest of the path (not there yet) after it. The path as it is when none of it is there. A
+/// share stays a share: a path through one (`\\server\share\...`, or a drive mapped to one) comes back
+/// as `\\?\UNC\server\share\...`, never as the folder the share is of. So a path to a folder of this PC
+/// through a share (`\\localhost\C$\Games\...`, or a share of `C:\Games`) isn't taken for that folder,
+/// and one in or around the folder in use that way isn't caught (#825's review). Reads the disk, so a
+/// page doesn't ask it as it is drawn: the survey's thread does, and `start_copy` once (`nesting`).
 fn real(path: &Path) -> PathBuf {
     let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
     let mut rest = Vec::new();
@@ -604,7 +608,8 @@ fn nest_of(folder: &[String], current: &[String]) -> Option<Nest> {
 /// (`names`: any case, `/` or `\`, a trailing separator, a `\\?\` prefix), then as the system finds them
 /// (`real`), so a path that looks apart but leads into it through a link or a `subst` drive is caught,
 /// and so is one that looks inside it but leads out (refused too: the player sees it in the old folder).
-/// None when both find them apart. Reads the disk: the survey's thread asks it.
+/// None when both find them apart (a path through a share to this PC's folder too: `real`). Reads the
+/// disk: the survey's thread asks it, and `start_copy` once as the copy starts.
 fn nesting(folder: &Path, current: &Path) -> Option<Nest> {
     nest_of(&names(folder), &names(current)).or_else(|| nest_of(&names(&real(folder)), &names(&real(current))))
 }
@@ -619,6 +624,15 @@ fn under(path: &Path, dir: &Path) -> bool {
 /// Whether two paths name one folder, by their names (`under` both ways).
 fn same_folder(a: &Path, b: &Path) -> bool {
     under(a, b) && under(b, a)
+}
+
+/// Whether the folder page offers "Use the usual place" (`usual`, game_dir.rs `default_home`): not when it
+/// is the folder chosen already, nor, for OPTIONS' Game Folder, when it is the folder in use (`current`),
+/// holds it or is in it, which the survey always refuses (`Refusal::InUse`; #825's review: with the files
+/// in `game\Brute Force`, `game` was offered and refused as holding them). By the names alone (`nest_of`),
+/// as the page asks it each time it is drawn: a link into the folder in use is the survey's to refuse.
+fn offers_usual(usual: &Path, chosen: Option<&Path>, current: Option<&Path>) -> bool {
+    chosen.is_none_or(|f| !same_folder(f, usual)) && current.is_none_or(|c| nest_of(&names(usual), &names(c)).is_none())
 }
 
 /// Whether `folder` is one of Windows' own (Program Files, the Windows folder: the environment's
@@ -1758,9 +1772,17 @@ impl Setup {
             return;
         }
         // (#825: never into the folder in use, one in it or one around it, whatever led here; the survey
-        // refused it first, and Next stayed off)
+        // refused it first, and Next stayed off. Refused here (a link made since the survey, say), the
+        // folder's page comes back and looks at the folder again, so the page says why, not a press that
+        // does nothing: #825's review)
         if let Some(nest) = self.in_use().and_then(|current| nesting(&folder, current)) {
-            println!("setup: no copy into {}: it is the folder in use, in it or around it ({nest:?})", game_dir::shown(&folder));
+            println!("setup: no copy into {}: it is the folder in use, in it or around it ({nest:?}): back to the folder's page",
+                     game_dir::shown(&folder));
+            self.survey = None;
+            self.seen.retain(|m| !matches!(*m, "surveyed" | "refused"));
+            self.copy = None;
+            self.status = None;
+            self.go(Page::Folder);
             return;
         }
         let work = self.surveyed().map_or_else(Work::default, |s| {
@@ -2330,7 +2352,8 @@ impl Setup {
         let browsing = self.picking.is_some();
         c.actions.push(Button::new(BROWSE, "Browse...").enabled(!hook && !browsing));
         let default = game_dir::default_home();
-        if !hook && default.as_ref().is_some_and(|d| self.folder.as_ref().is_none_or(|(f, _)| !same_folder(f, d)) && current.is_none_or(|c| !same_folder(c, d))) {
+        let chosen = self.folder.as_ref().map(|(f, _)| f.as_path());
+        if !hook && default.as_ref().is_some_and(|d| offers_usual(d, chosen, current.map(PathBuf::as_path))) {
             c.actions.push(Button::new(DEFAULT, "Use the usual place").enabled(!browsing));
         }
         if browsing {
@@ -2551,14 +2574,15 @@ impl Setup {
 /// The first page when the files aren't in the folder the install file names (`Came::Gone`, #801's review:
 /// a returning player whose drive is unplugged): that folder, what is wrong with it (its drive isn't there,
 /// it isn't there, or it is there without the files; or, the page being drawn again as things change, that
-/// the files are there again: #825, where it said they weren't), Look again (the boot reads again, the page
-/// saying so with its buttons off while it does, `Setup::content`, and this page comes back if they still
-/// aren't there, `missed` then saying that it looked: #825; the focus starts on it, `default_focus`, as the
-/// page says to press it), and Next to set them up again. Reloaded's own words.
+/// the files look to be there again: #825, where it said they weren't. "Look to be": the page sees only
+/// their key file, which may not read, #825's review; Look again's boot reads it), Look again (the boot
+/// reads again, the page saying so with its buttons off while it does, `Setup::content`, and this page
+/// comes back if they still aren't there, `missed` then saying that it looked: #825; the focus starts on
+/// it, `default_focus`, as the page says to press it), and Next to set them up again. Reloaded's own words.
 fn gone(folder: &Path, missed: bool, c: &mut Content) {
     // (the lookup's own test of a copy: its key file, game_dir.rs)
     let back = folder.join(DATA).join(KEY).is_file();
-    c.title = if back { "The game's files are back" } else { "The game's files aren't there" }.into();
+    c.title = if back { "The game's files look to be back" } else { "The game's files aren't there" }.into();
     let reads = if back { "Reloaded reads them from this folder:" } else { "Reloaded reads them from this folder, and can't find them there now:" };
     c.lines.push((Look::Text, reads.into()));
     c.lines.push((Look::Path, game_dir::shown(folder)));
@@ -2568,7 +2592,7 @@ fn gone(folder: &Path, missed: bool, c: &mut Content) {
     } else if !folder.is_dir() {
         (Look::Warn, "That folder isn't there now: it was moved, renamed or deleted. If you moved it back, press Look again.".to_string())
     } else if back {
-        (Look::Good, "The game's files are in it again: press Look again.".to_string())
+        (Look::Good, "The game's files look to be in it again: press Look again.".to_string())
     } else {
         (Look::Warn, "The folder is there, but the game's files aren't in it now. If you put them back, press Look again.".to_string())
     });
@@ -2818,12 +2842,13 @@ mod tests {
         assert_eq!(way_on(&empty.nav), Some(NEXT));
         let missed = page(&dir.join("empty"), true);
         assert_eq!(missed.lines[3], (Look::Note, "Reloaded looked again: they still aren't there.".to_string()), "under what is wrong");
-        // (the files put back while the page is up: it says so, and not that they aren't there, #825)
+        // (the files put back while the page is up: it says they look to be, and not that they aren't there,
+        // #825; "look to be", as a key file that doesn't read, as this one, says so too: #825's review)
         std::fs::create_dir_all(dir.join("back").join(DATA)).unwrap();
         std::fs::write(dir.join("back").join(DATA).join(KEY), "x").unwrap();
         let back = page(&dir.join("back"), true);
-        assert_eq!(back.title, "The game's files are back");
-        assert_eq!(back.lines[2], (Look::Good, "The game's files are in it again: press Look again.".to_string()));
+        assert_eq!(back.title, "The game's files look to be back");
+        assert_eq!(back.lines[2], (Look::Good, "The game's files look to be in it again: press Look again.".to_string()));
         assert!(!back.lines.iter().any(|(_, t)| t.contains("still aren't") || t.contains("can't find")), "{:?}", back.lines);
         assert_eq!(back.nav.iter().map(|b| b.id).collect::<Vec<_>>(), [QUIT, LOOK_AGAIN, NEXT]);
         let _ = std::fs::remove_dir_all(&dir);
@@ -3039,6 +3064,51 @@ mod tests {
         }
         assert!(old.join(DATA).is_dir(), "the junction's folder kept");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A copy `start_copy` refuses though the survey let it through (#825's review: a link made since the
+    /// survey, say, that leads the folder into the one in use): no copy and nothing made, and the folder's
+    /// page again with its survey dropped, so the page looks again and says why.
+    #[test]
+    fn a_copy_refused_at_its_start() {
+        let dir = std::env::temp_dir().join(format!("bf_setup_late_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let old = dir.join("old");
+        std::fs::create_dir_all(old.join(DATA)).unwrap();
+        let source = dir.join("Brute Force.iso");
+        let folder = old.join(DATA).join(SUBFOLDER);
+        let picked = Some((folder.clone(), How::Picked { made: true }));
+        let mut setup = Setup::new(Entity::PLACEHOLDER, Came::Change { current: old.clone() }, picked, None);
+        setup.source = Some(source.clone());
+        setup.report = Some(Ok(bare_report(source.clone())));
+        // (the survey as it was while the folder looked apart from the one in use)
+        setup.survey = Some(Survey { source, folder: folder.clone(), refused: None, plan: None, movies: Sizes::default(), demos: Sizes::default(),
+                                     cloud: false });
+        setup.seen.push("surveyed");
+        setup.go(Page::Ffmpeg);
+        setup.start_copy(&mut World::new());
+        assert_eq!(setup.page, Page::Folder);
+        assert!(setup.copy.is_none() && setup.survey.is_none(), "no copy, and the survey dropped");
+        assert!(!setup.seen.contains(&"surveyed"), "the page's look may come again");
+        assert!(!folder.exists(), "nothing made");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// "Use the usual place" only where it can be used (#825's review): not the folder chosen already; for
+    /// OPTIONS' Game Folder, not the folder in use, one holding it (the files in `game\Brute Force`: `game`
+    /// would be refused as holding them) or one in it; a folder whose name only starts the same is apart.
+    #[test]
+    fn the_usual_place_offered() {
+        let exe = std::env::temp_dir().join("bf_setup_usual").join("Reloaded");
+        let usual = exe.join("game");
+        assert!(offers_usual(&usual, None, None), "the first-run setup, nothing chosen");
+        assert!(!offers_usual(&usual, Some(&usual), None), "chosen already");
+        assert!(offers_usual(&usual, Some(&exe.join("other")), None));
+        assert!(!offers_usual(&usual, None, Some(&usual)), "the folder in use");
+        assert!(!offers_usual(&usual, None, Some(&usual.join(SUBFOLDER))), "the files in game\\Brute Force");
+        assert!(!offers_usual(&usual, None, Some(&exe)), "the usual place in the folder in use");
+        assert!(offers_usual(&usual, None, Some(&exe.join("game2"))), "a name that starts the same");
+        assert!(offers_usual(&usual, Some(&exe.join("other")), Some(&exe.join("Games").join(SUBFOLDER))), "apart");
     }
 
     /// The third page's refusals and room: a folder in the way, a drive that isn't there, a folder with

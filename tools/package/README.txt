@@ -146,8 +146,9 @@ Reporting a bug
 Open an issue at
 https://github.com/kduong-dev/brute-force-2003-reloaded/issues
 saying what you did and what happened, and attach logs\latest.log from
-Reloaded's folder (or logs\previous.log, if Reloaded was started again since,
-or the newest logs\latest-<number>.log, if there is one).
+Reloaded's folder (or logs\previous.log, if Reloaded was started again since).
+Attach a logs\latest-<number>.log only if it is newer than latest.log:
+Reloaded never deletes those, so an older one is from an earlier run.
 
 
 Licence

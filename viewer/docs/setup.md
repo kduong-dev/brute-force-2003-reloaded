@@ -63,17 +63,19 @@ its buttons (Browse ..., in the body) and Back and the way on in the row under t
      Look again."; then Next to set them up again. Quit, **Look again** (in focus: the boot reads again,
      and this page comes back if they still aren't there) and Next. Not with `BF_GAME_DIR` set (its own
      folder is the lookup's then). The page looks at the folder each frame it is up (`gone`), so files
-     put back while it is up are seen at once: "The game's files are back", "Reloaded reads them from this
-     folder:", the folder, and "The game's files are in it again: press Look again." in green (#825:
-     before, it went on saying the folder was there without them). While Look again's boot runs (#825),
-     the page says "Looking for the game's files...", Look again says "Looking...", and none of its
-     buttons can be pressed, as the last page's Play while its boot runs (`Again::Looking`): a second
-     press can't start a second boot, nor Next a page the first boot's answer would undo. When the files
-     are back, the title comes in; when they still aren't there, the page comes back saying "Reloaded
-     looked again: they still aren't there." under what is wrong (`Again::Missed`): that boot comes back
-     at once (a frame or two), and the page would look as it did before the press. (The buttons were off
-     during a boot before #825 too, under "Starting the game...", `Setup::content`; #825 gave Look again
-     its own words, and the line after.)
+     put back while it is up are seen at once: "The game's files look to be back", "Reloaded reads them
+     from this folder:", the folder, and "The game's files look to be in it again: press Look again." in
+     green (#825: before, it went on saying the folder was there without them). "Look to be" (#825's
+     review): the page sees only their key file, `data\common.tgz`, which may not read; Look again's boot
+     reads it, and one that doesn't read gives "The game's files need copying again". While Look again's
+     boot runs (#825), the page says "Looking for the game's files...", Look again says "Looking...", and
+     none of its buttons can be pressed, as the last page's Play while its boot runs (`Again::Looking`): a
+     second press can't start a second boot, nor Next a page the first boot's answer would undo. When the
+     files are back, the title comes in; when they still aren't there, the page comes back saying
+     "Reloaded looked again: they still aren't there." under what is wrong (`Again::Missed`): that boot
+     comes back at once (a frame or two), and the page would look as it did before the press. (The buttons
+     were off during a boot before #825 too, under "Starting the game...", `Setup::content`; #825 gave Look
+     again its own words, and the line after.)
 2. **Your Brute Force disc** (`disc_page`): the chosen disc in a box ("No disc chosen yet"), **Browse for
    an image...** and **Browse for a folder...** (Windows' own dialogs: Windows has no dialog that picks a
    file or a folder, so two buttons), and the check's answer, made on a thread with #763's checks
@@ -193,7 +195,9 @@ holds above the legends). A on the row (or a click on its value) opens the setup
 * It opens on **Where the game's files go**, the folder in use named ("The game's files are in this folder
   now:"), with the disc chosen from that folder's import manifest (`import.toml`'s `source`) when that
   image or folder is still there; else on **Your Brute Force disc**, whose Back is **Back to OPTIONS**. Use
-  the usual place shows only when the usual place isn't the folder in use.
+  the usual place shows only when the usual place isn't the folder in use, doesn't hold it and isn't in it
+  (`offers_usual`, #825's review: with the files in `game\Brute Force` it was offered, and always refused
+  as holding them).
 * Refused, with Next off (#825; `Refusal::InUse`, the survey's first look, `nesting`):
   * the folder in use: "That is the folder the game's files are in now", "Choose another folder for them.";
   * **a folder in it** (`<old>\data` picked gives `<old>\data\Brute Force`, the folder holding other
@@ -201,19 +205,24 @@ holds above the legends). A on the row (or a click on its value) opens the setup
     as it is after the copy, and deleting it to free its space would delete the new copy with it. Choose a
     folder outside it." The last page says to delete the old folder when you like (below), which would
     have deleted the new copy with it;
-  * **a folder that holds it** (the usual place `game` when the files are in `game\Brute Force`): "That
-    folder holds the one the game's files are in now", "The new copy would be made around the old one, and
-    the two would mix. Choose a folder that doesn't hold it."
+  * **a folder that holds it** (a folder picked that is used as it is, holding a copy of its own, with the
+    folder in use inside it; or the usual place `game` when the files are in `game\Brute Force`, which the
+    page no longer offers then, above): "That folder holds the one the game's files are in now", "The new
+    copy would be made around the old one, and the two would mix. Choose a folder that doesn't hold it."
 
   Two folders are compared name by name (`names`: made absolute, `.` and `..` worked out, `/` read as `\`,
   a trailing separator, a `\\?\` or `\\?\UNC\` prefix and the case making no difference, so
   `...\Brute Force Two` isn't in `...\Brute Force`), then, when the names find them apart, as the system
   finds them (`real`: `fs::canonicalize` of the nearest part of each that is there), so a folder reached
-  through a junction, a symbolic link or a `subst` drive into the folder in use is refused too. The
-  survey runs on its thread, so the disk is read there, not as the page is drawn. `start_copy` asks again
-  before it copies (a log line, and no copy), whatever led to it. Before #825 only the folder in use was
-  refused, by its path as the messages show it (`game_dir::shown`, in any case): not with a `\\?\` prefix,
-  nor through a link.
+  through a junction, a symbolic link or a `subst` drive into the folder in use is refused too. **Not**
+  one reached through a share to this PC's own folder (`\\localhost\C$\Games\Brute Force\data`, a share of
+  `C:\Games`, or a drive mapped to one): `fs::canonicalize` gives a share's path as `\\?\UNC\...`, never as
+  the folder it is of, so its names stay apart (#825's review). The survey runs on its thread, so the
+  disk is read there, not as the page is drawn. `start_copy` asks again before it copies, whatever led to
+  it (a link made since the survey, say): refused there, there is no copy, and the folder's page comes
+  back and looks at the folder again, so it says why (#825's review: the press did nothing before).
+  Before #825 only the folder in use was refused, by its path as the messages show it
+  (`game_dir::shown`, in any case): not with a `\\?\` prefix, nor through a link.
 * The copy is the first-run setup's: **from the disc**, into the new folder, with the movies and the
   launcher when ffmpeg is there. Not a move of the files in use: a move needs a copy job of its own, over
   files the running menu has open, then a delete of the old folder, which a stop half way would leave in
@@ -408,7 +417,8 @@ Force.iso`, read only: 173 files in 12 s).
   click:look-again;shot:missed@missed;shot:back@1900;click:look-again@2000;shot:looking@booting'`): main's
   page after the missed look was the page before it, pixel for pixel; the branch's says "Reloaded looked
   again: they still aren't there." With the files back, main's went on saying "The folder is there, but
-  the game's files aren't in it now"; the branch's "The game's files are back" and the green line. During
+  the game's files aren't in it now"; the branch's "The game's files are back" and the green line (since
+  "look to be back", the review below). During
   the second look main's said "Starting the game..." with its buttons off; the branch's "Looking for the
   game's files...", Look again "Looking...", Quit and Next off; then the title, exit 0.
 * **The import's first line**: `--import` of an image that isn't there: "Brute Force Reloaded v0.1.0
@@ -417,9 +427,29 @@ Force.iso`, read only: 173 files in 12 s).
   front end (`BF_CAPTURE BF_MENU_PRESS=a@0.5 BF_MENU_FRAMES=60`) and a map (`BF_MAP=sdm_e34
   BF_TEST_GOTO=0,0,0,-20 BF_TEST_FIRE=1 BF_CAPTURE_FRAMES=60`): 0 of 60 and 0 of 60 frames differ.
 
+**#825's review** (the same way, a new scratch copy imported into `game\Brute Force` beside the exe):
+
+* `cargo build --bins`: no warnings. `cargo test -q`: the library's 266 tests (2 ignored) and bf_play's
+  1609 (1 ignored) pass. New: `a_copy_refused_at_its_start` (a folder inside the folder in use that the
+  survey had let through: no copy, nothing made, the folder's page with its survey dropped) and
+  `the_usual_place_offered` (`offers_usual`: not the folder chosen, nor the folder in use, one holding it
+  or one in it; `game2` beside `game` apart); `the_folder_gone` with "look to be".
+* **Use the usual place** with the files in `game\Brute Force`: d5b416f7's folder page offered it, and
+  it was refused as holding them; now it isn't there.
+* **A copy refused as it starts:** `later\x` picked (not there, apart: "Reloaded can write here, and the
+  drive has the room.", Next on), Next to the ffmpeg page, then a junction `later` to the folder in use's
+  `data` made from outside, then Continue without: "no copy into ...\later\x ... (Inside): back to the
+  folder's page" in the log, the folder's page with "That folder is in the one the game's files are in
+  now" and Next off, and no `x` made in `data`.
+* **A key file that doesn't read:** 64 KB of random bytes as `data\common.tgz`, moved into the noted
+  folder while the page was up: "The game's files look to be back" and the green line; Look again: "The
+  game's files need copying again", "invalid gzip header".
+
 **Not checked:** a symbolic link or a `subst` drive into the folder in use (a junction only; `real` is
 `fs::canonicalize` for all three), a folder on a network share (the names of `\\server\share` paths only,
-in the test); winget's window (above, `BF_TEST_WINGET`).
+in the test); winget's window (above, `BF_TEST_WINGET`). **Not caught** (`real`'s limit, not tried): a
+path through a share to this PC's own folder in or around the folder in use (`\\localhost\C$\...`, a
+share of it, or a drive mapped to one), whose canonical path stays a share's (`\\?\UNC\...`).
 
 ### #801's review (the second round)
 
