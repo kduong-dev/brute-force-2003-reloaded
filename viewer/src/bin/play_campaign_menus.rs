@@ -93,7 +93,8 @@
 //! pre-movies, with no profile, campaign, difficulty or mission screen. HOST SESSION (#788, the product
 //! owner's D5) runs the host's path (play_host_menu.rs: the game's sequence h_e9d283fc, SELECT PROFILE,
 //! Reloaded's SESSION NAME, SELECT CAMPAIGN, SELECT DIFFICULTY, SELECT MISSION, then WAITING FOR PEERS in
-//! JOIN CAMPAIGN's place); JOIN SESSION gives the error sound (#789). CAMPAIGN TYPE's texts are in
+//! JOIN CAMPAIGN's place); JOIN SESSION opens the session list, CAMPAIGN SESSIONS (#789,
+//! play_join_menu.rs: the game's h_17106743, the list, WAITING FOR PEERS as a client, JOIN). CAMPAIGN TYPE's texts are in
 //! Reloaded's words for the Xbox ones (D2, as the MULTIPLAYER panels': its bands LOCAL PLAY and NETWORK
 //! PLAY, "on one PC", "on 2 to 4 PCs over a network"). SELECT PROFILE's panel of the profile's stats is
 //! #745's (its texts are left empty). The game's animations: the
@@ -479,7 +480,7 @@ impl ListWindow {
     /// Row `to` picked in a list of `rows` that shows `shown` at once (0x102e60): kept to the rows (the
     /// game's lists stop at their ends: only the constructor writes the wrap byte +0xa4); the same row
     /// again changes nothing; else the place moves by the step, from 0 to `shown` - 1.
-    fn pick(&mut self, to: usize, rows: usize, shown: usize) {
+    pub(super) fn pick(&mut self, to: usize, rows: usize, shown: usize) {
         if rows == 0 {
             return;
         }
@@ -492,7 +493,7 @@ impl ListWindow {
     }
 
     /// The first row the window shows: the row picked less its place.
-    fn top(&self) -> usize {
+    pub(super) fn top(&self) -> usize {
         (self.index - self.place).max(0) as usize
     }
 }
@@ -570,10 +571,11 @@ pub fn gather(game: &mut Game) -> CampaignData {
     wanted.extend(game.option_characters.iter().map(|c| c.picture));
     // (and the OPTIONS screen's menus: its panel, the spinner's arrows; play_settings_menu.rs; the
     // matches' panels and rules pages, play_multiplayer_menu.rs, #785, and their join page's quadrants,
-    // #786; WAITING FOR PEERS and its rows, play_host_menu.rs, #788)
+    // #786; WAITING FOR PEERS and its rows, play_host_menu.rs, #788; the session list and its rows' bar,
+    // play_join_menu.rs, #789)
     let path = [M_TYPE, M_PROFILE, M_SLOT, M_NAME, M_DIFFICULTY, M_SELECT, M_JOIN, M_CHARACTER, M_READY, M_FREE, M_PROFILE_NAME];
     for m in path.into_iter().chain(super::options::MENUS).chain(super::multiplayer::MENUS).chain(super::multiplayer::JOIN_MENUS)
-        .chain(super::host::MENUS) {
+        .chain(super::host::MENUS).chain(super::join::MENUS) {
         let Some(menu) = menus.menus.get(&m) else { continue };
         for item in &menu.items {
             if let ItemKind::Picture { set, piece } = &item.kind {
@@ -642,6 +644,12 @@ pub(super) struct FadeFill(Color);
 /// A title typing out (style h_189b1ae9): its whole text.
 #[derive(Component)]
 pub(super) struct Typed(String);
+/// A text on a menu whose sounds are off: a typed title on it types in with no clicks (the typing
+/// text's next character sends its click only while its menu's +0x66 bit 0 is set, 0x10aa53-0x10aa89;
+/// FUN_000f3520 clears the bit on a client's WAITING FOR PEERS, 0xf377f-0xf37a5: play_host_menu.rs
+/// `draw_peers`, #789).
+#[derive(Component)]
+pub(super) struct Quiet;
 /// The typing clicks the shown screen has given (`animate`): when it opened (play_menu.rs
 /// `Clock::opened`) and how many letters of each typed title on it have clicked. Kept, not worked
 /// out from the frame's time, so a screen made again part-way through its title (the OPTIONS
@@ -952,10 +960,12 @@ fn list_target_boxes(cm: &CampaignMenus, menu: &GameMenu, top: usize, n: usize) 
 
 /// A screen's static texts (see `endmenu::text_item`), but for the buttons' descriptions not
 /// selected (`hidden`) and the ones the code fills (`filled`: their text, or left out): each with
-/// its animations (fade in; the title typed), which run on from when the screen opened.
+/// its animations (fade in; the title typed), which run on from when the screen opened. Returns the
+/// nodes made (a page whose menu has its sounds off marks them `Quiet`).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn texts(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, menu: &GameMenu, origin: Vec2,
-                    hidden: &[u32], filled: &dyn Fn(u32) -> Option<Option<String>>) {
+                    hidden: &[u32], filled: &dyn Fn(u32) -> Option<Option<String>>) -> Vec<Entity> {
+    let mut made = vec![];
     for item in &menu.items {
         let ItemKind::Text(id) = item.kind else { continue };
         if hidden.contains(&item.name) {
@@ -987,7 +997,9 @@ pub(super) fn texts(commands: &mut Commands, screen: Entity, cm: &CampaignMenus,
                 commands.entity(e).insert(Typed(text.clone()));
             }
         }
+        made.extend(nodes);
     }
+    made
 }
 
 /// The buttons of a button menu (CAMPAIGN TYPE, SELECT DIFFICULTY) in their styles: the selected
@@ -1134,10 +1146,12 @@ pub(super) fn key_boxes(kb: &Keyboard, corner: Vec2, size: Vec2) -> Vec<(Vec2, V
 /// the key selected (its index in the data) and `extra` the EXTRA set on: the path's (`Path`), the
 /// map editor menu's rename (play_editor_menu.rs, #309) or HOST SESSION's SESSION NAME
 /// (play_text_entry.rs, #788), whose names can be wider than the field: one is drawn smaller to fit
-/// it, its box with it.
+/// it, its box with it. The keys in `off` (their indices: JOIN SESSION's ENTER CODE has EXTRA ALPHA
+/// and SPACE off, #789) have their words in the style's disabled colour (h_0000fa26's 100 100 100
+/// 200; Reloaded's own use of it: the game's keyboard has every key on).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn keyboard(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, menu: &GameMenu, name: &str,
-                       fresh: bool, key: usize, extra: bool) {
+                       fresh: bool, key: usize, extra: bool, off: &[usize]) {
     for item in &menu.items {
         let ItemKind::Keyboard(kb) = &item.kind else { continue };
         let style = cm.menus.styles.get(&item.style).cloned().unwrap_or_default();
@@ -1163,6 +1177,7 @@ pub(super) fn keyboard(commands: &mut Commands, screen: Entity, cm: &CampaignMen
         let lit = style.edge.map_or(Color::WHITE, rgba);
         let dim = style.fill.map_or(Color::srgb(0.4, 0.4, 0.4), rgba);
         let normal = style.color.map_or(Color::WHITE, rgba);
+        let disabled = style.disabled.map_or(normal, rgba);
         let tex = |k: usize| cm.images.get(&style.textures[k]);
         for (k, (one, (at, size))) in kb.keys.iter().zip(key_boxes(kb, corner, item.size)).enumerate() {
             let on = k == key;
@@ -1178,7 +1193,8 @@ pub(super) fn keyboard(commands: &mut Commands, screen: Entity, cm: &CampaignMen
                 picture(commands, screen, end, at + Vec2::new(size.x - cap, 0.0), Vec2::new(cap, size.y), tint, true, true);
             }
             let word = key_word(strings, one.label, extra);
-            let (e, _) = line_in(commands, screen, &word, at, size, &HEADING24, normal, None, (2, 2));
+            let colour = if off.contains(&k) { disabled } else { normal };
+            let (e, _) = line_in(commands, screen, &word, at, size, &HEADING24, colour, None, (2, 2));
             if on {
                 commands.entity(e).insert(Pulse);
             }
@@ -1326,7 +1342,7 @@ pub fn build(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, string
             }
         }
         Step::Name | Step::ProfileName => {
-            keyboard(commands, screen, cm, strings, menu, &path.name, path.fresh, path.key, path.extra);
+            keyboard(commands, screen, cm, strings, menu, &path.name, path.fresh, path.key, path.extra, &[]);
             for item in &menu.items {
                 let ItemKind::Keyboard(kb) = &item.kind else { continue };
                 for (k, (at, size)) in key_boxes(kb, menu.at + item.at, item.size).into_iter().enumerate() {
@@ -1399,9 +1415,9 @@ fn message_box(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, stri
 
 /// The message box (h_0ec41ef2's record, `menu`) with the caller's `words`: its frame, "Attention",
 /// the words, A "Accept" and, with `both`, B "Back" (see `message_box`). The legends' mouse targets
-/// are the path's (`Target::Legend`); on a screen that isn't the path's a click on one asks A, as any
-/// target there does (play_menu.rs `input`): the MULTIPLAYER panels' "not available yet" box, which
-/// has A alone (play_multiplayer_menu.rs `build_box`, #785).
+/// are the path's (`Target::Legend`); on HOST SESSION's and JOIN SESSION's pages (#788, #789: their
+/// "not available yet" boxes, with A alone, and their leave questions) those pages' own `point` takes
+/// them (play_host_menu.rs, play_join_menu.rs).
 pub(super) fn message_box_words(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, menu: &GameMenu,
                                 words: &str, both: bool) {
     let none = |_: u32| None;
@@ -1792,6 +1808,12 @@ pub(super) fn hosting_path() -> Path {
     Path { kind: 3, ..Path::default() }
 }
 
+/// The path as CAMPAIGN TYPE's JOIN SESSION leaves it (#789, BF_MENU_SCREEN=sessions): on that button,
+/// for the session list's B.
+pub(super) fn joining_path() -> Path {
+    Path { kind: 4, ..Path::default() }
+}
+
 /// JOIN CAMPAIGN opened with the select sound (`go_to`), or while hosting the campaign (#788) WAITING
 /// FOR PEERS in its place (the game's h_e9d283fc has it before JOIN), with the select sound too.
 fn join_or_peers(commands: &mut Commands, sfx: &Sfx, menu: &mut Menu) {
@@ -2172,7 +2194,7 @@ fn step_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx
             } else if asked.select {
                 // CAMPAIGN runs the sequence (#743: QUICK CAMPAIGN and RESUME LAST are their own buttons,
                 // enabled by the tests `type_state` reads; HOST SESSION the host's path, #788; JOIN SESSION
-                // is #789's)
+                // the session list, #789)
                 if kind == 0 {
                     let (keep, _) = opts.profiles();
                     // (a campaign of one PC: nothing hosted)
@@ -2203,7 +2225,8 @@ fn step_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx
                     let (keep, _) = opts.profiles();
                     super::host::open(commands, sfx, menu, super::host::Mode::Campaign, cm, &keep.profiles);
                 } else {
-                    play(commands, sfx, SND_ERROR);
+                    // JOIN SESSION (D5): the game's h_17106743, CAMPAIGN SESSIONS first (play_join_menu.rs)
+                    super::join::open(commands, sfx, menu, super::host::Mode::Campaign, Some(cm));
                 }
             } else if asked.back {
                 menu.screen = Screen::Main;
@@ -2492,22 +2515,42 @@ fn keys_input(commands: &mut Commands, path: &mut Path, asked: &Asked, sfx: &Sfx
 /// column, round at the edges, a wide key taking its first slot's column (ENTER NAME's, `name_input`;
 /// the map editor menu's rename, play_editor_menu.rs). None without a direction asked, or no keys.
 pub(super) fn key_step(kb: &Keyboard, key: usize, asked: &Asked) -> Option<usize> {
-    let key = kb.keys.get(key.min(kb.keys.len().checked_sub(1)?))?;
+    key_step_on(kb, key, asked, &|_| true)
+}
+
+/// `key_step` passing over the keys that aren't `on` (by their index; play_text_entry.rs `key_on`,
+/// #789's ENTER CODE): on along the row key by key, or down the column of the key it starts from, to
+/// the first one that is; None when it comes round to where it began. With every key on, `key_step`'s
+/// one step.
+pub(super) fn key_step_on(kb: &Keyboard, key: usize, asked: &Asked, on: &dyn Fn(usize) -> bool) -> Option<usize> {
+    let start = key.min(kb.keys.len().checked_sub(1)?);
     let across = kb.across.max(1);
-    let at = |slot: u32| kb.keys.iter().position(|k| (k.slot..k.slot + k.width).contains(&slot));
-    let (row, col) = (key.slot / across, key.slot % across);
     let rows = kb.rows.max(1);
-    if asked.left {
-        at(row * across + (col + across - 1) % across)
-    } else if asked.right {
-        at(row * across + (col + key.width) % across)
-    } else if asked.up {
-        at(((row + rows - 1) % rows) * across + col)
-    } else if asked.down {
-        at(((row + 1) % rows) * across + col)
-    } else {
-        None
+    let at = |slot: u32| kb.keys.iter().position(|k| (k.slot..k.slot + k.width).contains(&slot));
+    let first = &kb.keys[start];
+    let (row, col) = (first.slot / across, first.slot % across);
+    let mut from = first;
+    for n in 1..=across.max(rows) {
+        let next = if asked.left {
+            at(row * across + (from.slot % across + across - 1) % across)
+        } else if asked.right {
+            at(row * across + (from.slot % across + from.width) % across)
+        } else if asked.up {
+            at(((row + n * (rows - 1)) % rows) * across + col)
+        } else if asked.down {
+            at(((row + n) % rows) * across + col)
+        } else {
+            None
+        }?;
+        if on(next) {
+            return (n == 1 || next != start).then_some(next);
+        }
+        if next == start {
+            return None;
+        }
+        from = &kb.keys[next];
     }
+    None
 }
 
 /// One character JOIN CAMPAIGN's spinner offers: its type (the value `Campaign::start` takes as
@@ -2723,7 +2766,7 @@ pub(super) struct Animations<'w, 's> {
     sfx: Option<Res<'w, Sfx>>,
     clicked: ResMut<'w, Clicked>,
     texts: Query<'w, 's, (&'static mut RecordText, Option<&'static SlideIn>, Option<&'static FadeIn>, Option<&'static Typed>, Option<&'static mut Echo>,
-                          Option<&'static Pulse>)>,
+                          Option<&'static Pulse>, Has<Quiet>)>,
     fills: Query<'w, 's, (&'static FadeFill, &'static mut BackgroundColor)>,
     cm: Option<Res<'w, CampaignMenus>>,
 }
@@ -2749,7 +2792,7 @@ impl Animations<'_, '_> {
 /// `Animations::run`'s work (see there), on its parts.
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
 fn animations(commands: &mut Commands, sfx: Option<&Sfx>, clicked: &mut Clicked,
-              texts: &mut Query<(&mut RecordText, Option<&SlideIn>, Option<&FadeIn>, Option<&Typed>, Option<&mut Echo>, Option<&Pulse>)>,
+              texts: &mut Query<(&mut RecordText, Option<&SlideIn>, Option<&FadeIn>, Option<&Typed>, Option<&mut Echo>, Option<&Pulse>, Has<Quiet>)>,
               fills: &mut Query<(&FadeFill, &mut BackgroundColor)>, cm: Option<&CampaignMenus>, now: f32, opened: f32, back: bool) {
     let t = now - opened;
     let fade = fade_level(t);
@@ -2758,7 +2801,7 @@ fn animations(commands: &mut Commands, sfx: Option<&Sfx>, clicked: &mut Clicked,
     }
     let k = (t / SLIDE_TIME).clamp(0.0, 1.0);
     let ease = 1.0 - (1.0 - k) * (1.0 - k);
-    for (mut r, slide, fade_in, typed, echo, pulse) in texts.iter_mut() {
+    for (mut r, slide, fade_in, typed, echo, pulse, quiet) in texts.iter_mut() {
         if let Some(s) = slide {
             let y = SLIDE_FROM + (s.home - SLIDE_FROM) * ease;
             if r.y != y {
@@ -2772,7 +2815,8 @@ fn animations(commands: &mut Commands, sfx: Option<&Sfx>, clicked: &mut Clicked,
         if let Some(Typed(full)) = typed {
             let done = clicked.letters.entry(full.clone()).or_insert(0);
             let (shown, clicks) = type_on(t, full.chars().count(), back, done);
-            if let Some(sfx) = sfx {
+            // (none on a menu with its sounds off: `Quiet`)
+            if let (Some(sfx), false) = (sfx, quiet) {
                 for _ in 0..clicks {
                     play(commands, sfx, SND_OPEN);
                 }
