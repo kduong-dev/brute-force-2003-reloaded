@@ -75,8 +75,8 @@ const S_PLAYER: u32 = 0x1E39_0AAF;
 /// profile's create (0x7dbc0) and a profile's save (0x7df10), take01 18.1 and 23.6 s.
 const SAVING_SECS: f32 = 1.0;
 /// The rows before the made profiles on SELECT PROFILE: the two built-ins (FUN_00101a30 lists them first
-/// when asked, as the campaign path asks).
-const BUILT_IN_ROWS: usize = 2;
+/// when asked, as the campaign path asks; the join page's quadrants hold a made one alone, #787).
+pub(crate) const BUILT_IN_ROWS: usize = 2;
 
 /// The run's profiles (a resource, `plugin`): the made ones, the one in force and its hook.
 #[derive(Resource, Debug)]

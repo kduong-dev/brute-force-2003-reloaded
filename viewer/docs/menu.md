@@ -246,49 +246,105 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     "Unlock all members to use squad." (`h_1a12957e`, FUN_000f4380; seen in xemu, todo/358's notes);
     Reloaded's characters aren't locked yet (#740). The rows have no mouse targets (as the rules
     pages').
-  * **JOIN DEATHMATCH** and **JOIN SQUAD DEATHMATCH** (`Members`, `build_join`, `join_input`; #786),
-    the game's join page for one device: JOIN CAMPAIGN's record (`h_0130d4e8`: the panel
-    `h_e462c760`, A Select and B Back) with its title by the session's mode (0xf2450: JOIN
+  * **JOIN DEATHMATCH** and **JOIN SQUAD DEATHMATCH** (`Members`, `build_join`, `join_input`; #786,
+    #787), the game's join page, a quadrant for each device: JOIN CAMPAIGN's record (`h_0130d4e8`: the
+    panel `h_e462c760`, A Select and B Back) with its title by the session's mode (0xf2450: JOIN
     DEATHMATCH `h_189babe2`, JOIN SQUAD DEATHMATCH `h_ee68f808`, else JOIN CAMPAIGN) and its four
-    quadrants (232 × 129, as JOIN CAMPAIGN's). The first quadrant is the player's (the device that
-    came through the menus is joined as the page opens, FUN_000f44c0, so it opens on **Select
-    Profile**); it runs the matches' sequence `h_1bafae47` (game-options line 5951): "Press START to
-    Join" (`h_1ca7cb7b`), **Select Profile** (`h_eff8bf10`), **Select Team** (`h_fa2e32b7`), **Select
-    Character** (`h_ebad668d`) and the ready line (`h_e3cb03c9`). The other three say "Press START to
-    Join" over a pad, in their styles' disabled colours (FUN_000f37d0 enables a free quadrant only for
-    a pad that is there; more players are #787's).
+    quadrants (232 × 129, as JOIN CAMPAIGN's), top left, top right, bottom left, bottom right
+    (`Teams::seats`, `Seat`). Each runs the matches' sequence `h_1bafae47` (game-options line 5951):
+    "Press START to Join" (`h_1ca7cb7b`), **Select Profile** (`h_eff8bf10`), **Select Team**
+    (`h_fa2e32b7`), **Select Character** (`h_ebad668d`) and the ready line (`h_e3cb03c9`).
+    * **Devices** (#787, `play_menu_devices.rs`): every press carries its device, the keyboard and the
+      mouse one, each pad another (`Device`). The pages before JOIN take any device's as one; on JOIN
+      each device's press goes to its own quadrant (`device_press`). The game keeps a player slot for
+      each controller joined (0xa8 bytes at S.vt+0x130) and gives quadrant n to pad n (FUN_000efa30);
+      Reloaded keeps the slot in the quadrant the device woke, so a keyboard or a second pad fills the
+      quadrants in order.
+    * **Waking**: the device that came through the menus is joined as the page opens (FUN_000f44c0),
+      so the first quadrant opens on **Select Profile** with the player's choices (`Teams::lead`). The
+      others say "Press START to Join" over a pad; a free quadrant is lit (its styles' own colours)
+      for each device there without a quadrant, the first free ones, else dim, in its styles' disabled
+      colours (FUN_000f37d0 enables a free quadrant's items only for a pad that is there, every frame
+      from the controller's 0xf6560 as Reloaded's `join_refresh` does: the lit look is that code's
+      reading, no take shows it). A, START or the keyboard's Enter from a device without a
+      quadrant wakes the first free one (FUN_000f3be0, the game's buttons taking A or START, 0x1096f0),
+      with the select sound, on Select Profile as the game's fresh slot (0x7cd20): DEFAULT, no
+      character, and the team 0x7cc60 gives (a deathmatch's first of Blue, Red, Green and Yellow nobody
+      has, else Blue; a squad deathmatch's team 2 when team 1 has more players, else team 1). A pad
+      unplugged puts its quadrant to sleep (Reloaded's own; the game's quadrant is its pad's).
     * **Select Profile**: the spinner (`h_017c025b`, style `h_e6eafcd9`) lists DEFAULT, INVERTED and
-      the made profiles, no New Profile (FUN_00101a30 with 0, 1, 0 at 0xf4ab1), on the profile in
-      force; its A puts the one shown in force (`ProfileParams::choose`, as SELECT PROFILE's A: the
-      game's FUN_000f2870 makes it the player slot's) and goes on.
+      the made profiles, no New Profile (FUN_00101a30 called at 0xf4ab1), the first quadrant's on the
+      profile in force and the others' on DEFAULT. Each quadrant keeps the profile its A took
+      (`Seat::profile`; the game's FUN_000f2870 makes it the player slot's); a made profile another
+      quadrant awake holds is refused with **"Custom profile already selected."** (`h_e5aaad1d`,
+      FUN_000f27f0; DEFAULT and INVERTED are anyone's). Nothing is put in force on the page: one player
+      starting puts theirs in force (`ProfileParams::choose`, as SELECT PROFILE's A), so a second
+      quadrant's choice never changes the first player's options.
     * **Select Team**: deathmatch's five teams, **Blue, Red, Green, Yellow, No Allegiance** (the
       spinner `h_17e9b6bd`'s text entries; game-options' `<team-color>` records, `GameTeamColor`),
       each with its flag (`h_13f4d0d5`, 128 × 128 at (52, -10) under the character: FUN_000f00a0);
       squad deathmatch's two teams, each named by its squad from SELECT SQUAD, with " (1)" and " (2)"
       after them when both teams have the same squad (FUN_000f4890), the flag the squad's picture.
-      The deathmatch team is kept (`Teams::color`) but a one-player match doesn't play by it yet.
+      A squad deathmatch team with four other players past Select Team is full, **"Can't join a full
+      team."** (`h_0eee8a51`, FUN_000f2960 through 0x7cc00), which four quadrants never reach (the
+      game's network sessions of eight do). The deathmatch team is kept (`Teams::color`) but a
+      one-player match doesn't play by it yet.
     * **Select Character**: deathmatch's characters Reloaded plays, **Tex, Flint, Brutus, Hawk** in
       game-options' order (FUN_000f1fb0 lists every `<character>`; #740 brings the other sixteen and
-      their padlocks), each with its portrait (`h_1b561f3f`) over the team's flag; squad
+      their padlocks), each with its portrait (`h_1b561f3f`) over the team's flag, anyone's; squad
       deathmatch's the joined team's squad's four in the squad's order (Brute Force: Tex, Brutus,
-      Hawk, Flint), with their game-options portraits (none for Reloaded's own squads).
-    * **The ready line**: "Controller 1 is ready! Press START to begin!" (`h_138445b2`: FUN_000f2700
-      says it for one controller in a versus match, and "Controller %d ready!", `h_f6d05a7b`, when
-      every joined controller is ready otherwise; #420's page said a network client's "Waiting on
-      Host.", `h_e74aac22`), over the portrait and the flag.
-    * **Keys**: Left / Right step the page's spinner, wrapping (silent with fewer than two entries,
-      0x10c479), with the change sound; A (or START) goes on a page with the select sound, and on the
-      ready line starts the map picked on SELECT MISSION; B goes back a page (the front-end
-      controller's B, 0xf5d60: the ready line to Select Character, then Select Team, Select Profile),
-      B on Select Profile leaves "Press START to Join" in the first quadrant (the device unjoined,
-      FUN_001021a0), and B there leaves the page for SELECT SQUAD (squad deathmatch) or the rules page
-      (deathmatch), as the game's (FUN_000f3960). A on "Press START to Join" joins again, on Select
-      Profile. The mouse: a click on the first quadrant or the A legend is A, on the spinner's arrows
-      Left / Right, on the B legend B (`join_point`).
-    * Not drawn or not done: the character padlock (#740), the other devices waking their quadrants,
-      the start checks and their lines (#787); no take shows the game's match join pages (the
-      multiplayer shot list's M1 / M2 were never filmed), so the layout is JOIN CAMPAIGN's (#28
-      take01) and the flow the code's.
+      Hawk, Flint), with their game-options portraits (none for Reloaded's own squads). In squad
+      deathmatch a member a teammate on the ready line has is refused, **"This character has been
+      taken."** (`h_ed02be53`, S.vt+0x158 = FUN_0007fdb0 through FUN_0007fa90), its portrait drawn
+      disabled while the spinner is on it (FUN_000f0480, each frame through FUN_000f2560: the picture is
+      enabled only for a character +0x158 accepts, and the padlock shows only for a lock, its reason 2;
+      the portrait has no style, so it takes the items' default disabled colour, 100 100 100 at 200,
+      FUN_000ee640), and the page opens on the quadrant's own member if it is free, else on the first
+      free one (FUN_000f2130).
+    * **The ready line**: "Controller %d is ready! Press START to begin!" (`h_138445b2`) or
+      "Controller %d ready! Press START to begin!" (`h_f6d05a7b`), the quadrant's number in it, over the
+      portrait and the flag. FUN_000f2700 works it out every frame (a menu's update, 0x1006f0, calls its
+      controller's +0x34 each frame; the front-end controller's 0xf6560 calls FUN_000f2610 on the ready
+      page, and that FUN_000f2700, with no guard): "ready!" while every quadrant awake is ready and the
+      match isn't a versus match of one controller, else "is ready!" (`ready_now`). So two players ready
+      both say "Controller 1 ready!" and "Controller 2 ready!", and a third device waking turns them
+      back to "is ready!". A network client's "Waiting on Host." (`h_e74aac22`) is #612's.
+    * **START**: A or START on a ready line runs the game's checks (FUN_000f2c60, `start_check`), in
+      its order: **"Still waiting on players."** (`h_e41e3614`) while a quadrant awake isn't on its
+      ready line (the joined slots, FUN_000f22f0, against the ready ones, FUN_000f22b0); in a
+      deathmatch **"Need at least two players to start."** (`h_16f8a761`) and **"All players may not be
+      on the same team!"** (`h_f0aa3e49`: FUN_000f23a0 counts the ready players' teams, each No
+      Allegiance player a team of their own); in a squad deathmatch **"One of the squads is empty."**
+      (`h_1f9546c0`). A refusal plays the error sound and queues its line on the status line for 4 s
+      (FUN_000ff280: game-options' `<system-data>` `h_e572609b`, "4", line 202, through FUN_0019f960),
+      every refusal its own line, the same line again too (0xff2c0 makes a new record with no check),
+      each after those waiting (the game cuts a line to 1 s while others wait, FUN_000fdfa0: #799). **Reloaded's rule** (the product owner's D4): one player ready
+      starts a deathmatch with bot squads and a squad deathmatch, against the other team's AI squad,
+      as #786's did, with the quadrant's choices and its profile put in force; a deathmatch with BOT
+      SQUADS NONE needs two, as the game's. **Two to four ready** open Reloaded's box
+      (`MembersBox`): the game's message box `h_0ec41ef2` alone over the background, "Attention",
+      **"Play with 2 to 4 players on one PC isn't available yet."** (Reloaded's words, for review), A
+      Accept alone, back to the page as it was with the select sound; the players (quadrant, device,
+      profile, team, character: `Player`) are kept in the `Menu` (`Menu::roster`) for play on one PC
+      (#597, #607) and printed (`join: <n> players ready, which Reloaded can't start yet (#597): ...`).
+    * **Keys**: Left / Right step the quadrant's spinner, wrapping (silent with fewer than two
+      entries, 0x10c479), with the change sound; A (or START) goes on a page with the select sound;
+      B goes back a page (the front-end controller's B, 0xf5d60: the ready line to Select Character,
+      then Select Team, Select Profile) and B on Select Profile puts the quadrant to sleep, "Press
+      START to Join" again (the device unjoined, FUN_000f3830, FUN_001021a0). B from a device without
+      a quadrant leaves the page for SELECT SQUAD (squad deathmatch) or the rules page (deathmatch)
+      only when every quadrant is asleep, as the game's (FUN_000f3960); with one awake it does
+      nothing. The mouse is the keyboard's device (`click_press`): a click on its own quadrant or the
+      A legend is A, on a free quadrant while it has none wakes that one, on its own quadrant's spinner
+      arrows Left / Right, on the B legend B; a click on another device's quadrant does nothing.
+    * Not drawn or not done: the character padlock (#740); play with two to four (#597); the game's
+      cut of the line shown to 1 s while more than one line waits (FUN_000fdfa0, 0xfe038-0xfe054,
+      #799: Reloaded's status line keeps each line its 4 s, so refusals in a row take longer to show);
+      the game's checks each frame that pass a quadrant back a page (FUN_000f2560: Select Character's
+      team full in a squad deathmatch; FUN_000f2610: a ready character +0x158 now refuses), which one
+      PC's four quadrants never meet.
+      No take shows the game's match join pages (the multiplayer shot list's M1 / M2 were never
+      filmed), so the layout is JOIN CAMPAIGN's (#28 take01) and the flow and the lines the code's.
     The team and the member picked go to the match (a deathmatch's `Rules` name no squad): the member is
     the squad slot the player controls (`Rules::character`; `BF_CHARACTER` still wins) and the other
     three their squadmates: the four take the squad's types on the map (play_bots.rs
@@ -382,8 +438,12 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     (`BF_MENU_PICK=0|1` for DEATHMATCH's or SQUAD DEATHMATCH's, and on `teams` and `members` the
     member, `Teams::member`; `members` opens the join page on Select Profile, #786; `BF_MENU_SQUAD=<n>`:
     Team 1's squad), with
-    `BF_MENU_GO` playing that mode's first map through the screens, `BF_MENU_PRESS` to drive them,
-    `BF_CAPTURE` for their frames; `BF_MATCH="<minutes>,<kills>,<squads>,<team 1>,<team 2>"`
+    `BF_MENU_GO` playing that mode's first map through the screens, `BF_MENU_PRESS` to drive them
+    (its `p2:` to `p4:` presses a simulated pad's each, #787: `p2:start@9.5` wakes a quadrant; with
+    the hook the devices there are those it names, device 1 and each `p<n>` in it, not the machine's
+    keyboard or pads), `BF_JOIN_LOG=1` printing each join page press (`join: p2 Woke on quadrant 2`,
+    `join: p1 Refused(h_e41e3614) on quadrant 1`, a refusal's line by its id) and the roster of
+    two to four ready, `BF_CAPTURE` for their frames; `BF_MATCH="<minutes>,<kills>,<squads>,<team 1>,<team 2>"`
     (e.g. `0.05,-,1` for three seconds and a bot squad, `0.5,-,0,1,2` for the Feral Hunting
     Pack's squad against the Shrike Raiders', the squad page's rows from 0: `0.5,-,0,0,1` is Brute
     Force's against the Feral Hunting Pack's) gives a map started with `BF_MAP` those limits, bot squads
@@ -1210,7 +1270,11 @@ path, the opening's and the credits', is checked by reading the code only, not r
 as the keyboard types it, its case kept: no `;`, `,` or `@` in it, which the hook reads itself)
 that many seconds after the menu first opens, one a frame (the opening movies are skipped); a
 direction given a held time stays down that long, which OPTIONS repeats on its timer
-(`right@9.0:3.0`); `erase`, `done` and `type=` drive HOST SESSION's SESSION NAME too (#788); with `BF_CAPTURE=<dir>` each menu frame is saved as `menu_NNN.png`, a fixed 1/15 s a
+(`right@9.0:3.0`); `erase`, `done` and `type=` drive HOST SESSION's SESSION NAME too (#788); a press
+with `p<n>:` before it (n from 1 to 4, any case: `p2:start@9.5`, `P3:right@10:0.5`) is simulated
+device n's, a pad of its own, and one without is device 1's, the menus' (#787: the match join pages
+give each device its quadrant; with the hook the devices there are those it names, so a run sees the
+same on any machine; `p5:` and the like aren't prefixes, read as a key name); with `BF_CAPTURE=<dir>` each menu frame is saved as `menu_NNN.png`, a fixed 1/15 s a
 frame, and the run goes on through a briefing (`brief_NNN.png`) into the map (`frame_NNN.png`,
 `BF_CAPTURE_FRAMES` of them, then it quits); `BF_MENU_FRAMES=<n>` quits after n menu frames.
 
@@ -1262,6 +1326,28 @@ BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;a@6.5;right@7.5;left@8.0;a
 # the rules page
 BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;down@3.5;a@4.5;a@5.5;a@6.5;a@7.5;down@8.5;right@9.5;left@10.5;left@11.0;up@12.0;left@13.0;right@14.0;a@15.0;b@16.0;b@17.0;b@18.0" \
   BF_MENU_FRAMES=290 BF_CAPTURE=cap BF_SOUND_LOG=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# two devices on JOIN DEATHMATCH (#787): device 2 wakes the second quadrant (START) and takes
+# INVERTED; the first player ready while the second isn't ("Still waiting on players."); both on Blue
+# ("All players may not be on the same team!"); the second back two pages to Red and ready: two
+# players ready, Reloaded's box, A back to the page
+BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;a@6.5;p2:start@7.5;p2:right@8.0;a@8.5;p2:a@9.0;a@9.5;start@10.0;start@10.5;p2:left@11.0;p2:a@11.5;p2:a@12.0;start@15.0;p2:b@19.5;p2:b@20.0;p2:right@20.5;p2:a@21.0;p2:a@21.5;p2:start@22.0;a@24.0" \
+  BF_MENU_FRAMES=390 BF_CAPTURE=cap BF_JOIN_LOG=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# four devices on JOIN SQUAD DEATHMATCH (#787): devices 2-4 wake the other three (teams 2, 1, 2:
+# 0x7cc60's); all through their pages; device 3 Right onto Flint, the first player's, refused ("This
+# character has been taken."), Left to Hawk; START with four ready: the box, A back
+BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;down@3.5;a@4.5;a@5.5;a@6.5;a@7.5;a@8.5;p2:start@9.5;p3:start@10.0;p4:start@10.5;a@11.0;a@11.5;a@12.0;p2:a@12.5;p2:a@13.0;p2:a@13.5;p3:a@14.0;p3:a@14.5;p3:right@15.0;p3:right@15.4;p3:right@15.8;p3:a@16.3;p3:left@16.8;p3:a@17.3;p4:a@17.8;p4:a@18.3;p4:a@18.8;start@20.5;a@23.0" \
+  BF_MENU_FRAMES=375 BF_CAPTURE=cap BF_JOIN_LOG=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# squad deathmatch's refusals (#787): device 2 on team 1 too and ready, its START while the first
+# player is on Select Profile ("Still waiting on players."), the first player ready, START ("One of
+# the squads is empty.")
+BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;down@3.5;a@4.5;a@5.5;a@6.5;a@7.5;a@8.5;p2:start@9.5;p2:a@10.0;p2:left@10.5;p2:a@11.0;p2:a@11.5;p2:start@12.0;a@13.0;a@13.5;a@14.0;start@16.5" \
+  BF_MENU_FRAMES=310 BF_CAPTURE=cap BF_JOIN_LOG=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# a made profile held and one player with no bots (#787; a scratch saves folder with
+# profiles/SARGE.toml, `version = 1`, `[player-profile]`, `name = "SARGE"`): BOT SQUADS to NONE, the
+# first player takes SARGE; device 2 wakes, Right twice to SARGE, A ("Custom profile already
+# selected."), B to sleep; the first player ready, START ("Need at least two players to start.")
+BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;down@6.5;down@7.0;left@7.5;a@8.5;right@9.5;right@10.0;a@10.5;p2:start@11.0;p2:right@11.5;p2:right@12.0;p2:a@12.5;p2:b@13.5;a@14.0;a@14.5;start@17.0" \
+  BF_MENU_FRAMES=330 BF_CAPTURE=cap BF_JOIN_LOG=1 BF_SAVES_DIR=<the scratch folder> BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # the panels and the rules pages (#785): DEATHMATCH TYPE's HOST SESSION box (B does nothing, A
 # closes it), JOIN SESSION's, back to the local match, B to the submenu; SQUAD DEATHMATCH TYPE,
 # SELECT MISSION, SQUAD DEATHMATCH RULES: SCORE LIMIT to 15 and held there, TIME LIMIT held at 5:00
@@ -1711,6 +1797,62 @@ the profile's name, the arrows, the portrait and the legends at the same places.
   game-options' five team colours.
 * Not tried: the mouse (`BF_BACKGROUND` drops it), real keys and pad, a second device (#787); not
   heard: the sounds (`BF_MUTE`).
+
+The join pages' devices were checked that way (#787; `BF_MUTE=1 BF_BACKGROUND=1`, a scratch
+`BF_SAVES_DIR` each run, `BF_JOIN_LOG=1`, 1280 × 720 frames looked at). No take shows two players
+on a match join page or the start checks' lines (the epic's shots M1 and M2 were never filmed), so
+the flow and the lines are the code's; the status line is the one the campaign path's refusals use.
+* **Two devices, deathmatch** (the recipe above, 390 menu frames): device 2's START wakes the second
+  quadrant on Select Profile (menu frame 104), INVERTED (113); the first player on the ready line,
+  "Controller 1 is ready!", the second on Select Team on Red with "Still waiting on players." (150),
+  on Select Character (165); both ready, both lines "ready!" (180: "Controller 1 ready!",
+  "Controller 2 ready!"), then "All players may not be on the same team!" (230), both on Blue; the
+  second back on Select Team on Red, the first's line "is ready!" again (300); START with both
+  ready: the box, "Attention", "Play with 2 to 4 players on one PC isn't available yet.", Accept
+  (335), A back to the page with both on their ready lines, both "ready!" (350). The log: `join: p1
+  Refused(h_e41e3614) on quadrant 1`, `join: p1 Refused(h_f0aa3e49) on quadrant 1` and `join: 2
+  players ready, which Reloaded can't start yet (#597): quadrant 1 p1 DEFAULT Blue Tex; quadrant 2 p2
+  INVERTED Red Tex`.
+* **Four devices, squad deathmatch** (375 menu frames): the three free quadrants lit as the
+  page opens (128), all four awake (160) on teams 1, 2, 1, 2; the first two ready ("is ready!") and
+  the third on Select Character on Tex, the first player's Flint left out (215); the third Right past
+  Brutus and Hawk (225, Hawk's portrait at full colour) to Flint, its portrait drawn disabled (232:
+  darker, the background showing through), its A refused, Left to Hawk with "This character has been
+  taken." (245); three ready, "is ready!", the fourth on Select Character (270); START with four
+  ready: the box (300) and back (345), all four lines "Controller N ready!". The roster:
+  `quadrant 1 p1 DEFAULT Brute Force Flint; quadrant 2 p2 DEFAULT Feral Hunting Pack Feral Colonist;
+  quadrant 3 p3 DEFAULT Brute Force Hawk; quadrant 4 p4 DEFAULT Feral Hunting Pack Feral Shaman`.
+* **Squad deathmatch's refusals** (310): the second quadrant on Select Team moved to Brute Force
+  (150), its START on its ready line with the first on Select Profile: "Still waiting on players."
+  (180); both ready on Brute Force: "One of the squads is empty." (250).
+* **A made profile, one player with no bots** (330, a saves folder holding SARGE): BOT SQUADS NONE
+  (110); the first quadrant on Select Team with SARGE and the second lit (150); the second on SARGE
+  with "Custom profile already selected." (185), asleep again and lit after its B (200); the first
+  ready (230), its START: "Need at least two players to start." (260). SARGE.toml unchanged.
+* **Refusals queued**: START twice on the ready line 0.2 s apart with the second quadrant not ready
+  (`a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;a@6.5;p2:start@7.5;a@8.5;a@9.5;a@10.0;start@10.5;start@10.7;p2:a@11.0`,
+  300 frames): two `Refused(h_e41e3614)` in the log and "Still waiting on players." on the status line
+  for 122 frames (149-270), two lines of 4 s one after the other.
+* **One device as before**, against main's 99ee79d (`capture_diff.py frames`): #786's quadrant recipe
+  (400 menu frames, 20 map frames): 0 of the frames both runs have differ; the runs differ only in
+  how many LOADING frames there are (326 and 329 menu frames; two more runs: 320 and 319: LOADING's end
+  varies run to run); after the review round and the merge with main's f15043e (#792), against
+  f15043e's build: 0 differ again (349 and 350 menu frames). `BF_MENU_SCREEN=members` shots,
+  `BF_MENU_PICK=0|1` at frame 240: 0 pixels differ. The DM and SDM walks into the map and back: the
+  same up to the end of LOADING (DM menu frames 0-197, SDM 0-238) and in the 10 map frames; past
+  LOADING the same screens come later or sooner by its length.
+* Unit tests (`cargo test --bin bf_play`): the hook's device prefixes and a frame's devices, the
+  devices there (the hook's alone under it), devices waking their own quadrants with 0x7cc60's teams,
+  a sleeping quadrant on B and leaving only with all asleep, a made profile held by one quadrant, a
+  squad member held by one player and Select Character opening on the first free one, each START
+  check and Reloaded's one-player rule, the log's names for the refusals, two players ready (the
+  ready lines as each gets ready and as a third device wakes, the box and the roster), the free
+  quadrants lit for the devices there and a pad unplugged.
+* Not tried: real pads, keys and the mouse (`BF_BACKGROUND` leaves the pads and the focus out:
+  `BF_MENU_PRESS` fills the same `Asked` a device does, a device at a time); "Can't join a full team."
+  on screen (four quadrants never reach it; unit tested); the taken member's dim portrait against
+  the game (no take shows it: the colour is the code's default for a disabled item); not heard: the
+  sounds (`BF_MUTE`).
 
 OPTIONS was checked that way (#507), with `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none
 BF_SETTINGS_LOG=1 BF_SOUND_LOG=1` (1280 × 720 frames, the 640 × 480 screen cut out and set beside
