@@ -43,6 +43,12 @@ MT_TOGGLE_SPECIAL. In the demo (`Toggle`):
   toggle again with the skill on and gets the pose alone, after the same gates: the `molotov` clip
   (`Toggling::pose`, held where he stands, blended in over the MOTION's `transition` and not out:
   `SkillKind::pose_blend`) ([The Molotov Mutant](molotov-mutant.md)).
+* **Now with a motion of its own** (#206): the Seers' Phase (FUN_0013ea00) returns 2 when it starts, but
+  its start has asked for motion type 38 already (FUN_0012eab0(1): `teleport_start`), and with that
+  request pending (char+0x748 bit 3) the motion system refuses the handler's MT_TOGGLE_SPECIAL: no take
+  logged an MT 45. So it answers `Now` (on at the press, through FUN_0010e470), not `Motion`, and plays its
+  own chain (`SkillKind::motion_chain`); its update switches it off at its 2 s timer ([The Seers'
+  Phase](phase.md)).
 * **A character nobody controls** (#374): a test map NPC or a level's character has its skill stepped like the squad's and
   toggled by the same command (`skills::send`, which carries the toggle out at once, as the game's handler is synchronous), sent
   by the personality's goals (GOAL_ATTACK_MOLOTOV at 5 m, GOAL_ATTACK_SM_GROUNDSHAKE for a target within 3 m) or by
@@ -76,6 +82,7 @@ reload is, the whole body standing and the upper body on the move (`Loaded::skil
 | Outcast Shaman | FUN_0013f240 | 2 (0 while on, or refused) | none: the MT 45 MOTION `spirit` (`Sc_w1/w2_spirit`, 1.5 s), whole-body | at the press (its own FUN_0010e470); refused unless his motion has a type 45 transition, the overlay slots are free and the stamina is at least 33 x 3 = 99; off by its 3 s timer ([the Wrath](wrath-of-garner.md)) |
 | Molotov Mutant | 0x13b830 (the boss base's) | 2 (0 while on, or refused): the game's, AI only. The demo's player design: `Now` for the press that lights the bottle, `Pose` for the lunge | none: the MT 45 MOTION `molotov` (`Sc_w1/w2_molotov`, 0.73 s), whole-body | the game's: at the call (its own FUN_0010e470), refused unless his motion has a type 45 transition, the overlay slots are free and the stamina is at least 3 x 3 = 9; the clip's 0.73 s event switches it off. The demo's: the press lights the bottle and holds it, a hostile within 5 m brings the pose, V again puts it away ([the Molotov Mutant](molotov-mutant.md)) |
 | Boss Supermutant | 0x13b830 (the boss base's) | 2 (0 while on, or refused) | none: the MT 45 MOTION `ground_pound` (`Sc_w1_ground_pound`, 1.97 s), whole-body | the boss's: at the call (its own FUN_0010e470), refused unless his motion has a type 45 transition, the overlay slots are free and the stamina is at least 3 x 1 = 3; the clip's 0.97 s event (04592c53) is the burst and its 1.97 s end event (ead033a3) switches it off ([the pound](ground-pound.md), #212) |
+| Seer Follower, Seer Priest, Shadoon (the Phase) | FUN_0013ea00 | 2 when it starts (0 refused or while on): answered `Now` | none: the MT 38 MOTION chain `teleport_start` -> `teleport_idle` -> `teleport_stop`, whole-body, asked for by the start | at the press: refused unless his motion has a type 38 transition, the overlay slots are free and the stamina is over 2 x the cost (strict), and with nothing done when no start point is free; a press while on does nothing; off by its 2 s timer ([the Phase](phase.md)) |
 | Corpse eater (the mutants) | none: the game's class has no toggle at all (0x39d408's +4 is the base's) | the demo's: `Stays` at the press that kneels him, `Now` once the stand-up clip has played | none: the whole-body `eat_start` / `eat_idle` / `eat_stop` chain, with their roots, played by the skill's `feeding` | at the press: refused with no body within 2.2 m across and 1.8 m of his floor, busy, knocked down or under the 10%; while feeding, V stands him up through `eat_stop` and the skill switches off when it ends, and moving off the body, a knock-down, the death or the stamina's 0 does the same ([The Mutants' Corpse Eater](corpse-eater.md)) |
 
 Brutus's, Flint's and Gunthar's toggles don't ask FUN_00117210 (Flint's makes checks of its own).

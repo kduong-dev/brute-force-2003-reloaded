@@ -304,6 +304,14 @@ fn add_option_squad(game: &Game, library: &str, libraries: &mut Vec<String>, typ
 /// squad; the Feral Outcast Pack's Feral Meancast (a tuned copy of "feral meancast@e06",
 /// `character_class::FERAL_MEANCAST_PACK_TYPE`) its campaign archive, as a class's base does.
 /// Whatever still isn't there keeps its slot's own type (`team_squad`'s filter).
+/// A deathmatch's picked character (`Rules::character_type`) is loaded too: a game-options
+/// character's `mp_*` archetype is that one type of mp_common's deathmatch library `dm` (its data,
+/// model, weapons, motion set, chatter and sounds); a Reloaded class's own type key
+/// (`Class::type_key`) has its base's archive or squad library loaded instead and `Game::add_classes`
+/// run, so the class is made with the rest of the match's classes (`base_target`, the class squads'
+/// way), its guns loaded from `GUN_ARCHIVES` where the map lacks one. The player then plays either as
+/// its own type (`begin_play` `seat_deathmatch_type`), listed under BF_COMBAT_LOG as `character type
+/// h_<key>: <label> (model)` for a class.
 /// What was loaded is listed under BF_COMBAT_LOG. A class's gun or a preset's loadout gun that the
 /// loaded data lacks (the L-Shot-75 is not in sdm_e01's data, the Jax-iP in no sdm map's, the
 /// Feral Cutter in no map's but mp_common's own) is loaded from an archive that defines it
@@ -330,7 +338,20 @@ pub fn load_match_squads(game: &mut Game, rules: &match_rules::Rules) {
             loadouts.extend(m.guns.unwrap_or(&[]));
         }
     }
-    if archives.is_empty() && libraries.is_empty() {
+    let mut classes_wanted = false;
+    if let Some(kind) = rules.character_type {
+        if let Some(class) = bf_viewer::bf::character_class::class_of(kind) {
+            classes_wanted = true;
+            match base_target(class.base) {
+                Some(BaseTarget::Library(library)) => add_option_squad(game, library, &mut libraries, &mut types),
+                Some(BaseTarget::Archive(archive)) if !archives.contains(&archive) => archives.push(archive),
+                _ => {}
+            }
+        } else {
+            types.push(kind);
+        }
+    }
+    if archives.is_empty() && libraries.is_empty() && types.is_empty() && !classes_wanted {
         return;
     }
     for library in &libraries {
@@ -348,7 +369,7 @@ pub fn load_match_squads(game: &mut Game, rules: &match_rules::Rules) {
     if !archives.is_empty() {
         results.extend(game.load_type_assets(&data_dir(), &archives, "en", |_| true));
     }
-    let classes = if archives.is_empty() {
+    let classes = if archives.is_empty() && !classes_wanted {
         vec![]
     } else {
         let classes = game.add_classes();
@@ -384,6 +405,11 @@ pub fn load_match_squads(game: &mut Game, rules: &match_rules::Rules) {
         for &k in &types {
             let t = game.character_type(k);
             println!("squad type h_{k:08x}: {} ({})", t.map_or_else(|| "not loaded".into(), |_| game.type_label(k)),
+                     if t.is_some_and(|t| game.has_model(t)) { "model" } else { "no model" });
+        }
+        if let Some(kind) = rules.character_type.filter(|&k| bf_viewer::bf::character_class::class_of(k).is_some()) {
+            let t = game.character_type(kind);
+            println!("character type h_{kind:08x}: {} ({})", t.map_or_else(|| "not loaded".into(), |_| game.type_label(kind)),
                      if t.is_some_and(|t| game.has_model(t)) { "model" } else { "no model" });
         }
         for (archive, r) in results {
@@ -906,6 +932,21 @@ fn take_team(game: &Game, members: &play_bots::TeamSquad, player: &mut Player, s
     }
 }
 
+/// Gives the deathmatch player its picked character's type (`Rules::character_type`: a
+/// game-options character's `mp_*` type from mp_common's deathmatch library `dm`, or a Reloaded
+/// class's own type key, both loaded by `load_match_squads`), whose data the player then uses as a
+/// type of its own (`Player::own_type`: model, hit points, weapons, skill, camera, portrait), and
+/// whose type's HUD slot (h_072ab4af, `squad_menu::SLOT_ORDER`) seats it in the place round the
+/// radar its type names (1 Tex's place 3, 2 Flint's 1, 3 Brutus's 0, 4 Hawk's 2: FUN_000c84e0). A
+/// type not loaded keeps the slot's own type and place.
+fn seat_deathmatch_type(game: &Game, player: &mut Player, kind: u32) {
+    let Some(t) = game.character_type(kind) else { return };
+    let place = usize::try_from(t.footstep_type).ok().filter(|s| (1..=SQUAD).contains(s))
+        .map_or(player.character, |s| squad_menu::SLOT_ORDER[s - 1]);
+    player.kind = kind;
+    player.character = place;
+}
+
 /// Put a loaded map in place to play (its resources; `setup` and the plugins spawn it as
 /// AppState::Playing begins).
 pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::Rules) {
@@ -955,6 +996,13 @@ pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::R
     let spawns = level.as_ref().map(|l| triggers::squad_spawns(&game, l)).unwrap_or_default();
     let start = spawns.leader(start_character(rules.character));
     let mut player = player_at_start(start, &spawns);
+    // (a deathmatch's picked character plays its own type: its game-options character's `mp_*` type
+    // or a Reloaded class's; BF_CHARACTER still wins as a test hook, as start_character reads it)
+    if std::env::var("BF_CHARACTER").is_err() {
+        if let Some(kind) = rules.character_type {
+            seat_deathmatch_type(&game, &mut player, kind);
+        }
+    }
     let mut squad = squad_at_start(start, deathmatch, &spawns);
     // (the player's side's member numbers before the radar seats them below: a match's team points
     // go by them; None where the player is alone or a test hook or spawn-trigger put it:
@@ -1500,9 +1548,11 @@ fn main() {
         .add_plugins(skills::plugin)
         .add_plugins(effect_skills::plugin)
         .add_plugins(corpse_eater::plugin)
+        .add_plugins(phase::plugin)
         .add_plugins(ground_pound::plugin)
         .add_plugins(bio::plugin)
         .add_plugins(molotov::plugin)
+        .add_plugins(breath::plugin)
         .add_plugins(damage::plugin)
         .add_plugins(liquids::plugin)
         .add_plugins(reticle::plugin)
@@ -1770,12 +1820,18 @@ mod reach;
 mod air_strike;
 #[path = "play_wrath.rs"]
 mod wrath;
+#[path = "play_breath.rs"]
+mod breath;
 #[path = "play_cloak.rs"]
 mod cloak;
 #[path = "play_molotov_mutant.rs"]
 mod molotov;
 #[path = "play_corpse_eater.rs"]
 mod corpse_eater;
+#[path = "play_phase.rs"]
+mod phase;
+#[path = "play_char_fade.rs"]
+mod char_fade;
 #[path = "play_bio.rs"]
 mod bio;
 #[path = "play_background.rs"]
@@ -3468,8 +3524,9 @@ struct Loaded {
     /// a special use's clips (#145, play_special_use.rs `clips`): by the start's variant (MT 37 and
     /// 38 the high, MT 39 the low) and the stance (w1, w2), the start, the loop (its next-motion, MT
     /// 41) and the end (the loop's transition for MT 40): Hawk's `bypass_start`, `bypass_idle_hi` /
-    /// `bypass_idle_lo` and `bypass_stop`; Tex's `disarm_hi_*` (38) and `disarm_lo_*` (39). Empty for a
-    /// type without special actions
+    /// `bypass_idle_lo` and `bypass_stop`; Tex's `disarm_hi_*` (38) and `disarm_lo_*` (39); the
+    /// deathmatch Seers' MT 38 `teleport_start`, `teleport_idle` and `teleport_stop`, their Phase's chain
+    /// (#206, play_phase.rs `posed`). Empty for a type without special actions or the Phase
     special_clips: [[[Option<OverlayClip>; 3]; 2]; 3],
     /// its type's OMT_MELEE_ATTACK_A overlay (#145, play_power_blade.rs `Clips`): Hawk's
     /// `Sc_w1/w2_silent_kill`, the Power Blade's swing, with the weapon it strikes with and its blend.
@@ -3744,6 +3801,10 @@ struct Player {
     stamina: f32,
     max_stamina: f32,
     skill: skills::Skill,
+    /// how much of it is drawn while it fades out of the world and back in (char+0x734..+0x73c,
+    /// FUN_0011bd00; play_char_fade.rs): the Phase's (#206), shown otherwise. Stepped by play_skills.rs
+    /// `step`, drawn by play_stealth.rs `fade_bodies`
+    fade: char_fade::CharFade,
     /// its power-ups (#15, play_powerups.rs): the modifiers BRUTE and FORCE POWER put on it (the
     /// game's list at char+0x55c) and the shells their material controllers draw it with
     powers: powerups::Powers,
@@ -4226,6 +4287,7 @@ impl Player {
             follow: Default::default(),
             goals: Default::default(),
             body: Default::default(),
+            fade: Default::default(),
             special: None,
             special_goal: None,
             special_events: vec![],
@@ -5331,6 +5393,8 @@ fn setup(mut commands: Commands, mut meshes: ResMut<Assets<Mesh>>, mut materials
     // a new world: a new chatter manager (world+0xbe8, FUN_00140870 as the world is made): no line
     // playing or waiting, no mute, the variant history empty (play_chatter.rs)
     commands.insert_resource(chatter::Chatter::default());
+    // (and the Phase's draws start over, its copy of the game's random state: play_phase.rs `new_world`)
+    phase::new_world();
     // the slide dust, ready before anyone slides
     if let Some(&fx) = game.0.effect_types.get(&SLIDE_EFFECT).and_then(|l| l.first()) {
         ale.load(&mut game.0, &mut images, &mut materials, fx);
@@ -6193,6 +6257,9 @@ fn spawn_unit(commands: &mut Commands, p: &mut Player, game: &mut Game, assets: 
     p.skill = skills::Skill::new(game.character_skills.get(name).or(own_skill), &game.combat_skills);
     p.max_stamina = p.skill.data.as_ref().map_or(ty.as_ref().map_or(100.0, |t| t.max_stamina.max(1.0)), |d| d.max_stamina.max(1.0));
     p.stamina = p.max_stamina;
+    // (drawn whole: the character's reset, FUN_00110d30 at 0x111c3f, play_char_fade.rs; a Seer killed
+    // in his Phase's fade comes back seen)
+    p.fade = Default::default();
     p.scope_sounds = game.character_scope_sounds.get(name).copied().unwrap_or((0, 0));
     p.snipe_sound = game.character_snipe_sound.get(name).and_then(|&id| game.sounds.pcm(id).map(|(r, pcm)| (id, pcm.len() as f32 / r as f32)));
     p.kneel_jitter = 1.5 * p.random(1000) as f32 / 1000.0;
@@ -9326,6 +9393,15 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
             }
         }
     }
+    // the Phase's teleport chain (#206, play_phase.rs `posed`): MT 38's clips of the same table, laid over
+    // the whole body as the special use's are, the start fading in, the idle and the stop joined, the stop
+    // fading out; its own lift
+    if let Some((c, t, blend)) = phase::posed(p, l) {
+        apply_overlay_blend(&mut pose, &l.model, game, c, t, true, true, blend);
+        if let Some(lift) = clip_lift_at(l, c.clip, t) {
+            p.lift_now += (lift - p.lift_now) * overlay_weight(c, t, blend);
+        }
+    }
     // the arms exchanged while Kingman holds his left-side gun (the demo's own, #410,
     // play_mirror_arm.rs `MirrorArm::swap`): his left arm carries it, swings it, reloads it and goes
     // up to aim it as the clips and the overlays above have his right do it, mirrored across the
@@ -9363,7 +9439,7 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     let held = l.weapons.get(p.weapon).and_then(|w| w.in_hand.map(|h| (w, h)));
     let want_aim = if upper_aim && armed && p.switching.is_none() && p.reloading.is_none() && p.throwing.is_none() && p.using.is_none()
         && p.skill.toggling.is_none() && p.gun_use.is_none() && p.goals.alert.overlay().is_none() && !special_use::holds(p)
-        && p.blade.is_none() { 1.0 } else { 0.0 };
+        && p.blade.is_none() && !phase::holds(p) { 1.0 } else { 0.0 };
     p.aim_weight += (want_aim - p.aim_weight) * (1.0 - (-10.0 * dt).exp());
     match held {
         Some((w, (hb, r, t))) if p.aim_weight > 0.01 && !l.arm_chain.is_empty() => {
@@ -11600,6 +11676,24 @@ mod tests {
         let end = Vec3::new(1.0, 2.0, 3.0 - 25.0);
         assert!(place.forward().as_vec3().distance((end - from).normalize()) < 1e-6);
         assert!((sp - 0.125).abs() < 1e-6);
+    }
+
+    /// A deathmatch character's own type (`Rules::character_type`): `seat_deathmatch_type` gives the
+    /// player its type and its type's HUD place (h_072ab4af: slot 2 is Flint's place, 1), and a type
+    /// not loaded keeps the slot's own.
+    #[test]
+    fn a_deathmatch_character_takes_its_own_type_and_hud_place() {
+        use bf_viewer::bf::character_type::CharacterType;
+        let mut game = Game::empty(bf_viewer::bf::bxml::SchemaSet::default());
+        let kind = 0x055A_CB5F;
+        game.character_types.insert(kind, CharacterType { key: kind, footstep_type: 2, hitpoints: 80.0, ..default() });
+        let mut p = Player::new(3);
+        assert_eq!((p.kind, p.character, p.own_type()), (squad_type(3), 3, false));
+        seat_deathmatch_type(&game, &mut p, kind);
+        assert_eq!((p.kind, p.character, p.own_type()), (kind, 1, true), "its type, Flint's place");
+        let mut p = Player::new(3);
+        seat_deathmatch_type(&game, &mut p, 0xDEAD_BEEF);
+        assert_eq!((p.kind, p.character), (squad_type(3), 3), "a type not loaded: the slot's own");
     }
 
     /// The squad page's member order is not the radar's: each character stands at its type's HUD

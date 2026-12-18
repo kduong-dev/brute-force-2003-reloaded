@@ -1248,7 +1248,7 @@ pub(super) fn input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx
 pub(super) fn test_level(commands: &mut Commands, menu: &mut Menu, next: &mut NextState<super::super::AppState>) {
     menu.editor.entry = TEST;
     super::super::set_bare_floor(false);
-    super::start_loading(commands, menu, next, super::super::editor::TEST_LEVEL, false, true);
+    super::start_loading(commands, menu, next, super::super::editor::TEST_LEVEL, false, true, None);
 }
 
 /// The menu: up and down move the selection (the error sound at the ends), A opens the entry's screen or
@@ -1371,7 +1371,7 @@ fn create_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &S
         play(commands, sfx, SND_SELECT);
         commands.insert_resource(Then(Start::Create { size, spacing, paint, words, name }));
         super::super::set_bare_floor(true);
-        super::start_loading(commands, menu, next, super::super::editor::TEST_LEVEL, false, true);
+        super::start_loading(commands, menu, next, super::super::editor::TEST_LEVEL, false, true, None);
     } else if asked.back {
         menu.screen = Screen::Editor(Page::Menu);
     }
@@ -1429,7 +1429,7 @@ fn load_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx
                 let level = file.level.clone();
                 super::super::set_bare_floor(file.bare);
                 commands.insert_resource(Then(Start::Load { file, path: m.path.clone(), problems }));
-                super::start_loading(commands, menu, next, &level, false, true);
+                super::start_loading(commands, menu, next, &level, false, true, None);
             }
             Ok((file, _)) => {
                 let level = editor_maps::clean_name(&file.level);
@@ -1497,7 +1497,7 @@ fn import_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &S
                 play(commands, sfx, SND_SELECT);
                 let zone = l.zone.clone();
                 super::super::set_bare_floor(false);
-                super::start_loading(commands, menu, next, &zone, false, true);
+                super::start_loading(commands, menu, next, &zone, false, true, None);
             }
             None => play(commands, sfx, SND_ERROR),
         }

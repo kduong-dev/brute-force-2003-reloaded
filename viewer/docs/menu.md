@@ -299,9 +299,18 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       team."** (`h_0eee8a51`, FUN_000f2960 through 0x7cc00), which four quadrants never reach (the
       game's network sessions of eight do). The deathmatch team is kept (`Teams::color`) but a
       one-player match doesn't play by it yet.
-    * **Select Character**: deathmatch's characters Reloaded plays, **Tex, Flint, Brutus, Hawk** in
-      game-options' order (FUN_000f1fb0 lists every `<character>`; #740 brings the other sixteen and
-      their padlocks), each with its portrait (`h_1b561f3f`) over the team's flag, anyone's; squad
+    * **Select Character**: deathmatch's **20** game-options characters in game-options' order
+      (FUN_000f1fb0 lists every `<character>`): **Tex, Flint, Brutus, Hawk, Confed Marine, Militia,
+      Gunthar Ghent, McTavish, Feral Colonist, Feral Shaman, Feral Outcast, Outcast Shaman, Seer
+      Follower, Seer Priest, Shadoon, Fire Hound, Shrike Hound, Shrike Soldier, Shrike Heavy, Hunter
+      Lord**, then Reloaded's twelve classes (`character_class::CLASSES`): **Edward Kingman,
+      Subversive, Red Hand, Terrorist, Supermutant, Molotov Mutant, Ugly Mutant, Filthy Mutant,
+      Confed Marine, Sgt. Gonzales, Corporal Stout, Private Cogburn** (without the game-options
+      data, Reloaded's four and then the classes), each with its portrait
+      (`h_1b561f3f`; the classes' their select pictures of splash_screen, the Red Hand's Reloaded's
+      own) over the team's flag, anyone's (the other sixteen and the classes are selectable; their
+      padlocks are #740's, not drawn yet; the class "Confed Marine" is the V-Squad's, a second
+      entry of that name beside the game-options one); squad
       deathmatch's the joined team's squad's four in the squad's order (Brute Force: Tex, Brutus,
       Hawk, Flint), with their game-options portraits, and a Reloaded squad's four (its leader first)
       with their select pictures (#795: `SquadRow::portraits`, by `Teams::portrait` for the joined
@@ -357,9 +366,38 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       PC's four quadrants never meet.
       No take shows the game's match join pages (the multiplayer shot list's M1 / M2 were never
       filmed), so the layout is JOIN CAMPAIGN's (#28 take01) and the flow and the lines the code's.
-    The team and the member picked go to the match (a deathmatch's `Rules` name no squad): the member is
-    the squad slot the player controls (`Rules::character`; `BF_CHARACTER` still wins) and the other
-    three their squadmates: the four take the squad's types on the map (play_bots.rs
+    The team and the member picked go to the match (a deathmatch's `Rules` name no squad): in a
+    deathmatch the member is the character picked, its game-options `<character>` `archetype`
+    (`mp_*`, the `dm` library's key) going to `Rules::character_type`
+    (`play_multiplayer_menu.rs` `deathmatch_character`, `play_menu.rs` `Menu::rules`): the player
+    plays that type (`play.rs` `load_match_squads` loads it from mp_common's `dm` library with its
+    model, and `seat_deathmatch_type` seats the player as the type's own, `own_type = true`, at the
+    HUD slot h_072ab4af's place: its hit points, weapons, skill block, camera, chatter, footsteps
+    and portrait are the `dm` type's; `Rules::character` stays the slot `member % 4` for the
+    campaign fallback, and `BF_CHARACTER` still wins and keeps the campaign type). The four squad
+    slots are the spinner's values 0-3 in `CHARACTERS` order (0 Brutus `mp_brutus`, 1 Flint
+    `mp_flint`, 2 Hawk `mp_hawk`, 3 Tex `mp_tex`, the default), the other sixteen their
+    game-options index 4-19; so Tex, Flint, Brutus and Hawk in a deathmatch now play their `dm`
+    types (Tex 70 hp, Berserker 6.5 / 1.2; Flint 55 hp, Advanced Targeting; Brutus 75 hp, Spirit of
+    Vengar; Hawk 50 hp, Stealth) rather than the campaign types they had. The deathmatch `dm`
+    skills that are built run through `own_type_skill` (the four slots' own, the Orbital Beam, the
+    Air Strike, the Cloak, Tracking, the ferals' Spirit of Vengar and Spirit of Garner, and Wrath);
+    the Seers' skill-set 10 and the Shrikes'/hounds' set 0 have no special skill yet. From value 20
+    on the spinner is Reloaded's classes (`CLASS_CHOICE_FIRST + k` for `CLASSES[k]`, 20-31), which
+    `deathmatch_character` resolves to the class's own type key (`Class::type_key`):
+    `load_match_squads` loads the class's base archive (a class's base is a campaign type; the
+    V-Squad's Confed Marine's is the squad deathmatch type sdm_ferg, whose library and four types
+    load as the Ferguson Platoon's do) and runs `Game::add_classes`, so the class type is made and
+    any gun of its the map lacks comes from `GUN_ARCHIVES`; `seat_deathmatch_type` plays it as the
+    player's own type at the class slot's HUD place, with the class's hit points, guns, skill
+    (Berserker, the Orbital Beam, the Cloak, the Supermutant's Ground Pound, the Molotov Mutant's
+    Self-Destruct, Corpse Eater for the Ugly and Filthy Mutants, the V-Squad's Orbital Beam), camera
+    and portrait. `Rules::character` stays `member % 4` for the fallback; `BF_CHARACTER` still wins
+    and keeps the campaign type. The log under BF_COMBAT_LOG has `squads: ... (N classes made)` and,
+    for a picked class, `character type h_<key>: <name> (model)` beside the game characters'
+    `squad type` lines. A squad deathmatch's member is the squad slot the player controls
+    (`Rules::character`; `BF_CHARACTER` still wins) and the other three their squadmates: the four
+    take the squad's types on the map (play_bots.rs
     `team_squad`: the type each member's game-options character names in the squad's library,
     #339, or a Reloaded squad's member's, a class's seat or a preset's type, with a preset's loadout
     in place of its type's guns, #795). Those types load with the map (`play.rs`
@@ -2120,7 +2158,7 @@ the profile's name, the arrows, the portrait and the legends at the same places.
 * Unit tests (`cargo test --bin bf_play`, `cargo test --lib`): the title by the mode and the ready
   line by the controllers joined and ready, the quadrant's sequence forward on A and back on B, the
   team spinner (deathmatch's five colours with their flags; squad deathmatch's two squads, numbered
-  only when they're the same), the character spinner (deathmatch's four in the game's order with
+  only when they're the same), the character spinner (deathmatch's twenty in the game's order with
   their portraits; the joined squad's members), a player through the quadrant and back out, a squad
   player's team and member, a click on the join page, SELECT SQUAD round the list both ways, and
   game-options' five team colours.
@@ -2211,6 +2249,73 @@ Reloaded's ten on SELECT SQUAD and the join page were checked that way (#795; `B
 * Unit tests: `select_squad_steps_round_the_list` (fifteen), and
   `the_character_spinner_has_the_games_characters` (a member of no game-options character shows its
   row's portrait, its own team's whichever team the player has joined).
+
+**Deathmatch's 20 characters** (2026-12-18, the product owner's request: Select Character beyond
+Tex, Flint, Brutus and Hawk; `BF_MUTE=1 BF_BACKGROUND=1 BF_JOIN_LOG=1 BF_COMBAT_LOG=1`, 1280 × 720
+frames):
+* **The list**: the join page walked into a deathmatch on mp1 with bots, Right from Tex through all
+  20 game-options characters (`BF_MENU_PRESS="a@0.5;down@1.0;a@1.5;a@2.0;a@2.5;a@3.0;a@3.5;a@4.0;a@4.5;
+  right@5.0;right@5.2;...;a@<t>;start@<t+0.7>" BF_CAPTURE=<dir> BF_MENU_FRAMES=220`): menu frame
+  128 of the Confed Marine run (four Rights, k = 4) is Select Character on "Confed Marine" with its
+  face over Tex's flag; each run's join log has one "Changed on quadrant 1" per Right press (k for
+  k = 0-19), and every run's `squad type h_<key>: <name> (model)` is the character at that position.
+* **Every character plays its `dm` type**: all 20 runs (12 frames each) exit 0 with no WARN or ERROR;
+  the log has the picked character's `dm` key and its own weapons line, and frame 11 shows the model
+  in third person on mp1 with its HUD: Tex h_e00f4e1d (RVG50 Minigun, Confed LZR-23), Flint
+  h_03445be9 (MK-ASLT, Foley 356 Tact), Brutus h_0068d2fc (Bower 20, Confed LZR-23), Hawk h_01289a16
+  (Foley 356 Tact, Bower 20), Confed Marine h_048b8580 (Bower 20), Militia h_055acb5f, Gunthar Ghent
+  h_1dc1aa6d and McTavish h_1e04e3d4 (MK-ASLT), Feral Colonist h_086bd9cc (Bower 20, RVG50 Minigun),
+  Feral Shaman h_f9170e8a, Feral Outcast h_e3a313c1 and Outcast Shaman h_e973af9e (Confed LZR-23,
+  RVG50 Minigun), Seer Follower h_ec4569c4, Seer Priest h_1a552c2a and Shadoon h_f1dead6f (Psionic
+  Blast), Fire Hound h_0c1886c0 and Shrike Hound h_18ce0512 (Breath Attack), Shrike Soldier h_1afb57b7
+  (MK-ASLT), Shrike Heavy h_1fd6ecfc and Hunter Lord h_e49fda49 (RVG50 Minigun). The bot squad's own
+  four are still Brute, Flint, Hawk and Tex (its weapons lines unchanged). The older four now play
+  their `dm` loadouts too: Flint's MK-ASLT and Foley 356 Tact, Brutus's Bower 20 and Confed LZR-23,
+  Hawk's Foley 356 Tact and Bower 20, not their campaign guns.
+* **McTavish's Tracking** (the k = 7 walk again with `BF_SKILL_LOG=1 BF_TEST_SKILL=0.4`, 40 frames):
+  "t=0.47 McTavish: toggle (key) at stamina 100.00, off: Now { overlay: false }", "t=0.47 McTavish:
+  skill on at stamina 100.00 ...", stamina 94.00 at 1.00, 84.00 at 2.00, 73.33 at 3.07, 63.33 at
+  4.07; frame 25 has "Tracking" under the bars, the stamina bar shorter and cyan tracking markers on
+  the walls.
+* **A second pass with firing and the skill key** (`BF_TEST_FIRE=1 BF_TEST_SKILL=0.5
+  BF_SKILL_LOG=1`, 40 frames each): all 20 exit 0 with no WARN or ERROR; frame 35 shows Tex's
+  Berserker, Flint's Targeting, Brutus's Vengar, Hawk's Stealth, Confed Marine's Orbital Beam,
+  Militia's Air Strike, Gunthar Ghent's Cloak, McTavish's Tracking, Feral Colonist's Vengar, Feral
+  Outcast's Spirit of Garner and Outcast Shaman's Wrath of Garner active, with no toggle for Feral
+  Shaman (set 7), the Seers (set 10), the hounds, the Shrikes and the Hunter Lord (set 0), as the
+  code has them.
+* **Reloaded's classes in Select Character** (2026-12-18, the product owner's request; the same
+  walk with k = 20-31): the spinner goes on from Hunter Lord to Reloaded's twelve classes in
+  `CLASSES` order with their select pictures; on Edward Kingman (k = 20) Select Character shows
+  "Edward Kingman" with his grey-suited picture over Tex's flag (menu frame 133), and the ready
+  line shows it too (frame 140). All 12 runs exit 0 with one "Changed on quadrant 1" per Right and
+  Begin(1); each log has `character type h_<key>: <name> (model)` (Kingman h_1b39dea1, Subversive
+  h_1f330430, Red Hand h_ebefd26c, Terrorist h_03589fbb, Supermutant h_16122b66, Molotov Mutant
+  h_02f7069a, Ugly Mutant h_0ca8ee04, Filthy Mutant h_fa73c507, V-Squad's Confed Marine h_186ff89d,
+  Sgt. Gonzales h_184cf5ca, Corporal Stout h_0d7c89ef, Private Cogburn h_ebc25f13) and the class's
+  own weapons line (Kman Auto x2, Bower 20, Saryl-45, MK-ASLT, MNR-7 Bio, Confed LZR-10, Foley 356
+  Tact, Jax-iP, Saryl-45, L-Shot-75, MK-ASLT, Jax-iR); frame 25 of every run shows the class's model
+  in third person on mp1 with its HUD. `squads:` is "0 libraries (), 0 types, 1 archives (7 classes
+  made)" for Kingman, Subversive and Terrorist (4 for Red Hand, 8 for the four mutants, 2 for
+  Gonzales, Stout and Cogburn) and "1 libraries (sdm_ferg), 4 types, 0 archives (3 classes made)"
+  for the V-Squad's Confed Marine. No WARN or ERROR except the two mutants' Corpse Eater notice
+  ("the effect type h_1eeb36f7 isn't in this map's objecttypes (m03_a and m03_b define it)"). A
+  second pass with firing and the skill key (the same 12, `BF_TEST_FIRE=1 BF_TEST_SKILL=0.5
+  BF_SKILL_LOG=1`, 40 frames each, exit 0): frame 35 shows Kingman's Berserker (skill on at 0.60),
+  Subversive's, Red Hand's, the V-Squad Confed Marine's, Gonzales's, Stout's and Cogburn's orbital
+  beam (stamina -55 -> 45 or -99 -> 1), Terrorist's Cloak, the Supermutant's Ground Pound (on at
+  0.60, off at 2.60), the Molotov Mutant's lit bottle and Self-Destruct label (stamina draining 3 a
+  second), and the two mutants' passive Corpse Eater (the key refused, as a passive skill); the
+  mutants' only WARN is the Corpse Eater notice above.
+* Unit tests: `the_character_spinner_has_the_games_characters` (32 words and values: the 20
+  game-options characters and the 12 classes; without the data 16: Reloaded's four and then the
+  same 12 classes; `deathmatch_character`),
+  `a_deathmatch_pick_is_any_of_the_character_list` (a pick of 22 kept, spinner on Red Hand, wraps
+  round 32), `a_player_goes_through_the_quadrant` (32, 0),
+  `the_deathmatch_rules_carry_the_picked_characters_type` (the 20 archetypes and all 12 classes'
+  type keys), `a_deathmatch_character_takes_its_own_type_and_hud_place`;
+  `cargo test --bin bf_play -- menu::multiplayer::tests:: ...`: 29 passed. `cargo build --bins`:
+  0 warnings.
 
 OPTIONS was checked that way (#507), with `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none
 BF_SETTINGS_LOG=1 BF_SOUND_LOG=1` (1280 × 720 frames, the 640 × 480 screen cut out and set beside
