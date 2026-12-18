@@ -188,6 +188,8 @@ issues.
   (#251, #303, #332, #342, #351, #354, #355).
 - The inventory's item box and item list, the squad-switch name label, the stats counted during play,
   and the hint lines' glyphs (#88, #196, #214, #542).
+- A guard against a crash: a number that isn't finite (a NaN) is kept out of the UI's layout, and the
+  log says where it came from (#349).
 
 #### Sound and music
 
@@ -272,8 +274,8 @@ issues.
   #409, #410, #412, #667).
 - For the project's own work: test hooks for agents running beside the player, captures that repeat
   exactly, the BXML names, the code map's corrections, the docs split into areas, footage studies and
-  the key-prompt sheet (#103, #139, #140, #156, #163, #240, #349, #393, #406, #432, #433, #447, #448,
-  #459, #503, #571).
+  the key-prompt sheet (#103, #139, #140, #156, #163, #240, #393, #406, #432, #433, #447, #448, #459,
+  #503, #571).
 
 ### Known issues
 
@@ -283,7 +285,8 @@ issues.
 - English only: the text and the voices (the disc's other languages aren't imported).
 - Windows 10 and 11, 64-bit, with a DirectX 12 or Vulkan graphics card. The exe isn't signed, so
   SmartScreen warns on its first start ("More info", then "Run anyway").
-- In play, the keyboard and mouse only: a gamepad works in the menus but doesn't move or fire yet.
+- On foot, the keyboard and mouse only: a gamepad works in the menus, drives the hummer and aims and
+  fires a turret, but doesn't control a character on foot yet.
 - No online play: HOST SESSION and JOIN SESSION go as far as their screens, and local matches are
   against bots.
 - The movies need ffmpeg, which isn't included: without it the menu shows on black, the opening,

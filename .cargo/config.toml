@@ -1,13 +1,17 @@
-# Cargo settings every checkout shares: cargo finds this file from viewer/ as it walks up the folders,
-# and a key set in viewer/.cargo/config.toml as well wins over this one's. That one holds each machine's
-# own settings, such as its target folder, and git ignores it (README.md "Building").
+# Cargo settings every checkout shares. cargo reads this file only when it is started inside the
+# repository: it looks for .cargo/config.toml in the folder it starts in and in each folder above it, so
+# --manifest-path from a folder elsewhere doesn't find it (tools/package.ps1 runs cargo in viewer/ for
+# this). Started in viewer/, cargo also reads viewer/.cargo/config.toml, nearer, which holds each
+# machine's own settings, such as its target folder, and which git ignores (README.md "Building"). A key
+# set in both takes the nearer file's value, but arrays, rustflags among them, are joined from both.
 #
 # The MSVC target links the C runtime statically (#765, viewer/docs/release.md): its exe then starts on
 # a fresh Windows, which has no Visual C++ Redistributable (vcruntime140.dll); C code a build script
 # compiles with the cc crate gets /MT to match (blake3, the one such crate on Windows, assembles .asm
 # files there, which need no C runtime). It applies to every MSVC build (CI's checks and the release
-# alike), and a RUSTFLAGS variable would replace it. The GNU target (the developers' toolchain here) isn't touched:
-# its exe links only Windows' own DLLs (msvcrt.dll among them), and its builds and their sccache keys
-# stay as they were.
+# alike). A RUSTFLAGS variable replaces it (cargo takes the variable or the config, not both):
+# tools/package.ps1 fails an exe that imports the dynamic C runtime. The GNU target (the developers'
+# toolchain here) isn't touched: its exe links only Windows' own DLLs (msvcrt.dll among them), and its
+# builds and their sccache keys stay as they were.
 [target.x86_64-pc-windows-msvc]
 rustflags = ["-C", "target-feature=+crt-static"]

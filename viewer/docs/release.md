@@ -25,8 +25,9 @@ BruteForceReloaded\
   CHANGELOG.md             the release notes
 ```
 
-* Unzip it somewhere the player can write (not under `C:\Program Files`): the import writes `game\`
-  beside the exe ([game-files.md](game-files.md)), and the log goes in `logs\` there.
+* Unzip it somewhere the player can write, such as `C:\Games`: not under `C:\Program Files`, and not
+  in Documents, which OneDrive may sync (the import puts over 3 GB beside the exe, in `game\`:
+  [game-files.md](game-files.md)). The log goes in `logs\` there too.
 * Start `BruteForceReloaded.exe`: no console window opens, only the game's, titled **Brute Force
   Reloaded**. The exe isn't signed, so SmartScreen may stop it the first time ("More info", then "Run
   anyway"). It needs a DirectX 12 or Vulkan GPU (wgpu's primary backends on Windows).
@@ -34,7 +35,8 @@ BruteForceReloaded\
   import.md). Its bottom-right corner says the version, **v0.1.0 (alpha)**; so does the title screen's,
   under the copyright line.
 * The log, for bug reports: `logs\latest.log` beside the exe, and the run before's in
-  `logs\previous.log` ("The log" below).
+  `logs\previous.log` ("The log" below; `logs\latest-<pid>.log` when the last one couldn't be moved
+  aside).
 
 The exe keeps the name `bf_play` in the source and in every build (the docs, the scripts and the agents'
 runs name it), and `tools/package.ps1` renames it in the zip. Nothing at run time depends on the exe's
@@ -47,22 +49,35 @@ system for it (`game_dir::exe_name`, so they say `BruteForceReloaded.exe` in the
 powershell -ExecutionPolicy Bypass -File tools\package.ps1 [-OutDir <folder>] [-Target <triple>]
 ```
 
-From anywhere; cargo's own settings apply (`CARGO_TARGET_DIR`, the `.cargo\config.toml` files: a worktree
-sets `CARGO_TARGET_DIR` to its build slot, CLAUDE.md). The script:
+It can be started from any folder: it runs cargo in `viewer\` (`Push-Location`), because cargo reads its
+`.cargo\config.toml` files from the folder it starts in and the folders above it, not from
+`--manifest-path`. Started from the repository's root before #765's review, cargo missed
+`viewer\.cargo\config.toml`, built cold into `viewer\target` under "XBE Mod" and failed in the GNU
+dlltool on the space; started outside the repository it missed the root config's static C runtime as
+well. From `viewer\` both apply, and `CARGO_TARGET_DIR`, when set, still names the target folder (a
+worktree sets it to its build slot, CLAUDE.md). The script:
 
-1. reads the version (viewer/Cargo.toml's, by `cargo metadata`) and cargo's target folder; the zip goes in
+1. resolves `-OutDir` from the folder it was started in, then (in `viewer\`) reads the version
+   (viewer/Cargo.toml's, by `cargo metadata`) and cargo's target folder, which it prints; the zip goes in
    `-OutDir`, by default `package\` in the target folder, outside the repository;
 2. checks that `tools/package/README.txt`, `LICENSE` and `CHANGELOG.md` are there;
 3. builds `cargo build --release --locked --bin bf_play` (`-Target` adds `--target`: a Windows x64 one,
    `x86_64-pc-windows-msvc` or `-gnu`), and takes the exe's path from cargo's JSON messages;
 4. checks the exe is a Windows program, not a console one (the PE optional header's Subsystem is 2,
    `IMAGE_SUBSYSTEM_WINDOWS_GUI`);
-5. writes the zip with .NET's `ZipArchive`, each file as `BruteForceReloaded/<name>` (forward slashes:
+5. reads the exe's imports (the import and delay-load directories' DLL names), prints them, and fails if
+   one is a C runtime's or MinGW's DLL that a fresh Windows doesn't have: `VCRUNTIME*`, `MSVCP*`,
+   `api-ms-win-crt-*` (the dynamic MSVC C runtime: the static one is off), `libgcc_s*`, `libwinpthread*`
+   or `libstdc++*`. **For the release workflow (#766):** a `RUSTFLAGS` variable set in CI replaces the
+   `.cargo/config.toml`'s `+crt-static` (cargo takes one or the other), and this check is what stops
+   that exe; keep `RUSTFLAGS` unset there, or put `-C target-feature=+crt-static` in it;
+6. writes the zip with .NET's `ZipArchive`, each file as `BruteForceReloaded/<name>` (forward slashes:
    Windows PowerShell 5.1's `Compress-Archive` writes backslashes, which other unzippers keep in the name);
-6. reads the zip back and fails unless it holds exactly the four files; prints them, the zip's size and
+7. reads the zip back and fails unless it holds exactly the four files; prints them, the zip's size and
    its SHA-256, and writes the zip's path as its output (for the release workflow, #766).
 
-It runs on Windows PowerShell 5.1 (this machine's) and PowerShell 7. The release build is a build of its
+Tested on Windows PowerShell 5.1 (this machine's; it has no PowerShell 7): nothing in it is 5.1's alone,
+but PowerShell 7 is untested. The release build is a build of its
 own (a profile of its own, every crate optimised and linked with LTO): a cold one took 12 minutes here
 (beside other agents' builds), and one after a change to Reloaded's code about 6 (the lib and bf_play
 again, and the LTO link).
@@ -93,14 +108,20 @@ again, and the LTO link).
   Redistributable (`vcruntime140.dll`). C code a build script compiles with the cc crate gets `/MT` to
   match (cc reads the target feature); of the crates that use cc, blake3 alone builds on Windows, and
   there it assembles `.asm` files, which need no C runtime. It applies to every MSVC build, debug ones
-  included, and a `RUSTFLAGS` variable would replace it. Not built here:
-  this machine has no MSVC linker (no Visual Studio), so CI is its first build.
+  included. A `RUSTFLAGS` variable replaces it (cargo takes the variable or the config's flags, never
+  both), so CI must not set one without it: `tools/package.ps1` fails an exe that imports the dynamic C
+  runtime (step 5 above). Not built here: this machine has no MSVC linker (no Visual Studio), so CI is
+  its first build.
 * **GNU** (`x86_64-pc-windows-gnu`, the developers' toolchain here and every build slot's): nothing to
   do. Rust links mingw's runtime pieces (libgcc_eh, libpthread) statically, and the exe imports only
   Windows' own DLLs, `msvcrt.dll` among them (checked with `objdump -p`: "How it was checked"). The
   config's MSVC table doesn't touch a GNU build, so the dev builds and their sccache keys are as before.
 * The machine-specific `viewer/.cargo/config.toml` (the target folder outside "XBE Mod", for the GNU
   dlltool's space bug) stays per machine and ignored; the root one holds only what every checkout shares.
+  cargo reads both when it starts inside the repository (from `viewer\`, the root one too), a key in
+  the nearer file winning over the same key in the root's, but arrays, `rustflags` among them, joined
+  from both. Started outside the repository (`--manifest-path` alone), cargo reads neither of them,
+  only the machine-wide `%CARGO_HOME%\config.toml` (this machine's sccache setting).
 
 ## The log
 
@@ -113,26 +134,34 @@ again, and the LTO link).
 * the file starts with one line, `Brute Force Reloaded v0.1.0 (alpha): the log of a run started
   2026-12-18 21:30:05 UTC`;
 * the run before's log is renamed `logs\previous.log` (over the one before it), so a crash's log
-  survives one start after it;
+  survives one start after it. No log is ever opened over another (`create_new`): when `latest.log` is
+  still there after the rename (refused: a program holds `previous.log` open, say), the run writes
+  `logs\latest-<pid>.log` beside it (`own_log`, the process's id), the last run's log left whole;
 * `NO_COLOR=1` is set first, so Bevy's log writes no ANSI colour codes into the file (bevy_log 0.16 reads
   it as its plugin is built);
-* whatever handles the parent passed are replaced, a pipe or a file included: a parent that stops
-  reading a pipe would block the game on it, and a pipe that closes would make `println!` panic;
+* once the file is open, whatever handles the parent passed are replaced, a pipe or a file included: a
+  parent that stops reading a pipe would block the game on it, and a pipe that closes would make
+  `println!` panic;
 * beside the exe because the player's copy of the game is there (`game\`), the folder Reloaded writes
   by design, so a bug report names one folder. If that folder can't be written (an exe under
   `C:\Program Files`), the log goes to `%LOCALAPPDATA%\BruteForceReloaded\logs\` (Reloaded's
   machine-local folder, the thumbnails' cache's, play_thumbs.rs), except in a run that leaves the
-  player's folders alone (play_settings.rs `private_run`: a test run, `BF_SETTINGS` set), whose lines
-  are then lost. It never touches the settings file or the saves (`%APPDATA%\BruteForceReloaded\`).
+  player's folders alone (play_settings.rs `private_run`: a test run, `BF_SETTINGS` set). A run with no
+  log file keeps the handles its parent gave it, so its lines go where they would have gone (an agent's
+  pipe; nowhere, for a run Explorer started). It never touches the settings file or the saves
+  (`%APPDATA%\BruteForceReloaded\`).
 
 **`--import` on a command prompt** is the exception (play_import.rs `console`, import.md): its lines are
 for the console it was typed on. Its output and its errors each stay where the parent sends them when
 that is a file or a pipe (`> out.txt`, `2> err.txt`, `| more`); the one that isn't goes to the parent's
 console, which the exe attaches to (`AttachConsole(ATTACH_PARENT_PROCESS)` and its `CONOUT$`), starting
-on a fresh line, as a console program's would. With no console (a shortcut's run) the one sent to a file
-or pipe takes both, and with neither the log file does. A shell doesn't wait for a Windows program, so the
-player's README gives `start /wait BruteForceReloaded.exe --import "<image.iso>"`, which keeps the prompt
-until the import ends.
+on a fresh line, as a console program's would. Attaching may point the standard handles at the console,
+so the ones the parent sent to a file or pipe are set back after it (#765's review). With no console (a
+shortcut's run) the one sent to a file or pipe takes both, and with neither the log file does. A shell
+doesn't wait for a Windows program, so the player's README gives a Command Prompt's (cmd.exe's)
+`start /wait BruteForceReloaded.exe --import "<image.iso>"` and PowerShell's `Start-Process -Wait
+.\BruteForceReloaded.exe '--import "<image.iso>"'`, which keep the prompt until the import ends
+(`start /wait` is cmd's alone: in PowerShell `start` is `Start-Process`, which has no `/wait`).
 
 A debug build, and a release build elsewhere than Windows, keeps its console and writes no file
 (`start_log` returns at once; its Windows part is compiled in every Windows build, so a debug build checks
@@ -170,7 +199,8 @@ it).
   the discs first: only the PAL disc is supported (the product owner's words on #767).
 * 0.1.0's entry cites every issue closed as done, each once: the 424 of the release epic's survey
   (the git-ignored `todo/44-release/closed-issues.md`) and the 29 done since, to #800 (2026-12-18;
-  #765, this release's packaging, among them). The 20 closed without being done are left out.
+  #765, this release's packaging, among them). The 21 closed without being done (the survey's 20, and
+  #773 since) are left out.
 * At each release: the version in `viewer/Cargo.toml` (the tag must match it, #766), the changelog's
   entry and its date, and the root README's Download section (the zip's name).
 
@@ -215,14 +245,42 @@ it).
     child process (a console program would have its `conhost.exe`), its one window titled "Brute Force
     Reloaded" (and winit's hidden event window), 60 frames, exit 0, the log written.
 
+After #765's review (the script run in `viewer\`, the imports check, `latest-<pid>.log`, the handles
+set back after `AttachConsole`):
+
+* `cargo build --bins`: no warnings; `cargo test -q`: 261 and 1560 pass as before, `the_rename` now
+  with the refused rename (`previous.log` a folder: `latest.log` left whole, `latest-<pid>.log` written).
+* Where cargo puts the build, with `CARGO_TARGET_DIR` unset and a `viewer\.cargo\config.toml` naming
+  build slot 4 (the worktree's own, git-ignored, for the test): `cargo metadata --manifest-path
+  viewer\Cargo.toml` started in the repository's root or in a scratch folder says `viewer\target` (the
+  review's blocker), started in `viewer\` it says the slot. `tools\package.ps1` started in the
+  repository's root ("cargo's target folder: .../bf_slot4", the release rebuilt there in 5 min 15 s)
+  and in a scratch folder with `-OutDir pkg_rel` (the slot again, the build fresh, the zip in the
+  scratch folder's `pkg_rel\`). The zip: 32,316,322 bytes, its four files and no other (the exe
+  95,413,760 bytes, `README.txt` 6,042, `LICENSE.txt` 1,083, `CHANGELOG.md` 20,349).
+* The imports check, its lines cut out of the script and run on other exes: python.exe (an MSVC build
+  with the dynamic C runtime) fails on `VCRUNTIME140.dll` and five `api-ms-win-crt-*` sets; the release
+  and debug `bf_play.exe` pass. The release exe's list is the 22 DLLs `objdump -p` gave.
+* The packed exe (95,413,760 bytes) on `BF_MAP=sdm_e34`: nothing on its standard output or error,
+  `logs\latest.log` with the header and no ESC byte, 90 frames the same as the first round's (0
+  differ). A second run moved it to `previous.log`; with `previous.log` made a folder, a third run left
+  `latest.log` byte for byte and wrote `latest-35536.log`.
+* `--import` on a console of its own (cmd.exe started with `CREATE_NO_WINDOW`: a real console with no
+  window on screen; its text read back with PowerShell's `RawUI.GetBufferContents`), an image that
+  isn't there so nothing is copied: `start /wait` and `Start-Process -Wait` put all the lines on the
+  console; with `> c2_out.txt` the output's lines went to the file and the errors' to the console, and
+  with `2> c3_err.txt` the other way round; no log file was written. The exe from before the review,
+  on the same `> c2_out.txt`, left the file empty and put every line on the console: attaching had
+  pointed the redirected handle at the console, which the fix sets back.
+
 Not checked here:
 
 * a Windows account or machine without Rust, MinGW or Visual Studio (#765's acceptance asks for one):
   this machine has all of them on PATH, so a DLL found only there wouldn't show (`objdump -p` above
   says the exe asks for Windows' own DLLs alone);
 * the MSVC build and its static C runtime: no MSVC linker here; the release workflow (#766) is its
-  first build;
-* `--import` from a real command prompt (the `AttachConsole` path, and `start /wait`): an agent's shell
-  passes pipes, which take the other path;
+  first build, and `tools/package.ps1`'s imports check its first test;
+* `--import` in a console window a person types in (the windowless console above is the same console
+  API, but not Windows Terminal's or conhost's window), and PowerShell 7;
 * the log's `%LOCALAPPDATA%` fallback in a run: only a player's run uses it, and an agent's run never
   is one (it would read the product owner's settings file); `places`' test covers the order.

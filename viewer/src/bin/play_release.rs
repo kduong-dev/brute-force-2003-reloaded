@@ -13,22 +13,26 @@
 //! Bevy's log, a panic's message) then goes to a file, `start_log` pointing both at it first thing in
 //! `main`:
 //!  * `logs\latest.log` beside the exe (`LOGS`, `LATEST`), the run before's kept as
-//!    `logs\previous.log` (`PREVIOUS`): a crash's log survives one start after it. Beside the exe
-//!    because the player's copy of the game is there too (`game\`, game_dir.rs), the folder Reloaded
-//!    writes to by design (the import refuses one it can't write), and a bug report names one folder;
+//!    `logs\previous.log` (`PREVIOUS`): a crash's log survives one start after it. A log is never
+//!    written over: when the last one can't be moved aside, this run's is `logs\latest-<pid>.log`
+//!    (`own_log`). Beside the exe because the player's copy of the game is there too (`game\`,
+//!    game_dir.rs), the folder Reloaded writes to by design (the import refuses one it can't write),
+//!    and a bug report names one folder;
 //!  * if that folder can't be written (an exe left under Program Files), in
 //!    `%LOCALAPPDATA%\BruteForceReloaded\logs\`, Reloaded's folder for what the machine keeps (the
 //!    thumbnails' cache, play_thumbs.rs), but never in a run that leaves the player's folders alone
-//!    (play_settings.rs `private_run`: a test run, BF_SETTINGS set): that run's lines are lost;
-//!  * whatever handles the parent passed are replaced, a pipe or a file included: a game whose parent
-//!    stops reading a pipe would block on it, and one whose pipe closes would panic in `println!`.
+//!    (play_settings.rs `private_run`: a test run, BF_SETTINGS set). A run with no log file keeps the
+//!    handles its parent gave it: its lines go where they did (nowhere, for a run Explorer started);
+//!  * once the file is open, whatever handles the parent passed are replaced, a pipe or a file
+//!    included: a game whose parent stops reading a pipe would block on it, and one whose pipe closes
+//!    would panic in `println!`.
 //!
 //! Bevy's log writes its colours as ANSI codes unless `NO_COLOR` is set, so `start_log` sets it when
 //! the lines go to the file. **`--import`** (play_import.rs `console`) is the exception: its lines are
 //! for the console it was typed on, so its output and its errors each go where the parent sends them
-//! (`| more`, `> out.txt`, `2> err.txt`), else to the parent's console (`AttachConsole`; the shell
-//! doesn't wait for a Windows program, so the README says `start /wait`), and to the file only when
-//! there is neither.
+//! (`| more`, `> out.txt`, `2> err.txt`), else to the parent's console (`AttachConsole`; a shell
+//! doesn't wait for a Windows program, so the README gives a Command Prompt's `start /wait` and
+//! PowerShell's `Start-Process -Wait`), and to the file only when there is neither.
 //!
 //! A debug build (`cargo run`, every agent's and test's run) keeps its console and writes no file,
 //! and so does a release build anywhere but Windows (the subsystem is Windows' alone).
@@ -95,15 +99,25 @@ fn civil(day: i64) -> (i64, u32, u32) {
     (yoe + era * 400 + i64::from(m <= 2), m, d)
 }
 
+/// This run's log when the last run's `LATEST` can't be moved aside (`open`): `latest-<pid>.log`, the
+/// process's id making it the run's own (Reloaded's own name, #765's review).
+pub fn own_log(pid: u32) -> String {
+    format!("latest-{pid}.log")
+}
+
 /// Opens this run's log in `dir` (made if it isn't there): the last run's `LATEST` renamed
-/// `PREVIOUS` first (over the one before), then a new `LATEST`. None if the folder can't be written.
+/// `PREVIOUS` first (over the one before), then a new `LATEST`. A log is never opened over another
+/// (`create_new`): when `LATEST` is still there (the rename refused, say a program holds `PREVIOUS`
+/// open, or another Reloaded made it in between) the run writes `own_log` beside it instead. None if
+/// the folder can't be written.
 pub fn open(dir: &Path) -> Option<std::fs::File> {
     std::fs::create_dir_all(dir).ok()?;
     let latest = dir.join(LATEST);
-    if latest.is_file() {
+    if latest.exists() {
         let _ = std::fs::rename(&latest, dir.join(PREVIOUS));
     }
-    std::fs::File::create(latest).ok()
+    let new = |path: PathBuf| std::fs::OpenOptions::new().write(true).create_new(true).open(path).ok();
+    new(latest).or_else(|| new(dir.join(own_log(std::process::id()))))
 }
 
 /// The kernel32 calls the log needs, declared here rather than pulling in a Windows bindings crate (as
@@ -177,9 +191,21 @@ mod win32 {
         }
         // SAFETY: AttachConsole has no arguments to get wrong; it fails when there's no parent console.
         let attached = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) } != 0;
+        // SAFETY (each SetStdHandle in this function): a handle this process holds for the rest of the
+        // run, the console's opened here or the parent's file or pipe.
+        if attached {
+            // (attaching may point the standard handles at the console: the ones the parent sent to a
+            // file or pipe are put back, #765's review)
+            unsafe {
+                if out_sent {
+                    SetStdHandle(STD_OUTPUT_HANDLE, out);
+                }
+                if err_sent {
+                    SetStdHandle(STD_ERROR_HANDLE, err);
+                }
+            }
+        }
         let conout = attached.then(|| std::fs::OpenOptions::new().read(true).write(true).open("CONOUT$").ok()).flatten();
-        // SAFETY (each SetStdHandle below): a handle this process holds for the rest of the run, the
-        // console's opened here or the parent's file or pipe.
         match conout {
             Some(mut conout) => {
                 // (the shell has put its prompt back already: start on a line of our own)
@@ -236,20 +262,34 @@ mod tests {
         assert_eq!(header(1_797_629_405), format!("Brute Force Reloaded {VERSION}: the log of a run started 2026-12-18 21:30:05 UTC"));
     }
 
-    /// `open`: the folder made, the last run's log kept as the previous one, a fresh log for this run.
+    /// `open`: the folder made, the last run's log kept as the previous one, a fresh log for this run;
+    /// and when the last run's log can't be moved aside (here `PREVIOUS` is a folder, which a file
+    /// can't be renamed over), that log is left whole and the run writes its own beside it.
     #[test]
     fn the_rename() {
+        use std::io::Write;
         let dir = std::env::temp_dir().join(format!("bf_play_release_test_{}", std::process::id())).join(LOGS);
         let _ = std::fs::remove_dir_all(&dir);
         {
-            use std::io::Write;
             let mut first = open(&dir).expect("the first run's log");
             writeln!(first, "first").unwrap();
         }
-        let second = open(&dir).expect("the second run's log");
-        drop(second);
+        {
+            let mut second = open(&dir).expect("the second run's log");
+            writeln!(second, "second").unwrap();
+        }
         assert_eq!(std::fs::read_to_string(dir.join(PREVIOUS)).unwrap().trim(), "first");
-        assert_eq!(std::fs::read_to_string(dir.join(LATEST)).unwrap(), "");
+        assert_eq!(std::fs::read_to_string(dir.join(LATEST)).unwrap().trim(), "second");
+        // the rename refused: the second run's log stays as it was, the third run's is its own
+        std::fs::remove_file(dir.join(PREVIOUS)).unwrap();
+        std::fs::create_dir(dir.join(PREVIOUS)).unwrap();
+        {
+            let mut third = open(&dir).expect("the third run's log");
+            writeln!(third, "third").unwrap();
+        }
+        assert_eq!(std::fs::read_to_string(dir.join(LATEST)).unwrap().trim(), "second");
+        assert_eq!(std::fs::read_to_string(dir.join(own_log(std::process::id()))).unwrap().trim(), "third");
+        assert_eq!(own_log(1234), "latest-1234.log");
         let _ = std::fs::remove_dir_all(dir.parent().unwrap());
     }
 }

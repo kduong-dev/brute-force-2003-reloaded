@@ -22,8 +22,8 @@ What you need
   made and tested with, and the only one this release supports. A Japan/Asia
   disc imports with a warning but isn't supported (its menu text comes out
   garbled), and no US disc has been tested.
-* About 3.1 GB free on the drive you unzip Reloaded to: 1.2 GB for the game's
-  files and 1.9 GB for the converted movies.
+* About 3.5 GB free on the drive you unzip Reloaded to: 1.2 GB for the game's
+  files, and the rest for converting the movies and the title's DEMOS.
 * ffmpeg, free and optional, for the movies (see "The movies" below).
 
 
@@ -31,20 +31,28 @@ Quick start
 -----------
 
 1. Unzip the BruteForceReloaded folder somewhere you can write to, such as
-   your Documents or a games folder, not C:\Program Files: Reloaded keeps the
-   game's files and its log in that folder.
+   C:\Games: not C:\Program Files, and not your Documents either, which
+   OneDrive may sync. Reloaded keeps the game's files (over 3 GB) and its log
+   in that folder.
 2. Start BruteForceReloaded.exe. The exe isn't signed, so Windows SmartScreen
    may say "Windows protected your PC": click "More info", then "Run anyway".
 3. The first time, Reloaded asks for the game's files: drag your disc image
    (.iso) onto its window. It copies the files it needs out of the image, once,
    into the folder "game" beside the exe (1.17 GB, under a minute), converts
    the disc's movies if ffmpeg is installed (a few minutes), and the game
-   starts. You can delete the image afterwards: Reloaded never reads it again.
+   starts. Keep the image until the movies are converted (see "The movies"):
+   after that Reloaded never reads it again, and you can delete it.
 
 You can also drop the .iso onto BruteForceReloaded.exe itself in Explorer, or
-import it from a command prompt (start /wait keeps the prompt until it ends):
+import it from a command line, in Reloaded's folder. In a Command Prompt
+(cmd.exe), start /wait keeps the prompt until the import ends:
 
     start /wait BruteForceReloaded.exe --import "D:\Games\Brute Force.iso"
+
+In PowerShell (Windows Terminal's usual prompt), Start-Process -Wait does the
+same:
+
+    Start-Process -Wait .\BruteForceReloaded.exe '--import "D:\Games\Brute Force.iso"'
 
 A folder you copied the disc into works the same way as an image. Importing
 again copies nothing that is already there, and an import that was stopped
@@ -63,15 +71,17 @@ include ffmpeg. Install it before the import, from a command prompt:
 
 or put ffmpeg.exe (from https://ffmpeg.org) beside BruteForceReloaded.exe.
 Without it the game plays without the movies (the menu shows on black) and
-without DEMOS. To convert them later, drop the disc image onto the exe, or onto
-its window, again.
+without DEMOS. To convert them later, drop the disc image onto
+BruteForceReloaded.exe in Explorer again, or run the import again from a
+command line (above): Reloaded copies nothing it already has. Its window takes
+a dropped image only while it asks for the game's files.
 
 
 Controls
 --------
 
-In play, the keyboard and mouse; a gamepad works in the menus, but doesn't
-move or fire yet.
+In play, the keyboard and mouse. A gamepad works in the menus, drives the
+hummer and aims and fires a turret, but doesn't control you on foot yet.
 
     W A S D          move
     Mouse            look and aim (click the window to take the mouse)

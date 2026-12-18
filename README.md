@@ -24,18 +24,22 @@ has, and what is known not to work yet, is in [CHANGELOG.md](CHANGELOG.md).
 
 Reloaded needs your own copy of the game: an image of the Brute Force disc (an `.iso`). **Only the
 European (PAL) disc is supported.** A Japan/Asia disc imports with a warning but isn't supported (its
-menu text comes out garbled, and it was never played to a map), and no US disc has been tested.
+menu text comes out garbled, and it was never played to a map), and no US disc has been tested. It
+also needs about 3.5 GB free: 1.2 GB for the game's files, and the rest for the converted movies.
 
 1. Download `BruteForceReloaded-v0.1.0-windows-x64.zip` and unzip it somewhere you can write to, such
-   as your Documents or a games folder, not `C:\Program Files`: Reloaded keeps the game's files and its
-   log in its own folder.
+   as `C:\Games`: not `C:\Program Files`, and not your Documents either, which OneDrive may sync.
+   Reloaded keeps the game's files and its log in its own folder.
 2. Start `BruteForceReloaded.exe`. It isn't signed, so Windows SmartScreen may stop it the first time:
    click "More info", then "Run anyway".
 3. Drop your disc image on Reloaded's window when it asks for the game's files. It copies the files it
-   needs (1.17 GB) into `game\` beside the exe, once; you can delete the image afterwards.
+   needs (1.17 GB) into `game\` beside the exe, once.
 4. Optional, for the movies (the menu's background, the opening, the briefings, the credits) and the
    title's DEMOS: install [ffmpeg](https://ffmpeg.org) first (`winget install Gyan.FFmpeg` on a command
-   prompt). Without it the game plays without them; dropping the image again later converts them.
+   prompt), and the import converts them too. Without it the game plays without them; dropping the
+   image on `BruteForceReloaded.exe` again later converts them (Reloaded's window takes a dropped image
+   only while it asks for the game's files). Keep the image until they are converted: after that
+   Reloaded never reads it again.
 5. Play. The keys, where Reloaded keeps your settings and saves, and other ways to import are in the
    zip's `README.txt`.
 
@@ -123,12 +127,15 @@ movies and launcher in `game\converted\` beside the exe instead, which the impor
   uncommitted `viewer/.cargo/config.toml`, e.g.
   `[build] target-dir = "C:/Users/<you>/.cargo/target/bf_viewer"`.
 * **The release zip** ([viewer/docs/release.md](viewer/docs/release.md)): `powershell
-  -ExecutionPolicy Bypass -File tools\package.ps1` builds `bf_play` with the `release` profile
-  (optimised, stripped, thin LTO; an MSVC build links the C runtime statically, through the
-  repository's `.cargo/config.toml`) and packs `BruteForceReloaded-v<version>-windows-x64.zip` in
-  the target folder's `package\`: `BruteForceReloaded.exe` (bf_play, renamed), the player's
-  `README.txt` (`tools/package/README.txt`), `LICENSE.txt` and `CHANGELOG.md`. Never a file of the
-  game's: the release exe doesn't even carry the icon a debug build takes from the game's picture.
+  -ExecutionPolicy Bypass -File tools\package.ps1` (here from the repository's root; the script
+  works from any folder, as it runs cargo in `viewer\`, where cargo finds both `.cargo/config.toml`
+  files) builds `bf_play` with the `release` profile (optimised, stripped, thin LTO; an MSVC build
+  links the C runtime statically, through the repository's `.cargo/config.toml`) and packs
+  `BruteForceReloaded-v<version>-windows-x64.zip` in the target folder's `package\`:
+  `BruteForceReloaded.exe` (bf_play, renamed), the player's `README.txt`
+  (`tools/package/README.txt`), `LICENSE.txt` and `CHANGELOG.md`. It fails an exe that imports a C
+  runtime DLL a fresh Windows lacks. Never a file of the game's: the release exe doesn't even carry
+  the icon a debug build takes from the game's picture.
 * The release exe has **no console window**: what it would print goes to `logs\latest.log` beside
   the exe (the run before's kept as `previous.log`), and its window is titled "Brute Force
   Reloaded", with the version ("v0.1.0 (alpha)") in the title screen's corner. A debug build
@@ -164,7 +171,7 @@ top of the file.
 | `tools/fn.py` | Prints decompiled functions from `decompiled/xbe/ghidra/` by address or name |
 | `tools/xbe_peek.py` | Reads floats, ints or dwords from `default.xbe` by virtual address |
 | `tools/xbe_tga.py` | Finds and extracts the TGA images compiled into `default.xbe` (the boot screen's emblem and "Loading" in five languages) to PNG |
-| `tools/package.ps1` | Builds the release exe and packs the zip a player downloads: the exe, its README, the licence and the changelog, no file of the game's (PowerShell, runs from anywhere; [viewer/docs/release.md](viewer/docs/release.md)) |
+| `tools/package.ps1` | Builds the release exe and packs the zip a player downloads: the exe, its README, the licence and the changelog, no file of the game's (PowerShell; from any folder, as it runs cargo in `viewer\`; [viewer/docs/release.md](viewer/docs/release.md)) |
 | `tools/capture_diff.py` | Checks that two runs of the demo repeat (#240): compares two `BF_CAPTURE` folders frame by frame, or the `state` lines two runs print with `BF_STATE_LOG=1` ([viewer/docs/testtools/captures.md](viewer/docs/testtools/captures.md)) |
 | `tools/ghidra_scripts/` | Ghidra headless scripts: `ExportDecomp.java` writes every function as C; `CreateFunctions.java` creates the functions in `call_targets.txt` that the analysis missed |
 | `tools/run_ghidra.sh`, `tools/run_ghidra_pass2.sh` | The headless Ghidra runs; their output goes to `decompiled/xbe/ghidra/` |
