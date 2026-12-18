@@ -10713,7 +10713,7 @@ impl Shot {
 /// hummer's sound (play_vehicle_sound.rs `Hum::random`, a value of this type that is not the
 /// resource), each damaged hummer's cues (play_vehicle_damage.rs `Hummer::random`, #663) and a
 /// destroyed hummer's blast's kick (play_vehicle_wreck.rs `kick`, #807, seeded from the hummer and
-/// the time of its death), so a line's roll, a squeal's pitch, a burst of sparks or a wreck's throw
+/// the time of its death, stirred), so a line's roll, a squeal's pitch, a burst of sparks or a wreck's throw
 /// moves no shot's damage, effect or hit sound.
 #[derive(Resource, Default)]
 struct GameRandom(u32);

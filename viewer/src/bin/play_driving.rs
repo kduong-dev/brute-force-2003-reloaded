@@ -56,7 +56,7 @@
 //!    Its wheels' ground is looked for from a wheel's radius over the ground it lay on (a wall's top beside it is not ground) and its body
 //!    has to have room where it lands (`room`: moved across the ground for it, or refused where there is none); one destroyed on the way
 //!    turns on to where it lands before its wreck's body takes over (`drive`), and who it lands on is set down beyond it. A hummer never
-//!    driven is made drivable for it first (`first_drive`). **The demo's own**, as the rest.
+//!    driven is made drivable for it first (`first_drive`). **Reloaded's own**, as the rest.
 //!  - **Destroyed** (#807, play_vehicle_wreck.rs): its car goes on as its wreck's body (`Car::wreck`, made so by `drive` in the frame of the
 //!    death): no wheels, its balls over its wreck's shape (`wreck_shape`: the hull's box from the wreck's floor to its roof, and its doors'
 //!    fins, which hang out past the hull's sides), sliding at `WRECK_FRICTION`, its landings' bounces gone over until they agree
@@ -261,7 +261,8 @@ const RIGHT_GATHER: f32 = 4.0;
 /// How hard a destroyed hummer's wreck slides against the world (#807, its body's friction in `Car::wreck_velocities` in place of
 /// `BODY_FRICTION`): **Reloaded's own guess**, bare metal and rims on the ground, more than the driven body's scrape along a wall. Under
 /// the game's gravity (18 m/s^2) a wreck sliding on its floor slows at 7.2 m/s^2: one thrown off at the top speed, 15 m/s, slides
-/// 15.7 m (`a_wreck_slides_to_a_stop`), and it holds on a slope under 22 degrees (tan 22 = 0.4; the tests try 15, held, and 30, slid).
+/// 15.6 m (15^2 / (2 x 7.2); `a_wreck_slides_to_a_stop`), and it holds on a slope under 22 degrees (tan 22 = 0.4; the tests try 15,
+/// held, and 30, slid).
 /// Checked by looking (docs/play/vehicles.md, "The throw").
 const WRECK_FRICTION: f32 = 0.4;
 /// How far (m, the model's frame) a vertex of the wreck's collision has to reach out of its body's box to be given a ball of its own
