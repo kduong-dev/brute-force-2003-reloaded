@@ -729,6 +729,14 @@ pub(super) fn fire_frames(g: &mut GunState, def: &WeaponDef, mode: Mode, aim: Op
         if g.effect_timer > 0.0 {
             g.effect_timer -= shots::TICK;
         }
+        // (#800) the world's cutscene bit stops the turret's gun as every gun (FUN_0022efe0, from FUN_0022ee30 in the
+        // turret's update 0x22a1f0: its test at 0x22efe6 sets the cooldown and the burst counter to 0, drops the fire flag
+        // and returns before the fire loop): nothing fires through a squad deathmatch's round banner
+        if script::in_cutscene() {
+            g.cooldown = 0.0;
+            g.fire.reset_burst(0);
+            continue;
+        }
         let trigger = shots::Trigger { held: g.flag, dry: false, clip: ENDLESS_CLIP, scoped: mode.scoped, crouched: false, bonus: 0.0 };
         let mut guns = [shots::Gun { hand: 0, weapon: 0, def, trigger, cooldown: g.cooldown, rounds: 0 }];
         // (two frame clocks in series: this loop's, then `FireState::run`'s own. Its clock is 0

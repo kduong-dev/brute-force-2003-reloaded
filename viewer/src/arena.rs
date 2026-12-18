@@ -2538,6 +2538,39 @@ impl Arena {
         found
     }
 
+    /// Placed object `object`'s collision back where its placement put it (#800: bf_play's squad
+    /// deathmatch puts the map's hummers back at a new round, play_round_hummers.rs): its copies,
+    /// if it moved, dropped, and its bodies, found as `movable` finds them, back in the static
+    /// index (`detached` cleared), whether it was made movable or taken out (`take_out`: a hummer
+    /// swapped for its wreck). `movable` makes it movable again from there. The static index isn't
+    /// rebuilt nor the arena copied, as for a move. False if it has no collision here.
+    pub fn put_back(&self, object: u32) -> bool {
+        let breakable = self.breakable(object as usize);
+        let mut moving = self.moving.write().unwrap_or_else(|e| e.into_inner());
+        moving.retain(|o| o.object != object);
+        let mut found = false;
+        for (b, &(first, end)) in self.spans.iter().enumerate() {
+            let mine = self.tris[first as usize..end as usize].first()
+                .is_some_and(|t| t.object == Some(object) || breakable.is_some_and(|b| t.piece.is_some_and(|p| p.0 as usize == b)));
+            if mine {
+                self.detached[b].store(false, Ordering::Relaxed);
+                found = true;
+            }
+        }
+        found
+    }
+
+    /// Breakable `b` whole again (#800, with `put_back`): no longer dead, broken or gone
+    /// (`set_dead`, `set_broken`, `set_gone`), so it blocks, is shot and stands as at the map's
+    /// start.
+    pub fn mend(&self, b: usize) {
+        for flags in [&self.dead, &self.broken, &self.gone] {
+            if let Some(x) = flags.get(b) {
+                x.store(false, Ordering::Relaxed);
+            }
+        }
+    }
+
     /// Where movable object `object` is now (`move_object`), if it's movable.
     pub fn moving_place(&self, object: u32) -> Option<Mat4> {
         self.movers()?.iter().find(|o| o.object == object).map(|o| o.at)

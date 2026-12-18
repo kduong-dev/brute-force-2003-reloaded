@@ -69,6 +69,14 @@ impl GasClouds {
     }
 }
 
+/// A squad deathmatch's next round (#800, play_match.rs `restart_world`): the poison clouds still
+/// going stop (the weapon blast pool cleared, FUN_00089f40: "blasts and gas clouds still going",
+/// todo/800 leads §7; not filmed). Their smoke is the blast's effect and plays out. How many clouds
+/// it stopped (the log's).
+pub(super) fn round_sweep(world: &mut World) -> usize {
+    world.resource_mut::<GasClouds>().0.drain(..).count()
+}
+
 pub fn plugin(app: &mut App) {
     app.init_resource::<GasClouds>()
         .add_systems(OnEnter(AppState::Playing), |mut clouds: ResMut<GasClouds>| clouds.0.clear())

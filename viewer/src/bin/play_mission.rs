@@ -411,6 +411,21 @@ impl Fade {
         self.stall = Some((at, secs_stalled));
     }
 
+    /// `start_colour` from a schedule after the fade's own system (`fade`, in `Update`), with its node
+    /// written at once: the frame it starts in shows it at k = 0 (a fade from the colour is the whole
+    /// colour) and its clock takes it on from the next frame. A squad deathmatch's restart and match
+    /// end (#800, play_match.rs) start theirs so: the banner's last update starts FUN_00069780 in the
+    /// mode's update, the frame drawn after it is the cut to black (spec §4.1) or the fade's first.
+    pub fn start_now(&mut self, colour: [u8; 3], secs: f32, out: bool, nodes: &mut Query<&mut BackgroundColor>) {
+        self.start_colour(colour, secs, out);
+        let want = self.quad();
+        if let Some(mut c) = self.node.and_then(|n| nodes.get_mut(n).ok()) {
+            if c.0 != want {
+                c.0 = want;
+            }
+        }
+    }
+
     /// FUN_00087d70: a fade is under way (through a stall too).
     pub fn running(&self) -> bool {
         self.on && self.progress < 1.0

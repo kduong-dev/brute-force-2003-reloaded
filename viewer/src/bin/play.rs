@@ -1606,6 +1606,9 @@ fn main() {
         .add_plugins(placed_vehicles::plugin)
         // (the player's stats, #214: its resource alone; its counts are made in the existing systems)
         .add_plugins(stats::plugin)
+        // (squad deathmatch's rounds and banners, #800: a schedule of its own after `Update`, where the match's clock and score
+        // stay, `match_rules::update` below; last)
+        .add_plugins(match_rules::plugin)
         .init_resource::<UsePanel>()
         .init_resource::<AiHits>()
         .init_resource::<GameRandom>()
@@ -1627,6 +1630,10 @@ fn main() {
 
 #[path = "play_match.rs"]
 pub(crate) mod match_rules;
+#[path = "play_round_banner.rs"]
+mod round_banner;
+#[path = "play_round_hummers.rs"]
+mod round_hummers;
 mod play_bots;
 
 #[path = "play_hud.rs"]
@@ -4807,6 +4814,12 @@ fn squad_control(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         player.select = None;
         return;
     };
+    // (#800) not while the world's cutscene bit is set: a squad deathmatch's round banner hands nobody over. The select
+    // widget's death countdown holds under it (FUN_000c9170 at 0xc91ac, play_deathcam.rs); that its hand-over countdown
+    // (FUN_000c90c0) holds too is the #800 spec's reading ("must not hand over during the banner"), not traced
+    if script::in_cutscene() {
+        return;
+    }
     if left - dt > 0.0 {
         player.select = Some((c, left - dt));
         return;
@@ -8803,8 +8816,16 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
         // side of its gun (play_vehicle_seated.rs `turning`)
         || (vehicle_seated::seated(p)
             && vehicle_seated::turning(p, p.ai_target.or(p.lock_aim).unwrap_or_else(|| { let (cam, ray) = aim_ray(p); cam + ray * 80.0 }), dt));
+    // (#800) the world's cutscene bit stops every gun, the AI's as the player's: the weapon's fire update (FUN_0022efe0,
+    // its test at 0x22efe6) sets its cooldown and burst counter to 0, drops the fire flag and returns before the fire
+    // loop (0x22f003), so nothing fires through a squad deathmatch's round banner or a script's cutscene, and a press
+    // riding out the raise is dropped
+    let cut = script::in_cutscene();
+    if cut {
+        p.fire_state.drop_pull();
+    }
     // (a press is kept for each gun only while the raise runs, play_shots.rs `pull`)
-    let pulled = p.fire_state.pull(p.fire && !held, can_fire);
+    let pulled = p.fire_state.pull(p.fire && !held && !cut, can_fire);
     if pulled.contains(&true) {
         if p.aim_hold <= 0.0 && !p.fire_state.raised() && !p.aim {
             // raise the gun before the first shot, for the character's own in-time (#140; both
@@ -8825,7 +8846,7 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
     if let Some(def) = l.weapons.get(p.weapon).map(|w| &w.def) {
         // (an empty gun's dry cycle: the button down, or a press riding out the raise for the other
         // gun's shot, as the game's request sets both guns' fire flags)
-        let dry = ((p.fire && !held) || pulled.contains(&true)) && gun_up && p.using.is_none();
+        let dry = ((p.fire && !held) || pulled.contains(&true)) && gun_up && p.using.is_none() && !cut;
         // (the accuracy object's bonus from the holder: a level character's placement's, #227,
         // play_brain.rs; -1 for the rest)
         let bonus = p.brain.as_ref().map_or(shots::ACCURACY_BONUS, |b| b.gun_bonus);
@@ -8837,7 +8858,17 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
             guns.push(shots::Gun { hand: 1, weapon: s.weapon, def: &l.weapons[s.weapon].def, trigger: trigger(1, clip_of(p, s.weapon)),
                                    cooldown: s.cooldown, rounds: 0 });
         }
-        p.fire_state.run(&mut guns, seed, dt);
+        if cut {
+            // (FUN_0022efe0 under the cutscene bit: each gun's cooldown and burst counter to 0, and no fire loop; the
+            // character's own timers, the raise's, run on)
+            for g in guns.iter_mut() {
+                g.cooldown = 0.0;
+                p.fire_state.reset_burst(g.hand);
+            }
+            p.fire_state.run(&mut [], seed, dt);
+        } else {
+            p.fire_state.run(&mut guns, seed, dt);
+        }
         for g in &guns {
             if g.hand == 0 {
                 p.cooldown = g.cooldown;
