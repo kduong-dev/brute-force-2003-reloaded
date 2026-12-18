@@ -38,8 +38,9 @@
 //!  - **The flight**: forward at `TOP_SPEED` at most (`BACK_SPEED` back), reached at `ACCEL`, slowed at `BRAKE`; climbing at
 //!    `CLIMB_SPEED`, descending at `DESCENT_SPEED`; turning at `TURN_RATE` after a lag; climbing no higher than `CEILING` over the floor
 //!    under it or `CLEARANCE` over the scenery within `TOPS_REACH` of it, the higher (`lid`, `Tops`: the product owner's "fly over
-//!    the trees"). The craft's attitude is for the look: its nose dips with its speed and its pull and rises as it slows (`PITCH_SPEED`,
-//!    `PITCH_ACCEL`), it banks into a turn (`ROLL_MAX`), each followed with a lag (`TILT_LAG`).
+//!    the trees"), the jungle's giant tree left out (`LEFT_OUT`: the product owner's cap near the pads, which its boughs overhang). The
+//!    craft's attitude is for the look: its nose dips with its speed and its pull and rises as it slows (`PITCH_SPEED`, `PITCH_ACCEL`),
+//!    it banks into a turn (`ROLL_MAX`), each followed with a lag (`TILT_LAG`).
 //!  - **Its body** meets the world as eleven spheres fitted to the model (`SPHERES`): it is pushed out of what it flies into and slides
 //!    along it. Its gear meets the floors under its feet: they hold it up. It isn't let past the map's edge, where the ground under it
 //!    ends (`edge_held`).
@@ -48,9 +49,9 @@
 //!    the three floor points, the craft's up along its normal), if that is no steeper than `MAX_SLOPE`; on steeper ground it hovers
 //!    over it on its gear. Where the ground under its hull holds it up before its feet reach the ground (a hump under it, or two banks
 //!    it is wedged between: its body's pushes, summed, from below and no steeper than `MAX_SLOPE`), it is set down as it rests
-//!    (`Down::Body`). Held still from under it for `STALL_TIME` anywhere else it can't settle (its gear on ground too steep, its hull
-//!    caught), it is set down as it is (`Down::Stall`), so a pilot is never held in the air with A refused. A hard landing does no
-//!    damage.
+//!    (`Down::Body`). Held still from under it for `STALL_TIME` with no stick input (`idle`: the left stick let go, nobody climbing)
+//!    anywhere else it can't settle (its gear on ground too steep, its hull caught), it is set down as it is (`Down::Stall`), so a pilot
+//!    is never held in the air with A refused, and one steering into a bank isn't set down there. A hard landing does no damage.
 //!  - **The pilot's body** stays parked and hidden where it got in, as a turret's operator's does (play_vehicles.rs: there is no
 //!    ground beside a chopper in the air to carry it along on), so the AI doesn't see it, the squad stays with it and the radar is
 //!    drawn round it; A in the air is refused (`AIRBORNE`); A on the ground sets it down at the chopper's side (the hummer's exit
@@ -184,7 +185,7 @@ const LAND_DRIFT: f32 = 6.0;
 const TOUCH: f32 = 0.05;
 /// The steepest ground it lands on (radians): **invented**, 30 degrees. Its level placements on sdm_e10's pads lean 9 degrees.
 const MAX_SLOPE: f32 = 30.0 * std::f32::consts::PI / 180.0;
-/// How long (s) a chopper with nobody climbing in it is held still from under it where it can't settle before it is set down as it is
+/// How long (s) a chopper with no stick input (`idle`) is held still from under it where it can't settle before it is set down as it is
 /// (`Down::Stall`): **invented** (#562's review: wedged between two banks of a channel on mp6, or its gear on ground steeper than
 /// `MAX_SLOPE`, it hung in the air for good, A refused).
 const STALL_TIME: f32 = 0.5;
@@ -199,16 +200,29 @@ const STALL_LEAN: f32 = 75.0 * std::f32::consts::PI / 180.0;
 const CEILING: f32 = 60.0;
 /// How far over the top of the scenery round it (m: `TOPS_REACH`, `Tops::over`) it can climb (`lid`), wherever that is higher than
 /// `CEILING` over the floor: **invented**, the product owner's "fly over the trees" (#562). On sdm_e10, whose ground is at about y 16,
-/// the leaf canopy (two placements of h_ea84a9e9, each 245 by 270 m, its leaves from y 38 to 100) and the jungle giants (h_e9363827 and
-/// h_f7e1998b, to y 104 to 115) stand higher than 60 m over the floor, which left the first flights among the leaves. 10 m over the
-/// treetops the canopy is in sight under the chopper, through the fog (#562's run north of the pads at y 117); 25 m over them it has
-/// faded into the fog.
+/// the leaf canopy (three placements of h_ea84a9e9, at (48.76, 22.56, -91.11), (46.90, 17.76, 63.65) and (-77.75, 22.56, -83.53), the
+/// same on e10; each 245 by 270 m, its leaves from y 38 to 100) and the jungle giants (h_e9363827 and h_f7e1998b, to y 104 to 115)
+/// stand higher than 60 m over the floor, which left the first flights among the leaves. 10 m over the treetops the canopy is in sight
+/// under the chopper, through the fog (#562's run north of the pads at y 117; sdm_e10's fog starts 10 m from the eye and is whole at
+/// 99 m); 25 m over them it has faded into the fog.
 const CLEARANCE: f32 = 10.0;
 /// The side of a cell of the grid the scenery's tops are measured on (m, `Tops`): **invented**, a third of the chopper's 11.9 m width.
 const TOPS_CELL: f32 = 4.0;
 /// How far round a chopper across the ground (m) the scenery's tops count for its ceiling (`Tops::over`): **invented**, its 20.3 m
 /// length and some, so the ceiling rises before it is over a tree that stands above it (at its top speed, 29 m/s, a second ahead).
 const TOPS_REACH: f32 = 30.0;
+/// The scenery types whose tops don't count for the ceiling (`Tops::of`): h_f7424e69, the jungle's giant tree (sdm_e10's and e10's
+/// h_197628f3 at (33.6, -9.8, -92.5), drawn from y -77 to 143.95 over x -66.7..125.8 and z -180.9..1.1 (BF_VEHICLE_LOG); its two
+/// boughs, parts h_0ecbb4d3 and h_ea432cb2, span y 70 to 144 by their boxes, BF_PART_DUMP=f7424e69). **Reloaded's own**, the product
+/// owner's cap near the pads (#562's review): counted, it was the top within `TOPS_REACH` of three of sdm_e10's four pads
+/// (fv_chopper_2, 3 and 6; three of e10's six) and lifted their ceiling to y 151.79 over fv_chopper_2's and 3's, 136 m over the pads
+/// (about 154 over 6's by the tops round it), where the view is all fog; left out, the four pads' come from the canopy and the giants
+/// round them, y 106.32 to 113.29, 90 to 95 m over the pads, the canopy's leaves in sight under the chopper. Its boughs don't meet the
+/// chopper where it has flown (#562's climbs through them over three pads and its flight north under them met no face, the floor under
+/// it the ground's all the way up), so it flies among them. Left out rather than capped within a radius of each pad: its boughs cover
+/// 190 by 180 m round the pads, and a radius would leave its 141 to 154 wherever it ends under them. The type is placed on e06, m01 and
+/// m05 too, which have no chopper.
+const LEFT_OUT: [u32; 1] = [0xF742_4E69];
 /// The longest move (m) of a step of its flight: **invented**, a frame's move cut into steps of this so its body doesn't pass through
 /// a thin wall (its spheres' radii are 0.8 m and more).
 const MAX_STEP: f32 = 0.5;
@@ -486,25 +500,38 @@ struct Top {
     object: usize,
 }
 
+/// A placement whose tops don't count (`LEFT_OUT`, `Tops::of`): the level object it is (its index) and the box of its drawn triangles
+/// (world), for the log.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Out {
+    object: usize,
+    lo: Vec3,
+    hi: Vec3,
+}
+
 /// The tops of a map's drawn scenery (`Tops::of`): over a grid of `TOPS_CELL` cells across the ground from `lo`, `w` cells along x and
-/// `h` along z, the height (world y) of the highest drawn surface over each cell (minus infinity over none); and the tallest of all.
+/// `h` along z, the height (world y) of the highest drawn surface over each cell (minus infinity over none); the tallest of all; and
+/// the placements left out of them (`LEFT_OUT`).
 struct Tops {
     lo: Vec2,
     w: usize,
     h: usize,
     cells: Vec<f32>,
     tallest: Option<Top>,
+    left_out: Vec<Out>,
 }
 
 impl Tops {
     /// The tops of the models a level draws: each placement with a model, its parts' drawn geosets (`level_scene::visible`) placed
     /// through their joints at rest (`WeaponModel::load`, as `level_scene::spawn_level` draws them) and put by the placement's
     /// transform, each triangle laid on the grid (`Tops::lay`). Left out: the spawn-triggers' templates, which aren't in the world (as
-    /// `spawn_level` leaves them out; their pickups are drawn hidden), and the choppers, which fly. Each archetype's model is read once.
+    /// `spawn_level` leaves them out; their pickups are drawn hidden), the choppers, which fly, and the types of `LEFT_OUT` (the jungle's
+    /// giant tree: the product owner's cap near the pads), whose boxes are kept for the log. Each archetype's model is read once.
     fn of(level: &Level, game: &Game) -> Tops {
         let templates = level.spawn_templates();
         let mut models: std::collections::HashMap<u32, Vec<[Vec3; 3]>> = std::collections::HashMap::new();
         let mut placed: Vec<(usize, [Vec3; 3])> = vec![];
+        let mut left_out = vec![];
         for (index, o) in level.objects.iter().enumerate() {
             let Some(arch) = o.archetype.filter(|_| o.kind != CHOPPER && !templates.contains(&o.name)) else { continue };
             let tris = models.entry(arch).or_insert_with(|| {
@@ -514,12 +541,20 @@ impl Tops {
                     g.indices.chunks_exact(3).filter_map(move |t| Some([at(t[0])?, at(t[1])?, at(t[2])?]))
                 })).collect()
             });
-            placed.extend(tris.iter().map(|t| (index, t.map(|v| o.transform.transform_point3(v)))));
+            let world = tris.iter().map(|t| t.map(|v| o.transform.transform_point3(v)));
+            if LEFT_OUT.contains(&o.kind) {
+                let (lo, hi) = world.flatten().fold((Vec3::INFINITY, Vec3::NEG_INFINITY), |(lo, hi), v| (lo.min(v), hi.max(v)));
+                if lo.y <= hi.y {
+                    left_out.push(Out { object: index, lo, hi });
+                }
+                continue;
+            }
+            placed.extend(world.map(|t| (index, t)));
         }
         let (lo, hi) = placed.iter().flat_map(|(_, t)| t.iter()).fold((Vec2::splat(f32::INFINITY), Vec2::splat(f32::NEG_INFINITY)),
                                                                      |(lo, hi), v| (lo.min(v.xz()), hi.max(v.xz())));
         let (w, h) = if placed.is_empty() { (0, 0) } else { (((hi.x - lo.x) / TOPS_CELL) as usize + 1, ((hi.y - lo.y) / TOPS_CELL) as usize + 1) };
-        let mut tops = Tops { lo, w, h, cells: vec![f32::NEG_INFINITY; w * h], tallest: None };
+        let mut tops = Tops { lo, w, h, cells: vec![f32::NEG_INFINITY; w * h], tallest: None, left_out };
         for (object, t) in &placed {
             tops.lay(t);
             let y = t[0].y.max(t[1].y).max(t[2].y);
@@ -628,8 +663,8 @@ struct Settled {
 }
 
 /// How a flight came down (`fly`): settled on its three feet (`settle`); held up by the ground under its hull, its feet short of it (a
-/// hump under it, or two banks it is wedged between), set down as it rests; or held still from under it for `STALL_TIME` where it can't
-/// settle (its gear on ground too steep, a foot over no floor, its hull caught), set down as it is.
+/// hump under it, or two banks it is wedged between), set down as it rests; or held still from under it for `STALL_TIME` with no stick
+/// input (`idle`) where it can't settle (its gear on ground too steep, a foot over no floor, its hull caught), set down as it is.
 #[derive(Clone, Copy, Debug)]
 enum Down {
     Gear(Settled),
@@ -879,6 +914,14 @@ fn stalled(stall: Option<(Vec3, f32)>, origin: Vec3, held: bool, dt: f32) -> Opt
     held.then(|| stall.filter(|(at, _)| at.distance(origin) <= STALL_REACH).map_or((origin, 0.0), |(at, t)| (at, t + dt)))
 }
 
+/// Whether the controls `c` (None: nobody at them) give no stick input at all: the left stick let go and nobody climbing (the descent's
+/// trigger may be held). A let-go stick reads 0 (`Pad::drive`'s dead zone; the keys and BF_TEST_PILOT give 0 let go). Only an idle
+/// chopper stalls (`STALL_TIME`): **Reloaded's own** (#562's review: a pilot easing forward into a hillside on mp6 was set down there,
+/// its gear 21 m over the floor).
+fn idle(c: Option<Controls>) -> bool {
+    c.is_none_or(|c| c.climb <= 0.0 && c.forward == 0.0 && c.turn == 0.0)
+}
+
 /// How far from a chopper's origin (m) its body's spheres reach at most: what the faces round it are gathered within.
 fn reach() -> f32 {
     SPHERES.iter().map(|(c, r)| c.length() + r).fold(0.0, f32::max)
@@ -971,17 +1014,24 @@ impl Fleet {
             return;
         }
         let started = std::time::Instant::now();
-        let tops = level.map_or(Tops { lo: Vec2::ZERO, w: 0, h: 0, cells: vec![], tallest: None }, |l| Tops::of(l, game));
+        let tops = level.map_or(Tops { lo: Vec2::ZERO, w: 0, h: 0, cells: vec![], tallest: None, left_out: vec![] }, |l| Tops::of(l, game));
         if std::env::var("BF_VEHICLE_LOG").is_ok() {
             let ms = started.elapsed().as_secs_f64() * 1e3;
             match (tops.tallest, level) {
                 (Some(t), Some(l)) => {
                     let o = &l.objects[t.object];
                     let held = tops.cells.iter().filter(|y| y.is_finite()).count();
+                    // (the placements whose tops don't count: `LEFT_OUT`)
+                    let out: Vec<String> = tops.left_out.iter().map(|x| {
+                        let o = &l.objects[x.object];
+                        format!("h_{:08x} (type h_{:08x}) at {:.2}, drawn from y {:.2} to {:.2} over x {:.1}..{:.1}, z {:.1}..{:.1}", o.name, o.kind,
+                                o.transform.w_axis.truncate(), x.lo.y, x.hi.y, x.lo.x, x.hi.x, x.lo.z, x.hi.z)
+                    }).collect();
+                    let out = if out.is_empty() { String::new() } else { format!("; its tops not counted: {}", out.join("; ")) };
                     println!("t {now:.2}: the map's scenery measured: its tops on a {TOPS_CELL} m grid of {} by {} cells from {:.1} ({held} of them under a drawn \
-                              surface), the tallest h_{:08x} (type h_{:08x}) at {:.2}, its top at y {:.2}: a chopper climbs to {CLEARANCE} m over the scenery \
-                              within {TOPS_REACH} m of it, or {CEILING} m over the floor under it, the higher (measured in {ms:.0} ms)", tops.w, tops.h, tops.lo,
-                             o.name, o.kind, o.transform.w_axis.truncate(), t.y);
+                              surface), the tallest h_{:08x} (type h_{:08x}) at {:.2}, its top at y {:.2}{out}: a chopper climbs to {CLEARANCE} m over the \
+                              scenery within {TOPS_REACH} m of it, or {CEILING} m over the floor under it, the higher (measured in {ms:.0} ms)", tops.w, tops.h,
+                             tops.lo, o.name, o.kind, o.transform.w_axis.truncate(), t.y);
                 }
                 _ => println!("t {now:.2}: the map's scenery measured: none drawn: a chopper climbs to {CEILING} m over the floor under it (measured in {ms:.0} ms)"),
             }
@@ -1003,11 +1053,11 @@ fn measure(mut fleet: ResMut<Fleet>, game: Option<Res<GameData>>, map: Option<Re
 /// when the pilot climbs with the engine spooled up to `LIFT_SPOOL` (its collision made movable then, `Arena::movable`; refused, with a
 /// warning, for one whose collision can't move); one in the air is steered (`Flight::steer`: the pilot's controls, or none: it comes down),
 /// moved (`Flight::travel`), and set down on its gear where a foot touches the ground (`settle`), or as it rests where the ground under
-/// its hull holds it up (`Down::Body`), or as it is where it has been held still from under it for `STALL_TIME` without settling
-/// (`Down::Stall`); its collision, model and scenery record put where it is (play_moving.rs `move_placed`). One someone
-/// else has moved since it last moved (the map editor) is taken up from there. A chopper broken, destroyed or taken out of the world, or
-/// fallen under its floor, is flown no more. Nothing under a pause. The choppers off their gear are noted for the prompt and the leave
-/// (`ALOFT`); the pilot its break would spare, for the break (`PILOTS`). BF_VEHICLE_LOG logs each step and each event.
+/// its hull holds it up (`Down::Body`), or as it is where it has been held still from under it for `STALL_TIME` with no stick input
+/// (`idle`) without settling (`Down::Stall`); its collision, model and scenery record put where it is (play_moving.rs `move_placed`).
+/// One someone else has moved since it last moved (the map editor) is taken up from there. A chopper broken, destroyed or taken out of
+/// the world, or fallen under its floor, is flown no more. Nothing under a pause. The choppers off their gear are noted for the prompt
+/// and the leave (`ALOFT`); the pilot its break would spare, for the break (`PILOTS`). BF_VEHICLE_LOG logs each step and each event.
 #[allow(clippy::too_many_arguments)]
 fn fly(mut fleet: ResMut<Fleet>, ctl: Res<VehicleControl>, time: Res<Time>, player: Res<Player>, mut pad: ResMut<Pad>, keys: Res<ButtonInput<KeyCode>>,
        pads: Query<&Gamepad>, blocks: driving::Blocks, (game, map): (Res<GameData>, Res<MapLevel>), roots: driving::Roots,
@@ -1110,7 +1160,7 @@ fn fly(mut fleet: ResMut<Fleet>, ctl: Res<VehicleControl>, time: Res<Time>, play
                     (None, Some(t)) => format!("over no floor: {CLEARANCE} m over the scenery within {TOPS_REACH} m of it, its top at y {t:.2}"),
                     (None, None) => format!("over no floor, with no scenery drawn within {TOPS_REACH} m of it"),
                 };
-                println!("t {now:.2}: {name} reaches its ceiling at y {:.2} ({why}): it climbs no higher", f.origin.y);
+                println!("t {now:.2}: {name}, at y {:.2}, reaches its ceiling, y {:.2} ({why}): it climbs no higher", f.origin.y, g.lid);
             }
         }
         let touch = f.travel(&arena, dt);
@@ -1148,10 +1198,11 @@ fn fly(mut fleet: ResMut<Fleet>, ctl: Res<VehicleControl>, time: Res<Time>, play
                 None => {}
             }
         }
-        // (held still from under it where it can't settle, nobody climbing, for `STALL_TIME`: set down as it is, **Reloaded's own** (#562's
-        // review: wedged in a channel, or its gear on ground too steep, it hung in the air for good with A refused))
+        // (held still from under it where it can't settle, with no stick input (`idle`), for `STALL_TIME`: set down as it is, **Reloaded's
+        // own** (#562's review: wedged in a channel, or its gear on ground too steep, it hung in the air for good with A refused; a pilot
+        // steering into a bank stays in the air))
         let held = touch.gear || g.gear <= TOUCH || touch.held_up(STALL_LEAN);
-        f.stall = stalled(f.stall, f.origin, landed.is_none() && down && held, dt);
+        f.stall = stalled(f.stall, f.origin, landed.is_none() && idle(c) && held, dt);
         if f.stall.is_some_and(|(_, t)| t >= STALL_TIME) {
             landed = Some(Down::Stall);
         }
@@ -1476,9 +1527,18 @@ mod tests {
     }
 
     /// The stall (`stalled`): held still from under it, it is set down after `STALL_TIME` (the ninth frame held at 15 a second: the
-    /// first starts it); jiggled within `STALL_REACH` it counts on, moved further it starts again, let go it ends.
+    /// first starts it); jiggled within `STALL_REACH` it counts on, moved further it starts again, let go it ends. Only with no stick
+    /// input (`idle`): nobody at the controls, or the stick let go with nobody climbing (the descent's trigger held or not); a pilot
+    /// easing forward (the review's 0.12 on mp6), turning or climbing isn't idle.
     #[test]
     fn a_chopper_held_still_stalls() {
+        assert!(idle(None));
+        assert!(idle(Some(Controls::default())));
+        assert!(idle(Some(Controls { climb: -1.0, ..default() })));
+        assert!(!idle(Some(Controls { forward: 0.12, ..default() })));
+        assert!(!idle(Some(Controls { forward: -0.3, ..default() })));
+        assert!(!idle(Some(Controls { turn: -0.05, ..default() })));
+        assert!(!idle(Some(Controls { climb: 0.2, ..default() })));
         let dt = 1.0 / 15.0;
         let at = Vec3::new(40.6, 17.3, -14.5);
         let mut stall = None;
@@ -1499,7 +1559,7 @@ mod tests {
         let roof = [[Vec3::new(0.0, 30.0, 0.0), Vec3::new(40.0, 30.0, 0.0), Vec3::new(40.0, 30.0, 40.0)],
                     [Vec3::new(0.0, 30.0, 0.0), Vec3::new(40.0, 30.0, 40.0), Vec3::new(0.0, 30.0, 40.0)]];
         let card = [Vec3::new(100.0, 0.0, 20.0), Vec3::new(100.0, 90.0, 20.0), Vec3::new(100.0, 0.0, 60.0)];
-        let mut tops = Tops { lo: Vec2::ZERO, w: 30, h: 20, cells: vec![f32::NEG_INFINITY; 600], tallest: None };
+        let mut tops = Tops { lo: Vec2::ZERO, w: 30, h: 20, cells: vec![f32::NEG_INFINITY; 600], tallest: None, left_out: vec![] };
         for t in roof.iter().chain([&card]) {
             tops.lay(t);
         }
@@ -1515,7 +1575,7 @@ mod tests {
         assert_eq!(tops.over(Vec2::new(70.0, 20.0), TOPS_REACH), Some(90.0), "the card 30 m off");
         assert_eq!(tops.over(Vec2::new(60.0, 20.0), 5.0), None, "nothing within 5 m");
         assert_eq!(tops.over(Vec2::new(500.0, 500.0), TOPS_REACH), None, "off the grid");
-        let none = Tops { lo: Vec2::ZERO, w: 0, h: 0, cells: vec![], tallest: None };
+        let none = Tops { lo: Vec2::ZERO, w: 0, h: 0, cells: vec![], tallest: None, left_out: vec![] };
         assert_eq!(none.over(Vec2::ZERO, TOPS_REACH), None, "a map that draws nothing");
     }
 

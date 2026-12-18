@@ -4541,8 +4541,8 @@ goes without saying, as on foot.
 | The attitude's lag | 0.35 s | `TILT_LAG` |
 | Engine | spools up in 2 s once someone is in it and lifts off from 0.6 of that (1.2 s after); spools down in 4 s once it is on the ground with nobody in it | `SPOOL_UP`, `LIFT_SPOOL`, `SPOOL_DOWN` |
 | Landing | the descent slows from 5 m over the ground to 1.5 m/s at the touch; it lands at 6 m/s across or slower, a foot within 0.05 m of its floor, on ground no steeper than 30 degrees | `LAND_ASSIST`, `LAND_SPEED`, `LAND_DRIFT`, `TOUCH`, `MAX_SLOPE` |
-| Stall | held still from under it (within 0.3 m) for 0.5 s where it can't settle, nobody climbing, it is set down as it is; its body's pushes, summed, hold it up within 75 degrees of straight up | `STALL_TIME`, `STALL_REACH`, `STALL_LEAN` |
-| Ceiling | 60 m over the floor under it, or 10 m over the top of the drawn scenery within 30 m of it across the ground, the higher; the tops measured on a grid of 4 m cells | `CEILING`, `CLEARANCE`, `TOPS_REACH`, `TOPS_CELL` |
+| Stall | held still from under it (within 0.3 m) for 0.5 s where it can't settle, with no stick input (the left stick let go and nobody climbing; the descent's trigger may be held), it is set down as it is; its body's pushes, summed, hold it up within 75 degrees of straight up | `STALL_TIME`, `STALL_REACH`, `STALL_LEAN`, `idle` |
+| Ceiling | 60 m over the floor under it, or 10 m over the top of the drawn scenery within 30 m of it across the ground, the higher; the tops measured on a grid of 4 m cells, the jungle's giant tree (type h_f7424e69) left out | `CEILING`, `CLEARANCE`, `TOPS_REACH`, `TOPS_CELL`, `LEFT_OUT` |
 | The view | a 24 m boom (the hummer's 10) at the hummer's 11.5 degrees down, 7 m of headroom by the boom's rule | `BOOM` |
 
 * **The hover assist**: let go of everything and it slows to a hover and holds its height. With nobody at its controls in the air (a
@@ -4555,37 +4555,55 @@ goes without saying, as on foot.
 * **The map's edge**: it isn't let past where the ground under it ends (`edge_held`): the move is kept along x or z alone where that
   keeps a floor under it, else undone. sdm_e10's floor ends about 100 m south-east of `fv_chopper_2`'s pad and 172 m north of it, at z
   128; past it is fog over nothing.
-* **The ceiling** (the product owner's "fly over the trees", #562's review): it climbs no higher than 60 m over the floor under it or
-  10 m over the top of the drawn scenery within 30 m of it across the ground, whichever is higher (`lid`). The tops are measured once a
-  map, at its start on a map with a chopper (`measure`, `Tops::of`): every placed model's drawn geosets (`level_scene::visible`), put
-  where the level draws them, each triangle laid on a grid of 4 m cells (its edges every half cell, the cells' middles under it), each
-  cell keeping the highest; the spawn-triggers' templates and the choppers themselves are left out. The 30 m reach is a second ahead at
-  the top speed: the ceiling rises before a tree that stands over it and falls again past it, so a flight over a jungle rides 10 m over
-  its crowns. With nothing drawn round it, the 60 m over the floor; over no floor and nothing drawn, it doesn't climb.
-  * **sdm_e10** (126 by 131 cells, measured in 27 ms): its ground lies at about y 16; the jungle's leaf canopy (two placements of
-    h_ea84a9e9, each 245 by 270 m, its leaves from y 38 to 100) and its giants (h_e9363827 and h_f7e1998b, to y 104 to 115) reach past 60 m
-    over it, so north of the pads (from z 25 to the map's edge at z 128, along x -25) the ceiling is y 107.5 to 125.4, 10 m over the
-    crowns, the canopy under the chopper and in sight through the fog. The map's tallest, the giant tree h_197628f3 (type h_f7424e69, about
-    190 m across, its top at y 143.95), spreads its boughs over the pads (y 141.8 within 30 m of `fv_chopper_2`'s): there the ceiling is y
-    151.79, 136 m over the pad; from up there the view ahead is fog, and looking down the tree's boughs show faintly under the chopper, the
-    ground lost in the fog. A chopper over its ceiling (the ceiling falling as it flies on, past a tall tree) isn't pushed down: it only
-    can't climb.
+* **The ceiling** (the product owner's "fly over the trees", #562's review): it climbs no higher than 60 m over the floor under it or 10 m
+  over the top of the drawn scenery within 30 m of it across the ground, whichever is higher (`lid`). The tops are measured once a map, at
+  its start on a map with a chopper (`measure`, `Tops::of`): every placed model's drawn geosets (`level_scene::visible`), put where the
+  level draws them, each triangle laid on a grid of 4 m cells (its edges every half cell, the cells' middles under it), each cell keeping
+  the highest; the spawn-triggers' templates, the choppers themselves and the jungle's giant tree (`LEFT_OUT`, below) are left out. The
+  30 m reach is a second ahead at the top speed: the ceiling rises before a tree that stands over it and falls again past it, so a flight
+  over a jungle rides 10 m over its crowns. With nothing drawn round it, the 60 m over the floor; over no floor and nothing drawn, it
+  doesn't climb.
+  * **sdm_e10** (126 by 131 cells, measured in 25 to 28 ms): its ground lies at about y 16; the jungle's leaf canopy (three placements
+    of h_ea84a9e9, at (48.76, 22.56, -91.11), (46.90, 17.76, 63.65) and (-77.75, 22.56, -83.53), each 245 by 270 m, its leaves from y 38
+    to 100) and its giants (h_e9363827 and h_f7e1998b, to y 104 to 115) reach past 60 m over it, so along x -25 the ceiling is y 107.0 to
+    110.2 from the pads to z 25 and 107.5 to 125.4 north of it to the map's edge at z 128, 10 m over the crowns, the canopy under the
+    chopper and in sight through the fog (the level's fog starts 10 m from the eye and is whole at 99 m). Its tallest counted is
+    h_e0a2a26e (type h_0857724c) at (90.70, 27.15, 207.80), its top at y 118.56. e10, the same jungle, measures the same within 0.05 m
+    (its `fv_chopper_2`'s ceiling y 110.10).
+  * **The cap near the pads** (the product owner's, #562's review): **the jungle's giant tree is left out of the tops** (`LEFT_OUT`, its
+    type h_f7424e69). Its one placement on sdm_e10 and on e10, h_197628f3 at (33.6, -9.8, -92.5), is drawn from y -77 to 143.95 over x
+    -66.7..125.8 and z -180.9..1.1 (the log's line), its two boughs (parts h_0ecbb4d3 and h_ea432cb2) spreading from about y 70 to 144
+    over three of sdm_e10's four pads (`fv_chopper_2`, `fv_chopper_3` and `fv_chopper_6`; three of e10's six). Counted, it put their
+    ceiling at y 151.79 (136 m over `fv_chopper_2`'s and `fv_chopper_3`'s pads; about 154 over `fv_chopper_6`'s by the tops round it),
+    where the view ahead is fog and the ground is lost under the chopper (the build before this one, "The ceiling over the pads" below).
+    Left out, the four pads' ceilings come from the canopy and the giants round them, 10 m over their tops: `fv_chopper_2` and
+    `fv_chopper_6` y 110.15 (the canopy h_fd928b1f's 100.15), `fv_chopper_3` 106.32 (its 96.32), `fv_chopper_4` 113.29 (the giant
+    h_f999b093's 103.29; the tree's top never counted there): 90 to 95 m over the pads, the canopy's leaves in sight under the chopper and
+    the tree's boughs across the view ahead. The chopper flies among the boughs: they don't meet it where it has flown (the climbs through
+    them over three pads and the flight north under them met no face, the floor under it the ground's all the way up). **Why this way and
+    not a radius round each chopper's start**: the boughs cover 190 by 180 m round the pads, so a cap within some radius of a pad would
+    leave the ceiling at y 141 to 154 wherever the radius ends under them, the ceiling jumping 40 m at an edge nothing on the screen
+    marks, and nothing in the data says how far a pad's surroundings reach; left out, the tree lifts no ceiling anywhere. The type is
+    placed on e06, m01 and m05 too, which have no chopper.
+  * A chopper over its ceiling (the ceiling falling as it flies on, past a tall tree) isn't pushed down: it only can't climb.
   * **e05** (751 by 784 cells, 29 ms; its tallest h_f64b1ecb, type h_f5cc610e, its top at y 64.38) and **mp6** (45 by 38, 5 ms;
     h_ea0c8219, type h_0cef2167, y 65.15): where they were flown, nothing round the chopper stood 50 m over the floor under it, so the
     ceiling was 60 m over the floor (e05 y 78.4 to 78.5 round its pad at y 18; mp6 y 76.4 to 91.0), but for the frames whose origin
     had no floor under it (mp6's steep landing, below: there the scenery's alone, y 64.67).
-* **Landing**: once a foot touches with nobody climbing and the craft slow across the ground, it settles on its three feet (`settle`:
-  the plane through the floors under them, its up along that plane's normal), where that is no steeper than 30 degrees. Where its body
-  is held up from below before its feet reach the ground, it is set down as it rests (`Down::Body`), its gear over the ground: the
-  pushes out of what its spheres met in the frame, summed, from below and no steeper than 30 degrees (a hump under the hull, or two
-  banks it is wedged between, each pushing from its side and their sum up). Anywhere else it can't settle (its gear on ground steeper
-  than 30 degrees or a foot over no floor; its hull caught on a bank whose pushes, summed, lean more than 30 degrees from straight up
-  but no more than 75), it hovers until it has been held still from under it, within 0.3 m, for 0.5 s with nobody climbing, and is then
-  set down as it is (`Down::Stall`, `stalled`). So no chopper with nobody climbing in it hangs in the air for good: a pilot is never held
-  there with A refused (#562's review found one on mp6, its hull against a rock face, hovering for good), and one with nobody at its
-  controls comes to rest. Once down it lifts off again as from its pad. A on it is the hummer's leave (below): a chopper resting on a
-  bank may have no ground beside it to get out on ("No clear ground to get out on."), and its pilot lifts off and lands elsewhere. A
-  hard landing does no damage.
+* **Landing**: once a foot touches with nobody climbing and the craft slow across the ground, it settles on its three feet (`settle`: the
+  plane through the floors under them, its up along that plane's normal), where that is no steeper than 30 degrees. Where its body is held
+  up from below before its feet reach the ground, it is set down as it rests (`Down::Body`), its gear over the ground: the pushes out of
+  what its spheres met in the frame, summed, from below and no steeper than 30 degrees (a hump under the hull, or two banks it is wedged
+  between, each pushing from its side and their sum up). Anywhere else it can't settle (its gear on ground steeper than 30 degrees or a
+  foot over no floor; its hull caught on a bank whose pushes, summed, lean more than 30 degrees from straight up but no more than 75), it
+  hovers until it has been held still from under it, within 0.3 m, for 0.5 s with no stick input (`idle`: the left stick let go and nobody
+  climbing; the left trigger's descent may be held), and is then set down as it is (`Down::Stall`, `stalled`). So no chopper let go of
+  hangs in the air for good: a pilot is never held there with A refused (#562's review found one on mp6, its hull against a rock face,
+  hovering for good), and one with nobody at its controls comes to rest; while a pilot steers (easing forward into a hillside, say), it
+  stays in the air, held there by what it presses on, until the stick is let go (#562's second review: with "nobody climbing" alone, such
+  a pilot was set down 21 m over the floor). Once down it lifts off again as from its pad. A on it is the hummer's leave (below): a
+  chopper resting on a bank may have no ground beside it to get out on ("No clear ground to get out on."), and its pilot lifts off and
+  lands elsewhere. A hard landing does no damage.
 * **The pilot's body** stays parked and hidden where it got in, as a turret's operator's does: there is no ground beside a chopper in
   the air to carry it along on (#555's `ride_along` is the hummer's alone). So the AI doesn't see the pilot (#558's seat is the
   hummer's), the squad stays with the body and the radar is drawn round it. A on the ground sets the body down at the chopper's side
@@ -4651,24 +4669,25 @@ edits:
   keys. (`BF_TEST_FLY` is the test tools' free camera's: [testtools/test-hooks.md](../testtools/test-hooks.md).) `BF_TEST_RSTICK` turns
   the view round it (`<s>,0,-1,<hold>` looks down).
 * `BF_TEST_VEHICLE_LEAVE=<s>[;...]` presses A (refused in the air).
-* `BF_VEHICLE_LOG=1`: at the map's start, "the map's scenery measured: its tops on a 4 m grid of W by H cells from [..] (N of them
-  under a drawn surface), the tallest h_.. (type h_..) at [..], its top at y T: a chopper climbs to 10 m over the scenery within 30 m
-  of it, or 60 m over the floor under it, the higher (measured in M ms)" (or "none drawn"); each frame of a flight, "t S: fv_chopper_2
-  flies at [..], heading H, pitch P bank B; V m/s across, U up; the gear G m over the ground, O over the floor under it; its ceiling y
-  L; spool S; climb C forward F turn T", with what its body met ("its body pushed D m out along [..] (the pushes summed D m, N degrees
-  from straight up)", "its gear on a floor", "held at the map's edge", "held still T s, D m from [..]"); and the events: "is flown: on
-  its gear at [..] ... (5 of the 5 points from the model's hardpoints) ...", "lifts off at [..], heading H, the engine spooled to S",
-  "reaches its ceiling at y Y (10 m over the scenery within 30 m of it, its top at y T; 60 m over the floor under it, y F, is lower):
-  it climbs no higher" (or the floor's, with the scenery's lower or none drawn; or "over no floor ..."), "meets the map's edge at [..]
-  (no floor past it): held back, sliding along it where it can", "'s gear touches at [..], but the ground under its feet is steeper
-  than 30 degrees, or a foot has no floor: it hovers over it", "is down on its gear at [..] (D m from where the level put it), heading
-  H, on ground A degrees steep, the floors under its feet at [..]", "is down on its body at [..] ...: the ground under its hull holds
-  it (its body's pushes summed N degrees from straight up), its gear G m over the ground", "is down as it stalled at [..] ...: held
-  still from under it for 0.5 s where it can't settle (its gear on ground steeper than it lands on, or a foot over no floor | its
-  body's pushes summed N degrees from straight up), set down as it is, its gear G m over the ground", "has nobody at its controls in
-  the air at [..]: it comes down on its own", "'s pilot is thrown out under the canopy's left side at [..] (spot 1 of 4, the first
-  clear of walls and roofs)" (or "none of its 4 spots is clear ...: the first"), "is destroyed at [..], in the air: it is flown no
-  more", "A refused, the chopper is off its gear: the player stays in; the message line says ...", the beacons' "light" and "go out
+* `BF_VEHICLE_LOG=1`: at the map's start, "the map's scenery measured: its tops on a 4 m grid of W by H cells from [..] (N of them under a
+  drawn surface), the tallest h_.. (type h_..) at [..], its top at y T; its tops not counted: h_.. (type h_..) at [..], drawn from y A to
+  B over x C..D, z E..F: a chopper climbs to 10 m over the scenery within 30 m of it, or 60 m over the floor under it, the higher
+  (measured in M ms)" (the "not counted" part where the map has a `LEFT_OUT` placement; or "none drawn"); each frame of a flight, "t S:
+  fv_chopper_2 flies at [..], heading H, pitch P bank B; V m/s across, U up; the gear G m over the ground, O over the floor under it; its
+  ceiling y L; spool S; climb C forward F turn T", with what its body met ("its body pushed D m out along [..] (the pushes summed D m, N
+  degrees from straight up)", "its gear on a floor", "held at the map's edge", "held still T s, D m from [..]"); and the events: "is
+  flown: on its gear at [..] ... (5 of the 5 points from the model's hardpoints) ...", "lifts off at [..], heading H, the engine spooled
+  to S", ", at y Y, reaches its ceiling, y L (10 m over the scenery within 30 m of it, its top at y T; 60 m over the floor under it, y F,
+  is lower): it climbs no higher" (Y its height, L the ceiling; or the floor's, with the scenery's lower or none drawn; or "over no floor
+  ..."), "meets the map's edge at [..] (no floor past it): held back, sliding along it where it can", "'s gear touches at [..], but the
+  ground under its feet is steeper than 30 degrees, or a foot has no floor: it hovers over it", "is down on its gear at [..] (D m from
+  where the level put it), heading H, on ground A degrees steep, the floors under its feet at [..]", "is down on its body at [..] ...: the
+  ground under its hull holds it (its body's pushes summed N degrees from straight up), its gear G m over the ground", "is down as it
+  stalled at [..] ...: held still from under it for 0.5 s where it can't settle (its gear on ground steeper than it lands on, or a foot
+  over no floor | its body's pushes summed N degrees from straight up), set down as it is, its gear G m over the ground", "has nobody at
+  its controls in the air at [..]: it comes down on its own", "'s pilot is thrown out under the canopy's left side at [..] (spot 1 of 4,
+  the first clear of walls and roofs)" (or "none of its 4 spots is clear ...: the first"), "is destroyed at [..], in the air: it is flown
+  no more", "A refused, the chopper is off its gear: the player stays in; the message line says ...", the beacons' "light" and "go out
   (its engine has stilled | it is broken | it can't be flown)", and the HUD's line with its bar's and lines' places.
 * `BF_SOUND_LOG=1`: the engine's borrow ("sound 1f936150: the hummer's engine read from e34's libraries" where a hummer's borrow read it
   first, else "the chopper's engine read from ..."), its start, its stop (with why: "the chopper is broken", "the chopper can't be
@@ -4684,7 +4703,9 @@ Runs with `BF_MUTE=1 BF_BACKGROUND=1 BF_VEHICLE_LOG=1`, on sdm_e10 unless named 
 round's final build (`Refs #562` on c9cc5b60); the frames named were looked at there or, where it says so, on an earlier build of this
 ticket whose lines for the run are the same, line for line (but for the new ceiling's figure in each frame's line). The sdm_e10 and mp6
 runs taken on the review round's build before its last edit were taken again on the final one: the same lines and the same frames
-(acc3, over1, steep4, e05b, e05c, e10a: `capture_diff`, 0 differ).
+(acc3, over1, steep4, e05b, e05c, e10a: `capture_diff`, 0 differ). **The final round** (the product owner's cap near the pads, the
+stall counted only with the stick let go, main 79a7b5b merged in) ran the entries marked "final round" on its build; the ticket's flight
+and the e10 run were taken again there, the same lines and frames but the ceiling's figures (below), and the mp6 landings too.
 * **The ticket's flight** (`BF_TEST_VEHICLE_ENTER=1.0,fv_chopper_2 BF_TEST_PILOT="2.5,1,0,0;6.5,0,0,1;8.9,0,0,0;9.9,0,1,0;15.7,0,0,0;
   19.5,0,0,1;22.3667,0,0,0;23.4,0,1,0;29.2,0,0,0;33,-1,0,0" BF_TEST_VEHICLE_LEAVE="12;43"`, 750 frames): it lifts off at 2.53 (the
   engine spooled to 0.80) and climbs at 8.00 m/s to y 48.59, 32 m over the pad; turns right 151 degrees in the hover in 2.4 s (banked
@@ -4694,22 +4715,34 @@ runs taken on the review round's build before its last edit were taken again on 
   where the level put it), heading -1.3, on ground 9.6 degrees steep, the floors under its feet at [15.32, 17.21, 17.55]". A at 12.00 is
   refused ("A refused, the chopper is off its gear", the message line's "Land the chopper to get out.", frame 180); A at 43.00 sets the
   body down on the driver's side at [-29.55, 15.98, -42.69]; the engine stops and the beacons go out at 47.00, 4 s on. Its ceiling on
-  the way, never reached at y 48.59: y 151.79 over the pad, 141 to 147 to z 25, 107.5 to 125.4 north of it. The frames (one a second):
+  the way, never reached at y 48.59: y 110.15 over the pad, 107.0 to 110.2 to z 25, 107.5 to 125.4 north of it (final round: before the
+  cap y 151.79, 141 to 147 and the same; every other line the same, and 0 of the 50 frames saved differ). The frames (one a second):
   the red beacon on its top and the "Chopper" bar and its three lines clear of the radar (45), the canopy's leaves round it in flight
   at that height (120 to 450), down on the pad (600), Tex beside it with the prompt again (660 to 735). The nose's pitch and the bank
   stayed within the table's numbers (16.7 and 8.0 degrees at most).
-* **Over the trees** (the review's ceiling, `BF_TEST_VEHICLE_ENTER=1.0,fv_chopper_2 BF_TEST_PILOT="2.5,1,0,0;6.5,0,0,1;8.9,1,0.3,0;
-  22,0,0.3,0;30,0,0,0" BF_TEST_RSTICK="26,0,-1,4"`, 600 frames, every fifth saved): it climbs north at 8.7 m/s through the leaves
-  (frame 150) and at 17.47 "reaches its ceiling at y 113.12 (10 m over the scenery within 30 m of it, its top at y 97.50; 60 m over the
-  floor under it, y 26.38, is lower): it climbs no higher" (the ceiling had dropped under it past z 25 from the giant tree's y 141 to
-  the jungle's 107.5, so its climb eased off over the next 4 m, to y 116.86); it flies on there, not pushed down, the ceiling rising
-  again to 125.4 by z 90 (the climb was let go at 22), and meets the map's edge at z 127.81 at 29.33. The frames: over the canopy, the
-  treetops under it in the fog (285 to 390); looking down on them with the right stick (420, 450).
-* **The ceiling over the pads** (`BF_TEST_VEHICLE_ENTER=1.0,fv_chopper_2 BF_TEST_PILOT="2.5,1,0,0" BF_TEST_RSTICK="21,0,-1,5"`, 375
-  frames, every fifteenth): through the leaves (150) and past the giant tree's boughs (240), at 20.20 it "reaches its ceiling at y
-  151.84 (10 m over the scenery within 30 m of it, its top at y 141.79; 60 m over the floor under it, y 16.67, is lower)"; fog ahead
-  (300) and, looking down, the boughs faint under it, the ground lost (330, 360). A build of the review round whose rule was the map's
-  tallest top alone put every flight's ceiling at y 153.95 (its frames from y 152 to 154: fog alone); the grid's rule replaced it.
+* **Over the trees** (the review's ceiling, final round: `BF_TEST_VEHICLE_ENTER=1.0,fv_chopper_2 BF_TEST_PILOT="2.5,1,0,0;6.5,0,0,1;
+  8.9,1,0.3,0;22,0,0.3,0;30,0,0,0" BF_TEST_RSTICK="26,0,-1,4"`, 600 frames, every fifth saved): it climbs north at 8.7 m/s through the
+  leaves (frame 150) and at 17.07 ", at y 107.56, reaches its ceiling, y 107.50 (10 m over the scenery within 30 m of it, its top at y
+  97.50; 60 m over the floor under it, y 26.89, is lower): it climbs no higher"; the ceiling rises under it past z 25 with the jungle's
+  giants, so it reaches it again at 18.93 (y 111.59) and 20.07 (y 114.43); it flies on at y 114.56, not pushed down, the ceiling rising
+  to 125.4 by z 99 (the climb was let go at 22), and meets the map's edge at z 127.81 at 29.33. The ceiling along x -25: y 110.15 at the
+  pad, 107.0 to 107.5 from z -40 to 25, 107.5 to 125.4 north of it (before the cap, round 2's build: 151.79, 141.3 to 146.6, the same;
+  its climb met it at 17.47, at y 113.12, after the ceiling dropped under it from the giant tree's 141, and eased off to 116.86). The
+  frames: over the canopy, the treetops under it in the fog (255 to 390); looking down on them with the right stick (420, 450).
+* **The ceiling over the pads** (the cap near them, final round: `BF_TEST_VEHICLE_ENTER=1.0,fv_chopper_<n> BF_TEST_PILOT="2.5,1,0,0"`,
+  300 to 330 frames, every fifteenth or thirtieth; `BF_TEST_RSTICK="17,0,-1,4"` on `fv_chopper_2`): the scenery's line says "its tops
+  not counted: h_197628f3 (type h_f7424e69) at [33.64, -9.80, -92.50], drawn from y -77.22 to 143.95 over x -66.7..125.8, z
+  -180.9..1.1". Straight up from each pad it ", at y Y, reaches its ceiling, y L (10 m over the scenery within 30 m of it, its top at y
+  T; 60 m over the floor under it ... is lower)": `fv_chopper_2` at 15.00, L 110.15 (T 100.15), `fv_chopper_3` at 14.53, 106.32
+  (96.32), `fv_chopper_4` at 15.20, 113.29 (103.29), `fv_chopper_6` at 14.87, 110.15 (100.15), each held within 0.3 m over it. The
+  frames over `fv_chopper_2`'s pad: through the leaves (150), then at its ceiling the giant tree's boughs across the fog ahead and the
+  canopy's leaves under the chopper (195 to 240), and looking down, the leaves under it (270, 300). On e10 (`BF_MAP=e10
+  BF_TEST_VEHICLE_ENTER=7.0,fv_chopper_2 BF_TEST_PILOT="8.5,1,0,0"`, 390 frames) the line is the same and its ceiling y 110.10 (was
+  151.74), the boughs and the level's light shafts round it (300 to 375). **Before the cap** (round 2's build, `BF_TEST_RSTICK=
+  "21,0,-1,5"`, 375 frames): through the leaves (150) and past the giant tree's boughs (240), at 20.20 it reached its ceiling at y 151.84
+  (its top at y 141.79, the tree's); fog ahead (300) and, looking down, the boughs faint under it, the ground lost (330, 360). A build of
+  the review round whose rule was the map's tallest top alone put every flight's ceiling at y 153.95 (its frames from y 152 to 154: fog
+  alone); the grid's rule replaced it.
 * **A body against a bank** (the review's blocker, mp6: `BF_MAP=mp6 BF_TEST_VEHICLE_ENTER=1.0,fv_chopper_0 BF_TEST_PILOT="2.5,1,0,0;
   5,0,1,0;8,0,0,0;9,-1,0,0;21,1,0,0;24,0,-1,0;28,0,0,0;30,-1,0,0" BF_TEST_VEHICLE_LEAVE="20;38"`, 630 frames, every fifteenth; the review's
   recipe to 20 s): coming down against a rock face 55.7 m from its pad, at 12.53 it "is down on its body at [45.52, 26.36, -16.10] ...: the
@@ -4718,17 +4751,40 @@ runs taken on the review round's build before its last edit were taken again on 
   message line's "No clear ground to get out on." (frames 300, 330); the climb lifts it off again at 21.00 ("lifts off at [45.52, 26.36,
   -16.10] ..., the engine spooled to 1.00", frame 375), it flies back and at 34.40 is down on its body on a hump 18.7 m from its pad (its
   gear 0.60 m over the ground, frame 525); A at 38.00 sets Tex down on its driver's side at [8.09, 25.91, -3.01]; the beacons go out at
-  42.00.
+  42.00. (Final round, the recipe to 9 s, 240 frames: the same "is down on its body" at 12.53.)
 * **A steep landing** (mp6, `BF_TEST_VEHICLE_ENTER=1.0,fv_chopper_0 BF_TEST_PILOT="2.5,1,0,0;3,1,0,-1;4.6567,1,0,0;5.5,0,0,0;6,0,1,0;
   8.99,0,0,0;11.5333,0,0,1;12.19,0,0,0;13,-1,0,0" BF_TEST_VEHICLE_LEAVE=21`, 330 frames, every fifteenth): coming down on a ledge's
   edge, at 17.13 "'s gear touches at [-36.34, 30.86, -11.98], but the ground under its feet is steeper than 30 degrees, or a foot has
   no floor: it hovers over it"; held there, at 18.07 it "is down as it stalled at [-36.83, 30.62, -12.43] ...: held still from under it
   for 0.5 s where it can't settle (its gear on ground steeper than it lands on, or a foot over no floor), set down as it is, its gear
   0.00 m over the ground" (frames 255 to 300: on a rock ledge's edge by the gas flare); A at 21.00 sets Tex down on the passenger's
-  side at [-30.16, 30.87, -11.50] (frame 315: Tex beside it with the prompt). Three other tries at a steep slope came down on their
+  side at [-30.16, 30.87, -11.50] (frame 315: Tex beside it with the prompt); final round, the same lines. **With nobody at its
+  controls** (the same pilot to 13 s and `BF_TEST_COMMAND="13:hawk"`, no leave; final round): the ride ends at 13.67 ("the controlled
+  character is another"), it "has nobody at its controls in the air at [-36.31, 47.96, -11.94]: it comes down on its own", its gear
+  touches the ledge at 17.13 and at 18.07 it is down as it stalled at the same place. Three other tries at a steep slope came down on their
   bodies instead: 23.4 m from `fv_chopper_3`'s pad on sdm_e10 (21 degrees, its gear 1.86 m over the ground), where A put Tex out round
   it; and on a tree's boughs on sdm_e10 (y 39.27, its gear 11.81 m over the ground) and on something tall on mp6 (its gear 22.93 m over
   the ground), where A is refused for no clear ground beside it and the pilot lifts off again.
+* **The stall only with the stick let go** (#562's second review, final round; mp6, `BF_TEST_VEHICLE_ENTER=1.0,fv_chopper_0`, every
+  fifteenth frame saved): the review's recipe, `BF_TEST_PILOT="2.5,1,0,0;3.5,0,0,0;4.0,0,0.4,0;9.0,0,0.12,0"` (330 frames), eases the
+  chopper forward into the rock face beyond its pad; from 11.5 s its body is pushed out of it (the pushes 37 to 63 degrees from straight
+  up) and at 13.47 it "meets the map's edge at [50.20, 35.68, -21.77]"; held there with the stick at 0.12, it stays in the air to the
+  run's end at 23.47, its gear 21.09 m over the ground (frames 150 to 300: its nose at the rock face), where round 2's build set it down
+  "as it stalled" at 14.13 (the review's run). Let go and descending from 16 s (`;16,-1,0,0`, `BF_TEST_VEHICLE_LEAVE=28`, 450 frames) it
+  slides down the face and at 20.67 "is down on its body at [44.53, 25.30, -18.79] ...: the ground under its hull holds it (its body's
+  pushes summed 21 degrees from straight up), its gear 4.87 m over the ground" (frames 255 to 315); A at 28 is refused for no clear ground
+  beside it. Let go without a descent (`;16,0,0,0`) it hovers where it is, its gear 19.34 m over the ground, nothing holding it from under
+  it: the hover assist. With `9.0,0,0,0` for the last entry (the stick let go at 9 s) it stops short of the face and hovers 17 m over the
+  ground. `idle`'s unit test: nobody at the controls or the stick let go with the descent held is idle; 0.12 forward, -0.3 back, -0.05
+  across or a 0.2 climb isn't.
+* **A new round of squad deathmatch with a chopper in the air** (#800 merged in, final round: `BF_MATCH=5,3,0,0,1 BF_MATCH_ROUND=8
+  BF_TEST_PILOT="2.5,1,0,0"`, 330 frames, every fifteenth): on sdm_e10 (`fv_chopper_2`) the round ends at 8 s, and at the next round
+  (12.13) `round_hummers::reset` ends the ride ("vehicle h_161297d3 left with the map") and puts the hummer back; the chopper "has
+  nobody at its controls in the air at [-24.42, 61.39, -44.52]: it comes down on its own" and is touching down on its pad at 20.60. On
+  mp6 (`fv_chopper_0`; no hummer, so `reset` does nothing) the ride ends on the same frame by the new round's character ("the player
+  leaves fv_chopper_0 ...: the controlled character is another; the body stays where it is parked"), and the chopper comes down on its
+  own onto its pad. In both the player starts the round on foot, the HUD the body's (frames 195 to 315). The chopper is not put back
+  where the level placed it, as the hummers are (below, Found).
 * **e05** (the product owner's flyable-everywhere, `BF_MAP=e05 BF_TRIGGER_LOG=1 BF_SCRIPT_LOG=1 BF_TEST_VEHICLE_ENTER=18.0,fv_chopper_0
   BF_TEST_PILOT="19.5,1,0,0;22.5,0,1,0;24.5,0,0,0;27,-1,0,0" BF_TEST_VEHICLE_LEAVE="37;43"`, 720 frames, every fifteenth; the opening
   runs to 16.6 s): it lifts off at 19.53 from its pad at [41.27, 18.30, 28.74] and at 32.27 "is down on its gear at [16.36, 18.59,
@@ -4746,6 +4802,8 @@ runs taken on the review round's build before its last edit were taken again on 
   summed 32 degrees from straight up), set down as it is, its gear 0.99 m over the ground" (300); A at 26.00 sets Tex down on its
   driver's side at [-18.77, 18.78, -68.36] (390, the prompt again); the beacons go out at 30.00; shot at from 34, it is destroyed there
   at 36.13 and its blast hurts Tex, 6.6 m off and no longer its pilot, 75 of his 115 (555, 645), as it would anyone beside a break.
+  Final round: the same lines but the scenery's and two sentries' entity numbers in the blast's lines, 0 of the 44 frames differ; its
+  ceiling over the pad y 110.10, was 151.74.
 * **The prompt, A in the air and a landing on its body** (`BF_TEST_GOTO=-30,-42.7,-30,-42.7 BF_TEST_USE=1.5,0.6
   BF_TEST_PILOT="4.0,1,0,0;7.5,0,1,0;10.5,0,0,0;13.0,-1,0,0" BF_TEST_VEHICLE_LEAVE="9;26"`, 420 frames, every fifth saved; frames on
   the earlier build): "Hold [X] to fly the chopper." with the use ring (frames 15 to 25), "the player gets into fv_chopper_2 ... by the
@@ -4776,26 +4834,30 @@ runs taken on the review round's build before its last edit were taken again on 
   destroyed there, the pilot set down at its side at [-18.78, 18.75, -68.13] (`exit_wrecked`), 115 of 115 health and no "tex takes"
   line, the fireball and the pieces behind him (frames 256 to 328). Before the body-rest landing the same descent hung 0.5 to 1 m over
   the hump from 10.5 s on, A refused.
-* **No regression** against main 0edfbb4 (`bf_play_0edfbb4.exe`, `python tools/capture_diff.py frames`): sdm_e10's hummer drive
+* **No regression** against main 79a7b5b, #800 merged in (`bf_play_79a7b5b.exe`, `python tools/capture_diff.py frames`; final round):
+  the hummer drive below, 0 of 90 differ, and the parked chopper shot to pieces, 0 of 120 differ, their lines the same but the
+  scenery's (and a wreck's build time, 3 ms against 4). Against main 0edfbb4 before (`bf_play_0edfbb4.exe`): sdm_e10's hummer drive
   (`BF_TEST_GOTO=47.2,-27.8,60,-27.8 BF_TEST_GO_AT=100 BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_DRIVE="1.5,1,0"`, 90 frames) 0 of 90 differ; a
   parked chopper shot to pieces (#85: `BF_TEST_GOTO=-6,-22,-24.4,-44.5 BF_TEST_GO_AT=100 BF_TEST_HIT=1.5,1.7,1.9,2.1,2.3,2.5,2.7,2.9
   BF_TEST_HIT_NEAR=-24.42,-44.52 BF_SCENERY_LOG=1`, 120 frames, the break in frames 46 to 70) 0 of 120 differ and its lines are the
   same but the new "the map's scenery measured" line. `BF_SCHEDULE_DUMP=1` (on c9cc5b60): only insertions in `VehicleUpdate`
   (`chopper::fly`, `chopper::engine`, an `apply_deferred`, `chopper::beacons`); no system moved.
-* **The scenery's tops measured**: sdm_e10 and e10 126 by 131 cells (13212 under a drawn surface) in 27 to 29 ms, e05 751 by 784
-  (465385) in 29 to 31 ms, mp6 45 by 38 (1710) in 5 ms, at the map's start.
-* **Unit tests** (`cargo test`: 258 of the library's and 1549 of bf_play's pass, none fail): play_chopper.rs's thirteen (the names'
-  hashes, the hook, the numbers, the slow-down to land and the ceiling, the bank and the pitch, the settle on three feet, the map's
-  edge, the pilot spared, the body over the gear, the boom's headroom; since the review the ceiling over the scenery round it
-  (`its_ceiling_clears_the_scenery_round_it`), the stall (`a_chopper_held_still_stalls`) and the grid of tops (`the_tops_lie_on_their_grid`))
-  and play_vehicle_hud.rs's bar and row (`the_bar_is_laid_out_over_the_line`, `the_flight_lines_stand_in_a_row`).
+* **The scenery's tops measured**: sdm_e10 and e10 126 by 131 cells (13212 under a drawn surface) in 27 to 29 ms (final round, the
+  giant tree left out: the same grid in 25 to 28 ms), e05 751 by 784 (465385) in 29 to 31 ms, mp6 45 by 38 (1710) in 5 ms, at the
+  map's start.
+* **Unit tests** (`cargo test`, final round: 261 of the library's and 1576 of bf_play's pass, none fail): play_chopper.rs's thirteen
+  (the names' hashes, the hook, the numbers, the slow-down to land and the ceiling, the bank and the pitch, the settle on three feet,
+  the map's edge, the pilot spared, the body over the gear, the boom's headroom; since the review the ceiling over the scenery round it
+  (`its_ceiling_clears_the_scenery_round_it`), the stall (`a_chopper_held_still_stalls`, with `idle` since the second review) and the
+  grid of tops (`the_tops_lie_on_their_grid`)) and play_vehicle_hud.rs's bar and row (`the_bar_is_laid_out_over_the_line`,
+  `the_flight_lines_stand_in_a_row`).
 
 #### Guessed, not done, found
 
-* **Invented**: the whole flight model, its controls and every number above (the ceiling's 60 m, 10 m, 30 m and 4 m cells; the
-  stall's 0.5 s, 0.3 m and 75 degrees); the prompt's, the HUD's and the message's English; the beacons lit while the engine turns; the
-  pilot spared the break's blast (the hummer's rule, #649); the thrown-out spots; the body-rest and stalled landings; the engine's pitch
-  and volume curves (to tune by ear: every run was muted).
+* **Invented**: the whole flight model, its controls and every number above (the ceiling's 60 m, 10 m, 30 m and 4 m cells, and the giant
+  tree left out of it, the product owner's cap; the stall's 0.5 s, 0.3 m and 75 degrees, and its stick rule); the prompt's, the HUD's and
+  the message's English; the beacons lit while the engine turns; the pilot spared the break's blast (the hummer's rule, #649); the
+  thrown-out spots; the body-rest and stalled landings; the engine's pitch and volume curves (to tune by ear: every run was muted).
 * **Not done** (follow-ups): the guns (the model's hardpoints hp_fire2 and hp_fire3, its gun pods); the AI seeing and shooting at the
   pilot and the chopper (a seat for #558's contact: today the AI ignores a flying chopper); mates riding along; the radar and the squad
   following the chopper (the body stays parked where the pilot got in); damage from a crash or a hard landing (#557's impacts are the
@@ -4804,10 +4866,11 @@ runs taken on the review round's build before its last edit were taken again on 
   scope).
 * **Not run**: the map editor moving a chopper (`take_up`); a pilot killed in the air; a cutscene or the editor while one flies; a
   chopper that can't be flown (its collision can't be made to move: no map's chopper is one, so its engine and beacons going out with
-  it are untested); a chopper with nobody at its controls coming down onto a slope too steep (the stall should set it down as it does
-  a piloted one: the same rule, not run); the pad and the keys (every flight was the hook's).
-* **Found**: (1) Over sdm_e10's pads the giant tree's boughs put the ceiling 136 m over the pad, where the view is fog (the ceiling over
-  the pads); a cap on it (the floor's 60 m and no more where the scenery is taller still, say) is the product owner's call. (2) A leg of
+  it are untested); the pad and the keys (every flight was the hook's: its let-go is exactly 0, as the pad's dead zone makes a
+  let-go stick; a stick resting just outside the dead zone reads as steering, and a chopper held from under it then waits for it to be
+  let go before it stalls).
+* **Found**: (1) Over sdm_e10's pads the giant tree's boughs put the ceiling 136 m over the pad, where the view is fog: the product
+  owner capped it near the pads (#562's review), the tree left out of the tops (above, "The cap near the pads"). (2) A leg of
   200 m from `fv_chopper_2`'s pad doesn't fit on sdm_e10: the floor ends 172 m to the north (z 128) and about 100 m to the south-east, so
   the ticket's flight went 155 m north and back; a build before the edge's rule flew 203 m out to the south-east over the void, into the
   fog. (3) A body-rest landing leaves the gear over the ground: 0.6 to 1.0 m in most runs, 9.6 m against mp6's rock face, 22.9 m on a
@@ -4822,4 +4885,8 @@ runs taken on the review round's build before its last edit were taken again on 
   the hummer" for a chopper ("A refused, no clear ground at either door or round the hummer", play_vehicles.rs's log). (9) Got out where
   the ground rises in front of the body (mp6's run, frames 570 to 615), the body's camera, looking back at the craft as after a hummer
   (`Exit::look`), is pulled in to 0.4 m by the ground (BF_CAMERA_LOG: "target 0.400 ... wall floor") and his face fills the view until
-  the view is turned: the follow camera's wall test, on the hummer's leave path (a hummer left on such a slope not run).
+  the view is turned: the follow camera's wall test, on the hummer's leave path (a hummer left on such a slope not run). (10) **A new
+  round of squad deathmatch leaves a flown chopper where it is** (#800): the restart puts the hummers back where the level placed them,
+  repaired (the product owner's rule for them, play_round_hummers.rs), but a chopper stays where it came down on its own after the ride
+  ended (or broken); whether a round puts the choppers back too is the product owner's call. On a map with no hummer (mp6) the ride
+  ends by the new round's character, not by `round_hummers::reset`, which does nothing there: the same end, another log line.
