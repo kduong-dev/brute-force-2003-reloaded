@@ -90,9 +90,13 @@
 //! starts the first mission's first zone at STANDARD (0x7c750 with game-options' easy, -4), saves it
 //! (0x7ede0) and plays its pre-movies; RESUME LAST (A, 0xf7140) reads the last campaign, puts its
 //! last profile in force, starts the zone its `RESUME_ZONE` names at STANDARD, saves it and plays its
-//! pre-movies, with no profile, campaign, difficulty or mission screen. The System Link entries give
-//! the error sound (#612). SELECT PROFILE's panel of the profile's stats is #745's (its texts are left
-//! empty). The game's animations: the
+//! pre-movies, with no profile, campaign, difficulty or mission screen. HOST SESSION (#788, the product
+//! owner's D5) runs the host's path (play_host_menu.rs: the game's sequence h_e9d283fc, SELECT PROFILE,
+//! Reloaded's SESSION NAME, SELECT CAMPAIGN, SELECT DIFFICULTY, SELECT MISSION, then WAITING FOR PEERS in
+//! JOIN CAMPAIGN's place); JOIN SESSION gives the error sound (#789). CAMPAIGN TYPE's texts are in
+//! Reloaded's words for the Xbox ones (D2, as the MULTIPLAYER panels': its bands LOCAL PLAY and NETWORK
+//! PLAY, "on one PC", "on 2 to 4 PCs over a network"). SELECT PROFILE's panel of the profile's stats is
+//! #745's (its texts are left empty). The game's animations: the
 //! buttons slide in from y 240 (translation-anims h_e2027fa6, h_f87fb560: 0.25 s), the texts fade
 //! in (color-anim h_17494bb2: 0.5 s, the colour itself run up from 0 0 0 0, `fade_level`), the
 //! titles type out (style h_189b1ae9: 0.125 s a letter, the first at 0.125 s, `typed_letters`), the
@@ -553,10 +557,11 @@ pub fn gather(game: &mut Game) -> CampaignData {
     wanted.extend(MEDAL_DIM);
     wanted.extend([MEDAL_DNA, MEDAL_DNA_DIM]);
     wanted.extend(game.campaign.iter().map(|l| l.preview));
-    // (and the OPTIONS screen's menus: its panel, the spinner's arrows; play_settings_menu.rs; and the
-    // matches' panels and rules pages, play_multiplayer_menu.rs, #785)
+    // (and the OPTIONS screen's menus: its panel, the spinner's arrows; play_settings_menu.rs; the
+    // matches' panels and rules pages, play_multiplayer_menu.rs, #785; WAITING FOR PEERS and its rows,
+    // play_host_menu.rs, #788)
     let path = [M_TYPE, M_PROFILE, M_SLOT, M_NAME, M_DIFFICULTY, M_SELECT, M_JOIN, M_CHARACTER, M_READY, M_FREE, M_PROFILE_NAME];
-    for m in path.into_iter().chain(super::options::MENUS).chain(super::multiplayer::MENUS) {
+    for m in path.into_iter().chain(super::options::MENUS).chain(super::multiplayer::MENUS).chain(super::host::MENUS) {
         let Some(menu) = menus.menus.get(&m) else { continue };
         for item in &menu.items {
             if let ItemKind::Picture { set, piece } = &item.kind {
@@ -1114,9 +1119,10 @@ pub(super) fn key_boxes(kb: &Keyboard, corner: Vec2, size: Vec2) -> Vec<(Vec2, V
 /// colour with a black shadow, take01's at 20.6 s), each key's picture (texture-1 one slot wide;
 /// a wider one texture-2's end, texture-3 stretched, texture-2 mirrored) and word, the selected
 /// key's lit and its word pulsing. `name` stands selected while `fresh` (its box under it), `key` is
-/// the key selected (its index in the data) and `extra` the EXTRA set on: the path's (`Path`), or the
-/// map editor menu's rename (play_editor_menu.rs, #309), whose names can be wider than the field: one
-/// is drawn smaller to fit it.
+/// the key selected (its index in the data) and `extra` the EXTRA set on: the path's (`Path`), the
+/// map editor menu's rename (play_editor_menu.rs, #309) or HOST SESSION's SESSION NAME
+/// (play_text_entry.rs, #788), whose names can be wider than the field: one is drawn smaller to fit
+/// it, its box with it.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn keyboard(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, menu: &GameMenu, name: &str,
                        fresh: bool, key: usize, extra: bool) {
@@ -1125,19 +1131,21 @@ pub(super) fn keyboard(commands: &mut Commands, screen: Entity, cm: &CampaignMen
         let style = cm.menus.styles.get(&item.style).cloned().unwrap_or_default();
         let corner = menu.at + item.at;
         let record: &'static Record = fonts::record_of(&style);
-        // the name, centred at the top in the field's height, over its box while it's the default
+        // the name, centred at the top in the field's height, over its box while it's the default; a
+        // name wider than the field drawn smaller to fit it (the campaign's names have 12 letters at
+        // most), its box with it: the field's width, the smaller text's height (#788's review: a
+        // 19-letter session name's box ran off the panel)
         let width = record.measure(name);
+        let k = if width > item.size.x { item.size.x / width } else { 1.0 };
         let top = corner.y + ((kb.field - record.height()) * 0.5).floor();
-        let left = (corner.x + (item.size.x - width) * 0.5).floor();
+        let left = (corner.x + (item.size.x - width * k) * 0.5).floor();
         if fresh && !name.is_empty() {
-            commands.spawn((super::super::hud::at(left, top, width, record.height()), BackgroundColor(FIELD_BOX), ChildOf(screen)));
+            commands.spawn((super::super::hud::at(left, top, width * k, record.height() * k), BackgroundColor(FIELD_BOX), ChildOf(screen)));
         }
         let selected = style.selected.map_or(Color::WHITE, rgba);
         let shown = commands.spawn((record_text(name, corner.x + item.size.x * 0.5, top, record, vec![selected], Some(Color::BLACK), Across::Centre),
                                     ChildOf(screen))).id();
-        if width > item.size.x {
-            // (a name wider than the field, smaller to fit it: the campaign's names have 12 letters at most)
-            let k = item.size.x / width;
+        if k < 1.0 {
             commands.entity(shown).entry::<RecordText>().and_modify(move |mut r| r.scale = k);
         }
         let lit = style.edge.map_or(Color::WHITE, rgba);
@@ -1261,8 +1269,16 @@ pub fn build(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, string
         Step::Difficulty => buttons(commands, screen, cm, strings, menu, path.difficulty, now),
         _ => vec![],
     };
-    // (SELECT PROFILE's detail texts are the profile's settings: left empty, #27)
-    let filled = |name: u32| if step == Step::SelectMission { mission_text(cm, strings, path, name) } else { None };
+    // (SELECT PROFILE's detail texts are the profile's settings: left empty, #27; CAMPAIGN TYPE's texts in
+    // Reloaded's words for the Xbox ones, as the MULTIPLAYER panels': #788, D2)
+    let filled = |name: u32| match step {
+        Step::SelectMission => mission_text(cm, strings, path, name),
+        Step::Type => match menu.items.iter().find(|i| i.name == name)?.kind {
+            ItemKind::Text(id) => Some(Some(super::multiplayer::panel_word(strings, id))),
+            _ => None,
+        },
+        _ => None,
+    };
     texts(commands, screen, cm, strings, menu, menu.at, &hidden, &filled);
     if matches!(step, Step::Type | Step::Difficulty) {
         // (the mouse's targets: each button's data box)
@@ -1732,6 +1748,48 @@ pub fn open() -> (Screen, Path) {
     (Screen::Campaign(Step::Type), Path::default())
 }
 
+/// HOST SESSION's first page (#788, play_host_menu.rs `open`): SELECT PROFILE on the profile in force
+/// (FUN_00101a30, as CAMPAIGN's) with the select sound. A match's host starts the path's choices afresh
+/// (`fresh`: the campaign's are its own); the campaign's keeps CAMPAIGN TYPE's button for its way back.
+pub(super) fn open_profiles(commands: &mut Commands, sfx: &Sfx, menu: &mut Menu, cm: &CampaignMenus, profiles: &Profiles, fresh: bool) {
+    if fresh {
+        menu.path = Path::default();
+    }
+    select_profile_row(&mut menu.path, cm, profiles, profiles.current_row());
+    go_to(commands, sfx, menu, Step::Profile);
+}
+
+/// SESSION NAME's DONE on the campaign's host path (#788): SELECT CAMPAIGN, its list read
+/// (`show_slots`, as SELECT PROFILE's A opens it on the local path) and its window on its row, with the
+/// select sound.
+pub(super) fn open_campaigns(commands: &mut Commands, sfx: &Sfx, menu: &mut Menu, params: &mut PathParams, opts: &mut OptionsParams) {
+    play(commands, sfx, SND_SELECT);
+    show_slots(menu, opts.profiles().0, &mut params.kept, None);
+    follow_slot(menu, params);
+}
+
+/// The page before JOIN CAMPAIGN (or a host's WAITING FOR PEERS, #788) on the path as it went: SELECT
+/// MISSION when it was shown, else SELECT DIFFICULTY (JOIN CAMPAIGN's own B, `step_input`).
+pub(super) fn before_join(path: &Path) -> Step {
+    if path.mission.is_some() { Step::SelectMission } else { Step::Difficulty }
+}
+
+/// The path as the campaign's host has it on WAITING FOR PEERS for BF_MENU_SCREEN=peers (#788): on
+/// CAMPAIGN TYPE's HOST SESSION, a new campaign (no mission list: B goes to SELECT DIFFICULTY).
+pub(super) fn hosting_path() -> Path {
+    Path { kind: 3, ..Path::default() }
+}
+
+/// JOIN CAMPAIGN opened with the select sound (`go_to`), or while hosting the campaign (#788) WAITING
+/// FOR PEERS in its place (the game's h_e9d283fc has it before JOIN), with the select sound too.
+fn join_or_peers(commands: &mut Commands, sfx: &Sfx, menu: &mut Menu) {
+    if super::host::peers_instead(menu, super::host::Mode::Campaign) {
+        play(commands, sfx, SND_SELECT);
+    } else {
+        go_to(commands, sfx, menu, Step::Join);
+    }
+}
+
 /// ENTER NAME's start: a new campaign's name (0x7e1f0, `campaign_saves::default_name`: "CAMP" and the
 /// first number no campaign listed has, 1 with nothing saved; take06's CAMP002 beside CAMP001),
 /// standing selected, the selection on DONE.
@@ -1938,7 +1996,13 @@ fn profile_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &
     } else if asked.select {
         keep.choose(pick, settings);
         play(commands, sfx, SND_SELECT);
-        show_slots(menu, keep, kept, None);
+        if menu.host.mode.is_some() {
+            // (HOST SESSION's: the session named after the profile, FUN_000f50f0, #788)
+            let name = Profiles::shown_name(keep.profiles.current(), strings);
+            super::host::name_session(menu, cm, strings, &name);
+        } else {
+            show_slots(menu, keep, kept, None);
+        }
     } else if asked.x {
         // (the question for a made profile; nothing, no sound, on the others: FUN_00101e50's 0. The box's
         // sound is a guess, the select sound: no take's sound has it apart from the music)
@@ -1946,7 +2010,7 @@ fn profile_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &
             menu.path.ask = Some(Ask::Delete);
             go_to(commands, sfx, menu, Step::ProfileBox);
         }
-    } else if asked.back {
+    } else if asked.back && !super::host::leave_profiles(menu) {
         menu.screen = Screen::Campaign(Step::Type);
     }
 }
@@ -2013,7 +2077,7 @@ fn box_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx,
         Ask::Replay(_) if asked.select => {
             menu.path.ask = None;
             menu.path.joined = false;
-            go_to(commands, sfx, menu, Step::Join);
+            join_or_peers(commands, sfx, menu);
         }
         Ask::Replay(_) if asked.back => {
             menu.path.ask = None;
@@ -2052,8 +2116,18 @@ pub fn sheet_input(commands: &mut Commands, menu: &mut ResMut<Menu>, asked: &Ask
         Leave::Accept => match keep.accept(settings, strings) {
             Ok(()) => {
                 play(commands, sfx, SND_SELECT);
-                show_slots(menu, keep, &mut params.kept, None);
-                follow_slot(menu, params);
+                if menu.host.mode.is_some() {
+                    // (HOST SESSION's: SESSION NAME on the new profile's session name, #788: back on
+                    // SELECT PROFILE with New Profile's flag [0x469a04] set, its return handler 0xf6700
+                    // names the session, FUN_000f50f0 at 0xf6737, as SELECT PROFILE's A does)
+                    if let Some(cm) = params.cm.as_deref() {
+                        let name = Profiles::shown_name(keep.profiles.current(), strings);
+                        super::host::name_session(menu, cm, strings, &name);
+                    }
+                } else {
+                    show_slots(menu, keep, &mut params.kept, None);
+                    follow_slot(menu, params);
+                }
             }
             Err(why) => {
                 menu.path.ask = Some(Ask::Refused { id: saves::words_id(&why), text: why, then: Step::ProfileOptions });
@@ -2085,9 +2159,12 @@ fn step_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx
                 menu.path.kind = kind;
             } else if asked.select {
                 // CAMPAIGN runs the sequence (#743: QUICK CAMPAIGN and RESUME LAST are their own buttons,
-                // enabled by the tests `type_state` reads; the System Link entries are #612's)
+                // enabled by the tests `type_state` reads; HOST SESSION the host's path, #788; JOIN SESSION
+                // is #789's)
                 if kind == 0 {
                     let (keep, _) = opts.profiles();
+                    // (a campaign of one PC: nothing hosted)
+                    menu.host = Default::default();
                     // SELECT PROFILE opens on the profile in force (FUN_00101a30: the controller's, else
                     // the last one)
                     let row = keep.profiles.current_row();
@@ -2109,6 +2186,10 @@ fn step_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx
                     } else {
                         play(commands, sfx, SND_ERROR);
                     }
+                } else if kind == 3 {
+                    // HOST SESSION (D5): the game's h_e9d283fc, SELECT PROFILE first (play_host_menu.rs)
+                    let (keep, _) = opts.profiles();
+                    super::host::open(commands, sfx, menu, super::host::Mode::Campaign, cm, &keep.profiles);
                 } else {
                     play(commands, sfx, SND_ERROR);
                 }
@@ -2165,7 +2246,8 @@ fn step_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx
                     menu.path.ask = Some(Ask::DeleteCampaign(name));
                     go_to(commands, sfx, menu, Step::CampaignBox);
                 }
-            } else if asked.back {
+            } else if asked.back && !super::host::back_from_campaigns(menu) {
+                // (a host's B: SESSION NAME, or the leave question once its session is up, #788)
                 menu.screen = Screen::Campaign(Step::Profile);
             }
         }
@@ -2188,7 +2270,7 @@ fn step_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx
                     go_to(commands, sfx, menu, Step::SelectMission);
                 } else {
                     menu.path.mission = None;
-                    go_to(commands, sfx, menu, Step::Join);
+                    join_or_peers(commands, sfx, menu);
                 }
             } else if asked.back {
                 // (SELECT CAMPAIGN again, on the campaign taken: take06 36.8 s, CAMP002 just made)
@@ -2246,7 +2328,7 @@ fn select_mission_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked,
             go_to(commands, sfx, menu, Step::MissionBox);
         } else {
             menu.path.joined = false;
-            go_to(commands, sfx, menu, Step::Join);
+            join_or_peers(commands, sfx, menu);
         }
     } else if asked.back {
         menu.screen = Screen::Campaign(Step::Difficulty);
