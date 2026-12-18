@@ -232,18 +232,24 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     FUN_000ee640), each team's squad's picture (`h_e6e5e3ad` at (398, 102) and `h_fdecb217` at
     (398, 244), 128 × 128 at their own size) and A Select / B Back. The game's rows are the body font
     at 14 points, smaller than the rules pages' 24-point labels: that is the record's (no take shows
-    the game's page). Each team is assigned one of nine squads: game-options' `<squad>` list, the
+    the game's page). Each team is assigned one of fifteen squads: game-options' `<squad>` list, the
     game's five squad deathmatch squads (Brute Force, Feral Hunting Pack, Shrike Raiders, Seer Coven,
-    Ferguson Platoon; the game's spinners list these, FUN_000f1e60), then Reloaded's four
-    (character_class::SQUADS: Terrorist Cell, Kingman Posse, Mutant Horde, V-Squad; play_menu.rs
-    `gather`; a squad the string table has no name for is `squad h_<id>`). Team 1 opens on Brute
+    Ferguson Platoon; the game's spinners list these, FUN_000f1e60), then Reloaded's ten (#795,
+    `character_class::RELOADED_SQUADS`: the class squads Terrorist Cell, Kingman Posse, Mutant Horde,
+    V-Squad, then the presets McTavish Clan, The Red Hand, Ferguson Militias, Ghent's Crew, Feral
+    Outcast Pack, Feral Colonist Pack; play_menu.rs `gather`; a squad the string table has no name for
+    is `squad h_<id>`). The longest name, Feral Colonist Pack, fits between the spinner's arrows, and
+    "Feral Colonist Pack (1)" between the join page's Team spinner's. Team 1 opens on Brute
     Force and Team 2 on Feral Hunting Pack; Up / Down move between the rows (the error sound at the
     ends), Left / Right walk the selected row round the list (the spinners keep their wrap: only the
     rules pages' are cleared, 0xf49c0) with the change sound, A goes on to the join page with the
     select and open sounds, B back to the rules page. A team's picture is its squad's `<squad image>`
     (FUN_000f0270, which the spinners' change FUN_000f4320 calls), the Kingman Posse's the cut squad's
     group picture (h_19f9d1f0 of the front end's `splash_screen` library, fitted into the box), and
-    the Terrorist Cell, the Mutant Horde and the V-Squad have none (the data has no picture for them).
+    the other nine of Reloaded's their own (#795: the data has no picture for them; before, the
+    Terrorist Cell, the Mutant Horde and the V-Squad had none): its four members' select pictures stood
+    in a row on a 128 x 128 square, as the game's group pictures stand theirs (`group_picture`,
+    [character-types.md](character-types.md) "Reloaded's own squads").
     **The padlocks** (`h_0f75ee82`, `h_e87d25e0`, 64 × 64 over the pictures) aren't drawn: the game
     shows one over a squad with a member whose character is still locked (FUN_000f2d50, each member
     through the session's vtable +0x154; the picture disabled too), and A on such a squad says
@@ -297,7 +303,9 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       game-options' order (FUN_000f1fb0 lists every `<character>`; #740 brings the other sixteen and
       their padlocks), each with its portrait (`h_1b561f3f`) over the team's flag, anyone's; squad
       deathmatch's the joined team's squad's four in the squad's order (Brute Force: Tex, Brutus,
-      Hawk, Flint), with their game-options portraits (none for Reloaded's own squads). In squad
+      Hawk, Flint), with their game-options portraits, and a Reloaded squad's four (its leader first)
+      with their select pictures (#795: `SquadRow::portraits`, by `Teams::portrait` for the joined
+      team's squad; none before). In squad
       deathmatch a member a teammate on the ready line has is refused, **"This character has been
       taken."** (`h_ed02be53`, S.vt+0x158 = FUN_0007fdb0 through FUN_0007fa90), its portrait drawn
       disabled while the spinner is on it (FUN_000f0480, each frame through FUN_000f2560: the picture is
@@ -352,17 +360,22 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     The team and the member picked go to the match (a deathmatch's `Rules` name no squad): the member is
     the squad slot the player controls (`Rules::character`; `BF_CHARACTER` still wins) and the other
     three their squadmates: the four take the squad's types on the map (play_bots.rs
-    `team_types`: the type each member's game-options character names in the squad's library,
-    #339, or the reloaded squad's seat). Those types load with the map (`play.rs`
+    `team_squad`: the type each member's game-options character names in the squad's library,
+    #339, or a Reloaded squad's member's, a class's seat or a preset's type, with a preset's loadout
+    in place of its type's guns, #795). Those types load with the map (`play.rs`
     `load_match_squads`: a game squad's four out of mp_common's `sdm_*` library with their
     models, a class squad's classes out of the campaign archives their bases come from, and for
     the V-Squad's Confed Marine, whose base is the Ferguson Platoon's sdm_ferg type, that library
-    and its four types as for the Ferguson Platoon squad), so the
-    squad SELECT SQUAD picked is the one played, its four seated round the radar by their types'
+    and its four types as for the Ferguson Platoon squad; a preset's sdm types' libraries as theirs,
+    the Feral Meancast's e06, and a loadout gun the map's data lacks from an archive that has it), so
+    the squad SELECT SQUAD picked is the one played, its four seated round the radar by their types'
     HUD slots (h_072ab4af; FUN_000c84e0: `play.rs` `seat_squad`, as the test map's predefined
-    squads are seated), not by the squad page's member order; a demo squad's member names on the
-    page are its classes' own (`play_menu.rs` `demo_class_name`), since the menu's data hasn't its
-    campaign types.
+    squads are seated), not by the squad page's member order; a Reloaded squad's at the places the
+    squad menu gives them, the leader at the top (`character_class::OWN_PLACES`, `play.rs`
+    `take_team`). A Reloaded squad's member names on the page are its classes' or its preset's own
+    (`SquadMember::name`), since the menu's data hasn't its campaign types. The other team's squad
+    carries its loadouts too, and a squad deathmatch's next round gives every member its loadout
+    again (play_match.rs `next_round`).
   * What they do (`play_match.rs` `Rules`, `Match`; `start_loading` hands them to the match): the
     clock runs on the app's frame time while a multiplayer map plays and stands while a menu holds
     the game's clock, the pause menu's among them (#40); a **kill** is a character of
@@ -1480,8 +1493,8 @@ BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;down@3.5;a@4.5;a@5.5;a@6.5;a@7.5;a@8.5;a@9.5
 BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;a@6.5;right@7.5;left@8.0;a@8.5;right@9.5;right@10.0;a@10.5;right@11.5;a@12.5;b@13.5;b@14.0;b@14.5;b@15.0;a@16.0;a@17.0;a@17.5;a@18.0;start@19.0" \
   BF_MENU_FRAMES=400 BF_CAPTURE=cap BF_CAPTURE_FRAMES=20 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # SELECT SQUAD's keys (#786): Team 2's row, its squad right and left round to Brute Force, Team 1's
-# row, left round to the V-Squad and right back, A to the join page, B, B back to SELECT SQUAD, B to
-# the rules page
+# row, left round to the Feral Colonist Pack (the list's last since #795; the V-Squad before) and
+# right back, A to the join page, B, B back to SELECT SQUAD, B to the rules page
 BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;down@3.5;a@4.5;a@5.5;a@6.5;a@7.5;down@8.5;right@9.5;left@10.5;left@11.0;up@12.0;left@13.0;right@14.0;a@15.0;b@16.0;b@17.0;b@18.0" \
   BF_MENU_FRAMES=290 BF_CAPTURE=cap BF_SOUND_LOG=1 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # two devices on JOIN DEATHMATCH (#787): device 2 wakes the second quadrant (START) and takes
@@ -1927,7 +1940,8 @@ the profile's name, the arrows, the portrait and the legends at the same places.
   the player as Feral Colonist (map frames 10-29).
 * **SELECT SQUAD's keys** (its recipe above, 290 frames, `BF_SOUND_LOG=1`): Team 2's row, Right to
   the Shrike Raiders and Left twice to Brute Force (the same squad on both rows), Team 1's row, Left
-  round to the V-Squad (no picture) and Right back, A to the join page, B to "Press START to Join", B
+  round to the V-Squad (no picture; since #795 the list's last is the Feral Colonist Pack, with its
+  picture) and Right back, A to the join page, B to "Press START to Join", B
   back to SELECT SQUAD (its title whole: a step back), B to SQUAD DEATHMATCH RULES. Its sound log:
   the move sound on Up / Down, the change sound on each of the five Left / Right, the select sound
   on A, the slide and the typing clicks as a page opens. Two runs: 0 of 290 frames differ.
@@ -1948,7 +1962,8 @@ the profile's name, the arrows, the portrait and the legends at the same places.
   231-244, this ticket's drawing of it), whose A still opens WAITING FOR PEERS. The DM and SDM
   walks: the same frames as before the merge up to the return from the map (whose LOADING's end
   varies, above). SELECT SQUAD's list is still nine squads: the six are the test tools' presets
-  ([testtools/the-squad.md](testtools/the-squad.md)), not `character_class::SQUADS`.
+  ([testtools/the-squad.md](testtools/the-squad.md)), not `character_class::SQUADS` (#795 adds
+  them: fifteen, below).
 * Unit tests (`cargo test --bin bf_play`, `cargo test --lib`): the title by the mode and the ready
   line by the controllers joined and ready, the quadrant's sequence forward on A and back on B, the
   team spinner (deathmatch's five colours with their flags; squad deathmatch's two squads, numbered
@@ -2014,6 +2029,35 @@ the flow and the lines are the code's; the status line is the one the campaign p
   on screen (four quadrants never reach it; unit tested); the taken member's dim portrait against
   the game (no take shows it: the colour is the code's default for a disabled item); not heard: the
   sounds (`BF_MUTE`).
+
+Reloaded's ten on SELECT SQUAD and the join page were checked that way (#795; `BF_MUTE=1 BF_BACKGROUND=1`,
+1280 × 720 frames):
+* **SELECT SQUAD with each of the fifteen squads** on Team 1 (`BF_MENU_SCREEN=teams BF_MENU_PICK=1
+  BF_MENU_SQUAD=<0-14> BF_MENU_SHOT=<png> BF_MENU_SHOT_FRAME=240`): every squad shows its picture in its
+  box, the game's five and the Kingman Posse as before, the other nine Reloaded's own, and every name
+  sits between the spinner's arrows (Feral Colonist Pack the longest).
+* **Both teams on the Feral Colonist Pack** (`BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;down@3.5;a@4.5;a@5.5;
+  a@6.5;a@7.5;left@8.5;down@9.0;left@9.5;left@10.0;a@11.0;a@12.0;right@14.0;a@16.0" BF_MENU_FRAMES=300
+  BF_CAPTURE=<dir>`): Team 1 Left from Brute Force to the list's last, Team 2 Left twice to it; the join
+  page's Select Team says "Feral Colonist Pack (1)" and "(2)" between its arrows over the squad's picture
+  (menu frames 195 and 210), Select Character "Feral Colonist" with its portrait (240).
+* **Select Character** (`BF_MENU_SCREEN=members BF_MENU_PICK=1 BF_MENU_SQUAD=<n> BF_MENU_PRESS="a@5;a@6"
+  BF_MENU_SHOT=<png> BF_MENU_SHOT_FRAME=480`): the Terrorist Cell's Terrorist, the McTavish Clan's Terrorist
+  and the Feral Outcast Pack's Feral Outcast stand over their squad's picture as Brute Force's Brutus and
+  the Feral Hunting Pack's Feral Shaman over theirs; main's 99ee79d showed neither for the Cell.
+* **A player on Team 2** (after the merge with main 7ac89e3's quadrants, #787;
+  `BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;down@3.5;a@4.5;a@5.5;a@6.5;a@7.5;left@8.5;left@9.0;left@9.5;
+  left@10.0;left@10.5;left@11.0;down@11.5;right@12.0;right@12.5;right@13.0;right@13.5;a@14.5;a@15.5;
+  right@17.5;a@19.5;right@21.0;right@22.0;right@23.0" BF_MENU_FRAMES=370 BF_CAPTURE=<dir>`): Team 1 the
+  McTavish Clan, Team 2 the Terrorist Cell; the first quadrant's Select Team Right to the Terrorist
+  Cell (menu frame 260), and its Select Character the Cell's four with their own pictures, Subversive,
+  Edward Kingman, Terrorist and the Red Hand (290-340), not Team 1's (`Teams::portrait` takes the
+  list's team). The same walk with the game's squads (Brute Force: Select Team, Select Character on
+  Flint and Brutus, the ready line; 260 frames) is main 7ac89e3's frame for frame (`capture_diff.py
+  frames`: 0 of 260 differ).
+* Unit tests: `select_squad_steps_round_the_list` (fifteen), and
+  `the_character_spinner_has_the_games_characters` (a member of no game-options character shows its
+  row's portrait, its own team's whichever team the player has joined).
 
 OPTIONS was checked that way (#507), with `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none
 BF_SETTINGS_LOG=1 BF_SOUND_LOG=1` (1280 × 720 frames, the 640 × 480 screen cut out and set beside

@@ -57,7 +57,7 @@ pub struct Rules {
     /// the bot squads the match puts up (play_bots.rs), 0 for none
     pub bots: usize,
     /// the two teams' squads: each a place in the front end's squad list (play_menu.rs
-    /// `Menu::squads`: the game's five, then Reloaded's four; play_bots.rs `team_types`), the
+    /// `Menu::squads`: the game's five, then Reloaded's ten; play_bots.rs `team_squad`), the
     /// player's team then the other's; None for no squad (a deathmatch: its join page picks the
     /// single character)
     pub squads: [Option<usize>; 2],
@@ -188,11 +188,14 @@ fn forced_round(clock: f32, round: u32) -> bool {
 
 /// The next round (`wiped`, `round` its number): the player and both squads' characters made
 /// again, a fresh character of its type each (`testsquad::fresh`; its body made by
-/// `spawn_player`), so the tally and the clock go on, and started by the match's start's plan
-/// with the sides swapped every other round, as the game's next round does (`play_bots::start_round`,
-/// `start` the match's: #792). The other squads a test hook adds (`Rules::bots`) aren't brought back.
+/// `spawn_player`) with the loadout it started the match with (#795: a Reloaded preset's guns,
+/// `enemy.weapons`, play_bots.rs `TeamSquad::guns`), so the tally and the clock go on, and started
+/// by the match's start's plan with the sides swapped every other round, as the game's next round
+/// does (`play_bots::start_round`, `start` the match's: #792). The other squads a test hook adds
+/// (`Rules::bots`) aren't brought back.
 fn next_round(commands: &mut Commands, player: &mut Player, squad: &mut Squad, start: Option<&play_bots::MatchStart>, round: u32) {
-    let fresh = testsquad::fresh(player.character, player.kind, player, true);
+    let mut fresh = testsquad::fresh(player.character, player.kind, player, true);
+    fresh.enemy.weapons = player.enemy.weapons.clone();
     if let Some(l) = player.loaded.take() {
         commands.entity(l.root).despawn();
     }
@@ -207,6 +210,7 @@ fn next_round(commands: &mut Commands, player: &mut Player, squad: &mut Squad, s
             commands.entity(l.root).despawn();
         }
         fresh.npc = m.npc;
+        fresh.enemy.weapons = m.enemy.weapons.clone();
         *m = fresh;
         respawned.push(i);
     }

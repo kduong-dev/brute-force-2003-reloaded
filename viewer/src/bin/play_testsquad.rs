@@ -61,13 +61,18 @@
 //!    seated by the squad's seat for it, which gives its type's HUD slot (the
 //!    place round the radar, the skull and the footsteps), the boss at the top (the Horde's is at the right, #401). The data has no seats
 //!    for the Posse; the Horde's are the rule's bar the Molotov Mutant at the top and the Supermutant at the right (the owner's, #401), the Cell's too bar the two troopers' (the owner's); the V-Squad's three marines keep their campaign slots (2, 3 and 4) and the Confed Marine takes the free top one.
-//!    Six more of Reloaded's own follow them (the product owner's request of 2026-12-18, `OWN_SQUADS`):
-//!    the McTavish Clan, The Red Hand, Ferguson Militias, Ghent's Crew, the Feral Outcast Pack and
-//!    the Feral Colonist Pack. Each is a preset of types the data has (campaign, sdm_ferg, sdm_bf,
-//!    sdm_feral and e06's Feral Meancast; the Terrorists, Subversives and Red Hands are the
-//!    deathmatch classes) with the guns each member carries (`Preset::guns`): a loadout in place of
-//!    its type's own, kept in `Guns::squad_guns` (play_gun_choice.rs) and put on the member's
-//!    inventory (`enemy.weapons`, play.rs `inventory_of`).
+//!    Six more of Reloaded's own follow them (the product owner's request of 2026-12-18,
+//!    `character_class::OWN_SQUADS`): the McTavish Clan, The Red Hand, Ferguson Militias, Ghent's
+//!    Crew, the Feral Outcast Pack and the Feral Colonist Pack. Each is a preset of types the data has
+//!    (campaign, sdm_ferg, sdm_bf, sdm_feral and e06's Feral Meancast; the Terrorists, Subversives
+//!    and Red Hands are the deathmatch classes) with the guns each member carries (`Preset::guns`): a
+//!    loadout in place of its type's own, kept in `Guns::squad_guns` (play_gun_choice.rs) and put on
+//!    the member's inventory (`enemy.weapons`, play.rs `inventory_of`). Reloaded's ten are one list,
+//!    `character_class::RELOADED_SQUADS` (#795), which the front end's SELECT SQUAD and a match read
+//!    too (play_menu.rs `gather`, play_bots.rs `team_squad`), each member listed in the HUD slots'
+//!    order (the leader's, Tex's place, first: `OWN_PLACES`). In the map editor's lists each squad's
+//!    row shows its picture (`SquadPictures`: a `<squad image>`, or Reloaded's own group picture of
+//!    its members' select pictures, `character_class::group_picture`).
 //!  - **The roster** (`Roster`): each map's slots, as its start made them and the menu changed
 //!    them; the map editor's play (F5) makes its fresh squad from it (play_editor.rs `to_play`).
 //!  - **The slot's gun** (#629, play_gun_choice.rs): in edit mode the editor's screen's Gun button
@@ -129,9 +134,10 @@ const ROWS: usize = 7;
 const GUN_BUTTON: usize = SQUAD + 1;
 
 /// A predefined squad (#339): the type each of the four slots holds and, for Reloaded's own six
-/// (`OWN_SQUADS`), the guns each member carries. The campaign squad, the five squad deathmatch
-/// squads of game-options, the four of deathmatch classes (#365, #394 and the V-Squad,
-/// `character_class::SQUADS`) and the six of `OWN_SQUADS`, as `presets` makes them from the loaded data.
+/// presets (`character_class::OWN_SQUADS`), the guns each member carries. The campaign squad, the
+/// five squad deathmatch squads of game-options and Reloaded's own ten (`character_class::
+/// RELOADED_SQUADS`: the four of deathmatch classes, #365, #394 and the V-Squad, and the six
+/// presets), as `presets` makes them from the loaded data.
 #[derive(Clone, Debug)]
 pub(super) struct Preset {
     /// its name in the menu: the game's own for a squad deathmatch squad (game-options' `<squad
@@ -154,9 +160,13 @@ pub(super) struct Preset {
     /// data has four members, one for each place)
     pub(super) slots: [Option<u32>; SQUAD],
     /// the guns the slot's member carries in place of its type's own, by slot (a CHARACTERS
-    /// index): Reloaded's own six squads' loadouts (`OWN_SQUADS`); None for a member of its type's
-    /// own guns (`Preset::guns_in`)
+    /// index): Reloaded's own six presets' loadouts (`character_class::OWN_SQUADS`); None for a
+    /// member of its type's own guns (`Preset::guns_in`)
     pub(super) guns: [Option<&'static [u32]>; SQUAD],
+    /// its picture's texture (#795: 128 x 128, the squad's row's thumbnail in the map editor's lists,
+    /// `SquadPictures`): a game-options squad's `<squad image>`, the campaign squad Brute Force's,
+    /// Reloaded's own theirs (`ReloadedSquad::picture`); 0 none
+    pub(super) picture: u32,
 }
 
 /// The place in a predefined squad (`Preset::slots`) its leader takes: Tex's place, the last of
@@ -189,6 +199,77 @@ impl Preset {
 #[derive(Resource, Default)]
 pub(super) struct Presets(pub(super) Vec<Preset>);
 
+/// The predefined squads' pictures as the map editor's lists show them (#795): each squad's picture
+/// (`Preset::picture`) made its row's thumbnail (`Thumb::Made`), by its texture, or the squad icon for
+/// one the data hasn't. Made by `squad_pictures` before the lists are, and kept from map to map.
+#[derive(Resource, Default)]
+pub(super) struct SquadPictures(HashMap<u32, super::thumbs::Thumb>);
+
+impl SquadPictures {
+    /// The thumbnail of a squad's row (the squad menu's list, the NPC menu's: play_testtools.rs
+    /// `npc_rows`): its picture (`picture`, its `Preset::picture`) where it's made, else the squad icon.
+    pub(super) fn thumb(&self, picture: u32) -> super::thumbs::Thumb {
+        self.0.get(&picture).cloned().unwrap_or(super::thumbs::Thumb::Icon(super::thumbs::Icon::Squad))
+    }
+}
+
+/// Makes the predefined squads' pictures (`SquadPictures`) while the map editor is on, before the
+/// squad menu and the NPC menu make their lists (whose rows are made once: play_editor_screen.rs
+/// `ToolList::rows_of`): the squads made first (`fill_presets`, as those menus do), then each picture
+/// not made yet as `Game::texture_rgba` gives it (the front end's splash_screen textures loaded first,
+/// `Game::load_picture_sources`: a map's data hasn't the select pictures Reloaded's squads' pictures are
+/// made from), top row first in a THUMB_PX square (`square_picture`), and shrunk to SMALL_PX
+/// (play_thumbs.rs `shrink`).
+fn squad_pictures(tools: Res<Tools>, mut game: ResMut<GameData>, mut presets: ResMut<Presets>, mut pictures: ResMut<SquadPictures>,
+                  mut images: ResMut<Assets<Image>>) {
+    if !tools.edit {
+        return;
+    }
+    fill_presets(&mut presets, &game.0);
+    let mut missing: Vec<u32> = presets.0.iter().map(|p| p.picture).filter(|t| !pictures.0.contains_key(t)).collect();
+    if missing.is_empty() {
+        return;
+    }
+    missing.dedup();
+    game.0.load_picture_sources(&data_dir());
+    use super::thumbs::{picture_image, shrink, Icon, Thumb, SMALL_PX, THUMB_PX};
+    use bevy::asset::RenderAssetUsages;
+    for t in missing {
+        let thumb = game.0.texture_rgba(t).map_or(Thumb::Icon(Icon::Squad), |(w, h, px)| {
+            let big = square_picture(w, h, &px, THUMB_PX);
+            let small = shrink(&big, THUMB_PX, SMALL_PX);
+            Thumb::Made { big: images.add(picture_image(big, THUMB_PX, RenderAssetUsages::RENDER_WORLD)),
+                          small: images.add(picture_image(small, SMALL_PX, RenderAssetUsages::RENDER_WORLD)) }
+        });
+        pictures.0.insert(t, thumb);
+    }
+}
+
+/// A texture as `Game::texture_rgba` gives it (`w` x `h` RGBA8, the bottom row first) as a picture of
+/// `side` x `side`, the top row first: scaled to fit (the nearest texel) and centred, clear round it.
+/// The squads' pictures are 128 x 128, THUMB_PX, so it only turns them right way up.
+fn square_picture(w: u32, h: u32, px: &[u8], side: u32) -> Vec<u8> {
+    let (w, h, side) = (w as usize, h as usize, side as usize);
+    let mut out = vec![0u8; side * side * 4];
+    if w == 0 || h == 0 || px.len() < w * h * 4 {
+        return out;
+    }
+    let k = (side as f32 / w as f32).min(side as f32 / h as f32);
+    let (dw, dh) = ((w as f32 * k).round() as usize, (h as f32 * k).round() as usize);
+    let (x0, y0) = ((side - dw.min(side)) / 2, (side - dh.min(side)) / 2);
+    for y in 0..dh.min(side) {
+        // (the picture's row y from the top is the texture's row h - 1 - sy)
+        let sy = ((y as f32 + 0.5) / k) as usize;
+        let row = h - 1 - sy.min(h - 1);
+        for x in 0..dw.min(side) {
+            let sx = (((x as f32 + 0.5) / k) as usize).min(w - 1);
+            let (i, o) = ((row * w + sx) * 4, ((y0 + y) * side + x0 + x) * 4);
+            out[o..o + 4].copy_from_slice(&px[i..i + 4]);
+        }
+    }
+    out
+}
+
 /// The squad menu's text, shown by play_testtools.rs's panel (`show_panel`).
 #[derive(Resource, Default)]
 pub(super) struct SquadText(pub(super) String);
@@ -197,7 +278,10 @@ pub(super) struct SquadText(pub(super) String);
 /// before control passes: `squad_control`).
 pub fn plugin(app: &mut App) {
     app.init_resource::<Menu>().init_resource::<SquadText>().init_resource::<Roster>().init_resource::<Presets>()
+        .init_resource::<SquadPictures>()
         .add_systems(OnEnter(AppState::Playing), reset.after(setup).run_if(resource_exists::<super::testmap::TestMap>))
+        .add_systems(Update, squad_pictures.after(super::editor::open_tools).before(squad_menu).before(super::testtools::npc_tool)
+            .run_if(super::testtools::active))
         .add_systems(Update, squad_menu.after(read_input).after(super::editor::open_tools).before(squad_control).run_if(super::testtools::active))
         .add_systems(Update, respawn.after(super::deathcam::death_cam).before(update_hud).run_if(super::testtools::active))
         .add_systems(Update, mirror_roster.run_if(in_state(AppState::Playing)));
@@ -352,136 +436,6 @@ fn seat(members: &[(u32, i64)]) -> [Option<u32>; SQUAD] {
     places
 }
 
-/// The member of one of Reloaded's own six squads (`OWN_SQUADS`).
-struct OwnMember {
-    /// the character type as `Game::find_character_type` names it: the data's type where the
-    /// request names a character the data has ("mctavish@mp_common/sdm_ferg", "feral
-    /// meancast@e06"), a deathmatch class of `character_class::SQUADS` where it names a kind of
-    /// soldier ("mp_subversive_marine", "mp_terrorist", "mp_red_hand")
-    kind: &'static str,
-    /// the guns it carries in place of its type's own, in the inventory's order (the
-    /// `character_class` gun keys); None for its type's own guns (the Outcast Shaman's Feral
-    /// Cutter and RVG50 Minigun)
-    guns: Option<&'static [u32]>,
-}
-
-/// One of Reloaded's own six squads (the product owner's request of 2026-12-18).
-struct OwnSquad {
-    /// its name as the request gives it (Reloaded's own: the data has no such squads)
-    name: &'static str,
-    /// the name a hook may call it by, in the library's place (`Preset::library`)
-    library: &'static str,
-    /// other names a hook may call it by (`Preset::aliases`)
-    aliases: &'static [&'static str],
-    /// its four members in `OWN_PLACES`' order: Tex's place (the leader, the top of the radar,
-    /// `LEADER_PLACE`), Flint's (the right), Brutus's (the bottom) and Hawk's (the left). The
-    /// request's order was the first seating (a guess: the request lists the members without
-    /// places); the McTavish Clan, the Feral Colonist Pack and the Feral Outcast Pack are
-    /// reseated as the product owner asked (their bullets).
-    members: [OwnMember; SQUAD],
-}
-
-/// The places `OwnSquad::members` are listed in: Tex's place (the leader, `LEADER_PLACE`), then
-/// Flint's (the right), Brutus's (the bottom) and Hawk's (the left). The request's member order
-/// was the first seating; the McTavish Clan, the Feral Colonist Pack and the Feral Outcast Pack
-/// are reseated as the product owner asked (their bullets in `OWN_SQUADS`). In `Preset::slots`'
-/// order (Brutus's, Flint's, Hawk's, Tex's) a squad is `[members[2], members[1], members[3],
-/// members[0]]`.
-const OWN_PLACES: [usize; SQUAD] = [LEADER_PLACE, 1, 0, 2];
-
-/// Reloaded's own six squads (the product owner's request of 2026-12-18), by the request's member
-/// order (`OwnSquad`): a guess, the request giving no places, its order of members is the HUD's
-/// slots' order, its first the leader in Tex's place (the McTavish Clan and the Feral Colonist
-/// Pack seated otherwise, and two guns changed, as the product owner asked after the first pass;
-/// the Feral Outcast Pack's seating and one Feral Outcast's gun as they asked next: their
-/// bullets). Where the request leaves a member's type or gun open, the data's own:
-///  - **McTavish Clan**: McTavish (sdm_ferg's, 80 hp) with the Rail RVR; two Subversives, one
-///    with the Jax-iR and one with the MK-ASLT; a Terrorist with the Confed LZR-23. The request's
-///    Subversives and terrorists are the deathmatch classes `mp_subversive_marine` and
-///    `mp_terrorist`; the Rail RVR is the gun m08_b's McTavish carries. Its seats, as the product
-///    owner asked ("move the terrorist portrait to the right and move the subversive to the
-///    left"): the Terrorist at Flint's place (the right), the Subversive with the Jax-iR at
-///    Hawk's place (the left), the Subversive with the MK-ASLT at Brutus's place.
-///  - **The Red Hand**: four Red Hands (`mp_red_hand`) with the Confed LZR-23, two MK-ASLTs and
-///    the Saryl-45, in the request's order.
-///  - **Ferguson Militias**: four Militias (sdm_ferg's, 80 hp) with the Confed LZR-23, two
-///    MK-ASLTs and the Saryl-45 (the Bower 20 at first: the product owner asked for the Saryl-45
-///    in its place, the Militia at Hawk's place, the left).
-///  - **Ghent's Crew**: Gunthar Ghent (sdm_ferg's, 80 hp) with the MK-ASLT and three Terrorists
-///    (`mp_terrorist`) with the MK-ASLT, the A10 Bioreactive and the Sweeper V. The request's
-///    "(He can only carry cannons)" goes with the Sweeper V: it is a cannon (weapon-type 2,
-///    `character_class::SWEEPER_V`), the only cannon in the request; the gun chosen is the one the
-///    member holds (`play_gun_choice.rs`: a member's type limits aren't checked).
-///  - **Feral Outcast Pack**: the Outcast Shaman (sdm_feral's, 70 hp) at Tex's place (the top, the
-///    leader) with its type's own guns (the request gives it no gun: its Feral Cutter and RVG50
-///    Minigun); a Feral Outcast (sdm_feral's, 75 hp) with the Bower 20 alone at Flint's place (the
-///    right: the product owner's request, one Feral Cutter swapped for a Bower 20) and a Feral
-///    Outcast with the Feral Cutter alone (no secondary) at Hawk's place (the left); the Feral
-///    Meancast with the Sweeper V alone at Brutus's place (the bottom: e06's h_19d569c9, 37 hp).
-///  - **Feral Colonist Pack**: Brutus with the Feral Cutter in his hand and the Bower 20 on his
-///    back (the loadout's order: the first gun is the one the member holds, play.rs
-///    `inventory_of`; the deathmatch sdm_bf Brutus, 75 hp, as the Feral Hunting Pack's and Brute
-///    Force's own; the campaign Brutus is 105 hp); three Feral Colonists (sdm_feral's, 75 hp) with
-///    the Feral Cutter alone. Its seats, as the product owner asked: Brutus at Brutus's place
-///    (the bottom) and a Feral Colonist at Tex's place (the top, the leader), the other two
-///    Colonists at Flint's and Hawk's places (the first pass had Brutus at Tex's place).
-const OWN_SQUADS: [OwnSquad; 6] = [
-    OwnSquad {
-        name: "McTavish Clan", library: "mctavish_clan", aliases: &["mctavish"],
-        members: [
-            OwnMember { kind: "mctavish@mp_common/sdm_ferg", guns: Some(&[character_class::RAIL_RVR]) },
-            OwnMember { kind: "mp_terrorist", guns: Some(&[character_class::CONFED_LZR_23]) },
-            OwnMember { kind: "mp_subversive_marine", guns: Some(&[character_class::MK_ASLT]) },
-            OwnMember { kind: "mp_subversive_marine", guns: Some(&[character_class::JAX_IR]) },
-        ],
-    },
-    OwnSquad {
-        name: "The Red Hand", library: "red_hand", aliases: &["red hand"],
-        members: [
-            OwnMember { kind: "mp_red_hand", guns: Some(&[character_class::CONFED_LZR_23]) },
-            OwnMember { kind: "mp_red_hand", guns: Some(&[character_class::MK_ASLT]) },
-            OwnMember { kind: "mp_red_hand", guns: Some(&[character_class::MK_ASLT]) },
-            OwnMember { kind: "mp_red_hand", guns: Some(&[character_class::SARYL_45]) },
-        ],
-    },
-    OwnSquad {
-        name: "Ferguson Militias", library: "ferguson_militias", aliases: &[],
-        members: [
-            OwnMember { kind: "militia@mp_common/sdm_ferg", guns: Some(&[character_class::CONFED_LZR_23]) },
-            OwnMember { kind: "militia@mp_common/sdm_ferg", guns: Some(&[character_class::MK_ASLT]) },
-            OwnMember { kind: "militia@mp_common/sdm_ferg", guns: Some(&[character_class::MK_ASLT]) },
-            OwnMember { kind: "militia@mp_common/sdm_ferg", guns: Some(&[character_class::SARYL_45]) },
-        ],
-    },
-    OwnSquad {
-        name: "Ghent's Crew", library: "ghents_crew", aliases: &["ghents crew", "ghent's crew"],
-        members: [
-            OwnMember { kind: "gunthar ghent@mp_common/sdm_ferg", guns: Some(&[character_class::MK_ASLT]) },
-            OwnMember { kind: "mp_terrorist", guns: Some(&[character_class::MK_ASLT]) },
-            OwnMember { kind: "mp_terrorist", guns: Some(&[character_class::A10_BIOREACTIVE]) },
-            OwnMember { kind: "mp_terrorist", guns: Some(&[character_class::SWEEPER_V]) },
-        ],
-    },
-    OwnSquad {
-        name: "Feral Outcast Pack", library: "feral_outcast_pack", aliases: &["feral outcasts"],
-        members: [
-            OwnMember { kind: "outcast shaman@mp_common/sdm_feral", guns: None },
-            OwnMember { kind: "feral outcast@mp_common/sdm_feral", guns: Some(&[character_class::BOWER_20]) },
-            OwnMember { kind: "feral meancast@e06", guns: Some(&[character_class::SWEEPER_V]) },
-            OwnMember { kind: "feral outcast@mp_common/sdm_feral", guns: Some(&[character_class::FERAL_CUTTER]) },
-        ],
-    },
-    OwnSquad {
-        name: "Feral Colonist Pack", library: "feral_colonist_pack", aliases: &["feral colonists"],
-        members: [
-            OwnMember { kind: "feral colonist@mp_common/sdm_feral", guns: Some(&[character_class::FERAL_CUTTER]) },
-            OwnMember { kind: "feral colonist@mp_common/sdm_feral", guns: Some(&[character_class::FERAL_CUTTER]) },
-            OwnMember { kind: "brutus@mp_common/sdm_bf", guns: Some(&[character_class::FERAL_CUTTER, character_class::BOWER_20]) },
-            OwnMember { kind: "feral colonist@mp_common/sdm_feral", guns: Some(&[character_class::FERAL_CUTTER]) },
-        ],
-    },
-];
-
 /// The menu's predefined squads (#339), from the loaded data:
 ///  - the campaign squad: common's Brutus, Flint, Hawk and Tex, each in its own place (the demo's
 ///    name for it; the game has none);
@@ -490,18 +444,23 @@ const OWN_SQUADS: [OwnSquad; 6] = [
 ///    type it stands for is its `squad_type` (h_fa8c572a: the type of that name in the squad's
 ///    library, e.g. sdm_bf's Tex h_fa6ca831; the library a match loads, FUN_000d5f60, holds
 ///    exactly the squad's four). It sits in the place its type's h_072ab4af names (`seat`);
-///  - then Reloaded's own squads of deathmatch classes (`character_class::SQUADS`, #365, #394: the
-///    Terrorist Cell, the Kingman Posse, the Mutant Horde and the V-Squad), each member the type of its seat
-///    (`Squad::type_key`: the class's own, or its seat in another squad's library), seated by
-///    that type's HUD slot the same way;
-///  - then Reloaded's own six (`OWN_SQUADS`, 2026-12-18), each member the type the request names,
-///    seated in the request's order and with the guns the request gives it (`Preset::guns`).
+///  - then Reloaded's own (`character_class::RELOADED_SQUADS`, the list SELECT SQUAD and a match read
+///    too, #795): the four squads of deathmatch classes (#365, #394: the Terrorist Cell, the Kingman
+///    Posse, the Mutant Horde and the V-Squad), each member the type of its seat (`Squad::type_key`:
+///    the class's own, or its seat in another squad's library), and the six presets (2026-12-18), each
+///    member the type the request names with the guns the request gives it (`Preset::guns`), every
+///    member at its place (`character_class::OWN_PLACES`: a class squad's seats in their HUD slots'
+///    order, a preset's in its places').
 ///
-/// A squad one of whose types isn't loaded with its model (the NPC menu's rule too), or whose
-/// guns can't be held, is left out, with a line in the log.
+/// Each squad has its picture (`Preset::picture`, #795): the campaign squad Brute Force's (the
+/// same four), a game-options squad its `<squad image>`, Reloaded's own theirs. A squad one of whose
+/// types isn't loaded with its model (the NPC menu's rule too), or whose guns can't be held, is left
+/// out, with a line in the log.
 fn presets(game: &Game) -> Vec<Preset> {
     let loaded = |k: u32| game.character_type(k).is_some_and(|t| game.has_model(t));
     let place = |k: u32| game.character_type(k).map_or_else(String::new, |t| t.place());
+    // (the campaign squad's picture: Brute Force's `<squad image>`, the same four; sdm_bf is its library)
+    let brute_force = game.option_squads.iter().find(|s| s.library == "sdm_bf").map_or(0, |s| s.image);
     let mut out = vec![Preset {
         name: "Campaign squad".into(),
         place: place(squad_type(0)),
@@ -509,6 +468,7 @@ fn presets(game: &Game) -> Vec<Preset> {
         aliases: vec![],
         slots: std::array::from_fn(|c| Some(squad_type(c))),
         guns: [None; SQUAD],
+        picture: brute_force,
     }];
     for s in &game.option_squads {
         let name = game.strings.get(&s.name).cloned().unwrap_or_else(|| format!("squad h_{:08x}", s.name));
@@ -519,30 +479,17 @@ fn presets(game: &Game) -> Vec<Preset> {
             continue;
         }
         let members: Vec<(u32, i64)> = kinds.into_iter().flatten().map(|k| (k, game.character_type(k).map_or(0, |t| t.footstep_type))).collect();
-        out.push(Preset { name, place: place(members[0].0), library: s.library.clone(), aliases: vec![], slots: seat(&members), guns: [None; SQUAD] });
+        out.push(Preset { name, place: place(members[0].0), library: s.library.clone(), aliases: vec![], slots: seat(&members), guns: [None; SQUAD],
+                          picture: s.image });
     }
-    for s in character_class::SQUADS {
-        // (the string table's name where the data has one, else the demo's)
-        let name = s.name_id.and_then(|id| game.strings.get(&id).cloned()).unwrap_or_else(|| s.name.to_string());
-        let kinds: Vec<Option<u32>> = s.members.iter().map(|m| Some(s.type_key(m)).filter(|&k| loaded(k))).collect();
-        if kinds.iter().any(Option::is_none) {
-            println!("test map: squad {name} ({}): a member's class isn't loaded with its model: left out", s.library);
-            continue;
-        }
-        // (seated by each type's HUD slot, which is its seat's, as the real squads are)
-        let members: Vec<(u32, i64)> = kinds.into_iter().flatten().map(|k| (k, game.character_type(k).map_or(0, |t| t.footstep_type))).collect();
-        out.push(Preset {
-            name, place: place(members[0].0), library: s.library.into(),
-            aliases: s.aliases.iter().map(|a| a.to_string()).collect(), slots: seat(&members), guns: [None; SQUAD],
-        });
-    }
-    for s in &OWN_SQUADS {
+    for s in &character_class::RELOADED_SQUADS {
+        let name = s.name(&game.strings);
         let mut slots: [Option<u32>; SQUAD] = [None; SQUAD];
         let mut guns: [Option<&'static [u32]>; SQUAD] = [None; SQUAD];
         let mut why: Option<String> = None;
-        for (m, &p) in s.members.iter().zip(&OWN_PLACES) {
-            let Some(k) = game.find_character_type(m.kind).filter(|&k| loaded(k)) else {
-                why = Some(format!("{} isn't loaded with its model", m.kind));
+        for (m, &p) in s.members().iter().zip(&character_class::OWN_PLACES) {
+            let Some(k) = game.member_type(m).filter(|&k| loaded(k)) else {
+                why = Some(format!("{} isn't loaded with its model", m.name));
                 break;
             };
             if let Some(bad) = m.guns.and_then(|list| list.iter().find(|&&g| super::gun_choice::gun_usable(game, g).is_err())) {
@@ -553,12 +500,12 @@ fn presets(game: &Game) -> Vec<Preset> {
             guns[p] = m.guns.filter(|g| !g.is_empty());
         }
         if let Some(why) = why {
-            println!("test map: squad {} ({}): {why}: left out", s.name, s.library);
+            println!("test map: squad {name} ({}): {why}: left out", s.library());
             continue;
         }
         out.push(Preset {
-            name: s.name.into(), place: place(slots[LEADER_PLACE].unwrap_or(0)), library: s.library.into(),
-            aliases: s.aliases.iter().map(|a| a.to_string()).collect(), slots, guns,
+            name, place: place(slots[LEADER_PLACE].unwrap_or(0)), library: s.library().into(),
+            aliases: s.aliases().iter().map(|a| a.to_string()).collect(), slots, guns, picture: s.picture(),
         });
     }
     out
@@ -928,7 +875,8 @@ pub(super) fn fill_presets(list: &mut Presets, game: &Game) {
 #[allow(clippy::too_many_arguments)]
 fn squad_menu(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, scroll: Res<AccumulatedMouseScroll>, mut tools: ResMut<Tools>,
               script: Res<Script>, mut player: ResMut<Player>, mut squad: ResMut<Squad>, mut roster: ResMut<Roster>, mut menu: ResMut<Menu>,
-              (mut hits, mut status, mode, mut seam): (ResMut<AiHits>, ResMut<UsePanel>, Res<Mode>, ResMut<super::editor_screen::ToolLists>),
+              (mut hits, mut status, mode, mut seam, pictures): (ResMut<AiHits>, ResMut<UsePanel>, Res<Mode>, ResMut<super::editor_screen::ToolLists>,
+                                                                  Res<SquadPictures>),
               game: Res<GameData>, mut npcs: ResMut<NpcList>, mut presets: ResMut<Presets>, mut text: ResMut<SquadText>, mut guns: ResMut<Guns>) {
     fill_npc_list(&mut npcs, &game.0);
     fill_presets(&mut presets, &game.0);
@@ -1186,7 +1134,7 @@ fn squad_menu(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, scroll: R
             let members: Vec<String> = p.slots.iter().flatten().map(|&k| short_name(k, &game.0)).collect();
             super::editor_screen::ListRow { label: p.name.clone(), category: "predefined squads".into(), detail: String::new(),
                                             keys: format!("{} {} {} {} {}", p.place, p.library, p.aliases.join(" "), members.join(" "), gun_words(p, &game.0.weapons)),
-                                            thumb: super::thumbs::Thumb::Icon(super::thumbs::Icon::Squad) }
+                                            thumb: pictures.thumb(p.picture) }
         }).chain(super::testtools::type_rows(&game.0, types)).collect());
         tool.pick = (rows > 0).then(|| position(menu.pick, squads.len()).min(rows - 1));
         let button = |text: String, on: bool| super::editor_screen::ToolButton { text, on };
@@ -1374,7 +1322,8 @@ mod tests {
 
     /// A predefined squad of made-up types, for the name tests.
     fn preset(name: &str, library: &str) -> Preset {
-        Preset { name: name.into(), place: format!("mp_common/{library}"), library: library.into(), aliases: vec![], slots: [Some(1), Some(2), Some(3), Some(4)], guns: [None; SQUAD] }
+        Preset { name: name.into(), place: format!("mp_common/{library}"), library: library.into(), aliases: vec![], slots: [Some(1), Some(2), Some(3), Some(4)], guns: [None; SQUAD],
+                 picture: 0 }
     }
 
     #[test]
@@ -1413,12 +1362,15 @@ mod tests {
         assert_eq!(preset_named(&list, " "), None);
     }
 
-    /// The class squads as `presets` makes them, with the made-up members of `preset`.
-    fn class_presets() -> Vec<Preset> {
+    /// Reloaded's own squads as `presets` makes them (`character_class::RELOADED_SQUADS`, after the
+    /// campaign squad), with the made-up members of `preset`: the four class squads, rows 1 - 4, then
+    /// the six presets, rows 5 - 10 (game-options' five are left out: the menu's rows 1 - 5 come from
+    /// the data).
+    fn reloaded_presets() -> Vec<Preset> {
         let mut list = vec![preset("Campaign squad", "common")];
-        for s in character_class::SQUADS {
-            let mut p = preset(s.name, s.library);
-            p.aliases = s.aliases.iter().map(|a| a.to_string()).collect();
+        for s in &character_class::RELOADED_SQUADS {
+            let mut p = preset(&s.name(&HashMap::new()), s.library());
+            p.aliases = s.aliases().iter().map(|a| a.to_string()).collect();
             list.push(p);
         }
         list
@@ -1429,7 +1381,7 @@ mod tests {
         // (#394: the Terrorist Cell, the Kingman Posse and the Mutant Horde, rows 1, 2 and 3 here, and the
         // V-Squad row 4; #365's hook words "kingman" and "monsters" and its names "Kingman's squad" and
         // "Monsters" still find the Cell and the Horde, "kingman" the Cell and not the Posse)
-        let list = class_presets();
+        let list = reloaded_presets();
         for (hook, row) in [("Terrorist Cell", 1), ("terrorist_cell", 1), ("terrorist cell", 1), ("cell", 1), ("kingman", 1), ("Kingman's squad", 1), ("KINGMAN'S", 1),
                             ("Kingman Posse", 2), ("kingman posse", 2), ("kingman_posse", 2), ("posse", 2),
                             ("Mutant Horde", 3), ("mutant_horde", 3), ("monsters", 3), ("Monsters", 3), ("monster", 3), ("horde", 3), ("mutant", 3),
@@ -1438,22 +1390,14 @@ mod tests {
             assert_eq!(preset_named(&list, hook), Some(row), "{hook}");
         }
         assert_eq!(preset_named(&list, "mutants"), None);
-        assert_eq!(preset_named(&list, "5"), None);
     }
 
-    /// Reloaded's own six squads (2026-12-18) follow the class squads, rows 10 to 15 of the menu's
-    /// list, and a hook may name each by its name, its library or an alias (any case), or a word of
-    /// its name; number 16 is none.
+    /// Reloaded's own six presets (2026-12-18) follow the class squads, rows 10 to 15 of the menu's
+    /// list (5 to 10 here), and a hook may name each by its name, its library or an alias (any case),
+    /// or a word of its name; number 16 (11 here) is none.
     #[test]
     fn a_hook_names_the_own_six_squads_by_name_library_alias_or_a_word() {
-        let mut list = class_presets();
-        for s in &OWN_SQUADS {
-            let mut p = preset(s.name, s.library);
-            p.aliases = s.aliases.iter().map(|a| a.to_string()).collect();
-            list.push(p);
-        }
-        assert_eq!(OWN_SQUADS.map(|s| s.name), ["McTavish Clan", "The Red Hand", "Ferguson Militias", "Ghent's Crew", "Feral Outcast Pack", "Feral Colonist Pack"]);
-        assert_eq!(OWN_SQUADS.map(|s| s.library), ["mctavish_clan", "red_hand", "ferguson_militias", "ghents_crew", "feral_outcast_pack", "feral_colonist_pack"]);
+        let list = reloaded_presets();
         for (hook, row) in [("McTavish Clan", 5), ("mctavish clan", 5), ("mctavish_clan", 5), ("mctavish", 5), ("McTavish", 5),
                             ("The Red Hand", 6), ("red hand", 6), ("red_hand", 6), ("red", 6),
                             ("Ferguson Militias", 7), ("ferguson_militias", 7), ("militias", 7), ("militia", 7),
@@ -1466,44 +1410,12 @@ mod tests {
         assert_eq!(preset_named(&list, "11"), None);
     }
 
-    /// The six own squads' members sit at `OWN_PLACES`: Tex's place (the leader, `LEADER_PLACE`),
-    /// then Flint's (1), Brutus's (0) and Hawk's (2). The request's order was the first seating;
-    /// the McTavish Clan (the Terrorist at Flint's, the Subversive with the Jax-iR at Hawk's), the
-    /// Feral Colonist Pack (Brutus at Brutus's, a Feral Colonist at Tex's) and the Feral Outcast
-    /// Pack (the Feral Meancast at Brutus's, the Outcast Shaman at Tex's, the Feral Outcasts at
-    /// Flint's and Hawk's) are reseated as the product owner asked.
+    /// The places Reloaded's squads list their members in (`character_class::OWN_PLACES`) are the
+    /// HUD slots' 1 - 4 (`SLOT_ORDER`): Tex's place first, the leader's (`LEADER_PLACE`).
     #[test]
-    fn the_own_six_squads_seat_their_members_by_their_places() {
-        let placed = |s: &OwnSquad| {
-            let mut slots = [None; SQUAD];
-            for (m, &p) in s.members.iter().zip(&OWN_PLACES) {
-                slots[p] = Some(m.kind);
-            }
-            slots
-        };
-        assert_eq!(OWN_PLACES, [LEADER_PLACE, 1, 0, 2]);
-        // (by place: Brutus's, Flint's, Hawk's, Tex's)
-        assert_eq!(placed(&OWN_SQUADS[0]), [Some("mp_subversive_marine"), Some("mp_terrorist"), Some("mp_subversive_marine"), Some("mctavish@mp_common/sdm_ferg")]);
-        assert_eq!(placed(&OWN_SQUADS[1]), [Some("mp_red_hand"); 4]);
-        assert_eq!(placed(&OWN_SQUADS[2]), [Some("militia@mp_common/sdm_ferg"); 4]);
-        assert_eq!(placed(&OWN_SQUADS[3]), [Some("mp_terrorist"), Some("mp_terrorist"), Some("mp_terrorist"), Some("gunthar ghent@mp_common/sdm_ferg")]);
-        assert_eq!(placed(&OWN_SQUADS[4]), [Some("feral meancast@e06"), Some("feral outcast@mp_common/sdm_feral"), Some("feral outcast@mp_common/sdm_feral"), Some("outcast shaman@mp_common/sdm_feral")]);
-        assert_eq!(placed(&OWN_SQUADS[5]), [Some("brutus@mp_common/sdm_bf"), Some("feral colonist@mp_common/sdm_feral"), Some("feral colonist@mp_common/sdm_feral"), Some("feral colonist@mp_common/sdm_feral")]);
-        // (the guns, by place; the Outcast Shaman and its party's Shaman alone keep their type's own)
-        let guns = |s: &OwnSquad| {
-            let mut out: [Option<&[u32]>; SQUAD] = [None; SQUAD];
-            for (m, &p) in s.members.iter().zip(&OWN_PLACES) {
-                out[p] = m.guns;
-            }
-            out
-        };
-        use character_class::{A10_BIOREACTIVE, BOWER_20, CONFED_LZR_23, FERAL_CUTTER, JAX_IR, MK_ASLT, RAIL_RVR, SARYL_45, SWEEPER_V};
-        assert_eq!(guns(&OWN_SQUADS[0]), [Some(&[MK_ASLT][..]), Some(&[CONFED_LZR_23][..]), Some(&[JAX_IR][..]), Some(&[RAIL_RVR][..])]);
-        assert_eq!(guns(&OWN_SQUADS[1]), [Some(&[MK_ASLT][..]), Some(&[MK_ASLT][..]), Some(&[SARYL_45][..]), Some(&[CONFED_LZR_23][..])]);
-        assert_eq!(guns(&OWN_SQUADS[2]), [Some(&[MK_ASLT][..]), Some(&[MK_ASLT][..]), Some(&[SARYL_45][..]), Some(&[CONFED_LZR_23][..])]);
-        assert_eq!(guns(&OWN_SQUADS[3]), [Some(&[A10_BIOREACTIVE][..]), Some(&[MK_ASLT][..]), Some(&[SWEEPER_V][..]), Some(&[MK_ASLT][..])]);
-        assert_eq!(guns(&OWN_SQUADS[4]), [Some(&[SWEEPER_V][..]), Some(&[BOWER_20][..]), Some(&[FERAL_CUTTER][..]), None]);
-        assert_eq!(guns(&OWN_SQUADS[5]), [Some(&[FERAL_CUTTER, BOWER_20][..]), Some(&[FERAL_CUTTER][..]), Some(&[FERAL_CUTTER][..]), Some(&[FERAL_CUTTER][..])]);
+    fn reloaded_squads_list_their_members_in_the_hud_slots_order() {
+        assert_eq!(character_class::OWN_PLACES, super::super::squad_menu::SLOT_ORDER);
+        assert_eq!(character_class::OWN_PLACES[0], LEADER_PLACE);
     }
 
     /// A squad's guns follow its members' places: `guns_in` gives the guns of the member at a place
@@ -1715,7 +1627,7 @@ mod tests {
     fn the_panel_ends_above_the_item_box_in_every_state() {
         let squads: Vec<Preset> = DATA.iter().enumerate().map(|(s, d)| Preset {
             name: d.0.into(), place: format!("mp_common/{}", d.1), library: d.1.into(), aliases: vec![], slots: std::array::from_fn(|c| Some(kind_of(s, c))),
-            guns: [None; SQUAD],
+            guns: [None; SQUAD], picture: 0,
         }).collect();
         // the types: the four of the squad, then 124 of the longest labels (the menu lists 128 on the test map)
         let types: Vec<(String, u32)> = (0..128).map(|i| (long_label(kind_of(2 + i % 4, i % 4)) + if i % 3 == 0 { " h_0571d345" } else { "" }, 0xC000_0000 + i as u32)).collect();

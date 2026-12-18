@@ -49,8 +49,8 @@
 //!    (a map's, like the squad roster: play_testsquad.rs `Roster`), which F5 and a respawn on a
 //!    campaign map dress the fresh squad with (`Guns::dress`: the editor's play keeps it like every other
 //!    edit), and the squad menu's slot change dresses a new member with in play.
-//!  - **A predefined squad's loadout**: Reloaded's own six squads (play_testsquad.rs `OWN_SQUADS`,
-//!    `Preset::guns`) give each member the guns the squad's request lists, in place of its type's own
+//!  - **A predefined squad's loadout**: Reloaded's own six squads (`character_class::OWN_SQUADS`,
+//!    play_testsquad.rs `Preset::guns`) give each member the guns the squad's request lists, in place of its type's own
 //!    (the Outcast Shaman keeps its type's own). The slot's loadout is `Guns::squad_guns` (a
 //!    `Vec<u32>` a slot, in the inventory's order: `enemy::State::weapons`, which `inventory_of`
 //!    reads ahead of the type's guns), set with all four slots when the squad is put (`Ask::Squad`,
@@ -136,7 +136,7 @@ pub(super) struct Guns {
     pub(super) squad: [Option<u32>; SQUAD],
     /// each squad slot's loadout, in place of its member's type's own guns (`enemy.weapons`, in the
     /// inventory's order): a predefined squad's own six give it (play_testsquad.rs `Preset::guns`,
-    /// `OWN_SQUADS`), and a loaded map restores it (`play_editor_maps.rs`); empty for its type's
+    /// `character_class::OWN_SQUADS`), and a loaded map restores it (`play_editor_maps.rs`); empty for its type's
     /// own. Kept as `squad` is (edit mode's for F5, a slot changed to a type of its own or emptied
     /// cleared, `squad_menu`, or its gun list's "the type's own" chosen, `Guns::choose`)
     pub(super) squad_guns: [Vec<u32>; SQUAD],
