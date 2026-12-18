@@ -57,11 +57,13 @@
 //!    filmed).
 //!  - **The effect** (FUN_0013be10): the type h_1ef8f6ba (its one ALE effect `vengar_heal`, h_e63f4516)
 //!    made at the character's root node and attached to him with the identity offset (the effect's
-//!    vtable +0xe0 with 0x46d004), marked to stay in the world when he goes (+0x10c bit 2), with the user
-//!    parameter 1.0 (FUN_0021c380). The class has no off of its own (+0x124 is the no-op 0x50b40), so
-//!    nothing cuts the effect at the off: it ends by its own lifetimes (the emitter's 100 a second for
-//!    0.88 s, the particles' ~2-2.8 s; take01: blue-white, rising, 0.3-1.4 s after the on, pink-red
-//!    1.5-2.6 s, gone by ~3.4 s). play_effects.rs' body effects play it (`BodyRequest::once`).
+//!    vtable +0xe0 with 0x46d004), its +0x10c bit 1 set (`or cl, 2` at 0x13be7c; already set by the
+//!    effect's constructor FUN_0021a310: when the parent goes it is detached, its emitters stopped,
+//!    FUN_0021a700), with the user parameter 1.0 (FUN_0021c380). The class has no off of its own (+0x124
+//!    is the no-op 0x50b40), so nothing cuts the effect at the off: it ends by its own lifetimes (the
+//!    emitter's 100 a second for 0.88 s, the particles' ~2-2.8 s; take01: blue-white, rising, 0.3-1.4 s
+//!    after the on, pink-red 1.5-2.6 s, gone by ~3.4 s). play_effects.rs' body effects play it
+//!    (`BodyRequest::once`; that it plays out where he fell, let go at his death, is Reloaded's own).
 //!  - **The HUD**: the name h_0530ff4f ("Breath of Vengar", the vtable +0x4c 0x13b9a0) and the white
 //!    stamina bar while on are the shared HUD's (play_hud.rs).
 //!  - **The squad's order**: +0x10c is the base's 0x20e200 (not an attack skill), so the Squad Command

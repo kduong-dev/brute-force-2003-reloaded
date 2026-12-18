@@ -117,13 +117,15 @@
 //! **A skill's effect on its character's body** (`BodyRequest::once`, #204). One skill does attach an
 //! effect type to a body in the game: the Feral Shaman's Breath of Vengar (play_breath.rs) makes its
 //! type h_1ef8f6ba (the ALE effect `vengar_heal`) at the on and attaches it to the character with the
-//! identity offset (FUN_0013be10: the effect's vtable +0xe0 with 0x46d004), marks it to be left in the
-//! world rather than removed with its parent (effect+0x10c bit 2) and gives it the user parameter 1.0
-//! (FUN_0021c380, the type's own h_0c88c46c too). Nothing stops it at the skill's off (the class has no
-//! +0x124), so it ends by its own lifetimes. Such a request is made once with the game's rules (the
-//! effects a skill's spawner starts: `load_recorded_facing`, `AleEffect::once`, gone at its
-//! `Compiled::duration`), at the hips each frame as the others are; a repeat starts another, it is
-//! never taken off, and when its character dies or goes it stays where it was and plays out.
+//! identity offset (FUN_0013be10: the effect's vtable +0xe0 with 0x46d004), sets its +0x10c bit 1 (`|=
+//! 2`, already set by the effect's constructor FUN_0021a310: when the parent goes it is detached rather
+//! than removed, its emitters stopped, FUN_0021a700) and gives it the user parameter 1.0 (FUN_0021c380,
+//! the type's own h_0c88c46c too). Nothing stops it at the skill's off (the class has no +0x124), so it
+//! ends by its own lifetimes. Such a request is made once with the game's rules (the effects a skill's
+//! spawner starts: `load_recorded_facing`, `AleEffect::once`, gone at its `Compiled::duration`), at the
+//! hips each frame as the others are; a repeat starts another and it is never taken off. When its
+//! character dies or goes it stays where it was and plays out: Reloaded's own (the game's stays on its
+//! parent until that goes, then stops its emitters; this one's stop at 0.88 s anyway).
 //!
 //! Test hook: `BF_TEST_EFFECT=<s>,<effect type>,<x>,<z>[,<y>][;...]` starts the effect type (an
 //! `h_xxxxxxxx` hash, or a name) at sim time `s` at (x, z), on the floor there or at world height
@@ -978,8 +980,10 @@ fn start_body_effects(mut commands: Commands, mut requests: ResMut<BodyRequests>
 /// effect's own and as its global one (an effect with no parent is placed from its global transform
 /// when the ALE system emits, before the transforms are propagated: ale_fx.rs `follow_camera`), and
 /// takes off those whose character is dead or gone. One played once (`BodyRequest::once`) is let go
-/// instead: it stays where it was and plays out (the game's effect+0x10c bit 2 leaves it in the world;
-/// that it stops following at the death rather than riding the corpse is our own simplification).
+/// instead: it stays where it was and plays out. That is Reloaded's own: the game's effect has +0x10c
+/// bit 1 (`|= 2` in FUN_0013be10, already set by FUN_0021a310), so when its parent goes it is detached,
+/// its emitters stopped (FUN_0021a700), rather than removed; until then it follows the character's
+/// object, dead or alive (when a dead one's object goes isn't traced here).
 fn follow_bodies(mut commands: Commands, player: Res<Player>, squad: Res<Squad>,
                  mut effects: Query<(Entity, &BodyEffect, &mut Transform, &mut GlobalTransform)>) {
     for (e, b, mut at, mut global) in &mut effects {

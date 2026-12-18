@@ -99,9 +99,10 @@ own range.
 The same method as Flint's targeting and the Wrath's: true only while the skill is off. So for the
 **whole 3 s**, not just the pose's 1.5, `lets_act` is false, and the weapon switch, the item uses, the
 crouch command and the X holds are refused. A switch press is lost, not kept (take03: Y at +1.0 s, in
-the pose, and at +2.0 s, after it, did nothing, nor at the off; Y after the off switched); a reload
-asked for starts after the off (`reload_wanted`, the machinery Flint's targeting and the Wrath have;
-reload and item use weren't filmed). The table of what asks is [the Wrath's](wrath-of-garner.md) ("Not
+the pose, and at +2.0 s, after it, did nothing, nor at the off; Y after the off switched). **A reload
+asked for while on is queued**, not lost: it starts in the frame after the off (the shared
+`reload_wanted`, play_ammo.rs, which Flint's targeting and the Wrath have too; reload and item use
+weren't filmed for the Breath). The table of what asks is [the Wrath's](wrath-of-garner.md) ("Not
 free to act"). The stick's move and turn after the pose and firing aren't gated (the Wrath's reading;
 not filmed for the Breath).
 
@@ -109,8 +110,9 @@ not filmed for the Breath).
 
 The effect type h_1ef8f6ba (objecttypes-common line 546: alignment 2, max-life FLT_MAX, no sound,
 damage or light), whose one ALE effect is **`vengar_heal`** (h_e63f4516, effects-common.ale), made at
-the on at the character's root node and attached to him with the identity offset 0x46d004, marked to
-stay in the world when he goes (effect+0x10c bit 2), with the user parameter 1.0 (FUN_0021c380). The
+the on at the character's root node and attached to him with the identity offset 0x46d004, its +0x10c
+bit 1 set (`or cl, 2` at 0x13be7c, already set by the effect's constructor FUN_0021a310: detached,
+emitters stopped, when the parent goes; FUN_0021a700), with the user parameter 1.0 (FUN_0021c380). The
 class has no off of its own (+0x124 is the no-op 0x50b40), so **nothing cuts it at the off**: it ends
 by its own lifetimes (the emitter's 100 a second until 0.88 s, the particles' 2-2.8 s, the emitter
 rising from 0.01 to 2.87 m over 0.69-2.06 s). Take01 (the spec's 3.5): barely visible for 0.2 s,
@@ -121,9 +123,10 @@ chest-to-head height that spreads outward.
 In Reloaded the toggle leaves the type in `Skill::cloud` and `breathe` asks play_effects.rs for it as a
 body effect played once (`BodyRequest::once`, [effects.md](../effects.md)): the ALE effects made with
 the rules a skill's spawner gives its effects (`load_recorded_facing`), each from its creation-time and
-gone at its own duration, placed at the hips each frame; a second Breath starts another beside it, and
-when its character dies or goes it stays where it was and plays out (that it doesn't ride the corpse is
-Reloaded's simplification).
+gone at its own duration, placed at the hips each frame; a second Breath starts another beside it. When
+its character dies or goes it is let go and plays out where he fell: **Reloaded's own** (the game's,
+with bit 1, follows the character's object until that goes, then stops its emitters; when a dead
+character's object goes isn't traced here, and this effect's emitter stops at 0.88 s anyway).
 
 ### The HUD and the sounds
 
@@ -185,8 +188,12 @@ Not filmed in the game.
   -> 70 at 46.0 a second, at 70 0.67 s after the on (take01 0.65 s); the
   4.79 m friend 23 a second to 74.00 (take01 73.36, take02 73.96, take03 73.34), the 13.73 m one capped
   at 70 2.82 s in (65 / 23 = 2.83), the 20.15 m one and the enemy Tex at 8.00 m untouched (`hostile,
-  nothing`). At 15 fps the off is at 3.00 s too and the stamina 32.53 (the drain's one extra frame is
-  1.47 there).
+  nothing`).
+* **A1's stamina at the off depends on the capture's rate**: the off comes 3.00 s after the on at any
+  rate, and both of those frames drain, so the drain runs one frame more than 3 s holds, 22 / fps more.
+  The stamina left is **33.63 at 60 fps and 32.53 at 15 fps** (both run) and 33.27 at 30 fps (the same
+  count, 91 frames; not run). Read A1 from a 60 fps run (`BF_CAPTURE_FPS=60`, `BF_CAPTURE_EVERY=1000`
+  for the log alone), or allow for the step.
 * **The HUD** (15 fps): the name and the white stamina bar from the on's frame, the bar blue again in
   the frame after the off, the name held to about +3.13 s and gone by +3.47 (take01: held to +3.27,
   gone by +3.52), the health bar rising.
@@ -228,7 +235,8 @@ Not filmed in the game.
   isn't traced; Reloaded sends none (the spec's code question 2).
 * **The cloud's exact look**: its first blue a little early and its late cloud a little small against
   take01; the ALE runtime's reading of `vengar_heal`, a follow-up if it matters.
-* **The effect after a death** stays where he fell instead of riding the corpse.
+* **The effect after a death** is let go and plays out where he fell (Reloaded's own); the game's, with
+  +0x10c bit 1, follows the character's object until that goes and then stops its emitters.
 * **A harm above 0** (no shipped data has one) is untested; so is the range's edge (14.9 against 15.1
   m: the code's 3D `d² <= 225` is the rule).
 * The AI shaman's own use of the skill (a brain goal that posts the toggle) and the order in the game

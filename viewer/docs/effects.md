@@ -309,9 +309,11 @@ effect the game itself attaches to a character's body. Its request (`BodyRequest
 play_breath.rs at the skill's on) is made with the rules a skill's spawner gives its effects
 (`load_recorded_facing`: the game's count and shapes; `AleEffect::once` with each ALE effect's
 creation-time, gone at its `Compiled::duration` by `AleExpire`), placed at the hips each frame as the
-others are; a repeat starts another beside it instead of taking it off, no message shows, and when its
-character dies or goes it stays where it was and plays out (the game marks it to stay in the world,
-effect+0x10c bit 2; that it doesn't ride the corpse is Reloaded's simplification).
+others are; a repeat starts another beside it instead of taking it off, and no message shows. When its
+character dies or goes it stays where it was and plays out: **Reloaded's own**. The game's effect has
++0x10c bit 1 (FUN_0013be10's `or cl, 2` at 0x13be7c, already set by the effect's constructor
+FUN_0021a310: detached, emitters stopped, when the parent goes; FUN_0021a700), so it follows the
+character's object until that goes; when a dead character's object goes isn't traced here.
 
 **What it shows**: see "Verified".
 
@@ -469,6 +471,13 @@ loose pickups thrown as before, a few more of the cloud's small green particles 
   * **The barrels' and the clouds' effects unchanged** (main's build against this one, `BF_DAMAGE_LOG=1`,
     a dummy Hawk at 7 m, `BF_TEST_EFFECT="2,h_1a256542,0,-7;3,h_ece33110,2,-5"`): the 30 damage ticks and
     both start lines identical, line for line.
+
+**#204** (a skill's body effect, played once: `BodyRequest::once`): the Breath of Vengar's
+`vengar_heal` on the Feral Shaman from the on to its own end, blue-white and then pink-red, gone by about
++3.4 s with nothing cut at the off, laid beside take01's: [skills/breath-of-vengar.md](skills/breath-of-vengar.md),
+"Verified". The tools' body effects (the hook's and the object menu's, `once: false`) are as they were:
+the review's run of `BF_MAP=flat BF_TEST_EFFECT="1.0,vengar,me;3.5,vengar,me"` (on, then off again)
+against main, 0 of 75 frames different.
 
 **#208, the red tint's edge** (`AREA_TINT_RATE`, now strict: more than 30 a second at the victim). Each
 staging run with the build before the change (main 094042c; the Wrath's with this branch's build before it)
