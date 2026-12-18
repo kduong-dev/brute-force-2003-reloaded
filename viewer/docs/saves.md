@@ -18,13 +18,16 @@ writes them (3).
 |---|---|---|---|---|---|
 | the last campaign and profile (`last-campaign` h_0e0c0922, `last-profile` h_f4ba9112) | `t:\global-data`, the console's own disk (FUN_0007b8f0 reads it; 0x7b5f0 writes it, at START on a join page, FUN_00102210, and at AUDIO PREFERENCES' A, FUN_00105170) | `saves\install.toml`, `[global-data]` | `GlobalData` | none: written when set | #741 (done: START saves the last campaign, and the built-in profile taken as the last profile), #743 (RESUME LAST reads it), #744 (a made profile) |
 | the characters unlocked for deathmatch, `unlocked/characters/<type>` (26 bools) | `t:\global-gameflags` (FUN_0007bef0 reads it; FUN_0007ba50 writes it, at a zone's end, 0x7ed30, and a mission's, 0x7ec40) | `saves\install.toml`, `[global-gameflags]` | `GlobalFlags` | common/default-global-gameflags.xmb | #739 (done: play_unlocks.rs reads it once as Reloaded starts and saves it at a zone's and a mission's end) |
+| (none: the console read its disc) | | `saves\install.toml`, `[game-files]` | `GameFiles` (#801) | none: the game's files in `game` beside the exe | #801 (the first-run setup writes the folder it copies into as the copy starts, when it isn't `game` beside the exe, and OPTIONS' Game Folder when its copy is whole; bf_play reads it as it starts, `start`, before anything looks for the game's files and before `--import`, which writes there: [setup.md](setup.md)) |
 | a profile: its name, profile-id, built-in flag and options | a saved game on U:, its `profile` file (0x7dbc0 makes it, FUN_0007a7c0 reads it, 0x7df10 writes it) | `saves\profiles\<name>.toml`, `[player-profile]` | `ProfileSave` | DEFAULT's (common/profiles/profile-default.xmb) | #744 |
 | a profile's campaign and deathmatch stats | the same saved game's `coop-playerstats` and `dm-playerstats` | the same file, sections of #745's (`[coop-playerstats]`, `[dm-playerstats]` proposed) | #745's | common/default-playerstats.xmb | #745 |
 | a campaign: its whole flag tree (progress, the zone to resume at, the squad's slots, the cash, each mission's best and objectives) | a saved game on U:, its `campaign` file (0x7e570 makes it, copying the default flags there; 0x7f2c0 writes it; FUN_0007ab60 and 0x80790 read it); beside it `campaign_type.dat` (which campaign's data it plays), `package_name.dat` (a downloaded one's) and `saveimage.xbx` (the dashboard's icon) | `saves\campaigns\<name>.toml`, `[campaign]` and `[gameflags]` | `CampaignSave` | common/default-gameflags.xmb (`Game::default_flags`) | #741 (done: made at ENTER NAME's DONE, saved at START, a zone's end and a mission's end, listed, read and deleted on SELECT CAMPAIGN); #231 (done: a zone's end writes the squad's slots and store, and a later zone restores them) |
 
-The install file has a record for each of its two sections, as the game had a file and a saver for each:
-each record writes only its own section, so a ticket holding a copy of one never undoes what another saved
-in the other (the last campaign saved at START, the unlocks at a zone's end).
+The install file has a record for each of its sections, as the game had a file and a saver for each of
+the first two (the third, `[game-files]`, is Reloaded's own: #801's, where the first-run setup put the
+game's files): each record writes only its own section, so a ticket holding a copy of one never undoes
+what another saved in another (the last campaign saved at START, the unlocks at a zone's end, the folder
+at the setup's copy).
 
 The leads' table (§1.3) has the tree in a `gameflags` file and `campaign` as a copy of campaign-bf.xmb:
 the code reads otherwise. The file every reader and writer opens is `campaign` (0x40dd68): a new campaign
@@ -113,6 +116,9 @@ last_campaign = "CAMP001"
 # only the flags that differ from the game's common/default-global-gameflags.xmb
 unlocked.characters.mp_mutant = true
 unlocked.characters.h_048b8580 = true
+
+[game-files]
+folder = "D:\\Games\\Brute Force"
 ```
 
 ```toml
@@ -222,7 +228,9 @@ capture, `BF_BACKGROUND`, `BF_DETERMINISTIC`, `BF_STATE_LOG`, any `BF_TEST_*`, `
 **no saves folder** unless `BF_SAVES_DIR` names one: every call does nothing (`load` finds nothing, `list`
 is empty, `create`, `save` and `delete` write nothing and are no error). `BF_SAVES_DIR=<folder>` is that folder in any
 run; `BF_SAVES_DIR=none` is no folder in any run. The plugin adds no system: the schedules are the ones
-Reloaded had without it.
+Reloaded had without it. So a test run's first-run setup notes its folder nowhere unless `BF_SAVES_DIR` is
+set (its folder holds for that run only, and its last page says so; #801), and a test run never reads a
+player's `[game-files]`.
 
 ## The API (for #739 to #745)
 

@@ -2150,7 +2150,8 @@ pub fn sheet_input(commands: &mut Commands, menu: &mut ResMut<Menu>, asked: &Ask
     }
     let (keep, settings) = opts.profiles();
     match leave {
-        Leave::Stay => {}
+        // (PROFILE OPTIONS' rows are the profile's: Game Folder, the OPTIONS sheet's, is never on its page)
+        Leave::Stay | Leave::GameFolder => {}
         Leave::Accept => match keep.accept(settings, strings) {
             Ok(()) => {
                 play(commands, sfx, SND_SELECT);

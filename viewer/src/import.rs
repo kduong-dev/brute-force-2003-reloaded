@@ -66,7 +66,7 @@ const KEY_PATH: &str = "data/common.tgz";
 const CHUNK: usize = 4 << 20;
 /// What the import leaves free on the drive beyond the files it writes (Reloaded's own margin, a
 /// guess: the manifest and the system's own needs).
-const MARGIN: u64 = 64 << 20;
+pub const MARGIN: u64 = 64 << 20;
 /// The most of a disc file read whole, to check it (`default.xbe`, `default.xbe_orig`, `common.tgz`:
 /// 4.4 and 4.7 MB on the PAL disc). Bigger is no file of Brute Force's.
 const MAX_READ: u64 = 64 << 20;
@@ -623,11 +623,14 @@ pub struct Done {
     pub sha1: String,
 }
 
-/// A manifest as read back (`read_manifest`): what the next import needs of it.
+/// A manifest as read back (`read_manifest`): what the next import needs of it, and where its disc was.
 #[derive(Clone, PartialEq, Eq, Debug, Default)]
 pub struct Manifest {
     /// whether the import that wrote it finished
     pub complete: bool,
+    /// the image or folder it was imported from (`source`), if the file says: the first-run setup offers it
+    /// again when the player copies the files into another folder (#801, OPTIONS' Game Folder)
+    pub source: Option<String>,
     /// the disc's identity: its `default.xbe`'s SHA-1 and its `common.tgz`'s
     pub xbe_sha1: String,
     /// see `xbe_sha1`
@@ -668,10 +671,19 @@ impl Plan {
     }
 }
 
+/// `BF_TEST_FREE=<bytes>`: the free bytes every room check sees (`free_space`: the import's, the movies'
+/// and the launcher's, the first-run setup's folder page), whatever the drive has, so a test sees the
+/// refusal of a drive too full without filling one (#801). A `BF_TEST_` hook, so a test run's marker in
+/// bf_play (play_settings.rs `TEST_PREFIXES`).
+pub const FREE_HOOK: &str = "BF_TEST_FREE";
+
 /// The free bytes on `dir`'s drive, for the import's check that the files fit: kernel32's
-/// `GetDiskFreeSpaceExW` (the bytes free to this user), on the nearest folder of `dir` that exists.
-/// None when the system doesn't say.
+/// `GetDiskFreeSpaceExW` (the bytes free to this user), on the nearest folder of `dir` that exists
+/// (`FREE_HOOK`'s bytes instead when it is set). None when the system doesn't say.
 pub fn free_space(dir: &Path) -> Option<u64> {
+    if let Some(bytes) = std::env::var(FREE_HOOK).ok().and_then(|v| v.trim().replace(['_', ','], "").parse::<u64>().ok()) {
+        return Some(bytes);
+    }
     let mut at = Some(dir);
     while let Some(d) = at {
         if d.is_dir() {
@@ -716,10 +728,64 @@ mod win32 {
 fn writable(target: &Path) -> Result<(), Failure> {
     let cant = |e: io::Error| Failure::CantWrite(target.to_path_buf(), e.to_string());
     fs::create_dir_all(target).map_err(cant)?;
-    let probe = target.join(format!(".write-test-{}", std::process::id()));
-    File::create(&probe).and_then(|mut f| f.write_all(b"Brute Force Reloaded")).map_err(cant)?;
+    probe_in(target).map_err(cant)
+}
+
+/// A small file written in the folder `dir` and taken away again (`writable`, `can_write`).
+fn probe_in(dir: &Path) -> io::Result<()> {
+    let probe = dir.join(format!(".write-test-{}", std::process::id()));
+    File::create(&probe).and_then(|mut f| f.write_all(b"Brute Force Reloaded"))?;
     let _ = fs::remove_file(&probe);
     Ok(())
+}
+
+/// Whether Reloaded could write in `target`, leaving nothing behind (#801: the setup's third page asks it
+/// of a folder the player is choosing, before the copy): a small file written in `target` and taken away
+/// again. A `target` that isn't there yet is tried the way the copy would make it (`writable`): the
+/// folders missing on the way to it made one by one under the nearest that is there, the file written in
+/// the last, and then the file and only the folders this call made taken away again. (#801's review: a
+/// file written in the nearest folder that is there, as before, refused `C:\Brute Force`, since `C:\` lets a
+/// user make a folder but not a file.) Else the folder tried and what the system said; a file where
+/// `target` (or a folder on the way to it) would be is `NotADirectory`, and no folder of the path at all
+/// (a drive that isn't there) `NotFound`.
+pub fn can_write(target: &Path) -> Result<(), (PathBuf, io::Error)> {
+    // (the folders of the path that aren't there, `target` first, up to the nearest that is)
+    let mut missing = Vec::new();
+    let mut at = Some(target);
+    while let Some(d) = at {
+        match fs::metadata(d) {
+            Ok(m) if m.is_dir() => break,
+            Ok(_) => return Err((d.to_path_buf(), io::Error::new(io::ErrorKind::NotADirectory, "a file is there, not a folder"))),
+            Err(_) => {
+                missing.push(d);
+                at = d.parent().filter(|p| !p.as_os_str().is_empty());
+            }
+        }
+    }
+    if at.is_none() {
+        return Err((target.to_path_buf(), io::Error::new(io::ErrorKind::NotFound, "no folder of it is there (a drive that isn't plugged in?)")));
+    }
+    let mut made = Vec::new();
+    let mut tried = Ok(());
+    for d in missing.iter().rev() {
+        match fs::create_dir(d) {
+            Ok(()) => made.push(*d),
+            // (made by someone else meanwhile: theirs, so it stays)
+            Err(e) if e.kind() == io::ErrorKind::AlreadyExists && d.is_dir() => {}
+            Err(e) => {
+                tried = Err((d.to_path_buf(), e));
+                break;
+            }
+        }
+    }
+    if tried.is_ok() {
+        tried = probe_in(target).map_err(|e| (target.to_path_buf(), e));
+    }
+    // (the deepest first; a folder something else has put a file in since is not empty, and stays)
+    for d in made.iter().rev() {
+        let _ = fs::remove_dir(d);
+    }
+    tried
 }
 
 /// What the import will do in `target` with the disc of `report` (the module notes): with the folder's
@@ -732,6 +798,17 @@ fn writable(target: &Path) -> Result<(), Failure> {
 /// (`into_itself`); nothing is written by the plan but a small probe file (and the folder, when it isn't
 /// there), and not even that when nothing is to do.
 pub fn plan(report: &Report, target: &Path, fresh: bool) -> Result<Plan, Failure> {
+    let plan = survey(report, target, fresh)?;
+    if plan.need > 0 || !plan.stale.is_empty() || !plan.complete {
+        writable(target)?;
+    }
+    Ok(plan)
+}
+
+/// `plan` without its probe of the folder: what an import of `report`'s disc would do in `target`, the
+/// room checked and nothing written or made (#801: the setup's third page asks it of the folder the
+/// player is choosing; `can_write` is its probe that leaves nothing behind).
+pub fn survey(report: &Report, target: &Path, fresh: bool) -> Result<Plan, Failure> {
     if into_itself(report, target) {
         return Err(Failure::IntoItself { source: report.source.clone(), target: target.to_path_buf() });
     }
@@ -763,9 +840,6 @@ pub fn plan(report: &Report, target: &Path, fresh: bool) -> Result<Plan, Failure
     let complete = same.is_some_and(|m| m.complete);
     if let Some(free) = free.filter(|&f| need > 0 && f < need + MARGIN) {
         return Err(Failure::NoSpace { target: target.to_path_buf(), need: need + MARGIN, free });
-    }
-    if need > 0 || !stale.is_empty() || !complete {
-        writable(target)?;
     }
     Ok(Plan { target: target.to_path_buf(), copy, kept, stale, need, free, complete })
 }
@@ -1079,6 +1153,7 @@ pub fn parse_manifest(text: &str) -> Option<Manifest> {
         let Some((k, v)) = line.split_once('=') else { continue };
         match k.trim() {
             "complete" => m.complete = v.trim() == "true",
+            "source" => m.source = unquote(v.trim()).map(|(s, _)| s).filter(|s| !s.is_empty()),
             "xbe_sha1" => m.xbe_sha1 = unquote(v.trim())?.0,
             "common_sha1" => m.common_sha1 = unquote(v.trim())?.0,
             _ => {}
@@ -1682,12 +1757,35 @@ mod tests {
         assert_eq!((m.xbe_sha1.as_str(), m.common_sha1.as_str()), (r.xbe_sha1.as_str(), r.common_sha1.as_str()));
         assert_eq!(m.files, done);
         assert!(text.contains("source = \"C:\\\\Some \\\"quoted\\\" path\\\\bf.iso\""), "{text}");
+        assert_eq!(m.source.as_deref(), Some("C:\\Some \"quoted\" path\\bf.iso"));
         assert_eq!(unquote("\"a\\u0041\" rest"), Some(("aA".to_string(), " rest")));
         assert!(parse_manifest("complete = true\n").is_none());
         assert!(parse_manifest(&text.replace("size = 12", "size = twelve")).is_none());
         let odd = manifest_text(&r, &[Done { to: "data/a\"b\\c\u{1}.tgz".into(), size: 12, sha1: "ab".repeat(20) }], false);
         assert!(odd.contains(r#""data/a\"b\\c\u0001.tgz" = "#), "{odd}");
         assert!(parse_manifest(&odd).is_none());
+    }
+
+    /// `can_write` of a folder that isn't there makes the folders on the way to it and takes them away
+    /// again, and only those (#801's review): a folder that was there stays, with what it holds, and a
+    /// folder that is there is tried as it is; a file in the way is `NotADirectory`, and no folder of the
+    /// path at all (a drive that isn't there) `NotFound`.
+    #[test]
+    fn the_write_probe() {
+        let dir = scratch("write_probe");
+        let kept = dir.0.join("kept");
+        fs::create_dir_all(&kept).unwrap();
+        fs::write(kept.join("note.txt"), b"mine").unwrap();
+        assert!(can_write(&kept.join("Brute Force").join("game")).is_ok());
+        assert!(!kept.join("Brute Force").exists(), "the folders it made are gone");
+        assert_eq!(files_under(&dir.0), ["kept/note.txt"]);
+        assert!(can_write(&kept).is_ok());
+        assert_eq!(files_under(&dir.0), ["kept/note.txt"], "no probe left");
+        let (at, e) = can_write(&kept.join("note.txt").join("game")).unwrap_err();
+        assert_eq!((at, e.kind()), (kept.join("note.txt"), io::ErrorKind::NotADirectory));
+        if cfg!(windows) && !Path::new("Q:\\").exists() {
+            assert_eq!(can_write(Path::new("Q:\\no such drive\\game")).unwrap_err().1.kind(), io::ErrorKind::NotFound);
+        }
     }
 
     /// The sizes and the progress as the messages write them.

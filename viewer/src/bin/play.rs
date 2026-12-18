@@ -1320,13 +1320,18 @@ fn main() {
     // file, logs\latest.log beside the exe, from here on (#765, play_release.rs); a debug build keeps
     // its console
     release::start_log();
+    // the saves folder (#738), before anything looks for the game's files or writes them: its install file
+    // says where the first-run setup put them when that isn't `game` beside the exe (#801, play_setup.rs),
+    // and the lookup reads that folder first from here on, and --import writes it (play_saves.rs `start`;
+    // #801's review). A test run reads none (play_settings.rs `private_run`), BF_PROMPT_SHEET's included
+    let saves = saves::start();
     // --import <image.iso>  the disc's files imported from the player's image, on the console, and exit
     // (#763, play_import.rs): no window, no settings file, no game file read
     if let Some(code) = import::console() {
         std::process::exit(code);
     }
     // BF_PROMPT_SHEET=<file.png>  draw the key and mouse prompt sheet (#459, play_prompt_sheet.rs) and
-    // exit: no window, no settings file, no map
+    // exit: no window, no settings file, no saves, no map
     if let Some(out) = prompt_sheet::requested() {
         // (no window to say it on: without the game's files, what is missing and exit 1, #762)
         game_files::check(false);
@@ -1346,7 +1351,7 @@ fn main() {
     // (BF_MOVIES plays a briefing after the boot, whatever other hooks are set)
     let menu_first = !test_map && (menu::wanted() || briefing::requested().is_some());
     // (an image named on the command line, #763: a run that starts a map imports it on the console
-    // first; the front end's, on the game files' screen as its boot starts, play_menu.rs `start_boot`)
+    // first; the front end's, in the first-run setup as its boot starts, play_menu.rs `start_boot`, #801)
     if !menu_first {
         import::first_on_console();
     }
@@ -1507,8 +1512,8 @@ fn main() {
     // there is a file to write)
     settings::install(&mut app, config);
     // (the saves folder beside the settings file, #738: a resource for the later save tickets, no system;
-    // BF_SAVE_LOG says what the folder holds)
-    saves::plugin(&mut app);
+    // BF_SAVE_LOG says what the folder holds; read first above, for the game files' folder, #801)
+    saves::plugin(&mut app, saves);
     // (the player profiles, #744: the made ones from the saves folder, the last one in force with its options in
     // the settings; no system)
     profiles::plugin(&mut app);
@@ -1875,9 +1880,16 @@ mod profiles;
 #[path = "play_game_files.rs"]
 mod game_files;
 /// The import of the disc's files from the player's image (#763): `--import`, an image named first on
-/// the command line, and the game files' screen's side of it.
+/// the command line, and the import's thread for the first-run setup.
 #[path = "play_import.rs"]
 mod import;
+/// The first-run setup (#801): the pages that take a player from no game files to the menu (the disc,
+/// the folder, ffmpeg, the copy), in the place of #762's message (play_game_files.rs).
+#[path = "play_setup.rs"]
+mod setup;
+/// The first-run setup's look (#801): its panel, lines, buttons and fonts.
+#[path = "play_setup_look.rs"]
+mod setup_look;
 #[path = "play_unlocks.rs"]
 mod unlocks;
 #[path = "play_campaign_saves.rs"]

@@ -1143,8 +1143,12 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       215 236 251, a black shadow), the open tab selected with the select-anim's echo, the strip
       fading in with the screen; the echo carries on from where it was when the screen is made
       again for a change of row or value. The words are the demo's: AUDIO, VIDEO, GAMEPLAY, CONTROLS,
-      LANGUAGE. A tab without rows isn't shown, nor the strip with fewer than two: today AUDIO
-      (four volumes), VIDEO (six rows, #509) and GAMEPLAY (six rows, #510). Q / E (the pad's LB / RB) open the tab before or after,
+      LANGUAGE, and Reloaded's GAME FILES (#801). A tab without rows isn't shown, nor the strip with fewer
+      than two: today AUDIO (four volumes), VIDEO (six rows, #509), GAMEPLAY (six rows, #510) and GAME FILES
+      (one row, Game Folder: the folder the game's files are read from, and A to copy them from the disc
+      into another through the first-run setup's pages, over the menu; [setup.md](setup.md) "OPTIONS' Game
+      Folder"). The strip has room for five tabs' words, so Game Folder moves before CONTROLS and LANGUAGE
+      get rows. Q / E (the pad's LB / RB) open the tab before or after,
       round, with the move sound: the rows swap at once, the first row selected with its pulse at
       the peak, the description fading in again, the title not typing again.
     * **The value beside a slider** (D3): "50%", left-aligned at x 488 on the row, in the control's
@@ -1521,7 +1525,7 @@ match's screens (#420: its rules page, 0 DEATHMATCH RULES, 1 SQUAD DEATHMATCH RU
 squads, its member; `BF_MENU_SQUAD=<n>` picks TEAM 1's squad); `dm` and `sdm`, SELECT MISSION of the
 deathmatch arenas / the squad deathmatch maps (as before #310), the pick being the map;
 `editor` is the main menu on EDITOR; `options`, the OPTIONS screen (#507) on the tab n (0 AUDIO
-.. 4 LANGUAGE; a tab without rows gives the first with); the map editor's menu (#309):
+.. 4 LANGUAGE, 5 GAME FILES; a tab without rows gives the first with); the map editor's menu (#309):
 `editor_menu` on its entry n (0 CREATE LEVEL, 1 LOAD LEVEL, 2 IMPORT LEVEL, 3 TEST LEVEL),
 `editor_create` CREATE LEVEL on ground n (0 the checker, n the list's n-th texture, 1 without a
 pick; the list is in about a second after the screen opens: a shot at `BF_MENU_SHOT_FRAME=600`
