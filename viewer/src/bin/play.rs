@@ -342,7 +342,14 @@ pub fn load_match_squads(game: &mut Game, rules: &match_rules::Rules) {
     if !archives.is_empty() {
         results.extend(game.load_type_assets(&data_dir(), &archives, "en", |_| true));
     }
-    let classes = if archives.is_empty() { vec![] } else { game.add_classes() };
+    let classes = if archives.is_empty() {
+        vec![]
+    } else {
+        let classes = game.add_classes();
+        // (the data's Feral Meancast types, loaded with the squads' archives, have no portrait of their own)
+        game.feral_meancast_portraits();
+        classes
+    };
     let made = classes.iter().filter(|r| r.1.is_ok()).count();
     // the guns the classes carry: where the match's data lacks one (the L-Shot-75 is not in
     // sdm_e01's data, the Jax-iP in no sdm map's), load it from an archive that defines it
@@ -1268,16 +1275,22 @@ fn main() {
             // (the deathmatch classes of the types loaded, #394: listed after the data's types, with
             // the columns of the rule each squad deathmatch type and class doesn't satisfy)
             game.add_classes();
+            // (the data's Feral Meancast types have no portrait of their own: Reloaded's own derives one)
+            game.feral_meancast_portraits();
             for line in game.character_type_report(std::env::var("BF_DUMP_TYPES_FAST").is_err(), &CHARACTERS[..SQUAD]) {
                 println!("{line}");
             }
             return;
         }
-        // BF_DUMP_FACES=<dir>  write the demo's derived portraits (#400, #401: the Red Hand's and the three
-        // mutants', `character_class::DERIVED_FACES`) as `<dir>/<name>.rgba`, the raw RGBA8 texels of
+        // BF_DUMP_FACES=<dir>  write Reloaded's own derived portraits (#400, #401 and the Feral
+        // Meancast's: the Red Hand's, the three mutants' and the Feral Meancast's,
+        // `character_class::DERIVED_FACES`) as `<dir>/<name>.rgba`, the raw RGBA8 texels of
         // `Game::texture_rgba` (32 x 32, the picture's bottom row first), and exit
         if let Ok(dir) = std::env::var("BF_DUMP_FACES") {
             std::fs::create_dir_all(&dir).ok();
+            // (the derived faces' source libraries: the Feral Meancast's picture is splash_screen's,
+            // which the pending archives would reach only after many)
+            game.load_derived_face_sources(&data_dir());
             for face in &bf_viewer::bf::character_class::DERIVED_FACES {
                 match game.texture_rgba(bf_viewer::bf::hash::h(face.name)) {
                     Some((w, hh, px)) => {

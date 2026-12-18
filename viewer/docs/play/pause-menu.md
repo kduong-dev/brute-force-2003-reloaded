@@ -537,8 +537,10 @@ own are at the end of this section):
     esc@7.5`): six rows 25 apart, QUIT at 160, the body a row taller, the bottom band and the legends a
     row lower (frames 38, 47, 84, 100); the screen opens and comes back. (Five rows since #760, in the
     game's panel: below.)
-  * **A map started from the front end** (`BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;a@6.5"
-    BF_MENU_FRAMES=400`: MULTIPLAYER, DEATHMATCH, the first arena, MATCH SETUP, JOIN; then
+  * **A map started from the front end** (`BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;a@6.5;
+    a@7.5;a@8.5;a@9.5;a@10.5" BF_MENU_FRAMES=400`: MULTIPLAYER, DEATHMATCH, its panel's local match,
+    the first arena, DEATHMATCH RULES, then JOIN DEATHMATCH's Select Profile, Select Team, Select
+    Character and ready line, the last four A's since #786; then
     `esc@2;row:settings@2.5;a@3;tab_next@4;b@5;esc@6`): the same screen there (the front end's data,
     `Assets2` and `CampaignMenus`, stays in the world through play; a `BF_MAP` run installs it too).
   * **The Video tab's box** (sdm_e34, `BF_VIDEO_LOG=1`, `...;tab_next@4;right@5;a@6;b@9;right@10;a@11;

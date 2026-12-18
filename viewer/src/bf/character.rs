@@ -263,6 +263,36 @@ pub struct GameSquad {
     pub members: Vec<u32>,
 }
 
+/// A `<team-color>` entry's flag attribute, h_13f4d0d5 (name not recovered): its 128 x 128 texture of
+/// the front end's splash_screen library.
+const H_TEAM_FLAG: u32 = 0x13F4_D0D5;
+
+/// A deathmatch team colour of game-options' list h_f5a42d61 (`<team-color color-id h_13f4d0d5>
+/// <rgb-color>`, lines 99-118 of the decoded decompiled/xml/common/game-options-en.xml: Blue, Red,
+/// Green, Yellow and No Allegiance, in this order, the order of the join page's team spinner's text
+/// entries in game-options h_fa2e32b7). The list's element handler FUN_00199020 makes each one's
+/// record (FUN_001a7dd0, the parser's +0x4c). The join page shows a deathmatch team's flag
+/// (FUN_000f00a0, through the session's vtable +0x100; #786, play_multiplayer_menu.rs).
+#[derive(Clone, Debug, Default)]
+pub struct GameTeamColor {
+    /// `color-id`: the team's name's string (h_0685b609 "Blue")
+    pub name: u32,
+    /// h_13f4d0d5: its flag (h_1ef86276 for Blue)
+    pub flag: u32,
+    /// `<rgb-color>`: its colour (180 180 225 for Blue; nothing reads it yet)
+    pub rgb: [u8; 3],
+}
+
+/// The `<team-color>` entries of game-options' list h_f5a42d61, in the file's order (see
+/// `GameTeamColor`); a channel the entry lacks is 255.
+fn team_colors(list: &Element) -> Vec<GameTeamColor> {
+    list.children_named(h("team-color")).map(|t| {
+        let rgb = t.child(h("rgb-color")).and_then(|c| c.text.as_ref()).map(|v| v.floats()).unwrap_or_default();
+        let channel = |k: usize| rgb.get(k).map_or(255, |&c| c.clamp(0.0, 255.0) as u8);
+        GameTeamColor { name: hash_of(t.attr(h("color-id"))), flag: hash_of(t.attr(H_TEAM_FLAG)), rgb: [channel(0), channel(1), channel(2)] }
+    }).collect()
+}
+
 /// A zone's movie list (`list`: its `pre-movies` or `post-movies` children), each movie with its
 /// subtitles (see `Subtitle`). A number stored as text is read as a number.
 fn campaign_movies(zone: &Element, list: u32) -> Vec<CampaignMovie> {
@@ -480,6 +510,9 @@ pub struct Game {
     /// game-options' squad deathmatch squads (h_f5a42d61's `<squad>` entries, in the file's
     /// order; see `GameSquad`)
     pub option_squads: Vec<GameSquad>,
+    /// game-options' deathmatch team colours (h_f5a42d61's `<team-color>` entries, in the file's
+    /// order; see `GameTeamColor`)
+    pub team_colors: Vec<GameTeamColor>,
     /// game-options `<combat-skills>`: the skills' own tuning (see `CombatSkills`)
     pub combat_skills: CombatSkills,
     /// game-options' HUD `<main h_e72ec57a h_1d9f07c5>`: the screen's safe margins across and
@@ -2188,6 +2221,7 @@ impl Game {
             follow_camera_fovs: HashMap::new(),
             option_characters: vec![],
             option_squads: vec![],
+            team_colors: vec![],
             combat_skills: CombatSkills::default(),
             hud_safe: [48.0, 36.0],
             hud_title_card: true,
@@ -2493,6 +2527,8 @@ impl Game {
                     library: s.attr(h("library-name")).and_then(|v| v.as_str()).unwrap_or_default().trim().to_string(),
                     members: name_list(s, H_SQUAD_MEMBER),
                 }).collect();
+                // the deathmatch team colours: <team-color color-id h_13f4d0d5><rgb-color> (GameTeamColor)
+                self.team_colors = team_colors(list);
             }
             // the skills' tuning: <h_f7bc2603><h_04aa86aa h_1469a0df="0.5"/>.. (CombatSkills)
             let skills = root.walk().into_iter().find(|e| e.name == H_COMBAT_SKILLS);
@@ -3575,14 +3611,16 @@ impl Game {
 
     /// RGBA8 of a texture's top level; squad skins live in every level archive rather than
     /// common, so missing textures are searched for in level archives (texture files only) on
-    /// demand. The classes' derived portraits (`character_class::DERIVED_FACES`) aren't in the data:
+    /// demand. Reloaded's own derived portraits (`character_class::DERIVED_FACES`) aren't in the data:
     /// each is made here from its source face, the Red Hand's from the Terrorist's (#400,
-    /// `red_hand_face`) and the three mutants' from the shared mutant face (#401, `mutant_face`):
-    /// the demo's own images.
+    /// `red_hand_face`), the three mutants' from the shared mutant face (#401, `mutant_face`) and
+    /// the Feral Meancast's cut from the select picture `feral_meancast.tga` (`feral_meancast_face`):
+    /// Reloaded's own images, each `face.size` x `face.size` texels (32 x 32, the portraits' box,
+    /// whatever the source's size).
     pub fn texture_rgba(&mut self, name: u32) -> Option<(u32, u32, Vec<u8>)> {
         if let Some(face) = super::character_class::derived_face(name) {
-            let (w, hh, px) = self.texture_rgba(h(face.source))?;
-            return Some((w, hh, (face.make)(&px, w as usize)));
+            let (w, _, px) = self.texture_rgba(h(face.source))?;
+            return Some((face.size, face.size, (face.make)(&px, w as usize)));
         }
         let t = self.texture_entry(name)?;
         texture::decode(&t.info, &t.blob).map(|px| (t.info.w, t.info.h, px))
@@ -5112,5 +5150,52 @@ mod nearest_grid_tests {
         for p in [Vec3::splat(0.5), Vec3::ZERO, Vec3::new(f32::NAN, 0.0, 0.0), Vec3::splat(9.0)] {
             assert_eq!(grid.nearest(p), scanned(&points, p), "at {p:?}");
         }
+    }
+}
+
+/// The deathmatch team colours of game-options (#786): each `<team-color>` entry's name, flag and
+/// colour in the file's order (lines 99-118 of the decoded decompiled/xml/common/game-options-en.xml),
+/// from an entry made here and, with the game's data there (BF_DATA_DIR, else ../Brute Force/data),
+/// from the data's own list.
+#[cfg(test)]
+mod team_color_tests {
+    use super::*;
+
+    /// An entry as the parser gives it: its name and flag attributes and its colour, a list of numbers.
+    #[test]
+    fn a_team_colour_keeps_its_name_flag_and_colour() {
+        let entry = Element {
+            name: h("team-color"),
+            attrs: vec![(h("color-id"), Value::Hash(0x0685_B609)), (H_TEAM_FLAG, Value::Hash(0x1EF8_6276))],
+            children: vec![Element { name: h("rgb-color"), attrs: vec![], children: vec![],
+                                     text: Some(Value::List(vec![Value::Int(180), Value::Int(180), Value::Int(225)])) }],
+            text: None,
+        };
+        let list = Element { name: H_GAME_CHARACTERS, attrs: vec![], children: vec![entry], text: None };
+        let colours = team_colors(&list);
+        assert_eq!(colours.len(), 1);
+        assert_eq!((colours[0].name, colours[0].flag, colours[0].rgb), (0x0685_B609, 0x1EF8_6276, [180, 180, 225]));
+    }
+
+    /// The data's list: Blue, Red, Green, Yellow and No Allegiance, each with its flag and colour.
+    #[test]
+    fn the_data_has_the_five_team_colours() {
+        let dir = std::env::var_os("BF_DATA_DIR").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("../Brute Force/data"));
+        let Ok(common) = Archive::open(&dir.join("common.tgz"), |n| n.ends_with(".xsb") || n.ends_with("game-options-en.xmb")) else { return };
+        let mut schemas = SchemaSet::default();
+        for n in common.find("", ".xsb") {
+            schemas.add(common.get(&n).expect("a schema")).expect("a schema");
+        }
+        let game = Game::empty(schemas);
+        let root = game.parse(&common, "game-options-en.xmb").expect("game-options").expect("game-options");
+        let list = root.walk().into_iter().find(|e| e.name == H_GAME_CHARACTERS).expect("the list");
+        let got: Vec<(u32, u32, [u8; 3])> = team_colors(list).iter().map(|c| (c.name, c.flag, c.rgb)).collect();
+        assert_eq!(got, [
+            (0x0685_B609, 0x1EF8_6276, [180, 180, 225]),
+            (0xF506_71E3, 0x067F_E919, [225, 180, 180]),
+            (0x1B69_90E7, 0x0609_5769, [180, 225, 180]),
+            (0x0368_8869, 0x1200_F886, [225, 225, 180]),
+            (0x1595_4C7A, 0x1E8E_DC06, [120, 120, 120]),
+        ]);
     }
 }
