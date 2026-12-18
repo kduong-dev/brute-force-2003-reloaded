@@ -215,6 +215,10 @@ struct Shown {
     held_from: Option<u32>,
     /// Enter pressed on that wait: the game starts without the movies
     go_on: bool,
+    /// an import on this screen has put the files in (ended done), so the copy that didn't read, the
+    /// trouble the screen came up with, is stale: no later drop copies every file again, even after one
+    /// that failed (`take_drop`; #764's review)
+    copied: bool,
     /// the window's drops read so far
     drops: EventCursor<FileDragAndDrop>,
     /// BF_IMPORT_SHOTS'
@@ -355,7 +359,7 @@ fn put_up(world: &mut World, screen: Entity, trouble: Option<Trouble>, running: 
     let waits = press.is_some() || settings::private_run(&settings::Env::current()).is_none();
     world.insert_resource(Shown { frames: 0, screen, panel: None, laid: (Vec::new(), false, QUIT), bar: None, trouble, offered: import::offered(),
                                   import: running, booting: false, quitting: false, waits, press, held_from: None, go_on: false,
-                                  drops: EventCursor::default(), shots });
+                                  copied: false, drops: EventCursor::default(), shots });
 }
 
 /// Takes the screen down (the boot has read the files: play_menu.rs `finish_boot`, as the menu goes
@@ -493,10 +497,10 @@ fn take_drop(shown: &mut Shown, source: PathBuf) {
         return;
     }
     // (a copy that didn't read is imported fresh, until an import on this screen has put the files in:
-    // the trouble the screen came up with is stale then, and a drop on the movies' wait copies nothing,
-    // #764's review)
-    let copied = shown.import.as_ref().is_some_and(|r| matches!(r.status().end, Some(End::Done(..))));
-    let fresh = !copied && match (&shown.trouble, import::target()) {
+    // the trouble the screen came up with is stale then, so a drop on the movies' wait copies nothing,
+    // nor does a drop after one that failed, #764's review)
+    shown.copied |= shown.import.as_ref().is_some_and(|r| matches!(r.status().end, Some(End::Done(..))));
+    let fresh = !shown.copied && match (&shown.trouble, import::target()) {
         (Some(Trouble::Unreadable { data, .. }), Ok(target)) => same_folder(data, &target.join(game_dir::DATA)),
         _ => false,
     };

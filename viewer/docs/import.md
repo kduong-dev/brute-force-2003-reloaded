@@ -26,7 +26,8 @@ The research behind it (the two images here, the region check, the runtime reads
   import screen, here). Reloaded doesn't include
   ffmpeg: without it the screen says how to get it (`winget install Gyan.FFmpeg`, or ffmpeg.org's
   `ffmpeg.exe` beside the exe), and Enter starts the game without the movies (the menu on black).
-  Dropping the image again later converts them, copying nothing.
+  Dropping the image again, on the same window or later, converts them, copying nothing: an ffmpeg
+  winget has just installed is found without starting Reloaded again.
 * Windows only (the product owner's decision for the first release).
 
 ## What it takes
@@ -198,7 +199,9 @@ product owner's narrowing of #764):
   "All 40 movies were there already" (#764's review).
 * **No movies:** a source without `data\movies\*.bik` (a copy of the disc made without them) has them
   missing, not "all 0 there": "The movies weren't converted: what was imported has none", and a player's
-  run waits as it does without ffmpeg.
+  run waits as it does without ffmpeg. Its last line says what the game lacks without them only when the
+  folder has none from an earlier import; else "The 40 movies converted before stay." (`there_already`:
+  the folders but a temporary one; #764's review).
 * **The order:** the menu's background and the opening movies first (`movies::FIRST`, Reloaded's own: a
   conversion stopped early has what every start shows), then the rest by their place on the disc.
 * **Reading the disc:** an image's movies are read where they are, through ffmpeg's `subfile` protocol
@@ -210,10 +213,13 @@ product owner's narrowing of #764):
   the message says what they need.
 
 **ffmpeg** isn't part of Reloaded (the product owner's decision). It is the file `BF_FFMPEG` names (that
-one only, when set), else `ffmpeg.exe` beside the exe, else the first on PATH (`movies::find`), asked its
+one only, when set), else `ffmpeg.exe` beside the exe, else the first on PATH, else the first on the
+PATH Windows has now or in winget's Links folder (`movies::find`, "The PATH Windows has now" below), asked its
 version (`-version`), whether it reads `subfile` (`-protocols`), and whether its filters have the options
 the mix uses (`-h filter=amix` and `filter=alimiter`: amix's `normalize` and alimiter's `level`, `NEEDS`);
-one without them is older than 4.4 and refused, "the ffmpeg found (4.3.1) is too old for them". Esc or
+one without them is refused as too old, "the ffmpeg found (4.3.1) is too old for them", the option it lacks
+under it (the message names no version: amix's `normalize` came with ffmpeg 4.4, convert_movies.py's
+note, but when alimiter's `level` came isn't known here; #764's review). Esc or
 the window's close kills these questions too. Each ffmpeg runs without a console
 window (`CREATE_NO_WINDOW`: the release exe has none) and in a job object that the system closes when
 Reloaded's process ends, however it ends, which kills it too. Its `-progress pipe:1` (the frames
@@ -226,19 +232,33 @@ To get ffmpeg, run this in a command prompt (winget comes with Windows):
     winget install Gyan.FFmpeg
 or download a Windows build from ffmpeg.org and put its ffmpeg.exe beside bf_play.exe, in:
     <the exe's folder>
-Then close this window, and drop the disc image on bf_play.exe: Reloaded converts the movies, and copies nothing it has already.
+Then drop the disc image on this window again: Reloaded converts the movies, and copies nothing it has already. If this message comes back, close the window and drop the image on bf_play.exe.
 Without them the menu plays on black, and the opening movies, the credits and the briefings are left out.
 ```
 
 (On the console the next-to-last line is "Then drop the disc image on bf_play.exe, or run bf_play.exe
---import again from a new command prompt: ...".)
+--import again: ... If this message comes back, run it from a new command prompt.") After an import that
+converted some of them, the first line counts the rest, "2 of the 40 movies weren't converted: ...", and
+the last says only "Until then the game goes on without them." (`movies::Missing`: what the game lacks
+is said when none is there; #764's review).
 
 `BF_FFMPEG` naming a file that isn't there, or an ffmpeg that doesn't answer as one, has its own first
 line. winget's `Gyan.FFmpeg` is Gyan Doshi's full build (`winget show --id Gyan.FFmpeg --exact`,
 2026-12-13: 9.1, GPL-3.0); the movies were checked with his 7.1 essentials build (imageio-ffmpeg's).
-winget puts it on the PATH of programs started after it, so the message has the window closed and the
-image dropped on the exe (a new start): the window still up has the PATH it started with, and a drop on
-it would find no ffmpeg again (#764's review).
+
+**The PATH Windows has now** (`movies::fresh_places`, the product owner's decision on #764's review):
+winget puts ffmpeg on the PATH of programs started after it, and a window still up has the PATH it
+started with. So when neither the exe's folder nor that PATH has ffmpeg, Reloaded reads the PATH a new
+program would get: the system's Path, then the user's, from the registry
+(`HKLM\SYSTEM\CurrentControlSet\Control\Session Manager\Environment` and `HKCU\Environment`, value
+`Path`, read with advapi32's `RegGetValueW`: Reloaded's own calls, no new library), a REG_EXPAND_SZ's
+`%NAME%`s expanded from Reloaded's environment as Windows expands them (`expand`: `%LOCALAPPDATA%`, a
+name it doesn't know left as it is), split at the `;`s outside quotes (`folders`); then winget's Links
+folder itself, `%LOCALAPPDATA%\Microsoft\WinGet\Links`, where `winget install` links the programs it
+installs (and which it adds to the user's Path). So the image dropped again on the same window finds an
+ffmpeg installed meanwhile, and the message says so; closing the window is its fallback, should the
+message come back. The console says where it was found: "on the system's PATH", "on the user's PATH",
+"in winget's Links folder".
 
 ## On the screen
 
@@ -333,7 +353,7 @@ on the console.
   alone). A run with no screen to drop on (one that starts a map, or whose files are there and read)
   says so and exits with 1.
 * `BF_FFMPEG=<file>` (movies.rs `FFMPEG_HOOK`, #764): the ffmpeg the movies are converted with, over
-  the one beside the exe and PATH's; a file that isn't there is said ("names an ffmpeg that isn't
+  the one beside the exe, PATH's and the PATH Windows has now (`fresh_places`); a file that isn't there is said ("names an ffmpeg that isn't
   there") and no other is looked for, so a missing path tests the import without ffmpeg.
   `tools/convert_movies.py` reads it too. Empty is unset.
 * `BF_TEST_IMPORT_WAIT=<frames>` (play_game_files.rs `WAIT_HOOK`, #764): a test run waits on an import whose
@@ -464,16 +484,40 @@ imageio-ffmpeg's 7.1 essentials build named with `BF_FFMPEG` (there is no ffmpeg
 files and the 40 movies in 89 s (1 min 21 s of movies); again with `BF_FFMPEG` naming a file that isn't
 there, and again with no ffmpeg at all: "All 40 movies were there already: nothing was converted.", no
 warning, ffmpeg not looked for; with two folders taken away and no ffmpeg, the warning and the console's
-"from a new command prompt" line; with ffmpeg, "Converted 2 movies (0.25 GB, 8,489 files) in 10.0 s ...;
+line on what to do then (in the words of then: the second review's are below); with ffmpeg, "Converted 2 movies (0.25 GB, 8,489 files) in 10.0 s ...;
 38 were there already." A folder copy of the disc without its movies, the reviewer's `naïves` in its
 `data\movies`: no panic, the 173 files in, then "The movies weren't converted: what was imported has
 none", exit 0. The unit tests add the headers out of range, the sums that can't overflow, the names
 beyond ASCII, the filter options, the list cut at five, and the movies planned before ffmpeg is looked
 for (`planned_first`).
 
+**The second review** (`--import` into an empty scratch folder, `LOCALAPPDATA` pointed at a scratch
+folder of the run's own, so winget's Links folder is the test's and nothing of the PC's registry or
+folders is written; no `BF_FFMPEG`, no ffmpeg on this PC's PATH or in its registry's Paths): with the
+Links folder empty, the 173 files in 8.9 s and "The movies weren't converted: that needs ffmpeg", the
+console's "If this message comes back, run it from a new command prompt." and the line on the menu on
+black; imageio-ffmpeg's ffmpeg put in that Links folder, as `winget install` would, and the same
+command again: "Converting the movies with ffmpeg 7.1-essentials_build-www.gyan.dev (...\Microsoft\WinGet\
+Links\ffmpeg.exe, in winget's Links folder)", the 40 in 1 min 29 s; two folders taken away and ffmpeg
+taken out: "2 of the 40 movies weren't converted: ..." and "Until then the game goes on without them.";
+ffmpeg back: "Converted 2 movies ...; 38 were there already."; one taken away, no ffmpeg: "1 of the 40
+movies wasn't converted: ..." and "... without it.". On the screen (the image named on the command line,
+`BF_TEST_IMPORT_WAIT=40`, the movies' folder moved aside): the new "Then drop the disc image on this
+window again: ... If this message comes back, close the window and drop the image on bf_play.exe." line
+fits, under "that needs ffmpeg" and under `BF_FFMPEG`'s three-line path (the longest, its last line at
+690 of 720); Enter, then the menu on black. The unit tests add the expansion as Windows does it and the
+split (`the_fresh_path`, which also reads this PC's registry: the system's Path's `system32` a folder
+once expanded, the user's Path there), the fresh folders asked only when nothing else has ffmpeg
+(`where_ffmpeg_is`), the counts and the last line by what is there (`without_ffmpeg`, `planned_first`:
+a temporary folder isn't counted).
+
 **Not checked (#764):** an ffmpeg without `subfile` (the copy-out path; both builds here have it), one
-older than 4.4 (refused by its filters' options, `has_option`'s unit test; none is here), a movie that
+too old (refused by its filters' options, `has_option`'s unit test; none is here), a movie that
 fails part way (its words in a unit test), "not enough room" on a real drive, Esc during the conversion
 (no input in an agent's run; it is the window's close's stop), a panic on the import's thread (none is
 left to make one: the guard is read, not run), a drop by hand after `winget install` (nothing was
-installed on this PC: winget's id was checked with `winget show`), and the Japan/Asia disc's movies.
+installed on this PC: winget's id was checked with `winget show`, and its Links folder with a scratch
+`LOCALAPPDATA`, above), an ffmpeg found through the user's Path in the registry (the PC's Path wasn't
+changed for a test: the read is the unit test's), a second drop on the screen's wait (no hook drops
+twice: `take_drop`'s `copied`, kept across a drop that fails, is read, not run), and the Japan/Asia
+disc's movies.

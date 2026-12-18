@@ -555,7 +555,7 @@ mod tests {
         assert!(done.iter().any(|(_, t)| t.starts_with("Copied 173 files (1.17 GB)")));
         assert!(done.iter().any(|(_, t)| t.starts_with("Converted 40 movies")) && done.last().unwrap().1 == "Starting the game...");
         assert!(done.iter().any(|(_, t)| t == "The disc: Brute Force"), "all in: the disc's lines stay");
-        let none = Status { end: Some(End::Done(summary, Outcome::NoFfmpeg(movies::NoFfmpeg::NotFound(None)))), ..converting };
+        let none = Status { end: Some(End::Done(summary, Outcome::NoFfmpeg(movies::NoFfmpeg::NotFound(None), movies::Missing { missing: 40, movies: 40 }))), ..converting };
         let player = lines(&r, &none, true);
         assert!(player.iter().any(|(k, t)| *k == Kind::Path && t.starts_with("winget install")));
         assert_eq!(player.last().unwrap(), &(Kind::Drop, CONTINUE.to_string()));

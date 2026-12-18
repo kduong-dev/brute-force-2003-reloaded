@@ -50,7 +50,8 @@ the briefings) into `game\converted\movies\` with [ffmpeg](https://ffmpeg.org), 
 include: install it with `winget install Gyan.FFmpeg`, or put ffmpeg.org's `ffmpeg.exe` beside
 `bf_play.exe`. It takes about 1.5 minutes from the console, 2.5 on the import screen, and 1.45 GB
 (59,432 files) more. Without ffmpeg the files are imported all the same and the game plays without the
-movies (the menu on black); dropping the image on `bf_play.exe` again later converts them.
+movies (the menu on black); dropping the image again, on the import's window or on `bf_play.exe`
+later, converts them (an ffmpeg winget has just installed is found without starting Reloaded again).
 
 To build and run from the source:
 

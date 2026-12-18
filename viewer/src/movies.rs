@@ -14,11 +14,13 @@
 //! stopped goes on from the movies it hadn't finished. What differs is how ffmpeg is found and run.
 //!
 //! **ffmpeg** (`find`): Reloaded doesn't include it (the product owner's decision, #764). It is
-//! `BF_FFMPEG`, then `ffmpeg.exe` beside the exe, then on PATH, looked for only once the plan has a
-//! movie to convert (`run_with`), and refused when older than the recipe needs (`NEEDS`). Without it
-//! the import still puts the files in and says how to get it (`NoFfmpeg::lines`: winget's
-//! `Gyan.FFmpeg`, or ffmpeg.org); the menu then plays on black, and the movies are left out
-//! (play_menu.rs and play_briefing.rs go on without a movie that isn't there).
+//! `BF_FFMPEG`, then `ffmpeg.exe` beside the exe, then on PATH, then on the PATH Windows has now (the
+//! registry's) or in winget's Links folder (`fresh_places`: one winget has just installed is found
+//! without starting Reloaded again), looked for only once the plan has a movie to convert
+//! (`run_with`), and refused when older than the recipe needs (`NEEDS`). Without it the import still
+//! puts the files in and says how to get it (`NoFfmpeg::lines`: winget's `Gyan.FFmpeg`, or
+//! ffmpeg.org, then the image dropped again); the menu then plays on black, and the movies are left
+//! out (play_menu.rs and play_briefing.rs go on without a movie that isn't there).
 //!
 //! **The movies are read where the import read the disc** (`convert_one`): from an image through
 //! ffmpeg's `subfile` protocol, the movie's bytes in the image (`Disc::at`; leads.md §3.5: ffmpeg 7.1
@@ -391,6 +393,14 @@ fn temp_name(name: &str) -> String {
     format!(".{name}.{PART}")
 }
 
+/// The movies' folders in `dir` (`Plan::dir`) when the source has no movies to match them to
+/// (`Failure::NoMovies`): every folder but a temporary one (`temp_name`), as a folder is given a
+/// movie's name only when it is whole.
+fn there_already(dir: &Path) -> usize {
+    let Ok(entries) = fs::read_dir(dir) else { return 0 };
+    entries.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir()) && !e.file_name().to_string_lossy().starts_with('.')).count()
+}
+
 /// Where ffmpeg was found (`find`).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Found {
@@ -398,8 +408,14 @@ pub enum Found {
     Hook,
     /// beside the exe
     BesideExe,
-    /// in a folder on PATH
+    /// in a folder on PATH, Reloaded's own (the one it started with)
     OnPath,
+    /// in a folder on the system's Path as Windows has it now (`fresh_places`)
+    SystemPath,
+    /// in a folder on the user's Path as Windows has it now (`fresh_places`)
+    UserPath,
+    /// in winget's Links folder (`fresh_places`)
+    WingetLinks,
 }
 
 impl Found {
@@ -409,6 +425,9 @@ impl Found {
             Found::Hook => "BF_FFMPEG",
             Found::BesideExe => "beside the exe",
             Found::OnPath => "on PATH",
+            Found::SystemPath => "on the system's PATH",
+            Found::UserPath => "on the user's PATH",
+            Found::WingetLinks => "in winget's Links folder",
         }
     }
 }
@@ -427,17 +446,55 @@ pub struct Ffmpeg {
     pub subfile: bool,
 }
 
+/// What the game lacks without the movies, the message's last line when none of them is there
+/// (`Missing::without`, `Failure::NoMovies`): play_menu.rs and play_briefing.rs go on without them.
+const WITHOUT: &str = "Without them the menu plays on black, and the opening movies, the credits and the briefings are left out.";
+
+/// How many of the disc's movies have no whole folder when none was converted (#764's review: an
+/// import after one that converted some says how many are left, and what the game lacks without them
+/// only when none is there).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Missing {
+    /// the movies without a whole folder (`Plan::convert`)
+    pub missing: usize,
+    /// the disc's movies (`Plan::convert` and `Plan::kept`; a file that isn't a movie aside)
+    pub movies: usize,
+}
+
+impl Missing {
+    /// The message's subject: "The movies weren't converted" when none of them is there, else "2 of the
+    /// 40 movies weren't converted" ("1 of the 40 movies wasn't").
+    fn not_converted(self) -> String {
+        match self.missing {
+            n if n >= self.movies => "The movies weren't converted".into(),
+            1 => format!("1 of the {} movies wasn't converted", self.movies),
+            n => format!("{n} of the {} movies weren't converted", self.movies),
+        }
+    }
+
+    /// The message's last line: what the game lacks (`WITHOUT`) when none of them is there, else that it
+    /// goes on without the ones left.
+    fn without(self) -> String {
+        match self.missing {
+            n if n >= self.movies => WITHOUT.into(),
+            1 => "Until then the game goes on without it.".into(),
+            _ => "Until then the game goes on without them.".into(),
+        }
+    }
+}
+
 /// Why there's no ffmpeg to convert with (`find`).
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub enum NoFfmpeg {
     /// BF_FFMPEG names a file that isn't there
     Named(PathBuf),
-    /// none beside the exe (its folder, if the system says) or on PATH
+    /// none beside the exe (its folder, if the system says), on PATH, or on the PATH Windows has now
+    /// (`fresh_places`)
     NotFound(Option<PathBuf>),
     /// one was found and didn't run as ffmpeg: its path and what went wrong
     Broken { path: PathBuf, error: String },
-    /// one was found older than the recipe needs (`NEEDS`): its path, its version, and the option its
-    /// filter lacks ("amix's normalize")
+    /// one was found older than the recipe needs (`NEEDS`, which has no version: #764's review): its
+    /// path, its version, and the option its filter lacks ("amix's normalize")
     TooOld { path: PathBuf, version: String, lack: String },
 }
 
@@ -445,27 +502,32 @@ impl NoFfmpeg {
     /// The message: that the movies weren't converted, and how to get ffmpeg and convert them
     /// (Reloaded's own words, #764: winget's id, or ffmpeg.org's build beside the exe; then the image
     /// again, which copies nothing and converts the movies, `plan`). `screen`: for the import's screen,
-    /// which says to close its window first (#764's review: that window's PATH is the one it started
-    /// with, so an ffmpeg winget has just put on PATH is found by a new start only), else the console's.
-    pub fn lines(&self, screen: bool) -> Vec<(Kind, String)> {
+    /// where the image is dropped on its window again (play_game_files.rs `take_drop` takes a drop
+    /// after an import that left the movies out), else the console's. Either finds an ffmpeg winget
+    /// has just installed, `find` reading the PATH Windows has now (`fresh_places`); a new start
+    /// (closing the window, a new command prompt) is the fallback for when the message comes back
+    /// (the product owner's decision on #764's review). `missing`: how many movies are left, which the
+    /// first line and the last say (#764's review).
+    pub fn lines(&self, screen: bool, missing: Missing) -> Vec<(Kind, String)> {
         let mut out = Vec::new();
+        let subject = missing.not_converted();
         let exe = game_dir::exe_name();
         let beside = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
         match self {
             NoFfmpeg::Named(path) => {
-                out.push((Kind::Warn, format!("The movies weren't converted: {FFMPEG_HOOK} names an ffmpeg that isn't there:")));
+                out.push((Kind::Warn, format!("{subject}: {FFMPEG_HOOK} names an ffmpeg that isn't there:")));
                 out.push((Kind::Path, game_dir::shown(path)));
             }
             NoFfmpeg::NotFound(_) => {
-                out.push((Kind::Warn, "The movies weren't converted: that needs ffmpeg, a free program Reloaded doesn't include.".into()));
+                out.push((Kind::Warn, format!("{subject}: that needs ffmpeg, a free program Reloaded doesn't include.")));
             }
             NoFfmpeg::Broken { path, error } => {
-                out.push((Kind::Warn, "The movies weren't converted: the ffmpeg found didn't run:".into()));
+                out.push((Kind::Warn, format!("{subject}: the ffmpeg found didn't run:")));
                 out.push((Kind::Path, game_dir::shown(path)));
                 out.push((Kind::Note, error.clone()));
             }
             NoFfmpeg::TooOld { path, version, lack } => {
-                out.push((Kind::Warn, format!("The movies weren't converted: the ffmpeg found ({version}) is too old for them, they need 4.4 or later:")));
+                out.push((Kind::Warn, format!("{subject}: the ffmpeg found ({version}) is too old for them:")));
                 out.push((Kind::Path, game_dir::shown(path)));
                 out.push((Kind::Note, format!("it has no {lack}")));
             }
@@ -481,29 +543,32 @@ impl NoFfmpeg {
             out.push((Kind::Path, game_dir::shown(&dir)));
         }
         out.push((Kind::Text, if screen {
-            format!("Then close this window, and drop the disc image on {exe}: Reloaded converts the movies, and copies nothing it has already.")
+            format!("Then drop the disc image on this window again: Reloaded converts the movies, and copies nothing it has already. \
+                     If this message comes back, close the window and drop the image on {exe}.")
         } else {
-            format!("Then drop the disc image on {exe}, or run {exe} --import again from a new command prompt: Reloaded converts the movies, and copies nothing it has already.")
+            format!("Then drop the disc image on {exe}, or run {exe} --import again: Reloaded converts the movies, and copies nothing it has already. \
+                     If this message comes back, run it from a new command prompt.")
         }));
-        out.push((Kind::Note, "Without them the menu plays on black, and the opening movies, the credits and the briefings are left out.".into()));
+        out.push((Kind::Note, missing.without()));
         out
     }
 }
 
-/// The ffmpeg to convert with: BF_FFMPEG's, else `ffmpeg.exe` beside the exe, else on PATH (`locate`),
-/// asked its version, whether it reads `subfile` and whether it is new enough (`probe`); or why there's
-/// none. `stop` ends its questions (they are killed, and what comes back is a `Broken` the caller
-/// looks past, `run`).
+/// The ffmpeg to convert with: BF_FFMPEG's, else `ffmpeg.exe` beside the exe, else on PATH, else on
+/// the PATH Windows has now or in winget's Links folder (`locate`, `fresh_places`), asked its version,
+/// whether it reads `subfile` and whether it is new enough (`probe`); or why there's none. `stop` ends
+/// its questions (they are killed, and what comes back is a `Broken` the caller looks past, `run`).
 pub fn find(stop: &AtomicBool) -> Result<Ffmpeg, NoFfmpeg> {
     let hook = std::env::var_os(FFMPEG_HOOK).filter(|v| !v.is_empty()).map(PathBuf::from);
     let exe_dir = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf));
-    let (path, found) = locate(hook.as_deref(), exe_dir.as_deref(), std::env::var_os("PATH").as_deref())?;
+    let (path, found) = locate(hook.as_deref(), exe_dir.as_deref(), std::env::var_os("PATH").as_deref(), fresh_places)?;
     probe(path, found, stop)
 }
 
 /// Where ffmpeg is (the product owner's order, #764): `hook` (BF_FFMPEG) when it's set, that file only;
-/// else `FFMPEG` in `exe_dir`; else in the first folder of `path` (PATH) that has it.
-pub fn locate(hook: Option<&Path>, exe_dir: Option<&Path>, path: Option<&OsStr>) -> Result<(PathBuf, Found), NoFfmpeg> {
+/// else `FFMPEG` in `exe_dir`; else in the first folder of `path` (PATH, Reloaded's own) that has it;
+/// else in the first of `fresh`'s folders that has it (`fresh_places`, asked only then).
+pub fn locate(hook: Option<&Path>, exe_dir: Option<&Path>, path: Option<&OsStr>, fresh: impl FnOnce() -> Vec<(PathBuf, Found)>) -> Result<(PathBuf, Found), NoFfmpeg> {
     if let Some(named) = hook {
         return if named.is_file() { Ok((named.to_path_buf(), Found::Hook)) } else { Err(NoFfmpeg::Named(named.to_path_buf())) };
     }
@@ -516,7 +581,93 @@ pub fn locate(hook: Option<&Path>, exe_dir: Option<&Path>, path: Option<&OsStr>)
     if let Some(on) = path.into_iter().flat_map(std::env::split_paths).map(|d| d.join(FFMPEG)).find(|p| p.is_file()) {
         return Ok((on, Found::OnPath));
     }
+    if let Some(on) = fresh().into_iter().map(|(d, found)| (d.join(FFMPEG), found)).find(|(p, _)| p.is_file()) {
+        return Ok(on);
+    }
     Err(NoFfmpeg::NotFound(exe_dir.map(Path::to_path_buf)))
+}
+
+/// winget's Links folder under `%LOCALAPPDATA%`, where `winget install` puts a link to each program it
+/// installs for the user (Gyan.FFmpeg's `ffmpeg.exe` among them) and which it adds to the user's Path
+/// the first time (the product owner's decision on #764's review, which names it).
+const WINGET_LINKS: [&str; 3] = ["Microsoft", "WinGet", "Links"];
+
+/// The folders on the PATH Windows has now, which Reloaded's own PATH (the one it started with) may
+/// lack, so an ffmpeg winget has just installed is found without starting Reloaded again (the
+/// product owner's decision on #764's review): the system's Path, then the user's, the order Windows
+/// puts them in a new program's PATH (`registry::path`: the `Environment` keys, which winget and the
+/// system's settings write), a REG_EXPAND_SZ's `%NAME%`s expanded from Reloaded's own environment
+/// (`expand`: a name only the registry has is left as it is); then winget's Links folder itself
+/// (`WINGET_LINKS`), should its Path entry be missing.
+fn fresh_places() -> Vec<(PathBuf, Found)> {
+    let var = |name: &str| (!name.is_empty() && !name.contains(['=', '\0'])).then(|| std::env::var(name).ok()).flatten();
+    let mut out = Vec::new();
+    for (machine, found) in [(true, Found::SystemPath), (false, Found::UserPath)] {
+        if let Some((value, expands)) = registry::path(machine) {
+            let value = if expands { expand(&value, var) } else { value };
+            out.extend(folders(&value).into_iter().map(|d| (d, found)));
+        }
+    }
+    if let Some(local) = std::env::var_os("LOCALAPPDATA").filter(|v| !v.is_empty()) {
+        out.push((WINGET_LINKS.iter().fold(PathBuf::from(local), |p, part| p.join(part)), Found::WingetLinks));
+    }
+    out
+}
+
+/// `text` with each `%NAME%` that `var` knows replaced by its value, as Windows expands a REG_EXPAND_SZ
+/// value (`ExpandEnvironmentStringsW`; checked on this PC through PowerShell's
+/// `[Environment]::ExpandEnvironmentVariables`, #764's review): a name `var` doesn't know is left as it
+/// is, its closing `%` then opening the next name (`%NOPE%USERNAME%` is `%NOPE` and the user's name);
+/// a `%` with no closing one is kept. `var` is asked the name as written (Windows' names are in any
+/// case: `std::env::var` finds them so).
+fn expand(text: &str, var: impl Fn(&str) -> Option<String>) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(open) = rest.find('%') {
+        out.push_str(&rest[..open]);
+        let after = &rest[open + 1..];
+        let Some(close) = after.find('%') else {
+            out.push_str(&rest[open..]);
+            return out;
+        };
+        let name = &after[..close];
+        match var(name) {
+            Some(value) => {
+                out.push_str(&value);
+                rest = &after[close + 1..];
+            }
+            None => {
+                out.push('%');
+                out.push_str(name);
+                rest = &after[close..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The folders a Path value names (after `expand`): split at each `;` outside double quotes, the quotes
+/// taken out (as std's `split_paths` reads PATH on Windows, which a folder with a `;` in its name needs),
+/// the spaces around each trimmed, the empty ones skipped (`;;`, a `;` at the end).
+fn folders(value: &str) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let mut folder = String::new();
+    let mut quoted = false;
+    for c in value.chars().chain(Some(';')) {
+        match c {
+            '"' => quoted = !quoted,
+            ';' if !quoted => {
+                let trimmed = folder.trim();
+                if !trimmed.is_empty() {
+                    out.push(PathBuf::from(trimmed));
+                }
+                folder.clear();
+            }
+            _ => folder.push(c),
+        }
+    }
+    out
 }
 
 /// The filter options the recipe uses that an old ffmpeg lacks (#764's review): amix's `normalize` (MIX:
@@ -710,8 +861,9 @@ pub enum Failure {
     /// the movies' folder can't be made
     CantWrite(PathBuf, String),
     /// the source has no movies (no `DISC_MOVIES\*.bik`: a copy of the disc made without them), so they
-    /// are missing, not "all there" (#764's review)
-    NoMovies,
+    /// are missing, not "all there" (#764's review); with the movies' folders an earlier import made
+    /// (`there_already`), which stay
+    NoMovies { there: usize },
     /// stopped (Esc, the window closed)
     Stopped,
 }
@@ -721,10 +873,15 @@ impl Failure {
     pub fn lines(&self) -> Vec<(Kind, String)> {
         let mut out = Vec::new();
         match self {
-            Failure::NoMovies => {
+            Failure::NoMovies { there } => {
                 out.push((Kind::Warn, "The movies weren't converted: what was imported has none (its data\\movies folder has no .bik files).".into()));
                 out.push((Kind::Text, format!("To convert them, drop the disc image on {} again: Reloaded copies nothing it has already.", game_dir::exe_name())));
-                out.push((Kind::Note, "Without them the menu plays on black, and the opening movies, the credits and the briefings are left out.".into()));
+                // (#764's review: what the game lacks only when no movie is there)
+                out.push((Kind::Note, match there {
+                    0 => WITHOUT.into(),
+                    1 => "The movie converted before stays.".into(),
+                    n => format!("The {n} movies converted before stay."),
+                }));
             }
             Failure::Source(f) => {
                 out.push((Kind::Warn, "The movies weren't converted: the disc's movies didn't read.".into()));
@@ -754,8 +911,8 @@ impl Failure {
 pub enum Outcome {
     /// ffmpeg ran: what it converted
     Converted(Summary),
-    /// no ffmpeg
-    NoFfmpeg(NoFfmpeg),
+    /// no ffmpeg, and how many movies are left
+    NoFfmpeg(NoFfmpeg, Missing),
     /// the movies weren't converted (the source, the room, the folder)
     Failed(Failure),
 }
@@ -771,7 +928,7 @@ impl Outcome {
     pub fn lines(&self, screen: bool) -> Vec<(Kind, String)> {
         match self {
             Outcome::Converted(s) => s.lines(),
-            Outcome::NoFfmpeg(no) => no.lines(screen),
+            Outcome::NoFfmpeg(no, missing) => no.lines(screen, *missing),
             Outcome::Failed(f) => f.lines(),
         }
     }
@@ -812,7 +969,7 @@ pub fn run_with(source: &Path, game: &Path, tell: &mut dyn FnMut(Step), stop: &A
     });
     let plan = plan(&mut disc, game, &names);
     if plan.convert.is_empty() && plan.kept.is_empty() && plan.left_out.is_empty() {
-        return Some(Outcome::Failed(Failure::NoMovies));
+        return Some(Outcome::Failed(Failure::NoMovies { there: there_already(&plan.dir) }));
     }
     if plan.convert.is_empty() {
         tell(Step::Planned(&plan));
@@ -822,7 +979,7 @@ pub fn run_with(source: &Path, game: &Path, tell: &mut dyn FnMut(Step), stop: &A
     let ffmpeg = match find(stop) {
         Ok(f) => f,
         Err(_) if stop.load(Ordering::Relaxed) => return None,
-        Err(no) => return Some(Outcome::NoFfmpeg(no)),
+        Err(no) => return Some(Outcome::NoFfmpeg(no, Missing { missing: plan.convert.len(), movies: plan.convert.len() + plan.kept.len() })),
     };
     tell(Step::Found(&ffmpeg));
     match convert(&mut disc, &plan, &ffmpeg, tell, stop, started) {
@@ -1130,6 +1287,85 @@ mod job {
     pub fn adopt(_child: &std::process::Child) {}
 }
 
+/// The Path values Windows builds a new program's PATH from (`fresh_places`), read from the registry
+/// with advapi32's `RegGetValueW` (Reloaded's own calls, as `job`'s: the crate has no registry
+/// library, and #764's review asked for no new one).
+#[cfg(windows)]
+mod registry {
+    use std::ffi::c_void;
+
+    /// `HKEY_LOCAL_MACHINE` (winreg.h): the predefined key 0x80000002, a handle sign-extended to 64 bits.
+    const MACHINE: isize = 0x8000_0002_u32 as i32 as isize;
+    /// `HKEY_CURRENT_USER` (winreg.h): 0x80000001, sign-extended.
+    const USER: isize = 0x8000_0001_u32 as i32 as isize;
+    /// The system's environment, under `MACHINE`: what the system's settings call the system variables.
+    const MACHINE_KEY: &str = r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment";
+    /// The user's environment, under `USER`: the user variables (winget adds its Links folder to its
+    /// Path).
+    const USER_KEY: &str = "Environment";
+    /// `RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | RRF_NOEXPAND` (winreg.h): a string of either type, as it
+    /// is stored (`super::expand` expands it, so the expansion is tested).
+    const FLAGS: u32 = 0x2 | 0x4 | 0x1000_0000;
+    /// `REG_EXPAND_SZ` (winnt.h): a string whose `%NAME%`s are expanded.
+    const EXPAND_SZ: u32 = 2;
+    /// `ERROR_MORE_DATA` (winerror.h): the value grew between the two calls.
+    const MORE_DATA: i32 = 234;
+    /// The longest Path value read, in bytes (Reloaded's own bound): an environment block holds 32,767
+    /// characters, so a longer value isn't a PATH Windows gives a program.
+    const MOST: u32 = 1 << 20;
+
+    #[link(name = "advapi32")]
+    extern "system" {
+        /// advapi32's `RegGetValueW`: a value's type and data (or, with no buffer, its size in bytes),
+        /// read from a key's subkey; 0 when it went well, else a system error code.
+        fn RegGetValueW(key: isize, sub_key: *const u16, value: *const u16, flags: u32, kind: *mut u32, data: *mut c_void, size: *mut u32) -> i32;
+    }
+
+    /// `text` as a NUL-terminated UTF-16 string, as the system's W calls take it.
+    fn wide(text: &str) -> Vec<u16> {
+        text.encode_utf16().chain(Some(0)).collect()
+    }
+
+    /// The system's Path (`machine`) or the user's, as it is stored, and whether it is a REG_EXPAND_SZ
+    /// (its `%NAME%`s to be expanded); None when it isn't there or doesn't read.
+    pub fn path(machine: bool) -> Option<(String, bool)> {
+        let (key, sub_key) = if machine { (MACHINE, MACHINE_KEY) } else { (USER, USER_KEY) };
+        let (sub_key, name) = (wide(sub_key), wide("Path"));
+        // (twice at most should it grow between the size and the read)
+        for _ in 0..2 {
+            let mut size = 0u32;
+            // SAFETY: the key is a predefined one, the names NUL-terminated; no buffer, so only the size
+            // is written
+            let status = unsafe { RegGetValueW(key, sub_key.as_ptr(), name.as_ptr(), FLAGS, std::ptr::null_mut(), std::ptr::null_mut(), &mut size) };
+            if status != 0 || size > MOST {
+                return None;
+            }
+            let mut data = vec![0u16; size as usize / 2 + 1];
+            let (mut kind, mut got) = (0u32, (data.len() * 2) as u32);
+            // SAFETY: as above, with a buffer of `got` bytes, the size given
+            let status = unsafe { RegGetValueW(key, sub_key.as_ptr(), name.as_ptr(), FLAGS, &mut kind, data.as_mut_ptr().cast(), &mut got) };
+            if status == MORE_DATA {
+                continue;
+            }
+            if status != 0 {
+                return None;
+            }
+            let end = data.iter().position(|&c| c == 0).unwrap_or(data.len());
+            return Some((String::from_utf16_lossy(&data[..end]), kind == EXPAND_SZ));
+        }
+        None
+    }
+}
+
+/// Elsewhere there's no registry: only PATH as the program has it.
+#[cfg(not(windows))]
+mod registry {
+    /// None.
+    pub fn path(_machine: bool) -> Option<(String, bool)> {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1240,27 +1476,34 @@ mod tests {
     }
 
     /// ffmpeg is BF_FFMPEG's (that one only, said when it isn't there), else beside the exe, else the
-    /// first on PATH; none says so.
+    /// first on PATH, else the first in the PATH Windows has now (asked only then); none says so.
     #[test]
     fn where_ffmpeg_is() {
         let s = scratch("ffmpeg");
-        let (exe, on1, on2) = (s.0.join("exe"), s.0.join("bin1"), s.0.join("bin2"));
-        for d in [&exe, &on1, &on2] {
+        let (exe, on1, on2, now) = (s.0.join("exe"), s.0.join("bin1"), s.0.join("bin2"), s.0.join("now"));
+        for d in [&exe, &on1, &on2, &now] {
             fs::create_dir_all(d).unwrap();
         }
         let path = std::env::join_paths([&on1, &on2]).unwrap();
-        assert_eq!(locate(None, Some(&exe), Some(&path)), Err(NoFfmpeg::NotFound(Some(exe.clone()))));
+        let fresh = || vec![(s.0.join("gone"), Found::SystemPath), (now.clone(), Found::UserPath), (on1.clone(), Found::WingetLinks)];
+        let unasked = || -> Vec<(PathBuf, Found)> { panic!("the PATH Windows has now is asked for only when nothing else has ffmpeg") };
+        assert_eq!(locate(None, Some(&exe), Some(&path), Vec::new), Err(NoFfmpeg::NotFound(Some(exe.clone()))));
+        assert_eq!(locate(None, Some(&exe), Some(&path), fresh), Err(NoFfmpeg::NotFound(Some(exe.clone()))));
+        // (#764's review: an ffmpeg winget installed after Reloaded started)
+        fs::write(now.join(FFMPEG), b"").unwrap();
+        assert_eq!(locate(None, Some(&exe), Some(&path), fresh), Ok((now.join(FFMPEG), Found::UserPath)));
+        assert_eq!(locate(None, Some(&exe), None, fresh), Ok((now.join(FFMPEG), Found::UserPath)), "no PATH of its own");
         fs::write(on2.join(FFMPEG), b"").unwrap();
-        assert_eq!(locate(None, Some(&exe), Some(&path)), Ok((on2.join(FFMPEG), Found::OnPath)));
+        assert_eq!(locate(None, Some(&exe), Some(&path), unasked), Ok((on2.join(FFMPEG), Found::OnPath)));
         fs::write(on1.join(FFMPEG), b"").unwrap();
-        assert_eq!(locate(None, Some(&exe), Some(&path)).unwrap().0, on1.join(FFMPEG));
+        assert_eq!(locate(None, Some(&exe), Some(&path), unasked).unwrap().0, on1.join(FFMPEG));
         fs::write(exe.join(FFMPEG), b"").unwrap();
-        assert_eq!(locate(None, Some(&exe), Some(&path)), Ok((exe.join(FFMPEG), Found::BesideExe)));
+        assert_eq!(locate(None, Some(&exe), Some(&path), unasked), Ok((exe.join(FFMPEG), Found::BesideExe)));
         let named = s.0.join("tools/ffmpeg-7.exe");
-        assert_eq!(locate(Some(&named), Some(&exe), Some(&path)), Err(NoFfmpeg::Named(named.clone())), "BF_FFMPEG alone");
+        assert_eq!(locate(Some(&named), Some(&exe), Some(&path), unasked), Err(NoFfmpeg::Named(named.clone())), "BF_FFMPEG alone");
         fs::create_dir_all(named.parent().unwrap()).unwrap();
         fs::write(&named, b"").unwrap();
-        assert_eq!(locate(Some(&named), Some(&exe), Some(&path)), Ok((named.clone(), Found::Hook)));
+        assert_eq!(locate(Some(&named), Some(&exe), Some(&path), unasked), Ok((named.clone(), Found::Hook)));
         // (a program that isn't ffmpeg doesn't answer as one)
         assert!(matches!(probe(named.clone(), Found::Hook, &AtomicBool::new(false)), Err(NoFfmpeg::Broken { .. })));
         // (an option in ffmpeg's help on a filter: its name first on its line, not a longer one's)
@@ -1270,23 +1513,71 @@ mod tests {
         assert!(!has_option("Unknown filter 'amix'.\n", "normalize"));
     }
 
+    /// A Path value from the registry: its `%NAME%`s expanded as Windows expands them (PowerShell's
+    /// `[Environment]::ExpandEnvironmentVariables('%NOPE%USERNAME%|%%|50%|%username%|%=x%')` gave
+    /// `%NOPE<the user's name>|%%|50%|<the user's name>|%=x%`), then split into folders; then the real
+    /// one read, which depends on the machine running the test (its last part).
+    #[test]
+    fn the_fresh_path() {
+        let var = |name: &str| match name.to_ascii_uppercase().as_str() {
+            "LOCALAPPDATA" => Some(r"C:\Users\P\AppData\Local".to_string()),
+            "SYSTEMROOT" => Some(r"C:\WINDOWS".to_string()),
+            "USERNAME" => Some("P".to_string()),
+            "TWO" => Some(r"C:\a;C:\b".to_string()),
+            _ => None,
+        };
+        assert_eq!(expand(r"%LOCALAPPDATA%\Microsoft\WinGet\Links", var), r"C:\Users\P\AppData\Local\Microsoft\WinGet\Links");
+        assert_eq!(expand(r"%SystemRoot%\system32;%SYSTEMROOT%", var), r"C:\WINDOWS\system32;C:\WINDOWS", "in any case");
+        assert_eq!(expand("%NOPE%USERNAME%|%%|50%|%username%|%=x%", var), "%NOPEP|%%|50%|P|%=x%", "as Windows does");
+        assert_eq!(expand(r"C:\100%\bin;%USERNAME", var), r"C:\100%\bin;%USERNAME", "no closing %");
+        assert_eq!(expand("", var), "");
+        assert_eq!(expand("caf\u{e9}%USERNAME%\u{e9}", var), "caf\u{e9}P\u{e9}");
+        let value = expand(r#"%SystemRoot%\system32;;"C:\Program Files\x;y\bin"; %TWO% ;%LOCALAPPDATA%\Microsoft\WinGet\Links;"#, var);
+        assert_eq!(folders(&value), [r"C:\WINDOWS\system32", r"C:\Program Files\x;y\bin", r"C:\a", r"C:\b", r"C:\Users\P\AppData\Local\Microsoft\WinGet\Links"].map(PathBuf::from));
+        assert!(folders("").is_empty() && folders(" ; ;").is_empty());
+        // (the PATH Windows has now. This part depends on the machine: it reads the PC's own registry and
+        // environment, and expects what every Windows 10 or 11 has, a system Path whose `%SystemRoot%\system32`
+        // is a folder once expanded, a user Path, and LOCALAPPDATA set, for winget's Links folder last)
+        if cfg!(windows) {
+            let places = fresh_places();
+            let system32 = |d: &Path| d.file_name().is_some_and(|n| n.eq_ignore_ascii_case("system32")) && d.is_dir();
+            assert!(places.iter().any(|(d, f)| *f == Found::SystemPath && system32(d)), "{places:?}");
+            assert!(registry::path(false).is_some(), "the user's Path (a Windows 10 or 11 profile has one, its WindowsApps folder)");
+            assert_eq!(places.last().map(|(d, f)| (d.ends_with(r"Microsoft\WinGet\Links"), *f)), Some((true, Found::WingetLinks)), "{places:?}");
+        }
+    }
+
     /// The message without ffmpeg: a warning first, winget's id and ffmpeg.org, the image again; the
     /// screen's letters only (play_game_files.rs `style`: FiraMono's subset, U+0020 to U+007E).
     #[test]
     fn without_ffmpeg() {
         let too_old = NoFfmpeg::TooOld { path: "f".into(), version: "4.3.1".into(), lack: "amix's normalize".into() };
+        let none_there = Missing { missing: 40, movies: 40 };
         for no in [NoFfmpeg::NotFound(Some("C:/R".into())), NoFfmpeg::Named("C:/x/ffmpeg.exe".into()), NoFfmpeg::Broken { path: "f".into(), error: "e".into() }, too_old] {
-            let lines = no.lines(true);
+            let lines = no.lines(true, none_there);
             assert_eq!(lines[0].0, Kind::Warn, "{lines:?}");
             assert!(lines.iter().any(|(k, t)| *k == Kind::Path && *t == format!("winget install {WINGET_ID}")));
             assert!(lines.iter().any(|(_, t)| t.contains("ffmpeg.org")));
             assert!(lines.iter().all(|(_, t)| t.chars().all(|c| (' '..='~').contains(&c))), "{lines:?}");
-            // (#764's review: the screen's window is closed first, its PATH being the one it started with)
-            assert!(lines.iter().any(|(_, t)| t.starts_with("Then close this window, and drop the disc image on")), "{lines:?}");
-            assert!(no.lines(false).iter().any(|(_, t)| t.contains("--import again from a new command prompt")));
-            assert!(!Outcome::NoFfmpeg(no).complete());
+            // (#764's review: the image dropped again finds an ffmpeg just installed; a new start is the
+            // fallback)
+            assert!(lines.iter().any(|(_, t)| t.starts_with("Then drop the disc image on this window again:")
+                                                && t.ends_with(&format!("If this message comes back, close the window and drop the image on {}.", game_dir::exe_name()))), "{lines:?}");
+            assert!(no.lines(false, none_there).iter().any(|(_, t)| t.contains("--import again: ") && t.ends_with("If this message comes back, run it from a new command prompt.")));
+            // (#764's review: how many are left, and what the game lacks only when none is there)
+            assert!(lines[0].1.starts_with("The movies weren't converted: ") && lines.last().unwrap() == &(Kind::Note, WITHOUT.to_string()), "{lines:?}");
+            let some = no.lines(true, Missing { missing: 2, movies: 40 });
+            assert!(some[0].1.starts_with("2 of the 40 movies weren't converted: "), "{some:?}");
+            assert_eq!(some.last().unwrap().1, "Until then the game goes on without them.");
+            assert!(!some.iter().any(|(_, t)| t.contains("plays on black")));
+            let one = no.lines(false, Missing { missing: 1, movies: 40 });
+            assert!(one[0].1.starts_with("1 of the 40 movies wasn't converted: ") && one.last().unwrap().1.ends_with("without it."), "{one:?}");
+            assert!(!Outcome::NoFfmpeg(no, none_there).complete());
         }
-        assert!(NoFfmpeg::TooOld { path: "f".into(), version: "4.3.1".into(), lack: "amix's normalize".into() }.lines(true)[0].1.contains("(4.3.1) is too old"));
+        // (#764's review: no version the options can't back)
+        let old = NoFfmpeg::TooOld { path: "f".into(), version: "4.3.1".into(), lack: "amix's normalize".into() }.lines(true, none_there);
+        assert_eq!(old[0].1, "The movies weren't converted: the ffmpeg found (4.3.1) is too old for them:");
+        assert_eq!(old[2], (Kind::Note, "it has no amix's normalize".to_string()));
         let all = Summary { converted: 40, files: 59_432, bytes: 1_450_300_000, seconds: 151.0, ffmpeg: "7.1".into(), ..Default::default() };
         assert!(Outcome::Converted(all.clone()).complete());
         assert_eq!(all.lines()[0].1, "Converted 40 movies (1.45 GB, 59,432 files) in 2 min 31 s with ffmpeg 7.1; 0 were there already.");
@@ -1299,7 +1590,11 @@ mod tests {
         let notes: Vec<String> = many.lines().into_iter().filter(|(k, _)| *k == Kind::Note).map(|(_, t)| t).collect();
         assert_eq!(notes.len(), LISTED + 1);
         assert_eq!(notes.last().unwrap(), "and 2 more.");
-        assert!(!Outcome::Failed(Failure::NoMovies).complete());
+        assert!(!Outcome::Failed(Failure::NoMovies { there: 0 }).complete());
+        // (#764's review: a source without movies, over the folders an earlier import made)
+        assert_eq!(Failure::NoMovies { there: 0 }.lines().last().unwrap().1, WITHOUT);
+        assert_eq!(Failure::NoMovies { there: 1 }.lines().last().unwrap().1, "The movie converted before stays.");
+        assert_eq!(Failure::NoMovies { there: 40 }.lines().last().unwrap().1, "The 40 movies converted before stay.");
     }
 
     /// The plan of a folder the disc was copied into: the movies by the campaign's names, a whole
@@ -1360,13 +1655,15 @@ mod tests {
         // (a movie to convert, and no ffmpeg; then a stop while it is asked)
         fs::write(movies.join("MB01.bik"), header(30, 2997, 100, 8)).unwrap();
         let none = run_with(&disc_root, &game, &mut |_| {}, &never, |_| Err(NoFfmpeg::NotFound(None)));
-        assert_eq!(none, Some(Outcome::NoFfmpeg(NoFfmpeg::NotFound(None))));
+        assert_eq!(none, Some(Outcome::NoFfmpeg(NoFfmpeg::NotFound(None), Missing { missing: 1, movies: 2 })), "menuBack there, MB01 not");
         let stopped = AtomicBool::new(true);
         assert_eq!(run_with(&disc_root, &game, &mut |_| {}, &stopped, |_| Err(NoFfmpeg::Broken { path: "f".into(), error: "stopped".into() })), None);
         // (no movies at all: missing, not "all 0 there")
         let bare = s.0.join("bare");
         fs::create_dir_all(bare.join("data")).unwrap();
         fs::write(bare.join("default.xbe"), b"XBEH").unwrap();
-        assert_eq!(run_with(&bare, &game, &mut |_| {}, &never, no_find), Some(Outcome::Failed(Failure::NoMovies)));
+        fs::create_dir_all(game.join("converted/movies/.mb01.part")).unwrap();
+        assert_eq!(run_with(&bare, &game, &mut |_| {}, &never, no_find), Some(Outcome::Failed(Failure::NoMovies { there: 1 })), "menuBack's folder, not a temporary one");
+        assert_eq!(run_with(&bare, &s.0.join("empty"), &mut |_| {}, &never, no_find), Some(Outcome::Failed(Failure::NoMovies { there: 0 })));
     }
 }
