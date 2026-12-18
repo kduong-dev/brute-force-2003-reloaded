@@ -1503,7 +1503,7 @@ pub(super) fn control(mut ctl: ResMut<VehicleControl>, tr: Option<Res<triggers::
                 End::Button => s.vehicle.exit_among(&near),
                 // (#562: a chopper shot down with no ground round it, in the air, throws its pilot out where it breaks: play_chopper.rs
                 // `thrown_out`, Reloaded's own)
-                End::Wrecked if s.craft == Craft::Chopper => s.vehicle.exit_wrecked(&near).or_else(|| super::chopper::thrown_out(&s.vehicle)),
+                End::Wrecked if s.craft == Craft::Chopper => s.vehicle.exit_wrecked(&near).or_else(|| super::chopper::thrown_out(&s.vehicle, now)),
                 End::Wrecked => s.vehicle.exit_wrecked(&near),
                 // (#561: a rider the player controls sits inside the hull, so it comes out at a door whatever ends the ride; the driver's body
                 // is beside the hummer already)

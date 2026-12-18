@@ -178,7 +178,8 @@ const LOG_EVERY: f32 = 0.05;
 
 /// A craft's boom (#562): how long it is (m), its pitch behind the craft standing level (radians, up positive) and how far over the
 /// pivot a ceiling is looked for (m: `HEADROOM`'s rule, `SIGHT_ROOM` + the length x sin(`camera::WEDGE_TILT` - the pitch)). The
-/// hummer's is `HUMMER_BOOM`; a chopper's, 20 m long where a hummer is 6, is play_chopper.rs `BOOM`. **Invented**, each.
+/// hummer's is `HUMMER_BOOM` (10 m, `DISTANCE`); a chopper's is play_chopper.rs `BOOM` (24 m: the chopper is 20.3 m long where the
+/// hummer is 5.9). **Invented**, each.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Boom {
     pub distance: f32,
