@@ -32,16 +32,23 @@ Quick start
 
 1. Unzip the BruteForceReloaded folder somewhere you can write to, such as
    C:\Games: not C:\Program Files, and not your Documents either, which
-   OneDrive may sync. Reloaded keeps the game's files (over 3 GB) and its log
-   in that folder.
+   OneDrive may sync. Reloaded keeps its log in that folder, and the game's
+   files (over 3 GB) too, unless you choose another folder for them.
 2. Start BruteForceReloaded.exe. The exe isn't signed, so Windows SmartScreen
    may say "Windows protected your PC": click "More info", then "Run anyway".
-3. The first time, Reloaded asks for the game's files: drag your disc image
-   (.iso) onto its window. It copies the files it needs out of the image, once,
-   into the folder "game" beside the exe (1.17 GB, under a minute), converts
-   the disc's movies if ffmpeg is installed (a few minutes), and the game
-   starts. Keep the image until the movies are converted (see "The movies"):
-   after that Reloaded never reads it again, and you can delete it.
+3. The first time, Reloaded's setup takes you through a few pages, with Back
+   and Next: your disc image (Browse for it, or drag it onto the window),
+   where the game's files go (the folder "game" beside the exe at first, or
+   a folder of your own), ffmpeg for the movies (the page can install it with
+   winget, or go on without it), and the copy: the files it needs out of the
+   image, once (1.17 GB, under a minute), then the disc's movies if ffmpeg is
+   there (a few minutes). Then Play. Keep the image until the movies are
+   converted (see "The movies"): after that Reloaded never reads it again,
+   and you can delete it.
+
+To put the game's files in another folder later: the main menu's OPTIONS,
+the GAME FILES tab, Game Folder. It copies them there from your disc again,
+and leaves the old folder for you to delete.
 
 You can also drop the .iso onto BruteForceReloaded.exe itself in Explorer, or
 import it from a command line, in Reloaded's folder. In a Command Prompt
@@ -65,7 +72,8 @@ The movies
 The menu's background, the opening, the credits and the mission briefings are
 the disc's Bink movies, which the import converts with ffmpeg; the title's
 DEMOS (the disc's Game Demos launcher) is made the same way. Reloaded doesn't
-include ffmpeg. Install it before the import, from a command prompt:
+include ffmpeg. The setup's ffmpeg page can install it with winget, or
+install it before the import yourself, from a command prompt:
 
     winget install Gyan.FFmpeg
 
@@ -108,14 +116,16 @@ hummer and aims and fires a turret, but doesn't control you on foot yet.
     Esc              pause menu (with the settings)
 
 The menus take the arrows, Enter and Esc, the mouse, or a gamepad. The main
-menu's OPTIONS has the settings (audio, video and gameplay), and so does the
-pause menu.
+menu's OPTIONS has the settings (audio, video and gameplay) and the game
+files' folder, and the pause menu has the settings too.
 
 
 Where Reloaded keeps things
 ---------------------------
 
-* The game's files: the folder "game" beside the exe, made by the import.
+* The game's files: the folder "game" beside the exe, or the one you chose
+  in the setup (noted in the saves' install.toml; OPTIONS, GAME FILES shows
+  it).
 * The log: logs\latest.log beside the exe, and the run before it in
   logs\previous.log. (If Reloaded's folder can't be written, they are in
   %LOCALAPPDATA%\BruteForceReloaded\logs instead.)

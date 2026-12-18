@@ -29,19 +29,20 @@ also needs about 3.5 GB free: 1.2 GB for the game's files, and the rest for the 
 
 1. Download `BruteForceReloaded-v0.1.0-windows-x64.zip` and unzip it somewhere you can write to, such
    as `C:\Games`: not `C:\Program Files`, and not your Documents either, which OneDrive may sync.
-   Reloaded keeps the game's files and its log in its own folder.
+   Reloaded keeps its log in its own folder, and the game's files too unless you choose another.
 2. Start `BruteForceReloaded.exe`. It isn't signed, so Windows SmartScreen may stop it the first time:
    click "More info", then "Run anyway".
-3. Drop your disc image on Reloaded's window when it asks for the game's files. It copies the files it
-   needs (1.17 GB) into `game\` beside the exe, once.
-4. Optional, for the movies (the menu's background, the opening, the briefings, the credits) and the
-   title's DEMOS: install [ffmpeg](https://ffmpeg.org) first (`winget install Gyan.FFmpeg` on a command
-   prompt), and the import converts them too. Without it the game plays without them; dropping the
-   image on `BruteForceReloaded.exe` again later converts them (Reloaded's window takes a dropped image
-   only while it asks for the game's files). Keep the image until they are converted: after that
-   Reloaded never reads it again.
+3. The first time, Reloaded's setup takes you through a few pages: choose your disc image (Browse, or
+   drop it on the window), choose where the game's files go (`game\` beside the exe at first, or a
+   folder of your own), ffmpeg, and the copy (1.17 GB, once). Then Play.
+4. ffmpeg, optional, is for the movies (the menu's background, the opening, the briefings, the credits)
+   and the title's DEMOS: the setup's page says whether it is there and can install it with winget
+   (`winget install Gyan.FFmpeg`), or go on without it. Without it the game plays without them;
+   dropping the image on `BruteForceReloaded.exe` later converts them. Keep the image until they are
+   converted: after that Reloaded never reads it again.
 5. Play. The keys, where Reloaded keeps your settings and saves, and other ways to import are in the
-   zip's `README.txt`.
+   zip's `README.txt`. To put the game's files in another folder later: OPTIONS, GAME FILES, Game
+   Folder (it copies them there from your disc again).
 
 Found a bug? Open an [issue](https://github.com/kduong-dev/brute-force-2003-reloaded/issues), say what
 you did and what happened, and attach `logs\latest.log` from Reloaded's folder.
@@ -74,9 +75,14 @@ game's files its setup comes up, a few pages with Back and Next:
    page says the space needed and free);
 3. ffmpeg, for the movies and the title's DEMOS: the page says whether it is there, can install it with
    winget, or goes on without it;
-4. the copy, with one bar and the time left (Cancel keeps what is copied, and copying again goes on);
+4. the copy, with one bar and the time left (Cancel asks first, keeps what is copied, and copying
+   again goes on);
 5. Play. The next start finds the files in the folder you chose (noted in
-   `%APPDATA%\BruteForceReloaded\saves\install.toml`) and goes straight to the title.
+   `%APPDATA%\BruteForceReloaded\saves\install.toml`) and goes straight to the title; if they aren't
+   there (a drive unplugged), the setup's first page names that folder, with Look again.
+
+OPTIONS' GAME FILES tab shows the folder, and its Game Folder copies the files from the disc into
+another one (the same pages); `--import` writes into the folder the setup chose.
 
 Or drop the `.iso` on `bf_play.exe` itself (the setup, with that disc chosen), or run
 `bf_play.exe --import "D:\Games\Brute Force.iso"` on the console, then start Reloaded

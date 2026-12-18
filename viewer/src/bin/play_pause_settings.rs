@@ -262,7 +262,7 @@ fn draw(mut commands: Commands, mut screen: ResMut<PauseSettings>, assets: Optio
     }
     up.drawn = Some(page);
     commands.entity(inner).despawn_related::<Children>();
-    options::build(&mut commands, inner, &cm, &assets.strings, &page, &settings, &video, &clocks);
+    options::build(&mut commands, inner, &cm, &assets.strings, &page, &settings, &video, &clocks, Fit::Game);
 }
 
 /// The HUD under the screen (Reloaded's own: the game has no such screen; the product owner's decision of

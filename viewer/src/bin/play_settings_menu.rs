@@ -30,7 +30,10 @@
 //! with a 15 s countdown: A keeps, B or the end puts the old window back), VSync (an ON / OFF
 //! spinner), Frame Cap and Brightness (a slider of twenty steps, 0% to 200%), which apply at once;
 //! Settings 5-8 (#511-#513) add theirs there. Gameplay's Subtitles
-//! (`Settings::subtitles`) has no row yet: it waits until #382 has subtitles to show.
+//! (`Settings::subtitles`) has no row yet: it waits until #382 has subtitles to show. And, on GAME FILES
+//! (#801, Reloaded's own), Game Folder (`Control::Folder`): the folder the game's files are read from, A on
+//! the front end's OPTIONS opening the first-run setup over the menu to copy them into another
+//! (`Leave::GameFolder`; play_menu.rs `change_folder`, play_setup.rs `open_change`).
 //!
 //! What the takes show the game's settings pages do (507-spec.md), and so the screen does:
 //!  * it opens at once, no slide and no fade but the title's typing (its first letter at +0.125 s)
@@ -73,7 +76,7 @@
 //!
 //! Test hooks: play_menu.rs's BF_MENU_PRESS (with `x`, `tab_next`, `tab_prev` and holds,
 //! `right@2.0:1.5`) and BF_MENU_SCREEN=options with BF_MENU_PICK=<tab> (TABS' order: 0 AUDIO ..
-//! 4 LANGUAGE); play_settings.rs's BF_SETTINGS_LOG prints each change the screen makes, and
+//! 4 LANGUAGE, 5 GAME FILES); play_settings.rs's BF_SETTINGS_LOG prints each change the screen makes, and
 //! BF_VIDEO_LOG (play_video.rs) what the Video tab applies, asks and answers.
 //!
 //! **Two hosts, one screen** (#514): the front end's OPTIONS (play_menu.rs: `Menu::options` is the
@@ -236,6 +239,10 @@ pub(super) enum Control {
     /// aren't one setting's: Window Mode, Resolution and Monitor stage a choice that A applies (play_video.rs
     /// `Video`), Frame Cap's own list acts at once. Drawn and stepped as a spinner is.
     Video(Field),
+    /// Game Folder (#801, `GAME_FOLDER`): the folder the game's files are read from, shown as a spinner's
+    /// value without its arrows (`folder_word`); A (or a click on it) opens the first-run setup over the menu
+    /// to copy them into another (`folder_pressed`), Left and Right do nothing, X leaves it.
+    Folder,
 }
 
 /// A row of the screen: its label, its control and its description (one for the row, or one for
@@ -440,25 +447,35 @@ const VIBRATION: Row = Row {
 /// (`PROFILE_TAB`, #744). The voice mask, the description item's own text (h_e458aa9a), isn't Reloaded's.
 static PROFILE_ROWS: [Row; 5] = [PROFILE_AIMING, TRIGGER_SETUP, THUMBSTICK_SETUP, LOOK_SENSITIVITY, VIBRATION];
 
+/// Game Folder (#801, Reloaded's own row and words: the game has no such option, its files being on the
+/// disc): where the game's files are read from, and A to copy them from the disc into another folder through
+/// the first-run setup's pages (play_setup.rs `open_change`). Its description is made in `folder_about`.
+const GAME_FOLDER: Row = Row { label: Say::Demo("Game Folder:"), control: Control::Folder, about: &[] };
+
 /// The tabs, in the order of the settings file's sections (play_settings.rs; the ticket's Audio,
-/// Video, Gameplay, Controls, Language), with their rows. The words are the demo's own, in
+/// Video, Gameplay, Controls, Language), with their rows, then GAME FILES (#801: Game Folder, which is no
+/// setting of the file's but the saves' install file's, play_saves.rs `GameFiles`). The words are the demo's own, in
 /// capitals as OPTIONS' buttons are (the game's "Audio" h_fa62c085 and "Controls" h_f403ec07 are
 /// debug labels). Video's rows are the ticket's six (#509): Window Mode, Resolution, Monitor, VSync,
 /// Frame Cap and Brightness. Gameplay's rows are the six the product owner picked (#506's decisions 4 and 5,
 /// #510): the game's AIMING and Look Sensitivity, the demo's Mouse Sensitivity and its three toggles
-/// (Subtitles waits for #382). Six is all the screen shows without scrolling (`SHOWN`).
-pub(super) static TABS: [Tab; 5] = [
+/// (Subtitles waits for #382). Six is all the screen shows without scrolling (`SHOWN`). The strip has room for
+/// five words (from x 80 to 530 with 20 between): today four show, the two without rows staying hidden; before
+/// CONTROLS and LANGUAGE get rows, Game Folder moves to another tab (a seventh, scrolled row) or the words
+/// shrink (`the_tab_strip_fits`).
+pub(super) static TABS: [Tab; 6] = [
     Tab { name: "AUDIO", rows: &[MASTER, SOUND_EFFECTS, MUSIC, SPEECH] },
     Tab { name: "VIDEO", rows: &[WINDOW_MODE, RESOLUTION, MONITOR, VSYNC, FRAME_CAP, BRIGHTNESS] },
     Tab { name: "GAMEPLAY", rows: &[AIMING, LOOK_SENSITIVITY, MOUSE_SENSITIVITY, FIRST_PERSON, HUD, HELP_LINE] },
     Tab { name: "CONTROLS", rows: &[] },
     Tab { name: "LANGUAGE", rows: &[] },
+    Tab { name: "GAME FILES", rows: &[GAME_FOLDER] },
 ];
 
 /// The page that is PROFILE OPTIONS (#744): a `Page::tab` past `TABS`' (a test holds it to their count), whose
 /// rows are `PROFILE_ROWS`, drawn as the game's page (its panel, its typed title, no tab strip, its own
 /// legends) for the campaign path's New Profile (play_campaign_menus.rs).
-pub(super) const PROFILE_TAB: usize = 5;
+pub(super) const PROFILE_TAB: usize = 6;
 
 /// The rows of tab `tab`: `TABS`' own, or PROFILE OPTIONS' on `PROFILE_TAB`.
 fn rows_of(tab: usize) -> &'static [Row] {
@@ -876,7 +893,7 @@ fn hit(at: Vec2, l: &Layout) -> Option<Hit> {
                 Control::Slider { .. } => Part::Bar(at.x),
                 Control::Spinner { .. } | Control::Video(_) if at.x < CONTROL_X + ARROW_SIZE => Part::Back,
                 Control::Spinner { .. } | Control::Video(_) if at.x >= CONTROL_X + CONTROL_SIZE.x - ARROW_SIZE => Part::On,
-                Control::Spinner { .. } | Control::Video(_) => Part::Value,
+                Control::Spinner { .. } | Control::Video(_) | Control::Folder => Part::Value,
             }
         };
         return Some(Hit::Row(row, part));
@@ -987,6 +1004,8 @@ fn step_value(commands: &mut Commands, sfx: &Sfx, p: &mut OptionsParams, row: &R
             return;
         }
         Control::Video(_) => next.frame_cap = video::cap_step(next.frame_cap, dir),
+        // (a folder isn't stepped: A changes it, `folder_pressed`)
+        Control::Folder => return,
     }
     let stored = store(p, next, tab);
     stored_sound(commands, sfx, stored);
@@ -1075,8 +1094,9 @@ fn reset_tab(settings: &Settings, tab: usize) -> Settings {
             Control::Slider { get, set, .. } => set(&mut next, get(&defaults)),
             Control::Spinner { get, set, .. } => set(&mut next, get(&defaults)),
             Control::Video(Field::Cap) => next.frame_cap = defaults.frame_cap,
-            // (the window's three are staged, not settings: `reset` stages them)
-            Control::Video(_) => {}
+            // (the window's three are staged, not settings: `reset` stages them; the game's folder is the
+            // install file's, which X leaves alone)
+            Control::Video(_) | Control::Folder => {}
         }
     }
     next
@@ -1087,7 +1107,7 @@ fn reset_tab(settings: &Settings, tab: usize) -> Settings {
 /// label button's FUN_00109660, the controller's FUN_00106020: the page kept and closed, the select
 /// sound h_e6b8bf54 once), and its options pages never send the error event (507-code-answers.md
 /// answer 2).
-fn act(commands: &mut Commands, sfx: &Sfx, p: &mut OptionsParams, row: &Row, tab: usize) {
+fn act(commands: &mut Commands, sfx: &Sfx, p: &mut OptionsParams, row: &Row, tab: usize, fit: Fit) -> Leave {
     match row.control {
         Control::Spinner { .. } => step_value(commands, sfx, p, row, 1, tab),
         // (Window Mode, Resolution and Monitor: A applies the three rows' choices and asks to keep them; a choice the
@@ -1101,7 +1121,22 @@ fn act(commands: &mut Commands, sfx: &Sfx, p: &mut OptionsParams, row: &Row, tab
         }
         Control::Video(_) => step_value(commands, sfx, p, row, 1, tab),
         Control::Slider { .. } => play(commands, sfx, SND_ERROR),
+        Control::Folder => return folder_pressed(commands, sfx, fit),
     }
+    Leave::Stay
+}
+
+/// Game Folder's A (#801, Reloaded's own): on the front end's OPTIONS (`Fit::Menu`), with files the setup
+/// can change (play_setup.rs `current_copy`: a player's copy), the select sound and `Leave::GameFolder`, its
+/// host opening the setup over the menu (play_menu.rs `change_folder`); over the paused game (its files are
+/// being read), or with files it can't change (a test hook's folder, the developers' copy), the error sound.
+fn folder_pressed(commands: &mut Commands, sfx: &Sfx, fit: Fit) -> Leave {
+    if fit == Fit::Menu && super::super::setup::current_copy().is_ok() {
+        play(commands, sfx, SND_SELECT);
+        return Leave::GameFolder;
+    }
+    play(commands, sfx, SND_ERROR);
+    Leave::Stay
 }
 
 /// The "Keep these settings?" box's input (#509): A keeps the change (it goes into the settings, which
@@ -1180,6 +1215,10 @@ pub(crate) enum Leave {
     /// PROFILE OPTIONS' A, Accept (FUN_00106020: the page kept and closed, the select sound): the host saves
     /// the options and goes on (#744, play_campaign_menus.rs); the OPTIONS sheet's A acts on its row instead
     Accept,
+    /// Game Folder's A (#801, `folder_pressed`): the front end's host puts the first-run setup up over the
+    /// menu, and comes back to the screen as it was when it closes (play_menu.rs `change_folder`); the
+    /// other hosts never get it
+    GameFolder,
 }
 
 /// The screen's input this frame (its host calls it every frame the screen is up, a press or not,
@@ -1243,7 +1282,10 @@ pub(super) fn input(commands: &mut Commands, page: &mut Page, asked: &Asked, hel
             return Leave::Accept;
         }
         if let Some(row) = rows.get(page.row) {
-            act(commands, sfx, p, row, page.tab);
+            let left = act(commands, sfx, p, row, page.tab, fit);
+            if left != Leave::Stay {
+                return left;
+            }
         }
     }
     if asked.back {
@@ -1299,6 +1341,10 @@ fn mouse(commands: &mut Commands, page_now: &mut Page, sfx: &Sfx, p: &mut Option
             Some(Hit::Row(row, part)) => {
                 select(commands, sfx, page_now, &mut p.clocks, row);
                 let Some(r) = rows.get(row) else { return Leave::Stay };
+                // (Game Folder's value is its button: a click on it is A)
+                if matches!(r.control, Control::Folder) && part != Part::Label {
+                    return folder_pressed(commands, sfx, fit);
+                }
                 match part {
                     Part::Label => {}
                     Part::Back => step_value(commands, sfx, p, r, -1, page.tab),
@@ -1316,7 +1362,10 @@ fn mouse(commands: &mut Commands, page_now: &mut Page, sfx: &Sfx, p: &mut Option
                     return Leave::Accept;
                 }
                 if let Some(r) = rows.get(page.row) {
-                    act(commands, sfx, p, r, page.tab);
+                    let left = act(commands, sfx, p, r, page.tab, fit);
+                    if left != Leave::Stay {
+                        return left;
+                    }
                 }
             }
             Some(Hit::Legend(Legend::Back)) => {
@@ -1453,6 +1502,42 @@ fn video_about(field: Field, video: &Video) -> String {
     format!("{base}\n{then}")
 }
 
+/// `word` with its start cut off, "..." in its place, until it is no wider than `width` in `record`: a folder's
+/// path keeps its end, the folder's own name (Game Folder's value, `folder_word`).
+fn fit_tail(word: &str, width: f32, record: &Record) -> String {
+    if record.measure(word) <= width {
+        return word.to_string();
+    }
+    let chars: Vec<char> = word.chars().collect();
+    (1..chars.len()).map(|cut| format!("...{}", chars[cut..].iter().collect::<String>())).find(|w| record.measure(w) <= width)
+        .unwrap_or_else(|| "...".to_string())
+}
+
+/// Game Folder's value (#801): the folder the game's files are read from (play_setup.rs `current_copy`), its
+/// start cut off to fit the control's box (`fit_tail`); "-" for files the setup can't change.
+fn folder_word(record: &Record) -> String {
+    match super::super::setup::current_copy() {
+        Ok(folder) => fit_tail(&bf_viewer::game_dir::shown(&folder), CONTROL_SIZE.x, record),
+        Err(_) => "-".to_string(),
+    }
+}
+
+/// Game Folder's description (#801, Reloaded's own words), three lines, as many as the description's box
+/// holds above the legends: that the game's files are in the folder they are read from, that folder on a line
+/// of its own (its start cut off to the box's `width` in `record`, `fit_tail`), and what A does: on the front
+/// end's OPTIONS, copy them from the disc into another folder (the first-run setup's pages); over the paused
+/// game, that the folder is changed from the main menu's OPTIONS. For files the setup can't change, why
+/// (play_setup.rs `current_copy`).
+fn folder_about(fit: Fit, width: f32, record: &Record) -> String {
+    match super::super::setup::current_copy() {
+        Ok(folder) => {
+            let what = if fit == Fit::Menu { "A copies them from your disc into another folder." } else { "Change the folder from the main menu's OPTIONS." };
+            format!("The game's files are in:\n{}\n{what}", fit_tail(&bf_viewer::game_dir::shown(&folder), width, record))
+        }
+        Err(why) => why,
+    }
+}
+
 /// The seconds the "Keep these settings?" box shows are `video.seconds_left()`: its message (the demo's own).
 fn keep_message(seconds: u32) -> String {
     format!("Keep these settings?\n\nThe old ones come back in {seconds} s.")
@@ -1519,10 +1604,10 @@ fn arrow_tint(arrows: &Pulse) -> Color {
 /// Lay the screen out (play_menu.rs `build`, when the menu or the settings change): OPTIONS' panel
 /// and typed title, the tab strip, the open tab's rows shown with their controls, the marks of more
 /// rows, the selected row's description, the legends. The colours are the clocks' now (`animate`
-/// keeps them so).
+/// keeps them so). `fit` is the host's (Game Folder's description says what A does there: `folder_about`).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn build(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, page: &Page, settings: &Settings,
-                    video: &Video, clocks: &Clocks) {
+                    video: &Video, clocks: &Clocks, fit: Fit) {
     // (the "Keep these settings?" box takes the whole screen, as the pause menu's boxes do: the page is
     // not drawn behind it, #509)
     if video.asking() {
@@ -1553,13 +1638,14 @@ pub(super) fn build(commands: &mut Commands, screen: Entity, cm: &CampaignMenus,
     if let (Some(row), Some(item)) = (rows.get(page.row), profile.items.iter().find(|i| i.name == I_ABOUT)) {
         let about = match row.control {
             Control::Spinner { get, .. } => row.about.get(get(settings)).or(row.about.first()),
-            Control::Slider { .. } | Control::Video(_) => row.about.first(),
-        };
-        let text = match row.control {
-            Control::Video(field) if field.is_tried() => video_about(field, video),
-            _ => about.map(|s| s.text(strings)).unwrap_or_default(),
+            Control::Slider { .. } | Control::Video(_) | Control::Folder => row.about.first(),
         };
         let st = style(item.style);
+        let text = match row.control {
+            Control::Video(field) if field.is_tried() => video_about(field, video),
+            Control::Folder => folder_about(fit, item.size.x, fonts::record_of(&st)),
+            _ => about.map(|s| s.text(strings)).unwrap_or_default(),
+        };
         let nodes = endmenu::text_item(commands, screen, profile.at, item, &st, &text, None, 0.0);
         for (k, &e) in nodes.iter().enumerate() {
             if !(k == 0 && st.fill.is_some()) {
@@ -1645,11 +1731,18 @@ fn row_nodes(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, string
                     commands.entity(e).insert(text);
                 }
             }
+            Control::Folder => {
+                // (the value without arrows: A, not Left and Right, changes it)
+                if let Some(&e) = endmenu::text_item(commands, screen, Vec2::ZERO, &boxed(corner, CONTROL_SIZE), &value_style, &folder_word(value_record),
+                                                     Some(vec![colour]), 0.0).last() {
+                    commands.entity(e).insert(text);
+                }
+            }
             Control::Spinner { .. } | Control::Video(_) => {
                 let word = match row.control {
                     Control::Spinner { choices, get, .. } => choices.get(get(settings)).map(|s| s.text(strings)).unwrap_or_default(),
                     Control::Video(field) => video_word(field, video, settings, value_record),
-                    Control::Slider { .. } => String::new(),
+                    Control::Slider { .. } | Control::Folder => String::new(),
                 };
                 if let Some(&e) = endmenu::text_item(commands, screen, Vec2::ZERO, &boxed(corner, CONTROL_SIZE), &value_style, &word,
                                                      Some(vec![colour]), 0.0).last() {
@@ -1747,7 +1840,7 @@ impl Frame<'_, '_> {
             p.step(dt);
         }
         match rows_of(page.tab).get(page.row).map(|r| r.control) {
-            Some(Control::Spinner { .. } | Control::Video(_)) => {
+            Some(Control::Spinner { .. } | Control::Video(_) | Control::Folder) => {
                 clocks.arrows.step(dt);
                 clocks.bar = Pulse::START;
             }
@@ -2025,6 +2118,7 @@ mod tests {
                 Control::Slider { set, .. } => set(&mut s, 0.25),
                 Control::Spinner { get, set, choices } => set(&mut s, spin(get(&base), choices.len(), 1)),
                 Control::Video(_) => panic!("the Gameplay tab has no Video row"),
+                Control::Folder => panic!("the Gameplay tab has no Game Folder row"),
             }
             let mut want = [false; 7];
             want[i] = true;
@@ -2162,6 +2256,7 @@ mod tests {
                 Control::Slider { set, .. } => set(&mut s, 0.25),
                 Control::Spinner { get, set, choices } => set(&mut s, spin(get(&base), choices.len(), 1)),
                 Control::Video(_) => panic!("PROFILE OPTIONS has no Video row"),
+                Control::Folder => panic!("PROFILE OPTIONS has no Game Folder row"),
             }
             assert_eq!(Settings { profile: base.profile, ..s.clone() }, base, "row {i} moves the profile's options alone");
             let p = s.profile;
@@ -2390,14 +2485,19 @@ mod tests {
         assert!(box_legends(&GameMenus::default()).is_empty());
     }
 
-    /// The tabs: AUDIO, VIDEO and GAMEPLAY have rows today, so they show, in TABS' order; all five's words
-    /// fit across the panel's inside (to the description box's right edge, 530) with their gaps.
+    /// The tabs: AUDIO, VIDEO, GAMEPLAY and GAME FILES (#801) have rows today, so they show, in TABS' order,
+    /// and their words fit across the panel's inside (to the description box's right edge, 530) with their
+    /// gaps; so do the five settings tabs' words, for when CONTROLS and LANGUAGE get rows (six don't: TABS' note).
     #[test]
-    fn the_tab_strip_fits_five() {
-        assert_eq!(shown_tabs(), [0, 1, 2]);
-        let words: f32 = TABS.iter().map(|t| tab_record().measure(t.name)).sum();
-        let right = TAB_AT.x + words + TAB_GAP * (TABS.len() - 1) as f32;
+    fn the_tab_strip_fits() {
+        assert_eq!(shown_tabs(), [0, 1, 2, 5]);
+        let (_, x, w) = *tab_boxes().last().unwrap();
+        assert!(x + w <= 530.0, "{}", x + w);
+        let words: f32 = TABS[..5].iter().map(|t| tab_record().measure(t.name)).sum();
+        let right = TAB_AT.x + words + TAB_GAP * 4.0;
         assert!(right <= 530.0, "{right}");
+        let all: f32 = TABS.iter().map(|t| tab_record().measure(t.name)).sum();
+        assert!(TAB_AT.x + all + TAB_GAP * 5.0 > 530.0, "six fit now: TABS' note can go");
     }
 
     /// The screen opens on the first tab with rows, its first row, every clock at its start; a tab

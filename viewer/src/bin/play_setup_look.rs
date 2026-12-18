@@ -441,20 +441,56 @@ pub fn show_live(world: &mut World, drawn: &Drawn, live: &Live) {
 }
 
 /// What the mouse did to the buttons since the last call (Bevy's `Interaction`, which its UI sets from the
-/// cursor): the button a press began on, and the one the cursor came onto, by id.
+/// cursor): the button a click ended on (`heard`: the button is let go of over it, as Windows' own buttons
+/// act), and the one the cursor came onto, by id.
 pub fn mouse(world: &mut World, drawn: &mut Drawn) -> (Option<&'static str>, Option<&'static str>) {
-    let (mut pressed, mut hovered) = (None, None);
+    let (mut clicked, mut hovered) = (None, None);
     for (i, (id, node, _)) in drawn.buttons.iter().enumerate() {
         let now = world.get::<Interaction>(*node).copied().unwrap_or(Interaction::None);
         let before = std::mem::replace(&mut drawn.seen[i], now);
-        match (before, now) {
-            (Interaction::Pressed, _) => {}
-            (_, Interaction::Pressed) => pressed = Some(*id),
-            (Interaction::None, Interaction::Hovered) => hovered = Some(*id),
-            _ => {}
+        match heard(before, now) {
+            Some(Heard::Clicked) => clicked = Some(*id),
+            Some(Heard::Hovered) => hovered = Some(*id),
+            None => {}
         }
     }
-    (pressed, hovered)
+    (clicked, hovered)
+}
+
+/// What a button's `Interaction` going from `before` to `now` says (`mouse`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Heard {
+    /// pressed and let go of over it: a click (#801's review: a button acts on the release, so a Browse
+    /// dialog opens after Bevy has seen the button let go of, and the dialog, which takes the mouse while it
+    /// is up, can't keep Bevy from seeing the next click)
+    Clicked,
+    /// the cursor came onto it
+    Hovered,
+}
+
+/// `mouse`'s rule: Pressed then Hovered (Bevy's UI sets a pressed button back to Hovered when the button is
+/// let go of over it, and to None elsewhere) is a click; None then Hovered the cursor coming onto it; the
+/// rest nothing (a press beginning is drawn, `paint`, and does nothing yet).
+pub fn heard(before: Interaction, now: Interaction) -> Option<Heard> {
+    match (before, now) {
+        (Interaction::Pressed, Interaction::Hovered) => Some(Heard::Clicked),
+        (Interaction::None, Interaction::Hovered) => Some(Heard::Hovered),
+        _ => None,
+    }
+}
+
+/// Forgets the mouse's state of every button (`Interaction` and what `mouse` saw back to None), so a press
+/// Bevy saw begin, and whose release a dialog took, leaves no button held (play_setup.rs, as a Browse
+/// dialog closes).
+pub fn forget_mouse(world: &mut World, drawn: &mut Drawn) {
+    for (i, (_, node, _)) in drawn.buttons.iter().enumerate() {
+        if let Some(mut interaction) = world.get_mut::<Interaction>(*node) {
+            if *interaction != Interaction::None {
+                *interaction = Interaction::None;
+            }
+        }
+        drawn.seen[i] = Interaction::None;
+    }
 }
 
 /// The node of the button `id`, if the page has one (the BF_TEST_SETUP hook's `click:` and `hover:` set

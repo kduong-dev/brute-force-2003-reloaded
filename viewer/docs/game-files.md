@@ -59,8 +59,9 @@ The data folder is the first of these with `common.tgz` in it (`game_dir::Lookup
    run says so (below) and looks no further, though another place has the files. Empty is unset.
 2. **The player's copy:** the folder the first-run setup put it in, when that isn't `game` beside the
    exe (#801, `Source::Chosen`: the saves' install file's `[game-files] folder`, read as bf_play starts,
-   play_saves.rs `start`, and set for the run's lookup, `game_dir::choose`; [setup.md](setup.md), "Where
-   the choice is kept"), then **`game\data` beside the exe** (`std::env::current_exe`'s folder); or,
+   play_saves.rs `start`, before `--import`, which writes there, and set for the run's lookup,
+   `game_dir::choose`; [setup.md](setup.md), "Where the choice is kept"; OPTIONS' Game Folder changes it,
+   setup.md "OPTIONS' Game Folder"), then **`game\data` beside the exe** (`std::env::current_exe`'s folder); or,
    instead of both, the folder **`BF_GAME_DIR`** names (#763: where a test's import writes, and then
    plays from). bf_level and bf_viewer have no saves, so no chosen folder: `game` beside their exe.
 3. **`..\Brute Force\data` beside the crate**, by `CARGO_MANIFEST_DIR`. It is read as the run starts:
@@ -138,8 +139,10 @@ window, checks it, lets the player choose the folder the files go in (`game\` be
 and copies them there; once the files are in, its Play runs the boot again in the same run and the menu
 comes in (no restart). A refused image or folder has its words on its page. An image named on the command
 line (an `.iso` dropped on the exe) puts the setup up with it as the boot starts; with the files there
-already, its first page offers Play now. All of it is in [setup.md](setup.md), and the import under it
-in [import.md](import.md), "On the screen: the setup".
+already, its first page offers Play now. When the install file names a folder and the files aren't in
+it (a drive unplugged, the folder moved), the first page names that folder and what is wrong, with Look
+again (#801's review). All of it is in [setup.md](setup.md), and the import under it in
+[import.md](import.md), "On the screen: the setup".
 
 A data folder that's there but **doesn't read** (`Game::load` fails: a broken `common.tgz`) is said the
 same way, "Brute Force Reloaded can't read the game's files", with the folder and the error's words: a
@@ -157,7 +160,8 @@ music`. Each loader still says what it didn't find, as before. A whole copy prin
 
 The schedule is the one Reloaded had without it: the setup is put up and run (its input, the drops and
 the import's progress read) by `finish_boot` (an exclusive system already in `Update`'s boot chain),
-with no system of its own.
+with no system of its own. OPTIONS' Game Folder puts it up over the menu through play_menu.rs
+`change_folder`, the one system it adds (setup.md, "Input").
 
 ## Test hooks
 

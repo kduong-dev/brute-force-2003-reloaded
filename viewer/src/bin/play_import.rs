@@ -4,10 +4,10 @@
 //! refusal).
 //!
 //! **The ways in:**
-//!  * `bf_play --import <image>` (`console`): on the console, before anything else (no window, no
-//!    settings file, no saves, no game file read): it says what the image is and how the copy goes, and
-//!    exits with 0 once the files are in, 1 when the image is refused or the copy stops, 2 with no image
-//!    named. For the README and the tests.
+//!  * `bf_play --import <image>` (`console`): on the console, before anything else but the saves' install
+//!    file (no window, no settings file, no game file read): it says what the image is and how the copy
+//!    goes, and exits with 0 once the files are in, 1 when the image is refused or the copy stops, 2 with
+//!    no image named. For the README and the tests.
 //!  * `bf_play <image>` (`named`): an image named first on the command line, as Explorer starts an exe
 //!    that an image is dropped on. A run of the front end opens the first-run setup with it (play_menu.rs
 //!    `start_boot`, play_setup.rs: the image checked at once, the pages as without it); a run that starts a
@@ -19,12 +19,14 @@
 //!  * any of these with a folder the disc was copied into, as with an image.
 //!
 //! **Where**: the setup's copy writes the folder its third page settled (`Running::start`; play_setup.rs
-//! checks it first). `--import` writes `target`: BF_GAME_DIR's folder (game_dir.rs `GAME_HOOK`), else
-//! `game` beside the exe, never the folder a setup chose (the console's import reads no saves). Never
-//! beside an exe in a cargo build's folder (`target\debug`, with its `.fingerprint` and `deps`), nor one
-//! under a cargo target folder or the `.cargo` folder (the build slots, main's baseline copies in
-//! `.cargo\target\bf_main`): every later run of that exe would read it (#762's and #763's reviews;
-//! `cargo_build`, which the setup's folder check uses too: `with_builds`). BF_GAME_DIR names another.
+//! checks it first). `--import` writes `target`: BF_GAME_DIR's folder (game_dir.rs `GAME_HOOK`), else the
+//! folder a setup chose (game_dir.rs `chosen`: play.rs reads the saves' install file before the console's
+//! import, #801's review, so a player whose files are on another drive fills that folder, as #764's
+//! "run --import again" means), else `game` beside the exe. Never beside an exe in a cargo build's folder
+//! (`target\debug`, with its `.fingerprint` and `deps`), nor one under a cargo target folder or the
+//! `.cargo` folder (the build slots, main's baseline copies in `.cargo\target\bf_main`), nor a chosen
+//! folder there: every later run of that exe would read it (#762's and #763's reviews; `cargo_build`,
+//! which the setup's folder check uses too: `with_builds`). BF_GAME_DIR names another.
 //!
 //! **On the screen** (`Running`): the import runs on a thread of its own (it reads 1.2 GB) and the setup's
 //! copy page shows what it says each frame (`Status`): the step, a bar, the file being copied, the time
@@ -83,8 +85,9 @@ pub fn with_builds(dir: &Path) -> bool {
     dir.ancestors().filter(|a| !a.as_os_str().is_empty()).any(cargo_build)
 }
 
-/// Where the import writes: BF_GAME_DIR's folder, else `game` beside the exe, but not beside a cargo
-/// build's exe (the module notes). Else why not, as a message's lines.
+/// Where the import writes: BF_GAME_DIR's folder, else the folder a setup chose (game_dir.rs `chosen`, from
+/// the saves' install file), else `game` beside the exe, but neither with the builds (the module notes).
+/// Else why not, as a message's lines.
 pub fn target() -> Result<PathBuf, Vec<(Kind, String)>> {
     target_of(&Lookup::current())
 }
@@ -93,6 +96,16 @@ pub fn target() -> Result<PathBuf, Vec<(Kind, String)>> {
 fn target_of(l: &Lookup) -> Result<PathBuf, Vec<(Kind, String)>> {
     if let Some(game) = &l.game {
         return Ok(game.clone());
+    }
+    if let Some(chosen) = &l.chosen {
+        if with_builds(chosen) {
+            return Err(vec![(Kind::Title, "That folder is kept with Reloaded's builds".into()),
+                            (Kind::Text, format!("The folder the setup chose for the game's files is in a folder cargo builds Reloaded into, \
+                                                  and every later build would read the game's files from it. Set {GAME_HOOK} to the folder to \
+                                                  import into:")),
+                            (Kind::Path, game_dir::shown(chosen))]);
+        }
+        return Ok(chosen.clone());
     }
     let Some(dir) = &l.exe_dir else {
         return Err(vec![(Kind::Title, "Reloaded can't tell where its exe is".into()),
@@ -530,9 +543,10 @@ mod tests {
         assert_eq!(named_in(os(&[])), None);
     }
 
-    /// Where an import writes: BF_GAME_DIR's folder over the exe's `game`; never beside a cargo build's
-    /// exe (its `.fingerprint` and `deps`), nor one under a cargo target folder (its `CACHEDIR.TAG`) or a
-    /// `.cargo` folder (main's baseline copies), which says to name a folder.
+    /// Where an import writes: BF_GAME_DIR's folder over the one a setup chose, and that over the exe's
+    /// `game` (#801's review: `--import` fills the chosen folder); never beside a cargo build's exe (its
+    /// `.fingerprint` and `deps`), nor one under a cargo target folder (its `CACHEDIR.TAG`) or a `.cargo`
+    /// folder (main's baseline copies), nor a chosen folder there, which says to name a folder.
     #[test]
     fn where_it_writes() {
         let dir = std::env::temp_dir().join(format!("bf_play_import_test_{}", std::process::id()));
@@ -547,6 +561,10 @@ mod tests {
         assert_eq!(target_of(&named).unwrap(), dir.join("scratch/game"));
         let player = Lookup { exe_dir: Some(dir.join("BruteForceReloaded")), ..Default::default() };
         assert_eq!(target_of(&player).unwrap(), dir.join("BruteForceReloaded").join(GAME));
+        let chosen = Lookup { chosen: Some(PathBuf::from(r"E:\Games\Brute Force")), ..player.clone() };
+        assert_eq!(target_of(&chosen).unwrap(), PathBuf::from(r"E:\Games\Brute Force"));
+        assert_eq!(target_of(&Lookup { game: Some(dir.join("scratch/game")), ..chosen.clone() }).unwrap(), dir.join("scratch/game"));
+        assert!(target_of(&Lookup { chosen: Some(build.join("game")), ..player.clone() }).is_err(), "a chosen folder with the builds");
         for kept in [".cargo/target/bf_main", "slot/release/examples"] {
             std::fs::create_dir_all(dir.join(kept)).unwrap();
         }

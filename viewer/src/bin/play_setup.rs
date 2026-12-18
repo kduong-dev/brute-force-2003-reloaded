@@ -3,12 +3,16 @@
 //! files that don't read, and when an image is named on the command line (an .iso dropped on the exe:
 //! play_import.rs `named`). The import machinery is #763's, #764's and #790's (play_import.rs `Running`:
 //! the copy, the movies, the Game Demos launcher); this is its front: six pages with Back and Next, in
-//! Reloaded's own words, drawn in the front end's look (play_setup_look.rs).
+//! Reloaded's own words, drawn in the front end's look (play_setup_look.rs). OPTIONS' Game Folder opens
+//! it over the menu too (`open_change`: below).
 //!
 //! **The pages** (`Page`):
 //!  1. **Welcome**: what Reloaded needs (the player's own disc: the European one, the one it is made and
 //!     tested with; the room; ffmpeg) and what the setup does. When the boot found files that don't read,
-//!     it says so first; when an image was named and the game's files are there, it offers to play.
+//!     it says so first; when an image was named and the game's files are there, it offers to play. When
+//!     the saves' install file names a folder and the files aren't in it (`Came::Gone`: #801's review, an
+//!     unplugged drive), it names that folder and what is wrong with it, with Look again (the boot reads
+//!     again) beside Next.
 //!  2. **The disc**: Browse for an image (.iso) or for a folder the disc was copied into (Windows' own
 //!     dialogs, through `rfd`), or a drop on the window; checked at once on a thread with #763's checks
 //!     (bf_viewer::import `open`, `check`), each refusal in its plain words. A disc Reloaded isn't tested
@@ -23,13 +27,14 @@
 //!     the launcher, and a folder in OneDrive, are warned of. The space needed and free is said.
 //!  4. **Movies and demos**: whether ffmpeg is there (movies.rs `find`, on a thread, looked for again every
 //!     `RECHECK` while it isn't, so one installed while the page is up is seen); without it, what goes
-//!     missing in a line, "Install with winget" (winget in a window of its own, where the player answers
-//!     its questions: the setup installs nothing by itself), the command, ffmpeg.org's way, and "Continue
-//!     without".
+//!     missing in a line, "Install with winget" (winget in a console window of its own, through cmd.exe's
+//!     `start /wait`, `winget_line`, where the player answers its questions and which stays up when winget
+//!     fails: the setup installs nothing by itself), the command, ffmpeg.org's way, and "Continue without".
 //!  5. **Copying**: one bar over the copy, the movies and the launcher (weighed by the time each takes:
-//!     `pace`), the step named, the file or movie at hand, the time left, and Cancel, which stops it as the
-//!     window's close does (#763's rule: no half-made file, and a folder without its `common.tgz` until the
-//!     copy is whole, so nothing half-made is played); "Copy again" goes on from where it stopped.
+//!     `pace`), the step named, the file or movie at hand, the time left, and Cancel, which asks first
+//!     ("Cancel the copy?", Keep copying in focus: #801's review) and then stops it as the window's close
+//!     does (#763's rule: no half-made file, and a folder without its `common.tgz` until the copy is whole,
+//!     so nothing half-made is played); "Copy again" goes on from where it stopped.
 //!  6. **Done**: what was copied and converted, what is missing and how to add it later, where the files
 //!     are and that they are remembered, and Play: the boot runs again in the same run (play_menu.rs
 //!     `finish_boot`, as after #763's import).
@@ -41,11 +46,23 @@
 //! (game_dir.rs `choose`); BF_GAME_DIR still stands for both. A run without a saves folder (a test run
 //! without BF_SAVES_DIR) keeps the choice for itself only. bf_level and bf_viewer don't read it.
 //!
+//! **OPTIONS' Game Folder** (#801, play_settings_menu.rs's GAME FILES tab; `open_change`, `Came::Change`):
+//! the game's files in use (`current_copy`: a player's copy, the chosen folder or `game` beside the exe)
+//! copied from the disc into another folder, over the menu. It opens on the folder page, the folder in use
+//! named, with the disc they came from chosen when its import manifest names one that is still there (else
+//! on the disc page, whose Back goes back to OPTIONS); the folder in use is refused; the copy, movies and
+//! launcher as above. The new folder takes over once its copy is whole (`remember` on the last page, not
+//! as the copy starts: the menu reads the files in use as the copy goes), and the old one is left as it
+//! is (the last page names it). "Back to OPTIONS" closes it: play_menu.rs runs it each frame while it is up.
+//!
 //! **Input**: the keyboard (Tab and Shift+Tab, the arrows: the focus; Enter or Space: the button in focus;
-//! Esc or Backspace: back, cancel on the copy page, quit on the first), a pad (the d-pad, A, B, START: the
-//! page's way on) and the mouse (Bevy's `Interaction` on each button: a press presses it, a hover moves
-//! the focus to it). No system of its own: play_game_files.rs `wait` runs `run` from play_menu.rs
-//! `finish_boot` each frame, so every schedule's order is the one Reloaded had without it.
+//! Esc or Backspace: back, Cancel on the copy page and Keep copying on its question, quit on the first), a
+//! pad (the d-pad, A, B, START: the page's way on, never Cancel) and the mouse (Bevy's `Interaction` on
+//! each button: a click acts when the button is let go of over it, `look::heard`, and a hover moves the
+//! focus to it; a Browse dialog's close forgets the mouse's state, as the dialog took it while it was up).
+//! No system of its own as the game starts: play_game_files.rs `wait` runs `run` from play_menu.rs
+//! `finish_boot` each frame, so every schedule's order is the one Reloaded had without it; over the menu,
+//! play_menu.rs `change_folder` runs it.
 //!
 //! **Test hooks** (viewer/docs/setup.md): a test run (play_settings.rs `private_run`) opens no dialog and
 //! runs no winget, and without `BF_TEST_SETUP` the setup goes on by itself (`auto`): Next on each page
@@ -55,7 +72,8 @@
 //!    step at a time, each once the setup is idle (no check, survey or dialog under way) and `STEP_GAP`
 //!    frames after the last: keys (`enter`, `space`, `esc`, `backspace`, `tab`, `shift+tab`, `up`, `down`,
 //!    `left`, `right`), the pad (`pad:a`, `pad:b`, `pad:start`, `pad:up` ...), the mouse (`click:<button>`,
-//!    `hover:<button>`: its `Interaction` set as the cursor sets it), `shot:<name>` (the window saved into
+//!    `hover:<button>`: its `Interaction` set as the cursor sets it, a click let go of the next frame;
+//!    the buttons are `IDS`', `stop` and `keep` the copy's question's), `shot:<name>` (the window saved into
 //!    BF_IMPORT_SHOTS' folder), `drop:<path>`, `quit`; `<step>@<n>` waits for the setup's frame n, and
 //!    `<step>@<moment>` for a page (`welcome`, `disc`, `folder`, `ffmpeg`, `copy`, `done`) or an event
 //!    (`checked`, `surveyed`, `found`, `no-ffmpeg`, `copy-25` ... `demos-50`, `refused`, `stopped`,
@@ -158,13 +176,29 @@ fn tenths(bytes: u64) -> String {
 /// the Store's source and its own agreement aren't asked of the player too). No `--accept-*-agreements`:
 /// the player answers winget's questions in its window.
 const WINGET_ARGS: [&str; 6] = ["install", "--id", movies::WINGET_ID, "--exact", "--source", "winget"];
-/// `CREATE_NEW_CONSOLE` (the process creation flag): winget runs in a window of its own, where it shows
-/// its progress and asks its questions (Reloaded's release has no console, #765).
-#[cfg(windows)]
-const CREATE_NEW_CONSOLE: u32 = 0x0000_0010;
-/// `CREATE_NO_WINDOW`: BF_TEST_WINGET's program runs without one (movies.rs's flag for ffmpeg).
+/// The title of winget's window (`winget_line`; Reloaded's own words).
+const WINGET_TITLE: &str = "Installing ffmpeg for Brute Force Reloaded";
+/// The exit code cmd.exe gives a command it can't find (9009, "is not recognized as an internal or
+/// external command"): winget isn't on the PC.
+const NOT_FOUND_CODE: i32 = 9009;
+/// `CREATE_NO_WINDOW`: a program run without a window (movies.rs's flag for ffmpeg): BF_TEST_WINGET's, and
+/// the cmd.exe that starts winget's window (`winget_line`).
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+/// The command line "Install with winget" gives cmd.exe (#801's review): `start /wait` opens winget in a
+/// console window of its own, with its own input and output (Rust's `Command` hands a child this process's
+/// handles, so a console made for winget itself stayed blank, and the release's output goes to its log,
+/// #765), and waits for it; a second cmd.exe in that window runs winget, and when winget fails says its
+/// exit code and waits for a key, so the window stays up with what winget said. The window's exit code is
+/// winget's (`start /wait` hands it on). Delayed expansion (`/v:on`, the `!rc!`) reads the code after
+/// winget ran, not as the line is read, and the outer cmd.exe has it off (`/v:off`, should the player's
+/// registry turn it on), so the `!` are left for the inner one; `/d` leaves out the player's cmd.exe AutoRun.
+fn winget_line() -> String {
+    format!("/d /v:off /c start \"{WINGET_TITLE}\" /wait cmd.exe /d /v:on /c \"winget {} & set \"rc=!errorlevel!\" & if not \"!rc!\"==\"0\" \
+             (echo. & echo winget ended with exit code !rc!. Reloaded's setup page says what to do next. & echo. & pause) & exit !rc!\"",
+            WINGET_ARGS.join(" "))
+}
 /// A stop for ffmpeg's questions that is never given: the setup waits for its look to end.
 static NEVER: AtomicBool = AtomicBool::new(false);
 
@@ -190,10 +224,14 @@ const INSTALL_ID: &str = "install";
 const LOOK_AGAIN: &str = "look-again";
 /// see `QUIT`
 const CANCEL: &str = "cancel";
+/// see `QUIT`: "Cancel the copy" under the copy page's question (`Setup::asking`)
+const STOP: &str = "stop";
+/// see `QUIT`: "Keep copying" under the copy page's question
+const KEEP: &str = "keep";
 /// see `QUIT`
 const AGAIN: &str = "again";
 /// Every button's id, for BF_TEST_SETUP's check of its steps.
-const IDS: [&str; 12] = [QUIT, BACK, NEXT, PLAY, BROWSE_IMAGE, BROWSE_DISC, BROWSE, DEFAULT, INSTALL_ID, LOOK_AGAIN, CANCEL, AGAIN];
+const IDS: [&str; 14] = [QUIT, BACK, NEXT, PLAY, BROWSE_IMAGE, BROWSE_DISC, BROWSE, DEFAULT, INSTALL_ID, LOOK_AGAIN, CANCEL, STOP, KEEP, AGAIN];
 /// The moments a BF_TEST_SETUP step may wait for, besides the pages' names (the module notes).
 const MOMENTS: [&str; 15] = ["checked", "surveyed", "found", "no-ffmpeg", "copy-25", "copy-50", "copy-75", "movies", "movies-50", "demos", "demos-50",
                              "refused", "stopped", "failed", "booting"];
@@ -264,10 +302,16 @@ impl<T: Send + 'static> Job<T> {
 enum Came {
     /// the boot found no game files
     Missing,
+    /// the boot found no game files, and the saves' install file names the folder a setup put them in
+    /// (#801's review: a returning player whose drive is unplugged): that folder
+    Gone { folder: PathBuf },
     /// the boot found them, and they didn't read: the data folder and `Game::load`'s error
     Unreadable { data: PathBuf, error: String },
     /// an image was named on the command line: with the game's folder when the files are there already
     Named { present: Option<PathBuf> },
+    /// OPTIONS' Game Folder (#801, play_settings_menu.rs): the game's files, in `current`, copied from the
+    /// disc into another folder while the menu is up (`open_change`)
+    Change { current: PathBuf },
 }
 
 /// How the folder on the third page was chosen, which the page says under it.
@@ -331,7 +375,8 @@ enum Refusal {
 impl Refusal {
     /// What the page says: what is wrong, then what to do (Reloaded's own words).
     fn lines(&self) -> Vec<(Look, String)> {
-        let choose = "Choose a folder of your own: in Documents, say, or on another drive.";
+        // (#801's review: not Documents, which OneDrive may hold)
+        let choose = "Choose another folder: C:\\Games, say, or a folder on another drive.";
         match self {
             Refusal::Builds => vec![
                 (Look::Bad, "That folder is kept with Reloaded's builds".into()),
@@ -816,6 +861,13 @@ fn moved(rows: &[(u8, bool)], at: usize, act: Act) -> usize {
     }
 }
 
+/// The button START presses (`Act::Primary`), of a page's bottom row: the right-most that can be pressed, the
+/// page's way on, but never Cancel or Cancel the copy (#801's review: START pressed during the copy, whose
+/// only right-hand button is Cancel, stopped it).
+fn way_on(nav: &[Button]) -> Option<&'static str> {
+    nav.iter().rev().find(|b| b.enabled && b.right && !matches!(b.id, CANCEL | STOP)).map(|b| b.id)
+}
+
 /// "Install with winget" (`Setup::install`): winget running in its window, how it ended, or why it didn't
 /// run.
 enum Winget {
@@ -913,8 +965,10 @@ pub struct Setup {
     status: Option<Status>,
     /// a copy on this setup has put the files in
     copied: bool,
-    /// the copy was cancelled (Cancel, Esc, B)
+    /// the copy was cancelled ("Cancel the copy" under the question Cancel asks)
     cancelled: bool,
+    /// the copy page asks "Cancel the copy?" (Cancel, Esc, B on it; #801's review: no one press stops it)
+    asking: bool,
     /// whether the folder was kept for the next start
     remembered: Option<Remembered>,
     /// the copy's pace
@@ -927,7 +981,7 @@ pub struct Setup {
     drawn_at: u32,
     /// the button in focus, by id (None: the page's own, `default_focus`)
     focus: Option<&'static str>,
-    /// a button BF_TEST_SETUP's `click:` set `Pressed`, set back the next frame
+    /// a button BF_TEST_SETUP's `click:` set `Pressed`, let go of over it at the start of the next frame
     clicked: Option<Entity>,
     /// the window's drops read so far
     drops: EventCursor<FileDragAndDrop>,
@@ -983,11 +1037,15 @@ pub fn copied(world: &World) -> bool {
 
 /// Puts the setup up on `screen` (play_menu.rs `Ui::screen`; the boot screen's pictures taken off it): for
 /// the boot's `trouble`, or for an image `named` on the command line (its check started at once). Up
-/// already (the boot after a copy found trouble again: the files didn't read), it goes back to its first
-/// page with the trouble, and a test run going on by itself ends with 1 (`game_files::fail`).
+/// already (the boot after a copy, or Look again, found trouble again: the files didn't read, or still
+/// aren't there), it goes back to its first page with the trouble, and a test run going on by itself ends
+/// with 1 (`game_files::fail`). No files where the install file says a setup put them is `Came::Gone`.
 pub fn open(world: &mut World, screen: Entity, trouble: Option<&Trouble>, named: Option<PathBuf>) {
     let came = match trouble {
-        Some(Trouble::Missing(_)) => Came::Missing,
+        Some(Trouble::Missing(_)) => match game_dir::chosen().filter(|_| game_dir::Lookup::current().game.is_none()) {
+            Some(folder) => Came::Gone { folder },
+            None => Came::Missing,
+        },
         Some(Trouble::Unreadable { data, error }) => Came::Unreadable { data: data.clone(), error: error.clone() },
         None => Came::Named { present: game_dir::find().ok().map(|d| d.parent().map_or_else(|| d.clone(), Path::to_path_buf)) },
     };
@@ -1005,44 +1063,13 @@ pub fn open(world: &mut World, screen: Entity, trouble: Option<&Trouble>, named:
         world.insert_resource(setup);
         return;
     }
-    let env = settings::Env::current();
-    let private = settings::private_run(&env).is_some();
-    let script = match std::env::var(SETUP_HOOK) {
-        Ok(text) => parse_script(&text).unwrap_or_else(|why| {
-            eprintln!("{SETUP_HOOK}: {why}");
-            std::process::exit(1)
-        }),
-        Err(_) => VecDeque::new(),
-    };
-    if script.iter().any(|(d, _)| matches!(d, Do::Shot(_))) && std::env::var_os(SHOTS_HOOK).is_none() {
-        eprintln!("{SETUP_HOOK}: its shot: steps need {SHOTS_HOOK}=<folder> to save into");
-        std::process::exit(1);
-    }
     let lookup = game_dir::Lookup::current();
     let folder = match (&lookup.game, game_dir::chosen()) {
         (Some(hook), _) => Some((hook.clone(), How::Hook)),
         (None, Some(chosen)) => Some((chosen, How::Remembered)),
         (None, None) => lookup.default_home().map(|d| (d, How::Default)),
     };
-    let mut setup = Setup {
-        frames: 0, screen, page: Page::Welcome, came, source: None, check: None, report: None, folder, surveying: None, survey: None, ffmpeg: None,
-        looking: None, looked: None, winget: None, picking: None,
-        picks: std::env::var(PICK_HOOK).ok().map(|v| v.split('|').map(|p| p.trim().to_string()).collect()),
-        copy: None, status: None, copied: false, cancelled: false, remembered: None, pace: Pace::new(Work::default()), drawn: None, drawn_page: None, drawn_at: 0,
-        focus: None, clicked: None, drops: EventCursor::default(), private, auto: private && std::env::var_os(SETUP_HOOK).is_none(), script,
-        // (the first step and the first shot once the page is on the window: #762's frame for its shot)
-        stepped: game_files::SHOT_FRAME, seen: Vec::new(),
-        shots: std::env::var_os(SHOTS_HOOK).map(|dir| Shots { dir: PathBuf::from(dir), count: 0, waiting: VecDeque::new(), next: game_files::SHOT_FRAME,
-                                                               last: None, quit: None }),
-        press: std::env::var(WAIT_HOOK).ok().and_then(|v| v.trim().parse().ok()), done_at: None, browsed: false, booting: false, leaving: None,
-        message: message_of(trouble),
-    };
-    println!("setup: up ({}){}", match &setup.came {
-        Came::Missing => "no game files".to_string(),
-        Came::Unreadable { data, .. } => format!("the game's files in {} didn't read", game_dir::shown(data)),
-        Came::Named { present: Some(home) } => format!("an image named, the game's files in {}", game_dir::shown(home)),
-        Came::Named { present: None } => "an image named".to_string(),
-    }, if setup.auto { ": a test run, which goes on by itself" } else { "" });
+    let mut setup = Setup::new(screen, came, folder, message_of(trouble));
     setup.go(Page::Welcome);
     if let Some(source) = named {
         setup.choose_disc(source);
@@ -1050,6 +1077,58 @@ pub fn open(world: &mut World, screen: Entity, trouble: Option<&Trouble>, named:
     setup.look_for_ffmpeg();
     world.insert_resource(ClearColor(look::BACKDROP));
     world.insert_resource(setup);
+}
+
+/// The game's folder in use, which OPTIONS' Game Folder may change (#801, `open_change`): the folder of
+/// the data folder the lookup reads when it is a player's copy, the setup's chosen folder or `game`
+/// beside the exe (game_dir.rs `Source::Chosen`, `Source::Exe`). Else why not, in Reloaded's own words: the
+/// run reads only BF_DATA_DIR's folder, BF_GAME_DIR names the folder (both test hooks), or the files are
+/// the developers' (`Brute Force\data` beside the source or the working folder), which the setup didn't
+/// make.
+pub fn current_copy() -> Result<PathBuf, String> {
+    let lookup = game_dir::Lookup::current();
+    if lookup.hook.is_some() {
+        return Err(format!("{} names the folder this run reads (a test hook).", game_dir::DATA_HOOK));
+    }
+    if lookup.game.is_some() {
+        return Err(format!("{GAME_HOOK} names the game's folder (a test hook)."));
+    }
+    let place = lookup.places().into_iter().find(|p| p.data.join(KEY).is_file());
+    match place {
+        Some(p) if matches!(p.source, game_dir::Source::Chosen | game_dir::Source::Exe) => {
+            Ok(p.data.parent().map_or_else(|| p.data.clone(), Path::to_path_buf))
+        }
+        Some(p) => Err(format!("Reloaded reads the developers' copy of the game's files ({}), which the setup doesn't move.", game_dir::shown(&p.data))),
+        None => Err("Reloaded can't find the game's files.".into()),
+    }
+}
+
+/// Puts the setup up for OPTIONS' Game Folder over the menu (#801; play_menu.rs runs it then, `ChangeFolder`):
+/// the game's files in use (`current_copy`) copied from the disc into another folder. It opens on its
+/// folder page when the disc they were copied from is still there (the folder's import manifest names it,
+/// bf_viewer::import `Manifest::source`: chosen and checked at once), else on its disc page. The folder in
+/// use stays the lookup's until the copy is whole (`remember` at its end), and is left as it is. False,
+/// with nothing put up, when the files in use can't be changed.
+pub fn open_change(world: &mut World, screen: Entity) -> bool {
+    let current = match current_copy() {
+        Ok(folder) => folder,
+        Err(why) => {
+            println!("setup: Game Folder: {why}");
+            return false;
+        }
+    };
+    let source = disc::read_manifest(&current).and_then(|m| m.source).map(PathBuf::from).filter(|s| s.exists());
+    println!("setup: OPTIONS' Game Folder: the game's files in {}, {}", game_dir::shown(&current),
+             source.as_ref().map_or_else(|| "their disc not known".to_string(), |s| format!("copied from {}", game_dir::shown(s))));
+    let mut setup = Setup::new(screen, Came::Change { current }, None, None);
+    setup.go(if source.is_some() { Page::Folder } else { Page::Disc });
+    if let Some(source) = source {
+        setup.choose_disc(source);
+    }
+    setup.look_for_ffmpeg();
+    world.insert_resource(ClearColor(look::BACKDROP));
+    world.insert_resource(setup);
+    true
 }
 
 /// Takes the setup down (the boot has read the files: play_menu.rs `finish_boot`, as the menu comes in; or
@@ -1075,13 +1154,56 @@ pub fn run(world: &mut World) -> Screen {
 }
 
 impl Setup {
-    /// Goes to `page`: the moment seen, the focus the page's own.
+    /// A setup on `screen` that came up for `came`, the folder on its third page `folder`, and BF_DATA_DIR's
+    /// words, if set (`message_of`), on its first: its test hooks read (a wrong BF_TEST_SETUP step ends the
+    /// run with 1, as does a `shot:` without BF_IMPORT_SHOTS), on no page yet.
+    fn new(screen: Entity, came: Came, folder: Option<(PathBuf, How)>, message: Option<(String, Vec<(Look, String)>)>) -> Setup {
+        let env = settings::Env::current();
+        let private = settings::private_run(&env).is_some();
+        let script = match std::env::var(SETUP_HOOK) {
+            Ok(text) => parse_script(&text).unwrap_or_else(|why| {
+                eprintln!("{SETUP_HOOK}: {why}");
+                std::process::exit(1)
+            }),
+            Err(_) => VecDeque::new(),
+        };
+        if script.iter().any(|(d, _)| matches!(d, Do::Shot(_))) && std::env::var_os(SHOTS_HOOK).is_none() {
+            eprintln!("{SETUP_HOOK}: its shot: steps need {SHOTS_HOOK}=<folder> to save into");
+            std::process::exit(1);
+        }
+        let setup = Setup {
+            frames: 0, screen, page: Page::Welcome, came, source: None, check: None, report: None, folder, surveying: None, survey: None, ffmpeg: None,
+            looking: None, looked: None, winget: None, picking: None,
+            picks: std::env::var(PICK_HOOK).ok().map(|v| v.split('|').map(|p| p.trim().to_string()).collect()),
+            copy: None, status: None, copied: false, cancelled: false, asking: false, remembered: None, pace: Pace::new(Work::default()), drawn: None,
+            drawn_page: None, drawn_at: 0, focus: None, clicked: None, drops: EventCursor::default(), private,
+            auto: private && std::env::var_os(SETUP_HOOK).is_none(), script,
+            // (the first step and the first shot once the page is on the window: #762's frame for its shot)
+            stepped: game_files::SHOT_FRAME, seen: Vec::new(),
+            shots: std::env::var_os(SHOTS_HOOK).map(|dir| Shots { dir: PathBuf::from(dir), count: 0, waiting: VecDeque::new(), next: game_files::SHOT_FRAME,
+                                                                   last: None, quit: None }),
+            press: std::env::var(WAIT_HOOK).ok().and_then(|v| v.trim().parse().ok()), done_at: None, browsed: false, booting: false, leaving: None,
+            message,
+        };
+        println!("setup: up ({}){}", match &setup.came {
+            Came::Missing => "no game files".to_string(),
+            Came::Gone { folder } => format!("no game files in {}, where the install file says they are", game_dir::shown(folder)),
+            Came::Unreadable { data, .. } => format!("the game's files in {} didn't read", game_dir::shown(data)),
+            Came::Named { present: Some(home) } => format!("an image named, the game's files in {}", game_dir::shown(home)),
+            Came::Named { present: None } => "an image named".to_string(),
+            Came::Change { current } => format!("their folder changed from {}", game_dir::shown(current)),
+        }, if setup.auto { ": a test run, which goes on by itself" } else { "" });
+        setup
+    }
+
+    /// Goes to `page`: the moment seen, the focus the page's own, no question up.
     fn go(&mut self, page: Page) {
         if self.page != page || !self.seen.contains(&page.name()) {
             println!("setup: page {} ({})", page.step(), page.name());
         }
         self.page = page;
         self.focus = None;
+        self.asking = false;
         self.moment(page.name());
         if page == Page::Done {
             self.done_at = Some(self.frames);
@@ -1161,12 +1283,29 @@ impl Setup {
     /// The setup's frame (`run`), its resource out of the world.
     fn frame(&mut self, world: &mut World) -> Screen {
         self.frames += 1;
+        // (BF_TEST_SETUP's click let go of over its button, as Bevy's UI sets it, on the page it began on,
+        // before anything this frame draws it again: `look::mouse` hears the click)
         if let Some(node) = self.clicked.take() {
             if let Some(mut i) = world.get_mut::<Interaction>(node) {
-                *i = Interaction::None;
+                *i = Interaction::Hovered;
+            }
+            let mouse = self.drawn.as_mut().map(|(_, drawn)| look::mouse(world, drawn));
+            if let Some((Some(id), _)) = mouse {
+                self.press(world, id);
             }
         }
+        let dialog = self.picking.is_some();
         self.poll();
+        // (a Browse dialog closed: it took the mouse while it was up, so a release Bevy didn't see leaves
+        // nothing held, #801's review)
+        if dialog && self.picking.is_none() {
+            if let Some(mut buttons) = world.get_resource_mut::<ButtonInput<MouseButton>>() {
+                buttons.reset(MouseButton::Left);
+            }
+            if let Some((_, drawn)) = self.drawn.as_mut() {
+                look::forget_mouse(world, drawn);
+            }
+        }
         if self.frames == DROP_FRAME {
             if let Some(path) = std::env::var_os(import::DROP_HOOK) {
                 let window = world.query_filtered::<Entity, With<PrimaryWindow>>().iter(world).next().unwrap_or(Entity::PLACEHOLDER);
@@ -1181,6 +1320,13 @@ impl Setup {
             self.take_drop(source);
         }
         self.start_work();
+        // (OPTIONS' Game Folder: the new folder in use once its copy is whole, on the last page)
+        if matches!(self.came, Came::Change { .. }) && self.page == Page::Done && self.remembered.is_none() {
+            if let (Some(copy), Some((_, how))) = (&self.copy, &self.folder) {
+                let (target, how) = (copy.target.clone(), *how);
+                self.remembered = Some(remember(world, &target, how));
+            }
+        }
         let content = self.content();
         self.draw(world, content);
         self.input(world);
@@ -1305,6 +1451,9 @@ impl Setup {
                     self.moment("demos-50");
                 }
             }
+            if status.end.is_some() {
+                self.asking = false;
+            }
             match &status.end {
                 Some(End::Done(..)) if self.page == Page::Copy => self.go(Page::Done),
                 Some(End::Failed { refused, .. }) => self.moment(if self.cancelled { "stopped" } else if *refused { "refused" } else { "failed" }),
@@ -1392,9 +1541,11 @@ impl Setup {
         }
     }
 
-    /// "Install with winget": winget in a window of its own (`WINGET_ARGS`), BF_TEST_WINGET's program
-    /// without one in its place; a test run without it runs nothing (the setup never installs anything
-    /// by itself on an agent's run).
+    /// "Install with winget": winget in a console window of its own, through cmd.exe's `start /wait`
+    /// (`winget_line`), BF_TEST_WINGET's program without a window in its place (with winget's arguments);
+    /// a test run without it runs nothing (the setup never installs anything by itself on an agent's run).
+    /// The cmd.exe that starts the window has none of its own, and nothing of Reloaded's output (the
+    /// release's goes to its log, #765).
     fn install(&mut self) {
         if matches!(self.winget, Some(Winget::Running(_))) {
             return;
@@ -1405,19 +1556,32 @@ impl Setup {
             self.winget = Some(Winget::NotRun(format!("A test run installs nothing: {WINGET_HOOK} names a program to run in winget's place.")));
             return;
         }
-        let program = hook.clone().unwrap_or_else(|| "winget".into());
-        let mut command = std::process::Command::new(&program);
-        command.args(WINGET_ARGS);
+        let mut command = match &hook {
+            Some(program) => {
+                let mut c = std::process::Command::new(program);
+                c.args(WINGET_ARGS);
+                println!("setup: running {} {}", program.to_string_lossy(), WINGET_ARGS.join(" "));
+                c
+            }
+            None => {
+                let mut c = std::process::Command::new("cmd.exe");
+                #[cfg(windows)]
+                {
+                    use std::os::windows::process::CommandExt;
+                    c.raw_arg(winget_line());
+                }
+                println!("setup: running cmd.exe {}", winget_line());
+                c
+            }
+        };
+        command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
-            command.creation_flags(if hook.is_some() { CREATE_NO_WINDOW } else { CREATE_NEW_CONSOLE });
+            command.creation_flags(CREATE_NO_WINDOW);
         }
-        println!("setup: running {} {}", program.to_string_lossy(), WINGET_ARGS.join(" "));
         self.winget = Some(match command.spawn() {
             Ok(child) => Winget::Running(child),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Winget::NotRun("winget isn't on this PC (Windows 10 and 11 have it with the \
-                Microsoft Store's App Installer). Download ffmpeg from ffmpeg.org instead.".into()),
             Err(e) => Winget::NotRun(format!("winget didn't start: {e}")),
         });
     }
@@ -1434,12 +1598,14 @@ impl Setup {
             Work { bytes: s.plan.as_ref().map_or(0, |p| p.need), movie_frames: if ffmpeg { s.movies.frames } else { 0 },
                    demo_frames: if ffmpeg { s.demos.frames } else { 0 }, parts: s.demos.count > 0 }
         });
-        self.remembered = Some(remember(world, &folder, how));
+        // (OPTIONS' Game Folder keeps the folder in use until the new one is whole: `frame`, on the last page)
+        self.remembered = if matches!(self.came, Came::Change { .. }) { None } else { Some(remember(world, &folder, how)) };
         let fresh = self.fresh_for(&folder);
         if fresh {
             println!("setup: the copy in {} didn't read, so every file is copied again", game_dir::shown(&folder));
         }
         self.cancelled = false;
+        self.asking = false;
         self.status = None;
         self.pace = Pace::new(work);
         for m in ["copy-25", "copy-50", "copy-75", "movies", "movies-50", "demos", "demos-50", "stopped", "failed"] {
@@ -1459,6 +1625,7 @@ impl Setup {
         }
         println!("setup: {id} on page {}", self.page.name());
         self.focus = Some(id);
+        let change = matches!(self.came, Came::Change { .. });
         match (self.page, id) {
             (_, QUIT) => {
                 world.send_event(AppExit::Success);
@@ -1469,11 +1636,24 @@ impl Setup {
                 self.moment("booting");
                 self.leaving = Some(Screen::Start);
             }
+            // (OPTIONS' Game Folder: back to OPTIONS, the new folder in use from here on: play_menu.rs takes
+            // the setup down)
+            (Page::Done, PLAY) if change => self.leaving = Some(Screen::Off),
+            (Page::Copy, PLAY) if change => self.go(Page::Done),
             (Page::Done, PLAY) | (Page::Copy, PLAY) => {
                 self.booting = true;
                 self.moment("booting");
                 self.leaving = Some(Screen::Boot);
             }
+            // (a folder that went missing, looked for again: the boot runs again, and the setup comes back
+            // with the same page if the files still aren't there)
+            (Page::Welcome, LOOK_AGAIN) => {
+                self.booting = true;
+                self.moment("booting");
+                self.leaving = Some(Screen::Boot);
+            }
+            // (OPTIONS' Game Folder, before its copy: back to OPTIONS, nothing changed)
+            (Page::Disc, BACK) if change => self.leaving = Some(Screen::Off),
             (Page::Welcome, NEXT) => self.go(Page::Disc),
             (Page::Disc, NEXT) => self.go(Page::Folder),
             (Page::Folder, NEXT) => self.go(Page::Ffmpeg),
@@ -1486,6 +1666,18 @@ impl Setup {
                 self.copy = None;
                 self.status = None;
                 self.go(Page::Folder);
+            }
+            // (Cancel asks first, the focus on Keep copying: #801's review, so no one press of Enter, A or
+            // START stops a copy)
+            (Page::Copy, CANCEL) => {
+                if self.copying() {
+                    self.asking = true;
+                    self.focus = None;
+                }
+            }
+            (Page::Copy, KEEP) => {
+                self.asking = false;
+                self.focus = None;
             }
             (_, BROWSE_IMAGE) => self.browse(world, Pick::Image),
             (_, BROWSE_DISC) => self.browse(world, Pick::DiscFolder),
@@ -1500,9 +1692,10 @@ impl Setup {
                 self.looked = None;
                 self.look_for_ffmpeg();
             }
-            (_, CANCEL) => {
-                if let Some(copy) = &self.copy {
-                    println!("setup: Cancel: stopping the copy");
+            (Page::Copy, STOP) => {
+                self.asking = false;
+                if let Some(copy) = self.copy.as_ref().filter(|_| self.copying()) {
+                    println!("setup: Cancel the copy: stopping it");
                     copy.stop();
                     self.cancelled = true;
                 }
@@ -1544,13 +1737,14 @@ impl Setup {
                 }
             }
             Act::Back => {
-                let back = [CANCEL, BACK, QUIT].into_iter().find(|id| buttons.iter().any(|(b, _, on)| b == id && *on));
+                // (on the copy's question, Keep copying; on the copy, Cancel, which asks)
+                let back = [KEEP, CANCEL, BACK, QUIT].into_iter().find(|id| buttons.iter().any(|(b, _, on)| b == id && *on));
                 if let Some(id) = back {
                     self.press(world, id);
                 }
             }
             Act::Primary => {
-                if let Some(id) = content.nav.iter().rev().find(|b| b.enabled && b.right).map(|b| b.id) {
+                if let Some(id) = way_on(&content.nav) {
                     self.press(world, id);
                 }
             }
@@ -1565,11 +1759,14 @@ impl Setup {
     }
 
     /// The button a page's focus starts on: the right-most of the bottom row that can be pressed (the way
-    /// on), unless the page asks for something first (Browse for a disc, Browse for a folder that is
-    /// refused, Install when there's no ffmpeg); else the first that can be pressed.
+    /// on; on the copy page Cancel, which asks first, and on its question Keep copying), unless the page
+    /// asks for something first (Look again when the install file's folder has gone, Browse for a disc,
+    /// Browse for a folder that is refused, Install when there's no ffmpeg); else the first that can be
+    /// pressed.
     fn default_focus(&self, content: &Content) -> Option<&'static str> {
         let can = |id: &str| content.buttons().any(|b| b.id == id && b.enabled);
         let first = match self.page {
+            Page::Welcome if matches!(self.came, Came::Gone { .. }) => Some(LOOK_AGAIN),
             Page::Disc if self.source.is_none() => Some(BROWSE_IMAGE),
             Page::Folder if !can(NEXT) && self.idle() => Some(BROWSE),
             Page::Ffmpeg if matches!(self.ffmpeg, Some(Err(_))) && self.winget.is_none() => Some(INSTALL_ID),
@@ -1651,7 +1848,8 @@ impl Setup {
                 if pressed {
                     self.clicked = Some(node);
                 }
-                // (read as the mouse's: `look::mouse` sees the press or the hover begin)
+                // (read as the mouse's: `look::mouse` sees the press or the hover begin; the press is a click
+                // once it is let go of, next frame)
                 let mouse = self.drawn.as_mut().map(|(_, drawn)| look::mouse(world, drawn));
                 if let Some((pressed, hovered)) = mouse {
                     if let Some(id) = hovered {
@@ -1827,8 +2025,12 @@ impl Setup {
     }
 
     /// The first page: what Reloaded needs and what the setup does; files that didn't read said first; with
-    /// the files there (an image named), Play.
+    /// the files there (an image named), Play. A folder the files went missing from (`Came::Gone`: an
+    /// unplugged drive) has a page of its own (`gone`).
     fn welcome(&self, c: &mut Content) {
+        if let Came::Gone { folder } = &self.came {
+            return gone(folder, c);
+        }
         let files = disc::KNOWN[0].bytes;
         let made = MOVIES_BYTES + DEMOS_BYTES;
         match &self.came {
@@ -1869,8 +2071,13 @@ impl Setup {
     /// The second page: the disc, Browse, and its check.
     fn disc_page(&self, c: &mut Content) {
         c.title = "Your Brute Force disc".into();
-        c.lines.push((Look::Text, "Choose the image of your disc (an .iso file), or the folder you copied the disc into. You can drop it on this \
-                                   window too.".into()));
+        if matches!(self.came, Came::Change { .. }) {
+            c.lines.push((Look::Text, "To put the game's files in another folder, Reloaded copies them there from your disc again. Choose its \
+                                       image (an .iso file), or the folder you copied the disc into. You can drop it on this window too.".into()));
+        } else {
+            c.lines.push((Look::Text, "Choose the image of your disc (an .iso file), or the folder you copied the disc into. You can drop it on \
+                                       this window too.".into()));
+        }
         c.lines.push(match &self.source {
             Some(s) => (Look::Field, game_dir::shown(s)),
             None => (Look::Empty, "No disc chosen yet".into()),
@@ -1901,15 +2108,29 @@ impl Setup {
                 c.after.push((Look::Note, "Choose another image or folder.".into()));
             }
         }
-        c.nav.push(Button::new(BACK, "Back"));
+        // (OPTIONS' Game Folder: this page's Back leaves the setup, `press`)
+        c.nav.push(Button::new(BACK, if matches!(self.came, Came::Change { .. }) { "Back to OPTIONS" } else { "Back" }));
         c.nav.push(Button::new(NEXT, next).right().enabled(matches!(self.report, Some(Ok(_))) && !browsing));
     }
 
     /// The third page: the folder, Browse, the space, and its check.
     fn folder_page(&self, c: &mut Content) {
         c.title = "Where the game's files go".into();
-        c.lines.push((Look::Text, "Reloaded keeps the game's files here, with the movies and demos it makes from them, and reads them from here each \
-                                   time it starts.".into()));
+        let current = match &self.came {
+            Came::Change { current } => Some(current),
+            _ => None,
+        };
+        match current {
+            Some(current) => {
+                c.lines.push((Look::Text, "The game's files are in this folder now:".into()));
+                c.lines.push((Look::Path, game_dir::shown(current)));
+                c.lines.push((Look::Text, "Choose the folder they go in instead. Reloaded copies them there from your disc, with the movies and \
+                                           demos it makes, and reads them from there once the copy is whole. The folder they are in now is left \
+                                           as it is.".into()));
+            }
+            None => c.lines.push((Look::Text, "Reloaded keeps the game's files here, with the movies and demos it makes from them, and reads them \
+                                               from here each time it starts.".into())),
+        }
         let hook = matches!(self.folder, Some((_, How::Hook)));
         match &self.folder {
             Some((folder, how)) => {
@@ -1930,13 +2151,20 @@ impl Setup {
         let browsing = self.picking.is_some();
         c.actions.push(Button::new(BROWSE, "Browse...").enabled(!hook && !browsing));
         let default = game_dir::default_home();
-        if !hook && default.as_ref().is_some_and(|d| self.folder.as_ref().is_none_or(|(f, _)| !same_folder(f, d))) {
+        if !hook && default.as_ref().is_some_and(|d| self.folder.as_ref().is_none_or(|(f, _)| !same_folder(f, d)) && current.is_none_or(|c| !same_folder(c, d))) {
             c.actions.push(Button::new(DEFAULT, "Use the usual place").enabled(!browsing));
         }
         if browsing {
             c.after.push((Look::Note, "Choose it in the window that opened.".into()));
         }
+        // (OPTIONS' Game Folder: not the folder in use)
+        let in_use = current.zip(self.folder.as_ref()).is_some_and(|(c, (f, _))| same_folder(c, f));
         let ok = match (&self.folder, self.surveyed()) {
+            _ if in_use => {
+                c.after.push((Look::Bad, "That is the folder the game's files are in now".into()));
+                c.after.push((Look::Text, "Choose another folder for them.".into()));
+                false
+            }
             (None, _) => false,
             (Some(_), None) => {
                 c.after.push((Look::Note, "Checking the folder...".into()));
@@ -1997,7 +2225,10 @@ impl Setup {
                 match winget {
                     Some(Winget::Ended(Ok(Some(0)))) => c.after.push((Look::Warn, "winget ended, and ffmpeg still isn't there: Look again in a moment, \
                                                                                     or start Reloaded again.".into())),
-                    Some(Winget::Ended(Ok(code))) => c.after.push((Look::Warn, format!("winget ended without installing it ({}): its window said why.",
+                    Some(Winget::Ended(Ok(Some(NOT_FOUND_CODE)))) => c.after.push((Look::Warn, "winget isn't on this PC (Windows 10 and 11 have it with \
+                        the Microsoft Store's App Installer). Download ffmpeg from ffmpeg.org instead.".into())),
+                    Some(Winget::Ended(Ok(code))) => c.after.push((Look::Warn, format!("winget ended without installing it ({}): its window says why, \
+                                                                                        until a key is pressed there.",
                                                                                         code.map_or("stopped".to_string(), |c| format!("exit code {c}"))))),
                     Some(Winget::Ended(Err(why))) => c.after.push((Look::Warn, format!("winget couldn't be followed: {why}"))),
                     Some(Winget::NotRun(why)) => c.after.push((Look::Warn, why.clone())),
@@ -2033,9 +2264,18 @@ impl Setup {
                 c.lines.push((Look::Note, format!("From {source}")));
                 c.lines.push((Look::Note, format!("Into {folder}")));
                 c.live = true;
-                c.after.push((Look::Note, "Cancel stops it: what is copied so far is kept, and copying again goes on from where it stopped. Reloaded \
-                                           doesn't play from the game's files until they are all in.".into()));
-                c.nav.push(Button::new(CANCEL, "Cancel").right().enabled(!self.cancelled));
+                if self.asking && !self.cancelled {
+                    // (the question Cancel asks: Keep copying at the right, where the focus starts)
+                    c.after.push((Look::Warn, "Cancel the copy?".into()));
+                    c.after.push((Look::Note, "What is copied so far is kept, and Copy again goes on from where it stopped. Reloaded doesn't play \
+                                               from the game's files until they are all in.".into()));
+                    c.nav.push(Button::new(STOP, "Cancel the copy"));
+                    c.nav.push(Button::new(KEEP, "Keep copying").right());
+                } else {
+                    c.after.push((Look::Note, "Cancel stops it: what is copied so far is kept, and copying again goes on from where it stopped. \
+                                               Reloaded doesn't play from the game's files until they are all in.".into()));
+                    c.nav.push(Button::new(CANCEL, "Cancel").right().enabled(!self.cancelled));
+                }
             }
             Some(End::Failed { lines, .. }) => {
                 let files_in = self.status.as_ref().is_some_and(|s| s.copied.is_some());
@@ -2054,9 +2294,11 @@ impl Setup {
                 c.lines.push((Look::Note, format!("Into {folder}")));
                 c.nav.push(Button::new(BACK, "Back"));
                 c.nav.push(Button::new(AGAIN, "Copy again").right());
-                // (the way on, last: the files are in, and the movies or the launcher wait)
+                // (the way on, last: the files are in, and the movies or the launcher wait; OPTIONS' Game
+                // Folder then takes the new folder as it is)
                 if files_in {
-                    c.nav.push(Button::new(PLAY, "Play without them").right());
+                    let change = matches!(self.came, Came::Change { .. });
+                    c.nav.push(Button::new(PLAY, if change { "Use it without them" } else { "Play without them" }).right());
                 }
             }
         }
@@ -2065,7 +2307,11 @@ impl Setup {
     /// The last page: what was copied and converted, what is missing and how to add it later, where the
     /// files are and whether that is remembered, and Play.
     fn done_page(&self, c: &mut Content) {
-        c.title = "Ready to play".into();
+        let current = match &self.came {
+            Came::Change { current } => Some(current),
+            _ => None,
+        };
+        c.title = if current.is_some() { "The new folder is ready" } else { "Ready to play" }.into();
         let folder = self.copy.as_ref().map(|copy| copy.target.clone()).or_else(|| self.folder.as_ref().map(|(f, _)| f.clone())).unwrap_or_default();
         c.lines.push((Look::Good, "The game's files are in:".into()));
         c.lines.push((Look::Path, game_dir::shown(&folder)));
@@ -2103,6 +2349,11 @@ impl Setup {
                                                    nothing it has already, and converts them.", WINGET_ARGS.join(" "), game_dir::exe_name())));
             }
         }
+        if let Some(current) = current {
+            c.lines.push((Look::Text, "Reloaded reads them from there from now on. The folder they were in is left as it was: delete it when you \
+                                       like, to free its space.".into()));
+            c.lines.push((Look::Path, game_dir::shown(current)));
+        }
         match &self.remembered {
             Some(Remembered::Saved(file)) => c.lines.push((Look::Note, format!("Reloaded notes this folder in {}, and looks there each time it starts.",
                                                                                game_dir::shown(file)))),
@@ -2115,8 +2366,37 @@ impl Setup {
         if self.booting {
             c.after.push((Look::Note, "Starting the game...".into()));
         }
+        if current.is_some() {
+            c.nav.push(Button::new(PLAY, "Back to OPTIONS").right());
+            return;
+        }
         c.nav.push(Button::new(PLAY, if self.booting { "Starting..." } else { "Play" }).right().enabled(!self.booting));
     }
+}
+
+/// The first page when the files aren't in the folder the install file names (`Came::Gone`, #801's review:
+/// a returning player whose drive is unplugged): that folder, what is wrong with it (its drive isn't there,
+/// it isn't there, or it is there without the files), Look again (the boot reads again, and this page
+/// comes back if they still aren't there; the focus starts on it, `default_focus`, as the page says to press
+/// it), and Next to set them up again. Reloaded's own words.
+fn gone(folder: &Path, c: &mut Content) {
+    c.title = "The game's files aren't there".into();
+    c.lines.push((Look::Text, "Reloaded reads them from this folder, and can't find them there now:".into()));
+    c.lines.push((Look::Path, game_dir::shown(folder)));
+    let drive = folder.ancestors().filter(|a| !a.as_os_str().is_empty()).any(|a| a.is_dir());
+    c.lines.push((Look::Warn, if !drive {
+        "Its drive isn't there. If it is a drive you unplugged, plug it in, then press Look again.".to_string()
+    } else if !folder.is_dir() {
+        "That folder isn't there now: it was moved, renamed or deleted. If you moved it back, press Look again.".to_string()
+    } else {
+        "The folder is there, but the game's files aren't in it now. If you put them back, press Look again.".to_string()
+    }));
+    c.lines.push((Look::Text, "Or set them up again: Next takes you through choosing your Brute Force disc (an .iso image, or a folder you \
+                               copied it into) and where the files go.".into()));
+    c.after.push((Look::Note, "You can also drop your disc image on this window at any time.".into()));
+    c.nav.push(Button::new(QUIT, "Quit"));
+    c.nav.push(Button::new(LOOK_AGAIN, "Look again").right());
+    c.nav.push(Button::new(NEXT, "Next").right());
 }
 
 /// The third page's lines for a folder that will do (`survey`'s): the space needed (what is left to copy and
@@ -2278,6 +2558,80 @@ mod tests {
         assert!(parse_script("shot:").unwrap_err().contains("a name"));
         // (a drop's path may hold an @ that isn't a moment)
         assert_eq!(parse_step("drop:D:\\a@b\\x.iso").unwrap().0, Do::Drop(PathBuf::from("D:\\a@b\\x.iso")));
+        // (the copy's question, #801's review: its buttons, at a moment of the copy)
+        assert_eq!(parse_step("click:stop@copy").unwrap(), (Do::Click(STOP), When::Moment("copy")));
+        assert_eq!(parse_step("click:keep").unwrap().0, Do::Click(KEEP));
+        assert_eq!(parse_step("pad:start@copy-25").unwrap(), (Do::Pad(GamepadButton::Start), When::Moment("copy-25")));
+    }
+
+    /// START presses the page's way on, never a way to stop the copy (#801's review): the copy page's Cancel
+    /// alone at the right, or its question's two, give it nothing to press but Keep copying.
+    #[test]
+    fn start_never_cancels() {
+        let nav = |b: &[(&'static str, bool)]| -> Vec<Button> {
+            b.iter().map(|(id, right)| if *right { Button::new(*id, *id).right() } else { Button::new(*id, *id) }).collect()
+        };
+        assert_eq!(way_on(&nav(&[(QUIT, false), (BACK, false), (NEXT, true)])), Some(NEXT));
+        assert_eq!(way_on(&nav(&[(CANCEL, true)])), None, "the copy: Cancel alone");
+        assert_eq!(way_on(&nav(&[(STOP, false), (KEEP, true)])), Some(KEEP), "the question: Keep copying");
+        assert_eq!(way_on(&nav(&[(STOP, true)])), None);
+        let mut off = nav(&[(BACK, true), (NEXT, true)]);
+        off[1].enabled = false;
+        assert_eq!(way_on(&off), Some(BACK), "Next can't be pressed: the next one along");
+        assert_eq!(way_on(&nav(&[(QUIT, false)])), None, "none at the right");
+    }
+
+    /// The mouse (#801's review): a button let go of over it is a click, the cursor coming onto it a hover;
+    /// a press beginning, and a press let go of elsewhere, are nothing.
+    #[test]
+    fn a_click_is_the_release() {
+        use bevy::ui::Interaction as I;
+        assert_eq!(look::heard(I::Pressed, I::Hovered), Some(look::Heard::Clicked));
+        assert_eq!(look::heard(I::None, I::Hovered), Some(look::Heard::Hovered));
+        assert_eq!(look::heard(I::Hovered, I::Pressed), None, "the press beginning");
+        assert_eq!(look::heard(I::None, I::Pressed), None);
+        assert_eq!(look::heard(I::Pressed, I::None), None, "let go of elsewhere");
+        assert_eq!(look::heard(I::Hovered, I::Hovered), None);
+    }
+
+    /// "Install with winget"'s line (#801's review): `start /wait` opens winget's own console window, with
+    /// winget's arguments, a pause when it fails and its exit code handed back; the outer cmd.exe's delayed
+    /// expansion off and the inner one's on.
+    #[test]
+    fn the_winget_line() {
+        let line = winget_line();
+        let head = format!("/d /v:off /c start \"{WINGET_TITLE}\" /wait cmd.exe /d /v:on /c \"winget {} & ", WINGET_ARGS.join(" "));
+        assert!(line.starts_with(&head), "{line}");
+        assert!(line.contains("set \"rc=!errorlevel!\"") && line.contains("if not \"!rc!\"==\"0\" (") && line.contains("& pause)"), "{line}");
+        assert!(line.ends_with("& exit !rc!\""), "{line}");
+        assert!(!line.contains('%'), "no % for cmd.exe to expand as it reads the line");
+        // (the quotes pair up, so cmd.exe reads every & inside them as text until the inner one runs)
+        assert_eq!(line.matches('"').count() % 2, 0);
+    }
+
+    /// The first page when the install file's folder has gone (#801's review): it names the folder and says
+    /// what is wrong (a drive that isn't there, a folder that isn't, a folder without the files), with Look
+    /// again and Next.
+    #[test]
+    fn the_folder_gone() {
+        let dir = std::env::temp_dir().join(format!("bf_setup_gone_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("empty")).unwrap();
+        let page = |folder: &Path| {
+            let mut c = Content::default();
+            gone(folder, &mut c);
+            c
+        };
+        let empty = page(&dir.join("empty"));
+        assert_eq!(empty.lines[1], (Look::Path, game_dir::shown(&dir.join("empty"))));
+        assert!(empty.lines[2].1.contains("files aren't in it"), "{:?}", empty.lines[2]);
+        assert!(page(&dir.join("moved")).lines[2].1.contains("moved, renamed or deleted"));
+        if cfg!(windows) && !Path::new("Q:\\").exists() {
+            assert!(page(Path::new("Q:\\Games\\Brute Force")).lines[2].1.contains("plug it in"));
+        }
+        assert_eq!(empty.nav.iter().map(|b| b.id).collect::<Vec<_>>(), [QUIT, LOOK_AGAIN, NEXT]);
+        assert_eq!(way_on(&empty.nav), Some(NEXT));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// The keys and the pad's buttons a page reads.

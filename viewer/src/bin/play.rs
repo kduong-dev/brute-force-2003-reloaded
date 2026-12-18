@@ -1320,17 +1320,18 @@ fn main() {
     // file, logs\latest.log beside the exe, from here on (#765, play_release.rs); a debug build keeps
     // its console
     release::start_log();
+    // the saves folder (#738), before anything looks for the game's files or writes them: its install file
+    // says where the first-run setup put them when that isn't `game` beside the exe (#801, play_setup.rs),
+    // and the lookup reads that folder first from here on, and --import writes it (play_saves.rs `start`;
+    // #801's review). A test run reads none (play_settings.rs `private_run`), BF_PROMPT_SHEET's included
+    let saves = saves::start();
     // --import <image.iso>  the disc's files imported from the player's image, on the console, and exit
     // (#763, play_import.rs): no window, no settings file, no game file read
     if let Some(code) = import::console() {
         std::process::exit(code);
     }
-    // the saves folder (#738), before anything looks for the game's files: its install file says where
-    // the first-run setup put them when that isn't `game` beside the exe (#801, play_setup.rs), and the
-    // lookup reads that folder first from here on (play_saves.rs `start`)
-    let saves = saves::start();
     // BF_PROMPT_SHEET=<file.png>  draw the key and mouse prompt sheet (#459, play_prompt_sheet.rs) and
-    // exit: no window, no settings file, no map
+    // exit: no window, no settings file, no saves, no map
     if let Some(out) = prompt_sheet::requested() {
         // (no window to say it on: without the game's files, what is missing and exit 1, #762)
         game_files::check(false);

@@ -140,9 +140,11 @@ where the region was read when it isn't the certificate, the policy's line, and 
 ## Where it writes
 
 The folder the player chose at the first-run setup (#801, [setup.md](setup.md): its "Where the game's
-files go" page, kept in the saves' install file and read as bf_play starts), else `game\` beside the exe
-(play_import.rs `target`, game_dir.rs `home`): the folders the lookup reads second. `BF_GAME_DIR` names
-another (both the import's folder and the lookup's, over the chosen one). The setup refuses a folder
+files go" page, kept in the saves' install file and read as bf_play starts, before `--import` too, so the
+console's import fills that folder: #801's review), else `game\` beside the exe (play_import.rs `target`,
+game_dir.rs `home`): the folders the lookup reads second. `BF_GAME_DIR` names another (both the import's
+folder and the lookup's, over the chosen one). A test run reads no install file, so its `--import` writes
+`BF_GAME_DIR`'s folder or `game\` unless `BF_SAVES_DIR` names a saves folder. The setup refuses a folder
 before the copy (no room, can't write, kept with the builds ...: setup.md "The pages"), in its own
 words; the import still checks the same at its start. Never beside the exe of a cargo build's
 folder (one with `.fingerprint` and `deps` in it: `target\debug`), nor of a folder under a cargo target
@@ -150,9 +152,9 @@ folder (cargo's `CACHEDIR.TAG` marks one) or under `.cargo` (the build slots, an
 in `.cargo\target\bf_main`, which have neither): every later run of that exe would read it (#762's and
 #763's reviews, play_import.rs `cargo_build`, `with_builds`). That folder is refused with the reason
 (on the setup's folder page "That folder is kept with Reloaded's builds", and another may be chosen;
-`--import` ends with it); `BF_GAME_DIR` names a folder for such a build. With `BF_DATA_DIR` set the setup
-shows only what is missing, with Quit, and takes no drop (that run reads only the folder the hook
-names), and `--import` still writes `game\`.
+`--import` ends with it, and so does a chosen folder there); `BF_GAME_DIR` names a folder for such a build.
+With `BF_DATA_DIR` set the setup shows only what is missing, with Quit, and takes no drop (that run reads
+only the folder the hook names), and `--import` still writes its folder (the chosen one, else `game\`).
 
 ## The copy, the manifest, and going on
 

@@ -407,6 +407,23 @@ struct Menu {
     /// JOIN SESSION's list, its pick, the code typed and the session asked to join (#789,
     /// play_join_menu.rs)
     join: join::Join,
+    /// OPTIONS' Game Folder (#801): the first-run setup over the menu (`change_folder`)
+    folder: FolderSetup,
+}
+
+/// OPTIONS' Game Folder (#801, play_settings_menu.rs `Leave::GameFolder`): the first-run setup over the menu,
+/// copying the game's files into another folder (play_setup.rs `open_change`), which `change_folder` runs
+/// each frame while it is up, the OPTIONS screen's input and making held (`input`, `build`) till it closes.
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
+enum FolderSetup {
+    /// not up
+    #[default]
+    Off,
+    /// asked for by the OPTIONS screen: `change_folder` puts it up
+    Asked,
+    /// up: the menu's clear colour, put back as it closes (the setup has its own: play_setup_look.rs
+    /// `BACKDROP`)
+    Up(Color),
 }
 
 impl Menu {
@@ -728,7 +745,7 @@ pub fn plugin(app: &mut App) {
         .init_resource::<options::Clocks>()
         .init_resource::<demos::PreviewClock>()
         .init_resource::<campaign::Clicked>()
-        .add_systems(Update, (fit, play_movie, input, join_refresh, build, demos::animate, animate, campaign::animate, host::animate, join::animate,
+        .add_systems(Update, (fit, play_movie, input, change_folder, join_refresh, build, demos::animate, animate, campaign::animate, host::animate, join::animate,
                               options::animate, finish_loading,
                               finish_credits, demos::finish_video, demos::preview).chain()
             .run_if(in_menu.clone()))
@@ -1305,6 +1322,10 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<(E
         return;
     }
     if menu.screen == Screen::Options {
+        // (OPTIONS' Game Folder's setup over the screen reads the keys, the pads and the mouse itself, #801)
+        if menu.folder != FolderSetup::Off {
+            return;
+        }
         // (every frame, a press or not: a held direction repeats there, a drag goes on; the page is
         // written back only when it changed, as a change makes the screen again)
         let mut page = menu.options;
@@ -1318,6 +1339,10 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<(E
             // own: take02 91.4)
             menu.screen = Screen::Main;
             menu.main = MAIN.iter().position(|m| m.0 == OPTIONS).unwrap_or(0);
+        }
+        // Game Folder's A (#801): the setup over the screen, from `change_folder` this frame
+        if left == options::Leave::GameFolder {
+            menu.folder = FolderSetup::Asked;
         }
         return;
     }
@@ -1788,6 +1813,32 @@ fn finish_boot(world: &mut World) {
     world.insert_resource(BootDone);
 }
 
+/// OPTIONS' Game Folder (#801, `FolderSetup`): asked for, the OPTIONS screen taken off the front end's
+/// screen and the first-run setup put up there (play_setup.rs `open_change`: the game's files copied from
+/// the disc into another folder); up, its frame (play_setup.rs `run`, with the keys, the pads, the mouse and
+/// the drops); once it says it is done (`Screen::Off`: "Back to OPTIONS", or Back from its first page), it
+/// goes, the menu's clear colour comes back, and so does the OPTIONS screen, on the row it was on (`build`).
+fn change_folder(world: &mut World) {
+    let Some(state) = world.get_resource::<Menu>().map(|m| m.folder) else { return };
+    match state {
+        FolderSetup::Off => {}
+        FolderSetup::Asked => {
+            let screen = world.resource::<Ui>().screen;
+            let clear = world.get_resource::<ClearColor>().map_or(Color::BLACK, |c| c.0);
+            world.entity_mut(screen).despawn_related::<Children>();
+            let up = super::setup::open_change(world, screen);
+            world.resource_mut::<Menu>().folder = if up { FolderSetup::Up(clear) } else { FolderSetup::Off };
+        }
+        FolderSetup::Up(clear) => {
+            if super::setup::run(world) == super::game_files::Screen::Off {
+                super::setup::close(world);
+                world.insert_resource(ClearColor(clear));
+                world.resource_mut::<Menu>().folder = FolderSetup::Off;
+            }
+        }
+    }
+}
+
 /// The boot screen taken off, for the first-run setup in its place (#762, #763, #801).
 fn drop_boot_screen(world: &mut World) {
     world.remove_resource::<BootPulse>();
@@ -2114,6 +2165,11 @@ fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Ass
          (mut images, demos, media, demos_music): (ResMut<Assets<Image>>, Option<Res<demos::Demos>>, Option<Res<MenuMedia>>,
                                                      Query<Entity, With<demos::Ambient>>)) {
     let (Some(menu), Some(assets), Some(ui), Some(sfx)) = (menu, assets, ui, sfx) else { return };
+    // (OPTIONS' Game Folder's setup has the screen, #801: nothing is laid out under it, and the OPTIONS
+    // screen comes back as it was once it closes, `change_folder`)
+    if menu.folder != FolderSetup::Off {
+        return;
+    }
     // (the Video tab's rows and its box also show what `Video` holds: the staged choices, the countdown's seconds)
     let settings_changed = settings.as_ref().is_some_and(|s| s.is_changed()) || video.as_ref().is_some_and(|v| v.is_changed());
     let sheet = matches!(menu.screen, Screen::Options | Screen::Campaign(campaign::Step::ProfileOptions));
@@ -2167,7 +2223,7 @@ fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Ass
         Screen::Campaign(campaign::Step::ProfileOptions) => {
             // (PROFILE OPTIONS is the OPTIONS screen's page: play_settings_menu.rs `PROFILE_TAB`, #744)
             if let (Some(cm), Some(settings), Some(video)) = (cm.as_deref(), settings.as_deref(), video.as_deref()) {
-                options::build(&mut commands, screen, cm, &assets.strings, &menu.path.sheet(), settings, video, &clocks);
+                options::build(&mut commands, screen, cm, &assets.strings, &menu.path.sheet(), settings, video, &clocks, options::Fit::Menu);
             }
         }
         Screen::Campaign(step) => {
@@ -2238,7 +2294,7 @@ fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Ass
         }
         Screen::Options => {
             if let (Some(cm), Some(settings), Some(video)) = (cm.as_deref(), settings.as_deref(), video.as_deref()) {
-                options::build(&mut commands, screen, cm, &assets.strings, &menu.options, settings, video, &clocks);
+                options::build(&mut commands, screen, cm, &assets.strings, &menu.options, settings, video, &clocks, options::Fit::Menu);
             }
         }
         Screen::Title | Screen::Main => {
@@ -2819,7 +2875,7 @@ fn animate(mut commands: Commands, time: Res<Time>, clock: Res<Clock>, assets: O
 /// screens: 0 DEATHMATCH's, 1 SQUAD DEATHMATCH's, `members` on member n, and BF_MENU_SQUAD=<n> team
 /// 1's squad; `main`: 0 CAMPAIGN, 1 MULTIPLAYER, 2 EDITOR, 3 OPTIONS, 4 CREDITS; `multiplayer`, the
 /// submenu: 0 DEATHMATCH, 1 SQUAD DEATHMATCH; `dm` and `sdm`, SELECT MISSION: the map; `editor`: the main
-/// menu on EDITOR; `options`, the settings: the tab, 0 AUDIO .. 4 LANGUAGE, a tab without rows
+/// menu on EDITOR; `options`, the settings: the tab, 0 AUDIO .. 4 LANGUAGE, 5 GAME FILES, a tab without rows
 /// giving the first with; the map editor's menu's (#309, play_editor_menu.rs `for_shot`):
 /// `editor_menu` its entry, `editor_create` its ground choice (0 the checker), `editor_name` the same
 /// with its Name row's keyboard open (#690), `editor_load`,

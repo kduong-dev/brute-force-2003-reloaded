@@ -72,7 +72,9 @@ pub const SHOT_QUIT: u32 = 40;
 /// BF_TEST_SETUP and BF_TEST_PICK.
 const SETUP_HOOKS: [&str; 4] = [SHOT_HOOK, import::DROP_HOOK, setup::SETUP_HOOK, setup::PICK_HOOK];
 
-/// What `wait` found, for play_menu.rs `finish_boot`.
+/// What `wait` found, for play_menu.rs `finish_boot` (and what play_setup.rs `run` says to play_menu.rs
+/// `change_folder` over the menu: `Off` there is the setup done).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Screen {
     /// no setup: the boot goes on as it would
     Off,
@@ -130,10 +132,12 @@ pub fn check(menu_first: bool) {
 
 /// The front end's boot has read the files (play_menu.rs `finish_boot`, before the setup is taken down):
 /// a run with a hook that drives the setup (`SETUP_HOOKS`) and no setup (the files were there) says so
-/// and exits with 1 rather than sit in the front end (#762's review); a run whose setup copied the files
-/// in, with BF_IMPORT_SHOTS or BF_TEST_SETUP, quits, unless BF_MENU_SHOT is to save the menu. Asked here,
-/// once they've read, and not in `check`, where they're only found: a copy that's there but doesn't read
-/// gets the setup.
+/// and exits with 1 rather than sit in the front end (#762's review), but for BF_TEST_SETUP's and
+/// BF_TEST_PICK's in a run that drives the menu (BF_MENU_PRESS), whose OPTIONS' Game Folder puts the setup
+/// up later (#801, play_setup.rs `open_change`); a run whose setup copied the files in, with
+/// BF_IMPORT_SHOTS or BF_TEST_SETUP, quits, unless BF_MENU_SHOT is to save the menu. Asked here, once
+/// they've read, and not in `check`, where they're only found: a copy that's there but doesn't read gets
+/// the setup.
 pub fn files_read(world: &mut World) {
     if setup::up(world) {
         let driven = [setup::SHOTS_HOOK, setup::SETUP_HOOK].iter().any(|h| std::env::var_os(h).is_some());
@@ -143,8 +147,10 @@ pub fn files_read(world: &mut World) {
         }
         return;
     }
+    let menu_driven = std::env::var_os("BF_MENU_PRESS").is_some();
     for hook in SETUP_HOOKS {
-        if std::env::var_os(hook).is_some() {
+        let later = menu_driven && (hook == setup::SETUP_HOOK || hook == setup::PICK_HOOK);
+        if std::env::var_os(hook).is_some() && !later {
             eprintln!("{hook}: the game's files in {} are there and read: no first-run setup", game_dir::shown(&game_dir::data_dir()));
             std::process::exit(1);
         }

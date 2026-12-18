@@ -6,6 +6,16 @@ What changes in each release of Brute Force Reloaded. The format is based on
 
 ## [Unreleased]
 
+### Added
+
+- The first-run setup (#801): without the game's files, a few pages with Back and Next take the player
+  from choosing the disc image (Browse, or a drop on the window) and the folder the files go in (any
+  folder or drive, checked for room and for writing before anything is copied) to ffmpeg (found,
+  installed with winget in its own window, or left out), the copy with one bar and the time left, and
+  the game. The folder is noted in the saves' install file, and a start that doesn't find the files
+  there names it. OPTIONS' new GAME FILES tab shows the folder, and copies the files from the disc into
+  another one.
+
 ## [0.1.0] - 2026-12-18
 
 **Brute Force Reloaded v0.1.0 (alpha)**, the first release: an unofficial, fan-made rebuild of Brute
