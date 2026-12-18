@@ -218,6 +218,19 @@ pub const MK_ASLT: u32 = 0x0C3D_B625;
 pub const L_SHOT_75: u32 = 0xF146_91FC;
 pub const JAX_IR: u32 = 0xFA1E_9BC8;
 
+/// The guns Reloaded's own six squads carry (2026-12-18, play_testsquad.rs `OWN_SQUADS`), besides
+/// the armed classes' above: each `Game::weapons` key as the data's entry gives it, with its
+/// weapon-type (1 rifle, 2 cannon), ammo-type and clip (`WeaponDef`). Rail RVR h_054f7143 (1,
+/// ammo-type 5, 24 a clip), Confed LZR-23 h_197bfb0e (1, 11, 50; the sdm_ferg types' own rifle),
+/// A10 Bioreactive h_08ae4782 (1, 8, 40), Sweeper V h_ed3f6b0c (2, a cannon: 10, 8; the sdm_ferg
+/// Gunthar Ghent's own) and Feral Cutter h_1545a4e4 (1, 7, 30; the feral types' own; the m01_a
+/// copy h_1bb3c9c7 is the same and no type carries it).
+pub const RAIL_RVR: u32 = 0x054F_7143;
+pub const CONFED_LZR_23: u32 = 0x197B_FB0E;
+pub const A10_BIOREACTIVE: u32 = 0x08AE_4782;
+pub const SWEEPER_V: u32 = 0xED3F_6B0C;
+pub const FERAL_CUTTER: u32 = 0x1545_A4E4;
+
 /// An archive that defines each gun the armed classes carry (the `guns` of the five classes #421
 /// arms and of the V-Squad's three marines, and Kingman's Kman Auto `extra_gun`), for
 /// `Game::load_weapon_assets`: where a match's loaded data lacks a class's gun, `play.rs`
@@ -618,7 +631,19 @@ pub fn mutant_face(rgba: &[u8], width: usize, skin: Option<&SkinRamp>) -> Vec<u8
             *p = [c(0), c(1), c(2), p[3]];
         }
     }
-    // 3. the fit: the opaque bounding box (the picture's rows from the top), scaled to the box and placed in it
+    // 3. the fit: the whole head inside the box, as the other portraits' art sits
+    fit_face(&px, w, rows)
+}
+
+/// Step 3 of `mutant_face`, shared with `feral_meancast_face`: fits the picture's opaque bounding
+/// box (its picture rows from the top) into the portraits' box, `MUTANT_FIT_WIDTH` x
+/// `MUTANT_FIT_HEIGHT` texels `MUTANT_FIT_TOP` rows below the top of a 32 x 32 picture, centred
+/// across it: scaled uniformly (aspect kept, never enlarged), bilinear on premultiplied colour, so
+/// the edge fades into the clear padding. `px` holds the picture's RGBA8 texels in library order
+/// (`width` a row, `rows` rows, the picture's bottom row first); an all-clear picture is returned
+/// as it is. See `MUTANT_FIT_WIDTH` for the measurements the box comes from.
+fn fit_face(px: &[[u8; 4]], width: usize, rows: usize) -> Vec<u8> {
+    let w = width.max(1);
     let from_top = |i: usize| rows - 1 - i / w;
     let (mut x_lo, mut x_hi, mut y_lo, mut y_hi) = (usize::MAX, 0, usize::MAX, 0);
     for (i, _) in px.iter().enumerate().filter(|(_, p)| p[3] > 0) {
@@ -641,7 +666,7 @@ pub fn mutant_face(rgba: &[u8], width: usize, skin: Option<&SkinRamp>) -> Vec<u8
         let a = p[3] as f32 / 255.0;
         [p[0] as f32 * a, p[1] as f32 * a, p[2] as f32 * a, a]
     };
-    let mut out = Vec::with_capacity(px.len() * 4);
+    let mut out = Vec::with_capacity(w * rows * 4);
     for y in 0..rows {
         for x in 0..w {
             let row_from_top = (rows - 1 - y) as f32;
@@ -665,25 +690,99 @@ pub fn mutant_face(rgba: &[u8], width: usize, skin: Option<&SkinRamp>) -> Vec<u8
     out
 }
 
-/// A portrait the demo derives instead of the data keeping it: its texture name, the texture it is
-/// made from and how (`Game::texture_rgba` makes it when it is asked for, the HUD caches it as an
-/// image like any face).
+/// The Feral Meancast's HUD portrait, Reloaded's own derived texture (as #400's and #401's),
+/// **not one of the data's**: `Game::texture_rgba` makes it from `FERAL_MEANCAST_FACE_SOURCE`
+/// (`feral_meancast_face`) when it is asked for, and the HUD caches it as an image like any face.
+/// The data's Feral Meancast types have no portrait of their own (e06's h_19d569c9, e10's
+/// h_ec828eed and m01_a/b's h_058ec9f0: `portrait none`); `Game::feral_meancast_portraits` gives
+/// them this one, so a Feral Meancast's place on the radar shows a face instead of the "?". The
+/// name is Reloaded's own (the product owner's request of 2026-12-18).
+pub const FERAL_MEANCAST_FACE: &str = "demo_face_feral_meancast.tga";
+
+/// The data's cut picture the Feral Meancast's portrait is cut from: `feral_meancast.tga`
+/// (h_10b1e538, 128 x 128, in splash_screen's library: the gallery's select picture, a hunched
+/// blue-scaled feral with a red crest and tail), the only Feral Meancast picture the data has.
+pub const FERAL_MEANCAST_FACE_SOURCE: &str = "feral_meancast.tga";
+
+/// The label of the data's Feral Meancast types: h_ff097f21, the string-table entry "Feral
+/// Meancast" (the catalogue's hash; note it is not `h("Feral Meancast")`, 0xf8ad71ff: a type's
+/// label is the data's own hash of its label name), the one e06's h_19d569c9, e10's h_ec828eed and
+/// m01_a/b's h_058ec9f0 carry (`feral_meancast_portraits`).
+const FERAL_MEANCAST_LABEL: u32 = 0xFF09_7F21;
+
+/// The columns of `feral_meancast.tga`'s head the Feral Meancast's portrait is cut from, counted
+/// from the picture's left: columns 42 - 73 (32 texels): the feral's blue-scaled head with its
+/// yellow eye and cream chin, the red crest behind it at the right and the hump's edge at the left.
+/// A fit by eye on the picture enlarged (`decompiled/textures/splash_screen/h_10b1e538.png`, flipped
+/// upright; the head's own bounds: columns 45 - 70, picture rows 5 - 31).
+const FERAL_MEANCAST_CROP_X: usize = 42;
+/// The picture row from the top of `feral_meancast.tga` the portrait's top row is: rows 3 - 34 (32
+/// texels, the crest's top at row 3); see `FERAL_MEANCAST_CROP_X`.
+const FERAL_MEANCAST_CROP_TOP: usize = 3;
+
+/// The Feral Meancast's portrait, Reloaded's own derived image, in two steps from the data's
+/// select picture (`FERAL_MEANCAST_FACE_SOURCE`, RGBA8 as `Game::texture_rgba` gives it, `width`
+/// texels a row, the picture's bottom row first):
+///  1. **the cut**: a 32 x 32 texel tile, `FERAL_MEANCAST_CROP_X` columns from the picture's left
+///     and `FERAL_MEANCAST_CROP_TOP` rows from its top, in the picture's own texels (the feral's
+///     blue-scaled head with its yellow eye and cream chin, the red crest and hump round it), the
+///     picture's alpha (its transparent background) kept; texels beyond a smaller source are left
+///     clear;
+///  2. **the fit**: the tile's opaque art scaled down into the same box as `mutant_face`'s (#401:
+///     `fit_face`, `MUTANT_FIT_WIDTH` x `MUTANT_FIT_HEIGHT`, 24 x 24 texels `MUTANT_FIT_TOP` rows
+///     below the top, centred across the picture, bilinear), 32 texels to 24 here, so the feral
+///     fills the box as the other portraits' art does and nothing touches the 32 x 32 texture's
+///     border.
+/// Reloaded's own image, not the data's; the cut is a fit by eye on the picture enlarged.
+pub fn feral_meancast_face(rgba: &[u8], width: usize) -> Vec<u8> {
+    let w = width.max(1);
+    let rows = rgba.len() / 4 / w;
+    // 1. the cut, in library order: row 0 is the picture's bottom row
+    let mut cut = vec![[0u8; 4]; 32 * 32];
+    for y in 0..32 {
+        // (the cut's row y from the bottom is picture row `from_top` from the top)
+        let from_top = FERAL_MEANCAST_CROP_TOP + 31 - y;
+        let Some(sy) = rows.checked_sub(1 + from_top) else { continue };
+        for x in 0..32 {
+            let sx = FERAL_MEANCAST_CROP_X + x;
+            if sx < w {
+                let si = (sy * w + sx) * 4;
+                cut[y * 32 + x] = [rgba[si], rgba[si + 1], rgba[si + 2], rgba[si + 3]];
+            }
+        }
+    }
+    // 2. the fit: into the portraits' box, as the mutants' faces sit
+    fit_face(&cut, 32, 32)
+}
+
+/// A portrait Reloaded's own derives instead of the data keeping it: its texture name, the texture
+/// it is made from and that texture's library, its size and how (`Game::texture_rgba` makes it
+/// when it is asked for, the HUD caches it as an image like any face).
 pub struct DerivedFace {
-    /// the demo's own texture name (`RED_HAND_FACE` ...)
+    /// Reloaded's own texture name (`RED_HAND_FACE` ...)
     pub name: &'static str,
     /// the data's texture it is made from
     pub source: &'static str,
+    /// the texture library (archive) `source` is in: "common" for the data's faces, "splash_screen"
+    /// for the select picture `feral_meancast.tga`, which only that library holds
+    /// (`Game::load_derived_face_sources` loads that library's textures for its source)
+    pub source_library: &'static str,
+    /// the image's width and height in texels: 32 x 32, the portraits' box (play_hud.rs
+    /// `PORTRAIT_BOX`), whatever the source's size (`feral_meancast.tga` is a 128 x 128 picture)
+    pub size: u32,
     /// the image: the source's RGBA8 and its width in texels, the picture's bottom row first
     pub make: fn(&[u8], usize) -> Vec<u8>,
 }
 
-/// The portraits the demo derives (#400, #401): the Red Hand's from the Terrorist's, the three
-/// mutants' from the shared mutant face.
-pub const DERIVED_FACES: [DerivedFace; 4] = [
-    DerivedFace { name: RED_HAND_FACE, source: RED_HAND_FACE_SOURCE, make: red_hand_face },
-    DerivedFace { name: MUTANT_FILTHY_FACE, source: MUTANT_FACE_SOURCE, make: |p, w| mutant_face(p, w, Some(&FILTHY_SKIN)) },
-    DerivedFace { name: MUTANT_MOLOTOV_FACE, source: MUTANT_FACE_SOURCE, make: |p, w| mutant_face(p, w, Some(&MOLOTOV_SKIN)) },
-    DerivedFace { name: MUTANT_UGLY_FACE, source: MUTANT_FACE_SOURCE, make: |p, w| mutant_face(p, w, None) },
+/// The portraits Reloaded's own derives (#400, #401, and the Feral Meancast's of 2026-12-18): the
+/// Red Hand's from the Terrorist's, the three mutants' from the shared mutant face and the Feral
+/// Meancast's cut from `feral_meancast.tga`.
+pub const DERIVED_FACES: [DerivedFace; 5] = [
+    DerivedFace { name: RED_HAND_FACE, source: RED_HAND_FACE_SOURCE, source_library: "common", size: 32, make: red_hand_face },
+    DerivedFace { name: MUTANT_FILTHY_FACE, source: MUTANT_FACE_SOURCE, source_library: "common", size: 32, make: |p, w| mutant_face(p, w, Some(&FILTHY_SKIN)) },
+    DerivedFace { name: MUTANT_MOLOTOV_FACE, source: MUTANT_FACE_SOURCE, source_library: "common", size: 32, make: |p, w| mutant_face(p, w, Some(&MOLOTOV_SKIN)) },
+    DerivedFace { name: MUTANT_UGLY_FACE, source: MUTANT_FACE_SOURCE, source_library: "common", size: 32, make: |p, w| mutant_face(p, w, None) },
+    DerivedFace { name: FERAL_MEANCAST_FACE, source: FERAL_MEANCAST_FACE_SOURCE, source_library: "splash_screen", size: 32, make: feral_meancast_face },
 ];
 
 /// The derived portrait whose texture has the name hash `name`, if it is one.
@@ -1417,6 +1516,38 @@ impl Game {
         self.add_classes_with(Game::has_model)
     }
 
+    /// Gives the data's Feral Meancast types (the label `FERAL_MEANCAST_LABEL`, "Feral Meancast":
+    /// e06's h_19d569c9, e10's h_ec828eed and m01_a/b's h_058ec9f0) Reloaded's own derived portrait
+    /// `FERAL_MEANCAST_FACE` where their portrait is none, so a Feral Meancast's place on the radar
+    /// shows a face instead of the "?" of a type without one (play_hud.rs `Face::Unknown`). The
+    /// type-loading sites call it beside `Game::add_classes`: play.rs's match squads
+    /// (`load_match_squads`) and `BF_DUMP_TYPES`, and play_testmap.rs's `add_classes` wrapper. The
+    /// data's Feral Meancast types all have `portrait none`, and no skull: a dead one's place stays
+    /// blank, as the data has it. How many took it.
+    pub fn feral_meancast_portraits(&mut self) -> usize {
+        let face = h(FERAL_MEANCAST_FACE);
+        let mut gave = 0;
+        for t in self.character_types.values_mut() {
+            if t.label == FERAL_MEANCAST_LABEL && t.portrait == 0 {
+                t.portrait = face;
+                gave += 1;
+            }
+        }
+        gave
+    }
+
+    /// Loads the textures of each derived face's source library (`DerivedFace::source_library`,
+    /// through `Game::load_textures_for`) when its source isn't loaded yet, so `Game::texture_rgba`
+    /// can make every derived face: common's textures come with `Game::load`, but the Feral
+    /// Meancast's select picture `feral_meancast.tga` is splash_screen's, which the pending
+    /// archives would reach only after about 50 others. The HUD's setup (play_hud.rs) and
+    /// `BF_DUMP_FACES` (play.rs) call it before they ask for a derived face.
+    pub fn load_derived_face_sources(&mut self, data_dir: &std::path::Path) {
+        for face in &DERIVED_FACES {
+            self.load_textures_for(data_dir, face.source_library, h(face.source));
+        }
+    }
+
     /// `add_classes` with the test of a base type's model given (`Game::has_model`: its compound
     /// archetype is loaded), so that the rest can be tried without the data's objects.
     fn add_classes_with(&mut self, has_model: impl Fn(&Game, &CharacterType) -> bool) -> Vec<(String, Result<u32, String>)> {
@@ -1786,7 +1917,7 @@ mod tests {
         }
         // the portraits are named for the demo, derived from the data's mutant face, and said to be the demo's own
         assert_eq!(h(MUTANT_FACE_SOURCE), 0xFC5F_519F);
-        for d in &DERIVED_FACES[1..] {
+        for d in &DERIVED_FACES[1..4] {
             assert_eq!(d.source, "face_mutant.tga");
             assert!(d.name.starts_with("demo_face_mutant_"));
             assert!(derived_face(h(d.name)).is_some_and(|f| f.name == d.name));
@@ -2006,6 +2137,77 @@ mod tests {
         let posse = KINGMAN_POSSE.members[3];
         let lines = SUBVERSIVE.report(&SUBVERSIVE.apply_seated(&campaign(), "kingman_posse", 4), Some(&posse));
         assert!(lines.iter().any(|l| l.starts_with("    slot: guess (the left, Hawk's place")), "{lines:?}");
+    }
+
+    /// The Feral Meancast's derived portrait: a 32 x 32 texel cut of the select picture's head,
+    /// fitted into the portraits' 24 x 24 box as the mutants' faces are (#401), and the data's
+    /// Feral Meancast types take it, only where their portrait is none.
+    #[test]
+    fn the_feral_meancast_face_is_the_select_pictures_head_and_its_types_take_it() {
+        // a 128 x 128 source where each texel holds its column, its picture row from the top and a
+        // fixed blue: the cut is at columns 42 - 73, picture rows 3 - 34, bottom row first
+        let mut source = vec![0u8; 128 * 128 * 4];
+        for r in 0..128 {
+            let y = 127 - r; // (texel row: the picture's bottom row first)
+            for x in 0..128 {
+                let i = (y * 128 + x) * 4;
+                source[i..i + 4].copy_from_slice(&[x as u8, r as u8, 200, 255]);
+            }
+        }
+        // the cut as the function cuts it, built directly, then fitted as the mutants' are
+        let mut cut = vec![[0u8; 4]; 32 * 32];
+        for y in 0..32 {
+            for x in 0..32 {
+                cut[y * 32 + x] = [42 + x as u8, 3 + 31 - y as u8, 200, 255];
+            }
+        }
+        let face = feral_meancast_face(&source, 128);
+        assert_eq!(face, fit_face(&cut, 32, 32));
+        assert_eq!(face.len(), 32 * 32 * 4);
+        // the art fills the 24 x 24 box, columns 4 - 27 and picture rows 3 - 26 from the top, and
+        // nothing touches the texture's border
+        let (mut x_lo, mut x_hi, mut y_lo, mut y_hi) = (usize::MAX, 0, usize::MAX, 0);
+        for y in 0..32 {
+            for x in 0..32 {
+                if face[(y * 32 + x) * 4 + 3] > 0 {
+                    (x_lo, x_hi) = (x_lo.min(x), x_hi.max(x));
+                    (y_lo, y_hi) = (y_lo.min(31 - y), y_hi.max(31 - y));
+                }
+            }
+        }
+        assert_eq!((x_lo, x_hi, y_lo, y_hi), (4, 27, 3, 26));
+        // (a source smaller than the cut leaves clear texels; so does none at all)
+        assert_eq!(feral_meancast_face(&[255u8; 16 * 4], 4), vec![0u8; 32 * 32 * 4]);
+        assert_eq!(feral_meancast_face(&[], 0), vec![0u8; 32 * 32 * 4]);
+        // the entry: named for Reloaded's own, cut from the select picture's library, 32 x 32 texels
+        assert_eq!((FERAL_MEANCAST_FACE_SOURCE, h(FERAL_MEANCAST_FACE_SOURCE)), ("feral_meancast.tga", 0x10B1_E538));
+        assert_eq!(DERIVED_FACES.len(), 5);
+        let d = derived_face(h(FERAL_MEANCAST_FACE)).expect("a derived face");
+        assert_eq!((d.source, d.source_library, d.size), (FERAL_MEANCAST_FACE_SOURCE, "splash_screen", 32));
+        assert!(FERAL_MEANCAST_FACE.starts_with("demo_face_feral_meancast"));
+        assert!(DERIVED_FACES.iter().all(|f| f.size == 32));
+        assert!(DERIVED_FACES[..4].iter().all(|f| f.source_library == "common"));
+        // the data's Feral Meancast types ("Feral Meancast" h_ff097f21) take the face where they
+        // have none; a type of another label, and one with a portrait of its own, keep theirs
+        assert_eq!(FERAL_MEANCAST_LABEL, 0xFF09_7F21);
+        let mut game = game_with_kingman();
+        let mut fm = campaign();
+        fm.key = 0x19D5_69C9;
+        fm.label = FERAL_MEANCAST_LABEL;
+        fm.portrait = 0;
+        fm.skull = 0;
+        game.add_character_type(fm);
+        let mut owned = campaign();
+        owned.key = 0x1234_5678;
+        owned.label = FERAL_MEANCAST_LABEL;
+        owned.portrait = 0x1111_2222;
+        game.add_character_type(owned);
+        assert_eq!(game.feral_meancast_portraits(), 1);
+        let t = game.character_type(0x19D5_69C9).expect("the Feral Meancast");
+        assert_eq!((t.portrait, t.skull), (h(FERAL_MEANCAST_FACE), 0));
+        assert_eq!(game.character_type(0x1234_5678).unwrap().portrait, 0x1111_2222, "its own portrait kept");
+        assert_eq!(game.character_type(0xFFDC_629E).unwrap().portrait, 0, "another label keeps its none");
+        assert_eq!(game.feral_meancast_portraits(), 0, "a second call gives nothing more");
     }
 
     /// A data-less game holding the campaign Kingman as m03_c defines it (label string 7 "Edward

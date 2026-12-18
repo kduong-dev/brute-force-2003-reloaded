@@ -441,7 +441,13 @@ demo's choice; the whole art scaled down to fit a 24 x 24 box inside the slot, c
 colours those of its skin texture h_e2aebd26 (`red_hand_face`, texture name
 `demo_face_red_hand.tga`, made by `Game::texture_rgba` when asked for; see testtools/the-squad.md; #400; #402 keeps the Terrorist's own skin texels under
 his visor, a mauve and pink-brown patch the first version had recoloured as armour, the demo's own too),
-not the data's,
+not the data's. The Feral Meancast has no portrait in the data either (`portrait none` on all its types): its face is
+Reloaded's own derived image, `demo_face_feral_meancast.tga` (`FERAL_MEANCAST_FACE`), a 32 x 32 cut of its head in
+the data's 128 x 128 select picture `feral_meancast.tga` (h_10b1e538, splash_screen's library, the gallery's;
+`feral_meancast_face`: columns 42 - 73, picture rows 3 - 34 from the top, a fit by eye, then fitted into the
+portraits' 24 x 24 box as the mutants' are, `fit_face`), made by `Game::texture_rgba` when asked for;
+`Game::feral_meancast_portraits` gives it to every loaded type labelled "Feral Meancast" (h_ff097f21) whose
+portrait is none (the type-loading sites call it beside `Game::add_classes`; see testtools/the-squad.md),
 the skulls the real types' (h_fe6fa2af, h_18343e47, h_19da7869, h_17bd5b5c). The skills
 themselves aren't built for most: those classes carry the skill block's
 numbers, and V says "has no special skill" for them; the Supermutant's ground pound (#212,
@@ -493,7 +499,21 @@ alone: "128 character types", the classes after it), `BF_TESTMAP_LOG=1` (which c
 `BF_TOOLS_LOG=1` (each class squad's members with the class's values, then one line a value with
 where it came from: real, rule or guess, `Class::report`). #395 adds the cut characters the data
 has only pictures for (Feral Meancast, Lesser Priest, Seer Slave) as more `Class` consts by the
-same rule.
+same rule. Until then the Feral Outcast Pack of Reloaded's own six squads (2026-12-18,
+[testtools/the-squad.md](testtools/the-squad.md)) uses the data's e06 type `feral meancast@e06`
+(h_19d569c9, 37 hp). All the Feral Meancast types the data has (e06's, e10's h_ec828eed and
+m01_a/b's h_058ec9f0) have no portrait and no skull (`portrait none, skull none`). Reloaded's own
+derives their HUD portrait from the data's 128 x 128 select picture `feral_meancast.tga`
+(h_10b1e538, splash_screen's library, the gallery's): `demo_face_feral_meancast.tga`
+(`FERAL_MEANCAST_FACE`), a 32 x 32 cut of the head (`feral_meancast_face`: columns 42 - 73, picture
+rows 3 - 34 from the top, a fit by eye, then fitted into the other portraits' 24 x 24 box as the
+mutants' are, `fit_face`), made by `Game::texture_rgba` when the HUD asks for it (the HUD's setup
+loads splash_screen's textures for the picture, `Game::load_derived_face_sources`).
+`Game::feral_meancast_portraits` gives it to every loaded type labelled "Feral Meancast"
+(h_ff097f21) whose portrait is none (called beside `Game::add_classes` where types load: play.rs's
+match squads and `BF_DUMP_TYPES`, play_testmap.rs's `add_classes` wrapper), so the Feral Meancast's
+place on the radar shows the face instead of a "?" (`play_hud.rs` `Face::Unknown`); its skull
+stays none, so a dead Feral Meancast's place is blank as before.
 
 ## The test map's other types (#180)
 
@@ -538,7 +558,8 @@ the terrorists alone, some archives' or none.
 * `BF_DUMP_TYPES=1` (bf_play, with `BF_MAP` or `--test`): every character type of the loaded
   archives, then their placements, the totals and the squad's checks, and exits. Per type: its
   key, archive, name, model (bones, LOD0 vertices, face clips: loaded to check it loads), motion
-  set and animation set (clips), face set, flesh, default root-height, HP, target-type,
+  set and animation set (clips), face set, flesh, default root-height, portrait and skull (hash or
+  `none`), HP, target-type,
   vulnerabilities, shield, damage-multiplier, team, stamina, turn-rate, the ragdoll switch,
   speeds, capsule, height-offset, weapons, decals, death and attached effects, chatter (and
   whether it's loaded), footsteps; then a line per motion type with each MOTION's clips for the

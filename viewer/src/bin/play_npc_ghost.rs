@@ -3,15 +3,17 @@
 //!
 //!  - With the NPC tool open in edit mode, the type picked stands on the ground under the pointer as a
 //!    see-through copy in the object and scenery tools' ghost look (play_testtools.rs `ghost_material`:
-//!    GHOST_ALPHA, a faint blue glow, no shadow), in its idle pose and holding its first gun (the gun the
-//!    tool's "Gun" button has chosen for the next NPCs, if one: #629, `Guns::npc`, in slot 0 as
-//!    `inventory_of` puts it, held in that gun's class's stance), facing the way the click will spawn it
-//!    (play_testtools.rs `npc_facing`: toward the controlled character, turned as the wheel or the tool's
-//!    Turn buttons turned it, `Tools::npc_turn`). With a squad picked (the NPC menu's list in the map
-//!    editor has the predefined squads first: play_testsquad.rs `Presets`), its four members stand in
-//!    their places in the squad's formation round the pointer: the leader (Tex's place,
-//!    `testsquad::LEADER_PLACE`) where a single NPC stands, the others at `formation_place`'s spots
-//!    behind it, as a click spawns them (`npc_tool`, `Preset::members`).
+//!    GHOST_ALPHA, a faint blue glow, no shadow), in its idle pose and holding its first gun (a
+//!    predefined squad's member the guns the squad gives it, play_testsquad.rs `Preset::guns_in`, in
+//!    place of its type's own; then the gun the tool's "Gun" button has chosen for the next NPCs, if
+//!    one: #629, `Guns::npc`, in slot 0 as `inventory_of` puts it; held in that gun's class's stance),
+//!    facing the way the click will spawn it (play_testtools.rs `npc_facing`: toward the controlled
+//!    character, turned as the wheel or the tool's Turn buttons turned it, `Tools::npc_turn`). With a
+//!    squad picked (the NPC menu's list in the map editor has the predefined squads first:
+//!    play_testsquad.rs `Presets`), its four members stand in their places in the squad's formation
+//!    round the pointer: the leader (Tex's place, `testsquad::LEADER_PLACE`) where a single NPC
+//!    stands, the others at `formation_place`'s spots behind it, as a click spawns them (`npc_tool`,
+//!    `Preset::members`).
 //!  - It stands where the spawn puts the NPC: the ground point under the pointer (`ground_point` of the
 //!    pointer's ray, the spot `npc_tool` spawns at), its model's origin raised as `spawn_unit` raises a
 //!    new character's (the character's root is GROUND above the ground, the model's soles are lifted
@@ -45,15 +47,17 @@ pub(super) struct Standing {
 
 /// Character type `kind` standing as `spawn_unit` makes a new NPC of it: its model (its type's,
 /// else the squad's by name: `Character::load_type` or `Character::load`), its first gun (the
-/// inventory `spawn_unit` reads: the squad name's starting weapons, else its type's, with the gun
-/// the NPC tool has chosen, `chosen` (#629, `Guns::npc`), in its slot 0 as `inventory_of` puts it; the
+/// inventory `spawn_unit` reads: a predefined squad's `loadout` where it gives its member one
+/// (play_testsquad.rs `Preset::guns_in`), else the squad name's starting weapons, else its type's,
+/// with the gun the NPC tool has chosen, `chosen` (#629, `Guns::npc`), in its slot 0 as `inventory_of`
+/// puts it; the
 /// first whose definition and model load is the one in hand, `Player::weapon` 0) held in that gun's
 /// stance (`stance_for` by its type's pickup mode) and the stance's carried idle at its start (the
 /// standing gait's clip, `update_player`: `lo.idle` of the carried set; the idle if the stance has
 /// none; `idles` finds them as `pick_clips` and `table_clips` do), the root's x and z taken out as the
 /// animation takes them out (root motion moves the character instead) and the face at rest (its
 /// `Sc_base`, the face table's base pose). The browser's thumbnails (play_thumbs.rs) choose none.
-pub(super) fn standing(game: &Game, kind: u32, chosen: Option<u32>) -> Result<Standing, String> {
+pub(super) fn standing(game: &Game, kind: u32, chosen: Option<u32>, loadout: Option<&[u32]>) -> Result<Standing, String> {
     let ty = game.character_types.get(&kind);
     let slot = squad_of(kind);
     let name = CHARACTERS[slot];
@@ -62,7 +66,7 @@ pub(super) fn standing(game: &Game, kind: u32, chosen: Option<u32>) -> Result<St
         None => Character::load(game, name, 0)?,
     };
     // its first gun: (its inventory slot, its definition, its model)
-    let mut inventory = game.character_weapons.get(name).cloned().or_else(|| ty.map(|t| t.weapons.clone())).unwrap_or_default();
+    let mut inventory = loadout.map(<[u32]>::to_vec).unwrap_or_else(|| game.character_weapons.get(name).cloned().or_else(|| ty.map(|t| t.weapons.clone())).unwrap_or_default());
     // (the chosen gun in slot 0, in place of the one there or the first of none: `inventory_of`)
     if let Some(g) = chosen {
         match inventory.first_mut() {
@@ -149,14 +153,15 @@ struct Part {
     above_ground: f32,
 }
 
-/// The copies (a map's: `start_map`): what they show (`kinds`: each copy's character type and its
-/// formation place, `Preset::members`' pairs: one for a type, four for a squad; None: none wanted)
+/// The copies (a map's: `start_map`): what they show (`kinds`: each copy's character type, its
+/// formation place and its guns in place of its type's own (`Preset::guns_in`), as `Preset::members`'
+/// pairs give them: one for a type, four for a squad; None: none wanted)
 /// and the gun the NPC tool had chosen when they were made (#629; made again when either changes),
 /// and their place and facing as last logged (BF_TOOLS_LOG).
 #[derive(Resource, Default)]
 struct NpcGhost {
     parts: Vec<Part>,
-    kinds: Option<Vec<(u32, Option<usize>)>>,
+    kinds: Option<Vec<(u32, Option<usize>, Option<&'static [u32]>)>>,
     gun: Option<u32>,
     logged: Option<(Vec3, f32)>,
 }
@@ -198,10 +203,10 @@ fn show(mut commands: Commands, tools: Res<Tools>, player: Res<Player>, npcs: Re
         mut ghost: ResMut<NpcGhost>, mut make: GhostAssets, mut roots: Query<(&mut Transform, &mut Visibility), With<NpcGhostRoot>>) {
     // in the map editor the NPC menu's list has the predefined squads before the types: a squad's
     // four members in their places, or the one type picked
-    let want: Option<Vec<(u32, Option<usize>)>> = if tools.edit && tools.panel == Panel::Npcs {
+    let want: Option<Vec<(u32, Option<usize>, Option<&'static [u32]>)>> = if tools.edit && tools.panel == Panel::Npcs {
         match tools.npc_picked(presets.0.len(), npcs.0.len()) {
-            Some(super::testsquad::Row::Squad(i)) => presets.0.get(i).map(|p| p.members()),
-            Some(super::testsquad::Row::Type(t)) => npcs.0.get(t).map(|n| vec![(n.1, None)]),
+            Some(super::testsquad::Row::Squad(i)) => presets.0.get(i).map(|p| p.members().into_iter().map(|(k, place)| (k, place, p.guns_in(place))).collect()),
+            Some(super::testsquad::Row::Type(t)) => npcs.0.get(t).map(|n| vec![(n.1, None, None)]),
             None => None,
         }
     } else {
@@ -216,8 +221,8 @@ fn show(mut commands: Commands, tools: Res<Tools>, player: Res<Player>, npcs: Re
         ghost.kinds = want.clone();
         ghost.gun = gun;
         ghost.logged = None;
-        for &(kind, place) in want.iter().flatten() {
-            match standing(&make.game.0, kind, gun) {
+        for &(kind, place, loadout) in want.iter().flatten() {
+            match standing(&make.game.0, kind, gun, loadout) {
                 Ok(s) => ghost.parts.push(Part { root: spawn(&mut commands, &mut make, &s), kind, place, above_ground: s.above_ground }),
                 Err(e) => println!("test tools: no NPC copy for h_{kind:08x}: {e}"),
             }

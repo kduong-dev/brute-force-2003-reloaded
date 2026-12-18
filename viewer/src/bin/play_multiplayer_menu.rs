@@ -50,19 +50,21 @@
 //! NETWORK PLAY for SINGLE XBOX CONSOLE and SYSTEM LINK, and the host and join descriptions "over a
 //! network" for "over System Link". The first button runs the local match (the game's sequence
 //! h_1609e51b / h_eb78e16e: SELECT MISSION, the rules page, SELECT SQUAD in squad deathmatch, the
-//! join page); HOST SESSION and JOIN SESSION open the game's message box (h_0ec41ef2, "Attention")
-//! with Reloaded's "not available yet" line, A alone, until network play lands (#788, #789). The
-//! panel opens on its first button (0x100d10: a menu opens on its first selectable item).
+//! join page); HOST SESSION runs the host's path (#788, play_host_menu.rs: SELECT PROFILE, Reloaded's
+//! SESSION NAME, SELECT MISSION, the rules page without BOT SQUADS, SELECT SQUAD in squad deathmatch,
+//! then WAITING FOR PEERS in the join page's place); JOIN SESSION opens the game's message box
+//! (h_0ec41ef2, "Attention") with Reloaded's "not available yet" line, A alone, until joining lands
+//! (#789). The panel opens on its first button (0x100d10: a menu opens on its first selectable item).
 //!
 //! The mouse works on the submenu and the panel as on the main menu and the campaign path's
 //! screens: each button has an invisible target on its own box; pointing at it selects it, a click
 //! selects and goes on. The box's A legend is a click target too.
 //!
-//! **The match's screens** (#420, #785), in the order the game's own do (a capture of its SQUAD
-//! DEATHMATCH flow, docs/menu.md): SELECT MISSION first (the map), then the mode's rules page,
-//! then SELECT SQUAD (two teams, each assigned one of the game's squad deathmatch squads: Brute
-//! Force, Ferguson Platoon and the rest), then JOIN SQUAD DEATHMATCH (the team the player joins and
-//! the member of that squad they play).
+//! **The match's screens** (#420, #785, #786), in the order the game's own do (a capture of its SQUAD
+//! DEATHMATCH flow, docs/menu.md; the sequences h_1609e51b and h_eb78e16e): SELECT MISSION first (the
+//! map), then the mode's rules page, then SELECT SQUAD in squad deathmatch (two teams, each assigned
+//! one of the game's squad deathmatch squads: Brute Force, Ferguson Platoon and the rest), then the
+//! join page, JOIN DEATHMATCH or JOIN SQUAD DEATHMATCH (the player's profile, team and character).
 //!  * The rules page (#785) is the game's DEATHMATCH RULES (h_f7b53d0d) or SQUAD DEATHMATCH RULES
 //!    (h_ff959b89), drawn from its record: the panel (h_e462c760), the typed title, the rule line,
 //!    SCORE LIMIT: and TIME LIMIT: (right-aligned in their boxes, the selected one in its style's
@@ -73,13 +75,32 @@
 //!    (NONE, 1 to 3, 1 by default; the product owner's D4 and their call on #785), made from TIME
 //!    LIMIT's items 40 lower, handed to `Rules::bots`: the squads of bots play_bots.rs puts up
 //!    against the player, so one player with bots may start (the game needs two players).
-//!  * SELECT SQUAD and the join page are still Reloaded's own drawing of the game's pages (#420): the
-//!    game's words where the string table has them, drawn as the submenu is (CAMPAIGN TYPE's panel,
-//!    an outlined typed title, the menu's fonts and colours), each row's label left and its value
-//!    right, the selected row in the menu's selected colour.
-//! Up / Down move between rows, Left / Right change the row's value, A goes on and B back; the
-//! choices are kept in the `Menu` across screens, and `start_loading` hands them to the match as
-//! `match_rules::Rules` (play_match.rs runs them, play_bots.rs puts the other team and the bots up).
+//!  * SELECT SQUAD (#420) is the game's page, drawn from its record since #786 (h_e13a3df2,
+//!    `M_SELECT_SQUAD`) as the rules pages are from theirs: the panel, the typed title, Team 1 and Team 2
+//!    (the record's buttons, the body font at 14 points, the selected one in its style's selected colour
+//!    with its echo), each team's squad in its spinner beside it (the selected row's between the arrows),
+//!    VS between them, each team's squad's picture (128 x 128, at the right) and the A Select / B Back
+//!    legends; its padlocks aren't drawn (a squad with a locked member's: #740). Up / Down move between
+//!    its rows, Left / Right change the row's squad (round the list), A goes on to the join page and B
+//!    back to the rules page.
+//!  * The join page (#786) is the game's: JOIN CAMPAIGN's record (h_0130d4e8: the panel h_e462c760, A
+//!    Select and B Back) with the title by the mode (0xf2450: JOIN DEATHMATCH, JOIN SQUAD DEATHMATCH)
+//!    and its four quadrant menus (232 x 129, as JOIN CAMPAIGN's: play_campaign_menus.rs). The first is
+//!    the player's, for the one device that came through the menus; it runs the matches' sequence
+//!    h_1bafae47 (`JoinPage`): Select Profile (the profiles DEFAULT, INVERTED and the made ones, on the
+//!    one in force; A puts the one taken in force), Select Team (deathmatch: Blue, Red, Green, Yellow and
+//!    No Allegiance, game-options' `<team-color>` list, with the team's flag; squad deathmatch: SELECT
+//!    SQUAD's two teams' squads, with the squad's picture), Select Character (deathmatch: Tex, Flint,
+//!    Brutus and Hawk in the game's order, #740 brings the rest; squad deathmatch: the team's squad's
+//!    four; the character's picture over the team's flag) and the ready line ("Controller 1 is ready!
+//!    Press START to begin!", FUN_000f2700's line for one controller in a versus match). The other three
+//!    say "Press START to Join", dim (more players are #787's). Left / Right step the page's spinner
+//!    (wrapping), A (or START) goes on a page and on the ready line starts the match, B goes back a
+//!    page; B on Select Profile leaves "Press START to Join" in the first quadrant too, and B there goes
+//!    back to SELECT SQUAD (squad deathmatch) or the rules page (deathmatch), as the game's B does.
+//! The choices are kept in the `Menu` across screens, and `start_loading` hands them to the match as
+//! `match_rules::Rules` (play_match.rs runs them, play_bots.rs puts the other team and the bots up);
+//! the deathmatch team colour is kept for when the match plays by it (nothing reads it yet).
 //!
 //! The squads come from the game's own list (game-options' `<squad>` entries, the five the game
 //! offers, then Reloaded's own four (character_class::SQUADS); a member is one of a squad's
@@ -89,19 +110,25 @@
 //!
 //! Test hooks: play_menu.rs's BF_MENU_SCREEN=multiplayer with BF_MENU_PICK=<0|1> shows the submenu
 //! on that entry, `dm_type` and `sdm_type` the mode's panel on its button BF_MENU_PICK (0 the local
-//! match, 1 HOST SESSION, 2 JOIN SESSION), and `setup`, `teams` and `members` those screens;
-//! BF_MENU_PRESS drives them (with BF_CAPTURE: menu_NNN.png).
+//! match, 1 HOST SESSION, 2 JOIN SESSION), and `setup`, `teams` and `members` those screens (`members`:
+//! the join page on Select Profile); BF_MENU_PRESS drives them (with BF_CAPTURE: menu_NNN.png).
+//!
+//! The mouse on the join page: a click on the first quadrant is A, on its spinner's arrows Left /
+//! Right, on the legends A or B (`join_point`).
 
 use std::collections::HashMap;
 
 use bevy::prelude::*;
-use bf_viewer::bf::character::{LEVEL_DEATHMATCH, LEVEL_SQUAD_DEATHMATCH};
+use bf_viewer::bf::character::{GameCharacter, GameTeamColor, LEVEL_DEATHMATCH, LEVEL_SQUAD_DEATHMATCH};
 use bf_viewer::bf::hash::h;
-use bf_viewer::bf::menus::{GameMenu, ItemKind, MenuItem};
+use bf_viewer::bf::menus::{GameMenu, ItemKind, MenuItem, MenuStyle};
 
+use super::super::fonts;
 use super::super::mission::endmenu;
+use super::super::profiles::{ProfileParams, Profiles};
+use super::super::{AppState, Settings};
 use super::campaign::{self, CampaignMenus};
-use super::{play, Asked, Assets2, Item, Menu, Screen, Sfx, MAIN, MULTIPLAYER, SND_CHANGE, SND_ERROR, SND_MOVE, SND_OPEN, SND_SELECT, SND_SLIDE};
+use super::{play, Asked, Assets2, Item, Menu, Screen, Sfx, MAIN, MULTIPLAYER, SND_CHANGE, SND_ERROR, SND_OPEN, SND_SELECT, SND_SLIDE};
 
 /// DEATHMATCH's word: the label of the first button of the game's own DEATHMATCH panel
 /// (game-options h_1854a812, at (80, 152)), one line as CAMPAIGN TYPE's buttons are (the main
@@ -320,21 +347,34 @@ const SYSTEM_LINK: (&str, &str) = ("System Link", "a network");
 /// #785, after D2). The panels' texts have none (their local descriptions say "split-screen").
 const XBOX_CONSOLE: (&str, &str) = ("one Xbox console", "one PC");
 
-/// A game text with its Xbox words in Reloaded's (D2), the same on the submenu and the panels:
-/// "one PC" for "one Xbox console", "a network" for "System Link". The string table is English
-/// (bf::character reads string-table-en.xmb), so the game's words are found as they are.
-fn reloaded_words(text: &str) -> String {
-    text.replace(XBOX_CONSOLE.0, XBOX_CONSOLE.1).replace(SYSTEM_LINK.0, SYSTEM_LINK.1)
+/// The other Xbox words of the texts HOST SESSION's pages and CAMPAIGN TYPE show (#788, D2), each with
+/// Reloaded's, in the order they're put in (a phrase before the words in it): the host's leave question
+/// (h_e76f4da1, "Leave System Link game?"), CAMPAIGN TYPE's descriptions (h_186b7d31 "... on one
+/// Xbox.", h_1919859b and h_0a4f864d "... on 2 to 4 Xbox consoles over System Link."), WAITING FOR
+/// PEERS' host line (h_f8f5f38a, "Xbox 1 (Host)\nYour Xbox Console") and its rows' names ("Xbox %d",
+/// h_0aa82cee).
+const XBOX_WORDS: [(&str, &str); 5] =
+    [("Leave System Link game?", "Leave the network game?"), ("Xbox consoles", "PCs"), ("one Xbox", "one PC"), ("Your Xbox Console", "Your PC"),
+     ("Xbox ", "PC ")];
+
+/// A game text with its Xbox words in Reloaded's (D2), the same on the submenu, the panels, CAMPAIGN
+/// TYPE and HOST SESSION's pages (#788): "one PC" for "one Xbox console", the words of `XBOX_WORDS`,
+/// "a network" for "System Link". The string table is English (bf::character reads
+/// string-table-en.xmb), so the game's words are found as they are.
+pub(super) fn reloaded_words(text: &str) -> String {
+    let mut text = text.replace(XBOX_CONSOLE.0, XBOX_CONSOLE.1);
+    for (game, own) in XBOX_WORDS {
+        text = text.replace(game, own);
+    }
+    text.replace(SYSTEM_LINK.0, SYSTEM_LINK.1)
 }
-/// The message box's line for HOST SESSION, Reloaded's own until hosting lands (#788).
-const OWN_HOST_BOX: &str = "Hosting a network session isn't available yet.";
 /// The message box's line for JOIN SESSION, Reloaded's own until joining lands (#789).
 const OWN_JOIN_BOX: &str = "Joining a network session isn't available yet.";
 
 /// A text of the mode's panel in the words it shows: the game's, but for its Xbox words (D2): the
 /// bands LOCAL PLAY and NETWORK PLAY, and a description's in `reloaded_words`' ("a network" for
-/// "System Link").
-fn panel_word(strings: &HashMap<u32, String>, id: u32) -> String {
+/// "System Link"). CAMPAIGN TYPE's texts are shown in them too (#788: its bands are the panels').
+pub(super) fn panel_word(strings: &HashMap<u32, String>, id: u32) -> String {
     match id {
         S_BAND_LOCAL => OWN_LOCAL.to_string(),
         S_BAND_NETWORK => OWN_NETWORK.to_string(),
@@ -378,19 +418,29 @@ pub fn build_panel(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, 
 
 /// The mode's panel takes the frame's presses: Up / Down move between its three buttons (the error
 /// sound at the ends); A on the local match goes on to SELECT MISSION for the mode with the select
-/// and open sounds (the error sound if the level list has none of its maps), on HOST SESSION or
-/// JOIN SESSION opens the "not available yet" box with the select sound; B goes back to the submenu
-/// on the mode.
-pub fn panel_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, assets: &Assets2) {
+/// and open sounds (the error sound if the level list has none of its maps), on HOST SESSION to the
+/// host's path (#788, play_host_menu.rs `open`: SELECT PROFILE on the profile in force, with the
+/// select sound; the error sound without the campaign path's menus), on JOIN SESSION opens the "not
+/// available yet" box with the select sound; B goes back to the submenu on the mode.
+#[allow(clippy::too_many_arguments)]
+pub fn panel_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, assets: &Assets2, cm: Option<&CampaignMenus>,
+                   profiles: &Profiles) {
     let mut pick = menu.match_type.min(PANEL_BUTTONS - 1);
     if campaign::step_pick(commands, sfx, &mut pick, PANEL_BUTTONS, asked) {
         menu.match_type = pick;
     } else if asked.select {
-        if matches!(pick, PANEL_HOST | PANEL_JOIN) {
+        if pick == PANEL_HOST {
+            match cm {
+                Some(cm) => super::host::open(commands, sfx, menu, super::host::Mode::of_kind(menu.kind), cm, profiles),
+                None => play(commands, sfx, SND_ERROR),
+            }
+        } else if pick == PANEL_JOIN {
             menu.screen = Screen::MatchTypeBox;
             play(commands, sfx, SND_SELECT);
         } else if assets.maps.get(&menu.kind).is_some_and(|m| !m.is_empty()) {
-            // (the map first, as the game's own sequence has it: SELECT MISSION, then its rules)
+            // (the map first, as the game's own sequence has it: SELECT MISSION, then its rules; a
+            // local match, nothing hosted)
+            menu.host = Default::default();
             menu.screen = Screen::Missions;
             play(commands, sfx, SND_SELECT);
             play(commands, sfx, SND_OPEN);
@@ -403,16 +453,15 @@ pub fn panel_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx:
     }
 }
 
-/// HOST SESSION's or JOIN SESSION's box (`button`, the panel's): the game's message box h_0ec41ef2
+/// JOIN SESSION's box (HOST SESSION has its own path since #788): the game's message box h_0ec41ef2
 /// alone over the background, as the campaign path's are (play_campaign_menus.rs
 /// `message_box_words`): "Attention", Reloaded's "not available yet" line, A "Accept" alone.
-pub fn build_box(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, button: usize) {
+pub fn build_box(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>) {
     let Some(menu) = cm.menus.menus.get(&super::options::M_MESSAGE_BOX) else {
         eprintln!("menu: game-options has no message box (h_{:08x})", super::options::M_MESSAGE_BOX);
         return;
     };
-    let words = if button == PANEL_JOIN { OWN_JOIN_BOX } else { OWN_HOST_BOX };
-    campaign::message_box_words(commands, screen, cm, strings, menu, words, false);
+    campaign::message_box_words(commands, screen, cm, strings, menu, OWN_JOIN_BOX, false);
 }
 
 /// The box takes A (or START, which the front end makes A) back to the panel, on the button that
@@ -550,13 +599,15 @@ impl Setup {
     /// The limits and bot squads a map started from `mode`'s page plays by (play_match.rs,
     /// play_bots.rs), what the spinners show; the squads and the member are the squad pages'
     /// (play_menu.rs `Menu::rules`). Squad deathmatch has no bot squads: its other team is the AI
-    /// squad.
-    pub fn rules(&self, mode: usize) -> crate::match_rules::Rules {
+    /// squad. `bots` is whether the page offered BOT SQUADS (`shown_rows`): off on a host's page
+    /// (#788: D4 adds the row to a local match only), whose match has none whatever the row was left
+    /// at by a local one.
+    pub fn rules(&self, mode: usize, bots: bool) -> crate::match_rules::Rules {
         let score = scores(mode)[self.score_at(mode)];
         crate::match_rules::Rules {
             time_limit: crate::match_rules::Rules::minutes(TIMES[self.time_at()]),
             score_limit: (score > 0).then_some(score),
-            bots: if mode == 0 { self.bots.min(BOTS_MOST) } else { 0 },
+            bots: if mode == 0 && bots { self.bots.min(BOTS_MOST) } else { 0 },
             ..Default::default()
         }
     }
@@ -659,22 +710,29 @@ fn spinners(menu: &GameMenu) -> Vec<Option<&MenuItem>> {
         .collect()
 }
 
+/// The rows of `mode`'s rules page as it is shown: `Setup::rows`', but for a deathmatch's BOT SQUADS
+/// when `bots` is off (a host's page, #788: the product owner's D4 adds bot squads to a local match
+/// only, and the game's own DEATHMATCH RULES has SCORE LIMIT and TIME LIMIT).
+fn shown_rows(mode: usize, bots: bool) -> usize {
+    if bots { Setup::rows(mode) } else { Setup::rows(mode).min(2) }
+}
+
 /// Draw `mode`'s rules page (see the module notes) from its record (DEATHMATCH RULES with BOT
-/// SQUADS, `with_bots`): the panel, the buttons (their labels, the selected one in its style's
-/// selected colour with its echo, born at `echo_from`), the typed title and the selected row's
-/// description (`campaign::texts`), the rule line in its normal colour, each row's spinner with its
-/// value (the selected row's between its arrows) and the legends; the first button's slide sound
-/// when it has just `opened`.
+/// SQUADS, `with_bots`, but on a host's page: `bots` off, #788): the panel, the buttons (their labels,
+/// the selected one in its style's selected colour with its echo, born at `echo_from`), the typed
+/// title and the selected row's description (`campaign::texts`), the rule line in its normal colour,
+/// each row's spinner with its value (the selected row's between its arrows) and the legends; the
+/// first button's slide sound when it has just `opened`.
 #[allow(clippy::too_many_arguments)]
 pub fn build_setup(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, strings: &HashMap<u32, String>, sfx: &Sfx, setup: &Setup, mode: usize,
-                   echo_from: f32, opened: bool) {
+                   bots: bool, echo_from: f32, opened: bool) {
     let mode = mode.min(MODES.len() - 1);
     let Some(base) = cm.menus.menus.get(&MODES[mode].rules) else {
         eprintln!("menu: game-options has no menu h_{:08x}", MODES[mode].rules);
         return;
     };
-    let menu = if mode == 0 { with_bots(base) } else { base.clone() };
-    let row = setup.row.min(Setup::rows(mode) - 1);
+    let menu = if mode == 0 && bots { with_bots(base) } else { base.clone() };
+    let row = setup.row.min(shown_rows(mode, bots) - 1);
     let none = |_: u32| None;
     campaign::pictures(commands, screen, cm, &menu, menu.at, &none, None);
     let hidden = campaign::buttons_worded(commands, screen, cm, &menu, row, echo_from, &|id| setup_word(strings, id));
@@ -709,11 +767,12 @@ pub fn build_setup(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, 
 /// The rules page takes the frame's presses (see the module notes): Up / Down the row (the error
 /// sound at the ends; `now`, the menu's clock, starts the row's echo), Left / Right its value (held
 /// at the ends, the change sound only when it moved), A on to SELECT SQUAD in squad deathmatch or
-/// the join page in deathmatch (the error sound if the mode has no map) and B back to SELECT
-/// MISSION, with no sound of its own.
+/// the join page in deathmatch (a host's deathmatch WAITING FOR PEERS, #788; the error sound if the
+/// mode has no map) and B back to SELECT MISSION, with no sound of its own. A host's DEATHMATCH
+/// RULES has no BOT SQUADS row (`shown_rows`).
 pub fn setup_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, assets: &Assets2, now: f32) {
     let mode = mode_of(menu.kind);
-    let rows = Setup::rows(mode);
+    let rows = shown_rows(mode, menu.host.mode.is_none());
     let mut s = menu.setup;
     s.row = s.row.min(rows - 1);
     let row = s.row;
@@ -729,8 +788,14 @@ pub fn setup_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx:
         if assets.maps.get(&menu.kind).is_some_and(|m| !m.is_empty()) {
             play(commands, sfx, SND_SELECT);
             play(commands, sfx, SND_OPEN);
-            // (deathmatch has no squads to pick: its join page's one character is the pick)
-            menu.screen = if menu.kind == LEVEL_DEATHMATCH { Screen::Members } else { Screen::Teams };
+            // (deathmatch has no squads to pick: the game's sequence h_1609e51b goes on to JOIN, a
+            // host's to WAITING FOR PEERS in JOIN's place, #788)
+            if menu.kind != LEVEL_DEATHMATCH {
+                menu.screen = Screen::Teams;
+            } else if !super::host::peers_instead(menu, super::host::Mode::Deathmatch) {
+                menu.teams.open_join();
+                menu.screen = Screen::Members;
+            }
         } else {
             play(commands, sfx, SND_ERROR);
         }
@@ -745,30 +810,36 @@ fn word(strings: &HashMap<u32, String>, id: u32, fallback: &str) -> String {
     strings.get(&id).filter(|w| !w.is_empty()).cloned().unwrap_or_else(|| fallback.to_string())
 }
 
-/// The heading font's capital height a title needs to fit the panel (the game's own titles are
-/// smaller where they're long: JOIN SQUAD DEATHMATCH is the longest of these).
-fn title_cap(font: &super::AtlasFont, word: &str) -> f32 {
-    let w = font.width(word, font.cap);
-    if w > 560.0 {
-        font.cap * 560.0 / w
-    } else {
-        font.cap
-    }
-}
+// ---- SELECT SQUAD (#420; drawn from its record since #786) ----
 
-/// The game's own words of the squad pages (string-table ids, from the SQUAD DEATHMATCH sequence of
-/// a capture of the game: see docs/menu.md).
-const S_SELECT_SQUAD: u32 = 0xE8FD_0364; // "SELECT SQUAD"
-const S_JOIN_SQUAD: u32 = 0xEE68_F808; // "JOIN SQUAD DEATHMATCH"
-const S_JOIN_DM: u32 = 0x189B_ABE2; // "JOIN DEATHMATCH"
-const S_SELECT_PROFILE: u32 = 0xE24A_4C5A; // "Select Profile"
-const S_SELECT_TEAM: u32 = 0xFF2C_953C; // "Select Team"
-const S_SELECT_CHARACTER: u32 = 0xEB9E_AE95; // "Select Character"
-const S_DEFAULT: u32 = 0x0A6D_E845; // "DEFAULT"
-const S_VS: u32 = 0x109C_A2FD; // "VS"
-const S_READY: u32 = 0xE74A_AC22; // "Controller %d is ready!\nPress START to begin!"
-
-// ---- SELECT SQUAD and SELECT MEMBER (#420, the demo's) ----
+/// SELECT SQUAD's record (game-options h_e13a3df2, line 1828 of the decoded game-options-en.xml: the
+/// third page of the squad deathmatch's local sequence h_eb78e16e): the panel (h_e462c760), the typed
+/// title SELECT SQUAD (h_e8fd0364), Team 1 and Team 2 (h_f79a74f8, h_ec932542: the buttons h_f2db6a28
+/// and h_e9d23b92 at (70, 190) and (70, 270), 92 x 20, style h_f0430e46: the body font at 14 points,
+/// right-aligned, 30 110 150 and selected 167 217 255 with a black edge, sliding and fading in with
+/// the selected one's echo), each with its squad spinner as its buddy (h_141bc930 and h_0f12988a at
+/// (170, 190) and (170, 270), 222 x 20, style h_f6c52bd1: the body font at 14 points, its arrows
+/// h_158f87c1), VS (h_109ca2fd, item h_1b7acd56 at (160, 226), 322 x 30, style h_fbb04fb2: the heading
+/// font at 24 points, centred), the teams' squads' pictures (h_e6e5e3ad at (398, 102) and h_fdecb217
+/// at (398, 244), 128 x 128 at their own size, their textures the code's), a padlock over each
+/// (h_0f75ee82 and h_e87d25e0, texture h_eb0422cc, 64 x 64) and the A Select / B Back legends. The
+/// front-end controller fills the spinners with the game's squads (FUN_000f1e60, from the item init
+/// 0xf49c0: every game-options `<squad>`'s name, the team's squad selected).
+const M_SELECT_SQUAD: u32 = 0xE13A_3DF2;
+/// SELECT SQUAD's VS (item h_1b7acd56): a static text its controller leaves enabled (the item init
+/// 0xf49c0 has no case for it), so in its style's normal colour, 30 110 150 (FUN_000ee640,
+/// FUN_000ef3a0), as the rules pages' rule line.
+const I_VS: u32 = 0x1B7A_CD56;
+/// The teams' squads' pictures (items h_e6e5e3ad and h_fdecb217), whose textures FUN_000f0270 sets as
+/// a team's squad changes (FUN_000f4320, the spinners' change): the squad's `<squad image>` (through the
+/// session's vtable +0x108, the record's +4).
+const I_SQUAD_PICTURES: [u32; 2] = [0xE6E5_E3AD, 0xFDEC_B217];
+/// The teams' padlocks (items h_0f75ee82 and h_e87d25e0), which FUN_000f0270 shows over a squad with a
+/// member whose character is still locked (FUN_000f2d50, each of the squad's four through the
+/// session's vtable +0x154; its picture is then disabled, and A says "Unlock all members to use
+/// squad.", h_1a12957e: FUN_000f4380). Reloaded's characters aren't locked (#740 brings the locks), so
+/// they aren't drawn.
+const I_SQUAD_LOCKS: [u32; 2] = [0x0F75_EE82, 0xE87D_25E0];
 
 /// A squad the front end's squad page offers, as the game data has it (#420, play_menu.rs
 /// `gather`): its name, the names of its four members (in the game's own order, the order their
@@ -790,40 +861,51 @@ pub struct SquadRow {
     pub picture_size: Vec2,
 }
 
-/// The box a squad's portrait fits in on the 640 x 480 page: the panel's right-hand column, one
-/// picture on each team's row (the game's stand there at about 86 x 105: four members together).
-pub const SQUAD_PICTURE: Vec2 = Vec2::new(132.0, 100.0);
-/// The pictures' column's centre across the page (the game's: 380 to 466).
-const SQUAD_PICTURE_X: f32 = 423.0;
+/// The box a squad's portrait fits in on SELECT SQUAD: the record's picture items, 128 x 128 (the
+/// game's `<squad image>` textures are 128 x 128, drawn at their own size; Reloaded's Kingman Posse's
+/// picture is fitted into it).
+pub const SQUAD_PICTURE: Vec2 = Vec2::new(128.0, 128.0);
 
-/// The four characters the front end offers, in the demo's CHARACTERS order (play.rs: Brutus,
-/// Flint, Hawk and Tex): a deathmatch's single pick names them so, and they are the squad page's
-/// fallback where a squad's members aren't in the data. The index is the squad slot the player
-/// controls (`Rules::character`).
+/// The four characters Reloaded's deathmatch offers, in play.rs's CHARACTERS order (Brutus, Flint,
+/// Hawk and Tex): the index is the squad slot the player controls (`Rules::character`). The join
+/// page lists them in the game's order, by their game-options characters (`character_entries`: mp_tex,
+/// mp_flint, mp_brutus, mp_hawk), and names them so where the data hasn't them.
 pub const CHARACTERS: [&str; 4] = ["Brutus", "Flint", "Hawk", "Tex"];
-/// The squad page's rows: the player's team (team 0's squad) and the other's, the game's words.
-pub const TEAM_ROWS: [&str; 2] = ["Team 1", "Team 2"];
-/// The squad page's rows' tops, under the title (VS between them), roomy enough for a picture on
-/// each row between them (the game's lines are at 191 and 269 on its 640 x 480 screen).
-const TEAM_ROW_Y: [f32; 2] = [185.0, 295.0];
-/// JOIN SQUAD DEATHMATCH's rows' tops (Select Team, Select Character).
-const JOIN_ROW_Y: [f32; 2] = [196.0, 240.0];
+/// SELECT SQUAD's rows: Team 1 and Team 2 (its record's two buttons), the player's team first.
+const TEAM_ROWS: usize = 2;
 
-/// The squad page's choices, kept in the `Menu` across screens: the row the keys are on, the squad
-/// each team plays as (a place in the menu's squad list, play_menu.rs `Assets2::squads`), the team
-/// the player joins (0 or 1: the join page's Select Team) and the member of that team's squad they
-/// play as (3, Tex, the campaign's start character).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// The squad pages' choices, kept in the `Menu` across screens: SELECT SQUAD's row the keys are on
+/// and the squad each team plays as (a place in the menu's squad list, play_menu.rs
+/// `Assets2::squads`); the join page's (#786) page, its profile spinner's row, the team the player
+/// joins (squad deathmatch: 0 or 1; deathmatch: a team colour) and the character they play as (a
+/// squad slot: 3, Tex, the campaign's start character, in deathmatch; a place in their squad in squad
+/// deathmatch). The team and the character are the join page's spinners' own selection, kept as they
+/// move (the game keeps the selection in the spinner and stores it in the player's slot on A: Reloaded
+/// keeps one copy).
+#[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Teams {
     pub row: usize,
     pub squads: [usize; 2],
     pub team: usize,
     pub member: usize,
+    /// when SELECT SQUAD's row was selected (the menu's clock, play_menu.rs `menu_clock`): its button's
+    /// echo runs from then, or from when the page opened, whichever is later (as `Setup::since`)
+    pub since: f32,
+    /// the join page's first quadrant's page (`JoinPage`)
+    pub page: JoinPage,
+    /// the join page's profile spinner's row (`Profiles::rows`' place), None until it moves: the row of
+    /// the profile in force, the player's (FUN_00101a30 selects the slot's profile)
+    pub profile: Option<usize>,
+    /// the deathmatch team the player joins: a place in game-options' `<team-color>` list (0 Blue ..
+    /// 4 No Allegiance; Reloaded's one-player match doesn't play by it yet)
+    pub color: usize,
 }
 
 impl Default for Teams {
+    /// The front end's start: team 1's squad Brute Force, team 2's the next; the player on team 1 (Blue
+    /// in deathmatch) as Tex (squad slot 3); the join page on its profile page.
     fn default() -> Self {
-        Teams { row: 0, squads: [0, 1], team: 0, member: 3 }
+        Teams { row: 0, squads: [0, 1], team: 0, member: 3, since: 0.0, page: JoinPage::Profile, profile: None, color: 0 }
     }
 }
 
@@ -853,6 +935,17 @@ impl Teams {
         self.member % self.members(squads).len().max(1)
     }
 
+    /// Left / Right on SELECT SQUAD's row: its squad the list's previous or next, round a list of `n`;
+    /// whether it moved (a spinner of fewer than two entries takes the press silently, 0x10c479).
+    fn step_squad(&mut self, left: bool, n: usize) -> bool {
+        if n < 2 {
+            return false;
+        }
+        let row = self.row % TEAM_ROWS;
+        self.squads[row] = (self.squads[row] % n + if left { n - 1 } else { 1 }) % n;
+        true
+    }
+
     /// The picks held to the squad list (`BF_MENU_GO`, a list of one).
     fn resolve(&mut self, squads: &[SquadRow]) {
         let n = squads.len().max(1);
@@ -862,159 +955,76 @@ impl Teams {
     }
 }
 
-/// The panel the demo's screens are drawn on (the menu's pieces at their places, alpha 180).
-fn panel(commands: &mut Commands, screen: Entity, assets: &Assets2) {
-    let at = |x: f32, y: f32| Node { position_type: PositionType::Absolute, left: Val::Px(x), top: Val::Px(y), ..default() };
-    for (picture, place, size) in &assets.panel {
-        commands.spawn((ImageNode { flip_y: true, ..ImageNode::new(picture.clone()) }, super::Tint::new(Color::WHITE.with_alpha(super::PANEL_ALPHA)),
-                        Node { width: Val::Px(size.x), height: Val::Px(size.y), ..at(place.x, place.y) }, ChildOf(screen)));
-    }
-}
-
-/// Draw SELECT SQUAD as the game's page (see the module notes): the panel and its typed title (the
-/// game's word), TEAM 1 and TEAM 2 with their squads' names between arrows (on the selected row),
-/// VS between them, their squads' portraits (the game's `<squad>` pictures, each team's in the
-/// panel's right-hand column) and the keys' line. Their locks aren't drawn: the game's are only
-/// for a squad another player has.
-pub fn build_teams(commands: &mut Commands, screen: Entity, assets: &Assets2, strings: &HashMap<u32, String>, teams: &Teams,
-                   sfx: &Sfx, opened: bool) {
-    let at = |x: f32, y: f32| Node { position_type: PositionType::Absolute, left: Val::Px(x), top: Val::Px(y), ..default() };
-    panel(commands, screen, assets);
-    let cap = assets.font.cap;
-    let title_word = word(strings, S_SELECT_SQUAD, "SELECT SQUAD");
-    let title = assets.font.text(commands, &title_word, title_cap(&assets.font, &title_word),
-                                 super::Look { color: super::ABOUT, outline: None, typed: true }, false,
-                                 at(90.0, 50.0 + (38.0 - assets.font.height("A", cap)) * 0.5));
-    commands.entity(title).insert(ChildOf(screen));
-    for row in 0..TEAM_ROWS.len() {
-        let on = row == teams.row % TEAM_ROWS.len();
-        let colour = if on { super::SELECTED } else { super::TEAL };
-        // (the team's word small at the left, as the game has it; the squad's name between the
-        // arrows the game puts round the selected one)
-        let label = assets.body.text(commands, TEAM_ROWS[row], super::BODY_CAP, super::Look::outlined(colour), false,
-                                     at(161.0, TEAM_ROW_Y[row]));
-        commands.entity(label).insert(ChildOf(screen));
-        let value = teams.value(row, &assets.squads);
-        let w = assets.body.width(&value, super::BODY_CAP);
-        let x = 292.0 - w * 0.5;
-        let name = assets.body.text(commands, &value, super::BODY_CAP, super::Look::outlined(colour), false, at(x, TEAM_ROW_Y[row]));
-        commands.entity(name).insert(ChildOf(screen));
-        if on {
-            let left = assets.body.text(commands, "<", super::BODY_CAP, super::Look::outlined(colour), true, at(x - 30.0, TEAM_ROW_Y[row]));
-            commands.entity(left).insert(ChildOf(screen));
-            let right = assets.body.text(commands, ">", super::BODY_CAP, super::Look::outlined(colour), true, at(x + w + 12.0, TEAM_ROW_Y[row]));
-            commands.entity(right).insert(ChildOf(screen));
-        }
-        // (the squad's portrait, the game's: its four members together, in the panel's right-hand
-        // column, centred on the team's own row)
-        if let Some(squad) = teams.squad(row, &assets.squads) {
-            if let Some(picture) = &squad.picture {
-                let p = squad.picture_size;
-                let top = TEAM_ROW_Y[row] + 4.0 - p.y * 0.5;
-                commands.spawn((ImageNode { flip_y: true, ..ImageNode::new(picture.clone()) }, super::Tint::new(Color::WHITE),
-                                Node { width: Val::Px(p.x), height: Val::Px(p.y), ..at(SQUAD_PICTURE_X - p.x * 0.5, top) },
-                                ChildOf(screen)));
-            }
-        }
-    }
-    let vs = word(strings, S_VS, "VS");
-    let w = assets.font.width(&vs, cap);
-    let vs = assets.font.text(commands, &vs, cap, super::Look::outlined(super::ABOUT), true, at(super::SCREEN.x * 0.5 - w * 0.5, 229.0));
-    commands.entity(vs).insert(ChildOf(screen));
-    let keys = assets.body.text(commands, "Left / Right change    Enter NEXT    Backspace BACK", super::BODY_CAP,
-                                super::Look::outlined(super::ABOUT), false, at(96.0, 402.0));
-    commands.entity(keys).insert(ChildOf(screen));
-    if opened {
-        play(commands, sfx, SND_SLIDE);
-    }
-}
-
-/// Draw JOIN SQUAD DEATHMATCH, the game's join page for the one player the demo has (see the module
-/// notes): the panel and its typed title, the profile line (Select Profile DEFAULT), Select Team
-/// (which of the two squads you play in, with its team's number) and Select Character (one of that
-/// squad's four; arrows on the selected row, as the game's quadrant has), the game's "ready" line
-/// and the keys' line. A deathmatch's page (`squad`: false) has Select Character alone, one of the
-/// four characters: its mode has no squads.
-pub fn build_join(commands: &mut Commands, screen: Entity, assets: &Assets2, strings: &HashMap<u32, String>, teams: &Teams,
-                  squad: bool, sfx: &Sfx, opened: bool) {
-    let at = |x: f32, y: f32| Node { position_type: PositionType::Absolute, left: Val::Px(x), top: Val::Px(y), ..default() };
-    panel(commands, screen, assets);
-    let cap = assets.font.cap;
-    // (the game's own word for each mode's join page)
-    let (title_id, title_fallback) = if squad { (S_JOIN_SQUAD, "JOIN SQUAD DEATHMATCH") } else { (S_JOIN_DM, "JOIN DEATHMATCH") };
-    let title_word = word(strings, title_id, title_fallback);
-    let title = assets.font.text(commands, &title_word, title_cap(&assets.font, &title_word),
-                                 super::Look { color: super::ABOUT, outline: None, typed: true }, false,
-                                 at(90.0, 50.0 + (38.0 - assets.font.height("A", cap)) * 0.5));
-    commands.entity(title).insert(ChildOf(screen));
-    let profile = format!("{}  {}", word(strings, S_SELECT_PROFILE, "Select Profile"), word(strings, S_DEFAULT, "DEFAULT"));
-    let line = assets.body.text(commands, &profile, super::BODY_CAP, super::Look::outlined(super::ABOUT), false, at(96.0, 140.0));
-    commands.entity(line).insert(ChildOf(screen));
-    // (the picks: the team you join, then a member of its squad; a deathmatch's one character)
-    let picks: Vec<(String, String)> = if squad {
-        let picked = teams.picked(&assets.squads);
-        let member = teams.members(&assets.squads).get(picked).cloned()
-            .unwrap_or_else(|| CHARACTERS[picked % CHARACTERS.len()].to_string());
-        vec![(word(strings, S_SELECT_TEAM, "Select Team"), format!("{} ({})", teams.value(teams.mine(), &assets.squads), teams.mine() + 1)),
-             (word(strings, S_SELECT_CHARACTER, "Select Character"), member)]
-    } else {
-        vec![(word(strings, S_SELECT_CHARACTER, "Select Character"), CHARACTERS[teams.member % CHARACTERS.len()].to_string())]
+/// Draw SELECT SQUAD as the game does (see the module notes and M_SELECT_SQUAD), from its record as the
+/// rules pages are drawn from theirs: the panel, Team 1 and Team 2 (the selected one in its style's
+/// selected colour with its echo, born at `echo_from`), the typed title, VS in its normal colour,
+/// each team's spinner with its squad's name (the selected row's between the spinner's arrows), each
+/// team's squad's picture at its own size in its box (none for a squad the data has no picture for:
+/// the Terrorist Cell, the Mutant Horde, the V-Squad), no padlocks (I_SQUAD_LOCKS) and the A Select / B
+/// Back legends; the first button's slide sound when it has just `opened`.
+#[allow(clippy::too_many_arguments)]
+pub fn build_teams(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, assets: &Assets2, teams: &Teams, sfx: &Sfx, echo_from: f32,
+                   opened: bool) {
+    let strings = &assets.strings;
+    let Some(menu) = cm.menus.menus.get(&M_SELECT_SQUAD) else {
+        eprintln!("menu: game-options has no menu h_{:08x}", M_SELECT_SQUAD);
+        return;
     };
-    let rows = picks.len();
-    for (row, (label, value)) in picks.into_iter().enumerate() {
-        let on = row == teams.row % rows;
-        let colour = if on { super::SELECTED } else { super::TEAL };
-        // (the game's quadrant draws these small, in the body font: the team's number's brackets
-        // aren't in the heading font's set either)
-        let label = assets.body.text(commands, &label, super::BODY_CAP, super::Look::outlined(colour), false,
-                                     at(96.0, JOIN_ROW_Y[row] + 6.0));
-        commands.entity(label).insert(ChildOf(screen));
-        let w = assets.body.width(&value, super::BODY_CAP);
-        let shown = assets.body.text(commands, &value, super::BODY_CAP, super::Look::outlined(colour), false,
-                                     at(508.0 - w, JOIN_ROW_Y[row] + 6.0));
-        commands.entity(shown).insert(ChildOf(screen));
-        if on {
-            let left = assets.body.text(commands, "<", super::BODY_CAP, super::Look::outlined(colour), false, at(508.0 - w - 30.0, JOIN_ROW_Y[row] + 6.0));
-            commands.entity(left).insert(ChildOf(screen));
-            let right = assets.body.text(commands, ">", super::BODY_CAP, super::Look::outlined(colour), false, at(516.0, JOIN_ROW_Y[row] + 6.0));
-            commands.entity(right).insert(ChildOf(screen));
+    let mut t = *teams;
+    t.resolve(&assets.squads);
+    let row = t.row % TEAM_ROWS;
+    // the panel (the squads' pictures have no texture of their own and the padlocks aren't drawn)
+    let panel = GameMenu { items: menu.items.iter().filter(|i| !I_SQUAD_LOCKS.contains(&i.name)).cloned().collect(), ..menu.clone() };
+    let none = |_: u32| None;
+    campaign::pictures(commands, screen, cm, &panel, menu.at, &none, None);
+    for (k, name) in I_SQUAD_PICTURES.into_iter().enumerate() {
+        let (Some(item), Some(squad)) = (menu.items.iter().find(|i| i.name == name), t.squad(k, &assets.squads)) else { continue };
+        if let Some(image) = &squad.picture {
+            let at = menu.at + item.at + ((item.size - squad.picture_size) * 0.5).max(Vec2::ZERO);
+            campaign::picture(commands, screen, image, at, squad.picture_size, Color::WHITE, false, true);
         }
     }
-    let ready = word(strings, S_READY, "Controller 1 is ready! Press START to begin!").replace("%d", "1").replace('\n', " ");
-    let line = assets.body.text(commands, &ready, super::BODY_CAP, super::Look::outlined(super::ABOUT), false, at(96.0, 352.0));
-    commands.entity(line).insert(ChildOf(screen));
-    let keys = assets.body.text(commands, "Left / Right change    Enter START    Backspace BACK", super::BODY_CAP,
-                                super::Look::outlined(super::ABOUT), false, at(96.0, 402.0));
-    commands.entity(keys).insert(ChildOf(screen));
-    if opened {
+    let hidden = campaign::buttons(commands, screen, cm, strings, menu, row, echo_from);
+    // (VS: below, in its normal colour)
+    let filled = |name: u32| -> Option<Option<String>> { (name == I_VS).then_some(None) };
+    campaign::texts(commands, screen, cm, strings, menu, menu.at, &hidden, &filled);
+    if let Some(item) = menu.items.iter().find(|i| i.name == I_VS) {
+        if let ItemKind::Text(id) = item.kind {
+            let style = cm.menus.styles.get(&item.style).cloned().unwrap_or_default();
+            let normal = style.color.map(|c| vec![campaign::rgba(c)]);
+            endmenu::text_item(commands, screen, menu.at, item, &style, &campaign::string(strings, id), normal, 0.0);
+        }
+    }
+    for (k, spinner) in spinners(menu).into_iter().enumerate() {
+        if let Some(item) = spinner {
+            campaign::spinner(commands, screen, cm, menu.at, item, &t.value(k, &assets.squads), k == row);
+        }
+    }
+    legends(commands, screen, cm, strings, menu);
+    if opened && menu.items.iter().any(|i| i.anims.first() == Some(&campaign::ANIM_SLIDE[0])) {
+        // the first button's translation-anim sound (h_e2027fa6's h_e8ace091)
         play(commands, sfx, SND_SLIDE);
     }
 }
 
-/// SELECT SQUAD takes the frame's presses: Up / Down the row (the error sound at the ends),
-/// Left / Right the row's squad (round the list: the game's five, then Reloaded's four), A on to
-/// SELECT MEMBER, B back to the rules page.
-pub fn teams_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, assets: &Assets2) {
-    let step = |v: usize, d: isize, n: usize| ((v as isize + d).rem_euclid(n as isize)) as usize;
+/// SELECT SQUAD takes the frame's presses: Up / Down the row (the error sound at the ends; `now`, the
+/// menu's clock, starts its button's echo), Left / Right the row's squad, round the list (the game's
+/// five, then Reloaded's four: the squad spinners keep the wrap bit their constructor sets, FUN_000f1e60
+/// filling them; a list of one takes the press silently, 0x10c479), the change sound; A on to the join
+/// page (FUN_000f4380: both teams' squads usable, which Reloaded's always are, `Teams::open_join`; a
+/// host's WAITING FOR PEERS, #788: the game's h_ef2b9292 has it after SELECT SQUAD), B back to the
+/// rules page.
+pub fn teams_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, assets: &Assets2, now: f32) {
     let mut t = menu.teams;
     t.resolve(&assets.squads);
-    if asked.up || asked.down {
-        let to = if asked.up { t.row.checked_sub(1) } else { Some(t.row + 1).filter(|&r| r < TEAM_ROWS.len()) };
-        match to {
-            Some(r) => {
-                t.row = r;
-                play(commands, sfx, SND_MOVE);
-            }
-            None => play(commands, sfx, SND_ERROR),
+    t.row %= TEAM_ROWS;
+    let row = t.row;
+    if campaign::step_pick(commands, sfx, &mut t.row, TEAM_ROWS, asked) {
+        if t.row != row {
+            t.since = now;
         }
     } else if asked.left || asked.right {
-        let n = assets.squads.len();
-        if n == 0 {
-            play(commands, sfx, SND_ERROR);
-        } else {
-            let d = if asked.left { -1 } else { 1 };
-            let row = t.row % TEAM_ROWS.len();
-            t.squads[row] = step(t.squads[row], d, n);
+        if t.step_squad(asked.left, assets.squads.len()) {
             play(commands, sfx, SND_CHANGE);
         }
     } else if asked.select {
@@ -1023,7 +1033,10 @@ pub fn teams_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx:
         } else {
             play(commands, sfx, SND_SELECT);
             play(commands, sfx, SND_OPEN);
-            menu.screen = Screen::Members;
+            if !super::host::peers_instead(menu, super::host::Mode::SquadDeathmatch) {
+                t.open_join();
+                menu.screen = Screen::Members;
+            }
         }
     } else if asked.back {
         menu.screen = Screen::Setup;
@@ -1031,61 +1044,558 @@ pub fn teams_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx:
     menu.teams = t;
 }
 
-/// JOIN SQUAD DEATHMATCH takes the frame's presses: Up / Down the pick (Select Team, Select
-/// Character; the error sound at the ends), Left / Right its value (the team you join, round the
-/// two, or your squad's four members), A starts the map picked on SELECT MISSION with the rules
-/// the screens set (play_menu.rs `start_loading`), B back to SELECT SQUAD.
-pub fn join_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, assets: &Assets2,
-                  next: &mut NextState<super::super::AppState>, squad: bool) {
-    let step = |v: usize, d: isize, n: usize| ((v as isize + d).rem_euclid(n as isize)) as usize;
+// ---- the join page: JOIN DEATHMATCH, JOIN SQUAD DEATHMATCH (#786) ----
+
+/// The join page's quadrant menus that JOIN CAMPAIGN doesn't draw (play_campaign_menus.rs `gather`
+/// loads their pictures' and styles' textures with the path's): Select Profile (h_eff8bf10) and Select
+/// Team (h_fa2e32b7). The others are JOIN CAMPAIGN's own: "Press START to Join" (h_1ca7cb7b), Select
+/// Character (h_ebad668d) and the ready line (h_e3cb03c9).
+pub(super) const JOIN_MENUS: [u32; 2] = [M_PROFILE_PAGE, M_TEAM_PAGE];
+/// The quadrant's Select Profile (game-options h_eff8bf10): the button "Select Profile" (h_e24a4c5a,
+/// item `player-profile`), the profile spinner (h_017c025b) and the frame.
+const M_PROFILE_PAGE: u32 = 0xEFF8_BF10;
+/// The quadrant's Select Team (game-options h_fa2e32b7): the button "Select Team" (h_ff2c953c, item
+/// h_fd878545, `player-team`), the team spinner (h_17e9b6bd, its text entries Blue, Red, Green, Yellow
+/// and No Allegiance), the profile's name, the frame and the team's flag.
+const M_TEAM_PAGE: u32 = 0xFA2E_32B7;
+/// The JOIN record's title (item h_fa76cdc3 at (90, 50), 484 x 38, in the typed style h_189b1ae9), whose
+/// words the front-end controller's item init (0xf49c0) sets by the session's mode (0xf2450).
+const I_JOIN_TITLE: u32 = 0xFA76_CDC3;
+/// The titles 0xf2450 gives it: JOIN DEATHMATCH (h_189babe2) in a deathmatch (the mode 0x120785ef),
+/// JOIN SQUAD DEATHMATCH (h_ee68f808) in a squad deathmatch (0xefb18d28); the record's own JOIN
+/// CAMPAIGN (h_16884c7c) otherwise.
+const S_JOIN_DM: u32 = 0x189B_ABE2;
+const S_JOIN_SQUAD: u32 = 0xEE68_F808;
+/// The team's flag of the quadrant's Select Team, Select Character and ready pages (item h_f8ab6c95 at
+/// (52, -10), 128 x 128, its texture the code's: FUN_000f00a0), stretched to its size (its alignment
+/// h_fd2e2796), under the character's picture.
+const I_FLAG: u32 = 0xF8AB_6C95;
+/// The lines FUN_000f2700 chooses from for the ready page's button (h_0e2d9ad9): "Controller %d
+/// ready!\nPress START to begin!" (h_f6d05a7b, the record's own), "Controller %d is ready!\nPress START
+/// to begin!" (h_138445b2) and a network session's client's "Controller %d is ready!\nWaiting on
+/// Host." (h_e74aac22, `ready_line`).
+const S_READY_ALL: u32 = 0xF6D0_5A7B;
+const S_READY_ONE: u32 = 0x1384_45B2;
+const S_READY_WAITING: u32 = 0xE74A_AC22;
+/// The squad deathmatch team spinner's numbers, after each squad's name when both teams have the same
+/// squad (FUN_000f4890, "%s%s" at 0x40cd58): " (1)" (h_fd31a31b) and " (2)" (h_e638f2a1).
+const S_TEAM_NUMBER: [u32; 2] = [0xFD31_A31B, 0xE638_F2A1];
+/// DEFAULT (h_0a6de845, the built-in profile's name): the profile the page shows where the profiles
+/// aren't there (a world without them).
+const S_DEFAULT: u32 = 0x0A6D_E845;
+/// The JOIN record's legends (game-options h_0130d4e8): A Select (item h_0499ce0b) and B Back
+/// (h_0e8204a4), each a mouse target.
+const I_LEGEND_SELECT: u32 = 0x0499_CE0B;
+const I_LEGEND_BACK: u32 = 0x0E82_04A4;
+
+/// The pages of the join page's first quadrant: the matches' menu sequence h_1bafae47 (game-options
+/// line 5951: h_1ca7cb7b, h_eff8bf10, h_fa2e32b7, h_ebad668d, h_e3cb03c9), which the JOIN menu's opening
+/// (FUN_000f44c0) gives each of its four quadrants (JOIN CAMPAIGN's h_e2586729 is the same without
+/// the team). The quadrant opens on Select Profile: the controller that came through the menus is
+/// joined as JOIN opens (FUN_000f44c0 through FUN_00102120), so its "Press START to Join" passes at
+/// once (0xf46a0), and Select Profile passes only for a profile chosen already (FUN_000f0700), which
+/// nothing before it in a match chooses.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum JoinPage {
+    /// "Press START to Join" (h_1ca7cb7b): the controller isn't joined (B on Select Profile drops it:
+    /// FUN_000f3830 through FUN_001021a0)
+    Free,
+    /// Select Profile (h_eff8bf10)
+    #[default]
+    Profile,
+    /// Select Team (h_fa2e32b7)
+    Team,
+    /// Select Character (h_ebad668d)
+    Character,
+    /// the ready line (h_e3cb03c9)
+    Ready,
+}
+
+impl JoinPage {
+    /// Its quadrant menu.
+    fn menu(self) -> u32 {
+        match self {
+            JoinPage::Free => campaign::M_FREE,
+            JoinPage::Profile => M_PROFILE_PAGE,
+            JoinPage::Team => M_TEAM_PAGE,
+            JoinPage::Character => campaign::M_CHARACTER,
+            JoinPage::Ready => campaign::M_READY,
+        }
+    }
+
+    /// The page A goes on to: the sequence's next (the ready line's A begins instead).
+    fn next(self) -> JoinPage {
+        match self {
+            JoinPage::Free => JoinPage::Profile,
+            JoinPage::Profile => JoinPage::Team,
+            JoinPage::Team => JoinPage::Character,
+            JoinPage::Character | JoinPage::Ready => JoinPage::Ready,
+        }
+    }
+
+    /// The page B goes back to: the sequence's one before (the front-end controller's B, 0xf5d60, by the
+    /// page: the ready line clears the ready and character bits of the player's slot, FUN_000efdf0 and
+    /// FUN_000f3ba0; Select Character the character and team bits, FUN_000f3b20; Select Team the team and
+    /// profile bits, FUN_000f3b60; Select Profile unjoins the controller, FUN_001021a0). None on "Press
+    /// START to Join", whose B with no controller joined leaves the JOIN menu (FUN_000f3960).
+    fn back(self) -> Option<JoinPage> {
+        match self {
+            JoinPage::Free => None,
+            JoinPage::Profile => Some(JoinPage::Free),
+            JoinPage::Team => Some(JoinPage::Profile),
+            JoinPage::Character => Some(JoinPage::Team),
+            JoinPage::Ready => Some(JoinPage::Character),
+        }
+    }
+}
+
+impl Teams {
+    /// The join page as it opens from the page before it (SELECT SQUAD, or a deathmatch's rules page):
+    /// its first quadrant on Select Profile, the spinner on the profile in force (see `JoinPage`). The
+    /// team and character spinners open on the choices kept (`Teams`).
+    pub fn open_join(&mut self) {
+        self.page = JoinPage::Profile;
+        self.profile = None;
+    }
+}
+
+/// The join page's title (0xf2450, by the session's mode): JOIN SQUAD DEATHMATCH or JOIN DEATHMATCH.
+fn join_title(squad: bool) -> u32 {
+    if squad { S_JOIN_SQUAD } else { S_JOIN_DM }
+}
+
+/// The ready page's line (FUN_000f2700): with this console able to start (FUN_000efa70: a local match,
+/// or a network session's host), "Controller %d ready!" when every controller joined is ready (the
+/// count of the player slots with bit 0, FUN_000f22f0, against those with bit 0x20, FUN_000f22b0) and
+/// the match isn't a versus match of one controller, else "Controller %d is ready!"; a network
+/// session's client's "... Waiting on Host.". One controller in a deathmatch or a squad deathmatch
+/// gives "is ready!" (the game's versus matches need two players; Reloaded's starts with one, against
+/// bots: the product owner's D4).
+fn ready_line(campaign: bool, joined: usize, ready: usize, can_start: bool) -> u32 {
+    if !can_start {
+        return S_READY_WAITING;
+    }
+    let one_versus = !campaign && joined == 1;
+    if joined == ready && !one_versus { S_READY_ALL } else { S_READY_ONE }
+}
+
+/// An entry of the join page's team or character spinner: its words, its picture (a texture of
+/// `CampaignMenus::images`: a deathmatch team's flag, a character's portrait) and the choice it keeps
+/// (`Teams::color` or `Teams::team`; a character's squad slot, `Teams::member`).
+#[derive(Clone, Debug, PartialEq)]
+struct Entry {
+    word: String,
+    picture: Option<u32>,
+    value: usize,
+}
+
+/// The team spinner's entries. Deathmatch: its text entries in the data (h_17e9b6bd's: Blue, Red, Green,
+/// Yellow, No Allegiance), each with its `<team-color>`'s flag (FUN_000f00a0, the record through the
+/// session's vtable +0x100), or the records' own names where the data has no entries. Squad
+/// deathmatch: the two teams' squads (FUN_000f4890: each squad's name, with " (1)" and " (2)" after them
+/// when both teams have the same squad), whose flags are their squads' pictures (`team_flag`).
+fn team_entries(squad: bool, entries: &[u32], colors: &[GameTeamColor], teams: &Teams, squads: &[SquadRow],
+                strings: &HashMap<u32, String>) -> Vec<Entry> {
+    if squad {
+        let n = squads.len().max(1);
+        let same = teams.squads[0] % n == teams.squads[1] % n;
+        return (0..2).map(|k| {
+            let mut word = teams.value(k, squads);
+            if same {
+                word.push_str(&campaign::string(strings, S_TEAM_NUMBER[k]));
+            }
+            Entry { word, picture: None, value: k }
+        }).collect();
+    }
+    let names: Vec<u32> = if entries.is_empty() { colors.iter().map(|c| c.name).collect() } else { entries.to_vec() };
+    names.iter().enumerate().map(|(k, &name)| Entry {
+        word: campaign::string(strings, name),
+        picture: colors.iter().find(|c| c.name == name).map(|c| c.flag).filter(|&f| f != 0),
+        value: k,
+    }).collect()
+}
+
+/// The character spinner's entries (FUN_000f2130, by the session's mode). Deathmatch (FUN_000f1fb0:
+/// every game-options `<character>`, in its order): the ones Reloaded plays, Tex, Flint, Brutus and Hawk
+/// (#740 brings the other sixteen and their padlocks), each with its name, its portrait (h_1b561f3f) and
+/// its squad slot in `CHARACTERS` (`Rules::character`); Reloaded's four in its own order where the data
+/// has none of them. Squad deathmatch (FUN_000f2010): the joined team's squad's four in the squad's
+/// order, each its place in the squad, with the portrait of the game-options character of its name
+/// (none for Reloaded's own squads, whose members aren't game-options characters).
+fn character_entries(squad: bool, characters: &[GameCharacter], teams: &Teams, squads: &[SquadRow],
+                     strings: &HashMap<u32, String>) -> Vec<Entry> {
+    let name_of = |c: &GameCharacter| campaign::string(strings, c.name);
+    if squad {
+        return teams.members(squads).iter().enumerate().map(|(k, member)| Entry {
+            word: member.clone(),
+            picture: characters.iter().find(|c| !member.is_empty() && name_of(c) == *member).map(|c| c.picture).filter(|&p| p != 0),
+            value: k,
+        }).collect();
+    }
+    let ours: Vec<Entry> = characters.iter().filter_map(|c| {
+        let slot = CHARACTERS.iter().position(|n| c.archetype == h(&format!("mp_{}", n.to_lowercase())))?;
+        let word = Some(name_of(c)).filter(|w| !w.is_empty()).unwrap_or_else(|| CHARACTERS[slot].to_string());
+        Some(Entry { word, picture: Some(c.picture).filter(|&p| p != 0), value: slot })
+    }).collect();
+    if ours.is_empty() {
+        return CHARACTERS.iter().enumerate().map(|(k, n)| Entry { word: n.to_string(), picture: None, value: k }).collect();
+    }
+    ours
+}
+
+/// The profile spinner's rows (FUN_00101a30 called with 0, 1, 0 at 0xf4ab1: the built-ins DEFAULT and
+/// INVERTED, then the made profiles; no "New Profile", none left out) and the row of the profile in
+/// force, which it opens on (the spinner selects the player slot's profile, 0x10c890: Reloaded's one
+/// player's is the profile in force).
+fn profile_rows(profiles: Option<&Profiles>, strings: &HashMap<u32, String>) -> (Vec<String>, usize) {
+    match profiles {
+        Some(p) => {
+            let mut rows = p.rows(strings);
+            rows.truncate(p.new_profile_row());
+            (rows, p.current_row())
+        }
+        None => (vec![word(strings, S_DEFAULT, "DEFAULT")], 0),
+    }
+}
+
+/// The join page's spinners as the data offers them now: the profile rows and the row in force, the
+/// team entries and the character entries (`profile_rows`, `team_entries`, `character_entries`).
+struct JoinSpinners {
+    profiles: Vec<String>,
+    in_force: usize,
+    teams: Vec<Entry>,
+    characters: Vec<Entry>,
+}
+
+/// The join page's spinners (see JoinSpinners) from the data: the team spinner's text entries in Select
+/// Team's record and the `<team-color>` and `<character>` lists (`CampaignMenus`), the profiles, the
+/// squads.
+fn join_spinners(cm: Option<&CampaignMenus>, profiles: Option<&Profiles>, teams: &Teams, squads: &[SquadRow],
+                 strings: &HashMap<u32, String>, squad: bool) -> JoinSpinners {
+    let (rows, in_force) = profile_rows(profiles, strings);
+    let entries = cm.and_then(|cm| cm.menus.menus.get(&M_TEAM_PAGE))
+        .and_then(|m| m.items.iter().find(|i| matches!(i.kind, ItemKind::Other(SPINNER))))
+        .map(|i| i.entries.clone()).unwrap_or_default();
+    let colors = cm.map_or(&[][..], |cm| cm.team_colors.as_slice());
+    let characters = cm.map_or(&[][..], |cm| cm.characters.as_slice());
+    JoinSpinners {
+        profiles: rows,
+        in_force,
+        teams: team_entries(squad, &entries, colors, teams, squads, strings),
+        characters: character_entries(squad, characters, teams, squads, strings),
+    }
+}
+
+/// The spinner of the first quadrant's page: how many entries it has and the one selected (the profile
+/// row moved to, or the one in force; the team or character kept, `Teams`); None on the pages without
+/// one ("Press START to Join", the ready line).
+fn join_spinner(t: &Teams, s: &JoinSpinners, squad: bool, squads: &[SquadRow]) -> Option<(usize, usize)> {
+    let held = |n: usize, k: usize| (n, k.min(n.saturating_sub(1)));
+    match t.page {
+        JoinPage::Profile => Some(held(s.profiles.len(), t.profile.unwrap_or(s.in_force))),
+        JoinPage::Team => Some(held(s.teams.len(), if squad { t.mine() } else { t.color })),
+        JoinPage::Character => {
+            let slot = if squad { t.picked(squads) } else { t.member % CHARACTERS.len() };
+            Some((s.characters.len(), s.characters.iter().position(|e| e.value == slot).unwrap_or(0)))
+        }
+        JoinPage::Free | JoinPage::Ready => None,
+    }
+}
+
+/// Entry `k` of the page's spinner selected, and kept (`Teams`): a squad deathmatch team holds the
+/// character to its squad's members.
+fn join_select(t: &mut Teams, s: &JoinSpinners, squad: bool, squads: &[SquadRow], k: usize) {
+    match t.page {
+        JoinPage::Profile => t.profile = Some(k),
+        JoinPage::Team if squad => {
+            t.team = s.teams.get(k).map_or(k, |e| e.value);
+            t.member = t.picked(squads);
+        }
+        JoinPage::Team => t.color = s.teams.get(k).map_or(k, |e| e.value),
+        JoinPage::Character => {
+            if let Some(e) = s.characters.get(k) {
+                t.member = e.value;
+            }
+        }
+        JoinPage::Free | JoinPage::Ready => {}
+    }
+}
+
+/// What a press did on the join page (`join_press`), for `join_input` to sound and act on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum JoinPress {
+    /// nothing the page takes
+    Nothing,
+    /// the spinner moved (the change sound)
+    Changed,
+    /// A on a page that can't go on: a character spinner with no entries (the error sound)
+    Refused,
+    /// "Press START to Join"'s A: the controller joined, on Select Profile (FUN_000f3be0: under 8 players
+    /// in a versus match, FUN_00102120, then the sequence's next)
+    Joined,
+    /// Select Profile's A on this row: the profile is the player's (FUN_000f2870), on to Select Team
+    Profile(usize),
+    /// Select Team's or Select Character's A: the choice taken (FUN_000f2a30, FUN_000f2e40), on to the
+    /// next page
+    On,
+    /// B: back a page
+    Back,
+    /// B on "Press START to Join": out of the join page
+    Leave,
+    /// the ready line's A (or START): the match starts (FUN_000f2c60's checks, then FUN_000f3040)
+    Begin,
+}
+
+/// The join page's presses on its first quadrant (see the module notes): Left / Right step the page's
+/// spinner, wrapping (the quadrant's spinners keep the wrap bit their constructor sets: only the rules
+/// pages' are cleared, 0xf49c0), and take the press silently with fewer than two entries (0x10c479); A
+/// (START is A here: play_menu.rs `input`) goes on a page, or begins on the ready line; B goes back a
+/// page, or out from "Press START to Join". Up and Down do nothing: each page has one button.
+fn join_press(t: &mut Teams, asked: &Asked, s: &JoinSpinners, squad: bool, squads: &[SquadRow]) -> JoinPress {
+    if asked.left || asked.right {
+        let Some((n, at)) = join_spinner(t, s, squad, squads) else { return JoinPress::Nothing };
+        if n < 2 {
+            return JoinPress::Nothing;
+        }
+        let next = if asked.left { (at + n - 1) % n } else { (at + 1) % n };
+        join_select(t, s, squad, squads, next);
+        return JoinPress::Changed;
+    }
+    if asked.select {
+        return match t.page {
+            JoinPage::Ready => JoinPress::Begin,
+            JoinPage::Free => {
+                t.open_join();
+                JoinPress::Joined
+            }
+            JoinPage::Profile => {
+                let row = join_spinner(t, s, squad, squads).map_or(0, |(_, k)| k);
+                t.page = JoinPage::Team;
+                t.profile = None;
+                JoinPress::Profile(row)
+            }
+            JoinPage::Character if s.characters.is_empty() => JoinPress::Refused,
+            page => {
+                t.page = page.next();
+                JoinPress::On
+            }
+        };
+    }
+    if asked.back {
+        return match t.page.back() {
+            Some(page) => {
+                t.page = page;
+                t.profile = None;
+                JoinPress::Back
+            }
+            None => JoinPress::Leave,
+        };
+    }
+    JoinPress::Nothing
+}
+
+/// The team's flag the quadrant shows (FUN_000f00a0: the team spinner's entry on Select Team, the team
+/// joined after it): a deathmatch team's `<team-color>` flag (h_13f4d0d5), a squad deathmatch team's
+/// squad's picture (the `<squad>` image, through the session's vtable +0x108; Reloaded's own squads'
+/// where they have one).
+fn team_flag(cm: &CampaignMenus, assets: &Assets2, t: &Teams, s: &JoinSpinners, squad: bool) -> Option<Handle<Image>> {
+    if squad {
+        return t.squad(t.mine(), &assets.squads).and_then(|q| q.picture.clone());
+    }
+    let flag = s.teams.iter().find(|e| e.value == t.color).and_then(|e| e.picture)?;
+    cm.images.get(&flag).map(|(image, _)| image.clone())
+}
+
+/// A quadrant button's words in its box, each line centred across and the lines together centred down
+/// on the box (as JOIN CAMPAIGN's: the ready line's two lines over its 26-unit box, take01 33.5 s), in
+/// the style's font with its edge.
+fn button_lines(commands: &mut Commands, screen: Entity, words: &str, corner: Vec2, size: Vec2, style: &MenuStyle, colour: Color) {
+    let record = fonts::record_of(style);
+    let lines: Vec<&str> = words.split('\n').collect();
+    let pitch = record.height();
+    let top = corner.y + ((size.y - lines.len() as f32 * pitch) * 0.5).floor();
+    for (n, line) in lines.iter().enumerate() {
+        campaign::line_in(commands, screen, line, Vec2::new(corner.x, top + n as f32 * pitch), Vec2::new(size.x, pitch), record, colour,
+                          style.edge.map(campaign::rgba), (2, 0));
+    }
+}
+
+/// The join page's four quadrants (232 x 129 at `campaign::QUADRANTS`, as JOIN CAMPAIGN's): the first
+/// the player's on its page (`Teams::page`): the page's pictures (the frame, the team's flag under the
+/// character's portrait; the padlock left out: Reloaded's characters aren't locked, #740), its button
+/// (the page's words, the ready line `ready_line`'s), the profile's name and the spinner with its value
+/// between its arrows (`campaign::spinner`). The other three are "Press START to Join" for the
+/// controllers not there, their items in their styles' disabled colours (take01 31.5 s: FUN_000f37d0
+/// enables a free quadrant's items, FUN_000ffd60, only for a pad that is there); the first quadrant's own
+/// "Press START to Join" (B off Select Profile) is enabled, its pad being there (a reading of the code:
+/// no take shows it).
+#[allow(clippy::too_many_arguments)]
+fn join_quadrants(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, assets: &Assets2, t: &Teams, s: &JoinSpinners, squad: bool,
+                  profiles: Option<&Profiles>) {
+    let strings = &assets.strings;
+    let profile = profiles.map(|p| Profiles::shown_name(p.current(), strings)).unwrap_or_else(|| word(strings, S_DEFAULT, "DEFAULT"));
+    let place = join_spinner(t, s, squad, &assets.squads).map(|(_, k)| k);
+    // (the spinner's words on its page)
+    let value = match t.page {
+        JoinPage::Profile => place.and_then(|k| s.profiles.get(k)).cloned(),
+        JoinPage::Team => place.and_then(|k| s.teams.get(k)).map(|e| e.word.clone()),
+        JoinPage::Character => place.and_then(|k| s.characters.get(k)).map(|e| e.word.clone()),
+        JoinPage::Free | JoinPage::Ready => None,
+    }.unwrap_or_default();
+    // (the character's portrait: the spinner's on Select Character, the one taken on the ready line,
+    // FUN_000f0480; the team's flag, FUN_000f00a0)
+    let slot = if squad { t.picked(&assets.squads) } else { t.member % CHARACTERS.len() };
+    let portrait = s.characters.iter().find(|e| e.value == slot).and_then(|e| e.picture);
+    let flag = team_flag(cm, assets, t, s, squad);
+    // (one controller, the first: one joined, one ready, a local match)
+    let ready = campaign::string(strings, ready_line(false, 1, 1, true)).replace("%d", "1");
+    let fill = |n: u32| if n == campaign::I_PORTRAIT { portrait } else { None };
+    for (q, origin) in campaign::QUADRANTS.into_iter().enumerate() {
+        let (page, active) = if q == 0 { (t.page, true) } else { (JoinPage::Free, false) };
+        let Some(menu) = cm.menus.menus.get(&page.menu()) else { continue };
+        // the pictures first, in the record's order
+        for item in menu.items.iter().filter(|i| i.name != campaign::I_LOCK) {
+            let ItemKind::Picture { piece, .. } = &item.kind else { continue };
+            if item.name == I_FLAG {
+                if let (Some(image), Some(pc)) = (&flag, piece) {
+                    campaign::picture(commands, screen, image, origin + item.at + pc.at, pc.size, campaign::rgba(pc.color), false, !pc.flipped);
+                }
+                continue;
+            }
+            let one = GameMenu { items: vec![item.clone()], ..default() };
+            let style = cm.menus.styles.get(&item.style).cloned().unwrap_or_default();
+            let textured = piece.as_ref().is_some_and(|p| cm.images.contains_key(&p.texture));
+            let tint = if !active && textured { style.disabled.map(campaign::rgba) } else { None };
+            campaign::pictures(commands, screen, cm, &one, origin, &fill, tint);
+        }
+        for item in &menu.items {
+            let style = cm.menus.styles.get(&item.style).cloned().unwrap_or_default();
+            match &item.kind {
+                ItemKind::Button { text, .. } => {
+                    let words = if page == JoinPage::Ready { ready.clone() } else { campaign::string(strings, *text) };
+                    let colour = if active { style.selected.or(style.color) } else { style.disabled }.map_or(Color::WHITE, campaign::rgba);
+                    button_lines(commands, screen, &words, origin + item.at, item.size, &style, colour);
+                }
+                ItemKind::Text(_) if item.name == campaign::I_PROFILE_NAME => {
+                    // (in the style's normal colour, as JOIN CAMPAIGN's: take01 31.5 s)
+                    let colour = style.color.map_or(Color::WHITE, campaign::rgba);
+                    campaign::line_in(commands, screen, &profile, origin + item.at, item.size, fonts::record_of(&style), colour,
+                                      style.edge.map(campaign::rgba), style.align);
+                }
+                ItemKind::Other(SPINNER) if active => campaign::spinner(commands, screen, cm, origin, item, &value, true),
+                _ => {}
+            }
+        }
+    }
+}
+
+/// An invisible mouse target on the join page (play_menu.rs `input` hands its clicks to `join_point`).
+fn join_target(commands: &mut Commands, screen: Entity, at: Vec2, size: Vec2, t: campaign::Target) {
+    commands.spawn((Button, Item::Campaign(t), super::super::hud::at(at.x, at.y, size.x, size.y), ChildOf(screen)));
+}
+
+/// Draw the join page (see the module notes): JOIN CAMPAIGN's record (game-options h_0130d4e8) as the
+/// matches use it: the panel, the title by the mode (0xf2450, typed as JOIN CAMPAIGN's), the four
+/// quadrants (`join_quadrants`) and the A Select and B Back legends; the mouse's targets: the first
+/// quadrant (A), its spinner's arrows (Left / Right) and the legends. The record's items have no
+/// animations but the typed title, so the page opens without the slide sound.
+pub fn build_join(commands: &mut Commands, screen: Entity, cm: &CampaignMenus, assets: &Assets2, teams: &Teams, squad: bool,
+                  profiles: Option<&Profiles>) {
+    let strings = &assets.strings;
+    let Some(menu) = cm.menus.menus.get(&campaign::M_JOIN) else {
+        eprintln!("menu: game-options has no menu h_{:08x}", campaign::M_JOIN);
+        return;
+    };
+    let none = |_: u32| None;
+    campaign::pictures(commands, screen, cm, menu, menu.at, &none, None);
+    let title = campaign::string(strings, join_title(squad));
+    let filled = |name: u32| (name == I_JOIN_TITLE).then(|| Some(title.clone()));
+    campaign::texts(commands, screen, cm, strings, menu, menu.at, &[], &filled);
+    let mut t = *teams;
+    t.resolve(&assets.squads);
+    let spinners = join_spinners(Some(cm), profiles, &t, &assets.squads, strings, squad);
+    join_quadrants(commands, screen, cm, assets, &t, &spinners, squad, profiles);
+    join_target(commands, screen, campaign::QUADRANTS[0], campaign::QUADRANT_SIZE, campaign::Target::Join);
+    // (the spinner's arrows step it: targets over the drawn arrows, on top of the quadrant's)
+    if join_spinner(&t, &spinners, squad, &assets.squads).is_some() {
+        let page = cm.menus.menus.get(&t.page.menu());
+        if let Some(item) = page.and_then(|m| m.items.iter().find(|i| matches!(i.kind, ItemKind::Other(SPINNER)))) {
+            let style = cm.menus.styles.get(&item.style).cloned().unwrap_or_default();
+            if let Some((_, own)) = cm.images.get(&style.textures[0]) {
+                let corner = campaign::QUADRANTS[0] + item.at;
+                let y = corner.y + (item.size.y - own.y) * 0.5;
+                join_target(commands, screen, Vec2::new(corner.x, y), *own, campaign::Target::JoinArrow(true));
+                join_target(commands, screen, Vec2::new(corner.x + item.size.x - own.x, y), *own, campaign::Target::JoinArrow(false));
+            }
+        }
+    }
+    legends(commands, screen, cm, strings, menu);
+    for item in &menu.items {
+        let legend = match item.name {
+            I_LEGEND_SELECT => campaign::Legend::Select,
+            I_LEGEND_BACK => campaign::Legend::Back,
+            _ => continue,
+        };
+        join_target(commands, screen, menu.at + item.at, item.size, campaign::Target::Legend(legend));
+    }
+}
+
+/// A click on the join page's targets (play_menu.rs `input`): the first quadrant and the A legend ask A,
+/// the spinner's arrows Left / Right, the B legend B. Pointing alone does nothing: the page has nothing
+/// to pick with it.
+pub fn join_point(t: campaign::Target, click: bool, asked: &mut Asked) {
+    if !click {
+        return;
+    }
+    match t {
+        campaign::Target::JoinArrow(left) => {
+            asked.left |= left;
+            asked.right |= !left;
+        }
+        campaign::Target::Legend(campaign::Legend::Back) => asked.back = true,
+        _ => asked.select = true,
+    }
+}
+
+/// The join page takes the frame's presses (`join_press`) and acts on them: the change sound when its
+/// spinner moved, the error sound when A can't go on, the select sound going on a page (Select
+/// Profile's A puts the profile taken in force, the player's: `ProfileParams::choose`, as SELECT
+/// PROFILE's A does; the game's FUN_000f2870 makes it the player slot's, FUN_000793b0 copying its
+/// options there), out of the page to SELECT SQUAD (squad deathmatch) or the rules page (deathmatch),
+/// with no sound of its own, and the ready line's A starts the map picked on SELECT MISSION with the
+/// rules the screens set (play_menu.rs `start_loading`).
+#[allow(clippy::too_many_arguments)]
+pub fn join_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, assets: &Assets2, cm: Option<&CampaignMenus>,
+                  (keep, settings): (&mut ProfileParams, &mut ResMut<Settings>), next: &mut NextState<AppState>, squad: bool) {
     let mut t = menu.teams;
     t.resolve(&assets.squads);
-    let rows = if squad { 2 } else { 1 };
-    if asked.up || asked.down {
-        let to = if asked.up { t.row.checked_sub(1) } else { Some(t.row + 1).filter(|&r| r < rows) };
-        match to {
-            Some(r) => {
-                t.row = r;
-                play(commands, sfx, SND_MOVE);
+    let spinners = join_spinners(cm, Some(&keep.profiles), &t, &assets.squads, &assets.strings, squad);
+    match join_press(&mut t, asked, &spinners, squad, &assets.squads) {
+        JoinPress::Nothing | JoinPress::Back => {}
+        JoinPress::Changed => play(commands, sfx, SND_CHANGE),
+        JoinPress::Refused => play(commands, sfx, SND_ERROR),
+        JoinPress::Joined | JoinPress::On => play(commands, sfx, SND_SELECT),
+        JoinPress::Profile(row) => {
+            keep.choose(row, settings);
+            play(commands, sfx, SND_SELECT);
+        }
+        JoinPress::Leave => menu.screen = if squad { Screen::Teams } else { Screen::Setup },
+        JoinPress::Begin => {
+            let kind = menu.kind;
+            let maps = assets.maps.get(&kind);
+            let at = menu.pick.get(&kind).copied().unwrap_or(0) % maps.map_or(1, |m| m.len().max(1));
+            match maps.and_then(|m| m.get(at)) {
+                Some(m) => {
+                    let (file, solo) = (m.file.clone(), kind == LEVEL_DEATHMATCH);
+                    play(commands, sfx, SND_SELECT);
+                    play(commands, sfx, SND_OPEN);
+                    menu.teams = t;
+                    super::start_loading(commands, menu, next, &file, solo, false);
+                    return;
+                }
+                None => play(commands, sfx, SND_ERROR),
             }
-            None => play(commands, sfx, SND_ERROR),
         }
-    } else if asked.left || asked.right {
-        let d = if asked.left { -1 } else { 1 };
-        if !squad {
-            // (deathmatch: the character alone)
-            t.member = step(t.member % CHARACTERS.len(), d, CHARACTERS.len());
-            play(commands, sfx, SND_CHANGE);
-        } else if t.row == 0 {
-            // (the team you join: the other team's squad becomes the enemy)
-            t.team = step(t.mine(), d, 2);
-            t.member = t.picked(&assets.squads);
-            play(commands, sfx, SND_CHANGE);
-        } else if t.members(&assets.squads).is_empty() {
-            play(commands, sfx, SND_ERROR);
-        } else {
-            let n = t.members(&assets.squads).len();
-            t.member = step(t.picked(&assets.squads), d, n);
-            play(commands, sfx, SND_CHANGE);
-        }
-    } else if asked.select {
-        let kind = menu.kind;
-        let maps = assets.maps.get(&kind);
-        let at = menu.pick.get(&kind).copied().unwrap_or(0) % maps.map_or(1, |m| m.len().max(1));
-        match maps.and_then(|m| m.get(at)) {
-            Some(m) => {
-                let (file, solo) = (m.file.clone(), kind == LEVEL_DEATHMATCH);
-                play(commands, sfx, SND_SELECT);
-                play(commands, sfx, SND_OPEN);
-                menu.teams = t;
-                super::start_loading(commands, menu, next, &file, solo, false);
-                return;
-            }
-            None => play(commands, sfx, SND_ERROR),
-        }
-    } else if asked.back {
-        // (a deathmatch came straight from its rules page: it has no squad page behind it)
-        menu.screen = if squad { Screen::Teams } else { Screen::Setup };
     }
     menu.teams = t;
 }
@@ -1169,23 +1679,27 @@ mod tests {
         let mut s = Setup::default();
         assert_eq!((s.value(0, 0, &strings), s.value(0, 1, &strings), s.value(0, 2, &strings)),
                    ("NO LIMIT".to_string(), "5:00".to_string(), "1".to_string()));
-        let r = s.rules(0);
+        let r = s.rules(0, true);
         assert_eq!((r.score_limit, r.time_limit, r.bots), (None, Some(300.0), 1));
         s.bots = 0;
-        assert_eq!((s.value(0, 2, &strings), s.rules(0).bots), ("NONE".to_string(), 0), "NONE: no bots");
+        assert_eq!((s.value(0, 2, &strings), s.rules(0, true).bots), ("NONE".to_string(), 0), "NONE: no bots");
         s.score = 50;
         s.time = 60;
         s.bots = 2;
-        let r = s.rules(0);
+        let r = s.rules(0, true);
         assert_eq!((r.score_limit, r.time_limit, r.bots), (Some(50), Some(3600.0), 2));
         assert_eq!((s.value(0, 0, &strings), s.value(0, 1, &strings), s.value(0, 2, &strings)),
                    ("50".to_string(), "60:00".to_string(), "2".to_string()));
+        // (a host's page has no BOT SQUADS row, #788: its match has none, whatever a local match left
+        // the row at; the limits are the same)
+        let r = s.rules(0, false);
+        assert_eq!((r.score_limit, r.time_limit, r.bots), (Some(50), Some(3600.0), 0));
         // (squad deathmatch: 50 isn't one of its values, so its spinner shows its first and that
         // plays; it has no bot squads: its other team is the AI squad)
-        let r = s.rules(1);
+        let r = s.rules(1, true);
         assert_eq!((s.value(1, 0, &strings), r.score_limit, r.bots), ("NO LIMIT".to_string(), None, 0));
         s.score = 15;
-        assert_eq!((s.value(1, 0, &strings), s.rules(1).score_limit), ("15".to_string(), Some(15)));
+        assert_eq!((s.value(1, 0, &strings), s.rules(1, true).score_limit), ("15".to_string(), Some(15)));
     }
 
     /// Left / Right change the row the keys are on and hold at the ends, saying whether anything
@@ -1249,6 +1763,31 @@ mod tests {
                    "Play head-to-head, up to 4 players on one PC, or up to 8 players over a network.");
         assert_eq!(reloaded_words(&super::super::paragraph(sdm)),
                    "Fight against friends, each commanding different squads.  Play up to 4 players on one PC, or up to 8 players over a network.");
+    }
+
+    /// CAMPAIGN TYPE's descriptions and HOST SESSION's texts in Reloaded's words (#788, D2): "one PC",
+    /// "PCs", "a network", "PC 1", "Your PC", the leave question's "the network game"; the panels' and the
+    /// submenu's words as they were.
+    #[test]
+    fn the_host_and_campaign_texts_say_reloaded_words() {
+        assert_eq!(reloaded_words("Start a new campaign or load a saved one.  Your campaign can host missions with up to 4 players on one Xbox."),
+                   "Start a new campaign or load a saved one.  Your campaign can host missions with up to 4 players on one PC.");
+        assert_eq!(reloaded_words("Setup a multiplayer campaign on 2 to 4 Xbox consoles over System Link."),
+                   "Setup a multiplayer campaign on 2 to 4 PCs over a network.");
+        assert_eq!(reloaded_words("Join a multiplayer campaign on 2 to 4 Xbox consoles over System Link."),
+                   "Join a multiplayer campaign on 2 to 4 PCs over a network.");
+        assert_eq!(reloaded_words("Xbox 1 (Host)\nYour Xbox Console"), "PC 1 (Host)\nYour PC");
+        assert_eq!(reloaded_words("Xbox %d"), "PC %d");
+        assert_eq!(reloaded_words("Leave System Link game?"), "Leave the network game?");
+        assert_eq!(reloaded_words("Play up to 4 players on one Xbox console, or up to 8 players over System Link."),
+                   "Play up to 4 players on one PC, or up to 8 players over a network.");
+    }
+
+    /// A host's DEATHMATCH RULES (#788) has the game's two rows, without Reloaded's BOT SQUADS; a local
+    /// one has the three; SQUAD DEATHMATCH RULES has two either way.
+    #[test]
+    fn a_hosts_deathmatch_rules_have_no_bot_squads() {
+        assert_eq!((shown_rows(0, true), shown_rows(0, false), shown_rows(1, true), shown_rows(1, false)), (3, 2, 2, 2));
     }
 
     /// DEATHMATCH RULES gains Reloaded's BOT SQUADS row (D4): TIME LIMIT's button and spinner a row
@@ -1322,6 +1861,252 @@ mod tests {
         assert_eq!((t.mine(), t.value(0, &[]), t.members(&[]).len()), (1, "NONE".to_string(), 0));
     }
 
+    /// A squad row of the menu's list, with no picture.
+    fn squad_row(name: &str, members: &[&str]) -> SquadRow {
+        SquadRow { name: name.into(), members: members.iter().map(|m| m.to_string()).collect(), picture: None, picture_size: Vec2::ZERO }
+    }
+
+    /// The squad list's first two squads as the data has them (game-options' `<squad>` entries: Brute
+    /// Force's members in its order, mp_tex mp_brutus mp_hawk mp_flint).
+    fn two_squads() -> Vec<SquadRow> {
+        vec![
+            squad_row("Brute Force", &["Tex", "Brutus", "Hawk", "Flint"]),
+            squad_row("Feral Hunting Pack", &["Feral Colonist", "Feral Hunter", "Feral Warrior", "Outcast Shaman"]),
+        ]
+    }
+
+    /// Game-options' first deathmatch characters (line 64 on: mp_tex, mp_flint, mp_brutus, mp_hawk, then
+    /// the rest, of which mp_confed stands for the sixteen Reloaded doesn't play yet), with their names'
+    /// and portraits' ids.
+    fn game_characters() -> (Vec<GameCharacter>, HashMap<u32, String>) {
+        let one = |archetype: &str, name: u32, picture: u32| GameCharacter { name, archetype: h(archetype), picture, ..default() };
+        let characters = vec![
+            one("mp_tex", 0xECCB_7800, 0x0F35_D3D4),
+            one("mp_flint", 0xF904_AEA8, 0xF487_87CF),
+            one("mp_brutus", 0xFF49_E30F, 0xF319_E17D),
+            one("mp_hawk", 0xF422_32F9, 0x0006_5342),
+            one("mp_confed", 0x0CE3_DAFE, 0x1234_5678),
+        ];
+        let strings: HashMap<u32, String> = [(0xECCB_7800, "Tex"), (0xF904_AEA8, "Flint"), (0xFF49_E30F, "Brutus"), (0xF422_32F9, "Hawk"),
+                                             (0x0CE3_DAFE, "Confed Marine")]
+            .into_iter().map(|(k, v)| (k, v.to_string())).collect();
+        (characters, strings)
+    }
+
+    /// Game-options' `<team-color>` list (lines 99-118: each team's name and flag) and the team
+    /// spinner's text entries (h_17e9b6bd's, the same five in the same order), with the names' words.
+    fn game_teams() -> (Vec<GameTeamColor>, Vec<u32>, HashMap<u32, String>) {
+        let teams = [(0x0685_B609, 0x1EF8_6276, "Blue"), (0xF506_71E3, 0x067F_E919, "Red"), (0x1B69_90E7, 0x0609_5769, "Green"),
+                     (0x0368_8869, 0x1200_F886, "Yellow"), (0x1595_4C7A, 0x1E8E_DC06, "No Allegiance")];
+        let colors = teams.iter().map(|&(name, flag, _)| GameTeamColor { name, flag, rgb: [0; 3] }).collect();
+        let entries = teams.iter().map(|t| t.0).collect();
+        let strings = teams.iter().map(|&(name, _, word)| (name, word.to_string())).collect();
+        (colors, entries, strings)
+    }
+
+    /// The join page's title and ready line (0xf2450, FUN_000f2700): JOIN DEATHMATCH or JOIN SQUAD
+    /// DEATHMATCH by the mode; "Controller %d ready!" only when every controller joined is ready and the
+    /// match isn't a versus match of one controller (so one player in a deathmatch or a squad deathmatch
+    /// is "is ready!", h_138445b2, as JOIN CAMPAIGN's one is "ready!", h_f6d05a7b); a network client's
+    /// "Waiting on Host." line.
+    #[test]
+    fn the_join_page_says_the_games_title_and_ready_line() {
+        assert_eq!((join_title(false), join_title(true)), (S_JOIN_DM, S_JOIN_SQUAD));
+        assert_eq!(ready_line(false, 1, 1, true), S_READY_ONE, "one player in a match");
+        assert_eq!(ready_line(true, 1, 1, true), S_READY_ALL, "one player in the campaign");
+        assert_eq!(ready_line(false, 2, 2, true), S_READY_ALL, "two players, both ready");
+        assert_eq!(ready_line(false, 2, 1, true), S_READY_ONE, "two players, one ready");
+        assert_eq!(ready_line(true, 2, 1, true), S_READY_ONE);
+        assert_eq!(ready_line(false, 1, 1, false), S_READY_WAITING, "a network session's client");
+        assert_eq!((S_READY_ALL, S_READY_ONE, S_READY_WAITING), (0xF6D0_5A7B, 0x1384_45B2, 0xE74A_AC22));
+    }
+
+    /// The quadrant's pages run the matches' sequence h_1bafae47 forward on A and back on B (0xf5d60),
+    /// each its game-options menu; B on "Press START to Join" has no page before it (it leaves).
+    #[test]
+    fn the_quadrant_runs_the_matches_sequence() {
+        use JoinPage::*;
+        let mut page = Free;
+        let mut seen = vec![page];
+        while page != Ready {
+            page = page.next();
+            seen.push(page);
+        }
+        assert_eq!(seen, [Free, Profile, Team, Character, Ready]);
+        assert_eq!(Ready.next(), Ready);
+        let back: Vec<Option<JoinPage>> = seen.iter().map(|p| p.back()).collect();
+        assert_eq!(back, [None, Some(Free), Some(Profile), Some(Team), Some(Character)]);
+        let menus: Vec<u32> = seen.iter().map(|p| p.menu()).collect();
+        assert_eq!(menus, [0x1CA7_CB7B, 0xEFF8_BF10, 0xFA2E_32B7, 0xEBAD_668D, 0xE3CB_03C9]);
+        // (the page opens on Select Profile: the controller that came through the menus is joined)
+        let mut t = Teams { page: Ready, profile: Some(1), ..default() };
+        t.open_join();
+        assert_eq!((t.page, t.profile), (Profile, None));
+        assert_eq!(Teams::default().page, Profile);
+    }
+
+    /// The team spinner: deathmatch's five teams in the entries' order, each with its `<team-color>`'s
+    /// flag (the records' own names where the menu has no entries); squad deathmatch's two teams' squads,
+    /// with " (1)" and " (2)" after them only when both teams have the same squad (FUN_000f4890).
+    #[test]
+    fn the_team_spinner_has_the_games_teams() {
+        let (colors, entries, mut strings) = game_teams();
+        let squads = two_squads();
+        let t = Teams::default();
+        let dm = team_entries(false, &entries, &colors, &t, &squads, &strings);
+        let words: Vec<&str> = dm.iter().map(|e| e.word.as_str()).collect();
+        assert_eq!(words, ["Blue", "Red", "Green", "Yellow", "No Allegiance"]);
+        assert_eq!(dm.iter().map(|e| e.picture).collect::<Vec<_>>(),
+                   [Some(0x1EF8_6276), Some(0x067F_E919), Some(0x0609_5769), Some(0x1200_F886), Some(0x1E8E_DC06)]);
+        assert_eq!(dm.iter().map(|e| e.value).collect::<Vec<_>>(), [0, 1, 2, 3, 4]);
+        assert_eq!(team_entries(false, &[], &colors, &t, &squads, &strings), dm, "no entries: the records' names");
+        strings.extend([(S_TEAM_NUMBER[0], " (1)".to_string()), (S_TEAM_NUMBER[1], " (2)".to_string())]);
+        let sdm = team_entries(true, &entries, &colors, &t, &squads, &strings);
+        assert_eq!(sdm.iter().map(|e| (e.word.as_str(), e.picture, e.value)).collect::<Vec<_>>(),
+                   [("Brute Force", None, 0), ("Feral Hunting Pack", None, 1)]);
+        let same = Teams { squads: [1, 1], ..default() };
+        let sdm = team_entries(true, &entries, &colors, &same, &squads, &strings);
+        assert_eq!(sdm.iter().map(|e| e.word.as_str()).collect::<Vec<_>>(), ["Feral Hunting Pack (1)", "Feral Hunting Pack (2)"]);
+    }
+
+    /// The character spinner: deathmatch's characters Reloaded plays in game-options' order (Tex, Flint,
+    /// Brutus, Hawk), each its squad slot in `CHARACTERS` and its portrait, Reloaded's four in its own
+    /// order without the data; squad deathmatch's the joined team's squad's four in the squad's order,
+    /// each its place, with the portrait of the game-options character of its name.
+    #[test]
+    fn the_character_spinner_has_the_games_characters() {
+        let (characters, strings) = game_characters();
+        let squads = two_squads();
+        let t = Teams::default();
+        let dm = character_entries(false, &characters, &t, &squads, &strings);
+        assert_eq!(dm.iter().map(|e| (e.word.as_str(), e.value)).collect::<Vec<_>>(), [("Tex", 3), ("Flint", 1), ("Brutus", 0), ("Hawk", 2)]);
+        assert_eq!(dm.iter().map(|e| CHARACTERS[e.value]).collect::<Vec<_>>(), ["Tex", "Flint", "Brutus", "Hawk"]);
+        assert_eq!(dm[0].picture, Some(0x0F35_D3D4));
+        let none = character_entries(false, &[], &t, &squads, &strings);
+        assert_eq!(none.iter().map(|e| (e.word.as_str(), e.value)).collect::<Vec<_>>(), [("Brutus", 0), ("Flint", 1), ("Hawk", 2), ("Tex", 3)]);
+        let sdm = character_entries(true, &characters, &t, &squads, &strings);
+        assert_eq!(sdm.iter().map(|e| (e.word.as_str(), e.value)).collect::<Vec<_>>(), [("Tex", 0), ("Brutus", 1), ("Hawk", 2), ("Flint", 3)]);
+        assert_eq!(sdm.iter().map(|e| e.picture).collect::<Vec<_>>(), [Some(0x0F35_D3D4), Some(0xF319_E17D), Some(0x0006_5342), Some(0xF487_87CF)]);
+        let feral = character_entries(true, &characters, &Teams { team: 1, ..default() }, &squads, &strings);
+        assert_eq!(feral.iter().map(|e| (e.word.as_str(), e.picture)).collect::<Vec<_>>()[0], ("Feral Colonist", None), "no game-options character of its name here");
+        // (the page without the profiles shows DEFAULT, the built-in profile)
+        let (rows, at) = profile_rows(None, &[(S_DEFAULT, "DEFAULT".to_string())].into());
+        assert_eq!((rows, at), (vec!["DEFAULT".to_string()], 0));
+    }
+
+    /// A deathmatch player's way through the quadrant: Right on Select Profile to INVERTED, A (that row
+    /// in force), Left on Select Team round to No Allegiance, A, Right on Select Character from Tex to
+    /// Flint, A, A on the ready line begins; then B back page by page to "Press START to Join" and out,
+    /// A there joining again on Select Profile. A spinner of one entry takes Left / Right silently, the
+    /// pages without one ignore them, and a character spinner with no entries refuses A.
+    #[test]
+    fn a_player_goes_through_the_quadrant() {
+        let (characters, mut strings) = game_characters();
+        let (colors, entries, words) = game_teams();
+        strings.extend(words);
+        let squads = two_squads();
+        let mut t = Teams::default();
+        let spinners = |t: &Teams| JoinSpinners {
+            profiles: vec!["DEFAULT".into(), "INVERTED".into()],
+            in_force: 0,
+            teams: team_entries(false, &entries, &colors, t, &squads, &strings),
+            characters: character_entries(false, &characters, t, &squads, &strings),
+        };
+        let s = spinners(&t);
+        let press = |t: &mut Teams, asked: Asked| join_press(t, &asked, &s, false, &squads);
+        let (right, left, a, b) = (|| Asked { right: true, ..default() }, || Asked { left: true, ..default() },
+                                   || Asked { select: true, ..default() }, || Asked { back: true, ..default() });
+        assert_eq!(join_spinner(&t, &s, false, &squads), Some((2, 0)), "on the profile in force");
+        assert_eq!(press(&mut t, right()), JoinPress::Changed);
+        assert_eq!(t.profile, Some(1));
+        assert_eq!(press(&mut t, a()), JoinPress::Profile(1));
+        assert_eq!((t.page, t.profile), (JoinPage::Team, None));
+        assert_eq!(press(&mut t, left()), JoinPress::Changed);
+        assert_eq!(t.color, 4, "Blue's Left wraps round to No Allegiance");
+        assert_eq!(press(&mut t, a()), JoinPress::On);
+        assert_eq!(t.page, JoinPage::Character);
+        assert_eq!(join_spinner(&t, &s, false, &squads), Some((4, 0)), "on Tex, squad slot 3");
+        assert_eq!(press(&mut t, right()), JoinPress::Changed);
+        assert_eq!(CHARACTERS[t.member], "Flint");
+        assert_eq!(press(&mut t, a()), JoinPress::On);
+        assert_eq!(t.page, JoinPage::Ready);
+        assert_eq!(press(&mut t, right()), JoinPress::Nothing, "the ready line has no spinner");
+        assert_eq!(press(&mut t, a()), JoinPress::Begin);
+        assert_eq!(t.page, JoinPage::Ready);
+        for page in [JoinPage::Character, JoinPage::Team, JoinPage::Profile, JoinPage::Free] {
+            assert_eq!(press(&mut t, b()), JoinPress::Back);
+            assert_eq!(t.page, page);
+        }
+        assert_eq!((t.color, CHARACTERS[t.member]), (4, "Flint"), "the choices are kept going back");
+        assert_eq!(press(&mut t, b()), JoinPress::Leave);
+        assert_eq!(press(&mut t, left()), JoinPress::Nothing);
+        assert_eq!(press(&mut t, a()), JoinPress::Joined);
+        assert_eq!(t.page, JoinPage::Profile);
+        assert_eq!(press(&mut t, Asked { up: true, ..default() }), JoinPress::Nothing);
+        // (one profile: Left / Right silent; no characters: A refused on Select Character)
+        let one = JoinSpinners { profiles: vec!["DEFAULT".into()], characters: vec![], ..spinners(&t) };
+        assert_eq!(join_press(&mut t, &right(), &one, false, &squads), JoinPress::Nothing);
+        t.page = JoinPage::Character;
+        assert_eq!(join_press(&mut t, &a(), &one, false, &squads), JoinPress::Refused);
+        assert_eq!(t.page, JoinPage::Character);
+    }
+
+    /// Squad deathmatch's Select Team picks the team the player joins, and the character follows the
+    /// team's squad (held to its four); Select Character steps through that squad's members.
+    #[test]
+    fn a_squad_player_picks_a_team_and_a_member() {
+        let (characters, strings) = game_characters();
+        let squads = two_squads();
+        let mut t = Teams { page: JoinPage::Team, member: 7, ..default() };
+        let s = JoinSpinners { profiles: vec![], in_force: 0, teams: team_entries(true, &[], &[], &t, &squads, &strings),
+                               characters: character_entries(true, &characters, &t, &squads, &strings) };
+        assert_eq!(join_spinner(&t, &s, true, &squads), Some((2, 0)));
+        assert_eq!(join_press(&mut t, &Asked { right: true, ..default() }, &s, true, &squads), JoinPress::Changed);
+        assert_eq!((t.team, t.member), (1, 3), "team 2, the member held to the squad's four");
+        assert_eq!(t.members(&squads)[t.picked(&squads)], "Outcast Shaman");
+        assert_eq!(join_press(&mut t, &Asked { select: true, ..default() }, &s, true, &squads), JoinPress::On);
+        let s = JoinSpinners { characters: character_entries(true, &characters, &t, &squads, &strings), ..s };
+        assert_eq!(join_spinner(&t, &s, true, &squads), Some((4, 3)));
+        assert_eq!(join_press(&mut t, &Asked { right: true, ..default() }, &s, true, &squads), JoinPress::Changed);
+        assert_eq!(t.members(&squads)[t.picked(&squads)], "Feral Colonist", "round to the squad's first");
+    }
+
+    /// A click on the join page: the quadrant and the A legend are A, the spinner's arrows Left and
+    /// Right, the B legend B; pointing alone does nothing.
+    #[test]
+    fn a_click_on_the_join_page_presses_its_key() {
+        let click = |t: campaign::Target, click: bool| {
+            let mut asked = Asked::default();
+            join_point(t, click, &mut asked);
+            (asked.select, asked.back, asked.left, asked.right)
+        };
+        assert_eq!(click(campaign::Target::Join, true), (true, false, false, false));
+        assert_eq!(click(campaign::Target::Legend(campaign::Legend::Select), true), (true, false, false, false));
+        assert_eq!(click(campaign::Target::Legend(campaign::Legend::Back), true), (false, true, false, false));
+        assert_eq!(click(campaign::Target::JoinArrow(true), true), (false, false, true, false));
+        assert_eq!(click(campaign::Target::JoinArrow(false), true), (false, false, false, true));
+        assert_eq!(click(campaign::Target::Join, false), (false, false, false, false));
+    }
+
+    /// SELECT SQUAD's Left / Right step the selected row's squad round the list both ways, the other
+    /// row's left alone; a list of one takes the press silently.
+    #[test]
+    fn select_squad_steps_round_the_list() {
+        let mut t = Teams::default();
+        assert!(t.step_squad(true, 9));
+        assert_eq!(t.squads, [8, 1], "Left from the first: the last (Reloaded's V-Squad)");
+        assert!(t.step_squad(false, 9));
+        assert_eq!(t.squads, [0, 1]);
+        t.row = 1;
+        assert!(t.step_squad(false, 9));
+        assert_eq!(t.squads, [0, 2]);
+        t.squads[1] = 8;
+        assert!(t.step_squad(false, 9));
+        assert_eq!(t.squads, [0, 0], "Right from the last: the first");
+        assert!(!t.step_squad(false, 1));
+        assert_eq!(t.squads, [0, 0]);
+    }
+
     /// Back from SELECT MISSION lands on the mode's panel on its local match, the submenu's selection
     /// on that mode and the main menu's on MULTIPLAYER; opening from the main menu starts on the
     /// first entry.
@@ -1336,8 +2121,8 @@ mod tests {
     }
 
     /// The submenu's A opens the picked mode's panel on its first button; the panel's buttons are
-    /// the records' three in order, and HOST SESSION's and JOIN SESSION's A open the box, whose A
-    /// closes it on the same button (B does nothing there).
+    /// the records' three in order, and JOIN SESSION's A opens the box, whose A closes it on the same
+    /// button (B does nothing there). (HOST SESSION's A runs the host's path since #788.)
     #[test]
     fn the_mode_opens_its_panel_and_its_box() {
         use bevy::ecs::system::RunSystemOnce;
@@ -1352,12 +2137,12 @@ mod tests {
         let menu = world.resource::<Menu>();
         assert_eq!((menu.screen, menu.kind, menu.match_type), (Screen::MatchType, LEVEL_SQUAD_DEATHMATCH, PANEL_LOCAL));
         world.resource_mut::<Menu>().screen = Screen::MatchTypeBox;
-        world.resource_mut::<Menu>().match_type = PANEL_HOST;
+        world.resource_mut::<Menu>().match_type = PANEL_JOIN;
         run(&mut world, Asked { back: true, ..default() }, box_input);
         assert_eq!(world.resource::<Menu>().screen, Screen::MatchTypeBox, "B does nothing on the box");
         run(&mut world, Asked { select: true, ..default() }, box_input);
         let menu = world.resource::<Menu>();
-        assert_eq!((menu.screen, menu.match_type), (Screen::MatchType, PANEL_HOST));
+        assert_eq!((menu.screen, menu.match_type), (Screen::MatchType, PANEL_JOIN));
         assert_eq!((PANEL_LOCAL, PANEL_HOST, PANEL_JOIN, PANEL_BUTTONS), (0, 1, 2, 3));
     }
 }

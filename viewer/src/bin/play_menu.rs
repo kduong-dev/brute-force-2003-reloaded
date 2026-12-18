@@ -17,8 +17,11 @@
 //! first mission: play_campaign_menus.rs, #226). MULTIPLAYER (#310, Reloaded's own entry: the game
 //! lists DEATHMATCH and SQUAD DEATHMATCH on its main menu) opens a submenu drawn like CAMPAIGN
 //! TYPE (play_multiplayer_menu.rs) with those two; each opens the game's panel for its mode (#785:
-//! DEATHMATCH TYPE, SQUAD DEATHMATCH TYPE), whose local match goes on to its maps and HOST SESSION
-//! and JOIN SESSION to a "not available yet" box. Choosing a map goes through the mode's rules
+//! DEATHMATCH TYPE, SQUAD DEATHMATCH TYPE), whose local match goes on to its maps, HOST SESSION to the
+//! host's path (#788, play_host_menu.rs: SELECT PROFILE, Reloaded's SESSION NAME, the maps, the rules,
+//! WAITING FOR PEERS, where it stops: the network is a stub) and JOIN SESSION to a "not available yet"
+//! box; CAMPAIGN TYPE's HOST SESSION runs the host's path too, through the campaign's pages.
+//! Choosing a map goes through the mode's rules
 //! page and join page, then shows the LOADING screen while the map loads on a thread, then plays it
 //! in the same window (deathmatch alone, without the radar). A match's end comes back here, to the
 //! map it left: SELECT MISSION, and Back from it the mode's panel, Back from that the submenu on
@@ -39,14 +42,16 @@
 //! the title quits), the pad's START is START (JOIN CAMPAIGN); on OPTIONS also R / the pad's X
 //! (reset the tab) and Q / E, LB / RB (the tabs), a held direction repeating there; on the editor's
 //! LOAD LEVEL Delete / the pad's X (delete; R isn't, the product owner's call) and Y / the pad's Y
-//! (rename), its question's Y and N, and the rename's and CREATE LEVEL's name's typing (play_editor_menu.rs); the mouse picks and clicks (the main menu, the
+//! (rename), its question's Y and N, and the rename's and CREATE LEVEL's name's typing (play_editor_menu.rs), and
+//! HOST SESSION's SESSION NAME's typing (#788: letters, Backspace, Enter, Esc); the mouse picks and clicks (the main menu, the
 //! MULTIPLAYER submenu, the mode's panel and its SELECT MISSION carousel, the campaign path's screens, OPTIONS and
 //! the editor's menu), and its wheel scrolls SELECT MISSION's carousel (up previous, down next)
 //! and the editor's lists.
 //!
 //! Test hook BF_MENU_PRESS=<key>@<s>[:<held s>][;...] presses keys (a, b, x, up, down, left, right,
 //! start, tab_prev, tab_next; the editor's menu's y, n, delete, erase, done, and type=<text>, its
-//! letters typed as they are: no `;`, `,` or `@` in it) that many seconds after the menu first opens,
+//! letters typed as they are: no `;`, `,` or `@` in it; erase, done and type= on SESSION NAME too,
+//! #788) that many seconds after the menu first opens,
 //! a direction with a held time staying down that long (OPTIONS repeats it: `right@2.0:1.5`); with BF_CAPTURE=<dir>
 //! each menu frame is saved as menu_NNN.png (a fixed 1/15 s step a frame), and the run goes on
 //! through a briefing (its brief_NNN.png) into the map (its frame_NNN.png, BF_CAPTURE_FRAMES of
@@ -311,8 +316,8 @@ enum Screen {
     /// the mode's panel (#785, play_multiplayer_menu.rs `build_panel`): the game's DEATHMATCH TYPE
     /// or SQUAD DEATHMATCH TYPE, the local match, HOST SESSION and JOIN SESSION
     MatchType,
-    /// HOST SESSION's or JOIN SESSION's "not available yet" box over the background (#785,
-    /// play_multiplayer_menu.rs `build_box`), the game's message box h_0ec41ef2
+    /// JOIN SESSION's "not available yet" box over the background (#785, play_multiplayer_menu.rs
+    /// `build_box`), the game's message box h_0ec41ef2 (HOST SESSION's path is `Host`'s since #788)
     MatchTypeBox,
     /// the mode's rules page (#420, #785, play_multiplayer_menu.rs `Setup`): the game's DEATHMATCH
     /// RULES or SQUAD DEATHMATCH RULES, its score and time limits (and Reloaded's BOT SQUADS in
@@ -320,8 +325,9 @@ enum Screen {
     Setup,
     /// SELECT SQUAD (play_multiplayer_menu.rs `Teams`): the two teams' squads, the game's page
     Teams,
-    /// JOIN SQUAD DEATHMATCH (play_multiplayer_menu.rs `Teams`): the team the player joins and the
-    /// member of that squad they play as, the game's join page
+    /// the join page (#786, play_multiplayer_menu.rs `build_join`): JOIN DEATHMATCH or JOIN SQUAD
+    /// DEATHMATCH, JOIN CAMPAIGN's four quadrants, the player's on Select Profile, Select Team, Select
+    /// Character and the ready line (`Teams::page`)
     Members,
     /// the settings (#507, play_settings_menu.rs): OPTIONS' tabs and their rows
     Options,
@@ -330,6 +336,9 @@ enum Screen {
     Editor(editor_menu::Page),
     /// the Xbox "Game Demos" launcher (play_demos.rs): demos.xbe's CDX screen
     Demos,
+    /// HOST SESSION's own pages (#788, play_host_menu.rs): SESSION NAME, WAITING FOR PEERS, its box and
+    /// the host's leave question
+    Host(host::Page),
 }
 
 /// The front end's state: the screen, the main menu's selection, the MULTIPLAYER submenu's,
@@ -346,7 +355,7 @@ struct Menu {
     match_type: usize,
     /// the rules page's choices (#420, #785), kept across screens
     setup: multiplayer::Setup,
-    /// SELECT SQUAD and SELECT MEMBER's choices (#420), kept across screens
+    /// SELECT SQUAD's and the join page's choices (#420, #786), kept across screens
     teams: multiplayer::Teams,
     kind: u32,
     pick: HashMap<u32, usize>,
@@ -359,15 +368,18 @@ struct Menu {
     editor: editor_menu::State,
     /// the Game Demos launcher's list, picks and popup (play_demos.rs)
     demos: demos::State,
+    /// the session HOST SESSION sets up (#788, play_host_menu.rs): what it's of (none: not hosting),
+    /// its name and whether WAITING FOR PEERS has opened
+    host: host::Host,
 }
 
 impl Menu {
     /// The rules a map started from the multiplayer screens plays by (play_match.rs): the limits
-    /// the rules page set (and, in deathmatch, its bot squads), the member the player plays as,
-    /// and, in squad deathmatch, the two teams' squads (play_bots.rs reads them off the game's squad
-    /// list when the map starts).
+    /// the rules page set (and, in a local deathmatch, its bot squads: a host's page has no BOT
+    /// SQUADS row, #788), the member the player plays as, and, in squad deathmatch, the two teams'
+    /// squads (play_bots.rs reads them off the game's squad list when the map starts).
     fn rules(&self) -> crate::match_rules::Rules {
-        let mut rules = self.setup.rules(multiplayer::mode_of(self.kind));
+        let mut rules = self.setup.rules(multiplayer::mode_of(self.kind), self.host.mode.is_none());
         let t = &self.teams;
         rules.character = Some(t.member % multiplayer::CHARACTERS.len());
         // (deathmatch picks one character and puts no squad up against the player; squad
@@ -468,6 +480,9 @@ enum Item {
     Demos(usize),
     /// the full-screen target that closes the Game Demos launcher's popup
     DemosPopup,
+    /// something of HOST SESSION's pages (#788, play_host_menu.rs `Target`): a key of SESSION NAME's
+    /// keyboard, a legend
+    Host(host::Target),
 }
 
 /// The front end's data, gathered from the game data (on the boot thread, or before a map
@@ -683,7 +698,7 @@ pub fn plugin(app: &mut App) {
         .init_resource::<options::Clocks>()
         .init_resource::<demos::PreviewClock>()
         .init_resource::<campaign::Clicked>()
-        .add_systems(Update, (fit, play_movie, input, build, demos::animate, animate, campaign::animate, options::animate, finish_loading,
+        .add_systems(Update, (fit, play_movie, input, build, demos::animate, animate, campaign::animate, host::animate, options::animate, finish_loading,
                               finish_credits, demos::finish_video, demos::preview).chain()
             .run_if(in_menu.clone()))
         // (the screenshot hook runs on into a map, to see it)
@@ -1015,7 +1030,9 @@ fn carousel_step(at: usize, n: usize, left: bool, right: bool, wheel: i32) -> Op
 /// SELECT MISSION's presses for the mode's maps: Left / Right or the wheel (up previous, down
 /// next) scroll the carousel (wrapping) with its sound; A goes on to the mode's rules page, on its
 /// first row (0x100d10: a menu opens on its first selectable item), with the select sound (its
-/// title's letters click as they type: campaign::animate); B goes back to the mode's panel.
+/// title's letters click as they type: campaign::animate); B goes back to the mode's panel, or on
+/// HOST SESSION's path (#788) to SESSION NAME, or once the session is up the host's leave question
+/// (play_host_menu.rs `back_from_missions`).
 fn missions_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx, assets: &Assets2) {
     let n = assets.maps.get(&menu.kind).map_or(0, |m| m.len());
     if n == 0 {
@@ -1032,8 +1049,10 @@ fn missions_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: 
         menu.setup.row = 0;
         menu.screen = Screen::Setup;
     } else if asked.back {
-        // (the mode's panel these maps are of)
-        multiplayer::back_to(menu);
+        // (the mode's panel these maps are of, but on the host's path)
+        if !host::back_from_missions(menu) {
+            multiplayer::back_to(menu);
+        }
     }
 }
 
@@ -1046,12 +1065,13 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
          mut editor: editor_menu::EditorParams, demos: Option<Res<demos::Demos>>) {
     let (Some(mut menu), Some(assets), Some(sfx)) = (menu, assets, sfx) else { return };
     // the map editor's menu (#309): the rename types (`read_keys`); the letters typed are its own (none
-    // kept from a screen before it). Its ground textures come in for CREATE LEVEL; the wheel scrolls its lists
+    // kept from a screen before it). Its ground textures come in for CREATE LEVEL; the wheel scrolls its lists.
+    // HOST SESSION's SESSION NAME (#788) types as the rename does
     let page = match menu.screen {
         Screen::Editor(p) => Some(p),
         _ => None,
     };
-    let typing = page.is_some_and(editor_menu::typing);
+    let typing = page.is_some_and(editor_menu::typing) || host::typing(menu.screen);
     let typed = if typing { editor.typed() } else { editor.skip_typing(); String::new() };
     if editor.scan(page == Some(editor_menu::Page::Create)) && page == Some(editor_menu::Page::Create) {
         menu.set_changed();
@@ -1063,7 +1083,7 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
         _ => 0,
     };
     let join = menu.screen == Screen::Campaign(campaign::Step::Join);
-    let (mut asked, mut held) = read_keys(&keys, &pads, typing, page.is_some());
+    let (mut asked, mut held) = read_keys(&keys, &pads, typing, page.is_some() || typing);
     asked.typed = typed;
     presses.due(time.delta_secs(), &mut asked, &mut held);
     asked.wheel = wheel;
@@ -1097,6 +1117,18 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
             let profiles: &super::profiles::Profiles = &keep.profiles;
             campaign::point(&mut commands, &mut menu, &sfx, t, click, &mut asked, cm, Some(profiles));
             campaign::follow_slot(&mut menu, &path);
+            continue;
+        }
+        if let (Item::Campaign(t), Screen::Members) = (*item, menu.screen) {
+            // (the matches' join page, #786: a click on its quadrant, spinner arrows or legends,
+            // play_multiplayer_menu.rs `join_point`)
+            multiplayer::join_point(t, click, &mut asked);
+            continue;
+        }
+        if let (Item::Host(_) | Item::Campaign(_), Screen::Host(_)) = (*item, menu.screen) {
+            // (HOST SESSION's pages, #788: SESSION NAME's keys, the legends, the boxes' legends:
+            // play_host_menu.rs `point`)
+            host::point(&mut commands, &mut menu, &sfx, *item, click, &mut asked, path.cm());
             continue;
         }
         if let (Item::Demos(i), Screen::Demos) = (*item, menu.screen) {
@@ -1164,15 +1196,18 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
     opts.skip_wheel();
     if page.is_none() {
         // (the OPTIONS screen's and the editor's menu's own buttons do nothing elsewhere; SELECT PROFILE takes
-        // X, Delete Profile, and Y, New Profile: #744; SELECT CAMPAIGN X, Delete Campaign: #741)
+        // X, Delete Profile, and Y, New Profile: #744; SELECT CAMPAIGN X, Delete Campaign: #741; SESSION NAME
+        // the typing, #788)
         let profile = menu.screen == Screen::Campaign(campaign::Step::Profile);
         let slot = menu.screen == Screen::Campaign(campaign::Step::Slot);
         // (the DEL key deletes on SELECT PROFILE / SELECT CAMPAIGN too: it is X, Delete Profile /
         // Delete Campaign there, as the mouse legend's X is; the editor's menus keep delete)
         delete_as_x(profile, slot, &mut asked);
         (asked.x, asked.tab_prev, asked.tab_next) = (asked.x && (profile || slot), false, false);
-        (asked.y, asked.n, asked.delete, asked.erase, asked.done) = (asked.y && profile, false, false, false, false);
-        asked.typed.clear();
+        (asked.y, asked.n, asked.delete, asked.erase, asked.done) = (asked.y && profile, false, false, asked.erase && typing, asked.done && typing);
+        if !typing {
+            asked.typed.clear();
+        }
     }
     if asked == Asked::default() {
         return;
@@ -1249,18 +1284,24 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
             }
         }
         Screen::Multiplayer => multiplayer::input(&mut commands, &mut menu, &asked, &sfx),
-        Screen::MatchType => multiplayer::panel_input(&mut commands, &mut menu, &asked, &sfx, &assets),
+        Screen::MatchType => {
+            // (HOST SESSION opens SELECT PROFILE on the profile in force: #788)
+            let (keep, _) = opts.profiles();
+            multiplayer::panel_input(&mut commands, &mut menu, &asked, &sfx, &assets, path.cm(), &keep.profiles)
+        }
         Screen::MatchTypeBox => multiplayer::box_input(&mut commands, &mut menu, &asked, &sfx),
         Screen::Setup => multiplayer::setup_input(&mut commands, &mut menu, &asked, &sfx, &assets, menu_clock(&time)),
-        Screen::Teams => multiplayer::teams_input(&mut commands, &mut menu, &asked, &sfx, &assets),
+        Screen::Teams => multiplayer::teams_input(&mut commands, &mut menu, &asked, &sfx, &assets, menu_clock(&time)),
         Screen::Members => {
+            // (#786: the join page's quadrant; its Select Profile puts the profile taken in force)
             let squad = menu.kind != LEVEL_DEATHMATCH;
-            multiplayer::join_input(&mut commands, &mut menu, &asked, &sfx, &assets, &mut next, squad)
+            multiplayer::join_input(&mut commands, &mut menu, &asked, &sfx, &assets, path.cm(), opts.profiles(), &mut next, squad)
         }
         Screen::Missions => missions_input(&mut commands, &mut menu, &asked, &sfx, &assets),
         Screen::Loading => {}
         Screen::Campaign(_) => campaign::input(&mut commands, &mut menu, &asked, &sfx, &mut path, &mut opts, &assets.strings, &mut next, menu_clock(&time)),
         Screen::Editor(_) => editor_menu::input(&mut commands, &mut menu, &asked, &sfx, &mut next, &editor, &assets.strings),
+        Screen::Host(page) => host::input(&mut commands, &mut menu, &asked, &sfx, &assets, page, &mut path, &mut opts),
         // (taken above)
         Screen::Options => {}
         Screen::Demos => {
@@ -2000,14 +2041,20 @@ fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Ass
         }
         Screen::MatchTypeBox => {
             if let Some(cm) = cm.as_deref() {
-                multiplayer::build_box(&mut commands, screen, cm, &assets.strings, menu.match_type);
+                multiplayer::build_box(&mut commands, screen, cm, &assets.strings);
             }
         }
         Screen::Setup => {
             if let Some(cm) = cm.as_deref() {
-                // (the selected row's echo runs from when it was selected or the page opened)
+                // (the selected row's echo runs from when it was selected or the page opened; a host's
+                // DEATHMATCH RULES has no BOT SQUADS row, #788)
                 multiplayer::build_setup(&mut commands, screen, cm, &assets.strings, &sfx, &menu.setup, multiplayer::mode_of(menu.kind),
-                                         menu.setup.since.max(clock.opened), opened);
+                                         menu.host.mode.is_none(), menu.setup.since.max(clock.opened), opened);
+            }
+        }
+        Screen::Host(page) => {
+            if let Some(cm) = cm.as_deref() {
+                host::build(&mut commands, screen, cm, &assets.strings, &sfx, &menu.host, page, opened);
             }
         }
         Screen::Editor(page) => {
@@ -2015,9 +2062,18 @@ fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Ass
                 editor_menu::build(&mut commands, screen, cm, &assets, &sfx, &menu.editor, page, ed.as_deref(), Some(&*grounds), clock.now, opened);
             }
         }
-        Screen::Teams => multiplayer::build_teams(&mut commands, screen, &assets, &assets.strings, &menu.teams, &sfx, opened),
-        Screen::Members => multiplayer::build_join(&mut commands, screen, &assets, &assets.strings, &menu.teams,
-                                                   menu.kind != LEVEL_DEATHMATCH, &sfx, opened),
+        Screen::Teams => {
+            if let Some(cm) = cm.as_deref() {
+                // (#786: drawn from its record as the rules pages are; the selected row's echo runs from
+                // when it was selected or the page opened)
+                multiplayer::build_teams(&mut commands, screen, cm, &assets, &menu.teams, &sfx, menu.teams.since.max(clock.opened), opened);
+            }
+        }
+        Screen::Members => {
+            if let Some(cm) = cm.as_deref() {
+                multiplayer::build_join(&mut commands, screen, cm, &assets, &menu.teams, menu.kind != LEVEL_DEATHMATCH, profiles.as_deref());
+            }
+        }
         Screen::Options => {
             if let (Some(cm), Some(settings), Some(video)) = (cm.as_deref(), settings.as_deref(), video.as_deref()) {
                 options::build(&mut commands, screen, cm, &assets.strings, &menu.options, settings, video, &clocks);
@@ -2387,7 +2443,9 @@ struct Clock {
 /// (no input). The mode's panel (#785) goes back to the MULTIPLAYER submenu and its box to it, SELECT
 /// MISSION to the panel. JOIN SQUAD DEATHMATCH's B goes to SELECT SQUAD in a squad deathmatch and
 /// straight to the rules page in a deathmatch (it has no squad page); its parent here is SELECT SQUAD,
-/// whose own is the rules page, so the rules page is an ancestor either way.
+/// whose own is the rules page, so the rules page is an ancestor either way. HOST SESSION's pages
+/// (#788) have theirs in play_host_menu.rs (`host::b_target`; the shared screens' second parents on
+/// that path are `host::parent`'s, which `stepped_back` walks too).
 fn b_target(screen: Screen) -> Option<Screen> {
     use campaign::Step;
     Some(match screen {
@@ -2407,6 +2465,7 @@ fn b_target(screen: Screen) -> Option<Screen> {
         Screen::Teams => Screen::Setup,
         Screen::Members => Screen::Teams,
         Screen::Editor(page) => editor_menu::b_target(page),
+        Screen::Host(page) => host::b_target(page),
     })
 }
 
@@ -2415,14 +2474,22 @@ fn b_target(screen: Screen) -> Option<Screen> {
 /// menu tree, not from the screens opened so far, so a front end entered part-way down (a run
 /// started in a map and backed out to SELECT MISSION, or BF_MENU_SCREEN's jump) steps back and
 /// forward as one entered at the title does: B there is a step back, and A on the main menu
-/// afterwards a step forward.
+/// afterwards a step forward. On HOST SESSION's path (#788) some screens have a second parent
+/// (`host::parent`: SELECT PROFILE's the mode's panel, SELECT MISSION's and SELECT CAMPAIGN's
+/// SESSION NAME), so the ancestors are both trees' (a screen is seen once).
 fn stepped_back(from: Option<Screen>, to: Screen) -> bool {
-    let mut at = from;
-    while let Some(up) = at.and_then(b_target) {
-        if up == to {
-            return true;
+    let mut left: Vec<Screen> = from.into_iter().collect();
+    let mut seen: Vec<Screen> = vec![];
+    while let Some(at) = left.pop() {
+        for up in [b_target(at), host::parent(at)].into_iter().flatten() {
+            if up == to {
+                return true;
+            }
+            if !seen.contains(&up) {
+                seen.push(up);
+                left.push(up);
+            }
         }
-        at = Some(up);
     }
     false
 }
@@ -2585,7 +2652,10 @@ fn animate(mut commands: Commands, time: Res<Time>, clock: Res<Clock>, assets: O
 /// giving the first with; the map editor's menu's (#309, play_editor_menu.rs `for_shot`):
 /// `editor_menu` its entry, `editor_create` its ground choice (0 the checker), `editor_name` the same
 /// with its Name row's keyboard open (#690), `editor_load`,
-/// `editor_delete` (the question up) and `editor_rename` the saved map, `editor_import` the level).
+/// `editor_delete` (the question up) and `editor_rename` the saved map, `editor_import` the level;
+/// HOST SESSION's (#788, play_host_menu.rs `for_shot`): `host_name` SESSION NAME and `peers` WAITING
+/// FOR PEERS, hosting the mode n, 0 deathmatch, 1 squad deathmatch, 2 the campaign, and BF_HOST_CODE
+/// a join code shown there).
 /// BF_MENU_GO plays the selected map (on `multiplayer`, `dm_type`, `sdm_type` or `setup`: the mode's
 /// first, through its rules and join pages), or, on EDITOR, opens the map editor on the test map (the
 /// editor menu's TEST LEVEL).
@@ -2593,7 +2663,7 @@ fn animate(mut commands: Commands, time: Res<Time>, clock: Res<Clock>, assets: O
 fn shot(mut commands: Commands, mut frames: Local<u32>, menu: Option<ResMut<Menu>>, assets: Option<Res<Assets2>>,
         mut exit: EventWriter<AppExit>, mut next: ResMut<NextState<super::AppState>>, state: Res<State<super::AppState>>,
         cm: Option<Res<campaign::CampaignMenus>>, mut clocks: ResMut<options::Clocks>, time: Res<Time>,
-        ed: Option<Res<editor_menu::EditorMenus>>, demos: Option<Res<demos::Demos>>) {
+        ed: Option<Res<editor_menu::EditorMenus>>, demos: Option<Res<demos::Demos>>, profiles: Option<Res<super::profiles::Profiles>>) {
     let go = std::env::var("BF_MENU_GO").is_ok();
     let file = std::env::var("BF_MENU_SHOT").ok();
     if file.is_none() && !go {
@@ -2652,7 +2722,7 @@ fn shot(mut commands: Commands, mut frames: Local<u32>, menu: Option<ResMut<Menu
                     menu.multi = pick.unwrap_or(0).min(multiplayer::MODES.len() - 1);
                     menu.kind = multiplayer::MODES[menu.multi].kind;
                 }
-                // SELECT SQUAD and SELECT MEMBER (#420)
+                // SELECT SQUAD and the join page (#420, #786)
                 Ok(shot @ ("teams" | "members")) => {
                     menu.screen = if shot == "members" { Screen::Members } else { Screen::Teams };
                     menu.main = multiplayer::main_entry();
@@ -2669,6 +2739,13 @@ fn shot(mut commands: Commands, mut frames: Local<u32>, menu: Option<ResMut<Menu
                     menu.kind = if kind == "dm" { LEVEL_DEATHMATCH } else { LEVEL_SQUAD_DEATHMATCH };
                     let k = menu.kind;
                     menu.pick.insert(k, pick.unwrap_or(0));
+                }
+                // HOST SESSION's pages (#788, play_host_menu.rs): SESSION NAME on the profile in force's
+                // session name, or WAITING FOR PEERS with that session up, hosting the mode BF_MENU_PICK
+                // (0 deathmatch, 1 squad deathmatch, 2 the campaign)
+                Ok(which @ ("host_name" | "peers")) => {
+                    let profile = profiles.as_deref().map(|p| super::profiles::Profiles::shown_name(p.current(), &assets.strings)).unwrap_or_default();
+                    host::for_shot(&mut menu, which, pick, &assets.strings, cm.as_deref(), &profile);
                 }
                 // the campaign path's screens (play_campaign_menus.rs)
                 Ok(step @ ("campaign" | "profile" | "slot" | "name" | "difficulty" | "join")) => {
@@ -2774,6 +2851,15 @@ mod editor_menu;
 #[path = "play_demos.rs"]
 mod demos;
 
+/// HOST SESSION's pages (#788): SESSION NAME, WAITING FOR PEERS and the host's boxes, on the matches'
+/// and the campaign's System Link paths.
+#[path = "play_host_menu.rs"]
+mod host;
+
+/// A line of text typed on ENTER NAME's keyboard (#788's SESSION NAME; #789's join code).
+#[path = "play_text_entry.rs"]
+mod text_entry;
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2851,6 +2937,35 @@ mod tests {
                      (Screen::Editor(Page::Load), true), (Screen::Editor(Page::Menu), true), (Screen::Editor(Page::Import), false),
                      (Screen::Editor(Page::Menu), true), (Screen::Main, true)]);
         walk(None, &[(Screen::Editor(Page::Menu), false), (Screen::Main, true), (Screen::Editor(Page::Menu), false)]);
+    }
+
+    /// HOST SESSION's path (#788): from the mode's panel SELECT PROFILE, SESSION NAME, SELECT MISSION, the
+    /// rules page and WAITING FOR PEERS each a step forward, its box too and closing it a step back; B back
+    /// down the same way a step back each, SELECT MISSION's leave question a step forward and its B a step
+    /// back, then SESSION NAME, SELECT PROFILE and the panel each a step back (their second parents on this
+    /// path, `host::parent`). The campaign's through SELECT CAMPAIGN, SELECT DIFFICULTY and SELECT MISSION
+    /// the same way.
+    #[test]
+    fn the_host_path_steps_back_up_its_pages() {
+        use campaign::Step;
+        use host::{Mode, Page};
+        let (c, h) = (Screen::Campaign, Screen::Host);
+        let dm = Mode::Deathmatch;
+        walk(Some(Screen::Multiplayer), &[(Screen::MatchType, false), (c(Step::Profile), false), (h(Page::Name), false), (Screen::Missions, false),
+                                          (Screen::Setup, false), (h(Page::Peers(dm)), false), (h(Page::Box(dm)), false), (h(Page::Peers(dm)), true),
+                                          (Screen::Setup, true), (Screen::Missions, true), (h(Page::Leave(dm)), false), (Screen::Missions, true),
+                                          (h(Page::Name), true), (c(Step::Profile), true), (Screen::MatchType, true), (Screen::Multiplayer, true)]);
+        let sdm = Mode::SquadDeathmatch;
+        walk(Some(Screen::Setup), &[(Screen::Teams, false), (h(Page::Peers(sdm)), false), (Screen::Teams, true), (Screen::Setup, true)]);
+        let camp = Mode::Campaign;
+        walk(Some(Screen::Main), &[(c(Step::Type), false), (c(Step::Profile), false), (h(Page::Name), false), (c(Step::Slot), false),
+                                   (c(Step::Difficulty), false), (c(Step::SelectMission), false), (h(Page::Peers(camp)), false),
+                                   (c(Step::SelectMission), true), (c(Step::Difficulty), true), (c(Step::Slot), true), (h(Page::Leave(camp)), false),
+                                   (c(Step::Slot), true), (h(Page::Name), true), (c(Step::Profile), true), (c(Step::Type), true), (Screen::Main, true)]);
+        // (a campaign that passed SELECT MISSION: WAITING FOR PEERS' B goes to SELECT DIFFICULTY, a step back too)
+        walk(Some(c(Step::Difficulty)), &[(h(Page::Peers(camp)), false), (c(Step::Difficulty), true)]);
+        // (the leave question's A: the main menu, a step back)
+        walk(Some(h(Page::Leave(dm))), &[(Screen::Main, true)]);
     }
 
     /// The editor menu's presses (#309): its keys read, `type=`'s text kept as it was written (its key in

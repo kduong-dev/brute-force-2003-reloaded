@@ -943,12 +943,15 @@ BF_TOOLS_LOG=1 BF_SOUND_LOG=1`, captures at 15 fps, frames looked at; main's bui
     `BF_CHARACTER=brutus` (Corporal Stout): "t=2.60 Corporal Stout: orbital beam: stamina -99 -> 1.00,
     its effect h_ff8e79d6 asked for".
   * **A match** (`BF_MAP=sdm_e34 BF_MATCH="0.05,-,1,8,4"`, team 1 the V-Squad's place 8, team 2 the
-    Ferguson Platoon's 4): "squads: 1 libraries (sdm_ferg), 4 types, 2 archives (5 classes made)", the
-    four squad types with models (h_fe5ef6c4 Confed Marine, h_fac6fa93 McTavish, h_1563301d Militia,
-    h_e714d929 Gunthar Ghent), "squad team 1: Confed Marine, Sgt. Gonzales, Corporal Stout, Private
-    Cogburn", "squad team 2: Confed Marine, McTavish, Militia, Gunthar Ghent", four bots on team 3;
-    the bots' guns the same, and the kill log ("Confed Marine -> hawk ...", "Sgt. Gonzales -> brutus")
-    until "match over: 1 kill in 3.1 s (the time limit)".
+    Ferguson Platoon's 4; since #792 with `BF_BOTS_START=1` too, for the starts it was run with, the
+    bots and the other team's squad on the points after the player's: the squads now start apart, out
+    of reach in its 3 s, [menu.md](../menu.md)): "squads: 1 libraries (sdm_ferg), 4 types, 2
+    archives (5 classes made)", the four squad types with models (h_fe5ef6c4 Confed Marine,
+    h_fac6fa93 McTavish, h_1563301d Militia, h_e714d929 Gunthar Ghent), "squad team 1: Confed
+    Marine, Sgt. Gonzales, Corporal Stout, Private Cogburn", "squad team 2: Confed Marine, McTavish,
+    Militia, Gunthar Ghent", four bots on team 3; the bots' guns the same, and the kill log
+    ("Confed Marine -> hawk ...", "Sgt. Gonzales -> brutus") until "match over: 1 kill in 3.1 s
+    (the time limit)".
   * **The front-end screens and a match from them** (`BF_MENU_SCREEN=teams BF_MENU_PICK=1 BF_MENU_SQUAD=8
     BF_MENU_SHOT=...`): SELECT SQUAD shows Team 1 "< V-Squad >" and Team 2 "Feral Hunting Pack", no
     picture for the V-Squad; `BF_MENU_SCREEN=members BF_MENU_PICK=3 BF_MENU_SQUAD=8`: JOIN SQUAD DEATH
@@ -985,8 +988,9 @@ BF_TOOLS_LOG=1 BF_SOUND_LOG=1`, captures at 15 fps, frames looked at; main's bui
     stance w1) held by bone 0fb0fa10\"]", "Sgt. Gonzales weapons: [\"L-Shot-75 ...\"]", "Private
     Cogburn weapons: [\"Jax-iR ...\"]", "Confed Marine weapons: [\"Saryl-45 ...\"]".
   * **Matches** (`BF_COMBAT_LOG=1 BF_MAP=<map> BF_MATCH="0.05,-,1,8,4"`, team 1 the V-Squad's place
-    8): sdm_e34, sdm_e40 and sdm_m07: the same four gun logs (L-Shot-75, MK-ASLT, Jax-iR held);
-    sdm_e01: "squads: class gun h_f14691fc loaded from sdm_e40" (the map's data has no L-Shot-75:
+    8; since #792 with `BF_BOTS_START=1` too, for the kills below, as in the entry above): sdm_e34,
+    sdm_e40 and sdm_m07: the same four gun logs (L-Shot-75, MK-ASLT, Jax-iR held); sdm_e01:
+    "squads: class gun h_f14691fc loaded from sdm_e40" (the map's data has no L-Shot-75:
     `Game::load_weapon_assets`), then the same gun logs ("Sgt. Gonzales weapons: [\"L-Shot-75 ...\"]"
     etc.). The kills' lines show the new guns' hits on sdm_e01: "Sgt. Gonzales -> hawk (NPC 4): roll
     33.20 ... = 33.20" then "hit hawk (NPC 4) for 33.2 -> 31.8 hp ... by ammo type 1", and "Corporal
@@ -1002,3 +1006,173 @@ BF_TOOLS_LOG=1 BF_SOUND_LOG=1`, captures at 15 fps, frames looked at; main's bui
     `cargo test --bin bf_play`: 1468 passed, 1 ignored.
   * Not checked: frames (the screenshots were not looked at), and a player firing the new guns from
     the player's own hand.
+* **Reloaded's own six squads** (2026-12-18, the product owner's request: the McTavish Clan, The Red
+  Hand, Ferguson Militias, Ghent's Crew, the Feral Outcast Pack and the Feral Colonist Pack, each
+  member with the guns the request lists, as a preset's loadout: `testsquad.rs` `OWN_SQUADS`,
+  `Guns::squad_guns`):
+  * **The list and the squad menu** (`--test BF_TOOLS_LOG=1`): "squad menu: 16 predefined squads",
+    the six rows after V-Squad (the McTavish Clan's seats, the Feral Colonist Pack's seats and two
+    guns changed after: the bullets "McTavish Clan's seats" and "The second pass on the own six"
+    below), e.g. "McTavish Clan (mp_common/sdm_ferg): 0 Subversive h_1f330430
+    [MK-ASLT], 1 Subversive h_1f330430 [Jax-iR], 2 Terrorist h_03589fbb [Confed LZR-23], 3 McTavish
+    h_fac6fa93 [Rail RVR]"; "Ghent's Crew ... 2 Terrorist h_03589fbb [Sweeper V] ..."; "Feral
+    Outcast Pack ... 2 Feral Meancast h_19d569c9 [Sweeper V], 3 Outcast Shaman h_130090e3" (its
+    type's own guns); "Feral Colonist Pack (mp_common/sdm_bf) ... 3 Brutus h_ed26c1ea [Bower 20,
+    Feral Cutter]". `BF_TEST_SQUAD_PRESET="0.5,mctavish clan;1.5,the red hand;2.5,ferguson
+    militias;3.5,ghents crew;4.5,feral outcasts;5.5,feral colonists"`: each "4 of 4 slots put", and
+    the spawned members' weapons: McTavish "Rail RVR", Subversives "MK-ASLT" and "Jax-iR", Terrorist
+    "Confed LZR-23"; Red Hands "Confed LZR-23", "MK-ASLT", "MK-ASLT", "Saryl-45"; Militias "Confed
+    LZR-23", "MK-ASLT", "MK-ASLT", "Bower 20"; Gunthar Ghent "MK-ASLT", Terrorists "MK-ASLT" (at
+    Flint's place), "A10 Bioreactive", "Sweeper V (class 2, stance w1)"; Outcast Shaman "Feral
+    Cutter" and "RVG50 Minigun", two Feral Outcasts "Feral Cutter", Feral Meancast "Sweeper V"; Brutus
+    "Bower 20" and "Feral Cutter", three Feral Colonists "Feral Cutter".
+  * **The NPC menu in play** (first pass, before the changes below; `--test BF_TEST_FREECAM=0.2,0,25,35,0,-55 BF_TEST_NPC_MENU=0.5
+    BF_TEST_KEYS="0.7,Up;0.8,Enter;1.0,Up;1.1,Enter;...;2.8,Esc"`, 70 frames): the panel lists V-Squad,
+    McTavish Clan, The Red Hand, Ferguson Militias, Ghent's Crew (picked: "Brutus: Terrorist   Flint:
+    Terrorist" / "Hawk: Terrorist   Tex: Gunthar Ghent (you)"), Feral Outcast Pack, Feral Colonist
+    Pack before "[character types]"; Enter on each spawned its four ("Spawned Feral Colonist Pack (4
+    NPCs)" ...), e.g. "NPC 4: enemy Brutus (dummy) at [0.00, -1.05, 12.36] ..., type h_ed26c1ea, guns
+    [Bower 20, Feral Cutter]", "NPC 7: enemy Feral Meancast ... type h_19d569c9, guns [Sweeper V]",
+    "NPC 8: enemy Outcast Shaman ... type h_130090e3" (no guns: its own), each leader at the click.
+    Frame 20 looked at: the menu list with the own six and the picked squad's members.
+  * **The NPC tool in the editor** (`--edit BF_EDITOR_TOOL=0.5,npcs BF_TEST_POINTER=0.6,0.5,0.62
+    BF_EDITOR_ROW=0.8,17 BF_TEST_KEYS="1.6,enter;2.4,Up;3.0,Up;3.6,enter"`, 75 frames): the browser
+    reads "160 rows" (16 squads; the own six rows 14 to 19 under "squads"); row 17 picked Ghent's Crew
+    ("row 17 of 160 shown: Ghent's Crew (squads)"), its copies h_03589fbb x3 and h_e714d929, Enter
+    spawned "Spawned Ghent's Crew (4 NPCs)" with "guns [A10 Bioreactive]", "guns [MK-ASLT]", "guns
+    [Sweeper V]", "guns [MK-ASLT]"; Up Up picked The Red Hand, its copies h_ebefd26c x4, Enter
+    "Spawned The Red Hand (4 NPCs)" with "guns [MK-ASLT]", "[MK-ASLT]", "[Saryl-45]", "[Confed
+    LZR-23]". Frames 12, 20 and 50 looked at: the browser listing the own six, the see-through copies
+    with their guns, the spawned squad.
+  * **The editor's squad tool and F5** (first pass, before the changes below; `--edit BF_EDITOR_TOOL=0.3,squad BF_EDITOR_ROW=1.0,19
+    BF_TEST_PLAY=2.5,start`): row 19 Feral Colonist Pack picked (4 of 4 slots put), "play from the
+    map's start: h_ed26c1ea leads ...": "Brutus weapons: [Bower 20 ..., Feral Cutter ...]", the three
+    Feral Colonists "Feral Cutter" each.
+  * **A map file's loadout** (first pass, before the changes below; `--edit BF_TEST_MAP_FILE=<file with the Feral Colonist Pack's types and
+    weapons> BF_TEST_PLAY="2.0,start"`): "hook SquadGuns { slot: \"0\", weapons: [356885732] }" to
+    slot "3" "[4204664477, 356885732]" (the Feral Cutter's and the Bower 20's hashes), the roster
+    set, and after F5 the same four gun logs. Unit tests: `the_squads_loadouts_are_saved_and_read_back`,
+    `the_squad_slots_guns_dress_a_fresh_squad`, `a_slots_gun_is_its_given_gun_then_its_loadouts_first`,
+    `a_hook_names_the_own_six_squads_by_name_library_alias_or_a_word`,
+    `the_own_six_squads_seat_their_members_by_their_places` and `a_squads_guns_go_with_its_members_places`.
+  * **McTavish Clan's seats** (the product owner's request after the first pass: "move the terrorist
+    portrait to the right and move the subversive to the left"): `--test BF_TOOLS_LOG=1
+    BF_TEST_SQUAD_PRESET="0.5,mctavish clan"`: the list reads "McTavish Clan (mp_common/sdm_ferg):
+    0 Subversive h_1f330430 [MK-ASLT], 1 Terrorist h_03589fbb [Confed LZR-23], 2 Subversive
+    h_1f330430 [Jax-iR], 3 McTavish h_fac6fa93 [Rail RVR]" (before this change: 1 Subversive
+    [Jax-iR] and 2 Terrorist [Confed LZR-23]); "squad slot 2 (Flint's place): Terrorist
+    (reloaded/terrorist_cell, 50 hp) (h_03589fbb) at [1.75, -1.05, -4.00]", "squad slot 3 (Hawk's
+    place): Subversive (reloaded/terrorist_cell, 70 hp) (h_1f330430) at [-0.80, -1.05, -5.75]",
+    "4 of 4 slots put"; the spawned members' weapons: McTavish "Rail RVR", Subversive "MK-ASLT"
+    (Brutus's place), Terrorist "Confed LZR-23" (Flint's), Subversive "Jax-iR" (Hawk's). Frame 30
+    looked at (`BF_TEST_SQUAD_PICK="1.0,mctavish clan"`): the panel reads "1 Brutus's place:
+    Subversive ... 2 Flint's place: Terrorist ... 3 Hawk's place: Subversive ... 4 Tex's place:
+    McTavish (you)" and "Brutus: Subversive  Flint: Terrorist / Hawk: Subversive  Tex: McTavish
+    (you)".
+  * **The second pass on the own six** (the product owner's request after the McTavish Clan seating:
+    Brutus's portrait at the bottom, a Feral Colonist at the top, Brutus's Bower 20 on his back, the
+    Ferguson Militias' Bower 20 as a Saryl-45, and a check for a Feral Meancast portrait):
+    `--test BF_TOOLS_LOG=1 BF_TEST_SQUAD_PRESET="0.5,feral colonists" BF_TEST_SQUAD_PICK="1.0,feral
+    colonists"`: the list reads "Feral Colonist Pack (mp_common/sdm_feral): 0 Brutus h_ed26c1ea [Feral
+    Cutter, Bower 20], 1 Feral Colonist h_01208936 [Feral Cutter], 2 Feral Colonist h_01208936 [Feral
+    Cutter], 3 Feral Colonist h_01208936 [Feral Cutter]"; "squad slot 1 (Brutus's place): Brutus
+    (mp_common/sdm_bf, 75 hp) (h_ed26c1ea) at [-1.50, -1.05, -3.25]", "4 (Tex's place): Feral Colonist
+    (mp_common/sdm_feral, 75 hp) (h_01208936) at [0.00, -1.05, 0.00], was Tex", "4 of 4 slots put";
+    the weapons: Brutus "Feral Cutter (class 1, stance w1) held by bone 0fb0fa10" then "Bower 20 ..."
+    (Feral Cutter in hand, Bower 20 on his back), the Feral Colonist "Feral Cutter" each. Frame 30
+    looked at: the panel "1 Brutus's place: Brutus ... 2 Flint's place: Feral Colonist ... 3 Hawk's
+    place: Feral Colonist ... 4 Tex's place: Feral Colonist (you)" and the radar's portraits: Feral
+    Colonist at the top, left and right, Brutus at the bottom. `--test BF_TEST_SQUAD_PRESET="0.5,ferguson
+    militias"`: "Ferguson Militias (mp_common/sdm_ferg): 0 Militia h_1563301d [MK-ASLT], 1 Militia
+    h_1563301d [MK-ASLT], 2 Militia h_1563301d [Saryl-45], 3 Militia h_1563301d [Confed LZR-23]", the
+    spawned Militias' weapons "Confed LZR-23", "MK-ASLT", "MK-ASLT", "Saryl-45".
+    **The Feral Meancast's portrait**: none. `BF_DUMP_TYPES=all BF_DUMP_TYPES_FAST=1` (the type report
+    now prints `portrait` and `skull`, hash or `none`): "type h_19d569c9 [e06] \"Feral Meancast\" ...",
+    "motion set ms_feral_colonist -> anim set h_f1da9590 (137 clips), face h_fe9b4549, flesh Some(21),
+    default root-height 0.980, portrait none, skull none" (e10's h_ec828eed and m01_a/b's h_058ec9f0
+    too), while the Feral Outcast h_19766085 has "portrait h_16790c63, skull h_18343e47", the Outcast
+    Shaman h_130090e3 "portrait h_e62ae8d0, skull h_17bd5b5c", the Feral Colonist h_01208936 "portrait
+    h_fda07cb5, skull h_fe6fa2af" and Brutus h_ed26c1ea "portrait h_fdfb4331, skull h_19da7869". In
+    play the Feral Outcast Pack's radar shows "?" at Hawk's place (the Feral Meancast's): frame 30 of
+    `--test BF_TEST_SQUAD_PRESET="0.5,feral outcasts" BF_TEST_SQUAD_PICK="1.0,feral outcasts"` looked
+    at (Feral Outcast faces at the right and bottom, the Shaman's at the top). The data's
+    `feral_meancast.tga` is a 128 x 128 select picture in splash_screen (the gallery's), not a 32 x 32
+    face.
+  * **"The type's own" for a loadout slot** (after the review): the gun list's first row on a slot
+    that has a loadout (`Guns::choose`, `give_guns`) takes the loadout away too. `--edit
+    BF_TEST_SQUAD_PRESET="1.0,feral colonists" BF_TEST_NPC_WEAPON="2.0,brutus,own"
+    BF_TEST_PLAY="3.0,start"`: "t 2.07: gun: Slot 1 (Brutus's place): its own when play starts", and
+    F5's play makes Brutus "weapons: [\"Bower 20 (class 1, stance w1) held by bone 0fb0fa10\", \"Feral
+    Cutter (class 1, stance w1) held by bone 0fb0fa10\"]" (its type's own) while the other three keep
+    the pack's "Feral Cutter" alone. Unit test `the_types_own_takes_a_slots_loadout_away`.
+  * `cargo build --bins`: no warnings. `cargo test --bin bf_play`: 1485 passed, 1 ignored
+    (`the_types_own_takes_a_slots_loadout_away` among them); `cargo test --lib`: 230 passed, 2 ignored.
+  * **The Feral Meancast's derived portrait** (2026-12-18, the product owner's request after the second pass's
+    "portrait: none"): the data has no portrait on any Feral Meancast type, so Reloaded's own derives one,
+    `demo_face_feral_meancast.tga` (`FERAL_MEANCAST_FACE`): a cut of the head in the data's 128 x 128 select picture
+    `feral_meancast.tga` (h_10b1e538, splash_screen's library). `feral_meancast_face` cuts columns 42 - 73 and
+    picture rows 3 - 34 from the top (a fit by eye on the picture enlarged: the blue-scaled head, its yellow eye,
+    the red hump and crest) and fits the 32 x 32 cut into the same 24 x 24 box as the mutants' faces (#401,
+    `fit_face`: 32 texels to 24, bilinear, columns 4 - 27, picture rows 3 - 26; the dumped face's opaque bounds).
+    The first version, an unfinished 1:1 cut filling all 32 x 32 texels, showed the face larger than the three
+    other portraits' and painting over the radar frame's bracket at Hawk's place (the auditor's review); the fit
+    fixed it. `Game::feral_meancast_portraits` gives the face to every loaded type labelled "Feral Meancast"
+    (h_ff097f21) whose portrait is none (e06's h_19d569c9, e10's h_ec828eed, m01_a/b's h_058ec9f0); it is called
+    beside `Game::add_classes` where the types load (play.rs `load_match_squads` and `BF_DUMP_TYPES`,
+    play_testmap.rs's `add_classes` wrapper), after the review moved it out of `add_classes` itself.
+    `Game::texture_rgba` now returns each derived face at its own `face.size` x `face.size` texels
+    (`DerivedFace.size`, 32), where before it returned the source's size (128 x 128 for this one), and
+    `DerivedFace::source_library` with `Game::load_derived_face_sources` loads the sources' libraries
+    (splash_screen's textures for the picture) in the HUD's setup and `BF_DUMP_FACES`. `BF_DUMP_FACES=<dir>`:
+    "demo_face_red_hand.tga: 32 x 32", the three mutants 32 x 32, and the new "demo_face_feral_meancast.tga: 32 x
+    32" (4096 bytes each); the dumped face enlarged is the blue-scaled head with its yellow eye, the red hump and
+    crest and the tan chest, inside the 24 x 24 box. `BF_DUMP_TYPES=all BF_DUMP_TYPES_FAST=1`: e06's h_19d569c9,
+    e10's h_ec828eed and m01_a's h_058ec9f0 (m01_b shares the key) read "portrait h_1f4c4672, skull none"
+    (`h_1f4c4672` the derived face's name hash), and those 3 are the only types in the dump with that portrait.
+    Frame 30 of `--test BF_TEST_SQUAD_PRESET="0.5,feral outcasts" BF_TEST_SQUAD_PICK="1.0,feral outcasts"` looked
+    at: the radar's left place (Hawk's, the Feral Meancast's) shows the feral face inside its box as the Feral
+    Outcast faces at the right and bottom and the Outcast Shaman's at the top are, in place of the "?" the
+    second pass saw, and the frame's bracket is clear. `cargo build --bins`: no warnings; `cargo test --lib`: 240
+    passed, 2 ignored (the new `the_feral_meancast_face_is_the_select_pictures_head_and_its_types_take_it`);
+    `cargo test --bin bf_play`: 1485 passed, 1 ignored. Not checked: a dead Feral Meancast's radar place in play
+    (the code leaves its skull none, and the dump shows `skull none` on all 3 types).
+  * **A Feral Outcast's Bower 20** (2026-12-18, the product owner's request: swap one Feral Outcast's Feral
+    Cutter for a Bower 20 in the Feral Outcast Pack): `OWN_SQUADS`' Feral Outcast Pack member 1 (Flint's place,
+    the right) now carries `[BOWER_20]` alone in place of `[FERAL_CUTTER]`; the other Feral Outcast (Brutus's
+    place, the bottom) keeps the Feral Cutter, the Outcast Shaman its type's own guns and the Feral Meancast the
+    Sweeper V (`the_own_six_squads_seat_their_members_by_their_places`'s guns check expects `BOWER_20` at Flint's
+    place). `--test BF_TOOLS_LOG=1 BF_TEST_SQUAD_PRESET="0.5,feral outcasts" BF_TEST_SQUAD_PICK="1.0,feral
+    outcasts"`: "Feral Outcast Pack (mp_common/sdm_feral): 0 Feral Outcast h_19766085 [Feral Cutter], 1 Feral
+    Outcast h_19766085 [Bower 20], 2 Feral Meancast h_19d569c9 [Sweeper V], 3 Outcast Shaman h_130090e3"; the
+    spawns: "Feral Outcast weapons: [\"Feral Cutter (class 1, stance w1) held by bone 0fb0fa10\"]" (slot 1,
+    Brutus's place) and "Feral Outcast weapons: [\"Bower 20 (class 1, stance w1) held by bone 0fb0fa10\"]" (slot
+    2, Flint's place), the Outcast Shaman its Feral Cutter and RVG50 Minigun, the Feral Meancast its Sweeper V;
+    frame 30 looked at (the squad panel: "2 Flint's place: Feral Outcast (mp_common/sdm_feral, 75 hp)").
+    `cargo build --bins`: no warnings; `cargo test --bin bf_play`: 1485 passed, 1 ignored. Not checked: the
+    Bower 20 fired in play (held only, its model built on the member's weapon bone) and its shotgun reserve on
+    a campaign map (the test map's reserve has full stacks).
+  * **The Feral Outcast Pack's seats** (2026-12-18, the product owner's request after the Bower 20 swap): the
+    Feral Meancast at Brutus's place (the bottom), the two Feral Outcasts at Flint's and Hawk's places (the right
+    and left: the Bower 20 one at Flint's, the Feral Cutter one at Hawk's), the Outcast Shaman at Tex's place (the
+    top, the leader). `OWN_SQUADS`' member order of the pack is now [Outcast Shaman, Feral Outcast (Bower 20),
+    Feral Meancast (Sweeper V), Feral Outcast (Feral Cutter)] (Tex's, Flint's, Brutus's, Hawk's places), and the
+    test `the_own_six_squads_seat_their_members_by_their_places` expects those types and guns by place (Brutus's:
+    Feral Meancast, Sweeper V; Flint's: Feral Outcast, Bower 20; Hawk's: Feral Outcast, Feral Cutter; Tex's:
+    Outcast Shaman, its type's own). `--test BF_TOOLS_LOG=1 BF_TEST_SQUAD_PRESET="0.5,feral outcasts"
+    BF_TEST_SQUAD_PICK="1.0,feral outcasts"`: the list reads "Feral Outcast Pack (mp_common/sdm_feral): 0 Feral
+    Meancast h_19d569c9 [Sweeper V], 1 Feral Outcast h_19766085 [Bower 20], 2 Feral Outcast h_19766085 [Feral
+    Cutter], 3 Outcast Shaman h_130090e3" (by place: Brutus's, Flint's, Hawk's, Tex's); the slots: "squad slot 1
+    (Brutus's place): Feral Meancast (e06, 37 hp) (h_19d569c9) at [-1.50, -1.05, -3.25]", "slot 2 (Flint's place):
+    Feral Outcast (mp_common/sdm_feral, 75 hp) (h_19766085) at [1.75, -1.05, -4.00]", "slot 3 (Hawk's place):
+    Feral Outcast (mp_common/sdm_feral, 75 hp) (h_19766085) at [-0.80, -1.05, -5.75]", "slot 4 (Tex's place):
+    Outcast Shaman (mp_common/sdm_feral, 70 hp) (h_130090e3) at [0.00, -1.05, 0.00], was Tex"; the spawns:
+    "Feral Meancast weapons: [\"Sweeper V (class 2, stance w2) held by bone 0fb0fa10\"]", "Feral Outcast weapons:
+    [\"Bower 20 (class 1, stance w1) held by bone 0fb0fa10\"]", "Feral Outcast weapons: [\"Feral Cutter (class 1,
+    stance w1) held by bone 0fb0fa10\"]", the Outcast Shaman its Feral Cutter and RVG50 Minigun. Frame 30 looked
+    at: the radar shows the Outcast Shaman's face at the top, the Feral Outcast faces at the left and right, and
+    the Feral Meancast's face at the bottom, inside its box. `cargo build --bins`: no warnings; `cargo test --bin
+    bf_play`: 1485 passed, 1 ignored.
+  * Not checked: a real keyboard and mouse (the hooks press synthetic keys), the Outcast Shaman's
+    RVG50 Minigun fired (only held, in play as the type's own), a player firing the loadout guns from
+    the player's own hand, and a campaign map's ammo reserve for the new guns (the test map's reserve
+    has full stacks).

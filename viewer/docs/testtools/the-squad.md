@@ -36,7 +36,8 @@
     and **dresses every fresh member of the slot**: the squad F5 makes (play_editor.rs `fresh_squad`), a
     campaign map's respawn, the flat floor's, and a type the squad menu puts in the slot in play, in the first
     slot of its inventory. The ammo is the squad's reserve of that ammo type (full stacks on the flat floor,
-    only what the squad carries on a campaign map).
+    only what the squad carries on a campaign map). Reloaded's own six put a squad's loadout in place of
+    their members' type's own guns beside it (`Guns::squad_guns`, below).
   * Its data is its type's (play.rs `Player::data_slot`; the main game's squad members are their
     slots' types, so nothing changes there): a squad type in another's place is still itself
     (its skill, voice lines, camera, scope, Brutus not kneeling, its own face on the HUD at that
@@ -97,7 +98,7 @@
     played alone: the menu changes only the player's type, and refuses a member ("No squad here:
     the map is played alone"), in the editor's edit mode too.
   * **The predefined squads** (#339; `testsquad::presets`; the product owner's request, the data the
-    game's): the first six rows of the menu's list (the four class squads of #365 and #394 add four after them, below). The campaign squad (the demo's name for it:
+    game's): the first six rows of the menu's list (the four class squads of #365 and #394 and Reloaded's own six of 2026-12-18 add ten after them, below: sixteen rows). The campaign squad (the demo's name for it:
     common's Brutus, Flint, Hawk and Tex, each in its own place), then the five squads squad
     deathmatch offers, from game-options' character list h_f5a42d61: its `<squad name image
     h_fed0689a library-name>` entries (`Game::option_squads`; the parser FUN_00198d50), in the
@@ -253,7 +254,23 @@
       over the visor's lowest rows) read as a salmon rectangle, so the product owner asked for the Terrorist's way:
       rows 17 - 20, columns 3 - 11 (`RED_HAND_SKIN_ROWS`, `RED_HAND_SKIN_COLUMNS`) now keep **the Terrorist's own
       texels**, and the ring of texels round them is half those and half the armour's colour
-      (`red_hand_skin_weight`), so the patch blends into the visor and the collar instead of ending on a box. The
+      (`red_hand_skin_weight`), so the patch blends into the visor and the collar instead of ending on a box.
+      **The Feral Meancast has no portrait either**, so Reloaded's own gives it a derived one too (2026-12-18, the
+      product owner's request): `demo_face_feral_meancast.tga` (`FERAL_MEANCAST_FACE`), made by `Game::texture_rgba`
+      when asked for: **a cut of the head** in the data's 128 x 128 select picture `feral_meancast.tga`
+      (h_10b1e538, splash_screen's library, the gallery's picture: a hunched blue-scaled feral with a red crest
+      and tail), **fitted into the portraits' box**. `feral_meancast_face` cuts columns 42 - 73 and picture rows
+      3 - 34 (from the top; the texture's own rows are the picture's bottom first), alpha kept, a fit by eye on the
+      picture enlarged (`FERAL_MEANCAST_CROP_X`, `_TOP`), then fits the 32 x 32 cut into the same 24 x 24 box as
+      the mutants' (#401, `fit_face`, `MUTANT_FIT_WIDTH`, `_HEIGHT`, `_TOP`: 32 texels to 24 here), so the feral
+      fills the box as the other portraits' art does and nothing touches the 32 x 32 texture's border (the first
+      one, an unfinished 1:1 cut, filled the whole texture and painted over the radar frame's bracket at Hawk's
+      place). Reloaded's own image, not the data's. All the Feral Meancast types have `portrait none` in the data
+      (e06's h_19d569c9, e10's h_ec828eed and m01_a/b's h_058ec9f0), so `Game::feral_meancast_portraits` gives every
+      loaded type labelled "Feral Meancast" (h_ff097f21) whose portrait is none this face (the type-loading sites
+      call it beside `Game::add_classes`); their skull stays none (a dead one's place is blank). The HUD's setup
+      and `BF_DUMP_FACES` load the derived faces' source libraries (`Game::load_derived_face_sources`:
+      splash_screen's textures for the picture, as the tutorial's are loaded for the bar). The
       patch's extent and the half weight are fits by eye on the portrait enlarged next to the Terrorist's
       (`tools/tex_tool.py export` on common's archive, flipped upright; the texture's own rows are the picture's
       bottom first). (#400's first version turned the dark armour pure red; the product owner found it too red.) It
@@ -286,7 +303,7 @@
       "each its own skin" has no data answer: using two different textures of that one model to make the
       pair read apart is **the demo's choice, a guess**. The Ugly's model has its own mesh h_0544f25a
       but the same two textures h_1ac02ad3 and h_1cbbb846. The ramps, the 2 and the fit's box are labelled in
-      `character_class.rs`. `BF_DUMP_FACES=<dir>` (bf_play) writes the four derived portraits as raw RGBA. The voices are the campaign types'
+      `character_class.rs`. `BF_DUMP_FACES=<dir>` (bf_play) writes the five derived portraits (the Red Hand's, the three mutants' and the Feral Meancast's) as raw RGBA. The voices are the campaign types'
       (terrorist_chatter, edward_kingman_chatter, mutant_chatter, mutant_super_chatter, #357's rule; no
       sdm chatter library exists for them). The V-Squad's three marines keep their campaign types' own
       portraits (h_ff145ed2, h_e4b07fde, h_e94f5603; `face: None` keeps the base's), speak as
@@ -336,6 +353,74 @@
     * **On a squad deathmatch map** (`BF_MAP=sdm_e34`) the squad menu and `BF_TEST_SQUAD_PRESET` need
       `--test`: they are part of a test session, so `--test` with `BF_MAP=sdm_e34 BF_TEST_SQUAD_PRESET=...`.
 
+    **Reloaded's own six** (the product owner's request of 2026-12-18, `testsquad.rs` `OWN_SQUADS`)
+    follow the class squads, rows 10 to 15 of the menu's list, in the same four places. Each is a
+    preset of types the data has (the campaign's, sdm_ferg's, sdm_bf's, sdm_feral's and e06's Feral
+    Meancast; the Terrorists, Subversives and Red Hands are the deathmatch classes of
+    `character_class::SQUADS`), and each member carries the guns the request lists in its
+    **loadout**: they take the place of its type's own guns (`enemy::State::weapons`, read by
+    play.rs `inventory_of`). The request lists the members without places; they are seated in its
+    order (a guess), the first at Tex's place (the leader, `LEADER_PLACE`) and the rest in the
+    HUD's slot order. As the product owner asked after the first pass, the McTavish Clan is
+    seated with the Terrorist at the right (Flint's place) and the Subversive with the Jax-iR at
+    the left (Hawk's); the Feral Colonist Pack has Brutus at the bottom (Brutus's place) and a
+    Feral Colonist at the top (Tex's place, the leader); and the Ferguson Militias' Bower 20
+    became a Saryl-45 (Hawk's place, the left). As the product owner asked next, the Feral Outcast
+    Pack is seated with the Feral Meancast at the bottom (Brutus's place), the two Feral Outcasts
+    at the right and left (Flint's and Hawk's places) and the Outcast Shaman at the top (Tex's
+    place, the leader), and one Feral Outcast carries a Bower 20 in place of its Feral Cutter
+    (the one at Flint's place, the right). In the panel's slot order:
+
+    | Squad (hook names) | Brutus's place (3) | Flint's place (2) | Hawk's place (4) | Tex's place (1) |
+    |---|---|---|---|---|
+    | McTavish Clan (`mctavish_clan`, `mctavish`) | Subversive (MK-ASLT) | Terrorist (Confed LZR-23) | Subversive (Jax-iR) | McTavish (Rail RVR) |
+    | The Red Hand (`red_hand`, `red hand`) | Red Hand (MK-ASLT) | Red Hand (MK-ASLT) | Red Hand (Saryl-45) | Red Hand (Confed LZR-23) |
+    | Ferguson Militias (`ferguson_militias`) | Militia (MK-ASLT) | Militia (MK-ASLT) | Militia (Saryl-45) | Militia (Confed LZR-23) |
+    | Ghent's Crew (`ghents_crew`, `ghent's crew`) | Terrorist (A10 Bioreactive) | Terrorist (MK-ASLT) | Terrorist (Sweeper V) | Gunthar Ghent (MK-ASLT) |
+    | Feral Outcast Pack (`feral_outcast_pack`, `feral outcasts`) | Feral Meancast (Sweeper V) | Feral Outcast (Bower 20) | Feral Outcast (Feral Cutter) | Outcast Shaman (its type's own: Feral Cutter and RVG50 Minigun) |
+    | Feral Colonist Pack (`feral_colonist_pack`, `feral colonists`) | Brutus (Feral Cutter in hand, Bower 20 on his back) | Feral Colonist (Feral Cutter) | Feral Colonist (Feral Cutter) | Feral Colonist (Feral Cutter) |
+
+    * **The types** are the data's own: `mctavish@mp_common/sdm_ferg`, `militia@mp_common/sdm_ferg`
+      and `gunthar ghent@mp_common/sdm_ferg` (80 hp each), `outcast shaman@mp_common/sdm_feral`
+      (70), `feral outcast@mp_common/sdm_feral` and `feral colonist@mp_common/sdm_feral` (75),
+      `brutus@mp_common/sdm_bf` (75: the deathmatch Brutus, as Brute Force's and the Feral Hunting
+      Pack's own, not the campaign's 105 hp), and the Feral Meancast `feral meancast@e06`
+      (h_19d569c9, 37 hp: e06's). The Feral Meancast's type has no HUD portrait and no skull in
+      the data (`portrait none, skull none` in `BF_DUMP_TYPES`, as all the Feral Meancast types
+      have: e06's, e10's and m01_a/b's h_058ec9f0); Reloaded's own derives its portrait from the
+      select picture `feral_meancast.tga` (`demo_face_feral_meancast.tga`, above), which
+      `Game::feral_meancast_portraits` gives it at load, so its place on the radar shows the face
+      instead of a "?" (play_hud.rs `Face::Unknown`), and its skull stays none (a dead one's place
+      stays blank); the other members' types have their own portraits (Feral Outcast h_16790c63,
+      Outcast Shaman h_e62ae8d0, Feral Colonist h_fda07cb5, Brutus h_fdfb4331). The request's
+      "Subversive", "Terrorist" and "Red Hand" are the deathmatch classes (`mp_subversive_marine`,
+      `mp_terrorist`, `mp_red_hand`); its "red terrorists" are the Red Hand.
+    * **The guns** are the request's names as the gun lists show them: Rail RVR h_054f7143 (24 a
+      clip), Jax-iR h_fa1e9bc8 (24), MK-ASLT h_0c3db625 (48), Confed LZR-23 h_197bfb0e (50),
+      Saryl-45 h_1c8e42e0 (30), Bower 20 h_fa9e169d (12), A10 Bioreactive h_08ae4782 (40), Sweeper V
+      h_ed3f6b0c (a cannon, weapon-type 2, 8 a clip) and Feral Cutter h_1545a4e4 (30)
+      (`character_class::RAIL_RVR`, `CONFED_LZR_23`, `A10_BIOREACTIVE`, `SWEEPER_V`,
+      `FERAL_CUTTER`). "No secondary" and "only feral cutters" are a one-gun list; the Outcast
+      Shaman, its gun left open, keeps its type's own; Ghent's Crew's "(He can only carry cannons)"
+      goes with the Sweeper V, the cannon (a member's gun is given whatever its type's
+      `<limit-weapon>` says, as the gun list's is). A loadout's order is its inventory's: the first
+      gun is the one the member holds, the second goes on its back (Brutus's Feral Cutter in hand,
+      Bower 20 on his back).
+    * **The loadout** is kept a slot (`Guns::squad_guns`, play_gun_choice.rs) as the editor's single
+      slot gun is (`Guns::squad`): put on the member a fresh squad makes (F5's play, a respawn, a
+      member changed or put in play), set for all four slots when the squad is chosen (with any
+      single gun the editor gave a slot cleared), and cleared when the slot is given one type or
+      emptied (`squad_menu`). Its ammo is the squad's reserve of the gun's ammo type, as the gun
+      list's is. The editor's "Gun" button shows the slot's given gun, else its loadout's first
+      gun (`Guns::slot_gun`); a gun the gun list gives the slot still replaces slot 0 over the
+      loadout, and "The type's own" there takes the loadout away too (`Guns::choose`: the slot is
+      its type's own guns again). A map file keeps the loadouts as the `squad`'s `weapons` ([editor.md](../editor.md),
+      "The map files"), restored on load (`Hook::SquadGuns`). In the NPC menu's list (N in play, and
+      the map editor's NPC tool) the six are listed after V-Squad, each member spawned with the
+      squad's guns (`Preset::guns_in`, `npc_tool`'s `Spawn::loadout`; the editor's copies hold
+      them); `BF_TOOLS_LOG` lists each member with its guns in brackets ("3 McTavish h_fac6fa93
+      [Rail RVR]") and each spawn ("guns [Feral Cutter, Bower 20]").
+
     **Choosing one** (Enter or a click on its
     row, `BF_TEST_SQUAD_PRESET`) puts its four members in their places one after the other in the
     keys' order (Brutus's, Flint's, Hawk's, Tex's), each by the single-slot path above (`change`): a
@@ -343,11 +428,13 @@
     squad's inventory kept), an empty slot's at its formation place round you, a member already
     there replaced where it stands. "Squad: Shrike Raiders (you're Hunter Lord now)" shows; on a map
     played alone (an arena) only your slot changes ("3 not put: played alone"); in edit
-    mode only the roster ("(when play starts)"). **The panel** (`testsquad::panel_text`) shows
+    mode only the roster ("(when play starts)"). Reloaded's own six also put their guns on each
+    member (`Preset::guns`); a type put or a slot emptied takes the slot's loadout away. **The panel**
+    (`testsquad::panel_text`) shows
     seven rows of the list (`ROWS`) in a window that stays put while the pick moves inside it and
     scrolls a row at a time past its edges (it opens with the first type, picked, at its foot: the
-    window shows the last six of the ten squads above it, since #365 and #394 and the V-Squad added
-    four; the first four are a scroll up away), and, with a squad picked, who goes in each place, two
+    window shows the last six of the sixteen squads above it, since #365 and #394, the V-Squad and
+    Reloaded's own six added ten; the first ten are a scroll up away), and, with a squad picked, who goes in each place, two
     to a line in the slot rows' order ("Brutus: Shrike Soldier   Flint: Shrike Heavy" / "Hawk:
     Shrike Hound   Tex: Hunter Lord (you)"). It stays above the HUD's item box (its top at y 565 of
     720 at 1280 x 720) in every state: it starts 18% down the window, so it may take 26 lines of
