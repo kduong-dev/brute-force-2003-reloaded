@@ -123,8 +123,9 @@ const OWN_PEERS_BOX: &str = "Network play isn't available yet: no one can join t
 const CODE_AT: Vec2 = Vec2::new(200.0, 374.0);
 const OWN_CODE: &str = "Join code: %s";
 /// A menu item's disabled colour when its style gives none (FUN_000ee640: 0xc8646464, 100 100 100 at
-/// alpha 200): a row's console picture nobody's joined (the template's picture has no style).
-const DISABLED: Color = Color::srgba(100.0 / 255.0, 100.0 / 255.0, 100.0 / 255.0, 200.0 / 255.0);
+/// alpha 200): a row's console picture nobody's joined (the template's picture has no style); the join
+/// page's portrait of a member a teammate has (#787, play_multiplayer_menu.rs `join_quadrants`).
+pub(super) const DISABLED: Color = Color::srgba(100.0 / 255.0, 100.0 / 255.0, 100.0 / 255.0, 200.0 / 255.0);
 /// WAITING FOR PEERS' picture of this console (h_13e1ac63: its own piece, the texture h_ecc13de0
 /// stretched to 128 x 64 at (72, 200); no style), which FUN_000f3240 selects on the host.
 const I_HOST_PICTURE: u32 = 0x13E1_AC63;
