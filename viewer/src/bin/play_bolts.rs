@@ -249,6 +249,17 @@ pub(super) struct Sweeps(pub Vec<(Vec3, Vec3, f32)>);
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct BoltSystems;
 
+/// A squad deathmatch's next round (#800, play_match.rs `restart_world`): every bolt in flight taken
+/// out of the world with its flight effect (the #800 spec's sweep: the projectiles in flight). A
+/// bolt lives a second at most. How many it took (the log's).
+pub(super) fn round_sweep(world: &mut World) -> usize {
+    let flying: Vec<Entity> = world.query_filtered::<Entity, With<Bolt>>().iter(world).collect();
+    for &e in &flying {
+        let _ = world.try_despawn(e);
+    }
+    flying.len()
+}
+
 /// The systems, after the characters have moved and fired (`update_player`): the bolts in flight,
 /// then this frame's new ones (a bolt is drawn at the muzzle in its shot's frame and flies from
 /// the next); before the shots are drawn and cleared (`update_weapons`, `projectiles`: named, where

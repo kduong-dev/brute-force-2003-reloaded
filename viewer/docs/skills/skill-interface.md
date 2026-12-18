@@ -9,14 +9,18 @@ skill-set (CSKILL_ 3, 1, 4, 2) when the character spawns, and the effect skills'
 with the Air Strike's in `play_air_strike.rs` (6, #203; [The Air Strike](air-strike.md): a toggle that
 calls, pays and answers Now, an update that counts its timer and makes the next call or ends it, a
 drain of 0) and the Wrath's in `play_wrath.rs` (13, #208; [The Wrath of Garner](wrath-of-garner.md): a toggle
-that fires, switches itself on and returns 2, an update that ends it when its timer is out), and Gunthar
+that fires, switches itself on and returns 2, an update that ends it when its timer is out) and the Breath of
+Vengar's in `play_breath.rs` (7, #204; [The Feral Shaman's Breath of Vengar](breath-of-vengar.md): the Wrath's
+toggle and timer with no spawner, an update that heals its own character and leaves the frame's pulse in
+`Skill::pulse`, which `breathe` takes to everyone within 15 m who isn't hostile, and an effect asked for in
+`Skill::cloud`, which plays once on the character's body, play_effects.rs `BodyRequest::once`), and Gunthar
 Ghent's Cloak in `play_cloak.rs` (8, #205; [Gunthar Ghent's Cloak](ghents-cloak.md): Hawk's controller,
 `on`, `off`, `visibility`, `noise` and a 1x `fired` behind a toggle that switches at the press, no `used_item`
 and no `holds_fire`, with `cloaks` true for the look) and McTavish's Tracking is Flint's `Targeting` with his
 block and name (`tracking_kind`, 12, #207; [McTavish's Tracking](mctavishs-tracking.md)) and the Molotov Mutant's
 Self-Destruct in `play_molotov_mutant.rs` (20, #211; [The Molotov Mutant's Self-Destruct](molotov-mutant.md): a toggle that
 lights a bottle and later, with the skill on already, returns 2 for the lunge, an update that asks for it when a
-hostile is within 5 m and counts the clip, `own_point`, `bottle`, `foe_reach` and `pose_blend` below), and the corpse eater in `play_corpse_eater.rs` (16, #210; [The Mutants' Corpse Eater](corpse-eater.md): a demo-own press that kneels him over a body, `feeding` for its clip chain, `holds_still` while its stand-up plays and `gore` for the loop's events, `name` for the demo's caption; the skill reads `Skill::corpse`, which `watch_bodies` sets before the skills' frame). Each method's
+hostile is within 5 m and counts the clip, `own_point`, `bottle`, `foe_reach` and `pose_blend` below), and the corpse eater in `play_corpse_eater.rs` (16, #210; [The Mutants' Corpse Eater](corpse-eater.md): a demo-own press that kneels him over a body, `feeding` for its clip chain, `holds_still` while its stand-up plays and `gore` for the loop's events, `name` for the demo's caption; the skill reads `Skill::corpse`, which `watch_bodies` sets before the skills' frame), and the Seers' Phase in `play_phase.rs` (10, #206; [The Seers' Phase](phase.md): a toggle that draws a free start point and starts the character fade, the effect and the MT 38 chain, answering `Now`, and an update that moves him at 1 s and ends it at 2 s; `motion_chain` for its clips; the skill reads `Skill::free_starts`, which `watch_points` sets before the skills' frame, and leaves its effect's places in `Skill::rez` for `show_rez`). Each method's
 default is the base
 class's; the skill is taken out of its character while they run, so they get the character
 (`u.skill.on`, `u.stamina`, its weapons...):
@@ -30,7 +34,7 @@ class's; the skill is taken out of its character while they run, so they get the
 | `update(u, dt)` | +0xc0 | nothing | every frame, on or off, alive; true sends the toggle command: the skill's own ends |
 | `ended_by_actions` | +0x7c | false (0x20e200) | true (0x213690, Tex's and Flint's): while on, the switch key, the reload key and the black button end the skill instead (`skill_input`) |
 | `lets_overlays_play` | +0xa4 | true (0x262a80) | false (Tex's 0x13d850): while on, no other overlay starts (`overlays_blocked`: the reload, the switch, the throw, item use) |
-| `lets_act(u)` | +0x14 | true (0x213690) | the last word of FUN_00117210, whether the character is free to act (`lets_act`, `free_to_act`): Flint's (0x13b980) and the Wrath's (the same method) say no while on, so no reload, weapon switch, grenade or medkit starts and no crouch command is sent (the key is gated, 0x134df6: play.rs `read_input`, the crouch hooks); no X hold arms in the demo (its simplification: the game defers or cancels the completed use, 0x1207b9; #208: play_usables.rs, play_weapon_pickups.rs) |
+| `lets_act(u)` | +0x14 | true (0x213690) | the last word of FUN_00117210, whether the character is free to act (`lets_act`, `free_to_act`): Flint's (0x13b980), the Wrath's and the Breath of Vengar's (the same method) say no while on, so no reload, weapon switch, grenade or medkit starts and no crouch command is sent (the key is gated, 0x134df6: play.rs `read_input`, the crouch hooks); no X hold arms in the demo (its simplification: the game defers or cancels the completed use, 0x1207b9; #208: play_usables.rs, play_weapon_pickups.rs) |
 | `roll_factor(u)` | +0xec | 1.0 (0x10e3d0) | the shooter's factor on its damage rolls (FUN_0022c940; `skills::roll_factor`, play_damage.rs `Hit::skill`): Flint's doubled and scoped rolls |
 | `damage_factor(u)` | +0xd8 | 1.0 (0x10e3d0) | the factor on the damage the character takes (0x125600 at 0x125747, after the difficulty step; `skills::damage_factor`, play_damage.rs `Hit::victim_skill`): Brutus's 0.85 while on (0x13c140) |
 | `range(u, def, range)` | +0x54 | the range (0x10e3a0) | a gun's range in the character's hands (FUN_002324c0; `weapon_range`): Flint's rifles x1.25 |
@@ -54,6 +58,7 @@ class's; the skill is taken out of its character while they run, so they get the
 | `foe_reach` | (FUN_000370b0's compare) | none | how close a hostile's root node must come for the skill to act, 5 m for the Molotov Mutant: `Skill::foe` is the nearest within it, set before the skills' frame by play_molotov_mutant.rs `watch_foes` (a skill's own methods have no view of the other characters) |
 | `bottle` | (the holder, 0x13dc10) | false | the character holds a lit bottle in the left hand now (`skills::holds_bottle`): play_molotov_mutant.rs shows it and the player's fire and aim are held back |
 | `pose_blend` | (the MOTION's `transition`) | (FADE, FADE) | the seconds the motion a toggle returned 2 for blends in and out over the body (`skills::pose_blend`, play.rs `apply_overlay_blend`): the Wrath's 0.2 both ways, the Molotov Mutant's 0.1 in and none out |
+| `motion_chain` | (FUN_0012eab0's request) | none | a whole-body chain of the motion set's special-use MOTIONs the skill plays itself: the variant in `Loaded::special_clips` (play_special_use.rs `clips`), the stance, the clip's slot and the seconds into it (`Skill::motion_chain`, played by play.rs's pose through `phase::posed`): the Phase's MT 38 `teleport_start` -> `teleport_idle` -> `teleport_stop` (#206) |
 
 `toggle` and `on` get `Outside`: what a skill reaches beyond its character, the squad's ammo
 `Reserve` (Tex's top-ups) and the log switch. A toggle that does its own work and switches

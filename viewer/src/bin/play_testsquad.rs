@@ -819,7 +819,17 @@ fn change(c: usize, kind: Option<u32>, player: &mut Player, squad: &mut Squad, d
 /// A type's name in the menu: the NPC menu's label (with where it's defined and its HP), else
 /// its name.
 fn label(kind: u32, types: &[(String, u32)], game: &Game) -> String {
-    types.iter().find(|t| t.1 == kind).map_or_else(|| kind_name(kind, game), |t| t.0.clone())
+    types.iter().find(|t| t.1 == kind).map_or_else(|| type_desc(kind, game), |t| t.0.clone())
+}
+
+/// A type's name for a squad slot's label: `kind_name`, and for Reloaded's own tuned member types
+/// (left out of the NPC menu's list) where it's defined and its HP, as the menu's labels have them.
+fn type_desc(kind: u32, game: &Game) -> String {
+    let name = kind_name(kind, game);
+    match game.character_type(kind) {
+        Some(t) if t.is_tuned() => format!("{name} ({}, {} hp)", t.place(), t.hitpoints),
+        _ => name,
+    }
 }
 
 /// A type's short name for a message or a squad's list of members: a squad type's capitalised
@@ -846,7 +856,7 @@ pub(super) fn fill_presets(list: &mut Presets, game: &Game) {
                 Some(k) => {
                     let guns = p.guns[c].filter(|g| !g.is_empty())
                         .map_or_else(String::new, |g| format!(" [{}]", g.iter().map(|&w| gun_choice::gun_label(&game.weapons, Some(w))).collect::<Vec<_>>().join(", ")));
-                    format!("{c} {} h_{k:08x}{guns}", kind_name(*k, game))
+                    format!("{c} {} h_{k:08x}{guns}", type_desc(*k, game))
                 }
                 None => format!("{c} empty"),
             }).collect();

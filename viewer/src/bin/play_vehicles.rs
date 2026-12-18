@@ -292,6 +292,16 @@ pub fn leave_map(ctl: &mut VehicleControl) {
     super::vehicle_camera::forget();
 }
 
+/// A squad deathmatch's next round (#800, play_round_hummers.rs): the ride ends where it is, as at a map's end (`leave_map`: the
+/// parked body, the riders, the listener and the view's blend let go), with nobody put out (the round's characters are made afresh,
+/// play_match.rs `next_round`), while the hooks and the survey stay the map's (their times are its sim time, which runs on).
+pub(super) fn end_ride(ctl: &mut VehicleControl) {
+    let (hooks, surveyed) = (ctl.hooks.take(), ctl.surveyed);
+    leave_map(ctl);
+    ctl.hooks = hooks;
+    ctl.surveyed = surveyed;
+}
+
 /// The ground footprint of a hummer in its own frame and how tall it is: the box round its collision
 /// (`Vehicle::of`), x across (local +x the right), y up from where it stands, z along it (-z the front).
 ///

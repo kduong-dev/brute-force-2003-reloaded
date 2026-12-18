@@ -299,9 +299,18 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       team."** (`h_0eee8a51`, FUN_000f2960 through 0x7cc00), which four quadrants never reach (the
       game's network sessions of eight do). The deathmatch team is kept (`Teams::color`) but a
       one-player match doesn't play by it yet.
-    * **Select Character**: deathmatch's characters Reloaded plays, **Tex, Flint, Brutus, Hawk** in
-      game-options' order (FUN_000f1fb0 lists every `<character>`; #740 brings the other sixteen and
-      their padlocks), each with its portrait (`h_1b561f3f`) over the team's flag, anyone's; squad
+    * **Select Character**: deathmatch's **20** game-options characters in game-options' order
+      (FUN_000f1fb0 lists every `<character>`): **Tex, Flint, Brutus, Hawk, Confed Marine, Militia,
+      Gunthar Ghent, McTavish, Feral Colonist, Feral Shaman, Feral Outcast, Outcast Shaman, Seer
+      Follower, Seer Priest, Shadoon, Fire Hound, Shrike Hound, Shrike Soldier, Shrike Heavy, Hunter
+      Lord**, then Reloaded's twelve classes (`character_class::CLASSES`): **Edward Kingman,
+      Subversive, Red Hand, Terrorist, Supermutant, Molotov Mutant, Ugly Mutant, Filthy Mutant,
+      Confed Marine, Sgt. Gonzales, Corporal Stout, Private Cogburn** (without the game-options
+      data, Reloaded's four and then the classes), each with its portrait
+      (`h_1b561f3f`; the classes' their select pictures of splash_screen, the Red Hand's Reloaded's
+      own) over the team's flag, anyone's (the other sixteen and the classes are selectable; their
+      padlocks are #740's, not drawn yet; the class "Confed Marine" is the V-Squad's, a second
+      entry of that name beside the game-options one); squad
       deathmatch's the joined team's squad's four in the squad's order (Brute Force: Tex, Brutus,
       Hawk, Flint), with their game-options portraits, and a Reloaded squad's four (its leader first)
       with their select pictures (#795: `SquadRow::portraits`, by `Teams::portrait` for the joined
@@ -357,9 +366,38 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       PC's four quadrants never meet.
       No take shows the game's match join pages (the multiplayer shot list's M1 / M2 were never
       filmed), so the layout is JOIN CAMPAIGN's (#28 take01) and the flow and the lines the code's.
-    The team and the member picked go to the match (a deathmatch's `Rules` name no squad): the member is
-    the squad slot the player controls (`Rules::character`; `BF_CHARACTER` still wins) and the other
-    three their squadmates: the four take the squad's types on the map (play_bots.rs
+    The team and the member picked go to the match (a deathmatch's `Rules` name no squad): in a
+    deathmatch the member is the character picked, its game-options `<character>` `archetype`
+    (`mp_*`, the `dm` library's key) going to `Rules::character_type`
+    (`play_multiplayer_menu.rs` `deathmatch_character`, `play_menu.rs` `Menu::rules`): the player
+    plays that type (`play.rs` `load_match_squads` loads it from mp_common's `dm` library with its
+    model, and `seat_deathmatch_type` seats the player as the type's own, `own_type = true`, at the
+    HUD slot h_072ab4af's place: its hit points, weapons, skill block, camera, chatter, footsteps
+    and portrait are the `dm` type's; `Rules::character` stays the slot `member % 4` for the
+    campaign fallback, and `BF_CHARACTER` still wins and keeps the campaign type). The four squad
+    slots are the spinner's values 0-3 in `CHARACTERS` order (0 Brutus `mp_brutus`, 1 Flint
+    `mp_flint`, 2 Hawk `mp_hawk`, 3 Tex `mp_tex`, the default), the other sixteen their
+    game-options index 4-19; so Tex, Flint, Brutus and Hawk in a deathmatch now play their `dm`
+    types (Tex 70 hp, Berserker 6.5 / 1.2; Flint 55 hp, Advanced Targeting; Brutus 75 hp, Spirit of
+    Vengar; Hawk 50 hp, Stealth) rather than the campaign types they had. The deathmatch `dm`
+    skills that are built run through `own_type_skill` (the four slots' own, the Orbital Beam, the
+    Air Strike, the Cloak, Tracking, the ferals' Spirit of Vengar and Spirit of Garner, and Wrath);
+    the Seers' skill-set 10 and the Shrikes'/hounds' set 0 have no special skill yet. From value 20
+    on the spinner is Reloaded's classes (`CLASS_CHOICE_FIRST + k` for `CLASSES[k]`, 20-31), which
+    `deathmatch_character` resolves to the class's own type key (`Class::type_key`):
+    `load_match_squads` loads the class's base archive (a class's base is a campaign type; the
+    V-Squad's Confed Marine's is the squad deathmatch type sdm_ferg, whose library and four types
+    load as the Ferguson Platoon's do) and runs `Game::add_classes`, so the class type is made and
+    any gun of its the map lacks comes from `GUN_ARCHIVES`; `seat_deathmatch_type` plays it as the
+    player's own type at the class slot's HUD place, with the class's hit points, guns, skill
+    (Berserker, the Orbital Beam, the Cloak, the Supermutant's Ground Pound, the Molotov Mutant's
+    Self-Destruct, Corpse Eater for the Ugly and Filthy Mutants, the V-Squad's Orbital Beam), camera
+    and portrait. `Rules::character` stays `member % 4` for the fallback; `BF_CHARACTER` still wins
+    and keeps the campaign type. The log under BF_COMBAT_LOG has `squads: ... (N classes made)` and,
+    for a picked class, `character type h_<key>: <name> (model)` beside the game characters'
+    `squad type` lines. A squad deathmatch's member is the squad slot the player controls
+    (`Rules::character`; `BF_CHARACTER` still wins) and the other three their squadmates: the four
+    take the squad's types on the map (play_bots.rs
     `team_squad`: the type each member's game-options character names in the squad's library,
     #339, or a Reloaded squad's member's, a class's seat or a preset's type, with a preset's loadout
     in place of its type's guns, #795). Those types load with the map (`play.rs`
@@ -377,12 +415,16 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     carries its loadouts too, and a squad deathmatch's next round gives every member its loadout
     again (play_match.rs `next_round`).
   * What they do (`play_match.rs` `Rules`, `Match`; `start_loading` hands them to the match): the
-    clock runs on the app's frame time while a multiplayer map plays and stands while a menu holds
-    the game's clock, the pause menu's among them (#40); a **kill** is a character of
+    clock runs on the app's frame time while a multiplayer map plays, through the pause menu and
+    squad deathmatch's banners too (#800: the game's time limit is the wall clock's, FUN_00088250),
+    but not while the LOADING cover is up; under `BF_CAPTURE` it counts the simulation's steps
+    instead (it stands while a menu holds the game's clock), so that captures repeat (#240). A **kill** is a character of
     another team (`Player::team`) that was alive at the last frame and isn't now (the demo keeps no
-    kill record, so it counts for the player's side whoever fired: a stand-in, a guess); at either
-    limit the match ends, the front end on that map's SELECT MISSION, with the
-    line `match over: <kills> kill(s) in <s> s (the <time limit|score limit>): back to the menu`. Under `BF_CAPTURE` without `BF_MENU_PRESS`
+    kill record, so it counts for the player's side whoever fired: a stand-in, a guess); in a
+    deathmatch, at either limit the match ends, the front end on that map's SELECT MISSION, with the
+    line `match over: <kills> kill(s) in <s> s (the <time limit|score limit>): back to the menu`
+    (squad deathmatch's score is its rounds and its end has a banner first: [the rounds](#sdm-rounds)
+    below). Under `BF_CAPTURE` without `BF_MENU_PRESS`
     the demo quits instead (the line ends `the capture ends here`; #432, `testtools/captures.md`).
     The other team's squad (`play_bots.rs` `spawn_enemy`) is four `Player`s of the squad TEAM 2
     picked, on the team table's TEAM1 (3), set to fight: they start on team 1's start points (below),
@@ -390,14 +432,89 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     hostile to each other but not to the squad's 0, so a match with squads adds that hostile
     (`damage::set_bot_match`, the demo's rule) while its map plays, which the crosshair, the radar,
     the AI's targets and damage all follow; their deaths are the player's side's kills. In squad
-    deathmatch a **round** ends when one squad has nobody left: the next round starts at once,
-    both squads back as fresh characters of their types where the match's start put them, the
-    sides swapped every other round (below), the clock and the tally going on (the line
-    `match: round <n>: <side> wiped: the next round`; a deathmatch has no round). A map
+    deathmatch a **round** ends when a team has nobody left, and its banner, its 4 s and the next
+    round follow ([the rounds](#sdm-rounds) below; a deathmatch has no round). A map
     started any other way (`BF_MAP`, the test tools, the map editor) has no rules, and a mission's
     map never sees them (`damage::multiplayer_map`). The rules page's BOT SQUADS (deathmatch) and
     `BF_MATCH`'s bot squads (a match started without the front end) add one to three squads of bots
     (`play_bots.rs` `spawn`), on TEAM1-TEAM3.
+  * <a id="sdm-rounds"></a>**Squad deathmatch's rounds** (#800; `play_match.rs` `update` in its own
+    schedule, `MatchUpdate`, before `PostUpdate`; `play_round_banner.rs`; `play_round_hummers.rs`;
+    the game's squad deathmatch update 0x88320; the takes and the spec in todo/800-sdm-round):
+    * **The score is the rounds won** (`Match::rounds`), as the game counts it (FUN_00088ac0 adds
+      one to the winning team's count, and FUN_00088b40 ends the match when a team's count reaches
+      the score limit); the kills are still counted (`Match::kills`) and end nothing. A round ends
+      at the frame of the last death of a team (FUN_00088a20: a team with nobody alive): the other
+      team is credited, and both teams wiped in the same frame credit both (0x883df-0x883f0), so a
+      tie can end the match. Before #800 the next round started at once, with no banner, and the
+      score was the kills.
+    * **The banner** (FUN_00088840 a round's, FUN_00088770 the match's; its text FUN_000fa6f0):
+      game-options' menu h_0ae93fa4, item h_e47cca70, a band the window's width at y 200, 70 high,
+      of the 640 x 480 screen, in its style h_057f15c7's fill (153 209 251 at alpha 100), the
+      lines centred over it in the heading font, color-normal (215 236 251) with the style's black
+      (1, 1) edge (`endmenu::text_item`), over the HUD and under the fades. The words: `<SQUAD> WINS
+      THE ROUND` or `<SQUAD> WINS THE GAME` on two lines (the team's squad's name in capitals, a-z
+      only as the game's towupper does them, FUN_00088e90 -> FUN_002eaddd; ` [1]` or ` [2]` after
+      it only when both teams play the same squad), `TIE GAME` (a tie that doesn't reach the score
+      limit) or `TIE ROUND` (one that does: the code's labels are that way round, take07 and
+      take08), and `TIME IS UP` at the time limit, one line. It goes up at the frame of the last
+      death and stays 4.0 s of the world's time (FUN_000888f0's countdown from 4.0; the frame that
+      opened it doesn't count), nothing darkening before the cut. The band's colour over the world
+      is Reloaded's fit of the game's blend to Bevy's linear one (`round_banner::band_colour`: the
+      alpha taken to the power 1.4, the colour matched over a grey of 64), measured on the takes'
+      band over sdm_e34.
+    * **During the banner** the cutscene bit is set (0x88880; `script::set_cutscene`): nobody takes
+      damage and nobody fires (every character's fire, the AI's and the turrets' too: FUN_0022efe0
+      runs no shot and clears its cooldown and burst under the bit, 0x22efe6, while the weapon's
+      update FUN_0022ee30 around it still pays the owed casings and regains the accuracy,
+      FUN_0022eee0 and FUN_00222b30: play.rs `step_player` and play_turret_gun.rs `fire_frames` run
+      the fire loop with the trigger let go), the player's controls do nothing
+      (`script::blocks_input`), the pause menu, the item list and the Squad Command menu are closed
+      (0x88899: `PauseMenu::shut`, `SquadMenu::shut`; the item list closes itself) and don't open,
+      and the death camera's countdown stands (FUN_000c9170 holds it under the bit, 0xc91ac:
+      play_deathcam.rs) as does a dead player's hand-over (play.rs `squad_control`; a living
+      player's, BF_TEST_SELECT's or the autopilot's, isn't held), so the bodies lie where they fell
+      until the cut.
+    * **The next round** (FUN_00088980, when the countdown runs out): a cut to black and a linear
+      1.0 s fade from it (FUN_00069780 from 0x88320, `mission::Fade::start_now`), control back from
+      that frame (the cutscene bit cleared, 0x88a11). Every character is taken away and made again
+      at full health with its loadout and nothing more (FUN_00088b70 empties the squad's store: the
+      grenades, medkits and items picked up go, and the ammo reserve is stocked again from the
+      loadout, `ammo::Reserve::restock`), on swapped sides (below); each player keeps the member it
+      controlled. The world is swept as FUN_00088cf0 sweeps it (each module's `round_sweep`, from
+      play_match.rs `restart_world`): the bodies, the dropped guns still counting down (`Vanish`),
+      the grenades thrown, every mine placed or live (an inventory grenade with +0x1bc bit 1: a
+      disarmed Sentry stays), every bolt and missile, and the blasts and gas clouds still going (the
+      world's blast pool, world+0x1fc, whose entries FUN_00088cf0 erases with the list erase
+      FUN_00089f40: in Reloaded the effects' areas with no holder, the gas clouds, the Energy and
+      Sonic grenades' bolts and rings, the bodies' effects). **The map is left as it was** (the
+      product owner's decision, as the game does): the pickups keep their timers, what broke stays
+      broken, gates and panels stay as they are. The match clock runs on.
+    * **The hummer** (sdm_e10, sdm_m03; Reloaded's own, the product owner's call: the game's is
+      a breakable object that isn't driven): at each new round it goes back to where it was placed,
+      repaired. The ride ends with nobody put out; a wreck is taken away with its collision and its
+      fire and the hummer's own model drawn again; its collision, model, car (its wheels at rest,
+      what it carries back with it) and hit points are put back, its damage cues stop and its
+      flood is forgotten (`play_round_hummers.rs`; `Arena::put_back`, `Arena::mend`,
+      `Scenery::mend`, `Driving::put_back`).
+    * **The match's end**: a credit that takes a team to the score limit shows `WINS THE GAME`
+      (FUN_00088730 names the winner: the team at the limit, a tie when both are: `TIE ROUND`), and
+      the time limit `TIME IS UP` (FUN_00088250, first in the update, over a round's banner too,
+      whose 4 s it starts again, counting from its own first frame). 4.0 s later, a 0.5 s fade to
+      black (FUN_000e0410's, 0xe0494), then the game's results screen: **blocked** (#217), so
+      Reloaded goes back to the front end's SELECT MISSION, with the line `match over: rounds <a>-<b>
+      in <s> s (<the banner's words>; the <score|time> limit): back to the menu` (under `BF_CAPTURE`
+      the capture ends on the black frame).
+    * **Blocked**: two human players on a split screen (#606, #609: the game's banner is one across
+      the whole screen), the results screen (#217).
+    * The log: `match: round <n>: team <t> wins (<banner>): <a>-<b>[: the score limit, the match's
+      banner]`, `match: round <n>: a tie, both teams credited (...)`, `match: round <n>: the time
+      limit at <s> s (TIME IS UP): <a>-<b>, <team 0 ahead|team 1 ahead|level>`, `match: round <n>:
+      the next round: <a>-<b>`, `match: the banner goes: a 0.5 s fade to black, then the match's
+      end`, at each new round `match: the sweep: <n> grenades, <n> mines, <n> missiles, <n> bolts,
+      <n> lying guns, <n> gas clouds, <n> Energy bolts, <n> Sonic rings and hits, <n> damage areas, <n>
+      body effects` and, on a hummer map, `match: <hummer> (object <n>) is put back where it was
+      placed, ...`.
   * **Where the squads start** (#792, `play_bots.rs` `start_match`): each squad together, and the
     squads as far apart as the map's start points allow, by the game's two rules for placing its
     players. Before #792 the bots and the other team's squad stood on the map's points in list
@@ -470,9 +587,11 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
     the other team's squad as before #792, on the map's points in list order from point n on (the
     bot squads first, the other team's after them), and the player's side where it started then,
     for the recipes written before #792 that put the player beside the bots (`BF_BOTS_START=1`;
-    a squad deathmatch's rounds then start as before #792 too); `BF_MATCH_ROUND=<s>[,<s>...]`
-    (#792) brings a squad deathmatch's next round on at those times of the match's clock, as a
-    wiped squad would (the line `match: round <n>: BF_MATCH_ROUND: the next round`).
+    a squad deathmatch's rounds then start as before #792 too); `BF_MATCH_ROUND=<s>[@0|@1|@tie][,...]`
+    (#792, #800) ends round n at the n-th time of the match's clock with nobody dead, through the
+    banner, its 4 s and the next round as a wipe does, credited to team 1 (the default: the game's
+    debug byte 0x469b28 credits team 1 with everyone alive, take11 and take12), team 0 (`@0`) or
+    both (`@tie`) (the line `match: round <n>: team 1 wins (BF_MATCH_ROUND) (...)`).
 * <a id="host-session"></a>**HOST SESSION** (#788, `play_host_menu.rs`, `play_text_entry.rs`; the
   product owner's D2, D4 and D5 on epic #784): the host's path from the mode's panel or CAMPAIGN
   TYPE, up to **WAITING FOR PEERS**, where it stops: the network is a stub (no sockets; #612 wires
@@ -1541,11 +1660,37 @@ BF_MENU_PRESS="a@0.5;down@1.5;a@2.5;a@3.5;a@4.5;a@5.5;right@6.5;a@7.5;a@8.5;a@9.
 # row 0); BF_SIGHT_LOG=1 shows who sees whom from the start
 BF_MAP=mp1 BF_DEATHMATCH=1 BF_MATCH=0.5,-,3 BF_SIGHT_LOG=1 BF_CAPTURE=cap BF_CAPTURE_FRAMES=45 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 BF_MAP=sdm_e34 BF_MATCH=0.5,-,0,1,2 BF_SIGHT_LOG=1 BF_CAPTURE=cap BF_CAPTURE_FRAMES=45 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
-# a squad deathmatch's rounds (#792): rounds 2 and 3 brought on at 1 s and 2 s with nobody dead,
-# the log's `starts: round <n>: ...` lines (round 2 the sides swapped, round 3 back); BF_VIEW_AT
-# looks down on team 1's points from the south, the other team's squad there, then the player's
-BF_MAP=sdm_e34 BF_MATCH=0.5,-,0,1,2 BF_MATCH_ROUND=1,2 BF_CAPTURE=cap BF_CAPTURE_FRAMES=45 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
-BF_MAP=sdm_e34 BF_MATCH=0.5,-,0,1,2 BF_MATCH_ROUND=1,2 BF_VIEW_AT=-79,36,14,0,-27 BF_CAPTURE=cap BF_CAPTURE_FRAMES=45 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# a squad deathmatch's rounds (#792; since #800 a round's end has its banner's 4 s before the next
+# round, so rounds 1 and 2 end at 1 s and 6 s, frames 14 and 90, and rounds 2 and 3 start at 5 s and
+# 10 s, frames 74 and 150; #792's record below has 1,2 and 45 frames): the log's `starts: round <n>:
+# ...` lines (round 2 the sides swapped, round 3 back); BF_VIEW_AT looks down on team 1's points from
+# the south, the other team's squad there, then the player's
+BF_MAP=sdm_e34 BF_MATCH=0.5,-,0,1,2 BF_MATCH_ROUND=1,6 BF_CAPTURE=cap BF_CAPTURE_FRAMES=165 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+BF_MAP=sdm_e34 BF_MATCH=0.5,-,0,1,2 BF_MATCH_ROUND=1,6 BF_VIEW_AT=-79,36,14,0,-27 BF_CAPTURE=cap BF_CAPTURE_FRAMES=165 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# squad deathmatch's round end (#800): a wipe (the player's side killed at 2 s, so the Feral Hunting
+# Pack wins the round), a round won by team 0 at 10 s, a tie at 16 s (TIE GAME, 2-2), the time limit
+# at 24 s (TIME IS UP), then the fade and the match's end; the banners at frames 29, 150, 240 and 359
+BF_MAP=sdm_e34 BF_MATCH=0.4,3,0,0,1 BF_TEST_HURT="0,1000,2;1,1000,2;2,1000,2;3,1000,2" BF_MATCH_ROUND="100,10@0,16@tie" \
+  BF_CAPTURE=cap BF_CAPTURE_FRAMES=430 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# the score limit with both teams Brute Force's squad (BRUTE FORCE [2] / WINS THE ROUND at 1 s, then
+# WINS THE GAME at 8 s, its 0.5 s fade and the end); a tie at the limit (TIE ROUND); the time limit
+# over a round's banner (the round's at 4 s, TIME IS UP at 6 s in its place)
+BF_MAP=sdm_e34 BF_MATCH=5,2,0,0,0 BF_MATCH_ROUND=1,8 BF_CAPTURE=cap BF_CAPTURE_FRAMES=200 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+BF_MAP=sdm_e34 BF_MATCH=5,1,0,0,1 BF_MATCH_ROUND=2@tie BF_CAPTURE=cap BF_CAPTURE_FRAMES=110 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+BF_MAP=sdm_e34 BF_MATCH=0.1,5,0,0,1 BF_MATCH_ROUND=4 BF_CAPTURE=cap BF_CAPTURE_FRAMES=200 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# the map across a new round (#800): Flint takes four Medkits at 2.9-3.0 s, the radiation barrel
+# broken at 2.5 s, Brutus killed at 3 s (his two guns dropped); the round ends at 5 s, the view
+# fixed over team 0's points; after the cut the barrel is still gone, the body and the guns gone, and
+# BF_TEST_MEDKIT at 11 s finds "No Medkits" (the squad's store emptied)
+BF_MAP=sdm_e34 BF_MATCH=5,5,0,0,1 BF_TEST_GOTO=10,33,14.6,30.9 BF_TEST_HIT=2.5 BF_TEST_HIT_NEAR=2.96,34.24 \
+  BF_TEST_HURT="brutus,1000,3" BF_MATCH_ROUND=5 BF_TEST_MEDKIT=11 BF_VIEW_AT=5.3,46,48,0,-35 BF_SCENERY_LOG=1 BF_PICKUP_LOG=1 \
+  BF_ITEM_LOG=1 BF_CAPTURE=cap BF_CAPTURE_FRAMES=190 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+# no fire through a round's banner (#800): the trigger held from 1 s (BF_SHOT_LOG's shots at 1.1
+# and 2.8 s, none in the banner's 3-7 s, then 7.1 s on); the bots' fight with a round ended at 1 s
+BF_MAP=sdm_e34 BF_MATCH=5,5,0,0,1 BF_TEST_GOTO=5.3,38.5,5.3,38.5 BF_TEST_FIRE=1 BF_MATCH_ROUND=3 BF_SHOT_LOG=1 \
+  BF_CAPTURE=cap BF_CAPTURE_FRAMES=150 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+BF_MAP=sdm_e34 BF_MATCH=5,5,0,0,1 BF_BOTS_START=1 BF_TEST_AIM_HOSTILE=0.5 BF_MATCH_ROUND=1 BF_SHOT_LOG=1 \
+  BF_CAPTURE=cap BF_CAPTURE_FRAMES=150 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
 # screenshots: DEATHMATCH TYPE on HOST SESSION; DEATHMATCH RULES (BF_MENU_PICK=1: SQUAD DEATHMATCH's);
 # SELECT SQUAD; JOIN DEATHMATCH (BF_MENU_PICK=1: JOIN SQUAD DEATHMATCH), each title whole at 240
 BF_MENU_SCREEN=dm_type BF_MENU_PICK=1 BF_MENU_SHOT=panel.png BF_MENU_SHOT_FRAME=200 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
@@ -1900,6 +2045,78 @@ sight log's `a contact:`, `sees unit` or `identifies`):
   member order, bot squads far apart and each together, an mp map's start_point10-13 no team's, a
   map with fewer points than squads, `BF_BOTS_START`'s numbering, the log's point names.
 
+Squad deathmatch's round end was checked that way (#800; `BF_MUTE=1 BF_BACKGROUND=1`, 1280 × 720
+frames at 15 fps, looked at beside the takes in todo/800-sdm-round; the recipes above):
+* **The banner** (the score-limit recipe, both teams Brute Force's): `BRUTE FORCE [2]` / `WINS THE
+  ROUND` from frame 14 to 73 (60 frames, 4.0 s), the cut to black at 74 and the fade from it to frame
+  89, linear; `WINS THE GAME` from 120 to 179, then the 0.5 s fade to black (180-187), black at 188
+  and `match over: rounds 0-2 in 12.6 s (BRUTE FORCE [2] / WINS THE GAME; the score limit): the
+  capture ends here`. Set beside take01's frame 432 at the same size, the band covers the same rows
+  (300-405 of 720), its two lines at the same heights and widths, the same colours to within a few
+  levels over that ground.
+* **A wipe, a win, a tie and the time** (the round-end recipe): the player's side killed at 2 s, the
+  banner `FERAL HUNTING PACK` / `WINS THE ROUND` on the frame of the deaths (29), the bodies lying
+  and the death camera turning through it, nobody handed over; round 2 on the swapped sides from the
+  cut; `BRUTE FORCE` / `WINS THE ROUND` at 150; `TIE GAME` on one line at 240 (2-2: both credited);
+  `TIME IS UP` at 24.0 s (frame 359, 59 frames: its own first frame counts), the fade, `match over:
+  rounds 2-2 in 28.5 s (TIME IS UP; the time limit)`. The sweep's line at each new round (`8 lying
+  guns` after the wipe). Run twice: 0 of 427 frames differ; after the review's changes (the guns run
+  with the trigger let go, a dead player's hand-over alone held) and main's d794e78 merged in, the same
+  427 frames as before them. (One run made while `cargo test` compiled beside it differed in 45 of the
+  banner's frames, 44-88: the dead's lying guns lay elsewhere; a rerun was the same as the others again.)
+* **TIE ROUND** at the score limit (`2@tie` with a limit of 1): one line, frames 29-88, the fade, the
+  end at 6.5 s. **TIME IS UP over a round's banner**: the round's banner from frame 60, `TIME IS UP`
+  in its place at frame 90 (6.1 s) to 148, then the fade and the end.
+* **No fire** through a banner: the trigger held (`BF_TEST_FIRE`), Flint's shots at 1.1 and 2.8 s,
+  none from the banner's 3.0 s to the cut at 7.0 s (the clip's count stays at 4 on the HUD), then
+  7.1, 8.8 and 10.5 s; in the bots' fight (`BF_BOTS_START=1`), the shots at 1.0 s are the banner's
+  frame's own (fired before the round's end in that frame) and there are none after it to the cut,
+  bolts and missiles included, while the AI keeps raising its guns.
+* **The map** (the map recipe, the view fixed over team 0's points): the radiation barrel at frame 30,
+  broken at 2.5 s; Brutus's body and guns from 3 s, through the banner; after the cut (frame 135)
+  the Feral Hunting Pack on those points, the barrel still gone and the body gone (the sweep: `2 lying
+  guns`), the level's radiation glow there still; the Medkits' spawn-trigger copies stay taken
+  (their timers run on); the item list's log `counts Frag 3, Medkit 4` before and `counts Frag 3`
+  after, and `No Medkits` at 11 s.
+* **The hummer** (play/vehicles.md, "Back where it was placed at a new round"): on sdm_e10, wrecked
+  or burning before the round's end, whole and repaired where it was placed after the cut, with no
+  fire or smoke left.
+* **The pause menu and the match clock**, live (no capture: a capture's clock is the simulation's,
+  which the pause menu stops; `BF_MAP=sdm_e34 BF_MATCH=0.1,5,0,0,1 BF_TEST_PAUSE=esc@3 BF_PAUSE_LOG=1
+  BF_SETTINGS=none`, killed after 45 s): the pause menu opened at 3.0 s and held the game's clock; the
+  match's ran on, `TIME IS UP` at 6.0 s with the menu open, which the banner closed (`pause menu:
+  closed`, `the game's clock let go` at 6.01 s); the fade and `match over: rounds 0-0 in 10.5 s (TIME
+  IS UP; the time limit): back to the menu`.
+* **The cutscene bit outside squad deathmatch** (m04_c's `m04_c_shield1down`, its 122 at 4.07 s and its
+  123 at 6.00 s; `BF_MAP=m04_c BF_SCRIPT=m04_c_shield1down,4 BF_SHOT_LOG=1 BF_SCRIPT_LOG=1
+  BF_CAPTURE_FRAMES=150`):
+  * nobody fires inside it (an intended difference from main): with a Shrike Soldier fighting the
+    squad (`-- --test`, `BF_TEST_NPC="0.5,shrike soldier,enemy,fight,-57,-100.5"
+    BF_TEST_NPC_HP=0.6,1,100000`) main's d794e78 build fired 8 shots between 4.07 and 6.00 s (Hawk
+    5, Brutus 2, Flint 1), this branch none, its shots before and after the same as the review's
+    first build's and its 150 frames too; the review's run (the Soldier under the crosshair at its
+    start) had 17 on main's 0edfbb4 (the Soldier 9, Hawk 5, Brutus 2, Flint 1) and none on the
+    branch;
+  * the accuracy comes back through it: Tex's minigun held from 1 s (`BF_TEST_GOTO=-70,-105,-70,-105
+    BF_TEST_FIRE=1`, no Soldier) is at 24 at the 122 and 59 at its first shot after it, at 6.13 s, as
+    on main (the cap 60 less a shot's recoil); the review's first build, which ran no gun under the bit,
+    left it at 24 (25.7 at that shot);
+  * a living player's hand-over isn't held: with `BF_TEST_SELECT=2,3.9` as well Hawk takes control
+    inside the cutscene and fires from 6.13 s, as on main; the review's first build held the hand-over
+    to the 123 and Tex fired on to 6.27 s, Hawk from 6.47.
+* **A turret's own fire** (play/turrets.md's e05 recipe, the turret on its own AI firing at Tex): the
+  turret's lines and the 90 frames are main's (d794e78).
+* **Against main** (0edfbb4's build, `capture_diff.py frames`): the bots' fight on sdm_e34 with no
+  round end (450 frames), sdm_e34's squad deathmatch start (45), sdm_e10's hummer drive (90), the
+  deathmatch on mp1 with the bots beside the player firing at them (900, no kill in it), its time
+  limit (45, the same `match over: 0 kills in 3.1 s (the time limit)`), e34 and m01_a (120 each): 0
+  differ in all; its kill limit (`BF_MATCH_KILLS=3`) ends with main's line, `match over: 3 kills in
+  0.0 s (the score limit)`. The schedules (`BF_SCHEDULE_DUMP=1`) are main's but for the new
+  `MatchUpdate` with its one system.
+* **Unit tests** (`cargo test --bin bf_play match_rules round_banner`): a wipe of each side and both
+  at once (a tie), the credit and the limit, the winner at the limit, `BF_MATCH_ROUND`'s times and
+  teams, the next round's fresh characters with the store emptied, the banner's words and capitals.
+
 The match's join page and SELECT SQUAD were checked that way (#786; `BF_MUTE=1 BF_BACKGROUND=1`,
 1280 × 720 frames). No take shows the game's match join pages or its SELECT SQUAD (the multiplayer
 shot list's M1 and M2 were never filmed), so their layout is the records', set beside JOIN CAMPAIGN
@@ -1967,7 +2184,7 @@ the profile's name, the arrows, the portrait and the legends at the same places.
 * Unit tests (`cargo test --bin bf_play`, `cargo test --lib`): the title by the mode and the ready
   line by the controllers joined and ready, the quadrant's sequence forward on A and back on B, the
   team spinner (deathmatch's five colours with their flags; squad deathmatch's two squads, numbered
-  only when they're the same), the character spinner (deathmatch's four in the game's order with
+  only when they're the same), the character spinner (deathmatch's twenty in the game's order with
   their portraits; the joined squad's members), a player through the quadrant and back out, a squad
   player's team and member, a click on the join page, SELECT SQUAD round the list both ways, and
   game-options' five team colours.
@@ -2058,6 +2275,73 @@ Reloaded's ten on SELECT SQUAD and the join page were checked that way (#795; `B
 * Unit tests: `select_squad_steps_round_the_list` (fifteen), and
   `the_character_spinner_has_the_games_characters` (a member of no game-options character shows its
   row's portrait, its own team's whichever team the player has joined).
+
+**Deathmatch's 20 characters** (2026-12-18, the product owner's request: Select Character beyond
+Tex, Flint, Brutus and Hawk; `BF_MUTE=1 BF_BACKGROUND=1 BF_JOIN_LOG=1 BF_COMBAT_LOG=1`, 1280 × 720
+frames):
+* **The list**: the join page walked into a deathmatch on mp1 with bots, Right from Tex through all
+  20 game-options characters (`BF_MENU_PRESS="a@0.5;down@1.0;a@1.5;a@2.0;a@2.5;a@3.0;a@3.5;a@4.0;a@4.5;
+  right@5.0;right@5.2;...;a@<t>;start@<t+0.7>" BF_CAPTURE=<dir> BF_MENU_FRAMES=220`): menu frame
+  128 of the Confed Marine run (four Rights, k = 4) is Select Character on "Confed Marine" with its
+  face over Tex's flag; each run's join log has one "Changed on quadrant 1" per Right press (k for
+  k = 0-19), and every run's `squad type h_<key>: <name> (model)` is the character at that position.
+* **Every character plays its `dm` type**: all 20 runs (12 frames each) exit 0 with no WARN or ERROR;
+  the log has the picked character's `dm` key and its own weapons line, and frame 11 shows the model
+  in third person on mp1 with its HUD: Tex h_e00f4e1d (RVG50 Minigun, Confed LZR-23), Flint
+  h_03445be9 (MK-ASLT, Foley 356 Tact), Brutus h_0068d2fc (Bower 20, Confed LZR-23), Hawk h_01289a16
+  (Foley 356 Tact, Bower 20), Confed Marine h_048b8580 (Bower 20), Militia h_055acb5f, Gunthar Ghent
+  h_1dc1aa6d and McTavish h_1e04e3d4 (MK-ASLT), Feral Colonist h_086bd9cc (Bower 20, RVG50 Minigun),
+  Feral Shaman h_f9170e8a, Feral Outcast h_e3a313c1 and Outcast Shaman h_e973af9e (Confed LZR-23,
+  RVG50 Minigun), Seer Follower h_ec4569c4, Seer Priest h_1a552c2a and Shadoon h_f1dead6f (Psionic
+  Blast), Fire Hound h_0c1886c0 and Shrike Hound h_18ce0512 (Breath Attack), Shrike Soldier h_1afb57b7
+  (MK-ASLT), Shrike Heavy h_1fd6ecfc and Hunter Lord h_e49fda49 (RVG50 Minigun). The bot squad's own
+  four are still Brute, Flint, Hawk and Tex (its weapons lines unchanged). The older four now play
+  their `dm` loadouts too: Flint's MK-ASLT and Foley 356 Tact, Brutus's Bower 20 and Confed LZR-23,
+  Hawk's Foley 356 Tact and Bower 20, not their campaign guns.
+* **McTavish's Tracking** (the k = 7 walk again with `BF_SKILL_LOG=1 BF_TEST_SKILL=0.4`, 40 frames):
+  "t=0.47 McTavish: toggle (key) at stamina 100.00, off: Now { overlay: false }", "t=0.47 McTavish:
+  skill on at stamina 100.00 ...", stamina 94.00 at 1.00, 84.00 at 2.00, 73.33 at 3.07, 63.33 at
+  4.07; frame 25 has "Tracking" under the bars, the stamina bar shorter and cyan tracking markers on
+  the walls.
+* **A second pass with firing and the skill key** (`BF_TEST_FIRE=1 BF_TEST_SKILL=0.5
+  BF_SKILL_LOG=1`, 40 frames each): all 20 exit 0 with no WARN or ERROR; frame 35 shows Tex's
+  Berserker, Flint's Targeting, Brutus's Vengar, Hawk's Stealth, Confed Marine's Orbital Beam,
+  Militia's Air Strike, Gunthar Ghent's Cloak, McTavish's Tracking, Feral Colonist's Vengar, Feral
+  Outcast's Spirit of Garner and Outcast Shaman's Wrath of Garner active, with no toggle for Feral
+  Shaman (set 7), the Seers (set 10), the hounds, the Shrikes and the Hunter Lord (set 0), as the
+  code has them.
+* **Reloaded's classes in Select Character** (2026-12-18, the product owner's request; the same
+  walk with k = 20-31): the spinner goes on from Hunter Lord to Reloaded's twelve classes in
+  `CLASSES` order with their select pictures; on Edward Kingman (k = 20) Select Character shows
+  "Edward Kingman" with his grey-suited picture over Tex's flag (menu frame 133), and the ready
+  line shows it too (frame 140). All 12 runs exit 0 with one "Changed on quadrant 1" per Right and
+  Begin(1); each log has `character type h_<key>: <name> (model)` (Kingman h_1b39dea1, Subversive
+  h_1f330430, Red Hand h_ebefd26c, Terrorist h_03589fbb, Supermutant h_16122b66, Molotov Mutant
+  h_02f7069a, Ugly Mutant h_0ca8ee04, Filthy Mutant h_fa73c507, V-Squad's Confed Marine h_186ff89d,
+  Sgt. Gonzales h_184cf5ca, Corporal Stout h_0d7c89ef, Private Cogburn h_ebc25f13) and the class's
+  own weapons line (Kman Auto x2, Bower 20, Saryl-45, MK-ASLT, MNR-7 Bio, Confed LZR-10, Foley 356
+  Tact, Jax-iP, Saryl-45, L-Shot-75, MK-ASLT, Jax-iR); frame 25 of every run shows the class's model
+  in third person on mp1 with its HUD. `squads:` is "0 libraries (), 0 types, 1 archives (7 classes
+  made)" for Kingman, Subversive and Terrorist (4 for Red Hand, 8 for the four mutants, 2 for
+  Gonzales, Stout and Cogburn) and "1 libraries (sdm_ferg), 4 types, 0 archives (3 classes made)"
+  for the V-Squad's Confed Marine. No WARN or ERROR except the two mutants' Corpse Eater notice
+  ("the effect type h_1eeb36f7 isn't in this map's objecttypes (m03_a and m03_b define it)"). A
+  second pass with firing and the skill key (the same 12, `BF_TEST_FIRE=1 BF_TEST_SKILL=0.5
+  BF_SKILL_LOG=1`, 40 frames each, exit 0): frame 35 shows Kingman's Berserker (skill on at 0.60),
+  Subversive's, Red Hand's, the V-Squad Confed Marine's, Gonzales's, Stout's and Cogburn's orbital
+  beam (stamina -55 -> 45 or -99 -> 1), Terrorist's Cloak, the Supermutant's Ground Pound (on at
+  0.60, off at 2.60), the Molotov Mutant's lit bottle and Self-Destruct label (stamina draining 3 a
+  second), and the two mutants' passive Corpse Eater (the key refused, as a passive skill); the
+  mutants' only WARN is the Corpse Eater notice above.
+* Unit tests: `the_character_spinner_has_the_games_characters` (32 words and values: the 20
+  game-options characters and the 12 classes; without the data 16: Reloaded's four and then the
+  same 12 classes; `deathmatch_character`),
+  `a_deathmatch_pick_is_any_of_the_character_list` (a pick of 22 kept, spinner on Red Hand, wraps
+  round 32), `a_player_goes_through_the_quadrant` (32, 0),
+  `the_deathmatch_rules_carry_the_picked_characters_type` (the 20 archetypes and all 12 classes'
+  type keys), `a_deathmatch_character_takes_its_own_type_and_hud_place`;
+  `cargo test --bin bf_play -- menu::multiplayer::tests:: ...`: 29 passed. `cargo build --bins`:
+  0 warnings.
 
 OPTIONS was checked that way (#507), with `BF_MUTE=1 BF_BACKGROUND=1 BF_SETTINGS=none
 BF_SETTINGS_LOG=1 BF_SOUND_LOG=1` (1280 × 720 frames, the 640 × 480 screen cut out and set beside

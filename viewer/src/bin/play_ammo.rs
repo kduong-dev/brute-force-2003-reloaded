@@ -71,6 +71,13 @@ pub struct Reserve {
 }
 
 impl Reserve {
+    /// Filled again from the start's store once the controlled character is loaded (`stock`): a
+    /// squad deathmatch's next round (#800, play_match.rs), whose new characters start with their
+    /// types' kits and the squad's store emptied (FUN_00088b70).
+    pub(super) fn restock(&mut self) {
+        self.stocked = false;
+    }
+
     /// Rounds of `ammo_type` carried.
     pub fn get(&self, ammo_type: i64) -> i64 {
         self.rounds.get(&ammo_type).copied().unwrap_or(0)

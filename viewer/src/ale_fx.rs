@@ -111,6 +111,23 @@ const BURST: u32 = 0xE722_1F95;
 /// (~22 of them, a row of broad pale columns), two fits to this recording; and left the air
 /// field off. The other grenades keep the rules they were checked with (`Compiled::recorded`).
 const GAME_BLASTS: [&str; 1] = ["grenade_sonic"];
+/// The effects whose particles start where the game's spawn for their emitter's shape puts them
+/// (`Compiled::spawned`, `game_spawn`), under the rules of the effect object as the code makes it
+/// (`load_recorded_facing`: the game's count and shapes; the skills' spawns, play_effects.rs
+/// `Rules::Game`): the Phase's `seerez` (#206, effect type h_e6c5afd7), whose cone seerez_Cone.emt
+/// starts its particles 4.26-4.90 m out at its start (the cone's spawn 0x2aa190: MinRadius + r x
+/// (MaxRadius - MinRadius), r in [-1, 1), with 4.58 and 4.90) and flies them in at 11.9 m/s, slower
+/// and from nearer over its 0.5 s, so they gather on the Seer in a white-blue flare and turn into a
+/// purple haze through him, as #206 take01 shows it from both views. Started at the emitter, as
+/// Reloaded's own reading starts an unattached cone's, they flew out from his root along the ground.
+/// The match is by the effect's name, so every `seerez` compiled under these rules takes the spawn,
+/// not the Phase's alone: the campaign's spawn-trigger copies of a `seerez` object (play_triggers.rs
+/// `spawn_copy`: 97 on m02_a, m02_b, m02_c, m04_a, m04_c, m05_d, m07_a, m07_b and m07_c, m02_a's
+/// h_097939ae copying h_f6f2edf5 among them) and BF_TEST_EFFECT's and the editor's. Probably more
+/// faithful there too, as 0x2aa190 is the game's spawn for every cone, but not compared with a
+/// campaign take. A level's placed `seerez` (`load_placed`) had the game's spawn already, and every
+/// other effect keeps the rules it was checked with.
+const GAME_SPAWNS: [&str; 1] = ["seerez"];
 /// Emitter_Frequency (the emitter node's +0x30): particles per second.
 const RATE: u32 = 0x023C_350C;
 /// Emitter_LODCurve (the emitter node's +0x48): a float animation over the effect's distance
@@ -708,6 +725,9 @@ pub struct Compiled {
     /// fields run as the game runs them (AIR_RATE). The other grenades' blasts keep the demo's
     /// rules they were checked with (`recorded`).
     pub blast: bool,
+    /// One of GAME_SPAWNS (the Phase's `seerez`, #206): its particles started where the game's
+    /// spawn for their emitter's shape puts them, none attached (`game_spawn`)
+    pub spawned: bool,
 }
 
 impl Compiled {
@@ -718,9 +738,10 @@ impl Compiled {
     /// OffsetHeight set, so they're strewn along the ray ahead of the muzzle, as #67's takes show
     /// them; the L-Shots' rings likewise, their smoke within 2.25 m of the cone's emitter) and
     /// the blasts drawn by the game's rules (`blast`: the Sonic's dome and ring thrown 2 MinSpread
-    /// - MaxSpread to MaxSpread off the vertical, its godrays 26-83 degrees).
+    /// - MaxSpread to MaxSpread off the vertical, its godrays 26-83 degrees), and GAME_SPAWNS
+    /// (`spawned`: `seerez`'s cone, its particles 4.26-4.90 m out flying in).
     pub fn game_spawn(&self) -> bool {
-        self.placed || self.beam || self.blast
+        self.placed || self.beam || self.blast || self.spawned
     }
 
     /// Whether any of its nodes has a parameter with variants by the user parameter (items at
@@ -1374,6 +1395,8 @@ impl AleAssets {
         let e = game.effects.effects.get(&effect)?.clone();
         // a grenade's blast drawn under the game's particle rules (GAME_BLASTS, `Compiled::blast`)
         let blast = recorded && GAME_BLASTS.contains(&e.name.as_str());
+        // one whose particles start where the game's spawn puts them (GAME_SPAWNS, `Compiled::spawned`)
+        let spawned = recorded && facing && GAME_SPAWNS.contains(&e.name.as_str());
         // the game's particle shapes (see SHAPE, `Compiled::shapes`), and its count
         // (`Compiled::counted`: the Rails' beam's too, GAME_COUNT_BEAMS, #287; the blasts')
         let counted = (recorded && facing) || blast || (beam && GAME_COUNT_BEAMS.contains(&e.name.as_str()));
@@ -1393,7 +1416,7 @@ impl AleAssets {
             // at the root (see `Compiled::ride`); under the placed rules, a beam's and a blast's
             // by the game's rules none (ATTACHED is a game cube's OffsetHeight there, see
             // CUBE_REACH, `game_spawn`)
-            let attached = !(placed || beam || blast) && match emitter.params.get(&ATTACHED) {
+            let attached = !(placed || beam || blast || spawned) && match emitter.params.get(&ATTACHED) {
                 Some(crate::bf::ale::Value::Bool(b)) => *b,
                 _ => ride && !(under_world_node(&e, em) && !under_world_node(&e, ap)),
             };
@@ -1500,7 +1523,7 @@ impl AleAssets {
                 ..Pair::bare(emitter, app, attached)
             });
         }
-        (!pairs.is_empty()).then_some(Compiled { name: e.name, pairs, recorded, facing, shapes, counted, ride, placed, beam, blast })
+        (!pairs.is_empty()).then_some(Compiled { name: e.name, pairs, recorded, facing, shapes, counted, ride, placed, beam, blast, spawned })
     }
 
     /// A particle texture: as sRGB for a blended appearance, as linear amounts for an added one

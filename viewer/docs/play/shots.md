@@ -115,6 +115,14 @@ reads are `weapon::ShotData` (each with its data offset and the function that re
   both from 8.03 when held.
 * **The burst counter** is cleared by a reload starting (FUN_0022daf0), a dry click
   (FUN_002327f0) and a switch (FUN_0022dc00), as in the game.
+* **The cutscene bit** (world+0xc50 bit 4: a script's 122, the level's end, the end screen,
+  squad deathmatch's round banner) stops every gun, anyone's (#800): FUN_0022efe0 tests it
+  (0x22efe6), clears the cooldown, the burst counter and the fire flag and returns before the
+  fire loop. `step_player` drops the pull and the dry click and runs the loop with the trigger let
+  go, so no round goes, while the owed casings (FUN_0022eee0) and the accuracy's regain
+  (FUN_00222b30), which the weapon's update FUN_0022ee30 runs around that return, go on; a
+  turret's gun the same (play_turret_gun.rs `fire_frames`). [cutscenes.md](../cutscenes.md), "The
+  cutscene bit".
 * **The seed** of a shooter's fire loop is the demo's own hash, character x 7919 + NPC number x
   104729 (`play.rs` `shot_seed`), in wrapping arithmetic (#229): an NPC numbered above ~41,010
   overflowed a u32 and panicked a debug build. The seeds below that are unchanged, so the shot

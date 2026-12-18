@@ -664,6 +664,25 @@ impl Scenery {
         self.list.iter().position(|b| b.entity == Some(entity))
     }
 
+    /// Breakable `b` made whole again where `place` has it (#800: a squad deathmatch's next round puts the map's hummers back,
+    /// play_round_hummers.rs): intact, with the hit points it started the map with (its type's, or BF_SCENERY_HP's, as `find_scenery`
+    /// gives them), no killer and no hit waiting for it, drawn by `entity` where one is given (its model made again after its wreck's
+    /// swap took it away), and moved to `place` (`moved`).
+    pub(super) fn mend(&mut self, game: &Game, b: usize, place: Transform, entity: Option<Entity>) {
+        let hook = hp_hook();
+        let Some(x) = self.list.get_mut(b) else { return };
+        let Some(t) = game.shootable(x.kind) else { return };
+        x.hp = match &hook { Some(HpHook { hp, only }) if only.as_ref().is_none_or(|n| n.contains(&x.name)) => *hp, _ => t.hitpoints };
+        x.state = State::Intact;
+        (x.killer, x.killer_slot) = (None, false);
+        if entity.is_some() {
+            x.entity = entity;
+        }
+        self.hits.retain(|h| h.target != b);
+        self.dead.retain(|&d| d != b);
+        self.moved(b, place);
+    }
+
     /// Breakable `b` taken off the map by the map editor's selection (#187): gone, as one whose
     /// break has ended is (`State::Gone`: its decals go with it, play_fx.rs `tie_decals`, and nothing
     /// hits or sets it off any more), its box with it. Its model is the caller's to take away, and

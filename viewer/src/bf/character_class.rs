@@ -223,10 +223,11 @@ impl Origin {
 /// A value of a class, where it came from and why: (the value's name, its origin, the reason).
 pub type Why = (&'static str, Origin, &'static str);
 
-/// A skill the demo gives a class in place of its base type's, set by the product owner and not
-/// by the game's data (#407): `Class::apply_seated` writes these into the type's skill block (its
-/// skill-set, cost, recovery, start and end sounds, and the type's `max-stamina` too) and keeps the
-/// rest of the block (the radar range, the hazards and the hit sound).
+/// A skill Reloaded's own gives a class or a tuned member type in place of its base type's, set by
+/// the product owner and not by the game's data (#407): `Class::apply_seated` and `TunedType::apply`
+/// write these into the type's skill block (its skill-set, cost, recovery, start and end sounds,
+/// and the type's `max-stamina` too) and keep the rest of the block (the radar range, the hazards
+/// and the hit sound).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SkillOverride {
     /// the `skill-set` (default.xbe's CSKILL_ table 0x3bd814)
@@ -1491,17 +1492,86 @@ pub enum Who {
     /// a deathmatch class, its own key's type: the request's kinds of soldier (the Terrorist, the
     /// Subversive, the Red Hand)
     Class(&'static Class),
-    /// a type of the data, as `Game::find_character_type` names it ("mctavish@mp_common/sdm_ferg",
-    /// "feral meancast@e06"), with its name and select picture for the front end's squad pages,
-    /// where its type isn't loaded: the type's display name, and the game-options character's
-    /// picture of that name (`<character h_1b561f3f>`), or the cut roster's (`feral_meancast.tga`)
+    /// a type of the data, as `Game::find_character_type` names it ("mctavish@mp_common/sdm_ferg")
+    /// with its name and select picture for the front end's squad pages, where its type isn't
+    /// loaded: the type's display name, and the game-options character's picture of that name
+    /// (`<character h_1b561f3f>`), or the cut roster's (`feral_meancast.tga`)
     Type { kind: &'static str, name: &'static str, picture: u32 },
+    /// a type Reloaded's own makes from a type of the data, with the product owner's values
+    /// (`TunedType`)
+    Tuned(&'static TunedType),
+}
+
+/// A type Reloaded's own makes from a type of the data for a member of one of its presets
+/// (`Who::Tuned`): the base type with `hitpoints` and `skill` in place of the base's, under its
+/// own key in the archive `CLASS_ARCHIVE` and its squad's library, the rest kept. `Game::add_classes`
+/// adds it beside the classes so the data's type keeps its own values (the data's Feral Meancasts
+/// keep their own hit points and no skill).
+#[derive(Clone, Copy, Debug)]
+pub struct TunedType {
+    /// its key, as `Game::find_character_type` and the hooks name it: a name of Reloaded's own
+    /// ("feral meancast@feral_outcast_pack")
+    pub key: &'static str,
+    /// the type of the data it starts from, as `Game::find_character_type` names it
+    /// ("feral meancast@e06")
+    pub base: &'static str,
+    /// its squad's library: its place reads "reloaded/<library>"
+    pub library: &'static str,
+    /// its name on the front end's squad pages (the base type's display name)
+    pub name: &'static str,
+    /// its select picture's texture
+    pub picture: u32,
+    /// its hit points in place of the base's
+    pub hitpoints: f32,
+    /// its skill in place of the base's (`SkillOverride`: the skill-set, cost, recovery,
+    /// max-stamina and sounds, with the stamina update on), None for the base's skill block kept
+    pub skill: Option<SkillOverride>,
+}
+
+/// The tuned member type whose key is `type_key` (`Who::Tuned`), if one is.
+pub fn tuned_of(type_key: u32) -> Option<&'static TunedType> {
+    OWN_SQUADS.iter().flat_map(|s| s.members.iter()).find_map(|m| match m.who {
+        Who::Tuned(t) if h(t.key) == type_key => Some(t),
+        _ => None,
+    })
+}
+
+/// Writes a skill override into `t`'s skill block: its skill-set, cost, recovery, max-stamina and
+/// sounds, with the stamina update on, the rest of the block kept (`SkillOverride`).
+fn apply_skill_override(t: &mut CharacterType, o: SkillOverride) {
+    let mut skill = t.skill.take().unwrap_or_default();
+    (skill.skill_set, skill.cost, skill.recovery, skill.max_stamina) = (o.skill_set, o.cost, o.recovery, o.max_stamina);
+    if let Some(sounds) = o.sounds {
+        (skill.start_sound, skill.end_sound) = sounds;
+    }
+    skill.stamina_update = true;
+    t.skill = Some(skill);
+    t.max_stamina = o.max_stamina;
+}
+
+impl TunedType {
+    /// The type it makes from `base`: the base cloned under its own key in `CLASS_ARCHIVE` and its
+    /// library, with its hit points and its skill in place of the base's (the stamina update on,
+    /// so a squad member drains and refills the stamina), the rest kept (its label, mesh, motion
+    /// set, speeds, camera, weapons, radar range and the other skill fields). The base is
+    /// untouched.
+    pub fn apply(&self, base: &CharacterType) -> CharacterType {
+        let mut t = base.clone();
+        t.key = h(self.key);
+        t.archive = CLASS_ARCHIVE.to_string();
+        t.library = self.library.to_string();
+        t.hitpoints = self.hitpoints;
+        if let Some(o) = self.skill {
+            apply_skill_override(&mut t, o);
+        }
+        t
+    }
 }
 
 /// The member of one of Reloaded's own presets (`OWN_SQUADS`).
 #[derive(Clone, Copy, Debug)]
 pub struct OwnMember {
-    /// who it is: a class or a type of the data
+    /// who it is: a class, a type of the data or a tuned type
     pub who: Who,
     /// the guns it carries in place of its type's own, in the inventory's order (the gun keys
     /// above); None for its type's own guns (the Outcast Shaman's Feral Cutter and RVG50 Minigun)
@@ -1509,12 +1579,14 @@ pub struct OwnMember {
 }
 
 impl OwnMember {
-    /// Its type as `Game::find_character_type` takes it: a class's key ("mp_terrorist") or the
-    /// data's type's name ("mctavish@mp_common/sdm_ferg").
+    /// Its type as `Game::find_character_type` takes it: a class's key ("mp_terrorist"), a tuned
+    /// type's key ("feral meancast@feral_outcast_pack") or the data's type's name
+    /// ("mctavish@mp_common/sdm_ferg").
     pub fn kind(&self) -> &'static str {
         match self.who {
             Who::Class(c) => c.key,
             Who::Type { kind, .. } => kind,
+            Who::Tuned(t) => t.key,
         }
     }
 
@@ -1523,6 +1595,7 @@ impl OwnMember {
         match self.who {
             Who::Class(c) => c.name,
             Who::Type { name, .. } => name,
+            Who::Tuned(t) => t.name,
         }
     }
 
@@ -1531,22 +1604,25 @@ impl OwnMember {
         match self.who {
             Who::Class(c) => c.picture,
             Who::Type { picture, .. } => picture,
+            Who::Tuned(t) => t.picture,
         }
     }
 
     /// What a match loads it from, as play.rs `load_match_squads` reads a class's base: its class's
-    /// base ("terrorist@m03_c": the campaign type the class is made from, whose archive loads), else
-    /// its own kind ("mctavish@mp_common/sdm_ferg": the squad library, "feral meancast@e06": the
-    /// archive).
+    /// base ("terrorist@m03_c": the campaign type the class is made from, whose archive loads), a
+    /// tuned type's base ("feral meancast@e06"), else its own kind ("mctavish@mp_common/sdm_ferg":
+    /// the squad library).
     pub fn source(&self) -> &'static str {
         match self.who {
             Who::Class(c) => c.base,
             Who::Type { kind, .. } => kind,
+            Who::Tuned(t) => t.base,
         }
     }
 }
 
-/// One of Reloaded's own presets: a squad of types the data has, each with the guns it carries (the
+/// One of Reloaded's own presets: a squad of types the data has (or, for the Feral Outcast Pack's
+/// Feral Meancast, Reloaded's own tuned copy of e06's type), each with the guns it carries (the
 /// product owner's request of 2026-12-18, the squad menu's alone until #795 put them on SELECT
 /// SQUAD too).
 #[derive(Clone, Copy, Debug)]
@@ -1644,12 +1720,34 @@ pub const GHENTS_CREW: OwnSquad = OwnSquad {
 /// The sdm_feral Feral Outcast, as the presets name it.
 const FERAL_OUTCAST: Who = Who::Type { kind: "feral outcast@mp_common/sdm_feral", name: "Feral Outcast", picture: FERAL_OUTCAST_PICTURE };
 
+/// The key of the Feral Outcast Pack's Feral Meancast type, Reloaded's own: e06's `feral meancast@e06`
+/// with the product owner's hit points and Tracking skill, kept apart from the data's type.
+pub const FERAL_MEANCAST_PACK_KEY: &str = "feral meancast@feral_outcast_pack";
+
+/// The Feral Outcast Pack's Feral Meancast type (`FERAL_MEANCAST_PACK_KEY`): e06's
+/// `feral meancast@e06` (h_19d569c9) with **75 hit points** (the product owner's request of
+/// 2026-12-18; the data's 37) and **McTavish's Tracking skill** (CSKILL_TRACKING 12, cost 10,
+/// recovery 1.1, max-stamina 100, no sounds: the deathmatch McTavish's h_1e04e3d4, objecttypes-dm.xml
+/// line 475), the rest of the base type's data kept. The base type and the data's other Feral
+/// Meancasts (e10's and m01_a/b's) keep their own hit points and skill; the tuned type's portrait
+/// is Reloaded's own `FERAL_MEANCAST_FACE`, which `Game::feral_meancast_portraits` gives it at load.
+pub const FERAL_MEANCAST_PACK_TYPE: TunedType = TunedType {
+    key: FERAL_MEANCAST_PACK_KEY,
+    base: "feral meancast@e06",
+    library: "feral_outcast_pack",
+    name: "Feral Meancast",
+    picture: h(FERAL_MEANCAST_FACE_SOURCE),
+    hitpoints: 75.0,
+    skill: Some(SkillOverride { skill_set: 12, cost: 10.0, recovery: 1.1, max_stamina: 100.0, sounds: Some((0, 0)) }),
+};
+
 /// The Feral Outcast Pack: the Outcast Shaman (sdm_feral's, 70 hp) at Tex's place (the top, the
 /// leader) with its type's own guns (the request gives it no gun: its Feral Cutter and RVG50
 /// Minigun); a Feral Outcast (sdm_feral's, 75 hp) with the Bower 20 alone at Flint's place (the
 /// right: the product owner's request, one Feral Cutter swapped for a Bower 20) and a Feral Outcast
 /// with the Feral Cutter alone (no secondary) at Hawk's place (the left); the Feral Meancast with
-/// the Sweeper V alone at Brutus's place (the bottom: e06's h_19d569c9, 37 hp). The Feral
+/// the Sweeper V alone at Brutus's place (the bottom: Reloaded's own tuned copy of e06's
+/// h_19d569c9, 75 hp with McTavish's Tracking skill, `FERAL_MEANCAST_PACK_TYPE`). The Feral
 /// Meancast's picture is the cut roster's `feral_meancast.tga` (its portrait is derived from it:
 /// `FERAL_MEANCAST_FACE`).
 pub const FERAL_OUTCAST_PACK: OwnSquad = OwnSquad {
@@ -1657,7 +1755,7 @@ pub const FERAL_OUTCAST_PACK: OwnSquad = OwnSquad {
     members: [
         OwnMember { who: Who::Type { kind: "outcast shaman@mp_common/sdm_feral", name: "Outcast Shaman", picture: OUTCAST_SHAMAN_PICTURE }, guns: None },
         OwnMember { who: FERAL_OUTCAST, guns: Some(&[BOWER_20]) },
-        OwnMember { who: Who::Type { kind: "feral meancast@e06", name: "Feral Meancast", picture: h(FERAL_MEANCAST_FACE_SOURCE) }, guns: Some(&[SWEEPER_V]) },
+        OwnMember { who: Who::Tuned(&FERAL_MEANCAST_PACK_TYPE), guns: Some(&[SWEEPER_V]) },
         OwnMember { who: FERAL_OUTCAST, guns: Some(&[FERAL_CUTTER]) },
     ],
 };
@@ -2141,12 +2239,10 @@ impl Class {
                 t.items.push((item, count));
             }
         }
-        let mut skill = t.skill.take().unwrap_or_default();
         if let Some(o) = self.skill {
-            (skill.skill_set, skill.cost, skill.recovery, skill.max_stamina) = (o.skill_set, o.cost, o.recovery, o.max_stamina);
-            if let Some(sounds) = o.sounds { (skill.start_sound, skill.end_sound) = sounds; }
-            t.max_stamina = o.max_stamina;
+            apply_skill_override(&mut t, o);
         }
+        let mut skill = t.skill.take().unwrap_or_default();
         skill.radar_range = RADAR_RANGE;
         skill.stamina_update = true;
         t.skill = Some(skill);
@@ -2225,21 +2321,22 @@ impl Game {
     /// Adds the deathmatch classes whose base type is loaded with its model, each as a type of its
     /// own after every type of the data (`Class::apply_seated`; a name lookup without an archive
     /// still finds the data's first): the class itself in its own key (`CLASSES`), and for each
-    /// seat in another squad's library (`SQUADS`) the class seated there, `<key>@<library>`. One
-    /// already added is left as it is, so a second call adds nothing. For each type its name and
-    /// its key, or why there is none.
+    /// seat in another squad's library (`SQUADS`) the class seated there, `<key>@<library>`. Then
+    /// the tuned member types whose base type is loaded with its model (`TunedType::apply`; the
+    /// Feral Outcast Pack's Feral Meancast). One already added is left as it is, so a second call
+    /// adds nothing. For each class its name and its key, or why there is none.
     pub fn add_classes(&mut self) -> Vec<(String, Result<u32, String>)> {
         self.add_classes_with(Game::has_model)
     }
 
     /// Gives the data's Feral Meancast types (the label `FERAL_MEANCAST_LABEL`, "Feral Meancast":
-    /// e06's h_19d569c9, e10's h_ec828eed and m01_a/b's h_058ec9f0) Reloaded's own derived portrait
-    /// `FERAL_MEANCAST_FACE` where their portrait is none, so a Feral Meancast's place on the radar
-    /// shows a face instead of the "?" of a type without one (play_hud.rs `Face::Unknown`). The
-    /// type-loading sites call it beside `Game::add_classes`: play.rs's match squads
-    /// (`load_match_squads`) and `BF_DUMP_TYPES`, and play_testmap.rs's `add_classes` wrapper. The
-    /// data's Feral Meancast types all have `portrait none`, and no skull: a dead one's place stays
-    /// blank, as the data has it. How many took it.
+    /// e06's h_19d569c9, e10's h_ec828eed and m01_a/b's h_058ec9f0) and the Feral Outcast Pack's
+    /// tuned copy of e06's type Reloaded's own derived portrait `FERAL_MEANCAST_FACE` where their
+    /// portrait is none, so a Feral Meancast's place on the radar shows a face instead of the "?"
+    /// of a type without one (play_hud.rs `Face::Unknown`). The type-loading sites call it beside
+    /// `Game::add_classes`: play.rs's match squads (`load_match_squads`) and `BF_DUMP_TYPES`, and
+    /// play_testmap.rs's `add_classes` wrapper. The data's Feral Meancast types all have `portrait
+    /// none`, and no skull: a dead one's place stays blank, as the data has it. How many took it.
     pub fn feral_meancast_portraits(&mut self) -> usize {
         let face = h(FERAL_MEANCAST_FACE);
         let mut gave = 0;
@@ -2368,7 +2465,29 @@ impl Game {
                 key
             })));
         }
+        self.add_tuned_members(&has_model);
         out
+    }
+
+    /// Adds each tuned member type of Reloaded's presets (`Who::Tuned`: `TunedType::apply`) whose
+    /// base type is loaded with its model, unless a type of its key is loaded already.
+    fn add_tuned_members(&mut self, has_model: impl Fn(&Game, &CharacterType) -> bool) {
+        for squad in OWN_SQUADS {
+            for m in squad.members {
+                let Who::Tuned(tuned) = m.who else { continue };
+                let key = h(tuned.key);
+                if self.character_types.contains_key(&key) {
+                    continue;
+                }
+                let made = self.find_character_type(tuned.base)
+                    .and_then(|k| self.character_types.get(&k))
+                    .filter(|base| has_model(self, base))
+                    .map(|base| tuned.apply(base));
+                if let Some(t) = made {
+                    self.add_character_type(t);
+                }
+            }
+        }
     }
 
     /// The classes and the deathmatch types of the loaded data (mp_common's `dm` library and the
@@ -2999,6 +3118,53 @@ mod tests {
         assert_eq!(game.feral_meancast_portraits(), 0, "a second call gives nothing more");
     }
 
+    /// The Feral Outcast Pack's Feral Meancast is Reloaded's own tuned copy of e06's type: 75 hp,
+    /// McTavish's Tracking skill (12, cost 10, recovery 1.1, max-stamina 100, the stamina update
+    /// on), in the archive `reloaded` and the pack's library (not a class, not in the NPC menu's
+    /// type list), its portrait Reloaded's own derived face; the data's type stays 37 hp with no
+    /// skill, and a second add_classes adds nothing.
+    #[test]
+    fn the_pack_feral_meancast_is_e06_with_75_hp_and_mctavishs_tracking() {
+        let mut game = Game::empty(crate::bf::bxml::SchemaSet::default());
+        game.strings.insert(FERAL_MEANCAST_LABEL, "Feral Meancast".into());
+        let mut fm = campaign();
+        fm.key = 0x19D5_69C9;
+        fm.archive = "e06".into();
+        fm.library = "e06".into();
+        fm.label = FERAL_MEANCAST_LABEL;
+        fm.hitpoints = 37.0;
+        fm.portrait = 0;
+        fm.skull = 0;
+        fm.player_type = false;
+        fm.skill = Some(SkillData { skill_set: 0, max_stamina: 100.0, radar_range: 30.0, ..Default::default() });
+        game.add_character_type(fm);
+        // (the pack's member names its tuned key and loads it from e06's archive)
+        let member = RELOADED_SQUADS[8].members()[2];
+        assert_eq!((member.kind, member.source, member.name), (MemberKind::Named(FERAL_MEANCAST_PACK_KEY), "feral meancast@e06", "Feral Meancast"));
+        assert_eq!(game.member_type(&member), None, "not added before add_classes");
+        // (only the tuned type is added; the data's e06 type keeps its values)
+        let made = game.add_classes_with(|_, _| true);
+        assert_eq!(game.member_type(&member), Some(h(FERAL_MEANCAST_PACK_KEY)));
+        assert_eq!(game.find_character_type("feral meancast@e06"), Some(0x19D5_69C9));
+        let t = game.character_type(h(FERAL_MEANCAST_PACK_KEY)).expect("the tuned type");
+        assert_eq!((t.key, t.archive.as_str(), t.library.as_str(), t.place().as_str()), (h(FERAL_MEANCAST_PACK_KEY), "reloaded", "feral_outcast_pack", "reloaded/feral_outcast_pack"));
+        assert_eq!((t.is_class(), t.is_tuned()), (false, true));
+        assert_eq!((t.hitpoints, t.portrait, t.player_type), (75.0, 0, false));
+        let s = t.skill.as_ref().expect("its skill block");
+        assert_eq!((s.skill_set, s.cost, s.recovery, s.max_stamina, t.max_stamina), (12, 10.0, 1.1, 100.0, 100.0));
+        assert_eq!((s.stamina_update, s.radar_range, s.start_sound, s.end_sound), (true, 30.0, 0, 0));
+        let base = game.character_type(0x19D5_69C9).unwrap();
+        assert_eq!((base.hitpoints, base.skill.as_ref().map(|s| (s.skill_set, s.stamina_update))), (37.0, Some((0, false))));
+        // (the derived face is given to both types at load)
+        assert_eq!(game.feral_meancast_portraits(), 2);
+        assert_eq!(game.character_type(h(FERAL_MEANCAST_PACK_KEY)).unwrap().portrait, h(FERAL_MEANCAST_FACE));
+        // (a second add_classes makes no duplicate)
+        let order = game.character_type_order.clone();
+        game.add_classes_with(|_, _| true);
+        assert_eq!(game.character_type_order, order);
+        assert!(made.iter().all(|r| r.1.is_err()), "no class's base is loaded, only the tuned type is made");
+    }
+
     /// A data-less game holding the campaign Kingman as m03_c defines it (label string 7 "Edward
     /// Kingman").
     fn game_with_kingman() -> Game {
@@ -3200,7 +3366,7 @@ mod tests {
         assert_eq!(placed(OWN_SQUADS[1]), [Some("mp_red_hand"); 4]);
         assert_eq!(placed(OWN_SQUADS[2]), [Some("militia@mp_common/sdm_ferg"); 4]);
         assert_eq!(placed(OWN_SQUADS[3]), [Some("mp_terrorist"), Some("mp_terrorist"), Some("mp_terrorist"), Some("gunthar ghent@mp_common/sdm_ferg")]);
-        assert_eq!(placed(OWN_SQUADS[4]), [Some("feral meancast@e06"), Some("feral outcast@mp_common/sdm_feral"), Some("feral outcast@mp_common/sdm_feral"), Some("outcast shaman@mp_common/sdm_feral")]);
+        assert_eq!(placed(OWN_SQUADS[4]), [Some(FERAL_MEANCAST_PACK_KEY), Some("feral outcast@mp_common/sdm_feral"), Some("feral outcast@mp_common/sdm_feral"), Some("outcast shaman@mp_common/sdm_feral")]);
         assert_eq!(placed(OWN_SQUADS[5]), [Some("brutus@mp_common/sdm_bf"), Some("feral colonist@mp_common/sdm_feral"), Some("feral colonist@mp_common/sdm_feral"), Some("feral colonist@mp_common/sdm_feral")]);
         // (the guns, by place; the Outcast Shaman alone keeps its type's own)
         let guns = |s: &OwnSquad| {

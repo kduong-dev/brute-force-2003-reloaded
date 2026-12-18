@@ -972,6 +972,9 @@ pub struct PauseMenu {
     probed: Vec<Option<bool>>,
     /// BF_PAUSE_LOG
     log: bool,
+    /// a squad deathmatch's round banner closes every open menu as it opens (#800, `shut`): `input`
+    /// takes it at its next run
+    shut: bool,
 }
 
 /// A BF_PAUSE_PROBE voice: its number.
@@ -988,6 +991,15 @@ impl PauseMenu {
     /// Whether the menu is up (in any state: a box too).
     pub fn is_open(&self) -> bool {
         self.open.is_some()
+    }
+
+    /// The menu closed from outside, with whatever is over it (a box, the settings screen), as a
+    /// squad deathmatch's round banner closes every open menu as it opens (FUN_00088840 and
+    /// FUN_00088770 through the menu manager's +0x1c, 0x88899; #800, play_match.rs): `input` closes it
+    /// at its next run, in the next frame's `PreUpdate`, and the game's clock is given back the frame
+    /// after, as at any close. Nothing when it isn't up.
+    pub(crate) fn shut(&mut self) {
+        self.shut = true;
     }
 
     /// The run's clock (s since the LOADING cover went, see `real_dt`): the settings screen's over the
@@ -1603,6 +1615,16 @@ fn input(mut menu: ResMut<PauseMenu>, mut set: ParamSet<(menu::ScreenInput, (Env
     // takes are taken off the game below with the menu's)
     screen.input(&mut set.p0(), &menu, &keys, &pads.as_readonly(), &mut hidden);
     let (mut env, mut clicks) = set.p1();
+    // (#800: closed from outside, a squad deathmatch's round banner: the settings screen over it and a box with it, no
+    // sound; not once the picture has cut to black for the front end)
+    if std::mem::take(&mut menu.shut) && menu.is_open() && menu.leaving.is_none() {
+        if screen.is_open() {
+            screen.shut(&mut env.commands, &mut hidden);
+        }
+        menu.drop_wheel();
+        close(&mut menu, &mut env);
+        return;
+    }
     let p = {
         let list: Vec<&Gamepad> = pads.iter().collect();
         pressed(&keys, &list, menu.start, menu.back)
