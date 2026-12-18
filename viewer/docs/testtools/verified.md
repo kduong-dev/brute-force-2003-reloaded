@@ -943,12 +943,15 @@ BF_TOOLS_LOG=1 BF_SOUND_LOG=1`, captures at 15 fps, frames looked at; main's bui
     `BF_CHARACTER=brutus` (Corporal Stout): "t=2.60 Corporal Stout: orbital beam: stamina -99 -> 1.00,
     its effect h_ff8e79d6 asked for".
   * **A match** (`BF_MAP=sdm_e34 BF_MATCH="0.05,-,1,8,4"`, team 1 the V-Squad's place 8, team 2 the
-    Ferguson Platoon's 4): "squads: 1 libraries (sdm_ferg), 4 types, 2 archives (5 classes made)", the
-    four squad types with models (h_fe5ef6c4 Confed Marine, h_fac6fa93 McTavish, h_1563301d Militia,
-    h_e714d929 Gunthar Ghent), "squad team 1: Confed Marine, Sgt. Gonzales, Corporal Stout, Private
-    Cogburn", "squad team 2: Confed Marine, McTavish, Militia, Gunthar Ghent", four bots on team 3;
-    the bots' guns the same, and the kill log ("Confed Marine -> hawk ...", "Sgt. Gonzales -> brutus")
-    until "match over: 1 kill in 3.1 s (the time limit)".
+    Ferguson Platoon's 4; since #792 with `BF_BOTS_START=1` too, for the starts it was run with, the
+    bots and the other team's squad on the points after the player's: the squads now start apart, out
+    of reach in its 3 s, [menu.md](../menu.md)): "squads: 1 libraries (sdm_ferg), 4 types, 2
+    archives (5 classes made)", the four squad types with models (h_fe5ef6c4 Confed Marine,
+    h_fac6fa93 McTavish, h_1563301d Militia, h_e714d929 Gunthar Ghent), "squad team 1: Confed
+    Marine, Sgt. Gonzales, Corporal Stout, Private Cogburn", "squad team 2: Confed Marine, McTavish,
+    Militia, Gunthar Ghent", four bots on team 3; the bots' guns the same, and the kill log
+    ("Confed Marine -> hawk ...", "Sgt. Gonzales -> brutus") until "match over: 1 kill in 3.1 s
+    (the time limit)".
   * **The front-end screens and a match from them** (`BF_MENU_SCREEN=teams BF_MENU_PICK=1 BF_MENU_SQUAD=8
     BF_MENU_SHOT=...`): SELECT SQUAD shows Team 1 "< V-Squad >" and Team 2 "Feral Hunting Pack", no
     picture for the V-Squad; `BF_MENU_SCREEN=members BF_MENU_PICK=3 BF_MENU_SQUAD=8`: JOIN SQUAD DEATH
@@ -985,8 +988,9 @@ BF_TOOLS_LOG=1 BF_SOUND_LOG=1`, captures at 15 fps, frames looked at; main's bui
     stance w1) held by bone 0fb0fa10\"]", "Sgt. Gonzales weapons: [\"L-Shot-75 ...\"]", "Private
     Cogburn weapons: [\"Jax-iR ...\"]", "Confed Marine weapons: [\"Saryl-45 ...\"]".
   * **Matches** (`BF_COMBAT_LOG=1 BF_MAP=<map> BF_MATCH="0.05,-,1,8,4"`, team 1 the V-Squad's place
-    8): sdm_e34, sdm_e40 and sdm_m07: the same four gun logs (L-Shot-75, MK-ASLT, Jax-iR held);
-    sdm_e01: "squads: class gun h_f14691fc loaded from sdm_e40" (the map's data has no L-Shot-75:
+    8; since #792 with `BF_BOTS_START=1` too, for the kills below, as in the entry above): sdm_e34,
+    sdm_e40 and sdm_m07: the same four gun logs (L-Shot-75, MK-ASLT, Jax-iR held); sdm_e01:
+    "squads: class gun h_f14691fc loaded from sdm_e40" (the map's data has no L-Shot-75:
     `Game::load_weapon_assets`), then the same gun logs ("Sgt. Gonzales weapons: [\"L-Shot-75 ...\"]"
     etc.). The kills' lines show the new guns' hits on sdm_e01: "Sgt. Gonzales -> hawk (NPC 4): roll
     33.20 ... = 33.20" then "hit hawk (NPC 4) for 33.2 -> 31.8 hp ... by ammo type 1", and "Corporal

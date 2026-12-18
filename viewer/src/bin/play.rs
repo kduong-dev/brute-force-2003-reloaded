@@ -910,6 +910,10 @@ pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::R
     let start = spawns.leader(start_character(rules.character));
     let mut player = player_at_start(start, &spawns);
     let mut squad = squad_at_start(start, deathmatch, &spawns);
+    // (the player's side's member numbers before the radar seats them below: a match's team points
+    // go by them; None where the player is alone or a test hook or spawn-trigger put it:
+    // play_bots.rs `own_side`, `start_match`)
+    let side = play_bots::own_side(&player, &squad, deathmatch, spawns.of(start).is_some());
     if let Some(types) = team {
         // (the squad page's squad, in its member order: the player takes their member's type, the
         // squad their own; a slot the map's data has no type for keeps its own)
@@ -927,12 +931,20 @@ pub fn begin_play(commands: &mut Commands, map: LoadedMap, rules: match_rules::R
         seat_squad(&game, &mut player, &mut squad);
     }
     damage::set_bot_match(bot_squads > 0 || enemy.is_some());
+    // (the other team's squad and the bot squads, then where every squad starts: each together,
+    // the squads apart, #792: play_bots.rs `start_match`; kept for a squad deathmatch's rounds,
+    // play_match.rs `next_round`)
+    let mut added = vec![];
     if let Some(types) = enemy {
-        play_bots::spawn_enemy(&mut squad, &types, damage::BOT_TEAMS[0], 1 + bot_squads * play_bots::SQUAD_SIZE);
+        added.push(play_bots::spawn_enemy(&mut squad, &types, damage::BOT_TEAMS[0], 1 + bot_squads * play_bots::SQUAD_SIZE));
     }
-    if bot_squads > 0 {
-        play_bots::spawn(&mut squad, bot_squads);
-    }
+    added.extend(play_bots::spawn(&mut squad, bot_squads));
+    let start = if added.is_empty() {
+        play_bots::MatchStart::default()
+    } else {
+        play_bots::start_match(&mut player, &mut squad, side.as_deref(), added)
+    };
+    commands.insert_resource(start);
     // the test map starts with the player's character alone, or the squad its hooks ask for
     // (#302, play_testsquad.rs); any other map with its own squad
     if test_map {
