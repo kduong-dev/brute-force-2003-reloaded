@@ -682,20 +682,51 @@ ffmpeg -i "Brute Force/data/movies/menuBack.bik" -vf fps=15 -q:v 4 decompiled/mo
 
 (571 frames, 8.6 MB; without them the menu shows on black.)
 
-Starting up, as in a capture: the window opens at once on the boot screen, a dim "B" emblem with
-"Loading" over it at the screen's bottom left (44, 364), while the game data is read on a thread
-(from the data folder [game-files.md](game-files.md) finds: `BF_DATA_DIR`, `game\data` beside the
-exe, then the developers' `Brute Force\data`; without one, or with one that doesn't read, the boot
-screen gives way to the message that says what is missing, #762).
-The emblem pulses every 2 s, measured frame by frame from a capture (against its brightest: 0.29,
-down to 0.12, up to 1 and held 0.9 s, back to 0.3), and fades out as the loading ends. Then the opening movies play: the Microsoft Game Studios
+Starting up, as the game does it (#381): the window opens at once on the boot screen while the game
+data is read on a thread (from the data folder [game-files.md](game-files.md) finds: `BF_DATA_DIR`,
+`game\data` beside the exe, then the developers' `Brute Force\data`; without one, or with one that
+doesn't read, the boot screen gives way to the message that says what is missing, #762).
+
+* **The pictures are default.xbe's own**, read from the `default.xbe` beside the data folder (as on
+  the disc; #763's import copies it), so nothing of the boot screen is shipped or converted. They are
+  three 24-bit TGA files compiled into its `.data` (`bf/boot_screen.rs`, the sections read by
+  `bf/xbe.rs`; `tools/xbe_tga.py boot` writes them out): the squad emblem's top half (0x3f7f30,
+  64 x 32, light blue on black), the word (64 x 20, white on black: the console's language picks it
+  from the table at 0x3ffc18; Reloaded takes English's "Loading", 0x3faf90, until its language
+  setting reaches the boot screen, #512) and the emblem's bottom half (0x3f9760). They are drawn
+  1:1 on the 640 x 480 screen at (48, 366), (48, 398) and (48, 418), one 64 x 84 block, every
+  pixel opaque, black included (FUN_00068170, the blitter, with its colour key off). The addresses
+  are the PAL disc's build; another build's pictures are found by their TGA headers (the
+  Japan/Asia disc keeps them elsewhere, todo/44-release/leads.md §1.2). The region-free copy's
+  `default.xbe` and the disc's own `default.xbe_orig` have the same `.data`.
+* **The pulse is FUN_00068290's rule**: the engine init's progress callback adds up the ms since its
+  last call and, at more than 150, steps a frame counter (`(frame + 1) mod 8`, from 0, so the first
+  picture is frame 1) and draws the three again with the emblem's 8-bit channels shifted right by
+  the frame (255, 127, 63, 31, 15, 7, 3, 1 at the top's brightest blue), the word never dimmed. The
+  game's loader calls it every 50 ms while it waits on a file read (FUN_001e4df0's Sleep(50)), so a
+  step lands every 200 ms: 200 ms of black, then the emblem at 1/2, 1/4 ... 1/128, full, 1/2 again,
+  1.6 s a cycle. Reloaded's thread calls nothing back, so the front end makes those calls itself,
+  every 50 ms of the app's time (`pulse_emblem`). The console's stalls, a step held while its
+  loader didn't call back (a 0.9 s hold at full in the capture the old fit came from), aren't made:
+  they are its loading's pace, not a rule.
+* **No fade.** When the data is in, the next frame is the first movie's (or the menu's): the game
+  clears the callback after the engine init and the game session's init (FUN_00068340, 0x684c5)
+  and the screen keeps the last picture until the movie's first. Without default.xbe (or with a file that isn't one) the boot
+  screen is black, with a line on the console.
+* **Verified (#381)** in a front end capture from the first frame (the hook below, a 640 x 480
+  window, 20 frames a second): frames 0-3 black, then the 64 x 84 block at (48, 366) equal pixel
+  for pixel to default.xbe's three pictures with the emblem shifted by 1, 2 ... 7, 0, 1 ..., four
+  frames (200 ms) a step, alpha 255, the rest of the screen black, for the ~700 frames the loading
+  took; the frame after the last boot frame was the MGS logo movie's first (black), then its
+  second; with `BF_NO_INTRO=1` the title followed. The title and the main menu (80 frames of
+  `BF_MENU_PRESS="a@1.5;down@2.5;down@3.0"`) were identical to e49d7e6's. With `BF_DATA_DIR` at an
+  empty folder the boot drew nothing and the missing files' screen came up. There is no xemu
+  footage of the boot screen: the rule is the code's (todo/drafts/done/boot-loading.md).
+
+Then the opening movies play: the Microsoft Game Studios
 logo, the Digital Anvil logo and the intro (`data/movies/MGS_Logo_Final.bik`, `DA_Logo_Final1.bik`,
 `Intro_Montage.bik`). Any key, click or pad button skips the one playing; after the last, the
-title. The boot screen is drawn by the game before any data is read and isn't in the data files or
-the XBE's images (`$$XTIMAGE` is the dashboard's title picture, `$$XSIMAGE` the save icon), so
-`decompiled/boot/loading_emblem.png` and `loading_text.png` are cut from a capture (2560 x 1440,
-the 640 x 480 screen at 3x, scaled back to 1:1 and averaged over the emblem's brightest frames;
-greys as colours, opaque). The movies are converted once. Their sound is in several tracks (as Bink on the Xbox
+title. The movies are converted once. Their sound is in several tracks (as Bink on the Xbox
 plays them in surround): 0 front left / right, 1 a mono low channel, 2 the rear pair, and from 3
 on the centre, one track per language (the narration with the centre's share of the music: five
 on the intro, nearly alike but for the voice; 3 is English: the only one Windows' English speech
@@ -729,7 +760,17 @@ menu's CREDITS plays the credits straight away, their frames read from disk as t
 key, click or button stops them) and comes back to the main menu on CREDITS. Movies played on their own fit
 inside the window, whole (the menu's background covers it). `BF_MENU_SCREEN=credits` picks CREDITS. `BF_NO_INTRO=1` skips the movies;
 the menu screenshot hooks skip them too and count frames from the menu, unless `BF_SHOT_EARLY=1`
-(frames then count from the start: the boot screen, the movies).
+(frames then count from the start: the boot screen, the movies). A front end capture
+(`BF_CAPTURE` with `BF_MENU_PRESS`, below) with `BF_SHOT_EARLY=1` saves from the app's first frame
+too, with no warm-up: the boot screen's and the movies' frames as `menu_NNN.png` (#381).
+`BF_CAPTURE_FPS=20` makes a frame the loader's 50 ms, so the pulse steps every fourth frame:
+
+```sh
+# the boot screen frame by frame, then the first movie (BF_MENU_PRESS's press never comes; the data
+# is read in real time while the capture steps 50 ms a frame, so the boot took about 700 frames)
+BF_CAPTURE=boot BF_MENU_PRESS="x@999" BF_SHOT_EARLY=1 BF_CAPTURE_FPS=20 BF_MENU_FRAMES=1000 \
+  BF_WINDOW_SIZE=640x480 BF_MUTE=1 BF_BACKGROUND=1 cargo run --bin bf_play
+```
 
 The Game Demos launcher's assets are converted once too (git-ignored, in `decompiled/demos/`):
 

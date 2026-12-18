@@ -3,6 +3,7 @@ pub mod ale;
 pub mod collision;
 pub mod archive;
 pub mod audio;
+pub mod boot_screen;
 pub mod bxml;
 pub mod campaign;
 pub mod character;
