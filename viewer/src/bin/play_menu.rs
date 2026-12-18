@@ -2635,13 +2635,8 @@ fn b_target(screen: Screen) -> Option<Screen> {
 /// forward as one entered at the title does: B there is a step back, and A on the main menu
 /// afterwards a step forward. On HOST SESSION's path (#788) some screens have a second parent
 /// (`host::parent`: SELECT PROFILE's the mode's panel, SELECT MISSION's and SELECT CAMPAIGN's
-/// SESSION NAME), so the ancestors are both trees' (a screen is seen once). JOIN SESSION's list opened
-/// from the client's box or leave question (#789) isn't a step back though it's their ancestor: the
-/// game opens it afresh there (`join::afresh`).
+/// SESSION NAME), so the ancestors are both trees' (a screen is seen once).
 fn stepped_back(from: Option<Screen>, to: Screen) -> bool {
-    if join::afresh(from, to) {
-        return false;
-    }
     let mut left: Vec<Screen> = from.into_iter().collect();
     let mut seen: Vec<Screen> = vec![];
     while let Some(at) = left.pop() {
@@ -3161,9 +3156,8 @@ mod tests {
 
     /// JOIN SESSION's pages (#789): from the mode's panel (or CAMPAIGN TYPE) the session list, ENTER CODE,
     /// its box and WAITING FOR PEERS as a client each a step forward; closing the code's box, B on ENTER
-    /// CODE and the leave question's B each a step back; the client's box and the leave question's A
-    /// open the list afresh (FUN_000f3e30: its title types in again), not a step back; then B to the
-    /// panel (CAMPAIGN TYPE) and the submenu (the main menu).
+    /// CODE and the leave question's B each a step back; the client's box and the leave question's A back
+    /// to the list a step back, then B to the panel (CAMPAIGN TYPE) and the submenu (the main menu).
     #[test]
     fn the_join_path_steps_back_up_its_pages() {
         use campaign::Step;
@@ -3174,8 +3168,8 @@ mod tests {
                                       (host::Mode::Campaign, Screen::Campaign(Step::Type), Screen::Main)] {
             walk(Some(above), &[(parent, false), (j(Page::List(mode)), false), (j(Page::Code(mode)), false), (j(Page::CodeBox(mode)), false),
                                 (j(Page::Code(mode)), true), (j(Page::List(mode)), true), (j(Page::Peers(mode)), false), (j(Page::Leave(mode)), false),
-                                (j(Page::Peers(mode)), true), (j(Page::PeersBox(mode)), false), (j(Page::List(mode)), false),
-                                (j(Page::Peers(mode)), false), (j(Page::Leave(mode)), false), (j(Page::List(mode)), false), (parent, true),
+                                (j(Page::Peers(mode)), true), (j(Page::PeersBox(mode)), false), (j(Page::List(mode)), true),
+                                (j(Page::Peers(mode)), false), (j(Page::Leave(mode)), false), (j(Page::List(mode)), true), (parent, true),
                                 (above, true)]);
         }
     }
