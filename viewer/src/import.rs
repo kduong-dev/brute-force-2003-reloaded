@@ -70,7 +70,10 @@ pub const MARGIN: u64 = 64 << 20;
 /// The most of a disc file read whole, to check it (`default.xbe`, `default.xbe_orig`, `common.tgz`:
 /// 4.4 and 4.7 MB on the PAL disc). Bigger is no file of Brute Force's.
 const MAX_READ: u64 = 64 << 20;
-/// Reloaded's version, written into the manifest.
+/// Reloaded's version as the manifest has it (`reloaded = "0.1.0"`): the crate's version alone
+/// (`CARGO_PKG_VERSION`), a value for a later Reloaded to read, so without the "v" and the stage that
+/// bf_play's screens, its log and its console say (play_release.rs `VERSION`, "v0.1.0 (alpha)": #765's
+/// review).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 /// The disc's region: where it was sold.

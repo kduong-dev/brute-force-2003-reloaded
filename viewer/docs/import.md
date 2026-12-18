@@ -394,7 +394,7 @@ says how to get it, as the screen does), 1 when the image is refused or the copy
 relative path is taken from the working folder (`--import data` names that folder whole):
 
 ```
-Brute Force Reloaded 0.1.0: importing the disc's files
+Brute Force Reloaded v0.1.0 (alpha): importing the disc's files
     from  D:\Emulators\Xbox\ISO\Brute Force.iso
     into  C:\...\t763dev\run\game
 The image: an xiso (the disc's game partition alone), its volume written 2022-11-20.
