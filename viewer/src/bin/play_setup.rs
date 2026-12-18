@@ -12,7 +12,8 @@
 //!     it says so first; when an image was named and the game's files are there, it offers to play. When
 //!     the saves' install file names a folder and the files aren't in it (`Came::Gone`: #801's review, an
 //!     unplugged drive), it names that folder and what is wrong with it, with Look again (the boot reads
-//!     again) beside Next.
+//!     again, "Looking for the game's files..." and the buttons off while it does, then that it looked
+//!     when they still aren't there: #825) beside Next.
 //!  2. **The disc**: Browse for an image (.iso) or for a folder the disc was copied into (Windows' own
 //!     dialogs, through `rfd`), or a drop on the window; checked at once on a thread with #763's checks
 //!     (bf_viewer::import `open`, `check`), each refusal in its plain words. A disc Reloaded isn't tested
@@ -50,10 +51,12 @@
 //! the game's files in use (`current_copy`: a player's copy, the chosen folder or `game` beside the exe)
 //! copied from the disc into another folder, over the menu. It opens on the folder page, the folder in use
 //! named, with the disc they came from chosen when its import manifest names one that is still there (else
-//! on the disc page, whose Back goes back to OPTIONS); the folder in use is refused; the copy, movies and
-//! launcher as above. The new folder takes over once its copy is whole (`remember` on the last page, not
-//! as the copy starts: the menu reads the files in use as the copy goes), and the old one is left as it
-//! is (the last page names it). "Back to OPTIONS" closes it: play_menu.rs runs it each frame while it is up.
+//! on the disc page, whose Back goes back to OPTIONS); the folder in use is refused, and so are a folder in
+//! it (the old folder may be deleted after, the new copy with it) and one that holds it (`nesting`, #825:
+//! by the paths' names in any form, and through links); the copy, movies and launcher as above. The new
+//! folder takes over once its copy is whole (`remember` on the last page, not as the copy starts: the menu
+//! reads the files in use as the copy goes), and the old one is left as it is (the last page names it).
+//! "Back to OPTIONS" closes it: play_menu.rs runs it each frame while it is up.
 //!
 //! **Input**: the keyboard (Tab and Shift+Tab, the arrows: the focus; Enter or Space: the button in focus;
 //! Esc or Backspace: back, Cancel on the copy page and Keep copying on its question, quit on the first), a
@@ -77,12 +80,13 @@
 //!    BF_IMPORT_SHOTS' folder), `drop:<path>`, `quit`; `<step>@<n>` waits for the setup's frame n, and
 //!    `<step>@<moment>` for a page (`welcome`, `disc`, `folder`, `ffmpeg`, `copy`, `done`) or an event
 //!    (`checked`, `surveyed`, `found`, `no-ffmpeg`, `copy-25` ... `demos-50`, `refused`, `stopped`,
-//!    `failed`), and fires on the copy page while it copies.
+//!    `failed`, `booting`, `missed`), and fires on the copy page while it copies.
 //!  * `BF_TEST_PICK=<path>[|<path>...]` (`PICK_HOOK`): what each Browse picks in place of Windows' dialog,
 //!    in turn; an empty one is the dialog cancelled.
 //!  * `BF_TEST_WINGET=<program>` (`WINGET_HOOK`): run in winget's place by "Install with winget", with
 //!    winget's arguments and no window (a script that puts an ffmpeg in a scratch `%LOCALAPPDATA%`'s winget
-//!    Links folder plays winget's part).
+//!    Links folder plays winget's part). Run itself, not through `winget_line`'s `start /wait`: winget's
+//!    window is seen only with the real button and winget (#825).
 //!  * `BF_IMPORT_SHOTS=<folder>` (`SHOTS_HOOK`, #763's, now the setup's): the setup saved into that folder,
 //!    `NN-<moment>.png`: by itself as each page comes up and as the copy goes (`copy-25`, `copy-50`,
 //!    `copy-75`, `movies`, `movies-50`, `demos`, `demos-50`, `done`, `refused`, `stopped`, `failed`) when the
@@ -119,6 +123,11 @@ pub const SETUP_HOOK: &str = "BF_TEST_SETUP";
 /// empty one is the dialog cancelled.
 pub const PICK_HOOK: &str = "BF_TEST_PICK";
 /// `BF_TEST_WINGET=<program>`: run in winget's place, with winget's arguments, by "Install with winget".
+/// The program is run itself, without a window: not through `winget_line`'s cmd.exe and `start /wait`,
+/// whose console window would open on the screen of whoever is at the PC during an agent's run, and wait
+/// there for a key when the program fails (#825). So the hook checks the page around winget (its
+/// running, its exit code, the look for ffmpeg after it), not winget's window: that one is seen only by
+/// pressing the button by hand, with winget itself.
 pub const WINGET_HOOK: &str = "BF_TEST_WINGET";
 /// `BF_IMPORT_SHOTS=<folder>` (#763's): the folder the setup is saved into (the module notes).
 pub const SHOTS_HOOK: &str = "BF_IMPORT_SHOTS";
@@ -233,8 +242,8 @@ const AGAIN: &str = "again";
 /// Every button's id, for BF_TEST_SETUP's check of its steps.
 const IDS: [&str; 14] = [QUIT, BACK, NEXT, PLAY, BROWSE_IMAGE, BROWSE_DISC, BROWSE, DEFAULT, INSTALL_ID, LOOK_AGAIN, CANCEL, STOP, KEEP, AGAIN];
 /// The moments a BF_TEST_SETUP step may wait for, besides the pages' names (the module notes).
-const MOMENTS: [&str; 15] = ["checked", "surveyed", "found", "no-ffmpeg", "copy-25", "copy-50", "copy-75", "movies", "movies-50", "demos", "demos-50",
-                             "refused", "stopped", "failed", "booting"];
+const MOMENTS: [&str; 16] = ["checked", "surveyed", "found", "no-ffmpeg", "copy-25", "copy-50", "copy-75", "movies", "movies-50", "demos", "demos-50",
+                             "refused", "stopped", "failed", "booting", "missed"];
 
 /// The setup's pages, in order (the module notes).
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -368,6 +377,9 @@ enum Refusal {
     IntoItself,
     /// the drive hasn't the room for the game's files: the bytes needed (with the import's margin) and free
     NoSpace { need: u64, free: u64 },
+    /// OPTIONS' Game Folder: the folder the game's files are in now, a folder in it or one that holds it
+    /// (`nesting`, #825)
+    InUse(Nest),
     /// another of the import's refusals, in its words
     Other(Vec<(Kind, String)>),
 }
@@ -410,6 +422,19 @@ impl Refusal {
                 (Look::Text, format!("The game's files need {} free on the drive (with a little to spare), and it has {}. Free some room, or choose a \
                                       folder on another drive.", disc::gb(*need), disc::gb(*free))),
             ],
+            Refusal::InUse(Nest::Same) => vec![
+                (Look::Bad, "That is the folder the game's files are in now".into()),
+                (Look::Text, "Choose another folder for them.".into()),
+            ],
+            Refusal::InUse(Nest::Inside) => vec![
+                (Look::Bad, "That folder is in the one the game's files are in now".into()),
+                (Look::Text, "The folder they are in now is left as it is after the copy, and deleting it to free its space would delete the new \
+                              copy with it. Choose a folder outside it.".into()),
+            ],
+            Refusal::InUse(Nest::Holds) => vec![
+                (Look::Bad, "That folder holds the one the game's files are in now".into()),
+                (Look::Text, "The new copy would be made around the old one, and the two would mix. Choose a folder that doesn't hold it.".into()),
+            ],
             Refusal::Other(lines) => from_kinds(lines, Look::Bad),
         }
     }
@@ -435,14 +460,22 @@ struct Survey {
     cloud: bool,
 }
 
-/// Looks at `folder` for the disc of `report` (the third page's check, on a thread; the module notes): kept
-/// with the builds, not writable (bf_viewer::import `can_write`: a probe file made and taken away in it, or
-/// in the nearest folder of it that is there, so nothing is made yet), then the import's own look (its
-/// `survey`: the disc's own folder, the room for the files, what an earlier copy left), then what the
-/// movies and the launcher would make there (their plans, from the disc opened again: their headers only).
-fn survey(report: &Report, folder: &Path, fresh: bool) -> Survey {
+/// Looks at `folder` for the disc of `report` (the third page's check, on a thread; the module notes): for
+/// OPTIONS' Game Folder, the folder the game's files are in now (`current`), one in it or one that holds
+/// it (`nesting`, #825); kept with the builds; not writable (bf_viewer::import `can_write`: a probe file
+/// written in the folder and taken away; when the folder isn't there yet, the folders missing from its
+/// path made under the nearest that is, the probe written in the last, then the probe and only the
+/// folders it made taken away, so nothing is left before the copy: #801's review); then the import's own
+/// look (its `survey`: the disc's own folder, the room for the files, what an earlier copy left), then
+/// what the movies and the launcher would make there (their plans, from the disc opened again: their
+/// headers only).
+fn survey(report: &Report, folder: &Path, fresh: bool, current: Option<&Path>) -> Survey {
     let mut s = Survey { source: report.source.clone(), folder: folder.to_path_buf(), refused: None, plan: None, movies: Sizes::default(),
                          demos: Sizes::default(), cloud: cloud(folder) };
+    if let Some(nest) = current.and_then(|c| nesting(folder, c)) {
+        s.refused = Some(Refusal::InUse(nest));
+        return s;
+    }
     if import::with_builds(folder) {
         s.refused = Some(Refusal::Builds);
         return s;
@@ -476,15 +509,114 @@ fn survey(report: &Report, folder: &Path, fresh: bool) -> Survey {
     s
 }
 
-/// Whether `path` is `dir` or in it, as the messages show paths (`game_dir::shown`: absolute, `..` worked
-/// out), in any case.
-fn under(path: &Path, dir: &Path) -> bool {
-    let (path, dir) = (game_dir::shown(path).to_lowercase(), game_dir::shown(dir).to_lowercase());
-    let dir = dir.trim_end_matches(['\\', '/']);
-    !dir.is_empty() && (path == dir || path.strip_prefix(dir).is_some_and(|rest| rest.starts_with(['\\', '/'])))
+/// A path as the names it is made of, for comparing two (`under`, `nesting`; #825): absolute
+/// (`std::path::absolute`: from the working folder, `.` and `..` worked out, `/` read as `\` on Windows),
+/// its drive or share without a `\\?\` prefix's difference (`\\?\C:\x` is `C:\x`, `\\?\UNC\server\share`
+/// is `\\server\share`: `fs::canonicalize` gives the long forms), a trailing separator making none
+/// (`Path::components`), and each name in one case (`fold`). Nothing read from the disk. Reloaded's own.
+fn names(path: &Path) -> Vec<String> {
+    use std::path::{Component, Prefix};
+    let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    let mut out = Vec::new();
+    // (the names a `..` may take away: not the drive's)
+    let mut base = 0;
+    for part in path.components() {
+        match part {
+            Component::Prefix(p) => {
+                out.push(match p.kind() {
+                    Prefix::Disk(d) | Prefix::VerbatimDisk(d) => format!("{}:", char::from(d).to_ascii_uppercase()),
+                    Prefix::UNC(server, share) | Prefix::VerbatimUNC(server, share) => format!(r"\\{}\{}", fold(server), fold(share)),
+                    Prefix::Verbatim(name) => format!(r"\\?\{}", fold(name)),
+                    Prefix::DeviceNS(name) => format!(r"\\.\{}", fold(name)),
+                });
+                base = out.len();
+            }
+            Component::RootDir | Component::CurDir => {}
+            Component::ParentDir => {
+                if out.len() > base {
+                    out.pop();
+                }
+            }
+            Component::Normal(name) => out.push(fold(name)),
+        }
+    }
+    out
 }
 
-/// Whether two paths name one folder (`under` both ways).
+/// A name in the one case Windows compares names in: upper case, as NTFS compares them (its upcase
+/// table), so `Games` and `GAMES` are one folder. On every system: Reloaded's first release is Windows
+/// only (#763), and where names differ only in case this takes them for one, which at worst refuses a
+/// folder (`nesting`).
+fn fold(name: &std::ffi::OsStr) -> String {
+    name.to_string_lossy().chars().flat_map(char::to_uppercase).collect()
+}
+
+/// `path` as the system finds it (#825): `fs::canonicalize` of the nearest folder of it that is there,
+/// which follows a symbolic link, a junction, a `subst` or mapped drive, or a short name to the folder it
+/// leads to, then the rest of the path (not there yet) after it. The path as it is when none of it is
+/// there. Reads the disk, so a page doesn't ask it as it is drawn: the survey's thread does (`nesting`).
+fn real(path: &Path) -> PathBuf {
+    let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
+    let mut rest = Vec::new();
+    let mut at = path.as_path();
+    loop {
+        if let Ok(found) = std::fs::canonicalize(at) {
+            return rest.iter().rev().fold(found, |p, name| p.join(name));
+        }
+        match (at.parent(), at.file_name()) {
+            (Some(up), Some(name)) => {
+                rest.push(name.to_os_string());
+                at = up;
+            }
+            _ => return path,
+        }
+    }
+}
+
+/// How a folder lies to the folder the game's files are in now (OPTIONS' Game Folder, #825: `nesting`,
+/// `Refusal::InUse`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Nest {
+    /// it is that folder
+    Same,
+    /// it is in that folder (`<old>\data` picked gives `<old>\data\Brute Force`): the last page says the
+    /// old folder may be deleted, which would delete the new copy with it
+    Inside,
+    /// it holds that folder: the new copy would be made around the old one
+    Holds,
+}
+
+/// How the path of names `folder` lies to `current` (`names`): the same, in it, holding it, or apart
+/// (None). Name by name, so `...\Brute Force Two` isn't in `...\Brute Force`; an empty path is in nothing.
+fn nest_of(folder: &[String], current: &[String]) -> Option<Nest> {
+    if folder.is_empty() || current.is_empty() {
+        return None;
+    }
+    match (folder.starts_with(current), current.starts_with(folder)) {
+        (true, true) => Some(Nest::Same),
+        (true, false) => Some(Nest::Inside),
+        (false, true) => Some(Nest::Holds),
+        (false, false) => None,
+    }
+}
+
+/// How `folder` lies to `current`, the folder the game's files are in now (#825): by the paths' names
+/// (`names`: any case, `/` or `\`, a trailing separator, a `\\?\` prefix), then as the system finds them
+/// (`real`), so a path that looks apart but leads into it through a link or a `subst` drive is caught,
+/// and so is one that looks inside it but leads out (refused too: the player sees it in the old folder).
+/// None when both find them apart. Reads the disk: the survey's thread asks it.
+fn nesting(folder: &Path, current: &Path) -> Option<Nest> {
+    nest_of(&names(folder), &names(current)).or_else(|| nest_of(&names(&real(folder)), &names(&real(current))))
+}
+
+/// Whether `path` is `dir` or in it, by their names (`names`: in any case, `/` or `\`, a trailing
+/// separator or a `\\?\` prefix making no difference). Nothing read from the disk: the pages ask it as
+/// they are drawn.
+fn under(path: &Path, dir: &Path) -> bool {
+    matches!(nest_of(&names(path), &names(dir)), Some(Nest::Same | Nest::Inside))
+}
+
+/// Whether two paths name one folder, by their names (`under` both ways).
 fn same_folder(a: &Path, b: &Path) -> bool {
     under(a, b) && under(b, a)
 }
@@ -879,6 +1011,17 @@ enum Winget {
     NotRun(String),
 }
 
+/// Where the first page's Look again is (`Came::Gone`, `Setup::again`; #825: it gave no sign of working
+/// when the boot came back at once).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Again {
+    /// the boot it started is reading: the page says "Looking for the game's files...", Look again says
+    /// "Looking...", and its buttons are off, as the last page's are while its Play's boot runs
+    Looking,
+    /// the boot came back without the files: the page says so under what is wrong
+    Missed,
+}
+
 /// Whether the choice of a folder was kept for the next start (`remember`), for the last page.
 #[derive(Clone, Debug, PartialEq)]
 enum Remembered {
@@ -1004,8 +1147,10 @@ pub struct Setup {
     /// a run going on by itself has pressed Browse on the folder's page (BF_TEST_PICK's pick, `auto_step`)
     browsed: bool,
     /// Play was pressed (on the last page, on the first with the files there, or on the copy's once they
-    /// are in): the boot runs again behind the page
+    /// are in), or Look again: the boot runs again behind the page
     booting: bool,
+    /// the first page's Look again (`Came::Gone`): its boot under way, or come back without the files
+    again: Option<Again>,
     /// what `run` hands play_menu.rs this frame (the boot, or the start with the files there)
     leaving: Option<Screen>,
     /// BF_DATA_DIR is set and names a folder without the game's files, or with files that didn't read: the
@@ -1054,6 +1199,15 @@ pub fn open(world: &mut World, screen: Entity, trouble: Option<&Trouble>, named:
             game_files::fail(t);
         }
         println!("setup: the boot found trouble again: back to the first page");
+        // (the boot is over, so its moment may come again; Look again's, come back without the files: the
+        // page says it looked, #825)
+        setup.seen.retain(|m| *m != "booting");
+        if setup.again.is_some() {
+            setup.again = matches!(came, Came::Gone { .. }).then_some(Again::Missed);
+            if setup.again.is_some() {
+                setup.moment("missed");
+            }
+        }
         setup.came = came;
         setup.message = message_of(trouble);
         setup.copy = None;
@@ -1182,8 +1336,8 @@ impl Setup {
             stepped: game_files::SHOT_FRAME, seen: Vec::new(),
             shots: std::env::var_os(SHOTS_HOOK).map(|dir| Shots { dir: PathBuf::from(dir), count: 0, waiting: VecDeque::new(), next: game_files::SHOT_FRAME,
                                                                    last: None, quit: None }),
-            press: std::env::var(WAIT_HOOK).ok().and_then(|v| v.trim().parse().ok()), done_at: None, browsed: false, booting: false, leaving: None,
-            message,
+            press: std::env::var(WAIT_HOOK).ok().and_then(|v| v.trim().parse().ok()), done_at: None, browsed: false, booting: false, again: None,
+            leaving: None, message,
         };
         println!("setup: up ({}){}", match &setup.came {
             Came::Missing => "no game files".to_string(),
@@ -1278,6 +1432,15 @@ impl Setup {
     fn surveyed(&self) -> Option<&Survey> {
         let (source, (folder, _)) = (self.source.as_ref()?, self.folder.as_ref()?);
         self.survey.as_ref().filter(|s| s.source == *source && s.folder == *folder)
+    }
+
+    /// OPTIONS' Game Folder's folder in use (`Came::Change`), which the new folder must be apart from
+    /// (`nesting`, #825); None for the first-run setup.
+    fn in_use(&self) -> Option<&Path> {
+        match &self.came {
+            Came::Change { current } => Some(current),
+            _ => None,
+        }
     }
 
     /// The setup's frame (`run`), its resource out of the world.
@@ -1470,7 +1633,8 @@ impl Setup {
             if let (Some(report), Some((folder, _))) = (self.checked(), &self.folder) {
                 let (report, folder) = (report.clone(), folder.clone());
                 let fresh = self.fresh_for(&folder);
-                self.surveying = Some(Job::start(move || survey(&report, &folder, fresh)));
+                let current = self.in_use().map(Path::to_path_buf);
+                self.surveying = Some(Job::start(move || survey(&report, &folder, fresh, current.as_deref())));
             }
         }
         let waiting = self.page == Page::Ffmpeg && matches!(self.ffmpeg, Some(Err(_))) && !matches!(self.winget, Some(Winget::Running(_)));
@@ -1593,6 +1757,12 @@ impl Setup {
         if self.checked().is_none() {
             return;
         }
+        // (#825: never into the folder in use, one in it or one around it, whatever led here; the survey
+        // refused it first, and Next stayed off)
+        if let Some(nest) = self.in_use().and_then(|current| nesting(&folder, current)) {
+            println!("setup: no copy into {}: it is the folder in use, in it or around it ({nest:?})", game_dir::shown(&folder));
+            return;
+        }
         let work = self.surveyed().map_or_else(Work::default, |s| {
             let ffmpeg = matches!(self.ffmpeg, Some(Ok(_)));
             Work { bytes: s.plan.as_ref().map_or(0, |p| p.need), movie_frames: if ffmpeg { s.movies.frames } else { 0 },
@@ -1645,10 +1815,13 @@ impl Setup {
                 self.moment("booting");
                 self.leaving = Some(Screen::Boot);
             }
-            // (a folder that went missing, looked for again: the boot runs again, and the setup comes back
-            // with the same page if the files still aren't there)
+            // (a folder that went missing, looked for again: the boot runs again, the page saying so with its
+            // buttons off (`content`), and the setup comes back with the same page, and that it looked, if
+            // the files still aren't there: #825)
             (Page::Welcome, LOOK_AGAIN) => {
                 self.booting = true;
+                self.again = Some(Again::Looking);
+                self.seen.retain(|m| *m != "missed");
                 self.moment("booting");
                 self.leaving = Some(Screen::Boot);
             }
@@ -2016,9 +2189,15 @@ impl Setup {
             Page::Done => self.done_page(&mut c),
         }
         if self.booting && self.page != Page::Done {
-            c.after.push((Look::Note, "Starting the game...".into()));
+            // (Look again's boot looks for the files, and starts the game when they are there: #825, as the
+            // last page's Play says "Starting...")
+            let looking = self.again == Some(Again::Looking);
+            c.after.push((Look::Note, if looking { "Looking for the game's files..." } else { "Starting the game..." }.into()));
             for b in c.actions.iter_mut().chain(c.nav.iter_mut()) {
                 b.enabled = false;
+                if looking && b.id == LOOK_AGAIN {
+                    b.label = "Looking...".into();
+                }
             }
         }
         c
@@ -2029,7 +2208,7 @@ impl Setup {
     /// unplugged drive) has a page of its own (`gone`).
     fn welcome(&self, c: &mut Content) {
         if let Came::Gone { folder } = &self.came {
-            return gone(folder, c);
+            return gone(folder, self.again == Some(Again::Missed), c);
         }
         let files = disc::KNOWN[0].bytes;
         let made = MOVIES_BYTES + DEMOS_BYTES;
@@ -2157,14 +2336,9 @@ impl Setup {
         if browsing {
             c.after.push((Look::Note, "Choose it in the window that opened.".into()));
         }
-        // (OPTIONS' Game Folder: not the folder in use)
-        let in_use = current.zip(self.folder.as_ref()).is_some_and(|(c, (f, _))| same_folder(c, f));
+        // (OPTIONS' Game Folder: the folder in use, one in it or one around it, is the survey's refusal,
+        // `Refusal::InUse`: #825)
         let ok = match (&self.folder, self.surveyed()) {
-            _ if in_use => {
-                c.after.push((Look::Bad, "That is the folder the game's files are in now".into()));
-                c.after.push((Look::Text, "Choose another folder for them.".into()));
-                false
-            }
             (None, _) => false,
             (Some(_), None) => {
                 c.after.push((Look::Note, "Checking the folder...".into()));
@@ -2376,21 +2550,31 @@ impl Setup {
 
 /// The first page when the files aren't in the folder the install file names (`Came::Gone`, #801's review:
 /// a returning player whose drive is unplugged): that folder, what is wrong with it (its drive isn't there,
-/// it isn't there, or it is there without the files), Look again (the boot reads again, and this page
-/// comes back if they still aren't there; the focus starts on it, `default_focus`, as the page says to press
-/// it), and Next to set them up again. Reloaded's own words.
-fn gone(folder: &Path, c: &mut Content) {
-    c.title = "The game's files aren't there".into();
-    c.lines.push((Look::Text, "Reloaded reads them from this folder, and can't find them there now:".into()));
+/// it isn't there, or it is there without the files; or, the page being drawn again as things change, that
+/// the files are there again: #825, where it said they weren't), Look again (the boot reads again, the page
+/// saying so with its buttons off while it does, `Setup::content`, and this page comes back if they still
+/// aren't there, `missed` then saying that it looked: #825; the focus starts on it, `default_focus`, as the
+/// page says to press it), and Next to set them up again. Reloaded's own words.
+fn gone(folder: &Path, missed: bool, c: &mut Content) {
+    // (the lookup's own test of a copy: its key file, game_dir.rs)
+    let back = folder.join(DATA).join(KEY).is_file();
+    c.title = if back { "The game's files are back" } else { "The game's files aren't there" }.into();
+    let reads = if back { "Reloaded reads them from this folder:" } else { "Reloaded reads them from this folder, and can't find them there now:" };
+    c.lines.push((Look::Text, reads.into()));
     c.lines.push((Look::Path, game_dir::shown(folder)));
     let drive = folder.ancestors().filter(|a| !a.as_os_str().is_empty()).any(|a| a.is_dir());
-    c.lines.push((Look::Warn, if !drive {
-        "Its drive isn't there. If it is a drive you unplugged, plug it in, then press Look again.".to_string()
+    c.lines.push(if !drive {
+        (Look::Warn, "Its drive isn't there. If it is a drive you unplugged, plug it in, then press Look again.".to_string())
     } else if !folder.is_dir() {
-        "That folder isn't there now: it was moved, renamed or deleted. If you moved it back, press Look again.".to_string()
+        (Look::Warn, "That folder isn't there now: it was moved, renamed or deleted. If you moved it back, press Look again.".to_string())
+    } else if back {
+        (Look::Good, "The game's files are in it again: press Look again.".to_string())
     } else {
-        "The folder is there, but the game's files aren't in it now. If you put them back, press Look again.".to_string()
-    }));
+        (Look::Warn, "The folder is there, but the game's files aren't in it now. If you put them back, press Look again.".to_string())
+    });
+    if missed && !back {
+        c.lines.push((Look::Note, "Reloaded looked again: they still aren't there.".into()));
+    }
     c.lines.push((Look::Text, "Or set them up again: Next takes you through choosing your Brute Force disc (an .iso image, or a folder you \
                                copied it into) and where the files go.".into()));
     c.after.push((Look::Note, "You can also drop your disc image on this window at any time.".into()));
@@ -2611,27 +2795,68 @@ mod tests {
 
     /// The first page when the install file's folder has gone (#801's review): it names the folder and says
     /// what is wrong (a drive that isn't there, a folder that isn't, a folder without the files), with Look
-    /// again and Next.
+    /// again and Next; after a look that found nothing, that it looked (#825).
     #[test]
     fn the_folder_gone() {
         let dir = std::env::temp_dir().join(format!("bf_setup_gone_{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("empty")).unwrap();
-        let page = |folder: &Path| {
+        let page = |folder: &Path, missed: bool| {
             let mut c = Content::default();
-            gone(folder, &mut c);
+            gone(folder, missed, &mut c);
             c
         };
-        let empty = page(&dir.join("empty"));
+        let empty = page(&dir.join("empty"), false);
         assert_eq!(empty.lines[1], (Look::Path, game_dir::shown(&dir.join("empty"))));
         assert!(empty.lines[2].1.contains("files aren't in it"), "{:?}", empty.lines[2]);
-        assert!(page(&dir.join("moved")).lines[2].1.contains("moved, renamed or deleted"));
+        assert!(!empty.lines.iter().any(|(_, t)| t.contains("looked again")), "no look yet");
+        assert!(page(&dir.join("moved"), false).lines[2].1.contains("moved, renamed or deleted"));
         if cfg!(windows) && !Path::new("Q:\\").exists() {
-            assert!(page(Path::new("Q:\\Games\\Brute Force")).lines[2].1.contains("plug it in"));
+            assert!(page(Path::new("Q:\\Games\\Brute Force"), false).lines[2].1.contains("plug it in"));
         }
         assert_eq!(empty.nav.iter().map(|b| b.id).collect::<Vec<_>>(), [QUIT, LOOK_AGAIN, NEXT]);
         assert_eq!(way_on(&empty.nav), Some(NEXT));
+        let missed = page(&dir.join("empty"), true);
+        assert_eq!(missed.lines[3], (Look::Note, "Reloaded looked again: they still aren't there.".to_string()), "under what is wrong");
+        // (the files put back while the page is up: it says so, and not that they aren't there, #825)
+        std::fs::create_dir_all(dir.join("back").join(DATA)).unwrap();
+        std::fs::write(dir.join("back").join(DATA).join(KEY), "x").unwrap();
+        let back = page(&dir.join("back"), true);
+        assert_eq!(back.title, "The game's files are back");
+        assert_eq!(back.lines[2], (Look::Good, "The game's files are in it again: press Look again.".to_string()));
+        assert!(!back.lines.iter().any(|(_, t)| t.contains("still aren't") || t.contains("can't find")), "{:?}", back.lines);
+        assert_eq!(back.nav.iter().map(|b| b.id).collect::<Vec<_>>(), [QUIT, LOOK_AGAIN, NEXT]);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Look again's busy state (#825): while its boot runs the page says it is looking, Look again says
+    /// "Looking..." and no button can be pressed (so a second press can't start a second boot, nor Next
+    /// a page the boot's answer would undo), as the last page's Play while its boot runs; then, when the
+    /// boot came back without the files, the buttons again and the line that says it looked. The boot of a
+    /// Play says "Starting the game..." as before.
+    #[test]
+    fn look_again_is_busy() {
+        let folder = std::env::temp_dir().join(format!("bf_setup_again_{}", std::process::id())).join("not there");
+        let mut setup = Setup::new(Entity::PLACEHOLDER, Came::Gone { folder }, None, None);
+        setup.go(Page::Welcome);
+        let before = setup.content();
+        assert!(before.buttons().all(|b| b.enabled), "{:?}", before.nav);
+        setup.booting = true;
+        setup.again = Some(Again::Looking);
+        let busy = setup.content();
+        assert!(busy.buttons().all(|b| !b.enabled), "{:?}", busy.nav);
+        assert_eq!(busy.nav.iter().find(|b| b.id == LOOK_AGAIN).map(|b| b.label.as_str()), Some("Looking..."));
+        assert!(busy.after.contains(&(Look::Note, "Looking for the game's files...".into())), "{:?}", busy.after);
+        assert_eq!(way_on(&busy.nav), None, "START has nothing to press");
+        setup.booting = false;
+        setup.again = Some(Again::Missed);
+        let missed = setup.content();
+        assert!(missed.buttons().all(|b| b.enabled));
+        assert!(missed.lines.iter().any(|(_, t)| t == "Reloaded looked again: they still aren't there."));
+        assert!(!missed.after.iter().any(|(_, t)| t.starts_with("Looking")));
+        setup.booting = true;
+        setup.again = None;
+        assert!(setup.content().after.contains(&(Look::Note, "Starting the game...".into())), "a Play's boot");
     }
 
     /// The keys and the pad's buttons a page reads.
@@ -2726,6 +2951,96 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A disc's report with no files, from `source` (the surveys' tests: what is looked at is the folder).
+    fn bare_report(source: PathBuf) -> Report {
+        let cert = bf_viewer::bf::xbe::Certificate { title_id: disc::BRUTE_FORCE, title: disc::TITLE.into(), media: 2, region: 4, disk: 0, version: 7,
+                                                     built: 0 };
+        Report { source, media: disc::Media::Folder, date: None, cert, original: None, region: disc::Region::Europe, from: disc::RegionFrom::Certificate,
+                 version_bin: None, known: None, files: vec![], bytes: 0, xbe_sha1: String::new(), common_sha1: String::new() }
+    }
+
+    /// A path's names, for comparing two (#825): the forms Windows takes for one folder are one (a `\\?\`
+    /// prefix, a trailing separator, `/` for `\`, `.` and `..`, any case), a share is the same with or
+    /// without `\\?\UNC\`, and a `..` never takes the drive away.
+    #[test]
+    fn the_names() {
+        if !cfg!(windows) {
+            return;
+        }
+        let n = |p: &str| names(Path::new(p));
+        let games = n(r"C:\Games\Brute Force");
+        assert_eq!(games, ["C:", "GAMES", "BRUTE FORCE"]);
+        for same in [r"C:\Games\Brute Force\", "c:/games/brute force", r"\\?\C:\Games\Brute Force", r"\\?\c:\GAMES\Brute Force\",
+                     r"C:\Games\.\x\..\Brute Force", r"C:\GAMES\BRUTE FORCE\\"] {
+            assert_eq!(n(same), games, "{same}");
+        }
+        assert_eq!(n(r"\\Server\Share\Games"), n(r"\\?\UNC\server\share\games\"));
+        assert_eq!(n(r"\\Server\Share\Games")[0], r"\\SERVER\SHARE");
+        assert_eq!(n(r"C:\..\..\Games"), n(r"C:\Games"), "a .. above the root stays at the root");
+        assert_eq!(n(r"\\?\C:\..\Games"), n(r"C:\Games"), "in a \\\\?\\ path too");
+        assert_ne!(n(r"D:\Games\Brute Force"), games);
+    }
+
+    /// OPTIONS' Game Folder's new folder against the folder in use (#825): the same in any form, a folder in
+    /// it (`<old>\data` picked gives `<old>\data\Brute Force`), one that holds it, and folders apart, name by
+    /// name (`Brute Force Two` isn't in `Brute Force`); then on the disk, through a junction that only the
+    /// system's own path shows to lead into the folder in use (`real`); and the survey's refusal, first and
+    /// with nothing made.
+    #[test]
+    fn the_folder_in_use() {
+        let dir = std::env::temp_dir().join(format!("bf_setup_in_use_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let old = dir.join("Games").join("Brute Force");
+        std::fs::create_dir_all(old.join(DATA)).unwrap();
+        // (by the names alone)
+        let at = |p: &Path| nest_of(&names(p), &names(&old));
+        assert_eq!(at(&old), Some(Nest::Same));
+        assert_eq!(at(&dir.join("GAMES").join("brute force")), Some(Nest::Same));
+        assert_eq!(at(&old.join(DATA).join(SUBFOLDER)), Some(Nest::Inside), "the ticket's case");
+        assert_eq!(at(&old.join(DATA)), Some(Nest::Inside));
+        assert_eq!(at(&dir.join("Games")), Some(Nest::Holds));
+        assert_eq!(at(&dir), Some(Nest::Holds));
+        assert_eq!(at(&dir.join("Games").join("Brute Force Two")), None, "a name that starts the same");
+        assert_eq!(at(&dir.join("Games").join("Brute")), None);
+        assert_eq!(at(&dir.join("Other").join(SUBFOLDER)), None);
+        assert_eq!(nest_of(&[], &names(&old)), None, "an empty path is in nothing");
+        if cfg!(windows) {
+            let text = old.display().to_string();
+            assert_eq!(at(Path::new(&format!(r"\\?\{text}\"))), Some(Nest::Same), "a \\\\?\\ prefix and a trailing separator");
+            assert_eq!(at(Path::new(&format!("{}/DATA/x/", text.replace('\\', "/")))), Some(Nest::Inside));
+        }
+        // (on the disk)
+        assert_eq!(real(&old.join("x").join("y")), std::fs::canonicalize(&old).unwrap().join("x").join("y"), "the part not there kept");
+        assert_eq!(nesting(&old.join(DATA).join(SUBFOLDER), &old), Some(Nest::Inside));
+        assert_eq!(nesting(&dir.join("Other").join(SUBFOLDER), &old), None);
+        let link = dir.join("link");
+        let made = cfg!(windows) && std::process::Command::new("cmd").args(["/d", "/c", "mklink", "/J"]).arg(&link).arg(old.join(DATA))
+            .stdout(std::process::Stdio::null()).status().is_ok_and(|s| s.success());
+        if made {
+            assert_eq!(at(&link.join(SUBFOLDER)), None, "apart by its names");
+            assert_eq!(nesting(&link.join(SUBFOLDER), &old), Some(Nest::Inside), "in it, through the junction");
+            assert_eq!(nesting(&link, &old.join(DATA)), Some(Nest::Same));
+            assert_eq!(nesting(&old, &link.join(SUBFOLDER)), Some(Nest::Holds));
+        } else {
+            println!("the_folder_in_use: no junction made here (mklink /J), so that part is left out");
+        }
+        // (the survey's refusal comes first, and the look makes nothing)
+        let report = bare_report(dir.join("Brute Force.iso"));
+        let s = survey(&report, &old.join(DATA).join(SUBFOLDER), false, Some(&old));
+        assert_eq!(s.refused, Some(Refusal::InUse(Nest::Inside)));
+        assert!(!old.join(DATA).join(SUBFOLDER).exists(), "nothing made");
+        assert_eq!(survey(&report, &old, false, Some(&old)).refused, Some(Refusal::InUse(Nest::Same)));
+        assert_eq!(survey(&report, &dir.join("Games"), false, Some(&old)).refused, Some(Refusal::InUse(Nest::Holds)));
+        assert_eq!(survey(&report, &dir.join("Other"), false, Some(&old)).refused, None, "apart");
+        assert_eq!(survey(&report, &old.join(DATA).join(SUBFOLDER), false, None).refused, None, "the first-run setup has no folder in use");
+        if made {
+            assert_eq!(survey(&report, &link.join(SUBFOLDER), false, Some(&old)).refused, Some(Refusal::InUse(Nest::Inside)));
+            std::fs::remove_dir(&link).unwrap();
+        }
+        assert!(old.join(DATA).is_dir(), "the junction's folder kept");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// The third page's refusals and room: a folder in the way, a drive that isn't there, a folder with
     /// files; and each refusal says what to do.
     #[test]
@@ -2734,25 +3049,22 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("a file"), "x").unwrap();
-        let cert = bf_viewer::bf::xbe::Certificate { title_id: disc::BRUTE_FORCE, title: disc::TITLE.into(), media: 2, region: 4, disk: 0, version: 7,
-                                                     built: 0 };
-        let report = Report { source: dir.join("Brute Force.iso"), media: disc::Media::Folder, date: None, cert, original: None,
-                              region: disc::Region::Europe, from: disc::RegionFrom::Certificate, version_bin: None, known: None, files: vec![], bytes: 0,
-                              xbe_sha1: String::new(), common_sha1: String::new() };
-        let s = survey(&report, &dir.join("a file").join("game"), false);
+        let report = bare_report(dir.join("Brute Force.iso"));
+        let s = survey(&report, &dir.join("a file").join("game"), false, None);
         assert_eq!(s.refused, Some(Refusal::File { at: dir.join("a file") }));
         if cfg!(windows) {
-            let none = survey(&report, Path::new("Q:\\no such drive\\game"), false);
+            let none = survey(&report, Path::new("Q:\\no such drive\\game"), false, None);
             if !Path::new("Q:\\").exists() {
                 assert_eq!(none.refused, Some(Refusal::NoDrive));
             }
         }
-        let ok = survey(&report, &dir.join("game"), false);
+        let ok = survey(&report, &dir.join("game"), false, None);
         assert_eq!(ok.refused, None, "{:?}", ok.refused);
         assert!(ok.plan.is_some() && !dir.join("game").exists(), "nothing made by the look");
         for r in [Refusal::Builds, Refusal::CantWrite { why: "Access is denied. (os error 5)".into(), system: true },
                   Refusal::CantWrite { why: "x".into(), system: false }, Refusal::NoDrive, Refusal::IntoItself,
-                  Refusal::NoSpace { need: 1_300_000_000, free: 200_000_000 }] {
+                  Refusal::NoSpace { need: 1_300_000_000, free: 200_000_000 }, Refusal::InUse(Nest::Same), Refusal::InUse(Nest::Inside),
+                  Refusal::InUse(Nest::Holds)] {
             let lines = r.lines();
             assert_eq!(lines[0].0, Look::Bad, "{r:?}");
             assert!(lines.iter().any(|(_, t)| t.contains("Choose") || t.contains("choose")), "{r:?}: says what to do");

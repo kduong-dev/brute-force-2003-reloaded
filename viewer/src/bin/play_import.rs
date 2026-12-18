@@ -216,9 +216,10 @@ fn run_console(source: &Path, playing: bool) -> i32 {
     }
 }
 
-/// The console's first lines of an import: from where, into where.
+/// The console's first lines of an import: Reloaded's version in the screens' and the log's words
+/// (play_release.rs `VERSION`, "v0.1.0 (alpha)"), from where, into where.
 fn said_start(source: &Path, target: &Path) {
-    println!("Brute Force Reloaded {}: importing the disc's files", import::VERSION);
+    println!("Brute Force Reloaded {}: importing the disc's files", super::release::VERSION);
     println!("    from  {}", game_dir::shown(source));
     println!("    into  {}", game_dir::shown(target));
 }
