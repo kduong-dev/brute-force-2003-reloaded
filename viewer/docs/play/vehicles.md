@@ -1573,31 +1573,34 @@ was recorded for the shot list's A3 and A6.
   at 0 is `State::Dead` as before and is what the rest waits for. **Three factors are the demo's since #677, for rounds
   only**: a round's BALLISTIC, LASER and PARTICLE x0.25; a blast or an area of those types (the Energy grenade's PARTICLE) x1
   ([below](#rounds-take-a-quarter-677)).
-* **The blast** (`explosion`): one effect type the demo registers (named `fv_hummer_explosion`; the game has none),
-  put together from the game's pieces and started at the hummer's centre (its archetype's `<h_e99750a9>` point, as the
-  scenery has it) by the rules a spawned effect has (play_effects.rs, #492: its owner is whoever killed the hummer, so a
-  grenade's blast keeps Tex as the killer; the hummer's own record is spared). What is seen: `exp-hummer-master` and
-  `exp-hummer-add` at once (the fire is an effect of its own, below). The sound, the damage area and the camera shake are the Shrike grav
-  rider's death record's (h_0e8aaf9c, in m09_a, m09_b, m09_c and m09_x): the sound h_065168c9 (2.4613 s, falloff 20 m),
-  25 of Type 10 (EXPLOSION) a second for 1 s to 8 m, the same all the way (falloff `NONE`), push 1, and a camera shake of
-  0.2 for that second to 8 m. **Why that record**: the ticket's two candidates were the chopper's chain (h_0aa3f030: 250
-  in 15 m, an 18 m effect sphere) and the barrels' blast (h_02b37a16: 80 for half a second in 3 m, 40 in all). The
-  chopper's kills a body at the hummer's door (Tex has 115 hit points; the ticket says hurt) and the barrels' 3 m only
-  just reaches that door (2.6 m from the hummer's centre) and is a barrel's picture. The grav rider is the data's vehicle of the
-  hummer's size with a death record (100 hit points, a 3.21 m radius), and its death plays
-  `exp-chopper-master` and `exp-chopper-add`, the pair the hummer's is named after; its 8 m cover the hummer's 6 m length
-  and a body at either door, and 25 a second is a moderate burn. The pairing is the demo's. The area hurts everyone in
-  range through the characters' handler (the player, the squad, enemies: `damage::Hit`, the map's step and factors) and
-  sets off the breakables in it by their own factors (a barrel: x10 for EXPLOSION, so the barrels in sdm_e10's hangar go
-  with it, and so does the cargo of sdm_m03's and mp8's hummers); the shake and the sound are the effect's, as every
-  effect's are.
+* **The blast** (`explosion`): one effect type the demo registers (named `fv_hummer_explosion`; the game has none), put
+  together from the game's pieces and started at the hummer's centre (its archetype's `<h_e99750a9>` point, as the scenery
+  has it), standing up in the world on the hummer's heading (since #807's review: play_vehicle_righting.rs `upright`, as its
+  fire, `fire_place`; ALE plays an effect in the effect's own frame, so turned with a hummer that died on its side or its
+  roof, its shock ring stood up like a wall), by the rules a spawned effect has (play_effects.rs, #492: its owner is whoever
+  killed the hummer, so a grenade's blast keeps Tex as the killer; the hummer's own record is spared). What is seen:
+  `exp-hummer-master` and `exp-hummer-add` at once (the fire is an effect of its own, below). The sound, the damage area and
+  the camera shake are the Shrike grav rider's death record's (h_0e8aaf9c, in m09_a, m09_b, m09_c and m09_x): the sound
+  h_065168c9 (2.4613 s, falloff 20 m), 25 of Type 10 (EXPLOSION) a second for 1 s to 8 m, the same all the way (falloff
+  `NONE`), push 1, and a camera shake of 0.2 for that second to 8 m. **Why that record**: the ticket's two candidates were
+  the chopper's chain (h_0aa3f030: 250 in 15 m, an 18 m effect sphere) and the barrels' blast (h_02b37a16: 80 for half a
+  second in 3 m, 40 in all). The chopper's kills a body at the hummer's door (Tex has 115 hit points; the ticket says hurt)
+  and the barrels' 3 m only just reaches that door (2.6 m from the hummer's centre) and is a barrel's picture. The grav rider
+  is the data's vehicle of the hummer's size with a death record (100 hit points, a 3.21 m radius), and its death plays
+  `exp-chopper-master` and `exp-chopper-add`, the pair the hummer's is named after; its 8 m cover the hummer's 6 m length and
+  a body at either door, and 25 a second is a moderate burn. The pairing is the demo's. The area hurts everyone in range
+  through the characters' handler (the player, the squad, enemies: `damage::Hit`, the map's step and factors) and sets off
+  the breakables in it by their own factors (a barrel: x10 for EXPLOSION, so the barrels in sdm_e10's hangar go with it, and
+  so does the cargo of sdm_m03's and mp8's hummers); the shake and the sound are the effect's, as every effect's are.
 * **The burn** (`burn`, `BURN`): `fire_short` (h_00dbbb7b, about 12 s) and `fsmoke` (h_1b105c84, about 16 s), ALE effects of
   common's library, an effect type of its own (`fv_hummer_burn`) **started when the wreck is put in, at its place after
   it has settled** (below): a wreck that fell burns where it lies, not where it died (the first build started the fire
   with the blast, at the hummer's old place: 0.66 m above the wreck in the run below). The choice of the effects is the
   demo's, made by looking beside the others that would do: `fbigflame` and `ffactoryflame` are flare-stack columns
   several metres tall, `trashfire` and `barrel_fire` a bin's and a barrel's. They run their own length (the type's,
-  15.77 s) and end: no fire is kept on the wreck after that. A hummer whose wreck can't be had burns where it stands.
+  15.77 s) and end: no fire is kept on the wreck after that. A hummer whose wreck can't be had burns where it stands. Since #807
+  the wreck is put in where its thrown body comes to rest, and the fire starts there, standing up in the world: in the cab, or on the
+  upper side of a wreck on its side or its roof ([The throw](#the-throw-807)).
 * **The swap** (`wreck`): the frame after the blast starts (so the fireball and the wreck are in the same picture:
   `start_effects` makes an effect the frame after it is pushed; for a hummer destroyed while it is being righted, #635, the frame its
   turn ends, so the wreck is put in where it lands: [below](#vehicles-a-tilted-or-overturned-hummer-635)), the hummer's drawn model is despawned, its collision is
@@ -1606,8 +1609,10 @@ was recorded for the shot list's A3 and A6.
   hummer's transform (`Arena::moving_place`: where a driven or moved one is, else where the level puts it) with the
   wreck's collision under an object number of its own (`Arena::place`, as the test tools' scenery has), after the
   wreck has settled (below) and anyone its collision would stand on has been set down beyond its doors (the occupant,
-  below); then the fire starts on it. The heading and the tilt are kept; the speed isn't (a driven hummer's wreck stops
-  where it died). It is lit as the hummer was (sdm_e10's hangar hummer is `light-usage` 1, the indoor pair:
+  below); then the fire starts on it. The heading and the tilt are kept. **Since #807 the swap is in two steps** ([The
+  throw](#the-throw-807)): the model the frame after the blast, drawn on the hummer's body as the blast throws it and it slides and
+  rolls, and the collision, the settling and the fire once that body rests; what this bullet and the next say of the swap's pose is
+  of the pose it rests at. It is lit as the hummer was (sdm_e10's hangar hummer is `light-usage` 1, the indoor pair:
   `indoor_material`).
 * **Settled on the ground** (`settle`): the wreck's own collision rests on the lowest points it has **as it stands**
   (`low_points`: its vertices put through the hummer's pose, those within `LOW_BAND` 0.3 m of the lowest, the lowest of
@@ -1668,25 +1673,31 @@ was recorded for the shot list's A3 and A6.
   placement by `Vehicle::place`, wherever it had been driven from; the staged runs below show no pop either way). **The
   amount is invented**: the game has no vehicle to ride in, so nothing says what its death does to a rider. "Moderate" was
   taken as the barrels' blast, 40 in all, a third of Tex's 115 on STANDARD: 15 and the blast's 25 make 40.
-* **Not there**: a wreck is not damaged or destroyed again; the cargo in a bed is not thrown (what the blast doesn't
-  break stays where it was, in the air if it was on the bed); a hummer
+* **Not there**: a wreck is not damaged or destroyed again; the cargo in a bed is not thrown off (what the blast doesn't
+  break rides on with the wreck's body since #807, as in the driven hummer, and is left where it rests); a hummer
   put down by the test map's object tool
   (`LateBreakable`, no arena collision) and one taken away (a destroyer trigger, the map editor's deletion) are not
   swapped: only one that dies is.
 
 #### Where it runs
 
-In the ride's schedule, `VehicleUpdate` (play_vehicles.rs): `prepare` then `wreck` after `control`, so a ride the death
-ends is ended with the hummer's own collision still in place (the exit spot is worked out against it), and the hooks `roll`
-and `strike` before `control`. The ride's checks come in `decide`'s order: the body gone, **the hummer gone**
-(`End::Gone`: taken out of the world), a turret taken, the body dead, then the hummer destroyed (`End::Wrecked`), then A. A hummer
-that dies is dead but not yet gone (`wreck` sets it gone, after `control`, a frame later), so the death frame's ride ends as
-`Wrecked`; a hummer that is gone, or a body that is dead, in the frame it is destroyed ends the ride as those, and `wreck`,
-which asks what ended the ride (`VehicleControl::ended`), throws no one out of it. **No system is added to `Update` or
-to any `OnEnter`**, and no ordering edge to either (#240: a new system in `OnEnter(Playing)` reordered that schedule's
-others). The per-map state is a component of an entity of its own, spawned by the first `prepare` of a map, so
-`end_play` (which despawns what a map made) starts the next map clean. `roll` and `strike` are added only when their
-hooks' variables are set.
+In the ride's schedule, `VehicleUpdate` (play_vehicles.rs): `prepare` then `wreck` after `control`, so a ride the death ends is
+ended with the hummer's own collision still in place (the exit spot is worked out against it), and the hooks `roll` and `strike`
+before `control`. Since #807 `wreck` is also ordered after the drive (play_driving.rs `pose_wheels`: it reads the body `drive`
+has just stepped), and by nothing else: it runs where it ran, after the impacts' `run_over` and the AI's `watch`. It needs no
+edge to `run_over`: `drive` names the driver the wreck's body spares in the frame of the death, as it makes the car the wreck's
+body before `run_over` runs (`become_wreck`), and the only cars `wreck` names him on (with the kick, `Driving::kick`) are ones
+`drive` didn't make its wreck's body (never driven, asleep, or landing from a righting: `Driving::make_wreck`), which `run_over`
+passes over in that frame. An edge was tried and dropped: a plain `.before(run_over)` put a sync point of its own between
+`wreck` and `run_over`, and `before_ignore_deferred` pushed it to after `run_over` (Bevy carries an ignored edge's commands on
+to the next edge); the captures were the same either way. The ride's checks come in `decide`'s order: the body gone, **the
+hummer gone** (`End::Gone`: taken out of the world), a turret taken, the body dead, then the hummer destroyed (`End::Wrecked`),
+then A. A hummer that dies is dead but not yet gone (`wreck` sets it gone, after `control`, a frame later), so the death frame's
+ride ends as `Wrecked`; a hummer that is gone, or a body that is dead, in the frame it is destroyed ends the ride as those, and
+`wreck`, which asks what ended the ride (`VehicleControl::ended`), throws no one out of it. **No system is added to `Update` or
+to any `OnEnter`**, and no ordering edge to either (#240: a new system in `OnEnter(Playing)` reordered that schedule's others).
+The per-map state is a component of an entity of its own, spawned by the first `prepare` of a map, so `end_play` (which despawns
+what a map made) starts the next map clean. `roll` and `strike` are added only when their hooks' variables are set.
 
 #### Test hooks
 
@@ -1714,7 +1725,8 @@ hooks' variables are set.
   a death ("is destroyed [by <who>]: its blast (...) starts at [..][, with the player in it]"); the rider ("the player is put out of
   ...: health H of M, spared its blast", #649; #559's first build's "thrown out" line is gone); and
   the swap ("is swapped for its wreck (from ...) at [..], dropped D m to rest on the floor (on N points), K collision triangles
-  as arena object J; the fire starts at [..][; N characters set down beyond its doors]"), the line before it for each character
+  as arena object J; the fire starts at [..][; N characters set down beyond its doors]"; since #807 two lines, the model's at the
+  swap and the wreck's at the rest: [The throw](#the-throw-807)), the line before it for each character
   the wreck's box takes in ("<hummer>'s wreck: <who> stands D m from its collision (feet [..]): clear of it: left where it
   stands | overlapped: set down at [..] | overlapped, and no spot beyond its doors has ground: left").
 * `BF_SCENERY_LOG=1` logs every hit on the hummer, by whoever dealt it, with its factor; `BF_DAMAGE_LOG=1` the blast's
@@ -2001,31 +2013,266 @@ hummer puts the rider out alive. Once the ride is over, the body is a normal one
   rack's own blast then takes 80 of it); the squad's and a passenger's riders (out of scope here; Vehicles 9, #561, made the riders
   not safe, [below](#vehicles-9-squad-mates-ride-along-561)).
 
+#### The throw (#807)
+
+**Reloaded's own, invented: the game destroys no hummer, and there is no footage.** The ticket: a destroyed hummer is thrown by its
+blast, keeps its speed, slides and rolls, then rests as the wreck. Until it, the wreck was put in where the hummer died, in the frame
+after the death, and a hummer killed at 13 m/s stopped dead. Every number below is a guess, tuned by looking at captures.
+`src/bin/play_driving.rs` has the body (`Car::wreck`, `Car::blast`, `Car::wreck_velocities`, `wreck_shape`; the `Driving` calls
+`set_wreck_model`, `make_wreck`, `kick`, `resting`, `let_go`), `src/bin/play_vehicle_wreck.rs` the death's steps (`wreck`, `kick`),
+and play_vehicle_impacts.rs and play_vehicle_ai.rs take the moving wreck as a hummer (`Car::hits`). No physics crate: it is the
+driven hummer's own rigid body and contacts.
+
+* **The body** (`Car::wreck`): the hummer's own car goes on as its wreck's, made so by `drive` in the frame of the death before it is
+  stepped (one never driven, or at rest in a frame with nothing else moving, is made drivable for it by `wreck` through
+  `Driving::make_wreck`, as at a first drive). It has no wheels (none on the ground, none steered or spun, nobody at the controls), the
+  hummer's mass (2500 kg), centre of mass and inertia, and **the speed and spin it died with**. Its contact balls are laid again over the
+  wreck's shape (`wreck_shape`): the hull's box across and along (x -1.72..1.73, z -2.88..2.97 on sdm_e10) from the wreck's floor to its
+  roof (y -0.02..2.30, the wreck model's lowest and highest vertices: the hull's box started at `BODY_FLOOR`, over the tyres), and a ball
+  for each half-metre cube where the wreck's collision reaches more than `FIN_FROM` 5 cm out of that box: the two hanging doors, 7 balls
+  on sdm_e10's wreck (x -2.41 and 2.27), so a wreck that goes over onto a door's side lands on the door. 277 balls in all ("277 balls over
+  [-1.72, -0.02, -2.88]..[1.73, 2.30, 2.97] (7 of them its doors' fins)").
+* **The slide** (`WRECK_FRICTION` 0.4): bare metal and rims on the ground, more than the driven body's 0.3 against a wall. Under the game's
+  gravity a wreck sliding on its floor slows at 7.2 m/s^2: from the top speed, 15 m/s, it slides 15.6 m (15^2 / (2 x 7.2);
+  `a_wreck_slides_to_a_stop`); it holds on a slope under 22 degrees (tan 22 = 0.4). **The landing** (`Car::wreck_velocities`): a wreck
+  comes down flat on its floor, its roof or a side, dozens of its balls at once. The driven hummer's one pass over its contacts' bounces
+  (`contact_velocities`) met the last of them and left the first as they were: a roof landing at 7.6 m/s was thrown back up at 7.7 m/s,
+  rolling at 3.5 rad/s, and every wreck that went over came back onto its floor. The wreck's pass goes over them `WRECK_PASSES` 8 times,
+  each contact's pushes summed, and the sum may take back the speed its push out of the face gave, no more (over the substep a contact
+  never pulls). Held to a push of its own, a ball let out of an overlap kept the push out's speed and gained `PUSH_SPEED` more each
+  substep: a wreck's body made 2 cm into the ground hopped 8 cm, one made 20 cm into it was thrown 1.9 m up
+  (`a_wreck_put_into_the_ground_is_let_out_of_it`), and in the barrels' run below, whose box met the two small breakables it had just
+  rammed in the frame of its death, the body was thrown back 0.6 m and up at 3.3 m/s (it stops on them now). Its friction counts the
+  landing's push as well as the ground's hold (a wreck that comes down while sliding loses speed to it). The driven hummer's solver is as
+  it was.
+* **The kick** (`kick`, `Car::blast`): a push straight up under a point of the floor's rim that adds `KICK_UP` 4 to 5.5 m/s to its speed.
+  The speed and the point (a share of the way round the rim from its front left corner, along its front first) are drawn evenly from the
+  game's random, the LCG of 0x46cfd8 (`GameRandom::unit`, FUN_0022c940's [0, 1) fraction), in a value of its own seeded from the hummer's
+  name and the time of its death, the seed stirred first (`GameRandom::stirred`, #807's review: put straight into the LCG, the seeds of
+  deaths a frame apart, which differ in their times' low bits, gave first states that difference times the LCG's multiplier apart, so the
+  kicks of neighbouring frames were tied to each other), so a capture repeats its throw (#240) and no shot's draw moves. The push turns it
+  up on the edge across from the point. On flat ground (the wreck's body, 32 points round the rim, every quarter m/s): standing, pushed at
+  4 to 4.25 m/s it rocks up 26 to 67 degrees and falls back; at 4.5 to 5 m/s it goes past 90 degrees 10 to 24 times in 32 and rests on its
+  side 7 to 11 times; at 5.5 m/s it goes over 26 times (23 onto its roof). At 13 m/s it goes over 4 to 6 times in 32 at 4 to 4.25 m/s; at
+  4.5 to 5 m/s it goes past 90 degrees 13 to 26 times and rests over 5 to 7; at 5.5 m/s it goes over 21 times. Drawn evenly in 4 to 5.5, a
+  standing death hops and tips, past 90 degrees about one time in two and resting on its side or its roof one in four; a death at speed
+  slides on and tumbles, past 90 degrees three times in five, and rests over one in four. (The first survey, before the landing pass's fix
+  above, had every kick 2 cm into the ground and the push out's speed added to it, and chose 4 to 5 m/s.) **Not the ticket's lead** (3 to 5
+  m/s up and a spin of 1 to 3 rad/s about a level axis): a spin about the centre of mass turns one edge down into the ground at once, and
+  the ground takes the spin; in a survey of 1 to 5 rad/s about axes 0 to 90 degrees off its length, standing and at 13 m/s, none went over
+  (with the first build's one-pass landing too).
+* **The swap** (`wreck`): the frame after the blast (the fireball is drawn with the wreck, as before) the hummer's model is despawned and
+  the wreck's drawn on the body, put where the body is each frame after. Its collision is the hummer's until the body rests, moved with it
+  as a driven hummer's is (`drive`, `Arena::move_object`): characters meet it and shots hit it. It hits what it runs into as a hummer
+  rolling on with nobody in it (play_vehicle_impacts.rs: a body is pushed aside, hurt or thrown, a breakable rammed, all by nobody) until it
+  rests: a body from the frame of the death (`run_over` runs after the drive), a breakable from the frame after (`ram` runs before the
+  drive), with the wreck's box (`Car::body_box`) turned as it is, on its side or its roof; the AI steps
+  out of its way (#558, play_vehicle_ai.rs `watch`); it isn't charged for its own knocks (`crash` charges a hummer that is alive).
+* **The rest**: the body rests by the driven hummer's rule (`Car::settle`: under 0.05 m/s and 0.05 rad/s for 0.5 s), or `REST_CAP` 8 s
+  after the death for one that never stills (the ticket's 8 s; no run reached it: the throws rested 1.2 to 5.3 s after the death). Then
+  its car is let go (`Driving::let_go`), the hummer's collision taken out of the arena, the wreck's put in as the body lies: on the ground
+  already (its balls are over the wreck's own floor, roof and doors), so it isn't dropped. (#559's `settle`, from its lowest points as it
+  lies, is for one with no body or let go at the cap: on a slope it dropped a wreck at rest 12 cm, its low end over a dip and so its high
+  side into the slope.) Anyone its doors would stand on is set down beyond them, the wreck's collision put in (`Arena::place`, the static
+  collision of #559) and **the fire started there**: the effects are placed once, where they start, and don't follow a moving wreck, so
+  the fire waits for the rest (the developer's choice; the blast's fireball stays where the hummer died).
+* **The fire stands up** (`fire_place`): turned only to the wreck's heading (play_vehicle_righting.rs `upright`, the turn the righting sets
+  a hummer down on), it starts in the open cab at the hummer's centre (#559's place) on a wreck within 45 degrees of upright
+  (`overturned`'s line, `OVERTURNED`), and on its upper side as it lies on one further over: where the vertical through that centre comes
+  into the wreck's box from above (the box its body has, the hull's across and along and the wreck's floor to its roof, the doors' fins
+  left out: the chassis' underside on its roof, a flank on its side). The box, not the collision's triangles: the wreck's collision is open
+  over the cab and under its middle, and the line through the centre of a wreck on its roof met nothing until the roof, on the ground under
+  it. A hummer that keeps its own model (no wreck's to be had) is measured by its hull's box. The first build turned the fire with the
+  wreck: ALE plays an effect's particles in the effect's own frame (the burn's aligns are 0), so on a wreck on its roof the flames and
+  smoke went down into the ground and none showed, and on one on its side they went out sideways (#807's review).
+* **Who it spares**: the driver its destruction put out, the one its blast spares (#649): its hull pushes him aside and never hurts him
+  (`WreckBody::spares`, play_vehicle_impacts.rs `run_over`), as the wreck can be thrown on past the door he was set down at. From the frame
+  of the death: `drive` names him as it makes the car the wreck's body (`become_wreck`, from `rides`), before `run_over` runs; `wreck`
+  names him again with the kick (`Driving::kick`), which matters only for a car `drive` didn't make so (one never driven, one at rest in a
+  frame with nothing else moving, and one destroyed while it is being righted, #635, made so where it lands: `Driving::make_wreck`), and
+  `run_over` passes over such a car in that frame (it has none yet, it is asleep, or it hits nobody, dead and not yet its wreck's body:
+  `Car::hits`). Riders put out with him are not spared, as for the blast.
+* **What doesn't throw**: a hummer with no wheels to make a car of (`Vehicle::rig`) or whose collision the arena won't move: its wreck is
+  put in where it stands at once, as #559's was ("has no body to throw"). One destroyed while it is being righted (#635) turns on to where
+  it lands, then its body goes on from there unkicked (the blast is over by then). The cargo rides with the body as in the driven hummer
+  (`Car::board`), over too if the wreck goes over, and is left where it rests (the blast sets most of it off: sdm_m03's barrel, mp8's
+  cans).
+* **BF_VEHICLE_LOG** adds "t S: <hummer> is destroyed: its body goes on as its wreck's, without wheels, at V m/s turning W rad/s: N balls
+  over [..]..[..] (F of them its doors' fins), friction 0.4", "<hummer>'s wreck is thrown by its blast: U m/s up, pushed under its floor's
+  rim R of the way round from its front left corner", each frame's "<hummer>'s wreck at [..] heading H, tilted T degrees, speed V m/s,
+  turning W rad/s; body C contacts, F faces", "<hummer>'s model is swapped for its wreck's (from ...) at [..]: it slides and rolls on with
+  its body", "<hummer>'s wreck comes to rest at [..] heading H, tilted T degrees" and "<hummer>'s wreck (from ...) is put in at [..],
+  tilted T degrees (its body came to rest S s after its death), as its body lies, K collision triangles as arena object J; the fire starts
+  at [..], in its cab" ("on its upper side" past 45 degrees; "its body still moved after 8 s, dropped D m to rest on the floor (on N
+  points)" at the cap). No new hook: `BF_TEST_VEHICLE_DAMAGE` with the ride's hooks stages every case.
+
+**Verified** (sdm_e10, `BF_MUTE=1 BF_BACKGROUND=1 BF_VEHICLE_LOG=1`, `BF_CAPTURE` at 15 fps, the frames looked at; the open ground's hummer
+`BF_TEST_MOVE_OBJECT=fv_hummer_0,0,20.2,-23,99.6` with the body at `BF_TEST_GOTO=14,-26,14,-26 BF_TEST_GO_AT=100`; the last build's runs,
+after the review's fixes: the fire standing up, the kick's seed stirred and `wreck` ordered after the drive (round 3 turned the blast and
+merged main's #800: their runs are the two bullets after the righting's); the sheets named are in the developer's scratchpad, `t807dev/`,
+not the repo):
+
+* **Standing** (`BF_TEST_VEHICLE_DAMAGE=2.0,500,10 BF_VIEW_AT=16,23,-10,-15,-22`, 165 frames): never driven, made its body at the death;
+  kicked 4.12 m/s up under the rim 0.708 of the way round (its left side, by the rear); it tips up toward the low wall beside it (43.5
+  degrees at 2.60) and falls back onto its floor at 3.40, at rest at 3.87 at [20.105, 16.897, -22.911], 0.1 m from where it died and turned
+  6 degrees, put in as it lies; "the fire starts at [20.10, 17.87, -22.90], in its cab". Frames 29 the hummer whole, 31 the wreck rising in
+  the fireball, 34 to 42 tipped up toward the wall, 46 to 51 falling back, 55 on its floor, 58 at rest, 100 and 164 burning in the cab
+  (`stand7.png`).
+* **At speed** (`BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_DRIVE=1.5,1,0 BF_TEST_VEHICLE_DAMAGE=4.0,500,10 BF_VIEW_AT=40,24,0,90,-25`, 150 frames):
+  destroyed at 12.69 m/s, the player put out and spared; kicked 4.82 m/s up under 0.727 (its left side, by the rear); it rolls up onto its
+  side (past 90 degrees from 4.67 to 5.00, 93.9 at 4.80), flies and slides on it from 8.6 to 6.8 m/s while it spins round, comes back down
+  onto its floor at about 6.6 and rests at 7.33 at [23.771, 16.162, 12.176], 15.9 m on from where it died and turned 177 degrees; "the fire
+  starts at [23.80, 17.14, 12.13], in its cab". Frames 60 the blast, 62 the wreck rising, 70 and 75 on its side in the air, 85 coming down
+  off it, 100 on its floor, 110 at rest, 149 burning in the cab (`fire/s_speed7.png`).
+* **On the north slope** (`BF_TEST_MOVE_OBJECT=fv_hummer_0,0,88,-25,-85.4 BF_TEST_GOTO=80,-20,80,-20 BF_TEST_VEHICLE_ENTER=1.0
+  BF_TEST_DRIVE="1.5,0.4,0;7.0,0,0" BF_TEST_VEHICLE_DAMAGE=8.6,500,10 BF_VIEW_AT=104,24,-44,90,-15`, 250 frames): at rest on the slope at
+  8.27 (tilted 14 degrees), destroyed at 8.60, kicked 5.26 m/s up under 0.868 (its left side, at its doors): past its side at 9.00 and on
+  over onto its roof (167.6 degrees at 10.67), at rest at 11.93 at [91.457, 19.035, -44.931], tilted 166.9 degrees, 3.8 m from where it
+  died; "the fire starts at [91.28, 19.11, -45.08], on its upper side". Frames 129 the blast, 131 the wreck rising, 140 over in the air,
+  150 and 160 landing on its roof, 179 at rest and the fire starting on its upturned floor, 200 and 249 burning there
+  (`fire/s_slope7.png`).
+* **The fire stands up** (the review's case: a wreck at rest on its roof showed no fire, its flames turned into the ground;
+  `fire/final_fire.png`, a row each): upright, the standing kill above (frames 58 to 164, in the cab); on its roof at 179.8 degrees
+  (`BF_TEST_VEHICLE_ROLL=2.0,90 BF_TEST_VEHICLE_DAMAGE=3.0,500,10 BF_VIEW_AT=16,23,-10,-15,-22`, 165 frames: turned onto its side by the
+  hook, kicked 5.42 m/s up under 0.349 at 3.00 and on over onto its roof, at rest at 4.53, "the fire starts at [19.57, 19.21, -23.15], on
+  its upper side": flames and smoke going up from its upturned floor, frames 68 to 164); on its roof on the slope at 166.9 (above, frames
+  179 to 249); and leaning on the low wall's top at 125.7 (`BF_TEST_VEHICLE_DAMAGE=3.0,500,10 BF_VIEW_AT=16,23,-10,-15,-22`, 170 frames:
+  the same kick throws it over onto the wall, at rest there at 4.80, "the fire starts at [21.46, 21.04, -23.70], on its upper side", on its
+  upper edge, frames 76 to 169). Two more at rest on their roofs burn on top too: killed at 5.0 (176.2 degrees) and the garage's barrels
+  below (179.8). The review's three deaths (`BF_TEST_VEHICLE_DAMAGE` at 2.1333 and 2.0667, which rested on the roof without a fire, and
+  3.6, upright) draw other kicks with the stirred seed (4.89 m/s under 0.514, 4.94 under 0.429, 4.49 under 0.264) and rest upright (0.0,
+  6.9 and 0.0 degrees), burning in the cab. No run came to rest on a side, near 90 degrees: the doors' fins, 0.5 to 0.7 m out on both
+  sides, tip it on over or back. Eight deaths of a hummer turned onto a side first (`BF_TEST_VEHICLE_ROLL=2.0,90` or `2.0,-90`, killed at
+  3.0 to 5.13, kicks of 4.0 to 5.4 m/s) rested four on the roof and four upright, so that case is checked only by
+  `the_fire_stands_up_on_the_wreck_as_it_lies`. The fix's first build looked for the top along the wreck's collision: on its roof (174 and
+  176 degrees) the vertical met the roof on the ground under the wreck, a fire under it, and at 125.7 nothing, which left it at the centre.
+* **Destroyed while it is being righted** (#635's case, `BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_VEHICLE_ROLL=2.0,180 BF_TEST_VEHICLE_RIGHT=3.5
+  BF_TEST_VEHICLE_DAMAGE=4.0,500,10`, 120 frames): destroyed at 4.00 in the turn; "has landed at [20.200, 16.930, -23.000], destroyed: its
+  wreck's body goes on from there" at 4.67, not kicked ("no push: it was being righted when it died, and the blast is over"), the model
+  swapped there, at rest at 5.20 at [20.200, 16.897, -23.000], put in as it lies, the fire in its cab. Against main (`bf_play_75af420.exe`)
+  the same to frame 68; from 69 the fire starts 0.53 s later (main's at the landing), the wreck in the same place (`turn5_vs_main75.png`).
+* **The blast stands up** (round 3, against the build before it, the merge's; `r3/blast_rows.png`, `r3/roof_rows.png`,
+  `r3/slope_rows.png`): killed on its side (`BF_TEST_VEHICLE_ROLL=2.0,90 BF_TEST_VEHICLE_DAMAGE=3.0,500,10 BF_VIEW_AT=16,23,-10,-15,-22`,
+  165 frames: the blast at [20.02, 18.66, -22.97], the wreck then over onto its roof), its fireball, its ring spreading over the ground and
+  its column of flames and embers going up are the standing kill's frame for frame (46 to 57 against 31 to 42); before, the ring stood
+  beside it like a wall and the flames went off sideways. Killed on its roof (`BF_TEST_VEHICLE_ROLL=2.0,180`, the same kill, which turns it
+  back onto its floor): the fireball rises and the embers and smoke go up (frames 46 to 65); before, the blast went into the ground and
+  nothing of it showed after frame 53. Killed tilted 14 degrees on the north slope (above): the ring is level and the column goes straight
+  up, where they leaned with the hummer before (frames 130 to 149). Killed while it is being righted (the run above, mid-turn): the same,
+  where before it went off sideways and low (frames 60 to 80, `r3/turn_rows.png`; so that run's frames now differ from main's from the
+  death, frame 60, not 69). The logs of all of them are the build before's line for line: only the effect's turn changed. The at-speed run
+  (above) has round 2's log line for line, and its frames differ from round 2's from the death, frame 60, in the blast only (the hummer
+  wasn't level as it died at 12.69 m/s, and its blast was turned with it). A death standing upright: the garage's (the new round's below)
+  is the build before's pixel for pixel (0 of 220); the open ground's standing kill differs in the blast's particles only, by rounding (the
+  turn made again from the heading): frames 32 to 39 by up to 722 pixels of up to 9 levels, a few pixels of its smoke up to frame 101,
+  `capture_diff`'s largest mean 0.0004.
+* **A new round** (#800, merged in round 3: `BF_MATCH=5,3,0,0,1 BF_MATCH_ROUND=6 BF_TEST_GOTO=47.5,-25.5,47.5,-25.5 BF_CAMERA_YAW=0`, the
+  round's end at 6 s and its cut at frame 150; `round/rest_sheet.png`, `round/thrown_sheet.png`): killed at 2.0 in the garage
+  (`BF_TEST_VEHICLE_DAMAGE=2.0,100000,10,fv_hummer_0`, 220 frames), it rests at 3.87 and burns; at the cut it "is put back where it was
+  placed, at [47.60, 16.93, -31.51], repaired: its wreck taken away and its model drawn again", whole at its placement with no wreck and no
+  fire from the fade (frames 151 to 219). Killed at 9.2 (`BF_TEST_VEHICLE_DAMAGE=9.2,100000,10,fv_hummer_0 BF_TEST_VEHICLE_ENTER=11.0
+  BF_TEST_DRIVE=11.5,1,0`, 270 frames), it is kicked 4.83 m/s up and is still in the air on its side at the cut (89.9 degrees at 10.07):
+  after it the same, whole at its placement with no wreck and no fire, and its car is made afresh with its wheels at the next drive ("236
+  body balls" at 11.53), driven into the garage's wall at 12.20 (100.0 -> 98.1). From the cut its log is main's (`bf_play_79a7b5b.exe`)
+  line for line; its frames differ from main's only in the blast's smoke, which drifts on through the fade on both builds (#800 leaves a
+  blast to end by itself) but not alike (main's wreck had burned from 9.27 and this one hadn't come to rest; not chased), and are the same
+  from frame 240.
+* **Into a crate and an enemy** (the at-speed run with `--test`, 120 frames, `BF_SCENERY_LOG=1`): a supply crate at (22.6, 6.5), beyond the
+  blast's 8 m (`BF_TEST_PLACE="0.2,supply crate,22.6,6.5,0"`): "t 4.67: fv_hummer_0 runs into breakable 610 (h_09a6856d) at 8.04 m/s: 85.6
+  NORMAL", "takes 85.62 x 1 (type 0) from nobody -> 0.00 hp", "breaks", and the wreck rests where it did without it. A frozen Brutus at
+  (22.6, 7.0) (`BF_TEST_NPC="0.5,brutus,enemy,frozen,22.6,7.0"`): "t 4.80: fv_hummer_0 runs into brutus (NPC 1) at 5.44 m/s (the hull's
+  7.37 m/s ...): 46.7 NORMAL ..., health 105.0 -> 58.3 of 105.0; no clear spot to set it down: left" (the wreck on its side, its box
+  turned), by nobody, then "pushes brutus (NPC 1) aside at 0.96 m/s" at 6.67, and at the rest he "stands 0.92 m from its collision ...:
+  clear of it: left where it stands"; the wreck rests where it did without him.
+* **Solid at rest** (the standing kill, the body sent at the wreck after its rest: `BF_TEST_GOTO=14,-23.3,26,-23.3 BF_TEST_GO_AT=7.0
+  BF_CAMERA_LOG=1`, 150 frames): the wreck put in at 3.87; the body runs from x 14 at 7.0 and stops against its side between its open
+  doors, the feet at x 18.35 from 7.73 to the end, 1.75 m from the wreck's middle (`solid3.png`, frames 100 to 149).
+* **Captures repeat**: the standing kill, the at-speed run and the slope each twice: 0 of 165, 0 of 150 and 0 of 250 differ. The build
+  committed (only a test changed since these runs) gives the standing kill's frames again (0 of 165). The other orderings of `wreck` tried
+  (`plugin`'s doc: before `run_over` as well, and that edge as `before_ignore_deferred`) gave the same frames as the one kept for those
+  three and the roof, the wall and the 5.0 deaths; the garage's long run (160 frames) was one pixel of one level apart in one frame (82)
+  with `before_ignore_deferred`, which was dropped. (Round 1's first build once gave three at-speed runs of which one was a pixel of one
+  level apart in one frame, frame 96, the logs the same line for line; not chased, and not seen since.)
+* **No change to a hummer that isn't destroyed**, against main's `bf_play_75af420.exe` (`capture_diff.py frames`): the open ground's top
+  speed, brakes and reverse (`BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_DRIVE="1.5,1,0;5.5,-1,0;7.6,0,0"`, 150 frames), righted from its side
+  (`BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_VEHICLE_ROLL=2.0,90 BF_TEST_VEHICLE_RIGHT=3.5 BF_TEST_DRIVE="6.0,1,0;8.0,0,0"`, 150), on its roof and
+  got out of (`BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_VEHICLE_ROLL=2.0,180 BF_TEST_VEHICLE_LEAVE=4.0`, 90), the garage's pull-away against its
+  partition (`BF_TEST_GOTO=47.2,-27.8,60,-27.8 BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_DRIVE=1.5,1,0`, 90) and the slope
+  (`BF_TEST_MOVE_OBJECT=fv_hummer_0,0,88,-25,-85.4 BF_TEST_GOTO=80,-20,80,-20 BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_DRIVE=1.5,1,0`, 150): 0
+  differ in all five. Two that end in a death are the same up to it and differ from it, by design: the standing kill (frames 0 to 29 the
+  same of 60) and the garage's barrels (`BF_TEST_MOVE_OBJECT=fv_hummer_0,0,46,-27.5,180 BF_TEST_GOTO=47.2,-27.8,47.2,-27.8
+  BF_TEST_VEHICLE_ENTER=1.0 BF_TEST_DRIVE=1.5,0.5,0 BF_TEST_RSTICK=1.0,-1,0,0.9`, 90 frames: the rammed barrels' blasts destroy the hummer
+  at 3.07; frames 0 to 44 the same). There main's wreck stays where it died and the camera is in its fire's smoke from frame 50; this one,
+  over the two small breakables it has just rammed (under its front, below the driven hull's box), stops on them in the frame of its death
+  (6.04 to 0.58 m/s: a known look, Found below), is kicked 5.37 m/s up under 0.365 (its right side, behind its doors) and rolls over (past
+  90 degrees from 3.53, 177.5 at 4.67), pushing the player aside unhurt five times from 4.13 to 4.60 (once about 5 m, across it: Found,
+  below), and rests on its roof at 5.40 at [50.022, 19.244, -29.073]; "the fire starts at [50.03, 19.26, -29.09], on its upper side".
+  Frames 54 to 66 have the camera held in at the body's back by the wreck rolling over it, 67 the cut, 69 to 89 the body clear by the
+  garage's wall and the wreck on its roof beside it, burning (`r4g.png` against `r4main75.png`, `r4jump.png`). After the merge of main
+  79a7b5b (round 3), against `bf_play_79a7b5b.exe`: the brakes, the righting and the garage's pull-away, 0 differ in all three.
+* **The schedules**: `BF_SCHEDULE_DUMP=1` on sdm_e10 for both builds, sorted: the same 758 lines; `VehicleUpdate` runs in main's order
+  (`wreck` after `watch`: the edge to `pose_wheels` added no sync point and moved nothing). After the merge of main 79a7b5b (round 3): the
+  same 763 lines as main's, `VehicleUpdate` in main's order.
+* **Tests**: `the_wreck_is_its_floor_its_roof_and_its_doors`, `a_wreck_rests_on_its_floor` (sleeps on its floor, no jitter),
+  `a_wreck_put_into_the_ground_is_let_out_of_it`, `a_wreck_slides_to_a_stop`,
+  `a_wreck_slides_down_a_steep_slope_and_holds_on_a_gentle_one`, `the_blast_pushes_under_its_floors_rim`,
+  `a_standing_wreck_is_rocked_or_turned_over`, `a_wreck_kicked_at_speed_tumbles_and_slides_on`, `a_wreck_landing_on_its_roof_stays_on_it`
+  (play_driving.rs), `the_kick_is_drawn_from_the_name_and_the_time` (play_vehicle_wreck.rs: the draws of deaths a frame apart uncorrelated
+  over 2000 frames, under 0.08 for three hummers; with the seed put straight into the LCG it fails, at 0.22 for fv_hummer_0's pushes) and
+  `the_fire_stands_up_on_the_wreck_as_it_lies` (upright and at 40 degrees in the cab, on its roof and on its side on its upper side, with
+  no box at the centre, standing up on its heading every time). The kick's survey (above) was a test run once and not kept. All tests: 261
+  in the library and 1573 in bf_play pass (after the merge of main 79a7b5b; 260 and 1557 before it).
+* **Not tried**: the AI's dodge of a sliding wreck (#558's `watch` takes it, as a hummer rolling with nobody in it), a wreck that never
+  rests (`REST_CAP`), cargo carried by a thrown wreck, a wreck at rest on a side (above), the fire of a hummer that keeps its own model (no
+  wreck's model loaded: below), the map editor's placed hummers, and any map but sdm_e10. A wreck thrown into a liquid (#650's `flood`
+  looks at every hummer's hubs, a moving wreck's too, so it splashes, rings and is slowed by the liquid's drag on its body,
+  `Driving::slow`, as a hummer rolling with nobody in it) was round 1's check's pond case, which looked right; the developer didn't run it.
+  With no wreck's model (`Model::Failed`) the fire is placed by the hummer's hull's box, which runs from its tyres' bottoms to its roof (y
+  0.01 to 2.27 on sdm_e10), not by a wreck's: on its roof such a hummer's fire would start at the height of its tyres' treads, about 0.4 m
+  over the middle of its chassis' underside (`BODY_FLOOR` 0.45), in the air.
+
 #### Guessed, not done, found
 
 * **Guessed** (every one is invented, above): the pairing of the grav rider's record with the hummer's effects as the blast,
   and its 25 a second to 8 m; the burn's two effects; swapping a frame after the
   blast; the settling's four constants (`LOW_BAND`, `LOW_CELL`, `FLOOR_RISE`, `MAX_DROP`); the 0.7 m the body is set down beyond
   the wreck's reach (the hull's spots' own `OUT`; the reach itself is measured from the wreck's model); the effect types' names;
-  and mp6 as the archive to read the wreck from when no model is loaded.
-* **Not done**: the wreck isn't damaged or destroyed again, isn't in the scenery menu's list and keeps no speed or spin; no
+  and mp6 as the archive to read the wreck from when no model is loaded. #807's ([The throw](#the-throw-807)): the kick, `KICK_UP` 4 to
+  5.5 m/s up under a point of the floor's rim drawn evenly; `WRECK_FRICTION` 0.4; `WRECK_PASSES` 8; `FIN_FROM` 5 cm; `REST_CAP` 8 s;
+  the fire starting where the body rests, standing up, in the cab or past 45 degrees on the upper side over the centre (`fire_place`);
+  the wreck's box from its own floor to its roof.
+* **Not done**: the wreck isn't damaged or destroyed again, isn't in the scenery menu's list, and once it rests isn't pushed
+  again (#807's throw keeps the speed and spin it died with until then); no
   fire is kept on it past the effects' own lengths (`fire_short` about 12 s, `fsmoke` about 16 s: compiled estimates of the
-  ALE effects' durations, not measured against any footage, as there is none); the cargo in a bed isn't thrown; a hummer
+  ALE effects' durations, not measured against any footage, as there is none); the cargo in a bed isn't thrown off (since #807 it
+  rides with the wreck's body, held in it, and is left where that rests: not tried); a hummer
   put down by the test map's object tool, one removed by a destroyer trigger and one the map editor deletes are not swapped.
   The wreck's sound as it burns,
   the doors' sound at a death (none plays) and the real-time cost of the first blast (captures run at a fixed step, and the
   effects' pipelines are warmed up at the map's start as the barrels') were not tried live; no run was made without `BF_MUTE`,
   so the engine's fade is read from `BF_SOUND_LOG` only.
-* **Found**: the m08_b ride kill's two versions four pixels apart (Verified: open, not traced). The hand-back's copy of the hummer (`Back::vehicle`, play_vehicle_camera.rs, #556) is `Vehicle::place()`d each tick, and
-  once the arena has taken the hummer out its place falls back to the level's own placement, wherever it had been driven from: it now
-  keeps the pose it had when the ride ended (a small edit in #556's file; the staged runs showed no pop either way, so
-  it is a precaution for a hummer that dies away from its placement). An upside-down hummer's origin is 2.28 m over the floor, which
-  fails the exit's `LEVEL_WITH` test, so a ride in one finds no exit spot and the body stays parked: only the roll hook gets a
-  hummer there (nothing in the demo turns one over), so it is the exit rule's own, left. Where no wreck model is loaded when the map's
-  usables are made (the mp6 thread's case: a test configuration, `BF_LEVEL` naming a default level without the wreck, on a map
-  without it) a `Vehicle` has no wreck reach, so the exit and the nudge clear the hull only. The hummer's sound (#639) is on main now:
-  its engine stops with the ride, as at any other end of one. A hummer's blast sets off what stands in its 8 m, as a barrel's does, so
-  a squad member beside a hummer when it dies is hurt by it: wanted for a vehicle, but a design call for the product owner.
+* **Found**: the m08_b ride kill's two versions four pixels apart (Verified: open, not traced). #807: the driven hummer's body's one pass
+  over its contacts' bounces (`contact_velocities`) throws a body that comes down flat on dozens of its balls back up at its own speed; the
+  driven hummer meets the world an edge or a side at a time, behind its wheels, so it was left as it is and the wreck has a pass of its own
+  (`Car::wreck_velocities`). The first build's at-speed throw, one of three runs a pixel apart from the other two (above), not seen since.
+  The hand-back's copy of the hummer (`Back::vehicle`, play_vehicle_camera.rs, #556) is `Vehicle::place()`d each tick, and once the arena
+  has taken the hummer out its place falls back to the level's own placement, wherever it had been driven from: it now keeps the pose it
+  had when the ride ended (a small edit in #556's file; the staged runs showed no pop either way, so it is a precaution for a hummer that
+  dies away from its placement). An upside-down hummer's origin is 2.28 m over the floor, which fails the exit's `LEVEL_WITH` test, so a
+  ride in one finds no exit spot and the body stays parked: only the roll hook gets a hummer there (nothing in the demo turns one over), so
+  it is the exit rule's own, left. Where no wreck model is loaded when the map's usables are made (the mp6 thread's case: a test
+  configuration, `BF_LEVEL` naming a default level without the wreck, on a map without it) a `Vehicle` has no wreck reach, so the exit and
+  the nudge clear the hull only. The hummer's sound (#639) is on main now: its engine stops with the ride, as at any other end of one. A
+  hummer's blast sets off what stands in its 8 m, as a barrel's does, so a squad member beside a hummer when it dies is hurt by it: wanted
+  for a vehicle, but a design call for the product owner. **A known look (#807)**: breakables under a hummer's belly when it dies (below
+  the driven hull's box, which starts at `BODY_FLOOR` over the tyres, and inside the wreck's, which reaches down to its own floor) are
+  inside its body when it is made, and hold it as a wall: in the garage's barrels run (Verified) it stopped dead in the frame of its death,
+  6.04 to 0.58 m/s, and they weren't broken. Left so (#807's review offered leaving what it overlaps when it is made out of its contacts;
+  then it would slide through them). Another (#807): a wreck that rolls over the driver it put out, in a tight place, pushes him out of its
+  box along the nearest way out each frame it meets him (`run_over`: he is spared, so he is only ever pushed); where no spot there is clear
+  he stays in it, and once it has rolled on the nearest way out can be its far side: in the garage's barrels run he was set down about 5 m
+  off, across the wreck, in one frame (4.47: from [51.50, -30.19] to [46.59, -28.69], frames 66 and 67, where the camera cuts to him). Not
+  chased: it is #557's push, met by a wreck that rolls over someone it may not hurt.
 
 ### Vehicles 5: impacts (#557)
 
@@ -4425,9 +4672,12 @@ the map's hummers (`Usables::vehicles`, the map editor's too):
   `vehicle <name> left with the map`.
 * **Its wreck goes** if it was swapped for one (play_vehicle_wreck.rs `round_reset`): the wreck's drawn root taken away, its collision
   taken out of the arena, the fire on it taken away at once with its particles (`ale_fx::TakenAway`, as the game takes an effect's
-  nodes out, FUN_0021c700 with AL 0), the hummer's own model drawn again from its placement's parts (`level_scene::object_parts`,
-  its light usage's pair or the indoor light as the level draws it). A hummer that burned in its own model (no wreck to swap) loses
-  its fire the same way.
+  nodes out, FUN_0021c700 with AL 0), the hummer's own model drawn again from its placement's parts (`level_scene::object_parts`, its
+  light usage's pair or the indoor light as the level draws it). A hummer that burned in its own model (no wreck to swap) loses its
+  fire the same way. Since #807 a destroyed hummer's wreck is drawn from the frame after its death but put in, with its fire, only
+  where its thrown body comes to rest: one still thrown at the cut has its drawn wreck taken away and its car, still the wreck's body,
+  let go (`Driving::let_go`), so that its next drive makes it afresh, with its wheels (`first_drive`); its collision, the hummer's,
+  moved with the body until then, is put back with the rest (below).
 * **Its damage cues stop** (play_vehicle_damage.rs `round_reset`): every stage effect, running or dying down, taken away with its
   particles; the fire loop's voice stopped; the hummers found again by the next frame's `cue` from their hit points, 100 again.
 * **Its flood is forgotten** (play_vehicle_liquid.rs `round_reset`).
@@ -4452,10 +4702,14 @@ to frame 149, the cut at 150 and the fade to 165; frames looked at.)
   the garage's wall (`hit points 100.0 -> 97.3`), it came to rest at [45.86, 16.94, -32.09] heading 84.40; at the cut the ride
   ended, the hummer was put back, and at 10.60 s it `comes to rest at [47.602, 16.934, -31.513] heading 85.40`, its placement's
   (47.60, 16.93, -31.51, yaw 85.4); the damage cues found it again at 100. The same on two builds: 0 of 230 frames differ.
-* **Wrecked** (`BF_TEST_GOTO=47.5,-25.5,47.5,-25.5 BF_CAMERA_YAW=0 BF_TEST_VEHICLE_DAMAGE="2.0,100000,10,fv_hummer_0"`, 220
-  frames): swapped for its wreck at 2.07 s with its fire; through the banner the wreck burns; after the cut the whole hummer stands
-  at its placement with no wreck, no fire and no smoke from the first frame of the fade (frames 152 to 219). Before the fire was
-  taken away with its particles (its effects were despawned), its smoke rose for 4 s after the cut.
+* **Wrecked** (`BF_TEST_GOTO=47.5,-25.5,47.5,-25.5 BF_CAMERA_YAW=0 BF_TEST_VEHICLE_DAMAGE="2.0,100000,10,fv_hummer_0"`, 220 frames):
+  swapped for its wreck at 2.07 s (since #807 thrown first, at rest and burning from 3.87); through the banner the wreck burns; after
+  the cut the whole hummer stands at its placement with no wreck, no fire and no smoke from the first frame of the fade (frames 152 to
+  219). Before the fire was taken away with its particles (its effects were despawned), its smoke rose for 4 s after the cut.
+* **Wrecked and still thrown at the cut** (#807, merged after: `BF_TEST_VEHICLE_DAMAGE="9.2,100000,10,fv_hummer_0"
+  BF_TEST_VEHICLE_ENTER=11.0 BF_TEST_DRIVE=11.5,1,0`, 270 frames): on its side in the air at the cut; after it whole at its placement
+  with no wreck and no fire, its car made afresh with its wheels at the next drive (11.53) and driven into the wall (12.20). The
+  blast's smoke drifts on through the fade, as on main. [The throw (#807)](#the-throw-807), its Verified.
 * **Burning in its fire stage** (`BF_TEST_VEHICLE_DAMAGE="2.0,9.2,10,fv_hummer_0"`, 220 frames: 92 of its 100 hit points, the fire
   at the bonnet): after the cut, repaired, nothing on it. After the cut its frames and the wrecked run's differ only where the
   wreck's blast (25 EXPLOSION a second for 1 s, to 8 m) had broken a barrel and a crate beside the hummer, which stay broken as the
