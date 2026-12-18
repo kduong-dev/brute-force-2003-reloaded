@@ -57,6 +57,12 @@ range x1.25 and the marker, whose wide box is (0.6 x 640, 0.3 x 480) round the c
   own walk (the ticket's "no sniper pose"). A type of its own takes the skill from its type
   (`own_type_skill`): `BF_TEST_SQUAD_SLOT="0.3,me,mctavish@sdm_ferg"` on any map of a test session, or
   `BF_TEST_GIVE_SKILL=12[,<cost>[,<recovery>]]` on the starting character (10 and 1.1 unless given).
+* The Feral Outcast Pack's Feral Meancast carries it since 2026-12-18: its tuned type
+  `feral meancast@feral_outcast_pack` (`character_class::FERAL_MEANCAST_PACK_TYPE`) is e06's
+  `feral meancast@e06` with 75 HP and this skill's block (skill-set 12, cost 10, recovery 1.1,
+  max-stamina 100, the stamina update on; the data's type stays 37 HP with no skill), in the archive
+  `reloaded` and the pack's library (`reloaded/feral_outcast_pack`); the same `own_type_skill`
+  lets skill-set 12 through, so V toggles "Tracking" on Brutus's place of the pack.
 * The HUD name "Tracking" shows as every skill's does (`Skill::name`).
 
 ### How it was checked

@@ -1172,7 +1172,126 @@ BF_TOOLS_LOG=1 BF_SOUND_LOG=1`, captures at 15 fps, frames looked at; main's bui
     at: the radar shows the Outcast Shaman's face at the top, the Feral Outcast faces at the left and right, and
     the Feral Meancast's face at the bottom, inside its box. `cargo build --bins`: no warnings; `cargo test --bin
     bf_play`: 1485 passed, 1 ignored.
+  * **The Feral Meancast's 75 HP and McTavish's Tracking** (2026-12-18, the product owner's request):
+    the Feral Outcast Pack's Feral Meancast is now Reloaded's own tuned copy of e06's type,
+    `feral meancast@feral_outcast_pack` (`character_class::FERAL_MEANCAST_PACK_KEY`,
+    `FERAL_MEANCAST_PACK_TYPE`, `TunedType`; h_031a81b8), made by `Game::add_classes` beside the
+    classes: **75 hp** and **McTavish's Tracking** (skill-set 12, cost 10, recovery 1.1, max-stamina
+    100, the stamina update on, no sounds; the deathmatch McTavish's block), the rest of e06's type
+    kept (radar-range 30, camera, speeds, weapons). It is in the archive `reloaded` and the pack's
+    library (`reloaded/feral_outcast_pack`), not a class (`is_class` false, `is_tuned` true), and
+    left out of the NPC menu's type list; `BF_DUMP_TYPES` lists it in its own tuned member types
+    section after the classes. The data's e06 type (h_19d569c9, 37 hp) and the other Feral
+    Meancasts (e10's h_ec828eed, 37 hp; m01_a/b's h_058ec9f0, 41 hp) keep their own values; the
+    tuned copy takes Reloaded's derived portrait through `Game::feral_meancast_portraits` as before.
+    `--test BF_CHARACTER=brutus BF_TEST_SQUAD_PRESET="0.5,feral outcasts" BF_TEST_SQUAD_PICK="1.0,feral
+    outcasts" BF_TOOLS_LOG=1 BF_SKILL_LOG=1 BF_TEST_SKILL="2.0"` (45 frames captured): the squad log
+    "t 0.53: squad slot 1 (Brutus's place): Feral Meancast (reloaded/feral_outcast_pack, 75 hp)
+    (h_031a81b8) at [-0.01, -1.05, 0.00], was Brutus" and "squad Feral Outcast Pack: 4 of 4 slots
+    put"; the skill log "t=2.07 Feral Meancast: toggle (key) at stamina 100.00, off: Now { overlay:
+    false }", "t=2.07 Feral Meancast: targeting on, no rifle: the gun raised" (the Sweeper V is a
+    cannon, so no rifle marker), "skill on at stamina 100.00", then the stamina 94.67 at 2.53, 89.33
+    at 3.07, 84.67 at 3.53 and 79.33 at 4.07 (10 a second). Frame 30 looked at: the HUD shows
+    "Tracking" under the bars, the squad panel "1 Brutus's place: Feral Meancast
+    (reloaded/feral_outcast_pack, 75 hp) (you)" and the radar the feral face at the bottom.
+    `--test BF_DUMP_TYPES=1 BF_DUMP_TYPES_FAST=1`: "128 character types ... 35 placements" (the
+    data's types alone), "1 Reloaded's own tuned member types (character_class.rs): member
+    h_031a81b8 [reloaded/feral_outcast_pack] \"Feral Meancast\" (from feral meancast@e06): hp 75,
+    skill-set 12 cost 10 recovery 1.1, max-stamina 100, stamina update true", and e06's h_19d569c9
+    "hp 37"; the NPC menu lists only the data's three Feral Meancasts (e06 37 hp, e10 37 hp, m01_a
+    41 hp), not the tuned copy. `cargo build --bins`: no warnings; `cargo test --lib feral_meancast`:
+    2 passed (the new `the_pack_feral_meancast_is_e06_with_75_hp_and_mctavishs_tracking`); `cargo
+    test --lib the_own_six_squads_seat_their_members_by_their_places`: 1 passed. Not checked: the
+    tuned type as a campaign enemy (the base type is unchanged), the Tracking marker/double/scoped
+    factor with a rifle in its hand (the pack gives it the Sweeper V, a cannon), and the recovery
+    after switching off in play (the unit test checks 1.1).
   * Not checked: a real keyboard and mouse (the hooks press synthetic keys), the Outcast Shaman's
     RVG50 Minigun fired (only held, in play as the type's own), a player firing the loadout guns from
     the player's own hand, and a campaign map's ammo reserve for the new guns (the test map's reserve
     has full stacks).
+* **Deathmatch's 20 characters** (2026-12-18, the product owner's request: Select Character beyond
+  Tex, Flint, Brutus and Hawk; `play_multiplayer_menu.rs` `character_entries` / `deathmatch_character`,
+  `play_menu.rs` `Menu::rules`, `play_match.rs` `Rules::character_type`, `play.rs`
+  `load_match_squads` / `seat_deathmatch_type`; `BF_MUTE=1 BF_BACKGROUND=1 BF_JOIN_LOG=1
+  BF_COMBAT_LOG=1`, 1280 × 720 frames): a deathmatch's Select Character now lists all 20
+  game-options characters in game-options' order (Tex, Flint, Brutus, Hawk, Confed Marine, Militia,
+  Gunthar Ghent, McTavish, Feral Colonist, Feral Shaman, Feral Outcast, Outcast Shaman, Seer
+  Follower, Seer Priest, Shadoon, Fire Hound, Shrike Hound, Shrike Soldier, Shrike Heavy, Hunter
+  Lord), the four squad slots still values 0-3 and the rest their game-options index 4-19; squad
+  deathmatch's spinner still holds to `member % 4`. The walk into mp1
+  (`a@0.5;down@1.0;a@1.5;a@2.0;a@2.5;a@3.0;a@3.5;a@4.0;a@4.5;` then k Rights 0.2 s apart from 5.0, A,
+  START; k = 0-19) showed "Confed Marine" with its face over Tex's flag selected at k = 4 (menu
+  frame 128), one "Changed on quadrant 1" per Right in each join log, and for all 20 the picked
+  character's `dm` type loaded and spawned: "squad type h_e00f4e1d: Tex (model)" through "h_e49fda49:
+  Hunter Lord (model)" (the keys: Tex h_e00f4e1d, Flint h_03445be9, Brutus h_0068d2fc, Hawk
+  h_01289a16, Confed Marine h_048b8580, Militia h_055acb5f, Gunthar Ghent h_1dc1aa6d, McTavish
+  h_1e04e3d4, Feral Colonist h_086bd9cc, Feral Shaman h_f9170e8a, Feral Outcast h_e3a313c1, Outcast
+  Shaman h_e973af9e, Seer Follower h_ec4569c4, Seer Priest h_1a552c2a, Shadoon h_f1dead6f, Fire
+  Hound h_0c1886c0, Shrike Hound h_18ce0512, Shrike Soldier h_1afb57b7, Shrike Heavy h_1fd6ecfc,
+  Hunter Lord h_e49fda49), each with its own weapons line (e.g. Confed Marine "Bower 20", McTavish
+  "MK-ASLT", Seer Follower "Psionic Blast", Fire Hound "Breath Attack", Hunter Lord "RVG50
+  Minigun"), no WARN or ERROR, and frame 11 of every run shows the model in third person on mp1 with
+  its HUD. The bot squad's four are still Brutus, Flint, Hawk and Tex with their campaign weapons;
+  the player's Tex, Flint, Brutus and Hawk now play their `dm` types' weapons too (Tex "RVG50 Minigun,
+  Confed LZR-23", Flint "MK-ASLT, Foley 356 Tact", Brutus "Bower 20, Confed LZR-23", Hawk "Foley
+  356 Tact, Bower 20"). McTavish (k = 7) with `BF_SKILL_LOG=1 BF_TEST_SKILL=0.4` (40 frames) toggled
+  Tracking: "t=0.47 McTavish: toggle (key) at stamina 100.00, off: Now { overlay: false }", "t=0.47
+  McTavish: skill on at stamina 100.00 ...", stamina 94.00 at 1.00, 84.00 at 2.00, 73.33 at 3.07
+  and 63.33 at 4.07; frame 25 has "Tracking" under the bars, the stamina bar shorter and cyan
+  tracking markers on the walls. `cargo build --bins`: no warnings; `cargo test --bin bf_play --
+  menu::multiplayer::tests:: menu::tests::the_deathmatch_rules_carry_the_picked_characters_type
+  tests::a_deathmatch_character_takes_its_own_type_and_hud_place`: 29 passed (with
+  `a_deathmatch_pick_is_any_of_the_character_list`,
+  `the_deathmatch_rules_carry_the_picked_characters_type`,
+  `a_deathmatch_character_takes_its_own_type_and_hud_place`). A second pass ran all 20 again with
+  `BF_TEST_FIRE=1 BF_TEST_SKILL=0.5 BF_SKILL_LOG=1` (40 frames each, exit 0, no WARN or ERROR):
+  frame 35 of each shows the active skill labels and effects for Tex ("Berserker", on at t=1.13),
+  Flint ("Targeting"), Brutus ("Vengar"), Hawk ("Stealth", on at t=1.47), Confed Marine ("orbital
+  beam: stamina -55 -> 45.00, its effect h_ff8e79d6 asked for"), Militia ("Air Strike", on at
+  stamina 80.00), Gunthar Ghent ("Cloak"), McTavish ("Tracking"), Feral Colonist ("Vengar"),
+  Feral Outcast ("Spirit of Garner") and Outcast Shaman ("Wrath of Garner"), and no skill toggle
+  for Feral Shaman (set 7), the three Seers (set 10), the two hounds, the three Shrikes and the
+  Hunter Lord (set 0), as the code has them. Not checked: sounds (`BF_MUTE`), whether the hounds'
+  Breath Attack and the Seers' Psionic Blast land hits, a squad deathmatch or a `BF_CHARACTER`
+  deathmatch walked from the front end, and a real keyboard and mouse.
+* **Reloaded's classes in deathmatch Select Character** (2026-12-18, the product owner's question
+  "what about reloaded characters?" after the 20; `play_multiplayer_menu.rs` `CLASS_CHOICE_FIRST` /
+  `character_entries` / `deathmatch_character`, `play.rs` `load_match_squads` / `seat_deathmatch_type`,
+  `play_menu.rs` `Menu::rules`; `BF_MUTE=1 BF_BACKGROUND=1 BF_JOIN_LOG=1 BF_COMBAT_LOG=1`, 1280 × 720
+  frames): Reloaded's twelve classes (`character_class::CLASSES`: Edward Kingman, Subversive, Red
+  Hand, Terrorist, Supermutant, Molotov Mutant, Ugly Mutant, Filthy Mutant, the V-Squad's Confed
+  Marine, Sgt. Gonzales, Corporal Stout, Private Cogburn) follow the 20 game-options characters in
+  Select Character, their `CLASS_CHOICE_FIRST + k` values 20-31. The walk into mp1 (the same
+  presses, then k = 20-31 Rights 0.2 s apart from 5.0, A, START): every run exits 0 with one
+  "Changed on quadrant 1" per Right and "Begin(1)"; the k = 20 run's Select Character page shows
+  "Edward Kingman" with his grey-suited select picture over Tex's flag (menu frame 133) and the
+  ready line shows it too (frame 140). Each picked class logs `character type h_<key>: <name>
+  (model)` (Kingman h_1b39dea1, Subversive h_1f330430, Red Hand h_ebefd26c, Terrorist h_03589fbb,
+  Supermutant h_16122b66, Molotov Mutant h_02f7069a, Ugly Mutant h_0ca8ee04, Filthy Mutant
+  h_fa73c507, Confed Marine h_186ff89d, Sgt. Gonzales h_184cf5ca, Corporal Stout h_0d7c89ef, Private
+  Cogburn h_ebc25f13) and its own weapons line (Kman Auto x2, Bower 20, Saryl-45, MK-ASLT, MNR-7 Bio,
+  Confed LZR-10, Foley 356 Tact, Jax-iP, Saryl-45, L-Shot-75, MK-ASLT, Jax-iR), and frame 25 of every
+  run shows the class's model in third person on mp1 with its HUD (the Kingman Posse and V-Squad
+  models incl. the Supermutant and the lit-bottle Molotov Mutant, the regular marines for the last
+  four). The `squads:` line shows the class's base archive made with the others (7 classes made for
+  Kingman, Subversive and Terrorist, 4 for Red Hand, 8 for the mutants, 2 for Gonzales, Stout and
+  Cogburn) and, for the V-Squad's Confed Marine, "1 libraries (sdm_ferg), 4 types, 0 archives (3
+  classes made)". No WARN or ERROR except the Ugly and Filthy Mutants' `corpse_eater` notice ("the
+  effect type h_1eeb36f7 isn't in this map's objecttypes (m03_a and m03_b define it): the feed
+  plays without the gore"). A second pass with `BF_TEST_FIRE=1 BF_TEST_SKILL=0.5 BF_SKILL_LOG=1`
+  (40 frames each, exit 0, no other WARN): frame 35 shows the active skills for Kingman (Berserker,
+  on at 0.60), Subversive, Red Hand, the V-Squad's Confed Marine, Sgt. Gonzales, Corporal Stout and
+  Private Cogburn (orbital beam, stamina -55 -> 45 or -99 -> 1), Terrorist (Cloak), Supermutant
+  (Ground Pound, on at 0.60 and off at 2.60), Molotov Mutant (the bottle lit in his left hand,
+  Self-Destruct label, stamina draining 3 a second), and the two mutants' passive Corpse Eater (the
+  key refused; the mutants' only WARN is the notice above). `cargo build --bins`: exit 0, 0
+  warnings; `cargo test --bin bf_play -- menu::multiplayer::tests::
+  menu::tests::the_deathmatch_rules_carry_the_picked_characters_type
+  tests::a_deathmatch_character_takes_its_own_type_and_hud_place`: 29 passed (with the spinner now
+  32 entries, 16 without the game-options data: Reloaded's four then the 12 classes;
+  `a_deathmatch_pick_is_any_of_the_character_list` on Red Hand pick 22 wrapping round 32,
+  `the_deathmatch_rules_carry_the_picked_characters_type` over all 12 classes). Not checked: sounds
+  (`BF_MUTE`), the mutants' Corpse Eater gore on a map with m03_a/m03_b, a class pick on a
+  deathmatch map other than mp1, the 16-entry fallback spinner in a run without the data (unit
+  test only), a squad deathmatch with a class pick, a real keyboard and mouse, and the classes'
+  damage and hit points in a fight.

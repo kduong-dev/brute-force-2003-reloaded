@@ -386,15 +386,23 @@
       and `gunthar ghent@mp_common/sdm_ferg` (80 hp each), `outcast shaman@mp_common/sdm_feral`
       (70), `feral outcast@mp_common/sdm_feral` and `feral colonist@mp_common/sdm_feral` (75),
       `brutus@mp_common/sdm_bf` (75: the deathmatch Brutus, as Brute Force's and the Feral Hunting
-      Pack's own, not the campaign's 105 hp), and the Feral Meancast `feral meancast@e06`
-      (h_19d569c9, 37 hp: e06's). The Feral Meancast's type has no HUD portrait and no skull in
+      Pack's own, not the campaign's 105 hp), and the Feral Meancast: **Reloaded's own tuned copy**
+      of e06's `feral meancast@e06` (h_19d569c9, 37 hp), `feral meancast@feral_outcast_pack`
+      (`FERAL_MEANCAST_PACK_TYPE`, `TunedType`): **75 hp** and **McTavish's Tracking skill**
+      (CSKILL_TRACKING 12, cost 10, recovery 1.1, max-stamina 100, the stamina update on, no
+      sounds: the deathmatch McTavish's h_1e04e3d4 block; the product owner's request of
+      2026-12-18), the rest of e06's type kept, in the archive `reloaded` and the pack's library
+      (`reloaded/feral_outcast_pack`; not a class, and left out of the NPC menu's type list).
+      `Game::add_classes` adds it beside the classes (`TunedType::apply`), so e06's type and the
+      campaign's other Feral Meancasts keep their own values. The Feral Meancast's type has no HUD portrait and no skull in
       the data (`portrait none, skull none` in `BF_DUMP_TYPES`, as all the Feral Meancast types
       have: e06's, e10's and m01_a/b's h_058ec9f0); Reloaded's own derives its portrait from the
       select picture `feral_meancast.tga` (`demo_face_feral_meancast.tga`, above), which
-      `Game::feral_meancast_portraits` gives it at load, so its place on the radar shows the face
-      instead of a "?" (play_hud.rs `Face::Unknown`), and its skull stays none (a dead one's place
-      stays blank); the other members' types have their own portraits (Feral Outcast h_16790c63,
-      Outcast Shaman h_e62ae8d0, Feral Colonist h_fda07cb5, Brutus h_fdfb4331). The request's
+      `Game::feral_meancast_portraits` gives it at load (its tuned copy too), so its place on the
+      radar shows the face instead of a "?" (play_hud.rs `Face::Unknown`), and its skull stays
+      none (a dead one's place stays blank); the other members' types have their own portraits
+      (Feral Outcast h_16790c63, Outcast Shaman h_e62ae8d0, Feral Colonist h_fda07cb5, Brutus
+      h_fdfb4331). The request's
       "Subversive", "Terrorist" and "Red Hand" are the deathmatch classes (`mp_subversive_marine`,
       `mp_terrorist`, `mp_red_hand`); its "red terrorists" are the Red Hand.
     * **The guns** are the request's names as the gun lists show them: Rail RVR h_054f7143 (24 a

@@ -676,8 +676,9 @@ pub(super) enum Hook {
     /// point (x, z; None: in place), the ready-script's clips (else the script's)
     Motion(Pick, i64, Option<Vec2>, bool),
     /// the hit points to give them, both the current and the maximum (#35 take04's trainer `hp
-    /// spawned 999 999`, so a target outlives a long burst)
-    Health(Pick, f32),
+    /// spawned 999 999`, so a target outlives a long burst); with a maximum of its own (`hp/max`),
+    /// the current under that maximum: a hurt character a heal can raise (#204's friends at 5/75)
+    Health(Pick, f32, Option<f32>),
     Fight(Pick),
     Remove(Pick),
     /// BF_TEST_NPC_WEAPON (#629, play_gun_choice.rs): the gun to give them, as `weapon_named` reads
@@ -864,11 +865,13 @@ impl std::fmt::Debug for FreeCam {
 ///  - BF_TEST_NPC's character may also be a placement of a loaded level by its name
 ///    (`h_1c5780f8`: `<character-object name>`, #129): its type, with the placement's weapons and
 ///    personality (e34's Shrikes' A50s, Saryl-45s, Rail RVRs, and h_0bb586cf's knock-downs).
-///  - BF_TEST_NPC_HP=<s>,<n|aim|all>,<hp>: gives them that many hit points, now and at most (once
-///    they're loaded: a spawn's own come with its model the frame after), as #35 take04's trainer
-///    gave its Shrike 999. (An enemy's heavy-hit and blood-decal thresholds are shares of its max
-///    hit points, so at 999 a Shrike takes no heavy hit and lays almost no decals: play_enemies.rs,
-///    play_fx.rs.)
+///  - BF_TEST_NPC_HP=<s>,<n|aim|all>,<hp>[/<max>]: gives them that many hit points, now and at most
+///    (once they're loaded: a spawn's own come with its model the frame after), as #35 take04's
+///    trainer gave its Shrike 999. With `/<max>`, the maximum is that and the hit points the first
+///    number under it: a hurt NPC, as BF_TEST_SQUAD_HP's form makes a hurt squad member (#204's
+///    friends at `5/75` for the Breath of Vengar's heal). (An enemy's heavy-hit and blood-decal
+///    thresholds are shares of its max hit points, so at 999 a Shrike takes no heavy hit and lays
+///    almost no decals: play_enemies.rs, play_fx.rs.)
 ///  - BF_TEST_PLACER=<s>,<object>[,<yaw>]: O with that object picked (by its label, any case;
 ///    else the first whose label contains it), turned that way: its copy follows the crosshair.
 ///  - BF_TEST_PLACE=<s>[,<object>,<x>,<z>[,<yaw>[,<height>[,<team>]]]]: a click with the object menu open
@@ -1068,6 +1071,19 @@ fn pick(s: &str) -> Option<Pick> {
     }
 }
 
+/// BF_TEST_NPC_HP's hit points: `<hp>` (the current and the maximum alike) or `<hp>/<max>` (a maximum of
+/// its own, above 0), as BF_TEST_SQUAD_HP reads its value (play_heal.rs `test_hooks`). None for one
+/// that isn't a number, or a maximum that isn't one above 0.
+fn parse_hp(v: &str) -> Option<(f32, Option<f32>)> {
+    match v.split_once('/') {
+        None => Some((v.trim().parse().ok()?, None)),
+        Some((hp, max)) => {
+            let max = max.trim().parse::<f32>().ok().filter(|&m| m > 0.0)?;
+            Some((hp.trim().parse().ok()?, Some(max)))
+        }
+    }
+}
+
 /// The hooks' steps (see `Script`) for the session's `map`-th map (the first is 1), by time.
 fn read_hooks(map: usize) -> Vec<(f32, Hook)> {
     let mut out = vec![];
@@ -1203,7 +1219,12 @@ fn read_hooks(map: usize) -> Vec<(f32, Hook)> {
         add(num(&e, 0), who);
     }
     for e in entries("BF_TEST_NPC_HP") {
-        add(num(&e, 0), e.get(1).and_then(|p| pick(p)).zip(num(&e, 2)).map(|(p, hp)| Hook::Health(p, hp)));
+        // (`<hp>` or `<hp>/<max>`, as BF_TEST_SQUAD_HP's: play_heal.rs `test_hooks`)
+        let hp = e.get(2).and_then(|v| parse_hp(v));
+        if e.get(2).is_some() && hp.is_none() {
+            warn!("BF_TEST_NPC_HP: {:?} isn't <hp> or <hp>/<max>; skipped", e.get(2));
+        }
+        add(num(&e, 0), e.get(1).and_then(|p| pick(p)).zip(hp).map(|(p, (hp, max))| Hook::Health(p, hp, max)));
     }
     for (k, make) in [("BF_TEST_NPC_FIGHT", Hook::Fight as fn(Pick) -> Hook), ("BF_TEST_NPC_REMOVE", Hook::Remove)] {
         for e in entries(k) {
@@ -1665,11 +1686,13 @@ pub(super) struct NpcList(pub(super) Vec<(String, u32)>);
 /// type), then every other type the loaded archives define whose model is loaded, by display
 /// name with where it's defined and its HP (41 militia definitions share 7 names: those tell
 /// them apart), and its key when two still read the same (as the object menu's entries).
+/// Reloaded's own tuned member types (`CharacterType::is_tuned`: the Feral Outcast Pack's Feral
+/// Meancast) are left out: the presets carry them.
 pub(super) fn npc_list(game: &Game) -> Vec<(String, u32)> {
     let mut out: Vec<(String, u32)> = (0..SQUAD).map(|c| (title(CHARACTERS[c]), squad_type(c))).collect();
     let mut others: Vec<(String, u32)> = game.character_type_order.iter().copied().filter(|&k| squad_of(k) == OTHER).filter_map(|k| {
         let t = game.character_type(k)?;
-        game.has_model(t).then(|| (format!("{} ({}, {} hp)", game.type_label(k), t.place(), t.hitpoints), k))
+        (!t.is_tuned() && game.has_model(t)).then(|| (format!("{} ({}, {} hp)", game.type_label(k), t.place(), t.hitpoints), k))
     }).collect();
     let labels: Vec<String> = others.iter().map(|o| o.0.clone()).collect();
     for (label, k) in others.iter_mut() {
@@ -2210,7 +2233,7 @@ pub(super) fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
                     }
                 }
             }
-            Hook::Team(p, _) | Hook::Follow(p, _) | Hook::Radar(p, _) | Hook::Health(p, _) | Hook::Fight(p) => {
+            Hook::Team(p, _) | Hook::Follow(p, _) | Hook::Radar(p, _) | Hook::Health(p, ..) | Hook::Fight(p) => {
                 let list = picked(&squad, p, aimed);
                 if list.is_empty() {
                     status.message = Some(("No NPC under the crosshair".into(), MESSAGE_TIME));
@@ -2227,7 +2250,8 @@ pub(super) fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
                         Hook::Team(_, None) => m.team = if m.team == 0 { ENEMY_TEAM } else { 0 },
                         Hook::Follow(_, to) => npc.follow = to.unwrap_or(!npc.follow),
                         Hook::Radar(_, value) => m.radar_contact = value,
-                        Hook::Health(_, hp) => (m.health, m.max_health) = (hp, hp),
+                        Hook::Health(_, hp, None) => (m.health, m.max_health) = (hp, hp),
+                        Hook::Health(_, hp, Some(max)) => (m.health, m.max_health) = (hp.clamp(0.0, max), max),
                         _ => npc.fight = !npc.fight,
                     }
                     m.npc = Some(npc);
@@ -2235,7 +2259,11 @@ pub(super) fn npc_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
                     placements.set_npc(npc.id, m.team, npc.fight, npc.follow);
                     // (its radar-contact when a hook has changed it from every character's 1)
                     let radar = if m.radar_contact != 1 { format!(", radar-contact {}", m.radar_contact) } else { String::new() };
-                    let hp = if matches!(act, Hook::Health(..)) { format!(", {:.0} HP", m.health) } else { String::new() };
+                    let hp = match act {
+                        Hook::Health(_, _, None) => format!(", {:.0} HP", m.health),
+                        Hook::Health(_, _, Some(_)) => format!(", {:.0}/{:.0} HP", m.health, m.max_health),
+                        _ => String::new(),
+                    };
                     let label = format!("NPC {} ({}): {} {}{radar}{hp}", npc.id, npc_name(&game.0, m), side(m.team), how_word(&npc, false, m.team, player.team));
                     if log {
                         println!("t {:.2}: {label}", player.sim_time);
@@ -2859,7 +2887,7 @@ fn object_tool(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>,
         // an effect for a body: on the controlled character (play_effects.rs says what it did: on, or
         // off if it was on already)
         if let Kind::Body(kind) = kind {
-            bodies.0.push(super::effects::BodyRequest { kind, who: player.who() });
+            bodies.0.push(super::effects::BodyRequest { kind, who: player.who(), once: false });
             if log {
                 println!("t {:.2}: effect {} (h_{kind:08x}) asked for on {}", player.sim_time, list.0[i].label, unit_name(&player));
             }
@@ -3298,6 +3326,19 @@ pub(super) fn show_panel(tools: Res<Tools>, list: Res<Catalogue>, npcs: Res<NpcL
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// BF_TEST_NPC_HP's value (#204): a plain number sets both, as before; `<hp>/<max>` gives the
+    /// maximum its own; anything else is no value.
+    #[test]
+    fn the_npc_hp_takes_a_maximum() {
+        assert_eq!(parse_hp("999"), Some((999.0, None)));
+        assert_eq!(parse_hp(" 5/75 "), Some((5.0, Some(75.0))));
+        assert_eq!(parse_hp("30 / 70"), Some((30.0, Some(70.0))));
+        assert_eq!(parse_hp("x"), None);
+        assert_eq!(parse_hp("5/"), None);
+        assert_eq!(parse_hp("5/0"), None);
+        assert_eq!(parse_hp("/75"), None);
+    }
 
     /// BF_TEST_NPC's behaviour word (#364): the old three as they were, in any case, and the follow
     /// flag after a `+` (`follow` alone is a dummy that follows).

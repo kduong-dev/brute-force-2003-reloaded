@@ -734,6 +734,16 @@ pub struct Skill {
     /// clears it. The skill's own methods can't reach `Commands` to spawn it, as `self_damage`'s
     /// can't reach the damage handler (#210)
     pub gore: bool,
+    /// the effect type the Breath of Vengar's toggle asked for on its character this frame (its
+    /// FUN_0013be10, after the activate, #204): play_breath.rs `breathe` asks play_effects.rs for it
+    /// on the character's body and clears it, as `gore` is left for a system that can spawn
+    pub cloud: Option<u32>,
+    /// the Breath of Vengar's heal this frame (FUN_0013bb40 from its update): what a character in
+    /// range that isn't hostile gains and what a hostile one takes, and the range. Its update has
+    /// healed its own character already; play_breath.rs `breathe` takes this to everyone in range,
+    /// him included, as the skill's own methods have no view of the other characters (`foe`'s way
+    /// round, the other direction)
+    pub pulse: Option<breath::Pulse>,
     /// the events of the motion a toggle's return 2 asked for (`start_pose`), delivered as the clip's
     /// time passes them (`step`, `deliver`: FUN_00117660 hands each to the skill's +0x18 and then to
     /// its own cases). Kept apart from `toggling`, whose overlay a short stand-in clip ends before the
