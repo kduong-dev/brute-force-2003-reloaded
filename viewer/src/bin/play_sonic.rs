@@ -78,8 +78,8 @@ pub fn plugin(app: &mut App) {
 }
 
 /// A squad deathmatch's next round (#800, play_match.rs `restart_world`): a Sonic blast's ring hits
-/// still to come are dropped (the weapon blast pool cleared, FUN_00089f40). How many rings and hits
-/// it dropped (the log's).
+/// still to come are dropped (the world's blast pool, world+0x1fc, emptied: FUN_00088cf0 erases its
+/// entries with the list erase FUN_00089f40). How many rings and hits it dropped (the log's).
 pub(super) fn round_sweep(world: &mut World) -> usize {
     world.resource_mut::<RingRequests>().0.drain(..).count() + world.resource_mut::<RingHits>().0.drain(..).count()
 }

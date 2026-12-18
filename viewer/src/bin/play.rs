@@ -4876,10 +4876,12 @@ fn squad_control(time: Res<Time>, mut player: ResMut<Player>, mut squad: ResMut<
         player.select = None;
         return;
     };
-    // (#800) not while the world's cutscene bit is set: a squad deathmatch's round banner hands nobody over. The select
-    // widget's death countdown holds under it (FUN_000c9170 at 0xc91ac, play_deathcam.rs); that its hand-over countdown
-    // (FUN_000c90c0) holds too is the #800 spec's reading ("must not hand over during the banner"), not traced
-    if script::in_cutscene() {
+    // (#800) a dead player's hand-over waits while the world's cutscene bit is set: a squad deathmatch's round banner
+    // hands nobody over after a death. The select widget's death countdown holds under it (FUN_000c9170 at 0xc91ac,
+    // play_deathcam.rs); that its hand-over countdown (FUN_000c90c0) holds too is the #800 spec's reading ("must not
+    // hand over during the banner"), not traced. A living player's hand-over (the keys, BF_TEST_SELECT, the autopilot,
+    // a campaign's last-played marine joining at its spawn-trigger, play_triggers.rs) goes ahead as before
+    if player.dead && script::in_cutscene() {
         return;
     }
     if left - dt > 0.0 {
@@ -8926,16 +8928,19 @@ fn step_player(p: &mut Player, l: &Loaded, game: &Game, kits: &[grenade::Grenade
                                    cooldown: s.cooldown, rounds: 0 });
         }
         if cut {
-            // (FUN_0022efe0 under the cutscene bit: each gun's cooldown and burst counter to 0, and no fire loop; the
-            // character's own timers, the raise's, run on)
+            // (FUN_0022efe0 under the cutscene bit: each gun's cooldown and burst counter to 0 and its fire flag
+            // dropped, so the loop below runs with the trigger let go and fires nothing. The weapon's update
+            // FUN_0022ee30 runs on around that early return: the owed casings before it (FUN_0022eee0) and the
+            // accuracy's regain after it (FUN_00222b30, the cooldown being 0), so the recoil recovers through a
+            // cutscene; the character's own timers, the raise's, run on too)
             for g in guns.iter_mut() {
                 g.cooldown = 0.0;
+                g.trigger.held = false;
+                g.trigger.dry = false;
                 p.fire_state.reset_burst(g.hand);
             }
-            p.fire_state.run(&mut [], seed, dt);
-        } else {
-            p.fire_state.run(&mut guns, seed, dt);
         }
+        p.fire_state.run(&mut guns, seed, dt);
         for g in &guns {
             if g.hand == 0 {
                 p.cooldown = g.cooldown;

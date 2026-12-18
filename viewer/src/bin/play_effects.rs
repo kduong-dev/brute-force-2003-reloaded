@@ -578,10 +578,11 @@ impl EffectsAtWork {
 
 /// A squad deathmatch's next round (#800, play_match.rs `restart_world`): the damage areas no
 /// staying effect holds stop (the blasts', a break's: the #800 spec's sweep of the blasts still
-/// going, the weapon blast pool FUN_00089f40 cleared; a placed fire's, a spawn-trigger copy's, held
-/// by their effect, burn on), and the effects riding the characters go with the characters
-/// (FUN_00088b70 removes them all), with any asked for them this frame. Their pictures play out.
-/// How many damage areas and body effects it took (the log's).
+/// going, the world's blast pool, world+0x1fc, emptied by FUN_00088cf0 with the list erase
+/// FUN_00089f40; a placed fire's, a spawn-trigger copy's, held by their effect, burn on), and the
+/// effects riding the characters go with the characters (FUN_00088b70 removes them all), with any
+/// asked for them this frame. Their pictures play out. How many damage areas and body effects it
+/// took (the log's).
 pub(super) fn round_sweep(world: &mut World) -> (usize, usize) {
     let mut work = world.resource_mut::<EffectsAtWork>();
     let before = work.areas.len();

@@ -465,27 +465,31 @@ capture in `todo/`). It's laid out on the game's 640 × 480 screen and scaled to
       band over sdm_e34.
     * **During the banner** the cutscene bit is set (0x88880; `script::set_cutscene`): nobody takes
       damage and nobody fires (every character's fire, the AI's and the turrets' too: FUN_0022efe0
-      runs no shot and clears its cooldown and burst under the bit, 0x22efe6; play.rs `step_player`,
-      play_turret_gun.rs `fire_frames`), the player's controls do nothing (`script::blocks_input`),
-      the pause menu, the item list and the Squad Command menu are closed (0x88899:
-      `PauseMenu::shut`, `SquadMenu::shut`; the item list closes itself) and don't open, and the
-      death camera's countdown stands (FUN_000c9170 holds it under the bit, 0xc91ac:
-      play_deathcam.rs) as does the hand-over's (play.rs `squad_control`), so the bodies lie where
-      they fell until the cut.
+      runs no shot and clears its cooldown and burst under the bit, 0x22efe6, while the weapon's
+      update FUN_0022ee30 around it still pays the owed casings and regains the accuracy,
+      FUN_0022eee0 and FUN_00222b30: play.rs `step_player` and play_turret_gun.rs `fire_frames` run
+      the fire loop with the trigger let go), the player's controls do nothing
+      (`script::blocks_input`), the pause menu, the item list and the Squad Command menu are closed
+      (0x88899: `PauseMenu::shut`, `SquadMenu::shut`; the item list closes itself) and don't open,
+      and the death camera's countdown stands (FUN_000c9170 holds it under the bit, 0xc91ac:
+      play_deathcam.rs) as does a dead player's hand-over (play.rs `squad_control`; a living
+      player's, BF_TEST_SELECT's or the autopilot's, isn't held), so the bodies lie where they fell
+      until the cut.
     * **The next round** (FUN_00088980, when the countdown runs out): a cut to black and a linear
       1.0 s fade from it (FUN_00069780 from 0x88320, `mission::Fade::start_now`), control back from
-      that frame (the cutscene bit cleared, 0x88a11). Every character is taken away and made again at
-      full health with its loadout and nothing more (FUN_00088b70 empties the squad's store: the
+      that frame (the cutscene bit cleared, 0x88a11). Every character is taken away and made again
+      at full health with its loadout and nothing more (FUN_00088b70 empties the squad's store: the
       grenades, medkits and items picked up go, and the ammo reserve is stocked again from the
       loadout, `ammo::Reserve::restock`), on swapped sides (below); each player keeps the member it
       controlled. The world is swept as FUN_00088cf0 sweeps it (each module's `round_sweep`, from
       play_match.rs `restart_world`): the bodies, the dropped guns still counting down (`Vanish`),
       the grenades thrown, every mine placed or live (an inventory grenade with +0x1bc bit 1: a
-      disarmed Sentry stays), every bolt and missile, and the blasts and gas clouds still going
-      (FUN_00089f40's weapon blast pool: in Reloaded the effects' areas with no holder, the gas
-      clouds, the Energy and Sonic grenades' bolts and rings, the bodies' effects). **The map is
-      left as it was** (the product owner's decision, as the game does): the pickups keep their
-      timers, what broke stays broken, gates and panels stay as they are. The match clock runs on.
+      disarmed Sentry stays), every bolt and missile, and the blasts and gas clouds still going (the
+      world's blast pool, world+0x1fc, whose entries FUN_00088cf0 erases with the list erase
+      FUN_00089f40: in Reloaded the effects' areas with no holder, the gas clouds, the Energy and
+      Sonic grenades' bolts and rings, the bodies' effects). **The map is left as it was** (the
+      product owner's decision, as the game does): the pickups keep their timers, what broke stays
+      broken, gates and panels stay as they are. The match clock runs on.
     * **The hummer** (sdm_e10, sdm_m03; Reloaded's own, the product owner's call: the game's is
       a breakable object that isn't driven): at each new round it goes back to where it was placed,
       repaired. The ride ends with nobody put out; a wreck is taken away with its collision and its
@@ -2056,7 +2060,10 @@ frames at 15 fps, looked at beside the takes in todo/800-sdm-round; the recipes 
   cut; `BRUTE FORCE` / `WINS THE ROUND` at 150; `TIE GAME` on one line at 240 (2-2: both credited);
   `TIME IS UP` at 24.0 s (frame 359, 59 frames: its own first frame counts), the fade, `match over:
   rounds 2-2 in 28.5 s (TIME IS UP; the time limit)`. The sweep's line at each new round (`8 lying
-  guns` after the wipe). Run twice: 0 of 427 frames differ.
+  guns` after the wipe). Run twice: 0 of 427 frames differ; after the review's changes (the guns run
+  with the trigger let go, a dead player's hand-over alone held) and main's d794e78 merged in, the same
+  427 frames as before them. (One run made while `cargo test` compiled beside it differed in 45 of the
+  banner's frames, 44-88: the dead's lying guns lay elsewhere; a rerun was the same as the others again.)
 * **TIE ROUND** at the score limit (`2@tie` with a limit of 1): one line, frames 29-88, the fade, the
   end at 6.5 s. **TIME IS UP over a round's banner**: the round's banner from frame 60, `TIME IS UP`
   in its place at frame 90 (6.1 s) to 148, then the fade and the end.
@@ -2080,6 +2087,25 @@ frames at 15 fps, looked at beside the takes in todo/800-sdm-round; the recipes 
   match's ran on, `TIME IS UP` at 6.0 s with the menu open, which the banner closed (`pause menu:
   closed`, `the game's clock let go` at 6.01 s); the fade and `match over: rounds 0-0 in 10.5 s (TIME
   IS UP; the time limit): back to the menu`.
+* **The cutscene bit outside squad deathmatch** (m04_c's `m04_c_shield1down`, its 122 at 4.07 s and its
+  123 at 6.00 s; `BF_MAP=m04_c BF_SCRIPT=m04_c_shield1down,4 BF_SHOT_LOG=1 BF_SCRIPT_LOG=1
+  BF_CAPTURE_FRAMES=150`):
+  * nobody fires inside it (an intended difference from main): with a Shrike Soldier fighting the
+    squad (`-- --test`, `BF_TEST_NPC="0.5,shrike soldier,enemy,fight,-57,-100.5"
+    BF_TEST_NPC_HP=0.6,1,100000`) main's d794e78 build fired 8 shots between 4.07 and 6.00 s (Hawk
+    5, Brutus 2, Flint 1), this branch none, its shots before and after the same as the review's
+    first build's and its 150 frames too; the review's run (the Soldier under the crosshair at its
+    start) had 17 on main's 0edfbb4 (the Soldier 9, Hawk 5, Brutus 2, Flint 1) and none on the
+    branch;
+  * the accuracy comes back through it: Tex's minigun held from 1 s (`BF_TEST_GOTO=-70,-105,-70,-105
+    BF_TEST_FIRE=1`, no Soldier) is at 24 at the 122 and 59 at its first shot after it, at 6.13 s, as
+    on main (the cap 60 less a shot's recoil); the review's first build, which ran no gun under the bit,
+    left it at 24 (25.7 at that shot);
+  * a living player's hand-over isn't held: with `BF_TEST_SELECT=2,3.9` as well Hawk takes control
+    inside the cutscene and fires from 6.13 s, as on main; the review's first build held the hand-over
+    to the 123 and Tex fired on to 6.27 s, Hawk from 6.47.
+* **A turret's own fire** (play/turrets.md's e05 recipe, the turret on its own AI firing at Tex): the
+  turret's lines and the 90 frames are main's (d794e78).
 * **Against main** (0edfbb4's build, `capture_diff.py frames`): the bots' fight on sdm_e34 with no
   round end (450 frames), sdm_e34's squad deathmatch start (45), sdm_e10's hummer drive (90), the
   deathmatch on mp1 with the bots beside the player firing at them (900, no kill in it), its time

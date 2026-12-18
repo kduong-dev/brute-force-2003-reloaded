@@ -404,9 +404,10 @@ impl MissileState {
 
 /// A squad deathmatch's next round (#800, play_match.rs `restart_world`): every missile in flight
 /// taken out of the world with its trails, without going off (the sweep FUN_00088cf0 removes every
-/// OT_MESH_PROJECTILE, 0x88d51), and the blast objects still to deal their damage (the weapon blast
-/// pool, FUN_00089f40). The scorches and sounds of blasts that have been stay. How many missiles it
-/// took (the log's).
+/// OT_MESH_PROJECTILE, 0x88d51), and the blast objects still to deal their damage (the world's
+/// blast pool, world+0x1fc, emptied: FUN_00088cf0 erases its entries with the list erase
+/// FUN_00089f40). The scorches and sounds of blasts that have been stay. How many missiles it took
+/// (the log's).
 pub(super) fn round_sweep(world: &mut World) -> usize {
     let flying: Vec<(Entity, Vec<Entity>)> = world.query::<(Entity, &Missile)>().iter(world).map(|(e, m)| (e, m.trails.clone())).collect();
     let n = flying.len();

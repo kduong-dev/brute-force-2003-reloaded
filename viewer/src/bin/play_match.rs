@@ -354,16 +354,17 @@ fn take_body(u: &mut Player, commands: &mut Commands) {
 
 /// The restart's world (FUN_00088cf0, the sweep of the next round): what is left of the round's
 /// fight taken out, each module's own (its `round_sweep`): every live grenade and mine, thrown,
-/// placed or the level's (OT_INVENTORY_GRENADE with +0x1bc bit 1: play_grenade.rs,
-/// play_sentry.rs), every missile in flight (OT_MESH_PROJECTILE) and bolt, every lying gun whose
-/// vanish timer runs (a death's or a swap's, a walked-over one), and the blasts and gas clouds
-/// still going (the weapon blast pool, FUN_00089f40: play_grenade.rs's, play_missile.rs's,
-/// play_energy.rs's and play_sonic.rs's waiting damage, play_gas.rs's clouds, play_effects.rs's
-/// damage areas held by no staying effect), with the effects riding the characters; then
-/// Reloaded's drivable hummers put back (play_round_hummers.rs, the product owner's rule). The
-/// rest stays as the round left it: pickups and their timers, breakables, doors, gates, panels,
-/// triggers, decals, placed effects. A command, so it runs once the frame's systems are done and
-/// the old bodies have gone. A line in the log says what the sweep took.
+/// placed or the level's (OT_INVENTORY_GRENADE with +0x1bc bit 1: play_grenade.rs, play_sentry.rs),
+/// every missile in flight (OT_MESH_PROJECTILE) and bolt, every lying gun whose vanish timer runs
+/// (a death's or a swap's, a walked-over one), and the blasts and gas clouds still going (the
+/// world's blast pool, world+0x1fc, emptied: FUN_00088cf0 erases its entries with the list erase
+/// FUN_00089f40: play_grenade.rs's, play_missile.rs's, play_energy.rs's and play_sonic.rs's waiting
+/// damage, play_gas.rs's clouds, play_effects.rs's damage areas held by no staying effect), with
+/// the effects riding the characters; then Reloaded's drivable hummers put back
+/// (play_round_hummers.rs, the product owner's rule). The rest stays as the round left it: pickups
+/// and their timers, breakables, doors, gates, panels, triggers, decals, placed effects. A command,
+/// so it runs once the frame's systems are done and the old bodies have gone. A line in the log
+/// says what the sweep took.
 fn restart_world(world: &mut World) {
     let grenades = grenade::round_sweep(world);
     let mines = sentry::round_sweep(world);

@@ -403,8 +403,9 @@ pub struct GrenadeSystems;
 /// sweep FUN_00088cf0 removes the OT_INVENTORY_GRENADE objects with +0x1bc bit 1, 0x88d39-0x88d4f,
 /// which a throw, a placing and the level's item handler 0x14a0a0 set; a disarmed Sentry has it
 /// cleared and stays, a pickup), with the one in the hand (its thrower is gone) and the blasts'
-/// damage still to come (the weapon blast pool, FUN_00089f40). Their sounds and scorches still
-/// waiting are a blast's that has been, and stay. How many grenades it took (the log's).
+/// damage still to come (the world's blast pool, world+0x1fc, emptied: FUN_00088cf0 erases its
+/// entries with the list erase FUN_00089f40). Their sounds and scorches still waiting are a blast's
+/// that has been, and stay. How many grenades it took (the log's).
 pub(super) fn round_sweep(world: &mut World) -> usize {
     let mut live: Vec<Entity> = world.query_filtered::<Entity, With<Grenade>>().iter(world).collect();
     live.extend(world.resource_mut::<Held>().0.take().map(|(e, _)| e));
