@@ -93,7 +93,8 @@
 //! pre-movies, with no profile, campaign, difficulty or mission screen. HOST SESSION (#788, the product
 //! owner's D5) runs the host's path (play_host_menu.rs: the game's sequence h_e9d283fc, SELECT PROFILE,
 //! Reloaded's SESSION NAME, SELECT CAMPAIGN, SELECT DIFFICULTY, SELECT MISSION, then WAITING FOR PEERS in
-//! JOIN CAMPAIGN's place); JOIN SESSION gives the error sound (#789). CAMPAIGN TYPE's texts are in
+//! JOIN CAMPAIGN's place); JOIN SESSION opens the session list, CAMPAIGN SESSIONS (#789,
+//! play_join_menu.rs: the game's h_17106743, the list, WAITING FOR PEERS as a client, JOIN). CAMPAIGN TYPE's texts are in
 //! Reloaded's words for the Xbox ones (D2, as the MULTIPLAYER panels': its bands LOCAL PLAY and NETWORK
 //! PLAY, "on one PC", "on 2 to 4 PCs over a network"). SELECT PROFILE's panel of the profile's stats is
 //! #745's (its texts are left empty). The game's animations: the
@@ -479,7 +480,7 @@ impl ListWindow {
     /// Row `to` picked in a list of `rows` that shows `shown` at once (0x102e60): kept to the rows (the
     /// game's lists stop at their ends: only the constructor writes the wrap byte +0xa4); the same row
     /// again changes nothing; else the place moves by the step, from 0 to `shown` - 1.
-    fn pick(&mut self, to: usize, rows: usize, shown: usize) {
+    pub(super) fn pick(&mut self, to: usize, rows: usize, shown: usize) {
         if rows == 0 {
             return;
         }
@@ -492,7 +493,7 @@ impl ListWindow {
     }
 
     /// The first row the window shows: the row picked less its place.
-    fn top(&self) -> usize {
+    pub(super) fn top(&self) -> usize {
         (self.index - self.place).max(0) as usize
     }
 }
@@ -559,9 +560,9 @@ pub fn gather(game: &mut Game) -> CampaignData {
     wanted.extend(game.campaign.iter().map(|l| l.preview));
     // (and the OPTIONS screen's menus: its panel, the spinner's arrows; play_settings_menu.rs; the
     // matches' panels and rules pages, play_multiplayer_menu.rs, #785; WAITING FOR PEERS and its rows,
-    // play_host_menu.rs, #788)
+    // play_host_menu.rs, #788; the session list and its rows' bar, play_join_menu.rs, #789)
     let path = [M_TYPE, M_PROFILE, M_SLOT, M_NAME, M_DIFFICULTY, M_SELECT, M_JOIN, M_CHARACTER, M_READY, M_FREE, M_PROFILE_NAME];
-    for m in path.into_iter().chain(super::options::MENUS).chain(super::multiplayer::MENUS).chain(super::host::MENUS) {
+    for m in path.into_iter().chain(super::options::MENUS).chain(super::multiplayer::MENUS).chain(super::host::MENUS).chain(super::join::MENUS) {
         let Some(menu) = menus.menus.get(&m) else { continue };
         for item in &menu.items {
             if let ItemKind::Picture { set, piece } = &item.kind {
@@ -1780,6 +1781,12 @@ pub(super) fn hosting_path() -> Path {
     Path { kind: 3, ..Path::default() }
 }
 
+/// The path as CAMPAIGN TYPE's JOIN SESSION leaves it (#789, BF_MENU_SCREEN=sessions): on that button,
+/// for the session list's B.
+pub(super) fn joining_path() -> Path {
+    Path { kind: 4, ..Path::default() }
+}
+
 /// JOIN CAMPAIGN opened with the select sound (`go_to`), or while hosting the campaign (#788) WAITING
 /// FOR PEERS in its place (the game's h_e9d283fc has it before JOIN), with the select sound too.
 fn join_or_peers(commands: &mut Commands, sfx: &Sfx, menu: &mut Menu) {
@@ -2160,7 +2167,7 @@ fn step_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx
             } else if asked.select {
                 // CAMPAIGN runs the sequence (#743: QUICK CAMPAIGN and RESUME LAST are their own buttons,
                 // enabled by the tests `type_state` reads; HOST SESSION the host's path, #788; JOIN SESSION
-                // is #789's)
+                // the session list, #789)
                 if kind == 0 {
                     let (keep, _) = opts.profiles();
                     // (a campaign of one PC: nothing hosted)
@@ -2191,7 +2198,8 @@ fn step_input(commands: &mut Commands, menu: &mut Menu, asked: &Asked, sfx: &Sfx
                     let (keep, _) = opts.profiles();
                     super::host::open(commands, sfx, menu, super::host::Mode::Campaign, cm, &keep.profiles);
                 } else {
-                    play(commands, sfx, SND_ERROR);
+                    // JOIN SESSION (D5): the game's h_17106743, CAMPAIGN SESSIONS first (play_join_menu.rs)
+                    super::join::open(commands, sfx, menu, super::host::Mode::Campaign, Some(cm));
                 }
             } else if asked.back {
                 menu.screen = Screen::Main;
