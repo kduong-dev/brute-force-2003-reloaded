@@ -274,11 +274,17 @@ right of the types but not of `pshield`:
 
 A third ALE effect, `pshield_sub` (a second cone emitter, turbulence field and flare appearance,
 sphere radius 1.23), is named by no type. `vengar_heal` and `vengar_hit` are named by other effect
-types (`vengar_hit`'s never starts, `EffectType::starts`); [the Spirit of Vengar
-page](skills/brutuss-spirit-of-vengar.md) notes that who plays the ALE effects `vengar` and
-`vengar_heal` for Brutus wasn't found, and the type h_fb1e5895 that names `vengar` is one nothing
-spawns, so it may be what the skill was to play (a guess). The ticket's "permanent aura" is
-only that type's max-life: nothing else in its data says it stays on a body.
+types (`vengar_hit`'s never starts, `EffectType::starts`). **`vengar_heal` (h_e63f4516) is the Feral
+Shaman's Breath of Vengar's** (#204, [skills/breath-of-vengar.md](skills/breath-of-vengar.md)): its type
+h_1ef8f6ba (objecttypes-common line 546, alignment 2, max-life FLT_MAX, no sound, damage or light),
+named by game-options' `<h_1199cb4a h_0e218ba2="h_1ef8f6ba" ..>`, is what the skill's FUN_0013be10
+makes at the on and attaches to the shaman with the identity offset (0x46d004), and nothing cuts it at
+the off: a 3.4 s cloud, blue-white and then pink-red, rising around him. Reloaded plays it as a body
+effect played once (`BodyRequest::once`, below). [The Spirit of Vengar
+page](skills/brutuss-spirit-of-vengar.md) notes that who plays the ALE effect `vengar` for Brutus
+wasn't found, and the type h_fb1e5895 that names `vengar` is one nothing spawns, so it may be what
+the skill was to play (a guess). The ticket's "permanent aura" is only that type's max-life: nothing
+else in its data says it stays on a body.
 
 **What the demo does** (`play_effects.rs`; the demo's reading, since nothing in the game places
 them on a body, and for `pshield` a continuous swirl on the hips is the demo's own construct, as
@@ -297,6 +303,15 @@ game's destructor's removal of every node at once, FUN_0021a4d0); an effect ends
 dies or is gone. The type's damage areas and shakes aren't run for a body effect (neither of the two
 has any). pshield's alignment-type 2 is the struck surface's normal, which FUN_0021a850 falls back
 from to the effect's own frame when there is none, as there is none here.
+
+**A skill's body effect, played once** (#204): the Breath of Vengar's `vengar_heal` (above) is the one
+effect the game itself attaches to a character's body. Its request (`BodyRequest::once`, from
+play_breath.rs at the skill's on) is made with the rules a skill's spawner gives its effects
+(`load_recorded_facing`: the game's count and shapes; `AleEffect::once` with each ALE effect's
+creation-time, gone at its `Compiled::duration` by `AleExpire`), placed at the hips each frame as the
+others are; a repeat starts another beside it instead of taking it off, no message shows, and when its
+character dies or goes it stays where it was and plays out (the game marks it to stay in the world,
+effect+0x10c bit 2; that it doesn't ride the corpse is Reloaded's simplification).
 
 **What it shows**: see "Verified".
 

@@ -114,6 +114,17 @@
 //! (neither of these two has any), and it ends with its character: dead or gone. Not traced: what
 //! the game's code would have done with a body effect, so how it's attached is the demo's reading.
 //!
+//! **A skill's effect on its character's body** (`BodyRequest::once`, #204). One skill does attach an
+//! effect type to a body in the game: the Feral Shaman's Breath of Vengar (play_breath.rs) makes its
+//! type h_1ef8f6ba (the ALE effect `vengar_heal`) at the on and attaches it to the character with the
+//! identity offset (FUN_0013be10: the effect's vtable +0xe0 with 0x46d004), marks it to be left in the
+//! world rather than removed with its parent (effect+0x10c bit 2) and gives it the user parameter 1.0
+//! (FUN_0021c380, the type's own h_0c88c46c too). Nothing stops it at the skill's off (the class has no
+//! +0x124), so it ends by its own lifetimes. Such a request is made once with the game's rules (the
+//! effects a skill's spawner starts: `load_recorded_facing`, `AleEffect::once`, gone at its
+//! `Compiled::duration`), at the hips each frame as the others are; a repeat starts another, it is
+//! never taken off, and when its character dies or goes it stays where it was and plays out.
+//!
 //! Test hook: `BF_TEST_EFFECT=<s>,<effect type>,<x>,<z>[,<y>][;...]` starts the effect type (an
 //! `h_xxxxxxxx` hash, or a name) at sim time `s` at (x, z), on the floor there or at world height
 //! `y`, with everything a spawned effect has (look, sounds, damage areas, shakes);
@@ -367,6 +378,11 @@ pub(super) struct BodyRequest {
     /// the character that carries it (`Player::who`: it stays with that character when control
     /// passes to another)
     pub(super) who: Who,
+    /// played once and left to end by its own lifetimes, as a skill's effect on its character is
+    /// (the Breath of Vengar's, FUN_0013be10, #204: the module notes): made with the game's rules,
+    /// never taken off by a repeat, and left in place when its character dies or goes. False for the
+    /// tools' (the object menu's, BF_TEST_EFFECT's), which run on until asked again
+    pub(super) once: bool,
 }
 
 /// A frame's body requests with each repeat of the same type for the same character left out, in
@@ -389,11 +405,13 @@ fn distinct(requests: Vec<BodyRequest>) -> Vec<BodyRequest> {
 pub(super) struct BodyRequests(pub(super) Vec<BodyRequest>);
 
 /// One ALE effect (or the light effect) of an effect type riding a character's body: which
-/// character and which type. `follow_bodies` keeps it at the character's hips.
+/// character and which type, and whether it was played once (`BodyRequest::once`). `follow_bodies`
+/// keeps it at the character's hips.
 #[derive(Component)]
 pub(super) struct BodyEffect {
     who: Who,
     kind: u32,
+    once: bool,
 }
 
 /// An effect record's clock: it waits `wait` s after the effect starts, then counts its age.
@@ -650,7 +668,7 @@ fn test_effect(player: Res<Player>, squad: Res<Squad>, mut spawns: ResMut<Effect
                     if log_damage() || log_body() {
                         println!("t {:.2}: BF_TEST_EFFECT puts h_{:08x} on {word}", player.sim_time, e.kind);
                     }
-                    bodies.0.push(BodyRequest { kind: e.kind, who });
+                    bodies.0.push(BodyRequest { kind: e.kind, who, once: false });
                 }
                 None => println!("t {:.2}: BF_TEST_EFFECT: no character {word} for h_{:08x}", player.sim_time, e.kind),
             }
@@ -881,7 +899,10 @@ fn body_name(kind: u32) -> String {
 /// lifespans end), at the type's user parameter and with its bounding sphere for the distance LOD,
 /// at the character's hips; the type's sounds play after their delays. A request for a character
 /// that's gone, or a type the data lacks, is logged and skipped; two requests in one frame for the
-/// same type and character count once (`distinct`). The message says what was done.
+/// same type and character count once (`distinct`). The message says what was done. A request played
+/// once (`BodyRequest::once`: a skill's) is neither a take-off nor a tool's: its ALE effects are made
+/// as a skill's spawner makes its effects (`load_recorded_facing`, `AleEffect::once` with each one's
+/// creation-time, `AleExpire` at its end), and no message shows.
 #[allow(clippy::too_many_arguments)]
 fn start_body_effects(mut commands: Commands, mut requests: ResMut<BodyRequests>, mut work: ResMut<EffectsAtWork>, mut game: ResMut<GameData>,
                       mut ale: Option<ResMut<bf_viewer::ale_fx::AleAssets>>, (mut images, mut materials): (ResMut<Assets<Image>>, ResMut<Assets<StandardMaterial>>),
@@ -892,7 +913,8 @@ fn start_body_effects(mut commands: Commands, mut requests: ResMut<BodyRequests>
             continue;
         };
         let (who, what) = (unit_name(u), body_name(r.kind));
-        let on: Vec<Entity> = carried.iter().filter(|(_, b)| b.who == r.who && b.kind == r.kind).map(|(e, _)| e).collect();
+        // (a skill's request played once takes nothing off: another start beside the last)
+        let on: Vec<Entity> = carried.iter().filter(|(_, b)| !r.once && !b.once && b.who == r.who && b.kind == r.kind).map(|(e, _)| e).collect();
         if !on.is_empty() {
             for e in &on {
                 commands.entity(*e).insert(bf_viewer::ale_fx::TakenAway);
@@ -911,28 +933,53 @@ fn start_body_effects(mut commands: Commands, mut requests: ResMut<BodyRequests>
         let at = body_pose(u);
         let seed = r.who.seed().wrapping_mul(0x9E37_79B9) ^ r.kind;
         let mut made: Vec<String> = vec![];
-        for (k, &e) in fx.effects.iter().chain([&fx.light]).filter(|&&e| e != 0).enumerate() {
-            let Some(c) = ale.load_flight(&mut game.0, &mut images, &mut materials, e) else { continue };
-            made.push(c.name.clone());
-            let run = bf_viewer::ale_fx::AleEffect::new(c, fx.user, seed ^ k as u32).with_lod_sphere(fx.bounds);
-            commands.spawn((at, GlobalTransform::from(at), Visibility::default(), run, BodyEffect { who: r.who, kind: r.kind },
-                            Name::new(format!("{what} on {who}"))));
+        if r.once {
+            // (each with its creation-time, as `start_effects` makes a spawn's: the light effect at once;
+            // none at or past the type's max-life)
+            let starts = fx.starts.iter().copied().chain(std::iter::repeat(0.0));
+            for (k, (&e, start)) in fx.effects.iter().zip(starts).chain([(&fx.light, 0.0)]).filter(|&(&e, _)| e != 0).enumerate() {
+                if start >= fx.max_life {
+                    continue;
+                }
+                let Some(c) = ale.load_recorded_facing(&mut game.0, &mut images, &mut materials, e) else { continue };
+                made.push(c.name.clone());
+                let life = c.duration();
+                let mut run = bf_viewer::ale_fx::AleEffect::once(c, fx.user, seed ^ k as u32).with_lod_sphere(fx.bounds);
+                run.active = start <= 0.0;
+                let mut spawned = commands.spawn((at, GlobalTransform::from(at), Visibility::default(), run, AleExpire(start + life),
+                                                  BodyEffect { who: r.who, kind: r.kind, once: true }, Name::new(format!("{what} on {who}"))));
+                if start > 0.0 {
+                    spawned.insert(bf_viewer::ale_fx::StartAfter(start));
+                }
+            }
+        } else {
+            for (k, &e) in fx.effects.iter().chain([&fx.light]).filter(|&&e| e != 0).enumerate() {
+                let Some(c) = ale.load_flight(&mut game.0, &mut images, &mut materials, e) else { continue };
+                made.push(c.name.clone());
+                let run = bf_viewer::ale_fx::AleEffect::new(c, fx.user, seed ^ k as u32).with_lod_sphere(fx.bounds);
+                commands.spawn((at, GlobalTransform::from(at), Visibility::default(), run, BodyEffect { who: r.who, kind: r.kind, once: false },
+                                Name::new(format!("{what} on {who}"))));
+            }
         }
         for &(id, delay, _, _) in &fx.sounds {
             work.sounds.push((delay, id, at.translation, None, false));
         }
         if log_damage() || log_body() {
-            println!("t {:.2}: {what} (h_{:08x}) put on {who} at {:.2}: ALE effects {:?}, {} sounds, user parameter {}, bounds {:?}", player.sim_time, r.kind,
-                     at.translation, made, fx.sounds.len(), fx.user, fx.bounds);
+            println!("t {:.2}: {what} (h_{:08x}) put on {who} at {:.2}{}: ALE effects {:?}, {} sounds, user parameter {}, bounds {:?}", player.sim_time, r.kind,
+                     at.translation, if r.once { ", played once" } else { "" }, made, fx.sounds.len(), fx.user, fx.bounds);
         }
-        status.message = Some((format!("{what} on {who}"), 2.0));
+        if !r.once {
+            status.message = Some((format!("{what} on {who}"), 2.0));
+        }
     }
 }
 
 /// Keeps the body effects at their characters' hips (`body_pose`), their transform written as the
 /// effect's own and as its global one (an effect with no parent is placed from its global transform
 /// when the ALE system emits, before the transforms are propagated: ale_fx.rs `follow_camera`), and
-/// takes off those whose character is dead or gone.
+/// takes off those whose character is dead or gone. One played once (`BodyRequest::once`) is let go
+/// instead: it stays where it was and plays out (the game's effect+0x10c bit 2 leaves it in the world;
+/// that it stops following at the death rather than riding the corpse is our own simplification).
 fn follow_bodies(mut commands: Commands, player: Res<Player>, squad: Res<Squad>,
                  mut effects: Query<(Entity, &BodyEffect, &mut Transform, &mut GlobalTransform)>) {
     for (e, b, mut at, mut global) in &mut effects {
@@ -940,6 +987,9 @@ fn follow_bodies(mut commands: Commands, player: Res<Player>, squad: Res<Squad>,
             Some(u) => {
                 *at = body_pose(u);
                 *global = GlobalTransform::from(*at);
+            }
+            None if b.once => {
+                commands.entity(e).remove::<BodyEffect>();
             }
             None => {
                 commands.entity(e).insert(bf_viewer::ale_fx::TakenAway);
@@ -1403,7 +1453,7 @@ mod tests {
     /// character is kept, and so is the order.
     #[test]
     fn a_repeat_in_one_frame_counts_once() {
-        let r = |kind, who| BodyRequest { kind, who };
+        let r = |kind, who| BodyRequest { kind, who, once: false };
         let (me, other) = (Who::Squad(3), Who::Npc(2, 7));
         let got = distinct(vec![r(VENGAR_TYPE, me), r(PSHIELD_TYPE, me), r(VENGAR_TYPE, me), r(VENGAR_TYPE, other), r(PSHIELD_TYPE, me)]);
         assert_eq!(got, [r(VENGAR_TYPE, me), r(PSHIELD_TYPE, me), r(VENGAR_TYPE, other)]);

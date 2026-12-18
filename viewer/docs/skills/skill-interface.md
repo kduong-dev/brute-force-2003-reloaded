@@ -9,7 +9,11 @@ skill-set (CSKILL_ 3, 1, 4, 2) when the character spawns, and the effect skills'
 with the Air Strike's in `play_air_strike.rs` (6, #203; [The Air Strike](air-strike.md): a toggle that
 calls, pays and answers Now, an update that counts its timer and makes the next call or ends it, a
 drain of 0) and the Wrath's in `play_wrath.rs` (13, #208; [The Wrath of Garner](wrath-of-garner.md): a toggle
-that fires, switches itself on and returns 2, an update that ends it when its timer is out), and Gunthar
+that fires, switches itself on and returns 2, an update that ends it when its timer is out) and the Breath of
+Vengar's in `play_breath.rs` (7, #204; [The Feral Shaman's Breath of Vengar](breath-of-vengar.md): the Wrath's
+toggle and timer with no spawner, an update that heals its own character and leaves the frame's pulse in
+`Skill::pulse`, which `breathe` takes to everyone within 15 m who isn't hostile, and an effect asked for in
+`Skill::cloud`, which plays once on the character's body, play_effects.rs `BodyRequest::once`), and Gunthar
 Ghent's Cloak in `play_cloak.rs` (8, #205; [Gunthar Ghent's Cloak](ghents-cloak.md): Hawk's controller,
 `on`, `off`, `visibility`, `noise` and a 1x `fired` behind a toggle that switches at the press, no `used_item`
 and no `holds_fire`, with `cloaks` true for the look) and McTavish's Tracking is Flint's `Targeting` with his
@@ -30,7 +34,7 @@ class's; the skill is taken out of its character while they run, so they get the
 | `update(u, dt)` | +0xc0 | nothing | every frame, on or off, alive; true sends the toggle command: the skill's own ends |
 | `ended_by_actions` | +0x7c | false (0x20e200) | true (0x213690, Tex's and Flint's): while on, the switch key, the reload key and the black button end the skill instead (`skill_input`) |
 | `lets_overlays_play` | +0xa4 | true (0x262a80) | false (Tex's 0x13d850): while on, no other overlay starts (`overlays_blocked`: the reload, the switch, the throw, item use) |
-| `lets_act(u)` | +0x14 | true (0x213690) | the last word of FUN_00117210, whether the character is free to act (`lets_act`, `free_to_act`): Flint's (0x13b980) and the Wrath's (the same method) say no while on, so no reload, weapon switch, grenade or medkit starts and no crouch command is sent (the key is gated, 0x134df6: play.rs `read_input`, the crouch hooks); no X hold arms in the demo (its simplification: the game defers or cancels the completed use, 0x1207b9; #208: play_usables.rs, play_weapon_pickups.rs) |
+| `lets_act(u)` | +0x14 | true (0x213690) | the last word of FUN_00117210, whether the character is free to act (`lets_act`, `free_to_act`): Flint's (0x13b980), the Wrath's and the Breath of Vengar's (the same method) say no while on, so no reload, weapon switch, grenade or medkit starts and no crouch command is sent (the key is gated, 0x134df6: play.rs `read_input`, the crouch hooks); no X hold arms in the demo (its simplification: the game defers or cancels the completed use, 0x1207b9; #208: play_usables.rs, play_weapon_pickups.rs) |
 | `roll_factor(u)` | +0xec | 1.0 (0x10e3d0) | the shooter's factor on its damage rolls (FUN_0022c940; `skills::roll_factor`, play_damage.rs `Hit::skill`): Flint's doubled and scoped rolls |
 | `damage_factor(u)` | +0xd8 | 1.0 (0x10e3d0) | the factor on the damage the character takes (0x125600 at 0x125747, after the difficulty step; `skills::damage_factor`, play_damage.rs `Hit::victim_skill`): Brutus's 0.85 while on (0x13c140) |
 | `range(u, def, range)` | +0x54 | the range (0x10e3a0) | a gun's range in the character's hands (FUN_002324c0; `weapon_range`): Flint's rifles x1.25 |
