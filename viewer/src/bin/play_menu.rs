@@ -320,8 +320,9 @@ enum Screen {
     Setup,
     /// SELECT SQUAD (play_multiplayer_menu.rs `Teams`): the two teams' squads, the game's page
     Teams,
-    /// JOIN SQUAD DEATHMATCH (play_multiplayer_menu.rs `Teams`): the team the player joins and the
-    /// member of that squad they play as, the game's join page
+    /// the join page (#786, play_multiplayer_menu.rs `build_join`): JOIN DEATHMATCH or JOIN SQUAD
+    /// DEATHMATCH, JOIN CAMPAIGN's four quadrants, the player's on Select Profile, Select Team, Select
+    /// Character and the ready line (`Teams::page`)
     Members,
     /// the settings (#507, play_settings_menu.rs): OPTIONS' tabs and their rows
     Options,
@@ -1091,6 +1092,12 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
             campaign::follow_slot(&mut menu, &path);
             continue;
         }
+        if let (Item::Campaign(t), Screen::Members) = (*item, menu.screen) {
+            // (the matches' join page, #786: a click on its quadrant, spinner arrows or legends,
+            // play_multiplayer_menu.rs `join_point`)
+            multiplayer::join_point(t, click, &mut asked);
+            continue;
+        }
         if let (Item::Demos(i), Screen::Demos) = (*item, menu.screen) {
             if let Some(d) = demos.as_deref() {
                 demos::point(&mut commands, &mut menu, d, i, click, moved, &mut asked, menu_clock(&time));
@@ -1244,10 +1251,11 @@ fn input(mut commands: Commands, keys: Res<ButtonInput<KeyCode>>, pads: Query<&G
         Screen::MatchType => multiplayer::panel_input(&mut commands, &mut menu, &asked, &sfx, &assets),
         Screen::MatchTypeBox => multiplayer::box_input(&mut commands, &mut menu, &asked, &sfx),
         Screen::Setup => multiplayer::setup_input(&mut commands, &mut menu, &asked, &sfx, &assets, menu_clock(&time)),
-        Screen::Teams => multiplayer::teams_input(&mut commands, &mut menu, &asked, &sfx, &assets),
+        Screen::Teams => multiplayer::teams_input(&mut commands, &mut menu, &asked, &sfx, &assets, menu_clock(&time)),
         Screen::Members => {
+            // (#786: the join page's quadrant; its Select Profile puts the profile taken in force)
             let squad = menu.kind != LEVEL_DEATHMATCH;
-            multiplayer::join_input(&mut commands, &mut menu, &asked, &sfx, &assets, &mut next, squad)
+            multiplayer::join_input(&mut commands, &mut menu, &asked, &sfx, &assets, path.cm(), opts.profiles(), &mut next, squad)
         }
         Screen::Missions => missions_input(&mut commands, &mut menu, &asked, &sfx, &assets),
         Screen::Loading => {}
@@ -2007,9 +2015,18 @@ fn build(mut commands: Commands, menu: Option<Res<Menu>>, assets: Option<Res<Ass
                 editor_menu::build(&mut commands, screen, cm, &assets, &sfx, &menu.editor, page, ed.as_deref(), Some(&*grounds), clock.now, opened);
             }
         }
-        Screen::Teams => multiplayer::build_teams(&mut commands, screen, &assets, &assets.strings, &menu.teams, &sfx, opened),
-        Screen::Members => multiplayer::build_join(&mut commands, screen, &assets, &assets.strings, &menu.teams,
-                                                   menu.kind != LEVEL_DEATHMATCH, &sfx, opened),
+        Screen::Teams => {
+            if let Some(cm) = cm.as_deref() {
+                // (#786: drawn from its record as the rules pages are; the selected row's echo runs from
+                // when it was selected or the page opened)
+                multiplayer::build_teams(&mut commands, screen, cm, &assets, &menu.teams, &sfx, menu.teams.since.max(clock.opened), opened);
+            }
+        }
+        Screen::Members => {
+            if let Some(cm) = cm.as_deref() {
+                multiplayer::build_join(&mut commands, screen, cm, &assets, &menu.teams, menu.kind != LEVEL_DEATHMATCH, profiles.as_deref());
+            }
+        }
         Screen::Options => {
             if let (Some(cm), Some(settings), Some(video)) = (cm.as_deref(), settings.as_deref(), video.as_deref()) {
                 options::build(&mut commands, screen, cm, &assets.strings, &menu.options, settings, video, &clocks);
