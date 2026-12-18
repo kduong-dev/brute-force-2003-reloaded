@@ -803,12 +803,33 @@ one isn't moved. A squad member not spawned yet has no copy to move. The tutoria
 
 A script's 122 sets the world's +0xc50 bit 4 and its 123 clears it (take03's watch log: its
 `wflag` 137456 from the level's start, 137440 at clk 26188, the opening's 123 at 26.176 s).
+The level's end sets it too, as its fade starts (FUN_000e0410), and so does the end screen as it
+opens (0x106ef0; both `script::set_cutscene`, #226), and squad deathmatch's round banner while it
+is up (0x88880, cleared at the next round's 0x88a11: #800, [menu.md](menu.md#sdm-rounds)).
 While it's set:
 * no menu opens on a player's button (FUN_0008c8c0, the objectives menu among them:
   play_objectives.rs);
 * the player's controls don't reach the game (play.rs `read_input`, `script::blocks_input`);
   the skill key (V) too, which play_skills.rs `skill_input` reads itself (#256);
 * nobody takes damage (the damage handler 0x125600's early exit: play.rs `hurt`);
+* no gun fires, whoever holds it (#800): the weapon's fire step FUN_0022efe0 tests the bit
+  (0x22efe6), sets the cooldown and the burst counter to 0, clears the fire flag and returns before
+  the fire loop, and every weapon's update FUN_0022ee30 runs it (its one caller, 0x22eeb1; a
+  turret's update 0x22a1f0 runs FUN_0022ee30 at 0x22a1fd). Reloaded makes that test for every
+  character, the player's, the squad's and the AI's (play.rs `step_player`), and for every turret
+  (play_turret_gun.rs `fire_frames`): each runs its fire loop with the trigger let go, so no round
+  goes while the owed casings (FUN_0022eee0, before it in FUN_0022ee30) and the accuracy's regain
+  (FUN_00222b30, after it) run on, and the recoil recovers through a cutscene. So nothing fires
+  through a script's cutscene, the level's end or the end screen, nor a squad deathmatch's round
+  banner. Before #800 only a script-held character's 111 fire was dropped (`held_step`, below) and
+  the AI and the turrets fought on: with a Shrike Soldier fighting the squad, m04_c's
+  `m04_c_shield1down` started at 4 s (`BF_SCRIPT=m04_c_shield1down,4`) had 8 shots (17 in the review's
+  run) between its 122 at 4.07 s and its 123 at 6.00 s on main, none since (menu.md's #800 checks);
+* the death camera's countdown stands (FUN_000c9170's test at 0xc91ac: play_deathcam.rs, #800),
+  and a dead player's hand-over waits with it (play.rs `squad_control`; that the select widget's
+  own hand-over countdown, FUN_000c90c0, holds too is the #800 spec's reading, not traced). A living
+  player's hand-over isn't held: BF_TEST_SELECT's, the autopilot's, or a campaign's last-played
+  marine taking control as it joins at its spawn-trigger (play_triggers.rs);
 * the squad's chatter is quiet: the chatter gate refuses every line and the chatter manager
   stops the lines playing (FUN_00140a60, FUN_00140d70: play_chatter.rs, [chatter.md](chatter.md));
   and the squad-dead countdown waits (FUN_00089d30: play_mission.rs, [mission.md](mission.md)).

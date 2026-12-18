@@ -101,7 +101,9 @@ pub(super) fn death_cam(time: Res<Time>, mut state: ResMut<DeathCam>, mut player
         state.death = Some(Death { character: player.character, t: 0.0 });
     }
     let Some(death) = state.death.as_mut() else { return };
-    if !first {
+    // (the select widget's death countdown holds while the world's cutscene bit is set, FUN_000c9170 at 0xc91ac: no
+    // member is put up or handed over through a squad deathmatch's round banner, #800)
+    if !first && !script::in_cutscene() {
         death.t += dt;
     }
     let t = death.t;

@@ -152,6 +152,15 @@ impl PauseSettings {
         hidden.settings = false;
     }
 
+    /// The screen closed with the pause menu under it (#800: a squad deathmatch's round banner closes
+    /// every open menu, play_pause_menu.rs `input`): its nodes despawned and the HUD back as at Back
+    /// (`close`), but the menu isn't told to show itself again (it closes too). Its changes are
+    /// already applied and saved (the module notes).
+    pub(crate) fn shut(&mut self, commands: &mut Commands, hidden: &mut HudHidden) {
+        self.close(commands, hidden);
+        self.left = false;
+    }
+
     /// A map ends (play_pause_menu.rs `end`; its entities go with it, the screen's root and the HUD's too:
     /// play.rs `end_play`): nothing up, nothing of the HUD hidden for it.
     pub(crate) fn reset(&mut self, hidden: &mut HudHidden) {

@@ -579,7 +579,7 @@ pub fn plugin(app: &mut App) {
 /// * the engine: while the ride's hummer moves at `ENGINE_MOVING` or more and hasn't flooded (`engine_runs`), its timer counted down,
 ///   and each time it runs out the driver posts the noise at `engine_radius` of the speed, from the seat (play_hearing.rs `engine`,
 ///   delivered in the next frame's `update_player`);
-/// * the way: for each hummer awake and whole (`Car::whole`) and each AI character that reacts (`reacts`), the `Threat` its hull makes:
+/// * the way: for each hummer awake and whole (`Car::whole`) or a wreck's body (#807, `Car::hits`) and each AI character that reacts (`reacts`), the `Threat` its hull makes:
 ///   a dive asked (`Player::dive_from`, a metre against the way out, unless it dives already) when the hull is due within `DIVE_AHEAD` s
 ///   and comes on at `DIVE_SPEED` or more, the way out or across the path as the feelers find them clear (`dive_way`, `DIVE_FEEL`), or
 ///   none when they find neither; else, for a friend of the player's side, a step aside when the hull is due within `STEP_AHEAD` s at
@@ -663,7 +663,7 @@ pub(super) fn watch(mut ai: ResMut<VehicleAi>, driving: Res<Driving>, ctl: Res<V
     let Some(arena) = world::arena() else { return };
     let side = player.team;
     let (mut spots, mut asked, mut dived, mut stuck) = (vec![], vec![], vec![], vec![]);
-    for car in driving.cars().iter().filter(|c| !c.asleep && c.whole(&arena)) {
+    for car in driving.cars().iter().filter(|c| !c.asleep && c.hits(&arena)) {
         let hull = HullBox::of(&car.place(), car.body_box());
         for m in squad.0.iter_mut().filter(|m| reacts(m)) {
             let feet = Vec3::new(m.position.x, m.position.y + GROUND + m.height, m.position.z);

@@ -429,6 +429,32 @@ fn die_down(commands: &mut Commands, effects: &mut Query<(&mut AleEffect, &mut T
     }).collect()
 }
 
+/// A squad deathmatch's next round (#800, play_round_hummers.rs puts the map's hummers back, repaired): every hummer's cues end at
+/// once, with nothing left to die down under the cut to black (every stage effect, running or dying down, taken away with its
+/// particles, `ale_fx::TakenAway`; the fire loops' voices, those fading too, stopped), the misfire with them, and the hummers are found
+/// again by the next `cue` from their mended hit points, as at the map's first frame. Reloaded's own: the game's hummer shows no damage
+/// (see the module notes). A burst's sparks, a moment's effect, are left to end by themselves.
+pub(super) fn round_reset(world: &mut World) {
+    let mut voices = vec![];
+    for mut d in world.query::<&mut Damages>().iter_mut(world) {
+        let Damages { hummers, fading } = &mut *d;
+        for hum in hummers.take().into_iter().flatten() {
+            voices.extend(hum.fire.and_then(|f| f.voice));
+        }
+        voices.extend(fading.drain(..).filter_map(|f| f.voice));
+    }
+    let effects: Vec<Entity> = world.query_filtered::<Entity, With<StageEffect>>().iter(world).collect();
+    for e in effects {
+        if let Ok(mut fx) = world.get_entity_mut(e) {
+            fx.insert(bf_viewer::ale_fx::TakenAway);
+        }
+    }
+    for e in voices {
+        let _ = world.try_despawn(e);
+    }
+    world.insert_resource(Misfire::default());
+}
+
 /// A fire loop stops (`why` for the log): its voice fades out over `LOOP_FADE_OUT`.
 fn stop_loop(fading: &mut Vec<Fading>, fire: FireLoop, now: f32, log: bool, name: &str, why: &str) {
     if log {

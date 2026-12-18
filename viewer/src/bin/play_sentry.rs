@@ -215,6 +215,21 @@ pub(super) struct PlacedMines {
     list: Vec<(Entity, u32)>,
 }
 
+/// A squad deathmatch's next round (#800, play_match.rs `restart_world`), after play_grenade.rs's
+/// `round_sweep` has taken every armed mine out: the level's own are let go of without their
+/// DESTROYED (the sweep removes them, FUN_00088cf0; only a mine that goes off sends it, 0x1496fc),
+/// and no shot is on its way to one. How many mines it let go of (the log's).
+pub(super) fn round_sweep(world: &mut World) -> usize {
+    let mut mines = world.resource_mut::<PlacedMines>();
+    let n = mines.list.len();
+    mines.list.clear();
+    mines.fresh = false;
+    let mut targets = world.resource_mut::<MineTargets>();
+    targets.targets.clear();
+    targets.struck.clear();
+    n
+}
+
 pub fn plugin(app: &mut App) {
     app.init_resource::<MineTargets>().init_resource::<TestRig>().init_resource::<PlacedMines>()
         .add_systems(OnEnter(AppState::Playing), reset)
